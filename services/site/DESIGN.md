@@ -2,7 +2,7 @@
 
 ## Who it is for
 
-1. **A person who is not a developer** and has heard that AI can do things, not just chat. They may already pay for ChatGPT or have an API key. They want to know what MOSS is, whether it is safe to let it act on their computer, and whether they can have it yet.
+1. **A person who is not a developer** and has heard that AI can do things, not just chat. They may already pay for ChatGPT or have an API key. They want to know what MOSS is, whether it is safe to let it act on their environment, and whether they can have it yet.
 2. **A developer who already uses coding agents** (Claude Code, Codex, OpenCode and the rest). They want to know what MOSS Code adds to the agents they have.
 3. **Someone who wants to build on it**: a plugin, a model provider, a coding agent. They read the second register, lower on the page, and the docs.
 
@@ -12,20 +12,20 @@ The page is written for the first reader. The second and third find their part b
 
 The bots are the product, so the bots are the page. Each bot is a living face made from its name; on the page they are the real faces, drawn by the same code the app draws them with (`packages/plugin-sdk/src/ui/faces/living-bots.js`), so they blink, look around and change mood. They are the only colour on the page. Everything else is the app's own plain neutral look: white and light grey surfaces, black for the person's words and the main buttons, light grey for the bot's.
 
-The opening is a bot list: the headline, "Bots that do the work on your computer.", at the left, and at the right a list like the app's own, where the bots' moods change as they work. (A second opening, one large bot and a name field, was built and set aside on 2026-11-24; the name field lives on at the end of the bots band, where it proves the band's sentence that a name makes a face.)
+The opening is a bot list: the headline, "Bots that do the work on your environment.", at the left, and at the right a list like the app's own, where the bots' moods change as they work. (A second opening, one large bot and a name field, was built and set aside on 2026-11-24; the name field lives on at the end of the bots band, where it proves the band's sentence that a name makes a face.)
 
 ## What each section must make the reader understand
 
 | Section | The one thing |
 | :- | :- |
-| Opening | MOSS is an app where you talk to AI bots that do things on your computer, and it is not out yet. |
+| Opening | MOSS is an app where you talk to AI bots that do things on your environment, and it is not out yet. |
 | Bots | Each bot has its own face, one long conversation, a memory and routines. |
 | What a bot can do | Files, commands, the web, a browser in the background, routines, other bots and coding agents. Screen control comes later. |
 | You stay in charge | Before anything risky the bot asks on a card, and you choose how much it may do alone. A real card is shown. |
 | MOSS Code | The second app runs the coding agents you already have, side by side, with the same cards. |
 | Plugins | Almost everything is a plugin, and nothing new runs until you say OK. |
-| Your model, what leaves | MOSS comes with no model: you bring an account, a key or a local model. The page lists, plainly, everything that leaves the computer: the provider, Exa's web search (on from the start), the updates (every 4 hours, no off switch), the devices' services, relays, STUN and time servers, and downloads you OK. |
-| Devices and phones | Your computers pair with each other. Phone apps are being built. |
+| Your model, what leaves | MOSS comes with no model: you bring an account, a key or a local model. The page lists, plainly, everything that leaves the environment: the provider, Exa's web search (on from the start), the updates (every 4 hours, no off switch), the devices' services, relays, STUN and time servers, and downloads you OK. |
+| Devices and phones | Your environments pair with each other. Phone apps are being built. |
 | Open source | Apache-2.0, on GitHub. |
 | Systems and download | macOS, Windows and Linux; not released yet, or a button per system; for people 13 and older. |
 | For developers | One engine, a local protocol, plugins as folders, ACP agents and MCP tools; then the docs. |

@@ -1,0 +1,298 @@
+package com.waifucave.moss.phone.ui
+
+import android.view.SurfaceHolder
+import android.view.SurfaceView
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Text
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.TextRange
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardCapitalization
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.TextFieldValue
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.viewinterop.AndroidView
+import com.waifucave.moss.phone.model.TabGesture
+import com.waifucave.moss.phone.vm.TabWatchModel
+
+/**
+ * The live view of a tab a bot or a coding session is driving on the person's computer. It watches; "Take over" holds the tab
+ * (the bot waits): touches and typing then go to the tab, and "Give back" (or leaving the screen) lets the bot go on.
+ */
+@Composable
+fun TabWatchScreen(model: TabWatchModel, onDone: () -> Unit) {
+    val c = MossTheme.colors
+    DisposableEffect(model) {
+        model.start()
+        onDispose {
+            model.stop()
+            model.video.release()
+        }
+    }
+    Column(Modifier.fillMaxSize().background(c.background).systemBarsPadding()) {
+        Box(Modifier.fillMaxWidth().height(56.dp).padding(horizontal = 8.dp)) {
+            Box(Modifier.align(Alignment.CenterStart)) { RoundButton(MossIcon.ArrowLeft.vector, "Back", onClick = onDone) }
+            Text("Browser", style = MossType.title, color = c.text, modifier = Modifier.align(Alignment.Center).semantics { heading() })
+        }
+        Column(Modifier.weight(1f).fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Column(Modifier.fillMaxWidth().semantics(mergeDescendants = true) {}) {
+                Text(model.tab.name, style = MossType.title, color = c.text, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                model.tab.host?.let { Text(it, style = MossType.footnote, color = c.secondary, maxLines = 1, overflow = TextOverflow.Ellipsis) }
+            }
+            if (model.relayed) {
+                Text(TabWatchModel.relayWords, style = MossType.footnote, color = c.secondary, modifier = Modifier.fillMaxWidth().testTag("tab-relay-note"))
+            }
+            val size = model.size
+            val aspect = if (size != null && size.width > 0f && size.height > 0f) size.width / size.height else 1280f / 800f
+            Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
+                Box(
+                    Modifier.aspectRatio(aspect).clip(RoundedCornerShape(10.dp))
+                        .background(if (model.showsVideo) Color.Transparent else c.softButton)
+                        .testTag("tab-picture"),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    TabPictureArea(model)
+                    // Touches and typing reach the tab only while the person holds it.
+                    TabTouchSurface(model.held, Modifier.fillMaxSize()) { g, surface -> model.handle(g, surface) }
+                    TabKeyboard(model.held, onText = { model.type(it) }, onReturn = { model.pressReturn() }, onBackspace = { model.pressBackspace() })
+                }
+            }
+            TabStatus(model)
+            TabControl(model)
+            if (model.tab.heldByUser) {
+                Text("You are using this tab on your environment.", style = MossType.footnote, color = c.secondary)
+            }
+        }
+    }
+}
+
+@Composable
+private fun TabPictureArea(model: TabWatchModel) {
+    val c = MossTheme.colors
+    @Composable fun said(words: String) {
+        Text(words, style = MossType.line, color = c.secondary, textAlign = TextAlign.Center, modifier = Modifier.padding(24.dp))
+    }
+    when (val s = model.state) {
+        TabWatchModel.State.Unsupported -> said("This environment's stream isn't supported on this phone yet.")
+        is TabWatchModel.State.Failed -> if (model.framesShown > 0) TabPictureView(model) else said(s.words)
+        is TabWatchModel.State.Ended -> if (model.framesShown > 0) TabPictureView(model) else said(s.words)
+        TabWatchModel.State.Starting -> if (model.framesShown == 0) {
+            Connecting(loading = "Opening the tab", retry = { model.retry() })
+        } else TabPictureView(model)
+        TabWatchModel.State.Live -> TabPictureView(model)
+    }
+}
+
+@Composable
+private fun TabPictureView(model: TabWatchModel) {
+    if (model.showsVideo) {
+        TabSurface(model)
+    } else {
+        model.picture?.image?.let { image ->
+            Image(bitmap = image, contentDescription = "Live view of ${model.tab.name}", contentScale = ContentScale.Fit, modifier = Modifier.fillMaxSize())
+        }
+    }
+}
+
+/** The surface H.264 is drawn on. When the platform makes or loses it the decoder is told, and the computer is asked for a keyframe. */
+@Composable
+private fun TabSurface(model: TabWatchModel) {
+    AndroidView(
+        modifier = Modifier.fillMaxSize(),
+        factory = { context ->
+            SurfaceView(context).apply {
+                holder.addCallback(object : SurfaceHolder.Callback {
+                    override fun surfaceCreated(holder: SurfaceHolder) {
+                        model.video.attach(holder.surface)
+                        model.resume()
+                    }
+                    override fun surfaceChanged(holder: SurfaceHolder, format: Int, width: Int, height: Int) {}
+                    override fun surfaceDestroyed(holder: SurfaceHolder) { model.video.attach(null) }
+                })
+            }
+        },
+    )
+}
+
+@Composable
+private fun TabStatus(model: TabWatchModel) {
+    val c = MossTheme.colors
+    when (val s = model.state) {
+        TabWatchModel.State.Starting -> Text("Connecting to your environment…", style = MossType.footnote, color = c.secondary)
+        TabWatchModel.State.Live -> Row(verticalAlignment = Alignment.CenterVertically) {
+            Box(Modifier.size(8.dp).background(c.secondary, CircleShape))
+            Spacer(Modifier.width(6.dp))
+            Text("Live", style = MossType.footnote, color = c.secondary)
+        }
+        TabWatchModel.State.Unsupported -> {}
+        is TabWatchModel.State.Ended -> EndedRow(model, s.words)
+        is TabWatchModel.State.Failed -> EndedRow(model, s.words)
+    }
+}
+
+@Composable
+private fun EndedRow(model: TabWatchModel, words: String) {
+    val c = MossTheme.colors
+    Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        if (model.framesShown > 0) Text(words, style = MossType.footnote, color = c.secondary)
+        OutlinedButton(onClick = { model.retry() }, modifier = Modifier.heightIn(min = 48.dp)) { Text("Watch again", color = c.text) }
+    }
+}
+
+/** Take over, and while it is held the line that says so and Give back. */
+@Composable
+private fun TabControl(model: TabWatchModel) {
+    val c = MossTheme.colors
+    Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        if (model.held) {
+            Text(TabWatchModel.holdingWords, style = MossType.footnote, color = c.secondary, textAlign = TextAlign.Center, modifier = Modifier.testTag("tab-holding-note"))
+            OutlinedButton(onClick = { model.giveBackNow() }, modifier = Modifier.heightIn(min = 48.dp).testTag("tab-give-back")) { Text("Give back", color = c.text) }
+        } else if (model.canTakeOver) {
+            OutlinedButton(onClick = { model.takeOverNow() }, modifier = Modifier.heightIn(min = 48.dp).testTag("tab-take-over")) { Text("Take over", color = c.text) }
+        }
+        model.inputNote?.let { Text(it, style = MossType.footnote, color = c.secondary, textAlign = TextAlign.Center, modifier = Modifier.testTag("tab-input-note")) }
+        model.controlNote?.let { Text(it, style = MossType.footnote, color = c.secondary, textAlign = TextAlign.Center) }
+    }
+}
+
+/**
+ * The touches over the picture of a tab the person holds: a tap, a one-finger drag and a two-finger pan, reported as
+ * [TabGesture]s in the surface's own pixels (the model scales them to the tab). While the tab isn't held it takes none.
+ */
+@Composable
+private fun TabTouchSurface(active: Boolean, modifier: Modifier, onGesture: (TabGesture, Size) -> Unit) {
+    val report by rememberUpdatedState(onGesture)
+    Box(
+        modifier.pointerInput(active) {
+            if (!active) return@pointerInput
+            val slop = viewConfiguration.touchSlop
+            fun surface() = Size(size.width.toFloat(), size.height.toFloat())
+            awaitEachGesture {
+                val down = awaitFirstDown(requireUnconsumed = false)
+                var last = down.position
+                var dragging = false
+                var scrolling = false
+                var moved = false
+                var lastCentroid: Offset? = null
+                while (true) {
+                    val event = awaitPointerEvent()
+                    val pressed = event.changes.filter { it.pressed }
+                    if (pressed.isEmpty()) {
+                        // Every finger is up: a drag ends where it was lifted; a touch that never moved is a tap.
+                        val up = event.changes.firstOrNull()?.position ?: last
+                        if (dragging) report(TabGesture.DragEnded(up), surface())
+                        else if (!moved) report(TabGesture.Tap(up), surface())
+                        event.changes.forEach { it.consume() }
+                        break
+                    }
+                    if (pressed.size >= 2) {
+                        if (dragging) {
+                            report(TabGesture.DragEnded(last), surface())
+                            dragging = false
+                        }
+                        scrolling = true
+                        moved = true
+                        val centroid = Offset(pressed.map { it.position.x }.average().toFloat(), pressed.map { it.position.y }.average().toFloat())
+                        val before = lastCentroid
+                        if (before != null) report(TabGesture.Scroll(centroid, centroid.x - before.x, centroid.y - before.y), surface())
+                        lastCentroid = centroid
+                    } else if (!scrolling) {
+                        val at = pressed[0].position
+                        if (!dragging && (at - down.position).getDistance() > slop) {
+                            dragging = true
+                            moved = true
+                            report(TabGesture.DragBegan(down.position), surface())
+                        }
+                        if (dragging) report(TabGesture.DragMoved(at), surface())
+                        last = at
+                    } else {
+                        // One finger left after a two-finger pan: nothing more from this touch.
+                        lastCentroid = null
+                    }
+                    event.changes.forEach { it.consume() }
+                }
+            }
+        },
+    )
+}
+
+/** What the zero-width character the hidden field always holds is; the keyboard's typing is read as changes to it. */
+private const val KEY_SENTINEL = "​"
+
+/**
+ * An invisible text field that takes the system keyboard while the tab is held and hands what is typed to the model: text as it
+ * is committed (a keyboard's IME included), Return and Backspace as keys. The field always holds one zero-width character, so a
+ * Backspace on an "empty" field still shows as a change.
+ */
+@Composable
+private fun TabKeyboard(active: Boolean, onText: (String) -> Unit, onReturn: () -> Unit, onBackspace: () -> Unit) {
+    if (active) HeldKeyboard(onText, onReturn, onBackspace)
+}
+
+@Composable
+private fun HeldKeyboard(onText: (String) -> Unit, onReturn: () -> Unit, onBackspace: () -> Unit) {
+    val focus = remember { FocusRequester() }
+    val focusManager = LocalFocusManager.current
+    var value by remember { mutableStateOf(TextFieldValue(KEY_SENTINEL, TextRange(KEY_SENTINEL.length))) }
+    LaunchedEffect(Unit) {
+        // After the field is laid out: asking for the focus sooner finds no field to give it to.
+        withFrameNanos { }
+        try { focus.requestFocus() } catch (e: Exception) {}
+    }
+    DisposableEffect(Unit) { onDispose { focusManager.clearFocus() } }
+    BasicTextField(
+        value = value,
+        onValueChange = { next ->
+            val text = next.text
+            if (text.length > KEY_SENTINEL.length && text.startsWith(KEY_SENTINEL)) onText(text.substring(KEY_SENTINEL.length))
+            else if (text.length < KEY_SENTINEL.length) onBackspace()
+            else if (text != KEY_SENTINEL) onText(text.replace(KEY_SENTINEL, ""))
+            value = TextFieldValue(KEY_SENTINEL, TextRange(KEY_SENTINEL.length))
+        },
+        singleLine = true,
+        textStyle = TextStyle(color = Color.Transparent),
+        cursorBrush = SolidColor(Color.Transparent),
+        keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.None, autoCorrectEnabled = false, keyboardType = KeyboardType.Text, imeAction = ImeAction.Send),
+        keyboardActions = KeyboardActions(onAny = { onReturn() }),
+        modifier = Modifier.size(1.dp).focusRequester(focus).onPreviewKeyEvent { e ->
+            when (e.key) {
+                Key.Enter, Key.NumPadEnter -> { if (e.type == KeyEventType.KeyDown) onReturn(); true }
+                Key.Backspace -> { if (e.type == KeyEventType.KeyDown) onBackspace(); true }
+                else -> false
+            }
+        },
+    )
+}

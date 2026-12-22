@@ -246,4 +246,50 @@ describe("the app's own key dialog (the Plugins page's ui.secret)", () => {
     await expect(pageCall("key.save", { value: "x", session: "s" }, deps(c, { page: () => "plugins" as never, keyTarget: () => at({ id: "tarot", key: "token" }) }))).rejects.toThrow("no key is being entered");
     expect(stored.size).toBe(0);
   });
+
+  test("a plugin with several key sign-ins: the dialog's label is the entry's secret in words", async () => {
+    const c = client({
+      "plugin.auth.list": () => ({ auth: [
+        { index: 0, method: "api-key", secret: "currency-key", state: "signed-out" },
+        { index: 1, method: "api-key", secret: "weather-key", state: "signed-in" },
+      ] }),
+    });
+    const at = (index: number) => ({ target: { id: "tarot", index } as never, session: "s" });
+    const d0 = deps(c, { page: () => "key", keyTarget: () => at(0) });
+    expect(await pageCall("key.view", {}, d0)).toMatchObject({ label: "Currency key", set: false });
+    const d1 = deps(c, { page: () => "key", keyTarget: () => at(1) });
+    expect(await pageCall("key.view", {}, d1)).toMatchObject({ label: "Weather key", set: true });
+  });
+});
+
+test("the guide reads the local level and leaves higher levels in Settings", async () => {
+  const c = client({
+    "computer.list": () => ({ computers: [{ name: "Away", link: "relay", level: "ask" }, { name: "Here", link: "self", level: "ask-risky" }] }),
+    "computer.setLevel": () => ({ applied: false }),
+  });
+  const d = deps(c);
+  expect(await pageCall("welcome.level", {}, d)).toEqual({ level: "ask-risky" });
+  await expect(pageCall("welcome.level", { level: "automatic" }, d)).rejects.toThrow("Settings");
+  await pageCall("welcome.level", { level: "ask-risky" }, d);
+  await pageCall("welcome.level", { level: "read-only", name: "Away" }, d);
+  expect(c.calls.filter(x => x.method === "computer.setLevel").map(x => x.params)).toEqual([{ name: "Here", level: "read-only" }]);
+  expect(c.calls.some(x => x.method.startsWith("card."))).toBe(false);
+});
+
+test("the guide reads and writes only the editable shard on this computer", async () => {
+  const id = "plugin:moss/shell.appearance.shard";
+  const value = JSON.stringify({ seed: "Garden", shape: "egg" });
+  const c = client({
+    "settings.list": () => ({ computers: [{ computer: "Away", self: false, entries: [] }, { computer: "Here", self: true, entries: [{ id, change: "yes", value }] }] }),
+    "settings.set": () => ({ applied: true }),
+  });
+  const d = deps(c);
+  expect(await pageCall("welcome.shard", {}, d)).toBe(value);
+  await pageCall("welcome.shard", { computer: "Away", id: "wrong", value }, d);
+  expect(c.calls.filter(x => x.method === "settings.set").map(x => x.params)).toEqual([{ computer: "Here", id, value }]);
+});
+
+test("a ready home never opens the guide, and dismissal is shared", () => {
+  expect(guideOpens({ ready: true, dismissed: false })).toBe(false);
+  expect(guideOpens({ ready: true, dismissed: true })).toBe(false);
 });

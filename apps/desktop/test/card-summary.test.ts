@@ -12,6 +12,19 @@ const card = (what: string, input: unknown, extra: Record<string, unknown> = {})
 });
 
 const HOME = "/Users/k";
+describe("a command the bot does not wait for", () => {
+  const held = "Runs a shell command. The bot didn't wait for this: if you allow it, it gets a message and may run exactly this command once.";
+  test("its line carries the plain note at first look; an ordinary command has none", () => {
+    const text = (t: string) => ({ type: "text" as const, text: t });
+    const s = summarize(card("Bash", { command: "git status" }, { reason: text(held) }), "Alpha", HOME)!;
+    expect(s.note).toBe("The bot isn't waiting: allowing sends it a message to run this once.");
+    expect(askHtml(s)).toContain("allowing sends it a message to run this once.");
+    for (const tool of ["Bash", "PowerShell"]) expect(summarize(card(tool, { command: "ls" }, { reason: text(held) }), "Alpha", HOME)!.note).toBeDefined();
+    expect(summarize(card("Bash", { command: "git status" }, { reason: text("Runs a shell command.") }), "Alpha", HOME)!.note).toBeUndefined();
+    expect(summarize(card("Bash", { command: "git status" }), "Alpha", HOME)!.note).toBeUndefined();
+  });
+});
+
 describe("the one line", () => {
   test("an edit says who wants to edit which file: the core's resolved path under the home, whole", () => {
     const s = summarize(card("Edit", { file_path: "~/Downloads/story_of_egypt.md", old_string: "a\nb", new_string: "a\nc" }, { paths: { type: "code", code: "/Users/k/Downloads/story_of_egypt.md" } }), "Alpha", HOME)!;
@@ -73,7 +86,7 @@ describe("the one line", () => {
     // Several computers are all named; a request naming no bot says exactly that, never "for Alpha".
     expect(alwaysSentence(withRule(rule("tool", "Read", "alpha", "Delta\nStudio")), "Alpha", HOME)).toContain("on Delta, Studio only");
     const none = alwaysSentence({ ...withRule(rule("tool", "Read", "", "Delta")), bot: undefined }, undefined, HOME)!;
-    expect(none).toContain("for requests that name no bot");
+    expect(none).toContain("for your own sessions");
     expect(none).not.toContain("Alpha");
     // A cut command or request says how much is hidden.
     const long = "x".repeat(100);
@@ -234,6 +247,16 @@ describe("a long path", () => {
     expect(shortenPath("~/Projects/aaaaaaaaaaaaaaaaaaaa/bbbbbbbbbbbbbbbbbbbbbbbb/Foo.app/cccccccccccccccccccccc/dddd/e.txt")).toContain("/Foo.app/");
     expect(shortenPath("~/Projects/aaaaaaaaaaaaaaaaaaaa/bbbbbbbbbbbbbbbbbbbbbbbb/repo.git/cccccccccccccccccccccc/dddd/e.txt")).toContain("/repo.git/");
   });
+  test("a long Windows path is cut on its own backslashes, by its shape and not this environment's", () => {
+    const long = "C:\\Users\\me\\Projects\\some-very-long-client-name\\another-long-folder\\yet-another-folder\\.git\\modules\\x\\config";
+    expect(shortenPath(long)).toBe("C:\\Users\\me\\…(4 folders)\\.git\\…(1 folder)\\x\\config");
+    const unc = "\\\\fileserver\\share\\Projects\\some-very-long-client-name\\another-long-folder\\yet-another-folder\\deep\\a.md";
+    expect(shortenPath(unc)).toBe("\\\\fileserver\\share\\…(4 folders)\\deep\\a.md");
+    expect(shortenPath("~\\Projects\\some-very-long-client-name\\another-long-folder\\yet-another-folder\\deep\\a.md")).toBe("~\\Projects\\some-very-long-client-name\\…(2 folders)\\deep\\a.md");
+    expect(shortenPath("C:\\Users\\me\\a.md")).toBe("C:\\Users\\me\\a.md");
+    // A POSIX path is cut as before.
+    expect(shortenPath("/Users/me/Projects/some-very-long-client-name/another-long-folder/yet-another-folder/deep/a.md")).toBe("/Users/me/…(4 folders)/deep/a.md");
+  });
   test("\"asked as\" keeps its marker when it is cut", () => {
     const long = `~/${"d".repeat(120)}/config`;
     const s = summarize(card("Edit", { file_path: long, old_string: "a", new_string: "b" }, { paths: { type: "code", code: "/Users/k/.ssh/config" } }), "Alpha", HOME)!;
@@ -264,8 +287,8 @@ describe("the Browser acting card", () => {
     expect(summarize(browser(undefined), undefined, HOME)).toMatchObject({ who: "This coding session", verb: "click and type on browser-other.test" });
   });
   test("the kept rule is said without the tool's internal name", () => {
-    expect(summarize(browser("alpha"), "Alpha", HOME)!.always).toBe("Always allow Alpha to click and type on browser-other.test, on this computer (Delta) only.");
-    expect(summarize(browser(undefined), undefined, HOME)!.always).toBe("Always allow your coding sessions to click and type on browser-other.test, on this computer (Delta) only.");
+    expect(summarize(browser("alpha"), "Alpha", HOME)!.always).toBe("Always allow Alpha to click and type on browser-other.test, on this environment (Delta) only.");
+    expect(summarize(browser(undefined), undefined, HOME)!.always).toBe("Always allow your coding sessions to click and type on browser-other.test, on this environment (Delta) only.");
   });
 });
 
@@ -284,7 +307,7 @@ describe("a coding agent's card (agent-permission, lane MC): read like any tool 
     const s = summarize(agentCard(), undefined, "/Users/me")!;
     expect(s).toMatchObject({ who: "This coding session", verb: "write", target: "~/project/story.md" });
     expect(s.preview).toMatchObject({ kind: "lines", lines: ["The river rose.", "The harvest came in autumn."] });
-    expect(s.always).toBe("Always allow: edits to ~/project/story.md, for requests that name no bot, on Delta only.");
+    expect(s.always).toBe("Always allow: edits to ~/project/story.md, for your own sessions, on Delta only.");
     // No escapes and no JSON anywhere it shows.
     const page = previewHtml(s) + askHtml(s);
     expect(page).not.toContain("\\n");
@@ -292,5 +315,30 @@ describe("a coding agent's card (agent-permission, lane MC): read like any tool 
   });
   test("a bot's agent is named as the agent, never as its bot", () => {
     expect(summarize(agentCard("alpha"), "Alpha", "/Users/me")!.who).toBe("Alpha's agent");
+  });
+});
+
+describe("a paired environment's sealed tool card", () => {
+  const text = (value: string) => ({ type: "text", text: value });
+  const fields = {
+    title: text("Beta asks you to approve this"), computer: text("Beta"),
+    what: text("Run a command from another environment. Run this command? It can change files only in the folder below, not in the folders around it, and never its .git or settings that run later."),
+    command: { type: "code", code: "echo <yes>\n" + "x".repeat(300) },
+    paths: { type: "list", items: ["home/Beta/app"] },
+  };
+  test("the named session, environment, limits and a fading command, with the whole command left intact", () => {
+    const s = summarize({ kind: "tool", fields, session: "agent_1" }, undefined, HOME, "Codex")!;
+    expect(s.who).toBe("Codex");
+    expect(s.verb).toBe("run a command on Beta.");
+    expect(s.note).toContain("only in home/Beta/app");
+    expect(s.note).toContain("never its .git or settings");
+    expect(summaryFieldPage({ cardId: "card_1", token: "t", field: "preview", summary: s })).toContain("line.scrollWidth > line.clientWidth");
+    expect(previewHtml(s)).toContain("echo &lt;yes&gt; ↵ " + "x".repeat(300));
+    expect(previewHtml(s)).not.toContain("…");
+  });
+  test("a bot and a remote read name the file without showing input JSON", () => {
+    const s = summarize({ kind: "tool", bot: "alpha", fields: { ...fields, what: text("Use a tool from another environment. Use the tool named below?"), source: text("Read"), command: detail({ file_path: "home/Beta/file" }) } }, "Alpha")!;
+    expect(s).toMatchObject({ who: "Alpha", verb: "read a file on Beta", target: "home/Beta/file" });
+    expect(previewHtml(s)).toBe("");
   });
 });

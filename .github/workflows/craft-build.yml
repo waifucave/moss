@@ -1,0 +1,398 @@
+name: craft-build
+
+# MOSS's own builds of the Craft editors (vendor/craft/README.md): the upstream source at its pinned commit, MOSS's patches
+# on it and on craft-libs (each checked against its SHA-256 in vendor/craft/pins.json, the run fails on a mismatch), and the
+# outputs MOSS ships: the web build the Office panel loads, and the command-line program per platform. Every output is an
+# artifact `craft-<editor>-<target>` (90 days, the most GitHub keeps: a build file that pins a run reads it until then), and none may carry the upstream's marks, help links or update checks (the
+# names step). Nothing is signed or released here: staging into the installers is the release's (G1).
+#
+# Jobs: `prepare` (pins, patches, a type check of the patched crates and the editor's web shell, the theme fixture through
+# craft-theme's own check); `web` (Trunk, Linux); `cli` (one job per platform: darwin-arm64 on macOS, windows-x64,
+# linux-x64, linux-arm64); `two-revs` (craft-libs' patches at a second rev, the one storytold/filmcraft v0.21.1 pins:
+# whether the shared lever carries to another editor's craft-libs).
+on:
+  workflow_dispatch:
+    inputs:
+      editor:
+        description: "The editor to build"
+        type: choice
+        options: [gridcraft, figcraft, vectorcraft, pdfcraft, lightcraft, wordcraft, deckcraft, filmcraft, effectcraft]
+        default: gridcraft
+      targets:
+        description: "A comma list of web, darwin-arm64, windows-x64, linux-x64, linux-arm64"
+        type: string
+        default: "web,darwin-arm64,windows-x64,linux-x64,linux-arm64"
+      pictures_of:
+        description: "Build nothing: take the before and after pictures of the web build of this earlier run"
+        type: string
+        default: ""
+
+permissions:
+  contents: read
+
+concurrency:
+  # A newer build supersedes the same editor only. Pictures can use several
+  # independent web builds from the same commit without cancelling one another.
+  group: craft-build-${{ github.ref }}-${{ inputs.editor || 'gridcraft' }}${{ inputs.pictures_of && '-pictures' || '' }}
+  cancel-in-progress: true
+
+env:
+  RUST_TOOLCHAIN: 1.99.1
+  CARGO_TERM_COLOR: never
+  CARGO_NET_GIT_FETCH_WITH_CLI: "true"
+  EDITOR_ID: ${{ inputs.editor || 'gridcraft' }}
+  TRUNK_VERSION: 0.21.14
+  CARGO_ABOUT_VERSION: 0.9.3
+
+jobs:
+  prepare:
+    name: pins, patches and a check
+    if: inputs.pictures_of == ''
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    outputs:
+      web: ${{ steps.targets.outputs.web }}
+      cli: ${{ steps.targets.outputs.cli }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version-file: .bun-version
+      - name: The targets
+        id: targets
+        env:
+          TARGETS: ${{ inputs.targets || 'web,darwin-arm64,windows-x64,linux-x64,linux-arm64' }}
+        run: |
+          set -euo pipefail
+          bun -e '
+            const all = { "darwin-arm64": "macos-15", "windows-x64": "windows-2025", "linux-x64": "ubuntu-24.04", "linux-arm64": "ubuntu-24.04-arm" };
+            const asked = process.env.TARGETS.split(",").map((s) => s.trim()).filter(Boolean);
+            if (["figcraft", "vectorcraft", "pdfcraft", "lightcraft", "wordcraft", "deckcraft", "filmcraft", "effectcraft"].includes(process.env.EDITOR_ID) && asked.some((t) => t !== "web")) throw new Error(`${process.env.EDITOR_ID} ships only the web target`);
+            const unknown = asked.filter((t) => t !== "web" && !(t in all));
+            if (unknown.length) { console.error("unknown targets: " + unknown.join(", ")); process.exit(1); }
+            const cli = asked.filter((t) => t in all).map((target) => ({ target, os: all[target] }));
+            const fs = require("node:fs");
+            fs.appendFileSync(process.env.GITHUB_OUTPUT, "web=" + asked.includes("web") + "\ncli=" + JSON.stringify(cli) + "\n");
+            console.log("web: " + asked.includes("web") + "; cli: " + JSON.stringify(cli));
+          '
+      - name: Every patch against its pinned SHA-256
+        run: bun scripts/craft/prepare.ts verify
+      - uses: dtolnay/rust-toolchain@b725eda525362e7cf34af9a7243cac1e3f01a7ec # stable branch; the version is RUST_TOOLCHAIN
+        with:
+          toolchain: ${{ env.RUST_TOOLCHAIN }}
+          targets: wasm32-unknown-unknown
+      - name: The pinned sources, patched
+        run: bun scripts/craft/prepare.ts fetch --editor "$EDITOR_ID" --into .craft-work
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          key: prepare-${{ hashFiles('vendor/craft/pins.json', 'vendor/craft/**/*.patch') }}
+          workspaces: |
+            .craft-work/libs -> target
+            .craft-work/${{ env.EDITOR_ID }} -> target
+      - name: What the lever changed in the editor's lockfile
+        working-directory: .craft-work/${{ env.EDITOR_ID }}
+        run: |
+          set -euo pipefail
+          cargo metadata --format-version 1 > /dev/null
+          git diff -- Cargo.lock > "$RUNNER_TEMP/lock.diff"
+          git diff --stat -- Cargo.lock
+          head -300 "$RUNNER_TEMP/lock.diff"
+      - name: craft-libs' patched crates
+        working-directory: .craft-work/libs
+        run: |
+          set -euo pipefail
+          cargo test -p craft-web-host --lib
+          cargo check -p craft-web-host --target wasm32-unknown-unknown
+          cargo check -p craft-ui
+      # LightCraft's craft-libs rev has no theme crate (and it applies none of the shared patches).
+      - name: craft-theme at wasm32
+        if: env.EDITOR_ID != 'lightcraft'
+        working-directory: .craft-work/libs
+        run: cargo check -p craft-theme --target wasm32-unknown-unknown
+      - name: The theme MOSS sends, through craft-theme's own check
+        if: env.EDITOR_ID == 'gridcraft' || env.EDITOR_ID == 'figcraft'
+        working-directory: .craft-work/libs
+        run: |
+          set -euo pipefail
+          for f in "$GITHUB_WORKSPACE"/plugins/office/test/fixtures/moss-theme-*.json; do
+            echo "== $f"
+            cargo run -q -p craft-theme --bin craft-theme -- check "$f"
+          done
+      - name: The editor's web shell
+        working-directory: .craft-work/${{ env.EDITOR_ID }}
+        run: cargo check -p "$EDITOR_ID-web" --target wasm32-unknown-unknown
+      - name: VectorCraft's MOSS patch tests (text draws ink with the built-in craft-fonts faces; the tool bar fits its panel)
+        if: env.EDITOR_ID == 'vectorcraft'
+        working-directory: .craft-work/vectorcraft
+        run: |
+          set -euo pipefail
+          test -n "${CRAFT_FONTS_DIR:-}" && test "${CRAFT_FONTS_REQUIRED:-}" = 1
+          bash "$GITHUB_WORKSPACE/scripts/ci/apt-retry.sh" update -qq
+          bash "$GITHUB_WORKSPACE/scripts/ci/apt-retry.sh" install -y -qq libxkbcommon-dev libwayland-dev libx11-dev libxrandr-dev libxi-dev libgl1-mesa-dev libgtk-3-dev
+          cargo test -p vectorcraft-engine --lib moss_text_ink_tests
+          cargo test -p vectorcraft-ui-egui --lib moss_toolbar_fit_tests
+      - name: PdfCraft's MOSS patch tests (text draws ink with the built-in craft-fonts faces, no system fonts; the tool bar fits its panel)
+        if: env.EDITOR_ID == 'pdfcraft'
+        working-directory: .craft-work/pdfcraft
+        run: |
+          set -euo pipefail
+          test -n "${CRAFT_FONTS_DIR:-}" && test "${CRAFT_FONTS_REQUIRED:-}" = 1
+          bash "$GITHUB_WORKSPACE/scripts/ci/apt-retry.sh" update -qq
+          bash "$GITHUB_WORKSPACE/scripts/ci/apt-retry.sh" install -y -qq libxkbcommon-dev libwayland-dev libx11-dev libxrandr-dev libxi-dev libgl1-mesa-dev libgtk-3-dev
+          cargo test -p pdfcraft-fonts --lib moss_text_ink_tests
+          cargo test -p pdfcraft-ui-egui --lib moss_toolbar_fit_tests
+          cargo test -p pdfcraft-ui-egui --lib moss::tests
+      - name: LightCraft's MOSS patch tests (text draws ink with the built-in craft-fonts faces, no system fonts; the bottom bar fits its panel)
+        if: env.EDITOR_ID == 'lightcraft'
+        working-directory: .craft-work/lightcraft
+        run: |
+          set -euo pipefail
+          test -n "${CRAFT_FONTS_DIR:-}" && test "${CRAFT_FONTS_REQUIRED:-}" = 1
+          cargo test -p lightcraft-ui-egui --lib moss_text_ink_tests
+          cargo test -p lightcraft-ui-egui --lib moss_toolbar_fit_tests
+      - name: Design's MOSS patch tests (text draws ink with the built-in craft-fonts faces, no system fonts; the tool bar fits its panel)
+        if: env.EDITOR_ID == 'figcraft'
+        working-directory: .craft-work/figcraft
+        run: |
+          set -euo pipefail
+          test -n "${CRAFT_FONTS_DIR:-}" && test "${CRAFT_FONTS_REQUIRED:-}" = 1
+          # The packages upstream's own CI installs for the editor's native tests.
+          bash "$GITHUB_WORKSPACE/scripts/ci/apt-retry.sh" update -qq
+          bash "$GITHUB_WORKSPACE/scripts/ci/apt-retry.sh" install -y -qq libxkbcommon-dev libwayland-dev libx11-dev libxrandr-dev libxi-dev libgl1-mesa-dev libgtk-3-dev
+          cargo test -p figcraft-engine --lib moss_text_ink_tests
+          cargo test -p figcraft-ui-egui --lib moss_toolbar_fit_tests
+
+  web:
+    name: web (Trunk)
+    needs: prepare
+    if: needs.prepare.outputs.web == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version-file: .bun-version
+      - uses: dtolnay/rust-toolchain@b725eda525362e7cf34af9a7243cac1e3f01a7ec # stable branch; the version is RUST_TOOLCHAIN
+        with:
+          toolchain: ${{ env.RUST_TOOLCHAIN }}
+          targets: wasm32-unknown-unknown
+      - name: The pinned sources, patched
+        run: bun scripts/craft/prepare.ts fetch --editor "$EDITOR_ID" --into .craft-work
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          key: web-${{ hashFiles('vendor/craft/pins.json', 'vendor/craft/**/*.patch') }}
+          workspaces: .craft-work/${{ env.EDITOR_ID }} -> target
+      - name: Trunk
+        if: ${{ !contains(fromJSON('["lightcraft", "filmcraft", "effectcraft"]'), env.EDITOR_ID) }}
+        run: cargo install trunk --locked --version "$TRUNK_VERSION"
+      - name: cargo-about
+        run: cargo install cargo-about --locked --features cli --version "$CARGO_ABOUT_VERSION"
+      - name: The web build
+        if: ${{ !contains(fromJSON('["lightcraft", "filmcraft", "effectcraft"]'), env.EDITOR_ID) }}
+        working-directory: .craft-work/${{ env.EDITOR_ID }}/apps/${{ env.EDITOR_ID }}-web
+        run: trunk build --release --dist "$RUNNER_TEMP/dist"
+      # LightCraft has no Trunk build: upstream's releases run `cargo xtask web` (wasm-bindgen CLI at the lock's
+      # version, the Chinese face beside the wasm), which is what MOSS ships for it too.
+      - name: The web build (LightCraft's xtask)
+        if: env.EDITOR_ID == 'lightcraft'
+        working-directory: .craft-work/lightcraft
+        run: |
+          set -euo pipefail
+          cargo install wasm-bindgen-cli --locked --version 0.2.129
+          cargo xtask web
+      # Film's and Effects' releases are their own xtask's too, with no Chinese face beside them.
+      - name: The web build (Film's and Effects' xtask)
+        if: env.EDITOR_ID == 'filmcraft' || env.EDITOR_ID == 'effectcraft'
+        working-directory: .craft-work/${{ env.EDITOR_ID }}
+        run: |
+          set -euo pipefail
+          cargo install wasm-bindgen-cli --locked --version 0.2.129
+          cargo xtask web
+      - name: What MOSS ships of it, and its size
+        run: |
+          set -euo pipefail
+          out="$RUNNER_TEMP/out/craft-$EDITOR_ID-web"
+          dist="$RUNNER_TEMP/dist"
+          if [ "$EDITOR_ID" = lightcraft ]; then dist="$PWD/.craft-work/lightcraft/target/web-site"; fi
+          case "$EDITOR_ID" in filmcraft|effectcraft) dist="$PWD/.craft-work/$EDITOR_ID/target/web/dist" ;; esac
+          bun scripts/craft/stage-web.ts --editor "$EDITOR_ID" --dist "$dist" --src ".craft-work/$EDITOR_ID" --out "$out"
+          ls -la "$out"
+          echo "unzipped bytes: $(du -sb "$out" | cut -f1)"
+          (cd "$out" && zip -q -r -9 "$RUNNER_TEMP/web.zip" .)
+          echo "zipped bytes: $(stat -c %s "$RUNNER_TEMP/web.zip")"
+          cat "$out/moss-editor.json"
+      - name: Third-party notices (every crate compiled in; a licence not accepted fails the build)
+        run: |
+          set -euo pipefail
+          cargo about generate --locked --fail -c vendor/craft/release/about.toml --target wasm32-unknown-unknown \
+            -m ".craft-work/$EDITOR_ID/apps/$EDITOR_ID-web/Cargo.toml" -o "$RUNNER_TEMP/out/craft-$EDITOR_ID-web/NOTICE-THIRD-PARTY.txt" vendor/craft/release/about.hbs
+          grep -c '^== ' "$RUNNER_TEMP/out/craft-$EDITOR_ID-web/NOTICE-THIRD-PARTY.txt"
+          if [ "$EDITOR_ID" = figcraft ]; then
+            dir="$RUNNER_TEMP/out/craft-$EDITOR_ID-web"
+            grep -Fx 'This software is based in part on the work of the Independent JPEG Group.' "$dir/MOSS-NOTICE.txt"
+            grep -F '(IJG)' "$dir/NOTICE-THIRD-PARTY.txt"
+            grep -F 'jpeg-encoder 0.7.1' "$dir/NOTICE-THIRD-PARTY.txt"
+          fi
+      - name: Names out
+        run: bun scripts/craft/names.ts "$RUNNER_TEMP/out/craft-$EDITOR_ID-web"
+      - name: Every file's SHA-256 (for a build file's ci-artifact entry)
+        run: bun scripts/craft/digests.ts "$RUNNER_TEMP/out/craft-$EDITOR_ID-web"
+      - name: Web release SHA-256 and sizes
+        run: |
+          set -euo pipefail
+          bun scripts/craft/package-release.ts --in "$RUNNER_TEMP/out" --out "$RUNNER_TEMP/release"
+          (cd "$RUNNER_TEMP/release" && sha256sum --check SHA256SUMS)
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: craft-${{ env.EDITOR_ID }}-web
+          path: ${{ runner.temp }}/out/craft-${{ env.EDITOR_ID }}-web
+          retention-days: 90
+          if-no-files-found: error
+
+  # The editor as it ships, before (the build the plugins pin today) and after (this run's artifact, byte for byte): the
+  # panel's own client opens the same sample in both, light and dark (scripts/craft/shipped-shots.mjs).
+  pictures:
+    name: pictures, before and after
+    needs: web
+    if: ${{ !cancelled() && (needs.web.result == 'success' || inputs.pictures_of != '') }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    permissions:
+      actions: read
+      contents: read
+      packages: read
+    env:
+      PLAYWRIGHT_BROWSERS_PATH: ${{ github.workspace }}/.browsers
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version-file: .bun-version
+      - name: Install dependencies
+        run: bash scripts/ci/bun-install-retry.sh --frozen-lockfile
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      - name: Prepare Chromium
+        run: node plugins/moss/plugins/shell/node_modules/playwright/cli.js install chromium
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: craft-${{ env.EDITOR_ID }}-web
+          path: ${{ runner.temp }}/after
+          run-id: ${{ inputs.pictures_of || github.run_id }}
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+      - name: The build a person has today
+        run: |
+          set -euo pipefail
+          bun scripts/craft/published-build.ts "$EDITOR_ID" "$RUNNER_TEMP/before"
+          echo "== files a person has today"; (cd "$RUNNER_TEMP/before" && find . -type f | sort)
+          echo "== files of the new build"; (cd "$RUNNER_TEMP/after" && find . -type f | sort)
+      - name: Pictures of both
+        run: |
+          set -uo pipefail
+          status=0
+          for label in after before; do
+            dist="$RUNNER_TEMP/after"; [ "$label" = before ] && dist="$PUBLISHED_DIST"
+            HOME="$(mktemp -d)" bun scripts/craft/panel-sample.ts "$EDITOR_ID" "$RUNNER_TEMP/client-$label" "$dist" || status=1
+            HOME="$(mktemp -d)" node scripts/craft/shipped-shots.mjs "$RUNNER_TEMP/client-$label" "$dist" "$RUNNER_TEMP/pictures" "$label" || status=1
+          done
+          exit "$status"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        if: ${{ !cancelled() }}
+        with:
+          name: craft-${{ env.EDITOR_ID }}-pictures
+          path: ${{ runner.temp }}/pictures
+          retention-days: 30
+          if-no-files-found: warn
+
+  cli:
+    name: cli ${{ matrix.target }}
+    needs: prepare
+    if: needs.prepare.outputs.cli != '[]'
+    strategy:
+      fail-fast: false
+      matrix:
+        include: ${{ fromJSON(needs.prepare.outputs.cli) }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 90
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - name: No line-ending changes in any checkout
+        run: git config --global core.autocrlf false
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version-file: .bun-version
+      - uses: dtolnay/rust-toolchain@b725eda525362e7cf34af9a7243cac1e3f01a7ec # stable branch; the version is RUST_TOOLCHAIN
+        with:
+          toolchain: ${{ env.RUST_TOOLCHAIN }}
+      - name: The pinned sources, patched
+        run: bun scripts/craft/prepare.ts fetch --editor "$EDITOR_ID" --into .craft-work
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          key: cli-${{ matrix.target }}-${{ hashFiles('vendor/craft/pins.json', 'vendor/craft/**/*.patch') }}
+          workspaces: .craft-work/${{ env.EDITOR_ID }} -> target
+      - name: The command-line program
+        working-directory: .craft-work/${{ env.EDITOR_ID }}
+        run: cargo build --release -p "$EDITOR_ID-cli"
+      - name: What MOSS ships of it
+        run: |
+          set -euo pipefail
+          out="$RUNNER_TEMP/out/craft-$EDITOR_ID-${{ matrix.target }}"
+          mkdir -p "$out"
+          exe=""; [ "${{ matrix.target }}" = windows-x64 ] && exe=".exe"
+          cp ".craft-work/$EDITOR_ID/target/release/$EDITOR_ID-cli$exe" "$out/"
+          for f in LICENSE-MIT LICENSE-APACHE NOTICE; do cp ".craft-work/$EDITOR_ID/$f" "$out/"; done
+          printf 'Based on GridCraft by the ArtCraft team.\nMOSS builds it from the pinned source with the changes listed in vendor/craft/README.md of github.com/waifucave/moss-craft.\n' > "$out/MOSS-NOTICE.txt"
+          ls -la "$out"
+          "$out/$EDITOR_ID-cli$exe" --help | head -5 || true
+      - name: Names out
+        run: bun scripts/craft/names.ts "$RUNNER_TEMP/out/craft-$EDITOR_ID-${{ matrix.target }}"
+      - name: Every file's SHA-256 (for a build file's ci-artifact entry)
+        run: bun scripts/craft/digests.ts "$RUNNER_TEMP/out/craft-$EDITOR_ID-${{ matrix.target }}"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: craft-${{ env.EDITOR_ID }}-${{ matrix.target }}
+          path: ${{ runner.temp }}/out/craft-${{ env.EDITOR_ID }}-${{ matrix.target }}
+          retention-days: 90
+          if-no-files-found: error
+
+  two-revs:
+    name: two-revs (craft-libs' patches at a second rev)
+    if: inputs.pictures_of == ''
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version-file: .bun-version
+      - uses: dtolnay/rust-toolchain@b725eda525362e7cf34af9a7243cac1e3f01a7ec # stable branch; the version is RUST_TOOLCHAIN
+        with:
+          toolchain: ${{ env.RUST_TOOLCHAIN }}
+          targets: wasm32-unknown-unknown
+      - name: craft-libs at the second rev, patched
+        run: |
+          set -euo pipefail
+          rev=$(bun -e 'console.log(require("./vendor/craft/pins.json").twoRevs.rev)')
+          echo "second rev: $rev ($(bun -e 'console.log(require("./vendor/craft/pins.json").twoRevs.from)'))"
+          bun scripts/craft/prepare.ts fetch --libs-only --libs-rev "$rev" --into .craft-work
+      - name: The shared crates there
+        working-directory: .craft-work/libs
+        run: |
+          set -euo pipefail
+          cargo check -p craft-ui -p craft-web-host -p craft-theme
+          cargo check -p craft-web-host -p craft-theme --target wasm32-unknown-unknown
+          cargo test -p craft-web-host --lib

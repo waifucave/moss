@@ -60,7 +60,7 @@ describe("what the disk holds", () => {
     expect(empty.items.size).toBe(0);
   });
 
-  test("a headless computer's key file is the user's alone, and the store says plaintext", async () => {
+  test("a headless environment's key file is the user's alone, and the store says plaintext", async () => {
     const h = home();
     const store = new MossSecretStore({ home: h, values: new EncryptedFileValues(join(h, "secrets.enc"), keyFileKey(join(h, "secrets.key"), join(h, "secrets.enc")), "key-file"), status: encryptedFileStatus("key-file") });
     await store.set({ owner: { kind: "core" }, name: "anthropic:default" }, VALUE);

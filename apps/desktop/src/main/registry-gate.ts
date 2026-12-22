@@ -7,6 +7,23 @@ export const EMPTY_ANSWERS_WITH_LIST = 4;
 /** The same when the plugin list is unavailable (an older daemon): longer, as the list can't say the registry is open. */
 export const EMPTY_ANSWERS_NO_LIST = 8;
 
+/** A UI snapshot can wait on settings and plugin.list while a later snapshot
+ *  finishes first. Only the order of the requests matters, never the number
+ *  of plugins (a real uninstall can legitimately shorten the list). */
+export class RegistryReadOrder {
+  #issued = 0;
+  #applied = 0;
+
+  begin(): () => boolean {
+    const read = ++this.#issued;
+    return () => {
+      if (read <= this.#applied) return false;
+      this.#applied = read;
+      return true;
+    };
+  }
+}
+
 export interface GateInput {
   /** Plugins with UI in this answer. */
   ui: number;

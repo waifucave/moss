@@ -75,7 +75,7 @@ describe("plans", () => {
     expect(rows[4]).toMatchObject({ stale: true, detail: "Read 9 h ago", fraction: 1 });
   });
 
-  test("readings from two computers name the computer", () => {
+  test("readings from two environments name the environment", () => {
     const rows = planRows([SAMPLE_PLANS[0]!, { ...SAMPLE_PLANS[0]!, computer: "Pocket laptop", usedPercent: 12 }], NOW);
     expect(rows.map((r) => r.side)).toEqual(["5-hour · Studio", "5-hour · Pocket laptop"]);
   });

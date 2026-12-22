@@ -30,7 +30,7 @@ afterEach(() => {
 const iso = (s: string) => Date.parse(s);
 
 describe("schedules in a routine's own time zone", () => {
-  test("8:00 is 8:00 where the routine is, not where the computer is", () => {
+  test("8:00 is 8:00 where the routine is, not where the environment is", () => {
     const spec = parseSpec("0 8 * * *");
     const from = iso("2026-11-06T12:00:00Z");
     expect(new Date(nextRunInZone(spec, from, "Europe/London")).toISOString()).toBe("2026-11-07T08:00:00.000Z");
@@ -189,7 +189,7 @@ describe("the routine engine", () => {
     // The title is the engine's own words with no name in it, the level is said by the engine, and the routine's name (chosen by whoever wrote the file) is a row marked as a name.
     const f = asked[0]!.fields as Record<string, { text?: string; rows?: { label: string; value: string; name?: true }[] }>;
     expect(f["title"]!.text).toBe("Let a routine run at a higher level?");
-    expect(f["what"]!.text).toContain("The routine named below asks to run at automatic, above this computer's level (");
+    expect(f["what"]!.text).toContain("The routine named below asks to run at automatic, above this environment's level (");
     expect(f["detail"]!.rows).toEqual([{ label: "The routine", value: engine.get("r_deploy01")!.name, name: true }]);
     answer = { allowed: true, by: "card", cardId: "card_1" };
     writeFileSync(path, readFileSync(path, "utf8").replace("Do the thing.", "Deploy."));

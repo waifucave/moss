@@ -19,11 +19,11 @@ import {
 import { escapeRulePath, escapeSandboxGlobPath, PROTECTED_ITEM_DIRS, RESUME_STAGING_PREFIX, type CredentialPresence } from "./host";
 import { EXA_API_KEY_SECRET } from "../agent/exa-key";
 import { approvedProjectRulesDir, homeCacheDir, sdkHomeFor, storeHomeFor, storeProjectsDir, trustRecordFile } from "../agent/paths";
-import { memoryProjectKeyFor, repoRootFor } from "../agent/memory-dir";
+import { repoRootFor, sanitizeProjectKey } from "../agent/memory-dir";
+import { keptProjectKeys } from "./project-keys";
 import { projectWalk } from "./project-walk";
 import { CONFIG_COPY_FILES, configCopyDenies, homeDenyRead, homeLinuxWriteDenies, homeNamedDenials, homeWriteExcept, ownHomeConfigDenies, strictlyInside, type HomeReadSandbox } from "./turn-loop/home-deny";
 import { linuxAllowBindModeHere } from "@waifucave/clover-agent-runtime/sandbox";
-import { compatibilityKeys } from "@waifucave/clover-agent-sdk";
 import { projectScopeRootFor, projectScopeTrusted } from "./run-home-input";
 import { parseRule } from "../agent/permission-rules";
 import { keychainService } from "../profile";
@@ -105,16 +105,15 @@ export function permissionModeFor(policy: SessionApprovalPolicy): PermissionMode
  *  capability that exists in one and not the other is a loud failure rather than a silently unexposed
  *  tool.
  *
- *  `Browser` is the only all-three entry (chat's read-only restriction is enforced INSIDE the
- *  capability, not by hiding the tool); `Computer` is code+dispatch; office and LSP are code-only; the
- *  `sessions` pair is dispatch-only (ManageSession was removed 2026-10-02). */
+ *  `Computer` is code+dispatch; office and LSP are code-only; the `sessions` pair is dispatch-only
+ *  (ManageSession was removed 2026-10-02). The Browser tool was the only all-three entry until it left
+ *  with the Browser tool plugin (2026-12-22): OpenSky's js tool is the browser door now, as a plugin tool. */
 export const CAPABILITY_TOOL_MODES: Readonly<Record<string, { modes: readonly SessionMode[]; plainName?: string }>> = {
   "mcp__moss__sessions__session_spawn": { modes: ["dispatch"], plainName: "SpawnSession" },
   "mcp__moss__sessions__list_sessions": { modes: ["dispatch"], plainName: "ListSessions" },
   "mcp__moss__computer__computer": { modes: ["code", "dispatch"], plainName: "Computer" },
   // ComputerV2 (2026-10-08): code + dispatch, never chat (R14) — built instead of `Computer`.
   "mcp__moss__computer_v2__script": { modes: ["code", "dispatch"], plainName: "ComputerV2" },
-  "mcp__moss__browser__browser": { modes: ["code", "dispatch", "chat"], plainName: "Browser" },
   "mcp__moss__office__docs": { modes: ["code"] },
   "mcp__moss__office__sheets": { modes: ["code"] },
   "mcp__moss__office__slides": { modes: ["code"] },
@@ -133,13 +132,12 @@ export const CAPABILITY_TOOL_MODES: Readonly<Record<string, { modes: readonly Se
  *
  * Chat is "conversation-with-a-memory": no filesystem, no shell, no repo (the shipped Chat Slice A
  * design): `AskUserQuestion`, `WebFetch` (the only way chat reads a page — the SDK's own, with the
- * daemon's domain floor and a `privateAddressPolicy` of `deny`), `ToolSearch` (deferral needs it now that
- * `Browser`, an MCP tool, starts deferred) and `advisor`. **NOT the messaging trio** — `SendMessage`,
+ * daemon's domain floor and a `privateAddressPolicy` of `deny`), `ToolSearch` (deferral needs it: every MCP tool starts deferred) and `advisor`. **NOT the messaging trio** — `SendMessage`,
  * `ListAgents`, `ReadNotifications` (user ruling 2026-10-02: whoever has SendMessage can message and resume
  * sessions, and chat must not have it). Being outside this list they land in chat's fail-closed
  * `disallowedTools` too (`KNOWN_RUNTIME_BUILTINS`), and the standing server's alias twins with them.
- * `Browser` is not a built-in and is not named here: MCP tools are never filtered by `tools`, and the
- * `browser` capability server is the one that decides chat gets it.
+ * No capability tool is named here: MCP tools are never filtered by `tools`, and the capability
+ * servers decide exposure by mode themselves (the Browser tool's server left with the tool).
  */
 export const CHAT_BUILTIN_TOOLS: readonly string[] = ["AskUserQuestion", "ToolSearch", "WebFetch", "advisor"];
 
@@ -149,7 +147,7 @@ export const CHAT_BUILTIN_TOOLS: readonly string[] = ["AskUserQuestion", "ToolSe
  * `AskUserQuestion`, `PushNotification`, `ScheduleWakeup`, plus `ToolSearch` so the deferred tools load.
  * (`TaskStop` also stops a code SESSION by its `s_…` id since agent SDK 0.0.39 — `host_session_stop`;
  * the host predicate reserves future Cowork participation, but Cowork is not available today.)
- * `SpawnSession`/`ListSessions`/`Computer`/`Browser` are the daemon's capability tools (ManageSession was
+ * `SpawnSession`/`ListSessions`/`Computer` are the daemon's capability tools (ManageSession was
  * removed from dispatch 2026-10-02)
  * (MCP, never filtered by `tools`); a user/plugin MCP server's tools arrive the same way, deferred.
  *
@@ -1179,17 +1177,17 @@ export interface CodeSessionOwnFolders {
 /** The project keys a coding session's store entries are under (`<store>/projects/<key>`): its transcripts' (the cwd's)
  *  and its memory's (the repository's), as the agent SDK derives them and as the daemon files its MEMDIR
  *  (`memoryProjectKeyFor`), and the shared `_global` and `_assistant` memory buckets. */
-export function codeSessionProjectKeys(cwd?: string | null, home?: string): string[] {
+export function codeSessionProjectKeys(cwd?: string | null, home?: string, sessionId?: string): string[] {
   const keys = new Set(["_global", "_assistant"]);
   if (cwd) {
+    // The keys the session's runtime child started with (`project-keys.ts`): worked out off the loop at its start and
+    // kept for its life, as the runtime keeps its own.
     try {
-      const k = compatibilityKeys(cwd);
+      const k = keptProjectKeys(cwd, sessionId);
       keys.add(k.transcriptProjectKey);
       keys.add(k.memoryProjectKey);
+      if (home !== undefined) keys.add(sanitizeProjectKey(k.mossMemoryRoot));
     } catch { /* a cwd that can't be resolved has no entry of its own */ }
-    if (home !== undefined) {
-      try { keys.add(memoryProjectKeyFor(cwd, { mossHome: home })); } catch { /* as above */ }
-    }
   }
   return [...keys];
 }
@@ -1224,7 +1222,7 @@ export function codeSessionHomeDenyRead(home: string, cwd?: string | null, extra
     try { names = readdirSync(dir); } catch { /* not there yet */ }
     return names.filter((n) => n !== "projects").map((n) => join(dir, n));
   };
-  const keys = codeSessionProjectKeys(cwd, home);
+  const keys = codeSessionProjectKeys(cwd, home, own.session?.id);
   return homeDenyRead({
     home,
     platform,
@@ -1305,7 +1303,7 @@ export function childSandboxConfigFor(home: string, cwd?: string | null, extraDi
  *  (`homeWriteExcept`): its own outputs folder, its own project keys' `memory` folders (its transcripts' and its
  *  memory's key; never the shared buckets), and its working directories that lie inside the home. */
 export function codeSessionOwnWritePlaces(home: string, cwd?: string | null, extraDirs: readonly string[] = [], own: CodeSessionOwnFolders = {}): string[] {
-  const keys = codeSessionProjectKeys(cwd, home).filter((k) => k !== "_global" && k !== "_assistant");
+  const keys = codeSessionProjectKeys(cwd, home, own.session?.id).filter((k) => k !== "_global" && k !== "_assistant");
   // A working directory inside the home counts only where work is meant to happen (`workDirInHomeRefusal`); never a
   // fenced item, or a folder holding one (`homeWriteExcept` and `homeWriteDenial` filter those again).
   const inHome = [...(cwd ? [cwd] : []), ...extraDirs].filter((d) => strictlyInside(resolve(d), resolve(home)) && workDirInHomeRefusal(home, [d], own.session) === undefined);
@@ -1397,10 +1395,10 @@ export function settingsAdditionalDirectories(settings: Record<string, unknown> 
 export function shellLeftOutNote(leftOut: readonly string[], outputsDir?: string): { model: string; notice: { kind: string; text: string } } | undefined {
   if (leftOut.length === 0) return undefined;
   return {
-    model: `# The shell on this computer\nThis computer's sandbox (a bubblewrap without the 2024 security update) can't give your shell the session's own folders inside MOSS's folder while your working directory holds it: ${leftOut.join(", ")}. Your shell can't read them, and what it writes there doesn't persist (the command sees an empty folder). Use the Read tool there; write only in your outputs folder${outputsDir === undefined ? "" : ` (${outputsDir})`} and your memory, with the Write tool.`,
+    model: `# The shell in this environment\nThis environment's sandbox (a bubblewrap without the 2024 security update) can't give your shell the session's own folders inside MOSS's folder while your working directory holds it: ${leftOut.join(", ")}. Your shell can't read them, and what it writes there doesn't persist (the command sees an empty folder). Use the Read tool there; write only in your outputs folder${outputsDir === undefined ? "" : ` (${outputsDir})`} and your memory, with the Write tool.`,
     notice: {
       kind: "shell-own-folders-unavailable",
-      text: "On this computer a session started in your home folder can't use its own folders from the shell: start it in a project folder, or update bubblewrap (this one lacks its 2024 security update).",
+      text: "On this environment a session started in your home folder can't use its own folders from the shell: start it in a folder inside your home, or update bubblewrap (this one lacks its 2024 security update).",
     },
   };
 }

@@ -296,7 +296,11 @@ export class GroupKeeper {
       throw err;
     }
     // The service took the key out of the old group with the join; a service that didn't takes its own removal.
-    await this.#leave(old, "moved", true);
+    if (!(await this.#leave(old, "moved", true))) {
+      // A group set here meanwhile (a pairing's merge) is kept: this move doesn't write over it.
+      this.#log(`moving into ${group}: another group was set here meanwhile and is kept`);
+      return;
+    }
     this.#o.registry.setGroup({ id: group, joinedAt: this.#o.clock.now(), ownKey: mine, members: { [peer]: { key: admit.by, since: this.#o.clock.now() } } });
     this.#o.onChanged?.();
     await this.#readQuiet();
@@ -317,7 +321,9 @@ export class GroupKeeper {
     }
   }
 
-  async #leave(old: GroupRecord, how: GroupLeaving, removeSelf: boolean): Promise<void> {
+  /** Leaves `old`: true when this computer's group record let it go (or holds none), false when a different group is
+   *  current (one set meanwhile, which is kept and which the caller doesn't write over). */
+  async #leave(old: GroupRecord, how: GroupLeaving, removeSelf: boolean): Promise<boolean> {
     await this.#o.beforeLeave?.(old.id).catch(() => undefined);
     const key = await this.#key(old);
     if (key && removeSelf) {
@@ -327,10 +333,17 @@ export class GroupKeeper {
         this.#log(`leaving ${old.id}: ${errText(err)}`);
       }
     }
-    if (this.#o.registry.group()?.id === old.id) {
-      await this.#o.store.delete(groupKeyRef(old.id));
-      this.#o.registry.leaveGroup(how);
-    }
+    const now = this.#o.registry.group();
+    if (now === undefined) return true;
+    if (now.id !== old.id) return false;
+    await this.#o.store.delete(groupKeyRef(old.id));
+    // The key's removal waits on the disk while requests are served: a group set meanwhile (a pairing's merge) is kept,
+    // and only the group this leaves is let go, checked in the same step as the leave.
+    const after = this.#o.registry.group();
+    if (after === undefined) return true;
+    if (after.id !== old.id) return false;
+    this.#o.registry.leaveGroup(how);
+    return true;
   }
 
   /** The other linked computers hear of the change: the old group's follow, the new group's learn the key. */
@@ -380,7 +393,8 @@ export class GroupKeeper {
   /** Founds a new group in place of `old` (proposal 5; with an account, the account replaces the group, proposal 6),
    *  then shows a card naming each computer it would invite. */
   async #startOver(old: GroupRecord, how: "removed" | "left"): Promise<void> {
-    await this.#leave(old, how, how === "left");
+    // A group set while this one was left (a pairing's merge) is this computer's group now: no new one is founded.
+    if (!(await this.#leave(old, how, how === "left"))) return;
     if (await this.#o.signedIn()) return;
     const hs = this.#o.handshake;
     const key = generateEd25519();
@@ -407,7 +421,7 @@ export class GroupKeeper {
   async #inviteByCard(old: GroupRecord, group: string, computers: string[]): Promise<void> {
     const picked = await this.#pick({
       title: "Start a new group for your devices?",
-      detail: "This computer can't stay in your devices' group: another device removed it, or its revoke couldn't get your devices' agreement. The computers you check are asked to move with it; leave out any you don't trust.",
+      detail: "This environment can't stay in your devices' group: another device removed it, or its revoke couldn't get your devices' agreement. The environments you check are asked to move with it; leave out any you don't trust.",
     }, computers);
     if (picked) this.#inviteAll(old, group, "recovery", picked);
   }
@@ -421,7 +435,7 @@ export class GroupKeeper {
       fields: text.rows === undefined
         ? { title: { type: "text", text: text.title }, detail: { type: "list", items: [text.detail] } }
         : { title: { type: "text", text: text.title }, what: { type: "text", text: text.detail }, detail: nameRows(text.rows) },
-      ...(computers.length > 0 ? { children: computers.map((d, i) => ({ id: ids[i]!, label: this.#o.registry.get(d)?.name ?? "a computer", checked: true })) } : {}),
+      ...(computers.length > 0 ? { children: computers.map((d, i) => ({ id: ids[i]!, label: this.#o.registry.get(d)?.name ?? "an environment", checked: true })) } : {}),
     }, { noTimeout: true });
     if (!answer.ok) return undefined;
     return computers.filter((_, i) => answer.checked.includes(ids[i]!));
@@ -438,7 +452,7 @@ export class GroupKeeper {
     }
     if (await this.#o.signedIn()) throw new ContractError("refused", "a signed-in device keeps no group");
     const g = this.#o.registry.group();
-    if (!g || g.id !== p.group || g.pendingCreate || g.pendingJoin) throw new ContractError("refused", "not this computer's group");
+    if (!g || g.id !== p.group || g.pendingCreate || g.pendingJoin) throw new ContractError("refused", "not this environment's group");
     if (Math.abs(p.t - this.#o.handshake.now()) > STATEMENT_FRESH_MS) throw new ContractError("invalid", "t is out of the service's window");
     const key = await this.#key(g);
     if (!key) throw new ContractError("not_found", "the group's key is gone");
@@ -448,7 +462,7 @@ export class GroupKeeper {
     const invited = expected !== undefined && expected.group === p.group && expected.key === p.key;
     // The key bound at pairing (bindings are never overwritten), and only while its join is pending (not live below).
     const resign = g.members[from]?.key === p.key;
-    if (!invited && !resign) throw new ContractError("refused", "this computer didn't invite that key");
+    if (!invited && !resign) throw new ContractError("refused", "this environment didn't invite that key");
     const live = new Set((await this.#o.handshake.readGroup(g.id, key)).members.map((m) => m.key));
     const known = g.members[from]?.key;
     if (live.has(p.key) || (known !== undefined && live.has(known))) throw new ContractError("refused", "that device already has a key in the group");
@@ -463,18 +477,18 @@ export class GroupKeeper {
     if (typeof p?.group !== "string" || typeof p.key !== "string" || typeof p.t !== "number") throw new ContractError("invalid", "link.group.cosign takes a group, a member key and t");
     const keeps = Array.isArray(p.keeps) ? p.keeps.filter((k): k is string => typeof k === "string").slice(0, 32) : [];
     const g = this.#o.registry.group();
-    if (!g || g.id !== p.group || g.members[from] === undefined) throw new ContractError("refused", "not a member of this computer's group");
-    if (p.key === g.ownKey) throw new ContractError("refused", "this computer doesn't agree to its own removal");
+    if (!g || g.id !== p.group || g.members[from] === undefined) throw new ContractError("refused", "not a member of this environment's group");
+    if (p.key === g.ownKey) throw new ContractError("refused", "this environment doesn't agree to its own removal");
     if (Math.abs(p.t - this.#o.handshake.now()) > STATEMENT_FRESH_MS) throw new ContractError("invalid", "t is out of the service's window");
     const key = await this.#key(g);
     if (!key) throw new ContractError("not_found", "the group's key is gone");
     const target = deviceOfKey(g, p.key);
     // Its name as this computer knows it, else as the asker named it.
-    const name = (target && this.#o.registry.get(target)?.name) ?? (typeof p.name === "string" && cleanName(p.name) ? p.name : "a device this computer doesn't know");
-    const asker = this.#o.registry.get(from)?.name ?? "another computer";
+    const name = (target && this.#o.registry.get(target)?.name) ?? (typeof p.name === "string" && cleanName(p.name) ? p.name : "a device this environment doesn't know");
+    const asker = this.#o.registry.get(from)?.name ?? "another environment";
     const keptNames = keeps.map((k) => {
       const d = deviceOfKey(g, k);
-      return (d && this.#o.registry.get(d)?.name) ?? "a device this computer doesn't know";
+      return (d && this.#o.registry.get(d)?.name) ?? "a device this environment doesn't know";
     });
     const { ok } = await this.#ask({
       kind: "change", origin: "user", computers: [], effect: "other", change: "device-revoke", computersOnly: {}, ...(target === undefined ? {} : { aboutDevice: target }),
@@ -497,20 +511,20 @@ export class GroupKeeper {
     if (await this.#o.signedIn()) throw new ContractError("refused", "a signed-in device keeps no group");
     const mine = this.#o.registry.group();
     if (mine?.id === p.group) return { joined: true };
-    if (this.#o.registry.groupLeft(p.group)) throw new ContractError("refused", "this computer left that group");
+    if (this.#o.registry.groupLeft(p.group)) throw new ContractError("refused", "this environment left that group");
     // Only from a computer of this computer's own group, about leaving that group.
-    if (!mine || mine.id !== p.from || mine.members[from] === undefined) throw new ContractError("refused", "not from this computer's group");
-    const asker = this.#o.registry.get(from)?.name ?? "Another computer";
+    if (!mine || mine.id !== p.from || mine.members[from] === undefined) throw new ContractError("refused", "not from this environment's group");
+    const asker = this.#o.registry.get(from)?.name ?? "Another environment";
     const others = Object.keys(mine.members).filter((d) => d !== from && this.#isMember(d));
     const picked = await this.#pick(p.reason === "merge"
       ? {
-        title: "Move this computer into a new group?",
-        detail: "The device named below was paired with another of your devices and moved into its group. The computers you check are asked to move too.",
+        title: "Move this environment into a new group?",
+        detail: "The device named below was paired with another of your devices and moved into its group. The environments you check are asked to move too.",
         rows: [{ label: "The device asking", value: asker }],
       }
       : {
-        title: "Move this computer to a new group?",
-        detail: "The device named below can't stay in your devices' group: another device removed it, or its revoke couldn't get your devices' agreement. Say yes only if you know why. The computers you check are asked to move too.",
+        title: "Move this environment to a new group?",
+        detail: "The device named below can't stay in your devices' group: another device removed it, or its revoke couldn't get your devices' agreement. Say yes only if you know why. The environments you check are asked to move too.",
         rows: [{ label: "The device asking", value: asker }],
       }, others);
     if (!picked) throw new ContractError("refused", "the user didn't agree");

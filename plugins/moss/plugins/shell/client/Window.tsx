@@ -7,10 +7,9 @@
 // (its skin and shape). The sidebar is the app's own and is drawn the same on every tab, whatever the bot's theme says.
 //
 // Sealed cards (§5.5) count a click only while nothing covers them:
-// - **Dialogs.** While any card this window will draw is waiting, no dialog opens, and one already open
-//   closes (the same rule as the composer's menus). That includes a card raised from the dialog itself:
-//   asking Settings for a level change or to remove a device closes Settings, and the card shows where
-//   the window draws it. The bar says why.
+// - **Dialogs.** While any card this window will draw is waiting, no dialog opens (the bar says why). A dialog
+//   already open when a card comes stays open, on the same page: that includes a card raised from the dialog
+//   itself (pairing a device, removing one, a level change), which is never drawn under it.
 // - **The title bar.** It is translucent, and the conversation scrolls under it. The bot tab tells the
 //   conversation how tall the bar is (`--cl-inset-top`), so its content starts below the bar and a card it
 //   brings into view stops below it.
@@ -19,8 +18,11 @@
 // column and composer (`--cl-axis-shift`): toward the main column's middle, as far as the column leaves
 // room.
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent, type ReactNode } from "react";
+import { conversationChrome, ConversationEdge, UltraThinMaterial, useConversationDock } from "@waifucave/moss-plugin-sdk/ui";
 import { ChromeActionRow, ChromeContext, SidebarButton, type ChromeApi, type ChromePartId } from "./chrome";
-import { IconChevronDown } from "./icons";
+import { IconChevronDown, IconSidebar } from "./icons";
+import { usePanelResize } from "./PanelResize";
+import { useSidebarResize } from "./SidebarResize";
 import { S } from "./strings";
 
 /** The shell tokens of one bot, from the tokens the main process hands the shell (`shell.<bot>.<name>`): the groups it
@@ -99,10 +101,19 @@ export interface WindowProps {
   skin?: Record<string, string>;
   /** The `sidebar` spot. */
   sidebar: ReactNode;
+  /** The sidebar is hidden: the window draws no sidebar at all (no strip), the content takes the whole width, and a button in the
+   *  bar, after the window's own controls, shows it again (`onShowSidebar`). The spot stays mounted, unseen, so what it keeps
+   *  (its list, its place, what it is watching) is there when it comes back. */
+  sidebarHidden?: boolean;
+  onShowSidebar?: () => void;
+  /** Something the sidebar would be telling the person waits (a session that needs an answer): a small neutral mark on the show button. */
+  sidebarNotice?: boolean;
   /** The open tab's name: a bot's, an agent's or a session's. */
   title: string;
   /** Opens the tab's menu (rename, fork, archive…) when the host has one. */
   onTitleMenu?: () => void;
+  /** The strip of open sessions (`SessionTabs`): it takes the title's place at the bar's start, and a page's own line follows it. */
+  tabs?: ReactNode;
   /** The panel toggles, at the title bar's end. */
   toggles?: ReactNode;
   /** The `main` spot: the bot tab (conversation and composer), a settings page, or an app. */
@@ -112,6 +123,10 @@ export interface WindowProps {
   side?: ReactNode;
   /** The `panel` spot, when a panel is open. */
   panel?: ReactNode;
+  /** The panel takes the whole area right of the sidebar and the conversation is hidden, kept as it was (its place, draft and
+   *  running turn stay): only in the standard column, so a drawer or a layout's own panels ignore it, and the caller turns it
+   *  off while a card waits (the conversation holds the sealed card, and a hidden frame cannot be pressed). */
+  panelFull?: boolean;
   /** The shape the bot's theme gives the chrome (`shapeOf`); the standard when absent. */
   shape?: ChromeShape;
   /** What the chrome's parts need (`chrome.tsx`): the window adds where the panels show and which parts a layout placed. */
@@ -145,6 +160,14 @@ export interface WindowProps {
   /** The window has a system material behind it (sidebar vibrancy on macOS, acrylic on Windows 11; lane E):
    *  the sidebar lets it through. Without one (Linux), the sidebar is a solid colour. */
   translucent?: boolean;
+  /** The width the person kept for the side panel (one for the whole app), or none for the drawn default. */
+  panelWidth?: number;
+  /** Told the width when a drag or key press on the panel's edge ends, and `undefined` when a double click puts the default back. */
+  onPanelWidth?: (px: number | undefined) => void;
+  /** The width the person kept for the stock sidebar (one for the whole app), or none for the default (`SIDEBAR_DEFAULT`). */
+  sidebarKept?: number;
+  /** Told the width when a drag or key press on the sidebar's edge ends, and `undefined` when a double click puts the default back. */
+  onSidebarKept?: (px: number | undefined) => void;
 }
 
 const FOCUSABLE = 'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
@@ -212,18 +235,23 @@ function DialogLayer({ children, onClose }: { children: ReactNode; onClose?: () 
 
 const STANDARD_SHAPE: ChromeShape = { bar: "standard", panel: "column", vars: {} };
 
-export function Window({ sidebar, title, onTitleMenu, toggles, children, side, panel, dialog, cardPending = false, onCloseDialog, translucent = false, status, skin, shape = STANDARD_SHAPE, chrome, barFill, provides, onSidebarWidth, safeArea, pageBar, onBarHeight }: WindowProps) {
+export function Window({ sidebar, sidebarHidden = false, onShowSidebar, sidebarNotice = false, title, onTitleMenu, tabs, toggles, children, side, panel, panelFull = false, dialog, cardPending = false, onCloseDialog, translucent = false, status, skin, shape = STANDARD_SHAPE, chrome, barFill, provides, onSidebarWidth, safeArea, pageBar, onBarHeight, panelWidth, onPanelWidth, sidebarKept, onSidebarKept }: WindowProps) {
   // The colours stay as the last skin left them while the paint fades out, so text never jumps ahead of its ground.
   const [shown, setShown] = useState(skin);
   useEffect(() => { if (skin) setShown(skin); }, [skin]);
   const vars: Record<string, string> = {};
   for (const [name, prop] of Object.entries(SKIN_VARS)) { const v = (skin ?? shown)?.[name]; if (v) vars[prop] = v; }
-  // A dialog asked for while a card waits stays shut, and one open when a card arrives closes; either way
-  // the bar says so until the card is answered.
+  // A dialog asked for while a card waits stays shut, the bar saying so until the card is answered. A dialog that was open when a card
+  // came stays open, on the same page: the card is the engine's, placed outside the dialog (Settings reports no tab it shows, so the
+  // router never puts a card under it), and what the person started in Settings is confirmed where they did it. The ref is set while
+  // drawing so the first frame of a dialog opened with no card waiting is not held back.
   const [held, setHeld] = useState(false);
   const wantsDialog = dialog !== undefined && dialog !== null && dialog !== false;
+  const openedFree = useRef(false);
+  if (!wantsDialog) openedFree.current = false;
+  else if (!cardPending) openedFree.current = true;
   useEffect(() => {
-    if (cardPending && wantsDialog) {
+    if (cardPending && wantsDialog && !openedFree.current) {
       setHeld(true);
       onCloseDialog?.();
     }
@@ -231,7 +259,7 @@ export function Window({ sidebar, title, onTitleMenu, toggles, children, side, p
   useEffect(() => {
     if (!cardPending) setHeld(false);
   }, [cardPending]);
-  const showDialog = wantsDialog && !cardPending;
+  const showDialog = wantsDialog && openedFree.current;
 
   // The parts a bot's layout placed (`chrome.*`): counted while mounted. They leave the standard bar; with no bar, a part nothing
   // placed is not shown, but the sidebar's button and a place to drag the window always are (a small fallback).
@@ -255,6 +283,8 @@ export function Window({ sidebar, title, onTitleMenu, toggles, children, side, p
   // else from the shell's own small fallback. The sidebar itself is always the window's own, drawn as on every tab.
   const noBar = shape.bar === "none";
   const needSidebarButton = noBar && settled && !placed.has("sidebar") && provides?.sidebar !== true;
+  // The button that brings a hidden sidebar back: the window's own, unless the bot's controls or its layout offer one.
+  const reveal = sidebarHidden && settled && onShowSidebar !== undefined && !placed.has("sidebar") && provides?.sidebar !== true;
   const needDrag = noBar && settled && !placed.has("drag") && provides?.drag !== true;
 
   // The window controls' reach (the macOS buttons the sidebar already leaves 80 px for): nothing of a layout's may sit under them.
@@ -262,6 +292,8 @@ export function Window({ sidebar, title, onTitleMenu, toggles, children, side, p
 
   // The sidebar's drawn width, measured: said once laid out and again only when it changes (no width animates, so a fold is one report).
   const sidebarBox = useRef<HTMLDivElement>(null);
+  const rootBox = useRef<HTMLDivElement>(null);
+  const panelBox = useRef<HTMLElement>(null);
   const barBox = useRef<HTMLElement>(null);
   const toldBar = useRef<((px: number) => void) | undefined>(onBarHeight);
   toldBar.current = onBarHeight;
@@ -283,7 +315,8 @@ export function Window({ sidebar, title, onTitleMenu, toggles, children, side, p
   toldWidth.current = onSidebarWidth;
   useLayoutEffect(() => {
     const el = sidebarBox.current;
-    if (el === null) return;
+    // Hidden, the sidebar has no element and no width: a tab learns that the content starts at the window's edge.
+    if (el === null) { toldWidth.current?.(0); return; }
     let last = -1;
     const measure = () => {
       const px = Math.round(el.getBoundingClientRect().width);
@@ -294,21 +327,29 @@ export function Window({ sidebar, title, onTitleMenu, toggles, children, side, p
     const ro = new ResizeObserver(measure);
     ro.observe(el);
     return () => ro.disconnect();
-  }, []);
+  }, [sidebarHidden]);
+  // The panel's edge: a handle, and the width a kept value (clamped to the room) gives it; a narrow window shows the column as a drawer.
+  const resize = usePanelResize({ shapePanel: shape.panel, asideShown: Boolean(panel) && !panelsPlaced, kept: panelWidth, onKeep: onPanelWidth, root: rootBox, sidebar: sidebarBox, panel: panelBox, rev: sidebarHidden });
+  if (resize.width !== undefined) chromeVars["--cl-panel-w"] = `${resize.width}px`;
+  // The sidebar's edge, the same: the stock sidebar is drawn at the kept width (held to the room) or the default.
+  const sideResize = useSidebarResize({ kept: sidebarKept, onKeep: onSidebarKept, root: rootBox, sidebar: sidebarBox, rev: sidebarHidden });
+  chromeVars["--cl-sidebar-w"] = `${sideResize.width}px`;
+  const full = panelFull && Boolean(panel) && !panelsPlaced && resize.mode === "column";
   if (shape.bar === "standard" && shape.vars["--cl-shape-bar-height"] !== undefined) chromeVars["--moss-plugin-moss-bar-height"] = shape.vars["--cl-shape-bar-height"];
 
   const stockBar = (
     <>
+          {tabs}
           {pageBar !== undefined ? (
             <div className="cl-window__page-bar">{pageBar}</div>
-          ) : placed.has("title") ? null : onTitleMenu ? (
+          ) : tabs !== undefined || placed.has("title") ? null : onTitleMenu ? (
             <button type="button" className="cl-window__title" aria-haspopup="menu" aria-label={S.sessionMenu(title)} onClick={onTitleMenu}>
-              <span className="cl-window__title-text">{title}</span>
+              <span className="cl-window__title-text" title={title}>{title}</span>
               <IconChevronDown />
             </button>
           ) : (
             <h1 className="cl-window__title">
-              <span className="cl-window__title-text">{title}</span>
+              <span className="cl-window__title-text" title={title}>{title}</span>
             </h1>
           )}
           <span className="cl-window__note" role="status">
@@ -326,18 +367,29 @@ export function Window({ sidebar, title, onTitleMenu, toggles, children, side, p
 
   return (
     <ChromeContext.Provider value={api}>
-    <div className="cl-window" data-panel={panel ? "open" : undefined} data-side={side ? "open" : undefined} data-translucent={translucent || undefined} data-under-bar={pageBar !== undefined || undefined} data-skin={groupsOf(skin)}
-      data-bar-mode={shape.bar} data-collapsed={chrome?.sidebarCollapsed || undefined} data-panel-mode={shape.panel} data-panel-over={shape.panel !== "column" || undefined}
-      style={{ ...vars, ...chromeVars } as CSSProperties}>
-      <div className="cl-window__sidebar" ref={sidebarBox}>
-        <div className="cl-window__sidebar-content">{sidebar}</div>
-      </div>
+    <div className="cl-window" data-panel={panel ? "open" : undefined} data-panel-full={full || undefined} data-side={side ? "open" : undefined} data-translucent={translucent || undefined} data-under-bar={pageBar !== undefined || undefined} data-skin={groupsOf(skin)}
+      data-bar-mode={shape.bar} data-collapsed={sidebarHidden || chrome?.sidebarCollapsed || undefined} data-sidebar={sidebarHidden ? "hidden" : undefined} data-reveal={reveal || undefined} data-panel-mode={resize.mode} data-panel-over={resize.mode !== "column" || undefined} data-panel-sized={resize.width !== undefined || undefined} data-resizing={resize.resizing || sideResize.resizing || undefined} data-sidebar-sized={sidebarKept !== undefined || undefined}
+      ref={rootBox} style={{ ...conversationChrome(), ...vars, ...chromeVars } as CSSProperties}>
+      {sidebarHidden ? (
+        <div className="cl-window__sidebar-held" hidden>{sidebar}</div>
+      ) : (
+        <UltraThinMaterial surface="sidebar" className="cl-window__sidebar" ref={sidebarBox}>
+          <div className="cl-window__sidebar-content">{sidebar}</div>
+          {sideResize.handle}
+        </UltraThinMaterial>
+      )}
       <section className="cl-window__main" aria-label={title}>
+        {reveal && (
+          <button type="button" className="cl-window__reveal" aria-label={sidebarNotice ? S.showSidebarWaiting : S.showSidebar} title={sidebarNotice ? S.showSidebarWaiting : S.showSidebar} aria-expanded={false} data-notice={sidebarNotice || undefined} onClick={onShowSidebar}>
+            <IconSidebar />
+            {sidebarNotice && <span className="cl-window__reveal-mark" aria-hidden="true" />}
+          </button>
+        )}
         {!noBar && (
-        <header className="cl-window__bar" ref={barBox}>
+        <UltraThinMaterial as="header" surface="bar" className="cl-window__bar" ref={barBox}>
           <SkinPaint id="bar" paint={skin?.["bar"]} />
           {barFill ? barFill(stockBar) : stockBar}
-        </header>
+        </UltraThinMaterial>
         )}
         {needDrag && <div className="cl-chrome-drag cl-chrome-drag--fallback" aria-hidden="true" />}
         {needSidebarButton && <SidebarButton className="cl-chrome-fallback" />}
@@ -351,7 +403,7 @@ export function Window({ sidebar, title, onTitleMenu, toggles, children, side, p
           </footer>
         )}
       </section>
-      {panel && !panelsPlaced && <aside className="cl-window__panel">{panel}</aside>}
+      {panel && !panelsPlaced && <aside className="cl-window__panel" ref={panelBox}>{full ? null : resize.handle}{panel}</aside>}
       {showDialog && <DialogLayer onClose={onCloseDialog}>{dialog}</DialogLayer>}
     </div>
     </ChromeContext.Provider>
@@ -363,13 +415,15 @@ export function Window({ sidebar, title, onTitleMenu, toggles, children, side, p
  *  starts) and both follow the axis shift; with a stage, the stage takes the top instead. In the panel (an agent opened
  *  from a bot's slim column), neither applies. */
 export function BotTab({ header, stage, conversation, controls, composer }: { header?: ReactNode; stage?: ReactNode; conversation: ReactNode; controls?: ReactNode; composer: ReactNode }) {
+  const dock = useConversationDock();
   return (
     <div className="cl-bot-tab">
       {header && <div className="cl-bot-tab__header">{header}</div>}
       {stage && <div className="cl-bot-tab__stage">{stage}</div>}
       <div className="cl-bot-tab__conversation">{conversation}</div>
       {controls && <div className="cl-bot-tab__controls">{controls}</div>}
-      <div className="cl-bot-tab__composer">{composer}</div>
+      <ConversationEdge />
+      <div className="cl-bot-tab__composer" ref={dock}>{composer}</div>
     </div>
   );
 }

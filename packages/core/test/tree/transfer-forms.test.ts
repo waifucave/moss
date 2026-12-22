@@ -26,9 +26,9 @@ describe("transferParse", () => {
     expect(transferParse("cp *.txt home/Alpha/in", "home/Beta/w")).toMatchObject({ sources: [{ path: "home/Beta/w/*.txt", glob: true }] });
     expect(transferParse("cp -i a home/Alpha/b", "home/Beta")).toMatchObject({ noClobber: true });
     // Refused by name.
-    expect(transferParse("cp -u home/Beta/a home/Alpha/", "\0")).toEqual({ refused: "cp between computers takes -r, -a, -f, -p, -n, -i and -v; not -u" });
-    expect(transferParse("cp ~/a home/Beta/", "\0")).toEqual({ refused: "cp between computers doesn't expand ~: write the path out (home/<Computer>/…)" });
-    expect(transferParse("cp $HOME/a home/Beta/", "\0")).toEqual({ refused: "cp between computers doesn't expand $ variables: write the path out" });
+    expect(transferParse("cp -u home/Beta/a home/Alpha/", "\0")).toEqual({ refused: "cp between environments takes -r, -a, -f, -p, -n, -i and -v; not -u" });
+    expect(transferParse("cp ~/a home/Beta/", "\0")).toEqual({ refused: "cp between environments doesn't expand ~: write the path out (home/<Environment>/…)" });
+    expect(transferParse("cp $HOME/a home/Beta/", "\0")).toEqual({ refused: "cp between environments doesn't expand $ variables: write the path out" });
     expect(transferParse("mv -r home/Beta/a home/Alpha/", "\0")).toEqual({ refused: "mv takes no -r: it moves a folder as it is" });
     // Not a transfer: no tree path, or not a simple command, or not cp/mv.
     expect(transferParse("cp -u a b", "\0")).toBeNull();
@@ -44,7 +44,7 @@ describe("transferParse", () => {
   });
 });
 
-describe("cp and mv between computers", () => {
+describe("cp and mv between environments", () => {
   async function two() {
     cluster = new Cluster();
     const studio = await cluster.add("Studio");
@@ -76,17 +76,17 @@ describe("cp and mv between computers", () => {
     // should-fix 3: no remove-then-copy, which a failure between the two would leave with neither file there).
     writeFileSync(join(laptop.home, "w", "a.txt"), "newer");
     expect(await run(4, "cp home/Laptop1/w/a.txt home/Studio/in/a.txt")).toMatchObject({ isError: true, output: "cp: home/Studio/in/a.txt already exists; remove it there first" });
-    expect(await run(5, "cp -f home/Laptop1/w/a.txt home/Studio/in/a.txt")).toMatchObject({ isError: true, output: "cp: home/Studio/in/a.txt already exists; -f doesn't replace a file between computers: remove it there first" });
+    expect(await run(5, "cp -f home/Laptop1/w/a.txt home/Studio/in/a.txt")).toMatchObject({ isError: true, output: "cp: home/Studio/in/a.txt already exists; -f doesn't replace a file between environments: remove it there first" });
     expect(readFileSync(join(studio.home, "in", "a.txt"), "utf8")).toBe("from a.txt");
     // Several sources into a file: refused as the shell would.
     expect(await run(6, "cp home/Laptop1/w/a.txt home/Laptop1/w/b.txt home/Studio/in/a.txt")).toMatchObject({ isError: true, output: "cp: target home/Studio/in/a.txt is not a directory (several sources go into a folder that's there)" });
     expect(await run(7, "cp home/Laptop1/w/sub home/Studio/in/")).toMatchObject({ isError: true, output: "cp: home/Laptop1/w/sub is a directory (not copied; add -r)" });
     // A flag it doesn't take: refused by name, nothing copied.
-    expect(await run(8, "cp -u home/Laptop1/w/c.md home/Studio/in/")).toMatchObject({ isError: true, output: "cp between computers takes -r, -a, -f, -p, -n, -i and -v; not -u" });
+    expect(await run(8, "cp -u home/Laptop1/w/c.md home/Studio/in/")).toMatchObject({ isError: true, output: "cp between environments takes -r, -a, -f, -p, -n, -i and -v; not -u" });
     expect(existsSync(join(studio.home, "in", "c.md"))).toBe(false);
     // Sources on both computers into this one: the ones here go in the session's own shell, so a command of their own.
     writeFileSync(join(studio.home, "here.txt"), "here");
-    expect(await run(9, "cp home/Studio/here.txt home/Laptop1/w/b.txt home/Studio/in/")).toMatchObject({ isError: true, output: "cp: some sources are on this computer and the destination is too: copy this computer's sources in a separate command (nothing was copied)" });
+    expect(await run(9, "cp home/Studio/here.txt home/Laptop1/w/b.txt home/Studio/in/")).toMatchObject({ isError: true, output: "cp: some sources are in this environment and the destination is too: copy this environment's sources in a separate command (nothing was copied)" });
     // Every end here: the session's own shell (refused before the transfer is read, as any command here is).
     expect(await run(10, "cp home/Studio/here.txt home/Studio/in/")).toMatchObject({ isError: true, output: { error: "refused" } });
   });
@@ -115,9 +115,9 @@ describe("cp and mv between computers", () => {
   });
 });
 
-describe("the line a failed command gets when it names another computer's path", () => {
+describe("the line a failed command gets when it names another environment's path", () => {
   const names = ["Alpha", "Beta"];
-  test("cat, diff, a redirect, tar: the line; not on success, not for an unknown name, not for the computer it ran on", () => {
+  test("cat, diff, a redirect, tar: the line; not on success, not for an unknown name, not for the environment it ran on", () => {
     expect(elsewhereHint("cat home/Beta/work/a.txt", "Alpha", names)).toBe("home/Beta/work/a.txt is on Beta; this command ran on Alpha. Run it there (`cd home/Beta/work && <command>`) or copy the files here first (`cp home/Beta/work/a.txt <a folder here>`).");
     expect(elsewhereHint("diff home/Alpha/work/a 'home/Beta/work/a'", "Alpha", names)).toContain("home/Beta/work/a is on Beta");
     expect(elsewhereHint("echo hi > home/Beta/work/x", "Alpha", names)).toContain("home/Beta/work/x is on Beta");

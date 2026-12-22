@@ -1,0 +1,3 @@
+// Increment once per MOSS iPhone update, then regenerate the project.
+// The app and its notification extension share this build number.
+CURRENT_PROJECT_VERSION = 2

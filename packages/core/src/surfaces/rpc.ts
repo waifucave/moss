@@ -40,7 +40,7 @@ export const PROGRAM_KEY_LOST = "device.programKey.lost";
 
 /** What MOSS shows while its key waits on the lost-key card (apps/moss answer-key.ts says it). */
 export function lostKeyWaitingWords(program: Program): string {
-  return `${NAMES[program]} can't confirm your answers on this computer: its key was lost or changed. Approve the card on another of your devices, or run \`moss device key reset ${program}\` in a terminal.`;
+  return `${NAMES[program]} can't confirm your answers on this environment: its key was lost or changed. Approve the card on another of your devices, or run \`moss device key reset ${program}\` in a terminal.`;
 }
 
 const REFUSED: Record<string, string> = {
@@ -64,8 +64,8 @@ export function programKeyMethods(deps: ProgramKeyMethodsDeps): Record<string, M
       kind: "change", change: "answer-key-lost", origin: "user", computers: [asked.computer], effect: "other", waitsForUser: true,
       fields: {
         title: { type: "text", text: `${NAMES[program]}'s new key was accepted from your terminal` },
-        what: { type: "text", text: `Your terminal let ${NAMES[program]} register a new answer key on this computer. If you didn't run moss device key reset here, remove this computer from your devices on another one.` },
-        detail: { type: "rows", rows: [{ label: "Computer", value: asked.computer, name: true }, { label: "New key", value: answerKeyWords(input.publicKey).join(" ") }] },
+        what: { type: "text", text: `Your terminal let ${NAMES[program]} register a new answer key on this environment. If you didn't run moss device key reset here, remove this environment from your devices on another one.` },
+        detail: { type: "rows", rows: [{ label: "Environment", value: asked.computer, name: true }, { label: "New key", value: answerKeyWords(input.publicKey).join(" ") }] },
       },
       options: [{ id: "ok", kind: "approve", label: "OK" }],
     } as Parameters<typeof asked.broker.request>[0]).catch(() => undefined);
@@ -79,7 +79,7 @@ export function programKeyMethods(deps: ProgramKeyMethodsDeps): Record<string, M
     const waiting = lost.get(program);
     if (waiting !== undefined && waiting.input.publicKey === input.publicKey && waiting.card !== undefined) return Promise.resolve({ applied: false, card: waiting.card });
     const asked = deps.rotation();
-    if (asked === undefined) throw new MossRpcError(ERR.RETRY, "a new answer key takes the approvals, which aren't running on this computer yet: try again in a moment");
+    if (asked === undefined) throw new MossRpcError(ERR.RETRY, "a new answer key takes the approvals, which aren't running on this environment yet: try again in a moment");
     waiting?.ctl.abort();
     const ctl = new AbortController();
     const entry: { input: ProgramKeyInput; ctl: AbortController; card?: string } = { input, ctl };
@@ -99,9 +99,9 @@ export function programKeyMethods(deps: ProgramKeyMethodsDeps): Record<string, M
       const decision = asked.broker.request({
         kind: "change", change: "answer-key-lost", origin: "user", computers: [asked.computer], effect: "other", binds, waitsForUser: true,
         fields: {
-          title: { type: "text", text: `Accept ${NAMES[program]}'s new key on this computer?` },
-          what: { type: "text", text: `${NAMES[program]} on this computer has a new answer key. Approve only if you reinstalled ${NAMES[program]} or cleared its data here.` },
-          detail: { type: "rows", rows: [{ label: "Computer", value: asked.computer, name: true }, { label: "New key", value: answerKeyWords(input.publicKey).join(" ") }] },
+          title: { type: "text", text: `Accept ${NAMES[program]}'s new key on this environment?` },
+          what: { type: "text", text: `${NAMES[program]} on this environment has a new answer key. Approve only if you reinstalled ${NAMES[program]} or cleared its data here.` },
+          detail: { type: "rows", rows: [{ label: "Environment", value: asked.computer, name: true }, { label: "New key", value: answerKeyWords(input.publicKey).join(" ") }] },
         },
         options: [{ id: "approve", kind: "approve", label: "Accept the new key" }, { id: "deny", kind: "deny", label: "Keep the old key" }],
       } as Parameters<typeof asked.broker.request>[0], { signal: ctl.signal });
@@ -128,7 +128,7 @@ export function programKeyMethods(deps: ProgramKeyMethodsDeps): Record<string, M
   };
   const table = () => {
     const t = deps.table();
-    if (t === undefined) throw new MossRpcError(ERR.RETRY, "this computer's answer keys aren't open yet: try again in a moment");
+    if (t === undefined) throw new MossRpcError(ERR.RETRY, "this environment's answer keys aren't open yet: try again in a moment");
     return t;
   };
 
@@ -168,7 +168,7 @@ export function programKeyMethods(deps: ProgramKeyMethodsDeps): Record<string, M
       const program = conn.program;
       if (conn.role !== "app" || program === undefined) throw new MossRpcError(MOSS_ERR.NOT_THE_USER, "only a program of this desktop holds its answer key");
       const table = deps.table();
-      if (table === undefined) throw new MossRpcError(ERR.RETRY, "this computer's answer keys aren't open yet: try again in a moment");
+      if (table === undefined) throw new MossRpcError(ERR.RETRY, "this environment's answer keys aren't open yet: try again in a moment");
       const p = params as { publicKey: string; held: ProgramKeyInput["held"]; alg?: ProgramKeyInput["alg"]; signature: string; rotation?: ProgramKeyHandOver };
       const input: ProgramKeyInput = { device: deps.device(), program, publicKey: p.publicKey, held: p.held, ...(p.alg !== undefined ? { alg: p.alg } : {}), signature: p.signature };
       let r;
@@ -195,7 +195,7 @@ export function programKeyMethods(deps: ProgramKeyMethodsDeps): Record<string, M
       const why = await table.checkHandOver(input, p.rotation);
       if (why !== "ok") throw new MossRpcError(ERR.INVALID_REQUEST, REFUSED[why] ?? "refused", { code: why });
       const asked = deps.rotation();
-      if (asked === undefined) throw new MossRpcError(ERR.RETRY, "replacing an answer key takes the approvals, which aren't running on this computer yet: try again in a moment");
+      if (asked === undefined) throw new MossRpcError(ERR.RETRY, "replacing an answer key takes the approvals, which aren't running on this environment yet: try again in a moment");
       // One replacement at a time: this one's card withdraws the one before.
       rotating?.abort();
       const ctl = new AbortController();
@@ -217,7 +217,7 @@ export function programKeyMethods(deps: ProgramKeyMethodsDeps): Record<string, M
           kind: "change", change: "answer-key-rotate", origin: "user", computers: [asked.computer], effect: "other", binds,
           fields: {
             title: { type: "text", text: `Replace ${NAMES[program]}'s answer key` },
-            what: { type: "text", text: `Replace the key ${NAMES[program]} answers cards with on this computer? Approve only if you asked for this here.` },
+            what: { type: "text", text: `Replace the key ${NAMES[program]} answers cards with on this environment? Approve only if you asked for this here.` },
             detail: { type: "rows", rows: [
               { label: "Current key", value: answerKeyFingerprint(held.alg ?? "ed25519", held.publicKey) },
               { label: "New key", value: answerKeyFingerprint(input.alg ?? "ed25519", input.publicKey) },

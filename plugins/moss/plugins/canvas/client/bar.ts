@@ -12,14 +12,15 @@ export interface BarState {
   showEnded: boolean;
   /** The + panel is open. */
   panel: boolean;
+  project: boolean;
 }
 
 export interface BarActions {
-  plus(): void;
+  plus(project?: boolean): void;
   toggleEnded(): void;
 }
 
-export const IDLE_BAR: BarState = { ready: false, sessions: 0, folded: 0, showEnded: false, panel: false };
+export const IDLE_BAR: BarState = { ready: false, sessions: 0, folded: 0, showEnded: false, panel: false, project: false };
 
 export interface BarLink {
   state(): BarState;
@@ -27,7 +28,7 @@ export interface BarLink {
   publish(next: BarState): void;
   /** The page's actions, while it is shown; the returned function takes them back (and the line goes idle). */
   attach(actions: BarActions): () => void;
-  plus(): void;
+  plus(project?: boolean): void;
   toggleEnded(): void;
   subscribe(listener: () => void): () => void;
 }
@@ -54,7 +55,7 @@ export function createBarLink(): BarLink {
         tell();
       };
     },
-    plus: () => actions?.plus(),
+    plus: (project) => actions?.plus(project),
     toggleEnded: () => actions?.toggleEnded(),
     subscribe(listener) {
       listeners.add(listener);

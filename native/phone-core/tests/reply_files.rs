@@ -1,0 +1,71 @@
+//! Reply files (`send_file` and a reply's pictures): what the phone receives — names, kinds, states, sizes and
+//! previews, never a path — and what it does with a bad entry. Bad input is dropped, never a panic.
+
+use std::path::PathBuf;
+
+use moss_phone_core::engine::{self, ItemKind, ReplyFile};
+use serde_json::{json, Value};
+
+fn fixture(name: &str) -> Value {
+    let p = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../packages/protocol/generated/moss/fixtures").join(format!("{name}.json"));
+    serde_json::from_str(&std::fs::read_to_string(&p).unwrap_or_else(|e| panic!("{}: {e}", p.display()))).unwrap()
+}
+
+#[test]
+fn the_protocols_reply_files_fixture_decodes() {
+    let i = engine::session_item(&fixture("reply_files")).expect("reply_files decodes");
+    let ItemKind::ReplyFiles { files, caption } = i.kind else { panic!("{:?}", i.kind) };
+    assert_eq!(caption.as_deref(), Some("the build"));
+    assert_eq!(files, vec![ReplyFile { n: 1, name: "app.dmg".into(), picture: false, state: "ok".into(), size: Some(5_600_000), preview: None }]);
+}
+
+#[test]
+fn a_replys_pictures_ride_its_message() {
+    let v = json!({
+        "type": "assistant_message", "seq": 9, "sessionId": "s1", "ts": 5, "threadId": "main", "text": "![cat](/ok/cat.png)",
+        "files": [
+            { "n": 1, "written": "/ok/cat.png", "name": "cat.png", "kind": "picture", "state": "ok", "size": 100, "preview": "QUJD" },
+            { "n": 2, "written": "/ok/report.pdf", "name": "report.pdf", "kind": "file", "state": "too_large", "size": 70000000 }
+        ]
+    });
+    let i = engine::session_item(&v).expect("assistant_message decodes");
+    let ItemKind::Assistant { text, files } = i.kind else { panic!("{:?}", i.kind) };
+    assert_eq!(text, "![cat](/ok/cat.png)");
+    assert_eq!(files.len(), 2);
+    assert!(files[0].picture);
+    assert_eq!(files[0].preview.as_deref(), Some("QUJD"));
+    assert_eq!(files[0].size, Some(100));
+    assert!(!files[1].picture);
+    assert_eq!(files[1].state, "too_large");
+    // No path ever reaches the phone's model of a file.
+    let shown = format!("{:?}", files);
+    assert!(!shown.contains("/ok/"), "no written path in {shown}");
+}
+
+#[test]
+fn a_bad_entry_is_dropped_and_a_bad_preview_is_left_out() {
+    let v = json!({
+        "type": "reply_files", "seq": 3, "sessionId": "s1", "ts": 5, "threadId": "main",
+        "files": [
+            { "n": 0, "name": "zero.txt", "kind": "file", "state": "ok" },
+            { "n": 2, "name": "ok.txt", "kind": "file", "state": "ok", "preview": "not base64!!" },
+            { "n": 3, "name": "big.png", "kind": "picture", "state": "ok", "preview": "A".repeat(95_000) },
+            "junk",
+            { "n": 4, "kind": "file", "state": "ok" }
+        ]
+    });
+    let i = engine::session_item(&v).expect("reply_files decodes");
+    let ItemKind::ReplyFiles { files, .. } = i.kind else { panic!("{:?}", i.kind) };
+    assert_eq!(files.len(), 2);
+    assert_eq!(files[0].name, "ok.txt");
+    assert_eq!(files[0].preview, None, "a non-base64 preview is left out");
+    assert_eq!(files[1].name, "big.png");
+    assert_eq!(files[1].preview, None, "an over-long preview is left out, never cut");
+}
+
+#[test]
+fn a_reply_files_with_no_usable_entry_is_other() {
+    let v = json!({ "type": "reply_files", "seq": 3, "sessionId": "s1", "ts": 5, "threadId": "main", "files": [1, 2] });
+    let i = engine::session_item(&v).expect("decodes as other");
+    assert!(matches!(i.kind, ItemKind::Other { .. }), "{:?}", i.kind);
+}

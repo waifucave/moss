@@ -7,8 +7,10 @@
 // * Token overrides pass the same check as any theme's (`isValueForToken`). CSS overrides need the theme cleaner,
 //   which isn't on main: refused with why, so nothing uncleaned reaches the user's layer.
 import { randomUUID } from "node:crypto";
-import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
-import { dirname, join } from "node:path";
+import { readFileSync } from "node:fs";
+import { readFile } from "node:fs/promises";
+import { join } from "node:path";
+import { errorCode, queuedText, queueFileWrite } from "../file-writes";
 import { isValueForToken } from "@waifucave/moss-plugin-sdk";
 import { APP_EVENTS, APP_METHODS, UiSettings } from "@waifucave/moss-protocol";
 import { ContractError } from "../contracts/common";
@@ -22,7 +24,19 @@ export function uiSettingsFile(home: string): string {
 
 export function readUiSettings(home: string): UiSettings {
   try {
-    const parsed = UiSettings.safeParse(JSON.parse(readFileSync(uiSettingsFile(home), "utf8")));
+    // A change not yet on disk is read from its queued text (`file-writes.ts`).
+    const queued = queuedText(uiSettingsFile(home));
+    const text = queued === undefined ? readFileSync(uiSettingsFile(home), "utf8") : queued.text;
+    return parseUiSettings(text);
+  } catch {
+    return EMPTY;
+  }
+}
+
+function parseUiSettings(text: string | Uint8Array | undefined): UiSettings {
+  try {
+    if (text === undefined) return EMPTY;
+    const parsed = UiSettings.safeParse(JSON.parse(typeof text === "string" ? text : Buffer.from(text).toString("utf8")));
     return parsed.success ? parsed.data : EMPTY;
   } catch {
     return EMPTY;
@@ -31,9 +45,19 @@ export function readUiSettings(home: string): UiSettings {
 
 export function uiSettingsMethods(o: { home: string; emit?: (event: { type: string; [key: string]: unknown }) => void }): Record<string, MethodHandler> {
   const M = APP_METHODS;
+  // A concurrent ui.set can finish even before a cold disk read answers.
+  // An older read must never replace that change in the window.
+  let latest: UiSettings | undefined;
   return {
-    [M.uiSettings.name]: handler(M.uiSettings, () => readUiSettings(o.home)),
-    [M.uiSet.name]: handler(M.uiSet, ({ patch }, ctx) => {
+    [M.uiSettings.name]: handler(M.uiSettings, async () => {
+      const file = uiSettingsFile(o.home);
+      const queued = queuedText(file);
+      if (queued !== undefined) return parseUiSettings(queued.text);
+      const before = latest;
+      const text = await readFile(file, "utf8").catch(() => undefined);
+      return latest !== before && latest !== undefined ? latest : parseUiSettings(text);
+    }),
+    [M.uiSet.name]: handler(M.uiSet, async ({ patch }, ctx) => {
       const c = ctx.caller;
       const fromMoss = c.kind === "plugin" && (c.pluginId === "moss" || c.pluginId.startsWith("moss/"));
       if (c.kind !== "user" && !fromMoss) throw new ContractError("refused", "a layer's UI change is a card, which waits for the approval broker (C-M3)");
@@ -43,18 +67,26 @@ export function uiSettingsMethods(o: { home: string; emit?: (event: { type: stri
         if (bad.length > 0) throw new ContractError("invalid", `these token overrides don't fit their tokens: ${bad.slice(0, 10).join(", ")}`);
       }
       if (patch.overrides?.css !== undefined && patch.overrides.css.trim() !== "") {
-        throw new ContractError("refused", "CSS overrides aren't served on this computer yet: the theme cleaner isn't on main");
+        throw new ContractError("refused", "CSS overrides aren't served on this environment yet: the theme cleaner isn't on main");
       }
       // `overrides` merges by part (#333's review): a patch of `tokens` keeps the stored `css`, and the reverse.
       const current = readUiSettings(o.home);
       const overrides = patch.overrides === undefined ? current.overrides : { ...(current.overrides ?? {}), ...patch.overrides };
       const next = UiSettings.parse({ ...current, ...patch, ...(overrides !== undefined ? { overrides } : {}) });
       const file = uiSettingsFile(o.home);
-      mkdirSync(dirname(file), { recursive: true, mode: 0o700 });
-      const tmp = `${file}.tmp-${process.pid}-${randomUUID()}`;
-      writeFileSync(tmp, `${JSON.stringify(next, null, 2)}\n`, { mode: 0o600 });
-      renameSync(tmp, file);
+      // Written off the main thread, through a temporary file and a rename (`file-writes.ts`); read from its text until
+      // it lands. The change applies at once; the call answers once it is on disk, or with the write's error (the change
+      // is kept and tried again).
+      const written = queueFileWrite(file, `${JSON.stringify(next, null, 2)}\n`, {
+        tmp: (p) => `${p}.tmp-${process.pid}-${randomUUID()}`, mode: 0o600, dirMode: 0o700, what: "UI settings",
+      });
+      latest = next;
       o.emit?.({ type: APP_EVENTS.uiSettingsChanged.type, settings: next });
+      try {
+        await written;
+      } catch (err) {
+        throw new ContractError("failed", `your UI settings couldn't be saved on this environment (${errorCode(err)}); MOSS keeps the change and tries again`);
+      }
       return { applied: true as const };
     }),
   };

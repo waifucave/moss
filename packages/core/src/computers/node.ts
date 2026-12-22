@@ -37,6 +37,7 @@ import { botServer, kindServed, RemoteMcpListings, servedKinds, serveMcpList, ty
 import { FileMcpTicks, mcpTicksPath, type McpTicks } from "./mcp-ticks";
 import type { BotMcpServer } from "../runtime-sdk/turn-loop/servers";
 import { ComputerPeers } from "./peers";
+import { type ComputerKind, installedAppsKind } from "./environment-kind";
 import { CoreComputerRegistry, type SelfStateStore } from "./registry";
 import { FileAnswerLedger, FileSelfStateStore, selfStatePath, usedCardsPath } from "./store";
 
@@ -49,12 +50,12 @@ export interface ComputerNodeOptions {
   clock: Pick<Clock, "now">;
   transport: LinkTransport;
   /** This computer: its name in the tree and its device id (the link's). */
-  self: { name: string; device: string; os?: Os; hasDisplay?: boolean; agents?: string[] };
+  self: { name: string; device: string; os?: Os; hasDisplay?: boolean; agents?: string[]; kind?: ComputerKind };
   /** The user's home folder: `home/<this computer>/`. */
   home: string;
   /** The MOSS home: the bots' folders (`bots/`) and this computer's own entry (`levels/computer.json`). */
   mossHome: string;
-  fence?: Pick<Fence, "check" | "fencedSet">;
+  fence?: Pick<Fence, "check" | "fencedSet"> & Partial<Pick<Fence, "oneFencedSet">>;
   /** The paired devices (lane H): the computers in the tree and the only devices served (review minor 1). */
   devices: DeviceRegistry;
   /** What checks a signed answer here: the paired devices, the ledger of card ids used, this computer's own cards. */
@@ -98,6 +99,8 @@ export interface ComputerNodeOptions {
     /** The local servers here (a plugin's `perComputer` servers, lane A's listing), each with its plugin: the ones
      *  ticked here run here, and the hello names them. */
     localServers?: () => readonly { server: string; plugin: string; bundled?: boolean }[];
+    /** The person's choice for a tool here (Settings, Tools), for another computer's call of it (`TreeService`'s `mcpSetting`). */
+    setting?: (tool: string) => { setting: "allow" } | { setting: "deny"; message: string } | undefined;
     /** The host's listing of its local servers, tools as they are (lane A's `PluginMcp.listing`): the ones ticked
      *  here are what another computer's bots see of them (`mcp.list`, `mcp-listing.ts`). */
     listing?: () => readonly McpListing[];
@@ -164,7 +167,7 @@ export interface ComputerNode {
   /** The local servers other computers run and this one doesn't, as a session of `kind` lists them (lane A's
    *  `PluginMcp` `remoteServers`): each from a computer that runs it, on the computers that do. A server this
    *  computer's host places is never here. */
-  mcpRemoteServers(kind: "bot" | "side-thread" | "agent" | "coding", bot?: string): BotMcpServer[];
+  mcpRemoteServers(kind: "bot" | "side-thread" | "agent" | "coding", bot?: string, o?: { raw?: boolean }): BotMcpServer[];
   /** Mirror: installs a local server on other computers, with the user's answer for each. */
   mirror(server: string, config: unknown, computers: readonly string[], session?: string): ReturnType<typeof mirror>;
   /** Settles once the tree folder is made (at once without `treeRoot`). */
@@ -174,6 +177,9 @@ export interface ComputerNode {
   readRulesChanged(): Promise<void>;
   /** Called with the name of a computer whose read rules changed (it sent `tree.readRules`). */
   onReadRules(fn: (computer: string) => void): Unsubscribe;
+  /** A MOSS or MOSS Code window connected to this engine: this computer is a desktop (`environment-kind.ts`), whatever its home's
+   *  app records say (a desktop whose record is missing), and its hello says so to the others. In memory only. */
+  appConnected(): void;
   /** Cloud computers (with `cloud` and a lease): kept in line with their folders while this computer holds the lease;
    *  `cloud.door()` is what lane H's pairing door calls with a VM's token. */
   cloud: CloudPoint | undefined;
@@ -228,7 +234,8 @@ export function startComputerNode(o: ComputerNodeOptions): ComputerNode {
   if (o.fence) makeFencedFolders(o.mossHome, o.fence);
   const registry = new CoreComputerRegistry({
     clock: o.clock,
-    self: { name: o.self.name, device: o.self.device, os, hasDisplay: o.self.hasDisplay ?? true, agents: o.self.agents ?? [] },
+    // Its kind for agents: what it was given, else its home's record of the installed apps (`environment-kind.ts`), read once here.
+    self: { name: o.self.name, device: o.self.device, os, hasDisplay: o.self.hasDisplay ?? true, kind: o.self.kind ?? installedAppsKind(o.mossHome), agents: o.self.agents ?? [] },
     store: o.store ?? new FileSelfStateStore(selfStatePath(o.mossHome)),
     ...(o.answers ? { devices: o.answers.devices, ledger: o.answers.ledger, render: o.answers.render } : {}),
     // A card raises a level only through the broker's own record (`cardRecord`; without it, none does), once: the
@@ -239,7 +246,7 @@ export function startComputerNode(o: ComputerNodeOptions): ComputerNode {
   const botsRoot = join(o.mossHome, "bots");
   const bots = o.bots ?? (() => []);
   const fence = o.lease ? leaseFence(o.lease) : undefined;
-  if (!o.lease) o.log?.("computers: no lease yet (no group): acts between computers carry no fencing token, and none is judged");
+  if (!o.lease) o.log?.("computers: no lease yet (no group): acts between environments carry no fencing token, and none is judged");
   // J-M2: the local MCP servers ticked here, and which computers run each (spec §9.1).
   const ticks: McpTicks = o.mcp?.ticks ?? new FileMcpTicks(mcpTicksPath(o.mossHome), () => {}, (line) => o.log?.(`computers: ${line}`));
   const localServers = () => o.mcp?.localServers?.() ?? [];
@@ -264,6 +271,8 @@ export function startComputerNode(o: ComputerNodeOptions): ComputerNode {
     ...(o.botPlacement ? { placement: o.botPlacement } : {}), ...(o.log ? { log: o.log } : {}),
     ...(o.answers ? { render: o.answers.render } : {}), ...(o.askUser ? { ask: o.askUser } : {}),
   });
+  // A computer's old name still finds it here, so a computer paired or renamed onto one is suffixed rather than refused.
+  o.devices.setOldNames?.(() => registry.list().flatMap((c) => c.aliases.map((name) => ({ device: c.device, name }))));
   // Each tick change goes to the other computers at once, in the hello.
   const ticksChanged = (): void => {
     peers.announce();
@@ -317,17 +326,38 @@ export function startComputerNode(o: ComputerNodeOptions): ComputerNode {
     return { ...l, here };
   };
   const remotePlacement = (server: string): McpServerPlacement => ({ name: server, kind: "local", computers: mcpComputers(server) });
-  const mcpRemoteServers = (kind: "bot" | "side-thread" | "agent" | "coding", bot?: string): BotMcpServer[] => {
+  const mcpRemoteServers = (kind: "bot" | "side-thread" | "agent" | "coding", bot?: string, ro?: { raw?: boolean }): BotMcpServer[] => {
     if (!remoteMcp) return [];
     const out: BotMcpServer[] = [];
     for (const server of remoteMcp.servers()) {
       const l = remoteListing(server);
       if (l === undefined || !kindServed(servedKinds(l.scope, l.here), kind, bot)) continue;
       const computers = mcpComputers(server);
-      if (computers.length > 0) out.push(botServer(l, computers));
+      if (computers.length > 0) out.push(botServer(l, computers, ro?.raw === true));
+    }
+    // Raw (an attached session's tool search and `run_tool`, never a session's tools): also the servers of plugins installed only
+    // on another of the person's computers, which this computer's registry doesn't know. Nothing of them is loaded, registered
+    // or run here; a call runs on the computer that lists it, under its own rules.
+    if (ro?.raw === true) {
+      const byServer = new Map<string, McpListing[]>();
+      for (const { listing } of remoteMcp.foreign()) byServer.set(listing.server, [...(byServer.get(listing.server) ?? []), listing]);
+      for (const [server, ls] of byServer) {
+        const l = ls[0]!;
+        // Two computers giving one key to different plugins, a key this computer gives a server of its own, or one listed already: none.
+        if (ls.some((x) => x.plugin !== l.plugin) || out.some((s) => s.server === server) || localServers().some((s) => s.server === server)) continue;
+        if (o.mcp!.placement(server) !== undefined) continue;
+        if (!kindServed(servedKinds(l.scope, undefined), kind, bot)) continue;
+        const computers = mcpComputers(server);
+        if (computers.length > 0) out.push(botServer(l, computers, true));
+      }
     }
     return out;
   };
+  /** A server only another computer runs, of a plugin this computer doesn't know: placed on the computers that run it, for
+   *  `run_tool`'s call there (the router's `at`). */
+  const foreignListed = (server: string): boolean =>
+    remoteMcp !== undefined && o.mcp!.placement(server) === undefined && !localServers().some((s) => s.server === server)
+    && remoteMcp.foreign().some((f) => f.listing.server === server);
   /** Mirror's install here: the server ticked on this computer, when its plugin has synced here. */
   const tickInstall: McpInstaller = async (server) => {
     if (!localServers().some((s) => s.server === server)) throw new ContractError("not_installed", `${server} isn't on ${registry.self().name} yet (its plugin hasn't synced here)`);
@@ -365,6 +395,7 @@ export function startComputerNode(o: ComputerNodeOptions): ComputerNode {
     ...(o.answers ? { answers: o.answers } : {}), ...(o.executor ? { tools: o.executor } : {}),
     ...(o.reviewer ? { reviewer: o.reviewer } : {}),
     ...(o.mcp ? { mcp: (call: Parameters<McpRouter["serveHere"]>[0]) => mcpRouter!.serveHere(call) } : {}),
+    ...(o.mcp?.setting ? { mcpSetting: o.mcp.setting } : {}),
     ...(o.treeAnswerDelay !== undefined ? { answerDelay: o.treeAnswerDelay } : typeof __MOSS_TEST_BUILD__ === "string" ? { answerDelay: () => slowFileDelay() } : {}),
   });
   const offHolds = serveHolds({ transport: o.transport, registry, mayCall, ...(fence ? { fence } : {}) });
@@ -381,7 +412,7 @@ export function startComputerNode(o: ComputerNodeOptions): ComputerNode {
   const remotes = new Map<string, RemoteHolder>();
   const holderFor = (name: string): Holder => {
     const c = registry.get(name);
-    if (!c) throw new ContractError("not_found", `no computer ${name}`);
+    if (!c) throw new ContractError("not_found", `no environment ${name}`);
     if (c.name === registry.self().name) return holder;
     let r = remotes.get(c.device);
     if (!r) {
@@ -394,7 +425,7 @@ export function startComputerNode(o: ComputerNodeOptions): ComputerNode {
   const directory = peers.directory();
   const where = (name: string) => {
     const c = registry.get(name);
-    if (!c) throw new ContractError("not_found", `no computer ${name}`);
+    if (!c) throw new ContractError("not_found", `no environment ${name}`);
     return { computer: c.name, device: c.name === registry.self().name ? null : c.device };
   };
   // The direct path (edit J8, review S1): this computer as the destination or the source of a move or copy.
@@ -406,7 +437,7 @@ export function startComputerNode(o: ComputerNodeOptions): ComputerNode {
       // R1: asks the user up front for each holder whose level needs their answer, then sends the call once.
       return transferAsking({
         ...(fence ? { fence } : {}),
-        transport: o.transport, holder, receiveHere: xfer.receiveHere, as: call.as, ...(call.origin === undefined ? {} : { origin: call.origin }), ...(call.afterAnswer === undefined ? {} : { afterAnswer: call.afterAnswer }),
+        transport: o.transport, holder, receiveHere: xfer.receiveHere, as: call.as, ...(call.origin === undefined ? {} : { origin: call.origin }), ...(call.afterAnswer === undefined ? {} : { afterAnswer: call.afterAnswer }), ...(call.cardNotice === undefined ? {} : { cardNotice: call.cardNotice }),
         source: where(source), destination: where(destination),
         params: {
           from, to, move, level: call.level ?? registry.self().level,
@@ -437,7 +468,7 @@ export function startComputerNode(o: ComputerNodeOptions): ComputerNode {
       // that run it.
       placement: (server, tool) => {
         const p = o.mcp!.placement(server, tool);
-        if (p === undefined) return remoteListing(server, tool) === undefined ? undefined : remotePlacement(server);
+        if (p === undefined) return remoteListing(server, tool) === undefined && !foreignListed(server) ? undefined : remotePlacement(server);
         return p.kind === "local" && o.mcp!.localServers !== undefined ? { ...p, computers: mcpComputers(server) } : p;
       },
       fields: (server, session, tool) => {
@@ -482,7 +513,7 @@ export function startComputerNode(o: ComputerNodeOptions): ComputerNode {
   let cloud: CloudPoint | undefined;
   let offCloud: (() => void) | undefined;
   let offMain = () => {};
-  if (o.cloud && !o.lease) o.log?.("computers: no lease yet (no group): cloud computers wait for a main computer");
+  if (o.cloud && !o.lease) o.log?.("computers: no lease yet (no group): cloud environments wait for a main environment");
   if (o.cloud && o.lease) {
     const c = o.cloud;
     const authority = leaseAuthority(o.lease);
@@ -509,6 +540,9 @@ export function startComputerNode(o: ComputerNodeOptions): ComputerNode {
   return {
     registry, peers, holder, service, tree, tools, terminals, holds, bulk, mcp: mcpRouter, cloud,
     terminalCount: () => localTerminals.count,
+    appConnected: () => {
+      if (registry.self().kind !== "desktop") registry.updateSelf({ kind: "desktop" });
+    },
     mcpComputers,
     mcpTicks,
     mcpRemoteServers,
@@ -532,6 +566,7 @@ export function startComputerNode(o: ComputerNodeOptions): ComputerNode {
       fn(d.computer);
     }),
     close: () => {
+      o.devices.setOldNames?.(undefined);
       fence?.close();
       offMain();
       offCloud?.();

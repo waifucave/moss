@@ -27,7 +27,7 @@
 // expanded under the PROJECT rule here, the rest dropped and reported, every leftover `@` neutralised.
 // EVERY project rule is COPIED, so the build is a snapshot (R.3 touch): a link would let a later edit
 // in the repository reach the run home unsettled.
-import { readFile, rm, stat, symlink, writeFile } from "node:fs/promises";
+import { readFile, rm, stat, writeFile } from "node:fs/promises";
 import { readFileSync, realpathSync, statSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
@@ -36,6 +36,7 @@ import type { RunHomeBuildContext } from "./build";
 import { claudeFrontmatterSplit } from "./claude-frontmatter";
 import { joinFrontmatter, keyRange, listOf, removeKey, splitFrontmatter } from "./frontmatter";
 import { isWithin, projectRulesOf, projectWalk } from "./items";
+import { placeLink } from "./links";
 import { readAdmittedFile } from "./walk";
 
 const PRIVATE_FILE = 0o600;
@@ -291,7 +292,7 @@ export async function buildInstructions(context: RunHomeBuildContext): Promise<v
   await writeFile(join(dir, brand.instructionsFile), blocks.join("\n"), { mode: PRIVATE_FILE, flag: "wx" });
   // RELATIVE, so the link means the same thing wherever the folder is seen from — including through a
   // resume staging root that links to this file (spec §3.6).
-  await symlink(`./${brand.instructionsFile}`, join(dir, "CLAUDE.md"));
+  await placeLink(`./${brand.instructionsFile}`, join(dir, "CLAUDE.md"));
   await rewriteProjectRules(context);
 }
 

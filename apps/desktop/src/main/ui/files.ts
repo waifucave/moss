@@ -7,6 +7,7 @@ import { Readable } from "node:stream";
 import { isAbsolute, join, normalize, relative } from "node:path";
 import type { DataFilesView } from "@waifucave/moss-protocol";
 import type { UiPlugin } from "./model";
+import { parseRange } from "./file-grants";
 
 /** Whether `child` is `parent` or inside it. */
 export function isInside(parent: string, child: string): boolean {
@@ -15,12 +16,15 @@ export function isInside(parent: string, child: string): boolean {
 }
 
 /** A file in the plugin's folder, by its relative path (`/` separated). Throws for a path that leaves the folder,
- *  directly or through a symlink, or that doesn't exist. */
-export function pluginFile(plugin: Pick<UiPlugin, "assetBase">, path: string): string {
+ *  directly or through a symlink, or that doesn't exist. A path inside one of a bundled plugin's placed folders (`placed`)
+ *  is that folder's file where the engine's copy of the build keeps it, held inside that folder by the same rules. */
+export function pluginFile(plugin: Pick<UiPlugin, "assetBase"> & { readonly placed?: UiPlugin["placed"] }, path: string): string {
   if (path === "" || path.includes("\0") || isAbsolute(path) || /^[A-Za-z]:/.test(path)) throw new Error("not a relative path");
-  const parts = path.split("/");
-  if (parts.some((p) => p === ".." || p === "")) throw new Error("not a plain path");
-  const base = realpathSync(plugin.assetBase);
+  const all = path.split("/");
+  if (all.some((p) => p === ".." || p === "")) throw new Error("not a plain path");
+  const placed = plugin.placed?.find((p) => path.startsWith(`${p.folder}/`));
+  const parts = placed === undefined ? all : all.slice(placed.folder.split("/").length);
+  const base = realpathSync(placed === undefined ? plugin.assetBase : placed.at);
   const full = normalize(join(base, ...parts));
   if (!isInside(base, full)) throw new Error("outside the plugin");
   const real = realpathSync(full);
@@ -52,6 +56,42 @@ export function modelResponse(path: string, type: string, headers: Record<string
       return new Response(new Uint8Array(0), { headers: { ...headers, "Content-Type": type, "Content-Length": "0" } });
     }
     return new Response(Readable.toWeb(stream) as unknown as ReadableStream, { headers: { ...headers, "Content-Type": type, "Content-Length": String(st.size) } });
+  } catch {
+    if (fd !== undefined) closeSync(fd);
+    return new Response("not found", { status: 404, headers });
+  }
+}
+
+/** `modelResponse` with Range (`/_x/`, a download's video or audio a page seeks in), as `/_g/` answers it: the whole file
+ *  (200) or one range (206, `Content-Range`), 416 for a range past the end; `Accept-Ranges: bytes` always. Opened once,
+ *  without following a link at the end, streamed from the same descriptor. */
+export function rangeResponse(path: string, type: string, headers: Record<string, string>, limit: number, rangeHeader: string | null): Response {
+  let fd: number | undefined;
+  try {
+    fd = openSync(path, constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0) | (constants.O_NONBLOCK ?? 0));
+    const st = fstatSync(fd);
+    if (!st.isFile()) throw new Error("not a regular file");
+    if (st.size > limit) {
+      closeSync(fd);
+      return new Response(`This file is ${Math.ceil(st.size / 1024 / 1024)} MiB; the most it can be is ${Math.floor(limit / 1024 / 1024)} MiB.`, { status: 413, headers });
+    }
+    const base = { ...headers, "Content-Type": type, "Accept-Ranges": "bytes" };
+    const range = parseRange(rangeHeader, st.size);
+    if (range === "unsatisfiable") {
+      closeSync(fd);
+      return new Response("range not satisfiable", { status: 416, headers: { ...headers, "Content-Range": `bytes */${st.size}` } });
+    }
+    if (st.size === 0) {
+      closeSync(fd);
+      return new Response(new Uint8Array(0), { headers: { ...base, "Content-Length": "0" } });
+    }
+    const [start, end, status] = range === "whole" ? [0, st.size - 1, 200] : [range.start, range.end, 206];
+    const stream = createReadStream(path, { fd, start, end, autoClose: true });
+    fd = undefined;
+    return new Response(Readable.toWeb(stream) as unknown as ReadableStream, {
+      status,
+      headers: { ...base, "Content-Length": String(end - start + 1), ...(status === 206 ? { "Content-Range": `bytes ${start}-${end}/${st.size}` } : {}) },
+    });
   } catch {
     if (fd !== undefined) closeSync(fd);
     return new Response("not found", { status: 404, headers });
@@ -230,6 +270,31 @@ export function ownDataFile(pluginData: string, pluginId: string, pathname: stri
   const kind = declaredKind(OWN_DATA_KINDS, file);
   if (kind === undefined) return "forbidden";
   return { file, type: kind.media, maxBytes: kind.maxBytes };
+}
+
+/** The most one file of a plugin's download may be served at (the engine unpacks at most 1 GiB per download). */
+export const DOWNLOAD_FILE_MAX_BYTES = 1024 * 1024 * 1024;
+
+/** `/_x/<plugin id>/<name>/<path…>`: a file of one of a plugin's pinned downloads (the manifest's `downloads`), from the
+ *  folder the engine placed for the hash its view pins NOW (`UiPlugin.downloads`), never another hash's. The path is
+ *  resolved as `pluginFile` resolves a plugin's own files (no `..`, no empty part, no link out, judged by real path), and
+ *  served only as one of `/_p/`'s types (`mediaType`: never HTML); anything else is refused. `missing` while the engine
+ *  hasn't placed it (or the file isn't there). */
+export function downloadFile(plugin: Pick<UiPlugin, "downloads">, name: string, path: string): { file: string; type: string } | "forbidden" | "missing" {
+  const d = plugin.downloads?.find((x) => x.name === name);
+  if (d === undefined) return "forbidden";
+  // The folder the view names is the engine's for this very hash: `<…>/<name>/<sha256>/files`.
+  const parts = d.folder.split(/[\\/]/);
+  if (parts.at(-1) !== "files" || parts.at(-2) !== d.sha256 || parts.at(-3) !== name) return "forbidden";
+  let file: string;
+  try {
+    file = pluginFile({ assetBase: d.folder }, path);
+  } catch {
+    return "missing";
+  }
+  const type = mediaType(file);
+  if (type === undefined) return "forbidden";
+  return { file, type };
 }
 
 /** The most a built client module may be (the core's build refuses more). */

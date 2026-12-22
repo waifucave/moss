@@ -2,7 +2,7 @@
 // engine already has (the stage doors, the plugins' commands, the model list). The phone shows a row only when this says the door
 // behind it is open, so no row is a promise the engine will refuse. Changes nothing. Owner: lane PH.
 import {
-  SESSIONS_METHODS, STAGE_FILE_CHUNK_BYTES, STAGE_FILE_MAX_BYTES, STAGE_FILES_PER_MESSAGE_MAX, STAGE_IMAGE_MAX_BYTES, type ModelListing, type SessionView, type Text,
+  SESSIONS_METHODS, STAGE_FILE_CHUNK_BYTES, STAGE_FILE_MAX_BYTES, STAGE_FILES_PER_MESSAGE_MAX, STAGE_IMAGE_MAX_BYTES, type ModelListing, type SessionOption, type SessionView, type Text,
 } from "@waifucave/moss-protocol";
 import { ContractError } from "../contracts/common";
 import { handler, requireUser, type MethodHandler } from "../rpc/handler";
@@ -16,12 +16,18 @@ export interface ComposerOffersDeps {
   /** The bot's model (a qualified id), or none. */
   botModel(bot: string): string | undefined;
   /** The models the session may run, as `models.list {session}` lists them, and the user's default. */
-  models(session: string): Promise<{ models: readonly ModelListing[]; default?: string }>;
+  models(session: string): Promise<{ models: readonly ModelListing[]; default?: string; options?: readonly SessionOption[] }>;
   /** The plugins' commands, as `command.list` lists them. */
   commands(): readonly { name: string; description: Text }[];
   /** Whether this engine takes a phone's files at all (it knows the user's home). */
   filesOpen: boolean;
   phoneMay?: PhoneMay;
+}
+
+// Only explicit mode selectors from the desktop list. Approval-owned modes have already been excluded.
+export function composerModes(options: readonly SessionOption[] = []) {
+  return options.filter(o => /^(?:[a-z]+[-_])?mode$/i.test(o.id))
+    .flatMap(o => o.values.map(v => ({ option: o.id, id: v.value, name: v.name ?? v.value, selected: o.current === v.value }))).slice(0, 200);
 }
 
 const MAX_COMMANDS = 200;
@@ -37,7 +43,8 @@ export function composerOffersMethods(deps: ComposerOffersDeps): Record<string, 
       const bot = v.kind === "bot";
       if (!bot && v.kind !== "coding") throw new ContractError("refused", "a composer is a bot's conversation's or a coding session's");
       const here = deps.heldHere(v);
-      const { models: listed, default: fallback } = await deps.models(id);
+      const { models: listed, default: fallback, options } = await deps.models(id);
+      const modes = bot || !here || !isPhoneCaller(caller) || !caller.device || !deps.phoneMay?.(caller.device) ? [] : composerModes(options);
       const model = bot ? deps.botModel(v.bot!) ?? fallback : v.model ?? fallback;
       const current = model === undefined ? undefined : listed.find((m) => m.id === model);
       // Pictures: the door is open, and the model, when it is known, takes them (a model the catalog doesn't know is given the chance).
@@ -47,11 +54,12 @@ export function composerOffersMethods(deps: ComposerOffersDeps): Record<string, 
       return {
         kind: bot ? "bot" as const : "coding" as const,
         pictures,
+        ...(modes.length ? { modes } : {}),
         ...(mayStage && pictures ? { pictureChunks: { maxBytes: STAGE_IMAGE_MAX_BYTES, chunkBytes: STAGE_FILE_CHUNK_BYTES } } : {}),
         ...(mayStage ? { files: { maxBytes: STAGE_FILE_MAX_BYTES, perMessage: STAGE_FILES_PER_MESSAGE_MAX, chunkBytes: STAGE_FILE_CHUNK_BYTES } } : {}),
         commands: deps.commands().slice(0, MAX_COMMANDS).map((c) => ({ name: c.name, description: c.description })),
         // A bot's model and effort are its user layer, which a phone doesn't set: no row (`session.setModel` refuses a bot's conversation).
-        models: bot || !here ? [] : listed.filter((m) => m.signedIn).slice(0, MAX_MODELS).map((m) => ({ id: m.id, name: m.name, efforts: [...m.efforts] })),
+        models: bot || !here ? [] : listed.filter((m) => m.signedIn).slice(0, MAX_MODELS).map((m) => ({ id: m.id, name: m.name, efforts: [...m.efforts], ...(m.shortName ? { shortName: m.shortName } : {}), ...(m.usual === undefined ? {} : { usual: m.usual }), ...(m.variantOf === undefined ? {} : { variantOf: { model: m.variantOf.model, label: m.variantOf.label } }) })),
         ...(bot || !here || model === undefined ? {} : { model }),
         efforts: bot || !here ? [] : [...(current?.efforts ?? [])],
         ...(bot || !here ? {} : (v.effort ?? current?.defaultEffort) === undefined ? {} : { effort: (v.effort ?? current?.defaultEffort)! }),

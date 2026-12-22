@@ -32,7 +32,7 @@ export const PALETTE = [
 ];
 export const SHAPES = ['ball', 'drop', 'dome', 'bowl', 'pill', 'loaf', 'tile', 'peak', 'gem', 'cup'];
 export const MOODS = ['idle', 'listening', 'thinking', 'working', 'asking', 'stuck', 'done', 'asleep'];
-export const EYES = ['round', 'tall', 'dot', 'calm'];
+export const EYES = ['round', 'tall', 'dot', 'calm', 'capsule'];
 export const TEMPERS = ['steady', 'restless', 'slow', 'bright'];
 
 const TAU = Math.PI * 2;
@@ -49,8 +49,8 @@ const clamp = (v, lo, hi) => (v < lo ? lo : v > hi ? hi : v);
 const mix = (a, b, t) => a + (b - a) * t;
 const ease = (t) => t * t * (3 - 2 * t);
 
-function hashText(text) {
-  let h = 2166136261;
+function hashText(text, from = 2166136261) {
+  let h = from;
   for (let i = 0; i < text.length; i++) {
     h ^= text.charCodeAt(i);
     h = Math.imul(h, 16777619);
@@ -58,8 +58,12 @@ function hashText(text) {
   return h >>> 0;
 }
 
-function seeded(key) {
-  let s = hashText(key) || 1;
+// A bot's seed is the hash of 'flat/' and its name. The hash runs one character at a time, so going on from the seed
+// with '/body' gives what hashing 'flat/<name>/body' whole gives: a stored seed draws exactly the bot its name drew.
+const seedOk = (n) => Number.isInteger(n) && n >= 0 && n <= 4294967295;
+
+function seeded(key, from) {
+  let s = hashText(key, from) || 1;
   const f = () => {
     s = (s + 0x6d2b79f5) | 0;
     let t = Math.imul(s ^ (s >>> 15), 1 | s);
@@ -142,18 +146,21 @@ const TEMPER_ODDS = ['steady', 'steady', 'restless', 'slow', 'bright'];
  * options.color   a name from PALETTE or any '#RRGGBB'
  * options.eyes    one of EYES
  * options.temper  one of TEMPERS
+ * options.seed    the number the rest is drawn from (a bot's `hash`, kept so a rename keeps the same drawing)
  */
 export function makeBot(name, options = {}) {
   const key = String(name == null ? '' : name).trim().toLowerCase() || 'bot';
-  const picked = seeded('flat/' + key + '/body').pick(SHAPES);
+  const hash = seedOk(options.seed) ? options.seed : hashText('flat/' + key);
+  const from = (part) => seeded(part, hash);
+  const picked = from('/body').pick(SHAPES);
   const shape = BODIES[options.shape] ? options.shape : picked;
-  let tone = seeded('flat/' + key + '/colour').pick(PALETTE);
+  let tone = from('/colour').pick(PALETTE);
   if ((AVOID[shape] || []).includes(tone[0])) tone = PALETTE[(PALETTE.indexOf(tone) + 1) % PALETTE.length];
   const asked = typeof options.color === 'string' ? options.color.trim() : '';
   const named = PALETTE.find((p) => p[0] === asked.toLowerCase());
   if (named) tone = named;
   else if (/^#[0-9a-f]{6}$/i.test(asked)) tone = ['custom', asked.toUpperCase()];
-  const spec = BODIES[shape](seeded('flat/' + key + '/' + shape));
+  const spec = BODIES[shape](from('/' + shape));
 
   // fit: every body gets about the same area, and none grows past the frame
   let unit = wrap(spec.circles), area = 0, x0 = Infinity, x1 = -Infinity, y0 = Infinity, y1 = -Infinity;
@@ -183,16 +190,19 @@ export function makeBot(name, options = {}) {
   // the room to either side of the middle for something h tall centred at height y, clear of the edge
   const fitAt = (y, h) => Math.min(widthAt(y - h), widthAt(y - h / 2), widthAt(y), widthAt(y + h / 2), widthAt(y + h)) - EDGE;
 
-  const e = seeded('flat/' + key + '/eyes'), drawnEyes = e.pick(EYE_ODDS), faceY = 500 + (spec.face - my) * s;
+  const e = from('/eyes'), drawnEyes = e.pick(EYE_ODDS), faceY = 500 + (spec.face - my) * s;
   const kind = EYES.includes(options.eyes) ? options.eyes : drawnEyes;
-  const want = e.range(0.255, 0.3) * (kind === 'dot' ? 0.78 : 1);
-  const tall = kind === 'tall' ? e.range(1.22, 1.34) : kind === 'dot' ? 1 : e.range(1, 1.1);
-  const apart = kind === 'dot' ? e.range(0.44, 0.54) : e.range(0.38, 0.47);
+  // Icon 1: a ball of radius 42, eyes 10×20 and 9×18, centres 21 apart.
+  // Allow for the inset and projection when mapping the 10.5 offset to longitude.
+  const capsule = kind === 'capsule';
+  const want = capsule ? 5 / 42 : e.range(0.255, 0.3) * (kind === 'dot' ? 0.78 : 1);
+  const tall = capsule ? 2 : kind === 'tall' ? e.range(1.22, 1.34) : kind === 'dot' ? 1 : e.range(1, 1.1);
+  const apart = capsule ? 0.265 : kind === 'dot' ? e.range(0.44, 0.54) : e.range(0.38, 0.47);
   const rest = kind === 'calm' ? 1 - e.range(0.2, 0.28) : 1;
   // eye size goes by the width of the body over the whole height of the eye, so a pointed body gets eyes that suit it
   let size = widthAt(faceY) * want;
   for (let i = 0; i < 3; i++) size = (want * (widthAt(faceY - size * tall) + 2 * widthAt(faceY) + widthAt(faceY + size * tall))) / 4;
-  size = clamp(size, 318 * 0.17, Math.min(318 * 0.3, ay * 0.46));
+  size = clamp(size, capsule ? 318 * want * 0.8 : 318 * 0.17, Math.min(318 * 0.3, ay * 0.46));
   // two eyes of radius r need a clear half-width of g * r to sit side by side without touching
   const g = Math.sqrt(1 + (1.06 / Math.sin(apart)) ** 2);
   // how far up and down the eyes may go before the body gets too narrow for them
@@ -200,10 +210,10 @@ export function makeBot(name, options = {}) {
   const roomy = (y) => fitAt(y, size * tall * 0.64) >= 0.64 * g * size;
   while (lo - 6 > top && roomy(lo - 6)) lo -= 6;
   while (hi + 6 < foot && roomy(hi + 6)) hi += 6;
-  const t = seeded('flat/' + key + '/temper'), drawnTemper = t.pick(TEMPER_ODDS);
+  const t = from('/temper'), drawnTemper = t.pick(TEMPER_ODDS);
   const temper = TEMPERS.includes(options.temper) ? options.temper : drawnTemper;
   return {
-    seed: key, version: 1, shape, colorName: tone[0], color: tone[1],
+    seed: key, hash, version: 1, shape, colorName: tone[0], color: tone[1],
     outline, top, foot, ax, ay, widthAt, fitAt,
     face: { y: faceY, reach: spec.reach * s, lo, hi },
     eye: { kind, r: size, tall, apart, rest, g },
@@ -223,7 +233,7 @@ export function makeBot(name, options = {}) {
 
 /** Start a life for a bot: everything that moves. Keep one for each place the bot is shown. */
 export function wake(B, mood = 'idle') {
-  const r = seeded('flat/' + B.seed + '/life'), t0 = r.range(0, 20);
+  const r = seedOk(B.hash) ? seeded('/life', B.hash) : seeded('flat/' + B.seed + '/life'), t0 = r.range(0, 20);
   return {
     mood: MOODS.includes(mood) ? mood : 'idle', moodTime: 0, t: t0, r,
     tx: B.home[0], ty: B.home[1], jx: 0, jy: 0, nextDrift: t0, yaw: B.home[0] * YAW, vYaw: 0, pitch: B.home[1] * PITCH, vPitch: 0, roll: B.home[0] * B.tilt, vRoll: 0,
@@ -412,18 +422,32 @@ export function eyeOf(B, S, side, boost = 1) {
   // in a tight spot the eyes get smaller, so they never touch each other or the edge
   const room = clamp(B.fitAt(y, tall) / (E.g * full), 0.3, 1);
   const r = full * room, hy = tall * room, fit = B.fitAt(y, hy);
-  return { x: 500 + x1 * Math.sqrt(Math.max(fit * fit - r * r, 0)), y, hx: r * fx, hy, r };
+  const scale = E.kind === 'capsule' && side > 0 ? 0.9 : 1;
+  return { x: 500 + x1 * Math.sqrt(Math.max(fit * fit - r * r, 0)), y, hx: r * fx * scale, hy: hy * scale, r: r * scale };
 }
 
 const EYE_POINTS = 48;
 
 /**
- * An eye is an oval. It closes by flattening into a soft bar, and the bar can bow: up for a smile, down for sleep.
+ * An eye is an oval or a capsule. It closes by flattening into a soft bar, and the bar can bow: up for a smile, down for sleep.
  * Writes its outline into out as x0, y0, x1, y1 ... around the point ox, oy.
  * hx, hy  half-width and half-height now;  bar  half the thickness it keeps when shut;  bend  how far the middle bows up.
  */
-function eyeOutline(hx, hy, bar, bend, ox, oy, out) {
+function eyeOutline(hx, hy, bar, bend, ox, oy, out, capsule) {
   const h = Math.max(hy, Math.min(bar, hx * 0.9)), e = 2 / (2 + 3 * clamp(1 - h / (0.55 * hx), 0, 1));
+  // Two semicircles including both endpoints leave a straight edge between them.
+  // Once the ends meet, continue through the usual oval to the bowed bar.
+  if (capsule && h > hx) {
+    const half = EYE_POINTS / 2;
+    for (let i = 0; i < EYE_POINTS; i++) {
+      const sign = i < half ? 1 : -1;
+      const a = (i % half) * Math.PI / (half - 1);
+      const x = sign * hx * Math.cos(a);
+      out[2 * i] = ox + x;
+      out[2 * i + 1] = oy + sign * (h - hx + hx * Math.sin(a)) - bend * (1 - (x * x) / (hx * hx));
+    }
+    return out;
+  }
   for (let i = 0; i < EYE_POINTS; i++) {
     const a = (i / EYE_POINTS) * TAU, c = Math.cos(a), sn = Math.sin(a);
     const x = hx * Math.sign(c) * Math.pow(Math.abs(c), e);
@@ -448,6 +472,21 @@ function eyeNow(B, S, side, boost) {
   return p;
 }
 
+// Keep the closed ink eyes distinct even on a dark custom body. Limit the dark
+// fade and lift only the colours that would fall below 120 on the 0–255 luma scale.
+// Blend from the original colour so entering and leaving sleep is continuous.
+function sleepFill(color, surface, dim, dark) {
+  const rgb = rgbOf(color);
+  if (!dark) return toward(rgb, surface, dim * 0.4);
+  const target = rgb.map((v, i) => mix(v, surface[i], 0.12));
+  const luma = 0.2126 * target[0] + 0.7152 * target[1] + 0.0722 * target[2];
+  if (luma < 120) {
+    const lift = (120 - luma) / (255 - luma);
+    for (let i = 0; i < 3; i++) target[i] = mix(target[i], 255, lift);
+  }
+  return toward(rgb, target, dim);
+}
+
 /** How the body sits this instant: its colour, and the move that carries it (and the eyes) from rest. */
 function bodyNow(B, S, view) {
   const Y = S.yaw + S.spin, slow = S.dim > 0.5;
@@ -455,7 +494,7 @@ function bodyNow(B, S, view) {
   const sq = S.squash - 0.07 * S.slump + 0.035 * S.perk;
   const surface = rgbOf(/^#[0-9a-f]{6}$/i.test(view.surface || '') ? view.surface : view.dark ? '#20254A' : '#FFFFFF');
   return {
-    fill: S.dim > 0.01 ? toward(rgbOf(B.color), surface, S.dim * (view.dark ? 0.28 : 0.4)) : B.color,
+    fill: S.dim > 0.01 ? sleepFill(B.color, surface, S.dim, view.dark) : B.color,
     x: 500 + B.ax * 0.05 * Math.sin(S.yaw), y: B.foot - S.hop * HOP, roll: S.roll,
     sx: (1 - sq * 0.72) * (1 - 0.05 * Math.abs(Math.sin(Y))), sy: (1 + sq) * (1 + breath),
   };
@@ -489,7 +528,7 @@ export function render(ctx, B, S, view) {
     for (const side of [-1, 1]) {
       const p = eyeNow(B, S, side, boostFor(px));
       if (!p) continue;
-      eyeOutline(p.hx, p.h, p.bar, p.bend, p.x, p.y, scratch);
+      eyeOutline(p.hx, p.h, p.bar, p.bend, p.x, p.y, scratch, B.eye.kind === 'capsule');
       ctx.beginPath();
       ctx.moveTo(scratch[0], scratch[1]);
       for (let i = 2; i < scratch.length; i += 2) ctx.lineTo(scratch[i], scratch[i + 1]);
@@ -512,7 +551,7 @@ export function poseOf(B, S, px = 96, view = {}) {
   if (px >= 12) {
     for (const side of [-1, 1]) {
       const p = eyeNow(B, S, side, boostFor(px));
-      if (p) eyes.push(eyeOutline(p.hx, p.h, p.bar, p.bend, p.x, p.y, new Array(EYE_POINTS * 2)));
+      if (p) eyes.push(eyeOutline(p.hx, p.h, p.bar, p.bend, p.x, p.y, new Array(EYE_POINTS * 2), B.eye.kind === 'capsule'));
     }
   }
   return { fill: b.fill, outline: B.outline, foot: B.foot, x: b.x, y: b.y, roll: b.roll, sx: b.sx, sy: b.sy, eyes };

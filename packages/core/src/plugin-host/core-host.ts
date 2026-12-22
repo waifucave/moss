@@ -29,6 +29,7 @@ import { apiChannel } from "./api-channel";
 import { InvocationTable } from "./invocations";
 import type { RpcPeer } from "./link";
 import type { StartParams, VerifiedFiles } from "./runtime";
+import { blocking } from "../loop-watch";
 
 /** What the core knows of a plugin it may start: its install record and where its built host half is. */
 export interface HostedRecord extends InstallRecord {
@@ -56,6 +57,8 @@ export interface CorePluginHostOptions {
   invocations?: InvocationTable;
   /** A worker's log lines (`pluginHost.log`), for `logs/plugins/<id>.log`; only for a plugin on that link. */
   log?(pluginId: string, lines: readonly string[]): void;
+  /** Yields one event-loop turn before connecting a new host process (default `setTimeout(..., 0)`; in-process fake hosts override). */
+  turn?(): Promise<void>;
 }
 
 interface Call {
@@ -78,6 +81,8 @@ export class CorePluginHost implements PluginHost {
   readonly computer: string;
   readonly invocations: InvocationTable;
   readonly #o: CorePluginHostOptions;
+  readonly #turn: () => Promise<void>;
+  #connectQueue: Promise<void> = Promise.resolve();
   readonly #hosted = new Map<string, Hosted>();
   readonly #listeners = new Listeners<HostedStatus>();
   readonly #wired = new WeakSet<RpcPeer>();
@@ -86,11 +91,12 @@ export class CorePluginHost implements PluginHost {
   /** Who waits for a plugin to have no call in flight (`whenIdle`). */
   readonly #idleWaiters = new Map<string, Set<() => void>>();
   #router: ApiRouter = async ({ path }) => {
-    throw new ContractError("refused", `no plugin API is served on this computer (${path})`);
+    throw new ContractError("refused", `no plugin API is served on this environment (${path})`);
   };
 
   constructor(o: CorePluginHostOptions) {
     this.#o = o;
+    this.#turn = o.turn ?? (() => new Promise<void>((resolve) => { setTimeout(resolve, 0); }));
     this.computer = o.computer;
     this.invocations = o.invocations ?? new InvocationTable();
   }
@@ -111,44 +117,55 @@ export class CorePluginHost implements PluginHost {
     return fresh;
   }
 
-  /** The link for a plugin, wired once: its API calls, stream pieces, MCP messages and worker states. */
-  #peerOf(pluginId: string, h: Hosted): RpcPeer {
+  /** The link for a plugin, wired once: its API calls, stream pieces, MCP messages and worker states.
+   *  Yields to the event loop before connecting a new host process so concurrent starts never pile up in one loop turn. */
+  async #peerOf(pluginId: string, h: Hosted): Promise<RpcPeer> {
     if (h.peer !== undefined && !h.peer.closed) return h.peer;
-    const peer = this.#o.connect(h.process, pluginId);
-    h.peer = peer;
-    if (!this.#wired.has(peer)) {
-      this.#wired.add(peer);
-      const channel = apiChannel({
-        process: h.process,
-        router: (call) => this.#router(call),
-        invocations: this.invocations,
-        deliver: (p, subscription, value) => peer.notify("pluginHost.deliver", { pluginId: p, subscription, value }),
-        send: (method, params) => peer.notify(method, params),
-        ...(this.#o.fetchLimits !== undefined ? { fetchLimits: this.#o.fetchLimits } : {}),
-        // A plugin this connection's process hosts, by the core's record: its own tree for an `own` process.
-        owns: (id) => this.processOf(id) === h.process && (h.process !== "own" || topPluginIdOf(id) === topPluginIdOf(pluginId)),
-      });
-      for (const [method, fn] of Object.entries(channel.methods)) peer.handle(method, (params) => fn(params, { caller: { kind: "core" } }));
-      peer.handle("pluginHost.log", (x: { pluginId: string; lines: string[] }) => {
-        if (this.#hosted.get(x.pluginId)?.peer === peer && Array.isArray(x.lines)) this.#o.log?.(x.pluginId, x.lines.map((l) => String(l).slice(0, 4000)).slice(0, 500));
-      });
-      peer.handle("pluginHost.chunk", (x: { callId: string; seq: number; value?: unknown }) => this.#streams.get(x.callId)?.(x));
-      peer.handle("pluginHost.state", (x: { pluginId: string; state: string; reason?: string }) => {
-        if (x.state === "crashed" || x.state === "heartbeat-missed") this.crash(x.pluginId, x.reason ?? (x.state === "crashed" ? "the worker crashed" : "it missed the heartbeat for 30 seconds"));
-      });
-      peer.handle("pluginHost.mcpMessage", (x: { channel: string; message: Record<string, unknown> }) => {
-        const ch = this.#mcp.get(x.channel);
-        if (ch === undefined) return;
-        if ("id" in x.message && !("method" in x.message)) ch.pending.get(x.message.id)?.();
-        ch.emit.emit(x.message);
-      });
-      peer.handle("pluginHost.mcpClose", (x: { channel: string }) => this.#mcp.get(x.channel)?.close());
-      peer.onClose(() => {
-        channel.closeAll();
-        for (const [id, other] of this.#hosted) if (other.peer === peer && other.state !== "stopped" && other.state !== "idle") this.crash(id, "the plugin host exited");
-      });
+    const prev = this.#connectQueue;
+    let release!: () => void;
+    this.#connectQueue = new Promise<void>((r) => { release = r; });
+    try {
+      await prev;
+      await this.#turn();
+      if (h.peer !== undefined && !h.peer.closed) return h.peer;
+      const peer = blocking("plugin host: connect", () => this.#o.connect(h.process, pluginId));
+      h.peer = peer;
+      if (!this.#wired.has(peer)) {
+        this.#wired.add(peer);
+        const channel = apiChannel({
+          process: h.process,
+          router: (call) => this.#router(call),
+          invocations: this.invocations,
+          deliver: (p, subscription, value) => peer.notify("pluginHost.deliver", { pluginId: p, subscription, value }),
+          send: (method, params) => peer.notify(method, params),
+          ...(this.#o.fetchLimits !== undefined ? { fetchLimits: this.#o.fetchLimits } : {}),
+          // A plugin this connection's process hosts, by the core's record: its own tree for an `own` process.
+          owns: (id) => this.processOf(id) === h.process && (h.process !== "own" || topPluginIdOf(id) === topPluginIdOf(pluginId)),
+        });
+        for (const [method, fn] of Object.entries(channel.methods)) peer.handle(method, (params) => fn(params, { caller: { kind: "core" } }));
+        peer.handle("pluginHost.log", (x: { pluginId: string; lines: string[] }) => {
+          if (this.#hosted.get(x.pluginId)?.peer === peer && Array.isArray(x.lines)) this.#o.log?.(x.pluginId, x.lines.map((l) => String(l).slice(0, 4000)).slice(0, 500));
+        });
+        peer.handle("pluginHost.chunk", (x: { callId: string; seq: number; value?: unknown }) => this.#streams.get(x.callId)?.(x));
+        peer.handle("pluginHost.state", (x: { pluginId: string; state: string; reason?: string }) => {
+          if (x.state === "crashed" || x.state === "heartbeat-missed") this.crash(x.pluginId, x.reason ?? (x.state === "crashed" ? "the worker crashed" : "it missed the heartbeat for 30 seconds"));
+        });
+        peer.handle("pluginHost.mcpMessage", (x: { channel: string; message: Record<string, unknown> }) => {
+          const ch = this.#mcp.get(x.channel);
+          if (ch === undefined) return;
+          if ("id" in x.message && !("method" in x.message)) ch.pending.get(x.message.id)?.();
+          ch.emit.emit(x.message);
+        });
+        peer.handle("pluginHost.mcpClose", (x: { channel: string }) => this.#mcp.get(x.channel)?.close());
+        peer.onClose(() => {
+          channel.closeAll();
+          for (const [id, other] of this.#hosted) if (other.peer === peer && other.state !== "stopped" && other.state !== "idle") this.crash(id, "the plugin host exited");
+        });
+      }
+      return peer;
+    } finally {
+      release();
     }
-    return peer;
   }
 
   invoke<R = unknown>(req: InvokeRequest): Promise<R> {
@@ -244,10 +261,12 @@ export class CorePluginHost implements PluginHost {
           return;
         }
         if (settled) return;
-        const peer = (sent = this.#peerOf(req.pluginId, h));
-        endInvocation = this.invocations.open(callId, { pluginId: req.pluginId, caller: req.caller, ...(req.session === undefined ? {} : { session: req.session }) });
         const input = (req as StreamRequest).input;
         try {
+          const peer = await this.#peerOf(req.pluginId, h);
+          if (settled) return;
+          sent = peer;
+          endInvocation = this.invocations.open(callId, { pluginId: req.pluginId, caller: req.caller, ...(req.session === undefined ? {} : { session: req.session }) });
           const answer = peer.request("pluginHost.invoke", {
             callId, pluginId: req.pluginId, handler: req.handler, ...(req.method === undefined ? {} : { method: req.method }), ...(req.ui === true ? { ui: true } : {}),
             args: req.args, caller: req.caller, ...(req.session === undefined ? {} : { session: req.session }),
@@ -394,8 +413,13 @@ export class CorePluginHost implements PluginHost {
 
   async openMcp(pluginId: string, server: string): Promise<McpChannel> {
     await this.ensureStarted(pluginId);
-    const h = this.#hostedOf(pluginId)!;
-    const peer = this.#peerOf(pluginId, h);
+    const h = this.#hostedOf(pluginId);
+    if (h === undefined) throw new ContractError("not_installed", `${pluginId} isn't installed`);
+    if (h.state === "stopped") throw this.#stoppedError(pluginId, h);
+    const peer = await this.#peerOf(pluginId, h);
+    const after = this.#hostedOf(pluginId);
+    if (after === undefined) throw new ContractError("not_installed", `${pluginId} isn't installed`);
+    if (after.state === "stopped") throw this.#stoppedError(pluginId, after);
     const id = `mcp_${randomUUID()}`;
     const emit = new Listeners<Record<string, unknown>>();
     const pending = new Map<unknown, () => void>();
@@ -498,8 +522,11 @@ export class CorePluginHost implements PluginHost {
       ...(record.self !== undefined ? { self: record.self } : {}),
     };
     try {
-      await this.#peerOf(pluginId, h).request("pluginHost.start", params);
+      const peer = await this.#peerOf(pluginId, h);
+      if (h.state !== "starting") return; // stopped or removed meanwhile
+      await peer.request("pluginHost.start", params);
     } catch (err) {
+      if (h.state !== "starting") return;
       this.crash(pluginId, err instanceof Error ? err.message : String(err));
       return;
     }

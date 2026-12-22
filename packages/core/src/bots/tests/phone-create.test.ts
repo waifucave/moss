@@ -39,7 +39,7 @@ describe("bot.create from a phone", () => {
     const s = await setup();
     for (const [extra, word] of [
       [{ instructions: "You are Nova." }, "instructions"], [{ instructions: "" }, "instructions"], [{ effort: "high" }, "effort"],
-      [{ face: { color: "lagoon" } }, "face"], [{ instructions: "x", effort: "low", face: { color: "sky" } }, "instructions and effort and face"],
+      [{ face: { material: "glow" } }, "face"], [{ face: { color: "lagoon" } }, "face"], [{ instructions: "x", effort: "low", face: { color: "sky" } }, "instructions and effort and face"],
     ] as const) {
       await expect(s.create({ name: "Nova", model: "acme/large", ...extra }, s.phone.caller())).rejects.toThrow(`a phone makes a bot with a name and a model only; set the ${word} on the desktop`);
     }

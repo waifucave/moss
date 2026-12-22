@@ -68,7 +68,7 @@
     "moss.usage.by.source": "Source",
     "moss.usage.by.model": "Model",
     "moss.usage.by.bot": "Bot",
-    "moss.usage.by.computer": "Computer",
+    "moss.usage.by.computer": "Environment",
     "moss.usage.by.session": "Session",
     "moss.usage.byLabel": "Group by",
     "moss.usage.rangeLabel": "Period",

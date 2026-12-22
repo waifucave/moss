@@ -34,7 +34,7 @@ describe("names", () => {
 });
 
 describe("the tool layer's paths", () => {
-  test("relative paths join the session's folder and never climb out of its computer", () => {
+  test("relative paths join the session's folder and never climb out of its environment", () => {
     expect(treePathFor("home/Laptop1/a", "home/Studio/p")).toBe("home/Laptop1/a");
     expect(treePathFor("src/../b.ts", "home/Studio/p")).toBe("home/Studio/p/b.ts");
     expect(invalid(() => treePathFor("../../../etc", "home/Studio/p"))).toBe(true);

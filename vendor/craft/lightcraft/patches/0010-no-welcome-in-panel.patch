@@ -1,0 +1,15 @@
+diff --git a/crates/ui-egui/src/startup.rs b/crates/ui-egui/src/startup.rs
+index f68d476..c5debc5 100644
+--- a/crates/ui-egui/src/startup.rs
++++ b/crates/ui-egui/src/startup.rs
+@@ -87,6 +87,10 @@ pub fn startup_dialog(seen: Option<&str>, current: &str) -> Option<StartupDialog
+ /// seen. A headless host (snapshots, scripted runs, tests: their UI state is session-local, with
+ /// no stored version behind it) never gains a modal.
+ pub fn open_at_startup(seen: Option<&str>, headless: bool) -> Option<Dialog> {
++    // Inside MOSS the panel opens ready: no welcome tour, no What's New.
++    if crate::moss::embedded() {
++        return None;
++    }
+     if headless {
+         return None;
+     }

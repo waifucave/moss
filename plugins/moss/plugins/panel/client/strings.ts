@@ -1,4 +1,5 @@
 // Every string the panel shows, in one place, for the move to `moss.` keys (plan, F-M3).
+import { END_LABEL } from "@waifucave/moss-plugin-sdk/session-words";
 const n = (count: number, one: string, many: string) => (count === 1 ? one : many.replace("#", String(count)));
 
 export const S = {
@@ -22,7 +23,7 @@ export const S = {
   // The session column.
   agents: "Agents and tasks",
   environment: "Where it runs",
-  here: "This computer",
+  here: "This environment",
   level: (label: string) => `Level: ${label}`,
   levelRequested: (label: string) => `${label} asked for`,
   levelRequestedTitle: (label: string) => `Waiting for your answer on the card to change the level to ${label}`,
@@ -49,10 +50,12 @@ export const S = {
   agentStatus: {
     running: "Running",
     "needs-you": "Needs you",
-    completed: "Done",
-    failed: "Failed",
-    stopped: "Stopped",
-    stalled: "Stalled",
+    completed: END_LABEL.finished,
+    failed: END_LABEL.failed,
+    crashed: END_LABEL.crashed,
+    "sign-in": END_LABEL["sign-in"],
+    stopped: END_LABEL.stopped,
+    stalled: END_LABEL.stalled,
   } as const,
   fold: (title: string) => `Fold ${title}`,
   unfold: (title: string) => `Unfold ${title}`,

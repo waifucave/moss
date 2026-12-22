@@ -3,6 +3,8 @@
 // of it: a sender gives words and numbers, never markup, colours, sizes or places.
 
 import { useEffect, useMemo, useRef, useState, type ReactElement } from "react";
+import { FaceCanvas, type Mood } from "@waifucave/moss-plugin-sdk/ui";
+import type { CardFacePins } from "../model/cards";
 import { LINE_CLOSED_POLL_MS, LINE_POLL_MS, LineBoard, lineSource, type Line, type LineDeps, type LineEntry, type LinePoll } from "../model/lines";
 import { t } from "../strings";
 import { Glyph } from "./glyphs";
@@ -111,25 +113,35 @@ export interface LinesProps {
   poll: LinePoll;
   /** A bot's name for its id, when the app knows it. */
   botName?: (id: string) => string | undefined;
+  botFace?: (id: string) => CardFacePins | undefined;
+  botMood?: (id: string) => Mood | undefined;
 }
 
-export function LineRows({ poll, botName }: LinesProps): ReactElement | null {
+export function LineRows({ poll, botName, botFace, botMood }: LinesProps): ReactElement | null {
   if (poll.lines.length === 0) return null;
   return (
     <div className="clv-lines" role="list" aria-label={t("moss.island.lines")}>
       {poll.lines.map((line) => (
-        <LineRow key={line.key} line={line} botName={botName} />
+        <LineRow key={line.key} line={line} botName={botName} botFace={botFace} botMood={botMood} />
       ))}
       {poll.more > 0 ? <div className="clv-lines-more">{t("moss.island.linesMore", { count: poll.more })}</div> : null}
     </div>
   );
 }
 
-function LineRow({ line, botName }: { line: Line; botName?: (id: string) => string | undefined }): ReactElement {
+function LineRow({ line, botName, botFace, botMood }: { line: Line; botName?: (id: string) => string | undefined; botFace?: (id: string) => CardFacePins | undefined; botMood?: (id: string) => Mood | undefined }): ReactElement {
   const percent = line.progress === undefined ? undefined : Math.round(line.progress * 100);
+  const face = line.bot !== undefined ? botFace?.(line.bot) : undefined;
   return (
     <div className="clv-line" role="listitem" data-plugin={line.pluginId}>
-      <span className="clv-line-icon">{line.icon !== undefined ? <Glyph name={line.icon} /> : null}</span>
+      <span className="clv-line-icon">
+        {line.bot !== undefined ? (
+          <span className="clv-bot-face">
+            <FaceCanvas name={botName?.(line.bot) ?? line.bot} {...(face !== undefined ? { face: face as never } : {})} mood={botMood?.(line.bot) ?? "working"} size={16} surface="page" dark />
+          </span>
+        ) : null}
+        {line.icon !== undefined ? <Glyph name={line.icon} /> : null}
+      </span>
       <span className="clv-line-from">{lineSource(line, botName)}</span>
       <span className="clv-line-text">{line.text}</span>
       {percent !== undefined ? (
@@ -144,8 +156,9 @@ function LineRow({ line, botName }: { line: Line; botName?: (id: string) => stri
 /** The first line on the closed strip, below it: the island's own small pill (the sender's name, its words, an icon and a
  *  progress bar). It is drawn only while nothing waits and MOSS's window is not in front; a click opens the island on
  *  Needs you, as the strip does. It never takes the keyboard focus, never makes a sound and never moves. */
-export function StripLine({ line, left, top, width, height, botName, onOpen }: { line: Line; left: number; top: number; width: number; height: number; botName?: (id: string) => string | undefined; onOpen?: () => void }): ReactElement {
+export function StripLine({ line, left, top, width, height, botName, botFace, botMood, onOpen }: { line: Line; left: number; top: number; width: number; height: number; botName?: (id: string) => string | undefined; botFace?: (id: string) => CardFacePins | undefined; botMood?: (id: string) => Mood | undefined; onOpen?: () => void }): ReactElement {
   const percent = line.progress === undefined ? undefined : Math.round(line.progress * 100);
+  const face = line.bot !== undefined ? botFace?.(line.bot) : undefined;
   return (
     <button
       type="button"
@@ -157,7 +170,14 @@ export function StripLine({ line, left, top, width, height, botName, onOpen }: {
       onMouseDown={(event) => event.preventDefault()}
       onClick={onOpen}
     >
-      <span className="clv-line-icon">{line.icon !== undefined ? <Glyph name={line.icon} /> : null}</span>
+      <span className="clv-line-icon">
+        {line.bot !== undefined ? (
+          <span className="clv-bot-face">
+            <FaceCanvas name={botName?.(line.bot) ?? line.bot} {...(face !== undefined ? { face: face as never } : {})} mood={botMood?.(line.bot) ?? "working"} size={16} surface="page" dark />
+          </span>
+        ) : null}
+        {line.icon !== undefined ? <Glyph name={line.icon} /> : null}
+      </span>
       <span className="clv-line-from">{lineSource(line, botName)}</span>
       <span className="clv-line-text">{line.text}</span>
       {percent !== undefined ? (

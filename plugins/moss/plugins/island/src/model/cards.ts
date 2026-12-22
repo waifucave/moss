@@ -10,10 +10,19 @@ import { t } from "../strings";
 
 export type CardKind = "approval" | "link" | "question";
 
+/** Optional face trait pins from the bot's record. */
+export interface CardFacePins {
+  shape?: string;
+  color?: string;
+  eyes?: string;
+  material?: string; temper?: string;
+}
+
 /** The bot (or agent) a card belongs to, when the island knows it. */
 export interface CardSource {
   id: string;
   name: string;
+  face?: CardFacePins;
 }
 
 export interface QuestionOption {

@@ -147,6 +147,8 @@ export interface ComputerUseControl {
   /** Wake triggers: how many the session has armed (the session list's mark), and the Mac's [Stop waiting]. */
   wakesArmed?(sessionId: string): number;
   wakesCancel?(sessionId: string, wakeId: string): boolean;
+  /** Is the helper present on this computer (`HelperClient.present`)? The `computer_v2` capability is listed as live only then. */
+  helperPresent?(): boolean;
 }
 
 export interface ComputerUseRuntime {
@@ -497,6 +499,7 @@ export function createComputerUseRuntime(deps: ComputerUseRuntimeDeps): Computer
     async requestPermission(kind) {
       try {
         await helper.request("permissions.request", { kind }, { timeoutMs: 15_000 });
+        helper.followGrant(kind);
       } catch (err) {
         if (err instanceof HelperUnavailableError) throw new ComputerUseControlError("helper_unavailable", err.message);
         if (err instanceof HelperRpcError) throw new ComputerUseControlError("helper_unavailable", `Winter Computer Use could not ask for the permission (${err.code})`);
@@ -548,6 +551,7 @@ export function createComputerUseRuntime(deps: ComputerUseRuntimeDeps): Computer
       // Turned off from the app: the armed triggers end now, not at the next poll.
       if (p.wakes === false || p.enabled === false) wakeRegistry.checkSettings();
     },
+    helperPresent: () => helper.present(),
     wakesArmed: (sessionId) => wakeRegistry.countFor(sessionId),
     wakesCancel: (sessionId, wakeId) => wakeRegistry.cancel(sessionId, wakeId, "user"),
   };

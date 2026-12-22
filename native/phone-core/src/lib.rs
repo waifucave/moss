@@ -9,6 +9,11 @@
 //! * `connect(computer_id, options)` → `Connection`: `call(method, params_json)`, `next_event()`, `fetch_card`,
 //!   `answer_card(card_view, option, children)` (signs only the card as displayed), `send_message` (signed), `state`,
 //!   `network_changed`, `disconnect`. Events bring cards as checked `CardView`s. It re-dials by itself until closed or revoked.
+//! * `watchable()`, `watch_tab(tab, max_kbps)` → `TabWatch`: `next_frame()`, `ack(timestamp_us)`, `stop()`: the person's
+//!   phone watches a tab a bot or session drives on the computer, as video on a link stream of its own (`link/tab_watch.rs`).
+//! * `screen_displays()`, `watch_screen(display, max_kbps)` → `ScreenWatch`: `next_frame()`, `ack(timestamp_us)`,
+//!   `send_input(json)`, `next_control_event()`, `stop()`: the person watches and drives a display of their computer
+//!   (`link/screen_watch.rs`).
 //! * `card_hash(card_json)`: a card's hash as the engine computes it.
 
 uniffi::setup_scaffolding!();
@@ -16,7 +21,10 @@ uniffi::setup_scaffolding!();
 pub mod bytes;
 pub mod cards;
 pub mod cbor;
+pub mod clock;
+mod companion;
 pub mod computers;
+mod endpoint;
 pub mod engine;
 pub mod error;
 pub mod identity;
@@ -26,6 +34,7 @@ pub mod link;
 pub mod names;
 pub mod net;
 pub mod pairing;
+pub mod push;
 pub mod runtime;
 pub mod sas;
 pub mod visible;
@@ -36,7 +45,7 @@ pub use computers::{PairedComputer, PhoneApp};
 pub use error::{CoreError, StorageError};
 pub use identity::{AnswerKeyHolder, PhoneIdentity, PhoneOs, SecretStorage};
 pub use cards::CardView;
-pub use link::{AnswerOutcome, ConnEvent, ConnectOptions, Connection, LinkState, StagedFile};
+pub use link::{Reach, AnswerOutcome, ConnEvent, ConnectOptions, Connection, LinkState, StagedFile, TabCodec, TabEnd, TabFrame, TabWatch, KeyAction, MouseAction, MouseButton, PhoneBrowserItem, TabInput, ScreenControlEvent, ScreenWatch};
 pub use net::RelayChoice;
 pub use pairing::Pairing;
 
@@ -57,11 +66,8 @@ pub struct PhoneCore {
     /// This phone's identity: replaced when the last computer is forgotten.
     identity: std::sync::RwLock<Arc<identity::Identity>>,
     config: CoreConfig,
-    /// Bound on first use with the device key of the identity it names; rebound (the old one closed) once the
-    /// identity is replaced.
-    endpoint: tokio::sync::Mutex<Option<(String, iroh::Endpoint)>>,
-    /// Pairings showing their words or confirming: the identity is never renewed under one.
-    open_pairings: Arc<std::sync::atomic::AtomicUsize>,
+    /// The endpoint every pairing and link of this core shares (`endpoint.rs`).
+    endpoints: Arc<endpoint::Endpoints>,
 }
 
 impl std::fmt::Debug for PhoneCore {
@@ -77,20 +83,7 @@ impl PhoneCore {
 
     /// The endpoint, bound on first use (inside the core's runtime) with the identity's device key.
     async fn endpoint(&self) -> Result<iroh::Endpoint, CoreError> {
-        let mut ep = self.endpoint.lock().await;
-        let me = self.ident();
-        match ep.take() {
-            Some((id, e)) if id == me.id => {
-                *ep = Some((id, e.clone()));
-                return Ok(e);
-            }
-            Some((_, old)) => old.close().await,
-            None => {}
-        }
-        let seed = me.device.seed();
-        let e = net::bind(&seed, &self.config.relay, self.config.bind_addr.as_deref()).await?;
-        *ep = Some((me.id.clone(), e.clone()));
-        Ok(e)
+        self.endpoints.open(&self.ident()).await
     }
 }
 
@@ -100,7 +93,7 @@ impl PhoneCore {
     #[uniffi::constructor]
     pub fn new(storage: Arc<dyn SecretStorage>, config: CoreConfig) -> Result<Arc<Self>, CoreError> {
         let identity = identity::Identity::load_or_create(&storage, config.device_name.clone(), config.holder, config.os)?;
-        Ok(Arc::new(PhoneCore { storage, identity: std::sync::RwLock::new(Arc::new(identity)), config, endpoint: tokio::sync::Mutex::new(None), open_pairings: Arc::default() }))
+        Ok(Arc::new(PhoneCore { storage, identity: std::sync::RwLock::new(Arc::new(identity)), endpoints: endpoint::Endpoints::new(config.clone()), config }))
     }
 
     pub fn identity(&self) -> PhoneIdentity {
@@ -125,7 +118,7 @@ impl PhoneCore {
     /// complete under keys this replaces. Finish or reject it first.
     pub fn forget_computer(&self, id: String) -> Result<(), CoreError> {
         let others = computers::list(&self.storage)?.iter().any(|c| c.id != id);
-        if !others && self.open_pairings.load(std::sync::atomic::Ordering::Acquire) > 0 {
+        if !others && self.endpoints.open_pairings.load(std::sync::atomic::Ordering::Acquire) > 0 {
             return Err(CoreError::refused("a pairing is open: finish or cancel it before forgetting the last computer"));
         }
         computers::forget(&self.storage, &id)?;
@@ -143,18 +136,33 @@ impl PhoneCore {
     pub async fn begin_pairing(self: Arc<Self>, qr: String, app: PhoneApp) -> Result<Arc<Pairing>, CoreError> {
         runtime::spawn(async move {
             let ep = self.endpoint().await?;
-            let open = pairing::OpenPairing::new(self.open_pairings.clone());
-            pairing::begin(&ep, self.ident(), self.storage.clone(), &qr, app, open).await.map(Arc::new)
+            let open = pairing::OpenPairing::new(self.endpoints.open_pairings.clone());
+            pairing::begin(&ep, self.ident(), self.storage.clone(), &qr, app, self.endpoints.relays(), open).await.map(Arc::new)
         })
         .await
+    }
+
+    /// The computer a pairing code names, when this core is paired with it already: the code then says only where it is now,
+    /// which is taken in (its key is the one held, and nothing else of the pairing changes). None: the code is another
+    /// computer's, and pairing goes the usual way.
+    pub fn paired_by_code(&self, qr: String) -> Result<Option<PairedComputer>, CoreError> {
+        let offer = pairing::parse_qr(&qr)?;
+        let id = keys::device_id_for(&offer.host_key);
+        let Some(c) = computers::list(&self.storage)?.into_iter().find(|c| c.id == id) else { return Ok(None) };
+        let mut at = net::Target { key: offer.host_key, relay: c.relay, addrs: c.addrs, others: vec![] };
+        // Half of what is kept at most: a code never pushes out every place the computer was really reached at.
+        if at.learn(offer.relay.clone(), offer.addrs().into_iter().take(net::ADDRS_MAX / 2).collect()) {
+            computers::keep_routes(&self.storage, &id, at.relay, at.addrs)?;
+        }
+        Ok(computers::list(&self.storage)?.into_iter().find(|c| c.id == id))
     }
 
     /// Keeps a link to a paired computer and a client connection over it, from now until `close`.
     pub async fn connect(self: Arc<Self>, computer_id: String, options: ConnectOptions) -> Result<Arc<Connection>, CoreError> {
         runtime::spawn(async move {
             let c = computers::list(&self.storage)?.into_iter().find(|c| c.id == computer_id).ok_or_else(|| CoreError::invalid("not a paired computer"))?;
-            let ep = self.endpoint().await?;
-            link::start(ep, self.ident(), c, options)
+            self.endpoint().await?;
+            link::start(self.endpoints.clone(), self.storage.clone(), self.ident(), c, options)
         })
         .await
     }
@@ -162,12 +170,24 @@ impl PhoneCore {
     /// Closes the endpoint (every connection on it ends).
     pub async fn shutdown(self: Arc<Self>) {
         runtime::spawn(async move {
-            let ep = self.endpoint.lock().await.take();
-            if let Some((_, ep)) = ep {
-                ep.close().await;
-            }
+            self.endpoints.shut().await;
         })
         .await
+    }
+}
+
+/// The environment a pairing code names, by its device id, whether or not this phone is paired with it.
+#[uniffi::export]
+pub fn environment_of_code(qr: String) -> Result<String, CoreError> {
+    Ok(keys::device_id_for(&pairing::parse_qr(&qr)?.host_key))
+}
+
+/// For the core's own tests, never exported.
+#[cfg(feature = "test-hooks")]
+impl PhoneCore {
+    #[doc(hidden)]
+    pub async fn kill_endpoint_for_test(&self) {
+        self.endpoints.kill().await;
     }
 }
 

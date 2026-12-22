@@ -1,0 +1,145 @@
+.day-guide {
+  --dawn-bg:#fcfbf7; --dawn-ink:#25231f; --dawn-soft:#f1efe8; --dawn-sub:#706d64; --dawn-hill:#dd9825; --dawn-gold:#985906;
+  color:var(--dawn-ink); background:var(--dawn-bg);
+}
+@media (prefers-color-scheme:dark) {
+  :root:not([data-theme=light]) .day-guide {
+    --dawn-bg:#1c1b19; --dawn-ink:#faf7ed; --dawn-soft:#2c2a26; --dawn-sub:#bcb7aa; --dawn-hill:#f7b243; --dawn-gold:#ffbf50;
+  }
+}
+[data-theme=dark] .day-guide {
+  --dawn-bg:#1c1b19; --dawn-ink:#faf7ed; --dawn-soft:#2c2a26; --dawn-sub:#bcb7aa; --dawn-hill:#f7b243; --dawn-gold:#ffbf50;
+}
+.day-art { position:relative; color:var(--dawn-hill); width:100%; aspect-ratio:5/3; margin:auto; }
+.day-art svg { display:block; width:100%; height:auto; overflow:visible; }
+.day-hero { position:absolute; inset:15.278% 29.167%; display:grid; place-items:center; }
+.day-hero img { display:block; width:77.333%; height:auto; }
+.day-guide .day-choice { display:block; width:100%; min-height:46px; border:0; border-radius:14px; font:550 15px system-ui; color:inherit; background:var(--dawn-soft); padding:10px 15px; text-align:start; }
+.day-guide button.day-primary { color:var(--dawn-bg); background:var(--dawn-ink); margin-top:12px; text-align:center; }
+.day-guide button:hover { opacity:.84; }
+.day-guide :focus-visible { outline:2px solid var(--dawn-gold); outline-offset:2px; }
+@media (prefers-reduced-motion:no-preference) {
+  .day-rise { animation:day-rise 1.45s ease-in-out 2 alternate; }
+}
+@keyframes day-rise { from { transform:translateY(17px) } 60% { transform:translateY(-4px) } to { transform:none } }
+
+/* The existing guides keep their own forms, scroll regions and sealed-card handoff. */
+.setup.day-guide, #moss-page:has(.day-guide) {
+  display:flex; align-items:center; justify-content:center; gap:clamp(16px,4vw,52px);
+  padding:48px 5vw 28px; overflow:auto; background:var(--dawn-bg); color:var(--dawn-ink);
+}
+#moss-page:has(.day-guide) { padding:0; }
+#moss-page[hidden],#moss-page[data-aside],.setup-holder[hidden] { display:none; }
+.day-guide .day-illustration { width:min(39vw,410px); flex:none; }
+.day-guide .setup__card,.day-guide.moss-page {
+  border:0; box-shadow:none; padding:0; border-radius:0; background:transparent;
+  width:min(440px,100%); max-height:calc(100vh - 90px); overflow:auto;
+  color:var(--dawn-ink); font:15px/1.45 system-ui,sans-serif;
+}
+.day-guide.moss-page {
+  background:var(--dawn-bg); width:100%; height:100%; max-height:none; box-sizing:border-box;
+  padding:48px max(5vw,calc(50% - 440px)) 32px max(49vw,calc(50% - 8px)); justify-content:center;
+}
+.day-guide.moss-page .day-illustration { position:absolute; left:max(5vw,calc(50% - 452px)); top:50%; transform:translateY(-50%); }
+.day-guide .moss-page__body { flex:0 1 auto; min-height:0; }
+.day-guide :is(.setup__card,.moss-page__head) h1 { font:650 clamp(25px,3.3vw,34px)/1.08 system-ui,sans-serif; letter-spacing:-.04em; text-wrap:balance; overflow-wrap:anywhere; }
+.day-guide :is(.setup__card,.moss-page__body) p { color:var(--dawn-sub); text-wrap:pretty; }
+.day-guide :is(.setup__step,.moss-page__step,.day-tag) { color:var(--dawn-gold)!important; font:700 11px/1.3 system-ui; letter-spacing:1.55px; text-transform:uppercase; }
+.day-guide :is(.setup__provider,.moss-page__item,.setup__chosen) { border-radius:14px; background:var(--dawn-soft); border:0; color:inherit; }
+.day-guide :is(.setup__actions,.moss-page__actions) { border:0; flex-wrap:wrap; gap:8px; }
+.day-guide :is(.setup__actions,.moss-page__actions) button { border-radius:13px; padding:11px 15px; min-height:42px; }
+.day-guide :is(.text-button--solid,.moss-page__primary) { background:var(--dawn-ink)!important; color:var(--dawn-bg)!important; }
+.day-guide button.day-choice { display:flex; flex-direction:column; align-items:flex-start; gap:3px; }
+.day-guide button.day-choice small { font-size:13px; font-weight:400; color:var(--dawn-sub); }
+.day-guide button.day-choice[aria-pressed=true] { box-shadow:inset 0 0 0 2px var(--dawn-gold); }
+.day-guide .day-paths { display:flex; gap:6px; flex-wrap:wrap; }
+.day-guide .day-paths button { border:0; border-radius:12px; padding:8px 10px; color:inherit; background:var(--dawn-soft); }
+.day-guide .day-paths button[aria-pressed=true] { box-shadow:inset 0 0 0 1.5px var(--dawn-gold); }
+.day-guide .day-faces { display:flex; gap:8px; }
+.day-guide .day-faces button.day-choice { align-items:center; padding:8px; }
+@media (max-width:680px) {
+  .setup.day-guide,.day-guide.moss-page { flex-direction:column; padding:42px 22px 18px; gap:10px; }
+  .day-guide .day-illustration,.day-guide.moss-page .day-illustration { position:static; width:min(54vw,30vh); transform:none; align-self:center; }
+  .day-guide .setup__card { max-height:calc(78vh - 70px); }
+}
+.day-guide h1,.day-guide p { overflow-wrap:anywhere; }
+.day-guide button { -webkit-app-region:no-drag; cursor:pointer; }
+.day-guide button:disabled { cursor:default; opacity:.55; }
+.day-guide { accent-color:var(--dawn-ink); }
+.day-guide .moss-page__head { flex:none; }
+.day-guide .moss-page__body > * { flex-shrink:0; }
+.day-guide .moss-page__body > .moss-page__list { flex-shrink:1; min-height:0; overflow:auto; }
+.day-guide .setup__actions { flex-shrink:0; }
+.day-guide .setup__provider-name { min-width:0; overflow-wrap:anywhere; }
+.day-guide .setup__provider-name > span { white-space:normal; }
+
+.day-guide .ma2-face { gap:5px; }
+.day-guide .ma2-swatches { gap:4px; }
+.day-guide .ma2-swatch { flex:none; }
+.day-guide .ma2-swatch--shape { width:38px; height:38px; padding:1px; }
+.day-guide .ma2-swatch.is-on,.day-guide .bot-materials [aria-pressed=true] { border-color:var(--dawn-gold); }
+.day-guide .bot-materials button { flex:1; justify-content:center; }
+.day-guide .day-words { display:grid; grid-template-columns:1fr 1fr; gap:8px; padding:0; list-style-position:inside; }
+.day-guide .day-words li { background:var(--dawn-soft); border-radius:12px; padding:12px; }
+.day-guide .day-words li::marker { color:var(--dawn-gold); }
+.day-art svg { stroke:none; }
+
+/* A fixed reading area keeps the actions within reach as the contents change. */
+.day-guide { --guide-height:min(520px,calc(100dvh - 100px)); }
+.setup.day-guide .setup__card,.day-guide.moss-page {
+  height:var(--guide-height); min-height:0; max-height:var(--guide-height);
+  overflow:hidden; padding-block:0; justify-content:flex-start;
+}
+#moss-page:has(.day-guide) { background:#fcfbf7; }
+@media (prefers-color-scheme:dark) { #moss-page:has(.day-guide) { background:#1c1b19; } }
+.day-guide .day-content,.day-guide .moss-page__body {
+  min-height:0; overflow:auto; flex:1 1 0; display:flex; flex-direction:column; gap:12px;
+  padding:4px; scroll-padding:6px; scrollbar-gutter:stable;
+}
+.day-guide .day-content > *, .day-guide .moss-page__body > * { flex:none; }
+.day-guide .day-footer,.day-guide .moss-page__actions { flex:none; padding:4px; }
+.day-guide .setup__actions,.day-guide .moss-page__actions {
+  display:flex; align-items:center; justify-content:flex-end; padding-top:8px; margin:0;
+}
+.day-guide [data-moss-welcome=skip] { margin-left:auto; }
+.day-guide .moss-page__actions button[data-moss-welcome=skip] { background:none; border-color:transparent; color:var(--dawn-sub); }
+.day-guide .moss-page__status:empty { display:none; }
+.day-guide h1:focus,.day-guide h1:focus-visible { outline:none; box-shadow:none; }
+.day-guide .day-providers,.day-guide .day-results,.day-guide .day-model { display:grid; gap:8px; min-width:0; margin:0; padding:0; }
+.day-guide .day-results { list-style:none; }
+.day-guide .day-results > li { min-width:0; }
+.day-guide .day-results .setup__provider-head,.day-guide .day-results .moss-page__item-head { padding:13px 15px; min-height:60px; font-size:15px; }
+.day-guide button.day-summary {
+  display:flex; align-items:center; justify-content:space-between; width:100%; min-width:0;
+  background:var(--dawn-soft); border:0; border-radius:14px; color:inherit; font:inherit;
+  text-align:start; min-height:48px; padding:13px 15px; gap:10px; overflow-wrap:anywhere;
+}
+.day-model button > svg { flex:none; align-self:center; }
+.day-guide .day-summary .muted,.day-providers small { color:var(--dawn-sub); }
+.day-guide .day-quiet { justify-self:start; border:none; background:none; color:var(--dawn-sub); font:550 14px/1.35 system-ui; padding:8px 4px; }
+.day-guide .day-quiet:hover { color:var(--dawn-ink); }
+.day-search { display:flex; gap:10px; }
+.day-search input { flex:1; min-width:0; padding:10px 12px; border:1px solid var(--dawn-sub); border-radius:12px; color:inherit; background:var(--dawn-soft); }
+.day-guide .day-options,.day-guide .day-search + .day-results { max-height:225px; overflow:auto; padding:4px; }
+.day-guide .day-options { background:var(--dawn-soft); border-radius:14px; }
+.day-guide .day-options h3 { margin:8px 12px 4px; color:var(--dawn-sub); font:600 12px system-ui; }
+.day-guide .day-options button { display:flex; justify-content:space-between; gap:10px; width:100%; padding:10px 12px; text-align:start; background:none; color:inherit; font:inherit; border:0; border-radius:10px; overflow-wrap:anywhere; }
+.day-guide .day-options button:hover,.day-guide .day-options button[aria-pressed=true] { background:var(--dawn-bg); }
+.day-guide .day-options button[aria-pressed=true] > svg { color:var(--dawn-gold); }
+.day-guide .moss-page__body > .moss-page__list:has(.day-providers) { flex:none; overflow:visible; }
+@media(max-width:680px) {
+  .day-guide { --guide-height:min(520px,calc(78dvh - 74px)); }
+  .day-guide.moss-page { height:min(730px,calc(100dvh - 64px)); max-height:calc(100dvh - 64px); }
+}
+
+/* Keep all ten swatches on one line at the normal guide width. */
+.day-guide .day-content:has(.ma2-face) { gap:6px; }
+.day-guide .ma2-face { gap:3px; }
+.day-guide .ma2-face .ma2-swatch { min-width:0; height:36px; }
+.day-guide .ma2-face .ma2-swatch--shape,.day-guide .ma2-face .ma2-swatch--color { width:36px; padding:0; }
+.day-guide .ma2-face .ma2-swatch--name { padding:0 10px; height:32px; }
+.day-guide .ma2-face .ma2-face__label { margin-top:1px!important; }
+.day-guide .ma2-face + p { font-size:12px; }
+.day-guide .moss-page__field[data-moss-relay] { display:grid; grid-template-columns:auto 1fr; gap:4px 10px; align-items:center; }
+.day-guide .moss-page__field[data-moss-relay] span { grid-column:2; }
+.day-guide button.day-pair { flex:none; align-self:center; font-size:13px; padding:4px; }

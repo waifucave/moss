@@ -1,26 +1,19 @@
-// MOSS's window material (the owner, 2026-11-22: MOSS's list and bars look as MOSS Code's sidebar and bar do). On macOS a
-// real, visible window asks the system for the same material MOSS Code's does (`sidebar` vibrancy) and a clear backing,
-// and its page is told, so the list column goes see-through only where there is a material to see. Every other window
-// (headless, offscreen, a test's, Windows, Linux) keeps the solid colour it always had. Pure: the options are data; index.ts
-// makes the window and tells the page.
+// Match MOSS Code's native sidebar. A colour alone is not a desktop backdrop.
 import type { BrowserWindowConstructorOptions } from "electron";
+import { windowBackdrops } from "@waifucave/moss-plugin-sdk/ui/bridge";
 
-/** What is behind MOSS's page: the system's material, or nothing (the window's own solid colour). */
-export type Material = "vibrancy" | "none";
+export type Material = "vibrancy" | "acrylic" | "none";
+export const CLEAR_BACKING = windowBackdrops.vibrancy.backgroundColor;
 
-/** The clear backing a window with a material has (MOSS Code's main window's). */
-export const CLEAR_BACKING = "#00000000";
-
-/** The material a window gets. Only a real visible macOS window has one: a headless run draws nothing on the screen and an
- *  offscreen one has no window server behind it. */
-export function materialOf(input: { platform: NodeJS.Platform; headless: boolean; offscreen: boolean; glass?: boolean }): Material {
+export function materialOf(input: { platform: NodeJS.Platform; headless: boolean; offscreen: boolean; release?: string; glass?: boolean }): Material {
   if (input.glass === true) return "vibrancy";
-  return input.platform === "darwin" && !input.headless && !input.offscreen ? "vibrancy" : "none";
+  if (input.headless || input.offscreen) return "none";
+  if (input.platform === "darwin") return "vibrancy";
+  // Windows 11 22H2, the first build with Electron's acrylic window material.
+  if (input.platform === "win32" && Number(input.release?.split(".")[2]) >= 22621) return "acrylic";
+  return "none";
 }
 
-/** The window options that depend on the material: a clear backing and the sidebar vibrancy, or today's solid colour. */
-export function materialOptions(material: Material, solid: string): Pick<BrowserWindowConstructorOptions, "backgroundColor" | "vibrancy" | "visualEffectState"> {
-  return material === "vibrancy"
-    ? { backgroundColor: CLEAR_BACKING, vibrancy: "sidebar", visualEffectState: "followWindow" }
-    : { backgroundColor: solid };
+export function materialOptions(material: Material, solid: string): Pick<BrowserWindowConstructorOptions, "backgroundColor" | "vibrancy" | "visualEffectState" | "backgroundMaterial"> {
+  return material === "none" ? { backgroundColor: solid } : { ...windowBackdrops[material] };
 }

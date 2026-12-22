@@ -3,6 +3,8 @@ import MossEngineClient
 import MossEngineCore
 import MossPhoneKit
 import Security
+import SwiftUI
+import UIKit
 import XCTest
 
 /// Lane IW's proof, hosted in the app (so the Keychain entitlement is the app's own and the Keychain is real): the app's
@@ -55,6 +57,32 @@ class EngineFlowTests: XCTestCase {
         throw Harness.Failure(description: "timed out: \(what)")
     }
 
+    /// Draw only the isolated harness conversation. Never capture the pairing or keychain screens.
+    @MainActor
+    private func receiptPicture(_ name: String, conversation: ConversationModel, cards: CardsModel) async throws {
+        let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
+        let window = UIWindow(windowScene: scene)
+        let host = UIHostingController(rootView: ConversationScreen(model: conversation, cards: cards))
+        window.rootViewController = host
+        window.isHidden = false
+        defer { window.isHidden = true }
+        try await Task.sleep(for: .milliseconds(500))
+        let view = try XCTUnwrap(host.view)
+        view.layoutIfNeeded()
+        let format = UIGraphicsImageRendererFormat()
+        format.scale = 1
+        let image = UIGraphicsImageRenderer(size: view.bounds.size, format: format).image { _ in
+            view.drawHierarchy(in: view.bounds, afterScreenUpdates: true)
+        }
+        let bytes = try XCTUnwrap(image.pngData())
+        let encoded = bytes.base64EncodedString()
+        print("IW receipt begin \(name) \(bytes.count)")
+        for offset in stride(from: 0, to: encoded.count, by: 220) {
+            print("IW receipt data \(encoded.dropFirst(offset).prefix(220))")
+        }
+        print("IW receipt end \(name)")
+    }
+
     @MainActor
     func testEndToEndOnTheRunnersEngine() async throws {
         guard ProcessInfo.processInfo.environment["MOSS_IW_ENGINE"] == "1" else { throw XCTSkip("no engine on this machine (MOSS_IW_ENGINE=1)") }
@@ -87,6 +115,60 @@ class EngineFlowTests: XCTestCase {
         XCTAssertEqual(computer.name, "Studio")
         XCTAssertGreaterThan(try items.count(), 0, "the core's keys are in the Keychain")
         try await eventually("the link up") { await client.connectionState() == .connected }
+
+        // Separate private Keychain services model the two app sandboxes. Only the enrollment service is shared.
+        let other: MossPhoneKit.PhoneApp = app == .moss ? .code : .moss
+        let absent = MossEngine.client(app: other, service: service + ".empty", relays: false)
+        let empty = PairingModel(client: absent, app: other)
+        let unpaired = await empty.restore()
+        XCTAssertNil(unpaired)
+        XCTAssertEqual(empty.step, .scanning)
+        await absent.unpair()
+        let sibling = MossEngine.client(app: other, service: service + ".other", enrollmentService: service, relays: false)
+        await sibling.unpair()
+        let initialPhones = Set(try await harness.run("phones") as? [String] ?? [])
+        let restored = await PairingModel(client: sibling, app: other).restore()
+        XCTAssertEqual(restored?.name, "Studio")
+        try await eventually("the other app connected without another code or approval") {
+            guard await sibling.connectionState() == .connected else { return false }
+            return (try? await sibling.bots()) != nil
+        }
+        let afterJoin = Set(try await harness.run("phones") as? [String] ?? [])
+        XCTAssertEqual(afterJoin, initialPhones)
+        try await client.shareActivePairing()
+        let duplicate = MossEngine.client(app: other, service: service + ".duplicate", enrollmentService: service, relays: false)
+        await duplicate.unpair()
+        let refused = await PairingModel(client: duplicate, app: other).restore()
+        XCTAssertNil(refused, "an environment cannot accept a second copy of the same app")
+        await duplicate.unpair()
+        await sibling.unpair()
+
+        // Settings' own pages of this environment, read and changed through the engine's phone doors.
+        let settings = HostSettingsModel(client: client, app: app)
+        await settings.refresh()
+        XCTAssertTrue(settings.offered, "the engine serves these pages to a paired phone")
+        XCTAssertTrue(settings.devices.contains { $0.isSelf && $0.kind == .environment })
+        XCTAssertTrue(settings.devices.contains { $0.kind == .phone })
+        let phone = try XCTUnwrap(settings.devices.first { $0.kind == .phone })
+        let renamed = await settings.rename(phone, to: "Renamed phone")
+        XCTAssertTrue(renamed)
+        XCTAssertEqual(settings.devices.first { $0.id == phone.id }?.name, "Renamed phone")
+        _ = await settings.rename(settings.devices.first { $0.id == phone.id }!, to: phone.name)
+        let kept = await settings.addPrivate("~/Phone private")
+        XCTAssertTrue(kept)
+        let rule = try XCTUnwrap(settings.rules.first { $0.place == "~/Phone private" })
+        await settings.removePrivate(rule)
+        XCTAssertFalse(settings.rules.contains(rule))
+        await settings.loadTools()
+        XCTAssertNotNil(settings.tools)
+        if app == .moss {
+            let saved = await settings.saveSecret(name: "phone-row", purpose: "A row of this test", value: UUID().uuidString)
+            XCTAssertTrue(saved)
+            XCTAssertEqual(settings.secrets?.first { $0.name == "phone-row" }?.purpose, "A row of this test")
+            let gone = await settings.removeSecret("phone-row")
+            XCTAssertTrue(gone)
+            XCTAssertFalse(settings.secrets?.contains { $0.name == "phone-row" } ?? true)
+        }
 
         // The screens' models, on the real client.
         let cards = CardsModel(client: client, app: app)
@@ -135,12 +217,123 @@ class EngineFlowTests: XCTestCase {
         }
         conversation.start()
         try await eventually("the conversation loaded") { conversation.errorText == nil && conversation.offers != nil }
+        // Subscribe before sending. Replay each actual transport event through the same reducer,
+        // so an acknowledgement arriving in the same display frame cannot hide a missing transition.
+        let receiptEvents = await client.events()
+        let evidence = ConversationModel(source: conversation.source, client: client)
         let expected = app == .moss ? "Reply: Hello from the phone" : "Coding reply"
         conversation.draft = "Hello from the phone"
         let sent = await conversation.send()
         XCTAssertTrue(sent, conversation.errorText ?? "")
         try await eventually("the reply") { conversation.messages.contains { $0.text == expected } }
         XCTAssertTrue(conversation.messages.contains { $0.role == .user && $0.text == "Hello from the phone" })
+
+        if app == .moss {
+            let first = try XCTUnwrap(conversation.messages.last { $0.role == .user })
+            try await eventually("first receipt on the newest message") { conversation.seenMessageID == first.id }
+            try await receiptPicture("first", conversation: conversation, cards: cards)
+            try await eventually("first turn finished") { !conversation.isRunning }
+            conversation.draft = "A second message"
+            let sentAgain = await conversation.send()
+            XCTAssertTrue(sentAgain)
+            try await eventually("second receipt replaces the first") {
+                guard let last = conversation.messages.last(where: { $0.role == .user }) else { return false }
+                return last.id != first.id && conversation.seenMessageID == last.id
+                    && conversation.messages.contains { $0.text == "Reply: A second message" }
+            }
+            let second = try XCTUnwrap(conversation.seenMessageID)
+            var transitions = [String]()
+            // The real screen already saw the second acknowledgement, so these events are buffered.
+            for await event in receiptEvents {
+                let previous = evidence.seenMessageID
+                evidence.apply(event)
+                let current = evidence.seenMessageID
+                if previous != current {
+                    transitions.append(current == first.id ? "first" : current == second ? "second" : current == nil ? "none" : "other")
+                }
+                if current == second { break }
+                if case .message(_, let m) = event, m.text == "Reply: A second message" { break }
+            }
+            print("IW receipt live transitions \(transitions)")
+            XCTAssertEqual(transitions, ["first", "none", "second"])
+            try await receiptPicture("second", conversation: conversation, cards: cards)
+        } else {
+            XCTAssertNil(conversation.seenMessageID)
+        }
+
+        if app == .code, let sid = codingSession {
+            // An icon the person picks goes to the real engine and comes back on the session's row; clearing it leaves none,
+            // and the phone draws its default pick for it.
+            try await client.setSessionIcon(session: sid, icon: "rocket")
+            var row = try await client.sessions().first { $0.id == sid }
+            for _ in 0..<50 where row?.icon != "rocket" { try await Task.sleep(for: .milliseconds(100)); row = try await client.sessions().first { $0.id == sid } }
+            XCTAssertEqual(row?.icon, "rocket", "the icon shows on the session's row")
+            try await client.setSessionIcon(session: sid, icon: nil)
+            row = try await client.sessions().first { $0.id == sid }
+            for _ in 0..<50 where row?.icon != nil { try await Task.sleep(for: .milliseconds(100)); row = try await client.sessions().first { $0.id == sid } }
+            XCTAssertNil(row?.icon, "cleared")
+            XCTAssertEqual(SessionIcons.shown(icon: row?.icon, session: sid), SessionIcons.defaultID(for: sid))
+            print("IW icon: set, read back on the row, cleared")
+
+            // The session's own approval level goes to the real engine: "ask" is taken (at once or at the turn's end) and reads back on the
+            // session's row; fully automatic is taken with the phone's one confirmation.
+            let asked = try await client.setSessionLevel(session: sid, level: "ask", confirmed: false)
+            print("IW level: ask taken, applies when the turn ends: \(asked.appliesWhenTurnEnds)")
+            row = try await client.sessions().first { $0.id == sid }
+            for _ in 0..<50 where row?.level != "ask" { try await Task.sleep(for: .milliseconds(100)); row = try await client.sessions().first { $0.id == sid } }
+            XCTAssertEqual(row?.level, "ask", "the level shows on the session's row")
+            _ = try await client.setSessionLevel(session: sid, level: "automatic", confirmed: true)
+            print("IW level: automatic taken after the confirmation")
+
+            // A real paired phone, through the generated bindings and the same desktop daemon.
+            let folder = try XCTUnwrap(row?.root)
+            let environment = try XCTUnwrap(row?.computer)
+            let agents = try await client.backends()
+            XCTAssertTrue(agents.contains { $0.id == "fake-agent" && $0.canOrchestrate })
+            let projectID = try await client.startSession(StartRequest(backend: "fake-agent", computer: environment,
+                                                                        root: folder, projectName: "Store"))
+            let startedRows = try await client.sessions()
+            let lead = try XCTUnwrap(startedRows.first { $0.id == projectID })
+            XCTAssertEqual(lead.codingProject, CodingProject(id: projectID, name: "Store"))
+            XCTAssertTrue(lead.isProjectLead)
+            let projectChat = ConversationModel(source: .session(lead), client: client)
+            projectChat.start()
+            try await eventually("the project conversation") { projectChat.offers != nil }
+            projectChat.draft = "Check the store"
+            let sentToLead = await projectChat.send()
+            XCTAssertTrue(sentToLead)
+            try await eventually("the lead's answer") {
+                projectChat.messages.contains { $0.text == "Coding reply" } && !projectChat.isRunning
+            }
+            projectChat.stopListening()
+            try await client.finishProject(session: projectID)
+            let finalRows = try await client.sessions()
+            let kept = try XCTUnwrap(finalRows.first { $0.id == projectID })
+            XCTAssertNil(kept.codingProject)
+            XCTAssertEqual(kept.status, .stopped)
+            print("IW project: paired start, lead conversation, finish and retained session")
+        }
+
+        if app == .moss {
+            // A reply with interface, through the real engine: the bot echoes an openui-lang block, the phone draws it
+            // (a "Tuesday" button, not code), and a press of it is the person's next message, which the bot echoes.
+            let pick = "Pick one\n\n```openui-lang\nroot = Card([Buttons([Button(\"Monday\"), Button(\"Tuesday\")])])\n```"
+            conversation.draft = pick
+            let asked = await conversation.send()
+            XCTAssertTrue(asked, conversation.errorText ?? "")
+            try await eventually("the echo with its block") { conversation.messages.contains { $0.role == .bot && $0.text.hasPrefix("Reply: Pick one") } }
+            let echo = try XCTUnwrap(conversation.messages.last { $0.role == .bot && $0.text.hasPrefix("Reply: Pick one") })
+            let drawn = VisualAnswers.drawnBlocks(in: echo.text)
+            XCTAssertEqual(drawn.count, 1, "the echoed block is drawn, not shown as code: \(echo.text)")
+            let labels = drawn.first.map(VisualAnswers.pressLabels(in:)) ?? []
+            XCTAssertEqual(labels, ["Monday", "Tuesday"])
+            print("VISUAL engine echo drawn: buttons \(labels)")
+            try await eventually("the turn over") { conversation.canPress }
+            let pressed = await conversation.sendPress("Tuesday")
+            XCTAssertTrue(pressed, conversation.errorText ?? "")
+            try await eventually("the press echoed") { conversation.messages.contains { $0.role == .bot && $0.text == "Reply: Tuesday" } }
+            print("VISUAL engine press: 'Reply: Tuesday' came back")
+        }
 
         // A file goes only where the composer offers one, and then rides the next message.
         let offers = try XCTUnwrap(conversation.offers)
@@ -202,6 +395,34 @@ class EngineFlowTests: XCTestCase {
             let listed = try await client.bots()
             XCTAssertTrue(listed.contains { $0.id == made.id })
         }
+
+        // The tab the bot (or the coding session) has open on the computer: the Browser button is there for it, its stream
+        // is watched (the engine's config, then each keyframe in order), every frame acknowledged, and leaving tells the
+        // engine to stop the encoder.
+        let tabOwner: [String: Any] = app == .moss ? ["bot": bot?["id"] as? String ?? ""] : ["session": codingSession ?? ""]
+        let tabId = (try await harness.run("openTab", tabOwner) as! [String: Any])["id"] as! String
+        try await eventually("the Browser button's tab") { await conversation.refreshBrowser(); return conversation.browserTab?.id == tabId }
+        let watch = try await client.watchTab(id: tabId)
+        final class Heard: @unchecked Sendable { let lock = NSLock(); var pieces: [TabPiece] = [] }
+        let heard = Heard()
+        let reader = Task {
+            while let piece = await watch.nextPiece() {
+                heard.lock.withLock { heard.pieces.append(piece) }
+                if case .frame(_, let ts, _) = piece { watch.ack(timestamp: ts) }
+            }
+        }
+        _ = try await harness.run("feedTab", ["tab": tabId, "from": 1, "count": 3])
+        try await eventually("the config and three frames") { heard.lock.withLock { heard.pieces.count } >= 4 }
+        _ = try await harness.run("feedTab", ["tab": tabId, "from": 4, "count": 1, "config": false])
+        try await eventually("a fourth frame once the first were acknowledged") { heard.lock.withLock { heard.pieces.count } >= 5 }
+        let got = heard.lock.withLock { heard.pieces }
+        XCTAssertEqual(got.first, .config(codec: .jpeg, width: 640, height: 400, codecString: "jpeg"))
+        let frames: [(Int64, Data)] = got.compactMap { if case .frame(_, let ts, let d) = $0 { return (ts, d) } else { return nil } }
+        XCTAssertEqual(frames.map(\.0), [1000, 2000, 3000, 4000])
+        XCTAssertEqual(frames.map(\.1), (1...4).map { Data([0xff, 0xd8, UInt8($0), 0xff, 0xd9]) })
+        watch.stop()
+        reader.cancel()
+        try await eventually("the engine told the app to stop the encoder") { ((try? await harness.run("tabStreams", ["tab": tabId])) as? [String])?.last == "off" }
 
         // The engine restarts on the same home: the phone dials back, and the conversation keeps working.
         let before = conversation.messages.count

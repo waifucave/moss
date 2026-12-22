@@ -34,15 +34,18 @@ interface Node {
 
 type Scope = ReturnType<MemoryLeaseService["scope"]>;
 
-async function computers(names: string[], wrap?: (name: string, scope: Scope) => Scope, pairs?: [string, string][]) {
+/** `scopeless`: picks, once the devices' ids are known, the computers that have no account and no group (no lease
+ *  record to ask: `scope()` is undefined for them, as for such a computer in the daemon). */
+async function computers(names: string[], wrap?: (name: string, scope: Scope) => Scope, pairs?: [string, string][], scopeless?: (ids: Record<string, string>) => string[]) {
   const c = await makeLinkCluster(names, { clock, transport: { failFastMs: 300, dialTimeoutMs: 500 }, ...(pairs ? { pairAll: false } : {}) });
   if (pairs) for (const [a, b] of pairs) await c.pair(a, b);
   stops.push(() => c.close());
   const service = new MemoryLeaseService(clock, { minTtlSec: 0 });
   const nodes = new Map<string, Node>();
+  const none = new Set(scopeless?.(Object.fromEntries(names.map((n) => [n, c.devices.get(n)!.id]))) ?? []);
   for (const name of names) {
     const device = c.devices.get(name)!;
-    const scope = wrap ? wrap(name, service.scope(device.id)) : service.scope(device.id);
+    const scope: Scope | undefined = none.has(name) ? undefined : wrap ? wrap(name, service.scope(device.id)) : service.scope(device.id);
     const node: Node = { name, device, handBacks: 0, active: false, mc: undefined as unknown as MainComputerHandle };
     node.mc = startMainComputer({
       home: mkdtempSync(join(tmpdir(), "moss-h-lease-")), self: device.id, registry: device.registry, transport: device.transport,
@@ -88,8 +91,8 @@ async function waitFor(cond: () => boolean, ms = 6_000): Promise<void> {
   }
 }
 
-describe("the main computer", () => {
-  test("the main takes the lease; another computer takes over only when the main can't be reached at all", async () => {
+describe("the main environment", () => {
+  test("the main takes the lease; another environment takes over only when the main can't be reached at all", async () => {
     const w = await computers(["Studio", "Laptop"]);
     await w.n("Studio").mc.coordinator.chooseSelf();
     await waitFor(() => w.holder() === "Studio" && w.n("Studio").mc.lease.canAct());
@@ -106,7 +109,7 @@ describe("the main computer", () => {
     expect(w.n("Studio").mc.lease.canAct()).toBe(false);
   }, 20_000);
 
-  test("when the main returns, the takeover computer hands the bots back between turns", async () => {
+  test("when the main returns, the takeover environment hands the bots back between turns", async () => {
     const w = await computers(["Studio", "Laptop"]);
     let release: () => void = () => undefined;
     const turnEnded = new Promise<void>((r) => (release = r));
@@ -131,7 +134,7 @@ describe("the main computer", () => {
     expect(w.n("Laptop").mc.lease.canAct()).toBe(false);
   }, 20_000);
 
-  test("a main cut off from the handshake but linked to every computer acts on, and isn't taken over", async () => {
+  test("a main cut off from the handshake but linked to every environment acts on, and isn't taken over", async () => {
     const w = await computers(["Studio", "Laptop"]);
     await w.n("Studio").mc.coordinator.chooseSelf();
     await waitFor(() => w.holder() === "Studio" && w.n("Laptop").mc.choice.current() === w.id("Studio"));
@@ -155,7 +158,7 @@ describe("the main computer", () => {
     await waitFor(() => !w.n("Studio").mc.lease.canAct(), 3 * TIMINGS.ttlMs);
   }, 20_000);
 
-  test("Hand over and quit: the lease goes at once to a computer that is on, which takes it", async () => {
+  test("Hand over and quit: the lease goes at once to an environment that is on, which takes it", async () => {
     const w = await computers(["Studio", "Laptop"]);
     await w.n("Studio").mc.coordinator.chooseSelf();
     await waitFor(() => w.holder() === "Studio");
@@ -168,7 +171,7 @@ describe("the main computer", () => {
   }, 20_000);
 
   for (const when of ["reaches the service after the release", "is answered after the release"] as const) {
-    test(`a hand-over racing the holder's renew: the renew ${when}, and the bots still go to the other computer`, async () => {
+    test(`a hand-over racing the holder's renew: the renew ${when}, and the bots still go to the other environment`, async () => {
       // The renew loop's next renew is held while the hand-over releases: either it reaches the service after the
       // release (refused, the record free), or the service renews first and its answer comes after the release's.
       let hold = false;
@@ -234,7 +237,7 @@ describe("the main computer", () => {
     expect(w.n("Studio").mc.lease.canAct()).toBe(false);
   }, 30_000);
 
-  test("L4: a main cut off from the service only, linked to every computer it knows, stops once a computer it never paired with takes over (check 4)", async () => {
+  test("L4: a main cut off from the service only, linked to every environment it knows, stops once an environment it never paired with takes over (check 4)", async () => {
     // The studio and the server never paired; the laptop is paired with both.
     const w = await computers(["Studio", "Laptop", "Server"], undefined, [["Studio", "Laptop"], ["Laptop", "Server"]]);
     await w.n("Studio").mc.coordinator.chooseSelf();
@@ -260,7 +263,7 @@ describe("the main computer", () => {
     expect(await twoActing(w, names)).toBe(0);
   }, 30_000);
 
-  test("L5b: a computer that read the new epoch from the service before the taker's word reached it passes it on (check 5)", async () => {
+  test("L5b: an environment that read the new epoch from the service before the taker's word reached it passes it on (check 5)", async () => {
     let slow = false;
     const w = await computers(["Studio", "Laptop", "Server"], (name, scope) => name !== "Server" ? scope : {
       ...scope,
@@ -297,7 +300,7 @@ describe("the main computer", () => {
     expect(await twoActing(w, names)).toBe(0);
   }, 30_000);
 
-  test("L7: a bogus epoch from a paired computer costs the main one renew, and never keeps the real takeover's word from it (check 5)", async () => {
+  test("L7: a bogus epoch from a paired environment costs the main one renew, and never keeps the real takeover's word from it (check 5)", async () => {
     const names = ["Studio", "Laptop", "Server"];
     // The laptop doesn't vote yet, so the server is the one that takes over.
     const w = await computers(names, (name, scope) => (name === "Laptop" ? { ...scope, votes: () => false } : scope), [["Studio", "Laptop"], ["Laptop", "Server"]]);
@@ -313,7 +316,7 @@ describe("the main computer", () => {
     expect(await twoActing(w, names)).toBe(0);
   }, 30_000);
 
-  test("L8: under a stream of fake epochs from a paired computer, the holder acts on and renews only on its schedule; the fakes aren't passed on (check 6)", async () => {
+  test("L8: under a stream of fake epochs from a paired environment, the holder acts on and renews only on its schedule; the fakes aren't passed on (check 6)", async () => {
     const w = await computers(["Studio", "Laptop", "Server"], undefined, [["Studio", "Laptop"], ["Studio", "Server"]]);
     await w.n("Studio").mc.coordinator.chooseSelf();
     await waitFor(() => w.holder() === "Studio" && w.n("Studio").mc.lease.canAct());
@@ -347,7 +350,7 @@ describe("the main computer", () => {
     expect(relayed).toBeLessThanOrEqual(4 + Math.ceil((N * 10 * 4) / 1000));
   }, 30_000);
 
-  test("L10: the user chooses a computer the main isn't linked to while the main can't reach the service, before its deadline: the main stops (check 7)", async () => {
+  test("L10: the user chooses an environment the main isn't linked to while the main can't reach the service, before its deadline: the main stops (check 7)", async () => {
     const names = ["Studio", "Laptop", "Server"];
     const w = await computers(names, undefined, [["Studio", "Laptop"], ["Laptop", "Server"]]);
     await w.n("Studio").mc.coordinator.chooseSelf();
@@ -392,7 +395,7 @@ describe("the main computer", () => {
     expect(two).toBe(0);
   }, 30_000);
 
-  test("only a computer that votes starts a new tenure: a non-voter never takes over a lapse, nor is handed the lease, and a not_voter refusal stops its tries (check 3)", async () => {
+  test("only an environment that votes starts a new tenure: a non-voter never takes over a lapse, nor is handed the lease, and a not_voter refusal stops its tries (check 3)", async () => {
     let refused = 0;
     const w = await computers(["Studio", "Laptop", "Server"], (name, scope) => {
       // The laptop joined lately: its group record says it doesn't vote yet. The server's record is stale (it reads
@@ -428,7 +431,7 @@ describe("the main computer", () => {
     await waitFor(() => w.holder() === "Studio" && w.n("Studio").mc.lease.canAct());
   }, 30_000);
 
-  test("a hand-over goes only to a computer that votes", async () => {
+  test("a hand-over goes only to an environment that votes", async () => {
     const w = await computers(["Studio", "Laptop", "Server"], (name, scope) => (name === "Studio" ? { ...scope, votes: (_now, device) => device !== w.id("Laptop") } : scope));
     await w.n("Studio").mc.coordinator.chooseSelf();
     await waitFor(() => w.holder() === "Studio");
@@ -436,7 +439,7 @@ describe("the main computer", () => {
     await waitFor(() => w.holder() === "Server");
   }, 20_000);
 
-  test("with no other computer on, a hand-over keeps the bots here", async () => {
+  test("with no other environment on, a hand-over keeps the bots here", async () => {
     const w = await computers(["Studio", "Laptop"]);
     await w.n("Studio").mc.coordinator.chooseSelf();
     await waitFor(() => w.holder() === "Studio");
@@ -514,7 +517,7 @@ describe("the main computer", () => {
     expect(w.n("Studio").mc.lease.isStale(1)).toBe(true);
   }, 20_000);
 
-  test("with the main gone, the computer the user is using takes the lease first", async () => {
+  test("with the main gone, the environment the user is using takes the lease first", async () => {
     const w = await computers(["Studio", "Laptop", "Server"]);
     await w.n("Studio").mc.coordinator.chooseSelf();
     await waitFor(() => w.holder() === "Studio" && w.n("Server").mc.choice.current() === w.id("Studio") && w.n("Laptop").mc.choice.current() === w.id("Studio"));
@@ -536,5 +539,94 @@ describe("the main computer", () => {
     w.service.cutOff(w.id("Studio"), false);
     await waitFor(() => w.n("Studio").mc.lease.canAct());
     expect(w.service.record.epoch).toBe(1);
+  }, 20_000);
+});
+
+describe("the user's choice that can't move the lease", () => {
+  test("the user's choice while this environment can't reach the handshake and the holder answers over its link says the lease couldn't move, and why; the holder keeps the bots and the main stays as it was", async () => {
+    const w = await computers(["Studio", "Server"]);
+    await w.n("Server").mc.coordinator.chooseSelf();
+    await waitFor(() => w.holder() === "Server" && w.n("Server").mc.lease.canAct() && w.n("Studio").mc.choice.current() === w.id("Server"));
+    // The studio alone is cut off from the handshake; its link to the server stays up.
+    w.service.cutOff(w.id("Studio"));
+    const answer = await w.n("Studio").mc.coordinator.chooseSelf().then((s) => ({ resolved: s }), (e: unknown) => ({ rejected: e }));
+    expect("rejected" in answer ? { code: (answer.rejected as ContractError).code, message: (answer.rejected as Error).message } : answer).toMatchObject({ code: "offline", message: expect.stringContaining("Your bots are paused: this environment can't reach") });
+    // Nothing moved: the server holds and acts, and the main is still the server on both.
+    await Bun.sleep(1_000);
+    expect(w.holder()).toBe("Server");
+    expect(w.n("Server").mc.lease.canAct()).toBe(true);
+    expect(w.n("Studio").mc.lease.canAct()).toBe(false);
+    expect([w.n("Studio").mc.choice.current(), w.n("Server").mc.choice.current()]).toEqual([w.id("Server"), w.id("Server")]);
+  }, 20_000);
+
+  test("the user's choice on an environment with no account and no group, linked to an environment that holds the lease, takes no lease of its own and says why", async () => {
+    const w = await computers(["Studio", "Laptop"], undefined, undefined, () => ["Laptop"]);
+    await waitFor(() => w.holder() === "Studio" && w.n("Studio").mc.lease.canAct());
+    const answer = await w.n("Laptop").mc.coordinator.chooseSelf().then((s) => ({ resolved: s }), (e: unknown) => ({ rejected: e }));
+    expect("rejected" in answer ? { code: (answer.rejected as ContractError).code, message: (answer.rejected as Error).message } : answer).toMatchObject({ code: "refused", message: expect.stringContaining("no account and no group") });
+    // The way out that works is named: signing this computer in to the same account.
+    expect((answer as { rejected: Error }).rejected.message).toBe("This environment can't become the main computer: it has no account and no group with Studio, and Studio is on the lease of its group. Sign this environment in to the same account as Studio.");
+    // Asked from another computer, the sentence names this one.
+    const remote = await w.n("Laptop").mc.coordinator.checkChooseSelf("Laptop").then(() => undefined, (e: unknown) => (e as Error).message);
+    expect(remote).toBe("Laptop can't become the main computer: Laptop has no account and no group with Studio, and Studio is on the lease of its group. Sign Laptop in to the same account as Studio.");
+    expect(w.n("Laptop").mc.lease.holds()).toBe(false);
+    expect(w.n("Laptop").mc.lease.canAct()).toBe(false);
+    expect(w.holder()).toBe("Studio");
+  }, 20_000);
+
+  test("a holder does not hand the bots back to a main environment with no account and no group: it can't take the lease, and says so when asked", async () => {
+    // The laptop has the lower id, so it is the main chosen automatically on both; it has no lease record to ask.
+    let laptopFirst = false;
+    const w = await computers(["Studio", "Laptop"], undefined, undefined, (ids) => {
+      laptopFirst = ids["Laptop"]! < ids["Studio"]!;
+      return [laptopFirst ? "Laptop" : "Studio"];
+    });
+    const [main, holder] = laptopFirst ? ["Laptop", "Studio"] : ["Studio", "Laptop"];
+    expect(w.n(holder).mc.choice.current()).toBe(w.id(main));
+    // The holder takes the lease (the main can't), and keeps it: over a few rounds it never lets it go.
+    await waitFor(() => w.holder() === holder && w.n(holder).mc.lease.canAct());
+    let let_go = 0;
+    for (let i = 0; i < 20; i++) {
+      await Bun.sleep(100);
+      if (!w.n(holder).mc.lease.canAct()) let_go++;
+    }
+    expect({ letGo: let_go, holder: w.holder() }).toEqual({ letGo: 0, holder });
+    // Asked over the link whether it can take the lease, the main says no.
+    const link = await w.n(holder).device.transport.connect(w.id(main));
+    expect(await link.request<{ ready?: boolean }>("link.lease.ready", {}, { timeoutMs: 2_000 })).toEqual({ ready: false });
+  }, 20_000);
+});
+
+describe("asking the main whether it can take the lease back", () => {
+  test("a main on the asker's lease record says ready; one asked about another record says not ready; an asker that names no record gets the answer it always had", async () => {
+    const w = await computers(["Studio", "Laptop"]);
+    await w.n("Studio").mc.coordinator.chooseSelf();
+    await waitFor(() => w.holder() === "Studio" && w.n("Studio").mc.lease.canAct());
+    const link = await w.n("Laptop").device.transport.connect(w.id("Studio"));
+    const ask = (p: unknown) => link.request<{ ready?: boolean }>("link.lease.ready", p, { timeoutMs: 2_000 });
+    expect(await ask({ scope: "memory" })).toEqual({ ready: true });
+    expect(await ask({ scope: "group:another" })).toEqual({ ready: false });
+    expect(await ask({})).toEqual({ ready: true });
+  }, 20_000);
+
+  test("a holder whose main runs on another lease record keeps its lease: it doesn't release it and take it again", async () => {
+    // The main chosen automatically (the computer with the lower id) is on a lease record of its own; the other holds
+    // the shared one, and finds the main linked, so it asks whether the main can take it back.
+    const other = new MemoryLeaseService(clock, { minTtlSec: 0 });
+    let ids: Record<string, string> = {};
+    const w = await computers(["Studio", "Laptop"], (name, scope) => {
+      const main = ids["Studio"]! < ids["Laptop"]! ? "Studio" : "Laptop";
+      return name === main ? { ...other.scope(ids[name]!), id: "group:main-only" } : scope;
+    }, undefined, (got) => {
+      ids = got;
+      return [];
+    });
+    const [main, holder] = ids["Studio"]! < ids["Laptop"]! ? ["Studio", "Laptop"] : ["Laptop", "Studio"];
+    expect(w.n(holder).mc.choice.current()).toBe(w.id(main));
+    await waitFor(() => w.holder() === holder && w.n(holder).mc.lease.canAct());
+    await Bun.sleep(2_000);
+    // One tenure from the start: never released, never taken again.
+    expect({ releases: w.service.log.filter((l) => l === `${w.id(holder)} release`).length, epoch: w.service.record.epoch, holder: w.holder() })
+      .toEqual({ releases: 0, epoch: 1, holder });
   }, 20_000);
 });

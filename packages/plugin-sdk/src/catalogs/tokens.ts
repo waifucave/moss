@@ -39,9 +39,13 @@
 // The frame's variables (`FRAME_VARIABLES`) are set by the shell and lane E's window, never by a theme: the room the
 // title bar and the window's own controls take, for what sits under them.
 
-export const TOKEN_TYPES = ["color", "dimension", "fontFamily", "fontWeight", "number", "duration", "easing", "shadow", "paint"] as const;
-/** `paint` is a CSS background: a colour or a gradient. */
+import { ICON_STROKE } from "./icon-stroke";
+
+export const TOKEN_TYPES = ["color", "dimension", "fontFamily", "fontWeight", "number", "duration", "easing", "shadow", "paint", "keyword"] as const;
+/** `paint` is a CSS background: a colour or a gradient. `keyword` is one lowercase word (`light`). */
 export type TokenType = (typeof TOKEN_TYPES)[number];
+/** The types a theme or a manifest may give a value of: every one but `keyword`, which only the app sets (`appearance`). The generic "is this any safe token value" checks use this list, so they judge a value exactly as they did before `keyword` existed. */
+export const THEMEABLE_TOKEN_TYPES: readonly TokenType[] = TOKEN_TYPES.filter((type) => type !== "keyword");
 
 /** A token's value: a string, or a plain number for `number` and `fontWeight` tokens (a theme file may write
  *  `"font.weight.bold": 700`). */
@@ -90,10 +94,10 @@ export const TOKENS: readonly TokenInfo[] = [
   t("color.text.placeholder", "color", "#6D6D6D", "#9A9A9A", "A field's placeholder."),
   t("color.text.inverse", "color", "#FFFFFF", "#191919", "Text on a text-coloured fill."),
   // Accent and meaning.
-  t("color.accent", "color", "#2F6FDF", "#4180E3", "The accent as the OS gives it: focus, marks, a checkbox, small controls. Filled controls take `color.accent.fill`.", "system"),
-  t("color.accent.fill", "color", "#2F6FDF", "#3570D8", "Filled controls: primary actions, the send button, a toggle's on state. The accent darkened in its own hue until white text reads at 4.5:1.", "system"),
-  t("color.accent.text", "color", "#1F5FCC", "#A7C4E6", "The accent carrying text, at 4.5:1 or more on the content plane."),
-  t("color.accent.soft", "color", "#E8F0FC", "#1F2633", "A wash of the accent: a chosen chip, a highlighted mention."),
+  t("color.accent", "color", "#0A0A0A", "#F2F2F2", "The accent as the OS gives it: focus, marks, a checkbox, small controls. Filled controls take `color.accent.fill`.", "system"),
+  t("color.accent.fill", "color", "#0A0A0A", "#F2F2F2", "Filled controls: primary actions, the send button, a toggle's on state. The accent darkened in its own hue until white text reads at 4.5:1.", "system"),
+  t("color.accent.text", "color", "#1F1F1F", "#F2F2F2", "The accent carrying text, at 4.5:1 or more on the content plane."),
+  t("color.accent.soft", "color", "#00000012", "#FFFFFF1F", "A wash of the accent: a chosen chip, a highlighted mention."),
   t("color.accent.contrast", "color", "#FFFFFF", undefined, "Labels and glyphs on `color.accent.fill`, at 4.5:1 or more (`auto` resolves it: white on the darkened fill).", "auto"),
   t("color.accent.glyph", "color", "#FFFFFF", undefined, "Glyphs on the raw `color.accent` (✓, a dot), at 3:1 or more (`auto` resolves it).", "auto"),
   t("color.accent.ink", "color", "#111111", undefined, "The theme's dark ink for glyphs on an accent, where white falls short of 3:1."),
@@ -109,7 +113,7 @@ export const TOKENS: readonly TokenInfo[] = [
   t("color.unread", "color", "#8A8A8A", "#848484", "The unread dot: a neutral grey."),
   t("color.brand", "color", "#C2387A", "#FF7AB6", "MOSS's mark: the one place the brand pink shows, since the accent follows the OS."),
   t("color.scrim", "color", "#00000033", "#00000080", "Behind a dialog."),
-  t("color.focus", "color", "#2F6FDF", "#4180E3", "The keyboard focus ring.", "system"),
+  t("color.focus", "color", "#7A7A7A", "#8C8C8C", "The keyboard focus ring: a soft neutral grey that keeps 3:1 on the surface, canvas and raised planes.", "system"),
   // Messages.
   t("bubble.user.background", "color", "#F0F0F0", "#2A2A2A", "The user's own message."),
   t("bubble.user.text", "color", "#1F1F1F", "#F2F2F2", "Text in the user's message."),
@@ -133,7 +137,7 @@ export const TOKENS: readonly TokenInfo[] = [
   t("card.rim", "color", "#D9D9D9", "#3F3F3F", "The card's rim."),
   t("card.radius", "dimension", "12px", undefined, "The card's corner."),
   t("card.padding", "dimension", "16px", undefined, "The card's inset."),
-  t("card.approve.background", "color", "#2F6FDF", "#3570D8", "The approve button.", "system"),
+  t("card.approve.background", "color", "#0A0A0A", "#F2F2F2", "The approve button.", "system"),
   t("card.approve.text", "color", "#FFFFFF", undefined, "The approve button's label and glyph (`auto` resolves it at 4.5:1).", "auto"),
   t("card.deny.background", "color", "#EDEDED", "#3B3B3B", "The deny button."),
   t("card.deny.text", "color", "#1F1F1F", "#F2F2F2", "The deny button's label."),
@@ -177,6 +181,43 @@ export const TOKENS: readonly TokenInfo[] = [
   t("space.xxl", "dimension", "32px", undefined, "32 on the grid."),
   t("shadow.raised", "shadow", "0 1px 2px #1C1B2214, 0 2px 8px #1C1B220F", "0 1px 2px #00000066, 0 2px 8px #0000004D", "A raised block's shadow."),
   t("shadow.float", "shadow", "0 10px 30px #1C1B2224, 0 2px 8px #1C1B2214", "0 12px 36px #00000099, 0 2px 8px #00000066", "Something floating: a menu, a popover."),
+  // Controls: the metrics MOSS Code's own shell and conversation draw today (the part-i look standard). Each `doc` names the selector
+  // the value is taken from, in `plugins/moss/plugins/<plugin>/client/styles.css`.
+  t("control.button.height", "dimension", "28px", undefined, "A button's height (conversation `.cl-conv-ui__button` min-height; composer `.cl-composer__icon-button`)."),
+  t("control.button.padding", "dimension", "12px", undefined, "A button's horizontal padding (shell `.cl-new-session__button`: `space.m`)."),
+  t("control.button.radius", "dimension", "8px", undefined, "A button's corner (shell `.cl-new-session__button`: `radius.medium`)."),
+  t("control.input.height", "dimension", "28px", undefined, "A field's height (composer `.cl-composer__field` min-height; shell `.cl-new-session__select`)."),
+  t("control.input.padding", "dimension", "8px", undefined, "A field's horizontal padding (shell `.cl-new-session__select`: `space.s`)."),
+  t("control.input.radius", "dimension", "8px", undefined, "A field's corner (shell `.cl-new-session__select`: `radius.medium`)."),
+  t("control.tab.height", "dimension", "31px", undefined, "A tab's height: the bar's height less 14px (shell `.cl-tab`)."),
+  t("control.tab.padding", "dimension", "10px", undefined, "A tab's start padding (shell `.cl-tab__main`)."),
+  t("control.tab.radius", "dimension", "12px", undefined, "A tab's corner (shell `.cl-tab`: `radius.large`)."),
+  t("control.toolbar.height", "dimension", "45px", undefined, "A toolbar's height, its rule included: the bar and a panel's header (shell `.cl-window__bar`, `.cl-panel__head`)."),
+  t("control.toolbar.padding", "dimension", "8px", undefined, "A toolbar's end padding (shell `.cl-window__bar`: `space.s`)."),
+  t("control.toolbar.radius", "dimension", "8px", undefined, "The corner of a button on a toolbar (shell `.cl-panel-toggle`, `.cl-panel__icon-button`: `radius.medium`)."),
+  // Interaction states, neutral steps of the planes (shell `.cl-tab:hover`, `.cl-tab[data-selected]`). No pressed style is drawn today: a press takes
+  // the selected step, so the standard has no colour the theme does not already have.
+  t("state.hover.background", "color", "#EFEFEF", "#2A2A2A", "A control's fill under the pointer (shell `.cl-tab:hover`: `color.hover`)."),
+  t("state.hover.text", "color", "#1F1F1F", "#F2F2F2", "A control's text under the pointer (shell `.cl-tab:hover`: `color.text`)."),
+  t("state.pressed.background", "color", "#DFDFDF", "#3D3D3D", "A control's fill while pressed: the selected step."),
+  t("state.pressed.text", "color", "#1F1F1F", "#F2F2F2", "A control's text while pressed."),
+  t("state.selected.background", "color", "#DFDFDF", "#3D3D3D", "A chosen control's fill (shell `.cl-tab[data-selected]`: `color.selected`)."),
+  t("state.selected.text", "color", "#1F1F1F", "#F2F2F2", "A chosen control's text (shell `.cl-tab[data-selected]`: `color.text`)."),
+  // The keyboard focus ring (the base theme's one `:focus-visible` rule): thin, soft neutral grey, never an accent. A text field draws none (its caret shows).
+  t("focus.ring.color", "color", "#7A7A7A", "#8C8C8C", "The focus ring's colour: a soft neutral grey (`color.focus`'s value)."),
+  t("focus.ring.width", "dimension", "1.5px", undefined, "The focus ring's line."),
+  t("focus.ring.offset", "dimension", "-2px", undefined, "The gap between a control and its focus ring: negative, so the ring sits just inside the control's edge and follows its corner."),
+  // The line: every separator (between tabs, the sidebar and the conversation, the conversation and the panel, the bar's bottom rule) is
+  // `color.hairline` at this width (docs/brand.md, "the line"; the shell's gallery reads every separator's computed colour and width).
+  t("line.width", "dimension", "1px", undefined, "A separator's width: between tabs, between the window's columns, the bar's bottom rule (shell `.cl-window__sidebar`, `.cl-window__panel`, `.cl-window__bar`)."),
+  // One pen on the 24-unit icon grid. The bar and rows differ only in their display size.
+  t("icon.size", "dimension", "24px", undefined, "The icon grid a panel icon is drawn on."),
+  t("icon.stroke", "number", ICON_STROKE, undefined, "An icon's stroke on that grid, in the grid's units."),
+  t("icon.size.bar", "dimension", "18px", undefined, "An icon in the bar and a panel's header (shell `icons.tsx`)."),
+  t("icon.stroke.bar", "number", ICON_STROKE, undefined, "The same stroke on the bar's icon grid."),
+  t("icon.size.small", "dimension", "16px", undefined, "A small icon in a row or a tab (shell `icons.tsx`)."),
+  // The appearance in effect, set by resolution itself (never by a theme): `light` or `dark`, never `system`.
+  t("appearance", "keyword", "light", "dark", "The appearance in effect in this part: `light` or `dark`, never `system`. Set by the app, not by a theme."),
   // Motion.
   t("motion.fast", "duration", "150ms", undefined, "A hover, a press."),
   t("motion.medium", "duration", "250ms", undefined, "A state change."),
@@ -192,11 +233,11 @@ export const TOKENS: readonly TokenInfo[] = [
   t("island.muted", "color", "#8B8B8B", undefined, "The island's quiet words."),
   t("island.faint", "color", "#FFFFFF59", undefined, "The island's faintest words: positions, hints."),
   t("island.attention", "color", "#FFC747", undefined, "Waiting for you: the hand and its count."),
-  t("island.accept", "color", "#4180E3", undefined, "The ✓ circle.", "system"),
+  t("island.accept", "color", "#F2F2F2", undefined, "The ✓ circle.", "system"),
   t("island.accept.text", "color", "#FFFFFF", undefined, "The ✓ glyph.", "auto"),
   t("island.refuse", "color", "#FFFFFF", undefined, "The ✕ circle."),
   t("island.refuse.text", "color", "#000000", undefined, "The ✕ glyph."),
-  t("island.working", "color", "#4180E3", undefined, "The working bolt."),
+  t("island.working", "color", "#F2F2F2", undefined, "The working bolt."),
   t("island.success", "color", "#4CC38A", undefined, "A status that is well: running, connected."),
   t("island.danger", "color", "#FF6B70", undefined, "A status that is not: an error, a force quit."),
   t("island.option", "color", "#FFFFFF1F", undefined, "An option row's fill."),
@@ -214,16 +255,16 @@ export const TOKENS: readonly TokenInfo[] = [
   t("pill.send.glyph", "color", "#000000", undefined, "The send and stop glyph."),
   t("pill.accessory", "color", "#FFFFFF1F", undefined, "The ↗ and ⋯ circles."),
   t("pill.attention", "color", "#FFC747", undefined, "A card's kind glyph; a child that needs you."),
-  t("pill.accept", "color", "#4180E3", undefined, "The ✓ circle on a pill card.", "system"),
+  t("pill.accept", "color", "#F2F2F2", undefined, "The ✓ circle on a pill card.", "system"),
   t("pill.accept.text", "color", "#FFFFFF", undefined, "The ✓ glyph on a pill card.", "auto"),
   t("pill.success", "color", "#4CC38A", undefined, "A child agent that finished."),
   t("pill.danger", "color", "#FF6B70", undefined, "A child agent that failed."),
   t("pill.option", "color", "#FFFFFF14", undefined, "A question option's fill on a pill card."),
   t("pill.option.hover", "color", "#FFFFFF29", undefined, "A question option's fill under the pointer."),
   t("pill.shadow", "shadow", "0 0 0 0 #00000000", undefined, "The pill's shadow."),
-  t("pill.plume.tail", "color", "#0D54FF", undefined, "The working plume where it cools."),
-  t("pill.plume.body", "color", "#298CFF", undefined, "The working plume's body."),
-  t("pill.plume.hot", "color", "#CCEDFF", undefined, "The working plume at the nozzle."),
+  t("pill.plume.tail", "color", "#4A4A4A", undefined, "The working plume where it cools."),
+  t("pill.plume.body", "color", "#B5B5B5", undefined, "The working plume's body."),
+  t("pill.plume.hot", "color", "#FFFFFF", undefined, "The working plume at the nozzle."),
 ];
 
 export const TOKEN_NAMES: ReadonlySet<string> = new Set(TOKENS.map((x) => x.name));
@@ -285,6 +326,7 @@ const WEIGHT = /^([1-9]\d{0,2}|1000|normal|bold|lighter|bolder)$/;
 const EASING = /^(linear|ease|ease-in|ease-out|ease-in-out|step-start|step-end|(cubic-bezier|steps|linear)\([^()]*\))$/;
 const FAMILY = /^[A-Za-z0-9 ,"'_-]{1,200}$/;
 const SHADOW = /^[A-Za-z0-9 ,.#()%/-]{1,300}$/;
+const KEYWORD = /^[a-z]{1,20}$/;
 
 /** Whether every quoted string in a value closes, read as CSS reads it: a quote opens a string that only the same
  *  quote closes, so `'"'"` leaves a `"` open (counting quotes would pass it; review S6). Backslashes never reach here. */
@@ -326,24 +368,28 @@ export function isTokenValue(type: TokenType, value: TokenValue): boolean {
     case "easing": return EASING.test(v);
     case "shadow": return SHADOW.test(value);
     case "paint": return COLOR.test(v) || GRADIENT.test(v);
+    case "keyword": return KEYWORD.test(v);
   }
 }
 
 /** Whether a value fits some token type: the check for a plugin's own tokens, which have none of their own. */
 export function isAnyTokenValue(value: unknown): value is TokenValue {
-  return (typeof value === "string" || typeof value === "number") && TOKEN_TYPES.some((type) => isTokenValue(type, value));
+  return (typeof value === "string" || typeof value === "number") && THEMEABLE_TOKEN_TYPES.some((type) => isTokenValue(type, value));
 }
 
 /** Whether a value may be set for a token by name: the catalog token's own type, or any type for a plugin's own;
  *  `"system"` only for an accent token, `"auto"` only for an ink on one; never a frame variable. */
 export function isValueForToken(name: string, value: unknown): value is TokenValue {
-  if (name.startsWith("frame.")) return false;
+  if (name.startsWith("frame.") || name === APPEARANCE_TOKEN) return false;
   if (value === SYSTEM_ACCENT) return SYSTEM_ACCENT_TOKENS.includes(name);
   if (value === AUTO_INK) return Object.hasOwn(AUTO_INKS, name);
   const type = TOKENS.find((t) => t.name === name)?.type;
   if (type === undefined) return isAnyTokenValue(value);
   return (typeof value === "string" || typeof value === "number") && isTokenValue(type, value);
 }
+
+/** The token that tells a part the appearance in effect (`light` or `dark`): resolution sets it, so no theme or override can. */
+export const APPEARANCE_TOKEN = "appearance";
 
 /** The value an accent token takes to follow the OS accent colour. */
 export const SYSTEM_ACCENT = "system";

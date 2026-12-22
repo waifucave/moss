@@ -16,18 +16,24 @@
 // (`localComputer` names this one) has its paths sent as given and marked unresolved, and the broker then asks every
 // time and never matches or saves a rule for them (the controller's ruling on #267).
 import { lstatSync, realpathSync } from "node:fs";
+import { lstat, realpath } from "node:fs/promises";
 import { homedir } from "node:os";
 import { basename, dirname, isAbsolute, join, relative, resolve, win32 } from "node:path";
 import type { CanUseTool } from "@waifucave/clover-agent-sdk";
 import { isReadOnlyShellCommand } from "@waifucave/clover-agent-runtime";
+import { isReadOnlyPowerShellCommand } from "./powershell-read-only";
 import { getLongPathName } from "../platform/long-name";
 import { LEVELS, canonicalJson, type Level, type Os, type SealedValue, type TurnOrigin } from "@waifucave/moss-protocol";
 import type { ActionEffect, ApprovalBroker } from "../contracts/approval-broker";
 import { ContractError } from "../contracts/common";
 import { DECISION_RANK, WRITE_EFFECTS, levelDecision } from "../contracts/approval-broker";
-import { fenceContextFor, type Fence } from "../contracts/fence";
-import { FOLDER_OPTION_ID, type MossApprovalRequest } from "./broker";
+import { fenceContextFor, ownFoldersOf, type Fence } from "../contracts/fence";
+import { shortFolder } from "./edit-folders";
+import type { HereJudgeOp } from "../tree/here-judge";
+import { toolDisplayTitle } from "../runtime-sdk/tool-display";
+import { FOLDER_OPTION_ID, type MossApprovalBroker, type MossApprovalRequest } from "./broker";
 import type { BotSessionContext } from "../bots/service";
+import type { DeferredCommands } from "../bots/deferred-commands";
 import { FETCHES_PER_DOMAIN, FETCHES_PER_TURN, normalUrl, type FetchBudget } from "./seen-urls";
 import { browserActionWords, type ReadElement } from "./browser-words";
 import { looksCredentialBearing, plainOf, shownCode } from "./strings";
@@ -68,8 +74,8 @@ const TITLES: Record<ActionEffect, string> = {
 
 /** The core's own tools a bot's host serves, beside the built-ins (§6.7), by what each does: listing is a read;
  *  stopping a task the bot started (`AgentManager.stop` refuses any session another bot or the user started) and
- *  starting an agent stay inside MOSS (an agent MOSS hasn't admitted still asks with its own card,
- *  `AgentManager`), so at ask for risky actions they run without asking (the owner's ruling). A message runs without
+ *  starting an agent stay inside MOSS (an outside agent's start is judged by `agentStartPolicy`, in `botApprovalCheck`),
+ *  so at ask for risky actions they run without asking (the owner's ruling). A message runs without
  *  asking only to the bot's own sessions or to a session at a level no wider than the bot's (`messageTarget`; the
  *  controller's ruling on the confused deputy); to any other, a card that names it. Any other core tool is judged as
  *  a tool. */
@@ -79,6 +85,8 @@ export const CORE_TOOL_RULES: ReadonlyMap<string, "read" | "contained"> = new Ma
   ["AgentModels", "read"],
   // Asking itself costs nothing: the tool raises its own card for what it asks (`request-access.ts`).
   ["RequestAccess", "read"],
+  // These core tools own their change cards. Their names are reserved only for a granted conversation.
+  ["SettingsSearch", "read"], ["SettingsGet", "read"], ["SettingsSet", "read"], ["SettingsAction", "read"], ["Secrets", "read"],
   // Lane B's plugin workshop (registry/workshop.ts): checking a folder and reading the bot's own plugin's state are
   // reads; an install stays inside MOSS and lands found, its sealed OK card the user's gate, nothing of it running
   // before the yes (an update of the bot's own plugin is judged by the workshop rule, asking on a card when it adds).
@@ -95,6 +103,12 @@ export const CORE_TOOL_RULES: ReadonlyMap<string, "read" | "contained"> = new Ma
   // the person's yes on the tool's own card (bots/records-tools.ts), and a bot's own or made bot's instructions are the
   // fence's rule. Never a second card for the call itself.
   ["MakeBot", "read"], ["EditBotInstructions", "read"],
+  // An attached session's own tools (tree/computer-tools.ts): listing and attaching change only which computer the session's
+  // own tools act on, and nothing runs by them; a transfer between computers is judged where its files are (this computer's
+  // judgement of what leaves or lands on its disk, each holder's level and cards), as a `cp` between computers is.
+  ["list_environments", "read"], ["attach_environment", "read"], ["transfer_files", "contained"],
+  // The bridge group's own: more input for a command exec_command already started and judged (the harness group, agents/bridge/group.ts).
+  ["write_stdin", "contained"],
 ]);
 
 /** What a declared tool is (the daemon's word, `botApprovalCheck`'s `bundledTool`): a web search or a page fetch (a
@@ -151,16 +165,61 @@ export function runsLaterPlace(path: string, denyWrite: readonly string[], o: { 
   return rootCovered(path, denyWrite, o.os) || runLaterByName(path, o) || classOf([path]) === "card";
 }
 
+/** One check's draws (`oneCheck`): each session's sandbox as drawn by each source, worked out once; none outside one. */
+interface CheckScope { drawn: Map<unknown, Map<object, unknown>>; endFence?: () => void }
+let checkScope: CheckScope | undefined;
+
+/** Opens the scope of ONE check: until it ends, the session's sandbox is drawn once (`drawnOnce`: the run-later places and
+ *  the shell's roots come from one draw) and the fence's fenced set is worked out once (`MossFence.beginOneFencedSet`,
+ *  when `fence` has it). The check ends it before it awaits anything (the broker's answer can wait on a person, and a
+ *  level, rule, root or grant changed meanwhile must be in the next draw), and on every return before that (`using`).
+ *  Ending it twice is ending it once; a scope opened inside an open one is that one. Nothing is kept from one check to
+ *  the next. */
+export function oneCheck(fence: unknown): { end(): void; [Symbol.dispose](): void } {
+  if (checkScope !== undefined) return { end() {}, [Symbol.dispose]() {} };
+  const f = fence as { beginOneFencedSet?: () => () => void } | undefined;
+  const mine: CheckScope = { drawn: new Map(), ...(f?.beginOneFencedSet === undefined ? {} : { endFence: f.beginOneFencedSet() }) };
+  checkScope = mine;
+  const end = () => {
+    if (checkScope !== mine) return;
+    checkScope = undefined;
+    mine.endFence?.();
+  };
+  return { end, [Symbol.dispose]: end };
+}
+
+/** `fn` (synchronous) as one check (`oneCheck`). */
+export function inOneCheck<T>(fence: unknown, fn: () => T): T {
+  using _scope = oneCheck(fence);
+  return fn();
+}
+
+/** `draw(ctx)` once per session and source inside one check; at each call outside one. A throw is never kept. */
+function drawnOnce<T>(ctx: object, draw: (ctx: never) => T): T {
+  if (checkScope === undefined) return draw(ctx as never);
+  let bySession = checkScope.drawn.get(draw);
+  if (bySession === undefined) checkScope.drawn.set(draw, (bySession = new Map()));
+  if (bySession.has(ctx)) return bySession.get(ctx) as T;
+  const d = draw(ctx as never);
+  bySession.set(ctx, d);
+  return d;
+}
+
 /** Why a bot's file write to a run-later place is refused (no card is raised for it). */
-/** Whether a shell call is a read-only command by the runtime's own rule (`isReadOnlyShellCommand`, agent SDK 0.0.86:
- *  the decision its default-mode pre-approval makes for its own Bash; a substitution, a redirection, a writer anywhere in
- *  a chain, a here-document that runs one, or anything it can't parse is not), for a call that stays in the sandbox.
- *  Bash only: no such rule exists for PowerShell, whose every call keeps reaching MOSS's own check. Lane WS9. */
+/** Whether a shell call is a read-only command, for a call that stays in the sandbox. Bash by the runtime's own rule
+ *  (`isReadOnlyShellCommand`, agent SDK 0.0.86: the decision its default-mode pre-approval makes for its own Bash; a
+ *  substitution, a redirection, a writer anywhere in a chain, a here-document that runs one, or anything it can't parse
+ *  is not). Lane WS9. PowerShell by its equal (`isReadOnlyPowerShellCommand`, powershell-read-only.ts: a closed list of
+ *  read-only cmdlets and their aliases, git's read-only subcommands, plain words; a script block, a call operator, a
+ *  subexpression, a redirection, a writing parameter, a provider that is not the file system or anything it can't read
+ *  is not), so an ordinary PowerShell read gets no more cards than its bash counterpart. Every other tool: never. */
 export function fencedReadOnlyCommand(tool: string, input: unknown): boolean {
-  if (tool !== "Bash" || input === null || typeof input !== "object" || Array.isArray(input)) return false;
+  if ((tool !== "Bash" && tool !== "PowerShell") || input === null || typeof input !== "object" || Array.isArray(input)) return false;
   const i = input as Record<string, unknown>;
   if (i.dangerouslyDisableSandbox !== undefined && i.dangerouslyDisableSandbox !== false) return false;
   if (typeof i.command !== "string" || i.command.trim() === "") return false;
+  // A PowerShell command that visibly names a share asks too (the same helper); its own rule also asks for `-Path:\\host`.
+  if (tool === "PowerShell") return !namesNetworkPath(i.command) && isReadOnlyPowerShellCommand(i.command);
   // Read as bash joins the lines (a backslash-newline outside single quotes is gone). A command that VISIBLY names a share
   // gets no allowance (`namesNetworkPath`). One that builds a path while it runs (`$HOME/x`, `${x:-/}/host`, `~-/x`) is
   // allowed as on macOS (lane WS11, the controller's ruling): the fence itself refuses a fenced command's share open,
@@ -269,7 +328,7 @@ export function unreachableFolder(path: string, stat: (p: string) => unknown = l
 /** Why a file tool can't reach a path this computer's privacy settings keep MOSS out of, and what the bot does next. */
 export function unreachableRefusal(tool: string, path: string, folder: string, os: Os): string {
   const where = os === "macos" ? "System Settings › Privacy & Security › Files and Folders (MOSS), or Full Disk Access" : "the folder's permissions";
-  return `${tool} was refused: this computer doesn't let MOSS into ${folder}, so nothing in it can be read or written (${path}). Ask the user to allow MOSS there (${where}), then try again; or save the file somewhere you can write, such as your scratch folder, and tell them where it is.`;
+  return `${tool} was refused: this environment doesn't let MOSS into ${folder}, so nothing in it can be read or written (${path}). Ask the user to allow MOSS there (${where}), then try again; or save the file somewhere you can write, such as your scratch folder, and tell them where it is.`;
 }
 
 /** The runtime's file tools that write a path, and the input key each names it under. */
@@ -358,6 +417,8 @@ export function windowsFileToolInput(tool: string, input: unknown, cwd: string, 
  *  literally named `Bash(git push)`. */
 export const BUILTIN_KEY = "builtin:";
 export const OTHER_TOOL_KEY = "tool:";
+/** The key of a bot's kept "Always allow" for starting an outside coding agent: the backend alone (never the task). */
+export const AGENT_START_KEY = "agent-start:";
 
 /** The key an "always" saves, or none where no "always" is offered.
  *  * A command tool: the exact command, with no folder in it. That is the contract's design: a command rule allows
@@ -405,6 +466,7 @@ export function ruleShapeOf(ruleKey: string): { kind: RuleKind; target: string }
     return { kind: COMMAND_TOOLS.has(m[1]!) ? "command" : "file", target: m[2]! };
   }
   if (ruleKey.startsWith(OTHER_TOOL_KEY)) return { kind: "plugin-tool", target: ruleKey.slice(OTHER_TOOL_KEY.length) };
+  if (ruleKey.startsWith(AGENT_START_KEY)) return { kind: "tool", target: `Start ${ruleKey.slice(AGENT_START_KEY.length)}` };
   return { kind: "other", target: ruleKey };
 }
 
@@ -484,14 +546,8 @@ export function outsideSandboxInputError(tool: string, input: Record<string, unk
   return undefined;
 }
 
-/** The card's sentence for a command that leaves the sandbox: MOSS's own words, so a `text` field. */
+/** The card's sentence for a command that leaves the sandbox, the same on macOS, Windows and Linux (on each the command runs as the person): MOSS's own words, so a `text` field. */
 export const OUTSIDE_SANDBOX_SENTENCE = "It runs as you, with the network and everything your account can reach.";
-
-/** The same sentence on Windows, where what the user lets out is narrower and the card says so (lane WS,
- *  `fence/win-shell-tools.ts` rule E): the command still runs as MOSS's sandbox account, can write the home's ordinary
- *  folders and its temp folder, never MOSS's own settings and secrets nor a dot-folder, and reaches the network but
- *  the cloud metadata address (the escape account, srt-win patch 0003; the controller's ruling). */
-export const OUTSIDE_SANDBOX_SENTENCE_WINDOWS = "It reaches the network, and can write the folders in your home, but not MOSS's own settings or your dot-folders.";
 
 /** Added to that sentence when the person has read rules: outside the sandbox nothing holds a command to them. */
 export const OUTSIDE_SANDBOX_READ_RULES_SENTENCE = "Your read rules won't hold for it.";
@@ -552,12 +608,17 @@ export function botToolRequest(
   };
 }
 
+// Only botPathsJudge can supply the holder's checked, engine-generated result destinations.
+const resultFiles = Symbol("plugin result files");
+
 /** The turn loop's approval check over `broker`. A turn whose origin isn't known is not the user's, so its card is
  *  denied after 10 minutes unanswered (rule 6). `hostTools(ctx)` names the tools the session's host serves itself. */
 export function botApprovalCheck(
   broker: Pick<ApprovalBroker, "request">,
   opts: {
     hostTools?: (ctx: BotSessionContext) => Iterable<string>; home?: string; localComputer?: string;
+    [resultFiles]?: ReadonlySet<string>;
+    resultTitle?: (command: string) => string | undefined;
     /** This computer's fence and its MOSS home: a path the fence refuses the bot (secrets, run/, writes to the
      *  permission, trust, settings and plugin files) is refused with no card, and a read or write inside the home the
      *  fence lets the bot make (the owner's ruling: reads anywhere in the home, writes to any bot's scratch, as lane C's
@@ -570,7 +631,7 @@ export function botApprovalCheck(
      *  drawn from this computer's fence (#353's S3; lane C's `sandboxSettingsOf`, #356, wires it). */
     commandsAlwaysCard?: boolean;
     /** Windows (lane WS9): whether MOSS's fence holds every command of a bot's Bash here (the daemon's: Windows, the fence
-     *  set up). Then a read-only one (`fencedReadOnlyCommand`) runs with no card, as the runtime's Bash does elsewhere.
+     *  set up). Then a read-only one (`fencedReadOnlyCommand`, Bash or PowerShell) runs with no card, as the runtime's Bash does elsewhere.
      *  Absent: nothing of the kind (macOS and Linux, whose runtime decides it before this check). */
     fencedReadOnlyCommands?: () => boolean;
     /** A bot's commands run in a sandbox drawn from this computer's fence (#356, #362: no network, writes only to the
@@ -643,14 +704,29 @@ export function botApprovalCheck(
     /** The folders a person let the bot's FILE tools work in at accept edits (the card's "Let it work in <folder>", `EditFolderGrants`): `has` (a real path lies in one), `offer` (the folder
      *  the card offers for an edit outside the shell's folders, or undefined) and `grant` (the person said yes to it). Absent: a card for every edit outside the shell's folders. */
     editFolders?: { has(ctx: BotSessionContext, real: string): boolean; offer(ctx: BotSessionContext, real: string): string | undefined; grant(ctx: BotSessionContext, folder: string): void };
-    /** How a bot's `Agent` call starts (`agentStartPolicy`, the controller's ruling): MOSS's own sandboxed backend runs
-     *  with no card at every level (the child holds to its bot's level and fence, never more); any other asks on a card
-     *  at each start, at every level a card can answer, showing the backend and the whole task, with no "always"; or
-     *  it is refused before any card (a side thread's, past the turn's cap, a task too long to show). Without it, the
-     *  core tool rule stands. */
+    /** How a bot's `Agent` call starts (`agentStartPolicy`): MOSS's own sandboxed backend runs with no card at every level
+     *  (the child holds to its bot's level and fence, never more); any other (an outside coding agent) follows the level
+     *  (the owner's word, 2026-12-10): none at fully automatic, below it one card that shows the backend and the whole task and
+     *  offers "Always allow" for this bot and this backend, and read-only refuses; or it is refused before any card (a side
+     *  thread's, past the turn's cap, a task too long to show). Without it, the core tool rule stands. */
     agentStart?: (ctx: BotSessionContext, input: Record<string, unknown>, origin: TurnOrigin) => Promise<AgentStartClass>;
+    /** A bot's main conversation's commands that need the person (lanes M4 and M16, `bots/deferred-commands.ts`): the
+     *  built-in `Bash` or `PowerShell` call of the bot's own model whose decision is a card raises it without waiting and
+     *  is told so at once. An allowed command runs by itself in the background and its end reaches the bot as a message;
+     *  one outside the sandbox runs once when the bot runs exactly it again (its grant, `use`). Used only with a broker
+     *  that can raise such a card (`MossApprovalBroker`); without either, every card blocks as before. */
+    deferred?: DeferredCommands;
+    /** Writes an engine record into a session's own log (the host's `recordCore`): a bot's `Agent` call that was refused is
+     *  recorded there (`AGENT_START_REFUSED_EVENT`) so the apps can show the person; the model has the tool's refusal
+     *  already. Without it, nothing is written. */
+    recordCore?: (sessionId: string, event: { type: string; [key: string]: unknown }) => void;
   } = {},
 ): (ctx: BotSessionContext, origin: () => TurnOrigin | undefined) => CanUseTool {
+  // The broker's two halves (`MossApprovalBroker`): a decision with no card, and a card raised without waiting. A broker
+  // without them (a probe, a test's fake) keeps every card blocking, and the start card's length rule as before.
+  const halves = broker as Pick<ApprovalBroker, "request"> & Partial<Pick<MossApprovalBroker, "decideOnly" | "raiseHeld">>;
+  const decideOnly = typeof halves.decideOnly === "function" ? halves.decideOnly.bind(broker) : undefined;
+  const canHold = decideOnly !== undefined && typeof halves.raiseHeld === "function";
   return (ctx, origin) => async (tool, input, call) => {
     const hostTools = new Set(opts.hostTools?.(ctx) ?? []);
     let known = await knownEffect(ctx, tool, input, hostTools, opts);
@@ -659,24 +735,54 @@ export function botApprovalCheck(
     // because the card still goes to the user who started the turn. Unknown is not the user's.
     const turnOrigin = origin();
     if (tool === "Agent" && hostTools.has("Agent") && opts.agentStart !== undefined) {
+      // A refused start is told to the person too: one engine record in the conversation, in MOSS's own words.
+      const refuse = (message: string): { behavior: "deny"; message: string } => {
+        try {
+          opts.recordCore?.(ctx.sessionId, { type: AGENT_START_REFUSED_EVENT, backend: typeof input.worker === "string" ? plainOf(input.worker.split("/")[0] ?? "").slice(0, 64) : "", reason: message });
+        } catch { /* the conversation is gone: the model's refusal stands */ }
+        return { behavior: "deny", message };
+      };
       const start = await opts.agentStart(ctx, input, turnOrigin ?? "bot");
-      if (start.kind === "refused") return { behavior: "deny", message: start.message };
+      if (start.kind === "refused") return refuse(start.message);
       // A contained start does nothing itself: each of the child's acts asks at the bot's level, as the bot's would.
+      // An outside agent's start is decided by the level (the owner's word, 2026-12-10), in the level table's row for it: read-only
+      // refuses, fully automatic starts with no card, and in between one card asks, which offers "Always allow" for this bot and this
+      // backend. It is carried as the `screen` effect (as a Browser tab's acting calls are) because that row is exactly this one and
+      // the reviewer never answers it.
       known = start.kind === "contained" ? { effect: "think" }
-        : { effect: "execute", cardAlways: true, what: `Start ${start.backend}: a coding agent outside MOSS's sandbox` };
+        : { effect: "screen", ruleKey: `${AGENT_START_KEY}${start.backend}`, what: `Start ${start.backend}: a coding agent outside MOSS's sandbox` };
       if (start.kind === "card") {
         const req = botToolRequest(ctx, turnOrigin ?? "bot", tool, {}, {
           hostTools, ...(opts.home === undefined ? {} : { home: opts.home }), ...(opts.localComputer === undefined ? {} : { localComputer: opts.localComputer }),
-          effect: "execute",
+          effect: "screen",
         });
+        // Kept for this bot and this backend, never the task (the broker matches a saved rule on the bot too).
+        req.ruleKey = known.ruleKey!;
         req.fields.what = { type: "code", code: plainOf(known.what!) };
         // The whole task, as the agent gets it (a definition's words, then the bot's brief), never cut.
         req.fields.detail = { type: "code", code: shownCode(start.text) };
         req.fields.title = { type: "text", text: "Start an agent" };
-        req.cardAlways = true;
-        const decision = await broker.request(req, { signal: call.signal });
-        if (decision.allowed) return { behavior: "allow", updatedInput: input };
-        return { behavior: "deny", message: `Agent was refused: ${decision.by === "level" ? "this computer's level doesn't allow it" : decision.by === "expired" ? "no one answered its card in time" : decision.by === "withdrawn" || decision.by === "cancelled" ? "the turn was stopped" : "the person declined it"}.` };
+        // A card shows the whole task, so a task past what one holds is refused where a card would show it. Where none will
+        // show (fully automatic, a kept "Always allow"), the task's length is no reason to refuse it: the broker's decision
+        // with no card is asked first, and used as the decision.
+        let decided: Awaited<ReturnType<typeof broker.request>> | undefined;
+        if (start.text.length > AGENT_TASK_CARD_MAX) {
+          const tooLong = { behavior: "deny" as const, message: `Agent was refused: the task is ${start.text.length} characters, more than its card can show whole (${AGENT_TASK_CARD_MAX}); shorten it` };
+          if (decideOnly !== undefined) {
+            decided = await decideOnly(req);
+            if (decided === undefined) return refuse(tooLong.message);
+          } else if ((ctx.level ?? opts.levelOf?.(ctx.computer)) !== "automatic") return refuse(tooLong.message);
+        }
+        // The budgets are checked before the card; the start is taken from them only once it is allowed, so a declined
+        // start, or one the level refuses, never uses one up.
+        const over = (start.check ?? start.take)?.();
+        if (over !== undefined) return refuse(over);
+        const decision = decided ?? await broker.request(req, { signal: call.signal });
+        if (decision.allowed) {
+          const spent = start.check === undefined ? undefined : start.take?.();
+          return spent === undefined ? { behavior: "allow", updatedInput: input } : refuse(spent);
+        }
+        return refuse(`Agent was refused: ${decision.by === "level" ? "this environment's level doesn't allow it" : decision.by === "expired" ? "no one answered its card in time" : decision.by === "withdrawn" || decision.by === "cancelled" ? "the turn was stopped" : "the person declined it"}.`);
       }
     }
     const req = botToolRequest(ctx, turnOrigin ?? "bot", tool, input, {
@@ -735,14 +841,19 @@ export function botApprovalCheck(
         if (cls !== undefined) return { behavior: "deny", message: secretReadRefusal(isBuiltinTool(tool, hostTools) ? tool : "The tool", pathsOf(input)[i] ?? path, cls) };
       }
     }
+    // One check's draw from here to the broker (`oneCheck`): the session's sandbox and the fence's fenced set worked out once
+    // for the run-later places, the fence's checks and the shell's roots below; ended before the broker is awaited, and on
+    // every return before it.
+    using scope = oneCheck(opts.fence);
     // A run-later place (the coordinator's ruling): a bot's file tools never write one. Refused here, before any card, the
     // reviewer or a rule: the runtime would refuse the write after a card's yes anyway (its sandbox write-denies it to
     // the file tools too). The bot is told what it can do instead.
     if (FILE_WRITE_TOOL_PATH_KEY.has(tool) && isBuiltinTool(tool, hostTools)) {
       if (!req.pathsUnresolved && opts.runsLater !== undefined) {
-        for (const path of [...pathsOf(input), ...(req.paths ?? [])]) {
-          if (opts.runsLater(ctx, path)) return { behavior: "deny", message: runLaterFileRefusal(tool, pathsOf(input)[0] ?? path) };
-        }
+        // Each path once (the given one is often the resolved one), in the same order.
+        const runsLater = opts.runsLater;
+        const later = [...new Set([...pathsOf(input), ...(req.paths ?? [])])].find((path) => runsLater(ctx, path));
+        if (later !== undefined) return { behavior: "deny", message: runLaterFileRefusal(tool, pathsOf(input)[0] ?? later) };
       } else if (req.pathsUnresolved && opts.runsLaterByName !== undefined) {
         // Paths not resolved here (a session on another computer): the name rule still holds, read off the path as
         // given; only what needs the real path (the sandbox's drawn denies, the path classes) is left out.
@@ -762,15 +873,21 @@ export function botApprovalCheck(
       const writes = WRITE_EFFECTS.includes(req.effect);
       for (const path of req.paths) {
         const v = opts.fence.check({ op: writes ? "write" : "read", path }, ctxFence);
-        if (!v.allowed) return { behavior: "deny", message: `${isBuiltinTool(tool, hostTools) ? tool : "The tool"} was refused: that place is fenced on this computer (MOSS's own folder, or a file no bot ${writes ? "writes" : "reads"}).` };
+        if (!v.allowed) return { behavior: "deny", message: `${isBuiltinTool(tool, hostTools) ? tool : "The tool"} was refused: that place is fenced on this environment (MOSS's own folder, or a file no bot ${writes ? "writes" : "reads"}).` };
       }
       const home = opts.mossHome === undefined ? undefined : realFolder(opts.mossHome);
       const inHome = home !== undefined && req.paths.every((p) => insideFolder(p, home));
       if (inHome && (req.effect === "read" || req.effect === "search")) return { behavior: "allow", updatedInput: input };
+      // Saving the result of an already judged tool in its own space is part of that call, even
+      // at read-only. Only the exact files the holder named, after the ordinary path and fence checks.
+      const results = opts[resultFiles];
+      if (inHome && writes && results && req.paths.every(p => results.has(p))) {
+        return { behavior: "allow", updatedInput: withRealPaths(tool, input, req, hostTools) };
+      }
       if (inHome && writes && opts.levelOf && !racing) {
         // Read-only stays absolute, the bot's own folders included: a routine's level, or its computer's now.
         const readOnly = ctx.level === "read-only" || (opts.levelOf(ctx.computer) ?? "read-only") === "read-only";
-        if (readOnly) return { behavior: "deny", message: `${isBuiltinTool(tool, hostTools) ? tool : "The tool"} was refused: this computer's level doesn't allow it.` };
+        if (readOnly) return { behavior: "deny", message: `${isBuiltinTool(tool, hostTools) ? tool : "The tool"} was refused: this environment's level doesn't allow it.` };
         // A write into a folder that isn't in the plugins folder yet: this bot is making it (the drop).
         if (opts.dropped !== undefined && ctx.botId !== undefined) {
           const plugins = join(home!, "plugins");
@@ -806,6 +923,8 @@ export function botApprovalCheck(
     // A shell call asking to leave the sandbox (`dangerouslyDisableSandbox`) is never contained and never answered
     // without its own card (below): only a call with the flag absent or `false` may run in it.
     const escape: OutsideSandboxFlag = builtin ? outsideSandboxFlagOf(tool, input) : "off";
+    // A bot's own model's shell call in its main conversation (lane M4): a card for it doesn't hold the turn.
+    const deferred = canHold && builtin && opts.deferred?.covers(ctx, tool) === true && !subagentCall(ctx, call) && page === undefined ? opts.deferred : undefined;
     if (escape === "odd") {
       // A value the runtime would never honor (`resolveExecutionPath` tests `=== true`, and its Bash validator
       // refuses a non-boolean flag): refused outright, never passed through unflagged, with no card.
@@ -823,7 +942,9 @@ export function botApprovalCheck(
       }
       // Nobody to answer: only a turn the user started may ask. A turn a plugin's message, another bot, a hook or a
       // routine started has no user in the conversation, so its card would only wait to expire. Unknown is not the user.
-      if (turnOrigin !== "user") {
+      // The person's own yes on this exact command (a waiting command they allowed) is that answer: its run again, in the
+      // turn their answer started, goes on to use it below.
+      if (turnOrigin !== "user" && deferred?.hasGrant(ctx, tool, input) !== true) {
         return { behavior: "deny", message: `${tool} was refused: a command outside the sandbox needs the user to be in the conversation (this turn was started by ${turnOrigin ?? "an unknown origin"}). Run the command in the sandbox instead.` };
       }
       const command = (input as Record<string, unknown>).command;
@@ -845,15 +966,16 @@ export function botApprovalCheck(
       req.headlineByBot = OUTSIDE_SANDBOX_HEADLINE_WORDS;
       req.fields.command = { type: "code", code: shownCode(command), language: tool === "PowerShell" ? "powershell" : "sh" };
       const rulesHold = opts.readRulesHeld?.() === true;
-      req.fields.reason = { type: "text", text: `${process.platform === "win32" ? OUTSIDE_SANDBOX_SENTENCE_WINDOWS : OUTSIDE_SANDBOX_SENTENCE}${rulesHold ? ` ${OUTSIDE_SANDBOX_READ_RULES_SENTENCE}` : ""}` };
+      req.fields.reason = { type: "text", text: `${OUTSIDE_SANDBOX_SENTENCE}${rulesHold ? ` ${OUTSIDE_SANDBOX_READ_RULES_SENTENCE}` : ""}` };
       // The call's own time limit, when it carries one (validated above): one plain line MOSS builds, sealed like
       // the other card fields. When absent, no line. The bot's `description` is never shown as a fact: the bot wrote it.
       if (typeof input.timeout === "number") req.fields.detail = { type: "text", text: outsideSandboxTimeoutLine(input.timeout) };
     } else if (opts.commandsAlwaysCard && builtin && COMMAND_TOOLS.has(tool)) req.cardAlways = true;
     // A command that stays in the sandbox (`dangerouslyDisableSandbox` absent or `false`) is contained, as before.
     else if (opts.commandsSandboxed === true && builtin && BUILTIN_EFFECTS.get(tool) === "execute" && input.dangerouslyDisableSandbox !== true) req.contained = true;
-    // Windows (lane WS9): a read-only command of MOSS's fenced Bash runs with no card, as the runtime's own Bash does on
-    // macOS and Linux (its default-mode pre-approval, which since agent SDK 0.0.86 no host tool of that name gets). Only
+    // Windows (lane WS9): a read-only command of MOSS's fenced Bash, or of its PowerShell by that shell's equal rule, runs
+    // with no card, as the runtime's own Bash does on macOS and Linux (its default-mode pre-approval, which since agent SDK
+    // 0.0.86 no host tool of that name gets). Only
     // where the daemon says the fence holds every such command (`fencedReadOnlyCommands`: Windows, its fence set up),
     // the command sandboxed by this computer's fence (`commandsSandboxed`, never `commandsAlwaysCard`), and judged by the
     // runtime's own rule (`fencedReadOnlyCommand`); at every level, as there. Nothing anywhere else changes.
@@ -892,9 +1014,24 @@ export function botApprovalCheck(
         if (offer !== undefined) req.folderOffer = offer;
       }
     }
+    // The broker can wait on a person: nothing drawn above is used past here.
+    scope.end();
     let decision: Awaited<ReturnType<typeof broker.request>> | undefined;
+    if (deferred !== undefined) {
+      const levelNow = ctx.level ?? opts.levelOf?.(ctx.computer);
+      // The person allowed exactly this command outside the sandbox (or one asked before allowed commands ran by themselves),
+      // in this folder, while it waited: it runs once, under the checks that hold now. (Any other command the person allowed
+      // has no grant: it ran by itself.)
+      const used = deferred.use(ctx, tool, input, levelNow);
+      if (used !== undefined) return used.ok ? { behavior: "allow", updatedInput: input } : { behavior: "deny", message: used.message };
+      // Decided with no card (the level, a saved rule, the reviewer): as before. Left to a card: raised without waiting.
+      decision = await decideOnly!(req);
+      // Stopped while the reviewer judged it: no card is raised, as `request` does.
+      if (call.signal.aborted) return { behavior: "deny", message: `${tool} was refused: the turn was stopped.` };
+      if (decision === undefined) return { behavior: "deny", message: deferred.ask(ctx, call.toolUseID, tool, input, req, levelNow) };
+    }
     try {
-      decision = await broker.request(req, { signal: call.signal });
+      decision ??= await broker.request(req, { signal: call.signal });
     } finally {
       // A fetch the person answered, or that was refused, gives its place in the turn's budget back: the budget counts
       // the fetches that ran without a card (by the level, the reviewer or a saved rule).
@@ -913,7 +1050,7 @@ export function botApprovalCheck(
       // A file write runs with the real path its check judged and its card showed (agent SDK 0.0.77).
       return { behavior: "allow", updatedInput: withRealPaths(tool, input, req, hostTools) };
     }
-    const why = decision.by === "level" ? "this computer's level doesn't allow it"
+    const why = decision.by === "level" ? "this environment's level doesn't allow it"
       : decision.by === "expired" ? "no one answered its card in time"
       : decision.by === "withdrawn" || decision.by === "cancelled" ? "the turn was stopped"
       : decision.by === "fence" ? "a file written there runs or applies later outside any sandbox (shell start files, login items, coding agents' settings), so no bot writes there"
@@ -923,10 +1060,19 @@ export function botApprovalCheck(
   };
 }
 
+/** The engine record a refused `Agent` call leaves in the bot's conversation (`botApprovalCheck`'s `recordCore`): `backend`
+ *  as the call named it (plain, at most 64 characters), `reason` MOSS's own refusal, the words the model was given. */
+export const AGENT_START_REFUSED_EVENT = "agent_start_refused";
+
+/** The longest task a start card shows whole (a card's code field holds 64,000 characters); a longer one is refused where a card would show it. */
+export const AGENT_TASK_CARD_MAX = 60_000;
+
 /** How a bot's `Agent` call is judged (`agentStartPolicy`). */
 export type AgentStartClass =
   | { kind: "contained" }
-  | { kind: "card"; backend: string; text: string }
+  /** `take`: the start taken from the turn's budgets, called once every refusal before the card has passed (a task too
+   *  long for its card first); a message is the budget's refusal. */
+  | { kind: "card"; backend: string; text: string; take?: () => string | undefined; /** The budgets' refusal, if any, without taking a start: asked before the card, and then `take` only once it is allowed. */ check?: () => string | undefined }
   | { kind: "refused"; message: string };
 
 /** Where a bot's `SendMessage` goes, for the approvals (`sendMessageTarget`). */
@@ -1060,7 +1206,7 @@ function messageKnown(
   // The session's title is a bot's or a model's own text: a row (a name), never a word of the engine's line. The level is the engine's.
   return {
     what: "SendMessage to another session",
-    source: [{ label: "Its title", value: target.label, name: true }, { label: "Its id", value: target.session }, { label: "Its level", value: theirs ?? "an unknown level" }, { label: "Its computer", value: target.computer }],
+    source: [{ label: "Its title", value: target.label, name: true }, { label: "Its id", value: target.session }, { label: "Its level", value: theirs ?? "an unknown level" }, { label: "Its environment", value: target.computer }],
     cardAlways: true,
   };
 }
@@ -1084,14 +1230,58 @@ function realFolder(folder: string): string {
  *  reviewer's block): `read` the paths that leave, or `write` the paths that land. `top` is the command's judgement
  *  (the level and its one card, naming every path); after it, the same command's other paths (each entry of a folder
  *  as it lands) meet the per-path refusals only. */
-export interface PathsJudgeOp {
-  /** A delete (a move's source here) is judged as the bot's Write of each path. */
-  effect: "read" | "write" | "delete";
-  /** Real paths on this computer. */
-  paths: readonly string[];
-  /** The command, shown on the card. */
-  command: string;
-  top: boolean;
+export type PathsJudgeOp = HereJudgeOp;
+
+/** A plugin's results land on the holder's disk, even when the session names another environment.
+ *  Ownership comes from the caller and this MOSS home, never a tool name or a path suffix. The
+ *  folder isn't itself overwritten. Every generated child must resolve directly under it. */
+async function ownResultFiles(op: PathsJudgeOp, ctx: BotSessionContext, home: string): Promise<Set<string> | undefined> {
+  if (!op.top || op.effect !== "write" || !op.resultFolder || op.paths[0] !== op.resultFolder || op.paths.length < 2) return;
+  const caller = fenceContextFor(ctx.caller);
+  if (!caller.memoryOf || caller.memoryOf !== ctx.botId) return;
+  // Only a missing name is a new path. A failure to inspect an existing path is not evidence
+  // of ownership. Resolve the home itself before deriving its subfolders, never follow a bot's
+  // redirected scratch folder and then treat its destination as the bot's root.
+  try {
+    const insideOwn = (path: string, base: string) => {
+      const own = ownFoldersOf(caller, base);
+      return [own.ownScratch, own.ownMemory, own.ownBot].some(root => root && insideFolder(path, root));
+    };
+    const realHome = await realpath(home);
+    if (!insideOwn(op.resultFolder, home) && !insideOwn(op.resultFolder, realHome)) return;
+    const folder = await resultDestination(op.resultFolder);
+    if (!insideOwn(folder, realHome)) return;
+    const files = new Set<string>();
+    for (const path of op.paths.slice(1)) {
+      if (dirname(path) !== op.resultFolder) return;
+      const real = await resultDestination(path);
+      if (dirname(real) !== folder || basename(real) !== basename(path)) return;
+      files.add(real);
+    }
+    return files;
+  } catch { return; }
+}
+
+async function resultDestination(path: string): Promise<string> {
+  const rest: string[] = [];
+  let at = path;
+  for (;;) {
+    try {
+      await lstat(at);
+    } catch (e) {
+      const parent = dirname(at);
+      if ((e as NodeJS.ErrnoException).code !== "ENOENT" || parent === at) throw e;
+      rest.push(basename(at));
+      at = parent;
+      continue;
+    }
+    return join(await realpath(at), ...rest.reverse());
+  }
+}
+
+function resultToolName(command: string, title?: string): string {
+  const name = command.split("__").slice(2).join(" ").replace(/[_-]+/g, " ").replace(/([a-z])([A-Z])/g, "$1 $2");
+  return toolDisplayTitle(title) ?? toolDisplayTitle(name.charAt(0).toUpperCase() + name.slice(1).toLowerCase()) ?? "Plugin tool";
 }
 
 /** The bot's own file tools' judgement for paths a transfer reads or writes here: each path as the runtime's Read (a
@@ -1105,6 +1295,7 @@ export function botPathsJudge(
 ): (ctx: BotSessionContext, origin: () => TurnOrigin | undefined, signal?: AbortSignal) => (op: PathsJudgeOp) => Promise<void> {
   return (ctx, origin, signal) => {
     let decided = false;
+    let own: Set<string> | undefined;
     /** How much the level let a write through at the command's judgement (`DECISION_RANK`). */
     let rankAtTop = -1;
     /** The session's level now: its own (a routine's), else its computer's, read at each call. */
@@ -1113,21 +1304,34 @@ export function botPathsJudge(
       if (op.paths.length === 0) return;
       const held: MossApprovalRequest[] = [];
       const probe: Pick<ApprovalBroker, "request"> = { request: async (req) => { held.push(req as MossApprovalRequest); return { allowed: true, by: "level" }; } };
-      const check = botApprovalCheck(probe, opts)(ctx, origin);
+      if (op.top) own = opts.mossHome && opts.fence && opts.localComputer && op.resultFolder ? await ownResultFiles(op, ctx, opts.mossHome) : undefined;
+      // Judge the actual files here, including each path the holder resolves again before opening it.
+      // All other operations keep the session's original identity and unresolved-path policy.
+      const check = own
+        ? botApprovalCheck(probe, { ...opts, [resultFiles]: own })({ ...ctx, computer: opts.localComputer! }, origin)
+        : botApprovalCheck(probe, opts)(ctx, origin);
       // A removal (the source of a move) is judged as the bot's Write of each path, as the ruling has it.
       const tool = op.effect === "read" ? "Read" : "Write";
-      for (const path of op.paths) {
+      const paths = own && op.top ? op.paths.slice(1) : op.paths;
+      for (const path of paths) {
+        if (own && (op.effect !== "write" || !own.has(await resultDestination(path)))) {
+          throw new ContractError("refused", "The destination of a result file changed.");
+        }
         const r = await check(tool, op.effect === "read" ? { file_path: path } : { file_path: path, content: "" }, { signal: signal ?? new AbortController().signal, toolUseID: "tree-transfer" } as Parameters<CanUseTool>[2]);
         if (r === null || r.behavior !== "allow") throw new ContractError("refused", r !== null && "message" in r && typeof r.message === "string" ? r.message : `${tool} of ${path} was refused`);
       }
+      if (own) {
+        if (held.length) throw new ContractError("refused", "The result folder could not be verified.");
+        return;
+      }
       if (op.effect === "read") return;
       if (!op.top) {
-        if (!decided) throw new ContractError("refused", "a transfer's write here wasn't judged for its command first");
+        if (!decided) throw new ContractError("refused", "This environment has no approval for this transfer. Run transfer_files again and answer any approval card.");
         // The level read again at each landing (the review's should-fix 2): lowered during a long transfer, the rest
         // that the lower level wouldn't let through without asking doesn't land.
         const now = levelNow();
         if (now !== undefined && DECISION_RANK[levelDecision(now, "edit")] < rankAtTop) {
-          throw new ContractError("refused", `this computer's level changed to ${now} while the transfer ran; the rest wasn't written`);
+          throw new ContractError("refused", `this environment's level changed to ${now} while the transfer ran; the rest wasn't written`);
         }
         return;
       }
@@ -1135,7 +1339,12 @@ export function botPathsJudge(
         const req: MossApprovalRequest = { ...held[0]!, effect: "edit", paths: [...op.paths] };
         delete req.ruleKey;
         delete req.contained;
-        req.fields = {
+        req.fields = op.resultFolder !== undefined ? {
+          title: { type: "text", text: "Save files" },
+          what: { type: "text", text: resultToolName(op.command, opts.resultTitle?.(op.command)) },
+          computer: req.fields.computer!,
+          paths: { type: "code", code: shortFolder(shownCode(op.resultFolder)) },
+        } : {
           ...req.fields,
           title: { type: "text", text: op.effect === "delete" ? TITLES.move : TITLES.edit },
           what: { type: "text", text: "Bash" },
@@ -1145,7 +1354,8 @@ export function botPathsJudge(
         delete req.fields.detail;
         const d = await broker.request(req, signal === undefined ? {} : { signal });
         if (!d.allowed) {
-          throw new ContractError("refused", `the command was refused: ${d.by === "level" ? "this computer's level doesn't allow it" : d.by === "expired" ? "no one answered its card in time" : d.by === "withdrawn" || d.by === "cancelled" ? "the turn was stopped" : "the person declined it"}`);
+          const action = op.resultFolder === undefined ? "The transfer" : "Saving files";
+          throw new ContractError("refused", `${action} was refused: ${d.by === "level" ? "this environment's level doesn't allow it" : d.by === "expired" ? "no one answered its card in time" : d.by === "withdrawn" || d.by === "cancelled" ? "the turn was stopped" : "the person declined it"}`);
         }
       }
       decided = true;
@@ -1168,19 +1378,31 @@ export function fileToolCheckOptions(o: {
   fence: Pick<Fence, "check">;
   os: Os;
   levelOf: (computer: string) => Level | undefined;
-  /** The session's sandbox `denyWrite` now (`botSandboxSettings`); a throw refuses. */
-  denyWriteOf: (ctx: BotSessionContext) => readonly string[];
+  /** The session's sandbox `denyWrite` now (`botSandboxSettings`); a throw refuses. Unused when `sandboxOf` is given. */
+  denyWriteOf?: (ctx: BotSessionContext) => readonly string[];
+  /** The session's whole sandbox now (`botSandboxSettings`): its `denyWrite` for the run-later places (a throw refuses)
+   *  and its `allowWrite` as the shell's roots (`shellRoots`; a throw is no roots), from one draw inside one check. */
+  sandboxOf?: (ctx: BotSessionContext) => { filesystem?: { denyWrite?: readonly string[]; allowWrite?: readonly string[] } };
   /** The class of paths on the disk (`pathsClassOnDisk`). */
   folderClass: (paths: readonly string[]) => string;
-}): Pick<NonNullable<Parameters<typeof botApprovalCheck>[1]>, "home" | "localComputer" | "fence" | "mossHome" | "levelOf" | "runsLaterByName" | "runsLater"> {
+}): Pick<NonNullable<Parameters<typeof botApprovalCheck>[1]>, "home" | "localComputer" | "fence" | "mossHome" | "levelOf" | "runsLaterByName" | "runsLater" | "shellRoots"> {
   const homes = { os: o.os, userHome: o.userHomeReal, mossHome: o.mossHome };
+  const sandboxOf = o.sandboxOf;
+  const denyWriteOf = o.denyWriteOf;
+  const refuse = (): never => { throw new Error("no sandbox to draw the run-later places from"); };
+  // Inside one check (`oneCheck`) the session's sandbox is drawn once for all its uses; outside one, at each call.
+  const denyNow = (ctx: BotSessionContext): readonly string[] => (sandboxOf !== undefined ? drawnOnce(ctx, sandboxOf).filesystem?.denyWrite ?? []
+    : denyWriteOf !== undefined ? drawnOnce(ctx, denyWriteOf) : refuse());
   return {
     home: o.userHome, localComputer: o.localComputer, fence: o.fence, mossHome: o.mossHome, levelOf: o.levelOf,
     runsLaterByName: (_ctx, path) => runLaterByName(path, homes),
     // Fails closed: a sandbox that can't be drawn refuses.
     runsLater: (ctx, path) => {
       const at = isAbsolute(path) ? path : resolve(ctx.paths.scratch, path);
-      try { return runsLaterPlace(at, o.denyWriteOf(ctx), homes, o.folderClass); } catch { return true; }
+      try { return runsLaterPlace(at, denyNow(ctx), homes, o.folderClass); } catch { return true; }
     },
+    ...(sandboxOf === undefined ? {} : {
+      shellRoots: (ctx: BotSessionContext) => { try { return drawnOnce(ctx, sandboxOf).filesystem?.allowWrite ?? []; } catch { return []; } },
+    }),
   };
 }

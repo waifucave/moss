@@ -6,7 +6,7 @@ import { Detail, Installed } from "../client/Installed";
 import { Indexes, Updates } from "../client/Manage";
 import { PluginIndex } from "../client/PluginIndex";
 import type { InstallState } from "../client/types";
-import { ENTRIES, INDEXES, INSTALLED, INSTALLED_LOG, INSTALLED_SETTINGS, installedDetail, NOW } from "./fixtures";
+import { CHOICE_SETTINGS, ENTRIES, INDEXES, INSTALLED, INSTALLED_LOG, INSTALLED_SETTINGS, installedDetail, NOW } from "./fixtures";
 import type { Story } from "./story";
 
 const noop = () => undefined;
@@ -58,8 +58,8 @@ export function InstalledDemo({ query = "" }: { query?: string }) {
   );
 }
 
-export function DetailDemo({ id, status }: { id: string; status?: { tone: "info" | "danger"; text: string } }) {
-  const plugin = toDetail(installedDetail(id), { settings: INSTALLED_SETTINGS[id] ?? [], auth: [], log: id === "tarot-panel" ? INSTALLED_LOG : [] });
+export function DetailDemo({ id, status, okFrom, settings }: { id: string; status?: { tone: "info" | "danger"; text: string }; okFrom?: string; settings?: typeof CHOICE_SETTINGS }) {
+  const plugin = { ...toDetail(installedDetail(id), { settings: settings ?? INSTALLED_SETTINGS[id] ?? [], auth: [], log: id === "tarot-panel" ? INSTALLED_LOG : [] }), ...(okFrom !== undefined ? { okFrom } : {}) };
   return (
     <Page>
       <Detail plugin={plugin} onBack={noop} onSwitch={noop} onRestart={noop} onRemove={noop} onKey={noop} onSignIn={noop} onSignOut={noop} onSetting={noop} {...(status ? { status } : {})} />
@@ -90,7 +90,9 @@ export const pluginIndexStories: Story[] = [
   { id: "plugin-index/installed", title: "Installed plugins", notes: "What is installed, by what needs you, what is on and what is off; a plugin's parts are under it, not rows of their own.", width: 900, height: 900, render: () => <InstalledDemo /> },
   { id: "plugin-index/installed-search", title: "Installed plugins, searched", width: 900, height: 500, render: () => <InstalledDemo query="tar" /> },
   { id: "plugin-index/detail", title: "One plugin opened", notes: "Where it came from, what its OK lets it do, the tools it gives, its settings (a key only as saved, entered in the app's own key dialog) and its log.", width: 900, height: 1100, render: () => <DetailDemo id="tarot-panel" /> },
+  { id: "plugin-index/detail-choice", title: "A plugin's choice setting", notes: "A choice with many options is a row of buttons in the page, wrapping, the current one marked; a press on one saves it.", width: 900, height: 700, render: () => <DetailDemo id="tarot-panel" settings={CHOICE_SETTINGS} /> },
   { id: "plugin-index/detail-removing", title: "Removing one", notes: "Remove asks on a sealed card; the page says so.", width: 900, height: 700, render: () => <DetailDemo id="tarot-panel" status={{ tone: "info", text: "Answer the card to remove it." }} /> },
+  { id: "plugin-index/detail-okd-on", title: "OK'd on another environment", notes: "A plugin whose OK came from another of the person's computers: same files, so no card here; the page says where the OK came from.", width: 900, height: 1100, render: () => <DetailDemo id="tarot-panel" okFrom="Desk" /> },
   { id: "plugin-index/detail-invalid", title: "A plugin that can't load", notes: "Invalid, with the reason.", width: 900, height: 700, render: () => <DetailDemo id="story-mode" /> },
   { id: "plugin-index/detail-wrapped", title: "A wrapped MCP config", width: 900, height: 700, render: () => <DetailDemo id="mcp-linear" /> },
   { id: "plugin-index/all", title: "The plugin index", notes: "Everything the user's indexes hold: what's installed, what has a newer version, and one that says it's for adults.", width: 900, height: 900, render: () => <PluginIndexDemo /> },

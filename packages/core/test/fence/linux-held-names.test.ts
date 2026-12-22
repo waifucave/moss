@@ -79,7 +79,7 @@ describe("droppedRootsNote: the roots the runtime's walk dropped this command, i
   const runtimeLine = "\n[sandbox] not writable this run, too large to check for protected paths (over 200,000 entries or 16 folders deep, or past the 400,000 entries or 3 s one command reads, node_modules included): /h/Photos, /h/.cache\n";
   test("after the runtime's line, which roots and that Write and Edit still can", () => {
     const r = droppedRootsNote({ stdout: "", stderr: `bash: /h/Photos/x: Read-only file system${runtimeLine}`, code: 1 }) as { stderr: string };
-    expect(r.stderr).toContain("[MOSS] This computer's sandbox couldn't finish checking /h/Photos, /h/.cache in time, so shell commands can't write there this time; Write and Edit still can.");
+    expect(r.stderr).toContain("[MOSS] This environment's sandbox couldn't finish checking /h/Photos, /h/.cache in time, so shell commands can't write there this time; Write and Edit still can.");
     expect(droppedRootsNote(`x${runtimeLine}`)).toEqual(expect.stringContaining("couldn't finish checking /h/Photos, /h/.cache"));
   });
   test("nothing on a result without that line", () => {

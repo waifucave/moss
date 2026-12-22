@@ -3,11 +3,6 @@
    (`--moss-plugin-moss-*`). Sizes follow the reference app's (as measured for lane G's base theme): session
    cards with 32 px headings and 34 px rows. (The panel host and its toggles are the shell's.) */
 
-.cl-session :focus-visible {
-  outline: 2px solid var(--moss-color-focus);
-  outline-offset: -2px;
-}
-
 /* The session column: cards on the surface, each a 32 px heading and 34 px rows, 10 px apart. */
 .cl-session {
   display: flex;
@@ -84,7 +79,7 @@
   gap: 11px;
   width: 100%;
   min-height: 32px;
-  padding: 0 11px;
+  padding: 4px 11px;
   border: none;
   border-radius: var(--moss-radius-medium);
   background: transparent;
@@ -110,12 +105,17 @@ button.cl-session__row[aria-current="true"] {
   color: var(--moss-color-text-muted);
 }
 
+/* A name in a side card takes the row's room and wraps to a second line before anything is cut (a path or a branch breaks anywhere);
+   past two lines it fades at the bottom (docs/brand.md, the fade), never an "…". */
 .cl-session__name {
   flex: 1 1 auto;
   min-width: 0;
+  max-height: calc(2em * var(--moss-font-line-tight));
   overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  overflow-wrap: anywhere;
+  animation: cl-fade-bottom linear both;
+  animation-timeline: scroll(self block);
+  white-space: normal;
 }
 
 .cl-session__meta {
@@ -129,6 +129,8 @@ button.cl-session__row[aria-current="true"] {
 }
 
 .cl-session__meta[data-status="stalled"],
+.cl-session__meta[data-status="crashed"],
+.cl-session__meta[data-status="sign-in"],
 .cl-session__meta[data-status="failed"] {
   color: var(--moss-color-danger);
 }
@@ -193,15 +195,20 @@ button.cl-session__row[aria-current="true"] {
   cursor: pointer;
 }
 
+/* The changes row: the name and its counts, then Create PR. When the card is too narrow for both, the button moves under the name
+   rather than running past the card's padding. */
 .cl-session__changes {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: var(--moss-space-xs);
 }
 
 .cl-session__diffstat {
-  flex: 1 1 auto;
-  min-width: 0;
+  flex: 1 1 160px;
+  /* Keep room for the 16 px icon, five 11 px gaps and insets, the signed counts and a short branch.
+     When that won't fit next to Create PR, the action wraps and this row takes the whole card. */
+  min-width: min(100%, calc(71px + 18ch));
 }
 
 .cl-session__added {
@@ -218,6 +225,7 @@ button.cl-session__row[aria-current="true"] {
 
 .cl-session__button {
   flex: none;
+  max-width: 100%;
   padding: 5px 10px;
   border: none;
   border-radius: var(--moss-radius-small);
@@ -262,5 +270,25 @@ button.cl-session__row[aria-current="true"] {
   .cl-panel *,
   .cl-session * {
     transition: none;
+  }
+}
+
+/* The fade (docs/brand.md): a text that does not fit fades out over its last --cl-fade (24 px), never an "…". The mask is an animation on
+   the text's own inline scroll timeline: it applies only while the text overflows (a text that fits has no scroll range, so the timeline is
+   inactive and nothing is drawn). */
+@keyframes cl-fade-end {
+  from,
+  to {
+    -webkit-mask-image: linear-gradient(to right, var(--moss-color-text) calc(100% - var(--cl-fade, 24px)), transparent);
+    mask-image: linear-gradient(to right, var(--moss-color-text) calc(100% - var(--cl-fade, 24px)), transparent);
+  }
+}
+
+/* The same fade at a text's foot, for a name that wraps (two lines at most): on its block scroll timeline, so it shows only when cut. */
+@keyframes cl-fade-bottom {
+  from,
+  to {
+    -webkit-mask-image: linear-gradient(to bottom, var(--moss-color-text) calc(100% - 0.75em), transparent);
+    mask-image: linear-gradient(to bottom, var(--moss-color-text) calc(100% - 0.75em), transparent);
   }
 }

@@ -2,7 +2,8 @@
 // brings, MOSS's own `moss-code` among them), and a folder in their own computer's home, and starts it; the window then
 // shows its live tab. The folder is chosen in the app's own dialog (`ui.pick`, use `agent.start`): the page holds only a
 // token and the folder's name, never a path; `agent.start` is the person's press (`sessions.start`, one call per press).
-import { AgentMark, useCore, type AgentMarkProps } from "@waifucave/moss-plugin-sdk/ui";
+import { projectLeadHint } from "@waifucave/moss-plugin-sdk/session-words";
+import { AgentMark, ModelChoice, SessionShard, useCore, type AgentMarkProps } from "@waifucave/moss-plugin-sdk/ui";
 import { useEffect, useState } from "react";
 import { plain } from "./local";
 import { S } from "./strings";
@@ -14,6 +15,7 @@ export interface NewSessionAgent {
   id: string;
   name: string;
   installed: boolean;
+  canOrchestrate?: boolean;
   /** Its look as `agent.backends` gives it (spec revision 20, §9.5): the mark its plugin ships and its colours. */
   icon?: BackendIcon;
   color?: string;
@@ -21,9 +23,10 @@ export interface NewSessionAgent {
 }
 
 /** The agents `agent.backends` lists, for this computer (`self`), MOSS's own first. A backend that says a person can't start it (`userStartable: false`, MOSS's own subagents) is left out. */
-export function agentsHere(backends: readonly { id: string; name: unknown; userStartable?: boolean; icon?: BackendIcon; color?: string; color2?: string; computers: readonly { computer: string; installed: boolean }[] }[], here: string | undefined): NewSessionAgent[] {
+export function agentsHere(backends: readonly { id: string; name: unknown; userStartable?: boolean; canOrchestrate?: boolean; icon?: BackendIcon; color?: string; color2?: string; computers: readonly { computer: string; installed: boolean }[] }[], here: string | undefined): NewSessionAgent[] {
   const list = backends.filter((b) => b.userStartable !== false).map((b) => ({
     id: b.id,
+    ...(b.canOrchestrate ? { canOrchestrate: true } : {}),
     name: plain(b.name as never) || b.id,
     installed: b.computers.some((c) => c.installed && (here === undefined || c.computer === here)),
     ...(b.icon !== undefined ? { icon: b.icon } : {}), ...(b.color !== undefined ? { color: b.color } : {}), ...(b.color2 !== undefined ? { color2: b.color2 } : {}),
@@ -62,8 +65,11 @@ export function startChoice(agent: string, options: StartOptions | undefined, re
 }
 
 /** `layout`: "page" fills the window's main column under the title bar and scrolls; "panel" lays out in whatever container it is put in (a panel or a dialog about 420 to 560 px wide), assuming nothing about the window. */
-export function NewSession({ onStarted, layout = "page" }: { onStarted: (session: string) => void; layout?: "page" | "panel" }) {
+export function NewSession({ projects, onStarted, firstProject, onSkip, initialChoice, layout = "page" }: { projects?: { id: string; name: string }[]; onSkip?: () => void; initialChoice?: { model?: string; effort?: string }; firstProject?: boolean; onStarted: (session: string) => void; layout?: "page" | "panel" }) {
   const core = useCore();
+  const [project, setProject] = useState(false);
+  const [name, setName] = useState("");
+  const [here, setHere] = useState<string>();
   const [agents, setAgents] = useState<NewSessionAgent[] | undefined>();
   const [agent, setAgent] = useState<string | undefined>();
   const [folder, setFolder] = useState<{ token: string; name: string } | undefined>();
@@ -86,10 +92,11 @@ export function NewSession({ onStarted, layout = "page" }: { onStarted: (session
     ]).then(async ([b, c, last]) => {
       if (!live) return;
       const here = ((c as { computers?: { name: string; link?: string }[] } | undefined)?.computers ?? []).find((x) => x.link === "self")?.name;
+      setHere(here);
       const list = agentsHere(((b as { backends?: never[] } | undefined)?.backends ?? []), here);
-      setAgents(list);
+      setAgents(firstProject ? list.filter(a => a.installed) : list);
       setLast(last as RecentChoices | undefined);
-      const lastAgent = (last as { backend?: string } | undefined)?.backend;
+      const lastAgent = firstProject ? "moss-code" : (last as { backend?: string } | undefined)?.backend;
       setAgent((was) => was ?? list.find((a) => a.installed && a.id === lastAgent)?.id ?? list.find((a) => a.installed)?.id);
       if (((last as { folders?: number } | undefined)?.folders ?? 0) > 0) {
         const got = (await core?.call("ui.pick", { kind: "folder", use: "agent.start", recent: true, dialog: false }).catch(() => undefined)) as { recent?: { token?: string; name?: string }[] } | undefined;
@@ -111,8 +118,8 @@ export function NewSession({ onStarted, layout = "page" }: { onStarted: (session
   }, [core, agent]); // eslint-disable-line react-hooks/exhaustive-deps
   // The pick follows the agent (and what is known of it), preselected as `startChoice` says.
   useEffect(() => {
-    if (agent !== undefined && Object.hasOwn(options, agent)) setMade({ agent, ...startChoice(agent, options[agent], last) });
-  }, [agent, options, last]);
+    if (agent !== undefined && Object.hasOwn(options, agent)) setMade({ agent, ...startChoice(agent, options[agent], agent === "moss-code" && initialChoice?.model ? { backend: agent, ...initialChoice } : last) });
+  }, [agent, options, last, initialChoice]);
 
   const pickFolder = async () => {
     setError(undefined);
@@ -129,7 +136,7 @@ export function NewSession({ onStarted, layout = "page" }: { onStarted: (session
     setError(undefined);
     setStarting(true);
     try {
-      const got = (await core?.call("agent.start", { backend: agent, root: folder.token, ...(choice.model !== undefined ? { model: choice.model } : {}), ...(choice.effort !== undefined ? { effort: choice.effort } : {}) })) as { session?: string } | undefined;
+      const got = (await core?.call("agent.start", { backend: agent, root: folder.token, ...(project ? { projectName: name.trim() } : {}), ...(choice.model !== undefined ? { model: choice.model } : {}), ...(choice.effort !== undefined ? { effort: choice.effort } : {}) })) as { session?: string } | undefined;
       if (got?.session !== undefined) onStarted(got.session);
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
@@ -139,20 +146,45 @@ export function NewSession({ onStarted, layout = "page" }: { onStarted: (session
   };
 
   // Start waits until this agent's options have answered and its pick is made.
-  const ready = agent !== undefined && folder !== undefined && !starting && made?.agent === agent;
+  const ready = (!project || !!name.trim()) && agent !== undefined && folder !== undefined && !starting && made?.agent === agent;
   return (
     <section className="cl-new-session" data-layout={layout} aria-label={S.newSession}>
       <div className="cl-new-session__page">
-        <h1 className="cl-new-session__title">{S.newSession}</h1>
-        <p className="cl-new-session__detail">{S.newSessionDetail}</p>
-        <AgentList agents={agents} value={agent} onChange={setAgent} />
-        {agent !== undefined && <ModelRow agent={agents?.find((a) => a.id === agent)?.name ?? agent} options={options[agent]} value={choice} onChange={(v) => setMade({ agent, ...v })} />}
-        <FolderRow folder={folder} onPick={() => void pickFolder()} recent={recent} onRecent={setFolder} />
-        <div className="cl-new-session__actions">
-          <StartButton disabled={!ready} onStart={() => void start()} />
-        </div>
+        {firstProject && <div className="cl-first-sun"><SessionShard size={76} /></div>}
+        <h1 className="cl-new-session__title">{firstProject ? "Where shall we work?" : project ? "New project" : S.newSession}</h1>
+        {!firstProject && <button className="cl-new-session__button" type="button" onClick={() => {
+          if (!project && !agents?.some((a) => a.id === agent && a.canOrchestrate)) setAgent(agents?.find((a) => a.installed && a.canOrchestrate)?.id);
+          setProject(!project);
+        }}>{project ? S.newSession : "New project"}</button>}
+        {project && <label className="cl-new-session__section">Project name
+          <input className="cl-new-session__select" maxLength={120} value={name} onChange={(e) => setName(e.target.value)} />
+        </label>}
+        <p className="cl-new-session__detail">{firstProject ? "Choose a folder you trust. Other agents may need their own sign-in." : project ? `Main agent on ${here ?? "this environment"}` : S.newSessionDetail}</p>
+        {firstProject && <FolderRow folder={folder} onPick={() => void pickFolder()} recent={recent} onRecent={setFolder} />}
+        <AgentList agents={project ? agents?.filter((a) => a.canOrchestrate) : agents} value={agent} onChange={setAgent} />
+        {project && agent && <p className="cl-new-session__detail" role="status">{projectLeadHint(agent)}</p>}
+        {firstProject && agent && options[agent]?.known && options[agent]?.models?.length && made?.agent === agent ?
+          <ModelChoice key={agent} scope="First session" initial={choice.model ?? ""} initialEffort={choice.effort}
+            models={options[agent]!.models!.map(m => ({
+              ...m, title: plain(m.name as never) || m.id,
+              provider: agent === "moss-code" ? m.id.split("/")[0]! : agents?.find(a => a.id === agent)?.name ?? agent,
+            }))}
+            onPick={(model, effort) => setMade({ agent, model, effort: effort ?? options[agent]?.models?.find(m => m.id === model)?.defaultEffort })} />
+          : !firstProject && agent !== undefined && <ModelRow agent={agents?.find((a) => a.id === agent)?.name ?? agent} options={options[agent]} value={choice} onChange={(v) => setMade({ agent, ...v })} />}
+        {!firstProject && <FolderRow folder={folder} onPick={() => void pickFolder()} recent={recent} onRecent={setFolder} />}
+        {!firstProject && <div className="cl-new-session__actions">
+          {project ? <button className="cl-new-session__button cl-new-session__start" type="button" disabled={!ready} onClick={() => void start()}>Create project</button> : <StartButton disabled={!ready} onStart={() => void start()} />}
+        </div>}
+        {!firstProject && !!projects?.length && <div className="cl-new-session__section">
+          <h2 className="cl-new-session__label">Projects</h2>
+          {projects.map((x) => <button key={x.id} className="cl-new-session__button" type="button" onClick={() => onStarted(x.id)}>{x.name}</button>)}
+        </div>}
         {error !== undefined && <p className="cl-new-session__error" role="alert">{error}</p>}
       </div>
+      {firstProject && <div className="cl-new-session__actions">
+          {onSkip && <button type="button" className="cl-new-session__button" data-skip-project="" onClick={onSkip}>Skip for now</button>}
+          <StartButton disabled={!ready} onStart={() => void start()} />
+      </div>}
     </section>
   );
 }

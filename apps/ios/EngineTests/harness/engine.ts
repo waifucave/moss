@@ -25,6 +25,8 @@ const { FakeAgentBackend } = await import(join(core, "src/contracts/fakes/agent-
 const { SystemClock } = await import(join(core, "src/clock/system-clock"));
 const { MemoryNetwork } = await import(join(core, "src/links/memory-wire"));
 const { MossSecretStore, KeychainValues, memoryVault } = await import(join(core, "src/secrets/moss-secret-store"));
+// The browser's app port as a test plays it (the tabs a bot opens, the commands the engine sends the app): read-only use of the core's own fake.
+const { FakeApp } = await import(join(core, "test/browser/fakes"));
 const { catalogPointDecl } = await import(join(repo, "packages/plugin-sdk/src/catalogs/index"));
 const { MOSS_PROTOCOL_VERSION, ConnWriter, encodeLine, LineDecoder, METHODS } = await import(Bun.resolveSync("@waifucave/moss-protocol", core));
 
@@ -37,6 +39,10 @@ const BIN = process.env.MOSS_LINK_BIN ?? join(repo, "native/link/target/release/
 const BIND = opt("--bind") ?? "127.0.0.1:47811";
 const CONTROL_PORT = Number(opt("--control-port") ?? 8790);
 const MEMORY = args.includes("--memory");
+// `--relay default`: n0's public relays for the sidecar (default none). With a sidecar that has no IP transport (the workflow's
+// wrapper sets MOSS_LINK_TEST_NO_IP=1, the link's own switch for tests), every connection goes through a relay: the keep-alive
+// timing over a relay (KeepAliveTimingTests).
+const RELAY = opt("--relay") ?? "disabled";
 const log = (line: string) => process.stderr.write(`[iw-engine] ${line}\n`);
 
 const root = realpathSync(mkdtempSync(join(tmpdir(), "moss-iw-engine-")));
@@ -86,6 +92,8 @@ class ReplyDriver {
 }
 
 const clock = new SystemClock();
+/** The app's side of the browser: the engine opens tabs and starts encoders through it; the harness plays the encoder. */
+const fakeApp = new FakeApp();
 const fakeAgent = () => new FakeAgentBackend({ id: "fake-agent", clock, script: Array.from({ length: 50 }, () => [{ say: "Coding reply" }, { end: "end_turn" }]) });
 
 type Daemon = Awaited<ReturnType<typeof startDaemon>>;
@@ -99,7 +107,7 @@ async function boot(): Promise<void> {
   daemon = await startDaemon({
     home, secrets: new FileSecretStore(join(home, "secrets.json")), contractSecrets, agentProvider: null, appPeer: "none",
     links: {
-      ...(net ? { wire: (k: { publicKey: Uint8Array }) => net.endpoint(k.publicKey) } : { binary: BIN, sidecar: { relay: "disabled", n0Lookup: false, bind: BIND } }),
+      ...(net ? { wire: (k: { publicKey: Uint8Array }) => net.endpoint(k.publicKey) } : { binary: BIN, sidecar: { relay: RELAY, n0Lookup: false, bind: BIND } }),
       handshake: null, publicTime: null,
       mainComputer: { watchSleep: false, monotonic: () => performance.now() }, watch: () => () => {}, self: { name: "Studio", os: "linux" },
     },
@@ -112,6 +120,9 @@ async function boot(): Promise<void> {
         // `session.composerOffers`): none listed, so the composer offers what the doors give (pictures, files).
         composerModels: async () => ({ models: [] }) },
       agents: { defaultModel: () => "winter-test/calls", backends: () => [fakeAgent()] },
+      // A tab a bot has open is watchable from a paired phone: the engine's own browser over the fake app port, and this
+      // harness's app connection as the program that runs the pages (it sends the encoder's chunks).
+      browser: { app: () => fakeApp, pagesOwnerIs: () => true },
     },
   });
   await daemon.mossParts.ready;
@@ -184,6 +195,7 @@ const wordsNow = (): string[] | undefined => {
 };
 
 const decisions = new Map<string, Promise<unknown>>();
+let halted = false;
 async function run(cmd: Record<string, unknown>): Promise<unknown> {
   switch (cmd.cmd) {
     case "begin": {
@@ -231,6 +243,27 @@ async function run(cmd: Record<string, unknown>): Promise<unknown> {
       return ok("session.send", { id: cmd.session, message: { text: cmd.text, clientMessageId: `app-${Date.now()}` } });
     case "history":
       return ok("session.history", { id: cmd.session, limit: 50 });
+    case "openTab": {
+      // A tab a bot (`bot`) or a coding session (`session`) has open on this computer, as the app opens one.
+      const owner = typeof cmd.bot === "string" ? { kind: "bot", bot: cmd.bot } : { kind: "session", session: cmd.session };
+      const r = await ok<{ tab: { id: string } }>("browser.open", { owner, url: "https://example.com/" });
+      return { id: r.tab.id };
+    }
+    case "feedTab": {
+      // The encoder's part: once the engine has asked the app to stream the tab, the app's chunks (a JPEG stream: a config,
+      // then `count` keyframes from number `from`), sent as the program that runs the pages sends them.
+      const asked = () => fakeApp.commands.filter((c: { id: string; command: { kind: string; on?: boolean } }) => c.id === cmd.tab && c.command.kind === "stream" && c.command.on === true);
+      await until("the engine asking the app to stream the tab", () => asked().length > 0);
+      const stream = (asked().at(-1)!.command as unknown as { stream: string }).stream;
+      if (cmd.config !== false) await ok("browser.stream.data", { stream, chunk: { kind: "config", codec: "jpeg", width: 640, height: 400, codecString: "jpeg" } });
+      for (let i = Number(cmd.from); i < Number(cmd.from) + Number(cmd.count); i++) {
+        await ok("browser.stream.data", { stream, chunk: { kind: "frame", key: true, timestamp: i * 1000, data: Buffer.from([0xff, 0xd8, i, 0xff, 0xd9]).toString("base64") } });
+      }
+      return { stream };
+    }
+    case "tabStreams":
+      // What the engine told the app about streaming this tab: "on" and "off", in order.
+      return fakeApp.commands.filter((c: { id: string; command: { kind: string } }) => c.id === cmd.tab && c.command.kind === "stream").map((c: { command: { on?: boolean } }) => (c.command.on ? "on" : "off"));
     case "raiseCard": {
       // A change card: always a card, whatever the level. `bot` or `session` says whose it is (which app shows it).
       let shown: (id: string) => void = () => {};
@@ -263,6 +296,23 @@ async function run(cmd: Record<string, unknown>): Promise<unknown> {
       return decisions.get(cmd.cardId as string);
     case "pendingCards":
       return broker().cards().map((c: { id: string }) => c.id);
+    case "halt": {
+      // The engine stops (the phone loses its link and dials with backoff) until `resume` starts it again on the same home.
+      if (halted) return { halted: true };
+      app.close();
+      await daemon.stop();
+      decisions.clear();
+      halted = true;
+      return { halted: true };
+    }
+    case "resume": {
+      if (!halted) return { resumed: false };
+      await boot();
+      halted = false;
+      // Over a relay the engine's endpoint takes a moment to reach its relay after it starts: the timing begins after that.
+      if (RELAY !== "disabled") await Bun.sleep(3_000);
+      return { resumed: true };
+    }
     case "restart": {
       // The whole engine stops and starts again on the same home: the same link key, the same bound address.
       app.close();

@@ -1,0 +1,56 @@
+{
+  "$comment": "What the release stages for MOSS Editor, into plugins/vscode/server/ (scripts/release/plugin-staging.ts): the published Code - OSS server build of waifucave/moss-editor v1.150.0-moss.2 for each system, the same archive and SHA-256 as editor-lock.json (the test holds them equal), unpacked with its one top folder dropped. One file is left out on every system: the bundled JavaScript debugger's readme (extensions/ms-vscode.js-debug/readme.md), a third-party text no part of the editor reads, which the release's identity scan stops on. The editor's own bundled node is signed again under MOSS's identity on macOS with allow-jit (V8 compiles JavaScript to machine code at run time) and allow-unsigned-executable-memory (V8 maps memory it writes and then runs); every other Mach-O file in it (its native addons, ripgrep) is signed again by the release with none. The host half runs it as `staged:server/node` (`staged:server/node.exe` on Windows) from that folder, and it writes nothing there: its data, extensions and logs go to the plugin's data folder. Read only by the release and build scripts, never by the engine.",
+  "build": 1,
+  "fetch": {
+    "darwin-arm64": [
+      {
+        "url": "https://github.com/waifucave/moss-editor/releases/download/v1.150.0-moss.2/moss-editor-server-darwin-arm64-web.tar.gz",
+        "sha256": "757c4879c6f50fd2e3d0bcc85fb6316c80551f9ba88e145c2637abc2fbb289a6",
+        "into": "server",
+        "format": "tar.gz",
+        "exclude": ["extensions/ms-vscode.js-debug/readme.md"],
+        "executables": {
+          "node": {
+            "entitlements": [
+              "com.apple.security.cs.allow-jit",
+              "com.apple.security.cs.allow-unsigned-executable-memory"
+            ]
+          }
+        }
+      }
+    ],
+    "linux-x64": [
+      {
+        "url": "https://github.com/waifucave/moss-editor/releases/download/v1.150.0-moss.2/moss-editor-server-linux-x64-web.tar.gz",
+        "sha256": "acac3b6aa06d3344268c11ac82baf20555009f7b80d9e3e55b84d389ae5f5e3e",
+        "into": "server",
+        "format": "tar.gz",
+        "exclude": ["extensions/ms-vscode.js-debug/readme.md"],
+        "executables": {
+          "node": {}
+        }
+      }
+    ],
+    "linux-arm64": [
+      {
+        "url": "https://github.com/waifucave/moss-editor/releases/download/v1.150.0-moss.2/moss-editor-server-linux-arm64-web.tar.gz",
+        "sha256": "d86f04c14fb2bfcb6731b005cde9d683942b38d45892b8b35fe23596246ac55b",
+        "into": "server",
+        "format": "tar.gz",
+        "exclude": ["extensions/ms-vscode.js-debug/readme.md"],
+        "executables": {
+          "node": {}
+        }
+      }
+    ],
+    "windows-x64": [
+      {
+        "url": "https://github.com/waifucave/moss-editor/releases/download/v1.150.0-moss.2/moss-editor-server-win32-x64-web.zip",
+        "sha256": "6da4b6661e00a2bdbd7d23ccf672facf932314cc7c5a3a97149867d1dacfa19d",
+        "into": "server",
+        "format": "zip",
+        "exclude": ["extensions/ms-vscode.js-debug/readme.md"]
+      }
+    ]
+  }
+}

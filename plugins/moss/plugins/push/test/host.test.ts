@@ -44,7 +44,7 @@ function sweepWith(lists: (readonly DeviceEntry[] | Error)[], answers: (boolean 
 const phone = (id: string): DeviceEntry => ({ id, runsCore: false, isThis: false });
 
 describe("the revocation sweep", () => {
-  test("a phone or browser gone from the list is revoked at the service, once; a computer gone is not", async () => {
+  test("a phone or browser gone from the list is revoked at the service, once; an environment gone is not", async () => {
     const { sweep, revoked } = sweepWith([
       [SELF, phone(PHONE), phone(BROWSER), { id: OTHER_COMPUTER, runsCore: true, isThis: false }],
       [SELF, phone(BROWSER)],
@@ -57,7 +57,7 @@ describe("the revocation sweep", () => {
     expect(revoked).toEqual([PHONE]);
   });
 
-  test("a list that doesn't name this computer (the registry not up yet), or that fails, revokes nothing", async () => {
+  test("a list that doesn't name this environment (the registry not up yet), or that fails, revokes nothing", async () => {
     const { sweep, revoked } = sweepWith([[SELF, phone(PHONE)], [], new Error("links not up"), [phone(BROWSER)], [SELF, phone(PHONE)]]);
     for (let i = 0; i < 5; i++) await sweep.sweep();
     expect(revoked).toEqual([]);
@@ -75,7 +75,7 @@ describe("the revocation sweep", () => {
     expect(revoked).toEqual([PHONE]);
   });
 
-  test("a phone this computer never saw is never revoked from here", async () => {
+  test("a phone this environment never saw is never revoked from here", async () => {
     const { sweep, revoked } = sweepWith([[SELF], [SELF]]);
     await sweep.sweep();
     await sweep.sweep();
@@ -183,7 +183,7 @@ describe("the host half", () => {
     expect(synced.get("devices:desk")).toEqual({ known: [], pending: [] });
   });
 
-  test("the origin setting is an https origin or this computer's loopback; anything else is the default", () => {
+  test("the origin setting is an https origin or this environment's loopback; anything else is the default", () => {
     expect(originFrom(undefined)).toBe(DEFAULT_ORIGIN);
     expect(originFrom("")).toBe(DEFAULT_ORIGIN);
     expect(originFrom("https://push.example.test/a?b")).toBe("https://push.example.test");

@@ -1,0 +1,32 @@
+# linux
+
+`moss-screen` for Linux, on X11 and on Wayland: the helper the engine starts for screen viewing. A Rust bin crate (`moss-screen`) on `moss-screen-core` (`../core`) by path: the wire, the pacer, the stills planner, scaling, Annex B, input state and the key maps are the core's; this crate holds what touches the system.
+
+```sh
+cargo test --locked --manifest-path native/screen/linux/Cargo.toml
+cargo clippy --locked --manifest-path native/screen/linux/Cargo.toml --all-targets -- -D warnings
+cargo build --locked --release --manifest-path native/screen/linux/Cargo.toml --bins
+```
+
+The helper is built and proven on x86_64 and arm64 Linux. `.github/workflows/spike-screen.yml` runs the job "screen helper" on `ubuntu-24.04` and `ubuntu-24.04-arm`: the tests, clippy, a check of the libopenh264 layouts against the real header, the notices check, and `screen-harness` (this crate's second binary, CI only) driving `moss-screen` as a child with pipes on an Xvfb, printing `[screen] <runner> <row>=<value>` rows.
+
+The job "screen helper wayland · ubuntu-24.04" runs the Wayland path against a stand-in portal: `standin-portal` (CI only) serves ScreenCast and RemoteDesktop with scripted answers on a private session bus, a private PipeWire carries the picture of `ci/pw-producer.c`, `wayland-harness` (CI only) drives `moss-screen`, and `packages/core/test/screen/wayland-helper.row.ts` drives the engine's host over it. Every row says "against a stand-in portal". The SPA and PipeWire numbers the code writes by hand are compared with the real headers (`ci/spa-abi.c`). An optional leg runs portal-wlr on a headless Sway; it is printed, never counted. No GNOME or KDE portal runs on CI: their dialogs are not proven until a person allows one.
+
+## Behaviour
+
+- The same wire and lifecycle as the macOS helper (`../macos`): every op and event is the core's type. `ready` carries no `responsible`. On X11 `permissions` and `ask` answer true and true (X11 has no grants).
+- The session comes from the variables the engine hands it (`DISPLAY`, `XAUTHORITY`, `XDG_SESSION_TYPE`, `WAYLAND_DISPLAY`, `XDG_RUNTIME_DIR`, `DBUS_SESSION_BUS_ADDRESS`). A Wayland session (even with XWayland) takes the Wayland path below; no display at all is refused with "no one is signed in to a desktop on this computer". Nothing is captured through XWayland.
+- X11 over the protocol with x11rb's pure Rust connection (no libX11, no libxcb link): XRandR for displays (global points, top-left origin), MIT-SHM for the picture (a plain GetImage where the server has none), XDamage to decide when a picture is taken (a still screen costs nothing), XFixes for the cursor (events only, never in the picture), XTEST for input.
+- Input is taken only while a watch runs. Keys are the core's evdev code plus 8; Command is Super (sending it as Ctrl is the viewers' job); text is typed by keysym lookup, with a temporary remap of a spare keycode only for a keysym the keyboard has no key for, put back after 300 ms; what is held is let go of on `stop` and on exit.
+- Encoders, loaded only if the system already has them and always with dlopen: (1) VA-API H.264 through libva and its driver, (2) the system's libopenh264 (`.so.7`, `.so.8`, `.so.6`, then `.so`), (3) stills from the core's JPEG at half size, up to 10 a second, after an `error` event saying why. Each H.264 rung gives Annex B with SPS and PPS before every keyframe, a keyframe on request, the pacer's bitrate and the config's `codecString` from the SPS. Rung 1 is detection only in this version: when a driver offers H.264 encode the stream goes on to rung 2 and says so.
+- Wayland, through the desktop's xdg-desktop-portal (zbus, pure Rust, over the session bus) and PipeWire (`libpipewire-0.3.so.0`, dlopened; none: "this desktop has no PipeWire, so it can't be watched"):
+  - GNOME and KDE: one RemoteDesktop session with ScreenCast sources: CreateSession, SelectDevices (keyboard and pointer, `persist_mode` 2, the engine's restore token when it has one), SelectSources (a monitor; the cursor as metadata when offered, else in the picture with a plain line), Start, OpenPipeWireRemote. wlroots desktops (no RemoteDesktop): ScreenCast only, `persist_mode` on SelectSources; watching only, and the first input says "control isn't offered on this desktop".
+  - Start may raise the desktop's own dialog. After half a second without an answer the helper sends `waiting` ("waiting for someone at the computer to allow it"); a cancel answers "declined at the computer"; the portal's other refusal, a closed session and a broken stream end the watch with a plain reason.
+  - The helper writes no file. After Start it sends the portal's new restore token in a `restoreToken` event; the engine keeps it and sends it back beside `start`, `ask` and `permissions`. `permissions` reads only: watching is allowed once a token is held, control once a token is held and RemoteDesktop exists. `ask` (only for a person's press of Allow… in Settings) raises the dialog ahead of a watch, sends the token, closes the session and answers.
+  - The app id `com.waifucave.moss.screen`, so the dialog can name MOSS Screen: from the portal's Registry where it has one, else from a transient systemd scope (`app-com.waifucave.moss.screen-<pid>.scope`) the helper moves itself into. The desktop entry `com.waifucave.moss.screen.desktop` is the packaging's.
+  - PipeWire buffers are MemFd or MemPtr; formats BGRx, RGBx, BGRA and RGBA. VideoDamage decides when a picture is taken; the Cursor metadata gives `cursor` and `cursorShape`. One display is listed (id 0); input and the cursor are scaled between it and the stream. Pictures go through the same encoder ladder as X11. Input goes through the portal's Notify* calls: absolute pointer positions on the stream, evdev BTN_* buttons, discrete wheel steps, evdev key codes, text as keysyms.
+- The process is the engine's direct child: no socket, no window, no prompt of its own, nothing installed.
+
+## Third-party notices
+
+`THIRD-PARTY-NOTICES.txt` names every crate in the build tree with its licence and notice, and carries the Independent JPEG Group line that `jpeg-encoder` (through `moss-screen-core`) asks for. It ships beside the binary (packaging is the installer lane's). The file is generated on CI by `scripts/release/screen-notices.ts` from `Cargo.lock` and the crates' own licence files; the job "screen notices" prints the generated file in its log and fails if it differs from the committed one.

@@ -186,7 +186,7 @@ export function splitSettingsToSdk(home: string, opts: { now?: () => Date; log?:
     } catch { /* bounded: an unmarked key is re-checked (and found present) next boot */ }
   }
   if (report.copied.length > 0 || report.computerDefault) {
-    opts.log?.(`settings split: copied ${[...report.copied, ...(report.computerDefault ? ["permissions.allow (the Computer default)"] : [])].join(", ")} into ${join(home, "sdk")}`
+    opts.log?.(`settings split: copied ${[...report.copied, ...(report.computerDefault ? ["permissions.allow (the Environment default)"] : [])].join(", ")} into ${join(home, "sdk")}`
       + (report.untranslated.length > 0 ? ` — ${report.untranslated.length} rule(s) had no claude spelling, archived at ${report.untranslatedFile ?? "(not written)"}` : ""));
   }
   return report;

@@ -402,7 +402,7 @@ export class PermissionRules {
     if (scope === "project") {
       if (projectRoot === null || this.isControlPlanePath(projectRoot)) {
         throw new RuleAppendError(
-          `refusing to write a project permission rule for ${projectRoot ?? "(no project root)"} — ` +
+          `refusing to write a folder permission rule for ${projectRoot ?? "(no project root)"} — ` +
             `it is mossHome itself or nested inside it (${this.deps.mossHome}); use scope "global" instead`,
         );
       }
@@ -549,7 +549,7 @@ export class PermissionRules {
     const dotNormaLstat = lstatOrNull(dotMoss);
     if (dotNormaLstat?.isSymbolicLink()) {
       throw new RuleAppendError(
-        `refusing to write a project permission rule for ${root} — ${dotMoss} is a symlink, not a real directory`,
+        `refusing to write a folder permission rule for ${root} — ${dotMoss} is a symlink, not a real directory`,
       );
     }
     mkdirSync(dotMoss, { recursive: true });
@@ -557,7 +557,7 @@ export class PermissionRules {
     const fileLstat = lstatOrNull(path);
     if (fileLstat?.isSymbolicLink()) {
       throw new RuleAppendError(
-        `refusing to write a project permission rule for ${root} — ${path} is a symlink, not a real file`,
+        `refusing to write a folder permission rule for ${root} — ${path} is a symlink, not a real file`,
       );
     }
     let obj: any = {}; // dynamic JSON blob — same untyped-any idiom as settings.ts's addLocalDir

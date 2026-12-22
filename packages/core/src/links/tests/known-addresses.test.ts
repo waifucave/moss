@@ -118,7 +118,7 @@ describe("the addresses a device was last reached on", () => {
   });
 });
 
-describe("two computers that both restart with no directory", () => {
+describe("two environments that both restart with no directory", () => {
   /** Two paired daemons whose links have come up once, each at an address of its own, then both stopped. */
   async function pairedAndStopped(net: MemoryNetwork) {
     const a = await daemon(net, "Studio");

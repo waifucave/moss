@@ -11,7 +11,8 @@
 //     wins, never the wider. A change under NO live grant is refused here (EROFS), never left to the holder's ordinary
 //     judgement.
 //   * DROPPED at the command's end (`tree.ungrant`), when the session's level changes, and with the session; the
-//     holder's hard expiry bounds each anyway.
+//     holder's hard expiry bounds each anyway. A command whose processes live on as background tasks keeps its grants
+//     (under the same key) until the last of those tasks ends, renewed on the holder meanwhile (`writes.ts`).
 // The refused changes are kept per session for the note at the command's end (`refusedNote`).
 
 export interface HeldGrant {
@@ -54,6 +55,16 @@ export class EngineGrants {
     this.#settled.delete(key);
     this.#live.set(liveKey, g);
     return g;
+  }
+
+  /** Whether grants are settled or live under `key` now. */
+  has(key: string): boolean {
+    return this.#settled.has(key) || this.#live.has(key);
+  }
+
+  /** The live grants under `key` (the same objects the requests ride: a renewal's new expiry is written into them). */
+  liveOf(key: string): readonly HeldGrant[] {
+    return this.#live.get(key) ?? [];
   }
 
   /** The command ended (or never ran): its grants, for `tree.ungrant`. */

@@ -6,7 +6,7 @@ import { describe, expect, test } from "bun:test";
 import { MOUNT_DEADLINE, MOUNT_PROTOCOL } from "@waifucave/moss-protocol";
 import { LiveMounts } from "../../src/fence/live-mounts";
 import { liveFolderInput, liveFolderTreeTools } from "../../src/mount/live-folder-input";
-import { LeaseLate, leaseLateLine, WINFSP_MISSING, WindowsStarter, windowsLeaser, windowsMountPiece, windowsMountTreePath, winfspInstallDirOf, winfspInstalled, type HelperJob, type WinHelper } from "../../src/mount/windows-mounts";
+import { LeaseLate, leaseLateLine, WINFSP_MISSING, WindowsStarter, windowsLeaser, windowsMountPiece, windowsMountPieceAsync, windowsMountTreePath, winfspInstallDirOf, winfspInstalled, type HelperJob, type WinHelper } from "../../src/mount/windows-mounts";
 
 const ACCOUNT = "S-1-5-21-1111111111-2222222222-3333333333-1013";
 const SCRATCH = "C:\\Users\\p\\.moss\\scratch\\luna";
@@ -149,6 +149,34 @@ describe("the Windows starter", () => {
     expect(j.closed).toBe(true);
   });
 
+  test("a refusal behind a test build's trace lines: the reason is the refusal line, not the trace", async () => {
+    const f = fake(), j = { closed: false };
+    const err = "moss-mount trace: stage hello answered at +3 ms\r\nmoss-mount: the mount was refused (input/output error)\r\n";
+    await expect(starter(f, j, { exitAtStart: err }).start({ computer: "Studio", point: POINT, expect: "1:2,1:3", sessions: ["b_luna"] })).rejects.toThrow("the mount was refused (input/output error)");
+  });
+
+  const STATUS = "moss-mount: deadline 2000 ms a request, the kernel's limit 9000 ms a request\r\nmoss-mount: hardened: ok\r\nmoss-mount: kept for 1000 ms: file information and attributes (security and listings never)\r\n";
+
+  test("a refusal behind the deadline/hardened/kept-for lines is the reason the manager retries", async () => {
+    const f = fake(), j = { closed: false };
+    const why = await starter(f, j, { exitAtStart: `${STATUS}moss-mount: the mount was refused (input/output error)\r\n` }).start({ computer: "Studio", point: POINT, expect: "1:2,1:3", sessions: ["b_luna"] }).then(() => "", (e: Error) => e.message);
+    expect(why).toBe("the mount was refused (input/output error)");
+    expect(/mount was refused|input\/output error|timed out/i.test(why)).toBe(true);
+  });
+
+  test("stderr of only trace and status lines: the exit-code text shows, never a status line", async () => {
+    const f = fake(), j = { closed: false };
+    const why = await starter(f, j, { exitAtStart: `moss-mount trace: stage hello answered at +3 ms\r\n${STATUS}` }).start({ computer: "Studio", point: POINT, expect: "1:2,1:3", sessions: ["b_luna"] }).then(() => "", (e: Error) => e.message);
+    expect(why).toBe("the mount helper exited (3)");
+  });
+
+  test("a final failure behind status lines shows its own error, never a status line", async () => {
+    const f = fake(), j = { closed: false };
+    const why = await starter(f, j, { exitAtStart: `${STATUS}moss-mount: creating the volume: NTSTATUS 0xc0000001\r\n` }).start({ computer: "Studio", point: POINT, expect: "1:2,1:3", sessions: ["b_luna"] }).then(() => "", (e: Error) => e.message);
+    expect(why).toBe("creating the volume: NTSTATUS 0xc0000001");
+    expect(/mount was refused|input\/output error|timed out/i.test(why)).toBe(false);
+  });
+
   test("no job for the helper: no helper is started", async () => {
     const f = fake();
     const s = new WindowsStarter({ helperPath: () => "C:\\m.exe", requests: () => async () => ({ ok: true }), writable: () => true, spawn: fakeSpawn(f), job: () => null });
@@ -204,7 +232,16 @@ describe("the fence's lease hook", () => {
   });
 });
 
-describe("this computer's Windows piece", () => {
+describe("this environment's Windows piece", () => {
+  test("a fresh helper lookup sees removal between commands and checks WinFsp only with a helper", async () => {
+    let present = true, reads = 0;
+    const probe = () => windowsMountPieceAsync({ helper: "C:\\m.exe", exists: async () => present, installed: async () => { reads++; return true; } });
+    expect(await probe()).toEqual({ helper: "C:\\m.exe" });
+    present = false;
+    expect(await probe()).toEqual({ why: "no mount helper is installed beside the engine" });
+    expect(reads).toBe(1);
+  });
+
   test("WinFsp absent is a sentence naming what to install, told to the bot; no helper is a plain none", () => {
     expect(windowsMountPiece({ helper: "C:\\m.exe", exists: () => true, installed: () => false })).toEqual({ why: WINFSP_MISSING, tell: true });
     expect(WINFSP_MISSING).toContain("https://winfsp.dev");
@@ -217,11 +254,14 @@ describe("this computer's Windows piece", () => {
     expect(winfspInstalled({ installDir: () => dir, exists: (p) => p === "D:\\Tools\\WinFsp\\bin\\winfsp-x64.dll" })).toBe(true);
     expect(winfspInstalled({ installDir: () => dir, exists: () => false })).toBe(false);
     expect(winfspInstalled({ installDir: () => null, exists: () => true })).toBe(false);
-    expect(winfspInstallDirOf("\r\nHKEY_LOCAL_MACHINE\\SOFTWARE\\WOW6432Node\\WinFsp\r\n    InstallDir    REG_SZ    C:\\Program Files (x86)\\WinFsp\\\r\n")).toBe("C:\\Program Files (x86)\\WinFsp\\");
-    expect(winfspInstallDirOf("ERROR: The system was unable to find the specified registry key or value.")).toBeNull();
+    const record = Buffer.from("C:\\Program Files (x86)\\WinFsp\\\0", "utf16le");
+    expect(winfspInstallDirOf(record, record.length)).toBe("C:\\Program Files (x86)\\WinFsp\\");
+    expect(winfspInstallDirOf(record, record.length - 2)).toBeNull();
+    expect(winfspInstallDirOf(record, 0)).toBeNull();
+    expect(winfspInstallDirOf(record, record.length + 2)).toBeNull();
   });
 
-  test("a file tool's path in a live folder, as the tree names it: absolute, or home\\<Computer>\\… with backslashes", () => {
+  test("a file tool's path in a live folder, as the tree names it: absolute, or home\\<Environment>\\… with backslashes", () => {
     const live = new LiveMounts();
     live.add({ point: `${SCRATCH}\\home\\Studio`, computer: "Studio", session: "b_luna" });
     const fake = { treePathOf: (p: string) => (p.startsWith(`${SCRATCH}\\home\\Studio\\`) ? `home/Studio/${p.slice(SCRATCH.length + 13).replace(/\\/g, "/")}` : undefined), points: () => live.points() };
@@ -234,7 +274,7 @@ describe("this computer's Windows piece", () => {
   });
 });
 
-describe("a file tool's call handed to the computer that holds a live folder", () => {
+describe("a file tool's call handed to the environment that holds a live folder", () => {
   test("each path naming a live folder goes as its tree path; anything else as it was", async () => {
     const tp = (p: string) => (p.startsWith(POINT) ? `home/Studio${p.slice(POINT.length).replace(/\\/g, "/")}` : p.startsWith("home\\Studio") ? `home/Studio${p.slice(11).replace(/\\/g, "/")}` : undefined);
     expect(liveFolderInput({ file_path: `${POINT}\\a.txt`, content: "x" }, tp)).toEqual({ file_path: "home/Studio/a.txt", content: "x" });

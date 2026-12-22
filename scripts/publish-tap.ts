@@ -1,5 +1,7 @@
 /**
- * Publishes MOSS's two Homebrew casks to the tap `waifucave/homebrew-moss`, the owner's own step:
+ * An optional way to commit MOSS's two Homebrew casks to the tap `waifucave/homebrew-moss` through the GitHub API. It is held (see below)
+ * and is NOT part of the release-day steps in docs/release-by-hand.md: those write the tap folder with scripts/release/package-manifests.ts
+ * and push it with git. Kept for the day the owner prefers one API commit per file:
  *   - Casks/moss-code.rb   <- <from>/casks/moss-code.rb
  *   - Casks/moss.rb        <- <from>/casks/moss.rb
  * `<from>` is the folder `release/publish.ts --dry-run --render-to <from>` wrote from the release's own checksums

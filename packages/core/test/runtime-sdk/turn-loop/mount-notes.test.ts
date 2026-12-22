@@ -10,6 +10,7 @@ import type { BotSessionContext, EffectiveBot } from "../../../src/bots/service"
 import { botPaths } from "../../../src/bots/paths";
 import type { SessionMounts } from "../../../src/mount/manager";
 import { BotSessionDriver, type BotDriverDeps } from "../../../src/runtime-sdk/turn-loop/driver";
+import { NO_HOOKS, type TurnHooks } from "../../../src/runtime-sdk/turn-loop/hooks";
 
 function driver(mounts: SessionMounts, mountWrites?: BotDriverDeps["mountWrites"], extra: Partial<BotDriverDeps> = {}) {
   const home = realpathSync(mkdtempSync(join(tmpdir(), "mount-notes-")));
@@ -24,7 +25,7 @@ function driver(mounts: SessionMounts, mountWrites?: BotDriverDeps["mountWrites"
   const allow: BotDriverDeps["canUseTool"] = () => async (_n, input) => ({ behavior: "allow", updatedInput: input as Record<string, unknown> });
   const d = new BotSessionDriver(ctx, {
     home, spawn: (() => { throw new Error("no runtime in this test"); }) as never, canUseTool: allow, sandbox: () => ({}), log: () => {}, mounts, ...(mountWrites ? { mountWrites } : {}),
-    tree: { directory: { self: () => "Alpha", list: () => [] } as never, resolve: () => { throw new Error("unused"); }, names: () => ["Alpha", "Studio", "Laptop"] },
+    tree: { directory: { self: () => "Alpha", list: () => [], get: () => undefined } as never, resolve: () => { throw new Error("unused"); }, names: () => ["Alpha", "Studio", "Laptop"] },
     ...extra,
   });
   return { d, ctx };
@@ -122,7 +123,7 @@ test("a Bash command that runs here makes the live folders first; a file tool do
   expect(calls.length).toBe(1);
 });
 
-test("the line for a computer whose folder can't be had is added to the command's result, once", async () => {
+test("the line for an environment whose folder can't be had is added to the command's result, once", async () => {
   const { m } = fakeMounts({ notes: ["The live folder for Laptop could not be made here (the helper exited at once); …"] });
   const { d } = driver(m);
   const h = d.treeHooksForTest();
@@ -143,7 +144,7 @@ test("a result the driver changes (the dropped-roots note) still carries the onc
   expect(text).toContain("The live folder for Laptop could not be made here");
 });
 
-test("the 'that path is on another computer' hint stays quiet for a computer whose live folder the command had", async () => {
+test("the 'that path is on another environment' hint stays quiet for an environment whose live folder the command had", async () => {
   const failed = (id: string) => ({ hook_event_name: "PostToolUse", tool_name: "Bash", tool_use_id: id, tool_input: { command: "cat home/Studio/p/a.txt" }, tool_response: "cat: home/Studio/p/a.txt: No such file or directory\n[exit 1]" });
   const withFolder = driver(fakeMounts({ folders: ["Studio"] }).m).d.treeHooksForTest();
   expect(JSON.stringify(await withFolder.postTool(failed("t1"), "t1", new AbortController().signal))).not.toContain("is on Studio");
@@ -175,7 +176,7 @@ test("write grants: asked before a command that runs here for its very text, let
 });
 
 test("a refusal at or under the scratch folder's held home/ says why, once per session, paired or not; never where it isn't held", async () => {
-  const line = "`home/` in your scratch folder is where other computers' folders appear; only MOSS makes entries there";
+  const line = "`home/` in your scratch folder is where other environments' folders appear; only MOSS makes entries there";
   const failed = (id: string, command: string) => ({ hook_event_name: "PostToolUse", tool_name: "Bash", tool_use_id: id, tool_input: { command }, tool_response: `mkdir: home/x: Operation not permitted\n[exit 1]` });
   const held = driver(fakeMounts({ held: true }).m);
   const h = held.d.treeHooksForTest();
@@ -212,4 +213,101 @@ test("a command run outside the sandbox that names a live folder's path: its res
   await h.preTool(bash("cat home/Studio/proj/a.txt", "t2"), "t2", new AbortController().signal);
   const quiet = await h.postTool({ hook_event_name: "PostToolUse", tool_name: "Bash", tool_use_id: "t2", tool_input: { command: "cat home/Studio/proj/a.txt" }, tool_response: "x\n[exit 0]" }, "t2", new AbortController().signal);
   expect(JSON.stringify(quiet)).not.toContain("outside the sandbox");
+});
+
+// A command that exits nonzero is a failed tool call to the runtime since 0.0.115 (`PostToolUseFailure`, its text still ending
+// `[exit N]`). It gets what a command that exits 0 gets: its write-root notes logged, the dropped roots told the model, the
+// plugins' `tool.after` hooks and the observers. Another tool's failure reaches neither hook nor observer, as before.
+const LEFT_OUT = "[sandbox: left out of this command's writable folders (read-only to it): /h/a (too many protected paths for one command's sandbox), /h/b (not a folder)]";
+const DROPPED = "[sandbox] not writable this run, too large to check for protected paths (budget): /home/u/big";
+const failedCall = (name: string, error: string, id = "t1") => ({ hook_event_name: "PostToolUseFailure", tool_name: name, tool_use_id: id, tool_input: { command: "make" }, error });
+const signalOf = () => new AbortController().signal;
+
+function watching() {
+  const logs: string[] = [];
+  const after: { tool: string; callId: string; result: unknown }[] = [];
+  const observed: { tool: string; response: unknown }[] = [];
+  const hooks: TurnHooks = { ...NO_HOOKS, toolAfter: async (_s, tool, _i, result) => { after.push({ tool: tool.name, callId: tool.callId, result }); return result; } };
+  const { d } = driver(fakeMounts().m, undefined, { log: (l) => logs.push(l), hooks, observe: { toolResult: (_c, tool, response) => observed.push({ tool, response }) } });
+  return { h: d.treeHooksForTest(), logs, after, observed };
+}
+
+test("a failing Bash still logs its left-out roots (too-many-mounts included)", async () => {
+  const { h, logs } = watching();
+  await h.postToolFailure(failedCall("Bash", `make: *** Error 2\n${LEFT_OUT}\n[exit 2]`), "t1", signalOf());
+  expect(logs.filter((l) => l.includes("write roots left out of its sandbox"))).toEqual([
+    "bot driver b_luna: a command ran with write roots left out of its sandbox: /h/a (too-many-mounts), /h/b (not-a-folder)",
+  ]);
+});
+
+test("a failing Bash still tells the model its dropped roots, in the call's added context", async () => {
+  const { h } = watching();
+  const out = await h.postToolFailure(failedCall("Bash", `boom\n${DROPPED}\n[exit 1]`), "t1", signalOf());
+  const hso = (out as { hookSpecificOutput: { hookEventName: string; additionalContext: string } }).hookSpecificOutput;
+  expect(hso.hookEventName).toBe("PostToolUseFailure");
+  expect(hso.additionalContext).toContain("couldn't finish checking /home/u/big");
+  // The same line as a command that exits 0 gets in its result.
+  const ok = await h.postTool({ hook_event_name: "PostToolUse", tool_name: "Bash", tool_use_id: "t2", tool_input: { command: "ls" }, tool_response: `done\n${DROPPED}\n[exit 0]` }, "t2", signalOf());
+  const line = (s: string) => /\[MOSS\] This environment's sandbox[^\n"]*/.exec(s)?.[0];
+  expect(line(hso.additionalContext)).toBeDefined();
+  expect(line(hso.additionalContext)).toBe(line(JSON.stringify(ok)));
+});
+
+test("a failing Bash is seen by the plugins' tool.after and by observe.toolResult, with the text the model reads", async () => {
+  const { h, after, observed } = watching();
+  const text = `make: *** Error 3\n[exit 3]`;
+  expect(await h.postToolFailure(failedCall("Bash", text, "t9"), "t9", signalOf())).toEqual({});
+  expect(after).toEqual([{ tool: "Bash", callId: "t9", result: text }]);
+  expect(observed).toEqual([{ tool: "Bash", response: text }]);
+  // With the dropped-roots line, a hook sees what it sees for a command that exits 0: the text with the line after it.
+  after.length = 0;
+  await h.postToolFailure(failedCall("Bash", `x\n${DROPPED}\n[exit 1]`, "t10"), "t10", signalOf());
+  expect(String(after[0]!.result)).toContain("couldn't finish checking /home/u/big");
+});
+
+test("a hook or an observer that throws never fails a failing Bash's call", async () => {
+  const hooks: TurnHooks = { ...NO_HOOKS, toolAfter: async () => { throw new Error("boom"); } };
+  const { d } = driver(fakeMounts().m, undefined, { hooks, observe: { toolResult: () => { throw new Error("boom"); } } });
+  expect(await d.treeHooksForTest().postToolFailure(failedCall("Bash", "no\n[exit 1]"), "t1", signalOf())).toEqual({});
+});
+
+test("a succeeding Bash is unchanged: the same hook and observer, once, and its result is the runtime's", async () => {
+  const { h, after, observed, logs } = watching();
+  const response = `ok\n${LEFT_OUT}\n[exit 0]`;
+  const out = await h.postTool({ hook_event_name: "PostToolUse", tool_name: "Bash", tool_use_id: "t1", tool_input: { command: "ls" }, tool_response: response }, "t1", signalOf());
+  expect(out).toEqual({});
+  expect(after).toEqual([{ tool: "Bash", callId: "t1", result: response }]);
+  expect(observed).toEqual([{ tool: "Bash", response }]);
+  expect(logs.filter((l) => l.includes("left out of its sandbox"))).toHaveLength(1);
+});
+
+test("another tool's failure reaches neither tool.after nor the observers (as before)", async () => {
+  const { h, after, observed, logs } = watching();
+  await h.postToolFailure(failedCall("Read", `File not found\n${LEFT_OUT}`), "t1", signalOf());
+  expect([after, observed, logs]).toEqual([[], [], []]);
+});
+
+test("a plugin's tool.after replacement of a failing Bash's text goes back as the failure hook's updatedToolOutput; an unchanged text returns none", async () => {
+  const hooks: TurnHooks = { ...NO_HOOKS, toolAfter: async (_s, _t, _i, result) => String(result).replace("secret", "[redacted]") };
+  const { d } = driver(fakeMounts().m, undefined, { hooks });
+  const h = d.treeHooksForTest();
+  const out = await h.postToolFailure(failedCall("Bash", "token=secret\n[exit 2]"), "t1", signalOf());
+  expect(out).toEqual({ hookSpecificOutput: { hookEventName: "PostToolUseFailure", updatedToolOutput: "token=[redacted]\n[exit 2]" } });
+  expect(await h.postToolFailure(failedCall("Bash", "nothing to hide\n[exit 2]"), "t2", signalOf())).toEqual({});
+});
+
+test("a plugin replacement that keeps the dropped-roots line shows it once; one that drops it still gets it in the added context", async () => {
+  const text = `boom\n${DROPPED}\n[exit 1]`;
+  const line = "couldn't finish checking /home/u/big";
+  const run = async (replace: (shown: string) => string) => {
+    const hooks: TurnHooks = { ...NO_HOOKS, toolAfter: async (_s, _t, _i, result) => replace(String(result)) };
+    const out = await driver(fakeMounts().m, undefined, { hooks }).d.treeHooksForTest().postToolFailure(failedCall("Bash", text), "t1", signalOf());
+    return (out as { hookSpecificOutput: { additionalContext?: string; updatedToolOutput?: string } }).hookSpecificOutput;
+  };
+  const keeps = await run((shown) => shown.replace("boom", "BOOM"));
+  expect(keeps.updatedToolOutput).toContain(line);
+  expect(keeps.additionalContext ?? "").not.toContain(line);
+  const drops = await run((shown) => shown.split("\n").filter((l) => !l.includes("MOSS")).join("\n").replace("boom", "BOOM"));
+  expect(drops.updatedToolOutput).not.toContain(line);
+  expect(drops.additionalContext).toContain(line);
 });

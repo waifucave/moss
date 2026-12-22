@@ -96,7 +96,7 @@ export function addProjectMcpServer(servers: Record<string, unknown>, name: stri
   const nameErr = validateMcpServerName(name);
   if (nameErr) throw new Error(nameErr);
   if (Object.hasOwn(servers, name)) {
-    throw new Error(`MCP server "${name}" already exists in this project's .mcp.json — remove it first or edit the file directly`);
+    throw new Error(`MCP server "${name}" already exists in this folder's .mcp.json — remove it first or edit the file directly`);
   }
   return { ...servers, [name]: entry };
 }
@@ -172,7 +172,7 @@ export interface McpScopeTarget { home: string; scope: McpScope; root?: string }
 
 /** A scope that names a project needs its root; `user` does not. */
 function projectRootOf(t: McpScopeTarget): string {
-  if (t.root === undefined || t.root === "") throw new Error(`the "${t.scope}" MCP scope names a project — a working directory is required`);
+  if (t.root === undefined || t.root === "") throw new Error(`the "${t.scope}" MCP scope names a folder — a working directory is required`);
   return t.root;
 }
 
@@ -212,7 +212,7 @@ export function addMcpServerInScope(t: McpScopeTarget, name: string, entry: unkn
   if (read.kind === "malformed") throw new Error(`${projectMcpConfigPath(root)} is not a readable MCP config — it was left untouched`);
   const current = read.kind === "ok" ? read : { raw: {}, servers: {} };
   if (Object.hasOwn(current.servers, name)) {
-    throw new Error(`MCP server "${name}" already exists in this project's .moss/mcp.json — remove it first or edit the file directly`);
+    throw new Error(`MCP server "${name}" already exists in this folder's .moss/mcp.json — remove it first or edit the file directly`);
   }
   writeRawProjectMcpConfig(root, current.raw, { ...current.servers, [name]: entry });
   return parsed.data;
@@ -295,7 +295,7 @@ function rawServersInScope(t: McpScopeTarget): Record<string, unknown> {
 export function renameMcpServerInScope(t: McpScopeTarget, from: string, to: string): { type: "stdio" | "http" | "sse" } {
   const nameErr = validateMcpServerName(to);
   if (nameErr) throw new McpRenameRefusal("mcp_invalid_name", nameErr);
-  const where = t.scope === "project" ? "this project's .moss/mcp.json" : t.scope === "local" ? `local config for ${projectRootOf(t)}` : "user config";
+  const where = t.scope === "project" ? "this folder's .moss/mcp.json" : t.scope === "local" ? `local config for ${projectRootOf(t)}` : "user config";
   const moveIn = (servers: Record<string, unknown>): Record<string, unknown> => {
     if (!Object.hasOwn(servers, from)) throw new McpRenameRefusal("mcp_server_not_found", `no MCP server named "${from}" in ${where}`);
     if (Object.hasOwn(servers, to)) throw new McpRenameRefusal("mcp_server_exists", `MCP server "${to}" already exists in ${where} — pick another name, or remove that one first`);
@@ -546,7 +546,7 @@ export function renameMcpServerCarryingSettings(t: McpScopeTarget, from: string,
   const nameErr = validateMcpServerName(to);
   if (nameErr) throw new McpRenameRefusal("mcp_invalid_name", nameErr);
   const scopeServers = rawServersInScope(t);
-  const where = t.scope === "project" ? "this project's .moss/mcp.json" : t.scope === "local" ? "local config" : "user config";
+  const where = t.scope === "project" ? "this folder's .moss/mcp.json" : t.scope === "local" ? "local config" : "user config";
   if (!Object.hasOwn(scopeServers, from)) throw new McpRenameRefusal("mcp_server_not_found", `no MCP server named "${from}" in ${where}`);
   if (Object.hasOwn(scopeServers, to)) throw new McpRenameRefusal("mcp_server_exists", `MCP server "${to}" already exists in ${where} — pick another name, or remove that one first`);
   if (nameInUse(t.home, to, ctx)) {

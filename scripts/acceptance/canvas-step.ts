@@ -24,7 +24,7 @@ import { sessionMotion } from "../../packages/protocol/src/session-graph";
 import { activeCatalog } from "../../packages/core/src/runtime-sdk/model-plugins/catalog-source";
 import { familyOfModel, lightModelOn } from "../../packages/core/src/runtime-sdk/model-plugins/light-model";
 import { fixtureWith } from "./acp-backend-step";
-import { CHILD_REPORT } from "./fake-anthropic";
+import { CHILD_REPORT, PROJECT_SUMMARY } from "./fake-anthropic";
 
 export const CANVAS_CROSS_SESSION_STEP = "a code session's SendMessage to another code session lands in its conversation as a session_message from the sender (heard as a session_link, and kept in session.links) and its ListSessions names that session and no bot's; its SendMessage to a bot's conversation is refused and delivers nothing";
 
@@ -214,7 +214,7 @@ async function botReach(ctx: ExampleCtx): Promise<string> {
   // K: a session Alpha starts on the fake agent, scripted to list its sessions and message B.
   cfg(reportK, [bridge("ListSessions", {}), bridge("SendMessage", { message: FROM_BOT, to: b }), { say: "K-DONE" }]);
   const before = new Set((await rpc.request<{ sessions: { id: string }[] }>("session.list", { kinds: ["agent"] })).sessions.map((x) => x.id));
-  const input = JSON.stringify({ agent: "alpha:study-buddy", backend: CROSS_ID, root: `home/${computer}/cross-work`, description: "Cross probe", prompt: "Tell the user's session B the report is ready." });
+  const input = JSON.stringify({ agent: "alpha:study-buddy", worker: CROSS_ID, root: `home/${computer}/cross-work`, description: "Cross probe", prompt: "Tell the user's session B the report is ready." });
   await ctx.turn(bot.mainSession, `ACCEPTANCE-CALL Agent ${input}`, 150_000);
   const k = await until("the session Alpha started", 60_000, async () => (await rpc.request<{ sessions: { id: string; bot?: string; parent?: string; startedBy?: { kind: string } }[] }>("session.list", { kinds: ["agent"] })).sessions.find((x) => !before.has(x.id) && x.parent === bot.mainSession));
   if (k.bot !== "alpha" || k.startedBy?.kind !== "bot") fail(`the session Alpha started reads ${JSON.stringify(k).slice(0, 300)}: a bot's session`);
@@ -298,14 +298,16 @@ export const CANVAS_BOT_REACH_STEP = "the canvas · a session a bot started mess
 export const CANVAS_CHILD_STEP = "the canvas · a child session joins its parent: Alpha's Agent starts a session whose view names her conversation as its parent and her as its starter, her view waits on it, and the app hears the spawn's and the report's session_link (no words)";
 export const CANVAS_SUBAGENT_STEP = "the canvas · a subagent row: an agent declaring Claude Code's subagents quirk plays a Task call as Claude Code's adapter sends it, and the session's view lists the row under it, running, then ended";
 export const CANVAS_WAITING_STEP = "the canvas · waiting: a coding session's command in the background is counted on its view; while its turn runs the session reads running (running wins), after it waiting, and once the command ends neither";
+export const CANVAS_PROJECT_STEP = "a coding project starts two members whose reports reach the lead and produce one summary without the person relaying them";
 export const CANVAS_TITLE_STEP = "the canvas · a code session is titled after its first turn: the title's request to the fake provider names the default's family's light model, the turn's the default";
 
 /** The rows of the canvas unit: lane CM's, then lane CG's. */
-export const CANVAS_STEPS: readonly string[] = [CANVAS_CROSS_SESSION_STEP, CANVAS_BOT_REACH_STEP, CANVAS_CHILD_STEP, CANVAS_SUBAGENT_STEP, CANVAS_WAITING_STEP, CANVAS_TITLE_STEP];
+export const CANVAS_STEPS: readonly string[] = [CANVAS_CROSS_SESSION_STEP, CANVAS_BOT_REACH_STEP, CANVAS_CHILD_STEP, CANVAS_SUBAGENT_STEP, CANVAS_WAITING_STEP, CANVAS_TITLE_STEP, CANVAS_PROJECT_STEP];
 
 
 type CgEv = Record<string, unknown> & { type?: string };
 interface View {
+  project?: { id: string; name: string };
   id: string; kind: string; status: string; bot?: string; parent?: string; title?: string; model?: string; updatedAt: number;
   startedBy?: { kind: string; bot?: string; session?: string };
   waiting?: { tasks: number; children: number };
@@ -507,4 +509,32 @@ export async function canvasTitleStep(ctx: ExampleCtx): Promise<string> {
   } finally {
     ears.stop();
   }
+}
+
+/** One user turn. The fake makes both calls, and only the members' reports can prompt the summary. */
+export async function canvasProjectStep(ctx: ExampleCtx): Promise<string> {
+  const computer = await computerOf(ctx);
+  mkdirSync(join(ctx.userHome, "canvas-storefront"), { recursive: true });
+  const { session } = await ctx.rpc.request<{ session: string }>("agent.start", {
+    backend: "moss-code", computer, root: `home/${computer}/canvas-storefront`, projectName: "Storefront",
+  }, 30_000);
+  const calls = [
+    { tool: "ProjectCreate", input: { role: "Design", brief: "STORE-CHECK-LAYOUT" } },
+    { tool: "ProjectCreate", input: { role: "API", brief: "STORE-CHECK-CATALOG" } },
+  ];
+  await ctx.turn(session, `ACCEPTANCE-CALLS ${JSON.stringify(calls)}`, 150_000);
+  const history = () => ctx.history(session);
+  const events = await until("both reports and the lead's summary", 90_000, async () => {
+    const rows = await history();
+    return rows.some((r) => r.type === "assistant_message" && r.text === PROJECT_SUMMARY) ? rows : undefined;
+  }, async () => `lead events: ${(await history()).map((e) => e.type).join(", ")}`);
+  const members = (await ctx.rpc.request<{ sessions: View[] }>("session.list", { kinds: ["coding"] })).sessions
+    .filter((s) => s.id !== session && s.project?.id === session);
+  if (members.length !== 2 || members.map((s) => s.title).sort().join(",") !== "API,Design") fail("expected both named coding sessions");
+  if (events.filter((e) => e.type === "user_message").length !== 1) fail("expected just the original user message");
+  for (const m of members) {
+    if (m.parent || m.startedBy?.kind !== "session" || m.startedBy.session !== session || m.status !== "idle") fail("the member did not finish as an independent coding session");
+    if (events.filter((e) => e.type === "agent_finished" && e.agent === m.id && e.stopReason === "end_turn").length !== 1) fail("expected one report per member");
+  }
+  return "Two lasting members, one report each and the lead's summary after a single request.";
 }

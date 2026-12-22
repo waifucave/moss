@@ -53,7 +53,43 @@
 // rate at about 2/RTT. A full window lowers the bitrate only once its oldest frame, sent after the last lowering, has
 // waited `ackSlowMs`: a window full for one round trip is not a narrow link.) Parse acks with
 // `StreamAckReader` (the sender) and write them with `encodeStreamAck` (the receiver).
-import { randomBytes } from "node:crypto";
+//
+// ### A larger window
+//
+// `maxUnacked` is 2 unless the receiver asks for more: `browser.stream`'s optional `window` (a whole number; the sender
+// uses it from 2 up to `STREAM_WINDOW_MAX`, 8, and answers with what it uses, in the answer's `window` and the link
+// stream's `meta.window`). A link with a long round trip needs it: the frame rate is about window / RTT, so at 100 ms
+// two frames carry 20 fps and six carry 60. A receiver that doesn't send `window` (every older one) gets 2 and a meta
+// without `window`, exactly as before; the window is the stream's own, set when the stream starts, and a second
+// `browser.stream` for a tab and device that already has a stream keeps that stream's window. Acks, the ack timeout and
+// the lowering of the bitrate work as above, the window's size being the only difference.
+//
+// ### Asking for a keyframe
+//
+// A receiver that dropped a frame it couldn't decode (a hardware decoder that errored) sets bit 0 of the ack's flags
+// byte (offset 2; `STREAM_ACK_NEED_KEYFRAME`, 0x01): "I need a keyframe". The ack's timestamp still says which frame it
+// answers (use the newest one it has seen, or 0). The sender then waits for a keyframe, as when the link backs up: it
+// drops the deltas until one comes, and asks the encoder for it, without lowering the bitrate. It answers at most one
+// such request per 500 ms (`keyRequestMinMs`) for a stream, so a receiver that keeps asking is asked for no more than two
+// keyframes a second. The other bits of an ack's flags are 0. A receiver that never sets the bit (every older one) is
+// unchanged, and an older sender reads an ack by its version and kind alone and ignores its flags, so a receiver
+// that sets the bit works against it too, and just isn't answered.
+//
+// ### A relayed link: stills, no video
+//
+// When the link to the viewer's device runs through a relay (`LinkView.path` is `relay`: about 90 KB/s per connection on
+// the free relays), there is no video. Whatever `codecs` and `maxKbps` the receiver asked for, the stream is whole JPEG
+// pictures (a `jpeg` config, then keyframes only), scaled to at most 960 px wide at a low quality, looked at once a second
+// and sent when the page changed since the last one sent, and at least every 5 s (the app is asked for its newest picture
+// when the page draws nothing, and at the end of the second when a changed picture came inside it and was passed over,
+// so a change shows a second late at most). `browser.stream`'s answer carries `relayed: true, mode: "stills"`, and so does the link
+// stream's `meta` (`StreamLinkMeta`); a receiver that doesn't know them draws the pictures like any other jpeg stream. A
+// stream that starts on a direct link and falls back to a relay becomes stills in place: a new config (jpeg), then
+// pictures, on the same link stream (its `meta` stays as opened, the config is what changed). A stills stream never goes
+// back to video by itself; a new `browser.stream` after the link is direct again is video again. Acks, the window and the
+// keyframe request work as above. A receiver that sees `meta.mode === "stills"` (or a jpeg config after a video one) says
+// in its view, exactly: "Connected through a slow relay: video is not available".
+import { createHash, randomBytes } from "node:crypto";
 import type { LinkStream, LinkTransport } from "../contracts/link-transport";
 import { MAX_VIEWPORT_PIXELS, type StreamChunk, type StreamCodec } from "./contract";
 import { BrowserError } from "./policy";
@@ -67,6 +103,10 @@ export const STREAM_MAX_ACK_PAYLOAD = 1024;
 /** The link stream's label: a receiver takes these with `transport.onStream("browser.stream", …)`. */
 export const STREAM_LINK_LABEL = "browser.stream";
 export const STREAM_HEADER_BYTES = 16;
+/** An ack's flags bit 0: the receiver couldn't decode a frame and needs a keyframe (the header's "Asking for a keyframe"). */
+export const STREAM_ACK_NEED_KEYFRAME = 1;
+/** The most frames a receiver may have the sender keep unacknowledged (`browser.stream`'s `window`). */
+export const STREAM_WINDOW_MAX = 8;
 
 /** What the link stream's `meta` carries. */
 export interface StreamLinkMeta {
@@ -78,6 +118,13 @@ export interface StreamLinkMeta {
   computer: string;
   /** The receiver acknowledges each frame (the format above). */
   acks: true;
+  /** The frames in flight the sender allows before it waits for an ack, when the receiver asked for a window; absent
+   *  (the default, 2) otherwise. */
+  window?: number;
+  /** The link to this viewer runs through a relay, so the stream is stills, not video (`mode`). Absent otherwise. */
+  relayed?: true;
+  /** `"stills"`: whole JPEG pictures about once a second, scaled down, sent when the page changed and at least every 5 s. */
+  mode?: "stills";
 }
 
 const KIND = { config: 1, frame: 2, ended: 3, ack: 4 } as const;
@@ -147,11 +194,12 @@ export function decodeStreamFrame(bytes: Uint8Array): StreamChunk {
 }
 
 /** The receiver's ack for the frame stamped `timestamp` (µs): the header with kind 4 and no payload. */
-export function encodeStreamAck(timestamp: number): Uint8Array {
+export function encodeStreamAck(timestamp: number, opts: { needKeyframe?: boolean } = {}): Uint8Array {
   const out = new Uint8Array(STREAM_HEADER_BYTES);
   const view = new DataView(out.buffer);
   view.setUint8(0, STREAM_FRAME_VERSION);
   view.setUint8(1, KIND.ack);
+  view.setUint8(2, opts.needKeyframe === true ? STREAM_ACK_NEED_KEYFRAME : 0);
   view.setBigInt64(4, BigInt(Math.round(timestamp)));
   return out;
 }
@@ -164,6 +212,14 @@ export class StreamAckReader {
   private have = 0;
   /** Payload bytes of the current frame still to skip. */
   private skip = 0;
+  private keyWanted = false;
+
+  /** Whether an ack read since the last call asked for a keyframe (and clears it). */
+  takeKeyRequest(): boolean {
+    const k = this.keyWanted;
+    this.keyWanted = false;
+    return k;
+  }
 
   /** Walks the bytes as they come: no buffer holds more than one header, and nothing is copied per chunk. */
   push(bytes: Uint8Array): number[] {
@@ -184,7 +240,10 @@ export class StreamAckReader {
       const view = new DataView(this.head.buffer);
       const length = view.getUint32(12);
       if (length > STREAM_MAX_ACK_PAYLOAD) throw new Error("a bad ack frame");
-      if (view.getUint8(0) === STREAM_FRAME_VERSION && view.getUint8(1) === KIND.ack) out.push(Number(view.getBigInt64(4)));
+      if (view.getUint8(0) === STREAM_FRAME_VERSION && view.getUint8(1) === KIND.ack) {
+        out.push(Number(view.getBigInt64(4)));
+        if ((view.getUint8(2) & STREAM_ACK_NEED_KEYFRAME) !== 0) this.keyWanted = true;
+      }
       this.skip = length;
       this.have = 0;
     }
@@ -266,6 +325,15 @@ export interface StreamTuning {
   lowWaterFraction: number;
   /** A keyframe asked for that hasn't come in this long is asked for again. */
   keyframeRetryMs: number;
+  /** A receiver's request for a keyframe (an ack's flags bit 0) is answered at most this often per stream. */
+  keyRequestMinMs: number;
+  /** A stills stream (a viewer on a relayed link): a picture is looked at, and sent if the page changed, at most this often… */
+  stillsMinGapMs: number;
+  /** …and one is sent at least this often, changed or not. */
+  stillsRefreshMs: number;
+  /** The app is asked for pictures this wide at most (the headless screencast and the app's JPEG mode scale to it), at the bitrate below. */
+  stillsMaxWidth: number;
+  stillsKbps: number;
   /** Frames sent and not yet acknowledged at most (once the receiver acks at all), and how long without an ack before
    *  the window is let go of. */
   maxUnacked: number;
@@ -285,6 +353,11 @@ export const DEFAULT_STREAM_TUNING: StreamTuning = {
   highWaterMinBytes: 64 * 1024,
   lowWaterFraction: 0.25,
   keyframeRetryMs: 1000,
+  keyRequestMinMs: 500,
+  stillsMinGapMs: 1000,
+  stillsRefreshMs: 5000,
+  stillsMaxWidth: 960,
+  stillsKbps: 120,
   maxUnacked: 2,
   ackTimeoutMs: 5000,
   ackSlowMs: 400,
@@ -343,6 +416,19 @@ interface Viewer {
   offData: () => void;
   /** Frames sent and not yet acknowledged: their timestamps and when they were sent. */
   unacked: { ts: number; at: number }[];
+  /** When this receiver's last request for a keyframe was answered. */
+  keyRequestedAt?: number;
+  /** On a relayed link: pictures only, about one a second, when changed. */
+  stills: boolean;
+  stillCheckedAt: number;
+  /** A picture came inside the gap and was passed over: the app is asked for its newest at the gap's end. */
+  stillPending: boolean;
+  stillSentAt: number;
+  /** When the app was last asked for the picture the refresh is due for: asked once, then it waits for the picture or the next refresh. */
+  stillAskedAt?: number;
+  stillHash?: string;
+  /** How many may be out at once (the tuning's `maxUnacked`, or what this receiver asked for). */
+  window: number;
   /** The receiver has acked at least once: the window applies. */
   acking: boolean;
   acks: StreamAckReader;
@@ -357,6 +443,8 @@ interface AppStream {
   id: string;
   tab: string;
   codecs?: StreamCodec[];
+  /** The encoder runs for stills viewers (scaled pictures); never shared with the others. */
+  stills: boolean;
   viewers: Set<Viewer>;
   config?: Extract<StreamChunk, { kind: "config" }>;
   /** The bitrate last asked of the app. */
@@ -373,38 +461,54 @@ export class TabStreams {
   private readonly newId: () => string;
   private readonly tuning: StreamTuning;
   private readonly offWatch: () => void;
+  private refresher: ReturnType<typeof setInterval> | undefined;
 
   constructor(private readonly opts: TabStreamsOptions) {
     this.now = opts.now ?? Date.now;
     this.newId = opts.newId ?? (() => `bs_${randomBytes(9).toString("base64url")}`);
     this.tuning = { ...DEFAULT_STREAM_TUNING, ...opts.tuning };
-    this.offWatch = opts.transport.watch((view) => { if (!view.up) this.deviceGone(view.peer); });
+    this.offWatch = opts.transport.watch((view) => {
+      if (!view.up) this.deviceGone(view.peer);
+      else if (view.path === "relay") this.relayed(view.peer);
+    });
   }
 
   /** Starts streaming `tab` to `device` (after the caller's checks). A second call for the same pair answers the
    *  same stream. A second device on the same tab shares the tab's encoder when its codecs suit it, at the lower of
    *  the two bitrates, and gets its own keyframe; one that needs another codec gets an encoder of its own. */
-  async start(args: { tab: string; device: string; maxKbps?: number; codecs?: StreamCodec[] }): Promise<{ stream: string }> {
+  async start(args: { tab: string; device: string; maxKbps?: number; codecs?: StreamCodec[]; window?: number }): Promise<{ stream: string; window: number; mode?: "stills" }> {
     const existing = this.find(args.tab, args.device);
-    if (existing !== undefined) return { stream: existing.id };
+    if (existing !== undefined) return { stream: existing.id, window: existing.window, ...(existing.stills ? { mode: "stills" as const } : {}) };
     const app = this.opts.app();
-    if (app === undefined) throw new BrowserError("no_app", "the MOSS app isn't running on this computer, so it can't stream a tab");
-    const codecs = args.codecs !== undefined && args.codecs.length > 0 ? [...new Set(args.codecs)] : undefined;
-    const maxKbps = Math.max(this.tuning.minKbps, Math.round(args.maxKbps ?? this.tuning.defaultKbps));
+    if (app === undefined) throw new BrowserError("no_app", "the MOSS app isn't running on this environment, so it can't stream a tab");
+    let codecs = args.codecs !== undefined && args.codecs.length > 0 ? [...new Set(args.codecs)] : undefined;
+    let maxKbps = Math.max(this.tuning.minKbps, Math.round(args.maxKbps ?? this.tuning.defaultKbps));
     const link = await this.opts.transport.connect(args.device);
     // Another start for the same pair may have finished while this one dialled.
     const raced = this.find(args.tab, args.device);
-    if (raced !== undefined) return { stream: raced.id };
+    if (raced !== undefined) return { stream: raced.id, window: raced.window, ...(raced.stills ? { mode: "stills" as const } : {}) };
+    // A link through a relay carries no video: whatever the viewer asked for, it gets scaled stills at a low rate.
+    const stills = link.view().path === "relay";
+    if (stills) {
+      codecs = ["jpeg"];
+      maxKbps = Math.min(maxKbps, this.tuning.stillsKbps);
+    }
+    if (stills) this.keepRefreshing();
     const id = this.newId();
-    const meta: StreamLinkMeta = { v: STREAM_FRAME_VERSION, stream: id, tab: args.tab, computer: this.opts.computer, acks: true };
+    const window = args.window === undefined ? this.tuning.maxUnacked : windowOf(args.window, this.tuning.maxUnacked);
+    const meta: StreamLinkMeta = {
+      v: STREAM_FRAME_VERSION, stream: id, tab: args.tab, computer: this.opts.computer, acks: true, ...(args.window !== undefined ? { window } : {}),
+      ...(stills ? { relayed: true as const, mode: "stills" as const } : {}),
+    };
     const stream = link.openStream(STREAM_LINK_LABEL, "screenshots", meta);
-    let group = [...this.groups.values()].find((g) => g.tab === args.tab && suits(g, codecs));
+    let group = [...this.groups.values()].find((g) => g.tab === args.tab && g.stills === stills && suits(g, codecs));
     const fresh = group === undefined;
-    group ??= { id: this.newId(), tab: args.tab, ...(codecs !== undefined ? { codecs } : {}), viewers: new Set(), kbps: maxKbps, started: false };
+    group ??= { id: this.newId(), tab: args.tab, ...(codecs !== undefined ? { codecs } : {}), stills, viewers: new Set(), kbps: maxKbps, started: false };
     const now = this.now();
     const viewer: Viewer = {
       id, tab: args.tab, device: args.device, link: stream, group, maxKbps, kbps: maxKbps, ...(codecs !== undefined ? { codecs } : {}),
-      backlog: 0, configSent: false, needKey: true, calmSince: now, done: false, offEnd: () => {}, offData: () => {}, unacked: [], acking: false, acks: new StreamAckReader(), sent: 0, dropped: 0, lowered: 0, raised: 0,
+      stills, stillCheckedAt: -Infinity, stillPending: false, stillSentAt: now,
+      backlog: 0, configSent: false, needKey: true, calmSince: now, done: false, offEnd: () => {}, offData: () => {}, unacked: [], window, acking: false, acks: new StreamAckReader(), sent: 0, dropped: 0, lowered: 0, raised: 0,
     };
     viewer.offData = stream.onData((bytes) => this.onAck(viewer, bytes));
     viewer.offEnd = stream.onEnd((error) => { if (!viewer.done) this.remove(viewer, error === undefined ? "stopped" : "gone", false); });
@@ -413,7 +517,7 @@ export class TabStreams {
     if (fresh) {
       this.groups.set(group.id, group);
       try {
-        await app.command(args.tab, { kind: "stream", stream: group.id, on: true, maxKbps, ...(codecs !== undefined ? { codecs } : {}) });
+        await app.command(args.tab, { kind: "stream", stream: group.id, on: true, maxKbps, ...(codecs !== undefined ? { codecs } : {}), ...(stills ? { maxWidth: this.tuning.stillsMaxWidth } : {}) });
         group.started = true;
         // Every viewer left while the app was starting it.
         if (group.viewers.size === 0 && this.groups.delete(group.id)) app.command(args.tab, { kind: "stream", stream: group.id, on: false }).catch(() => undefined);
@@ -435,7 +539,62 @@ export class TabStreams {
       this.askKey(group, true);
       this.syncKbps(group);
     }
-    return { stream: id };
+    return { stream: id, window, ...(stills ? { mode: "stills" as const } : {}) };
+  }
+
+  /** The link to `device` now runs through a relay: each of its video streams becomes stills, which is a new config
+   *  (jpeg), then pictures, on the same link stream. (A stream already stills stays so; it never goes back to video
+   *  by itself, a new `browser.stream` after the link is direct again does.) */
+  private relayed(device: string): void {
+    for (const v of [...this.viewers.values()]) if (v.device === device && !v.stills && !v.done) void this.switchToStills(v);
+  }
+
+  private async switchToStills(v: Viewer): Promise<void> {
+    const old = v.group;
+    old.viewers.delete(v);
+    if (this.groups.has(old.id) && old.started) {
+      if (old.viewers.size > 0) this.syncKbps(old);
+      else {
+        this.groups.delete(old.id);
+        this.opts.app()?.command(old.tab, { kind: "stream", stream: old.id, on: false }).catch(() => undefined);
+      }
+    }
+    v.stills = true;
+    this.keepRefreshing();
+    v.codecs = ["jpeg"];
+    v.maxKbps = Math.min(v.maxKbps, this.tuning.stillsKbps);
+    v.kbps = Math.min(v.kbps, v.maxKbps);
+    v.configSent = false;
+    v.needKey = true;
+    v.unacked.length = 0;
+    v.stillCheckedAt = -Infinity;
+    v.stillPending = false;
+    v.stillSentAt = this.now();
+    delete v.stillHash;
+    delete v.stillAskedAt;
+    const app = this.opts.app();
+    let group = [...this.groups.values()].find((g) => g.tab === v.tab && g.stills && suits(g, ["jpeg"]));
+    const fresh = group === undefined;
+    group ??= { id: this.newId(), tab: v.tab, codecs: ["jpeg"], stills: true, viewers: new Set(), kbps: v.maxKbps, started: false };
+    group.viewers.add(v);
+    v.group = group;
+    if (!fresh) {
+      if (group.config !== undefined) this.send(v, group.config);
+      this.askKey(group, true);
+      this.syncKbps(group);
+      return;
+    }
+    this.groups.set(group.id, group);
+    try {
+      if (app === undefined) throw new Error("the MOSS app isn't running");
+      await app.command(v.tab, { kind: "stream", stream: group.id, on: true, maxKbps: v.maxKbps, codecs: ["jpeg"], maxWidth: this.tuning.stillsMaxWidth });
+      group.started = true;
+      if (group.viewers.size === 0 && this.groups.delete(group.id)) app.command(v.tab, { kind: "stream", stream: group.id, on: false }).catch(() => undefined);
+    } catch (e) {
+      this.groups.delete(group.id);
+      for (const w of [...group.viewers]) this.finish(w, { kind: "ended", reason: "failed", message: `the app couldn't stream stills: ${e instanceof Error ? e.message : String(e)}` });
+      group.viewers.clear();
+    }
   }
 
   /** Stops `tab`'s stream to `device`: an `ended` frame, the link stream ended, and the app's encoder stopped once no
@@ -493,6 +652,12 @@ export class TabStreams {
     for (const v of [...this.viewers.values()]) if (v.device === device) this.remove(v, "gone", false);
   }
 
+  /** The tab and device of a stream a viewer is watching (by the id `browser.stream` answered), or undefined once it ended. */
+  viewerOf(stream: string): { tab: string; device: string } | undefined {
+    const v = this.viewers.get(stream);
+    return v === undefined || v.done ? undefined : { tab: v.tab, device: v.device };
+  }
+
   list(): StreamInfo[] {
     return [...this.viewers.values()].map((v) => ({
       stream: v.id, tab: v.tab, device: v.device, appStream: v.group.id, ...(v.group.config !== undefined ? { codec: v.group.config.codec } : {}),
@@ -500,8 +665,46 @@ export class TabStreams {
     }));
   }
 
+  /** A stills viewer whose picture hasn't changed gets one anyway every `stillsRefreshMs`: a page that draws nothing
+   *  sends the app nothing, so the app is asked for its newest picture. Called by a timer the sender keeps while any
+   *  stills viewer is there (and by a test). */
+  refreshStills(): void {
+    if (![...this.viewers.values()].some((v) => v.stills)) {
+      if (this.refresher !== undefined) clearInterval(this.refresher);
+      this.refresher = undefined;
+      return;
+    }
+    const now = this.now();
+    const due = new Set<AppStream>();
+    for (const v of this.viewers.values()) {
+      if (!v.stills || v.done || !v.configSent) continue;
+      if (now - v.stillSentAt >= this.tuning.stillsRefreshMs) {
+        // Once, then the picture (or the next refresh) is waited for: not on every tick.
+        if (v.stillAskedAt === undefined || v.stillAskedAt < v.stillSentAt || now - v.stillAskedAt >= this.tuning.stillsRefreshMs) {
+          v.stillAskedAt = now;
+          due.add(v.group);
+        }
+      }
+      // A picture that came inside the gap was passed over: at the gap's end the app is asked for its newest, so a change
+      // is shown a second late at most, not up to the 5 s refresh.
+      else if (v.stillPending && now - v.stillCheckedAt >= this.tuning.stillsMinGapMs) {
+        v.stillPending = false;
+        due.add(v.group);
+      }
+    }
+    for (const g of due) this.askKey(g, true);
+  }
+
+  private keepRefreshing(): void {
+    if (this.refresher !== undefined) return;
+    this.refresher = setInterval(() => this.refreshStills(), 250);
+    (this.refresher as { unref?: () => void }).unref?.();
+  }
+
   /** Every stream stops (the core is shutting down). */
   close(): void {
+    if (this.refresher !== undefined) clearInterval(this.refresher);
+    this.refresher = undefined;
     this.offWatch();
     for (const v of [...this.viewers.values()]) this.remove(v, "stopped", true);
   }
@@ -539,6 +742,15 @@ export class TabStreams {
         v.dropped++;
         continue;
       }
+      let still: string | undefined;
+      if (v.stills) {
+        // A relayed link's viewer: a picture is looked at once a second, and sent if the page changed or 5 s have passed.
+        if (now - v.stillCheckedAt < this.tuning.stillsMinGapMs) { v.dropped++; v.stillPending = true; continue; }
+        v.stillCheckedAt = now;
+        v.stillPending = false;
+        still = createHash("sha1").update(chunk.data).digest("hex");
+        if (still === v.stillHash && now - v.stillSentAt < this.tuning.stillsRefreshMs) { v.dropped++; continue; }
+      }
       const high = this.high(v);
       const low = this.low(v);
       if (v.backlog > low) v.calmSince = now;
@@ -546,11 +758,14 @@ export class TabStreams {
       if (v.needKey && (!chunk.key || v.backlog > low)) {
         // Deltas wait for a keyframe; so does a keyframe while the link is still full (newest only, for video).
         v.dropped++;
+        if (v.stills) v.stillPending = true; // a still passed over here is fetched again at the next gap
         continue;
       }
-      if (v.acking && v.unacked.length >= this.tuning.maxUnacked) {
-        // Two frames are out and unanswered: this one waits for nothing, and the deltas after it wait for a keyframe
-        // (the link's buffers must never hold more than two frames of the picture).
+      if (v.acking && v.unacked.length >= v.window) {
+        // The window's frames (two unless the receiver asked for more) are out and unanswered: this one waits for
+        // nothing, and the deltas after it wait for a keyframe (the link's buffers must never hold more than the
+        // window's frames of the picture).
+        if (v.stills) v.stillPending = true;
         if (now - v.unacked[0]!.at > this.tuning.ackTimeoutMs) {
           v.unacked.length = 0; // acks stopped: let the window go and start again from a keyframe
           v.needKey = true;
@@ -566,6 +781,10 @@ export class TabStreams {
       }
       v.needKey = false;
       this.send(v, chunk);
+      if (still !== undefined) {
+        v.stillHash = still;
+        v.stillSentAt = now;
+      }
       if (v.kbps < v.maxKbps && now - v.calmSince >= this.tuning.raiseAfterMs) {
         v.kbps = Math.min(v.maxKbps, Math.round(v.kbps * this.tuning.raiseFactor));
         v.calmSince = now;
@@ -622,7 +841,18 @@ export class TabStreams {
       if (at >= 0) v.unacked.splice(0, at + 1);
       v.acking = true;
     }
-    if (stamps.length > 0 && !v.done && v.needKey && v.configSent && v.backlog <= this.low(v) && v.unacked.length < this.tuning.maxUnacked) this.askKey(v.group, false);
+    if (!v.done && v.acks.takeKeyRequest()) this.keyRequest(v);
+    if (stamps.length > 0 && !v.done && v.needKey && v.configSent && v.backlog <= this.low(v) && v.unacked.length < v.window) this.askKey(v.group, false);
+  }
+
+  /** The receiver can't decode what it has: deltas wait for a keyframe, which the app is asked for now (the bitrate stays),
+   *  at most once per `keyRequestMinMs` for this receiver. */
+  private keyRequest(v: Viewer): void {
+    const now = this.now();
+    if (v.keyRequestedAt !== undefined && now - v.keyRequestedAt < this.tuning.keyRequestMinMs) return;
+    v.keyRequestedAt = now;
+    v.needKey = true;
+    this.askKey(v.group, true);
   }
 
   /** Asks the app for a keyframe, at most once per `keyframeRetryMs` unless `now` (a viewer joined). */
@@ -686,6 +916,13 @@ export class TabStreams {
     const app = this.opts.app();
     app?.command(group.tab, { kind: "stream", stream: group.id, on: false }).catch(() => undefined);
   }
+}
+
+/** The window a receiver gets for the one it asked for: at least the tuning's own (2), at most `STREAM_WINDOW_MAX`; a
+ *  fraction or a nonsense number is the default. */
+export function windowOf(asked: number, floor: number): number {
+  if (!Number.isFinite(asked)) return floor;
+  return Math.min(STREAM_WINDOW_MAX, Math.max(floor, Math.floor(asked)));
 }
 
 /** A viewer asking for `codecs` can share a running stream: the codec it runs (or would pick) suits it. */

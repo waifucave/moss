@@ -98,7 +98,7 @@ describe("withRealPaths: an allowed file write runs with the path the check judg
     expect((r as unknown as { updatedInput: { file_path: string } }).updatedInput.file_path).toBe(join(other, "t.txt"));
   });
 
-  test("other tools, and a session on another computer, keep their input", () => {
+  test("other tools, and a session on another environment, keep their input", () => {
     expect(withRealPaths("Read", { file_path: "/tmp/a" }, { paths: ["/private/tmp/a"] })).toEqual({ file_path: "/tmp/a" });
     expect(withRealPaths("Write", { file_path: "/tmp/a" }, { paths: ["/private/tmp/a"], pathsUnresolved: true })).toEqual({ file_path: "/tmp/a" });
     expect(withRealPaths("Write", { file_path: "/tmp/a", content: "c" }, { paths: ["/private/tmp/a"] })).toEqual({ file_path: "/private/tmp/a", content: "c" });

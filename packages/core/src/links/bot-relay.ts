@@ -3,6 +3,11 @@
 //
 // * **The user's message** goes as `peer.session.send` (relay.ts), as its device sent it, signature and all; the
 //   computer running the bot checks the signature and decides whether the turn is the user's.
+//   The same door takes the person's message for any other session the receiving computer runs (an agent, a coding session;
+//   a side thread answers as it does the person's own message there, that it takes none): only from a paired, unrevoked
+//   computer of his, with the same checks (rpc.ts `peerSessionMethods`). The sender tries it through the offline window like
+//   any message (outbox.ts `sendUser`: in memory, never written or held, every try the same params) and is told "Not delivered:
+//   <computer> is off" past it; a bot's conversation still goes at once and is kept as a draft.
 // * **Another session's message** (a bot's `SendMessage`, a routine's result, an agent's report) goes as the link's own
 //   `link.session.deliver`. The receiver takes it only from a paired computer, and only as what it says it is (a bot's
 //   or a routine's message is never the user's: lane D's host keeps `originOf`):
@@ -16,27 +21,47 @@
 //   - a bot's message (`botSenderCheck`) names a session of its own: from its main conversation (`b_<bot>`), only the
 //     computer that runs that bot sends it; from another session of the bot (a side thread, which may run elsewhere),
 //     never another bot's main conversation.
+// * **Any session's message to any session** (lead L10): a coding session, an agent or a side thread that runs on another
+//   computer than the sender's copy of it is reached the same way (`from: "session"` too), and so is its stop
+//   (`link.session.stop`). The receiver judges each with its OWN views (`sessionDeliveryCheck`): the session must run
+//   here; the sending session's own copy here must say it runs on the sending computer (a bot's main conversation: the
+//   computer running that bot); and the protocol's one reach rule (`reachRefusal`) must let the sender reach it, with
+//   "a bot messaged it first" read from this computer's own records. A sender whose copy hasn't reached this computer
+//   yet is answered `busy`, so its outbox tries again (links/outbox.ts). An agent this computer runs for another
+//   computer's bot (agents/remote.ts) has no copy here, since that computer keeps its session: this computer's own record of
+//   it (`peerAgents`, made when that computer opened it) vouches for it, to that computer only.
+// * Every delivery carries the sender's id for it (`deliveryId`), the same on each try: the receiver's host takes it once.
 // * Computers are named by their tree name (`DeviceRecord.computer`), as lane D's main computer names them.
-import { DEVICES_METHODS, type RoutineView, type SessionView } from "@waifucave/moss-protocol";
+import { DEVICES_METHODS, LINK_FEATURE_APPROVAL_NOTE, reachRefusal, type RoutineView, type SessionView } from "@waifucave/moss-protocol";
 import { mainSessionIdFor, SESSION_ID_PREFIX } from "../sessions/ids";
 import { ContractError, type Unsubscribe } from "../contracts/common";
 import type { LinkTransport } from "../contracts/link-transport";
 import type { DeliveredInput, Disposition } from "../contracts/session-host";
 import type { FileDeviceRegistry } from "../devices/registry";
 import { type CallFence, fenceOf } from "./peer-call";
-import { relayUserMessage, type RelayParams } from "./relay";
+import { failureOf, mayHaveLanded, notDeliveredOff, OUTBOX_USER_ANSWER_MS, type DeliverySender, type LinkOutbox } from "./outbox";
+import type { RelayParams } from "./relay";
 import { fromPeer } from "../sessions/exchange-depth";
 
 /** The link's own request for another session's message to a session on the receiving computer. */
 export const SESSION_DELIVER = "link.session.deliver";
+/** The link's own request to stop a session that runs on the receiving computer. */
+export const SESSION_STOP = "link.session.stop";
 
-/** What `link.session.deliver` takes (B's #187): a bot's, an agent's, a routine's message, or a task notification. */
-const DELIVERED_FROM = new Set(["bot", "agent", "task-notification", "routine"]);
+/** What `link.session.deliver` takes (B's #187): a bot's, an agent's, another session's, a routine's message, or a task
+ *  notification. */
+const DELIVERED_FROM = new Set(["bot", "agent", "session", "task-notification", "routine", "notice"]);
+
+/** How long one try waits for the receiver's answer before the outbox counts it as not answered (and tries again). */
+const DELIVERY_TIMEOUT_MS = 30_000;
 
 /** D's `BotRelay` (bots/service.ts), structurally. */
 export interface LinkBotRelay {
   sendUser(computer: string, session: string, p: { message: RelayParams["message"]; device: string; sentAt: number }): Promise<{ seq: number }>;
   deliver(computer: string, session: string, input: DeliveredInput): Promise<{ disposition: Disposition; seq: number }>;
+  /** The person's message to a session other than a bot's conversation that runs on `computer` (an agent, a coding session):
+   *  tried through the offline window and then refused "Not delivered: <computer> is off" (outbox.ts `sendUser`); never held. */
+  sendUserToSession?(computer: string, session: string, p: { message: RelayParams["message"]; device: string; sentAt: number }): Promise<{ seq: number }>;
 }
 
 /** The device a computer's tree name names, among the paired computers. */
@@ -45,22 +70,139 @@ export function deviceOfComputer(registry: Pick<FileDeviceRegistry, "list">, com
   return registry.list().find((d) => d.runsCore && d.computer?.toLowerCase() === lower)?.id;
 }
 
-/** `fence`: this computer's lease token (`MainLease.fence()`), stamped on every message it delivers for its bots.
- *  `self`: this computer's tree name, which the receiver checks against the link's peer. */
-export function linkBotRelay(o: { transport: Pick<LinkTransport, "connect">; registry: Pick<FileDeviceRegistry, "list">; self: () => string; fence?: () => CallFence }): LinkBotRelay {
+/** The link's own legs of a delivery and a stop, for the outbox (links/outbox.ts): one try each, the codes as the link
+ *  or the receiver gave them, a computer that isn't paired refused. `self`: this computer's tree name. */
+export function linkDeliverySender(o: { transport: Pick<LinkTransport, "connect">; registry: Pick<FileDeviceRegistry, "list">; self: () => string; timeoutMs?: number }): DeliverySender {
   const device = (computer: string): string => {
     const id = deviceOfComputer(o.registry, computer);
-    if (!id) throw new ContractError("bot_asleep", `${computer} isn't a paired computer`);
+    // Removed from the person's computers (revoked, or gone from the registry): final, never held for it.
+    if (!id) throw new ContractError("refused", `${computer} was removed from your environments`);
+    return id;
+  };
+  const timeoutMs = o.timeoutMs ?? DELIVERY_TIMEOUT_MS;
+  return {
+    async deliver(computer, session, input, x) {
+      const link = await o.transport.connect(device(computer));
+      return link.request<{ disposition: Disposition; seq: number }>(SESSION_DELIVER, { id: session, computer: o.self(), deliveryId: x.deliveryId, input: inputForPeer(wireInput(input), link.view().features), ...(x.fence ? { fence: x.fence } : {}) }, { timeoutMs });
+    },
+    async sendUser(computer, session, p, x) {
+      const id = deviceOfComputer(o.registry, computer);
+      if (!id) throw new ContractError("refused", `Not delivered: ${computer} was removed from your environments`);
+      // The time the try may take counts from here, the dial included: what the dial used is not given to the request again.
+      const began = performance.now();
+      const link = await o.transport.connect(id).catch((err: unknown) => {
+        if (err instanceof ContractError && err.detail?.["revoked"] === true) throw new ContractError("refused", `Not delivered: ${computer} has removed this environment from your environments`);
+        throw err;
+      });
+      const left = x?.timeoutMs === undefined ? timeoutMs : Math.min(timeoutMs, x.timeoutMs - (performance.now() - began));
+      // Nothing was sent: the dial took the whole time, so it can't have landed.
+      if (left < 1) throw new ContractError("computer_offline", `${computer} couldn't be reached in time`);
+      try {
+        // Bounded as every try is: a hung answer is a try that may have landed, and the window then decides.
+        return await link.request<{ seq: number }>(DEVICES_METHODS.peerSessionDeliver.name, relayParams(session, p), { timeoutMs: Math.floor(left) });
+      } catch (err) {
+        // An older MOSS takes this door for a bot's conversation only, and says so.
+        if (err instanceof ContractError && err.code === "refused" && err.message.includes("reaches only a bot's main conversation")) {
+          throw new ContractError("refused", `Not delivered: ${computer}'s MOSS is older and can't take a message for ${session} from another environment; update MOSS on ${computer}, then send it again`);
+        }
+        if (!servesNo(err, DEVICES_METHODS.peerSessionDeliver.name)) throw err;
+        // No door for the person's message there: an older MOSS (it has the delivery door, not this one), or a computer whose doors are down
+        // (starting or stopping: that computer's to come back from). The probe is held to what is left of the try's time, so the answer
+        // still comes inside the send's limit.
+        const spare = x?.timeoutMs === undefined ? timeoutMs : Math.min(timeoutMs, x.timeoutMs - (performance.now() - began));
+        if (spare < 1) throw err;
+        const older = await link.request(SESSION_DELIVER, {}, { timeoutMs: Math.floor(spare) }).then(() => true, (probe: unknown) => failureOf(probe) === "final");
+        if (older) throw new ContractError("refused", `Not delivered: ${computer}'s MOSS is older and can't take a message for ${session} from another environment; update MOSS on ${computer}, then send it again`);
+        throw err;
+      }
+    },
+    async stop(computer, session, reason, x) {
+      const link = await o.transport.connect(device(computer));
+      try {
+        return await link.request<{ stopped: boolean }>(SESSION_STOP, {
+          id: session, computer: o.self(), deliveryId: x.deliveryId, ...(reason === undefined ? {} : { reason: reason.slice(0, 200) }),
+          ...(x.seenSeq === undefined ? {} : { seenSeq: x.seenSeq }), ...(x.fence ? { fence: x.fence } : {}),
+        }, { timeoutMs });
+      } catch (err) {
+        if (!servesNo(err, SESSION_STOP)) throw err;
+        // No stop door there: its doors are down (it is starting or stopping: that computer's to come back from, as the
+        // outbox holds it), or it is an older MOSS, which has the delivery door and not the stop. The delivery door answers a
+        // request that is no message as such ("invalid") and does nothing; an older MOSS's stop is final at once, so it
+        // holds back nothing else for that computer.
+        const older = await link.request(SESSION_DELIVER, {}, { timeoutMs }).then(() => true, (probe: unknown) => failureOf(probe) === "final");
+        if (older) throw new ContractError("refused", `${computer}'s MOSS is older and can't take a stop from another environment; update MOSS on ${computer}, then stop ${session} again`);
+        throw err;
+      }
+    },
+  };
+}
+
+/** The params of one relay of the person's message (the same on every try; checked as `relayUserMessage` checks them). */
+function relayParams(session: string, p: { message: RelayParams["message"]; device: string; sentAt: number }): RelayParams {
+  const parsed = DEVICES_METHODS.peerSessionDeliver.params.safeParse({ id: session, message: p.message, device: p.device, sentAt: p.sentAt });
+  if (!parsed.success) throw new ContractError("invalid", "peer.session.send: bad params");
+  return parsed.data;
+}
+
+/** The receiving transport's own answer that it serves no `method` (links/transport.ts `serve`). */
+function servesNo(err: unknown, method: string): boolean {
+  return err instanceof ContractError && err.code === "not_found" && err.message.includes(`serves no \`${method}\``);
+}
+
+/** The input as the protocol carries it: the delivery id travels beside it, never in it (each kind is strict). */
+function wireInput(input: DeliveredInput): DeliveredInput {
+  const { deliveryId: _id, ...rest } = input as DeliveredInput & { deliveryId?: unknown };
+  return rest as DeliveredInput;
+}
+
+/** `input` as the receiving computer takes it: a notice's `approval` only for one whose hello names
+ *  `LINK_FEATURE_APPROVAL_NOTE` (an older MOSS refuses a field it doesn't know, so it gets the notice without it). */
+export function inputForPeer(input: DeliveredInput, peerFeatures: readonly string[] | undefined): DeliveredInput {
+  if (input.from !== "notice" || input.approval === undefined || peerFeatures?.includes(LINK_FEATURE_APPROVAL_NOTE) === true) return input;
+  const { approval: _a, ...rest } = input;
+  return rest;
+}
+
+/** `fence`: this computer's lease token (`MainLease.fence()`), stamped on every message it delivers for its bots.
+ *  `self`: this computer's tree name, which the receiver checks against the link's peer. */
+export function linkBotRelay(o: { transport: Pick<LinkTransport, "connect">; registry: Pick<FileDeviceRegistry, "list">; self: () => string; fence?: () => CallFence; /** How long the person's message is tried at most (`OUTBOX_USER_ANSWER_MS`); tests shorten it. */ userAnswerMs?: number }): LinkBotRelay {
+  const device = (computer: string): string => {
+    const id = deviceOfComputer(o.registry, computer);
+    if (!id) throw new ContractError("bot_asleep", `${computer} isn't a paired environment`);
     return id;
   };
   const asleep = (computer: string, err: unknown): never => {
     // The computer running the bot can't be reached: the draft is kept (§6.4), and the error says so.
-    if (err instanceof ContractError && (err.code === "offline" || err.code === "computer_offline")) throw new ContractError("bot_asleep", `can't reach ${computer}, the computer running the bot`);
+    if (err instanceof ContractError && (err.code === "offline" || err.code === "computer_offline")) throw new ContractError("bot_asleep", `can't reach ${computer}, the environment running the bot`);
     throw err;
   };
   return {
-    sendUser: (computer, session, p) =>
-      relayUserMessage(o.transport, device(computer), { id: session, message: p.message, device: p.device, sentAt: p.sentAt }).catch((e: unknown) => asleep(computer, e)),
+    async sendUser(computer, session, p) {
+      const peer = device(computer);
+      const params = relayParams(session, p);
+      // The apps give a send 30 s and then keep the draft, so the answer always comes within the limit counted from the send's start (the
+      // dial included), each request given what is left of it: a message that landed late would otherwise be sent again under a new id.
+      const began = performance.now();
+      const limit = o.userAnswerMs ?? OUTBOX_USER_ANSWER_MS;
+      const left = () => Math.floor(limit - (performance.now() - began));
+      const link = await o.transport.connect(peer).catch((err: unknown) => asleep(computer, err));
+      // Nothing was sent: the dial took the whole time.
+      if (left() < 1) return asleep(computer, new ContractError("offline", `${computer} couldn't be reached in time`));
+      try {
+        return await link.request<{ seq: number }>(DEVICES_METHODS.peerSessionDeliver.name, params, { timeoutMs: left() });
+      } catch (e) {
+        // The request went out and its answer didn't come: it may have landed, so never "asleep" (the draft would be sent again).
+        if (mayHaveLanded(e)) throw notDeliveredOff(computer, e, { mayHaveLanded: true });
+        if (!servesNo(e, DEVICES_METHODS.peerSessionDeliver.name)) return asleep(computer, e);
+        // No door for the person's message there: an older MOSS, which has the delivery door and not this one (it answers a
+        // request that is no message as such, "invalid", and does nothing), or a computer whose doors are down (starting or
+        // stopping), which is asleep as far as the person is concerned.
+        if (left() < 1) return asleep(computer, new ContractError("offline", `${computer} serves no message door`));
+        const older = await link.request(SESSION_DELIVER, {}, { timeoutMs: left() }).then(() => true, (probe: unknown) => failureOf(probe) === "final");
+        if (older) throw new ContractError("refused", `Not delivered: ${computer}'s MOSS is older and can't take a message from another environment; update MOSS on ${computer}, then send it again`);
+        return asleep(computer, new ContractError("offline", `${computer} serves no message door`));
+      }
+    },
     async deliver(computer, session, input) {
       try {
         const link = await o.transport.connect(device(computer));
@@ -76,28 +218,119 @@ export function linkBotRelay(o: { transport: Pick<LinkTransport, "connect">; reg
 /** What the receiving side checks of a delivery beyond its shape: where it goes and who it says it's from. Throws. */
 export type DeliveryCheck = (session: string, input: DeliveredInput, peer: { device: string; computer: string }) => void;
 
-/** Lane D's check for the bots' host: only a bot's own sessions here take another computer's message, and a bot's
- *  message only from the computer running that bot. */
-export function botDeliveryCheck(o: {
-  host: { get(id: string): Pick<SessionView, "kind" | "bot"> | undefined };
+/** The receiver's views, as `sessionDeliveryCheck` reads them (lane D's host, its bots, its synced routines). */
+export interface DeliveryViews {
+  host: { get(id: string): Pick<SessionView, "id" | "kind" | "bot" | "computer" | "startedBy" | "parent"> | undefined; botsThatWrote?(id: string): readonly string[] };
   bots: { has(bot: string): boolean; computerFor(bot: string): string | undefined };
   /** The synced routines (the bot side's engine): a routine's message must name one of the target bot's. Without
    *  them, no routine's message is taken. */
   routines?: { get(id: string): Pick<RoutineView, "bot" | "computer"> | undefined };
-}): DeliveryCheck {
+  /** This computer's tree name. */
+  computer: () => string;
+  /** The bots whose sessions here delivered a message to a session on another computer (the outbox's own record,
+   *  `ForwardedWrites`): read, with the host's own record, as "that bot messaged it first" (§9.5). */
+  wroteFrom?: (session: string) => readonly string[];
+  /** The agents this computer runs for other computers' bots (agents/manager.ts `peerHosted`): the device that opened
+   *  each, and the bot it named then. The sending computer keeps such an agent's session, so there is no copy of it here. */
+  peerAgents?: { get(id: string): { device: string; bot?: string } | undefined };
+}
+
+const sameName = (a: string, b: string): boolean => a.toLowerCase() === b.toLowerCase();
+
+/** The receiver's judgement of another computer's delivery, with its own views only:
+ *  * the session runs here: a bot's main conversation of a bot this computer runs now, or any other session whose view
+ *    names this computer (another computer's copy here is refused; the sender's outbox finds the runner);
+ *  * a side thread takes only its own bot's message (`from: "bot"`), and a routine's result goes only to its bot's
+ *    conversation, from the computer running that routine;
+ *  * the sending session (a bot's, an agent's, another session's, an agent's report) runs on the sending computer, as
+ *    this computer's own copy of it says (`busy` while it has none yet, so the sender tries again);
+ *  * the reach rule (`reachRefusal`) lets that session message this one. */
+export function sessionDeliveryCheck(o: DeliveryViews): DeliveryCheck {
   return (session, input, peer) => {
     const view = o.host.get(session);
-    // The same answer for a session that isn't here and one that isn't a bot's: nothing about what else is here.
-    if (view === undefined || (view.kind !== "bot" && view.kind !== "side-thread") || view.bot === undefined || !o.bots.has(view.bot)) {
-      throw new ContractError("refused", `${session} isn't a bot's conversation here`);
+    const here = o.computer();
+    // The same answer for a session that isn't here and one of a bot that isn't: nothing about what else is here.
+    if (view === undefined || ((view.kind === "bot" || view.kind === "side-thread") && (view.bot === undefined || !o.bots.has(view.bot)))) {
+      throw new ContractError("refused", `${session} isn't a session here`);
     }
+    if (view.kind === "bot") {
+      const runner = o.bots.computerFor(view.bot!);
+      // Its runner moved: the sender's outbox tries again, and finds it.
+      if (runner === undefined || !sameName(runner, here)) throw new ContractError("busy", `${view.bot} doesn't run on ${here} now`);
+    } else if (!sameName(view.computer, here)) {
+      throw new ContractError("refused", `${session} runs on ${view.computer}, not ${here}`);
+    }
+    // The engine's own notice (a message the session sent wasn't delivered) has no sender to judge: it goes to the session
+    // that runs here, never as the person's.
+    if (input.from === "notice") return;
     // A side thread takes only its own bot's message (as SendMessage here refuses another bot's side thread).
     if (view.kind === "side-thread" && !(input.from === "bot" && input.bot === view.bot)) {
       throw new ContractError("refused", `${session} is a side thread of ${view.bot}: only ${view.bot}'s own message reaches it`);
     }
-    if (input.from === "bot") botSenderCheck(o.bots, input, peer.computer);
-    if (input.from === "routine") routineSenderCheck(o.routines, input, view.bot, peer.computer);
+    if (input.from === "routine") {
+      if (view.kind !== "bot") throw new ContractError("refused", `a routine's result goes to its bot's conversation, not ${session}`);
+      routineSenderCheck(o.routines, input, view.bot!, peer.computer);
+      return;
+    }
+    const from = senderOf(o, input, peer);
+    if (from === undefined) return;
+    const wrote = new Set([...(o.host.botsThatWrote?.(from.id) ?? []), ...(o.wroteFrom?.(from.id) ?? [])]);
+    const refusal = reachRefusal(from, view, (bot) => wrote.has(bot));
+    if (refusal !== undefined) throw new ContractError("refused", refusal);
   };
+}
+
+/** The agents this computer runs for other computers' bots, as `sessionDeliveryCheck` reads them, from lane K's manager's
+ *  own records (`AgentManager.peerHosted`): the device that opened each, and the bot it named then. */
+export function peerAgentsOf(manager: { peerHosted(id: string): { peer: { device: string }; bot?: string } | undefined }): NonNullable<DeliveryViews["peerAgents"]> {
+  return {
+    get: (id) => {
+      const e = manager.peerHosted(id);
+      return e === undefined ? undefined : { device: e.peer.device, ...(e.bot === undefined ? {} : { bot: e.bot }) };
+    },
+  };
+}
+
+/** The sending session as this computer's own copy of it says, checked to run on the sending computer; or an agent this
+ *  computer runs for the sending computer, as its own record of it says. Throws. */
+function senderOf(o: DeliveryViews, input: DeliveredInput, peer: { device: string; computer: string }): Pick<SessionView, "id" | "kind" | "bot"> | undefined {
+  const computer = peer.computer;
+  let id: string;
+  switch (input.from) {
+    case "bot": {
+      // The bot's own main conversation: the computer running that bot (as before). Its other sessions (a side thread)
+      // never another bot's main conversation, and run where their copy here says.
+      botSenderCheck(o.bots, input, computer);
+      if (input.session === mainSessionIdFor(input.bot)) return { id: input.session, kind: "bot", bot: input.bot };
+      id = input.session;
+      break;
+    }
+    case "session":
+      id = input.session;
+      break;
+    case "agent":
+    case "task-notification":
+      id = input.agent;
+      break;
+    default:
+      return undefined;
+  }
+  const s = o.host.get(id);
+  if (s === undefined) {
+    // An agent this computer runs for another computer's bot: vouched for by this computer's own record of it, made when
+    // the sending computer opened it here, and only to that computer.
+    const placed = input.from === "session" || input.from === "agent" || input.from === "task-notification" ? o.peerAgents?.get(id) : undefined;
+    if (placed !== undefined) {
+      if (placed.device !== peer.device) throw new ContractError("refused", `${id} doesn't run here for ${computer}`);
+      return { id, kind: "agent", ...(placed.bot === undefined ? {} : { bot: placed.bot }) };
+    }
+    throw new ContractError("busy", `${id}'s copy hasn't reached ${o.computer()} yet`);
+  }
+  if (input.from === "bot" && s.bot !== input.bot) throw new ContractError("refused", `${id} isn't ${input.bot}'s`);
+  if ((input.from === "agent" || input.from === "task-notification") && s.kind !== "agent" && s.kind !== "coding") throw new ContractError("refused", `${id} isn't an agent`);
+  const runs = s.kind === "bot" ? (s.bot !== undefined && o.bots.has(s.bot) ? o.bots.computerFor(s.bot) : undefined) : s.computer;
+  if (runs === undefined || !sameName(runs, computer)) throw new ContractError("refused", `${id} doesn't run on ${computer}`);
+  return { id: s.id, kind: s.kind, bot: s.bot };
 }
 
 /** A routine's message names one of the target bot's synced routines, and comes from the computer it runs on. Throws;
@@ -130,28 +363,128 @@ export function botSenderCheck(
   }
 }
 
-/** Takes other computers' session messages for lane D's host (`DurableSessionHost.deliver`), from paired computers only. */
+/** The request's own fields, checked as every link request of a session is: from a paired computer running moss-core,
+ *  naming the link's own peer as its computer, with no earlier lease's fence. Returns the peer's tree name. */
+function peerComputer(registry: Pick<FileDeviceRegistry, "get">, from: string, named: string, raw: unknown, isStale?: (epoch: number, scope?: string) => boolean): string {
+  const d = registry.get(from);
+  if (!d || d.revokedAt !== undefined || !d.runsCore) throw new ContractError("refused", "only a paired environment delivers a session's message");
+  if (d.computer === undefined || d.computer.toLowerCase() !== named.toLowerCase()) {
+    throw new ContractError("refused", "the message names another environment than the one sending it");
+  }
+  // An old main's message is refused, not taken late (H-M2's review).
+  const fence = fenceOf(raw);
+  if (fence && isStale?.(fence.epoch, fence.scope)) throw new ContractError("not_main", "the message comes from a main environment that has since lost the lease", { fence });
+  return d.computer;
+}
+
+/** Takes other computers' session messages for lane D's host (`DurableSessionHost.deliver`), from paired computers only.
+ *  `deliver` gets the sender's delivery id when it sent one, for the host to take the delivery once by it. */
 export function mountSessionDelivery(
   transport: Pick<LinkTransport, "handle">,
   registry: Pick<FileDeviceRegistry, "get">,
-  deliver: (session: string, input: DeliveredInput, from: string) => Promise<{ disposition: Disposition; seq: number }>,
+  deliver: (session: string, input: DeliveredInput, from: string, meta: { deliveryId?: string }) => Promise<{ disposition: Disposition; seq: number }>,
   opts: { isStale?(epoch: number, scope?: string): boolean; check?: DeliveryCheck } = {},
 ): Unsubscribe {
   return transport.handle(SESSION_DELIVER, async (raw, from) => {
-    const d = registry.get(from);
-    if (!d || d.revokedAt !== undefined || !d.runsCore) throw new ContractError("refused", "only a paired computer delivers a session's message");
+    if (!registry.get(from)?.runsCore) throw new ContractError("refused", "only a paired environment delivers a session's message");
     // Never the user's: a user's message comes only through `peer.session.send`, with its device's signature. The
     // input is exactly one of the protocol's kinds (strict: no field it doesn't name).
     const p = DEVICES_METHODS.linkSessionDeliver.params.safeParse(raw);
     if (!p.success || !DELIVERED_FROM.has(p.data.input.from)) throw new ContractError("invalid", "not a session's message");
-    if (d.computer === undefined || d.computer.toLowerCase() !== p.data.computer.toLowerCase()) {
-      throw new ContractError("refused", "the message names another computer than the one sending it");
-    }
-    // An old main's message is refused, not taken late (H-M2's review).
-    const fence = fenceOf(raw);
-    if (fence && opts.isStale?.(fence.epoch, fence.scope)) throw new ContractError("not_main", "the message comes from a main computer that has since lost the lease", { fence });
+    const computer = peerComputer(registry, from, p.data.computer, raw, opts.isStale);
     const input = fromPeer(p.data.input as DeliveredInput);
-    opts.check?.(p.data.id, input, { device: from, computer: d.computer });
-    return deliver(p.data.id, input, from);
+    opts.check?.(p.data.id, input, { device: from, computer });
+    return deliver(p.data.id, input, from, p.data.deliveryId === undefined ? {} : { deliveryId: p.data.deliveryId });
   });
+}
+
+/** What the receiving side checks of a stop: the session runs here, and is never a bot's main conversation; asked on a
+ *  copy that held `seenSeq` records, the person wrote nothing to it since. Throws. */
+export type StopCheck = (session: string, peer: { device: string; computer: string }, o?: { seenSeq?: number }) => void;
+
+/** How many records after the copy's last one a stop's check reads for the person's message. */
+const STOP_SCAN_RECORDS = 5_000;
+
+export function sessionStopCheck(o: Pick<DeliveryViews, "host" | "computer"> & { history?(id: string, opts: { afterSeq?: number; limit?: number }): readonly { type: string; input?: { from?: string } }[] }): StopCheck {
+  return (session, _peer, x) => {
+    const view = o.host.get(session);
+    if (view === undefined || view.kind === "bot") throw new ContractError("refused", `${session} isn't a session here that can be stopped`);
+    if (!sameName(view.computer, o.computer())) throw new ContractError("refused", `${session} runs on ${view.computer}, not ${o.computer()}`);
+    if (x?.seenSeq !== undefined && o.history !== undefined) {
+      const since = o.history(session, { afterSeq: x.seenSeq - 1, limit: STOP_SCAN_RECORDS });
+      if (since.some((r) => r.type === "input" && r.input?.from === "user")) {
+        throw new ContractError("refused", `${session} had the person's own message on ${o.computer()} after the stop was asked, so it goes on`);
+      }
+    }
+  };
+}
+
+/** Takes other computers' stops of the sessions this computer runs (`TaskStop` on a copy there), from paired
+ *  computers only, as `mountSessionDelivery` takes their messages. */
+export function mountSessionStop(
+  transport: Pick<LinkTransport, "handle">,
+  registry: Pick<FileDeviceRegistry, "get">,
+  stop: (session: string, reason: string | undefined, from: string) => Promise<void>,
+  opts: { isStale?(epoch: number, scope?: string): boolean; check: StopCheck },
+): Unsubscribe {
+  return transport.handle(SESSION_STOP, async (raw, from) => {
+    if (!registry.get(from)?.runsCore) throw new ContractError("refused", "only a paired environment stops a session here");
+    const p = DEVICES_METHODS.linkSessionStop.params.safeParse(raw);
+    if (!p.success) throw new ContractError("invalid", "not a session's stop");
+    const computer = peerComputer(registry, from, p.data.computer, raw, opts.isStale);
+    opts.check(p.data.id, { device: from, computer }, p.data.seenSeq === undefined ? {} : { seenSeq: p.data.seenSeq });
+    await stop(p.data.id, p.data.reason, from);
+    return { stopped: true };
+  });
+}
+
+/** The relay over the outbox (links/outbox.ts): another session's message and a stop are tried in it through the
+ *  offline window, and an agent's report or a routine's result is held in it until the computer answers; the user's own
+ *  message goes at once (or is kept as a draft, §6.4). Without an outbox, each goes once. */
+export function outboxRelay(relay: LinkBotRelay, outbox: LinkOutbox | undefined): LinkBotRelay & { stop?: LinkOutbox["stop"]; attach?: LinkOutbox["attach"]; flush?: () => void } {
+  if (outbox === undefined) return relay;
+  return {
+    sendUser: (computer, session, p) => relay.sendUser(computer, session, p),
+    sendUserToSession: (computer, session, p) => outbox.sendUser(computer, session, p),
+    deliver: (computer, session, input) => outbox.deliver(computer, session, input),
+    stop: (computer, session, reason, o) => outbox.stop(computer, session, reason, o),
+    attach: (hooks) => outbox.attach(hooks),
+    flush: () => outbox.flush(),
+  };
+}
+
+/** This computer's doors for the others' deliveries and stops to the sessions it runs, each judged with its own views
+ *  (`sessionDeliveryCheck`, `sessionStopCheck`), the delivery id handed to the host with the input. */
+export function mountSessionDoors(o: {
+  transport: Pick<LinkTransport, "handle">;
+  registry: Pick<FileDeviceRegistry, "get">;
+  host: DeliveryViews["host"] & {
+    deliver(session: string, input: DeliveredInput): Promise<{ disposition: Disposition; seq: number }>;
+    stop(session: string, reason?: string): Promise<void>;
+    history(id: string, opts: { afterSeq?: number; limit?: number }): readonly { type: string; input?: { from?: string } }[];
+  };
+  bots: DeliveryViews["bots"];
+  routines?: DeliveryViews["routines"];
+  computer: () => string;
+  outbox?: Pick<LinkOutbox, "wroteFrom">;
+  peerAgents?: DeliveryViews["peerAgents"];
+  isStale?(epoch: number, scope?: string): boolean;
+}): Unsubscribe {
+  const stale = o.isStale === undefined ? {} : { isStale: o.isStale };
+  // The sender's delivery id goes to the host with the input: a repeat answers the first answer and records nothing.
+  const offDeliver = mountSessionDelivery(o.transport, o.registry, (session, input, _from, meta) => o.host.deliver(session, meta.deliveryId === undefined ? input : { ...input, deliveryId: meta.deliveryId }), {
+    ...stale,
+    check: sessionDeliveryCheck({
+      host: o.host, bots: o.bots, computer: o.computer, ...(o.routines ? { routines: o.routines } : {}),
+      ...(o.outbox ? { wroteFrom: (id: string) => o.outbox!.wroteFrom(id) } : {}),
+      ...(o.peerAgents ? { peerAgents: o.peerAgents } : {}),
+    }),
+  });
+  const offStop = mountSessionStop(o.transport, o.registry, (session, reason) => o.host.stop(session, reason ?? "stopped"), {
+    ...stale, check: sessionStopCheck({ host: o.host, computer: o.computer, history: (id, h) => o.host.history(id, h) }),
+  });
+  return () => {
+    offDeliver();
+    offStop();
+  };
 }

@@ -1,0 +1,29 @@
+use std::sync::Mutex;
+use moss_phone_core::engine::{self, Caller, StartRequest};
+use moss_phone_core::CoreError;
+use serde_json::{json, Value};
+
+#[derive(Default)]
+struct Calls(Mutex<Vec<(&'static str, Value)>>);
+
+impl Caller for Calls {
+    async fn call_json(&self, method: &'static str, params: Value) -> Result<Value, CoreError> {
+        self.0.lock().unwrap().push((method, params));
+        Ok(if method == "agent.start" { json!({"session":"lead"}) } else { json!({"ok":true}) })
+    }
+}
+
+#[tokio::test]
+async fn projects_add_only_the_name_to_a_start_and_finish_by_lead_id() {
+    let calls = Calls::default();
+    let start = StartRequest { backend: "codex".into(), computer: "Studio".into(), root: "home/Studio/store".into(),
+        model: Some("example".into()), effort: None, prompt: None };
+    assert!(engine::start_project(&calls, start.clone(), " ").await.is_err());
+    assert_eq!(engine::start_project(&calls, start.clone(), " Store ").await.unwrap(), "lead");
+    engine::finish_project(&calls, "lead").await.unwrap();
+    engine::start_session(&calls, start).await.unwrap();
+    let normal = json!({"backend":"codex","computer":"Studio","root":"home/Studio/store","model":"example"});
+    let mut project = normal.clone();
+    project["projectName"] = json!("Store");
+    assert_eq!(*calls.0.lock().unwrap(), vec![("agent.start", project), ("agent.finishProject", json!({"session":"lead"})), ("agent.start", normal)]);
+}

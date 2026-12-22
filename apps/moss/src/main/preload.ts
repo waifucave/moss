@@ -3,7 +3,7 @@
 // (`moss-sealed://card/…`) its own channel, and nothing to any other document. There is no generic call: the page can ask
 // only for what the bridge lists, and nothing it can reach answers a card or signs.
 import { contextBridge, ipcRenderer, webUtils } from "electron";
-import type { MossBridge, MossView, Message, PictureFrameView } from "../shared/view";
+import type { MossBridge, MossView, Message, PictureFrameView, ShowWhat } from "../shared/view";
 
 const where = location.protocol;
 
@@ -33,34 +33,61 @@ function listen<T extends unknown[]>(channel: string, fn: (...args: T) => void):
   return () => { ipcRenderer.removeListener(channel, handler); };
 }
 
+if (where === "moss-app:" && location.host === "app" && window.top === window && location.hash === "#menu") {
+  document.addEventListener("DOMContentLoaded", () => {
+    if (process.argv.includes("--moss-solid-panel")) document.documentElement.classList.add("solid-panel");
+    if (process.platform === "linux") document.documentElement.style.opacity = "0";
+  }, { once: true });
+  if (process.platform === "linux") ipcRenderer.on("moss:panel-alpha", (_, alpha: number) => {
+    document.documentElement.style.opacity = String(alpha);
+  });
+}
+
 if (where === "moss-app:" && location.host === "app" && window.top === window) {
   // What is behind the window's page (window-plan.ts): the system's material or nothing. The page goes see-through (its
   // list and bars take the glass) only while `data-translucent` is on the root, so it is set before the first paint and
   // follows main's word after.
   const markMaterial = (material: unknown): void => {
-    const set = (): void => { document.documentElement.toggleAttribute("data-translucent", material === "vibrancy"); };
+    const set = (): void => { document.documentElement.toggleAttribute("data-translucent", material === "vibrancy" || material === "acrylic"); };
     if (document.documentElement !== null) set(); else document.addEventListener("DOMContentLoaded", set, { once: true });
   };
   markMaterial(ipcRenderer.sendSync("moss:material"));
   listen<[string]>("moss:material", markMaterial);
+  const markPaused = (paused: unknown): void => {
+    const on = paused === true;
+    const set = (): void => {
+      const prev = document.documentElement.hasAttribute("data-moss-paused");
+      document.documentElement.toggleAttribute("data-moss-paused", on);
+      if (prev !== on) document.dispatchEvent(new Event("moss:visibilitychange"));
+    };
+    if (document.documentElement !== null) set(); else document.addEventListener("DOMContentLoaded", set, { once: true });
+  };
+  markPaused(ipcRenderer.sendSync("moss:window-paused-now"));
+  listen<[boolean]>("moss:window-paused", markPaused);
   const bridge: MossBridge = {
+    menuDraft: bot => ipcRenderer.invoke("moss:menu-draft", { bot }),
+    menuPreferences: change => ipcRenderer.invoke("moss:menu-preferences", change),
+    menuAction: action => ipcRenderer.send("moss:menu-action", action),
+    guideStep: (step) => ipcRenderer.invoke("moss:guide-step", { step }),
     view: () => ipcRenderer.invoke("moss:view"),
     onView: (fn) => listen<[MossView]>("moss:view", fn),
     showing: (page) => ipcRenderer.send("moss:showing", page),
     pendingShow: () => ipcRenderer.invoke("moss:show-pending"),
-    onShow: (fn) => listen<[{ bot: string }]>("moss:show", fn),
+    onShow: (fn) => listen<[ShowWhat]>("moss:show", fn),
     conversation: (bot, before) => ipcRenderer.invoke("moss:conversation", { bot, ...(before !== undefined ? { before } : {}) }),
     onMessage: (fn) => listen<[string, Message]>("moss:message", fn),
+    onConversationReset: (fn) => listen<[string]>("moss:conversation-reset", fn),
     send: (bot, text, images, files) => ipcRenderer.invoke("moss:send", { bot, text, ...(images !== undefined ? { images } : {}), ...(files !== undefined ? { files } : {}) }),
     pickAttachments: () => ipcRenderer.invoke("moss:pick-attachments"),
     releaseAttachments: (ids) => ipcRenderer.send("moss:release-attachments", { ids }),
     dropAttachments: (dropped) => ipcRenderer.invoke("moss:drop-attachments", { paths: dropped.map((f) => { try { return webUtils.getPathForFile(f); } catch { return ""; } }).filter((p) => p !== "") }),
-    createBot: (name, model) => ipcRenderer.invoke("moss:create-bot", { name, ...(model !== undefined ? { model } : {}) }),
+    createBot: (name, model, face, effort) => ipcRenderer.invoke("moss:create-bot", { name, ...(effort ? { effort } : {}), ...(face ? { face } : {}), ...(model !== undefined ? { model } : {}) }),
     markRead: (bot) => ipcRenderer.send("moss:mark-read", { bot }),
     routines: (bot) => ipcRenderer.invoke("moss:routines", { bot }),
     routineInstructions: (bot, id) => ipcRenderer.invoke("moss:routine-instructions", { bot, id }),
     runRoutine: (id) => ipcRenderer.invoke("moss:run-routine", { id }),
     editRoutine: (bot, id, patch) => ipcRenderer.invoke("moss:edit-routine", { bot, id, patch }),
+    botHome: (bot, path) => ipcRenderer.invoke("moss:bot-home", { bot, path }),
     memory: (bot) => ipcRenderer.invoke("moss:memory", { bot }),
     memoryFile: (bot, path) => ipcRenderer.invoke("moss:memory-file", { bot, path }),
     pictures: (bot) => ipcRenderer.invoke("moss:pictures", { bot }),
@@ -68,6 +95,7 @@ if (where === "moss-app:" && location.host === "app" && window.top === window) {
     closePicture: (id) => ipcRenderer.send("moss:picture-close", { id }),
     onPictureFrame: (fn) => listen<[PictureFrameView]>("moss:picture-frame", fn),
     cardFrame: (cardId) => ipcRenderer.invoke("moss:card-frame", { cardId }),
+    onCardPaint: (fn) => listen<[string]>("moss:card-painted", fn),
     onCardHeight: (fn) => listen<[string, number]>("moss:card-height", fn),
     onCardSaid: (fn) => listen<[string, string]>("moss:card-said", fn),
     talk: (phase) => ipcRenderer.send("moss:talk", { phase }),
@@ -78,6 +106,17 @@ if (where === "moss-app:" && location.host === "app" && window.top === window) {
     botSettings: (bot) => ipcRenderer.invoke("moss:bot-settings", { bot }),
     setBotSetting: (bot, pluginId, key, value) => ipcRenderer.invoke("moss:set-bot-setting", { bot, pluginId, key, value }),
     setLevel: (computer, level) => ipcRenderer.invoke("moss:set-level", { computer, level }),
+    settingsCall: (method, params) => ipcRenderer.invoke("moss:settings-call", { method, params }),
+    setAttachMode: (mode) => ipcRenderer.invoke("moss:set-attach-mode", { mode }),
+    retryEngine: () => ipcRenderer.invoke("moss:retry-engine"),
+    setBotToolType: (bot, value) => ipcRenderer.invoke("moss:set-bot-tool-type", { bot, value }),
+    appearance: () => ipcRenderer.invoke("moss:appearance"),
+    appIcon: () => ipcRenderer.invoke("moss:app-icon"),
+    setAppIcon: (choice) => ipcRenderer.invoke("moss:set-app-icon", { choice }),
+    setAppearance: (theme) => ipcRenderer.invoke("moss:set-appearance", { theme }),
+    notifications: () => ipcRenderer.invoke("moss:notifications"),
+    setNotification: (key, on) => ipcRenderer.invoke("moss:set-notification", { key, on }),
+    submitSecret: (request, value) => ipcRenderer.invoke("moss:secret-submit", { request, value }),
     pairBegin: () => ipcRenderer.invoke("moss:pair-begin"),
     pairJoin: (code) => ipcRenderer.invoke("moss:pair-join", { code }),
     pairCancel: () => ipcRenderer.invoke("moss:pair-cancel"),
@@ -85,6 +124,7 @@ if (where === "moss-app:" && location.host === "app" && window.top === window) {
     setPermission: (server, tool, permission) => ipcRenderer.invoke("moss:set-permission", { server, tool, permission }),
     signIn: (pluginId, index, key) => ipcRenderer.invoke("moss:sign-in", { pluginId, index, ...(key !== undefined ? { key } : {}) }),
     signOut: (pluginId, index) => ipcRenderer.invoke("moss:sign-out", { pluginId, index }),
+    renewHere: (id) => ipcRenderer.invoke("moss:renew-here", { id }),
     accountSignIn: (provider) => ipcRenderer.invoke("moss:account-sign-in", { provider }),
     accountSignOut: () => ipcRenderer.invoke("moss:account-sign-out"),
     botRecord: (id) => ipcRenderer.invoke("moss:bot-record", { id }),
@@ -101,8 +141,27 @@ if (where === "moss-app:" && location.host === "app" && window.top === window) {
     answer: (bot, callId, answers, notes) => ipcRenderer.invoke("moss:answer", { bot, callId, answers, ...(notes !== undefined ? { notes } : {}) }),
     skipQuestion: (bot, callId) => ipcRenderer.invoke("moss:skip-question", { bot, callId }),
     stop: (bot) => ipcRenderer.invoke("moss:stop", { bot }),
+    openCodingSession: id => ipcRenderer.invoke("moss:open-coding-session", { id }),
+    showPlaces: places => ipcRenderer.invoke("moss:show-places", { places }),
+    streetTiles: (z, x, y) => ipcRenderer.invoke("moss:street-tiles", { z, x, y }),
     openLink: (url) => ipcRenderer.invoke("moss:open-link", { url }),
+    openReplyFile: (bot, seq, n, action) => ipcRenderer.invoke("moss:open-reply-file", { bot, seq, n, action }),
     pictureInput: (kind) => ipcRenderer.send("moss:picture-input", { kind }),
+    takeOver: {
+      tab: (pictureId) => ipcRenderer.invoke("moss:take-tab", { pictureId }),
+      onHeld: (fn) => listen<[string, boolean]>("moss:take-held", fn),
+      input: (tab, events) => ipcRenderer.send("moss:take-input", { tab, events }),
+      giveBack: (tab) => ipcRenderer.invoke("moss:take-give-back", { tab }),
+    },
+    remoteScreen: {
+      displays: (computer) => ipcRenderer.invoke("moss:screen-displays", { computer }),
+      watch: (computer, display, preview) => ipcRenderer.invoke("moss:screen-watch", { computer, display, preview }),
+      write: (session, bytes) => ipcRenderer.invoke("moss:screen-write", { session, bytes }),
+      consumed: (session, bytes) => ipcRenderer.send("moss:screen-consumed", { session, bytes }),
+      stop: (session) => ipcRenderer.invoke("moss:screen-stop", { session }),
+      onData: (fn) => listen<[string, Uint8Array]>("moss:screen-data", fn),
+      onEnd: (fn) => listen<[string, string]>("moss:screen-end", fn),
+    },
     models: () => ipcRenderer.invoke("moss:models"),
     setup: () => ipcRenderer.invoke("moss:setup"),
     setupProviders: () => ipcRenderer.invoke("moss:setup-providers"),
@@ -111,6 +170,10 @@ if (where === "moss-app:" && location.host === "app" && window.top === window) {
     skipSetup: () => ipcRenderer.invoke("moss:skip-setup"),
     sandbox: () => ipcRenderer.invoke("moss:sandbox"),
     setUpSandbox: () => ipcRenderer.invoke("moss:sandbox-setup"),
+    screenGrants: () => ipcRenderer.invoke("moss:screen-grants"),
+    askScreenGrants: () => ipcRenderer.invoke("moss:screen-ask"),
+    cliPath: () => ipcRenderer.invoke("moss:cli-path"),
+    setCliPath: (on) => ipcRenderer.invoke("moss:cli-path-set", { on }),
     relay: () => ipcRenderer.invoke("moss:relay"),
     setRelay: (choice) => ipcRenderer.invoke("moss:set-relay", { choice }),
     noticesSeen: (id) => ipcRenderer.invoke("moss:notices-seen", id === undefined ? {} : { id }),
@@ -121,6 +184,15 @@ if (where === "moss-app:" && location.host === "app" && window.top === window) {
   // A sealed frame's page: the token is its own (a single-use channel MOSS's store minted), and its answer goes back
   // through MOSS's main process's own press path (press.ts), signed there with MOSS's answer key.
   const token = new URLSearchParams(location.search).get("token") ?? "";
+  // The frame can finish loading before Chromium paints any of its content.
+  if (typeof PerformanceObserver !== "undefined" && PerformanceObserver.supportedEntryTypes.includes("paint")) {
+    const paint = new PerformanceObserver(entries => {
+      if (!entries.getEntriesByName("first-contentful-paint").length) return;
+      paint.disconnect();
+      ipcRenderer.send("moss:sealed-painted", { token });
+    });
+    paint.observe({ type: "paint", buffered: true });
+  }
   contextBridge.exposeInMainWorld("mossSealed", {
     answer: (option: string, children?: readonly string[], press?: unknown) => ipcRenderer.invoke("moss:sealed-answer", { token, option, children, press }),
     visible: (visible: boolean) => void ipcRenderer.send("moss:sealed-visible", { token, visible }),

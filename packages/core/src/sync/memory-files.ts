@@ -42,7 +42,7 @@ export function memoryPath(rel: unknown): { names: string[]; rel: string; key: s
   for (const n of names) {
     if (n === "" || n === "." || n === "..") return { refused: "not inside the memory folder" };
     // A name no disk of the user's could hold alike (Windows refuses these), or the sync's own temporary files.
-    if (/[<>:"|?*\u0000-\u001f]/.test(n) || /[. ]$/.test(n)) return { refused: "a name not every computer can hold" };
+    if (/[<>:"|?*\u0000-\u001f]/.test(n) || /[. ]$/.test(n)) return { refused: "a name not every environment can hold" };
     if (n.startsWith(TEMP_PREFIX) || JUNK.has(n.toLowerCase())) return { refused: "not memory" };
   }
   return { names, rel: names.join("/"), key: names.map((n) => foldName(n, "linux")).join("/") };

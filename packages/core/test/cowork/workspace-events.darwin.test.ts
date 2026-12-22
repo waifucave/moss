@@ -56,7 +56,7 @@ function fixture(two = false) {
   cleanups.push(() => { store.close(); db.close(); });
   return { home, workspaceId, sourceId, sessions, host, scope, service, pump,
     get records() { return records; }, get store() { return store; }, get hub() { return hub; }, get db() { return db; },
-    reopen(dropIndex = false) { store.close(); db.close(); if (dropIndex) rmSync(join(home, "sessions", "index.db"), { force: true }); db = openRuntimeStateDb(home); store = new SessionStore(home); records = new CoworkRepository(db); hub = new SessionHub(store); },
+    reopen(dropIndex = false) { store.close(); db.close(); if (dropIndex) for (const f of ["index.db", "index.db-wal", "index.db-shm"]) rmSync(join(home, "sessions", f), { force: true }); db = openRuntimeStateDb(home); store = new SessionStore(home); records = new CoworkRepository(db); hub = new SessionHub(store); },
     update(requestId: string) { return service().call({ role: "harness", connectionId: 1 }, "workspace.update", { workspaceId, title: requestId, requestId, expectedRevision: records.get(workspaceId).configRevision }); },
   };
 }

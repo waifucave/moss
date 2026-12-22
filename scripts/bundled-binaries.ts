@@ -9,18 +9,23 @@
 //                           pause can find what the command left running. Built from the installed agent runtime's
 //                           `native/process-holder.c`, so it always matches the runtime that drives it.
 //
-// `scripts/build-daemon.ts` puts both in dist/daemon/<target>/ beside the core; the release build, the Linux
+//   MOSS Screen.app      the screen helper's app (macOS, Apple silicon): the Swift package native/screen/macos's `moss-screen`
+//                           wrapped as an app of its own, which alone holds the two macOS screen grants. A FOLDER, signed as a
+//                           bundle (the release signs it with the Developer ID under `com.waifucave.moss.screen`).
+//
+// `scripts/build-daemon.ts` puts all of them in dist/daemon/<target>/ beside the core; the release build, the Linux
 // packages and the dev daemon take them from there (the dev daemon signs its own copies). `bundledBinaryProblems`
 // is the package gate: a packaged build never ships without them, never with one signed as the core, and never falls
 // back silently (to process-group tracking, for the holder).
 import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { chmodSync, existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
+import { chmodSync, closeSync, copyFileSync, cpSync, existsSync, lstatSync, mkdirSync, openSync, readFileSync, readSync, readdirSync, realpathSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, join } from "node:path";
 import { inflateRawSync } from "node:zlib";
-import { PLUGIN_BUN_FILE as CORE_PLUGIN_BUN_FILE, PLUGIN_BUN_IDENTIFIER, PROCESS_HOLDER_FILE, PROCESS_HOLDER_IDENTIFIER } from "../packages/core/src/bundled-identities";
+import { PLUGIN_BUN_FILE as CORE_PLUGIN_BUN_FILE, PLUGIN_BUN_IDENTIFIER, PROCESS_HOLDER_FILE, PROCESS_HOLDER_IDENTIFIER, SCREEN_APP_FILE, SCREEN_IDENTIFIER } from "../packages/core/src/bundled-identities";
 import type { DaemonTarget } from "./build-daemon";
+import { fetchWithRetry } from "./fetch-retry";
 
 /** The Bun that `moss-plugin-bun` is: the release asset per target and its SHA-256, pinned here (not trusted from
  *  the release's own SHASUMS256.txt). `bundled-binaries.test.ts` holds `version` to `.bun-version`, so a Bun bump
@@ -63,6 +68,189 @@ export function bundledFiles(target: DaemonTarget): string[] {
   return [`${PLUGIN_BUN_FILE}${exe}`, ...(target === "darwin-arm64" ? [HOLDER_FILE] : [])];
 }
 
+/** The folders beside the core a target ships (each a signed app, staged whole). */
+export function bundledFolders(target: DaemonTarget): string[] {
+  return target === "darwin-arm64" ? [SCREEN_APP_FILE] : [];
+}
+
+// ---- the screen helper's app ----
+
+export { SCREEN_APP_FILE, SCREEN_IDENTIFIER };
+/** The helper's executable inside the app (`Contents/MacOS/<this>`): the product's own name. */
+export const SCREEN_EXECUTABLE = "moss-screen";
+/** The Swift package the helper is built from (relative to the repository), and the product in it. */
+export const SCREEN_PACKAGE = "native/screen/macos";
+/** The macOS the app asks for (the package's own floor: `Package.swift`'s `.macOS(.v14)`). */
+export const SCREEN_MIN_MACOS = "14.0";
+/** Whose app it is: a release's (`dist`) or the dev daemon's (`dev`, with its own identifier and display name). */
+export type ScreenKind = "dist" | "dev";
+
+/** The app's bundle identifier and display name for `kind`. */
+export function screenAppNames(kind: ScreenKind): { identifier: string; name: string } {
+  return { identifier: SCREEN_IDENTIFIER[kind], name: kind === "dev" ? "MOSS Screen Dev" : "MOSS Screen" };
+}
+
+/** The app's Info.plist: its identifier and name for `kind`, its executable, the release's version (the VERSION file's), no Dock icon
+ *  (`LSUIElement`), macOS 14. A version that isn't a plain release number is refused, never written into the plist. */
+export function screenInfoPlist(version: string, kind: ScreenKind): string {
+  if (!/^\d+\.\d+\.\d+$/.test(version)) throw new Error(`${JSON.stringify(version)} is not a version (the screen app takes the VERSION file's release number)`);
+  const { identifier, name } = screenAppNames(kind);
+  return `<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>CFBundleIdentifier</key><string>${identifier}</string>
+  <key>CFBundleName</key><string>${name}</string>
+  <key>CFBundleDisplayName</key><string>${name}</string>
+  <key>CFBundleExecutable</key><string>${SCREEN_EXECUTABLE}</string>
+  <key>CFBundlePackageType</key><string>APPL</string>
+  <key>CFBundleInfoDictionaryVersion</key><string>6.0</string>
+  <key>CFBundleShortVersionString</key><string>${version}</string>
+  <key>CFBundleVersion</key><string>${version}</string>
+  <key>LSUIElement</key><true/>
+  <key>LSMinimumSystemVersion</key><string>${SCREEN_MIN_MACOS}</string>
+</dict>
+</plist>
+`;
+}
+
+/** Without these a release build of a Swift binary carries the builder's absolute source paths (the linker's debug map), which the release's
+ *  name scan rejects: no debug info from swiftc, and `-S -x` at the link (`scripts/cowork-native-lib.ts`'s `LAUNCHER_PATH_HYGIENE_FLAGS`, measured there). */
+const PATH_HYGIENE_FLAGS = ["-Xswiftc", "-gnone", "-Xlinker", "-S", "-Xlinker", "-x"] as const;
+
+/** The helper's build: release, Apple silicon only, the package's one product, no builder paths in it (run from the repository root). */
+export function screenBuildArgs(): string[] {
+  return ["swift", "build", "-c", "release", "--arch", "arm64", "--package-path", SCREEN_PACKAGE, "--product", SCREEN_EXECUTABLE, ...PATH_HYGIENE_FLAGS];
+}
+
+/** Where that build put its binaries (`--arch arm64` builds under `.build/arm64-apple-macosx/`, not `.build/release`): the same configuration and architecture. */
+export function screenBinPathArgs(): string[] {
+  return ["swift", "build", "-c", "release", "--arch", "arm64", "--package-path", SCREEN_PACKAGE, "--show-bin-path"];
+}
+
+/** Lays the app out at `app` around the built helper `exe`, replacing whatever was there: `Contents/MacOS/moss-screen` and `Contents/Info.plist`. */
+export function layOutScreenApp(app: string, exe: string, version: string, kind: ScreenKind): void {
+  const plist = screenInfoPlist(version, kind);
+  rmSync(app, { recursive: true, force: true });
+  mkdirSync(join(app, "Contents", "MacOS"), { recursive: true });
+  const inside = join(app, "Contents", "MacOS", SCREEN_EXECUTABLE);
+  copyFileSync(exe, inside);
+  chmodSync(inside, 0o755);
+  writeFileSync(join(app, "Contents", "Info.plist"), plist);
+}
+
+/** The ad hoc signature a build leaves on the app (a release or the dev daemon signs it for real): the whole bundle at once, hardened, under
+ *  the profile's identifier, no entitlements. */
+export function screenAdhocSignArgs(app: string, kind: ScreenKind): string[] {
+  return ["codesign", "--force", "--options", "runtime", "--identifier", SCREEN_IDENTIFIER[kind], "--sign", "-", app];
+}
+
+/** The dev daemon's signature on its app: the dev identity (by its SHA-1), no secure timestamp, the dev identifier, no entitlements. */
+export function screenDevSignArgs(app: string, identityHash: string): string[] {
+  if (!/^[0-9A-F]{40}$/i.test(identityHash)) throw new Error("the dev signature names its identity by its SHA-1 hash");
+  return ["codesign", "--force", "--sign", identityHash, "--options", "runtime", "--timestamp=none", "--identifier", SCREEN_IDENTIFIER.dev, app];
+}
+
+export interface ScreenRun { status: number | null; stdout: string; stderr: string }
+const runCommand = (cmd: string[], cwd: string): ScreenRun => {
+  const r = spawnSync(cmd[0]!, cmd.slice(1), { cwd, encoding: "utf8" });
+  return { status: r.status, stdout: r.stdout ?? "", stderr: r.stderr ?? "" };
+};
+
+/** swift, when it can build: `/usr/bin/swift` is a stub on every Mac (it is on the PATH with no developer tools installed, and running it
+ *  there asks to install them), so the answer is the stub's path only when `xcode-select -p` names an installed toolchain. */
+export function findSwift(o: { which?: (name: string) => string | null; run?: (cmd: string[], cwd: string) => ScreenRun } = {}): string | null {
+  const path = (o.which ?? ((n: string) => Bun.which(n)))("swift");
+  if (path === null) return null;
+  return (o.run ?? runCommand)(["xcode-select", "-p"], process.cwd()).status === 0 ? path : null;
+}
+
+/** Whether `bytes` hold `needle` (a path of the machine that built them, as text). */
+export function holdsPath(bytes: Uint8Array, needle: string): boolean {
+  return needle.length > 0 && Buffer.from(bytes.buffer, bytes.byteOffset, bytes.byteLength).includes(needle);
+}
+
+/**
+ * Builds the helper and wraps it into the app at `out`, signed ad hoc under the profile's identifier. Any earlier app at `out` is removed first
+ * (a stale one is never staged). Swift missing is not an error here: it answers `{ ok: false, reason }` and the caller decides (a dev build goes
+ * on without the app and says so; a release refuses). A build that runs and fails throws. macOS only (the caller checks). `holdsBuilderPath`
+ * says whether the built executable names the checkout or the account's home (the release's name scan would refuse it); the caller prints it.
+ */
+export function buildScreenApp(o: { root: string; out: string; version: string; kind: ScreenKind; swift?: string | null; run?: (cmd: string[], cwd: string) => ScreenRun }): { ok: true; holdsBuilderPath: boolean } | { ok: false; reason: string } {
+  const run = o.run ?? runCommand;
+  rmSync(o.out, { recursive: true, force: true });
+  const swift = o.swift === undefined ? findSwift({ run }) : o.swift;
+  if (swift === null) return { ok: false, reason: "swift isn't installed on this machine" };
+  const built = run(screenBuildArgs(), o.root);
+  if (built.status !== 0) throw new Error(`swift build failed (exit ${built.status ?? "signal"}): ${built.stderr.trim().slice(-600)}`);
+  const where = run(screenBinPathArgs(), o.root);
+  const bin = where.stdout.trim().split("\n").filter(Boolean).at(-1);
+  if (where.status !== 0 || bin === undefined) throw new Error(`swift build --show-bin-path failed (exit ${where.status ?? "signal"}): ${where.stderr.trim().slice(-300)}`);
+  const exe = join(bin, SCREEN_EXECUTABLE);
+  if (!existsSync(exe)) throw new Error(`swift build left no ${SCREEN_EXECUTABLE} at ${bin}`);
+  layOutScreenApp(o.out, exe, o.version, o.kind);
+  const signed = run(screenAdhocSignArgs(o.out, o.kind), o.root);
+  if (signed.status !== 0) throw new Error(`codesign (ad hoc) of ${SCREEN_APP_FILE} failed: ${signed.stderr.trim()}`);
+  const bytes = new Uint8Array(readFileSync(exe));
+  return { ok: true, holdsBuilderPath: [o.root, homedir()].some((p) => holdsPath(bytes, p)) };
+}
+
+/** Copies what a build left in `built` into the stage `staged`: each file the target ships (`bundledFiles`) and each folder (`bundledFolders`, links
+ *  kept as links), skipping what the build folder doesn't hold. Returns the names copied. */
+export function stageBuilt(built: string, staged: string, target: DaemonTarget): string[] {
+  const names: string[] = [];
+  for (const f of bundledFiles(target)) if (existsSync(join(built, f))) { copyFileSync(join(built, f), join(staged, f)); names.push(f); }
+  for (const d of bundledFolders(target)) if (existsSync(join(built, d))) { cpSync(join(built, d), join(staged, d), { recursive: true, verbatimSymlinks: true }); names.push(d); }
+  return names;
+}
+
+/** `chmod 755` on each FILE of a stage (a folder keeps what it was copied with: its own modes are the signed bundle's). */
+export function chmodStaged(dir: string): void {
+  for (const f of readdirSync(dir)) {
+    if (lstatSync(join(dir, f)).isFile()) chmodSync(join(dir, f), 0o755);
+  }
+}
+
+/** The refusal a macOS release makes when its stage has no screen app, or undefined when it has one (or the target ships none). */
+export function requiredScreenProblem(dir: string, target: DaemonTarget): string | undefined {
+  if (!bundledFolders(target).includes(SCREEN_APP_FILE)) return undefined;
+  return existsSync(join(dir, SCREEN_APP_FILE, "Contents", "MacOS", SCREEN_EXECUTABLE))
+    ? undefined
+    : `${SCREEN_APP_FILE} is missing from ${dir} (the screen helper's app: a macOS release is never built without it; build it with scripts/build-daemon.ts on a Mac with swift)`;
+}
+
+/** Whether the file at `path` starts like a Mach-O (thin, either byte order, 32 or 64 bit, or universal). */
+function startsMachO(path: string): boolean {
+  const fd = openSync(path, "r");
+  try {
+    const head = Buffer.alloc(4);
+    if (readSync(fd, head, 0, 4, 0) !== 4) return false;
+    return [0xfeedface, 0xfeedfacf, 0xcefaedfe, 0xcffaedfe, 0xcafebabe, 0xbebafeca, 0xcafebabf, 0xbfbafeca].includes(head.readUInt32BE(0));
+  } finally {
+    closeSync(fd);
+  }
+}
+
+/** What's wrong with the screen app in `dir` for `kind`: not there, an executable that isn't a Mach-O, an Info.plist or a signature that names
+ *  another identifier (never the core's). */
+function screenAppProblems(dir: string, kind: "dist" | "dev", identifierOf: (path: string) => string | undefined): string[] {
+  const app = join(dir, SCREEN_APP_FILE);
+  if (!existsSync(app)) return [requiredScreenProblem(dir, "darwin-arm64")!];
+  const problems: string[] = [];
+  const exeRel = `${SCREEN_APP_FILE}/Contents/MacOS/${SCREEN_EXECUTABLE}`;
+  if (!existsSync(join(dir, exeRel))) problems.push(`${exeRel} is missing`);
+  else if (!startsMachO(join(dir, exeRel))) problems.push(`${exeRel} is not a Mach-O executable`);
+  const plist = (() => { try { return readFileSync(join(app, "Contents", "Info.plist"), "utf8"); } catch { return undefined; } })();
+  const named = plist === undefined ? undefined : /<key>CFBundleIdentifier<\/key>\s*<string>([^<]*)<\/string>/.exec(plist)?.[1];
+  const want = SCREEN_IDENTIFIER[kind];
+  if (named !== want) problems.push(`${SCREEN_APP_FILE}'s Info.plist names ${named ?? "no identifier"}, not ${want}`);
+  const id = identifierOf(app);
+  if (id === undefined) problems.push(`${SCREEN_APP_FILE} is not signed`);
+  else if ((CORE_IDENTIFIERS as readonly string[]).includes(id)) problems.push(`${SCREEN_APP_FILE} is signed as the core (${id}): the Keychain items would trust it`);
+  else if (id !== want) problems.push(`${SCREEN_APP_FILE} is signed as ${id}, not ${want}`);
+  return problems;
+}
+
 /** The holder's source in the installed agent runtime (`@waifucave/clover-agent-runtime/native/process-holder.c`,
  *  SDK 0.0.70 and later), or undefined when this install's runtime has none. */
 export function holderSource(root: string): string | undefined {
@@ -92,16 +280,63 @@ export function buildHolder(root: string, out: string): void {
   if (sign.status !== 0) throw new Error(`codesign (ad hoc) of ${HOLDER_FILE} failed: ${sign.stderr.trim()}`);
 }
 
-function bunCache(): string {
-  if (process.env.MOSS_BUN_CACHE) return process.env.MOSS_BUN_CACHE;
-  if (process.platform === "darwin") return join(homedir(), "Library", "Caches", "moss-bun");
-  if (process.platform === "win32") return join(process.env.LOCALAPPDATA ?? join(homedir(), "AppData", "Local"), "moss-bun");
-  return join(process.env.XDG_CACHE_HOME ?? join(homedir(), ".cache"), "moss-bun");
+function bunCache(env: NodeJS.ProcessEnv = process.env): string {
+  if (env.MOSS_BUN_CACHE) return env.MOSS_BUN_CACHE;
+  const home = env.HOME || homedir();
+  if (process.platform === "darwin") return join(home, "Library", "Caches", "moss-bun");
+  if (process.platform === "win32") return join(env.LOCALAPPDATA ?? join(home, "AppData", "Local"), "moss-bun");
+  return join(env.XDG_CACHE_HOME ?? join(home, ".cache"), "moss-bun");
+}
+
+/** A folder spelled one way: trailing slashes stripped, and its real path when it exists. */
+function plainPath(p: string): string {
+  let q = p;
+  while (q.length > 1 && /[\\/]$/.test(q)) q = q.slice(0, -1);
+  try {
+    return realpathSync(q);
+  } catch {
+    return q;
+  }
+}
+
+/** The account's own home from the passwd entry (the shell's `~name`; os.userInfo() follows $HOME under Bun); undefined
+ *  when it can't be read. */
+function accountHome(): string | undefined {
+  const r = spawnSync("sh", ["-c", 'eval "echo ~$(id -un)"'], { encoding: "utf8", env: { ...process.env, HOME: "/nonexistent" } });
+  const home = r.status === 0 ? r.stdout.trim() : "";
+  return home === "" || home.startsWith("~") ? undefined : plainPath(home);
+}
+
+/**
+ * A download nobody asked for goes ahead only from the account's own HOME into the account's own default cache (as
+ * scripts/pinned-bun): a throwaway HOME, or a MOSS_BUN_CACHE that is empty, mistyped or some other folder, is refused,
+ * naming the existing cache folder. MOSS_BUN_DOWNLOAD=1, a MOSS_BUN_RELEASES or a CI variable says the download is meant.
+ * Not asked on Windows, nor when the passwd home can't be read.
+ */
+function refuseUnmeantDownload(env: NodeJS.ProcessEnv, what: string): void {
+  if (process.platform === "win32" || env.MOSS_BUN_DOWNLOAD === "1" || env.MOSS_BUN_RELEASES || env.CI) return;
+  const real = accountHome();
+  if (real === undefined) return;
+  const home = env.HOME || homedir();
+  const mine = plainPath(home);
+  const suggest = join(real, process.platform === "darwin" ? join("Library", "Caches") : ".cache", "moss-bun");
+  const own = mine === real;
+  const named = env.MOSS_BUN_CACHE;
+  if (!named) {
+    if (own) return;
+    throw new Error(`HOME is a throwaway folder and MOSS_BUN_CACHE is not set, so ${what} is not downloaded: set MOSS_BUN_CACHE to your existing cache folder (${suggest}), or MOSS_BUN_DOWNLOAD=1 to download on purpose`);
+  }
+  if (own) {
+    const standard = process.platform === "darwin" ? join(home, "Library", "Caches", "moss-bun") : join(env.XDG_CACHE_HOME || join(home, ".cache"), "moss-bun");
+    if (plainPath(named) === plainPath(standard)) return;
+  }
+  throw new Error(`MOSS_BUN_CACHE (${named}) does not hold ${what}: set MOSS_BUN_CACHE to your existing cache folder (${suggest}), or MOSS_BUN_DOWNLOAD=1 to download on purpose`);
 }
 
 export type Fetcher = (url: string) => Promise<Uint8Array>;
+// A busy GitHub release host (429, 503) or a dropped connection is asked again, bounded (scripts/fetch-retry.ts): the daemon's build runs in the gate.
 const httpFetch: Fetcher = async (url) => {
-  const r = await fetch(url);
+  const r = await fetchWithRetry(url, {}, { log: (line) => console.error(`plugin Bun: ${line}`) });
   if (!r.ok) throw new Error(`GET ${url}: ${r.status}`);
   return new Uint8Array(await r.arrayBuffer());
 };
@@ -110,7 +345,8 @@ const httpFetch: Fetcher = async (url) => {
  * The pinned Bun release zip for `target`, from the cache or the release: its BYTES, the ones checked against the
  * pinned SHA-256 (read once; never the file again, which a same-user process could swap after the check).
  */
-export async function pluginBunZip(target: DaemonTarget, fetcher: Fetcher = httpFetch, cache: string = bunCache()): Promise<Uint8Array> {
+export async function pluginBunZip(target: DaemonTarget, fetcher: Fetcher = httpFetch, cache?: string, env: NodeJS.ProcessEnv = process.env): Promise<Uint8Array> {
+  cache ??= bunCache(env);
   const { asset, sha256 } = PLUGIN_BUN.assets[target];
   const zip = join(cache, PLUGIN_BUN.version, "zips", `${asset}.zip`);
   const digest = (b: Uint8Array) => createHash("sha256").update(b).digest("hex");
@@ -118,7 +354,8 @@ export async function pluginBunZip(target: DaemonTarget, fetcher: Fetcher = http
     const cached = new Uint8Array(readFileSync(zip));
     if (digest(cached) === sha256) return cached;
   }
-  const base = process.env.MOSS_BUN_RELEASES ?? "https://github.com/oven-sh/bun/releases/download";
+  refuseUnmeantDownload(env, `the plugin Bun ${PLUGIN_BUN.version} zip (${asset}.zip)`);
+  const base = env.MOSS_BUN_RELEASES ?? "https://github.com/oven-sh/bun/releases/download";
   const bytes = await fetcher(`${base}/bun-v${PLUGIN_BUN.version}/${asset}.zip`);
   const got = digest(bytes);
   if (got !== sha256) throw new Error(`${asset}.zip has SHA-256 ${got}, but scripts/bundled-binaries.ts pins ${sha256}: nothing staged`);
@@ -212,7 +449,8 @@ export function signedIdentifier(path: string): string | undefined {
 /**
  * The package gate over a folder that holds the core (resources/daemon/, a staging folder, dist/daemon/<target>/):
  * every bundled binary is there and executable, and on macOS each is signed under its own identifier — `kind`'s, or
- * at least never the core's.
+ * at least never the core's. With a `kind` (a release's or the dev daemon's) the screen helper's app is held to the same: present, a Mach-O
+ * inside, its Info.plist and its signature naming `kind`'s identifier.
  */
 export function bundledBinaryProblems(dir: string, target: DaemonTarget, opts: { kind?: "dist" | "dev"; identifierOf?: (path: string) => string | undefined } = {}): string[] {
   const problems: string[] = [];
@@ -232,5 +470,7 @@ export function bundledBinaryProblems(dir: string, target: DaemonTarget, opts: {
       else if (want !== undefined && id !== want) problems.push(`${file} is signed as ${id}, not ${want}`);
     }
   }
+  // The screen helper's app, for a release or the dev daemon (a plain gate without a kind asks for the files only).
+  if (target === "darwin-arm64" && opts.kind !== undefined) problems.push(...screenAppProblems(dir, opts.kind, identifierOf));
   return problems;
 }

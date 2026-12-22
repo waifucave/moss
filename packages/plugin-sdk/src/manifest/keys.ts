@@ -25,7 +25,7 @@ export const TEXT_EDITING_KEYS: ReadonlySet<string> = new Set(["up", "down", "le
 /** The chords the app answers before any page, as written in a manifest (`mod` = ⌘ on macOS, Ctrl elsewhere). */
 export const APP_CHORDS: readonly { chord: string; what: string; mac?: true }[] = [
   { chord: "mod+q", what: "Quit" },
-  { chord: "mod+w", what: "Close window" },
+  { chord: "mod+w", what: "Close tab, or the window when none is left" },
   { chord: "mod+,", what: "Settings" },
   { chord: "mod+x", what: "Cut" },
   { chord: "mod+c", what: "Copy" },

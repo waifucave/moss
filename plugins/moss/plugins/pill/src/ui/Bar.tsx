@@ -4,7 +4,9 @@
 // One bar for the compact and the typing pill, so the field survives the first keystroke.
 
 import { Fragment, useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactElement, type RefObject } from "react";
+import { FaceCanvas, iconArt, type Mood } from "@waifucave/moss-plugin-sdk/ui";
 import { accessoriesVisible, type CircleRole, type Presentation } from "../model/metrics";
+import type { PillFacePins } from "../model/targets";
 import { t } from "../strings";
 import { Glyph } from "./glyphs";
 
@@ -12,9 +14,13 @@ import { Glyph } from "./glyphs";
 export interface PillTarget {
   id: string;
   name: string;
-  /** An image URL inside the target's plugin; without one the pill draws its initial. */
+  /** Present for bot targets: draws the bot's living face instead of an initial. */
+  bot?: string;
+  face?: PillFacePins;
+  mood?: Mood;
+  /** An image URL inside a plugin target; without one, plugin targets draw an initial. */
   portrait?: string;
-  /** The initial's background. */
+  /** The initial's background for plugin targets. */
   color?: string;
   /** Muted words after the name in the menu: the plugin a `pill.target` entry comes from. */
   detail?: string;
@@ -27,12 +33,24 @@ export function targetLabel(target: PillTarget): string {
   return target.label ?? target.name;
 }
 
+function isBotTarget(target: PillTarget): boolean {
+  return target.bot !== undefined || (target.detail === undefined && !target.id.startsWith("plugin:"));
+}
+
 export interface PortraitProps {
   target: PillTarget;
   size?: number;
+  mood?: Mood;
 }
 
-export function Portrait({ target, size = 24 }: PortraitProps): ReactElement {
+export function Portrait({ target, size = 24, mood }: PortraitProps): ReactElement {
+  if (isBotTarget(target)) {
+    return (
+      <span className="clp-portrait clp-portrait--face" style={{ width: size, height: size }} aria-hidden="true">
+        <FaceCanvas name={target.name} {...(target.face !== undefined ? { face: target.face as never } : {})} mood={mood ?? target.mood ?? "idle"} size={size} surface="page" dark />
+      </span>
+    );
+  }
   const initial = Array.from(target.name.trim())[0]?.toUpperCase() ?? "?";
   return (
     <span className="clp-portrait" style={{ width: size, height: size, ...(target.color && !target.portrait ? { background: target.color } : {}) }} aria-hidden="true">
@@ -129,7 +147,10 @@ export function Bar(props: BarProps): ReactElement {
           onClick={() => props.onMenu?.(menu === "targets" ? null : "targets")}
           style={{ display: "inline-flex", opacity: working ? 0 : 1, transition: "opacity 250ms ease-out" }}
         >
-          <Portrait target={target} />
+          <Portrait
+            target={target}
+            mood={working ? "working" : draft.trim().length > 0 && (target.mood === undefined || target.mood === "idle" || target.mood === "done") ? "listening" : target.mood}
+          />
         </button>
       </span>
       <div className="clp-field" data-hidden={working || covered || undefined} style={working || covered ? { opacity: 0 } : undefined}>
@@ -186,10 +207,12 @@ export function Bar(props: BarProps): ReactElement {
 
 /** The stop on its way: an arc turning, by SVG's own animation (no stylesheet keyframes). */
 function Spinner(): ReactElement {
+  const spinner = iconArt("spinner");
+  const center = spinner.grid / 2;
   return (
-    <svg viewBox="0 0 16 16" width="1em" height="1em" aria-hidden="true" focusable="false" data-glyph="spinner">
-      <path d="M8 2.2a5.8 5.8 0 1 1-5.8 5.8" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round">
-        <animateTransform attributeName="transform" type="rotate" from="0 8 8" to="360 8 8" dur="0.9s" repeatCount="indefinite" />
+    <svg viewBox={spinner.viewBox} width="1em" height="1em" aria-hidden="true" focusable="false" data-glyph="spinner">
+      <path d={spinner.path} fill="none" stroke="currentColor" strokeWidth={spinner.strokeWidth} strokeLinecap="round">
+        <animateTransform attributeName="transform" type="rotate" from={`0 ${center} ${center}`} to={`360 ${center} ${center}`} dur="0.9s" repeatCount="indefinite" />
       </path>
     </svg>
   );

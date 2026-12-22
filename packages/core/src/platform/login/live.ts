@@ -30,6 +30,19 @@ export const bunRunner: Runner = async (argv) => {
   }
 };
 
+/** How long the probe for a Linux user service manager may take before the manager is taken as there (a slow one is not a missing one). */
+export const USER_MANAGER_PROBE_MS = 5_000;
+
+/** Linux: whether `systemctl --user` can reach a user manager. No systemctl at all (a container, Alpine), "System has not been booted with
+ *  systemd" (WSL without systemd) and "Failed to connect to bus" (a login with no user bus) all fail this command at once; a manager that
+ *  does not answer within `timeoutMs` is taken as there, so a slow start never sends the engine down the direct path. */
+export async function hasUserManager(run: Runner, timeoutMs: number = USER_MANAGER_PROBE_MS): Promise<boolean> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const slow = new Promise<boolean>((resolve) => { timer = setTimeout(() => resolve(true), timeoutMs); });
+  try { return await Promise.race([run(["systemctl", "--user", "show-environment"]).then((r) => r.ok), slow]); }
+  finally { clearTimeout(timer); }
+}
+
 /** The launchd domain for user agents: the GUI session's (`gui/<uid>`) when there is one, else
  *  `user/<uid>` (an SSH login with no GUI session). */
 export async function launchdDomain(run: Runner, uid: number = process.getuid?.() ?? 0): Promise<string> {
@@ -149,6 +162,14 @@ export function liveLoginOsDeps(run: Runner = bunRunner, taskXml: TaskXmlWriter 
     async reload(spec) {
       if (spec.os === "linux") await run(["systemctl", "--user", "daemon-reload"]);
     },
+    async unitState(spec) {
+      if (spec.os !== "linux") return undefined;
+      const r = await run(["systemctl", "--user", "is-active", systemdUnitName(spec.profile)]);
+      return r.out.trim().split(/\s+/)[0] || undefined;
+    },
+    async hasUserManager(spec) {
+      return spec.os !== "linux" || hasUserManager(run);
+    },
     async hostDefined(spec) {
       return spec.os === "win32" && (await run([schtasksExe(), "/Query", "/TN", hostTaskName(spec.profile)])).ok;
     },
@@ -165,4 +186,11 @@ export async function stopThroughOs(spec: LoginSpec, run: Runner): Promise<boole
   }
   if (spec.os === "linux") return (await run(["systemctl", "--user", "stop", systemdUnitName(spec.profile)])).ok;
   return (await run([schtasksExe(), "/End", "/TN", schtasksTaskName(spec.profile)])).ok;
+}
+
+/** Windows: end the host's task (`schtasks /End`), so a host the engine started through it leaves with the engine (`autostart stop`, before
+ *  an uninstall or an upgrade replaces the files it runs from). Elsewhere nothing: true. */
+export async function endHostTask(spec: LoginSpec, run: Runner): Promise<boolean> {
+  if (spec.os !== "win32") return true;
+  return (await run([schtasksExe(), "/End", "/TN", hostTaskName(spec.profile)])).ok;
 }

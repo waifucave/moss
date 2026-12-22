@@ -104,6 +104,6 @@ export function leftBehindLines(l: LeftBehind): string[] {
   if (signIns.length > 0) lines.push(`Sign in again or enter your keys again for: ${signIns.join("; ")}. They stay in ${OLD}'s protected storage, which MOSS doesn't open.`);
   if (l.webhooks > 0) lines.push(`${l.webhooks === 1 ? "One routine's webhook has" : `${l.webhooks} routines' webhooks have`} a new key: give the new address to whatever calls it.`);
   if (l.devices.length > 0) lines.push(`Pair these devices again: ${l.devices.map((d) => `${d.name} (${d.kind})`).join(", ")}.`);
-  if (lines.length > 0) lines.push(`This computer's answer key is new too: a phone that answered cards for ${OLD} pairs again.`);
+  if (lines.length > 0) lines.push(`This environment's answer key is new too: a phone that answered cards for ${OLD} pairs again.`);
   return lines;
 }

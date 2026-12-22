@@ -6,6 +6,7 @@
 //
 // Every control calls the bridge straight from the person's click or Enter (main takes a change only right after a press).
 // Nothing here is specific to one plugin.
+import { UltraThinMaterial } from "@waifucave/moss-plugin-sdk/ui";
 import { useEffect, useState, type KeyboardEvent } from "react";
 import { bridge } from "../bridge";
 import type { PluginRow, ToolRow } from "../../shared/view";
@@ -23,7 +24,7 @@ export const PERMISSION: readonly { value: ToolRow["permission"]; label: string 
 ];
 
 /** What MOSS shows of a plugin, said once for the page (MOSS can't tell a plugin's parts apart without its manifest). */
-export const WHAT_MOSS_SHOWS = "In MOSS, a plugin's tools, models and voices work right away. Parts that draw on your screen run in the background, with no window. Parts that need a window wait for MOSS Code.";
+export const WHAT_MOSS_SHOWS = "Plugins add tools, models and voices to your bots. Some plugins also add windows or panels: those open in MOSS Code.";
 
 export function PluginsPage(props: { strip?: React.ReactNode }) {
   const [plugins, setPlugins] = useState<PluginRow[] | "waiting" | undefined>(undefined);
@@ -31,7 +32,7 @@ export function PluginsPage(props: { strip?: React.ReactNode }) {
   const [note, setNote] = useState<{ ok: boolean; text: string } | undefined>(undefined);
   const load = (): void => { void bridge().plugins().then((p) => setPlugins("waiting" in p ? "waiting" : p)); };
   useEffect(load, []);
-  const add = async (from: { link: string } | { file: true }): Promise<void> => {
+  const add = async (from: { link: string } | { file: true } | { folder: true }): Promise<void> => {
     const r = await bridge().addPlugin(from);
     setNote(r.ok ? { ok: true, text: "Look for its card. Nothing runs until you OK it." } : { ok: false, text: r.why });
     if (r.ok) { setLink(""); load(); }
@@ -47,9 +48,9 @@ export function PluginsPage(props: { strip?: React.ReactNode }) {
   };
   return (
     <main className="page" data-col="conversation" data-page="plugins" aria-label="Plugins">
-      <header className="page__head"><h1>Plugins</h1></header>
+      <UltraThinMaterial as="header" surface="bar" className="page__head"><h1>Plugins</h1></UltraThinMaterial>
       {props.strip}
-      <div className="page__body ma2-body">
+      <div className="ma2-scroll"><div className="page__body ma2-body">
         <p className="ma2-lede" data-what-moss-shows>{WHAT_MOSS_SHOWS}</p>
         <section className="add">
           <h2>Add a plugin</h2>
@@ -57,13 +58,16 @@ export function PluginsPage(props: { strip?: React.ReactNode }) {
           <div className="add__row">
             <input type="url" placeholder="A link (https://… or npm:name)" value={link} onChange={(e) => setLink(e.target.value)} onKeyDown={onLinkKey} aria-label="A plugin's link" spellCheck={false} />
             <button type="button" className="text-button text-button--solid" disabled={link.trim() === ""} onClick={() => void add({ link: link.trim() })}>Add</button>
+            <button type="button" className="text-button" onClick={() => void add({ folder: true })}>From a folder…</button>
             <button type="button" className="text-button" onClick={() => void add({ file: true })}>From a file…</button>
           </div>
           {note !== undefined ? <p className={`add__note${note.ok ? "" : " ma2-why"}`} role="status">{note.text}</p> : null}
         </section>
         <section className="ma2-legend" aria-label="What the two settings mean">
-          <p><strong>Bots get it</strong> decides whether bots see a tool at all: <em>Off</em> hides it, <em>On demand</em> lets them look it up when they need it, <em>Always on</em> puts it in every turn. The plugin's own choice is marked <span className="ma2-default-mark">default</span>.</p>
-          <p><strong>When a bot uses it</strong> decides what happens then: <em>Always allow</em> runs it, <em>Ask</em> follows your approval level, <em>Always block</em> refuses every use while the tool stays in sight.</p>
+          <p><strong>Bots get it</strong> decides whether bots see a tool at all: <em>Off</em> hides a tool and refuses calls to it, <em>On demand</em> lets bots look it up when they need it, <em>Always on</em> gives it to them from the start. The plugin's own choice is marked <span className="ma2-default-mark">default</span>.</p>
+          <p><strong>When a bot uses it</strong> decides what happens then: <em>Always allow</em> runs a tool without asking, <em>Ask</em> follows your environment's level, <em>Always block</em> refuses every use, and the bot is told. This holds for every bot on this environment.</p>
+          <p>A tool that only reads may run without a card at Ask.</p>
+          <p>An always-allowed tool also runs in routines, and after its plugin is updated or edited.</p>
         </section>
         {plugins === "waiting" ? <p className="muted">Waiting for the engine's plugins.</p> : null}
         {Array.isArray(plugins) && plugins.length === 0 ? <p className="muted">No plugins yet.</p> : null}
@@ -89,7 +93,7 @@ export function PluginsPage(props: { strip?: React.ReactNode }) {
             )}
           </section>
         )) : null}
-      </div>
+      </div></div>
     </main>
   );
 }

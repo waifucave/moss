@@ -5,9 +5,8 @@
 // accessible name. It paints no background of its own: the window frame puts the sidebar's material
 // (or its solid colour) behind it.
 import { useEffect, useId, useLayoutEffect, useRef, type ReactNode } from "react";
-import { useKept } from "@waifucave/moss-plugin-sdk/ui";
+import { HelpMark, SessionShard, sessionShardState, useKept } from "@waifucave/moss-plugin-sdk/ui";
 import {
-  MossMark,
   IconArchive,
   IconArrow,
   IconBranch,
@@ -15,7 +14,7 @@ import {
   IconChevronDown,
   IconChevronRight,
   IconClose,
-  IconFolder,
+  IconOwnWindow,
   IconGear,
   IconGlobe,
   IconGrid,
@@ -34,7 +33,7 @@ import { S } from "./strings";
 import { needsYouCount } from "./types";
 import type { AgentStatus, SidebarApp, SidebarProject, SidebarProps, SidebarRoute, SidebarSession } from "./types";
 
-const FINISHED: ReadonlySet<AgentStatus | "idle"> = new Set(["completed", "failed", "stopped"]);
+const FINISHED: ReadonlySet<AgentStatus | "idle"> = new Set(["completed", "failed", "stopped", "stalled", "crashed", "sign-in"]);
 
 export function sameRoute(a: SidebarRoute, b: SidebarRoute): boolean {
   if (a.kind !== b.kind) return false;
@@ -62,21 +61,67 @@ function Count({ count, label }: { count: number | undefined; label: (n: number)
 }
 
 
+/** A name that fades out at its end when it does not fit (docs/brand.md, "the fade"; never an "…"): measured, so one that fits never fades.
+ *  The fade's length is the window's `--cl-fade`. */
+function Fade({ className, children }: { className: string; children: ReactNode }) {
+  const ref = useRef<HTMLSpanElement>(null);
+  useLayoutEffect(() => {
+    const e = ref.current;
+    if (e === null) return;
+    const measure = () => {
+      if (e.scrollWidth > e.clientWidth + 0.5) e.setAttribute("data-cut", "");
+      else e.removeAttribute("data-cut");
+    };
+    measure();
+    if (typeof ResizeObserver !== "function") return;
+    const ro = new ResizeObserver(measure);
+    ro.observe(e);
+    return () => ro.disconnect();
+  }, [children]);
+  return <span className={className} ref={ref}>{children}</span>;
+}
+
 function SessionRow({ session, props }: { session: SidebarSession; props: SidebarProps }) {
   const target: SidebarRoute = { kind: "agent", agentId: session.id };
   const selected = sameRoute(props.route, target);
   const finished = FINISHED.has(session.status);
+  const derived = sessionShardState({ status: session.status, needsYou: session.needsYou });
+  const mood = session.mood ?? derived.mood;
+  const attention = derived.attention;
+  const backend = session.look ?? { id: session.backend ?? "agent", name: session.backend ?? "Agent" };
+  const statusLabel = [backend.name, session.computer, attention ? S.agentStatus[attention] : mood].filter(Boolean).join(", ");
+  // In a window of its own: a small mark, and a click brings that window forward (the shell's navigate does it).
+  const own = props.windows?.includes(session.id) === true;
   return (
-    <li className="cl-sidebar__agent" data-status={session.status}>
+    <li className="cl-sidebar__agent" data-status={session.status} data-own-window={own || undefined}>
       <button
         type="button"
         className="cl-sidebar__row cl-sidebar__row--nested"
         aria-current={selected ? "page" : undefined}
         data-session={session.id}
         title={session.title}
-        onClick={() => props.onNavigate(target)}
+        onClick={(e) => {
+          // A shift-click opens the session in a window of its own.
+          if (e.shiftKey && props.onOpenWindow !== undefined && !own) { e.preventDefault(); props.onOpenWindow(session.id); return; }
+          props.onNavigate(target);
+        }}
+        onContextMenu={props.onSessionMenu === undefined ? undefined : (e) => { e.preventDefault(); props.onSessionMenu?.(session.id, { x: e.clientX, y: e.clientY }); }}
       >
-        <span className="cl-sidebar__title">{session.title}</span>
+        {/* A row is the session's name (the owner, 12-20): no shard and no agent icon. Its state is one small dot, drawn
+            only while it works or waits on the person; resting on the row a moment opens a second line with the
+            agent and the environment. */}
+        <span className="cl-sidebar__names">
+          <Fade className="cl-sidebar__title">{session.title}</Fade>
+          {session.backend && <small className="cl-sidebar__where">
+            <Fade className="cl-sidebar__title">{[backend.name, session.computer].filter(Boolean).join(" · ")}</Fade>
+          </small>}
+        </span>
+        <span className="cl-sidebar__state" role="img" aria-label={statusLabel} title={statusLabel} data-mood={mood} data-status={attention} />
+        {own && (
+          <span className="cl-sidebar__own-window" role="img" aria-label={S.inOwnWindow} title={S.inOwnWindow}>
+            <IconOwnWindow />
+          </span>
+        )}
         {session.branch && (
           <span className="cl-sidebar__branch" aria-label={S.branch(session.branch, session.changes)} title={S.branch(session.branch, session.changes)}>
             <IconBranch />
@@ -84,16 +129,13 @@ function SessionRow({ session, props }: { session: SidebarSession; props: Sideba
           </span>
         )}
         <Count count={needsYouCount(session.needsYou)} label={S.needsYou} />
-        {session.status !== "idle" && session.status !== "completed" && session.status !== "stopped" && (
-          <span className="cl-sidebar__dot" data-status={session.status} role="img" aria-label={S.agentStatus[session.status]} title={S.agentStatus[session.status]} />
-        )}
       </button>
       {props.onDeleteSession && (
         <button type="button" className="cl-sidebar__close" data-delete-session={session.id} aria-label={S.deleteSession} title={S.deleteSession} onClick={() => props.onDeleteSession?.(session.id)}>
           <IconClose />
         </button>
       )}
-      {finished && props.onCloseAgent && (
+      {finished && props.onCloseAgent && (props.canCloseAgent?.(session.id) ?? true) && (
         <button type="button" className="cl-sidebar__close" aria-label={S.close(session.title)} title={S.close(session.title)} onClick={() => props.onCloseAgent?.(session.id)}>
           <IconClose />
         </button>
@@ -117,21 +159,32 @@ function ProjectGroup({ project, folded, onFold, props }: { project: SidebarProj
           title={project.path}
           onClick={onFold}
         >
-          <span className="cl-sidebar__project-name">{project.name}</span>
+          <Fade className="cl-sidebar__project-name">{project.name}</Fade>
           {folded ? <IconChevronRight /> : <IconChevronDown />}
         </button>
-        {props.onNewSession && (
+        {props.onNewSession && project.lead === undefined && project.id !== "moss:pinned" && (
           <button type="button" className="cl-sidebar__icon-button" aria-label={S.newSessionIn(project.name)} title={S.newSessionIn(project.name)} onClick={() => props.onNewSession?.(project.id)}>
             <IconPlusSmall />
           </button>
         )}
       </div>
       {!folded &&
-        (project.sessions.length > 0 ? (
+        (project.sessions.length > 0 || project.outside?.length ? (
           <ul className="cl-sidebar__sessions" id={listId}>
             {project.sessions.map((session) => (
               <SessionRow key={session.id} session={session} props={props} />
             ))}
+            {project.outside?.length ? <li className="cl-sidebar__outside-label">Started outside MOSS</li> : null}
+            {project.outside?.map(row => {
+              const time = row.updatedAt === undefined ? "" : new Date(row.updatedAt).toLocaleString(undefined, { dateStyle: "short", timeStyle: "short" });
+              return <li key={row.token} className="cl-sidebar__agent">
+                <button type="button" className="cl-sidebar__row cl-sidebar__row--nested cl-sidebar__outside"
+                  title={row.title} disabled={props.discovery?.busy} onClick={() => props.discovery?.open(row.token)}>
+                  <Fade className="cl-sidebar__title">{row.title}</Fade>
+                  <small>{[row.name, time].filter(Boolean).join(" · ")}</small>
+                </button>
+              </li>;
+            })}
           </ul>
         ) : (
           <div className="cl-sidebar__empty" id={listId}>
@@ -152,7 +205,8 @@ interface Banner {
   key: string;
   icon: ReactNode;
   text: string;
-  short: string;
+  /** Behind a question mark beside the text: what is useful but not needed here. */
+  help?: string;
   action?: { label: string; onClick: () => void };
   tone: "attention" | "info";
 }
@@ -164,7 +218,6 @@ function banners(props: SidebarProps): Banner[] {
       key: "safe",
       icon: <IconShield />,
       text: S.safeMode,
-      short: S.safeModeShort,
       action: props.onOpenPluginManager ? { label: S.pluginManager, onClick: props.onOpenPluginManager } : undefined,
       tone: "attention",
     });
@@ -174,21 +227,23 @@ function banners(props: SidebarProps): Banner[] {
       key: "paused",
       icon: <IconPause />,
       text: S.paused,
-      short: S.pausedShort,
       action: props.onResume ? { label: S.resume, onClick: props.onResume } : undefined,
       tone: "attention",
     });
   }
   const link = props.link;
   if (link && link.state !== "connected") {
-    const text = link.state === "unreachable" ? S.unreachable(link.main) : link.state === "takeover" ? S.takeover(link.main, link.here) : S.offline;
-    out.push({ key: "link", icon: <IconLink />, text, short: S.linkShort, tone: link.state === "takeover" ? "info" : "attention" });
+    const text = link.state === "running" ? S.running(link.main) : link.state === "unreachable" ? S.unreachable(link.main) : link.state === "takeover" ? S.takeover(link.main, link.here) : S.offline;
+    out.push({
+      key: "link", icon: <IconLink />, text,
+      ...(link.state === "unreachable" ? { help: S.unreachableHelp(link.main) } : {}),
+      tone: link.state === "takeover" || link.state === "running" ? "info" : "attention",
+    });
   }
   return out;
 }
 
 export function Sidebar(props: SidebarProps) {
-  const { collapsed = false } = props;
   // The folded projects and the list's scroll are the user's place: kept across a reload of the window's document (installing
   // a plugin with its own layer loads it again), so the list comes back where it was (`useKept`).
   const [foldedKept, setFoldedKept] = useKept<string[]>("sidebar.folded", () => [...(props.initialFoldedProjects ?? [])]);
@@ -220,9 +275,9 @@ export function Sidebar(props: SidebarProps) {
   const action = (key: string, icon: ReactNode, label: string, onClick: (() => void) | undefined) =>
     onClick ? (
       <li key={key}>
-        <button type="button" className="cl-sidebar__row cl-sidebar__action" aria-label={collapsed ? label : undefined} title={collapsed ? label : undefined} onClick={onClick}>
+        <button type="button" className="cl-sidebar__row cl-sidebar__action" onClick={onClick}>
           {icon}
-          {!collapsed && <span className="cl-sidebar__title">{label}</span>}
+          <Fade className="cl-sidebar__title">{label}</Fade>
         </button>
       </li>
     ) : null;
@@ -231,9 +286,9 @@ export function Sidebar(props: SidebarProps) {
     <button
       type="button"
       className="cl-sidebar__icon-button cl-sidebar__toggle"
-      aria-label={collapsed ? S.expand : S.collapse}
-      title={collapsed ? S.expand : S.collapse}
-      aria-expanded={!collapsed}
+      aria-label={S.collapse}
+      title={S.collapse}
+      aria-expanded
       onClick={props.onToggleCollapsed}
     >
       <IconSidebar />
@@ -241,18 +296,15 @@ export function Sidebar(props: SidebarProps) {
   );
 
   return (
-    <nav className="cl-sidebar" aria-label={S.nav} data-collapsed={collapsed || undefined} data-side="code">
+    <nav className="cl-sidebar" aria-label={S.nav} data-side="code">
       {/* The window's own controls (the traffic lights on macOS) draw over this row's start. */}
       <div className="cl-sidebar__top">
         <span className="cl-sidebar__controls" aria-hidden="true" />
-        {!collapsed && toggle}
-        {!collapsed && (
-          <span className="cl-sidebar__brand" title={S.app}>
-            <MossMark size={16} />
-          </span>
-        )}
+        {toggle}
+        <span className="cl-sidebar__brand" title={S.app}>
+          <SessionShard size={18} calm />
+        </span>
       </div>
-      {collapsed && toggle && <div className="cl-sidebar__rail-toggle">{toggle}</div>}
 
       <ul className="cl-sidebar__actions">
         {action("new", <IconPlus />, S.newSession, props.onNew)}
@@ -263,40 +315,25 @@ export function Sidebar(props: SidebarProps) {
       </ul>
 
       <div className="cl-sidebar__scroll" ref={scroller} onScroll={onScroll}>
-        {(
-          <section className="cl-sidebar__section" aria-label={S.projects}>
-            {collapsed ? (
-              <ul className="cl-sidebar__list cl-sidebar__projects">
-                {(props.projects ?? []).map((project) => (
-                  <li key={project.id}>
-                    <button
-                      type="button"
-                      className="cl-sidebar__row cl-sidebar__action"
-                      aria-label={`${project.name}: ${project.sessions.length}`}
-                      title={project.name}
-                      onClick={() => {
-                        const first = project.sessions[0];
-                        if (first) props.onNavigate({ kind: "agent", agentId: first.id });
-                      }}
-                    >
-                      <IconFolder />
-                    </button>
-                  </li>
-                ))}
-              </ul>
-            ) : (
-              <ul className="cl-sidebar__list cl-sidebar__projects">
-                {(props.projects ?? []).map((project) => (
-                  <ProjectGroup key={project.id} project={project} folded={folded.has(project.id)} onFold={() => fold(project.id)} props={props} />
-                ))}
-              </ul>
-            )}
-          </section>
-        )}
+        <section className="cl-sidebar__section" aria-label={S.projects}>
+          <h2 className="cl-sidebar__heading">Sessions</h2>
+          {props.discovery?.agents.map(agent => (
+            <button type="button" className="cl-sidebar__row" key={agent.id} disabled={props.discovery?.busy}
+              onClick={() => props.discovery?.list(agent.id)}>
+              <Fade className="cl-sidebar__title">Find {agent.name} sessions</Fade>
+            </button>
+          ))}
+          {props.discovery?.note && <span role="status" className="cl-sidebar__outside-label">{props.discovery.note}</span>}
+          <ul className="cl-sidebar__list cl-sidebar__projects">
+            {(props.projects ?? []).map((project) => (
+              <ProjectGroup key={project.id} project={project} folded={folded.has(project.id)} onFold={() => fold(project.id)} props={props} />
+            ))}
+          </ul>
+        </section>
 
         {props.apps && props.apps.length > 0 && (
           <section className="cl-sidebar__section" aria-label={S.apps}>
-            {!collapsed && <h2 className="cl-sidebar__heading">{S.apps}</h2>}
+            <h2 className="cl-sidebar__heading">{S.apps}</h2>
             <ul className="cl-sidebar__list">
               {props.apps.map((app) => {
                 const target: SidebarRoute = { kind: "app", appId: app.id };
@@ -306,14 +343,12 @@ export function Sidebar(props: SidebarProps) {
                       type="button"
                       className="cl-sidebar__row cl-sidebar__action"
                       aria-current={sameRoute(props.route, target) ? "page" : undefined}
-                      aria-label={collapsed ? app.title : undefined}
-                      title={collapsed ? app.title : undefined}
                       onClick={() => props.onNavigate(target)}
                     >
                       <AppIcon app={app} />
-                      {!collapsed && <span className="cl-sidebar__title">{app.title}</span>}
-                      {!collapsed && app.badge ? <span className="cl-sidebar__count">{app.badge}</span> : null}
-                      {!collapsed && app.badgeRef !== undefined && props.renderAppBadge ? <span className="cl-sidebar__app-badge">{props.renderAppBadge(app)}</span> : null}
+                      <Fade className="cl-sidebar__title">{app.title}</Fade>
+                      {app.badge ? <span className="cl-sidebar__count">{app.badge}</span> : null}
+                      {app.badgeRef !== undefined && props.renderAppBadge ? <span className="cl-sidebar__app-badge">{props.renderAppBadge(app)}</span> : null}
                     </button>
                   </li>
                 );
@@ -323,33 +358,23 @@ export function Sidebar(props: SidebarProps) {
         )}
       </div>
 
-      {list.length > 0 &&
-        (collapsed ? (
-          <ul className="cl-sidebar__marks">
-            {list.map((b) => (
-              <li key={b.key}>
-                <button type="button" className="cl-sidebar__mark" data-tone={b.tone} aria-label={b.text} title={b.text} onClick={b.action?.onClick}>
-                  {b.icon}
+      {list.length > 0 && (
+        <div className="cl-sidebar__banners">
+          {list.map((b) => (
+            <div key={b.key} className="cl-sidebar__banner" data-tone={b.tone} role="status">
+              {b.icon}
+              <span className="cl-sidebar__banner-text">{b.text}</span>
+              {b.help !== undefined ? <HelpMark text={b.help} /> : null}
+              {b.action && (
+                <button type="button" className="cl-sidebar__banner-action" onClick={b.action.onClick}>
+                  {b.action.label}
+                  <IconArrow />
                 </button>
-              </li>
-            ))}
-          </ul>
-        ) : (
-          <div className="cl-sidebar__banners">
-            {list.map((b) => (
-              <div key={b.key} className="cl-sidebar__banner" data-tone={b.tone} role="status">
-                {b.icon}
-                <span className="cl-sidebar__banner-text">{b.text}</span>
-                {b.action && (
-                  <button type="button" className="cl-sidebar__banner-action" onClick={b.action.onClick}>
-                    {b.action.label}
-                    <IconArrow />
-                  </button>
-                )}
-              </div>
-            ))}
-          </div>
-        ))}
+              )}
+            </div>
+          ))}
+        </div>
+      )}
 
       <div className="cl-sidebar__footer">
         <button
@@ -362,13 +387,11 @@ export function Sidebar(props: SidebarProps) {
           <span className="cl-sidebar__avatar" aria-hidden="true">
             {props.account.name.slice(0, 1).toUpperCase()}
           </span>
-          {!collapsed && (
-            <span className="cl-sidebar__account-names">
-              <span className="cl-sidebar__title">{props.account.name}</span>
-              {props.account.detail && <span className="cl-sidebar__account-detail">· {props.account.detail}</span>}
-              <IconChevronDown />
-            </span>
-          )}
+          <span className="cl-sidebar__account-names">
+            <Fade className="cl-sidebar__title">{props.account.name}</Fade>
+            {props.account.detail && <Fade className="cl-sidebar__account-detail">· {props.account.detail}</Fade>}
+            <IconChevronDown />
+          </span>
         </button>
         <button type="button" className="cl-sidebar__icon-button" aria-label={S.settings} title={S.settings} onClick={props.onOpenSettings}>
           <IconGear />

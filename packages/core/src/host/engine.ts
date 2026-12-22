@@ -33,6 +33,8 @@ export interface HostSupervisionInput {
   busy(): readonly string[];
   /** The MOSS Browser's tabs on this computer, as the person sees them. */
   tabs(): readonly TabView[];
+  /** Gives a held tab back to its bot (the browser's `hold(id, false)`): a window that leaves a tab it held does it through the door. */
+  releaseTab?(id: string): void;
   /** Stops the engine (and with it, by `app.quit`, the apps) after the host was told to go. */
   quitEverything(): void;
   /** The newest app that carries the host (lane RL's `hostSource`); default: the world's own read of the records. */
@@ -71,7 +73,7 @@ export function midWorkOf(busy: readonly string[]): MidWork {
 /** The one sentence the person reads when the engine could not confirm its own background program: what is off, what is still there, what to try. */
 export function hostUnconfirmedNotice(why: string): string {
   const cause = why.includes("no installed host") ? "it cannot find where MOSS is installed (the install record is missing)" : "it cannot read which program connected";
-  return `MOSS couldn't confirm its own background program on this computer (${cause}), so background features (the menu-bar or tray icon, the pill and the island) are off. The app's windows work as usual. Opening MOSS Code or MOSS again writes the record, or reinstalling it fixes it.`;
+  return `MOSS couldn't confirm its own background program on this environment (${cause}), so background features (the menu-bar or tray icon, the pill and the island) are off. The app's windows work as usual. Opening MOSS Code or MOSS again writes the record, or reinstalling it fixes it.`;
 }
 
 export function startHostSupervision(input: HostSupervisionInput): HostSupervision {
@@ -107,12 +109,25 @@ export function startHostSupervision(input: HostSupervisionInput): HostSupervisi
     endHost: (pid) => { process.kill(pid); },
     midWork: () => midWorkOf(input.busy()),
     tab: (id) => input.tabs().find((t) => t.id === id),
+    ...(input.releaseTab !== undefined ? { releaseTab: (id: string) => input.releaseTab!(id) } : {}),
     // The views follow lane BT's switch: MOSS Code shows the bots until they are served as records.
     botsShownIn: () => (botSource(input.env) === "plugins" ? "code" : "moss"),
-    openApp: async (program) => {
-      const live = input.connections().find((c) => c.role === "app" && c.program === program);
-      if (live !== undefined) { live.send("app.show", { what: { kind: "window" } }); return; }
-      await (input.launchApp ?? ((p: "moss" | "code") => launchApp({ home: input.home, os: input.os, run: input.run, log }, p)))(program);
+    openApp: async (program, target) => {
+      const connected = () => input.connections().find(c => c.role === "app" && c.program === program && !c.releaseDoor);
+      let live = connected();
+      if (!live) {
+        await (input.launchApp ?? ((p: "moss" | "code") => launchApp({ home: input.home, os: input.os, run: input.run, log }, p)))(program);
+        if (!target) return;
+        // A cold start needs the same menu destination once the app has connected.
+        for (let i = 0; i < 100 && !live; i++) {
+          await new Promise(resolve => setTimeout(resolve, 150));
+          live = connected();
+        }
+      }
+      if (!live) throw new Error("MOSS Code did not connect");
+      if (!target) { live.send("app.show", { what: { kind: "window" } }); return; }
+      const params = "session" in target ? { what: { kind: "session", session: target.session } } : { what: { kind: "window" }, newSession: true };
+      await input.ask(live, "app.show", params, 10000);
     },
     quitEverything: () => {
       door?.stopHost("quit-everything");

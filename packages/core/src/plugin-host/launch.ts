@@ -6,13 +6,14 @@ import { noteSpawned } from "../auth/moss-caller";
 import { fileURLToPath } from "node:url";
 import { dirname } from "node:path";
 import { writeHostBundles } from "./bundles";
-import { mossSharedRoots, ensurePluginRunFiles, guardedPluginEnv, pluginBun, pluginHostBunFlags, pluginRunFileChecks, type PluginRunFiles } from "../registry/plugin-run";
+import { mossSharedRoots, ensurePluginRunFiles, guardedPluginEnv, verifyPluginBun, pluginHostBunFlags, pluginRunFileChecks, type PluginRunFiles } from "../registry/plugin-run";
 import { checkRunFiles, runCheckArgs, type RunFileCheck } from "./run-file";
 import { randomBytes } from "node:crypto";
 import { WINDOWS_PIPE_PREFIX } from "../platform/transport";
 import { WindowsPipePeers } from "../platform/caller-probe";
 import { currentUserSid, lockPipeDacl } from "../platform/win-pipe";
 import { fdLink, LINK_LINE_MAX, linesOf, socketLink, streamPeer, type RpcPeer } from "./link";
+import { blocking } from "../loop-watch";
 
 export { writeHostBundles } from "./bundles";
 
@@ -25,9 +26,12 @@ export const HOST_PROCESS_ENTRY = fileURLToPath(new URL("./process-main.ts", imp
  *  unpinned while every worker it starts gets the plugin guard, pinned to its own plugin's folder (`mossPluginRoot`),
  *  and the worker bundle beside the guard. No environment variable makes a process a host (#322's review, B1). */
 export async function hostProcessLaunch(o: { runDir: string; computer: string; base: Readonly<Record<string, string | undefined>>; shared?: readonly string[]; mossHome: string; onOutput?: (line: string) => void }): Promise<HostProcessLaunch> {
-  const files = ensurePluginRunFiles(o.runDir, { mossHome: o.mossHome });
+  // The plugin Bun's whole-file check is this launch's own `verifyPluginBun` below, waited for before the host starts.
+  const files = blocking("plugin host: its run files made", () => ensurePluginRunFiles(o.runDir, { mossHome: o.mossHome, verifyAtLaunch: true }));
   const bundles = await writeHostBundles(dirname(files.guard));
-  const env = guardedPluginEnv(o.base, { pluginRoot: dirname(files.guard), files, shared: o.shared ?? mossSharedRoots() });
+  // MOSS's shared packages (the plugin SDK and what it imports), resolved once for this launch.
+  const shared = o.shared ?? blocking("plugin host: MOSS's shared package roots resolved", () => mossSharedRoots());
+  const env = guardedPluginEnv(o.base, { pluginRoot: dirname(files.guard), files, shared });
   delete env.MOSS_PLUGIN_ROOT;
   // The flags are in the arguments: BUN_OPTIONS would preload the plugin guard into the host's own thread too (the
   // host's guard sets it for each worker).
@@ -39,8 +43,7 @@ export async function hostProcessLaunch(o: { runDir: string; computer: string; b
   // before every Worker (in its arguments, never its environment).
   const workerChecks: RunFileCheck[] = [{ path: bundles.worker, sha256: bundles.sha256.worker }, ...pluginRunFileChecks(files)];
   const checks: RunFileCheck[] = [{ path: bundles.host, sha256: bundles.sha256.host }, ...pluginRunFileChecks(files, { host: true })];
-  const bun = pluginBun(files.mossHome);
-  const shared = o.shared ?? mossSharedRoots();
+  const bun = await verifyPluginBun(files);
   return {
     cmd: [bun, ...pluginHostBunFlags(files), bundles.host, ...runCheckArgs(workerChecks)],
     env,

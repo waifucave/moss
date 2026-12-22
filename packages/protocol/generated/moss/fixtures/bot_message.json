@@ -6,5 +6,6 @@
   "epoch": 3,
   "from": "pack/luna",
   "fromSession": "s_luna",
-  "text": "The deploy finished."
+  "text": "The deploy finished.",
+  "disposition": "folded"
 }

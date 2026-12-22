@@ -1,0 +1,227 @@
+diff --git a/apps/figcraft-web/index.html b/apps/figcraft-web/index.html
+index 9d55537..a9301bf 100644
+--- a/apps/figcraft-web/index.html
++++ b/apps/figcraft-web/index.html
+@@ -4,5 +4,5 @@
+   <meta charset="utf-8">
+   <meta name="viewport" content="width=device-width, initial-scale=1, user-scalable=no, viewport-fit=cover">
+-  <title>FigCraft</title>
++  <title>Design</title>
+   <link data-trunk rel="rust" data-bin="figcraft-web" data-cargo-profile="web-release" data-wasm-opt="z" data-wasm-opt-params="--enable-bulk-memory --enable-bulk-memory-opt --enable-nontrapping-float-to-int --enable-sign-ext --enable-reference-types --enable-multivalue --enable-simd --low-memory-unused --zero-filled-memory --reorder-functions --const-hoisting" data-weak-refs />
+   <style>
+@@ -23,5 +23,5 @@
+ <body>
+   <canvas id="figcraft_canvas"></canvas>
+-  <div id="figcraft_loading">Loading FigCraft&hellip;</div>
++  <div id="figcraft_loading">Loading Design&hellip;</div>
+ </body>
+ </html>
+diff --git a/apps/figcraft-web/src/host.rs b/apps/figcraft-web/src/host.rs
+index a36e42c..c405b34 100644
+--- a/apps/figcraft-web/src/host.rs
++++ b/apps/figcraft-web/src/host.rs
+@@ -126,4 +126,10 @@ impl Bridge {
+             let heard = match message {
+                 Message::Open { name, data } => open_bytes(&name, &data),
++                Message::Theme { theme, dark } => {
++                    if figcraft_ui_egui::moss::receive(&theme, dark).is_some() {
++                        repaint.request_repaint();
++                    }
++                    None
++                }
+                 Message::Saved { id } => Some(FromHost::Saved(id)),
+                 _ => None,
+diff --git a/apps/figcraft-web/src/web.rs b/apps/figcraft-web/src/web.rs
+index b741a54..0672086 100644
+--- a/apps/figcraft-web/src/web.rs
++++ b/apps/figcraft-web/src/web.rs
+@@ -42,4 +42,9 @@ pub fn start() {
+         // the canvas. `?save=managed` (or `data-save="managed"` on the canvas) opts the host in to
+         // confirmed saves: a document save waits for its `saved` (`host_saves`).
++        if let Some(chrome) = craft_web_host::web::EmbeddedChrome::from_canvas(canvas.as_ref())
++            && chrome.host_bar
++        {
++            figcraft_ui_egui::moss::embed(chrome.command_key);
++        }
+         let confirms_saves = crate::query::confirms_saves(&query(), canvas.get_attribute("data-save").as_deref());
+         let control_attribute = canvas.has_attribute("data-control");
+@@ -86,5 +91,5 @@ pub fn start() {
+                     // only presents, and a workspace, whose files are on its server. Otherwise the
+                     // session starts with one new document.
+-                    let empty = app_bridge.is_some() || present.is_some() || workspace.is_some();
++                    let empty = (app_bridge.is_some() && !figcraft_ui_egui::moss::embedded()) || present.is_some() || workspace.is_some();
+                     let mut session = if empty { Session::empty() } else { Session::new() };
+                     // The host names its own server: the default for sharing, codes and the team list.
+diff --git a/crates/ui-egui/src/app.rs b/crates/ui-egui/src/app.rs
+index dbe624a..71d42f7 100644
+--- a/crates/ui-egui/src/app.rs
++++ b/crates/ui-egui/src/app.rs
+@@ -150,4 +150,5 @@ impl FigApp {
+             _ => false,
+         };
++        let dark = crate::moss::palette().map_or(dark, |t| t.dark);
+         self.ui.dark = dark;
+         // New files take the theme's page colour (existing pages keep theirs).
+@@ -270,5 +271,5 @@ impl FigApp {
+         // A window that only presents has no tabs to go to (crate::view_only).
+         let view_only = self.ui.view_only.is_some();
+-        if !view_only {
++        if !view_only && !crate::moss::embedded() {
+             tabs::tab_bar(self, ui);
+         }
+@@ -294,8 +295,15 @@ impl FigApp {
+             return;
+         }
++        if crate::moss::embedded() {
++            self.ui.home = false;
++        }
+         if !self.has_files() || self.ui.home {
+             let docs = &self.session.docs;
+             self.canvas.drop_closed(|uid| docs.iter().any(|d| d.uid == uid));
+-            home::show(self, ui);
++            if crate::moss::embedded() {
++                ui.centered_and_justified(|ui| { ui.label("Open a design to begin"); });
++            } else {
++                home::show(self, ui);
++            }
+             // The shortcuts panel belongs to the canvas; it doesn't hang over the home screen
+             // (cleared after the home widgets, which may have just asked for it).
+diff --git a/crates/ui-egui/src/app/commands.rs b/crates/ui-egui/src/app/commands.rs
+index f4c5c94..d909703 100644
+--- a/crates/ui-egui/src/app/commands.rs
++++ b/crates/ui-egui/src/app/commands.rs
+@@ -275,5 +275,5 @@ impl FigApp {
+                 }
+                 "preview.close" => self.ui.preview = None,
+-                "open.help" => self.services.open_url("https://getartcraft.com/apps/figcraft"),
++                "open.help" => {},
+                 // A link in text activated while editing (`text.openLink`): the engine checked it
+                 // is a web or mail link.
+diff --git a/crates/ui-egui/src/dialogs.rs b/crates/ui-egui/src/dialogs.rs
+index 9d1d8fe..ab739c0 100644
+--- a/crates/ui-egui/src/dialogs.rs
++++ b/crates/ui-egui/src/dialogs.rs
+@@ -161,12 +161,10 @@ fn about_body(ui: &mut egui::Ui, t: &Tokens) {
+     ui.add_space(12.0);
+     ui.label(tr(
+-        "Interface design and prototyping. A free, open-source, clean-room design tool written from scratch in Rust, part of the ArtCraft Crafting Apps.",
++        "Interface design and prototyping. A free, open-source, clean-room design tool written from scratch in Rust.",
+     ));
+     ui.add_space(8.0);
+-    ui.hyperlink_to("getartcraft.com/apps/figcraft", "https://getartcraft.com/apps/figcraft");
+-    ui.hyperlink_to(tr("Join us on Discord"), "https://discord.gg/artcraft");
+     ui.add_space(8.0);
+     ui.label(
+-        RichText::new(tr("Dual-licensed MIT OR Apache-2.0. Made by the ArtCraft team and community.")).color(t.text_secondary).font(regular(11.0)),
++        RichText::new(tr("Dual-licensed MIT OR Apache-2.0.")).color(t.text_secondary).font(regular(11.0)),
+     );
+ }
+diff --git a/crates/ui-egui/src/framework.rs b/crates/ui-egui/src/framework.rs
+index 6487753..d106ec4 100644
+--- a/crates/ui-egui/src/framework.rs
++++ b/crates/ui-egui/src/framework.rs
+@@ -76,5 +76,5 @@ pub fn headless_context() -> egui::Context {
+ /// Who FigCraft is to the framework's dialogs (the update dialogs show its name and icon).
+ pub(crate) fn host() -> Arc<Host> {
+-    let builder = Host::builder(AppInfo { id: "figcraft", name: "FigCraft", version: env!("CARGO_PKG_VERSION") });
++    let builder = Host::builder(AppInfo { id: "figcraft", name: "Design", version: env!("CARGO_PKG_VERSION") });
+     #[cfg(not(target_arch = "wasm32"))]
+     let builder = builder.icon_png(include_bytes!("../../../assets/app-icon/hicolor/128x128/apps/ai.storyteller.figcraft.png"));
+@@ -140,4 +140,8 @@ impl FigApp {
+         let direction = if self.ui.mirrored { craft_i18n::Direction::Rtl } else { craft_i18n::Direction::Ltr };
+         let root = base_root().mode(mode).scale(Scale::new(self.ui.ui_scale.zoom)).direction(direction).ctrl_wheel_pinch(false);
++        let root = match crate::moss::definition() {
++            Some(def) => root.library_theme(def),
++            None => root,
++        };
+         FrameInput::new(root).commands(CommandInput::new().overrides(command_overrides())).host(Arc::clone(&self.framework_host))
+     }
+diff --git a/crates/ui-egui/src/lib.rs b/crates/ui-egui/src/lib.rs
+index 0a7a13a..47a6605 100644
+--- a/crates/ui-egui/src/lib.rs
++++ b/crates/ui-egui/src/lib.rs
+@@ -44,4 +44,5 @@ pub mod restore;
+ pub mod shortcuts;
+ pub mod tabs;
++pub mod moss;
+ pub mod theme;
+ pub mod toolbar;
+diff --git a/crates/ui-egui/src/theme.rs b/crates/ui-egui/src/theme.rs
+index 4d4b50a..243cac2 100644
+--- a/crates/ui-egui/src/theme.rs
++++ b/crates/ui-egui/src/theme.rs
+@@ -72,5 +72,7 @@ const CANVAS_ACCENT: &str = "figcraft-canvas-accent";
+ /// whichever green contrasts more with it: the bright one on a dark page, the darker on a light one.
+ pub fn set_canvas_page(ctx: &Context, page: Color32) {
+-    let pick = if c(BRAND).contrast(c(page)) > c(ACCENT).contrast(c(page)) { BRAND } else { ACCENT };
++    let pick = if let Some(t) = crate::moss::palette() {
++        if c(t.text).contrast(c(page)) > c(t.accent_on).contrast(c(page)) { t.text } else { t.accent_on }
++    } else if c(BRAND).contrast(c(page)) > c(ACCENT).contrast(c(page)) { BRAND } else { ACCENT };
+     ctx.data_mut(|d| d.insert_temp(egui::Id::unique(CANVAS_ACCENT), pick));
+ }
+@@ -217,4 +219,5 @@ pub fn apply(ctx: &Context, t: Tokens) {
+ /// when the system or the preferences ask for reduced motion. Prototype transitions still play.
+ pub fn apply_with(ctx: &Context, t: Tokens, reduce_motion: bool) {
++    let t = crate::moss::palette().unwrap_or(t);
+     ctx.data_mut(|d| d.insert_temp(tokens_id(), t));
+     ctx.set_visuals(visuals(t));
+@@ -227,6 +230,6 @@ pub fn apply_with(ctx: &Context, t: Tokens, reduce_motion: bool) {
+         s.text_styles = [
+             (TextStyle::Small, FontId::new(10.0, FontFamily::Proportional)),
+-            (TextStyle::Body, FontId::new(11.0, FontFamily::Proportional)),
+-            (TextStyle::Button, FontId::new(11.0, FontFamily::Proportional)),
++            (TextStyle::Body, FontId::new(if crate::moss::embedded() { 13.0 } else { 11.0 }, FontFamily::Proportional)),
++            (TextStyle::Button, FontId::new(if crate::moss::embedded() { 13.0 } else { 11.0 }, FontFamily::Proportional)),
+             (TextStyle::Heading, FontId::new(13.0, FontFamily::Name("semibold".into()))),
+             (TextStyle::Monospace, FontId::new(11.0, FontFamily::Monospace)),
+@@ -257,6 +260,6 @@ fn visuals(t: Tokens) -> Visuals {
+     v.override_text_color = Some(t.text);
+     v.window_stroke = Stroke::new(1.0, t.border);
+-    v.window_corner_radius = egui::CornerRadius::same(13);
+-    v.menu_corner_radius = egui::CornerRadius::same(13);
++    v.window_corner_radius = egui::CornerRadius::same(crate::moss::radius().unwrap_or(13));
++    v.menu_corner_radius = egui::CornerRadius::same(crate::moss::radius().unwrap_or(13));
+     v.selection.bg_fill = t.accent.gamma_multiply(0.3);
+     // Also the colour of selected text on that highlight (and a focused text box's outline): the
+@@ -265,5 +268,5 @@ fn visuals(t: Tokens) -> Visuals {
+     v.hyperlink_color = t.accent_text;
+     for w in [&mut v.widgets.inactive, &mut v.widgets.hovered, &mut v.widgets.active, &mut v.widgets.open, &mut v.widgets.noninteractive] {
+-        w.corner_radius = egui::CornerRadius::same(5);
++        w.corner_radius = egui::CornerRadius::same(crate::moss::radius().unwrap_or(5));
+         w.fg_stroke = Stroke::new(1.0, t.text);
+     }
+@@ -278,8 +281,8 @@ fn visuals(t: Tokens) -> Visuals {
+     v.widgets.active.bg_fill = t.pressed;
+     v.widgets.active.weak_bg_fill = t.pressed;
+-    v.widgets.active.bg_stroke = Stroke::new(1.0, ACCENT);
++    v.widgets.active.bg_stroke = Stroke::new(1.0, t.focus);
+     v.popup_shadow = egui::Shadow { offset: [0, 4], blur: 16, spread: 0, color: t.shadow };
+     v.window_shadow = egui::Shadow { offset: [0, 8], blur: 24, spread: 0, color: t.shadow };
+-    v.text_cursor.stroke = Stroke::new(1.0, ACCENT);
++    v.text_cursor.stroke = Stroke::new(1.0, t.focus);
+     v
+ }
+@@ -463,4 +466,5 @@ pub fn brand(size: f32) -> FontId {
+ /// The two-tone Archivo wordmark used in the home sidebar and About window.
+ pub fn paint_wordmark(painter: &egui::Painter, left_center: egui::Pos2, size: f32, t: &Tokens) {
++    if crate::moss::embedded() { return; }
+     let font = brand(size);
+     let fig = painter.layout_no_wrap("Fig".into(), font.clone(), t.text);
+@@ -472,4 +476,5 @@ pub fn paint_wordmark(painter: &egui::Painter, left_center: egui::Pos2, size: f3
+ /// Paint the owner's original chameleon icon from the existing app asset.
+ pub fn paint_app_icon(ui: &egui::Ui, rect: egui::Rect) {
++    if crate::moss::embedded() { return; }
+     static ICON: OnceLock<Option<egui::ColorImage>> = OnceLock::new();
+     let image = ICON.get_or_init(|| {
+diff --git a/crates/ui-egui/src/shortcuts.rs b/crates/ui-egui/src/shortcuts.rs
+--- a/crates/ui-egui/src/shortcuts.rs
++++ b/crates/ui-egui/src/shortcuts.rs
+@@ -15,3 +15,8 @@
+ pub fn platform() -> Platform {
++    match crate::moss::command() {
++        Some("Cmd") => return Platform::Mac,
++        Some("Ctrl") => return Platform::Other,
++        _ => {}
++    }
+     match PLATFORM.load(Ordering::Relaxed) {
+         1 => Platform::Mac,

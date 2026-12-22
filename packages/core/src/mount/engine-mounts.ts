@@ -8,12 +8,14 @@
 //   * macOS: the session-scoped NFS helper (lane FS), `moss-mount` beside the engine's own executable (`macosHelperPath`).
 //   * Windows: WinFsp, served by a helper that runs as the person's account and admits the leased sandbox accounts'
 //     commands (`windows-mounts.ts`): where WinFsp is installed and the helper is beside the engine.
+import { point } from "../loop-watch";
 import type { ComputerView, Os } from "@waifucave/moss-protocol";
 import type { Unsubscribe } from "../contracts/common";
 import type { MountInvalidators } from "./invalidators";
 import type { LiveMounts } from "../fence/live-mounts";
 import { sandboxSettingsOf } from "../fence/sandbox-settings";
 import { existsSync, lstatSync, realpathSync, statSync } from "node:fs";
+import { realHome as realHomeOf } from "../real-home";
 import { spawnSync } from "node:child_process";
 import { launcherBwrapPath } from "@waifucave/clover-agent-runtime/sandbox";
 import { homedir } from "node:os";
@@ -112,7 +114,7 @@ export const connectProbe: SocketProbe = (path) => new Promise<boolean>((resolve
   s.once("error", (err: NodeJS.ErrnoException) => finish(!(err.code === "ECONNREFUSED" || err.code === "ENOENT" || err.code === "ENOTDIR")));
 });
 
-export const OLDER_MOSS_RUNNING = "another MOSS on this computer is an older version; folders from other computers appear once it is updated or closed";
+export const OLDER_MOSS_RUNNING = "another MOSS on this environment is an older version; folders from other environments appear once it is updated or closed";
 
 /** THE OLDER INSTALL (the security review): an engine of a build before the records writes none and draws none of these
  *  denies, so its bots can write this home's live folders (and rename the records folder away). True unless a MOSS
@@ -150,6 +152,7 @@ export interface EngineMountsOptions {
   registry: { list(): readonly ComputerView[]; self(): ComputerView; watch(fn: () => void): Unsubscribe };
   live: LiveMounts;
   support: () => MountSupport;
+  supportLater?: () => Promise<MountSupport>;
   starter?: MountStarter;
   /** Tests: how a session mount is read back (otherwise macOS's table; elsewhere none yet). */
   verify?: (point: string, handle: MountHandle) => boolean;
@@ -249,7 +252,7 @@ const BWRAP_PATHS_MAX_BYTES = 16 * 1024;
 export function launcherBwrapPaths(mossMount: string, o: { log?: (line: string) => void; timeoutMs?: number } = {}): readonly string[] | undefined {
   const fail = (why: string): undefined => {
     // Marked said only when a log took it (a caller with none never swallows the line for the next one).
-    if (o.log !== undefined && lastBwrapPathsProblem !== `${mossMount}\0${why}`) { lastBwrapPathsProblem = `${mossMount}\0${why}`; o.log(`mount: ${mossMount} --bwrap-paths: ${why}; no live folder on this computer`); }
+    if (o.log !== undefined && lastBwrapPathsProblem !== `${mossMount}\0${why}`) { lastBwrapPathsProblem = `${mossMount}\0${why}`; o.log(`mount: ${mossMount} --bwrap-paths: ${why}; no live folder on this environment`); }
     return undefined;
   };
   if (!posix.isAbsolute(mossMount)) return fail("the launcher's path isn't absolute");
@@ -377,12 +380,12 @@ export function realLauncherPairDeps(o: { log?: (line: string) => void; execPath
 
 /** What the person is told, once, where they see it, when another computer is paired and this install has no launcher
  *  (an AppImage, a server install, a copy). */
-export const NO_PACKAGE_LINE = "Folders from your other computers appear on this Linux computer only when MOSS is installed from its deb or rpm package.";
+export const NO_PACKAGE_LINE = "Folders from your other environments appear on this Linux environment only when MOSS is installed from its deb or rpm package.";
 
 /** This computer's support now: the one place both the manager and the bots' prompt read it. None unless the switch is
  *  on for this OS AND what the OS's way needs is here (`linux`: the launcher pair). */
 export function thisComputerMountSupport(os: Os, o: { linux?: () => ReturnType<typeof linuxLauncherPair>; macos?: () => string | undefined; windows?: () => ReturnType<typeof windowsMountPiece> } = {}): MountSupport {
-  if (!mountSwitchOn(os)) return { none: "live folders are off on this computer for now" };
+  if (!mountSwitchOn(os)) return { none: "live folders are off on this environment for now" };
   if (os === "linux") {
     const pair = o.linux?.();
     return pair === undefined || "why" in pair ? { none: pair?.why ?? "no mount launcher here" } : supportHere(os, { linuxLauncher: pair });
@@ -420,7 +423,7 @@ export function engineMounts(o: EngineMountsOptions): { manager: MountManager; s
     return o.registry.list().filter((c) => c.name !== self).map((c) => ({ name: c.name, online: c.state === "online" }));
   };
   let realHome = o.mossHome;
-  try { realHome = realpathSync(o.mossHome); } catch { /* as given */ }
+  try { realHome = realHomeOf(o.mossHome); } catch { /* as given */ }
   let toldTooMany = false;
   // The type of the volume the home is on (macOS), read once: `f_fstypename` from the table, without waiting.
   const homeVolume = o.os === "macos" ? (o.homeVolume ?? (() => volumeOf(realHome)?.fstype))() : undefined;
@@ -439,7 +442,7 @@ export function engineMounts(o: EngineMountsOptions): { manager: MountManager; s
       // The cap: more homes than the profiles keep apart: no session mount, the person told once.
       if (tooManyMossHomes(o.mossHome)) {
         if (!toldTooMany) { toldTooMany = true; try { o.tellPerson?.(TOO_MANY_HOMES_LINE); } catch { /* told in the log */ } }
-        return "more MOSS installs started on this computer since it last started than MOSS keeps apart";
+        return "more MOSS installs started on this environment since it last started than MOSS keeps apart";
       }
       const own = ownRecordThere(realHome, o.records);
       if (own !== true) return own;
@@ -451,14 +454,14 @@ export function engineMounts(o: EngineMountsOptions): { manager: MountManager; s
   };
   // The older-install probe is a connect, so it runs ahead of the guard: at this engine's start and before each
   // command's preparation; until the first one answers, the guard says no.
-  let older: true | string = "another MOSS on this computer is being looked for";
+  let older: true | string = "another MOSS on this environment is being looked for";
   const lookForOlder = async () => {
     if (o.os !== "macos" || o.records === undefined) return;
     try { older = await olderMossRunning(realHome, o.records, o.otherHomes?.() ?? olderInstallHomes(), o.probe); } catch { older = OLDER_MOSS_RUNNING; }
   };
   void lookForOlder();
   const manager = new MountManager({
-    os: o.os, live: o.live, support: o.support, others, profileGuard: guard, beforePrepare: lookForOlder,
+    os: o.os, live: o.live, support: o.support, supportLater: o.supportLater, others, profileGuard: guard, beforePrepare: lookForOlder,
     // A refusal at each scratch's `home/` is explained where the denies are drawn: on every computer, for a home that
     // can be spelt exactly.
     homeHeld: () => homeDeniesDrawn(o.mossHome, o.os),
@@ -485,8 +488,9 @@ export function engineMounts(o: EngineMountsOptions): { manager: MountManager; s
     try { main = o.registry.self().isMain; } catch { main = false; }
     const lost = wasMain === true && !main;
     wasMain = main;
-    void (lost ? manager.endAll("this computer is no longer main") : manager.computersChanged())
-      .catch((err: unknown) => o.log?.(`mount: following the computers failed: ${err instanceof Error ? err.message : String(err)}`));
+    void (lost ? manager.endAll("this environment is no longer main") : manager.computersChanged())
+      .then(() => point("live folders: registry change handled"))
+      .catch((err: unknown) => o.log?.(`mount: following the environments failed: ${err instanceof Error ? err.message : String(err)}`));
   };
   try { wasMain = o.registry.self().isMain; } catch { wasMain = undefined; }
   const off = o.registry.watch(changed);

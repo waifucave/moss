@@ -1,10 +1,12 @@
 import type { MessageContext } from "../context";
+import { END_PHRASE, endOfItem } from "../agent-end";
 import { formatDuration } from "../format";
 import { IconAgent, IconTerminal } from "../icons";
 import { MarkdownText } from "../Markdown";
 import { S } from "../strings";
 import type { TaskNotificationItem } from "../types";
 import { Collapsible } from "./Collapsible";
+import { DeliveryMark } from "./DeliveryMark";
 
 /** A background agent or command finished: its final report, and where its whole transcript is
  *  (spec §9.3). */
@@ -15,7 +17,7 @@ export function TaskNotification({ item, ctx }: { item: TaskNotificationItem; ct
   if (item.durationMs !== undefined) facts.push(formatDuration(item.durationMs));
   if (task.kind === "command" && typeof task.exitCode === "number") facts.push(S.taskExitCode(task.exitCode));
   const title =
-    task.kind === "agent" ? `${task.name} ${S.taskAgentStatus[item.status]}` : S.taskCommandStatus[item.status];
+    task.kind === "agent" ? `${task.name} ${END_PHRASE[endOfItem(item)]}` : S.taskCommandStatus[item.status];
   const openAgent = task.kind === "agent" ? ctx.actions.onOpenAgent : undefined;
   const openFile = ctx.actions.onOpenFile;
   return (
@@ -25,6 +27,7 @@ export function TaskNotification({ item, ctx }: { item: TaskNotificationItem; ct
         <span className="cl-conv-event__title">{title}</span>
         {facts.length > 0 && <span className="cl-conv-event__facts">{facts.join(" · ")}</span>}
       </header>
+      <DeliveryMark delivery={item.delivery} />
       {task.kind === "agent" && task.backend && <div className="cl-conv-event__sub">{task.backend}</div>}
       {task.kind === "command" && <code className="cl-conv-event__command">{task.command}</code>}
       {item.report && (

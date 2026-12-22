@@ -12,8 +12,29 @@ export interface StreamsApiOptions {
 
 const who = (ctx: ApiCallContext) => ({ pluginId: ctx.pluginId, side: ctx.process });
 
+/** `streams.fromEngine` / `streams.intoEngine`: a named stream a core feature offers (`StreamHub.offer`), opened by a component or a
+ *  host half that holds the offer's capability (its OK granted it). The plugin never learns what feature serves it. */
+function engineOpen(o: StreamsApiOptions, dir: "from" | "into", ctx: ApiCallContext, args: readonly unknown[]): () => void {
+  const name = stringArg(args, 0, "a stream's name", 128);
+  const opts = args[1];
+  if (opts !== undefined && opts !== null && (typeof opts !== "object" || Array.isArray(opts))) throw new ContractError("invalid", "a stream's options are an object: { meta? }");
+  const found = o.hub.offerFor(name);
+  if (found === undefined) throw new ContractError("not_found", `no stream named "${name}" is offered`);
+  const { capability, allows } = found.offer;
+  if (allows !== undefined) {
+    if (!allows.call(found.offer, who(ctx), found.rest)) throw new ContractError("refused", `the stream "${name}" isn't open to this caller`);
+  } else if (capability === undefined || !ctx.record.granted.includes(capability)) {
+    throw new ContractError("refused", `a stream named "${name}" is for a plugin that holds ${capability ?? "a capability"}; its OK doesn't`);
+  }
+  const open = dir === "from" ? found.offer.from : found.offer.into;
+  if (open === undefined) throw new ContractError("not_found", `the stream "${name}" isn't offered ${dir === "from" ? "to read" : "to write"}`);
+  return open.call(found.offer, who(ctx), found.rest, listenerArg<StreamEvent>(args, 2));
+}
+
 export function streamsApi(o: StreamsApiOptions): ApiHandlers {
   return {
+    "streams.fromEngine": (ctx, args) => engineOpen(o, "from", ctx, args),
+    "streams.intoEngine": (ctx, args) => engineOpen(o, "into", ctx, args),
     "streams.accept": (ctx, args) => o.hub.accept(who(ctx), stringArg(args, 0, "a stream's name", 128), listenerArg<StreamEvent>(args, 1)),
     "streams.open": (ctx, args) => {
       const name = stringArg(args, 0, "a stream's name", 128);
@@ -23,7 +44,7 @@ export function streamsApi(o: StreamsApiOptions): ApiHandlers {
     },
     "streams.write": (ctx, args) => o.hub.write(stringArg(args, 0, "a stream's id", 128), who(ctx), args[1]),
     "streams.end": (ctx, args) => {
-      o.hub.end(stringArg(args, 0, "a stream's id", 128), who(ctx));
+      o.hub.end(stringArg(args, 0, "a stream's id", 128), who(ctx), args[1]);
     },
     "streams.cancel": (ctx, args) => {
       const reason = args[1];

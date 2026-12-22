@@ -5,6 +5,8 @@ public struct NewSessionScreen: View {
     @Bindable var model: NewSessionModel
     let onStarted: (String) -> Void
     let onCancel: () -> Void
+    /// The form appears again when the Agent picker's page goes back; only its first appearance loads the screen afresh.
+    @State private var opened = false
 
     public init(model: NewSessionModel, onStarted: @escaping (String) -> Void, onCancel: @escaping () -> Void) {
         self.model = model; self.onStarted = onStarted; self.onCancel = onCancel
@@ -12,25 +14,47 @@ public struct NewSessionScreen: View {
 
     public var body: some View {
         NavigationStack {
-            Form {
+            PhoneList {
                 if model.loadFailed {
                     Section { UnreachableNotice(onRetry: { Task { await model.load() } }) }
                 } else if model.loading {
-                    Section { HStack { ProgressView(); Text("Loading").foregroundStyle(.secondary) } }
+                    Section { DaybreakConnecting(loading: "Loading agents", compact: true, retry: { await model.load() }) }
                 } else {
+                    if model.creatingProject {
+                        Section {
+                            TextField("Project name", text: $model.projectName)
+                                .accessibilityIdentifier("project-name")
+                            LabeledContent("Environment", value: model.hostName)
+                        } footer: {
+                            if model.cleanName.utf16.count > 120 { Text("Use up to 120 characters.") }
+                            else { Text("To use another paired environment, switch in Sessions first.") }
+                        }
+                    }
                     Section {
-                        Picker("Agent", selection: $model.backend) {
+                        Picker(model.creatingProject ? "Main agent" : "Agent", selection: $model.backend) {
                             ForEach(model.backends) { b in
                                 Label { Text(b.name) } icon: { AgentMarkView(backend: b.id, size: 22) }.tag(b.id)
                             }
                         }
                         .pickerStyle(.navigationLink)
+                        if model.creatingProject {
+                            Text(model.backends.isEmpty ? "No project leads available. Check the agents and MOSS version on this environment." : model.leadHint)
+                                .font(.footnote).foregroundStyle(.secondary)
+                        }
                         if let o = model.options, !o.known {
                             Text("This agent shows its models once the session starts.").font(.footnote).foregroundStyle(.secondary)
                         }
                         if !model.modelChoices.isEmpty {
-                            Picker("Model", selection: $model.model) {
-                                ForEach(model.modelChoices) { m in Text(m.name).tag(Optional(m.id)) }
+                            let groups = model.modelGroups
+                            let group = ModelGroup.group(of: model.model, in: groups)
+                            Picker("Model", selection: Binding(get: { group.map { Optional($0.base.id) } ?? model.model }, set: { model.model = $0 })) {
+                                ForEach(groups) { g in Text(g.title).tag(Optional(g.base.id)) }
+                            }
+                            if let g = group, g.hasModes {
+                                Picker("Speed", selection: $model.model) {
+                                    ForEach(g.speeds) { sp in Text(sp.label).tag(Optional(sp.choice.id)) }
+                                }
+                                .pickerStyle(.segmented)
                             }
                             if !model.efforts.isEmpty {
                                 Picker("Effort", selection: $model.effort) {
@@ -39,41 +63,48 @@ public struct NewSessionScreen: View {
                                 .pickerStyle(.segmented)
                             }
                         }
-                    } header: { FormHeader("Agent") }
+                    } header: { FormHeader(model.creatingProject ? "Project lead" : "Agent") }
                     Section {
                         ForEach(model.folders, id: \.self) { f in
                             Button {
                                 model.pickedFolder = f; model.typedFolder = ""
                             } label: {
                                 HStack {
-                                    Label(f, systemImage: "folder").foregroundStyle(.primary).lineLimit(2)
+                                    MossGlyph(.folder)
+                                    Text(f).foregroundStyle(.primary).fadesWhenLong(wrapLines: 2)
                                     Spacer()
-                                    if model.typedFolder.isEmpty, model.pickedFolder == f { Image(systemName: "checkmark").foregroundStyle(.primary) }
+                                    if model.typedFolder.isEmpty, model.pickedFolder == f { MossGlyph(.check, size: 18).foregroundStyle(.primary) }
                                 }
                             }
                             .accessibilityAddTraits(model.typedFolder.isEmpty && model.pickedFolder == f ? [.isSelected] : [])
                         }
                         // The prompt in the readable grey (the system's placeholder grey is fainter).
                         TextField("Another folder: type or paste a path", text: $model.typedFolder,
-                                  prompt: Text("Another folder: type or paste a path").foregroundStyle(Theme.subtle), axis: .vertical)
+                                  prompt: Text("Folder path").foregroundStyle(Theme.subtle), axis: .vertical)
                             .textInputAutocapitalization(.never).autocorrectionDisabled()
                             .font(.system(.body, design: .monospaced))
-                    } header: { FormHeader("Folder") } footer: { Text("Folders of your existing sessions come first. A path is the folder's place on your computer.").foregroundStyle(Theme.subtle) }
-                    if let e = model.errorText { Section { Label(e, systemImage: "exclamationmark.circle").foregroundStyle(.secondary) } }
+                    } header: { FormHeader("Folder") } footer: { Text(model.creatingProject ? "Choose a recent folder or enter a path relative to your home folder." : "Folders of your existing sessions come first. A path is the folder's place on your computer.").foregroundStyle(Theme.subtle) }
+                    if let e = model.errorText { Section { Label(e, moss: .alert).foregroundStyle(.secondary) } }
                 }
             }
             // Room under the bar, as in Settings: the first section's header row sat inside the soft shadow of the bar's
             // glass Start button, and the contrast audit read its grey against that shadow.
             .contentMargins(.top, 20, for: .scrollContent)
-            .navigationTitle("New session")
+            .navigationTitle(model.creatingProject ? "New project" : "New session")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                ToolbarItem(placement: .cancellationAction) { Button("Cancel", action: onCancel) }
+                ToolbarItem(placement: .cancellationAction) { Button("Cancel", action: onCancel).disabled(model.creatingProject && model.starting) }
                 ToolbarItem(placement: .confirmationAction) {
-                    Button("Start") { Task { if let id = await model.start() { onStarted(id) } } }.disabled(!model.canStart)
+                    Button(model.creatingProject ? "Create" : "Start") {
+                        Task { if let id = await model.start() { onStarted(id) } }
+                    }.disabled(!model.canStart)
                 }
             }
-            .task { await model.load() }
+            .task {
+                guard !opened else { return }
+                opened = true
+                await model.open()
+            }
         }
     }
 }

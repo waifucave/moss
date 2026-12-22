@@ -11,7 +11,7 @@ import { FakeApprovalBroker } from "../../../contracts/fakes/approval-broker";
 import { FakeClock } from "../../../contracts/fakes/clock";
 import { pluginRegistryMethods } from "../../../plugin-host/registry-methods";
 import { openPluginRegistry } from "../../open";
-import { fileRegistryStore, memoryRegistryStore } from "../../state";
+import { fileRegistryStore, memoryRegistryStore, registryWritesSettled } from "../../state";
 import { pinnedFetch } from "../../../plugin-host/pinned-fetch";
 import { httpsFetch, IndexClient, type IndexFetch } from "../client";
 
@@ -100,6 +100,8 @@ describe("the index client", () => {
     const store = memoryRegistryStore();
     const cacheDir = temp("moss-idx-cache-");
     await client({ w, store, cacheDir }).c.refresh();
+    // The last good copy is written off the main thread: on disk once the queue has settled.
+    await registryWritesSettled();
     const offline = web();
     const again = client({ w: offline, store, cacheDir }).c;
     again.loadCached();
@@ -145,7 +147,7 @@ describe("the index client", () => {
     expect(store.loadIndexes!().added.map((a) => a.url)).toEqual([url]);
   });
 
-  test("the records are MAC'd: an indexes.json edited outside MOSS reads as empty; one an earlier build wrote reads, its signing records dropped", () => {
+  test("the records are MAC'd: an indexes.json edited outside MOSS reads as empty; one an earlier build wrote reads, its signing records dropped", async () => {
     const dir = temp("moss-idx-state-");
     const macKey = new Uint8Array(32).fill(3);
     let counters: Record<string, number> = {};
@@ -153,6 +155,8 @@ describe("the index client", () => {
     s1.saveIndexes!({ v: 1, added: [{ url: "https://a.test/i.json", addedAt: 1 }], pinned: ["luna"], ...({ accepted: { "index:https://a.test/i.json": { seq: 7 } }, overrides: { luna: H("a") } } as object) });
     expect(fileRegistryStore(dir, { macKey, counters }).loadIndexes!()).toEqual({ v: 1, added: [{ url: "https://a.test/i.json", addedAt: 1 }], pinned: ["luna"] });
     const path = join(dir, "indexes.json");
+    // Changed by hand on disk, once the store's write has landed.
+    await registryWritesSettled();
     writeFileSync(path, readFileSync(path, "utf8").replace("luna", "nova"));
     const tampered: string[] = [];
     expect(fileRegistryStore(dir, { macKey, counters, onTampered: (f) => tampered.push(f) }).loadIndexes!()).toEqual({ v: 1, added: [] });
@@ -188,7 +192,7 @@ describe("the https fetch: pinned, redirects by hand", () => {
     expect(seen).toEqual(["a.example", "b.example"]);
   });
 
-  test("refused: a redirect to a private address or this computer, a name that resolves privately, off https, too many hops", async () => {
+  test("refused: a redirect to a private address or this environment, a name that resolves privately, off https, too many hops", async () => {
     const { f } = net({ "a.example": [PUBLIC], "intranet.example": ["10.0.0.5"], "loop.example": [PUBLIC] }, {
       "a.example": (p) => new Response(null, { status: 302, headers: { location: p === "/to-lan" ? "https://intranet.example/x" : p === "/to-local" ? "https://127.0.0.1:8443/x" : p === "/to-http" ? "http://a.example/x" : "https://a.example/x" } }),
       "intranet.example": () => new Response("secret"),

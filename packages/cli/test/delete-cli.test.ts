@@ -50,3 +50,66 @@ describe("moss account|session|bot delete", () => {
     expect(t.sent).toEqual([]);
   });
 });
+
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { MOSS_PROTOCOL_VERSION, type SessionView } from "@waifucave/moss-protocol";
+import { SessionProcesses } from "../../core/src/auth/moss-caller";
+import { MossTokens } from "../../core/src/auth/moss-tokens";
+import { createMossServer, laneMethodHandlers } from "../../core/src/ipc/moss";
+import { accountDeletionMethods } from "../../core/src/deletion/account-rpc";
+import { botDeletionMethods } from "../../core/src/deletion/bot-rpc";
+import { sessionDeletionMethods } from "../../core/src/deletion/session-rpc";
+import type { AccountClient } from "../../core/src/identity/account";
+import { makeV1CliCall } from "../src/v1-call";
+
+test("the v1 CLI hello and engine deletion handlers accept all three confirmed requests", async () => {
+  const home = mkdtempSync(join(tmpdir(), "moss-delete-cli-"));
+  const removed: string[] = [];
+  const openCard = () => { throw new Error("unexpected app card"); };
+  const account = {
+    accountId: async () => "fixture", deletionMark: async () => null,
+    deleteAccount: async () => { removed.push("account"); return { pending: [] }; },
+    forgetSession: async () => {}, setDeletionMark: async () => {}, clearDeletionMark: async () => {},
+  } as unknown as AccountClient;
+  const server = createMossServer({
+    deviceId: "d".repeat(32), serverVersion: "test", processes: new SessionProcesses(),
+    tokens: new MossTokens({ verifyCli: async t => t === "fixture" }),
+    probe: () => ({ pid: 4242, ancestors: [1], floor: "outside-floor", probe: {
+      sandboxedMac: false, inHostNamespacesLinux: true, tokenRestrictedWin: false, appContainerWin: false,
+    } }),
+    handlers: laneMethodHandlers({
+      ...accountDeletionMethods({ home, openCard, account, clock: { now: Date.now } }),
+      ...botDeletionMethods({ home, openCard, bots: {
+        nameOf: id => id, sessionRemoved() {}, deleteBot: async id => { removed.push(id); return []; },
+      } }),
+      ...sessionDeletionMethods({ home, openCard, host: {
+        get: id => ({ id, kind: "coding" } as SessionView),
+        remove: async id => { removed.push(id); return [{ id, kind: "coding" }]; },
+      } }),
+    }),
+  });
+  let seq = 0;
+  const request = makeV1CliCall("cli-delete", {
+    socketPath: () => "fixture", endpointAnswers: async () => true, token: async () => "fixture",
+    async mossCall(_, hello, method, params) {
+      const socket = {};
+      const { conn } = await server.hello(socket, ++seq, { ...hello, protocolVersion: MOSS_PROTOCOL_VERSION }, () => {});
+      try { return await server.handle(conn, method, params); }
+      finally { server.closed(conn, socket); }
+    },
+  });
+  try {
+    for (const args of [["session", "delete", "c_abc"], ["bot", "delete", "nova"], ["account", "delete"]]) {
+      const t = env();
+      const code = await runDelete(args, { ...t.e, request });
+      expect(t.lines.at(-1)).toBe("Deleted.");
+      expect(code).toBe(0);
+    }
+    expect(removed).toEqual(["c_abc", "nova", "account"]);
+  } finally {
+    server.dispose();
+    rmSync(home, { recursive: true, force: true });
+  }
+});

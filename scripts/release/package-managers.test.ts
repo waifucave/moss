@@ -56,10 +56,11 @@ describe("winget", () => {
     });
   }
 
-  test("the two packages differ in identifier and name, and only one holds the `moss` moniker", () => {
+  test("the two packages differ in identifier and name, and each has its own moniker (`moss` is MOSS, `moss-code` is MOSS Code)", () => {
     expect(WINGET_PACKAGE.code).not.toBe(WINGET_PACKAGE.moss);
-    const monikers = APP_KEYS.map((app) => /^Moniker: (.*)$/m.exec(renderWinget(ROOT, { version: VERSION, url: wingetInstallerUrl(VERSION, app), sha256: SHA, releaseDate: "2026-12-01" }, app)[`${WINGET_PACKAGE[app]}.locale.en-US.yaml`]!)?.[1]);
-    expect(monikers.filter((m) => m !== undefined)).toEqual(["moss"]);
+    const moniker = (app: "code" | "moss") => /^Moniker: (.*)$/m.exec(renderWinget(ROOT, { version: VERSION, url: wingetInstallerUrl(VERSION, app), sha256: SHA, releaseDate: "2026-12-01" }, app)[`${WINGET_PACKAGE[app]}.locale.en-US.yaml`]!)?.[1];
+    expect(moniker("moss")).toBe("moss");
+    expect(moniker("code")).toBe("moss-code");
   });
 });
 

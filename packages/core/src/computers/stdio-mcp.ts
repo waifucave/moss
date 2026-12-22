@@ -45,6 +45,7 @@ import { ContractError, Listeners, type Unsubscribe } from "../contracts/common"
 import type { McpChannel } from "../contracts/plugin-host";
 import type { Contribution, PluginRegistry } from "../contracts/plugin-registry";
 import type { Secret } from "../contracts/secret-store";
+import type { PluginHelperAccess } from "../registry/plugin-helper";
 import type { PluginRunGuard } from "../registry/plugin-run";
 import type { PluginSecretFiles } from "../registry/secret-files";
 import { resolvedPluginStdioMcpServer } from "../runtime-sdk/external-mcp";
@@ -54,8 +55,12 @@ import { pluginLogWriter } from "../plugin-host/daemon-host";
 export interface StdioServerSpec {
   config: { command: string; args?: string[]; env?: Record<string, string> };
   cwd: string;
-  /** Undoes what preparing it did (its secret files). Called once, whenever it stops. */
+  /** Undoes what preparing it did (its secret files, and a helper lease `beforeCall` took). Called once, whenever it stops. */
   release(): void;
+  /** Runs once, before the server's FIRST `tools/call` is written to it (a lease on its plugin's helper, waited for):
+   *  nothing is sent to the server from that call on until it settles, so the helper is ready when the call arrives.
+   *  Listing its tools (`tools/list`) never runs it. Never rejects. */
+  beforeCall?(): Promise<void>;
 }
 
 /** Prepares `server` (its name in the manifest) of `pluginId` to start; throws when it can't (a missing setting or
@@ -166,7 +171,9 @@ class StdioChannel implements McpChannel {
   /** The requests sent to the server it hasn't answered yet (their ids, as JSON): its calls in flight. */
   readonly #pending = new Set<string>();
   readonly #idle = new Set<() => void>();
-  constructor(private readonly write: (line: string) => void, private readonly stop: () => void) {}
+  /** What waits for the server's first call's `before`: the lines sent from that call on, in order. */
+  #held: string[] | undefined;
+  constructor(private readonly write: (line: string) => void, private readonly stop: () => void, private before?: () => Promise<void>) {}
 
   get closed(): boolean {
     return this.#closed;
@@ -194,7 +201,25 @@ class StdioChannel implements McpChannel {
 
   send(message: Record<string, unknown>): void {
     if (this.#closed) throw new ContractError("closed", "the MCP server stopped");
-    this.write(`${JSON.stringify(message)}\n`);
+    const line = `${JSON.stringify(message)}\n`;
+    // The first call starts what it needs (its helper) and waits for it; the lines after it wait behind it, in order.
+    if (this.#held === undefined && this.before !== undefined && message.method === "tools/call") {
+      const before = this.before;
+      this.before = undefined;
+      const held: string[] = (this.#held = []);
+      // A `before` that throws as it is called settles like one that rejects: the hold never stays set.
+      void new Promise<void>((resolve) => resolve(before())).catch(() => {}).then(() => {
+        this.#held = undefined;
+        if (this.#closed) return;
+        try {
+          for (const l of held) this.write(l);
+        } catch {
+          this.stop();
+        }
+      });
+    }
+    if (this.#held !== undefined) this.#held.push(line);
+    else this.write(line);
     // A request waits for its answer; a cancelled one gets none (MCP), so it waits no more.
     if (typeof message.method === "string" && "id" in message) this.#pending.add(JSON.stringify(message.id));
     else if (message.method === "notifications/cancelled" && isObject(message.params) && "requestId" in message.params) {
@@ -452,6 +477,7 @@ export class StdioMcpLauncher {
         }
       },
       () => { void this.#stop(r); },
+      spec.beforeCall,
     );
     this.#running.set(keyOf(pluginId, server), r);
     const record = this.#o.records !== undefined && child.pid !== undefined ? join(this.#o.records, `${child.pid}.json`) : undefined;
@@ -559,7 +585,7 @@ export class StdioMcpLauncher {
     c.times = [...c.times.filter((t) => now - t < STDIO_MCP_CRASH_WINDOW_MS), now];
     if (c.times.length >= STDIO_MCP_CRASHES_TO_STOP) c.stopped = `it crashed ${c.times.length} times in 10 minutes (last: ${reason})`;
     this.#crashes.set(r.pluginId, c);
-    this.#o.log?.(`stdio MCP ${r.pluginId}/${r.server}: crashed (${reason})${c.stopped === undefined ? "" : `; the plugin stopped on this computer`}`);
+    this.#o.log?.(`stdio MCP ${r.pluginId}/${r.server}: crashed (${reason})${c.stopped === undefined ? "" : `; the plugin stopped on this environment`}`);
   }
 
   /** Signals `child`'s group (its tree on Windows). Only while it runs, unless `afterExit` (the sweep right after its
@@ -631,24 +657,38 @@ export function pluginStdioPrepare(o: {
     if (c === undefined || folder === undefined) throw new ContractError("not_installed", `${pluginId} has no stdio MCP server ${server} here`);
     const entry = c.value as StdioEntry;
     if (typeof entry.command !== "string") throw new ContractError("invalid", `${pluginId}'s MCP server ${server} has no command`);
-    // The secrets it names, fetched now and dropped once it's prepared.
-    const names = new Set<string>();
-    for (const v of [entry.command, ...(entry.args ?? []), ...Object.values(entry.env ?? {})]) {
-      const parsed = parseInterpolation(v);
-      if (!parsed.ok) continue;
-      for (const p of parsed.parts) if (p.kind === "secret" || p.kind === "secretFile") names.add(p.key);
-    }
-    const store = o.secrets(pluginId);
+    // The helper it may use (§5.2: its plugin's own, or the one whose owner lists its plugin). Its paths fill the server's
+    // `${helperSocket}` and `${helperData}` and its fence gets them (`guardedMcpServer`), but nothing starts it here: the
+    // lease is taken at the server's FIRST `tools/call` (`beforeCall`, waited for a bounded time, so the helper listens
+    // when that call reaches the server), so listing the server's tools never starts the helper, nor do the macOS
+    // prompts it brings come before a bot uses it. Held while the server runs, given back on every stop path (`release`).
+    const helper = o.guard.helper?.(pluginId);
+    let lease: ReturnType<PluginHelperAccess["acquire"]> | undefined;
+    let ended = false;
+    const beforeCall = helper === undefined ? undefined : async () => {
+      if (ended) return;
+      lease = helper.acquire();
+      await lease.ready;
+    };
     const secrets = new Map<string, string>();
-    for (const name of names) {
-      const v = await store.get(name);
-      if (v !== null) secrets.set(name, v.value.reveal());
-    }
-    const settings = o.settings(pluginId);
-    const dataDir = o.dataDir(pluginId);
     try {
+      // The secrets it names, fetched now and dropped once it's prepared.
+      const names = new Set<string>();
+      for (const v of [entry.command, ...(entry.args ?? []), ...Object.values(entry.env ?? {})]) {
+        const parsed = parseInterpolation(v);
+        if (!parsed.ok) continue;
+        for (const p of parsed.parts) if (p.kind === "secret" || p.kind === "secretFile") names.add(p.key);
+      }
+      const store = o.secrets(pluginId);
+      for (const name of names) {
+        const v = await store.get(name);
+        if (v !== null) secrets.set(name, v.value.reveal());
+      }
+      const settings = o.settings(pluginId);
+      const dataDir = o.dataDir(pluginId);
       const { config, release } = resolvedPluginStdioMcpServer(entry, folder, o.guard, {
         pluginId, server, dataDir, secretFiles: o.secretFiles,
+        ...(helper !== undefined ? { helper: { socket: helper.socket, data: helper.data } } : {}),
         setting: (k) => {
           const v = Object.prototype.hasOwnProperty.call(settings.device, k) ? settings.device[k] : Object.prototype.hasOwnProperty.call(settings.account, k) ? settings.account[k] : undefined;
           return v === undefined || v === null ? undefined : String(v);
@@ -656,7 +696,12 @@ export function pluginStdioPrepare(o: {
         secret: (k) => secrets.get(k),
       });
       const c2 = config as { command: string; args?: string[]; env?: Record<string, string> };
-      return { config: { command: c2.command, ...(c2.args === undefined ? {} : { args: c2.args }), ...(c2.env === undefined ? {} : { env: c2.env }) }, cwd: dataDir, release };
+      const both = () => {
+        ended = true;
+        release();
+        lease?.release();
+      };
+      return { config: { command: c2.command, ...(c2.args === undefined ? {} : { args: c2.args }), ...(c2.env === undefined ? {} : { env: c2.env }) }, cwd: dataDir, release: both, ...(beforeCall === undefined ? {} : { beforeCall }) };
     } finally {
       secrets.clear();
     }

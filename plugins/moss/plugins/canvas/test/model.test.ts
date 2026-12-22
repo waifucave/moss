@@ -25,6 +25,21 @@ describe("how a session moves", () => {
     expect(statusLine({ status: "idle", waiting: { tasks: 2, children: 1 } })).toBe("Waiting · 2 background jobs, 1 session it started");
     expect(statusLine({ status: "idle" })).toBe("Idle");
     expect(statusLine({ status: "failed" })).toBe("Failed");
+    expect(statusLine({ status: "failed", failure: "error" })).toBe("Failed");
+    expect(statusLine({ status: "failed", failure: "crashed" })).toBe("Crashed");
+    expect(statusLine({ status: "failed", failure: "sign-in" })).toBe("Needs sign-in");
+    expect(statusLine({ status: "failed", failure: "stalled" })).toBe("Stalled");
+    // A new turn runs with the old failure kept: it reads running, not the failure.
+    expect(statusLine({ status: "prompting", failure: "crashed" })).toBe("Running");
+    expect(statusLine({ status: "starting", failure: "sign-in" })).toBe("Starting");
+    expect(statusLine({ status: "ready", failure: "sign-in" })).toBe("Needs sign-in");
+    expect(statusLine({ status: "idle", failure: "sign-in" })).toBe("Needs sign-in");
+    expect(statusLine({ status: "idle", failure: "crashed" })).toBe("Crashed");
+    expect(statusLine({ status: "idle", failure: "stalled" })).toBe("Stalled");
+    expect(statusLine({ status: "idle", failure: "error" })).toBe("Idle · the last turn failed");
+    expect(statusLine({ status: "idle", failure: "sign-in", needsYou: { cards: 1, questions: 0 } })).toBe("Needs you");
+    expect(statusLine({ status: "stopped" })).toBe("Stopped");
+    expect(statusLine({ status: "melted" as never })).toBe("Idle");
     expect(statusLine({ status: "idle", needsYou: { cards: 1, questions: 0 } })).toBe("Needs you");
     expect(statusLine({ status: "prompting", subagents: [{ id: "a", name: "x", state: "running", startedAt: 0 }] })).toBe("Running · 1 subagent");
   });
@@ -128,4 +143,13 @@ describe("the model of the sample scene", () => {
     expect(m.byId.get("b")!.parent).toBe(botBlockId("alpha"));
     expect(m.byId.get(botBlockId("alpha"))!.title).toBe("Alpha");
   });
+});
+
+test("project members have their own messageable blocks linked to the lead", () => {
+  const project = { id: "store", name: "Storefront" };
+  const lead: SessionView = { id: project.id, kind: "coding", computer: "Studio", status: "idle", project, startedAt: 1, updatedAt: 1 };
+  const api: SessionView = { ...lead, id: "api", title: "Catalog", startedBy: { kind: "session", session: lead.id } };
+  const model = buildModel({ store: lead, api }, looks);
+  expect(model.byId.get("api")).toMatchObject({ type: "main", parent: "store", messageable: true, meta: "Storefront" });
+  expect(model.edges).toMatchObject([{ kind: "child", a: "store", b: "api" }]);
 });

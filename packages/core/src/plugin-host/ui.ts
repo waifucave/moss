@@ -32,6 +32,10 @@ import { ContractError } from "../contracts/common";
 import { mossProcessOnly, type ApiRouter } from "../contracts/plugin-host";
 import { RUNNING_STATES, type PluginRecord, type PluginRegistry } from "../contracts/plugin-registry";
 import { handler, MethodError, toMethodError, type MethodHandler } from "../rpc/handler";
+import type { PluginDownloads } from "../plugin-downloads/store";
+import { DOWNLOADS_MAX, downloadIsFor } from "@waifucave/moss-plugin-sdk";
+import { PLACED_MAX } from "../registry/placed";
+import { thisPlatform } from "../registry/core";
 
 /** The registry states whose plugins show UI: on and running, or waiting for a point. */
 const SHOWN = new Set(["running", "waiting"]);
@@ -95,7 +99,20 @@ export interface ClientBuildLookup {
  *  bot's own), which the app draws over the bot's. */
 export type UserLayoutOf = (botId: string) => string | undefined;
 
-export function uiViewOf(registry: Entries, r: PluginRecord, builds?: Pick<ClientBuildLookup, "get">, userLayout?: UserLayoutOf): UiPluginView | undefined {
+/** Where the engine keeps a plugin's pinned downloads (`PluginDownloads.filesFolder`), for the view's `downloads`. */
+export type DownloadFolders = Pick<PluginDownloads, "filesFolder">;
+
+/** A bundled plugin's folders used in place (registry/placed.ts), each relative to its own folder, with where it is
+ *  (`placedViewOf`): its view names them, and the app serves a file of one from there. */
+export type PlacedFoldersOf = (r: PluginRecord) => readonly { folder: string; at: string }[];
+
+/** Whether a manifest declares servers of its own (`host.outside.servers`, at least one). */
+function declaresServers(m: { host?: unknown }): boolean {
+  const servers = ((m.host as { outside?: { servers?: unknown } } | undefined)?.outside)?.servers;
+  return Array.isArray(servers) && servers.length > 0;
+}
+
+export function uiViewOf(registry: Entries, r: PluginRecord, builds?: Pick<ClientBuildLookup, "get">, userLayout?: UserLayoutOf, downloadFolders?: DownloadFolders, platform: string = thisPlatform(), placedOf?: PlacedFoldersOf): UiPluginView | undefined {
   const m = r.manifest;
   if (m === undefined || !r.enabled || !SHOWN.has(r.state) || r.treeHash === undefined) return undefined;
   const ui = activeValues<Record<string, unknown>>(registry, "ui", r.id);
@@ -105,6 +122,14 @@ export function uiViewOf(registry: Entries, r: PluginRecord, builds?: Pick<Clien
   const dataFiles = dataFilesOf(registry, r.id);
   const client = m.client;
   if (client === undefined && ui.length === 0 && themes.length === 0 && locales.length === 0 && bot === undefined && dataFiles.length === 0) return undefined;
+  // This computer's downloads only (a download for another platform is never served here). The validator holds a plugin to
+  // DOWNLOADS_MAX on any one platform, an entry with no `platform` counting for each, so this is at most that many: the
+  // wire's own cap (`UiPluginView.downloads`).
+  const downloads = downloadFolders === undefined ? [] : Object.entries(m.downloads ?? {})
+    .filter(([, d]) => downloadIsFor(d, platform))
+    .slice(0, DOWNLOADS_MAX)
+    .map(([name, d]) => ({ name, sha256: d.sha256, folder: downloadFolders.filesFolder(r.id, name, d) }));
+  const placed = (placedOf?.(r) ?? []).slice(0, PLACED_MAX);
   const networkHosts = r.granted.filter((c) => c.startsWith("network:")).map((c) => c.slice("network:".length)).filter((h) => h !== "");
   return {
     pluginId: r.id,
@@ -121,6 +146,10 @@ export function uiViewOf(registry: Entries, r: PluginRecord, builds?: Pick<Clien
     assetBase: r.folder,
     ...(client !== undefined && /\.m?js$/.test(client.entry) ? { clientEntry: client.entry } : {}),
     ...(client?.isolated === true ? { isolated: true as const } : {}),
+    // It declares servers of its own (`host.outside.servers`): the app lets its layer frame their loopback pages.
+    ...(declaresServers(m) ? { servesPages: true as const } : {}),
+    ...(downloads.length > 0 ? { downloads } : {}),
+    ...(placed.length > 0 ? { placed: placed.map((p) => ({ folder: p.folder, at: p.at })) } : {}),
     ...(client !== undefined && builds?.get(r.id, r.treeHash) !== undefined ? { clientBuild: { ...builds.get(r.id, r.treeHash)! } } : {}),
     ui,
     themes,
@@ -129,10 +158,22 @@ export function uiViewOf(registry: Entries, r: PluginRecord, builds?: Pick<Clien
   };
 }
 
-export function uiPluginViews(registry: Pick<PluginRegistry, "list" | "entries"> & Partial<Pick<PluginRegistry, "points">>, builds?: Pick<ClientBuildLookup, "get">, userLayout?: UserLayoutOf): UiPluginView[] {
+/** Settings needs only active themes and languages. Avoid building client views and scanning data files for every plugin. */
+export function appearancePlugins(registry: Pick<PluginRegistry, "list" | "entries">) {
+  const themes = registry.entries("themes").filter((c) => c.state === "active");
+  const locales = registry.entries("locales").filter((c) => c.state === "active");
+  return registry.list().filter((r) => r.manifest !== undefined && r.enabled && SHOWN.has(r.state) && r.treeHash !== undefined)
+    .map((r) => ({
+      pluginId: r.id, name: r.name,
+      themes: themes.filter((c) => c.pluginId === r.id).map((c) => ({ id: (c.value as { id: string }).id })),
+      locales: locales.filter((c) => c.pluginId === r.id).map((c) => ({ lang: (c.value as { lang: string }).lang })),
+    })).filter((p) => p.themes.length > 0 || p.locales.length > 0);
+}
+
+export function uiPluginViews(registry: Pick<PluginRegistry, "list" | "entries"> & Partial<Pick<PluginRegistry, "points">>, builds?: Pick<ClientBuildLookup, "get">, userLayout?: UserLayoutOf, downloadFolders?: DownloadFolders, platform?: string, placedOf?: PlacedFoldersOf): UiPluginView[] {
   const out: UiPluginView[] = [];
   for (const r of registry.list()) {
-    const v = uiViewOf(registry, r, builds, userLayout);
+    const v = uiViewOf(registry, r, builds, userLayout, downloadFolders, platform, placedOf);
     if (v !== undefined) out.push(v);
   }
   return out;
@@ -155,6 +196,10 @@ export interface PluginUiOptions {
   builds?: ClientBuildLookup;
   /** The user's own layout for a bot (its user layer's `layout`); `userLayoutChanged` nudges the app when it changes. */
   userLayout?: UserLayoutOf;
+  /** The engine's folders for plugins' pinned downloads: a view names each of its plugin's (`downloads`). */
+  downloads?: DownloadFolders;
+  /** A bundled plugin's folders used in place: a view names each of its plugin's (`placed`). */
+  placed?: PlacedFoldersOf;
   log?: (line: string) => void;
 }
 
@@ -166,7 +211,7 @@ export const LAYER_CALLS_PER_SECOND = 20;
 export const LAYER_UNRATED_CALLS: ReadonlySet<string> = new Set(["streams.write", "streams.ack"]);
 /** The members whose args carry bytes (a clip, a file), and how many serialized bytes they may take: under the app's
  *  own cap on a layer's call (`LAYER_CALL_MAX` in the app's layer-links.ts, 2,000,000 characters). */
-const BIG_ARGS: ReadonlySet<string> = new Set(["files.write"]);
+const BIG_ARGS: ReadonlySet<string> = new Set(["files.write", "files.writePiece"]);
 export const LAYER_CALL_BIG_MAX_BYTES = 1_500_000;
 /** An answer handed to a component, serialized, at most: one line well under the connection's 4 MiB send buffer
  *  (`ConnWriter`), so a big answer is refused with why rather than cutting the page's connection. */
@@ -277,7 +322,7 @@ export function pluginUi(o: PluginUiOptions): { methods: Record<string, MethodHa
     }
     const record = o.registry.get?.(pluginId);
     if (record === undefined || !record.enabled || !RUNNING_STATES.has(record.state)) throw new ContractError("refused", `${pluginId} isn't running, so its page reaches none of its settings`);
-    if (o.settings === undefined) throw new ContractError("refused", "this computer's plugin settings aren't open");
+    if (o.settings === undefined) throw new ContractError("refused", "this environment's plugin settings aren't open");
     if (call === "settings.get") return o.settings.layerView(pluginId, key as string | undefined, bot);
     // One budget per top-level plugin: its children's pages share it.
     const top = topPluginIdOf(pluginId);
@@ -380,7 +425,7 @@ export function pluginUi(o: PluginUiOptions): { methods: Record<string, MethodHa
   const openWatch = async (pluginId: string, call: string, args: unknown[], follows: Map<string, () => void>): Promise<string> => {
     const refusal = layerCallRefusal(call, true);
     if (refusal !== undefined) throw new ContractError("refused", refusal, { call });
-    if (o.emitTo === undefined) throw new ContractError("refused", "this computer's core doesn't serve a component's watches");
+    if (o.emitTo === undefined) throw new ContractError("refused", "this environment's core doesn't serve a component's watches");
     const mine = [...watches.values()];
     if (mine.filter((w) => w.follows === follows).length >= LAYER_WATCHES_PER_CONNECTION) throw new ContractError("refused", `this page has ${LAYER_WATCHES_PER_CONNECTION} watches open; close one first`);
     if (mine.filter((w) => w.pluginId === pluginId).length >= LAYER_WATCHES_PER_PLUGIN) throw new ContractError("refused", `${pluginId}'s pages have ${LAYER_WATCHES_PER_PLUGIN} watches open; close one first`);
@@ -439,7 +484,7 @@ export function pluginUi(o: PluginUiOptions): { methods: Record<string, MethodHa
 
   return {
     methods: {
-      [M.pluginUi.name]: handler(M.pluginUi, () => ({ plugins: uiPluginViews(o.registry, o.builds, o.userLayout) })),
+      [M.pluginUi.name]: handler(M.pluginUi, () => ({ plugins: uiPluginViews(o.registry, o.builds, o.userLayout, o.downloads, undefined, o.placed) })),
       // A plugin's own UI layer, on its own connection, reaching its own plugin: its host half's handler (`host.call`),
       // a read of its synced store, or a read of its own settings (`settings.get`, `ownSettings` above). The plugin is
       // the connection's (its token's), never a parameter; the call goes through the capability gate from the `ui` side

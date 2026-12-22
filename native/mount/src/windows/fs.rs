@@ -9,6 +9,8 @@
 //!     OWNER RIGHTS, and an entry per leased account, read (0x1200a9) or modify (0x1301ff). A change of it is refused.
 //!   * Names the peer sends that Windows would read otherwise are hidden (the name filter below).
 use super::ffi::*;
+use super::iotrace::{self, Io};
+use super::kept::{self, First, Kept};
 use super::link::Link;
 use super::readahead::{self, Fetch, Fetched, ReadAhead};
 use crate::json::{b64_decode, b64_encode, obj, s, u, Get, J};
@@ -253,6 +255,12 @@ struct Ctx {
     sid: String,
     /// This handle's read-ahead (readahead.rs): the helper's own short-lived buffer for a file read in order.
     ra: Arc<ReadAhead>,
+    /// This handle's counts of its requests' sizes and times (iotrace.rs).
+    io: Arc<Io>,
+    /// The bytes its open was given (kept.rs's `First`), served to its first reads while they last.
+    first: Arc<Mutex<Option<First>>>,
+    /// The file's size as the open saw it (what counts as a small file's read for data mode).
+    size0: u64,
 }
 
 /// A lease key as the engine must send it: `<account SID>/<logon SID>`, the logon SID being `S-1-5-5-<x>-<y>`
@@ -364,14 +372,22 @@ fn sid_str(sid: PVOID) -> String {
     v
 }
 
-/// The lease of the request being served: `<account SID>/<logon SID>` from its Create's access token.
+/// The lease of the request being served: `<account SID>/<logon SID>` from its access token, which a Create carries
+/// and so does a rename (WinFsp asks the security of a rename's target by name when the rename replaces a file, inside
+/// the SetInformation request: its token is the renamer's). Any other request carries none: no lease.
 fn opener() -> String {
     unsafe {
         let oc = (st().wf.get_operation_context)();
         if oc.is_null() || (*oc).Request.is_null() {
             return String::new();
         }
-        let tok = std::ptr::read_unaligned((*oc).Request.add(REQ_CREATE_ACCESS_TOKEN) as *const u64);
+        let rq = (*oc).Request;
+        let at = match std::ptr::read_unaligned(rq.add(REQ_KIND) as *const u32) {
+            KIND_CREATE => REQ_CREATE_ACCESS_TOKEN,
+            KIND_SET_INFORMATION if matches!(std::ptr::read_unaligned(rq.add(REQ_SET_INFORMATION_CLASS) as *const u32), FILE_RENAME_INFORMATION_CLASS | FILE_RENAME_INFORMATION_EX_CLASS) => REQ_RENAME_ACCESS_TOKEN,
+            _ => return String::new(),
+        };
+        let tok = std::ptr::read_unaligned(rq.add(at) as *const u64);
         let h = (tok & 0xffff_ffff) as usize as HANDLE;
         let mut buf = vec![0u8; 4096];
         let mut len = 0u32;
@@ -424,13 +440,26 @@ fn call_by(method: &str, params: J, sid: &str, until: Option<std::time::Instant>
     }
     // A change: what was kept of the other computer's files is dropped before it is sent and again once it is answered,
     // and so are the read-ahead buffers of the files it names (a write, a size change, a rename, a delete).
+    // Measured only under `--trace`: the time dropping what was kept, before and after the call.
+    let traced = iotrace::TRACE.load(Ordering::Relaxed);
+    let f0 = traced.then(std::time::Instant::now);
     let touched = if method == "mount.fsync" { Vec::new() } else { touched_paths(&params) };
     forget_attrs();
     forget_data(Some(&touched));
+    let f1 = f0.map(|t| t.elapsed());
     let r = call_link(method, params, sid, until);
+    let f2 = traced.then(std::time::Instant::now);
     forget_attrs();
     forget_data(Some(&touched));
+    if let (Some(a), Some(b)) = (f1, f2) {
+        FORGET.with(|c| c.set(a + b.elapsed()));
+    }
     r
+}
+
+thread_local! {
+    /// The measurement's (`--trace`): this thread's last change call's time dropping what was kept, before and after it.
+    static FORGET: std::cell::Cell<std::time::Duration> = const { std::cell::Cell::new(std::time::Duration::ZERO) };
 }
 
 /// After a change of leases: the read-ahead buffers of every handle whose lease is no longer live dropped, and the calls
@@ -441,6 +470,7 @@ pub fn drop_unleased_data() {
         let c = unsafe { &*(*h as *const Ctx) };
         if !c.dir && !live(&c.sid) {
             c.ra.drop_all();
+            *c.first.lock().unwrap() = None;
         }
     }
 }
@@ -456,7 +486,7 @@ fn touched_paths(params: &J) -> Vec<String> {
     out
 }
 
-/// The read-ahead buffers of these paths dropped (all of them when `paths` is None): each file open at or inside a
+/// The read-ahead buffers and the first bytes (kept.rs) of these paths dropped (all of them when `paths` is None): each file open at or inside a
 /// named path, whatever the spelling's case. Never held while a buffer's own lock is waited on.
 fn forget_data(paths: Option<&[String]>) {
     let low: Option<Vec<String>> = paths.map(|ps| ps.iter().map(|p| p.to_lowercase()).collect());
@@ -477,6 +507,7 @@ fn forget_data(paths: Option<&[String]>) {
         };
         if hit {
             c.ra.drop_all();
+            *c.first.lock().unwrap() = None;
         }
     }
 }
@@ -546,64 +577,123 @@ fn fill(attr: &J, fi: *mut FileInfo) -> bool {
     dir
 }
 
-/// How long an attribute the engine answered is kept (ms): the hello's `cache.attrTtlMs`/`entryTtlMs` (the contract's
-/// short lifetimes, as the Linux helper keeps them); 0 keeps nothing.
-static KEEP_MS: AtomicU64 = AtomicU64::new(0);
-/// The attributes answered, by account and path, with when: an open's security lookup, its open and the file
-/// information asked after it then cost one round trip, not one each.
-static ATTRS: Mutex<Option<std::collections::HashMap<(String, String), (J, std::time::Instant)>>> = Mutex::new(None);
-/// Bumped whenever the kept attributes are dropped: an answer asked for before the drop is not kept after it.
-static ATTR_GEN: AtomicU64 = AtomicU64::new(0);
-/// The most attributes kept at once (past it, all are dropped and kept afresh).
-const ATTRS_MAX: usize = 4096;
+/// What the helper keeps of the other computer's files (kept.rs): attributes by lease and path for the hello's
+/// `cache.attrTtlMs`/`entryTtlMs` (the contract's short lifetimes, as the Linux helper keeps them; 0 keeps nothing),
+/// small files' data from listings in data mode, and each handle's first bytes. An open's security lookup, its open and
+/// the file information asked after it then cost one round trip, not one each; after a listing, none.
+fn kept() -> &'static Kept {
+    static K: OnceLock<Kept> = OnceLock::new();
+    K.get_or_init(|| Kept::new(0))
+}
 
 pub fn set_keep(ms: u64) {
-    KEEP_MS.store(ms, Ordering::SeqCst);
+    kept().set_keep(ms);
 }
 
-/// Every kept attribute dropped: on any change this helper sends, and on the engine's invalidation.
+/// Every kept attribute and listing's data dropped: on any change this helper sends, and on the engine's invalidation.
 pub fn forget_attrs() {
-    ATTR_GEN.fetch_add(1, Ordering::SeqCst);
-    if let Some(t) = ATTRS.lock().unwrap().as_mut() {
-        t.clear();
-    }
+    kept().forget();
 }
 
-/// The calls that change nothing on the other computer: the rest drop the kept attributes.
+/// The calls that change nothing on the other computer: the rest drop what is kept.
 fn reads_only(method: &str) -> bool {
-    matches!(method, "mount.getattr" | "mount.read" | "mount.readdir" | "mount.statfs")
+    matches!(method, "mount.getattr" | "mount.read" | "mount.readdir" | "mount.statfs" | "mount.open")
 }
 
 fn getattr(path: &str, sid: &str) -> Result<J, NTSTATUS> {
-    let keep = std::time::Duration::from_millis(KEEP_MS.load(Ordering::SeqCst));
-    let key = (sid.to_string(), path.to_string());
-    if !keep.is_zero() {
-        if let Some((a, at)) = ATTRS.lock().unwrap().as_ref().and_then(|t| t.get(&key)) {
-            if at.elapsed() < keep {
-                return Ok(a.clone());
-            }
+    let r = kept().getattr(sid, path, || {
+        let at = std::time::Instant::now();
+        let r = call("mount.getattr", obj(vec![("path", s(path))]), sid);
+        iotrace::add_mount("getattr", at.elapsed());
+        let a = r?.get("attr").filter(|a| !a.is_null()).cloned();
+        if a.as_ref().is_some_and(|a| a.get("type").and_then(|t| t.str()) == Some("dir")) {
+            kept::note_folder(sid, path);
         }
+        Ok(a)
+    })?;
+    // "Not there" is never kept (the contract's negativeTtlMs is 0).
+    r.ok_or(STATUS_OBJECT_NAME_NOT_FOUND)
+}
+
+/// What an open's security lookup brought for the open after it, on the same dispatcher thread (WinFsp asks the
+/// security of the name and then opens it within one Create): the file's attributes and its first bytes.
+struct Ahead {
+    sid: String,
+    path: String,
+    gen: u64,
+    attr: J,
+    first: Option<First>,
+}
+thread_local! {
+    static AHEAD: std::cell::RefCell<Option<Ahead>> = const { std::cell::RefCell::new(None) };
+}
+
+/// Whether the Create being served opens an existing file to read its data (never a folder, a new file or a rename's
+/// target folder): then its lookup asks `mount.open`, which brings the attributes and the first bytes together.
+fn opens_to_read() -> bool {
+    unsafe {
+        let oc = (st().wf.get_operation_context)();
+        if oc.is_null() || (*oc).Request.is_null() {
+            return false;
+        }
+        let rq = (*oc).Request;
+        let kind = std::ptr::read_unaligned(rq.add(REQ_KIND) as *const u32);
+        let options = std::ptr::read_unaligned(rq.add(REQ_CREATE_OPTIONS) as *const u32);
+        let desired = std::ptr::read_unaligned(rq.add(REQ_CREATE_DESIRED_ACCESS) as *const u32);
+        let flags = std::ptr::read_unaligned(rq.add(REQ_CREATE_FLAGS) as *const u32);
+        kind == KIND_CREATE
+            && options >> 24 == FILE_OPEN
+            && options & FILE_DIRECTORY_FILE == 0
+            && flags & REQ_CREATE_OPEN_TARGET_DIRECTORY == 0
+            && desired & (FILE_READ_DATA | GENERIC_READ | GENERIC_ALL | MAXIMUM_ALLOWED) != 0
     }
-    let gen = ATTR_GEN.load(Ordering::SeqCst);
+}
+
+/// The lookup of a file opened to be read whose attributes aren't kept: one `mount.open` in place of the getattr it would
+/// send (attributes and the first `OPEN_INLINE` bytes: a small file's reads, its end included, then cost nothing more),
+/// its bytes left for the open that follows. None: not asked, or not answered in a way that stands for a getattr (a
+/// folder, a read refused, an engine without it): the caller asks `mount.getattr` as before (or has it kept).
+fn look_ahead(path: &str, sid: &str) -> Option<Result<J, NTSTATUS>> {
+    // Kept attributes answer the lookup with no call at all (the open then takes kept bytes, or its first read fetches
+    // them): `mount.open` only stands in for the getattr an open would send anyway; never for a path seen as a folder.
+    if kept().keep().is_zero() || kept().attr(sid, path).is_some() || !opens_to_read() || kept::folder_hint(sid, path) {
+        return None;
+    }
+    let gen = kept().gen();
     let at = std::time::Instant::now();
-    let r = call("mount.getattr", obj(vec![("path", s(path))]), sid)?;
-    match r.get("attr") {
-        Some(a) if !a.is_null() => {
-            if !keep.is_zero() {
-                let mut t = ATTRS.lock().unwrap();
-                if ATTR_GEN.load(Ordering::SeqCst) == gen {
-                    let t = t.get_or_insert_with(Default::default);
-                    if t.len() >= ATTRS_MAX {
-                        t.clear();
-                    }
-                    t.insert(key, (a.clone(), at));
-                }
+    let r = call("mount.open", obj(vec![("path", s(path)), ("length", u(kept::OPEN_INLINE))]), sid);
+    iotrace::add_mount("open", at.elapsed());
+    let r = match r {
+        Ok(r) => r,
+        // What a getattr would have answered too, or a wait it would only repeat.
+        Err(e) if e == STATUS_OBJECT_NAME_NOT_FOUND || e == STATUS_IO_TIMEOUT || e == STATUS_NETWORK_BUSY => return Some(Err(e)),
+        Err(e) => {
+            if e == STATUS_FILE_IS_A_DIRECTORY {
+                kept::note_folder(sid, path);
+                iotrace::add_mount("openDir", std::time::Duration::ZERO);
             }
-            Ok(a.clone())
+            return None;
         }
-        // "Not there" is never kept (the contract's negativeTtlMs is 0).
-        _ => Err(STATUS_OBJECT_NAME_NOT_FOUND),
+    };
+    let attr = r.get("attr").filter(|a| !a.is_null())?.clone();
+    kept().put_attr(gen, at, sid, path, &attr);
+    let data = b64_decode(r.get("data").and_then(|d| d.str()).unwrap_or("")).unwrap_or_default();
+    let eof = r.get("eof").and_then(|e| e.boolean()).unwrap_or(false);
+    // A small file's whole bytes kept by their stamp too: the program's next open of it (a stat and then a read, a file
+    // read twice) takes them instead of asking again, while they last.
+    if eof && kept::stamp(&attr).is_some_and(|st| st.size() <= kept::SMALL && st.size() == data.len() as u64) {
+        kept().put_data(gen, at, sid, path, &attr, data.clone());
     }
+    let first = kept().first_of_read(gen, at, &attr, data, eof);
+    AHEAD.with(|a| *a.borrow_mut() = Some(Ahead { sid: sid.to_string(), path: path.to_string(), gen, attr: attr.clone(), first }));
+    Some(Ok(attr))
+}
+
+/// What this thread's lookup left for an open of `path` by `sid`: nothing once anything kept was dropped after it was
+/// asked for (`gen`, the open's own snapshot).
+fn take_ahead(path: &str, sid: &str, gen: u64) -> Option<Ahead> {
+    let a = AHEAD.with(|a| a.borrow_mut().take())?;
+    (a.sid == sid && a.path == path && a.gen == gen).then_some(a)
 }
 
 fn put_sd(sd: PVOID, psize: *mut usize) -> NTSTATUS {
@@ -641,6 +731,7 @@ unsafe extern "C" fn get_volume_info(_fs: *mut FileSystem, vi: *mut VolumeInfo) 
 }
 
 unsafe extern "C" fn get_security_by_name(_fs: *mut FileSystem, name: PWSTR, pattr: *mut u32, sd: PVOID, psize: *mut usize) -> NTSTATUS {
+    let _t = iotrace::timed_mount("secByName");
     // Refused first, locally: an opener outside the live leases never reaches a lookup or the link.
     let who = opener();
     if !live(&who) {
@@ -648,7 +739,11 @@ unsafe extern "C" fn get_security_by_name(_fs: *mut FileSystem, name: PWSTR, pat
         return refusal(&who);
     }
     let path = tri!(rel(name));
-    let a = tri!(getattr(&path, &who));
+    AHEAD.with(|a| *a.borrow_mut() = None);
+    let a = match look_ahead(&path, &who) {
+        Some(r) => tri!(r),
+        None => tri!(getattr(&path, &who)),
+    };
     if !pattr.is_null() {
         *pattr = if a.get("type").and_then(|t| t.str()) == Some("dir") { FILE_ATTRIBUTE_DIRECTORY } else { FILE_ATTRIBUTE_ARCHIVE };
     }
@@ -668,13 +763,21 @@ fn room(sid: &str) -> Result<(), NTSTATUS> {
 /// Handles made since the mount began (for the invalidation's log line).
 static OPENS_SEEN: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
 
-fn new_ctx(path: String, dir: bool, sid: String, pfc: *mut PVOID) {
+/// `gen`: what is kept as of when the open began (kept.rs). First bytes given to an open that a drop came after are let
+/// go once the handle is in the set the drops walk: a drop's generation is bumped before it walks the handles, so either
+/// the check below sees it or the walk sees the handle.
+fn new_ctx(path: String, dir: bool, sid: String, size0: u64, first: Option<First>, gen: u64, pfc: *mut PVOID) {
     OPENS_SEEN.fetch_add(1, Ordering::Relaxed);
     *st().opens.lock().unwrap().entry(sid.clone()).or_insert(0) += 1;
     remember(&path);
-    let b = Box::new(Ctx { path: Mutex::new(path), dir, sid, listing: Mutex::new(None), ra: ReadAhead::new(readahead::global_budget()) });
+    let b = Box::new(Ctx { path: Mutex::new(path), dir, sid, listing: Mutex::new(None), ra: ReadAhead::new(readahead::global_budget()), io: Arc::new(Io::new()), first: Arc::new(Mutex::new(first)), size0 });
     let p = Box::into_raw(b);
     st().handles.lock().unwrap().insert(p as usize);
+    if kept().gen() != gen {
+        if let Ok(mut f) = unsafe { &*p }.first.lock() {
+            *f = None;
+        }
+    }
     unsafe { *pfc = p as PVOID };
     // No data cached in the kernel for this handle (the Create response's DisableCache bit, offset 124: Version, Size,
     // Kind, Hint, IoStatus, then UserContext, UserContext2, GrantedAccess, the descriptor's buffer, FileInfo, FileName):
@@ -689,6 +792,8 @@ fn new_ctx(path: String, dir: bool, sid: String, pfc: *mut PVOID) {
 }
 
 unsafe extern "C" fn create(_fs: *mut FileSystem, name: PWSTR, options: u32, _granted: u32, _attrs: u32, _sd: PVOID, _alloc: u64, pfc: *mut PVOID, fi: *mut FileInfo) -> NTSTATUS {
+    let _t = iotrace::timed_mount("create");
+    AHEAD.with(|a| *a.borrow_mut() = None);
     let path = tri!(rel(name));
     let sid = opener();
     if !live(&sid) {
@@ -706,13 +811,17 @@ unsafe extern "C" fn create(_fs: *mut FileSystem, name: PWSTR, options: u32, _gr
     let r = tri!(r);
     let attr = r.get("attr").cloned().unwrap_or(J::Null);
     fill(&attr, fi);
-    new_ctx(path, dir, sid, pfc);
+    new_ctx(path, dir, sid, 0, None, kept().gen(), pfc);
     STATUS_SUCCESS
 }
 
-unsafe extern "C" fn open(_fs: *mut FileSystem, name: PWSTR, _options: u32, _granted: u32, pfc: *mut PVOID, fi: *mut FileInfo) -> NTSTATUS {
+unsafe extern "C" fn open(_fs: *mut FileSystem, name: PWSTR, _options: u32, granted: u32, pfc: *mut PVOID, fi: *mut FileInfo) -> NTSTATUS {
+    let _t = iotrace::timed_mount("open");
     let path = tri!(rel(name));
     let sid = opener();
+    let gen = kept().gen();
+    // What this Create's security lookup brought (taken in any case: it is for this open or none).
+    let ahead = take_ahead(&path, &sid, gen);
     if !live(&sid) {
         eprintln!("moss-mount: refused opener {sid}");
         return refusal(&sid);
@@ -721,14 +830,33 @@ unsafe extern "C" fn open(_fs: *mut FileSystem, name: PWSTR, _options: u32, _gra
         return STATUS_CANT_WAIT;
     }
     tri!(room(&sid));
-    let a = tri!(getattr(&path, &sid));
+    // The lookup's `mount.open` answer, else kept attributes (no call), else the getattr: an open never asks more than
+    // the baseline's one getattr, and nothing when kept attributes answer it.
+    let (a, first) = match ahead {
+        Some(x) => (x.attr, x.first),
+        None => (tri!(getattr(&path, &sid)), None),
+    };
     let dir = fill(&a, fi);
-    new_ctx(path, dir, sid, pfc);
+    let size0 = a.get("size").and_then(|v| v.num()).unwrap_or(0.0) as u64;
+    // A file opened to read its data takes kept bytes of the same stamp (a listing's in data mode, an earlier read's).
+    let first = if dir || granted & (FILE_READ_DATA | GENERIC_READ | GENERIC_ALL) == 0 {
+        None
+    } else {
+        first.or_else(|| {
+            let f = kept().first_for(&sid, &path, &a);
+            if f.is_some() {
+                iotrace::add_mount("openKept", std::time::Duration::ZERO);
+            }
+            f
+        })
+    };
+    new_ctx(path, dir, sid, size0, first, gen, pfc);
     STATUS_SUCCESS
 }
 
 unsafe extern "C" fn overwrite(_fs: *mut FileSystem, fc: PVOID, _attrs: u32, _replace: u8, _alloc: u64, fi: *mut FileInfo) -> NTSTATUS {
     let c = ctx(fc);
+    let _t = iotrace::timed(&c.io, "overwrite");
     tri!(check(c));
     let path = c.path.lock().unwrap().clone();
     let r = tri!(call("mount.setattr", obj(vec![("path", s(&path)), ("size", u(0))]), &c.sid));
@@ -737,6 +865,7 @@ unsafe extern "C" fn overwrite(_fs: *mut FileSystem, fc: PVOID, _attrs: u32, _re
 }
 
 unsafe extern "C" fn cleanup(_fs: *mut FileSystem, fc: PVOID, _name: PWSTR, flags: u32) {
+    let _t = iotrace::timed_mount("cleanup");
     let c = ctx(fc);
     inject::note(|| format!("cleanup {} flags={flags:#x} leased={}", c.path.lock().unwrap(), check(c).is_ok()));
     // A delete-on-close is a request like any other: refused here once the handle's lease is dropped.
@@ -747,6 +876,7 @@ unsafe extern "C" fn cleanup(_fs: *mut FileSystem, fc: PVOID, _name: PWSTR, flag
 }
 
 unsafe extern "C" fn close(_fs: *mut FileSystem, fc: PVOID) {
+    let _t = iotrace::timed_mount("close");
     st().handles.lock().unwrap().remove(&(fc as usize));
     let b = Box::from_raw(fc as *mut Ctx);
     // Nothing is kept after close; a call still on its way is thrown away when it comes.
@@ -757,6 +887,7 @@ unsafe extern "C" fn close(_fs: *mut FileSystem, fc: PVOID) {
     if let Some(n) = st().opens.lock().unwrap().get_mut(&b.sid) {
         *n = n.saturating_sub(1);
     }
+    iotrace::closed(&b.io);
     drop(b);
 }
 
@@ -791,13 +922,22 @@ fn answer(fs: usize, hint: u64, kind: u32, status: NTSTATUS, n: u32, fi: Option<
 
 /// One `mount.read` for the read-ahead's use (a direct read when it has a budget, a call ahead when it has none): the
 /// lease is checked first, the answer's bytes, its end-of-file mark and the file's size as its attributes give it.
-fn fetcher(path: String, sid: String) -> Fetch {
+fn fetcher(path: String, sid: String, io: Arc<Io>) -> Fetch {
     Arc::new(move |offset: u64, want: usize, until: Option<std::time::Instant>| -> Result<Fetched, NTSTATUS> {
         if !live(&sid) {
             return Err(STATUS_ACCESS_DENIED);
         }
-        let r = call_by("mount.read", obj(vec![("path", s(&path)), ("offset", u(offset)), ("length", u(want as u64))]), &sid, until)?;
+        let t0 = std::time::Instant::now();
+        let r = call_by("mount.read", obj(vec![("path", s(&path)), ("offset", u(offset)), ("length", u(want as u64))]), &sid, until);
+        let r = match r {
+            Ok(r) => r,
+            Err(e) => {
+                iotrace::add(&io, "readCall", t0.elapsed(), 0);
+                return Err(e);
+            }
+        };
         let data = b64_decode(r.get("data").and_then(|d| d.str()).unwrap_or("")).unwrap_or_default();
+        iotrace::add(&io, "readCall", t0.elapsed(), data.len() as u64);
         let eof = r.get("eof").and_then(|e| e.boolean()).unwrap_or(false);
         let size = r.get("attr").and_then(|a| a.get("size")).and_then(|v| v.num()).map(|v| v as u64);
         Ok(Fetched { data, eof, size })
@@ -807,15 +947,42 @@ fn fetcher(path: String, sid: String) -> Fetch {
 /// A read, carried to the engine, through the handle's read-ahead (readahead.rs): a file read in order is asked for
 /// ahead in 1 MiB calls; any other read is one direct request per megabyte, as it always was. The lease is checked
 /// again first (it may have been dropped while this waited), and again before anything is served from the buffer.
-fn do_read(ra: &Arc<ReadAhead>, path: &str, sid: &str, buf: *mut u8, offset: u64, len: u32, until: std::time::Instant) -> (NTSTATUS, u32) {
+#[allow(clippy::too_many_arguments)]
+fn do_read(ra: &Arc<ReadAhead>, io: &Arc<Io>, first: &Arc<Mutex<Option<First>>>, size0: u64, path: &str, sid: &str, buf: *mut u8, offset: u64, len: u32, until: std::time::Instant) -> (NTSTATUS, u32) {
     if !live(sid) {
         return (STATUS_ACCESS_DENIED, 0);
     }
     if len == 0 {
         return (STATUS_SUCCESS, 0);
     }
+    // A small file's read (its first): what turns data mode on (kept.rs).
+    if offset == 0 && size0 <= kept::SMALL {
+        kept().note_small_read(std::time::Instant::now());
+    }
     let out = unsafe { std::slice::from_raw_parts_mut(buf, len as usize) };
-    let fetch = fetcher(path.to_string(), sid.to_string());
+    // The bytes the open was given, while they last; the lease checked before the copy out.
+    {
+        let mut f = first.lock().unwrap();
+        let t0 = std::time::Instant::now();
+        let served = f.as_ref().map(|k| k.serve(offset, &mut *out, kept().keep(), &|| live(sid)));
+        match served {
+            Some(Some(Ok(0))) => return (STATUS_END_OF_FILE, 0),
+            Some(Some(Ok(n))) => {
+                iotrace::add(io, "readKept", t0.elapsed(), n as u64);
+                return (STATUS_SUCCESS, n as u32);
+            }
+            Some(Some(Err(e))) => return (e, 0),
+            // Out of date, or a read they can't answer: dropped, and read as before.
+            Some(None) => *f = None,
+            None => {}
+        }
+    }
+    // A small file's first read: the whole file in the one call the read costs anyway, kept by its stamp, so the read of
+    // its end and the program's next open of it ask nothing more.
+    if offset == 0 && size0 <= kept::SMALL && !kept().keep().is_zero() {
+        return read_whole(io, first, size0, path, sid, out, until);
+    }
+    let fetch = fetcher(path.to_string(), sid.to_string(), io.clone());
     let max_age = std::time::Duration::from_millis(st().watched_max_ms.load(Ordering::SeqCst).min(readahead::AGE_MAX_MS));
     let alive = || live(sid);
     match ra.read(offset, out, &fetch, &alive, max_age, until) {
@@ -825,8 +992,64 @@ fn do_read(ra: &Arc<ReadAhead>, path: &str, sid: &str, buf: *mut u8, offset: u64
     }
 }
 
-/// A write, carried to the engine; the lease checked again first.
-fn do_write(path: &str, sid: &str, buf: *const u8, offset: u64, len: u32, to_end: bool, constrained: bool, until: std::time::Instant) -> (NTSTATUS, u32, FileInfo) {
+/// The first read of a small file: one `mount.read` of the whole file (as long as the read asked or the file's size,
+/// whichever is more; the contract's `MOUNT_IO_MAX` at most). When the answer is the whole file its bytes become the
+/// handle's first bytes and are kept by their stamp (kept.rs); the read is served from them. Otherwise the bytes answer
+/// this read as a direct read's would, and a failure is this read's.
+#[allow(clippy::too_many_arguments)]
+fn read_whole(io: &Arc<Io>, first: &Arc<Mutex<Option<First>>>, size0: u64, path: &str, sid: &str, out: &mut [u8], until: std::time::Instant) -> (NTSTATUS, u32) {
+    let want = (out.len() as u64).max(size0).clamp(1, readahead::CHUNK as u64);
+    let gen = kept().gen();
+    let at = std::time::Instant::now();
+    let r = call_by("mount.read", obj(vec![("path", s(path)), ("offset", u(0)), ("length", u(want))]), sid, Some(until));
+    iotrace::add(io, "readWhole", at.elapsed(), 0);
+    // A failure is this read's, as a direct read's would be (a read rule's refusal, a timeout).
+    let r = match r {
+        Ok(r) => r,
+        Err(e) => return (e, 0),
+    };
+    let data = b64_decode(r.get("data").and_then(|d| d.str()).unwrap_or("")).unwrap_or_default();
+    let eof = r.get("eof").and_then(|e| e.boolean()).unwrap_or(false);
+    let attr = r.get("attr").filter(|a| !a.is_null()).cloned().unwrap_or(J::Null);
+    let whole = eof && kept::stamp(&attr).is_some_and(|st| st.size() == data.len() as u64 && st.size() <= kept::SMALL);
+    if whole {
+        kept().put_data(gen, at, sid, path, &attr, data.clone());
+        kept().put_attr(gen, at, sid, path, &attr);
+        if let Some(f) = kept().first_of_read(gen, at, &attr, data.clone(), true) {
+            let mut g = first.lock().unwrap();
+            // Checked under the handle's lock: a drop bumps the generation before it clears the handles' bytes.
+            *g = (kept().gen() == gen).then_some(f);
+            if let Some(Some(r)) = g.as_ref().map(|k| k.serve(0, &mut *out, kept().keep(), &|| live(sid))) {
+                return match r {
+                    Ok(0) => (STATUS_END_OF_FILE, 0),
+                    Ok(n) => (STATUS_SUCCESS, n as u32),
+                    Err(e) => (e, 0),
+                };
+            }
+            *g = None;
+        }
+    }
+    // Not kept: these bytes answer this read as a direct read would have (the lease checked before the copy out).
+    if !live(sid) {
+        return (STATUS_ACCESS_DENIED, 0);
+    }
+    let n = data.len().min(out.len());
+    out[..n].copy_from_slice(&data[..n]);
+    if n == 0 { (STATUS_END_OF_FILE, 0) } else { (STATUS_SUCCESS, n as u32) }
+}
+
+/// A write, carried to the engine; the lease checked again first. Its sizes and times counted (iotrace.rs).
+fn do_write(io: &Io, path: &str, sid: &str, buf: *const u8, offset: u64, len: u32, to_end: bool, constrained: bool, until: std::time::Instant) -> (NTSTATUS, u32, FileInfo) {
+    let t0 = std::time::Instant::now();
+    let (mut pieces, mut first) = (0u32, None);
+    let out = write_pieces(io, &mut pieces, &mut first, path, sid, buf, offset, len, to_end, constrained, until);
+    iotrace::write_done(io, len, pieces, first, t0.elapsed(), out.0);
+    out
+}
+
+/// `do_write`'s work: the `mount.write` calls it sent counted in `pieces`, the time of a getattr sent first in `first`.
+#[allow(clippy::too_many_arguments)]
+fn write_pieces(io: &Io, pieces: &mut u32, first: &mut Option<std::time::Duration>, path: &str, sid: &str, buf: *const u8, offset: u64, len: u32, to_end: bool, constrained: bool, until: std::time::Instant) -> (NTSTATUS, u32, FileInfo) {
     let mut fi = FileInfo::default();
     if !live(sid) {
         return (STATUS_ACCESS_DENIED, 0, fi);
@@ -834,7 +1057,10 @@ fn do_write(path: &str, sid: &str, buf: *const u8, offset: u64, len: u32, to_end
     let mut off = offset;
     let mut len = len as u64;
     if to_end || constrained {
-        let a = match getattr(path, sid) { Ok(a) => a, Err(e) => return (e, 0, fi) };
+        let g0 = std::time::Instant::now();
+        let a = getattr(path, sid);
+        *first = Some(g0.elapsed());
+        let a = match a { Ok(a) => a, Err(e) => return (e, 0, fi) };
         let size = a.get("size").and_then(|v| v.num()).unwrap_or(0.0) as u64;
         if to_end {
             off = size;
@@ -852,7 +1078,21 @@ fn do_write(path: &str, sid: &str, buf: *const u8, offset: u64, len: u32, to_end
     while done < len {
         let n = (len - done).min(1 << 20) as usize;
         let slice = unsafe { std::slice::from_raw_parts(buf.add(done as usize), n) };
-        match call_by("mount.write", obj(vec![("path", s(path)), ("offset", u(off + done)), ("data", s(&b64_encode(slice)))]), sid, Some(until)) {
+        let p0 = std::time::Instant::now();
+        *pieces += 1;
+        let params = obj(vec![("path", s(path)), ("offset", u(off + done)), ("data", s(&b64_encode(slice)))]);
+        let traced = iotrace::TRACE.load(Ordering::Relaxed);
+        let e = if traced { p0.elapsed() } else { std::time::Duration::ZERO };
+        let r = call_by("mount.write", params, sid, Some(until));
+        iotrace::add(io, "writePiece", p0.elapsed(), n as u64);
+        if traced {
+            let (line, wait) = super::link::LAST_CALL.with(|c| c.get());
+            iotrace::add_handle(io, "wEncode", e);
+            iotrace::add_handle(io, "wLine", line);
+            iotrace::add_handle(io, "wWait", wait);
+            iotrace::add_handle(io, "wForget", FORGET.with(|c| c.take()));
+        }
+        match r {
             Ok(r) => last = r.get("attr").cloned().unwrap_or(J::Null),
             Err(e) => return (e, done as u32, fi),
         }
@@ -880,10 +1120,15 @@ unsafe extern "C" fn read(fs: *mut FileSystem, fc: PVOID, buf: PVOID, offset: u6
     let path = c.path.lock().unwrap().clone();
     let sid = c.sid.clone();
     let ra = c.ra.clone();
+    let io = c.io.clone();
+    let first = c.first.clone();
+    let size0 = c.size0;
     if let Some((hint, kind)) = pending_of() {
         let (fsu, bufu) = (fs as usize, buf as usize);
         if !inject::no_thread(&path) && std::thread::Builder::new().name("mount-read".into()).spawn(move || {
-            let (status, n) = do_read(&ra, &path, &sid, bufu as *mut u8, offset, len, until);
+            let t0 = std::time::Instant::now();
+            let (status, n) = do_read(&ra, &io, &first, size0, &path, &sid, bufu as *mut u8, offset, len, until);
+            iotrace::read_done(&io, len, n, t0.elapsed());
             answer(fsu, hint, kind, status, n, None);
         }).is_ok() {
             return STATUS_PENDING;
@@ -891,7 +1136,9 @@ unsafe extern "C" fn read(fs: *mut FileSystem, fc: PVOID, buf: PVOID, offset: u6
         // No thread to answer it later: refused, never served on the dispatcher's own thread.
         return STATUS_INSUFFICIENT_RESOURCES;
     }
-    let (status, n) = do_read(&ra, &path, &sid, buf as *mut u8, offset, len, until);
+    let t0 = std::time::Instant::now();
+    let (status, n) = do_read(&ra, &c.io, &c.first, c.size0, &path, &sid, buf as *mut u8, offset, len, until);
+    iotrace::read_done(&c.io, len, n, t0.elapsed());
     *pbt = n;
     status
 }
@@ -902,18 +1149,28 @@ unsafe extern "C" fn write(fs: *mut FileSystem, fc: PVOID, buf: PVOID, offset: u
     tri!(check(c));
     let path = c.path.lock().unwrap().clone();
     let sid = c.sid.clone();
+    let io = c.io.clone();
     if let Some((hint, kind)) = pending_of() {
         let (fsu, bufu) = (fs as usize, buf as usize);
         let (te, co) = (to_end != 0, constrained != 0);
+        // Measured only under `--trace`: the spawn's wait and the answer to the kernel.
+        let s0 = iotrace::TRACE.load(Ordering::Relaxed).then(std::time::Instant::now);
         if !inject::no_thread(&path) && std::thread::Builder::new().name("mount-write".into()).spawn(move || {
-            let (status, n, info) = do_write(&path, &sid, bufu as *const u8, offset, len, te, co, until);
+            if let Some(t) = s0 {
+                iotrace::add_handle(&io, "wSpawn", t.elapsed());
+            }
+            let (status, n, info) = do_write(&io, &path, &sid, bufu as *const u8, offset, len, te, co, until);
+            let a0 = s0.map(|_| std::time::Instant::now());
             answer(fsu, hint, kind, status, n, Some(&info));
+            if let Some(t) = a0 {
+                iotrace::add_handle(&io, "wRespond", t.elapsed());
+            }
         }).is_ok() {
             return STATUS_PENDING;
         }
         return STATUS_INSUFFICIENT_RESOURCES;
     }
-    let (status, n, info) = do_write(&c.path.lock().unwrap().clone(), &c.sid, buf as *const u8, offset, len, to_end != 0, constrained != 0, until);
+    let (status, n, info) = do_write(&c.io, &c.path.lock().unwrap().clone(), &c.sid, buf as *const u8, offset, len, to_end != 0, constrained != 0, until);
     *pbt = n;
     if !fi.is_null() {
         *fi = info;
@@ -926,6 +1183,7 @@ unsafe extern "C" fn flush(_fs: *mut FileSystem, fc: PVOID, fi: *mut FileInfo) -
         return STATUS_SUCCESS;
     }
     let c = ctx(fc);
+    let _t = iotrace::timed(&c.io, "flush");
     tri!(check(c));
     let path = c.path.lock().unwrap().clone();
     let _ = call("mount.fsync", obj(vec![("path", s(&path))]), &c.sid);
@@ -936,6 +1194,7 @@ unsafe extern "C" fn flush(_fs: *mut FileSystem, fc: PVOID, fi: *mut FileInfo) -
 
 unsafe extern "C" fn get_file_info(_fs: *mut FileSystem, fc: PVOID, fi: *mut FileInfo) -> NTSTATUS {
     let c = ctx(fc);
+    let _t = iotrace::timed(&c.io, "fileInfo");
     tri!(check(c));
     let path = c.path.lock().unwrap().clone();
     let a = tri!(getattr(&path, &c.sid));
@@ -945,6 +1204,7 @@ unsafe extern "C" fn get_file_info(_fs: *mut FileSystem, fc: PVOID, fi: *mut Fil
 
 unsafe extern "C" fn set_basic_info(_fs: *mut FileSystem, fc: PVOID, _attrs: u32, _ct: u64, _at: u64, wt: u64, _cht: u64, fi: *mut FileInfo) -> NTSTATUS {
     let c = ctx(fc);
+    let _t = iotrace::timed(&c.io, "setBasic");
     tri!(check(c));
     let path = c.path.lock().unwrap().clone();
     if wt != 0 && wt != u64::MAX && wt > EPOCH_100NS {
@@ -960,6 +1220,7 @@ unsafe extern "C" fn set_basic_info(_fs: *mut FileSystem, fc: PVOID, _attrs: u32
 
 unsafe extern "C" fn set_file_size(_fs: *mut FileSystem, fc: PVOID, size: u64, set_alloc: u8, fi: *mut FileInfo) -> NTSTATUS {
     let c = ctx(fc);
+    let _t = iotrace::timed(&c.io, if set_alloc != 0 { "setAlloc" } else { "setSize" });
     tri!(check(c));
     let path = c.path.lock().unwrap().clone();
     if set_alloc != 0 {
@@ -1083,18 +1344,40 @@ fn dir_info(name: &str, attr: &J) -> Vec<u8> {
 /// of entries shows its first ones, and the helper's memory stays bounded.
 const LISTING_MAX: usize = 65_536;
 
+/// Data mode's changes said once each (kept.rs): when listings start and stop bringing small files' data.
+fn note_data_mode(on: bool) {
+    static WAS: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+    if WAS.swap(on, Ordering::SeqCst) != on {
+        eprintln!("moss-mount: data mode {}", if on { "on: listings bring small files' data" } else { "off" });
+    }
+}
+
 fn listing_of(c: &Ctx, path: &str) -> Result<Vec<(String, J)>, NTSTATUS> {
-    let mut list: Vec<(String, J)> = Vec::new();
+    let mut list: Vec<(String, J, Option<Vec<u8>>)> = Vec::new();
     let mut cookie: Option<String> = None;
+    // In data mode (kept.rs) small files' whole data comes with their entries, kept for the opens that follow.
+    let inline = kept().data_mode(std::time::Instant::now());
+    note_data_mode(inline);
+    // The inline bytes this listing holds until it is kept, at most `DATA_BYTES_MAX`.
+    let mut budget = kept::InlineBudget::new();
+    // Every entry's attributes are kept too, as of when the first page was asked for, unless something is dropped meanwhile.
+    let (gen, at) = (kept().gen(), std::time::Instant::now());
     loop {
         let mut p = vec![("path", s(&path)), ("limit", u(1024))];
         if let Some(k) = &cookie {
             p.push(("cookie", s(k)));
         }
+        if inline && !budget.spent() {
+            p.push(("inlineMax", u(kept::SMALL)));
+        }
         let r = call("mount.readdir", obj(p), &c.sid)?;
         for e in r.get("entries").and_then(|e| e.arr()).unwrap_or(&[]) {
             if let (Some(n), Some(a)) = (e.get("name").and_then(|n| n.str()), e.get("attr")) {
-                list.push((n.to_string(), a.clone()));
+                let data = e.get("data").and_then(|d| d.str()).and_then(|d| b64_decode(d).ok()).filter(|d| budget.take(d.len()));
+                if let Some(d) = &data {
+                    iotrace::add_count("inline", std::time::Duration::ZERO, d.len() as u64);
+                }
+                list.push((n.to_string(), a.clone(), data));
             }
         }
         if list.len() >= LISTING_MAX {
@@ -1107,14 +1390,16 @@ fn listing_of(c: &Ctx, path: &str) -> Result<Vec<(String, J)>, NTSTATUS> {
             None => break,
         }
     }
-    let _ = c;
     // Hidden: a name this computer would read otherwise, and both of any two names that differ only in case.
-    list.retain(|(n, _)| valid_name(n));
+    list.retain(|(n, _, _)| valid_name(n));
     let mut seen: std::collections::HashMap<String, usize> = Default::default();
-    for (n, _) in &list {
+    for (n, _, _) in &list {
         *seen.entry(n.to_lowercase()).or_insert(0) += 1;
     }
-    list.retain(|(n, _)| seen.get(&n.to_lowercase()) == Some(&1));
+    list.retain(|(n, _, _)| seen.get(&n.to_lowercase()) == Some(&1));
+    // What is shown is what is kept: each entry under the spelling the other computer gave, for this lease.
+    kept().seed(gen, at, &c.sid, path, &list);
+    let mut list: Vec<(String, J)> = list.into_iter().map(|(n, a, _)| (n, a)).collect();
     list.sort_by(|a, b| a.0.cmp(&b.0));
     if !path.is_empty() {
         let here = obj(vec![("id", s("1")), ("type", s("dir")), ("size", u(0)), ("mode", u(0o755)), ("mtimeMs", u(0)), ("ctimeMs", u(0)), ("nlink", u(1))]);
@@ -1131,9 +1416,14 @@ unsafe extern "C" fn read_directory(fs: *mut FileSystem, fc: PVOID, _pattern: PW
     tri!(check(c));
     // The marker lives in the request, which the dispatcher reuses once this returns: copied now.
     let after = if marker.is_null() { None } else { Some(from_wide(marker)) };
+    // A later page of a listing the handle already read is answered at once, here: nothing to wait for.
+    if let Some(status) = page_from_held(c, after.as_deref(), buf, len, pbt) {
+        return status;
+    }
     if let Some((hint, kind)) = pending_of() {
         let (fsu, fcu, bufu) = (fs as usize, fc as usize, buf as usize);
         if std::thread::Builder::new().name("mount-list".into()).spawn(move || {
+            let _t = iotrace::timed_mount("readDirFetch");
             let mut n = 0u32;
             // The handle's context outlives the request: WinFsp closes a handle only once its requests are answered.
             let status = unsafe { list_into(ctx(fcu as PVOID), after, bufu as PVOID, len, &mut n) };
@@ -1144,6 +1434,36 @@ unsafe extern "C" fn read_directory(fs: *mut FileSystem, fc: PVOID, _pattern: PW
         return STATUS_INSUFFICIENT_RESOURCES;
     }
     list_into(c, after, buf, len, pbt)
+}
+
+/// A later page from the listing the handle holds (kept.rs's `from_held`), the lease checked first; None when it must
+/// be read afresh, or while the listing is being read (answered later, from a thread of its own: a dispatcher thread
+/// never waits on the other computer).
+unsafe fn page_from_held(c: &Ctx, after: Option<&str>, buf: PVOID, len: u32, pbt: *mut u32) -> Option<NTSTATUS> {
+    let held = c.listing.try_lock().ok()?;
+    let max = std::time::Duration::from_millis(st().watched_max_ms.load(Ordering::SeqCst));
+    if !kept::from_held(held.as_ref().map(|(at, _)| *at), after.is_some(), max) {
+        return None;
+    }
+    let _t = iotrace::timed_mount("readDirHeld");
+    if let Err(e) = check(c) {
+        return Some(e);
+    }
+    let list = &held.as_ref().unwrap().1;
+    fill_page(list, after, buf, len, pbt);
+    Some(STATUS_SUCCESS)
+}
+
+/// The entries after the marker into WinFsp's buffer, as many as fit; the end marked when all did.
+unsafe fn fill_page(list: &[(String, J)], after: Option<&str>, buf: PVOID, len: u32, pbt: *mut u32) {
+    let from = kept::page_start(list.iter().map(|(n, _)| n.as_str()), after);
+    for (name, attr) in list.iter().skip(from) {
+        let mut di = dir_info(name, attr);
+        if (st().wf.add_dir_info)(di.as_mut_ptr(), buf, len, pbt) == 0 {
+            return;
+        }
+    }
+    (st().wf.add_dir_info)(std::ptr::null_mut(), buf, len, pbt);
 }
 
 /// One page of a folder's listing into WinFsp's buffer: the folder read afresh for a new enumeration (no marker).
@@ -1166,20 +1486,7 @@ unsafe fn list_into(c: &Ctx, after: Option<String>, buf: PVOID, len: u32, pbt: *
         *held = Some((std::time::Instant::now(), fresh));
     }
     let list = &held.as_ref().unwrap().1;
-    let mut started = after.is_none();
-    for (name, attr) in list {
-        if !started {
-            if Some(name) == after.as_ref() {
-                started = true;
-            }
-            continue;
-        }
-        let mut di = dir_info(name, attr);
-        if (st().wf.add_dir_info)(di.as_mut_ptr(), buf, len, pbt) == 0 {
-            return STATUS_SUCCESS;
-        }
-    }
-    (st().wf.add_dir_info)(std::ptr::null_mut(), buf, len, pbt);
+    fill_page(list, after.as_deref(), buf, len, pbt);
     STATUS_SUCCESS
 }
 

@@ -65,8 +65,8 @@ function registration(device: string, program: Program, k: Ed25519Key, signer: E
   return { program, publicKey, held: "none" as const, registration: toBase64(signer.sign(enc(programAnswerKeyStatement({ device: named.device ?? device, program: named.program ?? program, publicKey, held: "none" })))) };
 }
 
-describe("a paired computer's program keys, as the holder takes them (lane XC)", () => {
-  test("from that computer's own link, each with its own registration: taken, and each program's key verifies only its own program", async () => {
+describe("a paired environment's program keys, as the holder takes them (lane XC)", () => {
+  test("from that environment's own link, each with its own registration: taken, and each program's key verifies only its own program", async () => {
     const p = await pair();
     const { msg, sig } = message(p, 1);
     expect(await p.b.registry.applyPeerProgramKeys(p.a.key.id, msg, sig)).toBe(true);
@@ -79,7 +79,7 @@ describe("a paired computer's program keys, as the holder takes them (lane XC)",
     expect(await p.b.registry.verifyProgramAnswer(p.a.key.id, "code", data, mossSig)).toBe(false);
   });
 
-  test("only the sender's own record: the same message from a third computer's link names that computer, and its link key doesn't sign Alpha's", async () => {
+  test("only the sender's own record: the same message from a third environment's link names that environment, and its link key doesn't sign Alpha's", async () => {
     const p = await pair();
     const c = await computer("Gamma", p.clock);
     await p.b.registry.add({ id: c.key.id, name: "Gamma", kind: "desktop", runsCore: true, computer: "Gamma", publicKey: c.key.publicKeyBase64 }, { via: "terminal" });
@@ -138,7 +138,7 @@ describe("a paired computer's program keys, as the holder takes them (lane XC)",
     expect(await p.b.registry.verifyProgramAnswer(p.a.key.id, "moss", data, p.keys.moss!.sign(data))).toBe(true);
   });
 
-  test("a revoked computer's program keys go at once, and a revoked or unknown device sends none", async () => {
+  test("a revoked environment's program keys go at once, and a revoked or unknown device sends none", async () => {
     const p = await pair();
     const first = message(p, 1);
     await p.b.registry.applyPeerProgramKeys(p.a.key.id, first.msg, first.sig);
@@ -152,7 +152,7 @@ describe("a paired computer's program keys, as the holder takes them (lane XC)",
     expect(await p.b.registry.applyPeerProgramKeys(stranger.id, later.msg, later.sig)).toBe(false);
   });
 
-  test("nothing changes on the computer's own side: its own record carries no program keys from a peer's message", async () => {
+  test("nothing changes on the environment's own side: its own record carries no program keys from a peer's message", async () => {
     const p = await pair();
     const { msg, sig } = message(p, 1);
     // Alpha's message applied to Alpha itself (its own id): refused, its own record untouched.

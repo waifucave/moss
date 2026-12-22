@@ -14,6 +14,7 @@
 // self-compaction, armed only while a card is on top and not held.
 
 import { useCallback, useEffect, useLayoutEffect, useMemo, useReducer, useRef, useState, type ReactElement, type ReactNode } from "react";
+import type { Mood } from "@waifucave/moss-plugin-sdk/ui";
 import {
   chooseOption,
   draftComplete,
@@ -23,6 +24,7 @@ import {
   selfCompacts,
   readSeconds,
   typeOther,
+  type CardFacePins,
   type IslandCard,
   type QuestionCard,
   type QuestionDraft,
@@ -82,6 +84,8 @@ export interface IslandProps {
   mainFront?: boolean;
   /** A bot's name for its id, for a line that names a bot. */
   botName?: (id: string) => string | undefined;
+  botFace?: (id: string) => CardFacePins | undefined;
+  botMood?: (id: string) => Mood | undefined;
   /** The tab the working wing opens on; the island's current one when absent. */
   workingTab?: string;
   /** A question answered here. Resolve false (or throw) when the answer did not go through. */
@@ -436,6 +440,8 @@ export function Island(props: IslandProps): ReactElement {
           errors={errors}
           lines={lines}
           botName={props.botName}
+          botFace={props.botFace}
+          botMood={props.botMood}
           onChoose={(card, q, o) => questionHandlers(card).onChoose(q, o)}
           onType={(card, q, text) => questionHandlers(card).onType(q, text)}
           onBack={(card) => questionHandlers(card).onBack()}
@@ -477,7 +483,7 @@ export function Island(props: IslandProps): ReactElement {
   const keyOf = (list: readonly Rect[]) => list.map((r) => `${Math.round(r.x)},${Math.round(r.y)},${Math.round(r.width)},${Math.round(r.height)}`).join(";");
   const regionKey = `${keyOf(regions)}|${keyOf(drawn)}`;
   const onRegions = props.onRegions;
-  useEffect(() => {
+  useLayoutEffect(() => {
     onRegions?.(regions, drawn);
   }, [regionKey, onRegions]); // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -489,7 +495,7 @@ export function Island(props: IslandProps): ReactElement {
         </span>
       )}
       {stripLine !== undefined && stripLineAt !== undefined ? (
-        <StripLine line={stripLine} left={stripLineAt.x} top={stripLineAt.y} width={stripLineAt.width} height={stripLineAt.height} botName={props.botName} onOpen={() => open(NEEDS_YOU.id)} />
+        <StripLine line={stripLine} left={stripLineAt.x} top={stripLineAt.y} width={stripLineAt.width} height={stripLineAt.height} botName={props.botName} botFace={props.botFace} botMood={props.botMood} onOpen={() => open(NEEDS_YOU.id)} />
       ) : null}
       {returning && back ? (
         <div className="clv-returning" aria-hidden="true">

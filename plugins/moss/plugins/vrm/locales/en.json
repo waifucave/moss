@@ -4,7 +4,7 @@
   "strings": {
     "moss.vrm.gettingReady": "Getting {name} ready…",
     "moss.vrm.cantShow": "{name}'s avatar can't be shown",
-    "moss.vrm.noWebgl": "This computer can't draw the 3D avatar here.",
+    "moss.vrm.noWebgl": "This environment can't draw the 3D avatar here.",
     "moss.vrm.by": "by {author}",
     "moss.vrm.refused.too-large": "The avatar file is too large to load here.",
     "moss.vrm.refused.not-glb": "The avatar file is not a VRM model.",

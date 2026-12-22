@@ -12,6 +12,7 @@ import type { TokenValue } from "../catalogs/tokens";
 import type { StringTable } from "./strings";
 
 export * from "./strings";
+export { windowBackdrops } from "./window-material";
 
 /** Where a part is, as the runtime tells it: the tab (its bot), the surface, the session's kind, the OS, the window's
  *  material, safe mode. */
@@ -184,7 +185,7 @@ export type LayerMessage =
   | { type: "props"; mount: string; props: unknown }
   /** A child frame called one of the callbacks its parent handed it. */
   | { type: "callback"; child: string; id: string; args: unknown[] }
-  /** The tokens changed (appearance, accent, theme): by mount, every mount in this document. */
+  /** The tokens changed (appearance, accent, theme): by mount, every mount in this document. Each mount's tokens carry `appearance`, `"light"` or `"dark"`: the appearance in effect, never `"system"` (also the CSS variable `--moss-appearance`). */
   | { type: "tokens"; tokens: Readonly<Record<string, Readonly<Record<string, TokenValue>>>> }
   /** The registry or the user's choices changed: resolve every spot again. */
   | { type: "respot" }
@@ -200,6 +201,10 @@ export type LayerMessage =
   | { type: "core-page"; page: "welcome" | "plugins" | "key" | null }
   /** The core root only: the engine's notices changed (an add, a seen, a dismiss): the small notices pill reads them again. */
   | { type: "core-notices" }
+  /** Root only. Even a corner overlay can invalidate visibility of a sealed frame. */
+  | { type: "core-notices-placement"; floating: boolean }
+  /** The core root only: a key's origin or a sign-in changed (key sync): the setup guide's rows read again. */
+  | { type: "core-keys" }
   /** The core root only: a card waits in this window (or the old home's copy does): the core's page steps aside, kept as
    *  it is, and is back when none waits. */
   | { type: "core-page-aside"; aside: boolean }
@@ -214,9 +219,15 @@ export type LayerMessage =
   | { type: "window"; narrow: boolean }
   /** A child frame's content height, for the parent to size it (§5.5: the core sizes the frame). */
   | { type: "child-size"; child: string; height: number }
+  /** A child frame holds unsaved work (`useHoldAwake`), or has none now: while it holds, or a frame under it does, the parent
+   *  doesn't put it to sleep (§5.5). `survivesQuit`: every hold at or under it is one whose work comes back by itself, so
+   *  nothing is asked before it closes. */
+  | { type: "child-hold"; child: string; held: boolean; survivesQuit?: true }
   /** An act of the window a bot's own frame asked for through `shell.*` (main checked the capability, the user's press and whose tab shows), to the main
    *  window's `moss` shell only. */
   | { type: "shell-act"; act: ShellAct }
+  /** The window's shell only: the sessions that are in windows of their own now (each shows there, and not as a tab of this window). */
+  | { type: "session-windows"; sessions: readonly string[] }
   /** Where the window is now (`ShellState`), to the frames of the plugin whose bot's tab shows that hold `shell.read`. */
   | { type: "shell-state"; state: ShellState }
   /** Which essential handles the shown bot's own controls offer (`shell.provide`), to the `moss` shell only. */
@@ -234,6 +245,17 @@ export type LayerMessage =
    *  can't be shown (the tool's text result is what shows then). */
   | { type: "app-view"; session: string; callId: string; height?: number; unavailable?: true };
 
+
+/** What a window's shell asks of the app about a session in a window of its own: open it there (a shift-click, a menu's item),
+ *  a tab let go after a drag (`outside`: the page saw it end outside its window), bring its window forward, move it back to the
+ *  main window, bring the main window forward (at a session, or the start page), or the session window's title. */
+export type SessionWindowAsk =
+  | { op: "open"; session: string }
+  | { op: "drop"; session: string; outside?: boolean }
+  | { op: "focus"; session: string }
+  | { op: "back"; session: string }
+  | { op: "main"; session?: string }
+  | { op: "title"; title: string };
 
 /** An item of a menu the core shows for a part (it crosses frames, so the core draws it): data only. */
 export interface MenuItem {
@@ -304,7 +326,7 @@ export const CALLBACK_KEY = "$moss.callback";
 /** What `shell.*` acts come to, as the shell applies them. */
 export type ShellAct =
   | { kind: "sidebar"; collapsed?: boolean }
-  | { kind: "panel"; view: string; to?: "open" | "closed" }
+  | { kind: "panel"; view: string; documentId?: string; to?: "open" | "closed" }
   | { kind: "editor"; bot?: string }
   | { kind: "go"; target: ShellTarget }
   | { kind: "settings"; section?: string };
@@ -313,6 +335,13 @@ export type ShellAct =
 export const SHELL_READS = ["state", "apps", "account"] as const;
 export const SHELL_ACTS = ["openBotEditor", "openPanel", "closePanel", "togglePanel", "setSidebar", "toggleSidebar", "go", "openSettings", "dragWindow", "provide"] as const;
 export type ShellMethod = (typeof SHELL_READS)[number] | (typeof SHELL_ACTS)[number];
+
+/** What the window's shell says to the app's log besides its state: the last bar press taken and why a panel last left (ids and fixed words only). */
+export interface ShellTrailView { readonly n: number; readonly kind?: string; readonly why?: "press" | "filler" | "pushed" | "plugin"; readonly press?: { readonly id: string; readonly to: "open" | "closed" } }
+
+/** How many tabs the window's shell could close now: the open panel's tabs and the session strip's. The app's key for "close" asks the shell to close one while
+ *  either is above 0, and closes the window itself only when both are 0. */
+export interface ShellTabCounts { readonly panel: number; readonly sessions: number }
 
 export interface LayerBridge {
   /** The mount token this document was loaded with, from its URL. */
@@ -332,12 +361,17 @@ export interface LayerBridge {
   callback(id: string, args: unknown[]): void;
   /** This frame's content height. */
   reportSize(height: number): void;
+  /** This frame holds unsaved work (`useHoldAwake`) or doesn't any more: while it does, its parent doesn't put it to
+   *  sleep. `survivesQuit`: the work is on disk and comes back by itself the next time the panel opens, without the person doing anything, so the hold is nothing to ask about before a quit, a restart or a close.
+   *  Only the frame's own say, never a child's; absent in a bridge that has no frames of its own. */
+  holdAwake?(held: boolean, opts?: { survivesQuit?: true }): void;
   /** Parts no longer shown: their mounts, and everything under them, are dropped. */
   release(mounts: readonly string[]): void;
-  /** A fresh single-use URL for a child frame whose layer stopped. */
+  /** A fresh URL for a stopped child. For the calling frame itself only its parent gets the URL. */
   reload(child: string): Promise<string | undefined>;
   /** A child frame far from the screen a while goes to sleep; `wake` brings it back with a fresh single-use URL. */
-  sleep(child: string): void;
+  /** Answers whether it did (`false`: a frame holding unsaved work is not put to sleep); a bridge that answers nothing sleeps it. */
+  sleep(child: string): unknown;
   wake(child: string): Promise<string | undefined>;
   /** Answers the core's `rect-query`: the child frame's place in this document's viewport. */
   rectReply(id: string, rect: { x: number; y: number; width: number; height: number } | null): void;
@@ -374,7 +408,10 @@ export interface LayerBridge {
    *  the plugin shows its tab, and for an act the user's own key press or click in this frame. */
   shell(mount: string, method: ShellMethod, args?: unknown): Promise<unknown>;
   /** The `moss` shell only: where the window is now (and its sidebar's app buttons); main keeps it for the plugin frames that read it. */
-  shellReport(mount: string, report: { state: ShellState; apps: readonly ShellApp[]; account?: ShellAccount }): void;
+  shellReport(mount: string, report: { state: ShellState; apps: readonly ShellApp[]; account?: ShellAccount; trail?: ShellTrailView; tabs?: ShellTabCounts }): void;
+  /** The window's shell only (the part the core mounted in `app.root`): a session in a window of its own (`SessionWindowAsk`).
+   *  Main takes it only from that part of that window, and decides each ask itself (a drop by where the pointer let go). */
+  sessionWindow?(mount: string, ask: SessionWindowAsk): void;
   /** A plugin-API call to the core, on this part's own plugin's connection (the daemon checks it as that plugin). */
   api(mount: string, method: string, params?: unknown): Promise<unknown>;
   /** A key press or paste in a terminal's own element (`TerminalApi.input`): the core writes only what it derives

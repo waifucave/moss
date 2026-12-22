@@ -149,7 +149,7 @@ describe("the update's idle gate", () => {
   // The lease under H's timings (contracts/lease.ts: "30 s and a 5 s margin are sound"; the fake carries them until
   // lane H's real lease): an update's restart is not Hand over and quit. The lease renews just before the restart
   // (`beforeRestart`), the daemon is down for 10-20 s, and nothing on another computer can take the bots meanwhile.
-  test("a 10-20 s restart for an update leaves the lease, and the bots, on this computer", async () => {
+  test("a 10-20 s restart for an update leaves the lease, and the bots, on this environment", async () => {
     expect(FAKE_LEASE_TTL_MS).toBe(30_000);
     expect(FAKE_LEASE_MARGIN_MS).toBe(5_000);
     for (const downMs of [10_000, 20_000]) {

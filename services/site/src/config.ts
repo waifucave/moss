@@ -20,7 +20,17 @@ export interface SiteConfig {
   };
   /** The repository's https address, the base of every download (`<repository>/releases/download/v<version>/<file>`). */
   repository: string;
+  /** What /.well-known/ says about the two phone apps (see site.json). */
+  phones: {
+    /** The Apple team that signs the iPhone apps: ten letters and digits, or a REPLACE_WITH_ placeholder. */
+    appleTeamId: string;
+    /** SHA-256 fingerprints of the certificate(s) that sign the Android apps: 32 colon-separated hex bytes each, or a placeholder. */
+    androidSha256: string[];
+  };
 }
+
+/** A value in site.json that stands for something the owner has yet to supply. */
+export const isPlaceholder = (v: string): boolean => v.startsWith("REPLACE_WITH_");
 
 /** Why `value` is not a site config, or undefined when it is. */
 export function configProblem(value: unknown): string | undefined {
@@ -32,6 +42,11 @@ export function configProblem(value: unknown): string | undefined {
   if (typeof r.version !== "string" || !/^\d+\.\d+\.\d+$/.test(r.version)) return `release.version ${JSON.stringify(r.version)} is not N.N.N`;
   if (typeof r.homebrew !== "boolean" || typeof r.winget !== "boolean") return "release.homebrew and release.winget are true or false";
   if (typeof v.repository !== "string" || !/^https:\/\/github\.com\/[\w.-]+\/[\w.-]+$/.test(v.repository)) return `repository ${JSON.stringify(v.repository)} is not a GitHub repository's address`;
+  const ph = v.phones;
+  if (ph === undefined || typeof ph !== "object" || ph === null) return "site.json has no phones";
+  if (typeof ph.appleTeamId !== "string" || !(/^[A-Z0-9]{10}$/.test(ph.appleTeamId) || isPlaceholder(ph.appleTeamId))) return `phones.appleTeamId ${JSON.stringify(ph.appleTeamId)} is not an Apple team id (ten letters and digits)`;
+  if (!Array.isArray(ph.androidSha256)) return "phones.androidSha256 is a list of fingerprints (empty while none is known)";
+  for (const f of ph.androidSha256) if (typeof f !== "string" || !(/^([0-9A-F]{2}:){31}[0-9A-F]{2}$/.test(f) || isPlaceholder(f))) return `phones.androidSha256 holds ${JSON.stringify(f)}, which is not 32 colon-separated hex bytes`;
   return undefined;
 }
 

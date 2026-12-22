@@ -1,0 +1,70 @@
+diff --git a/crates/ui-egui/locales/de.json b/crates/ui-egui/locales/de.json
+index 5edc49a..83cbe4c 100644
+--- a/crates/ui-egui/locales/de.json
++++ b/crates/ui-egui/locales/de.json
+@@ -2699,7 +2699,6 @@
+   "the window. The shortcut they show is the one Import Photos… has now.": "Fenster ziehen lassen. Das angezeigte Tastenkürzel ist das, das Fotos importieren… jetzt hat.",
+   "The top bar has an Import button, beside Export, in every library.": "Die obere Leiste hat in jeder Bibliothek neben „Exportieren“ eine Schaltfläche „Importieren“.",
+   "One kind of button": "Eine Art von Schaltfläche",
+-  "Dialogs' buttons and About's Discord link are drawn by one button component: primary (filled with the accent),": "Die Schaltflächen der Dialoge und der Discord-Link unter „Über“ werden von einer einzigen Schaltflächenkomponente gezeichnet: primär (mit der Akzentfarbe gefüllt),",
+   "secondary, danger (filled red) and ghost, in three sizes, with an icon or without, and an icon alone (named for": "sekundär, gefährlich (rot gefüllt) und Ghost, in drei Größen, mit oder ohne Symbol, sowie als reines Symbol (für",
+   "screen readers). Each darkens a little when hovered and more when pressed, shows a ring where the keyboard is, and": "Screenreader benannt). Jede wird beim Überfahren etwas und beim Drücken stärker abgedunkelt, zeigt einen Ring, wo der Tastaturfokus ist, und",
+   "its text reads at 4.5:1 or more on its fill in every theme. Dialog buttons are 30 points tall, like the welcome's.": "ihr Text hat in jedem Design einen Kontrast von mindestens 4,5:1 zur Füllung. Dialogschaltflächen sind 30 Punkt hoch, wie die des Willkommensbildschirms.",
+diff --git a/crates/ui-egui/locales/fr.json b/crates/ui-egui/locales/fr.json
+index a324d99..d8d59f7 100644
+--- a/crates/ui-egui/locales/fr.json
++++ b/crates/ui-egui/locales/fr.json
+@@ -2891,7 +2891,6 @@
+   "Dialogs": "Boîtes de dialogue",
+   "Dialogs fit the window": "Les boîtes de dialogue tiennent dans la fenêtre",
+   "Dialogs that fit look as before.": "Les boîtes de dialogue qui tenaient déjà ont le même aspect qu'avant.",
+-  "Dialogs' buttons and About's Discord link are drawn by one button component: primary (filled with the accent),": "Les boutons des boîtes de dialogue et le lien Discord de À propos sont dessinés par un seul composant de bouton : principal (rempli avec la couleur d'accent),",
+   "Dock can be attached to a bug report. `LIGHTCRAFT_LOG` works as before; `RUST_LOG` takes env_logger-style": "Dock puissent être joints à un rapport de bogue. `LIGHTCRAFT_LOG` fonctionne comme avant ; `RUST_LOG` accepte des directives de style",
+   "Drag a keyword onto another to nest it, or onto the list's title to bring it back to the top level; photos dragged": "Faites glisser un mot-clé sur un autre pour l'imbriquer, ou sur le titre de la liste pour le remettre au premier niveau ; les photos glissées",
+   "Drag an album or folder onto a folder to move it there (a closed folder opens after 0.6 s under the pointer; a": "Faites glisser un album ou un dossier sur un dossier pour l'y déplacer (un dossier fermé s'ouvre après 0,6 s sous le pointeur ; un",
+diff --git a/crates/ui-egui/locales/ka.json b/crates/ui-egui/locales/ka.json
+index 3a169fb..d63d263 100644
+--- a/crates/ui-egui/locales/ka.json
++++ b/crates/ui-egui/locales/ka.json
+@@ -3388,7 +3388,6 @@
+   "the window. The shortcut they show is the one Import Photos… has now.": "ფანჯარაში. ნაჩვენები მალსახმობი ის არის, რომელიც ახლა „ფოტოების იმპორტი…“-ს აქვს.",
+   "The top bar has an Import button, beside Export, in every library.": "ზედა ზოლს ყველა ბიბლიოთეკაში იმპორტის ღილაკი აქვს, ექსპორტის გვერდით.",
+   "One kind of button": "ერთი სახის ღილაკი",
+-  "Dialogs' buttons and About's Discord link are drawn by one button component: primary (filled with the accent),": "დიალოგების ღილაკებს და „პროგრამის შესახებ“-ის Discord-ის ბმულს ერთი ღილაკის კომპონენტი ხატავს: ძირითადი (აქცენტის ფერით შევსებული),",
+   "secondary, danger (filled red) and ghost, in three sizes, with an icon or without, and an icon alone (named for": "მეორეხარისხოვანი, საშიში (წითლად შევსებული) და გამჭვირვალე, სამ ზომაში, ხატულით ან მის გარეშე, და მხოლოდ ხატულა (ეკრანის",
+   "screen readers). Each darkens a little when hovered and more when pressed, shows a ring where the keyboard is, and": "წამკითხველებისთვის სახელდებული). თითოეული ოდნავ მუქდება კურსორის მიტანისას და უფრო მეტად — დაჭერისას, აჩვენებს რგოლს იქ, სადაც კლავიატურის ფოკუსია, და",
+   "its text reads at 4.5:1 or more on its fill in every theme. Dialog buttons are 30 points tall, like the welcome's.": "მისი ტექსტი ყოველ თემაში შევსებაზე 4.5:1 ან მეტი კონტრასტით იკითხება. დიალოგის ღილაკები 30 წერტილის სიმაღლისაა, როგორც მისასალმებელი ეკრანისა.",
+diff --git a/crates/ui-egui/locales/sv.json b/crates/ui-egui/locales/sv.json
+index b512a2d..d81a008 100644
+--- a/crates/ui-egui/locales/sv.json
++++ b/crates/ui-egui/locales/sv.json
+@@ -3560,7 +3560,6 @@
+   "Dialogs": "Dialogrutor",
+   "Dialogs fit the window": "Dialogrutor anpassas till fönstret",
+   "Dialogs that fit look as before.": "Dialogrutor som får plats ser ut som förut.",
+-  "Dialogs' buttons and About's Discord link are drawn by one button component: primary (filled with the accent),": "Dialogrutornas knappar och Discord-länken i Om ritas av en och samma knappkomponent: primär (fylld med accentfärgen),",
+   "did). On the D600 and D610 the white level is also measured inside the picture, so the filler can't pass for": "gjorde). På D600 och D610 mäts även vitnivån inuti bilden, så att utfyllnaden inte kan tas för",
+   "didn't line up with the raw near the edges. Photos you already imported pick this up when their previews are rebuilt.": "stämde inte med raw-filen nära kanterna. Foton du redan har importerat får detta när deras förhandsgranskningar byggs om.",
+   "differ by about 7–10 % on the ILCE-7M3; which one is off is still open.": "skiljer sig med cirka 7–10 % på ILCE-7M3; vilken som är fel är fortfarande oklart.",
+diff --git a/crates/ui-egui/src/dialogs.rs b/crates/ui-egui/src/dialogs.rs
+index 9338d00..c3fc14f 100644
+--- a/crates/ui-egui/src/dialogs.rs
++++ b/crates/ui-egui/src/dialogs.rs
+@@ -2119,7 +2119,7 @@ fn about_body(app: &mut LightcraftApp, ui: &mut egui::Ui, t: &Tokens, dlg: &mut
+                 .primary()
+                 .large()
+                 .min_width(260.0)
+-                .widget("button:aboutDiscord")
++                .widget("button:aboutCommunity")
+                 .tooltip(crate::links::DISCORD)
+                 .show(ui);
+             if r.clicked() {
+@@ -2127,7 +2127,7 @@ fn about_body(app: &mut LightcraftApp, ui: &mut egui::Ui, t: &Tokens, dlg: &mut
+             }
+             ui.add_space(6.0);
+             for (label, url) in [
+-                ("LightCraft website", crate::links::APP_PAGE),
++                ("Website", crate::links::APP_PAGE),
+                 ("Source code on GitHub", crate::links::GITHUB),
+                 ("More apps", crate::links::WEBSITE),
+             ] {

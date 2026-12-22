@@ -61,6 +61,7 @@ export const AgentQuirksSchema = z.strictObject({
     resume: z.strictObject({ supported: z.boolean(), replays: z.boolean() }),
     replayKeepsToolCallIds: z.boolean(),
     listFiltersHonestly: z.boolean(),
+    list: z.boolean().optional(),
     close: z.boolean(),
   }),
   turns: z.strictObject({
@@ -68,6 +69,7 @@ export const AgentQuirksSchema = z.strictObject({
     cancelLeavesToolCallsOpen: z.boolean(),
     reportsUsage: z.boolean(),
     quotaErrorsAsText: z.boolean(),
+    steering: z.literal("_session/steering").optional(),
   }),
   permissions: z.strictObject({
     optionKinds: z.array(z.enum(["allow_once", "allow_always", "reject_once", "reject_always"])).max(4),

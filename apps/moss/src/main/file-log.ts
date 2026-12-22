@@ -14,6 +14,8 @@ const V = "[\\w.+-]{1,40}";
 
 /** Lines written as they are: fixed words, numbers, versions, kinds. */
 const KEEP: RegExp[] = [
+  // The start's timing lines (packages/app-release/src/start-time.ts): a step's fixed words and milliseconds, nothing else.
+  /^start-time: (?:(?:main process running|ready|session hardened|window loaded|window ready to show|first dial|connected|engine attached|layers listed|(?:connection|pair) [a-z-]{1,24}) at \d{1,9} ms|(?:engine (?:install|prepare)|autostart (?:status|enable|start)|answer key read and signed|(?:connection|pair) (?:dial|prove|hello)) took \d{1,9} ms \(done at \d{1,9} ms\))$/,
   /^answer key: (?:the kept key couldn't be read(?: this start; it is kept as it is, and this start's key is in memory only|; a new one is made)|MOSS's key is registered for this device|the engine holds another key for MOSS on this device(?:, and this one can't replace it)?|MOSS's new key waits on the engine's card \(its earlier key was lost\))$/,
   new RegExp(`^connection: (?:connected as surface [\\w.-]{1,40} \\(mount: [\\d?]+ points\\)|the engine went away without saying so|MOSS is ahead of the engine \\(${V}\\); only the release door is open|[a-z-]{1,24})$`),
   /^host: (?:the engine gave up starting the host \(MOSS says so in its window\)|the host is back)$/,
@@ -62,7 +64,8 @@ const REDUCE: [RegExp, string][] = [
   [/^updater: pair\.exiting\{update\} refused or not answered\b.*/, "updater: pair.exiting{update} refused or not answered"],
   [/^updater: the install threw\b.*/, "updater: the install threw"],
   [/^updater: install\.json not written\b.*/, "updater: install.json not written"],
-  [/^card: \S+ is drawn nowhere now; the notification ".*" (shown|\(not shown: (?:headless|no notifications)\))$/, "card: a card is drawn nowhere now; the notification $1"],
+  [/^card: \S+ is drawn nowhere now; the notification ".*" (shown|\(not shown: (?:off|headless|no notifications)\))$/, "card: a card is drawn nowhere now; the notification $1"],
+  [/^card: \S+ \(a change the person made\) left the window as it was; notification (shown|not shown \((?:switched off|headless|no notifications)\))$/, "card: a card (a change the person made) left the window as it was; notification $1"],
   [/^sealed: a press over .* reached no sealed page; it says press again$/, "sealed: a press reached no sealed page; it says press again"],
   [/^sealed: press on \S+: fresh report (uncovered|none in time|covered) after (\d+) ms$/, "sealed: a press: fresh report $1 after $2 ms"],
   [/^sealed: press on \S+: .*/, "sealed: a press: (the page's word not kept)"],

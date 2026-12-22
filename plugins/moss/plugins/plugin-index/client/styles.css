@@ -21,11 +21,6 @@
   font: inherit;
 }
 
-.cl-plugin-index :focus-visible {
-  outline: 2px solid var(--moss-color-focus);
-  outline-offset: -2px;
-}
-
 .cl-plugin-index__page {
   max-width: 760px;
   margin: 0 auto;
@@ -65,8 +60,7 @@
 }
 
 .cl-plugin-index__search:focus-within {
-  outline: 2px solid var(--moss-color-focus);
-  outline-offset: -2px;
+  box-shadow: inset 0 0 0 1px var(--moss-color-hairline-raised);
 }
 
 .cl-plugin-index__search-input {
@@ -148,7 +142,7 @@
   box-sizing: border-box;
   min-height: 68px;
   padding: var(--moss-space-m) 0;
-  border-bottom: 1px solid var(--moss-color-hairline);
+  border-bottom: var(--moss-line-width) solid var(--moss-color-hairline);
 }
 
 .cl-plugin-index__index {
@@ -245,7 +239,7 @@
   display: flex;
   gap: var(--moss-space-xs);
   margin: 0 0 var(--moss-space-m);
-  border-bottom: 1px solid var(--moss-color-hairline);
+  border-bottom: var(--moss-line-width) solid var(--moss-color-hairline);
 }
 
 .cl-plugin-index__tab {
@@ -275,6 +269,9 @@
 }
 
 .cl-plugin-index__back {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--moss-space-xs);
   margin: 0 0 var(--moss-space-s);
   padding: 0;
   border: none;
@@ -283,10 +280,24 @@
   cursor: pointer;
 }
 
+/* A plugin's buttons in one row under its title: the safe ones first, then a gap, then the two that remove it; each group
+   wraps cleanly on its own when the page is narrow. */
 .cl-plugin-index__actions {
   display: flex;
   flex-wrap: wrap;
+  gap: var(--moss-space-s) var(--moss-space-xl);
+  margin: var(--moss-space-s) 0;
+}
+
+.cl-plugin-index__action-group {
+  display: flex;
+  flex-wrap: wrap;
   gap: var(--moss-space-s);
+}
+
+.cl-plugin-index__code {
+  font-family: var(--moss-font-mono);
+  font-size: 0.92em;
 }
 
 .cl-plugin-index__state-line,
@@ -387,6 +398,37 @@
   height: 28px;
 }
 
+.cl-plugin-index__options {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px;
+  max-width: 360px;
+  max-height: 120px;
+  padding: 2px;
+  overflow-y: auto;
+  border-radius: var(--moss-radius-medium);
+  background: var(--moss-color-control);
+}
+
+.cl-plugin-index__option {
+  min-height: 24px;
+  padding: 0 var(--moss-space-m);
+  border: none;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--moss-color-text-secondary);
+  cursor: pointer;
+}
+
+.cl-plugin-index__option[aria-checked="true"] {
+  background: var(--moss-color-selected);
+  color: var(--moss-color-text);
+}
+
+.cl-plugin-index__option:disabled {
+  cursor: default;
+}
+
 .cl-plugin-index__field--short {
   flex: 0 1 160px;
 }
@@ -425,7 +467,9 @@
 .cl-plugin-index__line {
   overflow: hidden;
   color: var(--moss-color-text-secondary);
-  text-overflow: ellipsis;
+  text-overflow: clip;
+  animation: cl-fade-end linear both;
+  animation-timeline: scroll(self inline);
   white-space: nowrap;
 }
 
@@ -506,4 +550,15 @@
   height: 16px;
   border-radius: var(--moss-radius-round);
   background: var(--moss-color-accent-contrast);
+}
+
+/* The fade (docs/brand.md): a text that does not fit fades out over its last --cl-fade (24 px), never an "…". The mask is an animation on
+   the text's own inline scroll timeline: it applies only while the text overflows (a text that fits has no scroll range, so the timeline is
+   inactive and nothing is drawn). */
+@keyframes cl-fade-end {
+  from,
+  to {
+    -webkit-mask-image: linear-gradient(to right, var(--moss-color-text) calc(100% - var(--cl-fade, 24px)), transparent);
+    mask-image: linear-gradient(to right, var(--moss-color-text) calc(100% - var(--cl-fade, 24px)), transparent);
+  }
 }

@@ -1,7 +1,7 @@
 // The Windows leg of the fenced spawner, its pure half and its refusals, on every OS (lane WS). The real launches run
 // in win-fenced.e2e.test.ts on windows-latest.
 import { ace, sd, GROUP, EVERYONE } from "./dcom-fixtures";
-import { describe, expect, test } from "bun:test";
+import { describe, expect, spyOn, test } from "bun:test";
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, renameSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, win32 } from "node:path";
@@ -14,7 +14,7 @@ import {
 } from "../../src/fence/win-fenced";
 import { formatInstallMarker, poolStateFiles, type LeaseStore } from "../../src/fence/win-sandbox";
 import { parseInstallMarker } from "../../src/fence/win-sandbox";
-import { dropStandingStamps, expectStartDuties, forgetWindowsRootsAtStart, resetStartDuties, stopStandingStamps, aceNaming, daclEntries, healPoolAccount, leasePoolAccount, linkFreeUnder, poolJournalDir, startupGuarded } from "../../src/fence/win-fenced";
+import { profileHomeForGrant, personRunEnv, dropStandingStamps, expectStartDuties, forgetWindowsRootsAtStart, resetStartDuties, stopStandingStamps, aceNaming, daclEntries, healPoolAccount, leasePoolAccount, linkFreeUnder, poolJournalDir, startupGuarded } from "../../src/fence/win-fenced";
 import { ordinaryTopFolders } from "../../src/fence/sandbox-settings";
 import type { FencedRun, FencedSpawner } from "../../src/fence/spawn";
 
@@ -56,7 +56,7 @@ describe("the plan", () => {
     expect(windowsRoots(["C:\\Users\\me\\AppData\\Local\\Temp\\mine"], o)).toEqual(["C:\\Users\\me\\AppData\\Local\\Temp\\mine"]);
   });
 
-  test("another computer's call (lane XC): its one write root is its own folder, never the shared temp folder or its working folder", () => {
+  test("another environment's call (lane XC): its one write root is its own folder, never the shared temp folder or its working folder", () => {
     const temp = "C:\\Users\\me\\AppData\\Local\\Temp\\moss";
     const peerRoot = `${temp}\\peer-abc`;
     const fence = {
@@ -218,7 +218,7 @@ function machine(o: { pinned?: boolean; marker?: string | null; files?: Record<s
       return { code: 0, stdout: "", stderr: "" };
     },
     readFile: (p) => (p.endsWith("S-1-5-21-1.json") ? marker : files[win32.basename(p)] ?? null),
-    writeFile: (p, text) => { const k = win32.basename(p); if (!(k in files)) return false; files[k] = text; writes.push(`${k}=${text}`); return true; },
+    writeFile: async (p, text) => { const k = win32.basename(p); if (!(k in files)) return false; files[k] = text; writes.push(`${k}=${text}`); return true; },
     leaseTimeoutMs: 0,
     comProblem: async () => null,
     startReapMs: 0,
@@ -330,7 +330,7 @@ describe("the Windows leg refuses, whole, before anything runs", () => {
     expect((r as { reason: string }).reason).toContain("busy");
   });
 
-  test("the escape account: only an approved escape runs as it, and only it runs an approved escape", async () => {
+  test("an approved escape leases no account, with the escape account installed or not, and asks nothing of the sandbox's setup; every other command leases a pool account", async () => {
     const withEscape = formatInstallMarker({ version: 2, ownerSid: "S-1-5-21-1", members: [
       { principal: "moss-sb-aaaaaa-1", principalSid: "S-1-5-21-1001", sublayer: "x" }, { principal: "moss-sb-aaaaaa-e", principalSid: "S-1-5-21-1009", sublayer: "e", network: true },
     ] });
@@ -339,15 +339,33 @@ describe("the Windows leg refuses, whole, before anything runs", () => {
     const leased = async (network: boolean) => {
       const m = machine({ marker: withEscape, files: files() });
       await winFencedSpawner({ fence: m.fence, deps: m.deps, grantAhead: false }).run({ ...runOf(m.home), ...(network ? { network: true } : {}) });
-      return m.writes.map((w) => w.split(".used=")[0]);
+      return { writes: m.writes.map((w) => w.split(".used=")[0]), helpers: m.execs.length };
     };
-    expect(await leased(false)).toEqual(["moss-sb-aaaaaa-1"]);
-    expect(await leased(true)).toEqual(["moss-sb-aaaaaa-e"]);
-    // An install made before the escape account existed: the escape is refused, never run as a pool account.
-    const old = machine();
-    const r = await winFencedSpawner({ fence: old.fence, deps: old.deps, grantAhead: false }).run({ ...runOf(old.home), network: true });
-    expect(r).toMatchObject({ kind: "refused" });
-    expect((r as { reason: string }).reason).toContain("escape account");
+    expect((await leased(false)).writes).toEqual(["moss-sb-aaaaaa-1"]);
+    // The escape runs as the person: no account leased, and none of the sandbox's helpers (srt-win, reg) called.
+    expect(await leased(true)).toEqual({ writes: [], helpers: 0 });
+    // An install without the escape account, and no install at all: the escape is not refused for that.
+    for (const marker of [undefined, null]) {
+      const m = machine(marker === undefined ? {} : { marker });
+      const r = await winFencedSpawner({ fence: m.fence, deps: m.deps, grantAhead: false }).run({ ...runOf(m.home), network: true });
+      expect(r.kind === "refused" ? r.reason : "").not.toMatch(/escape account|set up|sandbox account/);
+      expect(m.writes).toEqual([]);
+      expect(m.execs).toEqual([]);
+    }
+  });
+
+  test("the environment of a command run as the person is theirs whole, with Git's folders added to the end of its Path only when missing", () => {
+    const git = "C:\\Program Files\\Git";
+    const env = personRunEnv({ Path: "C:\\Windows\\System32;C:\\tools", APPDATA: "C:\\Users\\p\\AppData\\Roaming", GONE: undefined }, git);
+    expect(env.APPDATA).toBe("C:\\Users\\p\\AppData\\Roaming");
+    expect("GONE" in env).toBe(false);
+    expect(env.Path).toBe(`C:\\Windows\\System32;C:\\tools;${git}\\cmd;${git}\\mingw64\\bin;${git}\\usr\\bin`);
+    expect("PATH" in env).toBe(false);
+    // Already there (any case, any trailing slash): nothing added twice.
+    const again = personRunEnv({ PATH: `c:\\program files\\git\\CMD\\;${git}\\mingw64\\bin;${git}\\usr\\bin` }, git);
+    expect(again.PATH).toBe(`c:\\program files\\git\\CMD\\;${git}\\mingw64\\bin;${git}\\usr\\bin`);
+    // No Git: as it is.
+    expect(personRunEnv({ Path: "C:\\x" }, null)).toEqual({ Path: "C:\\x" });
   });
 
   test("the profile read grant adds this home's exclusions to the ones in force, never replacing another home's", async () => {
@@ -363,6 +381,32 @@ describe("the Windows leg refuses, whole, before anything runs", () => {
     const s = winFencedSpawner({ fence: m.fence, deps: { ...m.deps, shells: { bash: null, powershell: null } } });
     expect(await s.run(runOf(m.home))).toMatchObject({ kind: "refused" });
     expect(await s.run({ ...runOf(m.home), shell: "powershell" })).toMatchObject({ kind: "refused" });
+  });
+
+  test("another environment's command with no Git Bash here runs in PowerShell instead of being refused; this environment's own Bash still is refused", async () => {
+    const peer: Caller = { kind: "peer", device: "d_other", computer: "Other" } as Caller;
+    const noBash = { bash: null, powershell: "C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe" };
+    // This computer's own: refused with the Git Bash reason, as before (the agent here has its PowerShell tool).
+    {
+      const m = machine();
+      const r = await winFencedSpawner({ fence: m.fence, deps: { ...m.deps, shells: noBash } }).run(runOf(m.home));
+      expect(r.kind === "refused" ? r.reason : "").toContain("Git for Windows' bash isn't installed");
+    }
+    // Another computer's: it gets past the shell choice to the launch (the fake launcher can't start off Windows, so
+    // the answer is the spawn's own refusal, never the Git Bash one).
+    {
+      const m = machine();
+      const r = await winFencedSpawner({ fence: m.fence, deps: { ...m.deps, shells: noBash } }).run({ ...runOf(m.home), who: { caller: peer } });
+      const said = r.kind === "refused" ? r.reason : "";
+      expect(said).not.toContain("bash isn't installed");
+    }
+    // Another computer's command that names bash: no switch to another shell for a shell asked by name, one plain line.
+    {
+      const m = machine();
+      const r = await winFencedSpawner({ fence: m.fence, deps: { ...m.deps, shells: noBash } }).run({ ...runOf(m.home), shell: "bash", who: { caller: peer } });
+      const said = r.kind === "refused" ? r.reason : "";
+      expect(said).toContain("Git for Windows' bash isn't installed");
+    }
   });
 });
 
@@ -419,7 +463,7 @@ describe("a bot's Bash and PowerShell on Windows (the core's tools)", () => {
     expect(s.denyWrite).toEqual(["C:\\h\\.moss\\settings.json", "C:\\h\\.moss"]);
     expect(s.denyRead).toEqual(["C:\\h\\.moss\\run"]);
     expect(escapedSandbox(SANDBOX, { userHome: "C:\\h", temp: "C:\\t", mossHome: "C:\\h\\.moss" }).filesystem!.denyRead).toEqual(["C:\\h\\.moss\\run"]);
-    // The approved escape asks for the escape account (the network); a command in the sandbox never does.
+    // The approved escape asks to run outside the sandbox (as the person); a command in the sandbox never does.
     expect(runs[0]!.network).toBe(true);
     await tools("bot", spawner).Bash!.run({ command: "echo hi" });
     expect(runs[1]!.network).toBeUndefined();
@@ -635,7 +679,7 @@ describe("the roots seed gates every command (the WS5 reviewer's should-fix 2)",
   // The loopback mode a command is launched with: a pool account of a setup that gave the pool its local ports (marker `ports`) is
   // launched with `--allow-loopback`; a marker from before is not (its filters are closed and srt-win would refuse the flag); the
   // escape account never is.
-  test.skipIf(process.platform === "win32")("--allow-loopback only for a pool account of a setup with the local ports; never for the old shape or the escape account", async () => {
+  test.skipIf(process.platform === "win32")("--allow-loopback only for a pool account of a setup with the local ports; never for the old shape, and an approved escape never starts the launcher", async () => {
     const members = [
       { principal: "moss-sb-aaaaaa-1", principalSid: "S-1-5-21-1001", sublayer: "x" },
       { principal: "moss-sb-aaaaaa-e", principalSid: "S-1-5-21-1009", sublayer: "e", network: true },
@@ -648,8 +692,10 @@ describe("the roots seed gates every command (the WS5 reviewer's should-fix 2)",
       const rec = recorder(mkdtempSync(join(tmpdir(), "ws6-rec-")));
       await winFencedSpawner({ fence: m.fence, deps: { ...m.deps, launcher: rec.launcher }, grantAhead: false }).run({ ...coding(cwd), ...(network ? { network: true } : {}) });
       const argv = rec.argv();
+      // An approved escape never goes through the launcher: it runs as the person, so no account's filter is in play.
+      if (network) { expect(argv).toBeNull(); return false; }
       expect(argv).not.toBeNull();
-      expect(argv![argv!.indexOf("--user") + 1]).toBe(network ? "moss-sb-aaaaaa-e" : "moss-sb-aaaaaa-1");
+      expect(argv![argv!.indexOf("--user") + 1]).toBe("moss-sb-aaaaaa-1");
       return argv!.includes("--allow-loopback");
     };
     expect(await launched(true, false)).toBe(true);
@@ -721,6 +767,64 @@ describe("the roots seed gates every command (the WS5 reviewer's should-fix 2)",
     await new Promise((res) => setTimeout(res, 200));
     expect(calls3).toEqual(["stamp", "restore"]);
   });
+  test.skipIf(process.platform === "win32")("an account's reset asked at its command's end and lost (the task runs one instance at a time) is asked again until its generation is remade, and no more after", async () => {
+    dropStandingStamps();
+    const m = machine({ files: { "moss-sb-aaaaaa-1.gen": GEN1, "moss-sb-aaaaaa-1.used": "", "moss-sb-aaaaaa-2.gen": GEN2, "moss-sb-aaaaaa-2.used": "" } });
+    const cwd = join(m.home, ".moss", "outputs", "c1");
+    mkdirSync(cwd, { recursive: true });
+    const rec = recorder(mkdtempSync(join(tmpdir(), "ws6-rec-")));
+    const exec = m.deps.exec;
+    const asks: number[] = [];
+    const deps: WinFencedDeps = { ...m.deps, launcher: rec.launcher, resetPollMs: 10, resetAskAgainMs: 50, async exec(argv, o) {
+      if (argv[1] === "user" && argv[2] === "status") return { code: 0, stdout: JSON.stringify({ persistent_grants: { state: "present", roots: [], pending: [] } }), stderr: "" };
+      if (argv[0] === "schtasks" && argv.includes("/run") && argv.includes("MOSS Sandbox Reset S-1-5-21-1")) asks.push(Date.now());
+      return exec(argv, o);
+    } };
+    const s = winFencedSpawner({ fence: m.fence, deps, grantAhead: false });
+    expect(await s.run(coding(cwd))).toMatchObject({ kind: "exited" });
+    const atEnd = asks.length;
+    expect(atEnd).toBeGreaterThanOrEqual(1); // the command's end asked once; the task dropped it (nothing here remakes the generation)
+    await new Promise((res) => setTimeout(res, 400));
+    expect(asks.length).toBeGreaterThan(atEnd); // asked again while the generation stays the used one
+    m.files["moss-sb-aaaaaa-1.gen"] = "a".repeat(32); // the reset ran: a remade generation
+    await new Promise((res) => setTimeout(res, 100));
+    const afterRemade = asks.length;
+    await new Promise((res) => setTimeout(res, 300));
+    expect(asks.length).toBe(afterRemade); // remade: not asked again
+    dropStandingStamps();
+  }, 30_000);
+  test.skipIf(process.platform === "win32")("the launcher's digest is read in full off the event loop at every launch; the synchronous looks use the last verdict while the file is the same one, and read it again once it changed", async () => {
+    dropStandingStamps();
+    const m = machine({ files: { "moss-sb-aaaaaa-1.gen": GEN1, "moss-sb-aaaaaa-1.used": "", "moss-sb-aaaaaa-2.gen": GEN2, "moss-sb-aaaaaa-2.used": "" } });
+    const cwd = join(m.home, ".moss", "outputs", "c1");
+    mkdirSync(cwd, { recursive: true });
+    const rec = recorder(mkdtempSync(join(tmpdir(), "ws6-rec-")));
+    const exec = m.deps.exec;
+    let problem: string | null = null;
+    let inLoop = 0;
+    let offLoop = 0;
+    const deps: WinFencedDeps = { ...m.deps, launcher: rec.launcher,
+      launcherProblem: () => { inLoop++; return problem; },
+      async launcherProblemLater() { offLoop++; return problem; },
+      async exec(argv, o) {
+        if (argv[1] === "user" && argv[2] === "status") return { code: 0, stdout: JSON.stringify({ persistent_grants: { state: "present", roots: [], pending: [] } }), stderr: "" };
+        return exec(argv, o);
+      } };
+    const s = winFencedSpawner({ fence: m.fence, deps, grantAhead: false });
+    expect(await s.run(coding(cwd))).toMatchObject({ kind: "exited" });
+    expect(offLoop).toBeGreaterThanOrEqual(1); // the launch's full check (and the start duties')
+    expect(s.available).toBe(true);
+    expect(inLoop).toBe(0); // the same file: the last full check's verdict
+    // The launcher written since (another file at its path): read again, and its verdict holds for the looks and the next launch.
+    writeFileSync(rec.launcher, `${readFileSync(rec.launcher, "utf8")}# another build\n`);
+    problem = "the launcher's digest is 00, not the pinned 11 for x64";
+    expect(s.available).toBe(false);
+    expect(inLoop).toBe(1);
+    const before = offLoop;
+    expect(await s.run(coding(cwd))).toMatchObject({ kind: "refused" });
+    expect(offLoop).toBeGreaterThan(before); // the launch read it in full again
+    dropStandingStamps();
+  }, 30_000);
   test.skipIf(process.platform === "win32")("two accounts of one engine standing on the same path: the first one's restore names its own SID and stamps nothing again (srt-win's patch 0007 keeps one record per account); the second's stays until its own reset", async () => {
     dropStandingStamps();
     const m = machine({ files: { "moss-sb-aaaaaa-1.gen": GEN1, "moss-sb-aaaaaa-1.used": "", "moss-sb-aaaaaa-2.gen": GEN1, "moss-sb-aaaaaa-2.used": "" } });
@@ -824,11 +928,23 @@ describe("the roots seed gates every command (the WS5 reviewer's should-fix 2)",
     const rec = recorder(mkdtempSync(join(tmpdir(), "ws6-rec-")));
     const calls: string[] = [];
     const exec = m.deps.exec;
-    const deps: WinFencedDeps = { ...m.deps, launcher: rec.launcher, resetPollMs: 600_000, async exec(argv, o) {
-      if (argv[1] === "user" && argv[2] === "status") return { code: 0, stdout: JSON.stringify({ persistent_grants: { state: "present", roots: [], pending: [] } }), stderr: "" };
-      if (argv[1] === "acl" && (argv[2] === "stamp" || argv[2] === "restore")) calls.push(`${argv[2]} ${argv[argv.indexOf("--sandbox-user-sid") + 1]}`);
-      return exec(argv, o);
-    } };
+    let stopping = false;
+    const polled = new Set<string>();
+    const deps: WinFencedDeps = { ...m.deps, launcher: rec.launcher, resetPollMs: 600_000,
+      readFile(path) {
+        if (stopping && /\.(gen|used)$/.test(path)) throw new Error("synchronous pool read at shutdown");
+        return m.deps.readFile(path);
+      },
+      async readFileLater(path) {
+        if (stopping) polled.add(path);
+        return m.deps.readFile(path);
+      },
+      async exec(argv, o) {
+        if (argv[1] === "user" && argv[2] === "status") return { code: 0, stdout: JSON.stringify({ persistent_grants: { state: "present", roots: [], pending: [] } }), stderr: "" };
+        if (argv[1] === "acl" && (argv[2] === "stamp" || argv[2] === "restore")) calls.push(`${argv[2]} ${argv[argv.indexOf("--sandbox-user-sid") + 1]}`);
+        return exec(argv, o);
+      },
+    };
     const s = winFencedSpawner({ fence: m.fence, deps, grantAhead: false });
     const holdFirst = m.deps.leases().tryLock(poolStateFiles(m.deps.leasesDir, "moss-sb-aaaaaa-1").lock);
     await s.run(coding(cwd));
@@ -839,7 +955,10 @@ describe("the roots seed gates every command (the WS5 reviewer's should-fix 2)",
     const logs: string[] = [];
     const err = console.error;
     console.error = (...a: unknown[]) => { logs.push(a.join(" ")); };
+    stopping = true;
     try { await stopStandingStamps(500); } finally { console.error = err; }
+    expect([...polled].some(path => path.endsWith(".gen"))).toBe(true);
+    expect([...polled].some(path => path.endsWith(".used"))).toBe(true);
     expect(calls).toEqual(["restore S-1-5-21-1001"]);
     expect(logs.some((l) => l.includes("1 account(s) still carry this engine's stamps at its stop"))).toBe(true);
     dropStandingStamps();
@@ -883,7 +1002,7 @@ describe("a background command on Windows (rule B, lane WS7)", () => {
     return { runs, release, spawner };
   };
   const make = (spawner: FencedSpawner, session: string, wakes: unknown[], allowWrite?: (moss: string, cwd: string) => string[],
-    more: { bot?: string; sessionKind?: string; level?: () => Level | undefined } = {}) => {
+    more: { bot?: string; sessionKind?: string; level?: () => Level | undefined; sandboxReady?: () => Promise<void> } = {}) => {
     const cwd = mkdtempSync(join(tmpdir(), "ws7-bg-"));
     const moss = mkdtempSync(join(tmpdir(), "ws7-moss-"));
     const caller = { kind: "session", sessionId: session, sessionKind: more.sessionKind ?? "bot", bot: more.bot ?? "luna" } as Extract<Caller, { kind: "session" }>;
@@ -892,6 +1011,7 @@ describe("a background command on Windows (rule B, lane WS7)", () => {
       sandbox: () => (allowWrite === undefined ? {} : { filesystem: { allowWrite: allowWrite(moss, cwd) } }),
       wake: async (w) => { wakes.push(w); },
       ...(more.level === undefined ? {} : { level: more.level }),
+      ...(more.sandboxReady === undefined ? {} : { sandboxReady: more.sandboxReady }),
     }).map((x) => [x.name, x]));
     return { t, cwd, moss };
   };
@@ -996,7 +1116,7 @@ describe("a background command on Windows (rule B, lane WS7)", () => {
     for (let i = 0; i < WIN_SHELL_BACKGROUND_PER_SESSION; i++) ids.push(/win_bg_[0-9a-f]{8}/.exec((await t.Bash!.run({ command: `c${i}`, run_in_background: true })).text)![0]);
     const third = await t.PowerShell!.run({ command: "c3", run_in_background: true });
     expect(third.isError).toBe(true);
-    expect(third.text).toContain("running on this computer already");
+    expect(third.text).toContain("running on this environment already");
     expect(await stopWindowsBackground("someone-else", ids[0]!)).toBeNull();
     const stopped = await stopWindowsBackground("bg-b", ids[0]!);
     expect(stopped).toMatchObject({ isError: false });
@@ -1015,22 +1135,37 @@ describe("a background command on Windows (rule B, lane WS7)", () => {
     const esc = await t.Bash!.run({ command: "x", run_in_background: true, dangerouslyDisableSandbox: true });
     expect(esc).toMatchObject({ isError: true, text: expect.stringContaining("runs in the foreground") });
   });
-  test("never where the command may write: a write root that holds the log's folder refuses the start, and nothing runs", async () => {
+  test("a write root that holds the log's folder (the MOSS home, its logs folder, the background folder) does not stop a background command: it starts, runs, and its log is made under logs/background/<session>; the command's own folder as a root is fine too", async () => {
     for (const roots of [(moss: string) => [moss], (moss: string) => [join(moss, "logs")], (moss: string, cwd: string) => [cwd, join(moss, "logs", "background")]]) {
       const s = slow();
       const { t, moss } = make(s.spawner, "bg-d", [], roots);
       const r = await t.Bash!.run({ command: "x", run_in_background: true });
-      expect(r).toMatchObject({ isError: true, text: expect.stringContaining("can't be kept where this command may write") });
-      expect(s.runs).toHaveLength(0);
-      expect(existsSync(join(moss, "logs", "background"))).toBe(false);
+      expect(r.isError).toBe(false);
+      const id = idOf(r.text);
+      expect(s.runs).toHaveLength(1);
+      expect(windowsBackgroundOf("bg-d")).toEqual([id]);
+      const log = join(moss, "logs", "background", "bg-d", `${id}.log`);
+      expect(r.text).toContain(log);
+      expect(readFileSync(log, "utf8")).toContain("line one");
+      await stopWindowsBackground("bg-d", id);
     }
-    // The command's own folder as a root is fine: the log is not there.
+    // The command's own folder as a root.
     const s = slow();
     const { t } = make(s.spawner, "bg-e", [], (_m, cwd) => [cwd]);
     const ok = await t.Bash!.run({ command: "x", run_in_background: true });
     expect(ok.isError).toBe(false);
     await stopWindowsBackground("bg-e", /win_bg_[0-9a-f]{8}/.exec(ok.text)![0]);
   }, 30_000);
+  test("with the draw's look made ready first (a wait before each command), three started at once still run at most two", async () => {
+    const s = slow();
+    const ready = () => new Promise<void>((r) => setTimeout(r, 20));
+    const [a, b, c] = ["bg-g1", "bg-g2", "bg-g3"].map((id) => make(s.spawner, id, [], undefined, { sandboxReady: ready }));
+    const all = await Promise.all([a!, b!, c!].map((x) => x.t.Bash!.run({ command: "x", run_in_background: true })));
+    expect(all.filter((r) => r.isError).length).toBe(1);
+    expect(all.find((r) => r.isError)!.text).toContain("running on this environment already");
+    expect(s.runs).toHaveLength(2);
+    for (const session of ["bg-g1", "bg-g2", "bg-g3"]) for (const id of windowsBackgroundOf(session)) await stopWindowsBackground(session, id);
+  });
   test("the whole engine runs at most two (the pool's four accounts less two kept for ordinary commands), across sessions", async () => {
     expect(WIN_SHELL_BACKGROUND_ENGINE).toBe(2);
     const s = slow();
@@ -1038,7 +1173,7 @@ describe("a background command on Windows (rule B, lane WS7)", () => {
     const ids = [idOf((await a.t.Bash!.run({ command: "x", run_in_background: true })).text), idOf((await b.t.Bash!.run({ command: "x", run_in_background: true })).text)];
     const third = await c.t.Bash!.run({ command: "x", run_in_background: true });
     expect(third.isError).toBe(true);
-    expect(third.text).toContain("running on this computer already");
+    expect(third.text).toContain("running on this environment already");
     expect(third.text).toContain("kept for ordinary commands");
     expect(s.runs).toHaveLength(2);
     // A foreground command of the third session still runs.
@@ -1061,7 +1196,7 @@ describe("a background command on Windows (rule B, lane WS7)", () => {
     expect(end!.text).toContain("run it again");
     expect(windowsBackgroundOf("bg-g")).toEqual([]);
   }, 30_000);
-  test("ended from outside, each told why: the pause, this computer no longer running the bots, a removed bot, a lowered level, a conversation ended", async () => {
+  test("ended from outside, each told why: the pause, this environment no longer running the bots, a removed bot, a lowered level, a conversation ended", async () => {
     let paused = false, runs = true;
     const gateFns: (() => void)[] = [], botFns: ((e: { type: string; id?: unknown }) => void)[] = [], levelFns: (() => void)[] = [];
     const off = endWindowsBackgroundOn({
@@ -1074,7 +1209,7 @@ describe("a background command on Windows (rule B, lane WS7)", () => {
     const start = async (session: string, more: Parameters<typeof make>[4] = {}) => idOf((await make(s.spawner, session, wakes, undefined, more).t.Bash!.run({ command: "x", run_in_background: true })).text);
     const cases: [string, () => void, string, Parameters<typeof make>[4]?][] = [
       ["bg-h1", () => { paused = true; gateFns.forEach((f) => f()); }, "the user paused the bots"],
-      ["bg-h2", () => { paused = false; runs = false; gateFns.forEach((f) => f()); }, "this computer stopped running the bots"],
+      ["bg-h2", () => { paused = false; runs = false; gateFns.forEach((f) => f()); }, "this environment stopped running the bots"],
       ["bg-h3", () => { runs = true; botFns.forEach((f) => f({ type: "bot_removed", id: "nova" })); }, "its bot was removed or archived", { bot: "nova" }],
       // An agent's command (`sessionKind: "agent"`) ends with the pause too, as a bot's does.
       ["bg-h6", () => { paused = true; gateFns.forEach((f) => f()); }, "the user paused the bots", { sessionKind: "agent" }],
@@ -1261,6 +1396,46 @@ describe("the exclusions follow the fenced set (rule 8b, lane WS7)", () => {
     expect(g.calls.grants).toBe(4);
     rmSync(g.dir, { recursive: true, force: true });
   }, 30_000);
+  // The profile grant's log lines ("[win-fence] profile grant: ..."): console.error is read while `run` goes.
+  const grantLines = async <T,>(run: () => Promise<T>): Promise<{ out: T; lines: string[] }> => {
+    const spy = spyOn(console, "error").mockImplementation(() => {});
+    try { const out = await run(); return { out, lines: spy.mock.calls.map((c) => String(c[0])).filter((l) => l.startsWith("[win-fence] profile grant:")) }; } finally { spy.mockRestore(); }
+  };
+  test.skipIf(process.platform === "win32")("a refused grant logs its reason, exit and the holder srt-win names", async () => {
+    const g = grantMachine({ status: () => ({ state: "none" }), grant: () => ({ code: 24, stderr: "srt-win: error: sandboxed commands are running (process 9532)" }), extra: { profileHeldWaitMs: 20, profileHeldRetryMs: 10_000, pathExists: () => true } });
+    const { lines } = await grantLines(() => g.go());
+    const line = lines.find((l) => l.includes("refused"));
+    expect(line).toContain("first grant for this engine and home");
+    expect(line).toContain("srt-win exit 24");
+    expect(line).toContain("exit 24)");
+    expect(line).toContain("are running (process 9532)");
+    expect(line!.length).toBeLessThan(600);
+    rmSync(g.dir, { recursive: true, force: true });
+  }, 30_000);
+  test.skipIf(process.platform === "win32")("a grant made after the background retry logs it once", async () => {
+    let otherRunning = true;
+    let made = false;
+    const g = grantMachine({ status: () => ({ state: "none" }), grant: () => { if (otherRunning) return 24; made = true; return 0; }, extra: { profileHeldWaitMs: 20, profileHeldRetryMs: 10_000, pathExists: () => true } });
+    const { lines } = await grantLines(async () => {
+      await g.go();
+      otherRunning = false;
+      for (let i = 0; i < 500 && !made; i++) await Bun.sleep(10);
+      await Bun.sleep(50);
+    });
+    expect(made).toBe(true);
+    expect(lines.filter((l) => l.includes("background retry: made after")).length).toBe(1);
+    rmSync(g.dir, { recursive: true, force: true });
+  }, 30_000);
+  test.skipIf(process.platform === "win32")("an adopted current grant logs that no grant was tried", async () => {
+    const seen: { fence?: ReturnType<typeof machine>["fence"] } = {};
+    const g = grantMachine({ status: () => ({ state: "current", exclusions: profileExcludeCandidates(seen.fence!) }), grant: () => 24, extra: { pathExists: () => true } });
+    seen.fence = g.m.fence;
+    const { lines } = await grantLines(() => g.go());
+    expect(g.calls.grants).toBe(0);
+    expect(lines.filter((l) => l.includes("adopted a current recorded grant")).length).toBe(1);
+    expect(lines.filter((l) => l.includes("no grant tried")).length).toBe(1);
+    rmSync(g.dir, { recursive: true, force: true });
+  }, 30_000);
   test.skipIf(process.platform === "win32")("a MOSS home on another drive than the profile: an exclusion outside the profile is left out and the grant is made", async () => {
     const g = grantMachine({ status: () => ({ state: "none" }), extra: { pathExists: () => true },
       grant: (_n, argv) => (argv.includes("--exclude") ? { code: 1, stderr: "srt-win: error: --exclude: 'D:\\a\\_temp\\acc\\user\\.moss\\run' is not inside the profile '\\\\?\\C:\\Users\\runneradmin'" } : 0) });
@@ -1270,6 +1445,12 @@ describe("the exclusions follow the fenced set (rule 8b, lane WS7)", () => {
     expect(g.calls.grants).toBe(2); // refused once with the list, then made without what is outside the profile
     rmSync(g.dir, { recursive: true, force: true });
   }, 30_000);
+  test("a redirected USERPROFILE does not change the account profile the launcher grants", () => {
+    const home = "D:\\work\\user";
+    expect(profileHomeForGrant("C:\\Users\\owner", home)).toBe("C:\\Users\\owner");
+    expect(profileHomeForGrant(undefined, home)).toBe(home);
+    expect(profileHomeForGrant("", home)).toBe(home);
+  });
   test.skipIf(process.platform === "win32")("a MOSS home outside the profile: a recorded grant that lacks its exclusions is still adopted, no grant is made", async () => {
     const g = grantMachine({ status: () => ({ state: "current", exclusions: [] }), grant: () => 24, extra: { pathExists: () => true, profileDir: "C:\\Users\\u" } });
     expect(await g.go()).not.toMatchObject({ kind: "refused" });
@@ -1962,7 +2143,7 @@ describe("the exclusions follow the fenced set (rule 8b, lane WS7)", () => {
   });
 });
 
-describe("a session grant while another process writes the profile grant (srt-win exit 25; computers row 150)", () => {
+describe("a session grant while another process writes the profile grant (srt-win exit 25; environments row 150)", () => {
   const BUSY = { code: 25, stdout: "", stderr: "srt-win: error: the read grant on the user profile is being written or removed {\"code\":\"profile_operation_in_progress\",\"message\":\"…\"}" };
   const isSessionGrant = (a: readonly string[]) => a[1] === "acl" && a[2] === "grant" && a.includes("--holder-pid");
   const spawnerWith = (busyTimes: number, waitMs: number) => {

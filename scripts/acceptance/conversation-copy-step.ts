@@ -12,7 +12,7 @@
 // Nothing here names the bundled plugin's id but to switch it off and on: the copy is the conversation's own source, built
 // into a client module and given another id and name.
 import { partElsewhere } from "./elsewhere-parts";
-import { copyFileSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { copyFileSync, cpSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { randomBytes } from "node:crypto";
 import { CLIENT_BARE_IMPORTS, capabilityOkText } from "../../packages/plugin-sdk/src/index";
@@ -40,7 +40,7 @@ export function copyManifest(): Record<string, unknown> {
 
 /** Writes the copy's folder under `root` and returns its path: the bundled conversation's own source, unchanged (F2b: it
  *  imports the public UI SDK and nothing outside its folder, so nothing is substituted), built to one module as the
- *  registry builds a client entry (everything bundled in but the layers' bare imports), and its stylesheets. */
+ *  registry builds a client entry (everything bundled in but the layers' bare imports), its stylesheets and its host half. */
 export async function buildCopy(root: string): Promise<string> {
   const dir = join(root, COPY_ID);
   rmSync(dir, { recursive: true, force: true });
@@ -48,6 +48,8 @@ export async function buildCopy(root: string): Promise<string> {
   const manifest = copyManifest() as { client: { css?: string[] } };
   writeFileSync(join(dir, "moss.json"), `${JSON.stringify(manifest, null, 2)}\n`);
   for (const css of manifest.client.css ?? []) copyFileSync(join(PLUGINS, "conversation", css), join(dir, css));
+  // Its host half (the widgets' live lookups) runs from source, as every plugin's does.
+  for (const part of ["host", "src"]) cpSync(join(PLUGINS, "conversation", part), join(dir, part), { recursive: true });
   const from = join(PLUGINS, "conversation", "client");
   const result = await Bun.build({
     entrypoints: [join(from, "index.tsx")], outdir: join(dir, "client"), target: "browser", format: "esm", splitting: false, minify: false,

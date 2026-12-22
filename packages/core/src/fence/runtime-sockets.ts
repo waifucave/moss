@@ -4,7 +4,7 @@
 // folders would go to the Seatbelt profile as `unixSocketRoots`; they do not yet (see below). Anywhere the supervisor can't run (the older mode, another architecture) the runtime keeps its
 // blanket refusal and nothing is added. Never silent: the runtime reports which mode a run had (`RunCommandResult.launcher`).
 import type { Os } from "@waifucave/moss-protocol";
-import { compatibilityKeys } from "@waifucave/clover-agent-sdk";
+import { tempProjectKeyFor } from "../runtime-sdk/project-keys";
 import { sessionTempDir } from "@waifucave/clover-agent-runtime";
 import { hostOsOf } from "../runtime-sdk/turn-loop/home-deny";
 import { inCompiledBinary, SHIM_ARG } from "./linux-fence-args";
@@ -79,7 +79,7 @@ export function withOwnSockets<T extends { filesystem?: { allowWrite?: readonly 
 export function runtimeSessionTemp(o: { cwd: string; sessionId: string | undefined; brand?: unknown }): string | undefined {
   if (o.sessionId === undefined || !/^[A-Za-z0-9_.:-]{1,128}$/.test(o.sessionId) || o.sessionId.includes("..")) return undefined;
   try {
-    return sessionTempDir({ tempProjectKey: compatibilityKeys(o.cwd).tempProjectKey, backendUuid: o.sessionId, ...(o.brand !== undefined ? { brand: o.brand as never } : {}) }).root;
+    return sessionTempDir({ tempProjectKey: tempProjectKeyFor(o.cwd, o.sessionId), backendUuid: o.sessionId, ...(o.brand !== undefined ? { brand: o.brand as never } : {}) }).root;
   } catch { return undefined; }
 }
 

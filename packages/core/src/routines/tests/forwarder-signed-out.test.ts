@@ -46,7 +46,7 @@ test("signed out: the routine is made, and the bot is told in plain words why it
   const r = await b.side.tools("b_alpha").find((t) => t.name === "Routine")!.run({ name: "Deploys", instructions: "Check the deploy.", webhook: true, schedule: "every 1h" });
   expect(r.isError).toBe(false);
   expect(r.text).toContain("It has no webhook URL yet (");
-  expect(r.text).toContain("no waifucave account is signed in on this computer, and webhooks come in through hooks.waifucave.com with one (a tunnel or a cloud computer can take them instead)");
+  expect(r.text).toContain("no waifucave account is signed in on this environment, and webhooks come in through hooks.waifucave.com with one (a tunnel or a cloud environment can take them instead)");
   // The keyed fetch failed before anything went out (the core's does so; here the stand-in records the URL it was asked).
   expect(sent.every((u) => u.startsWith("https://hooks.waifucave.com/"))).toBe(true);
   await b.shutdown();

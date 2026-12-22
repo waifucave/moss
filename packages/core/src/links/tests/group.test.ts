@@ -132,7 +132,7 @@ describe("merging two groups (R18)", () => {
     // Its card: the computer that asks is the value of a row, never a word in the title.
     await waitFor(() => d.broker.cards().some((c) => c.change === "device-add"));
     const move = d.broker.cards().find((c) => c.change === "device-add")!;
-    expect((move.fields.title as { text: string }).text).toBe("Move this computer into a new group?");
+    expect((move.fields.title as { text: string }).text).toBe("Move this environment into a new group?");
     expect(rowsOf(move)).toEqual([{ label: "The device asking", value: "Server" }]);
     await answer(d, "device-add", true, (labels) => labels);
     await waitFor(() => groupOf(d) === g1);
@@ -143,6 +143,32 @@ describe("merging two groups (R18)", () => {
     for (const k of [cKey, dKey]) expect(members.get(k)!.votesFrom!).toBeGreaterThan(Date.now() + 6 * 86_400_000);
     for (const m of [c, d]) expect(m.links.registry.groupLeft(g2)?.how).toBe("moved");
     expect(b.links.registry.group()!.members[c.links.key.id]?.key).toBe(cKey);
+  }, 40_000);
+
+  test("a group set while an environment moves to follow its mate (a pairing's merge landing meanwhile) is kept: the move doesn't write over it", async () => {
+    const hs = service();
+    const net = new MemoryNetwork();
+    const [a, b, c, d] = [await daemon(net, hs, "Studio"), await daemon(net, hs, "Laptop"), await daemon(net, hs, "Server"), await daemon(net, hs, "Mini")];
+    await pair(a, b);
+    await pair(c, d);
+    const g2 = groupOf(c)!;
+    await pair(b, c);
+    await waitFor(() => d.broker.cards().some((x) => x.change === "device-add"));
+    // While the mini lets go of its old group's key (a disk wait), another group is set on it.
+    const del = d.store.delete.bind(d.store);
+    let landed = false;
+    d.store.delete = async (ref) => {
+      if (ref.name === groupKeyRef(g2).name && !landed) {
+        landed = true;
+        d.links.registry.setGroup({ id: "g-merged-meanwhile", joinedAt: Date.now(), ownKey: "k-merged-meanwhile", members: {} });
+      }
+      return del(ref);
+    };
+    await answer(d, "device-add", true, (labels) => labels);
+    await waitFor(() => landed);
+    await Bun.sleep(200);
+    expect(groupOf(d)).toBe("g-merged-meanwhile");
+    expect(d.links.registry.groupLeft(g2)).toBeUndefined();
   }, 40_000);
 
   test("a one-voter host group's admit is its quorum: the joiner votes at once there", async () => {
@@ -162,7 +188,7 @@ describe("merging two groups (R18)", () => {
     expect(hs.groups.get(g1)!.members.get(cKey)!.votesFrom!).toBeLessThanOrEqual(Date.now());
   }, 40_000);
 
-  test("what a paired computer says of its group moves nothing, and nobody's admit is signed for a key it didn't invite (the reviewer's probe)", async () => {
+  test("what a paired environment says of its group moves nothing, and nobody's admit is signed for a key it didn't invite (the reviewer's probe)", async () => {
     const hs = service();
     const net = new MemoryNetwork();
     const [a, b, t] = [await daemon(net, hs, "Studio"), await daemon(net, hs, "Laptop"), await daemon(net, hs, "Stolen")];
@@ -270,7 +296,7 @@ describe("a join the service didn't take (I's review)", () => {
 });
 
 describe("voters and the quorum (lane I's proposal)", () => {
-  test("a name the asker gives for a device this computer doesn't know is drawn only if the name rule takes it; every name row is marked as a name", async () => {
+  test("a name the asker gives for a device this environment doesn't know is drawn only if the name rule takes it; every name row is marked as a name", async () => {
     const hs = service({ voteAfterMs: 0 });
     const net = new MemoryNetwork();
     const [a, b] = [await daemon(net, hs, "Studio"), await daemon(net, hs, "Laptop")];
@@ -296,7 +322,7 @@ describe("voters and the quorum (lane I's proposal)", () => {
       await answer(b, "device-revoke", false);
       expect(isContractError(await asked, "refused")).toBe(true);
     }
-    expect(seen).toEqual(["a device this computer doesn't know", "a device this computer doesn't know", "a device this computer doesn't know", "a device this computer doesn't know", "Spare", "MacBook \u{1F468}\u200D\u{1F469}"]);
+    expect(seen).toEqual(["a device this environment doesn't know", "a device this environment doesn't know", "a device this environment doesn't know", "a device this environment doesn't know", "Spare", "MacBook \u{1F468}\u200D\u{1F469}"]);
   }, 40_000);
 
   test("removing a member asks the other voters, each by its card: one declines, one agrees, and that's a quorum", async () => {
@@ -353,7 +379,7 @@ describe("voters and the quorum (lane I's proposal)", () => {
     expect((refused as { code?: string }).code).toBe("no_quorum");
   }, 40_000);
 
-  test("against a service without recovery yet (v1), a removal is this computer's alone", async () => {
+  test("against a service without recovery yet (v1), a removal is this environment's alone", async () => {
     const store = new MemorySecretStore();
     const { DeviceKey } = await import("../../identity/device-key");
     const { FileDeviceRegistry } = await import("../../devices/registry");
@@ -378,6 +404,52 @@ describe("voters and the quorum (lane I's proposal)", () => {
     await keeper.removeMember("g1", "target");
     expect(removed).toHaveLength(1);
     expect(removed[0]!.slice(0, 1).concat(removed[0]!.slice(2))).toEqual(["g1", "target"]);
+  });
+
+  test("a group set while this environment leaves its old one (a pairing's merge) keeps the new group: only the old group is let go, and no new group is founded over it", async () => {
+    const { DeviceKey } = await import("../../identity/device-key");
+    const { FileDeviceRegistry } = await import("../../devices/registry");
+    const { generateEd25519 } = await import("../../identity/keys");
+    const { GroupKeeper } = await import("../group");
+    // The old group's key is removed slowly (a disk slow to flush): the merge's group is set while it is.
+    let reached!: () => void, release!: () => void;
+    const deleting = new Promise<void>((r) => { reached = r; });
+    const gate = new Promise<void>((r) => { release = r; });
+    class SlowDelete extends MemorySecretStore {
+      override async delete(ref: Parameters<MemorySecretStore["delete"]>[0]): Promise<boolean> {
+        if (ref.name === groupKeyRef("g1").name) { reached(); await gate; }
+        return super.delete(ref);
+      }
+    }
+    const store = new SlowDelete();
+    const key = await DeviceKey.loadOrCreate(store);
+    const registry = await FileDeviceRegistry.open({ home: mkdtempSync(join(tmpdir(), "moss-h-group-leave-")), key, clock, self: { name: "Studio" } });
+    const own = generateEd25519();
+    registry.setGroup({ id: "g1", joinedAt: Date.now(), ownKey: toBase64Url(own.publicKey), members: {} });
+    await store.set(groupKeyRef("g1"), own.seed(), { synced: false });
+    // The service no longer names this computer in g1 (another member removed it). Account-less: a removed computer
+    // founds a new group after leaving, unless a group was set meanwhile.
+    const created: unknown[] = [];
+    const handshake = {
+      now: () => Date.now(),
+      readGroup: async () => ({ group: "g1", members: [{ key: "another-member", joinedAt: 1 }], lease: { holder: null, epoch: 0, expiresAt: null } }),
+      createGroup: async (body: unknown) => { created.push(body); },
+    } as unknown as HandshakeClient;
+    const keeper = new GroupKeeper({
+      registry, store, handshake, clock, signedIn: () => false,
+      transport: { connect: async () => { throw new Error("no links"); }, handle: () => () => undefined, links: () => [], watch: () => () => undefined },
+    });
+    stops.push(() => keeper.close());
+    const refreshing = keeper.refresh();
+    await deleting;
+    const merged = generateEd25519();
+    registry.setGroup({ id: "g2", joinedAt: Date.now(), ownKey: toBase64Url(merged.publicKey), members: {} });
+    release();
+    await refreshing;
+    expect(registry.group()?.id).toBe("g2");
+    expect(registry.group()?.recoveredFrom).toBeUndefined();
+    expect(created).toEqual([]);
+    expect(await store.get(groupKeyRef("g1"))).toBeNull();
   });
 
   test("the removal's card lists the keys its rollback would drop; the one the user keeps stays, the other goes", async () => {
@@ -422,7 +494,7 @@ describe("voters and the quorum (lane I's proposal)", () => {
 });
 
 describe("recovery after another member removed this one (two voters)", () => {
-  test("the removed computer founds a new group; its card names the computers to invite, and the one checked follows when its user agrees", async () => {
+  test("the removed environment founds a new group; its card names the environments to invite, and the one checked follows when its user agrees", async () => {
     const hs = service({ rollbackMs: 1 });
     const net = new MemoryNetwork();
     const [a, b, c, d] = [await daemon(net, hs, "Studio"), await daemon(net, hs, "Laptop"), await daemon(net, hs, "Server"), await daemon(net, hs, "Mini")];
@@ -464,7 +536,7 @@ describe("recovery after another member removed this one (two voters)", () => {
 });
 
 describe("a card's answer with no list of ticks ticks none (the invite card's boxes)", () => {
-  test("the recovery card answered with no list (or an empty one) invites nobody: the computer it names stays in the old group", async () => {
+  test("the recovery card answered with no list (or an empty one) invites nobody: the environment it names stays in the old group", async () => {
     const hs = service({ rollbackMs: 1 });
     const net = new MemoryNetwork();
     const [a, b, c] = [await daemon(net, hs, "Studio"), await daemon(net, hs, "Laptop"), await daemon(net, hs, "Server")];

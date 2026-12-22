@@ -26,3 +26,14 @@ describe("moss.json", () => {
     expect(manifest.host.start).toBe("main");
   });
 });
+
+describe("the test run", () => {
+  test("gives each test file that ends libdatachannel with cleanup() its own process", () => {
+    // A second file's peers, started after another file's cleanup() in one process, never got past DTLS on Windows.
+    const users = ["browser.test.ts", "e2e.test.ts"].filter((f) => /\bcleanup\(\)/.test(readFileSync(join(root, "test", f), "utf8")));
+    expect(users).toHaveLength(2);
+    const scripts = (JSON.parse(readFileSync(join(root, "package.json"), "utf8")) as { scripts: { test: string } }).scripts;
+    expect(scripts.test).toBe("bun scripts/run-tests.ts");
+    expect(readFileSync(join(root, "scripts", "run-tests.ts"), "utf8")).toContain("Bun.spawnSync");
+  });
+});

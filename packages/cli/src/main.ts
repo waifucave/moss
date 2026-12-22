@@ -1,12 +1,14 @@
 import { beginUpdatedBoot, bootWasGood, coreTargetOf, GOOD_BOOT_MS, healFromOld, oldBinary, SelfUpdater, superviseTarget, updateWatched } from "./self-update";
+import { makeV1CliCall } from "./v1-call";
 import { daemonBunVersion, ensurePluginBun, serverPluginBun } from "./plugin-bun-install";
 import { ensureServerPlugins, PluginsLock, recoverServerPlugins, serverPluginsDir, stageServerPlugins } from "./plugins-install";
 import { migrateEarlierLayout, parseServerArgs, profileNote, serverBinary, serverInstall, serverUninstall, SERVER_USAGE } from "./server-install";
 import { basename, dirname, join, resolve } from "node:path";
-import { homedir } from "node:os";
+import { homedir, tmpdir } from "node:os";
 import { existsSync, readFileSync, mkdirSync, realpathSync } from "node:fs";
-import { resolveMossHome, isDefaultMossHome, OtherInstallHomeRefused, KeychainSecretStore, startDaemon, stopWithin, TOKEN_NAMES, loadSettings, CORE_VERSION, runWorkflowSubprocess, runAutomationWorker, AUTOMATION_WORKER_ARG, processSatisfiesRequirement, runRuntimeWorkflowWorker, RUNTIME_WORKFLOW_WORKER_ARG, runRuntimeStateProbe, runRuntimesProbe, keychainUnlocked, processStartSecondsViaSysctl, runEmbeddedProbe, runDevKeychainAdopt, DEV_KEYCHAIN_ADOPT_ARG, resolveMossProfile, splitTag, sdkLocalMcpServers, installMossProcessIdentity, hostExecutable, loginEnable, loginDisable, loginRemove, loginStatus, liveLoginOsDeps, superviseLoop, UPDATE_RESTART_EXIT_CODE, readInstallMarker, writeInstallMarker, removeInstallMarker, updatesItself, startDaemonThroughOs, windowsUserSid, windowsProfilePath, stopDaemonCleanly, stopThroughOs, mossCall, checkDaemonServer, processImage, spawnDisclaimed, bunRunner, resolveEndpoint, endpointPresent, endpointAnswers, tlsEnvRefusal, TLS_ENV_REFUSAL_EXIT, DIST_BUILD, rawEnvironment, homeRefusal, homeItemLinksWin, linkAdvice, type LoginSpec, type DaemonRun, type DaemonStartResult, dyldRefusal, testBuildStartRefusal, testKeychainRefusal, loadBundledManifest, loadPrebuiltHostBundles, runEngineInstall, runEngineReset, ENGINE_INSTALL_USAGE, ENGINE_RESET_USAGE, runErase, dropMossOsItems, openMossSecretStore, keychainService, tombstoneProblem } from "@waifucave/moss-core";
+import { resolveMossHome, isDefaultMossHome, OtherInstallHomeRefused, KeychainSecretStore, startDaemon, stopWithin, TOKEN_NAMES, loadSettings, CORE_VERSION, runWorkflowSubprocess, runAutomationWorker, AUTOMATION_WORKER_ARG, processSatisfiesRequirement, runRuntimeWorkflowWorker, RUNTIME_WORKFLOW_WORKER_ARG, runRuntimeStateProbe, runRuntimesProbe, keychainUnlocked, processStartSecondsViaSysctl, runEmbeddedProbe, runDevKeychainAdopt, DEV_KEYCHAIN_ADOPT_ARG, resolveMossProfile, sdkLocalMcpServers, installMossProcessIdentity, hostExecutable, loginEnable, loginDisable, loginRemove, loginStatus, enableWouldChangeNothing, disableWouldChangeNothing, liveLoginOsDeps, superviseLoop, UPDATE_RESTART_EXIT_CODE, readInstallMarker, writeInstallMarker, removeInstallMarker, updatesItself, startDaemonThroughOs, windowsUserSid, windowsProfilePath, stopDaemonCleanly, stopThroughOs, mossCall, checkDaemonServer, processImage, spawnDisclaimed, bunRunner, resolveEndpoint, endpointPresent, endpointAnswers, tlsEnvRefusal, TLS_ENV_REFUSAL_EXIT, DIST_BUILD, rawEnvironment, homeRefusal, homeItemLinksWin, linkAdvice, type LoginSpec, type LoginStatus, type LoginOsDeps, type Runner, type DaemonRun, type DaemonStartResult, dyldRefusal, testBuildStartRefusal, testKeychainRefusal, loadBundledManifest, loadPrebuiltHostBundles, runEngineInstall, runEngineReset, ENGINE_INSTALL_USAGE, ENGINE_RESET_USAGE, ENGINE_BUILD, runErase, dropMossOsItems, openMossSecretStore, keychainService, tombstoneProblem, printAndOpenUrl, installUnhandledRejectionGuard } from "@waifucave/moss-core";
 import type { CredentialRow, SecretStore, Settings } from "@waifucave/moss-core";
+import { endHostTask, existsOutside, loginRefresh } from "@waifucave/moss-core";
 import { METHODS, type ApprovalPolicy, type Task } from "@waifucave/moss-protocol";
 import { POLICY_ORDER } from "./tui/policy-order";
 import { policySwitchNotes } from "./tui/policy-switch-notes";
@@ -50,18 +52,18 @@ import {
   type PluginDoor,
 } from "./plugin-cli";
 import { PRINT_USAGE, checkPrintModelOffline, createPrintSession, parsePrintArgs, type PrintModel } from "./print-model";
-import { parseModelArgs, validateEffort, validateModelTag, internalProviderNote, validateAdvisorSlug, renderModelListing, modelDisplayWithHint, type ModelListingRow } from "./model-cli";
+import { readStatus, runAuth, runModel } from "./settings-cli";
+import { runSettings } from "./settings-list-cli";
 import {
   runMcpAddRoute, runMcpAddJsonRoute, runMcpRemoveRoute, runMcpRenameRoute, runMcpGetRoute,
   renderMcpAddOutcome, renderMcpRemoveOutcome, renderMcpRenameOutcome, renderMcpGetOutcome,
   runMcpLoginRoute, runMcpLogoutRoute, runMcpSetSecretRoute, renderMcpAuthOutcome, mcpAuthNote, type McpAuthDeps,
   runMcpPermissionsRoute, renderMcpPermissionsOutcome,
 } from "./mcp-cli";
-import { formatElapsed, formatTokens } from "./task-display";
+import { formatElapsed } from "./task-display";
 import { formatRoutineDetail } from "./routines-cli";
 import { runAgentsCommand } from "./agents-cli";
 import { mountAgents } from "./tui/agents-view";
-import { MEMORY_USAGE, formatDeleted, formatFactDetail, parseMemoryArgs, runMemoryRoute } from "./memory-cli";
 import { COWORK_CLI_USAGE, resolveCoworkArgs, runCoworkRoute, formatCoworkResult, coworkErrorMessage, parseCoworkSessionArgs, runCoworkSessionRoute, type CoworkCliRoute, type CoworkSessionCliRoute } from "./cowork-cli";
 import { answerPrompt, formatOptionLines, freeTextHintLine, isFreeTextQuestion, isOtherChoice, otherMenuLine, parseQuestionAnswer, questionOptions } from "./questions";
 import { parsePlanResponse } from "./plan-response";
@@ -73,26 +75,6 @@ import { COMPUTER_WAKE_CLIENT_NAME, endedWords, stoppedWords, waitingWords, type
 declare const MOSS_PLUGIN_RUN_PROBE: boolean | undefined;
 
 const AQUA = "\x1b[38;2;53;214;232m";
-
-/** WS-20: best-effort `splitTag` for DISPLAY only — the daemon-side producer of a `model`/`.id`
- *  string may not have migrated to the tag shape yet on an older/partially-migrated settings.json
- *  (L3.1 was schemas only), so this never throws: a non-tag-shaped value prints as-is rather than
- *  crashing a status/listing command. Never used on a WRITE path — `moss model <tag>` validates
- *  the tag shape itself (`validateModelTag`) and refuses outright rather than tolerating a bare id. */
-function modelIdOf(m: string): string {
-  try {
-    return splitTag(m).modelId;
-  } catch {
-    return m;
-  }
-}
-function providerIdOf(m: string): string | undefined {
-  try {
-    return splitTag(m).providerId;
-  } catch {
-    return undefined;
-  }
-}
 
 /** A raw-mode control-key listener (2e-iii-b Task 6) that owns stdin ONLY while a turn is running
  *  on a TTY (esc-interrupt, shift+tab policy cycle, ↑/↓/Enter footer selection — see §0/§4/§7).
@@ -171,7 +153,7 @@ function makeKeyListener(onChunk: (chunk: Buffer) => void): KeyListener {
 }
 
 async function readSecret(promptText: string): Promise<string> {
-  process.stdout.write(promptText);
+  if (process.stdin.isTTY) process.stderr.write(promptText);
   const stdin = process.stdin;
   const wasRaw = stdin.isRaw;
   if (stdin.isTTY) stdin.setRawMode(true);
@@ -182,10 +164,9 @@ async function readSecret(promptText: string): Promise<string> {
       const s = chunk.toString("utf8");
       for (const ch of s) {
         if (ch === "\r" || ch === "\n") { process.stdout.write("\n"); return buf; }
-        if (ch === "") { process.stdout.write("\n"); process.exit(130); } // Ctrl-C
-        if (ch === "" || ch === "\b") { if (buf.length) { buf = buf.slice(0, -1); process.stdout.write("\b \b"); } continue; }
+        if (ch === "\x03") { process.stdout.write("\n"); process.exit(130); } // Ctrl-C
+        if (ch === "\x7f" || ch === "\b") { if (buf.length) { buf = buf.slice(0, -1); } continue; }
         buf += ch;
-        process.stdout.write("*");
       }
     }
     return buf;
@@ -329,6 +310,14 @@ async function openPluginDaemonDoor(): Promise<MossClient | undefined> {
   } catch {
     return undefined;
   }
+}
+
+/** The v1 `cli` request for `moss code`, `moss task` and the like (v1-call.ts). */
+function v1CliCall(clientName: string) {
+  return makeV1CliCall(clientName, {
+    socketPath, endpointAnswers, mossCall: (e, h, m, p, t) => mossCall(e, h, m, p, t),
+    token: () => new KeychainSecretStore().get(TOKEN_NAMES.harness).then((t) => t ?? undefined, () => undefined),
+  });
 }
 
 async function connect(name: string, onEvent: (e: any) => void = () => {}): Promise<MossClient> {
@@ -1487,7 +1476,7 @@ function currentLoginSpec(app?: string): LoginSpec {
   };
 }
 
-const AUTOSTART_USAGE = "usage: moss autostart enable|disable [--stop]|stop|remove|start|status [--json] [--app <path to the app>]";
+const AUTOSTART_USAGE = "usage: moss autostart enable|disable [--stop]|stop|remove|refresh [--leaving <install folder>]|start|status [--json] [--app <path to the app>]";
 
 /** Whether a process's executable is the daemon's binary (`bin`, or this CLI's own when they're one binary). */
 function isDaemonImage(image: string | null, bin: string): boolean {
@@ -1543,19 +1532,66 @@ async function stopRunningDaemon(spec: LoginSpec): Promise<string> {
 /** `moss account|session|bot delete` (delete-cli.ts): typed DELETE in the person's terminal, then the engine's method. */
 async function runPersonDelete(argv: readonly string[]): Promise<number> {
   const { runDelete } = await import("./delete-cli");
-  if (!(await endpointAnswers(socketPath()))) { console.error("MOSS isn't running on this computer: start it, then try again"); return 1; }
-  const c = await connect("cli-delete");
-  const lines = (async function* () { for await (const l of console) yield l; })();
-  try {
-    return await runDelete(argv, {
-      request: (method, params) => c.request(method, params),
-      interactive: process.stdin.isTTY === true,
-      readLine: async () => { const n = await lines.next(); return n.done ? null : String(n.value); },
-      out: (l) => console.log(l), err: (l) => console.error(l),
-    });
-  } finally {
-    c.close();
+  return runDelete(argv, {
+    request: v1CliCall("cli-delete"),
+    interactive: process.stdin.isTTY === true,
+    readLine: () => readLine(""),
+    out: (l) => console.log(l), err: (l) => console.error(l),
+  });
+}
+
+/** `moss autostart refresh [--leaving <install folder>]`: an uninstaller that leaves the other app (packaging/windows/*.nsh) writes the
+ *  definitions again from what is installed now, login start on or off as it was, and nothing in <install folder> a candidate for the
+ *  host (its files are still on disk while the uninstaller runs); with nothing registered, nothing is written. */
+async function runAutostartRefresh(rest: readonly string[]): Promise<void> {
+  const leavingAt = rest.indexOf("--leaving");
+  const leaving = leavingAt >= 0 ? rest[leavingAt + 1] : undefined;
+  if (leavingAt >= 0 && !leaving) { console.error(AUTOSTART_USAGE); process.exitCode = 1; return; }
+  const base = currentLoginSpec();
+  if (!isDefaultMossHome(base.home, base.profile)) {
+    console.error(`autostart serves the ${base.profile} profile's default home; MOSS_HOME is ${base.home}`);
+    process.exitCode = 1;
+    return;
   }
+  // The definitions must run a real `moss-core` binary; under `bun src/main.ts` the executable is bun.
+  if (/[\\/]bun(\.exe)?$/.test(process.execPath)) {
+    console.error("autostart refresh needs the compiled moss-core binary");
+    process.exitCode = 1;
+    return;
+  }
+  const winUser = base.os === "win32" ? await windowsUserSid(bunRunner) : undefined;
+  const withUser: LoginSpec = winUser ? { ...base, winUser } : base;
+  const hostBin = hostExecutable(withUser.home, withUser.os, leaving ? existsOutside(leaving, withUser.os) : undefined);
+  const spec: LoginSpec = hostBin ? { ...withUser, host: { bin: hostBin.bin } } : withUser;
+  mkdirSync(spec.logsDir, { recursive: true });
+  const st = await loginRefresh(spec, liveLoginOsDeps());
+  console.log(st.state === "not-installed" ? `autostart: nothing registered (${spec.profile}); unchanged` : `autostart refreshed (${spec.profile}, ${st.state}); the host: ${spec.host?.bin ?? "none"}`);
+}
+
+/** Linux's `autostart status`: the unit's state as systemd says it, whether the engine answers on its socket, and the two together. */
+export function linuxEngineFacts(unitState: string | undefined, answering: boolean): { unitState?: string; unitActive?: boolean; answering?: boolean; starting?: boolean } {
+  if (unitState === undefined) return {};
+  const unitActive = unitState === "active" || unitState === "activating" || unitState === "reloading";
+  return { unitState, unitActive, answering, starting: unitActive && !answering };
+}
+
+export function linuxEngineLine(unitState: string, answering: boolean): string {
+  const f = linuxEngineFacts(unitState, answering);
+  return `engine: ${f.starting ? `starting (the unit is ${unitState}, the engine does not answer yet)` : answering ? `answering (the unit is ${unitState})` : `not running (the unit is ${unitState})`}`;
+}
+
+/** The lines `autostart status [--json]` prints for a login status. `running` is whether the engine answers on its socket. Linux adds what the
+ *  service manager says of the unit and the two together: a unit can be active while the engine under it is still starting (or waiting on
+ *  something), which `running` alone does not tell. With no user service manager (`st.note`) it says when the engine starts instead. */
+export function autostartStatusOutput(st: LoginStatus, o: { json: boolean; answering: boolean; unchanged?: boolean }): string[] {
+  const installed = st.state !== "not-installed";
+  if (o.json) {
+    return [JSON.stringify({ state: st.state, registered: installed, loginStart: st.state === "enabled", running: o.answering, label: st.label, ...(st.unitPath ? { unit: st.unitPath } : {}), ...(o.unchanged !== undefined ? { unchanged: o.unchanged } : {}), ...linuxEngineFacts(st.unitState, o.answering), ...(st.note !== undefined ? { note: st.note } : {}) })];
+  }
+  const lines = [`autostart: ${st.state}${st.unitPath ? ` (${st.unitPath})` : ""}${installed ? " [registered]" : ""}`];
+  if (st.unitState !== undefined) lines.push(linuxEngineLine(st.unitState, o.answering));
+  if (st.note !== undefined) lines.push(`login start: ${st.note}`);
+  return lines;
 }
 
 async function runAutostartCommand(sub: string | undefined, rest: readonly string[] = []): Promise<void> {
@@ -1564,6 +1600,7 @@ async function runAutostartCommand(sub: string | undefined, rest: readonly strin
   // `start` is `moss daemon start` under the name the app calls (E-M1): through the OS, never as
   // the caller's child.
   if (sub === "start") { await runDaemonStart(); return; }
+  if (sub === "refresh") { await runAutostartRefresh(rest); return; }
   const appAt = rest.indexOf("--app");
   const app = appAt >= 0 ? rest[appAt + 1] : undefined;
   if (appAt >= 0 && !app) { console.error(AUTOSTART_USAGE); process.exitCode = 1; return; }
@@ -1573,7 +1610,8 @@ async function runAutostartCommand(sub: string | undefined, rest: readonly strin
   const withUser: LoginSpec = winUser ? { ...base, winUser } : base;
   // Windows and Linux: the host's on-demand task or unit runs the host executable the apps' records name (host-exe.ts's one rule);
   // written again by every enable and disable, so an upgrade or another install moves it.
-  const hostBin = (sub === "enable" || sub === "disable") && isDefaultMossHome(withUser.home, withUser.profile) ? hostExecutable(withUser.home, withUser.os) : undefined;
+  // `status` reads it too, to say whether an `enable` from this binary would change anything (`unchanged`, below).
+  const hostBin = (sub === "enable" || sub === "disable" || sub === "status") && isDefaultMossHome(withUser.home, withUser.profile) ? hostExecutable(withUser.home, withUser.os) : undefined;
   const spec: LoginSpec = hostBin ? { ...withUser, host: { bin: hostBin.bin } } : withUser;
   // One login unit per profile, serving the profile's default home: a unit for another home would
   // take over the profile's label.
@@ -1594,6 +1632,7 @@ async function runAutostartCommand(sub: string | undefined, rest: readonly strin
       }
       const st = await loginEnable(spec, os);
       console.log(st.registered ? `autostart enabled (${st.label})` : `autostart: wrote the unit but the OS did not register it (${st.label})`);
+      if (st.note !== undefined) console.log(`login start: ${st.note}`);
       if (!st.registered) process.exitCode = 1;
       break;
     }
@@ -1611,6 +1650,8 @@ async function runAutostartCommand(sub: string | undefined, rest: readonly strin
       // An upgrade (lane M, #174): the running pair stopped cleanly, the login entry kept as it is, so the new
       // version starts at the next login or `autostart start`. Succeeds when nothing is running.
       const stopped = await stopRunningDaemon(spec);
+      // Windows: a host the engine started through its task ends with it (an uninstall or an upgrade replaces the files it runs from).
+      await endHostTask(spec, bunRunner);
       console.log(`the daemon: ${stopped}; autostart unchanged (${spec.profile})`);
       if (stopped === "still running") process.exitCode = 1;
       break;
@@ -1627,17 +1668,176 @@ async function runAutostartCommand(sub: string | undefined, rest: readonly strin
       // choice and stays.
       const st = await loginStatus(spec, os);
       const installed = st.state !== "not-installed";
-      if (rest.includes("--json")) {
-        console.log(JSON.stringify({ state: st.state, registered: installed, loginStart: st.state === "enabled", running: await endpointAnswers(socketPath()), label: st.label, ...(st.unitPath ? { unit: st.unitPath } : {}) }));
-      } else {
-        console.log(`autostart: ${st.state}${st.unitPath ? ` (${st.unitPath})` : ""}${installed ? " [registered]" : ""}`);
-      }
+      // `unchanged`: an `enable` run now from this binary would write nothing new (macOS and Linux; Windows can't say), so an
+      // app that finds the item registered and unchanged doesn't run it at every start.
+      const unchanged = installed && isDefaultMossHome(spec.home, spec.profile) ? enableWouldChangeNothing(spec) : undefined;
+      for (const line of autostartStatusOutput(st, { json: rest.includes("--json"), answering: await endpointAnswers(socketPath()), ...(unchanged !== undefined ? { unchanged } : {}) })) console.log(line);
       break;
     }
     default:
       console.error(AUTOSTART_USAGE);
       process.exitCode = 1;
   }
+}
+
+/** After asking the OS to start the engine: wait for it to answer, up to `OS_STARTED_WAIT_MS` when the OS took the start. A start the OS
+ *  refused (`failed`) is said at once after one look (an engine someone else's start brought up meanwhile): waiting it out only
+ *  delayed the caller's own next ask, which the app makes on its own schedule. */
+export async function waitForOsStart(d: { result: "started" | "failed"; answers: () => Promise<boolean>; sleep: (ms: number) => Promise<unknown>; now: () => number }): Promise<"answered" | "refused" | "timeout"> {
+  if (d.result === "failed") return (await d.answers()) ? "answered" : "refused";
+  const deadline = d.now() + OS_STARTED_WAIT_MS;
+  while (d.now() < deadline) {
+    if (await d.answers()) return "answered";
+    await d.sleep(AUTOLAUNCH_POLL_MS);
+  }
+  return "timeout";
+}
+
+const ENGINE_PREPARE_USAGE = "usage: moss-core engine prepare --app <the app's bundle path> [--build <id>] [--start]";
+
+/**
+ * `moss-core engine prepare --app <bundle> [--build <id>] [--start]`: what an app did with three or four runs of this binary at every
+ * start (`engine install`, `autostart status`, `autostart enable`, `autostart start`, each loading the whole engine), in one run:
+ *   1. `engine install`'s placement (the same command, the same checks and lock);
+ *   2. the login item, registered again from the home's copy only when it is registered and an enable would change it (`unchanged`);
+ *      the dev profile's item is left alone, as before;
+ *   3. with `--start` and no engine answering: the item registered when none is installed (never one the person turned off), the
+ *      engine started through the OS and waited for (`waitForOsStart`).
+ * It prints one JSON line: `engine install`'s fields, plus `registered`, `unchanged`, `reregistered` and `start` (`running`,
+ * `answered`, `refused`, `timeout` or `no-login-unit`) where they apply. A test-marked build, a home other than the profile's own or a
+ * run under plain Bun touches no login item and starts nothing (as `autostart` refuses there): it prints the placement alone.
+ */
+/** How long one OS command (`launchctl`, `systemctl --user`, `schtasks`) or a run of the home's copy may take inside `engine prepare`:
+ *  one that hangs is killed there, so prepare always ends and the app's start never waits on it for good. */
+export const PREPARE_OS_COMMAND_MS = 10_000;
+const PREPARE_ENABLE_FROM_MS = 30_000;
+
+/** `bunRunner` with a bound: the command is killed (SIGKILL) after `ms` and reported as failed. */
+export function boundedRunner(ms: number): Runner {
+  return async (argv) => {
+    try {
+      const proc = Bun.spawn([...argv], { stdin: "ignore", stdout: "pipe", stderr: "pipe", windowsHide: true, timeout: ms, killSignal: "SIGKILL" });
+      // Read while it runs (a long answer must not fill the pipe), but never wait on the pipe once it was killed: a process it left
+      // behind could hold the pipe open for as long as it likes.
+      const texts = Promise.all([new Response(proc.stdout).text(), new Response(proc.stderr).text()]);
+      const code = await proc.exited;
+      if (proc.signalCode !== null) { texts.catch(() => undefined); return { ok: false, out: `killed after ${ms} ms` }; }
+      const [out, err] = await texts;
+      return { ok: code === 0, out: out + err };
+    } catch (e) {
+      return { ok: false, out: (e as Error).message };
+    }
+  };
+}
+
+async function runEnginePrepare(argv: readonly string[]): Promise<number> {
+  const run = boundedRunner(PREPARE_OS_COMMAND_MS);
+  // The app that asked sends SIGTERM when it quits: the placement (under its lock) finishes, and nothing is started.
+  let leaving = false;
+  process.on("SIGTERM", () => { leaving = true; });
+  return await enginePrepare(argv, {
+    own: { release: CORE_VERSION, ...(ENGINE_BUILD !== undefined ? { build: ENGINE_BUILD } : {}) },
+    enableFrom: async (binary) => {
+      const env: Record<string, string | undefined> = { ...process.env };
+      const p = Bun.spawn([binary, "autostart", "enable"], { env, stdin: "ignore", stdout: "ignore", stderr: "ignore", timeout: PREPARE_ENABLE_FROM_MS, killSignal: "SIGKILL" });
+      return (await p.exited) === 0 && p.signalCode === null;
+    },
+    disableFrom: async (binary) => {
+      const env: Record<string, string | undefined> = { ...process.env };
+      const p = Bun.spawn([binary, "autostart", "disable"], { env, stdin: "ignore", stdout: "ignore", stderr: "ignore", timeout: PREPARE_ENABLE_FROM_MS, killSignal: "SIGKILL" });
+      return (await p.exited) === 0 && p.signalCode === null;
+    },
+    gone: () => leaving,
+    install: (args, out) => runEngineInstall(args, { home: resolveMossHome(), out, err: (l) => console.error(l) }),
+    spec: async (homeCopy) => {
+      if (typeof __MOSS_TEST_BUILD__ === "string" || /[\\/]bun(\.exe)?$/.test(process.execPath)) return undefined;
+      const base: LoginSpec = { ...currentLoginSpec(), bin: homeCopy ?? process.execPath };
+      if (!isDefaultMossHome(base.home, base.profile)) return undefined;
+      const winUser = base.os === "win32" ? await windowsUserSid(run) : undefined;
+      const withUser: LoginSpec = winUser ? { ...base, winUser } : base;
+      const hostBin = hostExecutable(withUser.home, withUser.os);
+      const spec: LoginSpec = hostBin ? { ...withUser, host: { bin: hostBin.bin } } : withUser;
+      mkdirSync(spec.logsDir, { recursive: true });
+      return spec;
+    },
+    os: liveLoginOsDeps(run),
+    startThroughOs: (spec) => startDaemonThroughOs(spec, run),
+    answers: () => endpointAnswers(socketPath()),
+    sleep: (ms) => Bun.sleep(ms),
+    now: Date.now,
+    out: (l) => console.log(l),
+    err: (l) => console.error(l),
+  });
+}
+
+/** `engine prepare`'s steps over their seams (the tests drive them with a temp home and a fake OS). */
+export async function enginePrepare(argv: readonly string[], d: {
+  install(argv: readonly string[], out: (line: string) => void): Promise<number>;
+  /** The login item's spec naming `homeCopy` (or this binary), or undefined where no login item is touched. */
+  spec(homeCopy: string | undefined): Promise<LoginSpec | undefined>;
+  os: LoginOsDeps;
+  startThroughOs(spec: LoginSpec): Promise<DaemonStartResult>;
+  answers(): Promise<boolean>;
+  sleep(ms: number): Promise<unknown>;
+  now(): number;
+  out(line: string): void;
+  err(line: string): void;
+  /** This binary's own release and build: the login definition is written here only for a home copy of the very same. */
+  own: { release: string; build?: string };
+  /** `<binary> autostart enable`, run FROM the home's copy (a newer one than this binary writes its own, newer, definition). */
+  enableFrom(binary: string): Promise<boolean>;
+  /** `<binary> autostart disable`, run from the home's copy likewise: its definitions written again, login start left off. */
+  disableFrom(binary: string): Promise<boolean>;
+  /** The app that asked is leaving (it sent SIGTERM): nothing is started for it. */
+  gone(): boolean;
+}): Promise<number> {
+  const start = argv.includes("--start");
+  const placedLines: string[] = [];
+  const code = await d.install(argv.filter((a) => a !== "--start"), (l) => placedLines.push(l));
+  if (code !== 0) {
+    if (code === 2) d.err(ENGINE_PREPARE_USAGE);
+    return code;
+  }
+  let placed: Record<string, unknown> = {};
+  try { placed = JSON.parse(placedLines.at(-1) ?? "{}") as Record<string, unknown>; } catch { /* said as it is */ }
+  const out: Record<string, unknown> = { ...placed };
+  const say = (): number => { d.out(JSON.stringify(out)); return 0; };
+  // The login item names the home's copy when there is a usable one (what `autostart` run FROM that copy wrote), else this binary.
+  const homeCopy = typeof placed.binary === "string" && placed.unsafe !== true && existsSync(placed.binary) ? placed.binary : undefined;
+  const spec = await d.spec(homeCopy);
+  if (spec === undefined) return say();
+  const state = (await loginStatus(spec, d.os)).state;
+  let registered = state !== "not-installed";
+  // The definition is this binary's to write only when the home holds this very copy; a newer one (another app placed it) writes
+  // its own, through `autostart enable` run from it, so an older app never writes an older definition over a newer one.
+  const sameCopy = homeCopy === undefined || (placed.release === d.own.release && (placed.build === undefined || d.own.build === undefined || placed.build === d.own.build));
+  const enable = async (): Promise<boolean> => (sameCopy ? (await loginEnable(spec, d.os)).registered : await d.enableFrom(homeCopy!));
+  // Registered again only while login start is on: an item the person turned off (`autostart disable`: macOS's parked item, Linux's
+  // disabled unit, Windows' task with its logon trigger off) stays off on every OS.
+  if (homeCopy !== undefined && spec.profile !== "dev" && state === "enabled") {
+    const unchanged = sameCopy ? enableWouldChangeNothing(spec) : undefined;
+    if (unchanged !== undefined) out.unchanged = unchanged;
+    if (unchanged !== true) out.reregistered = await enable();
+  }
+  // Turned off by the person: its definitions are still kept current (an older engine's item named another binary and an older
+  // ProcessType), written again with login start left off (`autostart disable`'s own step), only when that changes them.
+  // (macOS and Linux, whose definitions are files; Windows' tasks are left as they are.)
+  if (homeCopy !== undefined && spec.profile !== "dev" && state === "disabled" && spec.os !== "win32") {
+    if (!sameCopy) out.refreshedOff = await d.disableFrom(homeCopy);
+    else if (disableWouldChangeNothing(spec) === false) { await loginDisable(spec, d.os); out.refreshedOff = true; }
+  }
+  if (start && d.gone()) out.start = "left";
+  else if (start) {
+    if (await d.answers()) out.start = "running";
+    else {
+      // Registered only when none is installed: an item the person turned off stays off.
+      if (spec.profile !== "dev" && !registered) registered = await enable();
+      const r = await d.startThroughOs(spec);
+      out.start = r === "not-installed" ? "no-login-unit" : await waitForOsStart({ result: r, answers: d.answers, sleep: d.sleep, now: d.now });
+    }
+  }
+  out.registered = registered;
+  return say();
 }
 
 /** `moss daemon start`: start the daemon through the OS (never as this process's child) and wait
@@ -1658,12 +1858,9 @@ async function runDaemonStart(): Promise<void> {
     process.exitCode = 1;
     return;
   }
-  const deadline = Date.now() + (r === "started" ? OS_STARTED_WAIT_MS : AUTOLAUNCH_TIMEOUT_MS);
-  while (Date.now() < deadline) {
-    if (await endpointAnswers(path)) { console.log("moss-core started"); return; }
-    await Bun.sleep(AUTOLAUNCH_POLL_MS);
-  }
-  console.error(r === "failed" ? "the OS refused to start moss-core" : "moss-core did not answer in time");
+  const outcome = await waitForOsStart({ result: r, answers: () => endpointAnswers(path), sleep: (ms) => Bun.sleep(ms), now: Date.now });
+  if (outcome === "answered") { console.log("moss-core started"); return; }
+  console.error(outcome === "refused" ? "the OS refused to start moss-core" : "moss-core did not answer in time");
   process.exitCode = 1;
 }
 
@@ -1730,7 +1927,7 @@ async function runSandboxCommand(sub: string | undefined, rest: readonly string[
     poolFileAclArgs,
     createWindowsLockStore,
     WINFSP_BLOCK, winfspCliStep, ensureWinFsp, winfspSetupLine, winfspStatus,
-    dcomEditArgs, settleDcomEdit, dcomStatePath, dcomProbeArgs, dcomQueryArgs, dcomProblem, parseRegValue, regBinary, registerReapTaskArgs, reapTaskName, reapFile, reapedFile, reapConfirmed, psEncodedArgs, DCOM_SPECS, DCOM_OLE_KEY, DCOM_POLICY_KEY,
+    dcomEditArgs, settleDcomEdit, dcomStatePath, dcomProbeArgs, dcomQueryArgs, dcomProblem, parseRegValue, regBinary, registerReapTaskArgs, reapTaskName, reapTaskQueryArgs, parseReapTaskQuery, reapFile, reapedFile, reapConfirmed, psEncodedArgs, DCOM_SPECS, DCOM_OLE_KEY, DCOM_POLICY_KEY,
   } = await import("@waifucave/moss-core");
   /** A profile generation: what the reset writes each time it remakes a principal's profile (`isFreshGeneration`). */
   const newGeneration = async () => (await import("node:crypto")).randomBytes(16).toString("hex");
@@ -1838,7 +2035,7 @@ async function runSandboxCommand(sub: string | undefined, rest: readonly string[
       for (const spec of DCOM_SPECS) {
         const pol = await run([...dcomQueryArgs(DCOM_POLICY_KEY, spec.name)]);
         if (pol.code === 0 && parseRegValue(pol.out, spec.name) !== null) {
-          console.error(`sandbox setup refused: a group policy value ${spec.name} is in force and overrides the COM block MOSS needs; MOSS does not edit a policy value. Ask whoever manages this computer's policy to remove it.`);
+          console.error(`sandbox setup refused: a group policy value ${spec.name} is in force and overrides the COM block MOSS needs; MOSS does not edit a policy value. Ask whoever manages this environment's policy to remove it.`);
           process.exitCode = 1;
           return;
         }
@@ -1894,7 +2091,7 @@ async function runSandboxCommand(sub: string | undefined, rest: readonly string[
       for (const slot of pool) {
         const { principal, sublayer } = slot;
         const fail = (msg: string) => { console.error(`sandbox setup: ${principal}: ${msg}`); process.exitCode = 1; failed = true; };
-        // The escape account gets the network but the cloud metadata address (srt-win patch 0003, `escapeMember`).
+        // The escape account gets the network but the cloud metadata address (srt-win patch 0003, `escapeMember`); no command runs as it now (an approved escape runs as the person).
         // A command that ended seconds ago still has its stamps on the account until its reset (20-30 s): srt-win answers busy (22/24)
         // and setup waits for it (up to five minutes: a reset is slow on a busy machine).
         const { result: { code, out } } = await retryWhileBusy(
@@ -2063,9 +2260,15 @@ async function runSandboxCommand(sub: string | undefined, rest: readonly string[
       }
       // WinFsp's block (win-winfsp.ts): off until the Windows mount is wired.
       if (WINFSP_BLOCK) { const w = await winfspCliStep("add", { run, poolDir: poolStateDir(programData, ownerSid), ownerSid, systemRoot }); console.log(`sandbox setup: ${w.message}`); }
-      // WinFsp for live folders (mount/winfsp-setup.ts): installed when absent or older, never failing setup.
-      console.log(`sandbox setup: ${winfspSetupLine(await ensureWinFsp({ run, logPath: join(poolStateDir(programData, ownerSid), "winfsp-install.log") }))}`);
+      // WinFsp is no longer installed here: it is added when the person picks the by-folder mode (Settings), through one Windows prompt
+      // (mount/winfsp-setup.ts `installWinFspWithPrompt`); a WinFsp that is already installed is left as it is.
       console.log("Bash is set up under MOSS's fence");
+      return;
+    }
+    // WinFsp installed on purpose (an administrator's, and CI's): the pinned installer beside this moss-core, quietly; one already there is
+    // left as it is. The product asks for it itself when the person picks the by-folder mode (one Windows prompt), never at `setup`.
+    case "install-winfsp": {
+      console.log(`sandbox install-winfsp: ${winfspSetupLine(await ensureWinFsp({ run, logPath: join(tmpdir(), "winfsp-install.log") }))}`);
       return;
     }
     // The elevated step of the app's setup button (fence/win-first-run.ts): the protected copy, then its `setup`.
@@ -2411,12 +2614,13 @@ async function runSandboxCommand(sub: string | undefined, rest: readonly string[
             // No process of this account remains before its profile is remade and a new generation written (a COM server a command started
             // outside its job would otherwise carry into the next session): ended here, and checked.
             if (!(await endAccountUntilGone(run, m.principal, { say }))) { failed++; say(`${m.principal}: a process of it still runs, the account is not handed over`); continue; }
+            const remadeAt = Date.now();
             const r = await run([...remakeProfileArgs(m.principalSid, m.principal)]);
             if (r.code === PROFILE_IN_USE_EXIT) { say(`${m.principal}: its profile is still loaded, left for the next pass`); continue; }
             if (r.code !== 0) { failed++; say(`${m.principal}: its profile couldn't be remade (exit ${r.code})${r.out.trim() ? `\n${r.out.trim().slice(0, 1000)}` : ""}`); continue; }
             await writeFile(files.gen, await newGeneration());
             remade++;
-            say(`${m.principal}: reset`);
+            say(`${m.principal}: reset (its profile made again in ${Date.now() - remadeAt} ms)`);
           } finally { guard.release(); }
         }
         if (remade === 0) break;
@@ -2588,12 +2792,15 @@ async function runSandboxCommand(sub: string | undefined, rest: readonly string[
         comReason = dcomProblem(comState, { policy, local });
       } catch (e) { comReason = `the COM block couldn't be checked (${e instanceof Error ? e.message : String(e)})`; }
       // The reap task (win-dcom.ts) must exist and be enabled, and the word file of the first account readable to the caller.
+      // The lookup is schtasks itself (parseReapTaskQuery): a task schtasks cannot find is missing, any other failed
+      // lookup (a timeout, the scheduler unreachable) is reported as the lookup failing, never as a missing task.
       let reapReason: string | null = null;
       try {
-        const st = await runS([...psEncodedArgs(`(Get-ScheduledTask -TaskName "${reapTaskName(ownerSid)}" -ErrorAction Stop).State`)]);
-        const state = st.out.trim().split(/\r?\n/).pop() ?? "";
-        if (st.code !== 0 || state === "") { if (elevatedHere) reapReason = "the reap task is missing; run `moss-core sandbox setup` again"; else unchecked.push("the reap task"); }
-        else if (/disabled/i.test(state)) reapReason = "the reap task is disabled; run `moss-core sandbox setup` again";
+        const st = await runS([...reapTaskQueryArgs(ownerSid)]);
+        const lookup = parseReapTaskQuery(st.code, st.out);
+        if (lookup.kind === "missing") { if (elevatedHere) reapReason = "the reap task is missing; run `moss-core sandbox setup` again"; else unchecked.push("the reap task"); }
+        else if (lookup.kind === "failed") { if (elevatedHere) reapReason = `the reap task couldn't be checked (${lookup.detail}); run \`moss-core sandbox setup\` again`; else unchecked.push("the reap task"); }
+        else if (lookup.kind === "disabled") reapReason = "the reap task is disabled; run `moss-core sandbox setup` again";
         else if (pool.length > 0) {
           const programDataR = await knownFolder("CommonApplicationData");
           if (programDataR !== null) {
@@ -2654,6 +2861,7 @@ async function runSupervise(): Promise<void> {
   };
   process.on("SIGTERM", stopAll);
   process.on("SIGINT", stopAll);
+  console.error(`[supervise] ${new Date().toISOString()} start-time: supervise starts the engine ${Math.round(performance.now())} ms after its runtime started`);
   const result = await superviseLoop({
     spawnDaemon(): DaemonRun {
       // macOS: the daemon starts with responsibility disclaimed, so it is its own responsible process and a
@@ -2713,7 +2921,7 @@ if (import.meta.main) {
     // A test-marked build's own Linux fence stages (`fence/linux-fence-args.ts`: the sandbox shim and the bus relay, started by the engine with a
     // command's environment, which carries no test keychain) open no keychain and read no home of the engine's: its start check, which
     // refuses a process without the test's keychain file, is the engine's own and was already passed. Without this every fenced command of a
-    // test-marked engine (a peer's command, `cd home/<Computer>/…`) was refused as "did not report that it started".
+    // test-marked engine (a peer's command, `cd home/<Environment>/…`) was refused as "did not report that it started".
     const fenceStageStart = process.argv[2] === "__linux-sandbox-shim" || process.argv[2] === "__linux-bus-relay";
     const keychain = typeof __MOSS_TEST_BUILD__ === "string" ? (fenceStageStart ? undefined : testBuildStartRefusal(process.env, raw)) : (hookShimStart ? undefined : homeRefusal()) ?? testKeychainRefusal(process.env, raw);
     const refusal = (hookShimStart ? undefined : tlsEnvRefusal(process.env, undefined, raw)) ?? keychain ?? dyldRefusal(raw);
@@ -2769,6 +2977,10 @@ if (import.meta.main) {
   // `__workflow-worker` below, with a different bridge.
   if (process.argv[2] === RUNTIME_WORKFLOW_WORKER_ARG) {
     await runRuntimeWorkflowWorker();
+  }
+  if (process.argv[2] === "__linux-confine") {
+    const { runLinuxConfine } = await import("../../core/src/runtime-sdk/linux-confine-entry");
+    runLinuxConfine();
   }
   // K-M1: the agents' MCP bridge, which an ACP agent starts as `<moss-core> bridge` (`bridgeCommand()`). POSITIONAL,
   // like the workers here, and checked before anything else: it speaks MCP on stdio and exits when the agent closes it.
@@ -2988,7 +3200,7 @@ if (import.meta.main) {
   installMossProcessIdentity();
   // Every command runs on a MOSS home, and `resolveMossHome()` refuses another install's by real path
   // (`other-installs.ts`). Asked once here, so a command that would write there without a daemon (`mcp`, `plugin`,
-  // `output-style`, `workflow`, settings) stops with one line rather than a stack trace.
+  // settings) stops with one line rather than a stack trace.
   try {
     resolveMossHome();
   } catch (err) {
@@ -3043,7 +3255,9 @@ if (import.meta.main) {
     // `moss-core engine install --app <bundle>`: an app puts its own engine under the home before it starts anything (RL).
     // `moss-core engine reset`: the person's way out when the home's engine is newer than the app can update to (RL).
     if (sub === "reset") process.exit(await runEngineReset({ home: resolveMossHome(), out: (l) => console.log(l), err: (l) => console.error(l) }));
-    if (sub !== "install") { console.error(`${ENGINE_INSTALL_USAGE}\n${ENGINE_RESET_USAGE}`); process.exit(2); }
+    // `moss-core engine prepare --app <bundle> [--build <id>] [--start]`: install, the login item and the start in ONE run (below).
+    if (sub === "prepare") process.exit(await runEnginePrepare(process.argv.slice(4)));
+    if (sub !== "install") { console.error(`${ENGINE_INSTALL_USAGE}\n${ENGINE_PREPARE_USAGE}\n${ENGINE_RESET_USAGE}`); process.exit(2); }
     process.exit(await runEngineInstall(process.argv.slice(4), { home: resolveMossHome(), out: (l) => console.log(l), err: (l) => console.error(l) }));
     break;
   }
@@ -3092,7 +3306,7 @@ if (import.meta.main) {
     break;
   }
   case "autostart": {
-    // `moss-core autostart enable|disable|remove|start|status` — login start on this OS (spec §3.1).
+    // `moss-core autostart enable|disable|stop|remove|refresh|start|status` — login start on this OS (spec §3.1).
     // Lane M's install hooks run `enable` and `disable`, the app runs `status --json` and `start`;
     // `enable` writes the launchd agent, systemd user unit or Task Scheduler task that runs
     // `moss-core supervise`, and with `--app` the app's own unit, task or XDG entry. The exit code
@@ -3155,6 +3369,8 @@ if (import.meta.main) {
   case "supervise": {
     // The restart loop the login unit runs: starts the daemon and restarts it after a crash; a
     // clean stop (a Quit) ends the loop so the crash-only OS unit does not bring it back.
+    // First: with no MOSS app installed any more, the login item is retired and this exits 0 (login-start-check.ts).
+    await (await import("./login-start-check")).loginStartCheckOrExit();
     await runSupervise();
     process.exit(0);
     break;
@@ -3184,6 +3400,8 @@ if (import.meta.main) {
     break;
   }
   case "daemon run": {
+    // First, before anything this process does can reject a promise nobody handles: the engine logs it, counts it, and goes on.
+    installUnhandledRejectionGuard();
     // LANE C — M-M2's boot-count hook (self-update.ts), first, before anything else the daemon does (the log file
     // included), so a crash anywhere in the start counts: after a server's daemon swapped in its update, this counts
     // each start of the new version, and the third (two crashes) puts the old binary back and restarts into it.
@@ -3246,6 +3464,8 @@ if (import.meta.main) {
     // touches the home; `installDaemonLogFile` and `startDaemon` refuse it again on their own.
     const daemonLog = installDaemonLogFile(resolveMossHome());
     console.error(`daemon log: ${daemonLog.path}`);
+    // Where the start's seconds go (the apps' `start-time:` lines are their half): this process's age at its first log line.
+    console.error(`start-time: the engine's log opened ${Math.round(performance.now())} ms after its runtime started`);
     let daemon: Awaited<ReturnType<typeof startDaemon>>;
     try {
       // The one-time copy of an old install's home is staged: stop, and start again at once (the supervisor and the app
@@ -3277,6 +3497,7 @@ if (import.meta.main) {
       }
       throw err;
     }
+    console.error(`start-time: the engine was up ${Math.round(performance.now())} ms after its runtime started`);
     // AWAITED (P8a Task 12): `stop()` is synchronous up to the runtime-state drain, and the tail it
     // hands back is what releases the lock (→ unlinks the socket). `process.exit(0)` on the same
     // line would kill the process mid-drain and leave the stale socket this handler exists to avoid.
@@ -3379,8 +3600,26 @@ if (import.meta.main) {
     break;
   }
   case "code": {
+    // `agent.start` is a v1 method: the v1 `cli` role's socket, not the v0 harness client `connect()` (v0 answers METHOD_NOT_FOUND).
     const { runCodeCommand } = await import("./code-cli");
-    process.exit(await runCodeCommand(argv.slice(1), { connect: (name) => connect(name), log: (l) => console.log(l), error: (l) => console.error(l) }));
+    const call = v1CliCall("moss-code");
+    process.exit(await runCodeCommand(argv.slice(1), { call, log: (l) => console.log(l), error: (l) => console.error(l) }));
+  }
+  case "task": {
+    // `moss task`: other apps delegate work to a bot or a coding agent (task/core.ts); the same module backs `moss mcp serve`.
+    const { runTaskCommand } = await import("./task/cli");
+    const call = v1CliCall("moss-task");
+    process.exit(await runTaskCommand(argv.slice(1), {
+      watch: async session => {
+        const { watchTask } = await import("./task/watch");
+        const { openCliConnection } = await import("./v1-connection");
+        const token = await new KeychainSecretStore().get(TOKEN_NAMES.harness).catch(() => undefined);
+        if (!token) throw new Error("this terminal can't reach MOSS: its token isn't readable");
+        return watchTask(session, closed => openCliConnection(socketPath(), token, "moss-task", closed));
+      },
+      call, log: (l) => console.log(l), error: (l) => console.error(l),
+      readStdin: async () => await Bun.stdin.text(),
+    }));
   }
   case "app": {
     // `moss-core app screenshot` / `app frames` (app-cli.ts): what this computer's app draws, the app's own capture of
@@ -3389,7 +3628,7 @@ if (import.meta.main) {
     const nav = argv[1] === "open" || argv[1] === "where";
     const parsed = nav ? parseNavArgs(argv.slice(1)) : parseAppArgs(argv.slice(1));
     if (typeof parsed === "string") { console.error(parsed); process.exit(2); }
-    if (!(await endpointAnswers(socketPath()))) { console.error("MOSS isn't running on this computer: start it, then try again"); process.exit(1); }
+    if (!(await endpointAnswers(socketPath()))) { console.error("MOSS isn't running on this environment: start it, then try again"); process.exit(1); }
     const token = await new KeychainSecretStore().get(TOKEN_NAMES.harness).catch(() => undefined);
     if (!token) { console.error("this terminal can't reach MOSS: its token isn't readable"); process.exit(1); }
     process.exit(await runApp(argv.slice(1), {
@@ -3399,20 +3638,24 @@ if (import.meta.main) {
     }));
   }
   case "status": {
-    const c = await connect("cli-status");
-    const s = await c.daemonStatus();
-    // WS-20: `s.provider.id` is already a bare providerId once the daemon side lands the tag
-    // change (`providerIdOf` is a no-op fallback for the pre-migration shape); `(s.provider?.model ?? "")`
-    // may already be split by the daemon or may still be a full tag — `modelIdOf` handles both.
-    const provider = s.provider ? `${providerIdOf(s.provider.id) ?? s.provider.id} (${modelIdOf((s.provider?.model ?? ""))})` : "(none configured)";
-    const profileTag = resolveMossProfile() === "dev" ? " (dev)" : "";
-    console.log(`${AQUA}moss-core v${s.version}${profileTag}${RESET} ${DIM}up ${formatElapsed(s.uptimeMs)} · ${s.socketPath}${RESET}`);
-    console.log(`${DIM}provider: ${provider} · sessions: ${s.sessionsCount} · plugins: ${s.pluginsCount}${RESET}`);
-    c.close();
+    try {
+      // Only daemon.status exposes engine uptime, version and endpoint. Installers read this exact line.
+      const c = await openPluginDaemonDoor();
+      if (!c) throw new Error("MOSS isn't running or its token is unreadable.");
+      const s = await c.daemonStatus().finally(() => c.close());
+      const profileTag = resolveMossProfile() === "dev" ? " (dev)" : "";
+      console.log(`${AQUA}moss-core v${s.version}${profileTag}${RESET} ${DIM}up ${formatElapsed(s.uptimeMs)} · ${s.socketPath}${RESET}`);
+      // The line above is the answer the installers read; the reads below add to it and never turn it into a failure.
+      console.log(await readStatus(v1CliCall("cli-status")).catch(() => "Host, bots and setup: not readable right now"));
+      if (s.unhandledErrors !== undefined) console.log(`Unhandled errors since start: ${s.unhandledErrors}`);
+    } catch (error) {
+      console.error(error instanceof Error ? error.message : "MOSS status unavailable");
+      process.exitCode = 1;
+    }
     break;
   }
   case "doctor": {
-    // WS-16 §15's diagnostics/repair. IN-PROCESS against MOSS_HOME, deliberately NOT an RPC: a
+    // The local diagnostics and repairs still work offline: a
     // doctor whose first move is to reach the daemon is useless in exactly the state it exists for.
     // `runtime-state.db` is WAL, so the read-only half runs happily beside a live daemon; every
     // repair refuses while the lock is held, on the same probe `lock.ts` uses.
@@ -3466,7 +3709,7 @@ if (import.meta.main) {
       }
       if (report.bundle?.versions) {
         const v = report.bundle.versions;
-        console.log(`  ${AQUA}bundle:${RESET} ${DIM}winterAgentSdk=${v.winterAgentSdk} winterRuntimeSdk=${v.winterRuntimeSdk} winterSource=${v.winterSource ?? "checkout-build"}${RESET}`);
+        console.log(`  ${AQUA}bundle:${RESET} ${DIM}agent SDK=${v.winterAgentSdk} runtime SDK=${v.winterRuntimeSdk} source=${v.winterSource ?? "checkout-build"}${RESET}`);
       }
       if (report.bundle?.antVersions) {
         console.log(`  ${AQUA}ant:${RESET} ${DIM}tag=${report.bundle.antVersions.tag}${RESET}`);
@@ -3511,41 +3754,21 @@ if (import.meta.main) {
         for (const note of runLaterNotes(os, userInfo().homedir)) console.log(`${AQUA}fence:${RESET} ${note}: what was found stays held, the rest is not looked for`);
       } catch { /* the diagnostic never fails on this */ }
     };
-    // Winter Phase 10a (O7, P10a-2): IN-PROCESS like the two sections above — a plain filesystem
-    // presence check (`anthropicConsoleProfileExists`'s own daemon-side equivalent, without
-    // spawning the daemon or the SDK at all), so this stays true to "works when the daemon does
-    // not". Never crashes the diagnostic tool on a read error, same posture as its siblings.
-    const printAnthropicConsoleSection = async (): Promise<void> => {
+    // The engine's own count of promises rejected with nothing to handle them, when an engine is already answering (the doctor
+    // never starts one, and every other section here works without one): a line only then, so a stopped engine adds nothing.
+    const printUnhandledSection = async (): Promise<void> => {
       try {
-        const { anthropicConfigDirFor, ANTHROPIC_PROFILE_NAME } = await import("@waifucave/moss-core");
-        const dir = anthropicConfigDirFor(home);
-        const present = existsSync(join(dir, "credentials", `${ANTHROPIC_PROFILE_NAME}.json`));
-        console.log(`${AQUA}anthropic console profile:${RESET} ${present ? "present" : "absent"} ${DIM}(config dir ${dir})${RESET}`);
+        const door = await openPluginDaemonDoor();
+        if (!door) return;
+        let timer: ReturnType<typeof setTimeout> | undefined;
         try {
-          const { daemonLogPathFor } = await import("@waifucave/moss-core");
-          const { statSync: st } = await import("node:fs");
-          const logPath = daemonLogPathFor(resolveMossHome());
-          let size = "absent";
-          try { size = `${Math.round(st(logPath).size / 1024)} KB`; } catch { /* not written yet */ }
-          console.log(`${AQUA}daemon log:${RESET} ${logPath} ${DIM}(${size})${RESET}`);
-        } catch { /* doctor never crashes on a diagnostic */ }
-      } catch (err) {
-        console.log(`${AQUA}anthropic console profile:${RESET} ${DIM}unavailable (${err instanceof Error ? err.message : "unknown error"})${RESET}`);
-      }
-    };
-    // WS-19 (W19-11): ONE line — how many provider slots hold material, and which. A COUNT AND
-    // NAMES ONLY; never a value, never a fragment, never a length. In-process against MOSS_HOME
-    // like every other section here, and equally unable to crash the diagnostic tool.
-    const printCredentialsSection = async (): Promise<void> => {
-      try {
-        const { KeychainSecretStore, credentialRows } = await import("@waifucave/moss-core");
-        const rows = await credentialRows(new KeychainSecretStore(), home);
-        const present = rows.filter((r) => r.present);
-        const names = present.map((r) => r.providerId).join(", ");
-        console.log(`${AQUA}credentials:${RESET} ${present.length} provider(s) with material${present.length === 0 ? "" : ` ${DIM}(${names})${RESET}`}`);
-      } catch (err) {
-        console.log(`${AQUA}credentials:${RESET} ${DIM}unavailable (${err instanceof Error ? err.message : "unknown error"})${RESET}`);
-      }
+          const s = await Promise.race([door.daemonStatus(), new Promise<undefined>((r) => { timer = setTimeout(() => r(undefined), 3000); })]);
+          if (s?.unhandledErrors !== undefined) console.log(`${AQUA}Unhandled errors since start:${RESET} ${s.unhandledErrors}`);
+        } finally {
+          if (timer) clearTimeout(timer);
+          door.close();
+        }
+      } catch { /* doctor never crashes on a diagnostic */ }
     };
     // `--repair` with nothing after it must reach the usage branch, not silently run a diagnosis.
     const repair = args.includes("--repair") ? (flag("--repair") ?? "") : undefined;
@@ -3562,13 +3785,15 @@ if (import.meta.main) {
       }
       await printRuntimesSection();
       await printMigrationSection();
-      await printAnthropicConsoleSection();
+
       // How this machine's sandbox binds an allowed folder inside a denied one (agent runtime 0.0.97).
       try {
         const { sandboxBindModeLine } = await import("@waifucave/moss-core");
         console.log(`${AQUA}sandbox allow binding:${RESET} ${sandboxBindModeLine()}`);
       } catch { /* doctor never crashes on a diagnostic */ }
-      await printCredentialsSection();
+      try { console.log(await readStatus(v1CliCall("cli-doctor"))); }
+      catch (error) { console.log(`MOSS status unavailable: ${error instanceof Error ? error.message : "start MOSS and try again"}`); }
+      await printUnhandledSection();
       break;
     }
     const session = flag("--session");
@@ -3605,27 +3830,21 @@ if (import.meta.main) {
     if (!result.applied) process.exit(1);
     break;
   }
-  case "quota": {
-    const c = await connect("cli-quota");
-    const q = await c.quotaState();
-    const state = q.kind === "ok" ? "ok" : `limited (resumes ${new Date(q.resumeAt ?? 0).toLocaleString()})`;
-    console.log(`${AQUA}quota: ${state}${RESET} ${DIM}${formatTokens(q.inputTokens)} in / ${formatTokens(q.outputTokens)} out${RESET}`);
-    c.close();
-    break;
-  }
   case "send": {
     // usage: moss send <sessionId|new> <text...>
     const args = process.argv.slice(3);
     const target = args[0];
     const text = args.slice(1).join(" ");
     if (!target || !text) { console.error("usage: moss send <sessionId|new> <text…>"); process.exit(1); }
-    const c = await connect("cli-send");
-    let sessionId: string;
     if (target === "new") {
-      // `createSession` here passes no `mode` — the daemon defaults that to code (absent = code,
-      // the R-slice convention), so `send new` always creates a code session. No gate needed.
-      sessionId = (await c.createSession("global")).sessionId;
-    } else {
+      const { runTaskCommand } = await import("./task/cli");
+      process.exit(await runTaskCommand(["start", "--agent", "moss-code", "--folder", ".", "-"], {
+        call: v1CliCall("moss-task"), local: true, readStdin: async () => text, log: console.log, error: console.error,
+      }));
+    }
+    const c = await connect("cli-send");
+    const sessionId = target;
+    {
       // Plan-immunity Task 2: CLIENT-side mode gate (product-surface rule among same-user local
       // clients, NOT a security boundary — the daemon-side gate is reserved for the remote role;
       // see session-mode.ts's file doc). `attach`/`send` don't otherwise learn `mode`, so look the
@@ -3633,7 +3852,6 @@ if (import.meta.main) {
       const { sessions } = (await c.listSessions()) as { sessions: Array<{ sessionId: string; mode?: string }> };
       const check = checkCodeSession(sessions, target);
       if (!check.ok) { console.error(check.message); c.close(); process.exit(1); }
-      sessionId = target;
     }
     await c.attach(sessionId);
     await c.send(sessionId, text);
@@ -3851,7 +4069,7 @@ if (import.meta.main) {
           store: () => daemonMcpOAuthStore(keychainService(resolveMossProfile(), mossHome)),
           trust: new TrustStore(join(mossHome, "trust.json")),
         }),
-        openBrowser: (url) => { try { Bun.spawn(["open", url], { stdout: "ignore", stderr: "ignore" }); } catch { /* the URL is printed too */ } },
+        openBrowser: (url) => { void printAndOpenUrl(url, { print: () => {} }); /* the URL is printed too */ },
         confirm: (question) => (process.stdin.isTTY ? askYesNo(question) : Promise.resolve(false)),
         readSecret: (prompt) => readSecret(prompt),
         stdinIsTTY: process.stdin.isTTY === true,
@@ -3893,11 +4111,33 @@ if (import.meta.main) {
       process.exit(outcome.ok ? 0 : 1);
     }
 
-    // Skipped, deliberately (see the report): `serve` (MOSS has no "act as an MCP server" mode),
-    // `add-from-claude-desktop` (an Ink dialog over Claude Desktop's OWN config format — not
+    // `serve`: MOSS as an MCP server on stdio for other apps (mcp-serve/). stdout carries MCP messages and nothing else.
+    // The engine is reached per request over the v1 socket, and only when it is already running.
+    if (sub === "serve") {
+      const { createMcpServer, mcpServeUsage } = await import("./mcp-serve");
+      const base = basename(process.execPath).replace(/\.exe$/i, "");
+      const command = /^moss(-core)?$/.test(base) ? process.execPath : "moss";
+      if (rest.includes("--help") || rest.includes("-h") || rest.includes("help")) { console.log(mcpServeUsage(command)); process.exit(0); }
+      if (rest.length > 0) { console.error(`moss mcp serve takes no arguments (${rest[0]!.slice(0, 40)})\n${mcpServeUsage(command)}`); process.exit(1); }
+      const server = createMcpServer({
+        call: v1CliCall("moss-mcp"), version: CORE_VERSION,
+        log: (l) => console.error(l),
+        ...(process.env["MOSS_COMPUTER"] ? { computer: process.env["MOSS_COMPUTER"] } : {}),
+      }, (l) => { process.stdout.write(`${l}\n`); });
+      const stop = () => { server.abortAll(); process.exit(0); };
+      process.on("SIGTERM", stop);
+      process.on("SIGINT", stop);
+      process.stdin.on("data", (c) => server.feed(c));
+      await new Promise<void>((resolve) => process.stdin.on("end", () => resolve()));
+      server.close();
+      await Promise.race([server.idle(), Bun.sleep(5000)]);
+      process.exit(0);
+    }
+
+    // Skipped, deliberately (see the report): `add-from-claude-desktop` (an Ink dialog over Claude Desktop's OWN config format — not
     // trivially mappable), `reset-project-choices` (MOSS has no per-project approve/reject ledger
     // for `.mcp.json` servers — `moss trust`'s directory-level TrustStore is the only gate).
-    console.error("usage: moss mcp [list] | get <name> | login <name> [--yes] [--confirm-issuer-change] | logout <name> [--forget-client] | set-secret <name> [--from-clipboard [--issuer <issuer>]] | add [-s local|user|project] [-t stdio|sse|http] [-e KEY=value...] [-H \"Name: value\"...] [--version-negotiation legacy|auto|<revision>] <name> <commandOrUrl> [-- args...] | add-json [-s local|user|project] <name> <json> | remove <name> [-s local|user|project] | rename <old> <new> [-s local|user|project] | permissions <server> [<tool> | '*'] [allow|ask|deny|default]");
+    console.error("usage: moss mcp [list] | get <name> | login <name> [--yes] [--confirm-issuer-change] | logout <name> [--forget-client] | set-secret <name> [--from-clipboard [--issuer <issuer>]] | add [-s local|user|project] [-t stdio|sse|http] [-e KEY=value...] [-H \"Name: value\"...] [--version-negotiation legacy|auto|<revision>] <name> <commandOrUrl> [-- args...] | add-json [-s local|user|project] <name> <json> | remove <name> [-s local|user|project] | rename <old> <new> [-s local|user|project] | permissions <server> [<tool> | '*'] [allow|ask|deny|default] | serve [--help]");
     process.exit(1);
   }
   case "device": {
@@ -3910,8 +4150,8 @@ if (import.meta.main) {
       process.exit(run.code);
     };
     const args = process.argv.slice(3);
-    if (args.length === 0 || !["pair", "list", "revoke", "main", "folders", "key"].includes(args[0]!)) emit({ code: 2, output: dcli.DEVICE_USAGE });
-    if (!(await endpointAnswers(socketPath()))) emit({ code: 1, output: "MOSS isn't running on this computer: start it, then try again" });
+    if (args.length === 0 || !["pair", "list", "revoke", "main", "folders", "key", "relay", "rename"].includes(args[0]!)) emit({ code: 2, output: dcli.DEVICE_USAGE });
+    if (!(await endpointAnswers(socketPath()))) emit({ code: 1, output: "MOSS isn't running on this environment: start it, then try again" });
     const token = await new KeychainSecretStore().get(TOKEN_NAMES.harness).catch(() => undefined);
     if (!token) emit({ code: 1, output: "this terminal can't reach MOSS: its token isn't readable" });
     const conn = await dcli.openDeviceConn(socketPath(), token!);
@@ -3954,7 +4194,7 @@ if (import.meta.main) {
       const CHANGES = ["install", "wrap", "enable", "disable", "remove", "update", "pin", "unpin", "restart", "index", "info"];
       if (sub === "list" || sub === "dev" || sub === "logs" || (sub !== undefined && CHANGES.includes(sub))) {
         // The running daemon, as the CLI: never one this command starts.
-        if (!(await endpointAnswers(socketPath()))) emit({ code: 1, output: "MOSS isn't running on this computer: start it, then try again" });
+        if (!(await endpointAnswers(socketPath()))) emit({ code: 1, output: "MOSS isn't running on this environment: start it, then try again" });
         const token = await new KeychainSecretStore().get(TOKEN_NAMES.harness).catch(() => undefined);
         if (!token) emit({ code: 1, output: "this terminal can't reach MOSS: its token isn't readable" });
         const call = (method: string, params: unknown) => mossCall(socketPath(), { role: "cli", token: token!, clientName: "moss-plugin" }, method, params, 15_000);
@@ -4228,70 +4468,9 @@ if (import.meta.main) {
     process.exit(1);
   }
   case "account":
-  case "session": {
-    // The deletion lane: `moss account delete`, `moss session delete <id>` (delete-cli.ts), the person's own terminal.
-    process.exit(await runPersonDelete(argv));
-    break;
-  }
+  case "session":
   case "bot": {
-    if (process.argv[3] === "delete") process.exit(await runPersonDelete(argv));
-    // usage: moss bot avatar <bot> <folder|zip|file>: the user's own model, copied into the user's folder. What a model
-    // may be is the installed renderers' (`bot.avatarFormats`), said after the usage line when the daemon answers.
-    const botUsage = "usage: moss bot avatar <bot id> <a folder, a .zip or a model file of a format an installed renderer draws>";
-    const botId = process.argv[4];
-    const from = process.argv[5];
-    if (process.argv[3] !== "avatar" || !botId || !from) {
-      console.error(botUsage);
-      // What the installed renderers take, when a daemon answers (never started for a usage line).
-      const c = (await endpointPresent(socketPath()))
-        ? await getToken().then((token) => MossClient.connect({ socketPath: socketPath(), token, clientName: "cli-bot", onEvent: () => {} })).catch(() => undefined)
-        : undefined;
-      const r = await c?.request("bot.avatarFormats", {}).catch(() => undefined) as { formats: { name: string; accepts: string[]; files: string[]; entries: string[] }[] } | undefined;
-      c?.close();
-      for (const f of r?.formats ?? []) {
-        const ways = [...(f.accepts.some((a) => a !== "file") ? [`a ${f.accepts.filter((a) => a !== "file").join(" or ")} holding a ${f.entries.join(" or ")}`] : []), ...(f.files.length > 0 ? [`a ${f.files.join(" or ")} file`] : [])];
-        console.error(`  ${f.name}: ${ways.join(", or ")}`);
-      }
-      process.exit(1);
-    }
-    const c = await connect("cli-bot");
-    try {
-      const r = await c.request("bot.importAvatar", { id: botId, path: resolve(from) }) as { format: string; name?: string; files: number; bytes: number };
-      console.log(`${AQUA}${botId} now draws your ${r.name ?? r.format} model${RESET} ${DIM}(${r.files} files, ${(r.bytes / 1048576).toFixed(1)} MiB, copied into your MOSS folder)${RESET}`);
-    } catch (err) {
-      console.error((err as Error).message);
-      c.close();
-      process.exit(1);
-    }
-    c.close();
-    break;
-  }
-  case "memory": {
-    // usage: moss memory [list] [--project] | show <name> [--project] | rm <name> [--project]
-    // Argument validation (parseMemoryArgs) happens BEFORE connecting — mirrors `routines`' own
-    // fail-fast usage check just above: a bad invocation never opens a daemon socket.
-    const route = parseMemoryArgs(process.argv.slice(3), process.cwd());
-    if (route.kind === "usage") { console.error(MEMORY_USAGE); process.exit(1); }
-
-    const c = await connect("cli-memory");
-    try {
-      const result = await runMemoryRoute(c, route);
-      if (result.kind === "list") {
-        if (result.facts.length === 0) console.log(`${DIM}(no memory facts)${RESET}`);
-        for (const f of result.facts) console.log(`${AQUA}${f.name}${RESET} ${DIM}${formatFactDetail(f)}${RESET}`);
-      } else if (result.kind === "show") {
-        console.log(`${AQUA}${result.fact.name}${RESET} ${DIM}${formatFactDetail(result.fact)}${RESET}`);
-        console.log(result.fact.body);
-      } else {
-        console.log(`${AQUA}${formatDeleted(result.name, result.scope)}${RESET}`);
-      }
-    } catch (err) {
-      console.error((err as Error).message);
-      c.close();
-      process.exit(1);
-    }
-    c.close();
-    break;
+    process.exit(await runPersonDelete(argv));
   }
   case "workspace":
   case "project": {
@@ -4378,559 +4557,32 @@ if (import.meta.main) {
     process.exitCode = r.ok ? 0 : 1;
     break;
   }
-  case "login": {
-    const { KeychainSecretStore, CodexAuthStore, runLoginFlow, CODEX, writeOpenAiApiKey, EXA_API_KEY_SECRET, OPENAI_API_KEY_SECRET: OPENAI_API_KEY_SECRET_LOGIN, profileDisplayName } = await import("@waifucave/moss-core");
-    console.log(`${AQUA}${profileDisplayName()} login${RESET}`);
-    const secrets = new KeychainSecretStore();
-    // Winter Phase 10a (O7, P10a-6): the Anthropic Console login door. Per the design amendment
-    // (M2, the code-paste protocol) this is NOT an RPC — the daemon may not even be running, and
-    // the interaction is inherently interactive (the SDK's own login streams progress lines this
-    // process prints, and blocks on a pasted code this process's own stdin supplies via
-    // `handle.submitCode`). "Attached to the terminal" here means this JS-level relay, never a raw
-    // OS-level stdio inheritance of a spawned child — the actual spawn/redaction is the SDK's,
-    // reached through the SAME `createConsoleProfileBroker` thin adapter the daemon uses (never a
-    // second core-side spawn).
-    if (process.argv.includes("--anthropic-console")) {
-      const { createConsoleProfileBroker, resolveAntExecutable } = await import("@waifucave/moss-core");
-      const home = resolveMossHome();
-      let settings: Settings | undefined;
-      try { settings = loadSettings(join(home, "settings.json")); } catch { settings = undefined; }
-      // Fix wave 3 (M-A): the `claude` executable requirement is GONE — the single login door is
-      // `ant auth login --profile moss`, which never touches `claude` at all (measured: `claude
-      // auth login --console` does not even write the profile file). `createConsoleProfileBroker`'s
-      // own `login()` refuses typed (`ant_executable_unavailable`, after the version-gate check) if
-      // `ant` itself is unresolved — no separate, earlier CLI-side check is needed or wanted.
-      const broker = createConsoleProfileBroker({
-        home,
-        antExecutable: () => resolveAntExecutable({ setting: settings?.runtimes?.antExecutable, env: process.env, execPath: process.execPath })?.path,
-        secrets,
-      });
-      console.log(`${AQUA}signing in to Anthropic Console${RESET} — a browser window will open; paste the code it shows below, then press enter.`);
-      let handle: Awaited<ReturnType<typeof broker.login>>;
-      try {
-        handle = await broker.login((line) => console.log(line));
-      } catch (err) {
-        console.error(`could not start the console login: ${err instanceof Error ? err.message : String(err)}`);
-        process.exit(1);
-      }
-      // Fix wave (N4): read the pasted code WITHOUT ECHO — the SAME `readSecret` helper every
-      // other key-entry door in this file already uses (--anthropic-key et al.), instead of
-      // `createInterface({terminal:false})`, which left the pasted one-time code visible in the
-      // clear on the screen for however long it stays valid. `readSecret` masks each character
-      // with "*", matching the UX of every other secret entry in this CLI.
-      //
-      // A FLOATING promise (never awaited before `await handle.done` below) — same shape as the
-      // `rl.on("line", ...)` listener it replaces: a real login only completes once the code is
-      // submitted, so this read and `handle.done` must run CONCURRENTLY, and Node's event loop
-      // drives both independently of which one this function happens to be "at" in source order.
-      // `submitted` guards the same double-fire class the old comment named (a stray extra
-      // resolution can never call `submitCode` twice — the SDK's own child has already
-      // consumed/closed on the first submission by then). A login that ends BEFORE any code is
-      // ever pasted (an early SDK-side failure) calls `process.exit(1)` below immediately, so a
-      // still-pending `readSecret()` never gets the chance to hang the CLI waiting on stdin.
-      let submitted = false;
-      void (async () => {
-        const code = (await readSecret("Paste code here: ")).trim();
-        if (submitted) return;
-        submitted = true;
-        void handle.submitCode(code);
-      })();
-      const result: Awaited<typeof handle.done> = await handle.done;
-      if (result.ok) {
-        console.log(`${AQUA}signed in${RESET} — profile "${result.profile}"`);
-        const refreshed = await broker.refreshBearer().catch((err) => ({ ok: false as const, reason: err instanceof Error ? err.name : "unknown" }));
-        if (!refreshed.ok) {
-          // Fix wave (F2): this login ran in a SEPARATE, short-lived process from any daemon
-          // (this door's own header, above) — a daemon watches the profile file and reacts on its
-          // own (see ConsoleProfileBroker.startWatcher), but only if one is actually running.
-          console.error(`warning: could not refresh the native-provider bearer token yet (${refreshed.reason}) — a running daemon will notice this profile and retry automatically; otherwise this refreshes the next time a daemon with this profile starts`);
-        }
-        // WS-23 live-gate fix: the bearer is the `console` provider's credential now, and MOSS's own
-        // jobs may run on it — this write never went through the daemon, so its internal-jobs view is
-        // told the same way `moss login` (ChatGPT) tells it (`notifyDaemonOfOutOfBandCredentialChange`).
-        await notifyDaemonOfOutOfBandCredentialChange(openCredentialDaemonDoor);
-      } else {
-        console.error(`sign-in failed: ${result.reason}`);
-        process.exit(1);
-      }
-      break;
-    }
-    // P8c-10: the Anthropic API key — same shape as --api-key below (prefix check, the
-    // invisible-char guard, Keychain-only), keyed under the anthropic row's own name.
-    if (process.argv.includes("--anthropic-key")) {
-      const key = (await readSecret("Paste your Anthropic API key: ")).trim();
-      if (!key.startsWith("sk-ant-")) { console.error("that does not look like an Anthropic API key"); process.exit(1); }
-      const invisibleWarning = invisibleKeyCharWarning(key);
-      if (invisibleWarning) { console.error(invisibleWarning); process.exit(1); }
-      // WS-19 (fix round 4): the SAME slot `credential.set anthropic` writes, so it takes the same
-      // door — through the daemon when one is listening, so a session already running on an
-      // `anthropic/*` model is re-armed rather than left holding a stale (or absent) key.
-      const wrote = await writeCredentialThroughDaemonOrLocally({ kind: "set", providerId: "anthropic", apiKey: key }, secrets, openCredentialDaemonDoor);
-      if (!wrote.ok) { console.error(wrote.message); process.exit(1); }
-      console.log(`${AQUA}Anthropic API key stored in Keychain${RESET} — anthropic/* models are ready to use; ${credentialEffectNote(wrote.via)}`);
-      break;
-    }
-    if (process.argv.includes("--api-key")) {
-      const key = (await readSecret("Paste your OpenAI API key: ")).trim();
-      if (!key.startsWith("sk-")) { console.error("that does not look like an API key"); process.exit(1); }
-      // Fold-in (chat-mode Slice B1 final re-review, same class as FIX 1 above, worse sink): this
-      // is the ONE key-entry path that predates invisibleKeyCharWarning and therefore lacked it —
-      // --web-search-key and --exa-key below already reject before ever reaching a fetch header.
-      // This is prevention at the input boundary only: OpenAICompatibleProvider's OWN error-handling
-      // sink for an invalid header (confirmed live: `Header '14' has invalid value: 'Bearer
-      // ...'`) is untouched here and remains a follow-up — that message flows through
-      // engine.ts into an `agent_error` SessionEvent PERSISTED to the session JSONL, and can become
-      // a parent-model-visible tool_result via a dispatched child's errorMessage. Catching a bad key
-      // at `moss login` time is strictly better than fixing it after the fact, but does not make
-      // the provider sink itself safe against a key that reaches it some other way.
-      const invisibleWarning = invisibleKeyCharWarning(key);
-      if (invisibleWarning) { console.error(invisibleWarning); process.exit(1); }
-      // WS-19 (fix round 4): `openai:default` is the slot `credential.set openai` writes, so this
-      // goes through the daemon when one is listening. The legacy raw record is blanked here either
-      // way — `writeOpenAiApiKey`'s own rotation rule, which the RPC knows nothing about.
-      const wroteOpenAi = await writeCredentialThroughDaemonOrLocally({ kind: "set", providerId: "openai", apiKey: key }, secrets, openCredentialDaemonDoor);
-      if (!wroteOpenAi.ok) { console.error(wroteOpenAi.message); process.exit(1); }
-      if (wroteOpenAi.via === "daemon") await secrets.set(OPENAI_API_KEY_SECRET_LOGIN, "");
-      else await writeOpenAiApiKey(secrets, key);   // in-process: the one call that does both halves
-      console.log(`${AQUA}API key stored in Keychain${RESET} — set provider type in ~/.moss/settings.json (openai-compatible); ${credentialEffectNote(wroteOpenAi.via)}`);
-      break;
-    }
-    // DEPRECATED (2026-09-18, the web-tools ruling): the Brave-backed `web_search` retired, so there is
-    // nothing left to store a Brave key FOR. The flag stays and says so rather than being removed —
-    // an unknown flag would fall through to this command's usage text, which tells a user nothing about
-    // why the thing they did last month stopped working. It never prompts (a masked prompt for a value
-    // that would be dead on arrival is worse than a refusal), never writes, and never exits non-zero:
-    // one line, and it names the door out for a key already stored.
-    if (process.argv.includes("--web-search-key")) {
-      console.log(
-        `${AQUA}--web-search-key is retired${RESET} — MOSS's Brave-backed web_search is gone; the ` +
-        `runtime's own WebSearch and the Exa-backed Search have replaced it. Nothing needs a Brave key ` +
-        `any more.\n  A key you stored earlier can be removed with: moss credentials remove web-search\n` +
-        `  Search's own key (Exa) is set with: moss login --exa-key`,
-      );
-      break;
-    }
-    // B1-T5: Search's Exa API key — the one web-tool key MOSS still uses (`Search`, Exa ANSWER mode),
-    // and the same item a MOSS child resolves for its own `WebSearch` through
-    // `Options.web.search.authRef`.
-    if (process.argv.includes("--exa-key")) {
-      const key = (await readSecret("Paste your Exa API key: ")).trim();
-      if (!key) { console.error("that does not look like an API key"); process.exit(1); }
-      // Branch review FIX 1 (defense in depth): reject before it ever reaches a fetch header.
-      const invisibleWarning = invisibleKeyCharWarning(key);
-      if (invisibleWarning) { console.error(invisibleWarning); process.exit(1); }
-      // 2026-09-18 (agent SDK 0.0.17): THIS KEY IS NOW BAKED INTO A SPAWN, so it takes the same door
-      // the provider keys take — through the daemon when one is listening. It used to be written
-      // in-process on purpose, because the daemon's own Search/ReadPage read it per call and no live
-      // child's `Options` mentioned it. Both halves of that changed: the child's
-      // `Options.web.search.authRef` NAMES it, and whether it exists decides chat's and dispatch's
-      // tool surface (`Search` when a key can work, `WebSearch` when it cannot). An in-process write
-      // would leave every live session on the old answer until the idle reap.
-      const wroteExa = await writeCredentialThroughDaemonOrLocally({ kind: "set", providerId: "exa", apiKey: key }, secrets, openCredentialDaemonDoor);
-      if (!wroteExa.ok) { console.error(wroteExa.message); process.exit(1); }
-      console.log(`${AQUA}Exa API key stored in Keychain${RESET} — Search is ready to use in Chat; ${credentialEffectNote(wroteExa.via)}`);
-      break;
-    }
-    const tokens = await runLoginFlow({
-      clientId: CODEX.clientId,
-      authorizeUrl: CODEX.authorizeUrl,
-      tokenUrl: CODEX.tokenUrl,
-      callbackPort: CODEX.callbackPort,
-      scope: CODEX.scope,
-      openBrowser: async (url) => { Bun.spawn(["open", url]); },
-    });
-    await new CodexAuthStore(secrets).save(tokens);
-    // B-1: this write never went through the daemon (see `notifyDaemonOfOutOfBandCredentialChange`),
-    // so a running daemon's internal-jobs view has to be told or titles/the reviewer/the dreamer/the
-    // cleaner stay inert until a restart.
-    const toldDaemon = await notifyDaemonOfOutOfBandCredentialChange(openCredentialDaemonDoor);
-    console.log(`${AQUA}◍ signed in with ChatGPT${RESET} ${DIM}(account ${tokens.accountId ?? "unknown"})${RESET} — ${credentialEffectNote(toldDaemon ? "daemon" : "in-process")}`);
-    break;
-  }
-  // -----------------------------------------------------------------------------------------
-  // WS-19 (W19-11) — `moss credentials [list] | set <providerId> | remove <providerId>`.
-  //
-  // IN-PROCESS, like `login`/`logout`/`doctor` and for the same reason: the daemon may not be
-  // running, and a credential door whose first move is to reach the daemon is useless in exactly
-  // the state a user reaches for it. It calls the SAME library functions the daemon's own
-  // `credential.*` RPC handlers call (`@waifucave/moss-core`'s `credentialRows`/
-  // `setCredential`/`removeCredential`) — never a second implementation, so a rule added on one
-  // door is on all three.
-  //
-  // THE VALUE IS ONLY EVER READ FROM A MASKED TTY PROMPT (`readSecret`). Never a flag value, never
-  // a stdin pipe, never an env var — a key on a command line lands in the shell history and in
-  // `ps` output, and the existing `login --api-key` doors have always refused to accept one that
-  // way. `credentials set` keeps that rule exactly.
-  // -----------------------------------------------------------------------------------------
-  case "credentials": {
-    const secrets = new KeychainSecretStore();
-    const providerId = process.argv[4];
-    const r = await runCredentialsRoute(
-      secrets, resolveMossHome(), sub, providerId,
-      // The masked raw-mode prompt — the ONLY door a value comes in through.
-      async () => (await readSecret(`Paste the API key for ${providerId}: `)).trim(),
-      openCredentialDaemonDoor,
-    );
-    if (!r.ok) {
-      console.error(r.message);
-      // The typed reason and, when the row has a different way in, the door that DOES work.
-      if (r.code) console.error(`${DIM}(${r.code}${r.door ? `, door: ${r.door}` : ""})${RESET}`);
-      process.exit(1);
-    }
-    if (r.kind === "list") {
-      // The long tail of untouched catalog rows is SUMMARISED, not printed: ~150 lines of "absent"
-      // is not a report, it is noise. What a user needs is what they have and what to type next.
-      const present = r.rows.filter((row) => row.present);
-      const width = Math.max(0, ...present.map((row) => row.providerId.length));
-      console.log(`${AQUA}credentials${RESET} ${DIM}(${present.length} of ${r.rows.length} slots hold material)${RESET}`);
-      for (const row of present) {
-        console.log(`  ${row.providerId.padEnd(width)} ${AQUA}present${RESET} ${DIM}${row.kind ?? "?"} via ${row.door}${row.risk === "review-required" ? " [review-required]" : ""}${RESET}`);
-      }
-      if (present.length === 0) console.log(`  ${DIM}none stored${RESET}`);
-      console.log(`${DIM}  ${r.rows.length - present.length} more slot(s) are empty — \`moss credentials set <providerId>\` for any catalog provider.${RESET}`);
-      break;
-    }
-    if (r.kind === "set") {
-      console.log(`${AQUA}stored in Keychain${RESET} ${DIM}(${r.providerId})${RESET} — ${credentialEffectNote(r.via)}`);
-      break;
-    }
-    if (!r.removed) { console.log(`${DIM}nothing was stored for ${r.providerId}${RESET}`); break; }
-    console.log(`${AQUA}removed${RESET} ${DIM}(${r.providerId})${RESET} — ${credentialEffectNote(r.via)}`);
-    break;
-  }
-  case "logout": {
-    const { KeychainSecretStore, CODEX_SECRET_NAMES, CREDENTIAL_MATERIAL_NAMES, clearCredentialMaterial, ANTHROPIC_CREDENTIAL_SECRET_NAME, OPENAI_API_KEY_SECRET } = await import("@waifucave/moss-core");
-    const secrets = new KeychainSecretStore();
-    // Winter Phase 10a (O7, P10a-6; fix wave 3 M-A corrected the door): `--anthropic-console` runs
-    // the SDK's own `ant auth logout --profile moss` (via the SAME broker adapter the daemon and
-    // `moss login --anthropic-console` use) and then clears the bearer material — distinct from
-    // `--anthropic` below, which only ever clears an api-key material and never touches the console
-    // profile. The `claude` binary's own `auth logout` is never used for this door.
-    if (process.argv.includes("--anthropic-console")) {
-      const { createConsoleProfileBroker, resolveAntExecutable } = await import("@waifucave/moss-core");
-      const home = resolveMossHome();
-      let settings: Settings | undefined;
-      try { settings = loadSettings(join(home, "settings.json")); } catch { settings = undefined; }
-      // Fix wave 3 (M-A): same ladder as the login door above, `claude` requirement dropped —
-      // `createConsoleProfileBroker`'s own `logout()` refuses typed if `ant` is unresolved.
-      const broker = createConsoleProfileBroker({
-        home,
-        antExecutable: () => resolveAntExecutable({ setting: settings?.runtimes?.antExecutable, env: process.env, execPath: process.execPath })?.path,
-        secrets,
-      });
-      try {
-        await broker.logout();
-        // WS-23 live-gate fix: the logout direction of the same poke as the login door above.
-        await notifyDaemonOfOutOfBandCredentialChange(openCredentialDaemonDoor);
-        console.log("anthropic console profile signed out");
-      } catch (err) {
-        console.error(`sign-out failed: ${err instanceof Error ? err.message : String(err)}`);
-        process.exit(1);
-      }
-      break;
-    }
-    // P8c-10: `--anthropic` clears ONLY the Anthropic API key — Codex sign-out (the bare command,
-    // unchanged) must not touch it, and this flag must not touch Codex's.
-    if (process.argv.includes("--anthropic")) {
-      // WS-19 (fix round 4): the same slot `credential.remove anthropic` clears, so the same door —
-      // a live child whose provider is anthropic must be replaced.
-      const cleared = await writeCredentialThroughDaemonOrLocally({ kind: "remove", providerId: "anthropic" }, secrets, openCredentialDaemonDoor);
-      if (!cleared.ok) { console.error(cleared.message); process.exit(1); }
-      console.log(`anthropic API key cleared — ${credentialEffectNote(cleared.via)}`);
-      break;
-    }
-    // WS-19 (W19-11): `--openai` — the flag that was missing. `moss login --api-key` has stored
-    // an OpenAI key since Phase 1 and there was no way to clear it short of `moss credentials
-    // remove openai` (which this file also now offers) or editing the Keychain by hand. Clears the
-    // material record AND the legacy raw record, the same pair the bare Codex sign-out below clears
-    // for its own provider.
-    if (process.argv.includes("--openai")) {
-      const r = await runLogoutOpenAiRoute(secrets, OPENAI_API_KEY_SECRET, openCredentialDaemonDoor);
-      if (!r.ok) { console.error(r.message); process.exit(1); }
-      console.log(r.removed ? `openai API key cleared — ${credentialEffectNote(r.via)}` : "no openai API key was stored");
-      break;
-    }
-    // Phase 1a simplification: SecretStore gains delete() in 1b — empty value de-authorizes everywhere today.
-    // WS-19 (W19-2) delivered that delete; these five legacy raw records are now removed outright
-    // rather than blanked, and a blank left by an older build still reads as absent everywhere.
-    for (const name of Object.values(CODEX_SECRET_NAMES)) {
-      await secrets.delete(name);
-    }
-    // Hotfix (credential material, P8b): the material record is what the spawned MOSS child
-    // actually reads — blanking only the legacy five would leave a signed-out install still
-    // holding a live codex-oauth:default record the child happily authenticates with.
-    await clearCredentialMaterial(secrets, CREDENTIAL_MATERIAL_NAMES.codexOauth);
-    // B-1, the logout direction — without this a running daemon keeps believing codex is signed in and
-    // every internal job fails as `credential-rejected` rather than going quietly inert.
-    const toldDaemonOnLogout = await notifyDaemonOfOutOfBandCredentialChange(openCredentialDaemonDoor);
-    console.log(`signed out — ${credentialEffectNote(toldDaemonOnLogout ? "daemon" : "in-process")}`);
-    break;
-  }
-  case "provider": {
-    const { loadSettings, resolveMossHome } = await import("@waifucave/moss-core");
-    const s = loadSettings(join(resolveMossHome(), "settings.json"));
-    // WS-20: no `.type` read — the provider is the tag's own providerId; a not-yet-migrated
-    // settings.json (a bare model, pre-L3.3) prints the raw value rather than reaching for the
-    // field this command is retiring.
-    const providerId = providerIdOf((s.provider?.model ?? "")) ?? "(unqualified)";
-    console.log(`${AQUA}${providerId}${RESET} ${DIM}model ${modelIdOf((s.provider?.model ?? ""))}${RESET}`);
-    break;
-  }
+  case "login":
+  case "logout":
+  case "credentials":
   case "model": {
-    // Direct settings.json read/write (no daemon RPC needed) — mirrors `provider` above and
-    // `plugin enable/disable`'s direct-write pattern. The whole point of this command (spec:
-    // "changing models must NOT require a daemon restart") is that a running daemon picks the
-    // new value up on its NEXT turn via providers/manager.ts's live model resolver — no restart,
-    // no RPC round-trip needed here at all.
-    const { loadSettings, saveSettings, resolveMossHome, setProviderModel, setReasoningEffort, setAdvisorModel, parseModelTag } = await import("@waifucave/moss-core");
-    const settingsPath = join(resolveMossHome(), "settings.json");
-    const settings = loadSettings(settingsPath);
-    const action = parseModelArgs(process.argv.slice(3));
-
-    if (action.kind === "usageError") {
-      console.error(action.message);
-      process.exit(1);
-    }
-
-    if (action.kind === "show") {
-      const effortSuffix = settings.provider?.reasoningEffort ? `  ${DIM}effort: ${settings.provider?.reasoningEffort}${RESET}` : "";
-      // Review fix (Nit 1): the modelId, the provider trailing as a hint — never the raw tag.
-      console.log(`${AQUA}${modelDisplayWithHint((settings.provider?.model ?? ""))}${RESET}${effortSuffix}`);
-      // WS-20: the full grouped-by-provider catalogue needs the daemon's `sync.config` (the live
-      // model list — this command has no static per-provider allowlist to fall back on anymore,
-      // see model-cli.ts's `validateModelTag`). Try the socket; on any failure (no daemon, no
-      // token, a stale socket) fall back to the stored tag alone — the historical no-daemon
-      // posture this command has always had.
-      try {
-        const { METHODS, SyncConfigModel } = await import("@waifucave/moss-protocol");
-        const door = await openCredentialDaemonDoor();
-        if (door) {
-          // Review nit: try/finally — a `request` throw (a dead-mid-call daemon, a malformed
-          // reply) must not skip `door.close()` and leak the connection; the outer catch below
-          // still absorbs the throw itself.
-          try {
-            const raw = await door.request(METHODS.syncConfig, {});
-            // Narrowed to just `models[]` (not the whole `SyncConfigResult`) — an older daemon
-            // missing the WS-20 fields on that array parse-fails into the catch below rather than
-            // this command exploding on a shape it doesn't otherwise depend on.
-            const parsed = SyncConfigModel.array().safeParse((raw as { models?: unknown } | undefined)?.models);
-            if (parsed.success && parsed.data.length > 0) {
-              console.log(renderModelListing(parsed.data as ModelListingRow[], (settings.provider?.model ?? "")));
-            }
-          } finally {
-            door.close();
-          }
-        }
-      } catch { /* no live daemon (or an older one) — the bare current tag printed above is the whole answer */ }
-      // Winter Phase 8d (P8d-8, Task 4.3): the D30 advisor line — "auto" is the honest label for
-      // an unset override (the router applies its own per-family default, never a slug this CLI
-      // invents), mirroring `moss model --advisor auto`'s own clearing spelling.
-      console.log(`${DIM}advisor: ${settings.runtimes?.advisorModel ? modelDisplayWithHint(settings.runtimes.advisorModel) : "auto"}${RESET}`);
-      process.exit(0);
-    }
-
-    // Winter Phase 8d (P8d-8, Task 4.3): the advisor override is its OWN standalone write —
-    // never combined with a model/effort change in the same invocation (`parseModelArgs`'s own
-    // doc), so it short-circuits before the model/effort branches below ever run.
-    if (action.kind === "setAdvisor" || action.kind === "clearAdvisor") {
-      if (action.kind === "setAdvisor") {
-        const err = validateAdvisorSlug(action.slug);
-        if (err) { console.error(err); process.exit(1); }
-      }
-      const modelArg = action.kind === "setAdvisor" ? action.slug : null;
-      // Review fix (Nit 4): when the daemon is live, the write goes through `settings.
-      // setAdvisorModel` (the SAME door.request pattern `moss model` (show) uses for
-      // sync.config) so the tag is validated against the pinned catalog before it lands on disk —
-      // never a bare `saveSettings` racing the daemon's own settings-watcher. Falls back to the
-      // direct file write ONLY when there is no live daemon to ask, same no-daemon posture this
-      // command has always had — and says so on stderr, since the daemon usually owns this write.
-      const door = await openCredentialDaemonDoor();
-      if (door) {
-        // `process.exit()` terminates immediately — it never lets a pending `finally` run — so
-        // `door.close()` must happen BEFORE either exit call, not rely on one after it.
-        let stored: string | null = null;
-        let daemonError: string | undefined;
-        try {
-          const { METHODS } = await import("@waifucave/moss-protocol");
-          const raw = await door.request(METHODS.settingsSetAdvisorModel, { model: modelArg });
-          stored = (raw as { model?: string | null } | undefined)?.model ?? null;
-        } catch (err) {
-          daemonError = (err as Error).message;
-        } finally {
-          door.close();
-        }
-        if (daemonError !== undefined) {
-          console.error(`the daemon refused the advisor setting: ${daemonError}`);
-          process.exit(1);
-        }
-        console.log(`${AQUA}updated${RESET} ${DIM}(advisor ${stored ? modelDisplayWithHint(stored) : "auto"}) — takes effect next turn, no daemon restart needed${RESET}`);
-        process.exit(0);
-      }
-      console.error("no daemon connection — writing settings.json directly");
-      const next = setAdvisorModel(settings, modelArg ?? undefined);
-      saveSettings(settingsPath, next);
-      console.log(`${AQUA}updated${RESET} ${DIM}(advisor ${next.runtimes?.advisorModel ? modelDisplayWithHint(next.runtimes.advisorModel) : "auto"}) — takes effect next turn, no daemon restart needed${RESET}`);
-      process.exit(0);
-    }
-
-    let next = settings;
-    if (action.kind === "setModel" || action.kind === "setModelAndEffort") {
-      // Design correction (after item 4): `moss model <tag>` writes the GLOBAL
-      // (settings.provider?.model ?? ""), but that no longer REFUSES a non-internal-provider tag — any
-      // catalog provider may be the default model (a user whose default is Claude must be able to
-      // boot). Only the shape/catalog checks (`validateModelTag`) still gate the write; a
-      // non-internal provider gets an informational stderr note instead, since the daemon's
-      // internal Provider (titles/review/dreaming/research) simply goes inert for one, rather than
-      // the write refusing.
-      const err = validateModelTag(action.slug, settings);
-      if (err) { console.error(err); process.exit(1); }
-      const note = internalProviderNote(action.slug);
-      if (note) console.error(note);
-      // `validateModelTag` just proved this is a real tag (and, unlike `parseModelTag` alone, also
-      // refused the sentinel/test-double escapes) — `parseModelTag` here only brands it.
-      next = setProviderModel(next, parseModelTag(action.slug));
-    }
-    if (action.kind === "setEffort" || action.kind === "setModelAndEffort") {
-      const err = next.provider === undefined ? "there is no default model yet: pick one first (moss model <provider>/<model>)" : validateEffort(action.effort, next.provider.model);
-      if (err) { console.error(err); process.exit(1); }
-      next = setReasoningEffort(next, action.effort as NonNullable<NonNullable<Settings["provider"]>["reasoningEffort"]>);
-    }
-    saveSettings(settingsPath, next);
-    const changed = [
-      action.kind === "setModel" || action.kind === "setModelAndEffort" ? `model ${modelDisplayWithHint((next.provider?.model ?? ""))}` : null,
-      action.kind === "setEffort" || action.kind === "setModelAndEffort" ? `effort ${next.provider?.reasoningEffort}` : null,
-    ].filter(Boolean).join(", ");
-    console.log(`${AQUA}updated${RESET} ${DIM}(${changed}) — takes effect next turn, no daemon restart needed${RESET}`);
-    process.exit(0);
-    break; // unreachable (every branch exits) — guards against silent fallthrough if exit behavior ever changes
-  }
-  case "output-style": {
-    // Direct settings.json read/write (no daemon RPC needed) — mirrors `case "model"` above: an
-    // output-style switch must not require a daemon restart (the daemon re-resolves
-    // settings.outputStyle, live, on the session's next turn — same live-getter precedent as the
-    // provider model).
-    const { parseOutputStyleArgs } = await import("./output-style-cli");
-    const { resolveMossHome, setOutputStyle, OutputStyleStore, TrustStore, sdkOutputStyle, updateSdkSettings } = await import("@waifucave/moss-core");
-    const action = parseOutputStyleArgs(process.argv.slice(3));
-    const home = resolveMossHome();
-
-    if (action.action === "help") {
-      console.log("Usage: moss output-style [name]\n  (no arg)  list available styles\n  <name>    set the active output style");
-      break;
-    }
-
-    // WS-21: `outputStyle` lives in `sdk/settings.json` (claude `Settings`) — read and written there
-    // (`sdkOutputStyle`/`updateSdkSettings`; the write refuses to clobber an unparseable file).
-    const store = new OutputStyleStore({ mossHome: home, trust: new TrustStore(join(home, "trust.json")) });
-    const cwd = process.cwd();
-    const current = sdkOutputStyle(home) ?? "default";
-
-    if (action.action === "list") {
-      for (const s of store.list(cwd)) {
-        console.log(`${s.name === current ? "*" : " "} ${s.name.padEnd(14)} ${s.description}`);
-      }
-      break;
-    }
-
-    // set
-    if (!store.resolve(action.name, cwd)) {
-      console.error(`Unknown output style: ${action.name}`);
-      console.error(`Available: ${store.list(cwd).map((s) => s.name).join(", ")}`);
+    const call = v1CliCall(`cli-${cmdKey}`);
+    try {
+      console.log(cmdKey === "model" ? await runModel(argv.slice(1), call) :
+        await runAuth(argv, call, () => process.stdin.isTTY ? readSecret("API key: ") : Bun.stdin.text()));
+    } catch (error) {
+      console.error(error instanceof Error ? error.message : "MOSS could not complete the request.");
       process.exitCode = 1;
-      break;
     }
-    updateSdkSettings(home, (s) => setOutputStyle(s, action.name));
-    console.log(`Output style set to: ${action.name}`);
     break;
   }
-  case "workflow": {
-    // CC-parity phase 3 (Workflows), Track C Task C3. `list`/`save` are file-direct (WorkflowStore,
-    // C1) — mirrors `case "output-style"` just above: reading/writing `.moss/workflows/*.js`
-    // never needs the daemon up, exactly like an output-style switch never needing a restart.
-    // `run` is the one exception: workflows actually EXECUTE in the daemon (WorkflowRuntime,
-    // core/src/workflows/runtime.ts, C2), so it goes through MossClient/connect() like every
-    // other daemon-RPC case (`memory`, `routines`, …) instead of touching files directly.
-    const { parseWorkflowArgs } = await import("./workflow-cli");
-    const action = parseWorkflowArgs(process.argv.slice(3));
-
-    if (action.action === "help") {
-      console.log("Usage: moss workflow [list] | run <name> [json-args] | save <name> [file]\n  (no arg)     list saved workflows (+ running runs, if a daemon is already up)\n  run <name>   run a saved workflow; json-args (a JSON string) seeds its `args` binding\n  save <name>  save a workflow script from <file> (or stdin, if omitted) to ~/.moss/workflows/<name>.js");
-      break;
-    }
-
-    const { WorkflowStore, TrustStore, userWorkflowsDir } = await import("@waifucave/moss-core");
-    const home = resolveMossHome();
-    const store = new WorkflowStore({ mossHome: home, trust: new TrustStore(join(home, "trust.json")) });
-    const cwd = process.cwd();
-
-    if (action.action === "list") {
-      const saved = store.list(cwd);
-      if (saved.length === 0) console.log(`${DIM}(no saved workflows)${RESET}`);
-      for (const w of saved) console.log(`${AQUA}${w.name}${RESET} ${DIM}(${w.source}) — ${w.description}${RESET}`);
-
-      // Best-effort daemon augmentation, ONLY if a daemon is ALREADY up (a direct existsSync
-      // check — never connect()'s own autolaunch: unlike `run`, a plain `list` must not have the
-      // side effect of spawning the app). workflow.list is session-scoped server-side
-      // (WorkflowRegistry.list(sessionId) filters strictly to that session's own runs), so this
-      // creates a session the same way `run` does below; wrapped in try/catch because the
-      // file-direct saved list above already answered the primary ask — a down/flaked daemon must
-      // never turn a successful `list` into a failed one.
-      if (await endpointPresent(socketPath())) {
-        try {
-          const c = await connect("cli-workflow-list");
-          try {
-            const { sessionId } = await c.createSession("global", { cwd });
-            const { running } = await c.workflowList(sessionId, cwd);
-            if (running.length > 0) {
-              console.log(`${DIM}running:${RESET}`);
-              for (const r of running) console.log(`${AQUA}${r.runId}${RESET} ${DIM}${r.name ?? "(inline script)"} · ${r.status}${RESET}`);
-            }
-          } finally {
-            c.close();
-          }
-        } catch {
-          // daemon flaked between the exists-check and connect()/hello — best-effort, never fatal.
-        }
-      }
-      break;
-    }
-
-    if (action.action === "save") {
-      try {
-        const source = action.file !== undefined ? readFileSync(action.file, "utf8") : await Bun.stdin.text();
-        store.save(action.name, source);
-      } catch (err) {
-        console.error((err as Error).message);
-        process.exit(1);
-      }
-      console.log(`${AQUA}saved${RESET} ${DIM}${action.name} → ${join(userWorkflowsDir(home), `${action.name}.js`)}${RESET}`);
-      break;
-    }
-
-    // run — the only verb that needs the daemon: workflows execute there, never locally.
-    let args: unknown;
-    if (action.args !== undefined) {
-      try {
-        args = JSON.parse(action.args);
-      } catch {
-        console.error(`invalid JSON args: ${action.args}`);
-        process.exit(1);
-      }
-    }
-    const c = await connect("cli-workflow-run");
+  case "settings": {
+    // The one settings list (G1): this environment's and the others', the same entries as the app's Settings.
+    const call = v1CliCall("cli-settings");
     try {
-      const { sessionId } = await c.createSession("global", { cwd });
-      const { runId } = await c.workflowRun({ sessionId, name: action.name, args });
-      console.log(`${AQUA}${runId}${RESET} ${DIM}running${RESET}`);
-    } catch (err) {
-      // Unknown workflow name (or any other RPC failure, e.g. no WorkflowRuntime configured) comes
-      // back as a rejected request (client.ts's request() rejects with the server's RpcFailure
-      // message) — same "caller's try/catch prints .message and exits 1" idiom as `case "memory"`.
-      console.error((err as Error).message);
-      c.close();
-      process.exit(1);
+      console.log(await runSettings(argv.slice(1), call, {
+        ask: (q) => process.stdin.isTTY ? askYesNo(q) : Promise.resolve(false),
+        readKey: () => process.stdin.isTTY ? readSecret("Key: ") : Bun.stdin.text(),
+      }));
+    } catch (error) {
+      console.error(error instanceof Error ? error.message : "MOSS could not complete the request.");
+      process.exitCode = 1;
     }
-    c.close();
     break;
   }
   case "init": {
@@ -4972,34 +4624,6 @@ if (import.meta.main) {
     }
     break;
   }
-  case "provider-smoke": {
-    const { loadSettings, resolveMossHome, createProvider, KeychainSecretStore } = await import("@waifucave/moss-core");
-    const s = loadSettings(join(resolveMossHome(), "settings.json"));
-    const active = await createProvider(s, new KeychainSecretStore());
-    // Design correction (Lane 3, round 4): `createProvider` now answers `null` rather than
-    // refusing, whenever `provider.model` names a provider outside the daemon's internal set
-    // (codex-oauth/openai) — the same "inert, not a refusal" shape `internalProviderNote`
-    // (model-cli.ts) warns about for `moss model <tag>` itself.
-    if (!active) {
-      let note: string | undefined;
-      try { note = internalProviderNote((s.provider?.model ?? "")); } catch { /* not tag-shaped — fall through to the generic message */ }
-      console.error(`no internal provider is built for the current provider.model — ${note ?? "the configured provider is not one of the daemon's internal providers (codex-oauth, openai)"}`);
-      process.exit(1);
-    }
-    const promptIdx = process.argv.indexOf("--prompt");
-    const prompt = promptIdx > 0 ? process.argv[promptIdx + 1]! : "Reply with exactly: moss provider smoke OK";
-    console.log(`${DIM}provider=${active.provider.id} model=${active.model}${RESET}`);
-    let text = "";
-    for await (const e of active.provider.streamTurn({
-      model: active.model,
-      input: [{ type: "message", role: "user", content: prompt }],
-    })) {
-      if (e.type === "text_delta") { text += e.delta; process.stdout.write(e.delta); }
-      else if (e.type === "error") { console.error(`\n${e.code}: ${e.message}`); process.exit(1); }
-      else if (e.type === "usage") console.log(`\n${DIM}usage: ${e.inputTokens} in / ${e.outputTokens} out${RESET}`);
-    }
-    process.exit(text.length > 0 ? 0 : 1);
-  }
   case "migrate": {
     // WS-16 §18 Migration B — the same real machinery the daemon's own boot hook runs (never a
     // second copy of it). `runMigrateCommand` is provable outside this argv switch (main.test.ts's
@@ -5040,33 +4664,41 @@ if (import.meta.main) {
     const unknown = cmdKey !== "" && cmdKey !== "help" && cmdKey !== "--help" && cmdKey !== "-h" && cmdKey !== "--auto" && cmdKey !== "--plan";
     if (unknown) console.error(`moss: unknown command "${cmdKey}"`);
     (unknown ? console.error : console.log)(`moss ${CORE_VERSION} — commands:
-  daemon run | daemon start | daemon stop | daemon check-server --image <path> [--json] | autostart enable|disable [--stop]|stop|remove|start|status [--json] [--app <path>] (daemon install|uninstall|status are aliases) | supervise
-  ping | sessions | status | quota | send <sessionId|new> <text> | watch <sessionId> | add-dir <sessionId> <path> [--persist] | cd <sessionId> <path>
+  daemon run|start|stop|install|uninstall|status | daemon check-server --image <path> [--json]
+  autostart enable|disable|stop|remove|refresh|start|status | supervise | server install|uninstall
+  ping | sessions | send <sessionId|new> <text> | watch <sessionId> | add-dir <sessionId> <path> [--persist] | cd <sessionId> <path>
   steer <sessionId> <text> | interrupt <sessionId> | compact <sessionId>
-  doctor [--repair <op> [--session <id>] [--backend <uuid>] [--backup <path>]]   runtime-state diagnostics and repair (runs without a daemon)
+  status | doctor                              MOSS host, activity and setup; doctor also checks local files
+  doctor --repair <operation>                  repair local runtime state with the engine stopped
+  login [providerId] [index] | logout [providerId] [index]   default: ChatGPT. Keys come from a hidden prompt or stdin.
+  credentials [list] [providerId] | credentials set <providerId> [index] | credentials remove <providerId> [index]
+  login --api-key | --anthropic-key · logout --openai | --anthropic   (--anthropic-console has no plugin sign-in)
+  model [provider/model]                       list models or set the default
+  session delete <id> | bot delete <id> | account delete | erase   asks for typed confirmation
+  app screenshot|frames|open|where | engine reset | --version
   agents                                          live roster of background/active sessions (stop, background, archive, resume)
+  code [folder] --backend <id> [--model <m>] [--effort <e>] [--computer <Name>] [-p <prompt>]   start a coding session in a folder
+  task start --bot <name|id> "<text>" | start --agent <backend> --folder <path> "<prompt>"   hand a task to a bot or a coding agent
+  task status|result|cancel <id> | wait <id> [--timeout <s>]   (--json on each; exit 0 done, 1 failed, 2 timed out; a card waits for you in MOSS)
   resume [id] [msg]   list sessions, or continue an existing one
   trust <dir> [--list] | trust list | trust remove <path>
   skills                                          list discovered skills for this directory
-  mcp                                              list configured MCP servers and their tools
-  device pair [--join] | list | revoke <name>   pair this computer from its terminal (you type the four words), list or remove devices
-  device main [set <name>]                     which computer is the main one; make one the main (this one at once, another on its card)
+  mcp | mcp serve                              list MCP servers or serve MOSS over stdio
+  device pair [--join] | list | revoke <name>   pair this environment from its terminal (you type the four words), list or remove devices
+  device main [set <name>]                     which environment is the main one; make one the main (this one at once, another on its card)
+  device rename <name> <new-name> | folders [clear <folder>]
+  device relay get | relay set n0 | relay set off | relay set custom <https-url>
+  settings [list] | get <id> | set <id> <value> | choices <list>  [--on <environment>]   the Settings pages' entries, here or on another environment
   device key reset <moss|code|host>   let an app here whose answer key was lost register a new one
-  plugin validate [<folder>] [--json] [--upgrade]   a plugin folder's class, contributions, hosts and OK text; non-zero on an error
-  plugin list | install <git-url> [name] | enable <name> | disable <name> | remove <name> | restart <name>
+  plugin validate [<folder>] [--json] [--upgrade]   check a plugin folder
+  plugin list | info | install | wrap | enable | disable | remove | restart | update | pin | unpin | index | dev | logs | new
   bg list <session> | bg peek <session> <taskId> | bg kill <session> <taskId>
-  bot avatar <bot> <folder|zip|model file>                             use your own avatar model (copied into your MOSS folder)
   routines [list] | routines create "<spec>" [--policy auto|plan] -- <prompt>
-    | routines delete <id> | routines enable <id> | routines disable <id>       manage scheduled routines
-  memory [list] [--project] | show <name> [--project] | rm <name> [--project]  manage saved memory facts
-  login [--api-key] [--anthropic-key] [--anthropic-console] [--exa-key]
-  logout [--anthropic] [--anthropic-console] [--openai]           (bare: signs out of ChatGPT/Codex)
-  credentials [list] | credentials set <providerId> | credentials remove <providerId>   every provider's API key (masked prompt)
-  provider | provider-smoke [--prompt <text>]
-  init                                            generate/update MOSS.md by surveying the project
+    | routines delete <id> | routines enable <id> | routines disable <id>       legacy schedules (separate from Settings)
+  init                                            generate/update MOSS.md by surveying the working folder
   migrate [--from <legacyHome>] [--status|--resume|--rollback] [--yes]        Migration B: copy a legacy home into this one
   migrate --cowork-schema --rollback [--home <dir>] [--yes]  roll back unused Cowork tables to v7; keep the SDK layout
-  migrate-project [dir] [--yes]                   convert one project's legacy instructions file / project dir to MOSS.md/.moss
+  migrate-project [dir] [--yes]                   convert a folder's legacy instructions and settings to MOSS.md/.moss
   -p "<prompt>" [--auto|--plan] [--trust|--no-trust] [--model <providerId>/<modelId>]   headless agent turn (asks for tool approval unless --auto/--plan; --model picks this one session's model; \`moss model\` lists them)`);
     if (unknown) process.exit(2);
   }

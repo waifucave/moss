@@ -50,7 +50,7 @@ describe("the card methods", () => {
     let broker: MossApprovalBroker | undefined;
     const m = cardMethods(() => broker);
     for (const [name, params] of [["card.list", {}], ["card.get", { id: "c1" }], ["card.frame", { id: "c1" }]] as const) {
-      expect(await errorOf(m[name]!(APP, params))).toMatchObject({ code: ERR.RETRY, message: expect.stringContaining("isn't running on this computer") });
+      expect(await errorOf(m[name]!(APP, params))).toMatchObject({ code: ERR.RETRY, message: expect.stringContaining("isn't running on this environment") });
     }
 
     broker = new MossApprovalBroker({ clock: new FakeClock() });
@@ -78,7 +78,7 @@ describe("the card methods", () => {
     expect(await errorOf(m["card.list"]!(APP, {}))).toMatchObject({ code: ERR.RETRY });
   });
 
-  test("a user's own device answers only for itself; a paired computer relays another device's signed answer", async () => {
+  test("a user's own device answers only for itself; a paired environment relays another device's signed answer", async () => {
     const seen: { role: string; device?: string }[] = [];
     const clock = new FakeClock();
     const broker = new MossApprovalBroker({ clock, verify: (_card, _a, from) => (seen.push(from), false) });
@@ -163,9 +163,9 @@ describe("the agent methods, mounted late", () => {
   test("are refused while no agents run; a contract's failure becomes its JSON-RPC code", async () => {
     let agents: RunningAgents | undefined;
     const m = lateAgentMethods(() => agents, { localDevice: () => "a".repeat(32), definitions: () => [{ id: "reviewer", name: "Reviewer", pluginId: "acme", backend: "fake" }] });
-    expect(Object.keys(m).sort()).toEqual(["agent.backends", "agent.definitions", "agent.start"]);
+    expect(Object.keys(m).sort()).toEqual(["agent.adoptOutside", "agent.backends", "agent.definitions", "agent.finishProject", "agent.listOutside", "agent.start"]);
     const user = { caller: { kind: "user", client: "app" } as Caller };
-    expect(await errorOf(m["agent.definitions"]!({}, user))).toMatchObject({ code: ERR.RETRY, message: expect.stringContaining("aren't running on this computer") });
+    expect(await errorOf(m["agent.definitions"]!({}, user))).toMatchObject({ code: ERR.RETRY, message: expect.stringContaining("aren't running on this environment") });
 
     agents = { manager: {} as AgentManager, backends: () => [], computer: "Studio" };
     expect(await m["agent.definitions"]!({}, user)).toEqual({ definitions: [{ id: "reviewer", name: "Reviewer", pluginId: "acme", backend: "fake" }] });

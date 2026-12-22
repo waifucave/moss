@@ -5,13 +5,21 @@
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'">
 <title>MOSS browser view</title>
 <style>
-  html, body { margin: 0; padding: 0; overflow: hidden; width: 100%; height: 100%; background: transparent; }
+  /* The neutral ground a picture smaller than the view sits on (the tab keeps another size): no white, no blue. */
+  html, body { margin: 0; padding: 0; overflow: hidden; width: 100%; height: 100%; background: #e6e6e6; }
+  @media (prefers-color-scheme: dark) { html, body { background: #1e1e1e; } }
+  /* While the tab loads: a thin grey bar across the top of the page area, a segment moving along its track. */
+  #loading { position: absolute; left: 0; right: 0; top: 0; height: 3px; overflow: hidden; z-index: 5; pointer-events: none; background: rgba(128, 128, 128, 0.35); }
+  #loading[hidden] { display: none; }
+  #loading::after { content: ""; position: absolute; top: 0; bottom: 0; width: 30%; background: rgba(128, 128, 128, 0.85); animation: loading-run 1.2s ease-in-out infinite; }
+  @keyframes loading-run { from { left: -30%; } to { left: 100%; } }
   #frame { position: absolute; left: 0; top: 0; display: block; }
   /* The keyboard's, the IME's and paste's target: kept focused while the person uses the tab, never seen. */
   #keys { position: absolute; left: 0; top: 0; width: 2px; height: 20px; opacity: 0; border: 0; padding: 0; resize: none; outline: none; }
 </style>
 </head>
 <body>
+<div id="loading" hidden aria-hidden="true"></div>
 <canvas id="frame" width="1" height="1" aria-hidden="true"></canvas>
 <textarea id="keys" aria-label="The page" autocomplete="off" autocorrect="off" spellcheck="false"></textarea>
 </body>

@@ -3,11 +3,11 @@ import type { Language, SettingsValues } from "../client/types";
 
 export const VALUES: SettingsValues = {
   account: { name: "Sam", main: "Studio" },
-  appearance: { theme: "system", textSize: "default" },
+  appearance: { theme: "system", textSize: "default", appIcon: "auto" },
   language: { id: "en-US", name: "English (United States)" },
   notifications: { needsYou: true, agentDone: true, routineFailed: true, sounds: false },
   plugins: [
-    { id: "moss", name: "MOSS", source: "Bundled", state: "running", enabled: true, oks: ["Reads your bots and conversations", "Answers cards", "Uses your computers' files"] },
+    { id: "moss", name: "MOSS", source: "Bundled", state: "running", enabled: true, oks: ["Reads your bots and conversations", "Answers cards", "Uses your environments' files"] },
     { id: "tarot-panel", name: "Tarot panel", source: "From the plugin index", state: "running", enabled: true, oks: ["Reads conversations"] },
     { id: "weather-routine", name: "Weather routine", source: "From the plugin index", state: "found", enabled: false, oks: ["Reaches api.weather.example"] },
     { id: "story-mode", name: "Story mode", source: "From a folder: home/Laptop/code/story-mode", state: "stopped", enabled: true, reason: "Stopped after three crashes in two minutes", oks: [] },
@@ -20,13 +20,13 @@ export const VALUES: SettingsValues = {
   levels: [
     { computer: "Studio", here: true, level: "ask-risky" },
     { computer: "Laptop", level: "ask", requested: "accept-edits" },
-    { computer: "Cloud computer", level: "automatic" },
+    { computer: "Cloud environment", level: "automatic" },
   ],
   levelOptions: [
     { id: "read-only", label: "Read only" },
-    { id: "ask", label: "Ask first" },
-    { id: "ask-risky", label: "Ask when risky" },
-    { id: "accept-edits", label: "Accept edits" },
+    { id: "ask", label: "Ask before every action" },
+    { id: "ask-risky", label: "Ask before risky actions" },
+    { id: "accept-edits", label: "Ask before risky actions, edits allowed" },
     { id: "automatic", label: "Fully automatic" },
   ],
   devices: [

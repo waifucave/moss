@@ -41,7 +41,7 @@ async function pair(a: DeviceLinks, b: DeviceLinks) {
 }
 
 describe("the user-message relay", () => {
-  test("a message signed by the app's answer key, relayed over the link, holds at the bot's computer", async () => {
+  test("a message signed by the app's answer key, relayed over the link, holds at the bot's environment", async () => {
     const net = new MemoryNetwork();
     const studio = await daemon(net, "Studio");
     const server = await daemon(net, "Server");
@@ -74,7 +74,7 @@ describe("the user-message relay", () => {
     expect(got.map((g) => g.signed)).toEqual([true, false, false]);
   });
 
-  test("a computer renamed on itself is renamed in its peers' device lists, tree name included (lane J's ask)", async () => {
+  test("an environment renamed on itself is renamed in its peers' device lists, tree name included (lane J's ask)", async () => {
     const net = new MemoryNetwork();
     const studio = await daemon(net, "Studio");
     const server = await daemon(net, "Server");
@@ -91,7 +91,7 @@ describe("the user-message relay", () => {
     expect(server.registry.get(studio.key.id)?.computer).toBe("Studio-2");
   });
 
-  test("renaming another computer goes to that computer, which tells everyone (S4 of H-M1's review)", async () => {
+  test("renaming another environment goes to that environment, which tells everyone (S4 of H-M1's review)", async () => {
     const net = new MemoryNetwork();
     const studio = await daemon(net, "Studio");
     const server = await daemon(net, "Server");
@@ -104,7 +104,7 @@ describe("the user-message relay", () => {
     await waitFor(() => server.registry.get(studio.key.id)?.computer === "Workshop");
   });
 
-  test("only a paired computer relays, and bad params are refused before D's host sees them", async () => {
+  test("only a paired environment relays, and bad params are refused before D's host sees them", async () => {
     const net = new MemoryNetwork();
     const a = await daemon(net, "Studio");
     const b = await daemon(net, "Server");

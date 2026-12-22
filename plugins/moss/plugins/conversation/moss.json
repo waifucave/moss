@@ -11,6 +11,10 @@
       "client/styles.css"
     ]
   },
+  "host": {
+    "entry": "host/index.ts",
+    "runtime": "bun"
+  },
   "capabilities": [
     "conversation.read",
     "sessions.read",
@@ -18,7 +22,46 @@
     "approvals",
     "approvals.all",
     "devices.read",
-    "user.send"
+    "user.send",
+    "network:api.currencyapi.com",
+    "network:api.twelvedata.com",
+    "network:api.tomorrow.io",
+    "network:places.googleapis.com"
+  ],
+  "auth": [
+    {
+      "method": "api-key",
+      "secret": "currency-key",
+      "placement": {
+        "header": "api-key"
+      },
+      "help": "Your own CurrencyAPI key, from your account on currencyapi.com. MOSS keeps it in your secret store and adds it to CurrencyAPI's requests itself; the currency converter's Refresh then fetches the live rate here."
+    },
+    {
+      "method": "api-key",
+      "secret": "stock-key",
+      "placement": {
+        "header": "authorization",
+        "scheme": "apikey"
+      },
+      "help": "Your own Twelve Data API key, from your account on twelvedata.com. MOSS keeps it in your secret store and adds it to Twelve Data's requests itself; a stock chart's Refresh then fetches the latest prices here."
+    },
+    {
+      "method": "api-key",
+      "secret": "weather-key",
+      "placement": {
+        "header": "x-api-key"
+      },
+      "help": "Your own Tomorrow.io API key, from your account on tomorrow.io. MOSS keeps it in your secret store and adds it to Tomorrow.io's requests itself; a weather widget's Refresh then fetches the live forecast here."
+    },
+    {
+      "method": "api-key",
+      "secret": "google-maps-key",
+      "placement": {
+        "header": "x-goog-api-key"
+      },
+      "help": "Your own Google Maps API key, from Google Cloud. MOSS keeps it in your secret store and adds it to Google's requests itself; a places widget's Refresh then checks its pins' coordinates here. The Android app takes a Maps key at build time instead (MOSS_ANDROID_MAPS_KEY): Google keys are usually restricted to one kind of use, so use a separate unrestricted or Places-enabled key here if yours is restricted to the Android app."
+    }
   ],
   "contributes": {
     "ui": [

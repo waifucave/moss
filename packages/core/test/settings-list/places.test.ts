@@ -1,0 +1,87 @@
+// Everything MOSS can change by itself has a place in Settings, or a recorded reason for having none, in each desktop app: the
+// settings list's entries, the named actions of MOSS's tools, and the saved secrets. The map is the Settings pages' own
+// (plugins/moss/plugins/settings/client/places.ts), which they draw by; its rows on the pages are the plugin's own tests.
+import { readdirSync, readFileSync } from "node:fs";
+import { join } from "node:path";
+import { describe, expect, test } from "bun:test";
+import type { BotRecordView } from "@waifucave/moss-protocol";
+import { ACTION_PLACES, PLACES, placeKey, placeOf, type Place } from "../../../../plugins/moss/plugins/settings/client/places";
+import { SETTINGS_ACTIONS } from "../../src/settings-list/bot-tools";
+import { buildOwnSettings, readSettingsState, type SettingsSources } from "../../src/settings-list/entries";
+
+const ROOT = join(import.meta.dir, "../../../..");
+const PLUGINS = join(ROOT, "plugins/moss/plugins");
+const manifests = readdirSync(PLUGINS, { withFileTypes: true }).filter((d) => d.isDirectory()).flatMap((d) => {
+  try { return [{ id: `moss/${d.name}`, manifest: JSON.parse(readFileSync(join(PLUGINS, d.name, "moss.json"), "utf8")) as { settings?: Record<string, { type: string; title?: unknown; scope?: string; hidden?: boolean; options?: unknown[] }> } }]; } catch { return []; }
+}).filter((p) => p.manifest.settings !== undefined);
+
+/** A source that gives every part of the list: a PC with its sandbox, a session, a bot, and every bundled plugin's fields. */
+const full: SettingsSources = {
+  alerts: { ready: () => false, sessions: () => [{ id: "s_1", title: "Changelog" }], values: () => ({}), set: async () => {} },
+  toolType: () => "normal", setToolType: async () => {},
+  appearance: () => [{ pluginId: "moss/base-theme", name: "Plain", themes: [{ id: "base" }], locales: [{ lang: "de" }] }],
+  defaultModel: () => "anthropic/claude-x",
+  toolRows: () => [{ pluginId: "moss/web", name: "Web", server: "web", tools: [{ permission: "ask" }] }],
+  self: () => ({ name: "Studio", device: "a".repeat(32), os: "windows", level: "ask" }),
+  mainName: () => "Studio",
+  async call(method, params) {
+    switch (method) {
+      case "device.relay.get": return { mode: "n0" };
+      case "screen.permissions": return { available: true, screenRecording: true, accessibility: true };
+      case "sandbox.state": return { supported: true, kind: "ready", say: "Set up" };
+      case "ui.settings": return { picks: [], lists: [] };
+      case "plugin.settings.get": {
+        const { id } = params as { id: string };
+        return { settings: Object.entries(manifests.find((m) => m.id === id)!.manifest.settings!).map(([key, f]) => ({ key, title: key, scope: "account", required: false, set: false, ...f })) };
+      }
+      default: return {};
+    }
+  },
+  setLevel: async () => {}, attach: () => undefined, setAttach: async () => {},
+  pluginsWithSettings: () => manifests.map((m) => m.id),
+  storedKeys: async () => [{ pluginId: "moss/model-anthropic", index: 0, name: "Anthropic" }],
+  botsHere: async () => [{ id: "pip", name: "Pip", mainSession: "s_pip", instructionsBytes: 0, madeBy: { kind: "user" }, createdAt: 1 } as BotRecordView],
+};
+const failed = (): void => { throw new Error("a source failed"); };
+const entries = async () => (await buildOwnSettings(full, await readSettingsState(full, failed), failed)).map((o) => o.entry);
+const listed = async (): Promise<string[]> => (await entries()).map((e) => e.id);
+
+describe("a place in Settings for everything MOSS can change", () => {
+  test("every setting the list gives is on a page of each app, or left out for a reason", async () => {
+    const ids = await listed();
+    expect(ids.filter((id) => placeOf(id, "moss") === undefined || placeOf(id, "code") === undefined)).toEqual([]);
+  });
+
+  test("the phones are given each setting for the same apps as the desktop's pages", async () => {
+    // A phone draws an entry for the apps the entry names (`apps`); the desktops draw by the map.
+    const shown = (id: string, app: "moss" | "code"): boolean => { const p = placeOf(id, app); return p !== undefined && "page" in p; };
+    const apart = (await entries()).filter((e) => e.apps.includes("moss") !== shown(e.id, "moss") || e.apps.includes("moss-code") !== shown(e.id, "code"));
+    expect(apart.map((e) => e.id)).toEqual([]);
+  });
+
+  test("every id the list is written with is among those: a setting shown only at times is no exception", async () => {
+    // The ids as the source spells them (`id: "links.relay"`, a template, an alert's key), their variable parts as `*`.
+    const source = readFileSync(join(import.meta.dir, "../../src/settings-list/entries.ts"), "utf8");
+    const spelled = [
+      ...[...source.matchAll(/\bid: "([^"]+)"/g), ...source.matchAll(/\bid: `([^`]+)`/g), ...source.matchAll(/\? "([a-z]+\.[A-Za-z]+)" : `bot:/g)].map((m) => m[1]!),
+      ...[...source.matchAll(/alertToggle\("([^"]+)"/g)].map((m) => `push.${m[1]!}${m[1]!.endsWith(".") ? "*" : ""}`),
+    ].map((id) => id.replace(/\$\{[^}]*\}/g, "*").replace("key:*#*", "key:*").replace("plugin:*.*", "plugin:*")).filter((id) => id !== "push.");
+    expect(spelled.length).toBeGreaterThan(20);
+    const known = new Set([...Object.keys(PLACES), ...(await listed()).map(placeKey)]);
+    // A bot's face traits share one template (`bot:*.*`): the list's own answer above names each.
+    expect(spelled.filter((id) => id !== "bot:*.*" && !known.has(id))).toEqual([]);
+  });
+
+  test("every action of MOSS's tools has a place too", () => {
+    const secrets = ["secret.list", "secret.request", "secret.remove"];
+    expect(Object.keys(ACTION_PLACES).sort()).toEqual([...Object.keys(SETTINGS_ACTIONS), ...secrets].sort());
+  });
+
+  test("a reason is a sentence, and the map names nothing the list no longer has", async () => {
+    const places: Place[] = [...Object.values(PLACES), ...Object.values(ACTION_PLACES)].flatMap((p) => [p.moss, p.code]);
+    for (const p of places) if ("left" in p) expect(p.left).toMatch(/^[A-Z].{15,}\.$/);
+    const used = new Set((await listed()).map(placeKey));
+    // The notifier's four and the list's bot fields of a plugin come from their own plugins' manifests.
+    expect(Object.keys(PLACES).filter((k) => !used.has(k))).toEqual([]);
+  });
+});

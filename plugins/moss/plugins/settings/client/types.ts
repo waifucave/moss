@@ -5,11 +5,29 @@
 // elsewhere (asked from another device) shows here as asked for, beside the level that holds.
 // Its sections are MOSS's own (spec §5.8, §12); a page with nothing to set yet says so.
 
+import type { ShardDesign } from "@waifucave/moss-plugin-sdk/ui";
 import type { ReactNode } from "react";
 import type { AccountControls } from "./account";
+import type { SettingsDoor } from "./door";
 
 /** MOSS's own sections. Usage is the usage plugin's, which fills `settings.section` (the controller's R3). */
-export type SettingsSection = "account" | "devices" | "appearance" | "notifications" | "plugins" | "tools" | "levels";
+export type SettingsSection = "account" | "keys" | "models" | "devices" | "appearance" | "notifications" | "plugins" | "tools" | "privacy" | "levels";
+
+/** One of the keys and sign-ins a plugin asks for (a model's or a voice's provider): its state only, never a key. */
+export interface KeyRow {
+  /** The host's own id for it (`<plugin id>#<index>`). */
+  id: string;
+  /** The provider's name. */
+  name: string;
+  /** A key pasted here, a sign-in in the person's browser, or one MOSS's engine holds itself. */
+  method: "api-key" | "oauth-pkce" | "custom" | "core";
+  /** Signed in or holding a key: listed first, the rest only by a search or "Add a provider". */
+  connected: boolean;
+  /** Its state in a few words ("Key saved", the account it signed in as, "Expired"). */
+  status: string;
+  /** Lines the host adds under the row (which computer added it, which renews it), drawn as they are. */
+  lines?: ReactNode;
+}
 
 export type ToolPermission = "allow" | "ask" | "deny";
 /** Whether a model is offered a tool at all (spec §6.7): off, behind Glossary (or an agent's own tool search), or preloaded. */
@@ -36,7 +54,10 @@ export interface SettingsPlugin {
   reason?: string;
   /** MOSS's own plugin this build can't run yet: its reason is the one line, with no switch, Open or Logs. */
   notYet?: true;
-  /** What it may do, each an OK the user gave it, in plain words. */
+  /** Comes with MOSS: it can be turned off, never removed. */
+  bundled?: true;
+  /** Brings a provider's models and nothing else: these rows fold together. */
+  provider?: true;
   /** What its OK lets it do, in plain words: shown when known (the Plugins page shows it for one plugin opened). */
   oks?: string[];
 }
@@ -45,6 +66,7 @@ export interface SettingsDevice {
   id: string;
   name: string;
   kind: "computer" | "phone" | "web";
+  apps?: ("moss" | "code")[];
   /** This device. */
   here?: boolean;
   main?: boolean;
@@ -57,19 +79,34 @@ export interface SettingsDevice {
   keys?: { program: "moss" | "code" | "host"; words: string }[];
 }
 
+/** How agents reach other environments (`computers.mode`), as the one settings list (`settings.list`) describes it:
+ *  its title, its choices and its help come from the entry; the stored value is the choice in force. */
+export interface SettingsAttachEntry {
+  title: string;
+  help?: string;
+  value: string;
+  choices: { value: string; title: string }[];
+  /** What the caller may do with it (`yes` here; anything else draws it as said, not chosen). */
+  change: string;
+}
+
 /** One computer's level (spec §9.1: levels are per computer). */
 export interface SettingsComputerLevel {
+  screenUnavailable?: "Offline" | "No display";
   computer: string;
   /** This device. */
   here?: boolean;
   level: string;
+  /** Its level can't be changed from here now (it is off, or its MOSS is older): it is said, not offered. */
+  fixed?: true;
   /** A change asked for, its card still waiting (one drawn on another device). */
   requested?: string;
 }
 
 export interface SettingsValues {
+  phoneAlerts?: { id: string; title: string; help?: string; value: boolean }[];
   account: { name: string; main: string };
-  appearance: { theme: "light" | "dark" | "system"; textSize: "small" | "default" | "large" };
+  appearance: { theme: "light" | "dark" | "system"; textSize: "small" | "default" | "large"; appIcon: "auto" | "1" | "2" | "3" | "4" | "5" | "6" };
   language: { id: string; name: string };
   notifications: { needsYou: boolean; agentDone: boolean; routineFailed: boolean; sounds: boolean };
   plugins: SettingsPlugin[];
@@ -80,6 +117,7 @@ export interface SettingsValues {
   /** MOSS's levels, from the most careful. */
   levelOptions: { id: string; label: string }[];
   devices: SettingsDevice[];
+  botsRun?: string;
   /** The bots, for the Bots page: each opens in the bot editor. */
   bots?: { id: string; name: string }[];
 }
@@ -89,6 +127,12 @@ export interface ExtraSection {
   id: string;
   title: string;
   render: () => ReactNode;
+  /** Its icon in the list; none: the plugin mark. */
+  icon?: ReactNode;
+  /** The words of its settings, for the search box. */
+  index?: string[];
+  /** What is useful but not needed: behind the question mark beside the page's title. */
+  help?: string;
 }
 
 /** A point that takes one filler at a time (spec §5.4 "One at a time"), as `point.active.list` gives it: Settings
@@ -102,6 +146,14 @@ export interface OneAtATimeView {
 }
 
 export interface SettingsModalProps {
+  /** MOSS uses the shared window without the coding group. */
+  app?: "moss" | "code";
+  /** The settings list and its neighbours (door.ts); undefined while the host can't reach them. */
+  door?: SettingsDoor;
+  shard?: { value: ShardDesign; save: (design: ShardDesign) => Promise<void> };
+  onEditShard?: () => void;
+  /** The sealed cards this page's own changes raised (a device added, a level changed, a plugin removed), placed over the page's body: a person confirms what they started where they started it. */
+  cards?: import("react").ReactNode;
   /** A change that didn't take, said at the top of the page (the control has gone back to what is real). */
   failure?: string;
   /** The controls whose change is being saved (each takes no second press until it is done), and those whose last
@@ -118,7 +170,31 @@ export interface SettingsModalProps {
   values: SettingsValues;
   /** One door for every plain change: a dotted path into `values` (`appearance.theme`) and the new value. */
   onChange: (path: string, value: unknown) => void;
-  onOpenLanguage: () => void;
+  /** Opens the language chooser; none: no Language row. */
+  onOpenLanguage?: () => void;
+  /** Which of MOSS's own sections this app shows, in their order (an app that has no theme or plugin page leaves them out); none:
+   *  all of them, Keys and sign-ins when `keys` is given. An added section with a section's id draws that section's page. */
+  sections?: readonly SettingsSection[];
+  /** Keys and sign-ins is listed from the first paint (its page reads until the rows arrive), so the list never moves under a press. */
+  keysListed?: boolean;
+  /** Keys and sign-ins: every one a plugin asks for, connected or not, undefined while they are read. */
+  keys?: KeyRow[] | undefined;
+  /** A key pasted for a row (the field is emptied as it is sent and never drawn back), a browser sign-in started, or a key removed
+   *  or a sign-out asked (a sealed card first). Each answers a short line to show under the row, or nothing. */
+  onKeySave?: (id: string, key: string) => Promise<string | undefined>;
+  onKeySignIn?: (id: string) => Promise<string | undefined>;
+  /** Where the host keeps keys out of the page (MOSS Code: MOSS's own key dialog, `ui.secret`): an `api-key` row's
+   *  press opens that instead of a field here. */
+  onKeyDialog?: (id: string) => Promise<string | undefined>;
+  onKeyRemove?: (id: string) => Promise<string | undefined>;
+  /** Account rows this app has no setting for (MOSS keeps no name of yours and names no main computer): left out. */
+  hideRows?: readonly ("main" | "themePlugin" | "textSize" | "appIcon")[];
+  /** Watch another computer's screen, from its row on Approval level (MOSS's side panel shows it); none: no button. */
+  onWatchScreen?: (computer: string) => void;
+  /** The core's call for the Windows sandbox row (`sandbox.state`, `sandbox.setup`); none: no row. */
+  sandboxCall?: (method: string) => Promise<unknown>;
+  /** The host's way to the engine for "Use moss in the terminal" (`cli.path.get` / `cli.path.set`); absent, the row is not drawn. */
+  terminalCall?: (method: string, params: unknown) => Promise<unknown>;
   /** Opens the setup guide again (Account's "Setup guide" row); none: no row. */
   onOpenSetup?: () => void;
   /** Opens an http or https address in the person's browser (the open-source software row's link). */
@@ -144,10 +220,20 @@ export interface SettingsModalProps {
   pairing?: SettingsPairing;
   /** Which relay the links use (§8.3); undefined while it loads. */
   relay?: RelayChoice;
-  /** The relay plugins installed: listed, not offered (the links take no relay plugin yet). */
-  relayPlugins?: { id: string; name: string; why?: string }[];
+  /** How agents reach other environments (`computers.mode` from the one settings list); none: no row. */
+  attach?: SettingsAttachEntry;
+  toolType?: SettingsAttachEntry;
+  onSetToolType?: (value: string) => void;
+  /** The person's pick of how agents reach other environments, through the one settings list. */
+  onSetAttach?: (value: string) => void;
   /** The person's own choice of relay, applied at once by the engine. */
   onSetRelay?: (choice: RelayChoice) => void;
+  /** The core's call, for the Screen row (MOSS Screen's two macOS grants). Given by the entry; the row is drawn only where it is (the gallery's stand-alone page has no core to ask). */
+  screenCall?: (method: string) => Promise<unknown>;
+  /** The host's own pairing, drawn on Devices in place of this window's (MOSS: its conversation shows the same one). */
+  pairSlot?: ReactNode;
+  /** What the host adds at the end of Devices (MOSS: the screens it can watch). */
+  devicesSlot?: ReactNode;
   /** Show a code here for another device to enter. */
   onPairBegin?: () => void;
   /** Enter the code another device shows. */
@@ -171,7 +257,7 @@ export interface SettingsModalProps {
 }
 
 /** A pairing under way: the code (and the picture a phone scans) to enter on the other device and when it stops working, then the
- *  engine's own card, which draws the four words. This page never has the words: it is told the step and the other device's name. */
+ *  engine's own card, which draws the four words. The joiner displays the words while waiting. */
 export interface SettingsPairing {
   /** The short code to type on the other device, when the engine has one. */
   code?: string;
@@ -181,6 +267,9 @@ export interface SettingsPairing {
   expiresAt?: number;
   /** Another device is in: the add card is up (or on its way), and the words are on it. */
   checking?: boolean;
+  /** Only on the joining device, for comparison with the host's card. */
+  joining?: boolean;
+  words?: string[];
   /** The name the other device gave itself, once it is known. */
   peerName?: string;
   /** While the code waits: a device tried to join and was turned away, in the engine's words (never the other device's own text). */

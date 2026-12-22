@@ -475,7 +475,64 @@ describe("calls that never ended", () => {
     expect(projectRecords(records, { kind: "coding" })[0]).toMatchObject({ type: "tool_result", callId: "c", isError: true, interrupted: true });
   });
 
-  test("a turn another computer left open waits; a takeover ends it, saying where its calls may have run", async () => {
+  // An agent's reply said in pieces is open until its end; whatever ends the turn closes it with what was said, once.
+  const piece = (text: string) => ({ type: "agent_text", text, reply: "r1" });
+  const sayings = (host: DurableSessionHost, kind = "coding" as const) => projectRecords(host.history("s_code"), { kind }).filter((e) => e.type === "assistant_message").map((e) => e["text"]);
+
+  test("a stop mid-reply closes it with the text so far, and the history shows it once", async () => {
+    const { host } = hostOn();
+    const d = codeSession(host);
+    await host.sendUser("s_code", user("go"));
+    await flush();
+    d.emit(piece("bother"));
+    d.emit(piece("ing you"));
+    await host.stop("s_code");
+    const ends = driverEvents(host.history("s_code"), "agent_text_end");
+    expect(ends).toEqual([{ type: "agent_text_end", reply: "r1", text: "bothering you" }]);
+    expect(sayings(host)).toEqual(["bothering you"]);
+  });
+
+  test("a restart with pieces open in the log closes them into one message", async () => {
+    const home = tempHome();
+    const clock = new FakeClock();
+    const first = hostOn(home, clock);
+    const d = codeSession(first.host);
+    await first.host.sendUser("s_code", user("go"));
+    await flush();
+    d.emit(piece("half a "));
+    d.emit(piece("reply"));
+    const again = hostOn(home, clock);
+    codeSession(again.host);
+    expect(driverEvents(again.host.history("s_code"), "agent_text_end")).toEqual([{ type: "agent_text_end", reply: "r1", text: "half a reply" }]);
+    expect(sayings(again.host)).toEqual(["half a reply"]);
+    // A third start finds it closed and adds nothing.
+    const third = hostOn(home, clock);
+    codeSession(third.host);
+    expect(driverEvents(third.host.history("s_code"), "agent_text_end")).toHaveLength(1);
+  });
+
+  test("a takeover of another environment's session cut off mid-reply gives one message and no result for the reply", async () => {
+    const laptopHome = tempHome();
+    const clock = new FakeClock();
+    const laptop = new DurableSessionHost({ home: laptopHome, clock, computer: "Laptop" });
+    const ld = codeSession(laptop);
+    await laptop.sendUser("s_code", user("go"));
+    await flush();
+    ld.emit(piece("on the "));
+    ld.emit(piece("laptop"));
+    const studioHome = tempHome();
+    cpSync(join(laptopHome, "transcripts"), join(studioHome, "transcripts"), { recursive: true });
+    const studio = new DurableSessionHost({ home: studioHome, clock, computer: "Studio" });
+    codeSession(studio);
+    await flush();
+    studio.catchUp("s_code");
+    const records = studio.history("s_code");
+    expect(driverEvents(records, "agent_text_end")).toEqual([{ type: "agent_text_end", reply: "r1", text: "on the laptop" }]);
+    expect(driverEvents(records, "tool_result")).toEqual([]);
+    expect(sayings(studio)).toEqual(["on the laptop"]);
+  });
+
+  test("a turn another environment left open waits; a takeover ends it, saying where its calls may have run", async () => {
     // Laptop ran the bot and stopped answering mid-turn; its log reached Studio as it was (lane H's sync).
     const laptopHome = tempHome();
     const clock = new FakeClock();
@@ -562,7 +619,7 @@ describe("deliver is never the user's (review S2)", () => {
     expect(host.history("b_alpha").some((r) => r.type === "input")).toBe(false);
   });
 
-  test("an input for a bot's conversation another computer runs is forwarded there, never kept here", async () => {
+  test("an input for a bot's conversation another environment runs is forwarded there, never kept here", async () => {
     const forwarded: string[] = [];
     const host = new DurableSessionHost({
       home: tempHome(), clock: new FakeClock(), runsHere: () => false,
@@ -691,14 +748,14 @@ describe("per-session grants (R10)", () => {
 });
 
 describe("an agent's live tab reads its ACP records as a code session's (item 90)", () => {
-  test("text, tool calls and their ends project onto the inherited events; thoughts and usage stay home", async () => {
+  test("text, thoughts, tool calls and their ends project onto the inherited events; usage stays home", async () => {
     const { host } = hostOn();
     openBot(host);
     const agent = new FakeSessionDriver({ canFold: false });
     host.open({ id: "s_agent", kind: "agent", bot: "alpha", parent: "b_alpha", computer: "Studio", backend: "codex" }, agent);
     await host.deliver("s_agent", { from: "bot", bot: "alpha", session: "b_alpha", text: "fix the tests" });
     await flush();
-    agent.emit({ type: "agent_thought", text: "Looking at the failures." });
+    agent.emit({ type: "agent_thought", text: "**Reading the failures**\n\nLooking at the failures.", blockId: "th1" });
     agent.emit({ type: "agent_tool_call", id: "t1", kind: "execute", title: "bun test", status: "pending", rawInput: { command: "bun test" } });
     agent.emit({ type: "agent_tool_call_update", id: "t1", status: "in_progress" });
     agent.emit({ type: "agent_tool_call_update", id: "t1", status: "completed" });
@@ -708,13 +765,23 @@ describe("an agent's live tab reads its ACP records as a code session's (item 90
     agent.emit({ type: "agent_usage", inputTokens: 10, outputTokens: 5 });
     const events = projectRecords(host.history("s_agent"), { kind: "agent" }).filter((e) => !["user_message", "turn_started", "bot_message"].includes(e.type));
     expect(events.map((e) => [e.type, e["callId"] ?? e["text"]])).toEqual([
-      ["tool_call", "t1"], ["tool_result", "t1"], ["tool_call", "t2"], ["tool_result", "t2"], ["assistant_message", "Fixed two tests."],
+      ["thinking_block", "**Reading the failures**\n\nLooking at the failures."], ["tool_call", "t1"], ["tool_result", "t1"], ["tool_call", "t2"], ["tool_result", "t2"], ["assistant_message", "Fixed two tests."],
     ]);
-    expect(events[0]).toMatchObject({ name: "bun test", argsJson: "{\"command\":\"bun test\"}", threadId: "s_agent" });
-    expect(events[3]).toMatchObject({ output: "Refused.", isError: true });
+    // The thought is the block a runtime's reasoning is, titled by the provider's heading, on the session's own thread; its text is no message.
+    expect(events[0]).toMatchObject({ blockId: "th1", kind: "summary", title: "Reading the failures", threadId: "s_agent" });
+    expect(events.filter((e) => e.type === "assistant_message").map((e) => e["text"])).toEqual(["Fixed two tests."]);
+    expect(events[1]).toMatchObject({ name: "bun test", argsJson: "{\"command\":\"bun test\"}", threadId: "s_agent" });
+    expect(events[4]).toMatchObject({ output: "Refused.", isError: true });
     // A bot's own conversation never reads them so: its driver is the embedded runtime.
     expect(acpRecordEvent({ type: "agent_text", text: "x" })).toEqual({ type: "assistant_message", text: "x" });
     expect(projectRecords([{ type: "driver", event: { type: "agent_text", text: "x" }, seq: 0, sessionId: "b_alpha", ts: 1 }], { kind: "bot" })).toEqual([]);
+  });
+
+  test("a thought stored before blocks (no blockId) reads as a block on the wire, and one with nothing in it is left out", () => {
+    const rec = (seq: number, event: Record<string, unknown>) => ({ type: "driver", seq, sessionId: "s_agent", ts: 1, event }) as never;
+    const events = projectRecords([rec(4, { type: "agent_thought", text: "Let me read the files." }), rec(5, { type: "agent_thought", text: "" })], { kind: "agent" });
+    expect(events).toHaveLength(1);
+    expect(events[0]).toMatchObject({ type: "thinking_block", blockId: "acp-th-4", text: "Let me read the files.", threadId: "s_agent", seq: 4 });
   });
 
   test("a code session's call to a plugin's tool on its bridge reads under the tool's own name, with the output the agent told", () => {

@@ -30,6 +30,9 @@ export interface ComposerModel {
   efforts?: string[];
   /** The level the provider uses when none is chosen. */
   defaultEffort?: string;
+  /** A faster mode of another listed model (`models.list`'s `variantOf`): the base model's id and the provider's own word
+   *  for the mode. The menu lists the base model once and offers its modes as choices. */
+  variantOf?: { model: string; label: string };
 }
 
 /** The bot's model and effort, changeable at any time; the next turn uses them (spec §6.3). */
@@ -83,6 +86,27 @@ export interface ComposerLevel {
   onRequest?: (level: string) => void;
 }
 
+/** One environment in the attached list: its name and kind, and whether the session acts there now or runs here. */
+export interface ComposerAttachedComputer {
+  name: string;
+  kind?: string;
+  os?: string;
+  hasDisplay?: boolean;
+  state?: string;
+  attached?: boolean;
+  here?: boolean;
+}
+
+/** The environment a coding session is attached to now (not this computer): its name and kind for the pill, and every
+ *  environment for the read-only list a press opens. The agent attaches; the person only watches, so there is no pick. */
+export interface ComposerAttached {
+  name: string;
+  kind?: string;
+  os?: string;
+  hasDisplay?: boolean;
+  computers: ComposerAttachedComputer[];
+}
+
 /** The slash menu (the composer host's commands, the bundled composer's only). The menu opens while the line starts
  *  with `/` and a command name; a pick runs the command for its plugin alone and never sends the line to the bot. */
 export interface ComposerSlash {
@@ -122,6 +146,8 @@ export interface ComposerProps {
   options?: ComposerOption[];
   /** The approval-level pill. */
   level?: ComposerLevel;
+  /** The environment the session is attached to, when it isn't this computer: a pill in the controls row. */
+  attached?: ComposerAttached;
   /** A sealed approval card waits in the conversation: menus close and the pills wait, so nothing of
    *  the composer's competes with the card (review item 1). */
   cardPending?: boolean;
@@ -133,6 +159,9 @@ export interface ComposerProps {
   renderAction?: (id: ComposerActionId, standard: ReactNode) => ReactNode;
   /** The buttons plugins add (`composer.action` entries under keys of their own), in the spot's order, before stop and send. */
   added?: ReactNode;
+  /** The microphone button (a voice plugin's `composer.action` entry, handed here by the entry): it stands where Send
+   *  stands while there is nothing to send, and Send takes the place back once there is — the swap MOSS's composer makes. */
+  mic?: ReactNode;
   /** The slash menu of plugin commands; without it a `/` is just text. */
   slash?: ComposerSlash;
   /** Open a menu at first (the gallery's still frame of it). */

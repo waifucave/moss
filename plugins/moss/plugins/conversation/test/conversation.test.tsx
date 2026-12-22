@@ -5,6 +5,7 @@ import type { ReactNode } from "react";
 import { ConversationView, workingText, type ConversationViewProps } from "../client/ConversationView";
 import { thinkingLabel } from "../client/messages/ThinkingRow";
 import { MAX_OUTPUT_LINES, outputPreview } from "../client/messages/ToolRun";
+import { project } from "../client/project";
 import { buildTimeline } from "../client/timeline";
 import type { ConversationItem } from "../client/types";
 import {
@@ -23,6 +24,8 @@ import {
   NOTES,
   NOW,
   OTHER_CARDS,
+  AGENT_CARD,
+  AGENT_EDIT,
   QUESTION_FREE,
   QUESTION_MULTI,
   QUESTION_SINGLE,
@@ -36,6 +39,7 @@ import {
   question,
   thinking,
   tool,
+  longConversation,
   user,
 } from "../gallery/fixtures";
 import { mockRuntime } from "../gallery/mock-runtime";
@@ -128,6 +132,28 @@ describe("the view", () => {
     expect(screen.getByRole("status").textContent).toContain("Alpha is working");
   });
 
+  test("a script expands to its actions, including their results, and missing parents leave a visible row", () => {
+    const child = { type: "tool_call", callId: "read", name: "Read", parentCallId: "script", ts: NOW };
+    const result = { type: "tool_result", callId: "read", output: "file contents", ts: NOW };
+    expect(project([child, result]).items).toHaveLength(1);
+    const { items } = project([{ type: "tool_call", name: "Script", callId: "script", ts: NOW }, child, result]);
+    expect(items).toHaveLength(1);
+    const { container } = renderView({ items });
+    expect(container.querySelector(".cl-conv-tools__sentence")?.textContent).toBe("Script · Read a file");
+    expect(container.querySelector(".cl-conv-call")).toBeNull();
+    fireEvent.click(container.querySelector(".cl-conv-tools__summary")!);
+    expect(container.querySelector(".cl-conv-call .cl-conv-call")?.getAttribute("data-status")).toBe("succeeded");
+    expect(container.querySelector(".cl-conv-call__children .cl-conv-call__name")?.textContent).toBe("Read a file");
+    expect(container.querySelector(".cl-conv-call .cl-conv-call .cl-conv-result__range")?.textContent).toBe("Line 1");
+  });
+
+  test("a pinned card leaves one waiting announcement without a second visible working row", async () => {
+    const { container } = await renderSettled({ items: APPROVAL_PENDING, waitingStatus: true, turn: { running: true, phase: "waiting" } });
+    expect(container.querySelector(".cl-conv__stack")).toBeTruthy();
+    expect(container.querySelector(".cl-conv-working")).toBeNull();
+    expect(container.querySelector(".cl-conv__announce")?.textContent).toBe("Alpha is waiting for you");
+  });
+
   test("Show earlier calls the host", () => {
     const onLoadEarlier = mock(() => undefined);
     renderView({ items: [user(at(0, 1, 0), "x")], hasEarlier: true, onLoadEarlier });
@@ -135,7 +161,7 @@ describe("the view", () => {
     expect(onLoadEarlier).toHaveBeenCalledTimes(1);
   });
 
-  test("a reader who scrolled up keeps their place and gets Jump to latest; a follower is kept at the bottom", () => {
+  test("a reader who scrolled up keeps their place with no jump button; a follower is kept at the bottom", () => {
     const items = [user(at(0, 1, 0), "one")];
     const { container, rerenderWith } = renderView({ items });
     const viewport = container.querySelector(".cl-conv__viewport") as HTMLElement;
@@ -147,49 +173,24 @@ describe("the view", () => {
     // Following: new output scrolls to the bottom.
     rerenderWith({ items: [...items, bot(at(0, 1, 1), "two")] });
     expect(scrollTop).toBe(1600);
-    expect(screen.queryByRole("button", { name: "Jump to latest" })).toBeNull();
 
-    // The reader scrolls up: new output leaves them there and offers the pill.
+    // The reader scrolls up: new output leaves them there. No jump-to-latest button (the owner, 2026-12-20: "remove the scrolling indicator").
     scrollTop = 200;
     fireEvent.scroll(viewport);
     rerenderWith({ items: [...items, bot(at(0, 1, 1), "two"), bot(at(0, 1, 2), "three")] });
     expect(scrollTop).toBe(200);
-    const jump = screen.getByRole("button", { name: "Jump to latest" });
-    // The pill sits below the scrolling area, never over the conversation.
-    expect(jump.closest(".cl-conv__footer")).toBeTruthy();
-    expect(jump.closest(".cl-conv__viewport")).toBeNull();
-
-    fireEvent.click(jump);
-    expect(scrollTop).toBe(1600);
     expect(screen.queryByRole("button", { name: "Jump to latest" })).toBeNull();
-  });
-
-  test("starting at the top shows the pill when there is more below", () => {
-    const { container } = render(<div />);
-    const original = Object.getOwnPropertyDescriptor(HTMLElement.prototype, "scrollHeight");
-    Object.defineProperty(HTMLElement.prototype, "scrollHeight", { configurable: true, get: () => 3000 });
-    try {
-      renderView({ items: [user(at(0, 1, 0), "one")], initialFollow: false });
-      expect(screen.getByRole("button", { name: "Jump to latest" })).toBeTruthy();
-    } finally {
-      if (original) Object.defineProperty(HTMLElement.prototype, "scrollHeight", original);
-      else delete (HTMLElement.prototype as { scrollHeight?: number }).scrollHeight;
-    }
-    expect(container).toBeTruthy();
   });
 });
 
 describe("user and bot messages", () => {
-  test("attachments draw as thumbnails and chips; the meta says another device or a late arrival", () => {
+  test("attachments draw as thumbnails and chips; the meta says a late arrival, never the device a message came from", () => {
     const { container } = renderView({ items: [...ATTACHMENTS, ...DEVICES] });
     expect(container.querySelectorAll(".cl-conv-user__thumb").length).toBe(2);
     const chips = [...container.querySelectorAll(".cl-conv-user__bubble .cl-conv-user__chip")].map((c) => c.textContent);
     expect(chips).toEqual(["island-a.png", "island-b.png", "notes.md"]);
-    expect(screen.getByText("from iPhone")).toBeTruthy();
-    expect(screen.getByText("from clover.waifucave.com")).toBeTruthy();
     expect(screen.getByText("arrived late")).toBeTruthy();
-    // A message from this device does not repeat where it came from.
-    expect(screen.queryByText(`from ${DEVICE.name}`)).toBeNull();
+    expect([...container.querySelectorAll(".cl-conv-user__meta")].filter((m) => /from /.test(m.textContent ?? ""))).toEqual([]);
   });
 
   test("Markdown shows raw HTML as text, drops unsafe links and hands links to the host", () => {
@@ -392,10 +393,48 @@ describe("user and bot messages", () => {
     expect(container.querySelectorAll(".cl-conv__unit > .cl-conv__extra").length).toBe(1);
   });
 
-  test("a run's card parts (hidden in the stock look): the kind's icon, one call's hint and its lines", () => {
+  test("an active run follows its tool set, then stops the animation without losing its result", () => {
+    const { container, rerenderWith } = renderView({ items: [
+      tool(at(0, 1, 0), { name: "Read" }),
+      tool(at(0, 1, 1), { name: "mcp__moss__Browser", status: "running" }),
+    ] });
+    const summary = () => container.querySelector(".cl-conv-tools__summary")!;
+    expect(summary().querySelector('[data-tool-motion="computer-use"]')).not.toBeNull();
+    expect(summary().querySelector('[role="img"]')?.getAttribute("aria-label")).toBeTruthy();
+    rerenderWith({ items: [tool(at(0, 1, 2), { name: "Edit", status: "running" })] });
+    expect(summary().querySelector('[data-tool-motion="terminal"]')).not.toBeNull();
+    for (const status of ["waiting", "failed", "interrupted", "succeeded"] as const) {
+      rerenderWith({ items: [tool(at(0, 1, 2), { name: "Edit", status })] });
+      expect(summary().querySelector("[data-tool-motion]")).toBeNull();
+      expect(summary().querySelector('[data-moss-icon="terminal"]')).not.toBeNull();
+      expect(summary().querySelector(".cl-conv-status")?.getAttribute("data-status")).toBe(status);
+    }
+    rerenderWith({ items: [tool(at(0, 1, 3), { name: "attach_environment", status: "running" })] });
+    expect(summary().querySelector('[data-moss-icon="attach"]')).not.toBeNull();
+  });
+
+  test("a lookup followed by a single tool family keeps that family's icon in the summary", () => {
+    const calls = (...names: string[]) => names.map((name, i) => tool(at(0, 1, i), { name, status: "succeeded" }));
+    const { container, rerenderWith } = renderView({ items: calls("Glossary", "mcp__scene-scene__scene_add") });
+    const summary = () => container.querySelector(".cl-conv-tools__summary")!;
+    const icon = () => summary().querySelector(".cl-conv-tools__icon")?.getAttribute("data-icon");
+    expect(icon()).toBe("cube");
+    fireEvent.click(summary());
+    expect([...container.querySelectorAll(".cl-conv-call__icon")].map(e => e.getAttribute("data-icon")))
+      .toEqual(["glossary", "cube"]);
+    rerenderWith({ items: calls("ToolSearch", "Browser") });
+    expect(icon()).toBe("computer-use");
+    expect(summary().querySelector("[data-tool-motion]")).toBeNull();
+    rerenderWith({ items: calls("Glossary") });
+    expect(icon()).toBe("glossary");
+    rerenderWith({ items: calls("Glossary", "Read", "Browser") });
+    expect(icon()).toBe("tools");
+  });
+
+  test("a run's tool set, one call's hint and its lines", () => {
     const { container } = renderView({ items: [tool(at(0, 1, 0), { name: "Read", detail: "notes/kyoto.md", output: "a\nb\nc\n" })] });
     const summary = container.querySelector(".cl-conv-tools__summary")!;
-    expect(summary.querySelector(".cl-conv-tools__icon")?.getAttribute("data-icon")).toBe("file");
+    expect(summary.querySelector(".cl-conv-tools__icon")?.getAttribute("data-icon")).toBe("terminal");
     expect(summary.querySelector(".cl-conv-tools__icon")?.getAttribute("aria-hidden")).toBe("true");
     expect(summary.querySelector(".cl-conv-tools__detail")?.textContent).toBe("notes/kyoto.md");
     expect(summary.querySelector(".cl-conv-tools__meta")?.textContent).toBe("3 lines");
@@ -410,6 +449,16 @@ describe("user and bot messages", () => {
     // One that failed says so in the card, beside its mark.
     const failed = renderView({ items: [tool(at(0, 1, 0), { name: "Read", detail: "x.md", status: "failed", output: "no such file" })] });
     expect(failed.container.querySelector(".cl-conv-tools__meta")?.textContent).toBe("Failed");
+  });
+
+  test("a bot's own stage calls use individual icons in a mixed row", () => {
+    const { container } = renderView({ items: [
+      tool(at(0, 1, 0), { name: "mcp__alpha-stage__set_scene" }),
+      tool(at(0, 1, 1), { name: "mcp__alpha-stage__set_mood" }),
+    ] });
+    const marks = [...container.querySelectorAll(".cl-conv-chip [data-moss-icon]")];
+    expect(marks.map(mark => mark.getAttribute("data-moss-icon"))).toEqual(["image", "palette"]);
+    expect(marks.every(mark => mark.getAttribute("aria-hidden") === "true")).toBe(true);
   });
 
   test("an interrupted answer says so", () => {
@@ -447,10 +496,25 @@ describe("thinking", () => {
     expect(live.disabled).toBe(true);
     expect(live.closest(".cl-conv-thinking")?.getAttribute("data-running")).toBe("true");
   });
+
+  test("the thinking and working line draws the person's animated shard", () => {
+    const { container, rerenderWith } = renderView({
+      session: "s_code_42",
+      items: [user(at(0, 1, 0), "Check the build")],
+      turn: { running: true, phase: "thinking" },
+    });
+    expect(container.querySelector('.cl-conv-working [data-shard="session-5"][data-mood="thinking"]')).not.toBeNull();
+    rerenderWith({
+      session: "s_code_42",
+      items: [user(at(0, 1, 0), "Check the build")],
+      turn: { running: true, phase: "working" },
+    });
+    expect(container.querySelector('.cl-conv-working [data-shard="session-5"][data-mood="working"]')).not.toBeNull();
+  });
 });
 
 describe("tool runs", () => {
-  test("a run reads as one sentence with its computer, and opens to each call", () => {
+  test("a run reads as one sentence with its environment, and opens to each call", () => {
     renderView({ items: TOOLS.slice(0, 6) });
     const summary = screen.getByRole("button", { name: /Ran 3 commands and read 2 files/ });
     expect(summary.textContent).toContain("on Studio");
@@ -541,6 +605,30 @@ describe("approvals", () => {
     expect(screen.queryByText(/Denied in/)).toBeNull();
     // The call it holds says it is waiting, not that it ran.
     expect(screen.getByText("Waiting to run a command")).toBeTruthy();
+  });
+
+  test("a coding agent's card reads as a tool card: title, line, preview, the always line, and the rest behind one control", async () => {
+    const { container } = await renderSettled({ items: AGENT_EDIT });
+    const card = sealedCardIn(container, AGENT_CARD)!;
+    expect(card).toBeTruthy();
+    // The same fields a bot's tool card places: the line and the preview, never the agent's rows or files until asked for.
+    expect(framesOf(card, "field")).toEqual(["title", "summary", "preview", "computer", "risk", "reason", "always", "expires"]);
+    expect(framesOf(card, "button")).toEqual(["deny", "allow_always", "allow_once"]);
+    expect(card.querySelector('[data-slot="source"]')).toBeNull();
+    expect(card.querySelector('[data-slot="paths"]')).toBeNull();
+    const toggle = screen.getByRole("button", { name: "Show everything this approves" });
+    expect(toggle.getAttribute("aria-expanded")).toBe("false");
+    await act(async () => { fireEvent.click(toggle); await settle(6); });
+    const opened = sealedCardIn(container, AGENT_CARD)!;
+    expect(framesOf(opened, "field")).toEqual(["title", "summary", "preview", "source", "what", "paths", "command", "computer", "risk", "reason", "always", "expires"]);
+    // Never the call's raw input, open or shut.
+    expect(opened.querySelector('[data-slot="detail"]')).toBeNull();
+    expect(screen.getByRole("button", { name: "Show less" }).getAttribute("aria-expanded")).toBe("true");
+  });
+
+  test("a plugin's confirm and a sign-in link have no such control", async () => {
+    const { container } = await renderSettled({ items: OTHER_CARDS });
+    expect(container.querySelector(".cl-conv-approval__show-all")).toBeNull();
   });
 
   test("with no options known, it places the card's first deny and first approve", async () => {
@@ -652,14 +740,14 @@ describe("questions", () => {
     renderView({ items: [QUESTION_MULTI], onAnswerQuestion });
     expect(screen.getByText("Computers")).toBeTruthy();
     fireEvent.click(screen.getByLabelText("Studio"));
-    fireEvent.click(screen.getByLabelText(/Cloud computer/));
+    fireEvent.click(screen.getByLabelText(/Cloud environment/));
     const [first, second] = screen.getAllByRole("textbox") as HTMLInputElement[];
     fireEvent.change(first!, { target: { value: "the old NAS" } });
     fireEvent.click(screen.getByLabelText("2:00"));
     fireEvent.change(second!, { target: { value: "3:30" } });
     fireEvent.click(screen.getByRole("button", { name: "Send answer" }));
     expect(onAnswerQuestion).toHaveBeenCalledWith(QUESTION_MULTI.callId, {
-      answers: { "Which computers should run the nightly backup?": "Studio, Cloud computer, the old NAS", "When should it run?": "3:30" },
+      answers: { "Which environments should run the nightly backup?": "Studio, Cloud environment, the old NAS", "When should it run?": "3:30" },
     });
   });
 
@@ -706,6 +794,19 @@ describe("events and notes", () => {
     expect(onOpenAgent).toHaveBeenCalledWith("agent-island");
     fireEvent.click(screen.getAllByRole("button", { name: "Open transcript" })[0]!);
     expect(onOpenFile).toHaveBeenCalledWith("bots/alpha/agents/agent-island.jsonl");
+  });
+
+  test("a bot reply that writes up a routine carries the quiet way to open its run, with no other text", () => {
+    const onOpenThread = mock((_id: string) => undefined);
+    renderView({
+      items: [
+        { id: "b1", kind: "bot", at: 1, text: "Rain at 3 today.", threadId: "side-9" },
+      ],
+      onOpenThread,
+    });
+    expect(screen.getByText("Rain at 3 today.")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Open run" }));
+    expect(onOpenThread).toHaveBeenCalledWith("side-9");
   });
 
   test("a long report starts folded", () => {
@@ -945,6 +1046,20 @@ describe("the window's title bar over the view (spec §5.5: a covered card count
     expect(container.querySelector('.cl-conv__unit[data-unit="approval"]')?.hasAttribute("data-pending")).toBe(false);
   });
 
+  test("waiting cards are one stack, in order and drawn once; the oldest keeps its words when the room is short, and the transcript holds none of them", async () => {
+    const second = approval(at(0, 16, 4), { cardId: "card-second" });
+    const third = approval(at(0, 16, 5), { cardId: "card-third" });
+    const { container } = await renderSettled({ items: [...APPROVAL_PENDING, second, third] });
+    const stack = container.querySelector<HTMLElement>(".cl-conv__stack")!;
+    expect(stack.getAttribute("data-count")).toBe("3");
+    const units = [...stack.querySelectorAll<HTMLElement>(":scope > .cl-conv__unit")];
+    expect(units.map((u) => u.hasAttribute("data-keeps"))).toEqual([true, false, false]);
+    expect(units.every((u) => u.hasAttribute("data-pending"))).toBe(true);
+    expect(units.every((u) => u.querySelector(".cl-conv-approval__buttons > [data-open-card]:first-child") !== null)).toBe(true);
+    // Never drawn twice: no waiting card in the transcript's column.
+    expect(container.querySelectorAll(".cl-conv__column .cl-conv__unit[data-pending]")).toHaveLength(0);
+  });
+
   test("a card that starts waiting is brought into view, to the nearest edge below the bar", async () => {
     const calls: { el: Element; arg: unknown }[] = [];
     const original = HTMLElement.prototype.scrollIntoView;
@@ -1030,4 +1145,75 @@ describe("the window's title bar over the view (spec §5.5: a covered card count
       globalThis.cancelAnimationFrame = originalCancel;
     }
   });
+});
+
+describe("reply files", () => {
+  const FILES: ConversationItem[] = [
+    bot(at(0, 14, 0), "here you go", {
+      seq: 41,
+      files: [
+        { n: 1, name: "cat.png", kind: "picture", state: "ok", previewUrl: "data:image/jpeg;base64,QUJD", path: "home/Studio/cat.png", seq: 41 },
+        { n: 2, name: "report.pdf", kind: "file", state: "ok", path: "home/Studio/report.pdf", seq: 41 },
+      ],
+    }),
+    { kind: "files", id: "f42", at: at(0, 14, 1), seq: 42, caption: "the build", files: [{ n: 1, name: "app.dmg", kind: "file", state: "ok", path: "home/Studio/app.dmg", seq: 42 }] },
+  ];
+
+  test("a picture draws inline and a file as a chip; a click opens by entry", async () => {
+    const onReplyFile = mock(async (_seq: number, _n: number, _action: string) => ({ exists: true }));
+    const r = await renderSettled({ items: FILES, onReplyFile });
+    const img = r.container.querySelector("img.cl-conv-reply__img") as HTMLImageElement | null;
+    expect(img?.getAttribute("src")).toBe("data:image/jpeg;base64,QUJD");
+    expect(img?.getAttribute("alt")).toBe("cat.png");
+    fireEvent.click(within(r.container).getByText("report.pdf").closest("button")!);
+    expect(onReplyFile).toHaveBeenCalledWith(41, 2, "open");
+    fireEvent.click(within(r.container).getByText("app.dmg").closest("button")!);
+    expect(onReplyFile).toHaveBeenCalledWith(42, 1, "open");
+    expect(within(r.container).getByText("the build")).toBeTruthy();
+  });
+
+  test("a file the host says is gone shows its name greyed with not found", async () => {
+    const onReplyFile = mock(async (_seq: number, n: number, action: string) => (action === "stat" && n === 2 ? { exists: false } : { exists: true }));
+    const r = await renderSettled({ items: FILES, onReplyFile });
+    await act(() => settle(2));
+    const chip = within(r.container).getByText("report.pdf").closest("button") as HTMLButtonElement;
+    expect(chip.dataset.gone).toBe("");
+    expect(chip.textContent).toContain("not found");
+    expect((chip as HTMLButtonElement).disabled).toBe(true);
+  });
+});
+
+test("turns follow the log, preview without moving, jump by row and leave pending cards clear", () => {
+  const props = { items: longConversation(4), session: "turn-test", navigateTurns: true };
+  const { container, rerenderWith } = renderView(props);
+  const log = screen.getByRole("log");
+  expect(container.querySelector(".cl-turns")).toBeNull();
+  Object.defineProperties(log, {
+    scrollHeight: { configurable: true, value: 1600 },
+    clientHeight: { configurable: true, value: 400 },
+    clientWidth: { configurable: true, value: 800 },
+  });
+  const rows = [...log.querySelectorAll<HTMLElement>('[data-unit="user"]')];
+  rows.forEach((row, i) => { row.getBoundingClientRect = () => ({ top: i * 400 - log.scrollTop } as DOMRect); });
+  log.scrollTop = 410;
+  fireEvent.scroll(log);
+  const ticks = [...container.querySelectorAll<HTMLButtonElement>(".cl-turns__tick")];
+  expect(ticks.length).toBe(4);
+  expect(ticks[1]!.getAttribute("aria-current")).toBe("location");
+  fireEvent.mouseEnter(ticks[0]!);
+  expect(container.querySelector(".cl-turns__answer")?.textContent).toContain("Step 1 is done");
+  expect(log.scrollTop).toBe(410);
+  fireEvent.click(screen.getByRole("button", { name: "Bookmark turn" }));
+  expect(ticks[0]!.getAttribute("aria-label")).toContain("bookmarked");
+  rows[0]!.scrollIntoView = mock(() => {});
+  fireEvent.click(ticks[0]!);
+  expect(rows[0]!.scrollIntoView).toHaveBeenCalledTimes(1);
+  act(() => ticks[0]!.focus());
+  ticks[3]!.scrollIntoView = mock(() => {});
+  fireEvent.keyDown(ticks[0]!, { key: "End" });
+  expect(document.activeElement).toBe(ticks[3]!);
+  fireEvent.keyDown(ticks[3]!, { key: "Escape" });
+  expect(container.querySelector(".cl-turns__preview")).toBeNull();
+  rerenderWith({ ...props, items: [...props.items, ...APPROVAL_PENDING] });
+  expect(container.querySelector(".cl-turns")).toBeNull();
 });

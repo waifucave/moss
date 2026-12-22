@@ -18,6 +18,15 @@ import { classifyChange, codeFieldsFrom, fillsAdded, okSnapshot, updateAddsTrigg
 import type { Leftovers } from "./leftovers";
 
 /** The code fields of the catalog's points; a point the catalog doesn't declare counts as code whole. */
+
+/** The engine stopped while its registry was being opened: the open gave up between two of its pieces. */
+export class RegistryOpenStopped extends Error {
+  constructor() {
+    super("the engine stopped while its plugin registry was being opened");
+    this.name = "RegistryOpenStopped";
+  }
+}
+
 export const catalogCodeFields: CodeFieldsOf = (point) => codeFieldsFrom(catalogPointDecl(point));
 
 /** The code fields of a point the tree itself declares (its host's `declares`, or an entry's, in the plugin or a child),
@@ -49,7 +58,7 @@ export function ownPointsFirst(tree: TreeReport, fallback: CodeFieldsOf): CodeFi
     return decl !== undefined ? codeFieldsFrom(decl) : undefined;
   };
 }
-import type { RegistryCore, RegistryInput } from "./core";
+import { thisPlatform, type RegistryCore, type RegistryInput } from "./core";
 import type { OkText } from "./ok-cards";
 import { wrapperNetworkOpen } from "./wrap";
 import { FingerprintCache, fingerprint } from "./fingerprint";
@@ -111,6 +120,7 @@ export function askedByPluginText(asker: string, name: string): string {
 import { TreeProblem, folderReader, treeEntries } from "./tree";
 import { manifestPathIn } from "../old-names";
 import { folderLoaderReach, loaderOutsideIssues } from "./loader-config";
+import { blocking, during } from "../loop-watch";
 import { homesOf, outsideHomeIssues } from "./outside-homes";
 
 /** How long a folder must be unchanged before it is read (§5.1). */
@@ -174,17 +184,17 @@ export async function readPluginFolder(
   }
   let entries;
   try {
-    entries = treeEntries(folder, { allowHardLinks: opts.dev === true });
+    entries = blocking(`registry: hash ${name}`, () => treeEntries(folder, { allowHardLinks: opts.dev === true }));
   } catch (e) {
     const reason = e instanceof TreeProblem ? e.message : `the folder can't be read: ${(e as Error).message}`;
     return { id: name, parses, inputs: [{ ...base, id: name, manifest: placeholder(), invalid: reason, treeHash: `sha256:invalid:${name}` }] };
   }
-  const hash = await treeHash(entries);
-  const tree: TreeReport = await validateTree(folderReader(folder), { folderName: name, bundled: opts.bundled ?? false, apiVersion: opts.apiVersion ?? PLUGIN_API_VERSION });
+  const hash = await during(`registry: tree digest ${name}`, () => treeHash(entries));
+  const tree: TreeReport = await during(`registry: validate ${name}`, () => validateTree(folderReader(folder), { folderName: name, bundled: opts.bundled ?? false, apiVersion: opts.apiVersion ?? PLUGIN_API_VERSION }));
   const id = tree.top.id ?? name;
   // Loader configs: what their `extends`, `paths` and package maps reach is code; reaching outside the tree makes the
   // whole plugin invalid (#234's review, F2): a plugin never pulls code or config in from elsewhere.
-  const loader = folderLoaderReach(folder, entries.map((e) => e.path));
+  const loader = blocking(`registry: loader reach ${id}`, () => folderLoaderReach(folder, entries.map((e) => e.path)));
   // Every plugin but a bundled one, which ships with the app and extends the repository's shared tsconfig: a development
   // folder's code runs in plugin processes too (#234's check 5, K3).
   const judged = opts.bundled !== true;
@@ -212,7 +222,7 @@ export async function readPluginFolder(
   // The `fills` lines are what the points it fills give it, in their declarers' words: one it didn't show at its OK asks
   // again, on an edit, an update, or the declarer's change of its words (`classifyChange`).
   const fills = treeOk ? fillsOkLines([tree.top, ...tree.children.map((c) => c.report)], opts.fillsOf) : [];
-  const snapshot = treeOk ? { ...okSnapshot(hash, entries, tree, ownPointsFirst(tree, opts.codeFieldsOf ?? catalogCodeFields), loader.inside), okLines: treeOkLines(folder, tree, opts.fillsOf), fills } : undefined;
+  const snapshot = treeOk ? { ...blocking(`registry: OK snapshot ${id}`, () => okSnapshot(hash, entries, tree, ownPointsFirst(tree, opts.codeFieldsOf ?? catalogCodeFields), loader.inside)), okLines: treeOkLines(folder, tree, opts.fillsOf), fills } : undefined;
   return { id, inputs, ...(snapshot ? { snapshot } : {}), parses, tree };
 }
 
@@ -253,7 +263,7 @@ export function fillsFrom(registry: Pick<RegistryCore, "points" | "get">, point:
 export function treeOkLines(folder: string, tree: TreeReport, fillsOf?: FillsOf): string[] {
   const all = [tree.top, ...tree.children.map((c) => c.report)];
   return [
-    ...describeOk(tree.top, { restylesCards: tree.restylesCards, treeCapabilities: all.flatMap((m) => m.capabilities) }),
+    ...describeOk(tree.top, { restylesCards: tree.restylesCards, treeCapabilities: all.flatMap((m) => m.capabilities), platform: thisPlatform() }),
     ...fillsOkLines(all, fillsOf),
     ...hookOkLines(all),
     ...backgroundOkLines(all),
@@ -356,21 +366,29 @@ export class PluginFolders {
     if (snap?.okHash === treeHash) this.#o.store.saveOk(top, snap);
   }
 
-  /** Reads every folder once: the bundled plugins, the plugins folder, and the development folders that are on. */
-  async scan(): Promise<void> {
+  /** Reads every folder once: the bundled plugins, the plugins folder, and the development folders that are on. With
+   *  `stopping`, an engine that stops meanwhile ends the scan after the folder being read, before anything is recorded. */
+  async scan(stopping?: () => boolean): Promise<void> {
+    const stopped = (): void => { if (stopping?.() === true) throw new RegistryOpenStopped(); };
+    stopped();
     mkdirSync(this.#o.pluginsDir, { recursive: true });
     const reads: ReadFolder[] = [];
-    for (const s of this.#sources()) {
+    for (const s of blocking("registry: scan: the sources", () => this.#sources())) {
       const r = await this.#read(s);
+      stopped();
       if (r) reads.push(r);
     }
     const seen = new Set(reads.map((r) => r.id));
-    const removed = this.#o.core.list().filter((p) => p.parent === undefined && !seen.has(p.id)).map((p) => p.id);
-    for (const id of removed) this.#wentAway(id);
+    const removed = blocking("registry: scan: the plugins gone", () => {
+      const gone = this.#o.core.list().filter((p) => p.parent === undefined && !seen.has(p.id)).map((p) => p.id);
+      for (const id of gone) this.#wentAway(id);
+      return gone;
+    });
     for (const r of reads) if (r.snapshot) this.#current.set(r.id, r.snapshot);
-    this.#o.core.putAll(reads.flatMap((r) => r.inputs), removed);
-    this.#armExpiry();
-    await this.#fillsMoved();
+    blocking("registry: put the plugins", () => this.#o.core.putAll(reads.flatMap((r) => r.inputs), removed));
+    blocking("registry: scan: the expiry", () => this.#armExpiry());
+    stopped();
+    await during("registry: scan: the fillers read again", () => this.#fillsMoved());
   }
 
   /** The `fills` lines points declare, by point, as last seen (`#fillsMoved`). */
@@ -536,7 +554,7 @@ export class PluginFolders {
    *  (`workshopAdds`), or undefined when it would apply without a card. No OK kept: everything asks. */
   async workshopTrigger(id: string, folder: string, provenance: PluginProvenance): Promise<string | undefined> {
     const ok = this.#o.store.loadOk(id);
-    if (ok === undefined) return "it has no OK on this computer yet";
+    if (ok === undefined) return "it has no OK on this environment yet";
     const r = await readPluginFolder(folder, {
       source: "local", bundled: false, provenance,
       homes: homesOf(this.#o.pluginsDir),
@@ -563,7 +581,7 @@ export class PluginFolders {
    *  No OK kept: everything asks. The staged folder is read as the registry reads its own. */
   async updateTrigger(id: string, folder: string, provenance: PluginProvenance): Promise<string | undefined> {
     const ok = this.#o.store.loadOk(id);
-    if (ok === undefined) return "it has no OK on this computer";
+    if (ok === undefined) return "it has no OK on this environment";
     const r = await readPluginFolder(folder, {
       source: provenance.npm !== undefined ? "npm" : "index", bundled: false, provenance,
       homes: homesOf(this.#o.pluginsDir),
@@ -621,7 +639,7 @@ export class PluginFolders {
     if (r.snapshot) this.#current.set(r.id, r.snapshot);
     const removed = was !== undefined && was !== r.id ? [was] : [];
     for (const id of removed) this.#wentAway(id);
-    this.#o.core.putAll(r.inputs, [...removed, ...this.#staleChildren(r)]);
+    blocking("registry: put the plugins", () => this.#o.core.putAll(r.inputs, [...removed, ...this.#staleChildren(r)]));
     // A point's `fills` line it declares may have changed: its fillers are read again (not awaited: they may be many).
     void this.#fillsMoved().catch((err: unknown) => this.#o.log?.(`plugins: reading the fillers of ${r.id}'s points again failed: ${(err as Error)?.message ?? String(err)}`));
     // The workshop rule (§5.6, the controller's ruling): a bot's in-place change that asks for more stops the plugin and
@@ -655,7 +673,7 @@ export class PluginFolders {
       title,
       lines: [
         ...describeOk(r.tree.top, {
-          os, restylesCards: r.tree.restylesCards, restylesWindow: r.tree.restylesWindow, hostNetworkHeld,
+          os, restylesCards: r.tree.restylesCards, restylesWindow: r.tree.restylesWindow, hostNetworkHeld, platform: thisPlatform(),
           ...(sandboxed !== undefined ? { sandboxed } : {}),
           // The fence reads the same fact (`wrapperOpensNetwork`): the record's grant, and no `network:` host in the tree.
           ...(wrapperNetworkOpen(r.provenance.wrapped, [r.tree.top, ...r.tree.children.map((c) => c.report)].flatMap((m) => m.capabilities)) ? { networkOpen: true } : {}),
@@ -797,7 +815,11 @@ export class PluginFolders {
   }
 
   /** Reads a source, unless another one already holds its id (a development folder replaces an installed plugin). */
-  async #read(s: Source): Promise<ReadFolder | undefined> {
+  #read(s: Source): Promise<ReadFolder | undefined> {
+    return during(`registry: read ${basename(s.folder)}`, () => this.#readFolder(s));
+  }
+
+  async #readFolder(s: Source): Promise<ReadFolder | undefined> {
     const id = basename(s.folder);
     const holder = this.#byFolder.get(id);
     if (holder !== undefined && holder !== resolve(s.folder) && this.#isDevFolder(holder) && !s.dev) return undefined;

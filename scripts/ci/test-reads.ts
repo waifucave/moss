@@ -13,7 +13,7 @@ import { join } from "node:path";
 export const ROOT = join(import.meta.dir, "..", "..");
 
 /** Tests the always-on `names` job runs (ci.yml): they run for every change, so what they read needs no mapping. */
-export const ALWAYS_ON: readonly RegExp[] = [/^packages\/core\/test\/rename\//, /^scripts\/rename\//, /^scripts\/layout\.test\.ts$/, /^scripts\/workspaces\.test\.ts$/, /^scripts\/ci-changes\.test\.ts$/];
+export const ALWAYS_ON: readonly RegExp[] = [/^packages\/core\/test\/rename\//, /^scripts\/rename\//, /^scripts\/layout\.test\.ts$/, /^scripts\/workspaces\.test\.ts$/, /^scripts\/hook-timeouts\.test\.ts$/, /^scripts\/ci-changes\.test\.ts$/];
 
 /** Tests that name repo paths as DATA (the inputs of the path map, fixtures of a CI helper), not files they read: no read to map. */
 export const PATHS_AS_DATA: readonly string[] = ["scripts/ci/acceptance-scope.test.ts", "scripts/ci/plan.test.ts", "scripts/ci/lane.test.ts", "scripts/ci/test-reads.test.ts", "scripts/ci/queue-map.test.ts"];

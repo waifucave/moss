@@ -1,7 +1,7 @@
 # Where each picture comes from
 
 Every picture is of the real MOSS app, rendered from source with sample data only (sample bots called Juniper, Kite,
-Maple and so on; the computer "Studio"; the site example-air.test). None comes from anyone's own home. The build
+Maple and so on; the environment "Studio"; the site example-air.test). None comes from anyone's own home. The build
 leaves this file out of the site.
 
 | File | From | Rendered |

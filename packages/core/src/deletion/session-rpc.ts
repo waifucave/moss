@@ -13,6 +13,8 @@ export interface SessionDeletionMethodsDeps {
   host: {
     get(id: string): SessionView | undefined;
     remove(id: string): Promise<{ id: string; bot?: string; kind: string }[]>;
+    /** The person's session icons: a deleted session's icon record is cleared, so the other computers drop it too. */
+    icons?: { set(id: string, icon: undefined): boolean };
   };
   bots?: {
     mainSession(bot: string): string;
@@ -31,7 +33,7 @@ export interface SessionDeletionMethodsDeps {
 }
 
 /** What this deletion means across the person's computers, in the card's words. */
-export const ONLY_HERE = "Your other computers keep their copies until you delete it there too. This computer never takes them back.";
+export const ONLY_HERE = "Your other environments keep their copies until you delete it there too. This environment never takes them back.";
 
 const isMain = (deps: SessionDeletionMethodsDeps, v: SessionView): boolean => {
   if (v.kind !== "bot" || v.bot === undefined || !deps.bots) return false;
@@ -65,7 +67,14 @@ export async function deleteSession(deps: SessionDeletionMethodsDeps, id: string
   tombstoneSessions(deps.home, removed.map((s) => s.id).filter((s) => s !== id), at);
   journalSessionDeletion(deps.home, removed);
   await removeSessionFiles({ home: deps.home, ...(deps.files ?? {}), ...(deps.log ? { log: deps.log } : {}) }, removed);
-  for (const s of removed) deps.bots?.sessionRemoved(s.id);
+  for (const s of removed) {
+    deps.bots?.sessionRemoved(s.id);
+    try {
+      deps.host.icons?.set(s.id, undefined);
+    } catch (err) {
+      deps.log?.(`session ${s.id}: its icon wasn't cleared (${err instanceof Error ? err.name : "error"})`);
+    }
+  }
   if (main !== undefined) await deps.bots?.conversationDeleted(main);
   return removed.map((s) => s.id);
 }
@@ -89,14 +98,14 @@ export function sessionDeletionMethods(deps: SessionDeletionMethodsDeps): Record
         card: {
           change: "session-delete",
           title: main ? "Delete this conversation?" : "Delete this session?",
-          what: "This deletes it from this computer for good. It can't be undone.",
+          what: "This deletes it from this environment for good. It can't be undone.",
           rows: [
             { label: main ? "The conversation" : "The session", value: name },
             // A title is anyone's to write (a bot's too): the id beside it is the engine's own.
             { label: "Its id", value: p.id },
             { label: "Deleted", value: "its messages, the files staged for it or sent to it, its outputs, the side threads and agents it started with their transcripts, and its runtime state and logs" },
             { label: "Stays", value: main ? "the bot, its memory and its files; the conversation starts again, empty" : "files it wrote in your folders, and the bot it belongs to" },
-            { label: "Your other computers", value: ONLY_HERE },
+            { label: "Your other environments", value: ONLY_HERE },
           ],
         },
         run: async () => {

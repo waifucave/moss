@@ -148,6 +148,11 @@ function systemdEnv(key: string, value: string): string {
   return `Environment="${noControl(`${key}=${value}`).replace(/\\/g, "\\\\").replace(/"/g, '\\"').replace(/%/g, "%%")}"`;
 }
 
+/** The launchd job's `ProcessType`. The engine serves the person's windows and runs their bots' work, so it is `Interactive` (an app's
+ *  resource limits, that is none), never `Background` (whose throttled CPU and disk made a start under load take many seconds). A job
+ *  loaded with another type is loaded again from the new item the next time it is started while not running (start.ts). */
+export const LAUNCHD_PROCESS_TYPE = "Interactive";
+
 /** A macOS LaunchAgent. `KeepAlive` is crash-only (`SuccessfulExit: false`), so a clean Quit holds
  *  until the next login (§3.1). `ThrottleInterval` 1: without it launchd waits up to 10 s before
  *  restarting a crashed job (S7 §5 measured a restart in 0.26–1.2 s with it). `MOSS_APP` names the
@@ -173,7 +178,7 @@ export function renderLaunchdPlist(spec: LoginSpec): string {
   <key>KeepAlive</key>
   <dict><key>SuccessfulExit</key><false/></dict>
   <key>ThrottleInterval</key><integer>1</integer>
-  <key>ProcessType</key><string>Background</string>
+  <key>ProcessType</key><string>${LAUNCHD_PROCESS_TYPE}</string>
   <key>StandardOutPath</key><string>${xmlEscape(join(spec.logsDir, "supervise.out.log"))}</string>
   <key>StandardErrorPath</key><string>${xmlEscape(join(spec.logsDir, "supervise.err.log"))}</string>
 </dict>
@@ -185,7 +190,9 @@ export function renderLaunchdPlist(spec: LoginSpec): string {
  *  `KeepAlive`, after 1 s as S7 measured (`supervise` restarts the daemon itself; this restarts
  *  `supervise`). `enable` hooks it to `default.target` (the login trigger); disabled, it can still be
  *  started with `systemctl --user start`. `ConditionPathExists` makes it inert once the binary is
- *  gone: a deb or rpm removal runs as root and can't reach the user's units (lane M). */
+ *  gone. The binary is the home's engine copy, which a deb's or rpm's removal (run as root, out of
+ *  reach of the user's units) leaves: once no app is installed, the next login start retires the
+ *  unit itself (app-presence.ts, retire.ts). */
 export function renderSystemdUnit(spec: LoginSpec): string {
   const env = [systemdEnv("MOSS_HOME", spec.home)];
   if (spec.profile === "dev") env.push(systemdEnv("MOSS_PROFILE", "dev"));
@@ -251,18 +258,31 @@ Restart=no
 `;
 }
 
-/** The XDG autostart entry: starts the app's unit with the desktop session (§3.1: "On Linux the app
- *  … starts with the desktop session"). It names the unit, not the binary, so the app always runs in
+/** One argument of a Desktop Entry `Exec=` line: bare when it holds only plain characters, else double-quoted with `"`, `` ` ``, `$` and `\`
+ *  escaped for the Exec syntax and each backslash doubled again for the entry's string syntax, and `%` doubled (a field code otherwise). */
+export function xdgExecArg(s: string): string {
+  const v = noControl(s);
+  if (/^[A-Za-z0-9_\-./+@:,=]+$/.test(v)) return v;
+  const quoted = v.replace(/[\\"`$]/g, (c) => `\\${c}`).replace(/%/g, "%%");
+  return `"${quoted.replace(/\\/g, "\\\\")}"`;
+}
+
+/** The XDG autostart entry: starts the app with the desktop session (§3.1: "On Linux the app
+ *  … starts with the desktop session"). With a user service manager it names the app's unit, not the binary, so the app always runs in
  *  its own unit, the daemon's start of an app that is already running is a no-op, and no path needs
- *  Exec quoting. `TryExec` names the app, so the session skips the entry once the app is gone. */
-export function renderXdgAutostart(spec: LoginSpec): string {
+ *  Exec quoting. `direct` (no user service manager on this system): the entry starts the app's executable itself, with the
+ *  environment its unit would set. `TryExec` names the app, so the session skips the entry once the app is gone. */
+export function renderXdgAutostart(spec: LoginSpec, direct = false): string {
   // A Desktop Entry string value: backslash escaped; a leading space would need \s (an absolute path has none).
   const tryExec = spec.app ? `TryExec=${noControl(spec.app.bin).replace(/\\/g, "\\\\")}\n` : "";
+  const exec = direct && spec.app
+    ? `env ${[`MOSS_HOME=${spec.home}`, ...(spec.profile === "dev" ? ["MOSS_PROFILE=dev"] : [])].map(xdgExecArg).join(" ")} ${xdgExecArg(spec.app.bin)}`
+    : `systemctl --user start ${appUnitName(spec.profile)}`;
   return `[Desktop Entry]
 Type=Application
 Name=${spec.profile === "dev" ? "MOSS Code Dev" : "MOSS Code"}
 Comment=Starts MOSS with the desktop session
-${tryExec}Exec=systemctl --user start ${appUnitName(spec.profile)}
+${tryExec}Exec=${exec}
 NoDisplay=true
 X-GNOME-Autostart-enabled=true
 `;
@@ -378,7 +398,7 @@ export function schtasksFallback(bin: string, fallback: string, homedir: string)
 
 /** Why the logon task's fallback can't be written for these paths, or undefined. */
 export function schtasksFallbackProblem(bin: string, fallback: string, homedir: string): string | undefined {
-  if (/^[\\/]{2}/.test(bin)) return `${bin} is on a network share: a server installs on this computer's own disk (its logon task can start before the share is reachable, and a swap there isn't atomic)`;
+  if (/^[\\/]{2}/.test(bin)) return `${bin} is on a network share: a server installs on this environment's own disk (its logon task can start before the share is reachable, and a swap there isn't atomic)`;
   if (winDir(bin) !== winDir(fallback)) return `${fallback} isn't beside ${bin}`;
   for (const n of [winBase(bin), winBase(fallback)]) if (!/^[A-Za-z0-9._-]+$/.test(n)) return `${n}: not one of the daemon's file names`;
   const home = homedir.replace(/[\\/]+$/, "").toLowerCase();

@@ -6,9 +6,9 @@ import { readProcessTable, type ProcessTableReader } from "../process/table";
 import { afterEach, describe, expect, test, setDefaultTimeout } from "bun:test";
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import type { AgentQuirks } from "../../contracts/agent-backend";
+import type { AgentBackend, AgentQuirks } from "../../contracts/agent-backend";
 import { S5_ANTIGRAVITY_QUIRKS, S5_CURSOR_QUIRKS, WELL_BEHAVED_QUIRKS } from "../../contracts/fakes/agent-backend";
-import { advanceAndSettle } from "../../contracts/fakes/clock";
+import { advanceAndSettle, flush } from "../../contracts/fakes/clock";
 import { FakeSessionDriver, FakeSessionHost } from "../../contracts/fakes/session-host";
 import { isContractError } from "../../contracts/common";
 import { UserSelections } from "../acp/selections";
@@ -20,6 +20,7 @@ import { serveMoss } from "../testing/moss-endpoint";
 import { bridgeCommand } from "../bridge/main";
 import { BridgeTokens } from "../bridge/tokens";
 import { AgentManager } from "../manager";
+import { programMissingRefusal } from "../bridge/messenger";
 import { bundledBackends } from "../testing/bundled-backends";
 
 // The bundled backends' rows, as their plugins hold them.
@@ -53,6 +54,11 @@ const alive = (pid: number) => {
 };
 type Notification = { from: "task-notification"; agent: string; backend: string; stopReason: string; text: string; transcript: string; usage?: unknown };
 const notification = (w: World) => w.parentInputs("task-notification")[0]?.input as Notification | undefined;
+/** A person's own start (the app's or a phone's door): the path that asks the OK of an unsandboxed program or an untested version, which a
+ *  bot's start never does (its one card is the level's). */
+const personStart = (w: World, prompt = "Fix it.") => w.manager.start({ caller: { kind: "user", device: "d".repeat(16), clientMessageId: "m1", sentAt: w.clock.now() }, backend: "fake", prompt, root: "home/Studio/project1" });
+const endsOf = (w: World, id: string) => w.host.history(id).filter((r) => r.type === "turn_ended").map((r) => (r as unknown as { end: { reason: string; text?: string; failure?: string } }).end);
+
 
 describe("Agent", () => {
   test("starts a background agent and returns at once; the final text reaches the bot as a task notification", async () => {
@@ -109,7 +115,8 @@ describe("Agent", () => {
     const n = await waitFor(() => notification(w), "the task notification");
     expect(n.text).toBe("Done.");
     expect(w.parentInputs("agent").map((x) => x.input)).toEqual([{ from: "agent", agent: r.sessionId, text: "Halfway: 6 of 12 fixed.", depth: 2 }]);
-    expect(w.report("mcp-result").map((x) => x["text"])).toEqual(["Sent.", JSON.stringify({ results: [], loaded: [] }, null, 2)]);
+    // The agent is told where it went and what became of it, as a bot's SendMessage says.
+    expect(w.report("mcp-result").map((x) => x["text"])).toEqual([expect.stringMatching(/^Sent to s_alpha: (it joins their running turn after its next tool call|it starts their next turn now|it waits for their next turn)\.$/), JSON.stringify({ results: [], loaded: [] }, null, 2)]);
     expect(w.approvals.cards()).toEqual([]);
     const calls = readFileSync(join(w.mossHome, "bots", "alpha", "agents", r.sessionId, "calls.ndjson"), "utf8");
     expect(calls.trim().split("\n").map((l) => (JSON.parse(l) as { by: string }).by)).toEqual(["bridge", "bridge"]);
@@ -117,7 +124,7 @@ describe("Agent", () => {
     expect(isContractError(await w.manager.agentMessage(r.sessionId, "me?", r.sessionId).catch((e: unknown) => e), "refused")).toBe(true);
   });
 
-  test("a plugin tool through the bridge runs for the delegation: its bot, computer and origin reach the tool source", async () => {
+  test("a plugin tool through the bridge runs for the delegation: its bot, environment and origin reach the tool source", async () => {
     const seen: unknown[] = [];
     const w = make({
       pluginTools: {
@@ -325,7 +332,7 @@ describe("Agent", () => {
     expect((await waitFor(() => notification(w), "the notification")).stopReason).toBe("stopped");
   });
 
-  test("the root folder: MOSS's own home is refused, other computers and unknown backends too", async () => {
+  test("the root folder: MOSS's own home is refused, other environments and unknown backends too", async () => {
     const w = make();
     const err = (p: Promise<unknown>) => p.then(() => undefined, (e: unknown) => e);
     expect(isContractError(await err(w.delegate("x", { root: "home/Studio" })), "fenced")).toBe(true);
@@ -383,8 +390,8 @@ describe("the bot keeps control", () => {
     const tools = agentToolDefs(w.manager, { bot: "alpha", session: "s_alpha", origin: "user" }, { backends: () => ["fake"] });
     expect(tools.map((t) => t.name)).toEqual(["Agent", "AgentModels", "TaskStop"]);
     const [agent, , taskStop] = tools;
-    expect(agent!.inputSchema).toMatchObject({ required: ["prompt", "backend", "root"] });
-    const started = await agent!.run({ prompt: "Fix it.", backend: "fake", root: "home/Studio/project1", description: "Fix it" });
+    expect(agent!.inputSchema).toMatchObject({ required: ["prompt", "worker", "root"] });
+    const started = await agent!.run({ prompt: "Fix it.", worker: "fake", root: "home/Studio/project1", description: "Fix it" });
     expect(started.isError).toBe(false);
     const id = /agent_[A-Za-z0-9_-]+/.exec(started.text)![0];
     // The rows in place of the host's own agent rows: agents only, never the bot's session.
@@ -406,12 +413,23 @@ describe("the bot keeps control", () => {
     expect(await taskStop!.run({ task_id: "bash_7" })).toEqual({ text: "stopped background task bash_7", isError: false });
     expect(await taskStop!.run({ id: "monitor_2" })).toEqual({ text: "stopped background task monitor_2", isError: false });
     // An agent of another bot is refused, never passed on; the bot's own agent stops as before.
-    const started = await agent!.run({ prompt: "Fix it.", backend: "fake", root: "home/Studio/project1", description: "Fix it" });
+    const started = await agent!.run({ prompt: "Fix it.", worker: "fake", root: "home/Studio/project1", description: "Fix it" });
     const id = /agent_[A-Za-z0-9_-]+/.exec(started.text)![0];
     const [, , otherStop] = agentToolDefs(w.manager, { bot: "beta", session: "s_beta", origin: "user" }, { stopRuntimeTask });
     expect((await otherStop!.run({ id })).isError).toBe(true);
     expect(await taskStop!.run({ id })).toEqual({ text: `Stopped ${id}.`, isError: false });
     expect(passed).toEqual(["bash_7", "monitor_2"]);
+  });
+
+  test("TaskStop's description promises only what it reaches: on macOS and Linux an approved command's run, not the bot's own background commands", () => {
+    const w = make({ script: [] });
+    const stopRuntimeTask = async (taskId: string) => ({ text: `stopped ${taskId}`, isError: false });
+    const [, , approved] = agentToolDefs(w.manager, { bot: "alpha", session: "s_alpha", origin: "user" }, { stopRuntimeTask, stopReaches: "approved" });
+    expect(approved!.description).toContain("a command the person allowed that MOSS is running for you in the background");
+    expect(approved!.description).toContain("It doesn't stop your own background Bash commands or monitors.");
+    expect(approved!.description).not.toContain("one of your background commands or monitors by its task id");
+    const [, , windows] = agentToolDefs(w.manager, { bot: "alpha", session: "s_alpha", origin: "user" }, { stopRuntimeTask, stopReaches: "background" });
+    expect(windows!.description).toContain("one of your background commands or monitors by its task id");
   });
 
   test("a message from the bot is the agent's next prompt, queued while a turn runs", async () => {
@@ -464,15 +482,24 @@ describe("the stall watchdog", () => {
     // that one process's start is pinned to the call's start, so `ps`'s second-resolution ages, taken whenever a
     // loaded machine gets round to them, never decide it.
     let commandPid = 0;
-    const table: ProcessTableReader = async () => (await readProcessTable()).map((row) => (row.pid === commandPid ? { ...row, startedAt: wall + 1 } : row));
+    // What each reading showed, printed when the check ends up calling the command stalled: the number of rows, whether the command's pid is in them and whose child it is.
+    const seen: string[] = [];
+    const table: ProcessTableReader = async () => {
+      const rows = await readProcessTable();
+      const mine = rows.find((row) => row.pid === commandPid);
+      seen.push(`rows ${rows.length}, command ${commandPid} ${mine === undefined ? "absent" : `present, parent ${mine.ppid}`}`);
+      return rows.map((row) => (row.pid === commandPid ? { ...row, startedAt: wall + 1 } : row));
+    };
     const w = make({ script: [[{ exec: { seconds: 60 } }, { say: "built" }]], wallNow: () => wall, table });
     const r = await w.delegate();
     await waitFor(() => w.report("blocked").length > 0, "the command to start");
     commandPid = Number((w.report("blocked")[0] as { childPid?: number }).childPid);
     expect(commandPid).toBeGreaterThan(0);
+    // The fake clock steps through microtasks only: the agent's tool call must have reached the session before it moves, or the first check finds no command running at all.
+    await waitFor(() => w.host.history(r.sessionId).some((x) => x.type === "driver" && (x as { event: { type: string } }).event.type === "agent_tool_call"), "the command's tool call to reach the session");
     await advanceAndSettle(w.clock, 11 * 60_000, 60_000);
     await new Promise((res) => setTimeout(res, 800));
-    expect(w.host.get(r.sessionId)!.status).toBe("prompting");
+    expect(w.host.get(r.sessionId)!.status, `the command was called stalled; the process table showed: ${seen.join(" | ") || "(never read)"}`).toBe("prompting");
     // Past the command's limit, the same process no longer counts. A check reads the process table, which takes
     // real time, so the clock moves on until one has seen it.
     wall += 11 * 60_000;
@@ -495,57 +522,108 @@ describe("the bot's Agent tool and the agent's own models", () => {
     default: { model: "fake-model-a" },
   });
   const bot = (w: World) => agentToolDefs(w.manager, { bot: "alpha", session: "s_alpha", origin: "user" }, { backends: () => ["fake"], modelsOf: offered });
-  const call = { prompt: "Fix it.", backend: "fake", root: "home/Studio/project1", description: "Fix it" };
+  const call = { prompt: "Fix it.", worker: "fake", root: "home/Studio/project1", description: "Fix it" };
 
-  test("the model is the agent's own: its id, or its name or another case of it, and it reaches the agent as its id", async () => {
+  test("worker names the agent and its own model in one line, and the model reaches the agent as its id", async () => {
     const w = make({ script: [[{ wait: true }]] });
     const [agent] = bot(w);
-    expect(agent!.inputSchema).toMatchObject({ properties: { model_id: { type: "string" } } });
-    // The runtime puts one family's aliases into the `model` property of any tool named Agent: this one has none by that name.
-    expect((agent!.inputSchema as { properties: Record<string, unknown> }).properties).not.toHaveProperty("model");
+    expect(agent!.inputSchema).toMatchObject({ properties: { worker: { type: "string" } }, required: ["prompt", "worker", "root"] });
+    // The runtime puts one family's aliases into the `model` property of any tool named Agent: this one has none by that name, and no backend or model_id.
+    const props = (agent!.inputSchema as { properties: Record<string, unknown> }).properties;
+    for (const gone of ["model", "model_id", "backend"]) expect(props).not.toHaveProperty(gone);
+    expect(props).toHaveProperty("effort");
     expect(JSON.stringify(agent!.inputSchema)).not.toContain("fable");
-    const r = await agent!.run({ ...call, model_id: "Fake B" });
+    const r = await agent!.run({ ...call, worker: "fake/fake-model-b" });
     expect(r.isError).toBe(false);
+    expect(r.text).toContain("(fake/fake-model-b)");
     await waitFor(() => w.report("config").length > 0, "the model to be set");
     expect(w.report("config")).toMatchObject([{ option: "model", value: "fake-model-b" }]);
   });
 
-  test("a model the agent doesn't offer is refused naming the ones it does, and nothing is started", async () => {
+  test("only an exact listed line starts: a name, another case or another family's model is refused with the lines, and nothing starts", async () => {
     const w = make({ script: [[{ wait: true }]] });
     const [agent] = bot(w);
-    for (const wrong of ["terra", "fable", "opus"]) {
-      const r = await agent!.run({ ...call, model_id: wrong });
+    for (const wrong of ["fake/Fake B", "fake/FAKE-MODEL-B", "fake/terra", "fake/opus", "fake/fake-model-b-fast", "fake/"]) {
+      const r = await agent!.run({ ...call, worker: wrong });
       expect(r.isError).toBe(true);
-      expect(r.text).toContain(`doesn't offer a model "${wrong}"`);
-      expect(r.text).toContain("fake-model-a (Fake A)");
-      expect(r.text).toContain("fake-model-b (Fake B)");
+      if (wrong === "fake/") { expect(r.text).toContain("names no model"); continue; }
+      expect(r.text).toContain(`"${wrong}" isn't a line fake offers`);
+      expect(r.text).toContain("fake/fake-model-a (Fake A) [efforts: low, high]");
+      expect(r.text).toContain("fake/fake-model-b (Fake B)");
+    }
+    expect(w.manager.sessionHooks().agents.list()).toEqual([]);
+    // An agent that isn't here.
+    const r = await agent!.run({ ...call, worker: "codex/gpt-6.2-sol" });
+    expect(r.isError).toBe(true);
+    expect(r.text).toContain("no agent codex here (fake)");
+  });
+
+  test("a call carrying the fields worker replaced (backend, model_id, model) is refused plainly, naming the worker line, and nothing starts", async () => {
+    const w = make({ script: [[{ wait: true }]] });
+    const [agent] = bot(w);
+    const { worker: _w, ...noWorker } = call;
+    const cases: Array<[Record<string, unknown>, string]> = [
+      [{ ...noWorker, backend: "fake" }, 'worker: "fake"'],
+      [{ ...noWorker, backend: "fake", model_id: "fake-model-b" }, 'worker: "fake/fake-model-b"'],
+      [{ ...call, model_id: "fake-model-b" }, 'worker: "fake/fake-model-b"'],
+      [{ ...call, model: "opus" }, 'worker: "fake/opus"'],
+    ];
+    for (const [input, line] of cases) {
+      const r = await agent!.run(input);
+      expect(r.isError).toBe(true);
+      expect(r.text).toContain("Agent takes no");
+      expect(r.text).toContain(line);
     }
     expect(w.manager.sessionHooks().agents.list()).toEqual([]);
   });
 
-  test("with no model the agent's own default is used; an agent whose list isn't known takes the model as given", async () => {
+  test("the agent alone starts on its default; an agent whose list isn't known takes no model", async () => {
     const w = make({ script: [[{ wait: true }]] });
     const [agent] = bot(w);
     expect((await agent!.run(call)).isError).toBe(false);
     expect(w.report("config")).toEqual([]);
     const w2 = make({ script: [[{ wait: true }]] });
     const [unknown] = agentToolDefs(w2.manager, { bot: "alpha", session: "s_alpha", origin: "user" }, { backends: () => ["fake"], modelsOf: async (backend) => ({ backend, known: false, source: "unknown", models: [] }) });
-    expect((await unknown!.run({ ...call, model_id: "fake-model-b" })).isError).toBe(false);
+    const refused = await unknown!.run({ ...call, worker: "fake/fake-model-b" });
+    expect(refused.isError).toBe(true);
+    expect(refused.text).toContain("aren't known until it runs");
+    expect((await unknown!.run(call)).isError).toBe(false);
   });
 
-  test("AgentModels lists what an agent offers and starts nothing; an unknown list says so", async () => {
+  test("AgentModels lists the lines worker takes (the agent alone first) and starts nothing; search narrows; an unknown list says so", async () => {
     const w = make({ script: [[{ wait: true }]] });
     const [agent, models] = bot(w);
     expect(agent!.description).toContain("AgentModels");
-    const r = await models!.run({ backend: "fake" });
+    const r = await models!.run({ agent: "fake" });
     expect(r.isError).toBe(false);
-    expect(r.text).toContain("fake-model-a (Fake A) [efforts: low, high]");
-    expect(r.text).toContain("fake-model-b (Fake B)");
-    expect(r.text).toContain("Its default is fake-model-a");
-    expect((await models!.run({ backend: "nope" })).isError).toBe(true);
+    expect(r.text.split("\n").slice(1)).toEqual(["fake (its default model (now fake-model-a))", "fake/fake-model-a (Fake A) [efforts: low, high]", "fake/fake-model-b (Fake B)"]);
+    expect((await models!.run({ agent: "fake", search: "Fake B" })).text.split("\n").slice(2)).toEqual(["fake/fake-model-b (Fake B)"]);
+    expect((await models!.run({ agent: "nope" })).isError).toBe(true);
     expect(w.manager.sessionHooks().agents.list()).toEqual([]);
     const [, none] = agentToolDefs(w.manager, { bot: "alpha", session: "s_alpha", origin: "user" }, { backends: () => ["fake"], modelsOf: async (backend) => ({ backend, known: false, source: "unknown", models: [] }) });
-    expect((await none!.run({ backend: "fake" })).text).toContain("aren't known until it runs");
+    expect((await none!.run({ agent: "fake" })).text).toContain("aren't known until it runs");
+  });
+
+  test("a model's faster mode is a line of its own (its catalog row's variantOf), named as such; a name ending in -fast is just a model", async () => {
+    const w = make({ script: [[{ wait: true }]] });
+    const catalog = async (backend: string) => ({
+      backend, known: true, source: "catalog" as const,
+      models: [
+        { id: "anthropic/claude-opus-5-5", name: "Claude Opus 5.5", efforts: ["low", "high"] },
+        { id: "anthropic/claude-opus-5-5-fast", name: "Claude Opus 5.5 (fast)", efforts: ["low", "high"], variantOf: { model: "anthropic/claude-opus-5-5", label: "fast" } },
+        { id: "xai/grok-code-fast-1", name: "Grok Code Fast 1", efforts: [] },
+      ],
+    });
+    const asked: string[] = [];
+    const [agent, models] = agentToolDefs(w.manager, { bot: "alpha", session: "s_alpha", origin: "user" }, { backends: () => ["fake", "moss-code"], modelsOf: async (b) => { asked.push(b); return catalog(b); } });
+    const text = (await models!.run({ agent: "moss-code" })).text;
+    expect(text).toContain("moss-code/anthropic/claude-opus-5-5-fast (Claude Opus 5.5 (fast)) [fast mode of moss-code/anthropic/claude-opus-5-5]");
+    expect(text.split("\n")).toContain("moss-code/xai/grok-code-fast-1 (Grok Code Fast 1)");
+    expect(text).not.toContain("grok-code-fast-1 (Grok Code Fast 1) [fast mode");
+    // MOSS's own agents read the model catalog (as moss-code lists it), and an unlisted mode line is refused.
+    const refused = await agent!.run({ ...call, worker: "moss-code/xai/grok-code-ultrafast" });
+    expect(refused.isError).toBe(true);
+    expect(asked.every((b) => b === "moss-code")).toBe(true);
   });
 });
 
@@ -682,6 +760,114 @@ describe("models and sessions", () => {
     expect(m2.reattach({ ...view, status: "idle" })).toBe(false);
   });
 
+  test("a reattach refused for a reason that won't pass stops the session with why, so its bot hears it", async () => {
+    const w = make({ script: [[{ say: "first done" }]] });
+    const r = await w.delegate();
+    await waitFor(() => notification(w), "the first notification");
+    const view = w.host.get(r.sessionId)!;
+    const { m2, host2 } = await restart(w, WELL_BEHAVED_QUIRKS);
+    host2.open({ id: r.sessionId, kind: "agent", bot: "alpha", parent: "s_alpha", computer: "Studio", backend: "fake", root: view.root! }, new FakeSessionDriver());
+    rmSync(join(w.mossHome, "run", "agents", `${r.sessionId}.json`));
+    expect(m2.reattach({ ...view, status: "idle" })).toBe(false);
+    await waitFor(() => host2.get(r.sessionId)?.status === "stopped", "the session stopped");
+    expect(host2.history("s_alpha").some((x) => x.type === "input" && x.input.from === "task-notification" && x.input.agent === r.sessionId && x.input.stopReason === "stopped")).toBe(true);
+  });
+
+  test("a reattach whose backend isn't there yet waits for it, and is tried again as the backends change, never stopped", async () => {
+    const w = make({ script: [[{ say: "first done" }]] });
+    const r = await w.delegate();
+    await waitFor(() => notification(w), "the first notification");
+    const view = { ...w.host.get(r.sessionId)!, backend: "later", status: "idle" as const };
+    const file = join(w.mossHome, "run", "agents", `${r.sessionId}.json`);
+    writeFileSync(file, JSON.stringify({ ...(JSON.parse(readFileSync(file, "utf8")) as object), backend: "later" }));
+    const { m2, host2 } = await restart(w, WELL_BEHAVED_QUIRKS);
+    host2.open({ id: r.sessionId, kind: "agent", bot: "alpha", parent: "s_alpha", computer: "Studio", backend: "later", root: view.root! }, new FakeSessionDriver());
+    expect(m2.reattach(view)).toBe(false);
+    m2.backendsChanged();
+    await flush();
+    expect(host2.get(r.sessionId)?.status).not.toBe("stopped");
+  });
+
+  test("a message to an agent whose program is missing is refused at send time, saying which program", async () => {
+    const w = make({ script: [[{ say: "first done" }]] });
+    const r = await w.delegate();
+    await waitFor(() => notification(w), "the first notification");
+    const view = w.host.get(r.sessionId)!;
+    const { m2, backend2 } = await restart(w, WELL_BEHAVED_QUIRKS);
+    expect(m2.reattach({ ...view, status: "idle" })).toBe(true);
+    expect(await m2.missingProgram(r.sessionId)).toBeUndefined();
+    const detect = backend2.detect.bind(backend2);
+    backend2.detect = async () => ({ ...(await detect()), installed: false });
+    expect(await m2.missingProgram(r.sessionId)).toBe("fake");
+    expect(programMissingRefusal(r.sessionId, "fake")).toBe(`Not delivered: ${r.sessionId} can't run here: its program fake isn't installed on this environment`);
+  });
+
+  test("the program check on a send gives up after 3 s and the send goes on", async () => {
+    const w = make({ script: [[{ say: "first done" }]] });
+    const r = await w.delegate();
+    await waitFor(() => notification(w), "the first notification");
+    const view = w.host.get(r.sessionId)!;
+    const { m2, backend2 } = await restart(w, WELL_BEHAVED_QUIRKS);
+    expect(m2.reattach({ ...view, status: "idle" })).toBe(true);
+    // A detection that never answers.
+    backend2.detect = () => new Promise(() => {});
+    let settled: string | undefined | "pending" = "pending";
+    void m2.missingProgram(r.sessionId).then((v) => { settled = v; });
+    await advanceAndSettle(w.clock, 2_000);
+    expect(settled).toBe("pending");
+    await advanceAndSettle(w.clock, 1_500);
+    expect(settled).toBeUndefined();
+    // One that throws at once counts as present too.
+    backend2.detect = () => { throw new Error("no"); };
+    expect(await m2.missingProgram(r.sessionId)).toBeUndefined();
+  });
+
+  test("a dormant agent whose backend isn't there says it waits for it, until the backend arrives and it reattaches", async () => {
+    const w = make({ script: [[{ say: "first done" }]] });
+    const r = await w.delegate();
+    await waitFor(() => notification(w), "the first notification");
+    const view = { ...w.host.get(r.sessionId)!, backend: "later", status: "idle" as const };
+    const file = join(w.mossHome, "run", "agents", `${r.sessionId}.json`);
+    writeFileSync(file, JSON.stringify({ ...(JSON.parse(readFileSync(file, "utf8")) as object), backend: "later" }));
+    const extra: AgentBackend[] = [];
+    const { m2, host2 } = await restart(w, WELL_BEHAVED_QUIRKS, "moss/agent-fake", false, extra);
+    host2.open({ id: r.sessionId, kind: "agent", bot: "alpha", parent: "s_alpha", computer: "Studio", backend: "later", root: view.root! }, new FakeSessionDriver());
+    expect(m2.waitingForBackend(r.sessionId)).toBeUndefined();
+    expect(m2.reattach(view)).toBe(false);
+    expect(m2.waitingForBackend(r.sessionId)).toBe("later");
+    expect(m2.sessionHooks().agents.waitingForBackend?.(r.sessionId)).toBe("later");
+    // Another sender, a bridge send from a sibling agent of the bot, hears it too.
+    expect(m2.waitingForBackend("s_alpha")).toBeUndefined();
+    // Still waiting after a change that brings no such backend, with no time limit.
+    m2.backendsChanged();
+    expect(m2.waitingForBackend(r.sessionId)).toBe("later");
+    await advanceAndSettle(w.clock, 10 * 60_000);
+    expect(m2.waitingForBackend(r.sessionId)).toBe("later");
+    // The backend arrives (the same program under the missing id): the agent reattaches and no longer waits.
+    extra.push(Object.assign(Object.create(Object.getPrototypeOf(w.backend)), w.backend, { id: "later" }) as AgentBackend);
+    // (The fake host refuses to open a session its test already opened; the real host's restored one takes the reattach.)
+    try {
+      m2.backendsChanged();
+    } catch (err) {
+      expect(isContractError(err, "conflict")).toBe(true);
+    }
+    expect(m2.waitingForBackend(r.sessionId)).toBeUndefined();
+    expect(host2.get(r.sessionId)?.status).not.toBe("stopped");
+  });
+
+  test("a reattach whose root folder isn't there yet (a drive not mounted) waits for it and is tried again, never stopped", async () => {
+    const w = make({ script: [[{ say: "first done" }]] });
+    const r = await w.delegate();
+    await waitFor(() => notification(w), "the first notification");
+    const view = { ...w.host.get(r.sessionId)!, status: "idle" as const };
+    const { m2, host2 } = await restart(w, WELL_BEHAVED_QUIRKS);
+    host2.open({ id: r.sessionId, kind: "agent", bot: "alpha", parent: "s_alpha", computer: "Studio", backend: "fake", root: view.root! }, new FakeSessionDriver());
+    rmSync(w.project, { recursive: true, force: true });
+    expect(m2.reattach(view)).toBe(false);
+    await advanceAndSettle(w.clock, 61_000);
+    expect(host2.get(r.sessionId)?.status).not.toBe("stopped");
+  });
+
   test("a code session the user opened and never typed into answers after a restart: its agent starts new in that turn", async () => {
     const w = make({ script: [[{ say: "Hello after the restart." }]] });
     const methods = agentMethods({ manager: w.manager, backends: () => [w.backend], computer: "Studio", localDevice: () => "a".repeat(32) });
@@ -704,7 +890,7 @@ describe("models and sessions", () => {
 
 /** The daemon closes (every agent's process ends, its records stay) and a new one starts: a new host restored the
  *  bot's session (a fresh fake here), new tokens, a new manager. */
-async function restart(w: World, quirks: AgentQuirks, pluginId = "moss/agent-fake", bundled = false) {
+async function restart(w: World, quirks: AgentQuirks, pluginId = "moss/agent-fake", bundled = false, extra: AgentBackend[] = []) {
   await w.manager.close();
   expect(w.tokens.has(w.host.list({ kind: "agent" })[0]?.id ?? "")).toBe(false);
   const host2 = new FakeSessionHost({ clock: w.clock, approvals: w.approvals });
@@ -717,7 +903,7 @@ async function restart(w: World, quirks: AgentQuirks, pluginId = "moss/agent-fak
     admissions: fakeAdmissions("protected"),
   });
   m2 = new AgentManager({
-    home: w.mossHome, computer: "Studio", host: host2, approvals: w.approvals, tree: w.tree, fence: w.fence, backends: () => [backend2],
+    home: w.mossHome, computer: "Studio", host: host2, approvals: w.approvals, tree: w.tree, fence: w.fence, backends: () => [backend2, ...extra],
     tokens: tokens2, bridge: { ...bridgeCommand(), socketPath: w.endpoint.socketPath }, watchdog: new StallWatchdog({ clock: w.clock }), clock: w.clock,
     levelOf: () => w.level,
   });
@@ -727,7 +913,7 @@ async function restart(w: World, quirks: AgentQuirks, pluginId = "moss/agent-fak
     await m2.close();
     ep2.close();
   });
-  return { host2, tokens2, m2 };
+  return { host2, tokens2, m2, backend2 };
 }
 const afterRestart: (() => Promise<void>)[] = [];
 afterEach(async () => {
@@ -735,11 +921,11 @@ afterEach(async () => {
 });
 
 describe("what never runs quietly", () => {
-  test("an agent outside its tested versions needs the OK too, even when sandboxed (review 15)", async () => {
+  test("an agent outside its tested versions needs the person's OK too, even when sandboxed (review 15)", async () => {
     const w = make({ script: [[{ say: "never" }]] });
     const detect = w.backend.detect.bind(w.backend);
     w.backend.detect = async () => ({ ...(await detect()), sandboxed: true, versionOk: false, version: "0.9.0" });
-    await w.delegate();
+    const { sessionId } = await personStart(w);
     const card = await waitFor(() => w.approvals.cards()[0], "the OK card");
     expect(card).toMatchObject({ kind: "change", change: "agent-unsandboxed" });
     expect(card.fields["title"]).toEqual({ type: "text", text: "Start an agent MOSS hasn't tested?" });
@@ -750,9 +936,18 @@ describe("what never runs quietly", () => {
     const deny = card.options.find((o) => o.kind === "deny")!;
     const frame = w.approvals.frameChannel(card.id)!;
     await w.approvals.answer(card.id, { optionId: deny.id, hash: card.hash, proof: { via: "sealed-frame", frame, input: "click", at: w.clock.now() } }, { role: "app" });
-    const n = await waitFor(() => notification(w), "the notification");
-    expect(n.text).toContain("outside the versions MOSS was tested with");
+    const end = await waitFor(() => endsOf(w, sessionId)[0], "the turn's end");
+    expect(JSON.stringify(end)).toContain("outside the versions MOSS was tested with");
     expect(w.report("started")).toEqual([]);
+  });
+
+  test("a bot's start of an agent outside its tested versions raises no card of the manager's: the bot's one card is the level's", async () => {
+    const w = make({ script: [[{ say: "ran" }]] });
+    const detect = w.backend.detect.bind(w.backend);
+    w.backend.detect = async () => ({ ...(await detect()), sandboxed: true, versionOk: false, version: "0.9.0" });
+    await w.delegate();
+    expect((await waitFor(() => notification(w), "the notification")).text).toBe("ran");
+    expect(w.approvals.cards()).toEqual([]);
   });
 
   test("at read-only, an agent that acts without asking starts in its read-only mode, or not at all (review 7)", async () => {
@@ -830,7 +1025,7 @@ describe("check 2's minors", () => {
     expect(selections.record("fake", "model")).toBeUndefined();
   });
 
-  test("lowering the computer to read-only reaches a running agent at its next turn, and raising it switches back (minor 5)", async () => {
+  test("lowering the environment to read-only reaches a running agent at its next turn, and raising it switches back (minor 5)", async () => {
     const quirks: AgentQuirks = { ...WELL_BEHAVED_QUIRKS, marks: ["unasked-actions"] };
     const w = make({ quirks, level: "ask", modes: ["agent", "plan", "ask"], readOnlyMode: { option: "mode", values: ["ask", "plan"] }, script: [[{ say: "one" }], [{ say: "two" }], [{ say: "three" }]] });
     const r = await w.delegate();
@@ -848,7 +1043,7 @@ describe("check 2's minors", () => {
 });
 
 describe("a level drop reaches every running agent at once (INT, #292 review)", () => {
-  test("S1: a routine agent started at automatic is judged at the computer's level once it drops: its write at read-only is refused", async () => {
+  test("S1: a routine agent started at automatic is judged at the environment's level once it drops: its write at read-only is refused", async () => {
     const w = make({ level: "automatic", script: [[{ wait: true }, { tool: { kind: "edit", title: "Edit", paths: ["a.txt"] } }, { say: "edited" }]] });
     await w.manager.start({
       caller: { kind: "bot", bot: "alpha", session: "s_alpha", origin: "routine", level: "automatic" },
@@ -977,6 +1172,116 @@ describe("K-M2 review", () => {
     expect((await waitFor(() => notification(w), "the notification")).stopReason).toBe("cancelled");
   });
 
+  test("a message to an idle agent whose process died restarts it on its saved session and is answered", async () => {
+    const w = make({ script: [[{ say: "one" }], [{ say: "two" }]] });
+    const r = await w.delegate();
+    await waitFor(() => notification(w), "the first notification");
+    // The agent had spoken; its process dies while it sits idle.
+    await w.manager.sessionOptions(r.sessionId)!.session!.stop();
+    await w.host.deliver(r.sessionId, { from: "bot", bot: "alpha", session: "s_alpha", text: "Two." });
+    await waitFor(() => w.parentInputs("task-notification").length === 2, "the second notification");
+    expect(w.report("session").map((x) => x["how"])).toEqual(["new", "resume"]);
+    expect(notification(w)).toBeDefined();
+  });
+
+  test("a message to a stopped agent starts its next turn on its saved session, once; with nothing sent it stays stopped", async () => {
+    const w = make({ durableHost: true, script: [[{ say: "one" }], [{ say: "two" }]] });
+    const r = await w.delegate();
+    await waitFor(() => notification(w), "the first notification");
+    await w.manager.stop(r.sessionId, { bot: "alpha" });
+    expect(w.host.get(r.sessionId)?.status).toBe("stopped");
+    // Nothing sent: it stays stopped and no process starts.
+    await flush();
+    expect(w.report("session").map((x) => x["how"])).toEqual(["new"]);
+    expect(w.host.get(r.sessionId)?.status).toBe("stopped");
+    // A message after the stop starts its next turn in the saved conversation.
+    await w.host.deliver(r.sessionId, { from: "bot", bot: "alpha", session: "s_alpha", text: "Go on." });
+    await waitFor(() => w.report("session").length === 2 ? true : undefined, "the resumed session");
+    await waitFor(() => w.host.get(r.sessionId)?.status === "idle" ? true : undefined, "idle again");
+    expect(w.report("session").map((x) => x["how"])).toEqual(["new", "resume"]);
+    expect(w.report("prompt").filter((x) => String(x["text"]).includes("Go on."))).toHaveLength(1);
+  });
+
+  test("the person's message to a stopped agent starts its next turn on its saved session, once; with no record it is refused as stopped before this version", async () => {
+    const w = make({ durableHost: true, script: [[{ say: "one" }], [{ say: "two" }]] });
+    const r = await w.delegate();
+    await waitFor(() => notification(w), "the first notification");
+    await w.manager.stop(r.sessionId, { bot: "alpha" });
+    const message = { text: "Go on.", device: "dev-phone", sentAt: w.clock.now(), clientMessageId: "c_one" };
+    await w.host.sendUser(r.sessionId, message);
+    await waitFor(() => w.report("session").length === 2 ? true : undefined, "the resumed session");
+    await waitFor(() => w.host.get(r.sessionId)?.status === "idle" ? true : undefined, "idle again");
+    expect(w.report("session").map((x) => x["how"])).toEqual(["new", "resume"]);
+    // Sent again, it is the first one's answer: no second turn.
+    await w.host.sendUser(r.sessionId, message);
+    await flush();
+    expect(w.report("prompt").filter((x) => String(x["text"]).includes("Go on."))).toHaveLength(1);
+    // Stopped again, with nothing naming its saved session: refused, saying why.
+    await w.manager.stop(r.sessionId, { bot: "alpha" });
+    rmSync(join(w.mossHome, "run", "agents", `${r.sessionId}.json`));
+    const err = await w.host.sendUser(r.sessionId, { ...message, clientMessageId: "c_two" }).catch((e: unknown) => e);
+    expect((err as Error).message).toContain("it was stopped before this version: start a new agent");
+    expect(w.host.get(r.sessionId)?.status).toBe("stopped");
+  });
+
+  test("a stopped agent whose saved record can't be read is refused in those words, not as stopped before this version", async () => {
+    const w = make({ durableHost: true, script: [[{ say: "one" }]] });
+    const r = await w.delegate();
+    await waitFor(() => notification(w), "the first notification");
+    await w.manager.stop(r.sessionId, { bot: "alpha" });
+    writeFileSync(join(w.mossHome, "run", "agents", `${r.sessionId}.json`), "{ not json");
+    const err = await w.host.sendUser(r.sessionId, { text: "Go on.", device: "dev-phone", sentAt: w.clock.now(), clientMessageId: "c_bad" }).catch((e: unknown) => e);
+    expect((err as Error).message).toContain("its saved record can't be read: start a new agent");
+    expect((err as Error).message).not.toContain("before this version");
+    expect(w.host.get(r.sessionId)?.status).toBe("stopped");
+  });
+
+  test("a stopped agent with no daemon record, or one this environment holds no record of on another environment, is not resumable and keeps the refusal", async () => {
+    const w = make({ durableHost: true, script: [[{ say: "one" }]] });
+    const r = await w.delegate();
+    await waitFor(() => notification(w), "the first notification");
+    await w.manager.stop(r.sessionId, { bot: "alpha" });
+    expect(w.manager.canResume(r.sessionId)).toBe(true);
+    // Stopped before records were kept: nothing names its saved session.
+    rmSync(join(w.mossHome, "run", "agents", `${r.sessionId}.json`));
+    expect(w.manager.canResume(r.sessionId)).toBe(false);
+    const err = await w.host.deliver(r.sessionId, { from: "bot", bot: "alpha", session: "s_alpha", text: "Go on." }).catch((e: unknown) => e);
+    expect(isContractError(err, "closed")).toBe(true);
+    expect(w.host.get(r.sessionId)?.status).toBe("stopped");
+    // An agent this computer keeps but another runs.
+    w.host.open({ id: "a_far", kind: "agent", bot: "alpha", parent: "s_alpha", computer: "Laptop", backend: "fake", root: "home/Laptop/app" }, new FakeSessionDriver());
+    await w.host.stop("a_far", "stopped");
+    expect(w.manager.canResume("a_far")).toBe(false);
+  });
+
+  test("a message to a stopped agent whose program is missing is refused at send time, naming it", async () => {
+    const w = make({ durableHost: true, script: [[{ say: "one" }]] });
+    const r = await w.delegate();
+    await waitFor(() => notification(w), "the first notification");
+    await w.manager.stop(r.sessionId, { bot: "alpha" });
+    expect(await w.manager.missingProgram(r.sessionId)).toBeUndefined();
+    const detect = w.backend.detect.bind(w.backend);
+    w.backend.detect = async () => ({ ...(await detect()), installed: false });
+    expect(await w.manager.missingProgram(r.sessionId)).toBe("fake");
+  });
+
+  test("a message to an idle agent whose real process was killed restarts it on its saved session and is answered", async () => {
+    const w = make({ script: [[{ say: "one" }], [{ say: "two" }]] });
+    const r = await w.delegate();
+    await waitFor(() => notification(w), "the first notification");
+    // The scripted agent is a real child process this test started; it reports its own pid.
+    const pid = Number(w.report("started")[0]!["pid"]);
+    expect(pid).toBeGreaterThan(0);
+    process.kill(pid, "SIGKILL");
+    await waitFor(() => (alive(pid) ? undefined : true), "the process to be gone");
+    await waitFor(() => (["failed", "stopped"].includes(w.manager.sessionOptions(r.sessionId)?.session?.state() ?? "failed") ? true : undefined), "the session to notice");
+    await w.host.deliver(r.sessionId, { from: "bot", bot: "alpha", session: "s_alpha", text: "Two." });
+    await waitFor(() => w.parentInputs("task-notification").length === 2, "the second notification");
+    expect(w.report("session").map((x) => x["how"])).toEqual(["new", "resume"]);
+    expect(w.report("started")).toHaveLength(2);
+    expect((w.parentInputs("task-notification")[1]!.input as Notification).stopReason).toBe("end_turn");
+  });
+
   test("a session outliving its bridge token is restarted under a new one at a turn boundary (minor 12)", async () => {
     const w = make({ tokenTtlMs: 2 * 60 * 60_000, script: [[{ say: "one" }]] });
     const r = await w.delegate();
@@ -1089,9 +1394,9 @@ describe("the agent's own sandbox, and the OK for one without", () => {
     expect(existsSync(dir)).toBe(false);
   });
 
-  test("an agent with no sandbox MOSS counts on starts only after the user's OK, asked once per version and computer", async () => {
+  test("an agent with no sandbox MOSS counts on starts only after the person's OK, asked once per version and environment", async () => {
     const w = make({ sandbox: "none", script: [[{ say: "one" }]] });
-    const r = await w.delegate();
+    const r = await personStart(w);
     const card = await waitFor(() => w.approvals.cards()[0], "the OK card");
     expect(card).toMatchObject({ kind: "change", change: "agent-unsandboxed", session: r.sessionId });
     expect(card.options.some((o) => o.remember === "always")).toBe(false);
@@ -1099,29 +1404,37 @@ describe("the agent's own sandbox, and the OK for one without", () => {
     const approve = card.options.find((o) => o.kind === "approve")!;
     const frame = w.approvals.frameChannel(card.id)!;
     expect(await w.approvals.answer(card.id, { optionId: approve.id, hash: card.hash, proof: { via: "sealed-frame", frame, input: "click", at: w.clock.now() } }, { role: "app" })).toBe("accepted");
-    expect((await waitFor(() => notification(w), "the notification")).text).toBe("one");
-    // The OK is kept: the next delegation to the same agent starts at once.
-    await w.delegate("Again.");
-    await waitFor(() => w.parentInputs("task-notification").length === 2, "the second notification");
+    expect((await waitFor(() => endsOf(w, r.sessionId)[0], "the turn's end")).text).toBe("one");
+    // The OK is kept: the next start of the same agent is at once.
+    const again = await personStart(w, "Again.");
+    await waitFor(() => endsOf(w, again.sessionId)[0], "the second turn's end");
     expect(w.approvals.cards()).toEqual([]);
   });
 
-  test("a refused OK ends the delegation before the agent starts, and the bot is told", async () => {
+  test("a refused OK ends the person's start before the agent starts", async () => {
     const w = make({ sandbox: "none", script: [[{ say: "never" }]] });
-    await w.delegate();
+    const r = await personStart(w);
     const card = await waitFor(() => w.approvals.cards()[0], "the OK card");
     const deny = card.options.find((o) => o.kind === "deny")!;
     const frame = w.approvals.frameChannel(card.id)!;
     await w.approvals.answer(card.id, { optionId: deny.id, hash: card.hash, proof: { via: "sealed-frame", frame, input: "click", at: w.clock.now() } }, { role: "app" });
-    const n = await waitFor(() => notification(w), "the notification");
-    expect(n.stopReason).toBe("error");
-    expect(n.text).toContain("wasn't started");
+    const end = await waitFor(() => endsOf(w, r.sessionId)[0], "the turn's end");
+    expect(JSON.stringify(end)).toContain("wasn't started");
     expect(w.report("started")).toEqual([]);
+  });
+
+  test("a bot's start of an agent with no sandbox MOSS counts on raises no card of the manager's, and the agent runs; nothing is kept for the person's own start", async () => {
+    const w = make({ sandbox: "none", script: [[{ say: "one" }], [{ say: "two" }]] });
+    await w.delegate();
+    expect((await waitFor(() => notification(w), "the notification")).text).toBe("one");
+    expect(w.approvals.cards()).toEqual([]);
+    await personStart(w);
+    expect((await waitFor(() => w.approvals.cards()[0], "the person's OK card"))).toMatchObject({ kind: "change", change: "agent-unsandboxed" });
   });
 });
 
 describe("the agent methods", () => {
-  test("agent.start opens a coding session the user drives; agent.backends says what this computer has", async () => {
+  test("agent.start opens a coding session the user drives; agent.backends says what this environment has", async () => {
     const w = make({ script: [[{ say: "Hello from the agent." }]] });
     // The plugins' presets, as B-M2's registry holds them: an active preset shows; a path entry, a waiting one and
     // one naming a root it can't don't.
@@ -1205,7 +1518,7 @@ describe("the agent methods", () => {
     expect(seen.seen("agent_other", "https://docs.example.com/guide")).toBe(false);
   });
 
-  test("the terminal here starts a session as this computer's device, and on a read-only computer it is held to read-only", async () => {
+  test("the terminal here starts a session as this environment's device, and on a read-only environment it is held to read-only", async () => {
     const quirks: AgentQuirks = { ...WELL_BEHAVED_QUIRKS, marks: ["unasked-actions"] };
     const w = make({ quirks, level: "read-only", modes: ["agent", "plan", "ask"], readOnlyMode: { option: "mode", values: ["ask", "plan"] }, script: [[{ say: "only reading" }]] });
     const here = "c".repeat(32);

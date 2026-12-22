@@ -22,6 +22,10 @@
 	<string>1</string>
 	<key>NSCameraUsageDescription</key>
 	<string>MOSS Code uses the camera to read the pairing code shown on your computer, and to take a picture you choose to send. Nothing is recorded otherwise.</string>
+	<key>NSLocalNetworkUsageDescription</key>
+	<string>MOSS Code finds your own computers on your local network.</string>
+	<key>MossPairingGroup</key>
+	<string>$(AppIdentifierPrefix)com.waifucave.moss.pairing</string>
 	<key>UILaunchScreen</key>
 	<dict/>
 	<key>UISupportedInterfaceOrientations</key>

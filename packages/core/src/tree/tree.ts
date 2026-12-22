@@ -22,6 +22,9 @@ import type { TransferResult } from "./transfer";
 import { foldName } from "./names";
 import type { TreeWatchEvent } from "./watch";
 
+/** Local receipt for a completed direct transfer. Never sent to a holder. */
+type TransferOptions = TreeCallOptions & { transferred?: (bytes: number) => void };
+
 /** One computer, as the tree needs it. */
 export interface TreeComputer {
   name: string;
@@ -33,6 +36,10 @@ export interface TreeComputer {
   os?: Os;
   /** Where the bots it runs keep their folders (`<MOSS home>/bots`). */
   botsRoot?: string;
+  /** Its paired device's id (`deviceIdFor`): what stays the same across a rename. Absent in a directory that knows none. */
+  device?: string;
+  /** What kind of environment it is for agents, as it said in its hello (`computers/environment-kind.ts`); absent: unknown. */
+  kind?: "desktop" | "headless";
 }
 
 export interface TreeDirectory {
@@ -40,6 +47,8 @@ export interface TreeDirectory {
   self(): string;
   /** By name or an old name. */
   get(nameOrAlias: string): TreeComputer | undefined;
+  /** By its device id (`TreeComputer.device`), whatever it is called now. */
+  byDevice?(device: string): TreeComputer | undefined;
 }
 
 export interface CoreTreeOptions {
@@ -66,6 +75,34 @@ function joinReal(os: Os | undefined, root: string, rest: string): string {
   return `${root.replace(/\/+$/, "")}/${rest}`;
 }
 
+/** The real path `disk/<Computer>/<rest>` means on a computer of `os`: `/<rest>` there, or `<drive>:\\<rest>` on Windows (the
+ *  first part is the drive letter); undefined for one that can't be (a Windows rest with no drive letter). */
+export function diskReal(os: Os | undefined, rest: string): string | undefined {
+  const parts = rest === "" ? [] : rest.split("/");
+  if (os === "windows") {
+    const [drive, ...below] = parts;
+    if (drive === undefined || !/^[A-Za-z]$/.test(drive)) return undefined;
+    return `${drive.toUpperCase()}:\\${below.join("\\")}`;
+  }
+  return `/${parts.join("/")}`;
+}
+
+/** An absolute real path on a computer as its `disk/<Computer>/…` tree path: `/etc/hosts` is `disk/Beta/etc/hosts`; Windows'
+ *  `C:\Users\x` is `disk/Beta/C/Users/x`. Null for a path that isn't absolute, a UNC path, or one with a `.`, `..` or empty part. */
+export function toDiskTreePath(name: string, os: Os | undefined, realPath: string): string | null {
+  let parts: string[];
+  if (os === "windows") {
+    const m = /^([A-Za-z]):[\\/](.*)$/.exec(realPath);
+    if (m === null) return null;
+    parts = [m[1]!.toUpperCase(), ...(m[2] === "" ? [] : m[2]!.replace(/[\\/]+$/, "").split(/[\\/]/))];
+  } else {
+    if (!realPath.startsWith("/")) return null;
+    parts = realPath.replace(/\/+$/, "").split("/").slice(1);
+  }
+  if (parts.some((p) => p === "" || p === "." || p === "..")) return null;
+  return parts.length === 0 ? `disk/${name}` : `disk/${name}/${parts.join("/")}`;
+}
+
 export class CoreTree implements Tree {
   readonly #o: CoreTreeOptions;
 
@@ -76,18 +113,25 @@ export class CoreTree implements Tree {
   /** `as`: who asks, for `home/memory/` (the calling bot's memory, here). */
   resolve(path: string, as?: Caller): TreeLocation {
     const parts = splitTreePath(path);
-    if (!parts) throw new ContractError("invalid", `${path} isn't in the folder tree (home/<Computer>/… or bots/<bot>/…)`);
+    if (!parts) throw new ContractError("invalid", `${path} isn't in the folder tree (home/<Environment>/… or bots/<bot>/…)`);
+    if (parts.area === "disk") {
+      const c = this.#o.directory.get(parts.name);
+      if (!c) throw new ContractError("not_found", `no environment ${parts.name}`);
+      const real = diskReal(c.os, parts.rest);
+      if (real === undefined) throw new ContractError("invalid", `${path} isn't a path on ${c.name}'s disk (disk/${c.name}/… then, on Windows, the drive letter first)`);
+      return { computer: c.name, path: real, area: "disk" };
+    }
     if (parts.area === "home" && parts.name === MEMORY_FOLDER) {
       const bot = as ? memoryBotOf(as) : undefined;
       const c = this.#o.directory.get(this.#o.directory.self());
-      if (bot === undefined || !c?.home) throw new ContractError("not_found", `no computer ${MEMORY_FOLDER}`);
+      if (bot === undefined || !c?.home) throw new ContractError("not_found", `no environment ${MEMORY_FOLDER}`);
       const root = c.botsRoot ?? joinReal(c.os, c.home, ".moss/bots");
       const inside = `${pluginIdToSegment(bot)}/${MEMORY_FOLDER}${parts.rest === "" ? "" : `/${parts.rest}`}`;
       return { computer: c.name, path: joinReal(c.os, root, inside), area: "bot", bot };
     }
     if (parts.area === "home") {
       const c = this.#o.directory.get(parts.name);
-      if (!c) throw new ContractError("not_found", `no computer ${parts.name}`);
+      if (!c) throw new ContractError("not_found", `no environment ${parts.name}`);
       if (c.home === undefined) throw new ContractError("computer_offline", `${c.name} hasn't said where its home folder is yet`, { computer: c.name });
       // `home/<Computer>/.moss/` is that computer's MOSS home, wherever it is on its disk.
       const [first, ...below] = parts.rest.split("/");
@@ -100,10 +144,16 @@ export class CoreTree implements Tree {
     const bot = pluginIdFromSegment(parts.name);
     const name = this.#o.botComputer(bot);
     const c = name === undefined ? undefined : this.#o.directory.get(name);
-    if (!c) throw new ContractError("not_found", `no computer runs ${bot}`);
+    if (!c) throw new ContractError("not_found", `no environment runs ${bot}`);
     if (c.home === undefined) throw new ContractError("computer_offline", `${c.name} hasn't said where its home folder is yet`, { computer: c.name });
     const root = c.botsRoot ?? joinReal(c.os, c.home, ".moss/bots");
     return { computer: c.name, path: joinReal(c.os, root, parts.rest === "" ? pluginIdToSegment(bot) : `${pluginIdToSegment(bot)}/${parts.rest}`), area: "bot", bot };
+  }
+
+  toDiskPath(computer: string, realPath: string): string | null {
+    const c = this.#o.directory.get(computer);
+    if (c === undefined) return null;
+    return toDiskTreePath(c.name, c.os, realPath);
   }
 
   toTreePath(computer: string, realPath: string): string | null {
@@ -163,7 +213,7 @@ export class CoreTree implements Tree {
 
   /** A move between computers is judged by both holders, each at the stricter of its level and the call's, so it may
    *  need the user's answer at each: `answer` and `answers` go to the holder whose card each binds. */
-  async move(from: string, to: string, opts: TreeCallOptions): Promise<void> {
+  async move(from: string, to: string, opts: TransferOptions): Promise<void> {
     const src = this.#computerOf(from);
     const dst = this.#computerOf(to);
     if (src === dst) {
@@ -176,18 +226,18 @@ export class CoreTree implements Tree {
 
   /** Copies a file or a folder, on one computer or between two, by the direct path: the files never pass through
    *  this computer unless it holds one end. */
-  async copy(from: string, to: string, opts: TreeCallOptions): Promise<void> {
+  async copy(from: string, to: string, opts: TransferOptions): Promise<void> {
     await this.#direct(false, from, to, opts);
   }
 
-  async #direct(move: boolean, from: string, to: string, opts: TreeCallOptions): Promise<void> {
+  async #direct(move: boolean, from: string, to: string, opts: TransferOptions): Promise<void> {
     const src = this.#computerOf(from);
     const dst = this.#computerOf(to);
     const { call } = this.#reach([from, to], opts);
     if (this.#isMemory(from) && dst !== src) {
       throw new ContractError("invalid", `${from} is in this bot's memory, which only its own sessions reach: read it and write it to ${to} instead`);
     }
-    if (!this.#o.transfer) throw new ContractError("invalid", "this tree has no direct path between computers");
+    if (!this.#o.transfer) throw new ContractError("invalid", "this tree has no direct path between environments");
     const r = await this.#o.transfer({ from, to, move, source: src, destination: dst, call });
     if (r.stopped !== undefined) {
       throw new ContractError("refused", `${to} has the files, but ${r.stopped}`, { kept: r.kept });
@@ -195,6 +245,7 @@ export class CoreTree implements Tree {
     if (r.kept > 0) {
       throw new ContractError("conflict", `${to} has the files; ${r.kept} of them changed at ${from} while they moved, so they stay there too`, { kept: r.kept });
     }
+    opts.transferred?.(r.bytes);
   }
 
   async glob(pattern: string, opts: TreeCallOptions & { cwd: string }): Promise<string[]> {
@@ -295,6 +346,7 @@ export class CoreTree implements Tree {
       ...(opts.origin === undefined ? {} : { origin: opts.origin }),
       ...(opts.signal === undefined ? {} : { signal: opts.signal }),
       ...(opts.afterAnswer === undefined ? {} : { afterAnswer: opts.afterAnswer }),
+      ...(opts.cardNotice === undefined ? {} : { cardNotice: opts.cardNotice }),
       ...(opts.here === undefined ? {} : { here: opts.here }),
     };
     return { holder: this.#o.holder(computers[0]!), call };

@@ -131,6 +131,7 @@ export function namesFor(ids: readonly ServiceId[]): Map<string, boolean> {
   if (has("handshake")) add("MOSS_HANDSHAKE_TICKET_SECRET");
   if (has("push")) {
     for (const n of ["MOSS_APNS_KEY_ID", "MOSS_APNS_TEAM_ID", "MOSS_APNS_TOPIC_MOSS", "MOSS_APNS_TOPIC_CODE", "MOSS_APNS_PRIVATE_KEY", "MOSS_VAPID_PUBLIC_KEY", "MOSS_VAPID_PRIVATE_KEY"]) add(n);
+    add("MOSS_FCM_SERVICE_ACCOUNT", false);
     add("MOSS_VAPID_SUBJECT", false);
   }
   if (has("relay")) for (const n of ["MOSS_RELAY_ORIGIN", "MOSS_RELAY_KEY"]) add(n);

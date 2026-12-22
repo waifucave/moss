@@ -12,7 +12,7 @@
 //      resources\daemon;
 //   3. the marker (a test-marked core).
 //
-// The job's sandbox setup and WinFsp's install run before this (setup copies the built core; this build replaces it).
+// The job builds the unmarked setup core in dist after staging. The measured pair uses the copy in resources.
 // Windows x64 only, and for a CI runner: it builds, and starts nothing.
 import { spawnSync } from "node:child_process";
 import { copyFileSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync } from "node:fs";
@@ -21,6 +21,7 @@ import { BUNDLED_MANIFEST_FILE } from "../../packages/core/src/bundled-plugins-d
 import { launcherProblem } from "../../packages/core/src/fence/windows-launcher";
 import { bundledFiles } from "../bundled-binaries";
 import { CONPTY_BUILD, CONPTY_OUTPUT, LINK_BUILD, LINK_OUTPUT, MOUNT_BUILD, MOUNT_OUTPUT, SRT_WIN_OUTPUT, linkBuildEnv } from "../build-packages";
+import { WIN_LAUNCH_BUILD, WIN_LAUNCH_FILE, WIN_LAUNCH_OUTPUT } from "../release/win-launch";
 import { daemonOutput } from "../build-daemon";
 import { buildBundledPlugins, writeStagedManifest } from "../release/bundled-plugins";
 import { testBuildMarkerProblems } from "../test-build";
@@ -46,19 +47,21 @@ async function main(argv: string[], root: string): Promise<number> {
   const launcher = at(SRT_WIN_OUTPUT);
   const bad = launcherProblem(launcher, "x64");
   if (bad !== null) throw new Error(`the sandbox's launcher (built by the job's own step): ${bad}`);
-  const built = await buildBundledPlugins(root, plugins, TARGET);
+  const built = await buildBundledPlugins(root, plugins, TARGET, { stage: { allowCiArtifacts: true } });
   const manifest = writeStagedManifest(plugins, manifestFile);
   console.log(`stage-packaged-windows: the bundled plugins: ${built.files.length} files built, ${Object.keys(manifest.files).length} measured`);
   must("the test-marked core", [process.execPath, "scripts/build-daemon.ts", "--target", TARGET, "--plugins-manifest", manifestFile, "--test-build"], root);
   must("the link sidecar", LINK_BUILD, root, linkBuildEnv(process.env, root));
   must("the terminal's pseudo-console helper", CONPTY_BUILD, root, linkBuildEnv(process.env, root));
-  must("the cross-computer mount helper", MOUNT_BUILD, root);
+  must("the cross-computer mount helper", MOUNT_BUILD, root, linkBuildEnv(process.env, root));
+  must("the logon task's window-less launcher", WIN_LAUNCH_BUILD, root, linkBuildEnv(process.env, root));
   const core = at(daemonOutput(TARGET));
   copyFileSync(core, join(daemon, "moss-core.exe"));
   copyFileSync(at(`${LINK_OUTPUT}.exe`), join(daemon, "moss-link.exe"));
   copyFileSync(at(CONPTY_OUTPUT), join(daemon, "moss-conpty.exe"));
   copyFileSync(launcher, join(daemon, "srt-win.exe"));
   copyFileSync(at(`${MOUNT_OUTPUT}.exe`), join(daemon, "moss-mount.exe"));
+  copyFileSync(at(WIN_LAUNCH_OUTPUT), join(daemon, WIN_LAUNCH_FILE));
   for (const f of bundledFiles(TARGET)) if (existsSync(join(dirname(core), f))) copyFileSync(join(dirname(core), f), join(daemon, f));
   rmSync(manifestFile, { force: true });
   const marker = testBuildMarkerProblems("the staged moss-core.exe", new Uint8Array(readFileSync(join(daemon, "moss-core.exe"))), true);

@@ -598,7 +598,7 @@ describe("daemon wiring — the memory-key migration runs behind its flag", () =
         const quiet = lines.length;
 
         live = settingsWith(true);
-        rt!.applySettings(live); // the settings-watcher's diff path — no restart anywhere
+        await rt!.applySettings(live); // the settings-watcher's diff path — no restart anywhere
         expect(lines.slice(quiet).filter((l) => l.includes("memory-key migration"))).toHaveLength(1);
         expect(memoryBody(home, first.newKey)).toBe("# alpha\n");
         expect(rt!.records.get(first.sessionId)!.memoryProjectKey).toBe(first.newKey);
@@ -606,9 +606,9 @@ describe("daemon wiring — the memory-key migration runs behind its flag", () =
 
         // Every later settings change re-enters this path; it must not re-plan a finished migration.
         const after = lines.length;
-        rt!.applySettings(settingsWith(true));
+        await rt!.applySettings(settingsWith(true));
         live = settingsWith(false);
-        rt!.applySettings(live);
+        await rt!.applySettings(live);
         expect(lines).toHaveLength(after);
       } finally {
         await rt?.close();
@@ -699,12 +699,12 @@ describe("daemon wiring — the memory-key migration runs behind its flag", () =
         expect(marker(rt!)).toBe(null); // nothing is marked done while something is still refused
 
         // An unrelated settings change must not repeat the refusal list.
-        rt!.applySettings(live);
+        await rt!.applySettings(live);
         expect(lines.filter((l) => l.startsWith("memory-key migration refused"))).toHaveLength(1);
 
         // The user clears the obstruction and touches settings: no restart, and it completes.
         rmSync(join(storeProjectsDir(home), blocked.newKey, "memory"), { recursive: true, force: true });
-        rt!.applySettings(live);
+        await rt!.applySettings(live);
         expect(memoryBody(home, blocked.newKey)).toBe("# blocked\n");
         expect(rt!.records.get(blocked.sessionId)!.memoryProjectKey).toBe(blocked.newKey);
         expect(liveMemDir(home, rt!, blocked.cwd)).toBe(join(storeProjectsDir(home), blocked.newKey, "memory"));
@@ -821,7 +821,7 @@ describe("daemon wiring — the memory-key migration runs behind its flag", () =
         rt!.db.db.run("DROP TABLE schema_meta");
 
         live = settingsWith(true);
-        expect(() => rt!.applySettings(live)).not.toThrow();   // the contract, asserted on the statement that broke it
+        expect(await rt!.applySettings(live).then(() => "settled", () => "threw")).toBe("settled");   // the contract, asserted on the statement that broke it
         expect(lines.some((l) => l.includes("memory-key migration failed"))).toBe(true);
         // The map is untouched and the live path still answers.
         expect(rt!.relocatedMemoryKey(first.oldKey)).toBeUndefined();
@@ -863,7 +863,7 @@ describe("daemon wiring — the memory-key migration runs behind its flag", () =
         rt!.db.db.run("DROP TABLE memory_key_manifest");
 
         live = settingsWith(true);
-        expect(() => rt!.applySettings(live)).not.toThrow();
+        expect(await rt!.applySettings(live).then(() => "settled", () => "threw")).toBe("settled");
         expect(lines.some((l) => l.includes("memory-key migration failed"))).toBe(true);
         expect(lines.some((l) => l.includes("memory-key map could not be rebuilt"))).toBe(true);
         // The last known map is KEPT (nothing had been relocated, so it is empty) and the live path
@@ -904,13 +904,13 @@ describe("daemon wiring — the memory-key migration runs behind its flag", () =
         expect(lines.filter((l) => l.includes("declined"))).toHaveLength(1);
 
         // An unrelated settings edit re-enters this path: the decline must not narrate again.
-        rt!.applySettings(settingsWith(pinned));
+        await rt!.applySettings(settingsWith(pinned));
         expect(lines.filter((l) => l.includes("declined"))).toHaveLength(1);
 
         // The user clears the override. A decline is not an attempt, so this is answered LIVE.
         pinOverride(undefined);
         live = settingsWith(undefined);
-        rt!.applySettings(live);
+        await rt!.applySettings(live);
         expect(memoryBody(home, first.newKey)).toBe("# alpha\n");
         expect(rt!.records.get(first.sessionId)!.memoryProjectKey).toBe(first.newKey);
         expect(liveMemDir(home, rt!, first.cwd)).toBe(join(storeProjectsDir(home), first.newKey, "memory"));

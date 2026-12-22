@@ -57,7 +57,7 @@ async function two() {
 }
 
 describe("home/memory", () => {
-  test("a bot's own sessions read and write its memory, on this computer, with their normal tools", async () => {
+  test("a bot's own sessions read and write its memory, on this environment, with their normal tools", async () => {
     const { studio, changed } = await two();
     const t = studio.node.tree;
     await t.write("home/memory/MEMORY.md", utf8("# Alpha\n"), { as: ALPHA, here: JUDGED });
@@ -81,7 +81,7 @@ describe("home/memory", () => {
     expect(changed.every((c) => c.startsWith("Studio alpha "))).toBe(true);
   });
 
-  test("only bots reach it (another bot as the fence says): not coding sessions, agents, plugins or another computer, by any path", async () => {
+  test("only bots reach it (another bot as the fence says): not coding sessions, agents, plugins or another environment, by any path", async () => {
     const { studio, laptop } = await two();
     const t = studio.node.tree;
     await t.write("home/memory/secret.md", utf8("alpha's"), { as: ALPHA, here: JUDGED });
@@ -131,7 +131,7 @@ describe("home/memory", () => {
     expect(readFileSync(join(studio.mossHome, "bots", "alpha", "memory", "secret.md"), "utf8")).toBe("alpha's");
   });
 
-  test("each computer keeps its own copy: a write lands while the other computer is off, and the sync is told", async () => {
+  test("each environment keeps its own copy: a write lands while the other environment is off, and the sync is told", async () => {
     const { studio, laptop, changed } = await two();
     cluster.net.partition(studio.device);
     expect(laptop.node.registry.get("Studio")!.state).toBe("offline");
@@ -141,7 +141,7 @@ describe("home/memory", () => {
     expect(changed).toContain("Laptop1 alpha MEMORY.md");
   });
 
-  test("files leave memory for another computer only by Read and Write; they come in from one by copy", async () => {
+  test("files leave memory for another environment only by Read and Write; they come in from one by copy", async () => {
     const { studio, laptop } = await two();
     const t = studio.node.tree;
     await t.write("home/memory/a.md", utf8("a"), { as: ALPHA, here: JUDGED });
@@ -187,7 +187,7 @@ describe("home/memory", () => {
     expect(readFileSync(join(dir, "MEMORY.md"), "utf8")).toBe("ghost's");
   });
 
-  test("no computer can be called memory", () => {
+  test("no environment can be called memory", () => {
     expect(computerNameProblem("memory")).toContain("home/memory");
     expect(computerNameProblem("Memory")).not.toBeNull();
     expect(computerNameProblem("Memory2")).toBeNull();

@@ -5,14 +5,14 @@ import { BACKENDS, FOLDERS, OPTIONS, RECENT } from "../gallery/fixtures";
 describe("the + flow's preselection", () => {
   const choices = agentChoices(BACKENDS, "Studio");
 
-  test("only agents a person can start; the ones this computer has first, MOSS's own first among them", () => {
+  test("only agents a person can start; the ones this environment has first, MOSS's own first among them", () => {
     expect(choices.map((c) => [c.id, c.installed])).toEqual([
       ["moss-code", true], ["claude-code", true], ["codex", true], ["cursor", true], ["gemini", true], ["kilo", true], ["opencode", true], ["qwen", false],
     ]);
     expect(choices.some((c) => c.id === "moss-subagent")).toBe(false);
   });
 
-  test("the agent: the last used, else MOSS's own, else the first this computer has; never one it lacks", () => {
+  test("the agent: the last used, else MOSS's own, else the first this environment has; never one it lacks", () => {
     expect(pickAgent(choices, RECENT)).toEqual({ agent: "claude-code", from: "last" });
     expect(pickAgent(choices, undefined)).toEqual({ agent: "moss-code", from: "moss" });
     expect(pickAgent(choices, { backend: "qwen" })).toEqual({ agent: "moss-code", from: "moss" });

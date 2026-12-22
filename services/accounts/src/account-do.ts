@@ -273,7 +273,7 @@ export class AccountDO extends DurableObject<Env> {
   }
 
   /** Whether `device` may have a token for `aud` now: listed, not revoked, its signature good and its `t` new. */
-  async allowMint(account: string, device: string, aud: string, t: number, sig: string): Promise<Reply> {
+  async allowMint(account: string, device: string, aud: string, t: number, sig: string): Promise<Reply<{ kind: string }>> {
     if (this.gone()) return AccountDO.GONE;
     const existing = this.row(device);
     if (!existing || existing.revoked_at !== null) return { status: 403, error: "not_member" };
@@ -286,6 +286,6 @@ export class AccountDO extends DurableObject<Env> {
     const last = this.sql.exec<{ last_t: number }>("SELECT last_t FROM mints WHERE device = ? AND aud = ?", device, aud).toArray()[0];
     if (last && t <= last.last_t) return { status: 409, error: "replay" };
     this.sql.exec("INSERT INTO mints (device, aud, last_t) VALUES (?, ?, ?) ON CONFLICT (device, aud) DO UPDATE SET last_t = excluded.last_t", device, aud, t);
-    return { status: 200 };
+    return { status: 200, body: { kind: existing.kind } };
   }
 }

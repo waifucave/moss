@@ -105,21 +105,21 @@ export function cloudNotRunningRefusal(
   // too, on purpose: telling it from a member needs the parts that aren't up; once they are, it goes at once.)
   const others = here.otherComputers();
   if (others === undefined) {
-    return new ContractError("refused", `${pluginId} provides cloud computers, and this computer's list of other computers can't be read yet, so what to do with their machines can't be asked: wait a minute or restart MOSS and ${verb} again`);
+    return new ContractError("refused", `${pluginId} provides cloud environments, and this environment's list of other environments can't be read yet, so what to do with their machines can't be asked: wait a minute or restart MOSS and ${verb} again`);
   }
   if (others.length > 0) {
-    return new ContractError("refused", `${pluginId} provides cloud computers, and this computer's cloud computers aren't running, and it is not the only computer: ${verb} on the main computer (${others.join(", ")}${others.length > 1 ? ": whichever is main" : ""}), where you are asked what to do with their machines`);
+    return new ContractError("refused", `${pluginId} provides cloud environments, and this environment's cloud environments aren't running, and it is not the only computer: ${verb} on the main environment (${others.join(", ")}${others.length > 1 ? ": whichever is main" : ""}), where you are asked what to do with their machines`);
   }
   // This computer's own record: a file that can't be read is not "no machines".
   let machines: string[];
   try {
     machines = here.machinesOf(ids);
   } catch {
-    return new ContractError("refused", `${pluginId} provides cloud computers, and this computer's record of them (cloud.json) can't be read, so it can't be known whether any machine would be left billing: fix or remove that file, or wait a minute or restart MOSS and ${verb} again`);
+    return new ContractError("refused", `${pluginId} provides cloud environments, and this environment's record of them (cloud.json) can't be read, so it can't be known whether any machine would be left billing: fix or remove that file, or wait a minute or restart MOSS and ${verb} again`);
   }
   // It lists none: nothing can be left billing, so nothing to ask.
   if (machines.length === 0) return undefined;
-  return new ContractError("refused", `${pluginId} provides cloud computers (${machines.join(", ")}), and this computer's cloud computers aren't running (still starting, or they did not start: see the daemon log), so what to do with the machines can't be asked: wait a minute or restart MOSS and ${verb} again, or ${verb} on the main computer if another computer is the main`);
+  return new ContractError("refused", `${pluginId} provides cloud environments (${machines.join(", ")}), and this environment's cloud environments aren't running (still starting, or they did not start: see the daemon log), so what to do with the machines can't be asked: wait a minute or restart MOSS and ${verb} again, or ${verb} on the main environment if another environment is the main`);
 }
 
 /** The question before a plugin goes (removed or switched off), whichever state this computer's cloud computers are in:
@@ -203,7 +203,7 @@ export class CloudPoint {
         if (!this.#active()) break;
         const { folders, held } = cloudFolders(this.#registry);
         last = await this.#cloud.reconcile(folders, held);
-        for (const f of last.failed) this.#log?.(`cloud computer ${f.name} not changed: ${f.reason}`);
+        for (const f of last.failed) this.#log?.(`cloud environment ${f.name} not changed: ${f.reason}`);
       } while (this.#again);
       return last;
     };
@@ -226,7 +226,7 @@ export class CloudPoint {
     const ids = providerEntryIds(this.#registry, pluginId);
     if (ids.length === 0) return undefined;
     if (!this.#active()) {
-      throw new ContractError("refused", `${pluginId} provides cloud computers, and only the main computer manages them: ${action === "remove" ? "remove" : "switch"} it ${action === "remove" ? "" : "off "}on the main computer, where you are asked what to do with their machines`.replace("  ", " "));
+      throw new ContractError("refused", `${pluginId} provides cloud environments, and only the main environment manages them: ${action === "remove" ? "remove" : "switch"} it ${action === "remove" ? "" : "off "}on the main environment, where you are asked what to do with their machines`.replace("  ", " "));
     }
     const r = await this.#cloud.askRetire(ids, action);
     return r === undefined ? undefined : { note: r.note, commit: async () => void (await r.commit()) };

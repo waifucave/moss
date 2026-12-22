@@ -17,7 +17,7 @@ const SESSIONS = [
   s("task-1", { kind: "side-thread", parent: "s_alpha", title: "Weekly digest", status: "idle" }),
 ];
 
-function mount(node: (navigate: (r: unknown) => void, open: (id: string) => void) => ReactNode) {
+function mount(node: (navigate: (r: unknown) => void, open: (id: string) => void) => ReactNode, sessions: SessionView[] = SESSIONS) {
   const core = fakeCore({
     "session.changes": () => ({ label: "lane/f-m2", added: 120, removed: 30, files: 9, prs: [{ id: "p1", title: "F-M2", repo: "moss", number: 170, state: "open" }] }),
     "session.outputs": () => ({ items: [{ id: "o1", name: "Shell screens", kind: "page" }], more: 0 }),
@@ -26,7 +26,7 @@ function mount(node: (navigate: (r: unknown) => void, open: (id: string) => void
     "session.createPr": () => ({ ok: true }),
   });
   const api = fakeApi({
-    sessions: { watch: () => () => undefined, history: async () => ({ events: [], hasMore: false }), follow: () => () => undefined,  get: async (id) => SESSIONS.find((x) => x.id === id)!, list: async () => SESSIONS },
+    sessions: { watch: () => () => undefined, history: async () => ({ events: [], hasMore: false }), follow: () => () => undefined,  get: async (id) => sessions.find((x) => x.id === id)!, list: async () => sessions },
     computers: { list: async () => [computerView("Studio", { device: "d1", level: "ask-risky", link: "self", isMain: true })] },
   });
   const routes: unknown[] = [];
@@ -36,11 +36,27 @@ function mount(node: (navigate: (r: unknown) => void, open: (id: string) => void
 }
 
 describe("the session column", () => {
+  test("each agent reads how it ended: a failure first, then the status; a waiting card still needs you", async () => {
+    const kid = (id: string, extra: Partial<SessionView>) => s(id, { parent: "code-1", backend: "Codex", title: id, ...extra });
+    mount(() => <SessionColumn props={{ session: "code-1", sessionKind: "coding" }} />, [
+      SESSIONS[0]!,
+      kid("crashed-one", { failure: "crashed" }),
+      kid("signin-one", { failure: "sign-in" }),
+      kid("error-one", { failure: "error" }),
+      kid("plain-one", {}),
+      kid("again-one", { status: "prompting", failure: "crashed" }),
+      kid("waiting-one", { failure: "crashed", needsYou: { cards: 1, questions: 0 } }),
+    ]);
+    await act(() => settle());
+    const word = (id: string) => screen.getByRole("button", { name: new RegExp(id) }).querySelector(".cl-session__meta")!.textContent;
+    expect(["crashed-one", "signin-one", "error-one", "plain-one", "again-one", "waiting-one"].map(word)).toEqual(["Crashed", "Needs sign-in", "Failed", "Finished", "Running", "Needs you"]);
+  });
+
   test("a coding session's: its agents, where it runs, context, connectors, outputs and changes", async () => {
     const { core, routes, opened } = mount((navigate, open) => <SessionColumn props={{ session: "code-1", sessionKind: "coding", navigate, onOpenAgent: open }} />);
     await act(() => settle());
-    expect(screen.getByText("This computer")).toBeTruthy();
-    expect(screen.getByText("Level: Ask when risky")).toBeTruthy();
+    expect(screen.getByText("This environment")).toBeTruthy();
+    expect(screen.getByText("Level: Ask before risky actions")).toBeTruthy();
     expect(screen.getByText("moss · ~/projects")).toBeTruthy();
     expect(screen.getByRole("meter", { name: "20% of the context used" })).toBeTruthy();
     expect(screen.getByRole("button", { name: "1 to sign in again" })).toBeTruthy();

@@ -62,6 +62,12 @@
                   "type": "string",
                   "maxLength": 32
                 },
+                "manageSettings": {
+                  "type": "boolean"
+                },
+                "visualAnswers": {
+                  "type": "boolean"
+                },
                 "greeting": {
                   "type": "string",
                   "maxLength": 20000
@@ -113,7 +119,18 @@
                         "round",
                         "tall",
                         "dot",
-                        "calm"
+                        "calm",
+                        "capsule"
+                      ]
+                    },
+                    "material": {
+                      "type": "string",
+                      "enum": [
+                        "flat",
+                        "glow",
+                        "clay",
+                        "glass",
+                        "fold"
                       ]
                     },
                     "temper": {
@@ -124,9 +141,14 @@
                         "slow",
                         "bright"
                       ]
+                    },
+                    "seed": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 4294967295
                     }
                   },
-                  "additionalProperties": false
+                  "additionalProperties": {}
                 },
                 "madeBy": {
                   "oneOf": [
@@ -141,7 +163,7 @@
                       "required": [
                         "kind"
                       ],
-                      "additionalProperties": false
+                      "additionalProperties": {}
                     },
                     {
                       "type": "object",
@@ -160,7 +182,7 @@
                         "kind",
                         "id"
                       ],
-                      "additionalProperties": false
+                      "additionalProperties": {}
                     },
                     {
                       "type": "object",
@@ -179,7 +201,7 @@
                         "kind",
                         "plugin"
                       ],
-                      "additionalProperties": false
+                      "additionalProperties": {}
                     },
                     {
                       "type": "object",
@@ -192,7 +214,7 @@
                       "required": [
                         "kind"
                       ],
-                      "additionalProperties": false
+                      "additionalProperties": {}
                     }
                   ]
                 },
@@ -221,7 +243,7 @@
                 "mainSession",
                 "instructionsBytes"
               ],
-              "additionalProperties": false
+              "additionalProperties": {}
             }
           }
         },
@@ -325,7 +347,18 @@
                   "round",
                   "tall",
                   "dot",
-                  "calm"
+                  "calm",
+                  "capsule"
+                ]
+              },
+              "material": {
+                "type": "string",
+                "enum": [
+                  "flat",
+                  "glow",
+                  "clay",
+                  "glass",
+                  "fold"
                 ]
               },
               "temper": {
@@ -336,6 +369,11 @@
                   "slow",
                   "bright"
                 ]
+              },
+              "seed": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 4294967295
               }
             },
             "additionalProperties": false
@@ -385,6 +423,12 @@
               "effort": {
                 "type": "string",
                 "maxLength": 32
+              },
+              "manageSettings": {
+                "type": "boolean"
+              },
+              "visualAnswers": {
+                "type": "boolean"
               },
               "greeting": {
                 "type": "string",
@@ -437,7 +481,18 @@
                       "round",
                       "tall",
                       "dot",
-                      "calm"
+                      "calm",
+                      "capsule"
+                    ]
+                  },
+                  "material": {
+                    "type": "string",
+                    "enum": [
+                      "flat",
+                      "glow",
+                      "clay",
+                      "glass",
+                      "fold"
                     ]
                   },
                   "temper": {
@@ -448,9 +503,14 @@
                       "slow",
                       "bright"
                     ]
+                  },
+                  "seed": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 4294967295
                   }
                 },
-                "additionalProperties": false
+                "additionalProperties": {}
               },
               "madeBy": {
                 "oneOf": [
@@ -465,7 +525,7 @@
                     "required": [
                       "kind"
                     ],
-                    "additionalProperties": false
+                    "additionalProperties": {}
                   },
                   {
                     "type": "object",
@@ -484,7 +544,7 @@
                       "kind",
                       "id"
                     ],
-                    "additionalProperties": false
+                    "additionalProperties": {}
                   },
                   {
                     "type": "object",
@@ -503,7 +563,7 @@
                       "kind",
                       "plugin"
                     ],
-                    "additionalProperties": false
+                    "additionalProperties": {}
                   },
                   {
                     "type": "object",
@@ -516,7 +576,7 @@
                     "required": [
                       "kind"
                     ],
-                    "additionalProperties": false
+                    "additionalProperties": {}
                   }
                 ]
               },
@@ -545,7 +605,7 @@
               "mainSession",
               "instructionsBytes"
             ],
-            "additionalProperties": false
+            "additionalProperties": {}
           }
         },
         "required": [
@@ -623,6 +683,18 @@
                   }
                 ]
               },
+              "manageSettings": {
+                "type": [
+                  "boolean",
+                  "null"
+                ]
+              },
+              "visualAnswers": {
+                "type": [
+                  "boolean",
+                  "null"
+                ]
+              },
               "greeting": {
                 "anyOf": [
                   {
@@ -683,7 +755,18 @@
                           "round",
                           "tall",
                           "dot",
-                          "calm"
+                          "calm",
+                          "capsule"
+                        ]
+                      },
+                      "material": {
+                        "type": "string",
+                        "enum": [
+                          "flat",
+                          "glow",
+                          "clay",
+                          "glass",
+                          "fold"
                         ]
                       },
                       "temper": {
@@ -694,6 +777,11 @@
                           "slow",
                           "bright"
                         ]
+                      },
+                      "seed": {
+                        "type": "integer",
+                        "minimum": 0,
+                        "maximum": 4294967295
                       }
                     },
                     "additionalProperties": false
@@ -985,6 +1073,12 @@
                 "type": "string",
                 "maxLength": 32
               },
+              "manageSettings": {
+                "type": "boolean"
+              },
+              "visualAnswers": {
+                "type": "boolean"
+              },
               "greeting": {
                 "type": "string",
                 "maxLength": 20000
@@ -1036,7 +1130,18 @@
                       "round",
                       "tall",
                       "dot",
-                      "calm"
+                      "calm",
+                      "capsule"
+                    ]
+                  },
+                  "material": {
+                    "type": "string",
+                    "enum": [
+                      "flat",
+                      "glow",
+                      "clay",
+                      "glass",
+                      "fold"
                     ]
                   },
                   "temper": {
@@ -1047,9 +1152,14 @@
                       "slow",
                       "bright"
                     ]
+                  },
+                  "seed": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 4294967295
                   }
                 },
-                "additionalProperties": false
+                "additionalProperties": {}
               },
               "madeBy": {
                 "oneOf": [
@@ -1064,7 +1174,7 @@
                     "required": [
                       "kind"
                     ],
-                    "additionalProperties": false
+                    "additionalProperties": {}
                   },
                   {
                     "type": "object",
@@ -1083,7 +1193,7 @@
                       "kind",
                       "id"
                     ],
-                    "additionalProperties": false
+                    "additionalProperties": {}
                   },
                   {
                     "type": "object",
@@ -1102,7 +1212,7 @@
                       "kind",
                       "plugin"
                     ],
-                    "additionalProperties": false
+                    "additionalProperties": {}
                   },
                   {
                     "type": "object",
@@ -1115,7 +1225,7 @@
                     "required": [
                       "kind"
                     ],
-                    "additionalProperties": false
+                    "additionalProperties": {}
                   }
                 ]
               },
@@ -1144,7 +1254,7 @@
               "mainSession",
               "instructionsBytes"
             ],
-            "additionalProperties": false
+            "additionalProperties": {}
           }
         },
         "required": [
@@ -1828,6 +1938,12 @@
                 "type": "string",
                 "maxLength": 32
               },
+              "manageSettings": {
+                "type": "boolean"
+              },
+              "visualAnswers": {
+                "type": "boolean"
+              },
               "greeting": {
                 "type": "string",
                 "maxLength": 20000
@@ -1879,7 +1995,18 @@
                       "round",
                       "tall",
                       "dot",
-                      "calm"
+                      "calm",
+                      "capsule"
+                    ]
+                  },
+                  "material": {
+                    "type": "string",
+                    "enum": [
+                      "flat",
+                      "glow",
+                      "clay",
+                      "glass",
+                      "fold"
                     ]
                   },
                   "temper": {
@@ -1890,9 +2017,14 @@
                       "slow",
                       "bright"
                     ]
+                  },
+                  "seed": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 4294967295
                   }
                 },
-                "additionalProperties": false
+                "additionalProperties": {}
               },
               "madeBy": {
                 "oneOf": [
@@ -1906,7 +2038,8 @@
                     },
                     "required": [
                       "kind"
-                    ]
+                    ],
+                    "additionalProperties": {}
                   },
                   {
                     "type": "object",
@@ -1924,7 +2057,8 @@
                     "required": [
                       "kind",
                       "id"
-                    ]
+                    ],
+                    "additionalProperties": {}
                   },
                   {
                     "type": "object",
@@ -1942,7 +2076,8 @@
                     "required": [
                       "kind",
                       "plugin"
-                    ]
+                    ],
+                    "additionalProperties": {}
                   },
                   {
                     "type": "object",
@@ -1954,7 +2089,8 @@
                     },
                     "required": [
                       "kind"
-                    ]
+                    ],
+                    "additionalProperties": {}
                   }
                 ]
               },
@@ -1982,7 +2118,8 @@
               "createdAt",
               "mainSession",
               "instructionsBytes"
-            ]
+            ],
+            "additionalProperties": {}
           }
         },
         "required": [

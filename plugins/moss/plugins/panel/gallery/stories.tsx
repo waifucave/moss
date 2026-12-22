@@ -14,7 +14,7 @@ export const panelStories: Story[] = [
   {
     id: "panel/session",
     title: "The session column",
-    notes: "Agents and tasks, where it runs (the computer and its level, the folders, the branch), context use, connectors, outputs, and changes with the create-PR button and the PRs.",
+    notes: "Agents and tasks, where it runs (the environment and its level, the folders, the branch), context use, connectors, outputs, and changes with the create-PR button and the PRs.",
     width: 293,
     render: () => <SessionView {...SESSION} />,
   },

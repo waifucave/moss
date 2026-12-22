@@ -253,7 +253,23 @@ function Check-NoDynamicCrt {
 Check-Tools
 Sync-Source
 Apply-Patches
+# The launcher's bytes follow the exact MSVC toolset and SDK it links with, and a hosted image's toolset moves with each
+# Visual Studio update. On CI (the fence's jobs and the release build alike) the host build runs on the toolset the pin was
+# measured on (scripts/ci/windows-fence/pinned-msvc.ps1); a build by hand, and a cross-build with -Target, use the machine's.
+$pinnedToolchain = $env:GITHUB_ACTIONS -eq "true" -and $Target -eq ""
+if ($pinnedToolchain) {
+  . (Join-Path $root "scripts/ci/windows-fence/pinned-msvc.ps1")
+  if ($env:MOSS_PINNED_MSVC -eq "1") {
+    # Loaded by the caller (build-launcher.ps1): trust it only if it really is the pinned instance's environment.
+    Assert-PinnedMsvcEnvironment
+  } else {
+    Use-PinnedMsvc -Arch $(if ($env:PROCESSOR_ARCHITECTURE -eq "ARM64") { "arm64" } else { "x64" })
+  }
+} else {
+  Write-Warning "build-srt-win: the machine's own MSVC toolset is in use (not CI, or a -Target build); the Authenticode digest decides whether it is the pinned one"
+}
 Build-Launcher
+if ($pinnedToolchain) { Write-BuiltLinkerVersion $outExe }
 Check-NoDynamicCrt
 
 if ($ExpectedDigest -eq "") {

@@ -51,7 +51,7 @@ async function start(answer: (r: ApprovalRequest) => { allowed: boolean; by: str
 
 const until = async (ok: () => boolean, ms = 8000) => { const end = Date.now() + ms; while (!ok() && Date.now() < end) await new Promise((r) => setTimeout(r, 20)); };
 
-describe("cloud computers in the daemon's parts", () => {
+describe("cloud environments in the daemon's parts", () => {
   test("the folder in the registry makes a VM after the person's card is approved, with a join ticket in its cloud-init", async () => {
     const { rig, parts, asked } = await start(() => ({ allowed: true, by: "card" }));
     await until(() => rig.cloud.billed() === 1);

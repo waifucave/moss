@@ -9,7 +9,9 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import { existsSync, linkSync, mkdirSync, readdirSync, readFileSync, realpathSync, statSync, writeFileSync, chmodSync } from "node:fs";
 import { join } from "node:path";
-import type { Caller, Level, Os } from "@waifucave/moss-protocol";
+import { MossApprovalBroker, UNRESOLVED_PATHS_REASON } from "../../src/approvals/broker";
+import { FakeClock } from "../../src/contracts/fakes/clock";
+import type { Caller, Card, Level, Os } from "@waifucave/moss-protocol";
 import { LEVELS } from "@waifucave/moss-protocol";
 import { levelDecision, type ApprovalBroker } from "../../src/contracts/approval-broker";
 import { botApprovalCheck, botPathsJudge, fileToolCheckOptions } from "../../src/approvals/bot-check";
@@ -65,7 +67,7 @@ function judgeOn(studio: TestComputer, start: Level) {
   } as unknown as BotSessionContext;
   const fence = new MossFence({ home: studio.home, mossHome: studio.mossHome, temp: join(studio.home, "tmp") });
   const pathFolders = [join(studio.home, ".local", "bin")];
-  const sandboxOf = () => botSandboxSettings(fence.forCaller(BOT).policy(), { mossHome: studio.mossHome, userHome: studio.home, level: level.now, ownFolders: [scratch], pathFolders });
+  const sandboxOf = () => botSandboxSettings(fence.forCaller(BOT).policy(), { mossHome: studio.mossHome, userHome: studio.home, level: level.now, windows: os === "windows", ownFolders: [scratch, ctx.paths.root], pathFolders });
   const opts = fileToolCheckOptions({
     userHome: studio.home, userHomeReal: realpathSync(studio.home), mossHome: studio.mossHome, localComputer: "Studio", fence, os,
     levelOf: () => level.now,
@@ -93,7 +95,7 @@ function judgeOn(studio: TestComputer, start: Level) {
 
 const posixOnly = process.platform === "win32" ? test.skip : test;
 
-describe("a transfer into this computer is judged as the bot's own Write of every path that lands, at every level", () => {
+describe("a transfer into this environment is judged as the bot's own Write of every path that lands, at every level", () => {
   for (const level of LEVELS) {
     posixOnly(`${level}: an ordinary file, a folder holding a .git hook, a PATH folder's entry; the exec bit; a hard link at the source`, async () => {
       const { studio, laptop } = await two(level);
@@ -154,10 +156,10 @@ describe("a transfer into this computer is judged as the bot's own Write of ever
   }
 });
 
-describe("both ends on this computer, while the shell is on another one: the session's own shell, never the tree", () => {
+describe("both ends on this environment, while the shell is on another one: the session's own shell, never the tree", () => {
   test("cp and mv route here on the real paths, the folder on Laptop1 kept; the tree's tools refuse them for a session", async () => {
     const { studio } = await two("ask-risky");
-    const r = new TreeRouter({ directory: studio.node.peers.directory(), resolve: (p, who) => studio.node.tree.resolve(p, who), names: () => studio.node.registry.list().map((x) => x.name) }, BOT);
+    const r = new TreeRouter({ directory: studio.node.peers.directory(), resolve: (p, who) => studio.node.tree.resolve(p, who), names: () => studio.node.registry.list().map((x) => x.name) }, BOT, { shell: "by-folder" });
     r.settled(r.route("Bash", { command: "cd home/Laptop1" }), "home/Laptop1");
     expect(r.treeCwd).toBe("home/Laptop1");
     for (const verb of ["cp", "mv"]) {
@@ -182,7 +184,7 @@ describe("both ends on this computer, while the shell is on another one: the ses
   });
 });
 
-describe("a move out of this computer: its delete is judged here, at this computer's level", () => {
+describe("a move out of this computer: its delete is judged here, at this environment's level", () => {
   for (const level of LEVELS) {
     posixOnly(`${level}: removed from Studio only where the level lets a delete through, with at most one card`, async () => {
       const { studio, laptop } = await two(level);
@@ -200,7 +202,7 @@ describe("a move out of this computer: its delete is judged here, at this comput
   }
 });
 
-describe("this computer's holder serves a session only with its own judgement (ruling 1)", () => {
+describe("this environment's holder serves a session only with its own judgement (ruling 1)", () => {
   test("every operation refuses a session's call that carries none; the same call with one is served", async () => {
     const { studio } = await two("automatic");
     mkdirSync(join(studio.home, "w"), { recursive: true });
@@ -337,6 +339,69 @@ describe("the level read again at each landing (should-fix 2)", () => {
     expect(existsSync(join(studio.home, "Documents", "many"))).toBe(false);
     expect(readdirSync(join(studio.home, "Documents")).filter((x) => x.startsWith(".moss-receiving-"))).toEqual([]);
   }, 60_000);
+});
+
+describe("a plugin saves its results on the environment holding the bot’s folders", () => {
+  test("Web fetch saves both pages in scratch while attached elsewhere, at every level", async () => {
+    cluster = new Cluster();
+    const studio = await cluster.add("Studio", { mcp: () => ({
+      placement: name => ({ name, kind: "remote", computers: [] }),
+      fields: () => ({ saveTo: "saveTo" }),
+      call: async () => ({ content: ["pricing", "models"].map(page => ({
+        type: "resource", resource: { uri: `file:///${page}.md`, mimeType: "text/markdown", text: page },
+      })) }),
+      scratch: () => "home/Studio/.moss/scratch/luna",
+    }) });
+    studio.bots.push("luna");
+    const laptop = await cluster.add("Laptop1");
+    await cluster.join();
+    const memory = join(studio.mossHome, "bots", "luna", "memory");
+    mkdirSync(memory, { recursive: true });
+    for (const level of LEVELS) {
+      const j = judgeOn(studio, level);
+      const ctx = { ...j.ctx, computer: "Laptop1", attachedComputer: studio.device, level };
+      const run = async (server: string, tool: string, input: Record<string, unknown>, callId: string) => {
+        const judge = botPathsJudge(j.broker, j.opts)(ctx, () => "user");
+        return studio.node.mcp!.run(server, tool, input, {
+          session: ctx.sessionId, callId, as: BOT, here: mintHereJudge(`mcp__${server}__${tool}`, judge),
+        });
+      };
+      const reply = await run("web", "WebFetch", {}, "fetch-" + level);
+      expect(reply.computer).toBe(studio.name);
+      expect(reply.result.content).toHaveLength(2);
+      expect(readFileSync(join(j.ctx.paths.scratch, `fetch-${level}-0-pricing.md`), "utf8")).toBe("pricing");
+      expect(readFileSync(join(j.ctx.paths.scratch, `fetch-${level}-1-models.md`), "utf8")).toBe("models");
+      expect(existsSync(join(laptop.mossHome, "scratch", "luna", `fetch-${level}-0-pricing.md`))).toBe(false);
+      await run("notes", "Export", { saveTo: "home/memory" }, "note-" + level);
+      expect(readFileSync(join(memory, `note-${level}-0-pricing.md`), "utf8")).toBe("pricing");
+      expect(j.cards).toHaveLength(0);
+    }
+  }, 60_000);
+
+  test("unresolved results outside the bot's folders still ask every time with the plugin title and short folder", async () => {
+    const { studio } = await two("automatic");
+    const j = judgeOn(studio, "automatic");
+    const broker = new MossApprovalBroker({ clock: new FakeClock(), localComputer: "Studio", levels: () => "automatic" });
+    const cards: Card[] = [];
+    const result = { content: [{ type: "resource", resource: { uri: "file:///pricing.md", mimeType: "text/markdown", text: "prices" } }] };
+    for (const id of ["first", "second"]) {
+      const stop = new AbortController();
+      const off = broker.watch(e => { if (e.type === "requested") { cards.push(e.card); stop.abort(); } });
+      const judge = botPathsJudge(broker, { ...j.opts, resultTitle: () => "Web fetch" })({ ...j.ctx, computer: "Laptop1" }, () => "user", stop.signal);
+      const here = mintHereJudge("mcp__web__WebFetch", judge);
+      await expect(saveFiles(studio.node.holder, result, "home/Studio/Documents/Reports", id, BOT, here)).rejects.toThrow("refused");
+      off();
+    }
+    expect(cards).toHaveLength(2);
+    for (const card of cards) {
+      expect(card.fields).toEqual({
+        title: { type: "text", text: "Save files" }, what: { type: "text", text: "Web fetch" },
+        computer: { type: "code", code: "Laptop1" }, paths: { type: "code", code: "…/Documents/Reports" },
+        reason: { type: "text", text: UNRESOLVED_PATHS_REASON },
+      });
+      expect(card.options.map(o => o.id)).toEqual(["approve", "deny"]);
+    }
+  });
 });
 
 describe("an MCP call's files saved here are judged as the bot's Write of each (should-fix 1)", () => {

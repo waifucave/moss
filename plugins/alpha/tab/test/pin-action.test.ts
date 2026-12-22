@@ -4,6 +4,7 @@
 import { expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
+import kit from "../../../../packages/plugin-sdk/src/ui/icons/icons.json" with { type: "json" };
 
 const ALPHA = join(import.meta.dir, "..", "..");
 const manifest = JSON.parse(readFileSync(join(ALPHA, "moss.json"), "utf8"));
@@ -17,6 +18,7 @@ test("its icon: a 16 px stroke pin, a muted tone in the light and another in the
   const svg = readFileSync(join(ALPHA, "assets", "pin.svg"), "utf8");
   expect(svg).toContain('width="16" height="16"');
   expect(svg).toContain("@media (prefers-color-scheme:dark)");
-  expect(svg).toContain('d="M9 4h6l-1 5 3 3H7l3-3z"');
+  expect(svg).toContain(`d="${kit.paths.pin}"`);
+  expect(svg).toContain(`stroke-width="${kit.stroke}"`);
   expect(svg).not.toMatch(/<script|on[a-z]+=|href=|url\(/i);
 });

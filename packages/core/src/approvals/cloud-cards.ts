@@ -45,34 +45,34 @@ export type CloudCardRequest =
 
 /** MOSS's own words for each card. */
 export const CLOUD_CARD_TEXT = {
-  "cloud-create": { title: "Create a cloud computer", what: "Create a cloud computer for this folder? It costs money while it exists.", yes: "Create", no: "Not now" },
+  "cloud-create": { title: "Create a cloud environment", what: "Create a cloud environment for this folder? It costs money while it exists.", yes: "Create", no: "Not now" },
   "cloud-create-custom": {
-    title: "Create a cloud computer from a custom image",
-    what: "Create a cloud computer from the image shown, which is not MOSS's own? It costs money while it exists. MOSS will not pair it by itself: whatever that image runs is not MOSS's, so you pair it yourself afterwards, with the four words.",
+    title: "Create a cloud environment from a custom image",
+    what: "Create a cloud environment from the image shown, which is not MOSS's own? It costs money while it exists. MOSS will not pair it by itself: whatever that image runs is not MOSS's, so you pair it yourself afterwards, with the four words.",
     yes: "Create", no: "Not now",
   },
   "cloud-provider-switch-off": {
-    title: "This provider still has cloud computers",
-    what: "Switching this provider off leaves its cloud computers running and billing, and MOSS can't manage them while it is off. Delete them first, or keep them and keep paying until you switch it on again or delete them in the provider's own console?",
+    title: "This provider still has cloud environments",
+    what: "Switching this provider off leaves its cloud environments running and billing, and MOSS can't manage them while it is off. Delete them first, or keep them and keep paying until you switch it on again or delete them in the provider's own console?",
     yes: "Delete them", no: "Keep them and keep paying",
   },
   "cloud-provider-removal": {
-    title: "This provider still has cloud computers",
-    what: "Removing this provider leaves its cloud computers running and billing, and MOSS can no longer manage them. Delete them first, or keep them and keep paying until you delete them in the provider's own console?",
+    title: "This provider still has cloud environments",
+    what: "Removing this provider leaves its cloud environments running and billing, and MOSS can no longer manage them. Delete them first, or keep them and keep paying until you delete them in the provider's own console?",
     yes: "Delete them", no: "Keep them and keep paying",
   },
-  "cloud-resize": { title: "Resize a cloud computer", what: "Change this cloud computer's size? Its price changes with it.", yes: "Resize", no: "Not now" },
-  "cloud-delete-folder-removed": { title: "Delete a cloud computer", what: "Its folder was removed. Delete this cloud computer and its disk?", yes: "Delete", no: "Keep it" },
-  "cloud-delete-asked": { title: "Delete a cloud computer", what: "Delete this cloud computer and its disk?", yes: "Delete", no: "Keep it" },
-  "cloud-duplicate": { title: "A second cloud computer", what: "A second cloud computer for this folder exists. Delete it?", yes: "Delete it", no: "Keep both" },
+  "cloud-resize": { title: "Resize a cloud environment", what: "Change this cloud environment's size? Its price changes with it.", yes: "Resize", no: "Not now" },
+  "cloud-delete-folder-removed": { title: "Delete a cloud environment", what: "Its folder was removed. Delete this cloud environment and its disk?", yes: "Delete", no: "Keep it" },
+  "cloud-delete-asked": { title: "Delete a cloud environment", what: "Delete this cloud environment and its disk?", yes: "Delete", no: "Keep it" },
+  "cloud-duplicate": { title: "A second cloud environment", what: "A second cloud environment for this folder exists. Delete it?", yes: "Delete it", no: "Keep both" },
   "cloud-duplicate-report": {
-    title: "A second cloud computer",
-    what: "A second cloud computer for this folder exists. MOSS can't tell which one to keep, so it deletes neither; check both with the provider.",
+    title: "A second cloud environment",
+    what: "A second cloud environment for this folder exists. MOSS can't tell which one to keep, so it deletes neither; check both with the provider.",
     ok: "OK",
   },
-  "cloud-repair-token-expired": { title: "Pair a cloud computer again", what: "This cloud computer didn't pair before its code expired. Pair it again?", yes: "Pair again", no: "Not now" },
-  "cloud-repair-main-changed": { title: "Pair a cloud computer again", what: "The main computer changed before this cloud computer paired. Pair it again from here?", yes: "Pair again", no: "Not now" },
-  "cloud-make-main": { title: "Make it the main computer", what: "Make this cloud computer the main computer? Your bots run there from then on.", yes: "Make it the main", no: "Not now" },
+  "cloud-repair-token-expired": { title: "Pair a cloud environment again", what: "This cloud environment didn't pair before its code expired. Pair it again?", yes: "Pair again", no: "Not now" },
+  "cloud-repair-main-changed": { title: "Pair a cloud environment again", what: "The main environment changed before this cloud environment paired. Pair it again from here?", yes: "Pair again", no: "Not now" },
+  "cloud-make-main": { title: "Make it the main environment", what: "Make this cloud environment the main environment? Your bots run there from then on.", yes: "Make it the main", no: "Not now" },
 } as const;
 
 const yesNo = (t: { yes: string; no: string }): NonNullable<ApprovalRequest["options"]> => [
@@ -167,7 +167,7 @@ export function cloudCardRequest(card: CloudCardRequest, origin: TurnOrigin = "r
     case "cloud-provider-removal": {
       const t = CLOUD_CARD_TEXT[card.action === "switch-off" ? "cloud-provider-switch-off" : "cloud-provider-removal"];
       return { ...base, change: "computer-delete", options: yesNo(t), fields: {
-        title: title(t.title), what: title(t.what), detail: details([["provider", card.provider], ["cloud computers", card.machines.join(", ")]]),
+        title: title(t.title), what: title(t.what), detail: details([["provider", card.provider], ["cloud environments", card.machines.join(", ")]]),
       } };
     }
     case "cloud-make-main": {

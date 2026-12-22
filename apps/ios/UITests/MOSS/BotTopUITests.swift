@@ -1,0 +1,262 @@
+import XCTest
+
+/// The top of a bot's conversation: the bot's live face large and centred, its name on a glass capsule under it, a round
+/// drawer button at the left. The conversation passes under it. Each test prints `BOTTOP …` lines.
+@MainActor
+final class BotTopUITests: XCTestCase {
+    private func launch(_ extra: [String] = []) -> XCUIApplication {
+        let app = XCUIApplication(bundleIdentifier: "com.waifucave.moss.ios")
+        app.launchArguments = ["-screen", "conversation", "-stillMotion"] + extra
+        app.launch()
+        return app
+    }
+
+    private func element(_ app: XCUIApplication, _ id: String) -> XCUIElement {
+        app.descendants(matching: .any).matching(identifier: id).firstMatch
+    }
+
+    /// The top's face and name read as one element named for the bot: the face is drawn above the capsule, so the element
+    /// is taller than the face alone (64 pt) and reaches down to the capsule's bottom edge.
+    func testTranscriptFadesUnderTheHeaderWithoutASlab() throws {
+        for dark in [false, true] {
+            let app = launch(["-scenario", "headerFade", "-scrollTop"] + (dark ? ["-dark"] : []))
+            let header = element(app, "bot-top")
+            XCTAssertTrue(header.waitForExistence(timeout: 30))
+            let transcript = app.scrollViews["conversation-transcript"].firstMatch
+            XCTAssertTrue(transcript.waitForExistence(timeout: 15))
+            let start = app.coordinate(withNormalizedOffset: CGVector(dx: 0.6, dy: 0.66))
+            start.press(forDuration: 0.1, thenDragTo: start.withOffset(CGVector(dx: 0, dy: -230)),
+                        withVelocity: .slow, thenHoldForDuration: 0.3)
+            let shot = XCUIScreen.main.screenshot()
+            let pixels = try XCTUnwrap(BotTopEdgeUITests.Pixels(shot.image))
+            let width = app.windows.firstMatch.frame.width
+            let k = CGFloat(pixels.w) / width
+            let edge = header.frame.maxY
+            // The gutter is bare page above and below the edge, including in dark mode.
+            let gutter = (0...32).map { pixels.luma(Int(8 * k), Int((edge - 16 + CGFloat($0)) * k)) }
+            XCTAssertLessThan((gutter.max() ?? 1) - (gutter.min() ?? 0), 0.045)
+            // Measure the solid part of the tall outgoing bubble away from its text and from the face.
+            let profile = (-65...16).map { pixels.redness(Int((width - 32) * k), Int((edge + CGFloat($0)) * k)) }
+            let full = try XCTUnwrap(profile.last)
+            print("IW header dark=\(dark) red profile \(profile.map(Int.init))")
+            XCTAssertGreaterThan(full, 80)
+            XCTAssertLessThan(profile.first ?? full, full * 0.65)
+            XCTAssertGreaterThan(profile.filter { $0 > full * 0.15 && $0 < full * 0.9 }.count, 3,
+                                 "A soft fade has several intermediate rows")
+            app.terminate()
+        }
+    }
+
+    func testTheTopShowsTheBotsFaceAndItsName() {
+        let app = launch()
+        let name = element(app, "bot-top-name")
+        XCTAssertTrue(name.waitForExistence(timeout: 20), "the top has the bot's name element (face and name)")
+        XCTAssertEqual(name.label, "Alpha", "it reads as the bot's name")
+        let f = name.frame
+        print("BOTTOP name element frame \(f)")
+        XCTAssertGreaterThanOrEqual(f.height, 76, "the face (64 pt) is above the name's capsule, in the same element")
+        XCTAssertGreaterThanOrEqual(f.width, 64, "wide enough for the face")
+        let drawer = app.buttons["drawer-open"].frame
+        let bell = app.buttons["bell"].frame
+        XCTAssertEqual(drawer.midY, bell.midY, accuracy: 1)
+        XCTAssertEqual(f.minY + 32, drawer.midY, accuracy: 2, "Face and buttons share a row")
+        let centre = f.midX
+        XCTAssertEqual(centre, app.windows.firstMatch.frame.midX, accuracy: 2, "centred at the top")
+    }
+
+    func testSwipeRepliesAndMenuSelectsText() {
+        let app = launch(["-scrollTop"])
+        let bubble = app.descendants(matching: .any).matching(NSPredicate(format: "label BEGINSWITH 'You: Can you ship the docs fix tonight?'")).firstMatch
+        XCTAssertTrue(bubble.waitForExistence(timeout: 30))
+        bubble.swipeLeft()
+        let cancel = app.buttons["Cancel reply"]
+        XCTAssertTrue(cancel.waitForExistence(timeout: 10))
+        XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 10))
+        cancel.tap()
+        XCTAssertTrue(cancel.waitForNonExistence(timeout: 10))
+        bubble.press(forDuration: 0.8)
+        XCTAssertTrue(app.buttons["Reply"].waitForExistence(timeout: 10))
+        XCTAssertTrue(app.buttons["Copy"].exists)
+        app.buttons["Select Text"].tap()
+        XCTAssertTrue(app.navigationBars["Select Text"].waitForExistence(timeout: 10))
+    }
+
+    func testPairingWaitsForTheComputer() {
+        let app = XCUIApplication(bundleIdentifier: "com.waifucave.moss.ios")
+        app.launchArguments = ["-screen", "pairWords", "-stillMotion"]
+        app.launch()
+        XCTAssertTrue(app.staticTexts["Waiting for Studio"].waitForExistence(timeout: 30))
+        XCTAssertTrue(app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS 'maple'")).firstMatch.exists)
+        XCTAssertFalse(app.buttons["They match"].exists)
+    }
+
+    func testRoutineRequestIsAnOrdinaryMessage() {
+        let app = launch(["-scenario", "quiet"])
+        let face = element(app, "bot-top-name")
+        XCTAssertTrue(face.waitForExistence(timeout: 30))
+        face.tap()
+        let ask = app.buttons["Ask Alpha about Morning summary"]
+        XCTAssertTrue(ask.waitForExistence(timeout: 10))
+        ask.tap()
+        app.buttons["Ask Alpha to run it now"].firstMatch.tap()
+        let sent = app.descendants(matching: .any).matching(NSPredicate(format: "label BEGINSWITH 'You: Please run the routine named' AND label CONTAINS 'Morning summary'")).firstMatch
+        XCTAssertTrue(sent.waitForExistence(timeout: 15))
+    }
+
+    private func assertMint(_ element: XCUIElement) throws {
+        let shot = element.screenshot()
+        let pixels = try XCTUnwrap(BotTopEdgeUITests.Pixels(shot.image))
+        var matching = 0
+        for i in stride(from: 0, to: pixels.data.count, by: 4) {
+            if abs(Int(pixels.data[i]) - 61) < 24 && abs(Int(pixels.data[i + 1]) - 190) < 24 &&
+                abs(Int(pixels.data[i + 2]) - 139) < 24 { matching += 1 }
+        }
+        XCTAssertGreaterThan(matching, 100, "the rendered face uses the saved mint colour")
+    }
+
+    func testFaceTapOpensRoutinesAndReturnsToChat() {
+        let app = launch()
+        let face = element(app, "bot-top-name")
+        XCTAssertTrue(face.waitForExistence(timeout: 30))
+        face.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.32)).tap()
+        XCTAssertTrue(app.navigationBars["Routines"].waitForExistence(timeout: 10))
+        let routine = app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS 'Morning summary'")).firstMatch
+        XCTAssertTrue(routine.waitForExistence(timeout: 10))
+        app.otherElements["phone-tabs"].buttons["Files"].tap()
+        XCTAssertTrue(app.navigationBars["Files"].waitForExistence(timeout: 10))
+        app.otherElements["phone-tabs"].buttons["Chat"].tap()
+        XCTAssertTrue(app.navigationBars["Routines"].waitForNonExistence(timeout: 10))
+        XCTAssertTrue(face.waitForExistence(timeout: 10))
+    }
+
+    func testHoldFaceChangesTheHeaderAndDrawerWithoutRelaunch() throws {
+        let app = launch()
+        let face = element(app, "bot-top-name")
+        XCTAssertTrue(face.waitForExistence(timeout: 30))
+        XCTAssertTrue(app.scrollViews["conversation-transcript"].firstMatch.waitForExistence(timeout: 15))
+        face.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.32)).press(forDuration: 0.8)
+        let look = app.segmentedControls.buttons["Look"].firstMatch
+        XCTAssertTrue(look.waitForExistence(timeout: 10))
+        XCTAssertTrue(look.isSelected)
+        XCTAssertTrue(app.segmentedControls.buttons["Conversation"].firstMatch.exists)
+        let mint = app.buttons["look-color-mint"]
+        XCTAssertTrue(mint.waitForExistence(timeout: 10))
+        mint.tap()
+        let done = app.buttons["Done"].firstMatch
+        XCTAssertTrue(done.waitForExistence(timeout: 10))
+        done.tap()
+        XCTAssertTrue(face.waitForExistence(timeout: 10))
+        XCTAssertTrue((face.value as? String)?.contains("mint") == true)
+        XCTAssertFalse(element(app, "settings-tab-phone").exists)
+        try assertMint(face)
+        app.buttons["drawer-open"].tap()
+        let drawerFace = app.buttons["rail-bot-alpha"]
+        XCTAssertTrue(drawerFace.waitForExistence(timeout: 10))
+        try assertMint(drawerFace)
+    }
+
+    func testScrollingUpShowsJumpAndReturningHidesIt() {
+        let app = launch(["-scenario", "visualReply"])
+        let transcript = app.scrollViews["conversation-transcript"].firstMatch
+        XCTAssertTrue(transcript.waitForExistence(timeout: 30))
+        let jump = app.buttons["jump-to-end"]
+        XCTAssertFalse(jump.exists)
+        transcript.swipeDown()
+        XCTAssertTrue(jump.waitForExistence(timeout: 10))
+        let bar = element(app, "chrome-composer")
+        XCTAssertEqual(bar.frame.minY - jump.frame.maxY, 8, accuracy: 2)
+        let tabs = app.otherElements["phone-tabs"]
+        XCTAssertGreaterThanOrEqual(transcript.frame.maxY, tabs.frame.maxY - 1, "The scroll surface continues behind the whole bar")
+        XCTAssertEqual(jump.frame.midX, bar.frame.midX, accuracy: 2)
+        let field = bar.textViews.firstMatch.exists ? bar.textViews.firstMatch : bar.textFields.firstMatch
+        field.tap()
+        XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 10))
+        XCTAssertTrue(jump.isHittable)
+        transcript.coordinate(withNormalizedOffset: CGVector(dx: 0.03, dy: 0.35)).tap()
+        XCTAssertTrue(app.keyboards.firstMatch.waitForNonExistence(timeout: 10))
+        jump.tap()
+        XCTAssertTrue(jump.waitForNonExistence(timeout: 10))
+        transcript.swipeDown()
+        XCTAssertTrue(jump.waitForExistence(timeout: 10))
+        transcript.swipeUp(velocity: .fast)
+        XCTAssertTrue(jump.waitForNonExistence(timeout: 10))
+    }
+
+    func testFilesShowNewestFirstAndOpenTheShareSheet() {
+        let app = launch(["-scenario", "replyFiles"])
+        XCTAssertTrue(app.otherElements["phone-tabs"].buttons["Files"].waitForExistence(timeout: 30))
+        app.otherElements["phone-tabs"].buttons["Files"].tap()
+        let newest = app.buttons.matching(NSPredicate(format: "label CONTAINS 'Sketch.png'")).firstMatch
+        let older = app.buttons.matching(NSPredicate(format: "label CONTAINS 'Notes.txt'")).firstMatch
+        XCTAssertTrue(newest.waitForExistence(timeout: 10))
+        XCTAssertFalse(newest.isEnabled)
+        XCTAssertLessThan(newest.frame.midY, older.frame.midY)
+        older.tap()
+        XCTAssertTrue(app.otherElements["ActivityListView"].waitForExistence(timeout: 10) || app.buttons["Copy"].exists)
+    }
+
+    func testThinkingDotsShowWithSpokenStatus() {
+        let app = launch(["-scenario", "midTurn"])
+        let face = element(app, "bot-turn-dots")
+        XCTAssertTrue(face.waitForExistence(timeout: 30))
+        XCTAssertEqual(face.label, "Alpha is working")
+        XCTAssertFalse(app.staticTexts["Alpha is working"].exists)
+    }
+
+    /// Opened at its top, the conversation's first row (the time divider) and its first message sit wholly below the
+    /// name's capsule.
+    func testAtRestTheFirstMessageIsWhollyBelowTheName() {
+        let app = launch(["-scrollTop"])
+        let name = element(app, "bot-top-name")
+        XCTAssertTrue(name.waitForExistence(timeout: 20), "the bot's name element is drawn")
+        let first = app.descendants(matching: .any).matching(NSPredicate(format: "label == %@", "You: Can you ship the docs fix tonight?")).firstMatch
+        XCTAssertTrue(first.waitForExistence(timeout: 20), "the first message is drawn")
+        sleep(1)
+        let divider = app.staticTexts.matching(NSPredicate(format: "label MATCHES %@", "[0-9]{1,2}:[0-9]{2}.*"))
+        let dividerTop = divider.allElementsBoundByIndex.filter { $0.exists }.map { $0.frame.minY }.min()
+        print("BOTTOP rest: name bottom \(name.frame.maxY), divider top \(dividerTop.map { "\($0)" } ?? "none"), first message top \(first.frame.minY)")
+        XCTAssertNotNil(dividerTop, "the first row, the time divider, is drawn")
+        XCTAssertGreaterThanOrEqual(dividerTop ?? 0, name.frame.maxY - 1, "the first row starts below the name capsule")
+        XCTAssertGreaterThanOrEqual(first.frame.minY, name.frame.maxY - 1, "the first message starts below the name capsule")
+    }
+
+    /// With Reduce Motion (the Debug build's `-stillMotion`, the same switch the face reads) the face does not move: two
+    /// pictures of the top, a while apart, are the same.
+    func testUnderReduceMotionTheFaceDoesNotAnimate() {
+        let app = launch(["-scrollTop"])
+        let name = element(app, "bot-top-name")
+        XCTAssertTrue(name.waitForExistence(timeout: 20), "the bot's name element is drawn")
+        sleep(3)
+        let a = name.screenshot().pngRepresentation
+        sleep(2)
+        let b = name.screenshot().pngRepresentation
+        print("BOTTOP still: two pictures of the top \(a.count) and \(b.count) bytes, equal \(a == b)")
+        XCTAssertEqual(a, b, "the face holds still under Reduce Motion")
+    }
+}
+
+@MainActor
+final class FacePacingUITests: XCTestCase {
+    func testVisibleFacePacing() {
+        let app = XCUIApplication(bundleIdentifier: "com.waifucave.moss.ios")
+        app.launchArguments = ["-screen", "conversation", "-scenario", "midTurn", "-measureFaces"]
+        app.launch()
+        let report = app.staticTexts["face-measurements"]
+        XCTAssertTrue(report.waitForExistence(timeout: 30))
+        Thread.sleep(forTimeInterval: 5)
+        print("IW FACE conversation \(report.label)")
+        XCTAssertTrue(report.label.contains("fps="))
+        app.buttons["drawer-open"].tap()
+        XCTAssertTrue(app.buttons["rail-settings"].waitForExistence(timeout: 10))
+        Thread.sleep(forTimeInterval: 5)
+        app.coordinate(withNormalizedOffset: CGVector(dx: 0.85, dy: 0.45)).tap()
+        XCTAssertTrue(report.waitForExistence(timeout: 10))
+        print("IW FACE rail \(report.label)")
+        XCTAssertTrue(report.label.contains("fps="))
+        let count = report.label.split(separator: " ").first { $0.hasPrefix("prepared=") }
+        let parts = count?.dropFirst("prepared=".count).split(separator: "/").compactMap { Int($0) } ?? []
+        XCTAssertEqual(parts.count, 2)
+        XCTAssertGreaterThan(parts.first ?? 0, 0)
+        XCTAssertEqual(parts.first, parts.last, "The first viewport has a drawing before the drawer opens")
+    }
+}

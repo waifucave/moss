@@ -81,9 +81,10 @@ describe("the bar", () => {
     expect(onMenu).toHaveBeenCalledWith("targets");
     render(<BarMenus menu="targets" target={ALPHA} targets={TARGETS} width={316} onMenu={onMenu} onTarget={onTarget} />);
     const items = screen.getAllByRole("menuitemradio");
-    // Each a portrait (Alpha's image, the others' initials, hidden from screen readers) and a name.
-    expect(items.map((i) => i.textContent)).toEqual(["Alpha", "LLuna", "MMori"]);
-    expect(items[0]!.querySelector("img")!.getAttribute("src")).toBe(ALPHA.portrait!);
+    // Each bot target draws its living face (hidden from screen readers) beside its name.
+    expect(items.map((i) => i.textContent)).toEqual(["Alpha", "Luna", "Mori"]);
+    expect(items[0]!.querySelector('canvas[data-face="Alpha"]')).not.toBeNull();
+    expect(items[1]!.querySelector('canvas[data-face="Luna"]')).not.toBeNull();
     expect(items[1]!.querySelector(".clp-portrait")!.getAttribute("aria-hidden")).toBe("true");
     expect(items[0]!.getAttribute("aria-checked")).toBe("true");
     fireEvent.click(items[1]!);
@@ -284,7 +285,7 @@ describe("the plume on a canvas", () => {
   test("glows first, then every puff, sparks over them, then the thrown tools in white", () => {
     const ctx = recorder();
     const animation = plumeStill(1.75, THROWS);
-    drawPlume(ctx as unknown as PlumeCanvas, animation.plume, { width: 316, height: 44, emitterInset: 22 }, PALETTES.blue);
+    drawPlume(ctx as unknown as PlumeCanvas, animation.plume, { width: 316, height: 44, emitterInset: 22 }, PALETTES.neutral);
     const fills = ctx.calls.filter((c) => c.startsWith("fill"));
     const lastGlow = fills.map((c) => c.includes("gradient")).lastIndexOf(true);
     const firstDisc = fills.findIndex((c) => !c.includes("gradient"));
@@ -308,12 +309,13 @@ describe("the plume on a canvas", () => {
 });
 
 describe("glyphs", () => {
-  test("every glyph is drawable path data in a 16 box", () => {
+  test("every glyph draws in the shared 24-unit view box", () => {
     for (const [name, shapes] of Object.entries(GLYPHS)) {
       expect(shapes.length, name).toBeGreaterThan(0);
       for (const shape of shapes) expect(shape.d, name).toMatch(/^M/);
     }
     const { container } = render(<Glyph name="hand" />);
-    expect(container.querySelector("svg")!.getAttribute("viewBox")).toBe("0 0 16 16");
+    expect(container.querySelector("svg")!.getAttribute("viewBox")).toBe("0 0 24 24");
+    expect(container.querySelector("path")?.getAttribute("d")).toBe(GLYPHS.hand[0]!.d);
   });
 });

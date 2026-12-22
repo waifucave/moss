@@ -161,7 +161,7 @@ describe("remote clients over links, on the MOSS server", () => {
     const s = createMossServer({
       tokens, processes: new SessionProcesses(), serverVersion: "test", deviceId: "d".repeat(32),
       deviceOs: (d) => (d === "a".repeat(32) ? "android" : "ios"),
-      handlers: laneMethodHandlers({ "agent.start": record("agent.start"), "agent.backends": record("agent.backends"), "agent.options": record("agent.options"), "agent.recent": record("agent.recent"), "bot.create": record("bot.create"), "session.stageFile": record("session.stageFile"), "session.stagePicture": record("session.stagePicture"), "session.composerOffers": record("session.composerOffers"), "agent.definitions": record("agent.definitions"), "plugin.install": record("plugin.install"), ...Object.fromEntries(PHONE_STILL_REFUSED_BOT.map((m) => [m, record(m)])) }),
+      handlers: laneMethodHandlers({ "agent.finishProject": record("agent.finishProject"), "agent.start": record("agent.start"), "agent.backends": record("agent.backends"), "agent.options": record("agent.options"), "agent.recent": record("agent.recent"), "bot.create": record("bot.create"), "session.stageFile": record("session.stageFile"), "session.stagePicture": record("session.stagePicture"), "session.composerOffers": record("session.composerOffers"), "agent.definitions": record("agent.definitions"), "plugin.install": record("plugin.install"), ...Object.fromEntries(PHONE_STILL_REFUSED_BOT.map((m) => [m, record(m)])) }),
     });
     stops.push(() => s.dispose());
     const open = async (device: string, id: number) => {
@@ -174,6 +174,8 @@ describe("remote clients over links, on the MOSS server", () => {
     await expect(s.handle(ios, "agent.start", start)).resolves.toEqual({ session: "s_x" });
     await expect(s.handle(android, "agent.start", start)).resolves.toEqual({ session: "s_x" });
     expect(calls.map((c) => c.caller)).toEqual([{ kind: "user", client: "ios", device: "i".repeat(32) }, { kind: "user", client: "android", device: "a".repeat(32) }]);
+    await expect(s.handle(ios, "agent.finishProject", { session: "s_x" })).resolves.toEqual({ session: "s_x" });
+    expect(calls.at(-1)).toMatchObject({ method: "agent.finishProject", caller: { kind: "user", client: "ios", device: "i".repeat(32) } });
     // The sheet's three reads are the phone's too.
     for (const method of ["agent.backends", "agent.options", "agent.recent"]) await expect(s.handle(ios, method, method === "agent.options" ? { backend: "moss-code" } : {})).resolves.toEqual({ session: "s_x" });
     // A phone may make a bot (PH3), as the person's own call from its device, and do nothing else to one.
@@ -200,7 +202,7 @@ describe("remote clients over links, on the MOSS server", () => {
     for (const method of ["agent.definitions", "plugin.install", ...PHONE_STILL_REFUSED_BOT]) {
       await expect(s.handle(ios, method, {})).rejects.toMatchObject({ code: MOSS_ERR.ROLE_REFUSED });
     }
-    expect(calls).toHaveLength(13);
+    expect(calls).toHaveLength(14);
   });
 
   test("each minted token is spent by its hello, and the server closes a link connection itself", async () => {

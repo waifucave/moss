@@ -146,16 +146,19 @@ describe("the shape's spring (the Swift reference's morphStep)", () => {
 describe("the plume (the Swift reference's PropulsionPlume and WorkingAnimationModel)", () => {
   test("each tool its glyph", () => {
     expect(toolGlyph("Bash")).toBe("terminal");
-    expect(toolGlyph("Read")).toBe("doc");
-    expect(toolGlyph("Edit")).toBe("pencil");
-    expect(toolGlyph("Grep")).toBe("search");
-    expect(toolGlyph("WebFetch")).toBe("globe");
-    expect(toolGlyph("Agent")).toBe("people");
+    expect(toolGlyph("Read")).toBe("terminal");
+    expect(toolGlyph("Edit")).toBe("terminal");
+    expect(toolGlyph("Grep")).toBe("terminal");
+    expect(toolGlyph("WebFetch")).toBe("web-search");
+    expect(toolGlyph("Agent")).toBe("agent");
     expect(toolGlyph("TodoWrite")).toBe("checklist");
-    expect(toolGlyph("mcp__github__webfetch")).toBe("globe");
-    expect(toolGlyph("mcp__github__websearch")).toBe("search");
-    expect(toolGlyph("mcp__github__issues")).toBe("box");
-    expect(toolGlyph("Somethingnew")).toBe("sparkle");
+    expect(toolGlyph("mcp__github__webfetch")).toBe("plugin");
+    expect(toolGlyph("mcp__github__websearch")).toBe("plugin");
+    expect(toolGlyph("mcp__github__issues")).toBe("plugin");
+    expect(toolGlyph("mcp__moss__Browser")).toBe("computer-use");
+    expect(toolGlyph("mcp__moss__computer_v2__script")).toBe("computer-use");
+    expect(toolGlyph("attach_environment")).toBe("attach");
+    expect(toolGlyph("Somethingnew")).toBe("tools");
   });
 
   test("a seed makes the same plume every time", () => {
@@ -209,14 +212,37 @@ describe("the plume (the Swift reference's PropulsionPlume and WorkingAnimationM
   });
 
   test("its colours: the tail cool, the nozzle white-hot; every agent a palette of its own", () => {
-    expect(plumeColor(0)).toEqual(PALETTES.blue.tail);
-    expect(plumeColor(1)).toEqual(PALETTES.blue.hot);
-    expect(plumeColor(0.55)).toEqual(PALETTES.blue.body);
+    expect(plumeColor(0)).toEqual(PALETTES.neutral.tail);
+    expect(plumeColor(1)).toEqual(PALETTES.neutral.hot);
+    expect(plumeColor(0.55)).toEqual(PALETTES.neutral.body);
     expect(cssRgb([1, 0.5, 0], 0.5)).toBe("rgba(255, 128, 0, 0.5)");
     expect(new Set(CHILD_PALETTES).size).toBe(7);
-    expect(CHILD_PALETTES).not.toContain(PALETTES.blue);
+    expect(CHILD_PALETTES).not.toContain(PALETTES.neutral);
+    // Dispatch's own plume carries no hue: every channel of each stop is equal.
+    for (const c of [...PALETTES.neutral.tail.slice(0, 1), ...PALETTES.neutral.body.slice(0, 1)]) expect(c).toBeGreaterThan(0);
+    for (const stop of Object.values(PALETTES.neutral)) expect(new Set(stop).size).toBe(1);
     expect(childPalette(7)).toBe(childPalette(0));
     expect(childPalette(-1)).toBe(childPalette(6));
+  });
+
+  test("no plume palette is blue: none is named blue, and no stop of any palette or of the child rotation has a blue hue", () => {
+    const hue = ([r, g, b]: readonly number[]): number | undefined => {
+      const max = Math.max(r!, g!, b!), min = Math.min(r!, g!, b!), d = max - min;
+      if (d === 0) return undefined;
+      const h = max === r ? ((g! - b!) / d + 6) % 6 : max === g ? (b! - r!) / d + 2 : (r! - g!) / d + 4;
+      return h * 60;
+    };
+    const saturated = (c: readonly number[]) => {
+      const max = Math.max(...c), min = Math.min(...c), l = (max + min) / 2;
+      return max !== min && (max - min) / (1 - Math.abs(2 * l - 1)) >= 0.15 && l > 0.02 && l < 0.98;
+    };
+    expect(Object.keys(PALETTES)).not.toContain("blue");
+    for (const palette of [...Object.values(PALETTES), ...CHILD_PALETTES, childPalette(0), childPalette(3), childPalette(-4)]) {
+      for (const stop of [palette.tail, palette.body, palette.hot]) {
+        const h = hue(stop);
+        expect(h === undefined || !saturated(stop) || h < 190 || h > 250, JSON.stringify(stop)).toBe(true);
+      }
+    }
   });
 
   test("the glow is a blurred disc: brightest in the middle, gone at its edge", () => {

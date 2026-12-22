@@ -49,6 +49,7 @@ import { assertDaemonPathAccess, readDaemonTextFile } from "./daemon-path-fence"
 // matchers). With the official `claude` leg retired the return value carries `moss` alone; the
 // `{ moss }` shape is kept so `session-driver.ts`'s `hooksFor(session).moss` wiring does not move.
 import { lstatSync, readFileSync, readdirSync, readlinkSync, realpathSync, statSync } from "node:fs";
+import { realHome } from "../real-home";
 import { inLiveFolder } from "../fence/live-folder";
 import { homedir } from "node:os";
 import { basename, dirname, isAbsolute, join, relative } from "node:path";
@@ -311,7 +312,8 @@ function pluginPreToolUseHook(deps: SessionHooksDeps): HookCallback {
  *  ordering makes that bookkeeping unnecessary here). Fires only for a call that COMPLETED — a
  *  failed call routes to `PostToolUseFailure` instead (below), which is why `isError` is always
  *  `false` here (mirrors the retired engine's `firePostTool`, which only ever saw one branch or the
- *  other per call, never both). Review r1 MAJOR 1: a throwing facade is caught, never propagated. */
+ *  other per call, never both). Since agent runtime 0.0.115 a Bash command that exits nonzero is such a failed call:
+ *  it reaches the plugins from the failure hook below, with `isError: true`. Review r1 MAJOR 1: a throwing facade is caught, never propagated. */
 function pluginPostToolUseHook(deps: SessionHooksDeps): HookCallback {
   return async (input, _toolUseID, { signal }) => {
     if (!deps.hookFacade) return allow();
@@ -410,7 +412,7 @@ export function normaliseEscapeCommand(command: string): string {
  */
 function homePrefixes(home: string, opts: { basename?: boolean } = {}): string[] {
   const homes = new Set<string>([home]);
-  try { homes.add(realpathSync(home).replace(/\/+$/, "")); } catch { /* not created yet: the literal spelling is the one a command could name */ }
+  try { homes.add(realHome(home).replace(/\/+$/, "")); } catch { /* not created yet: the literal spelling is the one a command could name */ }
   const prefixes = new Set<string>(["$moss_home", "${moss_home}"]);
   const userHome = homedir().replace(/\/+$/, "");
   for (const h of homes) {
@@ -1078,13 +1080,13 @@ function escapeFloorHitIn(command: string, home: string | undefined, cwd?: strin
   for (const name of ESCAPE_FENCED_FILENAMES) if (c.includes(name)) return name;
   for (const seg of PROJECT_FENCED_SEGMENTS) {
     const bare = seg.replace(/\/+$/, "");
-    if (c.includes(bare)) return `a project's ${bare} directory`;
+    if (c.includes(bare)) return `a folder's ${bare} directory`;
   }
   const writeStart = writeContextStart(c);
   // WS-21 (spec §7.1), write-shaped only: a project's `.moss/mcp.json` and any `.moss/settings*.json`
   // (the two claude tiers are already refused on any mention above), and a claude staging root.
   for (const re of PROJECT_WRITE_FENCED) {
-    for (const m of c.matchAll(re)) if (m.index !== undefined && m.index > writeStart) return `a project's ${m[0]}`;
+    for (const m of c.matchAll(re)) if (m.index !== undefined && m.index > writeStart) return `a folder's ${m[0]}`;
   }
   for (let at = c.indexOf(RESUME_STAGING_NEEDLE); at >= 0; at = c.indexOf(RESUME_STAGING_NEEDLE, at + 1)) {
     if (at > writeStart) return "a claude resume staging root";
@@ -1213,7 +1215,7 @@ const RESUME_STAGING_NEEDLE = "claude-resume-";
 
 export function escapeFloorDenial(hit: string): string {
   return `Bash was not run — a command that asks to run outside the sandbox (dangerouslyDisableSandbox) may not touch ${hit}. ` +
-    "MOSS's control-plane files (permissions.local.json, settings.json, settings.local.json, trust.json, .moss.json, a project's .moss/mcp.json), agent definitions (.moss/agents) and its own state under its home (run, runtimes, plugins, permissions, cache, agents, and sdk/ — settings, MCP servers, agents, plugins and the transcript store outside memory/) are off-limits to unsandboxed commands under every approval mode. Run the command inside the sandbox, or ask the user to make this change.";
+    "MOSS's control-plane files (permissions.local.json, settings.json, settings.local.json, trust.json, .moss.json, a folder's .moss/mcp.json), agent definitions (.moss/agents) and its own state under its home (run, runtimes, plugins, permissions, cache, agents, and sdk/ — settings, MCP servers, agents, plugins and the transcript store outside memory/) are off-limits to unsandboxed commands under every approval mode. Run the command inside the sandbox, or ask the user to make this change.";
 }
 
 // ── 2b. The path fence (WS-21, spec §7.1 "hook" column, §7.2) ─────────────────────────────────

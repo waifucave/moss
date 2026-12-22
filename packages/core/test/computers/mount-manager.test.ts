@@ -57,7 +57,7 @@ function make(o: { support?: MountSupport; others?: OtherComputer[]; starter?: T
 }
 
 describe("the mount manager: the point", () => {
-  test("command scope: home/<Computer> made 0700 in the scratch folder, listed live; an offline computer gets none", async () => {
+  test("command scope: home/<Environment> made 0700 in the scratch folder, listed live; an offline environment gets none", async () => {
     const scratch = scratchDir();
     const { m, live } = make({ others: [{ name: "Studio", online: true }, { name: "Laptop", online: false }] });
     m.attach("s1", scratch);
@@ -91,7 +91,7 @@ describe("the mount manager: the point", () => {
     expect(line).toContain("`cd home/Studio/…`");
   });
 
-  test("a link or a file at home/<Computer>: unavailable, left as it is", async () => {
+  test("a link or a file at home/<Environment>: unavailable, left as it is", async () => {
     if (!POSIX) return;
     const scratch = scratchDir();
     mkdirSync(join(scratch, "home"));
@@ -221,7 +221,7 @@ describe("the mount manager: the point", () => {
     expect(existsSync(join(scratch, "home", "Laptop"))).toBe(true);
   });
 
-  test("names: one plain folder, never memory, never two computers on one folded folder", async () => {
+  test("names: one plain folder, never memory, never two environments on one folded folder", async () => {
     expect(unsafeSegment("Studio", "linux")).toBeUndefined();
     expect(unsafeSegment("memory", "linux")).toContain("memory");
     expect(unsafeSegment("MEMORY", "macos")).toContain("memory");
@@ -234,14 +234,14 @@ describe("the mount manager: the point", () => {
     const { m } = make({ os: "macos", others: [{ name: "Studio", online: true }, { name: "studio", online: true }] });
     m.attach("s1", scratch);
     expect(await m.prepare("s1")).toEqual([]);
-    expect(m.notes("s1").every((l) => l.includes("another computer's name is the same folder"))).toBe(true);
+    expect(m.notes("s1").every((l) => l.includes("another environment's name is the same folder"))).toBe(true);
   });
 });
 
 describe("the mount manager: no live folder here", () => {
-  test("none on this computer at all: nothing made, nothing told (the prompt said only cp and mv); a helper later counts", async () => {
+  test("none on this environment at all: nothing made, nothing told (the prompt said only cp and mv); a helper later counts", async () => {
     const scratch = scratchDir();
-    let support: MountSupport = { none: "no mount helper for Linux on this computer yet" };
+    let support: MountSupport = { none: "no mount helper for Linux on this environment yet" };
     const live = new LiveMounts();
     const m = new MountManager({ os, live, support: () => support, others: () => [{ name: "Studio", online: true }] });
     m.attach("s1", scratch);
@@ -253,19 +253,19 @@ describe("the mount manager: no live folder here", () => {
     expect((await m.prepare("s1")).length).toBe(1);
   });
 
-  test("none for one computer: told once per session and computer, never retried on its own", async () => {
+  test("none for one computer: told once per session and environment, never retried on its own", async () => {
     const scratch = scratchDir();
     const { m } = make({ starter: { start: async () => { throw new Error("the helper exited at once"); } }, support: { scope: "session" } });
     m.attach("s1", scratch);
     m.attach("s2", scratch);
     await m.prepare("s1");
-    expect(m.notes("s1")).toEqual(["The live folder for Studio could not be made here (the helper exited at once); `cd home/Studio/…` to run a command there, and the copy commands (`cp`, `mv` between home/<Computer>/ paths) still work."]);
+    expect(m.notes("s1")).toEqual(["The live folder for Studio could not be made here (the helper exited at once); `cd home/Studio/…` to run a command there, and the copy commands (`cp`, `mv` between home/<Environment>/ paths) still work."]);
     await m.prepare("s1");
     expect(m.notes("s1")).toEqual([]);
     expect(m.notes("s2").length).toBe(1); // the bot's other session is told too
   });
 
-  test("a launcher that failed before its ready byte: unavailable and unlisted; tried again once the computer changes", async () => {
+  test("a launcher that failed before its ready byte: unavailable and unlisted; tried again once the environment changes", async () => {
     const scratch = scratchDir();
     const { m, live, others } = make();
     m.attach("s1", scratch);
@@ -295,9 +295,9 @@ describe("the mount manager: no live folder here", () => {
   });
 });
 
-describe("the mount manager: a computer just back", () => {
-  const REFUSED = "moss-mount: the mount was refused (input/output error): this computer's folder is unavailable here";
-  test("a mount the kernel refused while the computer's link settled is tried again, and then it is live", async () => {
+describe("the mount manager: an environment just back", () => {
+  const REFUSED = "moss-mount: the mount was refused (input/output error): this environment's folder is unavailable here";
+  test("a mount the kernel refused while the environment's link settled is tried again, and then it is live", async () => {
     let tries = 0;
     const lines: string[] = [];
     const { m, live } = make({ support: { scope: "session" }, startRetryMs: [10, 10, 10], log: (l) => lines.push(l), starter: { start: async () => { if (++tries < 3) throw new Error(REFUSED); return new FakeHandle(); } } });
@@ -328,9 +328,9 @@ describe("the mount manager: a computer just back", () => {
 });
 
 describe("the mount manager: a missing piece the person can install", () => {
-  test("none to tell (Windows: WinFsp isn't installed): said once per session and computer; once installed, the folder comes", async () => {
+  test("none to tell (Windows: WinFsp isn't installed): said once per session and environment; once installed, the folder comes", async () => {
     const scratch = scratchDir();
-    let support: MountSupport = { none: "WinFsp isn't installed on this computer; install it from https://winfsp.dev", tell: true };
+    let support: MountSupport = { none: "WinFsp isn't installed on this environment; install it from https://winfsp.dev", tell: true };
     const h = new FakeHandle();
     const live = new LiveMounts();
     const m = new MountManager({
@@ -339,7 +339,7 @@ describe("the mount manager: a missing piece the person can install", () => {
     });
     m.attach("s1", scratch);
     expect(await m.prepare("s1")).toEqual([]);
-    expect(m.notes("s1")).toEqual(["The live folder for Studio could not be made here (WinFsp isn't installed on this computer; install it from https://winfsp.dev); `cd home/Studio/…` to run a command there, and the copy commands (`cp`, `mv` between home/<Computer>/ paths) still work."]);
+    expect(m.notes("s1")).toEqual(["The live folder for Studio could not be made here (WinFsp isn't installed on this environment; install it from https://winfsp.dev); `cd home/Studio/…` to run a command there, and the copy commands (`cp`, `mv` between home/<Environment>/ paths) still work."]);
     await m.prepare("s1");
     expect(m.notes("s1")).toEqual([]);
     support = { scope: "session" };
@@ -468,19 +468,34 @@ describe("the mount manager: a session-scoped mount's life", () => {
     expect(live.points()).toEqual([]);
   });
 
-  test("a mount that ends by itself: unlisted, told once, not restarted until something changes", async () => {
+  test("a mount that ends by itself while its environment is still online: unlisted at once, made again at the next command (once, not on every command)", async () => {
     const scratch = scratchDir();
     let n = 0;
     const hs: FakeHandle[] = [];
-    const { m, live, others } = make({ support: { scope: "session" }, starter: { start: async () => { n++; const h = new FakeHandle(); hs.push(h); return h; } } });
+    const lines: string[] = [];
+    const { m, live } = make({ support: { scope: "session" }, log: (l) => lines.push(l), starter: { start: async () => { n++; const h = new FakeHandle(); hs.push(h); return h; } } });
     m.attach("s1", scratch);
     await m.prepare("s1");
     hs[0]!.die("the link was lost");
     await Bun.sleep(1);
     expect(live.points()).toEqual([]);
+    expect(lines.some((l) => l.includes("ended by itself: the link was lost"))).toBe(true);
+    expect((await m.prepare("s1")).map((p) => p.computer)).toEqual(["Studio"]);
+    expect(n).toBe(2);
+    expect(live.points()).toEqual([join(scratch, "home", "Studio")]);
+    await m.prepare("s1");
+    expect(n).toBe(2);
+  });
+
+  test("a start that fails stays unavailable: told once, not tried again until something changes", async () => {
+    const scratch = scratchDir();
+    let n = 0;
+    const { m, others } = make({ support: { scope: "session" }, starter: { start: async () => { n++; throw new Error("no helper answered"); } } });
+    m.attach("s1", scratch);
+    await m.prepare("s1");
     await m.prepare("s1");
     expect(n).toBe(1);
-    expect(m.notes("s1")).toEqual([expect.stringContaining("the live folder ended: the link was lost")]);
+    expect(m.notes("s1")).toEqual([expect.stringContaining("no helper answered")]);
     others[0]!.online = false; await m.computersChanged();
     others[0]!.online = true; await m.computersChanged();
     await m.prepare("s1");
@@ -520,7 +535,7 @@ describe("the mount manager: a session-scoped mount's life", () => {
     expect(b.m.notes("s2").some((l) => l.includes("may be incomplete"))).toBe(false);
   });
 
-  test("a computer that goes offline while its live folder is had: the bot is told once, in a plain line; back online, it is made again", async () => {
+  test("an environment that goes offline while its live folder is had: the bot is told once, in a plain line; back online, it is made again", async () => {
     const scratch = scratchDir();
     const { m, others } = make({ support: { scope: "command" }, others: [{ name: "Studio", online: true }] });
     m.attach("s1", scratch);
@@ -535,7 +550,7 @@ describe("the mount manager: a session-scoped mount's life", () => {
     expect((await m.prepare("s1")).map((p) => p.computer)).toEqual(["Studio"]);
   });
 
-  test("a computer that goes off or is unpaired, and main moving: the mount ends", async () => {
+  test("an environment that goes off or is unpaired, and main moving: the mount ends", async () => {
     const scratch = scratchDir();
     const hs: FakeHandle[] = [];
     const { m, live, others } = make({ support: { scope: "session" }, others: [{ name: "Studio", online: true }, { name: "Laptop", online: true }], starter: { start: async () => { const h = new FakeHandle(); hs.push(h); return h; } } });
@@ -550,8 +565,8 @@ describe("the mount manager: a session-scoped mount's life", () => {
     others[0]!.online = true;
     await m.computersChanged();
     await m.prepare("s1");
-    await m.endAll("this computer is no longer main");
-    expect(hs[2]!.ended).toEqual(["this computer is no longer main"]);
+    await m.endAll("this environment is no longer main");
+    expect(hs[2]!.ended).toEqual(["this environment is no longer main"]);
     expect(live.points()).toEqual([]);
   });
 
@@ -761,3 +776,159 @@ if (process.platform === "linux") describe("the mount manager: the point is walk
   });
 });
 
+
+describe("the mount manager: an end says why, and a command that meets one waits for it", () => {
+  test("every end writes one line with its reason: a live mount, one still starting, one not live", async () => {
+    const scratch = scratchDir();
+    const lines: string[] = [];
+    const { m, others } = make({ support: { scope: "session" }, others: [{ name: "Studio", online: true }, { name: "Laptop", online: true }], log: (l) => lines.push(l), starter: { start: async (o) => { if (o.computer === "Laptop") await new Promise(() => {}); return new FakeHandle(); } } });
+    m.attach("s1", scratch);
+    void m.prepare("s1");
+    await Bun.sleep(20);
+    const point = join(scratch, "home", "Studio");
+    others[0]!.online = false;
+    others[1]!.online = false;
+    await m.computersChanged();
+    expect(lines).toContain(`mount: ended Studio at ${point}: Studio is off`);
+    expect(lines).toContain("mount: Laptop ended before it was live: Laptop is off");
+    // A place that is neither live nor starting (unavailable) is dropped with its reason too.
+    const b = make({ support: { scope: "session" }, log: (l) => lines.push(l), starter: { start: async () => { throw new Error("no helper answered"); } } });
+    b.m.attach("s2", scratchDir());
+    await b.m.prepare("s2");
+    await b.m.detach("s2");
+    expect(lines).toContain("mount: Studio (unavailable) dropped: the session ended");
+  });
+
+  test("main moving away ends the mount with its own reason in the line", async () => {
+    const scratch = scratchDir();
+    const lines: string[] = [];
+    const { m } = make({ support: { scope: "session" }, log: (l) => lines.push(l), starter: { start: async () => new FakeHandle() } });
+    m.attach("s1", scratch);
+    await m.prepare("s1");
+    await m.endAll("this environment is no longer main");
+    expect(lines).toContain(`mount: ended Studio at ${join(scratch, "home", "Studio")}: this environment is no longer main`);
+  });
+
+  test("a command that arrives while the place is ending waits for the end and makes it again", async () => {
+    const scratch = scratchDir();
+    const hs: FakeHandle[] = [];
+    const { m, live } = make({ support: { scope: "session" }, starter: { start: async () => { const h = new FakeHandle(); h.hold = hs.length === 0; hs.push(h); return h; } } });
+    m.attach("s1", scratch);
+    await m.prepare("s1");
+    const ending = m.endAll("the helper's link was reset");
+    await Bun.sleep(1);
+    expect(m.state("s1").get("Studio")?.kind).toBe("ending");
+    let done = false;
+    const command = m.before("s1", scratch).then(() => { done = true; });
+    await Bun.sleep(30);
+    expect(done).toBe(false); // it waits: the old mount is still going away
+    hs[0]!.release();
+    await ending;
+    await command;
+    expect(hs.length).toBe(2);
+    expect(m.state("s1").get("Studio")?.kind).toBe("live");
+    expect(live.points()).toEqual([join(scratch, "home", "Studio")]);
+  });
+
+  test("two ends of one place are one: the second waits for the first, nothing is dropped from under it", async () => {
+    const scratch = scratchDir();
+    const h = new FakeHandle();
+    h.hold = true;
+    const { m, live } = make({ support: { scope: "session" }, starter: { start: async () => h } });
+    m.attach("s1", scratch);
+    await m.prepare("s1");
+    const first = m.endAll("one");
+    await Bun.sleep(1);
+    let second = false;
+    const again = m.endAll("two").then(() => { second = true; });
+    await Bun.sleep(20);
+    expect(second).toBe(false);
+    expect(live.points().length).toBe(1);
+    h.release();
+    await Promise.all([first, again]);
+    expect(live.points()).toEqual([]);
+    expect(h.ended).toEqual(["one"]);
+  });
+
+  test("a place that is ending for an environment that is off is never waited for", async () => {
+    const scratch = scratchDir();
+    const h = new FakeHandle();
+    h.hold = true;
+    const { m, others } = make({ support: { scope: "session" }, starter: { start: async () => h } });
+    m.attach("s1", scratch);
+    await m.prepare("s1");
+    others[0]!.online = false;
+    const ending = m.computersChanged();
+    await Bun.sleep(1);
+    const t0 = Date.now();
+    expect(await m.prepare("s1")).toEqual([]);
+    expect(Date.now() - t0).toBeLessThan(200);
+    h.release();
+    await ending;
+  });
+
+  test("a place that went away with its folder moved and the environment online is made again at the next command", async () => {
+    if (!POSIX) return;
+    const scratch = scratchDir();
+    const hs: FakeHandle[] = [];
+    let alive = true;
+    const { m } = make({ support: { scope: "session" }, verify: () => true, starter: { start: async () => { const h = new FakeHandle(); (h as MountHandle).alive = () => alive; hs.push(h); return h; } } });
+    m.attach("s1", scratch);
+    await m.prepare("s1");
+    alive = false;
+    expect(await m.prepare("s1")).toEqual([]); // ended: its helper stopped
+    alive = true;
+    expect((await m.prepare("s1")).map((p) => p.computer)).toEqual(["Studio"]);
+    expect(hs.length).toBe(2);
+  });
+
+  test("a mount that ends after a file tool's wait or re-make is told as ending just after, never during a command", async () => {
+    const scratch = scratchDir();
+    const hs: FakeHandle[] = [];
+    const { m } = make({ support: { scope: "session" }, starter: { start: async () => { const h = new FakeHandle(); hs.push(h); return h; } } });
+    await m.before("s1", scratch, { forFileTool: true });
+    hs[0]!.die("the helper's link closed");
+    await Bun.sleep(1);
+    await m.before("s1", scratch, { forFileTool: true });
+    const notes = m.notes("s1");
+    expect(notes).toContain(endedAfterLine("Studio"));
+    expect(notes).not.toContain(endedDuringLine("Studio"));
+  });
+
+  test("an end whose helper fails is one line carrying the reason and the error", async () => {
+    const scratch = scratchDir();
+    const lines: string[] = [];
+    const h = new FakeHandle();
+    (h as MountHandle).end = () => Promise.reject(new Error("unmount refused"));
+    const { m } = make({ support: { scope: "session" }, log: (l) => lines.push(l), starter: { start: async () => h } });
+    m.attach("s1", scratch);
+    await m.prepare("s1");
+    await m.endAll("the engine stops");
+    expect(lines.filter((l) => l.includes("the engine stops"))).toEqual([`mount: ended Studio at ${join(scratch, "home", "Studio")}: the engine stops; the helper's end failed: unmount refused`]);
+  });
+});
+
+describe("the place belongs to the by-folder sessions that use it", () => {
+  test("a bot's by-folder session keeps the place; an attached session of the bot (it never calls before, and its close finds nothing) neither starts it nor keeps it", async () => {
+    const scratch = scratchDir();
+    const { m, live } = make();
+    // Only a by-folder session asks for a live folder (the driver's gate): the attached one is never attached to the place.
+    await m.before("by-folder", scratch);
+    expect(m.sessionCount()).toBe(1);
+    expect(live.points()).toEqual([join(scratch, "home", "Studio")]);
+    await m.close("attached"); // an attached session ending: nothing of its own to let go
+    expect(m.sessionCount()).toBe(1);
+    expect(live.points()).toEqual([join(scratch, "home", "Studio")]);
+    await m.close("by-folder");
+    expect(m.sessionCount()).toBe(0);
+  });
+
+  test("an attached session alone leaves no place and no count", async () => {
+    const scratch = scratchDir();
+    const { m, live } = make();
+    await m.close("attached");
+    expect(m.sessionCount()).toBe(0);
+    expect(live.points()).toEqual([]);
+    expect(existsSync(join(scratch, "home"))).toBe(false);
+  });
+});

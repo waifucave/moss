@@ -13,7 +13,7 @@ In MOSS, everything that adds to your bots and agents comes as a plugin. You don
 | :- | :- |
 | **An MCP server's configuration**: an `.mcp.json`, or its `mcpServers` | Paste it in MOSS Code's Plugins page, under **Add**, **An MCP server**. Each server becomes a plugin of its own. |
 | **An MCP server's address** | The same place: paste its address. |
-| **A skill folder**, a folder with a `SKILL.md` | MOSS Code's Plugins page, **Add**, **From a folder on this computer**, as *A skill folder*. |
+| **A skill folder**, a folder with a `SKILL.md` | MOSS Code's Plugins page, **Add**, **From a folder on this environment**, as *A skill folder*. |
 | **An agent file** | The same, as *An agent file*. |
 | **A Claude Code plugin**, a folder with `.claude-plugin/plugin.json` | The same, as *A Claude Code plugin*. |
 
@@ -33,12 +33,12 @@ When MOSS wraps an MCP configuration, it moves every value under `env` and `head
 
 ## What a wrapped server may reach
 
-A wrapped MCP server, or a Claude Code plugin's hook, that runs on your computer may reach any host on the network, and its card says so before you OK it. Like every plugin, it is fenced away from MOSS's own files.
+A wrapped MCP server, or a Claude Code plugin's hook, that runs on your environment may reach any host on the network, and its card says so before you OK it. Like every plugin, it is fenced away from MOSS's own files.
 
 ## A Claude Code plugin
 
 MOSS turns a Claude Code plugin's skills and commands into skills, its agents into agent definitions, its MCP servers into MOSS's, its hooks into hooks and its settings into the plugin's settings. Parts MOSS has no place for yet, such as output styles, language servers and mods, stay in the folder unused, and the card that asks for your OK names them.
 
-## A project's own servers and skills
+## Servers and skills in a folder
 
-MCP servers and skills that a project defines for itself, in its own `.mcp.json` or skills folder, are not wrapped or installed. They load only while a bot or agent works inside that project, once you trust it.
+MOSS leaves a folder’s `.mcp.json` and local skills in place. Once you trust the folder, its servers and skills load only while a bot or agent works there.

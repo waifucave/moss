@@ -1,11 +1,15 @@
 // A bot's face is drawn by ONE component and one kit for MOSS's own window and for plugins (spec revision 20, §9.5): the face a
 // plugin's `BotFace` draws for a bot's record, in a state, is MOSS's `Face` for the same record and state. Compared by what each
 // puts in the page: the canvas's markup (its classes, the traits it was pinned) and what the kit was given to animate.
-import { afterEach, describe, expect, test } from "bun:test";
+import { afterAll, afterEach, describe, expect, test } from "bun:test";
 
 // The kit draws on a canvas, which the test DOM has none of: a 2D context that draws nothing.
-const noop = new Proxy({}, { get: () => () => undefined });
+const originalContext = HTMLCanvasElement.prototype.getContext;
+const noop = new Proxy({}, {
+  get: (_, key) => key === "createRadialGradient" || key === "createLinearGradient" ? () => ({ addColorStop() {} }) : () => undefined,
+});
 (HTMLCanvasElement.prototype as unknown as { getContext: () => unknown }).getContext = () => noop;
+afterAll(() => { HTMLCanvasElement.prototype.getContext = originalContext; });
 import { cleanup, render } from "@testing-library/react";
 import { BotFace } from "@waifucave/moss-plugin-sdk/ui";
 import { TestLayer, fakeCore, runtimeWith, settle } from "@waifucave/moss-plugin-sdk/ui/testing";

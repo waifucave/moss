@@ -194,7 +194,7 @@ describe.skipIf(!run)("a bot's live folder on Windows (the standard user's own t
     expect(starter.mounts().length).toBe(0);
   }, 600_000);
 
-  test("the live folder is there at the bot's first command: it lists and reads the other computer's folder", async () => {
+  test("the live folder is there at the bot's first command: it lists and reads the other environment's folder", async () => {
     const out = await bash(BOT_A, scratchA, "ls home/Studio; cat home/Studio/a.txt; cat home/Studio/sub/b.txt; echo rc=$?");
     const point = join(scratchA, "home", "Studio");
     say("first command: lists / reads / reads below / mounts", `${out.includes("a.txt") && out.includes("sub")} / ${out.includes("wme1")} / ${out.includes("wme2")} / ${starter.mounts().length}`, flat(out));
@@ -207,7 +207,7 @@ describe.skipIf(!run)("a bot's live folder on Windows (the standard user's own t
     expect(held.size).toBe(0);
   }, 600_000);
 
-  test("everyday speed: one ls and one cat through the live folder ask the other computer for few lookups", async () => {
+  test("everyday speed: one ls and one cat through the live folder ask the other environment for few lookups", async () => {
     // Before the helper kept anything (its volume's FileInfoTimeout and DirInfoTimeout 0, no attributes kept), one ls and
     // one cat through home/Beta cost 27 mount.getattr (the computers unit on Windows, run 47335058795, row 165's trace).
     const before = new Map(asked);
@@ -254,7 +254,7 @@ describe.skipIf(!run)("a bot's live folder on Windows (the standard user's own t
     expect(existsSync(join(studio, "a.txt"))).toBe(true);
   }, 600_000);
 
-  test("a file tool's path in the bot's own home\\Studio goes to that computer and is not refused by the file fence", async () => {
+  test("a file tool's path in the bot's own home\\Studio goes to that environment and is not refused by the file fence", async () => {
     await bash(BOT_B, scratchB, "echo b-ready");
     const own = join(scratchA, "home", "Studio", "a.txt"), other = join(scratchB, "home", "Studio", "a.txt");
     say("the bot's own point resolves to", realPathOf(own, scratchA));
@@ -349,7 +349,7 @@ describe.skipIf(!run)("a bot's live folder on Windows (the standard user's own t
     expect(existsSync(join(paths.scratch, "home", "Studio"))).toBe(false);
   }, 600_000);
 
-  test("the other computer going offline ends the live folder; the session's end takes the other down", async () => {
+  test("the other environment going offline ends the live folder; the session's end takes the other down", async () => {
     const pointA = join(scratchA, "home", "Studio"), pointB = join(scratchB, "home", "Studio");
     online = false;
     await manager.computersChanged();

@@ -4,7 +4,13 @@ import com.waifucave.moss.phone.model.*
 import com.waifucave.moss.phonecore.ItemKind
 import com.waifucave.moss.phonecore.QuestionEnd
 import com.waifucave.moss.phonecore.SessionItem
+import com.waifucave.moss.phonecore.DeliveryState as CDeliveryState
+import com.waifucave.moss.phonecore.Disposition as CDisposition
 import com.waifucave.moss.phonecore.AgentBackend as CBackend
+import com.waifucave.moss.phonecore.ApprovalOutcome as COutcome
+import com.waifucave.moss.phonecore.CommandApproval as CApproval
+import com.waifucave.moss.phonecore.AgentEnd as CEnd
+import com.waifucave.moss.phonecore.VariantOf as CVariant
 import com.waifucave.moss.phonecore.AskQuestion as CQuestion
 import com.waifucave.moss.phonecore.BackendOptions as COptions
 import com.waifucave.moss.phonecore.Bot as CBot
@@ -18,13 +24,21 @@ import com.waifucave.moss.phonecore.RecentStart as CRecent
 import com.waifucave.moss.phonecore.SessionKind as CKind
 import com.waifucave.moss.phonecore.SessionRow as CRow
 import com.waifucave.moss.phonecore.SessionStatus as CStatus
+import com.waifucave.moss.phonecore.Notice as CNotice
+import com.waifucave.moss.phonecore.ReplyFile as CReplyFile
+import com.waifucave.moss.phonecore.SettingBelongs as CSettingBelongs
+import com.waifucave.moss.phonecore.SettingChange as CSettingChange
+import com.waifucave.moss.phonecore.SettingChoice as CSettingChoice
+import com.waifucave.moss.phonecore.SettingValue as CSettingValue
+import com.waifucave.moss.phonecore.SettingsComputerList as CSettingsComputerList
+import com.waifucave.moss.phonecore.SettingsEntry as CSettingsEntry
 
 /**
  * The core's typed records (`native/phone-core/src/engine.rs`, decoded once in Rust for both phones) as the screens'
  * models. Pure mapping, no JSON: a value the core reads as `Other` maps to its plainest meaning here.
  */
 object Typed {
-    fun face(f: CFace?): BotFaceSpec? = f?.let { BotFaceSpec(it.shape, it.color, it.eyes, it.temper) }
+    fun face(f: CFace?): BotFaceSpec? = f?.let { BotFaceSpec(it.shape, it.color, it.eyes, it.temper, it.seed?.toLong(), it.material) }
 
     fun state(s: CBotState?): BotState? = when (s) {
         is CBotState.Idle -> BotState.idle
@@ -33,6 +47,10 @@ object Typed {
         is CBotState.Paused -> BotState.paused
         else -> null
     }
+
+    /** An engine notice: counts clamped into an Int (the core caps a list at 200; a count is the engine's own number). */
+    fun notice(n: CNotice) = EngineNotice(n.id, n.text, n.names, n.more?.toLong()?.coerceAtMost(Int.MAX_VALUE.toLong())?.toInt(), n.first, n.at,
+        n.count.toLong().coerceAtMost(Int.MAX_VALUE.toLong()).toInt(), n.seen)
 
     fun bot(b: CBot) = Bot(b.id, b.name, b.model, b.effort, face(b.face), state(b.state), b.computer, b.mainSession)
 
@@ -64,10 +82,13 @@ object Typed {
     }
 
     fun session(r: CRow) = SessionRow(
+        codingProject = r.projectId?.let { id -> r.projectName?.let { name -> CodingProject(id, name) } },
         id = r.id, kind = kind(r.kind), bot = r.bot, parent = r.parent, computer = r.computer, title = r.title, status = status(r.status),
         startedAt = r.startedAt, updatedAt = r.updatedAt, backend = r.backend, model = r.model, root = r.root, branch = r.branch,
         changes = r.changes?.toInt(), needsYou = r.needsYou?.let { NeedsYou(it.cards.toInt(), it.questions.toInt()) },
-        waiting = r.waiting?.let { SessionWaiting(it.tasks.toInt(), it.children.toInt()) }, archived = r.archived,
+        waiting = r.waiting?.let { SessionWaiting(it.tasks.toInt(), it.children.toInt()) }, archived = r.archived, pinned = r.pinned,
+        level = r.level, // the core keeps only the five ids it knows; none (an older engine) means the session follows its computer's level
+        icon = r.icon, // the person's pick (`SessionIcon`'s form is checked by the core); one this phone doesn't draw falls back to the default pick
     )
 
     /**
@@ -75,28 +96,120 @@ object Typed {
      * bot's, a coding session's the agent's; `deviceName` names another device a user message came from (`null`: this phone).
      */
     fun message(i: SessionItem, bot: Boolean, deviceName: (String) -> String?): ChatMessage? {
+        if (!bot) i.action?.let { action ->
+            return ChatMessage(i.id, MessageRole.note, "", i.at,
+                action = ToolAction(action.callId, action.parentCallId, action.name, action.failed))
+        }
         fun note(t: String) = t.takeIf { it.isNotBlank() }?.let { ChatMessage(i.id, MessageRole.note, it, i.at) }
         return when (val k = i.kind) {
-            is ItemKind.User -> ChatMessage(i.id, MessageRole.user, k.text, i.at, device = k.device?.let(deviceName))
-            is ItemKind.Assistant -> k.text.takeIf { it.isNotEmpty() }?.let { ChatMessage(i.id, if (bot) MessageRole.bot else MessageRole.agent, it, i.at) }
-            is ItemKind.Agent -> ChatMessage(i.id, MessageRole.agent, k.text, i.at)
-            is ItemKind.FromBot -> note(k.text)
-            is ItemKind.FromSession -> note(k.text)
+            // A message that arrived `queued` waits for the next turn; later events change that (`DeliveryTracker`).
+            is ItemKind.User -> ChatMessage(
+                i.id, MessageRole.user, k.text, i.at,
+                device = k.device?.let(deviceName),
+                delivery = if (k.disposition is CDisposition.Queued) Delivery.Queued else null,
+                answersQuestion = k.answersQuestion,
+            )
+            is ItemKind.Assistant -> {
+                val files = k.files.map { replyFile(it) }
+                if (k.text.isEmpty() && files.isEmpty()) null
+                else ChatMessage(i.id, if (bot) MessageRole.bot else MessageRole.agent, k.text, i.at, files = files)
+            }
+            is ItemKind.ReplyFiles -> k.files.takeIf { it.isNotEmpty() }?.let {
+                ChatMessage(i.id, if (bot) MessageRole.bot else MessageRole.agent, "", i.at, files = it.map { f -> replyFile(f) }, replyCaption = k.caption)
+            }
+            // An agent's message names the agent (its backend isn't in the event: the plain name); its end says how it ended.
+            is ItemKind.Agent -> ChatMessage.agentMessage(i.id, null, k.text, i.at, k.agent)
+            is ItemKind.AgentFinished -> ChatMessage.agentFinished(i.id, k.backend, agentEnd(k.end), k.text, i.at, k.agent)
+            is ItemKind.FromBot -> ChatMessage.report(i.id, k.bot?.let { "From bot $it" } ?: "From another bot", k.text, i.at)
+            is ItemKind.FromSession -> ChatMessage.report(i.id, k.session?.let { "From session $it" } ?: "From another session", k.text, i.at)
             is ItemKind.FromPlugin -> note(k.text)
-            is ItemKind.Routine -> note(listOfNotNull(k.name, k.text).joinToString(": "))
-            is ItemKind.Note -> note(listOfNotNull(k.label?.takeIf { it.isNotBlank() }, k.text).joinToString(": "))
+            is ItemKind.Routine -> ChatMessage.routine(i.id, k.name, k.text, k.failed, i.at)
+            // A command that waited for the person carries its outcome: the screen says it in the person's words; the label and words stay for a note it can't read.
+            is ItemKind.Note -> {
+                val words = listOfNotNull(k.label?.takeIf { it.isNotBlank() }, k.text).joinToString(": ")
+                k.approval?.let { ChatMessage(i.id, MessageRole.note, words, i.at, approval = approval(it)) } ?: note(words)
+            }
             is ItemKind.TurnError -> note("Something went wrong: ${k.text}")
-            is ItemKind.TurnEnded -> if (k.reason == "aborted") note("Interrupted") else null
+            is ItemKind.TurnEnded -> if (k.reason == "aborted") note(DeliveryWords.interrupted) else null
+            // A bot's agent start the engine refused: one line, naming the backend as the phone names agents.
+            is ItemKind.AgentStartRefused -> note(DeliveryWords.agentNotStarted(com.waifucave.moss.phone.ui.AgentLook.of(k.backend).name, k.reason))
             // A question where it was asked, then how it closed (the core decided the ending once: `QuestionEnd`).
             is ItemKind.QuestionAsked -> k.question.questions.firstOrNull()?.let { q ->
-                ChatMessage(i.id, MessageRole.question, q.question, i.at,
-                    question = AskedQuestion(k.question.callId, q.header, q.question, q.options.map { it.label }))
+                val parts = k.question.questions.map { p -> AskedQuestion.Part(p.header, p.question, p.options.map { it.label }) }
+                ChatMessage(
+                    i.id, MessageRole.question, q.question, i.at,
+                    question = AskedQuestion(k.question.callId, q.header, q.question, q.options.map { it.label }, parts = parts),
+                )
             }
             is ItemKind.QuestionResolved -> ChatMessage(i.id, MessageRole.question, "", i.at,
                 question = AskedQuestion(k.callId, text = "", state = questionState(k.end), closing = true))
+            // A reasoning block: one row by its block id, live and closed alike (a live event's seq is not its own place). A
+            // bot's conversation has none.
+            is ItemKind.Thinking -> if (bot) null else ChatMessage(ThinkingBlock.messageId(i.session, k.blockId), MessageRole.thinking, "", i.at,
+                thinking = ThinkingBlock(k.blockId, k.live, k.title, k.text, k.hidden, k.truncated, k.durationMs))
             else -> null
         }
     }
+
+    /** One file a reply showed, as the screens draw it: no path ever crosses. */
+    fun replyFile(f: CReplyFile) = ChatReplyFile(
+        n = f.n.toInt(), name = f.name, picture = f.picture, state = f.state,
+        size = f.size?.takeIf { it in 0uL..Long.MAX_VALUE.toULong() }?.toLong(), preview = f.preview,
+    )
+
+    /** A command's approval note as the screens' model: the outcome, the exit code, who stopped it and the command's first line. */
+    fun approval(a: CApproval) = CommandApproval(
+        outcome = when (val o = a.outcome) {
+            is COutcome.Allowed -> CommandApproval.Outcome.Allowed
+            is COutcome.Declined -> CommandApproval.Outcome.Declined
+            is COutcome.Running -> CommandApproval.Outcome.Running
+            is COutcome.Finished -> CommandApproval.Outcome.Finished
+            is COutcome.Stopped -> CommandApproval.Outcome.Stopped
+            is COutcome.TimedOut -> CommandApproval.Outcome.TimedOut
+            is COutcome.CutOff -> CommandApproval.Outcome.CutOff
+            is COutcome.NotRun -> CommandApproval.Outcome.NotRun
+            is COutcome.Lapsed -> CommandApproval.Outcome.Lapsed
+            is COutcome.Other -> CommandApproval.Outcome.Other(o.value)
+        },
+        exitCode = a.exitCode?.takeIf { it in Int.MIN_VALUE..Int.MAX_VALUE }?.toInt(), stoppedBy = a.stoppedBy, command = a.command,
+    )
+    /** A user message's seq as the delivery events name it, and whether it arrived queued. `null`: not a user message. */
+    fun queuedUser(i: SessionItem): Boolean? = (i.kind as? ItemKind.User)?.let { it.disposition is CDisposition.Queued }
+
+    /** An item's part in the delivery marks: a user message is noted as it arrived (read again, it keeps what newer events settled); a `turn_started` or `message_delivery` changes the marks. */
+    fun observe(i: SessionItem, t: DeliveryTracker): List<MarkChange> {
+        queuedUser(i)?.let { t.message(i.seq.toLong(), it); return emptyList() }
+        return deliveryChanges(i, t)
+    }
+
+    /** A person's own message with the mark the tracker holds for it now; any other message as it is. */
+    fun withMark(i: SessionItem, m: ChatMessage, t: DeliveryTracker): ChatMessage =
+        if (i.kind is ItemKind.User) m.copy(delivery = t.mark(i.seq.toLong())) else m
+
+    /** What an item says about messages already shown (`turn_started`, `message_delivery`), applied to the session's marks. */
+    fun deliveryChanges(i: SessionItem, t: DeliveryTracker): List<MarkChange> = when (val k = i.kind) {
+        is ItemKind.TurnStarted -> t.turnStarted(k.messages.map { it.toLong() }, i.seq.toLong())
+        is ItemKind.MessageDelivery -> t.delivery(k.messages.map { it.toLong() }, when (k.state) {
+            CDeliveryState.TAKEN -> DeliveryChange.taken
+            CDeliveryState.WAITING -> DeliveryChange.waiting
+            CDeliveryState.NOT_DELIVERED -> DeliveryChange.notDelivered
+        }, k.why, i.seq.toLong())
+        else -> emptyList()
+    }
+
+    /** How an agent ended, as the core read it; an end it didn't know reads "ended", never "finished". */
+    fun agentEnd(e: CEnd): AgentEnd = when (e) {
+        is CEnd.EndTurn -> AgentEnd.finished
+        is CEnd.Stopped, is CEnd.Cancelled -> AgentEnd.stopped
+        is CEnd.Refusal -> AgentEnd.declined
+        is CEnd.Stalled -> AgentEnd.stalled
+        is CEnd.SignIn -> AgentEnd.signIn
+        is CEnd.Crashed -> AgentEnd.crashed
+        is CEnd.Error -> AgentEnd.failed
+        is CEnd.Other -> AgentEnd.ended
+    }
+
+    fun variant(v: CVariant?): ModelVariant? = v?.let { ModelVariant(it.model, it.label) }
 
     /** How a question closed, as the core decided it (`QuestionEnd`), in the screens' words. */
     fun questionState(e: QuestionEnd): QuestionState = when (e) {
@@ -120,11 +233,11 @@ object Typed {
     fun backend(b: CBackend, computer: String?): AgentBackend? {
         if (!b.userStartable) return null
         if (computer != null && b.computers.isNotEmpty() && b.computers.none { it.computer == computer && it.installed }) return null
-        return AgentBackend(b.id, b.name)
+        return AgentBackend(b.id, b.name, b.canOrchestrate)
     }
 
     fun options(o: COptions) = BackendOptions(
-        o.backend, o.known, o.models.map { ModelOption(it.id, it.name, it.efforts, it.defaultEffort) }, o.defaultModel, o.defaultEffort,
+        o.backend, o.known, o.models.map { ModelOption(it.id, it.name, it.efforts, it.defaultEffort, variant(it.variantOf)) }, o.defaultModel, o.defaultEffort,
     )
 
     fun recent(r: CRecent) = RecentStart(
@@ -137,15 +250,78 @@ object Typed {
         pictures = o.pictures,
         commands = o.commands.map { PluginCommand(it.name, it.description) },
         efforts = o.efforts, effort = o.effort,
-        models = o.models.map { ModelChoice(it.id, it.name, it.efforts) }, model = o.model,
+        modes = o.modes.map { ComposerMode(it.option, it.id, it.name, it.selected) },
+        models = o.models.map { ModelChoice(it.id, it.name, it.efforts, variant(it.variantOf), it.shortName, it.usual) }, model = o.model,
         files = o.files != null, fileLimit = o.files?.maxBytes, fileCount = o.files?.perMessage?.toInt(),
     )
 
     /** The signed-in models a session (or a new bot) may use. */
-    fun choices(m: CModels): List<ModelChoice> = m.models.filter { it.signedIn }.map { ModelChoice(it.id, it.name, it.efforts) }
+    fun choices(m: CModels): List<ModelChoice> = m.models.filter { it.signedIn }.map { ModelChoice(it.id, it.name, it.efforts, variant(it.variantOf)) }
 
     fun newBot(m: CModels): NewBotOptions {
         val c = choices(m)
         return NewBotOptions(c, m.defaultModel?.takeIf { d -> c.any { it.id == d } })
     }
+
+    // The one settings list (`settings.list`, `settings.choices`, `settings.set`)
+
+    fun settingValue(v: CSettingValue): SettingValue = when (v) {
+        is CSettingValue.Bool -> SettingValue.Bool(v.value)
+        is CSettingValue.Number -> SettingValue.Number(v.value)
+        is CSettingValue.Text -> SettingValue.Text(v.value)
+        is CSettingValue.Null -> SettingValue.Null
+    }
+
+    fun coreSettingValue(v: SettingValue): CSettingValue = when (v) {
+        is SettingValue.Bool -> CSettingValue.Bool(v.value)
+        is SettingValue.Number -> CSettingValue.Number(v.value)
+        is SettingValue.Text -> CSettingValue.Text(v.value)
+        SettingValue.Null -> CSettingValue.Null
+    }
+
+    fun settingChoice(c: CSettingChoice): SettingChoice =
+        SettingChoice(settingValue(c.value), c.title, c.confirm)
+
+    fun settingChange(c: CSettingChange): SettingChange = when (c) {
+        CSettingChange.YES -> SettingChange.yes
+        CSettingChange.CONFIRM -> SettingChange.confirm
+        CSettingChange.HERE -> SettingChange.here
+        CSettingChange.NO -> SettingChange.no
+    }
+
+    fun settingBelongs(b: CSettingBelongs): SettingBelongs = when (b) {
+        is CSettingBelongs.Computer -> SettingBelongs.Computer
+        is CSettingBelongs.Person -> SettingBelongs.Person
+        is CSettingBelongs.Bot -> SettingBelongs.Bot(b.id)
+    }
+
+    fun settingsEntry(e: CSettingsEntry): SettingsEntry = SettingsEntry(
+        id = e.id,
+        section = e.section,
+        title = e.title,
+        help = e.help,
+        apps = e.apps,
+        kind = e.kind,
+        choices = e.choices?.map(::settingChoice),
+        choicesFrom = e.choicesFrom,
+        min = e.min,
+        max = e.max,
+        // Never populated on a secret entry.
+        value = if (e.kind == "secret") null else e.value?.let(::settingValue),
+        set = e.set,
+        belongs = settingBelongs(e.belongs),
+        hereLine = e.hereLine,
+        change = settingChange(e.change),
+        asOf = e.asOf,
+    )
+
+    fun settingsComputerList(l: CSettingsComputerList): SettingsComputerList = SettingsComputerList(
+        computer = l.computer,
+        device = l.device,
+        isSelf = l.isSelf,
+        online = l.online,
+        older = l.older,
+        asOf = l.asOf,
+        entries = l.entries.map(::settingsEntry),
+    )
 }

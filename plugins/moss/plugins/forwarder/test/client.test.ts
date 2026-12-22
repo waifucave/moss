@@ -107,7 +107,7 @@ describe("registration", () => {
     expect(service.encKey).not.toBeNull();
   });
 
-  test("a revoked computer stops", async () => {
+  test("a revoked environment stops", async () => {
     const service = new FakeService();
     service.revoked = true;
     const t = setup({ service });
@@ -136,7 +136,7 @@ describe("registration", () => {
     expect(t.service.calls.find((c) => c.path === "/v1/routines/by-hash")!.body).toEqual({ keyHash: b64u(keyHash), takeover: false, allowGet: true });
   });
 
-  test("registers its key again, once, when the service has forgotten this computer", async () => {
+  test("registers its key again, once, when the service has forgotten this environment", async () => {
     const t = setup();
     await t.client.start();
     t.service.forgotDevice = 1;
@@ -146,7 +146,7 @@ describe("registration", () => {
     await expect(t.client.registerRoutine("again", "k".repeat(43))).rejects.toThrow("device_not_registered");
   });
 
-  test("unregistering a routine another computer holds reports where it is", async () => {
+  test("unregistering a routine another environment holds reports where it is", async () => {
     const t = setup();
     t.service.routines.set("moved", { keyHash: "x", device: "desktop", allowGet: false });
     await expect(t.client.unregisterRoutine("moved")).rejects.toBeInstanceOf(RoutineHeldElsewhere);
@@ -252,7 +252,7 @@ describe("connections the service ends", () => {
     expect(t.service.sockets).toHaveLength(2);
   });
 
-  test("when another copy of this computer replaces its connection, it waits a minute, and after three stops", async () => {
+  test("when another copy of this environment replaces its connection, it waits a minute, and after three stops", async () => {
     const t = setup();
     await connected(t);
     for (let round = 1; round <= 2; round++) {
@@ -301,7 +301,7 @@ describe("drops", () => {
     expect((await t.client.listRoutines())[0]!.dropped).toBeUndefined();
   });
 
-  test("a webhook this computer cannot open is refused as unreadable, for the service to count", async () => {
+  test("a webhook this environment cannot open is refused as unreadable, for the service to count", async () => {
     const t = setup();
     await connected(t);
     await t.client.registerRoutine("deploy", "k".repeat(43));
@@ -423,7 +423,7 @@ describe("delivery", () => {
   });
 });
 
-describe("a computer the service forgot", () => {
+describe("an environment the service forgot", () => {
   test("registers again after repeated failed connections, and stops if it was revoked", async () => {
     const t = setup();
     await connected(t);

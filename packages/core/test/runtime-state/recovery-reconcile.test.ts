@@ -12,7 +12,7 @@ import { existsSync, mkdirSync, mkdtempSync, symlinkSync, utimesSync, writeFileS
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { openRuntimeStateDb, type RuntimeStateDb } from "../../src/runtime-state/db";
-import { quarantinedRunRoots, recoverRunRoots } from "../../src/runtime-state/root-recovery";
+import { isDirectChild, quarantinedRunRoots, recoverRunRoots } from "../../src/runtime-state/root-recovery";
 import { recoverRuntimeState } from "../../src/runtime-state/recovery";
 import { SessionStore } from "../../src/sessions/store";
 import { RuntimeSessionRecords } from "../../src/runtime-state/records";
@@ -337,5 +337,29 @@ describe("round 3: a crashed official resume's staging root", () => {
     expect(existsSync(named)).toBe(true);
     expect(quarantinedRunRoots(w.rs).map((q) => q.root)).toContain(named);
     expect(new RuntimeSessionRecords(w.rs).get("s_9")!.transcriptHealth).toBe("repair-required");
+  });
+});
+
+describe("isDirectChild — a run folder or staging root is a direct child of its parent, in either platform's spelling", () => {
+  test("posix paths", () => {
+    expect(isDirectChild("/h/cache/runs", "/h/cache/runs/abc", "linux")).toBe(true);
+    expect(isDirectChild("/h/cache/runs", "/h/cache/runs/abc/projects", "linux")).toBe(false);
+    expect(isDirectChild("/h/cache/runs", "/h/cache/runs", "linux")).toBe(false);
+    expect(isDirectChild("/h/cache/runs", "/h/cache/runs2/abc", "linux")).toBe(false);
+    expect(isDirectChild("/h/cache/runs", "/h/cache/RUNS/abc", "linux")).toBe(false);
+    expect(isDirectChild("/tmp", "/tmp/claude-resume-x", "linux", "claude-resume-")).toBe(true);
+    expect(isDirectChild("/tmp", "/tmp/other", "linux", "claude-resume-")).toBe(false);
+  });
+  test("Windows paths: backslashes, mixed separators, and case", () => {
+    const runs = "C:\\Users\\u\\AppData\\Local\\moss\\cache\\runs";
+    expect(isDirectChild(runs, `${runs}\\abc`, "win32")).toBe(true);
+    expect(isDirectChild(runs, `${runs}/abc`, "win32")).toBe(true);
+    expect(isDirectChild(runs.toUpperCase(), `${runs}\\abc`, "win32")).toBe(true);
+    expect(isDirectChild(runs, `${runs}\\abc\\projects`, "win32")).toBe(false);
+    expect(isDirectChild(runs, runs, "win32")).toBe(false);
+    expect(isDirectChild(runs, `${runs}-other\\abc`, "win32")).toBe(false);
+    expect(isDirectChild(runs, "D:\\elsewhere\\abc", "win32")).toBe(false);
+    expect(isDirectChild("C:\\Temp", "C:\\Temp\\Claude-Resume-1", "win32", "claude-resume-")).toBe(true);
+    expect(isDirectChild("C:\\Temp", "C:\\Temp\\other", "win32", "claude-resume-")).toBe(false);
   });
 });

@@ -1,12 +1,16 @@
 // The catalogs (spec §5.3–§5.5): capabilities, hooks, points, spots, tokens, the plugin API's gating, and the names
 // derived from plugins (§5.1 wrappers, §6.7 tool names).
 import { describe, expect, test } from "bun:test";
+import art from "../src/ui/icons/icons.json" with { type: "json" };
+import { ICON_STROKE } from "../src/catalogs/icon-stroke";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import {
   API_CALLS, CAPABILITIES, CARD_TOKENS, CLAUDE_HOOK_EVENTS, CORE_CONTRIBUTION_KEYS, CORE_POINTS, DATA_POINTS, HOOK_EVENTS,
   HOOK_RETURNS, MESSAGE_KINDS, PointDeclSchema, SPOTS, TOKENS, TOKEN_GROUPS, WELL_KNOWN_POINT_NAMES, apiCallAllowed, capabilityOkText, catalogJson,
   RETIRED_CAPABILITIES, RETIRED_POINTS, catalogPointDecl, cssProperty, cssVar, isAnyTokenValue, isValueForToken,
   fetchesCodeAtRunTime, hookMatchesTool, hookOrder, interpolate, isPluginTokenName, isSafeTokenValue, isTokenName, isTokenValue, keyMatches,
-  networkAllows, pluginTokenName, withImplied,
+  networkAllows, pluginTokenName, withImplied, SYSTEM_ACCENT_TOKENS, resolveTokens, THEMEABLE_TOKEN_TYPES, TOKEN_TYPES,
   parseCapability,
   parseInterpolation, splitToolWireName, toolWireName, validateManifest, wrapperId, foldTitle, isReservedPluginName, CLIENT_BARE_IMPORTS,
   MAIN_ROUTES, reachesPublicNetwork, BOTS_OFFER, BOT_TAB_INSIDE, SAME_ON_EVERY_TAB, botsOffer, describeOk,
@@ -135,6 +139,15 @@ describe("the plugin API's gating", () => {
     }
   });
 
+  test("the OK card words screen.remote plainly: it watches the screens of the person's other computers and acts on them, with a warning", () => {
+    const c = CAPABILITIES.find((x) => x.name === "screen.remote")!;
+    expect(c.ok).toBe("watches the screens of your other computers and clicks and types on them for you");
+    expect(c.warns).toBe(true);
+    const asks = validateManifest({ manifest: 1, id: "my-viewer", name: "My Viewer", engines: { moss: "^1.0.0" }, client: { entry: "ui/index.js" }, capabilities: ["screen.remote"] }, { folderName: "my-viewer" });
+    expect(asks.issues.filter((i) => i.severity === "error")).toEqual([]);
+    expect(describeOk(asks)).toContain("It watches the screens of your other computers and clicks and types on them for you.");
+  });
+
   test("every capability but call: and network: gates at least one call", () => {
     const used = new Set(Object.values(API_CALLS).flatMap((i) => {
       const cap = (i as { capability?: string }).capability;
@@ -150,8 +163,10 @@ describe("the plugin API's gating", () => {
     // `audio` is the frames' autoplay and the device's speech turn (the turns catalog), not an API call either.
     // approvals.all, user.send, overlay and tray gate a window's fields, a hook and a spot (the app checks them), not a call.
     // F2's eight gate the app's door for its parts (tree-calls.ts and the composer spot's), not a plugin-API call.
+    // screen.remote gates a core feature's named streams (`streams.fromEngine` / `streams.intoEngine` on `screen.remote/<session>`): the
+    // capability is the offer's, checked by the core per name, not one fixed call's.
     const doorCaps = ["app.settings", "bots.edit", "plugins.read", "plugins.manage", "tools.permissions", "account.read", "commands.run", "sessions.start", "devices.manage", "devices.relay", "sessions.delete", "data.delete"];
-    const notCalls = ["approvals.all", "user.send", "overlay", "tray", "project.write", "plugins.watch", "logs.read", "memory.read", "routines.read", "microphone", "audio", ...doorCaps];
+    const notCalls = ["approvals.all", "user.send", "overlay", "tray", "project.write", "plugins.watch", "logs.read", "memory.read", "routines.read", "microphone", "audio", "screen.remote", ...doorCaps];
     for (const c of CAPABILITIES) if (!c.name.includes("<") && !c.name.startsWith("network:") && !notCalls.includes(c.name)) expect([c.name, used.has(c.name)]).toEqual([c.name, true]);
     expect(used.has("plugins.watch")).toBe(false);
   });
@@ -214,7 +229,7 @@ describe("points and spots", () => {
     const names = SPOTS.map((s) => s.name);
     for (const n of ["app.root", "app.surface", "sidebar", "sidebar.app", "main", "panel", "panel.view", "settings.section",
       "conversation", "composer", "composer.action", "conversation.message", "tool.result",
-      "conversation.message.extra", "status", "file.preview", "island.tab", "pill.target"]) expect(names).toContain(n);
+      "conversation.message.extra", "status", "file.preview", "file.open", "island.tab", "pill.target"]) expect(names).toContain(n);
     // A bot's tab and its points are retired (spec revision 19, §5.5, G8): none is in the catalog.
     for (const n of ["bot.tab", "bot.header", "bot.header.action", "bot.side", "bot.controls", "bar", "sidebar.bot", "bot.editor.section", "chrome.title", "chrome.action", "chrome.actions", "chrome.sidebar", "chrome.drag", "chrome.panels"]) expect(names).not.toContain(n);
     // The session tab declares the conversation and the composer.
@@ -227,6 +242,16 @@ describe("points and spots", () => {
     expect(msg.needs).toEqual(["sessions.read"]);
     expect(new Set(names).size).toBe(names.length);
     expect(SPOTS.find((s) => s.name === "panel.view")!.doc).toBe("A spot inside each panel view, keyed by the view's id.");
+  });
+
+  test("file.open is a list spot of the file view: several plugins may open one extension, each entry names its extensions", () => {
+    const spot = SPOTS.find((s) => s.name === "file.open")!;
+    expect([spot.shape, spot.declaredBy, spot.botsOffer]).toEqual(["list", "file-view", false]);
+    expect(spot.fields.safeParse({ title: "Vectors", extensions: ["ai", "eps"] }).success).toBe(true);
+    expect(spot.fields.safeParse({ title: "Vectors", extensions: [] }).success).toBe(false);
+    expect(spot.fields.safeParse({ title: "Vectors", extensions: [".ai"] }).success).toBe(false);
+    expect(spot.fields.safeParse({ extensions: ["ai"] }).success).toBe(false);
+    expect(spot.props.safeParse({ path: "home/S/p/a.ai", extension: "ai" }).success).toBe(true);
   });
 
   test("what Bots offers a bot's plugin is a closed list: inside its tab, its top bar, the Browser and agent panels; never the sidebar, Settings or the Edit page", () => {
@@ -432,11 +457,59 @@ describe("tokens", () => {
     expect(value("color.branch")).toEqual(["color", "#6F52C4", "#B19EDE"]);
     expect(value("color.unread")).toEqual(["color", "#8A8A8A", "#848484"]);
     expect(value("color.brand")).toEqual(["color", "#C2387A", "#FF7AB6"]);
-    // The accent no longer defaults to pink; it follows the OS, with F's blues where nothing is read.
-    expect(value("color.accent")).toEqual(["color", "#2F6FDF", "#4180E3"]);
-    expect(value("card.approve.background")).toEqual(["color", "#2F6FDF", "#3570D8"]);
+    // The accent no longer defaults to pink; it follows the OS, with the plain neutral where nothing is read (no blue).
+    expect(value("color.accent")).toEqual(["color", "#0A0A0A", "#F2F2F2"]);
+    expect(value("card.approve.background")).toEqual(["color", "#0A0A0A", "#F2F2F2"]);
+    expect(value("pill.plume.tail")).toEqual(["color", "#4A4A4A", undefined]);
+    expect(value("pill.plume.body")).toEqual(["color", "#B5B5B5", undefined]);
+    expect(value("pill.plume.hot")).toEqual(["color", "#FFFFFF", undefined]);
     expect(value("color.accent.ink")).toEqual(["color", "#111111", undefined]);
     expect(TOKENS.some((t) => t.name === "card.approve.ink")).toBe(false);
+  });
+
+  test("the accent tokens, the working bolt and the plume default to the base theme's neutrals: nothing blue with no theme either", () => {
+    const base = JSON.parse(readFileSync(join(import.meta.dir, "..", "..", "..", "plugins", "moss", "plugins", "base-theme", "theme.json"), "utf8")) as { tokens: Record<string, string>; dark: { tokens: Record<string, string> } };
+    for (const name of [...SYSTEM_ACCENT_TOKENS, "color.accent.text", "color.accent.soft", "island.working", "pill.plume.tail", "pill.plume.body", "pill.plume.hot"]) {
+      const t = TOKENS.find((x) => x.name === name)!;
+      expect(t.default, `${name} light`).toBe(base.tokens[name]!);
+      expect(t.dark ?? t.default, `${name} dark`).toBe(base.dark.tokens[name] ?? base.tokens[name]!);
+    }
+  });
+
+  test("the look standard's groups (control, state, focus.ring, icon, line) are catalog tokens whose defaults are the base theme's values", () => {
+    const base = JSON.parse(readFileSync(join(import.meta.dir, "..", "..", "..", "plugins", "moss", "plugins", "base-theme", "theme.json"), "utf8")) as { tokens: Record<string, string | number>; dark: { tokens: Record<string, string | number> } };
+    const group = TOKENS.filter((t) => /^(control|state|focus\.ring|icon|line)\./.test(t.name));
+    expect(new Set(group.map((t) => t.name.split(".")[0]))).toEqual(new Set(["control", "state", "focus", "icon", "line"]));
+    expect(group.length).toBe(27);
+    for (const t of group) {
+      expect(t.default, `${t.name} light`).toBe(base.tokens[t.name]!);
+      expect(t.dark ?? t.default, `${t.name} dark`).toBe(base.dark.tokens[t.name] ?? base.tokens[t.name]!);
+    }
+    expect(TOKENS.find((t) => t.name === "icon.size")).toMatchObject({ type: "dimension", default: "24px" });
+    expect(art.stroke).toBe(ICON_STROKE);
+    expect(ICON_STROKE).toBeGreaterThan(0);
+    for (const name of ["icon.stroke", "icon.stroke.bar"]) {
+      expect(TOKENS.find((t) => t.name === name)).toMatchObject({ type: "number", default: art.stroke });
+    }
+  });
+
+  test("`keyword` is a type only the app sets: the generic any-token-value checks judge a value as they did before it existed", () => {
+    expect(THEMEABLE_TOKEN_TYPES).toEqual(TOKEN_TYPES.filter((type) => type !== "keyword"));
+    expect(THEMEABLE_TOKEN_TYPES).not.toContain("keyword");
+    for (const refused of ["red; x", "url(x)", "a{b}", "a".repeat(301)]) expect([refused, isAnyTokenValue(refused)]).toEqual([refused, false]);
+    // A plain word was already taken (as a colour name or a font family) before `keyword` existed, so the type widens nothing.
+    for (const taken of ["ab", "red", "light", "dark", "14px", '"Luna Sans", serif']) expect([taken, isAnyTokenValue(taken)]).toEqual([taken, true]);
+    expect(isValueForToken("plugin.luna.mode", "url(x)")).toBe(false);
+  });
+
+  test("appearance: resolution tells a part the appearance in effect, and no theme or override can set it", () => {
+    expect(resolveTokens("light", []).appearance).toBe("light");
+    expect(resolveTokens("dark", []).appearance).toBe("dark");
+    const lying = { appearance: "both" as const, tokens: { appearance: "light" }, dark: { tokens: { appearance: "system" } } };
+    expect(resolveTokens("dark", [lying]).appearance).toBe("dark");
+    expect(resolveTokens("light", [lying]).appearance).toBe("light");
+    expect(isValueForToken("appearance", "dark")).toBe(false);
+    expect(cssProperty("appearance")).toBe("--moss-appearance");
   });
 
   test("names: lowercase segments, a letter first; the property is --moss- and the name with hyphens", () => {
@@ -594,5 +667,13 @@ describe("browser.toolCaller", () => {
   test("is the tool's host half's call only, so no component is offered it", () => {
     expect(API_CALLS["browser.toolCaller"]).toEqual({ capability: "browser", where: "host" });
     expect(API_CALLS["browser.tabs"]?.where).toBe("both");
+  });
+});
+
+describe("tools.currentCaller", () => {
+  test("needs no capability and is a host half's call only", () => {
+    expect(API_CALLS["tools.currentCaller"]).toEqual({ where: "host" });
+    expect(apiCallAllowed("tools.currentCaller", "shared", [])).toBe(true);
+    expect(apiCallAllowed("tools.currentCaller", "ui", [])).toBe(false);
   });
 });

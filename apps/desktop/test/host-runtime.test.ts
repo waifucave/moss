@@ -3,7 +3,7 @@
 import { expect, test } from "bun:test";
 import type { TabInputEvent } from "@waifucave/moss-protocol";
 import { hostBundlePath, installHostHandlers, leaveFor, sayHostReady, stopEverything, type HostRuntimeDeps } from "../src/main/host-runtime";
-import { electronInput } from "../src/main/browser/tab-input";
+import { electronInput, electronInputs, takesTab } from "../src/main/browser/tab-input";
 
 function deps(over: Partial<HostRuntimeDeps> = {}) {
   const calls: { method: string; params: unknown }[] = [];
@@ -100,4 +100,39 @@ test("host.front: the engine's word that a window is in front reaches the host's
   handlers.get("host.front")!({ front: false });
   expect(heard).toEqual([true, false]);
   expect(() => handlers.get("host.front")!({ front: "yes" })).toThrow();
+});
+
+test("the person's press, wheel, key and typed text take the tab; a move, a release or a pointer leaving never does, so a given-back tab stays given back until the next press", () => {
+  const takes = (ev: TabInputEvent) => takesTab(ev);
+  expect(takes({ kind: "mouse", type: "down", x: 1, y: 1, button: "left" })).toBe(true);
+  expect(takes({ kind: "wheel", x: 1, y: 1, dx: 0, dy: 10 })).toBe(true);
+  expect(takes({ kind: "key", type: "down", key: "a" })).toBe(true);
+  expect(takes({ kind: "key", type: "char", key: "a" })).toBe(true);
+  expect(takes({ kind: "ime", text: "日本" })).toBe(true);
+  expect(takes({ kind: "mouse", type: "move", x: 1, y: 1 })).toBe(false);
+  expect(takes({ kind: "mouse", type: "up", x: 1, y: 1, button: "left" })).toBe(false);
+  expect(takes({ kind: "mouse", type: "enter", x: 1, y: 1 })).toBe(false);
+  expect(takes({ kind: "mouse", type: "leave", x: 1, y: 1 })).toBe(false);
+  expect(takes({ kind: "key", type: "up", key: "a" })).toBe(false);
+  // After "Give back": the hover that follows takes nothing, the next press takes again.
+  const afterGiveBack: TabInputEvent[] = [{ kind: "mouse", type: "move", x: 5, y: 5 }, { kind: "mouse", type: "up", x: 5, y: 5, button: "left" }];
+  expect(afterGiveBack.some(takesTab)).toBe(false);
+  expect([...afterGiveBack, { kind: "mouse", type: "down", x: 5, y: 5, button: "left" } as TabInputEvent].some(takesTab)).toBe(true);
+});
+
+test("Enter as a down and an up alone submits (its down is followed by the carriage return's char); Backspace deletes on its down; a sender's own char after Enter is not doubled", () => {
+  const down = (key: string, modifiers?: string[]): TabInputEvent => ({ kind: "key", type: "down", key, ...(modifiers !== undefined ? { modifiers } : {}) });
+  const up = (key: string): TabInputEvent => ({ kind: "key", type: "up", key });
+  const char = (key: string): TabInputEvent => ({ kind: "key", type: "char", key });
+  expect(electronInputs([down("Enter"), up("Enter")])).toEqual([{ type: "keyDown", keyCode: "Enter" }, { type: "char", keyCode: "\r" }, { type: "keyUp", keyCode: "Enter" }]);
+  expect(electronInputs([down("Enter", ["Shift"])])).toEqual([{ type: "keyDown", keyCode: "Enter", modifiers: ["shift"] }, { type: "char", keyCode: "\r", modifiers: ["shift"] }]);
+  // A sender that sends its own char (down, char, up) gets exactly one.
+  for (const own of ["Enter", "\r", "\n"]) {
+    expect(electronInputs([down("Enter"), char(own), up("Enter")]).map((e) => e.type)).toEqual(["keyDown", "char", "keyUp"]);
+  }
+  // A char of another key right after is not Enter's.
+  expect(electronInputs([down("Enter"), char("a")]).map((e) => e.type)).toEqual(["keyDown", "char", "char"]);
+  expect(electronInputs([down("Backspace"), up("Backspace")])).toEqual([{ type: "keyDown", keyCode: "Backspace" }, { type: "keyUp", keyCode: "Backspace" }]);
+  expect(electronInputs([down("a")])).toEqual([{ type: "keyDown", keyCode: "a" }]);
+  expect(electronInputs([{ kind: "mouse", type: "down", x: 1, y: 2 }])).toEqual([electronInput({ kind: "mouse", type: "down", x: 1, y: 2 })]);
 });

@@ -63,7 +63,7 @@ export function carryFromOldRegistry(text: string | undefined): RegistryCarry {
 /** Writes a waiting carry through `store` (the registry's signed store) and removes it. Each carried switch and pick
  *  replaces the fresh home's; order: the carried ids first, in their order, then the fresh ones not among them. True
  *  when there was one. */
-export function applyCarry(home: string, store: Pick<RegistryStore, "load" | "save">, log?: (line: string) => void): boolean {
+export async function applyCarry(home: string, store: Pick<RegistryStore, "load" | "save" | "settled">, log?: (line: string) => void): Promise<boolean> {
   const file = oldHomePaths(home).carry;
   if (!existsSync(file)) return false;
   let carry: RegistryCarry;
@@ -87,6 +87,8 @@ export function applyCarry(home: string, store: Pick<RegistryStore, "load" | "sa
   }
   const active = { ...(state.active ?? {}), ...(carry.active ?? {}) };
   store.save({ ...state, order, plugins, ...(Object.keys(active).length > 0 ? { active } : {}) });
+  // The carried records are on disk before the carry goes: a stop between the two carries them again at the next start.
+  await store.settled?.();
   rmSync(file, { force: true });
   log?.(`old home: carried ${Object.keys(carry.plugins ?? {}).length} plugin switches and ${Object.keys(carry.active ?? {}).length} picks into the registry, signed with this engine's key`);
   return true;

@@ -83,7 +83,7 @@ describe("the frames from the helper", () => {
   });
 });
 
-describe("a terminal on pipes says so to another computer too (the pacer)", () => {
+describe("a terminal on pipes says so to another environment too (the pacer)", () => {
   test("the mark goes once on a frame of its own, then on every frame after it, the exit included", async () => {
     const got: TerminalOutput[] = [];
     const pace = outputPacer((o) => got.push(o));

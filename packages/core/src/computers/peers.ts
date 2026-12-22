@@ -17,6 +17,7 @@ import { offlineAs } from "../tree/remote";
 import type { DeviceRecord, DeviceRegistry } from "../contracts/device-registry";
 import type { LinkTransport } from "../contracts/link-transport";
 import type { TreeComputer, TreeDirectory } from "../tree/tree";
+import { computerKindOf } from "./environment-kind";
 import type { CoreComputerRegistry } from "./registry";
 
 /** Where a computer's part of the tree lives. */
@@ -33,6 +34,10 @@ export const ComputerHello = z.object({
   name: ComputerName,
   os: Os,
   hasDisplay: z.boolean(),
+  /** What kind of environment the sender is (`environment-kind.ts`): `desktop` or `headless`. Optional and a plain string: an older
+   *  computer sends none and reads as unknown; a value this engine doesn't know (a later release's) is taken as none, never as a
+   *  hello that fails. */
+  kind: utf16(32, 1).optional(),
   agents: z.array(utf16(128)).max(64),
   level: Level,
   tree: TreeRoots,
@@ -99,10 +104,10 @@ export class ComputerPeers {
     // Levels per computer (J-M2): another computer asks this one to change its own level. A lowering applies; a raise
     // needs the user's answer signed for this computer's own card, which the caller is told to show.
     this.#off.push(transport.handle("computer.setLevel", async (raw, from) => {
-      if (!(devices.get(from)?.runsCore && devices.get(from)?.revokedAt === undefined)) throw new ContractError("refused", "this computer isn't paired with yours");
+      if (!(devices.get(from)?.runsCore && devices.get(from)?.revokedAt === undefined)) throw new ContractError("refused", "this environment isn't paired with yours");
       const p = SetLevelParams.safeParse(raw);
       if (!p.success) throw new ContractError("invalid", "computer.setLevel takes a level");
-      checkActFence(opts.fence, p.data.fence, "computer.setLevel");
+      checkActFence(opts.fence, p.data.fence, "computer.setLevel", from);
       const self = registry.self();
       if (levelAbove(p.data.level, self.level) && !p.data.answer) {
         throw needsAnswer(self.name, "computer.setLevel", { name: self.name, level: p.data.level }, opts.render, `raising ${self.name}'s level takes the user's answer`);
@@ -112,7 +117,7 @@ export class ComputerPeers {
     }));
     registry.setRemoteLevel((name, level, answer) => {
       const c = registry.get(name);
-      if (!c) return Promise.reject(new ContractError("not_found", `no computer ${name}`));
+      if (!c) return Promise.reject(new ContractError("not_found", `no environment ${name}`));
       // A level is the user's to change (the app's computer.setLevel), so the card is the user's own.
       return withAnswer(answer ? undefined : opts.ask, { as: { kind: "user", client: "app" }, origin: "user" }, async (a) => {
         try {
@@ -177,7 +182,8 @@ export class ComputerPeers {
       const self = v.name === registry.self().name;
       const r = self ? this.#o.roots() : this.#roots.get(v.device);
       return {
-        name: v.name, aliases: v.aliases, online: v.state === "online", level: v.level,
+        name: v.name, aliases: v.aliases, online: v.state === "online", level: v.level, device: v.device,
+        ...(computerKindOf(v.kind) === undefined ? {} : { kind: computerKindOf(v.kind)! }),
         ...(r ? { home: r.home, os: r.os, ...(r.botsRoot === undefined ? {} : { botsRoot: r.botsRoot }) } : {}),
       };
     };
@@ -185,6 +191,10 @@ export class ComputerPeers {
       self: () => registry.self().name,
       get: (nameOrAlias) => {
         const v = registry.get(nameOrAlias);
+        return v ? toTree(v) : undefined;
+      },
+      byDevice: (device) => {
+        const v = registry.byDevice(device);
         return v ? toTree(v) : undefined;
       },
     };
@@ -214,7 +224,8 @@ export class ComputerPeers {
   #hello_(): ComputerHello {
     const self = this.#o.registry.self();
     const mcp = this.#o.mcpServers?.();
-    return { name: self.name, os: self.os, hasDisplay: self.hasDisplay, agents: self.agents, level: self.level, tree: this.#o.roots(), ...(mcp === undefined ? {} : { mcpServers: [...mcp].slice(0, 1024) }) };
+    const kind = computerKindOf(self.kind);
+    return { name: self.name, os: self.os, hasDisplay: self.hasDisplay, ...(kind === undefined ? {} : { kind }), agents: self.agents, level: self.level, tree: this.#o.roots(), ...(mcp === undefined ? {} : { mcpServers: [...mcp].slice(0, 1024) }) };
   }
 
   /** This computer's hello to `device`. Asks for that computer's own back while nothing of its hello is held here:
@@ -237,13 +248,14 @@ export class ComputerPeers {
     const c = registry.byDevice(from);
     if (!c) {
       // A device the list doesn't know as a computer never joins the tree from its own word, nor names itself.
-      this.#o.log?.(`computers: a hello from ${from}, which isn't a paired computer, was ignored`);
+      this.#o.log?.(`computers: a hello from ${from}, which isn't a paired environment, was ignored`);
       return;
     }
     this.#roots.set(from, h.tree);
     this.#mcp.set(from, h.mcpServers ?? []);
     const up = this.#o.transport.links().find((v) => v.peer === from)?.up ?? true;
-    registry.update(c.name, { os: h.os, hasDisplay: h.hasDisplay, agents: h.agents, level: h.level });
+    // Its kind as it said it; none (an older computer, or a value this engine doesn't know) is unknown, never kept from before.
+    registry.update(c.name, { os: h.os, hasDisplay: h.hasDisplay, kind: computerKindOf(h.kind), agents: h.agents, level: h.level });
     registry.setOnline(registry.byDevice(from)!.name, up);
     // Asked for this computer's hello back (the sender restarted): one, which asks nothing in turn. A paired computer
     // only gets what every online computer is sent anyway.

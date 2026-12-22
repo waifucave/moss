@@ -152,7 +152,7 @@ jobs:
       - run: bun install --frozen-lockfile
       - run: node node_modules/electron/install.js
       - run: bun run build
-      - run: sudo apt-get update -qq && sudo apt-get install -y -qq weston >/dev/null
+      - run: bash "$GITHUB_WORKSPACE/scripts/ci/apt-retry.sh" update -qq && sudo apt-get install -y -qq weston >/dev/null
       - run: scripts/ci/apparmor.sh clover-s7-electron "$(node -p "require('electron')")"
       - name: Probe under Wayland (no X server at all)
         run: |
@@ -229,7 +229,7 @@ jobs:
       - name: Linux — a display server, the window tools and the AppArmor profile
         if: runner.os == 'Linux'
         run: |
-          sudo apt-get update -qq
+          bash "$GITHUB_WORKSPACE/scripts/ci/apt-retry.sh" update -qq
           if [ "${{ matrix.label }}" = "linux-wayland" ]; then sudo apt-get install -y -qq weston >/dev/null; else sudo apt-get install -y -qq xvfb xdotool x11-utils >/dev/null; fi
           scripts/ci/apparmor.sh clover-s7-electron "$(node -p "require('electron')")"
       - name: Offscreen tabs, and one shown through the viewport

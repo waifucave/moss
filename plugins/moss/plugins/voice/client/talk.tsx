@@ -26,7 +26,7 @@
 // A test or acceptance build marks its counters on the document's root (`data-voice-talk-*`).
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { EntryProps } from "@waifucave/moss-plugin-sdk";
-import { usePluginApi, useUserSend } from "@waifucave/moss-plugin-sdk/ui";
+import { MossIcon, usePluginApi, useUserSend } from "@waifucave/moss-plugin-sdk/ui";
 import type { BotRef } from "./local";
 import { S } from "./strings";
 import { defaultSource, testBuild, type PcmHandle, type PcmSource } from "../src/recorder";
@@ -334,11 +334,7 @@ export function TalkButton({ props }: EntryProps<{ bot: BotRef; session: string 
           }
         }}
       >
-        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-          <path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3Z" />
-          <path d="M19 10v2a7 7 0 0 1-14 0v-2" />
-          <line x1="12" x2="12" y1="19" y2="22" />
-        </svg>
+        <MossIcon name="microphone" size={18} />
       </button>
       {phase !== "idle" && <span className="cl-voice-talk__status" role="status">{phase === "listening" ? S.talkListening : S.talkHearing}</span>}
       {phase === "idle" && note !== undefined && <span className="cl-voice-talk__note" role="note">{note}</span>}

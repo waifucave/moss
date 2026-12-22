@@ -21,7 +21,7 @@ describe("cloud pairing tokens and hand-overs", () => {
     expect(a.handovers!()).toBe(0);
   });
 
-  test("another holder in between is one; so is a new epoch of the same scope, though this computer never saw another holder", () => {
+  test("another holder in between is one; so is a new epoch of the same scope, though this environment never saw another holder", () => {
     const { lease, set } = stub({ scope: "group-1", epoch: 1 });
     const a = leaseAuthority(lease);
     set({ holder: "other", epoch: 2 });

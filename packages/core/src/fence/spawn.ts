@@ -11,7 +11,22 @@ import { tmpdir } from "node:os";
 import { join, win32 } from "node:path";
 import { AgentJob } from "../platform/win-job";
 import { noteSpawned } from "../auth/moss-caller";
+import { findGitBash, type GitBashSources } from "./git-bash";
 import type { Caller, Os } from "@waifucave/moss-protocol";
+import { blocking, point } from "../loop-watch";
+
+/** A command's stdin held open for another computer's `tool.input` (`tree/tool-input.ts`): the writer to the child's stdin. */
+export interface StdinWriter {
+  /** Writes in order; rejects once the command's input is closed or the command has ended. */
+  write(data: Uint8Array): Promise<void>;
+  /** Closes the command's stdin (a command that waits for end of input then goes on). Idempotent. */
+  end(): void;
+}
+
+/** Where a run's stdin writer goes: the run calls `attach` once, as the command starts, instead of closing stdin. */
+export interface StdinPort {
+  attach(w: StdinWriter): void;
+}
 
 export interface FencedRun {
   /** A shell command line, run by the platform's shell: `/bin/sh -c` on macOS and Linux; on Windows Git Bash
@@ -25,6 +40,9 @@ export interface FencedRun {
   readonly env: Readonly<Record<string, string>>;
   /** Written to the child's stdin, which is then closed. */
   readonly stdin?: string;
+  /** The child's stdin stays open and is handed to the port (after `stdin`, when both are given); it is closed by the port's
+   *  `end` or when the command ends. Run by `runCommand` (macOS, Linux, Windows); a spawner that can't give it refuses. */
+  readonly stdinPort?: StdinPort;
   readonly timeoutMs: number;
   readonly signal?: AbortSignal;
   /** Windows: the shell the command runs in, Git Bash (the default) or Windows PowerShell (the PowerShell tool).
@@ -40,7 +58,7 @@ export interface FencedRun {
    *  runtime's own sandbox takes the rules there. */
   readonly personReadDenies?: readonly string[];
   /** Windows: a command the person approved to leave the sandbox (a bot's escape, past its card): it runs as the
-   *  escape account, which reaches the network but the cloud metadata address (`escapeMember`). macOS and Linux
+   *  person, with their environment and network, and no sandbox account (`runAsPerson`, win-fenced.ts). macOS and Linux
    *  ignore it (their escape is the runtime's own). */
   readonly network?: boolean;
   /** Each piece of the command's output as it comes, past the result's own cap too (a background command's log on
@@ -102,7 +120,7 @@ export interface FencedSpawner {
 /** The door until the fenced process lands for this OS (C-M2's Bash under the fence). */
 export const FENCED_SPAWN_NOT_YET: FencedSpawner = {
   available: false,
-  run: async () => ({ kind: "refused", reason: "a fenced process can't be started on this computer yet (lane C, C-M2)" }),
+  run: async () => ({ kind: "refused", reason: "a fenced process can't be started on this environment yet (lane C, C-M2)" }),
 };
 
 /** Each stream's cap: past it, the rest is dropped. */
@@ -121,11 +139,11 @@ export function hookSpawner(os: Os, fenced: FencedSpawner = FENCED_SPAWN_NOT_YET
   return os === "macos" ? fenced : RUN_AS_USER;
 }
 
-/** Windows: Git Bash from its two standard installs (for all users, then for this user), for hooks written for
- *  Claude Code; never found through PATH, which a bot's Bash could change. Else `cmd` (the controller's ruling). */
-export function windowsHookShell(env: Readonly<Record<string, string | undefined>> = process.env, exists: (path: string) => boolean = existsSync): { shell: RunShell; argv: (command: string) => string[] } {
-  const places = [env.ProgramFiles && win32.join(env.ProgramFiles, "Git", "bin", "bash.exe"), env.LOCALAPPDATA && win32.join(env.LOCALAPPDATA, "Programs", "Git", "bin", "bash.exe")];
-  const bash = places.find((p): p is string => typeof p === "string" && exists(p));
+/** Windows: Git Bash by the one lookup (`findGitBash`: the setting `gitBashPath`, the two standard installs, the registry's
+ *  install folder, Scoop), for hooks written for Claude Code; never found through PATH, which a bot's Bash could change.
+ *  Else `cmd` (the controller's ruling). */
+export function windowsHookShell(env: Readonly<Record<string, string | undefined>> = process.env, exists: (path: string) => boolean = existsSync, sources?: GitBashSources): { shell: RunShell; argv: (command: string) => string[] } {
+  const bash = findGitBash(env, exists, sources);
   if (bash) return { shell: "git-bash", argv: (command) => [bash, "-c", command] };
   const cmd = env.SystemRoot ? win32.join(env.SystemRoot, "System32", "cmd.exe") : "cmd.exe";
   return { shell: "cmd", argv: (command) => [cmd, "/d", "/s", "/c", `"${command}"`] };
@@ -147,7 +165,7 @@ export type DescendantEnd = { readonly kind: "holder"; readonly holder: string }
 /** One look at this computer's processes: pid, parent pid and start time (`ps`'s `lstart`). */
 function processTable(): Map<number, { ppid: number; start: string }> {
   const out = new Map<number, { ppid: number; start: string }>();
-  const r = Bun.spawnSync(["/bin/ps", "-A", "-o", "pid=,ppid=,lstart="], { stdout: "pipe", stderr: "ignore" });
+  const r = blocking("process table (child process)", () => Bun.spawnSync(["/bin/ps", "-A", "-o", "pid=,ppid=,lstart="], { stdout: "pipe", stderr: "ignore" }));
   for (const line of new TextDecoder().decode(r.stdout).split("\n")) {
     const m = /^\s*(\d+)\s+(\d+)\s+(.+?)\s*$/.exec(line);
     if (m) out.set(Number(m[1]), { ppid: Number(m[2]), start: m[3]! });
@@ -239,10 +257,11 @@ export async function runCommand(r: FencedRun, how: { shell: RunShell; argv: rea
     rmSync(status.dir, { recursive: true, force: true });
   };
   let proc: ReturnType<typeof Bun.spawn<"pipe", "pipe", "pipe">>;
+  point("fenced run: spawn asked");
   try {
-    proc = Bun.spawn(argv, { cwd: r.cwd, env: { ...r.env }, stdin: "pipe", stdout: "pipe", stderr: "pipe", detached: !win, windowsHide: true,
+    proc = blocking("fenced run: spawn", () => Bun.spawn(argv, { cwd: r.cwd, env: { ...r.env }, stdin: "pipe", stdout: "pipe", stderr: "pipe", detached: !win, windowsHide: true,
       ...(extraFds.length ? { stdio: ["pipe", "pipe", "pipe", ...extraFds] } : {}),
-      ...(shell === "cmd" ? { windowsVerbatimArguments: true } : {}) }) as typeof proc;
+      ...(shell === "cmd" ? { windowsVerbatimArguments: true } : {}) }) as typeof proc);
   } catch (err) {
     cleanup();
     return { kind: "refused", reason: `it couldn't start: ${err instanceof Error ? err.message : String(err)}` };
@@ -251,8 +270,9 @@ export async function runCommand(r: FencedRun, how: { shell: RunShell; argv: rea
   noteSpawned(proc.pid, proc.exited);
   if (status) { try { closeSync(status.fd); } catch { /* closed */ } }
   const tree = how.descendants?.kind === "tree" ? new TreeRecorder(proc.pid) : undefined;
-  const job = win ? AgentJob.create() : null;
-  if (job && !job.assign(proc.pid)) { /* gone already, or not ours: the kill below still ends the shell */ }
+  const job = win ? blocking("fenced run: job made", () => AgentJob.create()) : null;
+  if (job && !blocking("fenced run: job assign", () => job.assign(proc.pid))) { /* gone already, or not ours: the kill below still ends the shell */ }
+  point("fenced run: spawned and held");
   let timedOut = false;
   // The holder ends what it holds on SIGTERM (two seconds' grace, then SIGKILL passes) and exits; the host's own
   // SIGKILL to the group follows only once it has, or after a bound.
@@ -261,7 +281,8 @@ export async function runCommand(r: FencedRun, how: { shell: RunShell; argv: rea
     await Promise.race([proc.exited, Bun.sleep(15_000)]);
   };
   const end = () => {
-    if (job) job.terminate(1);
+    point("fenced run: ended from outside");
+    if (job) blocking("fenced run: job terminate", () => job.terminate(1));
     else if (status) { void endHolder().then(() => { try { process.kill(-proc.pid, "SIGKILL"); } catch { /* gone */ } }); return; }
     else try { process.kill(-proc.pid, "SIGKILL"); } catch { /* gone */ }
     try { proc.kill("SIGKILL"); } catch { /* gone */ }
@@ -269,7 +290,23 @@ export async function runCommand(r: FencedRun, how: { shell: RunShell; argv: rea
   const timer = setTimeout(() => { timedOut = true; end(); }, r.timeoutMs);
   const onAbort = () => { timedOut = true; end(); };
   r.signal?.addEventListener("abort", onAbort, { once: true });
-  try { if (r.stdin !== undefined) proc.stdin.write(r.stdin); await proc.stdin.end(); } catch { /* it closed its stdin */ }
+  if (r.stdinPort !== undefined) {
+    // Kept open for `tool.input`: the port writes and ends it; it is closed for good once the command has ended.
+    let closed = false;
+    const finish = () => { if (closed) return; closed = true; try { void Promise.resolve(proc.stdin.end()).catch(() => {}); } catch { /* gone */ } };
+    try { if (r.stdin !== undefined) proc.stdin.write(r.stdin); } catch { /* it closed its stdin */ }
+    r.stdinPort.attach({
+      async write(data) {
+        if (closed) throw new Error("the command's input is closed");
+        try { proc.stdin.write(data); await proc.stdin.flush(); } catch (e) { closed = true; throw e; }
+      },
+      end: finish,
+    });
+    void proc.exited.then(() => { closed = true; });
+  } else {
+    try { if (r.stdin !== undefined) proc.stdin.write(r.stdin); await proc.stdin.end(); } catch { /* it closed its stdin */ }
+    point("fenced run: stdin closed");
+  }
   const got = { stdout: "", stderr: "" };
   const read = async (s: ReadableStream<Uint8Array>, into: "stdout" | "stderr") => {
     const reader = s.getReader();
@@ -305,18 +342,21 @@ export async function runCommand(r: FencedRun, how: { shell: RunShell; argv: rea
   } else {
     code = await proc.exited;
   }
+  point("fenced run: shell exited");
   clearTimeout(timer);
   r.signal?.removeEventListener("abort", onAbort);
   let grace: ReturnType<typeof setTimeout> | undefined;
   await Promise.race([reading, new Promise<void>((res) => { grace = setTimeout(res, 2_000); })]);
   clearTimeout(grace);
+  point("fenced run: output read");
   // What the command left running ends with it, as on a timeout: a command is one bounded step of a turn. Every
   // descendant first (the holder's, or the recorded tree), then the group.
   if (status) await endHolder();
   if (tree) await tree.endAll();
-  if (job) job.close();
+  if (job) blocking("fenced run: job close", () => job.close());
   else try { process.kill(-proc.pid, "SIGKILL"); } catch { /* nothing left */ }
   cleanup();
+  point("fenced run: done");
   const stdout = got.stdout.slice(0, OUTPUT_CAP), stderr = got.stderr.slice(0, OUTPUT_CAP);
   if (timedOut) return { kind: "timeout", stdout, stderr, shell };
   return { kind: "exited", code, stdout, stderr, shell };

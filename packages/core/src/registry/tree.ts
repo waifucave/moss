@@ -13,6 +13,7 @@ import { join, relative, sep } from "node:path";
 import { isTreeHashExcluded, treeHash, treePathProblem, type PluginFolderReader, type TreeEntry } from "@waifucave/moss-plugin-sdk";
 import { createHash } from "node:crypto";
 import { newManifestFor, oldManifestFor } from "../old-names";
+import { isMarkedExecutable } from "./exec-mark";
 
 /** Why a folder's files can't be hashed: a symlink out of it, a bad path. */
 export class TreeProblem extends Error {
@@ -71,7 +72,7 @@ export function treeEntries(folder: string, opts: { allowHardLinks?: boolean; ma
 }
 
 function entry(path: string, file: string, mode: number): TreeEntry {
-  return { path, executable: (mode & 0o111) !== 0, sha256: createHash("sha256").update(readFileSync(file)).digest("hex") };
+  return { path, executable: (mode & 0o111) !== 0 || isMarkedExecutable(file), sha256: createHash("sha256").update(readFileSync(file)).digest("hex") };
 }
 
 /** The folder's tree hash (`sha256:<hex>`). Throws `TreeProblem`. */

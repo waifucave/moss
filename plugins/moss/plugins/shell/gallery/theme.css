@@ -13,6 +13,18 @@
   --moss-color-float: #FFFFFF;
   --moss-color-hairline: #E8E8E8;
   --moss-color-hairline-raised: #DCDCDC;
+  --moss-line-width: 1px;
+  --moss-control-tab-height: 31px;
+  --moss-control-tab-padding: 10px;
+  --moss-control-tab-radius: 12px;
+  --moss-icon-size-small: 16px;
+  --moss-state-hover-background: #EFEFEF;
+  --moss-state-hover-text: #1F1F1F;
+  --moss-state-selected-background: #DFDFDF;
+  --moss-state-selected-text: #1F1F1F;
+  --moss-focus-ring-color: #7A7A7A;
+  --moss-focus-ring-width: 1.5px;
+  --moss-focus-ring-offset: -2px;
   --moss-color-hover: #F0F0F0;
   --moss-color-selected: #E6E6E6;
   --moss-color-text: #1F1F1F;
@@ -20,10 +32,10 @@
   --moss-color-text-muted: #6B6B6B;
   --moss-color-text-placeholder: #737373;
   --moss-color-text-inverse: #FFFFFF;
-  --moss-color-accent: #2F6FDF;
-  --moss-color-accent-fill: #2F6FDF;
-  --moss-color-accent-text: #1F5FCC;
-  --moss-color-accent-soft: #E8F0FC;
+  --moss-color-accent: #0A0A0A;
+  --moss-color-accent-fill: #0A0A0A;
+  --moss-color-accent-text: #1F1F1F;
+  --moss-color-accent-soft: #00000012;
   --moss-color-accent-contrast: #FFFFFF;
   --moss-color-attention: #C27C00;
   --moss-color-attention-text: #8A5A00;
@@ -31,7 +43,7 @@
   --moss-color-success: #1E7F47;
   --moss-color-diff-added: #1A7F37;
   --moss-color-diff-removed: #C2364F;
-  --moss-color-focus: #2F6FDF;
+  --moss-color-focus: #7A7A7A;
   --moss-bubble-user-background: #F0F0F0;
   --moss-bubble-user-text: #1F1F1F;
   --moss-bubble-bot-background: #FFFFFF00;
@@ -49,7 +61,7 @@
   --moss-card-rim: #D9D9D9;
   --moss-card-radius: 12px;
   --moss-card-padding: 16px;
-  --moss-card-approve-background: #2F6FDF;
+  --moss-card-approve-background: #0A0A0A;
   --moss-card-approve-text: #FFFFFF;
   --moss-card-deny-background: #EDEDED;
   --moss-card-deny-text: #1F1F1F;
@@ -101,10 +113,10 @@
   --moss-island-muted: #8B8B8B;
   --moss-island-faint: #FFFFFF59;
   --moss-island-attention: #FFC747;
-  --moss-island-accept: #0A85FF;
-  --moss-island-accept-text: #FFFFFF;
-  --moss-island-refuse: #FFFFFF;
-  --moss-island-refuse-text: #000000;
+  --moss-island-accept: #F2F2F2;
+  --moss-island-accept-text: #111111;
+  --moss-island-refuse: #3A3A3A;
+  --moss-island-refuse-text: #FFFFFF;
   --moss-island-working: #FF7AB6;
   --moss-island-success: #4CC38A;
   --moss-island-danger: #FF6B70;
@@ -123,15 +135,16 @@
   --moss-pill-send-glyph: #000000;
   --moss-pill-accessory: #FFFFFF1F;
   --moss-pill-attention: #FFC747;
-  --moss-pill-accept: #0A85FF;
+  --moss-pill-accept: #F2F2F2;
+  --moss-pill-accept-text: #111111;
   --moss-pill-success: #4CC38A;
   --moss-pill-danger: #FF6B70;
   --moss-pill-option: #FFFFFF14;
   --moss-pill-option-hover: #FFFFFF29;
   --moss-pill-shadow: 0 0 0 0 #00000000;
-  --moss-pill-plume-tail: #0D54FF;
-  --moss-pill-plume-body: #298CFF;
-  --moss-pill-plume-hot: #CCEDFF;
+  --moss-pill-plume-tail: #4A4A4A;
+  --moss-pill-plume-body: #B5B5B5;
+  --moss-pill-plume-hot: #FFFFFF;
   --moss-stage-background: linear-gradient(180deg, #FFFFFF 0%, #F4F2F8 100%);
   --moss-stage-floor: #1C1B221F;
   --moss-stage-glow: #C2387A1F;
@@ -142,10 +155,10 @@
   --moss-avatar-exposure: 1;
 
   /* The moss plugin's own tokens, until B's catalog has them. */
-  --moss-plugin-moss-sidebar-tint: #F5F5F566; /* The sidebar over the window's material (request: a catalog sidebar tint). */
+  --moss-plugin-moss-sidebar-tint: #0000000A; /* The sidebar over the window's material (request: a catalog sidebar tint). */
   --moss-plugin-moss-sidebar-solid: #F5F5F5; /* The sidebar with no material behind it: Linux, or a window without one. */
-  --moss-plugin-moss-bar-tint: #F5F5F566; /* The title bar over the transcript. */
-  --moss-plugin-moss-bar-blur: 16px; /* The title bar's backdrop blur. */
+  --moss-plugin-moss-bar-tint: #FFFFFFFC; /* The title bar over the transcript: the content plane at 99%, so nothing under it reads. */
+  --moss-plugin-moss-bar-blur: 24px; /* The title bar's backdrop blur. */
   --moss-plugin-moss-bar-height: 45px; /* The title bar's height, its rule included. */
   --moss-plugin-moss-scrim: #00000033; /* The layer behind a dialog (request: color.scrim). */
   --moss-plugin-moss-line-code: 1.4; /* Code and tool output's line height (request: font.line.code). */
@@ -172,6 +185,18 @@
   --moss-color-float: #1F1F1F;
   --moss-color-hairline: #2B2B2B;
   --moss-color-hairline-raised: #373737;
+  --moss-line-width: 1px;
+  --moss-control-tab-height: 31px;
+  --moss-control-tab-padding: 10px;
+  --moss-control-tab-radius: 12px;
+  --moss-icon-size-small: 16px;
+  --moss-state-hover-background: #2A2A2A;
+  --moss-state-hover-text: #F2F2F2;
+  --moss-state-selected-background: #3D3D3D;
+  --moss-state-selected-text: #F2F2F2;
+  --moss-focus-ring-color: #8C8C8C;
+  --moss-focus-ring-width: 1.5px;
+  --moss-focus-ring-offset: -2px;
   --moss-color-hover: #2A2A2A;
   --moss-color-selected: #3D3D3D;
   --moss-color-text: #F2F2F2;
@@ -179,17 +204,18 @@
   --moss-color-text-muted: #9E9E9E;
   --moss-color-text-placeholder: #9A9A9A;
   --moss-color-text-inverse: #191919;
-  --moss-color-accent: #4180E3;
-  --moss-color-accent-fill: #3570D8;
-  --moss-color-accent-text: #A7C4E6;
-  --moss-color-accent-soft: #1F2633;
+  --moss-color-accent: #F2F2F2;
+  --moss-color-accent-fill: #F2F2F2;
+  --moss-color-accent-text: #F2F2F2;
+  --moss-color-accent-soft: #FFFFFF1F;
+  --moss-color-accent-contrast: #111111;
   --moss-color-attention: #ECD575;
   --moss-color-attention-text: #ECD575;
   --moss-color-danger: #D7706A;
   --moss-color-success: #8CC283;
   --moss-color-diff-added: #8CC283;
   --moss-color-diff-removed: #DA6F80;
-  --moss-color-focus: #4180E3;
+  --moss-color-focus: #8C8C8C;
   --moss-bubble-user-background: #2A2A2A;
   --moss-bubble-user-text: #F2F2F2;
   --moss-bubble-bot-background: #19191900;
@@ -203,7 +229,8 @@
   --moss-card-text: #F2F2F2;
   --moss-card-muted: #9E9E9E;
   --moss-card-rim: #3F3F3F;
-  --moss-card-approve-background: #3570D8;
+  --moss-card-approve-background: #F2F2F2;
+  --moss-card-approve-text: #111111;
   --moss-card-deny-background: #3B3B3B;
   --moss-card-deny-text: #F2F2F2;
   --moss-shadow-raised: 0 1px 2px #00000066, 0 2px 8px #0000004D;
@@ -217,9 +244,9 @@
   --moss-avatar-light-rim: #FF9CC9;
   --moss-avatar-exposure: 0.95;
 
-  --moss-plugin-moss-sidebar-tint: #20202059;
+  --moss-plugin-moss-sidebar-tint: #00000059;
   --moss-plugin-moss-sidebar-solid: #202020;
-  --moss-plugin-moss-bar-tint: #20202059;
+  --moss-plugin-moss-bar-tint: #191919FC;
   --moss-plugin-moss-scrim: #00000080;
   --moss-plugin-moss-diff-added-soft: #8CC28324;
   --moss-plugin-moss-diff-removed-soft: #DA6F8024;
@@ -234,3 +261,29 @@
   --gallery-wallpaper: radial-gradient(60% 55% at 12% 18%, #5a2a40 0%, #5a2a4000 70%), radial-gradient(55% 60% at 8% 82%, #1f3a63 0%, #1f3a6300 70%), radial-gradient(70% 70% at 70% 30%, #23402c 0%, #23402c00 70%), linear-gradient(160deg, #1a1622 0%, #10161c 100%);
   color-scheme: dark;
 }
+
+/* The base theme's selected-text rule (base-theme/theme.css), which the theme engine gives every part. */
+::selection {
+  background: var(--moss-color-accent-soft);
+  color: var(--moss-color-text);
+}
+
+/* The base theme's focus rules (base-theme/theme.css), which the theme engine adds to every part; the gallery has no engine, so the same
+   two rules stand here (shell/test/gallery.test.ts checks they match the theme's). */
+:focus-visible {
+  outline: var(--moss-focus-ring-width, 1.5px) solid var(--moss-focus-ring-color, #7A7A7A);
+  outline-offset: var(--moss-focus-ring-offset, -2px);
+}
+:where(textarea, [contenteditable]:not([contenteditable="false"]), input:not([type="checkbox"], [type="radio"], [type="range"], [type="button"], [type="submit"], [type="reset"], [type="file"], [type="color"], [type="image"])):focus-visible {
+  outline: none;
+}
+
+/* MOSS's thin scroll bars where the OS draws classic ones (Linux, Windows; macOS keeps its own overlay bars): the one rule of
+   packages/plugin-sdk/src/scroll-bars.ts, thinBarsCss(THIN_BAR_INKS.gallery), on when the root carries data-moss-bars="thin". A test holds
+   this block to that function: change it there. */
+:where(:root[data-moss-bars="thin"])::-webkit-scrollbar, :where(:root[data-moss-bars="thin"]) *::-webkit-scrollbar { width: 10px; height: 10px; background: transparent; }
+:where(:root[data-moss-bars="thin"])::-webkit-scrollbar-track, :where(:root[data-moss-bars="thin"]) *::-webkit-scrollbar-track, :where(:root[data-moss-bars="thin"])::-webkit-scrollbar-corner, :where(:root[data-moss-bars="thin"]) *::-webkit-scrollbar-corner { background: transparent; }
+:where(:root[data-moss-bars="thin"])::-webkit-scrollbar-button, :where(:root[data-moss-bars="thin"]) *::-webkit-scrollbar-button { display: none; width: 0; height: 0; }
+:where(:root[data-moss-bars="thin"])::-webkit-scrollbar-thumb, :where(:root[data-moss-bars="thin"]) *::-webkit-scrollbar-thumb { border: 2px solid transparent; border-radius: 10px; background-clip: padding-box; background-color: color-mix(in srgb, var(--moss-color-text, CanvasText) 26%, transparent); }
+:where(:root[data-moss-bars="thin"])::-webkit-scrollbar-thumb:hover, :where(:root[data-moss-bars="thin"]) *::-webkit-scrollbar-thumb:hover { background-color: color-mix(in srgb, var(--moss-color-text, CanvasText) 42%, transparent); }
+:where(:root[data-moss-bars="thin"])::-webkit-scrollbar-thumb:active, :where(:root[data-moss-bars="thin"]) *::-webkit-scrollbar-thumb:active { background-color: color-mix(in srgb, var(--moss-color-text, CanvasText) 54%, transparent); }

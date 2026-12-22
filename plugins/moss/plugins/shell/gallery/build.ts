@@ -1,9 +1,10 @@
 // Builds the gallery into a static page: `bun gallery/build.ts [outdir]` (default gallery/dist).
 // The parts are separate workspace packages, each with its dependencies beside it, so React is pinned
 // to this package's copy here: one React for every part in the bundle.
-import { mkdirSync, rmSync, writeFileSync } from "node:fs";
+import { copyFileSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import type { BunPlugin } from "bun";
+import { bundledPanels } from "./bundled-icons";
 
 const here = import.meta.dir;
 const shell = join(here, "..");
@@ -28,10 +29,14 @@ const HTML = `<!doctype html>
   </head>
   <body>
     <div id="root"></div>
+    <script src="plugin-icons.js"></script>
     <script src="main.js" defer></script>
   </body>
 </html>
 `;
+
+/** `[<plugin id as the story names it>, <file, from the plugins folder>, <path after the plugin id>]`. */
+const PLUGIN_ASSETS: readonly [string, string, string][] = [["moss-voice", "voice/assets/speak.svg", "assets/speak.svg"]];
 
 export interface GalleryBuild {
   outdir: string;
@@ -44,7 +49,7 @@ export async function buildGallery(outdir = join(here, "dist"), options: { produ
   rmSync(outdir, { recursive: true, force: true });
   mkdirSync(outdir, { recursive: true });
   const result = await Bun.build({
-    entrypoints: [join(here, "main.tsx")],
+    entrypoints: [join(here, "main.tsx"), join(here, "guide-preview.tsx"), join(here, "chrome-preview.tsx")],
     outdir,
     target: "browser",
     format: "iife",
@@ -58,6 +63,45 @@ export async function buildGallery(outdir = join(here, "dist"), options: { produ
   });
   if (!result.success) throw new AggregateError(result.logs, "the gallery did not build");
   writeFileSync(join(outdir, "index.html"), HTML);
+  const repo = resolve(here, "../../../../..");
+  for (const app of ["bot", "code"]) {
+    const sheets = app === "bot" ? ["plugins/moss/plugins/conversation/client/styles.css",
+      "apps/moss/src/window/window.css", "packages/plugin-sdk/src/ui/ultra-thin-material.css", "apps/moss/src/window/parts.css"] : [];
+    const chrome = app === "bot" ? `<style>${sheets.map(file => readFileSync(join(repo, file), "utf8")).join("\n")}</style>`
+      : '<link rel="stylesheet" href="main.css">';
+    writeFileSync(join(outdir, `chrome-${app}.html`), `<!doctype html><meta charset="utf-8"><meta name="color-scheme" content="light dark">
+      ${chrome}<style>html,body,#root {height:100%;margin:0;overflow:hidden} * {animation:none!important;transition:none!important}</style>
+      <div id="root"></div><script src="plugin-icons.js"></script><script src="chrome-preview.js"></script>`);
+    writeFileSync(join(outdir, `scroll-${app}.html`), `<!doctype html><meta charset="utf-8"><meta name="color-scheme" content="light dark">
+      <style>
+        body { margin: 0; display: flex; padding: 0 16px 16px; gap: 16px; font: 16px system-ui; background: light-dark(#e9e9eb,#090909) }
+        section { flex: 1; min-width: 0 } header { display: flex; justify-content: space-between; align-items: center; height: 56px }
+        span { opacity: .7; font-size: 14px } iframe { display: block; width: 100%; height: calc(100vh - 72px); border: none; border-radius: 14px; color-scheme: light dark }
+      </style>` + ["Neutral desktop", "Bright wallpaper"].map(label => `<section><header><b>${label}</b>
+      <span>${app === "bot" ? "MOSS" : "MOSS Code"} · Simulated desktop</span></header>
+      <iframe src="chrome-${app}.html" title="${label}"></iframe></section>`).join(""));
+    const styles = app === "bot" ? ["apps/moss/src/window/window.css", "apps/moss/src/window/pages.css",
+      "plugins/moss/plugins/settings/client/styles.css", "apps/moss/src/window/parts.css"] :
+      ["plugins/moss/plugins/shell/gallery/theme.css", "plugins/moss/plugins/shell/client/styles.css",
+        "plugins/moss/plugins/settings/client/styles.css", "apps/desktop/src/core/root.css"];
+    styles.push("packages/plugin-sdk/src/ui/daybreak/daybreak.css");
+    const css = styles.map(file => readFileSync(join(repo, file), "utf8")).join("\n");
+    writeFileSync(join(outdir, `guide-${app}.html`), `<!doctype html><meta charset="utf-8"><meta name="color-scheme" content="light dark">
+      <style>${css} body { background:var(--moss-color-surface,Canvas); } * { animation:none!important; transition:none!important }</style>
+      <div id="guide"></div><script src="guide-preview.js"></script>`);
+  }
+  // The plugin pictures the stories use, where main.tsx points a `/_t/<plugin>/<path>` image (the conversation story's speak button).
+  for (const [plugin, from, to] of PLUGIN_ASSETS) {
+    mkdirSync(join(outdir, "plugin-assets", plugin, dirname(to)), { recursive: true });
+    copyFileSync(join(shell, "..", from), join(outdir, "plugin-assets", plugin, to));
+  }
+  // The panel icons every bundled plugin declares, as data addresses (a mask image is not drawn from a file page): `own-icons.ts` reads them.
+  const icons: Record<string, string> = {};
+  for (const p of bundledPanels()) {
+    if (p.icon === undefined || !existsSync(join(p.folder, p.icon))) continue;
+    icons[`${p.pluginId}/${p.icon}`] = `data:image/svg+xml;base64,${readFileSync(join(p.folder, p.icon)).toString("base64")}`;
+  }
+  writeFileSync(join(outdir, "plugin-icons.js"), `window.__mossPluginIcons=${JSON.stringify(icons)};\n`);
   return { outdir, files: [...result.outputs.map((o) => o.path), join(outdir, "index.html")] };
 }
 

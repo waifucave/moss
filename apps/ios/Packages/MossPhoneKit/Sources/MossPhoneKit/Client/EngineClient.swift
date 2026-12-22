@@ -19,6 +19,7 @@ public struct MessagePage: Hashable, Sendable {
 public protocol EngineClient: AnyObject, Sendable {
     /// The computer this phone is paired with; `nil` before the first pairing.
     var pairedComputer: PairedComputer? { get async }
+    func joinSharedEnvironments() async
 
     /// Pairing. `code` is the text of the QR the computer shows (`device.pair.begin`'s `qr`); the proposal holds the
     /// four words both screens show. `confirmPairing` is the person's yes when the words agree.
@@ -26,16 +27,28 @@ public protocol EngineClient: AnyObject, Sendable {
     func confirmPairing(_ proposal: PairingProposal) async throws -> PairedComputer
     func cancelPairing(_ proposal: PairingProposal) async
 
+    /// Remote viewers can read a bot's routines and current activity.
+    func routines(bot: String) async throws -> [PhoneRoutine]
+    func botMoods() async -> [String: String]
     /// `bot.list` joined with `bot.summaries`.
     func bots() async throws -> [Bot]
     func botSummaries() async throws -> [BotSummary]
     /// `bot.conversation`: a page of the bot's one conversation, newest last.
     func conversation(bot: String, before: Int64?, limit: Int) async throws -> MessagePage
+    /// Read history for search without changing a transcript's live subscription or position.
+    func searchPage(bot: String, cursor: Int64?) async throws -> (messages: [ChatMessage], next: Int64?)
     /// `bot.markRead`.
     func markRead(bot: String) async throws
 
     /// `session.list`.
+    func sessionConnections() async throws -> [SessionConnection]
+    func environmentStates() async throws -> [CodeEnvironment]
+    func changes(session: String) async throws -> SessionChanges
+    func files(session: String, path: String, offset: Int) async throws -> SessionFilePage
+    func organize(session: String, edit: SessionEdit) async throws
     func sessions() async throws -> [SessionRow]
+    /// Preview only. Listing members must never follow or mark their conversations read.
+    func memberActivity(session: String) async throws -> String?
     /// `session.history`.
     func history(session: String, before: Int64?, limit: Int) async throws -> MessagePage
 
@@ -60,15 +73,20 @@ public protocol EngineClient: AnyObject, Sendable {
     func startOptions(backend: String) async throws -> BackendOptions
     func recentStart() async throws -> RecentStart
     func startSession(_ request: StartRequest) async throws -> String
+    func finishProject(session: String) async throws
 
     /// The composer's rows: what this conversation or session offers through the doors a phone may call. Nothing offered, no row.
     func composerOffers(session: String, kind: ConversationKind) async throws -> ComposerOffers
+    /// A listed agent mode, through the desktop composer's session.setConfig call.
+    func setMode(session: String, option: String, mode: String) async throws
     /// `session.setModel` (a bot's effort too).
     func setModel(session: String, model: String?, effort: String?) async throws
     /// `session.stageImage`: the staged picture's path, for `send(images:)`.
     func stageImage(session: String, data: Data) async throws -> String
     /// A file for the next message, up to the engine's limit (`FileTooLarge` when over it). The shape follows the engine's door.
     func stageFile(session: String, name: String, data: Data) async throws -> StagedFile
+    /// A file a reply listed (`session.replyFile`): only one an entry in this conversation lists, fetched whole.
+    func replyFile(session: String, seq: Int64, n: Int) async throws -> Data
     /// Making a bot from the phone: the models on offer, and the new bot (its conversation opens next).
     func newBotOptions() async throws -> NewBotOptions
     func createBot(name: String, model: String?) async throws -> Bot
@@ -80,20 +98,169 @@ public protocol EngineClient: AnyObject, Sendable {
     /// Skips a bot's open question: no answer; the bot is told it was skipped. Only the person does this.
     func skipQuestion(session: String, question: AskQuestion) async throws
 
+    /// The tabs on the computer the person may watch (`browser.watchable`): a bot's, a coding session's, their own. Throws
+    /// when the computer's engine doesn't offer it (no Browser button then).
+    func watchableTabs() async throws -> [ViewableTab]
+    /// Starts watching a tab (`browser.stream`): H.264 or whole pictures, never VP8. One watch of a tab at a time.
+    func watchTab(id: String) async throws -> TabWatching
+
+    /// The computer's displays the person may watch and drive from here (`screen.displays`), and why the list is empty when
+    /// it is. Throws `ScreenNotOffered` when the computer's engine doesn't offer it.
+    func computerDisplays() async throws -> ComputerDisplays
+    /// Starts watching a display (`screen.watch`) and opens its input and cursor stream. One watch of a display at a time.
+    func watchScreen(display: UInt32) async throws -> ScreenWatching
+
+    /// `notices.list`: what the engine has to tell the person, newest first. A client that doesn't offer it has none.
+    func notices() async throws -> [EngineNotice]
+    /// `notices.seen` and `notices.dismiss`: one notice, or every one when `id` is nil.
+    func noticesSeen(id: String?) async throws
+    func noticesDismiss(id: String?) async throws
+
+    /// `settings.list`: every environment's settings list (or one's). Throws `SettingsNotOffered` on an older MOSS.
+    func secretPending() async throws -> [PrivatePrompt]
+    func secretSubmit(_ prompt: PrivatePrompt, value: String) async throws -> Bool
+    func settingsList(computer: String?) async throws -> [SettingsComputerList]
+    /// `settings.choices`: a long choice list (`choicesFrom`) from the environment that owns the entry.
+    func settingsChoices(computer: String, list: String) async throws -> [SettingChoice]
+    /// `settings.set`: changes one setting on the environment that owns it; answers with the updated entry.
+    func settingsSet(computer: String, id: String, value: SettingValue, confirmed: Bool) async throws -> SettingsEntry
+    /// What Settings does on the paired environment beside the list (`HostRequest`). Throws `HostSettingsNotOffered` on an older
+    /// MOSS and `SettingsRefused` with the engine's words when it says no.
+    func host<A: Sendable>(_ request: HostRequest<A>) async throws -> A
+    /// `secret.save`: the value goes once over the live link to the environment's secret store. Throws `NotSaved` for anything else.
+    func saveSecret(name: String, purpose: String, value: String) async throws
+    /// `plugin.auth.signIn` with a provider's key, once over the live link: whether the key was taken.
+    func saveProviderKey(plugin: String, index: Int, key: String) async throws -> Bool
+
     /// The state of the link now (`events()` tells the changes), and forgetting this computer.
     func connectionState() async -> ConnectionState
     func unpair() async
 
+    /// Every paired host kept by this app, in order, with the active one marked.
+    func hosts() async -> [PairedHost]
+    /// Switches the active host: disconnects the previous host's link and connects only to `id`.
+    func selectHost(id: String) async throws -> PairedComputer
+    /// Removes one host (active or inactive) and wipes its keys. Returns the newly active host, or `nil` when none remain.
+    func removeHost(id: String) async -> PairedComputer?
+
     /// `events.subscribe`: what happens next, until the stream is dropped.
     func events() async -> AsyncStream<EngineEvent>
+
+    /// `session.setIcon`: the icon the person gives a session (an id of the icon set), or `nil` for none. A change comes back
+    /// to every device as that session's `sessionChanged`.
+    func setSessionIcon(session: String, icon: String?) async throws
+    /// `session.setLevel`: the session's approval level, the same call the computer's own app makes. Throws `LevelNotOffered` when the
+    /// computer's engine is older and refuses it from a phone. `replacedAtIdle`: a running turn keeps the old level until it ends.
+    /// `confirmed`: the person confirmed fully automatic on the phone; the call carries `confirmed: true` for that level only, and the
+    /// engine refuses it from a phone without.
+    func setSessionLevel(session: String, level: String, confirmed: Bool) async throws -> LevelChange
+    /// The phone came back to the front (or the network changed): dial the computer again now. The core then follows every
+    /// session it was following again from the last event it saw in each, in one pass. A client with no link does nothing.
+    func networkChanged() async
+    /// How it stands with reaching the environment now.
+    func linkReach() async -> LinkReach
+    /// The person asked to try again: from the start, as when the app opens.
+    func tryAgain() async
+    /// The app is in front of the person, or was put away: in front, an environment that comes back is found within seconds.
+    func inFront(_ front: Bool) async
+    /// The sessions the tab bar keeps live: the client never drops one of them to make room for another conversation.
+    func keepFollowing(_ sessions: [String]) async
+    /// A conversation that is neither on the bar nor on screen any more: no longer followed live.
+    func stopFollowing(session: String) async
+}
+
+/// What `session.setLevel` said: the level is in force now, or (a running turn crossing the fully automatic boundary) at the turn's end.
+public struct LevelChange: Equatable, Sendable {
+    public var appliesWhenTurnEnds: Bool
+    public init(appliesWhenTurnEnds: Bool = false) { self.appliesWhenTurnEnds = appliesWhenTurnEnds }
+}
+public struct SessionEditUnavailable: Error, Sendable { public init() {} }
+
+public enum SessionEdit: Sendable, Encodable {
+    case title(String), pinned(Bool), archived(Bool)
+
+    public func encode(to encoder: Encoder) throws {
+        var value = encoder.singleValueContainer()
+        switch self {
+        case .title(let title): try value.encode(["title": title])
+        case .pinned(let pinned): try value.encode(["pinned": pinned])
+        case .archived(let archived): try value.encode(["archived": archived])
+        }
+    }
+}
+
+public struct RoutineListUnavailable: Error, Sendable { public init() {} }
+
+/// A computer whose MOSS does not let a phone set the approval level yet (an older engine refuses the call).
+public struct LevelNotOffered: Error, LocalizedError, Equatable, Sendable {
+    public init() {}
+    public var errorDescription: String? { "Update MOSS on the computer to change this here." }
+}
+
+/// A computer whose MOSS does not keep session icons yet.
+public struct IconsNotKept: Error, LocalizedError, Equatable, Sendable {
+    public init() {}
+    public var errorDescription: String? { "This computer's MOSS can't keep icons yet." }
 }
 
 public extension EngineClient {
+    func finishProject(session: String) async throws { throw SessionEditUnavailable() }
+    func memberActivity(session: String) async throws -> String? { nil }
+    func botMoods() async -> [String: String] { [:] }
+    func sessionConnections() async throws -> [SessionConnection] { [] }
+    func environmentStates() async throws -> [CodeEnvironment] { [] }
+    func changes(session: String) async throws -> SessionChanges { throw SessionPanelUnavailable() }
+    func files(session: String, path: String, offset: Int) async throws -> SessionFilePage { throw SessionPanelUnavailable() }
+    func organize(session: String, edit: SessionEdit) async throws { throw SessionEditUnavailable() }
+    func routines(bot: String) async throws -> [PhoneRoutine] { throw RoutineListUnavailable() }
+    func searchPage(bot: String, cursor: Int64?) async throws -> (messages: [ChatMessage], next: Int64?) {
+        let page = try await conversation(bot: bot, before: cursor, limit: 60)
+        return (page.messages, page.hasMore ? page.messages.first?.at : nil)
+    }
+    func joinSharedEnvironments() async {}
+    func setSessionIcon(session: String, icon: String?) async throws { throw IconsNotKept() }
+    func setSessionLevel(session: String, level: String, confirmed: Bool) async throws -> LevelChange { throw LevelNotOffered() }
+    func networkChanged() async {}
+    /// A client that can't tell more says only whether it is connected.
+    func linkReach() async -> LinkReach { await connectionState() == .connected ? .up : .cantReach }
+    func tryAgain() async { await networkChanged() }
+    func inFront(_ front: Bool) async {}
+    func keepFollowing(_ sessions: [String]) async {}
+    func stopFollowing(session: String) async {}
     func send(session: String, text: String, clientMessageId: String) async throws {
         try await send(session: session, text: text, clientMessageId: clientMessageId, images: [], files: [])
     }
     /// An answer to a card with no checkboxes.
     func answer(card: Card, option: CardOption) async throws {
         try await answer(card: card, option: option, children: [])
+    }
+    /// A client that doesn't watch screens yet offers none.
+    func computerDisplays() async throws -> ComputerDisplays { throw ScreenNotOffered() }
+    func watchScreen(display: UInt32) async throws -> ScreenWatching { throw ScreenNotOffered() }
+    /// A client that doesn't know the engine's notices has none.
+    func notices() async throws -> [EngineNotice] { [] }
+    func noticesSeen(id: String?) async throws {}
+    func noticesDismiss(id: String?) async throws {}
+    /// A client that doesn't offer the one settings list reads as an older MOSS.
+    func secretPending() async throws -> [PrivatePrompt] { [] }
+    func secretSubmit(_ prompt: PrivatePrompt, value: String) async throws -> Bool { throw PrivateEntryUnavailable() }
+    func settingsList(computer: String? = nil) async throws -> [SettingsComputerList] { throw SettingsNotOffered() }
+    func settingsChoices(computer: String, list: String) async throws -> [SettingChoice] { throw SettingsNotOffered() }
+    func settingsSet(computer: String, id: String, value: SettingValue, confirmed: Bool) async throws -> SettingsEntry { throw SettingsNotOffered() }
+    func host<A: Sendable>(_ request: HostRequest<A>) async throws -> A { throw HostSettingsNotOffered() }
+    func saveSecret(name: String, purpose: String, value: String) async throws { throw NotSaved() }
+    func saveProviderKey(plugin: String, index: Int, key: String) async throws -> Bool { throw NotSaved() }
+    /// Single-host fallback for clients that do not track multiple hosts.
+    func hosts() async -> [PairedHost] {
+        guard let c = await pairedComputer else { return [] }
+        return [PairedHost(id: c.id, name: c.name, deviceName: c.deviceName, lastSeen: c.lastSeen, isActive: true)]
+    }
+    func selectHost(id: String) async throws -> PairedComputer {
+        guard let c = await pairedComputer, c.id == id else { throw PairingError.unreachable }
+        return c
+    }
+    func removeHost(id: String) async -> PairedComputer? {
+        await unpair()
+        return nil
     }
 }

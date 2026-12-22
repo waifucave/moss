@@ -1,9 +1,23 @@
 // Real daemons in this test process, each on its own temp home with a file secret store.
 import { afterEach, describe, expect, test } from "bun:test";
-import { existsSync } from "node:fs";
+import { existsSync, readdirSync } from "node:fs";
+import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { linkTransportFake, startDaemons, startTestDaemon, UNLINKED, type DaemonCluster, type HarnessDaemon, type HarnessLink } from "../src/daemons";
 import { daemonSupported } from "../src/platform";
+
+/** Every path under `dir`, relative, names only (what a late writer left). */
+function namesUnder(dir: string, rel = ""): string[] {
+  const out: string[] = [];
+  try {
+    for (const e of readdirSync(join(dir, rel), { withFileTypes: true })) {
+      const r = join(rel, e.name);
+      out.push(r);
+      if (e.isDirectory()) out.push(...namesUnder(dir, r));
+    }
+  } catch { /* gone meanwhile */ }
+  return out;
+}
 
 let cluster: DaemonCluster | undefined;
 let single: HarnessDaemon | undefined;
@@ -12,7 +26,8 @@ afterEach(async () => {
   await single?.stop();
   cluster = undefined;
   single = undefined;
-});
+  // Each daemon's stop closes its sockets and stores: three of them side by side, past bun's 5 s default on a loaded runner.
+}, 30_000);
 
 // The daemon runs on macOS only until lane C's C1 (`src/platform.ts`).
 describe.if(daemonSupported())("daemons in a test", () => {
@@ -42,7 +57,8 @@ describe.if(daemonSupported())("daemons in a test", () => {
     const stopped = cluster;
     cluster = undefined;
     await stopped.stop();
-    for (const h of homes) expect(existsSync(h)).toBe(false);
+    // On a failure the message names what is under each home that is still there (names only), so the writer can be found.
+    for (const h of homes) expect(existsSync(h) ? `${h} still there: ${namesUnder(h).join(", ")}` : "gone").toBe("gone");
   }, 120_000);
 
   test("the link seam: a HarnessLink joins the cluster's daemons and closes before they stop", async () => {

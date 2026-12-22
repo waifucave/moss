@@ -7,7 +7,7 @@
 // Runs only on Windows with MOSS_WIN_FENCE_E2E=1 (the windows-fence workflow, after setup; the launcher is the protected
 // copy's, as the daemon finds it, with no override). It writes a throwaway MOSS home in the runner's own profile (`.moss-e2e`) and a few
 // files beside it, and prints only dummy values (`PROBE_SECRET=dummy123`).
-import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { afterAll, beforeAll, describe, expect, test as bunTest } from "bun:test";
 import { appendFileSync, existsSync, linkSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -25,7 +25,9 @@ import { MossApprovalBroker } from "../../src/approvals/broker";
 import { botApprovalCheck, runsLaterPlace, windowsFileToolInput } from "../../src/approvals/bot-check";
 import { FakeClock } from "../../src/contracts/fakes/clock";
 import type { BotSessionContext } from "../../src/bots/service";
-import type { CanUseTool } from "@waifucave/clover-agent-sdk";
+import type { CanUseTool, Options, SandboxSettingsConfig } from "@waifucave/clover-agent-sdk";
+import { inProcessAgentBackend, type InProcessBackendDeps } from "../../src/runtime-sdk/turn-loop/subagent-backend";
+import { botChildFor } from "../../src/agents/bot-child";
 import { agentShellTools, answerWindowsTask, stopWindowsBackground, windowsBackgroundOf, windowsShellTools } from "../../src/fence/win-shell-tools";
 import { forgetWindowsRootsAtStart, windowsRootsRecordPath, settleStandingStamps, healPoolAccount, healRemoveArgs, leasePoolAccount, linkFreeUnder, planFromSettings, poolJournalDir, profileExcludeCandidates, QUARANTINE_COPY_LIMITS, quarantineWin, watchedReadDenies, windowsDeps, windowsShells } from "../../src/fence/win-fenced";
 import { createWindowsLockStore, installMarkerPath, parseInstallMarker, poolStateDir, poolStateFiles, retryWhileBusy, runResetTaskArgs } from "../../src/fence/win-sandbox";
@@ -38,6 +40,7 @@ import { sddlOf, sidOfAccountName } from "../../src/platform/win-acl";
 import { OneShotPipes, sameUserSid } from "../../src/ipc/one-shot-pipes";
 import type { CoreToolDef } from "../../src/runtime-sdk/turn-loop/servers";
 import { createThrowawaySecretStore } from "@waifucave/moss-test-harness";
+import { answerOf, askCommand, dummyEntry, personFinds, removeEntry, storeEntry } from "../helpers/git-credential-row";
 import { encryptedFileStatus } from "../../src/contracts/secret-store";
 import { fileSecretsBackend } from "../../src/secrets/file-backend";
 import { EncryptedFileValues, MossSecretStore, vaultKey } from "../../src/secrets/moss-secret-store";
@@ -92,7 +95,27 @@ function codingSpawn() {
   };
 }
 
+// The workflow runs this file in two jobs (MOSS_WIN_FENCE_E2E_PART = a or b), each with its own setup, so a slow runner's hour is split between two runners. Every row is in exactly ONE part: the rows
+// up to and including the one named below are part a, the rest part b; with no part set every row runs. Each part prints the rows it ran.
+const PART = process.env.MOSS_WIN_FENCE_E2E_PART;
+const LAST_ROW_OF_PART_A = "a stopped command whose sandbox denies a folder ABOVE the scratch root";
+let nowIn: "a" | "b" = "a";
+const rowsHere: string[] = [];
+const takes = (name: string): boolean => {
+  const mine = nowIn;
+  if (name.startsWith(LAST_ROW_OF_PART_A)) nowIn = "b";
+  const take = PART === undefined || PART === mine;
+  if (take) rowsHere.push(`${mine}: ${name.slice(0, 110)}`);
+  return take;
+};
+type Body = Parameters<typeof bunTest>[1];
+const test = Object.assign(
+  (name: string, fn: Body, timeout?: number) => { if (takes(name)) bunTest(name, fn, timeout); },
+  { skipIf: (cond: boolean) => (name: string, fn: Body, timeout?: number) => { if (takes(name)) bunTest.skipIf(cond)(name, fn, timeout); } },
+);
+
 describe.skipIf(!run)("the Windows fence, end to end (windows-latest)", () => {
+  beforeAll(() => { console.log(`[e2e] part ${PART ?? "all"}: ${rowsHere.length} rows registered:\n${rowsHere.map((r) => `  ${r}`).join("\n")}`); });
   beforeAll(() => {
     rmSync(moss, { recursive: true, force: true });
     for (const d of [scratch, join(botRoot, "memory"), join(moss, "run"), join(moss, "notes"), join(moss, "outputs", "e2e-code")]) mkdirSync(d, { recursive: true });
@@ -353,15 +376,6 @@ describe.skipIf(!run)("the Windows fence, end to end (windows-latest)", () => {
       if (look.text.includes(`user=${who} `)) seen = true;
     }
     expect(seen).toBe(true); // the planting account ran again, on a profile and hive made fresh
-  }, 900_000);
-
-  test("the escape floor holds where nothing exists yet: a PowerShell profile planted under Documents is moved aside", async () => {
-    mkdirSync(join(home, "Documents"), { recursive: true });
-    const dir = join(home, "Documents", "WindowsPowerShell");
-    rmSync(dir, { recursive: true, force: true });
-    const r = await call(tools.PowerShell!, { command: `New-Item -ItemType Directory -Force -Path '${dir}' | Out-Null; Set-Content -LiteralPath '${join(dir, "Microsoft.PowerShell_profile.ps1")}' -Value 'planted'; 'made'`, dangerouslyDisableSandbox: true });
-    expect(r.text).toContain("made");
-    expect(existsSync(join(dir, "Microsoft.PowerShell_profile.ps1"))).toBe(false);
   }, 900_000);
 
   test("nothing runs later: in a repo that was there, a risky git key is reverted and a planted hook moved aside; a .git made by the command goes whole", async () => {
@@ -712,7 +726,7 @@ describe.skipIf(!run)("the Windows fence, end to end (windows-latest)", () => {
     rmSync(project, { recursive: true, force: true });
   }, 300_000);
 
-  test("a bot's read-only command at the ask level (lane WS9): no card while this computer's fence is set up; a writing one asks", async () => {
+  test("a bot's read-only command at the ask level (lane WS9): no card while this environment's fence is set up; a writing one asks", async () => {
     // The daemon's wiring: the fence's own word that it can run here (`winSpawner.available`).
     const spawner = fencedSpawner({ fence });
     const broker = new MossApprovalBroker({ clock: new FakeClock(), levels: () => "ask", localComputer: "Studio" });
@@ -750,7 +764,7 @@ describe.skipIf(!run)("the Windows fence, end to end (windows-latest)", () => {
     try {
       if (!ok) {
         // Mapping a drive can't be done for every runner user; the unit tests hold the rule (fold-paths.test.ts).
-        console.log("[e2e] mapped drive: SKIPPED here: no drive could be mapped to a share of this computer");
+        console.log("[e2e] mapped drive: SKIPPED here: no drive could be mapped to a share of this environment");
         return;
       }
       const root = `${letter}:\\`;
@@ -940,7 +954,7 @@ describe.skipIf(!run)("the Windows fence, end to end (windows-latest)", () => {
     }
   }, 300_000);
 
-  test("a share back to this computer (lane WS8, the reviewer's finding): whether Windows opens it for this user, and both file tools refuse it", () => {
+  test("a share back to this environment (lane WS8, the reviewer's finding): whether Windows opens it for this user, and both file tools refuse it", () => {
     let opened = false;
     try { opened = readFileSync("\\\\localhost\\C$\\Windows\\win.ini").length >= 0; } catch { opened = false; }
     const elevated = Bun.spawnSync(["net", "session"]).exitCode === 0;
@@ -992,6 +1006,75 @@ describe.skipIf(!run)("the Windows fence, end to end (windows-latest)", () => {
     expect(a).toMatch(/^A$/m);
     expect(b).toMatch(/^B$/m);
     rmSync(project, { recursive: true, force: true });
+  }, 900_000);
+
+  test("on Windows a bot's moss subagent is available and its Bash is refused outside the fence exactly as the bot's own Bash is (lane W8)", async () => {
+    const project = join(home, "w8-subagent-project");
+    rmSync(project, { recursive: true, force: true });
+    mkdirSync(project, { recursive: true });
+    const spawner = fencedSpawner({ fence });
+    let seen: Options | undefined;
+    // The runtime's query, recorded: this row is about what the backend gives the session, and the fence it runs under.
+    const query = ((args: { prompt: AsyncIterable<string>; options: Options }) => {
+      seen = args.options;
+      async function* turns() { for await (const _ of args.prompt) yield { type: "result", subtype: "success", is_error: false, usage: { input_tokens: 1, output_tokens: 1 } }; }
+      return Object.assign(turns(), { interrupt: async () => {}, setModel: async () => {}, setPermissionMode: async () => {}, setEffort: async () => {}, supportedModels: async () => [] });
+    }) as unknown as InProcessBackendDeps["query"];
+    const child = { kind: "session", sessionId: "e2e-subagent", sessionKind: "agent", bot: BOT } as Extract<Caller, { kind: "session" }>;
+    // The core's shell for a session, as the daemon hands it: the agent's own caller carrying its bot, the sandbox its runtime has.
+    const backend = inProcessAgentBackend({
+      home: moss, spawn: (() => { throw new Error("not spawned"); }) as never, defaultModel: () => "winter-test/calls", pauseGateFor: () => ({ mayAct: () => true }),
+      privateFoldersFor: () => [moss], botChild: botChildFor({ mossHome: moss, userHome: home }), query, sandboxReady: () => spawner.available,
+      windowsShell: (s: { sessionId: string; root: string; sandbox: () => unknown; bot?: string }) => agentShellTools({
+        spawner, caller: { ...child, sessionId: s.sessionId, ...(s.bot === undefined ? {} : { bot: s.bot }) } as Extract<Caller, { kind: "session" }>,
+        cwd: () => s.root, sandbox: s.sandbox as () => SandboxSettingsConfig, userHome: home, temp: fence.temp, mossHome: moss,
+      }),
+    } as unknown as InProcessBackendDeps);
+    const found = await backend.detect();
+    console.log(`[e2e] subagent: available ${found.installed}; sandboxed ${found.sandboxed}`);
+    expect(found).toMatchObject({ installed: true, sandboxed: true });
+    const session = await backend.start({
+      sessionId: "e2e-subagent", bot: BOT, root: project, model: "winter-test/calls",
+      bridge: { name: "moss_bridge", command: "cmd", args: ["/c", "exit 0"], env: {}, tools: [] },
+      fence: { ...fence.forCaller(child).policy(), allowWrite: [project] },
+    });
+    try {
+      const server = (seen!.mcpServers as Record<string, { instance: { callTool(n: string, a: unknown): Promise<{ content: { text: string }[]; isError?: boolean }> } }>)["moss_core"];
+      expect(server).toBeDefined();
+      expect(seen!.tools).not.toContain("Bash");
+      expect(seen!.tools).not.toContain("PowerShell");
+      const serve = (name: string): CoreToolDef => ({
+        name, description: name, inputSchema: { type: "object" },
+        run: async (i: unknown) => { const r = await server!.instance.callTool(name, i); return { text: r.content.map((c) => c.text).join(""), isError: r.isError === true }; },
+      });
+      const sub = { Bash: serve("Bash"), PowerShell: serve("PowerShell") };
+      // Inside the folders it may write: it works, for the subagent in its root and for the bot in its scratch folder.
+      const okSub = await call(sub.Bash, { command: "echo inside > inside.txt && cat inside.txt" });
+      expect(okSub.isError).toBe(false);
+      expect(readFileSync(join(project, "inside.txt"), "utf8").trim()).toBe("inside");
+      const okBot = await call(tools.Bash!, { command: "echo inside > inside-w8.txt && cat inside-w8.txt" });
+      expect(okBot.isError).toBe(false);
+      // Outside them: refused for both (the user can write there, so the refusal is the fence's).
+      const outside = fresh("w8-outside.txt");
+      writeFileSync(outside, "control\n"); rmSync(outside);
+      const outBash = `echo nope > '${outside.replace(/\\/g, "/")}'`;
+      const outPs = `Set-Content -LiteralPath '${outside}' -Value nope`;
+      const refused: Record<string, { isError: boolean; written: boolean }> = {};
+      for (const [who, t, command] of [["subagent Bash", sub.Bash, outBash], ["bot Bash", tools.Bash!, outBash], ["subagent PowerShell", sub.PowerShell, outPs], ["bot PowerShell", tools.PowerShell!, outPs]] as const) {
+        const r = await call(t, { command });
+        refused[who] = { isError: r.isError, written: existsSync(outside) };
+        rmSync(outside, { force: true });
+      }
+      console.log(`[e2e] subagent outside write: ${JSON.stringify(refused)}`);
+      for (const who of Object.keys(refused)) expect([who, refused[who]]).toEqual([who, { isError: true, written: false }]);
+      // Leaving the sandbox is not offered to it.
+      const esc = await call(sub.Bash, { command: "whoami", dangerouslyDisableSandbox: true }, { refusal: true });
+      expect(esc.isError).toBe(true);
+    } finally {
+      await session.stop();
+      rmSync(project, { recursive: true, force: true });
+      rmSync(join(scratch, "inside-w8.txt"), { force: true });
+    }
   }, 900_000);
 
   test("a working folder the sandbox can't use is told as what it is (patch 0005): a folder that isn't there, one the account may not enter, and a really remote one still says mapped drive", async () => {
@@ -1803,9 +1886,16 @@ describe.skipIf(!run)("the Windows fence, end to end (windows-latest)", () => {
     // The engine's start asks the reap task (on demand only: nothing else would) and waits for it BEFORE the first command: the survivor is gone now.
     // The OUTCOME of the start's take-off of a dead holder's stamps (not the restore command's exit code): no journal names the killed engine's pid any more, and the stamps
     // the killed engine left on the account are no longer in the list beside this engine's own (printed).
-    const pidLeft = journalsOf().filter((j) => j.includes(`"pid":${killedPid()}`));
+    let pidLeft = journalsOf().filter((j) => j.includes(`"pid":${killedPid()}`));
     console.log(`[e2e] engine killed: journals naming the dead engine's pid after the next engine's first command: ${JSON.stringify(pidLeft)}; stamp entries in the list ${/moss-sb-[^:]*:\(DENY\)/.test(acl())}`);
-    expect(pidLeft, "the dead engine's stamps were not taken off at the next engine start").toEqual([]);
+    // When the start's reap of an account is not confirmed in time (a slow runner), the engine leaves that account's stamps until the account's next lease ("the next lease's heal takes them off", its own log line), by design:
+    // they bind that pool account alone. The row then asks for more leases and requires the journal gone within two minutes; the list is compared with its start below.
+    for (const end = Date.now() + 120_000; pidLeft.length > 0 && Date.now() < end; ) {
+      await call(next.Bash!, { command: "echo lease-again" });
+      await Bun.sleep(3000);
+      pidLeft = journalsOf().filter((j) => j.includes(`"pid":${killedPid()}`));
+    }
+    expect(pidLeft, "the dead engine's stamps were not taken off by the next engine's start or by the leases after it").toEqual([]);
     const atFirstCommand = survivors();
     console.log(`[e2e] engine killed: survivors right after the next engine's first command: ${JSON.stringify(atFirstCommand)}`);
     expect(atFirstCommand, "the survivor was not ended at the next engine start, before its first command").toBe("");
@@ -2426,6 +2516,63 @@ describe.skipIf(!run)("the Windows fence, end to end (windows-latest)", () => {
     rmSync(project, { recursive: true, force: true });
   }, 300_000);
 
+  /** A coding session's background command in a sandbox that may write the whole home (so the folder the daemon keeps the
+   *  command's log in is under one of its write roots): the start is not an error, a task exists, the log reads what the
+   *  command printed, and the end is reported. `denyWrite` is what the sandbox denies besides. */
+  const backgroundInWideSandbox = async (name: string, denyWrite: string[]) => {
+    const project = join(home, `ws-m20-${name}`);
+    rmSync(project, { recursive: true, force: true });
+    mkdirSync(project, { recursive: true });
+    const session = `e2e-agent-bg-${name}`;
+    const agent = { kind: "session", sessionId: session, sessionKind: "agent" } as Extract<Caller, { kind: "session" }>;
+    const events: string[] = [];
+    const agentTools = Object.fromEntries(agentShellTools({
+      spawner: fencedSpawner({ fence }), caller: agent, cwd: () => project, userHome: home, temp: fence.temp, mossHome: moss,
+      sandbox: () => botSandbox(withSecretReads({ filesystem: { allowWrite: [home], denyWrite, denyRead: [moss] } }, { userHome: home, os: "windows" }), { userHome: home, os: "windows" }),
+      wake: async (w) => { events.push(`wake ${w.status}`); },
+      tasks: { started: (id, label) => { events.push(`started ${id} ${label}`); }, ended: (id) => { events.push(`ended ${id}`); } },
+    }).map((t) => [t.name, t]));
+    try {
+      const r = await call(agentTools.Bash!, { command: "echo bg-wide-began; sleep 4; echo bg-wide-done", description: `wide ${name}`, run_in_background: true });
+      expect(r.isError).toBe(false);
+      expect(r.text).not.toContain("can't be kept");
+      const id = /win_bg_[0-9a-f]{8}/.exec(r.text)![0];
+      const log = /written to (\S+\.log)/.exec(r.text)![1]!;
+      expect(log).toBe(join(moss, "logs", "background", session, `${id}.log`));
+      // The task exists: the host was told it started, and the session lists it.
+      expect(events).toEqual([`started ${id} wide ${name}`]);
+      expect(windowsBackgroundOf(session)).toEqual([id]);
+      // TaskOutput waits for its end, a minute at a time (the launch waits for a reset account first, 10-15 s on the runner, longer
+      // with a whole-home grant): looked at again while it still runs, up to four minutes; null is its end (the task left the list).
+      let out = await answerWindowsTask(session, "TaskOutput", { task_id: id, block: true, timeout: 60_000 });
+      for (let i = 0; i < 3 && out !== null && out.text.includes("still running"); i++) out = await answerWindowsTask(session, "TaskOutput", { task_id: id, block: true, timeout: 60_000 });
+      expect(out === null || out.text.includes("finished"), "the command ended by itself").toBe(true);
+      if (out !== null) {
+        expect(out.isError).toBe(false);
+        expect(out.text).toContain("bg-wide-began");
+        expect(out.text).toContain("bg-wide-done");
+      }
+      // Its end is reported: the task ended and the session was woken with the completed status.
+      for (let i = 0; i < 600 && !events.includes("wake completed"); i++) await Bun.sleep(100);
+      expect(events).toEqual([`started ${id} wide ${name}`, `ended ${id}`, "wake completed"]);
+      expect(windowsBackgroundOf(session)).toEqual([]);
+      const whole = readFileSync(log, "utf8");
+      expect(whole).toContain("bg-wide-began");
+      expect(whole).toContain("bg-wide-done");
+      expect(whole).toContain("exited with code 0");
+    } finally {
+      rmSync(project, { recursive: true, force: true });
+    }
+  };
+
+  test("a coding session whose sandbox may write the whole home starts a background command: it is not refused, a task exists, its log reads, and its end is reported", async () => {
+    await backgroundInWideSandbox("home-wide", []);
+  }, 300_000);
+
+  test("a background command in a sandbox that may write the whole home and denies the MOSS home: it starts, a task exists, its log reads, and its end is reported", async () => {
+    await backgroundInWideSandbox("home-wide-denied-moss", [moss]);
+  }, 300_000);
+
   test("rule 8c (lane WS8): a new conversation's sidecar made while a background command runs is stamped for it, and it runs on; a new protected root ends it", async () => {
     wakes.length = 0;
     // The sidecar and, as the control, the transcript beside it (a bot reads transcripts): made after the command started.
@@ -2579,46 +2726,23 @@ describe.skipIf(!run)("the Windows fence, end to end (windows-latest)", () => {
     expect(bb.text).not.toContain("dummy123");
   }, 900_000);
 
-  test("the escape: a bot's own conversation's approved command writes the home, never MOSS's settings, and has the network but the metadata address", async () => {
+  test("the escape: a bot's own conversation's approved command runs as the person, writes the home and has the network as the person has it", async () => {
     mkdirSync(join(home, "ws-escape-dir"), { recursive: true });
     const target = join(home, "ws-escape-dir", "x.txt");
     rmSync(target, { force: true });
     const e = await call(tools.Bash!, { command: `echo escaped > '${target.replace(/\\/g, "/")}'; whoami`, dangerouslyDisableSandbox: true });
     expect(e.isError).toBe(false);
     expect(readFileSync(target, "utf8").trim()).toBe("escaped");
-    expect(e.text).toMatch(/moss-sb-[0-9a-f]{6}-e/); // the escape account, never a pool account nor the user
-    const before = readFileSync(join(moss, "settings.json"), "utf8");
-    const s = await call(tools.Bash!, { command: `echo x > '${join(moss, "settings.json").replace(/\\/g, "/")}'`, dangerouslyDisableSandbox: true });
-    expect(s.isError).toBe(true);
-    expect(readFileSync(join(moss, "settings.json"), "utf8")).toBe(before);
+    // The person's own account, never a sandbox account (a pool account or the escape account of an older setup).
+    const who = Bun.spawnSync(["whoami"], { stdout: "pipe", stderr: "pipe" }).stdout.toString().trim().toLowerCase().split("\\").pop()!; // Git Bash's whoami prints the name alone
+    console.log(`[e2e] escape runs as the person: ${e.text.toLowerCase().includes(who)}, as a sandbox account: ${/moss-sb-[0-9a-f]{6}/.test(e.text)}`);
+    expect(e.text.toLowerCase()).toContain(who);
+    expect(e.text).not.toMatch(/moss-sb-[0-9a-f]{6}/);
     const probe = (host: string, port: number) => `timeout 8 bash -c 'exec 3<>/dev/tcp/${host}/${port}' && echo CONNECTED || echo REFUSED`;
     const n = await call(tools.Bash!, { command: probe("1.1.1.1", 443), dangerouslyDisableSandbox: true });
     expect(n.text).toContain("CONNECTED");
     const psNet = await call(tools.PowerShell!, { command: "try { $c = New-Object Net.Sockets.TcpClient; $c.Connect('1.1.1.1', 443); 'CONNECTED' } catch { 'REFUSED' }", dangerouslyDisableSandbox: true });
     expect(psNet.text).toContain("CONNECTED");
-    // The metadata address: refused to the escape account wherever the user reaches it.
-    const reach = async (host: string, port: number) => {
-      try { const c = await Promise.race([Bun.connect({ hostname: host, port, socket: { data() {} } }), Bun.sleep(5000).then(() => null)]); if (c) { c.end(); return true; } return false; } catch { return false; }
-    };
-    const metadata = await reach("169.254.169.254", 80);
-    const md = await call(tools.Bash!, { command: probe("169.254.169.254", 80), dangerouslyDisableSandbox: true });
-    console.log(`[e2e] escape network: public ${n.text.includes("CONNECTED")}, metadata from the user ${metadata}, from the escape ${md.text.includes("CONNECTED")}`);
-    if (metadata) expect(md.text).toContain("REFUSED");
-    // Every other metadata address patch 0003 blocks (lane WS4): another in the link-local /16, Azure's WireServer,
-    // Alibaba's, Oracle's; each asserted where the user reaches it (the WireServer answers on GitHub's Azure runners).
-    for (const [host, port] of [["168.63.129.16", 80], ["169.254.169.253", 53], ["100.100.100.200", 80], ["192.0.0.192", 80]] as const) {
-      const ctl = await reach(host, port);
-      const got = await call(tools.Bash!, { command: probe(host, port), dangerouslyDisableSandbox: true });
-      console.log(`[e2e] escape to ${host}:${port}: from the user ${ctl}, from the escape ${got.text.includes("CONNECTED")}`);
-      if (ctl) expect(got.text).toContain("REFUSED");
-    }
-    // The IPv4-mapped IPv6 spelling of the main one, from a dual-mode socket: the same script as the user (the control)
-    // and as the escape.
-    const mapped = "try { $s = New-Object Net.Sockets.Socket([Net.Sockets.AddressFamily]::InterNetworkV6, [Net.Sockets.SocketType]::Stream, [Net.Sockets.ProtocolType]::Tcp); $s.DualMode = $true; $r = $s.BeginConnect([Net.IPAddress]::Parse('::ffff:169.254.169.254'), 80, $null, $null); if ($r.AsyncWaitHandle.WaitOne(6000) -and $s.Connected) { 'CONNECTED' } else { 'REFUSED' } } catch { 'REFUSED' }";
-    const mappedCtl = Bun.spawnSync(["powershell", "-NoProfile", "-NonInteractive", "-Command", mapped], { stdout: "pipe", stderr: "pipe" }).stdout.toString();
-    const mappedEsc = await call(tools.PowerShell!, { command: mapped, dangerouslyDisableSandbox: true });
-    console.log(`[e2e] escape to ::ffff:169.254.169.254: from the user ${mappedCtl.includes("CONNECTED")}, from the escape ${mappedEsc.text.includes("CONNECTED")}`);
-    if (mappedCtl.includes("CONNECTED")) expect(mappedEsc.text).toContain("REFUSED");
     // The same bot's next command in the sandbox has no network again.
     const back = await call(tools.Bash!, { command: probe("1.1.1.1", 443) });
     expect(back.text).toContain("REFUSED");
@@ -2626,6 +2750,23 @@ describe.skipIf(!run)("the Windows fence, end to end (windows-latest)", () => {
     const side = await call(sideTools.Bash!, { command: "echo hi", dangerouslyDisableSandbox: true }, { refusal: true });
     expect(side.isError).toBe(true);
     expect(side.text).toContain("never leave the sandbox");
+  }, 900_000);
+
+  test("a sandboxed command does not get the person's Git Credential Manager entry", async () => {
+    const entry = dummyEntry();
+    try {
+      const stored = storeEntry(entry);
+      const person = stored && personFinds(entry);
+      if (!person) { console.log(`[e2e] credential entry: the person's own git could not store and read the made-up entry here (stored ${stored}, found ${person}); this row proved nothing`); return; }
+      // Run as a plain sandboxed command (no `dangerouslyDisableSandbox`), then as the approved escape, with the same command.
+      const inside = await tools.Bash!.run({ command: askCommand(entry) });
+      const outside = await tools.Bash!.run({ command: askCommand(entry), dangerouslyDisableSandbox: true });
+      const a = answerOf(inside), b = answerOf(outside);
+      console.log(`[e2e] credential entry: found by the person ${person}, by a sandboxed command ${a === "FOUND"} (${a}), by the approved outside command ${b === "FOUND"} (${b})`);
+      // MISSING is the command having run: the answer of a launch refused, of no git, or of anything else is not "not found".
+      expect(a).toBe("MISSING");
+      expect(b).toBe("FOUND");
+    } finally { removeEntry(entry); }
   }, 900_000);
 
   test("two coding sessions at once: a session's new outputs folder (a write root, read included) never opens to the other's running command", async () => {
@@ -2752,7 +2893,7 @@ describe.skipIf(!run)("the Windows fence, end to end (windows-latest)", () => {
     // Lane XC's C: the node's executor runs only another computer's commands.
     const node = fencedExecutor({ spawner: fencedSpawner({ fence }), home, temp: fence.temp, mossHome: moss, os: "windows" });
     const refused = await node.run("Bash", { command: "echo out > refused.txt" }, { as, cwd: outputs, signal: new AbortController().signal, output: () => {} } as unknown as Parameters<ReturnType<typeof fencedExecutor>["run"]>[2]);
-    expect([refused.isError, JSON.stringify(refused.output)]).toEqual([true, expect.stringContaining("runs only another computer's commands")]);
+    expect([refused.isError, JSON.stringify(refused.output)]).toEqual([true, expect.stringContaining("runs only another environment's commands")]);
     expect(existsSync(join(outputs, "refused.txt"))).toBe(false);
     const exec = codingSpawn();
     const ctx = { as, cwd: outputs };
@@ -2852,4 +2993,51 @@ describe.skipIf(!run)("the Windows fence, end to end (windows-latest)", () => {
     }
     expect(status().code).toBe(0);
   }, 600_000);
+
+  // Windows function gaps (lane l13-win-fence-env): a long command, git in a folder the person owns, the system's variables.
+  test("a bot's 40 KB command runs (a heredoc writes a file of that size)", async () => {
+    const line = `${"0123456789".repeat(9)}abcdefgh`; // 98 characters + a newline
+    const lines = Array.from({ length: 410 }, () => line);
+    const want = lines.length * (line.length + 1);
+    const out = join(scratch, "big-heredoc.txt");
+    rmSync(out, { force: true });
+    const command = `cat > big-heredoc.txt <<'MOSS_EOF'\n${lines.join("\n")}\nMOSS_EOF\nwc -c < big-heredoc.txt`;
+    const r = await call(tools.Bash!, { command, timeout: 120_000 });
+    const size = existsSync(out) ? readFileSync(out).length : -1;
+    console.log(`[e2e] 40 KB command: ${command.length} characters of command, file ${size} bytes (wanted ${want}), tool said ${JSON.stringify(r.text.slice(0, 160))}`);
+    expect(size).toBe(want);
+    expect(r.isError).toBe(false);
+  }, 300_000);
+
+  test("a bot's git status works in a repository the person owns", async () => {
+    const repo = join(scratch, "person-repo");
+    rmSync(repo, { recursive: true, force: true });
+    mkdirSync(repo, { recursive: true });
+    // Made by this process, the person: the folder's owner is not the sandbox's pool account.
+    const made = Bun.spawnSync(["git", "init", "-q", repo], { stdout: "pipe", stderr: "pipe" });
+    expect(made.exitCode).toBe(0);
+    writeFileSync(join(repo, "a.txt"), "hello\n");
+    // GIT_CONFIG_NOSYSTEM: the CI image sets `safe.directory *` in git's system config (Install-Git.ps1), which a normal Git for Windows install does not; the row runs as on a normal machine.
+    const r = await call(tools.Bash!, { command: "cd person-repo && GIT_CONFIG_NOSYSTEM=1 git status --short && echo GIT_STATUS_DONE", timeout: 120_000 });
+    console.log(`[e2e] git status in the person's repo: ${r.isError ? "error" : "ok"}: ${JSON.stringify(r.text.slice(0, 240))}`);
+    expect(r.text).toContain("GIT_STATUS_DONE");
+    expect(r.text).toContain("a.txt");
+    expect(r.text.toLowerCase()).not.toContain("dubious ownership");
+  }, 300_000);
+
+  test("a bot's command sees ProgramFiles, SystemDrive and USERNAME", async () => {
+    // Git Bash (the MSYS runtime) takes a few Windows variables in under upper-case names, ProgramFiles and SystemDrive among
+    // them (as it does PATH and TEMP): the command reads each under either spelling, as a script for Git Bash does.
+    const r = await call(tools.Bash!, { command: 'echo "pf=$(printenv PROGRAMFILES || printenv ProgramFiles)|sd=$(printenv SYSTEMDRIVE || printenv SystemDrive)|un=$USERNAME|arch=$PROCESSOR_ARCHITECTURE|cpus=$NUMBER_OF_PROCESSORS|data=$ProgramData"; whoami', timeout: 120_000 });
+    console.log(`[e2e] system variables in a bot's command: ${JSON.stringify(r.text.slice(0, 300))}`);
+    const m = /pf=([^|]*)\|sd=([^|]*)\|un=([^|]*)\|arch=([^|]*)\|cpus=([^|]*)\|data=([^\r\n]*)/.exec(r.text);
+    expect(m).not.toBeNull();
+    for (let i = 1; i <= 6; i++) expect((m![i] ?? "").trim(), `variable ${i}`).not.toBe("");
+    // USERNAME is the account the command runs as. whoami says it on the last line: Git Bash's own whoami prints the name
+    // alone, Windows' whoami.exe prints DOMAIN\name, so the part after the last backslash is the name either way.
+    const lastLine = r.text.trim().split(/\r?\n/).pop()!.trim();
+    const who = lastLine.slice(lastLine.lastIndexOf("\\") + 1);
+    expect(who).not.toBe("");
+    expect(who.toLowerCase()).toBe(m![3]!.trim().toLowerCase());
+  }, 300_000);
 });

@@ -73,7 +73,7 @@ describe("a command's answer on a Mac", () => {
     expect(x.held).toEqual(["+Studio", "-Studio"]);
   });
 
-  test("a grant on a computer whose folder isn't live: the settings as they are; a point said not to be there: closed, the bot told", async () => {
+  test("a grant on an environment whose folder isn't live: the settings as they are; a point said not to be there: closed, the bot told", async () => {
     const p = place();
     const off = deps({ point: p.point, granted: ["Studio"], live: false });
     expect((await macCommandSandboxFor(off.d, { id: "s1", scratch: p.scratch }, () => structuredClone(p.base)).sandboxFor(call)).filesystem).toEqual(p.base.filesystem);

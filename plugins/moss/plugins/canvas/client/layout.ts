@@ -131,3 +131,44 @@ export function bounds(rects: readonly Rect[]): Rect {
   const bottom = Math.max(...rects.map((r) => r.y + r.h));
   return { x, y, w: right - x, h: bottom - y };
 }
+
+/** How much wider an open block is than its closed size (its card grows to the right). */
+export const OPEN_GROW: Readonly<Record<BlockType, number>> = { main: 70, sub: 70, bot: 40 };
+
+/** The free room an open block's card has, in world pixels: `down` below its closed box, `up` above its top, each up to the
+ *  nearest other block in its columns (less a gap), and `grow`, how far it may widen to the right (at most the open width
+ *  asked for) before it would reach a block beside it; no block there is room without end. */
+export interface OpenRoom { down: number; up: number; grow: number }
+
+/** Where an open card may reach. `closed` is the block's closed box, `width` its open width, `others` every other shown block's box.
+ *  A block below is one whose middle is lower than this block's. Nothing here moves a block: the card only fits the room that is.
+ *  The grid's columns are COL_W apart, more than any open width and a gap, so on the grid `grow` is never cut; a block the person put
+ *  beside it can cut it. */
+export function openRoom(closed: Rect, width: number, others: readonly Rect[], gap = GAP): OpenRoom {
+  let grow = width - closed.w;
+  for (const o of others) {
+    // Beside it, to its right, across its height: the widening stops short of it.
+    if (o.y < closed.y + closed.h && closed.y < o.y + o.h && o.x >= closed.x + closed.w) grow = Math.min(grow, Math.max(0, o.x - gap - (closed.x + closed.w)));
+  }
+  const reach = closed.w + grow;
+  let down = Infinity;
+  let up = Infinity;
+  const mid = closed.y + closed.h / 2;
+  for (const o of others) {
+    if (o.y < closed.y + closed.h && closed.y < o.y + o.h) continue; // beside it: not above or below
+    if (!(o.x < closed.x + reach + gap && closed.x < o.x + o.w + gap)) continue;
+    if (o.y + o.h / 2 > mid) down = Math.min(down, Math.max(0, o.y - gap - (closed.y + closed.h)));
+    else up = Math.min(up, Math.max(0, closed.y - gap - (o.y + o.h)));
+  }
+  return { down, up, grow };
+}
+
+/** How a card of `natural` height (what its content takes, uncapped) fits `room` around a closed height of `closedH`: it grows down
+ *  into the room below; when that is not enough it also rises over the free room above (`shift`, its top moving up by that much);
+ *  when both together are not enough its height is capped (`maxH`) and the card's transcript scrolls inside it. */
+export function fitOpenCard(natural: number, closedH: number, room: Pick<OpenRoom, "down" | "up">): { shift: number; maxH: number } {
+  const below = closedH + room.down;
+  if (natural <= below) return { shift: 0, maxH: Math.max(natural, closedH) };
+  const shift = Math.min(natural - below, room.up);
+  return { shift, maxH: Math.max(closedH, below + shift) };
+}

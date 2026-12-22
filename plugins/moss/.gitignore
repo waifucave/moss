@@ -1,0 +1,7 @@
+# The programs the release stages at MOSS's tree top (moss.build.json: deno, ffmpeg and ffprobe), unpacked by the release: never committed.
+/bin/
+# The fetch's work folder while it unpacks (scripts/release/plugin-staging.ts).
+/.moss-fetch-*/
+# yt-dlp's and PyInstaller's licence texts, fetched with the programs (moss.build.json, fetch.all): never committed.
+/licenses/yt-dlp/
+/licenses/pyinstaller/

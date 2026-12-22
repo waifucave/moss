@@ -1,3 +1,4 @@
+import { replyExamples, replyFence } from "../../desktop/scripts/reply-examples";
 // The renders for the owner's approval: MOSS's window drawn offscreen against the fake engine, scene by scene (a
 // conversation with an attachment and a card, the side panel with a live picture and routines, the strip with another
 // bot's card, the Plugins page, Settings), light and dark, at a usual and a narrow size, as PNGs.
@@ -12,8 +13,9 @@ import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { startFakeEngine } from "../test/fake-engine/engine";
+import { README_QUESTION } from "../test/fake-engine/fixtures";
 import { pagePng } from "../test/picture";
-import { ACCOUNT_SIGNED_OUT_FILE } from "../src/main/render-marker";
+import { PAIR_SCAN_FILE, ACCOUNT_SIGNED_OUT_FILE, CARD_SET_FILE, LEASE_FILE, LONG_MODELS_FILE, TURN_FILE } from "../src/main/render-marker";
 
 // The long conversation's words (the long-scrolled scene): a person and a bot planning a week's meals.
 const ASKS = ["What's in the fridge that should go first?", "Can you make Tuesday vegetarian?", "Add a quick lunch for Wednesday.", "How much is that for the week?", "Swap the fish for something cheaper.", "Put it all in a shopping list."];
@@ -43,42 +45,173 @@ if (built.status !== 0) {
 }
 const home = mkdtempSync(join(tmpdir(), "mr-"));
 let pid: number | undefined;
-const engine = await startFakeEngine({ home, signedOutWhileFile: join(resolve(out), ACCOUNT_SIGNED_OUT_FILE), noCards: (process.env.MOSS_RENDER_SCENES ?? "").startsWith("question-"), picturePng: await pagePng(), frameMs: 400, peerPid: () => pid, longTalk: { bot: "maple", messages: 60, text: longText },
-  // Two more bots at work, so the status line shows other phrases: reading a file and reading a site.
-  running: {
+// MOSS_RENDER_SCENES=readme-: the README's pictures, in a world of their own (natural words, the catalog's models, one card).
+const basic = process.env.MOSS_RENDER_SCENES === "bot-blocks";
+const visual = process.env.MOSS_RENDER_SCENES === "openui-transcript";
+const meals = [
+  "Can you plan three quick dinners for two? I have about $40 for groceries.",
+  [
+    "You can make all three in under 30 minutes. I’d use the fresh herbs twice and save the curry for Friday.",
+    "",
+    "```openui-lang",
+    'root = Card([title, amounts, meals, buttons])',
+    'title = CardHeader("Three weeknight dinners", "Two servings each")',
+    'amounts = Stack([Stat("Groceries", "$34"), Stat("Left over", "$6")], "row")',
+    'meals = Table(["Day", "Dinner", "Time"], [["Wed", "Lemon basil pasta", "20 min"], ["Thu", "Tomato and basil flatbreads", "15 min"], ["Fri", "Coconut chickpea curry", "25 min"]])',
+    'buttons = Buttons([Button("Make a shopping list", null, "primary"), Button("Swap a meal")])',
+    "```",
+  ].join("\n"),
+];
+const readme = (process.env.MOSS_RENDER_SCENES ?? "").startsWith("readme-");
+const engine = readme
+  ? await startFakeEngine({ home, world: "readme", signedOutWhileFile: join(resolve(out), ACCOUNT_SIGNED_OUT_FILE), leaseWhileFile: join(resolve(out), LEASE_FILE), peerPid: () => pid,
+    // Maple reads the grocery list. The spoken status includes the file name.
+    running: { maple: { name: "Read", argsJson: JSON.stringify({ file_path: "/Users/sam/Documents/Groceries.xlsx" }) } } })
+  : await startFakeEngine({ home, signedOutWhileFile: join(resolve(out), ACCOUNT_SIGNED_OUT_FILE), leaseWhileFile: join(resolve(out), LEASE_FILE), longModelsWhileFile: join(resolve(out), LONG_MODELS_FILE), noCards: basic || visual || (process.env.MOSS_RENDER_SCENES ?? "").startsWith("question-") || (process.env.MOSS_RENDER_SCENES ?? "").startsWith("pair-"), ...((process.env.MOSS_RENDER_SCENES ?? "").startsWith("pair-") ? { pairCard: true, pairScanWhileFile: join(resolve(out), PAIR_SCAN_FILE) } : {}), ...((process.env.MOSS_RENDER_SCENES ?? "").startsWith("polish-") ? { names: { onyx: "Onyx, who keeps the weekend errands and the paperwork" } } : {}), picturePng: await pagePng(), frameMs: 400, peerPid: () => pid, longTalk: visual ? { bot: "maple", messages: 2, text: i => meals[i]! } : process.env.MOSS_RENDER_SCENES?.startsWith("menu-bar") ? { bot: "fern", messages: 0 } : { bot: "maple", messages: 60, text: longText },
+  // Two more working faces, reading a file and a site.
+  running: basic || visual ? {} : {
     juniper: { name: "mcp__moss__Browser", argsJson: "{}" },
+    ...(process.env.MOSS_RENDER_SCENES === "tool-icons" ? { fern: { name: "attach_environment", argsJson: "{}" } } : {}),
     brook: { name: "Read", argsJson: JSON.stringify({ file_path: "/Users/someone/Documents/Budget 2026.xlsx" }) },
     ...(process.env.MOSS_RENDER_SCENES === "question" ? {} : { ada: { name: "WebFetch", argsJson: JSON.stringify({ url: "https://www.example.com/lisbon?q=private" }) } }),
   },
 });
-engine.feed.set({ subject: { kind: "bots", id: "brook" }, state: "working", name: "Brook", tool: "Read", since: Date.now() - 20_000 });
-if (process.env.MOSS_RENDER_SCENES !== "question") engine.feed.set({ subject: { kind: "bots", id: "ada" }, state: "working", name: "Ada", tool: "WebFetch", since: Date.now() - 20_000 });
-// Kite's conversation ends with a reply in Markdown and a question she is waiting on (the question scene).
-engine.say("kite", { type: "user_message", text: "Start a Codex agent on a new project and use terra.", clientName: "MOSS" });
-engine.say("kite", { type: "assistant_message", text: "Here is what I can do for you:\n\n- **Start a coding agent for you.** You tell me what to build and where, and I start it in the background.\n- **Look things up.** I search the web and read `notes.txt` when it helps.\n\nRun it later with:\n\n```sh\nnpm test\n```\n\nSee [the docs](https://example.com/docs) for more." });
-engine.say("kite", { type: "question_asked", callId: "call_render_1", questions: [{ question: "Which model should the Codex agent use?", header: "Model", multiSelect: false, options: [{ label: "Codex's default (Recommended)", description: "Whatever Codex picks for itself." }, { label: "Use fable", description: "A Claude model." }, { label: "Use opus", description: "A Claude model." }, { label: "Hold off", description: "Do nothing yet." }] }] });
-// The card stays open while the conversation goes on past it: the person writes, she replies, the card is still above, open.
-engine.say("kite", { type: "user_message", text: "Meanwhile, can you list the folders in the project?", clientName: "MOSS" });
-engine.say("kite", { type: "assistant_message", text: "Sure. The project has three folders: `src`, `docs` and `scripts`. I'll hold the agent until you pick a model." });
-// The question card's other states, one bot each (the question scenes; MOSS_RENDER_SCENES=question draws only them):
-// answered (Cobalt), withdrawn when the turn ended (Fern), a question of several lines (Onyx), an option with a long label (Ada).
-const ask = (bot: string, callId: string, questions: unknown[]) => engine.say(bot, { type: "question_asked", callId, questions });
-const opts = (...labels: string[]) => labels.map((label) => ({ label, description: "" }));
-ask("cobalt", "call_render_answered", [{ question: "Should I retry the sync with the backup drive plugged in?", header: "Backup", multiSelect: false, options: [{ label: "Yes, retry", description: "Run the sync again now." }, { label: "Not today", description: "Leave it for later." }] }]);
-engine.say("cobalt", { type: "question_resolved", callId: "call_render_answered", answers: { "Should I retry the sync with the backup drive plugged in?": "Yes, retry" }, by: "user", toBot: true });
-engine.say("cobalt", { type: "user_message", answersQuestion: "call_render_answered", text: "My answer to your question \"Should I retry the sync with the backup drive plugged in?\": chose \"Yes, retry\"", clientName: "MOSS" });
-engine.say("cobalt", { type: "assistant_message", text: "Thanks. Retrying the sync now; I'll tell you when it's done." });
-ask("fern", "call_render_withdrawn", [{ question: "Which folder should the summary go in?", header: "Folder", multiSelect: false, options: [{ label: "Meetings", description: "The meetings folder." }, { label: "Notes", description: "The notes folder." }] }]);
-engine.say("fern", { type: "question_resolved", callId: "call_render_withdrawn", answers: {}, by: "aborted" });
-ask("onyx", "call_render_lines", [{ question: "Before I resume on Monday, three things are unclear.\n\n1. Should the weekly report still go to the whole team?\n2. Do you want the numbers in euros or dollars?\n3. Is the old archive folder still in use?\n\nWhich of these should I settle first?", header: "Resume", multiSelect: false, options: opts("The report's recipients", "The currency", "The archive folder") }]);
-ask("ada", "call_render_long", [{ question: "How should I update the reading list?", header: "Update", multiSelect: false, options: [{ label: "Add the three new books to the end of the list, keep the order I gave you, and mark each one with the month I should start it so that nothing is read twice or skipped", description: "A long label, to see it wrap." }, { label: "Leave it", description: "No change." }] }]);
-ask("brook", "call_render_skipped", [{ question: "Should I archive last year's photos to the backup drive?", header: "Archive", multiSelect: false, options: [{ label: "Yes, archive", description: "Move them now." }, { label: "Leave them", description: "Keep them where they are." }] }]);
-engine.say("brook", { type: "question_resolved", callId: "call_render_skipped", answers: {}, by: "user", skipped: true, toBot: true });
-engine.say("brook", { type: "user_message", answersQuestion: "call_render_skipped", text: "I skipped your question \"Should I archive last year's photos to the backup drive?\". Carry on without an answer.", clientName: "MOSS" });
-engine.say("brook", { type: "assistant_message", text: "Understood. I'll leave the photos where they are." });
-// Two cards open at once in one conversation (Juniper).
-ask("juniper", "call_render_two_a", [{ question: "Which airline should I check first?", header: "Airline", multiSelect: false, options: opts("The one with the 8:05 nonstop", "The cheapest one") }]);
-ask("juniper", "call_render_two_b", [{ question: "Is a checked bag still needed?", header: "Bag", multiSelect: false, options: opts("Yes, one bag", "No, carry-on only") }]);
+// Show an already saved look. A scripted click in an offscreen render cannot authorise an edit.
+if (visual) {
+  await engine.bots.edit("maple", { face: { shape: "tile", color: "coral", eyes: "round" } });
+  engine.feed.set({ subject: { kind: "bots", id: "maple" }, state: "idle", name: "Maple", since: Date.now() });
+}
+if (process.env.MOSS_RENDER_SCENES === "face-capsule") {
+  await engine.bots.edit("juniper", { face: { shape: "ball", color: "gold", eyes: "capsule" } });
+}
+// A scene with its own set of waiting cards writes the marker (test-runs.ts); the engine raises and resolves cards to match.
+let cardSet = "default";
+let turnMarker = "";
+let leaseMarker = "";
+const cardSetWatch = setInterval(() => {
+  if (process.env.MOSS_RENDER_SCENES === "pair-one") {
+    const file = join(resolve(out), PAIR_SCAN_FILE);
+    let stage = "";
+    try { stage = readFileSync(file, "utf8"); } catch { /* No transition requested. */ }
+    if (stage === "words" || stage === "done") {
+      rmSync(file, { force: true });
+      engine.previewPair(stage);
+    }
+  }
+  // Who runs the bots moved: the window hears it from the engine, as it does for a person.
+  let leaseNow = "";
+  try { leaseNow = readFileSync(join(resolve(out), LEASE_FILE), "utf8"); } catch { /* held here */ }
+  if (leaseNow !== leaseMarker) { leaseMarker = leaseNow; engine.leaseFileChanged(); }
+  let marker = "";
+  try { marker = readFileSync(join(resolve(out), TURN_FILE), "utf8"); } catch { /* no turn scene yet */ }
+  if (marker && marker !== turnMarker) {
+    turnMarker = marker;
+    const turn = marker.split(" ")[0];
+    if (turn === "answer") engine.say("maple", { type: "assistant_message", text: "The updated list comes to $55. I grouped it by aisle." });
+    engine.feed.set({ subject: { kind: "bots", id: "maple" }, state: turn === "end" ? "idle" : turn === "answer" ? "done" : "thinking", name: "Maple", since: Date.now() });
+  }
+  let want = "default";
+  try { want = readFileSync(join(resolve(out), CARD_SET_FILE), "utf8").trim() || "default"; } catch { /* none written: the default */ }
+  if (want !== cardSet && (want === "default" || want === "three" || want === "long")) { cardSet = want; engine.setCardSet(want); }
+}, 100);
+if (readme) {
+  // Maple's open question: a small card, the status line still running under it.
+  engine.say("maple", { type: "question_asked", callId: "call_readme_tuesday", questions: [{ question: README_QUESTION.question, header: README_QUESTION.header, multiSelect: false, options: README_QUESTION.options.map((label) => ({ label, description: "" })) }] });
+} else {
+  engine.feed.set({ subject: { kind: "bots", id: "brook" }, state: "working", name: "Brook", tool: "Read", since: Date.now() - 20_000 });
+  if (process.env.MOSS_RENDER_SCENES === "tool-icons") {
+    engine.say("fern", { type: "user_message", text: "Copy the notes to the Studio environment.", clientName: "MOSS" });
+    engine.feed.set({ subject: { kind: "bots", id: "fern" }, state: "working", name: "Fern", tool: "attach_environment", since: Date.now() });
+  }
+  if (process.env.MOSS_RENDER_SCENES !== "question") engine.feed.set({ subject: { kind: "bots", id: "ada" }, state: "working", name: "Ada", tool: "WebFetch", since: Date.now() - 20_000 });
+  // Kite's conversation ends with a reply in Markdown and a question she is waiting on (the question scene).
+  engine.say("kite", { type: "user_message", text: "Start a Codex agent on a new project and use terra.", clientName: "MOSS" });
+  engine.say("kite", { type: "assistant_message", text: "Here is what I can do for you:\n\n- **Start a coding agent for you.** You tell me what to build and where, and I start it in the background.\n- **Look things up.** I search the web and read `notes.txt` when it helps.\n\nRun it later with:\n\n```sh\nnpm test\n```\n\nSee [the docs](https://example.com/docs) for more." });
+  engine.say("kite", { type: "question_asked", callId: "call_render_1", questions: [{ question: "Which model should the Codex agent use?", header: "Model", multiSelect: false, options: [{ label: "Codex's default (Recommended)", description: "Whatever Codex picks for itself." }, { label: "Use fable", description: "A Claude model." }, { label: "Use opus", description: "A Claude model." }, { label: "Hold off", description: "Do nothing yet." }] }] });
+  // The card stays open while the conversation goes on past it: the person writes, she replies (with a link, so a picture shows
+  // one: the text colour and an underline), the card is still above, open.
+  engine.say("kite", { type: "user_message", text: "Meanwhile, can you list the folders in the project?", clientName: "MOSS" });
+  engine.say("kite", { type: "assistant_message", text: "Sure. The project has three folders: `src`, `docs` and `scripts`. I'll hold the agent until you pick a model; [the model guide](https://example.com/models) compares them." });
+  // The question card's other states, one bot each (the question scenes; MOSS_RENDER_SCENES=question draws only them):
+  // answered (Cobalt), withdrawn when the turn ended (Fern), a question of several lines (Onyx), an option with a long label (Ada).
+  const ask = (bot: string, callId: string, questions: unknown[]) => engine.say(bot, { type: "question_asked", callId, questions });
+  const opts = (...labels: string[]) => labels.map((label) => ({ label, description: "" }));
+  ask("cobalt", "call_render_answered", [{ question: "Should I retry the sync with the backup drive plugged in?", header: "Backup", multiSelect: false, options: [{ label: "Yes, retry", description: "Run the sync again now." }, { label: "Not today", description: "Leave it for later." }] }]);
+  engine.say("cobalt", { type: "question_resolved", callId: "call_render_answered", answers: { "Should I retry the sync with the backup drive plugged in?": "Yes, retry" }, by: "user", toBot: true });
+  engine.say("cobalt", { type: "user_message", answersQuestion: "call_render_answered", text: "My answer to your question \"Should I retry the sync with the backup drive plugged in?\": chose \"Yes, retry\"", clientName: "MOSS" });
+  engine.say("cobalt", { type: "assistant_message", text: "Thanks. Retrying the sync now; I'll tell you when it's done." });
+  if (process.env.MOSS_RENDER_SCENES?.startsWith("pair-")) {
+    engine.say("fern", { type: "user_message", text: "Can you help me pair my phone?", clientName: "MOSS" });
+    engine.say("fern", { type: "assistant_message", text: "Scan the code below. Then compare the four words on both devices." });
+  } else if (!process.env.MOSS_RENDER_SCENES?.startsWith("menu-bar")) {
+    ask("fern", "call_render_withdrawn", [{ question: "Which folder should the summary go in?", header: "Folder", multiSelect: false, options: [{ label: "Meetings", description: "The meetings folder." }, { label: "Notes", description: "The notes folder." }] }]);
+    engine.say("fern", { type: "question_resolved", callId: "call_render_withdrawn", answers: {}, by: "aborted" });
+  }
+  ask("onyx", "call_render_lines", [{ question: "Before I resume on Monday, three things are unclear.\n\n1. Should the weekly report still go to the whole team?\n2. Do you want the numbers in euros or dollars?\n3. Is the old archive folder still in use?\n\nWhich of these should I settle first?", header: "Resume", multiSelect: false, options: opts("The report's recipients", "The currency", "The archive folder") }]);
+  ask("ada", "call_render_long", [{ question: "How should I update the reading list?", header: "Update", multiSelect: false, options: [{ label: "Add the three new books to the end of the list, keep the order I gave you, and mark each one with the month I should start it so that nothing is read twice or skipped", description: "A long label, to see it wrap." }, { label: "Leave it", description: "No change." }] }]);
+  ask("brook", "call_render_skipped", [{ question: "Should I archive last year's photos to the backup drive?", header: "Archive", multiSelect: false, options: [{ label: "Yes, archive", description: "Move them now." }, { label: "Leave them", description: "Keep them where they are." }] }]);
+  engine.say("brook", { type: "question_resolved", callId: "call_render_skipped", answers: {}, by: "user", skipped: true, toBot: true });
+  engine.say("brook", { type: "user_message", answersQuestion: "call_render_skipped", text: "I skipped your question \"Should I archive last year's photos to the backup drive?\". Carry on without an answer.", clientName: "MOSS" });
+  engine.say("brook", { type: "assistant_message", text: "Understood. I'll leave the photos where they are." });
+  // Two cards open at once in one conversation (Juniper).
+  ask("juniper", "call_render_two_a", [{ question: "Which airline should I check first?", header: "Airline", multiSelect: false, options: opts("The one with the 8:05 nonstop", "The cheapest one") }]);
+  ask("juniper", "call_render_two_b", [{ question: "Is a checked bag still needed?", header: "Bag", multiSelect: false, options: opts("Yes, one bag", "No, carry-on only") }]);
+}
+if (visual) {
+  await engine.bots.edit("fern", { face: { shape: "tile", color: "mint", eyes: "round" } });
+  engine.feed.set({ subject: { kind: "bots", id: "fern" }, state: "idle", name: "Fern", since: Date.now() });
+  for (const { bot, phrase, program } of replyExamples) {
+    await engine.bots.edit(bot, { face: { shape: "tile", color: "coral", eyes: "round" } });
+    engine.feed.set({ subject: { kind: "bots", id: bot }, state: "idle", name: bot[0]!.toUpperCase() + bot.slice(1), since: Date.now() });
+    engine.setTalk(bot, []);
+    engine.say(bot, { type: "user_message", text: phrase, clientName: "MOSS" });
+    engine.say(bot, { type: "assistant_message", text: replyFence(program) });
+  }
+  engine.setTalk("fern", []);
+  engine.say("fern", { type: "user_message", text: "Help me plan a morning walk before work.", clientName: "MOSS" });
+  engine.say("fern", { type: "assistant_message", text: [
+    "I can fit a loop along the river into your morning. What pace feels right?",
+    "",
+    "```openui-lang",
+    '$pace = "easy"',
+    '$minutes = 30',
+    'root = Card([plan])',
+    'plan = Form("Morning walk", [pace, minutes, extras], Buttons([Button("Plan my route", null, "primary"), Button("Suggest another walk")]))',
+    'pace = FormControl("Pace", RadioGroup("pace", [Option("easy", "Easy"), Option("brisk", "Brisk")], $pace))',
+    'minutes = FormControl("Minutes", Slider("minutes", 10, 60, 5, $minutes))',
+    'extras = FormControl("Along the way", CheckBoxGroup("extras", [Option("coffee", "Coffee stop"), Option("park", "Park")]))',
+    "```",
+  ].join("\n") });
+}
+if (basic) {
+  const scenes = [
+    ["maple", "When could we meet tomorrow?", { type: "choices", items: ["Before lunch", "After 3 pm", "Friday instead"] }],
+    ["fern", "Where can I read about the train and metro?", { type: "links", items: [
+      { title: "National rail", caption: "Routes and tickets", url: "https://www.cp.pt/" },
+      { title: "Lisbon Metro", caption: "Lines and service updates", url: "https://www.metrolisboa.pt/" },
+    ] }],
+    ["cobalt", "Show me a few stops for a walk in Lisbon.", { type: "map", items: [
+      { title: "Rossio", caption: "Start at the fountain", lat: 38.7139, lon: -9.1394 },
+      { title: "Santa Catarina", caption: "Stop at the viewpoint", lat: 38.7093, lon: -9.1474 },
+      { title: "Praça do Comércio", caption: "Finish by the river", lat: 38.7075, lon: -9.1365 },
+    ] }],
+    ["onyx", "Where did we leave the dashboard changes?", { type: "session", id: "c2", title: "Dashboard layout" }],
+    ["kite", "Show me the two app icons.", { type: "photos", items: [
+      { file: 1, title: "MOSS", caption: "The gold ball on a light tile" },
+      { file: 2, title: "MOSS Code", caption: "The faceted gem on a dark tile" },
+    ] }],
+  ] as const;
+  for (const [bot, phrase, block] of scenes) {
+    await engine.bots.edit(bot, { face: { shape: "tile", color: bot === "fern" ? "mint" : "coral", eyes: "round" } });
+    engine.feed.set({ subject: { kind: "bots", id: bot }, state: "idle", name: bot[0]!.toUpperCase()+bot.slice(1), since: Date.now() });
+    engine.setTalk(bot, []);
+    engine.say(bot, { type: "user_message", text: phrase, clientName: "MOSS" });
+    const files = block.type === "photos" ? ["moss/build/icons/256x256.png", "desktop/build/icons/256x256.png"].map((file, i) => ({
+      n: i + 1, name: "Icon " + (i + 1), kind: "picture", state: "ok", preview: readFileSync(join(import.meta.dir, "../..", file)).toString("base64"),
+    })) : undefined;
+    engine.say(bot, { type: "assistant_message", text: ["```moss-bot", JSON.stringify(block), "```"].join("\n"), files });
+  }
+}
 const env: NodeJS.ProcessEnv = { ...process.env, MOSS_HOME: home, MOSS_USER_DATA: join(home, "user-data"), MOSS_TEST_FRONT: "1" };
 delete env.MOSS_PROFILE;
 delete env.ELECTRON_RUN_AS_NODE;
@@ -86,9 +219,10 @@ const dir = resolve(out);
 const child = spawn(electron, [root, `--moss-render=${dir}`, ...(twice ? ["--moss-render-scale=2"] : [])], { env, stdio: ["ignore", "inherit", "inherit"] });
 pid = child.pid;
 const code = await new Promise<number | null>((r) => {
-  const t = setTimeout(() => { child.kill("SIGKILL"); r(null); }, 240_000);
+  const t = setTimeout(() => { child.kill("SIGKILL"); r(null); }, 1_200_000);
   child.on("exit", (c) => { clearTimeout(t); r(c); });
 });
+clearInterval(cardSetWatch);
 await engine.close();
 rmSync(home, { recursive: true, force: true });
 const run = JSON.parse(readFileSync(join(dir, "render-run.json"), "utf8")) as { ok: boolean; written: string[] };

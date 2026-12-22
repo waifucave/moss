@@ -6,11 +6,14 @@
 // shows at the next run's start.
 import { spawnSync } from "node:child_process";
 import { closeSync, constants as fsConstants, fstatSync, lstatSync, openSync, readSync, statSync } from "node:fs";
+import { open, type FileHandle } from "node:fs/promises";
 import { join, posix, win32 } from "node:path";
 import type { Os } from "@waifucave/moss-protocol";
 import { autoRunEntries, HOME_PATH_FOLDERS, type RunLaterEntry, type RunLaterExtras } from "../contracts/fence";
 import { otherInstallPlaces } from "../other-installs";
 import { quoted } from "./quarantine-log";
+import { blocking } from "../loop-watch";
+import { registryValue } from "../platform/win-registry";
 
 export interface RunLaterSources {
   env: Readonly<Record<string, string | undefined>>;
@@ -267,6 +270,26 @@ export function readGitConfigFile(path: string): string | undefined {
   }
 }
 
+/** `readGitConfigFile` off the event loop (node:fs/promises): the same open flags, the same regular-file check on the
+ *  opened descriptor and the same cap, each step waiting on the disk without holding the loop. */
+export async function readGitConfigFileAsync(path: string): Promise<string | undefined> {
+  let fh: FileHandle | undefined;
+  try {
+    fh = await open(path, fsConstants.O_RDONLY | fsConstants.O_NONBLOCK | fsConstants.O_NOCTTY);
+    if (!(await fh.stat()).isFile()) return undefined;
+    const buf = Buffer.alloc(GIT_CONFIG_READ_CAP);
+    let n = 0;
+    while (n < buf.length) {
+      const { bytesRead } = await fh.read(buf, n, buf.length - n, null);
+      if (bytesRead === 0) break;
+      n += bytesRead;
+    }
+    return buf.toString("utf8", 0, n);
+  } catch { return undefined; } finally {
+    if (fh !== undefined) { try { await fh.close(); } catch { /* best effort */ } }
+  }
+}
+
 /** What a file was when it was read: the path itself (`lstat`: gone, a link, another kind, or a regular file's inode,
  *  size and times) and, for a link, what it leads to (`stat`), so an edit in a dotfiles folder shows at the next look. */
 export function stampOf(path: string): string {
@@ -313,11 +336,12 @@ export function runLaterExtras(os: Os, home: string): RunLaterExtras {
     documentsValue: () => {
       if (process.platform !== "win32") return undefined;
       if (documentsCache.has(home)) return documentsCache.get(home);
-      let value: string | undefined;
-      try {
-        const r = spawnSync(join(process.env.SystemRoot ?? "C:\\Windows", "System32", "reg.exe"),
+      const known = registryValue("HKCU", "Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\User Shell Folders", "Personal");
+      let value: string | undefined = known ?? undefined;
+      if (known === undefined) try {
+        const r = blocking("reg query (child process)", () => spawnSync(join(process.env.SystemRoot ?? "C:\\Windows", "System32", "reg.exe"),
           ["query", "HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\User Shell Folders", "/v", "Personal"],
-          { encoding: "utf8", windowsHide: true, timeout: 5000 });
+          { encoding: "utf8", windowsHide: true, timeout: 5000 }));
         value = r.status === 0 ? parseRegValue(r.stdout, "Personal") : undefined;
       } catch { value = undefined; }
       documentsCache.set(home, value);

@@ -11,8 +11,16 @@ public actor FakeEngineClient: EngineClient {
         case idle
         /// Paired, and nothing waits for the person (no cards): the plain list.
         case quiet
+        case privateEntry
+        case codeLayout
+        case replyFiles
+        case paleRail
+        case seenSpacing
+        case headerFade
+        case bottomEdge
         /// Paired, and Alpha's turn is running (status line, Stop showing).
         case midTurn
+        case toolActivity
         /// Not paired yet.
         case unpaired
         /// Paired, but the computer cannot be reached: every call fails.
@@ -33,6 +41,8 @@ public actor FakeEngineClient: EngineClient {
         case longCardChat
         /// Paired; a card taller than the screen at the foot of Alpha's conversation.
         case tallCardChat
+        /// Paired; a card with 120 paths (one cut list) at the foot of Alpha's conversation: opening it cannot show the rest at once.
+        case hugeCardChat
         /// This phone has already made the day's 5 bots: the next `createBot` is refused.
         case botLimit
         /// Paired; Alpha asks a question with four options, and a few seconds after it is first read a question with two
@@ -40,19 +50,84 @@ public actor FakeEngineClient: EngineClient {
         case questionSwitch
         /// Paired; two plugin OKs wait: three checkboxes (one unticked), and twelve (cut at eight).
         case pluginOK
+        /// Paired; Alpha has a tab open on the computer that the phone may watch (the Browser button).
+        case browserTab
+        /// Paired; Alpha's conversation (and MOSS Code's session c2) holds replies with interface: the desktop
+        /// gallery's table and chart, form, calculator and a block that can't be drawn, and last a choice to press.
+        case visualReply
+        /// Paired; the trip card in the replies of Alpha (coral), Wren (sky) and Ember (violet), a chart in Wren's colours, a text
+        /// card in Alpha's, and a chart the coding session c2's agent coloured itself.
+        case cardColours
+        /// Paired; Alpha's conversation holds four notes about commands that waited for the person: allowed, finished (exit 0 and 2) and declined.
+        case approvals
+        /// Paired; Alpha's and the coding session c2's conversations hold a Queued message, a Not delivered one and a Not run one.
+        case delivery
+        /// Paired; the computer shares its two displays (Settings, Screen): still pictures, the pointer and its shape.
+        case screenShare
+        /// Paired; the engine has three notices for the person (one with where names, one said 3 times, one with "and 2 more").
+        case notices
+        /// Paired; MOSS Code's tab bar: four sessions running (two with an icon of their own).
+        case tabBar
+        /// Paired; the coding session c2 runs 6.3 Astra (six effort levels) at High, on the "ask before risky actions" level.
+        case composerControls
+        /// Paired; two bots and three sessions whose names are longer than their rows (the names fade out at their ends).
+        case projects
+        case longNames
+        /// Paired; MOSS Code's tab bar the person made his own, seven long, and sixty more sessions on three computers.
+        case tabBarMany
+        /// Paired; a running coding session (c1) with its reasoning rows: titled and done, done with no title, hidden, and
+        /// one still thinking.
+        case thinking
+        /// Paired with two separate hosts (Studio active, Workstation inactive), each with its own bots, sessions,
+        /// environments, settings, notices and cards.
+        case multiHost
+        /// As `multiHost`, and a third host, Laptop, that can't be reached now (the host rail's three hosts).
+        case threeHosts
     }
 
-    public struct Failure: Error, Equatable, Sendable { public var message: String; public init(_ m: String) { message = m } }
+    private struct HostRecord {
+        var id: String
+        var paired: PairedComputer
+        var bots: [Bot]
+        var summaries: [BotSummary]
+        var conversations: [String: [ChatMessage]]
+        var sessions: [SessionRow]
+        var cards: [Card]
+        var notices: [EngineNotice]
+        var settingsEnvironments: [SettingsComputerList]
+        var settingsChoicesByList: [String: [SettingChoice]]
+        var olderSettings: Bool
+        var connection: ConnectionState
+        var statusLines: [String: String]
+        var delivered: [String: Card]
+        var answeredElsewhereIDs: Set<String>
+        var efforts: [String: String]
+        var models: [String: String]
+        var recent: RecentStart
+    }
 
+    public struct Failure: Error, LocalizedError, Equatable, Sendable { public var message: String; public init(_ m: String) { message = m }; public var errorDescription: String? { message } }
+
+    private var hostOrder: [String] = []
+    private var hostRecords: [String: HostRecord] = [:]
+    private var activeHostID: String?
+    private var nextHostSeq = 2
+    private var sharedPhone: Bool
     private var paired: PairedComputer?
     private var botList: [Bot]
     private var summaryList: [BotSummary]
     private var conversations: [String: [ChatMessage]] = [:]      // by session id
     private var sessionList: [SessionRow]
     private var cardList: [Card]
+    private var noticeList: [EngineNotice] = []
+    private var settingsEnvironments: [SettingsComputerList] = SampleData.settingsEnvironments
+    private var settingsChoicesByList: [String: [SettingChoice]] = ["models": SampleData.settingsModelChoices]
+    private var olderSettings = false
+    private var nextSettingsRefusal: String?
     private var statusLines: [String: String] = [:]               // by session id
     private var continuations: [UUID: AsyncStream<EngineEvent>.Continuation] = [:]
     private let clock: @Sendable () -> Int64
+    private var privatePrompts: [PrivatePrompt] = []
     private var scenario: Scenario
     private var connection: ConnectionState = .connected
     private var otherAppInstalled = true
@@ -64,13 +139,27 @@ public actor FakeEngineClient: EngineClient {
     public private(set) var stopped: [String] = []
     public private(set) var answered: [(card: String, option: String)] = []
     public private(set) var markedRead: [String] = []
+    /// What the client was asked to do to the engine's notices: `("seen", id)` or `("dismiss", id)`, a nil id meaning all.
+    public private(set) var noticeCalls: [(call: String, id: String?)] = []
+    /// Settings calls made against this fake: tests read them.
+    public private(set) var settingsSetCalls: [(computer: String, id: String, value: SettingValue, confirmed: Bool)] = []
+    public private(set) var settingsChoicesCalls: [(computer: String, list: String)] = []
+    /// Settings' own pages: each host's state, the calls made (never a typed value) and how many typed values were taken.
+    private var hostStates: [String: FakeHostSettings] = [:]
+    private var hostCards: [String: (method: String, params: String)] = [:]
+    private var hostPagesOffered = true
+    public private(set) var hostCalls: [(method: String, params: String)] = []
+    public private(set) var typedValuesTaken = 0
     /// When set, the next call that can fail throws it, once.
     public private(set) var failNext: Failure?
     public func setFail(_ f: Failure?) { failNext = f }
 
-    public init(scenario: Scenario = .idle, clock: @escaping @Sendable () -> Int64 = { SampleData.now }) {
+    private let waitForComputer: Bool
+    public init(scenario: Scenario = .idle, sharedPhone: Bool = false, waitForComputer: Bool = false, previewGlow: Bool = false, replyPage: String? = nil, clock: @escaping @Sendable () -> Int64 = { SampleData.now }) {
         self.clock = clock
+        self.sharedPhone = sharedPhone
         self.scenario = scenario
+        self.waitForComputer = waitForComputer
         botList = SampleData.bots
         summaryList = SampleData.summaries
         sessionList = SampleData.sessions
@@ -78,11 +167,113 @@ public actor FakeEngineClient: EngineClient {
         for bot in SampleData.bots { conversations[bot.mainSession] = SampleData.conversation(for: bot.id) }
         conversations["s_alpha"] = SampleData.conversation(for: "alpha")
         for s in SampleData.sessions { conversations[s.id] = SampleData.sessionMessages(for: s.id) }
+        if previewGlow, let i = settingsEnvironments[0].entries.firstIndex(where: { $0.id == "bot:alpha.material" }) {
+            settingsEnvironments[0].entries[i].value = .text("glow")
+            botList[0].face?.material = "glow"
+        }
         switch scenario {
+        case .paleRail:
+            paired = PairedComputer(name: SampleData.computerName, deviceName: SampleData.phoneName)
+            if let i = botList.firstIndex(where: { $0.id == "juniper" }) {
+                botList[i].face = BotFaceSpec(shape: "tile", color: "#FAFAF8", eyes: "round", seed: 70)
+            }
+        case .seenSpacing:
+            paired = PairedComputer(name: SampleData.computerName, deviceName: SampleData.phoneName)
+            cardList = []
+            let rows = [
+                ChatMessage(id: "seen1", role: .user, text: "Save the outline", at: SampleData.now - 6000, delivery: .taken),
+                ChatMessage(id: "seen2", role: .user, text: "Keep both drafts", at: SampleData.now - 5000, device: "Laptop", delivery: .taken),
+                ChatMessage(id: "seen3", role: .bot, text: "Done.", at: SampleData.now - 4000),
+                ChatMessage(id: "seen4", role: .bot, text: "I put the drafts in the working folder so you can compare them before the meeting.", at: SampleData.now - 3000),
+                ChatMessage(id: "seen5", role: .user, text: "Can you also save a copy of the shorter introduction alongside the original?", at: SampleData.now - 2000, delivery: .taken),
+                ChatMessage(id: "seen6", role: .bot, text: "Both introductions are in the folder.", at: SampleData.now - 1000)
+            ]
+            conversations["s_alpha"] = rows
+            conversations["c1"] = rows.map { row in
+                var copy = row
+                if copy.role == .bot { copy.role = .agent }
+                return copy
+            }
+        case .bottomEdge:
+            paired = PairedComputer(name: SampleData.computerName, deviceName: SampleData.phoneName)
+            cardList = []
+            conversations["s_alpha"] = SampleData.bottomEdgeConversation(role: .bot)
+            conversations["c2"] = SampleData.bottomEdgeConversation(role: .agent)
+        case .headerFade:
+            paired = PairedComputer(name: SampleData.computerName, deviceName: SampleData.phoneName)
+            cardList = []
+            conversations["s_alpha"] = [
+                ChatMessage(id: "header", role: .user, text: String(repeating: "A line of text.\n", count: 60), at: SampleData.now)
+            ]
+        case .replyFiles:
+            paired = PairedComputer(name: SampleData.computerName, deviceName: SampleData.phoneName)
+            cardList = []
+            conversations["s_alpha"] = [
+                ChatMessage(id: "s_alpha#1", role: .bot, text: "", at: SampleData.now - 2000,
+                            files: [ChatReplyFile(n: 0, name: "Notes.txt", picture: false, state: "ok")]),
+                ChatMessage(id: "s_alpha#2", role: .bot, text: "", at: SampleData.now - 1000,
+                            files: [ChatReplyFile(n: 0, name: "Sketch.png", picture: true, state: "too_large")])
+            ]
+        case .codeLayout:
+            paired = PairedComputer(name: SampleData.computerName, deviceName: SampleData.phoneName)
+            cardList = []
+            conversations["c1"] = SampleData.codeReview
+            efforts["c1"] = "medium"
+            if let i = sessionList.firstIndex(where: { $0.id == "c1" }) {
+                sessionList[i].title = "Check the changes to the folder picker and session list"
+                // Exercise Speed with an existing offered variant and its base.
+                let backend = "moss-code"
+                if let base = SampleData.options(for: backend).models.compactMap({ $0.variantOf?.model }).first {
+                    sessionList[i].backend = backend
+                    sessionList[i].model = base
+                }
+                sessionList[i].status = .idle
+            }
+            if let i = sessionList.firstIndex(where: { $0.id == "c5" }) {
+                sessionList[i].computer = "Notebook"
+                sessionList[i].status = .prompting
+            }
+        case .privateEntry:
+            paired = PairedComputer(name: SampleData.computerName, deviceName: SampleData.phoneName)
+            cardList = []
+            privatePrompts = [PrivatePrompt(request: "dc17303e-9097-4657-b9b5-e428853bf249", bot: "alpha",
+                                            name: "Weather service key", purpose: "Check tomorrow’s forecast for your morning summary.", replacing: false)]
+            conversations["s_alpha"] = [ChatMessage(id: "weather", role: .user, text: "Add the forecast to my morning summary.", at: SampleData.ago(90))]
         case .quiet:
             paired = PairedComputer(name: SampleData.computerName, deviceName: SampleData.phoneName)
             cardList = []
+            if let replyPage, let sample = BasicReplySamples.messages(replyPage) { conversations["s_alpha"] = sample }
+            if let replyPage, replyPage.hasPrefix("widgets-") {
+                let key = String(replyPage.dropFirst("widgets-".count))
+                if let example = CodeReplySamples.pages[key] {
+                    let files = key == "gallery" ? CodeReplySamples.artwork : []
+                    conversations["c2"] = [
+                        ChatMessage(id: "question", role: .user, text: example.question, at: SampleData.ago(90)),
+                        ChatMessage(id: "reply", role: .agent, text: SampleData.fenced(example.program), at: SampleData.ago(60), files: files),
+                    ]
+                }
+            }
+            if let replyPage, replyPage.hasPrefix("catalogue-") {
+                let key = String(replyPage.dropFirst("catalogue-".count))
+                let questions = ["report": "Can you put together a weekend by the coast?", "charts": "How does the weather look this weekend?",
+                                 "choices": "What can I change about the booking?", "fields": "What details do you need for the hotel?"]
+                if let program = ReplyGallery.programs[key], let question = questions[key] {
+                    for session in ["s_alpha", "c2"] {
+                        conversations[session] = [
+                            ChatMessage(id: "question", role: .user, text: question, at: SampleData.ago(90)),
+                            ChatMessage(id: "reply", role: session == "c2" ? .agent : .bot, text: SampleData.fenced(program), at: SampleData.ago(60)),
+                        ]
+                    }
+                }
+            }
         case .idle: paired = PairedComputer(name: SampleData.computerName, deviceName: SampleData.phoneName)
+        case .toolActivity:
+            paired = PairedComputer(name: SampleData.computerName, deviceName: SampleData.phoneName)
+            cardList = []
+            conversations["s_alpha"] = [ChatMessage(id: "tool-web", role: .user, text: "Check when the library opens on Saturday.", at: SampleData.ago(40))]
+            conversations["c1"] = [ChatMessage(id: "tool-read", role: .user, text: "Find the settings view and check its tests.", at: SampleData.ago(40))]
+            statusLines["s_alpha"] = "Using the browser"
+            statusLines["c1"] = "Reading a file"
         case .midTurn:
             paired = PairedComputer(name: SampleData.computerName, deviceName: SampleData.phoneName)
             statusLines["s_alpha"] = "Alpha is working"
@@ -117,13 +308,263 @@ public actor FakeEngineClient: EngineClient {
         case .tallCardChat:
             paired = PairedComputer(name: SampleData.computerName, deviceName: SampleData.phoneName)
             cardList = [SampleData.tallCard]
+        case .hugeCardChat:
+            paired = PairedComputer(name: SampleData.computerName, deviceName: SampleData.phoneName)
+            cardList = [SampleData.hugeListCard]
         case .questionSwitch:
             paired = PairedComputer(name: SampleData.computerName, deviceName: SampleData.phoneName)
         case .pluginOK:
             paired = PairedComputer(name: SampleData.computerName, deviceName: SampleData.phoneName)
             cardList = [SampleData.pluginOKCard, SampleData.manyChildrenCard]
+        case .browserTab:
+            paired = PairedComputer(name: SampleData.computerName, deviceName: SampleData.phoneName)
+            cardList = []
+        case .visualReply:
+            paired = PairedComputer(name: SampleData.computerName, deviceName: SampleData.phoneName)
+            cardList = []
+            conversations["s_alpha"] = SampleData.visualConversation(role: .bot)
+            conversations["c2"] = SampleData.visualConversation(role: .agent)
+        case .cardColours:
+            paired = PairedComputer(name: SampleData.computerName, deviceName: SampleData.phoneName)
+            cardList = []
+            conversations["s_alpha"] = SampleData.cardColoursConversation(role: .bot, extra: ("x2", "Here is what changed:", SampleData.colourText))
+            conversations["s_wren"] = SampleData.cardColoursConversation(role: .bot, extra: ("l2", "And the steps:", SampleData.colourLines))
+            conversations["s_ember"] = SampleData.cardColoursConversation(role: .bot)
+            conversations["c2"] = [
+                ChatMessage(id: "l1", role: .user, text: "Chart the steps, in colours you pick.", at: SampleData.ago(900)),
+                ChatMessage(id: "l2", role: .agent, text: "Here it is:\n\n\(SampleData.fenced(SampleData.colourPicked))", at: SampleData.ago(400)),
+            ]
+        case .approvals:
+            paired = PairedComputer(name: SampleData.computerName, deviceName: SampleData.phoneName)
+            cardList = []
+            conversations["s_alpha"] = SampleData.approvalConversation()
+        case .delivery:
+            paired = PairedComputer(name: SampleData.computerName, deviceName: SampleData.phoneName)
+            cardList = []
+            conversations["s_alpha"] = SampleData.deliveryConversation(role: .bot)
+            conversations["c2"] = SampleData.deliveryConversation(role: .agent)
+        case .screenShare:
+            paired = PairedComputer(name: SampleData.computerName, deviceName: SampleData.phoneName)
+            cardList = []
+        case .notices:
+            paired = PairedComputer(name: SampleData.computerName, deviceName: SampleData.phoneName)
+            noticeList = SampleData.notices
+        case .tabBar:
+            // The cards stay: c2's approval card is what the bar's "needs you" mark refers to.
+            paired = PairedComputer(name: SampleData.computerName, deviceName: SampleData.phoneName)
+            sessionList = SampleData.tabBarSessions
+        case .composerControls:
+            paired = PairedComputer(name: SampleData.computerName, deviceName: SampleData.phoneName)
+            cardList = []
+            if let i = sessionList.firstIndex(where: { $0.id == "c2" }) { sessionList[i].model = "astra-6-3"; sessionList[i].needsYou = nil }
+            efforts["c2"] = "high"
+        case .projects:
+            paired = PairedComputer(name: SampleData.computerName, deviceName: SampleData.phoneName)
+            sessionList = SampleData.projectSessions
+            cardList = cardList.filter { $0.session == "c2" }
+            conversations["c5"] = [
+                ChatMessage(id: "store-1", role: .user, text: "Check pairing and move the settings page to the new form.", at: SampleData.ago(940)),
+                ChatMessage(id: "store-2", role: .agent, text: "The pairing fix is running through 50 checks. Settings is ready for your approval to remove the old form folder. The review is complete.", at: SampleData.ago(120))
+            ]
+            conversations["c3"] = [ChatMessage(id: "review", role: .agent, text: "Reviewed the new settings form.", at: SampleData.ago(180))]
+        case .longNames:
+            paired = PairedComputer(name: SampleData.computerName, deviceName: SampleData.phoneName)
+            cardList = []
+            botList = SampleData.longNameBots + SampleData.bots
+            summaryList = SampleData.longNameSummaries + SampleData.summaries
+            sessionList = SampleData.longNameSessions + SampleData.sessions
+            for b in SampleData.longNameBots { conversations[b.mainSession] = SampleData.conversation(for: b.id) }
+            for s in SampleData.longNameSessions { conversations[s.id] = SampleData.sessionMessages(for: s.id) }
+        case .tabBarMany:
+            paired = PairedComputer(name: SampleData.computerName, deviceName: SampleData.phoneName)
+            sessionList = SampleData.tabBarSessions + SampleData.manySessions(60)
+            for r in sessionList where conversations[r.id] == nil { conversations[r.id] = SampleData.sessionMessages(for: r.id) }
+        case .thinking:
+            paired = PairedComputer(name: SampleData.computerName, deviceName: SampleData.phoneName)
+            cardList = []
+            conversations["c1"] = SampleData.thinkingConversation()
+            statusLines["c1"] = "Working"
+        case .multiHost, .threeHosts:
+            paired = PairedComputer(name: SampleData.computerName, deviceName: SampleData.phoneName)
+            noticeList = SampleData.notices
         }
         if paired != nil, scenario != .unreachable, scenario != .empty { paired?.lastSeen = SampleData.now - 20_000 }
+        if let p = paired {
+            activeHostID = p.id
+            hostOrder = [p.id]
+            hostRecords[p.id] = snapshotActive(id: p.id, paired: p)
+            if scenario == .multiHost || scenario == .threeHosts {
+                let ws = Self.makeSecondHostRecord(lastSeen: SampleData.now - 120_000)
+                hostOrder.append(ws.id)
+                hostRecords[ws.id] = ws
+            }
+            if scenario == .threeHosts {
+                var lap = Self.makeCustomHostRecord(id: "laptop", name: "Laptop", at: SampleData.now, connection: .unreachable(since: SampleData.now - 3_600_000))
+                lap.paired.lastSeen = SampleData.now - 3_600_000
+                hostOrder.append(lap.id)
+                hostRecords[lap.id] = lap
+            }
+        }
+    }
+
+    private static func makeSecondHostRecord(id: String = SampleData.secondHostID, lastSeen: Int64? = nil, connection: ConnectionState = .connected) -> HostRecord {
+        var convs: [String: [ChatMessage]] = [:]
+        for b in SampleData.secondHostBots { convs[b.mainSession] = SampleData.secondHostConversation(for: b.id) }
+        for s in SampleData.secondHostSessions { convs[s.id] = [ChatMessage(id: "\(s.id)-1", role: .agent, text: "Ready on \(SampleData.secondHostName).", at: SampleData.ago(1800))] }
+        return HostRecord(
+            id: id,
+            paired: PairedComputer(id: id, name: SampleData.secondHostName, deviceName: SampleData.phoneName, lastSeen: lastSeen),
+            bots: SampleData.secondHostBots,
+            summaries: SampleData.secondHostSummaries,
+            conversations: convs,
+            sessions: SampleData.secondHostSessions,
+            cards: SampleData.secondHostCards,
+            notices: SampleData.secondHostNotices,
+            settingsEnvironments: SampleData.secondHostSettingsEnvironments,
+            settingsChoicesByList: ["models": SampleData.settingsModelChoices],
+            olderSettings: false,
+            connection: connection,
+            statusLines: [:],
+            delivered: [:],
+            answeredElsewhereIDs: [],
+            efforts: [:],
+            models: [:],
+            recent: RecentStart(roots: ["home/\(SampleData.secondHostName)/search", "home/\(SampleData.secondHostName)/vault"])
+        )
+    }
+
+    private static func makeCustomHostRecord(id: String, name: String, at nowMs: Int64, connection: ConnectionState = .connected) -> HostRecord {
+        let slug = name.lowercased().filter { $0.isLetter || $0.isNumber }
+        let botID = "bot_\(slug.isEmpty ? id : slug)"
+        let sessionID = "s_\(botID)"
+        let codingID = "c_\(slug.isEmpty ? id : slug)_1"
+        let bot = Bot(id: botID, name: "\(name) Bot", model: "openai/gpt-5", state: .idle, computer: name, mainSession: sessionID)
+        let summary = BotSummary(id: botID, last: .init(text: "Hello from \(name).", from: .bot, at: nowMs), unread: false)
+        let coding = SessionRow(id: codingID, computer: name, title: "Work on \(name)", status: .idle, startedAt: nowMs - 60_000, updatedAt: nowMs - 10_000,
+                                backend: "claude-code", model: "claude-sonnet", root: "home/\(name)/app")
+        let env = SettingsComputerList(
+            computer: name,
+            device: "dev-\(id)",
+            isSelf: true,
+            online: true,
+            asOf: nowMs,
+            entries: [
+                SettingsEntry(id: "devices.main", section: "account", title: "Main environment",
+                              apps: ["moss", "moss-code"], kind: "state", value: .text(name),
+                              belongs: .person, change: .no, asOf: nowMs),
+                SettingsEntry(id: "ui.appearance", section: "appearance", title: "Light or dark",
+                              apps: ["moss", "moss-code"], kind: "choice",
+                              choices: [
+                                SettingChoice(value: .text("light"), title: "Light"),
+                                SettingChoice(value: .text("dark"), title: "Dark"),
+                                SettingChoice(value: .text("system"), title: "System"),
+                              ],
+                              value: .text("system"), belongs: .computer, change: .yes, asOf: nowMs),
+            ]
+        )
+        return HostRecord(
+            id: id,
+            paired: PairedComputer(id: id, name: name, deviceName: SampleData.phoneName),
+            bots: [bot],
+            summaries: [summary],
+            conversations: [
+                sessionID: [ChatMessage(id: "\(botID)-1", role: .bot, text: "Hello from \(name).", at: nowMs)],
+                codingID: [ChatMessage(id: "\(codingID)-1", role: .agent, text: "Ready on \(name).", at: nowMs)],
+            ],
+            sessions: [coding],
+            cards: [],
+            notices: [EngineNotice(id: "n-\(id)", text: "Notice from \(name).", first: nowMs, at: nowMs)],
+            settingsEnvironments: [env],
+            settingsChoicesByList: ["models": SampleData.settingsModelChoices],
+            olderSettings: false,
+            connection: connection,
+            statusLines: [:],
+            delivered: [:],
+            answeredElsewhereIDs: [],
+            efforts: [:],
+            models: [:],
+            recent: RecentStart(roots: ["home/\(name)/app"])
+        )
+    }
+
+    private func snapshotActive(id: String, paired: PairedComputer) -> HostRecord {
+        HostRecord(
+            id: id,
+            paired: paired,
+            bots: botList,
+            summaries: summaryList,
+            conversations: conversations,
+            sessions: sessionList,
+            cards: cardList,
+            notices: noticeList,
+            settingsEnvironments: settingsEnvironments,
+            settingsChoicesByList: settingsChoicesByList,
+            olderSettings: olderSettings,
+            connection: connection,
+            statusLines: statusLines,
+            delivered: delivered,
+            answeredElsewhereIDs: answeredElsewhereIDs,
+            efforts: efforts,
+            models: models,
+            recent: recent
+        )
+    }
+
+    private func saveActiveToRecord() {
+        guard let activeHostID, let paired else { return }
+        hostRecords[activeHostID] = snapshotActive(id: activeHostID, paired: paired)
+    }
+
+    private func loadRecord(_ id: String) {
+        guard let rec = hostRecords[id] else { return }
+        activeHostID = id
+        paired = rec.paired
+        botList = rec.bots
+        summaryList = rec.summaries
+        conversations = rec.conversations
+        sessionList = rec.sessions
+        cardList = rec.cards
+        noticeList = rec.notices
+        settingsEnvironments = rec.settingsEnvironments
+        settingsChoicesByList = rec.settingsChoicesByList
+        olderSettings = rec.olderSettings
+        connection = rec.connection
+        statusLines = rec.statusLines
+        delivered = rec.delivered
+        answeredElsewhereIDs = rec.answeredElsewhereIDs
+        efforts = rec.efforts
+        models = rec.models
+        recent = rec.recent
+    }
+
+    private func clearActiveFields() {
+        privatePrompts = []
+        activeHostID = nil
+        paired = nil
+        botList = []
+        summaryList = []
+        conversations = [:]
+        sessionList = []
+        cardList = []
+        noticeList = []
+        settingsEnvironments = []
+        olderSettings = false
+        connection = .connected
+        statusLines = [:]
+        delivered = [:]
+        answeredElsewhereIDs = []
+        efforts = [:]
+        models = [:]
+    }
+
+    public func joinSharedEnvironments() async {
+        guard sharedPhone, paired == nil else { return }
+        sharedPhone = false
+        let host = PairedComputer(name: SampleData.computerName, deviceName: SampleData.phoneName)
+        paired = host
+        activeHostID = host.id
+        hostOrder = [host.id]
+        hostRecords[host.id] = snapshotActive(id: host.id, paired: host)
     }
 
     public var pairedComputer: PairedComputer? { paired }
@@ -134,6 +575,13 @@ public actor FakeEngineClient: EngineClient {
         if let f = failNext { failNext = nil; throw f }
     }
 
+    /// Tests: a conversation's records as the computer shows them now, told to no one: the next page read gives these.
+    public func setConversation(_ session: String, _ messages: [ChatMessage]) { conversations[session] = messages }
+    /// Tests: a live record as the engine sends it, changing nothing stored.
+    public func hear(_ session: String, _ m: ChatMessage) { emit(.message(subject: session, m)) }
+    /// Tests: events went past before they were read (the core's `Lagged`).
+    public func missEvents() { emit(.eventsMissed) }
+
     private var muted = false
     /// While muted the fake changes its data without telling the stream: the gap a reconnect has to close by listing again.
     public func setMuted(_ m: Bool) { muted = m }
@@ -141,20 +589,81 @@ public actor FakeEngineClient: EngineClient {
 
     // MARK: Pairing
 
+    /// How many times a pairing was dialled (a code reached the engine): tests read it.
+    public private(set) var pairingDials = 0
     public func beginPairing(code: String) async throws -> PairingProposal {
-        try await maybeFail()
+        pairingDials += 1
+        if scenario == .loading { try await Task.sleep(for: .seconds(3600)) }
+        if let f = failNext { failNext = nil; throw f }
         guard code.hasPrefix(acceptedCodePrefix) else { throw PairingError.unreadableCode }
-        return PairingProposal(pairingId: "pair_1", computer: SampleData.computerName, words: ["maple", "orbit", "velvet", "canyon"])
+        // A code whose time has run out, as the engine refuses one.
+        if code == "moss-pair:expired" { throw PairingError.expired }
+        let name: String
+        if code.hasPrefix("moss-pair:host:") {
+            let raw = String(code.dropFirst("moss-pair:host:".count)).trimmingCharacters(in: .whitespacesAndNewlines)
+            name = raw.isEmpty ? SampleData.computerName : raw
+        } else if hostOrder.isEmpty {
+            name = SampleData.computerName
+        } else {
+            let existingNames = Set(hostRecords.values.map(\.paired.name))
+            if !existingNames.contains(SampleData.secondHostName) {
+                name = SampleData.secondHostName
+            } else {
+                name = "Host \(hostOrder.count + 1)"
+            }
+        }
+        return PairingProposal(pairingId: "pair_\(pairingDials)", computer: name, words: ["maple", "orbit", "velvet", "canyon"])
     }
     public func confirmPairing(_ proposal: PairingProposal) async throws -> PairedComputer {
-        try await maybeFail()
-        let p = PairedComputer(name: proposal.computer, deviceName: SampleData.phoneName)
-        paired = p
-        return p
+        if waitForComputer || scenario == .loading { try await Task.sleep(for: .seconds(3600)) }
+        if let f = failNext { failNext = nil; throw f }
+        saveActiveToRecord()
+        let isFirst = hostOrder.isEmpty
+        let id: String
+        if isFirst {
+            id = "default"
+        } else if proposal.computer == SampleData.secondHostName, hostRecords[SampleData.secondHostID] == nil {
+            id = SampleData.secondHostID
+        } else {
+            id = "host-\(nextHostSeq)"
+            nextHostSeq += 1
+        }
+        let rec: HostRecord
+        if isFirst && proposal.computer == SampleData.computerName {
+            let p = PairedComputer(id: id, name: proposal.computer, deviceName: SampleData.phoneName)
+            var convs: [String: [ChatMessage]] = [:]
+            for bot in SampleData.bots { convs[bot.mainSession] = SampleData.conversation(for: bot.id) }
+            for s in SampleData.sessions { convs[s.id] = SampleData.sessionMessages(for: s.id) }
+            rec = HostRecord(
+                id: id, paired: p, bots: SampleData.bots, summaries: SampleData.summaries,
+                conversations: convs, sessions: SampleData.sessions, cards: SampleData.cards,
+                notices: [], settingsEnvironments: SampleData.settingsEnvironments,
+                settingsChoicesByList: ["models": SampleData.settingsModelChoices],
+                olderSettings: false, connection: .connected, statusLines: [:], delivered: [:],
+                answeredElsewhereIDs: [], efforts: [:], models: [:], recent: SampleData.recentStart
+            )
+        } else if proposal.computer == SampleData.secondHostName {
+            rec = Self.makeSecondHostRecord(id: id)
+        } else {
+            rec = Self.makeCustomHostRecord(id: id, name: proposal.computer, at: clock())
+        }
+        hostOrder.append(id)
+        hostRecords[id] = rec
+        loadRecord(id)
+        emit(.hostChanged(paired))
+        emit(.connection(connection))
+        return rec.paired
     }
     public func cancelPairing(_ proposal: PairingProposal) async {}
 
     // MARK: Bots
+
+    public func routines(bot: String) async throws -> [PhoneRoutine] {
+        try await maybeFail()
+        guard bot == "alpha", botList.contains(where: { $0.id == bot }) else { return [] }
+        return [PhoneRoutine(id: "morning", bot: bot, name: "Morning summary", state: "active", triggers: [.init(summary: "Every day at 9 AM")]),
+                PhoneRoutine(id: "weekly", bot: bot, name: "Weekly review", state: "paused", triggers: [.init(summary: "Fridays at 4 PM")])]
+    }
 
     public func bots() async throws -> [Bot] { try await maybeFail(); return botList }
     public func botSummaries() async throws -> [BotSummary] { try await maybeFail(); return summaryList }
@@ -171,11 +680,69 @@ public actor FakeEngineClient: EngineClient {
         }
     }
 
+    // MARK: Notices
+
+    public func notices() async throws -> [EngineNotice] { try await maybeFail(); return noticeList }
+    public func noticesSeen(id: String?) async throws {
+        noticeCalls.append(("seen", id))
+        for i in noticeList.indices where id == nil || noticeList[i].id == id { noticeList[i].seen = true }
+    }
+    public func noticesDismiss(id: String?) async throws {
+        noticeCalls.append(("dismiss", id))
+        noticeList.removeAll { id == nil || $0.id == id }
+    }
+
     // MARK: Sessions
 
+    public func sessionConnections() async throws -> [SessionConnection] {
+        guard scenario == .tabBar else { return [] }
+        return [SessionConnection(from: .init(session: "c1"), to: .init(session: "c2")),
+                SessionConnection(from: .init(session: "c2"), to: .init(session: "c5"))]
+    }
+
+    public func environmentStates() async throws -> [CodeEnvironment] {
+        guard let paired else { return [] }
+        if scenario == .codeLayout {
+            return [CodeEnvironment(name: paired.name, state: "online"), CodeEnvironment(name: "Notebook", state: "online")]
+        }
+        return [CodeEnvironment(name: paired.name, state: connection == .connected ? "online" : "offline")]
+    }
+
+    public func changes(session: String) async throws -> SessionChanges {
+        try await maybeFail()
+        let lines = [SessionChanges.Line(kind: "del", text: "let delay = 2"), SessionChanges.Line(kind: "add", text: "let delay = 4")]
+        return SessionChanges(files: [.init(path: "Sources/Retry.swift", status: "modified", from: nil, added: 1, removed: 1,
+                                             hunks: [.init(header: "@@ -1 +1 @@", lines: lines)], tooLarge: nil, binary: nil)], notice: nil)
+    }
+    public func files(session: String, path: String, offset: Int) async throws -> SessionFilePage {
+        try await maybeFail()
+        if path == "Sources/Retry.swift" {
+            let bytes = Data("let delay = 4".utf8)
+            return SessionFilePage(entries: nil, data: bytes, size: bytes.count, modified: 1, next: nil)
+        }
+        let entry = SessionFilePage.Entry(name: path.isEmpty ? "Sources" : "Retry.swift", folder: path.isEmpty)
+        return SessionFilePage(entries: [entry], data: nil, size: nil, modified: nil, next: nil)
+    }
+    public func organize(session: String, edit: SessionEdit) async throws {
+        try await maybeFail()
+        guard let i = sessionList.firstIndex(where: { $0.id == session }) else { throw SessionEditUnavailable() }
+        switch edit {
+        case .title(let title): sessionList[i].title = title
+        case .pinned(let pinned): sessionList[i].pinned = pinned
+        case .archived(let archived): sessionList[i].archived = archived
+        }
+        emit(.sessionChanged(sessionList[i]))
+    }
     public func sessions() async throws -> [SessionRow] { try await maybeFail(); return sessionList }
+    public func memberActivity(session: String) async throws -> String? {
+        conversations[session]?.reversed().compactMap { $0.memberActivityLine }.first
+    }
+
     public func history(session: String, before: Int64?, limit: Int) async throws -> MessagePage {
         try await maybeFail()
+        historyCalls.append(session)
+        // Reading a conversation's newest page follows it live, as the real client does.
+        if before == nil, followedSeq[session] == nil { followedSeq[session] = seqs[session] ?? 0; followOrder.append(session) }
         return page(session, before: before, limit: limit)
     }
 
@@ -224,12 +791,26 @@ public actor FakeEngineClient: EngineClient {
             let row = sessionList.first { $0.id == session }
             let backend = row?.backend ?? "claude-code"
             let options = SampleData.options(for: backend)
-            let choices = options.models.map { ModelChoice(id: $0.id, name: $0.name, efforts: $0.efforts) }
+            let grouped = scenario == .composerControls && session == "c2"
+            let choices = options.models.map { item in
+                let usual = item.id == "astra-6-3"
+                return ModelChoice(id: item.id, name: grouped && usual ? "Series " + item.name : item.name,
+                                   efforts: item.efforts, variantOf: item.variantOf,
+                                   shortName: grouped && usual ? item.name : nil, usual: grouped ? usual : nil)
+            }
+            let modes = (grouped || (scenario == .codeLayout && session == "c1")) ? ["Work", "Plan"].map {
+                ComposerMode(option: "mode", id: $0, name: $0, selected: $0 == (selectedModes[session] ?? "Work"))
+            } : []
             let current = models[session] ?? row?.model ?? choices.first?.id
             let levels = choices.first { $0.id == current }?.efforts ?? choices.first?.efforts ?? []
             return ComposerOffers(pictures: true, commands: [PluginCommand(id: "tests.run", title: "Run the tests"), PluginCommand(id: "review.diff", title: "Review the diff")],
-                                  efforts: levels, effort: efforts[session] ?? levels.first, models: choices, model: current, files: true, fileLimit: Self.fileLimit, maxFiles: StagingLimits.maxFilesPerMessage, fileKeptDays: 14)
+                                  efforts: levels, effort: efforts[session] ?? levels.first, models: choices, model: current, files: true, fileLimit: Self.fileLimit, maxFiles: StagingLimits.maxFilesPerMessage, fileKeptDays: 14, modes: modes)
         }
+    }
+    private var selectedModes: [String: String] = [:]
+    public func setMode(session: String, option: String, mode: String) async throws {
+        try await maybeFail()
+        selectedModes[session] = mode
     }
     public func setModel(session: String, model: String?, effort: String?) async throws {
         try await maybeFail()
@@ -257,10 +838,18 @@ public actor FakeEngineClient: EngineClient {
         stagedFiles.append(path)
         return StagedFile(path: path, name: name, size: Int64(data.count))
     }
+    /// Bytes a test stages for `replyFile`, keyed `"session#seq#n"`.
+    public var replyFileBytes: [String: Data] = [:]
+    public private(set) var replyFileRequests: [(session: String, seq: Int64, n: Int)] = []
+    public func replyFile(session: String, seq: Int64, n: Int) async throws -> Data {
+        try await maybeFail()
+        replyFileRequests.append((session, seq, n))
+        return replyFileBytes["\(session)#\(seq)#\(n)"] ?? Data("file \(n)".utf8)
+    }
     public private(set) var botsCreated: [(name: String, model: String?)] = []
     public func newBotOptions() async throws -> NewBotOptions {
         try await maybeFail()
-        let models = SampleData.options(for: "moss-code").models.map { ModelChoice(id: $0.id, name: $0.name, efforts: $0.efforts) }
+        let models = SampleData.options(for: "moss-code").models.map(\.choice)
         return NewBotOptions(models: models, defaultModel: models.first?.id)
     }
     /// How many bots this phone has made today; the engine allows 5 a day per device and says so in its own words.
@@ -284,16 +873,89 @@ public actor FakeEngineClient: EngineClient {
         return bot
     }
     public func runCommand(session: String, command: String) async throws { try await maybeFail(); commandsRun.append(command) }
+
+    // MARK: Watching a tab
+
+    /// What a watch of the tab brings (set by a test; the default is a JPEG stream of three pictures).
+    private var tabScript: [TabPiece]?
+    public func setTabScript(_ pieces: [TabPiece]?) { tabScript = pieces }
+    /// The next watches are over a slow relay (stills only).
+    private var relayedWatches = false
+    public func setRelayed(_ on: Bool) { relayedWatches = on }
+    /// The next watches refuse a take-over.
+    private var takeRefused = false
+    public func setTakeRefused(_ on: Bool) { takeRefused = on }
+    /// The watches started, in order: tests read what each was acknowledged with.
+    public private(set) var watches: [FakeTabWatch] = []
+    /// A computer that offers no watching (an older engine): the next `watchableTabs` throws.
+    public private(set) var offersWatching = true
+    public func setOffersWatching(_ on: Bool) { offersWatching = on }
+
+    /// How many times the tabs were listed.
+    public private(set) var watchableCalls = 0
+    public func watchableTabs() async throws -> [ViewableTab] {
+        watchableCalls += 1
+        // Not through `maybeFail`: a screen asks this on its own and must not spend a failure meant for another call.
+        guard offersWatching else { throw Failure("no such door") }
+        if case .unreachable = connection { throw Failure("unreachable") }
+        return scenario == .browserTab ? [SampleData.alphaTab] : []
+    }
+    public func watchTab(id: String) async throws -> TabWatching {
+        try await maybeFail()
+        guard scenario == .browserTab, id == SampleData.alphaTab.id else { throw Failure("no such tab") }
+        let w = FakeTabWatch(pieces: tabScript ?? SampleData.tabPieces, relayed: relayedWatches)
+        w.refusesTake = takeRefused
+        watches.append(w)
+        return w
+    }
+    // MARK: Watching the computer's screen
+
+    /// What a watch of a display brings (set by a test; the default is two still pictures).
+    private var screenScript: [TabPiece]?
+    public func setScreenScript(_ pieces: [TabPiece]?) { screenScript = pieces }
+    /// The next screen watches are over a slow relay (stills only).
+    private var screenRelayed = false
+    public func setScreenRelayed(_ on: Bool) { screenRelayed = on }
+    /// The next screen watches can be watched but not controlled (no control stream).
+    private var screenControl = true
+    public func setScreenControl(_ on: Bool) { screenControl = on }
+    /// A computer whose engine doesn't offer its screen: `computerDisplays` and `watchScreen` throw `ScreenNotOffered`.
+    private var offersScreen = true
+    public func setOffersScreen(_ on: Bool) { offersScreen = on }
+    /// The computer refuses the next watches in these words (empty: with none).
+    private var screenRefusal: String?
+    public func setScreenRefusal(_ words: String?) { screenRefusal = words }
+    /// The screen watches started, in order: tests read what each was sent and acknowledged.
+    public private(set) var screenWatches: [FakeScreenWatch] = []
+
+    public func computerDisplays() async throws -> ComputerDisplays {
+        guard offersScreen else { throw ScreenNotOffered() }
+        try await maybeFail()
+        guard scenario == .screenShare else { return ComputerDisplays(displays: [], reason: "screen control is not on this computer yet") }
+        return ComputerDisplays(displays: FakeScreenSamples.displays)
+    }
+    public func watchScreen(display: UInt32) async throws -> ScreenWatching {
+        guard offersScreen else { throw ScreenNotOffered() }
+        try await maybeFail()
+        if let words = screenRefusal { throw ScreenRefused(words: words) }
+        guard scenario == .screenShare, FakeScreenSamples.displays.contains(where: { $0.id == display }) else { throw Failure("no such display") }
+        let w = FakeScreenWatch(pieces: screenScript ?? FakeScreenSamples.pieces, cursor: FakeScreenSamples.cursorEvents, relayed: screenRelayed, canControl: screenControl)
+        screenWatches.append(w)
+        return w
+    }
+
     /// The switch scenario's second question has taken the first one's place.
     private var switched = false
     private var switchArmed = false
     public func pendingQuestion(session: String) async throws -> AskQuestion? {
+        // The project sample uses c5 for its lead. The tall standalone question belongs to the ordinary c5 sample.
+        if scenario == .projects && session == "c5" { return nil }
         try await maybeFail()
         if scenario == .questionSwitch, session == SampleData.bots[0].mainSession {
             if !switchArmed {
                 switchArmed = true
-                // Long enough for a slow runner to launch, show it and tap an option first (a test waits for the switch).
-                Task { try? await Task.sleep(for: .seconds(15)); await self.switchQuestion(session) }
+                // Long enough for a loaded runner to launch, show it and tap an option first (a test waits for the switch).
+                Task { try? await Task.sleep(for: .seconds(45)); await self.switchQuestion(session) }
             }
             let q = switched ? SampleData.switchedQuestion : SampleData.fourOptionQuestion
             return answeredQuestions.contains(q.callId) ? nil : q
@@ -327,7 +989,7 @@ public actor FakeEngineClient: EngineClient {
         try await maybeFail()
         stopped.append(session)
         statusLines[session] = nil
-        let m = ChatMessage(id: "stop-\(stopped.count)", role: .note, text: "Interrupted", at: clock())
+        let m = ChatMessage(id: "stop-\(stopped.count)", role: .note, text: DeliveryWords.interrupted, at: clock())
         conversations[session, default: []].append(m)
         emit(.message(subject: session, m))
         emit(.statusLine(subject: session, line: nil))
@@ -368,7 +1030,13 @@ public actor FakeEngineClient: EngineClient {
         guard cardList.contains(where: { $0.id == card.id }) else { throw CardAnswerError.answeredElsewhere }
         answered.append((card.id, option.id))
         cardList.removeAll { $0.id == card.id }
+        if let asked = hostCards.removeValue(forKey: card.id), option.kind == .approve { withHost { $0.approved(asked.method, asked.params) } }
         emit(.cardResolved(id: card.id))
+        if scenario == .projects, let id = card.session, let i = sessionList.firstIndex(where: { $0.id == id }) {
+            sessionList[i].needsYou = nil
+            sessionList[i].updatedAt = clock()
+            emit(.sessionChanged(sessionList[i]))
+        }
     }
 
     /// Raises a card as if the computer had just asked.
@@ -379,7 +1047,8 @@ public actor FakeEngineClient: EngineClient {
     }
 
     public func shows(_ card: Card, in app: PhoneApp) async -> Bool {
-        guard otherAppInstalled else { return true }
+        // One a press in Settings raised is neither a bot's nor a session's: both apps show it, as the real client does.
+        guard otherAppInstalled, hostCards[card.id] == nil else { return true }
         return (card.bot != nil) == (app == .moss)
     }
     /// Whether the other phone app is on this phone; when it is not, each app shows every pending card.
@@ -389,7 +1058,7 @@ public actor FakeEngineClient: EngineClient {
 
     public func backends() async throws -> [AgentBackend] {
         try await maybeFail()
-        return SampleData.backends
+        return SampleData.backends.map { AgentBackend(id: $0.id, name: $0.name, canOrchestrate: true) }
     }
     public func startOptions(backend: String) async throws -> BackendOptions {
         try await maybeFail()
@@ -404,8 +1073,10 @@ public actor FakeEngineClient: EngineClient {
         if root.isEmpty || root.contains("..") || root.hasPrefix("home/.moss") || root == ".moss" { throw StartError.folderRefused }
         started.append(request)
         let id = "c\(100 + started.count)"
-        let row = SessionRow(id: id, computer: request.computer, title: "New session", status: .starting, startedAt: clock(), updatedAt: clock(),
-                             backend: request.backend, model: request.model, root: root)
+        let row = SessionRow(id: id, computer: request.computer, title: request.projectName ?? "New session",
+                             status: request.projectName == nil ? .starting : .ready, startedAt: clock(), updatedAt: clock(),
+                             backend: request.backend, model: request.model, root: root,
+                             codingProject: request.projectName.map { CodingProject(id: id, name: $0) })
         sessionList.append(row)
         conversations[id] = []
         recent.last = .init(backend: request.backend, model: request.model, effort: request.effort)
@@ -417,13 +1088,343 @@ public actor FakeEngineClient: EngineClient {
         return id
     }
 
-    // MARK: Link
+    public func finishProject(session: String) async throws {
+        try await maybeFail()
+        guard sessionList.contains(where: { $0.id == session && $0.isProjectLead }) else { throw SessionEditUnavailable() }
+        for i in sessionList.indices where sessionList[i].codingProject?.id == session {
+            sessionList[i].codingProject = nil
+            if sessionList[i].id == session { sessionList[i].status = .stopped }
+            emit(.sessionChanged(sessionList[i]))
+        }
+    }
+
+    // MARK: Tab bar: icons, live sessions, the link dropping and coming back
+
+    /// `setSessionIcon` calls, in order.
+    public private(set) var iconCalls: [(session: String, icon: String?)] = []
+    /// The sessions whose newest page was read (`history`), in order: a conversation read once is not read again.
+    public private(set) var historyCalls: [String] = []
+    /// Each time the link came back: the sessions followed again, each from the last event the phone had seen in it.
+    public private(set) var attachPasses: [[(session: String, since: Int)]] = []
+    public private(set) var networkChangedCount = 0
+    /// What the link says of its tries (`linkReach`), when a test sets it.
+    private var reach: LinkReach?
+    public func setReach(_ r: LinkReach?) { reach = r }
+    public func linkReach() async -> LinkReach {
+        if let reach { return reach }
+        return await connectionState() == .connected ? .up : .cantReach
+    }
+    private var seqs: [String: Int] = [:]
+    private var followedSeq: [String: Int] = [:]
+    private var followOrder: [String] = []
+    private var linkDown = false
+    private var missed: [(session: String, seq: Int, event: EngineEvent)] = []
+
+    /// What the bar asked to keep live (the last list), and the sessions it let go of.
+    public private(set) var kept: [String] = []
+    public private(set) var stoppedFollowing: [String] = []
+    public func keepFollowing(_ sessions: [String]) async { kept = sessions }
+    public func stopFollowing(session: String) async {
+        guard !kept.contains(session) else { return }
+        stoppedFollowing.append(session)
+        followOrder.removeAll { $0 == session }
+        followedSeq[session] = nil
+    }
+
+    /// The calls to `setSessionLevel`, in order; and whether this fake plays an older engine that refuses it from a phone.
+    public private(set) var levelCalls: [(session: String, level: String, confirmed: Bool)] = []
+    public private(set) var olderEngine = false
+    public struct FakeRefusal: Error {}
+    public func setOlderEngine(_ on: Bool) { olderEngine = on }
+    public func setSessionLevel(session: String, level: String, confirmed: Bool) async throws -> LevelChange {
+        try await maybeFail()
+        if olderEngine { throw LevelNotOffered() }
+        if level == "automatic" && !confirmed { throw FakeRefusal() }   // the engine refuses fully automatic without the phone's confirmation
+        levelCalls.append((session, level, confirmed))
+        guard let i = sessionList.firstIndex(where: { $0.id == session }) else { return LevelChange() }
+        // Lowering applies at once; raising, while a turn runs, at the turn's end (the engine's `applies`).
+        let order = PermissionLevel.allCases.map(\.level)
+        let raised = (order.firstIndex(of: level) ?? 0) > (order.firstIndex(of: sessionList[i].level ?? "") ?? 0)
+        sessionList[i].level = level
+        emit(.sessionChanged(sessionList[i]))
+        return LevelChange(appliesWhenTurnEnds: raised && statusLines[session] != nil)
+    }
+
+    public func setSessionIcon(session: String, icon: String?) async throws {
+        try await maybeFail()
+        iconCalls.append((session, icon))
+        guard let i = sessionList.firstIndex(where: { $0.id == session }) else { return }
+        sessionList[i].icon = icon
+        emit(.sessionChanged(sessionList[i]))
+    }
+    /// Another device gave the session an icon: only the event comes.
+    public func setIconElsewhere(session: String, icon: String?) {
+        guard let i = sessionList.firstIndex(where: { $0.id == session }) else { return }
+        sessionList[i].icon = icon
+        emit(.sessionChanged(sessionList[i]))
+    }
+    /// Replaces the sessions (a test's many sessions on several computers); each gets an empty conversation.
+    public func setSessions(_ rows: [SessionRow]) {
+        sessionList = rows
+        for r in rows where conversations[r.id] == nil { conversations[r.id] = [] }
+    }
+    /// A session changed on the computer (it started running, finished): the list and the event.
+    public func changeSession(_ row: SessionRow) {
+        if let i = sessionList.firstIndex(where: { $0.id == row.id }) { sessionList[i] = row } else { sessionList.append(row); conversations[row.id] = conversations[row.id] ?? [] }
+        emit(.sessionChanged(row))
+    }
+    /// A message happens in a session (the agent's reply, say). While the link is down it is kept until the phone is back.
+    public func inject(session: String, text: String, id: String) {
+        let m = ChatMessage(id: id, role: .agent, text: text, at: clock())
+        conversations[session, default: []].append(m)
+        seqs[session, default: 0] += 1
+        let seq = seqs[session] ?? 0
+        if linkDown { missed.append((session, seq, .message(subject: session, m))); return }
+        emit(.message(subject: session, m))
+        if followedSeq[session] != nil { followedSeq[session] = seq }
+    }
+    /// The link goes (the app was put away): events still happen on the computer but are not heard.
+    public func dropLink() {
+        linkDown = true
+        connection = .unreachable(since: clock())
+        emit(.connection(connection))
+    }
+    /// The phone is back and dials again: every followed session is followed again from the last event the phone had
+    /// seen in it, in one pass, and what was missed is replayed in order.
+    public func networkChanged() async {
+        networkChangedCount += 1
+        if !holdsDial { comeBack() }
+    }
+    /// The phone's dial is heard but the computer answers only when the test says so (`comeBack`): the link stays down meanwhile.
+    public private(set) var holdsDial = false
+    public func setHoldsDial(_ v: Bool) { holdsDial = v }
+    /// The computer answers the phone's dial: the link is back.
+    public func comeBack() {
+        guard linkDown else { return }
+        linkDown = false
+        connection = .connected
+        var pass: [(session: String, since: Int)] = []
+        for s in followOrder {
+            let since = followedSeq[s] ?? 0
+            pass.append((s, since))
+            for m in missed where m.session == s && m.seq > since { emit(m.event) }
+            followedSeq[s] = seqs[s] ?? since
+        }
+        attachPasses.append(pass)
+        missed = []
+        emit(.connection(.connected))
+    }
+
+    // MARK: Settings list
+
+    public func setOlderSettings(_ older: Bool) { olderSettings = older }
+    public func setSettingsEnvironments(_ list: [SettingsComputerList]) { settingsEnvironments = list }
+    public func setSettingsChoices(_ list: String, _ choices: [SettingChoice]) { settingsChoicesByList[list] = choices }
+    public func setNextSettingsRefusal(_ words: String?) { nextSettingsRefusal = words }
+    public func secretPending() async throws -> [PrivatePrompt] { privatePrompts }
+    public func setPrivatePrompts(_ prompts: [PrivatePrompt]) {
+        privatePrompts = prompts
+        emit(.secretPromptsChanged)
+    }
+    public func secretSubmit(_ prompt: PrivatePrompt, value: String) async throws -> Bool {
+        guard privatePrompts.contains(prompt), !value.isEmpty, value.utf16.count <= 8192 else { return false }
+        setPrivatePrompts(privatePrompts.filter { $0.id != prompt.id })
+        return true
+    }
+
+    /// Tests: an older MOSS that keeps these pages to its own window.
+    public func setHostPagesOffered(_ offered: Bool) { hostPagesOffered = offered }
+    @discardableResult
+    private func withHost<T>(_ work: (inout FakeHostSettings) throws -> T) rethrows -> T {
+        let key = activeHostID ?? ""
+        var state = hostStates[key] ?? .sample(paired?.name ?? SampleData.computerName, now: clock())
+        defer { hostStates[key] = state }
+        return try work(&state)
+    }
+    public func host<A: Sendable>(_ request: HostRequest<A>) async throws -> A {
+        try await maybeFail()
+        if olderSettings || !hostPagesOffered { throw HostSettingsNotOffered() }
+        hostCalls.append((request.method, request.params))
+        let answer: FakeHostSettings.Answer
+        do { answer = try withHost { try $0.answer(request.method, request.params) } }
+        catch let e as FakeHostSettings.Refused { throw SettingsRefused(words: e.words) }
+        switch answer {
+        case .json(let json): return try request.answer(json, visible: { $0 })
+        case .card(let fields):
+            let id = "card_sett\(hostCalls.count)"
+            hostCards[id] = (request.method, request.params)
+            raise(Card(id: id, kind: "change", computer: paired?.name ?? SampleData.computerName, origin: "user", issuedAt: clock(), expiresAt: clock() + 600_000,
+                       hash: String(repeating: "a", count: 64), fields: fields,
+                       options: [CardOption(id: "approve", kind: .approve, label: "Allow"), CardOption(id: "deny", kind: .deny, label: "Deny")]))
+            return try request.answer(#"{"applied":false,"card":"\#(id)"}"#, visible: { $0 })
+        }
+    }
+    public func saveSecret(name: String, purpose: String, value: String) async throws {
+        guard hostPagesOffered, SavedSecret.named(name), !value.isEmpty else { throw NotSaved() }
+        typedValuesTaken += 1
+        withHost { $0.secrets.removeAll { $0.name == name }; $0.secrets.append((name, purpose, nil)) }
+    }
+    public func saveProviderKey(plugin: String, index: Int, key: String) async throws -> Bool {
+        guard hostPagesOffered, !key.isEmpty else { throw NotSaved() }
+        typedValuesTaken += 1
+        withHost { s in if let i = s.plugins.firstIndex(where: { $0.id == plugin }), s.plugins[i].keys.indices.contains(index) { s.plugins[i].keys[index].stored = true } }
+        return true
+    }
+
+    public func emitSettingsChanged(computer: String, ids: [String]) { emit(.settingsChanged(computer: computer, ids: ids)) }
+
+    public func settingsList(computer: String?) async throws -> [SettingsComputerList] {
+        try await maybeFail()
+        if olderSettings { throw SettingsNotOffered() }
+        if let computer { return settingsEnvironments.filter { $0.computer == computer } }
+        return settingsEnvironments
+    }
+
+    public func settingsChoices(computer: String, list: String) async throws -> [SettingChoice] {
+        try await maybeFail()
+        if olderSettings { throw SettingsNotOffered() }
+        settingsChoicesCalls.append((computer, list))
+        if let refusal = nextSettingsRefusal { nextSettingsRefusal = nil; throw SettingsRefused(words: refusal) }
+        guard let env = settingsEnvironments.first(where: { $0.computer == computer }) else {
+            throw SettingsRefused(words: "\(computer) wasn't found")
+        }
+        guard env.online else { throw SettingsRefused(words: "\(computer) is offline") }
+        return settingsChoicesByList[list] ?? []
+    }
+
+    public func settingsSet(computer: String, id: String, value: SettingValue, confirmed: Bool) async throws -> SettingsEntry {
+        try await maybeFail()
+        if olderSettings { throw SettingsNotOffered() }
+        if let refusal = nextSettingsRefusal { nextSettingsRefusal = nil; throw SettingsRefused(words: refusal) }
+        guard let ci = settingsEnvironments.firstIndex(where: { $0.computer == computer }) else {
+            throw SettingsRefused(words: "\(computer) wasn't found")
+        }
+        guard settingsEnvironments[ci].online else {
+            throw SettingsRefused(words: "\(computer) is offline")
+        }
+        guard let ei = settingsEnvironments[ci].entries.firstIndex(where: { $0.id == id }) else {
+            throw SettingsRefused(words: "There is no setting \(id) on \(computer)")
+        }
+        var entry = settingsEnvironments[ci].entries[ei]
+        switch entry.change {
+        case .no:
+            throw SettingsRefused(words: "\(entry.title) can't be changed from Settings")
+        case .here:
+            throw SettingsRefused(words: entry.hereLine ?? "Do this on \(computer)")
+        case .confirm:
+            let needsConfirm = entry.choices?.first(where: { $0.value == value })?.confirm == true && entry.value != value
+            if needsConfirm && !confirmed {
+                throw SettingsRefused(words: "\(entry.title): Fully automatic needs your confirmation on this device first")
+            }
+        case .yes:
+            break
+        }
+        if case .bot(let botID) = entry.belongs, case .text(let text) = value,
+           let i = botList.firstIndex(where: { $0.id == botID }) {
+            let key = String(id.dropFirst("bot:\(botID).".count))
+            if BotLook.traits.contains(key) {
+                guard entry.choices?.contains(where: { $0.value == value }) == true else { throw SettingsRefused(words: "Unknown choice") }
+                botList[i].face = BotLook.updated(botList[i].face, key: key, value: text)
+            } else if key == "name" {
+                botList[i].name = text
+            }
+            emit(.botChanged(botList[i]))
+        }
+        settingsSetCalls.append((computer, id, value, confirmed))
+        let nowMs = clock()
+        entry.asOf = nowMs
+        if entry.kind == "secret" {
+            entry.set = (value != .null)
+            entry.value = nil
+        } else {
+            entry.value = value
+        }
+        settingsEnvironments[ci].entries[ei] = entry
+        settingsEnvironments[ci].asOf = nowMs
+        emit(.settingsChanged(computer: computer, ids: [id]))
+        return entry
+    }
+
+    // MARK: Link and Hosts
 
     public func connectionState() async -> ConnectionState { connection }
     public func setBotsMadeToday(_ n: Int) { botsMadeToday = n }
-    public func setConnection(_ c: ConnectionState) { connection = c; emit(.connection(c)) }
+    public func setConnection(_ c: ConnectionState) {
+        connection = c
+        saveActiveToRecord()
+        emit(.connection(c))
+    }
+    /// Sets one host's reachability without disturbing the other hosts. Emits `.connection` only if that host is active.
+    public func setHostConnection(id: String, _ state: ConnectionState) {
+        if id == activeHostID {
+            connection = state
+            if case .unreachable(let since) = state { paired?.lastSeen = since }
+            saveActiveToRecord()
+            emit(.connection(state))
+        } else if var rec = hostRecords[id] {
+            rec.connection = state
+            if case .unreachable(let since) = state { rec.paired.lastSeen = since }
+            hostRecords[id] = rec
+        }
+    }
+    /// Adds a second unreachable host for tests without switching away from the active host.
+    public func addUnreachableHost(id: String, name: String, since: Int64? = nil) {
+        saveActiveToRecord()
+        let downSince = since ?? (clock() - 3_600_000)
+        var rec = Self.makeCustomHostRecord(id: id, name: name, at: clock(), connection: .unreachable(since: downSince))
+        rec.paired.lastSeen = downSince
+        if !hostOrder.contains(id) { hostOrder.append(id) }
+        hostRecords[id] = rec
+    }
+
+    public func hosts() async -> [PairedHost] {
+        saveActiveToRecord()
+        return hostOrder.compactMap { id in
+            guard let rec = hostRecords[id] else { return nil }
+            let reachable: Bool = { if case .unreachable = rec.connection { return false } else { return true } }()
+            return PairedHost(id: rec.id, name: rec.paired.name, deviceName: rec.paired.deviceName, lastSeen: rec.paired.lastSeen, isActive: rec.id == activeHostID, reachable: reachable)
+        }
+    }
+
+    public func selectHost(id: String) async throws -> PairedComputer {
+        guard hostRecords[id] != nil else { throw PairingError.unreachable }
+        if activeHostID == id, let paired { return paired }
+        saveActiveToRecord()
+        loadRecord(id)
+        emit(.hostChanged(paired))
+        emit(.connection(connection))
+        return paired!
+    }
+
+    public func removeHost(id: String) async -> PairedComputer? {
+        guard hostRecords[id] != nil else { return paired }
+        saveActiveToRecord()
+        hostOrder.removeAll { $0 == id }
+        hostRecords[id] = nil
+        if activeHostID == id {
+            if let next = hostOrder.first {
+                loadRecord(next)
+                emit(.hostChanged(paired))
+                emit(.connection(connection))
+                return paired
+            } else {
+                clearActiveFields()
+                emit(.hostChanged(nil))
+                return nil
+            }
+        }
+        return paired
+    }
+
     public private(set) var unpairCount = 0
-    public func unpair() async { unpairCount += 1; paired = nil }
+    public func unpair() async {
+        unpairCount += 1
+        if let activeHostID {
+            _ = await removeHost(id: activeHostID)
+        } else {
+            clearActiveFields()
+        }
+    }
 
     // MARK: Events
 
@@ -439,10 +1440,85 @@ public actor FakeEngineClient: EngineClient {
     private func add(_ id: UUID, _ c: AsyncStream<EngineEvent>.Continuation) {
         continuations[id] = c
         // What is true right now, so a subscriber that joins mid-turn still shows it.
-        for (subject, line) in statusLines { c.yield(.statusLine(subject: subject, line: line)) }
+        for (subject, line) in statusLines {
+            c.yield(.statusLine(subject: subject, line: line))
+            if scenario == .toolActivity {
+                let name = subject == "s_alpha" ? "mcp__moss__Browser" : "Read"
+                c.yield(.toolActivity(subject: subject, callId: "current", icon: MossIcon.tool(named: name)))
+            }
+        }
         if case .unreachable = connection { c.yield(.connection(connection)) }
         for id in answeredElsewhereIDs { c.yield(.cardResolved(id: id)) }
     }
     private func drop(_ id: UUID) { continuations[id] = nil }
+}
+
+/// A scripted watch: it brings its pieces in order, then waits (the tab goes on being shown) until stopped.
+public final class FakeTabWatch: TabWatching, @unchecked Sendable {
+    private let lock = NSLock()
+    private var iterator: AsyncStream<TabPiece>.Iterator
+    private let continuation: AsyncStream<TabPiece>.Continuation
+    private var _acked: [Int64] = []
+    private var _stopped = false
+    private var _keyframeRequests = 0
+    private var _held = false
+    private var _inputs: [TabInput] = []
+    private var _takes = 0
+    private var _giveBacks = 0
+    /// The next `take` is refused.
+    public var refusesTake = false
+    /// Whether this scripted watch is over a slow relay.
+    public let relayed: Bool
+
+    public init(pieces: [TabPiece], relayed: Bool = false) {
+        self.relayed = relayed
+        let (stream, c) = AsyncStream<TabPiece>.makeStream()
+        iterator = stream.makeAsyncIterator()
+        continuation = c
+        for p in pieces { c.yield(p) }
+    }
+    /// What was acknowledged, in order.
+    public var acked: [Int64] { lock.withLock { _acked } }
+    public var stopped: Bool { lock.withLock { _stopped } }
+    /// How many times a keyframe was asked for.
+    public var keyframeRequests: Int { lock.withLock { _keyframeRequests } }
+    public func requestKeyframe() { lock.withLock { _keyframeRequests += 1 } }
+
+    private var takeGate: AsyncStream<Void>.Continuation?
+    private var takeWaiting: AsyncStream<Void>?
+    /// The next `take` waits until `releaseTake()` (the computer is slow to answer).
+    public func gateTake() {
+        let (s, c) = AsyncStream<Void>.makeStream()
+        lock.withLock { takeWaiting = s; takeGate = c }
+    }
+    public func releaseTake() { let c = lock.withLock { takeGate }; c?.yield(); c?.finish() }
+
+    public struct TakeRefused: Error, Equatable { public init() {} }
+    public struct NotHeld: Error, Equatable { public init() {} }
+    public var held: Bool { lock.withLock { _held } }
+    public var takes: Int { lock.withLock { _takes } }
+    public var giveBacks: Int { lock.withLock { _giveBacks } }
+    /// The input sent while held, in order.
+    public var inputs: [TabInput] { lock.withLock { _inputs } }
+    public func take() async throws {
+        if let waiting = lock.withLock({ takeWaiting }) { lock.withLock { takeWaiting = nil }; for await _ in waiting { break } }
+        if refusesTake { throw TakeRefused() }
+        lock.withLock { _held = true; _takes += 1 }
+    }
+    public func giveBack() async throws { lock.withLock { if _held { _giveBacks += 1 }; _held = false } }
+    public func sendInput(_ event: TabInput) throws {
+        try lock.withLock { guard _held else { throw NotHeld() }; _inputs.append(event) }
+    }
+
+    public func nextPiece() async -> TabPiece? { await iterator.next() }
+    /// The computer says the page isn't taking the input.
+    public func failInput(_ message: String, code: String = "input_failed") { continuation.yield(.inputFailed(message: message, code: code)) }
+    /// The computer ends the watch (the tab closed, ...): the next piece is the end.
+    public func end(_ reason: TabEndReason) { continuation.yield(.ended(reason: reason, message: nil)) }
+    public func ack(timestamp: Int64) { lock.withLock { _acked.append(timestamp) } }
+    public func stop() {
+        lock.withLock { _stopped = true }
+        continuation.finish()
+    }
 }
 #endif

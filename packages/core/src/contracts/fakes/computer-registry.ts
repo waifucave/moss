@@ -57,7 +57,7 @@ export class FakeComputerRegistry implements ComputerRegistry {
 
   /** A computer was connected (paired, or created as a cloud computer). */
   add(input: FakeComputerInput, isSelf = false): ComputerView {
-    if (!COMPUTER_NAME_RE.test(input.name)) throw new ContractError("invalid", "a computer's name is letters, digits and hyphens");
+    if (!COMPUTER_NAME_RE.test(input.name)) throw new ContractError("invalid", "an environment's name is letters, digits and hyphens");
     if (this.#find(input.name)) throw new ContractError("conflict", `${input.name} is taken`);
     const view: ComputerView = {
       aliases: [], os: "macos", hasDisplay: true, agents: [], level: DEFAULT_LEVEL, state: "online", isMain: false,
@@ -100,7 +100,7 @@ export class FakeComputerRegistry implements ComputerRegistry {
     const c = this.#must(name);
     if (levelAbove(level, c.level)) {
       const why = await this.#checkRaise(c.name, level, proof);
-      if (why !== null) throw new ContractError("refused", `raising a computer's level takes the user's answer: ${why}`);
+      if (why !== null) throw new ContractError("refused", `raising an environment's level takes the user's answer: ${why}`);
     }
     c.level = level;
     this.#listeners.emit({ type: "computer", computer: structuredClone(c) });
@@ -108,7 +108,7 @@ export class FakeComputerRegistry implements ComputerRegistry {
 
   async rename(name: string, newName: string): Promise<void> {
     const c = this.#must(name);
-    if (!COMPUTER_NAME_RE.test(newName)) throw new ContractError("invalid", "a computer's name is letters, digits and hyphens");
+    if (!COMPUTER_NAME_RE.test(newName)) throw new ContractError("invalid", "an environment's name is letters, digits and hyphens");
     const other = this.#find(newName);
     if (other && other !== c) throw new ContractError("conflict", `${newName} is taken`);
     if (newName === c.name) return;
@@ -231,7 +231,7 @@ export class FakeComputerRegistry implements ComputerRegistry {
 
   async #checkRaise(name: string, level: Level, proof: LevelRaiseProof | undefined): Promise<string | null> {
     if (!proof) return "no proof";
-    if (proof.via === "terminal") return null;
+    if (proof.via === "terminal" || proof.via === "confirmed") return null;
     const { method, params } = levelRaiseCall(name, level);
     if (proof.via === "signed") {
       if (!this.#devices) return "no device registry to check a signed answer";
@@ -243,7 +243,7 @@ export class FakeComputerRegistry implements ComputerRegistry {
 
   #must(nameOrAlias: string): ComputerView {
     const c = this.#find(nameOrAlias);
-    if (!c) throw new ContractError("not_found", `no computer ${nameOrAlias}`);
+    if (!c) throw new ContractError("not_found", `no environment ${nameOrAlias}`);
     return c;
   }
 

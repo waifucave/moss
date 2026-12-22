@@ -6,10 +6,11 @@ import { startWorker, type RunningWorker } from "@waifucave/moss-test-harness/wo
 let worker: RunningWorker;
 beforeAll(async () => {
   worker = await startWorker({ dir: join(import.meta.dir, "..") });
-});
+  // A bundle, then workerd started (a fresh one once more when the first is not ready in 15 s): past bun's 5 s default.
+}, 60_000);
 afterAll(async () => {
   await worker?.dispose();
-});
+}, 30_000);
 
 describe("services/hello", () => {
   test("greets with its variable", async () => {

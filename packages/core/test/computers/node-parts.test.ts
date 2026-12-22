@@ -62,7 +62,7 @@ describe("a paste's card on the real broker comes down with the paste", () => {
 
   for (const [why, end] of [
     ["its terminal closed", (w: ReturnType<typeof setup>) => w.terminals.close(w.id, w.owner)],
-    ["the link to the calling computer lost", (w: ReturnType<typeof setup>) => w.terminals.closeDevice("dev_peer")],
+    ["the link to the calling environment lost", (w: ReturnType<typeof setup>) => w.terminals.closeDevice("dev_peer")],
     ["the caller cancelled", (w: ReturnType<typeof setup>) => w.terminals.cancelPastes(w.id, w.owner)],
   ] as const) {
     test(`${why}: the card leaves the broker's pending list and the paste is refused as withdrawn`, async () => {
@@ -96,7 +96,7 @@ describe("a paste's card on the real broker comes down with the paste", () => {
     w.terminals.closeAll();
   });
 
-  test("another computer can't take down a paste's card it didn't raise", async () => {
+  test("another environment can't take down a paste's card it didn't raise", async () => {
     if (!posixPty) return;
     const w = setup();
     const pasted = w.terminals.write(w.id, "one\ntwo\n", { paste: true, owner: w.owner }).catch((e: Error) => e);
@@ -110,16 +110,25 @@ describe("a paste's card on the real broker comes down with the paste", () => {
   });
 });
 
-describe("the safety reviewer for another computer's calls", () => {
+describe("the safety reviewer for another environment's calls", () => {
   test("a Bash call is shown as a command, another tool as an external call, a tree change by its paths and size alone", () => {
     expect(reviewInputFor({ computer: "Studio", method: "tool.run", params: { tool: "Bash", input: { command: "ls -la", cwd: "home/Studio" } }, as: PEER, effect: "execute" }))
-      .toEqual({ class: "bash", command: "ls -la", justification: "Asked of Studio by another of the user's computers (device d_laptop)." });
+      .toEqual({ class: "bash", command: "ls -la", justification: "Asked of Studio by another of the user's environments (device d_laptop)." });
     expect(reviewInputFor({ computer: "Studio", method: "tool.run", params: { tool: "mcp__blender__render", input: { scene: 1 } }, as: PEER })).toMatchObject({ class: "external" });
     const w = reviewInputFor({ computer: "Studio", method: "tree.write", params: { path: "home/Studio/a.md", data: { encoding: "utf8", text: "TOP SECRET CONTENT" } }, as: PEER, effect: "edit" });
-    expect(w).toEqual({ class: "fs", precis: "tree.write path: home/Studio/a.md, 18 characters (Asked of Studio by another of the user's computers (device d_laptop).)" });
+    expect(w).toEqual({ class: "fs", precis: "tree.write path: home/Studio/a.md, 18 characters (Asked of Studio by another of the user's environments (device d_laptop).)" });
     expect(JSON.stringify(w)).not.toContain("TOP SECRET");
     expect(reviewInputFor({ computer: "Studio", method: "tree.move", params: { from: "home/Studio/a", to: "home/Studio/b" }, as: PEER, effect: "move" }))
       .toMatchObject({ class: "fs", precis: expect.stringContaining("from: home/Studio/a, to: home/Studio/b") });
+  });
+
+  test("at ask for risky actions, the reviewer's input for a file's write grant (tree 1.4) names the file", async () => {
+    const seen: ReviewInput[] = [];
+    const reviewer: SafetyReviewer = { review: async (i) => { seen.push(i); return { verdict: "safe", reason: "a deck" }; } };
+    const verdict = await peerReviewer(reviewer)({ computer: "Studio", method: "tree.grant", params: { file: "home/Studio/Decks/big.pptx" }, as: { kind: "peer", device: "d_laptop" }, effect: "edit" });
+    console.log(`the reviewer was shown: ${JSON.stringify(seen)}`);
+    expect(verdict).toBe("safe");
+    expect(seen).toEqual([{ class: "fs", precis: "tree.grant file: home/Studio/Decks/big.pptx (Asked of Studio by another of the user's environments (device d_laptop).)" }]);
   });
 
   test("safe only on a safe verdict; it fails closed with no reviewer, no runnable model, or any failure", async () => {

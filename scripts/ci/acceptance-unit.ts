@@ -13,7 +13,7 @@
 // seen and fixed, not passed on a second try. The run's patience is MOSS_ACCEPT_TIME_SCALE (ci.yml).
 // The verdict goes to the job's summary ($GITHUB_STEP_SUMMARY) and to the log.
 import { spawn } from "node:child_process";
-import { appendFileSync, createWriteStream, existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
+import { appendFileSync, copyFileSync, createWriteStream, existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { MEASURED_ON_MAC_ONLY, MEASURED_ROWS } from "../acceptance/measured";
 import { NOT_ON_LINUX, NOT_ON_LINUX_ROWS, NOT_ON_MAC, NOT_ON_MAC_ROWS, NOT_ON_WINDOWS_MARK } from "../acceptance/not-on-linux";
@@ -21,6 +21,8 @@ import { LIVE_FOLDERS_NOT_SET_UP, MOUNT_STEPS, PACKAGED_COMPUTERS_STEPS, package
 /** The engine's own words when it refuses MOSS's coding agent on Windows (packages/core/src/agents/sandbox/in-process.ts `notAvailableHere`). */
 const NOT_ON_WINDOWS_NOTICE = "isn't available on Windows yet";
 import { expandUnitIds, units, type UnitId } from "../acceptance/shards";
+import { ROWS_JOURNAL, RUN_ROOT_FILE, describeEnd, installExitLine, noteWritten, waitForRun, writeSyncAll, type RunEnd } from "../acceptance/exit-line";
+import { pingSilences, silenceReport } from "../acceptance/ping-silences";
 
 export interface Verdict {
   ok: boolean;
@@ -40,6 +42,40 @@ export interface Verdict {
   liveFoldersNotSetUp?: { n: number; name: string }[];
   /** The rows that were not PASS. */
   failed: { n: number; name: string; detail: string }[];
+  /** A run that ended non-zero (or by a signal) with no rows table: its exit code or signal and the last lines it wrote; present only then. */
+  ending?: string[];
+  /** Each engine's longest main-thread block, from its log's records line (`engineBlocks`); present when the kept logs hold an engine's. */
+  blocks?: string[];
+  /** With `ending`: what else is known of that end: the line for a run that wrote none of its own, each engine log's app.ping lines, and the partial table from the run's rows journal; present only then. */
+  details?: string[];
+}
+
+/** The line for a run that ended with no exit line of its own. */
+export const ENDED_BY_RELAY = (sig: string): string => `run.ts ended on ${sig}, which this job received and relayed to it`;
+export const ENDED_FROM_OUTSIDE = "run.ts wrote no line of its own as it ended: it was ended from outside (TerminateProcess, a kill, or the engine ending a silent app)";
+/** The lines run.ts (exit-line.ts) writes as it ends: a failure it caught, a non-zero exit it noticed, a signal it was sent. */
+const RUN_END_LINE = /^acceptance: (?:FAIL: (?:unhandled rejection|uncaught exception) |ended with code \d+ |SIG[A-Z]+: cleaning up)/m;
+
+/** The step run.ts announced last ("acceptance: step 173 starts: name") and had not recorded yet, else the last it recorded. */
+export function endedInStep(progress: string): string {
+  const starts = [...progress.matchAll(/^acceptance: step (\d+) starts: (.*)$/gm)];
+  const last = starts.at(-1);
+  if (last === undefined) return "before its first step announced itself";
+  const after = progress.slice(last.index! + last[0].length);
+  return new RegExp(`^acceptance: step ${last[1]}: `, "m").test(after) ? `between steps (after step ${last[1]} "${last[2]!.slice(0, 80)}")` : `step ${last[1]} "${last[2]!.slice(0, 80)}"`;
+}
+
+/** The table of a run that wrote none, from its rows journal (one JSON line per row, exit-line.ts ROWS_JOURNAL): the rows it recorded, then the unit's other rows as "not run", and the step it ended in. */
+export function journalTable(journal: string, expected: readonly string[], progress: string): string[] {
+  const got: { n: number; name: string; status: string; detail: string; seconds?: number }[] = [];
+  for (const l of journal.split("\n")) {
+    if (l.trim() === "") continue;
+    try { got.push(JSON.parse(l) as (typeof got)[number]); } catch { /* a line cut by the end */ }
+  }
+  const out = [`the table from the run's rows journal: ${got.length} row(s) recorded, ${expected.filter((n) => !got.some((r) => r.name === n)).length} not run; the run ended in ${endedInStep(progress)}`];
+  for (const r of got) out.push(`| ${r.n} | ${r.name.slice(0, 120)} | ${r.status.padEnd(7)} | ${(r.seconds === undefined ? "-" : `${r.seconds.toFixed(1)} s`).padStart(8)} | - | ${r.detail.slice(0, 200)}`);
+  for (const name of expected) if (!got.some((r) => r.name === name)) out.push(`| - | ${name.slice(0, 120)} | not run |        - | - | the run ended before this row`);
+  return out;
 }
 
 /** One table row of run.ts's output: `| 12 | the step's name | PASS | 3.1 s | main | detail`. */
@@ -52,8 +88,160 @@ export function parseRows(table: string): { n: number; name: string; status: str
   return out;
 }
 
+/** An engine's main thread held this long with no named step (`blocking`, packages/core/src/loop-watch.ts) fails the unit:
+ *  a block that long must say where it was. */
+export const UNNAMED_BLOCK_LIMIT_S = 5;
+/** The longest a named step may hold an engine's main thread: today's worst over the three systems, rounded up (31.9 s,
+ *  "registry: put the plugins", a Linux acceptance run, 2026-12-13; next 6.2 s "model plugins: build the catalog" and 5.8 s
+ *  "bot sandbox: repository look"). A ratchet: lower it as steps leave the main thread, never raise it. The goal is 1 s,
+ *  said in every verdict and not yet a gate. */
+export const NAMED_BLOCK_CEILING_S = 32;
+export const MAIN_THREAD_GOAL_S = 1;
+/** The engine's records line (loop-watch.ts `recordsLine`). */
+const RECORDS = /\[loop\] the longest block (?:so far|in this run): (.*?); the most a block had with no named step: ([\d.]+) s; the longest named step: (none|([\d.]+) s \((.*)\))\s*$/;
+const ENGINE_LOG = /(^|[\\/])daemon[^\\/]*\.log(\.\d+)?$/;
+
+/** Each engine's longest main-thread block, from the last records line in its log (one line per engine), and the problems:
+ *  a block with more than `UNNAMED_BLOCK_LIMIT_S` no named step accounts for, a named step over `NAMED_BLOCK_CEILING_S`. */
+/** The run's words for an engine call that got no answer (client.ts's RpcError, rpc-timeout-diagnosis.ts). */
+const MISSED_ANSWER = /\(no answer within \d+ ms\)|: no answer within \d+ ms|nothing answered \S+ within \d+ ms|setup got no answer to /;
+/** The line for an engine that said no records line at its end in a run that missed an answer: print only, never a gate. The
+ *  engine's log has no times, so "after the miss" is read as "at its end": an engine that stops says its records ("in this
+ *  run"); one ended in the middle of a block says none. A Windows engine is always ended hard, so there the line is a hint. */
+export const UNDER_WAY_AT_END = "a block was under way at the end, unnamed";
+
+/** A stretch the harness's own 100 ms ticker ran late by more than a second: its wall start (ms) and how late it was. */
+export interface HarnessLate { at: number; ms: number }
+export const HARNESS_TICK_MS = 100;
+export const HARNESS_LATE_FILE = "harness-late.txt";
+/** The harness's own ticker: every 100 ms, a tick more than a second late is kept with its wall time. It says whether the
+ *  runner itself stalled while an engine was blocked (a print beside the block, never a gate). */
+export function startHarnessTicker(
+  now: () => number = Date.now,
+  every: (tick: () => void) => () => void = (tick) => { const t = setInterval(tick, HARNESS_TICK_MS); (t as { unref?: () => void }).unref?.(); return () => clearInterval(t); },
+  onLate: (late: HarnessLate) => void = () => {},
+): { stop(): HarnessLate[] } {
+  let last = now();
+  const lates: HarnessLate[] = [];
+  const end = every(() => {
+    const at = now();
+    const late = at - last - HARNESS_TICK_MS;
+    if (late > 1000 && lates.length < 10_000) {
+      const l = { at: last + HARNESS_TICK_MS, ms: late };
+      lates.push(l);
+      try { onLate(l); } catch { /* a print only: a write that fails loses the line, never the run */ }
+    }
+    last = at;
+  });
+  return { stop: () => { end(); return lates; } };
+}
+export const renderHarnessLate = (lates: readonly HarnessLate[]): string => lates.map((l) => `${new Date(l.at).toISOString()} ${Math.round(l.ms)}`).join("\n") + (lates.length > 0 ? "\n" : "");
+export function parseHarnessLate(text: string): HarnessLate[] {
+  const out: HarnessLate[] = [];
+  for (const line of text.split(/\r?\n/)) {
+    const m = /^(\S+Z) (\d+)$/.exec(line.trim());
+    if (m !== null && Number.isFinite(Date.parse(m[1]!))) out.push({ at: Date.parse(m[1]!), ms: Number(m[2]) });
+  }
+  return out;
+}
+/** Parses run.ts's own loop-held lines (`exit-line.ts` `watchLoop`: "this process's own loop was held N s from ISO")
+ *  and stall-watch harness-late lines ("STALL: the harness itself ran N s late (its 1 s timer) ... time ISO") into HarnessLate windows. */
+export function parseProgressLoopHeld(progress: string): HarnessLate[] {
+  const out: HarnessLate[] = [];
+  for (const m of progress.matchAll(/this process's own loop was held ([\d.]+) s from (\d{4}-\d\d-\d\dT[\d:.]+Z)/g)) {
+    const at = Date.parse(m[2]!);
+    const ms = Math.round(Number(m[1]) * 1000);
+    if (Number.isFinite(at) && Number.isFinite(ms) && ms > 0) out.push({ at, ms });
+  }
+  for (const m of progress.matchAll(/STALL: the harness itself ran ([\d.]+) s late \(its 1 s timer\)[^\n]*?time (\d{4}-\d\d-\d\dT[\d:.]+Z)/g)) {
+    const end = Date.parse(m[2]!);
+    const ms = Math.round(Number(m[1]) * 1000);
+    if (Number.isFinite(end) && Number.isFinite(ms) && ms > 0) out.push({ at: end - ms, ms });
+  }
+  return out;
+}
+/** Total harness stall (ms, merged union so duplicates never double-count) overlapping `[from, to]`. */
+function mergedHarnessStallMs(from: number, to: number, lates: readonly HarnessLate[]): number {
+  const overlapping: [number, number][] = [];
+  for (const l of lates) {
+    if (l.at < to && l.at + l.ms > from) overlapping.push([l.at, l.at + l.ms]);
+  }
+  if (overlapping.length === 0) return 0;
+  overlapping.sort((a, b) => a[0] - b[0]);
+  let totalMs = 0;
+  let [curStart, curEnd] = overlapping[0]!;
+  for (let i = 1; i < overlapping.length; i++) {
+    const [s, e] = overlapping[i]!;
+    if (s <= curEnd) {
+      if (e > curEnd) curEnd = e;
+    } else {
+      totalMs += curEnd - curStart;
+      curStart = s;
+      curEnd = e;
+    }
+  }
+  totalMs += curEnd - curStart;
+  return totalMs;
+}
+/** An engine's block line (loop-watch.ts): its length and its wall start. */
+const BLOCK_LINE = /\[loop\] the event loop was blocked ([\d.]+) s from (\d{4}-\d\d-\d\dT[\d:.]+Z)/g;
+/** The engine blocks the runner was also late in: "the runner stalled too (the harness was late N s)", at most 20. */
+export function runnerStalls(logs: readonly { file: string; text: string }[], lates: readonly HarnessLate[]): string[] {
+  const out: string[] = [];
+  if (lates.length === 0) return out;
+  for (const f of logs) {
+    if (!ENGINE_LOG.test(f.file)) continue;
+    for (const m of f.text.matchAll(BLOCK_LINE)) {
+      const from = Date.parse(m[2]!);
+      const to = from + Number(m[1]) * 1000;
+      const late = mergedHarnessStallMs(from, to, lates);
+      if (late > 1000 && out.length < 20) out.push(`${f.file}: a block of ${m[1]} s from ${m[2]}: the runner stalled too (the harness was late ${(late / 1000).toFixed(1)} s)`);
+    }
+  }
+  return out;
+}
+
+/** The line an engine whose sync-call clock was installed after its modules loaded says (packages/core/src/sync-clock.ts). */
+export const SYNC_CLOCK_LATE = "[loop] sync clock: installed after the program loaded (late)";
+/** Each engine whose sync-call clock came late: it times no function imported by name, so a block's sync call could go
+ *  unnamed. A compiled core's preload and the acceptance engine (scripts/acceptance/daemon.ts) install it first. */
+export function lateSyncClocks(logs: readonly { file: string; text: string }[]): string[] {
+  return logs.filter((f) => ENGINE_LOG.test(f.file) && f.text.includes(SYNC_CLOCK_LATE))
+    .map((f) => `${f.file}: the engine's sync-call clock was installed after its modules loaded ("(late)"), so a function they imported by name is not timed; a compiled core installs it by its preload, the source engine first thing in scripts/acceptance/daemon.ts`);
+}
+
+export function engineBlocks(logs: readonly { file: string; text: string }[], missedAnswer = false): { lines: string[]; problems: string[] } {
+  const lines: string[] = [];
+  const problems: string[] = [];
+  let worst: { s: number; file: string; what: string } | undefined;
+  for (const f of logs) {
+    if (!ENGINE_LOG.test(f.file)) continue;
+    let last: RegExpExecArray | undefined;
+    let lastText = "";
+    let unnamed = 0;
+    let named: { s: number; name: string } | undefined;
+    for (const l of f.text.split(/\r?\n/)) {
+      const m = RECORDS.exec(l);
+      if (m === null) continue;
+      last = m;
+      lastText = l;
+      unnamed = Math.max(unnamed, Number(m[2]));
+      if (m[4] !== undefined && (named === undefined || Number(m[4]) > named.s)) named = { s: Number(m[4]), name: m[5]! };
+    }
+    const atEnd = missedAnswer && !lastText.includes("the longest block in this run:") ? `; ${UNDER_WAY_AT_END} (the run missed an answer, and the engine said no records line at its end)` : "";
+    if (last === undefined) { lines.push(`${f.file}: no records line (an engine that predates it, or one ended before it said one)${atEnd}`); continue; }
+    lines.push(`${f.file}: the longest block ${last[1]}; the most a block had with no named step ${unnamed.toFixed(1)} s; the longest named step ${named === undefined ? "none" : `${named.s.toFixed(1)} s (${named.name})`}${atEnd}`);
+    const s = Number(/^([\d.]+) s/.exec(last[1]!)?.[1] ?? 0);
+    if (worst === undefined || s > worst.s) worst = { s, file: f.file, what: last[1]! };
+    if (unnamed > UNNAMED_BLOCK_LIMIT_S) problems.push(`${f.file}: the engine's main thread was held ${unnamed.toFixed(1)} s with no named step (more than ${UNNAMED_BLOCK_LIMIT_S} s); its records: the longest block ${last[1]!.slice(0, 200)}`);
+    if (named !== undefined && named.s > NAMED_BLOCK_CEILING_S) problems.push(`${f.file}: the named step "${named.name.slice(0, 120)}" held the engine's main thread ${named.s.toFixed(1)} s, over the ceiling of ${NAMED_BLOCK_CEILING_S} s (scripts/ci/acceptance-unit.ts NAMED_BLOCK_CEILING_S, which only goes down)`);
+  }
+  if (worst !== undefined) lines.unshift(`the longest main-thread block of the run's engines: ${worst.what.slice(0, 200)} (${worst.file}); the goal is ${MAIN_THREAD_GOAL_S} s`);
+  return { lines, problems };
+}
+
 /** The verdict over a finished run: its exit code, its table (stdout), its progress (stderr) and the kept logs' text. */
-export function judge(input: { exit: number; table: string; progress: string; logs: readonly { file: string; text: string }[]; expected?: readonly string[] }): Verdict {
+export function judge(input: { exit: number; table: string; progress: string; logs: readonly { file: string; text: string }[]; expected?: readonly string[]; end?: RunEnd; journal?: string; relayed?: string; harnessLate?: readonly HarnessLate[] }): Verdict {
   const problems: string[] = [];
   const rows = parseRows(input.table);
   // A row the unit owns (shards.ts) and the table lacks was dropped, not passed.
@@ -106,11 +294,31 @@ export function judge(input: { exit: number; table: string; progress: string; lo
     const line = shown(f.text);
     if (line !== undefined) problems.push(`a window was shown while headless (${f.file}): ${line.slice(0, 200)}`);
   }
+  const blocks = engineBlocks(input.logs, MISSED_ANSWER.test(input.progress) || MISSED_ANSWER.test(input.table));
+  problems.push(...blocks.problems);
+  problems.push(...lateSyncClocks(input.logs));
+  // A runner stall explains a block; it never turns a red green (a print only).
+  const allHarnessLate = [...(input.harnessLate ?? []), ...parseProgressLoopHeld(input.progress)];
+  blocks.lines.push(...runnerStalls(input.logs, allHarnessLate));
   // run.ts exits 1 for a row it could not pass: with every such row listed as not on Windows, that exit is already said.
   const exitProblem = `run.ts exited ${input.exit}`;
   const unexplainedRows = problems.filter((p) => p !== exitProblem).length > 0 || failed.length > 0;
   if (notWin.length > 0 && !unexplainedRows) problems.splice(problems.indexOf(exitProblem) >= 0 ? problems.indexOf(exitProblem) : problems.length, 1);
-  return { ok: problems.length === 0, problems, rows: rows.length, passed: rows.filter((r) => r.status === "PASS").length - macOnly.length - notLinux.length - notMac.length - markedWin - notSetUp.length, macOnly, ...(notMac.length > 0 ? { notOnMac: notMac } : {}), ...(notSetUp.length > 0 ? { liveFoldersNotSetUp: notSetUp } : {}), ...(notLinux.length > 0 ? { notOnLinux: notLinux } : {}), ...(notWin.length > 0 ? { notOnWindows: notWin } : {}), failed };
+  // A run that ended without a rows table says how it ended and what it wrote last: "FAIL (0/0 rows)" alone names no cause.
+  const ending = rows.length === 0 && input.end !== undefined && (input.end.signal !== null || input.end.code !== 0) ? describeEnd(input.end) : [];
+  const details: string[] = [];
+  if (ending.length > 0) {
+    // Code 2 is run.ts's own: its early exits (a bad argument, a missing build) print a line and exit 2 before the exit line is installed.
+    if (input.relayed !== undefined) details.push(ENDED_BY_RELAY(input.relayed));
+    else if (input.end?.code !== 2 && !RUN_END_LINE.test(input.progress)) details.push(ENDED_FROM_OUTSIDE);
+    // Each engine's app.ping lines: "didn't answer app.ping" is the engine ending the app (the harness is the app of its pair).
+    for (const f of input.logs) {
+      const s = pingSilences(f.text);
+      if (s.silent.length + s.ended.length > 0 || /(^|[\\/])daemon[^\\/]*\.log/.test(f.file)) details.push(...silenceReport(f.file, f.text));
+    }
+    if (input.journal !== undefined && (input.journal.trim() !== "" || (input.expected ?? []).length > 0)) details.push(...journalTable(input.journal, input.expected ?? [], input.progress));
+  }
+  return { ok: problems.length === 0, problems, rows: rows.length, passed: rows.filter((r) => r.status === "PASS").length - macOnly.length - notLinux.length - notMac.length - markedWin - notSetUp.length, macOnly, ...(notMac.length > 0 ? { notOnMac: notMac } : {}), ...(notSetUp.length > 0 ? { liveFoldersNotSetUp: notSetUp } : {}), ...(notLinux.length > 0 ? { notOnLinux: notLinux } : {}), ...(notWin.length > 0 ? { notOnWindows: notWin } : {}), failed, ...(blocks.lines.length > 0 ? { blocks: blocks.lines } : {}), ...(ending.length > 0 ? { ending, details } : {}) };
 }
 
 /** The text of every `*.log` file under `dir` (kept logs: the daemons', the app's), at most 20 MiB each. */
@@ -133,11 +341,14 @@ function report(unit: string, v: Verdict, table: string, label = ""): string {
   return [
     `### acceptance: ${unit}${label} — ${v.ok ? "PASS" : "FAIL"} (${v.passed}/${v.rows} rows${v.macOnly.length > 0 ? `, ${v.macOnly.length} left to the Mac` : ""}${(v.notOnLinux ?? []).length > 0 ? `, ${v.notOnLinux!.length} not on Linux` : ""}${(v.notOnMac ?? []).length > 0 ? `, ${v.notOnMac!.length} not on macOS` : ""}${(v.notOnWindows ?? []).length > 0 ? `, ${v.notOnWindows!.length} not on Windows` : ""})`,
     ...(v.problems.length > 0 ? ["", ...v.problems.map((p) => `- ${p}`)] : []),
+    ...((v.ending ?? []).length > 0 ? ["", ...v.ending!.map((l, i) => (i === 0 ? `- ${l}` : l))] : []),
+    ...((v.details ?? []).length > 0 ? ["", ...v.details!.map((l) => (/^[|\s]/.test(l) ? l : `- ${l}`))] : []),
     ...(v.macOnly.length > 0 ? ["", ...v.macOnly.map((m) => `- measured on the Mac only: row ${m.n} "${m.name.slice(0, 100)}": ${m.reason}`)] : []),
     ...((v.notOnLinux ?? []).length > 0 ? ["", ...v.notOnLinux!.map((m) => `- not on Linux: row ${m.n} "${m.name.slice(0, 100)}": ${m.reason}`)] : []),
     ...((v.notOnMac ?? []).length > 0 ? ["", ...v.notOnMac!.map((m) => `- not on macOS: row ${m.n} "${m.name.slice(0, 100)}": ${m.reason}`)] : []),
     ...((v.notOnWindows ?? []).length > 0 ? ["", ...v.notOnWindows!.map((m) => `- not on Windows: row ${m.n} "${m.name.slice(0, 100)}": ${m.reason.slice(0, 200)}`)] : []),
     ...((v.liveFoldersNotSetUp ?? []).length > 0 ? ["", ...v.liveFoldersNotSetUp!.map((m) => `- live folders not set up in this job: row ${m.n} "${m.name.slice(0, 100)}"`)] : []),
+    ...((v.blocks ?? []).length > 0 ? ["", ...v.blocks!.map((l) => `- main thread: ${l}`)] : []),
     ...(tail !== "" ? ["", "```", tail, "```"] : []),
     "",
   ].join("\n");
@@ -168,12 +379,45 @@ export function pressTimings(logs: readonly { file: string; text: string }[], pr
   return `sealed presses: ${dist}; none in time ${none}; covered ${covered}; "press again" words ${again}; MOSS presses landed first try ${first}; presses landed on a retry ${retries}`;
 }
 
+/** Copies the files under `from` that `to` lacks. */
+function copyMissing(from: string, to: string): number {
+  let n = 0;
+  if (!existsSync(from)) return 0;
+  mkdirSync(to, { recursive: true });
+  for (const e of readdirSync(from, { withFileTypes: true })) {
+    const src = join(from, e.name);
+    const dst = join(to, e.name);
+    if (e.isDirectory()) n += copyMissing(src, dst);
+    else if (!existsSync(dst)) { try { copyFileSync(src, dst); n++; } catch { /* in use, or best effort */ } }
+  }
+  return n;
+}
+
+/** A run that ended with no table never copied its logs: they are still in its run folder (named in RUN_ROOT_FILE), and are copied to the kept logs from there. */
+function keepRunFolderLogs(logsOut: string): number {
+  try {
+    const file = join(logsOut, RUN_ROOT_FILE);
+    if (!existsSync(file)) return 0;
+    const root = readFileSync(file, "utf8").trim();
+    if (root === "") return 0;
+    return copyMissing(join(root, "logs"), logsOut) + copyMissing(join(root, "user", ".moss", "logs"), logsOut);
+  } catch { return 0; /* a folder a live engine still holds: the verdict never depends on the copy */ }
+}
+/** The signal this owner relayed to run.ts, if any. */
+let relayedSignal: string | undefined;
+
 /** One attempt's files judged: its verdict and its report. */
-function judgeAttempt(unit: string, out: string, exit: number, expected: readonly string[] | undefined, label: string): { v: Verdict; text: string } {
+function judgeAttempt(unit: string, out: string, exit: number, expected: readonly string[] | undefined, label: string, end?: RunEnd): { v: Verdict; text: string } {
   const table = existsSync(join(out, "table.txt")) ? readFileSync(join(out, "table.txt"), "utf8") : "";
   const progress = existsSync(join(out, "progress.txt")) ? readFileSync(join(out, "progress.txt"), "utf8") : "";
+  if (table === "" && end !== undefined && (end.signal !== null || end.code !== 0)) {
+    const copied = keepRunFolderLogs(join(out, "logs"));
+    if (copied > 0) console.log(`acceptance-unit: ${unit}${label}: run.ts did not keep its logs; ${copied} file(s) copied from its run folder`);
+  }
   const logs = keptLogs(join(out, "logs"));
-  const v = judge({ exit, table, progress, logs, ...(expected !== undefined ? { expected } : {}) });
+  const journal = existsSync(join(out, "logs", ROWS_JOURNAL)) ? readFileSync(join(out, "logs", ROWS_JOURNAL), "utf8") : "";
+  const harnessLate = existsSync(join(out, HARNESS_LATE_FILE)) ? parseHarnessLate(readFileSync(join(out, HARNESS_LATE_FILE), "utf8")) : [];
+  const v = judge({ exit, table, progress, logs, harnessLate, ...(expected !== undefined ? { expected } : {}), ...(end !== undefined ? { end, journal, ...(relayedSignal !== undefined ? { relayed: relayedSignal } : {}) } : {}) });
   if (unit !== "(judged)") console.log(`acceptance-unit: ${unit}${label}: ${pressTimings(logs, progress)}`);
   const text = report(unit, v, table, label);
   writeFileSync(join(out, "verdict.md"), text);
@@ -181,14 +425,19 @@ function judgeAttempt(unit: string, out: string, exit: number, expected: readonl
 }
 
 function finish(text: string, ok: boolean, out: string): never {
-  console.log(`\n${text}`);
   writeFileSync(join(out, "verdict.md"), text);
   if (process.env.GITHUB_STEP_SUMMARY) appendFileSync(process.env.GITHUB_STEP_SUMMARY, text);
-  process.exit(ok ? 0 : 1);
+  // The verdict leaves before the process ends: a pipe still draining at process.exit dropped the last lines of a run's output on Windows.
+  noteWritten();
+  writeSyncAll(1, `\n${text}\n`);
+  process.exit(ok ? Number(process.exitCode ?? 0) : 1);
 }
 
+/** The number the run counts as its exit: its code, or 128 for a signal (1 when it said neither). */
+const exitOf = (end: RunEnd): number => end.code ?? (end.signal === null ? 1 : 128);
+
 /** run.ts for one unit into `out`: its table, its progress, its kept logs and renders; the exit code. */
-async function runUnit(unit: string, out: string): Promise<number> {
+async function runUnit(unit: string, out: string): Promise<RunEnd> {
   mkdirSync(join(out, "logs"), { recursive: true });
   mkdirSync(join(out, "renders"), { recursive: true });
   const repo = resolve(import.meta.dir, "..", "..");
@@ -200,15 +449,16 @@ async function runUnit(unit: string, out: string): Promise<number> {
     stdio: ["ignore", "pipe", "pipe"],
   });
   // The table and the progress go to the job's log as they come, and to their own files for the verdict and the artifact.
-  child.stdout!.on("data", (b: Buffer) => { table.write(b); process.stdout.write(b); });
-  child.stderr!.on("data", (b: Buffer) => { progress.write(b); process.stderr.write(b); });
   const relay = (sig: NodeJS.Signals) => child.kill(sig);
-  for (const sig of ["SIGINT", "SIGTERM"] as const) process.on(sig, () => relay(sig));
+  for (const sig of ["SIGINT", "SIGTERM"] as const) process.on(sig, () => { relayedSignal = sig; writeSyncAll(2, `acceptance-unit: ${sig} received at ${new Date().toISOString()}; relaying it to run.ts (pid ${child.pid})\n`); relay(sig); });
   // `close`, not `exit`: it comes after the child's stdout and stderr are drained, so the table and the progress are whole when their files end (on Windows `exit` came first and the last rows of a long table were lost).
-  const exit = await new Promise<number>((done) => child.on("close", (c, s) => done(c ?? (s === null ? 1 : 128))));
+  const end = await waitForRun(child, {
+    onStdout: (b) => { table.write(b); process.stdout.write(b); },
+    onStderr: (b) => { progress.write(b); process.stderr.write(b); },
+  });
   await Promise.all([new Promise((r) => table.end(r)), new Promise((r) => progress.end(r))]);
-  writeFileSync(join(out, "exit.txt"), `${exit}\n`);
-  return exit;
+  writeFileSync(join(out, "exit.txt"), `${exitOf(end)}\n`);
+  return end;
 }
 
 if (import.meta.main) {
@@ -229,7 +479,12 @@ if (import.meta.main) {
   const expected = packaged !== undefined ? [...PACKAGED_COMPUTERS_STEPS] : known.filter((u) => parts.includes(u.id)).flatMap((u) => u.rows);
   const out = resolve(outArg);
   mkdirSync(out, { recursive: true });
-  const exit = await runUnit(unit, out);
-  const { v, text } = judgeAttempt(unit, out, exit, expected, packaged !== undefined ? " (packaged)" : "");
+  installExitLine({ prefix: "acceptance-unit", fatalCode: 1 });
+  // Each late stretch is written as it is seen, so a unit ended from outside still leaves them for `--judge`.
+  writeFileSync(join(out, HARNESS_LATE_FILE), "");
+  const ticker = startHarnessTicker(undefined, undefined, (l) => appendFileSync(join(out, HARNESS_LATE_FILE), renderHarnessLate([l])));
+  const end = await runUnit(unit, out);
+  ticker.stop();
+  const { v, text } = judgeAttempt(unit, out, exitOf(end), expected, packaged !== undefined ? " (packaged)" : "", end);
   finish(text, v.ok, out);
 }

@@ -30,7 +30,7 @@ test("the Archived bots card waits for the settings read, so nothing above it ar
       return (...a: unknown[]) => { calls.push(k); return typeof f === "function" ? (f as (...x: unknown[]) => unknown)(...a) : Promise.resolve({ waiting: true }); };
     },
   });
-  const r = render(h(SettingsPage, { bots: [] }));
+  const r = render(h(SettingsPage, { bots: [], section: "archived" }));
   await settle();
   // The archive's own read has answered; the keys haven't: the card isn't drawn yet.
   expect(r.container.querySelector("[data-archived-bot=nova]")).toBeNull();
@@ -39,11 +39,10 @@ test("the Archived bots card waits for the settings read, so nothing above it ar
   const rows = Array.from({ length: 300 }, (_, i) => ({ pluginId: `p${i}`, name: `Provider ${i}`, index: 0, method: "api-key" as const, state: "signed-out" }));
   await act(async () => { release({ account: { signedIn: false }, signIns: rows, computers: [], devices: [] }); });
   await settle();
-  // Now it is, below the keys list.
+  // Now it is, on its own tab (no wall of keys above it: those are on Keys and sign-ins, behind Add a provider).
   const item = r.container.querySelector("[data-archived-bot=nova]");
   expect(item).not.toBeNull();
-  const keys = r.container.querySelector(".ma2-keys");
-  expect(keys !== null && (keys.compareDocumentPosition(item!) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0).toBe(true);
+  expect(r.container.querySelectorAll("[data-key-row]").length).toBe(0);
   expect(r.container.querySelector("[data-loading]")).toBeNull();
   r.unmount();
 });

@@ -90,6 +90,25 @@ describe("shell.* from a plugin's frame", () => {
     expect(() => call("toggleSidebar", {}, none).run()).toThrow(/shows its tab/);
   });
 
+  test("a plugin's own added panel opens, closes and toggles from its own frame with no bot tab, on the person's press; a stock panel or another plugin's does not", () => {
+    const none = { id: "office", window: win(state({ bot: undefined, tab: { kind: "agent", id: "code-1" } })) };
+    // Its own panel, by its bare key, with the person's press: passes, and spends the press.
+    const open = call("openPanel", { view: "sheets" }, none);
+    expect(open.run()).toEqual({ kind: "act", act: { kind: "panel", view: "office#sheets", to: "open" } });
+    expect(open.spent()).toBe(1);
+    expect(call("closePanel", { view: "sheets" }, none).run()).toEqual({ kind: "act", act: { kind: "panel", view: "office#sheets", to: "closed" } });
+    expect(call("togglePanel", { view: "sheets" }, none).run()).toEqual({ kind: "act", act: { kind: "panel", view: "office#sheets" } });
+    expect(call("openPanel", { view: "sheets" }, { ...none, window: undefined }).run()).toEqual({ kind: "act", act: { kind: "panel", view: "office#sheets", to: "open" } });
+    // Without the person's press it is refused.
+    expect(() => call("openPanel", { view: "sheets" }, { ...none, gesture: false }).run()).toThrow(/key press or click/);
+    // Another plugin's panel (a full id) and a stock panel still need the plugin's own bot's tab.
+    expect(() => call("openPanel", { view: "other#sheets" }, none).run()).toThrow(/shows its tab/);
+    expect(() => call("openPanel", { view: "browser" }, none).run()).toThrow(/shows its tab/);
+    expect(() => call("togglePanel", { view: "files" }, none).run()).toThrow(/shows its tab/);
+    // The capability is still needed.
+    expect(() => call("openPanel", { view: "sheets" }, { ...none, caps: ["shell.read"] }).run()).toThrow(/capability/);
+  });
+
   test("the arguments are checked: unknown methods, panel names, places", () => {
     expect(() => call("window.close").run()).toThrow(/not a shell call/);
     expect(() => call(undefined).run()).toThrow(/not a shell call/);
@@ -153,5 +172,14 @@ describe("the handles a shown bot's own frames offer (shell.provide)", () => {
     alive.delete("alpha:7:2");
     expect(providedNow(provides, on("alpha"), (k) => alive.has(k))).toEqual({ sidebar: true, drag: false });
     expect([...provides.keys()]).toEqual(["alpha:7:1", "luna:9:1"]);
+  });
+});
+
+describe("the report's tab counts (what the close chord asks)", () => {
+  const base = { state: { tab: { kind: "agent" }, sidebar: { collapsed: false, side: "code" }, panels: { open: [], available: [] }, safeArea: { left: 0, top: 0 } }, apps: [] };
+  test("the counts pass as whole numbers; a bad one is 0; a report with none says none", () => {
+    expect(cleanReport({ ...base, tabs: { panel: 2, sessions: 3 } })?.tabs).toEqual({ panel: 2, sessions: 3 });
+    expect(cleanReport({ ...base, tabs: { panel: -1, sessions: "3" } })?.tabs).toEqual({ panel: 0, sessions: 0 });
+    expect(cleanReport(base)?.tabs).toBeUndefined();
   });
 });

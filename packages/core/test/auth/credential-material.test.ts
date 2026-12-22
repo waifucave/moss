@@ -271,7 +271,29 @@ describe("child-parser contract (clover-sdk coerceMaterial)", () => {
     // v0.0.106 -- packages/runtime/src/provider/keychain-store.ts` EMPTY; the mirror stands.
     // 0.0.106 → 0.0.107 (Linux: folders made for protection kept at a command's end; writeRootsReadOnly; shallowest-first binds): the
     // keychain store file is unchanged in that release; the mirror stands.
-    expect(pkg.version).toBe("0.0.107");
+    // 0.0.107 → 0.0.108 (faster modes as catalog rows): `git diff v0.0.107 v0.0.108 --
+    // packages/runtime/src/provider/keychain-store.ts` EMPTY; the mirror stands.
+    // 0.0.108 → 0.0.110 (Responses WebSocket, Anthropic threads, fewer fsyncs, hook_batch): the keychain store file is unchanged in
+    // those releases (checked 2026-12-10: `git diff v0.0.108 v0.0.110 -- packages/runtime/src/provider/keychain-store.ts` EMPTY); the mirror stands.
+    // 0.0.110 → 0.0.113 (sandbox profile as a file, too-many-mounts, Query.runCommand, keyed sockets, the holder's exit code): the keychain store file is unchanged
+    // (checked 2026-12-11: `git diff v0.0.110 v0.0.113 -- packages/runtime/src/provider/keychain-store.ts` EMPTY); the mirror stands.
+    // 0.0.113 → 0.0.114 (lease identity, Seatbelt prune): checked 2026-12-12 with `git diff v0.0.113 v0.0.114 --
+    // packages/runtime/src/provider/keychain-store.ts`; the mirror stands.
+    // 0.0.114 → 0.0.115 (a failing Bash is a tool error, interrupts drop the request, a compact read profile): checked 2026-12-13 with `git diff v0.0.114 v0.0.115 --
+    // packages/runtime/src/provider/keychain-store.ts` EMPTY; the mirror stands.
+    // 0.0.115 → 0.0.116 (the call's live working folder reaches the host): checked 2026-12-13 with `git diff v0.0.115 v0.0.116 --
+    // packages/runtime/src/provider/keychain-store.ts` EMPTY; the mirror stands.
+    // 0.0.116 → 0.0.117 (exec, apply_patch, workdir, write_stdin, a stdin pipe: all opt-in): checked 2026-12-15 with `git diff v0.0.116 v0.0.117 --
+    // packages/runtime/src/provider/keychain-store.ts` EMPTY; the mirror stands.
+    // 0.0.117 → 0.0.119 (the shell-task kit, exec's top level when offered, path keys without starting git): checked 2026-12-18 with `git diff v0.0.117 v0.0.119 --
+    // packages/runtime/src/provider/keychain-store.ts` EMPTY; the mirror stands.
+    // 0.0.119 → 0.0.120 (a host server's per-call `concurrentCalls` answer): checked 2026-12-19 with `git diff v0.0.119 v0.0.120 --
+    // packages/runtime/src/provider/keychain-store.ts` EMPTY; the mirror stands.
+    // 0.0.120 → 0.0.121 (the web package's media entry): checked 2026-12-19 with `git diff v0.0.120 v0.0.121 --
+    // packages/runtime/src/provider/keychain-store.ts` EMPTY; the mirror stands.
+    // 0.0.122 → 0.0.123 (X pictures and WeChat Channels posts): checked 2026-12-20 with
+    // `git diff v0.0.122 v0.0.123 -- packages/runtime/src/provider/keychain-store.ts` EMPTY; the mirror stands.
+    expect(pkg.version).toBe("0.0.123");
   });
 
 

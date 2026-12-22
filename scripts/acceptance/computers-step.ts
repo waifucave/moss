@@ -1,12 +1,12 @@
 // The `computers` unit (lane XC, across computers): two engines, Alpha and Beta, each its own acceptance daemon on its own
 // throwaway home, each with its own link sidecar (the built `moss-link`) on loopback with no relay and no lookup (the
 // acceptance daemon's MOSS_ACCEPTANCE_LINK_BIN switch). They pair as a person does in the apps: Alpha's app begins
-// (`device.pair.begin`), Beta's joins with its QR, the engine raises its own add card on each side with the four words,
-// and each is answered as the app's sealed frame answers it; each daemon's terminal (the CLI role) only listens, and
+// (`device.pair.begin`), Beta's joins with its QR, Alpha raises its add card with the four words,
+// and it is answered as the app's sealed frame answers it; each daemon's terminal (the CLI role) only listens, and
 // both must show the same words. Then a bot on Alpha works on Beta's files in real turns on the fake provider.
 // Each row's check reads the disks and what the model was given; nothing here starts or reaches anything outside the run.
 
-export const COMPUTERS_PAIR_STEP = "computers: two engines, each with its own link sidecar on loopback (no relay, no lookup), pair as a person does in the apps (the QR, the engine's add card on each side with the four words, each answered)";
+export const COMPUTERS_PAIR_STEP = "computers: two engines, each with its own link sidecar on loopback (no relay, no lookup), pair as a person does in the apps (the QR, Alpha's add card with the four words, no card on Beta)";
 export const COMPUTERS_READ_STEP = "computers: a bot on Alpha reads a file on Beta (home/Beta/…): the text only Beta's disk holds";
 export const COMPUTERS_WRITE_STEP = "computers: a bot on Alpha writes a file on Beta: it lands on Beta's disk, nothing in the bot's own folder";
 export const COMPUTERS_BASH_STEP = "computers: a bot on Alpha runs a command in a folder on Beta: its output names Beta's real folder and reads Beta's file";
@@ -19,7 +19,7 @@ export const COMPUTERS_LOST_STEP = "computers: MOSS on Alpha loses its key (its 
 export const COMPUTERS_REINSTALL_STEP = "computers: MOSS on Alpha gets a new key with no hand-over (its key table gone): Beta refuses it, asks in Beta's app with the key's four words, and after the yes there a write is answered with it";
 export const COMPUTERS_MOVE_STEP = "computers: mv of a small folder from Alpha to Beta: on Beta with its files, gone from Alpha";
 export const COMPUTERS_FOLDER_STEP = "computers: at the default levels a command from Alpha that writes its folder on Beta raises one card on Alpha naming Beta; after the yes the file is on Beta's disk (the one rule on macOS, Linux and Windows)";
-export const COMPUTERS_FOLDER_HELD_STEP = "computers: a held name the command from Alpha writes in Beta's folder (a new .git with a hook, an .envrc) is refused or moved aside, as Beta's own rule says, never left there";
+export const COMPUTERS_FOLDER_HELD_STEP = "computers: a held name the command from Alpha writes in Beta's folder (a planted hook in a repository that was there, an .envrc) is refused or moved aside, as Beta's own rule says, never left there; a repository the command makes is the command's own";
 export const COMPUTERS_FOLDER_LINK_STEP = "computers: a junction the command from Alpha plants in Beta's folder is not followed: nothing written where it points, the junction itself moved aside (Windows)";
 export const COMPUTERS_FOLDER_FORGET_STEP = "computers: after Beta's engine stops, the folder Alpha's command was given is forgotten: its access entries on Beta are what they were before the first call (Windows)";
 export const COMPUTERS_OFFLINE_STEP = "computers: with Beta's engine stopped, a read on Beta says \"computer offline\" within the bound";
@@ -118,10 +118,10 @@ export function refusedWrong(what: string, seen: Seen | undefined, dummy: string
   return undefined;
 }
 
-/** What's wrong with a "computer offline" result, or undefined. */
+/** What's wrong with an "environment offline" result (an agent knows the computers as environments), or undefined. */
 export function offlineWrong(seen: Seen | undefined, tookMs: number): string | undefined {
   if (seen === undefined) return "the bot was given no result";
-  if (!seen.text.includes("computer offline")) return `not "computer offline" (${seen.text.slice(0, 160)})`;
+  if (!seen.text.includes("environment offline")) return `not "environment offline" (${seen.text.slice(0, 160)})`;
   if (tookMs > OFFLINE_BOUND_MS) return `it took ${tookMs} ms, past ${OFFLINE_BOUND_MS} ms`;
   return undefined;
 }

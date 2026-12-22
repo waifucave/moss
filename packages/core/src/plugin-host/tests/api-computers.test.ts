@@ -68,13 +68,13 @@ describe("computers.* in a real plugin host (row 2.25)", () => {
         await broker.answer(card!, { optionId: "approve", hash: shown.hash, proof: { via: "sealed-frame", frame: broker.frameChannel(card!)!, input: "click", at: Date.now() }, ...((shown.children ?? []).some((c) => c.checked) ? { children: shown.children!.filter((c) => c.checked).map((c) => c.id) } : {}) }, { role: "app" });
         for (let i = 0; i < 200 && opened.registry.get(id)?.state === "found"; i++) await Bun.sleep(20);
       }
-      expect(opened.folders.okText("ctl", "macos").lines.join(" ")).toContain("controls the screen and input of your computers");
+      expect(opened.folders.okText("ctl", "macos").lines.join(" ")).toContain("controls the screen and input of your environments");
       const call = <R>(id: string, member: string, ...args: unknown[]) => ph.host.invoke<R>({ pluginId: id, handler: "call", args: { member, args }, caller: USER });
 
       // With computers.control: each member, and what it answers.
       expect(await call("ctl", "list")).toEqual({ value: [expect.objectContaining({ name: "Studio" })] });
       expect(await call("ctl", "get", "Studio")).toEqual({ value: expect.objectContaining({ name: "Studio" }) });
-      expect(await call("ctl", "get", "Nowhere")).toEqual({ error: expect.stringMatching(/^not_found: no computer Nowhere/) });
+      expect(await call("ctl", "get", "Nowhere")).toEqual({ error: expect.stringMatching(/^not_found: no environment Nowhere/) });
       const taken = await call<{ value: { held: boolean; hold: { id: string; pluginId: string } } }>("ctl", "takeHold", "Studio", { kind: "app", app: "Figma" });
       expect(taken.value).toMatchObject({ held: true, hold: { pluginId: "ctl" } });
       expect(await call("ctl", "holds", "Studio")).toEqual({ value: expect.objectContaining({ holds: [expect.objectContaining({ id: taken.value.hold.id })] }) });

@@ -9,12 +9,15 @@ import { foldSessionEvents, type SessionSceneStep } from "@waifucave/moss-protoc
 // The protocol's sample session scene and its fold, for a plugin's tests and gallery (no copy of them in a plugin).
 export { SAMPLE_SESSION_SCENE, foldSessionEvents, sceneAt } from "@waifucave/moss-protocol";
 export type { SessionSceneStep, SessionGraphState } from "@waifucave/moss-protocol";
+// In-memory streams (a host half and component frames), and a connected channel pair, for a plugin's channel tests.
+export { channelPair, fakeStreams, type FakeFrameStreams, type FakeStreams } from "../channel/testing";
 import type { BotView, CardMeta, ComputerView, DeviceView, PluginDetail, PluginSummary, SessionView } from "../views";
 import type { TokenValue } from "../catalogs/tokens";
 import { spotInfo, STOCK_KEYS } from "../catalogs/spots";
 import type { EntryProps, UiComponent } from "../api/ui-api";
 import type { PluginApi, PointEntry, Unsubscribe } from "../api/plugin-api";
 import { configureLayer, LayerRoot, type ClientModule } from "./index";
+import { esc, SIZE_SCRIPT, sealedPage } from "../sealed-look";
 import type { LayerBridge, LayerMessage, MountContext, MountInfo, SpotEntryView, SpotItem, SpotView, UserSendTarget } from "./bridge";
 import type { StringTable } from "./strings";
 
@@ -181,6 +184,8 @@ export function fakeApi(
     routines: { list: none("routines.list"), runs: none("routines.runs"), fire: none("routines.fire") },
     logs: { read: none("logs.read"), follow: () => () => undefined },
     turns: { take: none("turns.take"), done: none("turns.done"), extend: none("turns.extend"), state: none("turns.state"), watch: () => () => undefined },
+    // A plugin's downloads: absent until a test hands its own (`fakeApi({ downloads: { … } })`), so fetching names what it lacks.
+    downloads: { list: async () => [], status: async () => ({ state: "absent", size: 0 }), fetch: none("downloads.fetch"), read: none("downloads.read"), program: none("downloads.program"), import: none("downloads.import") },
     streams: { open: none("streams.open"), accept: () => Object.assign(() => undefined, { opened: Promise.resolve() }), write: none("streams.write"), end: none("streams.end"), cancel: none("streams.cancel"), ack: none("streams.ack") },
     points: {
       entries: async <T,>(point: string) => (points[point] ?? []) as PointEntry<T>[],
@@ -223,7 +228,54 @@ export function fakeFiles(members: Partial<NonNullable<PluginApi["files"]>>): No
   const no = async () => {
     throw new Error("the fake files API has no such call");
   };
-  return { stat: no, readText: no, readBytes: no, write: no, list: no, remove: no, move: no, glob: no, grep: no, ...members } as NonNullable<PluginApi["files"]>;
+  return { stat: no, readText: no, readBytes: no, write: no, writeBegin: no, writePiece: no, writeEnd: no, list: no, remove: no, move: no, glob: no, grep: no, ...members } as NonNullable<PluginApi["files"]>;
+}
+
+/** The pieced write (`writeBegin`, `writePiece`, `writeEnd`) over an in-memory disk, as the engine does it: a file
+ *  appears in `disk` only at a commit, whole; a gap or another's handle is refused; `fail` (a test's) makes a call
+ *  throw. Spread it into `fakeFiles` to test a plugin's `writeLarge`. */
+export function fakePiecedWrites(disk: Map<string, Uint8Array> = new Map(), fail?: (call: "writeBegin" | "writePiece" | "writeEnd", n: number) => boolean) {
+  const open = new Map<string, { path: string; bytes: Uint8Array; written: number }>();
+  const calls = { writeBegin: 0, writePiece: 0, writeEnd: 0 };
+  let next = 0;
+  const check = (call: keyof typeof calls) => {
+    const n = ++calls[call];
+    if (fail?.(call, n)) throw new Error(`the fake disk failed ${call} #${n}`);
+  };
+  return {
+    disk,
+    /** Handles not yet ended: a temp the engine would still hold. */
+    open,
+    calls,
+    async writeBegin(path: string): Promise<{ handle: string }> {
+      check("writeBegin");
+      const handle = `pw_fake_${++next}`;
+      open.set(handle, { path, bytes: new Uint8Array(0), written: 0 });
+      return { handle };
+    },
+    async writePiece(handle: string, data: Uint8Array, offset: number): Promise<{ written: number }> {
+      const w = open.get(handle);
+      if (w === undefined) throw new Error(`no pieced write ${handle}`);
+      check("writePiece");
+      if (offset > w.written) throw new Error(`a piece at ${offset} leaves a gap`);
+      const end = offset + data.length;
+      if (end > w.bytes.length) {
+        const grown = new Uint8Array(Math.max(end, w.bytes.length * 2));
+        grown.set(w.bytes.subarray(0, w.written));
+        w.bytes = grown;
+      }
+      w.bytes.set(data, offset);
+      w.written = Math.max(w.written, end);
+      return { written: w.written };
+    },
+    async writeEnd(handle: string, opts: { commit: boolean }): Promise<void> {
+      const w = open.get(handle);
+      if (w === undefined) throw new Error(`no pieced write ${handle}`);
+      open.delete(handle);
+      check("writeEnd");
+      if (opts.commit) disk.set(w.path, w.bytes.slice(0, w.written));
+    },
+  };
 }
 
 // The core's views with every field, for fixtures: what a test cares about, over plain defaults.
@@ -251,7 +303,9 @@ export function sealedTextOf(frame: Element): string | undefined {
   if (!src.startsWith("data:text/html")) return undefined;
   const html = decodeURIComponent(src.slice(src.indexOf(",") + 1));
   const body = /<body[^>]*>([\s\S]*)<\/body>/.exec(html)?.[1] ?? "";
-  return body.replace(/&#(\d+);/g, (_m, n: string) => String.fromCharCode(Number(n)));
+  // The page is the app's own (`sealed-look.ts`): a field's words are in its text paragraph, a button's in its label.
+  const words = /<p class="text">([\s\S]*?)<\/p>/.exec(body)?.[1] ?? /<span class="label">([\s\S]*?)<\/span>/.exec(body)?.[1] ?? (/<[a-z]/i.test(body) ? "" : body);
+  return words.replace(/&#(\d+);/g, (_m, n: string) => String.fromCharCode(Number(n))).replaceAll("&lt;", "<").replaceAll("&gt;", ">").replaceAll("&quot;", '"').replaceAll("&amp;", "&");
 }
 
 /** Lets the promises a render started settle (a few rounds of the microtask queue). */
@@ -512,8 +566,9 @@ export function setUpTestLayer(runtime: TestRuntime, root: { pluginId: string; e
     setProps: (child, props) => note("setProps", child, [props]),
     callback: (id, args) => note("callback", rootMount, [id, args]),
     reportSize: () => undefined,
+    holdAwake: (held, opts) => note("holdAwake", rootMount, opts?.survivesQuit === true ? [held, opts] : [held]),
     release: (gone) => { for (const m of gone) mounts.delete(m); },
-    reload: async () => undefined,
+    reload: async (child) => { note("reload", child, []); return undefined; },
     sleep: () => undefined,
     wake: async () => undefined,
     rectReply: () => undefined,
@@ -542,6 +597,7 @@ export function setUpTestLayer(runtime: TestRuntime, root: { pluginId: string; e
       return answer;
     },
     shellReport: (mount, report) => note("shellReport", mount, [report]),
+    sessionWindow: (mount, ask) => note("sessionWindow", mount, [ask]),
     async api(mount, method, params) {
       note("api", mount, [method, params]);
       const pluginId = pluginOf(mount);
@@ -561,7 +617,7 @@ export function setUpTestLayer(runtime: TestRuntime, root: { pluginId: string; e
       note("userSend", mount, [to, message]);
       const send = runtime.userSend?.(pluginOf(mount));
       if (send === undefined) throw new Error("the test gives no userSend");
-      await send(to, { text: message.text });
+      await send(to, { text: message.text, ...(message.images !== undefined ? { images: message.images } : {}) });
       return {};
     },
     dragOffer: async () => ({ error: "no drags in a test layer" }),
@@ -570,10 +626,19 @@ export function setUpTestLayer(runtime: TestRuntime, root: { pluginId: string; e
       note("appView", mount, [call.session, call.callId, rect]);
       return { state: "hidden" };
     },
-    sealedFrame: async (mount, cardId, element, look) => {
+    sealedFrame: async (mount, cardId, element, look, tokens) => {
       note("sealedFrame", mount, [cardId, element, look]);
-      const text = runtime.sealedText?.(cardId, element);
-      return `data:text/html;charset=utf-8,${encodeURIComponent(`<!doctype html><meta charset="utf-8"><body style="margin:0;font:14px system-ui">${(text ?? "").replace(/[&<>]/g, (c) => `&#${c.charCodeAt(0)};`)}</body>`)}`;
+      const text = runtime.sealedText?.(cardId, element) ?? "";
+      // The page the app draws (`sealed-look.ts`: its tokens, its stylesheet, the field's size script), so a test or a gallery shows a sealed frame as the app does.
+      const input = { cardId, token: "test", ...(tokens !== undefined ? { tokens } : {}) };
+      if (element.startsWith("field:")) return `data:text/html;charset=utf-8,${encodeURIComponent(sealedPage(input, `<p class="text">${esc(text)}</p>`, `seal-${element.slice(6)}`, true, SIZE_SCRIPT))}`;
+      // A button: the approve or deny shape of the card's own option (the app's `buttonPage` says its size to the frame as below).
+      const option = element.slice(7);
+      const offered = runtime.approvals?.cards().find((c) => c.id === cardId)?.options.find((o) => o.id === option);
+      const kind = offered?.kind === "deny" ? "deny" : "approve";
+      const button = `<button type="button" class="seal-button${offered?.remember === "always" ? " quiet" : ""}" data-option="${esc(option)}" data-kind="${kind}" aria-label="${esc(text)}"><span class="label">${esc(text)}</span></button>\n<p class="state" data-state="waiting" role="status"></p>`;
+      const size = `(() => { const send = () => { const r = document.querySelector(".seal-button"); if (r === null) return; const q = r.getBoundingClientRect(); if (q.width <= 0 || q.height <= 0) return; try { parent.postMessage({ mossSealedSize: { width: Math.ceil(q.width), height: Math.ceil(q.height) } }, "*"); } catch (e) { /* no parent */ } }; addEventListener("DOMContentLoaded", () => { const r = document.querySelector(".seal-button"); if (r !== null) new ResizeObserver(send).observe(r); send(); }); })();`;
+      return `data:text/html;charset=utf-8,${encodeURIComponent(sealedPage(input, button, `seal-${kind}`, true, size))}`;
     },
     onMessage(listener) { listeners.add(listener); return () => void listeners.delete(listener); },
   };

@@ -4,8 +4,8 @@ import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import {
-  configProblems, gatesOnDarwin, isClearCrash, isDarwinTest, macosFiles, parseArgs, parseConfig, parseJunit, runProblems, select, shardOf, slowestTests,
-  skipProblems, testFiles, usesDarwinOnly,
+  configProblems, endLine, gatesOnDarwin, isClearCrash, isDarwinTest, macosFiles, parseArgs, parseConfig, parseJunit, runProblems, runsElsewhere, select, shardOf, slowestTests,
+  onlyNamed, skipProblems, testFiles, usesDarwinOnly,
 } from "./platform-tests";
 
 const repo = join(import.meta.dir, "..");
@@ -25,7 +25,7 @@ describe("platform-tests", () => {
     expect(select(files, true)).toEqual([
       "scripts/build-winter.darwin.test.ts", "scripts/cowork-native-bundle.darwin.test.ts", "scripts/cu-live/generic.darwin.test.ts",
       "scripts/dev-plugin-bun.darwin.test.ts", "scripts/embed-computer-helper.darwin.test.ts", "scripts/embed-cowork-native.darwin.test.ts", "scripts/embed-headless-helper.darwin.test.ts",
-      "scripts/embed-runtimes.darwin.test.ts",
+      "scripts/embed-runtimes.darwin.test.ts", "scripts/mac-icons.darwin.test.ts",
     ]);
     expect(select(files, false)).toContain("scripts/platform-tests.test.ts");
     expect(files.some((f) => f.includes("node_modules"))).toBe(false);
@@ -191,5 +191,36 @@ describe("platform-tests", () => {
     expect(configProblems(cfg, linux, (f) => readFileSync(join(root, f), "utf8"))).toEqual([]);
     // Each Linux known failure names its owner lane and its cause.
     for (const e of Object.values(cfg.linuxKnownFailures)) expect(e.owner).toMatch(/^[A-M]$/);
+  });
+
+  test("a file under a run-elsewhere folder is in no Linux shard, and an entry for a folder with no files is stale", () => {
+    expect(() => parseConfig(JSON.stringify({ runElsewhereFolders: { "test/parity/windows": "r" } }))).toThrow(/ending in \//);
+    expect(() => parseConfig(JSON.stringify({ runElsewhereFolders: { "test/parity/windows/": "" } }))).toThrow(/reason/);
+    const cfg = parseConfig(JSON.stringify({ runElsewhereFolders: { "test/parity/windows/": "r", "test/parity/gone/": "r" } }));
+    expect(runsElsewhere("test/parity/windows/a.test.ts", cfg)).toBe(true);
+    expect(runsElsewhere("test/parity/windows-user/a.test.ts", cfg)).toBe(false);
+    const files = ["test/parity/windows/a.test.ts", "test/other.test.ts"];
+    expect(files.filter((f) => !runsElsewhere(f, cfg))).toEqual(["test/other.test.ts"]);
+    expect(configProblems(cfg, files, () => "")).toEqual(["runElsewhereFolders lists test/parity/gone/, which holds no test file: remove the entry"]);
+  });
+
+  test("the end line says how a shard ended: bun's exit and signal, the counts it parsed, and the checks that made the script fail", () => {
+    const out = "Ran 12 tests across 3 files. [1.00s]";
+    const junit = new Map([["a.test.ts", { tests: 8, skipped: 1, failures: 0 }], ["b.test.ts", { tests: 4, skipped: 0, failures: 0 }]]);
+    expect(endLine("Linux shard 3/3", { exitCode: 0, signal: null, output: out }, junit, [], 0)).toBe(
+      "platform-tests: Linux shard 3/3 ended: bun exit 0, signal none; summary 12 tests across 3 files; junit 12 tests, 0 failed, 1 skipped; checks that failed: none (the script found nothing to fail); the script exits 0");
+    const bad = endLine("Linux shard 3/3", { exitCode: 1, signal: null, output: out }, undefined, ["bun test exited 1", "bun wrote no JUnit report"], 1);
+    expect(bad).toContain("bun exit 1, signal none");
+    expect(bad).toContain("no junit report");
+    expect(bad).toContain("checks that failed: bun test exited 1 | bun wrote no JUnit report; the script exits 1");
+    expect(endLine("macOS", { exitCode: null, signal: "SIGKILL", output: "" }, undefined, [], 1)).toContain("bun exit none, signal SIGKILL; no summary line");
+  });
+
+  test("--only-file keeps the files a list names, relative to the root; a path outside the root or not run on this side names none", () => {
+    const files = ["a/x.test.ts", "b/y.test.ts", "b/z.test.ts"];
+    expect(onlyNamed(files, "packages/core/b/y.test.ts\nplan: 1 core test file(s)\n\npackages/core/a/x.test.ts\npackages/cli/b/z.test.ts\npackages/core/c/gone.test.ts\n", "packages/core")).toEqual(["a/x.test.ts", "b/y.test.ts"]);
+    expect(onlyNamed(files, "", "packages/core")).toEqual([]);
+    expect(parseArgs(["--root", "packages/core", "--not-darwin", "--only-file", "/tmp/x.txt"]).onlyFile).toBe("/tmp/x.txt");
+    expect(parseArgs(["--root", "packages/core", "--not-darwin"]).onlyFile).toBeUndefined();
   });
 });

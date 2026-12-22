@@ -108,3 +108,36 @@ describe("the files entry", () => {
     header.remove();
   });
 });
+
+describe("the files tab's title", () => {
+  test("the open file's name; before one is open, the panel's own", async () => {
+    const { Spot } = await import("@waifucave/moss-plugin-sdk/ui");
+    const { catalogSpot } = await import("@waifucave/moss-plugin-sdk/ui/testing");
+    const api = fakeApi({
+      sessions: { list: async () => [], watch: () => () => undefined, history: async () => ({ events: [], hasMore: false }), follow: () => () => undefined, get: async () => CODE },
+      files: fakeFiles({
+        list: async (path) => (LISTING[path] ?? []).map((e) => stat(e.path, e.type)),
+        readText: async () => "text",
+        grep: async () => ({ matches: [], truncated: false }),
+        watch: async () => () => undefined,
+      }),
+    });
+    const titles: (string | null)[] = [];
+    const runtime = runtimeWith({
+      api: () => api,
+      spot: catalogSpot,
+      entries: [{ pluginId: "moss/panel-files", id: "panel", spot: "panel", key: "files", component: "FilesEntry", fields: { title: "Files" } }],
+      component: (_p, name) => (name === "FilesEntry" ? (FilesEntry as never) : undefined),
+    });
+    render(
+      <TestLayer runtime={runtime} spot="app.root">
+        <Spot name="panel" spotKey="files" props={{ app: "files", session: "code-1", setTitle: (t: string | null) => titles.push(t) }} />
+      </TestLayer>,
+    );
+    await act(() => settle());
+    expect(titles.at(-1) ?? null).toBeNull();
+    fireEvent.click(screen.getByRole("treeitem", { name: "README.md" }));
+    await act(() => settle());
+    expect(titles.at(-1)).toBe("README.md");
+  });
+});

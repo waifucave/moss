@@ -86,7 +86,7 @@ for (const kind of ["fake", "real"] as const) {
       expect(w.shown).toHaveLength(1);
     });
 
-    test("a transfer's card names both computers; a deny or a sealed frame's click give no answer, each in its own words; no card gives none", async () => {
+    test("a transfer's card names both environments; a deny or a sealed frame's click give no answer, each in its own words; no card gives none", async () => {
       const w = await world(kind);
       const ask = brokerAsker({ broker: w.broker });
       const move = { operation: "move", from: "home/Studio/p", to: "home/Laptop1/p", source: "Studio", destination: "Laptop1" };
@@ -103,7 +103,7 @@ for (const kind of ["fake", "real"] as const) {
       expect(w.shown).toHaveLength(before);
     });
 
-    test("a card that binds another call, another computer, or isn't a card is never raised", async () => {
+    test("a card that binds another call, another environment, or isn't a card is never raised", async () => {
       const w = await world(kind);
       const ask = brokerAsker({ broker: w.broker });
       const card = render({ computer: "Laptop1", method: "tree.write", params: WRITE })!;
@@ -142,6 +142,19 @@ for (const kind of ["fake", "real"] as const) {
   });
 }
 
+describe("the effect a holder's card is raised with", () => {
+  test("a file's write grant (tree 1.4) is raised as a write; a command's grant as a command", async () => {
+    const effects: string[] = [];
+    const broker = { request: async (r: { effect: string }) => { effects.push(r.effect); return { allowed: false, by: "timeout" } as never; }, get: () => undefined };
+    const ask = brokerAsker({ broker: broker as never });
+    const need = (params: Record<string, unknown>): NeedsAnswer => ({ needsAnswer: true, computer: "Studio", method: "tree.grant", card: render({ computer: "Studio", method: "tree.grant", params })! });
+    await ask(need({ file: "home/Studio/Decks/big.pptx" }), { as: { kind: "plugin", pluginId: "office" } });
+    await ask(need({ folders: ["home/Studio/proj"], command: "make" }), { as: BOT });
+    console.log(`raised with: file grant ${effects[0]}, command grant ${effects[1]}`);
+    expect(effects).toEqual(["edit", "execute"]);
+  });
+});
+
 describe("nodeParts gives the node askUser on a broker with get", () => {
   test("none without a broker, or with one that has no get", () => {
     expect(nodeParts({ computer: () => "Studio" }).askUser).toBeUndefined();
@@ -153,6 +166,31 @@ describe("nodeParts gives the node askUser on a broker with get", () => {
 describe("through two computers: Studio's bot writes on Laptop1, which asks; the card shows on Studio's broker", () => {
   let cluster: Cluster | undefined;
   afterEach(() => cluster?.close());
+
+  test("a coding session's command reaches Beta only after its paired device approves the call card", async () => {
+    if (process.platform === "win32") return;
+    const w = await world("real");
+    cluster = new Cluster();
+    const opts = {
+      answers: () => ({ devices: w.registry, ledger: new MemoryAnswerLedger(), render }),
+      askUser: (name: string) => name === "Studio" ? brokerAsker({ broker: w.broker }) : undefined,
+    };
+    const studio = await cluster.add("Studio", opts);
+    const ran: unknown[] = [];
+    const beta = await cluster.add("Beta", { ...opts, executor: () => ({
+      async run(_tool, input) { ran.push(input); return { output: { stdout: "ok", stderr: "", code: 0 }, isError: false }; },
+    }) });
+    await beta.node.registry.setLevel("Beta", "ask", { via: "terminal" });
+    await cluster.join();
+    const run = (callId: string) => studio.node.tools.run("Bash", { command: "cd home/Beta && npm install" }, { session: "agent_1", sessionKind: "coding", cwd: "home/Studio", callId });
+    expect((await run("first")).isError).toBe(false);
+    expect(w.shown[0]).toMatchObject({ computer: "Beta", session: "agent_1", binds: { method: "tool.run" } });
+    expect(ran).toHaveLength(1);
+    w.set("deny");
+    expect((await run("second")).isError).toBe(true);
+    expect(w.shown).toHaveLength(2);
+    expect(ran).toHaveLength(1);
+  }, 30_000);
 
   test("the phone approves on Studio's broker and the file is written on Laptop1; a deny leaves nothing", async () => {
     const w = await world("real");

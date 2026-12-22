@@ -21,7 +21,7 @@ describe("app.capture's caller gate", () => {
     expect(MOSS_METHODS.get("app.window.capture")).toMatchObject({ roles: ["app"], direction: "from-daemon" });
   });
 
-  test("a local user's CLI passes; a bot's session, a plugin, a layer, a remote device and another computer are refused", () => {
+  test("a local user's CLI passes; a bot's session, a plugin, a layer, a remote device and another environment are refused", () => {
     expect(gateMossRequest("cli", user, "app.capture")).toBeNull();
     expect(gateMossRequest("cli", bot, "app.capture")?.code).toBe(MOSS_ERR.NOT_THE_USER);
     for (const role of MOSS_ROLES.filter((r) => r !== "cli") as MossRole[]) {

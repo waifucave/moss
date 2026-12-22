@@ -4,7 +4,7 @@
   "strings": {
     "moss.live2d.gettingReady": "Getting {name} ready…",
     "moss.live2d.cantShow": "{name}'s avatar can't be shown",
-    "moss.live2d.noWebgl": "This computer can't draw the avatar here.",
+    "moss.live2d.noWebgl": "This environment can't draw the avatar here.",
     "moss.live2d.refused.too-large": "The avatar is too large to load here.",
     "moss.live2d.refused.too-many-files": "The avatar has too many files.",
     "moss.live2d.refused.outside-folder": "The avatar points to files outside itself.",

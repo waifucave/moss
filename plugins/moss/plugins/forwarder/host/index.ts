@@ -41,7 +41,7 @@ function log(level: "info" | "warn" | "error", message: string): void {
 export async function start(api: HostApi): Promise<void> {
   if (client) return;
   // This computer's keys are served only to MOSS's own plugin process; elsewhere there is nothing to open webhooks with.
-  if (api.keys === undefined) throw new Error("the forwarder needs this computer's own keys, which only MOSS's own plugins get");
+  if (api.keys === undefined) throw new Error("the forwarder needs this environment's own keys, which only MOSS's own plugins get");
   const origin = originFrom(await api.settings.get<string>("origin"));
   let ingressRef: WebhookIngress | null = null;
   client = new ForwarderClient({
@@ -65,7 +65,7 @@ export async function stop(): Promise<void> {
 }
 
 function live(): WebhookIngress {
-  if (!current) throw new Error("the forwarder is not running on this computer");
+  if (!current) throw new Error("the forwarder is not running on this environment");
   return current;
 }
 

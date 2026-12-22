@@ -28,8 +28,8 @@ async function two() {
 }
 const ctx = { session: "s_alpha", sessionKind: "bot" as const, bot: "alpha", callId: "c1", cwd: "home/Studio", here: JUDGED };
 
-describe.skipIf(process.platform === "win32")("transfers and this computer's secret places", () => {
-  test("cp or mv out of .ssh, in any case or through a link, is refused and nothing lands on the other computer", async () => {
+describe.skipIf(process.platform === "win32")("transfers and this environment's secret places", () => {
+  test("cp or mv out of .ssh, in any case or through a link, is refused and nothing lands on the other environment", async () => {
     const { studio, laptop } = await two();
     symlinkSync(join(studio.home, ".ssh"), join(studio.home, "work", "keys"));
     const commands = [
@@ -52,7 +52,7 @@ describe.skipIf(process.platform === "win32")("transfers and this computer's sec
     expect(existsSync(join(studio.home, ".ssh", "id_probe"))).toBe(true);
   });
 
-  test("cp into .ssh from the other computer is refused, as is a write through a link to it; a folder without one copies", async () => {
+  test("cp into .ssh from the other environment is refused, as is a write through a link to it; a folder without one copies", async () => {
     const { studio, laptop } = await two();
     writeFileSync(join(laptop.home, "key.pub"), "ssh-ed25519 AAAA dummy\n");
     symlinkSync(join(studio.home, ".ssh"), join(studio.home, "work", "keys"));
@@ -68,7 +68,7 @@ describe.skipIf(process.platform === "win32")("transfers and this computer's sec
     mkdirSync(join(studio.home, ".aws"), { recursive: true });
     symlinkSync(join(studio.home, ".aws"), join(studio.home, "work", "cloud"));
     const aws = await studio.node.tools.run("Bash", { command: "cp home/Laptop1/key.pub home/Studio/work/cloud/credentials" }, { ...ctx, callId: "c8" });
-    expect([aws.isError, String(aws.output)]).toEqual([true, expect.stringMatching(/is in a place no bot reads or changes on this computer/)]);
+    expect([aws.isError, String(aws.output)]).toEqual([true, expect.stringMatching(/is in a place no bot reads or changes in this environment/)]);
     expect(existsSync(join(studio.home, ".aws", "credentials"))).toBe(false);
     const ok = await studio.node.tools.run("Bash", { command: "cp home/Studio/work/ok.txt home/Laptop1/ok.txt" }, { ...ctx, callId: "c9" });
     expect(ok.isError).toBe(false);

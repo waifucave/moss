@@ -13,6 +13,7 @@ import { docsPages } from "./docs";
 import { html, tidy } from "./html";
 import { LANDING_DESCRIPTION, LANDING_TITLE, landingBody } from "./landing";
 import { page, type Assets } from "./layout";
+import { AASA_PATH, appleAppSiteAssociation, ASSETLINKS_PATH, assetLinks, pairPage, pairPath, PHONE_APPS } from "./pairing";
 
 /** The headers the Worker's static assets serve (Cloudflare reads dist/_headers). The policy allows this site's own
  *  files and nothing else: a page that tried to load from another host would be refused by the browser too. */
@@ -22,6 +23,12 @@ export const HEADERS = `/*
   X-Content-Type-Options: nosniff
   Permissions-Policy: camera=(), microphone=(), geolocation=(), interest-cohort=()
   Cross-Origin-Opener-Policy: same-origin
+/.well-known/apple-app-site-association
+  Content-Type: application/json
+/.well-known/assetlinks.json
+  Content-Type: application/json
+/pair/*
+  Cache-Control: no-store
 /assets/*
   Cache-Control: public, max-age=31536000, immutable
 /pictures/*
@@ -76,8 +83,8 @@ export async function buildSite(opts: BuildOptions = {}): Promise<BuildResult> {
   };
 
   const pages: string[] = [];
-  const put = (path: string, title: string, description: string, body: ReturnType<typeof html>, docs: boolean) => {
-    write(out, path, tidy(page({ title, description, path, body, assets, config, docs })));
+  const put = (path: string, title: string, description: string, body: ReturnType<typeof html>, docs: boolean, plain = false) => {
+    write(out, path, tidy(page({ title, description, path, body, assets, config, docs, plain })));
     pages.push(path);
   };
 
@@ -89,12 +96,19 @@ export async function buildSite(opts: BuildOptions = {}): Promise<BuildResult> {
   put("/privacy/", "Privacy: MOSS", "MOSS's privacy policy comes with the first release.", html`<section class="wrap lost">
 <h1>Privacy</h1>
 <p class="lead">MOSS's privacy policy is coming with the first release.</p>
-<p>Until then, <a href="/docs/privacy/">What leaves your computer</a> says what MOSS's code sends, and to whom.</p>
+<p>Until then, <a href="/docs/privacy/">What leaves your environment</a> says what MOSS's code sends, and to whom.</p>
 </section>`, false);
   put("/terms/", "Terms: MOSS", "MOSS's terms of use come with the first release.", html`<section class="wrap lost">
 <h1>Terms</h1>
 <p class="lead">MOSS's terms of use are coming with the first release.</p>
 </section>`, false);
+  // The pairing links' pages (no script) and the two files that hand such a link to the phone apps (see pairing.ts).
+  for (const app of PHONE_APPS) {
+    const p = pairPage(app, config);
+    put(`${pairPath(app)}/`, p.title, p.description, p.body, false, true);
+  }
+  write(out, AASA_PATH, JSON.stringify(appleAppSiteAssociation(config), null, 2) + "\n");
+  write(out, ASSETLINKS_PATH, JSON.stringify(assetLinks(config), null, 2) + "\n");
   put("/404.html", "Not found: MOSS", "There is no page at this address.", html`<section class="wrap lost">
 <h1>There's no page here</h1>
 <p class="lead">The address may be mistyped, or the page has moved.</p>

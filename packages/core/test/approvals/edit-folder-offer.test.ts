@@ -72,7 +72,7 @@ const edit = (path: string) => ["Edit", { file_path: path, old_string: "a", new_
 const optionsOf = (c: Card) => c.options.map((o) => `${o.id}:${o.kind}`);
 
 describe("the card for an edit outside the shell's folders offers the folder first", () => {
-  test("three answers in order, naming the folder and the computer; the folder is the file's own here", async () => {
+  test("three answers in order, naming the folder and the environment; the folder is the file's own here", async () => {
     const w = world("accept-edits");
     const file = join(w.places.elsewhere, "y.txt");
     await w.call(...write(file));

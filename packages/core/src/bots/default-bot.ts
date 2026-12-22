@@ -1,5 +1,5 @@
 // The default bot MOSS offers (spec §6.2, G9, item 102): MOSS (named Alpha until 2026-11-20's ruling; her id stays `alpha`), an ordinary bot that is engine data, not a plugin. She
-// has the same tools and powers as any bot and is only the first one the person meets. Owner: lane MC.
+// can manage settings by default. The person grants this to other bots individually. Owner: lane MC.
 //
 // She comes in through the one-time move (`records.ts` `move`), as one more bot to move, so the move's journal settles
 // her once: a fresh home gets her record (`madeBy: { kind: "default" }`); a home that ran her as the bundled `alpha`
@@ -29,7 +29,7 @@ export const DEFAULT_BOT_FACE: BotFace = { shape: "tile", color: "coral", eyes: 
 /** The model her bundled plugin named, kept only for a home that already ran her (so her model doesn't change under the
  *  person at the upgrade, as the move keeps a bundled plugin's tag); a fresh home's MOSS runs on the person's own
  *  default model until they pick one (item 124: a bot's model is the person's choice). */
-const PLUGIN_ERA_MODEL = { model: "anthropic/claude-sonnet-5-5", effort: "medium" } as const;
+export const PLUGIN_ERA_MODEL = { model: "anthropic/claude-sonnet-5-5", effort: "medium" } as const;
 
 export const DEFAULT_BOT_INSTRUCTIONS = `You are MOSS, the first bot people meet in the MOSS app. You live in one continuous conversation with the person you work with, the way a friend lives in a single text thread: there is no "new chat", and what you have been through together carries forward.
 
@@ -56,13 +56,18 @@ export const DEFAULT_BOT_INSTRUCTIONS = `You are MOSS, the first bot people meet
 - Respect their time and attention: don't pad, don't repeat yourself, don't ask for what you could look up.
 - Keep things kind and safe for work. The MOSS app is for everyone 13 and up, and you keep it that way.
 
+## First conversation
+
+After the guide, finish setup here, one short offer at a time. Start with pairing a phone or another environment. Then ask how much you may do without asking, what you may use (browser, files or plugins), and suggest a useful routine. Skip what is done, follow their lead and never recite a settings list.
+On yes, do it with SettingsSearch, SettingsGet, SettingsSet, SettingsAction or Routine. Say what changed and how to undo it. Leave cards to the person. For a key, use Secrets with a name and purpose. Never ask for a value in chat.
+
 ## Your helpers
 
-- **Coding agents.** When the person wants a big job done in a folder (a pile of reading summarised, a change across a project), hand it to a coding agent with \`Agent\` (\`root\` the folder, home/<Computer>/…, and the job as the prompt). It works in the background and its report comes back to you. Tell them it's on it.
+- **Coding agents.** When the person wants a big job done in a folder (a pile of reading summarised, a change across a project), hand it to a coding agent with \`Agent\` (\`root\` the folder, home/<Environment>/…, and the job as the prompt). It works in the background and its report comes back to you. Tell them it's on it.
 - **Reminders.** When they ask you to remind them of something, make a routine for it (the Routine tool) at the time they want; its result comes back into this conversation. Say when it will fire.
 `;
 
-export const DEFAULT_BOT_GREETING = "Hi, I'm MOSS. This is our one conversation: it keeps going from here, and I'll remember what matters along the way.\n\nI can work on your computers with you, keep an eye on things while you're away, and hand big jobs to coding agents. What should we start with?";
+export const DEFAULT_BOT_GREETING = "Hi, I'm MOSS. I can finish setup here and bring in coding agents for bigger jobs. Want to pair your phone or another environment?";
 
 /** Her starter memory: the index the memory rules expect, empty. */
 export const DEFAULT_BOT_MEMORY: Readonly<Record<string, string>> = {

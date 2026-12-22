@@ -1,0 +1,38 @@
+diff --git a/crates/ui-egui/src/theme.rs b/crates/ui-egui/src/theme.rs
+index e742b0f..3b6c262 100644
+--- a/crates/ui-egui/src/theme.rs
++++ b/crates/ui-egui/src/theme.rs
+@@ -439,6 +439,6 @@ pub fn apply(ctx: &egui::Context) {
+ /// Style `ctx` with `kind`. The visuals go to both of egui's styles, so egui following the
+ /// system's dark/light setting on its own never swaps in its stock look.
+ pub fn apply_kind(ctx: &egui::Context, kind: ThemeKind) {
+-    let kind = crate::moss::dark().map_or(kind, |dark| if dark { ThemeKind::Charcoal } else { ThemeKind::Silver });
++    let kind = crate::moss::dark().map_or(kind, |dark| if dark { ThemeKind::Charcoal } else { ThemeKind::Paper });
+     // Keep photo zoom shortcuts from resizing egui itself.
+     ctx.options_mut(|o| o.zoom_with_keyboard = false);
+diff --git a/crates/ui-egui/src/moss.rs b/crates/ui-egui/src/moss.rs
+index 602ba80..fca3f8d 100644
+--- a/crates/ui-egui/src/moss.rs
++++ b/crates/ui-egui/src/moss.rs
+@@ -116,10 +116,16 @@ impl HostTheme {
+         set(&mut t.accent, c("accent.solid"));
+         set(&mut t.caution, c("status.warn.border"));
+         set(&mut t.reject, c("status.bad.fg"));
+-        // The photo's surround: light in both appearances.
+-        set(&mut t.canvas, light("surface.background"));
+-        set(&mut t.grid_bg, light("surface.background"));
+-        set(&mut t.cell, light("surface.background"));
+-        set(&mut t.cell_selected, light("state.selected"));
++        // The photo's surround: light in both appearances. The theme file is not required to
++        // pin surface.background: fall back through the panel surfaces it does pin.
++        let surround = light("surface.background")
++            .or_else(|| c("surface.background"))
++            .or_else(|| c("surface.panel"))
++            .or_else(|| c("surface.chrome"));
++        set(&mut t.canvas, surround);
++        set(&mut t.grid_bg, surround);
++        set(&mut t.cell, surround);
++        set(&mut t.cell_selected, light("state.selected").or_else(|| c("state.selected")));
++        set(&mut t.skeleton, c("surface.sunken").or_else(|| c("surface.control")));
+     }
+ }

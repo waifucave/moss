@@ -3,14 +3,16 @@ import Foundation
 // Shapes the phone shows, as the engine's own payloads carry them (`packages/protocol/src/bots.ts`, `sessions.ts`,
 // `approvals.ts`). Names and cases follow the protocol; times are epoch milliseconds, as on the wire.
 
-/// A bot's face pins (`BotFace`): a trait left out comes from the bot's name, in the kit.
+/// A bot's face pins (`BotFace`): a trait left out comes from the bot's name (or its stored `seed`), in the kit.
 public struct BotFaceSpec: Codable, Hashable, Sendable {
     public var shape: String?
     public var color: String?
     public var eyes: String?
     public var temper: String?
-    public init(shape: String? = nil, color: String? = nil, eyes: String? = nil, temper: String? = nil) {
-        self.shape = shape; self.color = color; self.eyes = eyes; self.temper = temper
+    public var material: String?
+    public var seed: UInt32?
+    public init(shape: String? = nil, color: String? = nil, eyes: String? = nil, temper: String? = nil, seed: UInt32? = nil, material: String? = nil) {
+        self.shape = shape; self.color = color; self.eyes = eyes; self.temper = temper; self.seed = seed; self.material = material
     }
 }
 
@@ -48,7 +50,8 @@ public struct BotSummary: Codable, Hashable, Sendable {
     public init(id: String, last: Last? = nil, unread: Bool = false) { self.id = id; self.last = last; self.unread = unread }
 }
 
-public enum MessageRole: String, Codable, Sendable { case user, bot, note, agent, question }
+/// `thinking`: a coding session's reasoning block (`ChatMessage.thinking`), one quiet row per block.
+public enum MessageRole: String, Codable, Sendable { case user, bot, note, agent, question, thinking }
 
 /// A question asked in the conversation, drawn where it was asked, with how it ended. Its answer, when the person's
 /// message carries it, is drawn from this record (the choice), never from that message's words.
@@ -70,15 +73,15 @@ public struct AskedQuestion: Hashable, Sendable {
 
         /// The question row's status line, the phone's own words: a title, and the plugin's id (small, plain) when a plugin
         /// answered. `nil` while it is open.
-        public var status: (title: String, symbol: String, detail: String?)? {
+        public var status: (title: String, symbol: MossIcon, detail: String?)? {
             switch self {
             case .open: return nil
-            case .answered: return ("Answered", "checkmark.circle", nil)
-            case .answeredByPlugin(let id): return ("Answered by a plugin", "puzzlepiece.extension", id)
-            case .skipped: return ("Skipped", "forward", nil)
-            case .withdrawn: return ("Withdrawn", "xmark.circle", nil)
-            case .engineStopped: return ("Ended: your computer stopped", "power", nil)
-            case .closed: return ("Closed", "circle.slash", nil)
+            case .answered: return ("Answered", .checkCircle, nil)
+            case .answeredByPlugin(let id): return ("Answered by a plugin", .plugin, id)
+            case .skipped: return ("Skipped", .skip, nil)
+            case .withdrawn: return ("Withdrawn", .dismiss, nil)
+            case .engineStopped: return ("Ended: your environment stopped", .power, nil)
+            case .closed: return ("Closed", .slashCircle, nil)
             }
         }
     }
@@ -110,6 +113,22 @@ public struct ChatFile: Hashable, Sendable {
     public init(name: String, detail: String) { self.name = name; self.detail = detail }
 }
 
+/// One file a reply showed the person (`send_file`, or a reply's Markdown picture): its name, kind, state and
+/// size, and a picture's small preview (base64 JPEG) — never a path. The full file is fetched on a tap
+/// (`session.replyFile`, by the message's `seq` and this entry's `n`).
+public struct ChatReplyFile: Hashable, Sendable {
+    public var n: Int
+    public var name: String
+    public var picture: Bool
+    /// `ok`, `too_large` or `unchecked`, as the engine recorded it.
+    public var state: String
+    public var size: Int64?
+    public var preview: String?
+    public init(n: Int, name: String, picture: Bool, state: String, size: Int64? = nil, preview: String? = nil) {
+        self.n = n; self.name = name; self.picture = picture; self.state = state; self.size = size; self.preview = preview
+    }
+}
+
 public struct ChatMessage: Identifiable, Hashable, Sendable {
     public var id: String
     public var role: MessageRole
@@ -126,10 +145,46 @@ public struct ChatMessage: Identifiable, Hashable, Sendable {
     public var answersQuestion: String?
     /// That question's words, when the client knows them (from any page it read, or one it read back for them).
     public var answersQuestionText: String?
+    /// An agent's report: who it is from and how it ended ("Codex finished"), drawn above its words.
+    public var title: String?
+    /// An agent's report: the agent's session id, and its backend when the event or another one of the same agent says it.
+    public var agent: String?
+    public var backend: String?
+    /// A note about a command that waited for the person (`role == .note`): how it stands, drawn as the person's own
+    /// sentence and the command below it; `text` stays the note's label and words, for a phone that can't read it.
+    public var approval: CommandApproval?
+    /// The latest explicit delivery state. A missing state does not imply the model took this message.
+    public var delivery: Delivery?
+    /// The files this reply showed (`send_file`, or its Markdown pictures): drawn under the words.
+    public var files: [ChatReplyFile] = []
+    /// The one short line a `send_file` call gave over its files, when it gave one.
+    public var replyCaption: String?
+    /// A reasoning block (`role == .thinking`): its row's title, state and text.
+    public var thinking: ThinkingBlock?
+    public var markdownOnly = false
+
+    public static func report(id: String, title: String, text: String, at: Int64) -> ChatMessage {
+        var message = ChatMessage(id: id, role: .agent, text: text, at: at, title: title)
+        message.markdownOnly = true
+        return message
+    }
+
+    public static func routine(id: String, name: String?, text: String, failed: Bool, at: Int64) -> ChatMessage {
+        let label = name?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        let title = (label.isEmpty ? "Routine" : label) + (failed ? " failed" : "")
+        return report(id: id, title: title, text: text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? "No result was returned." : text, at: at)
+    }
+
     public init(id: String, role: MessageRole, text: String, at: Int64, device: String? = nil, file: ChatFile? = nil,
-                question: AskedQuestion? = nil, answersQuestion: String? = nil) {
+                question: AskedQuestion? = nil, answersQuestion: String? = nil, title: String? = nil, agent: String? = nil, backend: String? = nil,
+                approval: CommandApproval? = nil, delivery: Delivery? = nil, files: [ChatReplyFile] = [], replyCaption: String? = nil, thinking: ThinkingBlock? = nil) {
         self.id = id; self.role = role; self.text = text; self.at = at; self.device = device; self.file = file
-        self.question = question; self.answersQuestion = answersQuestion
+        self.question = question; self.answersQuestion = answersQuestion; self.title = title; self.agent = agent; self.backend = backend
+        self.approval = approval
+        self.delivery = delivery
+        self.files = files
+        self.replyCaption = replyCaption
+        self.thinking = thinking
     }
 }
 
@@ -182,15 +237,25 @@ public struct SessionRow: Identifiable, Codable, Hashable, Sendable {
     public var needsYou: NeedsYou?
     public var waiting: SessionWaiting?
     public var archived: Bool?
+    public var pinned: Bool?
+    public var codingProject: CodingProject?
+    public var failure: String?
+    /// The icon the person gave this session (a short id of the icon set, `session.icon`); `nil` shows the default pick.
+    public var icon: String?
+    /// The session's stored approval level as `session.list` serves it (a bare string; a chat session's is the internal "chat").
+    /// Read only here: the phone may not set it. `PermissionLevel.of(level:)` says which level it is, if any.
+    public var level: String?
 
     public init(id: String, kind: String = "coding", bot: String? = nil, parent: String? = nil, computer: String,
                 title: String? = nil, status: SessionStatus, startedAt: Int64, updatedAt: Int64, backend: String? = nil,
                 model: String? = nil, root: String? = nil, branch: String? = nil, changes: Int? = nil,
-                needsYou: NeedsYou? = nil, waiting: SessionWaiting? = nil, archived: Bool? = nil) {
+                needsYou: NeedsYou? = nil, waiting: SessionWaiting? = nil, archived: Bool? = nil, pinned: Bool? = nil, icon: String? = nil, level: String? = nil,
+                codingProject: CodingProject? = nil, failure: String? = nil) {
         self.id = id; self.kind = kind; self.bot = bot; self.parent = parent; self.computer = computer; self.title = title
         self.status = status; self.startedAt = startedAt; self.updatedAt = updatedAt; self.backend = backend
         self.model = model; self.root = root; self.branch = branch; self.changes = changes; self.needsYou = needsYou
-        self.waiting = waiting; self.archived = archived
+        self.waiting = waiting; self.archived = archived; self.pinned = pinned; self.icon = icon; self.level = level
+        self.codingProject = codingProject; self.failure = failure
     }
 
     public var motion: SessionMotion { sessionMotion(status: status, waiting: waiting) }
@@ -406,13 +471,30 @@ public struct Card: Identifiable, Codable, Hashable, Sendable {
 
 // MARK: Pairing and events
 
-/// The computer a phone is paired with.
+/// The computer (active host) a phone is paired with.
 public struct PairedComputer: Hashable, Sendable {
+    public var id: String
     public var name: String
     public var deviceName: String
     /// When the link last carried anything (epoch ms), if it ever has.
     public var lastSeen: Int64?
-    public init(name: String, deviceName: String, lastSeen: Int64? = nil) { self.name = name; self.deviceName = deviceName; self.lastSeen = lastSeen }
+    public init(id: String = "default", name: String, deviceName: String, lastSeen: Int64? = nil) {
+        self.id = id; self.name = name; self.deviceName = deviceName; self.lastSeen = lastSeen
+    }
+}
+
+/// One paired MOSS host (home) kept on this phone.
+public struct PairedHost: Identifiable, Hashable, Sendable {
+    public var id: String
+    public var name: String
+    public var deviceName: String
+    public var lastSeen: Int64?
+    public var isActive: Bool
+    /// Whether the phone can reach it now, when the client knows (nil: not known; no mark is drawn).
+    public var reachable: Bool?
+    public init(id: String, name: String, deviceName: String, lastSeen: Int64? = nil, isActive: Bool = false, reachable: Bool? = nil) {
+        self.id = id; self.name = name; self.deviceName = deviceName; self.lastSeen = lastSeen; self.isActive = isActive; self.reachable = reachable
+    }
 }
 
 /// What a scanned code starts: the id of the pairing and the four words both screens show.
@@ -423,16 +505,49 @@ public struct PairingProposal: Hashable, Sendable {
     public init(pairingId: String, computer: String, words: [String]) { self.pairingId = pairingId; self.computer = computer; self.words = words }
 }
 
-public enum PairingError: Error, Equatable, Sendable { case unreadableCode, expired, wordsDoNotMatch, unreachable }
+public enum PairingError: Error, Equatable, Sendable { case unreadableCode, expired, wordsDoNotMatch, computerDeclined, unreachable, openInOtherApp(PhoneApp) }
+
+/// Only the state and identity from the engine's activity feed.
+public struct PhoneActivity: Decodable, Hashable, Sendable {
+    public struct Subject: Decodable, Hashable, Sendable {
+        public let kind: String
+        public let id: String
+    }
+    public let subject: Subject
+    public let state: String
+    public let since: Int64
+}
+
+public struct PhoneRoutine: Identifiable, Decodable, Sendable {
+    public struct Trigger: Decodable, Sendable {
+        public let summary: String
+        public init(summary: String) { self.summary = summary }
+    }
+    public let id, bot, name, state: String
+    public let triggers: [Trigger]
+    public let lastRunAt: Int64?
+    public let nextRunAt: Int64?
+    public let pausedWhy: String?
+    public init(id: String, bot: String, name: String, state: String, triggers: [Trigger], lastRunAt: Int64? = nil, nextRunAt: Int64? = nil, pausedWhy: String? = nil) {
+        self.id = id; self.bot = bot; self.name = name; self.state = state
+        self.triggers = triggers; self.lastRunAt = lastRunAt; self.nextRunAt = nextRunAt; self.pausedWhy = pausedWhy
+    }
+}
 
 /// What the engine tells a phone as it happens (the `receives` list of the remote allowlist, boiled down to what screens use).
 public enum EngineEvent: Hashable, Sendable {
+    case activity(PhoneActivity)
+    case answerFinished
     case botChanged(Bot)
     case botSummaryChanged(BotSummary)
     /// A turn's one status line for a bot or session; `nil` when the turn ended.
     case statusLine(subject: String, line: String?)
+    case toolActivity(subject: String, callId: String, icon: MossIcon?)
     case message(subject: String, ChatMessage)
+    /// A message already shown changed how it stands (`message_delivery`, or a `turn_started` naming it): its mark now, `nil` for none.
+    case delivered(subject: String, id: String, mark: Delivery?)
     case sessionChanged(SessionRow)
+    case sessionLink(SessionConnection)
     case cardRequested(Card)
     case cardResolved(id: String)
     case connection(ConnectionState)
@@ -444,6 +559,30 @@ public enum EngineEvent: Hashable, Sendable {
     /// open conversation says it is gone.
     case botRemoved(id: String)
     case sessionRemoved(id: String)
+    /// The engine's notices changed (`notice_changed`): each as it is now, or (`gone`) removed.
+    case noticesChanged([EngineNotice], gone: Bool)
+    /// Settings of one environment changed (`settings_changed`): re-read `settings.list`.
+    case secretPromptsChanged
+    case settingsChanged(computer: String, ids: [String])
+    /// The active host changed (switched, added, removed, or revoked); `nil` when no host remains paired.
+    case hostChanged(PairedComputer?)
+    /// Events were dropped before this phone read them (the core's queue overflowed, `Lagged`): an open conversation reads
+    /// its page again, so nothing that went past unseen stays missing.
+    case eventsMissed
+}
+
+/// The seqs the computer shows records under that it set aside for the computer running a session, while they wait to be
+/// copied there (the engine's `EARLIER_SHOWN_BASE`, 2^50): never a place in the log. A follow resumes from the log's own seq,
+/// and one of these heard live that the conversation doesn't hold means its page is read again.
+public enum EarlierShown {
+    public static let base: Int64 = 1 << 50
+    public static func isShown(_ seq: Int64) -> Bool { seq >= base }
+    public static func isShown(_ seq: UInt64) -> Bool { seq >= UInt64(base) }
+    /// The seq in a message's id (`<session>#<seq>`), when it has one.
+    public static func seq(ofMessage id: String) -> Int64? {
+        guard let hash = id.lastIndex(of: "#") else { return nil }
+        return Int64(id[id.index(after: hash)...])
+    }
 }
 
 
@@ -454,6 +593,24 @@ public enum ConnectionState: Hashable, Sendable {
     case connected
     /// The computer cannot be reached; `since` is when the link was last up (epoch ms), if known.
     case unreachable(since: Int64?)
+}
+
+/// How it stands with reaching the environment, for the screen that waits for it: what the link's tries came to, never
+/// how long the screen has been up.
+public enum LinkReach: Hashable, Sendable {
+    case up
+    /// Dialling; too soon to say it can't be reached.
+    case trying
+    /// Several tries over every way known reached nothing. It goes on trying.
+    case cantReach
+    /// The environment answers, and says it isn't paired with this phone.
+    case notPaired
+}
+
+/// The code scanned is of an environment this phone is paired with already, and it was reached: nothing to pair.
+public struct AlreadyPaired: Error, Sendable {
+    public let host: PairedComputer
+    public init(host: PairedComputer) { self.host = host }
 }
 
 /// Which phone app is asking, for the client's answer to which cards to show it.
@@ -479,7 +636,10 @@ public struct MayHaveReached: Error, Equatable, Sendable { public init() {} }
 public struct AgentBackend: Identifiable, Hashable, Sendable {
     public var id: String
     public var name: String
-    public init(id: String, name: String) { self.id = id; self.name = name }
+    public var canOrchestrate: Bool
+    public init(id: String, name: String, canOrchestrate: Bool = false) {
+        self.id = id; self.name = name; self.canOrchestrate = canOrchestrate
+    }
 }
 
 /// A model a backend offers before any session exists (`BackendModelOption`).
@@ -488,9 +648,13 @@ public struct ModelOption: Identifiable, Hashable, Sendable {
     public var name: String
     public var efforts: [String]
     public var defaultEffort: String?
-    public init(id: String, name: String, efforts: [String] = [], defaultEffort: String? = nil) {
-        self.id = id; self.name = name; self.efforts = efforts; self.defaultEffort = defaultEffort
+    /// Set when this row is a faster mode of another of the backend's models (`variantOf`).
+    public var variantOf: ModelVariant?
+    public init(id: String, name: String, efforts: [String] = [], defaultEffort: String? = nil, variantOf: ModelVariant? = nil) {
+        self.id = id; self.name = name; self.efforts = efforts; self.defaultEffort = defaultEffort; self.variantOf = variantOf
     }
+    /// The same row for the pickers' grouping.
+    public var choice: ModelChoice { ModelChoice(id: id, name: name, efforts: efforts, variantOf: variantOf) }
 }
 
 /// What a backend offers to start with (`AgentBackendOptions`). `known: false` means unknown until it starts.
@@ -527,8 +691,10 @@ public struct StartRequest: Hashable, Sendable {
     public var root: String
     public var model: String?
     public var effort: String?
-    public init(backend: String, computer: String, root: String, model: String? = nil, effort: String? = nil) {
+    public var projectName: String?
+    public init(backend: String, computer: String, root: String, model: String? = nil, effort: String? = nil, projectName: String? = nil) {
         self.backend = backend; self.computer = computer; self.root = root; self.model = model; self.effort = effort
+        self.projectName = projectName
     }
 }
 
@@ -550,15 +716,102 @@ public struct PluginCommand: Identifiable, Hashable, Sendable {
 
 /// A model a session lets the person switch to (`models.list {session}`, `session.setModel`).
 public struct ModelChoice: Identifiable, Hashable, Sendable {
+    public var shortName: String?
+    public var usual: Bool?
     public var id: String
     public var name: String
     public var efforts: [String]
-    public init(id: String, name: String, efforts: [String] = []) { self.id = id; self.name = name; self.efforts = efforts }
+    /// Set when this row is a faster mode of another listed model (`variantOf`, never read from the id or the name).
+    public var variantOf: ModelVariant?
+    public init(id: String, name: String, efforts: [String] = [], variantOf: ModelVariant? = nil, shortName: String? = nil, usual: Bool? = nil) {
+        self.shortName = shortName
+        self.usual = usual
+        self.id = id; self.name = name; self.efforts = efforts; self.variantOf = variantOf
+    }
+}
+
+/// `variantOf`: the base model's id and the provider's own word for the mode ("fast").
+public struct ModelVariant: Hashable, Sendable {
+    public var model: String
+    public var label: String
+    public init(model: String, label: String) { self.model = model; self.label = label }
+}
+
+/// One speed of a model: the model row to set, and its label.
+public struct ModelSpeed: Identifiable, Hashable, Sendable {
+    public var choice: ModelChoice
+    public var label: String
+    public var id: String { choice.id }
+}
+
+/// One model of a picker, shown once: its modes (faster speeds) are choices inside it. A mode whose base isn't listed is a
+/// group of its own with no modes. Grouping follows `variantOf` only, never a name.
+public struct ModelGroup: Identifiable, Hashable, Sendable {
+    /// The base model, or an orphan mode's own row.
+    public var base: ModelChoice
+    public var modes: [ModelChoice]
+    public var id: String { base.id }
+
+    /// What the row says: the model's name, and for an orphan mode its label too (unless the name already says it).
+    public var title: String {
+        guard let v = base.variantOf, !base.name.localizedCaseInsensitiveContains(v.label) else { return base.name }
+        return "\(base.name) \u{00B7} \(ModelGroup.shown(v.label))"
+    }
+    public var hasModes: Bool { !modes.isEmpty }
+    /// The model is this group's base or one of its modes.
+    public func contains(_ model: String?) -> Bool { model != nil && (base.id == model || modes.contains { $0.id == model }) }
+    /// What the person chose in the group, as words: "Standard" or the mode's label.
+    public func speed(of model: String?) -> String? {
+        guard hasModes, contains(model) else { return nil }
+        return modes.first { $0.id == model }.flatMap { $0.variantOf.map { ModelGroup.shown($0.label) } } ?? "Standard"
+    }
+    /// The choice inside the row: Standard (the base), then each mode by its label.
+    public var speeds: [ModelSpeed] {
+        [ModelSpeed(choice: base, label: "Standard")] + modes.map { ModelSpeed(choice: $0, label: ModelGroup.shown($0.variantOf?.label ?? $0.name)) }
+    }
+    /// A label as drawn: its first letter capital ("fast" is "Fast").
+    public static func shown(_ label: String) -> String { label.prefix(1).uppercased() + label.dropFirst() }
+
+    /// Each base model once, in the order listed, with its modes; a mode with no listed base stays a row of its own.
+    public static func groups(_ models: [ModelChoice]) -> [ModelGroup] {
+        let baseIDs = Set(models.filter { $0.variantOf == nil }.map(\.id))
+        var out: [ModelGroup] = []
+        var at: [String: Int] = [:]
+        for m in models where m.variantOf == nil || !baseIDs.contains(m.variantOf!.model) {
+            at[m.id] = out.count
+            out.append(ModelGroup(base: m, modes: []))
+        }
+        for m in models { if let v = m.variantOf, baseIDs.contains(v.model), let i = at[v.model] { out[i].modes.append(m) } }
+        return out
+    }
+
+    /// The row that holds the model, and the model's own choice in it.
+    public static func group(of model: String?, in groups: [ModelGroup]) -> ModelGroup? { groups.first { $0.contains(model) } }
+    /// "GPT-5 \u{00B7} Fast": what a collapsed row says for the current model.
+    public static func summary(of model: String?, in models: [ModelChoice]) -> String? {
+        guard let g = group(of: model, in: groups(models)) else { return nil }
+        if let s = g.speed(of: model), s != "Standard" { return "\(g.title) \u{00B7} \(s)" }
+        return g.title
+    }
 }
 
 /// What the composer of one conversation or session may offer, read from the doors a phone may call today. A kind with nothing
 /// behind it is empty or `nil`, and its row is left out of the picker: there are no placeholder rows.
+public struct ComposerMode: Hashable, Sendable {
+    public let option: String
+    public let id: String
+    public let name: String
+    public let selected: Bool
+    public init(option: String, id: String, name: String, selected: Bool) {
+        self.option = option
+        self.id = id
+        self.name = name
+        self.selected = selected
+    }
+}
+
 public struct ComposerOffers: Equatable, Sendable {
+    public var modes: [ComposerMode]
     /// `session.stageImage`: Photos, and Camera where the phone has one. Pictures cross the link in chunks (`StagingLimits`).
     public var pictures: Bool
     /// `command.list` and `command.run`: the Plugins row, when any command is listed.
@@ -569,7 +822,8 @@ public struct ComposerOffers: Equatable, Sendable {
     /// `session.setModel`'s model, for a coding session that lets it be changed. Empty: no Model row.
     public var models: [ModelChoice]
     public var model: String?
-    public init(pictures: Bool = false, commands: [PluginCommand] = [], efforts: [String] = [], effort: String? = nil, models: [ModelChoice] = [], model: String? = nil, files: Bool = false, fileLimit: Int64? = nil, maxFiles: Int? = nil, fileKeptDays: Int? = nil) {
+    public init(pictures: Bool = false, commands: [PluginCommand] = [], efforts: [String] = [], effort: String? = nil, models: [ModelChoice] = [], model: String? = nil, files: Bool = false, fileLimit: Int64? = nil, maxFiles: Int? = nil, fileKeptDays: Int? = nil, modes: [ComposerMode] = []) {
+        self.modes = modes
         self.files = files; self.fileLimit = fileLimit; self.maxFiles = maxFiles; self.fileKeptDays = fileKeptDays
         self.pictures = pictures; self.commands = commands; self.efforts = efforts; self.effort = effort; self.models = models; self.model = model
     }
@@ -580,7 +834,7 @@ public struct ComposerOffers: Equatable, Sendable {
     public var maxFiles: Int?
     /// A coding session keeps the files it received this many days.
     public var fileKeptDays: Int?
-    public var isEmpty: Bool { !pictures && !files && commands.isEmpty && efforts.isEmpty && models.isEmpty }
+    public var isEmpty: Bool { !pictures && !files && commands.isEmpty && efforts.isEmpty && models.isEmpty && modes.isEmpty }
 }
 
 public enum ConversationKind: Sendable { case bot, codingSession }
@@ -669,4 +923,72 @@ public struct NewBotOptions: Hashable, Sendable {
     public var models: [ModelChoice]
     public var defaultModel: String?
     public init(models: [ModelChoice], defaultModel: String? = nil) { self.models = models; self.defaultModel = defaultModel }
+}
+
+/// How a background agent ended, as the desktop tells it (`agent-end.ts`): each end its own words. An end this build doesn't
+/// know is `ended`, never `finished`.
+public enum AgentEnd: Hashable, Sendable {
+    case finished, stopped, declined, stalled, signIn, crashed, failed, ended
+
+    /// The end a protocol stop reason names (`agent_finished.stopReason`).
+    public init(reason: String?) {
+        switch reason {
+        case "end_turn": self = .finished
+        case "stopped", "cancelled", "aborted": self = .stopped
+        case "refusal": self = .declined
+        case "stalled": self = .stalled
+        case "sign-in": self = .signIn
+        case "crashed": self = .crashed
+        case "error": self = .failed
+        default: self = .ended
+        }
+    }
+
+    /// The words after the agent's name: "Codex finished", "Codex needs sign-in".
+    public var phrase: String {
+        switch self {
+        case .finished: return "finished"
+        case .stopped: return "was stopped"
+        case .declined: return "declined (the model refused)"
+        case .stalled: return "stopped making progress"
+        case .signIn: return "needs sign-in"
+        case .crashed: return "crashed"
+        case .failed: return "failed"
+        case .ended: return "ended"
+        }
+    }
+}
+
+/// An agent's report as the conversation draws it: its title (the agent's name, and how it ended when it did), then its words
+/// as the agent's reply. A report with no words is the title alone, a short centred note.
+public enum AgentReport {
+    /// "Codex finished", "Codex needs sign-in"; with no end (an agent's message while it works), the name alone.
+    public static func title(backend: String?, end: AgentEnd?) -> String {
+        let name = AgentLook.of(backend).name
+        return end.map { "\(name) \($0.phrase)" } ?? name
+    }
+
+    /// A background agent's end (`agent_finished`).
+    public static func finished(id: String, backend: String?, end: AgentEnd, text: String, at: Int64, agent: String? = nil) -> ChatMessage {
+        let title = title(backend: backend, end: end)
+        if text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { return ChatMessage(id: id, role: .note, text: title, at: at, agent: agent, backend: backend) }
+        return ChatMessage(id: id, role: .agent, text: text, at: at, title: title, agent: agent, backend: backend)
+    }
+
+    /// A background agent's message while it works (`agent_message`): its words with its name and no end; none, nothing to draw.
+    public static func message(id: String, backend: String?, text: String, at: Int64, agent: String? = nil) -> ChatMessage? {
+        text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? nil : ChatMessage(id: id, role: .agent, text: text, at: at, title: title(backend: backend, end: nil), agent: agent, backend: backend)
+    }
+
+    /// An agent's message names no backend; one of the same agent's other items on the page (its end) may. Such a message
+    /// takes that backend's name; with none, it stays "Agent".
+    public static func named(_ messages: [ChatMessage]) -> [ChatMessage] {
+        var backends: [String: String] = [:]
+        for m in messages { if let a = m.agent, let b = m.backend { backends[a] = b } }
+        guard !backends.isEmpty else { return messages }
+        return messages.map { m in
+            guard m.role == .agent, m.backend == nil, let a = m.agent, let b = backends[a] else { return m }
+            var n = m; n.backend = b; n.title = title(backend: b, end: nil); return n
+        }
+    }
 }

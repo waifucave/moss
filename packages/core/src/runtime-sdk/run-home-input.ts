@@ -21,10 +21,11 @@
 import { realpathSync } from "node:fs";
 import { sep } from "node:path";
 import type { TrustStore } from "../agent/trust";
-import { assistantMemoryDirFor, memoryDirFor, repoRootFor } from "../agent/memory-dir";
+import { assistantMemoryDirFor, liveFolderRootOf, memoryDirFor, repoRootFor } from "../agent/memory-dir";
 import { sdkAutoMemory, type Settings } from "../settings";
 import type { RunHomeInput, RunLeg, RunMode } from "./host";
 import { CORE_BRAND } from "./brand";
+import { askGitTop, gitTopKey } from "./git-top";
 
 export interface RunHomeInputDeps {
   /** The daemon's home. */
@@ -81,20 +82,27 @@ const gitRoots = new Map<string, string | null>();
  * cwd for the process's life, like `repoRootFor`. Read-only: never writes git config.
  */
 export function gitRootFor(cwd: string): string | null {
-  let key = cwd;
-  try { key = realpathSync(cwd); } catch { /* a vanished cwd: ask git about the spelling given */ }
+  // A live folder: its own path is its top (git isn't asked through the mount).
+  const live = liveFolderRootOf(cwd);
+  if (live !== undefined) return live;
+  const key = gitTopKey(cwd); // a vanished cwd: git is asked about the spelling given
   const hit = gitRoots.get(key);
   if (hit !== undefined || gitRoots.has(key)) return hit ?? null;
-  let root: string | null = null;
-  try {
-    const p = Bun.spawnSync(["git", "-C", key, "rev-parse", "--show-toplevel"], { stdout: "pipe", stderr: "ignore" });
-    const out = p.exitCode === 0 ? p.stdout.toString().trim() : "";
-    if (out !== "") {
-      try { root = realpathSync(out); } catch { root = out; }
-    }
-  } catch { root = null; }
+  const root = askGitTop(key);
   gitRoots.set(key, root);
   return root;
+}
+
+/** Whether `gitRootFor(cwd)` answers from memory (a live folder's, or one worked out before). */
+export function gitRootKnown(cwd: string): boolean {
+  return liveFolderRootOf(cwd) !== undefined || gitRoots.has(gitTopKey(cwd));
+}
+
+/** What a session start worked out off the loop (`project-keys.ts`) for `cwd`, kept as `gitRootFor`'s answer unless it
+ *  already has one, so a later `gitRootFor(cwd)` on the engine's thread asks git nothing. */
+export function knowGitRoot(cwd: string, root: string | null): void {
+  const key = gitTopKey(cwd);
+  if (!gitRoots.has(key)) gitRoots.set(key, root);
 }
 
 // ── The two PROJECT-NAMED scopes' keys, side by side (R.3 I-1 + residual ruling) ─────────────────────
@@ -133,6 +141,8 @@ export function localScopeKeyFor(cwd: string): string {
  * `.git` file borrows no other project's root); else `repoRootFor(cwd)` (outside git: the cwd itself).
  */
 export function projectScopeRootFor(cwd: string, gitRoot: (cwd: string) => string | null = gitRootFor): string {
+  const live = liveFolderRootOf(cwd);
+  if (live !== undefined) return live;
   const own = gitRoot(cwd);
   if (own !== null) {
     let at = cwd;

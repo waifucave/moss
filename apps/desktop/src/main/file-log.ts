@@ -26,7 +26,7 @@ const REF = "[\\w.:/#@+-]{1,100}";
 /** A word from a closed set the app's own code spells out (a kind, an outcome, a phase). */
 const W = "[a-z-]{1,24}";
 /** What the app calls a window or a surface (`surfaceName` in index.ts): its fixed phrases, a window number, or a surface's ref. */
-const SURF = `(?:a frame with no window|the main window|the window's strip \\(window \\d{1,6}\\)|the fallback card \\(window \\d{1,6}\\)|window \\d{1,6}|${REF})`;
+const SURF = `(?:a frame with no window|the main window|the session window session\\.\\d{1,6}|the window's strip \\(window \\d{1,6}\\)|the fallback card \\(window \\d{1,6}\\)|window \\d{1,6}|${REF})`;
 /** The ipc counters' pairs: `name count`, comma-separated, none to eight; a name has no space, quote, slash or sentence in it. */
 // The calls part of a counters line: at most four method names or event types (letters, digits and . _ : -; the app's own fixed names, the SDK catalog's camelCase call paths, or `other`), each with a count.
 const IPC_CALLS = "(?:[A-Za-z][A-Za-z0-9._:-]{0,47} \\d{1,9}(?:, [A-Za-z][A-Za-z0-9._:-]{0,47} \\d{1,9}){0,3})";
@@ -39,8 +39,10 @@ const kp = (source: string): RegExp => new RegExp(`^(?:${source})$`);
 
 /** Lines written as they are: fixed words, numbers, versions, kinds, one id token. */
 export const KEEP: RegExp[] = [
+  // The start's timing lines (packages/app-release/src/start-time.ts): a step's fixed words and milliseconds, nothing else.
+  /^start-time: (?:(?:main process running|ready|session hardened|window loaded|window ready to show|first dial|connected|engine attached|layers listed|(?:connection|pair) [a-z-]{1,24}) at \d{1,9} ms|(?:engine (?:install|prepare)|autostart (?:status|enable|start)|answer key read and signed|(?:connection|pair) (?:dial|prove|hello)) took \d{1,9} ms \(done at \d{1,9} ms\))$/,
   // answer-key.ts
-  kp(String.raw`answer key: (?:the kept key couldn't be read; a new one is made|the core didn't say which card; the new key stays staged|replacing it waits on its card|kept \(the replacement's card is over\)|the core doesn't hold the new key yet; it stays staged|replaced|the new key stays staged in this computer's store until the next start|this computer's secret store is plain text \(no Secret Service\); the key stays in memory|the new key waits on the engine's card \(an earlier key of this program was lost\))`),
+  kp(String.raw`answer key: (?:the kept key couldn't be read; a new one is made|the core didn't say which card; the new key stays staged|replacing it waits on its card|kept \(the replacement's card is over\)|the core doesn't hold the new key yet; it stays staged|replaced|the new key stays staged in this environment's store until the next start|this environment's secret store is plain text \(no Secret Service\); the key stays in memory|the new key waits on the engine's card \(an earlier key of this program was lost\))`),
   kp(String.raw`answer key: (?:kept \(the replacement was ${W}\)|registered \(${W}\)|registered after ${N} tries|trying again \(in ${DEC} s, and on a growing wait while the core can't take it\))`),
   // host-runtime.ts and the host's lines in index.ts
   kp(String.raw`host: (?:safe mode ends at its next start|stop everything: kept working|stop everything: (?:stopped|kept|no-engine)|ready(?: \(safe mode\))?|a window (?:is|is no longer) in front|the engine gave up starting the host \(the notice (?:not shown: (?:headless|no notifications)|shown)\))`),
@@ -49,9 +51,17 @@ export const KEEP: RegExp[] = [
   kp(String.raw`updater: the daemon was still answering after ${N} ms; installing anyway`),
   // The shared release code (packages/app-release: release.ts, updater.ts, engine-launch.ts) logs through the same `log`.
   kp(String.raw`updater: (?:installing ${V}(?: now the daemon is idle| at the user's Quit)?|the daemon can't be asked whether it is idle; the update waits|the daemon refused the update's exit; ${V} waits for the next idle moment|no GitHub publish settings in app-update\.yml; this build doesn't update itself)`),
-  kp(String.raw`release: (?:the engine wasn't put under the home; this app starts its own copy|the engine starts from the home's copy \(release ${V}(?:, the login item re-registered from it)?\)|the update downloaded but did not start installing; checking again later|no engine answers after the switch; starting it through the OS|no notice|notice [a-z-]{1,30}(?: \([a-z-]{1,30}\))?|a test build's stand-in update installs here \(nothing is installed\)|the login item was not re-registered from the home's engine \(exit \S{1,8}\)|asked the OS to start the new engine \(${OKFAIL}\)|the engine has no login item; registered it so the new engine starts under supervise \(${OKFAIL}\))`),
+  // The test twin's feed seam (packages/app-release/src/test-feed.ts and its call in index.ts; a test-marked build's only, folded out of a
+  // real one): the seam's marker as one word (not spelled out here: a real build carries none of the seam, scripts/release/feed-guard.ts),
+  // the try's loopback feed, a version, a fixed reason.
+  kp(String.raw`updater: moss-test-${W}: (?:the try's feed http://127\.0\.0\.1:${N}/(?:[\w-]{1,40}/){0,3}, checked with the try's key|${V} downloaded and checked|not taken \(the (?:feed address isn't http://127\.0\.0\.1:<port>/|key isn't an Ed25519 public key in base64)\))`),
+  kp(String.raw`release: (?:the engine wasn't put under the home; this app starts its own copy|the engine starts from the home's copy \(release ${V}(?:, the login item re-registered from it)?\)|the update downloaded but did not start installing; checking again later|the update waits: a panel holds work that isn't saved and the person kept the app open|no engine answers after the switch; starting it through the OS|no notice|notice [a-z-]{1,30}(?: \([a-z-]{1,30}\))?|a test build's stand-in update installs here \(nothing is installed\)|the login item was not re-registered from the home's engine \(exit \S{1,8}\)|asked the OS to start the new engine \(${OKFAIL}\)|the engine has no login item; registered it so the new engine starts under supervise \(${OKFAIL}\))`),
   // windows, audio, the test seams
   kp(String.raw`window: (?:the test's size ${N}x${N}|the test's size let go|the test seam (?:says the main window is (?:in front|not in front)|closes the main window|opens the main window)|a drag began \(window at ${SN}, ${SN}; cursor at (?:${SN}|\?), (?:${SN}|\?)\)|a drag ended with the window where it began \(${SN}, ${SN}\)|the test seam moves the main window to \(${SN}, ${SN}\)|moved by its title area, from \(${SN}, ${SN}\) to \(${SN}, ${SN}\)|shown invisible while headless \(the sealed smoke's input routing: opacity 0, ignores the mouse\))`),
+  // A session's own window (session-windows.ts): its opening, the bound, a tab's drop, a move back, the kept windows at a start.
+  kp(String.raw`window: (?:a session window was not opened \(${N} are open\)|session window session\.${N} opened(?: \(kept from the last run\))?|a session window moved back to the main window|a tab's drop (?:opens its session in a window of its own|moves its session back to the main window|changes nothing)|the kept session windows wait \(the session list could not be read\)|${N} kept session window\(s\) not opened again \(their sessions are gone\))`),
+  // The window seam's `state` read (a test-marked build only): yes/no flags, numbers, a scale.
+  kp(String.raw`window: the test seam reads the main window: (?:none|shown (?:yes|no), minimized (?:yes|no), focused (?:yes|no), offscreen (?:yes|no), painting (?:yes|no|n/a), frame rate (?:${N}|n/a), throttled (?:yes|no), bounds ${SN},${SN} ${N}x${N}, display ${N}x${N} at ${SN},${SN} scale ${DEC})`),
   // xvfb-visible.ts (CI's acceptance host only: the call is folded out of a release build): which display served it, or why the host's surfaces stay offscreen. A display name and one tool's name: nothing personal.
   kp(String.raw`window: visible-on-xvfb: :${N} is served by Xvfb; the host's surfaces are real visible windows`),
   kp(String.raw`window: visible-on-xvfb asked for but not taken \((?:not Linux|CI is not true|no DISPLAY|the server on \S+ is (?:not known|\S+), not Xvfb)\); the host's surfaces stay offscreen`),
@@ -75,20 +85,27 @@ export const KEEP: RegExp[] = [
   kp(String.raw`send: refused \((?:not a place the user's words go|MOSS Code isn't running|the frame reported no user activation)\)(?: \(\d{1,6} like it left out\))?`),
   kp(String.raw`overlap: (?:the OS window list wasn't read for a press \((?:no window list here|no window id)\); the in-page check stands alone|the OS window list read for a press \(${N} above, ${N} of this program's own(?:; headless: its own only)?(?:; no point: a keyboard press)?\))`),
   // sealed pages and cards
-  kp(String.raw`sealed: answer refused \((?:the button was covered or not shown at the press|the press's pointer point wasn't known|the page's visibility report didn't come in time|no visibility report came with the press(?: \((?:no press|another press|another page load|already used|over the bound|no report)\))?|a press from a window that has closed|a press (?:on the island|in the window) for a card the router placed (?:on the island|in the window)|no answer key|no client|no option|computer use acting)\)`),
+  kp(String.raw`sealed: answer refused \((?:the button was covered or not shown at the press|the press's pointer point wasn't known|the page's visibility report didn't come in time|no visibility report came with the press(?: \((?:no press|another press|another page load|already used|over the bound|no report)\))?|a press from a window that has closed|a press from (?:the island|MOSS Code's window|MOSS Code's own card) for a card the router (?:has not placed yet|placed (?:on the island|nowhere on this environment \(no window of MOSS's is in front\)|in (?:MOSS Code|MOSS)'s window, its (?:conversation|own card)))|no answer key|no client|no option|computer use acting)\)`),
   kp(String.raw`sealed: refusing a sealed load \((?:bad host|bad token|no channel)\)`),
   kp(String.raw`card: ${N} card\(s\) resolved while the connection was down, dropped`),
   // layers and plugins' parts (a plugin or mount is named by its id, one token)
-  kp(String.raw`layers: (?:${N} plugin\(s\) with UI|stopping a hung layer's process \(${N}\)|${N} frame\(s\) lost their process: (?:${REF}(?:, ${REF})*)?|command ${REF} to window ${N}: ${N} document\(s\) told, ${N} not bound yet|refused a document load \(an address no mount holds\))`),
+  kp(String.raw`layers: (?:${N} plugin\(s\) with UI|a plugin server's page asked for its first files before its frame's address was known here \(they load\)|stopping a hung layer's process \(${N}\)|${N} frame\(s\) lost their process: (?:${REF}(?:, ${REF})*)?|command ${REF} to window ${N}: ${N} document\(s\) told, ${N} not bound yet|refused a document load \(an address no mount holds\))`),
   kp(String.raw`layers: cancelled (?:a request for another layer's own data from|${REF}'s icon for) (?:a frame main doesn't know|the ${REF} layer's frame)`),
   kp(String.raw`layers: props for ${REF} were too large and were dropped`),
   // A layer's own connection to the core (the acceptance run reads these two as evidence: scripts/acceptance/evidence-lines.ts).
   kp(String.raw`layers: ${REF}'s layer (?:connected to the core|connection closed \(it no longer shows UI\))`),
+  kp(String.raw`layers: ${REF}'s layer couldn't connect \([\w .,:'/()-]{1,120}\)`),
   kp(String.raw`files: ${REF}: the core keeps no grants yet; the page's token works for the media URL only`),
   // A surface put away, summoned or shown again, and how (the tray, or the four-finger tap).
   kp(String.raw`surface: ${REF} (?:put away|summoned(?: over the main window)?|shown|back to its usual place(?: \(not shown: the main window is in front\))?) (?:from the tray|by the four-finger tap)`),
   kp(String.raw`files: ${REF}: (?:a drop gave ${N} grant\(s\)(?:, some refused)?|files\.pick(?:Open|Folder|Save) refused \(no key press or click of the user's just before\))`),
   kp(String.raw`layers: ${REF} \(${REF}\): refused a load of an address it replaced \(its frame has the newer one\)`),
+  // a plugin's client changed while its frame holds unsaved work (it keeps its document); the quit seam and the unsaved-work question's answer: ids, a count and fixed words only (no panel title, no path)
+  kp(String.raw`layers: ${REF} \(${REF}\): its client changed, but it holds unsaved work; it keeps its document until it lets go`),
+  kp(String.raw`test: quit seam asks for a Quit \((?:cancel|quit)\)`),
+  kp(String.raw`quit \([a-z-]{1,16}\): unsaved work in ${N} panel\(s\), (?:kept open|quit anyway)`),
+  // The unsaved-work report to the engine (unsaved-report.ts): fixed words, never a count of files or a name.
+  kp(String.raw`unsaved: (?:the engine does not take the report; not sent on this connection|the report did not reach the engine; trying again|the engine could not be told nothing is held)`),
   kp(String.raw`layers: ${REF} \(${REF}\) reported a height of -?${N}`),
   kp(String.raw`layers: ${REF} \(${REF}\) already holds ${N} parts, the most it may: a [a-z-]{1,24} instance of it gets no part placed and shows its fallback`),
   kp(String.raw`layers: refused ${REF}: its layer is ${REF}, not ${REF}`),
@@ -96,10 +113,14 @@ export const KEEP: RegExp[] = [
   kp(String.raw`session: the spellchecker began a dictionary download \([A-Za-z-]{1,12}\); it should be off`),
   kp(String.raw`strings: ${REF}/[\w.-]{1,60} is not a valid locale`),
   kp(String.raw`theme: ${REF}/[\w.-]{1,60} is not a valid theme`),
+  // The shell's open panels (ui/shell-trail.ts): a window number, one session kind or "no session", panel ids (a stock name or `<plugin id>#<key>`), and one reason from a closed set.
+  kp(String.raw`shell: w${N} (?:no session|bot|side-thread|agent|coding) panels open: (?:none|${REF}(?:, ${REF}){0,15})(?: \((?:closed by the person's press|closed: its filler is missing|closed: a third panel pushed it out|closed by a plugin's request|the tab changed)\))?`),
+  kp(String.raw`shell: w${N} press on the bar: ${REF} -> (?:open|closed)`),
   // surfaces, background parts, keys, tray
   kp(String.raw`surface: ${REF} (?:closed|opened|bounds ${N}x${N}|sized to ${N}x${N}|(?:put away|summoned(?: over the main window)?|back to its usual place \(not shown: the main window is in front\)|shown) [a-z' -]{1,40}|hidden while a card is pending \(a plugin's on-screen part\)|back \((?:it draws the pending card|no card pending here)\))`),
   kp(String.raw`background: ${REF} (?:stopped|started(?: \(may play sound\))?)`),
   kp(String.raw`focus: ${REF} folded while key: key back to the window it took it from`),
+  kp(String.raw`focus: ${REF} shrank while key with no card: key handed back \(to (?:our window|the window under it)\)`),
   kp(String.raw`tray: ${REF} names a command ${REF} doesn't have`),
   kp(String.raw`keys: (?:${N} command key\(s\) bound|${REF} (?:down|up|repeat) from its key|${REF} ran from its key)`),
   kp(String.raw`touches: four-finger tap (?:turned (?:on|off)|listening|found no trackpad)`),
@@ -107,7 +128,7 @@ export const KEEP: RegExp[] = [
   kp(String.raw`open: [a-z-]{1,24}(?: [\w-]{1,40})? for ${REF}`),
   kp(String.raw`quit \(${W}\): (?:MOSS Code only \(the engine and the host keep working\)|[a-z-]{1,24})`),
   kp(String.raw`browser: (?:the engine (?:starts|stops) a tab's stream [\w-]{1,40} \([\w.,-]{1,60}\)|the test seam pressed the panel at ${SN},${SN} \(${N} view\(s\)\)|a tab's stream [\w-]{1,40} started \([\w.-]{1,40}\))`),
-  kp(String.raw`browser: (?:view [\w-]{1,40} has (?:a|no) place in the window(?: now)?|the panel drew the host's tab \(${N}x${N}\))`),
+  kp(String.raw`browser: (?:view [\w-]{1,40} has (?:(?:a|no) place in the window(?: now)?|its first picture)|the panel drew the host's tab \(${N}x${N}\))`),
   kp(String.raw`web: ${REF}'s page(?: isn't one the app shows \(a URL or a page in its folder, and a partition\)| failed to load \([A-Z_0-9]{1,50}, -?\d{1,6}\)(?:; asking once more)?|'s process went \([a-z-]{1,30}\))`),
   kp(String.raw`mcp-apps: (?:a page asked to open a link with no press just before; it didn't|a page tried to navigate away; it stays|a page's process went \([a-z-]{1,30}\))`),
   // the sealed-click smoke (a test-marked build only)
@@ -123,6 +144,7 @@ export const REDUCE: [RegExp, string | ((m: RegExpExecArray) => string)][] = [
   [/^window: shown while headless \(.*/, "window: shown while headless"],
   [/^window: shown invisible while headless \(the sealed smoke's fallback card .*/, "window: shown invisible while headless (the sealed smoke's fallback card)"],
   [/^window: a drag was refused\b.*/, "window: a drag was refused"],
+  [/^window: a kept session window did not open\b.*/, "window: a kept session window did not open"],
   [/^audio: played unmuted in a headless run or a test build\b.*/, "audio: played unmuted in a headless run or a test build"],
   [/^pair: ([a-z-]{1,24})(?: \(.*\))?$/, "pair: $1"],
   [/^pair: setting up the connection failed: .*; (given up after \d{1,9} tries|asking again in \d{1,9} ms)$/, "pair: setting up the connection failed; $1"],
@@ -155,6 +177,7 @@ export const REDUCE: [RegExp, string | ((m: RegExpExecArray) => string)][] = [
   [/^sealed: answer refused at handler\b.*/, "sealed: answer refused at handler"],
   [/^sealed: answer refused \(.*/, "sealed: answer refused (reason not kept)"],
   [/^sealed: core refused answer\b.*/, "sealed: the core refused an answer"],
+  [new RegExp(`^sealed: ${CARD} button:\\S{1,40} reads in (${SURF}): (ratio \\d{1,6}\\.\\d{4}, isVisible (?:yes|no), button ${DEC}x${DEC}, seen ${DEC}x${DEC}, frame \\d{1,6}x\\d{1,6}, scale ${DEC})$`), "sealed: a card's button reads in $1: $2"],
   [/^sealed: answer accepted for \S+$/, "sealed: an answer was accepted"],
   [/^sealed: review opened for \S+$/, "sealed: a part's approve on a card with boxes opened MOSS Code's own card"],
   [new RegExp(`^sealed: ${CARD} (?:\\S{1,40}) (visible|not visible) in (${SURF})$`), "sealed: a card's button is $1 in $2"],
@@ -176,6 +199,7 @@ export const REDUCE: [RegExp, string | ((m: RegExpExecArray) => string)][] = [
   [/^card: the (window's strip|fallback card) for \S+ was not shown \(headless\)$/, "card: the $1 was not shown (headless)"],
   [/^card: the (window's strip|fallback card) for \S+ \(([a-z-]{1,24})\) is (drawn offscreen for the test's press \(not shown\)|shown)$/, "card: the $1 ($2) is $3"],
   [/^card: \S+ (shown (?:in|on) the [a-z' ]{1,40} \([a-z ,]{1,60}\)|moved to the [a-z' ]{1,40}(?: \([a-z ]{1,30}\))? from the [a-z' ]{1,40}(?: \([a-z ]{1,30}\))?)$/, "card: a card $1"],
+  [/^card: \S+ \(a change the person made\) left the window as it was; notification (shown|not shown \((?:switched off|headless|no notifications)\))$/, "card: a card (a change the person made) left the window as it was; notification $1"],
   [/^card: \S+ .*/, "card: a card (text not kept)"],
   [/^router: \S+ placed ([a-z-]{1,16})\b.*/, "router: a card was placed ($1)"],
   [/^notify: closed\b.*/, "notify: closed"],

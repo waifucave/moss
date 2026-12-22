@@ -12,6 +12,7 @@ const UI_SPOT_LABELS: Readonly<Record<string, string>> = {
   status: "Status line",
   "bot.editor.section": "Editor section",
   "file.preview": "File preview",
+  "file.open": "Open files",
   "conversation.message": "Message look",
   "conversation.message.extra": "Message look",
   "conversation.message.action": "Message action",

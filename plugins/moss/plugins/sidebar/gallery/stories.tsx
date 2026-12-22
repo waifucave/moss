@@ -2,7 +2,7 @@
 import { useState, type ReactNode } from "react";
 import { MossMark } from "../client/icons";
 import { Sidebar } from "../client/Sidebar";
-import type { SidebarProps, SidebarRoute } from "../client/types";
+import type { SidebarProject, SidebarProps, SidebarRoute } from "../client/types";
 import { ACCOUNT, APPS, BUNDLED_APPS, PROJECTS } from "./fixtures";
 import type { Story } from "./story";
 
@@ -37,36 +37,69 @@ const TALL = 760;
 /** The solid colour the window frame paints behind a sidebar where there's no material. */
 const Framed = ({ children }: { children: ReactNode }) => <div className="story-sidebar">{children}</div>;
 
+const SHARD_MOOD_PROJECTS: SidebarProject[] = [
+  {
+    id: "moods",
+    name: "moss",
+    path: "home/Studio/projects/moss",
+    sessions: [
+      { id: "session-panels", backend: "Built-in", computer: "Studio", title: "Working on panels", branch: "lane/shards", changes: 14, status: "running", mood: "working" },
+      { id: "session-hub", backend: "Built-in", computer: "Studio", title: "Thinking through migrations", branch: "hub-staging", changes: 3, status: "running", mood: "thinking" },
+      { id: "session-docs", backend: "Built-in", computer: "Studio", title: "Finished docs update", branch: "main", changes: 0, status: "completed", mood: "done" },
+      { id: "session-spread", backend: "Built-in", computer: "Studio", title: "Waiting for next prompt", branch: "spread", changes: 6, status: "idle", mood: "idle" },
+      { id: "session-sleep", backend: "Built-in", computer: "Studio", title: "Stopped overnight session", branch: "archive", changes: 0, status: "stopped", mood: "asleep" },
+    ],
+  },
+  {
+    id: "attention",
+    name: "tarot-panel",
+    path: "home/Laptop/code/tarot-panel",
+    sessions: [
+      { id: "session-needs", backend: "Local", computer: "Laptop", title: "Needs your approval", branch: "deploy", changes: 2, status: "needs-you", mood: "idle", needsYou: { cards: 1, questions: 0 } },
+      { id: "session-stalled", backend: "Local", computer: "Laptop", title: "Stalled on flaky test", branch: "ci-fix", changes: 1, status: "stalled", mood: "idle" },
+      { id: "session-icons", backend: "Local", computer: "Laptop", title: "Failed build step", branch: "icons", changes: 2, status: "failed", mood: "asleep" },
+    ],
+  },
+];
+
 export const stories: Story[] = [
   {
     id: "sidebar/code",
     title: "The code sessions",
-    notes: "Sessions by project folder, each with its branch and changed files; a project folds; + starts a session in it; an empty project says so.",
-    width: 247,
+    notes: "Sessions by folder, each with its branch and changed files. Fold a folder or press + to start a session there.",
+    width: 264,
     height: TALL,
     render: () => <Framed><SidebarDemo start={{ kind: "agent", agentId: "session-panels" }} initialFoldedProjects={[]} /></Framed>,
   },
   {
+    id: "sidebar/shard-moods",
+    title: "One shard above the sessions, with agent marks and attention badges",
+    notes: "Agent marks at 16 px for working, thinking, done, idle and asleep sessions, plus needs-you, stalled and failed lower-right badges.",
+    width: 264,
+    height: TALL,
+    render: () => <Framed><SidebarDemo projects={SHARD_MOOD_PROJECTS} start={{ kind: "agent", agentId: "session-panels" }} initialFoldedProjects={[]} /></Framed>,
+  },
+  {
     id: "sidebar/banners",
-    title: "Safe mode, paused, and the main computer unreachable",
-    width: 247,
+    title: "Safe mode, paused, and the main environment unreachable",
+    width: 264,
     height: TALL,
     render: () => <Framed><SidebarDemo safeMode paused onResume={noop} onOpenPluginManager={noop} link={{ state: "unreachable", main: "Studio" }} /></Framed>,
   },
   {
-    id: "sidebar/takeover",
-    title: "This computer runs the bots while the main one is off",
-    width: 247,
+    id: "sidebar/running-on",
+    title: "Another environment runs the bots",
+    notes: "One quiet line at the foot of the sidebar: Running on Studio. It is there while that environment runs the bots and is reached; unreachable, it reads Paused: can't reach Studio, with the question mark saying the bots carry on when it is back.",
+    width: 264,
     height: TALL,
-    render: () => <Framed><SidebarDemo link={{ state: "takeover", main: "Studio", here: "Laptop" }} apps={APPS} /></Framed>,
+    render: () => <Framed><SidebarDemo link={{ state: "running", main: "Studio" }} /></Framed>,
   },
   {
-    id: "sidebar/collapsed",
-    title: "The rail",
-    notes: "Collapsed, every row keeps its accessible name; banners stay as marks; the projects stay. It stays 80 px wide, the room the window's controls take.",
-    width: 80,
+    id: "sidebar/takeover",
+    title: "This environment runs the bots while the main one is off",
+    width: 264,
     height: TALL,
-    render: () => <Framed><SidebarDemo collapsed paused onResume={noop} link={{ state: "offline" }} /></Framed>,
+    render: () => <Framed><SidebarDemo link={{ state: "takeover", main: "Studio", here: "Laptop" }} apps={APPS} /></Framed>,
   },
   {
     id: "sidebar/brand-mark",

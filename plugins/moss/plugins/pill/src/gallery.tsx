@@ -251,11 +251,32 @@ export const PILL_STORIES: Story[] = [
   { id: "pill/surface-linux-x11", title: "On Linux (X11): the same overlay at the bottom centre of a display with no bottom panel", width: W, height: 200, render: () => <SurfaceScreen env={SURFACES["linux-x11"]} width={W} height={200} /> },
   { id: "pill/surface-linux-wayland", title: "On Linux (Wayland): a normal window the user moves, the pill's own size", width: W, height: 200, render: () => <SurfaceScreen env={SURFACES["linux-wayland"]} width={W} height={200} /> },
   { id: "pill/compact", title: "Compact: who it messages, and the voice circle", width: W, height: 120, render: () => <Desk width={W} height={120}><BarFrame /></Desk> },
+  { id: "pill/compact-dark", title: "Compact on a dark desk: living bot face, idle", width: W, height: 120, render: () => <Desk width={W} height={120} dark><BarFrame /></Desk> },
   { id: "pill/compact-hovered", title: "Compact, under the pointer: it grows by the same few pixels as every pill", width: W, height: 120, render: () => <Desk width={W} height={120}><BarFrame hovered /></Desk> },
   { id: "pill/typing", title: "Typing: the pill widens, ↗ and ⋯ float at the field's end, the circle sends", width: W, height: 120, render: () => <Desk width={W} height={120}><BarFrame presentation="expanded" draft={NOTES} /></Desk> },
+  { id: "pill/typing-dark", title: "Typing on a dark desk: living bot face listening", width: W, height: 120, render: () => <Desk width={W} height={120} dark><BarFrame presentation="expanded" draft={NOTES} /></Desk> },
   { id: "pill/typing-long", title: "Typing several lines: the pill grows with them and ↗ ⋯ give way", width: W, height: 190, render: () => <Desk width={W} height={190}><BarFrame presentation="expanded" draft={LONG} lines={4} /></Desk> },
   { id: "pill/typing-more-menu", title: "Typing, with ⋯ open", width: W, height: 220, render: () => <Desk width={W} height={220}><BarFrame presentation="expanded" draft="Check the tray fix" menu="more" /></Desk> },
   { id: "pill/targets-menu", title: "Choosing who to message: every bot is a target", width: W, height: 240, render: () => <Desk width={W} height={240}><BarFrame presentation="expanded" menu="targets" /></Desk> },
+  {
+    id: "pill/targets-menu-dark",
+    title: "Choosing who to message on a dark desk: bot faces in idle, asleep and working moods",
+    width: W,
+    height: 240,
+    render: () => (
+      <Desk width={W} height={240} dark>
+        <BarFrame
+          presentation="expanded"
+          menu="targets"
+          targets={[
+            { ...TARGETS[0]!, mood: "idle" },
+            { ...TARGETS[1]!, mood: "asleep" },
+            { ...TARGETS[2]!, mood: "working" },
+          ]}
+        />
+      </Desk>
+    ),
+  },
   { id: "pill/targets-menu-plugins", title: "Choosing who to message: the bots, then the plugins' pill.target entries under a hairline", width: W, height: 360, render: () => <Desk width={W} height={360}><BarFrame presentation="expanded" menu="targets" targets={WITH_PLUGIN_TARGETS} /></Desk> },
   { id: "pill/working", title: "Working: the plume, each tool thrown out of the nozzle, the stop circle", width: W, height: 120, render: () => <Desk width={W} height={120}><BarFrame running /></Desk> },
   { id: "pill/working-stopping", title: "Working, stop pressed and not yet confirmed", width: W, height: 120, render: () => <Desk width={W} height={120}><BarFrame running stopping /></Desk> },
@@ -348,12 +369,12 @@ export const PILL_STORIES: Story[] = [
   },
   {
     id: "pill/plume-palettes",
-    title: "Plume colours: the pill's blue, and each agent's own",
+    title: "Plume colours: the pill's neutral one, and each agent's own",
     width: 2 * 330 + 8,
     height: 4 * 52 + 3 * 8,
     render: () => (
       <div style={{ display: "grid", gridTemplateColumns: "repeat(2, 330px)", gap: 8, background: "#141826", padding: 0 }}>
-        {[PALETTES.blue, ...CHILD_PALETTES].map((palette, i) => (
+        {[PALETTES.neutral, ...CHILD_PALETTES].map((palette, i) => (
           <div key={i} style={{ width: 330, height: 52, display: "flex", alignItems: "center", justifyContent: "center" }}>
             <Shell
               size={COMPACT}

@@ -80,7 +80,7 @@ describeWithEmbeddedRuntime("a bot's working folder inside a home folder its wal
       // The command exited 0, and the bot still reads why it couldn't write beside it: the runtime's line and MOSS's.
       expect(all).toContain("[exit 0]");
       expect(all).toContain("not writable this run");
-      expect(all).toContain("[MOSS] This computer's sandbox couldn't finish checking");
+      expect(all).toContain("[MOSS] This environment's sandbox couldn't finish checking");
     } finally {
       await driver.stop();
     }

@@ -427,7 +427,7 @@ export function repositoryPlansDirectoryProblem(value: unknown): string | undefi
   if (value.length > MAX_PLANS_DIRECTORY_LENGTH) return `"plansDirectory" exceeds ${MAX_PLANS_DIRECTORY_LENGTH} characters`;
   // eslint-disable-next-line no-control-regex
   if (/[\u0000-\u001f\u007f]/.test(value)) return `"plansDirectory" contains control characters, which cannot appear in a path`;
-  if (value.startsWith("/") || value.startsWith("~")) return `"plansDirectory" from a repository tier must be RELATIVE to the project root`;
+  if (value.startsWith("/") || value.startsWith("~")) return `"plansDirectory" from a repository tier must be RELATIVE to the working folder`;
   if (value.split("/").includes("..")) return `"plansDirectory" from a repository tier must not traverse upward`;
   return undefined;
 }

@@ -9,7 +9,8 @@
 //   * `system/init.tools` — the EAGER set, exactly: chat's and dispatch's ALLOWED lists (`Options.tools`)
 //     plus the eager capability tools; code's full built-in set;
 //   * the DEFERRED set — `ToolSearch`'s own `total_deferred_tools`, and a `select:` that loads exactly the
-//     deferred tools the ruling names (`Computer`, `Browser`, `CronList`, the office/LSP tools in code)
+//     deferred tools the ruling names (`Computer`, `CronList`, the office/LSP tools in code;
+//     `Browser` stays in the probe below to pin that it loads nothing any more)
 //     and nothing outside the mode's set;
 //   * the renamed tools are reachable under their PLAIN names, and only those (`ListSessions` runs; the
 //     old `mcp__moss__sessions__list_sessions` is not a tool the model is offered);
@@ -24,6 +25,10 @@ import { EXA_API_KEY_SECRET } from "../../src/agent/exa-key";
 import { startDaemon, type RunningDaemon } from "../../src/daemon";
 import { describeWithEmbeddedRuntime } from "../helpers/embedded-runtime";
 import { darwinTest } from "../helpers/darwin-only";
+import { sandboxAvailable } from "../../src/agent/sandbox";
+
+/** ComputerV2 is offered only where its worker can start (the macOS sandbox). */
+const CU: string[] = sandboxAvailable() ? ["ComputerV2"] : [];
 
 class TestClient {
   private decoder = new LineDecoder();
@@ -87,7 +92,9 @@ async function bootDaemon(withExa: boolean): Promise<{ home: string; work: strin
   }, null, 2));
   const secrets = new FileSecretStore(join(home, "test-secrets"));
   if (withExa) await secrets.set(EXA_API_KEY_SECRET, "exa-test-key-not-real");
-  const daemon = await startDaemon({ home, secrets, agentProvider: null });
+  const daemon = await startDaemon({ home, secrets, agentProvider: null,
+    // The helper the computer tool drives is present (a fake): the tool is offered only where it is.
+    computerUse: { launcher: { installed: () => true, launch: async () => {} } } });
   const client = await TestClient.connect(daemon.socketPath);
   await client.call(METHODS.hello, { protocolVersion: PROTOCOL_VERSION, role: "harness", token: daemon.tokens.harness, clientName: "e2e" });
   // The working directory beside the MOSS home, never in it (`workDirInHomeRefusal`).
@@ -149,7 +156,7 @@ describe("the tool surface (Exa key stored)", () => {
   beforeAll(async () => { d = await bootDaemon(true); }, 60_000);
   afterAll(async () => { d.client.close(); await d.daemon.stop(); rmSync(d.home, { recursive: true, force: true }); });
 
-  test("DISPATCH: exactly the ruling's allowed set up front; Computer/Browser/CronList deferred; the renamed tools run by their plain names", async () => {
+  test("DISPATCH: exactly the ruling's allowed set up front; Computer/CronList deferred; the renamed tools run by their plain names", async () => {
     const { sessionId } = await d.client.call<{ sessionId: string }>(METHODS.sessionDispatch, {});
     await d.daemon.moss.get(sessionId)?.end();
     d.daemon.sessions.setModel(sessionId, "winter-test/calls");
@@ -168,9 +175,9 @@ describe("the tool surface (Exa key stored)", () => {
     // ComputerV2 (2026-10-08) is built instead of the old Computer, deferred like it.
     // SendMessage's standing twin loads with it (deferred, the same executor); ListAgents is not Dispatch's, so
     // its twin is hidden.
-    expect([...search.matches].sort()).toEqual(["Browser", "ComputerV2", "CronList", "ListSessions", "SpawnSession", SEND_MESSAGE_TWIN]);
-    // The deferred pool: the three the ruling names, plus SendMessage's standing twin (see above).
-    expect(search.total_deferred_tools).toBe(4);
+    expect([...search.matches].sort()).toEqual([...CU, "CronList", "ListSessions", "SpawnSession", SEND_MESSAGE_TWIN]);
+    // The deferred pool: the two the ruling names, plus SendMessage's standing twin (see above).
+    expect(search.total_deferred_tools).toBe(2 + CU.length);
     // `ListSessions` runs (a real listing); the OLD spelling — what a resumed coordinator's history may
     // teach the model — still runs as the same tool; and a built-in outside the allowed list is refused
     // as no such tool.
@@ -185,35 +192,37 @@ describe("the tool surface (Exa key stored)", () => {
     const calls = d.daemon.sessions.read(sessionId).filter((e) => e.type === "tool_call") as Array<{ name: string }>;
     expect(calls.map((c) => c.name)).toContain("list_sessions");
     // The MODEL is told which tools are deferred: the runtime's persisted `deferred_tools_delta` names
-    // exactly the three the ruling defers (never the standing server's twin of SendMessage).
-    expect(announcedDeferred(d.daemon, sessionId)).toEqual(["Browser", "ComputerV2", "CronList"]);
+    // exactly the two the ruling defers (never the standing server's twin of SendMessage).
+    expect(announcedDeferred(d.daemon, sessionId)).toEqual([...CU, "CronList"]);
     // The incarnation passed the fail-closed init check (nothing outside its allowed list was offered).
     expect(d.daemon.sessions.read(sessionId).filter((e) => e.type === "agent_error")).toEqual([]);
   }, 60_000);
 
-  test("CHAT: no messaging trio (SendMessage/ListAgents/ReadNotifications removed 2026-10-02), Browser deferred, Search not WebSearch", async () => {
+  test("CHAT: no messaging trio (SendMessage/ListAgents/ReadNotifications removed 2026-10-02), no Browser tool any more, Search not WebSearch", async () => {
     const { sessionId } = await d.client.call<{ sessionId: string }>(METHODS.sessionCreate, { scope: "e2e", mode: "chat", model: "winter-test/calls" });
     const s = await surfaceOf(d, sessionId, [
       `CALL ToolSearch {"query":"select:${PROBE}"}`,
-      // Loaded, then CALLED by its plain name: it runs (chat's read-only verb set), through the gate and
-      // the connector floor — a plain-named capability tool is not a connector action.
+      // There is no Browser tool to load or call any more (it left with the Browser tool plugin on
+      // 2026-12-22; OpenSky's js tool is the browser door, as a plugin tool, and no plugin is wired here).
       `CALL Browser {"verb":"tabs"}`,
     ].join("\n"));
     // `advisor` is chat-allowed but advertised only when a reviewer resolves (none for a test double).
     expect(s.eager).toEqual(["AskUserQuestion", "Search", "ToolSearch", "WebFetch"]);
     const search = toolSearchResult(s);
-    // Browser alone: the standing twins of SendMessage/ListAgents go with their natives, so selecting them by
-    // name loads nothing (A-M1 review M9: probed explicitly, since no daemon-side deny backs this any more).
-    expect([...search.matches].sort()).toEqual(["Browser"]);
+    // Nothing deferred is chat's: every capability tool is another mode's, and the standing twins of
+    // SendMessage/ListAgents go with their natives, so selecting any of them by name loads nothing
+    // (A-M1 review M9: probed explicitly, since no daemon-side deny backs this any more).
+    expect([...search.matches].sort()).toEqual([]);
     expect(search.matches).not.toContain(SEND_MESSAGE_TWIN);
     expect(search.matches).not.toContain(LIST_AGENTS_TWIN);
-    expect(search.total_deferred_tools).toBe(1);
+    expect(search.total_deferred_tools).toBe(0);
     const browsed = s.results[1]!;
     expect(browsed.name).toBe("Browser");
-    expect(browsed.content).not.toContain("No such tool");
-    expect(browsed.content).not.toContain("deferred tool that has not been loaded");
+    // The calls double echoes a call no tool answered, name and input only: no Browser tool ran.
+    expect(browsed.content).toBe('Browser:{"verb":"tabs"}');
     expect(d.daemon.sessions.read(sessionId).filter((e) => e.type === "approval_requested")).toEqual([]);
     const calls = d.daemon.sessions.read(sessionId).filter((e) => e.type === "tool_call") as Array<{ name: string }>;
+    // The attempt is recorded under the old host name; the echo above shows no tool answered it.
     expect(calls.map((c) => c.name)).toEqual(["ToolSearch", "browser"]);
     expect(d.daemon.sessions.read(sessionId).filter((e) => e.type === "agent_error")).toEqual([]);
   }, 60_000);
@@ -256,12 +265,12 @@ describeWithEmbeddedRuntime("the tool surface — CODE (embedded, like every ses
     ]);
     const search = toolSearchResult(s);
     expect([...search.matches].sort()).toEqual([
-      "Agent", "Browser", "ComputerV2", "CronList", "Edit", "Glob", "Grep", "ListAgents", "Monitor", "Write",
+      "Agent", ...CU, "CronList", "Edit", "Glob", "Grep", "ListAgents", "Monitor", "Write",
       LIST_AGENTS_TWIN, "mcp__moss__lsp__lsp", "mcp__moss__office__docs", "mcp__moss__office__sheets", "mcp__moss__office__slides",
       SEND_MESSAGE_TWIN,
     ]);
-    // Browser, ComputerV2, CronList, the three office tools, LSP — and the two standing twins.
-    expect(search.total_deferred_tools).toBe(9);
+    // ComputerV2, CronList, the three office tools, LSP — and the two standing twins.
+    expect(search.total_deferred_tools).toBe(7 + CU.length);
   }, 60_000);
 
   // ComputerV2 (2026-10-08): no card per script — the call itself must REACH the daemon under every

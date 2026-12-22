@@ -107,7 +107,7 @@ export class CloudPairer {
         const isVm = p !== undefined && p.computer === mine.name && p.kind === "cloud" && p.runsCore === true
           && p.answerKey === undefined && (p.answerKeys === undefined || Object.keys(p.answerKeys).length === 0);
         if (!isVm || s.view.words === undefined) {
-          this.#o.log?.(`cloud computer ${mine.name}: a device that isn't it used its pairing; refused`);
+          this.#o.log?.(`cloud environment ${mine.name}: a device that isn't it used its pairing; refused`);
           await this.#o.pairing.cancel(s.view.pairingId);
           return;
         }
@@ -121,7 +121,7 @@ export class CloudPairer {
         this.#pending.delete(s.view.pairingId);
       }
     } catch (e) {
-      this.#o.log?.(`cloud computer ${mine.name}: its pairing didn't finish (${(e as Error).message})`);
+      this.#o.log?.(`cloud environment ${mine.name}: its pairing didn't finish (${(e as Error).message})`);
     }
   }
 }

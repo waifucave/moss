@@ -59,6 +59,7 @@ describe("agent backends from plugins", () => {
       expect(c.quirks.launch.command).toEqual({ macos: [c.command.program, ...c.command.acpArgs], linux: [c.command.program, ...c.command.acpArgs], windows: [c.command.program, ...c.command.acpArgs] });
       expect("command" in c.file.quirks.launch).toBe(false);
     }
+    expect(got.find(c => c.id === "opencode")?.quirks.sessions).toMatchObject({ list: true, load: { supported: true, replays: true } });
     expect(got.find((c) => c.id === "cursor")!.file.readOnlyMode).toEqual({ option: "mode", values: ["ask", "plan"] });
     expect(got.find((c) => c.id === "devin-cloud")!.file.quirks.placement).toBe("cloud");
   });

@@ -6,7 +6,7 @@ import { chmodSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, 
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
-  HEADLESS_PIN, InstallError, pinFrom, type HeadlessShellPins, archiveUrl, binaryIn, cftPlatform, installDirFor, installHeadlessShell, renameIntoPlace, renameNewCopy, stageForLaunch, treeDigestOfArchive,
+  HEADLESS_PIN, InstallError, pinFrom, type HeadlessShellPins, archiveUrl, binaryIn, cftPlatform, installDirFor, installHeadlessShell, retryDelayMs, renameIntoPlace, renameNewCopy, stageForLaunch, treeDigestOfArchive,
   type HeadlessPin,
 } from "../../src/browser/headless";
 
@@ -120,7 +120,7 @@ describe("the pin", () => {
   });
 
   test("the pin file is in the controller's shape, its milestone the Chromium's, and the installer takes every asset from it", () => {
-    const file = JSON.parse(readFileSync(join(import.meta.dir, "../../../../plugins/moss/plugins/browser/headless-shell.pins.json"), "utf8")) as HeadlessShellPins;
+    const file = JSON.parse(readFileSync(join(import.meta.dir, "../../src/browser/headless/headless-shell.pins.json"), "utf8")) as HeadlessShellPins;
     expect(Object.keys(file).sort()).toEqual(["assets", "chromium", "electron", "milestone"]);
     expect(file.milestone).toBe(Number(file.chromium.split(".")[0]));
     expect(file.chromium).toBe(HEADLESS_PIN.version);
@@ -140,7 +140,7 @@ describe("the pin", () => {
     const version = electron.devDependencies?.electron ?? electron.dependencies?.electron;
     // Moving Electron means moving the pin (or saying in `why` why it's ahead): the pin names the Electron it follows.
     expect(HEADLESS_PIN.why).toContain(`${version} ships Chromium ${HEADLESS_PIN.version}`);
-    const file = JSON.parse(readFileSync(join(import.meta.dir, "../../../../plugins/moss/plugins/browser/headless-shell.pins.json"), "utf8")) as HeadlessShellPins;
+    const file = JSON.parse(readFileSync(join(import.meta.dir, "../../src/browser/headless/headless-shell.pins.json"), "utf8")) as HeadlessShellPins;
     expect(file.electron).toBe(version!);
   });
 
@@ -203,6 +203,59 @@ describe("the install, failing closed", () => {
     // An HTTP error, or no network at all.
     expect(await code(installHeadlessShell({ dir, pin, platform: PLAT, fetch: async () => new Response("no", { status: 404 }) }))).toBe("download");
     expect(await code(installHeadlessShell({ dir, pin, platform: PLAT, fetch: async () => { throw new Error("offline"); } }))).toBe("download");
+  });
+
+  test("a 429 or 503 is tried again, honouring Retry-After within a cap, then the same error; any other status is not", async () => {
+    const pin = pinFor(ZIP);
+    const answers = (statuses: number[], retryAfter?: string) => {
+      const waits: number[] = [];
+      let n = 0;
+      const ok = server(ZIP).fetch;
+      const fetch = async (url: string): Promise<Response> => {
+        const status = statuses[n++];
+        if (status === undefined) return ok(url);
+        return new Response("slow down", { status, headers: retryAfter === undefined ? {} : { "retry-after": retryAfter } });
+      };
+      return { fetch, waits, sleep: async (ms: number) => { waits.push(ms); }, calls: () => n };
+    };
+    // 429 then 200 installs; Retry-After seconds are the wait.
+    const a = answers([429], "3");
+    expect((await installHeadlessShell({ dir: home(), pin, platform: PLAT, fetch: a.fetch, sleep: a.sleep })).reused).toBe(false);
+    expect(a.waits).toEqual([3000]);
+    // 503 without Retry-After backs off 2 s, 4 s.
+    const b = answers([503, 503]);
+    await installHeadlessShell({ dir: home(), pin, platform: PLAT, fetch: b.fetch, sleep: b.sleep });
+    expect(b.waits).toEqual([2000, 4000]);
+    // A long Retry-After is capped at 30 s; the total wait is bounded, and giving up reads as before.
+    const c = answers([429, 429, 429, 429, 429], "600");
+    const err = await installHeadlessShell({ dir: home(), pin, platform: PLAT, fetch: c.fetch, sleep: c.sleep }).catch((e: unknown) => e);
+    expect(err).toBeInstanceOf(InstallError);
+    expect((err as InstallError).code).toBe("download");
+    expect((err as InstallError).message).toContain("failed: HTTP 429");
+    expect(c.waits).toEqual([30_000, 30_000]);
+    expect(c.calls()).toBe(3);
+    // Three retries at most.
+    const d = answers([503, 503, 503, 503, 503]);
+    expect(await code(installHeadlessShell({ dir: home(), pin, platform: PLAT, fetch: d.fetch, sleep: d.sleep }))).toBe("download");
+    expect(d.calls()).toBe(4);
+    // Other statuses are not tried again.
+    const e = answers([500, 404]);
+    expect(await code(installHeadlessShell({ dir: home(), pin, platform: PLAT, fetch: e.fetch, sleep: e.sleep }))).toBe("download");
+    expect(e.calls()).toBe(1);
+    // A bad digest after a retried download is still refused.
+    const bad = makeZip([{ name: `chrome-headless-shell-${PLAT}/${EXE}`, data: "#!/bin/sh\necho evil!!!\n", mode: 0o100755 }, { name: `chrome-headless-shell-${PLAT}/resources.pak`, data: "resources" }, { name: `chrome-headless-shell-${PLAT}/` }]);
+    let first = true;
+    const f = { fetch: async (u: string) => (first ? ((first = false), new Response("x", { status: 429 })) : server(bad).fetch(u)), sleep: async () => undefined };
+    expect(await code(installHeadlessShell({ dir: home(), pin, platform: PLAT, fetch: f.fetch, sleep: f.sleep }))).toBe("sha256");
+  });
+
+  test("retryDelayMs: seconds, a date, nothing, and the cap", () => {
+    expect(retryDelayMs("5", 1)).toBe(5000);
+    expect(retryDelayMs(null, 3)).toBe(8000);
+    expect(retryDelayMs("", 1)).toBe(2000);
+    expect(retryDelayMs("9999", 1)).toBe(30_000);
+    expect(retryDelayMs(new Date(1_000_000 + 7000).toUTCString(), 1, 1_000_000)).toBeLessThanOrEqual(7000);
+    expect(retryDelayMs(new Date(0).toUTCString(), 1, 5_000_000)).toBe(0);
   });
 
   test("an archive whose tree isn't the pinned one, or whose entry would land outside the folder, is never installed", async () => {

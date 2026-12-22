@@ -2,7 +2,7 @@ import Foundation
 import Security
 
 /// The phone core's store on the iPhone: generic-password items of one service, in the app's own default access group
-/// (one per app: MOSS and MOSS Code are two paired devices), kept on this device only (`…ThisDeviceOnly`: never synced,
+/// (or the explicit shared group for enrollment only), kept on this device only (`…ThisDeviceOnly`: never synced,
 /// never restored to another device from a backup) and readable after the first unlock (so the app reconnects in the
 /// background). No item carries access control, so nothing here can raise a Face ID, Touch ID or passcode prompt.
 ///
@@ -31,14 +31,16 @@ public final class KeychainItems: @unchecked Sendable {
     }
 
     public let service: String
+    private let group: String?
     private let api: API
     private let lock = NSLock()
 
-    public init(service: String, api: API = .system) { self.service = service; self.api = api }
+    public init(service: String, group: String? = nil, api: API = .system) { self.service = service; self.group = group; self.api = api }
 
     private func base(_ name: String? = nil) -> [String: Any] {
         var q: [String: Any] = [kSecClass as String: kSecClassGenericPassword, kSecAttrService as String: service,
                                 kSecAttrSynchronizable as String: kCFBooleanFalse as Any]
+        if let group { q[kSecAttrAccessGroup as String] = group }
         if let name { q[kSecAttrAccount as String] = name }
         return q
     }
@@ -91,6 +93,11 @@ public final class KeychainItems: @unchecked Sendable {
 
     /// How many items this service holds now (for the unpair's proof).
     public func count() throws -> Int {
+        try names().count
+    }
+
+    /// Account names of every item stored under this service (never their secret values).
+    public func names() throws -> [String] {
         lock.lock(); defer { lock.unlock() }
         var q = base()
         q[kSecReturnAttributes as String] = true
@@ -98,9 +105,17 @@ public final class KeychainItems: @unchecked Sendable {
         var out: CFTypeRef?
         let status = api.copyMatching(q as CFDictionary, &out)
         switch status {
-        case errSecSuccess: return (out as? [[String: Any]])?.count ?? 0
-        case errSecItemNotFound: return 0
+        case errSecSuccess:
+            return (out as? [[String: Any]])?.compactMap { $0[kSecAttrAccount as String] as? String } ?? []
+        case errSecItemNotFound: return []
         default: throw Self.failure(status, "read")
+        }
+    }
+
+    /// Removes every item in this service whose account name matches `predicate`.
+    public func deleteMatching(_ predicate: (String) -> Bool) throws {
+        for name in try names() where predicate(name) {
+            try delete(name)
         }
     }
 }

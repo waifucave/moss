@@ -160,9 +160,9 @@ const SAY: Readonly<Record<PersonReadWhy, (rule: string) => string>> = {
   "too-long": (r) => `${r} is longer than a rule can be (${PERSON_READ_RULE_MAX_CHARS} characters), so a bot is not held to it.`,
   "odd-name": (r) => `${r} names a folder whose name (a backslash, a trailing space, or characters the sandbox reads as a pattern) the agent runtime does not map to the real folder: a bot's file tools are held to it, but its commands are not.`,
   "user-form": (r) => `${r} uses a form (~name or $HOME) that MOSS can't turn into a place, so a bot is not held to it. Write the place as ~/… or as an absolute path starting with //.`,
-  "windows-pattern": (r) => `${r} is a pattern with no drive: a bot's file tools are held to it everywhere on this computer, and its commands, and a command another of your computers runs here, only inside the folders they can write (a file the command can only read is not held back by it). A rule that names a drive (//C:/...) or ~/... is held wherever it points. A command can't rename or delete a folder above a file a rule holds, so rm -rf of a folder with a held file inside it (a .env deep in node_modules) fails in that session.`,
+  "windows-pattern": (r) => `${r} is a pattern with no drive: a bot's file tools are held to it everywhere on this environment, and its commands, and a command another of your environments runs here, only inside the folders they can write (a file the command can only read is not held back by it). A rule that names a drive (//C:/...) or ~/... is held wherever it points. A command can't rename or delete a folder above a file a rule holds, so rm -rf of a folder with a held file inside it (a .env deep in node_modules) fails in that session.`,
   "plugins-unfenced": () => "Your read rules don't hold for the programs plugins start on this system: they aren't sandboxed here (only on macOS). A plugin you allowed can read a file you ruled out.",
-  "linux-pattern": (r) => `${r} is a pattern: a bot's file tools are held to it everywhere on this computer, and its commands only inside the folders they can write; a command another of your computers runs here is held to exact paths only, never to a pattern.`,
+  "linux-pattern": (r) => `${r} is a pattern: a bot's file tools are held to it everywhere on this environment, and its commands only inside the folders they can write; a command another of your environments runs here is held to exact paths only, never to a pattern.`,
 };
 
 /** What a person's read rules mean for a bot (see the header). Never throws on a rule it can't read: it says so. */
@@ -337,9 +337,10 @@ const unescaped = (p: string): string => p.replace(/\\([\\\[\]()|+^$*])/g, "$1")
 /** How many times a rule's own place was looked at on disk (a row counts them: a search of many files looks once). */
 export const judgeStats = { stats: 0, walked: 0 };
 
-function identOf(path: string): string | undefined {
+/** A file's identity: its device and file number, each with all its bits (a Windows file number is 64 bits wide, and as a plain number two neighbours can read the same). */
+export function identOf(path: string, stat: (p: string, o: { bigint: true }) => { isFile(): boolean; dev: bigint; ino: bigint } = statSync as never): string | undefined {
   try {
-    const st = statSync(path);
+    const st = stat(path, { bigint: true });
     return st.isFile() ? `${st.dev}:${st.ino}` : undefined;
   } catch { return undefined; }
 }

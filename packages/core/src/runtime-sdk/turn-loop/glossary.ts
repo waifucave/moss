@@ -28,7 +28,9 @@ export const GLOSSARY_TOOL_NAME = "Glossary";
 
 /** One thing the index knows. */
 export interface GlossaryItem {
-  kind: "tool" | "skill" | "agent" | "plugin" | "point";
+  /** `environment tool`: a tool only another of the person's environments has (`tree/run-tool.ts`): found, never loaded; its
+   *  `body` is its name, environment, description and input schema, to run with `run_tool`. */
+  kind: "tool" | "skill" | "agent" | "plugin" | "point" | "environment tool";
   name: string;
   description: string;
   /** What `load` answers for a skill (its instructions), an agent definition, a plugin or a point. */
@@ -40,6 +42,7 @@ export interface GlossaryItem {
 }
 
 export interface GlossaryDeps {
+  modelName?(name: string): string;
   /** The session's tools, loaded or on-demand: `name`, its description and schema. */
   tools(): readonly { name: string; description?: string; inputSchema?: unknown }[];
   /** The plugin registry, for skills, agent definitions, plugins and points; the session's own scope applies. */
@@ -52,6 +55,9 @@ export interface GlossaryDeps {
   servers?(): readonly Pick<BotMcpServer, "server" | "plugin" | "instructions" | "tools">[];
   /** The session's bot: a plugin it built that is stopped or waits for the OK is listed to it. */
   bot?: string;
+  /** The tools only other environments have, on the environments the session has attached to (`otherToolItems`): found by a
+   *  search with their schema, never loaded (they run with `run_tool`). */
+  others?(): readonly { name: string; description: string; body: string; searchText: string }[];
 }
 
 /** The most tools loading a plugin makes callable at once; past it, the bot loads the ones it needs by name. */
@@ -188,6 +194,7 @@ export function glossaryIndex(deps: GlossaryDeps): GlossaryItem[] {
     try { schema = JSON.stringify(t.inputSchema ?? {}); } catch { schema = ""; }
     items.push({ kind: "tool", name: t.name, description: (t.description ?? "").split("\n")[0]!.slice(0, 300), searchText: `${t.description ?? ""} ${schema}` });
   }
+  for (const o of deps.others?.() ?? []) items.push({ kind: "environment tool", name: o.name, description: o.description, body: o.body, searchText: o.searchText });
   const reg = deps.registry;
   if (reg === undefined) return items;
   for (const c of reg.entries("skills")) {
@@ -257,7 +264,8 @@ export function glossaryIndex(deps: GlossaryDeps): GlossaryItem[] {
     // children's are theirs, under their own ids).
     const own = servers.filter((sv) => sv.plugin === p.id);
     const instructions = own.filter((sv) => sv.instructions !== undefined && sv.instructions.trim() !== "").map((sv) => `${own.length > 1 ? `[${sv.server}]\n` : ""}${sv.instructions!.trim()}`);
-    const tools = own.flatMap((sv) => sv.tools.map((t) => ({ name: `mcp__${sv.server}__${t.name}`, line: (t.description ?? "").split("\n")[0]!.trim().slice(0, 200) })));
+    const modelName = deps.modelName ?? ((name: string) => name);
+    const tools = own.flatMap((sv) => sv.tools.map((t) => ({ name: modelName(`mcp__${sv.server}__${t.name}`), line: (t.description ?? "").split("\n")[0]!.trim().slice(0, 200) })));
     const skills = items.filter((i) => i.kind === "skill" && i.name.startsWith(`${p.id}:`));
     const agents = items.filter((i) => i.kind === "agent" && i.name.startsWith(`${p.id}:`));
     const declared = points.filter((pt) => pt.declaredBy !== "core" && pt.declaredBy.pluginId === p.id);
@@ -353,6 +361,8 @@ export function searchGlossary(items: readonly GlossaryItem[], query: string, ma
 }
 
 function line(item: GlossaryItem): string {
+  // A tool only another environment has is answered whole (its environment and input schema): it is never loaded.
+  if (item.kind === "environment tool" && item.body !== undefined) return `- ${item.body.split("\n").join("\n  ")}`;
   return `- ${item.name} (${item.kind}): ${item.description || "no description"}`;
 }
 
@@ -371,7 +381,10 @@ export function resolveGlossary(items: readonly GlossaryItem[], input: { query?:
   const searches = queries.map((query) => ({ query, items: searchGlossary(items, query) }));
   const toolNames: string[] = [];
   const loads = loadNames.map((name) => {
-    const item = items.find((i) => i.name === name) ?? items.find((i) => i.name.toLowerCase() === name.toLowerCase());
+    // A name a tool here and a tool only another environment has share is this environment's tool.
+    const here = items.filter((i) => i.kind !== "environment tool");
+    const item = here.find((i) => i.name === name) ?? here.find((i) => i.name.toLowerCase() === name.toLowerCase())
+      ?? items.find((i) => i.name === name) ?? items.find((i) => i.name.toLowerCase() === name.toLowerCase());
     if (item === undefined) return { name };
     if (item.kind === "tool") toolNames.push(item.name);
     else if (item.loads !== undefined) toolNames.push(...item.loads);

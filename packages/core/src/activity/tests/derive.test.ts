@@ -88,6 +88,61 @@ describe("a bot's state in the feed", () => {
     host.put(view({ id: "s_task", kind: "agent", bot: "alpha", status: "idle", title: "Fix the build" }));
     expect(bots(feed)[0]!.state).not.toBe("stuck");
   });
+
+  test("asleep when paused or its environment is off, waking back when resumed or online; listening while spoken/typed to", () => {
+    const host = new Host();
+    const asleepSessions = new Set<string>();
+    const hostWithAsleep = Object.assign(host, { isAsleep: (id: string) => asleepSessions.has(id) });
+    const feed = new EngineActivityFeed();
+    let paused = false;
+    let envOff = false;
+    const availListeners = new Listeners<void>();
+    const t = new ActivityTracker({
+      host: hostWithAsleep,
+      feed,
+      now: () => 1000,
+      botName: (id) => (id === "alpha" ? "Alpha" : undefined),
+      botIds: () => ["alpha"],
+      isPaused: () => paused,
+      isBotAsleep: () => envOff,
+      watchAvailability: (fn) => availListeners.add(fn),
+    });
+    t.start();
+    host.put(view({ id: "s_a", kind: "bot", bot: "alpha", status: "idle" }));
+    expect(bots(feed)[0]!.state).toBe("idle");
+
+    // Typing / speaking sets listening while idle.
+    t.setListening("alpha", true);
+    expect(bots(feed)[0]!.state).toBe("listening");
+
+    // Pause makes the bot asleep even while listening was set.
+    paused = true;
+    availListeners.emit();
+    expect(bots(feed)[0]!.state).toBe("asleep");
+
+    // Resuming wakes the bot back to listening, then clearing listening returns to idle.
+    paused = false;
+    availListeners.emit();
+    expect(bots(feed)[0]!.state).toBe("listening");
+    t.setListening("alpha", false);
+    expect(bots(feed)[0]!.state).toBe("idle");
+
+    // Environment off (via isBotAsleep or host.isAsleep) makes the bot asleep, and back on wakes it.
+    envOff = true;
+    availListeners.emit();
+    expect(bots(feed)[0]!.state).toBe("asleep");
+    envOff = false;
+    availListeners.emit();
+    expect(bots(feed)[0]!.state).toBe("idle");
+
+    asleepSessions.add("s_a");
+    host.put(view({ id: "s_a", kind: "bot", bot: "alpha", status: "idle", updatedAt: 2 }));
+    expect(bots(feed)[0]!.state).toBe("asleep");
+    asleepSessions.delete("s_a");
+    host.put(view({ id: "s_a", kind: "bot", bot: "alpha", status: "idle", updatedAt: 3 }));
+    expect(bots(feed)[0]!.state).toBe("idle");
+    t.stop();
+  });
 });
 
 describe("a code session's state in the feed", () => {

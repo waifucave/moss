@@ -1,0 +1,21 @@
+[package]
+name = "moss-win-launch"
+version = "0.0.0"
+edition = "2021"
+publish = false
+license = "Apache-2.0"
+description = "A window-less launcher for the engine's Windows logon task: starts one program with no console window, in a job that ends with the launcher"
+
+[[bin]]
+name = "moss-win-launch"
+path = "src/main.rs"
+
+# No dependencies: the few Win32 calls it makes are declared by hand in src/win.rs (as native/conpty does).
+[dependencies]
+
+[profile.release]
+opt-level = 3
+debug = false
+codegen-units = 16
+lto = false
+panic = "abort"

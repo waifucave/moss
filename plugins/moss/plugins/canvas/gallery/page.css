@@ -147,19 +147,6 @@ body {
   min-height: 0;
 }
 
-.g-tab {
-  display: flex;
-  flex: 1 1 auto;
-  align-items: flex-start;
-  justify-content: space-between;
-  padding: 10px 14px;
-  background: var(--moss-color-surface);
-}
-
-.g-tab__title {
-  font-weight: 600;
-}
-
 /* `#freeze=1` (the pictures only): headless captures don't advance CSS animations, so each is pinned part-way: the light
    a third of the way round, the dashes moved on. */
 [data-freeze] .cv-ring::before {

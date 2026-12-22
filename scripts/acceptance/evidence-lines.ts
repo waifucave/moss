@@ -33,6 +33,7 @@ export const EVIDENCE_LINES: readonly EvidenceLine[] = [
   { for: "a surface put away, summoned or shown again", re: /^surface: \S+ /, example: "surface: moss/pill put away from the tray" },
   { for: "an answer to a sealed card, accepted or refused", re: /^sealed: answer (?:accepted|refused)/, example: "sealed: answer accepted for card_abc123" },
   { for: "a part's approve on a card with boxes opening MOSS Code's own card", re: /^sealed: review opened for \S+/, example: "sealed: review opened for card_abc123" },
+  { for: "a button press delivered before its frame closed", re: /^sealed: press on \S+ button:/, example: "sealed: press on card_abc123 button:approve in moss/island#island: received" },
   { for: "a sealed press's fresh visibility report", re: /^sealed: press on \S+ .*: fresh report /, example: "sealed: press on card_abc123 approve in window 1: fresh report uncovered after 120 ms" },
   { for: "a plugin's command key ran, held, repeated, or the commands' keys bound", re: /^keys: /, example: "keys: acc.ping ran from its key" },
   { for: "a command key's held down and up", re: /^keys: \S+ (?:down|up) from its key/, example: "keys: acc.held down from its key" },
@@ -52,6 +53,7 @@ export const EVIDENCE_LINES: readonly EvidenceLine[] = [
   { for: "a plugin's file grants", re: /^files: \S+: /, example: "files: acc-files: the core keeps no grants yet; the page's token works for the media URL only" },
   { for: "a drop's grants", re: /^files: \S+: a drop gave /, example: "files: acceptance-media: a drop gave 1 grant(s)" },
   { for: "the release notice of an update switching (the upgrade unit)", re: /^release: notice /, example: "release: notice switching" },
+  { for: "the test twin's feed seam: the update downloaded and checked (the upgrade pair's feed rows, feed-update-step.ts)", re: /^updater: moss-test-feed-seam: \S+ downloaded and checked$/, example: "updater: moss-test-feed-seam: 1.2.4 downloaded and checked" },
   { for: "the app waiting for a daemon", re: /^pair: (?:unavailable|starting-daemon|reconnecting)/, example: "pair: unavailable (the engine isn't running)" },
 ];
 

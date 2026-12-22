@@ -6,12 +6,18 @@
   "description": "The apps' side of one release (spec §3.1): each app's install record, putting its engine under the home and starting it, the catch-up of an app behind the engine and the watch of one ahead, and the app's own updater. Shared by MOSS and MOSS Code; Node only (it runs in Electron's main process), and it imports the protocol and the update feed, never the core.",
   "type": "module",
   "exports": {
+    "./setup-progress": "./src/setup-progress.ts",
     "./release": "./src/release.ts",
     "./engine-launch": "./src/engine-launch.ts",
     "./updater": "./src/updater.ts",
+    "./test-feed": "./src/test-feed.ts",
     "./app-log": "./src/app-log.ts",
     "./stall-watch": "./src/stall-watch.ts",
-    "./gpu-guard": "./src/gpu-guard.ts"
+    "./gpu-guard": "./src/gpu-guard.ts",
+    "./start-time": "./src/start-time.ts",
+    "./last-look": "./src/last-look.ts",
+    "./dev-copy": "./src/dev-copy.ts",
+    "./window-pause": "./src/window-pause.ts"
   },
   "scripts": {
     "test": "bun test",

@@ -211,7 +211,7 @@ export class EngineRecords {
   /** This engine's start, on `home` (its real path), denying `denies`. Written at every start; a failure is logged by the
    *  caller and leaves the guard saying no. */
   note(home: string, denies: readonly string[]): void {
-    if (this.d.boot === undefined) throw new Error("this computer's boot id can't be read");
+    if (this.d.boot === undefined) throw new Error("this environment's boot id can't be read");
     const dir = this.#folder(true);
     if (dir === undefined) throw new Error(`${this.d.dir} isn't a private folder of this person's`);
     const file = join(dir, nameOf(home));

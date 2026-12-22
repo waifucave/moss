@@ -1,17 +1,29 @@
 ---
 title: Panels
-description: Beside a coding session's conversation, MOSS Code has panels for its terminal, its changes, its files and its browser. This page says what each one does.
+description: Use the terminal, changes, files and browser panels in MOSS Code, or try an iOS Simulator on an Apple silicon Mac.
 ---
 
 > **Not released yet.** This page describes MOSS Code as it is being built for the first release.
 
-A session's tab in MOSS Code has a row of panels beside its conversation. Each panel works in the session's own folder, on the computer that holds it.
+A session's tab in MOSS Code has a row of panels beside its conversation. Each panel works in the session's own folder, on the environment that holds it.
 
 | Panel | What it shows |
 | :- | :- |
-| **Terminal** | A terminal in the session's folder, on its computer. |
+| **Terminal** | A terminal in the session's folder, on its environment. |
 | **Changes** | What the session changed: each file against the version it started from, side by side or in one column. |
 | **Files** | The session's folder as a tree you can filter, and the file that's open. |
 | **Browser** | The MOSS Browser: tabs, back, forward and reload, an address bar, and the page itself, the same browser your bots use. |
+
+**File previews.** Select a file in **Files** to see its preview where available. To edit a Word, Excel or PowerPoint file, see [Documents, Sheets and Slides](/docs/office/). Open several documents to keep each in its own tab, named after the file.
+
+## Device preview on Mac
+
+On an Apple silicon Mac, the MOSS Code installer includes the simulator helper. You also need Xcode and an iOS Simulator. If the device list is empty, install an iOS runtime in Xcode’s **Settings** → **Components** and add a simulator in **Devices and Simulators**.
+
+1. In a coding session, press **+** in the panel tab row and choose **Device preview**.
+2. Choose a simulator under **Device**. If it’s off, press **Start this device**. If the picture stops, press **Show the screen** to reconnect.
+3. Click to tap, drag to swipe, or click the screen and type.
+
+If the helper is missing, choose **Get the tool**. If the download fails, choose **Try again**. Device preview is unavailable on Windows and Linux.
 
 Every panel is a plugin that MOSS ships, and a plugin can add a panel of its own. [Plugins](/docs/plugins/) says how plugins are added.

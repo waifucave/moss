@@ -92,6 +92,8 @@ export class RoutineStore {
   constructor(path: string) {
     mkdirSync(dirname(path), { recursive: true });
     this.db = new Database(path);
+    // A write that meets another connection's lock waits for it up to 5 s instead of failing at once (not stored in the file).
+    this.db.exec("PRAGMA busy_timeout = 5000");
     this.db.exec("PRAGMA journal_mode = WAL");
     this.db.run(`CREATE TABLE IF NOT EXISTS routines (
       id TEXT PRIMARY KEY,

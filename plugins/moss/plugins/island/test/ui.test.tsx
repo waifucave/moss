@@ -222,7 +222,7 @@ describe("NeedsYou", () => {
 
 describe("rows", () => {
   test("a row's title lifts under the pointer and its details show", () => {
-    const { container, rerender } = render(<LiftRow title="Studio" side="this computer" trailing={<StatusWord mark={{ kind: "dot", color: "#4CC38A" }} word="Connected" />} />);
+    const { container, rerender } = render(<LiftRow title="Studio" side="this environment" trailing={<StatusWord mark={{ kind: "dot", color: "#4CC38A" }} word="Connected" />} />);
     expect(container.querySelector(".clv-row")?.getAttribute("data-hovered")).toBe("false");
     rerender(<LiftRow title="Studio" hovered below={<span>Paired 3 days ago</span>} />);
     expect(container.querySelector(".clv-row")?.getAttribute("data-hovered")).toBe("true");
@@ -268,5 +268,16 @@ describe("a tab's scrolling list", () => {
     expect(scrollEdges(90, 120, 300)).toEqual({ top: true, bottom: true });
     expect(scrollEdges(180, 120, 300)).toEqual({ top: true, bottom: false });
     expect(scrollEdges(179.7, 120, 300)).toEqual({ top: true, bottom: false });
+  });
+});
+
+describe("bot faces on the island", () => {
+  test("approval cards, question cards, and waiting pills from a bot draw its living face in asking mood", () => {
+    const sealed = render(withKit(<SealedCardContent card={APPROVAL} />));
+    expect(sealed.container.querySelector('canvas.face[data-face="Alpha"][data-mood="asking"]')).not.toBeNull();
+    const question = render(<QuestionCardContent card={QUESTION} draft={emptyDraft()} />);
+    expect(question.container.querySelector('canvas.face[data-face="Alpha"][data-mood="asking"]')).not.toBeNull();
+    const pill = render(<WaitingPill card={APPROVAL_2} rect={{ x: 0, y: 0, width: 220, height: 28 }} />);
+    expect(pill.container.querySelector('canvas.face[data-face="Luna"][data-mood="asking"]')).not.toBeNull();
   });
 });

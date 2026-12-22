@@ -8,8 +8,8 @@ name: wm-win-mount-rows
 on:
   workflow_dispatch:
   push:
-    # Kept proven after it merges: every push to the integration branch and main that touches these paths.
-    branches: ["lane/wm-win-mount", "lane/wm-win-winfsp-setup", "lane-int/moss", "main"]
+    # Kept proven after it merges: every push to main that touches these paths, and twice a day on the integration branch (nightly-lane-int.yml).
+    branches: ["lane/wm-win-mount", "lane/wm-win-winfsp-setup", "main"]
     paths: [".github/workflows/wm-win-mount-rows.yml", "native/mount/src/**", "native/mount/ci/windows/**", "native/mount/Cargo.*", "packages/core/src/fence/win-winfsp.ts", "packages/core/test/fence/win-winfsp.e2e.test.ts", "packages/core/src/mount/**", "packages/core/src/fence/win-fenced.ts", "packages/core/src/runtime-sdk/turn-loop/file-fence.ts", "packages/core/test/mount/windows-mount*.ts", "packages/protocol/src/mount.ts", "scripts/release/winfsp-msi.ts", "scripts/release/build.ts", "apps/desktop/electron-builder.yml", "apps/moss/electron-builder.yml"]
 
 permissions:
@@ -44,7 +44,8 @@ jobs:
         with:
           toolchain: ${{ env.RUST_TOOLCHAIN }}
       - name: Install dependencies
-        run: bun install --frozen-lockfile
+        shell: bash
+        run: bash scripts/ci/bun-install-retry.sh --frozen-lockfile
         env:
           NODE_AUTH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
       - name: Build the helper (MSVC target, the C runtime linked dynamically)
@@ -90,7 +91,8 @@ jobs:
       - name: Build srt-win from the pinned source and compare its digest with the pin
         run: scripts/ci/windows-fence/build-launcher.ps1
       - name: Install dependencies
-        run: bun install --frozen-lockfile
+        shell: bash
+        run: bash scripts/ci/bun-install-retry.sh --frozen-lockfile
         env:
           NODE_AUTH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
       - name: WINFSP_BLOCK switched on for this job's build
@@ -130,7 +132,8 @@ jobs:
       - name: Build srt-win from the pinned source and compare its digest with the pin
         run: scripts/ci/windows-fence/build-launcher.ps1
       - name: Install dependencies
-        run: bun install --frozen-lockfile
+        shell: bash
+        run: bash scripts/ci/bun-install-retry.sh --frozen-lockfile
         env:
           NODE_AUTH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
       - name: Build moss-core.exe
@@ -162,7 +165,8 @@ jobs:
         with:
           toolchain: ${{ env.RUST_TOOLCHAIN }}
       - name: Install dependencies
-        run: bun install --frozen-lockfile
+        shell: bash
+        run: bash scripts/ci/bun-install-retry.sh --frozen-lockfile
         env:
           NODE_AUTH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
       - name: Build the installers (unsigned)

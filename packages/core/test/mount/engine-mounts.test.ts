@@ -1,6 +1,6 @@
 // The engine's mounts wired to the computer registry (src/mount/engine-mounts.ts, lane XC's engine slice 2): a change
 // of the computers reaches the manager; this computer no longer main ends every mount; what each OS can have now.
-import { afterEach, describe, expect, test } from "bun:test";
+import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { chmodSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -19,6 +19,9 @@ import { setOtherMossHomes, TOO_MANY_HOMES_LINE } from "../../src/fence/mount-ho
 
 const dirs: string[] = [];
 afterEach(() => { for (const d of dirs.splice(0)) rmSync(d, { recursive: true, force: true }); });
+// The other MOSS homes known are process-wide, and a daemon an earlier test file started sets them: each row starts and ends with none.
+beforeEach(() => setOtherMossHomes([]));
+afterEach(() => setOtherMossHomes([]));
 
 const view = (name: string, o: Partial<ComputerView> = {}) => ({ name, state: "online", isMain: false, ...o }) as unknown as ComputerView;
 
@@ -42,7 +45,7 @@ describe("the engine's mounts", () => {
     expect(mountSwitchOn("macos")).toBe(true);
     expect(mountSwitchOn("windows")).toBe(true);
     setMountSwitchForTest({ linux: false });
-    expect(thisComputerMountSupport("linux", { linux: pair })).toEqual({ none: "live folders are off on this computer for now" });
+    expect(thisComputerMountSupport("linux", { linux: pair })).toEqual({ none: "live folders are off on this environment for now" });
     setMountSwitchForTest({ linux: true });
     try {
       expect(thisComputerMountSupport("linux", { linux: pair })).toEqual({ scope: "command" });
@@ -66,7 +69,7 @@ describe("the engine's mounts", () => {
     expect(launcherPlace("/opt/moss/resources/daemon/moss-core", { exists: () => true, rootOwned: () => true })).toBe("/opt/moss/resources/daemon/moss-mount");
   });
 
-  test("no launcher a package put in place: the person told once, only with another computer paired", () => {
+  test("no launcher a package put in place: the person told once, only with another environment paired", () => {
     setMountSwitchForTest({ linux: true });
     const run = (list: ComputerView[]) => {
       const told: string[] = [];
@@ -85,11 +88,11 @@ describe("the engine's mounts", () => {
   test("Windows: ON wherever WinFsp is installed and the helper is beside the engine; WinFsp absent is a sentence the bot passes on", () => {
     expect(mountSwitchOn("windows")).toBe(true);
     expect(thisComputerMountSupport("windows", { windows: () => ({ helper: "C:\\MOSS\\moss-mount.exe" }) })).toEqual({ scope: "session" });
-    expect(thisComputerMountSupport("windows", { windows: () => ({ why: "WinFsp isn't installed on this computer; install it from https://winfsp.dev", tell: true }) })).toEqual({ none: "WinFsp isn't installed on this computer; install it from https://winfsp.dev", tell: true });
+    expect(thisComputerMountSupport("windows", { windows: () => ({ why: "WinFsp isn't installed on this environment; install it from https://winfsp.dev", tell: true }) })).toEqual({ none: "WinFsp isn't installed on this environment; install it from https://winfsp.dev", tell: true });
     expect(thisComputerMountSupport("windows", { windows: () => ({ why: "no mount helper is installed beside the engine" }) })).toEqual({ none: "no mount helper is installed beside the engine" });
     setMountSwitchForTest({ windows: false });
     try {
-      expect(thisComputerMountSupport("windows", { windows: () => ({ helper: "C:\\MOSS\\moss-mount.exe" }) })).toEqual({ none: "live folders are off on this computer for now" });
+      expect(thisComputerMountSupport("windows", { windows: () => ({ helper: "C:\\MOSS\\moss-mount.exe" }) })).toEqual({ none: "live folders are off on this environment for now" });
     } finally { setMountSwitchForTest(undefined); }
   });
 
@@ -383,7 +386,7 @@ describe("the engine's mounts", () => {
     server.on("connection", () => seen.push("connected"));
     try {
       expect(await olderMossRunning(ours, none, [other])).toBe(`${OLDER_MOSS_RUNNING} (it answers at ${join(other, "run", "core.sock")})`);
-      expect(OLDER_MOSS_RUNNING).toBe("another MOSS on this computer is an older version; folders from other computers appear once it is updated or closed");
+      expect(OLDER_MOSS_RUNNING).toBe("another MOSS on this environment is an older version; folders from other environments appear once it is updated or closed");
       // A home a record names from an earlier boot is looked at too.
       expect(await olderMossRunning(ours, { thisBoot: none.thisBoot, everyHome: () => [other] }, [])).toBe(`${OLDER_MOSS_RUNNING} (it answers at ${join(other, "run", "core.sock")})`);
       // The same engine with a record this boot (one that denies this home): it is no older MOSS (otherHomesDenyThis
@@ -516,14 +519,14 @@ describe("the engine's mounts", () => {
       const tooMany = await run({ shared: true, others: 30 }); // own + 2 defaults + 30 = 33
       expect(tooMany.first).toEqual([]);
       expect(tooMany.told).toEqual([TOO_MANY_HOMES_LINE]);
-      expect(TOO_MANY_HOMES_LINE).toBe("Too many MOSS installs have started on this computer since it was last restarted. Folders from other computers come back after a restart.");
+      expect(TOO_MANY_HOMES_LINE).toBe("Too many MOSS installs have started on this environment since it was last restarted. Folders from other environments come back after a restart.");
       const enough = await run({ shared: true, others: 29 }); // 32
       expect(enough.first).toEqual(["Studio"]);
       await enough.manager.endAll("done");
     } finally { setOtherMossHomes([]); }
   });
 
-  test("the registry's changes reach the manager; this computer no longer main ends every mount", async () => {
+  test("the registry's changes reach the manager; this environment no longer main ends every mount", async () => {
     if (process.platform === "win32") return; // no session-scoped mount there yet (the guard says none)
     const scratch = join(realpathSync(mkdtempSync(join(tmpdir(), "engine-mounts-"))), "scratch");
     dirs.push(join(scratch, ".."));
@@ -551,7 +554,7 @@ describe("the engine's mounts", () => {
     computers = [view("Alpha", { isMain: false }), view("Studio")];
     listeners.forEach((f) => f());
     await Bun.sleep(1);
-    expect(ended).toEqual(["Studio is off", "this computer is no longer main"]);
+    expect(ended).toEqual(["Studio is off", "this environment is no longer main"]);
     expect(live.points()).toEqual([]);
   });
 });

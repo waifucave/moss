@@ -34,11 +34,6 @@
   color: inherit;
 }
 
-.cv :focus-visible {
-  outline: 2px solid var(--moss-color-focus);
-  outline-offset: 2px;
-}
-
 /* ---- Its line on the window's bar (`page.bar`): the count, ended sessions, and + at the right end ---- */
 
 .cv-barline {
@@ -61,16 +56,13 @@
   -webkit-app-region: no-drag;
 }
 
-.cv-barline :focus-visible {
-  outline: 2px solid var(--moss-color-focus);
-  outline-offset: 1px;
-}
-
 .cv-summary {
   min-width: 0;
   overflow: hidden;
   color: var(--moss-color-text-secondary);
-  text-overflow: ellipsis;
+  text-overflow: clip;
+  animation: cl-fade-end linear both;
+  animation-timeline: scroll(self inline);
   white-space: nowrap;
 }
 
@@ -240,6 +232,30 @@
   box-shadow: var(--moss-shadow-float);
 }
 
+/* Open, the card takes the room that is free around it (Block.tsx fits it) and no more: its head and its composer keep their size, and
+   when the room is short the session's last line is what gives way and scrolls. */
+.cv-node[data-open] .cv-card {
+  display: flex;
+  flex-direction: column;
+}
+
+.cv-node[data-open] .cv-head,
+.cv-node[data-open] .cv-composer,
+.cv-node[data-open] .cv-actions {
+  flex: none;
+}
+
+.cv-node[data-open] .cv-more {
+  flex: 1 1 auto;
+  min-height: 0;
+}
+
+.cv-node[data-open] .cv-last {
+  flex: 0 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+}
+
 .cv-node[data-motion="ended"] .cv-card {
   opacity: 0.62;
 }
@@ -284,7 +300,22 @@
   font-weight: var(--moss-font-weight-semibold);
   line-height: var(--moss-font-line-tight);
   white-space: nowrap;
-  text-overflow: ellipsis;
+  text-overflow: clip;
+  animation: cl-fade-end linear both;
+  animation-timeline: scroll(self inline);
+}
+
+.cv-meta-row {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  min-width: 0;
+  margin-top: 2px;
+}
+
+.cv-meta-row .cv-meta {
+  min-width: 0;
+  margin-top: 0;
 }
 
 .cv-meta {
@@ -294,7 +325,9 @@
   font-size: var(--moss-font-size-caption);
   line-height: var(--moss-font-line-tight);
   white-space: nowrap;
-  text-overflow: ellipsis;
+  text-overflow: clip;
+  animation: cl-fade-end linear both;
+  animation-timeline: scroll(self inline);
 }
 
 .cv-markwrap {
@@ -329,7 +362,9 @@
 .cv-status__text {
   overflow: hidden;
   white-space: nowrap;
-  text-overflow: ellipsis;
+  text-overflow: clip;
+  animation: cl-fade-end linear both;
+  animation-timeline: scroll(self inline);
 }
 
 .cv-dot {
@@ -726,7 +761,9 @@
   font-size: 11px;
   line-height: var(--moss-font-line-code);
   white-space: nowrap;
-  text-overflow: ellipsis;
+  text-overflow: clip;
+  animation: cl-fade-end linear both;
+  animation-timeline: scroll(self inline);
 }
 
 .cv-composer {
@@ -741,7 +778,7 @@
 }
 
 .cv-composer:focus-within {
-  border-color: var(--moss-color-focus);
+  border-color: var(--moss-color-hairline-raised);
 }
 
 .cv .cv-composer__field {
@@ -852,6 +889,12 @@
   gap: 6px;
 }
 
+.cv-panel__sub {
+  margin: 8px 0 4px;
+  color: var(--moss-color-text-muted);
+  font-size: var(--moss-font-size-caption);
+}
+
 .cv-chip {
   display: flex;
   align-items: center;
@@ -899,7 +942,9 @@
   overflow: hidden;
   font-weight: var(--moss-font-weight-semibold);
   white-space: nowrap;
-  text-overflow: ellipsis;
+  text-overflow: clip;
+  animation: cl-fade-end linear both;
+  animation-timeline: scroll(self inline);
 }
 
 .cv-step__value[data-none] {
@@ -937,6 +982,18 @@
   font-size: var(--moss-font-size-caption);
 }
 
+.cv-project-list { max-height: 132px; overflow-y: auto; }
+.cv-project-name { margin-top: 12px; }
+.cv-project-open {
+  display: block;
+  max-width: 100%;
+  margin-top: 4px;
+  overflow: hidden;
+  white-space: nowrap;
+  text-align: left;
+}
+.cv-field input { font: inherit; color: var(--moss-color-text); }
+.cv-field input,
 .cv-field select {
   padding: 5px 6px;
   border: 1px solid var(--moss-color-hairline-raised);
@@ -1011,29 +1068,6 @@
   color: var(--moss-color-text-muted);
 }
 
-/* ---- The tab's corner switch ---- */
-
-.cv-corner {
-  display: inline-grid;
-  place-items: center;
-  width: 28px;
-  height: 28px;
-  border: 0;
-  border-radius: 7px;
-  background: none;
-  color: var(--moss-color-text-secondary);
-  cursor: pointer;
-}
-
-.cv-corner:hover {
-  background: var(--moss-color-hover);
-}
-
-.cv-corner:focus-visible {
-  outline: 2px solid var(--moss-color-focus);
-  outline-offset: 1px;
-}
-
 /* ---- A narrow window ---- */
 
 @media (max-width: 640px) {
@@ -1084,5 +1118,16 @@
 
   .cv-line[data-away] {
     animation: cv-flash-line calc(0.8s * var(--cv-slow, 1)) ease-out 0.3s 1 both;
+  }
+}
+
+/* The fade (docs/brand.md): a text that does not fit fades out over its last --cl-fade (24 px), never an "…". The mask is an animation on
+   the text's own inline scroll timeline: it applies only while the text overflows (a text that fits has no scroll range, so the timeline is
+   inactive and nothing is drawn). */
+@keyframes cl-fade-end {
+  from,
+  to {
+    -webkit-mask-image: linear-gradient(to right, var(--moss-color-text) calc(100% - var(--cl-fade, 24px)), transparent);
+    mask-image: linear-gradient(to right, var(--moss-color-text) calc(100% - var(--cl-fade, 24px)), transparent);
   }
 }

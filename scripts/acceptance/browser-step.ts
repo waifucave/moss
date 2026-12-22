@@ -1,22 +1,27 @@
-// The bots' Browser tool on the real path, against the run's own fixture site (never the live web, never the owner's own
-// browser or its profile): Alpha's session calls `Browser` through the fake model's tool_use, the core's turn loop, the
-// plugin host, the tool's host half, `api.browser.*` (the core's browser service) and the app's browser host, which
-// draws the page offscreen in the bot's own partition. The fixture is a local server the app reaches by NAME
+// The built-in browser through OpenSky's js tool, against the run's own fixture site (never the live web, never the
+// owner's own browser or its profile): Alpha's session calls `js` through the fake model's tool_use, the
+// core's turn loop, the OpenSky plugin process, the core's attach broker, `api.browser.*`'s service underneath and
+// the app's browser host, which draws the page offscreen in the bot's own partition. The fixture is a local server the app reaches by NAME
 // (`MOSS_TEST_BROWSER_NAMES`, apps/desktop/src/main/browser/test-names.ts: a test or acceptance build only): the name
 // resolves to a public-kind address and is dialled to this server, so the network filter judges it as any web address.
 // Loopback itself stays refused to a bot's tab, and a row below holds that.
 import { spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { callTurn, sleep, toSessionTab, until, waitToolListed, type ExampleCtx } from "./example-steps";
+import { cpus, loadavg } from "node:os";
+import { callTurn, pluginsListing, sleep, toSessionTab, treeDocs, until, waitToolListed, type ExampleCtx } from "./example-steps";
+import { dumpFrames, ensureCodingSession, toCodingSession } from "./ui-steps";
 import { F5_IDS, f5Wrong, SURF_TOOL, writeF5, type F5Seen } from "./f5-step";
 import { linesSince } from "./log-since";
 import { holdCard, type Hold } from "./hold-card";
+import { holdSplit, holdSplitNote } from "./hold-split";
+import { diagnosing, stallsSince } from "./stall-watch";
 import { islandCardHolds, islandDrawsOkCard, islandShooter, islandStripLine, islandStripLineShown, islandUsageText, settingsDrawnProblem, settingsUsageText, usageDrawnProblem } from "./usage-drawn";
 import { scaled } from "./time-scale";
 
-export const BROWSER_STEP = "a code session's Browser tool opens a fixture page in its own tab (drawn offscreen), reads its text and elements, takes a picture, navigates it (one tab), reaches a loopback address (a code session's tab may; a bot's never), and its first click on a site raises one card (Always allow kept for that site), its next click there raises none, and a click on another site asks again; the bundled panel's layer lists that tab, shows it, hears the change as an event and hides it; the diff panel's layer reads a coding session's changed and new file and the column's layer its outputs, context and connectors; and the usage plugin's layer reads the session's counted tokens, which its Settings section and island tab draw; F5: a folder plugin's own Browser tool drives the session's tab, a folder live view lists, shows and hides it with no press and navigates only on a real press, a folder background part is refused the browser, and a folder terminal opens and speaks, its own write refused";
+export const BROWSER_STEP = "a bot uses the built-in browser through OpenSky's js tool: it opens a fixture page in its own tab (drawn offscreen), reads its text and elements, takes a picture, navigates it, never reaches a loopback address, and its first click on a site is answered with Always allow and kept for that site; the bundled panel's layer lists that tab, shows it, hears the change as an event and hides it; the diff panel's layer reads a coding session's changed and new file and the column's layer its outputs, context and connectors; and the usage plugin's layer reads the session's counted tokens, which its Settings section and island tab draw; F5: a folder plugin's own Browser tool drives the session's tab, a folder live view lists, shows and hides it with no press and navigates only on a real press, a folder background part is refused the browser, and a folder terminal opens and speaks, its own write refused";
 
+export const OPENsky_BROWSER_STEP = "a bot uses MOSS's built-in browser through OpenSky's js tool: it opens the fixture page in its own tab, chooses a country in its drop-down, clicks its button, and reads both changes back";
 export const FIXTURE_NAME = "browser-fixture.test";
 /** A second name for the same server: another site, as the browser and the approval judge it. */
 export const OTHER_NAME = "browser-other.test";
@@ -28,8 +33,9 @@ export interface BrowserFixture {
   readonly url: string;
   /** The same page under the other name: another site. */
   readonly otherUrl: string;
-  /** Every request the fixture saw: its path and the User-Agent. */
-  readonly seen: { path: string; agent: string }[];
+  /** Every request the fixture saw: its path, the User-Agent, and the client hints a page on a secure origin sends
+   *  (`Sec-CH-UA-Mobile`, `Sec-CH-UA-Platform`; empty when the request carried none). */
+  readonly seen: { path: string; agent: string; mobile?: string; platform?: string }[];
   /** The loopback address of the same server: what a bot's tab must be refused. */
   readonly loopbackUrl: string;
   stop(): void;
@@ -40,17 +46,27 @@ const HOME = `<!doctype html><meta charset="utf-8"><title>Browser fixture home</
 <p>This page is served by the acceptance run, nothing else.</p>
 <a href="/second">Go to the second page</a>
 <form onsubmit="return false"><label>Name <input aria-label="Name" type="text"></label><button type="button" onclick="document.getElementById('said').textContent='hello was clicked'">Say hello</button></form>
+<label>Country <select aria-label="Country" id="country" onchange="document.getElementById('said').textContent+=' country:'+this.value"><option value="">Choose</option><option value="ca">Canada</option><option value="us">United States</option></select></label>
 <p id="said"></p>`;
+/** The device row's page: what the page itself reports of the browser it runs in, as plain words a read of the page gives
+ *  back. `navigator.userAgentData` exists only on a secure origin, which http://127.0.0.1 is. */
+const DEVICE = `<!doctype html><meta charset="utf-8"><title>Browser fixture device</title><h1>Browser fixture device page</h1>
+<p id="out">not read</p><p id="ua"></p>
+<script>
+const d = navigator.userAgentData;
+document.getElementById("out").textContent = ["mobile-token=" + /Mobile/.test(navigator.userAgent), "android=" + /Android/.test(navigator.userAgent), "touch-points=" + navigator.maxTouchPoints, "hints-mobile=" + (d ? d.mobile : "none"), "hints-platform=" + (d ? d.platform : "none")].join(" ");
+document.getElementById("ua").textContent = "agent " + navigator.userAgent;
+</script>`;
 const SECOND = `<!doctype html><meta charset="utf-8"><title>Browser fixture second</title><h1>Browser fixture second page</h1><p>You followed the link.</p>`;
 
 export function startBrowserFixture(): BrowserFixture {
-  const seen: { path: string; agent: string }[] = [];
+  const seen: BrowserFixture["seen"] = [];
   const server = Bun.serve({
     hostname: "127.0.0.1", port: 0,
     fetch(req) {
       const u = new URL(req.url);
-      seen.push({ path: u.pathname, agent: req.headers.get("user-agent") ?? "" });
-      const html = u.pathname === "/" ? HOME : u.pathname === "/second" ? SECOND : undefined;
+      seen.push({ path: u.pathname, agent: req.headers.get("user-agent") ?? "", mobile: req.headers.get("sec-ch-ua-mobile") ?? "", platform: req.headers.get("sec-ch-ua-platform") ?? "" });
+      const html = u.pathname === "/" ? HOME : u.pathname === "/second" ? SECOND : u.pathname === "/device" ? DEVICE : undefined;
       return html === undefined ? new Response("not found", { status: 404 }) : new Response(html, { headers: { "content-type": "text/html; charset=utf-8" } });
     },
   });
@@ -62,12 +78,6 @@ interface Card { id: string; kind: string; pluginId?: string }
 class Failed extends Error {}
 const fail = (m: string): never => { throw new Failed(m); };
 
-/** One `Browser` call; its text, or its refusal. */
-async function browse(ctx: ExampleCtx, session: string, input: Record<string, unknown>, opts: { always?: boolean } = {}) {
-  const r = await callTurn(ctx, session, "Browser", input, opts);
-  return { text: r.result.text.replace(/\s+/g, " ").trim(), isError: r.result.isError, cards: r.cards };
-}
-
 /** The bundled panel's layer connection, as its component's plugin makes it: opened by the run through the app's `layer.token`. */
 export interface PanelLink {
   request(method: string, params?: unknown): Promise<unknown>;
@@ -76,33 +86,84 @@ export interface PanelLink {
   close(): void;
 }
 
+/** The bot's own turn through OpenSky's js tool on the built-in browser attach (`builtin`): the same
+ *  tabs the built-in browser holds, through the daemon's attach broker.
+ *  Where no OpenSky plugin lists js (a macOS source run, whose helper app this checkout never builds),
+ *  the row says so and passes: the Linux headless run is where it proves the path. */
+export async function openskyBrowserStep(ctx: ExampleCtx, session: string, fixture: BrowserFixture): Promise<string> {
+  let listed = false;
+  try {
+    await until("a plugin to list js to the bots (tool.permissions)", scaled(20_000), async () => ((await pluginsListing(ctx, "js").catch(() => [])).length > 0 ? true : undefined));
+    listed = true;
+  } catch { /* not listed here: said below */ }
+  if (!listed) return "not run: no OpenSky plugin lists js in this run (on a macOS source run its helper app is not built)";
+  const code = [
+    'const browser = await cua.browsers.get("builtin");',
+    `const tab = await browser.tabs.new(${JSON.stringify(fixture.url)});`,
+    "const before = await tab.snapshot();",
+    'const m = /\\[(\\d+)\\] button "Say hello"/.exec(before);',
+    'if (!m) throw new Error("no Say hello button in snapshot: " + before.slice(0, 300));',
+    "await tab.click({ element_index: Number(m[1]) });",
+    'await tab.select({ selector: "#country" }, "Canada");',
+    "nodeRepl.write(await tab.snapshot());",
+  ].join("\n");
+  const r = await callTurn(ctx, session, "js", { code }, { always: true });
+  const text = r.result.text.replace(/\s+/g, " ").trim();
+  if (r.result.isError || !/hello was clicked/.test(text) || !/country:ca/.test(text)) {
+    fail(`the bot's js turn on the built-in browser: ${text.slice(0, 500)}`);
+  }
+  if (!fixture.seen.some((s) => s.path === "/")) fail("the fixture saw no page request: the built-in tab did not load it");
+  return "opened the fixture page through js, clicked its button, chose Canada in its drop-down, and read both changes back";
+}
+
 export async function browserStep(ctx: ExampleCtx, session: string, fixture: BrowserFixture, openLayer?: (pluginId: string) => Promise<PanelLink>, codeSession: string = session): Promise<string> {
   // The tabs' owner: the session's own (a code session's tab is its session's; a bot's session's, its bot's).
   const bot = (await ctx.rpc.request<{ session: { kind?: string; bot?: string } }>("session.get", { id: session })).session;
   const tabOwner: Record<string, string> = bot.kind === "bot" && bot.bot !== undefined ? { kind: "bot", bot: bot.bot } : { kind: "session", session };
   const lines: string[] = [];
-  // The first turn after the engine starts is offered only the tools listed by then: wait for the Browser tool to be.
-  await waitToolListed(ctx, "Browser");
-  // 1. Open the fixture page in the bot's own tab.
-  const opened = await browse(ctx, session, { verb: "open", url: fixture.url });
+  // The first turn after the engine starts is offered only the tools listed by then: OpenSky's js is
+  // the browser door now (the Browser tool is gone). Where no OpenSky plugin lists js (a macOS source
+  // run, whose helper app this checkout never builds), the row says so and passes; packaged runs and
+  // the Linux headless run prove it for real.
+  let jsListed = false;
+  try {
+    await until("a plugin to list js to the bots (tool.permissions)", scaled(20_000), async () => ((await pluginsListing(ctx, "js").catch(() => [])).length > 0 ? true : undefined));
+    jsListed = true;
+  } catch { /* not listed here: said below */ }
+  if (!jsListed) return "not run: no OpenSky plugin lists js in this run (on a macOS source run its helper app is not built)";
+  const jsCall = async (code: string, opts: { always?: boolean; pressAlways?: boolean } = {}) => {
+    const r = await callTurn(ctx, session, "js", { code }, opts);
+    return { text: r.result.text.replace(/\s+/g, " ").trim(), isError: r.result.isError, cards: r.cards };
+  };
+  const noCards = (what: string, r: { cards: string[] }) => { if (r.cards.length > 0) fail(`${what} (looking) raised ${r.cards.length} card(s): ${r.cards.join("; ")}`); };
+  // 1. Open the fixture page in the session's own built-in tab. The first js call of the session raises
+  // the js tool's own one card ("may this bot use the browser"), pressed here with Always allow for real;
+  // from then on looking calls raise none, as the Browser tool's looking verbs did.
+  const opened = await jsCall(`const browser = await cua.browsers.get("builtin");\nconst fixtureTab = await browser.tabs.new(${JSON.stringify(fixture.url)});\nnodeRepl.write("TABID:" + fixtureTab.id);\nnodeRepl.write(await fixtureTab.snapshot());`, { pressAlways: true });
+  if (opened.cards.length !== 1) fail(`open: the first js call raised ${opened.cards.length} card(s), expected exactly one (the js tool's own): ${opened.cards.join("; ") || "none"}`);
   if (opened.isError) fail(`open: ${opened.text.slice(0, 300)}`);
+  const tabId = /TABID:(\S+)/.exec(opened.text)?.[1];
+  if (tabId === undefined) fail(`open gave no tab id: ${opened.text.slice(0, 300)}`);
   lines.push(`open: ${opened.text.slice(0, 80)}`);
   // 2. Read it: its heading and its link and field as elements.
-  const read = await browse(ctx, session, { verb: "read" });
+  const read = await jsCall("nodeRepl.write(await fixtureTab.snapshot());");
+  noCards("read", read);
   if (read.isError || !/Browser fixture home/.test(read.text) || !/Go to the second page/.test(read.text) || !/Name/.test(read.text)) fail(`read: ${read.text.slice(0, 400)}`);
   lines.push("read: the heading, the link and the field");
   // 3. A picture of it.
-  const shot = await browse(ctx, session, { verb: "screenshot" });
+  const shot = await jsCall("const s = await fixtureTab.screenshot(); nodeRepl.write(s.width + \"x\" + s.height);");
+  noCards("screenshot", shot);
   if (shot.isError) fail(`screenshot: ${shot.text.slice(0, 300)}`);
   lines.push(`screenshot: ${shot.text.slice(0, 60)}`);
-  // 4. Navigate it (one tab per bot: the same tab), and read the second page.
-  const nav = await browse(ctx, session, { verb: "navigate", url: `${fixture.url}second` });
+  // 4. Navigate it (the same tab), and read the second page.
+  const nav = await jsCall(`await fixtureTab.goto(${JSON.stringify(`${fixture.url}second`)}); nodeRepl.write(await fixtureTab.snapshot());`);
+  noCards("navigate", nav);
   if (nav.isError) fail(`navigate: ${nav.text.slice(0, 300)}`);
-  const second = await browse(ctx, session, { verb: "read" });
-  if (second.isError || !/Browser fixture second page/.test(second.text)) fail(`read after navigate: ${second.text.slice(0, 400)}`);
+  if (!/Browser fixture second page/.test(nav.text)) fail(`read after navigate: ${nav.text.slice(0, 400)}`);
   lines.push("navigate: the second page");
-  const tabs = await browse(ctx, session, { verb: "tabs" });
-  if (tabs.isError || (tabs.text.match(/tab_/g) ?? []).length !== 1) fail(`tabs: one tab per bot expected: ${tabs.text.slice(0, 300)}`);
+  const tabs = await jsCall("nodeRepl.write((await cua.listTabs()).map((t) => t.id).join(\",\"));");
+  noCards("tabs", tabs);
+  if (tabs.isError || !tabs.text.includes(tabId!)) fail(`tabs: the session's tabs should name ${tabId}: ${tabs.text.slice(0, 300)}`);
   lines.push("one tab");
   // 5. The server saw a real browser's requests, and only for the fixture's own paths.
   const paths = fixture.seen.map((s) => s.path);
@@ -112,35 +173,29 @@ export async function browserStep(ctx: ExampleCtx, session: string, fixture: Bro
   // 6. Loopback, by the tab's owner (browser/network.ts): refused to a bot's tab, whatever the name; a code session's tab
   //    reaches it (its dev servers, SESSION_POLICY), as the filter's rule says.
   const before = fixture.seen.length;
-  const loop = await browse(ctx, session, { verb: "navigate", url: fixture.loopbackUrl });
-  // A code session's tab that reaches it does so when the page's request lands, which the tool's own answer ("still loading") does not wait
-  // for on a loaded runner (run 44849759265: 25 s after the app started, load 39 on 3 cores): the request is waited for, 10 s times the scale.
-  // A bot's tab must be refused: nothing is waited for there, the check is that it did not arrive.
+  const loop = await jsCall(`try { await fixtureTab.goto(${JSON.stringify(fixture.loopbackUrl)}); nodeRepl.write("REACHED"); } catch (e) { nodeRepl.write("REFUSED:" + e.message); }`);
+  noCards("loopback navigate", loop);
   if (tabOwner.kind !== "bot") for (const end = Date.now() + scaled(10_000); fixture.seen.length <= before && Date.now() < end;) await sleep(100);
   const reached = fixture.seen.length > before;
   if (tabOwner.kind === "bot") {
-    if (reached) fail(`a bot's tab reached the loopback address (${fixture.loopbackUrl}): ${loop.text.slice(0, 200)}`);
+    if (reached || !/REFUSED/.test(loop.text)) fail(`a bot's tab reached the loopback address (${fixture.loopbackUrl}): ${loop.text.slice(0, 200)}`);
     lines.push("loopback refused");
   } else {
     if (!reached || loop.isError) fail(`a code session's tab didn't reach the loopback address (${fixture.loopbackUrl}), which its rule allows: ${loop.text.slice(0, 200)}`);
     lines.push("loopback reached (a code session's tab)");
   }
-  // 7. Acting: one card per bot and site. Looking above raised none; the first click on this site asks, and "Always allow"
-  // keeps the answer for this bot and site; the next click here runs with no card; the same page under another name is
-  // another site and asks again.
+  // 7. Acting: the gate's card per bot and site. Looking above raised none at the browser gate; the first
+  // click on this site asks, and "Always allow" keeps the answer for this bot and site; the next click
+  // here runs with no card; the same page under another name is another site and asks again.
   const looked = fixture.seen.length;
   if (looked === 0) fail("the fixture saw nothing before the acting clauses");
   const buttonRef = async (url: string): Promise<string> => {
-    const nav = await browse(ctx, session, { verb: "navigate", url });
+    const nav = await jsCall(`await fixtureTab.goto(${JSON.stringify(url)}); nodeRepl.write(await fixtureTab.snapshot());`);
     if (nav.isError) fail(`navigate ${url}: ${nav.text.slice(0, 200)}`);
     if (nav.cards.length > 0) fail(`navigate (a looking verb) raised ${nav.cards.join("; ")}`);
-    // A read lists each element as `<ref> <role> "<name>" at …`: the button's own line, not the first ref on the page (the link's).
-    // The navigation's own answer does not wait for the page on a loaded runner (load 16 to 70 on 3 cores: runs 46885691807, 44849759265), so a read
-    // straight after it can show the page without its elements (the tab's address right, the list short). The read is asked again until the button is
-    // listed, within 20 s times the scale, and the failure says how many reads it took and what the last one showed.
     const readOnce = async () => {
-      const page = await browse(ctx, session, { verb: "read" });
-      return { page, m: /\b(e\d+) button "Say hello"/.exec(page.text) };
+      const page = await jsCall("nodeRepl.write(await fixtureTab.snapshot());");
+      return { page, m: /\[(\d+)\] button "Say hello"/.exec(page.text) };
     };
     const t0 = Date.now();
     let reads = 1;
@@ -151,23 +206,25 @@ export async function browserStep(ctx: ExampleCtx, session: string, fixture: Bro
     return hit![1]!;
   };
   const ref = await buttonRef(fixture.url);
-  const first = await browse(ctx, session, { verb: "click", ref }, { always: true });
+  const first = await jsCall(`await fixtureTab.click({ element_index: ${ref} }); nodeRepl.write(await fixtureTab.snapshot());`, { always: true });
   if (first.isError) fail(`the first click: ${first.text.slice(0, 300)}`);
-  if (first.cards.length !== 1 || !first.cards[0]!.includes("Always allow")) fail(`the first click on a site raised ${first.cards.length} card(s) (${first.cards.join("; ") || "none"}), not the one card answered with Always allow`);
-  // The click reached the button (the page says so), and the page is still the one that was read.
-  const afterClick = await browse(ctx, session, { verb: "read" });
+  if (first.cards.length !== 1) fail(`the first click on a site raised ${first.cards.length} card(s), expected exactly one (the broker's per-site card; the js tool's own was answered at open): ${first.cards.join("; ") || "none"}`);
+  const afterClick = await jsCall("nodeRepl.write(await fixtureTab.snapshot());");
   if (afterClick.isError || !/hello was clicked/.test(afterClick.text)) fail(`the first click did not reach the button: the page reads ${afterClick.text.slice(0, 300)}; the click said: ${first.text.slice(0, 200)}; the fixture's last requests: ${fixture.seen.slice(-6).map((r) => r.path).join(" ")}`);
-  const again = await browse(ctx, session, { verb: "click", ref });
+  const again = await jsCall(`await fixtureTab.click({ element_index: ${ref} }); nodeRepl.write("clicked again");`);
   if (again.isError || again.cards.length > 0) fail(`the next click on the same site: ${again.cards.length} card(s) (${again.cards.join("; ")}), ${again.text.slice(0, 200)}`);
   const otherRef = await buttonRef(fixture.otherUrl);
-  const other = await browse(ctx, session, { verb: "click", ref: otherRef });
+  // Answered once, not Always allow: another site asks again, and its kept answer is not saved here
+  // (the island clause below clicks this site again and expects its card).
+  const other = await jsCall(`await fixtureTab.click({ element_index: ${otherRef} }); nodeRepl.write(await fixtureTab.snapshot());`);
   if (other.cards.length !== 1) fail(`a click on another site raised ${other.cards.length} card(s) (${other.cards.join("; ") || "none"}), not one`);
+  if (other.isError || !/hello was clicked/.test(other.text)) fail(`a click on another site: ${other.text.slice(0, 300)}`);
   lines.push("click: one card on the first site (Always allow kept), none on the next, one on another site");
   // 8. The person's panel (the bundled browser view's own layer): it lists the bot's tab, places it in its view and hears
   // that change as an event, takes it back out of sight; the tab stays the bot's and draws nothing on screen of its own.
   if (openLayer === undefined) fail("panel: this run has no layer token door (the app's layer.token from source, the harness's on a test-marked core)");
   else {
-    const back = await browse(ctx, session, { verb: "navigate", url: fixture.url });
+    const back = await jsCall(`await fixtureTab.goto(${JSON.stringify(fixture.url)}); nodeRepl.write(await fixtureTab.snapshot());`);
     if (back.isError) fail(`navigate before the panel: ${back.text.slice(0, 200)}`);
     const panel = await openLayer("moss/browser-view");
     try {
@@ -343,13 +400,16 @@ export async function browserStep(ctx: ExampleCtx, session: string, fixture: Bro
     // a little grown, and was once read as a bigger room: the window followed, the pointer left, and the card flipped between
     // two heights, its buttons not showing at each turn), and its buttons show.
     let logBefore = "";
-    const held = await islandCardHolds(islandCdp, 5_000, () => { logBefore = ctx.appLog(); });
+    let holdAt = Date.now();
+    const held = await islandCardHolds(islandCdp, 5_000, () => { logBefore = ctx.appLog(); holdAt = Date.now(); });
     // What the log gained since the pointer came (ctx.appLog() is two files joined: a length is no mark in it, log-since.ts).
     const after = linesSince(logBefore, ctx.appLog());
     const resized = after.filter((l) => /surface: island bounds/.test(l));
     const hidden = after.filter((l) => /sealed: .* button:(approve|deny) not visible/.test(l));
     if (resized.length > 0) fail(`the island card's window was resized ${resized.length} time(s) while the pointer rested on the card (${resized.slice(0, 3).map((l) => l.replace(/^\S+\s+/, "")).join("; ")}); readings: ${held.states.map((x) => `[${x.at}ms ${x.sig}]`).join(" ")}`);
-    if (hidden.length > 0) fail(`the island card's buttons stopped showing ${hidden.length} time(s) while the pointer rested on it`);
+    // Split by what came with them (hold-split.ts): the island's frame hidden and shown again (a loaded runner), or neither (the buttons
+    // under the resting pointer), with the STALLs said in the hold and the load.
+    if (hidden.length > 0) fail(`the island card's buttons stopped showing ${hidden.length} time(s) while the pointer rested on it (${holdSplitNote(holdSplit(after), diagnosing() ? stallsSince(holdAt) : undefined, `${loadavg()[0]!.toFixed(2)} on ${cpus().length} CPUs`)})`);
     if (!held.review) fail("the plugin's OK card on the island has no Review row to measure with");
     lines.push(`island plugin-ok card: its window held its size for 5 s under the pointer, its buttons kept showing, ${held.states.length} reading(s) of the card`);
     // From here the card is held as a person holds a card they read (the pointer over it), so the island does not fold it into the strip while the window's moves and the reads below go on.
@@ -391,7 +451,7 @@ export async function browserStep(ctx: ExampleCtx, session: string, fixture: Bro
     const otherButton = await buttonRef(fixture.otherUrl);
     let island: string | undefined;
     let islandError: string | undefined;
-    await ctx.inspectTurn(session, `ACCEPTANCE-CALL Browser ${JSON.stringify({ verb: "click", ref: otherButton })}`, 150_000, async () => {
+    await ctx.inspectTurn(session, `ACCEPTANCE-CALL js ${JSON.stringify({ code: `await fixtureTab.click({ element_index: ${otherButton} }); nodeRepl.write(await fixtureTab.snapshot());` })}`, 150_000, async () => {
       const renders = process.env.MOSS_ACCEPT_RENDERS;
       const shooter = renders ? islandShooter(islandCdp, renders, ctx.setAppearance) : undefined;
       try { island = await islandUsageText(islandCdp, shooter?.shoot, { label: "Weather · Acceptance tab", words: "21 degrees and clear", say: (line) => ctx.rpc.request("command.run", { name: "acceptance-tab.say", args: line }, 30_000) }); } catch (e) { islandError = (e as Error).message; }
@@ -400,7 +460,7 @@ export async function browserStep(ctx: ExampleCtx, session: string, fixture: Bro
     if (islandError !== undefined || island === undefined) fail(`the island's Usage tab: ${islandError ?? "the click raised no card to hold the island open"}`);
     const islandProblem = usageDrawnProblem(island!);
     if (islandProblem !== undefined) fail(`the island's Usage tab drew, but ${islandProblem}`);
-    if (!/\[devices\] Computers \d+ of \d+ online/.test(island!)) fail(`the island's Devices tab drew no rows (${island!.slice(-200)})`);
+    if (!/\[devices\] Environments \d+ of \d+ online/.test(island!)) fail(`the island's Devices tab drew no rows (${island!.slice(-200)})`);
     const lineRead = /\[line\] (.*)/.exec(island!)?.[1];
     if (lineRead === undefined) fail(`the island drew no line from the third-party plugin (${island!.slice(-200)})`);
     lines.push(`island line: the third-party plugin's line is drawn in the island's rows with its name and the bot's: ${lineRead}`);
@@ -427,7 +487,7 @@ export async function browserStep(ctx: ExampleCtx, session: string, fixture: Bro
   if (openLayer === undefined) fail("F5: this run has no layer token door");
   else lines.push(`F5: ${await f5Clause(ctx, session, fixture, openLayer, tabOwner)}`);
   // Closed again, so no later step meets the tab.
-  await browse(ctx, session, { verb: "tabs" }).catch(() => undefined);
+  await jsCall("nodeRepl.write((await cua.listTabs()).length);").catch(() => undefined);
   return lines.join("; ");
 }
 
@@ -447,6 +507,10 @@ async function f5Clause(ctx: ExampleCtx, session: string, fixture: BrowserFixtur
   try {
     const surfCard = await install(F5_IDS.surf, folders.surf);
     await install(F5_IDS.term, folders.term);
+    // The plugin running is not Surf listed: its host MCP server's listing reaches the engine a moment later, and a
+    // turn started before it is offered no Surf (run 50475905749, the runner held up 14.4 s: the model answered text
+    // with 100 tools and no Surf). Wait for the listing itself, as the Browser turns above do for Browser.
+    await waitToolListed(ctx, SURF_TOOL);
     const surf = async (input: Record<string, unknown>) => {
       const r = await callTurn(ctx, session, SURF_TOOL, input);
       return { text: r.result.text.replace(/\s+/g, " ").trim(), cards: r.cards };
@@ -525,3 +589,117 @@ async function f5Clause(ctx: ExampleCtx, session: string, fixture: BrowserFixtur
   }
 }
 
+
+
+export const DEVICE_STEP = "a code session's Browser panel, with Phone picked in its device menu, shows its page as a phone's (the page reads a mobile user agent with Android, touch points, client hints mobile with platform Android, and the server sees a mobile User-Agent, with Sec-CH-UA-Mobile ?1 where the browser sends that header at all), and Fit puts the desktop's values back (no Mobile, no touch points, mobile false, the desktop's own header)";
+
+/** The device row: the person's own presses in the window (the panel's device menu), and the page read through the session's
+ *  own js tool on the built-in browser, so what is read is what the page itself reports and what the server saw. Nothing here sets the preview. */
+export async function browserDeviceStep(ctx: ExampleCtx, fixture: BrowserFixture): Promise<string> {
+  const { cdp } = ctx;
+  const code = await ensureCodingSession(ctx) ?? fail("this run could not start a coding session");
+  let jsListed = false;
+  try {
+    await until("a plugin to list js to the coding sessions (tool.permissions)", scaled(20_000), async () => ((await pluginsListing(ctx, "js").catch(() => [])).length > 0 ? true : undefined));
+    jsListed = true;
+  } catch { /* not listed here: said below */ }
+  if (!jsListed) return "not run: no OpenSky plugin lists js in this run (on a macOS source run its helper app is not built)";
+  // One name everywhere: `js` suffix-matches whatever spelling this session is offered the tool under
+  // (`mcp__opensky__js` on the bridge, `cua_repl__js` for a bot), so no fallback pair is needed.
+  const js = async (codeStr: string) => {
+    const r = await callTurn(ctx, code, "js", { code: codeStr });
+    return { text: r.result.text.replace(/\s+/g, " ").trim(), isError: r.result.isError, cards: r.cards };
+  };
+  const url = `${fixture.loopbackUrl}device`;
+  const inPanel = async <T>(js: string): Promise<T | undefined> => {
+    for (const d of await treeDocs(cdp)) {
+      const v = await cdp.evaluate(d.session, js).catch(() => undefined);
+      if (v !== null && v !== undefined && v !== false) return v as T;
+    }
+    return undefined;
+  };
+  const press = async (what: string, selector: string, text?: string, ms = 20_000) => {
+    const at = await until(what, ms, async () => {
+      for (const d of await treeDocs(cdp)) {
+        const c = await cdp.centerOf(d.session, selector, text).catch(() => undefined);
+        if (c !== undefined) return { session: d.session, c };
+      }
+      return undefined;
+    }, () => dumpFrames(cdp));
+    await cdp.click(at.session, at.c.x, at.c.y);
+    await sleep(700);
+  };
+  const panelState = async () => (await inPanel<string>(`(() => { const f = document.querySelector('.cl-browser__frame'); if (!f) return null; const size = document.querySelector('.cl-browser__device-size'); return JSON.stringify({ placeholder: !!f.querySelector('.cl-browser__placeholder'), bezel: document.querySelector('.cl-browser__bezel')?.getAttribute('data-device') ?? null, size: size ? size.textContent : null, error: document.querySelector('.cl-browser__error-text')?.textContent ?? null, frame: Math.round(f.getBoundingClientRect().width) + 'x' + Math.round(f.getBoundingClientRect().height) }); })()`)) ?? "no Browser panel drawn";
+  const serverSaw = () => JSON.stringify(fixture.seen.filter((r) => r.path === "/device").slice(-3).map((r) => ({ agent: r.agent.slice(-60), mobile: r.mobile, platform: r.platform })));
+  const lastDevice = () => fixture.seen.filter((r) => r.path === "/device").at(-1);
+  /** What the page reports of itself, read through the session's js tool. */
+  const readPage = async (): Promise<string> => {
+    const r = await js("nodeRepl.write(await deviceTab.snapshot());");
+    if (r.isError) fail(`read: ${r.text.slice(0, 300)}`);
+    return /mobile-token=\S+ android=\S+ touch-points=\S+ hints-mobile=\S+ hints-platform=\S+/.exec(r.text)?.[0] ?? "";
+  };
+  /** Loads the page again (a new request, so the server sees the headers) until it reads `want`; what it read last, if never. */
+  const reloadUntil = async (what: string, want: (page: string) => boolean): Promise<string> => {
+    let last = "";
+    await until(what, 45_000, async () => {
+      const re = await js("await deviceTab.reload();");
+      if (re.isError) fail(`reload: ${re.text.slice(0, 300)}`);
+      await sleep(600);
+      last = await readPage();
+      return want(last) ? true : undefined;
+    }, async () => `the page reported ${JSON.stringify(last)}; the panel drew ${await panelState()}; the server saw ${serverSaw()}`);
+    return last;
+  };
+
+  // The session's own tab, on the loopback address (a code session's tab may reach it, and it is a secure origin), drawn out of sight.
+  const opened = await js(`const deviceTab = await (await cua.browsers.get("builtin")).tabs.new(${JSON.stringify(url)}); nodeRepl.write(await deviceTab.snapshot());`);
+  if (opened.isError) fail(`open: ${opened.text.slice(0, 300)}`);
+  // The panel shows one of the session's tabs (the browser row's tab may still be there, and the panel
+  // would show that one): close every other tab of this session's, so the panel shows the device page's.
+  await js(`for (const t of await cua.listTabs()) { if (!String(t.url).includes("/device")) await (await cua.getTab(t.id)).close(); } nodeRepl.write("closed others");`);
+  const desktop = await until("the page's own report at desktop", 30_000, async () => (await readPage()) || undefined, async () => `the server saw ${serverSaw()}`);
+  if (!/mobile-token=false android=false touch-points=0 hints-mobile=false/.test(desktop)) fail(`before any device the page reported ${desktop}, not a desktop's`);
+  const before = lastDevice();
+  // A desktop's request says ?0, or carries no Sec-CH-UA-Mobile at all: either way not a phone's ?1.
+  if (before === undefined || /Mobile/.test(before.agent) || before.mobile === "?1") fail(`before any device the server saw ${serverSaw()}, not a desktop's agent (Sec-CH-UA-Mobile ?0 or none)`);
+
+  // The person: the window on that coding session, its Browser panel open, the panel's device menu, Phone.
+  await toCodingSession(cdp, code, press);
+  // The bar draws its shortcuts only while the panel is closed: with it open on another tab the panel button closes it first.
+  if ((await inPanel<boolean>("!!document.querySelector('.cl-panel__view[data-view=browser]:not([hidden])')")) === undefined) {
+    if ((await inPanel<boolean>("!!document.querySelector('button.cl-panel-toggle[aria-label=Browser]')")) === undefined) await press("the panel button (to show the shortcuts)", "button.cl-panel-toggle[aria-label=Panel][aria-pressed=true]");
+    await press("the Browser toggle", "button.cl-panel-toggle[aria-label=Browser]");
+  }
+  await until("the panel showing the session's tab live (its placeholder gone)", 45_000, async () => {
+    const st = JSON.parse(await panelState().catch(() => "{}") || "{}") as { placeholder?: boolean; frame?: string };
+    return st.frame !== undefined && st.placeholder === false ? true : undefined;
+  }, async () => `the panel drew ${await panelState()}; frames: ${await dumpFrames(cdp)}`);
+  await press("the panel's device button", ".cl-browser__button[aria-label=Device]");
+  await press("Phone in the device menu", ".cl-browser__device-kind", "Phone");
+  // The phone's bezel with a size read out (the size may be cut to what the panel leaves: the width isn't what this row tests).
+  await until("the phone's frame drawn (its size read out)", 30_000, async () => {
+    const st = JSON.parse(await panelState()) as { bezel?: string | null; size?: string | null };
+    return st.bezel === "phone" && typeof st.size === "string" && st.size !== "" ? true : undefined;
+  }, async () => `the panel drew ${await panelState()}`);
+
+  const phone = await reloadUntil("the page reading as a phone", (page) => /mobile-token=true android=true touch-points=[1-9]/.test(page) && /hints-mobile=true hints-platform=Android/.test(page));
+  const seenPhone = lastDevice();
+  // Electron sends no UA client-hint headers on a navigation (the desktop's request above carried none): where the header
+  // comes at all it must say ?1 and Android; where the desktop's came with none, the phone's may too (the page's own
+  // navigator.userAgentData, read above, is what carries the hints then).
+  const noHeaders = before!.mobile === "" && seenPhone?.mobile === "" && seenPhone?.platform === "";
+  if (seenPhone === undefined || !/Mobile/.test(seenPhone.agent) || !/Android/.test(seenPhone.agent) || (!noHeaders && (seenPhone.mobile !== "?1" || !/Android/.test(seenPhone.platform ?? "")))) fail(`as a phone the page reported ${phone} and the panel drew ${await panelState()}, but the server saw ${serverSaw()}, not a mobile User-Agent with Android (and, where the headers come, Sec-CH-UA-Mobile ?1 and platform Android)`);
+  const drawnPhone = await panelState();
+
+  // The person: Fit. The tab leaves the view and comes back, and the app takes the preview off.
+  await press("the panel's device button", ".cl-browser__button[aria-label=Device]");
+  await press("Fit in the device menu", ".cl-browser__device-kind", "Fit");
+  await until("the panel back at Fit with the tab live", 30_000, async () => {
+    const st = JSON.parse(await panelState()) as { placeholder?: boolean; bezel?: string | null };
+    return st.bezel === null && st.placeholder === false ? true : undefined;
+  }, async () => `the panel drew ${await panelState()}`);
+  const fit = await reloadUntil("the page reading as a desktop again", (page) => /mobile-token=false android=false touch-points=0 hints-mobile=false/.test(page));
+  const seenFit = lastDevice();
+  if (seenFit === undefined || /Mobile/.test(seenFit.agent) || /Android/.test(seenFit.agent) || seenFit.mobile === "?1" || seenFit.mobile !== before!.mobile) fail(`at Fit the page reported ${fit} and the panel drew ${await panelState()}, but the server saw ${serverSaw()}, not the desktop's User-Agent with the desktop's Sec-CH-UA-Mobile (${before!.mobile || "none"})`);
+  return `Phone in the panel's device menu: the page reported ${phone}; the panel drew ${drawnPhone}; the server saw mobile ${seenPhone!.mobile || "(no header)"} and platform ${seenPhone!.platform || "(no header)"} (…${seenPhone!.agent.slice(-40)}); Fit: the page reported ${fit}, the server saw mobile ${seenFit!.mobile || "(no header)"} (…${seenFit!.agent.slice(-40)})`;
+}

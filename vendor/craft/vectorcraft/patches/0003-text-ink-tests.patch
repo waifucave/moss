@@ -1,0 +1,47 @@
+diff --git a/crates/engine/src/lib.rs b/crates/engine/src/lib.rs
+index 43c9cb5..aa5ab89 100644
+--- a/crates/engine/src/lib.rs
++++ b/crates/engine/src/lib.rs
+@@ -592,3 +592,5 @@ pub use sanity::TOO_DEEP;
+ pub(crate) use sanity::{deselect_hidden, is_guide_path};
+ #[cfg(test)]
+ mod tests;
++#[cfg(test)]
++mod moss_text_ink_tests;
+diff --git a/crates/engine/src/moss_text_ink_tests.rs b/crates/engine/src/moss_text_ink_tests.rs
+new file mode 100644
+index 0000000..a9fb9c8
+--- /dev/null
++++ b/crates/engine/src/moss_text_ink_tests.rs
+@@ -0,0 +1,31 @@
++//! MOSS: the browser has no system fonts, so VectorCraft's web build draws text only with the
++//! craft-fonts faces built into it (CRAFT_FONTS_DIR, which MOSS's build always sets with
++//! CRAFT_FONTS_REQUIRED=1; on wasm32 its text crate embeds BIZ UDPGothic Regular and fetches the
++//! rest beside the wasm). These tests run on the faces the build embeds here: they load into the
++//! document font database, and text set in one of them draws ink on the page.
++
++use serde_json::json;
++
++use crate::Session;
++
++#[test]
++fn the_build_has_faces_built_in() {
++    assert!(!vectorcraft_text::CRAFT_FONTS.is_empty(), "built without craft-fonts: no faces to draw text with");
++}
++
++#[test]
++fn a_persons_text_draws_ink_without_system_fonts() {
++    // Held: adding fonts to the shared database is process-wide (see Session::adding_fonts in lib.rs).
++    let _held = crate::adding_fonts();
++    let face = vectorcraft_text::CRAFT_FONTS.first().expect("a built-in face");
++    let _ = vectorcraft_text::FontDb::global().add_font(face.bytes.to_vec());
++    let mut s = Session::new();
++    s.execute("file.new", &json!({"width": 200, "height": 100})).expect("file.new");
++    s.execute("text.create", &json!({"x": 10, "y": 40, "text": "Hello", "font": face.family})).expect("text.create");
++    let doc = s.doc().expect("a document");
++    let mut renderer = vectorcraft_render::Renderer::new();
++    let region = vectorcraft_geom::Rect::new(0.0, 0.0, 200.0, 100.0);
++    let rendered = renderer.render_region(&doc.doc, region, 4.0, true);
++    let ink = rendered.pixels.chunks_exact(4).filter(|p| p[0] < 250 || p[1] < 250 || p[2] < 250).count();
++    assert!(ink > 20, "the text drew {ink} pixels of ink");
++}

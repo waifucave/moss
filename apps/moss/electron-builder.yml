@@ -41,11 +41,19 @@ extraResources:
       - moss-link
       - moss-link.exe
       - moss-conpty.exe
+      - moss-win-launch.exe
       - srt-win.exe
       - moss-plugin-bun
       - moss-plugin-bun.exe
       - moss-process-holder
       - moss-mount
+      # Linux x64: the screen helper (native/screen/linux, X11) and its third-party notices, beside the daemon.
+      - moss-screen
+      - moss-screen-THIRD-PARTY-NOTICES.txt
+      # macOS: the screen helper's app, a folder (a pattern with a dot in it is not widened to a folder's contents by itself).
+      - "MOSS Screen.app/**/*"
+      # Windows: the screen helper (native/screen/windows; its notices are the file named above), beside the engine.
+      - moss-screen.exe
       # Windows: the cross-computer mount helper, and WinFsp's own installer, unmodified (sandbox setup installs it;
       # scripts/release/winfsp-msi.ts).
       - moss-mount.exe
@@ -75,9 +83,9 @@ mac:
       arch: arm64
   category: public.app-category.productivity
   artifactName: MOSS-${version}-mac.${ext}
-  # MOSS's icon (the owner's choice, 2026-11-20): the default bot as the whole tile, in the living-bots kit's coral with two ink
-  # eyes. build/icon.svg is its source.
-  icon: build/icon.icns
+  # Apple compiles the approved light, dark and monochrome layers into
+  # Assets.car and a legacy icns. Finder can draw them with the app closed.
+  icon: build/Icon.icon
   identity: null
   notarize: false
   hardenedRuntime: true
@@ -96,6 +104,8 @@ win:
   target:
     - target: nsis
       arch: x64
+  # The app and installer icon, 16 to 256 px (scripts/make-app-icons.py).
+  icon: build/icon.ico
 linux:
   target:
     - target: dir
@@ -187,6 +197,8 @@ rpm:
 appImage:
   artifactName: MOSS-${version}-${arch}.AppImage
 dmg:
+  # The mounted volume still takes a single icns.
+  icon: build/icon.icns
   artifactName: MOSS-${version}.${ext}
 nsis:
   artifactName: MOSS-Setup-${version}.${ext}

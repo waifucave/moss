@@ -16,7 +16,7 @@ describe("update.status on a running daemon", () => {
     const home = mkdtempSync(join(tmpdir(), "moss-update-boot-"));
     daemon = await startDaemon({ home, secrets: new FileSecretStore(join(home, "secrets.json")), agentProvider: null, pair: false });
     const call = (method: string) => mossCall(daemon!.socketPath, { role: "cli", token: daemon!.tokens.harness, clientName: "update-test" }, method, {});
-    expect(daemon.updateGate.names()).toEqual(["turns", "agents", "approvals", "questions", "elicitations", "workflows"]);
+    expect(daemon.updateGate.names()).toEqual(["turns", "agents", "approvals", "questions", "elicitations", "workflows", "unsaved"]);
     expect(await call("update.status")).toEqual({ current: CORE_VERSION, channel: "latest", ready: false, idle: true, busy: [] });
     expect(await call("update.apply")).toEqual({ at: "now" });
     // Closed for the restart: no new turn starts until it reopens (here, by hand; in life, the restart or its timer).

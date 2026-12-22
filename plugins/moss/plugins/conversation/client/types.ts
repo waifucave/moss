@@ -29,6 +29,15 @@ export interface Attachment {
   previewUrl?: string;
 }
 
+/** The engine's reason for a message the person stopped before it ran: the protocol's constant of the same name (lead L10's
+ *  M18); a row in test/delivery.test.tsx checks the two match. */
+export const STOPPED_BEFORE_RUN_WHY = "you pressed Stop before this ran";
+
+/** How a message the engine received stands, while it is not simply with the model (the core's `disposition` and
+ *  `message_delivery`, lead L10's M6): `queued` waits for the next turn, which it starts; `not_delivered` was dropped, with
+ *  the engine's reason when it gave one. Absent: nothing to say. */
+export type Delivery = { state: "queued" } | { state: "not_delivered"; why?: string };
+
 export interface UserItem extends ItemBase {
   /** The `seq` of the `user_message` in the session's log: how a message action names it. */
   seq?: number;
@@ -40,6 +49,7 @@ export interface UserItem extends ItemBase {
   /** Its stamp fell before output the model had already produced, so it was placed after that
    *  output; `at` still shows the real send time (spec §6.4). */
   late?: boolean;
+  delivery?: Delivery;
 }
 
 export interface BotItem extends ItemBase {
@@ -51,6 +61,38 @@ export interface BotItem extends ItemBase {
   /** The user's message cut this answer off (spec §6.4). */
   interrupted?: boolean;
   /** The `seq` of the `assistant_message` that finished it, in the session's log: how a message action (MOSS Voice's speak, say) names it. */
+  seq?: number;
+  /** The side thread of a routine whose report this reply writes up (its notification is not drawn): its run opens from here. */
+  threadId?: string;
+  /** The pictures its Markdown images named, checked by the engine: drawn under the text. */
+  files?: ReplyFileView[];
+}
+
+/** One file a reply showed the person (`send_file`, or a reply's Markdown picture): the engine checked it as
+ *  that session, and made a small preview for a picture drawn inline. `path` is where a host that knows file
+ *  opens takes it (a folder-tree path); a host with `onReplyFile` names the entry by `seq` and `n` instead. */
+export interface ReplyFileView {
+  n: number;
+  name: string;
+  kind: "picture" | "file";
+  state: "ok" | "missing" | "refused" | "too_large" | "unchecked";
+  size?: number;
+  reason?: string;
+  /** A data URL for the preview picture (`data:image/jpeg;base64,…`), when the engine made one. */
+  previewUrl?: string;
+  /** Folder-tree path (or the path as written) the file was given by. */
+  path?: string;
+  /** The `seq` of the event listing it, in the session's log. */
+  seq?: number;
+}
+
+/** The files one `send_file` call showed, at the call's place. */
+export interface FilesItem extends ItemBase {
+  kind: "files";
+  files: ReplyFileView[];
+  /** The call's one short line, when it gave one. */
+  caption?: string;
+  /** The `seq` of its `reply_files` event. */
   seq?: number;
 }
 
@@ -92,6 +134,7 @@ export interface ToolDisplay {
 
 export interface ToolCall {
   callId: string;
+  children?: ToolCall[];
   /** The tool's name as the model sees it: `Bash`, `Read`, `mcp__moss__WebSearch`… */
   name: string;
   /** A one-line hint: a command's first line, a path, a URL, a query. */
@@ -207,6 +250,7 @@ export interface RoutineResultItem extends ItemBase {
   /** The side thread, for "Open run". */
   threadId: string;
   durationMs?: number;
+  delivery?: Delivery;
 }
 
 /** A background agent or a background command finished (spec §9.3). */
@@ -221,6 +265,7 @@ export interface TaskNotificationItem extends ItemBase {
   /** Folder-tree path to the full transcript (`bots/<bot>/agents/…`). */
   transcriptPath?: string;
   durationMs?: number;
+  delivery?: Delivery;
 }
 
 /** A message another session sent this bot with `SendMessage`: a background agent reporting while it
@@ -237,6 +282,7 @@ export interface AgentReportItem extends ItemBase {
   text: string;
   /** It joined a turn already running rather than starting one. */
   folded?: boolean;
+  delivery?: Delivery;
 }
 
 /** Where a note came from. A plugin's note says which plugin (spec §5.4, `conversation.post`). */
@@ -256,6 +302,7 @@ export interface NoteItem extends ItemBase {
   variant?: "line" | "divider";
   /** The error that ends the conversation's latest turn, with nothing after it: the host may offer Try again here. */
   retry?: true;
+  delivery?: Delivery;
 }
 
 /** A run of consecutive tool calls, as the `tool` key of `conversation.message` gets it. */
@@ -269,6 +316,7 @@ export interface ToolRunItem {
 export type ConversationItem =
   | UserItem
   | BotItem
+  | FilesItem
   | ThinkingItem
   | ToolItem
   | ApprovalItem
@@ -280,8 +328,9 @@ export type ConversationItem =
 
 export type ConversationItemKind = ConversationItem["kind"];
 
-/** The `conversation.message` spot's keys (spec §5.5): every kind but `thinking`. */
-export type MessageKind = Exclude<ConversationItemKind, "thinking">;
+/** The `conversation.message` spot's keys (spec §5.5): every kind but `thinking` and `files` (the view draws
+ *  a `send_file` row itself, like `thinking`). */
+export type MessageKind = Exclude<ConversationItemKind, "thinking" | "files">;
 
 export const MESSAGE_KINDS: readonly MessageKind[] = [
   "user", "bot", "tool", "approval", "question", "routine-result", "task-notification", "agent-report", "note",
@@ -330,6 +379,10 @@ export interface ConversationActions {
   /** Open a link in the user's browser; the view never navigates itself. */
   onOpenLink?: (url: string) => void;
   onOpenFile?: (path: string) => void;
+  /** A file a reply listed, by the `seq` of its event and the entry's `n`: open it, show it in its folder, or ask
+   *  whether it is still there (`stat` answers `exists`). The engine checks the entry again; a host without this
+   *  falls back to `onOpenFile(path)`. Resolves false-ish (undefined) when the file is gone or cannot be opened. */
+  onReplyFile?: (seq: number, n: number, action: "open" | "reveal" | "stat") => Promise<{ exists?: boolean; size?: number } | void> | { exists?: boolean; size?: number } | void;
   onOpenDiff?: (diffId: string) => void;
   /** Open a routine run's side thread. */
   onOpenThread?: (threadId: string) => void;

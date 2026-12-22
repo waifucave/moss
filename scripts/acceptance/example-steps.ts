@@ -65,17 +65,29 @@ export interface ExampleCtx {
   approveCard(id: string): Promise<void>;
   /** A turn whose cards are answered with "Always allow" over RPC (the browser row's kept answer); only the runs that need it give one. */
   alwaysTurn?: (session: string, text: string, ms?: number) => ReturnType<ExampleCtx["turn"]>;
+  /** A turn whose cards are pressed for real with "Always allow" where they are drawn (the browser row's first js call). */
+  pressAlwaysTurn?: (session: string, text: string, ms?: number) => ReturnType<ExampleCtx["turn"]>;
+  /** A turn whose cards are all answered no over RPC (a plugin's own question refused); only the runs that need it give one. */
+  denyTurn?: (session: string, text: string, ms?: number) => ReturnType<ExampleCtx["turn"]>;
   /** A turn that runs `inspect` while its card is pending (the island open), then presses the card as `turn` does; only the browser row's run gives one. */
   inspectTurn?: (session: string, text: string, ms: number, inspect: () => Promise<void>) => Promise<{ events: Ev[]; cards: string[]; changes: string[] }>;
   /** Answers a pending card no over RPC, as the app's sealed frame does (a step's clean-up of a card it left waiting). */
   denyCard(id: string): Promise<void>;
+  /** Pictures the active editor once per appearance with the document the row just opened. */
+  pictureOpenEditor?(key: string): Promise<void>;
   /** Sets the app's dark or light for a render (the run's appearance file); only a run that renders gives one. */
   setAppearance?(scheme: "dark" | "light" | "system"): void;
   /** Main presses a key chord in the window (`webContents.sendInputEvent`, from a file the build watches): down and up, or
    *  with `type` one event of a held key (its down, an auto-repeat, its up); only the runs that set the file give one. */
   pressKey?(key: string, modifiers: string[], type?: "down" | "repeat" | "up"): void;
+  /** Quits the app and starts it again on the same engine; `cdp`, `rpc` and the logs of this ctx are the new app's afterwards.
+   *  Only a run that owns its app gives one. */
+  restartApp?(): Promise<void>;
   /** Says whether MOSS's window is in front (the app's test seam: a headless window is never the focused one). */
   setMainFront?(front: boolean): void;
+  /** Asks the test build's window seam to say in the app's log how Electron has the main window (window-read.ts); runs that start the
+   *  app with the seam give one. */
+  readWindow?(): void;
   /** Lets the fake provider's turns `ACCEPTANCE-FAIL-<id>` succeed from now on (Try again, on the conversation copy). */
   healFake?(id: string): void;
   /** Sends a message in a session and waits for the turn; its events and the cards it raised (answered yes over RPC). */
@@ -102,6 +114,110 @@ export async function until<T>(what: string, ms: number, probe: () => Promise<T 
 
 /** The moss tree's documents (the shell, the sidebar, the Plugins page), and Alpha's own frames (her controls). */
 export const treeDocs = async (cdp: Cdp) => (await cdp.documents()).filter((d) => d.url.startsWith("moss-plugin://moss/") || d.url.startsWith("moss-plugin://alpha"));
+/** An added (plugin) panel put open or closed by its title. The side panel is one row of tabs: a panel is open when it has a tab, and the
+ *  shell gives a plugin no button of its own. Opening: the tab is fronted if there is one; else the panel is shown (its button), the row's
+ *  + pressed (and "More panels" in the + menu when the row is narrow) and the panel's item on the options page picked. Closing: the tab is
+ *  fronted and its close mark pressed. Idempotent (a panel already as asked is left). Says which way it went ("bar": a tab pressed, "menu": the
+ *  options page used, "already": nothing to do); on failure it names what it saw.
+ *  `aim` is kept for the callers that pass it; the tab row's marks are read at the press and need no aim. */
+export type AimTrace = { first?: { x: number; y: number }; last?: { x: number; y: number }; misses: number; under: string };
+
+/** What one shell document shows of the panel: the tab titled `title` (and whether it is in front), whether the panel and its options page show,
+ *  the + menu's "More panels" item, and the options page's item titled `title`. */
+// A numbered sibling has the same stable kind as the first tab. Resolve
+// the actual row once, so a close cannot hit Files or a same-named sibling.
+export const panelFacts = (title: string, panelId?: string) => `(() => {
+  const title = ${JSON.stringify(title)};
+  const id = ${JSON.stringify(panelId ?? null)};
+  const q = (s) => document.querySelector(s);
+  const tabs = [...document.querySelectorAll('[data-panel-tab] [role=tab]')];
+  const row = tab => tab.closest('[data-panel-tab]');
+  const kind = tab => row(tab).getAttribute('data-panel-type');
+  const key = tab => row(tab).getAttribute('data-panel-tab');
+  const typed = tabs.filter(tab => kind(tab) === title);
+  const matches = id !== null ? tabs.filter(tab => key(tab) === id || (key(tab).startsWith(id + ':') && /^\\d+$/.test(key(tab).slice(id.length + 1))))
+    : typed.length ? typed : tabs.filter(tab => tab.title === title);
+  const tab = matches.find(tab => tab.getAttribute('aria-selected') === 'true') ?? matches[0];
+  const option = [...document.querySelectorAll('[data-panel-option]')].find((e) => (e.innerText || '').trim() === ${JSON.stringify(title)});
+  return JSON.stringify({ tab: tab && key(tab), front: !!tab && tab.getAttribute('aria-selected') === 'true', panel: !!q('.cl-panel'), button: !!q('button[data-panel-button]'), options: !!q('[data-panel-options]'), more: !!q('[data-more-panels]'), plus: !!q('button[aria-label="New tab"]'), option: !!option });
+})()`;
+type PanelFacts = { tab?: string; front: boolean; panel: boolean; button: boolean; options: boolean; more: boolean; plus: boolean; option: boolean };
+
+export async function setOwnPanel(cdp: Cdp, title: string, open: boolean, ms = 45_000, o: { aim?: AimTrace; panelId?: string } = {}): Promise<"bar" | "menu" | "already"> {
+  // Files and the editor can both be called Budget.xlsx. Address the editor by its stable view id.
+  const tried: string[] = [];
+  const press = async (session: string, selector: string, text?: string): Promise<boolean> => {
+    const c = await cdp.centerOf(session, selector, text).catch(() => undefined);
+    if (c === undefined) return false;
+    await cdp.click(session, c.x, c.y);
+    await sleep(500);
+    return true;
+  };
+  return until(`the ${title} panel ${open ? "opened" : "closed"} (its tab, else the options page)`, ms, async () => {
+    for (const d of await treeDocs(cdp)) {
+      const raw = await cdp.evaluate(d.session, panelFacts(title, o.panelId)).catch(() => null);
+      if (typeof raw !== "string") continue;
+      const f = JSON.parse(raw) as PanelFacts;
+      if (!f.button) continue; // not the shell's document
+      const pill = `[data-panel-tab=${JSON.stringify(f.tab)}]`;
+      const tabSel = `${pill} [role=tab]`;
+      const closeSel = `${pill} button.cl-panel-tabs__close`;
+      if (open) {
+        if (f.tab && f.front && f.panel) return "already" as const;
+        if (f.tab) { if (await press(d.session, tabSel)) { tried.push("its tab"); return "bar" as const; } continue; }
+        if (!f.panel) { if (await press(d.session, "button[data-panel-button]")) tried.push("the panel button"); continue; }
+        if (f.option) { if (await press(d.session, "[data-panel-option]", `=${title}`)) { tried.push("the options page"); return "menu" as const; } continue; }
+        if (f.more) { if (await press(d.session, "[data-more-panels]")) tried.push("More panels"); continue; }
+        if (f.plus && !f.options && (await press(d.session, 'button[aria-label="New tab"]'))) tried.push("the + button");
+        continue;
+      }
+      if (!f.tab) return "already" as const;
+      // Its close mark shows on the tab in front: front it first.
+      if (!f.front) { if (await press(d.session, tabSel)) tried.push("its tab"); continue; }
+      if (await press(d.session, closeSel)) { tried.push("its close mark"); return "bar" as const; }
+    }
+    return undefined;
+  }, async () => `tried: ${tried.join(", ") || "nothing found to press"}; the panel's tabs and buttons: ${(await Promise.all((await treeDocs(cdp)).map((d) => cdp.evaluate(d.session, "[...document.querySelectorAll('[data-panel-tab] [role=tab], [data-panel-option], button[data-panel-button], button[data-more-panels]')].map((b) => (b.getAttribute('aria-label') || b.getAttribute('title') || b.innerText || '').trim() + (b.getAttribute('aria-selected') !== null ? '=' + b.getAttribute('aria-selected') : '')).join(', ')").catch(() => "")))).filter(Boolean).join(" | ") || "none"}`);
+}
+
+/** One press on an added panel's tab or option as it stands: false when it is nowhere to be found. */
+export async function pressOwnPanel(cdp: Cdp, title: string): Promise<boolean> {
+  for (const d of await treeDocs(cdp)) {
+    const raw = await cdp.evaluate(d.session, panelFacts(title)).catch(() => null);
+    const id = typeof raw === "string" ? (JSON.parse(raw) as PanelFacts).tab : undefined;
+    const c = id === undefined ? undefined : await cdp.centerOf(d.session, `[data-panel-tab=${JSON.stringify(id)}] [role=tab]`).catch(() => undefined);
+    if (c !== undefined) { await cdp.click(d.session, c.x, c.y); return true; }
+    const o = await cdp.centerOf(d.session, "[data-panel-option]", `=${title}`).catch(() => undefined);
+    if (o !== undefined) { await cdp.click(d.session, o.x, o.y); return true; }
+  }
+  return false;
+}
+
+export const openOwnPanel = (cdp: Cdp, title: string, ms?: number, o?: { aim?: AimTrace }) => setOwnPanel(cdp, title, true, ms, o);
+export const closeOwnPanel = (cdp: Cdp, title: string, ms?: number, panelId?: string) => setOwnPanel(cdp, title, false, ms, panelId === undefined ? {} : { panelId });
+
+/** Read the shell's tab separately from the editor header. A fallback glyph has no data-own-icon. */
+export async function checkEditorTab(ctx: ExampleCtx, plugin: string, key: string, file: string): Promise<void> {
+  const { cdp } = ctx;
+  const id = JSON.stringify(plugin + "#" + key);
+  const prefix = JSON.stringify(plugin + "#" + key + ":");
+  const selector = `:is([data-panel-tab=${id}], [data-panel-tab^=${prefix}]) [role=tab]`;
+  const icon = `/_t/${plugin}/assets/${key}.svg`;
+  await until(`${file} on the ${key} tab with ${icon}`, 10_000, async () => {
+    for (const d of await treeDocs(cdp)) {
+      const ok = await cdp.evaluate(d.session, `(() => {
+        const tabs = [...document.querySelectorAll(${JSON.stringify(selector)})];
+        const tab = tabs.find(t => t.getAttribute('aria-selected') === 'true') ?? tabs.find(t => t.title === ${JSON.stringify(file)});
+        return tab?.title === ${JSON.stringify(file)} && tab.querySelector('[data-own-icon]')?.getAttribute('data-own-icon') === ${JSON.stringify(icon)};
+      })()`).catch(() => false);
+      if (ok === true) return true;
+    }
+    return undefined;
+  });
+  console.error(`acceptance: ${plugin}#${key} tab shows ${file} with ${icon}`);
+  await ctx.pictureOpenEditor?.(key);
+}
+
 /** The window's own sidebar's items: the stock sidebar is beside every tab, Alpha's too (Bots doesn't offer a bot the sidebar). */
 export const SIDEBAR_ITEMS = ".cl-sidebar button, .cl-sidebar a, .cl-sidebar [role=link]";
 export const layerDocs = async (cdp: Cdp, id: string) => (await cdp.documents()).filter((d) => d.url.startsWith(`moss-plugin://${id}/`));
@@ -267,10 +383,12 @@ export async function waitToolListed(ctx: Pick<ExampleCtx, "rpc" | "daemonLog">,
 }
 
 /** The engine's own lines about its plugins' listings (`plugin MCP <plugin>/<server>: …`, which end in "; trying again in N s",
- *  "(after K tries)" or "it isn't tried again by itself now"), the last 12, for a wait on a listing that ran out. */
+ *  "(after K tries)" or "it isn't tried again by itself now"), the lines saying a first turn went ahead without a plugin's tools
+ *  (plugin-mcp.ts) and the agents' "plugins' tools changed" lines (agents/manager.ts), the last 12, for a wait on a listing that ran out
+ *  or a turn that was not offered a tool. */
 export function pluginListingLines(ctx: Pick<ExampleCtx, "daemonLog">): string {
   if (ctx.daemonLog === undefined) return "the run gave no engine log here";
-  const lines = ctx.daemonLog().split(/\r?\n/).filter((l) => /plugin MCP \S+\//.test(l)).slice(-12).map((l) => l.trim().slice(0, 300));
+  const lines = ctx.daemonLog().split(/\r?\n/).filter((l) => /plugin MCP \S+\/|plugin MCP: the first turn after the start went ahead without|\[agents\] .*the plugins' tools changed/.test(l)).slice(-12).map((l) => l.trim().slice(0, 300));
   return lines.length === 0 ? "none" : lines.join(" | ");
 }
 
@@ -286,12 +404,12 @@ export async function listedNote(ctx: Pick<ExampleCtx, "rpc">, tool: string): Pr
 }
 
 /** One turn on a session: its one tool call (the fake's ACCEPTANCE-CALL) and its result, and the cards it raised. */
-export async function callTurn(ctx: ExampleCtx, session: string, tool: string, input: Record<string, unknown>, opts: { always?: boolean } = {}): Promise<{ called: string; result: { text: string; isError: boolean }; cards: string[]; changes: string[]; events: Ev[] }> {
+export async function callTurn(ctx: ExampleCtx, session: string, tool: string, input: Record<string, unknown>, opts: { always?: boolean; deny?: boolean; pressAlways?: boolean } = {}): Promise<{ called: string; result: { text: string; isError: boolean }; cards: string[]; changes: string[]; events: Ev[] }> {
   const seen = ctx.requests().length;
   // A directive inside the input (an agent's brief, `ACCEPTANCE-CHILD …`) is written as JSON's escape, so the fake reads
   // the line's newest directive as this call, and the tool still gets the words (JSON.parse undoes it).
   const text = `ACCEPTANCE-CALL ${tool} ${JSON.stringify(input).replace(/ACCEPTANCE-/g, "ACCEPTANCE\\u002D")}`;
-  const t = opts.always === true ? await (ctx.alwaysTurn ?? fail("this run has no turn that answers a card with Always allow"))(session, text, 150_000) : await ctx.turn(session, text, 150_000);
+  const t = opts.deny === true ? await (ctx.denyTurn ?? fail("this run has no turn that answers a card no"))(session, text, 150_000) : opts.pressAlways === true ? await (ctx.pressAlwaysTurn ?? ctx.alwaysTurn ?? fail("this run has no turn that answers a card with Always allow"))(session, text, 150_000) : opts.always === true ? await (ctx.alwaysTurn ?? fail("this run has no turn that answers a card with Always allow"))(session, text, 150_000) : await ctx.turn(session, text, 150_000);
   const mine = ctx.requests().slice(seen);
   const called = mine.map((r) => r.toolUse).filter((x): x is string => x !== undefined).find((x) => toolNamed(x, tool));
   const result = mine.map((r) => r.toolResult).filter((x): x is { text: string; isError: boolean } => x !== undefined).at(-1);
@@ -483,29 +601,17 @@ async function notesSteps(ctx: ExampleCtx, session: string): Promise<string> {
   await openDetail(cdp, "Notes");
   const control = await until("the order setting's control on its detail", 15_000, async () => {
     for (const d of await treeDocs(cdp)) {
-      const v = await cdp.evaluate(d.session, "(() => { const li = document.querySelector('[data-setting=order]'); const s = li && li.querySelector('select'); return s ? JSON.stringify({ value: s.value, label: s.getAttribute('aria-label'), options: [...s.options].map((o) => o.textContent), text: li.innerText }) : null; })()").catch(() => null);
-      if (typeof v === "string") return { session: d.session, ...(JSON.parse(v) as { value: string; label: string; options: string[]; text: string }) };
+      const v = await cdp.evaluate(d.session, "(() => { const li = document.querySelector('[data-setting=order]'); const g = li && li.querySelector('[role=radiogroup]'); return g ? JSON.stringify({ value: [...g.querySelectorAll('[role=radio][aria-checked=true]')].map((o) => o.textContent).join('|'), label: g.getAttribute('aria-label'), options: [...g.querySelectorAll('[role=radio]')].map((o) => o.textContent), select: !!li.querySelector('select'), text: li.innerText }) : null; })()").catch(() => null);
+      if (typeof v === "string") return { session: d.session, ...(JSON.parse(v) as { value: string; label: string; options: string[]; select: boolean; text: string }) };
     }
     return undefined;
   }, () => frames(cdp));
-  if (control.value !== "oldest" || control.label !== "Order on the page" || control.options.join("|") !== "Newest first|Oldest first") fail(`the detail's control reads ${JSON.stringify(control)}`);
+  if (control.select || control.value !== "Oldest first" || control.label !== "Order on the page" || control.options.join("|") !== "Newest first|Oldest first") fail(`the detail's control reads ${JSON.stringify(control)}`);
   if (/asks you first/.test(control.text)) fail("the detail says changing the order asks first, though it feeds nothing the plugin runs");
-  // The user's key press on the control (main's gesture record), then the choice. A key press allows one call for one second after it
-  // (SEND_INPUT_WINDOW_MS): on a loaded runner the three round trips of this sequence can take longer than that (run 45408410103: "the
-  // call came 200 ms past the press's bound"), and the app then rightly refuses the call. The sequence is the person's, made again from
-  // its key press, until the setting is changed; the last wait says what the page said.
+  // The choice is a row of buttons in the page: one real press on an option is the person's own click in that frame (main's gesture
+  // record), and the call leaves from that press. No retry: a refusal reads on the page's status line below.
+  await clickExact(cdp, "the Newest first option", "[data-setting=order] [role=radio]", "Newest first");
   const orderNow = async () => (await rpc.request<{ settings: { key: string; value?: unknown }[] }>("plugin.settings.get", { id })).settings.find((s) => s.key === "order")?.value;
-  const choose = async (): Promise<void> => {
-    await cdp.evaluate(control.session, "(() => { const s = document.querySelector('[data-setting=order] select'); s.value = 'oldest'; s.focus(); return true; })()");
-    for (const type of ["rawKeyDown", "keyUp"]) await cdp.send("Input.dispatchKeyEvent", { type, key: "Shift", code: "ShiftLeft", windowsVirtualKeyCode: 16 }, control.session);
-    await cdp.evaluate(control.session, "(() => { const s = document.querySelector('[data-setting=order] select'); s.value = 'newest'; s.dispatchEvent(new Event('change', { bubbles: true })); return true; })()");
-  };
-  for (let attempt = 1; attempt <= 3; attempt++) {
-    await choose();
-    const end = Date.now() + scaled(6_000);
-    while ((await orderNow()) !== "newest" && Date.now() < end) await sleep(300);
-    if ((await orderNow()) === "newest") break;
-  }
   await until("the Plugins page's choice in its setting", 15_000, async () => ((await orderNow()) === "newest" ? true : undefined), async () => `it is ${JSON.stringify(await orderNow())}; the page says ${String(await cdp.evaluate(control.session, "(document.querySelector('.cl-plugin-index__status') || {}).innerText || 'nothing'").catch(() => "?"))}`);
   const carded = (await rpc.request<{ cards: Card[] }>("card.list")).cards.filter((c) => !cardsBefore.has(c.id));
   if (carded.length > 0) fail(`changing the order on the Plugins page raised ${carded.map((c) => `${c.kind}${c.change ? ` (${c.change})` : ""}`).join(", ")}`);
@@ -759,7 +865,21 @@ export async function toSessionTab(ctx: ExampleCtx, rowText?: string): Promise<v
   if (!(await drawn())) {
     const seen: string[] = [];
     for (const d of await treeDocs(cdp)) seen.push(String(await cdp.evaluate(d.session, `(() => { const cur = [...document.querySelectorAll('.cl-sidebar [aria-current]')].map((e) => (e.textContent || '').trim().slice(0, 30)); const rows = document.querySelectorAll('.cl-sidebar .cl-sidebar__agent .cl-sidebar__row').length; const tabs = [...document.querySelectorAll('.cl-window__content [class*=tab]')].map((e) => e.className).slice(0, 3); const r0 = document.querySelector('.cl-sidebar .cl-sidebar__agent .cl-sidebar__row'); let at = ''; if (r0) { const b = r0.getBoundingClientRect(); const e = document.elementFromPoint(b.left + b.width / 2, b.top + b.height / 2); at = ' first row at ' + Math.round(b.left + b.width / 2) + ',' + Math.round(b.top + b.height / 2) + ' (' + innerWidth + 'x' + innerHeight + ') under the point: ' + (e ? e.tagName + '.' + String(e.className).slice(0, 40) + ' ' + (e.textContent || '').slice(0, 30) : 'nothing') + ' main: ' + (document.querySelector('.cl-window__content')?.textContent || '').slice(0, 60); } return 'current=' + JSON.stringify(cur) + ' rows=' + rows + ' tabs=' + JSON.stringify(tabs) + at; })()`).catch(() => "?")));
-    fail(`no code session's tab is up, and the sidebar's session row didn't bring one back (${seen.join(" || ")}; the row asked for: ${rowText ?? "the first"})`);
+    // Every document the window has (not only the tree's), whether it holds the sidebar, how many sessions the engine lists, and the window's own load lines.
+    const all = await Promise.all((await cdp.documents()).map(async (d) => `${d.url.split("?")[0]!.slice(0, 50)} sidebar=${String(await cdp.evaluate(d.session, "document.querySelectorAll('.cl-sidebar').length").catch(() => "unreadable"))}`));
+    const listed = await rpc.request<{ sessions: unknown[] }>("session.list", {}).then((r) => String(r.sessions.length)).catch(() => "unreadable");
+    const loads = ctx.appLog().split("\n").filter((l) => /window: .*(load|reload|crash|gone)|render-process-gone|did-fail-load/i.test(l)).slice(-4).map((l) => l.replace(/^\S+\s+/, "").slice(0, 140)).join(" | ") || "none";
+    // The sidebar documents' own console (errors and warnings since the window opened) and what each draws in place of session rows.
+    const sidebarSessions = new Set<string>();
+    const drawn: string[] = [];
+    for (const d of await cdp.documents()) {
+      const t = await cdp.evaluate(d.session, "(() => { const e = document.querySelector('.cl-sidebar'); if (!e) return null; return JSON.stringify({ text: (e.innerText || '').replace(/\\s+/g, ' ').slice(0, 200), agents: e.querySelectorAll('.cl-sidebar__agent').length, projects: e.querySelectorAll('.cl-sidebar__project-toggle').length, empty: [...e.querySelectorAll('[class*=empty],[class*=loading],[aria-busy=true]')].map((x) => (x.className + ': ' + (x.textContent || '').trim()).slice(0, 60)) }); })()").catch(() => "unreadable");
+      if (t === null) continue;
+      sidebarSessions.add(d.session);
+      drawn.push(String(t));
+    }
+    const consoleOf = cdp.console.filter((c) => sidebarSessions.has(c.session) && /^(error|warning|warn|exception|log\.(error|warning))/.test(c.level)).slice(-8).map((c) => `${c.level}: ${c.text.slice(0, 160)}`).join(" | ") || "none";
+    fail(`no code session's tab is up, and the sidebar's session row didn't bring one back (${seen.join(" || ")}; the row asked for: ${rowText ?? "the first"}) [documents: ${all.join(" ; ")}; session.list: ${listed}; the window's load lines: ${loads}; what the sidebar draws: ${drawn.join(" ; ") || "no sidebar"}; the sidebar's console errors and warnings: ${consoleOf}]`);
   }
 }
 

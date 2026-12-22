@@ -70,6 +70,7 @@ export function describeDevDaemonPlan(plan: DevDaemonPlan): string[] {
     lines.push(`  build    (in packages/cli) ${plan.build.command}`);
     lines.push(`  seal     scripts/seal-bun-doors.ts: Bun's BUN_BE_BUN, BUN_OPTIONS, BUN_INSPECT*, BUN_CONFIG_VERBOSE_FETCH and NODE_PATH doors closed (not on Windows), then the byte check`);
     if (plan.os === "macos") lines.push(`  beside   ${dirname(plan.binary)}/moss-process-holder, signed under its own .dev identifier (scripts/bundled-binaries.ts); plugin Bun's dev copy goes in the dev home's bin/, where pluginBun() checks it`);
+    if (plan.os === "macos") lines.push(`  beside   ${dirname(plan.binary)}/MOSS Screen.app, built with swift under its own .dev identifier and name (scripts/bundled-binaries.ts); without the developer tools the dev daemon runs without it, saying so`);
     lines.push(plan.build.sign
       ? `  sign     codesign as ${DEV_DAEMON_IDENTIFIER} with MOSS's team, then the __keychain-ffi-probe, then rename to ${plan.binary}`
       : `  sign     none (the dev binary is unsigned on ${plan.os}); rename to ${plan.binary}`);
@@ -126,6 +127,13 @@ export function devPluginBunPath(devHome: string, platform: NodeJS.Platform = pr
  *  bundled-binaries.ts's `PLUGIN_BUN_ENTITLEMENTS`). */
 export function devPluginBunSignArgs(path: string, entitlements: string): string[] {
   return ["--force", "--sign", "-", "--identifier", DEV_PLUGIN_BUN_IDENTIFIER, "--options", RESTRICTED_SIGN_OPTIONS, "--timestamp=none", "--entitlements", entitlements, path];
+}
+
+/** The dev signature on a plugin's helper app (its manifest's `helper.identifier`): codesign on the app's path signs the
+ *  whole bundle, with the dev identity, the hardened runtime and no secure timestamp — as the dev core's other parts are
+ *  signed (dev-engine.ts's holder, link and screen app), and no entitlements. */
+export function devHelperSignArgs(path: string, identityHash: string, identifier: string): string[] {
+  return ["--force", "--sign", identityHash, "--identifier", identifier, "--options", "runtime", "--timestamp=none", path];
 }
 
 /** Whether the dev plugin Bun must be made again: it's missing, it was made from a Bun other than `sourceHash`'s (the

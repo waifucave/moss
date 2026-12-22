@@ -1,3 +1,4 @@
+import { copyReplyMath } from "../../../scripts/reply-math";
 // Builds MOSS into out/ (electron-builder packages out/main and out/renderer, electron-builder.yml):
 //
 //   out/main/index.js        the main process, one ESM file for Electron's Node (electron stays external)
@@ -9,8 +10,9 @@
 // place of `false`, which turns on the UI test's smoke run, the renders and the test hooks; a real build compiles all of
 // it out. `--release`: the release define, as MOSS Code's build passes it.
 import { spawnSync } from "node:child_process";
-import { cpSync, mkdirSync, rmSync } from "node:fs";
+import { cpSync, mkdirSync, rmSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join, relative } from "node:path";
+import { startPage } from "../../../packages/plugin-sdk/src/ui/start/mark";
 import { releaseBuildDefine, RELEASE_BUILD_BANNER, testBuildDefine } from "../../../scripts/test-build";
 
 const unknown = process.argv.slice(2).filter((a) => a !== "--test-build" && a !== "--release");
@@ -47,13 +49,33 @@ await build({
   entrypoints: [join(root, "src", "window", "App.tsx")], outdir: windowOut, naming: "window.[ext]", target: "browser", format: "esm", minify: true, sourcemap: "none",
   define: { "process.env.NODE_ENV": '"production"', ...testBuildDefine(testBuild) },
 }, "the window");
-cpSync(join(root, "src", "window", "index.html"), join(windowOut, "index.html"));
-cpSync(join(root, "src", "window", "window.css"), join(windowOut, "window.css"));
+cpSync(join(root, "../../packages/plugin-sdk/src/ui/daybreak/daybreak.css"), join(windowOut, "daybreak.css"));
+cpSync(join(root, "../../packages/plugin-sdk/src/ui/start/start.css"), join(windowOut, "start.css"));
+writeFileSync(join(windowOut, "index.html"), startPage(readFileSync(join(root, "src", "window", "index.html"), "utf8"), "MOSS"));
+// MOSS's app-icon family (build/family, drawn by scripts/make-app-icons.py): shipped beside the built main
+// process so the running app can wear one (src/main/app-icon.ts).
+cpSync(join(root, "build", "family"), join(out, "main", "app-icons"), { recursive: true });
+if (testBuild) cpSync(join(root, "../desktop/src/core/menu.css"), join(windowOut, "code-menu.css"));
+writeFileSync(join(windowOut, "window.css"), [
+  readFileSync(join(root, "src/window/window.css"), "utf8"),
+  readFileSync(join(root, "../../packages/plugin-sdk/src/ui/ultra-thin-material.css"), "utf8"),
+].join("\n"));
 // The pages' own styles (lane MA2's: the side panel, Plugins and Settings), after the window's.
 cpSync(join(root, "src", "window", "pages.css"), join(windowOut, "pages.css"));
 // The conversation parts MOSS reuses from MOSS Code's conversation (a reply's Markdown, a bot's question): its own stylesheet, copied
 // as it is, and the tokens it wears given MOSS's colours (parts.css, last).
 cpSync(join(root, "..", "..", "plugins", "moss", "plugins", "conversation", "client", "styles.css"), join(windowOut, "conversation.css"));
+copyReplyMath(windowOut);
+const shellCss = (file: string) => readFileSync(join(root, "../../plugins/moss/plugins/shell/client", file), "utf8");
+// The shared row floats its menu and hovered pill into the body. Keep
+// unrelated shell rules away from the rest of the bots window.
+writeFileSync(join(windowOut, "panel-tabs.css"), `@scope (.bot-tabs, .cl-tab-float, .cl-panel-tabs__menu) {
+${shellCss("styles.css")}
+${shellCss("panel-tabs.css")}
+}`);
+// MOSS's Settings is MOSS Code's settings dialog (the settings plugin's SettingsModal): its stylesheet, copied as it is (settings.css),
+// before parts.css, which gives its tokens MOSS's values.
+cpSync(join(root, "..", "..", "plugins", "moss", "plugins", "settings", "client", "styles.css"), join(windowOut, "settings.css"));
 cpSync(join(root, "src", "window", "parts.css"), join(windowOut, "parts.css"));
 
 // The screen add-on (macOS; native/input/macos/screen.mm, lane RT's): the overlap check's window list (`windowsAbove`,
@@ -66,6 +88,10 @@ if (process.platform === "darwin") {
   const dest = join(out, "main", "native", "screen.node");
   mkdirSync(dirname(dest), { recursive: true });
   const r = spawnSync("xcrun", ["clang++", "-x", "objective-c++", "-std=c++17", "-fobjc-arc", "-O2", "-arch", "arm64", "-mmacosx-version-min=14.0", "-shared", "-undefined", "dynamic_lookup", "-Wl,-install_name,@rpath/screen.node", "-framework", "AppKit", "-o", dest, source], { encoding: "utf8" });
+  const places = spawnSync("xcrun", ["clang++", "-std=c++17", "-fobjc-arc", "-O2", "-mmacosx-version-min=14.0",
+    "-shared", "-undefined", "dynamic_lookup", "-Wl,-install_name,@rpath/places.node", "-framework", "AppKit",
+    "-framework", "MapKit", "-framework", "CoreLocation", "-o", join(dirname(dest), "places.node"), join(root, "src/main/places.mm")], { encoding: "utf8" });
+  if (places.status !== 0) console.warn("build: native places unavailable", places.stderr?.slice(0, 500));
   if (r.status !== 0) console.warn(`build: the screen add-on wasn't built (${(r.stderr || r.error?.message || "clang failed").trim().split("\n")[0]}); MOSS runs without it`);
 }
 

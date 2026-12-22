@@ -22,6 +22,7 @@ import { scaled } from "./time-scale";
 import type { MossClient } from "./client";
 import type { FakeProvider } from "./fake-anthropic";
 import type { Status } from "./steps";
+import { SCROLL_BARS_STEP, scrollBarsRow } from "./scroll-bars-step";
 
 export const SETUP_OPEN_STEP = "the setup guide on a fresh home (no provider, no default model): MOSS Code and MOSS each open it by themselves (the engine's setup.state says a provider and a model are missing); in MOSS, Skip for now leaves the app usable (a message to MOSS is answered with the plain sentence that leads to adding a provider, no provider called) and the engine keeps the skip for both apps; MOSS's Settings opens it again";
 export const SETUP_ONE_STEP = "the setup guide in MOSS Code: a key typed in the guide's own field adds the provider; its family's default (Claude Opus 5.5 at medium) is the default with nothing to pick, shown chosen with its effort in the guide's model step; Start lands on a new code session, and a code session with no model of its own gets its first reply on that default";
@@ -50,6 +51,8 @@ export interface SetupUnitCtx {
   startCodeApp(port: number, appearance: string): { proc: ChildProcess; log: string };
   startMossApp(port: number): { proc: ChildProcess; log: string };
   freePort(): number;
+  /** `moss-core app <words>` as the user runs it (run.ts `appCli`): MOSS Code's own picture of its window on Linux, where a DevTools picture of the headless window may not answer. */
+  appCli?(words: string[]): Promise<{ code: number; stdout: string; stderr: string }>;
   endChild(proc: ChildProcess): Promise<boolean>;
   alive(proc: ChildProcess): boolean;
   readLog(path: string): string;
@@ -217,9 +220,11 @@ export async function setupUnit(x: SetupUnitCtx): Promise<void> {
     await row(SETUP_ONE_STEP, () => oneRow(s));
     await row(SETUP_PICK_STEP, () => pickRow(s));
     await row(SETUP_CARD_STEP, () => cardRow(s));
+    // Both apps on a set-up home: their own scroll bars (scroll-bars-step.ts), last, as it leaves a long conversation and many sessions.
+    await row(SCROLL_BARS_STEP, () => scrollBarsRow(s));
   } catch (err) {
     const why = `the setup unit's apps couldn't be started and driven: ${x.why(err)}`;
-    for (const name of SETUP_STEPS) if (!done.has(name)) x.record(name, x.statusOf(err), why);
+    for (const name of [...SETUP_STEPS, SCROLL_BARS_STEP]) if (!done.has(name)) x.record(name, x.statusOf(err), why);
   } finally {
     for (const d of cdps) d.close();
     for (const a of apps) await x.endChild(a.proc);
@@ -251,11 +256,22 @@ async function mossPicture(s: Ctx, name: string): Promise<string[]> {
 async function openRow(s: Ctx): Promise<string> {
   const st = await setupState(s.c);
   if (st.ready || st.missing.join(",") !== "provider,model" || st.default !== undefined) s.x.fail(`a fresh home's setup.state isn't "a provider and a model missing": ${JSON.stringify(st)}`);
-  // Both apps open the guide by themselves.
+  // Both apps open the guide by themselves. Check the welcome and the route into the real providers.
+  await s.code.waitFor("MOSS Code’s first shard", `!!document.querySelector('${CODE_STEP("welcome")} .day-art')`, 60_000);
+  await s.moss.waitFor("MOSS’s first sunrise", `!!document.querySelector('${MOSS_STEP("welcome")} .day-art')`, 60_000);
+  const hello = [...await codePicture(s, "0-welcome"), ...await mossPicture(s, "0-welcome")];
+  await s.code.click("[data-moss-welcome=begin]");
+  await s.moss.click("[data-setup=begin]");
+  for (const app of [s.code, s.moss]) {
+    await app.waitFor("three recommended providers", "document.querySelectorAll('.day-results > li').length === 3 && !!document.querySelector('[data-more-providers]')", 60_000);
+    await app.click("[data-more-providers]");
+    await app.waitFor("the full provider list and search", "document.querySelectorAll('.day-results > li').length > 3 && !!document.querySelector('.day-search input')");
+    await app.click(".day-search button");
+  }
   await s.code.waitFor("MOSS Code's setup guide, open by itself at its first step", `!!document.querySelector('${CODE_STEP("providers")}')`, 60_000);
   await s.moss.waitFor("MOSS's setup guide, open by itself at its first step", `!!document.querySelector('${MOSS_STEP("providers")}')`, 60_000);
   await s.moss.waitFor("MOSS's guide listing the model providers", "!!document.querySelector('[data-setup-provider]')", 60_000);
-  const pictures = [...await codePicture(s, "1-providers"), ...await mossPicture(s, "1-providers")];
+  const pictures = [...hello, ...await codePicture(s, "1-providers"), ...await mossPicture(s, "1-providers")];
   // MOSS: Skip for now. The guide goes; the engine keeps the skip.
   await s.moss.click("[data-setup=skip]");
   await s.moss.waitFor("MOSS's guide closed after Skip for now", `!document.querySelector('${MOSS_STEP("providers")}')`);
@@ -263,6 +279,7 @@ async function openRow(s: Ctx): Promise<string> {
   void skipped;
   // MOSS is usable: MOSS's conversation is there, and a message to her is answered with the sentence that leads on.
   await s.moss.waitFor("MOSS's conversation in MOSS", "document.querySelector('main.conversation')?.getAttribute('aria-label') ?? null", 30_000);
+  await s.moss.waitFor("the conversation offers a provider when skipped", "!!document.querySelector('.messages [data-setup-recovery] button')");
   const asked = s.x.fake.requests.length;
   await s.moss.type("[data-composer] textarea", "hello, is anyone there?");
   await s.moss.click("button.send");
@@ -315,13 +332,18 @@ async function oneRow(s: Ctx): Promise<string> {
   if (!/Claude Opus 5\.5 · medium/.test(words)) s.x.fail(`the guide's model step says "${words}", not the model and its effort ("Claude Opus 5.5 · medium")`);
   const pictures = [...await codePicture(s, "2-model")];
   await s.code.click("[data-moss-welcome=next]");
-  await s.code.waitFor("the guide's done step", `!!document.querySelector('${CODE_STEP("done")}')`);
-  // The done step names the model as step 2 did: name · effort (provider).
-  const codeDone = await s.code.eval<string>(`document.querySelector('${CODE_STEP("done")} [data-moss-done-model]')?.getAttribute('data-moss-done-model') ?? ''`);
-  if (codeDone === "" || !words.includes(codeDone)) s.x.fail(`MOSS Code's done step names "${codeDone}", not the model step 2 showed ("${words}")`);
+  await s.code.waitFor("the third step is the shard", `!!document.querySelector('${CODE_STEP("shard")}')`);
+  await s.code.waitFor("the shard creator and its controls", `!!document.querySelector('[aria-label="Shard creator"] [aria-label="Egg"]')`);
+  if (await s.code.eval("!!document.querySelector('[data-moss-done-model]')")) s.x.fail("model text on the shard step");
+  const keptModel = await setupState(s.c);
+  if (keptModel.default?.model !== rec || keptModel.default.effort !== "medium") s.x.fail("the shard step changed the chosen model or effort");
   pictures.push(...await codePicture(s, "3-done"));
   await s.code.click("[data-moss-welcome=start]");
   await s.code.waitFor("the guide closed", `!document.querySelector('[data-moss-welcome-step]')`);
+  for (const doc of await s.code.cdp.documents()) {
+    if (await s.code.cdp.evaluate(doc.session, "!!document.querySelector('.cl-first-project')").catch(() => false))
+      s.x.fail("setup asked for a project after the shard");
+  }
   // It landed on the coding side: MOSS Code's start page, the session canvas (spec revision 20, §9.5; the bundled
   // canvas plugin's `main` entry keyed `start`).
   await s.x.until("MOSS Code on its start page, the session canvas (the shell's coding side)", 30_000, async () => {
@@ -362,36 +384,33 @@ async function pickRow(s: Ctx): Promise<string> {
   await s.moss.click("[data-setup=next]");
   await s.moss.waitFor("MOSS's model step, the default shown chosen", `document.querySelector('${MOSS_STEP("model")} [data-setup-default]')?.getAttribute('data-setup-default') ?? null`);
   const pictures = [...await mossPicture(s, "2-model")];
-  // Step 2 as shown ("Claude Opus 5.5 · medium · Anthropic"), Next with it unchanged, and the done step names the same
-  // model the same way; the picture of step 3 comes from here, so the set reads as one walk-through. Then Back.
-  const step2 = await s.moss.eval<string>(`(() => { const c = document.querySelector('${MOSS_STEP("model")} .setup__chosen'); if (!c) return ''; const p = c.querySelectorAll('span.muted'); return (c.querySelector('strong')?.textContent ?? '') + (p[p.length - 1]?.textContent ?? ''); })()`);
+  const summary = await s.moss.eval<string>("document.querySelector('[data-setup-default]')?.innerText ?? ''");
+  if (!summary.includes("Claude Opus 5.5") || !summary.includes("medium") || !summary.includes("Anthropic")) s.x.fail("the model summary lost its effort or provider");
   await s.moss.click("[data-setup=next]");
-  const done1 = await s.moss.waitFor<string>("MOSS's done step with the model step 2 showed", `document.querySelector('${MOSS_STEP("done")} [data-setup-done-model]')?.getAttribute('data-setup-done-model') ?? null`);
-  if (step2 === "" || done1 !== step2) s.x.fail(`MOSS's done step names "${done1}", step 2 showed "${step2}"`);
+  await s.moss.waitFor("the third step is the default bot’s look", "!!document.querySelector('[data-setup-step=face] button[data-material=glow]')");
+  if (!await s.moss.eval("!!document.querySelector('[data-setup=pair]')")) s.x.fail("pairing unavailable on the bot step");
   const kept = await setupState(s.c);
   if (kept.default?.model !== before.default?.model || kept.default?.effort !== before.default?.effort) s.x.fail(`Next with the shown default changed it: ${JSON.stringify(kept.default)} (was ${JSON.stringify(before.default)})`);
-  pictures.push(...await mossPicture(s, "3-done"));
+  pictures.push(...await mossPicture(s, "3-look"));
   await s.moss.click("[data-setup=back]");
   await s.moss.waitFor("MOSS's model step again", `!!document.querySelector('${MOSS_STEP("model")} [data-setup-default]')`);
-  await s.moss.click("[data-setup=change]");
+  if (await s.moss.eval("!!document.querySelector('[data-setup=change]')")) s.x.fail("the model picker still needs a link");
   await s.moss.waitFor("the guide's picker", "!!document.querySelector('[data-setup-model-picker]')");
+  await s.moss.click("[data-setup-model-picker]");
+  await s.moss.waitFor("the current model marked", "!!document.querySelector('[data-guide-model][aria-pressed=true]')");
   pictures.push(...await mossPicture(s, "2-model-picker"));
-  const offered = await s.moss.eval<string[]>("[...document.querySelectorAll('[data-setup-model-picker] option')].map((o) => o.value)");
+  const offered = await s.moss.eval<string[]>("[...document.querySelectorAll('[data-guide-model]')].map((o) => o.dataset.guideModel)");
   if (!offered.includes(SECOND_MODEL)) s.x.fail(`the picker doesn't offer ${SECOND_MODEL} (${offered.length} offered)`);
   if (offered.some((m) => !m.startsWith("anthropic/") && !m.startsWith(`${SECOND_PROVIDER}/`))) s.x.fail(`the picker offers a model of a provider not added: ${offered.find((m) => !m.startsWith("anthropic/") && !m.startsWith(`${SECOND_PROVIDER}/`))}`);
-  // The person's pick: the select changed the way a keyboard choice does, then Next pressed.
-  await s.moss.click("[data-setup-model-picker]");
-  await s.moss.eval(`(() => { const el = document.querySelector('[data-setup-model-picker]'); const set = Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, 'value').set; set.call(el, ${JSON.stringify(SECOND_MODEL)}); el.dispatchEvent(new Event('change', { bubbles: true })); return true; })()`);
-  for (const type of ["keyDown", "keyUp"]) await s.moss.cdp.send("Input.dispatchKeyEvent", { type, key: "Escape", code: "Escape", windowsVirtualKeyCode: 27 }, await s.moss.session()).catch(() => undefined);
+  const target = `[data-guide-model="${SECOND_MODEL}"]`;
+  const pickedTitle = await s.moss.eval<string>(`document.querySelector(${JSON.stringify(target)})?.textContent ?? ''`);
+  await s.moss.click(target);
+  await s.moss.waitFor("the model list closed", "!document.querySelector('[data-guide-model]')");
   await s.moss.click("[data-setup=next]");
-  await s.moss.waitFor("MOSS's done step", `!!document.querySelector('${MOSS_STEP("done")}')`);
+  await s.moss.waitFor("the bot’s own look step", "!!document.querySelector('[data-setup-step=face] button[data-material=glow]')");
   const picked = await setupState(s.c);
   if (picked.default?.model !== SECOND_MODEL || picked.default.source !== "chosen") s.x.fail(`after the pick setup.state's default is ${JSON.stringify(picked.default)}, not ${SECOND_MODEL} chosen`);
-  // The done step names the pick as the picker listed it, its effort (as stored) and its provider.
-  const pickedTitle = await s.moss.eval<string>(`[...document.querySelectorAll('option')].find((o) => o.value === ${JSON.stringify(SECOND_MODEL)})?.textContent ?? ''`).catch(() => "");
-  const done2 = await s.moss.eval<string>(`document.querySelector('${MOSS_STEP("done")} [data-setup-done-model]')?.getAttribute('data-setup-done-model') ?? ''`);
-  const effortSaid = picked.default.effort !== undefined ? ` · ${picked.default.effort}` : "";
-  if (!done2.includes(effortSaid) || (picked.default.effort === undefined && /· (low|medium|high|xhigh|max) ·/.test(done2)) || (pickedTitle !== "" && !done2.startsWith(pickedTitle))) s.x.fail(`MOSS's done step names "${done2}" for the pick ${SECOND_MODEL} (stored effort ${picked.default.effort ?? "none"})`);
+  if (!pickedTitle || !pickedTitle.trim()) s.x.fail("the chosen model has no title");
   await s.moss.click("[data-setup=start]");
   await s.moss.waitFor("the MOSS guide closed, the default bot's conversation open", `!document.querySelector('[data-setup-step]') && document.querySelector('main.conversation')?.getAttribute('aria-label') === "MOSS's conversation"`);
   const focused = await s.moss.waitFor<boolean>("the composer ready to type", "document.activeElement?.closest('[data-composer]') !== null && document.activeElement?.tagName === 'TEXTAREA'", 10_000).catch(() => false);

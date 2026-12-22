@@ -12,20 +12,24 @@ import { type LayerMessage, type OpenTarget, type SurfaceEnvironment } from "@wa
 import { APP_SCHEME, CORE_CSP, CORE_SCHEME, LAYER_SCHEME, SEALED_SCHEME, WEB_SCHEME, commonHeaders, layerDocument, layerHeaders, layerMicrophone, withMicrophone } from "./documents";
 import { checkMenu, frameGesture, openRefusal, mayPlaceView, menuPoint, openTarget, viewRect, type MenuItem, type Rect } from "./brokers";
 import { openLinkFor } from "./open-link";
-import { builtClientFile, dataFile, entryIcon, isInside, mediaType, modelResponse, ownDataFile, ownDataPlugin, ownDataRequest, pluginFile } from "./files";
-import { SEALED_PRESS_WORDS } from "../sealed-pages";
+import { beforeItsCommitWasHeard, isServerPageUrl, serverOptInHeaders, serverPageAllowed, serverRequestHolder, type FrameLink } from "./server-frames";
+import { builtClientFile, dataFile, DOWNLOAD_FILE_MAX_BYTES, downloadFile, rangeResponse, entryIcon, isInside, mediaType, modelResponse, ownDataFile, ownDataPlugin, ownDataRequest, pluginFile } from "./files";
+import { SEALED_BARS, SEALED_PRESS_WORDS } from "../sealed-pages";
+import { thinBarsOn } from "@waifucave/moss-plugin-sdk/scroll-bars";
 import { LayerError, isInstanceId, type FrameRef, type UiRuntime } from "./runtime";
 import { FileGrants, PICK_METHODS, grantResponse, routeDrop, routePick, type DialogRequest, type Grant } from "./file-grants";
 import { PickTokens, routeCall, type KeyTarget, type PickUse } from "./tree-calls";
 import { iconRequest } from "./plugin-icon";
 import { routeComposer } from "./composer-calls";
 import { cleanReport, hearsShell, providedNow, routeShell } from "./shell-calls";
+import { cleanTrail, trailLines, type TrailSeen } from "./shell-trail";
 import type { UiPlugin } from "./model";
 import { NAMED_EVENTS, NAMED_METHODS, type IpcStats } from "./ipc-stats";
 import { isComponentCall } from "@waifucave/moss-plugin-sdk";
 import type { AppNote } from "./web-views";
 import { mayPlaceAppView } from "./app-page";
 import { parsePressRef, type PressRef } from "../press-bound";
+import { ENGINE_SAID } from "./engine-send";
 
 /** Registers the app's schemes as standard and secure origins, before the app is ready. Service workers and
  *  `bypassCSP` are never granted. */
@@ -97,10 +101,12 @@ export interface UiSessionOptions {
 /** The most one file of the user's own model may be (the core's import refuses more). */
 
 export function installUiSession(ses: Session, runtime: UiRuntime, dirs: { core: string; layer: string }, log: (line: string) => void, options: UiSessionOptions = {}): void {
+  // MOSS's thin scroll bars on every OS but macOS (scroll-bars.ts): the sealed pages carry them as the layer documents do.
+  SEALED_BARS.on = thinBarsOn(process.platform);
   ses.protocol.handle(CORE_SCHEME, (request) => {
     const url = new URL(request.url);
     if (url.host !== "app") return notFound();
-    const name = url.pathname === "/" ? "index.html" : url.pathname.slice(1);
+    const name = url.pathname === "/" ? (url.searchParams.has("surface") || url.searchParams.has("render") ? "surface.html" : "index.html") : url.pathname.slice(1);
     const file = normalize(join(dirs.core, ...name.split("/")));
     if (!isInside(dirs.core, file)) return forbidden();
     const type = mediaType(file) ?? (file.endsWith(".html") ? "text/html; charset=utf-8" : undefined);
@@ -152,10 +158,10 @@ export function installUiSession(ses: Session, runtime: UiRuntime, dirs: { core:
       // The microphone policy by one rule for every layer (`layerMicrophone`): open while its own layer holds `microphone`. The
       // permission itself is main's (microphone.ts), by the requesting frame's own layer.
       const microphone = layerMicrophone(doc.layer, (l) => runtime.layerHolds(l, "microphone"));
-      const headers = layerHeaders("text/html; charset=utf-8", [], doc.layers, doc.layer !== "moss", microphone);
+      const headers = layerHeaders("text/html; charset=utf-8", [], doc.layers, doc.layer !== "moss", microphone, runtime.layerServesPages(doc.layer));
       // The DNS probe's positive control (the UI test, unpackaged runs only): the same document without its allowlist.
       if (options.unguardedLayers?.has(doc.layer) === true) delete headers["Connection-Allowlist"];
-      return new Response(layerDocument({ css: doc.assets.css, title: doc.pluginId }), { headers });
+      return new Response(layerDocument({ css: doc.assets.css, title: doc.pluginId, bars: thinBarsOn(process.platform) }), { headers });
     }
     if (url.pathname.startsWith("/_icon/")) {
       // The Plugins page's lists: a plugin's icon, even one off or waiting for its OK, as a small still raster picture
@@ -228,6 +234,27 @@ export function installUiSession(ses: Session, runtime: UiRuntime, dirs: { core:
       const type = "text/javascript; charset=utf-8";
       return new Response(bytes, { headers: { ...layerHeaders(type), "Content-Type": type } });
     }
+    if (url.pathname.startsWith("/_x/")) {
+      // A plugin's pinned download (its manifest's `downloads`, placed by the engine): on its own layer's origin only, as
+      // `/_p/` checks it, from the folder of the hash it pins now, by `/_p/`'s types (never HTML), streamed.
+      const [, , encodedId, encodedName, ...rest] = url.pathname.split("/");
+      let id: string;
+      let name: string;
+      let path: string;
+      try {
+        id = decodeURIComponent(encodedId ?? "");
+        name = decodeURIComponent(encodedName ?? "");
+        path = rest.map((p) => decodeURIComponent(p)).join("/");
+      } catch {
+        return notFound();
+      }
+      const plugin = runtime.registry.find((p) => p.id === id && p.layer === layer);
+      if (plugin === undefined) return forbidden();
+      const served = downloadFile(plugin, name, path);
+      if (served === "forbidden") return forbidden();
+      if (served === "missing") return notFound();
+      return rangeResponse(served.file, served.type, layerHeaders(served.type), DOWNLOAD_FILE_MAX_BYTES, request.headers.get("range"));
+    }
     if (url.pathname.startsWith("/_d/") && options.pluginDataDir !== undefined) {
       // What a plugin of this layer shares with its own pages (`<home>/plugin-data/<id>/shared/`): inert data and media, to
       // this layer only (the frame was checked before, `ownDataRequest`; this host check is a second lock).
@@ -292,8 +319,36 @@ export function installUiSession(ses: Session, runtime: UiRuntime, dirs: { core:
   // The sealed frames' scheme: handled above with its own single-use serving (E-M3's own registration). The web
   // scheme never carries a card (§5.5 "Where cards appear").
   const refused = new Set<string>();
+  let earlySaid = false;
   const iconRefusals = new Set<string>();
+  // A declaring plugin's own servers' pages (`server-frames.ts`): admitted only inside its layer's frames.
+  const serverFrame = (holder: FrameLink | null | undefined, url: string): boolean =>
+    serverPageAllowed(url, holder, (f) => {
+      const w = f as unknown as WebFrameMain;
+      return w.detached ? undefined : runtime.layerOfFrame({ processId: w.processId, routingId: w.routingId });
+    }, (layer) => runtime.layerServesPages(layer));
+  serverFrameCheck = serverFrame;
   ses.webRequest.onBeforeRequest((details, callback) => {
+    if (isServerPageUrl(details.url)) {
+      const f = details.frame;
+      const frame = f === undefined || f === null || f.detached ? undefined : f;
+      // Who holds the page. A window's own page has no holder; any other request is held by the frame that makes it. For a frame's
+      // navigation Electron's `details.frame` is the REQUESTING frame, which for an iframe the layer's document puts in itself is
+      // the layer's own frame (the page's holder), not the new iframe (about:blank until it commits, whose holder is its parent).
+      // Both readings are handled by what main knows: a frame bound to a layer is the requester and holds the page itself; any
+      // other frame is the navigating iframe, and its parent holds it. A non-serving plugin's frame nested in a serving layer is
+      // a layer frame, so it holds its own page and is refused, never judged by the layer above it.
+      const bound = frame !== undefined && runtime.layerOfFrame({ processId: frame.processId, routingId: frame.routingId }) !== undefined;
+      const holder = serverRequestHolder({ frame: frame as unknown as FrameLink | undefined, bound, resourceType: details.resourceType, initiatorOrigin: details.initiatorOrigin });
+      const early = !bound && frame !== undefined && details.resourceType !== "mainFrame" && details.resourceType !== "subFrame" && beforeItsCommitWasHeard(frame as unknown as FrameLink, details.initiatorOrigin);
+      if (serverFrame(holder, details.url)) {
+        if (early && !earlySaid) {
+          earlySaid = true;
+          log("layers: a plugin server's page asked for its first files before its frame's address was known here (they load)");
+        }
+        return callback({});
+      }
+    }
     let protocolName = "";
     try {
       protocolName = new URL(details.url).protocol;
@@ -334,7 +389,22 @@ export function installUiSession(ses: Session, runtime: UiRuntime, dirs: { core:
     }
     callback({ cancel: true });
   });
+  // A declaring plugin's server page is framed inside a layer document, and the app's documents are COEP `credentialless`: a
+  // response that doesn't opt in (CORP, COEP) is blocked, and a page that nests frames or workers from its own origin (an editor's
+  // webviews) needs every one of them to. The request filter above has already refused whatever wasn't admitted, so only admitted
+  // pages get here; the headers a server didn't send are added, never changed (`server-frames.ts`).
+  ses.webRequest.onHeadersReceived((details, callback) => {
+    // A redirect (an editor's server sends the person from `/?tkn=…` to `/?folder=…`) is left as the server sent it: a rewritten redirect
+    // response ends in ERR_UNSAFE_REDIRECT. Its target page gets the headers.
+    if (details.statusCode >= 300 && details.statusCode < 400) return callback({});
+    const added = serverOptInHeaders(details.url, details.responseHeaders);
+    callback(added === undefined ? {} : { responseHeaders: added });
+  });
 }
+
+/** The UI session's check for a declaring plugin's server page (set by `installUiSession`): the frame-navigation guard
+ *  lets a subframe go to one only when it passes. */
+let serverFrameCheck: ((holder: FrameLink | null | undefined, url: string) => boolean) | undefined;
 
 /** The guards every app window's page gets: no popups, no navigation away, no `<webview>`, WebRTC's UDP only through
  *  a proxy (the E-M0 review's B3: with Connection-Allowlist it read zero on every vector with a positive control). */
@@ -352,6 +422,8 @@ export function guardContents(wc: WebContents, log: (line: string) => void): voi
     }
     // A sealed frame is an iframe on the sealed scheme inside a plugin's layer document; every other subframe stays
     // on the layer scheme.
+    // A declaring plugin's own server page, in a frame inside its layer (`server-frames.ts`).
+    if (isServerPageUrl(e.url) && e.frame !== null && e.frame !== undefined && serverFrameCheck?.(e.frame.parent as FrameLink | null, e.url) === true) return;
     if (!e.url.startsWith(`${LAYER_SCHEME}://`) && !e.url.startsWith(`${SEALED_SCHEME}://`)) {
       log(`layers: a frame tried to leave for ${e.url.slice(0, 120)}`);
       e.preventDefault();
@@ -388,6 +460,10 @@ function str(v: unknown, max = 256): string | undefined {
 export interface IpcHooks {
   /** What a window's shell said of its place (`app.open` waits on it). */
   shellState?(windowId: number, state: ShellState): void;
+  /** A window's shell asks about a session in a window of its own (session-windows.ts), checked to come from that window's shell. */
+  sessionWindow?(windowId: number, ask: unknown): void;
+  /** How many tabs the window's shell could close now (the panel's and the session strip's): what the close chord asks. */
+  shellTabs?(windowId: number, tabs: { panel: number; sessions: number }): void;
   /** The root's measured title-bar area, for the frame's variables. */
   frameMetrics(windowId: number, m: { top: number; start: number; end: number }): void;
   /** A command from the root (restart normally, open the plugin manager…). */
@@ -438,6 +514,8 @@ export interface IpcHooks {
   openKey?(target: KeyTarget): Promise<boolean>;
   /** Opens the setup guide again (`app.openSetup`, the person's press in Settings). */
   openGuide?(): Promise<void>;
+  /** Main's own native question before Settings raises an environment's level to Fully automatic (`settings.set`). */
+  confirmFullyAutomatic?(windowId: number, q: { environment: string; self: boolean; choice: string }): Promise<boolean>;
   /** A key press or paste in a terminal part's element, to write what the main process derives from its own input;
    *  `frameId` names the focused frame (the review's S2: the record the main process keeps is per frame). */
   terminalInput(windowId: number, frameId: string, pluginId: string, terminalId: string, input: { kind: "key"; key: string } | { kind: "paste" }): Promise<void>;
@@ -461,7 +539,7 @@ export interface IpcHooks {
   /** A sealed frame's page reports its own visibility (IOv2), so the main process can disarm the fallback once all of
    *  a card's buttons show (§5.5's fallback rule). Checked like the answer: the sender must be the sealed frame its
    *  token was served to. */
-  sealedVisible(token: string, visible: boolean): void;
+  sealedVisible(token: string, visible: boolean, terms?: unknown): void;
   /** The report a press asked for: the button showed whole and uncovered at the press (`seen`), after `ms`. */
   sealedFresh(token: string, seen: boolean, ms: number, press: PressRef): void;
   /** A press the sealed page saw and what it did with it (one of `SEALED_PRESS_WORDS`). */
@@ -493,6 +571,7 @@ export function installIpc(runtime: UiRuntime, hooks: IpcHooks, log: (line: stri
   };
   /** What the shell last said of each window's place, for the plugin frames that read it (`shell.state`). */
   const shellWindows = new Map<number, { state: ShellState; apps: ShellApp[] }>();
+  const trailSeen = new Map<number, TrailSeen>();
   /** Which essential handles a shown bot's own frames offer (`shell.provide`), by window and frame; only while a bot of the plugin shows its tab. */
   const shellProvides = new Map<number, Map<string, Set<string>>>();
   const sayProvides = (windowId: number): void => {
@@ -570,13 +649,18 @@ export function installIpc(runtime: UiRuntime, hooks: IpcHooks, log: (line: stri
   on("moss:size", (event, a) => {
     if (typeof a.height === "number") runtime.reportSize(sender(event).frame, a.height);
   });
+  // A frame holds itself awake: the sender is the frame, never an argument, so it can hold no other.
+  on("moss:hold", (event, a) => {
+    if (typeof a.held === "boolean") runtime.holdAwake(sender(event).frame, a.held, a.survivesQuit === true);
+  });
   on("moss:release", (event, a) => {
     if (!Array.isArray(a.mounts)) return;
     runtime.release(sender(event).frame, a.mounts.filter((m): m is string => typeof m === "string").slice(0, 1000));
   });
-  on("moss:sleep", (event, a) => {
+  // Answers whether the frame went to sleep: false for one that holds unsaved work (its parent then leaves it awake).
+  handle("moss:sleep", (event, a) => {
     const child = str(a.child, 32);
-    if (child !== undefined) runtime.sleep(sender(event).frame, child);
+    return child === undefined ? false : runtime.sleep(sender(event).frame, child);
   });
   handle("moss:wake", (event, a) => {
     const child = str(a.child, 32);
@@ -786,6 +870,7 @@ export function installIpc(runtime: UiRuntime, hooks: IpcHooks, log: (line: stri
       ...(hooks.pick ? { pick: (w: number, kind: "folder" | "file", filters: readonly { name: string; extensions: string[] }[] | undefined, use: PickUse) => hooks.pick!(w, kind, filters, use) } : {}),
       ...(hooks.openKey ? { openKey: (target: KeyTarget) => hooks.openKey!(target) } : {}),
       ...(hooks.openGuide ? { openGuide: () => hooks.openGuide!() } : {}),
+      ...(hooks.confirmFullyAutomatic ? { confirmFullyAutomatic: (w: number, q: { environment: string; self: boolean; choice: string }) => hooks.confirmFullyAutomatic!(w, q) } : {}),
       ...(hooks.openLink ? { openLink: (url: string) => hooks.openLink!(pluginId, url) } : {}),
       // The key press or click must have come to THIS frame: its own transient activation (read in the preload) AND a press the
       // main process saw land in this frame (F2); a refused call spends nobody's gesture.
@@ -879,10 +964,27 @@ export function installIpc(runtime: UiRuntime, hooks: IpcHooks, log: (line: stri
     const report = cleanReport(a.report);
     if (report === undefined) return;
     const before = JSON.stringify(shellWindows.get(s.windowId)?.state);
+    // The log's lines about the open panels: only what changed (ids and fixed words).
+    const traced = trailLines(s.windowId, trailSeen.get(s.windowId), report.state, cleanTrail((a.report as { trail?: unknown } | undefined)?.trail));
+    trailSeen.set(s.windowId, traced.seen);
+    for (const line of traced.lines) log(line);
     shellWindows.set(s.windowId, report);
     hooks.shellState?.(s.windowId, report.state);
+    if (report.tabs !== undefined) hooks.shellTabs?.(s.windowId, report.tabs);
     sayProvides(s.windowId);
     if (JSON.stringify(report.state) !== before) runtime.windowPluginMessage(s.windowId, (p) => hearsShell(p, report.state), { type: "shell-state", state: report.state });
+  });
+  // A session in a window of its own (session-windows.ts): only the window's shell (the part in its `app.root`) asks; main decides.
+  on("moss:session-window", (event, a) => {
+    const s = sender(event);
+    const mount = str(a.mount, 32);
+    if (mount === undefined) return;
+    try {
+      if (runtime.mainShell(s.frame, mount) === undefined) return;
+    } catch {
+      return;
+    }
+    hooks.sessionWindow?.(s.windowId, a.ask);
   });
   handle("moss:terminal-input", (event, a) => {
     const s = sender(event);
@@ -924,7 +1026,7 @@ export function installIpc(runtime: UiRuntime, hooks: IpcHooks, log: (line: stri
     return hooks.userSend(windowId, a.to, { text: m.text, ...(m.images !== undefined ? { images: m.images } : {}) }, a.active === true, `${s.frame.processId}:${s.frame.routingId}`);
     } catch (err) {
       // Refused before the core's own checks (the part, the target, the words): the reason, never the words.
-      if (err instanceof LayerError) log(`send: refused (${err.message})`);
+      if (err instanceof LayerError && !err.message.startsWith(ENGINE_SAID)) log(`send: refused (${err.message})`); // the engine's own sentence was logged by its kind where it came
       throw err;
     }
   });
@@ -1033,7 +1135,7 @@ export function installIpc(runtime: UiRuntime, hooks: IpcHooks, log: (line: stri
       : `m:${f.processId}:${f.routingId}`;
     const bound = runtime.boundOf(token);
     if (bound === undefined || bound !== key) throw new LayerError("bad sealed visibility");
-    return hooks.sealedVisible(token, visible);
+    return hooks.sealedVisible(token, visible, a.terms);
   });
   // The report a press asked for: a new observer the page made at the press says whether the button shows whole and uncovered right
   // now. Checked like the visibility report: the sender is the sealed frame its token was served to, on the channel the mint bound.
@@ -1119,8 +1221,8 @@ export function installIpc(runtime: UiRuntime, hooks: IpcHooks, log: (line: stri
   });
 
   return () => {
-    for (const c of ["moss:describe", "moss:resolve", "moss:reload", "moss:wake", "moss:menu", "moss:drag-offer", "moss:drag-claim", "moss:surface-environment", "moss:open", "moss:open-link", "moss:root-call", "moss:entries", "moss:user-send", "moss:composer", "moss:api", "moss:terminal-input", "moss:shell", "moss:sealed-frame", "moss:app-view", "moss:sealed-answer", "moss:sealed-visible", "moss:sealed-fresh"]) ipcMain.removeHandler(c);
-    for (const c of ["moss:props", "moss:callback", "moss:size", "moss:release", "moss:sleep", "moss:surface", "moss:rect-reply", "moss:frame-metrics", "moss:root-command", "moss:view-frame", "moss:web-frame", "moss:active-session", "moss:window-drag", "moss:shell-report", "moss:sealed-size", "moss:sealed-press"]) ipcMain.removeAllListeners(c);
+    for (const c of ["moss:describe", "moss:resolve", "moss:reload", "moss:wake", "moss:menu", "moss:drag-offer", "moss:drag-claim", "moss:surface-environment", "moss:open", "moss:open-link", "moss:root-call", "moss:entries", "moss:user-send", "moss:composer", "moss:api", "moss:terminal-input", "moss:shell", "moss:sealed-frame", "moss:app-view", "moss:sealed-answer", "moss:sealed-visible", "moss:sealed-fresh", "moss:sleep"]) ipcMain.removeHandler(c);
+    for (const c of ["moss:props", "moss:callback", "moss:size", "moss:hold", "moss:release", "moss:surface", "moss:rect-reply", "moss:frame-metrics", "moss:root-command", "moss:view-frame", "moss:web-frame", "moss:active-session", "moss:window-drag", "moss:shell-report", "moss:session-window", "moss:sealed-size", "moss:sealed-press"]) ipcMain.removeAllListeners(c);
   };
 }
 

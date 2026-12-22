@@ -1,12 +1,14 @@
 import Foundation
 import MossPhoneKit
+import Network
+import os
 
 /// A card answer the client refused before signing anything: the card isn't one the core issued on this connection
 /// for exactly what the screen drew, or it was resolved since.
 public struct CardNotShown: Error, Equatable, Sendable { public init() {} }
 
 /// The real `EngineClient`: the screens' calls over the phone core's link to the paired computer. One instance per app;
-/// each app pairs on its own (MOSS and MOSS Code on one phone are two paired devices). It keeps no key and no secret: the
+/// each app holds its own keys and shares only enrollment grants. It keeps no key and no secret: the
 /// core keeps them in the host's store, and signs card answers and the person's messages itself.
 public actor CoreEngineClient: EngineClient {
     private let factory: CoreFactory
@@ -14,9 +16,81 @@ public actor CoreEngineClient: EngineClient {
     private let clientName: String
     private let now: @Sendable () -> Int64
 
+    private struct HostIndex: Codable, Equatable, Sendable {
+        struct Slot: Codable, Equatable, Sendable {
+            var id: String
+            var prefix: String
+            var name: String
+            var deviceName: String
+            var environmentID: String? = nil
+        }
+        var slots: [Slot]
+        var activeId: String?
+    }
+
+    private struct PendingPairing {
+        let slotId: String
+        let prefix: String
+        let core: CoreLink
+        let link: PairingLink
+    }
+
+    private var push: (any PhonePushBridge)?
+    private var front = false
+    public func enablePush(_ bridge: any PhonePushBridge) {
+        push = bridge
+        Task { await refreshPush() }
+    }
+
+    public func pushPresence(_ active: Bool) async {
+        front = active
+        if let push, let conn { await push.presence(conn, front: active, off: false) }
+    }
+
+    private func registerCurrent() async {
+        guard let push, let conn, let id = hostIndex?.activeId else { return }
+        await push.presence(conn, front: front, off: false)
+        await push.register(conn, host: id)
+    }
+
+    // A changed system token belongs to every pairing. Open inactive slots
+    // briefly, without selecting them or replacing the foreground connection.
+    public func refreshPush() async {
+        guard let push, let index = try? await ensureIndex() else { return }
+        await registerCurrent()
+        for slot in index.slots where slot.id != hostIndex?.activeId {
+            guard hostIndex?.slots.contains(slot) == true, let other = try? openCore(prefix: slot.prefix) else { continue }
+            if let peer = try? other.pairedComputers().last(where: { $0.app == linkApp }),
+               let link = try? await other.connect(computerId: peer.id, clientName: clientName, areas: []) {
+                for _ in 0..<50 where link.state() != .up {
+                    if Task.isCancelled || hostIndex?.activeId == slot.id { break }
+                    try? await Task.sleep(for: .milliseconds(200))
+                }
+                if link.state() == .up && hostIndex?.slots.contains(slot) == true { await push.register(link, host: slot.id) }
+                link.disconnect()
+            }
+            await other.shutdown()
+        }
+    }
+
+    private var hostIndex: HostIndex?
+    private var activePrefix = ""
     private var core: CoreLink?
     private var conn: ConnectionLink?
     private var generation = 0
+    /// The connection being opened, and on which core: a second caller waits for it instead of opening another (two links
+    /// of one phone take turns replacing each other at the environment).
+    private var opening: (core: CoreLink, task: Task<Void, Never>)?
+    /// The app is in front of the person (`inFront`).
+    private var inView = true
+    private var network: NWPathMonitor?
+    private let log = Logger(subsystem: Bundle.main.bundleIdentifier ?? "com.waifucave.moss.phone", category: "link")
+    private var promptRevision = 0
+    private var issuedPrompts: Set<PrivatePrompt> = []
+    private func invalidatePrompts() {
+        promptRevision += 1
+        issuedPrompts.removeAll()
+    }
     private var computer: LinkComputer?
     /// The store couldn't be read (the Keychain before the first unlock): not "unpaired", only "not now".
     private var storeLocked = false
@@ -24,15 +98,33 @@ public actor CoreEngineClient: EngineClient {
     private var subscribers: [UUID: AsyncStream<EngineEvent>.Continuation] = [:]
     private var up = false
     private var lastUp: Int64?
-    private var pairings: [String: PairingLink] = [:]
+    private var pairings: [String: PendingPairing] = [:]
     /// Sessions followed live (`session.attach`) and the last event seen in each, re-attached after a reconnect.
     private var attached: [String: UInt64] = [:]
     private var attachOrder: [String] = []
-    private static let attachMax = 16
+    /// Twice the tab bar's 16: the bar's sessions (pinned, never dropped for another) and the conversations opened beside them.
+    private static let attachMax = 32
+    private var pinned: Set<String> = []
     /// The oldest event of each session's pages read so far: where "earlier" starts (the screens page by time).
     private var oldestSeq: [String: Int64] = [:]
     /// What the status line and the message roles need: which sessions are bots' and their bots' names.
     private var botOfSession: [String: Bot] = [:]
+    private var activity: [String: PhoneActivity] = [:]
+    private var activityKind: String { app == .moss ? "bots" : "sessions" }
+    private var lastFinished: [String: UInt64] = [:]
+
+    private func receive(_ item: PhoneActivity, live: Bool) {
+        guard item.subject.kind == activityKind else { return }
+        let id = item.subject.id
+        let old = activity[id]
+        if let old, old.since > item.since || old == item { return }
+        activity[id] = item
+        if app == .moss, old?.state != item.state { emit(.activity(item)) }
+        // An initial list, a replayed state and streamed fragments are silent.
+        if live, item.state == "done", let old, ["thinking", "working", "asking", "listening"].contains(old.state) {
+            emit(.answerFinished)
+        }
+    }
     /// Creates whose answer never came (a timeout after the call went out): matched against the lists before another goes.
     private var unsureBots: [(name: String, model: String?, before: Set<String>)] = []
     private var unsureStarts: [(request: StartRequest, before: Set<String>, at: Int64)] = []
@@ -40,8 +132,15 @@ public actor CoreEngineClient: EngineClient {
     /// goes only where it is offered, within the limits it names.
     private var offers: [String: ComposerOffers] = [:]
 
+    /// The phone's own browser tabs, when this app serves them to the computer (`browser.phone`).
+    private let phoneBrowser: PhoneBrowserBackend?
+    private let phoneName: String
+
     public init(factory: CoreFactory, app: MossPhoneKit.PhoneApp, clientName: String? = nil,
+                phoneBrowser: PhoneBrowserBackend? = nil, phoneName: String = "iPhone",
                 now: @escaping @Sendable () -> Int64 = { Int64(Date().timeIntervalSince1970 * 1000) }) {
+        self.phoneBrowser = phoneBrowser
+        self.phoneName = phoneName
         self.factory = factory
         self.app = app
         self.clientName = clientName ?? (app == .moss ? "MOSS on iPhone" : "MOSS Code on iPhone")
@@ -53,11 +152,9 @@ public actor CoreEngineClient: EngineClient {
 
     // MARK: Core and connection
 
-    private func ensureCore() throws -> CoreLink {
-        if let core { return core }
+    private func openCore(prefix: String) throws -> CoreLink {
         do {
-            let c = try factory.make()
-            core = c
+            let c = try factory.makeForPrefix(prefix)
             storeLocked = false
             return c
         } catch LinkError.storageNotAvailable(let r) {
@@ -66,18 +163,151 @@ public actor CoreEngineClient: EngineClient {
         }
     }
 
-    /// Connects to this app's paired computer, if there is one and no link is kept yet. Safe to call often.
+    private func saveHostIndex(_ index: HostIndex) throws {
+        let data = try JSONEncoder().encode(index)
+        try factory.saveIndex(data)
+    }
+
+    /// Reads the host index from the Keychain service; upgrades an existing single pairing seamlessly into the first entry.
+    private func ensureIndex() async throws -> HostIndex {
+        if let cached = hostIndex { return cached }
+        let raw: Data?
+        do {
+            raw = try factory.loadIndex()
+            storeLocked = false
+        } catch LinkError.storageNotAvailable(let r) {
+            storeLocked = true
+            throw LinkError.storageNotAvailable(r)
+        }
+        if let raw, var decoded = try? JSONDecoder().decode(HostIndex.self, from: raw) {
+            if decoded.activeId == nil || !decoded.slots.contains(where: { $0.id == decoded.activeId }) {
+                decoded.activeId = decoded.slots.first?.id
+            }
+            decoded = tidied(decoded)
+            hostIndex = decoded
+            return decoded
+        }
+        // Upgrade path: a phone paired with one host before multi-host support keeps its legacy unprefixed items.
+        let legacyCore = try openCore(prefix: "")
+        if let c = try legacyCore.pairedComputers().last(where: { $0.app == linkApp }) {
+            let slot = HostIndex.Slot(id: "default", prefix: "", name: factory.visibleName(c.name), deviceName: legacyCore.deviceName, environmentID: c.id)
+            let idx = HostIndex(slots: [slot], activeId: slot.id)
+            core = legacyCore
+            activePrefix = ""
+            computer = c
+            hostIndex = idx
+            try? saveHostIndex(idx)
+            return idx
+        }
+        await legacyCore.shutdown()
+        let empty = HostIndex(slots: [], activeId: nil)
+        hostIndex = empty
+        return empty
+    }
+
+    /// Entries from before environments were named by id get theirs, and an environment that was paired twice becomes one
+    /// entry: the newest pairing, since it was made because the earlier one no longer served. Nothing is dropped unless every
+    /// one of them could be read, and no keys go before the list without them is saved.
+    private func tidied(_ index: HostIndex) -> HostIndex {
+        let ids = index.slots.compactMap(\.environmentID)
+        guard ids.count < index.slots.count || Set(ids).count < ids.count else { return index }
+        var idx = index
+        var pairedAt: [String: Int64] = [:]
+        for i in idx.slots.indices {
+            guard let core = try? openCore(prefix: idx.slots[i].prefix) else { continue }
+            if let c = try? core.pairedComputers().last(where: { $0.app == linkApp }) {
+                idx.slots[i].environmentID = c.id
+                pairedAt[idx.slots[i].id] = c.pairedAt
+            }
+            Task { await core.shutdown() }
+        }
+        var dropped: [HostIndex.Slot] = []
+        for same in Dictionary(grouping: idx.slots.filter { $0.environmentID != nil }, by: { $0.environmentID! }).values where same.count > 1 {
+            guard same.allSatisfy({ pairedAt[$0.id] != nil }), let kept = same.max(by: { pairedAt[$0.id]! < pairedAt[$1.id]! }) else { continue }
+            let gone = same.filter { $0.id != kept.id }
+            if gone.contains(where: { $0.id == idx.activeId }) { idx.activeId = kept.id }
+            dropped += gone
+        }
+        idx.slots.removeAll { s in dropped.contains { $0.id == s.id } }
+        do {
+            try saveHostIndex(idx)
+            for s in dropped { try? factory.wipePrefix(s.prefix) }
+            return idx
+        } catch { return index }
+    }
+
+    private func ensureActiveCore() async throws -> (HostIndex.Slot, CoreLink)? {
+        let idx = try await ensureIndex()
+        guard let activeId = idx.activeId, let slot = idx.slots.first(where: { $0.id == activeId }) else { return nil }
+        if let core, activePrefix == slot.prefix { return (slot, core) }
+        if core != nil { await disconnectActiveCore() }
+        let opened = try openCore(prefix: slot.prefix)
+        core = opened
+        activePrefix = slot.prefix
+        return (slot, opened)
+    }
+
+    private func disconnectActiveCore() async {
+        invalidatePrompts()
+        conn?.disconnect()
+        conn = nil
+        generation += 1
+        up = false
+        lastUp = nil
+        if let existing = core {
+            await existing.shutdown()
+        }
+        core = nil
+        computer = nil
+    }
+
+    private func clearActiveState() {
+        shelf.clear()
+        attached = [:]
+        attachOrder = []
+        pinned = []
+        oldestSeq = [:]
+        botOfSession = [:]
+        activity = [:]; lastFinished = [:]
+        unsureBots = []
+        unsureStarts = []
+        offers = [:]
+        thinkingSaid = [:]
+        thinkingOrder = []
+        trackers = [:]
+        questionStates = [:]
+        questionOrder = []
+        questionTexts = [:]
+        questionTextOrder = []
+        lookedFor = []
+    }
+
+    /// Connects to the active paired host, if there is one and no link is kept yet. Safe to call often.
     public func start() async {
         guard conn == nil else { return }
-        guard let core = try? ensureCore(), let c = try? core.pairedComputers().last(where: { $0.app == linkApp }) else { return }
+        guard let (_, activeCore) = try? await ensureActiveCore(),
+              let c = try? activeCore.pairedComputers().last(where: { $0.app == linkApp }) else { return }
         computer = c
-        await connect(core, c)
+        await connect(activeCore, c)
     }
 
     private func connect(_ core: CoreLink, _ c: LinkComputer) async {
         guard conn == nil else { return }
+        if let opening, opening.core === core { await opening.task.value; return }
+        // The task sets the connection itself, so whoever waited for it finds it there.
+        let task = Task { await open(core, c) }
+        opening = (core, task)
+        await task.value
+        if let now = opening, now.core === core { opening = nil }
+    }
+
+    private func open(_ core: CoreLink, _ c: LinkComputer) async {
         do {
-            let link = try await core.connect(computerId: c.id, clientName: clientName, areas: ["approvals", "bots", "sessions", "agents"])
+            let link = try await core.connect(computerId: c.id, clientName: clientName, areas: ["approvals", "bots", "sessions", "agents", "computers", "screen"])
+            // Another environment was chosen while this one's was opened.
+            guard self.core === core, conn == nil else { link.disconnect(); return }
+            link.inFront(inView)
+            followNetwork()
             generation += 1
             conn = link
             let gen = generation
@@ -87,7 +317,51 @@ public actor CoreEngineClient: EngineClient {
                     await self.handle(e, gen: gen)
                 }
             }
-        } catch {}
+            // The computer's tabs on this phone: its requests served by the web views, one at a time, in order.
+            if let backend = phoneBrowser {
+                let server = PhoneBrowserServer(backend: backend, computer: phoneName) { try link.sendPhoneMessage($0) }
+                Task {
+                    await server.start()
+                    while let item = await link.nextPhoneItem() {
+                        switch item {
+                        case .request(let r): await server.receive(r)
+                        // The computer's stream is over (or a newer one replaced it): the tabs its bot opened go.
+                        case .streamEnded: await server.streamEnded()
+                        }
+                    }
+                    await server.streamEnded()
+                    await server.stop()
+                }
+            }
+        } catch { log.notice("link: it couldn't be opened") }
+    }
+
+    /// The phone moved to another network, or got one back: dialled now instead of at the next try.
+    private func followNetwork() {
+        guard network == nil else { return }
+        let monitor = NWPathMonitor()
+        network = monitor
+        let changes = AsyncStream<String> { stream in
+            monitor.pathUpdateHandler = { path in
+                stream.yield(path.status == .satisfied ? path.availableInterfaces.map(\.name).joined(separator: " ") : "")
+            }
+            stream.onTermination = { _ in monitor.cancel() }
+        }
+        monitor.start(queue: DispatchQueue(label: "moss.phone.link.network"))
+        Task { [weak self] in
+            var last: String?
+            for await now in changes {
+                // The first is the network as it is; losing it is nothing to dial on.
+                if let was = last, was != now, !now.isEmpty { await self?.networkChanged() }
+                last = now
+                if self == nil { return }
+            }
+        }
+    }
+
+    /// The link's plain lines into the phone's own log, where they are found the next time it doesn't connect.
+    private func keepLog() {
+        for line in conn?.takeLog() ?? [] { log.notice("\(line, privacy: .public)") }
     }
 
     private func link() async throws -> ConnectionLink {
@@ -97,7 +371,26 @@ public actor CoreEngineClient: EngineClient {
     }
 
     /// The OS reported a network change or a wake: dial again now.
-    public func networkChanged() { conn?.networkChanged() }
+    public func networkChanged() async {
+        if let conn { conn.networkChanged() } else { await start() }
+    }
+
+    public func linkReach() async -> LinkReach {
+        if conn == nil { await start() }
+        keepLog()
+        // Not even opened (the Keychain is locked, or its pairing is gone): nothing is being tried.
+        return conn?.reach() ?? .cantReach
+    }
+
+    public func tryAgain() async {
+        if let conn { conn.tryAgain() } else { await start() }
+    }
+
+    public func inFront(_ front: Bool) async {
+        inView = front
+        conn?.inFront(front)
+        keepLog()
+    }
 
     // MARK: Events
 
@@ -106,18 +399,30 @@ public actor CoreEngineClient: EngineClient {
     private func handle(_ e: LinkEvent, gen: Int) async {
         guard gen == generation else { return }
         switch e {
+        case .up, .down, .unpaired, .revoked: keepLog()
+        default: break
+        }
+        switch e {
         case .up:
             up = true
             lastUp = now()
             emit(.connection(.connected))
+            Task { await registerCurrent() }
             await afterReconnect()
         case .connecting, .down, .unpaired:
+            invalidatePrompts()
             if up { up = false; emit(.connection(.unreachable(since: lastUp))) }
         case .revoked:
-            // The computer revoked this phone: nothing is dialled again. What the pairing kept goes; pair again.
+            invalidatePrompts()
+            // The computer revoked this phone: nothing is dialled again. What that host's pairing kept goes; switch to another host or pair again.
             up = false
             emit(.connection(.unreachable(since: lastUp)))
-            await forgetEverything()
+            if let activeId = hostIndex?.activeId {
+                _ = await removeHost(id: activeId)
+            } else {
+                await forgetEverything()
+                emit(.hostChanged(nil))
+            }
         case .pendingCards(let list):
             let (cards, gone) = shelf.replacePending(list)
             for id in gone { emit(.cardResolved(id: id)) }
@@ -127,6 +432,7 @@ public actor CoreEngineClient: EngineClient {
         case .cardResolved(let id, _):
             shelf.resolve(id)
             emit(.cardResolved(id: id))
+        case .activity(let item): receive(item, live: true)
         case .botChanged(let b):
             botOfSession[b.mainSession] = b
             emit(.botChanged(b))
@@ -137,30 +443,75 @@ public actor CoreEngineClient: EngineClient {
         case .sessionItem(let session, let seq, let item):
             sessionItem(item, seq: seq, session: session)
         case .botRemoved(let id):
+            if app == .moss { activity[id] = nil }
             // Its sessions are no longer followed: a reconnect doesn't attach them again.
             for (s, b) in botOfSession where b.id == id { botOfSession[s] = nil; unfollow(s) }
             emit(.botRemoved(id: id))
         case .sessionRemoved(let id):
+            if app == .code { activity[id] = nil }
+            lastFinished[id] = nil
             botOfSession[id] = nil
             unfollow(id)
             emit(.sessionRemoved(id: id))
-        case .notification, .tamperedCard, .messageDropped, .lagged, .closed:
+        case .noticeChanged(let notices, let gone):
+            emit(.noticesChanged(notices, gone: gone))
+        case .secretPromptsChanged:
+            invalidatePrompts()
+            if app == .moss { emit(.secretPromptsChanged) }
+        case .settingsChanged(let computer, let ids):
+            emit(.settingsChanged(computer: computer, ids: ids))
+        case .lagged:
+            // Events went past before they were read (the core's queue overflowed): what was missed is read again. An open
+            // conversation reads its page again (a gap between the last record it heard and the next is filled), the lists
+            // and the followed conversations as after a connect, and the cards from the engine's list.
+            emit(.eventsMissed)
+            await afterReconnect()
+            await cardsAgain()
+        case .notification(let method, let json):
+            // The core forwards untyped session events as ConnEvent::Notification.
+            if app == .code, method == "core.event", let pair = SessionConnection.live(json) {
+                emit(.sessionLink(pair))
+            }
+        case .tamperedCard, .messageDropped, .closed:
             break
         }
     }
 
     private func sessionItem(_ item: LinkItem, seq: UInt64, session: String) {
-        if attached[session] != nil { attached[session] = max(attached[session] ?? 0, seq) }
+        // A record the computer shows as set aside (`EarlierShown`) has no place in the log: a follow goes on from the log's own.
+        if attached[session] != nil, !EarlierShown.isShown(seq) { attached[session] = max(attached[session] ?? 0, seq) }
         let bot = botOfSession[session]
         switch item {
+        case .toolActivity(let callId, let icon):
+            emit(.toolActivity(subject: session, callId: callId, icon: icon))
+        case .message(let m) where m.role == .thinking:
+            // A bot's conversation has no reasoning rows; a coding session's live ones are told only when they change.
+            guard bot == nil, let t = m.thinking, thinkingChanged(m.id, t) else { return }
+            emit(.message(subject: session, m))
         case .message(let m):
             var out = role(m, botSession: bot != nil)
             if let q = out.question { noteQuestionText(q.callId, q.text) }
             if let id = out.answersQuestion { out.answersQuestionText = questionTexts[id] }
+            out = withMark(out, seq: seq, session: session)
             emit(.message(subject: session, out))
             if m.role == .question { emit(.questionChanged(subject: session)) }
-        case .turnStarted: emit(.statusLine(subject: session, line: bot.map { "\($0.name) is thinking" } ?? "Working"))
-        case .turnEnded: emit(.statusLine(subject: session, line: nil))
+        case .turnStarted(let seqs):
+            emit(.statusLine(subject: session, line: bot.map { "\($0.name) is thinking" } ?? "Working"))
+            emitDelivered(session) { $0.turnStarted(seqs, at: seq) }
+        case .turnEnded:
+            emit(.statusLine(subject: session, line: nil))
+            // Older hosts have no activity feed. Only use the numbered end event
+            // for those conversations, never an empty status line on reconnect.
+            if (bot != nil) == (app == .moss), activity[bot?.id ?? session] == nil,
+               !EarlierShown.isShown(seq), seq > (lastFinished[session] ?? 0) {
+                lastFinished[session] = seq
+                emit(.answerFinished)
+            }
+        case .turnAborted(let note):
+            emit(.statusLine(subject: session, line: nil))
+            emit(.message(subject: session, note))
+        case .delivery(let seqs, let change, let why):
+            emitDelivered(session) { $0.delivery(seqs, change, why: why, at: seq) }
         case .questionResolved(let callId, let state):
             noteQuestion(callId, state)
             emit(.questionResolved(subject: session, callId: callId, state: state))
@@ -169,12 +520,68 @@ public actor CoreEngineClient: EngineClient {
         }
     }
 
+    /// What each open reasoning row last said (its title and whether it is hidden), by its id: a live block streams many
+    /// events with the same title, and only a change is told. Forgotten when the block closes; bounded.
+    private var thinkingSaid: [String: String] = [:]
+    private var thinkingOrder: [String] = []
+    private func thinkingChanged(_ id: String, _ t: ThinkingBlock) -> Bool {
+        guard t.live else {
+            thinkingSaid[id] = nil
+            thinkingOrder.removeAll { $0 == id }
+            return true
+        }
+        let said = "\(t.hidden)\u{0}\(t.title ?? "")"
+        if thinkingSaid[id] == said { return false }
+        if thinkingSaid.updateValue(said, forKey: id) == nil { thinkingOrder.append(id) }
+        if thinkingOrder.count > 64 { thinkingSaid[thinkingOrder.removeFirst()] = nil }
+        return true
+    }
+
+    /// The marks of each followed conversation's own messages (`DeliveryTracker`).
+    private var trackers: [String: DeliveryTracker] = [:]
+
+    /// A person's own message with its mark now: noted as it arrived (queued or not), and read back from the tracker (a
+    /// change read before it may already have settled it).
+    private func withMark(_ m: ChatMessage, seq: UInt64, session: String) -> ChatMessage {
+        guard m.role == .user else { return m }
+        var out = m
+        out.delivery = trackers[session, default: DeliveryTracker()].message(seq: seq, queued: m.delivery == .queued)
+        return out
+    }
+
+    /// Applies a delivery event to the session's marks and tells the screens each message whose mark changed.
+    private func emitDelivered(_ session: String, _ apply: (inout DeliveryTracker) -> [MarkChange]) {
+        var t = trackers[session] ?? DeliveryTracker()
+        let changes = apply(&t)
+        trackers[session] = t
+        for c in changes { emit(.delivered(subject: session, id: "\(session)#\(c.seq)", mark: c.mark)) }
+    }
+
     /// A page's messages, each question with how it ended (from this page, or a newer one or a live event read before).
     private func messages(of p: LinkPage, botSession: Bool) -> [ChatMessage] {
         for i in p.items { if case .questionResolved(let id, let state) = i.item { noteQuestion(id, state) } }
+        // The page's delivery events first, oldest first, so each message shows its mark as of the page's end (a change a
+        // newer page already read waits in the tracker for its message).
+        var marks = trackers[p.session] ?? DeliveryTracker()
+        for i in p.items {
+            switch i.item {
+            case .message(let m) where m.role == .user: marks.message(seq: i.seq, queued: m.delivery == .queued)
+            case .turnStarted(let seqs): _ = marks.turnStarted(seqs, at: i.seq)
+            case .delivery(let seqs, let change, let why): _ = marks.delivery(seqs, change, why: why, at: i.seq)
+            default: break
+            }
+        }
+        trackers[p.session] = marks
         return p.items.compactMap { item -> ChatMessage? in
-            guard case .message(let m) = item.item else { return nil }
-            var out = role(m, botSession: botSession)
+            let note: ChatMessage
+            switch item.item {
+            case .message(let m), .turnAborted(let m): note = m
+            default: return nil
+            }
+            // A bot's conversation has no reasoning rows.
+            if note.role == .thinking && botSession { return nil }
+            var out = role(note, botSession: botSession)
+            if out.role == .user { out.delivery = marks.mark(item.seq) }
             if let q = out.question { noteQuestionText(q.callId, q.text) }
             if let q = out.question, let state = questionStates[q.callId] { out.question?.state = state }
             return out
@@ -197,20 +604,31 @@ public actor CoreEngineClient: EngineClient {
 
     /// After every connect nothing is carried across the gap (some events may have been missed, and the typed bot and
     /// session events carry no order): the bots, their summaries and the sessions are listed again, and each followed
-    /// conversation is followed again from now and its newest page read again (a message already shown has the same id).
+    /// conversation is followed again from the last event seen (the core replays what was missed).
     /// The core lists the cards again itself (`PendingCards`).
     private func afterReconnect() async {
         guard let c = conn else { return }
+        // A page read again may not hold a row still streaming: its next event is told whatever it says.
+        thinkingSaid = [:]; thinkingOrder = []
         if let bots = try? await c.bots() { for b in bots { botOfSession[b.mainSession] = b; emit(.botChanged(b)) } }
         if let sums = try? await c.botSummaries() { for s in sums { emit(.botSummaryChanged(s)) } }
+        let snapshot = try? await c.activities(kind: activityKind)
+        guard conn === c else { return }
+        for item in snapshot ?? [] { receive(item, live: false) }
         let rows = (try? await c.sessions()) ?? []
         for r in rows { emit(.sessionChanged(r)) }
         for s in attachOrder {
-            guard let last = try? await c.attach(session: s, since: nil) else { continue }
-            attached[s] = last
+            // Followed again from the last event seen: the core replays what was missed as live events, in order, each with
+            // its own id (nothing is read again as a page, so nothing shows twice and nothing past the newest page is lost).
+            let since = attached[s]
+            guard let last = try? await c.attach(session: s, since: since) else { continue }
+            attached[s] = max(EarlierShown.isShown(last) ? 0 : last, since ?? 0)
             let bot = botOfSession[s]
-            guard let p = try? await (bot != nil ? c.conversation(bot: bot!.id, beforeSeq: nil, limit: 60) : c.history(session: s, beforeSeq: nil, limit: 60)) else { continue }
-            for m in messages(of: p, botSession: bot != nil) { emit(.message(subject: s, m)) }
+            if since == nil {
+                // Never read before: the newest page.
+                guard let p = try? await (bot != nil ? c.conversation(bot: bot!.id, beforeSeq: nil, limit: 60) : c.history(session: s, beforeSeq: nil, limit: 60)) else { continue }
+                for m in messages(of: p, botSession: bot != nil) { emit(.message(subject: s, m)) }
+            }
             let running = rows.first { $0.id == s }.map { $0.motion == .running } ?? false
             emit(.statusLine(subject: s, line: running ? (bot.map { "\($0.name) is thinking" } ?? "Working") : nil))
         }
@@ -229,15 +647,30 @@ public actor CoreEngineClient: EngineClient {
     }
 
     private func follow(_ c: ConnectionLink, _ session: String) async {
-        guard attached[session] == nil else { return }
+        if attached[session] != nil {
+            // Used again: to the back of the line, so the most recently used stay followed.
+            attachOrder.removeAll { $0 == session }
+            attachOrder.append(session)
+            return
+        }
         guard let last = try? await c.attach(session: session, since: nil) else { return }
-        attached[session] = last
+        attached[session] = EarlierShown.isShown(last) ? 0 : last
         attachOrder.append(session)
-        if attachOrder.count > Self.attachMax {
-            let old = attachOrder.removeFirst()
+        // Room is made from the oldest that is not pinned by the bar (never the one just followed).
+        while attachOrder.count > Self.attachMax, let old = attachOrder.first(where: { !pinned.contains($0) && $0 != session }) {
+            attachOrder.removeAll { $0 == old }
             attached[old] = nil
             try? await c.detach(session: old)
         }
+    }
+
+    /// The tab bar's sessions: followed whatever else is opened.
+    public func keepFollowing(_ sessions: [String]) async { pinned = Set(sessions) }
+    /// A conversation the bar let go of: no longer followed (never one the bar keeps).
+    public func stopFollowing(session: String) async {
+        guard attached[session] != nil, !pinned.contains(session), let c = conn else { return }
+        unfollow(session)
+        try? await c.detach(session: session)
     }
 
     public func events() async -> AsyncStream<EngineEvent> {
@@ -251,85 +684,365 @@ public actor CoreEngineClient: EngineClient {
     }
     private func drop(_ id: UUID) { subscribers[id] = nil }
 
-    // MARK: Pairing
+    // MARK: Pairing and Hosts
 
     public var pairedComputer: PairedComputer? {
         get async {
             do {
-                let core = try ensureCore()
-                guard let c = try core.pairedComputers().last(where: { $0.app == linkApp }) else { return nil }
+                guard let (slot, activeCore) = try await ensureActiveCore(),
+                      let c = try activeCore.pairedComputers().last(where: { $0.app == linkApp }) else { return nil }
                 computer = c
-                if conn == nil { await connect(core, c) }
-                return PairedComputer(name: factory.visibleName(c.name), deviceName: core.deviceName, lastSeen: lastUp)
+                if conn == nil { await connect(activeCore, c) }
+                return PairedComputer(id: slot.id, name: shownName(slot), deviceName: activeCore.deviceName, lastSeen: lastUp)
             } catch LinkError.storageNotAvailable {
                 // The store can't be read yet: still paired as far as anyone knows; the screens show "can't reach".
-                return PairedComputer(name: computer?.name ?? "your computer", deviceName: "", lastSeen: lastUp)
+                return PairedComputer(id: hostIndex?.activeId ?? "default", name: computer?.name ?? "your computer", deviceName: "", lastSeen: lastUp)
             } catch {
                 return nil
             }
         }
     }
 
+    // Only the active slot owns a link. A disconnected inactive slot says nothing
+    // about whether that computer is reachable.
+    private var activeReachability: Bool? {
+        guard let conn, !storeLocked else { return nil }
+        switch conn.state() {
+        case .connecting: return nil
+        case .up: return true
+        case .down, .closed, .revoked, .unpaired: return false
+        }
+    }
+
+    /// An environment's name as this phone shows it. Two may have one name (two engines on one computer): the later ones are
+    /// numbered, so the person can tell which is which.
+    private func shownName(_ slot: HostIndex.Slot) -> String {
+        let same = (hostIndex?.slots ?? []).filter { $0.name == slot.name }
+        guard let n = same.firstIndex(where: { $0.id == slot.id }), n > 0 else { return slot.name }
+        return "\(slot.name) \(n + 1)"
+    }
+
+    public func hosts() async -> [PairedHost] {
+        do {
+            let idx = try await ensureIndex()
+            return idx.slots.map { slot in
+                PairedHost(id: slot.id, name: shownName(slot), deviceName: slot.deviceName, lastSeen: slot.id == idx.activeId ? lastUp : nil, isActive: slot.id == idx.activeId, reachable: slot.id == idx.activeId ? activeReachability : nil)
+            }
+        } catch LinkError.storageNotAvailable {
+            if let idx = hostIndex, !idx.slots.isEmpty {
+                return idx.slots.map { slot in
+                    PairedHost(id: slot.id, name: shownName(slot), deviceName: slot.deviceName, lastSeen: slot.id == idx.activeId ? lastUp : nil, isActive: slot.id == idx.activeId, reachable: slot.id == idx.activeId ? activeReachability : nil)
+                }
+            }
+            if let c = computer {
+                return [PairedHost(id: "default", name: factory.visibleName(c.name), deviceName: "", lastSeen: lastUp, isActive: true)]
+            }
+            return []
+        } catch {
+            return []
+        }
+    }
+
+    public func selectHost(id: String) async throws -> PairedComputer {
+        var idx = try await ensureIndex()
+        guard let slot = idx.slots.first(where: { $0.id == id }) else { throw PairingError.unreachable }
+        if idx.activeId == id, let activeCore = core, activePrefix == slot.prefix, let c = computer {
+            if conn == nil { await connect(activeCore, c) }
+            return PairedComputer(id: slot.id, name: shownName(slot), deviceName: activeCore.deviceName, lastSeen: lastUp)
+        }
+        await disconnectActiveCore()
+        clearActiveState()
+        idx.activeId = slot.id
+        hostIndex = idx
+        try? saveHostIndex(idx)
+        let opened = try openCore(prefix: slot.prefix)
+        guard let c = try opened.pairedComputers().last(where: { $0.app == linkApp }) else {
+            await opened.shutdown()
+            throw PairingError.unreachable
+        }
+        core = opened
+        activePrefix = slot.prefix
+        computer = c
+        await connect(opened, c)
+        let next = PairedComputer(id: slot.id, name: shownName(slot), deviceName: opened.deviceName, lastSeen: lastUp)
+        emit(.hostChanged(next))
+        emit(.connection(conn?.state() == .up ? .connected : .unreachable(since: lastUp)))
+        return next
+    }
+
+    public func removeHost(id: String) async -> PairedComputer? {
+        var idx = (try? await ensureIndex()) ?? HostIndex(slots: [], activeId: nil)
+        guard let pos = idx.slots.firstIndex(where: { $0.id == id }) else { return await pairedComputer }
+        let removed = idx.slots.remove(at: pos)
+        if let id = removed.environmentID { try? factory.withdrawInvitation(id) }
+        let wasActive = idx.activeId == removed.id
+        if let push {
+            await push.remove(host: id, last: idx.slots.isEmpty)
+            if wasActive, let conn { await push.presence(conn, front: false, off: true) }
+        }
+        DefaultsPinStore.clear(hostID: removed.id)
+        DefaultsBarStore.clear(hostID: removed.id)
+
+        if !wasActive {
+            try? factory.wipePrefix(removed.prefix)
+            hostIndex = idx
+            try? saveHostIndex(idx)
+            return await pairedComputer
+        }
+
+        if let activeCore = core {
+            for c in (try? activeCore.pairedComputers()) ?? [] { try? activeCore.forgetComputer(c.id) }
+        }
+        await disconnectActiveCore()
+        clearActiveState()
+
+        if idx.slots.isEmpty {
+            hostIndex = HostIndex(slots: [], activeId: nil)
+            try? factory.wipeStore()
+            DefaultsPinStore.clear()
+            DefaultsBarStore.clearAll()
+            emit(.hostChanged(nil))
+            return nil
+        }
+
+        try? factory.wipePrefix(removed.prefix)
+        let nextSlot = idx.slots[0]
+        idx.activeId = nextSlot.id
+        hostIndex = idx
+        try? saveHostIndex(idx)
+
+        if let opened = try? openCore(prefix: nextSlot.prefix),
+           let c = try? opened.pairedComputers().last(where: { $0.app == linkApp }) {
+            core = opened
+            activePrefix = nextSlot.prefix
+            computer = c
+            await connect(opened, c)
+            let next = PairedComputer(id: nextSlot.id, name: shownName(nextSlot), deviceName: opened.deviceName, lastSeen: lastUp)
+            emit(.hostChanged(next))
+            emit(.connection(conn?.state() == .up ? .connected : .unreachable(since: lastUp)))
+            return next
+        }
+        emit(.hostChanged(nil))
+        return nil
+    }
+
+    /// Reissue only for the active environment. The engine allows at most one sibling.
+    public func shareActivePairing() throws {
+        guard let computer, let core else { throw PairingError.unreachable }
+        try core.sharePhonePairing(computer.id)
+    }
+
+    private var importing = false
+
+    /// A sibling invitation names an environment, not this app's local slot. Never replace a
+    /// working slot, even if it predates the index's environmentID field.
+    public func joinSharedEnvironments() async {
+        guard !importing, pairings.isEmpty, let ids = try? factory.invitations(), !ids.isEmpty else { return }
+        importing = true
+        defer { importing = false }
+        guard let original = try? await ensureIndex() else { return }
+        var known = Set(original.slots.compactMap(\.environmentID))
+        for slot in original.slots where slot.environmentID == nil {
+            guard let existing = try? openCore(prefix: slot.prefix) else { return }
+            let records = try? existing.pairedComputers()
+            await existing.shutdown()
+            guard let records else { return }
+            known.formUnion(records.map(\.id))
+        }
+        for id in ids.sorted() where !known.contains(id) {
+            guard pairings.isEmpty else { return }
+            let prefix = "host:shared-\(id):"
+            guard let opened = try? openCore(prefix: prefix) else { continue }
+            do {
+                let c: LinkComputer
+                if let saved = try opened.pairedComputers().first(where: { $0.id == id && $0.app == linkApp }) {
+                    c = saved
+                } else {
+                    c = try await opened.joinPhonePairing(id, app: linkApp)
+                }
+                guard c.id == id, c.app == linkApp, var index = hostIndex else { throw PairingError.unreachable }
+                let slot = HostIndex.Slot(id: UUID().uuidString.lowercased(), prefix: prefix, name: factory.visibleName(c.name),
+                                          deviceName: opened.deviceName, environmentID: id)
+                index.slots.append(slot)
+                if index.activeId == nil { index.activeId = slot.id }
+                try saveHostIndex(index)
+                hostIndex = index
+                known.insert(id)
+            } catch {
+                if (try? opened.pairedComputers().isEmpty) == true { try? factory.wipePrefix(prefix) }
+            }
+            await opened.shutdown()
+        }
+    }
+
     public func beginPairing(code: String) async throws -> PairingProposal {
         let qr = code.trimmingCharacters(in: .whitespacesAndNewlines)
         // Only something shaped like a pairing QR (`<scheme>:<version>:<payload>`) reaches the core, which reads it and
-        // decides; the scheme's name is the engine's to choose (as on Android).
+        // decides; the scheme's name is the engine's to choose (as on Android). The code itself is never logged or echoed.
         guard qr.range(of: #"^[a-z][a-z-]{0,31}:[0-9]{1,3}:[A-Za-z0-9_-]{16,8192}={0,2}$"#, options: .regularExpression) != nil else {
             throw PairingError.unreadableCode
         }
+        if let host = await alreadyPaired(qr) { throw AlreadyPaired(host: host) }
+        let idx = (try? await ensureIndex()) ?? HostIndex(slots: [], activeId: nil)
+        let slotId = idx.slots.isEmpty ? "default" : UUID().uuidString.lowercased()
+        let prefix = idx.slots.isEmpty ? "" : "host:\(slotId):"
+        let pairingCore: CoreLink
         do {
-            let p = try await ensureCore().beginPairing(qr: qr, app: linkApp)
+            pairingCore = try openCore(prefix: prefix)
+        } catch {
+            throw PairingError.unreachable
+        }
+        do {
+            let p = try await pairingCore.beginPairing(qr: qr, app: linkApp)
             let id = UUID().uuidString
-            pairings[id] = p
+            pairings[id] = PendingPairing(slotId: slotId, prefix: prefix, core: pairingCore, link: p)
             return PairingProposal(pairingId: id, computer: factory.visibleName(p.computerName), words: p.words)
         } catch let e as LinkError {
+            await pairingCore.shutdown()
+            if !prefix.isEmpty { try? factory.wipePrefix(prefix) }
             switch e {
             case .invalid(let r): throw r.localizedCaseInsensitiveContains("expire") ? PairingError.expired : PairingError.unreadableCode
+            // It answered, and isn't showing this code (any more): "can't reach" would send the person looking elsewhere.
+            case .refused: throw PairingError.expired
             default: throw PairingError.unreachable
             }
+        } catch {
+            await pairingCore.shutdown()
+            if !prefix.isEmpty { try? factory.wipePrefix(prefix) }
+            throw PairingError.unreachable
         }
+    }
+
+    /// The code is of an environment this phone is paired with: it is reached with the pairing it has, at the place the code
+    /// says, and nothing is paired twice. Nil when it isn't paired here, or when that pairing no longer works there (it was
+    /// removed, or its record is gone): pairing then goes the usual way and takes its place.
+    private func alreadyPaired(_ qr: String) async -> PairedComputer? {
+        guard let id = factory.environmentOfCode(qr), let idx = try? await ensureIndex(),
+              let slot = idx.slots.last(where: { $0.environmentID == id }) else { return nil }
+        if idx.activeId == slot.id {
+            if conn?.state() != .up {
+                // The place the code says, then the link opened again from there.
+                await disconnectActiveCore()
+                guard await takePlace(qr, slot) else { await start(); return nil }
+                await start()
+                guard let conn, await comesUp(conn) else { return nil }
+            }
+        } else {
+            guard await takePlace(qr, slot), let other = try? openCore(prefix: slot.prefix) else { return nil }
+            var up = false
+            if let c = try? other.pairedComputers().last(where: { $0.app == linkApp }),
+               let link = try? await other.connect(computerId: c.id, clientName: clientName, areas: []) {
+                up = await comesUp(link)
+                link.disconnect()
+            }
+            await other.shutdown()
+            guard up else { return nil }
+        }
+        return try? await selectHost(id: slot.id)
+    }
+
+    private func takePlace(_ qr: String, _ slot: HostIndex.Slot) async -> Bool {
+        guard let core = try? openCore(prefix: slot.prefix) else { return false }
+        let held = (try? core.pairedByCode(qr)) != nil
+        await core.shutdown()
+        return held
+    }
+
+    /// Whether a link comes up within a few seconds; it stops waiting when the environment answers that it doesn't know it.
+    private func comesUp(_ link: ConnectionLink) async -> Bool {
+        for _ in 0..<40 {
+            switch link.state() {
+            case .up: return true
+            case .unpaired, .revoked, .closed: return false
+            default: try? await Task.sleep(for: .milliseconds(200))
+            }
+        }
+        return false
     }
 
     public func confirmPairing(_ proposal: PairingProposal) async throws -> PairedComputer {
-        guard let p = pairings.removeValue(forKey: proposal.pairingId) else { throw PairingError.expired }
+        guard let pending = pairings.removeValue(forKey: proposal.pairingId) else { throw PairingError.expired }
         let c: LinkComputer
-        do { c = try await p.confirm() } catch let e as LinkError {
-            if case .refused = e { throw PairingError.wordsDoNotMatch }
+        do {
+            c = try await pending.link.confirm()
+        } catch let e as LinkError {
+            await pending.core.shutdown()
+            if !pending.prefix.isEmpty { try? factory.wipePrefix(pending.prefix) }
+            switch e {
+            case .timeout: throw PairingError.expired
+            case .refused(let reason) where reason.localizedCaseInsensitiveContains("expired"): throw PairingError.expired
+            case .refused(let reason) where reason.localizedCaseInsensitiveContains("computer ended") || reason.localizedCaseInsensitiveContains("computer cancelled"): throw PairingError.computerDeclined
+            case .refused: throw PairingError.wordsDoNotMatch
+            default: throw PairingError.unreachable
+            }
+        } catch {
+            await pending.core.shutdown()
+            if !pending.prefix.isEmpty { try? factory.wipePrefix(pending.prefix) }
             throw PairingError.unreachable
         }
-        let core = try ensureCore()
-        // One computer per app: an earlier pairing of this app goes with everything it kept.
-        if let old = conn { old.disconnect(); conn = nil; generation += 1; shelf.clear(); attached = [:]; attachOrder = [] }
-        for other in (try? core.pairedComputers()) ?? [] where other.app == linkApp && other.id != c.id { try? core.forgetComputer(other.id) }
+        // Switch cleanly to the newly added host without touching any earlier host's keys in the Keychain.
+        await disconnectActiveCore()
+        clearActiveState()
+        var idx = (try? await ensureIndex()) ?? HostIndex(slots: [], activeId: nil)
+        idx.slots.removeAll { $0.id == pending.slotId }
+        // Paired again: this pairing takes the earlier one's place, with what the person set for that environment (its pinned
+        // bots, its tabs), and the earlier one's keys go. One environment is one entry.
+        let earlier = idx.slots.filter { $0.environmentID == c.id }
+        idx.slots.removeAll { $0.environmentID == c.id }
+        let slot = HostIndex.Slot(id: earlier.last?.id ?? pending.slotId, prefix: pending.prefix, name: factory.visibleName(c.name), deviceName: pending.core.deviceName, environmentID: c.id)
+        idx.slots.append(slot)
+        idx.activeId = slot.id
+        hostIndex = idx
+        do {
+            try saveHostIndex(idx)
+            // Only once the list names the new pairing: a save that failed leaves the earlier one whole.
+            for old in earlier where old.prefix != pending.prefix { try? factory.wipePrefix(old.prefix) }
+        } catch {}
+        core = pending.core
+        activePrefix = pending.prefix
         computer = c
-        await connect(core, c)
-        return PairedComputer(name: factory.visibleName(c.name), deviceName: core.deviceName)
+        try? shareActivePairing()
+        await connect(pending.core, c)
+        let paired = PairedComputer(id: slot.id, name: shownName(slot), deviceName: slot.deviceName)
+        emit(.hostChanged(paired))
+        return paired
     }
 
     public func cancelPairing(_ proposal: PairingProposal) async {
-        await pairings.removeValue(forKey: proposal.pairingId)?.reject()
+        guard let pending = pairings.removeValue(forKey: proposal.pairingId) else { return }
+        await pending.link.reject()
+        await pending.core.shutdown()
+        if !pending.prefix.isEmpty {
+            try? factory.wipePrefix(pending.prefix)
+        } else if (hostIndex?.slots.isEmpty ?? true) {
+            try? factory.wipeStore()
+        }
     }
 
-    public func unpair() async { await forgetEverything() }
+    public func unpair() async {
+        if let idx = try? await ensureIndex(), let activeId = idx.activeId {
+            _ = await removeHost(id: activeId)
+        } else {
+            await forgetEverything()
+        }
+    }
 
     /// Unpairing leaves nothing of the pairing in the store, the device's own keys included: pairing again makes a new
     /// device. (The computer keeps its record of this phone until it revokes it there.)
     private func forgetEverything() async {
-        conn?.disconnect()
-        conn = nil
-        generation += 1
-        up = false
-        if let core {
-            for c in (try? core.pairedComputers()) ?? [] { try? core.forgetComputer(c.id) }
-            await core.shutdown()
+        if let push { await push.remove(host: "", last: true) }
+        if let activeCore = core {
+            for c in (try? activeCore.pairedComputers()) ?? [] { try? activeCore.forgetComputer(c.id) }
         }
-        core = nil
-        computer = nil
+        await disconnectActiveCore()
+        hostIndex = HostIndex(slots: [], activeId: nil)
+        activePrefix = ""
         try? factory.wipeStore()
         // Nothing of that computer stays in this app's own settings either (the pinned bots were its bots).
         DefaultsPinStore.clear()
-        shelf.clear()
-        attached = [:]; attachOrder = []; oldestSeq = [:]; pairings = [:]
+        DefaultsBarStore.clearAll()   // the tab bar named that computer's sessions
+        clearActiveState()
+        pairings = [:]
     }
 
     public func connectionState() async -> ConnectionState {
@@ -338,6 +1051,17 @@ public actor CoreEngineClient: EngineClient {
     }
 
     // MARK: Bots and sessions
+
+    public func botMoods() async -> [String: String] {
+        app == .moss ? activity.mapValues(\.state) : [:]
+    }
+
+    public func routines(bot: String) async throws -> [PhoneRoutine] {
+        let c = try await link()
+        let list = try await c.routines(bot: bot)
+        guard conn === c else { throw RoutineListUnavailable() }
+        return list.filter { $0.bot == bot }
+    }
 
     public func bots() async throws -> [Bot] {
         let bots = try await link().bots()
@@ -351,6 +1075,26 @@ public actor CoreEngineClient: EngineClient {
         if botOfSession.values.first(where: { $0.id == bot }) == nil { _ = try? await bots() }
         let main = botOfSession.values.first { $0.id == bot }?.mainSession
         return try await page(c, bot: bot, session: main ?? bot, before: before, limit: limit, botSession: true)
+    }
+
+    public func searchPage(bot: String, cursor: Int64?) async throws -> (messages: [ChatMessage], next: Int64?) {
+        let c = try await link()
+        let page = try await c.conversation(bot: bot, beforeSeq: cursor, limit: 60)
+        let next = page.items.map(\.seq).filter { !EarlierShown.isShown($0) }.min().flatMap { Int64(exactly: $0) }
+        let messages = page.items.compactMap { item -> ChatMessage? in
+            guard case .message(let message) = item.item, message.role != .thinking, message.role != .note else { return nil }
+            return role(message, botSession: true)
+        }
+        return (messages, page.hasMore ? next : nil)
+    }
+
+    public func memberActivity(session: String) async throws -> String? {
+        // Read a small page without attaching a follow or moving this session's paging cursor.
+        let page = try await link().history(session: session, beforeSeq: nil, limit: 16)
+        for event in page.items.reversed() {
+            if case .message(let message) = event.item, let line = message.memberActivityLine { return line }
+        }
+        return nil
     }
 
     public func history(session: String, before: Int64?, limit: Int) async throws -> MessagePage {
@@ -369,12 +1113,16 @@ public actor CoreEngineClient: EngineClient {
         if let bot { p = try await c.conversation(bot: bot, beforeSeq: beforeSeq, limit: n) } else { p = try await c.history(session: session, beforeSeq: beforeSeq, limit: n) }
         let sid = p.session
         if bot != nil, sid != session { await follow(c, sid) }
-        if let low = p.items.map(\.seq).min() { oldestSeq[sid] = min(oldestSeq[sid] ?? Int64(low), Int64(low)) }
+        // The page goes on before the oldest place in the log (a record shown as set aside has none).
+        let placed = p.items.map(\.seq).filter { !EarlierShown.isShown($0) }
+        if let low = placed.min() {
+            oldestSeq[sid] = before == nil ? Int64(low) : min(oldestSeq[sid] ?? Int64(low), Int64(low))
+        }
         var messages = messages(of: p, botSession: botSession)
         // An answer whose question is in a page not read yet: the log is read back a little (at most two pages, once per
         // call) for the question's words, so the answer's caption can name it.
         let missing = Set(messages.compactMap { m in m.answersQuestion.flatMap { questionTexts[$0] == nil ? $0 : nil } })
-        if !missing.isEmpty, let low = p.items.map(\.seq).min(), p.hasMore {
+        if !missing.isEmpty, let low = placed.min(), p.hasMore {
             await findQuestions(missing, c, bot: bot, session: session, before: Int64(low))
         }
         for i in messages.indices { if let id = messages[i].answersQuestion { messages[i].answersQuestionText = questionTexts[id] } }
@@ -405,6 +1153,86 @@ public actor CoreEngineClient: EngineClient {
     }
 
     public func markRead(bot: String) async throws { try await link().markRead(bot: bot, at: now()) }
+
+    public func notices() async throws -> [EngineNotice] { try await link().notices() }
+    public func noticesSeen(id: String?) async throws { try await link().noticesSeen(id: id) }
+    public func noticesDismiss(id: String?) async throws { try await link().noticesDismiss(id: id) }
+
+    public func secretPending() async throws -> [PrivatePrompt] {
+        guard app == .moss, let c = conn, c.state() == .up else { return [] }
+        promptRevision += 1
+        let ticket = promptRevision
+        let rows = try await c.secretPending()
+        guard ticket == promptRevision, conn === c, !Task.isCancelled else { throw PrivateEntryUnavailable() }
+        issuedPrompts = Set(rows)
+        return rows
+    }
+
+    public func secretSubmit(_ prompt: PrivatePrompt, value: String) async throws -> Bool {
+        // Never dial, replay, or re-resolve the active environment for a save.
+        guard app == .moss, let c = conn, c.state() == .up, !value.isEmpty, value.utf16.count <= 8192,
+              issuedPrompts.remove(prompt) != nil else { throw PrivateEntryUnavailable() }
+        do { return try await c.secretSubmit(request: prompt.id, value: value) }
+        catch { throw PrivateEntryUnavailable() }
+    }
+
+    public func settingsList(computer: String?) async throws -> [SettingsComputerList] {
+        let c = try await link()
+        if c.state() == .up && !c.features().contains("settings.list") { throw SettingsNotOffered() }
+        return try await settingsMapped { try await c.settingsList(computer: computer) }
+    }
+    public func settingsChoices(computer: String, list: String) async throws -> [SettingChoice] {
+        let c = try await link()
+        if c.state() == .up && !c.features().contains("settings.list") { throw SettingsNotOffered() }
+        return try await settingsMapped { try await c.settingsChoices(computer: computer, list: list) }
+    }
+    public func settingsSet(computer: String, id: String, value: SettingValue, confirmed: Bool) async throws -> SettingsEntry {
+        let c = try await link()
+        if c.state() == .up && !c.features().contains("settings.list") { throw SettingsNotOffered() }
+        return try await settingsMapped { try await c.settingsSet(computer: computer, id: id, value: value, confirmed: confirmed) }
+    }
+    public func host<A: Sendable>(_ request: HostRequest<A>) async throws -> A {
+        let c = try await link()
+        let json: String
+        do { json = try await settingsMapped { try await c.hostCall(method: request.method, params: request.params) } }
+        catch is SettingsNotOffered { throw HostSettingsNotOffered() }
+        guard conn === c else { throw CancellationError() }
+        return try request.answer(json, visible: factory.visible)
+    }
+    public func saveSecret(name: String, purpose: String, value: String) async throws {
+        // Never dial or replay for a typed value: the link that is up now, or nothing.
+        guard app == .moss, let c = conn, c.state() == .up else { throw NotSaved() }
+        do { try await c.secretSave(name: name, purpose: purpose, value: value) } catch { throw NotSaved() }
+    }
+    public func saveProviderKey(plugin: String, index: Int, key: String) async throws -> Bool {
+        guard let c = conn, c.state() == .up else { throw NotSaved() }
+        do { return try await c.providerKey(plugin: plugin, index: index, key: key) } catch { throw NotSaved() }
+    }
+    private func settingsMapped<T>(_ body: () async throws -> T) async throws -> T {
+        do { return try await body() }
+        catch let e as LinkError where e.isNotOffered { throw SettingsNotOffered() }
+        catch LinkError.rpc(let code, let words, _) where code != -32603 && code != -32700 { throw SettingsRefused(words: words) }
+    }
+
+    public func sessionConnections() async throws -> [SessionConnection] {
+        let c = try await link()
+        let connections = try await c.sessionConnections()
+        guard conn === c else { throw CancellationError() }
+        return connections
+    }
+    public func environmentStates() async throws -> [CodeEnvironment] {
+        let c = try await link()
+        let states = try await c.environmentStates()
+        guard conn === c else { throw CancellationError() }
+        return states
+    }
+    public func changes(session: String) async throws -> SessionChanges { try await link().changes(session: session) }
+    public func files(session: String, path: String, offset: Int) async throws -> SessionFilePage {
+        try await link().files(session: session, path: path, offset: offset)
+    }
+    public func organize(session: String, edit: SessionEdit) async throws {
+        try await link().organize(session: session, edit: edit)
+    }
 
     public func sessions() async throws -> [SessionRow] { try await link().sessions() }
 
@@ -437,6 +1265,16 @@ public actor CoreEngineClient: EngineClient {
             if let s = try? await c.fetchCard(id) { shelf.issue(s) }
         }
         return shelf.cards
+    }
+
+    /// The cards read again from the engine's list (after events were missed): each one no longer pending is resolved on the
+    /// screens, and each new one is drawn.
+    private func cardsAgain() async {
+        let before = Set(shelf.order)
+        guard let now = try? await cards() else { return }
+        let listed = Set(now.map(\.id))
+        for id in before.subtracting(listed).sorted() { emit(.cardResolved(id: id)) }
+        for card in now where !before.contains(card.id) { emit(.cardRequested(card)) }
     }
 
     public func answer(card: Card, option: CardOption, children: [String]) async throws {
@@ -492,13 +1330,17 @@ public actor CoreEngineClient: EngineClient {
     public func backends() async throws -> [AgentBackend] { try await link().backends() }
     public func startOptions(backend: String) async throws -> BackendOptions { try await link().startOptions(backend: backend, computer: computer?.name) }
     public func recentStart() async throws -> RecentStart { try await link().recentStart() }
+    public func finishProject(session: String) async throws {
+        try await link().finishProject(session: session)
+    }
+
     public func startSession(_ request: StartRequest) async throws -> String {
         var r = request
         // The screens may leave the computer to the client: the one this phone is linked to.
         if r.computer.isEmpty { r.computer = computer?.name ?? "" }
         let c = try await link()
         // An earlier start of the same folder whose answer never came: looked for first, never a second session blindly.
-        if let i = unsureStarts.firstIndex(where: { $0.request.root == r.root && $0.request.backend == r.backend }) {
+        if let i = unsureStarts.firstIndex(where: { $0.request.computer == r.computer && $0.request.root == r.root && $0.request.backend == r.backend && $0.request.projectName == r.projectName }) {
             let u = unsureStarts[i]
             let rows = try await c.sessions()
             if let made = Self.started(u.request, in: rows, before: u.before, since: u.at) { unsureStarts.remove(at: i); return made }
@@ -522,7 +1364,12 @@ public actor CoreEngineClient: EngineClient {
     }
     /// A session this request made: new since `before`, in its folder with its agent, started at or after the call (a minute's skew).
     static func started(_ r: StartRequest, in rows: [SessionRow], before: Set<String>, since: Int64) -> String? {
-        rows.first { !before.contains($0.id) && $0.root == r.root && $0.backend == r.backend && $0.startedAt >= since - 60_000 }?.id
+        rows.first { row in
+            guard !before.contains(row.id), row.computer == r.computer, row.root == r.root,
+                  row.backend == r.backend, row.startedAt >= since - 60_000 else { return false }
+            if let name = r.projectName { return row.isProjectLead && row.codingProject?.name == name }
+            return row.codingProject == nil
+        }?.id
     }
 
     // MARK: Composer
@@ -542,6 +1389,23 @@ public actor CoreEngineClient: EngineClient {
             let row = try? await c.sessions().first { $0.id == session }
             return ComposerOffers(efforts: models.first { $0.id == row?.model }?.efforts ?? [], models: models, model: row?.model)
         }
+    }
+    /// `session.setIcon`: the person's icon for a session, `nil` to clear it. The change comes back to every device as the
+    /// session's own `sessionChanged`. A computer whose engine doesn't offer it (an older one) can't keep icons.
+    public func setSessionIcon(session: String, icon: String?) async throws {
+        let c = try await link()
+        do { try await c.setSessionIcon(session: session, icon: icon) } catch let e as LinkError where e.isNotOffered { throw IconsNotKept() }
+    }
+    /// `session.setLevel`: the session's approval level. An engine that does not let a phone call it (an older one) is refused, which
+    /// reads as `LevelNotOffered`: the screen says so plainly.
+    public func setSessionLevel(session: String, level: String, confirmed: Bool) async throws -> LevelChange {
+        let c = try await link()
+        do { return LevelChange(appliesWhenTurnEnds: try await c.setSessionLevel(session: session, level: level, confirmed: confirmed)) }
+        catch let e as LinkError where e.isNotOffered { throw LevelNotOffered() }
+    }
+    public func setMode(session: String, option: String, mode: String) async throws {
+        let c = try await link()
+        try await c.setMode(session: session, option: option, mode: mode)
     }
     public func setModel(session: String, model: String?, effort: String?) async throws {
         let c = try await link()
@@ -573,6 +1437,10 @@ public actor CoreEngineClient: EngineClient {
         _ = most   // a message's count is the conversation's (its staged chips) and the engine's
         let r = try await link().stageFile(session: session, name: name, data: data)
         return StagedFile(path: r.path, name: r.name, size: Int64(data.count))
+    }
+
+    public func replyFile(session: String, seq: Int64, n: Int) async throws -> Data {
+        try await notOfferedMapped("session.replyFile") { try await link().replyFile(session: session, seq: UInt64(clamping: seq), n: UInt32(clamping: n)) }
     }
 
     public func newBotOptions() async throws -> NewBotOptions { try await link().models(session: nil) }
@@ -610,6 +1478,27 @@ public actor CoreEngineClient: EngineClient {
         bots.first { !before.contains($0.id) && $0.name == name && (model == nil || $0.model == model) }
     }
     public func runCommand(session: String, command: String) async throws { try await link().runCommand(name: command) }
+
+    public func watchableTabs() async throws -> [ViewableTab] {
+        try await notOfferedMapped("browser.watchable") { try await link().watchable() }
+    }
+    public func watchTab(id: String) async throws -> TabWatching {
+        try await notOfferedMapped("browser.stream") { try await link().watchTab(id: id, maxKbps: nil) }
+    }
+    public func computerDisplays() async throws -> ComputerDisplays {
+        try await screenMapped { try await link().screenDisplays() }
+    }
+    public func watchScreen(display: UInt32) async throws -> ScreenWatching {
+        try await screenMapped { try await link().watchScreen(display: display, maxKbps: nil) }
+    }
+    /// A screen call an older engine doesn't offer reads as `ScreenNotOffered` (the screens say to update the computer).
+    private func screenMapped<T>(_ body: () async throws -> T) async throws -> T {
+        do { return try await body() }
+        catch let e as LinkError where e.isNotOffered { throw ScreenNotOffered() }
+        // The computer's own sentence for a refusal (a missing grant, for one), already cleaned by the core. An internal or
+        // parse error (-32603, -32700) is not a sentence for a person: it keeps the screens' own words.
+        catch LinkError.rpc(let code, let words, _) where code != -32603 && code != -32700 { throw ScreenRefused(words: words) }
+    }
 
     public func pendingQuestion(session: String) async throws -> AskQuestion? { try await link().pendingQuestion(session: session) }
     public func answerQuestion(session: String, question: AskQuestion, answers: [String: String]) async throws {

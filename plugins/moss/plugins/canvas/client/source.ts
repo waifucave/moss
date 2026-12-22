@@ -11,16 +11,18 @@ import { applyLink, applyPairs, EMPTY_LINKS, waveDone, type LinkEvent, type Link
 import type { BackendLook, BotState } from "./look";
 import type { BotFacePins } from "./model";
 
-/** A record's face pins, kept only as short strings (its shape, colour, eyes and temper). */
+/** A record's face pins, kept only as short strings (its shape, colour, eyes and temper), and its seed, a whole number
+ *  the kit draws the rest from. */
 function facePins(v: unknown): BotFacePins | undefined {
   if (typeof v !== "object" || v === null) return undefined;
   const o = v as Record<string, unknown>;
   const short = (x: unknown) => (typeof x === "string" && x.length <= 16 ? x : undefined);
   const out: BotFacePins = {};
-  for (const k of ["shape", "color", "eyes", "temper"] as const) {
+  for (const k of ["shape", "color", "eyes", "temper", "material"] as const) {
     const v = short(o[k]);
     if (v !== undefined) out[k] = v;
   }
+  if (typeof o.seed === "number" && Number.isInteger(o.seed) && o.seed >= 0 && o.seed <= 4_294_967_295) out.seed = o.seed;
   return out;
 }
 import { buildModel } from "./model";
@@ -37,6 +39,10 @@ export interface GraphState {
   botFaces: ReadonlyMap<string, BotFacePins>;
   /** Each bot's state from the activity feed (`activity.read.bots`): what its face shows. */
   botStates: ReadonlyMap<string, BotState>;
+  /** Each code session's state from the activity feed (`activity.read.sessions`): what its shard shows. */
+  sessionStates: ReadonlyMap<string, BotState>;
+  /** Computers currently offline/unreachable (`computer.list`): their sessions draw asleep. */
+  offlineComputers: ReadonlySet<string>;
   /** This computer's name (`computer.list`'s `self`), for which agents it has. */
   here: string | undefined;
   /** False until `session.list` has answered once. */
@@ -52,11 +58,12 @@ type Action =
   | { t: "backends"; rows: readonly BackendRow[] }
   | { t: "bots"; names: ReadonlyMap<string, string>; faces: ReadonlyMap<string, BotFacePins> }
   | { t: "botState"; bot: string; state: BotState }
-  | { t: "here"; here: string | undefined };
+  | { t: "sessionState"; session: string; state: BotState }
+  | { t: "here"; here: string | undefined; offline: ReadonlySet<string> };
 
 const newer = (old: SessionView | undefined, view: SessionView) => old === undefined || view.updatedAt >= old.updatedAt;
 
-export const EMPTY_GRAPH: GraphState = { sessions: {}, links: EMPTY_LINKS, backends: new Map(), rows: undefined, botNames: new Map(), botFaces: new Map(), botStates: new Map(), here: undefined, loaded: false };
+export const EMPTY_GRAPH: GraphState = { sessions: {}, links: EMPTY_LINKS, backends: new Map(), rows: undefined, botNames: new Map(), botFaces: new Map(), botStates: new Map(), sessionStates: new Map(), offlineComputers: new Set(), here: undefined, loaded: false };
 
 export function graphReducer(state: GraphState, a: Action): GraphState {
   switch (a.t) {
@@ -68,9 +75,9 @@ export function graphReducer(state: GraphState, a: Action): GraphState {
       return { ...state, sessions, loaded: true };
     }
     case "pairs":
-      return { ...state, links: applyPairs(state.links, a.pairs, buildModel(state.sessions, state.backends, state.botNames, state.botStates, state.botFaces), a.seenAt) };
+      return { ...state, links: applyPairs(state.links, a.pairs, buildModel(state.sessions, state.backends, state.botNames, state.botStates, state.botFaces, state.sessionStates, state.offlineComputers), a.seenAt) };
     case "link":
-      return { ...state, links: applyLink(state.links, a.link, buildModel(state.sessions, state.backends, state.botNames, state.botStates, state.botFaces)) };
+      return { ...state, links: applyLink(state.links, a.link, buildModel(state.sessions, state.backends, state.botNames, state.botStates, state.botFaces, state.sessionStates, state.offlineComputers)) };
     case "done": {
       const links = waveDone(state.links, a.wave);
       return links === state.links ? state : { ...state, links };
@@ -81,8 +88,10 @@ export function graphReducer(state: GraphState, a: Action): GraphState {
       return { ...state, botNames: a.names, botFaces: a.faces };
     case "botState":
       return state.botStates.get(a.bot) === a.state ? state : { ...state, botStates: new Map(state.botStates).set(a.bot, a.state) };
+    case "sessionState":
+      return state.sessionStates.get(a.session) === a.state ? state : { ...state, sessionStates: new Map(state.sessionStates).set(a.session, a.state) };
     case "here":
-      return { ...state, here: a.here };
+      return { ...state, here: a.here, offlineComputers: a.offline };
   }
 }
 
@@ -120,7 +129,12 @@ export function useSessionGraph(): GraphState & { waveDone(id: number): void } {
       () => { if (live) dispatch({ t: "backends", rows: [] }); },
     );
     void Promise.resolve(core.call("computer.list", {})).then(
-      (r: { computers?: { name: string; link?: string }[] } | undefined) => { if (live) dispatch({ t: "here", here: r?.computers?.find((c) => c.link === "self")?.name }); },
+      (r: { computers?: { name: string; link?: string; state?: string }[] } | undefined) => {
+        if (!live) return;
+        const list = r?.computers ?? [];
+        const offline = new Set(list.filter((c) => c.link !== "self" && c.state !== undefined && c.state !== "online").map((c) => c.name));
+        dispatch({ t: "here", here: list.find((c) => c.link === "self")?.name, offline });
+      },
       () => undefined,
     );
     void Promise.resolve(apiRef.current.bots?.list?.()).then(
@@ -134,12 +148,16 @@ export function useSessionGraph(): GraphState & { waveDone(id: number): void } {
       },
       () => undefined,
     );
-    // Each bot's live state, as MOSS's own window follows it: the activity feed (listen first, then read).
+    // Each bot's and each code session's live state, as MOSS's own window follows it: the activity feed (listen first, then read).
     const onActivity = (a: { subject?: { kind?: string; id?: string }; state?: string }) => {
-      if (live && a.subject?.kind === "bots" && typeof a.subject.id === "string" && typeof a.state === "string") dispatch({ t: "botState", bot: a.subject.id, state: a.state as BotState });
+      if (!live || typeof a.subject?.id !== "string" || typeof a.state !== "string") return;
+      if (a.subject.kind === "bots") dispatch({ t: "botState", bot: a.subject.id, state: a.state as BotState });
+      else if (a.subject.kind === "sessions") dispatch({ t: "sessionState", session: a.subject.id, state: a.state as BotState });
     };
     const offActivity = apiRef.current.activity?.watch?.("bots", onActivity as never);
+    const offSessionActivity = apiRef.current.activity?.watch?.("sessions", onActivity as never);
     void Promise.resolve(apiRef.current.activity?.list?.("bots")).then((list) => { for (const a of list ?? []) onActivity(a as never); }, () => undefined);
+    void Promise.resolve(apiRef.current.activity?.list?.("sessions")).then((list) => { for (const a of list ?? []) onActivity(a as never); }, () => undefined);
     // The canvas is seen while it is shown: the time is kept when it is hidden (at most once a minute: MOSS's pages share
     // one budget of setting writes) and when it is closed. Only after the last look was read, so it isn't written over first.
     const seenWriter = coalesced((v: number) => Promise.resolve(apiRef.current.settings?.set?.("seen", v)), SEEN_GAP_MS);
@@ -153,6 +171,7 @@ export function useSessionGraph(): GraphState & { waveDone(id: number): void } {
       offView();
       offLink();
       offActivity?.();
+      offSessionActivity?.();
     };
   }, [core]);
   const done = useCallback((wave: number) => dispatch({ t: "done", wave }), []);

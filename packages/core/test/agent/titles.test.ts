@@ -177,7 +177,7 @@ describe("SessionTitler", () => {
     expect(store.read(sessionId).filter((e) => e.type === "session_titled").length).toBe(0);
   });
 
-  test("multi-line/overlong model output → first line, capped 60", async () => {
+  test("multi-line/overlong model output → first line, capped at ENGINE_TITLE_MAX (32)", async () => {
     const { store, titler, sessionId } = setup(titleScript("A Title\nextra prose that should be discarded entirely"));
     seedTurn(store, sessionId);
 

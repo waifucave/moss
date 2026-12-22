@@ -1,9 +1,10 @@
 // FakeBotRecords: bots as records in memory, with the instructions rule, the MakeBot proposals, the archive, plugins'
 // bot-scoped settings and the one-time move. Its driver `declareBotSettings` stands in for the registry: which plugins
 // declare which settings, at which scope.
-import { BotFace as BotFaceSchema, instructionsEditRule, MakeBotInput, type ArchivedBot, type BotFace, type BotMaker, type BotMoveJournal, type BotMoveOutcome, type BotPatch, type BotRecord, type BotRecordView, type MakeBotResult, type Text } from "@waifucave/moss-protocol";
+import { BotFaceInput as BotFaceSchema, instructionsEditRule, MakeBotInput, type ArchivedBot, type BotFace, type BotMaker, type BotMoveJournal, type BotMoveOutcome, type BotPatch, type BotRecord, type BotRecordView, type MakeBotResult, type Text } from "@waifucave/moss-protocol";
 import type { Clock } from "../clock";
 import { ContractError, Listeners, type Unsubscribe } from "../common";
+import { withCompleteFace } from "../../bots/face";
 import { botIdFromName, type BotPluginSettings, type BotProposal, type BotRecords, type InstructionsEditor, type PluginBotForMove } from "../bot-records";
 
 const textOf = (t: Text): string => (typeof t === "string" ? t : t.en);
@@ -61,14 +62,15 @@ export class FakeBotRecords implements BotRecords {
 
   async create(input: { name: Text; instructions?: string; model?: string; effort?: string; face?: BotFace }, by: BotMaker): Promise<BotRecordView> {
     if (textOf(input.name).trim() === "") throw new ContractError("invalid", "a bot needs a name");
-    if (input.face !== undefined && !BotFaceSchema.safeParse(input.face).success) throw new ContractError("invalid", "a face pins the kit's shape, colour, eyes and temper only");
+    if (input.face !== undefined && !BotFaceSchema.safeParse(input.face).success) throw new ContractError("invalid", "invalid bot face traits");
     const id = botIdFromName(textOf(input.name), this.#taken);
     const record: BotRecord = {
       record: 1, id, name: input.name, madeBy: by, createdAt: this.#clock.now(),
       ...(input.model !== undefined ? { model: input.model } : {}), ...(input.effort !== undefined ? { effort: input.effort } : {}),
       ...(input.face !== undefined ? { face: input.face } : {}),
     };
-    this.#records.set(id, { record, instructions: input.instructions ?? "" });
+    // As the real store: a new bot's look is worked out from its name once and kept as its own (bots/face.ts).
+    this.#records.set(id, { record: withCompleteFace(record), instructions: input.instructions ?? "" });
     return this.#emit(id);
   }
 
@@ -98,15 +100,15 @@ export class FakeBotRecords implements BotRecords {
 
   async edit(id: string, patch: BotPatch): Promise<BotRecordView> {
     const held = this.#held(id);
-    if (patch.face !== undefined && patch.face !== null && !BotFaceSchema.safeParse(patch.face).success) throw new ContractError("invalid", "a face pins the kit's shape, colour, eyes and temper only");
+    if (patch.face !== undefined && patch.face !== null && !BotFaceSchema.safeParse(patch.face).success) throw new ContractError("invalid", "invalid bot face traits");
     const next: BotRecord = { ...held.record };
     if (patch.name !== undefined) next.name = patch.name;
-    for (const k of ["model", "effort", "greeting", "face"] as const) {
+    for (const k of ["model", "effort", "manageSettings", "visualAnswers", "greeting", "face"] as const) {
       const v = patch[k];
       if (v === null) delete next[k];
       else if (v !== undefined) (next as Record<string, unknown>)[k] = v;
     }
-    held.record = next;
+    held.record = withCompleteFace(next, patch.face === null ? undefined : held.record.face);
     if (patch.instructions !== undefined) held.instructions = patch.instructions;
     return this.#emit(id);
   }

@@ -5,6 +5,9 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import com.waifucave.moss.phone.client.FakeLaunch
+import com.waifucave.moss.phone.model.PhoneApp
+import com.waifucave.moss.phone.ui.BackgroundKeeper
+import com.waifucave.moss.phone.ui.Foreground
 import com.waifucave.moss.phone.ui.MossCodeApp
 
 /**
@@ -12,11 +15,17 @@ import com.waifucave.moss.phone.ui.MossCodeApp
  * on a device (`adb shell am start -n com.waifucave.moss.code.android/.MainActivity --es screen conversation`). Never the build a person runs.
  */
 class MainActivity : ComponentActivity() {
+    private val foreground = Foreground()
+    private val keeper by lazy { BackgroundKeeper(this, foreground, PhoneApp.code) }
+
+    override fun onStart() { super.onStart(); keeper.onStart() }
+    override fun onStop() { keeper.onStop(isChangingConfigurations); super.onStop() }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         val start = FakeLaunch.fromExtras(intent?.extras)
         val client = start.client()
-        setContent { MossCodeApp(client, start.launch) }
+        setContent { MossCodeApp(client, start.launch, foreground = foreground) }
     }
 }

@@ -1,0 +1,73 @@
+package com.waifucave.moss.phone
+
+import com.waifucave.moss.phone.ui.faceFrameIntervalNanos
+import com.waifucave.moss.phone.ui.FaceClock
+import com.waifucave.moss.phone.ui.FaceMood
+import org.junit.Assert.assertEquals
+import com.waifucave.moss.phone.ui.faceFramesPaused
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+/** Display pacing and CPU work are measured separately from GPU drawing. */
+class FacePaceTest {
+    @Test fun measureOneSecondOfTwelveActiveFacesAcrossAllMoods() {
+        val kit = com.waifucave.moss.phone.face.LivingBots
+        val bots = List(12) { kit.makeBot("Face $it") }
+        val lives = bots.mapIndexed { i, b -> kit.wake(b, kit.MOODS[i % kit.MOODS.size]) }
+        var vertices = 0
+        fun frame() {
+            bots.forEachIndexed { i, bot ->
+                kit.step(bot, lives[i], 1.0 / 60)
+                val pose = kit.poseOf(bot, lives[i], 40.0)
+                vertices += pose.eyes.sumOf { it.size / 2 }
+            }
+        }
+        repeat(30) { frame() }
+        val micros = List(60) { kotlin.system.measureNanoTime { frame() } / 1000 }.sorted()
+        println("FACE_COST twelve faces per step and pose, microseconds median=${micros[30]} p95=${micros[56]} max=${micros.last()}")
+        assertTrue(vertices > 0)
+    }
+
+    @Test fun panelCadenceAcrossRefreshRates() {
+        for (hz in listOf(60, 90, 120)) {
+            for ((mood, expected) in listOf(FaceMood.idle to 30, FaceMood.asleep to 15, FaceMood.thinking to 60, FaceMood.working to 60)) {
+                val clock = FaceClock(0)
+                val count = (0 until hz * 10).count { clock.advance(it * 1_000_000_000L / hz, faceFrameIntervalNanos(mood)) }
+                assertEquals("$hz Hz $mood over ten seconds", expected * 10, count)
+            }
+        }
+    }
+
+    @Test fun measureMixedPanel() {
+        val kit = com.waifucave.moss.phone.face.LivingBots
+        val moods = List(8) { FaceMood.idle } + listOf(FaceMood.asleep, FaceMood.asleep, FaceMood.working, FaceMood.thinking)
+        val bots = moods.indices.map { kit.makeBot("Panel $it") }
+        val lives = bots.mapIndexed { i, b -> kit.wake(b, moods[i].name) }
+        val clocks = moods.map { FaceClock(0) }
+        var updates = 0
+        fun frame(n: Int) {
+            val now = n * 1_000_000_000L / 60
+            for (i in bots.indices) {
+                val interval = faceFrameIntervalNanos(moods[i])
+                if (!clocks[i].advance(now, interval)) continue
+                val seconds = interval / 1e9
+                val steps = kotlin.math.ceil(seconds / .025).toInt()
+                repeat(steps) { kit.step(bots[i], lives[i], seconds / steps) }
+                assertTrue(kit.poseOf(bots[i], lives[i], 40.0).outline.isNotEmpty())
+                updates++
+            }
+        }
+        repeat(60) { frame(it) }
+        updates = 0
+        val times = List(600) { kotlin.system.measureNanoTime { frame(it + 60) } / 1000 }.sorted()
+        println("FACE_COST panel 8 idle 2 asleep 2 active updates=$updates 600 ticks microseconds median=${times[300]} p95=${times[569]} max=${times.last()}")
+        assertEquals(3900, updates)
+    }
+
+    @Test fun noFramesWhileStillOrNotInFront() {
+        assertFalse(faceFramesPaused(still = false, inFront = true))
+        assertTrue("animations off", faceFramesPaused(still = true, inFront = true))
+        assertTrue("not in front", faceFramesPaused(still = false, inFront = false))
+    }
+}

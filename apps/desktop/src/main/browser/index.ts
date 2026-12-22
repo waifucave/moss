@@ -24,7 +24,7 @@ import { guardPage, isSessionReady, prepareTabSession, resetViewportSession } fr
 import { TabStreamer, type StreamPageAssets, type StreamStats } from "./stream";
 import { BrowserTab, HostTab, OffscreenTab, tabWebPreferences, type TabEnv } from "./tab";
 import { Viewport, type ViewportAssets } from "./viewport";
-import { electronInput } from "./tab-input";
+import { electronInputs, takesTab } from "./tab-input";
 import type { TabInputEvent } from "@waifucave/moss-protocol";
 
 export { BROWSER_ASSETS } from "./assets";
@@ -61,6 +61,9 @@ export interface BrowserHostOptions {
   report(events: AppTabEvent[]): void;
   /** To the daemon (`browser.hold`): the person took a tab in the view. */
   hold?(id: string, held: boolean): void;
+  /** A tab chord (new, close, next, previous tab) pressed in a shown page: the window's own, never the page's. `escape` is the plain Escape key: the page gets it too,
+   *  and the window's shell may use it to put the split back while the panel fills the area. */
+  tabChord?(chord: "new" | "close" | "next" | "prev" | "escape"): void;
   assets: ViewportAssets;
   screenReader?: { override?: boolean; probes?: ScreenReaderProbe[]; pollMs?: number };
   /** The tab's menu while it's shown; by default a native menu at the point. */
@@ -191,14 +194,16 @@ export class BrowserHost {
     }
   }
 
-  /** `host.tab.input` (lane HS): the person's input, forwarded from MOSS Code's panel, into one tab's page. Their input
-   *  takes the tab from the agent, as the panel's own viewport does. */
+  /** `host.tab.input` (lane HS): the person's input, forwarded from a window's panel (MOSS Code's, or MOSS's for a bot's
+   *  tab), into one tab's page. A press, a wheel turn, a key or typed text takes the tab from the agent, as the panel's
+   *  own viewport does; a move or a release that follows one does not, so a tab the person has given back stays given
+   *  back until their next press. */
   input(id: string, events: readonly TabInputEvent[]): void {
     const tab = this.tabs.get(id);
     if (tab === undefined || tab.closed) throw new Error(`there's no tab ${id}`);
-    this.took(id);
-    for (const ev of events) {
-      const e = electronInput(ev);
+    if (events.some(takesTab)) this.took(id);
+    // An Enter that comes as a down alone is followed by its `char`, so the page submits and breaks the line (`electronInputs`).
+    for (const e of electronInputs(events)) {
       if (e.type === "insertText") void tab.contents.insertText(e.text);
       else tab.contents.sendInputEvent(e as Parameters<typeof tab.contents.sendInputEvent>[0]);
     }
@@ -308,7 +313,7 @@ export class BrowserHost {
     if (tab instanceof OffscreenTab) {
       tab.setPlace("shown", viewport);
       if (slot.target !== undefined) {
-        slot.viewport ??= new Viewport(this.opts.assets, { took: (t) => this.took(t.id) });
+        slot.viewport ??= new Viewport(this.opts.assets, { took: (t) => this.took(t.id), chord: (c) => this.opts.tabChord?.(c) });
         slot.viewport.attach(tab, slot.target);
       }
     } else {

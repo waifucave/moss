@@ -62,19 +62,19 @@ public struct CardView: View {
             footer
             if let note {
                 VStack(alignment: .leading, spacing: 8) {
-                    Label(note.text, systemImage: note == .failed ? "exclamationmark.circle" : "clock.badge.xmark")
+                    Label(note.text, moss: note == .failed ? .alert : .timeout)
                         .font(.footnote).foregroundStyle(Theme.subtle)
                     Button { onSettle() } label: { Text(note == .failed ? "Try again" : "Dismiss").frame(maxWidth: .infinity) }
                         .buttonStyle(.bordered).tint(.primary)
                 }
             } else if !card.drawnWhole {
                 // A field this phone doesn't know how to draw: what the person would approve isn't all on screen.
-                Label("Answer this one on your computer: it carries something this phone can't show.", systemImage: "desktopcomputer")
+                Label("Answer on another environment. This phone can’t show the whole card.", moss: .monitor)
                     .font(.footnote).foregroundStyle(Theme.subtle).fixedSize(horizontal: false, vertical: true)
             } else {
                 // Why the buttons wait, in one line, never silently: what is approved is what was on screen.
                 if let why = waitReason ?? (unopened > 0 ? (unopened == 1 ? "Open the part cut short above first." : "Open the \(unopened) parts cut short above first.") : nil) {
-                    Label(why, systemImage: "hand.raised").font(.footnote).foregroundStyle(Theme.subtle).fixedSize(horizontal: false, vertical: true)
+                    Label(why, moss: .hand).font(.footnote).foregroundStyle(Theme.subtle).fixedSize(horizontal: false, vertical: true)
                 }
                 (card.options.count > 2 ? AnyLayout(VStackLayout(spacing: 8)) : AnyLayout(HStackLayout(spacing: 8))) {
                     ForEach(card.options) { option in
@@ -137,7 +137,7 @@ public struct CardView: View {
                 let open = opened.contains(name) || rows.count <= Card.Cut.items
                 ForEach(Array((open ? rows : Array(rows.prefix(Card.Cut.items))).enumerated()), id: \.offset) { _, r in
                     (typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading, spacing: 0)) : AnyLayout(HStackLayout(alignment: .firstTextBaseline))) {
-                        Text(Sealed.visible(r.label)).foregroundStyle(Theme.subtle)
+                        Text(name == "rule" && r.label == "computers" ? "Environments" : Sealed.visible(r.label)).foregroundStyle(Theme.subtle)
                         if !typeSize.isAccessibilitySize { Spacer(minLength: 12) }
                         Text(Sealed.visible(r.value)).multilineTextAlignment(typeSize.isAccessibilitySize ? .leading : .trailing)
                     }.font(.callout)
@@ -159,7 +159,7 @@ public struct CardView: View {
                     let on = ticked(kid.id)
                     Button { onTick(kid.id) } label: {
                         HStack(spacing: 10) {
-                            Image(systemName: on ? "checkmark.square.fill" : "square").font(.body)
+                            MossGlyph(on ? .checkSquare : .square)
                                 .foregroundStyle(on ? Theme.accent : Theme.subtle).accessibilityHidden(true)
                             // One line of its own: its line breaks shown (⏎), so a label never starts a row that looks like another
                             // checkbox; a long label wraps under its own text, never in the boxes' column, and nothing of it is hidden.
@@ -202,7 +202,7 @@ public struct CardView: View {
         }
     }
     /// The desktop's words for each field (its sealed page's `FIELD_TITLES`); `rule` has none there, so it says what it is.
-    static let labels = ["command": "Command", "computer": "Computer", "risk": "Risk", "reason": "Why", "source": "From", "host": "Site",
+    static let labels = ["command": "Command", "computer": "Environment", "risk": "Risk", "reason": "Why", "source": "From", "host": "Site",
                          "paths": "Files", "detail": "Everything it sends", "expires": "Expires", "rule": "What Always would save",
                          "children": "Allow covers the ticked ones"]
 
@@ -232,16 +232,21 @@ public struct CardView: View {
 
     private var footer: some View {
         (typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading, spacing: 4)) : AnyLayout(HStackLayout(spacing: 6))) {
-            if case .text(let c)? = card.fields["computer"] { Label("on \(Sealed.visible(c))", systemImage: "desktopcomputer") }
+            if case .text(let c)? = card.fields["computer"] { Label("on \(Sealed.visible(c))", moss: .monitor) }
             if !typeSize.isAccessibilitySize { Spacer() }
-            if let left = secondsLeft { Text("Expires in \(left / 60) min") }
+            if let line = expiryLine { Text(line) }
         }
         .font(.caption).foregroundStyle(Theme.subtle)
     }
-    private var secondsLeft: Int64? {
-        let now = nowOverride ?? Int64(Date().timeIntervalSince1970 * 1000)
+    private var expiryLine: String? {
+        Self.expiryLine(card, note: note, now: nowOverride ?? Int64(Date().timeIntervalSince1970 * 1000))
+    }
+    /// "Expires in N min" for a card still waiting; nothing for a closed one (expired, answered elsewhere, refused). A failed one is still waiting.
+    static func expiryLine(_ card: Card, note: CardNote?, now: Int64) -> String? {
+        if let note, note != .failed { return nil }
+        if card.expiresAt == Int64.max { return nil }   // never expires: says nothing
         let s = (card.expiresAt - now) / 1000
-        return s > 0 ? s : nil
+        return s > 0 ? "Expires in \(max(1, s / 60)) min" : nil
     }
 }
 
@@ -249,8 +254,10 @@ public struct CardView: View {
 public struct CardsScreen: View {
     @Bindable var model: CardsModel
     let who: (Card) -> String
+    /// One card alone (the one a press in Settings raised), or every pending card.
+    let only: String?
     let onRetry: () -> Void
-    public init(model: CardsModel, who: @escaping (Card) -> String, onRetry: @escaping () -> Void = {}) { self.model = model; self.who = who; self.onRetry = onRetry }
+    public init(model: CardsModel, who: @escaping (Card) -> String, only: String? = nil, onRetry: @escaping () -> Void = {}) { self.model = model; self.who = who; self.only = only; self.onRetry = onRetry }
 
     public var body: some View {
         ScrollView {
@@ -258,7 +265,7 @@ public struct CardsScreen: View {
                 if model.loadFailed { UnreachableNotice(onRetry: { Task { await model.load() } }).padding(14).background(Color(uiColor: .secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 18, style: .continuous))
         .overlay(RoundedRectangle(cornerRadius: 18, style: .continuous).stroke(Color.primary.opacity(0.14), lineWidth: 0.5)) }
                 // In the order they came: a new card joins at the end and never moves the list under the person's finger.
-                ForEach(model.cards) { card in
+                ForEach(model.cards.filter { only == nil || $0.id == only }) { card in
                     VStack(alignment: .leading, spacing: 6) {
                         Text(who(card)).font(.footnote).foregroundStyle(Theme.subtle).padding(.leading, 6)
                             .accessibilityAddTraits(.isHeader)
@@ -272,9 +279,9 @@ public struct CardsScreen: View {
         .cardViewport(model)
         .background(Color(uiColor: .systemGroupedBackground))
         .overlay {
-            if !model.loaded { ProgressView("Loading").controlSize(.large) }
+            if !model.loaded { DaybreakConnecting(loading: "Checking requests", retry: { await model.load() }) }
             else if model.cards.isEmpty && !model.loadFailed {
-                ContentUnavailableView("Nothing needs you", systemImage: "checkmark.circle", description: Text("When a bot or an agent needs your answer, it shows here."))
+                ContentUnavailableView { Label("Nothing needs you", moss: .checkCircle, size: 48) } description: { Text("When a bot or an agent needs your answer, it shows here.") }
             }
         }
         .navigationTitle("Needs you")

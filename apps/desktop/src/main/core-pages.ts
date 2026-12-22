@@ -12,6 +12,7 @@ import type { ModelListing, PluginAuthView, PluginSummary, PointView, SetupState
 import { SAFE_MODE_PLUGINS } from "./ui/model";
 import type { KeyTarget } from "./ui/tree-calls";
 import { textIn } from "./ui/strings";
+import { CLIENT_ERR, RpcCallError } from "./protocol/client";
 
 export interface PageClient {
   request<T = unknown>(method: string, params?: unknown, timeoutMs?: number): Promise<T>;
@@ -24,7 +25,7 @@ export interface ProviderView {
   name: string;
   /** The provider's terms, shown before sign-in: a link, or a short text. */
   terms?: { url: string } | { text: string };
-  auth: { index: number; method: PluginAuthView["method"]; state: PluginAuthView["state"]; account?: string; help?: string }[];
+  auth: { index: number; method: PluginAuthView["method"]; state: PluginAuthView["state"]; account?: string; help?: string; from?: PluginAuthView["from"]; renewsOn?: PluginAuthView["renewsOn"] }[];
   /** The catalog providers the plugin serves (its manifest's `models[].provider`): added when setup counts one of them
    *  (2026-11-24: a local server that answers, which takes no key). */
   providers?: string[];
@@ -47,7 +48,11 @@ export async function listProviders(client: PageClient, lang: string): Promise<P
   for (const id of ids) {
     const [detail, auth] = await Promise.all([
       client.request<{ plugin: { name: unknown; manifest: Record<string, unknown> } }>("plugin.get", { id }),
-      client.request<{ auth: PluginAuthView[]; local?: { running: boolean; models: number } }>("plugin.auth.list", { id }).catch(() => ({ auth: [] as PluginAuthView[] })),
+      client.request<{ auth: PluginAuthView[]; local?: { running: boolean; models: number } }>("plugin.auth.list", { id }).catch((err: unknown) => {
+        // No answer in time, or the connection dropped: not "no sign-ins" (that would count wrong), so the read fails and is asked again.
+        if (err instanceof RpcCallError && (err.code === CLIENT_ERR.TIMEOUT || err.code === CLIENT_ERR.CLOSED)) throw err;
+        return { auth: [] as PluginAuthView[] };
+      }),
     ]);
     const entries = ((detail.plugin.manifest.contributes as { models?: ModelEntry[] } | undefined)?.models ?? []) as ModelEntry[];
     const first = entries[0];
@@ -60,7 +65,7 @@ export async function listProviders(client: PageClient, lang: string): Promise<P
       ...(providers.length > 0 ? { providers } : {}),
       ...("local" in auth && auth.local !== undefined ? { local: { running: auth.local.running === true, models: Number(auth.local.models) || 0 } } : {}),
       ...(terms !== undefined ? { terms } : {}),
-      auth: auth.auth.map((a) => ({ index: a.index, method: a.method, state: a.state, ...(a.account !== undefined ? { account: a.account } : {}), ...(helps[a.index] !== undefined ? { help: helps[a.index]! } : {}) })),
+      auth: auth.auth.map((a) => ({ index: a.index, method: a.method, state: a.state, ...(a.account !== undefined ? { account: a.account } : {}), ...(a.from !== undefined ? { from: a.from } : {}), ...(a.renewsOn !== undefined ? { renewsOn: a.renewsOn } : {}), ...(helps[a.index] !== undefined ? { help: helps[a.index]! } : {}) })),
     });
   }
   return out;
@@ -77,17 +82,19 @@ export interface PickView {
   name: string;
   provider: string;
   providerName: string;
+  efforts?: string[];
+  defaultEffort?: string;
 }
 
 /** The models of the providers the person added, as the guide's picker lists them. */
 export async function signedInModels(client: PageClient, lang: string): Promise<PickView[]> {
   const { models } = await client.request<{ models: ModelListing[] }>("models.list", {});
-  return models.filter((m) => m.signedIn).map((m) => ({ id: m.id, name: textIn(m.name, lang) || m.id, provider: m.provider, providerName: textIn(m.providerName, lang) || m.provider }));
+  return models.filter((m) => m.signedIn).map((m) => ({ id: m.id, name: textIn(m.name, lang) || m.id, provider: m.provider, providerName: textIn(m.providerName, lang) || m.provider, ...(m.efforts?.length ? { efforts: m.efforts, defaultEffort: m.defaultEffort } : {}) }));
 }
 
 /** Whether the guide opens by itself on this start: the engine's setup isn't ready and the person hasn't skipped it. */
 export function guideOpens(state: Pick<SetupState, "ready" | "dismissed">): boolean {
-  return !state.ready && !state.dismissed;
+  return !state.dismissed && !state.ready;
 }
 
 /** Whether the core's page (the setup guide) steps aside: a pending card the engine's router placed in this program's main
@@ -144,17 +151,21 @@ export interface PageDeps {
   lang(): string;
   /** Opens a page in the user's own browser (a provider's sign-in or terms). */
   openExternal(url: string): Promise<void>;
-  /** The guide is finished: the window lands on a new code session (the coding side). */
-  welcomeDone(): void;
+  checkpoint?(step?: unknown): string | undefined;
+  /** The guide is finished: return to the coding shell. */
+  welcomeDone(first?: { model: string; effort?: string }): void;
   /** The page the root should show now, and closing it. */
   page(): CorePage | null;
+  noticesMayFloat?(): boolean;
   closePage(): void;
   /** The key the app's own key dialog is for (`ui.secret` from the Plugins page): a plugin and one of its secret
    *  settings, named by main, never by the dialog. */
   keyTarget?(): { target: KeyTarget; session: string; shown?: boolean } | undefined;
   /** Whether the daemon has answered with its registry open (its plugin list is not the empty one it gives while opening). */
   registryReady(): boolean;
-  /** Set when the app has had no daemon for a long time (the pair's `stuck`): the root says MOSS can't start. */
+  environment?(): string | undefined;
+  unverified?(): boolean;
+  /** The engine failed to start or could not be verified. */
   daemonDown?(): boolean;
   /** What the app says about its release (release.ts): updating before it connects, offline, or waiting for work to finish. */
   releaseNotice?(): unknown;
@@ -165,7 +176,7 @@ export interface PageDeps {
 }
 
 /** The calls the root's pages make, by name. Anything else is refused. */
-export const PAGE_CALLS = ["page.current", "registry.state", "page.close", "welcome.providers", "welcome.signIn", "welcome.openTerms", "welcome.done", "welcome.skip", "welcome.setup", "welcome.sandbox", "welcome.sandboxSetup", "welcome.models", "welcome.setDefault", "welcome.relay", "welcome.setRelay", "plugins.list", "plugins.turnOff", "plugins.remove", "key.view", "key.save", "key.remove", "release.switchNow", "release.retry", "notices.list", "notices.seen", "notices.dismiss"] as const;
+export const PAGE_CALLS = ["page.current", "registry.state", "page.close", "welcome.step", "welcome.shard", "welcome.level", "welcome.providers", "welcome.signIn", "welcome.renewHere", "welcome.openTerms", "welcome.done", "welcome.skip", "welcome.setup", "welcome.sandbox", "welcome.sandboxSetup", "welcome.models", "welcome.setDefault", "welcome.relay", "welcome.setRelay", "plugins.list", "plugins.turnOff", "plugins.remove", "key.view", "key.save", "key.remove", "release.switchNow", "release.retry", "notices.list", "notices.seen", "notices.dismiss"] as const;
 export type PageCall = (typeof PAGE_CALLS)[number];
 
 const ID_RE = /^[a-z][a-z0-9-]*(\/[a-z][a-z0-9-]*)?$/;
@@ -182,18 +193,20 @@ export async function pageCall(name: string, params: unknown, deps: PageDeps): P
   if (!(PAGE_CALLS as readonly string[]).includes(name)) throw new Error("not a call the core's pages make");
   const p = (params !== null && typeof params === "object" ? params : {}) as Record<string, unknown>;
   if (name === "page.current") {
+    const placement = deps.noticesMayFloat ? { noticesFloating: deps.noticesMayFloat() } : {};
     // The root asks this when it (re)loads. A key dialog open then is gone with the old document: its target goes too,
     // so a later `ui.secret` isn't refused as "already open" until the app restarts. The user opens it again.
     // Only once a document has shown it: a window still opening for it (its first load) shows it, as asked.
     if (deps.page() === "key" && deps.keyTarget?.()?.shown === true) {
       deps.closePage();
-      return { page: null };
+      return { page: null, ...placement };
     }
-    return { page: deps.page() };
+    return { page: deps.page(), ...placement };
   }
   if (name === "registry.state") {
     const release = deps.releaseNotice?.();
-    return { ready: deps.registryReady(), ...(deps.daemonDown?.() === true ? { down: true } : {}), ...(release !== undefined ? { release } : {}) };
+    const environment = deps.environment?.();
+    return { ready: deps.registryReady(), ...(environment ? { environment } : {}), ...(deps.unverified?.() ? { unverified: true } : {}), ...(deps.daemonDown?.() === true ? { down: true } : {}), ...(release !== undefined ? { release } : {}) };
   }
   if (name === "release.switchNow") {
     deps.switchNow?.();
@@ -207,9 +220,11 @@ export async function pageCall(name: string, params: unknown, deps: PageDeps): P
     deps.closePage();
     return { ok: true };
   }
+  if (name === "welcome.step") return deps.checkpoint?.(p.step);
   if (name === "welcome.done") {
     deps.closePage();
-    deps.welcomeDone();
+    deps.welcomeDone(typeof p.model === "string" && p.model.length <= 200 ?
+      { model: p.model, ...(typeof p.effort === "string" && p.effort.length <= 32 ? { effort: p.effort } : {}) } : undefined);
     return { ok: true };
   }
   const client = deps.client();
@@ -224,6 +239,27 @@ export async function pageCall(name: string, params: unknown, deps: PageDeps): P
     // The engine's: it doesn't open by itself again in either app (Settings opens it again).
     await client.request("setup.dismiss", { dismissed: true });
     deps.closePage();
+    return { ok: true };
+  }
+  if (name === "welcome.shard") {
+    const id = "plugin:moss/shell.appearance.shard";
+    const list = await client.request<{ computers: { self: boolean; computer: string; entries: { id: string; value?: unknown; change: string }[] }[] }>("settings.list", {});
+    const here = list.computers.find(c => c.self);
+    const entry = here?.entries.find(e => e.id === id);
+    if (!here || entry?.change !== "yes") throw new Error("Shard setting unavailable");
+    if (p.value === undefined) return entry.value;
+    if (typeof p.value !== "string" || p.value.length > 8192) throw new Error("Invalid shard");
+    const result = await client.request<{ applied: boolean }>("settings.set", { computer: here.computer, id, value: p.value });
+    if (!result.applied) throw new Error("Shard was not saved");
+    return { ok: true };
+  }
+  if (name === "welcome.level") {
+    const { computers } = await client.request<{ computers: { name: string; link?: string; level: string }[] }>("computer.list", {});
+    const here = computers.find(c => c.link === "self");
+    if (!here) throw new Error("This environment is unavailable.");
+    if (p.level === undefined) return { level: here.level };
+    if (p.level !== "ask-risky" && p.level !== "ask" && p.level !== "read-only") throw new Error("Review this level in Settings.");
+    if (here.level !== p.level) await client.request("computer.setLevel", { name: here.name, level: p.level });
     return { ok: true };
   }
   if (name === "welcome.setup") {
@@ -260,7 +296,14 @@ export async function pageCall(name: string, params: unknown, deps: PageDeps): P
   const id = typeof p.id === "string" && ID_RE.test(p.id) ? p.id : undefined;
   switch (name as PageCall) {
     case "welcome.providers":
-      return { providers: await listProviders(client, deps.lang()) };
+      try {
+        return { providers: await listProviders(client, deps.lang()) };
+      } catch (err) {
+        // No answer in time, or the connection dropped: a marked result (a thrown error loses its code on the way to the page),
+        // so the page asks again. An engine's own error answer is thrown as it always was, and the page doesn't ask again.
+        if (err instanceof RpcCallError && (err.code === CLIENT_ERR.TIMEOUT || err.code === CLIENT_ERR.CLOSED)) return { lost: true, error: scrub(err).message };
+        throw err;
+      }
     case "welcome.openTerms": {
       if (id === undefined) throw new Error("which provider?");
       const provider = (await listProviders(client, deps.lang())).find((x) => x.id === id);
@@ -286,6 +329,13 @@ export async function pageCall(name: string, params: unknown, deps: PageDeps): P
         opened = true;
       }
       return { state: r.state, opened };
+    }
+    case "welcome.renewHere": {
+      // "Renew here instead" on a sign-in whose renewing computer is off: the sign-in's record id, as the core named it.
+      const signIn = typeof p.signIn === "string" && p.signIn.length <= 600 && /^(named|plugin):\S+$/.test(p.signIn) ? p.signIn : undefined;
+      if (signIn === undefined) throw new Error("which sign-in?");
+      const r = await client.request<{ state: string }>("signins.renewHere", { id: signIn }, 90_000);
+      return { state: r.state };
     }
     case "plugins.list":
       return { plugins: await listManaged(client, deps.lang()) };
@@ -341,8 +391,12 @@ export async function keyView(client: PageClient, target: KeyTarget, lang: strin
     const { auth } = await client.request<{ auth: PluginAuthView[] }>("plugin.auth.list", { id: target.id });
     const entry = auth.find((a) => a.index === target.index);
     if (entry?.method !== "api-key") throw new Error("that sign-in doesn't take a key");
-    // The dialog names an empty label in its own words ("API key").
-    return { plugin: name, label: "", set: entry.state === "signed-in" || entry.state === "refreshing" };
+    // One sign-in: the dialog names an empty label in its own words ("API key"). Several (a plugin's
+    // own sources): the label is the entry's secret name in words, or every dialog would read alike.
+    const label = auth.length > 1 && entry.secret
+      ? entry.secret.replaceAll("-", " ").replace(/^./, (c) => c.toUpperCase())
+      : "";
+    return { plugin: name, label, set: entry.state === "signed-in" || entry.state === "refreshing" };
   }
   const field = ((plugin.manifest.settings ?? {}) as Record<string, { type?: unknown; title?: unknown }>)[target.key];
   if (field?.type !== "secret") throw new Error("that isn't one of the plugin's keys");

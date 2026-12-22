@@ -23,6 +23,7 @@
 // agent could already write, and the file is unlinked; nothing is ever WRITTEN there.
 // The bytes are never logged, and no refusal message carries any of them.
 import { closeSync, constants, fstatSync, lstatSync, mkdirSync, openSync, readdirSync, readSync, realpathSync, statSync, unlinkSync, writeSync } from "node:fs";
+import { realHome } from "../real-home";
 import { basename, dirname, extname, isAbsolute, join, resolve, sep } from "node:path";
 import {
   IMAGE_DATA_INVALID, IMAGE_FILE_EXTENSIONS, IMAGE_FILE_MAX_BYTES, IMAGE_FILE_TOO_LARGE_MESSAGE, IMAGE_FILE_UNREADABLE, IMAGE_REFERENCE_INVALID, IMAGE_STAGE_FAILED, USER_MESSAGE_IMAGES_MAX, USER_MESSAGE_IMAGES_MAX_MESSAGE, type UserMessageImageRef, IMAGE_TOO_LARGE, IMAGE_TOO_LARGE_MESSAGE, IMAGE_TYPE_MISMATCH, IMAGE_TYPE_UNSUPPORTED,
@@ -407,7 +408,7 @@ export interface ImageRefContext {
 /** `home` and, when it differs, its realpath — the spellings a path under it can arrive in. */
 function homeSpellings(home: string): string[] {
   const out = new Set<string>([resolve(home)]);
-  try { out.add(realpathSync(home)); } catch { /* a home that does not exist yet has only its spelling */ }
+  try { out.add(realHome(home)); } catch { /* a home that does not exist yet has only its spelling */ }
   return [...out];
 }
 
@@ -420,7 +421,7 @@ function homeSpellings(home: string): string[] {
  * refused: `<home>/outputs/<session>/…`, the agent's own outbox, is an ordinary place to drag an image from.
  * Compared case-folded, like the hook, and for every spelling of the home.
  */
-function readDeniedByRuntime(path: string, home: string): boolean {
+export function readDeniedByRuntime(path: string, home: string): boolean {
   const lower = path.toLowerCase();
   for (const h of homeSpellings(home)) {
     if (protectedReadDenial("Read", { file_path: path }, { home: h }) !== undefined) return true;

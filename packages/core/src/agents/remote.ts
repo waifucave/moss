@@ -7,10 +7,12 @@
 //   local agent. A writes the transcript under its own `bots/<bot>/agents/` (§6.5: it resolves to the computer running
 //   the bot), from the lines B streams back, through the transcript's no-follow writer; B writes none.
 // * **B runs the agent with its own manager:** its backends, its root (the root must be in B's home), its fence and
-//   sandbox, its bridge (the token bound to the agent's process on B), its OKs, its level and its cards (the computer
-//   where the act happens judges it, as the tree's R1). The bridge's `SendMessage` comes back to A, where it may reach
-//   only the bot's own sessions. A level A sends for a routine counts only when it isn't above B's own (a raised level
-//   never crosses on a peer's word), and a turn the user started on A is a `peer` turn on B.
+//   sandbox, its bridge (the token bound to the agent's process on B), its level and its cards for what the agent does
+//   (the computer where the act happens judges it, as the tree's R1). The start itself is judged where the bot lives
+//   (the controller's ruling): A's level and A's card for the bot's `Agent` call; B raises no card of its own to open an
+//   agent A placed there (`openForPeer`). The bridge's `SendMessage` comes back to A, where it may reach only the bot's
+//   own sessions. A level A sends for a routine counts only when it isn't above B's own (a raised level never crosses
+//   on a peer's word), and a turn the user started on A is a `peer` turn on B.
 // * **The pause (the controller's ruling):** A forwards its pause switch (`agent.pause`, and the state on every
 //   `agent.open` and `agent.turn`); B holds an agent's tool calls while either switch says paused. A dropped link reads
 //   as paused (fail closed), until A says otherwise again: the turn isn't cancelled, its tool calls wait, and what B
@@ -24,10 +26,11 @@
 //   and `MAX_STREAM_TURN` per turn; past that, one record says so and the rest of the turn's lines are dropped.
 //
 // Wire (all `control`, so a turn's end never overtakes its events): A → B `agent.open`, `agent.turn` (answered at once),
-// `agent.interrupt`, `agent.stop`, `agent.setModel` (requests) and `agent.pause` (a notice); B → A `agent.event`,
-// `agent.transcript`, `agent.turnEnded` (notices) and `agent.message` (a request).
+// `agent.interrupt`, `agent.stop`, `agent.setModel`, `agent.turnState` (requests) and `agent.pause` (a notice); B → A
+// `agent.event`, `agent.transcript`, `agent.turnEnded`, `agent.truncated`, `agent.late` (notices) and `agent.message` (a
+// request). A turn's notices carry the run (the opener's daemon) that sent it.
 import { randomBytes } from "node:crypto";
-import { closeSync, constants, fsyncSync, mkdirSync, openSync, readFileSync, renameSync, writeSync } from "node:fs";
+import { closeSync, constants, existsSync, fsyncSync, mkdirSync, openSync, readFileSync, renameSync, rmSync, writeSync } from "node:fs";
 import { join } from "node:path";
 import { z } from "zod";
 import { BotId, FencingToken, Level, levelAbove, SessionFailure as SessionFailureSchema, SessionId, TreePath, TurnOrigin, type SessionFailure } from "@waifucave/moss-protocol";
@@ -37,6 +40,8 @@ import type { LinkTransport } from "../contracts/link-transport";
 import type { SessionDriver, TurnControl, TurnEnd, TurnInput } from "../contracts/session-host";
 import type { AgentManager, AgentPauseGate, PeerHostedAgent, RemoteAgentEntry } from "./manager";
 import { checkActFence, fenceParam, type ActFence } from "../tree/fencing";
+import { OUTBOX_OFFLINE_WINDOW_MS } from "../links/outbox";
+import { blocking } from "../loop-watch";
 
 
 // -------------------------------------------------------------------------------------------------
@@ -60,6 +65,9 @@ const RESYNC_MAX_MS = 30_000;
 export const STATE_TIMEOUT_MS = 10_000;
 
 const Fence = { fence: FencingToken.optional() };
+/** The daemon on the opener's side that sent a turn (its link epoch's base): B echoes it on the turn's notices, so a
+ *  restarted opener, whose turns count from 1 again, never takes an earlier daemon's turn for its own. */
+const Run = { run: z.string().min(1).max(64).optional() };
 /** An agent's session id, as the manager makes them (`agent_` and base64url). */
 const AgentId = SessionId.regex(/^agent_[A-Za-z0-9_-]{6,64}$/);
 const Model = z.string().min(1).max(256);
@@ -69,11 +77,11 @@ const Prompt = z.object({
 }).refine((p) => p.text.length + (p.images ?? []).reduce((n, i) => n + i.data.length, 0) <= MAX_PROMPT, "the prompt is too large");
 
 const OpenParams = z.object({
-  id: AgentId, backend: z.string().min(1).max(128), root: TreePath,
-  bot: BotId.optional(), parent: SessionId.optional(), level: Level.optional(),
+  id: AgentId, backend: z.string().min(1).max(128), root: TreePath, projectMember: z.literal(true).optional(),
+  bot: BotId.optional(), parent: SessionId.optional(), level: Level.optional(), chosen: Level.optional(),
   model: Model.optional(), effort: Model.optional(), reattach: z.string().min(1).max(256).optional(),
   /** On a re-open: the plugin whose backend ran it, which must still be the one (#233's review). */
-  pluginId: z.string().min(1).max(256).optional(),
+  pluginId: z.string().min(1).max(256).optional(), visual: z.literal(true).optional(),
   paused: z.boolean(), epoch: z.string().min(1).max(64), ...Fence,
 });
 export type PeerOpen = Omit<z.infer<typeof OpenParams>, "paused" | "epoch" | "fence">;
@@ -82,19 +90,36 @@ const IdParams = z.object({ id: AgentId, ...Fence });
 const IdParamsLoose = z.object({ ...Fence });
 /** `closed`: the opener already ended this turn on its side (at the link's grace), so nothing more of it may run. */
 const InterruptParams = z.object({ id: AgentId, turn: z.number().int().positive().optional(), closed: z.boolean().optional(), ...Fence });
-const TruncatedParams = z.object({ id: AgentId, turn: z.number().int().positive(), ...Fence });
+const TruncatedParams = z.object({ id: AgentId, turn: z.number().int().positive(), ...Run, ...Fence });
+/** A asks where a turn it waits on stands there (after its link came back): running (or its end still queued), ended
+ *  (B keeps each agent's last end), or unknown (B no longer has the agent or that turn: it restarted). */
+const TurnStateParams = z.object({ id: AgentId, turn: z.number().int().positive(), ...Run, ...Fence });
 const ModelParams = z.object({ id: AgentId, model: Model, effort: Model.optional(), ...Fence });
+const LevelParams = z.object({ id: AgentId, level: Level, ...Fence });
 const PauseParams = z.object({ paused: z.boolean(), epoch: z.string().min(1).max(64), ...Fence });
 const StateReply = z.object({ paused: z.boolean(), epoch: z.string().min(1).max(64) });
-const EventParams = z.object({ id: AgentId, turn: z.number().int().positive(), event: z.record(z.string(), z.unknown()), ...Fence });
-const TranscriptParams = z.object({ id: AgentId, turn: z.number().int().positive(), file: z.string().min(1).max(64), text: z.string(), ...Fence });
+const EventParams = z.object({ id: AgentId, turn: z.number().int().positive(), event: z.record(z.string(), z.unknown()), ...Run, ...Fence });
+const TranscriptParams = z.object({ id: AgentId, turn: z.number().int().positive(), file: z.string().min(1).max(64), text: z.string(), ...Run, ...Fence });
 const TurnEndSchema = z.object({
   reason: z.enum(["end_turn", "refusal", "interrupted", "cancelled", "stopped", "failed"]),
   text: z.string().max(4 * 1024 * 1024).optional(),
   usage: z.object({ inputTokens: z.number().int().nonnegative(), outputTokens: z.number().int().nonnegative(), contextTokens: z.number().int().nonnegative().optional() }).optional(),
   failure: SessionFailureSchema.optional(),
 });
-const TurnEndedParams = z.object({ id: AgentId, turn: z.number().int().positive(), end: TurnEndSchema, ...Fence });
+const TurnEndedParams = z.object({ id: AgentId, turn: z.number().int().positive(), end: TurnEndSchema, ...Run, ...Fence });
+const TurnStateReply = z.discriminatedUnion("state", [
+  z.object({ state: z.literal("running") }),
+  z.object({ state: z.literal("ended"), end: TurnEndSchema }),
+  z.object({ state: z.literal("unknown") }),
+]);
+/** What A tells the bot when the computer running its agent no longer knows the turn (ruling: never silent, never
+ *  resumed by itself). */
+export function cutOffText(computer: string): string {
+  return `cut off: ${computer} restarted while it ran`;
+}
+/** B → A: the agent answered on its own after its last turn (an in-process agent's background work finished): its session
+ *  on A starts a turn for it, whose end carries that answer. */
+const LateParams = z.object({ id: AgentId, ...Fence });
 const MessageParams = z.object({ id: AgentId, text: z.string().min(1).max(MAX_STREAM_LINE), to: SessionId.optional(), ...Fence });
 
 function parse<T>(schema: z.ZodType<T>, raw: unknown, what: string): T {
@@ -148,11 +173,16 @@ export interface AgentPeersOptions {
   resyncBaseMs?: number;
   /** What the outbox keeps for one device (`OUTBOX_BYTES`); tests shrink it. */
   outboxBytes?: number;
+  /** How long a stop or an interrupt is tried for a computer out of reach before it is given up
+   *  (`OUTBOX_OFFLINE_WINDOW_MS`); tests shorten it. */
+  offlineWindowMs?: number;
   log?: (line: string) => void;
 }
 
 interface RunningTurn {
   turn: number;
+  /** The opener's daemon that sent it (`Run`), echoed on its notices. */
+  key?: string;
   device: string;
   abort: AbortController;
   /** The opener ended this turn on its side (at the link's grace) or lost it: nothing more of it is sent. */
@@ -175,6 +205,11 @@ export class AgentPeers {
   /** B: the turn running for each agent, and when its last turn has wound down. */
   readonly #running = new Map<string, RunningTurn>();
   readonly #settled = new Map<string, Promise<void>>();
+  /** B: each agent's last turn end that went to its opener, kept for `agent.turnState` (a notice can be lost with the
+   *  link after it left the outbox). */
+  readonly #lastEnd = new Map<string, { device: string; turn: number; key?: string; end: TurnEnd }>();
+  /** B: a turn interrupted here and still winding down: its end isn't queued yet, so it still counts as running. */
+  readonly #ending = new Map<string, RunningTurn>();
   /** A: each remote agent's driver. */
   readonly #drivers = new Map<string, RemoteAgentDriver>();
   /** A: the link epoch's base and each device's count; B: each device's last epoch, and the one in force at its drop. */
@@ -201,6 +236,27 @@ export class AgentPeers {
   readonly #outbox = new Map<string, { items: { method: string; params: Record<string, unknown>; size: number }[]; bytes: number; sending: boolean }>();
   /** B: a device whose link is down past the grace has its agents' turns ended. */
   readonly #downTimers = new Map<string, ReturnType<typeof setTimeout>>();
+  /** A: stops of agents placed on another computer that are being tried now, through the offline window
+   *  (`stopAgent`); in memory only: one that computer doesn't take within it is given up, never kept for later. While
+   *  one is tried, that computer holds this side's agents (paused). */
+  readonly #stops = new Map<string, { device: string; computer: string }>();
+  readonly #sendingStops = new Map<string, Promise<boolean>>();
+  /** A: why each stop's last try failed: the computer couldn't be reached, or it didn't confirm (a timeout, a lease
+   *  briefly behind). */
+  readonly #stopFail = new Map<string, "unreachable" | "unconfirmed">();
+  /** A: each stop being tried, and the stops given up (until a TaskStop tries again): where it went, and why. */
+  readonly #stopping = new Map<string, Promise<boolean>>();
+  readonly #stopGivenUp = new Map<string, { device: string; computer: string; why: "unreachable" | "unconfirmed" }>();
+  /** When each device's link went down, and who waits for it to come back. */
+  readonly #downAt = new Map<string, number>();
+  /** A device with no link up and no drop seen this run (off when MOSS started): when a dial to it first failed. */
+  readonly #unreachedAt = new Map<string, number>();
+  /** Devices with a dial going in the background (one off past its window), so its link coming up is heard. */
+  readonly #dialing = new Set<string>();
+  readonly #upWaiters = new Map<string, Set<() => void>>();
+  /** A: devices whose owed stops and interrupts are tried again while the link is up, and the wake for each wait. */
+  readonly #owedLoops = new Set<string>();
+  readonly #owedKick = new Map<string, () => void>();
 
   /** Serves the link's `agent.*` methods and hands the manager this side (`attachPeers`). */
   constructor(manager: AgentManager, o: AgentPeersOptions) {
@@ -208,21 +264,23 @@ export class AgentPeers {
     this.#manager = manager;
     // This daemon's base, from the boot counter in its home, before any link comes up.
     this.#epochBase = nextBootBase(o.home);
+    dropPendingStops(o.home, o.log);
     const t = o.transport;
     const guard = (from: string) => {
-      if (!o.mayCall(from)) throw new ContractError("refused", "this computer isn't paired with yours");
+      if (!o.mayCall(from)) throw new ContractError("refused", "this environment isn't paired with yours");
     };
     // ---- B: agents other computers place here ----
     this.#offs.push(t.handle("agent.open", async (raw, from) => {
       guard(from);
       const p = parse(OpenParams, raw, "agent.open");
-      checkActFence(o.fence, p.fence, "agent.open");
+      checkActFence(o.fence, p.fence, "agent.open", from);
       this.#heard(from);
       // Another device opening an agent it didn't open is a takeover: a current token proves only that its view of the
-      // lease is current, so it must also be the lease's holder by this computer's own lease (the controller's ruling).
+      // lease is current, so it must also be the lease's holder by this computer's own lease (the controller's ruling),
+      // past its record's end the holder whose acts this computer takes through the exception (`token`).
       const have = this.#manager.peerHosted(p.id);
       if (have && have.peer.device !== from && this.#o.fence?.token()?.holder !== from) {
-        throw new ContractError("refused", "only the main computer may take over an agent another computer opened");
+        throw new ContractError("refused", "only the main environment may take over an agent another environment opened");
       }
       // A running turn never outlives a fresh open from its own opener (the controller's ruling): an opener opens only
       // from a new driver (a restart, a crash, a graceful close) or after `not_found`, so it has no turn running here,
@@ -231,6 +289,7 @@ export class AgentPeers {
       if (have) this.#abortTurn(p.id, true);
       this.#stateFrom(from, p.epoch, p.paused);
       const { paused: _paused, epoch: _epoch, fence: _fence, ...open } = p;
+      if (p.projectMember) await this.#manager.checkPeerMember(p.root, p.backend);
       const { rebound, pluginId } = this.#manager.openForPeer(open, from);
       // The old opener's turn ends here, and nothing more of it is sent; a hold looks at the new opener's switch.
       if (rebound) {
@@ -242,19 +301,21 @@ export class AgentPeers {
     this.#offs.push(t.handle("agent.turn", (raw, from) => {
       guard(from);
       const p = parse(TurnParams, raw, "agent.turn");
-      checkActFence(o.fence, p.fence, "agent.turn");
+      checkActFence(o.fence, p.fence, "agent.turn", from);
       this.#heard(from);
       const e = this.#own(p.id, from);
       this.#stateFrom(from, p.epoch, p.paused);
       if (this.#running.has(p.id)) throw new ContractError("conflict", "this agent is already running a turn");
       const abort = new AbortController();
-      const run: RunningTurn = { turn: p.turn, device: from, abort, closed: false, overflowed: false };
+      const key = parseEpoch(p.epoch)?.base;
+      const run: RunningTurn = { turn: p.turn, ...(key === undefined ? {} : { key }), device: from, abort, closed: false, overflowed: false };
+      const tag = key === undefined ? {} : { run: key };
       this.#running.set(p.id, run);
       const ctl: TurnControl = {
         origin: originOnPeer(p.origin),
         signal: abort.signal,
         onFold: () => () => {},
-        record: (event) => this.#report(p.id, run, "agent.event", { id: p.id, turn: p.turn, event }),
+        record: (event) => this.#report(p.id, run, "agent.event", { id: p.id, turn: p.turn, ...tag, event }),
       };
       const input: PeerPromptInput = { from: "peer-prompt", prompt: p.prompt };
       // A turn starts only once the one before it has wound down (an interrupted turn's cancel may still be running).
@@ -264,8 +325,13 @@ export class AgentPeers {
         .catch((err): TurnEnd => ({ reason: "failed", failure: "error", text: err instanceof Error ? err.message : String(err) }))
         .then((end) => {
           if (this.#running.get(p.id) === run) this.#running.delete(p.id);
+          if (this.#ending.get(p.id) === run) this.#ending.delete(p.id);
           // A turn its opener closed, or another device took over, ends here; nobody is left to tell.
-          if (!run.closed && e.peer.device === from) this.#notify(from, "agent.turnEnded", { id: p.id, turn: p.turn, end: run.endAs ?? end });
+          if (!run.closed && e.peer.device === from) {
+            const ended = run.endAs ?? end;
+            this.#lastEnd.set(p.id, { device: from, turn: p.turn, ...(key === undefined ? {} : { key }), end: ended });
+            this.#notify(from, "agent.turnEnded", { id: p.id, turn: p.turn, ...tag, end: ended });
+          }
         });
       this.#settled.set(p.id, settled);
       void settled.then(() => { if (this.#settled.get(p.id) === settled) this.#settled.delete(p.id); });
@@ -274,7 +340,7 @@ export class AgentPeers {
     this.#offs.push(t.handle("agent.interrupt", async (raw, from) => {
       guard(from);
       const p = parse(InterruptParams, raw, "agent.interrupt");
-      checkActFence(o.fence, p.fence, "agent.interrupt");
+      checkActFence(o.fence, p.fence, "agent.interrupt", from);
       this.#heard(from);
       this.#own(p.id, from);
       const run = this.#running.get(p.id);
@@ -285,28 +351,60 @@ export class AgentPeers {
     this.#offs.push(t.handle("agent.stop", async (raw, from) => {
       guard(from);
       const p = parse(IdParams, raw, "agent.stop");
-      checkActFence(o.fence, p.fence, "agent.stop");
+      checkActFence(o.fence, p.fence, "agent.stop", from);
       this.#heard(from);
       const e = this.#manager.peerHosted(p.id);
       // Stopping one that is already gone is done.
       if (!e) return { ok: true };
-      if (e.peer.device !== from) throw new ContractError("refused", "only the computer that opened this agent may stop it");
+      if (e.peer.device !== from) throw new ContractError("refused", "only the environment that opened this agent may stop it");
+      this.#lastEnd.delete(p.id);
       await e.driver.stop();
       return { ok: true };
     }));
     this.#offs.push(t.handle("agent.setModel", async (raw, from) => {
       guard(from);
       const p = parse(ModelParams, raw, "agent.setModel");
-      checkActFence(o.fence, p.fence, "agent.setModel");
+      checkActFence(o.fence, p.fence, "agent.setModel", from);
       this.#heard(from);
       this.#own(p.id, from);
       await this.#manager.setModel(p.id, p.model, p.effort);
       return { ok: true };
     }));
+    this.#offs.push(t.handle("agent.setLevel", async (raw, from) => {
+      guard(from);
+      const p = parse(LevelParams, raw, "agent.setLevel");
+      checkActFence(o.fence, p.fence, "agent.setLevel", from);
+      this.#heard(from);
+      this.#own(p.id, from);
+      return { ok: true, applies: await this.#manager.setLevel(p.id, p.level) };
+    }));
+    this.#offs.push(t.handle("agent.turnState", (raw, from) => {
+      guard(from);
+      const p = parse(TurnStateParams, raw, "agent.turnState");
+      checkActFence(o.fence, p.fence, "agent.turnState", from);
+      this.#heard(from);
+      // No agent here (this daemon restarted, or it was stopped): said as data, so the opener tells it from a computer
+      // that serves no such method.
+      const e = this.#manager.peerHosted(p.id);
+      if (!e) return { state: "unknown" };
+      if (e.peer.device !== from) throw new ContractError("refused", "only the environment that opened this agent may drive it; another one opens it again first");
+      const same = (turn: number, key: string | undefined) => turn === p.turn && (p.run === undefined || key === undefined || key === p.run);
+      const r = this.#running.get(p.id);
+      if (r && r.device === from && same(r.turn, r.key)) return { state: "running" };
+      // Interrupted and still winding down: its end comes once the driver's turn settles.
+      const w = this.#ending.get(p.id);
+      if (w && !w.closed && w.device === from && same(w.turn, w.key)) return { state: "running" };
+      // Its end still waits in the outbox: it goes, after the turn's lines, once the opener has said its state.
+      const queued = this.#outbox.get(from)?.items.some((m) => m.method === "agent.turnEnded" && m.params["id"] === p.id && same(m.params["turn"] as number, m.params["run"] as string | undefined));
+      if (queued) return { state: "running" };
+      const last = this.#lastEnd.get(p.id);
+      if (last && last.device === from && same(last.turn, last.key)) return { state: "ended", end: last.end };
+      return { state: "unknown" };
+    }));
     this.#offs.push(t.onNotify("agent.pause", (raw, from) => {
       if (!o.mayCall(from)) return;
       const p = PauseParams.safeParse(raw);
-      if (!p.success || !this.#fenceOk(p.data.fence, "agent.pause")) return;
+      if (!p.success || !this.#fenceOk(p.data.fence, "agent.pause", from)) return;
       this.#heard(from);
       this.#stateFrom(from, p.data.epoch, p.data.paused);
     }));
@@ -315,58 +413,76 @@ export class AgentPeers {
     this.#offs.push(t.handle("agent.state", (raw, from) => {
       guard(from);
       const p = parse(IdParamsLoose, raw, "agent.state");
-      checkActFence(o.fence, p.fence, "agent.state");
+      // The return leg of agents this computer placed there: taken in the exception's window only while it has one there.
+      checkActFence(o.fence, p.fence, "agent.state", from, [...this.#drivers.values()].some((d) => d.device === from));
       this.#heard(from);
       this.#bumpEpoch(from);
+      // That computer saw a drop this side may not have: a turn's end it sent then may be lost, so A asks after its turns.
+      for (const d of this.#drivers.values()) if (d.device === from) void d.resyncTurn();
+      // It hears this side again: what this side still owes it goes now rather than at the next wait's end.
+      this.#retryOwed(from, true);
       return { paused: this.#pausedFor(from), epoch: this.epochFor(from) };
     }));
     // ---- A: agents this computer placed elsewhere ----
     this.#offs.push(t.handle("agent.message", async (raw, from) => {
       guard(from);
       const p = parse(MessageParams, raw, "agent.message");
-      checkActFence(o.fence, p.fence, "agent.message");
+      // An agent this computer placed there, reporting back: taken in the exception's window only for that agent.
+      checkActFence(o.fence, p.fence, "agent.message", from, this.#driverFrom(p.id, from) !== undefined);
       this.#heard(from);
       const d = this.#driverFrom(p.id, from);
-      if (!d) throw new ContractError("refused", "no agent this computer placed on yours has that id");
+      if (!d) throw new ContractError("refused", "no agent this environment placed on yours has that id");
       await this.#manager.remoteMessage(p.id, p.text, p.to);
       return { ok: true };
     }));
     this.#offs.push(t.onNotify("agent.event", (raw, from) => {
       if (!o.mayCall(from)) return;
       const p = EventParams.safeParse(raw);
-      if (!p.success || !this.#fenceOk(p.data.fence, "agent.event")) return;
+      if (!p.success || !this.#fenceOk(p.data.fence, "agent.event", from, this.#driverFrom(p.data.id, from) !== undefined)) return;
       this.#heard(from);
-      this.#driverFrom(p.data.id, from)?.event(p.data.turn, p.data.event);
+      if (this.#ourRun(p.data.run)) this.#driverFrom(p.data.id, from)?.event(p.data.turn, p.data.event);
     }));
     this.#offs.push(t.onNotify("agent.transcript", (raw, from) => {
       if (!o.mayCall(from)) return;
       const p = TranscriptParams.safeParse(raw);
-      if (!p.success || !this.#fenceOk(p.data.fence, "agent.transcript")) return;
+      if (!p.success || !this.#fenceOk(p.data.fence, "agent.transcript", from, this.#driverFrom(p.data.id, from) !== undefined)) return;
       this.#heard(from);
-      this.#driverFrom(p.data.id, from)?.transcriptLine(p.data.turn, p.data.file, p.data.text);
+      if (this.#ourRun(p.data.run)) this.#driverFrom(p.data.id, from)?.transcriptLine(p.data.turn, p.data.file, p.data.text);
     }));
     this.#offs.push(t.onNotify("agent.turnEnded", (raw, from) => {
       if (!o.mayCall(from)) return;
       const p = TurnEndedParams.safeParse(raw);
-      if (!p.success || !this.#fenceOk(p.data.fence, "agent.turnEnded")) return;
+      if (!p.success || !this.#fenceOk(p.data.fence, "agent.turnEnded", from, this.#driverFrom(p.data.id, from) !== undefined)) return;
       this.#heard(from);
-      this.#driverFrom(p.data.id, from)?.ended(p.data.turn, p.data.end as TurnEnd);
+      if (this.#ourRun(p.data.run)) this.#driverFrom(p.data.id, from)?.ended(p.data.turn, p.data.end as TurnEnd);
     }));
     this.#offs.push(t.onNotify("agent.truncated", (raw, from) => {
       if (!o.mayCall(from)) return;
       const p = TruncatedParams.safeParse(raw);
-      if (!p.success || !this.#fenceOk(p.data.fence, "agent.truncated")) return;
+      if (!p.success || !this.#fenceOk(p.data.fence, "agent.truncated", from, this.#driverFrom(p.data.id, from) !== undefined)) return;
       this.#heard(from);
-      this.#driverFrom(p.data.id, from)?.truncatedThere(p.data.turn);
+      if (this.#ourRun(p.data.run)) this.#driverFrom(p.data.id, from)?.truncatedThere(p.data.turn);
+    }));
+    this.#offs.push(t.onNotify("agent.late", (raw, from) => {
+      if (!o.mayCall(from)) return;
+      const p = LateParams.safeParse(raw);
+      if (!p.success || !this.#fenceOk(p.data.fence, "agent.late", from, this.#driverFrom(p.data.id, from) !== undefined)) return;
+      this.#heard(from);
+      if (this.#driverFrom(p.data.id, from)) this.#manager.remoteLate(p.data.id);
     }));
     // ---- Both: the link to a device went down or came back ----
     this.#offs.push(t.watch((view) => {
       if (view.up) {
+        this.#unreachedAt.delete(view.peer);
+        this.#wakeUpWaiters(view.peer);
         this.#up(view.peer);
+        // A stop being tried when no drop was seen here first goes now too.
+        this.#retryStops(view.peer);
         return;
       }
       if (this.#down.has(view.peer)) return;
       this.#down.add(view.peer);
+      this.#downAt.set(view.peer, Date.now());
       this.#linkGen.set(view.peer, (this.#linkGen.get(view.peer) ?? 0) + 1);
       // B: the epoch in force now is the old link's; nothing carrying it counts after this, and its state is asked for
       // again at the next link-up.
@@ -383,7 +499,7 @@ export class AgentPeers {
         for (const [id, r] of [...this.#running]) {
           if (r.device !== device) continue;
           // Cancelled, not failed: a failed session takes no more turns, and this one should go on once both are back.
-          r.endAs = { reason: "cancelled", text: "The bot's computer was out of reach for too long, so this turn was stopped; message the agent to go on." };
+          r.endAs = { reason: "cancelled", text: "The bot's environment was out of reach for too long, so this turn was stopped; message the agent to go on." };
           this.#abortTurn(id);
         }
       }, this.linkGraceMs));
@@ -401,6 +517,8 @@ export class AgentPeers {
   /** The link to `device` is back: by the transport's word, or by an authenticated message from it that came first. */
   #up(device: string): void {
     if (!this.#down.delete(device)) return;
+    this.#downAt.delete(device);
+    this.#wakeUpWaiters(device);
     const timer = this.#downTimers.get(device);
     if (timer !== undefined) clearTimeout(timer);
     this.#downTimers.delete(device);
@@ -410,13 +528,16 @@ export class AgentPeers {
     // A: a turn it ended at the grace is interrupted there first, then its pause state goes again, which lets the
     // agents there go on.
     const drivers = [...this.#drivers.values()].filter((d) => d.device === device);
-    if (drivers.length > 0) {
-      // A new link epoch: what this side says from now on is told apart from anything the old link still delivers.
-      this.#bumpEpoch(device);
-      // A failed closing interrupt sends no state: that computer stays held (fail closed), and the next link-up, or
-      // the agent's next turn, tries it again.
-      void Promise.all(drivers.map((d) => d.linkUp())).then((ok) => {
+    // A new link epoch, with or without agents there now (an agent opened or opened again later, as a message to a stopped one does,
+    // says its state on this link): what this side says from now on is told apart from anything the old link still delivers.
+    this.#bumpEpoch(device);
+    if (drivers.length > 0 || this.#stopsFor(device)) {
+      // A failed closing interrupt or owed stop sends no state: that computer stays held (fail closed), and the next
+      // link-up, or the agent's next turn, tries it again. Each driver then asks after the turn it waits on.
+      void Promise.all([this.#sendStops(device), ...drivers.map((d) => d.linkUp())]).then((ok) => {
         if (ok.every(Boolean)) this.#notify(device, "agent.pause", { paused: this.#pausedFor(device) });
+        else this.#retryOwed(device);
+        for (const d of drivers) void d.resyncTurn();
       });
     }
     // B: it asks the computer that opened agents here for its state as it is now, in case that side saw no drop.
@@ -525,6 +646,8 @@ export class AgentPeers {
     this.#running.clear();
     for (const t of this.#downTimers.values()) clearTimeout(t);
     this.#downTimers.clear();
+    for (const set of this.#upWaiters.values()) for (const fn of set) fn();
+    this.#upWaiters.clear();
   }
 
   // ---- B ----
@@ -550,7 +673,7 @@ export class AgentPeers {
   sendTranscript(device: string, id: string, file: string, text: string): void {
     const run = this.#running.get(id);
     if (!run || run.device !== device) return;
-    this.#report(id, run, "agent.transcript", { id, turn: run.turn, file, text });
+    this.#report(id, run, "agent.transcript", { id, turn: run.turn, ...(run.key === undefined ? {} : { run: run.key }), file, text });
   }
 
   /** B → A: an agent's `SendMessage`, to its bot's computer, which checks where it may go. */
@@ -573,7 +696,7 @@ export class AgentPeers {
   #own(id: string, from: string): PeerHostedAgent {
     const e = this.#manager.peerHosted(id);
     if (!e) throw new ContractError("not_found", `no agent ${id} here; open it again`);
-    if (e.peer.device !== from) throw new ContractError("refused", "only the computer that opened this agent may drive it; another one opens it again first");
+    if (e.peer.device !== from) throw new ContractError("refused", "only the environment that opened this agent may drive it; another one opens it again first");
     return e;
   }
 
@@ -592,6 +715,7 @@ export class AgentPeers {
       }
     }
     this.#running.delete(id);
+    this.#ending.set(id, r);
     r.abort.abort();
   }
 
@@ -603,7 +727,7 @@ export class AgentPeers {
     const box = this.#box(run.device);
     if (box.bytes + size > (this.#o.outboxBytes ?? OUTBOX_BYTES)) {
       run.overflowed = true;
-      this.#notify(run.device, "agent.truncated", { id, turn: run.turn });
+      this.#notify(run.device, "agent.truncated", { id, turn: run.turn, ...(run.key === undefined ? {} : { run: run.key }) });
       if (this.#running.get(id) === run) run.abort.abort();
       return;
     }
@@ -616,20 +740,276 @@ export class AgentPeers {
   driver(entry: RemoteAgentEntry): RemoteAgentDriver {
     let d = this.#drivers.get(entry.id);
     if (!d) {
-      d = new RemoteAgentDriver(this, entry);
+      // A driver for an id whose agent was stopped (a message starts it again): a stop still being tried for the old one never
+      // lands on the new, and its turns count on from the old one's.
+      this.#stops.delete(entry.id);
+      this.#stopping.delete(entry.id);
+      this.#stopFail.delete(entry.id);
+      d = new RemoteAgentDriver(this, entry, this.#lastTurn.get(entry.id) ?? 0);
       this.#drivers.set(entry.id, d);
     }
     return d;
+  }
+
+  /** A: an agent was opened again there: a stop given up for it earlier is moot (kept until then, so a refused open leaves it retryable). */
+  opened(id: string): void {
+    this.#stopGivenUp.delete(id);
+  }
+
+  /** A: the number of each agent's latest turn, kept across its drivers (this daemon's run). */
+  readonly #lastTurn = new Map<string, number>();
+  noteTurn(id: string, turn: number): void {
+    this.#lastTurn.set(id, turn);
   }
 
   forget(id: string): void {
     this.#drivers.delete(id);
   }
 
+  /** A turn notice of this daemon's (or of a peer that names none). */
+  #ourRun(run: string | undefined): boolean {
+    return run === undefined || run === this.#epochBase;
+  }
+
+  /** This daemon's base, which B echoes on a turn's notices. */
+  get run(): string {
+    return this.#epochBase;
+  }
+
+  isDown(device: string): boolean {
+    return this.#down.has(device);
+  }
+
+  get resyncBaseMs(): number {
+    return this.#o.resyncBaseMs ?? 1_000;
+  }
+
+  /** A computer's device whether or not it is online now. */
+  knownDevice(computer: string): string | undefined {
+    return this.#o.computer(computer)?.device;
+  }
+
+  /** A: stops an agent on another computer: tried until that computer takes it, through the offline window
+   *  (`offlineWindowMs`: tried again when its link comes up, and on a backoff); true when it did. One it doesn't take
+   *  within the window is given up, kept nowhere: the agent may still be running there (`stopSettled` says so). */
+  stopAgent(id: string, device: string, computer: string): Promise<boolean> {
+    const going = this.#stopping.get(id);
+    if (going) return going;
+    this.#stopGivenUp.delete(id);
+    const run = this.#tryStop(id, device, computer).finally(() => {
+      if (this.#stopping.get(id) === run) this.#stopping.delete(id);
+    });
+    this.#stopping.set(id, run);
+    return run;
+  }
+
+  async #tryStop(id: string, device: string, computer: string): Promise<boolean> {
+    const s = { device, computer };
+    this.#stops.set(id, s);
+    const deadline = Date.now() + this.offlineWindowMs;
+    let delay = this.resyncBaseMs;
+    for (;;) {
+      // A send already under way to that computer began before this stop was asked: this one goes in the next.
+      await this.#sendingStops.get(device)?.catch(() => false);
+      const ok = await this.#sendStops(device);
+      if (this.#stops.get(id) !== s) {
+        if (ok) this.sendState(device);
+        return true;
+      }
+      if (this.#closed || Date.now() >= deadline) break;
+      // The link coming up ends the wait early (and sends it, `#retryStops`).
+      await this.#untilUp(device, Math.min(delay, deadline - Date.now()));
+      delay = Math.min(delay * 2, RESYNC_MAX_MS);
+    }
+    // Not taken within the window: given up, nothing kept. That computer's hold on this side's agents lifts with the
+    // next state this side sends it.
+    const why = this.#down.has(device) || this.#stopFail.get(id) !== "unconfirmed" ? "unreachable" : "unconfirmed";
+    if (this.#stops.get(id) === s) this.#stops.delete(id);
+    this.#stopFail.delete(id);
+    this.#stopGivenUp.set(id, { device, computer, why });
+    this.#o.log?.(`agents: the stop of ${id} on ${computer} was given up: ${computer} ${why === "unreachable" ? "is off" : "didn't confirm it"} (it may still be running there)`);
+    if (!this.#down.has(device) && !this.#owes(device)) this.sendState(device);
+    return false;
+  }
+
+  /** A: how the stop of `id` ended, once it has: undefined when that computer took it (or none was asked), else where it
+   *  went and why it was given up. `again`: a stop given up earlier is tried once more, through a new window. */
+  async stopSettled(id: string, o: { again?: boolean } = {}): Promise<{ computer: string; why: "unreachable" | "unconfirmed" } | undefined> {
+    const failed = this.#stopGivenUp.get(id);
+    if (o.again === true && failed !== undefined && !this.#stopping.has(id)) await this.stopAgent(id, failed.device, failed.computer);
+    else await this.#stopping.get(id);
+    const now = this.#stopGivenUp.get(id);
+    return now === undefined ? undefined : { computer: now.computer, why: now.why };
+  }
+
+  /** A: whether `device` can be reached, waiting for its link through what is left of its offline window: false once its
+   *  link has been down that long, at once. A device the person removed (the transport refuses it as not paired here,
+   *  or revoked by the other side) is refused at once, "Not delivered: <computer> was removed from your computers". */
+  async reachable(device: string, computer: string = device): Promise<boolean> {
+    if (this.#down.has(device)) {
+      const deadline = (this.#downAt.get(device) ?? Date.now()) + this.offlineWindowMs;
+      if (Date.now() < deadline) await this.#untilUp(device, deadline - Date.now());
+      return !this.#down.has(device);
+    }
+    if (this.#o.transport.links().some((l) => l.peer === device && l.up)) return true;
+    // No link up and no drop seen this run (it was off when MOSS started, or isn't dialled yet): a dial says. One that
+    // fails starts the same window, from the first failed dial, and is tried again until it ends.
+    let delay = this.resyncBaseMs;
+    for (;;) {
+      const since = this.#unreachedAt.get(device);
+      if (since !== undefined && Date.now() >= since + this.offlineWindowMs) {
+        // Off past the window: off now. A dial goes on in the background only, so its link coming up is heard.
+        this.#dialLater(device);
+        return false;
+      }
+      try {
+        await this.#o.transport.connect(device);
+        this.#unreachedAt.delete(device);
+        return true;
+      } catch (err) {
+        // Removed: this side no longer has it paired, or the other side revoked this one (`detail.revoked`). A computer that
+        // doesn't know this device yet (`detail.unpaired`, as one that just restarted can say) is tried through the window.
+        if (isContractError(err, "refused") && err.detail?.revoked === true) {
+          throw new ContractError("refused", `Not delivered: ${computer} was removed from your environments`, { computer, notDelivered: true, removed: true, why: `${computer} was removed from your environments` });
+        }
+        // Not reached: the window decides.
+      }
+      if (this.#closed) return false;
+      if (!this.#unreachedAt.has(device)) this.#unreachedAt.set(device, Date.now());
+      const left = this.#unreachedAt.get(device)! + this.offlineWindowMs - Date.now();
+      if (left <= 0) return false;
+      await this.#untilUp(device, Math.min(left, delay));
+      delay = Math.min(delay * 2, RESYNC_MAX_MS);
+    }
+  }
+
+  #dialLater(device: string): void {
+    if (this.#dialing.has(device) || this.#closed) return;
+    this.#dialing.add(device);
+    void this.#o.transport.connect(device).then(() => void this.#unreachedAt.delete(device), () => {}).finally(() => this.#dialing.delete(device));
+  }
+
+  #wakeUpWaiters(device: string): void {
+    const waiters = this.#upWaiters.get(device);
+    this.#upWaiters.delete(device);
+    for (const fn of waiters ?? []) fn();
+  }
+
+  get offlineWindowMs(): number {
+    return this.#o.offlineWindowMs ?? OUTBOX_OFFLINE_WINDOW_MS;
+  }
+
+  /** Waits until `device`'s link comes up, or `ms` passed (or this side closed). */
+  #untilUp(device: string, ms: number): Promise<void> {
+    if (this.#closed) return Promise.resolve();
+    return new Promise<void>((resolve) => {
+      let set = this.#upWaiters.get(device);
+      if (set === undefined) this.#upWaiters.set(device, (set = new Set()));
+      const done = () => {
+        clearTimeout(t);
+        set!.delete(done);
+        resolve();
+      };
+      const t = setTimeout(done, Math.max(0, ms));
+      set.add(done);
+    });
+  }
+
+  /** A: waits for `device`'s link up to `ms` (an interrupt tried through its window). */
+  untilUp(device: string, ms: number): Promise<void> {
+    return this.#untilUp(device, ms);
+  }
+
+  /** B → A: an agent run here for `device` answered on its own after its last turn; in order with its other notices. */
+  sendLate(device: string, id: string): void {
+    this.#notify(device, "agent.late", { id });
+  }
+
+  #owes(device: string): boolean {
+    return this.#stopsFor(device) || [...this.#drivers.values()].some((d) => d.device === device && d.interruptOutstanding);
+  }
+
+  /** Tries what is owed to `device` again, 1 s doubling to 30 s, while its link is up and until it is taken, then this
+   *  side's state goes (which lets that computer's agents go on): a failure that isn't the link's (a timeout, a lease
+   *  briefly behind after a wake) never holds that computer's agents until the next drop. `now`: that computer was just
+   *  heard from (it asked for this side's state), so the wait ends early. */
+  #retryOwed(device: string, now = false): void {
+    if (this.#owedLoops.has(device)) {
+      if (now) this.#owedKick.get(device)?.();
+      return;
+    }
+    if (this.#closed || this.#down.has(device) || !this.#owes(device)) return;
+    this.#owedLoops.add(device);
+    void (async () => {
+      let delay = now ? 0 : this.resyncBaseMs;
+      try {
+        while (!this.#closed && !this.#down.has(device) && this.#owes(device)) {
+          await new Promise<void>((resolve) => {
+            const t = setTimeout(resolve, delay);
+            this.#owedKick.set(device, () => { clearTimeout(t); resolve(); });
+          });
+          this.#owedKick.delete(device);
+          if (this.#closed || this.#down.has(device)) return;
+          const drivers = [...this.#drivers.values()].filter((d) => d.device === device);
+          const ok = await Promise.all([this.#sendStops(device), ...drivers.map((d) => d.settleOwed())]);
+          if (ok.every(Boolean)) {
+            this.#notify(device, "agent.pause", { paused: this.#pausedFor(device) });
+            return;
+          }
+          delay = Math.min(Math.max(delay, this.resyncBaseMs) * 2, RESYNC_MAX_MS);
+        }
+      } finally {
+        this.#owedLoops.delete(device);
+        this.#owedKick.delete(device);
+      }
+    })();
+  }
+
+  #stopsFor(device: string): boolean {
+    for (const s of this.#stops.values()) if (s.device === device) return true;
+    return false;
+  }
+
+  /** Sends every stop owed to `device`, one at a time; true when none is left owed. A computer that no longer has the
+   *  agent (it restarted) or where another device took it over has nothing left to stop for this one. */
+  #sendStops(device: string): Promise<boolean> {
+    const going = this.#sendingStops.get(device);
+    if (going) return going;
+    const run = (async () => {
+      let ok = true;
+      for (const [id, s] of [...this.#stops]) {
+        if (s.device !== device || this.#closed) continue;
+        try {
+          await this.request(device, "agent.stop", { id }, undefined, STATE_TIMEOUT_MS);
+        } catch (err) {
+          if (!isContractError(err, "refused")) {
+            ok = false;
+            this.#stopFail.set(id, isContractError(err, "offline") || isContractError(err, "computer_offline") || isContractError(err, "closed") ? "unreachable" : "unconfirmed");
+            this.#o.log?.(`agents: the stop of ${id} on ${s.computer} isn't taken yet: ${err instanceof Error ? err.message : String(err)}`);
+            continue;
+          }
+        }
+        if (this.#stops.get(id) === s) {
+          this.#stops.delete(id);
+          this.#stopFail.delete(id);
+        }
+      }
+      return ok;
+    })().finally(() => this.#sendingStops.delete(device));
+    this.#sendingStops.set(device, run);
+    return run;
+  }
+
+  /** Owed stops to a device whose link is up, outside the link-up steps (a daemon that started with them owed). */
+  #retryStops(device: string): void {
+    if (!this.#stopsFor(device) || this.#down.has(device)) return;
+    void this.#sendStops(device).then((ok) => { if (ok) this.sendState(device); else this.#retryOwed(device); });
+  }
+
   /** The device a computer is on, or offline. */
   deviceOf(computer: string): string {
     const c = this.#o.computer(computer);
-    if (!c) throw new ContractError("not_found", `no computer ${computer}`);
+    if (!c) throw new ContractError("not_found", `no environment ${computer}`);
     if (!c.online) throw new ContractError("computer_offline", `${computer} is offline`, { computer });
     return c.device;
   }
@@ -642,7 +1022,7 @@ export class AgentPeers {
   /** The state this computer tells a device: paused while its switch is, and while a turn it closed there hasn't
    *  been interrupted yet (fail closed). */
   #pausedFor(device: string): boolean {
-    return this.#paused() || [...this.#drivers.values()].some((d) => d.device === device && d.interruptOutstanding);
+    return this.#paused() || this.#stopsFor(device) || [...this.#drivers.values()].some((d) => d.device === device && d.interruptOutstanding);
   }
 
   pauseGate(): AgentPauseGate | undefined {
@@ -721,9 +1101,11 @@ export class AgentPeers {
     })();
   }
 
-  #fenceOk(token: FencingToken | undefined, what: string): boolean {
+  /** `returnLeg`: the notice is for an agent this computer placed on `from` (by its id), so the holder takes it in the
+   *  exception's window too (tree/fencing.ts). */
+  #fenceOk(token: FencingToken | undefined, what: string, from: string, returnLeg = false): boolean {
     try {
-      checkActFence(this.#o.fence, token, what);
+      checkActFence(this.#o.fence, token, what, from, returnLeg);
       return true;
     } catch (err) {
       this.#o.log?.(`agents: dropped ${what}: ${err instanceof Error ? err.message : String(err)}`);
@@ -747,6 +1129,8 @@ interface ActiveTurn {
   /** Bytes of transcript streamed this turn. */
   streamed: number;
   truncated: boolean;
+  /** The other computer took the turn (`agent.turn` answered): only then is it asked after (`resyncTurn`). */
+  sent: boolean;
 }
 
 export class RemoteAgentDriver implements SessionDriver {
@@ -759,9 +1143,10 @@ export class RemoteAgentDriver implements SessionDriver {
   #stopped = false;
   device: string;
 
-  constructor(peers: AgentPeers, entry: RemoteAgentEntry) {
+  constructor(peers: AgentPeers, entry: RemoteAgentEntry, turnsSoFar = 0) {
     this.#peers = peers;
     this.#e = entry;
+    this.#turn = turnsSoFar;
     this.device = entry.device;
   }
 
@@ -774,14 +1159,16 @@ export class RemoteAgentDriver implements SessionDriver {
     this.#peers.sendState(this.device);
     const reply = await this.#peers.request<{ pluginId?: unknown }>(this.device, "agent.open", {
       id: e.id, backend: e.backend, root: e.root,
+      ...(e.daemon.projectMember ? { projectMember: true } : {}),
       ...(e.bot === undefined ? {} : { bot: e.bot }), ...(e.parent === undefined ? {} : { parent: e.parent }),
-      ...(e.level === undefined ? {} : { level: e.level }),
+      ...(e.level === undefined ? {} : { level: e.level }), ...(e.daemon.chosen === undefined ? {} : { chosen: e.daemon.chosen }),
       ...(e.model === undefined ? {} : { model: e.model }), ...(e.effort === undefined ? {} : { effort: e.effort }),
       ...(e.daemon.agentSessionId === undefined ? {} : { reattach: e.daemon.agentSessionId }),
-      ...(e.daemon.pluginId === undefined ? {} : { pluginId: e.daemon.pluginId }),
+      ...(e.daemon.pluginId === undefined ? {} : { pluginId: e.daemon.pluginId }), ...(e.daemon.visual === true ? { visual: true } : {}),
     });
     if (typeof reply?.pluginId === "string") e.pinned(reply.pluginId);
     this.#opened = true;
+    this.#peers.opened(e.id);
   }
 
   async turn(input: TurnInput, ctl: TurnControl): Promise<TurnEnd> {
@@ -795,14 +1182,18 @@ export class RemoteAgentDriver implements SessionDriver {
       return { reason: "failed", failure: "error", text: err instanceof Error ? err.message : String(err) };
     }
     const turn = ++this.#turn;
+    this.#peers.noteTurn(this.#e.id, turn);
+    let act!: ActiveTurn;
     const done = new Promise<TurnEnd>((resolve) => {
-      this.#active = { turn, ctl, resolve, streamed: 0, truncated: false };
+      act = { turn, ctl, resolve, streamed: 0, truncated: false, sent: false };
+      this.#active = act;
     });
     const send = async () => {
       // A turn closed at the grace is interrupted there before anything else goes.
       if (!(await this.#closeEndedTurn())) throw new ContractError("offline", `${this.#e.computer} didn't take the interrupt of the turn that ended while it was away`);
       if (!this.#opened) await this.open();
       await this.#peers.request(this.device, "agent.turn", { id: this.#e.id, turn, prompt, origin: ctl.origin });
+      act.sent = true;
     };
     try {
       try {
@@ -824,7 +1215,7 @@ export class RemoteAgentDriver implements SessionDriver {
       this.#finish(turn, failedTurn(this.#e.computer, err));
       return done;
     }
-    const onAbort = () => void this.#peers.request(this.device, "agent.interrupt", { id: this.#e.id }).catch(() => {});
+    const onAbort = () => void this.#sendInterrupt(turn);
     ctl.signal.addEventListener("abort", onAbort, { once: true });
     try {
       return await done;
@@ -911,13 +1302,22 @@ export class RemoteAgentDriver implements SessionDriver {
     return this.#closeEndedTurn();
   }
 
-  /** A turn this side ended at the grace still has to be interrupted there. */
-  get interruptOutstanding(): boolean {
-    return this.#endedAtGrace !== undefined;
+  /** What this driver still owes its computer (the closing interrupt of a turn it ended), tried again; true when nothing is. */
+  settleOwed(): Promise<boolean> {
+    return this.#closeEndedTurn();
   }
 
-  /** Interrupts, closed, the turn this side ended at the grace; it stays owed until the other computer took it. */
+  /** A turn this side ended at the grace still has to be interrupted there, or an interrupt is being tried. */
+  get interruptOutstanding(): boolean {
+    return this.#endedAtGrace !== undefined || this.#interrupting !== undefined;
+  }
+
+  /** Interrupts, closed, the turn this side ended at the grace (or lost with the link): the link's own step before anything
+   *  more goes to that computer, never a sender's interrupt; it stays owed until the other computer took it. */
   async #closeEndedTurn(): Promise<boolean> {
+    // An interrupt being tried goes first (it is given up at its window's end, `#sendInterrupt`).
+    const interrupting = this.#interrupting;
+    if (interrupting !== undefined && (await this.#interruptOnce(interrupting)) !== true) return false;
     const turn = this.#endedAtGrace;
     if (turn === undefined) return true;
     try {
@@ -941,16 +1341,110 @@ export class RemoteAgentDriver implements SessionDriver {
     if (!a || a.turn !== turn) return;
     this.#active = undefined;
     this.#clearGrace();
+    // An interrupt still being tried for it is moot once it ended.
+    if (this.#interrupting === turn) this.#interrupting = undefined;
     a.resolve(end);
   }
 
   async interrupt(): Promise<void> {
-    if (!this.#active) return;
-    await this.#peers.request(this.device, "agent.interrupt", { id: this.#e.id }).catch(() => {});
+    const a = this.#active;
+    if (!a) return;
+    await this.#sendInterrupt(a.turn);
+  }
+
+  /** The turn whose interrupt is being tried now, through the offline window: while it is, that computer holds this
+   *  side's agents (as for a closing interrupt), and the link coming up sends it before this side's state. */
+  #interrupting: number | undefined;
+
+  /** An interrupt of the turn this side waits on: tried until that computer takes it, through the offline window (again
+   *  when its link comes up, and on a backoff), while the turn is still the one this side waits on. One it doesn't take
+   *  within the window is given up, kept nowhere: the agent may still be running there. */
+  async #sendInterrupt(turn: number): Promise<void> {
+    if (this.#interrupting === turn) return;
+    this.#interrupting = turn;
+    const deadline = Date.now() + this.#peers.offlineWindowMs;
+    let delay = this.#peers.resyncBaseMs;
+    let last: unknown;
+    for (;;) {
+      if (this.#interrupting !== turn) return;
+      const r = await this.#interruptOnce(turn);
+      if (r === true) {
+        // Taken after a failed try: that computer may have been told to hold meanwhile; this side's state lifts it.
+        if (last !== undefined && !this.#peers.isDown(this.device)) this.#peers.sendState(this.device);
+        return;
+      }
+      last = r.failed;
+      if (this.#active?.turn !== turn || this.#stopped || Date.now() >= deadline) break;
+      await this.#peers.untilUp(this.device, Math.min(delay, deadline - Date.now()));
+      delay = Math.min(delay * 2, RESYNC_MAX_MS);
+    }
+    if (this.#interrupting !== turn) return;
+    this.#interrupting = undefined;
+    if (this.#active?.turn === turn) this.#peers.log(`agents: the interrupt of ${this.#e.id} didn't reach ${this.#e.computer} (${last instanceof Error ? last.message : String(last)}); it may still be running there`);
+    // Nothing more is tried for it: that computer's hold lifts with this side's state.
+    if (!this.#peers.isDown(this.device)) this.#peers.sendState(this.device);
+  }
+
+  /** One try of an interrupt: true when nothing more is to be done for it. */
+  async #interruptOnce(turn: number): Promise<true | { failed: unknown }> {
+    try {
+      await this.#peers.request(this.device, "agent.interrupt", { id: this.#e.id, turn }, undefined, STATE_TIMEOUT_MS);
+    } catch (err) {
+      // That computer no longer has the agent: the turn there is gone with it.
+      if (isContractError(err, "not_found")) this.#finish(turn, { reason: "cancelled", text: cutOffText(this.#e.computer) });
+      // Another device took the agent there: its open ended this turn, and that device's fence decides.
+      else if (!isContractError(err, "refused")) return { failed: err };
+    }
+    if (this.#interrupting === turn) this.#interrupting = undefined;
+    return true;
+  }
+
+  /** Asks the other computer where the turn this side waits on stands, after the link came back (a restart there, or
+   *  an end lost with the link): ended there, its end is taken; unknown there, it ends cut off (never resumed by
+   *  itself); running, its end will come. Asked again, 1 s doubling to 30 s, while the link is up and the answer fails;
+   *  a drop leaves it to the next link-up. */
+  #resyncing = false;
+  async resyncTurn(): Promise<void> {
+    const a = this.#active;
+    if (!a || !a.sent || this.#resyncing) return;
+    this.#resyncing = true;
+    let delay = this.#peers.resyncBaseMs;
+    try {
+      while (this.#active === a && !this.#stopped && !this.#peers.isDown(this.device)) {
+        try {
+          const raw = await this.#peers.request<unknown>(this.device, "agent.turnState", { id: this.#e.id, turn: a.turn, run: this.#peers.run }, undefined, STATE_TIMEOUT_MS);
+          const r = TurnStateReply.safeParse(raw);
+          if (r.success) {
+            if (r.data.state === "ended") this.#finish(a.turn, r.data.end as TurnEnd);
+            else if (r.data.state === "unknown") this.#finish(a.turn, { reason: "cancelled", text: cutOffText(this.#e.computer) });
+            return;
+          }
+        } catch (err) {
+          if (isContractError(err, "refused")) {
+            // Another device opened the agent there since: this side's turn ended there with that open.
+            this.#finish(a.turn, { reason: "cancelled", text: `cut off: another environment took this agent over on ${this.#e.computer}` });
+            return;
+          }
+          // A drop leaves it to the next link-up, and a computer that serves no such method is not asked again and again;
+          // anything else (an answer that never came, a lease briefly behind after a wake) is asked again.
+          if (isContractError(err, "offline") || isContractError(err, "computer_offline") || isContractError(err, "closed") || isContractError(err, "not_found")) return;
+        }
+        await new Promise((resolve) => setTimeout(resolve, delay));
+        delay = Math.min(delay * 2, RESYNC_MAX_MS);
+      }
+    } finally {
+      this.#resyncing = false;
+    }
   }
 
   async setModel(model: string, effort?: string): Promise<void> {
     await this.#peers.request(this.device, "agent.setModel", { id: this.#e.id, model, ...(effort === undefined ? {} : { effort }) });
+  }
+
+  /** The approval level the person chose: judged where the agent runs, which says when it applies. */
+  async setLevel(level: Level): Promise<"now" | "at-turn-end"> {
+    const reply = await this.#peers.request<{ applies?: unknown }>(this.device, "agent.setLevel", { id: this.#e.id, level });
+    return reply?.applies === "at-turn-end" ? "at-turn-end" : "now";
   }
 
   async stop(): Promise<void> {
@@ -958,10 +1452,14 @@ export class RemoteAgentDriver implements SessionDriver {
     this.#stopped = true;
     const a = this.#active;
     if (a) this.#finish(a.turn, { reason: "stopped" });
-    await this.#peers.request(this.device, "agent.stop", { id: this.#e.id }).catch((err) => {
-      this.#peers.log(`agents: ${this.#e.id} on ${this.#e.computer} wasn't told to stop: ${err instanceof Error ? err.message : String(err)}`);
-    });
+    this.#interrupting = undefined;
+    this.#endedAtGrace = undefined;
     this.#peers.forget(this.#e.id);
+    // Tried until that computer takes it, through the offline window (`AgentPeers.stopAgent`): its held turn never goes on
+    // meanwhile. Given up past it, never kept.
+    const device = this.device || this.#peers.knownDevice(this.#e.computer);
+    if (device === undefined) this.#peers.log(`agents: ${this.#e.id} on ${this.#e.computer} wasn't told to stop: no such environment`);
+    else await this.#peers.stopAgent(this.#e.id, device, this.#e.computer);
     this.#e.gone();
   }
 
@@ -1021,7 +1519,7 @@ function writeAtomic(path: string, text: string): void {
     const buf = Buffer.from(text, "utf8");
     let off = 0;
     while (off < buf.length) off += writeSync(fd, buf, off, buf.length - off);
-    fsyncSync(fd);
+    blocking("remote record flush", () => fsyncSync(fd));
   } finally {
     closeSync(fd);
   }
@@ -1029,10 +1527,27 @@ function writeAtomic(path: string, text: string): void {
   if (process.platform !== "win32") {
     const dir = openSync(join(path, ".."), constants.O_RDONLY);
     try {
-      fsyncSync(dir);
+      blocking("remote record folder flush", () => fsyncSync(dir));
     } finally {
       closeSync(dir);
     }
+  }
+}
+
+/** Where an earlier build kept the stops it owed to computers that couldn't be reached (the fenced run folder). */
+export function pendingStopsFile(home: string): string {
+  return join(home, "run", "agents", "pending-stops");
+}
+
+/** An earlier build's owed stops are dropped at the start: a stop never waits for a computer that is off. */
+function dropPendingStops(home: string, log?: (line: string) => void): void {
+  const path = pendingStopsFile(home);
+  if (!existsSync(path)) return;
+  try {
+    rmSync(path, { force: true });
+    log?.("agents: stops an earlier MOSS kept for environments that were off were dropped (a stop is not kept for later)");
+  } catch (err) {
+    log?.(`agents: the earlier owed stops weren't removed: ${err instanceof Error ? err.message : String(err)}`);
   }
 }
 

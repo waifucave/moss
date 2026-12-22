@@ -124,6 +124,64 @@ describe("sandboxSettingsOf", () => {
     }
   });
 
+  describe("the agent runtime's own profile folder under a listed temp root", () => {
+    const TEMP = "/private/tmp";
+    const PROF = `${TEMP}/sandbox-profiles-aB3dE9`;
+    const fenceFor = (home: string) => new MossFence({ os: "macos", home, mossHome: `${home}/.moss`, temp: TEMP, canonical: (p) => p });
+    const none = () => false;
+    // The MOSS home under the temp root (a CI runner's layout), so the temp root is written out entry by entry.
+    const HOME_IN_TEMP = `${TEMP}/run-1/user`;
+    const tempDisk: Record<string, string[]> = {
+      [TEMP]: ["run-1", "other-new-folder", "sandbox-profiles-aB3dE9", "moss-peer-x", "sandbox-profiles-nope"],
+      [HOME_IN_TEMP]: [".moss", "project", "sandbox-profiles-zZ9yY8"],
+      [`${HOME_IN_TEMP}/project`]: ["sandbox-profiles-qQ1wW2"],
+      [`${TEMP}/other-new-folder`]: ["sandbox-profiles-kK4jJ5"],
+    };
+    const draw = (extra: Record<string, string[]> = {}) => sandboxSettingsOf(fenceFor(HOME_IN_TEMP).policy(BOT), `${HOME_IN_TEMP}/.moss`, { list: (d) => ({ ...tempDisk, ...extra })[d] ?? [], plain, file: none }).filesystem!;
+
+    test("a `sandbox-profiles-…` folder directly under a listed temp root is no write root: no allowWrite, pin or deny for it", () => {
+      const fs = draw();
+      expect(fs.allowWrite).not.toContain(PROF);
+      expect(fs.denyWrite!.some((d) => d.startsWith(PROF))).toBe(false);
+      expect(fs.denyRead!.some((d) => d.startsWith(PROF))).toBe(false);
+    });
+
+    test("a draw that differs only by such a folder is the same draw", () => {
+      const without = draw({ [TEMP]: tempDisk[TEMP]!.filter((n) => n !== "sandbox-profiles-aB3dE9") });
+      expect(draw()).toEqual(without);
+      const another = draw({ [TEMP]: [...tempDisk[TEMP]!, "sandbox-profiles-Zx81Qp"] });
+      expect(another).toEqual(without);
+    });
+
+    test("every other entry is written out as before, with its pin: another new folder, a lookalike name, MOSS's own temp folders", () => {
+      const fs = draw();
+      for (const n of ["other-new-folder", "moss-peer-x", "sandbox-profiles-nope"]) {
+        const e = `${TEMP}/${n}`;
+        expect(fs.allowWrite).toContain(e);
+        expect([e, fs.denyWrite!.includes(`${e}/${KEPT_FOLDER_PIN}`)]).toEqual([e, true]);
+      }
+      expect(fs.allowWrite).toContain(`${HOME_IN_TEMP}/project`);
+    });
+
+    test("a `sandbox-profiles-…` folder under the home, or deeper in the temp root, is written out as before", () => {
+      const fs = draw();
+      expect(fs.allowWrite).toContain(`${HOME_IN_TEMP}/sandbox-profiles-zZ9yY8`);
+      // Deeper in the temp root: under a root that is kept whole, so it is written (and pinned) with that root as before.
+      expect(writable(fs, `${TEMP}/other-new-folder/sandbox-profiles-kK4jJ5/x`)).toBe(true);
+    });
+
+    test("a file of that name is not the runtime's folder: written out as before", () => {
+      const fs = sandboxSettingsOf(fenceFor(HOME_IN_TEMP).policy(BOT), `${HOME_IN_TEMP}/.moss`, { list: (d) => tempDisk[d] ?? [], plain, file: (p) => p === PROF }).filesystem!;
+      expect(fs.allowWrite).toContain(PROF);
+    });
+
+    test("a temp root that is not written out entry by entry is kept whole, as before (a home outside it)", () => {
+      const fs = sandboxSettingsOf(fenceFor("/Users/me").policy(BOT), "/Users/me/.moss", { list: (d) => (d === "/Users/me" ? [".moss", "project"] : tempDisk[d] ?? []), plain, file: none }).filesystem!;
+      expect(fs.allowWrite).toContain(TEMP);
+      expect(writable(fs, PROF + "/x")).toBe(true);
+    });
+  });
+
   test("sandboxEnvOf: git's template is MOSS's empty one, so `git init` copies no hooks", () => {
     const root = realpathSync(mkdtempSync(join(tmpdir(), "lane-c-ss-env-")));
     const env = sandboxEnvOf(join(root, ".moss"));

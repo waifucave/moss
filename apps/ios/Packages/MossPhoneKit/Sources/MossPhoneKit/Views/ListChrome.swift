@@ -2,26 +2,26 @@ import SwiftUI
 
 /// A light round button, as in the owner's reference: glass, 40 pt, with a 44 pt touch area.
 struct RoundButton: View {
-    let symbol: String
+    let icon: MossIcon
     let label: String
     var badge: Int = 0
     let action: () -> Void
     var body: some View {
         Button(action: action) {
-            Image(systemName: symbol)
-                .font(.system(size: 17, weight: .medium))
+            MossGlyph(icon, size: 22)
+                .dynamicTypeSize(...DynamicTypeSize.large)
                 .foregroundStyle(.primary)
-                .frame(width: 40, height: 40)
+                .frame(width: 44, height: 44)
                 .glassEffect(.regular.interactive(), in: .circle)
                 .overlay(alignment: .topTrailing) {
                     if badge > 0 {
-                        // The count as a picture, the numbered circle symbol in white on the readable orange: a text's
-                        // frame always took in the canvas round the circle's edge (the contrast audit read the white
-                        // corners as its ground). The button's label says the count; past 50 it shows a plus.
-                        Image(systemName: badge <= 50 ? "\(badge).circle.fill" : "plus.circle.fill")
-                            .symbolRenderingMode(.palette)
-                            .foregroundStyle(.white, Theme.waitingFill)
-                            .font(.system(size: 18, weight: .bold))
+                        // One picture, including the count, so its label is announced only once by the button.
+                        Canvas { context, size in
+                            context.fill(Path(ellipseIn: CGRect(origin: .zero, size: size)), with: .color(Theme.waitingFill))
+                            let number = Text(badge > 50 ? "+" : String(badge))
+                                .font(.system(size: badge > 9 ? 10 : 12, weight: .bold, design: .rounded)).foregroundColor(.white)
+                            context.draw(number, at: CGPoint(x: size.width / 2, y: size.height / 2))
+                        }
                             .frame(width: 18, height: 18)
                             .offset(x: 6, y: -4)
                             .accessibilityHidden(true)
@@ -35,29 +35,26 @@ struct RoundButton: View {
     }
 }
 
-/// The top row of both apps: the person's avatar (Settings) at the left; the bell (only while something waits), search and plus at the right.
-struct TopBar: View {
-    let waiting: Int
-    let plusLabel: String
-    let onSettings: () -> Void
-    let onBell: () -> Void
-    let onSearch: () -> Void
-    let onPlus: () -> Void
-    var body: some View {
-        HStack(spacing: 6) {
-            Button(action: onSettings) {
-                Text("Y").font(.system(size: 18, weight: .semibold)).foregroundStyle(Color(uiColor: .systemBackground))
-                    .frame(width: 40, height: 40).background(Color.primary, in: Circle())
-                    .frame(minWidth: 44, minHeight: 44).contentShape(Rectangle())
-            }
-            .buttonStyle(.plain).accessibilityLabel("Settings")
-            Spacer(minLength: 8)
-            if waiting > 0 { RoundButton(symbol: "bell", label: waiting == 1 ? "1 thing needs you" : "\(waiting) things need you", badge: waiting, action: onBell) }
-            RoundButton(symbol: "magnifyingglass", label: "Search", action: onSearch)
-            RoundButton(symbol: "plus", label: plusLabel, action: onPlus)
+/// A first screen's list under the system's navigation bar. For pictures and tests (`-scrollTo <row id>`, a Debug launch
+/// argument; nil in every real run): a moment after the list opens, that row is put at the top.
+struct LaunchScroll: ViewModifier {
+    @Environment(\.conversationScrollTo) private var scrollTo
+    func body(content: Content) -> some View {
+        ScrollViewReader { proxy in
+            content
+                .task(id: scrollTo) { if let id = scrollTo { try? await Task.sleep(for: .seconds(2.5)); proxy.scrollTo(id, anchor: .top) } }
         }
-        .padding(.top, 2)
     }
+}
+
+extension View {
+    func launchScroll() -> some View { modifier(LaunchScroll()) }
+}
+
+/// For pictures (`-searchOpen`, Debug): the first screen opens with its search field active.
+private struct SearchOpensKey: EnvironmentKey { static let defaultValue = false }
+extension EnvironmentValues {
+    var searchOpensAtLaunch: Bool { get { self[SearchOpensKey.self] } set { self[SearchOpensKey.self] = newValue } }
 }
 
 struct SearchField: View {
@@ -68,7 +65,7 @@ struct SearchField: View {
     var body: some View {
         HStack(spacing: 10) {
             HStack(spacing: 8) {
-                Image(systemName: "magnifyingglass").foregroundStyle(.secondary).accessibilityHidden(true)
+                MossGlyph(.search, size: 18).foregroundStyle(.secondary).accessibilityHidden(true)
                 TextField(prompt, text: $text).focused($focused).submitLabel(.search).autocorrectionDisabled()
             }
             .padding(.horizontal, 12).padding(.vertical, 10)
@@ -79,7 +76,7 @@ struct SearchField: View {
     }
 }
 
-/// The dot at a face's lower right: blue for unread.
+/// The dot at a face's lower right: ink, for unread.
 struct UnreadDot: View {
     let size: CGFloat
     var body: some View {
@@ -115,16 +112,26 @@ struct NewBotSheet: View {
                     TextField("Name", text: $model.name).focused($nameFocused).textInputAutocapitalization(.words).submitLabel(.done)
                 } footer: { Text("The bot is made on \(computer ?? "your computer") and its conversation opens here.") }
                 Section("Model") {
-                    if model.loading { ProgressView() }
+                    if model.loading { DaybreakConnecting(loading: "Loading models", compact: true, retry: { await model.load() }) }
                     else if let o = model.options, !o.models.isEmpty {
-                        Picker("Model", selection: Binding(get: { model.model ?? o.defaultModel ?? "" }, set: { model.model = $0 })) {
-                            ForEach(o.models) { m in Text(m.name).tag(m.id) }
+                        // Each model once; a model with faster modes offers them in a Speed choice under it.
+                        let groups = ModelGroup.groups(o.models)
+                        let current = model.model ?? o.defaultModel ?? ""
+                        let group = ModelGroup.group(of: current, in: groups)
+                        Picker("Model", selection: Binding(get: { group?.base.id ?? current }, set: { model.model = $0 })) {
+                            ForEach(groups) { g in Text(g.title).tag(g.base.id) }
                         }
                         .pickerStyle(.menu)
+                        if let g = group, g.hasModes {
+                            Picker("Speed", selection: Binding(get: { current }, set: { model.model = $0 })) {
+                                ForEach(g.speeds) { sp in Text(sp.label).tag(sp.choice.id) }
+                            }
+                            .pickerStyle(.segmented)
+                        }
                     }
                 }
                 if let e = model.errorText {
-                    Section { Label(e, systemImage: "exclamationmark.circle").font(.footnote).foregroundStyle(.secondary) }
+                    Section { Label(e, moss: .alert).font(.footnote).foregroundStyle(.secondary) }
                 }
             }
             .navigationTitle("New bot")
@@ -145,12 +152,35 @@ struct NewBotSheet: View {
 struct NeedsYouSheet: View {
     let cards: CardsModel
     let who: (Card) -> String
+    var only: String?
     let onDone: () -> Void
     var body: some View {
         NavigationStack {
-            CardsScreen(model: cards, who: who)
+            CardsScreen(model: cards, who: who, only: only)
                 .navigationBarTitleDisplayMode(.inline)
                 .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done", action: onDone) } }
         }
+    }
+}
+
+/// Shared settings and picker rows. List retains system search, swipe actions and VoiceOver navigation.
+struct PhoneList<Content: View>: View {
+    @ViewBuilder let content: () -> Content
+
+    var body: some View {
+        List {
+            content()
+                .listRowBackground(Color.clear)
+                .listRowSeparator(.hidden)
+                .listRowInsets(EdgeInsets(top: 7, leading: 22, bottom: 7, trailing: 22))
+                .listSectionSeparator(.hidden)
+        }
+        .listStyle(.plain)
+        .environment(\.defaultMinListRowHeight, 48)
+        .scrollContentBackground(.hidden)
+        .background(Color(uiColor: .systemBackground))
+        .scrollEdgeEffectStyle(.soft, for: .vertical)
+        .toolbarBackground(.hidden, for: .navigationBar)
+        .tint(Theme.accent)
     }
 }

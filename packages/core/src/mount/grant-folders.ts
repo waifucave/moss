@@ -13,14 +13,18 @@
 // same command running in that folder there would be judged, and the profile only narrows.
 import { pathKey } from "../fence/fold";
 import type { Os } from "@waifucave/moss-protocol";
+import { parseLeadingCd } from "../tree/leading-cd";
 
 /** The most grant folders one command gets on one computer. */
 export const GRANTS_PER_COMPUTER = 4;
 
 const QUOTED_OR_BARE = /"([^"\n]*)"|'([^'\n]*)'|([^\s"'`;&|<>()]+)/g;
 
-/** One `cd <folder>` (or `pushd`) at the head of what is left, then `&&`, `;`, a newline or the end. */
-const LEADING_CD = /^\s*(?:cd|pushd)\s+(?:"([^"\n]*)"|'([^'\n]*)'|([^\s"'`;&|<>()]+))[ \t]*(&&|;|\n|$)/;
+/** `pushd` at the head of what is left reads as `cd` (the one reading of a leading `cd` is `tree/leading-cd.ts`'s, which
+ *  routes a call; here a `pushd` moves the base the same way). */
+const PUSHD = /^(\s*)pushd(?=\s)/;
+/** A folder that opens with a quote, the word's own quotes: how a quoted one is told from a bare one. */
+const QUOTED_START = /^\s*(?:cd|pushd)\s+(["'])/;
 /** A `cd`, `pushd` or `popd` anywhere as a command word: what's left after the leading ones never has one. */
 const ANY_CD = /(^|[\s;&|(){}`])(?:cd|pushd|popd)(?=$|[\s;&|()])/;
 
@@ -34,16 +38,19 @@ export function leadingCdBase(command: string, start: string): { base: string; r
   let base = start.replace(/\\/g, "/").replace(/\/+$/, "");
   let rest = command;
   for (;;) {
-    const m = LEADING_CD.exec(rest);
-    if (!m) break;
-    const arg = m[1] ?? m[2] ?? m[3] ?? "";
-    if (arg === "" || arg.startsWith("-") || arg.startsWith("~") || /[$`*?[\]{}\\]/.test(arg)) return undefined;
+    const m = parseLeadingCd(rest.replace(PUSHD, "$1cd"));
+    if (m === null) break;
+    const arg = m.folder;
+    const quoted = QUOTED_START.test(rest);
+    // An empty quoted folder, a quote or a shell character left in a bare one, `-`, `~`, a variable, a glob, a `\`: not followed.
+    if (arg === "" || (quoted ? arg === '""' || arg === "''" : /["'`<>()]/.test(arg)) || arg.startsWith("-") || arg.startsWith("~") || /[$`*?[\]{}\\]/.test(arg)) return undefined;
     const segs = arg.split("/");
     if (segs.some((s) => s === "..")) return undefined;
     const kept = segs.filter((s) => s !== "" && s !== ".");
     base = isAbsolute(arg) ? (arg.startsWith("/") ? `/${kept.join("/")}` : kept.join("/")) : [base, ...kept].join("/");
-    rest = rest.slice(m[0].length);
-    if (m[4] === "") break;
+    // Nothing after the folder (no `&&`, `;` or line end): the command is only the `cd`.
+    if (m.separator === undefined) { rest = ""; break; }
+    rest = m.rest ?? "";
   }
   if (ANY_CD.test(rest)) return undefined;
   return { base, rest };

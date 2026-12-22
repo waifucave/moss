@@ -5,53 +5,17 @@
 // site's favicon — and rides the plume away. A value advanced by `tick`, never by a render loop, so its
 // whole behaviour is testable; kept in normalised terms and laid out only when drawn, at any size.
 
+import type { ToolIconName } from "@waifucave/moss-plugin-sdk/ui";
+export { toolIcon as toolGlyph } from "@waifucave/moss-plugin-sdk/ui";
+
 export interface PlumeThrow {
   /** Stable across renders: each is thrown once. */
   id: string;
   kind: { tool: ToolGlyph } | { site: string };
 }
 
-export type ToolGlyph = "terminal" | "doc" | "pencil" | "search" | "globe" | "people" | "checklist" | "box" | "sparkle";
-
-/** A tool's glyph on its disc, from the tool's name (the Swift reference's `workingToolSymbol`). */
-export function toolGlyph(rawName: string): ToolGlyph {
-  const name = rawName.toLowerCase();
-  if (name.startsWith("mcp__")) {
-    const [, , tool] = name.split("__");
-    if (tool === "webfetch" || tool === "browser") return "globe";
-    if (tool === "websearch") return "search";
-    return "box";
-  }
-  switch (name) {
-    case "bash":
-    case "powershell":
-      return "terminal";
-    case "read":
-    case "ls":
-      return "doc";
-    case "write":
-    case "edit":
-    case "multiedit":
-      return "pencil";
-    case "glob":
-    case "grep":
-    case "websearch":
-    case "glossary":
-      return "search";
-    case "webfetch":
-    case "browser":
-      return "globe";
-    case "agent":
-    case "sendmessage":
-    case "listagents":
-      return "people";
-    case "todowrite":
-    case "routine":
-      return "checklist";
-    default:
-      return "sparkle";
-  }
-}
+// Keep accepting the names already published in the pill's PlumeThrow API.
+export type ToolGlyph = ToolIconName | "doc" | "pencil" | "search" | "globe" | "people" | "box" | "sparkle";
 
 /** mulberry32: a tiny seeded generator, so a plume is reproducible from its seed. */
 export function mulberry32(seed: number): () => number {
@@ -268,9 +232,10 @@ export interface PlumePalette {
 
 const rgb = (r: number, g: number, b: number): Rgb => [r, g, b];
 
-/** Dispatch's own plume is blue; each child agent's pill gets one of the others, never repeating on a row. */
+/** Dispatch's own plume is the neutral one; each child agent's pill gets one of the others, never repeating on a row. No palette is blue-hued (the look standard's no-blue row reads these floats too). */
 export const PALETTES = {
-  blue: { tail: rgb(0.05, 0.33, 1.0), body: rgb(0.16, 0.55, 1.0), hot: rgb(0.8, 0.93, 1.0) },
+  /** Dispatch's own plume in the plain neutral theme (no blue): grey cooling to white. */
+  neutral: { tail: rgb(0.29, 0.29, 0.29), body: rgb(0.71, 0.71, 0.71), hot: rgb(1.0, 1.0, 1.0) },
   violet: { tail: rgb(0.36, 0.12, 0.92), body: rgb(0.64, 0.4, 1.0), hot: rgb(0.93, 0.87, 1.0) },
   mint: { tail: rgb(0.0, 0.5, 0.46), body: rgb(0.15, 0.84, 0.7), hot: rgb(0.82, 1.0, 0.94) },
   rose: { tail: rgb(0.82, 0.08, 0.4), body: rgb(1.0, 0.36, 0.6), hot: rgb(1.0, 0.87, 0.92) },
@@ -288,7 +253,7 @@ export function childPalette(index: number): PlumePalette {
 }
 
 /** The plume's colour for a heat: the tail at 0, the body through the middle, the hot stop at the nozzle. */
-export function plumeColor(heat: number, palette: PlumePalette = PALETTES.blue): Rgb {
+export function plumeColor(heat: number, palette: PlumePalette = PALETTES.neutral): Rgb {
   const stops: [number, Rgb][] = [
     [0, palette.tail],
     [0.55, palette.body],

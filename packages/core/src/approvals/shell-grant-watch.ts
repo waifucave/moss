@@ -37,7 +37,7 @@ export interface ShellGrantWatch {
 export function shellFoldersNotice(bot: string, folders: readonly string[]): string {
   const shown = folders.slice(0, 3).map((f) => plainOf(f)).join(", ");
   const more = folders.length > 3 ? ` and ${folders.length - 3} more` : "";
-  return `${plainOf(bot)} was given write access for its shell commands to ${shown}${more}, with no card, because this computer is at fully automatic. It is for that one conversation only, and it ends when the level goes down.`;
+  return `${plainOf(bot)} was given write access for its shell commands to ${shown}${more}, with no card, because this environment is at fully automatic. It is for that one conversation only, and it ends when the level goes down.`;
 }
 
 export function shellGrantWatch(d: ShellGrantWatchDeps): ShellGrantWatch {

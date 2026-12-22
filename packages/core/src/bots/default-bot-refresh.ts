@@ -6,7 +6,7 @@
 //   * instructions: the file is an earlier default's text (compared by hash, trailing space ignored), and the layer holds
 //     no instructions for her;
 //   * greeting: an earlier default's text, likewise;
-//   * face: no pins at all gets the three.
+//   * face: no pins at all (or only the look her name gives, stored since: face.ts) gets the default's look.
 // The step is recorded in `user-layers/moved/default-bot.json` (beside the move's journal, in the fenced folder) the first
 // time her live record is looked at, whatever it changed, so it never runs twice: a person who later un-pins a trait or
 // renames her is never overruled at the next start. A home where she is archived or absent is not marked: she is
@@ -15,12 +15,37 @@
 import { createHash } from "node:crypto";
 import { lstatSync } from "node:fs";
 import { join } from "node:path";
-import type { BotPatch, BotRecord, Text } from "@waifucave/moss-protocol";
-import { writeJsonAtomic } from "../sessions/atomic-file";
-import { DEFAULT_BOT_FACE, DEFAULT_BOT_GREETING, DEFAULT_BOT_ID, DEFAULT_BOT_INSTRUCTIONS, DEFAULT_BOT_NAME } from "./default-bot";
+import type { BotFace, BotPatch, BotRecord, Text } from "@waifucave/moss-protocol";
+import { readJson, writeJsonAtomic } from "../sessions/atomic-file";
+import { DEFAULT_BOT_FACE, DEFAULT_BOT_GREETING, DEFAULT_BOT_ID, DEFAULT_BOT_INSTRUCTIONS, DEFAULT_BOT_NAME, PLUGIN_ERA_MODEL } from "./default-bot";
 import type { UserLayerStore } from "./user-layer";
+import { completeFace, sameFace } from "./face";
 
 export const DEFAULT_BOT_REFRESH_FILE = ["user-layers", "moved", "default-bot.json"] as const;
+/** The default bots a person or a bot changed on this computer (`markDefaultBotTouched`): this computer's own fact, never
+ *  synced, beside the refresh's marker. */
+export const DEFAULT_BOT_TOUCHED_FILE = ["user-layers", "moved", "default-bot-touched.json"] as const;
+const touchedPath = (home: string) => join(home, ...DEFAULT_BOT_TOUCHED_FILE);
+
+/** Whether a person or a bot changed this default bot here (an edit through the service, or her instructions written by
+ *  a bot or the person), whatever the values now are. A marker that can't be read counts as touched. */
+export function defaultBotTouched(home: string, id: string): boolean {
+  try {
+    lstatSync(touchedPath(home));
+  } catch (err) {
+    return (err as NodeJS.ErrnoException).code !== "ENOENT";
+  }
+  const ids = (readJson(touchedPath(home)) as { ids?: unknown } | undefined)?.ids;
+  return !Array.isArray(ids) || ids.includes(id);
+}
+
+/** Notes that a person or a bot changed default bot `id` here (the build's own refresh never calls this). */
+export function markDefaultBotTouched(home: string, id: string): void {
+  if (defaultBotTouched(home, id)) return;
+  const ids = (readJson(touchedPath(home)) as { ids?: unknown } | undefined)?.ids;
+  const before = Array.isArray(ids) ? ids.filter((x): x is string => typeof x === "string") : [];
+  writeJsonAtomic(touchedPath(home), { touched: 1, ids: [...before, id].sort() }, { mode: 0o600 });
+}
 
 const OLD_NAME = "Alpha";
 
@@ -30,10 +55,10 @@ const hash = (text: string): string => createHash("sha256").update(text.trim()).
  *  this ruling, and the bundled `alpha` plugin's `bot/instructions.md` as it stood across its history (a home that moved
  *  her from the plugin era holds one of those). */
 const OLD_INSTRUCTIONS = new Set([
-  "39892f50c1799862", "718da5ebb6b5bc07", "dd710010569ae5f2", "a4b9409ba7f222ce", "6855e8ea00979d75", "51918ae507e4b90d",
+  "5ca7ad28abbc3599", "39892f50c1799862", "718da5ebb6b5bc07", "dd710010569ae5f2", "a4b9409ba7f222ce", "6855e8ea00979d75", "51918ae507e4b90d",
 ]);
 /** Likewise the greetings (the engine's, and the plugin's `bot/greeting.md`). */
-const OLD_GREETINGS = new Set(["9adeec30946d0684", "eff1932000077e54", "6f261b7d51371a99"]);
+const OLD_GREETINGS = new Set(["17c9dece97ca5f00", "9adeec30946d0684", "eff1932000077e54", "6f261b7d51371a99"]);
 
 interface Marker {
   refresh: 1;
@@ -62,14 +87,50 @@ export function defaultBotRefreshed(home: string): boolean {
   }
 }
 
+/** Her whole look as a build makes her: the default's pins, the rest stored from her name (face.ts). */
+function defaultLook(): BotFace {
+  return completeFace(DEFAULT_BOT_NAME, DEFAULT_BOT_FACE);
+}
+
+/** Whether her face pins nothing beyond what her name gives: none at all, or the look her name gives stored as it is
+ *  (face.ts keeps each bot's look as its own; a build that stored it from her name pinned nothing she chose). */
+function nameOnlyFace(record: BotRecord): boolean {
+  const face = record.face;
+  return face === undefined || Object.keys(face).length === 0 || sameFace(face, completeFace(record.name));
+}
+
 /** The patch that takes her to the new default where she is still an earlier default's; empty when nothing is. */
 export function refreshPatch(record: BotRecord, instructions: string, layer: { name?: Text; instructions?: string }): BotPatch {
   const patch: BotPatch = {};
   if (layer.name === undefined && record.name === OLD_NAME) patch.name = DEFAULT_BOT_NAME;
   if (layer.instructions === undefined && OLD_INSTRUCTIONS.has(hash(instructions))) patch.instructions = DEFAULT_BOT_INSTRUCTIONS;
   if (record.greeting !== undefined && OLD_GREETINGS.has(hash(record.greeting))) patch.greeting = DEFAULT_BOT_GREETING;
-  if (record.face === undefined || Object.keys(record.face).length === 0) patch.face = DEFAULT_BOT_FACE;
+  if (nameOnlyFace(record)) patch.face = defaultLook();
   return patch;
+}
+
+/**
+ * Whether a default bot's values are still exactly as a build left her (the sync adds `defaultBotTouched`: a person's
+ * choice that equals a default is still theirs): made by the default, and every field this build's default
+ * or an earlier default's (the step above taking an earlier one to this one is a build's change, not the person's): her
+ * name, instructions and greeting, her face (the default's pins or none), her model (none, or the plugin era's the move
+ * kept) and nothing else set. Nothing the person or a bot changed. The bots' sync never offers such a bot as a version of
+ * this computer's own (sync/bots.ts): it only takes what the person's other computers wrote of her.
+ */
+export function untouchedDefaultBot(record: BotRecord, instructions: string): boolean {
+  if (record.madeBy.kind !== "default") return false;
+  if (record.name !== DEFAULT_BOT_NAME && record.name !== OLD_NAME) return false;
+  const h = hash(instructions);
+  if (h !== hash(DEFAULT_BOT_INSTRUCTIONS) && !OLD_INSTRUCTIONS.has(h)) return false;
+  if (record.greeting !== undefined && hash(record.greeting) !== hash(DEFAULT_BOT_GREETING) && !OLD_GREETINGS.has(hash(record.greeting))) return false;
+  const face = record.face ?? {};
+  // A build's face: the default's pins, those pins with the rest stored from her name (face.ts), or the look her name
+  // alone gives (an earlier build's record with no pins, its look stored since).
+  const defaultFace = nameOnlyFace(record) || sameFace(face, DEFAULT_BOT_FACE) || sameFace(face, defaultLook());
+  if (!defaultFace) return false;
+  const pluginEra = record.model === PLUGIN_ERA_MODEL.model && (record.effort === undefined || record.effort === PLUGIN_ERA_MODEL.effort);
+  if (!(record.model === undefined && record.effort === undefined) && !pluginEra) return false;
+  return record.visualAnswers === undefined;
 }
 
 /** Runs the step once. Returns the fields it changed, or undefined when it didn't run (already done, her record isn't

@@ -30,6 +30,8 @@ describe("another scratch's home/, judged live", () => {
     const refuse = (name: string, p: string) => fileToolFenceRefusal(name, name === "Grep" || name === "Glob" ? { path: p, pattern: "x" } : { file_path: p }, fence, own);
     expect(refuse("Read", join(moss, "scratch", "sol", "home", "Studio", "a.txt"))).toContain("another scratch folder's home/");
     expect(refuse("Read", join(moss, "scratch", "_", "c1", "home", "x"))).toContain("another scratch folder's home/");
+    // Any session can meet this refusal (an attached one has no live folder): it names no live folder.
+    expect(refuse("Read", join(moss, "scratch", "sol", "home", "Studio", "a.txt"))).not.toMatch(/live folder/i);
     expect(refuse("Write", join(moss, "scratch", "sol", "home", "new.txt"))).toContain("another scratch folder's home/");
     mkdirSync(join(moss, "scratch", "nova", "home"), { recursive: true }); // made later: no draw lists it
     expect(refuse("Read", join(moss, "scratch", "nova", "home", "t.txt"))).toContain("another scratch folder's home/");

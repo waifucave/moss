@@ -70,11 +70,11 @@ function world(o: { claude?: string | false; ownAdapter?: string; run?: string; 
 }
 
 describe("detect, with an adapter MOSS provides", () => {
-  test("the person's own program isn't on this computer: not installed, and it says which program, and nothing is fetched", async () => {
+  test("the person's own program isn't on this environment: not installed, and it says which program, and nothing is fetched", async () => {
     const w = world({ claude: false });
     const d = await w.backend.detect();
     expect(d.installed).toBe(false);
-    expect(d.reason).toContain("claude isn't installed on this computer");
+    expect(d.reason).toContain("claude isn't installed on this environment");
     expect(await w.backend.adapterOffer()).toBeUndefined();
     expect(w.reg.asked).toEqual([]);
   });

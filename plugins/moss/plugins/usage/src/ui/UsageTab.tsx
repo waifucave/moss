@@ -11,7 +11,7 @@ import { useUsageRead } from "./data";
 import { useUsageStyles } from "./styles";
 
 const LEVEL_COLOR: Record<PlanLevel, string> = {
-  ok: "var(--moss-island-working, #4180E3)",
+  ok: "var(--moss-island-working, #F2F2F2)",
   near: "var(--moss-island-attention, #FFC747)",
   high: "var(--moss-island-danger, #FF6B70)",
   out: "var(--moss-island-danger, #FF6B70)",

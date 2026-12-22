@@ -32,18 +32,9 @@
   height: min(100%, 500px);
 }
 
-.cl-settings button,
-.cl-languages button,
-.cl-settings input,
-.cl-settings select,
-.cl-languages input {
+/* Controls take the page's face; `:where` keeps this at no weight, so a control's own class sets its size. */
+:where(.cl-settings, .cl-languages) :where(button, input, select, textarea) {
   font: inherit;
-}
-
-.cl-settings :focus-visible,
-.cl-languages :focus-visible {
-  outline: 2px solid var(--moss-color-focus);
-  outline-offset: -2px;
 }
 
 .cl-settings__head {
@@ -54,7 +45,7 @@
   justify-content: space-between;
   height: 44px;
   padding: 0 var(--moss-space-s) 0 var(--moss-space-l);
-  border-bottom: 1px solid var(--moss-color-hairline);
+  border-bottom: var(--moss-line-width) solid var(--moss-color-hairline);
 }
 
 .cl-settings__title {
@@ -98,7 +89,7 @@
   width: 212px;
   padding: var(--moss-space-l) var(--moss-space-l) var(--moss-space-m);
   overflow-y: auto;
-  border-right: 1px solid var(--moss-color-hairline);
+  border-right: var(--moss-line-width) solid var(--moss-color-hairline);
   background: var(--moss-color-surface);
 }
 
@@ -116,8 +107,7 @@
 }
 
 .cl-settings__search:focus-within {
-  outline: 2px solid var(--moss-color-focus);
-  outline-offset: -2px;
+  box-shadow: inset 0 0 0 1px var(--moss-color-hairline-raised);
 }
 
 .cl-settings__search-input {
@@ -128,6 +118,18 @@
   outline: none;
   background: transparent;
   color: var(--moss-color-text);
+}
+
+/* The clear mark, in the text's own colour (the system's is blue). */
+.cl-settings__search-input::-webkit-search-cancel-button {
+  appearance: none;
+  width: 10px;
+  height: 10px;
+  color: var(--moss-color-text-muted);
+  background:
+    linear-gradient(45deg, transparent 44%, currentColor 44% 56%, transparent 56%),
+    linear-gradient(-45deg, transparent 44%, currentColor 44% 56%, transparent 56%);
+  cursor: pointer;
 }
 
 .cl-settings__search-input::placeholder {
@@ -150,7 +152,7 @@
 .cl-settings__sections > li[data-group-end] {
   margin-bottom: var(--moss-space-s);
   padding-bottom: var(--moss-space-s);
-  border-bottom: 1px solid var(--moss-color-hairline);
+  border-bottom: var(--moss-line-width) solid var(--moss-color-hairline);
 }
 
 .cl-settings__section {
@@ -193,9 +195,15 @@
 }
 
 .cl-settings__subhead {
-  margin: var(--moss-space-l) 0 var(--moss-space-xs);
+  margin: var(--moss-space-xl) 0 var(--moss-space-xs);
   font-size: var(--moss-font-size-control);
   font-weight: var(--moss-font-weight-medium);
+}
+
+/* The first one is right under the page's title. */
+.cl-settings__page-title + .cl-settings__subhead,
+.cl-settings__page-title + * > .cl-settings__subhead:first-child {
+  margin-top: var(--moss-space-m);
 }
 
 .cl-settings__note {
@@ -212,7 +220,63 @@
   min-height: 68px;
   box-sizing: border-box;
   padding: var(--moss-space-m) 0;
-  border-bottom: 1px solid var(--moss-color-hairline);
+  border-bottom: var(--moss-line-width) solid var(--moss-color-hairline);
+}
+
+.cl-settings__row--stacked {
+  flex-direction: column;
+  align-items: stretch;
+  gap: var(--moss-space-s);
+}
+
+.cl-settings__row--stacked .cl-settings__text {
+  min-width: 0;
+}
+
+.cl-settings__row--stacked {
+  min-width: 0;
+}
+
+/* The row's wrapper and the Choice's own control span are both flex boxes that do not shrink (`flex: none`): in a stacked row they
+   take the row's width and may shrink to it, or the options stay on one line at their own width. */
+.cl-settings__row--stacked .cl-settings__control {
+  flex: 1 1 auto;
+  min-width: 0;
+  max-width: 100%;
+  align-items: flex-start;
+}
+
+.cl-settings__row--stacked .cl-settings__segmented {
+  display: flex;
+  flex-wrap: wrap;
+  flex: 1 1 auto;
+  min-width: 0;
+  max-width: 100%;
+  max-height: none;
+  overflow: visible;
+}
+
+/* A choice too long for a narrow window's row: there it is a list under its label, one option a line. */
+@media (max-width: 900px) {
+  .cl-settings__row--wraps {
+    flex-direction: column;
+    align-items: stretch;
+    gap: var(--moss-space-s);
+  }
+
+  .cl-settings__row--wraps .cl-settings__control {
+    flex: 1 1 auto;
+    max-width: 100%;
+  }
+
+  .cl-settings__row--wraps .cl-settings__segmented {
+    flex: 0 1 22rem;
+    flex-direction: column;
+  }
+
+  .cl-settings__row--wraps .cl-settings__segment {
+    text-align: start;
+  }
 }
 
 /* The row a place opened Settings at (lane E's useOpen; the island's Devices tab opens it at a device): tinted with
@@ -263,7 +327,7 @@
   border-radius: var(--moss-radius-round);
   color: var(--moss-color-text-muted);
   font-size: var(--moss-font-size-caption);
-  line-height: 18px;
+  line-height: var(--moss-font-line-body);
 }
 
 .cl-settings__state[data-state="found"],
@@ -309,8 +373,7 @@
   color: var(--moss-color-text-secondary);
 }
 
-.cl-settings__input,
-.cl-settings__select {
+.cl-settings__input {
   box-sizing: border-box;
   width: 220px;
   height: 28px;
@@ -319,10 +382,6 @@
   border-radius: var(--moss-radius-medium);
   background: var(--moss-color-control);
   color: var(--moss-color-text);
-}
-
-.cl-settings__select:disabled {
-  color: var(--moss-color-text-muted);
 }
 
 .cl-settings__button {
@@ -377,6 +436,18 @@
   padding: 2px;
   border-radius: var(--moss-radius-medium);
   background: var(--moss-color-control);
+}
+
+.cl-settings__segmented--wrap {
+  flex-wrap: wrap;
+  max-width: 320px;
+  max-height: 120px;
+  overflow-y: auto;
+}
+
+.cl-settings__segment:disabled {
+  cursor: default;
+  color: var(--moss-color-text-muted);
 }
 
 .cl-settings__segment {
@@ -542,12 +613,27 @@
 }
 
 /* Tools: a plugin's group, each tool with its three-way control and, under it, a card's saved rule for one bot. */
-.cl-settings__tool-group {
-  margin-block-end: var(--moss-space-l);
+
+/* A tool's row: the label keeps a readable width, and controls that do not fit beside it wrap onto their own line under it, at the
+   end; a card's rule sits on a line of its own under the controls. */
+.cl-settings__tool-group .cl-settings__row {
+  flex-wrap: wrap;
+}
+
+.cl-settings__tool-group .cl-settings__text {
+  flex: 1 1 14rem;
 }
 
 .cl-settings__tool-group .cl-settings__control {
+  flex: 0 1 auto;
   flex-wrap: wrap;
+  justify-content: flex-end;
+  max-inline-size: 100%;
+  margin-inline-start: auto;
+}
+
+.cl-settings__tool-group .cl-settings__tool-rule {
+  flex-basis: 100%;
   justify-content: flex-end;
 }
 
@@ -563,7 +649,7 @@
   box-sizing: border-box;
   padding: var(--moss-space-xs) var(--moss-space-m);
   color: var(--moss-color-text-secondary);
-  font-size: 0.85em;
+  font-size: var(--moss-font-size-caption);
   cursor: pointer;
 }
 
@@ -574,7 +660,7 @@
 .cl-settings__three-option[aria-checked="true"] {
   background: var(--moss-color-selected);
   color: var(--moss-color-text);
-  font-weight: 600;
+  font-weight: var(--moss-font-weight-medium);
 }
 
 .cl-settings__three-option[data-value="deny"][aria-checked="true"] {
@@ -586,25 +672,20 @@
   text-underline-offset: 3px;
 }
 
-.cl-settings__three-option:focus-visible {
-  outline: 2px solid var(--moss-color-focus);
-  outline-offset: -2px;
-}
-
 .cl-settings__tool-rule {
   display: flex;
   align-items: center;
   gap: var(--moss-space-s);
   margin-block-start: var(--moss-space-xs);
   color: var(--moss-color-text-secondary);
-  font-size: 0.85em;
+  font-size: var(--moss-font-size-caption);
 }
 
 /* The picture of a pairing's text for a phone to scan, on white whatever the theme (a camera needs the contrast), and the text under it. */
 .cl-settings__qr {
   display: block;
-  inline-size: 11rem;
-  block-size: 11rem;
+  inline-size: 14rem;
+  block-size: 14rem;
   max-inline-size: 100%;
   margin: 0 0 var(--moss-space-m);
   border-radius: var(--moss-radius-small);
@@ -613,6 +694,33 @@
 .cl-settings__pair-text {
   margin-bottom: var(--moss-space-m);
   color: var(--moss-color-text-muted);
+}
+
+/* The disclosure's marker is ours, not the system's triangle: a small chevron in the text colour, down when open. */
+.cl-settings__pair-text > summary {
+  display: flex;
+  align-items: center;
+  gap: var(--moss-space-s);
+  cursor: pointer;
+  list-style: none;
+}
+
+.cl-settings__pair-text > summary::-webkit-details-marker {
+  display: none;
+}
+
+.cl-settings__pair-text > summary::before {
+  content: "";
+  flex: none;
+  width: 6px;
+  height: 6px;
+  border-top: 1.5px solid currentColor;
+  border-right: 1.5px solid currentColor;
+}
+
+.cl-settings__pair-text[open] > summary::before {
+  border-top: none;
+  border-bottom: 1.5px solid currentColor;
 }
 
 .cl-settings__pair-qrtext {
@@ -626,11 +734,236 @@
   user-select: text;
 }
 
-.cl-settings__relay {
+/* Keys and sign-ins: a key's field opens in the row's place; the providers not connected sit under "Add a provider", with a search. */
+.cl-settings__key .cl-settings__control {
+  flex-wrap: wrap;
+  justify-content: flex-end;
+}
+
+.cl-settings__key .cl-settings__input {
+  min-width: 0;
+  width: 16rem;
+}
+
+.cl-settings__keys-add {
+  display: flex;
+  flex-direction: column;
   margin-top: var(--moss-space-l);
 }
 
-.cl-settings__relay-options {
+.cl-settings__keys-add > .cl-settings__search {
+  max-width: 20rem;
+}
+
+/* A choice of long labels, one a line (each computer's level): it never wraps mid-choice at any width. */
+.cl-settings__segmented--list,
+.cl-settings__row--stacked .cl-settings__segmented--list {
+  display: flex;
+  flex-direction: column;
+  flex: 0 1 22rem;
+  align-items: stretch;
+}
+
+.cl-settings__segmented--list .cl-settings__segment {
+  text-align: start;
+  white-space: nowrap;
+}
+
+.cl-settings__row--stacked:has(.cl-settings__segmented--list) .cl-settings__control {
+  align-items: flex-start;
+  gap: var(--moss-space-m);
+}
+
+.cl-settings__level {
+  color: var(--moss-color-text-secondary);
+}
+
+/* The cards this page's own changes raised: over the body, full width, under the head. Nothing here filters, fades or covers a sealed frame. */
+.cl-settings__cards { padding: var(--moss-space-m) var(--moss-space-l); border-bottom: var(--moss-line-width) solid var(--moss-color-hairline); display: flex; flex-direction: column; gap: var(--moss-space-m); flex: none; max-height: 60%; overflow-y: auto }
+.cl-settings__card { display: flex; flex-direction: column; gap: var(--moss-space-s); max-width: 520px }
+.cl-settings__card-buttons { display: flex; flex-wrap: wrap; gap: var(--moss-space-s); justify-content: flex-end }
+
+.cl-settings.cl-settings__join {
+  width: min(100%, 480px);
+  height: auto;
+  max-height: 100%;
+  overflow: auto;
+  padding: var(--moss-space-l);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--moss-space-m);
+}
+.cl-settings__join .cl-settings__control { flex-wrap: wrap; }
+.cl-settings__join .cl-settings__input { min-width: 0; }
+.cl-settings.cl-settings__join { height:min(520px,100%); }
+.cl-settings__join .cl-settings__pairing { flex:1; overflow:auto; }
+
+/* Only app settings fill the window. A bot's panel keeps its header and dividers. */
+.cl-settings[data-app-settings] {
+  width: 100%;
+  height: 100%;
+  border: none;
+  border-radius: 0;
+  box-shadow: none;
+}
+
+[data-app-settings] .cl-settings__nav {
+  width: clamp(184px, 26%, 272px);
+  padding: var(--moss-space-m);
+}
+
+.cl-settings__back {
+  flex: none;
+  justify-content: flex-start;
+  gap: var(--moss-space-m);
+  width: 100%;
+  height: 32px;
+  padding: 0 10px;
+  color: var(--moss-color-text);
+}
+
+[data-app-settings] .cl-settings__search {
+  height: 32px;
+  border: 1px solid var(--moss-color-hairline-raised);
+  border-radius: var(--moss-radius-round);
+  background: transparent;
+}
+
+[data-app-settings] .cl-settings__sections {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+}
+
+.cl-settings__group {
+  margin: var(--moss-space-l) 10px var(--moss-space-s);
+  color: var(--moss-color-text-muted);
+  font-size: var(--moss-font-size-label);
+  font-weight: var(--moss-font-weight-medium);
+}
+
+li:first-child > .cl-settings__group {
+  margin-top: var(--moss-space-xs);
+}
+
+[data-app-settings] .cl-settings__section > span {
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  animation: cl-fade-end linear both;
+  animation-timeline: scroll(self inline);
+}
+
+[data-app-settings] .cl-settings__page {
+  padding: var(--moss-space-xl) max(var(--moss-space-l), calc((100% - 1032px) / 2));
+}
+
+/* A long list to pick from (the models), under its row: a search, then one choice a line. */
+.cl-settings__pick {
+  display: flex;
+  flex-direction: column;
+  gap: var(--moss-space-s);
+  padding: var(--moss-space-m) 0;
+  border-bottom: var(--moss-line-width) solid var(--moss-color-hairline);
+}
+
+.cl-settings__pick > .cl-settings__search {
+  max-width: 20rem;
+}
+
+.cl-settings__pick-list {
+  display: flex;
+  flex-direction: column;
+}
+
+.cl-settings__pick-option {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--moss-space-m);
+  min-height: 32px;
+  padding: 0 10px;
+  border: none;
+  border-radius: var(--moss-radius-medium);
+  background: transparent;
+  color: var(--moss-color-text);
+  text-align: start;
+  cursor: pointer;
+}
+
+.cl-settings__pick-id {
+  margin-inline-start: var(--moss-space-s);
+  color: var(--moss-color-text-muted);
+}
+
+.cl-settings__pick-option:hover {
+  background: var(--moss-color-hover);
+}
+
+.cl-settings__pick-option[aria-checked="true"] {
+  background: var(--moss-color-selected);
+}
+
+/* Something to add, on one line that wraps: its fields and the button that keeps it. */
+.cl-settings__add {
+  display: flex;
   flex-wrap: wrap;
-  margin-block: var(--moss-space-s);
+  align-items: center;
+  gap: var(--moss-space-s);
+  padding: var(--moss-space-m) 0;
+}
+
+.cl-settings__add > .cl-settings__input {
+  flex: 1 1 140px;
+  max-width: 220px;
+}
+
+.cl-settings__input--short {
+  width: auto;
+}
+
+.cl-settings__input--number {
+  width: 96px;
+}
+
+.cl-settings__button--danger {
+  color: var(--moss-color-danger);
+}
+
+/* Rows that open under one: the chevron turns, and what opens sits in from the edge. */
+.cl-settings__fold {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border: none;
+  border-radius: var(--moss-radius-medium);
+  background: transparent;
+  color: var(--moss-color-text-muted);
+  cursor: pointer;
+}
+
+.cl-settings__fold:hover {
+  background: var(--moss-color-hover);
+  color: var(--moss-color-text);
+}
+
+.cl-settings__fold-row {
+  width: 100%;
+  border-width: 0 0 var(--moss-line-width);
+  background: transparent;
+  color: var(--moss-color-text-muted);
+  text-align: start;
+  cursor: pointer;
+}
+
+[aria-expanded="true"] > .cl-settings-icon {
+  transform: rotate(180deg);
+}
+
+.cl-settings__folded {
+  padding-inline-start: var(--moss-space-l);
 }

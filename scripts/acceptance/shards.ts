@@ -49,6 +49,9 @@ import { WEB_STEP } from "./web-step";
 import { DRAG_STEP } from "./drag-step";
 import { REVIEW_STEP } from "./review-step";
 import { SURFACE_COPY_STEP } from "./surface-copy-step";
+import { MOCHI_MAKER_STEP } from "./mochi-maker-step";
+import { OUTSIDE_SERVERS_STEP } from "./outside-servers-step";
+import { OUTSIDE_SPAWNS_STEP } from "./outside-spawns-step";
 import { CONVERSATION_COPY_STEP } from "./conversation-copy-step";
 import { STAGE_COPY_STEP } from "./stage-copy-step";
 import { ADDONS_STEP } from "./addons-step";
@@ -56,21 +59,29 @@ import { ARCHIVE_STEP } from "./archive-step";
 import { ACP_BACKEND_STEP } from "./acp-backend-step";
 import { BUILDER_EXAMPLES_STEP } from "./builder-examples-step";
 import { WORKSHOP_POINTS_STEP } from "./workshop-points-step";
-import { BROWSER_STEP } from "./browser-step";
+import { BROWSER_STEP, DEVICE_STEP } from "./browser-step";
 import { CODE_ADAPTER_STEP, OAUTH_SIGN_IN_STEP, THIRD_PARTY_MODEL_STEP } from "./code-adapter-step";
 import { SCHEDULED_ROUTINE_STEP } from "./routine-schedule-step";
 import { RELEASE_AHEAD_STEP, RELEASE_BEHIND_STEP, RELEASE_INSTALL_STEP } from "./release-step";
 import { MOSS_STEPS } from "./moss-step";
+import { OFFICE_STEPS } from "./office-step";
+import { CREATIVE_STEPS } from "./creative-step";
+import { MEDIA_STEPS } from "./media-step";
+import { EDITOR_STEPS } from "./editor-step";
+import { PREVIEW_DEVICE_STEPS } from "./preview-device-step";
 import { SETUP_STEPS } from "./setup-step";
+import { SCROLL_BARS_STEP } from "./scroll-bars-step";
 import { CANVAS_STEPS } from "./canvas-step";
 import { MCP_APPS_STEPS } from "./mcp-apps-step";
 import { CANVAS_APP_STEPS } from "./canvas-app-step";
 import { COMPUTERS_LAST_STEPS, COMPUTERS_STEPS } from "./computers-step";
+import { KEYS_SYNC_STEPS } from "./keys-sync-step";
+import { ENV_SHELL_STEPS } from "./env-shell-step";
 import { MOUNT_STEPS } from "./mount-step";
 import { BROWSER_HOST_STEP, HOST_GAVE_UP_STEP, HOST_IDLE_STEP, HOST_STEP, SURFACE_COPY_HOST_STEP } from "./host-step";
 import { ROWS_ELSEWHERE } from "./elsewhere";
 
-export type UnitId = "computers" | "main" | "chain" | "setup" | "window-1" | "window-2" | "window-3" | "examples" | "bundled-tools" | "cards" | "workshop" | "reopen" | "arrivals" | "addons" | "archive" | "acp" | "builder-examples" | "workshop-points" | "release" | "browser" | "plugin-app" | "models" | "moss" | "cold" | "idle" | "host" | "browser-host" | "surface-copy-host" | "canvas" | "canvas-app";
+export type UnitId = "computers" | "main" | "chain" | "setup" | "window-1" | "window-2" | "window-3" | "examples" | "bundled-tools" | "cards" | "workshop" | "reopen" | "arrivals" | "addons" | "archive" | "acp" | "builder-examples" | "workshop-points" | "release" | "browser" | "plugin-app" | "models" | "moss" | "cold" | "idle" | "host" | "browser-host" | "surface-copy-host" | "canvas" | "canvas-app" | "office" | "creative" | "media" | "editor" | "preview-device";
 
 export interface Unit {
   id: UnitId;
@@ -128,19 +139,39 @@ const OTHERS: readonly Unit[] = [
   { id: "builder-examples", rows: [BUILDER_EXAMPLES_STEP], phase: "parallel", estimate: 150 },
   { id: "workshop-points", rows: [WORKSHOP_POINTS_STEP], phase: "parallel", estimate: 60 },
   { id: "release", rows: [RELEASE_INSTALL_STEP, RELEASE_BEHIND_STEP, RELEASE_AHEAD_STEP], phase: "parallel", estimate: 150 },
-  { id: "plugin-app", rows: [CHILD_STEP, NOTIFY_STEP, LISTEN_STEP, WEB_STEP, DRAG_STEP, REVIEW_STEP, SURFACE_COPY_STEP, CONVERSATION_COPY_STEP, STAGE_COPY_STEP], phase: "parallel", estimate: 330 },
-  { id: "browser", rows: [BROWSER_STEP], phase: "parallel", estimate: 60 },
+  { id: "plugin-app", rows: [CHILD_STEP, NOTIFY_STEP, LISTEN_STEP, WEB_STEP, DRAG_STEP, REVIEW_STEP, SURFACE_COPY_STEP, CONVERSATION_COPY_STEP, STAGE_COPY_STEP, MOCHI_MAKER_STEP, OUTSIDE_SERVERS_STEP, OUTSIDE_SPAWNS_STEP], phase: "parallel", estimate: 520 },
+  { id: "browser", rows: [BROWSER_STEP, DEVICE_STEP], phase: "parallel", estimate: 120 },
   { id: "models", rows: [CODE_ADAPTER_STEP, THIRD_PARTY_MODEL_STEP, OAUTH_SIGN_IN_STEP, SCHEDULED_ROUTINE_STEP], phase: "parallel", estimate: 90 },
   // MOSS, the bots app (moss-step.ts): its own app from source over the shard's engine, the bots as engine data.
   { id: "moss", rows: MOSS_STEPS, phase: "parallel", estimate: 240, ownHome: true },
   // Lane SG: the setup guide in MOSS Code and MOSS on a home no other unit has used (no provider, no default model).
-  { id: "setup", rows: SETUP_STEPS, phase: "parallel", estimate: 150, ownHome: true },
+  // Its last row: both apps' own scroll bars on that home (scroll-bars-step.ts: twelve sessions, two long conversations, four pictures each).
+  { id: "setup", rows: [...SETUP_STEPS, SCROLL_BARS_STEP], phase: "parallel", estimate: 270, ownHome: true },
   // The session canvas (spec revision 20, §9.5; canvas-step.ts): the rows that run in the shared home (lane CM's), left out of `units()` while empty.
   { id: "canvas", rows: [...CANVAS_STEPS, ...MCP_APPS_STEPS], phase: "parallel", estimate: 120 },
   // Lane CA's canvas rows (canvas-app-step.ts): MOSS Code from source with a plugin's start page, and a MOSS it starts when a part asks "Open in MOSS"; a home of its own.
   { id: "canvas-app", rows: CANVAS_APP_STEPS, phase: "parallel", estimate: 180, ownHome: true },
   // Lane XC: two engines of their own (Alpha on the unit's home, Beta beside it), each with its link sidecar.
-  { id: "computers", rows: [...COMPUTERS_STEPS, ...MOUNT_STEPS, ...COMPUTERS_LAST_STEPS], phase: "parallel", estimate: 150, ownHome: true },
+  { id: "computers", rows: [...COMPUTERS_STEPS, ...MOUNT_STEPS, ...COMPUTERS_LAST_STEPS, ...ENV_SHELL_STEPS, ...KEYS_SYNC_STEPS], phase: "parallel", estimate: 150, ownHome: true },
+  // The Office plugin (office-step.ts): the engine downloads its three editors on the runner, so it keeps to a unit of its own.
+  // Measured at 520 s over rows 177 to 184 (run 48898670614, the second-open and picture rows failing early), and the row for a
+  // second file over an edited one and the two for a panel opened again add to it: 650. The two rows of the save guard (a file
+  // the editor can't keep refused in four editors' fixtures, and Save as) add about 60 s each, not yet measured: 770.
+  { id: "office", rows: OFFICE_STEPS, phase: "parallel", estimate: 1000 },
+  // The Creative plugin (creative-step.ts): its Vector, PDF and Design panels, each editor downloaded by the engine on the runner
+  // (the five Design rows add about 350 s to the seven before them, not yet measured).
+  // The Photo library's seven rows (a fourth editor fetched, and two app restarts) add about 600 s, not yet measured.
+  { id: "creative", rows: CREATIVE_STEPS, phase: "parallel", estimate: 2100 },
+  // The Media plugin (media-step.ts): its Video panel and its Motion panel, each editor downloaded by the engine on the runner (the three Motion
+  // rows add a second download of 28 MB, two editor starts of about 2 s and two renders of a few seconds each, not yet measured: 900).
+  { id: "media", rows: MEDIA_STEPS, phase: "parallel", estimate: 900 },
+  // MOSS Editor (editor-step.ts): its panel opens with the server the build ships (no fetch), a file is edited and saved, and the server's folder is unchanged. The server's
+  // start is the long part (a cold open is printed; the limit is 120 s), the rest about a minute. The panel-close row (panel-close-hang-step.ts)
+  // runs about four minutes; the three state rows (editor-state-step.ts) add an app restart, a second folder's editor and the trust page read
+  // twice: about three minutes, not yet measured.
+  { id: "editor", rows: EDITOR_STEPS, phase: "parallel", estimate: 840 },
+  // The device preview plugin against the real tool (preview-device-step.ts): its OK card and the engine's fetch of the tool, on a runner's macOS only (its own CI job).
+  { id: "preview-device", rows: PREVIEW_DEVICE_STEPS, phase: "parallel", estimate: 240 },
   { id: "cold", rows: [COLD_START_STEP], phase: "serial", estimate: 16 },
   { id: "idle", rows: [IDLE_STEP], phase: "serial", estimate: 45 },
   // lane HS: the background host's rows start their own daemon (and the host) on a home no other unit has used: beside other
@@ -166,7 +197,9 @@ export function units(steps: readonly string[] = FULL_STEPS): Unit[] {
   const others = OTHERS.map((u) => ({ ...u, rows: u.rows.filter(here) }));
   const taken = new Set([...OTHERS, ...windows].flatMap((u) => u.rows));
   // A unit all of whose rows run elsewhere is left out (a unit whose rows all went elsewhere is removed from the table).
-  return [{ id: "chain", rows: steps.filter((s) => !taken.has(s) && here(s)), phase: "parallel", estimate: 270 }, ...windows, ...others.filter((u) => u.rows.length > 0)];
+  // 270 s measured, and 270 for the upgrade pair's kept-state rows (upgrade-kept-step.ts; about 2 min in the old half and 2 in
+  // the new, not yet measured, with margin).
+  return [{ id: "chain", rows: steps.filter((s) => !taken.has(s) && here(s)), phase: "parallel", estimate: 540 }, ...windows, ...others.filter((u) => u.rows.length > 0)];
 }
 
 /** Which unit runs a row (by name). */
@@ -217,7 +250,8 @@ export function chainOwnRuns(asked: readonly UnitId[] | undefined, all: readonly
 /** The units whose rows need the engine's source seam (the host units start their host through MOSS_HOST_COMMAND, which a
  *  packaged core ignores, and a test-marked core never starts a host through the OS; the canvas unit's "Open in MOSS" asks the
  *  acceptance daemon's own `launchProgram`, which only the source daemon has): they stay source-only. */
-export const SOURCE_ONLY_UNITS: readonly UnitId[] = ["host", "browser-host", "surface-copy-host", "canvas-app", "computers"];
+// `office`, `creative` and `media` download their editors from GitHub, so they never run in the packaged try on the owner's Mac: source runs on runners only.
+export const SOURCE_ONLY_UNITS: readonly UnitId[] = ["host", "browser-host", "surface-copy-host", "canvas-app", "computers", "office", "creative", "media", "preview-device"];
 
 /** What a packaged run (a try's test twin, scripts/try/run.sh) names with `--units`: every unit there is but the
  *  source-only ones, with `main` for the chain and the window's three. A run with no `--units` is the table from before

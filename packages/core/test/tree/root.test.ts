@@ -1,7 +1,7 @@
 // The tree on each computer's own disk: this computer's own entry is a link to its home folder, `bots/` to its bots'
 // folder, nothing else is there, and `home/` is read-only (spec §9.1 "Same-computer paths are native").
 import { describe, expect, test } from "bun:test";
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { isContractError } from "../../src/contracts/common";
@@ -16,7 +16,7 @@ async function elevated(): Promise<boolean> {
 }
 
 describe("the tree folder", () => {
-  test("home/<this computer> is the home folder; other computers aren't on disk; home/ is read-only", async () => {
+  test("home/<this environment> is the home folder; other environments aren't on disk; home/ is read-only", async () => {
     const base = realpathSync(mkdtempSync(join(tmpdir(), "lane-j-root-")));
     const home = join(base, "home");
     mkdirSync(join(home, "project"), { recursive: true });
@@ -73,8 +73,44 @@ describe("the tree folder", () => {
 
   test("where it lives on each OS, outside every home folder", () => {
     expect(defaultTreeRoot({ XDG_RUNTIME_DIR: "/run/user/1000" }, "linux")).toBe("/run/user/1000/moss");
-    expect(isContractError((() => { try { defaultTreeRoot({}, "linux"); } catch (e) { return e; } })(), "invalid")).toBe(true);
     expect(defaultTreeRoot({}, "macos")).toMatch(/^\/Users\/Shared\/moss-\d+$/);
     expect(defaultTreeRoot({ ProgramData: "C:\\ProgramData", USERNAME: "me" }, "windows")).toBe("C:\\ProgramData\\MOSS\\tree-me");
+  });
+
+  const dir = (uid: number, mode = 0o700) => ({ isDirectory: () => true, isSymbolicLink: () => false, uid, mode: 0o040000 | mode });
+  const link = (uid: number) => ({ isDirectory: () => false, isSymbolicLink: () => true, uid, mode: 0o120777 });
+
+  test("on Linux without XDG_RUNTIME_DIR: /run/user/<uid>/moss when that folder is the person's", () => {
+    expect(defaultTreeRoot({}, "linux", { uid: 1000, lstat: (p) => (p === "/run/user/1000" ? dir(1000) : undefined) })).toBe("/run/user/1000/moss");
+    expect(defaultTreeRoot({ XDG_RUNTIME_DIR: "" }, "linux", { uid: 501, lstat: (p) => (p === "/run/user/501" ? dir(501) : undefined) })).toBe("/run/user/501/moss");
+  });
+
+  test("on Linux without XDG_RUNTIME_DIR and no such folder of the person's: /tmp/moss-<uid>", () => {
+    expect(defaultTreeRoot({}, "linux", { uid: 1000, lstat: () => undefined })).toBe("/tmp/moss-1000");
+    expect(defaultTreeRoot({}, "linux", { uid: 1000, lstat: () => dir(0) })).toBe("/tmp/moss-1000");
+    expect(defaultTreeRoot({}, "linux", { uid: 1000, lstat: () => link(1000) })).toBe("/tmp/moss-1000");
+    expect(defaultTreeRoot({}, "linux", { uid: 1000, lstat: () => dir(1000, 0o755) })).toBe("/tmp/moss-1000");
+  });
+
+  test("on Linux with XDG_RUNTIME_DIR set: it is used as before", () => {
+    expect(defaultTreeRoot({ XDG_RUNTIME_DIR: "/run/user/7" }, "linux", { uid: 1000, lstat: () => dir(1000) })).toBe("/run/user/7/moss");
+  });
+
+  test("a tree folder that is a link is refused with a plain error", async () => {
+    const base = realpathSync(mkdtempSync(join(tmpdir(), "lane-x2-root-")));
+    mkdirSync(join(base, "elsewhere"));
+    const root = join(base, "moss-1000");
+    symlinkSync(join(base, "elsewhere"), root);
+    const err = await ensureTreeRoot({ root, self: "Studio", home: join(base, "home"), botsRoot: join(base, "bots"), os: "linux" }).then(() => undefined, (e) => e);
+    expect(isContractError(err, "refused")).toBe(true);
+    expect(readdirSync(join(base, "elsewhere"))).toEqual([]);
+  });
+
+  test("a tree folder another user owns is refused with a plain error", async () => {
+    const uid = process.getuid?.();
+    if (uid === undefined || uid === 0) return;
+    const err = await ensureTreeRoot({ root: "/", self: "Studio", home: "/nonexistent-home", botsRoot: "/nonexistent-bots", os: "linux" }).then(() => undefined, (e) => e);
+    expect(isContractError(err, "refused")).toBe(true);
+    expect(String((err as Error).message)).toContain("belongs to another user");
   });
 });

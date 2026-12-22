@@ -4,13 +4,17 @@
 //   assistant_message, thinking_delta and thinking_block, tool_call and tool_result, question_asked and
 //   question_resolved, turn_completed, session_titled; and approval_requested and approval_resolved, which only old
 //   sessions from the app MOSS replaces hold (the archive), drawn as notes since no sealed card exists for them;
-// - MOSS's session events (`sessions.ts`): bot_message, agent_message, session_message, agent_finished, routine_result, note,
+// - MOSS's session events (`sessions.ts`): bot_message, agent_message, session_message, agent_finished, routine_result
+//   (only when its bot could not write the run up), routine_notification (never drawn: the bot's reply carries it), note,
 //   plugin_message;
 // - the cards (`approvals.ts`): card_pending and card_resolved, for this session's cards. A card carries no text; the
 //   view places its sealed frames.
 // Events the view doesn't know are skipped, as the inherited clients do.
+import { coarseStatus, endOfReason, type EndedItem } from "./agent-end";
+import { S } from "./strings";
 import type {
-  ApprovalItem, ApprovalState, ConversationItem, NoteItem, Question, QuestionItem, ReasoningKind, ThinkingItem, ToolCall, ToolItem, TurnState,
+  AgentReportItem, ApprovalItem, ApprovalState, BotItem, ConversationItem, Delivery, FilesItem, NoteItem, Question, QuestionItem, ReasoningKind, ReplyFileView, RoutineResultItem,
+  ThinkingItem, ToolCall, ToolItem, TurnState, UserItem,
 } from "./types";
 
 export type CoreEvent = Record<string, unknown>;
@@ -51,7 +55,47 @@ export function toolHint(argsJson: string | undefined): string | undefined {
   return undefined;
 }
 
+/** The seqs a `turn_started.messages` or a `message_delivery.messages` names: numbers (the event's own shape), or a record
+ *  holding one as `seq`; anything else is skipped. */
+function seqsOf(v: unknown): number[] {
+  if (!Array.isArray(v)) return [];
+  return v.flatMap((x): number[] => {
+    const n = num(x) ?? num((x as { seq?: unknown } | null)?.seq);
+    return n === undefined ? [] : [n];
+  });
+}
+
 const OUTCOME: Record<string, ApprovalState> = { approved: "approved", denied: "denied", expired: "expired", withdrawn: "withdrawn", cancelled: "cancelled" };
+
+const REPLY_FILE_STATES = new Set(["ok", "missing", "refused", "too_large", "unchecked"]);
+
+/** A reply's file entries (`ReplyFile` in the protocol — read as plain records, like every other field here):
+ *  only an entry that parses whole is carried; its preview rides as a data URL. */
+export function readReplyFiles(v: unknown, seq?: number): ReplyFileView[] | undefined {
+  if (!Array.isArray(v)) return undefined;
+  const out: ReplyFileView[] = [];
+  for (const f of v) {
+    if (f === null || typeof f !== "object") continue;
+    const r = f as Record<string, unknown>;
+    const n = num(r.n);
+    const name = str(r.name);
+    const kind = r.kind === "picture" || r.kind === "file" ? r.kind : undefined;
+    const state = typeof r.state === "string" && REPLY_FILE_STATES.has(r.state) ? (r.state as ReplyFileView["state"]) : undefined;
+    if (n === undefined || !name || kind === undefined || state === undefined) continue;
+    const preview = str(r.preview);
+    const treePath = str(r.treePath);
+    const written = str(r.written);
+    out.push({
+      n, name, kind, state,
+      ...(num(r.size) !== undefined ? { size: num(r.size) } : {}),
+      ...(str(r.reason) ? { reason: str(r.reason) } : {}),
+      ...(preview ? { previewUrl: `data:image/jpeg;base64,${preview}` } : {}),
+      ...((treePath ?? written) ? { path: treePath ?? written } : {}),
+      ...(seq !== undefined ? { seq } : {}),
+    });
+  }
+  return out.length === 0 ? undefined : out;
+}
 
 /** Projects a session's events, oldest first, into the view's items and the turn's state. */
 /** A plugin's one-line text: a string without line breaks or control characters, cut to `max`; otherwise nothing. */
@@ -76,6 +120,8 @@ export function readDisplay(v: unknown): ToolCall["display"] | undefined {
 export function project(events: readonly CoreEvent[], options: ProjectOptions = {}): Projection {
   const name = (kind: "bot" | "agent" | "plugin" | "device" | "session", id: string) => options.name?.(kind, id) ?? id;
   const items: ConversationItem[] = [];
+  // Keep nested calls in the working list until results, stops and approvals have updated them.
+  const nested = new Set<ToolCall>();
   const byId = new Map<string, ConversationItem>();
   const add = <T extends ConversationItem>(item: T): T => {
     items.push(item);
@@ -90,6 +136,31 @@ export function project(events: readonly CoreEvent[], options: ProjectOptions = 
   let failedNote: NoteItem | undefined;
   /** What the engine said about this turn's failure (the provider's reason, or MOSS's): the failed turn's one line. */
   let failedWhy: string | undefined;
+  /** The messages that can carry a delivery mark, by the seq of the event each was first shown as. */
+  const marked = new Map<number, ConversationItem & { delivery?: Delivery }>();
+  /** Routine runs whose report arrived as a notification (not drawn): the bot's next written reply carries the
+   *  quiet way to open its run, so its side thread stays reachable from the words that replace the result. */
+  const pendingThreads: string[] = [];
+  const takeThread = (item: BotItem): void => {
+    if (item.threadId === undefined && pendingThreads.length > 0) item.threadId = pendingThreads.shift();
+  };
+  /** A turn that ended saying nothing (a routine's report deliberately left quiet) leaves no bubble behind:
+   *  its empty streaming item goes, files-bearing ones stay. */
+  const pruneEmpty = (item: BotItem): boolean => {
+    if (item.text.trim() !== "" || item.files !== undefined) return false;
+    const at = items.indexOf(item);
+    if (at >= 0) items.splice(at, 1);
+    byId.delete(item.id);
+    if (streaming === item.id) streaming = undefined;
+    return true;
+  };
+  /** A message as the log first showed it: its `disposition` (the protocol's `MessageDisposition`; this view reads core events as plain
+   *  records, as it does every other field, and imports no protocol type). `queued` is the only one that marks; later events change the mark (`turn_started`, `message_delivery`). */
+  const mark = <T extends ConversationItem & { delivery?: Delivery }>(item: T, seq: number | undefined, e: CoreEvent): T => {
+    if (seq !== undefined) marked.set(seq, item);
+    if (e.disposition === "queued") item.delivery = { state: "queued" };
+    return item;
+  };
 
   for (const e of events) {
     const type = str(e.type);
@@ -106,10 +177,15 @@ export function project(events: readonly CoreEvent[], options: ProjectOptions = 
           ...files.map((f) => ({ n: f.n, kind: "file" as const, name: baseName(f.path), path: f.path })),
         ];
         const device = str(e.device) ?? str(e.clientName);
-        add({ id: `u${key}`, kind: "user", at, text, ...(seq !== undefined ? { seq } : {}), ...(attachments.length ? { attachments } : {}), ...(device ? { device: { id: device, name: name("device", device) } } : {}) });
+        mark(add<UserItem>({ id: `u${key}`, kind: "user", at, text, ...(seq !== undefined ? { seq } : {}), ...(attachments.length ? { attachments } : {}), ...(device ? { device: { id: device, name: name("device", device) } } : {}) }), seq, e);
         break;
       }
       case "turn_started":
+        // The messages this turn starts with (the one that started it, then the notes that waited): no longer queued.
+        for (const n of seqsOf(e.messages)) {
+          const item = marked.get(n);
+          if (item?.delivery?.state === "queued") delete item.delivery;
+        }
         failedNote = undefined;
         failedWhy = undefined;
         turn = { running: true, phase: "thinking" };
@@ -117,20 +193,38 @@ export function project(events: readonly CoreEvent[], options: ProjectOptions = 
       case "assistant_delta": {
         const delta = str(e.delta) ?? "";
         const open = streaming ? byId.get(streaming) : undefined;
-        if (open && open.kind === "bot") open.text += delta;
-        else streaming = add({ id: `s${++streams}`, kind: "bot", at, text: delta, streaming: true }).id;
+        if (open && open.kind === "bot") { open.text += delta; takeThread(open); }
+        else if (delta.trim() !== "") {
+          const item = add<BotItem>({ id: `s${++streams}`, kind: "bot", at, text: delta, streaming: true });
+          takeThread(item);
+          streaming = item.id;
+        }
         turn = { running: true, phase: "working" };
         break;
       }
       case "assistant_message": {
         const text = str(e.text) ?? "";
+        const files = readReplyFiles(e.files, seq);
         const open = streaming ? byId.get(streaming) : undefined;
         if (open && open.kind === "bot") {
           open.text = text;
           delete open.streaming;
           if (seq !== undefined) open.seq = seq;
-        } else if (text) add({ id: `m${key}`, kind: "bot", at, text, ...(seq !== undefined ? { seq } : {}) });
+          if (files !== undefined) open.files = files;
+          if (!pruneEmpty(open)) takeThread(open);
+        } else if (text.trim() !== "" || files !== undefined) {
+          const item = add<BotItem>({ id: `m${key}`, kind: "bot", at, text, ...(seq !== undefined ? { seq } : {}), ...(files !== undefined ? { files } : {}) });
+          takeThread(item);
+        }
         streaming = undefined;
+        break;
+      }
+      case "reply_files": {
+        const files = readReplyFiles(e.files, seq);
+        if (files !== undefined) {
+          const caption = str(e.caption);
+          add<FilesItem>({ id: `f${key}`, kind: "files", at, files, ...(caption ? { caption } : {}), ...(seq !== undefined ? { seq } : {}) });
+        }
         break;
       }
       case "thinking_delta":
@@ -160,6 +254,13 @@ export function project(events: readonly CoreEvent[], options: ProjectOptions = 
         if (computer) call.computer = computer;
         const title = oneLine(e.displayTitle, 60);
         if (title) call.displayTitle = title;
+        const parentId = str(e.parentCallId);
+        const parent = parentId && parentId !== callId ? byId.get(`c${parentId}`) : undefined;
+        // A transcript page can start inside a script. Keep those actions visible on their own.
+        if (parent?.kind === "tool") {
+          (parent.call.children ??= []).push(call);
+          nested.add(call);
+        }
         add<ToolItem>({ id: `c${callId}`, kind: "tool", at, call });
         turn = { running: true, phase: "working" };
         break;
@@ -244,11 +345,14 @@ export function project(events: readonly CoreEvent[], options: ProjectOptions = 
         break;
       }
       case "turn_completed": {
+        // A notification this turn never wrote up carries no run link into the next turn's reply.
+        pendingThreads.length = 0;
         failedNote = undefined;
         const open = streaming ? byId.get(streaming) : undefined;
         if (open && open.kind === "bot") {
           delete open.streaming;
           if (e.stopReason === "aborted") open.interrupted = true;
+          pruneEmpty(open);
         }
         streaming = undefined;
         for (const it of items) if (it.kind === "tool" && (it.call.status === "running" || it.call.status === "waiting")) it.call.status = "interrupted";
@@ -274,25 +378,25 @@ export function project(events: readonly CoreEvent[], options: ProjectOptions = 
         break;
       case "bot_message": {
         const from = str(e.from) ?? "bot";
-        add({ id: `r${key}`, kind: "agent-report", at, from: { kind: "bot", id: from, name: name("bot", from) }, text: str(e.text) ?? "", folded: turn.running });
+        mark(add<AgentReportItem>({ id: `r${key}`, kind: "agent-report", at, from: { kind: "bot", id: from, name: name("bot", from) }, text: str(e.text) ?? "", folded: turn.running }), seq, e);
         break;
       }
       case "agent_message": {
         const agent = str(e.agent) ?? "agent";
-        add({ id: `r${key}`, kind: "agent-report", at, from: { kind: "agent", id: agent, name: name("agent", agent) }, text: str(e.text) ?? "", folded: turn.running });
+        mark(add<AgentReportItem>({ id: `r${key}`, kind: "agent-report", at, from: { kind: "agent", id: agent, name: name("agent", agent) }, text: str(e.text) ?? "", folded: turn.running }), seq, e);
         break;
       }
       case "session_message": {
         // Another session's message (spec §9.5), drawn like a report, never as the person's words.
         const from = str(e.fromSession) ?? "session";
-        add({ id: `r${key}`, kind: "agent-report", at, from: { kind: "session", id: from, name: name("session", from) }, text: str(e.text) ?? "", folded: turn.running });
+        mark(add<AgentReportItem>({ id: `r${key}`, kind: "agent-report", at, from: { kind: "session", id: from, name: name("session", from) }, text: str(e.text) ?? "", folded: turn.running }), seq, e);
         break;
       }
       case "plugin_message": {
         const from = e.from as { pluginId?: string } | undefined;
         const id = from?.pluginId ?? "plugin";
         const app = e.app as { callId?: string } | undefined;
-        add({ id: `r${key}`, kind: "agent-report", at, from: { kind: "plugin", id, name: name("plugin", id) }, text: str(e.text) ?? "", ...(app?.callId ? { app: { callId: app.callId } } : {}) });
+        mark(add<AgentReportItem>({ id: `r${key}`, kind: "agent-report", at, from: { kind: "plugin", id, name: name("plugin", id) }, text: str(e.text) ?? "", ...(app?.callId ? { app: { callId: app.callId } } : {}) }), seq, e);
         break;
       }
       case "agent_finished": {
@@ -300,34 +404,65 @@ export function project(events: readonly CoreEvent[], options: ProjectOptions = 
         const rawBackend = str(e.backend);
         const backend = rawBackend === undefined ? undefined : options.backend?.(rawBackend) ?? rawBackend;
         const reason = str(e.stopReason);
-        add({
+        const end = endOfReason(reason);
+        mark(add<EndedItem>({
           id: `f${key}`, kind: "task-notification", at,
           task: { kind: "agent", agentId: agent, name: name("agent", agent), ...(backend ? { backend } : {}) },
-          status: reason === "aborted" ? "stopped" : reason === "error" ? "failed" : reason === "stalled" ? "stalled" : "completed",
+          status: coarseStatus(end),
+          end,
           ...(str(e.text) ? { report: str(e.text)! } : {}),
           ...(str(e.transcript) ? { transcriptPath: str(e.transcript)! } : {}),
-        });
+        }), seq, e);
+        break;
+      }
+      case "routine_notification": {
+        // The bot's report, not the person's: never drawn. Its run waits for the bot's written reply to carry.
+        const thread = str(e.sideThread);
+        if (thread) pendingThreads.push(thread);
         break;
       }
       case "routine_result": {
         const routine = str(e.routine) ?? "routine";
-        add({
+        mark(add<RoutineResultItem>({
           id: `o${key}`, kind: "routine-result", at,
           routine: { id: routine, name: str(e.name) ?? routine, computer: str(e.computer) ?? "" },
           status: e.failed === true ? "failed" : "succeeded",
           summary: str(e.text) ?? "",
           threadId: str(e.sideThread) ?? "",
-        });
+        }), seq, e);
         break;
       }
       case "note": {
         const from = e.from as { kind?: string; pluginId?: string } | undefined;
         const label = str(e.label);
         const text = str(e.text) ?? "";
-        add<NoteItem>({
+        mark(add<NoteItem>({
           id: `n${key}`, kind: "note", at, text: label ? `${label}: ${text}` : text,
           ...(from?.kind === "plugin" && from.pluginId ? { from: { kind: "plugin" as const, id: from.pluginId, name: name("plugin", from.pluginId) } } : {}),
-        });
+        }), seq, e);
+        break;
+      }
+      case "message_delivery": {
+        // Messages already shown changed how they stand: taken by the model (no longer queued), put back in line (queued again),
+        // or dropped, with the engine's reason.
+        const state = str(e.state);
+        const why = oneLine(e.why, 500);
+        for (const n of seqsOf(e.messages)) {
+          const item = marked.get(n);
+          if (item === undefined) continue;
+          if (state === "taken") { if (item.delivery?.state === "queued") delete item.delivery; }
+          else if (state === "waiting") item.delivery = { state: "queued" };
+          else if (state === "not_delivered") item.delivery = { state: "not_delivered", ...(why ? { why } : {}) };
+        }
+        break;
+      }
+      case "agent_start_refused": {
+        // A bot's agent start MOSS refused before anything began: one line, naming the backend as the registry does.
+        const backend = str(e.backend);
+        const reason = oneLine(e.reason, 500);
+        if (backend === undefined || reason === undefined) break;
+        const shown = options.backend?.(backend) ?? backend;
+        add<NoteItem>({ id: `n${key}`, kind: "note", at, text: S.agentNotStarted(shown.charAt(0).toUpperCase() + shown.slice(1), reason), tone: "warning" });
         break;
       }
       default:
@@ -336,5 +471,6 @@ export function project(events: readonly CoreEvent[], options: ProjectOptions = 
   }
   // The failed turn's note offers Try again only while it is the last thing in the transcript and no turn runs.
   if (failedNote !== undefined && items[items.length - 1] === failedNote && !turn.running) failedNote.retry = true;
-  return { items, turn, ...(title ? { title } : {}) };
+  const visible = nested.size ? items.filter((item) => item.kind !== "tool" || !nested.has(item.call)) : items;
+  return { items: visible, turn, ...(title ? { title } : {}) };
 }

@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { appCallTimeouts, outboundQueues, pingSilences, silenceReport } from "./ping-silences";
+import { appCallTimeouts, helloTimedOutOnce, helloTimingLines, outboundQueues, pingSilences, silenceReport } from "./ping-silences";
 
 const ENGINE = [
   "[plugins] plugins: ex-fit's client built (1350 bytes)",
@@ -37,4 +37,14 @@ test("the report says the counts first, then the lines", () => {
 
 test("each app connection's outbound queue line is read with its numbers", () => {
   expect(outboundQueues(ENGINE).map((q) => [q.peakBytes, q.longestBacklogMs, q.drains])).toEqual([[2400000, 9800, 290], [0, 0, 0]]);
+});
+
+test("one timeout of the app's hello timer is read as such; a coded refusal, a second timeout or a setup failure is not", () => {
+  const timeout = "[moss-app] pair: the daemon refused the hello (-32901: protocol.hello took longer than 5000 ms)";
+  expect(helloTimedOutOnce(`${timeout}\n[moss-app] start-time: pair hello took 40 ms (done at 900 ms)`)).toBe(true);
+  expect(helloTimedOutOnce(`${timeout}\n${timeout}`)).toBe(false);
+  expect(helloTimedOutOnce("[moss-app] pair: the daemon refused the hello (-32010: this app is behind)")).toBe(false);
+  expect(helloTimedOutOnce(`${timeout}\n[moss-app] pair: setting up the connection failed (x)`)).toBe(false);
+  expect(helloTimedOutOnce("[moss-app] start-time: pair hello took 40 ms (done at 900 ms)")).toBe(false);
+  expect(helloTimingLines(`${timeout}\n[moss-app] start-time: pair dial took 3 ms (done at 500 ms)`, "[moss] app peer check took 812 ms")).toContain("app peer check took 812 ms");
 });

@@ -8,17 +8,93 @@ Two phone apps built from one shared module, mirroring the iPhone apps (`apps/io
   fits both), `FakeEngineClient` with the iPhone fake's sample data, the faces (a port of the desktop kit, held to the
   JavaScript by `LivingBotsTest`), and every screen in Jetpack Compose and Material 3.
 
-No networking yet: the screens run on the fake, as the iPhone's do. Nothing here asks for a fingerprint, a face or the device
-credential.
+Two builds of each app, picked by the product flavour `engine`:
+
+- `real`: what a person runs. The screens run on the shared phone core (`native/phone-core`, through the `:engine` module and its
+  Kotlin binding): pairing, the link to the computer, bots, sessions and cards. It holds no sample data and no test hook.
+- `fake`: the in-memory sample (`FakeEngineClient`), for the pictures, the JVM tests and a run with no computer.
+
+The core and the binding are built, and the real build proven against a real engine in an emulator (both apps pair, list, talk,
+answer a card, survive the engine restarting and unpair), by `.github/workflows/android-engine.yml`. Nothing here asks for a
+fingerprint, a face or the device credential.
+
+A conversation whose bot or coding session has a browser tab open on the computer shows a Browser button: the live view of that
+tab (`TabWatchScreen`, `TabWatchModel`), as on the iPhone. H.264 goes through `MediaCodec` (low-latency mode on Android 11 and
+newer) onto a `SurfaceView`, whole JPEG pictures through `BitmapFactory`; VP8 is said to be unsupported. "Take over" holds the tab
+(the bot waits): taps, a one-finger drag, a two-finger pan and the keyboard then go to the tab, and "Give back" or leaving the
+screen lets the bot go on. Over a slow relay the computer sends pictures only, and the screen says so. Not here yet: the phone as a browser place for a bot.
+
+Settings has a Screen row (`ScreenFlow`, `ScreenWatchModel`): the paired computer's displays, then the live view of one, decoded
+as the tab view is. A drag moves the pointer like a trackpad (a tap clicks, a two-finger tap right-clicks, a two-finger drag
+scrolls, hold then drag drags), or "Direct touch" puts it where the finger is; a mouse or trackpad pointer acts where it points;
+the soft keyboard sends text and Return, Backspace, Tab, Escape and the arrows as keys, and a hardware keyboard's keys go as the
+computer's key codes with their modifiers. Input is in the display's own points. A cancelled touch, lost keyboard focus and
+leaving the screen let go of every button and key held before the watch stops.
+
+MOSS asks for the camera (`android.permission.CAMERA`, not required: `android.hardware.camera.any` is optional). It is asked
+for once, when the pairing screen shows its scanner and after a line saying what it is for, to read the QR code on the computer
+(CameraX and ZXing's own reader; no Google Play services). Nothing is recorded or kept. If it is refused, or the phone has no
+camera, the pairing code can be pasted into the field that is always under the scanner. The composer's Camera row (a picture
+for a message) asks for the same permission the first time it is used.
+MOSS Code also declares the foreground-service permissions and the notification permission of its tab bar's keep-current service
+(below).
+
+## MOSS Code's tab bar and the keep-current service
+
+MOSS Code has an icon-only bar under the composer and under the session list (MOSS has none). Until the person first edits it,
+it shows the running sessions across all his computers, up to four; after that it is his own list, kept per computer on this
+phone (up to 16). Past four it scrolls. A tap switches the shown conversation (no stacking); a long press opens a menu (change
+icon, move, remove, edit bar); "Edit bar" has a search, because there can be hundreds of sessions. The [shared icon kit](../../docs/moss-brand.md#control-icons) supplies all 24 drawings. The picker follows the order in
+`packages/plugin-sdk/src/ui/session-icons/session-icons.json`. `SessionIconsTest` compares the Android copy with that file. A session's default icon is
+`ids[fnv1a32(session id) % 24]`, the same on every platform.
+
+Every session on the bar is followed live (`session.attach`; the client holds up to 32 followed sessions, the bar's are pinned
+and never let go for another conversation, and a conversation the bar drops is detached), and coming back to the front dials the computer at once and
+follows each again from its last event, in one pass.
+
+When the app leaves the front with something on the bar, `KeepCurrentService` (a foreground service of type `remoteMessaging`,
+started from `onStop` while the app is still visible) keeps the link and the bar's sessions current for up to 10 minutes, with a
+low-importance notification "Keeping N sessions current". It stops at 10 minutes, when the app is back in front, or when the bar
+is empty. Permissions: `FOREGROUND_SERVICE`, `FOREGROUND_SERVICE_REMOTE_MESSAGING` and `POST_NOTIFICATIONS` (asked once, when the
+bar first has an item; if it is refused the service still runs, only its line is hidden). If Android refuses to start it
+(`ForegroundServiceStartNotAllowedException`), the app logs it once and carries on.
+
+A session's icon is the engine's (`SessionView.icon`, set with `session.setIcon` through phone-core's `set_session_icon`; `null`
+clears it; it syncs to every device as the session's own change). An id the phone does not draw shows the default pick.
+
+### Play Console: foreground-service declaration (MOSS Code)
+
+- Foreground service type: `remoteMessaging` (`android:foregroundServiceType="remoteMessaging"`, permission
+  `FOREGROUND_SERVICE_REMOTE_MESSAGING`).
+- What it does for the user: MOSS Code is a remote control for coding sessions running on the person's own computers. When the
+  person puts the app away, the service keeps the app's connection to those computers open, and the sessions on the tab bar
+  receive their new messages, for at most 10 minutes, so that coming back to the app shows each session current and the person
+  can move between them at once.
+- Why a foreground service and nothing lighter: the connection is a live, two-way link to the person's computer that must stay
+  open while the app is not visible; scheduled or deferred work would let it close and every session would then have to be read
+  again from the start. The person sees it at all times: a notification, "Keeping N sessions current".
+- Limits: it starts only from the visible app (the activity's `onStop`), never at boot or from a broadcast; it stops itself
+  after 10 minutes, as soon as the app is in front again, and when the bar is empty. It collects nothing and sends nothing but
+  the link the app already has with the person's own computer.
+- Demonstration for review: open MOSS Code with a computer paired and a session running, press Home; the notification appears
+  and disappears after 10 minutes or on return.
+
 
 ## Building
 
-Nothing is built on a developer Mac: `.github/workflows/android.yml` builds both apps on GitHub's Linux runners, runs the
-tests and uploads a picture of every screen in light and dark (`android-pictures`). Locally, with a JDK 21 and the Android
-SDK: `gradle -p apps/android :moss:assembleDebug :code:assembleDebug :shared:recordRoborazziDebug` (Gradle 8.13, the version
-the workflow pins; no wrapper jar is committed).
+Nothing is built on a developer Mac: `.github/workflows/android.yml` builds both apps (the `fake` build), runs the shared
+module's tests and uploads a picture of every screen in light and dark (`android-pictures`). `android-engine.yml` builds the
+`real` build of both apps and uploads the two APKs as the artifact `android-real-apks`. They are debug-signed with the runner's own
+debug key, which is different every run, so a newer one cannot be installed over an older one: uninstall the older app first.
+Locally, with a JDK 21 and the Android SDK, the fake build and its pictures:
+`gradle -p apps/android :moss:assembleFakeDebug :code:assembleFakeDebug :shared:recordRoborazziFakeDebug` (Gradle 9.8.2, the
+version the workflows pin; no wrapper jar is committed). The real build also needs the core's native libraries and binding
+(the first steps of `android-engine.yml`).
 
-For a picture of one state on a device, the activity takes the iPhone's launch arguments as extras, for example
+Every dependency is checked against `gradle/verification-metadata.xml`. A new one is recorded by a by-hand run of
+`android-engine.yml` with `write_verification_metadata`, which prints the change in its log.
+
+For a picture of one state on a device (the fake build), the activity takes the iPhone's launch arguments as extras, for example
 `adb shell am start -n com.waifucave.moss.android/.MainActivity --es screen conversation --es scenario midTurn`.
 
 ## Minimum Android version: 8.0 (API 26)

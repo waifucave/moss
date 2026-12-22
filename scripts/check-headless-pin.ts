@@ -1,7 +1,7 @@
 // The headless shell's pin follows the app's Electron (spec §12.1, plan §4 M-M2): where no app runs, the bots'
 // browser is Chrome for Testing's headless shell, pinned by SHA-256 to the Chromium of the app's Electron, or to the
 // nearest build of the same milestone when that exact build isn't published. Lane L keeps the pin in
-// plugins/moss/plugins/browser/headless-shell.pins.json; this check holds it to the Electron in
+// packages/core/src/browser/headless/headless-shell.pins.json; this check holds it to the Electron in
 // apps/desktop/package.json on every change, so an Electron upgrade can't land without moving it.
 //
 //   bun scripts/check-headless-pin.ts [--metadata <releases.json>] [--known-good <known-good-versions-with-downloads.json>]
@@ -16,8 +16,9 @@
 import { existsSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { fetchWithRetry } from "./fetch-retry";
 
-export const PIN_FILE = "plugins/moss/plugins/browser/headless-shell.pins.json";
+export const PIN_FILE = "packages/core/src/browser/headless/headless-shell.pins.json";
 /** Lane L's headless browser's integrity file: once it exists, so must the pin. */
 export const HEADLESS_MARKER = "packages/core/src/browser/headless/integrity.json";
 export const ELECTRON_RELEASES = "https://releases.electronjs.org/releases.json";
@@ -108,7 +109,8 @@ export async function main(argv: readonly string[], root: string): Promise<numbe
   const load = async (flag: string, url: string): Promise<unknown> => {
     const at = argv.indexOf(flag);
     if (at >= 0) return JSON.parse(readFileSync(argv[at + 1]!, "utf8"));
-    const res = await fetch(url, { signal: AbortSignal.timeout(FETCH_TIMEOUT_MS) });
+    // The names job runs this on every change: a busy host (429, 503) or a dropped connection is asked again, bounded (scripts/fetch-retry.ts).
+    const res = await fetchWithRetry(url, {}, { timeoutMs: FETCH_TIMEOUT_MS, log: (line) => console.log(`check-headless-pin: ${line}`) });
     if (!res.ok) throw new Error(`${url}: HTTP ${res.status}`);
     return res.json();
   };

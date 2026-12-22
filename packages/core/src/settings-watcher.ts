@@ -25,9 +25,10 @@ export interface SettingsWatcherDeps<T = Settings> {
 
 /** The stat look's interval. macOS delivers an fs.watch event on settings.json seconds after the write when much else
  *  is watched (the plugin registry's folders: measured 3.7 s, 9 s and past 16 s with the bundled model plugins, past
- *  30 s on 14f's acceptance), so a change to the reviewer role or any setting waited that long; one stat a second
- *  bounds it. */
-export const SETTINGS_POLL_MS = 1_000;
+ *  30 s on 14f's acceptance), so a change to the reviewer role or any setting waited that long; the stat look bounds
+ *  it. It was one stat a second; five seconds bounds the notice just as surely against those measured latencies (the
+ *  event itself usually arrives first) and costs an idle engine a fifth of the wakeups. */
+export const SETTINGS_POLL_MS = 5_000;
 
 /** When `start` re-reads the file after arming its watch: the next tick, then after FSEvents' arming latency. */
 const CATCH_UP_AFTER_MS = [0, 1_000] as const;

@@ -30,7 +30,7 @@ function deps(): CapabilityDeps {
     sessions: { models: [], sessions: { store: { list: () => [], lastEventTs: () => 0, transcriptPath: () => "" } } as never },
     computer: { computerUse: () => undefined },
     computerUseEnabled: () => true,
-    browser: { browser: { tabs: () => ({ tabs: [], activeTabId: undefined }) as never, openTab: () => "t", ...panel } },
+    computerUseAvailable: () => true,
     office: { office: { ...panel, dirsOf: () => [] as never } },
     lsp: { lsp: () => undefined },
   };
@@ -60,8 +60,8 @@ function expectedToolsOf(key: string, mode: SessionMode): string[] {
     .sort();
 }
 
-describe("ComputerV2 (2026-10-08): exactly one computer server", () => {
-  test("computer_v2 by default; the old computer with legacyComputer; neither with computer use off", () => {
+describe("ComputerV2 (2026-10-08): exactly one environment server", () => {
+  test("computer_v2 by default; the old environment with legacyComputer; neither with computer use off", () => {
     const keys = (d: CapabilityDeps) => Object.keys(buildCapabilitiesFor(SESSION, d)).filter((k) => k.startsWith("moss__computer"));
     expect(keys(deps())).toEqual(["moss__computer_v2"]);
     expect(keys({ ...deps(), legacyComputer: () => false })).toEqual(["moss__computer_v2"]);
@@ -93,7 +93,7 @@ describe("P8b-37: what each server ADVERTISES follows the session's mode", () =>
     }
   });
 
-  test("`computer` is code+dispatch, `office` is code ONLY (2026-10-01); `browser` is in all three", () => {
+  test("`computer` is code+dispatch, `office` is code ONLY (2026-10-01)", () => {
     for (const mode of ["code", "dispatch"] as const) {
       expect(toolsOf(serversFor(mode), "computer")).toEqual(["computer"]);
     }
@@ -101,9 +101,6 @@ describe("P8b-37: what each server ADVERTISES follows the session's mode", () =>
     expect(toolsOf(serversFor("dispatch"), "office")).toEqual([]);
     expect(toolsOf(serversFor("chat"), "computer")).toEqual([]);
     expect(toolsOf(serversFor("chat"), "office")).toEqual([]);
-    for (const mode of ["code", "dispatch", "chat"] as const) {
-      expect(toolsOf(serversFor(mode), "browser")).toEqual(["browser"]);
-    }
   });
 
   test("every server in every mode advertises exactly what the table says it should", () => {

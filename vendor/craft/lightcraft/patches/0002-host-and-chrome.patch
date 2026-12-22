@@ -1,0 +1,112 @@
+diff --git a/crates/ui-egui/src/app/frame.rs b/crates/ui-egui/src/app/frame.rs
+index 520b73f..5e85680 100644
+--- a/crates/ui-egui/src/app/frame.rs
++++ b/crates/ui-egui/src/app/frame.rs
+@@ -477,7 +477,9 @@ impl LightcraftApp {
+         }
+         // Order matters: earlier panels take the full edge (top bar spans the window; the tool strip,
+         // right panels and left panel run to the bottom; the bottom bar sits between them).
+-        panels::topbar::show(self, ui);
++        if !crate::moss::embedded() {
++            panels::topbar::show(self, ui);
++        }
+         panels::library_problem::banner(self, ui);
+         panels::strip::show(self, ui);
+         // filled: the gaps the dock leaves between its panes show chrome, not the dark clear colour
+diff --git a/crates/ui-egui/src/dialogs.rs b/crates/ui-egui/src/dialogs.rs
+index 20f2c35..9338d00 100644
+--- a/crates/ui-egui/src/dialogs.rs
++++ b/crates/ui-egui/src/dialogs.rs
+@@ -2115,7 +2115,7 @@ fn about_body(app: &mut LightcraftApp, ui: &mut egui::Ui, t: &Tokens, dlg: &mut
+                 crate::theme::font_credits(app.chinese_font.is_some())
+             ));
+             ui.add_space(10.0);
+-            let r = crate::button::Button::new("Join the ArtCraft Discord")
++            let r = crate::button::Button::new("Community")
+                 .primary()
+                 .large()
+                 .min_width(260.0)
+@@ -2129,7 +2129,7 @@ fn about_body(app: &mut LightcraftApp, ui: &mut egui::Ui, t: &Tokens, dlg: &mut
+             for (label, url) in [
+                 ("LightCraft website", crate::links::APP_PAGE),
+                 ("Source code on GitHub", crate::links::GITHUB),
+-                ("ArtCraft — more creative apps", crate::links::WEBSITE),
++                ("More apps", crate::links::WEBSITE),
+             ] {
+                 let r = ui.link(crate::i18n::tr(label)).on_hover_text(url);
+                 if r.clicked() {
+diff --git a/crates/ui-egui/src/dialogs/updates_ui.rs b/crates/ui-egui/src/dialogs/updates_ui.rs
+index a0f6908..25a4986 100644
+--- a/crates/ui-egui/src/dialogs/updates_ui.rs
++++ b/crates/ui-egui/src/dialogs/updates_ui.rs
+@@ -1,6 +1,6 @@
+ //! Software updates, background check at startup, and startup prompt modal.
+ //!
+-//! Nightly is updated by the ArtCraft Launcher, never by this app's stable release feed: every entry
++//! Nightly is updated by the the launcher, never by this app's stable release feed: every entry
+ //! point below returns early on [`crate::channel::is_nightly`], so no check runs, no result dialog
+ //! opens and a ready stable update is never installed under a Nightly build.
+ 
+diff --git a/crates/ui-egui/src/links.rs b/crates/ui-egui/src/links.rs
+index 151fac9..614811e 100644
+--- a/crates/ui-egui/src/links.rs
++++ b/crates/ui-egui/src/links.rs
+@@ -3,11 +3,11 @@
+ /// The app's id in ArtCraft URLs.
+ pub const APP: &str = "lightcraft";
+ /// The ArtCraft community Discord.
+-pub const DISCORD: &str = "https://discord.gg/artcraft";
++pub const DISCORD: &str = "";
+ /// The ArtCraft website.
+-pub const WEBSITE: &str = "https://getartcraft.com";
++pub const WEBSITE: &str = "";
+ /// This app's page on the ArtCraft website.
+-pub const APP_PAGE: &str = "https://getartcraft.com/apps/lightcraft";
++pub const APP_PAGE: &str = "";
+ /// This app's source repository.
+ pub const GITHUB: &str = "https://github.com/storytold/lightcraft";
+ 
+@@ -17,10 +17,10 @@ pub const HELP: &str = "https://github.com/storytold/lightcraft/tree/main/docs";
+ 
+ pub const LINKS: &[(&str, &str, &str)] = &[
+     ("app.help", "LightCraft Help", HELP),
+-    ("app.discord", "Join the ArtCraft Discord…", DISCORD),
++    ("app.discord", "Community", DISCORD),
+     ("app.website", "LightCraft Website", APP_PAGE),
+     ("app.github", "LightCraft on GitHub", GITHUB),
+-    ("app.artcraft", "ArtCraft Website", WEBSITE),
++    ("app.artcraft", "Website", WEBSITE),
+     ("app.feedback", "Send Feedback…", FEEDBACK),
+ ];
+ 
+diff --git a/crates/ui-egui/src/menus/ui_commands.rs b/crates/ui-egui/src/menus/ui_commands.rs
+index cf2b75b..47bf3fe 100644
+--- a/crates/ui-egui/src/menus/ui_commands.rs
++++ b/crates/ui-egui/src/menus/ui_commands.rs
+@@ -273,11 +273,11 @@ pub const UI_COMMANDS: &[UiCommand] = &[
+     ("app.whatsNew", "What's New", None, "Help"),
+     ("dialog.cull", "Assisted Culling…", None, "Photo"),
+     ("app.help", "LightCraft Help", Some("F1"), "Help"),
+-    ("app.discord", "Join the ArtCraft Discord…", None, "Help"),
++    ("app.discord", "Community", None, "Help"),
+     ("app.feedback", "Send Feedback…", None, "Help"),
+     ("app.website", "LightCraft Website", None, "Help"),
+     ("app.github", "LightCraft on GitHub", None, "Help"),
+-    ("app.artcraft", "ArtCraft Website", None, "Help"),
++    ("app.artcraft", "Website", None, "Help"),
+     ("app.shortcuts", "Keyboard Shortcuts", Some("Cmd+/"), "Help"),
+     ("app.setShortcut", "Set Keyboard Shortcut", None, ""),
+     ("app.resetShortcuts", "Reset All Keyboard Shortcuts", None, ""),
+diff --git a/crates/ui-egui/src/panels/topbar.rs b/crates/ui-egui/src/panels/topbar.rs
+index 092142d..2dac649 100644
+--- a/crates/ui-egui/src/panels/topbar.rs
++++ b/crates/ui-egui/src/panels/topbar.rs
+@@ -192,7 +192,7 @@ fn right_icons(app: &mut LightcraftApp, ui: &mut egui::Ui, t: &Tokens, full: Rec
+         None => crate::i18n::tr("Import Photos…").to_string(),
+     };
+     for (id, icon, tip, cmd) in [
+-        ("discord", Icon::Chat, "Join the ArtCraft community on Discord", "app.discord"),
++        ("discord", Icon::Chat, "Community", "app.discord"),
+         ("cloud", Icon::Cloud, cloud_tip, ""),
+         ("help", Icon::Help, "Keyboard shortcuts", "app.shortcuts"),
+         ("share", Icon::Share, "Export", "dialog.export"),

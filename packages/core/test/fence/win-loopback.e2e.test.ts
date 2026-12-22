@@ -185,7 +185,7 @@ describe.skipIf(!run)("a bot's commands reach loopback and nothing else (the sta
     expect(ps.text).toContain("REFUSED");
   }, 1_800_000);
 
-  test("a bot's listener: its own next command reaches it, and so does the person's own program; another bot's account is recorded (loopback is the computer's, not an account's)", async () => {
+  test("a bot's listener: its own next command reaches it, and so does the person's own program; another bot's account is recorded (loopback is the environment's, not an account's)", async () => {
     const a = tools.lba!, b = tools.lbb!;
     const port = join(scratchOf("lba"), "p4.txt"), got = join(scratchOf("lba"), "g4.txt");
     const srv = put("lba", "srv4.ps1", serverScript("127.0.0.1", port, got, 5, 900)); // alive for the whole test: each command takes tens of seconds here

@@ -10,9 +10,9 @@
 import { afterEach, describe, expect, spyOn, test } from "bun:test";
 import * as hooksModule from "../src/runtime-sdk/turn-loop/hooks";
 import * as nodeModule from "../src/computers/node";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { join, relative } from "node:path";
 import { FileSecretStore } from "../src/auth/secret-store";
 import { botManifest, Drivers, pluginFromFolder, writePlugin } from "../src/bots/tests/fixtures";
 import { catalogPointDecl } from "../../plugin-sdk/src/catalogs/index";
@@ -92,7 +92,7 @@ async function pair(a: DeviceLinks, b: DeviceLinks): Promise<void> {
 }
 
 describe("the daemon's MOSS parts, booted", () => {
-  test("links, node and bot side start; device.*, main.* and bot.* answer over the socket; the main computer is the lease's; the stop closes them", async () => {
+  test("links, node and bot side start; device.*, main.* and bot.* answer over the socket; the main environment is the lease's; the stop closes them", async () => {
     const hs = startFakeHandshake();
     stops.push(() => hs.stop());
     const net = new MemoryNetwork();
@@ -134,7 +134,7 @@ describe("the daemon's MOSS parts, booted", () => {
     const laptop = await peer(net, hs, "Laptop");
     await pair(links, laptop.links);
     expect(await call("main.set", { device: links.key.id })).toEqual({ applied: true });
-    await waitFor("this computer holding the lease", () => links.main!.lease.state().holder === links.key.id && node.registry.self().isMain);
+    await waitFor("this environment holding the lease", () => links.main!.lease.state().holder === links.key.id && node.registry.self().isMain);
     await waitFor("the laptop seeing it", () => laptop.links.main!.lease.state().holder === links.key.id);
     const laptopNode = laptop.parts.node!;
     await waitFor("the laptop's tree naming Studio", () => laptopNode.registry.get("Studio")?.isMain === true);
@@ -169,6 +169,33 @@ describe("the daemon's MOSS parts, booted", () => {
     await waitFor("the laptop's link to go down", () => !laptop.links.transport.links().some((l) => l.peer === links.key.id && l.up));
   }, 60_000);
 
+  test("the links part is offered only after the bundled trees are staged, and says how long it waited", async () => {
+    const hs = startFakeHandshake();
+    stops.push(() => hs.stop());
+    const net = new MemoryNetwork();
+    const home = temp("moss-int-home-");
+    const lines: string[] = [];
+    const spy = spyOn(console, "error").mockImplementation((...a: unknown[]) => { lines.push(a.map(String).join(" ")); });
+    try {
+      daemon = await startDaemon({
+        home, secrets: new FileSecretStore(join(home, "secrets.json")), agentProvider: null, pair: false,
+        links: {
+          wire: (k) => net.endpoint(k.publicKey), handshake: new HandshakeClient({ baseUrl: hs.url, clock }), publicTime: null,
+          mainComputer, watch: () => () => {}, self: { name: "Studio", os: "macos" },
+        },
+        parts: { userHome: temp("moss-int-user-"), bots: await fakeBots() },
+      });
+      await daemon.mossParts.ready;
+    } finally {
+      spy.mockRestore();
+    }
+    const waited = lines.findIndex((l) => /^\[parts\] the links part waited \d+ ms for the bundled trees' staging$/.test(l));
+    const up = lines.findIndex((l) => l.startsWith("[parts] the links part is up"));
+    expect(waited).toBeGreaterThanOrEqual(0);
+    expect(up).toBeGreaterThan(waited);
+    expect(daemon.mossParts.links()).toBeDefined();
+  });
+
   test("a Mac on its own with no link sidecar: the links run local-only, and the node, the folder tree and the bot side start", async () => {
     const home = temp("moss-int-home-");
     const bots = await fakeBots();
@@ -195,7 +222,7 @@ describe("the daemon's MOSS parts, booted", () => {
     const side = daemon.mossParts.bots()!;
     expect(side.bots.list().map((b) => b.id).sort()).toEqual(["alpha", "luna"]); // the default bot (lane MC) and the moved plugin bot
     // Its own main: it runs its bots.
-    await waitFor("this computer running the bots", () => side.bots.botsRunHere().length === 2); // Luna and the default bot (lane MC)
+    await waitFor("this environment running the bots", () => side.bots.botsRunHere().length === 2); // Luna and the default bot (lane MC)
     const cli = { role: "cli" as const, token: daemon.tokens.harness, clientName: "int-test" };
     expect((await mossCall(daemon.socketPath, cli, "device.list", {}) as { devices: { isThis: boolean }[] }).devices).toEqual([expect.objectContaining({ isThis: true })]);
   }, 30_000);
@@ -368,7 +395,7 @@ describe("the daemon's MOSS parts at the edges", () => {
     expect(removed).toBe(1);
   }, 30_000);
 
-  test("a third party's per-computer MCP server this computer doesn't tick never starts; a bundled one runs here unless unticked", async () => {
+  test("a third party's per-computer MCP server this environment doesn't tick never starts; a bundled one runs here unless unticked", async () => {
     const net = new MemoryNetwork();
     const home = temp("moss-int-home-");
     const opened: string[] = [];
@@ -497,7 +524,7 @@ describe("the daemon's MOSS parts at the edges", () => {
     }
   }, 30_000);
 
-  test("the daemon's real boot hands the computer node its cloud option, with the plugin registry and host it started", async () => {
+  test("the daemon's real boot hands the environment node its cloud option, with the plugin registry and host it started", async () => {
     const net = new MemoryNetwork();
     const home = temp("moss-int-home-");
     let seen: unknown;
@@ -566,11 +593,13 @@ describe("the daemon's MOSS parts at the edges", () => {
 
   test("a start that never finishes: the stop waits about 5 s, closes what started, and leaves no socket", async () => {
     const home = temp("moss-int-home-");
+    let wireAsked = false;
     daemon = await startDaemon({
       home, secrets: new FileSecretStore(join(home, "secrets.json")), agentProvider: null, pair: false,
-      // The wire never comes up: the links' start hangs.
-      links: { wire: () => new Promise(() => {}), handshake: null, publicTime: null, mainComputer, watch: () => () => {} },
+      // The wire never comes up: the links' start hangs (it starts once the bundled trees are staged).
+      links: { wire: () => { wireAsked = true; return new Promise(() => {}); }, handshake: null, publicTime: null, mainComputer, watch: () => () => {} },
     });
+    await waitFor("the links' start", () => wireAsked);
     const socket = daemon.socketPath;
     const started = Date.now();
     await daemon.stop();
@@ -580,10 +609,55 @@ describe("the daemon's MOSS parts at the edges", () => {
     expect(took).toBeLessThan(10_000);
     expect(existsSync(socket)).toBe(false);
   }, 30_000);
+
+  test("a plugins' start held mid-step past the 5 s bound, then the stop: after it returns nothing under the home is made or changed, and the home removed stays gone", async () => {
+    const home = temp("moss-int-home-");
+    const lines: string[] = [];
+    const log = console.error;
+    console.error = (...a: unknown[]) => void lines.push(a.map(String).join(" "));
+    const listing = (): string[] => {
+      const out: string[] = [];
+      const walk = (d: string): void => {
+        for (const e of readdirSync(d, { withFileTypes: true })) {
+          const p = join(d, e.name);
+          if (e.isDirectory()) { out.push(`${relative(home, p)}/`); walk(p); continue; }
+          const st = statSync(p);
+          out.push(`${relative(home, p)} ${st.size} ${st.mtimeMs}`);
+        }
+      };
+      walk(home);
+      return out.sort();
+    };
+    try {
+      // The plugins' start is held between its pieces (after the staging, before the registry opens) for 8 s: past the
+      // stop's 5 s bound, so the start is still under way when the stop returns.
+      const heldMs = 8_000;
+      const startedAt = Date.now();
+      daemon = await startDaemon({
+        home, secrets: new FileSecretStore(join(home, "secrets.json")), agentProvider: null, pair: false,
+        links: { binary: null, handshake: null, publicTime: null, mainComputer, watch: () => () => {}, self: { name: "Studio", os: "macos" } },
+        parts: { userHome: temp("moss-int-user-"), bots: false },
+        pluginsOpenDelayMs: heldMs,
+      });
+      await waitFor("the links part", () => lines.some((l) => l.startsWith("[parts] the links part is up")));
+      await daemon.stop();
+      daemon = undefined;
+      const before = listing();
+      // The held piece ends after the stop; then 2 s more.
+      await Bun.sleep(Math.max(0, startedAt + heldMs - Date.now()) + 2_000);
+      expect(listing()).toEqual(before);
+      expect(lines.some((l) => l === "[plugins] not started: the engine stopped while the plugins were starting")).toBe(true);
+      rmSync(home, { recursive: true, force: true });
+      await Bun.sleep(500);
+      expect(existsSync(home)).toBe(false);
+    } finally {
+      console.error = log;
+    }
+  }, 40_000);
 });
 
-describe("the sessions' records across computers", () => {
-  test("the main computer's sessions are copied to the others as they run; a grant made there never grants on the copy", async () => {
+describe("the sessions' records across environments", () => {
+  test("the main environment's sessions are copied to the others as they run; a grant made there never grants on the copy", async () => {
     const hs = startFakeHandshake();
     stops.push(() => hs.stop());
     const net = new MemoryNetwork();

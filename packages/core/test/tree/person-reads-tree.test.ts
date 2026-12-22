@@ -43,8 +43,8 @@ async function two(rulesFor: (name: string, home: string) => string[]) {
 // Spelled as a person writes them (`~/…`), so the rule mapper is exercised on every system, a Windows home included.
 const rules = (_name: string, _home: string) => ["Read(~/notes/**)", "Read(**/.env)"];
 
-describe("another computer's bot", () => {
-  test("cannot Read, Grep, Glob or copy this computer's ruled-out files; what no rule names reads", async () => {
+describe("another environment's bot", () => {
+  test("cannot Read, Grep, Glob or copy this environment's ruled-out files; what no rule names reads", async () => {
     const { studio, laptop } = await two(rules);
     const tree = studio.node.tree;
     const read = await rejection(tree.read("home/Laptop/notes/diary.txt", { as: BOT, here: JUDGED }));
@@ -89,7 +89,7 @@ describe("another computer's bot", () => {
     expect(existsSync(join(studio.home, "b.txt"))).toBe(true);
   });
 
-  test("a hard link or a symbolic link to a ruled-out file, made on that computer, reads as the file does: refused", async () => {
+  test("a hard link or a symbolic link to a ruled-out file, made on that environment, reads as the file does: refused", async () => {
     const { studio, laptop } = await two(() => ["Read(~/notes/diary.txt)"]);
     mkdirSync(join(laptop.home, "other"), { recursive: true });
     linkSync(join(laptop.home, "notes", "diary.txt"), join(laptop.home, "other", "hard.txt"));
@@ -116,7 +116,7 @@ describe("a pattern rule with a fixed folder before its wildcard (`~/notes2/*.tx
   const run = (studio: { node: { tools: { run: (...a: never[]) => Promise<{ isError: boolean; output: unknown }> } } }, command: string, callId: string) =>
     (studio.node.tools.run as unknown as (n: string, i: unknown, c: unknown) => Promise<{ isError: boolean; output: unknown }>)("Bash", { command }, { session: "s_alpha", sessionKind: "bot", bot: "alpha", callId, cwd: "home/Studio", here: JUDGED });
 
-  test("another computer's bot cannot Read, Grep, Glob, copy or rename what they name (a file, or a folder holding one); the files they do not name read", async () => {
+  test("another environment's bot cannot Read, Grep, Glob, copy or rename what they name (a file, or a folder holding one); the files they do not name read", async () => {
     const { studio, laptop } = await two(() => FIXED);
     const tree = studio.node.tree;
     for (const secret of ["notes2/a.txt", "proj/deep/.env", "keys/id_rsa"]) {
@@ -157,7 +157,7 @@ describe("a pattern rule with a fixed folder before its wildcard (`~/notes2/*.tx
 });
 
 describe("a rename is judged as a read of its source", () => {
-  test("another computer's bot cannot rename a ruled-out file (or a folder holding one) to an open name and read it there; an open one moves", async () => {
+  test("another environment's bot cannot rename a ruled-out file (or a folder holding one) to an open name and read it there; an open one moves", async () => {
     const { studio, laptop } = await two(rules);
     const tree = studio.node.tree;
     const file = await rejection(tree.move("home/Laptop/notes/diary.txt", "home/Laptop/open/moved.txt", { as: BOT, here: JUDGED }));
@@ -208,7 +208,7 @@ describe("a search over many files reads the rules once and looks at a rule's fi
   }, 60_000);
 });
 
-describe("this computer's own bot through the tree", () => {
+describe("this environment's own bot through the tree", () => {
   test("is held to the rules too: Read, copy source", async () => {
     const { studio } = await two(rules);
     const read = await rejection(studio.node.tree.read("home/Studio/notes/diary.txt", { as: BOT, here: JUDGED }));

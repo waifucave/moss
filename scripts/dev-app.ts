@@ -23,9 +23,9 @@ import { existsSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { appRequirement, MOSS_APP_IDENTIFIER, MOSS_TEAM_ID } from "../packages/core/src/bundled-identities";
+import { appRequirement, MOSS_APP_IDENTIFIER, MOSS_PROGRAM_IDENTIFIERS, MOSS_TEAM_ID } from "../packages/core/src/bundled-identities";
 import { OPENING_ENTITLEMENTS } from "../packages/core/src/platform/peer-signature";
-import { devDaemonHome, devOs, resolveDevSigningIdentity, type DevOs } from "./dev-daemon-lib";
+import { devDaemonHome, devOs, resolveDevSigningIdentity, type DevOs, type SigningIdentity } from "./dev-daemon-lib";
 import { codesignDevArgs } from "./release/lib";
 import { PROGRAM_IDENTIFIERS } from "../packages/protocol/src/index";
 import { hostRequirement } from "../packages/core/src/host/world";
@@ -77,6 +77,15 @@ export const DEV_APP_EXECUTABLE = join("Contents", "MacOS", "Electron");
 /** What the copy was made from, beside it (never inside the bundle, which the signature seals). */
 export const DEV_APP_STAMP = join("dist", "dev", "app", "signed.json");
 
+/** The two window programs a dev copy of Electron.app is made for: MOSS Code (apps/desktop) and MOSS (apps/moss, the dev copy's). */
+export type DevAppProgram = "code" | "moss";
+/** Each program's dev name: its bundle's name and its user-data folder's, never the release app's. */
+export const DEV_APP_NAMES: Readonly<Record<DevAppProgram, string>> = { code: "MOSS Code Dev", moss: "MOSS Dev" };
+/** Where each program's signed copy and its stamp go (relative to the checkout); MOSS Code's are `DEV_APP_BUNDLE` and `DEV_APP_STAMP`. */
+export function devAppPaths(program: DevAppProgram): { bundle: string; stamp: string } {
+  return program === "code" ? { bundle: DEV_APP_BUNDLE, stamp: DEV_APP_STAMP } : { bundle: join("dist", "dev", "app", `${DEV_APP_NAMES[program]}.app`), stamp: join("dist", "dev", "app", `signed-${program}.json`) };
+}
+
 export interface DevAppSignInput {
   /** Electron.app from the electron package. */
   source: string;
@@ -92,6 +101,8 @@ export interface DevAppSignInput {
    *  code (`apps/desktop/scripts/host-helper.mjs make-dev`), then signed inside out as `com.waifucave.moss.host.dev`
    *  and checked against the engine's requirement for it, before the app that seals it. */
   host?: { script: string; desktop: string };
+  /** Which program the copy is (default MOSS Code): its identifier, its name, and the requirement it is checked against. */
+  program?: DevAppProgram;
 }
 
 /** The dev helper inside the dev app, and the names of what it holds (its frameworks, its renamed helpers). */
@@ -104,6 +115,9 @@ export const DEV_HOST_HELPER = "MOSS Host Dev";
  * daemon's own requirement for the dev app.
  */
 export function devAppSignSteps(input: DevAppSignInput): string[][] {
+  const program = input.program ?? "code";
+  const identifier = MOSS_PROGRAM_IDENTIFIERS[program].dev;
+  const name = DEV_APP_NAMES[program];
   const plist = join(input.target, "Contents", "Info.plist");
   const keychain = input.keychain === undefined ? [] : ["--keychain", input.keychain];
   const nested = [...input.nested].filter((n) => n.endsWith(".framework") || n.endsWith(".app"))
@@ -112,15 +126,26 @@ export function devAppSignSteps(input: DevAppSignInput): string[][] {
     ["rm", "-rf", input.target],
     ["mkdir", "-p", dirname(input.target)],
     ["ditto", input.source, input.target],
-    ["plutil", "-replace", "CFBundleIdentifier", "-string", MOSS_APP_IDENTIFIER.dev, plist],
-    ["plutil", "-replace", "CFBundleName", "-string", "MOSS Code Dev", plist],
-    ["plutil", "-replace", "CFBundleDisplayName", "-string", "MOSS Code Dev", plist],
+    ["plutil", "-replace", "CFBundleIdentifier", "-string", identifier, plist],
+    ["plutil", "-replace", "CFBundleName", "-string", name, plist],
+    ["plutil", "-replace", "CFBundleDisplayName", "-string", name, plist],
+    looseLibraries(join(input.target, "Contents", "Frameworks"), input.identityHash, keychain),
     ...nested.map((n) => ["codesign", "--force", "--deep", "--sign", input.identityHash, "--options", "runtime", "--timestamp=none",
       ...(n.endsWith(".app") ? ["--entitlements", input.entitlements] : []), ...keychain, join(input.target, "Contents", "Frameworks", n)]),
     ...(input.host === undefined ? [] : devHostSteps(input, nested, keychain)),
-    codesignDevArgs(input.target, input.identityHash, MOSS_APP_IDENTIFIER.dev, input.teamId, input.entitlements, input.keychain),
-    ["codesign", "--verify", "--deep", "--strict", `-R=${appRequirement("dev", input.teamId)}`, input.target],
+    codesignDevArgs(input.target, input.identityHash, identifier, input.teamId, input.entitlements, input.keychain),
+    ["codesign", "--verify", "--deep", "--strict", `-R=${appRequirement("dev", input.teamId, false, program)}`, input.target],
   ];
+}
+
+/**
+ * Signs every loose library under a Frameworks folder (Electron Framework's `Libraries/libffmpeg.dylib` and its like) before
+ * the frameworks that hold them: `codesign --deep` leaves a library in a folder of its own with Electron's ad hoc signature,
+ * and the hardened runtime then refuses to load it into a process of the dev team ("different Team IDs").
+ */
+function looseLibraries(frameworks: string, identityHash: string, keychain: readonly string[]): string[] {
+  return ["find", frameworks, "-name", "*.dylib", "-type", "f", "-exec", "codesign", "--force", "--sign", identityHash, "--options", "runtime",
+    "--timestamp=none", ...keychain, "{}", "+"];
 }
 
 function devHostSteps(input: DevAppSignInput, nested: readonly string[], keychain: readonly string[]): string[][] {
@@ -128,6 +153,7 @@ function devHostSteps(input: DevAppSignInput, nested: readonly string[], keychai
   const inside = nested.map((n) => (n.startsWith("Electron Helper") ? `${DEV_HOST_HELPER} Helper${n.slice("Electron Helper".length)}` : n));
   return [
     ["bun", input.host!.script, "make-dev", input.target, input.host!.desktop],
+    looseLibraries(join(helper, "Contents", "Frameworks"), input.identityHash, keychain),
     ...inside.map((n) => ["codesign", "--force", "--deep", "--sign", input.identityHash, "--options", "runtime", "--timestamp=none",
       ...(n.endsWith(".app") ? ["--entitlements", input.entitlements] : []), ...keychain, join(helper, "Contents", "Frameworks", n)]),
     codesignDevArgs(helper, input.identityHash, PROGRAM_IDENTIFIERS.host.dev, input.teamId, input.entitlements, input.keychain),
@@ -136,11 +162,11 @@ function devHostSteps(input: DevAppSignInput, nested: readonly string[], keychai
 }
 
 /** Whether the signed copy must be made again: none yet, or made from another Electron or with another identity. */
-export function devAppStale(stamp: string | null, want: { electron: string; identity: string; host?: number }): boolean {
+export function devAppStale(stamp: string | null, want: { electron: string; identity: string; host?: number; libs?: number }): boolean {
   if (stamp === null) return true;
   try {
-    const got = JSON.parse(stamp) as { electron?: unknown; identity?: unknown; host?: unknown };
-    return got.electron !== want.electron || got.identity !== want.identity || (want.host !== undefined && got.host !== want.host);
+    const got = JSON.parse(stamp) as { electron?: unknown; identity?: unknown; host?: unknown; libs?: unknown };
+    return got.electron !== want.electron || got.identity !== want.identity || got.host !== want.host || got.libs !== want.libs;
   } catch { return true; }
 }
 
@@ -151,28 +177,15 @@ export function electronBinaryMissing(electronPackageDir: string): boolean {
   return !existsSync(join(electronPackageDir, "path.txt"));
 }
 
-/** Fetches Electron's binary when the install left it out (the one place that does; `bun install` stays offline of it). */
-function ensureElectron(appDir: string): void {
-  const dir = dirname(createRequire(join(appDir, "package.json")).resolve("electron/package.json"));
-  if (!electronBinaryMissing(dir)) return;
-  console.log("dev:app: Electron's binary isn't installed (bun skips its postinstall); fetching it once");
-  const r = spawnSync("node", [join(dir, "install.js")], { cwd: dir, stdio: "inherit" });
-  if (r.status !== 0) die(`fetching Electron's binary failed (exit ${r.status ?? r.signal}); run node ${join(dir, "install.js")} to see why`);
-}
-
 function die(message: string): never {
   console.error(`dev:app: ${message}`);
   process.exit(1);
 }
 
-/** macOS: the signed copy of Electron.app the dev app runs as (see the head of this file); its executable. */
-function devSignedElectron(root: string, electron: string): string {
-  const source = dirname(dirname(dirname(electron)));
-  if (!source.endsWith("Electron.app")) die(`Electron's binary isn't inside an Electron.app (${electron})`);
-  const target = join(root, DEV_APP_BUNDLE);
-  const stampPath = join(root, DEV_APP_STAMP);
+/** The identity `dev:app` signs with (dev-daemon-lib.ts's `resolveDevSigningIdentity`, `MOSS_DEV_SIGN_IDENTITY` first). */
+function devAppIdentity(): SigningIdentity {
   const run = (args: string[], input?: string) => spawnSync(args[0]!, args.slice(1), { encoding: "utf8", ...(input !== undefined ? { input } : {}) });
-  const identity = resolveDevSigningIdentity({
+  return resolveDevSigningIdentity({
     identitiesOutput: run(["security", "find-identity", "-v", "-p", "codesigning"]).stdout ?? "",
     teamId: MOSS_TEAM_ID,
     override: process.env.MOSS_DEV_SIGN_IDENTITY,
@@ -183,31 +196,57 @@ function devSignedElectron(root: string, electron: string): string {
       return r.status === 0 ? r.stdout : undefined;
     },
   });
+}
+
+/**
+ * macOS: the signed copy of Electron.app a dev app runs as (see the head of this file), made again only when its stamp says another
+ * Electron, identity or layout; its executable. `program` picks MOSS Code (with the host's dev helper inside when `host`) or MOSS.
+ * Throws when a step fails.
+ */
+export function ensureDevSignedApp(o: { root: string; electron: string; program: DevAppProgram; host: boolean; identity: SigningIdentity; log: (line: string) => void }): string {
+  const source = dirname(dirname(dirname(o.electron)));
+  if (!source.endsWith("Electron.app")) throw new Error(`Electron's binary isn't inside an Electron.app (${o.electron})`);
+  const paths = devAppPaths(o.program);
+  const target = join(o.root, paths.bundle);
+  const stampPath = join(o.root, paths.stamp);
+  const run = (args: string[]) => spawnSync(args[0]!, args.slice(1), { encoding: "utf8" });
   const version = (JSON.parse(readFileSync(join(dirname(dirname(source)), "package.json"), "utf8")) as { version: string }).version;
   // `host`: the layout's version with the background host's dev helper inside (lane HS); a copy made before it is made again.
-  const want = { electron: version, identity: identity.hash, host: 1 };
+  // `libs`: the loose libraries are signed too; a copy made before that starts and ends at once, so it is made again.
+  const want = { electron: version, identity: o.identity.hash, libs: 1, ...(o.host ? { host: 1 } : {}) };
   const stamp = existsSync(stampPath) ? readFileSync(stampPath, "utf8") : null;
   const executable = join(target, DEV_APP_EXECUTABLE);
   if (!devAppStale(stamp, want) && existsSync(executable)
-    && run(["codesign", "--verify", "--strict", `-R=${appRequirement("dev")}`, target]).status === 0) return executable;
-  console.log(`dev:app: signing ${DEV_APP_BUNDLE} (Electron ${version}) with ${identity.name}`);
+    && run(["codesign", "--verify", "--strict", `-R=${appRequirement("dev", MOSS_TEAM_ID, false, o.program)}`, target]).status === 0) return executable;
+  o.log(`signing ${paths.bundle} (Electron ${version}) with ${o.identity.name}`);
   const steps = devAppSignSteps({
-    source, target, nested: readdirSync(join(source, "Contents", "Frameworks")), identityHash: identity.hash, teamId: MOSS_TEAM_ID,
-    entitlements: join(root, "packaging", "macos", "entitlements.mac.plist"),
-    host: { script: join(root, "apps", "desktop", "scripts", "host-helper.mjs"), desktop: join(root, "apps", "desktop") },
+    source, target, nested: readdirSync(join(source, "Contents", "Frameworks")), identityHash: o.identity.hash, teamId: MOSS_TEAM_ID,
+    entitlements: join(o.root, "packaging", "macos", "entitlements.mac.plist"), program: o.program,
+    ...(o.host ? { host: { script: join(o.root, "apps", "desktop", "scripts", "host-helper.mjs"), desktop: join(o.root, "apps", "desktop") } } : {}),
     ...(process.env.MOSS_MAC_DEV_KEYCHAIN ? { keychain: process.env.MOSS_MAC_DEV_KEYCHAIN } : {}),
   });
   for (const step of steps) {
     const r = run(step);
-    if (r.status !== 0) die(`${step[0]} failed (exit ${r.status ?? r.signal}): ${(r.stderr ?? "").trim().slice(0, 400)}`);
+    if (r.status !== 0) throw new Error(`${step[0]} failed (exit ${r.status ?? r.signal}): ${(r.stderr ?? "").trim().slice(0, 400)}`);
   }
   // The daemon's check also wants the hardened runtime (every step signs with it) and none of the entitlements that
   // open it; the app's own entitlements have none, and this says so if that ever changes.
   const ents = run(["codesign", "-d", "--entitlements", "-", "--xml", target]);
   const opened = OPENING_ENTITLEMENTS.filter((e) => `${ents.stdout ?? ""}${ents.stderr ?? ""}`.includes(e));
-  if (opened.length > 0) die(`the signed copy carries ${opened.join(", ")}, which the daemon's app check refuses`);
+  if (opened.length > 0) throw new Error(`the signed copy carries ${opened.join(", ")}, which the daemon's app check refuses`);
   writeFileSync(stampPath, `${JSON.stringify(want)}\n`);
   return executable;
+}
+
+/** Fetches Electron's binary for the app at `appDir` when the install left it out; its path (`electron`'s main export). */
+export function electronFor(appDir: string, log: (line: string) => void): string {
+  const dir = dirname(createRequire(join(appDir, "package.json")).resolve("electron/package.json"));
+  if (electronBinaryMissing(dir)) {
+    log("Electron's binary isn't installed (bun skips its postinstall); fetching it once");
+    const r = spawnSync("node", [join(dir, "install.js")], { cwd: dir, stdio: "inherit" });
+    if (r.status !== 0) throw new Error(`fetching Electron's binary failed (exit ${r.status ?? r.signal}); run node ${join(dir, "install.js")} to see why`);
+  }
+  return createRequire(join(appDir, "package.json"))("electron") as string;
 }
 
 function main(): void {
@@ -227,8 +266,7 @@ function main(): void {
   // `electron`'s main export is the path of its binary (downloaded on first use when the install did not).
   let electron: string;
   try {
-    ensureElectron(appDir);
-    electron = createRequire(join(appDir, "package.json"))("electron") as string;
+    electron = electronFor(appDir, (line) => console.log(`dev:app: ${line}`));
   } catch (err) {
     die(`Electron is not installed (bun install at the repo root): ${(err as Error).message}`);
   }
@@ -241,7 +279,14 @@ function main(): void {
   delete env.MOSS_KEYCHAIN_SERVICE;
   delete env.ELECTRON_RUN_AS_NODE;
   // macOS: the dev-signed copy, which the daemon's app check takes (the plain npm Electron is refused).
-  const binary = plan.os === "macos" ? devSignedElectron(root, electron) : electron;
+  let binary = electron;
+  if (plan.os === "macos") {
+    try {
+      binary = ensureDevSignedApp({ root, electron, program: "code", host: true, identity: devAppIdentity(), log: (line) => console.log(`dev:app: ${line}`) });
+    } catch (err) {
+      die((err as Error).message);
+    }
+  }
   const child = spawn(binary, plan.args, { cwd: root, stdio: "inherit", env });
   for (const sig of ["SIGINT", "SIGTERM"] as const) process.on(sig, () => { try { child.kill(sig); } catch { /* gone */ } });
   child.on("close", (code, signal) => process.exit(code ?? (signal !== null ? 1 : 0)));

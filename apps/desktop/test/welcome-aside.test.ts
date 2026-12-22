@@ -2,6 +2,7 @@
 // logic (main's guideStepsAside over the router's placements) and the page's (pages.ts stepAside: the guide kept at its
 // step, only not drawn). The headless harness can't put a card in MOSS Code's window (it is never in front there), so
 // the in-window case is proven here.
+import { flushSync } from "react-dom";
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import { afterAll, describe, expect, test } from "bun:test";
 import { guideStepsAside } from "../src/main/core-pages";
@@ -132,5 +133,27 @@ describe("the guide's provider step counts a local server the engine counts (it 
     expect(stopped.querySelector("[data-moss-local-stopped]")?.textContent).toContain('welcome.local-stopped {"provider":"Ollama (local)"}');
     expect(stopped.querySelector("[data-moss-welcome=check-again]")).not.toBeNull();
     stopped.remove();
+  });
+});
+
+describe("the guide's provider rows say how to get in", () => {
+  test("Sign in, API key, both, or No key needed, under the name", async () => {
+    const rows = [
+      { id: "a", name: "Alpha", auth: [{ index: 0, method: "oauth-pkce", state: "signed-out" }] },
+      { id: "b", name: "Beta", auth: [{ index: 0, method: "api-key", state: "signed-out" }] },
+      { id: "c", name: "Gamma", auth: [{ index: 0, method: "oauth-pkce", state: "signed-out" }, { index: 1, method: "api-key", state: "signed-out" }] },
+      { id: "d", name: "Delta", auth: [] },
+    ];
+    const host = document.createElement("div");
+    host.id = "moss-page";
+    document.body.append(host);
+    const call = async (name: string): Promise<unknown> => (name === "welcome.providers" ? { providers: rows } : name === "welcome.setup" ? { ready: false, missing: ["provider"], providers: [], dismissed: false } : {});
+    await showWelcome(host, ((key: string) => ({ "welcome.how-sign-in": "Sign in", "welcome.how-api-key": "API key", "welcome.how-none": "No key needed" })[key] ?? key) as never, call as never, () => {});
+    await new Promise((r) => setTimeout(r, 20));
+    flushSync(() => host.querySelector<HTMLButtonElement>("[data-more-providers]")!.click());
+    await new Promise(r => setTimeout(r, 20));
+    const how = (id: string) => host.querySelector(`[data-moss-how="${id}"]`)?.textContent;
+    expect([how("a"), how("b"), how("c"), how("d")]).toEqual(["Sign in", "API key", "Sign in · API key", "No key needed"]);
+    host.remove();
   });
 });

@@ -7,7 +7,10 @@ import { join } from "node:path";
 import { MemorySecretStore } from "../../contracts/fakes/secret-store";
 import { SystemClock } from "../../clock/system-clock";
 import { MemoryNetwork } from "../memory-wire";
-import { computerNodeLinks, type DeviceLinks, startDeviceLinks } from "../node";
+import type { SecretStore as NamedSecretStore } from "../../auth/secret-store";
+import type { NoticeInput } from "../../engine-notices/store";
+import { notifyingSecretStore } from "../../sync/keys";
+import { computerNodeLinks, type DeviceLinks, startDeviceLinks, startKeySync } from "../node";
 
 const clock = new SystemClock();
 let stops: (() => unknown)[] = [];
@@ -78,7 +81,7 @@ describe("the daemon's links", () => {
     expect(hooks.size).toBe(0);
   });
 
-  test("lane J's computer node gets the transport, the registry and this computer's tree name", async () => {
+  test("lane J's environment node gets the transport, the registry and this environment's tree name", async () => {
     const net = new MemoryNetwork();
     const a = await daemon(net, "Studio");
     const handoff = computerNodeLinks(a.links);
@@ -86,6 +89,33 @@ describe("the daemon's links", () => {
     expect(handoff.transport).toBe(a.links.transport);
     expect(handoff.devices.self().computer).toBe("Studio");
     expect(a.links.registry.boxKey(a.links.key.id)).toBe(a.links.boxKey.publicKeyBase64Url);
+  });
+
+  test("the revoke door's own registry tells the key sync, which says once what the removed environment held", async () => {
+    const net = new MemoryNetwork();
+    const a = await daemon(net, "Studio");
+    const b = await daemon(net, "Laptop");
+    await pair(a.links, b.links);
+    // The key sync as the daemon starts it, on these real links: a key in the named store, a sign-in the sign-in stream holds.
+    const items = new Map([["openai:default", JSON.stringify({ kind: "api-key", key: "sk-dummy-1" })]]);
+    const inner: NamedSecretStore = { get: async (n) => items.get(n) ?? null, set: async (n, v) => void items.set(n, v), delete: async (n) => items.delete(n) };
+    const notices: NoticeInput[] = [];
+    const sync = await startKeySync(a.links, {
+      home: a.home, contract: a.store, named: notifyingSecretStore(inner), notices: { add: (n) => notices.push(n) }, scanEveryMs: 0,
+      moreHeld: () => [{ store: "named", name: "codex-oauth:default" }],
+    });
+    stops.push(() => sync.close());
+    // The door's registry (what `devices.revoke` is handed), not the plain one.
+    await a.links.revokeOptions().registry.revoke(b.links.key.id);
+    expect(notices).toEqual([{
+      kind: "keys-held-revoked",
+      text: "You removed an environment from your devices. It held copies of these keys and sign-ins: OpenAI API key, Codex sign-in. If that environment is no longer yours, change these keys and sign out of these sign-ins at their providers.",
+      where: { computer: "Laptop" },
+    }]);
+    console.log(`[evidence] notices of the kind after the door's revoke: ${notices.length}`);
+    // A second revoke through the door (already revoked) tells the listener again but makes no second notice.
+    await a.links.revokeOptions().registry.revoke(b.links.key.id);
+    expect(notices).toHaveLength(1);
   });
 });
 

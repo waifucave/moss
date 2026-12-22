@@ -49,7 +49,7 @@ export async function runCodeAgentRelay(o: CodeAgentRelayOptions): Promise<numbe
     token = undefined;
   }
   if (!token) {
-    say("moss-code-agent: MOSS's sign-in for this computer's terminal wasn't found; start MOSS once, then try again.");
+    say("moss-code-agent: MOSS's sign-in for this environment's terminal wasn't found; start MOSS once, then try again.");
     return 1;
   }
 
@@ -145,7 +145,7 @@ export async function runCodeAgentRelay(o: CodeAgentRelayOptions): Promise<numbe
       },
     });
   } catch {
-    say("moss-code-agent: MOSS isn't running on this computer; start it, then try again.");
+    say("moss-code-agent: MOSS isn't running on this environment; start it, then try again.");
     return 1;
   }
   let next = 1;

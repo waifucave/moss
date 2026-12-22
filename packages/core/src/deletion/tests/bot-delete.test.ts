@@ -121,7 +121,7 @@ describe("bot.delete: who may ask", () => {
   const callers: [string, Caller][] = [
     ["a bot's own session", { kind: "session", sessionId: "b_orbit", sessionKind: "bot", bot: "orbit" } as Caller],
     ["a plugin", { kind: "plugin", pluginId: "acme/thing" } as Caller],
-    ["a peer computer", { kind: "peer", device: "x" } as unknown as Caller],
+    ["a peer environment", { kind: "peer", device: "x" } as unknown as Caller],
   ];
   for (const [who, caller] of callers) {
     test(`${who} is refused, and nothing is deleted`, async () => {

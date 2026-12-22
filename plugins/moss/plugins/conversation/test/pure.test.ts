@@ -1,12 +1,40 @@
 import { describe, expect, test } from "bun:test";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import { afterContentChange, distanceFromBottom, FOLLOW_THRESHOLD_PX, isAtBottom } from "../client/follow";
 import { basename, clip, dayKey, dayLabel, firstLine, formatDuration, formatTime, hostOf, minutesUntil } from "../client/format";
+import { safeLink, targetOf, wordsShowTarget } from "../client/links";
 import { buildTimeline, streamingText } from "../client/timeline";
-import { formOf, runStatus, sharedComputer, splitPluginTool, stretches, toolFragment, toolSentence } from "../client/tool-phrases";
+import { formOf, runStatus, sharedComputer, splitPluginTool, stretches, shortenPaths, toolFragment, toolSentence } from "../client/tool-phrases";
 import type { ConversationItem, ToolCall } from "../client/types";
 import { at, bot, FORMAT, NOW, note, thinking, tool, user } from "../gallery/fixtures";
 
 const call = (name: string, extra: Partial<ToolCall> = {}): ToolCall => ({ callId: `${name}-${Math.random()}`, name, status: "succeeded", ...extra });
+
+describe("a tool named with a long path", () => {
+  const name = "Read /private/var/folders/q2/p1t6rgxj5fj32g1dc7dmd49r0000gn/T/clv-ui/user/work/web-app/src/auth/session.ts";
+  test("the summary line keeps the last two parts of the path; the full text stays available", () => {
+    expect(toolSentence([call(name)])).toBe("Used Read …/auth/session.ts");
+    expect(toolSentence([call(name)], true)).toBe(`Used ${name}`);
+    expect(toolFragment(name, 1, "doing")).toBe("using Read …/auth/session.ts");
+  });
+  test("a path of two parts, a name with none and the known tools read as before", () => {
+    expect(shortenPaths("Read /a/b")).toBe("Read /a/b");
+    expect(shortenPaths("Run origin/main")).toBe("Run origin/main");
+    expect(shortenPaths("Read C:\\Users\\me\\work\\app\\main.ts")).toBe("Read …/app/main.ts");
+    expect(toolSentence([call("Read")])).toBe("Read a file");
+  });
+  test("only an absolute file path is shortened: a URL and a relative path stay as they are", () => {
+    expect(shortenPaths("Fetch https://example.com/a/b/c/d.html")).toBe("Fetch https://example.com/a/b/c/d.html");
+    expect(shortenPaths("Fetch https://example.com/a/b")).toBe("Fetch https://example.com/a/b");
+    expect(shortenPaths("Read src/a/b/c.ts")).toBe("Read src/a/b/c.ts");
+    expect(shortenPaths("Read ./a/b/c/d.ts")).toBe("Read ./a/b/c/d.ts");
+    expect(shortenPaths("Read ../a/b/c/d.ts")).toBe("Read ../a/b/c/d.ts");
+    expect(shortenPaths("Read ~/a/b/c/d.ts")).toBe("Read ~/a/b/c/d.ts");
+    expect(shortenPaths("Read /one/two/three/four.ts")).toBe("Read …/three/four.ts");
+    expect(shortenPaths("Diff /one/two/three/a.ts src/x/y/z.ts")).toBe("Diff …/three/a.ts src/x/y/z.ts");
+  });
+});
 
 describe("format", () => {
   test("times and days read in the pinned zone", () => {
@@ -93,7 +121,7 @@ describe("tool phrases", () => {
     expect(runStatus([call("Bash")])).toBe("succeeded");
   });
 
-  test("a shared computer only when every call names the same one", () => {
+  test("a shared environment only when every call names the same one", () => {
     expect(sharedComputer([call("Bash", { computer: "Studio" }), call("Read", { computer: "Studio" })])).toBe("Studio");
     expect(sharedComputer([call("Bash", { computer: "Studio" }), call("Read", { computer: "Laptop" })])).toBeUndefined();
     expect(sharedComputer([call("Bash"), call("Read")])).toBeUndefined();
@@ -242,6 +270,21 @@ describe("the day of each message, read on every draw", () => {
       expect(made).toBeLessThanOrEqual(1);
     } finally {
       (Intl as { DateTimeFormat: typeof Intl.DateTimeFormat }).DateTimeFormat = Original;
+    }
+  });
+});
+
+describe("link-cases.json, the one link table every surface keeps", () => {
+  type Row = { href: string; words: string; opens: boolean; target: string | null; showsTarget: boolean; phonesStricter?: true };
+  const rows: Row[] = JSON.parse(readFileSync(join(import.meta.dir, "../link-cases.json"), "utf8"));
+  test("every row is what safeLink, targetOf and wordsShowTarget say (the phones read the same file; a phonesStricter row may be refused there)", () => {
+    expect(rows.length).toBeGreaterThan(50);
+    for (const row of rows) {
+      const url = safeLink(row.href);
+      expect([row.href, url !== undefined]).toEqual([row.href, row.opens]);
+      expect([row.href, url === undefined ? null : (targetOf(url) ?? null)]).toEqual([row.href, row.target]);
+      expect([row.href, row.words, url !== undefined && targetOf(url) !== undefined && wordsShowTarget(row.words, url)]).toEqual([row.href, row.words, row.showsTarget]);
+      if (row.phonesStricter) expect([row.href, row.opens]).toEqual([row.href, true]);
     }
   });
 });

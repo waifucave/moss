@@ -227,9 +227,9 @@ export function runPluginHostConformance(make: PluginHostFactory): void {
       host.define("p", { slow: hang });
       const p = host.invoke({ pluginId: "p", handler: "slow", args: 0, caller: USER });
       await flush();
-      await host.stop("p", "turned off on this computer");
+      await host.stop("p", "turned off on this environment");
       expect(isContractError(await rejection(p), "plugin_stopped")).toBe(true);
-      expect((await rejection(host.invoke({ pluginId: "p", handler: "slow", args: 0, caller: USER })) as Error).message).toBe("plugin stopped: turned off on this computer");
+      expect((await rejection(host.invoke({ pluginId: "p", handler: "slow", args: 0, caller: USER })) as Error).message).toBe("plugin stopped: turned off on this environment");
     });
 
     test("a host MCP server is reached as a raw JSON-RPC channel", async () => {

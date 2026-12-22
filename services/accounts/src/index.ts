@@ -208,7 +208,7 @@ async function mint(request: Request, env: Env, account: string): Promise<Respon
   if (allowed.status !== 200) return answer(allowed);
   const iat = Math.floor(now / 1000);
   const exp = iat + tokenTtl(env);
-  const token = await signer.sign({ iss: env.ISSUER, aud, sub: account, dev, iat, exp, jti: b64u(crypto.getRandomValues(new Uint8Array(12))) });
+  const token = await signer.sign({ iss: env.ISSUER, aud, sub: account, dev, deviceKind: allowed.body?.kind, iat, exp, jti: b64u(crypto.getRandomValues(new Uint8Array(12))) });
   return json({ token, expiresAt: exp * 1000 });
 }
 

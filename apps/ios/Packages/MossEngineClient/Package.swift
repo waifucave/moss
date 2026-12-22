@@ -7,7 +7,7 @@ import PackageDescription
 // and holds the Keychain store the core keeps its keys in.
 let package = Package(
     name: "MossEngineClient",
-    platforms: [.iOS("26.0")],
+    platforms: [.iOS("27.0")],
     products: [.library(name: "MossEngineClient", targets: ["MossEngineClient"])],
     dependencies: [.package(path: "../MossPhoneKit")],
     targets: [

@@ -10,9 +10,12 @@
 //   `browser/app-port.ts`) and the only one whose frames it takes: the background host once one is connected with the
 //   browser, else today's app (MOSS Code's window, `code`), and never MOSS's window, a layer or a plugin connection.
 // * A frame is refused if it isn't a jpeg, png or webp by its own header, if its header's size isn't what it says, or if
-//   it is larger than the stream's declared size (the tab's viewport when the stream started, at most the picture
-//   limits). Frames over `PICTURE_MAX_FPS` per stream are dropped, never queued; a reader with a lower `maxFps` skips
-//   frames to keep to it.
+//   it is larger than the picture limits. A stream's size follows the tab's viewport, up and down (at most the picture
+//   limits): a picture larger than the viewport is held, one per stream and the newest, and goes to the readers once the
+//   viewport has reached its size (told with `viewportChanged`, or seen at the next picture, `subscribe` or `latest`); it
+//   is dropped only when a newer picture arrives or the stream ends, never on a clock.
+// * Frames over `PICTURE_MAX_FPS` per stream are dropped, never queued; a reader with a lower `maxFps` skips frames to
+//   keep to it, and gets the newest one it skipped once its gap has passed.
 // * The stream runs while anyone subscribes: started on the first reader (`app.tab.command` `stream` with `codecs:
 //   ["jpeg"]`), stopped after the last, and ended for everyone when the owner's connection goes.
 import { randomUUID } from "node:crypto";
@@ -52,7 +55,11 @@ export function pagesOwner(conns: readonly MossConn[], opts: { hostOwnsScreen?: 
   return conns.find((c) => runs(c) && c.program === "code");
 }
 
-interface Reader { fn: (frame: TabFrame) => void; minGapMs: number; last: number }
+interface Reader {
+  fn: (frame: TabFrame) => void; minGapMs: number; last: number;
+  /** The newest frame its own gap held back, given once the gap has passed: a page that then rests still ends on its last paint. */
+  next?: TabFrame; timer?: ReturnType<typeof setTimeout>;
+}
 
 /** A stand-in: a test pushes frames, and it hands them to its readers by the same rules. */
 export class FixtureTabFrames implements TabFrames {
@@ -75,10 +82,33 @@ export class FixtureTabFrames implements TabFrames {
 
 function deliver(readers: Set<Reader> | undefined, frame: TabFrame, now: number): void {
   for (const r of readers ?? []) {
-    if (now - r.last < r.minGapMs) continue;
-    r.last = now;
-    try { r.fn(frame); } catch { /* a reader's own failure is its own */ }
+    if (now - r.last < r.minGapMs) {
+      r.next = frame;
+      if (r.timer === undefined) {
+        r.timer = setTimeout(() => {
+          r.timer = undefined;
+          const held = r.next;
+          r.next = undefined;
+          if (held !== undefined) give(r, held, r.last + r.minGapMs);
+        }, Math.max(1, Math.ceil(r.minGapMs - (now - r.last))));
+        (r.timer as { unref?: () => void }).unref?.();
+      }
+      continue;
+    }
+    letGo(r);
+    give(r, frame, now);
   }
+}
+
+function give(r: Reader, frame: TabFrame, now: number): void {
+  r.last = now;
+  try { r.fn(frame); } catch { /* a reader's own failure is its own */ }
+}
+
+function letGo(r: Reader): void {
+  if (r.timer !== undefined) clearTimeout(r.timer);
+  r.timer = undefined;
+  r.next = undefined;
 }
 
 function addReader(map: Map<string, Set<Reader>>, tab: string, fn: (frame: TabFrame) => void, opts: { maxFps?: number }, latest: TabFrame | undefined, now: number, empty: () => void): Unsubscribe {
@@ -91,6 +121,7 @@ function addReader(map: Map<string, Set<Reader>>, tab: string, fn: (frame: TabFr
   return () => {
     const s = map.get(tab);
     if (!s?.delete(r)) return;
+    letGo(r);
     if (s.size === 0) { map.delete(tab); empty(); }
   };
 }
@@ -107,9 +138,16 @@ export interface EngineTabFramesDeps {
   log?(line: string): void;
 }
 
-interface TabStream { id: string; tab: string; owner: number; width: number; height: number; lastAccepted: number; seq: number; latest?: TabFrame }
+/** A picture over its tab's viewport, kept until the viewport reaches it. */
+interface HeldFrame { format: PictureFormat; width: number; height: number; data: string; at: number }
+interface TabStream {
+  id: string; tab: string; owner: number; width: number; height: number; lastAccepted: number; seq: number; latest?: TabFrame;
+  held?: HeldFrame; heldLogged?: boolean;
+  /** The newest picture the rate limit held back, given to the readers once its gap has passed (a newer picture replaces it). */
+  rateHeld?: HeldFrame; rateTimer?: ReturnType<typeof setTimeout>; rateArmedAt?: number;
+}
 
-export type FrameVerdict = "taken" | "dropped" | "refused";
+export type FrameVerdict = "taken" | "dropped" | "held" | "refused";
 
 export class EngineTabFrames implements TabFrames {
   readonly #readers = new Map<string, Set<Reader>>();
@@ -123,14 +161,24 @@ export class EngineTabFrames implements TabFrames {
     this.#log = deps.log ?? (() => {});
   }
 
+  /** The tab's record changed (its viewport may have): a picture waiting for the new size goes out now if it fits. */
+  viewportChanged(tab: string): void {
+    const s = this.#byTab.get(tab);
+    if (s !== undefined) this.#release(s);
+  }
+
   subscribe(tab: string, fn: (frame: TabFrame) => void, opts: { maxFps?: number } = {}): Unsubscribe {
-    const off = addReader(this.#readers, tab, fn, opts, this.#byTab.get(tab)?.latest, this.#now(), () => this.#stop(tab));
+    const have = this.#byTab.get(tab);
+    if (have !== undefined) this.#release(have);
+    const off = addReader(this.#readers, tab, fn, opts, have?.latest, this.#now(), () => this.#stop(tab));
     if (!this.#byTab.has(tab)) this.#start(tab);
     return off;
   }
 
   latest(tab: string): TabFrame | undefined {
-    return this.#byTab.get(tab)?.latest;
+    const s = this.#byTab.get(tab);
+    if (s !== undefined) this.#release(s);
+    return s?.latest;
   }
 
   /** `host.tab.frame`: one frame from `conn`. */
@@ -144,14 +192,94 @@ export class EngineTabFrames implements TabFrames {
     if (format === undefined || format !== frame.format) return "refused";
     const size = imageDimensions(bytes);
     if (size === undefined || size.width !== frame.width || size.height !== frame.height) return "refused";
-    if (size.width > s.width || size.height > s.height) { this.#log(`[host] a tab's picture refused: ${size.width}x${size.height} over its stream's ${s.width}x${s.height}`); return "refused"; }
+    if (size.width > PICTURE_MAX_WIDTH || size.height > PICTURE_MAX_HEIGHT) { this.#log(`[host] a tab's picture refused: ${size.width}x${size.height} over the picture limits ${PICTURE_MAX_WIDTH}x${PICTURE_MAX_HEIGHT}`); return "refused"; }
+    this.#follow(s);
+    const picture: HeldFrame = { format, width: size.width, height: size.height, data: frame.data, at: frame.at };
+    if (size.width > s.width || size.height > s.height) {
+      // The panel's size may not have reached the record yet: this picture waits for it (the newest only).
+      s.rateHeld = undefined;
+      this.#hold(s, picture);
+      return "held";
+    }
     const now = this.#now();
-    if (now - s.lastAccepted < 1000 / PICTURE_MAX_FPS) return "dropped";
+    // Over the rate: the newest such picture waits for its turn and goes out on a timer, so a page that paints twice and then stops
+    // still ends on its last paint (a waiting one is replaced by a newer, never kept past it).
+    if (now - s.lastAccepted < 1000 / PICTURE_MAX_FPS) {
+      s.rateHeld = picture;
+      this.#armRate(s, now);
+      return "dropped";
+    }
+    this.#clearRate(s);
+    this.#unhold(s);
+    this.#give(s, picture, now);
+    return "taken";
+  }
+
+  #armRate(s: TabStream, now: number): void {
+    if (s.rateTimer !== undefined) return;
+    s.rateArmedAt = now;
+    const wait = s.lastAccepted + 1000 / PICTURE_MAX_FPS - now;
+    const timer = setTimeout(() => this.#flushRate(s), Math.max(1, Math.ceil(wait)) + 1);
+    (timer as { unref?: () => void }).unref?.();
+    s.rateTimer = timer;
+  }
+
+  /** The held picture goes out once its gap has passed on the engine's clock (a clock that has not moved since the timer was set
+   *  leaves it for the next picture or reader: a test's frozen clock must not spin a timer). */
+  #flushRate(s: TabStream): void {
+    s.rateTimer = undefined;
+    const p = s.rateHeld;
+    if (p === undefined || this.#streams.get(s.id) !== s) return;
+    const now = this.#now();
+    if (now - s.lastAccepted < 1000 / PICTURE_MAX_FPS) {
+      if (now !== s.rateArmedAt) this.#armRate(s, now);
+      return;
+    }
+    s.rateHeld = undefined;
+    this.#follow(s);
+    if (p.width > s.width || p.height > s.height) { this.#hold(s, p); return; }
+    this.#unhold(s);
+    this.#give(s, p, now);
+  }
+
+  #clearRate(s: TabStream): void {
+    if (s.rateTimer !== undefined) clearTimeout(s.rateTimer);
+    s.rateTimer = undefined;
+    s.rateHeld = undefined;
+  }
+
+  /** The stream's size is the tab's viewport now, at most the picture limits. */
+  #follow(s: TabStream): void {
+    const vp = this.deps.viewport(s.tab) ?? { width: PICTURE_MAX_WIDTH, height: PICTURE_MAX_HEIGHT };
+    s.width = Math.min(vp.width, PICTURE_MAX_WIDTH);
+    s.height = Math.min(vp.height, PICTURE_MAX_HEIGHT);
+  }
+
+  #give(s: TabStream, p: HeldFrame, now: number): void {
     s.lastAccepted = now;
-    const f: TabFrame = { tab: s.tab, seq: ++s.seq, format, width: size.width, height: size.height, data: frame.data, at: frame.at };
+    const f: TabFrame = { tab: s.tab, seq: ++s.seq, format: p.format, width: p.width, height: p.height, data: p.data, at: p.at };
     s.latest = f;
     deliver(this.#readers.get(s.tab), f, now);
-    return "taken";
+  }
+
+  #hold(s: TabStream, p: HeldFrame): void {
+    s.held = p;
+    if (s.heldLogged !== true) { s.heldLogged = true; this.#log(`[host] a tab's picture held: ${p.width}x${p.height} over its viewport's ${s.width}x${s.height}`); }
+  }
+
+  #unhold(s: TabStream): void {
+    s.held = undefined;
+  }
+
+  /** A waiting picture goes to the readers once the viewport has reached its size. */
+  #release(s: TabStream): void {
+    const p = s.held;
+    if (p === undefined) return;
+    this.#follow(s);
+    if (p.width > s.width || p.height > s.height) return;
+    this.#unhold(s);
+    this.#give(s, p, this.#now());
+    this.#log(`[host] a tab's held picture delivered (${p.width}x${p.height})`);
   }
 
   /** The owner's connection closed: every stream it ran ends (readers keep their subscription and get frames again
@@ -159,6 +287,8 @@ export class EngineTabFrames implements TabFrames {
   ownerGone(connId: number): void {
     for (const s of [...this.#streams.values()]) {
       if (s.owner !== connId) continue;
+      this.#clearRate(s);
+      this.#unhold(s);
       this.#streams.delete(s.id);
       this.#byTab.delete(s.tab);
     }
@@ -198,6 +328,8 @@ export class EngineTabFrames implements TabFrames {
     if (s === undefined) return;
     this.#byTab.delete(tab);
     this.#streams.delete(s.id);
+    this.#clearRate(s);
+    this.#unhold(s);
     const owner = this.deps.connections().find((c) => c.connId === s.owner);
     if (owner !== undefined) {
       this.deps.ask(owner, "app.tab.command", { id: tab, command: { kind: "stream", stream: s.id, on: false } }, 30_000).catch(() => undefined);

@@ -11,10 +11,16 @@
     }
   },
   "linuxSkips": {
+    "src/agents/tests/bridge-proof.e2e.test.ts": "runs only with MOSS_BRIDGE_PROOF=1, in the bridge-proof job",
+    "test/cli-path/handler.test.ts": "the Windows row (moss.cmd and the user's Path, written with Windows paths) runs in ci.yml | core · Use moss in the terminal on Windows; the zsh row on macOS runs in the macOS job (the darwin-only helper); zsh and fish rows on Linux run only where the runner has them",
+    "test/cli-path/windows-path.test.ts": "the registry row (a scratch value of HKCU\\Environment through PowerShell) runs in ci.yml | core · Use moss in the terminal on Windows",
     "test/fence/local-ports.apparmor.test.ts": "the stock-Ubuntu-24.04 AppArmor rows run only with MOSS_APPARMOR_ROW=1, in .github/workflows/local-ports-apparmor.yml (the restriction on, only MOSS's own entry loaded); in the ordinary jobs every row skips",
     "test/mount/linux-launcher.e2e.test.ts": "the real-bubblewrap live-folder rows need lane FS's mount launcher installed (MOSS_TEST_MOUNT_LAUNCHER, core · linux's install step) and agent runtime 0.0.101 or later (the write rows 0.0.102 or later, the read-only row below it); the file prints one line naming which is missing and which half runs",
     "test/fence/fold-paths.test.ts": "one case needs a real 8.3 short name on the way (the runner's TEMP, `diskSpelling`): Windows only (the windows-fence unit jobs run it there)",
     "test/fence/long-path.test.ts": "one case makes a real directory junction (mklink /J) and a short 8.3 temp name: Windows only (the windows-fence unit jobs run it there)",
+    "test/fence/approved-run-fence.test.ts": "the Windows row of an allowed command runs on the real Windows sandbox as the standard user, with MOSS_WIN_FENCE_E2E=1 (windows-fence standard-user.ps1 runs it there); the Linux row runs where bwrap works",
+    "test/tree/pieced-replace.test.ts": "two cases hold a file open in a real PowerShell without sharing delete, to see a replacing write wait and then say so: Windows only (the tree job's Windows leg runs it there); its other cases run everywhere",
+    "test/tree/rename-over-lines.test.ts": "the Windows replacing move's engine line and sentence rows hold the target open in a real PowerShell that shares only Read, so the rename is refused: Windows only (the tree job's Windows leg runs it there)",
     "test/tree/windows-shell.test.ts": "one case types into the real Windows shell a terminal opens: Windows only (the windows-fence unit jobs run it there); its pure cases run everywhere",
     "test/tree/conpty-windows.test.ts": "the terminal on a real Windows pseudo-console through the built moss-conpty helper: Windows only (the tree job's Windows leg builds the helper and runs it with MOSS_CONPTY_REQUIRE_BINARY=1)",
     "test/fence/spelling.test.ts": "the four deny sites over real Windows folders (mixed case, / and \\, the extended prefix, a trailing dot): Windows only (the windows-fence unit jobs run it there); its pure half runs everywhere",
@@ -23,15 +29,19 @@
     "src/registry/tests/plugin-guard-windows.test.ts": "the plugin guard's junction, 8.3 name, run-folder ACL and bin\\bun.exe cases: Windows only (runs in windows-fence.yml | Core · the plugin host's link, the plugin guard, the secrets store and the ACL read-back on Windows)",
     "src/secrets/tests/windows-store.test.ts": "the secrets store against Windows Credential Manager, timed: Windows only (runs in windows-fence.yml | Core · the plugin host's link, the plugin guard, the secrets store and the ACL read-back on Windows)",
     "test/platform/one-shot-pipes-windows.test.ts": "the one-shot pipes on real Windows pipes: Windows only (runs in windows-fence.yml | Core · the plugin host's link, the plugin guard, the secrets store and the ACL read-back on Windows)",
+    "test/win-registry.test.ts": "one case reads values of the real Windows registry: Windows only (the windows-fence unit jobs run it there); its other cases run everywhere",
     "test/platform/win-acl.test.ts": "its real-folder ACL case reads a Windows access list: Windows only (runs in windows-fence.yml | Core · the plugin host's link, the plugin guard, the secrets store and the ACL read-back on Windows; the SDDL cases run everywhere)",
     "src/agents/tests/windows-path.test.ts": "an agent backend's bare command found as its .exe or .cmd on PATH: Windows only (the tree job runs it there)",
     "src/clock/tests/shared-clock.test.ts": "one live SNTP query against the public servers runs only with MOSS_LIVE_TIME=1, on every OS",
+    "src/links/tests/back-soon.test.ts": "needs the built moss-link sidecar: the link job builds it and runs this on Linux and macOS (it stops and continues the far side's link process with SIGSTOP and SIGCONT; not on Windows, which says so in its log)",
     "src/links/tests/daemon-sidecar.test.ts": "needs the built moss-link sidecar: the link job builds it and runs this on Linux and macOS (it reads ps, so not on Windows)",
     "src/links/tests/daemon-two-engines.test.ts": "needs the built moss-link sidecar: the link job builds it and runs this on Linux and macOS (two daemons, each its own sidecar; not on Windows)",
+    "src/links/tests/link-speed.test.ts": "needs the built moss-link sidecar: the link job builds it and runs these on Linux, Windows and macOS",
     "src/links/tests/live-window.test.ts": "needs the built moss-link sidecar: the link job builds it and runs these on Linux, Windows and macOS",
     "src/links/tests/sidecar.test.ts": "needs the built moss-link sidecar: the link job builds it and runs these on Linux, Windows and macOS",
     "src/links/tests/sidecar-online-again.test.ts": "needs the built moss-link sidecar: the link job builds it and runs these on Linux, Windows and macOS",
-    "test/agent/browser-gates.test.ts": "holds no tests on any OS: its gate walk retired with the engine (Task 17); the capability's sequence is pinned in test/capabilities",
+    "src/links/tests/two-engines-bot-definitions.test.ts": "needs the built moss-link sidecar: the link job builds it and runs this on Linux and macOS (two daemons, each its own sidecar; not on Windows)",
+    "src/links/tests/two-engines-earlier-shown.test.ts": "needs the built moss-link sidecar: the link job builds it and runs this on Linux and macOS (two daemons, each its own sidecar; not on Windows)",
     "test/agent/mcp/oauth-doors.test.ts": "one drift guard runs only beside the linked SDK source, on every OS",
     "test/browser/headless-real.test.ts": "the real headless shell runs only with MOSS_HEADLESS_TESTS=1, which the machine job's Daemon · Headless browser test step sets, on every OS",
     "test/browser/headless-win.test.ts": "the Windows start of the headless shell (winpipe.ts): runs on the Windows machine job only, skipping elsewhere",
@@ -56,6 +66,8 @@
     "test/fence/win-bots-read-rules.e2e.test.ts": "the person's Read deny rules in the Windows shells of bots, their children, a routine and another computer on a real Windows account (srt-win): Windows only, with MOSS_WIN_FENCE_E2E=1, which the standard-user job sets",
     "test/fence/win-read-rules.e2e.test.ts": "the person's Read deny rules in a coding session's Bash on a real Windows account (srt-win): Windows only, with MOSS_WIN_FENCE_E2E=1, which the standard-user job sets",
     "test/fence/win-loopback.e2e.test.ts": "a pool account's loopback and nothing else on a real account (srt-win --allow-loopback): Windows only, with MOSS_WIN_FENCE_E2E=1, which the standard-user job sets",
+    "test/exec-tools/exec-shells-windows.test.ts": "exec_command's Git Bash and Windows PowerShell in real shells: Windows only (runs in windows-fence.yml | Core · exec_command's shells and the runtime's path keys against real git on Windows)",
+    "test/runtime-sdk/git-keys-windows.test.ts": "the runtime's path keys against real git rev-parse on a plain repository, a linked worktree, a junction and an 8.3 short path: Windows only (runs in windows-fence.yml | Core · exec_command's shells and the runtime's path keys against real git on Windows)",
     "test/fence/win-path.e2e.test.ts":"facts on a fenced command's PATH on Windows (real pool principals through srt-win): Windows only, with MOSS_WIN_FENCE_E2E=1, which the standard-user job sets",
     "test/fence/win-peer-folder-probe.e2e.test.ts": "the Windows peer folder's probe (NTFS file identity, links, a pool account's writes, the quarantine): Windows only, with MOSS_WIN_PEER_PROBE=1, which the win-peer-probe job sets after sandbox setup",
     "test/ipc/session-set-model-review.test.ts": "one live model-convergence case runs only with its env, on every OS",
@@ -66,12 +78,18 @@
     "test/runtime-sdk/worker-churn-soak.test.ts": "a soak, run on demand with its env, on every OS",
     "test/tree/person-reads-windows.test.ts": "two cases need a real Windows disk (stream suffixes, trailing dots, a realpath with backslashes): Windows only (the tree job's Windows leg runs them); the third case runs everywhere"
   },
+  "runElsewhereFolders": {
+    "test/parity/windows/": "lead L13's Windows rows on an administrator account: no Linux shard runs it: parity.yml's own Windows job does (runs in parity.yml | Parity rows)",
+    "test/parity/windows-user/": "lead L13's Windows rows as a standard (non-administrator) user: no Linux shard runs it: parity.yml's own Windows job does, as a standard user (runs in parity.yml | Parity rows as a standard user)",
+    "test/parity/linux/": "lead L13's Linux rows: no core · linux shard runs it (those shards lift the AppArmor restriction): parity.yml's own Linux job does (runs in parity.yml | Parity rows)"
+  },
   "darwinGateAllowed": {
     "src/registry/tests/remove-busy.test.ts": "\"darwin\" is the platform argument of the retry and removal functions (which errno codes count as busy per OS), not a gate; its gates skip on win32 only",
     "src/agents/tests/sandbox-writers.test.ts": "\"darwin\" picks the OS each rendering is written for (`OS`), not a gate; its gates skip on win32 only",
     "test/lock.test.ts": "\"darwin\" is classifyLockFailure's platform argument (the errno table per OS), not a gate",
     "test/approvals/held-folders.test.ts": "\"darwin\" picks the OS the held folders are drawn for (macos or linux), not a gate; its gates skip on win32 only, and one case-folded expectation (BIN/x) is asserted on macOS alone, where the disk folds case",
     "test/approvals/path-held.test.ts": "\"darwin\" picks the OS the broker judges for (macos or linux), not a gate; its gates skip on win32 only",
+    "test/computers/stdio-mcp-helper.test.ts": "\"darwin\" is the platform the fake helper world is for (a helper is a macOS app; the rows hand `PluginHelpers` a fake Launch Services and a fake process table), not a gate; its rows skip on win32 only",
     "test/login-shell-tool-homes.test.ts": "\"darwin\" picks the OS the held folders and the drawn sandbox are for (macos or linux), not a gate; its gates skip on win32 (and the runner rows off CI) only"
   }
 }

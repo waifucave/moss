@@ -11,6 +11,7 @@ import { closeSync, constants, fsyncSync, fstatSync, lstatSync, openSync, readdi
 import { dirname, isAbsolute, join, posix, win32 } from "node:path";
 import { isInsideFolded, type CallerFence } from "../contracts/fence";
 import { foldPath } from "./fold";
+import { blocking } from "../loop-watch";
 import { fdRealPath, FenceRefused, openChecked, readCapped } from "./open-checked";
 
 /** Options for the core's own-file access. */
@@ -105,7 +106,7 @@ export function writeOwnFile(caller: CallerFence, path: string, data: string | U
   try {
     const b = typeof data === "string" ? Buffer.from(data) : data;
     for (let off = 0; off < b.length;) off += writeSync(fd, b, off, b.length - off);
-    fsyncSync(fd);
+    blocking("own file flush", () => fsyncSync(fd));
     closeSync(fd);
     fd = -1;
     // Narrow the plant-then-rename window: the way in must still be link-free before the rename lands.

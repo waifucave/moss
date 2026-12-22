@@ -430,7 +430,7 @@ export class ForwarderClient {
     const now = this.clock.now();
     this.replacedAt = [...this.replacedAt.filter((at) => now - at < REPLACED_WINDOW_MS), now];
     if (this.replacedAt.length >= REPLACED_LIMIT) {
-      this.log("error", "this computer is connected to the forwarder from somewhere else as well; stopping here");
+      this.log("error", "this environment is connected to the forwarder from somewhere else as well; stopping here");
       this.clearTimers();
       this.setState("elsewhere");
       return;
@@ -508,7 +508,7 @@ export class ForwarderClient {
       request = decodeRequestRecord(opened.plaintext);
     } catch (err) {
       // Sealed before this computer's key registered, say: the service counts it as a drop for the routine.
-      this.log("warn", `dropping a webhook this computer cannot open: ${describe(err)}`);
+      this.log("warn", `dropping a webhook this environment cannot open: ${describe(err)}`);
       this.enqueue("unreadable", [seq, id]);
       return;
     }
@@ -572,7 +572,7 @@ export class ForwarderClient {
   // ---- plumbing ----
 
   private revoked(): void {
-    this.log("warn", "this computer was revoked; the forwarder stops");
+    this.log("warn", "this environment was revoked; the forwarder stops");
     this.setState("revoked");
     this.clearTimers();
     const socket = this.socket;

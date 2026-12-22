@@ -4,13 +4,15 @@
 //! answer never holds up the others.
 //!
 //! Speed (mount contract 1.2): a folder's first lookup fetches its whole subtree's attributes in one `mount.tree`
-//! (the engine may watch it: then everything there is kept until the engine says it changed); a listing brings small
-//! files' data inline (`mount.readdir` with `inlineMax`), so reading them costs nothing more; an open brings the
-//! attributes and the first 128 KiB (`mount.open`); a file read in order is read ahead up to 4 MiB.
+//! (the engine may watch it: then everything there is kept until the engine says it changed); a listing the helper asks
+//! for brings small files' data inline (`mount.readdir` with `inlineMax`), and a listing it already has (from that
+//! walk) serves a folder's opening as it is, its small files' data asked for with the folder's next page when one of
+//! them is read (`siblings`), so reading them costs nothing more; an open brings the attributes and the first 128 KiB
+//! (`mount.open`); a file read in order is read ahead up to 4 MiB.
 use super::link::{Link, Note};
 use super::nodes::{join, split, under, Attr, Kind, Mirror, Nodes, Stamp};
 use crate::json::{b64_decode, b64_encode, n, obj, s, Get, J};
-use std::collections::{HashMap, VecDeque};
+use std::collections::{HashMap, HashSet, VecDeque};
 use std::os::fd::RawFd;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{mpsc, Arc, Condvar, Mutex, Weak};
@@ -83,6 +85,29 @@ pub const MAX_IO: u32 = 1024 * 1024;
 const BUF: usize = MAX_IO as usize + 64 * 1024;
 /// Small files come with their listing up to this size (MOUNT_READDIR_INLINE_MAX).
 const INLINE_MAX: u64 = 64 * 1024;
+/// How long the listing pages a small file's read asked for (`siblings`) serve their folder before they are asked again.
+const DATA_WINDOW: Duration = Duration::from_secs(5);
+/// The most listing pages one small file's read asks for: one, the next not yet asked for in this window. A program
+/// reading a folder in order reaches each page in turn; a late file read first costs that one page and then its own
+/// read, never a walk of the whole folder.
+const DATA_PAGES_MAX: usize = 1;
+
+/// A folder's listing pages asked for with small files' data in one window: the next page's cookie, whether none is
+/// left, the names those pages brought, and whether a fetch is under way.
+struct DataWalk {
+    at: Instant,
+    next: Option<String>,
+    done: bool,
+    busy: bool,
+    names: HashSet<String>,
+}
+
+impl DataWalk {
+    fn new() -> DataWalk {
+        DataWalk { at: Instant::now(), next: None, done: false, busy: false, names: HashSet::new() }
+    }
+}
+
 /// An open brings this much (MOUNT_OPEN_INLINE).
 const OPEN_INLINE: u64 = 128 * 1024;
 /// A file read in order is read ahead by this many chunks of `ioMax` (MOUNT_READAHEAD: 4 MiB at 1 MiB a chunk).
@@ -91,6 +116,8 @@ const AHEAD: u64 = 4;
 const CHUNKS_MAX: usize = 64;
 /// A folder's subtree is fetched whole in at most this many pages of 10,000 (MOUNT_TREE_MAX); a larger one is known
 /// one name at a time.
+/// A subtree walk slower than this is not repeated soon (`walk_backoff`).
+const WALK_SLOW: Duration = Duration::from_millis(300);
 const TREE_PAGES: usize = 5;
 const TREE_LIMIT: u64 = 10_000;
 const TREE_DEPTH: u64 = 64;
@@ -141,8 +168,12 @@ pub struct Server {
     next_fh: AtomicU64,
     /// One subtree walk at a time; the others wait and then find it done.
     tree_lock: Mutex<()>,
-    /// Folders whose first listing page was fetched for its small files' data (`siblings`), and when.
-    siblings_at: Mutex<HashMap<String, Instant>>,
+    /// Roots whose whole-subtree walk took long (the walk costs as much as the folder is big): not walked again until the
+    /// instant here, a lookup of a name the mirror lacks asks the other computer for that one name instead (never "not
+    /// there" from the mirror). A copy into a growing folder otherwise re-walked everything copied so far, on every new name.
+    walk_backoff: Mutex<HashMap<String, Instant>>,
+    /// Folders whose listing pages were fetched for their small files' data (`siblings`) in this window.
+    data_walks: Mutex<HashMap<String, DataWalk>>,
     /// The kernel's caches are invalidated on their own thread: an invalidation can wait on a page a request holds,
     /// and the request may be waiting on the link's reader.
     kernel_notes: Mutex<mpsc::Sender<(i32, Vec<u8>)>>,
@@ -226,7 +257,8 @@ impl Server {
             pages_from: Mutex::new(HashMap::new()),
             next_fh: AtomicU64::new(1),
             tree_lock: Mutex::new(()),
-            siblings_at: Mutex::new(HashMap::new()),
+            walk_backoff: Mutex::new(HashMap::new()),
+            data_walks: Mutex::new(HashMap::new()),
             kernel_notes: Mutex::new(tx),
             debug,
         });
@@ -442,13 +474,15 @@ impl Server {
     // ---- engine calls, through the mirror
 
     fn getattr_call(&self, path: &str) -> Result<Attr, i32> {
+        // Every answer is kept only if no note since the ask dropped its path (`Mirror::put_*_since`).
+        let since = self.mirror.epoch();
         let r = self.link.call("mount.getattr", obj(vec![("path", s(path))]))?;
         let a = r.get("attr").ok_or(libc::EIO)?;
         if a.is_null() {
             return Err(libc::ENOENT);
         }
         let a = attr_of(a).ok_or(libc::EIO)?;
-        self.mirror.put_attr(path, a);
+        self.mirror.put_attr_since(path, a, since);
         Ok(a)
     }
 
@@ -470,13 +504,22 @@ impl Server {
             Some((r, _)) => r,
             None => folder.to_string(),
         };
+        if self.walk_backed_off(&root) {
+            return;
+        }
         let _one = self.tree_lock.lock().unwrap();
         if let Some((r, c)) = self.mirror.cover_of(folder) {
             if self.mirror.cover_fresh(&r, &c) {
                 return;
             }
         }
-        if let Err(e) = self.tree(&root) {
+        if self.walk_backed_off(&root) {
+            return;
+        }
+        let began = Instant::now();
+        let walked = self.tree(&root);
+        self.note_walk(&root, began.elapsed());
+        if let Err(e) = walked {
             if self.debug {
                 eprintln!("moss-mount: walking {root}: errno {e}");
             }
@@ -485,11 +528,30 @@ impl Server {
         }
     }
 
+    /// Whether `root` was walked lately at a cost that makes another walk worse than asking for single names.
+    fn walk_backed_off(&self, root: &str) -> bool {
+        self.walk_backoff.lock().unwrap().get(root).is_some_and(|until| Instant::now() < *until)
+    }
+
+    /// A walk of `root` that took long isn't repeated for twenty times as long (at least ten seconds).
+    fn note_walk(&self, root: &str, took: Duration) {
+        if took < WALK_SLOW {
+            return;
+        }
+        let mut b = self.walk_backoff.lock().unwrap();
+        if b.len() >= 256 {
+            let now = Instant::now();
+            b.retain(|_, until| now < *until);
+        }
+        b.insert(root.to_string(), Instant::now() + (took * 20).max(Duration::from_secs(10)));
+    }
+
     fn tree(&self, root: &str) -> Result<(), i32> {
         let mut entries: Vec<(String, Attr)> = Vec::new();
         let mut cookie: Option<String> = None;
         let mut watched = true;
         let mut partial = false;
+        let since = self.mirror.epoch();
         for page in 0..TREE_PAGES {
             let mut p = vec![("path", s(root)), ("depth", n(TREE_DEPTH as f64)), ("limit", n(TREE_LIMIT as f64))];
             if let Some(c) = &cookie {
@@ -516,7 +578,7 @@ impl Server {
         self.mirror.set_watched(root, watched);
         if partial {
             for (p, a) in &entries {
-                self.mirror.put_attr(p, *a);
+                self.mirror.put_attr_since(p, *a, since);
             }
         } else {
             // Every folder's whole listing (those at the depth limit excepted: their contents weren't walked).
@@ -535,10 +597,11 @@ impl Server {
                 }
             }
             for (folder, l) in lists {
-                self.mirror.put_listing(&folder, l);
+                self.mirror.put_listing_since(&folder, l, since);
             }
         }
-        self.mirror.put_cover(root, partial);
+        // Not marked fetched-whole when a note overtook the walk: the next lookup walks again.
+        self.mirror.put_cover_since(root, partial, since);
         Ok(())
     }
 
@@ -550,10 +613,12 @@ impl Server {
         }
     }
 
-    /// A folder's listing, with small files' data (a cold grep reads a folder in one round trip).
+    /// A folder's listing, with small files' data (a program that lists a folder often reads its files next, grep -r,
+    /// and a call made anyway costs no more with it).
     fn list(&self, path: &str) -> Result<Arc<Vec<(String, Attr)>>, i32> {
         let mut out = Vec::new();
         let mut cookie: Option<String> = None;
+        let since = self.mirror.epoch();
         loop {
             let mut params = vec![("path", s(path)), ("limit", n(1024.0)), ("inlineMax", n(INLINE_MAX as f64))];
             if let Some(c) = &cookie {
@@ -568,7 +633,7 @@ impl Server {
                 if e.get("data").is_some() && a.kind == Kind::File {
                     let d = data_of(e)?;
                     if d.len() as u64 == a.size {
-                        self.mirror.put_data(&join(path, name), a.stamp(), d);
+                        self.mirror.put_data_since(&join(path, name), a.stamp(), d, since);
                     }
                 }
                 out.push((name.to_string(), a));
@@ -581,57 +646,93 @@ impl Server {
                 return Err(libc::EIO);
             }
         }
-        self.mirror.put_listing(path, out);
-        self.mirror.listing(path).ok_or(libc::EIO).or_else(|_| Ok(Arc::new(Vec::new())))
+        // Served as it came, whether or not it is kept.
+        self.mirror.put_listing_since(path, out.clone(), since);
+        Ok(Arc::new(out))
     }
 
-    /// A small file about to be read whose data the mirror lacks: its folder's FIRST listing page (at most 1,024 entries,
-    /// small files inline: one round trip), so the files beside it are read without one each. A program reading every
-    /// file of a tree (a first `git status` re-hashing what the index's stat data, taken on the other computer, can't
-    /// vouch for) costs a call per folder instead of per file. At most once per folder per 5 s; the data is kept by
-    /// stamp, so a sibling that changed since is never served from it.
+    /// A small file about to be read whose data the mirror lacks: its folder's next listing page with small files' data
+    /// inline (at most 1,024 entries a page, `DATA_PAGES_MAX`), from the first, so the files beside it are
+    /// read without a call each. A program reading every file of a tree (grep -r, a first `git status` re-hashing what
+    /// the index's stat data, taken on the other computer, can't vouch for) costs a call per folder (per page of a
+    /// large folder) instead of per file. A later read in the same 5 s goes on from the page after the last one asked
+    /// for; a name those pages already brought (its data refused, too large, or changed since) is never asked for
+    /// again: it is read by itself. The data is kept by stamp, so a sibling that changed since is never served from it.
     fn siblings(&self, path: &str, a: &Attr) {
         if a.kind != Kind::File || a.size == 0 || a.size > INLINE_MAX || self.mirror.data(path, a.stamp()).is_some() {
             return;
         }
-        // A listing the mirror has may have come from `mount.tree`, which carries no data: asked again regardless.
-        let parent = split(path).0.to_string();
-        {
-            let mut at = self.siblings_at.lock().unwrap();
-            if at.get(&parent).is_some_and(|t| t.elapsed() < Duration::from_secs(5)) {
+        // A listing the mirror has may have come from `mount.tree` or `list`, which carry no data: asked again regardless.
+        let (parent, target) = split(path);
+        let (parent, target) = (parent.to_string(), target.to_string());
+        let mut cookie = {
+            let mut w = self.data_walks.lock().unwrap();
+            if w.len() >= 4096 {
+                w.retain(|_, d| d.at.elapsed() < DATA_WINDOW);
+            }
+            let d = w.entry(parent.clone()).or_insert_with(DataWalk::new);
+            if d.at.elapsed() >= DATA_WINDOW {
+                *d = DataWalk::new();
+            }
+            if d.done || d.busy || d.names.contains(&target) {
                 return;
             }
-            if at.len() >= 4096 {
-                at.retain(|_, t| t.elapsed() < Duration::from_secs(5));
+            d.busy = true;
+            d.next.clone()
+        };
+        for _ in 0..DATA_PAGES_MAX {
+            let since = self.mirror.epoch();
+            let mut params = vec![("path", s(&parent)), ("limit", n(1024.0)), ("inlineMax", n(INLINE_MAX as f64))];
+            if let Some(c) = &cookie {
+                params.push(("cookie", s(c)));
             }
-            at.insert(parent.clone(), Instant::now());
-        }
-        let Ok(r) = self.link.call("mount.readdir", obj(vec![("path", s(&parent)), ("limit", n(1024.0)), ("inlineMax", n(INLINE_MAX as f64))])) else { return };
-        let Some(entries) = r.get("entries").and_then(|e| e.arr()) else { return };
-        let mut all = Vec::new();
-        for e in entries {
-            let (Some(name), Some(a)) = (e.get("name").and_then(|v| v.str()), e.get("attr").and_then(attr_of)) else { return };
-            if name.contains('/') || name == "." || name == ".." {
-                return;
-            }
-            if e.get("data").is_some() && a.kind == Kind::File {
-                if let Ok(d) = data_of(e) {
-                    if d.len() as u64 == a.size {
-                        self.mirror.put_data(&join(&parent, name), a.stamp(), d);
+            let Ok(r) = self.link.call("mount.readdir", obj(params)) else { break };
+            let Some(entries) = r.get("entries").and_then(|e| e.arr()) else { break };
+            let mut all = Vec::new();
+            let mut bad = false;
+            for e in entries {
+                let (Some(name), Some(a)) = (e.get("name").and_then(|v| v.str()), e.get("attr").and_then(attr_of)) else {
+                    bad = true;
+                    break;
+                };
+                if name.contains('/') || name == "." || name == ".." {
+                    bad = true;
+                    break;
+                }
+                if e.get("data").is_some() && a.kind == Kind::File {
+                    if let Ok(d) = data_of(e) {
+                        if d.len() as u64 == a.size {
+                            self.mirror.put_data_since(&join(&parent, name), a.stamp(), d, since);
+                        }
                     }
                 }
+                all.push((name.to_string(), a));
             }
-            all.push((name.to_string(), a));
+            if bad {
+                break;
+            }
+            let next = r.get("cookie").and_then(|c| c.str()).map(String::from);
+            let found = all.iter().any(|(nm, _)| *nm == target);
+            {
+                let mut w = self.data_walks.lock().unwrap();
+                if let Some(d) = w.get_mut(&parent) {
+                    d.names.extend(all.iter().map(|(nm, _)| nm.clone()));
+                    d.next = next.clone();
+                    d.done = next.is_none();
+                }
+            }
+            // The whole folder in one page: it is the folder's listing too.
+            if cookie.is_none() && next.is_none() {
+                self.mirror.put_listing_since(&parent, all, since);
+            }
+            if found || next.is_none() {
+                break;
+            }
+            cookie = next;
         }
-        // The whole folder in one page: it is the folder's listing too.
-        if r.get("cookie").and_then(|c| c.str()).is_none() {
-            self.mirror.put_listing(&parent, all);
+        if let Some(d) = self.data_walks.lock().unwrap().get_mut(&parent) {
+            d.busy = false;
         }
-    }
-
-    /// Whether a listing lacks small files' data the mirror could have had with it.
-    fn lacks_data(&self, path: &str, l: &[(String, Attr)]) -> bool {
-        l.iter().any(|(name, a)| a.kind == Kind::File && a.size > 0 && a.size <= INLINE_MAX && self.mirror.data(&join(path, name), a.stamp()).is_none())
     }
 
     // ---- file data
@@ -705,11 +806,12 @@ impl Server {
     }
 
     fn read_call(&self, path: &str, off: u64, len: u64) -> Result<(Arc<Vec<u8>>, bool), i32> {
+        let since = self.mirror.epoch();
         let r = self.link.call("mount.read", obj(vec![("path", s(path)), ("offset", n(off as f64)), ("length", n(len as f64))]))?;
         let data = data_of(&r)?;
         let eof = r.get("eof").and_then(|e| e.boolean()).unwrap_or(true);
         if let Some(a) = r.get("attr").and_then(attr_of) {
-            self.mirror.put_attr(path, a);
+            self.mirror.put_attr_since(path, a, since);
         }
         Ok((Arc::new(data), eof))
     }
@@ -900,12 +1002,13 @@ impl Server {
         let a = match self.mirror.attr(&path) {
             Some(a) => a,
             None => {
+                let since = self.mirror.epoch();
                 let r = self.link.call("mount.open", obj(vec![("path", s(&path)), ("length", n(OPEN_INLINE as f64))]))?;
                 let a = r.get("attr").and_then(attr_of).ok_or(libc::EIO)?;
-                self.mirror.put_attr(&path, a);
+                self.mirror.put_attr_since(&path, a, since);
                 let d = data_of(&r)?;
                 if r.get("eof").and_then(|e| e.boolean()).unwrap_or(false) && d.len() as u64 == a.size {
-                    self.mirror.put_data(&path, a.stamp(), d);
+                    self.mirror.put_data_since(&path, a.stamp(), d, since);
                 }
                 a
             }
@@ -1030,9 +1133,12 @@ impl Server {
 
     fn opendir(&self, nodeid: u64) -> Res {
         let path = self.path(nodeid)?;
+        // A listing the mirror has (from `list`, `mount.tree` or `siblings`) while it is good, as it is: a listing that
+        // came without data (`mount.tree`) is never asked for again for it; a small file read there brings the folder's
+        // next page with data (`siblings`), one call as the listing again would have been, none if nothing is read.
         let entries = match self.mirror.listing(&path) {
-            Some(l) if !self.lacks_data(&path, &l) => l,
-            _ => self.list(&path)?,
+            Some(l) => l,
+            None => self.list(&path)?,
         };
         let fh = self.next_fh.fetch_add(1, Ordering::SeqCst);
         self.dirs.lock().unwrap().insert(fh, Listing { path: path.clone(), entries });
@@ -1176,4 +1282,292 @@ fn statfs() -> Vec<u8> {
     put32(&mut b, 0);
     b.resize(80, 0);
     b
+}
+
+#[cfg(test)]
+mod tests {
+    //! Listings and small files' data against a fake engine on a socket pair (no FUSE device, no mount): a listing asks
+    //! for no file's data and is kept while good, and reading a folder's small files costs one listing call with data
+    //! per page.
+    use super::*;
+    use std::io::{BufRead, BufReader, Write};
+    use std::os::unix::net::UnixStream;
+
+    /// The fake engine's tree: folder → its files' names and sizes (every file's content is `x` repeated).
+    struct Fake {
+        folders: Mutex<HashMap<String, Vec<(String, u64)>>>,
+        calls: Mutex<Vec<(String, String, bool)>>,
+        /// A folder whose next listing is answered as it was, after the engine has already sent the note for a name
+        /// made there since (`mount.invalidate` before the answer on the link, as the engine may: it answers
+        /// asynchronously).
+        late_answer: Mutex<Option<String>>,
+    }
+
+    impl Fake {
+        fn attr(id: u64, dir: bool, size: u64) -> J {
+            obj(vec![
+                ("id", s(&id.to_string())),
+                ("type", s(if dir { "dir" } else { "file" })),
+                ("size", n(size as f64)),
+                ("mode", n(if dir { 0o755 as f64 } else { 0o644 as f64 })),
+                ("mtimeMs", n(1000.0)),
+                ("ctimeMs", n(1000.0)),
+                ("nlink", n(1.0)),
+            ])
+        }
+
+        fn answer(&self, method: &str, p: &J) -> J {
+            let path = p.get("path").and_then(|v| v.str()).unwrap_or("").to_string();
+            let inline = p.get("inlineMax").and_then(|v| v.num());
+            self.calls.lock().unwrap().push((method.to_string(), path.clone(), inline.is_some()));
+            match method {
+                "mount.readdir" => {
+                    let files = self.folders.lock().unwrap().get(&path).cloned().unwrap_or_default();
+                    let from: usize = p.get("cookie").and_then(|v| v.str()).and_then(|c| c.parse().ok()).unwrap_or(0);
+                    let limit = p.get("limit").and_then(|v| v.num()).unwrap_or(1024.0) as usize;
+                    let mut entries = Vec::new();
+                    let mut i = from;
+                    while i < files.len() && entries.len() < limit {
+                        let (name, size) = &files[i];
+                        let mut e = vec![("name", s(name)), ("attr", Fake::attr(10 + i as u64, false, *size))];
+                        if inline.is_some_and(|m| *size as f64 <= m) {
+                            e.push(("data", s(&b64_encode(&vec![b'x'; *size as usize]))));
+                        }
+                        entries.push(obj(e));
+                        i += 1;
+                    }
+                    let mut r = vec![("entries", J::Array(entries))];
+                    if i < files.len() {
+                        r.push(("cookie", s(&i.to_string())));
+                    }
+                    obj(r)
+                }
+                "mount.read" => {
+                    let (folder, name) = split(&path);
+                    let files = self.folders.lock().unwrap().get(folder).cloned().unwrap_or_default();
+                    let i = files.iter().position(|(nm, _)| nm == name).unwrap_or(0);
+                    let size = files.get(i).map(|f| f.1).unwrap_or(0);
+                    obj(vec![("data", s(&b64_encode(&vec![b'x'; size as usize]))), ("eof", J::Bool(true)), ("attr", Fake::attr(10 + i as u64, false, size))])
+                }
+                "mount.getattr" => {
+                    let (folder, name) = split(&path);
+                    let files = self.folders.lock().unwrap().get(folder).cloned().unwrap_or_default();
+                    match files.iter().position(|(nm, _)| nm == name) {
+                        Some(i) => obj(vec![("attr", Fake::attr(10 + i as u64, false, files[i].1))]),
+                        None => obj(vec![("attr", J::Null)]),
+                    }
+                }
+                "mount.tree" => {
+                    // The whole subtree in one page (no cookie): every folder at or under the root and its files.
+                    let all = self.folders.lock().unwrap().clone();
+                    let mut entries = Vec::new();
+                    let mut next_id = 10_000u64;
+                    let mut folders: Vec<&String> = all.keys().filter(|f| under(f, &path)).collect();
+                    folders.sort();
+                    for folder in folders {
+                        if folder != &path {
+                            entries.push(obj(vec![("path", s(folder)), ("attr", Fake::attr(next_id, true, 0))]));
+                            next_id += 1;
+                        }
+                        for (i, (name, size)) in all[folder].iter().enumerate() {
+                            entries.push(obj(vec![("path", s(&join(folder, name))), ("attr", Fake::attr(10 + i as u64, false, *size))]));
+                        }
+                    }
+                    obj(vec![("entries", J::Array(entries)), ("watched", J::Bool(false))])
+                }
+                _ => obj(vec![("ok", J::Bool(true))]),
+            }
+        }
+
+        /// After an answer for `folder` is made: the name `new` is made there and the note for it is to go first.
+        fn note_before(&self, method: &str, p: &J) -> Option<String> {
+            let path = p.get("path").and_then(|v| v.str()).unwrap_or("");
+            let mut armed = self.late_answer.lock().unwrap();
+            if method != "mount.readdir" || armed.as_deref() != Some(path) {
+                return None;
+            }
+            *armed = None;
+            self.folders.lock().unwrap().get_mut(path).unwrap().push(("new".into(), 10));
+            let note = obj(vec![("jsonrpc", s("2.0")), ("method", s("mount.invalidate")), ("params", obj(vec![("paths", J::Array(vec![s(&join(path, "new"))]))]))]);
+            Some(serde_json::to_string(&note).unwrap() + "\n")
+        }
+
+        fn count(&self, method: &str, path: &str) -> (usize, usize) {
+            let c = self.calls.lock().unwrap();
+            let hits: Vec<_> = c.iter().filter(|(m, p, _)| m == method && (path == "*" || p == path)).collect();
+            (hits.len(), hits.iter().filter(|(_, _, i)| *i).count())
+        }
+    }
+
+    fn rig(folders: Vec<(&str, usize, u64)>) -> (Arc<Server>, Arc<Fake>) {
+        // Attributes and listings kept 5 s where unwatched, so a slow runner's rows don't cross a lifetime.
+        rig_mirror(folders, Duration::from_secs(5))
+    }
+
+    fn rig_mirror(folders: Vec<(&str, usize, u64)>, short: Duration) -> (Arc<Server>, Arc<Fake>) {
+        let mut map = HashMap::new();
+        for (folder, count, size) in folders {
+            map.insert(folder.to_string(), (0..count).map(|i| (format!("f{i:04}"), size)).collect::<Vec<_>>());
+        }
+        let fake = Arc::new(Fake { folders: Mutex::new(map), calls: Mutex::new(Vec::new()), late_answer: Mutex::new(None) });
+        let (ours, theirs) = UnixStream::pair().unwrap();
+        let f = fake.clone();
+        std::thread::spawn(move || {
+            let mut w = theirs.try_clone().unwrap();
+            for line in BufReader::new(theirs).lines() {
+                let Ok(line) = line else { return };
+                let Ok(m) = serde_json::from_str::<J>(&line) else { continue };
+                let (Some(id), Some(method)) = (m.get("id").cloned(), m.get("method").and_then(|v| v.str())) else { continue };
+                let params = m.get("params").cloned().unwrap_or(J::Null);
+                let result = f.answer(method, &params);
+                if let Some(note) = f.note_before(method, &params) {
+                    if w.write_all(note.as_bytes()).is_err() {
+                        return;
+                    }
+                }
+                let mut out = serde_json::to_string(&obj(vec![("jsonrpc", s("2.0")), ("id", id), ("result", result)])).unwrap();
+                out.push('\n');
+                if w.write_all(out.as_bytes()).is_err() {
+                    return;
+                }
+            }
+        });
+        let link = Link::start(ours, Duration::from_secs(5), 32);
+        let mirror = Mirror::new(short, Duration::from_secs(300), false);
+        let srv = Server::new(-1, link.clone(), mirror, 1000, 1000, 1 << 20, true, false);
+        let notes = srv.clone();
+        link.on_note(move |n| notes.note(n));
+        (srv, fake)
+    }
+
+    /// Opens and reads every file named, as grep does; each read is the file's whole 10 bytes.
+    fn read_all(srv: &Server, paths: &[String]) {
+        for p in paths {
+            let id = srv.nodes.remember(p);
+            let out = srv.open(id).unwrap_or_else(|e| panic!("open {p}: errno {e}"));
+            let fh = get64(&out, 0).unwrap();
+            let mut body = Vec::new();
+            put64(&mut body, fh);
+            put64(&mut body, 0);
+            put32(&mut body, 4096);
+            put32(&mut body, 0);
+            let d = srv.read(id, &body).unwrap_or_else(|e| panic!("read {p}: errno {e}"));
+            assert_eq!(d, vec![b'x'; 10], "{p}");
+        }
+    }
+
+    #[test]
+    fn a_listing_brings_small_files_data_and_is_kept_while_good() {
+        let (srv, fake) = rig(vec![("d", 50, 10)]);
+        let d = srv.nodes.remember("d");
+        srv.opendir(d).unwrap();
+        srv.opendir(d).unwrap();
+        assert_eq!(fake.count("mount.readdir", "d"), (1, 1), "two listings of one folder: one call, with data");
+        let paths: Vec<String> = (0..50).map(|i| format!("d/f{i:04}")).collect();
+        read_all(&srv, &paths);
+        assert_eq!(fake.count("mount.readdir", "d"), (1, 1), "its files read: no further call");
+        assert_eq!(fake.count("mount.read", "*").0, 0, "no small file read by itself");
+    }
+
+    #[test]
+    fn reading_small_files_costs_one_call_per_folder() {
+        let (srv, fake) = rig(vec![("s/d0", 100, 10), ("s/d1", 100, 10), ("s/d2", 100, 10)]);
+        for f in 0..3 {
+            let dir = format!("s/d{f}");
+            srv.opendir(srv.nodes.remember(&dir)).unwrap();
+            let paths: Vec<String> = (0..100).map(|i| format!("{dir}/f{i:04}")).collect();
+            read_all(&srv, &paths);
+        }
+        for f in 0..3 {
+            assert_eq!(fake.count("mount.readdir", &format!("s/d{f}")), (1, 1), "folder {f}: one listing, with data");
+        }
+        assert_eq!(fake.count("mount.read", "*").0, 0, "no small file read by itself");
+        assert_eq!(fake.count("mount.open", "*").0, 0, "every open answered from the listing's attributes");
+    }
+
+    #[test]
+    fn a_listing_kept_without_data_costs_no_call_and_one_page_when_read() {
+        let (srv, fake) = rig(vec![("t", 100, 10), ("u", 100, 10)]);
+        // As a subtree walk leaves them (`mount.tree` carries no data).
+        for dir in ["t", "u"] {
+            let l = (0..100).map(|i| (format!("f{i:04}"), attr_of(&Fake::attr(10 + i as u64, false, 10)).unwrap())).collect();
+            srv.mirror.put_listing(dir, l);
+        }
+        srv.opendir(srv.nodes.remember("t")).unwrap();
+        srv.opendir(srv.nodes.remember("u")).unwrap();
+        assert_eq!(fake.count("mount.readdir", "*").0, 0, "folders opened from kept listings: no call");
+        let paths: Vec<String> = (0..100).map(|i| format!("u/f{i:04}")).collect();
+        read_all(&srv, &paths);
+        assert_eq!(fake.count("mount.readdir", "u"), (1, 1), "its files read: one page with data");
+        assert_eq!(fake.count("mount.readdir", "t").0, 0, "a folder only opened: still none");
+        assert_eq!(fake.count("mount.read", "*").0, 0, "no small file read by itself");
+    }
+
+    #[test]
+    fn reading_small_files_of_a_large_folder_costs_one_call_per_page() {
+        let (srv, fake) = rig(vec![("big", 2500, 10)]);
+        srv.opendir(srv.nodes.remember("big")).unwrap();
+        assert_eq!(fake.count("mount.readdir", "big"), (3, 3), "the listing: three pages with data");
+        let paths: Vec<String> = (0..2500).map(|i| format!("big/f{i:04}")).collect();
+        read_all(&srv, &paths);
+        assert_eq!(fake.count("mount.readdir", "big"), (3, 3), "its files read: no further call");
+        assert_eq!(fake.count("mount.read", "*").0, 0, "no small file read by itself");
+    }
+
+    #[test]
+    fn a_listing_answered_after_its_note_is_not_kept() {
+        let (srv, fake) = rig(vec![("d", 3, 10)]);
+        *fake.late_answer.lock().unwrap() = Some("d".into());
+        let d = srv.nodes.remember("d");
+        srv.opendir(d).unwrap();
+        // The note for d/new came before the listing asked for earlier: that listing isn't kept, so the next opening of
+        // d asks again and sees the new name.
+        assert!(srv.mirror.listing("d").map_or(true, |l| l.iter().any(|(n, _)| n == "new")), "a listing older than its folder's note was kept");
+        srv.opendir(d).unwrap();
+        let l = srv.mirror.listing("d").expect("the second listing is kept");
+        assert!(l.iter().any(|(n, _)| n == "new"), "d/new is listed");
+        assert_eq!(fake.count("mount.readdir", "d").0, 2);
+    }
+
+    #[test]
+    fn a_late_small_file_read_first_costs_one_page_and_its_own_read() {
+        let (srv, fake) = rig(vec![("big", 2500, 10)]);
+        let l = (0..2500).map(|i| (format!("f{i:04}"), attr_of(&Fake::attr(10 + i as u64, false, 10)).unwrap())).collect();
+        srv.mirror.put_listing("big", l);
+        read_all(&srv, &["big/f2400".to_string()]);
+        assert_eq!(fake.count("mount.readdir", "big"), (1, 1), "one page with data, never the whole folder");
+        assert_eq!(fake.count("mount.read", "big/f2400").0, 1, "then the file by itself");
+    }
+
+    #[test]
+    fn creating_200_files_walks_the_folder_once_not_200_times() {
+        // The mirror's short lifetime is zero, so a fetched-whole cover is stale at once: without the walk
+        // backoff every new name below re-walks the whole (growing) folder. The backoff is seeded through
+        // `note_walk` — the seam for "the walk just taken was slow" — so the row asserts counts, never times.
+        let (srv, fake) = rig_mirror(vec![("d", 0, 10)], Duration::from_millis(0));
+        let parent = srv.nodes.remember("d");
+        let lookup = |name: &str| {
+            let mut body = name.as_bytes().to_vec();
+            body.push(0);
+            srv.lookup(parent, &body)
+        };
+        // The first new name walks the folder (and is not there yet, as a create's lookup finds it: an
+        // unwatched folder answers ENOENT, never a kept "not there").
+        assert_eq!(lookup("f0000"), Err(libc::ENOENT), "the first lookup: not there yet");
+        assert_eq!(fake.count("mount.tree", "d").0, 1, "the folder walked once");
+        srv.note_walk("d", Duration::from_secs(1));
+        // Creating 200 small files there: each name is made on the engine, then looked up here. Every lookup
+        // asks for that one name on the engine (`mount.getattr`) and finds it; none walks the folder again.
+        for i in 0..200 {
+            let name = format!("f{i:04}");
+            fake.folders.lock().unwrap().get_mut("d").unwrap().push((name.clone(), 10));
+            let out = lookup(&name).unwrap_or_else(|e| panic!("lookup {name}: errno {e}"));
+            assert!(get64(&out, 0).is_some_and(|id| id > 1), "lookup {name} found the file it just made");
+        }
+        let trees = fake.count("mount.tree", "d").0;
+        let singles = fake.count("mount.getattr", "*").0;
+        assert_eq!(trees, 1, "200 creates walked the folder {trees} times, with {singles} single-name asks");
+        println!("creating 200 files in one folder: mount.tree walks {trees}, mount.getattr single-name asks {singles}");
+        assert_eq!(singles, 201, "every new name asked for by itself (the first lookup included)");
+    }
 }

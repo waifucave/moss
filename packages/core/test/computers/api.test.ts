@@ -53,7 +53,7 @@ describe("computers.* for plugins", () => {
 });
 
 describe("files.* for plugins: the Files panel's data", () => {
-  test("list, read and watch under a folder of another computer, fenced as the plugin", async () => {
+  test("list, read and watch under a folder of another environment, fenced as the plugin", async () => {
     cluster = new Cluster();
     const studio = await cluster.add("Studio");
     const laptop = await cluster.add("Laptop1");
@@ -113,7 +113,7 @@ describe("files.* for plugins: the Files panel's data", () => {
 });
 
 describe("the device list", () => {
-  test("computers come from the paired devices; a revoked one leaves the tree, and an unpaired one is refused", async () => {
+  test("environments come from the paired devices; a revoked one leaves the tree, and an unpaired one is refused", async () => {
     const clock = { now: () => Date.now() };
     const { registry: studioDevices, device: studioKey } = await FakeDeviceRegistry.create({ clock, name: "Studio" });
     const { registry: laptopDevices, device: laptopKey } = await FakeDeviceRegistry.create({ clock, name: "Laptop1" });
@@ -174,5 +174,26 @@ describe("a peer's command at a level that asks", () => {
     expect(readFileSync(join(laptop.home, "made"), "utf8")).toBe("");
     // The same answer counts once.
     expect((await studio.node.tools.run("Bash", { command: "touch made" }, { ...ctx, callId: "c3", answer: good })).isError).toBe(true);
+  });
+});
+
+describe("ComputerView.command (the engine's own command, in an answer only)", () => {
+  test("present on this environment's own row, absent on the others, absent from the registry; B's answer shows A's row without it", async () => {
+    cluster = new Cluster();
+    const a = await cluster.add("Studio");
+    const b = await cluster.add("Laptop1");
+    await cluster.join();
+    const onA = computersApiRoutes(a.node.registry, undefined, () => "/h/a/.moss/bin/daemon/moss-core");
+    const onB = computersApiRoutes(b.node.registry, undefined, () => undefined);
+    const listA = (await onA["computers.list"]!([], PLUGIN)) as { name: string; command?: string }[];
+    expect(listA.find((c) => c.name === "Studio")?.command).toBe("/h/a/.moss/bin/daemon/moss-core");
+    expect(listA.find((c) => c.name === "Laptop1")?.command).toBeUndefined();
+    expect(((await onA["computers.get"]!(["Studio"], PLUGIN)) as { command?: string }).command).toBe("/h/a/.moss/bin/daemon/moss-core");
+    expect(((await onA["computers.get"]!(["Laptop1"], PLUGIN)) as { command?: string }).command).toBeUndefined();
+    // B (which has no command: from source) shows A's row without one; A's own command never reached B's registry.
+    const listB = (await onB["computers.list"]!([], PLUGIN)) as { name: string; command?: string }[];
+    expect(listB.every((c) => c.command === undefined)).toBe(true);
+    expect(b.node.registry.list().every((c) => !("command" in c))).toBe(true);
+    expect(a.node.registry.self()).not.toHaveProperty("command");
   });
 });

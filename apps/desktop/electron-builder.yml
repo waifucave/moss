@@ -52,11 +52,19 @@ extraResources:
       - moss-link
       - moss-link.exe
       - moss-conpty.exe
+      - moss-win-launch.exe
       - srt-win.exe
       - moss-plugin-bun
       - moss-plugin-bun.exe
       - moss-process-holder
       - moss-mount
+      # Linux x64: the screen helper (native/screen/linux, X11) and its third-party notices, beside the daemon.
+      - moss-screen
+      - moss-screen-THIRD-PARTY-NOTICES.txt
+      # macOS: the screen helper's app, a folder (a pattern with a dot in it is not widened to a folder's contents by itself).
+      - "MOSS Screen.app/**/*"
+      # Windows: the screen helper (native/screen/windows; its notices are the file named above), beside the engine.
+      - moss-screen.exe
       # Windows: the cross-computer mount helper, and WinFsp's own installer, unmodified (sandbox setup installs it;
       # scripts/release/winfsp-msi.ts).
       - moss-mount.exe
@@ -95,6 +103,9 @@ publish:
   owner: waifucave
   repo: moss
 mac:
+  extraResources:
+    - from: out/daemon/preview
+      to: preview
   # The dmg to install, and the zip electron-updater updates from. Apple silicon only (spec §3.1).
   target:
     - target: dmg
@@ -103,8 +114,9 @@ mac:
       arch: arm64
   category: public.app-category.productivity
   artifactName: MOSS-Code-${version}-mac.${ext}
-  # The app icon (the Shards kit's), supplied by the kit (lane G; drawn by scripts/brand-icons.ts, docs/moss-brand.md).
-  icon: build/icon.icns
+  # Apple compiles the approved light, dark and monochrome layers into
+  # Assets.car and a legacy icns. Finder can draw them with the app closed.
+  icon: build/Icon.icon
   # Unsigned unless the release signs it: `scripts/release/build.ts --sign` names the Developer ID identity and turns
   # notarization on (with notarytool's stored profile, APPLE_KEYCHAIN_PROFILE). The hardened runtime is on for both.
   identity: null
@@ -129,13 +141,13 @@ win:
   target:
     - target: nsis
       arch: x64
-  # The app and installer icon, 16 to 256 px (lane G; scripts/brand-icons.ts).
+  # The app and installer icon, 16 to 256 px (scripts/make-app-icons.py).
   icon: build/icon.ico
 linux:
   target:
     - target: dir
   category: Utility
-  # The PNG set, 16 to 512 px, named <n>x<n>.png, for the deb, the rpm and the AppImage (lane G; scripts/brand-icons.ts).
+  # The PNG set, 16 to 512 px, named <n>x<n>.png, for the deb, the rpm and the AppImage (scripts/make-app-icons.py).
   icon: build/icons
   # The app's own executable, /opt/moss-code/moss-code; `moss` on the PATH is the daemon's command line
   # (packaging/linux/after-install.sh), as on macOS.
@@ -227,6 +239,8 @@ appImage:
 # The release's names, which the Homebrew cask and winget point at (packaging/moss-code.rb.tmpl, packaging/winget/).
 # (The zip takes the mac section's artifactName.)
 dmg:
+  # The mounted volume still takes a single icns.
+  icon: build/icon.icns
   artifactName: MOSS-Code-${version}.${ext}
 # The Windows installer, once E-M1's app is there to package: per user, so its uninstall hook
 # (packaging/windows/installer.nsh) runs as the user.

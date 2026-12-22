@@ -8,7 +8,9 @@
   "client": {
     "entry": "client/index.tsx",
     "css": [
-      "client/styles.css"
+      "client/styles.css",
+      "client/close-guard.css",
+      "client/panel-tabs.css"
     ]
   },
   "capabilities": [
@@ -16,9 +18,36 @@
     "approvals.all",
     "computers.read",
     "sessions.read",
+    "activity.read.sessions",
     "account.read",
     "sessions.start"
   ],
+  "settings": {
+    "appearance.shard": {
+      "type": "string",
+      "title": "Shard",
+      "scope": "account",
+      "default": "session-5"
+    },
+    "panelWidth": {
+      "type": "number",
+      "title": "The side panel's width",
+      "description": "Kept by the window when you drag the panel's edge, so it stays that wide (one width for the whole app). Double-click the edge to put the default back.",
+      "min": 320,
+      "max": 4000,
+      "scope": "device",
+      "hidden": true
+    },
+    "sidebarWidth": {
+      "type": "number",
+      "title": "The sidebar's width",
+      "description": "Kept by the window when you drag the sidebar's edge, so it stays that wide (one width for the whole app). Double-click the edge to put the default back.",
+      "min": 200,
+      "max": 480,
+      "scope": "device",
+      "hidden": true
+    }
+  },
   "contributes": {
     "ui": [
       {

@@ -3,7 +3,7 @@ title: Install
 description: MOSS isn't released yet. Here is what the first release will hold for each system, how installing will work, and what to do until then.
 ---
 
-> **Not released yet.** There is nothing to download today. The first release brings both apps, MOSS and MOSS Code, to macOS, Windows and Linux at the same time, from the project's [releases on GitHub](https://github.com/waifucave/moss/releases). This page is ready for that day.
+> **Not released yet.** There is nothing to download today. The first release brings both apps, MOSS and MOSS Code, to macOS, Windows and Linux at the same time, from the [releases on GitHub](https://github.com/waifucave/moss/releases). This page is ready for that day.
 
 MOSS is for people 13 and older.
 
@@ -17,7 +17,7 @@ Each app has its own installer for each system. Install MOSS, MOSS Code, or both
 
 ## macOS
 
-You need macOS 27 or later on a Mac with Apple silicon.
+You need macOS 26 or later on a Mac with Apple silicon.
 
 1. Open the `.dmg`.
 2. Drag MOSS (or MOSS Code) into Applications.
@@ -34,6 +34,8 @@ You need Windows 11 on an x64 PC.
 
 At first the installer isn't code-signed, so Windows may warn that it doesn't know the publisher.
 
+**Git for Windows is optional.** On Windows, coding agents' commands, and an agent's commands on a Windows environment it is attached to, run in Windows PowerShell; one that names bash runs in Git for Windows' bash. A bot's **Bash** on Windows is Git for Windows' bash too, and MOSS doesn't install it: install it from its makers' site, git-scm.com, for that. Without it, a command that asks for bash is refused with *Git for Windows' bash isn't installed*; a bot's **PowerShell** still works, and so does everything else. A plugin's hooks then run in the Windows command prompt instead, and MOSS tells you that hooks written for a shell may not run. If you install it later, quit MOSS and open it again so its engine finds it. [The command sandbox](/docs/sandbox/) has more.
+
 ## Linux
 
 MOSS supports Ubuntu 26.04 LTS and current Fedora, on x64 and arm64.
@@ -42,13 +44,15 @@ MOSS supports Ubuntu 26.04 LTS and current Fedora, on x64 and arm64.
 - On Fedora, install the `.rpm`.
 - Anywhere else, the `.AppImage` runs as it is.
 
-The `.deb` and `.rpm` are the ones to prefer: they also install the security profile that the app's sandbox needs on Ubuntu, which an AppImage can't. Only they give a bot the [folders of your other computers](/docs/computers/) in its commands. On Wayland, the island that shows cards at the top of the screen is an ordinary window, since Wayland doesn't let a window stay on top.
+The `.deb` and `.rpm` are the ones to prefer: they also install the security profile that the app's sandbox needs on Ubuntu, which an AppImage can't. Only they give a bot the [folders of your other environments](/docs/computers/) in its commands. On Wayland, the island that shows cards at the top of the screen is an ordinary window, since Wayland doesn't let a window stay on top.
+
+On Ubuntu 24.04 and later, which limit what programs may do in a user namespace, the `.deb` and `.rpm` also install two more AppArmor profiles, removed with the last MOSS package: `moss-bwrap` lets the bots' sandbox (`bwrap`) set itself up while everything it starts runs without special privileges (remove it with `sudo apparmor_parser -R /etc/apparmor.d/moss-bwrap && sudo rm /etc/apparmor.d/moss-bwrap`), and `moss-browser` lets only the bots' headless browser under `~/.moss/browser/run/` keep Chromium's own sandbox on and limits nothing else (remove it with `sudo apparmor_parser -R /etc/apparmor.d/moss-browser && sudo rm /etc/apparmor.d/moss-browser`).
 
 An AppImage needs FUSE. On a system without it, start the AppImage with `--appimage-extract-and-run`: MOSS itself works, but its background helper, the part that shows the island, can't start. MOSS tries a few times, stops, and tells you once that the island couldn't start; a bot's cards then show in the window while it is in front.
 
 ## Updates
 
-Both apps update themselves, on every system. They check the project's releases on GitHub when they start and every 4 hours, download a new version on their own, and install it when MOSS has nothing running. There is no switch to turn this off.
+Both apps update themselves, on every system. They check MOSS releases on GitHub when they start and every 4 hours, download a new version on their own, and install it when MOSS has nothing running. There is no switch to turn this off.
 
 ## The engine
 
@@ -60,11 +64,11 @@ Removing one app leaves the other working.
 
 A setup guide walks you through three steps. [Adding a model provider](/docs/setup/) goes through each in more detail.
 
-**1. Add a model provider.** MOSS needs a model to talk to, and doesn't come with one: you need an account or an API key with a model provider, or a model running on your own computer, with Ollama, LM Studio or another local server. Sign in to a subscription you already have, or paste an API key. You can search the list of providers, and add more than one.
+**1. Add a model provider.** MOSS needs a model to talk to, and doesn't come with one: you need an account or an API key with a model provider, or a model running on your own environment, with Ollama, LM Studio or another local server. Sign in to a subscription you already have, or paste an API key. You can search the list of providers, and add more than one.
 
 {{picture moss-setup "Step 1 of 3 of MOSS's setup guide: Welcome to MOSS. MOSS needs a model to talk to. Add a provider: sign in to a subscription you have, or paste an API key. A search field and a list of providers: Codex, Grok, OpenAI, Anthropic, Google Gemini API, OpenRouter, xAI." "Step 1: add a provider."}}
 
-Claude subscriptions can't be used in MOSS. An Anthropic Console sign-in, billed to your API account, can.
+For Anthropic’s built-in model provider, use an Anthropic API key. A Claude subscription won’t work here.
 
 **2. Pick your default model.** Your bots use this model unless you pick another for one of them in its settings. If you added one provider, its model is already chosen, and you can change it. If you added several, you pick.
 

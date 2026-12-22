@@ -4,13 +4,19 @@ import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, 
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { buildSite, type BuildResult } from "../src/build";
-import { checkSite } from "../src/check";
+import { checkSite, pairingProblems, placeholderProblems } from "../src/check";
 import { configProblem, readConfig, REPO_ROOT, SITE_DIR, withSwitches } from "../src/config";
 import { docFile, readOutline, sourcePath } from "../src/docs";
-import { allInstallerNames, releaseUrl } from "../src/downloads";
+import { appleAppSiteAssociation, AASA_PATH, ASSETLINKS_PATH, assetLinks, PAIR_HOST, PHONE_APPS, placeholdersIn } from "../src/pairing";
+import { PAIR_APPS, PAIR_LINK_BASE } from "../../../apps/moss/src/window/settings/pair-link";
+import { serveSite } from "../src/serve";
+import { MOSS_TEAM_ID } from "../../../packages/core/src/bundled-identities";
+import { allInstallerNames, downloads, releaseUrl } from "../src/downloads";
 import { pendingMarks, PENDING_KINDS, renderDoc } from "../src/markdown";
 import { templateFiles } from "../../../packages/plugin-sdk/src/templates/index";
 import { runCodeCommand } from "../../../packages/cli/src/code-cli";
+import { TASK_USAGE } from "../../../packages/cli/src/task/cli";
+import { TASK_LEVELS } from "../../../packages/cli/src/task/core";
 import { parseRoutine } from "../../../packages/core/src/routines/file";
 import { MOSS_PLUGIN_VERBS, runPluginCommand, runPluginDev, runPluginList } from "../../../packages/cli/src/moss-plugin-cli";
 import { loginEnable, loginRemove, loginStatus, type LoginOsDeps } from "../../../packages/core/src/platform/login/manager";
@@ -220,7 +226,7 @@ describe("the commands the docs print", () => {
       const calls: { method: string; params: unknown }[] = [];
       const errors: string[] = [];
       const code = await runCodeCommand(argv, {
-        connect: async () => ({ request: async (method: string, params?: unknown) => { calls.push({ method, params }); return { session: "s1" }; }, close() {} }),
+        call: async (method: string, params?: unknown) => { calls.push({ method, params }); return { session: "s1" }; },
         log: () => {}, error: (l) => errors.push(l), cwd: home, home, env: {},
       });
       expect([line, code, errors]).toEqual([line, 0, []]);
@@ -229,12 +235,15 @@ describe("the commands the docs print", () => {
   });
 
   test("every printed command is one the moss command has", () => {
-    const top = new Set([...readFileSync(join(REPO_ROOT, "packages", "cli", "src", "main.ts"), "utf8").matchAll(/^  case "([a-z-]+)":/gm)].map((m) => m[1]!));
+    const mainText = readFileSync(join(REPO_ROOT, "packages", "cli", "src", "main.ts"), "utf8");
+    const top = new Set([...mainText.matchAll(/^  case "([a-z-]+)":/gm)].map((m) => m[1]!));
+    // `--help` is no case of its own: main.ts answers it where it turns an unknown word away, with the usage.
+    if (mainText.includes(`cmdKey !== "--help"`)) top.add("--help");
     const pluginVerbs = new Set<string>(["list", "dev", "logs", "new", "validate", ...MOSS_PLUGIN_VERBS]);
     // `moss autostart`'s subcommands, from its own usage line (the command acts on the OS, so it is read, never run, here).
     const usage = /const AUTOSTART_USAGE = "usage: moss autostart ([^"]+)"/.exec(readFileSync(join(REPO_ROOT, "packages", "cli", "src", "main.ts"), "utf8"))![1]!;
     const autostartSubs = new Set(usage.replace(/\[[^\]]*\]/g, "").split(/[\s|]+/).filter((w) => /^[a-z]+$/.test(w)));
-    expect([...autostartSubs].sort()).toEqual(["disable", "enable", "remove", "start", "status", "stop"]);
+    expect([...autostartSubs].sort()).toEqual(["disable", "enable", "refresh", "remove", "start", "status", "stop"]);
     const engineText = readFileSync(join(REPO_ROOT, "packages", "core", "src", "update", "engine-install-command.ts"), "utf8");
     const engineSubs = new Set([...engineText.matchAll(/usage: moss-core engine ([a-z]+)/g)].map((m) => m[1]!));
     expect([...engineSubs].sort()).toEqual(["install", "reset"]);
@@ -246,6 +255,25 @@ describe("the commands the docs print", () => {
       if (word === "autostart") expect([c, autostartSubs.has(verb!)]).toEqual([c, true]);
       if (word === "engine") expect([c, engineSubs.has(verb!)]).toEqual([c, true]);
     }
+  });
+
+  test("the tasks section: each `moss task` command, option and level it prints is one `moss task` has, and it names them all", () => {
+    const page = readFileSync(docFile("cli"), "utf8");
+    const section = page.slice(page.indexOf("## Tasks"), page.indexOf("\n## ", page.indexOf("## Tasks") + 1));
+    expect(section.length).toBeGreaterThan(100);
+    // The verbs, from the usage's command lines (`  moss task status <id> | result <id> | cancel <id>`): never from its prose.
+    const usageVerbs = new Set(TASK_USAGE.split("\n").filter((l) => l.startsWith("  moss task ")).flatMap((l) => l.trim().slice("moss task ".length).split(" | ").map((part) => part.split(/\s+/)[0]!)));
+    expect([...usageVerbs].sort()).toEqual(["cancel", "result", "start", "status", "wait"]);
+    const usageFlags = new Set([...TASK_USAGE.matchAll(/--[a-z]+/g)].map((m) => m[0]));
+    const printed = commands.filter((c) => c.startsWith("moss task "));
+    expect(printed.length).toBeGreaterThan(5);
+    for (const c of printed) expect([c, usageVerbs.has(c.split(/\s+/)[2]!)]).toEqual([c, true]);
+    const sectionFlags = new Set([...section.matchAll(/--[a-z]+/g)].map((m) => m[0]));
+    for (const f of sectionFlags) expect([f, usageFlags.has(f)]).toEqual([f, true]);
+    for (const f of usageFlags) expect([f, sectionFlags.has(f)]).toEqual([f, true]);
+    for (const v of usageVerbs) expect([v, printed.some((c) => c.split(/\s+/)[2] === v)]).toEqual([v, true]);
+    // The levels, in the composer's order.
+    expect(section).toContain(TASK_LEVELS.map((l, i) => `${i === TASK_LEVELS.length - 1 ? "or " : ""}\`${l}\``).join(", ").replace(", or", " or"));
   });
 
   test("every printed plugin command runs as printed through the CLI's own code", async () => {
@@ -319,6 +347,151 @@ describe("the commands the docs print", () => {
   });
 });
 
+describe("the macOS floor", () => {
+  test("the download area and the install page both say macOS 26 on Apple silicon", () => {
+    const mac = downloads("1.0.0", base.repository)[0]!.systems.find((s) => s.key === "mac")!;
+    expect(mac.detail).toBe("macOS 26 or later, Apple silicon");
+    expect(readFileSync(join(SITE_DIR, "content", "docs", "install.md"), "utf8")).toContain("You need macOS 26 or later on a Mac with Apple silicon.");
+  });
+});
+
+describe("pairing links: the files a phone's Camera needs", () => {
+  const REAL = "AB:CD:EF:01:23:45:67:89:AB:CD:EF:01:23:45:67:89:AB:CD:EF:01:23:45:67:89:AB:CD:EF:01:23:45:67:89";
+  const filled = { ...base, phones: { appleTeamId: MOSS_TEAM_ID, androidSha256: [REAL] } };
+
+  test("the Apple file is JSON that gives each iPhone app its own path and no other", async () => {
+    const r = await build("unreleased", { state: "unreleased" });
+    const aasa = JSON.parse(readFileSync(join(r.out, ".well-known", "apple-app-site-association"), "utf8"));
+    expect(aasa).toEqual({
+      applinks: {
+        details: [
+          { appIDs: [`${base.phones.appleTeamId}.com.waifucave.moss.ios`], components: [{ "/": "/pair/moss" }, { "/": "/pair/moss/" }] },
+          { appIDs: [`${base.phones.appleTeamId}.com.waifucave.moss.code.ios`], components: [{ "/": "/pair/code" }, { "/": "/pair/code/" }] },
+        ],
+      },
+    });
+    expect(appleAppSiteAssociation(base)).toEqual(aasa);
+  }, 60_000);
+
+  test("the Android file names both packages with their certificate fingerprints once one is known, and nothing before", async () => {
+    const r = await build("unreleased", { state: "unreleased" });
+    // No fingerprint known yet: the file is an empty list, so Android opens the /pair/ page and nothing false is claimed.
+    expect(base.phones.androidSha256).toEqual([]);
+    expect(JSON.parse(readFileSync(join(r.out, ".well-known", "assetlinks.json"), "utf8"))).toEqual([]);
+    const known = await buildSite({ out: join(root, "known"), config: filled });
+    const links = JSON.parse(readFileSync(join(known.out, ".well-known", "assetlinks.json"), "utf8"));
+    expect(links.map((l: { target: { package_name: string } }) => l.target.package_name)).toEqual(["com.waifucave.moss.android", "com.waifucave.moss.code.android"]);
+    for (const l of links) {
+      expect(l.relation).toEqual(["delegate_permission/common.handle_all_urls"]);
+      expect(l.target.namespace).toBe("android_app");
+      expect(l.target.sha256_cert_fingerprints).toEqual([REAL]);
+    }
+    expect(assetLinks(filled)).toEqual(links);
+    expect(checkSite(known.out).problems).toEqual([]);
+  }, 60_000);
+
+  test("the QR the environments show points at this site, at each app's own path (the environment's and the site's lists agree)", () => {
+    expect(PAIR_LINK_BASE).toBe(`https://${PAIR_HOST}/pair/`);
+    expect(PAIR_APPS.map((a) => a.app)).toEqual(PHONE_APPS.map((a) => a.key));
+    expect(PAIR_APPS.map((a) => a.name)).toEqual(PHONE_APPS.map((a) => a.name));
+  });
+
+  test("the Apple team is the one MOSS's Mac apps are signed by", () => {
+    expect(base.phones.appleTeamId).toBe(MOSS_TEAM_ID);
+  });
+
+  test("both pairing pages have no script at all, name their own app, and are left out of search", async () => {
+    for (const key of ["unreleased", "released"] as const) {
+      const r = await build(key, { state: key });
+      for (const app of PHONE_APPS) {
+        const page = read(r, `/pair/${app.key}/`);
+        expect(page.toLowerCase()).not.toContain("<script");
+        expect(page).toContain(`<h1>Pair this phone with ${app.name}</h1>`);
+        expect(page).toContain('<meta name="robots" content="noindex">');
+        // Nothing here reads the address's fragment: no code, no handler, no form.
+        expect(page).not.toMatch(/location|hash|\bon[a-z]+=|<form|pair:1:/i);
+      }
+      expect(checkSite(r.out).problems).toEqual([]);
+    }
+  }, 60_000);
+
+  test("served as the Worker serves them: the two files as application/json, the page behind its trailing slash", async () => {
+    const r = await build("unreleased", { state: "unreleased" });
+    const s = serveSite(r.out);
+    try {
+      for (const path of ["/.well-known/apple-app-site-association", "/.well-known/assetlinks.json"]) {
+        const res = await fetch(s.url + path);
+        expect([path, res.status, res.headers.get("content-type")]).toEqual([path, 200, "application/json"]);
+        expect(() => JSON.parse(readFileSync(join(r.out, ...path.split("/").filter(Boolean)), "utf8"))).not.toThrow();
+        expect(await res.json()).toBeTruthy();
+      }
+      const shown = await fetch(`${s.url}/pair/moss/`);
+      expect([shown.headers.get("cache-control"), shown.headers.get("referrer-policy")]).toEqual(["no-store", "no-referrer"]);
+      const bare = await fetch(`${s.url}/pair/moss`, { redirect: "manual" });
+      expect([bare.status, bare.headers.get("location")]).toEqual([307, "/pair/moss/"]);
+      const page = await fetch(`${s.url}/pair/code/`);
+      expect(page.status).toBe(200);
+      expect(await page.text()).toContain("Pair this phone with MOSS Code");
+    } finally {
+      s.stop();
+    }
+  }, 60_000);
+
+  test("a file that claims the other app's path, a missing file or a script in a pairing page is refused", async () => {
+    const r = await build("unreleased", { state: "unreleased" });
+    const dir = join(root, "pairing-refused");
+    const { cpSync } = await import("node:fs");
+    cpSync(r.out, dir, { recursive: true });
+    expect(pairingProblems(dir)).toEqual([]);
+    const aasaFile = join(dir, ".well-known", "apple-app-site-association");
+    const good = readFileSync(aasaFile, "utf8");
+    writeFileSync(aasaFile, good.replace('"/pair/moss/"', '"/pair/code/"'));
+    expect(pairingProblems(dir).join("\n")).toContain("claims");
+    writeFileSync(aasaFile, "{ not json");
+    expect(pairingProblems(dir).join("\n")).toContain("not valid JSON");
+    writeFileSync(aasaFile, good);
+    rmSync(join(dir, ".well-known", "assetlinks.json"));
+    expect(pairingProblems(dir).join("\n")).toContain("assetlinks.json is missing");
+    const pageFile = join(dir, "pair", "moss", "index.html");
+    writeFileSync(pageFile, readFileSync(pageFile, "utf8").replace("</main>", "<script>1</script></main>"));
+    expect(pairingProblems(dir).join("\n")).toContain("has a <script>");
+    writeFileSync(join(dir, "_headers"), "/*\n  Referrer-Policy: no-referrer\n");
+    expect(pairingProblems(dir).join("\n")).toContain("isn't served as application/json");
+    expect(pairingProblems(dir).join("\n")).toContain("no-store");
+  }, 60_000);
+
+  test("a value that isn't real never ships: a placeholder is left out of the files, and the check fails if one is in a file", async () => {
+    const stand = { ...base, phones: { appleTeamId: "REPLACE_WITH_APPLE_TEAM_ID", androidSha256: ["REPLACE_WITH_ANDROID_SIGNING_SHA256"] } };
+    expect(configProblem(stand)).toBeUndefined();
+    expect(placeholdersIn(stand).length).toBe(2);
+    // Both files name no app; a released build passes, and the Camera opens the /pair/ page on each phone.
+    const released = await buildSite({ out: join(root, "stand"), config: withSwitches(stand, { state: "released" }) });
+    expect(JSON.parse(readFileSync(join(released.out, ".well-known", "apple-app-site-association"), "utf8"))).toEqual({ applinks: { details: [] } });
+    expect(JSON.parse(readFileSync(join(released.out, ".well-known", "assetlinks.json"), "utf8"))).toEqual([]);
+    expect(placeholderProblems(released.out)).toEqual([]);
+    expect(checkSite(released.out).problems).toEqual([]);
+    // And a placeholder written into either file is caught.
+    const aasa = join(released.out, ".well-known", "apple-app-site-association");
+    const original = readFileSync(aasa, "utf8");
+    writeFileSync(aasa, original.replace("[]", '[{"appIDs":["REPLACE_WITH_APPLE_TEAM_ID.com.waifucave.moss.ios"]}]'));
+    expect(placeholderProblems(released.out).join("\n")).toContain("REPLACE_WITH_APPLE_TEAM_ID");
+    expect(checkSite(released.out).problems.join("\n")).toContain("a placeholder must never ship");
+    writeFileSync(aasa, original);
+    // With real values both files name both apps.
+    const real = await buildSite({ out: join(root, "filled"), config: withSwitches(filled, { state: "released" }) });
+    expect(placeholdersIn(filled)).toEqual([]);
+    expect(placeholderProblems(real.out)).toEqual([]);
+    expect(checkSite(real.out).problems).toEqual([]);
+  }, 60_000);
+
+  test("site.json's phones: a team id that isn't ten characters or a fingerprint that isn't 32 bytes is named", () => {
+    expect(configProblem({ ...base, phones: { ...base.phones, appleTeamId: "abc" } })).toContain("phones.appleTeamId");
+    expect(configProblem({ ...base, phones: { ...base.phones, androidSha256: ["AB:CD"] } })).toContain("phones.androidSha256");
+    expect(configProblem({ ...base, phones: { ...base.phones, androidSha256: [] } })).toBeUndefined();
+    expect(configProblem(filled)).toBeUndefined();
+  });
+});
+
 describe("site.json", () => {
   test("the committed switches are valid, and a wrong one is named", () => {
     expect(configProblem(JSON.parse(readFileSync(join(SITE_DIR, "site.json"), "utf8")))).toBeUndefined();
@@ -369,7 +542,7 @@ describe("removing MOSS, as the page says", () => {
   test("Erase everything, and what it leaves, in the engine's and the app's own words", () => {
     const src = (...p: string[]) => readFileSync(join(REPO_ROOT, ...p), "utf8");
     const outcome = src("apps", "moss", "src", "main", "erase-outcome.ts");
-    for (const said of ["MOSS is starting fresh on this computer.", "MOSS couldn't erase everything."]) {
+    for (const said of ["MOSS is starting fresh on this environment.", "MOSS couldn't erase everything."]) {
       expect(outcome).toContain(`"${said}"`);
       expect(page).toContain(`**${said}**`);
     }
@@ -388,13 +561,25 @@ describe("removing MOSS, as the page says", () => {
     const src = (...p: string[]) => readFileSync(join(REPO_ROOT, ...p), "utf8");
     const archiving = readFileSync(join(SITE_DIR, "content", "docs", "archiving.md"), "utf8");
     const settings = src("apps", "moss", "src", "window", "settings", "SettingsPage.tsx");
-    expect(settings).toContain(">Delete the conversation with {rec.name}</button>");
-    expect(settings).toContain(">Delete {rec.name}</button>");
-    expect(settings).toContain('<Card title="Archived bots"');
-    expect(src("packages", "core", "src", "deletion", "session-rpc.ts")).toContain('"Your other computers keep their copies until you delete it there too. This computer never takes them back."');
-    expect(archiving).toContain("Your other computers keep their copies until you delete it there too, and this computer never takes them back.");
+    // A bot's own settings are its panel (bots/BotPanel.tsx); the archived bots are a tab of Settings.
+    const panel = src("apps", "moss", "src", "window", "bots", "BotPanel.tsx");
+    expect(panel).toContain(">Delete the conversation with {rec.name}</button>");
+    expect(panel).toContain(">Delete {rec.name}</button>");
+    expect(settings).toContain('title: "Archived bots"');
+    expect(src("packages", "core", "src", "deletion", "session-rpc.ts")).toContain('"Your other environments keep their copies until you delete it there too. This environment never takes them back."');
+    expect(archiving).toContain("Your other environments keep their copies until you delete it there too, and this environment never takes them back.");
     expect(src("packages", "cli", "src", "delete-cli.ts")).toContain('export const DELETE_WORD = "DELETE"');
     expect(archiving).toContain("after you type DELETE");
+  });
+
+  test("a bot's settings by tab, as the first-bot page says them", () => {
+    const panel = readFileSync(join(REPO_ROOT, "apps", "moss", "src", "window", "bots", "BotPanel.tsx"), "utf8");
+    const page = readFileSync(join(SITE_DIR, "content", "docs", "first-bot.md"), "utf8");
+    expect(panel).toContain('export const BOT_TABS = ["face", "model", "visual-answers", "instructions", "memory", "archive"] as const;');
+    expect(panel).toContain('{ face: "Face", model: "Model", "visual-answers": "Visual answers", instructions: "Instructions", memory: "Memory", archive: "Archive and delete" }');
+    expect(page).toContain("Each open starts on **Face**");
+    expect(page).toContain("**Model**, **Visual answers**, **Instructions**, **Memory**, and **Archive and delete**. Below a thin line, each plugin that has settings for a bot adds a tab of its own");
+    expect(readFileSync(join(SITE_DIR, "content", "docs", "archiving.md"), "utf8")).toContain("the **Archive and delete** tab");
   });
 
   test("a local model server, as the setup page says it", () => {
@@ -449,7 +634,7 @@ describe("the reference pages name what the SDK and the engine really have", () 
     for (const key of ["attach", "model", "level", "send", "stop"]) expect(composer).toContain(`\`${key}\``);
   });
 
-  test("the computers page's server commands are the ones the engine has", () => {
+  test("the environments page's server commands are the ones the engine has", () => {
     // Read from the source, not imported: server-install.ts imports the whole engine, which the site's typecheck doesn't take.
     const SERVER_USAGE = /export const SERVER_USAGE = "([^"]+)"/.exec(readFileSync(join(REPO_ROOT, "packages", "cli", "src", "server-install.ts"), "utf8"))![1]!;
     expect(SERVER_USAGE).toContain("server install");
@@ -470,13 +655,13 @@ describe("the sandbox page's network sentence", () => {
     // MOSS's own fenced process: Seatbelt denies the network, bubblewrap takes a network namespace of its own.
     expect(src("fence", "macos-profile.ts")).toContain('lines.push("(deny network*)");');
     expect(src("fence", "linux-bwrap.ts")).toContain('"--unshare-net"');
-    // Windows: only the escape account is installed network-open; a pool account's filters permit loopback and nothing else (the page says
+    // Windows: setup installs only the escape account network-open (no command runs as it now); a pool account's filters permit loopback and nothing else (the page says
     // so, and says who can reach a bot's local port), and a pool account whose filters keep loopback closed isn't ready.
     const win = src("fence", "win-sandbox.ts");
     expect(win).toContain('...(o.networkOpen === true ? ["--network-open"] : [])');
     expect(win).toContain('...(o.allowLoopback === true ? ["--allow-loopback"] : [])');
     expect(win).toContain("if (wfp.allowLoopback !== wantLoopback) return no(");
-    expect(page).toContain("except to your own computer's loopback address (127.0.0.1 and ::1)");
+    expect(page).toContain("except to your own environment's loopback address (127.0.0.1 and ::1)");
     expect(page).toContain("other bots' commands, can reach it too");
     // No grant gives a command the network.
     expect(src("approvals", "request-access.ts")).toContain("Network access for shell commands isn't available yet");

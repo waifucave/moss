@@ -1,7 +1,6 @@
 // MOSS Voice's words: Settings › Voice (`settings.section`), and a bot's editor (`bot.editor.section`).
 export const S = {
   section: "Voice",
-  offNote: "Turning MOSS Voice off in Plugins makes your bots text-only.",
   speak: "Speak replies",
   speakDetail: "Your bots say their replies aloud with their voices. Off, they stay text-only until you turn it back on.",
   failed: (why: string) => `That didn't work: ${why}`,

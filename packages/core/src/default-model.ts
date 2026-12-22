@@ -60,10 +60,11 @@ export function isWeak(row: { strength?: string }): boolean {
 }
 
 /** A family's recommendation on this provider: the FIRST of its default and fallbacks (`choicesOf`) the provider serves,
- *  not blocked, not deprecated, tools not refused, never weak; or none. */
+ *  not blocked, not deprecated, tools not refused, never weak, never a faster mode; or none. */
 export function recommendedFor(catalog: Pick<WinterCatalog, "families" | "models">, providerId: string, familyId: string): Recommendation | undefined {
   for (const def of choicesOf(FAMILY_DEFAULTS[familyId])) {
-    const row = catalog.models.find((m) => m.providerId === providerId && m.canonicalModelId === def.model
+    // Never a faster mode's row (its `variant` field): a recommendation is the model at its standard speed.
+    const row = catalog.models.find((m) => m.providerId === providerId && m.canonicalModelId === def.model && m.variant === undefined
       && m.status !== "blocked" && m.status !== "deprecated" && !toolsRefusedFor(m) && !isWeak(m));
     if (row === undefined) continue;
     const efforts = effortVocabularyOf(row) ?? [];

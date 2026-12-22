@@ -6,15 +6,22 @@
 // | Record                                   | Event                                                          |
 // | :--------------------------------------- | :------------------------------------------------------------- |
 // | the user's input                         | the inherited `user_message`, with `device` and `sentAt`       |
+// | (every input above and below)            | with its `disposition`: what the engine did with it on arrival |
+// | an input put back in line (`requeues`)   | `message_delivery`, `waiting`                                  |
 // | another bot's message                    | `bot_message`                                                  |
 // | an agent's message                       | `agent_message`                                                |
 // | another session's message (no bot's)     | `session_message` (§9.5: the sender session and the words)     |
 // | a task notification                      | `agent_finished`                                               |
-// | a routine's input in a bot's conversation| `routine_result` (its short result, §7)                        |
+// | a routine result given as a notification | `routine_notification` (its report for the bot, §7; clients   |
+// |   in a bot's conversation (`notify`)     |   do not draw it: the bot writes it up)                        |
+// | a posted routine result in a bot's       | `routine_result` (its short result, §7: shown as it is when  |
+// |   conversation (no `notify`)             |   the bot could not write it up, and results written before)|
 // | a routine's input in a side thread       | `note` from the core, labelled with the routine's name (the run's instructions) |
 // | a plugin's message                       | `plugin_message`                                               |
 // | a note                                   | `note`                                                         |
-// | a turn starting / ending                 | the inherited `turn_started` / `turn_completed`                |
+// | a turn starting / ending                 | the inherited `turn_started` (with `messages`, those it takes) / `turn_completed` |
+// | inputs dropped from the line             | `message_delivery`, `not_delivered`, with why                  |
+// | inputs a turn took after its end         | `message_delivery`, `taken`                                    |
 // | a status change                          | none: it reaches clients as `session_changed`                  |
 // | the runtime's own event                  | itself, when it is a `SessionEvent` or a MOSS session event  |
 // |                                          | the host doesn't project itself (`HOST_EVENT_TYPES`)           |
@@ -25,11 +32,13 @@
 // and never leave the daemon. For any reader but the user's own app and devices (a plugin's `conversation.read`, a
 // session, the CLI a bot can run), the sealed parts of approval and elicitation events are left out (§5.4: "sealed card
 // fields never reach it"), and of the streaming events only the reply's text is sent.
-import { MossSessionEvent, SessionEvent, ToolApp, type Caller, type SessionKind } from "@waifucave/moss-protocol";
+import { MossSessionEvent, ReplyFile, SessionEvent, ToolApp, type Caller, type SessionKind } from "@waifucave/moss-protocol";
+import { z } from "zod";
 import type { SessionRecord, TurnEnd } from "../contracts/session-host";
+import { ThinkingBlocks } from "../projector/thinking";
 import { toolDisplay, toolDisplayTitle } from "../runtime-sdk/tool-display";
 import { contextTokensOf } from "./compaction";
-import { CORE_ONLY_EVENT_TYPES } from "./durable-host";
+import { CORE_ONLY_EVENT_TYPES, INPUTS_DROPPED_EVENT, INPUTS_WITHDRAWN_EVENT } from "./durable-host";
 
 export type WireEvent = { type: string; seq: number; sessionId: string; ts: number; [key: string]: unknown };
 
@@ -42,9 +51,25 @@ export const WIRE_EVENT_TYPES: ReadonlySet<string> = new Set([
 /** The types the host projects from its own records. A runtime event of one of them is an echo (or a forgery: a
  *  driver's `user_message` would read as the user's) and never reaches clients. */
 export const HOST_EVENT_TYPES: ReadonlySet<string> = new Set([
-  "user_message", "turn_started", "turn_completed", "bot_message", "agent_message", "agent_finished", "routine_result",
-  "note", "plugin_message", "session_message",
+  "user_message", "turn_started", "turn_completed", "bot_message", "agent_message", "agent_finished", "routine_result", "routine_notification",
+  "note", "plugin_message", "session_message", "message_delivery",
 ]);
+
+/** The most messages one `message_delivery` or `turn_started` names (`MESSAGE_DELIVERY_MAX` in the protocol). */
+const MESSAGES_MAX = 1_000;
+
+/** A record's list of message seqs (`orders`, `takes`): whole numbers only, at most `MESSAGES_MAX`; none is undefined. */
+function messageSeqs(raw: unknown): number[] | undefined {
+  if (!Array.isArray(raw)) return undefined;
+  const seqs = raw.filter((n): n is number => typeof n === "number" && Number.isInteger(n) && n >= 0).slice(0, MESSAGES_MAX);
+  return seqs.length === 0 ? undefined : seqs;
+}
+
+/** What the engine did with an input, as clients read it: a note that joined the running turn reads as `folded` (its record says
+ *  `note`, with `joined`), any other as its record says. */
+function dispositionOf(record: Extract<SessionRecord, { type: "input" }>): string {
+  return record.disposition === "note" && (record as { joined?: unknown }).joined === true ? "folded" : record.disposition;
+}
 
 /** A call to an agent session's bridge (`mcp__moss_<16 hex>__<server>__<tool>`, the session's own server name), shown under
  *  the tool's own name (`mcp__<server>__<tool>`), the name a bot's call to it has: a plugin's `tool.result` view and the
@@ -56,13 +81,46 @@ export function bridgeToolName(title: string | undefined): string | undefined {
   return m === null ? title : `mcp__${m[1]}`;
 }
 
+/** The `files` a finished reply's record carries (`reply-files.ts` stamped them on the driver event), re-read
+ *  against the protocol: a log may come from elsewhere, so what does not parse is left out whole. */
+function replyFilesOfEvent(event: { type: string; [key: string]: unknown }): { files: ReplyFile[] } | Record<string, never> {
+  const parsed = z.array(ReplyFile).min(1).max(20).optional().safeParse(event["files"]);
+  return parsed.success && parsed.data !== undefined ? { files: parsed.data } : {};
+}
+
 /** How lane K's ACP driver's records read on the wire (item 90's live tab): its text as the assistant's message, a
- *  tool call as a tool call, a call's end as its result. Thoughts and usage stay in the daemon. */
-export function acpRecordEvent(event: { type: string; [key: string]: unknown }): { type: string; [key: string]: unknown } | undefined {
+ *  tool call as a tool call, a call's end as its result, a thought as the thinking block a runtime's reasoning is (titled by
+ *  the same rules: the provider's bold heading, else an action title from the text, else none). Usage stays in the daemon.
+ *  `seq` names a thought's block when its record names none (a log written before blocks). */
+export function acpRecordEvent(event: { type: string; [key: string]: unknown }, seq?: number): { type: string; [key: string]: unknown } | undefined {
   const s = (k: string) => (typeof event[k] === "string" ? (event[k] as string) : undefined);
+  const parent = s("parentCallId");
+  const ancestry = parent && parent.length <= 256 && parent !== event.id ? { parentCallId: parent } : {};
   switch (event.type) {
     case "agent_text":
-      return s("text") === undefined ? undefined : { type: "assistant_message", text: s("text") };
+      if (s("text") === undefined || s("text") === "") return undefined;
+      // A piece of a reply said in several: streaming text (the reply's end is the message).
+      return (s("reply") ?? "") !== "" ? { type: "assistant_delta", delta: s("text") } : { type: "assistant_message", text: s("text"), ...replyFilesOfEvent(event) };
+    case "agent_text_end":
+      return s("text") === undefined || s("text") === "" ? undefined : { type: "assistant_message", text: s("text"), ...replyFilesOfEvent(event) };
+    case "agent_thought": {
+      const text = s("text");
+      if (text === undefined || text === "") return undefined;
+      const named = s("blockId");
+      const id = named !== undefined && named.length > 0 && named.length <= 256 ? named : `acp-th-${seq ?? 0}`;
+      const blocks = new ThinkingBlocks("", () => 0);
+      blocks.delta({ type: "system", subtype: "reasoning_progress", block_id: id, phase: "delta", kind: "summary", text });
+      const [block] = blocks.end({ type: "system", subtype: "reasoning_progress", block_id: id, phase: "end", kind: "summary" });
+      if (block === undefined) return undefined;
+      // The session and thread are the record's own (the envelope's, and the session's id for an agent's events).
+      const { sessionId: _session, threadId: _thread, ...rest } = block as unknown as { type: string; sessionId?: string; threadId?: string; [key: string]: unknown };
+      const took = event["durationMs"];
+      return {
+        ...rest,
+        ...(event["truncated"] === true ? { truncated: true } : {}),
+        ...(typeof took === "number" && Number.isInteger(took) && took >= 0 ? { durationMs: took } : {}),
+      };
+    }
     case "agent_notice":
       return s("text") === undefined ? undefined : { type: "hook_notice", text: s("text"), level: "notice" };
     case "agent_tool_call": {
@@ -78,7 +136,7 @@ export function acpRecordEvent(event: { type: string; [key: string]: unknown }):
       // A plugin tool's declared title, as a bot's call carries it (display only; the driver read it from the bridge),
       // made plain and bounded again here (a log may come from elsewhere).
       const displayTitle = toolDisplayTitle(event["displayTitle"]);
-      return { type: "tool_call", callId: id, name, argsJson, ...(displayTitle === undefined ? {} : { displayTitle }) };
+      return { type: "tool_call", callId: id, name, argsJson, ...ancestry, ...(displayTitle === undefined ? {} : { displayTitle }) };
     }
     case "agent_tool_call_update": {
       const id = s("id");
@@ -86,14 +144,14 @@ export function acpRecordEvent(event: { type: string; [key: string]: unknown }):
       if (!id || (status !== "completed" && status !== "failed")) return undefined;
       const told = typeof event["output"] === "string" ? event["output"] : undefined;
       // A call MOSS closed when the agent's turn was cancelled (it left the call open) reads as interrupted.
-      if (event["closedByMoss"] === true) return { type: "tool_result", callId: id, output: told ?? "Interrupted.", isError: true, interrupted: true };
+      if (event["closedByMoss"] === true) return { type: "tool_result", callId: id, output: told ?? "Interrupted.", isError: true, interrupted: true, ...ancestry };
       const output = told ?? (status === "completed" ? "" : event["refused"] === true ? "Refused." : "Failed.");
       // What a plugin tool's successful result showed (`ToolDisplay`, already plain and bounded), as a bot's carries it.
       const display = status === "completed" ? toolDisplay(event["display"]) : undefined;
       // MCP Apps: the page a plugin tool's successful result named (the driver stamped it; a log may come from elsewhere, so
       // it is parsed again here).
       const app = status === "completed" ? ToolApp.safeParse(event["app"]) : undefined;
-      return { type: "tool_result", callId: id, output, isError: status === "failed", ...(display === undefined ? {} : { display }), ...(app?.success ? { app: app.data } : {}) };
+      return { type: "tool_result", callId: id, output, isError: status === "failed", ...ancestry, ...(display === undefined ? {} : { display }), ...(app?.success ? { app: app.data } : {}) };
     }
     default:
       return undefined;
@@ -148,51 +206,18 @@ export function projectRecord(record: SessionRecord, opts: ProjectOptions): Wire
   const threadId = record.sessionId;
   switch (record.type) {
     case "input": {
-      // An input put back in line repeats its earlier record, which the client was already shown.
-      if (record.requeues !== undefined) return undefined;
-      const input = record.input;
-      switch (input.from) {
-        case "user":
-          return {
-            type: "user_message", ...envelope, threadId, text: input.text,
-            // The inherited event names the client; MOSS's user input carries the device it came from instead.
-            clientName: input.device, device: input.device, sentAt: input.sentAt,
-            ...(input.images !== undefined && input.images.length > 0 ? { images: input.images } : {}),
-            ...(input.files !== undefined && input.files.length > 0 ? { files: input.files } : {}),
-            ...(typeof input.clientMessageId === "string" && input.clientMessageId.startsWith("question-") && input.clientMessageId.length > 9 && input.clientMessageId.length <= 209 ? { answersQuestion: input.clientMessageId.slice(9) } : {}),
-          };
-        case "bot":
-          return { type: "bot_message", ...envelope, from: input.bot, fromSession: input.session, text: input.text };
-        case "agent":
-          return { type: "agent_message", ...envelope, agent: input.agent, text: input.text };
-        case "session":
-          return { type: "session_message", ...envelope, fromSession: input.session, text: input.text };
-        case "task-notification":
-          return {
-            type: "agent_finished", ...envelope, agent: input.agent, backend: input.backend, stopReason: input.stopReason,
-            text: input.text, transcript: input.transcript, ...(input.usage === undefined ? {} : { usage: input.usage }),
-          };
-        case "routine":
-          if (opts.kind === "side-thread") {
-            return { type: "note", ...envelope, from: { kind: "core" }, label: input.name.slice(0, 120), text: input.text };
-          }
-          return { type: "routine_result", ...envelope, routine: input.routine, name: input.name, sideThread: input.sideThread, text: input.text, failed: input.failed ?? false };
-        case "plugin":
-          return {
-            type: "plugin_message", ...envelope, from: { kind: "plugin", pluginId: input.pluginId }, text: input.text,
-            ...(input.app === undefined ? {} : { app: input.app }),
-          };
-        case "note":
-          return { type: "note", ...envelope, from: input.by, label: input.label, text: input.text };
-        case "notice":
-          return { type: "note", ...envelope, from: { kind: "core" }, label: input.label, text: input.text };
-        case "task":
-          return { type: "note", ...envelope, from: { kind: "core" }, label: input.status === "event" ? "Background task event" : `Background task ${input.status}`, text: input.text };
-      }
-      return undefined;
+      // An input put back in line repeats its earlier record, which the client was already shown: only that it waits again.
+      if (record.requeues !== undefined) return { type: "message_delivery", ...envelope, messages: [record.requeues], state: "waiting" };
+      const event = inputEvent(record, envelope, threadId, opts);
+      return event === undefined ? undefined : { ...event, disposition: dispositionOf(record) };
     }
-    case "turn_started":
-      return { type: "turn_started", ...envelope, threadId };
+    case "turn_started": {
+      // The messages it takes: the record's own list, or (a log written before it) the input it started with, by that input's
+      // record (for a message put back in line, its put-back record's seq, not the first one's).
+      const body = record as { takes?: unknown; inputSeq?: unknown };
+      const takes = messageSeqs(body.takes) ?? messageSeqs([body.inputSeq]);
+      return { type: "turn_started", ...envelope, threadId, ...(takes === undefined ? {} : { messages: takes }) };
+    }
     case "turn_ended":
       return {
         type: "turn_completed", ...envelope, threadId, stopReason: turnCompletedStopReason(record.end.reason),
@@ -202,21 +227,145 @@ export function projectRecord(record: SessionRecord, opts: ProjectOptions): Wire
     case "status":
       return undefined;
     case "driver": {
-      const acp = opts.kind === "agent" || opts.kind === "coding" ? acpRecordEvent(record.event) : undefined;
+      // The core's records of the line (core-only, never sent as they are: `inputs_dropped` holds what other sessions are owed):
+      // a fresh event of how the messages they name stand now.
+      // A command the person allowed, started in the background (bots/deferred-commands.ts): the person's note that it runs. The
+      // bot is told nothing until it ends.
+      if (record.event.type === APPROVED_RUN_STARTED_EVENT) return approvedRunNote(record.event, envelope);
+      if (record.event.type === INPUTS_DROPPED_EVENT || record.event.type === INPUTS_WITHDRAWN_EVENT) {
+        const messages = messageSeqs(record.event["orders"]);
+        if (messages === undefined) return undefined;
+        if (record.event.type === INPUTS_WITHDRAWN_EVENT) return { type: "message_delivery", ...envelope, messages, state: "taken" };
+        const why = typeof record.event["why"] === "string" && record.event["why"] !== "" ? record.event["why"].slice(0, 500) : undefined;
+        return { type: "message_delivery", ...envelope, messages, state: "not_delivered", ...(why === undefined ? {} : { why }) };
+      }
+      const acp = opts.kind === "agent" || opts.kind === "coding" ? acpRecordEvent(record.event, record.seq) : undefined;
       const event = acp ?? record.event;
       // Core-only records (a grant, a copied grant) never reach a client, whatever the wire's list says.
       if (CORE_ONLY_EVENT_TYPES.has(event.type) || !WIRE_EVENT_TYPES.has(event.type) || HOST_EVENT_TYPES.has(event.type)) return undefined;
       const out: WireEvent = { ...structuredClone(event), ...envelope, ...(typeof event.threadId === "string" ? {} : { threadId }) };
+      // A reply's file entries are re-read against the protocol (a log may come from elsewhere): what does not
+      // parse leaves the message as it was; a `reply_files` event without valid entries is not shown at all.
+      if (event.type === "assistant_message" && out["files"] !== undefined) {
+        const files = replyFilesOfEvent(out);
+        if ("files" in files) out["files"] = files.files;
+        else delete out["files"];
+      }
+      if (event.type === "reply_files") {
+        const files = replyFilesOfEvent(out);
+        if (!("files" in files)) return undefined;
+        out["files"] = files.files;
+        if (typeof out["caption"] !== "string") delete out["caption"];
+        else out["caption"] = (out["caption"] as string).slice(0, 500);
+      }
       if (opts.sealed) for (const field of SEALED_FIELDS[event.type] ?? []) delete out[field];
       return out;
     }
   }
 }
 
-/** The events of some records, in order; records with no event are left out. */
+/** The core's record that a command the person allowed started (`command_approval_started`, written by
+ *  bots/deferred-commands.ts, which names it), shown as the person's "Command approval" note with its outcome. A record
+ *  missing what the note shows is left out. */
+export const APPROVED_RUN_STARTED_EVENT = "command_approval_started";
+function approvedRunNote(event: Record<string, unknown>, envelope: Pick<WireEvent, "seq" | "sessionId" | "ts">): WireEvent | undefined {
+  const { callId, tool, command } = event;
+  if (typeof callId !== "string" || callId === "" || (tool !== "Bash" && tool !== "PowerShell") || typeof command !== "string") return undefined;
+  return {
+    type: "note", ...envelope, from: { kind: "core" }, label: "Command approval", text: "You allowed this command; it is running.",
+    approval: { callId: callId.slice(0, 128), tool, command: command.slice(0, 200), outcome: "running" },
+  };
+}
+
+/** The event an input record (not one put back in line) is first shown as. */
+function inputEvent(record: Extract<SessionRecord, { type: "input" }>, envelope: Pick<WireEvent, "seq" | "sessionId" | "ts">, threadId: string, opts: ProjectOptions): WireEvent | undefined {
+  const input = record.input;
+  switch (input.from) {
+    case "user":
+      return {
+        type: "user_message", ...envelope, threadId, text: input.text,
+        // The inherited event names the client; MOSS's user input carries the device it came from instead.
+        clientName: input.device, device: input.device, sentAt: input.sentAt,
+        ...(input.images !== undefined && input.images.length > 0 ? { images: input.images } : {}),
+        ...(input.files !== undefined && input.files.length > 0 ? { files: input.files } : {}),
+        ...(typeof input.clientMessageId === "string" && input.clientMessageId.startsWith("question-") && input.clientMessageId.length > 9 && input.clientMessageId.length <= 209 ? { answersQuestion: input.clientMessageId.slice(9) } : {}),
+      };
+    case "bot":
+      return { type: "bot_message", ...envelope, from: input.bot, fromSession: input.session, text: input.text };
+    case "agent":
+      return { type: "agent_message", ...envelope, agent: input.agent, text: input.text };
+    case "session":
+      return { type: "session_message", ...envelope, fromSession: input.session, text: input.text };
+    case "task-notification":
+      return {
+        type: "agent_finished", ...envelope, agent: input.agent, backend: input.backend, stopReason: input.stopReason,
+        text: input.text, transcript: input.transcript, ...(input.usage === undefined ? {} : { usage: input.usage }),
+      };
+    case "routine":
+      if (opts.kind === "side-thread") {
+        return { type: "note", ...envelope, from: { kind: "core" }, label: input.name.slice(0, 120), text: input.text };
+      }
+      // A notification is the bot's to write up: projected under its own type, which clients do not draw (a client
+      // that doesn't know the type ignores it the same way). A posted result is shown as it is, as before.
+      if (input.notify === true) {
+        return {
+          type: "routine_notification", ...envelope, routine: input.routine, name: input.name, sideThread: input.sideThread,
+          text: input.text, failed: input.failed ?? false, ...(input.at === undefined ? {} : { at: input.at }),
+        };
+      }
+      return { type: "routine_result", ...envelope, routine: input.routine, name: input.name, sideThread: input.sideThread, text: input.text, failed: input.failed ?? false };
+    case "plugin":
+      return {
+        type: "plugin_message", ...envelope, from: { kind: "plugin", pluginId: input.pluginId }, text: input.text,
+        ...(input.app === undefined ? {} : { app: input.app }),
+      };
+    case "note":
+      return { type: "note", ...envelope, from: input.by, label: input.label, text: input.text };
+    case "notice":
+      return { type: "note", ...envelope, from: { kind: "core" }, label: input.label, text: input.text, ...(input.approval === undefined ? {} : { approval: input.approval }) };
+    case "task":
+      return {
+        type: "note", ...envelope, from: { kind: "core" }, label: input.label ?? (input.status === "event" ? "Background task event" : `Background task ${input.status}`), text: input.text,
+        ...(input.approval === undefined ? {} : { approval: input.approval }),
+      };
+  }
+  return undefined;
+}
+
+/** An agent's reply text record written before pieces had a reply id (or a whole short reply). */
+function legacyText(r: SessionRecord): string | undefined {
+  if (r.type !== "driver" || r.event.type !== "agent_text" || typeof r.event["text"] !== "string" || r.event["text"] === "") return undefined;
+  const reply = r.event["reply"];
+  return typeof reply === "string" && reply !== "" ? undefined : r.event["text"];
+}
+
+/** The events of some records, in order; records with no event are left out. An agent's reply is ONE message: a reply said
+ *  in pieces (each with its `reply`) is shown by its `agent_text_end` alone, whatever lies between the pieces and wherever a
+ *  page cuts (the core closes a reply a stop or a crash left open, `durable-host`); the pieces are its live streaming text
+ *  and never an event of their own here. Records written before pieces had a reply (consecutive `agent_text`, nothing
+ *  between) are joined, their text as it was said. Nothing is rewritten. */
 export function projectRecords(records: readonly SessionRecord[], opts: ProjectOptions): WireEvent[] {
   const out: WireEvent[] = [];
-  for (const r of records) {
+  const acp = opts.kind === "agent" || opts.kind === "coding";
+  for (let i = 0; i < records.length; i++) {
+    const r = records[i]!;
+    if (acp && r.type === "driver" && r.event.type === "agent_text" && typeof r.event["reply"] === "string" && r.event["reply"] !== "") continue;
+    const first = acp ? legacyText(r) : undefined;
+    if (first !== undefined) {
+      let text = first;
+      let j = i + 1;
+      for (; j < records.length; j++) {
+        const next = records[j]!;
+        if (next.type === "status") continue;
+        const more = legacyText(next);
+        if (more === undefined) break;
+        text += more;
+      }
+      const joined = projectRecord({ ...r, event: { type: "agent_text", text } } as SessionRecord, opts);
+      if (joined !== undefined) out.push(joined);
+      i = j - 1;
+      continue;
+    }
     const e = projectRecord(r, opts);
     if (e !== undefined) out.push(e);
   }

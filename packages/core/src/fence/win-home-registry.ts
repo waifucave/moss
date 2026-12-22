@@ -33,6 +33,7 @@ import { sddlOf, sidOfAccountName } from "../platform/win-acl";
 import { installMarkerPath, parseInstallMarker, poolStateDir } from "./win-sandbox";
 import { dcomStatePath } from "./win-dcom";
 import { currentUserSid } from "../platform/win-pipe";
+import { blocking } from "../loop-watch";
 
 /** `%LOCALAPPDATA%` as the shell knows it (`SHGetKnownFolderPath(FOLDERID_LocalAppData)`); null when it can't be read. */
 export function localAppDataWin(): string | null {
@@ -148,7 +149,7 @@ export interface HomeRegistryDeps {
 
 const runDisk = (argv: readonly string[], timeoutMs?: number): number => {
   try {
-    const r = spawnSync(argv[0]!, argv.slice(1), { stdio: "ignore", windowsHide: true, ...(timeoutMs !== undefined ? { timeout: timeoutMs } : {}) });
+    const r = blocking("home files icacls (child process)", () => spawnSync(argv[0]!, argv.slice(1), { stdio: "ignore", windowsHide: true, ...(timeoutMs !== undefined ? { timeout: timeoutMs } : {}) }));
     return r.error !== undefined && (r.error as NodeJS.ErrnoException).code === "ETIMEDOUT" ? -1 : r.status ?? 1;
   } catch { return 1; }
 };
@@ -554,7 +555,7 @@ export function homeItemLinksWin(home: string): string[] {
   return MOSS_HOME_ITEMS.map((rel) => join(home, ...rel)).filter((p) => lstatDisk(p)?.isSymbolicLink() === true);
 }
 /** What to do about a link at an item, in the person's words (the notice and `sandbox status`). */
-export const linkAdvice = (path: string): string => `${path} is a link: MOSS can't protect it, and another MOSS's bots on this computer may be able to read through it. Replace it with a folder or file of its own and start MOSS again`;
+export const linkAdvice = (path: string): string => `${path} is a link: MOSS can't protect it, and another MOSS's bots on this environment may be able to read through it. Replace it with a folder or file of its own and start MOSS again`;
 
 /** The file items alone (`protectHomeItemsWin`, `filesOnly`), each said in one line when it can't be set: run right after the
  *  engine starts a runtime child for a session and when it ends (what the runtime writes there is born with its parent's list).
@@ -562,7 +563,7 @@ export const linkAdvice = (path: string): string => `${path} is a link: MOSS can
 export function protectHomeFilesWin(home: string): void {
   if (process.platform !== "win32") return;
   try {
-    const r = protectHomeItemsWin(home, { userSid: currentUserSid() }, { filesOnly: true });
+    const r = blocking("home files protect", () => protectHomeItemsWin(home, { userSid: currentUserSid() }, { filesOnly: true }));
     if (r.failed.length > 0) console.error(`[runtime] ${r.failed.join(", ")}: couldn't be given an access list of their own (the person alone)`);
   } catch { /* best effort: the next start does it again */ }
 }
@@ -589,7 +590,7 @@ export function bootstrapHomeWin(home: string, step: "before" | "after", deps: H
   const d: HomeRegistryDeps = { ...deps, userSid: deps.userSid === undefined ? currentUserSid() : deps.userSid };
   if (step === "before") {
     const dir = mossHomesRegistryDirWin();
-    if (!registerMossHomeWin(dir, home, d)) console.error(`[moss-dir] ${home} couldn't be named in this user's list of MOSS homes (${mossHomesRegistryFile(dir)}): another MOSS on this computer grants no new folder in the home while it can't read that list`);
+    if (!registerMossHomeWin(dir, home, d)) console.error(`[moss-dir] ${home} couldn't be named in this user's list of MOSS homes (${mossHomesRegistryFile(dir)}): another MOSS on this environment grants no new folder in the home while it can't read that list`);
     return;
   }
   const stateDir = d.stateDir ?? mossHomesRegistryDirWin();
@@ -621,9 +622,9 @@ export async function homeItemsNoticesWin(home: string, stateDir: string = mossH
   for (const l of links) out.push({ kind: "home-item-link", text: linkAdvice(l), where: { file: l } });
   for (const x of saved.removed ?? []) {
     const name = sidNameWin(x.sid);
-    out.push({ kind: "home-item-entry-removed", text: `MOSS took an entry for ${x.sid}${name === null ? "" : ` (${name})`} off ${x.path}: it let another MOSS's bots on this computer read it. If you added it on purpose, add it again knowing that`, where: { file: x.path } });
+    out.push({ kind: "home-item-entry-removed", text: `MOSS took an entry for ${x.sid}${name === null ? "" : ` (${name})`} off ${x.path}: it let another MOSS's bots on this environment read it. If you added it on purpose, add it again knowing that`, where: { file: x.path } });
   }
-  for (const x of saved.kept ?? []) out.push({ kind: "home-item-entry-kept", text: `${x.path} still allows ${x.trustee}, which MOSS couldn't take off: another MOSS's bots on this computer may be able to read it. Remove that entry from its access list`, where: { file: x.path } });
-  for (const f of new Set([...(saved.failed ?? []), ...background])) out.push({ kind: "home-item-open", text: `${f} couldn't be made yours alone${saved.why?.[f] !== undefined ? ` (${saved.why[f]})` : ""}: another MOSS's bots on this computer may be able to read it. Start MOSS again; if it stays, the folder's owner or a program holding it may be the cause`, where: { file: f } });
+  for (const x of saved.kept ?? []) out.push({ kind: "home-item-entry-kept", text: `${x.path} still allows ${x.trustee}, which MOSS couldn't take off: another MOSS's bots on this environment may be able to read it. Remove that entry from its access list`, where: { file: x.path } });
+  for (const f of new Set([...(saved.failed ?? []), ...background])) out.push({ kind: "home-item-open", text: `${f} couldn't be made yours alone${saved.why?.[f] !== undefined ? ` (${saved.why[f]})` : ""}: another MOSS's bots on this environment may be able to read it. Start MOSS again; if it stays, the folder's owner or a program holding it may be the cause`, where: { file: f } });
   return out;
 }

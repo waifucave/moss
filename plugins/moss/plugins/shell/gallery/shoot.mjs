@@ -9,10 +9,16 @@
 // below the bar's bottom, and a point at each sealed button's centre must reach that button and nothing
 // else. In `PINNED`, the transcript goes on past the card, so at its end the card must be pinned just
 // below the bar. Each screen is shot scrolled to its end.
-import { mkdirSync } from "node:fs";
+import { createHash } from "node:crypto";
+import { mkdirSync, readFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import { chromium } from "playwright";
+import { ownsPosition, parseShard } from "./shard.mjs";
+import { art, chromePictures } from "./chrome-pictures.mjs";
+import { measureIcons, weightStudy } from "./icon-measures.mjs";
+import { captureToolMotion } from "./tool-motion.mjs";
+import { actOf, checkFloat, checkHandle, frames, perform, pillBoxes, readStill } from "./polish-checks.mjs";
 
 const [siteArg, outArg] = process.argv.slice(2);
 if (!siteArg || !outArg) {
@@ -22,8 +28,13 @@ if (!siteArg || !outArg) {
 const site = resolve(siteArg);
 const out = resolve(outArg);
 
+/** One pixel of the page, in what a measurement read through a scaled frame is worth. */
+const scaleTol = (m) => Math.max(1, m.scale);
+
 /** Screens whose transcript goes on past the waiting card: at the end, the card must be pinned. */
 const PINNED = new Set(["screen/card-under-bar-1512"]);
+/** One story per kind of panel: the line under the panel's tab row is one 1 px line (a plugin's panel, Changes, Terminal, Files, Browser, the picker). */
+const TAB_RULE = new Set(["screen/panel-tabs-1440", "screen/polish-compact-1440", "screen/polish-picker-1440", "screen/panel-options-1440", "screen/diff-1440", "screen/terminal-1440", "screen/files-1440", "screen/browser-1440"]);
 
 /** Scrolls a screen's transcript and checks its waiting card against the title bar; see the top. */
 async function checkCard(page, id) {
@@ -38,6 +49,7 @@ async function checkCard(page, id) {
     const failures = [];
     let inView = 0;
     let pinned = false;
+    let reached = 0;
     const max = viewport.scrollHeight - viewport.clientHeight;
     for (const at of [0, 0.25, 0.5, 0.75, 1].map((f) => Math.round(max * f))) {
       viewport.scrollTop = at;
@@ -48,73 +60,1100 @@ async function checkCard(page, id) {
       if (box.bottom <= barBottom || box.top >= view.bottom) continue;
       inView++;
       if (box.top < barBottom - 0.5) failures.push(`scrolled to ${at}: the card's top (${box.top.toFixed(1)}) is above the bar's bottom (${barBottom.toFixed(1)})`);
-      if (at === max && box.top - barBottom < 6 && viewport.scrollTop > 0) pinned = true;
-      for (const button of card.querySelectorAll("[data-sealed-button]")) {
+      if (at === max && box.top - barBottom < 12 && viewport.scrollTop > 0) pinned = true;
+      // A sealed button is a frame of the app's own (`iframe[data-moss-sealed="button:<name>"]`): a click at its centre must reach that frame.
+      for (const button of card.querySelectorAll('iframe[data-moss-sealed^="button:"]')) {
+        // A card folded to one line (title and the press that opens it) draws no button frame.
+        if (button.getClientRects().length === 0) continue;
         const r = button.getBoundingClientRect();
         const x = r.left + r.width / 2;
         const y = r.top + r.height / 2;
         if (y <= barBottom || y >= view.bottom) continue;
         const hit = document.elementFromPoint(x, y);
-        if (hit !== button && !button.contains(hit)) failures.push(`scrolled to ${at}: a click at the ${button.getAttribute("data-sealed-button")} button's centre reaches ${name(hit)}`);
+        reached++;
+        if (hit !== button && !button.contains(hit)) failures.push(`scrolled to ${at}: a click at the ${button.getAttribute("data-moss-sealed")} button's centre reaches ${name(hit)}`);
       }
     }
     viewport.scrollTop = max;
     await settle();
-    return { has: true, inView, pinned, failures };
+    // What the pinned card's room is made of, said with a failure: the viewport, the card, the bar, the composer and the status line (heights, px).
+    const h = (el) => (el ? Math.round(el.getBoundingClientRect().height * 10) / 10 : null);
+    const diag = { max, viewport: h(viewport), viewportTop: Math.round((viewport.getBoundingClientRect().top - bar.getBoundingClientRect().top) * 10) / 10, card: h(card), bar: h(bar), composer: h(story.querySelector(".cl-bot-tab__composer")), status: h(story.querySelector(".cl-agent-tab__status")), inset: getComputedStyle(viewport).getPropertyValue("--cl-inset-top") || getComputedStyle(viewport.parentElement).getPropertyValue("--cl-inset-top"), padBottom: getComputedStyle(card.parentElement).paddingBottom, parent: card.parentElement.className };
+    return { has: true, inView, pinned, failures, diag, reached };
   }, id);
 }
 
+/** The layers over the transcript (the pinned waiting cards), checked in every whole-window screen that has one: (1) each pinned card's sealed
+ *  buttons are inside its visible box (a card taller than its room scrolls inside itself, and at its end its buttons are inside); (2) its bottom edge
+ *  is a defined one, a fade in the content plane's token, so no line of the transcript is cut by a bare edge (a line that passes under it is listed);
+ *  its height never passes the view's room below the bar. */
+async function checkLayers(page, id) {
+  return page.evaluate(async (id) => {
+    const story = [...document.querySelectorAll("[data-story]")].find((e) => e.getAttribute("data-story") === id);
+    const viewport = story?.querySelector(".cl-window__content .cl-conv__viewport");
+    const bar = story?.querySelector(".cl-window__bar");
+    const units = [...(story?.querySelectorAll(".cl-window__content .cl-conv__unit[data-pending]") ?? [])];
+    if (!viewport || !bar || units.length === 0) return { has: false };
+    const settle = () => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+    const failures = [];
+    // A waiting card that is missing from the stack fails the story: the stack holds as many cards as the story waits on (three in `cards-three`, two in `cards-two`, one elsewhere).
+    const expected = id.startsWith("screen/cards-three-") ? 3 : id.startsWith("screen/cards-two-") ? 2 : 1;
+    if (units.length !== expected) failures.push(`the stack holds ${units.length} waiting card(s), the story waits on ${expected}`);
+    for (const [n, unit] of units.entries()) {
+      const parts = unit.querySelectorAll('iframe[data-moss-sealed^="button:"]').length;
+      if (parts !== 3) failures.push(`card ${n + 1} draws ${parts} button frame(s), not 3`);
+      const r0 = unit.getBoundingClientRect();
+      if (r0.height < 40) failures.push(`card ${n + 1} is only ${r0.height.toFixed(1)} px tall`);
+    }
+    const probe = document.createElement("i");
+    probe.style.cssText = "position:absolute;visibility:hidden;color:var(--moss-color-surface)";
+    story.append(probe);
+    const surface = getComputedStyle(probe).color;
+    probe.remove();
+    const room = viewport.clientHeight - bar.getBoundingClientRect().height - 8;
+    let straddled = 0;
+    let buttonsChecked = 0;
+    // The real rest position of the card stories (1024, the side panel open): the conversation scrolled to its end, as the app leaves it. The room
+    // under the stack holds at least the conversation's floor (120 px), and the conversation's last line stands whole in it, never under the stack.
+    const stackEl = viewport.querySelector(".cl-conv__stack");
+    if (/^screen\/(cards-two|cards-three|card-long)-1024$/.test(id) && stackEl) {
+      viewport.scrollTop = viewport.scrollHeight;
+      await settle();
+      const edge = stackEl.getBoundingClientRect().bottom;
+      const vb = viewport.getBoundingClientRect().bottom;
+      if (vb - edge < 120 - 1) failures.push(`at the end of the conversation only ${(vb - edge).toFixed(1)} px are left under the card stack (the floor is 120)`);
+      let last = null;
+      for (const other of viewport.querySelectorAll(".cl-conv__unit:not([data-pending])")) {
+        const walker = document.createTreeWalker(other, NodeFilter.SHOW_TEXT);
+        for (let n = walker.nextNode(); n; n = walker.nextNode()) {
+          if (!n.textContent || n.textContent.trim() === "") continue;
+          const range = document.createRange();
+          range.selectNodeContents(n);
+          for (const r of range.getClientRects()) if (r.height > 0 && (last === null || r.bottom >= last.bottom)) last = r;
+        }
+      }
+      if (!last) failures.push("no line of the conversation is drawn at its end");
+      else if (last.top < edge - 0.5 || last.bottom > vb + 0.5) failures.push(`the conversation's last line (${last.top.toFixed(1)}-${last.bottom.toFixed(1)}) is not whole above the foot of the view (${vb.toFixed(1)}) and under the card stack (${edge.toFixed(1)})`);
+    }
+    const at0 = viewport.scrollTop;
+    // A card opens at the top of its words (the app never scrolls them): the checks before this one scrolled sealed frames into view, which moved
+    // the words boxes; put them back, so what is checked and shot is the card as it opens.
+    for (const b of story.querySelectorAll(".cl-conv-approval__body")) b.scrollTop = 0;
+    await settle();
+    for (const unit of units) {
+      const stack = unit.closest(".cl-conv__stack");
+      if (!stack) { failures.push("a waiting card is not in the pinned stack"); continue; }
+      const cs = getComputedStyle(stack);
+      const edge = cs.boxShadow !== "none" && cs.boxShadow.includes(surface);
+      if (!edge) failures.push(`the stack's edge is not a fade in the surface token (box-shadow: ${cs.boxShadow})`);
+      const h = stack.getBoundingClientRect().height;
+      if (h > room + 1) failures.push(`the stack of waiting cards is ${h.toFixed(1)} px tall for ${room.toFixed(1)} px of room under the bar`);
+      // Its buttons are always inside the box the card shows and inside the view: the card's body scrolls, the button row stays at its foot. Read with
+      // the card's own scroll at its start (the worst case: the most body below the fold), the card brought into view.
+      unit.scrollTop = 0;
+      unit.scrollIntoView({ block: "nearest" });
+      await settle();
+      const box0 = unit.getBoundingClientRect();
+      const view = viewport.getBoundingClientRect();
+      const oneLine = unit.querySelector('iframe[data-moss-sealed^="button:"]')?.getClientRects().length === 0;
+      const buttons = [...unit.querySelectorAll('iframe[data-moss-sealed^="button:"]')].filter((b) => b.getClientRects().length > 0);
+      if (buttons.length === 0 && !oneLine) failures.push("a waiting card has no sealed button to check");
+      for (const b of buttons) {
+        buttonsChecked++;
+        const r = b.getBoundingClientRect();
+        const name = b.getAttribute("data-moss-sealed");
+        if (r.top < box0.top - 1 || r.bottom > box0.bottom + 1) failures.push(`a ${name} button (${r.top.toFixed(1)}-${r.bottom.toFixed(1)}) is not inside its card's box (${box0.top.toFixed(1)}-${box0.bottom.toFixed(1)})`);
+        if (r.top < view.top - 1 || r.bottom > view.bottom + 1) failures.push(`a ${name} button (${r.top.toFixed(1)}-${r.bottom.toFixed(1)}) is not inside the view (${view.top.toFixed(1)}-${view.bottom.toFixed(1)})`);
+      }
+      // The title row stays in the card's visible box and in the view; a card whose words fit keeps its old spacing between its last
+      // line and its buttons (the card's own 8 px gap, within 2 px), and one that does not has its words marked as having more.
+      const card = unit.querySelector(".cl-conv-approval__card");
+      const head = unit.querySelector(".cl-conv-approval__head");
+      const body = unit.querySelector(".cl-conv-approval__body");
+      const row = unit.querySelector(".cl-conv-approval__buttons");
+      if (card && head) {
+        const c = card.getBoundingClientRect();
+        const h = head.getBoundingClientRect();
+        if (h.height === 0 || h.top < c.top - 1 || h.bottom > c.bottom + 1) failures.push(`a waiting card's title row (${h.top.toFixed(1)}-${h.bottom.toFixed(1)}) is not inside the card's box (${c.top.toFixed(1)}-${c.bottom.toFixed(1)})`);
+        if (h.top < view.top - 1 || h.bottom > view.bottom + 1) failures.push(`a waiting card's title row is not inside the view`);
+        if (c.top < view.top - 1 || c.bottom > view.bottom + 1) failures.push(`a waiting card's box (${c.top.toFixed(1)}-${c.bottom.toFixed(1)}) is cut by the view (${view.top.toFixed(1)}-${view.bottom.toFixed(1)}): its border at the foot is not drawn`);
+      }
+      if (body && row) {
+        const fits = body.scrollHeight <= body.clientHeight + 1;
+        if (fits) {
+          // From the last line of its words (their last child that takes room) to the buttons: the old spacing of 12 px (the card's 8 px gap and the button row's 4 px).
+          const last = [...body.children].reverse().find((k) => k.getBoundingClientRect().height > 0);
+          const gap = last ? row.getBoundingClientRect().top - last.getBoundingClientRect().bottom : 12;
+          if (Math.abs(gap - 12) > 2) failures.push(`a card whose words fit has ${gap.toFixed(1)} px between its last line and its buttons (the old spacing is 12)`);
+          if (body.hasAttribute("data-more")) failures.push("a card whose words fit has a mark (data-more)");
+          const bs = getComputedStyle(body);
+          if (/^rgba\((?!0, 0, 0, 0\))|^rgb\(/.test(bs.borderTopColor) || /^rgba\((?!0, 0, 0, 0\))|^rgb\(/.test(bs.borderBottomColor)) failures.push(`a card whose words fit shows a hairline on its words' box (${bs.borderTopColor}, ${bs.borderBottomColor})`);
+        } else if (!body.hasAttribute("data-more")) failures.push("a capped card's words have more behind them but carry no mark (data-more)");
+      }
+      // A card that shows its words opens at their top, shows what it asks first (its first words whole, inside the box) and at least two lines;
+      // one folded to its title and buttons shows the press that opens it.
+      if (card && body) {
+        const shows = getComputedStyle(body).display !== "none";
+        const openBtn = unit.querySelector("[data-open-card]");
+        if (shows) {
+          const lh = Number.parseFloat(getComputedStyle(body).lineHeight) || (Number.parseFloat(getComputedStyle(body).fontSize) || 14) * 1.38;
+          if (body.scrollTop !== 0) failures.push(`a card's words are scrolled (${body.scrollTop}) when it opens: it does not start with what it asks`);
+          if (body.clientHeight < 2 * lh - 1) failures.push(`a card shows ${body.clientHeight.toFixed(1)} px of words, under two lines (${(2 * lh).toFixed(1)})`);
+          const first = [...body.children].find((k) => k.getBoundingClientRect().height > 0);
+          const br = body.getBoundingClientRect();
+          if (first) {
+            const fr = first.getBoundingClientRect();
+            if (fr.top < br.top - 1 || (fr.bottom > br.bottom + 1 && fr.height <= br.height)) failures.push(`a card's first words (${fr.top.toFixed(1)}-${fr.bottom.toFixed(1)}) are not whole inside the words box (${br.top.toFixed(1)}-${br.bottom.toFixed(1)})`);
+          }
+          // No field of the words is cut through its middle at the box's foot: after the first, every field shown is whole, so no line of it is half drawn.
+          if (/^screen\/(cards-two|cards-three|card-long)-(1024|1440)$/.test(id)) {
+            for (const k of [...body.children].slice(1)) {
+              const kr = k.getBoundingClientRect();
+              if (kr.height > 0 && kr.top < br.bottom - 0.5 && kr.bottom > br.bottom + 1) failures.push(`a card's words are cut through a field (${kr.top.toFixed(1)}-${kr.bottom.toFixed(1)}) at the foot of their box (${br.bottom.toFixed(1)})`);
+            }
+          }
+          if (openBtn && openBtn.getBoundingClientRect().height > 0) failures.push("a card that shows its words also draws the press that opens it");
+        } else {
+          const ob = openBtn?.getBoundingClientRect();
+          if (!ob || ob.height === 0) failures.push("a folded card draws no press that opens it");
+          // A folded card's title stays on one line where it fits: the press is small enough that the title has its room (a one-line title frame is about one line high).
+          const tf = unit.querySelector(".cl-conv-approval__title iframe, .cl-conv-approval__title");
+          const hh = head.getBoundingClientRect();
+          const lineH = Number.parseFloat(getComputedStyle(unit.querySelector(".cl-conv-approval__title")).lineHeight) || (Number.parseFloat(getComputedStyle(unit.querySelector(".cl-conv-approval__title")).fontSize) || 14) * 1.38;
+          const th = tf ? tf.getBoundingClientRect().height : 0;
+          if (th > lineH * 1.6) failures.push(`a folded card's title wraps (${th.toFixed(1)} px tall for a ${lineH.toFixed(1)} px line) with ${hh.width.toFixed(0)} px of header: the press leaves it too little room`);
+          if (ob && getComputedStyle(openBtn).fontWeight !== "400") failures.push(`the press that opens a folded card is weight ${getComputedStyle(openBtn).fontWeight}, not the quiet regular 400`);
+        }
+      }
+      // The lines of the transcript that the card's bottom edge passes through.
+      const box = unit.getBoundingClientRect();
+      for (const other of viewport.querySelectorAll(".cl-conv__unit:not([data-pending])")) {
+        const walker = document.createTreeWalker(other, NodeFilter.SHOW_TEXT);
+        for (let n = walker.nextNode(); n; n = walker.nextNode()) {
+          const range = document.createRange();
+          range.selectNodeContents(n);
+          for (const r of range.getClientRects()) if (r.height > 0 && r.top < box.bottom - 0.5 && r.bottom > box.bottom + 0.5 && r.right > box.left && r.left < box.right) straddled++;
+        }
+      }
+    }
+    // Never several cards that all show cut lines: at most one card's words go on past its box (the rest fit, or are folded).
+    const cut = units.filter((u) => {
+      const w = u.querySelector(".cl-conv-approval__body");
+      return w && getComputedStyle(w).display !== "none" && w.scrollHeight > w.clientHeight + 1;
+    }).length;
+    if (cut > 1) failures.push(`${cut} waiting cards show cut lines at once: only one may`);
+    // With two or more waiting cards, at the end of the transcript and at its start: every card's title row and every button is inside the view,
+    // and what lies at the centre of each is that card's own (a title row, a button frame), never another card.
+    if (units.length > 1) {
+      const max = viewport.scrollHeight - viewport.clientHeight;
+      for (const at of [max, 0]) {
+        viewport.scrollTop = at;
+        await settle();
+        const view = viewport.getBoundingClientRect();
+        for (const [n, unit] of units.entries()) {
+          const parts = [["title row", unit.querySelector(".cl-conv-approval__head")], ["bottom border", unit.querySelector(".cl-conv-approval__card")], ...[...unit.querySelectorAll('iframe[data-moss-sealed^="button:"]')].filter((b) => b.getClientRects().length > 0).map((b) => [b.getAttribute("data-moss-sealed"), b])];
+          for (const [what, el] of parts) {
+            if (!el) { failures.push(`card ${n + 1} has no ${what}`); continue; }
+            const r = el.getBoundingClientRect();
+            const label = `card ${n + 1}'s ${what} (scrolled to ${at === 0 ? "the start" : "the end"})`;
+            if (r.height === 0 || r.top < view.top - 1 || r.bottom > view.bottom + 1) { failures.push(`${label} is not inside the view`); continue; }
+            const hit = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
+            if (!hit || !unit.contains(hit)) failures.push(`${label} is covered by ${hit ? hit.tagName.toLowerCase() + (typeof hit.className === "string" && hit.className ? "." + hit.className.trim().split(/\s+/)[0] : "") : "nothing"}`);
+          }
+        }
+      }
+    }
+    viewport.scrollTop = at0;
+    await settle();
+    return { has: true, failures, units: units.length, straddled, buttonsChecked };
+  }, id);
+}
+
+/** The most (of 255) that a pixel just outside a layer's edge may differ from the ground (the same pixels with the list's text hidden): a text pixel there would be a line meeting the edge hard. */
+const EDGE_GROUND = 24;
+
+/** Pixel check of two bands, in a screen that has a pinned card: the 6 px just below the card's bottom edge (its list-facing side), and the 6 px of the
+ *  bar just above its rule. Each is shot as it is and again with the list's text hidden (the ground); no pixel may differ by more than EDGE_GROUND. */
+async function checkEdgePixels(page, id) {
+  const geo = await page.evaluate((id) => {
+    const story = [...document.querySelectorAll("[data-story]")].find((e) => e.getAttribute("data-story") === id);
+    const viewport = story?.querySelector(".cl-window__content .cl-conv__viewport");
+    const bar = story?.querySelector(".cl-window__bar");
+    const units = [...(story?.querySelectorAll(".cl-window__content .cl-conv__unit[data-pending]") ?? [])];
+    if (!viewport || !bar || units.length === 0) return undefined;
+    for (const u of units) u.scrollTop = 0;
+    const v = viewport.getBoundingClientRect();
+    const b = bar.getBoundingClientRect();
+    const bands = [{ what: "the whole bar above its rule (the list's text under it)", x: v.left, y: b.top, w: v.width, h: Math.max(4, b.height - 2), hide: ".cl-conv__unit", limit: 6 }];
+    for (const u of units) {
+      const card = u.querySelector(".cl-conv-approval__card") ?? u;
+      const r = card.getBoundingClientRect();
+      const cs = getComputedStyle(card);
+      // The gap between the bar and a card pinned under it: nothing of the transcript shows in it.
+      if (r.top > b.bottom && r.top - b.bottom < 24) bands.push({ what: "the gap between the bar and the pinned card", x: r.left, y: b.bottom + 1, w: r.width, h: Math.max(1, Math.min(6, r.top - b.bottom - 2)), hide: ".cl-conv__unit:not([data-pending])" });
+      // The 4 px just under the card's border: no part of a line touches it.
+      if (r.bottom + 6 < v.bottom && r.bottom > b.bottom) bands.push({ what: "the 4 px under a card's border", x: r.left, y: r.bottom + 1, w: r.width, h: 4, hide: ".cl-conv__unit:not([data-pending])" });
+      // The edges of a capped card's words that have more behind them show a hairline (the border colour is in the picture there); the words' box has none otherwise.
+      const body = u.querySelector(".cl-conv-approval__body");
+      if (body && body.scrollHeight > body.clientHeight + 1) {
+        const br = body.getBoundingClientRect();
+        const bs = getComputedStyle(body);
+        const more = body.getAttribute("data-more") ?? "";
+        const rgb = (c) => { const m = /rgba?\((\d+), (\d+), (\d+)/.exec(c); return m ? [Number(m[1]), Number(m[2]), Number(m[3])] : undefined; };
+        if ((more === "above" || more === "both") && br.top > b.bottom) {
+          const c = rgb(bs.borderTopColor);
+          if (c && bs.borderTopWidth === "1px") bands.push({ what: "the hairline at the top of a capped card's words", x: br.left + 4, y: br.top, w: Math.max(8, br.width - 8), h: 2, border: c, noRadius: true });
+          else bands.push({ what: `a capped card's words have more above but no 1px top border (${bs.borderTopWidth} ${bs.borderTopColor})`, x: br.left, y: br.top, w: 4, h: 1, fail: true });
+        }
+        if ((more === "below" || more === "both") && br.bottom < v.bottom) {
+          const c = rgb(bs.borderBottomColor);
+          if (c && bs.borderBottomWidth === "1px") bands.push({ what: "the hairline at the foot of a capped card's words", x: br.left + 4, y: br.bottom - 2, w: Math.max(8, br.width - 8), h: 2, border: c, noRadius: true });
+          else bands.push({ what: `a capped card's words have more below but no 1px bottom border (${bs.borderBottomWidth} ${bs.borderBottomColor})`, x: br.left, y: br.bottom - 1, w: 4, h: 1, fail: true });
+        }
+      }
+      // The card's foot is whole: its bottom border is drawn (its colour is in the picture there) and its corners are rounded.
+      const m = /rgba?\((\d+), (\d+), (\d+)/.exec(cs.borderBottomColor);
+      if (m && r.bottom > b.bottom && r.bottom < v.bottom + 1) bands.push({ what: "the card's bottom border", x: r.left + 24, y: r.bottom - 3, w: Math.max(8, r.width - 48), h: 3, border: [Number(m[1]), Number(m[2]), Number(m[3])], radius: parseFloat(cs.borderBottomLeftRadius) });
+    }
+    return bands;
+  }, id);
+  if (!geo) return { has: false, failures: [], worst: [] };
+  const failures = [];
+  const worst = [];
+  for (const band of geo) {
+    const clip = { x: band.x, y: band.y, width: band.w, height: band.h };
+    const normal = await page.screenshot({ clip, caret: "hide" });
+    if (band.fail) { failures.push(band.what); continue; }
+    if (band.border) {
+      // The nearest pixel to the border's colour in the three rows at the card's foot (of 255, per channel).
+      const near = await page.evaluate(async ([a, rgb]) => {
+        const img = new Image();
+        await new Promise((res, rej) => { img.onload = res; img.onerror = rej; img.src = `data:image/png;base64,${a}`; });
+        const c = document.createElement("canvas");
+        c.width = img.width; c.height = img.height;
+        const g = c.getContext("2d");
+        g.drawImage(img, 0, 0);
+        const d = g.getImageData(0, 0, img.width, img.height).data;
+        let best = 255;
+        for (let i = 0; i < d.length; i += 4) best = Math.min(best, Math.max(Math.abs(d[i] - rgb[0]), Math.abs(d[i + 1] - rgb[1]), Math.abs(d[i + 2] - rgb[2])));
+        return best;
+      }, [normal.toString("base64"), band.border]);
+      worst.push(`${band.what}: ${near} from the border colour, radius ${band.radius}`);
+      if (near > 12) failures.push(`${band.what} is not drawn: its nearest pixel is ${near} of 255 from the border colour`);
+      if (!band.noRadius && !(band.radius > 0)) failures.push(`${band.what}: the card's corners are not rounded`);
+      continue;
+    }
+    const normalShot = normal;
+    await page.evaluate(([id, hide]) => {
+      const st = document.createElement("style");
+      st.setAttribute("data-edge-ground", "");
+      st.textContent = `[data-story="${id}"] ${hide} { visibility: hidden !important }`;
+      document.head.append(st);
+    }, [id, band.hide]);
+    const ground = await page.screenshot({ clip, caret: "hide" });
+    await page.evaluate(() => document.querySelectorAll("[data-edge-ground]").forEach((e) => e.remove()));
+    const max = await page.evaluate(async ([a, b]) => {
+      const load = async (b64) => {
+        const img = new Image();
+        await new Promise((res, rej) => { img.onload = res; img.onerror = rej; img.src = `data:image/png;base64,${b64}`; });
+        const c = document.createElement("canvas");
+        c.width = img.width; c.height = img.height;
+        const g = c.getContext("2d");
+        g.drawImage(img, 0, 0);
+        return g.getImageData(0, 0, img.width, img.height).data;
+      };
+      const [x, y] = [await load(a), await load(b)];
+      let m = 0;
+      for (let i = 0; i < x.length; i += 4) m = Math.max(m, Math.abs(x[i] - y[i]), Math.abs(x[i + 1] - y[i + 1]), Math.abs(x[i + 2] - y[i + 2]));
+      return m;
+    }, [normal.toString("base64"), ground.toString("base64")]);
+    worst.push(`${band.what}: ${max}`);
+    const limit = band.limit ?? EDGE_GROUND;
+    if (max > limit) failures.push(`text meets a layer's edge hard: ${band.what} differs from its ground by ${max} of 255 (at most ${limit})`);
+  }
+  return { has: true, failures, worst };
+}
+
+/** The line under the panel's tab row, read from drawn pixels (not styles): the band around the row's bottom edge is shot across the whole window and every pixel
+ *  column is scanned for a run of the rule's colour; a run taller than one CSS pixel (two lines touching) fails, and some column must show the line at all. */
+async function checkTabRule(page, id) {
+  const geo = await page.evaluate((id) => {
+    const story = [...document.querySelectorAll("[data-story]")].find((e) => e.getAttribute("data-story") === id);
+    const tabs = story?.querySelector(".cl-window__panel .cl-panel-tabs");
+    const win = story?.querySelector(".cl-window");
+    if (!tabs || !win) return undefined;
+    const t = tabs.getBoundingClientRect(), w = win.getBoundingClientRect();
+    const rgb = getComputedStyle(tabs).borderBottomColor.match(/[\d.]+/g).map(Number);
+    return { x: w.left, w: w.width, y: t.bottom - 5, h: 12, rgb };
+  }, id);
+  if (!geo) return { has: false };
+  const shot = await page.screenshot({ clip: { x: geo.x, y: geo.y, width: geo.w, height: geo.h }, caret: "hide" });
+  const res = await page.evaluate(async ([b64, rgb]) => {
+    const img = new Image();
+    await new Promise((ok, no) => { img.onload = ok; img.onerror = no; img.src = `data:image/png;base64,${b64}`; });
+    const c = document.createElement("canvas");
+    c.width = img.width; c.height = img.height;
+    const g = c.getContext("2d");
+    g.drawImage(img, 0, 0);
+    const d = g.getImageData(0, 0, img.width, img.height).data;
+    const near = (x, y) => { const i = (y * img.width + x) * 4; return Math.max(Math.abs(d[i] - rgb[0]), Math.abs(d[i + 1] - rgb[1]), Math.abs(d[i + 2] - rgb[2])) <= 3; };
+    let longest = 0, atX = -1, drawn = 0;
+    for (let x = 0; x < img.width; x++) {
+      let run = 0, best = 0;
+      // A run that reaches the band's top or bottom edge is a vertical line (a column's border), not the horizontal one under the row.
+      let from = -1;
+      for (let y = 0; y <= img.height; y++) {
+        if (y < img.height && near(x, y)) { if (run === 0) from = y; run++; }
+        else { if (run > 0 && from > 0 && y < img.height) best = Math.max(best, run); run = 0; }
+      }
+      if (best > 0) drawn++;
+      if (best > longest) { longest = best; atX = x; }
+    }
+    return { longest, atX, drawn, width: img.width, scale: img.height / 12 };
+  }, [shot.toString("base64"), geo.rgb]);
+  return { has: true, ...res };
+}
+
+/** The bar's backing: a heavy line (the text colour, 14 px tall) is laid just under the bar, and the bar's strip is shot with it and without it. No
+ *  pixel of the bar may differ by more than a trace between the two: what scrolls under the bar does not read through it. */
+async function checkBarBacking(page, id) {
+  const bar = page.locator(`[data-story="${id}"] .cl-window__bar`).first();
+  if ((await bar.count()) === 0) return { has: false };
+  const box = await bar.boundingBox();
+  if (!box) return { has: false };
+  const clip = { x: box.x, y: box.y, width: box.width, height: box.height };
+  const without = await page.screenshot({ clip, caret: "hide" });
+  await page.evaluate((id) => {
+    const story = [...document.querySelectorAll("[data-story]")].find((e) => e.getAttribute("data-story") === id);
+    const bar = story.querySelector(".cl-window__bar");
+    const main = bar.parentElement;
+    const line = document.createElement("div");
+    line.setAttribute("data-bar-probe", "");
+    line.style.cssText = `position:absolute;z-index:0;pointer-events:none;left:45%;width:25%;top:6px;height:14px;background:var(--moss-color-text)`;
+    main.append(line);
+  }, id);
+  const withLine = await page.screenshot({ clip, caret: "hide" });
+  await page.evaluate(() => document.querySelectorAll("[data-bar-probe]").forEach((e) => e.remove()));
+  const frost = await bar.evaluate((e) => getComputedStyle(e).backdropFilter);
+  const worst = await page.evaluate(async ([a, b]) => {
+    const load = async (b64) => {
+      const img = new Image();
+      await new Promise((res, rej) => { img.onload = res; img.onerror = rej; img.src = `data:image/png;base64,${b64}`; });
+      const c = document.createElement("canvas");
+      c.width = img.width; c.height = img.height;
+      const g = c.getContext("2d");
+      g.drawImage(img, 0, 0);
+      return g.getImageData(0, 0, img.width, img.height).data;
+    };
+    const [x, y] = [await load(a), await load(b)];
+    let max = 0;
+    for (let i = 0; i < x.length; i += 4) max = Math.max(max, Math.abs(x[i] - y[i]), Math.abs(x[i + 1] - y[i + 1]), Math.abs(x[i + 2] - y[i + 2]));
+    return max;
+  }, [without.toString("base64"), withLine.toString("base64")]);
+  return { has: true, worst, frost };
+}
+/** The most a line under the bar may change the bar's pixels (of 255): a trace, never a readable line. */
+const BAR_TRACE = 8;
+
+/** The sealed frames of a screen's waiting card are drawn as the app draws them (its tokens and stylesheet: `sealed-look.ts`, which the test layer's
+ *  frames now use): a field frame is as tall as its words (a line's height, `LINE`, times its lines, one more of slack), and a button frame shows a button
+ *  (its colour differs from the card's around it, read off the picture). A frame drawn as a bare page (white boxes the height of three lines) fails both. */
+const LINE = 14 * 1.38;
+async function checkSealed(page, id, theme) {
+  const out = [];
+  const frames = page.locator(`[data-story="${id}"] .cl-window__content .cl-conv__unit[data-pending] iframe[data-moss-sealed]`);
+  const n = await frames.count();
+  if (n === 0) return [`${theme}/${id}: no sealed frame on the waiting card to check`];
+  const seen = { fields: 0, buttons: 0 };
+  // One picture serves every button frame that is in view together (a pinned stack of cards is): it was one screenshot per button, about two seconds
+  // each in this page. A frame outside the view (or one that comes after the page scrolled) is shot on its own, as before.
+  await frames.first().scrollIntoViewIfNeeded();
+  const view = page.viewportSize() ?? { width: 1600, height: 1100 };
+  const boxes = [];
+  for (let i = 0; i < n; i++) boxes.push(await frames.nth(i).boundingBox());
+  const inView = (b) => b && b.x >= 4 && b.y >= 4 && b.x + b.width + 4 <= view.width && b.y + b.height + 4 <= view.height;
+  const buttons = [];
+  for (let i = 0; i < n; i++) if (boxes[i] && boxes[i].width >= 8 && boxes[i].height >= 8 && ((await frames.nth(i).getAttribute("data-moss-sealed")) ?? "").startsWith("button:") && inView(boxes[i])) buttons.push(i);
+  let shared;
+  if (buttons.length > 1) {
+    const x0 = Math.min(...buttons.map((i) => boxes[i].x)) - 4, y0 = Math.min(...buttons.map((i) => boxes[i].y)) - 4;
+    const x1 = Math.max(...buttons.map((i) => boxes[i].x + boxes[i].width)) + 4, y1 = Math.max(...buttons.map((i) => boxes[i].y + boxes[i].height)) + 4;
+    shared = { x0, y0, width: x1 - x0, shot: (await page.screenshot({ clip: { x: x0, y: y0, width: x1 - x0, height: y1 - y0 } })).toString("base64"), has: new Set(buttons) };
+  }
+  for (let i = 0; i < n; i++) {
+    const el = frames.nth(i);
+    // A folded card's words are not drawn (display none): there is no frame to look at in them.
+    if (!(await el.isVisible())) continue;
+    const what = (await el.getAttribute("data-moss-sealed")) ?? "";
+    const own = !(shared && shared.has.has(i));
+    if (own) await el.scrollIntoViewIfNeeded();
+    const box = own ? await el.boundingBox() : boxes[i];
+    if (!box || box.width < 8 || box.height < 8) continue;
+    if (what.startsWith("field:")) {
+      seen.fields++;
+      const src = decodeURIComponent(((await el.getAttribute("src")) ?? "").replace(/^[^,]*,/, ""));
+      const text = /<p class="text">([\s\S]*?)<\/p>/.exec(src)?.[1] ?? "";
+      const lines = Math.max(1, text.split("\n").reduce((n, part) => n + Math.max(1, Math.ceil((part.length * 7.7) / box.width)), 0));
+      const most = (lines + 1) * LINE + 2;
+      if (box.height > most) out.push(`${theme}/${id}: the sealed field ${what} is ${box.height.toFixed(1)} px tall for about ${lines} line(s) of words (at most ${most.toFixed(1)} px)`);
+    } else if (what.startsWith("button:")) {
+      seen.buttons++;
+      // The picture and where the button sits in it (the clip's own corner and width): shared, or this button's alone.
+      const pic = own
+        ? { x0: box.x - 4, y0: box.y - 4, width: box.width + 8, shot: (await page.screenshot({ clip: { x: box.x - 4, y: box.y - 4, width: box.width + 8, height: box.height + 8 } })).toString("base64") }
+        : shared;
+      const px = await page.evaluate(async ([b64, clipW, around, inside]) => {
+        const img = new Image();
+        await new Promise((res, rej) => { img.onload = res; img.onerror = rej; img.src = `data:image/png;base64,${b64}`; });
+        const c = document.createElement("canvas");
+        c.width = img.width; c.height = img.height;
+        const g = c.getContext("2d");
+        g.drawImage(img, 0, 0);
+        const k = img.width / clipW;
+        const at = ([x, y]) => [...g.getImageData(Math.round(x * k), Math.round(y * k), 1, 1).data].slice(0, 3);
+        return { around: at(around), inside: at(inside) };
+      }, [pic.shot, pic.width, [box.x - 3 - pic.x0, box.y - 3 - pic.y0], [box.x + 6 - pic.x0, box.y + box.height / 2 - pic.y0]]);
+      const differs = Math.abs(px.around[0] - px.inside[0]) + Math.abs(px.around[1] - px.inside[1]) + Math.abs(px.around[2] - px.inside[2]) > 24;
+      if (!differs) out.push(`${theme}/${id}: the sealed button ${what} shows no button shape (its colour ${px.inside} is the card's ${px.around})`);
+    }
+  }
+  if (seen.fields === 0 || seen.buttons === 0) out.push(`${theme}/${id}: the waiting card's sealed frames were not all there to check (${seen.fields} fields, ${seen.buttons} buttons)`);
+  return out;
+}
+
+/** A screen's subject (`Story.subject`, named on the story's section as `data-subject`): each selector must find an element that has a size and draws something.
+ *  "Draws something": in its own picture, at least 0.4% of the pixels differ from the picture's most common colour (a blank page is one colour). */
+async function checkSubject(page, id, theme) {
+  const raw = await page.locator(`[data-story="${id}"]`).first().getAttribute("data-subject");
+  if (raw === null) return id.startsWith("screen/") ? [`${theme}/${id}: the screen names no subject`] : [];
+  const selectors = [].concat(JSON.parse(raw));
+  const out = [];
+  for (const sel of selectors) {
+    const el = page.locator(`[data-story="${id}"] ${sel}`).first();
+    if ((await el.count()) === 0) { out.push(`${theme}/${id}: the subject ${sel} is not there`); continue; }
+    // Read the box from the layout itself: an element that is not drawn (display none, no size) must fail here, not hang a wait for it to show.
+    const size = await el.evaluate((e) => { const r = e.getBoundingClientRect(); const cs = getComputedStyle(e); return { width: r.width, height: r.height, hidden: cs.display === "none" || cs.visibility === "hidden" }; });
+    if (size.hidden || size.width < 1 || size.height < 1) { out.push(`${theme}/${id}: the subject ${sel} has no size or is not shown (${Math.round(size.width)} x ${Math.round(size.height)}${size.hidden ? ", hidden" : ""})`); continue; }
+    const box = size;
+    let shot;
+    try {
+      await el.scrollIntoViewIfNeeded({ timeout: 5000 });
+      shot = await el.screenshot({ caret: "hide", timeout: 10000 });
+    } catch (e) {
+      out.push(`${theme}/${id}: the subject ${sel} could not be pictured (${e instanceof Error ? e.message.split("\n")[0] : String(e)})`);
+      continue;
+    }
+    const inked = await page.evaluate(async (b64) => {
+      const img = new Image();
+      await new Promise((res, rej) => { img.onload = res; img.onerror = rej; img.src = `data:image/png;base64,${b64}`; });
+      const c = document.createElement("canvas");
+      c.width = img.width; c.height = img.height;
+      const g = c.getContext("2d");
+      g.drawImage(img, 0, 0);
+      const d = g.getImageData(0, 0, img.width, img.height).data;
+      const counts = new Map();
+      for (let i = 0; i < d.length; i += 4) { const k = (d[i] >> 3) * 1024 + (d[i + 1] >> 3) * 32 + (d[i + 2] >> 3); counts.set(k, (counts.get(k) ?? 0) + 1); }
+      let top = 0;
+      for (const n of counts.values()) if (n > top) top = n;
+      return 1 - top / (d.length / 4);
+    }, shot.toString("base64"));
+    console.log(`  ${theme}/${id}: subject ${sel} ${Math.round(box.width)} x ${Math.round(box.height)}, ${(inked * 100).toFixed(2)}% drawn`);
+    if (inked < 0.004) out.push(`${theme}/${id}: the subject ${sel} draws nothing (${(inked * 100).toFixed(2)}% of its ${Math.round(box.width)} x ${Math.round(box.height)} differs from its one colour)`);
+  }
+  return out;
+}
+
 const browser = await chromium.launch();
-const page = await browser.newPage({ viewport: { width: 1600, height: 1100 }, deviceScaleFactor: 2, locale: "en-US", timezoneId: "UTC" });
 const problems = [];
-page.on("pageerror", (e) => problems.push(`page error: ${e.message}`));
-page.on("console", (m) => {
-  if (m.type() !== "error") return;
-  // A plugin's icon is the app's own `/_icon/<id>` route, which a static page has no server for: the Plugins page's
-  // gallery rows ask for it and meet the puzzle that stands in for one that does not load (that is the state shown).
-  // Chromium's "Failed to load resource" line names the resource in its location, so only that route is let through.
-  if (m.text().startsWith("Failed to load resource") && /\/_icon\//.test(m.location().url)) return;
-  problems.push(`console error: ${m.text()}`);
-});
+async function openGallery(only, capture = "windows") {
+  const page = await browser.newPage({ viewport: { width: 1600, height: 1100 }, deviceScaleFactor: 2, locale: "en-US", timezoneId: "UTC" });
+  page.on("pageerror", (e) => problems.push(`page error: ${e.name} in ${only || capture}: ${e.message}`));
+  page.on("console", (m) => {
+    if (m.type() !== "error") return;
+    // A plugin's icon is the app's own `/_icon/<id>` route, which a static page has no server for: the Plugins page's
+    // gallery rows ask for it and meet the puzzle that stands in for one that does not load (that is the state shown).
+    // Chromium's "Failed to load resource" line names the resource in its location, so only that route is let through.
+    if (m.text().startsWith("Failed to load resource") && /\/_icon\//.test(m.location().url)) return;
+    problems.push(`console error: ${m.text()} (${m.location().url})`);
+  });
 
-await page.goto(pathToFileURL(join(site, "index.html")).href);
-await page.waitForSelector("[data-gallery-ready]", { timeout: 30_000 });
-await page.evaluate(async () => {
-  await document.fonts.ready;
-});
+  const url = pathToFileURL(join(site, "index.html"));
+  url.searchParams.set("shoot", "1");
+  url.searchParams.set("capture", capture);
+  if (only) url.searchParams.set("story", only);
+  else url.searchParams.set("share", `${shard.index}/${shard.count}`);
+  await page.goto(url.href);
+  try {
+    await page.waitForSelector("[data-gallery-ready]", { timeout: 30_000 });
+  } catch (e) {
+    // Never quiet: name the world calls still in flight, so the hang names itself.
+    const busy = await page.evaluate(() => (globalThis.__galleryInFlight ? globalThis.__galleryInFlight() : ["(no in-flight list)"])).catch(() => ["(page gone)"]);
+    console.error(`the gallery never went quiet; the world's calls: ${busy.join(", ")}`);
+    for (const p of problems) console.error(`  ${p}`);
+    throw e;
+  }
+  await page.evaluate(async () => {
+    await document.fonts.ready;
+    // Leave scroll-driven overflow masks live across all the stories on
+    // this page. Disabling animations in a single screenshot cancels them
+    // on neighbouring stories too. Freeze only time-driven motion.
+    for (const a of document.getAnimations()) {
+      if (a.timeline !== document.timeline) continue;
+      if (a.effect?.getTiming().iterations === Infinity) a.pause();
+      else a.finish();
+    }
+  });
 
-const ids = await page.$$eval("[data-story]", (els) => els.map((e) => e.getAttribute("data-story")));
+  return page;
+}
+
+const shard = parseShard(process.env.MOSS_GALLERY_SHARD);
+try {
+  await chromePictures(browser, site, out, shard);
+} catch (error) {
+  problems.push(`conversation materials: ${error.stack ?? error}`);
+}
+const page = await openGallery();
+const overview = page;
+const kit = await openGallery(undefined, "icons");
+const interactive = new Map();
+const ids = JSON.parse(await page.locator("[data-gallery-order]").getAttribute("data-gallery-order"));
+const mounted = new Set();
+for (const part of [overview, kit]) {
+  for (const id of await part.locator("[data-story]").evaluateAll(els => els.map(el => el.dataset.story))) {
+    if (mounted.has(id)) throw new Error(`The gallery mounted ${id} twice`);
+    mounted.add(id);
+  }
+}
+for (const [index, id] of ids.entries()) {
+  if ((ownsPosition(shard, index) || ownsPosition(shard, ids.length + index)) && !mounted.has(id)) {
+    throw new Error(`The gallery did not mount its assigned story ${id}`);
+  }
+}
+
+// A screen that shows what happens after a press in a reply's interface names the button (`data-press-choice`): it is clicked here,
+// once, with a real click (the page's own events are not the person's, and a reply's button acts only on the person's), and the
+// screen must then show the notice under its conversation (a `status` line), or the run fails instead of shooting a screen without it.
+const presses = await page.$$eval("[data-story] [data-press-choice]", (els) => els.map((e) => [e.closest("[data-story]").getAttribute("data-story"), e.getAttribute("data-press-choice")]));
+for (const [id, label] of presses) {
+  // Give a trusted click its own window. Other stories focus their composers
+  // and scroll the shared document as they settle. Shoot the window we clicked.
+  const isolated = await openGallery(id);
+  interactive.set(id, isolated);
+  const story = isolated.locator(`[data-story="${id}"]`);
+  const button = story.locator(".cl-conv-ui").getByRole("button", { name: label, exact: true });
+  try {
+    await button.waitFor({ state: "visible", timeout: 10_000 });
+    await button.scrollIntoViewIfNeeded();
+    await button.click();
+    await story.locator('[role="status"]', { hasText: "Not delivered" }).first().waitFor({ state: "visible", timeout: 10_000 });
+    console.log(`  ${id}: pressed "${label}"`);
+  } catch (e) {
+    problems.push(`${id}: pressing "${label}" showed no notice (${e instanceof Error ? e.message : String(e)})`);
+  }
+}
+// A screen whose panel edge must show focused names it (`data-focus-edge`): the edge is focused with the keyboard's own focus just before that
+// screen's shot, in each theme (a page has one focus), so the focus line shows as a person's Tab would draw it.
+const focusEdges = new Set(await page.$$eval("[data-story] [data-focus-edge]", (els) => els.map((e) => e.closest("[data-story]").getAttribute("data-story"))));
 const broken = await page.$$eval("[data-story-error]", (els) => els.map((e) => e.getAttribute("data-story-error")));
+broken.push(...await kit.$$eval("[data-story-error]", (els) => els.map(e => e.getAttribute("data-story-error"))));
 console.log(`${ids.length} stories`);
+// CI shares the work between legs (MOSS_GALLERY_SHARD=i/n, shard.mjs): this run shoots and checks only the (theme, story) pairs it owns.
+// The card stack and the browser device selector take real presses. Isolate
+// each from the shared document's focus and scroll changes, like the reply
+// buttons above. Keep both appearances together to exercise closing the menu.
+const browserDeviceStory = "shell/tabs-browser-1024";
+for (const [position, id] of ids.entries()) {
+  const needsWindow = id.startsWith("screen/cards-three-") || id === "icons/tool-motion" || id === browserDeviceStory;
+  if (needsWindow && (ownsPosition(shard, position) || ownsPosition(shard, ids.length + position))) {
+    interactive.set(id, await openGallery(id));
+  }
+}
+if (shard.index === 1) {
+  const timings = await page.locator('[data-story="materials/idle"] canvas').evaluate(canvas => {
+    canvas.dispatchEvent(new Event("measure-materials"));
+    if (!canvas.dataset.timings) throw new Error("Missing material frame measurements");
+    return canvas.dataset.timings;
+  });
+  console.log(`Animated bot materials, median microseconds per frame: ${timings}`);
+}
 
-for (const theme of ["light", "dark"]) {
-  await page.evaluate((t) => {
-    document.documentElement.dataset.theme = t;
-  }, theme);
+const themes = ["light", "dark"];
+let shotCount = 0;
+let foreground;
+const startedAt = Date.now();
+console.log(`gallery shard ${shard.index}/${shard.count}: ${themes.length * ids.length} (theme, story) pairs in all`);
+
+// Capture the sheets first, with the same (theme, story) ownership and checks. Publish them as soon
+// as they exist, so a later problem in a full-window story cannot discard the evidence.
+const iconWindow = interactive.get("icons/tool-motion");
+const windowPages = [overview, ...[...interactive.values()].filter(p => p !== iconWindow)];
+const iconPages = iconWindow ? [kit, iconWindow] : [kit];
+for (const icons of [true, false]) for (const [themeAt, theme] of themes.entries()) {
+  // Both appearances have been checked and saved. Release the thousands of
+  // offscreen size samples before painting all the desktop windows.
+  if (!icons && themeAt === 0) await Promise.all(iconPages.map(p => p.close()));
+  // The app's appearance sets the OS scheme a plugin's SVG picture reads (`prefers-color-scheme`), so every story's shot does too
+  // (the conversation story's speak icon is one).
+  for (const window of (icons ? iconPages : windowPages)) {
+    await window.emulateMedia({ colorScheme: theme, ...(window === interactive.get("icons/tool-motion") ? { reducedMotion: "no-preference" } : {}) });
+    await window.evaluate((t) => {
+      document.documentElement.dataset.theme = t;
+    }, theme);
+  }
   mkdirSync(join(out, theme), { recursive: true });
-  for (const id of ids) {
+  for (const [idAt, id] of ids.entries()) {
+    if (icons !== id.startsWith("icons/")) continue;
+    if (!ownsPosition(shard, themeAt * ids.length + idAt)) continue;
+    shotCount++;
+    const page = interactive.get(id) ?? (icons ? kit : overview);
+    if (foreground !== page) {
+      await page.bringToFront();
+      foreground = page;
+    }
     const frame = page.locator(`[data-story="${id}"] .g-frame`);
     await frame.scrollIntoViewIfNeeded();
+    if (id.startsWith("icons/")) {
+      const sheet = frame.locator("[data-icon-sheet]");
+      const measures = await sheet.evaluate(measureIcons);
+      console.log(`${theme}/${id}\n${measures.join("\n")}`);
+      if (id === "icons/tool-motion") problems.push(...await captureToolMotion(page, sheet, join(out, theme, "icons--tools-live.png")));
+      await sheet.screenshot({ scale: "css", path: join(out, theme, `${id.replaceAll("/", "--")}-1x.png`) });
+    }
+    if (id.startsWith("materials/")) {
+      await frame.locator(`canvas[data-drawn="${theme}"]`).waitFor({ state: "visible", timeout: 5000 });
+    }
+    const guide = frame.locator("iframe.guide-frame");
+    if (id.startsWith("daybreak/") && await guide.count()) {
+      await guide.evaluate((el, tone) => {
+        const url = new URL(el.dataset.source, document.baseURI);
+        url.searchParams.set("theme", tone);
+        el.src = url.href;
+      }, theme);
+      const child = frame.frameLocator("iframe.guide-frame");
+      await child.locator(`html[data-theme="${theme}"] body[data-ready]`).waitFor({ timeout: 15000 });
+      await child.locator("body").evaluate(async () => { await Promise.all([...document.images].map(img => img.decode())); });
+    }
+    // No story is shot with the pointer over something (a tab shaded by hover would read as selected): it rests at the page corner.
+    await page.mouse.move(0, 0);
+    if (id.startsWith("daybreak/code-")) {
+      await frame.locator(".day-hero img").evaluateAll(async images => Promise.all(images.map(img => img.decode())));
+    }
+    let tabsAt;
+    if (id.startsWith("screen/tabs-")) {
+      // The selected tab's shaded shape stands in the bar's room (above its bottom line) with the same gap above and below, and its title's text box is
+      // centred in it; an unselected tab's title sits on the same line as the selected one's. Read from the real layout; a story whose selected tab is
+      // scrolled out of the strip is not measured.
+      const m = await page.evaluate((id) => {
+        const story = [...document.querySelectorAll("[data-story]")].find((e) => e.getAttribute("data-story") === id);
+        const bar = story?.querySelector(".cl-window__bar");
+        const strip = story?.querySelector(".cl-tabs__scroll");
+        const pill = story?.querySelector(".cl-tab[data-selected]");
+        if (!bar || !strip || !pill) return { has: false };
+        const b = bar.getBoundingClientRect();
+        const s = strip.getBoundingClientRect();
+        const p = pill.getBoundingClientRect();
+        const start = pill.classList.contains("cl-tab--start");
+        if (!start && (p.left < s.left - 1 || p.right > s.right + 1)) return { has: false, hidden: true };
+        // The bar's bottom line is its last pixel row; scale: the gallery may draw a frame smaller than it lays out.
+        const scale = bar.offsetHeight > 0 ? b.height / bar.offsetHeight : 1;
+        const line = b.bottom - scale;
+        const f = story?.querySelector(".g-frame")?.getBoundingClientRect() ?? b;
+        const out = { has: true, top: p.top - b.top, bottom: line - p.bottom, scale, x: p.left - f.left + 4, y: (p.top + p.bottom) / 2 - f.top };
+        const title = pill.querySelector(".cl-tab__title");
+        if (title) {
+          const t = title.getBoundingClientRect();
+          out.textOff = (t.top + t.bottom) / 2 - (p.top + p.bottom) / 2;
+          const other = [...(story?.querySelectorAll(".cl-tab[data-tab]:not([data-selected])") ?? [])].map((e) => ({ e, r: e.getBoundingClientRect() })).find((x) => x.r.left >= s.left && x.r.right <= s.right);
+          const ot = other?.e.querySelector(".cl-tab__title")?.getBoundingClientRect();
+          if (ot) out.lineOff = ot.top - title.getBoundingClientRect().top;
+        }
+        return out;
+      }, id);
+      if (m.has && !m.hidden) tabsAt = m;
+      if (m.has) {
+        // The bar's content row stands 1px high (the bar pads 2px at its foot): 2px more room below the shape than above it, within the bar. The picture's own rows are read below.
+        if (Math.abs(m.bottom - m.top - 2) > scaleTol(m)) problems.push(`${theme}/${id}: the selected tab's shape has ${m.top.toFixed(2)} px above it and ${m.bottom.toFixed(2)} px below it in the bar (2 px more below expected)`);
+        if (m.textOff !== undefined && Math.abs(m.textOff) > scaleTol(m)) problems.push(`${theme}/${id}: the selected tab's title is ${m.textOff.toFixed(2)} px off the centre of its shape`);
+        if (m.lineOff !== undefined && Math.abs(m.lineOff) > scaleTol(m)) problems.push(`${theme}/${id}: an unselected tab's title sits ${m.lineOff.toFixed(2)} px off the selected one's line`);
+        console.log(`  ${theme}/${id}: tab shape gaps above ${m.top.toFixed(2)} / below ${m.bottom.toFixed(2)}${m.textOff !== undefined ? `, title centre off by ${m.textOff.toFixed(2)}` : ""}${m.lineOff !== undefined ? `, other title line off by ${m.lineOff.toFixed(2)}` : ""}`);
+      } else if (!m.hidden) problems.push(`${theme}/${id}: no selected tab to measure`);
+    }
     if (id.startsWith("screen/")) {
       const card = await checkCard(page, id);
       if (card.has) {
-        for (const f of card.failures) problems.push(`${theme}/${id}: ${f}`);
+        for (const f of card.failures) problems.push(`${theme}/${id}: ${f} [${JSON.stringify(card.diag)}]`);
         if (card.inView === 0) problems.push(`${theme}/${id}: the waiting card was never in view`);
         if (PINNED.has(id) && !card.pinned) problems.push(`${theme}/${id}: at the transcript's end the card isn't pinned below the bar`);
+        if (card.reached === 0) problems.push(`${theme}/${id}: no sealed button's centre was in view to click at`);
+        console.log(`  ${theme}/${id}: sizes ${JSON.stringify(card.diag)}; ${card.reached} sealed button centre(s) reached`);
+        for (const f of await checkSealed(page, id, theme)) problems.push(f);
         console.log(`  ${theme}/${id}: card checked at ${card.inView} positions${PINNED.has(id) ? (card.pinned ? ", pinned at the end" : ", NOT pinned") : ""}`);
       } else if (PINNED.has(id)) {
         problems.push(`${theme}/${id}: no waiting card to check`);
       }
     }
-    await frame.screenshot({ path: join(out, theme, `${id.replaceAll("/", "--")}.png`), animations: "disabled", caret: "hide" });
+    if (id.startsWith("screen/")) {
+      const layers = await checkLayers(page, id);
+      if (layers.has) {
+        for (const f of layers.failures) problems.push(`${theme}/${id}: ${f}`);
+        console.log(`  ${theme}/${id}: ${layers.units} pinned card(s) checked, ${layers.buttonsChecked} sealed button(s) checked inside their card's box and the view, ${layers.straddled} transcript line(s) pass under a card's faded edge`);
+      }
+      const edges = await checkEdgePixels(page, id);
+      if (edges.has) {
+        for (const f of edges.failures) problems.push(`${theme}/${id}: ${f}`);
+        console.log(`  ${theme}/${id}: edge pixels, ${edges.worst.join("; ")}`);
+      }
+      const backing = await checkBarBacking(page, id);
+      if (backing.has) {
+        if (backing.worst > BAR_TRACE) problems.push(`${theme}/${id}: a heavy line under the bar shows through it (${backing.worst} of 255 at most ${BAR_TRACE})`);
+        else console.log(`  ${theme}/${id}: bar backing, a line under the bar changes at most ${backing.worst} of 255 (backdrop-filter: ${backing.frost})`);
+        if (!/blur/.test(backing.frost)) problems.push(`${theme}/${id}: the bar has no backdrop blur (${backing.frost})`);
+      }
+    }
+    if (TAB_RULE.has(id)) {
+      const rule = await checkTabRule(page, id);
+      if (!rule.has) problems.push(`${theme}/${id}: no panel tab row to read the line under`);
+      else {
+        if (rule.drawn === 0) problems.push(`${theme}/${id}: no pixel of the line under the panel's tab row is drawn`);
+        if (rule.longest > rule.scale * 1.5) problems.push(`${theme}/${id}: the line under the panel's tab row is ${(rule.longest / rule.scale).toFixed(1)} px thick at column ${rule.atX} (two lines touch; one is 1 px)`);
+        console.log(`  ${theme}/${id}: the line under the panel's tab row, drawn pixels: ${rule.drawn} of ${rule.width} columns carry it, the longest run ${(rule.longest / rule.scale).toFixed(1)} px`);
+      }
+    }
+    if (id.startsWith("screen/own-panels")) {
+      const labels = await page.locator(`[data-story="${id}"] .cl-panel-toggles--own button.cl-panel-toggle`).evaluateAll((bs) => bs.map((b) => b.getAttribute("aria-label")));
+      console.log(`own bar ${id} (${theme}): ${labels.join(" | ")}`);
+      // Every button (and menu item of a plugin) draws its plugin's own picture, and the picture is drawn (a mask that loaded has a size): none shows the stock glyph.
+      const bare = await page.locator(`[data-story="${id}"] .cl-panel-toggles--own button.cl-panel-toggle:not([aria-label="Other panels"]):not(:has(.cl-panel-toggle__image))`).evaluateAll((bs) => bs.map((b) => b.getAttribute("aria-label")));
+      if (bare.length > 0) problems.push(`${theme}/${id}: buttons with the stock glyph, not their plugin's own picture: ${bare.join(", ")}`);
+    }
+    if (id === "settings/levels" || id === "settings/levels-1440" || id === "settings/appearance") {
+      // A choice drawn as buttons: no option's box goes outside the dialog or the story's frame, and none covers its row's label.
+      const r = await page.locator(`[data-story="${id}"]`).first().evaluate((root) => {
+        const out = { options: 0, outside: [], covering: [], wrapped: [] };
+        const dialog = root.querySelector(".cl-window__dialog, .cl-settings") ?? root;
+        const d = dialog.getBoundingClientRect();
+        for (const row of root.querySelectorAll(".cl-settings__row--stacked, .cl-settings__row--wraps")) {
+          const label = row.querySelector(".cl-settings__text")?.getBoundingClientRect();
+          for (const b of row.querySelectorAll("[role=radio]")) {
+            const x = b.getBoundingClientRect();
+            out.options++;
+            if (x.left < d.left || x.right > d.right + 0.5 || x.top < d.top || x.bottom > d.bottom) out.outside.push(b.textContent);
+            if (label && x.left < label.right && x.right > label.left && x.top < label.bottom && x.bottom > label.top) out.covering.push(b.textContent);
+          }
+        }
+        // A choice drawn in a row is on one line, or is a list of one option a line: never wrapped mid-choice.
+        for (const group of root.querySelectorAll('[role="radiogroup"]')) {
+          const tops = [...group.querySelectorAll("[role=radio]")].map((b) => Math.round(b.getBoundingClientRect().top));
+          const list = group.classList.contains("cl-settings__segmented--list");
+          const lines = new Set(tops).size;
+          if (!list && lines > 1) out.wrapped.push(group.getAttribute("aria-label"));
+          if (list && lines !== tops.length) out.wrapped.push(group.getAttribute("aria-label"));
+        }
+        return out;
+      });
+      if (r.wrapped.length > 0) problems.push(`${theme}/${id}: a choice wraps across lines: ${r.wrapped.join(" | ")}`);
+      if (r.options === 0) problems.push(`${theme}/${id}: no choice option buttons found to check`);
+      if (r.outside.length > 0) problems.push(`${theme}/${id}: option buttons outside the dialog: ${r.outside.join(" | ")}`);
+      if (r.covering.length > 0) problems.push(`${theme}/${id}: option buttons over the row's label: ${r.covering.join(" | ")}`);
+      if (r.options > 0 && r.outside.length === 0 && r.covering.length === 0) console.log(`  ${theme}/${id}: ${r.options} option buttons, all inside the dialog and clear of their labels`);
+    }
+    if (focusEdges.has(id)) {
+      try {
+        // Something else on the page (a terminal, a composer) may take the focus as it settles: focus the edge, press a modifier key (so the page is in
+        // keyboard modality, as after a person's Tab), and look again until the edge still holds it.
+        const edge = page.locator(`[data-story="${id}"] .cl-panel-resizer`).first();
+        let held = false;
+        let who = "";
+        for (let i = 0; i < 10 && !held; i++) {
+          await page.keyboard.press("Shift");
+          // Focused and checked in one step, with no wait after: the shot follows at once.
+          const r = await edge.evaluate((e) => { e.focus(); const a = document.activeElement; return { held: a === e && e.matches(":focus-visible"), active: a ? `${a.tagName.toLowerCase()}.${String(a.className).slice(0, 40)}[${a.getAttribute("role") ?? ""}]` : "none", inert: !!e.closest("[inert]"), hidden: !!e.closest("[aria-hidden=true]") }; });
+          held = r.held;
+          who = JSON.stringify(r);
+        }
+        console.log(`  ${theme}/${id}: edge focus ${who}`);
+        if (!held) problems.push(`${theme}/${id}: the panel edge would not take the keyboard focus (${who})`);
+      } catch (e) {
+        problems.push(`${theme}/${id}: the panel edge could not be focused (${e instanceof Error ? e.message.split("\n")[0] : String(e)})`);
+      }
+    }
+    for (const f of await checkSubject(page, id, theme)) problems.push(f);
+    // The line, the handle and the fade (polish-checks.mjs): every story, read before anything is pressed.
+    const still = await readStill(page, id);
+    for (const p of still.problems) problems.push(`${theme}/${id}: ${p}`);
+    if (theme === "light") for (const n of still.notes) console.log(`  ${theme}/${id}: ${n}`);
+    // The frame series (light only): the pointer down the panel's edge, then a drag, as twelve numbered pictures under frames/.
+    if (id === "screen/polish-frames-1440" && theme === "light") for (const p of await frames(page, id, frame, out)) problems.push(p);
+    // What the story asks the pointer or the keyboard to do just before its picture (`data-act`); such a story is shot as a clip of the page.
+    const act = await actOf(page, id);
+    let done;
+    if (act) {
+      try {
+        const before = act.kind === "hover" && /cl-tab|data-panel-tab/.test(act.target) ? await pillBoxes(page, id) : undefined;
+        done = await perform(page, id, act);
+        if (act.kind === "focus" && !done.held) problems.push(`${theme}/${id}: ${act.target} would not take the keyboard focus`);
+        if (act.kind === "focus") {
+          const [r, g, b] = (done.selection.match(/\d+(\.\d+)?/g) ?? []).map(Number);
+          const max = Math.max(r, g, b), min = Math.min(r, g, b);
+          const hue = max === min ? -1 : max === r ? (60 * ((g - b) / (max - min)) + 360) % 360 : max === g ? 60 * ((b - r) / (max - min)) + 120 : 60 * ((r - g) / (max - min)) + 240;
+          if (r === undefined || done.selection === "rgba(0, 0, 0, 0)") problems.push(`${theme}/${id}: ${act.target}'s selection colour is the system's (${done.selection})`);
+          else if (hue >= 190 && hue <= 250 && max - min > 24) problems.push(`${theme}/${id}: ${act.target}'s selection is blue (${done.selection})`);
+          else console.log(`  ${theme}/${id}: selected text is drawn on ${done.selection}`);
+        }
+        if (/resizer/.test(act.target)) {
+          const p = await checkHandle(page, id, act.target, done);
+          for (const x of p) problems.push(`${theme}/${id}: ${x}`);
+          if (p.length === 0) console.log(`  ${theme}/${id}: the circle sits at the pointer's height and the line is highlighted from the window's top to its bottom`);
+        }
+        if (before !== undefined) {
+          const after = await pillBoxes(page, id);
+          if (JSON.stringify(after) !== JSON.stringify(before)) problems.push(`${theme}/${id}: a hover moved the tabs (${before.join(" ")} -> ${after.join(" ")})`);
+          const p = await checkFloat(page, id);
+          for (const x of p) problems.push(`${theme}/${id}: ${x}`);
+          if (p.length === 0) console.log(`  ${theme}/${id}: the hovered tab floats over its neighbours, which kept their boxes`);
+        }
+        if (act.target === ".cl-panel-tabs__new") {
+          const menu = page.locator(`[data-story="${id}"] [data-new-tab-menu]`).first();
+          const [m, f] = [await menu.boundingBox().catch(() => null), await frame.boundingBox()];
+          if (!m || !f || m.x < f.x || m.y < f.y || m.x + m.width > f.x + f.width || m.y + m.height > f.y + f.height) problems.push(`${theme}/${id}: the + menu is not open inside the frame (${JSON.stringify(m)})`);
+          else console.log(`  ${theme}/${id}: the + menu is open, ${Math.round(m.width)} x ${Math.round(m.height)} inside the frame`);
+        }
+      } catch (e) {
+        problems.push(`${theme}/${id}: could not ${act.kind} ${act.target} (${e instanceof Error ? e.message.split("\n")[0] : String(e)})`);
+      }
+    }
+    // A story whose panel edge is focused, or that something was done to, is shot as a clip of the page (the focus and the pointer stay where they
+    // were put), and says whether the edge still held it.
+    const frameBox = focusEdges.has(id) || act ? await frame.boundingBox() : null;
+    const shot = frameBox
+      ? await page.screenshot({ path: join(out, theme, `${id.replaceAll("/", "--")}.png`), clip: frameBox, caret: "hide" })
+      : await frame.screenshot({ path: join(out, theme, `${id.replaceAll("/", "--")}.png`), caret: "hide" });
+    if (icons) {
+      const base = id.replaceAll("/", "--");
+      const files = [base + ".png", base + "-1x.png"];
+      if (id === "icons/tool-motion") files.push("icons--tools-live.png", "icons--terminal-live.png", "icons--terminal-steps.png", "icons--terminal-inline.png");
+      if (id === "icons/panel-wordcraft") {
+        const study = frame.locator("[data-type-comparison]");
+        const comparison = "icons--type-comparison.png";
+        if (await study.locator("svg").count() !== 48) throw new Error("Missing type samples");
+        await study.screenshot({ scale: "css", path: join(out, theme, comparison) });
+        files.push(comparison);
+        const file = "icons--font-group.png";
+        const group = frame.locator("[data-font-group]");
+        if (await group.locator("svg").count() !== 23 || await group.locator('[data-moss-icon="chevron-down"]').count() !== 7)
+          throw new Error("Incomplete font controls reference");
+        await group.screenshot({ scale: "css", path: join(out, theme, file) });
+        files.push(file);
+      }
+      if (id === "icons/panel-vectorcraft") {
+        const file = "icons--vector-column.png";
+        const column = frame.locator("[data-vector-column]");
+        if (await column.locator("svg").count() !== 22) throw new Error("Incomplete Vector column reference");
+        await column.screenshot({ scale: "css", path: join(out, theme, file) });
+        files.push(file);
+      }
+      if (id === "icons/all") {
+        const study = await frame.locator("[data-icon-sheet]").evaluateHandle(weightStudy, art.stroke);
+        try {
+          for (const scale of ["css", "device"]) {
+            const file = scale === "css" ? "icons--weights-1x.png" : "icons--weights.png";
+            await study.asElement().screenshot({ scale, path: join(out, theme, file) });
+            files.push(file);
+          }
+          for (const pen of ["1.875", "1.5"]) {
+            const file = "icons--weight-" + pen.replace(".", "") + ".png";
+            const row = await study.asElement().$(`[data-weight="${pen}"]`);
+            await row.screenshot({ scale: "css", path: join(out, theme, file) });
+            files.push(file);
+          }
+        } finally {
+          await study.evaluate(el => el.remove());
+          await study.dispose();
+        }
+      }
+      for (const file of files) {
+        const bytes = readFileSync(join(out, theme, file));
+        const data = bytes.toString("base64");
+        console.log(`@@BEGIN shell-gallery ${theme}_${file} ${bytes.length} ${createHash("sha256").update(bytes).digest("hex")}`);
+        for (let i = 0; i < data.length; i += 3000) console.log(`@@D ${data.slice(i, i + 3000)}`);
+        console.log(`@@END shell-gallery ${theme}_${file}`);
+      }
+    }
+    // Keep the measured sheets in the job log even if another story fails before artifact upload.
+    if (id.startsWith("materials/") || id === "screen/project") {
+      const label = id === "screen/project" ? "projects" : "bot-materials";
+      const name = `${theme}_${id.replaceAll("/", "--")}.png`;
+      console.log(`@@BEGIN ${label} ${name} ${shot.length} ${createHash("sha256").update(shot).digest("hex")}`);
+      const data = shot.toString("base64");
+      for (let i = 0; i < data.length; i += 3000) console.log(`@@D ${data.slice(i, i + 3000)}`);
+      console.log(`@@END ${label} ${name}`);
+    }
+    await done?.release();
+    if (id === browserDeviceStory) {
+      // Keep the normal tabs picture. Also show the controls a person sees after
+      // pressing Device, using the active page and the panel's own toggle.
+      const opener = frame.getByRole("button", { name: "Device", exact: true });
+      if (await opener.getAttribute("aria-expanded") !== "false") throw new Error(`${theme}/${id}: Device didn't start closed`);
+      await opener.click({ timeout: 5000 });
+      const menu = frame.locator(".cl-browser__device");
+      await menu.waitFor({ state: "visible", timeout: 5000 });
+      if (await opener.getAttribute("aria-expanded") !== "true") throw new Error(`${theme}/${id}: Device didn't announce the menu`);
+      const buttons = await menu.locator("button").evaluateAll((items, stroke) => items.map(b => {
+        const svg = b.querySelector("svg[data-moss-icon]");
+        const r = svg?.getBoundingClientRect();
+        const path = svg?.querySelector("path");
+        return r && r.width > 0 && Math.abs(r.width - r.height) < .01 && path && parseFloat(getComputedStyle(path).strokeWidth) === stroke
+          ? svg.dataset.mossIcon : "invalid";
+      }), art.stroke);
+      if (buttons.join(" ") !== "fit phone tablet rotate-device") problems.push(`${theme}/${id}: device drawings ${buttons.join(" ")}`);
+      await page.mouse.move(0, 0);
+      await frame.screenshot({ scale: "css", path: join(out, theme, "shell--device-selector.png"), animations: "disabled", caret: "hide" });
+      await opener.click({ timeout: 5000 });
+      await menu.waitFor({ state: "detached", timeout: 5000 });
+    }
+    if (frameBox && focusEdges.has(id)) {
+      // The DRAWN result: in the picture itself, the column of pixels at the panel's edge (inside its hairline) must differ from the panel's own ground
+      // a few pixels further in. (Read from the PNG, not from computed style.)
+      const rect = await page.locator(`[data-story="${id}"] .cl-panel-resizer`).first().evaluate((e) => { const r = e.getBoundingClientRect(); return { x: r.left, y: r.top, h: r.height }; });
+      const px = await page.evaluate(async ([b64, x, y, dpr]) => {
+        const img = new Image();
+        await new Promise((res, rej) => { img.onload = res; img.onerror = rej; img.src = `data:image/png;base64,${b64}`; });
+        const c = document.createElement("canvas");
+        c.width = img.width; c.height = img.height;
+        const g = c.getContext("2d");
+        g.drawImage(img, 0, 0);
+        const at = (cx) => Array.from(g.getImageData(Math.round(cx * dpr), Math.round(y * dpr), 1, 1).data.slice(0, 3));
+        return { line: at(x + 0.5), ground: at(x + 4.5) };
+      }, [shot.toString("base64"), rect.x - frameBox.x, rect.y - frameBox.y + rect.h / 2, 2]);
+      const drawn = px.line.reduce((n, v, i) => n + Math.abs(v - px.ground[i]), 0) > 60;
+      if (!drawn) problems.push(`${theme}/${id}: the picture shows no line at the panel's edge (edge pixel ${px.line}, ground ${px.ground})`);
+      else console.log(`  ${theme}/${id}: the picture shows the focus line (edge pixel ${px.line}, ground ${px.ground})`);
+    }
+    if (tabsAt !== undefined) {
+      // From the picture itself (device pixels): the rows of the window above the selected tab's shape, and the rows between its bottom and the bar's line,
+      // read down a column just inside the shape's left edge. They must be equal within one device pixel.
+      const px = await page.evaluate(async ([b64, x, y, dpr]) => {
+        const img = new Image();
+        await new Promise((res, rej) => { img.onload = res; img.onerror = rej; img.src = `data:image/png;base64,${b64}`; });
+        const c = document.createElement("canvas");
+        c.width = img.width; c.height = img.height;
+        const g = c.getContext("2d");
+        g.drawImage(img, 0, 0);
+        const col = Math.round(x * dpr);
+        const data = g.getImageData(col, 0, 1, img.height).data;
+        const at = (r) => [data[r * 4], data[r * 4 + 1], data[r * 4 + 2]];
+        const far = (a, b, tol) => Math.abs(a[0] - b[0]) + Math.abs(a[1] - b[1]) + Math.abs(a[2] - b[2]) > tol;
+        const mid = Math.round(y * dpr);
+        // The shape's rows are those that differ from the bar's own colour (read in a row above the shape, inside the bar).
+        const bar = at(8);
+        let top = mid; while (top > 0 && far(at(top - 1), bar, 8)) top--;
+        let bottom = mid; while (bottom < img.height - 1 && far(at(bottom + 1), bar, 8)) bottom++;
+        const gap = at(Math.min(img.height - 1, bottom + 3));
+        let line = bottom + 1; while (line < img.height - 1 && !far(at(line), gap, 12)) line++;
+        return { above: top, below: line - bottom - 1, width: img.width };
+      }, [shot.toString("base64"), tabsAt.x, tabsAt.y, 2]);
+      if (Math.abs(px.above - px.below) > 1) problems.push(`${theme}/${id}: in the picture the selected tab's shape has ${px.above} px of the window above it and ${px.below} px between it and the bar's line (device pixels)`);
+      else console.log(`  ${theme}/${id}: picture rows above the shape ${px.above} / below it to the line ${px.below}`);
+    }
+    if (id === "screen/files-long-computer-460") {
+      // The Files header at a 460 px panel with a long computer name: the folder's name has at least 40 px drawn, the header's buttons are uncovered (what lies
+      // at the centre of each is that button), and the computer's name gives way: cut at the header's edge, faded out, never past the name.
+      const g = await page.evaluate((id) => {
+        const story = [...document.querySelectorAll("[data-story]")].find((e) => e.getAttribute("data-story") === id);
+        const panel = story?.querySelector(".cl-panel");
+        const title = story?.querySelector(".cl-files-title");
+        const name = story?.querySelector(".cl-files-title__name");
+        const where = story?.querySelector(".cl-files-title__computer");
+        const head = story?.querySelector(".cl-panel__head");
+        if (!panel || !title || !name || !where || !head) return { missing: [!panel && "panel", !title && "title", !name && "name", !where && "computer", !head && "head"].filter(Boolean).join(", ") };
+        const n = name.getBoundingClientRect();
+        const w = where.getBoundingClientRect();
+        const t = title.getBoundingClientRect();
+        const h = head.getBoundingClientRect();
+        const buttons = [...head.querySelectorAll("button"), ...(story.querySelector(".cl-window__panel .cl-panel-tabs")?.querySelectorAll("button") ?? [])].map((b) => {
+          const r = b.getBoundingClientRect();
+          const hit = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
+          return { label: b.getAttribute("aria-label") ?? b.textContent, ok: r.width > 0 && !!hit && (hit === b || b.contains(hit)) };
+        });
+        return { panelWidth: panel.getBoundingClientRect().width, nameWidth: n.width, nameRight: n.right, whereLeft: w.left, whereWidth: w.width, titleRight: t.right, headRight: h.right, dropped: title.getAttribute("data-drop") === "1", nameOverflow: getComputedStyle(name).textOverflow, whereOverflow: getComputedStyle(where).textOverflow, whereShown: getComputedStyle(where).display !== "none", buttons, text: where.textContent };
+      }, id);
+      if (g.missing) problems.push(`${theme}/${id}: the header is not drawn (${g.missing})`);
+      else {
+        if (Math.abs(g.panelWidth - 460) > 3) problems.push(`${theme}/${id}: the panel is ${g.panelWidth.toFixed(1)} px wide, not 460`);
+        if (g.nameWidth < 40) problems.push(`${theme}/${id}: the folder's name has ${g.nameWidth.toFixed(1)} px drawn (at least 40)`);
+        if (g.whereShown && g.nameRight > g.whereLeft + 0.5) problems.push(`${theme}/${id}: the computer's name starts (${g.whereLeft.toFixed(1)}) before the folder's name ends (${g.nameRight.toFixed(1)})`);
+        if (g.titleRight > g.headRight + 0.5) problems.push(`${theme}/${id}: the title (${g.titleRight.toFixed(1)}) runs past the header (${g.headRight.toFixed(1)})`);
+        if (g.whereShown && g.whereLeft + g.whereWidth > g.headRight + 0.5) problems.push(`${theme}/${id}: the computer's name (${(g.whereLeft + g.whereWidth).toFixed(1)}) runs past the header (${g.headRight.toFixed(1)})`);
+        if (g.nameOverflow === "ellipsis" || g.whereOverflow === "ellipsis") problems.push(`${theme}/${id}: a part of the header ends in "..." (text-overflow: ${g.nameOverflow} / ${g.whereOverflow})`);
+        for (const b of g.buttons) if (!b.ok) problems.push(`${theme}/${id}: the header's ${b.label} button is covered or has no box`);
+        console.log(`  ${theme}/${id}: panel ${g.panelWidth.toFixed(0)} px, folder name ${g.nameWidth.toFixed(0)} px, computer ${g.dropped ? "dropped whole" : "whole"}, ${g.buttons.length} header button(s) uncovered`);
+      }
+    }
+    if (id === "screen/browser-1440") {
+      // An empty Browser tab says where to type: the address line carries a hint in the placeholder colour (no box or background brought back), and the
+      // words under the frame say no page is coming until one is asked for.
+      const g = await page.evaluate((id) => {
+        const story = [...document.querySelectorAll("[data-story]")].find((e) => e.getAttribute("data-story") === id);
+        const input = story?.querySelector("input.cl-browser__address");
+        if (!input) return { missing: true };
+        const probe = document.createElement("i");
+        probe.style.cssText = "position:absolute;visibility:hidden;color:var(--moss-color-text-placeholder)";
+        story.append(probe);
+        const want = getComputedStyle(probe).color;
+        probe.remove();
+        const cs = getComputedStyle(input);
+        return { placeholder: input.getAttribute("placeholder"), hintColour: getComputedStyle(input, "::placeholder").color, want, background: cs.backgroundColor, border: cs.borderTopStyle, words: story.querySelector(".cl-browser__placeholder-text")?.textContent ?? "" };
+      }, id);
+      if (g.missing) problems.push(`${theme}/${id}: no address line is drawn`);
+      else {
+        if (!g.placeholder) problems.push(`${theme}/${id}: the empty tab's address line has no hint`);
+        else if (g.hintColour !== g.want) problems.push(`${theme}/${id}: the hint is ${g.hintColour}, not the hint colour ${g.want}`);
+        if (g.background !== "rgba(0, 0, 0, 0)" || g.border !== "none") problems.push(`${theme}/${id}: the address line has a box again (${g.background}, border ${g.border})`);
+        if (!/Type an address/.test(g.words)) problems.push(`${theme}/${id}: the words under the frame do not say to type an address ("${g.words}")`);
+        else console.log(`  ${theme}/${id}: the address line says "${g.placeholder}" in the hint colour, no box; the frame says "${g.words}"`);
+      }
+    }
+    if (id.startsWith("screen/cards-three-")) {
+      // After the shot: a folded card's press opens it. The second card is opened; it then keeps its words and the first folds. The first card's press puts it back.
+      try {
+        const units = page.locator(`[data-story="${id}"] .cl-conv__stack > .cl-conv__unit`);
+        const n = await units.count();
+        if (n !== 3) problems.push(`${theme}/${id}: the stack holds ${n} cards, three wait`);
+        else {
+          const kept = async () => units.evaluateAll((us) => us.map((u) => u.hasAttribute("data-keeps") && getComputedStyle(u.querySelector(".cl-conv-approval__body")).display !== "none"));
+          const before = await kept();
+          if (before[0] !== true) problems.push(`${theme}/${id}: the oldest card does not keep its words (${before.join(",")})`);
+          const second = units.nth(1).locator("[data-open-card]");
+          if (!(await second.isVisible())) problems.push(`${theme}/${id}: the second card is not folded (no press to open it)`);
+          else {
+            await second.click();
+            await units.nth(1).locator(".cl-conv-approval__body").waitFor({ state: "visible", timeout: 10_000 });
+            const after = await kept();
+            if (after[1] !== true || after[0] !== false) problems.push(`${theme}/${id}: pressing "Show what it asks" on the second card did not give it the words (${after.join(",")})`);
+            else console.log(`  ${theme}/${id}: pressing the second card's "Show what it asks" gave it the words and folded the first`);
+            const firstBtn = units.nth(0).locator("[data-open-card]");
+            if (await firstBtn.isVisible()) {
+              await firstBtn.click();
+              await units.nth(0).locator(".cl-conv-approval__body").waitFor({ state: "visible", timeout: 10_000 });
+            }
+          }
+        }
+      } catch (e) {
+        problems.push(`${theme}/${id}: opening a folded card failed (${e instanceof Error ? e.message.split("\n")[0] : String(e)})`);
+      }
+    }
     console.log(`  ${theme}/${id}`);
   }
 }
 await browser.close();
+const expected = Array.from({ length: themes.length * ids.length }, (_, i) => i).filter(i => ownsPosition(shard, i)).length;
+if (shotCount !== expected) problems.push(`The gallery shot ${shotCount} pairs, expected ${expected}`);
 
 for (const id of broken) problems.push(`story failed to render: ${id}`);
 if (problems.length > 0) {
   for (const p of problems) console.error(p);
   process.exit(1);
 }
-console.log(`wrote ${ids.length * 2} PNGs to ${out}`);
+console.log(`gallery shard ${shard.index}/${shard.count}: shot ${shotCount} of ${themes.length * ids.length} (theme, story) pairs in ${((Date.now() - startedAt) / 60000).toFixed(1)} minutes`);
+console.log(`wrote ${shotCount} PNGs to ${out}`);

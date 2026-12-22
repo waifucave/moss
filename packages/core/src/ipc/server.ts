@@ -1,6 +1,7 @@
 import type { CoworkWorkspaceEvents } from "../cowork/workspace-events";
 import { widenSendBuffer } from "../platform/send-buffer";
 import { COWORK_RPC, COWORK_REMOTE_METHODS, type CoworkMethod } from "@waifucave/moss-protocol";
+import { nonHostDirectoryFields } from "./host-paths";
 import { CoworkWorkspaceService } from "../cowork/service";
 import { CoworkError } from "../cowork/types";
 import type { CoworkSessionDoor, CoworkSessionDrivers } from "../cowork/session-ports";
@@ -19,6 +20,7 @@ import { currentUserSid, lockPipeDacl } from "../platform/win-pipe";
 import { ComputerUseControlError, type ComputerUseControl } from "../computer-use/wiring";
 import { BrowserLinkRpcError, type BrowserLink } from "../computer-use/browser/cef-link/rpc";
 import { join } from "node:path";
+import type { KeyOrigins } from "../sync/key-origin";
 import { homedir } from "node:os";
 import { z } from "zod";
 import {
@@ -150,6 +152,7 @@ import { usageTrackingFrom, pinsFor, addLocalDir, effortRefusalFor, loadSettings
 import { addMcpServerInScope, mcpServerInScope, McpRenameRefusal, removeMcpServerForgettingPermissions, renameMcpServerCarryingSettings, type McpScope, type McpScopeTarget } from "../agent/mcp/mcp-write";
 import { saveAnswerEverywhere, saveAnswerInProject, SavedAnswerRefused } from "../agent/saved-answers";
 import { localScopeKeyFor, projectScopeRootFor, projectScopeTrusted } from "../runtime-sdk/run-home-input";
+import { projectRootsOffLoop } from "../runtime-sdk/project-keys";
 import { McpOAuthDoorRefusal, McpOAuthDoors, type McpOAuthDoorDeps } from "../agent/mcp/oauth-doors";
 import { reconnectLiveSessionsFor } from "../agent/mcp/reconnect";
 import { parseProjectMcpServers, readRawProjectMcpConfig } from "../agent/mcp/project-file";
@@ -185,6 +188,7 @@ import { loadManifest, requiredConsentClasses } from "../agent/plugin-manifest";
 import { pluginSkillsFor } from "../plugins/plugin-skills";
 import { sdkPluginsRoot, sdkSettingsPath } from "../agent/paths";
 import type { MossConn, MossServer } from "./moss";
+import { unhandledErrorCount } from "../unhandled-rejections";
 
 interface ConnState {
   /** Chat Slice D task 2: a process-unique id for this socket, minted at `open`. The first key of
@@ -248,6 +252,8 @@ export interface InternalSessionCreateInput {
 export type InternalSessionCreator = (input: InternalSessionCreateInput) => Promise<{ sessionId: string; trusted: boolean }>;
 
 export interface IpcServerOptions {
+  /** Where each synced key's current value came from (lead L12's key sync), for `credential.list`'s rows; absent: nothing came from elsewhere. */
+  keyOrigins?: KeyOrigins;
   /** C-M1: MOSS's connections (a hello at protocol version 1 or later; `ipc/moss.ts`). The inherited
    *  protocol's roles keep their own path below. */
   mossConnections?: MossServer;
@@ -1044,7 +1050,7 @@ function liveMcpServerNames(moss: { list(): ReadonlyArray<{ mcpServerNames?(): s
 function mcpScopeTarget(method: string, mossHome: string, p: { scope: McpScope; cwd?: string | undefined }): McpScopeTarget {
   if (p.scope === "user") return { home: mossHome, scope: "user" };
   if (p.cwd === undefined || p.cwd === "") {
-    throw new RpcFailure(ERR.INVALID_PARAMS, `${method}: the "${p.scope}" scope names a project — pass the project's cwd`, { code: "mcp_scope_needs_cwd" });
+    throw new RpcFailure(ERR.INVALID_PARAMS, `${method}: the "${p.scope}" scope needs a folder — pass its cwd`, { code: "mcp_scope_needs_cwd" });
   }
   return { home: mossHome, scope: p.scope, root: p.scope === "local" ? localScopeKeyFor(p.cwd) : projectScopeRootFor(p.cwd) };
 }
@@ -1857,6 +1863,10 @@ export function startIpcServer(opts: IpcServerOptions): IpcServer {
         `invalid params: ${result.error.issues.map((i: z.ZodIssue) => i.path.join(".") || "(root)").join(", ")}`,
       );
     }
+    // A directory the wire shape allows (a Windows drive or UNC path) but this computer does not read as absolute is refused
+    // the same way, not taken as a folder below the working directory.
+    const notHere = nonHostDirectoryFields(schema, result.data);
+    if (notHere.length > 0) throw new RpcFailure(ERR.INVALID_PARAMS, `invalid params: ${notHere.join(", ")}`);
     return result.data;
   }
 
@@ -2305,6 +2315,9 @@ export function startIpcServer(opts: IpcServerOptions): IpcServer {
         throw new RpcFailure(ERR.INTERNAL, "Cowork operation unavailable", { code: "recovery_required" });
       }
     }
+    // A folder the request names: its project roots worked out off the loop first (`projectRootsOffLoop`), so the
+    // handler's own reads of them (memory, MCP and plugin scopes, saved answers) ask git nothing on the engine's thread.
+    await projectRootsOffLoop((params as { cwd?: unknown } | null | undefined)?.cwd);
     switch (method) {
       case METHODS.sessionCreate: {
         const p = parseParams(SessionCreateParams, params);
@@ -3328,7 +3341,7 @@ export function startIpcServer(opts: IpcServerOptions): IpcServer {
           const cuOn = settings ? computerUseEnabledFrom(settings) : true;
           const legacy = computerUseLegacyComputerFrom(settings);
           const enabled = key === "computer" ? cuOn && legacy
-            : key === "computer_v2" ? cuOn && !legacy
+            : key === "computer_v2" ? cuOn && !legacy && (opts.computerUse?.helperPresent?.() ?? true)
             : key === "lsp" ? (settings ? lspEnabledFrom(settings) : true)
             : true;
           return { key, enabled, tools };
@@ -3697,7 +3710,7 @@ export function startIpcServer(opts: IpcServerOptions): IpcServer {
                 saveAnswerEverywhere(mossHome, option.rule);
               } else {
                 const cwd = opts.store.meta(p.sessionId).cwd;
-                if (!cwd) throw new SavedAnswerRefused("the session has no project directory to save an \"in this project\" answer in");
+                if (!cwd) throw new SavedAnswerRefused("the session has no working folder to save an \"in this folder\" answer in");
                 const root = localScopeKeyFor(cwd); // review I5: the local tier's one key
                 // R.3 re-review B-2: the SAME trust the card offered this option under (`bridgeProjectTrustedFor`
                 // = `projectScopeTrusted`: a linked worktree of a trusted repo is trusted).
@@ -4780,6 +4793,7 @@ export function startIpcServer(opts: IpcServerOptions): IpcServer {
           // "pluginsCount" (installed plugins, mirroring skills.list/mcp.list which report
           // everything discovered, not just currently-active entries).
           pluginsCount: opts.plugins?.list().length ?? 0,
+          unhandledErrors: unhandledErrorCount(),
         };
       }
       case METHODS.engineActivity: {
@@ -5059,7 +5073,7 @@ export function startIpcServer(opts: IpcServerOptions): IpcServer {
           // and cannot report anything the caller was not already being told. Nothing about the result
           // changes; a remote caller (this method is already on the allowlist) triggers the same probe it
           // triggers for its own rows and learns nothing new.
-          const rows = await credentialRows(opts.secrets, opts.mossHome);
+          const rows = await credentialRows(opts.secrets, opts.mossHome, undefined, opts.keyOrigins);
           await refreshInternalProvidersAfterCredentialChange();
           return { providers: rows };
         } catch (err) {

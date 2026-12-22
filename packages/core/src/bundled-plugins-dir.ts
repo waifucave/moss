@@ -20,6 +20,7 @@
 //     through a path. Until it is loaded, `bundledManifest()` is the empty one: nothing is bundled.
 import { createHash } from "node:crypto";
 import { closeSync, constants, fstatSync, lstatSync, openSync, readFileSync, readSync, readdirSync, realpathSync } from "node:fs";
+import { lstat as lstatAsync, open as openAsync, readdir as readdirAsync } from "node:fs/promises";
 import { basename, dirname, join, resolve } from "node:path";
 
 /** One file of the bundled tree, as measured at build time. */
@@ -130,7 +131,7 @@ export function bundledManifest(): BundledManifest {
 }
 
 /** A bundled file's verified bytes, or why it was refused. */
-export type BundledRead = { ok: true; bytes: Uint8Array } | { ok: false; refusal: string };
+export type BundledRead = { ok: true; bytes: Uint8Array; executable: boolean } | { ok: false; refusal: string };
 
 /**
  * Reads `rel` under the bundled folder `root` ONCE and returns its bytes only when they are the manifest's: the path
@@ -168,11 +169,52 @@ export function readBundledFile(root: string, rel: string, manifest: BundledMani
       at += n;
     }
     if (createHash("sha256").update(bytes).digest("hex") !== entry.sha256) return { ok: false, refusal: `${rel}: its contents aren't the manifest's (SHA-256 differs)` };
-    return { ok: true, bytes };
+    // The owner-execute bit of the file as opened. It is not part of the manifest or the hash (the bytes are what is
+    // verified, and a zip or a Windows build may not keep modes): staging only carries it to the copy.
+    return { ok: true, bytes, executable: (st.mode & 0o100) !== 0 };
   } catch (err) {
     return { ok: false, refusal: `${rel}: can't be read (${(err as NodeJS.ErrnoException).code ?? (err as Error).message})` };
   } finally {
     closeSync(fd);
+  }
+}
+
+/** `readBundledFile` with node:fs/promises: the same checks in the same order and the same refusal texts, without
+ *  holding the event loop for each file's I/O. */
+export async function readBundledFileAsync(root: string, rel: string, manifest: BundledManifest = bundledManifest()): Promise<BundledRead> {
+  if (!validBundledPath(rel)) return { ok: false, refusal: `${rel}: not a plain relative path` };
+  const entry = Object.hasOwn(manifest.files, rel) ? manifest.files[rel] : undefined;
+  if (entry === undefined) return { ok: false, refusal: `${rel}: not in the bundled-plugins manifest this core was built with` };
+  const path = join(root, rel);
+  try {
+    const st = await lstatAsync(path);
+    if (!st.isFile()) return { ok: false, refusal: `${rel}: not a regular file` };
+  } catch (err) {
+    return { ok: false, refusal: `${rel}: can't be opened (${(err as NodeJS.ErrnoException).code ?? (err as Error).message})` };
+  }
+  let handle: Awaited<ReturnType<typeof openAsync>>;
+  try {
+    handle = await openAsync(path, constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0) | (constants.O_NONBLOCK ?? 0));
+  } catch (err) {
+    return { ok: false, refusal: `${rel}: can't be opened (${(err as NodeJS.ErrnoException).code ?? (err as Error).message})` };
+  }
+  try {
+    const st = await handle.stat();
+    if (!st.isFile()) return { ok: false, refusal: `${rel}: not a regular file` };
+    if (st.size !== entry.size) return { ok: false, refusal: `${rel}: ${st.size} bytes, not the manifest's ${entry.size}` };
+    const bytes = new Uint8Array(entry.size);
+    let at = 0;
+    while (at < bytes.length) {
+      const { bytesRead } = await handle.read(bytes, at, bytes.length - at, at);
+      if (bytesRead === 0) return { ok: false, refusal: `${rel}: shorter than the manifest's ${entry.size} bytes` };
+      at += bytesRead;
+    }
+    if (createHash("sha256").update(bytes).digest("hex") !== entry.sha256) return { ok: false, refusal: `${rel}: its contents aren't the manifest's (SHA-256 differs)` };
+    return { ok: true, bytes, executable: (st.mode & 0o100) !== 0 };
+  } catch (err) {
+    return { ok: false, refusal: `${rel}: can't be read (${(err as NodeJS.ErrnoException).code ?? (err as Error).message})` };
+  } finally {
+    await handle.close().catch(() => undefined);
   }
 }
 
@@ -182,36 +224,58 @@ export function bundledPluginIds(manifest: BundledManifest = bundledManifest()):
 }
 
 /** A whole bundled plugin's verified files (paths relative to the plugins folder), or why it isn't bundled. */
-export type BundledPluginRead = { ok: true; files: Map<string, Uint8Array> } | { ok: false; refusal: string };
+export type BundledPluginRead = { ok: true; files: Map<string, Uint8Array>; executable: ReadonlySet<string> } | { ok: false; refusal: string };
 
 /**
  * Every file of the top-level plugin `id`, each through `readBundledFile`. The plugin counts as bundled only when the
  * manifest names it, every file it names verifies, and the folder holds nothing the manifest doesn't name (an extra
- * file or a symlink is refused, not skipped). The registry loads the plugin from these bytes.
+ * file or a symlink is refused, not skipped). The registry loads the plugin from these bytes. `skip` leaves out the files
+ * (paths relative to the plugins folder) of the folders that are used in place (registry/placed.ts): neither listed nor read.
  */
-export function readBundledPlugin(root: string, id: string, manifest: BundledManifest = bundledManifest()): BundledPluginRead {
+export function readBundledPlugin(root: string, id: string, manifest: BundledManifest = bundledManifest(), skip?: (rel: string) => boolean): BundledPluginRead {
   if (!validBundledPath(id) || id.includes("/")) return { ok: false, refusal: `${id}: not a top-level plugin name` };
-  const names = Object.keys(manifest.files).filter((rel) => rel.startsWith(`${id}/`)).sort();
+  const names = Object.keys(manifest.files).filter((rel) => rel.startsWith(`${id}/`) && skip?.(rel) !== true).sort();
   if (names.length === 0) return { ok: false, refusal: `${id}: not in the bundled-plugins manifest this core was built with` };
-  const extra = extraFiles(root, id, manifest);
+  const extra = extraFiles(root, id, manifest, skip);
   if (extra.length > 0) return { ok: false, refusal: `${id}: its folder holds what the manifest doesn't name: ${extra.slice(0, 5).join(", ")}${extra.length > 5 ? ", …" : ""}` };
   const files = new Map<string, Uint8Array>();
+  const executable = new Set<string>();
   for (const rel of names) {
     const r = readBundledFile(root, rel, manifest);
     if (!r.ok) return { ok: false, refusal: r.refusal };
     files.set(rel, r.bytes);
+    if (r.executable) executable.add(rel);
   }
-  return { ok: true, files };
+  return { ok: true, files, executable };
+}
+
+/** `readBundledPlugin` with node:fs/promises: the same checks, the same refusal texts, the same files. */
+export async function readBundledPluginAsync(root: string, id: string, manifest: BundledManifest = bundledManifest(), skip?: (rel: string) => boolean): Promise<BundledPluginRead> {
+  if (!validBundledPath(id) || id.includes("/")) return { ok: false, refusal: `${id}: not a top-level plugin name` };
+  const names = Object.keys(manifest.files).filter((rel) => rel.startsWith(`${id}/`) && skip?.(rel) !== true).sort();
+  if (names.length === 0) return { ok: false, refusal: `${id}: not in the bundled-plugins manifest this core was built with` };
+  const extra = await extraFilesAsync(root, id, manifest, skip);
+  if (extra.length > 0) return { ok: false, refusal: `${id}: its folder holds what the manifest doesn't name: ${extra.slice(0, 5).join(", ")}${extra.length > 5 ? ", …" : ""}` };
+  const files = new Map<string, Uint8Array>();
+  const executable = new Set<string>();
+  for (const rel of names) {
+    const r = await readBundledFileAsync(root, rel, manifest);
+    if (!r.ok) return { ok: false, refusal: r.refusal };
+    files.set(rel, r.bytes);
+    if (r.executable) executable.add(rel);
+  }
+  return { ok: true, files, executable };
 }
 
 /** What's under `root/id` that the manifest doesn't name (files and symlinks; a folder only through its contents). */
-function extraFiles(root: string, id: string, manifest: BundledManifest): string[] {
+function extraFiles(root: string, id: string, manifest: BundledManifest, skip?: (rel: string) => boolean): string[] {
   const out: string[] = [];
   const walk = (rel: string): void => {
     let names: string[];
     try { names = readdirSync(join(root, rel)); } catch { return; }
     for (const name of names.sort()) {
       const r = `${rel}/${name}`;
+      if (skip?.(`${r}/`) === true) continue;
       let st: ReturnType<typeof lstatSync>;
       try { st = lstatSync(join(root, r)); } catch { continue; }
       if (st.isDirectory()) walk(r);
@@ -219,6 +283,25 @@ function extraFiles(root: string, id: string, manifest: BundledManifest): string
     }
   };
   walk(id);
+  return out;
+}
+
+/** `extraFiles` with node:fs/promises. */
+async function extraFilesAsync(root: string, id: string, manifest: BundledManifest, skip?: (rel: string) => boolean): Promise<string[]> {
+  const out: string[] = [];
+  const walk = async (rel: string): Promise<void> => {
+    let names: string[];
+    try { names = await readdirAsync(join(root, rel)); } catch { return; }
+    for (const name of names.sort()) {
+      const r = `${rel}/${name}`;
+      if (skip?.(`${r}/`) === true) continue;
+      let st: Awaited<ReturnType<typeof lstatAsync>>;
+      try { st = await lstatAsync(join(root, r)); } catch { continue; }
+      if (st.isDirectory()) await walk(r);
+      else if (!st.isFile() || !Object.hasOwn(manifest.files, r)) out.push(r);
+    }
+  };
+  await walk(id);
   return out;
 }
 

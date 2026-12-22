@@ -1,0 +1,181 @@
+diff --git a/apps/gridcraft-web/index.html b/apps/gridcraft-web/index.html
+index 321aa30..21fac18 100644
+--- a/apps/gridcraft-web/index.html
++++ b/apps/gridcraft-web/index.html
+@@ -3,8 +3,7 @@
+ <head>
+   <meta charset="utf-8">
+   <meta name="viewport" content="width=device-width, initial-scale=1">
+-  <title>GridCraft</title>
+-  <link data-trunk rel="icon" href="../../assets/app-icon/gridcraft.ico" />
++  <title>Sheets</title>
+   <link data-trunk rel="rust" data-bin="gridcraft-web" data-wasm-opt="z" data-weak-refs />
+   <style>
+     html, body { margin: 0; padding: 0; width: 100%; height: 100%; overflow: hidden; background: #f3f3f3; }
+@@ -15,6 +14,6 @@
+ </head>
+ <body>
+   <canvas id="gridcraft_canvas"></canvas>
+-  <div id="gridcraft_loading">Loading GridCraft&hellip;</div>
++  <div id="gridcraft_loading">Loading&hellip;</div>
+ </body>
+ </html>
+diff --git a/crates/ui-egui/src/app/prefs.rs b/crates/ui-egui/src/app/prefs.rs
+index 47dfe1b..6c5afdf 100644
+--- a/crates/ui-egui/src/app/prefs.rs
++++ b/crates/ui-egui/src/app/prefs.rs
+@@ -42,7 +42,7 @@ impl SheetApp {
+         // Never from the nightly channel: a check would download into, and record in, the stable
+         // app's folders, and an install would replace a Launcher-managed copy.
+         if !crate::channel::stable_services_allowed() {
+-            self.message = Some((crate::channel::name().into(), "GridCraft Nightly is updated by ArtCraft Launcher.".into()));
++            self.message = Some((crate::channel::name().into(), "GridCraft Nightly is updated by its launcher.".into()));
+             return;
+         }
+         #[cfg(not(target_arch = "wasm32"))]
+diff --git a/crates/ui-egui/src/dialogs/about.rs b/crates/ui-egui/src/dialogs/about.rs
+index c48c624..a5de551 100644
+--- a/crates/ui-egui/src/dialogs/about.rs
++++ b/crates/ui-egui/src/dialogs/about.rs
+@@ -21,9 +21,7 @@ pub(super) fn about(ui: &mut egui::Ui, d: &mut Dialog) {
+                 ui.label(egui::RichText::new(format!("Built from {commit}")).small());
+             }
+             ui.add_space(4.0);
+-            ui.label("A clean-room, open-source, Rust-native spreadsheet. Part of ArtCraft.");
+-            ui.hyperlink_to("getartcraft.com/apps/gridcraft", "https://getartcraft.com/apps/gridcraft");
+-            ui.hyperlink_to("Join the ArtCraft Discord", "https://discord.gg/artcraft");
++            ui.label("A clean-room, open-source, Rust-native spreadsheet.");
+         }
+     }
+ }
+diff --git a/crates/ui-egui/src/framework.rs b/crates/ui-egui/src/framework.rs
+index 0b61910..82fcd3b 100644
+--- a/crates/ui-egui/src/framework.rs
++++ b/crates/ui-egui/src/framework.rs
+@@ -67,7 +67,6 @@ pub fn install_headless(ctx: &egui::Context) {
+ pub(crate) fn host() -> Arc<Host> {
+     Arc::new(
+         Host::builder(AppInfo { id: "gridcraft", name: "GridCraft", version: env!("CARGO_PKG_VERSION") })
+-            .icon_png(include_bytes!("../../../assets/app-icon/hicolor/128x128/apps/ai.storyteller.gridcraft.png"))
+             .build(),
+     )
+ }
+diff --git a/crates/ui-egui/src/i18n/el.rs b/crates/ui-egui/src/i18n/el.rs
+index 6f5e09d..4356bfb 100644
+--- a/crates/ui-egui/src/i18n/el.rs
++++ b/crates/ui-egui/src/i18n/el.rs
+@@ -812,7 +812,6 @@ pub(super) fn translate(text: &str) -> Option<&'static str> {
+         "Contributors" => "Συντελεστές",
+         "Models" => "Μοντέλα",
+         "Version {version}" => "Έκδοση {version}",
+-        "Join the ArtCraft Discord" => "Συμμετοχή στον διακομιστή Discord του ArtCraft",
+         "This workbook has no scripts or macros." => "Αυτό το βιβλίο εργασίας δεν έχει δέσμες ενεργειών ή μακροεντολές.",
+         "(unnamed)" => "(χωρίς όνομα)",
+         "— VBA project (preserved, not run)" => "— Έργο VBA (διατηρείται, δεν εκτελείται)",
+diff --git a/crates/ui-egui/src/i18n/it.rs b/crates/ui-egui/src/i18n/it.rs
+index 41127f0..e228738 100644
+--- a/crates/ui-egui/src/i18n/it.rs
++++ b/crates/ui-egui/src/i18n/it.rs
+@@ -699,7 +699,6 @@ pub(super) fn translate(text: &str) -> Option<&'static str> {
+         "Contributors" => "Collaboratori",
+         "Models" => "Modelli",
+         "Version {version}" => "Versione {version}",
+-        "Join the ArtCraft Discord" => "Unisciti al Discord di ArtCraft",
+         "This workbook has no scripts or macros." => "Questa cartella di lavoro non contiene script o macro.",
+         "(unnamed)" => "(senza nome)",
+         "— VBA project (preserved, not run)" => "— Progetto VBA (conservato, non eseguito)",
+diff --git a/crates/ui-egui/src/i18n/ja.rs b/crates/ui-egui/src/i18n/ja.rs
+index 64c7570..f77e5f9 100644
+--- a/crates/ui-egui/src/i18n/ja.rs
++++ b/crates/ui-egui/src/i18n/ja.rs
+@@ -719,7 +719,6 @@ pub(super) const DIALOGS: &[(&str, &str)] = &[
+     ("Contributors", "貢献者"),
+     ("Models", "モデル"),
+     ("Version {version}", "バージョン {version}"),
+-    ("Join the ArtCraft Discord", "ArtCraft Discord に参加"),
+     ("This workbook has no scripts or macros.", "このブックにはスクリプトもマクロもありません。"),
+     ("(unnamed)", "(名前なし)"),
+     ("— VBA project (preserved, not run)", "— VBA プロジェクト (保持されますが、実行されません)"),
+diff --git a/crates/ui-egui/src/i18n/pl.rs b/crates/ui-egui/src/i18n/pl.rs
+index 982e976..67458ad 100644
+--- a/crates/ui-egui/src/i18n/pl.rs
++++ b/crates/ui-egui/src/i18n/pl.rs
+@@ -687,7 +687,6 @@ pub(super) fn translate(text: &str) -> Option<&'static str> {
+         "Contributors" => "Współtwórcy",
+         "Models" => "Modele",
+         "Version {version}" => "Wersja {version}",
+-        "Join the ArtCraft Discord" => "Dołącz do Discorda ArtCraft",
+         "This workbook has no scripts or macros." => "Ten skoroszyt nie zawiera skryptów ani makr.",
+         "(unnamed)" => "(bez nazwy)",
+         "— VBA project (preserved, not run)" => "- projekt VBA (zachowany, nieuruchamiany)",
+diff --git a/crates/ui-egui/src/i18n/pt.rs b/crates/ui-egui/src/i18n/pt.rs
+index ff54207..1a03209 100644
+--- a/crates/ui-egui/src/i18n/pt.rs
++++ b/crates/ui-egui/src/i18n/pt.rs
+@@ -726,7 +726,6 @@ pub(super) fn translate(text: &str) -> Option<&'static str> {
+         "Contributors" => "Colaboradores",
+         "Models" => "Modelos",
+         "Version {version}" => "Versão {version}",
+-        "Join the ArtCraft Discord" => "Participe do Discord da ArtCraft",
+         "This workbook has no scripts or macros." => "Esta pasta de trabalho não tem scripts nem macros.",
+         "(unnamed)" => "(sem nome)",
+         "— VBA project (preserved, not run)" => "— Projeto VBA (preservado, não executado)",
+diff --git a/crates/ui-egui/src/i18n/ro.rs b/crates/ui-egui/src/i18n/ro.rs
+index 70e2fd0..da073c2 100644
+--- a/crates/ui-egui/src/i18n/ro.rs
++++ b/crates/ui-egui/src/i18n/ro.rs
+@@ -693,7 +693,6 @@ pub(super) fn translate(text: &str) -> Option<&'static str> {
+         "Contributors" => "Contribuitori",
+         "Models" => "Modele",
+         "Version {version}" => "Versiunea {version}",
+-        "Join the ArtCraft Discord" => "Intrați pe Discord-ul ArtCraft",
+         "This workbook has no scripts or macros." => "Acest registru nu are scripturi sau macrocomenzi.",
+         "(unnamed)" => "(fără nume)",
+         "— VBA project (preserved, not run)" => "— proiect VBA (păstrat, nu se rulează)",
+diff --git a/crates/ui-egui/src/i18n/ru.rs b/crates/ui-egui/src/i18n/ru.rs
+index 0862e9a..e563e0e 100644
+--- a/crates/ui-egui/src/i18n/ru.rs
++++ b/crates/ui-egui/src/i18n/ru.rs
+@@ -476,8 +476,8 @@ pub(super) fn translate(text: &str) -> Option<&'static str> {
+         "+ Add Level" => "+ Добавить уровень",
+         "100% Stacked Bar" => "Нормированная линейчатая",
+         "100% Stacked Column" => "Нормированная гистограмма",
+-        "A clean-room, open-source, Rust-native spreadsheet. Part of ArtCraft." => {
+-            "Электронные таблицы с открытым исходным кодом, написанные с нуля на Rust. Часть ArtCraft."
++        "A clean-room, open-source, Rust-native spreadsheet." => {
++            "Электронные таблицы с открытым исходным кодом, написанные с нуля на Rust."
+         }
+         "About" => "О программе",
+         "Accessibility" => "Доступность",
+@@ -706,7 +706,6 @@ pub(super) fn translate(text: &str) -> Option<&'static str> {
+         "Insert…" => "Вставить…",
+         "Interpolation" => "Интерполяция",
+         "Interval:" => "Интервал:",
+-        "Join the ArtCraft Discord" => "Присоединиться к Discord ArtCraft",
+         "Justify" => "По ширине",
+         "Keep" => "Оставить",
+         "Keep Solver Solution" => "Оставить найденное решение",
+diff --git a/crates/ui-egui/src/i18n/uk.rs b/crates/ui-egui/src/i18n/uk.rs
+index 2fb9e85..8149440 100644
+--- a/crates/ui-egui/src/i18n/uk.rs
++++ b/crates/ui-egui/src/i18n/uk.rs
+@@ -690,7 +690,6 @@ pub(super) fn translate(text: &str) -> Option<&'static str> {
+         "Contributors" => "Contributors",
+         "Models" => "Models",
+         "Version {version}" => "Version {version}",
+-        "Join the ArtCraft Discord" => "Join the ArtCraft Discord",
+         "This workbook has no scripts or macros." => "This workbook has no scripts or macros.",
+         "(unnamed)" => "(unnamed)",
+         "— VBA project (preserved, not run)" => "— VBA project (preserved, not run)",
+diff --git a/crates/ui-egui/src/i18n/vi.rs b/crates/ui-egui/src/i18n/vi.rs
+index a870ca9..71b158e 100644
+--- a/crates/ui-egui/src/i18n/vi.rs
++++ b/crates/ui-egui/src/i18n/vi.rs
+@@ -700,7 +700,6 @@ pub(super) fn translate(text: &str) -> Option<&'static str> {
+         "Contributors" => "Người đóng góp",
+         "Models" => "Mô hình",
+         "Version {version}" => "Phiên bản {version}",
+-        "Join the ArtCraft Discord" => "Tham gia Discord của ArtCraft",
+         "This workbook has no scripts or macros." => "Sổ làm việc này không có tập lệnh hay macro nào.",
+         "(unnamed)" => "(chưa đặt tên)",
+         "— VBA project (preserved, not run)" => "— Dự án VBA (được bảo toàn, không chạy)",

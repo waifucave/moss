@@ -35,6 +35,21 @@ Run from this folder with the repository's Bun (`../../scripts/pinned-bun`):
 * `public/pictures/`: pictures of the apps with sample data, light and dark ([SOURCES.md](public/pictures/SOURCES.md)).
 * The faces are the app's own: `packages/plugin-sdk/src/ui/faces/living-bots.js`, bundled in.
 
+## Pairing links (a phone's own Camera)
+
+The environment's pairing QR is `https://moss.waifucave.com/pair/moss#<code>` (`/pair/code#<code>` for MOSS Code). The code is in
+the fragment, which no server sees. This site holds what makes the phone open it in the right app, and what it shows when the
+app isn't there ([`src/pairing.ts`](src/pairing.ts); the built files are in `dist/`):
+
+* `/.well-known/apple-app-site-association` (iPhone) and `/.well-known/assetlinks.json` (Android), made from `site.json`'s
+  `phones` (the Apple team id and the Android signing certificate's SHA-256). `_headers` serves both as `application/json`.
+* `/pair/moss/` and `/pair/code/`: a page with no script, for a phone that opened the link without the app.
+* A value that isn't known is left out, never written: with no Apple team id (a `REPLACE_WITH_` placeholder) the Apple file names no
+  app, and with no Android fingerprint (`phones.androidSha256` is empty until a release key exists) `assetlinks.json` is `[]`. The
+  phone's Camera then opens the `/pair/` page. `bun run check` fails if a `REPLACE_WITH_` string is in either file.
+* After a deploy: `curl -sI https://moss.waifucave.com/.well-known/apple-app-site-association` must answer 200 with
+  `content-type: application/json` (the same for `assetlinks.json`): Cloudflare serves a file with no extension as it is told.
+
 ## Sentences that wait on other work
 
 A docs sentence that describes work not merged yet ends with a mark in its Markdown, `<!-- pending: <what> -->`, where

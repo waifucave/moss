@@ -1,3 +1,4 @@
+import { END_LABEL, endOfItem } from "./agent-end";
 import type { AgentLive } from "./context";
 import { clip, firstLine } from "./format";
 import type { ConversationItem } from "./types";
@@ -19,7 +20,7 @@ export function liveAgents(items: readonly ConversationItem[], status: Readonly<
       const line = firstLine(it.text);
       if (line) lines.set(it.from.id, clip(line, 140));
     } else if (it.kind === "task-notification" && it.task.kind === "agent") {
-      finished.set(it.task.agentId, { ...(it.task.backend ? { backend: it.task.backend } : {}), status: it.status });
+      finished.set(it.task.agentId, { ...(it.task.backend ? { backend: it.task.backend } : {}), status: END_LABEL[endOfItem(it)] });
     }
   }
   const ids = new Set<string>([...Object.keys(status ?? {}), ...lines.keys(), ...finished.keys()]);

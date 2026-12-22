@@ -1,0 +1,39 @@
+// The cards Settings' own changes raise (a device added or removed, the main computer, a level, a plugin removed, a sign-out), placed
+// over the page's body: a person confirms what they started where they started it, and Settings stays open while the card waits.
+// What the card says is the core's: this page places its sealed frames (the title, the words, the buttons) and reads none of it.
+// It places only a card the person's own change raised (`origin: user`, a `change` with a subject); an agent's or a bot's request is
+// the window's or the island's, never this page's.
+import type { CardMeta } from "@waifucave/moss-plugin-sdk";
+import { Card as CardRoot, CardApprove, CardDeny, CardField, useApprovals } from "@waifucave/moss-plugin-sdk/ui";
+import { S } from "./strings";
+
+/** The sealed card and its frames (the SDK's). */
+const Card = Object.assign(CardRoot, { Field: CardField, Approve: CardApprove, Deny: CardDeny });
+
+/** Whether this page places the card: the person's own change, with its subject. */
+export function isOwnChange(c: Pick<CardMeta, "kind" | "origin" | "subject">): boolean {
+  return c.kind === "change" && c.origin === "user" && c.subject !== undefined;
+}
+
+export function SettingsCards() {
+  const { cards } = useApprovals();
+  const mine = cards.filter(isOwnChange);
+  if (mine.length === 0) return null;
+  return (
+    <section className="cl-settings__cards" aria-label={S.cardsLabel} data-settings-cards>
+      {mine.map((c) => (
+        <Card key={c.id} id={c.id}>
+          <div className="cl-settings__card" data-subject={c.subject}>
+            <Card.Field name="title" lines={2} />
+            <Card.Field name="what" />
+            {/* A device's add card draws its rows with its words (one frame); every other card's rows are its own field. */}
+            {c.subject === "device-add" ? null : <Card.Field name="detail" lines={8} />}
+            <div className="cl-settings__card-buttons">
+              {c.options.map((o) => (o.kind === "approve" ? <Card.Approve key={o.id} option={o.id} /> : <Card.Deny key={o.id} option={o.id} />))}
+            </div>
+          </div>
+        </Card>
+      ))}
+    </section>
+  );
+}

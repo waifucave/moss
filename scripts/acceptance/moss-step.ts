@@ -13,7 +13,7 @@
 // a bot's instructions edited in Settings, making bots (the person's and a bot's MakeBot), and archive and bring back.
 // Kept apart from run.ts: run.ts gives it the run's helpers (`MossUnitCtx`) and records its rows.
 import { createPrivateKey, createPublicKey, generateKeyPairSync, randomBytes, randomUUID, sign } from "node:crypto";
-import { cpSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { cpSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { basename, join } from "node:path";
 import type { ChildProcess } from "node:child_process";
 import { instructionsEditRule, LEVELS, programCardAnswerSigningInput } from "../../packages/protocol/src/index";
@@ -32,19 +32,19 @@ export const MOSS_TOOLS_STEP = "MOSS's Plugins page: a plugin's tool set off the
 export const MOSS_INSTRUCTIONS_STEP = "MOSS's Settings: MOSS's instructions shown as they are now, edited in place and saved by the person with no card (instructionsEditRule: the person's own edit is free); her next turn is given them";
 export const MOSS_MAKE_STEP = "MOSS: a bot made from the list's + (the person's bot.create, on a model chosen there from the ones the person has set up) opens on its own conversation and answers; that bot's MakeBot raises the person's OK card in MOSS naming the maker, and once pressed the new bot is listed, made by it";
 export const MOSS_EDITOR_STEP = "MOSS's Settings, a bot's own page (the bot editor, MOSS Code's old rows 14 and 15): its name, model and instructions edited there are kept: the engine's record has them, the list shows the new name, and the page opened again shows all three";
-export const MOSS_QUESTION_STEP = "MOSS: a bot's question (AskUserQuestion) is an open card that waits for no turn: it is drawn in her conversation with its header, text and options, the call returned at once with the fixed words and her turn ended, and the bot's \"Needs you\" shows in the list and the header; it is still shown when the window's page is opened again; a press on an option and Send answer answers it (session.answer, the person's own press) and reaches her as the person's own message (\"Answered: Use opus\" in the plain style) that starts a turn, and \"Needs you\" goes; a second question skipped with Skip reads skipped, reaches her as the person's message, and nothing is open; a Write asked for next in the same conversation raises its card, is approved by a press and writes its file. NOT in this row: quitting and starting the engine with a card open and answering after (this unit has no engine-restart step); that is covered by host tests (restart, crash, answer recorded but not yet sent)";
+export const MOSS_QUESTION_STEP = "MOSS: a bot's question (AskUserQuestion) is an open card that waits for no turn: it is drawn in her conversation with its header, text and options, the call returned at once with the fixed words and her turn ended, and the bot's \"Needs you\" shows in the list while her face asks above her name; it is still shown when the window's page is opened again; a press on an option and Send answer answers it (session.answer, the person's own press) and reaches her as the person's own message (\"Answered: Use opus\" in the plain style) that starts a turn, and \"Needs you\" goes; a second question skipped with Skip reads skipped, reaches her as the person's message, and nothing is open; a Write asked for next in the same conversation raises its card, is approved by a press and writes its file. NOT in this row: quitting and starting the engine with a card open and answering after (this unit has no engine-restart step); that is covered by host tests (restart, crash, answer recorded but not yet sent)";
 export const MOSS_TRY_AGAIN_STEP = "MOSS: a turn that fails in MOSS's conversation shows Try again; one press sends the same words once more (session.resend), the next turn completes, and the button goes";
 export const MOSS_ARCHIVE_STEP = "MOSS's Settings: a bot archived leaves the list and is listed under Archived bots; brought back, it is in the list again with its conversation whole";
 export const MOSS_LONG_STEP = "MOSS: a long conversation the home already holds (a bot whose one conversation has 20,000 events, as the upgrade's copy brings the owner's): it opens on its latest page, scrolling up with the wheel reads the pages before it from the engine with the message under the eye kept in place, and the oldest message is reached by scrolling; its first paint and its page loads are timed";
-export const MOSS_ROUTINE_RUN_STEP = "MOSS's side panel: Run now on MOSS's routine starts it at once (routine.runNow, the person's press), its run is in routine.runs, and its result is drawn in her conversation";
+export const MOSS_ROUTINE_RUN_STEP = "MOSS's side panel: Run now on MOSS's routine starts it at once (routine.runNow, the person's press), its run is in routine.runs, its report reaches her conversation as a notification only she sees (no raw result drawn), and her own written reply to it is drawn; a second routine whose report finds nothing new ends its turn saying nothing: no message drawn, no raw result, and her row's unread state unchanged";
 export const MOSS_ROUTINE_PAUSE_STEP = "MOSS's side panel: Pause on MOSS's routine pauses it (routine.edit: its file says paused, the engine lists it paused, Run now is off); Resume runs it again on its schedule (the file's paused taken out)";
-export const MOSS_ROUTINE_EDIT_STEP = "MOSS's side panel: Edit on MOSS's routine shows what it does as its file has it now (routine.get) and saves a new name, schedule and instructions to its file (routine.edit); a routine above the computer's level waits for its OK card, pressed in MOSS, and an edit to it raises the card again, pressed in MOSS";
+export const MOSS_ROUTINE_EDIT_STEP = "MOSS's side panel: Edit on MOSS's routine shows what it does as its file has it now (routine.get) and saves a new name, schedule, instructions and model to its file (routine.edit); a routine above the computer's level waits for its OK card, pressed in MOSS, and an edit to it raises the card again, pressed in MOSS";
 export const MOSS_MEMORY_STEP = "MOSS's Settings, a bot's own page: its memory folder's files listed as the engine serves them (memory.list), and a file opened shows its text as text (memory.read), read only";
-export const MOSS_ROUTINE_FAIL_STEP = "MOSS's side panel: a routine whose run fails (Run now on MOSS's routine, its model's call refused) shows in her conversation that it failed and why, marked as a failure";
+export const MOSS_ROUTINE_FAIL_STEP = "MOSS's side panel: a routine whose run fails (Run now on MOSS's routine, its model's call refused) tells her it failed and why as a notification she writes up in her conversation, with no raw result drawn";
 export const MOSS_DROP_STEP = "MOSS's composer: a file dropped on it is named in the composer, Send carries it to the bot, and the bot's turn names its folder-tree path";
 export const MOSS_TICKS_STEP = "MOSS's plugin OK card with three boxes: the person unticks one in MOSS's window and presses Approve; the engine runs the plugin and the two ticked boxes and keeps the third off";
 export const MOSS_STATUS_STEP = "MOSS: while MOSS's turn runs her conversation shows ONE plain status line (no tool name, no argument, not a control) and her list row says the same short phrase; when the turn ends the line is gone, and no tool row or \"Used …\" line was ever drawn";
-export const MOSS_GLASS_STEP = "MOSS's glass: where the window has a material, a vivid colour painted under the page shows through the list column and not the conversation, in light and dark; with nothing painted the list is see-through and the conversation opaque; a message scrolled half under the conversation's bar passes beneath it, frosted; the first message and the newest keep clear of the bar; where the window has none, the list is its solid colour";
+export const MOSS_GLASS_STEP = "MOSS's glass: where the window has a material, a vivid colour painted under the page shows through the list column and not the conversation, in light and dark; with nothing painted the list is see-through and the conversation opaque; a message scrolled half under the conversation's bar passes beneath it and can't be read through it (the bar changes by at most 8 of 255 over it, light and dark); the first message and the newest keep clear of the bar; where the window has none, the list is its solid colour";
 export const MOSS_BOTH_KEYS_STEP = "MOSS beside MOSS Code on one computer: with MOSS Code's own answer key registered too, MOSS still answers its card with its own key (program moss), and MOSS Code's connection can't answer a card MOSS draws, even signed with MOSS Code's own key";
 
 /** The unit's rows, in the order it runs them. */
@@ -223,7 +223,7 @@ export async function mossListsArchived(x: MossUnitCtx, at: { port: number; log:
     const w = new MossWindow(x, cdp, at.log);
     await w.main();
     await w.click(".list__bottom .nav-item.account");
-    await w.click(`[data-section="general"]`);
+    await w.click(`[data-section="archived"]`);
     const ids = JSON.stringify(bots.map((b) => b.id));
     const shown = await w.waitFor<number>(`the ${bots.length} archived bots under Archived bots in MOSS's Settings`, `(() => { const want = ${ids}; const have = new Set([...document.querySelectorAll('[data-archived-bot]')].map((e) => e.getAttribute('data-archived-bot'))); return want.every((id) => have.has(id)) ? have.size : null; })()`, 30_000)
       .catch(async (err: unknown) => {
@@ -367,30 +367,48 @@ class MossWindow {
     // A card grows to its own height once its frame draws, and a list that scrolls may move under it: the person waits
     // for it to settle, scrolls the button into view and presses.
     for (let attempt = 0; attempt < 2; attempt++) {
-      let last = -1;
-      await this.x.until("the card's frame at its own height", 10_000, async () => {
-        const h = await this.eval<number>(`document.querySelector('iframe[data-card-frame=${JSON.stringify(cardId)}]')?.getBoundingClientRect().height ?? -1`);
-        const steady = h > 0 && h === last;
-        last = h;
-        return steady ? true : undefined;
-      }, 300).catch(() => undefined);
-      const inFrame = await this.x.until("the card's Approve button", 15_000, () => this.cdp.centerOf(doc.session, sel), 250);
-      await this.eval(`((id, y) => {
-        const f = document.querySelector('iframe[data-card-frame="' + id + '"]');
-        if (!f) return false;
-        let p = f.parentElement;
-        while (p && !(p.scrollHeight > p.clientHeight + 1 && /auto|scroll/.test(getComputedStyle(p).overflowY))) p = p.parentElement;
-        if (!p) return true;
-        const pr = p.getBoundingClientRect(), fr = f.getBoundingClientRect();
-        p.scrollTop += (fr.top + y) - (pr.top + pr.height / 2);
-        return true;
-      })(${JSON.stringify(cardId)}, ${inFrame.y})`);
-      await sleep(400);
-      const btn = await this.x.until("the card's Approve button", 15_000, () => this.cdp.centerOf(doc.session, sel), 250);
+      // The first two height readings can both be the placeholder. A late resize moves the sticky
+      // footer below the strip even though the frame's centre still shows. Recheck after the pointer
+      // enters and the page is ready, before sending any press into the child frame.
+      let lastReading = "button has no visible centre";
+      const btn = await this.x.until("Approve steady and fully visible in MOSS", 20_000, async () => {
+        const at = await this.cdp.centerOf(doc.session, sel);
+        if (!at) return undefined;
+        await this.eval(`((id, y) => {
+          const f = document.querySelector('iframe[data-card-frame="' + id + '"]');
+          if (!f) return;
+          let p = f.parentElement;
+          while (p && !(p.scrollHeight > p.clientHeight && /auto|scroll/.test(getComputedStyle(p).overflowY))) p = p.parentElement;
+          if (!p) return;
+          const pr = p.getBoundingClientRect(), fr = f.getBoundingClientRect();
+          p.scrollTop += fr.top + y - (pr.top + pr.height / 2);
+        })(${JSON.stringify(cardId)}, ${at.y})`);
+        await this.cdp.send("Input.dispatchMouseEvent", { type: "mouseMoved", x: at.x, y: at.y, button: "none", buttons: 0 }, doc.session);
+        const visible = await this.cdp.evaluate(doc.session, `new Promise(resolve => {
+          const button = document.querySelector(${JSON.stringify(sel)});
+          if (!button) return resolve("button missing");
+          const observer = new IntersectionObserver(entries => {
+            // The first cross-process report can precede the parent's
+            // occlusion update. Keep observing inside the same one-second
+            // bound and require the latest report to meet every condition.
+            const entry = entries[entries.length - 1];
+            const r = button.getBoundingClientRect();
+            const ready = document.body.dataset.ready === "yes";
+            const steady = r.left + r.width / 2 === ${at.x} && r.top + r.height / 2 === ${at.y};
+            reading = "ready=" + ready + ", steady=" + steady + ", visible=" + entry.isVisible + ", ratio=" + entry.intersectionRatio;
+            if (!ready || !steady || entry.isVisible !== true || entry.intersectionRatio !== 1) return;
+            observer.disconnect();
+            clearTimeout(timer);
+            resolve(true);
+          }, { trackVisibility: true, delay: 100, threshold: 1 });
+          let reading = "no visibility report";
+          const timer = setTimeout(() => { observer.disconnect(); resolve(reading); }, 1000);
+          observer.observe(button);
+        })`);
+        if (typeof visible === "string") lastReading = visible;
+        return visible === true ? at : undefined;
+      }, 250).catch((err: unknown) => { throw new Error(this.x.why(err) + " (" + lastReading + ")"); });
       const from = this.x.readLog(this.log).length;
-      await this.cdp.send("Input.dispatchMouseEvent", { type: "mouseMoved", x: btn.x, y: btn.y, button: "none", buttons: 0 }, doc.session).catch(() => undefined);
-      await this.x.until("the sealed page's ready-to-answer mark", 15_000, async () => ((await this.cdp.evaluate(doc.session, "document.body.dataset.ready ?? 'none'").catch(() => "gone")) === "yes" ? true : undefined), 100);
-      await sleep(200);
       await this.cdp.click(doc.session, btn.x, btn.y);
       const said = await this.x.until(`MOSS's answer for the card ${cardId}`, 15_000, () => {
         const text = this.x.readLog(this.log).slice(from);
@@ -409,7 +427,14 @@ class MossWindow {
         console.error(`acceptance: sealed press (MOSS): the card said press again (${said}); one more press`);
         continue;
       }
-      if (said === "covered") this.x.fail(`the press on the card's Approve in MOSS was read as covered (never pressed again)${tried.length > 0 ? `; the press before it said ${tried.join(", ")}` : ""}`);
+      if (said === "covered") {
+        // What lay over the button: the main document's topmost element at the button's centre, the app's own press lines and its latest window moves.
+        const top = await this.eval<string>(`(() => { const f = document.querySelector('iframe[data-card-frame=${JSON.stringify(cardId)}]'); if (!f) return 'no frame'; const r = f.getBoundingClientRect(); const e = document.elementFromPoint(r.x + ${btn.x}, r.y + ${btn.y}); return (e ? e.tagName + '.' + String(e.className).slice(0, 60) : 'none') + (e === f ? ' (the frame itself)' : ' (not the frame)') + ' window ' + innerWidth + 'x' + innerHeight + ' frame ' + [r.x, r.y, r.width, r.height].map(Math.round).join(','); })()`).catch(() => "unreadable");
+        const lines = this.x.readLog(this.log).slice(from).split("\n");
+        const press = lines.filter((l) => l.includes(`press on ${cardId}`)).slice(-3).map((l) => l.replace(/^\S+\s+/, "").slice(0, 200)).join(" | ") || "no press line";
+        const wins = this.x.readLog(this.log).split("\n").filter((l) => /surface: .*(bounds|sized|summoned|put away|back)|window: .*(bounds|shown|moved)/.test(l)).slice(-6).map((l) => l.replace(/^\S+\s+/, "").slice(0, 120)).join(" | ") || "none";
+        this.x.fail(`the press on the card's Approve in MOSS was read as covered (never pressed again)${tried.length > 0 ? `; the press before it said ${tried.join(", ")}` : ""} [the topmost element at Approve's centre: ${top}; the app's press lines: ${press}; its latest window lines: ${wins}]`);
+      }
       if (tried.length > 0) this.x.fail(`the card's Approve in MOSS said press again twice (${tried.join(", ")}, then ${said}): ${said}`);
       this.x.fail(`the press on the card's Approve in MOSS: ${said}`);
     }
@@ -448,13 +473,36 @@ async function cardIds(c: MossClient): Promise<Set<string>> {
 }
 
 /** Opens a bot's conversation in MOSS (its row in the list) and waits until it is the one shown. */
+/** A bot's own settings, as the person opens them: its row in the list, then the settings button at the top of its conversation
+ *  (Settings holds no bots; the panel is the bot's). */
+/** A bot's panel or Settings left open by an earlier row is closed first: they cover the window, as a dialog does. */
+async function closeDialogs(s: UnitState): Promise<void> {
+  await s.w.eval<boolean>("(() => { const b = document.querySelector('[data-bot-panel-close]') || document.querySelector('.settings-layer .cl-settings__close'); if (b) b.click(); return true; })()").catch(() => false);
+}
+
+async function openBotPanel(s: UnitState, id: string): Promise<void> {
+  await closeDialogs(s);
+  await s.w.click(`[data-bot-row=${JSON.stringify(id)}]`);
+  await s.w.waitFor("the bot's conversation open", `!!document.querySelector("main.conversation [data-bot-settings]")`, 20_000);
+  await s.w.click("main.conversation [data-bot-settings]");
+  await s.w.waitFor("the bot's own settings panel", `!!document.querySelector(${JSON.stringify(`[data-bot-panel="${id}"] [data-bot-page="${id}"]`)})`, 20_000);
+}
+
+/** One tab of a bot's open panel (`face`, `model`, `instructions`, `memory`, `archive`, …), as the person opens it: a press on the tab. */
+async function botPanelTab(s: UnitState, id: string, tab: string): Promise<void> {
+  await s.w.click(`[data-bot-panel=${JSON.stringify(id)}] [role=tab][data-section=${JSON.stringify(tab)}]`);
+  await s.w.waitFor(`the panel's ${tab} tab`, `!!document.querySelector(${JSON.stringify(`[data-bot-page="${id}"][data-bot-tab="${tab}"]`)})`, 20_000);
+}
+
 async function openBot(s: UnitState, id: string, name: string): Promise<void> {
+  await closeDialogs(s);
   await s.w.click(`[data-bot-row=${JSON.stringify(id)}]`);
   await s.w.waitFor(`${name}'s conversation open in MOSS`, `!!document.querySelector(${JSON.stringify(`main.conversation[aria-label="${name}'s conversation"]`)})`);
 }
 
 /** Types a message in the shown conversation's composer and presses Send, as the person does. */
 async function sendInMoss(s: UnitState, name: string, text: string): Promise<void> {
+  await closeDialogs(s);
   const field = `textarea[aria-label="Message ${name}"]`;
   await s.w.type(field, text);
   await s.w.click("button.send");
@@ -471,7 +519,9 @@ async function botSaid(s: UnitState, text: string, ms = 120_000): Promise<string
  *  approved with a real press where MOSS draws it, until a new reply holding `reply` is drawn. The cards' kinds. */
 async function turnInMoss(s: UnitState, name: string, session: string, text: string, reply: string, ms = 150_000): Promise<{ said: string; cards: string[] }> {
   const before = await cardIds(s.c);
-  const from = await s.w.eval<number>("document.querySelectorAll('.bubble--bot').length");
+  // The dots while a turn finishes also wear bubble--bot. Only messages
+  // carry data-bubble, and a disappearing status line must not move this cursor.
+  const from = await s.w.eval<number>("document.querySelectorAll('.messages [data-bubble=bot]').length");
   await sendInMoss(s, name, text);
   const cards: string[] = [];
   const seen = new Set<string>();
@@ -482,7 +532,7 @@ async function turnInMoss(s: UnitState, name: string, session: string, text: str
       await s.w.pressApprove(k.id);
       cards.push(k.kind);
     }
-    const texts = await s.w.eval<string[]>(`[...document.querySelectorAll('.bubble--bot')].slice(${from}).map((b) => b.textContent)`);
+    const texts = await s.w.eval<string[]>(`[...document.querySelectorAll('.messages [data-bubble=bot]')].slice(${from}).map((b) => b.textContent)`);
     return texts.find((t) => t.includes(reply));
   }, 500);
   return { said, cards };
@@ -497,8 +547,10 @@ async function listRow(s: UnitState): Promise<string> {
   // The unit's home is its own fresh one (`mossRun(true)`), made by this engine: no plugin bot was ever in it, so
   // Alpha is the default bot (`default`); only a home that had the old plugin Alpha gets her by the move (`move`).
   if (a.madeBy.kind !== "default") s.x.fail(`Alpha's record says it was made by ${JSON.stringify(a.madeBy)}, not by default (a home this engine made, with no plugin bot in it)`);
-  // The default bot's record pins her face: the whole tile, the kit's coral, round eyes (the owner's ruling of 2026-11-20).
-  if (JSON.stringify(a.face) !== JSON.stringify({ shape: "tile", color: "coral", eyes: "round" })) s.x.fail(`MOSS's record pins ${JSON.stringify(a.face)}, not the tile, coral, round eyes`);
+  // The default bot's record pins her face: the whole tile, the kit's coral, round eyes (the owner's ruling of 2026-11-20),
+  // and the temper her name gives, stored as her own (every bot's look is kept in its record).
+  const pins = { shape: a.face?.shape, color: a.face?.color, eyes: a.face?.eyes };
+  if (JSON.stringify(pins) !== JSON.stringify({ shape: "tile", color: "coral", eyes: "round" }) || typeof a.face?.temper !== "string") s.x.fail(`MOSS's record pins ${JSON.stringify(a.face)}, not the tile, coral, round eyes with a temper`);
   if (nameOf(a.name) !== "MOSS") s.x.fail(`the default bot is named "${nameOf(a.name)}", not MOSS`);
   const row = await s.w.waitFor<{ name: string; mood: string; face: boolean; traits: string; n: number }>("MOSS's row in MOSS's list", `(() => {
     const r = document.querySelector('[data-bot-row="alpha"]');
@@ -602,8 +654,8 @@ async function cardRow(s: UnitState): Promise<string> {
     const page = await s.c.request<{ events: { type: string; text?: string }[] }>("bot.conversation", { id: "alpha", limit: 200 });
     const done = page.events.filter((e) => e.type === "assistant_message" && (e.text ?? "").startsWith("ACCEPTANCE-DONE")).length;
     if (done <= doneBefore) return undefined;
-    const v = await s.c.request<{ session: { state?: string } }>("session.get", { id: a.mainSession }).catch(() => undefined);
-    return v !== undefined && /^(idle|done|ready)$/i.test(String(v.session.state ?? "idle")) ? true : undefined;
+    const v = await s.c.request<{ session: { status: string } }>("session.get", { id: a.mainSession }).catch(() => undefined);
+    return v !== undefined && ["idle", "ready"].includes(v.session.status) ? true : undefined;
   }, 500);
   return `the ${card.kind} card placed ${placeWords(place)} and drawn in her conversation; the frame's own script answering with no press: MOSS refused it (${refusedLine.replace(/^sealed: answer refused /, "").slice(0, 80)}) and said "${saidBeside.slice(0, 60)}" beside the card; signed as MOSS Code with MOSS's key: refused (${asCode.reason ?? "no reason"}); a real press on Approve accepted (${overlap?.replace(/^overlap: /, "") ?? "no overlap check off macOS"}), MOSS's key the engine's moss key for this device${landed ? "; the Write's turn went on and ended" : ""}`;
 }
@@ -635,9 +687,9 @@ async function awayRowBehind(s: UnitState, a: RecordView, from: number): Promise
   const asked = s.x.fake.requests.length;
   const card = await newCard(s, before, "the second Write's approval card", (k) => k.session === a.mainSession).catch(async (err) => {
     // Say where the message got to: whether the model was asked for it, and what the engine says her session is doing.
-    const v = await s.c.request<{ session: { state?: string } }>("session.get", { id: a.mainSession }).catch(() => undefined);
+    const v = await s.c.request<{ session: { status: string } }>("session.get", { id: a.mainSession }).catch(() => undefined);
     const seen = (s.x.fake.requests.slice(asked) as { lastUserText: string }[]).filter((r) => r.lastUserText.includes("moss away")).length;
-    s.x.fail(`${err instanceof Error ? err.message : String(err)} (her session: ${v?.session.state ?? "unread"}; requests to the model carrying the message: ${seen} of ${s.x.fake.requests.length - asked})`);
+    s.x.fail(`${err instanceof Error ? err.message : String(err)} (her session: ${v?.session.status ?? "unread"}; requests to the model carrying the message: ${seen} of ${s.x.fake.requests.length - asked})`);
   });
   const away = await s.x.until("the card placed off MOSS's window", 20_000, async () => {
     const p = await placementOf(s.c, card.id);
@@ -680,7 +732,20 @@ async function panelRow(s: UnitState): Promise<string> {
   const made = await turnInMoss(s, "MOSS", a.mainSession, callText("Routine", { name: routine, instructions: "ACCEPTANCE-TAG-MOSSROUTINE", schedule: "every 6h" }), "ACCEPTANCE-DONE");
   const listed = await s.x.until("her routine in routine.list", 30_000, async () => (await s.c.request<{ routines: { id: string; name: string }[] }>("routine.list", { bot: "alpha" })).routines.find((r) => r.name === routine), 500);
   s.routine = { id: listed.id, name: routine };
-  const showed = await turnInMoss(s, "MOSS", a.mainSession, callText("Show", {}), "ACCEPTANCE-DONE");
+  // A reply can be painted before its turn settles. Show must be a
+  // separate turn, with its own reply and tool result.
+  await s.x.until("the routine turn to finish before Show", 60_000, async () => {
+    const v = await s.c.request<{ session: { status: string } }>("session.get", { id: a.mainSession });
+    return ["idle", "ready"].includes(v.session.status) ? true : undefined;
+  }, 300);
+  const start = s.x.fake.requests.length;
+  const showed = await turnInMoss(s, "MOSS", a.mainSession, callText("Show", {}), "ACCEPTANCE-DONE").catch(err => {
+    const requests = s.x.fake.requests.slice(start);
+    const offered = requests.some(r => r.tools.some(t => t.endsWith("__Show")));
+    const published = requests.some(r => r.toolResult?.text.includes("acceptance-feed-pong shown"));
+    return s.x.fail(`${s.x.why(err)} (Show offered: ${offered}, publication confirmed: ${published})`);
+  });
+  if (!s.x.fake.requests.slice(start).some(r => r.toolResult?.text.includes("acceptance-feed-pong shown"))) s.x.fail("Show did not confirm the picture was published");
   await s.x.until("her live picture listed", 60_000, async () => ((await s.c.request<{ pictures: { publisher: string }[] }>("picture.list", { kind: "bots", bot: "alpha" })).pictures.some((p) => p.publisher === installed.id) ? true : undefined), 500);
   // The side panel, opened from her conversation's header.
   await s.w.click(`button[aria-label="Open MOSS's screen and routines"]`);
@@ -696,6 +761,7 @@ async function panelRow(s: UnitState): Promise<string> {
   const from = s.x.readLog(s.appLog).length;
   await s.w.click(".panel .screen__view");
   const refused = await s.x.until("MOSS's word that the click reached nothing", 10_000, () => /picture: input refused \(watch only\)[^\n]*/.exec(s.x.readLog(s.appLog).slice(from))?.[0], 200);
+  await s.w.click(".panel [data-panel-tab=routines] [role=tab]", "Routines");
   const row = await s.w.waitFor<{ name: string; when: string; chip: string }>("her routine in the side panel", `(() => {
     const r = [...document.querySelectorAll('.panel [data-routine]')].find((x) => x.querySelector('.routine__name')?.textContent === ${JSON.stringify(routine)});
     return r ? { name: r.querySelector('.routine__name').textContent, when: r.querySelector('.routine__when')?.textContent ?? '', chip: r.querySelector('.chip')?.textContent ?? '' } : null;
@@ -785,8 +851,8 @@ async function instructionsRow(s: UnitState): Promise<string> {
   const rule = instructionsEditRule({ kind: "user" }, { id: a.id, madeBy: a.madeBy as never });
   if (rule !== "free") s.x.fail(`instructionsEditRule says the person's edit is "${rule}"`);
   const nowText = (await s.c.request<{ text: string }>("bot.instructions.get", { id: "alpha" })).text;
-  await s.w.click(".list__bottom .nav-item.account");
-  await s.w.click(`[data-section="bot:alpha"]`);
+  await openBotPanel(s, "alpha");
+  await botPanelTab(s, "alpha", "instructions");
   const field = "[data-instructions-text]";
   const shown = await s.w.waitFor<string>("her instructions shown in Settings", `(() => { const e = document.querySelector(${JSON.stringify(field)}); return e && !e.disabled ? JSON.stringify(e.value) : null; })()`, 30_000);
   if (JSON.parse(shown) !== nowText) s.x.fail(`Settings shows instructions that aren't the file's (${JSON.parse(shown).length} characters shown, ${nowText.length} in the file)`);
@@ -814,6 +880,7 @@ async function makeRow(s: UnitState): Promise<string> {
   // The person's: the list's +, a name, one of the models the person has set up (Alpha's: the run's key is that
   // model's plugin's), Make.
   const name = `Nova${randomBytes(2).toString("hex")}`;
+  await closeDialogs(s);
   await s.w.click(`button[aria-label="New bot"]`);
   await s.w.type(`input[aria-label="The new bot's name"]`, name);
   const want = (await alpha(s.c)).model;
@@ -859,18 +926,19 @@ async function archiveRow(s: UnitState): Promise<string> {
   if (rec === undefined) s.x.fail(`${id} isn't a record`);
   const name = nameOf(rec!.name);
   const before = (await s.c.request<{ events: { type: string }[] }>("bot.conversation", { id, limit: 200 })).events.length;
-  await s.w.click(".list__bottom .nav-item.account");
-  await s.w.click(`[data-section="bot:${id}"]`);
+  await openBotPanel(s, id!);
+  await botPanelTab(s, id!, "archive");
   await s.w.click(`[data-archive-bot=${JSON.stringify(id)}]`);
   await s.w.waitFor(`${name} gone from MOSS's list`, `!document.querySelector(${JSON.stringify(`[data-bot-row="${id}"]`)})`, 20_000);
   const archived = (await s.c.request<{ bots: { id: string }[] }>("bot.archived", {})).bots;
   if (!archived.some((b) => b.id === id)) s.x.fail(`${id} isn't in bot.archived`);
   if ((await records(s.c)).some((b) => b.id === id)) s.x.fail(`${id} is still a record after the archive`);
   // Settings' Archived bots, then Bring back.
-  await s.w.click(`[data-section="general"]`);
+  await s.w.click(".list__bottom .nav-item.account");
+  await s.w.click(`[data-section="archived"]`);
   const item = `[data-archived-bot=${JSON.stringify(id)}]`;
   await s.w.waitFor(`${name} under Archived bots`, `!!document.querySelector(${JSON.stringify(item)})`, 20_000);
-  await s.w.click(`${item} .text-button`, "Bring back");
+  await s.w.click(`${item} .cl-settings__button`, "Bring back");
   await s.w.waitFor(`${name} back in MOSS's list`, `!!document.querySelector(${JSON.stringify(`[data-bot-row="${id}"]`)})`, 20_000).catch(async (err: unknown) => {
     // What the engine and the page say, beside the miss: a press that never reached Bring back leaves no note.
     const engine = `bot.records: ${(await records(s.c)).map((b) => b.id).join(", ")}; bot.archived: ${(await s.c.request<{ bots: { id: string }[] }>("bot.archived", {})).bots.map((b) => b.id).join(", ") || "none"}`;
@@ -1007,12 +1075,14 @@ async function longRowIn(s: UnitState): Promise<string> {
 async function routineRowInPanel(s: UnitState, id: string): Promise<string> {
   await openBot(s, "alpha", "MOSS");
   if (!(await s.w.eval<boolean>("!!document.querySelector('.panel')"))) await s.w.click(`button[aria-label="Open MOSS's screen and routines"]`);
+  await s.w.click(".panel [data-panel-tab=routines] [role=tab]", "Routines");
   const sel = `.panel [data-routine=${JSON.stringify(id)}]`;
+  // A side panel left open under the bot panel reads its routines again once that dialog closes (openBot closed it).
   await s.w.waitFor(`the routine ${id} in MOSS's side panel`, `!!document.querySelector(${JSON.stringify(sel)})`, 20_000);
   return sel;
 }
 
-async function routineOf(s: UnitState, id: string): Promise<{ id: string; name: string; state: string; file: string; triggers: { type: string; summary: string }[] } | undefined> {
+async function routineOf(s: UnitState, id: string): Promise<{ id: string; name: string; state: string; file: string; model?: string; triggers: { type: string; summary: string }[] } | undefined> {
   return (await s.c.request<{ routines: { id: string; name: string; state: string; file: string; triggers: { type: string; summary: string }[] }[] }>("routine.list", { bot: "alpha" })).routines.find((r) => r.id === id);
 }
 
@@ -1027,11 +1097,59 @@ async function routineRunRow(s: UnitState): Promise<string> {
   const said = await s.w.waitFor<string>("MOSS's word on the run", `document.querySelector(${JSON.stringify(`${sel} [data-routine-said]`)})?.textContent ?? null`, 30_000);
   if (!said.startsWith("Started")) s.x.fail(`Run now: "${said}"`);
   const run = await s.x.until("the run in routine.runs, ended", 120_000, async () => {
-    const runs = (await s.c.request<{ runs: { outcome: string; summary?: string }[] }>("routine.runs", { id: r.id })).runs;
+    const runs = (await s.c.request<{ runs: { outcome: string; summary?: string; session: string }[] }>("routine.runs", { id: r.id })).runs;
     return runs.length > runsBefore && runs[0]!.outcome !== "running" ? runs[0] : undefined;
   }, 500);
-  const note = await s.w.waitFor<string>("its result drawn in her conversation", `[...document.querySelectorAll('.messages [data-bubble=note]')].map((n) => n.textContent).find((t) => t.startsWith(${JSON.stringify(`Routine "${r.name}"`)})) ?? null`, 60_000);
-  return `Run now pressed on "${r.name}": "${said}"; routine.runs has the run (${run.outcome}${run.summary !== undefined ? `: ${run.summary.slice(0, 50)}` : ""}); her conversation shows "${note.slice(0, 90)}"`;
+  // Her report came as a notification (not drawn raw), and she wrote it up: her reply is in the conversation.
+  const written = await s.x.until("her written reply to the routine's report", 120_000, async () => {
+    const events = (await s.c.request<{ events: { type: string; text?: string; sideThread?: string; ts?: number }[] }>("bot.conversation", { id: "alpha", limit: 400 })).events;
+    if (events.some((e) => e.type === "routine_result" && e.sideThread === run.session)) s.x.fail(`the raw result of ${r.name}'s run was drawn in her conversation beside her notification`);
+    const notice = events.find((e) => e.type === "routine_notification" && e.sideThread === run.session);
+    if (notice === undefined) return undefined;
+    const reply = events.find((e) => e.type === "assistant_message" && (e.text ?? "").includes("ACCEPTANCE-TAG-MOSSROUTINE"));
+    return reply !== undefined ? { notice: notice.text ?? "", reply: reply.text ?? "" } : undefined;
+  }, 500);
+  const bubble = await s.w.waitFor<string>("her written reply drawn in the conversation", `[...document.querySelectorAll('.messages [data-bubble=bot]')].map((n) => n.textContent).find((t) => (t ?? "").includes("ACCEPTANCE-TAG-MOSSROUTINE")) ?? null`, 60_000);
+  const rawDrawn = await s.w.eval<boolean>(`[...document.querySelectorAll('.messages [data-bubble=note]')].some((n) => (n.textContent ?? "").startsWith(${JSON.stringify(`Routine "${r.name}"`)}))`);
+  if (rawDrawn) s.x.fail(`the raw result of ${r.name}'s run is drawn in her conversation as a note`);
+  // A second routine whose report finds nothing new: she ends her turn saying nothing — no bubble, no raw
+  // result, and her list row stays read (the run itself is in routine.runs and its side thread opens from the panel).
+  const qid = randomBytes(3).toString("hex").toUpperCase();
+  const quietId = `r_quiet${randomBytes(4).toString("hex")}`;
+  const quietName = `Acceptance quiet ${qid}`;
+  mkdirSync(join(s.x.home, "routines", "alpha"), { recursive: true });
+  const quietFile = join(s.x.home, "routines", "alpha", `acceptance-quiet-${qid.toLowerCase()}.md`);
+  writeFileSync(quietFile, `---\nid: ${quietId}\nname: "${quietName}"\ntriggers:\n  - schedule: "every 24h"\n---\nACCEPTANCE-TAG-QUIET9 Release watch: if nothing new was found, say nothing.\n`);
+  try {
+    await s.x.until("the quiet routine listed", 30_000, async () => ((await routineOf(s, quietId))?.state === "active" ? true : undefined), 300);
+    // The panel is still open from the run above with its routines as they stood then; close and reopen it so
+    // the row reads the list again with the quiet routine in it.
+    await s.w.eval(`document.querySelector('button[aria-label="Close the side panel"]')?.click()`);
+    const qsel = await routineRowInPanel(s, quietId);
+    const bubblesBefore = await s.w.eval<number>("document.querySelectorAll('.messages [data-bubble]').length");
+    const unreadBefore = await s.w.eval<boolean>(`document.querySelector('[data-bot-row="alpha"]')?.classList.contains('is-unread') ?? false`);
+    await s.w.click(`${qsel} [data-routine-run]`, "Run now");
+    const qrun = await s.x.until("the quiet run in routine.runs, ended", 120_000, async () => {
+      const runs = (await s.c.request<{ runs: { outcome: string; session: string }[] }>("routine.runs", { id: quietId })).runs;
+      return runs[0] !== undefined && runs[0].outcome === "done" ? runs[0] : undefined;
+    }, 500);
+    await s.x.until("her quiet turn ended with nothing drawn", 120_000, async () => {
+      const events = (await s.c.request<{ events: { type: string; sideThread?: string }[] }>("bot.conversation", { id: "alpha", limit: 400 })).events;
+      const at = events.findIndex((e) => e.type === "routine_notification" && e.sideThread === qrun.session);
+      if (at < 0) return undefined;
+      if (events.some((e) => e.type === "routine_result" && e.sideThread === qrun.session)) s.x.fail("the quiet run's raw result was drawn beside her notification");
+      if (events.slice(at + 1).some((e) => e.type === "assistant_message")) s.x.fail("the quiet run still put a message in her conversation");
+      return events.slice(at + 1).some((e) => e.type === "turn_completed") ? true : undefined;
+    }, 500);
+    const bubblesAfter = await s.w.eval<number>("document.querySelectorAll('.messages [data-bubble]').length");
+    if (bubblesAfter !== bubblesBefore) s.x.fail(`the quiet run changed the conversation's bubbles (${bubblesBefore} -> ${bubblesAfter})`);
+    const unread = await s.w.eval<boolean>(`document.querySelector('[data-bot-row="alpha"]')?.classList.contains('is-unread') ?? false`);
+    if (unread !== unreadBefore) s.x.fail(`the quiet run changed Alpha's unread row (${unreadBefore} -> ${unread})`);
+  } finally {
+    await s.c.request("routine.edit", { bot: "alpha", id: quietId, patch: { paused: true } }).catch(() => undefined);
+    rmSync(quietFile, { force: true });
+  }
+  return `Run now pressed on "${r.name}": "${said}"; routine.runs has the run (${run.outcome}${run.summary !== undefined ? `: ${run.summary.slice(0, 50)}` : ""}); her conversation shows her own reply ("${bubble.slice(0, 90)}") to a notification carrying "${written.notice.slice(0, 60)}", and no raw result; the quiet routine's run left no bubble and no unread row`;
 }
 
 async function routinePauseRow(s: UnitState): Promise<string> {
@@ -1067,13 +1185,19 @@ async function routineEditRow(s: UnitState): Promise<string> {
   await s.w.type(`${sel} [data-routine-name]`, name);
   await s.w.type(`${sel} [data-routine-schedule]`, "every 12h");
   await s.w.type(`${sel} [data-routine-instructions]`, t);
+  // Its model, from the same rows the bot's own model picker has: the last model the engine offers.
+  await s.w.waitFor("the edit form's model rows", `(() => { const e = document.querySelector(${JSON.stringify(`${sel} [data-routine-model]`)}); return e && e.options.length > 1 ? e.options.length : null; })()`, 20_000);
+  const chosenModel = await s.w.eval<string>(`(() => { const e = document.querySelector(${JSON.stringify(`${sel} [data-routine-model]`)}); return [...e.options].map((o) => o.value).filter((v) => v !== "").at(-1) ?? ""; })()`);
+  if (chosenModel === "") s.x.fail("the edit form's model rows offer no model");
+  await s.w.eval(`(() => { const e = document.querySelector(${JSON.stringify(`${sel} [data-routine-model]`)}); Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, 'value').set.call(e, ${JSON.stringify(chosenModel)}); e.dispatchEvent(new Event('change', { bubbles: true })); return e.value === ${JSON.stringify(chosenModel)}; })()`);
   await s.w.click(`${sel} [data-routine-save]`, "Save");
   const saved = await s.x.until("the engine's routine with the edit", 20_000, async () => {
     const v = await routineOf(s, r.id);
-    return v !== undefined && v.name === name && v.triggers.some((x) => x.type === "schedule" && x.summary === "every 12h") ? v : undefined;
+    return v !== undefined && v.name === name && v.model === chosenModel && v.triggers.some((x) => x.type === "schedule" && x.summary === "every 12h") ? v : undefined;
   }, 300).catch(async () => s.x.fail(`the edit didn't reach the routine: ${await s.w.eval<string>(`document.querySelector(${JSON.stringify(`${sel} [data-routine-said]`)})?.textContent ?? 'nothing said'`)}`));
   const text = readFileSync(routineFile(s, saved.file), "utf8");
   if (!text.includes(t) || !text.includes(`id: ${r.id}`)) s.x.fail(`its file (${saved.file}) doesn't hold the new instructions under its own id`);
+  if (!text.includes(`model: "${chosenModel}"`)) s.x.fail(`its file (${saved.file}) doesn't hold the model picked for it`);
   const got = await s.c.request<{ instructions: string }>("routine.get", { bot: "alpha", id: r.id });
   if (!got.instructions.includes(t)) s.x.fail("routine.get doesn't give the new instructions");
   s.routine = { id: r.id, name };
@@ -1101,7 +1225,7 @@ async function routineEditRow(s: UnitState): Promise<string> {
   const waiting = (await routineOf(s, rid))?.state;
   await s.w.pressApprove(card2.id);
   await s.x.until("the edited raised routine active again", 30_000, async () => ((await routineOf(s, rid))?.state === "active" ? true : undefined), 300);
-  return `Edit on "${r.name}": the form showed its instructions as its file had them (routine.get); saved as "${name}", every 12h, new instructions: the engine and its file (${saved.file}, id ${r.id}) have them; a hand-written routine at ${above} (above ${here.name}'s ${here.level}) raised its OK card (${card1.kind}), pressed in MOSS, active; edited in MOSS it was ${waiting ?? "?"} on a new card (${card2.kind}), pressed in MOSS, active again`;
+  return `Edit on "${r.name}": the form showed its instructions as its file had them (routine.get); saved as "${name}", every 12h, new instructions on ${chosenModel}: the engine and its file (${saved.file}, id ${r.id}) have them; a hand-written routine at ${above} (above ${here.name}'s ${here.level}) raised its OK card (${card1.kind}), pressed in MOSS, active; edited in MOSS it was ${waiting ?? "?"} on a new card (${card2.kind}), pressed in MOSS, active again`;
 }
 
 async function memoryRow(s: UnitState): Promise<string> {
@@ -1113,8 +1237,8 @@ async function memoryRow(s: UnitState): Promise<string> {
   writeFileSync(join(dir, "acceptance-plans.md"), "Lisbon in March.\n");
   const served = (await s.c.request<{ entries: { path: string }[] }>("memory.list", { bot: "alpha" })).entries.map((e) => e.path);
   if (!served.includes("MEMORY.md") || !served.includes("acceptance-plans.md")) s.x.fail(`memory.list serves ${served.join(", ") || "nothing"}`);
-  await s.w.click(".list__bottom .nav-item.account");
-  await s.w.click(`[data-section="bot:alpha"]`);
+  await openBotPanel(s, "alpha");
+  await botPanelTab(s, "alpha", "memory");
   const listed = await s.w.waitFor<string[]>("her memory's files on her page", `(() => { const l = [...document.querySelectorAll('[data-memory-file]')].map((e) => e.getAttribute('data-memory-file')); return l.includes('acceptance-plans.md') ? l : null; })()`, 20_000);
   if (listed.join("|") !== served.join("|")) s.x.fail(`the page lists ${listed.join(", ")}, the engine serves ${served.join(", ")}`);
   await s.w.click(`[data-memory-file="MEMORY.md"] button`);
@@ -1125,29 +1249,51 @@ async function memoryRow(s: UnitState): Promise<string> {
   if (!shown.text.includes(t)) s.x.fail("the page's MEMORY.md isn't the file's text");
   if (shown.markup || !shown.text.includes("<b>stays text</b>")) s.x.fail("the memory file's markup was drawn as markup");
   if (shown.fields !== 0) s.x.fail(`the memory view has ${shown.fields} field(s) to edit with`);
-  return `memory.list serves ${served.join(", ")}; her page lists the same, read only; MEMORY.md opened shows its text, its markup as text`;
+  await openBot(s, "alpha", "MOSS");
+  if (!(await s.w.eval<boolean>("!!document.querySelector('.panel')"))) await s.w.click(`button[aria-label="Open MOSS's screen and routines"]`);
+  await s.w.click(".panel .cl-panel-tabs__new");
+  await s.w.click(".panel [data-panel-option=bot-files]", "Files");
+  await s.w.click(".panel [data-home-entry=memory]", "memory");
+  await s.w.click('.panel [data-home-entry="MEMORY.md"]', "MEMORY.md");
+  const homeText = await s.w.waitFor<string>("the bot's home file in Files", "document.querySelector('[data-bot-home] pre')?.textContent ?? null", 20_000);
+  if (homeText !== shown.text) s.x.fail("Files and Memory did not show the same MEMORY.md");
+  return `Files showed the same read-only text. memory.list serves ${served.join(", ")}; her page lists the same, read only; MEMORY.md opened shows its text, its markup as text`;
 }
 
 /** A routine whose run fails: written by hand for Alpha (its instructions the fake provider's refusal, until healed),
- *  Run now in the side panel, and the note in her conversation says it failed and why. */
+ *  Run now in the side panel, and the bot is told it failed and why as a notification (not drawn raw) which she
+ *  takes a turn on and writes up in her conversation. */
 async function routineFailRow(s: UnitState): Promise<string> {
   const fid = randomBytes(3).toString("hex").toUpperCase();
   const rid = `r_fail${randomBytes(4).toString("hex")}`;
   const name = `Acceptance failing ${fid}`;
+  mkdirSync(join(s.x.home, "routines", "alpha"), { recursive: true });
   writeFileSync(join(s.x.home, "routines", "alpha", `acceptance-failing-${fid.toLowerCase()}.md`), `---\nid: ${rid}\nname: "${name}"\ntriggers:\n  - schedule: "every 24h"\n---\nACCEPTANCE-FAIL-${fid}\n`);
   try {
     await s.x.until("the failing routine listed", 30_000, async () => ((await routineOf(s, rid))?.state === "active" ? true : undefined), 300);
     const sel = await routineRowInPanel(s, rid);
     await s.w.click(`${sel} [data-routine-run]`, "Run now");
     const run = await s.x.until("its run in routine.runs, ended", 120_000, async () => {
-      const runs = (await s.c.request<{ runs: { outcome: string; summary?: string }[] }>("routine.runs", { id: rid })).runs;
+      const runs = (await s.c.request<{ runs: { outcome: string; summary?: string; session: string }[] }>("routine.runs", { id: rid })).runs;
       return runs[0] !== undefined && runs[0].outcome !== "running" ? runs[0] : undefined;
     }, 500);
     if (run.outcome !== "failed") s.x.fail(`the run came out ${run.outcome}, not failed`);
-    const note = await s.w.waitFor<string>("the failure drawn in her conversation", `[...document.querySelectorAll('.messages [data-routine-failed]')].map((n) => n.textContent).find((t) => t.includes(${JSON.stringify(name)})) ?? null`, 60_000);
-    if (!/failed/.test(note)) s.x.fail(`the note doesn't say it failed: "${note}"`);
-    if (!/\(.+\)|: \S/.test(note.replace(`Routine "${name}"`, ""))) s.x.fail(`the note says no why: "${note}"`);
-    return `Run now on "${name}": routine.runs says failed; her conversation shows "${note.slice(0, 140)}", marked as a failure`;
+    // The notification told her it failed and why; she took a turn on it and wrote in the conversation; no raw
+    // result is drawn (her fake reply can't say the why in words, so the telling is read in the notification
+    // itself and in the model request her write-up turn made).
+    const told = await s.x.until("her failed notification and her reply", 120_000, async () => {
+      const events = (await s.c.request<{ events: { type: string; text?: string; sideThread?: string; failed?: boolean; ts?: number }[] }>("bot.conversation", { id: "alpha", limit: 400 })).events;
+      if (events.some((e) => e.type === "routine_result" && e.sideThread === run.session)) s.x.fail(`the raw failed result of ${name} was drawn in her conversation beside her notification`);
+      const notice = events.find((e) => e.type === "routine_notification" && e.sideThread === run.session);
+      if (notice === undefined) return undefined;
+      if (notice.failed !== true) s.x.fail(`the notification for ${name} doesn't say it failed: ${JSON.stringify(notice).slice(0, 200)}`);
+      if (!/The run failed \(.+\)/.test(notice.text ?? "")) s.x.fail(`the notification for ${name} says no why: "${(notice.text ?? "").slice(0, 200)}"`);
+      const asked = s.x.fake.requests.some((q) => q.lastUserText.includes(notice.text ?? ""));
+      const replied = events.slice(events.indexOf(notice) + 1).some((e) => e.type === "assistant_message");
+      return asked && replied ? notice.text ?? "" : undefined;
+    }, 500);
+    const bubble = await s.w.waitFor<string>("her reply drawn in the conversation after the failed run", `[...document.querySelectorAll('.messages [data-bubble=bot]')].map((n) => n.textContent).at(-1) ?? null`, 60_000);
+    return `Run now on "${name}": routine.runs says failed; she was told "${told.slice(0, 110)}" as a notification, took a turn on it (her reply drawn: "${(bubble ?? "").slice(0, 80)}"), and no raw result is drawn`;
   } finally {
     s.x.fake.heal(fid);
     await s.c.request("routine.edit", { bot: "alpha", id: rid, patch: { paused: true } }).catch(() => undefined);
@@ -1224,14 +1370,62 @@ async function statusRow(s: UnitState): Promise<string> {
 }
 
 /** The glass the owner asked for (2026-11-22): MOSS's list column is the window's material under MOSS Code's sidebar tint, and
- *  its top bars float over their column in the same tint, frosted. The material itself is the window server's, and a headless
+ *  its top bars float over their column, frosted and backed (MOSS Code's bar, one bar in both apps): what passes beneath a bar can't be
+ *  read through it and doesn't disturb its title. The material itself is the window server's, and a headless
  *  offscreen window has none: what this row proves is what MOSS's own page does with one. The test build's glass seam gives the
  *  offscreen window the clear backing and the page's word that a material is behind it (what a real macOS window gets), a colour
  *  painted under the page stands in for the desktop, and the capture's pixels say what shows through. Not shown here: the
  *  system's own blur and saturation of the real desktop (the owner's screen judges that). */
 const GLASS_MIN = 95;
 const MAIN_MAX = 8;
+/** The most what passes beneath the bar may change the bar, per channel mean (of 255): the render's bar-backing limit
+ *  (apps/moss/src/main/test-runs.ts BAR_PROBE_TOLERANCE). A dark bubble read through a see-through bar changes it by far more. */
+const BAR_TRACE_MAX = 8;
 const GLASS_ALPHA_MAX = 150;
+/** Measure the same conversation twice. The old layout kept the editor below the log.
+ * GPU here is the GPU process's cumulative CPU, as in MOSS's idle sample, not GPU utilisation. */
+async function scrollMaterials(w: MossWindow): Promise<void> {
+  const cpu = async () => {
+    const info = await w.cdp.send<{ processInfo: { type: string; cpuTime: number }[] }>("SystemInfo.getProcessInfo").catch((error: Error) => {
+      console.log("CHROME_MAC process metrics unavailable: " + error.message);
+      return undefined;
+    });
+    if (!info) return undefined;
+    const rows = info.processInfo.filter(p => p.type.toLowerCase() === "gpu");
+    return rows.length ? rows.reduce((n, p) => n + p.cpuTime, 0) : undefined;
+  };
+  try {
+    for (const baseline of [true, false]) {
+      await w.eval(`(() => {
+        const pane = document.querySelector(".conversation");
+        pane.toggleAttribute("data-floating", ${!baseline});
+        const m = pane.querySelector(".messages");
+        m.scrollTop = 300;
+      })()`);
+      await sleep(350);
+      const start = await cpu();
+      const sample = await w.eval<{ elapsed: number; frames: number; p95: number }>(`(async () => {
+        const m = document.querySelector(".messages"), times = [];
+        let last = await new Promise(requestAnimationFrame);
+        const first = last;
+        while (last - first < 3000) {
+          const now = await new Promise(requestAnimationFrame);
+          times.push(now - last);
+          m.scrollTop = 300 + (now - first) * 0.4;
+          last = now;
+        }
+        times.sort((a,b) => a-b);
+        return { elapsed: last-first, frames: times.length, p95: times[Math.floor(times.length * 0.95)] };
+      })()`);
+      const end = await cpu();
+      const share = start === undefined || end === undefined ? "unavailable" : ((end - start) * 100000 / sample.elapsed).toFixed(1) + "%";
+      console.log(`CHROME_MAC ${baseline ? "before" : "after"} GPU-process CPU=${share} fps=${(sample.frames * 1000 / sample.elapsed).toFixed(1)} p95=${sample.p95.toFixed(1)}ms`);
+    }
+  } finally {
+    await w.eval('document.querySelector(".conversation").setAttribute("data-floating", "")');
+  }
+}
+
 async function glassRow(s: UnitState): Promise<string> {
   const { readPng } = await import("./ui-steps");
   const { x, w } = s;
@@ -1252,7 +1446,44 @@ async function glassRow(s: UnitState): Promise<string> {
     await sleep(500);
   };
   const notes: string[] = [];
+  const media = async (reduced: boolean) => w.cdp.send("Emulation.setEmulatedMedia", { features: [
+    { name: "prefers-reduced-transparency", value: reduced ? "reduce" : "no-preference" },
+    { name: "prefers-contrast", value: reduced ? "more" : "no-preference" },
+    { name: "forced-colors", value: "none" },
+  ] }, await w.main());
+  const materials = () => w.eval<{ reduced: boolean; contrast: boolean; forced: boolean; header: string; composer: string; edge: string }>(`(() => ({
+    reduced: matchMedia("(prefers-reduced-transparency: reduce)").matches,
+    contrast: matchMedia("(prefers-contrast: more)").matches,
+    forced: matchMedia("(forced-colors: active)").matches,
+    header: getComputedStyle(document.querySelector(".conversation__head")).backdropFilter,
+    composer: getComputedStyle(document.querySelector(".composer__box")).backdropFilter,
+    edge: getComputedStyle(document.querySelector(".cl-conversation-edge")).display
+  }))()`);
+  const scrollUnderGlass = async () => {
+    await w.waitFor("her conversation's messages", "document.querySelectorAll('.messages .bubble').length || null", 30_000);
+    // A conversation long enough to scroll: stand-in rows (copies of her own bubbles, in the page only) so a message can pass under the bar.
+    await w.eval(`(() => {
+      const m = document.querySelector('.messages'); const end = m.lastElementChild;
+      const rows = [...m.querySelectorAll('.bubble-row')];
+      for (let i = 0; i < 40; i++) { const c = rows[i % rows.length].cloneNode(true); c.setAttribute('data-glass-filler', ''); c.querySelector('.bubble').style.minHeight = '56px'; m.insertBefore(c, end); }
+      return true; })()`);
+    // Put actual messages under both glass surfaces. At the end of the
+    // transcript the composer has only blank padding behind it.
+    await w.eval(`(() => { const m = document.querySelector('.messages'); m.scrollTop = Math.round((m.scrollHeight - m.clientHeight) / 2); return true; })()`);
+    await w.eval("new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve(true))))");
+  };
   try {
+    await scrollUnderGlass();
+    const native = await materials();
+    console.log("MOSS_MATERIAL native " + JSON.stringify(native));
+    if (!(native.reduced || native.contrast || native.forced) && !native.header.includes("blur")) x.fail("the native conversation bar has no blur with transparency enabled");
+    // Run the unchanged glass checks under the normal preference, and independently require
+    // solid controls when accessibility requests them. The runner may start in either state.
+    await media(true);
+    const solid = await materials();
+    console.log("MOSS_MATERIAL solid " + JSON.stringify(solid));
+    if (solid.header !== "none" || solid.composer !== "none" || solid.edge !== "none") x.fail("reduced transparency left a conversation filter active");
+    await media(false);
     // Where the window has no material (every other row's window, and a real one off macOS): the list is its solid colour.
     for (const which of ["light", "dark"] as const) {
       await scheme(which);
@@ -1268,13 +1499,11 @@ async function glassRow(s: UnitState): Promise<string> {
     await w.cdp.send("Page.reload", {}, await w.main());
     await w.waitFor("the page reloaded, told it has a material from its start", "document.documentElement.hasAttribute('data-translucent') && document.querySelectorAll('.list [data-bot-row]').length > 0 ? true : null", 30_000);
     await openBot(s, "alpha", "MOSS");
-    await w.waitFor("her conversation's messages", "document.querySelectorAll('.messages .bubble').length || null", 30_000);
-    // A conversation long enough to scroll: stand-in rows (copies of her own bubbles, in the page only) so a message can pass under the bar.
-    await w.eval(`(() => {
-      const m = document.querySelector('.messages'); const end = m.lastElementChild;
-      const rows = [...m.querySelectorAll('.bubble-row')];
-      for (let i = 0; i < 40; i++) { const c = rows[i % rows.length].cloneNode(true); c.setAttribute('data-glass-filler', ''); c.querySelector('.bubble').style.minHeight = '56px'; m.insertBefore(c, end); }
-      return true; })()`);
+    await media(false);
+    await scrollUnderGlass();
+    const normal = await materials();
+    console.log("MOSS_MATERIAL normal " + JSON.stringify(normal));
+    if (!normal.header.includes("blur") || !normal.composer.includes("blur") || normal.edge !== "block") x.fail("missing bar, composer or lower edge with transparency enabled");
     for (const which of ["light", "dark"] as const) {
       await scheme(which);
       const g = await geometry();
@@ -1304,7 +1533,8 @@ async function glassRow(s: UnitState): Promise<string> {
       notes.push(`${which}: list ${list.toFixed(0)}, conversation ${middle.toFixed(0)}`);
     }
     await w.eval("(() => { document.body.style.removeProperty('background'); return true; })()");
-    // The bar: a message scrolled half under it passes beneath, frosted; the first message and the newest stay clear of it.
+    // The bar: a message scrolled half under it passes beneath and can't be read through it; the first message and the newest stay
+    // clear of it.
     const tops = await w.eval<{ first: number; bar: number }>(`(() => { const m = document.querySelector('.messages'); m.scrollTop = 0; return { first: m.firstElementChild.getBoundingClientRect().top, bar: document.querySelector('.conversation__head').getBoundingClientRect().bottom }; })()`);
     if (tops.first < tops.bar - 0.5) x.fail(`the conversation's first line (top ${tops.first}) is born under the bar (its bottom ${tops.bar})`);
     await w.eval(`(() => { const m = document.querySelector('.messages'); const b = [...m.querySelectorAll('.bubble-row--user')].find((e) => e.hasAttribute('data-glass-filler')); const bar = document.querySelector('.conversation__head').getBoundingClientRect(); const r = b.getBoundingClientRect(); m.scrollTop += (r.top + r.height / 2) - bar.bottom; b.setAttribute('data-glass-under', ''); return true; })()`);
@@ -1319,24 +1549,57 @@ async function glassRow(s: UnitState): Promise<string> {
       if (u.over < 30 || u.over > 70) x.fail(`the message couldn't be scrolled half under the bar (${u.over}% of it is under)`);
       if (!u.stack.startsWith("bar,") || !u.stack.includes("bubble")) x.fail(`the message isn't beneath the bar where they meet (what is there, top first: ${u.stack})`);
       if (!/blur/.test(u.frost)) x.fail(`the bar over the message isn't frosted (backdrop-filter: ${u.frost})`);
-      if (!/rgba\(.*, 0?\.\d+\)/.test(u.tint)) x.fail(`the bar's tint is opaque (${u.tint}): nothing beneath could show`);
+      if (!/rgba\(.*, 0?\.\d+\)/.test(u.tint)) x.fail(`the bar's tint is opaque (${u.tint}): it is no longer frosted glass`);
       const img = await shoot(`moss-glass-bar-${which}`);
       const lum = (x0: number, y0: number) => { const row = img.rows[Math.round(y0 * u.dpr)]!; const i = Math.round(x0 * u.dpr) * img.bpp; return (row[i]! + row[i + 1]! + row[i + 2]!) / 3; };
       const y = u.bar.bottom - 6;
       const over = lum(u.box.x + u.box.w / 2, y);
       const empty = lum(u.box.x - 40 < 4 ? u.box.x + u.box.w + 40 : u.box.x - 40, y);
-      if (Math.abs(over - empty) < 20) x.fail(`in ${which}, what passes beneath the bar doesn't show through it (the bar over the message ${over.toFixed(0)}, over nothing ${empty.toFixed(0)}; picture: logs/moss-glass-bar-${which}.png)`);
+      if (Math.abs(over - empty) > BAR_TRACE_MAX) x.fail(`in ${which}, the message beneath the bar can be read through it (the bar over the message ${over.toFixed(0)}, over nothing ${empty.toFixed(0)}: more than ${BAR_TRACE_MAX} of 255 apart; picture: logs/moss-glass-bar-${which}.png)`);
       notes.push(`${which}: the message ${u.over}% under the bar (${u.frost}, ${u.tint}), the bar ${over.toFixed(0)} over it and ${empty.toFixed(0)} beside it`);
     }
+    // Distinguish real sampling from a translucent fill with an ignored filter.
+    // The high-frequency stripes behind each surface should disappear with blur.
+    const probes = await w.eval<{ x: number; y: number; name: string; dpr: number }[]>(`[".conversation__head", ".composer__box"].map(name => {
+      const target = document.querySelector(name);
+      const r = target.getBoundingClientRect();
+      const p = document.createElement("div");
+      p.dataset.blurProbe = "";
+      const x = Math.round(r.left + r.width * 0.62), y = Math.round(r.top + r.height / 2);
+      p.style.cssText = "position:fixed;pointer-events:none;left:" + (x-70) + "px;top:" + (y-20) + "px;width:140px;height:40px;background:repeating-linear-gradient(90deg,#000 0 3px,#fff 3px 6px)";
+      target.before(p);
+      return { x, y, name, dpr: devicePixelRatio };
+    })`);
+    try {
+      await sleep(250);
+      const blurred = await shoot("moss-material-stripes");
+      await w.eval(`document.querySelectorAll(".conversation__head,.composer__box").forEach(e => e.style.setProperty("backdrop-filter","none","important"))`);
+      await sleep(250);
+      const plain = await shoot("moss-material-stripes-reference");
+      for (const probe of probes) {
+        const range = (img: typeof plain) => {
+          const row = img.rows[Math.round(probe.y * probe.dpr)]!;
+          const values = Array.from({ length: 60 }, (_, i) => row[Math.round((probe.x - 30 + i) * probe.dpr) * img.bpp]!);
+          return Math.max(...values) - Math.min(...values);
+        };
+        const before = range(plain), after = range(blurred);
+        console.log(`MOSS_MATERIAL ${probe.name} stripe range ${before} -> ${after}`);
+        if (before < 4 || after > before / 2) x.fail(`${probe.name}: backdrop did not blur the stripe pattern (${before} to ${after})`);
+      }
+    } finally {
+      await w.eval(`document.querySelectorAll("[data-blur-probe]").forEach(e => e.remove()); document.querySelectorAll(".conversation__head,.composer__box").forEach(e => e.style.removeProperty("backdrop-filter"))`);
+    }
+    if (process.platform === "darwin") await scrollMaterials(w);
     // The newest: scrolled to the end it stands clear above the composer (the bar covers the top only).
     const end = await w.eval<{ gap: number }>(`(() => { const m = document.querySelector('.messages'); m.scrollTop = m.scrollHeight; const l = m.lastElementChild.previousElementSibling ?? m.lastElementChild; return { gap: m.getBoundingClientRect().bottom - l.getBoundingClientRect().bottom }; })()`);
     if (end.gap < -0.5) x.fail(`the newest message runs below the end of the scrolling area (${end.gap}px)`);
   } finally {
     await w.eval("(() => { document.body.style.removeProperty('background'); document.querySelectorAll('[data-glass-filler]').forEach((e) => e.remove()); return true; })()").catch(() => undefined);
+    await w.cdp.send("Emulation.setEmulatedMedia", { features: [] }, await w.main());
     writeFileSync(s.glassFile, "off");
     writeFileSync(s.appearanceFile, "");
   }
-  return `no material: the list was its solid colour (${notes.slice(0, 2).join("; ")}); with the material (the test seam), a magenta ground under the page showed through the list and not the conversation (${notes.slice(2).join("; ")}; at least ${GLASS_MIN} and at most ${MAIN_MAX}); the system's own blur of a real desktop isn't drawn here`;
+  return `no material: the list was its solid colour (${notes.slice(0, 2).join("; ")}); with the material (the test seam), a magenta ground under the page showed through the list and not the conversation (${notes.slice(2, 6).join("; ")}; at least ${GLASS_MIN} and at most ${MAIN_MAX}); a message half under the bar passed beneath it unreadable (${notes.slice(6).join("; ")}; at most ${BAR_TRACE_MAX} apart); the system's own blur of a real desktop isn't drawn here`;
 }
 
 /** The last row: MOSS Code's own answer key registered on the same computer (as MOSS Code's window registers it,
@@ -1388,8 +1651,7 @@ async function editorRow(s: UnitState): Promise<string> {
   if (rec === undefined) s.x.fail(`${id} isn't a record`);
   const name = `${nameOf(rec!.name)} Two`;
   const open = async () => {
-    await s.w.click(".list__bottom .nav-item.account");
-    await s.w.click(`[data-section=${JSON.stringify(`bot:${id}`)}]`);
+    await openBotPanel(s, id!);
     await s.w.waitFor("the bot's own Settings page", `!!document.querySelector(${JSON.stringify(`[data-bot-page="${id}"] .ma2-name`)})`, 20_000);
   };
   await open();
@@ -1398,7 +1660,8 @@ async function editorRow(s: UnitState): Promise<string> {
   await s.w.click("[data-settings=name] .text-button--solid", "Save");
   await s.x.until("the record's new name", 15_000, async () => ((await records(s.c)).find((b) => b.id === id) !== undefined && nameOf((await records(s.c)).find((b) => b.id === id)!.name) === name ? true : undefined), 300)
     .catch(async () => s.x.fail(`the name didn't change: ${await s.w.eval<string>("[...document.querySelectorAll('.add__note')].map((n) => n.textContent).join(' | ') || 'nothing said'")}`));
-  // Its instructions.
+  // Its instructions, on their tab.
+  await botPanelTab(s, id!, "instructions");
   const t = tag("EDIT");
   const text = `You are ${name}, edited in MOSS. Say ${t} when asked.`;
   await s.w.waitFor("its instructions field", `(() => { const e = document.querySelector('[data-instructions-text]'); return e && !e.disabled ? true : null; })()`, 20_000);
@@ -1409,21 +1672,25 @@ async function editorRow(s: UnitState): Promise<string> {
   // Left (its conversation) and opened again: all three shown as kept.
   await openBot(s, id!, name);
   await open();
-  const shown = await s.w.waitFor<{ name: string; model: string; instructions: string }>("the page opened again with what was kept", `(() => {
-    const page = document.querySelector(${JSON.stringify(`[data-bot-page="${id}"]`)});
-    const ins = document.querySelector('[data-instructions-text]');
-    // The model picker is drawn only once the page's own read of the models has come back (it is absent, not empty, until then):
-    // waiting for it is the page's shape, not a retry (row 108 read "" off a page whose picker had not arrived on a slow runner).
-    const picker = document.querySelector('[data-model-picker]');
-    if (!page || !ins || ins.disabled || !picker) return null;
-    return { name: page.querySelector('.ma2-name')?.value ?? '', model: picker.value, instructions: ins.value };
+  // Opened again, the panel is on its face (the name); the model and the instructions are each on their own tab.
+  const shownName = await s.w.waitFor<string>("the page opened again with its name", `(() => {
+    const page = document.querySelector(${JSON.stringify(`[data-bot-page="${id}"][data-bot-tab="face"]`)});
+    const field = page?.querySelector('.ma2-name');
+    return field ? JSON.stringify(field.value) : null;
   })()`, 20_000);
+  await botPanelTab(s, id!, "model");
+  // The model picker is drawn only once the page's own read of the models has come back (it is absent, not empty, until then):
+  // waiting for it is the page's shape, not a retry (row 108 read "" off a page whose picker had not arrived on a slow runner).
+  const shownModel = await s.w.waitFor<string>("the Model tab with what was kept", `(() => { const picker = document.querySelector('[data-model-picker]'); return picker ? JSON.stringify(picker.value) : null; })()`, 20_000);
+  await botPanelTab(s, id!, "instructions");
+  const shownInstructions = await s.w.waitFor<string>("the Instructions tab with what was kept", `(() => { const ins = document.querySelector('[data-instructions-text]'); return ins && !ins.disabled ? JSON.stringify(ins.value) : null; })()`, 20_000);
+  const shown = { name: JSON.parse(shownName) as string, model: JSON.parse(shownModel) as string, instructions: JSON.parse(shownInstructions) as string };
   if (shown.name !== name) s.x.fail(`the page opened again shows the name "${shown.name}", not "${name}"`);
   if (shown.instructions !== text) s.x.fail("the page opened again doesn't show the edited instructions");
   if (model !== undefined && shown.model !== model) s.x.fail(`the page opened again shows the model "${shown.model}", not ${model}`);
   const listed = await s.w.eval<string>(`document.querySelector(${JSON.stringify(`[data-bot-row="${id}"] .row__name`)})?.textContent ?? ''`);
   if (listed !== name) s.x.fail(`the list names the bot "${listed}", not "${name}"`);
-  return `${id}'s page in Settings: renamed "${name}" (the record and the list say so), its model ${model ?? "(the default)"} and its instructions kept; left for its conversation and opened again, the page shows all three`;
+  return `${id}'s own settings panel: renamed "${name}" (the record and the list say so), its model ${model ?? "(the default)"} and its instructions kept; left for its conversation and opened again, the page shows all three`;
 }
 
 /** Try again: a turn that fails (the fake provider's 400, until it is healed), its note in MOSS with Try again, one press. */
@@ -1460,11 +1727,12 @@ async function questionRow(s: UnitState): Promise<string> {
     s.x.fail(`the model's next request doesn't carry the fixed words of the ask: ${missing} (its tool results: ${after.map((r) => JSON.stringify(r.toolResult?.text.slice(0, 80))).join(" | ")})`);
   }
   // The Agent tool the bot is offered is MOSS's own (packages/core/src/agents/tools.ts, shadowing the runtime's built-in one). The
-  // runtime puts one family's aliases (fable, opus, sonnet, haiku) into the `model` property of any tool named Agent, so MOSS's takes
-  // `model_id` (a plain string pointing at AgentModels) and has no `model` at all.
-  const offeredAgent = s.x.fake.requests.map((r) => r.agentModel).find((m) => m !== undefined) as { model?: unknown; model_id?: { type?: string; enum?: unknown; description?: string } } | undefined;
+  // runtime puts one family's aliases (fable, opus, sonnet, haiku) into the `model` property of any tool named Agent, so MOSS's names
+  // the agent and its model in one plain `worker` string pointing at AgentModels ("<agent>" or "<agent>/<model>"), and has no `model`,
+  // `model_id` or `backend` at all.
+  const offeredAgent = s.x.fake.requests.map((r) => r.agentModel).find((m) => m !== undefined) as { model?: unknown; model_id?: unknown; backend?: unknown; worker?: { type?: string; enum?: unknown; description?: string } } | undefined;
   if (offeredAgent === undefined) s.x.fail("the bot's request offered no Agent tool");
-  else if (offeredAgent.model !== undefined || offeredAgent.model_id?.type !== "string" || offeredAgent.model_id.enum !== undefined || !/AgentModels/.test(offeredAgent.model_id.description ?? "")) s.x.fail(`the bot's Agent tool tells the model its model fields are ${JSON.stringify(offeredAgent).slice(0, 400)}, not a plain model_id string that points at AgentModels and no model enum`);
+  else if (offeredAgent.model !== undefined || offeredAgent.model_id !== undefined || offeredAgent.backend !== undefined || offeredAgent.worker?.type !== "string" || offeredAgent.worker.enum !== undefined || !/AgentModels/.test(offeredAgent.worker.description ?? "")) s.x.fail(`the bot's Agent tool tells the model its fields are ${JSON.stringify(offeredAgent).slice(0, 400)}, not one plain worker string that points at AgentModels and no model, model_id or backend`);
 
   const card = await s.w.eval<{ chip: string; options: string[]; described: string[]; send: boolean; box: boolean; skip: boolean }>(`(() => { const q = document.querySelector(${JSON.stringify(pendingSel)}); const o = [...q.querySelectorAll('.cl-conv-question__option')]; return { chip: q.querySelector('.cl-conv-question__chip')?.textContent ?? '', options: o.map((x) => x.querySelector('.cl-conv-question__option-label')?.textContent ?? ''), described: o.map((x) => x.querySelector('.cl-conv-question__option-description')?.textContent ?? ''), send: !q.querySelector('.cl-conv-question__send').disabled, box: !!q.querySelector('input[type=text]'), skip: !!q.querySelector('[data-question-skip]') }; })()`);
   if (card.chip !== "Model") s.x.fail(`the question's header is "${card.chip}", not "Model"`);
@@ -1473,8 +1741,17 @@ async function questionRow(s: UnitState): Promise<string> {
   if (card.send) s.x.fail("Send answer is enabled before anything is chosen");
   if (!card.box) s.x.fail("the question has no box for the person's own words");
   if (!card.skip) s.x.fail("the question has no Skip");
-  await s.w.waitFor("her \"Needs you\" in the list and the header", `document.querySelector('[data-bot-row="alpha"] [data-mood-words]')?.textContent === 'Needs you' && document.querySelector('.conversation__who [data-mood-words]')?.textContent === 'Needs you' ? 'shown' : null`, 30_000)
-    .catch(async () => s.x.fail(`the list says "${await mood('[data-bot-row="alpha"] [data-mood-words]')}" and the header "${await mood(".conversation__who [data-mood-words]")}", not "Needs you"`));
+  const checkQuestionMood = async (asking: boolean) => {
+    const state = `(() => {
+      const row = document.querySelector('[data-bot-row="alpha"] [data-mood-words]')?.textContent;
+      const face = document.querySelector('.conversation__who canvas')?.dataset.mood;
+      const name = document.querySelector('.conversation__who')?.textContent;
+      return row && face && name === "MOSS" && (row === "Needs you") === ${asking} && (face === "asking") === ${asking} ? "ready" : null;
+    })()`;
+    await s.w.waitFor(asking ? "the list and face ask for an answer above a name-only caption" : "the list and face leave the asking state", state, asking ? 30_000 : 60_000)
+      .catch(async () => s.x.fail(`expected asking=${asking}, list "${await mood('[data-bot-row="alpha"] [data-mood-words]')}", face "${await s.w.eval<string>("document.querySelector('.conversation__who canvas')?.dataset.mood")}", caption "${await mood(".conversation__who")}"`));
+  };
+  await checkQuestionMood(true);
   const asked = (await events()).filter((e) => e.type === "question_asked" && JSON.stringify(e.questions).includes(t));
   if (asked.length !== 1) s.x.fail(`the log holds ${asked.length} question_asked for it, not 1`);
   const callId = String(asked[0]!.callId);
@@ -1493,15 +1770,14 @@ async function questionRow(s: UnitState): Promise<string> {
   await s.w.waitFor("Send answer enabled once an option is chosen", `(() => { const b = document.querySelector(${JSON.stringify(`${pendingSel} .cl-conv-question__send`)}); return b && !b.disabled ? 'ready' : null; })()`, 10_000);
   await s.w.click(`${pendingSel} .cl-conv-question__send`);
   await s.x.until("the model's next request carries the person's answer as their message", 120_000, () => s.x.fake.requests.slice(asked0).find((r) => r.lastUserText.includes('My answer to your question') && r.lastUserText.includes("Use opus")));
-  await s.w.waitFor("the answer drawn as the person's own bubble in the plain style, the question quoted small", `[...document.querySelectorAll('.bubble--user')].some((b) => b.textContent.includes('Answered: Use opus') && b.textContent.includes(${JSON.stringify(t)})) ? 'drawn' : null`, 60_000)
+  await s.w.waitFor("the answer drawn as the person's own bubble, a small Q line over an A line", `[...document.querySelectorAll('.bubble--user')].some((b) => b.textContent.includes('Q: ') && b.textContent.includes(${JSON.stringify(t)}) && b.textContent.includes('A: Use opus')) ? 'drawn' : null`, 60_000)
     .catch(async (err) => s.x.fail(`${s.x.why(err)} [the card shows: ${await mood(".messages [data-kind=question]")}]`));
   await s.w.waitFor("her turn after the answer ended", `!document.querySelector('[data-composer] [data-stop]') ? 'quiet' : null`, 120_000);
   const answered = await s.w.eval<{ state: string; text: string; controls: number; n: number }>(`(() => { const all = [...document.querySelectorAll('.messages [data-kind=question]')].filter((q) => q.textContent.includes(${JSON.stringify(t)})); const q = all[0]; return { n: all.length, state: q?.getAttribute('data-state') ?? '', text: q?.querySelector('dd')?.textContent ?? '', controls: q ? q.querySelectorAll('button, input').length : -1 }; })()`);
-  if (answered.n !== 1 || answered.state !== "answered" || answered.text !== "Use opus" || answered.controls !== 0) s.x.fail(`the question reads ${JSON.stringify(answered)}, not answered once with "Use opus" and nothing left to press`);
+  if (answered.n !== 0) s.x.fail(`the question is still drawn as a card ${JSON.stringify(answered)} next to the person's answer bubble`);
   const resolved = (await events()).filter((e) => e.type === "question_resolved" && e.callId === callId);
   if (resolved.length !== 1 || resolved[0]!.by !== "user" || JSON.stringify(resolved[0]!.answers).includes("Use opus") === false) s.x.fail(`the log's resolution is ${JSON.stringify(resolved)}, not one answer by the user`);
-  await s.w.waitFor("her \"Needs you\" gone from the list and the header", `document.querySelector('[data-bot-row="alpha"] [data-mood-words]')?.textContent !== 'Needs you' && document.querySelector('.conversation__who [data-mood-words]')?.textContent !== 'Needs you' ? 'gone' : null`, 60_000)
-    .catch(async () => s.x.fail(`after the answer the list says "${await mood('[data-bot-row="alpha"] [data-mood-words]')}" and the header "${await mood(".conversation__who [data-mood-words]")}"`));
+  await checkQuestionMood(false);
 
   // 4. A second question, skipped: the card reads skipped, she is told in the person's own message, nothing is open.
   const u = tag("SKIP");
@@ -1510,10 +1786,10 @@ async function questionRow(s: UnitState): Promise<string> {
   await s.w.waitFor("her turn ended with the second question open", `!document.querySelector('[data-composer] [data-stop]') ? 'quiet' : null`, 120_000);
   const skipped0 = s.x.fake.requests.length;
   await s.w.click(`${pendingSel} [data-question-skip]`);
-  await s.w.waitFor("the second question skipped", `[...document.querySelectorAll('.messages [data-kind=question]')].some((q) => q.textContent.includes(${JSON.stringify(u)}) && q.getAttribute('data-state') === 'skipped') ? 'skipped' : null`, 60_000)
+  await s.w.waitFor("the second question skipped", `[...document.querySelectorAll('.bubble--user')].some((b) => b.textContent.includes('Q: ') && b.textContent.includes(${JSON.stringify(u)}) && b.textContent.includes('A: Skipped')) ? 'skipped' : null`, 60_000)
     .catch(async (err) => s.x.fail(`${s.x.why(err)} [the card shows: ${await mood(".messages [data-kind=question]")}]`));
   await s.x.until("the model's next request carries the skip as the person's message", 120_000, () => s.x.fake.requests.slice(skipped0).find((r) => r.lastUserText.includes("I skipped your question")));
-  await s.w.waitFor("the skip drawn as the person's own bubble", `[...document.querySelectorAll('.bubble--user')].some((b) => b.textContent.includes('Skipped the question') && b.textContent.includes(${JSON.stringify(u)})) ? 'drawn' : null`, 60_000);
+  await s.w.waitFor("the skip drawn as the person's own bubble, no card left", `[...document.querySelectorAll('.bubble--user')].some((b) => b.textContent.includes('A: Skipped') && b.textContent.includes(${JSON.stringify(u)})) && ![...document.querySelectorAll('.messages [data-kind=question]')].some((q) => q.textContent.includes(${JSON.stringify(u)})) ? 'drawn' : null`, 60_000);
   const second = (await events()).filter((e) => e.type === "question_asked" && JSON.stringify(e.questions).includes(u)).map((e) => String(e.callId));
   const gone = (await events()).filter((e) => e.type === "question_resolved" && second.includes(String(e.callId)));
   if (second.length !== 1 || gone.length !== 1 || gone[0]!.by !== "user" || gone[0]!.skipped !== true) s.x.fail(`the second question's resolution is ${JSON.stringify(gone)}, not one skip (by user, skipped)`);
@@ -1527,7 +1803,7 @@ async function questionRow(s: UnitState): Promise<string> {
     .catch(async (err) => s.x.fail(`${s.x.why(err)}: after the skipped question, a new message that Writes got no approval card or no reply [the engine's log for her session ends: ${(await events()).slice(-6).map((e) => `${String(e.type)}${typeof e.text === "string" ? ` ${JSON.stringify(e.text.slice(0, 160))}` : ""}`).join(", ")}; the model's last requests offered Write: ${s.x.fake.requests.slice(-3).map((r) => `${r.tools.some((n) => n === "Write" || n.endsWith("__Write"))}/${r.answered}`).join(" ")}]`));
   if (afterStop.cards.length === 0) s.x.fail("the Write after the skip raised no approval card");
   if (!existsSync(wrote) || readFileSync(wrote, "utf8") !== "after the stop\n") s.x.fail(`the file the Write after the skip was to make isn't written (${wrote})`);
-  return `the bot's question (header Model, three options with their descriptions, a box of the person's own, Skip) was an open card: the call returned at once with the fixed words, her turn ended, "Needs you" showed in the list and the header, and the card was still there after the page was opened again; a press on "Use opus" and on Send answer was the person's own (the log's resolution by user), reached her as their message ("Answered: Use opus", the question quoted small) and started her next turn, and "Needs you" went; a second question skipped with Skip read skipped (resolved by user, skipped) and reached her as their message with nothing left open; the next message that Writes raised its card, was approved by a press and wrote its file`;
+  return `the bot's question (header Model, three options with their descriptions, a box of the person's own, Skip) was an open card: the call returned at once with the fixed words, her turn ended, "Needs you" showed in the list and her face asked above her name, and the card was still there after the page was opened again; a press on "Use opus" and on Send answer was the person's own (the log's resolution by user), reached her as their message ("A: Use opus" under its "Q:" line, in one bubble) and started her next turn, and "Needs you" went; a second question skipped with Skip read skipped (resolved by user, skipped) and reached her as their message with nothing left open; the next message that Writes raised its card, was approved by a press and wrote its file`;
 }
 
 async function tryAgainRow(s: UnitState): Promise<string> {

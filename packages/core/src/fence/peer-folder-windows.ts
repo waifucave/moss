@@ -675,10 +675,10 @@ function findIn(root: string, id: string, fs: WinFs, limit: number): string | un
 export function peerEndOf(folder: string, a: AfterResult): { note?: string; endProblems?: EndProblems } {
   const lines = [
     // Where it went isn't the asking computer's to know: the person here is told (the holder's notice).
-    ...a.moved.map((m) => `moss: ${m.path} (${m.why}) was moved aside into this computer's quarantine`),
+    ...a.moved.map((m) => `moss: ${m.path} (${m.why}) was moved aside into this environment's quarantine`),
     ...a.said,
     ...a.notMoved.map((n) => `moss: ${n.path} was left in place: ${n.why}`),
-    ...(a.unchecked.length > 0 ? [`[MOSS] This computer couldn't fully check ${folder} after the command, so something it made there may have stayed; the person here should look before running anything in it. Later commands from other computers get no access to it until then.`] : []),
+    ...(a.unchecked.length > 0 ? [`[MOSS] This environment couldn't fully check ${folder} after the command, so something it made there may have stayed; the person here should look before running anything in it. Later commands from other environments get no access to it until then.`] : []),
   ];
   const problems: EndProblems = { unswept: a.unchecked.map((why) => ({ root: folder, why })), notMoved: a.notMoved };
   return {

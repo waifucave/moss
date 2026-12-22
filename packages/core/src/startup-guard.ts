@@ -68,8 +68,8 @@ export function accountHome(platform: NodeJS.Platform = process.platform): strin
 }
 
 /** Windows: this account's profile folder as the system records it (`GetUserProfileDirectoryW` for this process's
- *  token, which reads the profile list, never USERPROFILE or HOME), or undefined. Only a test-marked build's start
- *  check reads it (`testBuildStartRefusal`); a release build never calls it. */
+ *  token, which reads the profile list, never USERPROFILE or HOME), or undefined. Used by the test-build
+ *  start check and to match the launcher’s profile on Windows. */
 export function windowsAccountHome(): string | undefined {
   if (process.platform !== "win32") return undefined;
   try {

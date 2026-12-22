@@ -4,8 +4,38 @@ package com.waifucave.moss.phone.model
 // `approvals.ts`). Names and cases follow the protocol and the iPhone's `Models.swift`; times are epoch milliseconds, as on
 // the wire.
 
-/** A bot's face pins (`BotFace`): a trait left out comes from the bot's name, in the kit. */
-data class BotFaceSpec(val shape: String? = null, val color: String? = null, val eyes: String? = null, val temper: String? = null)
+/** A bot's face pins (`BotFace`): a trait left out comes from the bot's name (or its stored `seed`), in the kit. */
+data class BotFaceSpec(
+    val shape: String? = null,
+    val color: String? = null,
+    val eyes: String? = null,
+    val temper: String? = null,
+    val seed: Long? = null,
+    val material: String? = null,
+)
+
+internal val lookFields = listOf("name", "shape", "color", "material", "eyes", "temper")
+
+internal fun Bot.withLook(entry: SettingsEntry, text: String? = entry.value?.editableText): Bot {
+    if (text.isNullOrBlank() || entry.section != "bot:$id" || entry.belongs != SettingBelongs.Bot(id) ||
+        !entry.shown(PhoneApp.moss) || !entry.id.startsWith("bot:$id.")) return this
+    val current = face ?: BotFaceSpec()
+    return copy(face = when (entry.id.removePrefix("bot:$id.")) {
+        "name" -> return copy(name = text)
+        "shape" -> current.copy(shape = text)
+        "color" -> current.copy(color = text)
+        "material" -> current.copy(material = text)
+        "eyes" -> current.copy(eyes = text)
+        "temper" -> current.copy(temper = text)
+        else -> return this
+    })
+}
+
+data class PhoneRoutine(val id: String, val bot: String, val name: String, val state: String,
+    val schedules: List<String>, val nextRunAt: Long? = null, val pausedWhy: String? = null, val lastRunAt: Long? = null)
+
+enum class BotMood { idle, listening, thinking, working, asking, stuck, done, asleep }
+data class BotActivity(val id: String, val mood: BotMood, val since: Long)
 
 enum class BotState { idle, thinking, asleep, paused }
 
@@ -27,7 +57,8 @@ data class BotSummary(val id: String, val last: Last? = null, val unread: Boolea
     enum class From { user, bot, note }
 }
 
-enum class MessageRole { user, bot, note, agent, question }
+/** `thinking`: a coding session's reasoning block ([ChatMessage.thinking]), one quiet row per block. */
+enum class MessageRole { user, bot, note, agent, question, thinking }
 
 /**
  * A question asked in the conversation, drawn where it was asked with how it ended. Its state comes from the core's
@@ -41,7 +72,11 @@ data class AskedQuestion(
     val state: QuestionState = QuestionState.Open,
     /** This record only closes a question asked earlier (a `question_resolved`): its state goes onto that question's row. */
     val closing: Boolean = false,
-)
+    /** Every question of the call, in order. */
+    val parts: List<Part> = if (text.isNotEmpty()) listOf(Part(header, text, options)) else emptyList(),
+) {
+    data class Part(val header: String? = null, val text: String, val options: List<String> = emptyList())
+}
 
 /** How an asked question stands. */
 sealed class QuestionState {
@@ -68,12 +103,25 @@ sealed class QuestionState {
             is AnsweredByPlugin -> Status("Answered by a plugin", plugin)
             Skipped -> Status("Skipped")
             Withdrawn -> Status("Withdrawn")
-            EngineStopped -> Status("Ended: your computer stopped")
+            EngineStopped -> Status("Ended: your environment stopped")
             Closed -> Status("Closed")
         }
 }
 
 data class ChatFile(val name: String, /** "12 pages · 1.2 MB": what the engine says about the file. */ val detail: String)
+
+/** One file a reply showed the person (`send_file`, or a reply's Markdown picture): its name, kind, state and
+ *  size, and a picture's small preview (base64 JPEG) — never a path. The full file is fetched on a tap
+ *  (`session.replyFile`, by the message's seq and this entry's `n`). */
+data class ChatReplyFile(
+    val n: Int,
+    val name: String,
+    val picture: Boolean,
+    /** `ok`, `too_large` or `unchecked`, as the engine recorded it. */
+    val state: String,
+    val size: Long? = null,
+    val preview: String? = null,
+)
 
 /** One message of a conversation, already read out of the session's events by the client. */
 data class ChatMessage(
@@ -88,7 +136,89 @@ data class ChatMessage(
     val file: ChatFile? = null,
     /** For a `question` row: the question and how it ended. */
     val question: AskedQuestion? = null,
-)
+    /** An agent's report: who it is from and how it ended ("Codex finished"), drawn above its words. */
+    val title: String? = null,
+    /** An agent's report: the agent's session id, and its backend when the event or another one of the same agent says it. */
+    val agent: String? = null,
+    val backend: String? = null,
+    /** A note about a command that waited for the person (`role == note`): how it stands, drawn as the person's own sentence and the command below it; `text` stays the note's label and words, for a phone that can't read it. */
+    val approval: CommandApproval? = null,
+    /** The person's own message: it waits for the next turn, or it was dropped. `null`: nothing is drawn. */
+    val delivery: Delivery? = null,
+    /** The files this reply showed (`send_file`, or its Markdown pictures): drawn under the words. */
+    val files: List<ChatReplyFile> = emptyList(),
+    /** The one short line a `send_file` call gave over its files, when it gave one. */
+    val replyCaption: String? = null,
+    /** A reasoning block (`role == thinking`): its row's title, state and text. */
+    val thinking: ThinkingBlock? = null,
+    val action: ToolAction? = null,
+    /** For a `user` message that answers (or skips) an open question: that question's `callId`. */
+    val answersQuestion: String? = null,
+    /** The answered question's text when the question itself was asked before this page. */
+    val answersQuestionText: String? = null,
+    val markdownOnly: Boolean = false,
+) {
+    companion object {
+        fun report(id: String, title: String, text: String, at: Long) =
+            ChatMessage(id, MessageRole.agent, text, at, title = title, markdownOnly = true)
+
+        fun routine(id: String, name: String?, text: String, failed: Boolean, at: Long): ChatMessage {
+            val title = name.orEmpty().trim().ifBlank { "Routine" } + if (failed) " failed" else ""
+            return report(id, title, text.ifBlank { "No result was returned." }, at)
+        }
+
+        /** "Codex finished", "Codex needs sign-in"; with no end (an agent's message while it works), the name alone. */
+        fun agentTitle(backend: String?, end: AgentEnd?): String {
+            val name = com.waifucave.moss.phone.ui.AgentLook.of(backend).name
+            return if (end == null) name else "$name ${end.phrase}"
+        }
+
+        /** A background agent's end (`agent_finished`): the title, then its report as the agent's reply; with no words, the title alone as a note. */
+        fun agentFinished(id: String, backend: String?, end: AgentEnd, text: String, at: Long, agent: String? = null): ChatMessage {
+            val title = agentTitle(backend, end)
+            return if (text.isBlank()) ChatMessage(id, MessageRole.note, title, at, agent = agent, backend = backend)
+            else ChatMessage(id, MessageRole.agent, text, at, title = title, agent = agent, backend = backend)
+        }
+
+        /** A background agent's message while it works (`agent_message`): its words with its name and no end; none, nothing to draw. */
+        fun agentMessage(id: String, backend: String?, text: String, at: Long, agent: String? = null): ChatMessage? =
+            if (text.isBlank()) null else ChatMessage(id, MessageRole.agent, text, at, title = agentTitle(backend, null), agent = agent, backend = backend)
+
+        /** An agent's message names no backend; one of the same agent's other items on the page (its end) may. Such a message takes that backend's name; with none it stays "Agent". */
+        fun named(messages: List<ChatMessage>): List<ChatMessage> {
+            val backends = HashMap<String, String>()
+            for (m in messages) { val a = m.agent; val b = m.backend; if (a != null && b != null) backends[a] = b }
+            if (backends.isEmpty()) return messages
+            return messages.map { m ->
+                val b = m.agent?.let { backends[it] }
+                if (m.role == MessageRole.agent && m.backend == null && b != null) m.copy(backend = b, title = agentTitle(b, null)) else m
+            }
+        }
+    }
+}
+
+/**
+ * How a background agent ended, as the desktop tells it (`agent-end.ts`): each end its own words. An end this build
+ * doesn't know is [ended], never [finished].
+ */
+enum class AgentEnd(val phrase: String) {
+    finished("finished"), stopped("was stopped"), declined("declined (the model refused)"), stalled("stopped making progress"),
+    signIn("needs sign-in"), crashed("crashed"), failed("failed"), ended("ended");
+
+    companion object {
+        /** The end a protocol stop reason names (`agent_finished.stopReason`). */
+        fun of(reason: String?): AgentEnd = when (reason) {
+            "end_turn" -> finished
+            "stopped", "cancelled", "aborted" -> stopped
+            "refusal" -> declined
+            "stalled" -> stalled
+            "sign-in" -> signIn
+            "crashed" -> crashed
+            "error" -> failed
+            else -> ended
+        }
+    }
+}
 
 /**
  * Messages as a conversation shows them: a record that closes a question (a `question_resolved`) sets the state of the row
@@ -147,9 +277,16 @@ data class SessionRow(
     val needsYou: NeedsYou? = null,
     val waiting: SessionWaiting? = null,
     val archived: Boolean? = null,
+    val pinned: Boolean = false,
+    /** The icon the person gave this session (an id of [SessionIcons]); `null` shows the default pick. */
+    val icon: String? = null,
+    /** The coding session's own approval level (an id of [PermissionLevel]); `null` when the engine gives none: it follows its computer's level. */
+    val level: String? = null,
+    val codingProject: CodingProject? = null,
 ) {
+    val isProjectLead: Boolean get() = codingProject?.id == id
     val motion: SessionMotion get() = sessionMotion(status, waiting)
-    /** The project the desktop's sidebar groups it under: its root folder's own name. */
+    /** The working folder's last component, independent of membership in a named project. */
     val project: String get() = root?.split("/")?.lastOrNull { it.isNotEmpty() } ?: ""
 }
 
@@ -216,29 +353,79 @@ data class CardChild(val id: String, val label: String, val checked: Boolean) {
 // Pairing and events
 
 /** The computer a phone is paired with. */
-data class PairedComputer(val name: String, val deviceName: String, /** When the link last carried anything (epoch ms). */ val lastSeen: Long? = null)
+data class PairedComputer(
+    val name: String,
+    val deviceName: String,
+    /** When the link last carried anything (epoch ms). */
+    val lastSeen: Long? = null,
+    /** Stable slot id on this phone (`"default"` for a single or upgraded pairing). */
+    val id: String = "default",
+)
+
+/** One host in this phone's list of paired hosts (Settings -> Hosts). Never merged with another host. */
+data class PairedHost(
+    val id: String,
+    val name: String,
+    val deviceName: String,
+    val lastSeen: Long? = null,
+    val isActive: Boolean = false,
+)
 
 /** What a scanned code starts: the id of the pairing and the four words both screens show. */
 data class PairingProposal(val pairingId: String, val computer: String, val words: List<String>)
 
-enum class PairingError { unreadableCode, expired, wordsDoNotMatch, unreachable }
+/** `openInMoss` and `openInMossCode`: a pairing link made for the other phone app (the one named) was read here. */
+enum class PairingError { unreadableCode, expired, wordsDoNotMatch, unreachable, openInMoss, openInMossCode }
 
 /** Swift throws the error enums themselves; Kotlin throws them wrapped. */
 class PairingException(val error: PairingError) : Exception(error.name)
 
+/** The code is of an environment this phone is paired with already, and it was reached: nothing to pair. */
+class AlreadyPairedException(val host: PairedComputer) : Exception("already paired")
+
+/**
+ * How it stands with reaching the environment, for the screen that waits for it: what the link's tries came to, never how long
+ * the screen has been up. [CantReach]: several tries over every way known reached nothing (it goes on trying). [NotPaired]: the
+ * environment answers, and says it isn't paired with this phone.
+ */
+enum class LinkReach { Up, Trying, CantReach, NotPaired }
+
 /** What the engine tells a phone as it happens (the `receives` list of the remote allowlist, boiled down to what screens use). */
+/** Only prompt metadata crosses the event and UI state boundaries. */
+data class SecretPrompt(val request: String, val bot: String, val name: String, val purpose: String,
+                        val replacing: Boolean, val generation: Long = 0)
+
 sealed class EngineEvent {
+    data object SecretPromptsChanged : EngineEvent()
+    data object AnswerFinished : EngineEvent()
+    data object DirectoryChanged : EngineEvent()
+    data class SessionLink(val from: String, val to: String) : EngineEvent()
+    data class Activity(val row: BotActivity) : EngineEvent()
     data class BotChanged(val bot: Bot) : EngineEvent()
     data class BotSummaryChanged(val summary: BotSummary) : EngineEvent()
+    data class BotRemoved(val id: String) : EngineEvent()
     /** A turn's one status line for a bot or session; `null` when the turn ended. */
     data class StatusLine(val subject: String, val line: String?) : EngineEvent()
     data class Message(val subject: String, val message: ChatMessage) : EngineEvent()
+    /** A message already shown changed how it stands (`message_delivery`, or a `turn_started` naming it): its mark now, `null` for none. */
+    data class Delivered(val subject: String, val id: String, val mark: Delivery?) : EngineEvent()
     /** A question was asked or closed in this session: an open conversation reads its open question again. */
     data class QuestionChanged(val subject: String) : EngineEvent()
     data class SessionChanged(val session: SessionRow) : EngineEvent()
+    data class SessionRemoved(val id: String) : EngineEvent()
     data class CardRequested(val card: Card) : EngineEvent()
     data class CardResolved(val id: String) : EngineEvent()
     data class Connection(val state: ConnectionState) : EngineEvent()
+    /** The engine's notices changed (`notice_changed`): each as it is now, or `gone`: removed. */
+    data class NoticesChanged(val notices: List<EngineNotice>, val gone: Boolean) : EngineEvent()
+    /** The whole list as it stands, read again after a connect (`notices.list`). */
+    data class NoticesListed(val notices: List<EngineNotice>) : EngineEvent()
+    /** One environment's settings changed (`settings_changed`): re-read `settings.list`. */
+    data class SettingsChanged(val computer: String, val ids: List<String>) : EngineEvent()
+    /** The active host changed (switched, added, or removed); `null` when no paired host remains. */
+    data class HostChanged(val active: PairedComputer?) : EngineEvent()
+    /** Events were dropped before this phone read them (the core's queue overflowed, `Lagged`): an open conversation reads its page again. */
+    data object EventsMissed : EngineEvent()
 }
 
 // Link state, apps, starting a session
@@ -258,10 +445,17 @@ enum class CardAnswerError { expired, answeredElsewhere }
 class CardAnswerException(val error: CardAnswerError) : Exception(error.name)
 
 /** An agent backend a person can start a session with (`agent.backends`, `userStartable` only). */
-data class AgentBackend(val id: String, val name: String)
+data class AgentBackend(val id: String, val name: String, val canOrchestrate: Boolean = false)
 
 /** A model a backend offers before any session exists (`BackendModelOption`). */
-data class ModelOption(val id: String, val name: String, val efforts: List<String> = emptyList(), val defaultEffort: String? = null)
+data class ModelOption(
+    val id: String, val name: String, val efforts: List<String> = emptyList(), val defaultEffort: String? = null,
+    /** Set when this row is a faster mode of another of the backend's models (`variantOf`). */
+    val variantOf: ModelVariant? = null,
+) {
+    /** The same row for the pickers' grouping. */
+    val choice: ModelChoice get() = ModelChoice(id, name, efforts, variantOf)
+}
 
 /** What a backend offers to start with (`AgentBackendOptions`). `known: false` means unknown until it starts. */
 data class BackendOptions(
@@ -278,7 +472,7 @@ data class RecentStart(val last: Choice? = null, val byBackend: List<Choice> = e
 }
 
 /** What `agent.start` takes (`backend`, `computer`, `root`, `model`, `effort`). */
-data class StartRequest(val backend: String, val computer: String, val root: String, val model: String? = null, val effort: String? = null)
+data class StartRequest(val backend: String, val computer: String, val root: String, val model: String? = null, val effort: String? = null, val projectName: String? = null)
 
 enum class StartError {
     /** The engine refused the folder (outside the fence, or it holds the MOSS home). */
@@ -294,7 +488,68 @@ class StartException(val error: StartError) : Exception(error.name)
 data class PluginCommand(val id: String, val title: String)
 
 /** A model a session lets the person switch to (`models.list {session}`, `session.setModel`). */
-data class ModelChoice(val id: String, val name: String, val efforts: List<String> = emptyList())
+data class ModelChoice(val id: String, val name: String, val efforts: List<String> = emptyList(), val variantOf: ModelVariant? = null,
+                       val shortName: String? = null, val usual: Boolean? = null)
+
+data class ComposerMode(val option: String, val id: String, val name: String, val selected: Boolean)
+
+/** `variantOf`: the base model's id and the provider's own word for the mode ("fast"). */
+data class ModelVariant(val model: String, val label: String)
+
+/** One speed of a model: the model row to set, and its label. */
+data class ModelSpeed(val choice: ModelChoice, val label: String)
+
+/**
+ * One model of a picker, shown once: its modes (faster speeds) are choices inside it. A mode whose base isn't listed is a
+ * group of its own with no modes. Grouping follows `variantOf` only, never a name.
+ */
+data class ModelGroup(
+    /** The base model, or an orphan mode's own row. */
+    val base: ModelChoice,
+    val modes: List<ModelChoice> = emptyList(),
+) {
+    val id: String get() = base.id
+    val hasModes: Boolean get() = modes.isNotEmpty()
+
+    /** What the row says: the model's name, and for an orphan mode its label too (unless the name already says it). */
+    val title: String
+        get() {
+            val v = base.variantOf ?: return base.name
+            return if (base.name.contains(v.label, ignoreCase = true)) base.name else "${base.name} \u00B7 ${shown(v.label)}"
+        }
+
+    /** The model is this group's base or one of its modes. */
+    fun contains(model: String?): Boolean = model != null && (base.id == model || modes.any { it.id == model })
+
+    /** Standard (the base), then each mode by its label. */
+    val speeds: List<ModelSpeed>
+        get() = listOf(ModelSpeed(base, "Standard")) + modes.map { ModelSpeed(it, shown(it.variantOf?.label ?: it.name)) }
+
+    /** What the person chose in the group, as words: "Standard" or the mode's label; `null` when the model isn't here or it has no modes. */
+    fun speedOf(model: String?): String? = if (!hasModes || !contains(model)) null else speeds.firstOrNull { it.choice.id == model }?.label
+
+    companion object {
+        /** A label as drawn: its first letter capital ("fast" is "Fast"). */
+        fun shown(label: String): String = label.replaceFirstChar { it.uppercase() }
+
+        /** Each base model once, in the order listed, with its modes; a mode with no listed base stays a row of its own. */
+        fun groups(models: List<ModelChoice>): List<ModelGroup> {
+            val baseIds = models.filter { it.variantOf == null }.map { it.id }.toSet()
+            val rows = models.filter { it.variantOf == null || it.variantOf.model !in baseIds }
+            return rows.map { row -> ModelGroup(row, if (row.variantOf == null) models.filter { it.variantOf?.model == row.id } else emptyList()) }
+        }
+
+        /** The row that holds the model. */
+        fun groupOf(model: String?, groups: List<ModelGroup>): ModelGroup? = groups.firstOrNull { it.contains(model) }
+
+        /** "GPT-5 \u00B7 Fast": what a collapsed row says for the current model. */
+        fun summary(model: String?, models: List<ModelChoice>): String? {
+            val g = groupOf(model, groups(models)) ?: return null
+            val speed = g.speedOf(model)
+            return if (speed != null && speed != "Standard") "${g.title} \u00B7 $speed" else g.title
+        }
+    }
+}
 
 /**
  * What the composer of one conversation or session may offer, read from the doors a phone may call today. A kind with nothing
@@ -316,8 +571,9 @@ data class ComposerOffers(
     val fileLimit: Long? = null,
     /** How many files one message may carry. */
     val fileCount: Int? = null,
+    val modes: List<ComposerMode> = emptyList(),
 ) {
-    val isEmpty: Boolean get() = !pictures && !files && commands.isEmpty() && efforts.isEmpty() && models.isEmpty()
+    val isEmpty: Boolean get() = !pictures && !files && commands.isEmpty() && efforts.isEmpty() && models.isEmpty() && modes.isEmpty()
 }
 
 enum class ConversationKind { bot, codingSession }

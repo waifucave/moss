@@ -58,6 +58,9 @@ export default defineConfig({
   test: {
     include: ["test/**/*.test.ts"],
     exclude: ["test/node/**"],
-    testTimeout: 20_000,
+    // Every row runs through workerd, and the files share one runtime: on a loaded runner a row that does nothing but
+    // register a computer and read a row back can take 25 s, so a row and a hook get 60 s, from here for all of them.
+    testTimeout: 60_000,
+    hookTimeout: 60_000,
   },
 });

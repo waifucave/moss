@@ -5,36 +5,28 @@ description: MOSS doesn't come with a model. This page covers the setup guide th
 
 > **Not released yet.** This page describes MOSS as it is being built for the first release.
 
-MOSS doesn't come with a model. Every bot talks through a model provider you add: an account or API key of your own, or a model server running on your own computer. What you write, and what a bot reads to answer you, goes to that provider, with your key or sign-in. [What leaves your computer](/docs/privacy/) has the rest.
+MOSS doesn't come with a model. Every bot talks through a model provider you add: an account or API key of your own, or a model server running on your own environment. What you write, and what a bot reads to answer you, goes to that provider, with your key or sign-in. [What leaves your environment](/docs/privacy/) has the rest.
 
 ## The setup guide
 
-The first time you open MOSS, a setup guide walks you through three steps. **Skip for now** closes it; you can open it again at any time from Settings: press **You** at the bottom of the list of bots, then **Open the setup guide**.
+On macOS, Windows and Linux, both desktop apps offer **Already have MOSS somewhere else? Pair it here** on the welcome screen and on each step. If another environment is set up, choose that link and [pair the two environments](/docs/pairing/).
 
-### Step 1: add a provider
+For a fresh setup, choose **I’m new**.
 
-The guide lists the model providers that MOSS's model plugins offer, with a **Search providers** field when the list is long. Press a provider to open it.
+### Step 1. Choose a provider
 
-- **An API key.** Most providers take a key you make on their own website. Paste it in the **Paste a key** field and press **Save** (or Return). MOSS's engine keeps it in your system's secret store, and it is never shown again.
-- **A sign-in.** A few take a sign-in instead, such as **Codex (OAuth)** and **Grok (xAI OAuth)**. Press **Sign in…** and finish in your browser.
-- **A model on your computer.** A model server running on your own computer, such as Ollama or LM Studio, takes no key: it counts as added once it answers. If it isn't running, the guide says so: start it, then press **Check again**. If it has no model yet, pull one, then come back.
-- **Terms.** Where a provider has terms MOSS shows them first, or a link to them, with a box to tick before you can add it.
+Choose a suggested provider or open **More providers** and search. Sign in through the browser or enter the provider’s API key in the setup form. For Anthropic, use an API key. A Claude subscription won’t work here.
 
-{{picture moss-setup "Step 1 of 3 of MOSS's setup guide: Welcome to MOSS. MOSS needs a model to talk to. Add a provider: sign in to a subscription you have, or paste an API key. A search field and a list of providers: Codex, Grok, OpenAI, Anthropic, Google Gemini API, OpenRouter, xAI." "Step 1: add a provider."}}
+If you use a local model server such as Ollama or LM Studio, start it and press **Check again**. If it has no models, add one on the server first.
 
-A provider you have added shows **Added**. You can add more than one. **Next** goes on once one is added.
+### Step 2. Choose a model
 
-Claude subscriptions can't be used in MOSS. An Anthropic Console sign-in, billed to your API account, can.
+Open the model row and pick a model. If the model offers effort levels, open **Advanced** to choose how much effort it should use.
 
-### Step 2: your default model
+### Step 3. Choose a look
 
-Your bots use this model unless you pick another for one of them in its settings. With one provider added, its model is already chosen and **Change** picks another. With several, you pick one.
-
-{{picture moss-setup-model "Step 2 of 3: Your default model. MOSS will use Claude Opus 5.5, medium, from Anthropic, with a Change button." "Step 2: the default model."}}
-
-### Step 3: you're set up
-
-The last step says which model answers MOSS's first message. **Talk to MOSS** closes the guide on your conversation with MOSS, the first bot. **Connect your other devices** sets how your computers and phone reach each other when they can't connect directly: n0's public relays (the default), a relay server of your own, or no relay. The same choice is in Settings, under **Relay**; [Relays](/docs/relays/) says what each means.
+- **MOSS** — Give your first bot a name, choose [its look](/docs/faces/) and press **Start chatting**. The bot can help you [finish setup in conversation](/docs/settings/).
+- **MOSS Code** — Choose [your shard](/docs/shard/) and press **Use this** to open Home.
 
 ## Adding or changing a provider later
 
@@ -48,7 +40,7 @@ If your default model's provider is signed out (a key removed, a sign-in that la
 
 ## One bot, its own model
 
-Each bot can use a model of its own. Open the bot's settings, and under **Model** pick one from the list, or **Your default model**. The list marks a model whose provider you haven't signed in to. The change applies from the bot's next turn.
+Each bot can use a model of its own. Open the bot's settings, and under **Model** pick one from the list, or **Your default model**. A model's faster modes, where its provider offers them, are in the list as models of their own, such as *GPT-5.4 (fast)*. The list marks a model whose provider you haven't signed in to. The change applies from the bot's next turn.
 
 ## A provider MOSS doesn't list
 

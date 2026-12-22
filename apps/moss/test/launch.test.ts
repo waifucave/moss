@@ -34,6 +34,12 @@ describe("where the answer key is kept", () => {
   const base = { packaged: false, headless: false, testBuild: false, profile: "dist" as const, platform: "darwin" as const };
   test("the dev app as MOSS Code's: memory from the checkout (a new key each start), the OS's store when packaged", () => {
     expect(vaultChoice({ ...base, profile: "dev" })).toEqual({ kind: "memory" });
+    // The dev copy keeps its key in the OS's store, so its restarts ask nothing; never a file, never headless or test-marked.
+    const dev = { ...base, profile: "dev" as const, devCopy: true };
+    expect(vaultChoice(dev)).toEqual({ kind: "safe-storage" });
+    expect(vaultChoice({ ...dev, headless: true })).toEqual({ kind: "memory" });
+    expect(vaultChoice({ ...dev, testBuild: true })).toEqual({ kind: "memory" });
+    expect(vaultChoice({ ...dev, profile: "dist" })).toEqual({ kind: "memory" });
     expect(vaultChoice({ ...base, profile: "dev", packaged: true })).toEqual({ kind: "safe-storage" });
   });
 
@@ -156,6 +162,31 @@ describe("a packaged MOSS's key across restarts", () => {
     expect(seen).toEqual([KEY_LOST_WORDS]);
     expect(KEY_LOST_WORDS).toContain("moss device key reset moss");
   });
+
+  test("the card about MOSS's own new key: named by the engine's answer while it waits, and known by what it asks before that", async () => {
+    const { isOwnKeyCard, OWN_KEY_CARD_WORDS } = await import("../src/main/answer-key");
+    let named: unknown;
+    const key = new ProgramAnswerKey(fileVault(join(dir, "lost2", "key")));
+    let calls = 0;
+    const client = { request: async <T,>(): Promise<T> => { calls++; if (calls === 1) return { applied: false, card: "card_lost" } as T; named = key.state; return { applied: true } as T; } };
+    await key.register(client, "studio0000000000000", () => true, [1]);
+    expect(named).toMatchObject({ kind: "waiting", card: "card_lost" });
+    const ask = { id: "card_lost", kind: "change", change: "answer-key-lost", options: [{ kind: "approve" }, { kind: "deny" }] };
+    const waiting = { kind: "waiting" as const, why: "lost", card: "card_lost" };
+    // While it waits: exactly the card the engine named, never another program's card of the same kind.
+    expect(isOwnKeyCard(ask, waiting)).toBe(true);
+    expect(isOwnKeyCard({ ...ask, id: "card_other" }, waiting)).toBe(false);
+    // Drawn before the engine's answer came: a lost key's card that asks (a No to give) is MOSS's while its key isn't registered.
+    expect(isOwnKeyCard(ask, { kind: "unregistered" })).toBe(true);
+    expect(isOwnKeyCard(ask, { kind: "waiting", why: "not served yet" })).toBe(true);
+    // The OK-only notice after a terminal reset, any other card, and any card once the key is registered or refused: MOSS's usual card.
+    expect(isOwnKeyCard({ ...ask, options: [{ kind: "approve" }] }, { kind: "unregistered" })).toBe(false);
+    expect(isOwnKeyCard({ id: "card_x", kind: "tool", options: [{ kind: "approve" }, { kind: "deny" }] }, { kind: "unregistered" })).toBe(false);
+    expect(isOwnKeyCard(ask, { kind: "registered" })).toBe(false);
+    expect(isOwnKeyCard(ask, { kind: "refused", why: "held" })).toBe(false);
+    // The line says where it is answered: MOSS Code here, another device, or the terminal.
+    for (const w of ["MOSS Code on this environment", "another of your devices", "moss device key reset moss"]) expect(OWN_KEY_CARD_WORDS).toContain(w);
+  });
 });
 
 describe("the render's size", () => {
@@ -165,5 +196,33 @@ describe("the render's size", () => {
     expect(parseLaunchArgs(["x", "--moss-render=/tmp/o", "--moss-render-scale=2"]).renderScale).toBe(2);
     expect(parseLaunchArgs(["x", "--moss-render=/tmp/o", "--moss-render-scale=3"]).renderScale).toBeUndefined();
     expect(parseLaunchArgs(["x", "--moss-render-scale=2"]).renderScale).toBeUndefined();
+  });
+});
+
+describe("--quit", () => {
+  test("it asks MOSS to quit, alone or beside Chromium's own flags; without it nothing quits", async () => {
+    const { parseLaunchArgs } = await import("../src/main/identity");
+    expect(parseLaunchArgs(["moss-app", "--quit"]).quit).toBe(true);
+    expect(parseLaunchArgs(["moss-app", "--no-sandbox", "--quit", "--enable-features=UseOzonePlatform", "--ozone-platform=wayland"]).quit).toBe(true);
+    expect(parseLaunchArgs(["moss-app"]).quit).toBe(false);
+    expect(parseLaunchArgs(["moss-app", "--no-sandbox", "--moss-headless"])).toMatchObject({ quit: false, headless: true });
+    // A flag that only contains the word is not it.
+    expect(parseLaunchArgs(["moss-app", "--quiet", "--quit-now"]).quit).toBe(false);
+  });
+});
+
+describe("a first launch that carries --quit", () => {
+  test("exits at the start, after the single-instance lock (so a running MOSS still hears it) and before anything opens", async () => {
+    const { readFileSync } = await import("node:fs");
+    const { join } = await import("node:path");
+    const src = readFileSync(join(import.meta.dir, "../src/main/index.ts"), "utf8");
+    const lock = src.indexOf("if (!app.requestSingleInstanceLock())");
+    const first = src.indexOf("} else if (args.quit) {", lock);
+    const start = src.indexOf("gpuGuard.ownStart();", lock);
+    expect(lock).toBeGreaterThan(0);
+    expect(first).toBeGreaterThan(lock);
+    expect(start).toBeGreaterThan(first);
+    expect(src.slice(first, start)).toContain("app.exit(0)");
+    expect(src).toContain("if (parseLaunchArgs(argv).quit) app.quit();");
   });
 });

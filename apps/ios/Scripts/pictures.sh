@@ -1,0 +1,546 @@
+#!/bin/bash
+# Draws every screen and state of both FAKE apps on one simulator, light and dark, and prints each PNG into the job log
+# (@@BEGIN <label> <name> <size> <sha256>, "@@D " base64 lines, @@END <name>, then @@DONE). Run from CI by hand only.
+# usage: pictures.sh <label> <apps/ios dir to build> <simulator udid> <derived data dir> <output dir>
+set -uo pipefail
+# Capture the public control declarations from the same SDK that builds the pictures.
+if [ "$1" = after ] && [[ "${PICTURES_ONLY:-}" == *native-row* ]]; then
+  HEADER="$(xcrun --sdk iphonesimulator --show-sdk-path)/System/Library/Frameworks/UIKit.framework/Headers/UISegmentedControl.h"
+  grep -E 'initWithItems|selectedSegmentIndex|setImage:|imageForSegmentAtIndex|[Gg]lass|[Tt]racking' "$HEADER" | sed 's/^/IW SDK /'
+fi
+LABEL="$1"; IOS="$2"; SIM="$3"; DD="$4"; OUT="$5"
+mkdir -p "$OUT"
+cd "$IOS"
+xcodegen generate || exit 1
+# The apps resolve the shared package's dependencies as it pins them (OpenUI and swift-syntax), when it pins any.
+if [ -f Packages/MossPhoneKit/Package.resolved ]; then
+  mkdir -p MOSSPhone.xcodeproj/project.xcworkspace/xcshareddata/swiftpm
+  cp Packages/MossPhoneKit/Package.resolved MOSSPhone.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/Package.resolved
+fi
+for S in MOSS MOSSCode; do
+  xcodebuild -project MOSSPhone.xcodeproj -scheme "$S" -destination "id=$SIM" -derivedDataPath "$DD" -skipMacroValidation -clonedSourcePackagesDirPath "$DD-spm" CODE_SIGNING_ALLOWED=NO build 2>&1 | grep -E "error:|BUILD (SUCCEEDED|FAILED)"
+  [ "${PIPESTATUS[0]}" -eq 0 ] || exit 1
+done
+xcrun simctl boot "$SIM" 2>/dev/null || true
+xcrun simctl bootstatus "$SIM" -b >/dev/null
+xcrun simctl status_bar "$SIM" override --time 9:41 --batteryState charged --batteryLevel 100 --cellularBars 4 --wifiBars 3 || true
+# No first-run keyboard tips over the composer: mark the keyboard's introductions as seen (set before any app is launched).
+# The keys are the keyboard's own "seen" flags; the domain is printed afterwards so the log shows what the device holds.
+for K in KeyboardDidShowContinuousPathIntroduction DidShowContinuousPathIntroduction KeyboardContinuousPathIntroduction; do
+  xcrun simctl spawn "$SIM" defaults write com.apple.keyboard.preferences "$K" -bool true || true
+done
+xcrun simctl spawn "$SIM" defaults write com.apple.keyboard.preferences KeyboardContinuousPathEnabled -bool false || true
+echo "keyboard defaults:"; xcrun simctl spawn "$SIM" defaults read com.apple.keyboard.preferences 2>&1 | head -20
+PROD="$DD/Build/Products/Debug-iphonesimulator"
+xcrun simctl install "$SIM" "$PROD/MOSS.app" || exit 1
+xcrun simctl install "$SIM" "$PROD/MOSS Code.app" || exit 1
+MOSS=com.waifucave.moss.ios
+CODE=com.waifucave.moss.code.ios
+for B in $MOSS $CODE; do xcrun simctl privacy "$SIM" grant camera "$B" || true; done
+LONG="Could you also write up what changed this week, with the numbers from the sheet, and send it to the whole team before Friday so nobody is surprised on Monday morning when the new schedule starts?"
+
+# Native menu presentation requires a touch. Batch these states once per
+# appearance and use only screenshots taken after XCTest sees the named view.
+code_pictures() {
+  local ap="$1" test runner container name log
+  [ "${#picture_tests[@]}" -gt 0 ] || return 0
+  local args=()
+  for test in "${picture_tests[@]}"; do
+    args+=("-only-testing:MOSSCodeUITests/CodeLayoutPictures/$test")
+  done
+  log="$DD/code-layout-$ap.log"
+  xcodebuild test -project MOSSPhone.xcodeproj -scheme MOSSCode -destination "id=$SIM" \
+    -derivedDataPath "$DD" -clonedSourcePackagesDirPath "$DD-spm" -skipMacroValidation CODE_SIGNING_ALLOWED=NO \
+    -parallel-testing-enabled NO "${args[@]}" > "$log" 2>&1 || {
+      grep -E "Test Case|error:|Executed [0-9]+ tests" "$log" | tail -25
+      return 1
+    }
+  runner="$CODE.uitests.xctrunner"
+  container="$(xcrun simctl get_app_container "$SIM" "$runner" data)" || return 1
+  for name in "${picture_names[@]}"; do
+    cp "$container/tmp/code-$name.png" "$OUT/code-$name-$ap.png" || return 1
+    echo "@@SHOT code-$name-$ap $(date -u +%H:%M:%S)"
+  done
+}
+
+shoot() { # appearance, prefix, bundle, name, args...
+  local ap="$1" pre="$2" bid="$3" name="$4"; shift 4
+  # PICTURES_ONLY (a regular expression over "<app>-<name>"): draw only those, to keep a lane's own run short.
+  if [ -n "${PICTURES_ONLY:-}" ] && ! echo "$pre-$name" | grep -Eq "$PICTURES_ONLY"; then return; fi
+  if [ "$pre" = code ] && [ -f UITests/MOSSCode/CodeLayoutPictures.swift ]; then
+    local test=""
+    case "$name" in
+      layout-rest|layout-open|layout-session-menu) test=testSession ;;
+      layout-projects|layout-list-menu) test=testProjects ;;
+      layout-effort|layout-advanced) test=testEffort ;;
+      layout-plus) test=testPlus ;;
+      layout-changes) test=testChanges ;;
+      layout-files) test=testFiles ;;
+      composer-picker) test=testCompactPicker ;;
+      composer-plus) test=testExpandedPicker ;;
+    esac
+    if [ -n "$test" ]; then
+      picture_names+=("$name")
+      case " ${picture_tests[*]-} " in *" $test "*) ;; *) picture_tests+=("$test") ;; esac
+      return 0
+    fi
+  fi
+  xcrun simctl terminate "$SIM" "$bid" 2>/dev/null || true
+  if [ "$ap" = dark ]; then set -- -dark "$@"; fi
+  if ! xcrun simctl launch "$SIM" "$bid" -stillMotion "$@" >/dev/null; then echo "@@FAIL launch $pre-$name"; return; fi
+  # Wait for the screen to settle: at least 10 s, then until two shots 2 s apart are the same picture (up to 15 s more).
+  sleep 10
+  local f="$OUT/$pre-$name-$ap.png" prev="" cur="" i
+  for i in 1 2 3 4 5 6 7; do
+    xcrun simctl io "$SIM" screenshot --type=png "$f" >/dev/null 2>&1 || { echo "@@FAIL shot $pre-$name-$ap"; return; }
+    cur="$(shasum -a 256 "$f" | cut -d' ' -f1)"
+    [ "$cur" = "$prev" ] && break
+    prev="$cur"; sleep 2
+  done
+  [ "$cur" = "$prev" ] || echo "@@UNSETTLED $pre-$name-$ap"
+  echo "@@SHOT $pre-$name-$ap $(date -u +%H:%M:%S)"
+}
+
+record() { # appearance, prefix (moss or code), bundle, name, seconds, args...: a screen recording (no -stillMotion: the motion is what it shows)
+  local ap="$1" pre="$2" bundle="$3" name="$4" secs="$5"; shift 5
+  if [ -n "${PICTURES_ONLY:-}" ] && ! echo "$pre-$name" | grep -Eq "$PICTURES_ONLY"; then return; fi
+  xcrun simctl terminate "$SIM" "$bundle" 2>/dev/null || true
+  echo "@@RECORDING $pre-$name-$ap $(date -u +%H:%M:%S)"
+  if [ "$ap" = dark ]; then set -- -dark "$@"; fi
+  if ! xcrun simctl launch "$SIM" "$bundle" "$@" >/dev/null; then echo "@@FAIL launch $pre-$name"; return; fi
+  sleep 8
+  local f="$OUT/$pre-$name-$ap.mp4"
+  xcrun simctl io "$SIM" recordVideo --codec=h264 --force "$f" >/dev/null 2>&1 &
+  local pid=$! i
+  sleep "$secs"
+  # The recorder finishes its file on an interrupt; if it has not exited 15 s later it is stopped hard (a wait with no end held
+  # a whole run to its time limit once).
+  kill -INT "$pid" 2>/dev/null
+  for i in $(seq 1 15); do kill -0 "$pid" 2>/dev/null || break; sleep 1; done
+  if kill -0 "$pid" 2>/dev/null; then echo "@@STUCK record $pre-$name-$ap"; pkill -KILL -f "recordVideo.*$pre-$name-$ap" 2>/dev/null; kill -KILL "$pid" 2>/dev/null; fi
+  wait "$pid" 2>/dev/null
+  [ -s "$f" ] && echo "@@RECORDED $pre-$name-$ap" || echo "@@FAIL record $pre-$name-$ap"
+}
+
+picture_failure=0
+for AP in light dark; do
+  picture_tests=(); picture_names=()
+  xcrun simctl ui "$SIM" appearance "$AP" || exit 1
+  shoot $AP moss $MOSS daybreak-welcome -screen home -scenario unpaired
+  shoot $AP moss $MOSS daybreak-pair -screen pairScan
+  shoot $AP moss $MOSS daybreak-reaching -screen home -scenario threeHosts -settingsTab daybreak-reaching
+  shoot $AP moss $MOSS daybreak-waiting -screen home -scenario threeHosts -settingsTab daybreak-waiting
+  shoot $AP moss $MOSS daybreak-unavailable -screen home -scenario threeHosts -settingsTab daybreak-unavailable
+  shoot $AP moss $MOSS daybreak-unpaired -screen home -scenario threeHosts -settingsTab daybreak-unpaired
+  shoot $AP moss $MOSS daybreak-offline -screen home -scenario threeHosts -settingsTab daybreak-offline
+  shoot $AP code $CODE daybreak-welcome -screen home -scenario unpaired
+  shoot $AP code $CODE daybreak-pair -screen pairScan
+  shoot $AP code $CODE daybreak-reaching -screen home -scenario threeHosts -settingsTab daybreak-reaching
+  shoot $AP code $CODE daybreak-waiting -screen home -scenario threeHosts -settingsTab daybreak-waiting
+  shoot $AP code $CODE daybreak-unavailable -screen home -scenario threeHosts -settingsTab daybreak-unavailable
+  shoot $AP code $CODE daybreak-unpaired -screen home -scenario threeHosts -settingsTab daybreak-unpaired
+  shoot $AP code $CODE daybreak-offline -screen home -scenario threeHosts -settingsTab daybreak-offline
+  # The way from the connecting screen into the app: five held moments, and a film of the breathing and the whole leaving.
+  if [ "$LABEL" = after ]; then
+    for ms in 300 480 580 720 920; do
+      shoot $AP moss $MOSS "daybreak-connect-$ms" -screen home -scenario quiet -settingsTab "daybreak-connect-$ms"
+      shoot $AP code $CODE "daybreak-connect-$ms" -screen home -scenario quiet -settingsTab "daybreak-connect-$ms"
+    done
+    record $AP moss $MOSS daybreak-connect-film 13 -screen home -scenario quiet -settingsTab daybreak-connect
+    record $AP code $CODE daybreak-connect-film 13 -screen home -scenario quiet -settingsTab daybreak-connect
+  fi
+  for part in choices links session photos map; do
+    shoot "$AP" moss "$MOSS" "basic-$part" -screen conversation -scenario quiet -open alpha -settingsTab "basic-$part"
+  done
+  if [ "$LABEL" = after ]; then
+    for part in controls progress calculator discovery draft mail study functions physics flow breakdown scatter markets time weather tracking places offers media reservation routes table compare gallery; do
+      shoot "$AP" code "$CODE" "widgets-$part" -screen session -scenario quiet -open c2 -settingsTab "widgets-$part"
+    done
+  fi
+  for part in report charts fields choices; do
+    shoot "$AP" moss "$MOSS" "catalogue-$part" -screen conversation -scenario quiet -open alpha -settingsTab "catalogue-$part"
+    shoot "$AP" code "$CODE" "catalogue-$part" -screen session -scenario quiet -open c2 -settingsTab "catalogue-$part"
+  done
+  for pin in coral custom; do
+    for part in report charts fields choices; do
+      shoot "$AP" moss "$MOSS" "reply-$pin-$part" -screen home -scenario quiet -settingsTab "reply-$pin-$part"
+    done
+  done
+  # MOSS
+  # Fake metadata only. No value is entered and the secure field stays unfocused.
+  shoot $AP moss $MOSS private-entry -screen conversation -scenario privateEntry -open alpha
+  shoot $AP moss $MOSS private-rail -screen conversation -scenario privateEntry -open wren -rail
+  shoot $AP moss $MOSS home -screen home
+  shoot $AP moss $MOSS native-row -screen conversation -scenario quiet -open wren -UIPreferredContentSizeCategoryName UICTContentSizeCategoryAccessibilityXXXL
+  shoot $AP code $CODE native-row -screen home -UIPreferredContentSizeCategoryName UICTContentSizeCategoryAccessibilityXXXL
+  if [ "$AP" = light ]; then
+    shoot $AP moss $MOSS chat-spacing-largest -screen conversation -scenario seenSpacing -UIPreferredContentSizeCategoryName UICTContentSizeCategoryAccessibilityXXXL
+  fi
+  shoot $AP moss $MOSS seen-spacing -screen conversation -scenario seenSpacing
+  shoot $AP code $CODE seen-spacing -screen session -open c1 -scenario seenSpacing
+  shoot $AP moss $MOSS floating-short -screen conversation -scenario quiet -open wren
+  shoot $AP moss $MOSS floating-end -screen conversation -scenario quiet
+  # These fixtures live in the new Debug client only. The existing floating-middle
+  # and seen-spacing shots compare the same states on both revisions.
+  if [ "$LABEL" = after ]; then
+    for target in long card user; do
+      shoot "$AP" moss "$MOSS" "edge-$target" -screen conversation -scenario bottomEdge -scrollTo "edge-$target"
+      shoot "$AP" code "$CODE" "edge-$target" -screen session -open c2 -scenario bottomEdge -scrollTo "edge-$target"
+    done
+    shoot "$AP" moss "$MOSS" edge-keyboard -screen conversation -scenario bottomEdge -scrollTo edge-long -focus
+    shoot "$AP" code "$CODE" edge-keyboard -screen session -open c2 -scenario bottomEdge -scrollTo edge-long -focus
+  fi
+  shoot $AP moss $MOSS floating-middle -screen conversation -scenario visualReply -scrollTo v3
+  shoot $AP moss $MOSS floating-question -screen conversation -open luna
+  shoot $AP code $CODE floating-middle -screen session -scenario visualReply -open c2 -scrollTo v3
+  shoot $AP code $CODE floating-environments -screen environments -scenario tabBarMany
+  shoot $AP moss $MOSS chat-files -screen conversation -scenario replyFiles -open alpha -settingsTab files
+  shoot $AP moss $MOSS chat-keyboard -screen conversation -scenario quiet -focus
+  shoot $AP code $CODE chat-shard -screen settings -settingsTab shard
+  shoot $AP code $CODE shard-places -screen settings -settingsTab shard -scrollTo shard-places
+  shoot $AP code $CODE layout-rest -screen session -open c1 -scenario codeLayout
+  shoot $AP code $CODE layout-open -screen session -open c1 -scenario codeLayout -focus
+  shoot $AP code $CODE layout-projects -screen sessions -scenario codeLayout
+  if [ -f UITests/MOSSCode/CodeLayoutPictures.swift ]; then
+    shoot $AP code $CODE layout-plus
+    shoot $AP code $CODE layout-effort
+    shoot $AP code $CODE layout-advanced
+    shoot $AP code $CODE layout-session-menu
+    shoot $AP code $CODE layout-list-menu
+    # A comparison checkout can predate the two session panels.
+    if [ "$LABEL" = after ] || grep -q 'func testChanges(' UITests/MOSSCode/CodeLayoutPictures.swift; then
+      shoot $AP code $CODE layout-changes
+    fi
+    if [ "$LABEL" = after ] || grep -q 'func testFiles(' UITests/MOSSCode/CodeLayoutPictures.swift; then
+      shoot $AP code $CODE layout-files
+    fi
+  fi
+  shoot $AP code $CODE chat-home -screen home
+  shoot $AP code $CODE project-create -screen home -scenario projects -open create-project
+  shoot $AP code $CODE project-list -screen sessions -scenario projects
+  shoot $AP code $CODE project-lead -screen session -open c5 -scenario projects
+  shoot $AP code $CODE project-approval -screen session -open c2 -scenario projects
+  shoot $AP code $CODE project-canvas -screen canvas -scenario projects
+  shoot $AP code $CODE chat-canvas -screen canvas -scenario tabBar
+  shoot $AP code $CODE chat-environments -screen environments
+  shoot $AP code $CODE chat-busy -screen session -open c1 -scenario midTurn
+  record $AP moss $MOSS face-motion 8 -screen conversation
+  record $AP code $CODE shard-motion 8 -screen session -open c1 -scenario tabBar
+  shoot $AP code $CODE shard-top -screen session -open c1 -scenario tabBar
+  # The opening transcript, the face rail, search, and a switch between bots.
+  shoot $AP moss $MOSS first-bar -screen home
+  shoot $AP moss $MOSS first-empty -screen home -scenario empty
+  shoot $AP moss $MOSS pale-rail -screen home -scenario paleRail -rail
+  shoot $AP moss $MOSS first-rail-one -screen home -rail
+  shoot $AP moss $MOSS first-rail-three -screen home -scenario threeHosts -rail
+  shoot $AP moss $MOSS first-search -screen home -searchOpen
+  record $AP moss $MOSS first-rail-recording 12 -screen home -scenario threeHosts -cycleDrawer
+  # The top row stays at the top while the list scrolls under it.
+  shoot $AP moss $MOSS home-scrolled -screen home -scrollTo pip
+  shoot $AP moss $MOSS home-unreachable -screen home -scenario unreachable
+  shoot $AP moss $MOSS home-empty -screen home -scenario empty
+  shoot $AP moss $MOSS conversation-resting -screen conversation
+  shoot $AP moss $MOSS reply-quote -screen conversation -scenario quiet -draft "I can check that." -controls reply
+  shoot $AP moss $MOSS routine-result -screen conversation -open wren
+  shoot $AP moss $MOSS conversation-top -screen conversation -scrollTop
+  shoot $AP moss $MOSS conversation-top-reconnecting -screen conversation -scrollTop -reconnecting
+  shoot $AP moss $MOSS conversation-midturn -screen conversation -scenario midTurn
+  shoot $AP moss $MOSS tool-activity -screen conversation -open alpha -scenario toolActivity
+  shoot $AP moss $MOSS conversation-question -screen conversation -scenario questionSwitch
+  shoot $AP moss $MOSS conversation-card-inline -screen conversation -scenario longCardChat
+  shoot $AP moss $MOSS composer-expanded -screen conversation -draft "$LONG" -focus
+  shoot $AP moss $MOSS composer-picker -screen conversation -picker
+  shoot $AP moss $MOSS needs-you -screen cards
+  shoot $AP moss $MOSS needs-you-states -screen cards -scenario cardStates
+  shoot $AP moss $MOSS needs-you-provider -screen cards -scenario providerConsent
+  shoot $AP moss $MOSS pair-scan -screen pairScan
+  shoot $AP moss $MOSS pair-words -screen pairWords
+  # The app opened by the phone's own Camera link (the same call as the system's open): the screen that asks first, then the other app's link.
+  shoot $AP moss $MOSS pair-link -screen pairWords -pairLink
+  shoot $AP moss $MOSS pair-link-other -screen pairWords -pairLinkOther
+  shoot $AP moss $MOSS settings -screen settings
+  shoot $AP moss $MOSS settings-switch -screen settings -scenario threeHosts
+  shoot $AP moss $MOSS settings-hosts -screen settings -scenario multiHost -settingsTab phone
+  # Settings as a first page of tabs, and two tabs' pages.
+  shoot $AP moss $MOSS icon-appearance -screen settings -settingsTab appearance
+  shoot $AP moss $MOSS settings-tab-devices -screen settings -settingsTab devices
+  shoot $AP moss $MOSS host-plugins -screen settings -scenario quiet -settingsTab 'plugins'
+  shoot $AP moss $MOSS host-plugin -screen settings -scenario quiet -settingsTab 'plugins|weather'
+  shoot $AP moss $MOSS host-plugin-remove-card -screen settings -scenario quiet -settingsTab 'plugins|weather|remove'
+  shoot $AP moss $MOSS host-model-plugins -screen settings -scenario quiet -settingsTab 'plugins|models'
+  shoot $AP moss $MOSS host-tools -screen settings -scenario quiet -settingsTab 'tools'
+  shoot $AP moss $MOSS host-tools-plugin -screen settings -scenario quiet -settingsTab 'tools|web'
+  shoot $AP moss $MOSS host-tool -screen settings -scenario quiet -settingsTab 'tools|web|WebFetch'
+  shoot $AP moss $MOSS host-privacy -screen settings -scenario quiet -settingsTab 'privacy'
+  shoot $AP moss $MOSS host-keys -screen settings -scenario quiet -settingsTab 'keys'
+  shoot $AP moss $MOSS host-add-provider -screen settings -scenario quiet -settingsTab 'keys|provider'
+  shoot $AP moss $MOSS host-secret-new -screen settings -scenario quiet -settingsTab 'keys|new'
+  shoot $AP moss $MOSS host-secret -screen settings -scenario quiet -settingsTab 'keys|calendar'
+  shoot $AP moss $MOSS host-device -screen settings -scenario quiet -settingsTab 'devices|laptop0000000002'
+  shoot $AP moss $MOSS host-voice -screen settings -scenario quiet -settingsTab 'plugin:moss/voice'
+  shoot $AP moss $MOSS settings-tab-alpha -screen conversation -open alpha -settingsTab bot
+  for sample in idle-a idle-b thinking-a thinking-b asleep-a asleep-b; do
+    shoot $AP moss $MOSS "materials-$sample" -screen conversation -open alpha -settingsTab bot -materialSheet "$sample"
+  done
+  shoot $AP moss $MOSS settings-look-glow -screen conversation -open alpha -settingsTab bot-glow
+  shoot $AP moss $MOSS bot-routines -screen conversation -open alpha -settingsTab routines
+  shoot $AP moss $MOSS new-bot -screen home -newBot
+  shoot $AP moss $MOSS new-bot-try -screen home -newBotTry
+  # Replies with interface (openui-lang blocks): the phone's own choice (also at the largest text size), the desktop
+  # gallery's table and chart, form, calculator, and a block that can't be drawn (shown as its code).
+  shoot $AP moss $MOSS visual-reply -screen conversation -scenario visualReply
+  shoot $AP moss $MOSS visual-reply-largest -screen conversation -scenario visualReply -UIPreferredContentSizeCategoryName UICTContentSizeCategoryAccessibilityXXXL
+  shoot $AP moss $MOSS visual-trip -screen conversation -scenario visualReply -scrollTo v2
+  shoot $AP moss $MOSS visual-tip -screen conversation -scenario visualReply -scrollTo v4
+  # A user's bubble (Alpha's coral) put under the bot's top (its bottom edge at about 176, 150, 120 and 60 pt) and under the composer.
+  shoot $AP moss $MOSS under-top-176 -screen conversation -scenario visualReply -scrollTo v2
+  shoot $AP moss $MOSS under-top-150 -screen conversation -scenario visualReply -scrollTo v2 -scrollBy 26
+  shoot $AP moss $MOSS under-top-120 -screen conversation -scenario visualReply -scrollTo v2 -scrollBy 56
+  shoot $AP moss $MOSS under-top-60 -screen conversation -scenario visualReply -scrollTo v2 -scrollBy 116
+  shoot $AP moss $MOSS under-composer-above -screen conversation -scenario visualReply -scrollTo v5 -scrollBy -560
+  shoot $AP moss $MOSS under-composer-half -screen conversation -scenario visualReply -scrollTo v5 -scrollBy -600
+  shoot $AP moss $MOSS under-composer-behind -screen conversation -scenario visualReply -scrollTo v5 -scrollBy -640
+  shoot $AP moss $MOSS visual-fallback -screen conversation -scenario visualReply -scrollTo v6
+  # Cards in colour: the trip card for three bots (coral, sky, violet), a chart in a bot's colours, a text card with formatted words.
+  shoot $AP moss $MOSS colours-trip-coral -screen conversation -scenario cardColours -scrollTo t2
+  shoot $AP moss $MOSS colours-trip-sky -screen conversation -scenario cardColours -open wren -scrollTo t2
+  shoot $AP moss $MOSS colours-trip-violet -screen conversation -scenario cardColours -open ember -scrollTo t2
+  shoot $AP moss $MOSS colours-lines -screen conversation -scenario cardColours -open wren -scrollTo l2
+  shoot $AP moss $MOSS colours-text -screen conversation -scenario cardColours -scrollTo x2
+  # Commands that waited for the person: allowed, finished (exit 0, exit 2, a long command cut), declined; in their words.
+  shoot $AP moss $MOSS approvals -screen conversation -scenario approvals
+  # A message waiting for the next turn ("Queued"), one dropped ("Not delivered: why"), one the person's Stop dropped ("Not run").
+  shoot $AP moss $MOSS delivery -screen conversation -scenario delivery
+  # The engine's notices: the row at the top of the list, and the From MOSS list.
+  shoot $AP moss $MOSS notices-row -scenario notices
+  shoot $AP moss $MOSS notices -screen notices -scenario notices
+  # MOSS Code
+  shoot $AP code $CODE sessions -screen sessions
+  shoot $AP code $CODE sessions-scrolled -screen sessions -scrollTo c3
+  shoot $AP code $CODE sessions-unreachable -screen sessions -scenario unreachable
+  shoot $AP code $CODE sessions-empty -screen sessions -scenario empty
+  shoot $AP code $CODE session-resting -screen session -open c3
+  shoot $AP code $CODE tool-activity -screen session -open c1 -scenario toolActivity
+  shoot $AP code $CODE session-waiting -screen session
+  shoot $AP code $CODE session-running -screen session -open c1
+  # A long session (the visual replies) read from its top, its newest message far below.
+  shoot $AP code $CODE session-top-reconnecting -screen session -open c2 -scenario visualReply -scrollTop -reconnecting
+  shoot $AP code $CODE session-question -screen session -open c4
+  shoot $AP code $CODE session-long-question -screen session -open c5
+  shoot $AP code $CODE composer-expanded -screen session -open c3 -draft "$LONG" -focus
+  shoot $AP code $CODE composer-picker -screen session -open c3 -picker
+  shoot $AP code $CODE needs-you -screen cards
+  shoot $AP code $CODE pair-scan -screen pairScan
+  shoot $AP code $CODE pair-words -screen pairWords
+  shoot $AP code $CODE pair-link -screen pairWords -pairLink
+  shoot $AP code $CODE pair-link-other -screen pairWords -pairLinkOther
+  shoot $AP code $CODE settings -screen settings
+  shoot $AP code $CODE settings-hosts -screen settings -scenario multiHost -settingsTab phone
+  shoot $AP code $CODE settings-tab-appearance -screen settings -settingsTab appearance
+  shoot $AP code $CODE settings-tab-levels -screen settings -settingsTab levels
+  shoot $AP code $CODE settings-tab-devices -screen settings -settingsTab devices
+  shoot $AP code $CODE host-plugins -screen settings -scenario quiet -settingsTab 'plugins'
+  shoot $AP code $CODE host-plugin -screen settings -scenario quiet -settingsTab 'plugins|weather'
+  shoot $AP code $CODE host-plugin-remove-card -screen settings -scenario quiet -settingsTab 'plugins|weather|remove'
+  shoot $AP code $CODE host-model-plugins -screen settings -scenario quiet -settingsTab 'plugins|models'
+  shoot $AP code $CODE host-tools -screen settings -scenario quiet -settingsTab 'tools'
+  shoot $AP code $CODE host-tools-plugin -screen settings -scenario quiet -settingsTab 'tools|web'
+  shoot $AP code $CODE host-tool -screen settings -scenario quiet -settingsTab 'tools|web|WebFetch'
+  shoot $AP code $CODE host-privacy -screen settings -scenario quiet -settingsTab 'privacy'
+  shoot $AP code $CODE host-keys -screen settings -scenario quiet -settingsTab 'keys'
+  shoot $AP code $CODE host-add-provider -screen settings -scenario quiet -settingsTab 'keys|provider'
+  shoot $AP code $CODE host-device -screen settings -scenario quiet -settingsTab 'devices|laptop0000000002'
+  shoot $AP code $CODE host-voice -screen settings -scenario quiet -settingsTab 'plugin:moss/voice'
+  shoot $AP code $CODE new-session -screen newSession
+  shoot $AP code $CODE visual-reply -screen session -scenario visualReply
+  shoot $AP code $CODE visual-trip -screen session -scenario visualReply -scrollTo v2
+  shoot $AP code $CODE under-composer-half -screen session -scenario visualReply -scrollTo v5 -scrollBy -600
+  shoot $AP code $CODE colours-lines-picked -screen session -scenario cardColours -open c2 -scrollTo l2
+  shoot $AP code $CODE delivery -screen session -scenario delivery -open c2
+  shoot $AP code $CODE notices-row -screen sessions -scenario notices
+  shoot $AP code $CODE notices -screen notices -scenario notices
+  # MOSS Code's tab bar (the system's own: at most four session tabs and the search tab): four sessions; the list with it; a
+  # session not on the bar (shown in the search tab); the icon picker; and Edit bar with a search over sixty more sessions.
+  shoot $AP code $CODE bar-four -screen session -open c2 -scenario tabBar
+  shoot $AP code $CODE bar-home -screen sessions -scenario tabBar
+  shoot $AP code $CODE bar-seven-scrolled -screen session -open m2 -scenario tabBarMany
+  shoot $AP code $CODE bar-icons -screen barIcons -open c2 -scenario tabBar
+  shoot $AP code $CODE bar-edit -screen barEdit -scenario tabBarMany
+  # The system's glass selection and the sessions sidebar: the selection on each of the tabs in turn; a session not on the bar
+  # (in the search tab); the app opened plainly (on the latest session); the sidebar slid out over a session; no session at
+  # all (the search tab's list); and a recording of the selection moving from tab to tab.
+  shoot $AP code $CODE gate-bar-c1 -screen session -open c1 -scenario tabBar
+  shoot $AP code $CODE gate-bar-c3 -screen session -open c3 -scenario tabBar
+  shoot $AP code $CODE gate-bar-c4 -screen session -open c4 -scenario tabBar
+  shoot $AP code $CODE gate-off-bar-m2 -screen session -open m2 -scenario tabBarMany
+  shoot $AP code $CODE gate-opens-latest -scenario tabBar
+  shoot $AP code $CODE gate-sidebar -screen session -open c2 -scenario tabBar -sidebar
+  shoot $AP code $CODE gate-sidebar-largest -screen session -open c2 -scenario tabBar -sidebar -UIPreferredContentSizeCategoryName UICTContentSizeCategoryAccessibilityXXXL
+  shoot $AP code $CODE gate-empty -scenario empty
+  shoot $AP code $CODE first-panel -screen sessions -scenario threeHosts
+  shoot $AP code $CODE first-panel-scrolled -screen sessions -scenario tabBarMany -scrollTo m9
+  shoot $AP code $CODE first-search -screen sessions -scenario tabBar -searchOpen
+  record $AP code $CODE first-panel-recording 12 -screen session -open c1 -scenario threeHosts -cycleDrawer
+  record $AP code $CODE gate-recording 16 -screen session -open c1 -scenario tabBar -cycleTabs
+  # The composer's controls in MOSS Code: the model and effort label and the approval shield in the composer, the effort slider over
+  # the blurred screen (the keyboard up), the model and effort sheet, the approval levels and the confirmation before fully automatic
+  # (a mock). The sheet's three menus open are drawn by the UI test ComposerShapeUITests (a menu opens only on a touch).
+  shoot $AP code $CODE controls-resting -screen session -open c2 -scenario composerControls
+  shoot $AP code $CODE controls-resting-ask -screen session -open c3 -scenario composerControls
+  shoot $AP code $CODE controls-resting-accept-edits -screen session -open c1 -scenario composerControls
+  shoot $AP code $CODE controls-focused -screen session -open c2 -scenario composerControls -focus
+  # MOSS Code's composer at rest (the bots' compact pill) and opened (its two rows).
+  shoot $AP code $CODE composer-rest-draft -screen session -open c2 -scenario composerControls -draft "Save my changes"
+  shoot $AP code $CODE composer-rest -screen session -open c2 -scenario composerControls
+  shoot $AP code $CODE composer-open -screen session -open c2 -scenario composerControls -focus
+  # Opened with text (the send button shows), with a file, the plus menu over the keyboard, the widest level's amber shield, and the
+  # largest accessibility text size opened.
+  shoot $AP code $CODE composer-open-text -screen session -open c2 -scenario composerControls -draft "Run the tests again" -focus
+  shoot $AP code $CODE composer-open-file -screen session -open c2 -scenario composerControls -file -focus
+  shoot $AP code $CODE composer-plus -screen session -open c2 -scenario composerControls -focus -picker
+  shoot $AP code $CODE composer-automatic -screen session -open c2 -scenario composerControls -focus -controls automatic
+  shoot $AP code $CODE composer-open-largest -screen session -open c2 -scenario composerControls -focus -UIPreferredContentSizeCategoryName UICTContentSizeCategoryAccessibilityXXXL
+  shoot $AP code $CODE controls-slider -screen session -open c2 -scenario composerControls -focus -controls slider
+  shoot $AP code $CODE controls-model -screen session -open c2 -scenario composerControls -controls model
+  shoot $AP code $CODE controls-permission -screen session -open c2 -scenario composerControls -controls permission
+  shoot $AP code $CODE controls-confirm -screen session -open c2 -scenario composerControls -controls confirm
+  shoot $AP code $CODE controls-largest -screen session -open c2 -scenario composerControls -UIPreferredContentSizeCategoryName UICTContentSizeCategoryAccessibilityXXXL
+  # The largest accessibility text size (AX5): the last answer is above the composer, which is above the bar.
+  shoot $AP code $CODE bar-largest -screen session -open c2 -scenario tabBar -UIPreferredContentSizeCategoryName UICTContentSizeCategoryAccessibilityXXXL
+  shoot $AP moss $MOSS composer-largest -screen conversation -UIPreferredContentSizeCategoryName UICTContentSizeCategoryAccessibilityXXXL
+  # Names longer than their rows fade out at their ends: the lists, a bot's conversation, a session's, and Edit bar.
+  shoot $AP moss $MOSS names-home -screen home -scenario longNames
+  shoot $AP moss $MOSS names-conversation -screen conversation -scenario longNames -open longbot
+  shoot $AP code $CODE names-sessions -screen sessions -scenario longNames
+  shoot $AP code $CODE names-session -screen session -scenario longNames -open ln1
+  shoot $AP code $CODE names-edit -screen barEdit -scenario longNames -open ln1
+  # MOSS Code answers run the reading width with no bubble: a table and chart take it all, a small card is as wide as its content.
+  shoot $AP code $CODE fullwidth-tip -screen session -scenario visualReply -scrollTo v4
+  shoot $AP code $CODE fullwidth-choice -screen session -scenario visualReply -scrollTo v8
+  # MOSS Code's reasoning rows: titled and done, done with no title, hidden, one still running (a title longer than its row);
+  # then every row that opens, opened; both again at the largest text.
+  shoot $AP code $CODE thinking-rows -screen session -open c1 -scenario thinking
+  shoot $AP code $CODE thinking-open -screen session -open c1 -scenario thinking -thinkingOpen -scrollTop
+  shoot $AP code $CODE thinking-largest -screen session -open c1 -scenario thinking -UIPreferredContentSizeCategoryName UICTContentSizeCategoryAccessibilityXXXL
+  shoot $AP code $CODE thinking-open-largest -screen session -open c1 -scenario thinking -thinkingOpen -scrollTop -UIPreferredContentSizeCategoryName UICTContentSizeCategoryAccessibilityXXXL
+  code_pictures "$AP" || picture_failure=1
+done
+
+# XCTest's press is synchronous. Sample it with simctl while the finger is held,
+# only for explicitly requested simulator pictures and only on the new build.
+if [ "$LABEL" = after ] && [[ "${PICTURES_ONLY:-}" == *native-row* ]]; then
+  xcrun simctl ui "$SIM" appearance light
+  for scheme in MOSS MOSSCode; do
+    prefix=moss; bid="$MOSS"
+    if [ "$scheme" = MOSSCode ]; then prefix=code; bid="$CODE"; fi
+    runner="$bid.uitests.xctrunner"
+    # End the earlier simctl picture scenario before XCTest takes over the app.
+    xcrun simctl terminate "$SIM" "$bid" 2>/dev/null || true
+    xcodebuild test -project MOSSPhone.xcodeproj -scheme "$scheme" -destination "id=$SIM" \
+      -derivedDataPath "$DD" -clonedSourcePackagesDirPath "$DD-spm" -skipMacroValidation CODE_SIGNING_ALLOWED=NO \
+      -parallel-testing-enabled NO "-only-testing:${scheme}UITests/PhoneTabRowUITests/testHoldTabLensForPicture" \
+      > "$DD/row-hold-$prefix.log" 2>&1 &
+    pid=$!
+    for appearance in light dark; do
+      while kill -0 "$pid" 2>/dev/null; do
+        container="$(xcrun simctl get_app_container "$SIM" "$runner" data 2>/dev/null || true)"
+        marker="$container/tmp/moss-native-row-hold-$appearance"
+        if [ -n "$container" ] && [ -f "$marker" ]; then
+          cp "$container/tmp/moss-native-rest-$appearance.png" "$OUT/$prefix-native-rest-$appearance.png" || picture_failure=1
+          # Start independently of the still captures. On a busy runner
+          # simctl can take the entire hold to return from a screenshot.
+          if [[ "$PICTURES_ONLY" == *tab-motion* ]]; then
+            clip="$OUT/$prefix-tab-motion-$appearance.mp4"
+            (
+              xcrun simctl io "$SIM" recordVideo --codec=h264 --force "$clip" >/dev/null 2>&1 &
+              video_pid=$!
+              while [ -f "$marker" ] && kill -0 "$pid" 2>/dev/null; do sleep 0.1; done
+              kill -INT "$video_pid" 2>/dev/null || true
+              wait "$video_pid" || true
+              [ -s "$clip" ]
+            ) &
+            recorder=$!
+          fi
+          sleep 1.5
+          if [ -f "$marker" ]; then
+            xcrun simctl io "$SIM" screenshot --type=png "$OUT/$prefix-native-hold-$appearance.png" || picture_failure=1
+            sleep 2
+            if [ -f "$marker" ]; then
+              xcrun simctl io "$SIM" screenshot --type=png "$OUT/$prefix-native-held-$appearance.png" || picture_failure=1
+            fi
+          fi
+          if [[ "$PICTURES_ONLY" == *tab-motion* ]]; then
+            wait "$recorder" || picture_failure=1
+          fi
+          break
+        fi
+        sleep 0.5
+      done
+      if [[ "$PICTURES_ONLY" == *tab-motion* ]] && [ ! -s "$OUT/$prefix-tab-motion-$appearance.mp4" ]; then
+        echo "IW $prefix $appearance motion not captured"
+        picture_failure=1
+      fi
+      if [ ! -s "$OUT/$prefix-native-hold-$appearance.png" ]; then
+        echo "IW $prefix $appearance hold not captured"
+        picture_failure=1
+      fi
+    done
+    wait "$pid" || picture_failure=1
+    grep -E "Test Case|error:|Executed [0-9]+ tests" "$DD/row-hold-$prefix.log" | tail -10
+  done
+fi
+
+# Record the same real tap and interactive dismissal measured by the UI test.
+if [ "$LABEL" = after ] && [[ "${PICTURES_ONLY:-}" == *keyboard-motion* ]]; then
+  xcrun simctl ui "$SIM" appearance light
+  xcodebuild test -project MOSSPhone.xcodeproj -scheme MOSS -destination "id=$SIM" \
+    -derivedDataPath "$DD" -clonedSourcePackagesDirPath "$DD-spm" -skipMacroValidation CODE_SIGNING_ALLOWED=NO \
+    -parallel-testing-enabled NO -only-testing:MOSSUITests/KeyboardMotionUITests/testMessageAndComposerMoveTogether \
+    > "$DD/keyboard-motion.log" 2>&1 &
+  test_pid=$!
+  while kill -0 "$test_pid" 2>/dev/null; do
+    container="$(xcrun simctl get_app_container "$SIM" "$MOSS.uitests.xctrunner" data 2>/dev/null || true)"
+    flag="$container/tmp/moss-keyboard-measurement"
+    if [ -n "$container" ] && [ -f "$flag" ]; then
+      xcrun simctl io "$SIM" recordVideo --codec=h264 --force "$OUT/moss-keyboard-motion-light.mp4" >/dev/null 2>&1 &
+      video_pid=$!
+      for i in $(seq 1 60); do
+        [ -f "$flag" ] && kill -0 "$test_pid" 2>/dev/null || break
+        sleep 1
+      done
+      kill -INT "$video_pid" 2>/dev/null || true
+      wait "$video_pid" || true
+      break
+    fi
+    sleep 0.5
+  done
+  wait "$test_pid" || echo "IW keyboard motion test failed"
+  grep -E 'IW keyboard |IW frame |Test Case|error:' "$DD/keyboard-motion.log" | cut -c1-400
+fi
+
+# Inspect the actual installed primary as well as the two Appearance screens.
+if [ "$LABEL" = after ] && [[ "${PICTURES_ONLY:-}" == *moss-icon* ]]; then
+  python3 -B Scripts/test_release_icon.py "$PROD/MOSS.app" || picture_failure=1
+  xcrun simctl ui "$SIM" appearance light
+  xcodebuild test -project MOSSPhone.xcodeproj -scheme MOSS -destination "id=$SIM" \
+    -derivedDataPath "$DD" -clonedSourcePackagesDirPath "$DD-spm" -skipMacroValidation CODE_SIGNING_ALLOWED=NO \
+    -parallel-testing-enabled NO -only-testing:MOSSUITests/AppIconPictures/testReleaseIconOnHomeScreen \
+    > "$DD/icon-home.log" 2>&1 || picture_failure=1
+  grep -E "Test Case|error:" "$DD/icon-home.log" | tail -10
+  container="$(xcrun simctl get_app_container "$SIM" "$MOSS.uitests.xctrunner" data)"
+  cp "$container/tmp/moss-icon-home.png" "$OUT/moss-icon-home.png" || picture_failure=1
+fi
+
+# Print every PNG in the log, in the format decode-pictures.py reads.
+N=0
+for F in "$OUT"/*.png "$OUT"/*.mp4; do
+  [ -f "$F" ] || continue
+  NAME="$(basename "$F")"
+  echo "@@BEGIN $LABEL $NAME $(stat -f%z "$F") $(shasum -a 256 "$F" | cut -d' ' -f1)"
+  base64 -i "$F" | fold -w 200 | sed 's/^/@@D /'
+  echo "@@END $NAME"
+  N=$((N+1))
+done
+echo "@@MANIFEST $LABEL $N pictures"
+echo "@@DONE"
+exit "$picture_failure"

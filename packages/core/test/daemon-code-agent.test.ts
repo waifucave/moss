@@ -55,9 +55,9 @@ class Lines implements AsyncIterable<Uint8Array> {
 test("the doors refuse until the agents are up: a code-agent client is told to try again, a bridge hello is refused", async () => {
   const handlers = {};
   const doors = lateAgentDoors(handlers);
-  await expect(doors.codeAgent.open({ connId: 1, clientName: "x", toClient: () => {}, end: () => {} }, { cwd: "/" })).rejects.toThrow(/isn't running on this computer yet/);
+  await expect(doors.codeAgent.open({ connId: 1, clientName: "x", toClient: () => {}, end: () => {} }, { cwd: "/" })).rejects.toThrow(/isn't running on this environment yet/);
   expect(() => doors.codeAgent.input(1, "{}")).toThrow(/isn't running/);
-  expect(await doors.bridge.gate.accept("token", "s_1", 1)).toEqual({ ok: false, reason: "no agents are running on this computer" });
+  expect(await doors.bridge.gate.accept("token", "s_1", 1)).toEqual({ ok: false, reason: "no agents are running on this environment" });
   expect(Object.keys(handlers)).toEqual([]);
 });
 
@@ -132,8 +132,8 @@ describeWithEmbeddedRuntime("moss-core code-agent against the real daemon", () =
     input.push({ jsonrpc: "2.0", id: 3, method: "session/prompt", params: { sessionId, prompt: [{ type: "text", text: "hello" }] } });
     expect(((await reply(3))["result"] as { stopReason: string }).stopReason).toBe("end_turn");
 
-    // The daemon's `watchLevels` (the computer node's registry): the user lowering this computer's level reaches a
-    // running agent session at once, not only at its next turn. (The relay's own session reads the level at each ask.)
+    // A coding session holds its own level from its start (the computer's then): the computer's later drop leaves it, and the
+    // person's own `session.setLevel` reaches the running agent session at once, not only at its next turn. (The relay's own session reads the level at each ask.)
     const levels: Level[] = [];
     const setLevel = AcpAgentSession.prototype.setLevel;
     AcpAgentSession.prototype.setLevel = function (this: AcpAgentSession, level: Level) {
@@ -147,6 +147,10 @@ describeWithEmbeddedRuntime("moss-core code-agent against the real daemon", () =
       for (let i = 0; i < 1000 && levels.length === 0; i++) await Bun.sleep(10);
       expect(levels).toEqual(["ask-risky"]);
       await daemon!.mossParts.node()!.registry.setLevel("Studio", "read-only");
+      await Bun.sleep(300);
+      expect(levels).toEqual(["ask-risky"]);
+      expect(side.host.get(started.sessionId)?.level).toBe("ask-risky");
+      expect(await agents!.manager.setLevel(started.sessionId, "read-only")).toBe("now");
       for (let i = 0; i < 100 && levels.length === 1; i++) await Bun.sleep(10);
       expect(levels).toEqual(["ask-risky", "read-only"]);
     } finally {

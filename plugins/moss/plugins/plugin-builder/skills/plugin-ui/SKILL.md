@@ -66,11 +66,14 @@ your own, with a button of its own:
 - **Where it shows.** In a plugin with no bot, and beside a bot (`"app": true`): on every tab of the kinds
   `when.session` names (`bot`, `agent`, `coding`; every tab when absent). Inside a bot's plugin (no `app`): on that
   bot's tab only, whatever `when.session` says.
-- **The button** comes after the stock ones. Past three plugin panels on a tab, the rest go into one "Other panels"
-  menu. Pressing it opens your component in the panel; two panels are open at most, so a third pushes the oldest out.
+- **The button** comes after the stock ones, one button per plugin. A plugin with one panel gets a button that toggles it; a
+  plugin with several gets one button, named for the plugin, that opens a menu of its panels. When the title bar has no
+  room for every plugin, the least recently used go into one "Other panels" menu (your panels grouped under your plugin's name);
+  a plugin with a panel open always shows. Pressing it opens your component in the panel; two panels are open at most, so a third pushes the oldest out.
 - **Space**: your frame fills the panel's column and scrolls inside itself, like a `main` page ("Fitting the space you
   get"). The column is narrower than the main area: lay it out for a narrow width first.
-- **From your own frames** you can open, close or toggle it by its bare key, with the `shell.control` capability:
+- **From your own frames** you can open, close or toggle it by its bare key, with the `shell.control` capability, on
+  the person's own press or key in that frame (one call per press; any other is refused), on any tab:
   `const api = usePluginApi(); await api.shell.openPanel("sheets")` (`closePanel`, `togglePanel`). `shell.state()`
   lists it in `panels.available` and `panels.open` as `<your plugin id>#sheets`.
 - **Two panels in one plugin** each need their own `id`.
@@ -137,6 +140,61 @@ whole thing; plugin-host, "Tools that drive a page", says what the tools may do.
   (plugin-host, "Streams"): a Web `WritableStream<Uint8Array>` to your host half and a `ReadableStream<Uint8Array>` from
   it, for audio, frames and files, with back-pressure. A component opens to its host half and accepts what it opens;
   a stream ends when the frame goes. `api.points.stream(...)` reads a stream another plugin's point handler answers with.
+- A conversation with your host half (messages of any size, requests with answers, the host asking the page something) is
+  a channel, made from two streams:
+
+  ```tsx
+  import { openChannel, usePluginApi } from "@waifucave/moss-plugin-sdk/ui";
+  const api = usePluginApi();
+  const ch = await openChannel(api, "doc", { path }); // your host half's acceptChannels("doc", …) has said it is ready
+  ch.on(async (msg, bytes, reply) => {                // the host half's messages, and its requests (reply is set)
+    if ((msg as { ask?: string }).ask === "text") await reply!({ text: editor.getText() });
+  });
+  await ch.send({ type: "edited" });                         // a JSON value, and optionally bytes
+  const { msg, bytes } = await ch.request({ save: true }, docBytes, { timeoutMs: 20_000 });
+  ch.onClose((reason) => …);                                 // the host half or this page went, or either closed it
+  ```
+
+  Messages arrive whole and in order; a request's promise rejects on `timeout`, `failed` (the other end's handler threw
+  or called `reply.fail`) or `closed` (the channel ended first: its reason is the message). `send` and `request` resolve
+  once the stream has taken the message, so a host half that isn't reading holds the page back instead of filling memory.
+  A message is at most 128 MiB; a handler is never awaited, so it may itself `request` on the same channel. What the host
+  half sends before your `on` is set waits for it (up to 8 MiB). `bytes` is undefined when none were sent (an empty array arrives empty). One channel is two of the plugin's 24 open streams: a
+  plugin may have twelve at once. Test it with `channelPair()` and `fakeStreams()` from `@waifucave/moss-plugin-sdk/ui/testing`.
+
+## A part holding unsaved work
+
+A frame away from the screen for 60 seconds sleeps: its document is dropped and built again when it comes back, so what
+the page kept only in memory is gone. A part that holds unsaved work says so for as long as it does, and its frame is not
+put to sleep (a scrolled-away part, a hidden tab, a minimized window):
+
+```tsx
+import { useHoldAwake } from "@waifucave/moss-plugin-sdk/ui";
+useHoldAwake(dirty); // true while the document has unsaved changes; false (or unmounted) lets the usual timer apply
+```
+
+It holds only the frame it is called in, and only while it is true: closing the part still removes it, and a frame whose
+layer stopped is still shown as stopped. Save the document (or tell your host half) when the user leaves it, not only on sleep.
+
+While it holds, MOSS asks before the panel closes, its tab is left, or the app quits or restarts. When the work is on disk and comes back by itself the next time the panel opens, without the person doing anything,
+say so and nothing is asked (the frame is still kept awake):
+
+```tsx
+useHoldAwake(dirty, { survivesQuit: true });
+```
+
+## A panel's tab title
+
+A `panel` part is a tab in the panel's row, titled with its entry's `title` ("Sheets"). Say what it shows instead, so two
+tabs read "Budget.xlsx" and "Payroll.xlsx":
+
+```tsx
+import { useTabTitle } from "@waifucave/moss-plugin-sdk/ui";
+useTabTitle(doc ? doc.name : workingName); // again after a rename, a Save As or another file; undefined: the entry's title
+```
+
+It is text only, drawn by MOSS (never markup), at most 256 characters; the tab's icon stays the entry's `icon`. A part that
+doesn't use hooks calls the `setTitle` in its props itself (`null` gives the entry's title back).
 
 ## Points: what other plugins add to yours, and calling their handlers
 
@@ -216,7 +274,7 @@ Use it before something the user would want to know about, not for routine steps
 - Its page: a `main` entry keyed by your plugin's id, and a `sidebar.app` button (plugin-examples, `ex-app`).
 - The user's media: `files` and the pickers below; play and preview with `api.files.url(token)`; take drops with
   `api.files.onDrop`. The project file and caches: the host half's data folder (plugin-host).
-- Export: `api.files.pickSave` for the output, then either the host half runs an encoder installed on the computer
+- Export: `api.files.pickSave` for the output, then either the host half runs an encoder installed on the environment
   (ffmpeg) on the picks' real paths, with `"programs": true` (plugin-host, "Programs"), or the page encodes (WebCodecs,
   or a WebAssembly encoder such as ffmpeg.wasm, multi-threaded with `isolated`, below) and writes the bytes with
   `api.files.write(token, bytes)` on the save token.
@@ -297,6 +355,9 @@ paths:
   says why. It returns the function that stops listening.
 - `api.files.url(token)`: a URL on the page's own origin that a `<video>`, `<audio>` or `<img>` plays directly, served
   in ranges, so a large file never passes through the page's memory. It works for a file the plugin may read.
+- A file bigger than one call carries (a page's call holds about 1 MB): `writeLarge(api, path, bytes)` from
+  `@waifucave/moss-plugin-sdk/ui` writes it in pieces of 1,000,000 bytes, seen whole or not at all (plugin-host,
+  "Picked files", says how). It takes a tree path or a save pick's token.
 - Everything else with a picked file happens in the host half: pass the token with `api.host.call` (plugin-host,
   "Picked files").
 - Places no plugin may hold (the whole disk, the home folder itself, MOSS's own folder, secret places) are refused
@@ -315,6 +376,26 @@ a login for its images won't serve them into the page; fetch those through the h
 folder, a worker, the media URL, approval cards and the app around it; WebCodecs and WebGL are checked in a plain page
 only, so test them in yours. Without `isolated`, use a single-threaded build, or a program the host half runs
 (plugin-host, "Programs").
+
+## Code and assets from a download
+
+A big web build (an editor, a WebAssembly engine) comes as one of the plugin's `downloads` (plugin-manifest), not in its
+folder. `const { base } = await api.downloads.fetch("editor")` waits as long as the fetch takes and resolves with the
+prefix its files are served under on your own origin (`/_x/<plugin id>/editor/`). Poll `api.downloads.status("editor")`
+for `got` of `size` to draw progress, and ask the person before you fetch from a part MOSS ships.
+
+- **Assets** (wasm, images, fonts, JSON, styles): load them from `base`: `fetch(base + "engine_bg.wasm")`, or a
+  `<link rel="stylesheet" href={base + "style.css"}>`. HTML is never served there.
+- **A module in your part's realm** (a web build's glue): your built client can't `import()` a computed name, so the SDK
+  does it: `const glue = await api.downloads.import("editor", "gridcraft-web-1a2b.js"); await glue.default({ module_or_path:
+  base + "gridcraft-web-1a2b_bg.wasm" })`. The module's own relative imports (`./snippets/…/inline0.js`) resolve under
+  `base`. The path is relative, `.js` or `.mjs`, with no `..`, `?`, `#` or scheme.
+- **A build that boots in a document of its own**: make an `iframe` with no `src`, add it to your page, put on its window
+  what the build reads, add its stylesheets as `<link>` tags with `href` prefixed by `base`, then
+  `await api.downloads.import("editor", "assets/index-9f8e.js", { frame })`: the SDK adds the module script to that frame
+  and resolves once it has loaded. Only a frame of your part's own document, with no `src`, on your own origin.
+- The names of hashed files are often only in the build's `index.html`: your host half reads it
+  (`api.downloads.read("editor", "index.html", { encoding: "utf8" })`, plugin-host) and tells the page.
 
 ## A renderer for the avatar plugin
 

@@ -327,7 +327,7 @@ describe("the record of links, kept by the host", () => {
   });
 });
 
-describe("a title another computer sends", () => {
+describe("a title another environment sends", () => {
   test("is one plain line, or none, when its session is first held here", () => {
     const { host: laptop } = hostOn();
     const { host: studio } = hostOn();

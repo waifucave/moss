@@ -4,7 +4,7 @@
 // with the pairing's real id, forged words, the other device's id and a made-up card answer. The page's door is main's
 // `routeCall` (apps/desktop), joined to a real app connection and a real layer connection of the engine.
 //
-//   * no device is added on either side until the person presses the add card on each (the engine's own sealed card);
+//   * no device is added on either side until the person presses the host’s add card (the engine's own sealed card);
 //   * nothing the page is handed, a result, an error or an event, holds the four words, nor does any app connection's event;
 //   * the same page, pressing for the person (the positive control), pairs only through the card, and Remove asks on its own card.
 import { afterEach, expect, setDefaultTimeout, test } from "bun:test";
@@ -170,17 +170,19 @@ test("a page calling everything it can reach, with a key press on every call, ad
   }
   expect(await ok(a.app, "device.relay.get", {})).toEqual({ mode: "n0" });
 
+  await expect(page("device.pair.join", { code: "invalid" })).rejects.toThrow("own Settings page");
   // The page begins a pairing (its own press, in its own frame): the code is its to show. B's person joins it from B's app.
   const begun = (await page("device.pair.begin", {})) as { pairingId: string; qr: string };
   expect(typeof begun.qr).toBe("string");
   const joined = await ok<{ pairingId: string; words?: string[] }>(b.app, "device.pair.join", { code: begun.qr });
-  expect(joined.words).toBeUndefined();
+
   await until("A's terminal hearing the words", () => events(terminal).some((e) => e["type"] === "pairing_changed" && e["step"] === "words"));
   const words = events(terminal).find((e) => e["type"] === "pairing_changed" && e["step"] === "words")!["words"] as string[];
   expect(words).toHaveLength(4);
   const phrase = words.join(" ");
-  // The engine drew its card on each side by itself; nothing is paired.
-  await until("a card on each side", () => addCards(a).length === 1 && addCards(b).length === 1);
+  expect(joined.words).toEqual(words);
+  // Only the joining app received the comparison. Nothing is paired.
+  await until("only the host card", () => addCards(a).length === 1 && addCards(b).length === 0);
   const card = addCards(a)[0]!;
   expect(JSON.stringify(card)).toContain(phrase);
   const listA = await ok<Devices>(a.app, "device.list", {});
@@ -231,20 +233,18 @@ test("a page calling everything it can reach, with a key press on every call, ad
   // The terminal did hear them (so the check above could have failed).
   expect(forbidden(JSON.stringify(terminal.heard)).length).toBeGreaterThan(0);
 
-  // The positive control: a fresh pairing begun by the page pairs through the person's press on each card, and on nothing else.
+  // The positive control: a fresh pairing begun by the page pairs through the person's press on the host card, and on nothing else.
   const second = (await page("device.pair.begin", {})) as { pairingId: string; qr: string };
   await ok(b.app, "device.pair.join", { code: second.qr });
   // The first pairing ended (a wrong guess and the page's cancel above): its card is withdrawn on both sides, not left to be pressed. Only
-  // the new pairing's card is up on each.
-  await until("the new cards, and the first pairing's gone", () => addCards(a).length === 1 && addCards(b).length === 1);
+  // the new host card is up.
+  await until("the new cards, and the first pairing's gone", () => addCards(a).length === 1 && addCards(b).length === 0);
   const secondCardA = addCards(a)[0]!;
-  const secondCardB = addCards(b)[0]!;
+  expect(addCards(b)).toHaveLength(0);
   expect(secondCardA.id).not.toBe(card.id);
-  await press(a, secondCardA.id);
-  await Bun.sleep(100);
   expect((await ok<Devices>(a.app, "device.list", {})).devices).toHaveLength(1);
-  await press(b, secondCardB.id);
-  await until("both lists holding both computers", async () => (await ok<Devices>(a.app, "device.list", {})).devices.length === 2 && (await ok<Devices>(b.app, "device.list", {})).devices.length === 2);
+  await press(a, secondCardA.id);
+  await until("both lists holding both environments", async () => (await ok<Devices>(a.app, "device.list", {})).devices.length === 2 && (await ok<Devices>(b.app, "device.list", {})).devices.length === 2);
 
   // Remove: the page asks, the engine raises its own card, the device stays until the person presses it, and it goes after.
   const other = (await ok<Devices>(a.app, "device.list", {})).devices.find((d) => !d.isThis)!;

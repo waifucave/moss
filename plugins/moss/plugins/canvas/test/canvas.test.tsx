@@ -4,7 +4,7 @@ import { afterEach, describe, expect, test } from "bun:test";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { SAMPLE_SESSION_SCENE, type SessionSceneStep } from "@waifucave/moss-plugin-sdk/ui/testing";
 import { fakeCore, playSessionScene, runtimeWith, TestLayer, type FakeCore } from "@waifucave/moss-plugin-sdk/ui/testing";
-import { CanvasBar, CanvasCorner, CanvasStart, type ShellRoute } from "../client/entry";
+import { CanvasBar, CanvasStart, type ShellRoute } from "../client/entry";
 import { BACKENDS, FOLDERS, LAST_LINES, OPTIONS, RECENT } from "../gallery/fixtures";
 
 afterEach(() => cleanup());
@@ -326,6 +326,8 @@ describe("a block, pressed", () => {
     mount({ scene: [{ at: 0, event: { type: "session_changed", ts: T0, session: { id: "s_o", kind: "coding", computer: "Studio", status: "prompting", startedAt: T0, updatedAt: T0, title: "Port the parser", backend: "opencode", startedBy: { kind: "user" } } } }], playedTo: 0 });
     await waitFor(() => expect(block("s_o")).not.toBeNull());
     expect(block("s_o")!.style.getPropertyValue("--brand")).toBe("");
+    expect(block("s_o")!.querySelector("[data-shard]")).toBeNull();
+    expect(block("s_o")!.querySelector(".cv-markwrap")!.getAttribute("data-mood")).toBe("thinking");
     // The SDK's mark (no icon in this data: its letter), its only wrapper the name's tooltip.
     const mark = block("s_o")!.querySelector("[data-agent-mark]")!;
     expect(mark.getAttribute("data-agent-mark")).toBe("letter");
@@ -536,20 +538,16 @@ test("+ before the engine serves agent.recent: no folder dialog opens; the folde
   const panel = await screen.findByRole("dialog", { name: "New session" });
   await waitFor(() => expect(within(panel).getByRole("radio", { name: /MOSS's coding agent/ }).getAttribute("aria-checked")).toBe("true"));
   expect(h.core.calls.filter((c) => c.method === "ui.pick")).toEqual([]);
-  expect(within(panel).getByText("Choose a folder to start in.")).toBeDefined();
+  // The field already says it ("No folder yet", "Choose a folder…"): no second line.
+  expect(within(panel).queryByText("Choose a folder to start in.")).toBeNull();
+  expect(within(panel).getByRole("button", { name: "Choose a folder…" })).toBeDefined();
   expect((within(panel).getByRole("button", { name: "Create session" }) as HTMLButtonElement).disabled).toBe(true);
 });
 
-describe("the tab's corner", () => {
-  test("switches to the canvas with that session's block in view", () => {
-    const routes: ShellRoute[] = [];
-    render(
-      <TestLayer runtime={runtimeWith({ api: () => ({}) })} pluginId="moss/canvas" entry="canvas-corner" spot="session.corner">
-        <CanvasCorner props={{ session: "s_a", kind: "coding", navigate: (r) => routes.push(r) }} />
-      </TestLayer>,
-    );
-    fireEvent.click(screen.getByRole("button", { name: "Show on the canvas" }));
-    expect(routes).toEqual([{ route: "start", params: { session: "s_a" } }]);
+describe("the fixed canvas tab", () => {
+  test("returning from an ended session reveals its folded block", async () => {
+    mount({ playedTo: 20_000, params: { session: "s_d" } });
+    await waitFor(() => expect(block("s_d")?.getAttribute("data-motion")).toBe("ended"));
   });
 
   test("the canvas opened for a session centres its block", async () => {
@@ -618,4 +616,38 @@ describe("none and many", () => {
     await waitFor(() => expect(block("s_l")).not.toBeNull());
     expect(block("s_l")!.querySelector(".cv-title")!.getAttribute("title")).toBe(long);
   });
+});
+
+test("Home starts a named project with the chosen main agent, model and folder", async () => {
+  const h = mount({ playedTo: 1000, backends: BACKENDS.map((b) => ({ ...b, canOrchestrate: b.id === "claude-code" || b.id === "moss-code" })) });
+  fireEvent.click(await screen.findByRole("button", { name: "New session" }));
+  const panel = await screen.findByRole("dialog");
+  fireEvent.click(within(panel).getByRole("button", { name: "New project" }));
+  await within(panel).findByText("Opus 5.5 · high");
+  expect(within(panel).getByText(/delegates by instruction/)).toBeDefined();
+  fireEvent.click(within(panel).getByRole("radio", { name: /MOSS's coding agent/ }));
+  expect(within(panel).getByText(/limits built-in tools/)).toBeDefined();
+  await within(panel).findByText("Opus 5.5 · medium");
+  fireEvent.click(within(panel).getByRole("radio", { name: /Claude Code/ }));
+  await within(panel).findByText("Opus 5.5 · high");
+  const create = within(panel).getByRole("button", { name: "Create project" });
+  expect((create as HTMLButtonElement).disabled).toBe(true);
+  fireEvent.change(within(panel).getByLabelText("Project name"), { target: { value: "  Store  " } });
+  press(create);
+  await waitFor(() => expect(h.routes).toEqual([{ route: "agent", params: { session: "s_new" } }]));
+  expect(h.core.calls.find((c) => c.method === "agent.start")?.params).toEqual({
+    backend: "claude-code", root: "pick-1", projectName: "Store", model: "anthropic/claude-opus-5-5", effort: "high",
+  });
+});
+
+test("the Projects button on Home reopens a saved project without starting another agent", async () => {
+  const h = mount({ playedTo: 1000, scene: [{ at: 0, event: { type: "session_changed", ts: 1, session: {
+    id: "store", project: { id: "store", name: "Storefront" }, title: "Storefront", kind: "coding",
+    startedAt: 1, updatedAt: 1, computer: "Studio", status: "idle",
+  } } }] });
+  fireEvent.click(await screen.findByRole("button", { name: "Projects" }));
+  const panel = await screen.findByRole("dialog", { name: "New project" });
+  fireEvent.click(within(panel).getByRole("button", { name: "Storefront" }));
+  expect(h.routes).toEqual([{ route: "agent", params: { session: "store" } }]);
+  expect(h.core.calls.some((c) => c.method === "agent.start")).toBe(false);
 });

@@ -118,7 +118,9 @@ fn the_phone_core_builds_the_engines_bytes() {
     assert_eq!(bots.len(), 1);
     assert_eq!((bots[0].name.as_str(), bots[0].state.clone()), ("Alpha", Some(engine::BotState::Thinking)));
     let rec = engine::bot(&t["bot.records"]["bots"][0]).unwrap();
-    assert_eq!(rec.face.unwrap().shape.as_deref(), Some("drop"));
+    let rec_face = rec.face.unwrap();
+    assert_eq!(rec_face.shape.as_deref(), Some("drop"));
+    assert_eq!(rec_face.seed, Some(123_456_789));
     let made = engine::bot(&t["bot.create"]["bot"]).unwrap();
     assert_eq!((made.id.as_str(), made.main_session.as_str(), made.state.clone()), ("beta", "s_beta", None));
     let sum = engine::summary(&t["bot.summaries"]["summaries"][0]).unwrap();
@@ -148,6 +150,42 @@ fn the_phone_core_builds_the_engines_bytes() {
         assert_eq!(c.files.unwrap().chunk_bytes, 524288);
     } else {
         eprintln!("this tree has no session.composerOffers yet: checked in tests/typed.rs only");
+    }
+    if t["settings.list"].is_object() {
+        let list = engine::settings_list_of(&t["settings.list"]).unwrap();
+        assert_eq!(list.len(), 2);
+        assert_eq!((list[0].computer.as_str(), list[0].is_self, list[0].online, list[0].entries.len()), ("Studio", true, true, 8));
+        assert_eq!(list[0].entries[0].change, engine::SettingChange::No);
+        assert_eq!(list[0].entries[1].choices_from.as_deref(), Some("models"));
+        assert_eq!((list[0].entries[2].kind.as_str(), list[0].entries[2].set, list[0].entries[2].value.clone()), ("secret", Some(true), None));
+        assert_eq!((list[0].entries[3].change.clone(), list[0].entries[3].here_line.as_deref()), (engine::SettingChange::Here, Some("Do this on Studio")));
+        assert_eq!((list[0].entries[4].min, list[0].entries[4].max, list[0].entries[4].value.clone()), (Some(12.0), Some(20.0), Some(engine::SettingValue::Number { value: 14.0 })));
+        assert_eq!(list[0].entries[5].change, engine::SettingChange::Confirm);
+        assert_eq!(list[0].entries[5].choices.as_ref().unwrap()[1].confirm, true);
+        assert_eq!(list[0].entries[6].belongs, engine::SettingBelongs::Bot { id: "alpha".into() });
+        assert_eq!((list[1].computer.as_str(), list[1].online, list[1].as_of), ("Laptop", false, Some(1781260000000)));
+    } else {
+        panic!("the engine's tree has settings.list: its sample must parse");
+    }
+    if t["settings.choices"].is_object() {
+        let choices = engine::settings_choices_of(&t["settings.choices"]).unwrap();
+        assert_eq!(choices.len(), 2);
+        assert_eq!((choices[0].title.as_str(), choices[0].confirm), ("M1 · Fireworks", false));
+        assert_eq!((choices[1].title.as_str(), choices[1].confirm), ("M2 · Anthropic", true));
+    } else {
+        panic!("the engine's tree has settings.choices: its sample must parse");
+    }
+    if t["settings.set"].is_object() {
+        let updated = engine::settings_set_of(&t["settings.set"]).unwrap();
+        assert_eq!((updated.id.as_str(), updated.value.clone()), ("computer.level", Some(engine::SettingValue::Text { value: "automatic".into() })));
+    } else {
+        panic!("the engine's tree has settings.set: its sample must parse");
+    }
+    if t["settings_changed"].is_object() {
+        let (computer, ids) = engine::settings_change(&t["settings_changed"]).unwrap();
+        assert_eq!((computer.as_str(), ids), ("Studio", vec!["computer.level".to_string(), "ui.appearance".to_string()]));
+    } else {
+        panic!("the engine's tree has settings_changed: its sample must parse");
     }
 
     // The visible-text rule, from the engine's own function when this tree has it (protocol `visible-text.ts`).

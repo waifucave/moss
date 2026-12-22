@@ -1,0 +1,32 @@
+diff --git a/crates/ui-widgets/src/controls/disclosure.rs b/crates/ui-widgets/src/controls/disclosure.rs
+--- a/crates/ui-widgets/src/controls/disclosure.rs
++++ b/crates/ui-widgets/src/controls/disclosure.rs
+@@ -161,9 +161,15 @@
+ }
+-
++
++mod moss_icons;
++
+ impl Glyph for DisclosureGlyph {
+     fn directional(&self) -> bool {
+         self.open < 1.0
+     }
+-
++
+     fn paint(&self, painter: &Painter, tokens: &UiTokens, rect: Rect, color: Color32, mirrored: bool) {
++        if cfg!(target_arch = "wasm32") {
++            let bounds = Rect::from_center_size(rect.center(), Vec2::splat(self.side(tokens)));
++            return moss_icons::paint(painter, bounds, "dropdown", self.tone(tokens, color), mirrored, self.open);
++        }
+         let rect = Rect::from_center_size(rect.center(), Vec2::splat(self.side(tokens)));
+@@ -257,5 +263,10 @@
+     fn paint(&mut self, ui: &mut PaintUi<'_>, cx: &Cx<'_, Self>) {
+         let open = cx.anim_bool("open", cx.value().copied().unwrap_or(false), spec::OPEN_RISE);
+         let rect = Rect::from_center_size(cx.rect.center(), Vec2::splat(cx.style.glyph.side));
++        if cfg!(target_arch = "wasm32") {
++            let glyph = DisclosureGlyph::new(open);
++            let spec = crate::primitives::IconSpec::glyph(&glyph).color(cx.resolve(&cx.style.glyph.color));
++            return ui.draw().icon(rect, &spec);
++        }
+         let points = DisclosureGlyph::new(open).path(rect, cx.env.direction());
+         ui.draw().fill(&PaintShape::Polygon(points), cx.resolve(&cx.style.glyph.color));

@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { SAMPLE_SESSION_SCENE, sceneAt } from "@waifucave/moss-plugin-sdk/ui/testing";
 import type { BlockType } from "../client/model";
 import { buildModel } from "../client/model";
-import { COL_W, EMPTY_LAYOUT, GROUP_COLS, GROUP_ROWS, overlaps, place, rectOf, slotRect, type Layout, type LayoutBlock, type Point } from "../client/layout";
+import { COL_W, EMPTY_LAYOUT, fitOpenCard, GROUP_COLS, GROUP_ROWS, OPEN_GROW, openRoom, overlaps, place, rectOf, slotRect, type Layout, type LayoutBlock, type Point } from "../client/layout";
 import { BACKENDS } from "../gallery/fixtures";
 
 /** A small seeded PRNG (mulberry32), so a failing sequence can be replayed by its seed. */
@@ -97,5 +97,92 @@ describe("the layout is stable", () => {
     expect(Math.max(...rows)).toBe(GROUP_ROWS - 1);
     expect(new Set(Object.values(layout.slots).map((s) => s.col))).toEqual(new Set([0, 1, 2, 3].map((g) => g * GROUP_COLS)));
     expect(slotRect(layout.slots.r29!, "main").x).toBe(48 + 3 * GROUP_COLS * COL_W);
+  });
+});
+
+const SIZE_MAIN_W = 252;
+describe("an open block's card fits the room that is free", () => {
+  const B = (slot: { col: number; row: number }, type: BlockType = "main") => slotRect(slot, type);
+  const NATURAL = 205;
+  /** The card's box once fitted: its top moves up by `shift`, its height is `maxH`; its width is the open width. */
+  const cardBox = (closed: ReturnType<typeof B>, type: BlockType, room: ReturnType<typeof openRoom>) => {
+    const f = fitOpenCard(NATURAL, closed.h, room);
+    return { x: closed.x, y: closed.y - f.shift, w: closed.w + OPEN_GROW[type], h: f.maxH, ...f };
+  };
+
+  test("with the slot below free the card grows down; it never reaches another block's head", () => {
+    const me = B({ col: 0, row: 0 });
+    const others = [B({ col: 0, row: 3 }), B({ col: 1, row: 0 })];
+    const room = openRoom(me, me.w + OPEN_GROW.main, others);
+    const box = cardBox(me, "main", room);
+    expect(box.shift).toBe(0);
+    expect(box.h).toBe(NATURAL);
+    for (const o of others) expect(overlaps(box, o)).toBe(false);
+  });
+
+  test("with the block below close and the room above free the card rises over its own gap, and still covers no head", () => {
+    const me = B({ col: 0, row: 1 });
+    const above = B({ col: 0, row: 0 });
+    const below = B({ col: 0, row: 2 });
+    const room = openRoom(me, me.w + OPEN_GROW.main, [above, below]);
+    const box = cardBox(me, "main", room);
+    expect(box.shift).toBeGreaterThan(0);
+    expect(overlaps(box, below)).toBe(false);
+    expect(overlaps(box, above)).toBe(false);
+  });
+
+  test("with both neighbours near, the card is capped to what fits (its last line scrolls) and covers no head; the head and the composer are never squeezed out", () => {
+    const me = B({ col: 0, row: 1 });
+    const above = B({ col: 0, row: 0 });
+    const below = B({ col: 0, row: 2 });
+    const room = openRoom(me, me.w + OPEN_GROW.main, [above, below]);
+    // A card that needs more than the room: capped, and still clear of both.
+    const f = fitOpenCard(500, me.h, room);
+    const box = { x: me.x, y: me.y - f.shift, w: me.w + OPEN_GROW.main, h: f.maxH };
+    expect(f.maxH).toBeLessThan(500);
+    expect(f.maxH).toBeGreaterThanOrEqual(me.h);
+    expect(overlaps(box, above)).toBe(false);
+    expect(overlaps(box, below)).toBe(false);
+  });
+
+  test("a block in another column is no neighbour; with nothing around, the card is as tall as it wants", () => {
+    const me = B({ col: 0, row: 0 });
+    const far = B({ col: 2, row: 0 });
+    expect(openRoom(me, me.w + OPEN_GROW.main, [far])).toEqual({ down: Infinity, up: Infinity, grow: OPEN_GROW.main });
+    expect(fitOpenCard(NATURAL, me.h, { down: Infinity, up: Infinity })).toEqual({ shift: 0, maxH: NATURAL });
+  });
+
+  test("an open block's wider card does not reach its right-hand neighbour's head: on the real grid the next column is far enough, and a block the person put close beside it cuts the widening", () => {
+    // The grid: every block of each type, with the next column's block at the same height.
+    for (const type of ["main", "sub", "bot"] as const) {
+      const me = slotRect({ col: 0, row: 0 }, type);
+      const right = slotRect({ col: 1, row: 0 }, "main");
+      const room = openRoom(me, me.w + OPEN_GROW[type], [right]);
+      expect(room.grow).toBe(OPEN_GROW[type]);
+      const card = { x: me.x, y: me.y, w: me.w + room.grow, h: 205 };
+      expect(overlaps(card, right)).toBe(false);
+    }
+    // And the slot spacing itself: the open width and a gap fit inside one column.
+    expect(SIZE_MAIN_W + OPEN_GROW.main + 12).toBeLessThanOrEqual(COL_W);
+    // A dragged block right beside it, at the same height, 30 px off its right edge: the card widens only to the free part.
+    const me = slotRect({ col: 0, row: 0 }, "main");
+    const near = { x: me.x + me.w + 30, y: me.y, w: 252, h: 86 };
+    const room = openRoom(me, me.w + OPEN_GROW.main, [near]);
+    expect(room.grow).toBe(30 - 12);
+    expect(overlaps({ x: me.x, y: me.y, w: me.w + room.grow, h: 205 }, near)).toBe(false);
+    // A side neighbour is not "above" and takes no room away above or below.
+    expect(room.up).toBe(Infinity);
+    expect(room.down).toBe(Infinity);
+  });
+
+  test("opening a block moves no other block: the layout's slots are the same with or without anything open (the room is read, never written)", () => {
+    const blocks: LayoutBlock[] = [{ id: "a", type: "main", startedAt: 1 }, { id: "b", type: "main", startedAt: 2 }, { id: "c", type: "bot", startedAt: 3 }];
+    const placed = place(EMPTY_LAYOUT, blocks);
+    const rects = blocks.map((b) => rectOf(placed, b.id, b.type, {})!);
+    const before = JSON.stringify(rects);
+    // What opening does: it reads the others' boxes for its room.
+    openRoom(rects[0]!, rects[0]!.w + OPEN_GROW.main, rects.slice(1));
+    expect(place(placed, blocks)).toBe(placed);
+    expect(JSON.stringify(blocks.map((b) => rectOf(placed, b.id, b.type, {})!))).toBe(before);
   });
 });

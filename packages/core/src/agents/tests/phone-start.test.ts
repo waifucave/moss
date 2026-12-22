@@ -55,7 +55,7 @@ function backends(w: World) {
 
 const coding = (w: World) => w.host.list({ kind: "coding" });
 
-describe("a phone's start in a folder the computer has never run a session in", () => {
+describe("a phone's start in a folder the environment has never run a session in", () => {
   test("raises the no-sandbox OK card as the desktop's start does; nothing runs until the phone's signed answer; a forged one is refused", async () => {
     const { w, p, start } = await make({ sandbox: "none", script: [[{ say: "hello from the phone's session" }]] });
     mkdirSync(join(w.userHome, "brand-new-folder"), { recursive: true });
@@ -101,7 +101,7 @@ describe("the cards a phone's start raises are the desktop's", () => {
   /** A card without what differs by session and moment: its id, hash, session, its time and the pieces derived from them. */
   const shape = (c: { [k: string]: unknown }) => JSON.parse(JSON.stringify({ ...c, id: undefined, hash: undefined, session: undefined, createdAt: undefined, expiresAt: undefined, at: undefined, ts: undefined, options: (c.options as { id: string }[]).map((o) => ({ ...o, id: undefined })) }));
 
-  test("the no-sandbox OK (an agent MOSS can't count on, asked once per version and computer): the same card, word for word, from either", async () => {
+  test("the no-sandbox OK (an agent MOSS can't count on, asked once per version and environment): the same card, word for word, from either", async () => {
     const seen: unknown[] = [];
     for (const who of ["desktop", "phone"] as const) {
       const { w, p, start } = await make({ sandbox: "none", script: [[{ say: "x" }]] });
@@ -212,7 +212,7 @@ describe("what a phone's start is not", () => {
     expect(coding(w)).toHaveLength(1);
   });
 
-  test("never another computer: a phone naming one is refused before anything opens; the desktop's own door to another computer is the desktop's", async () => {
+  test("never another computer: a phone naming one is refused before anything opens; the desktop's own door to another environment is the desktop's", async () => {
     const { w, p, refusal } = await make({ otherComputers: { Laptop: "/nowhere" } });
     const named = await refusal(p.caller(), { computer: "Laptop", root: "home/Laptop/project1" });
     expect(named).toMatchObject({ code: "refused", message: expect.stringContaining("linked to (Studio)") });
@@ -296,4 +296,29 @@ describe("the folder is validated as the desktop's start validates it, and no lo
     expect(remembered).toHaveLength(1);
     expect(coding(w)).toHaveLength(2);
   });
+});
+
+test("a paired phone can start and finish a project on its environment with the ordinary session level", async () => {
+  const { w, p, methods, start, remembered } = await make({ durableHost: true, warmStart: false, level: "ask" });
+  const { session } = await start(p.caller(), { projectName: " Store ", prompt: "", model: "fake-model-a" });
+  expect(w.host.get(session)).toMatchObject({
+    kind: "coding", backend: "fake", level: "ask", model: "fake-model-a", root: "home/Studio/project1",
+    project: { id: session, name: "Store" },
+  });
+  expect(remembered).toEqual([]);
+  expect(await methods["agent.finishProject"]!({ session }, { caller: p.caller() })).toEqual({ ok: true });
+  expect(w.host.get(session)?.project).toBeUndefined();
+  expect(w.host.get(session)?.status).toBe("stopped");
+});
+
+test("project calls use the live pairing record and the same environment as a phone session", async () => {
+  const { w, p, methods, start, refusal } = await make({ durableHost: true, warmStart: false });
+  const params = { projectName: "Store", prompt: "" };
+  expect(await refusal(p.caller(), { ...params, computer: "Laptop" })).toMatchObject({ code: "refused" });
+  const { session } = await start(p.caller(), params);
+  const caller = p.caller();
+  await p.revoke();
+  expect(await refusal(caller, params)).toMatchObject({ code: "refused" });
+  await expect(methods["agent.finishProject"]!({ session }, { caller })).rejects.toMatchObject({ code: "refused" });
+  expect(w.host.get(session)?.project?.id).toBe(session);
 });

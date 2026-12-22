@@ -91,6 +91,7 @@ describe("auth custom (row 1.17): the bundled xAI plugin's handler in a real plu
     try {
       await approve(opened, broker, "acme-custom");
       started = await startModelPlugins({ registry: opened.registry, host: ph.host, pluginSecrets: ph.pluginSecrets, home, secrets: slots, fetch: wire, addApiHandlers: (h) => ph.addApiHandlers(h) });
+      await started.settled; // every code adapter has answered (the catalog is up before that)
       const auth = createPluginAuth({
         registry: opened.registry, host: ph.host, secrets: slots, pluginSecrets: secrets,
         // The device flow itself (xAI's servers) stands in here: its URL, then the token it would store.
@@ -198,6 +199,7 @@ export const adapter = {
       expect(opened.folders.okText("acme-oauth", "macos").lines.join(" ")).toContain(`127.0.0.1:${oauth.port}`);
       await approve(opened, broker, "acme-oauth");
       started = await startModelPlugins({ registry: opened.registry, host: ph.host, pluginSecrets: ph.pluginSecrets, home, secrets: new DaemonStore(), addApiHandlers: (h) => ph.addApiHandlers(h) });
+      await started.settled; // every code adapter has answered (the catalog is up before that)
       // The daemon's own flow, on a free callback port here (the daemon's is OAUTH_CALLBACK_PORT, Codex's registration).
       const oauthRun = (entry: { authorizeUrl: string; tokenUrl: string; clientId: string; scopes?: string[] }): OAuthRun => {
         let resolveUrl!: (u: string) => void;
@@ -251,6 +253,7 @@ export const adapter = {
       expect(opened.registry.get("acceptance-oauth")?.issues ?? []).toEqual([]);
       await approve(opened, broker, "acceptance-oauth");
       started = await startModelPlugins({ registry: opened.registry, host: ph.host, pluginSecrets: ph.pluginSecrets, home, secrets: new DaemonStore(), addApiHandlers: (h) => ph.addApiHandlers(h) });
+      await started.settled; // every code adapter has answered (the catalog is up before that)
       const oauthRun = (entry: { authorizeUrl: string; tokenUrl: string; clientId: string; scopes?: string[] }): OAuthRun => {
         let resolveUrl!: (u: string) => void;
         const authorizeUrl = new Promise<string>((r) => { resolveUrl = r; });
@@ -371,6 +374,7 @@ export const adapter = {
     try {
       await approve(opened, broker, "acme-oauth");
       started = await startModelPlugins({ registry: opened.registry, host: ph.host, pluginSecrets: ph.pluginSecrets, home, secrets: new DaemonStore(), addApiHandlers: (h) => ph.addApiHandlers(h), oauth: renewal });
+      await started.settled; // every code adapter has answered (the catalog is up before that)
       const oauthRun = (entry: { authorizeUrl: string; tokenUrl: string; clientId: string; scopes?: string[] }): OAuthRun => {
         let resolveUrl!: (u: string) => void;
         const authorizeUrl = new Promise<string>((r) => { resolveUrl = r; });

@@ -1,0 +1,444 @@
+package com.waifucave.moss.phone.ui
+
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.*
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.unit.dp
+import com.waifucave.moss.phone.model.*
+import com.waifucave.moss.phone.vm.SettingsModel
+import kotlinx.coroutines.launch
+
+// Settings' own pages of the paired environment, in the rows and words of the desktop's Settings (plugins/moss/plugins/settings/client)
+// and the look of this phone's. The same pages as the iPhone's `HostSettingsPages.swift`.
+
+/** A page behind a row of one of the environment's tabs. */
+internal sealed class HostPage {
+    data class Plugin(val id: String) : HostPage()
+    data object ModelPlugins : HostPage()
+    data class Tools(val server: String) : HostPage()
+    data class Tool(val server: String, val name: String) : HostPage()
+    data object AddProvider : HostPage()
+    data class Provider(val id: String, val name: String) : HostPage()
+    data class Secret(val name: String?) : HostPage()
+    data class Device(val id: String) : HostPage()
+
+    fun title(model: SettingsModel): String = when (this) {
+        is Plugin -> model.host.plugins.firstOrNull { it.id == id }?.name ?: "Plugin"
+        ModelPlugins -> "Model providers"
+        is Tools -> model.host.tools?.firstOrNull { it.server == server }?.name ?: "Tools"
+        is Tool -> model.host.tools?.firstOrNull { it.server == server }?.tools?.firstOrNull { it.name == name }?.title ?: "Tool"
+        AddProvider -> "Add a provider"
+        is Provider -> name
+        is Secret -> name ?: "Add a secret"
+        is Device -> model.host.devices.firstOrNull { it.id == id }?.name ?: "Device"
+    }
+}
+
+private const val TOOLS_HELP = "Ask follows your environment's level. Always block refuses every use, and the bot is told. A tool that only reads may run without a card at Ask. An always-allowed tool also runs in routines, and after its plugin is updated."
+private const val OFFERED_HELP = "Off hides a tool and refuses calls to it. On demand lets bots look it up when they need it. Always on gives it to them from the start."
+
+/** A quiet line under a row: what became of its last change. */
+@Composable
+private fun HostNote(text: String?, modifier: Modifier = Modifier) {
+    if (text != null) Text(text, style = MossType.footnote, color = MossTheme.colors.secondary, modifier = modifier.padding(horizontal = 16.dp, vertical = 4.dp))
+}
+
+/** A group's heading with its question mark. */
+@Composable
+private fun HelpHeader(title: String, help: String) {
+    var open by remember { mutableStateOf(false) }
+    val c = MossTheme.colors
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        SettingsSectionHeader(title, end = 0.dp)
+        IconButton(onClick = { open = true }, modifier = Modifier.padding(top = 14.dp).size(40.dp)) {
+            Icon(MossIcon.Help.vector, "About $title", tint = c.secondary, modifier = Modifier.size(16.dp))
+        }
+    }
+    if (open) AlertDialog(onDismissRequest = { open = false }, title = { Text(title) }, text = { Text(help) },
+        confirmButton = { TextButton(onClick = { open = false }) { Text("OK", color = c.text) } }, containerColor = c.card)
+}
+
+/** A row that opens a page: its name, one quiet line and the value at its end. */
+@Composable
+private fun PageRow(title: String, line: String = "", value: String = "", tag: String, open: () -> Unit) {
+    val c = MossTheme.colors
+    Row(Modifier.fillMaxWidth().heightIn(min = 52.dp).testTag(tag).clickable(role = Role.Button, onClick = open).padding(horizontal = 16.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Column(Modifier.weight(1f)) {
+            FadingText(title, MossType.body, c.text, maxLines = 2)
+            if (line.isNotEmpty()) FadingText(line, MossType.line, c.secondary, maxLines = 2)
+        }
+        if (value.isNotEmpty()) FadingText(value, MossType.body, c.secondary, maxLines = 2, modifier = Modifier.widthIn(max = 170.dp))
+        Icon(MossIcon.ChevronRight.vector, null, tint = c.secondary, modifier = Modifier.size(18.dp))
+    }
+}
+
+@Composable
+private fun PressRow(title: String, tag: String, destructive: Boolean = false, enabled: Boolean = true, press: () -> Unit) {
+    val c = MossTheme.colors
+    Text(title, style = MossType.body, color = if (!enabled) c.secondary else if (destructive) c.destructive else c.text,
+        modifier = Modifier.fillMaxWidth().testTag(tag).clickable(enabled = enabled, role = Role.Button, onClick = press).heightIn(min = 52.dp).padding(horizontal = 16.dp, vertical = 15.dp))
+}
+
+@Composable
+private fun SwitchRow(title: String, on: Boolean, enabled: Boolean, tag: String, change: (Boolean) -> Unit) {
+    SettingsLabeledRow(label = title) { SettingsSwitch(on, enabled, Modifier.testTag(tag).semantics { contentDescription = title }, change) }
+}
+
+/** A row's value with the system's menu of what it may be. */
+@Composable
+private fun <T> MenuRow(label: String, current: String, options: List<Pair<T, String>>, selected: T?, tag: String, help: String? = null, pick: (T) -> Unit) {
+    val c = MossTheme.colors
+    var open by remember { mutableStateOf(false) }
+    var asking by remember { mutableStateOf(false) }
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Box(Modifier.weight(1f).testTag(tag)) {
+            SettingsLabeledRow(label = label) {
+                Box {
+                    FadingMenuTrigger(label = label, currentTitle = current, onClick = { open = true })
+                    DropdownMenu(expanded = open, onDismissRequest = { open = false }, containerColor = c.card) {
+                        options.forEach { (value, title) ->
+                            DropdownMenuItem(text = {
+                                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    FadingText(title, MossType.body, c.text, maxLines = 2, modifier = Modifier.weight(1f))
+                                    if (value == selected) Icon(MossIcon.Check.vector, null, tint = c.text, modifier = Modifier.size(18.dp))
+                                }
+                            }, onClick = { open = false; pick(value) })
+                        }
+                    }
+                }
+            }
+        }
+        if (help != null) IconButton(onClick = { asking = true }, modifier = Modifier.padding(end = 8.dp).size(40.dp)) {
+            Icon(MossIcon.Help.vector, "About $label", tint = c.secondary, modifier = Modifier.size(16.dp))
+        }
+    }
+    if (asking && help != null) AlertDialog(onDismissRequest = { asking = false }, title = { Text(label) }, text = { Text(help) },
+        confirmButton = { TextButton(onClick = { asking = false }) { Text("OK", color = c.text) } }, containerColor = c.card)
+}
+
+// The tabs
+
+/** What the environment's own pages add to a tab, or draw in its place; false when the tab is the settings list's alone. */
+@Composable
+internal fun HostTab(id: String, model: SettingsModel, now: Long, open: (HostPage) -> Unit) {
+    when (id) {
+        "plugins" -> PluginsTab(model, open)
+        "tools" -> ToolsTab(model, open)
+        "privacy" -> PrivateFilesTab(model)
+        "devices" -> DevicesTab(model, now, open)
+    }
+}
+
+@Composable
+private fun PluginsTab(model: SettingsModel, open: (HostPage) -> Unit) {
+    val (many, rest) = model.host.plugins.partition { it.provider }
+    HelpHeader("Installed plugins", "Each runs with only the OKs you gave it. Turn one off to stop everything it adds.")
+    SettingsGroup {
+        rest.forEach { PluginRow(it, open) }
+        if (many.isNotEmpty()) PageRow("Model providers", value = "${many.size}", tag = "settings-model-plugins") { open(HostPage.ModelPlugins) }
+    }
+}
+
+@Composable
+private fun PluginRow(plugin: HostPlugin, open: (HostPage) -> Unit) {
+    val c = MossTheme.colors
+    if (plugin.notYet) Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp).semantics(mergeDescendants = true) {}) {
+        FadingText(plugin.name, MossType.body, c.secondary, maxLines = 2)
+        Text("Not available in this build yet", style = MossType.line, color = c.secondary)
+    } else PageRow(plugin.name, plugin.reason.orEmpty(), plugin.state.words, "settings-plugin-${plugin.id}") { open(HostPage.Plugin(plugin.id)) }
+}
+
+@Composable
+private fun ToolsTab(model: SettingsModel, open: (HostPage) -> Unit) {
+    LaunchedEffect(model) { model.host.loadTools() }
+    val groups = model.host.tools
+    HelpHeader("What each tool may do", TOOLS_HELP)
+    SettingsGroup {
+        when {
+            groups == null -> Box(Modifier.fillMaxWidth().height(52.dp), contentAlignment = Alignment.Center) { CircularProgressIndicator(Modifier.size(20.dp), color = MossTheme.colors.secondary, strokeWidth = 2.dp) }
+            groups.isEmpty() -> QuietRow("No plugin gives your bots tools yet.")
+            else -> groups.forEach { g ->
+                PageRow(g.name, if (g.tools.any { it.isNew }) "New: asks until you set it" else "", g.permission?.title ?: "Mixed", "settings-tools-${g.server}") { open(HostPage.Tools(g.server)) }
+            }
+        }
+    }
+    HostNote("Always allow runs a tool without asking, for every bot here.", Modifier.padding(horizontal = 16.dp))
+}
+
+@Composable
+private fun QuietRow(text: String) = Text(text, style = MossType.body, color = MossTheme.colors.secondary, modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp))
+
+@Composable
+private fun PrivateFilesTab(model: SettingsModel) {
+    val c = MossTheme.colors
+    val scope = rememberCoroutineScope()
+    val host = model.host
+    var draft by remember { mutableStateOf("") }
+    fun add() { val typed = draft; scope.launch { if (host.addPrivate(typed)) draft = "" } }
+    HelpHeader("Private files", "Bots and coding sessions can't read these on this environment. A folder covers everything in it.")
+    SettingsGroup {
+        if (host.rules.isEmpty()) QuietRow("No private files yet.")
+        host.rules.forEach { r ->
+            key(r.rule) {
+                Row(Modifier.fillMaxWidth().heightIn(min = 52.dp).padding(start = 16.dp, end = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    FadingText(r.place, MossType.body, c.text, maxLines = 2, modifier = Modifier.weight(1f))
+                    TextButton(onClick = { scope.launch { host.removePrivate(r) } }, enabled = "reads:${r.rule}" !in host.busy,
+                        modifier = Modifier.semantics { contentDescription = "Remove ${r.place}" }) { Text("Remove", style = MossType.line, color = c.secondary) }
+                }
+                HostNote(host.notes["reads:${r.rule}"])
+            }
+        }
+    }
+    SettingsSectionHeader("Folder or file")
+    SettingsGroup {
+        Row(Modifier.fillMaxWidth().padding(start = 6.dp, end = 8.dp, top = 6.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            CompactSettingField(draft, { draft = it }, "~/Private", KeyboardType.Uri, alignEnd = false, onDone = ::add,
+                modifier = Modifier.weight(1f).testTag("settings-private-field").semantics { contentDescription = "Folder or file" })
+            TextButton(onClick = ::add, enabled = draft.isNotBlank(), modifier = Modifier.testTag("settings-private-add")) { Text("Add", style = MossType.line, color = if (draft.isBlank()) c.secondary else c.text) }
+        }
+        HostNote(host.notes["reads.add"])
+    }
+}
+
+/** Under the stored keys: adding a provider, and in MOSS the secrets saved for the bots. */
+@Composable
+internal fun KeysTabMore(model: SettingsModel, open: (HostPage) -> Unit) {
+    Spacer(Modifier.height(16.dp))
+    SettingsGroup { PageRow("Add a provider", tag = "settings-add-provider") { open(HostPage.AddProvider) } }
+    if (model.app != PhoneApp.moss) return
+    LaunchedEffect(model) { model.host.loadSecrets() }
+    HelpHeader("Saved secrets", "Passwords and tokens for your bots. A bot uses one by its name and never sees it.")
+    SettingsGroup {
+        model.host.secrets.orEmpty().forEach { s ->
+            val used = s.lastUsed?.let { "Last used " + java.text.DateFormat.getDateInstance(java.text.DateFormat.MEDIUM).format(java.util.Date(it)) }
+            PageRow(s.name, listOfNotNull(s.purpose.ifEmpty { null }, used).joinToString(" · "), tag = "settings-secret-${s.name}") { open(HostPage.Secret(s.name)) }
+        }
+        PageRow("Add a secret", tag = "settings-add-secret") { open(HostPage.Secret(null)) }
+    }
+}
+
+@Composable
+private fun DevicesTab(model: SettingsModel, now: Long, open: (HostPage) -> Unit) {
+    HelpHeader("Paired devices", "Every device sees every bot. The main environment runs them. Removing a device or choosing another main environment asks you on a card first.")
+    SettingsGroup {
+        model.host.devices.forEach { d -> PageRow(d.name, deviceLine(d, now), if (d.isMain) "Main" else "", "settings-device-${d.id}") { open(HostPage.Device(d.id)) } }
+    }
+}
+
+private fun deviceLine(d: HostDevice, now: Long): String =
+    (listOf(d.kind.name) + d.apps.map { if (it == PhoneApp.moss) "MOSS" else "MOSS Code" } +
+        if (d.online) "Online now" else d.lastSeen?.let { "Last seen " + TimeText.divider(it, now) } ?: "Not seen yet").joinToString(" · ")
+
+// The pages behind the rows
+
+@Composable
+internal fun HostPageBody(page: HostPage, model: SettingsModel, now: Long, open: (HostPage) -> Unit, back: (Int) -> Unit, field: @Composable (SettingsEntry) -> Unit) {
+    Spacer(Modifier.height(16.dp))
+    when (page) {
+        is HostPage.Plugin -> PluginPage(page.id, model, field)
+        HostPage.ModelPlugins -> SettingsGroup { model.host.plugins.filter { it.provider }.forEach { PluginRow(it, open) } }
+        is HostPage.Tools -> PluginToolsPage(page.server, model, open)
+        is HostPage.Tool -> ToolPage(page.server, page.name, model)
+        HostPage.AddProvider -> AddProviderPage(model, open)
+        is HostPage.Provider -> ProviderKeyPage(page.id, model) { back(2) }
+        is HostPage.Secret -> SecretPage(page.name, model) { back(1) }
+        is HostPage.Device -> DevicePage(page.id, model, now)
+    }
+}
+
+/** One plugin: its switch, its own fields, its notifications, and removing it, which the engine asks about on its card. */
+@Composable
+private fun PluginPage(id: String, model: SettingsModel, field: @Composable (SettingsEntry) -> Unit) {
+    val scope = rememberCoroutineScope()
+    val host = model.host
+    LaunchedEffect(id) { host.loadMuted() }
+    val plugin = host.plugins.firstOrNull { it.id == id } ?: return SettingsGroup { QuietRow("This plugin was removed.") }
+    SettingsGroup {
+        SwitchRow(plugin.name, plugin.enabled, "plugin:$id" !in host.busy, "settings-plugin-switch") { on -> scope.launch { host.setPlugin(plugin, on) } }
+        if (plugin.state != HostPlugin.State.running && plugin.state != HostPlugin.State.off) HostNote(plugin.state.words)
+        HostNote(plugin.reason)
+        HostNote(host.notes["plugin:$id"])
+        model.fieldsOf(id).forEach { key(it.id) { field(it) } }
+        val muted = host.muted
+        if (plugin.mutable && muted != null) {
+            SwitchRow("Notifications", id !in muted, "mute:$id" !in host.busy, "settings-plugin-notifications") { on -> scope.launch { host.setMuted(plugin, !on) } }
+            HostNote(host.notes["mute:$id"])
+        }
+    }
+    if (plugin.removable) {
+        Spacer(Modifier.height(22.dp))
+        SettingsGroup {
+            PressRow("Remove plugin", "settings-plugin-remove", destructive = true, enabled = "remove:$id" !in host.busy) { scope.launch { host.remove(plugin) } }
+            HostNote(host.notes["remove:$id"])
+        }
+    }
+}
+
+/** The two choices of a tool, or of every tool of a plugin (`tool` null). */
+@Composable
+private fun ToolChoices(model: SettingsModel, server: String, tool: String?, permission: ToolPermission?, offers: Boolean, availability: ToolAvailability?, declared: ToolAvailability?) {
+    val scope = rememberCoroutineScope()
+    val host = model.host
+    MenuRow("What it may do", permission?.title ?: "Mixed", ToolPermission.entries.map { it to it.title }, permission, "settings-tool-permission") { scope.launch { host.setTool(server, tool, it) } }
+    if (offers) MenuRow("Offered", availability?.title ?: "Mixed", ToolAvailability.entries.map { it to if (it == declared) "${it.title} (default)" else it.title }, availability, "settings-tool-offered",
+        if (availability == ToolAvailability.OnDemand) "$OFFERED_HELP A conversation already running may keep it loaded until it starts over." else OFFERED_HELP) { scope.launch { host.setTool(server, tool, it) } }
+    HostNote(host.toolNote(server, tool))
+}
+
+@Composable
+private fun PluginToolsPage(server: String, model: SettingsModel, open: (HostPage) -> Unit) {
+    val group = model.host.tools?.firstOrNull { it.server == server }
+    LaunchedEffect(server) { if (group == null) model.host.loadTools() }
+    if (group == null) return
+    SettingsSectionHeader("All tools")
+    SettingsGroup { ToolChoices(model, server, null, group.permission, group.offers, group.availability, null) }
+    SettingsSectionHeader("Each tool")
+    SettingsGroup {
+        group.tools.forEach { t ->
+            val offered = when (t.availability) { null -> ""; ToolAvailability.Off -> "Not offered"; else -> t.availability.title }
+            PageRow(t.title, if (t.isNew) "New: asks until you set it" else offered, t.permission.title, "settings-tool-${t.name}") { open(HostPage.Tool(server, t.name)) }
+        }
+    }
+}
+
+@Composable
+private fun ToolPage(server: String, name: String, model: SettingsModel) {
+    val c = MossTheme.colors
+    val scope = rememberCoroutineScope()
+    val host = model.host
+    val tool = host.tools?.firstOrNull { it.server == server }?.tools?.firstOrNull { it.name == name } ?: return
+    SettingsGroup { ToolChoices(model, server, name, tool.permission, tool.availability != null, tool.availability, tool.declared) }
+    if (tool.rules.isEmpty()) return
+    SettingsSectionHeader("Always allowed for")
+    SettingsGroup {
+        tool.rules.forEach { r ->
+            val who = host.botName(r.bot)
+            Row(Modifier.fillMaxWidth().heightIn(min = 52.dp).padding(start = 16.dp, end = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                FadingText(if (r.environments.isEmpty()) who else "$who, on ${r.environments.joinToString(", ")} only", MossType.body, c.text, maxLines = 2, modifier = Modifier.weight(1f))
+                TextButton(onClick = { scope.launch { host.takeBack(server, name, r.bot) } }, modifier = Modifier.semantics { contentDescription = "Take back $who's Always allow" }) {
+                    Text("Take back", style = MossType.line, color = c.secondary)
+                }
+            }
+        }
+    }
+}
+
+/** The providers that take a key and have none yet. */
+@Composable
+private fun AddProviderPage(model: SettingsModel, open: (HostPage) -> Unit) {
+    LaunchedEffect(model) { model.host.loadProviders() }
+    var query by remember { mutableStateOf("") }
+    val all = model.host.providers
+    SettingsSearch(query, "Find a provider", "settings-provider-search") { query = it }
+    val found = all.orEmpty().filter { it.name.contains(query.trim(), ignoreCase = true) }
+    SettingsGroup {
+        when {
+            all == null -> Box(Modifier.fillMaxWidth().height(88.dp), contentAlignment = Alignment.Center) { CircularProgressIndicator(Modifier.size(20.dp), color = MossTheme.colors.secondary, strokeWidth = 2.dp) }
+            found.isEmpty() -> QuietRow(if (query.isBlank()) "Every provider here has its key." else "No provider matches.")
+            else -> found.forEach { p -> PageRow(p.name, tag = "settings-provider-${p.id}") { open(HostPage.Provider(p.id, p.name)) } }
+        }
+    }
+}
+
+/** A field for what must not be kept: the page's own short-lived state, emptied the moment it is sent or the page goes. */
+@Composable
+private fun TypedOnce(value: String, change: (String) -> Unit, label: String, tag: String, done: () -> Unit) {
+    CompactSettingField(value, change, label, KeyboardType.Password, password = true, alignEnd = false, onDone = done,
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 6.dp, vertical = 8.dp).testTag(tag).semantics { contentDescription = label })
+}
+
+@Composable
+private fun ProviderKeyPage(id: String, model: SettingsModel, saved: () -> Unit) {
+    val scope = rememberCoroutineScope()
+    val host = model.host
+    val provider = remember(id) { host.providers?.firstOrNull { it.id == id } } ?: return
+    var typed by remember { mutableStateOf("") }
+    DisposableEffect(id) { host.clearNote("key"); onDispose { typed = "" } }
+    fun save() {
+        val key = typed.trim()
+        typed = ""
+        if (key.isNotEmpty()) scope.launch { if (host.saveKey(provider, key)) { model.reloadSettings(); saved() } }
+    }
+    SettingsGroup {
+        TypedOnce(typed, { typed = it }, "Paste a key", "settings-key-field", ::save)
+        PressRow("Save", "settings-key-save", enabled = typed.isNotBlank() && "key" !in host.busy, press = ::save)
+        HostNote(host.notes["key"])
+    }
+}
+
+/** A new secret, or one that is replaced or removed. Its value is never shown. */
+@Composable
+private fun SecretPage(name: String?, model: SettingsModel, done: () -> Unit) {
+    val c = MossTheme.colors
+    val scope = rememberCoroutineScope()
+    val host = model.host
+    var newName by remember { mutableStateOf("") }
+    var purpose by remember { mutableStateOf(host.secrets?.firstOrNull { it.name == name }?.purpose.orEmpty()) }
+    var typed by remember { mutableStateOf("") }
+    var asking by remember { mutableStateOf(false) }
+    DisposableEffect(name) { host.clearNote("secret"); onDispose { typed = "" } }
+    val chosen = name ?: newName.trim()
+    val ready = SavedSecret.named(chosen) && purpose.isNotBlank() && typed.isNotEmpty() && "secret" !in host.busy
+    fun save() {
+        if (!ready) return
+        val value = typed
+        typed = ""
+        scope.launch { if (host.saveSecret(chosen, purpose.trim(), value)) done() }
+    }
+    val field = Modifier.fillMaxWidth().padding(horizontal = 6.dp, vertical = 8.dp)
+    SettingsGroup {
+        if (name == null) {
+            CompactSettingField(newName, { newName = it }, "Name", KeyboardType.Ascii, alignEnd = false, onDone = {}, modifier = field.testTag("settings-secret-name").semantics { contentDescription = "Name" })
+            if (chosen.isNotEmpty() && !SavedSecret.named(chosen)) HostNote("A name has letters, numbers, dots and dashes only.")
+        }
+        CompactSettingField(purpose, { purpose = it.take(500) }, "What it is for", KeyboardType.Text, alignEnd = false, onDone = {}, modifier = field.testTag("settings-secret-purpose").semantics { contentDescription = "What it is for" })
+        TypedOnce(typed, { typed = it.take(8192) }, if (name == null) "Secret" else "New secret", "settings-secret-value", ::save)
+        PressRow(if (name == null) "Save" else "Replace", "settings-secret-save", enabled = ready, press = ::save)
+        HostNote(host.notes["secret"])
+    }
+    if (name == null) return
+    Spacer(Modifier.height(22.dp))
+    SettingsGroup { PressRow("Remove", "settings-secret-remove", destructive = true, enabled = "secret" !in host.busy) { asking = true } }
+    if (asking) AlertDialog(onDismissRequest = { asking = false }, title = { Text("Remove $name?") }, containerColor = c.card,
+        confirmButton = { TextButton(onClick = { asking = false; scope.launch { if (host.removeSecret(name)) done() } }) { Text("Remove for good", color = c.destructive) } },
+        dismissButton = { TextButton(onClick = { asking = false }) { Text("Cancel", color = c.text) } })
+}
+
+@Composable
+private fun DevicePage(id: String, model: SettingsModel, now: Long) {
+    val c = MossTheme.colors
+    val scope = rememberCoroutineScope()
+    val host = model.host
+    val device = host.devices.firstOrNull { it.id == id } ?: return SettingsGroup { QuietRow("This device was removed.") }
+    var draft by remember(id) { mutableStateOf<String?>(null) }
+    val typed = draft ?: device.name
+    val dirty = typed.isNotBlank() && typed.trim() != device.name
+    fun save() { scope.launch { if (host.rename(device, typed)) draft = null } }
+    SettingsSectionHeader("Name")
+    SettingsGroup {
+        Row(Modifier.fillMaxWidth().padding(start = 6.dp, end = 8.dp, top = 6.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            CompactSettingField(typed, { draft = it.take(63) }, "Name", KeyboardType.Text, alignEnd = false, onDone = ::save,
+                modifier = Modifier.weight(1f).testTag("settings-device-name").semantics { contentDescription = "Name" })
+            if (dirty) TextButton(onClick = ::save, modifier = Modifier.testTag("settings-device-save")) { Text("Save", style = MossType.line, color = c.text) }
+        }
+        HostNote(deviceLine(device, now) + if (device.isMain) " · Main" else "")
+    }
+    val canBeMain = device.kind == HostDevice.Kind.Environment && !device.isMain
+    if (!canBeMain && device.isSelf) return HostNote(host.notes["device:$id"], Modifier.padding(horizontal = 16.dp))
+    Spacer(Modifier.height(22.dp))
+    SettingsGroup {
+        val free = "device:$id" !in host.busy
+        if (canBeMain) PressRow("Make main", "settings-device-main", enabled = free) { scope.launch { host.makeMain(device) } }
+        if (!device.isSelf) PressRow("Remove", "settings-device-remove", destructive = true, enabled = free) { scope.launch { host.remove(device) } }
+        HostNote(host.notes["device:$id"])
+    }
+}

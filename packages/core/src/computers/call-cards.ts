@@ -95,78 +95,91 @@ function fieldsFor(computer: string, method: string, params: unknown): { kind: C
       const body = data.encoding === "utf8" && typeof data.text === "string"
         ? codeOr(data.text, "Content")
         : { detail: { type: "rows" as const, rows: [{ label: "Content", value: `binary, ${typeof data.base64 === "string" ? Math.floor((data.base64.length * 3) / 4) : 0} bytes` }] } };
-      return { kind: "tool", fields: { title: text("Write a file from another computer"), what: text("Write this file?"), computer: on, paths: pathsField([str(p.path)]), ...body } };
+      return { kind: "tool", fields: { title: text("Write a file from another environment"), what: text("Write this file?"), computer: on, paths: pathsField([str(p.path)]), ...body } };
     }
     case "tree.remove":
       return { kind: "tool", fields: {
-        title: text("Delete from another computer"), what: text(p.recursive === true ? "Delete this, and everything in it?" : "Delete this?"),
+        title: text("Delete from another environment"), what: text(p.recursive === true ? "Delete this, and everything in it?" : "Delete this?"),
         computer: on, paths: pathsField([str(p.path)]),
       } };
     case "tree.move":
       return { kind: "tool", fields: {
-        title: text("Move from another computer"), what: text("Move this?"), computer: on,
+        title: text("Move from another environment"), what: text("Move this?"), computer: on,
         paths: pathsField([str(p.from), str(p.to)]),
       } };
     case "tree.mkdir":
-      return { kind: "tool", fields: { title: text("Make a folder from another computer"), what: text("Make this folder?"), computer: on, paths: pathsField([str(p.path)]) } };
+      return { kind: "tool", fields: { title: text("Make a folder from another environment"), what: text("Make this folder?"), computer: on, paths: pathsField([str(p.path)]) } };
     case "tree.symlink":
       return { kind: "tool", fields: {
-        title: text("Make a link from another computer"), what: text("Make this link?"), computer: on,
+        title: text("Make a link from another environment"), what: text("Make this link?"), computer: on,
         paths: pathsField([str(p.path)]), ...codeOr(str(p.target) ?? "", "Points to"),
       } };
     case TREE_TRANSFER: {
       const move = p.operation === "move";
       return { kind: "tool", fields: {
-        title: text(move ? "Move between computers" : "Copy between computers"),
-        what: text(move ? "Move these files from one computer to the other?" : "Copy these files from one computer to the other?"),
+        title: text(move ? "Move between environments" : "Copy between environments"),
+        what: text(move ? "Move these files from one environment to the other?" : "Copy these files from one environment to the other?"),
         computer: text(`${named(str(p.source), "?")} → ${named(str(p.destination), "?")}`),
         paths: pathsField([str(p.from), str(p.to)]),
       } };
     }
     case "terminal.open":
       return { kind: "tool", fields: {
-        title: text("Open a terminal from another computer"), what: text("Open a terminal here? Whatever is typed in it runs as you."),
+        title: text("Open a terminal from another environment"), what: text("Open a terminal here? Whatever is typed in it runs as you."),
         computer: on, paths: pathsField([str(p.cwd) ?? "(the home folder)"]),
       } };
     case "mcp.mirror":
       return { kind: "tool", fields: {
-        title: text("Install a tool server from another computer"), what: text("Install and run this MCP server here?"),
+        title: text("Install a tool server from another environment"), what: text("Install and run this MCP server here?"),
         computer: on, source: text(named(str(p.server), "(no name)")), ...codeOr(canonicalJson(p.config ?? null), "Its setup"),
       } };
     case "computer.setLevel": {
       const level = str(p.level) as Level | undefined;
       const label = level !== undefined && level in LEVEL_NAMES ? LEVEL_NAMES[level] : named(level, "(no level)");
       return { kind: "change", change: "computer-level", fields: {
-        title: text("Change a computer's level"), what: text(`Set this computer to "${label}"?`),
+        title: text("Change an environment's level"), what: text(`Set this environment to "${label}"?`),
         computer: text(named(str(p.name), plainOf(computer))),
       } };
     }
     case "tree.grant": {
+      // Tree 1.4: one file's write in pieces, a plugin's on another computer (`files-pieced/tree-backend.ts`): the file
+      // replaced whole once its pieces are in; nothing else here.
+      if (p.file !== undefined) {
+        return { kind: "tool", fields: {
+          title: text("Let a plugin on another environment write a file here"),
+          what: text(`A plugin on another environment may write this file on ${named(computer, "this environment")}, replacing it whole${p.createDirs === true ? ", and make the folders on the way" : ""}. Allow it?`),
+          computer: on, paths: pathsField([str(p.file)]),
+        } };
+      }
       // A mount's write grants (lane XC's slice b; tree 1.3): the command runs on the other computer, and through the live
       // folder it may change files here (create, change, rename, delete) until it ends, in each folder below, WHOLE (a
       // path it names opens its containing folder). ONE card per command and computer (the coordinator's ruling: never a
       // card per folder), small: the command, then "may change files in:" and the folders, with this computer's name.
       const folders = Array.isArray(p.folders) ? p.folders.map((f) => str(f)) : [undefined];
       return { kind: "tool", fields: {
-        title: text("Let a command from another computer change files here"),
+        title: text("Let a command from another environment change files here"),
         // Per BOT, not per session (the coordinator's item 5): the bot's live folder is one for all its sessions, and a
         // change through it uses the narrowest live grant of any of them (`EngineGrants.forChange`).
-        what: text(`While this command runs on the other computer, the bot that runs it (its conversation and its side threads) may change files in ${folders.length === 1 ? "this folder" : `these ${folders.length} folders`} on ${named(computer, "this computer")}, each whole; never the folders around them, a .git or settings that run later. Allow it?`),
+        what: text(`While this command runs on the other environment, the bot that runs it (its conversation and its side threads) may change files in ${folders.length === 1 ? "this folder" : `these ${folders.length} folders`} on ${named(computer, "this environment")}, each whole; never the folders around them, a .git or settings that run later. Allow it?`),
         computer: on, ...codeOr(str(p.command) ?? "", "Command"), paths: pathsField(folders),
       } };
     }
     case "tool.run": {
       const tool = named(str(p.tool), "(no tool)");
-      const input = (typeof p.input === "object" && p.input !== null ? p.input : {}) as { command?: unknown; cwd?: unknown };
+      const input = (typeof p.input === "object" && p.input !== null ? p.input : {}) as { command?: unknown; cwd?: unknown; shell?: unknown };
       if (p.tool === "Bash" && typeof input.command === "string") {
+        const code = codeOr(input.command, "Command");
+        // A PowerShell choice is named on the card, as a detail row; a plain Bash command's card is as it was.
+        const shellRow = input.shell === "powershell" ? { label: "Shell", value: "PowerShell" } : undefined;
+        const shown = shellRow === undefined ? code : code.detail?.type === "rows" ? { detail: { type: "rows" as const, rows: [shellRow, ...code.detail.rows] } } : { ...code, detail: { type: "rows" as const, rows: [shellRow] } };
         return { kind: "tool", fields: {
           // A yes lets the command write the folder it runs in (lane XC step 3b, fence/peer-floor.ts), the card says so.
-          title: text("Run a command from another computer"), what: text("Run this command? It can change files only in the folder below, not in the folders around it, and never its .git or settings that run later."), computer: on,
-          ...codeOr(input.command, "Command"), ...(typeof input.cwd === "string" ? { paths: pathsField([input.cwd]) } : {}),
+          title: text("Run a command from another environment"), what: text("Run this command? It can change files only in the folder below, not in the folders around it, and never its .git or settings that run later."), computer: on,
+          ...shown, ...(typeof input.cwd === "string" ? { paths: pathsField([input.cwd]) } : {}),
         } };
       }
       return { kind: "tool", fields: {
-        title: text("Use a tool from another computer"), what: text("Use the tool named below?"), computer: on, source: text(tool),
+        title: text("Use a tool from another environment"), what: text("Use the tool named below?"), computer: on, source: text(tool),
         ...codeOr(canonicalJson(p.input ?? null), "Input"),
       } };
     }
@@ -180,7 +193,7 @@ function fieldsFor(computer: string, method: string, params: unknown): { kind: C
  *  exactly this line, so a paired computer can word the rest of its card but never its first line (the stage 1
  *  review). */
 export function callCardTitle(computer: string): string {
-  return `${named(computer, "Another computer")} asks you to approve this`;
+  return `${named(computer, "Another environment")} asks you to approve this`;
 }
 
 /** This computer's card tables for calls from another computer: the fixed first line, then what the call does. */

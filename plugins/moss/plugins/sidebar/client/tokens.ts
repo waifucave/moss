@@ -12,7 +12,6 @@ export const CATALOG_TOKENS = [
   "color.attention.text",
   "color.control",
   "color.danger",
-  "color.focus",
   "color.hairline.raised",
   "color.hover",
   "color.selected",
@@ -41,6 +40,7 @@ export const PART_TOKENS: readonly string[] = [
   "plugin.moss.bar.height",
   "plugin.moss.branch",
   "plugin.moss.mark",
+  "plugin.moss.sidebar.solid",
   "plugin.moss.unread",
 ];
 

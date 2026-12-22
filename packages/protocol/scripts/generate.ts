@@ -54,10 +54,16 @@ const fixtures: Record<string, unknown> = {
   "user_message_with_files": { ...base, type: "user_message", threadId: "main", text: "[Image #1] [File #2] [File #1]\nread these", clientName: "orb", images: [{ n: 1, path: "/Users/me/Desktop/shot.png" }], files: [{ n: 2, path: "/Users/me/Documents/My Report.pdf" }, { n: 1, path: "/Users/me/Projects/app" }] },
   "turn_started": { ...base, threadId: "main", type: "turn_started" },
   "assistant_message": { ...base, threadId: "main", type: "assistant_message", text: "done ✓" },
+  // Reply files (2026-12): a picture entry with its preview beside a card entry, so a decode that drops
+  // `preview` or reorders entries fails this fixture's content check.
+  "assistant_message_with_files": { ...base, threadId: "main", type: "assistant_message", text: "here it is", files: [{ n: 1, written: "/Users/me/Pictures/shot.png", treePath: "home/Studio/Pictures/shot.png", name: "shot.png", size: 12000, kind: "picture", state: "ok", preview: "aGVsbG8=" }, { n: 2, written: "/Users/me/Documents/report.pdf", treePath: "home/Studio/Documents/report.pdf", name: "report.pdf", size: 34000, kind: "file", state: "ok" }] },
+  // `reply_files` is a MOSS session event (sessions.ts): its canonical fixture is the moss set's, below.
   "assistant_delta": { ...base, threadId: "main", type: "assistant_delta", delta: "wor" },
   "provider_retry": { ...base, threadId: "main", type: "provider_retry", attempt: 3, maxRetries: 10, retryDelayMs: 8000, status: 429, message: "rate_limit" },
   "tool_call": { ...base, threadId: "main", type: "tool_call", callId: "call_1", name: "read", argsJson: '{"path":"a.txt"}' },
   "tool_result": { ...base, threadId: "main", type: "tool_result", callId: "call_1", output: "line1\nline2", isError: false },
+  "tool_call_nested": { ...base, threadId: "main", type: "tool_call", callId: "action_1", name: "Read", argsJson: "{}", parentCallId: "script_1" },
+  "tool_result_nested": { ...base, seq: 8, threadId: "main", type: "tool_result", callId: "action_1", output: "recorded", isError: false, parentCallId: "script_1" },
   // diff-tabs Task 3: fileDiff is additive/optional on the EXISTING tool_result shape — a dedicated
   // fixture (distinct from tool_result.json above) so Swift round-trips one carrying it, mirroring
   // approval_requested_with_reviewer_reason's with/without pattern. added/removed deliberately

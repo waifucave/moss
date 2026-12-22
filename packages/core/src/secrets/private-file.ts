@@ -11,12 +11,23 @@
 // No value passes through here but the bytes the caller hands `writePrivateFile`; nothing is logged.
 import { AsyncLocalStorage } from "node:async_hooks";
 import { randomBytes } from "node:crypto";
-import { chmodSync, closeSync, fsyncSync, mkdirSync, openSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
-import { basename, dirname, join } from "node:path";
+import { chmodSync, closeSync, mkdirSync, openSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { open as openHandle } from "node:fs/promises";
+import { basename, dirname, join, sep } from "node:path";
 import { ContractError } from "../contracts/common";
 import { ffiLib, ffiPtr } from "../platform/ffi";
 import { ownerOnlyProblem } from "../platform/win-acl";
+import { isTransientRenameError, renameRetryDelays } from "../platform/rename-retry";
 import { bunRunner, windowsUserSid, type Runner } from "../platform/login/live";
+import { runHelper } from "../fence/win-profile";
+
+/** What runs `whoami` and `icacls` when the caller names nothing: on Windows off the calling thread, which a program's start
+ *  holds for as long as the disk takes to read it. */
+const ownRunner: Runner = async (argv) => {
+  if (process.platform !== "win32") return bunRunner(argv);
+  const r = await runHelper(argv, { timeoutMs: 120_000 });
+  return { ok: r.code === 0, out: r.stdout + r.stderr };
+};
 
 /** The durable steps of a write, in the order they happen. */
 export type PrivateFileStep = "created" | "locked" | "written" | "file-flushed" | "renamed" | "rename-flushed";
@@ -33,6 +44,9 @@ export interface PrivateFileDeps {
   run?: Runner;
   /** Windows: the user's SID; read with `whoami` when not given. */
   userSid?: string;
+  /** A test seam: called right before each flush (`"file"`: the file's data or, on Windows, the renamed file; `"folder"`:
+   *  a folder a rename went into or left) to make a slow disk. A throw from it is the flush's own failure. */
+  beforeFlush?: (kind: "file" | "folder", path: string) => void | Promise<void>;
 }
 
 /** Windows' own tools by full path: a bare `whoami` or `icacls` on PATH may be Git's (Git Bash's coreutils `whoami` takes no
@@ -64,7 +78,7 @@ export function systemDirectory(): string {
 let sidMemo: Promise<string | undefined> | undefined;
 async function userSidOf(deps: PrivateFileDeps): Promise<string | undefined> {
   if (deps.userSid !== undefined) return deps.userSid;
-  sidMemo ??= windowsUserSid(system32(deps.run ?? bunRunner)).then((s) => { if (s === undefined) sidMemo = undefined; return s; });
+  sidMemo ??= windowsUserSid(system32(deps.run ?? ownRunner)).then((s) => { if (s === undefined) sidMemo = undefined; return s; });
   return sidMemo;
 }
 
@@ -81,7 +95,7 @@ export async function lockToOwner(path: string, deps: PrivateFileDeps = {}): Pro
   if (windowsAclForTests !== undefined && deps.run === undefined) { await windowsAclForTests(path); return; }
   const sid = await userSidOf(deps);
   if (sid === undefined) throw new Error("no user SID for the file's ACL");
-  const r = await system32(deps.run ?? bunRunner)(["icacls", path, "/inheritance:r", "/grant:r", `*${sid}:F`]);
+  const r = await system32(deps.run ?? ownRunner)(["icacls", path, "/inheritance:r", "/grant:r", `*${sid}:F`]);
   if (!r.ok) throw new Error("icacls refused the ACL");
   const problem = ownerOnlyProblem(path, sid);
   if (problem !== null) throw new Error(`the file's ACL is not owner-only (${problem})`);
@@ -99,32 +113,72 @@ export function testHooksAllowed(marker: string | false | undefined = typeof __M
   return marker !== false;
 }
 
-/** How long to wait before each retry of a rename (or of a read or removal of a file being replaced) that Windows refused
- *  with a sharing error. Elsewhere 12 tries 25 ms apart (300 ms: a lock reader's moment). On Windows an antivirus scan of
- *  a file just written (Defender's real-time scan of a new file, commonly up to a second or two on a loaded disk) holds
- *  it longer, and a rename that gives up while the value has already landed makes the write report a failure it did not
- *  have: there the wait doubles from 25 ms to at most 1 s, 10 retries, 5.575 s in all, bounded. */
-export function renameRetryDelays(platform: NodeJS.Platform = process.platform): readonly number[] {
-  return platform === "win32" ? [25, 50, 100, 200, 400, 800, 1000, 1000, 1000, 1000] : Array.from({ length: RENAME_RETRIES }, () => 25);
-}
+export { renameRetryDelays };
 const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
-const transient = (e: unknown) => ["EPERM", "EACCES", "EBUSY"].includes((e as NodeJS.ErrnoException).code ?? "");
+const transient = isTransientRenameError;
 
-/** Flushes one file's data and its length to the disk (fsync; on Windows `FlushFileBuffers`). */
-export function flushFile(path: string): void {
-  const fd = openSync(path, "r+");
-  try { fsyncSync(fd); } finally { closeSync(fd); }
+/** The writes under way in this process, each with the path it writes (or the lock it holds): each `withSecretsLock` hold
+ *  (a read-change-write of a store), each `writePrivateFile`, `renameDurably` and `flushFile`. Their flushes wait on the
+ *  disk off the JS thread, so a stop can come while one runs: it waits for the ones in its own home (`drainPrivateWrites`)
+ *  before the engine closes. */
+const inFlight = new Map<Promise<unknown>, string>();
+function trackWrite<T>(path: string, p: Promise<T>): Promise<T> {
+  inFlight.set(p, path);
+  const done = () => { inFlight.delete(p); };
+  p.then(done, done);
+  return p;
 }
 
-/** Flushes a folder's entries (a rename into it, a file gone from it): fsync of the folder on Linux and macOS. Windows
- *  cannot open a folder to flush it; there the renamed file is flushed instead (`renameDurably`). Only a file
- *  system that has no such flush (EINVAL, ENOTSUP) is let go; any other failure is the caller's. */
-export function flushFolder(dir: string, platform: NodeJS.Platform = process.platform): void {
+/** The writes under way, all of them or only those under the folder `under`. */
+function underWay(under?: string): Promise<unknown>[] {
+  const prefix = under === undefined ? undefined : under.endsWith(sep) ? under : `${under}${sep}`;
+  return [...inFlight].filter(([, path]) => prefix === undefined || path.startsWith(prefix)).map(([p]) => p);
+}
+
+/** How many writes are under way in this process now (under the folder `under`, when given). */
+export function privateWritesInFlight(under?: string): number { return underWay(under).length; }
+
+/** Waits for the writes under way under the folder `under` (every one when not given), and for any one they start there (a
+ *  store writes its index, then its copy), at most `ms`: true when none is left, false when the bound ran out first.
+ *  Undefined at once, with no timer, when none is under way: another engine's writes in this process are not waited for. */
+export function drainPrivateWrites(ms: number, under?: string): Promise<boolean> | undefined {
+  if (underWay(under).length === 0) return undefined;
+  return (async () => {
+    const deadline = Date.now() + ms;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    try {
+      for (let left = underWay(under); left.length > 0; left = underWay(under)) {
+        const wait = deadline - Date.now();
+        if (wait <= 0) return false;
+        const late = new Promise<"late">((r) => { timer = setTimeout(() => r("late"), wait); });
+        if ((await Promise.race([Promise.allSettled(left).then(() => "done" as const), late])) === "late") return false;
+        clearTimeout(timer);
+      }
+      return true;
+    } finally { clearTimeout(timer); }
+  })();
+}
+
+/** Flushes one file's data and its length to the disk (fsync; on Windows `FlushFileBuffers`). The flush waits on the
+ *  disk off the JS thread (`FileHandle.sync` runs on the runtime's file-system thread pool): a journal commit that holds
+ *  an fsync for seconds leaves timers, sockets and requests running. */
+export function flushFile(path: string, beforeFlush?: PrivateFileDeps["beforeFlush"]): Promise<void> {
+  return trackWrite(path, (async () => {
+    const h = await openHandle(path, "r+");
+    try { await beforeFlush?.("file", path); await h.sync(); } finally { await h.close(); }
+  })());
+}
+
+/** Flushes a folder's entries (a rename into it, a file gone from it): fsync of the folder on Linux and macOS, from a
+ *  handle opened read-only, off the JS thread. Windows cannot open a folder to flush it; there the renamed file is
+ *  flushed instead (`renameDurably`). Only a file system that has no such flush (EINVAL, ENOTSUP) is let go; any other
+ *  failure is the caller's. */
+export async function flushFolder(dir: string, platform: NodeJS.Platform = process.platform, beforeFlush?: PrivateFileDeps["beforeFlush"]): Promise<void> {
   if (platform === "win32") return;
-  const fd = openSync(dir, "r");
-  try { fsyncSync(fd); }
+  const h = await openHandle(dir, "r");
+  try { await beforeFlush?.("folder", dir); await h.sync(); }
   catch (e) { if (!["EINVAL", "ENOTSUP", "EOPNOTSUPP"].includes((e as NodeJS.ErrnoException).code ?? "")) throw e; }
-  finally { closeSync(fd); }
+  finally { await h.close(); }
 }
 
 /** Renames `from` over `to` and does not return until the rename has been flushed as far as this OS lets a program ask:
@@ -137,17 +191,21 @@ export function flushFolder(dir: string, platform: NodeJS.Platform = process.pla
  *     metadata, its directory entry included, through its log when the file is flushed. The file's DATA was flushed before
  *     the rename either way, so a power cut leaves the old whole file or the new whole file, never a short one.
  *  Retried over the sharing errors Windows gives while another process holds either file. */
-export async function renameDurably(from: string, to: string, deps: PrivateFileDeps = {}): Promise<void> {
+export function renameDurably(from: string, to: string, deps: PrivateFileDeps = {}): Promise<void> {
+  return trackWrite(to, renameDurablyUntracked(from, to, deps));
+}
+
+async function renameDurablyUntracked(from: string, to: string, deps: PrivateFileDeps): Promise<void> {
   const platform = deps.platform ?? process.platform;
   for (let i = 0; ; i++) {
     try { assertLocksHeld(); renameSync(from, to); break; }
     catch (e) { const delays = renameRetryDelays(platform); if (!transient(e) || i >= delays.length) throw e; await sleep(delays[i]!); }
   }
   deps.step?.("renamed");
-  if (platform === "win32") flushFile(to);
+  if (platform === "win32") await flushFile(to, deps.beforeFlush);
   else {
-    flushFolder(dirname(to), platform);
-    if (dirname(from) !== dirname(to)) flushFolder(dirname(from), platform);
+    await flushFolder(dirname(to), platform, deps.beforeFlush);
+    if (dirname(from) !== dirname(to)) await flushFolder(dirname(from), platform, deps.beforeFlush);
   }
   deps.step?.("rename-flushed");
 }
@@ -156,7 +214,11 @@ export async function renameDurably(from: string, to: string, deps: PrivateFileD
  *  and the rename itself made durable (`renameDurably`). It returns only when a power cut can no longer take the new
  *  file back or leave a short one: the name holds the old whole file or the new whole file. (Windows: see `renameDurably`
  *  for what is and is not promised of the rename itself.) */
-export async function writePrivateFile(path: string, data: Buffer | string, deps: PrivateFileDeps = {}): Promise<void> {
+export function writePrivateFile(path: string, data: Buffer | string, deps: PrivateFileDeps = {}): Promise<void> {
+  return trackWrite(path, writePrivateFileUntracked(path, data, deps));
+}
+
+async function writePrivateFileUntracked(path: string, data: Buffer | string, deps: PrivateFileDeps): Promise<void> {
   const tmpDir = deps.tmpDir ?? dirname(path);
   mkdirSync(dirname(path), { recursive: true, mode: 0o700 });
   mkdirSync(tmpDir, { recursive: true, mode: 0o700 });
@@ -166,12 +228,13 @@ export async function writePrivateFile(path: string, data: Buffer | string, deps
     deps.step?.("created");
     await lockToOwner(tmp, deps);
     deps.step?.("locked");
-    const fd = openSync(tmp, "r+"); // the same file, its ACL kept
+    const h = await openHandle(tmp, "r+"); // the same file, its ACL kept
     try {
-      writeFileSync(fd, data);
+      await h.writeFile(data);
       deps.step?.("written");
-      fsyncSync(fd);
-    } finally { closeSync(fd); }
+      await deps.beforeFlush?.("file", tmp);
+      await h.sync(); // off the JS thread: a slow journal commit does not hold the engine's loop
+    } finally { await h.close(); }
     deps.step?.("file-flushed");
     await renameDurably(tmp, path, deps);
   } catch (e) {
@@ -320,6 +383,7 @@ export async function withSecretsLock<T>(lockPath: string, fn: () => Promise<T>,
     try { return await heldLocks.run([...(heldLocks.getStore() ?? []), lease], fn); }
     finally { lease.released = true; await lock.release(); }
   });
+  trackWrite(lockPath, run);
   const tail = run.catch(() => undefined);
   inProcess.set(lockPath, tail);
   void tail.then(() => { if (inProcess.get(lockPath) === tail) inProcess.delete(lockPath); });

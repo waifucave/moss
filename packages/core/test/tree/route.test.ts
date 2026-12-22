@@ -27,7 +27,7 @@ async function two(join_ = true): Promise<{ a: TestComputer; b: TestComputer }> 
 }
 
 function routerOn(c: TestComputer, as: Caller = LUNA): TreeRouter {
-  return new TreeRouter({ directory: c.node.peers.directory(), resolve: (p, who) => c.node.tree.resolve(p, who), names: () => c.node.registry.list().map((x) => x.name) }, as);
+  return new TreeRouter({ directory: c.node.peers.directory(), resolve: (p, who) => c.node.tree.resolve(p, who), names: () => c.node.registry.list().map((x) => x.name) }, as, { shell: "by-folder" });
 }
 
 describe("tree routes: local calls are untouched", () => {
@@ -62,8 +62,8 @@ describe("tree routes: local calls are untouched", () => {
   });
 });
 
-describe("tree routes: this computer's part of the tree", () => {
-  test("home/<this computer>/ is the real home folder; the rest of the input is kept", async () => {
+describe("tree routes: this environment's part of the tree", () => {
+  test("home/<this environment>/ is the real home folder; the rest of the input is kept", async () => {
     const { a } = await two();
     const r = routerOn(a);
     expect(r.route("Read", { file_path: "home/Alpha/notes/a.md", offset: 3 })).toEqual({ kind: "here", input: { file_path: join(a.home, "notes", "a.md"), offset: 3 } });
@@ -88,11 +88,11 @@ describe("tree routes: this computer's part of the tree", () => {
     }
   });
 
-  test("a name under home/ that no computer has is refused, naming the computers", async () => {
+  test("a name under home/ that no environment has is refused, naming the environments", async () => {
     const { a } = await two();
     const r = routerOn(a).route("Write", { file_path: "home/Studoi/x.md", content: "x" });
     expect(r.kind).toBe("refused");
-    expect((r as { reason: string }).reason).toContain("no computer is called Studoi");
+    expect((r as { reason: string }).reason).toContain("no environment is called Studoi");
     expect((r as { reason: string }).reason).toContain("Alpha");
     expect((r as { reason: string }).reason).toContain("Beta");
   });
@@ -146,7 +146,7 @@ describe("tree routes: this computer's part of the tree", () => {
     expect(r.route("Grep", { pattern: "x", glob: "home/memory/**/../*" }).kind).toBe("refused");
   });
 
-  test("after our own cd into this computer's tree, another leading cd into it still works; after the bot's own cd too (lane XC's C)", async () => {
+  test("after our own cd into this environment's tree, another leading cd into it still works; after the bot's own cd too (lane XC's C)", async () => {
     const { a } = await two();
     const r = routerOn(a);
     const first = "cd home/Alpha/p && ls";
@@ -160,7 +160,7 @@ describe("tree routes: this computer's part of the tree", () => {
     expect(r.route("Bash", { command: "cd home/Alpha/q && ls" })).toEqual({ kind: "here", input: { command: `cd ${shellQuote(join(a.home, "q"))} && ls` } });
   });
 
-  test("bots/<a bot> whose computer hasn't said where its home is yet names the tree: refused or offline, never a local folder of that name", () => {
+  test("bots/<a bot> whose environment hasn't said where its home is yet names the tree: refused or offline, never a local folder of that name", () => {
     const offline = new ContractError("computer_offline", "Beta hasn't said where its home folder is yet", { computer: "Beta" });
     const r = new TreeRouter({
       directory: { self: () => "Alpha", get: (n) => (n === "Alpha" ? { name: "Alpha", aliases: [], online: true, level: "ask-risky" as never } : undefined) },
@@ -168,7 +168,7 @@ describe("tree routes: this computer's part of the tree", () => {
         if (p.startsWith("bots/sol")) throw offline;
         throw new ContractError("not_found", `no bot ${p.split("/")[1]}`);
       },
-    }, LUNA);
+    }, LUNA, { shell: "by-folder" });
     expect(r.route("Write", { file_path: "bots/sol/x.md", content: "x" })).toEqual({ kind: "other", computer: "Beta", online: false });
     expect(r.route("Write", { file_path: "bots/helper/x.md", content: "x" })).toEqual({ kind: "local" });
   });
@@ -181,7 +181,7 @@ describe("tree routes: this computer's part of the tree", () => {
     }
   });
 
-  test("Bash's leading cd into this computer's tree is the real folder", async () => {
+  test("Bash's leading cd into this environment's tree is the real folder", async () => {
     const { a } = await two();
     const r = routerOn(a);
     expect(r.route("Bash", { command: "cd home/Alpha/project && git status", timeout: 5 })).toEqual({
@@ -195,7 +195,7 @@ describe("tree routes: this computer's part of the tree", () => {
   });
 });
 
-describe("tree routes: another computer", () => {
+describe("tree routes: another environment", () => {
   test("a file tool's path on Beta goes to Beta", async () => {
     const { a } = await two();
     const r = routerOn(a);
@@ -204,7 +204,7 @@ describe("tree routes: another computer", () => {
     }
   });
 
-  test("a computer that never said hello is offline at once", async () => {
+  test("an environment that never said hello is offline at once", async () => {
     const { a } = await two(false);
     expect(routerOn(a).route("Read", { file_path: "home/Beta/x.txt" })).toEqual({ kind: "other", computer: "Beta", online: false });
   });
@@ -227,7 +227,7 @@ describe("tree routes: another computer", () => {
     expect(r.route("Bash", { command: "ls" })).toEqual({ kind: "local" });
   });
 
-  test("a cd into this computer's tree clears the folder on Beta", async () => {
+  test("a cd into this environment's tree clears the folder on Beta", async () => {
     const { a } = await two();
     const r = routerOn(a);
     r.settled(r.route("Bash", { command: "cd home/Beta" }), "home/Beta");
@@ -237,7 +237,7 @@ describe("tree routes: another computer", () => {
     expect(r.treeCwd).toBeUndefined();
   });
 
-  test("lane XC's C: after the shell moved and visited Beta, a command in this computer's folders routes exactly as in a fresh shell", async () => {
+  test("lane XC's C: after the shell moved and visited Beta, a command in this environment's folders routes exactly as in a fresh shell", async () => {
     const { a } = await two();
     const commands = [
       "cd home/Alpha/work && echo hi > x",
@@ -262,7 +262,7 @@ describe("tree routes: another computer", () => {
     }
   });
 
-  test("lane XC's C, the mirror: the shell is on Beta and the command starts with a cd into this computer's folders", async () => {
+  test("lane XC's C, the mirror: the shell is on Beta and the command starts with a cd into this environment's folders", async () => {
     const { a } = await two();
     const r = routerOn(a);
     r.settled(r.route("Bash", { command: "cd home/Beta/project" }), "home/Beta/project");
@@ -272,7 +272,7 @@ describe("tree routes: another computer", () => {
     expect(r.route("Bash", { command: "cat x" })).toEqual({ kind: "local" });
   });
 
-  test("a plain mv or cp between computers takes the direct path; both ends here stay local", async () => {
+  test("a plain mv or cp between environments takes the direct path; both ends here stay local", async () => {
     const { a } = await two();
     const r = routerOn(a);
     expect(r.route("Bash", { command: "mv home/Alpha/report home/Beta/" })).toEqual({ kind: "other", computer: "Beta", online: true, cwd: "home/Alpha" });
@@ -284,7 +284,7 @@ describe("tree routes: another computer", () => {
   });
 });
 
-describe("tree routes: the forms the bot's prompt promises run on that computer", () => {
+describe("tree routes: the forms the bot's prompt promises run on that environment", () => {
   // The prompt (`otherComputersLine`): "For git, builds and anything that walks a whole project in another computer's
   // folder, start the command with `cd home/<Computer>/…`: it runs on that computer". Each form it shows, pinned here.
   test("`cd home/<C>/x && …`, `cd home/<C>/x; …` and a new line after the cd all go to C", async () => {

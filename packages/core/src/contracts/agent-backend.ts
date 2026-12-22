@@ -75,6 +75,8 @@ export interface AgentQuirks {
     replayKeepsToolCallIds: boolean;
     /** Cursor lists only the caller's session; Antigravity ignores the folder filter. MOSS keeps its own record. */
     listFiltersHonestly: boolean;
+    /** Opt into discovery and first-load history import over ACP. */
+    list?: boolean;
     close: boolean;
   };
   turns: {
@@ -84,6 +86,10 @@ export interface AgentQuirks {
     reportsUsage: boolean;
     /** Plan and quota refusals arrive as ordinary text with `end_turn` (Cursor). */
     quotaErrorsAsText: boolean;
+    /** The person's message reaches a running turn through this request (Codex's adapter: `_session/steering`, answered
+     *  `injected`, `startedNewTurn`, `failed` or `promptRequired`). Left out: none, so a message sent during a turn waits
+     *  for the next one. */
+    steering?: "_session/steering";
   };
   permissions: {
     optionKinds: readonly AgentPermissionOption["kind"][];
@@ -202,8 +208,8 @@ export type AgentPermissionAnswer = { outcome: "selected"; optionId: string } | 
 export type AgentEvent =
   | { type: "text"; text: string }
   | { type: "thought"; text: string }
-  | { type: "tool_call"; id: string; kind: string; title: string; status: "pending" | "in_progress" | "completed" | "failed"; rawInput?: unknown }
-  | { type: "tool_call_update"; id: string; status: "pending" | "in_progress" | "completed" | "failed"; refused?: boolean; closedByMoss?: boolean; /** The call's text output, once it has ended (its `content`'s text, cut at `AGENT_TOOL_OUTPUT_MAX`). */ output?: string }
+  | { type: "tool_call"; id: string; parentCallId?: string; kind: string; title: string; status: "pending" | "in_progress" | "completed" | "failed"; rawInput?: unknown }
+  | { type: "tool_call_update"; id: string; parentCallId?: string; status: "pending" | "in_progress" | "completed" | "failed"; refused?: boolean; closedByMoss?: boolean; /** The call's text output, once it has ended (its `content`'s text, cut at `AGENT_TOOL_OUTPUT_MAX`). */ output?: string }
   | { type: "usage"; inputTokens: number; outputTokens: number }
   /** The call `id` started a subagent of the agent's own (its `subagents` quirk); said again when its name or model
    *  becomes known. Its end is the call's end. */
@@ -239,8 +245,20 @@ export interface AgentSession {
   /** The host's permission handler; until one is set, requests are answered `cancelled`. */
   onPermission(fn: (ask: AgentPermissionAsk) => Promise<AgentPermissionAnswer>): void;
   onEvent(fn: (event: AgentEvent) => void): Unsubscribe;
-  /** When the agent last made progress, for the 10-minute stall watchdog (S5 §7). */
+  /** When the agent last made progress, for the stall watchdog (S5 §7). */
   lastProgressAt(): number;
+  /** Whether a message can be steered into the running turn now: the agent's quirks name a way (`turns.steering`) and a
+   *  turn runs. Absent or false: a message sent during a turn waits for the next one. */
+  canSteer?(): boolean;
+  /** The person's message into the running turn (`canSteer`). */
+  steer?(input: { text: string; images?: { mimeType: string; data: string }[] }): Promise<SteerOutcome>;
+}
+
+export interface OutsideSession {
+  sessionId: string;
+  cwd: string;
+  title: string;
+  updatedAt?: number;
 }
 
 export interface AgentBackend {
@@ -251,10 +269,44 @@ export interface AgentBackend {
   readonly userStartable?: boolean;
   readonly quirks: AgentQuirks;
   detect(): Promise<AgentDetection>;
+  /** A discovery process gets neither a session bridge nor a prompt. */
+  listExternal?(spec: Pick<AgentStartSpec, "sessionId" | "root" | "fence"> & {
+    admitted: { path: string; version?: string; sha256?: string };
+    detected?: AgentDetection;
+    level: import("@waifucave/moss-protocol").Level;
+  }, setupDir: string): Promise<OutsideSession[]>;
   start(spec: AgentStartSpec): Promise<AgentSession>;
 }
 
-/** The stall watchdog's limit (§9.3 "Stalled agents"). */
+/** The stall watchdog's limit (§9.3 "Stalled agents"): at the low and middle efforts, and when none is set. */
 export const AGENT_STALL_MS = 10 * 60_000;
+/** The limit at `xhigh`: a model thinking at its second-highest level may go quiet for longer. */
+export const AGENT_STALL_XHIGH_MS = 30 * 60_000;
+/** The limit at the highest levels (`max`, `ultra`). */
+export const AGENT_STALL_MAX_MS = 60 * 60_000;
+
+/** How long a turn at this effort may be silent before the watchdog stops it, or null for no limit of its own. The effort
+ *  is the session's, as the person picked it from the agent's own list (its model list's levels, or the ACP effort option's
+ *  values), so the names are the agents' own: `minimal`, `low`, `medium`, `high`, `default` and any name not known here keep
+ *  10 minutes; `xhigh` 30; `max` and `ultra` 60. `persistent` (Codex's: a turn may wait hours on its own clock) has none:
+ *  the person's Stop still ends it at once, and a process that dies ends it by its exit, not by its silence. */
+export function stallLimitFor(effort: string | undefined): number | null {
+  switch (effort?.trim().toLowerCase()) {
+    case "persistent":
+      return null;
+    case "max":
+    case "ultra":
+      return AGENT_STALL_MAX_MS;
+    case "xhigh":
+      return AGENT_STALL_XHIGH_MS;
+    default:
+      return AGENT_STALL_MS;
+  }
+}
+
+/** What a steer came to (`AgentSession.steer`): `delivered`, the running turn took it (or the agent began a turn with it);
+ *  `refused`, the agent took nothing (it can't steer now, or said it failed), so it waits for the next turn; `unclear`, no
+ *  answer came (the call timed out, the link dropped): it may have reached the agent, so it is never sent again. */
+export type SteerOutcome = "delivered" | "refused" | "unclear";
 /** How long a cancel waits for the agent's `cancelled` before ending its group (S5 §7). */
 export const AGENT_CANCEL_WAIT_MS = 5_000;

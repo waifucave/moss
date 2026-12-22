@@ -21,14 +21,17 @@ import { areasParts } from "../api/areas";
 import { confirmApi } from "../api/confirm";
 import { keysApi } from "../api/keys";
 import { logsApi } from "../api/logs";
-import { outsideApi } from "../api/outside";
+import { outsideApi, outsideServersApi, outsideSpawnsApi } from "../api/outside";
 import { pointsApi } from "../api/points";
 import { settingsApi } from "../api/settings";
 import { storageApi } from "../api/storage";
+import { toolsApi } from "../api/tools";
+import { modelApi } from "../api/model";
 import { activityApi } from "../../activity/api";
 import { picturesApi } from "../../pictures/api";
 import { streamsApi } from "../../streams/api";
 import { turnsApi } from "../../turns/api";
+import { downloadsApi } from "../../plugin-downloads/api";
 
 const SRC = join(import.meta.dir, "..", "..");
 const read = (rel: string) => readFileSync(join(SRC, rel), "utf8");
@@ -49,6 +52,8 @@ function served(): Set<string> {
     logsApi({ home: "/nonexistent" }).handlers,
     keysApi(f),
     outsideApi({ mossHome: "/nonexistent" }),
+    outsideServersApi(f),
+    outsideSpawnsApi(f),
     new PointMessages({ registry: { entries: () => [], points: () => [] } }).handlers(),
     new NotifyService({ registry: { entries: () => [] }, home: "/nonexistent" } as never).apiHandlers(),
     modelPluginApiHandlers(f),
@@ -56,6 +61,9 @@ function served(): Set<string> {
     streamsApi(f),
     activityApi(f),
     picturesApi(f),
+    downloadsApi(f),
+    toolsApi(),
+    modelApi({ router: () => null, settings: () => undefined }),
   ];
   return new Set([...lists.flatMap((l) => Object.keys(l)), ...INLINE]);
 }
@@ -100,6 +108,9 @@ describe("every call the catalog lists for host code is served", () => {
       for (const part of parts) expect([call, HARMLESS_KEYS.has(part)]).toEqual([call, false]);
     }
     expect(apiMember([], "env")).toBe("unknown");
+    // The keyed WebSocket door the host does not offer yet reads as absent (adapter code tests `typeof api.net.socket`).
+    expect(apiMember(["net"], "socket")).toBe("harmless");
+    expect(apiHas(["net"], "socket")).toBe(false);
     expect(apiMember(["settings", "get"], "bind")).toBe("function");
     expect(apiMember(["settings", "get"], "_isMockFunction")).toBe("harmless");
     // `in`: true for what a host half can call, false for a not-yet call (and its area when nothing in it is served),
@@ -121,14 +132,15 @@ describe("every call the catalog lists for host code is served", () => {
     const host = read("plugin-host/daemon-host.ts");
     const list = host.slice(host.indexOf("const handlers: ApiHandlers[] = ["), host.indexOf("const recordOf ="));
     const factories = [...list.matchAll(/\b([a-z][A-Za-z]*Api)\(/g)].map((m) => m[1]);
-    expect(factories.sort()).toEqual(["activityApi", "commandsApi", "confirmApi", "keysApi", "outsideApi", "picturesApi", "pointsApi", "settingsApi", "storageApi", "streamsApi", "turnsApi"]);
+    expect(factories.sort()).toEqual(["activityApi", "commandsApi", "confirmApi", "downloadsApi", "keysApi", "outsideApi", "outsideServersApi", "outsideSpawnsApi", "picturesApi", "pointsApi", "settingsApi", "storageApi", "streamsApi", "toolsApi", "turnsApi"]);
     expect(list).toContain("areas.handlers");
     expect(list).toContain("logs.handlers");
     expect(list).toContain("...(o.handlers ?? [])");
     expect([...list.matchAll(/^\s+"([a-z.]+[A-Za-z]*)": /gm)].map((m) => m[1]).sort()).toEqual([...INLINE].sort());
     const daemon = read("daemon.ts");
     // The notifier's, and a component's `plugins.install` through the user's install door (api/install.ts).
-    expect(daemon).toContain("handlers: [notify.apiHandlers(), pluginsInstallApi(() => componentInstall)]");
+    expect(daemon).toContain("handlers: [notify.apiHandlers(), pluginsInstallApi(() => componentInstall),");
+    expect(daemon).toContain("modelApi({");
     // confirmApi joins only when the host is given the broker (`approvals`): the daemon passes it, or every host half's
     // confirm and confirmCard answer "not served on this computer" (the acceptance's add-ons row found it, 2026-11-13).
     const hostStart = daemon.slice(daemon.indexOf("startPluginHost({"), daemon.indexOf("})))(opened.registry);"));

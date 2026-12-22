@@ -16,6 +16,7 @@ public extension SessionRow {
     /// Needs you wins, then what the session is doing (`sessionMotion`).
     var badge: SessionBadge {
         if let n = needsYou, n.total > 0 { return .needsYou }
+        if codingProject != nil && failure != nil && status == .idle { return .failed }
         switch motion {
         case .running: return .running
         case .waiting: return .waiting
@@ -42,10 +43,25 @@ public final class SessionsListModel {
     public var groups: [SessionGroup] {
         let visible = sessions.filter { $0.archived != true && $0.bot == nil && $0.parent == nil }
         let grouped = Dictionary(grouping: visible, by: \.project)
-        return grouped.map { SessionGroup(project: $0.key.isEmpty ? "No project" : $0.key, sessions: $0.value.sorted { $0.updatedAt > $1.updatedAt }) }
+        return grouped.map { SessionGroup(project: $0.key.isEmpty ? "No folder" : $0.key, sessions: $0.value.sorted { $0.updatedAt > $1.updatedAt }) }
             .sorted { ($0.sessions.first?.updatedAt ?? 0, $1.project) > ($1.sessions.first?.updatedAt ?? 0, $0.project) }
     }
     public var needsYouCount: Int { sessions.reduce(0) { $0 + ($1.needsYou?.total ?? 0) } }
+
+    func finishProject(_ id: String) async throws {
+        try await client.finishProject(session: id)
+        await load()
+    }
+
+    func memberActivity(session: String) async -> String? { try? await client.memberActivity(session: session) }
+
+    func changes(session: String) async throws -> SessionChanges { try await client.changes(session: session) }
+    func files(session: String, path: String, offset: Int) async throws -> SessionFilePage {
+        try await client.files(session: session, path: path, offset: offset)
+    }
+    public func organize(_ id: String, _ edit: SessionEdit) async throws {
+        try await client.organize(session: id, edit: edit)
+    }
 
     public func load() async {
         connection = await client.connectionState()

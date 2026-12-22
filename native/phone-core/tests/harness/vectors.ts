@@ -24,9 +24,13 @@ const resultOf = (method: string, sample: unknown): unknown => {
   const spec = protocol.MOSS_METHODS.get(method);
   return spec ? spec.result.parse(sample) : null;
 };
+const eventOf = (type: string, sample: unknown): unknown => {
+  const spec = protocol.MOSS_EVENTS.get(type);
+  return spec ? spec.schema.parse(sample) : null;
+};
 const TYPED = {
   "bot.list": resultOf("bot.list", { bots: [{ id: "alpha", name: { en: "Alpha" }, model: "fireworks/kimi-k3", effort: "medium", userLayer: ["model"], state: "thinking", computer: "Studio", mainSession: "s_alpha" }] }),
-  "bot.records": resultOf("bot.records", { bots: [{ id: "alpha", name: "Alpha", face: { shape: "drop", color: "coral", eyes: "calm", temper: "bright" }, madeBy: { kind: "user" }, createdAt: 1781270000000, mainSession: "s_alpha", instructionsBytes: 10 }] }),
+  "bot.records": resultOf("bot.records", { bots: [{ id: "alpha", name: "Alpha", face: { shape: "drop", color: "coral", eyes: "calm", temper: "bright", seed: 123456789 }, madeBy: { kind: "user" }, createdAt: 1781270000000, mainSession: "s_alpha", instructionsBytes: 10 }] }),
   "bot.create": resultOf("bot.create", { bot: { id: "beta", name: "Beta", model: "fireworks/kimi-k3", madeBy: { kind: "user" }, createdAt: 1781270000000, mainSession: "s_beta", instructionsBytes: 0 } }),
   "bot.summaries": resultOf("bot.summaries", { summaries: [{ id: "alpha", last: { text: "Hi", from: "user", at: 1781270000000 }, unread: false }] }),
   "session.list": resultOf("session.list", { sessions: [{ id: "s_code_1", kind: "coding", computer: "Studio", title: "Fix login", status: "idle", startedAt: 1, updatedAt: 2, backend: "claude-code", model: "m1", effort: "high", root: "home/Studio/app", branch: "main", changes: 3, needsYou: { cards: 1, questions: 0 }, waiting: { tasks: 0, children: 1 }, archived: false }] }),
@@ -37,6 +41,48 @@ const TYPED = {
   "command.list": resultOf("command.list", { commands: [{ name: "deploy", pluginId: "shipit", description: "Ship it" }] }),
   "session.openQuestions": resultOf("session.openQuestions", { open: [{ callId: "toolu_01", seq: 42, askedAt: 1781270000000, questions: [{ question: "Which database?", header: "Database", options: [{ label: "Postgres", description: "the usual" }, { label: "SQLite", preview: "file: app.db" }], multiSelect: false, placeholder: "Or name one" }] }] }),
   "session.composerOffers": resultOf("session.composerOffers", { kind: "coding", pictures: true, files: { maxBytes: 52428800, perMessage: 10, chunkBytes: 524288 }, commands: [{ name: "deploy", description: "Ship it" }], models: [{ id: "m1", name: "M1", efforts: ["low"] }], model: "m1", efforts: ["low"], effort: "low" }),
+  "settings.list": resultOf("settings.list", {
+    computers: [
+      {
+        computer: "Studio",
+        device: "studio0000000001",
+        self: true,
+        online: true,
+        asOf: 1781270000000,
+        entries: [
+          { id: "devices.main", section: "account", title: "Main environment", help: "Runs your bots when on.", apps: ["moss", "moss-code"], kind: "state", value: "Studio", belongs: "person", change: "no", asOf: 1781270000000 },
+          { id: "model.default", section: "keys", title: "Default model", apps: ["moss", "moss-code"], kind: "choice", choicesFrom: "models", value: "m1", belongs: "person", change: "yes", asOf: 1781270000000 },
+          { id: "key:fireworks#0", section: "keys", title: "Fireworks", apps: ["moss", "moss-code"], kind: "secret", set: true, belongs: "person", change: "yes", asOf: 1781270000000 },
+          { id: "screen.permissions", section: "devices", title: "Screen viewing", apps: ["moss", "moss-code"], kind: "state", value: "Allowed", belongs: "computer", hereLine: "Do this on Studio", change: "here", asOf: 1781270000000 },
+          { id: "plugin:moss/settings.appearance.textSize", section: "appearance", title: "Text size", apps: ["moss-code"], kind: "number", min: 12, max: 20, value: 14, belongs: "computer", change: "yes", asOf: 1781270000000 },
+          { id: "computer.level", section: "levels", title: "Studio's level", apps: ["moss", "moss-code"], kind: "choice", choices: [{ value: "ask-risky", title: "Ask before risky actions" }, { value: "automatic", title: "Fully automatic", confirm: true }], value: "ask-risky", belongs: "computer", change: "confirm", asOf: 1781270000000 },
+          { id: "bot:alpha.name", section: "bot:alpha", title: "Alpha: name", apps: ["moss"], kind: "text", value: "Alpha", belongs: { bot: "alpha" }, change: "yes", asOf: 1781270000000 },
+          { id: "bot:alpha.visualAnswers", section: "bot:alpha", title: "Alpha: visual answers", apps: ["moss"], kind: "toggle", value: true, belongs: { bot: "alpha" }, change: "yes", asOf: 1781270000000 },
+        ],
+      },
+      {
+        computer: "Laptop",
+        device: "laptop0000000002",
+        self: false,
+        online: false,
+        asOf: 1781260000000,
+        entries: [
+          { id: "ui.appearance", section: "appearance", title: "Light or dark", apps: ["moss", "moss-code"], kind: "choice", choices: [{ value: "light", title: "Light" }, { value: "dark", title: "Dark" }], value: "dark", belongs: "computer", change: "yes", asOf: 1781260000000 },
+        ],
+      },
+    ],
+  }),
+  "settings.choices": resultOf("settings.choices", {
+    choices: [
+      { value: "m1", title: "M1 · Fireworks" },
+      { value: "m2", title: "M2 · Anthropic", confirm: true },
+    ],
+  }),
+  "settings.set": resultOf("settings.set", {
+    applied: true,
+    entry: { id: "computer.level", section: "levels", title: "Studio's level", apps: ["moss", "moss-code"], kind: "choice", choices: [{ value: "ask-risky", title: "Ask before risky actions" }, { value: "automatic", title: "Fully automatic", confirm: true }], value: "automatic", belongs: "computer", change: "confirm", asOf: 1781270001000 },
+  }),
+  "settings_changed": eventOf("settings_changed", { type: "settings_changed", ts: 1781270000000, computer: "Studio", ids: ["computer.level", "ui.appearance"] }),
 };
 
 // The device-name rule's edge cases (devices/names.ts): every class it refuses, the joiners' places, the lengths.

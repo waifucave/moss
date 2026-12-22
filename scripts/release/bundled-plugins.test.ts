@@ -437,7 +437,9 @@ describe("what the bundler read: every input tracked at HEAD or in a package bun
         return files;
       },
     });
+    // No fetch and no helper build in a test (plugin-staging.test.ts covers them): only the committed files.
     const built = await buildBundledPlugins(ROOT, dest, target, {
+      stage: false,
       build: (folder, o) => buildPluginForShipping(folder, { ...o, dev: true }),
       vet: async (inputs) => {
         seen.push(...inputs);

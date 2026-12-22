@@ -103,19 +103,31 @@ export class FakeTree implements Tree {
 
   resolve(path: string): TreeLocation {
     const parts = splitTreePath(path);
-    if (!parts) throw new ContractError("invalid", `${path} isn't in the folder tree (home/<Computer>/… or bots/<bot>/…)`);
+    if (!parts) throw new ContractError("invalid", `${path} isn't in the folder tree (home/<Environment>/… or bots/<bot>/…)`);
+    if (parts.area === "disk") {
+      const name = this.#computerName(parts.name);
+      if (!name) throw new ContractError("not_found", `no environment ${parts.name}`);
+      return { computer: name, path: `/${parts.rest}`, area: "disk" };
+    }
     if (parts.area === "home") {
       const name = this.#computerName(parts.name);
-      if (!name) throw new ContractError("not_found", `no computer ${parts.name}`);
+      if (!name) throw new ContractError("not_found", `no environment ${parts.name}`);
       const c = this.#computers.get(name)!;
       return { computer: name, path: normalizePosix(parts.rest ? `${c.home}/${parts.rest}` : c.home), area: "home" };
     }
     const bot = pluginIdFromSegment(parts.name);
     const name = this.#botComputer(bot);
-    if (!name || !this.#computers.has(name)) throw new ContractError("not_found", `no computer runs ${bot}`);
+    if (!name || !this.#computers.has(name)) throw new ContractError("not_found", `no environment runs ${bot}`);
     const c = this.#computers.get(name)!;
     const root = c.botsRoot ?? `${c.home}/.moss/bots`;
     return { computer: name, path: normalizePosix(`${root}/${pluginIdToSegment(bot)}${parts.rest ? `/${parts.rest}` : ""}`), area: "bot", bot };
+  }
+
+  toDiskPath(computer: string, realPath: string): string | null {
+    const name = this.#computerName(computer);
+    if (!name || !realPath.startsWith("/")) return null;
+    const parts = normalizePosix(realPath).split("/").slice(1).filter((p) => p !== "");
+    return parts.length === 0 ? `disk/${name}` : `disk/${name}/${parts.join("/")}`;
   }
 
   toTreePath(computer: string, realPath: string): string | null {
@@ -287,7 +299,7 @@ export class FakeTree implements Tree {
     const levels = computers.map((c) => this.#computers.get(c)?.level ?? DEFAULT_LEVEL);
     const decision = peerTreeDecision(levels, opts.level, effect);
     if (decision === "allow") return;
-    if (decision === "refuse") throw new ContractError("refused", `${computers.join(" and ")} doesn't let another computer change files at its level`);
+    if (decision === "refuse") throw new ContractError("refused", `${computers.join(" and ")} doesn't let another environment change files at its level`);
     // At "ask for risky actions" the holder's own reviewer judges it first (ruling R1): safe runs.
     if (decision === "review" && (await this.#reviewer({ ...change, computer: computers[0]!, as: opts.as })) === "safe") return;
     if (!opts.answer) throw new ContractError("refused", "this change needs the user's answer, signed and bound to it");

@@ -11,7 +11,7 @@
 //   A tool the manifest marks `preload` is loaded up front; the rest are on-demand, found through `Glossary`.
 // * The runtime's own copies of these names (`TaskStop`, `SendMessage`, `ListAgents`, `Agent`) are never offered to a
 //   bot's session (driver.ts leaves them out of `tools`), so the plain names never collide.
-import type { Caller } from "@waifucave/moss-protocol";
+import type { Caller, Level } from "@waifucave/moss-protocol";
 import type { McpSdkServerConfigWithInstance, WinterMcpServerInstance } from "@waifucave/clover-agent-sdk";
 import { isContractError } from "../../contracts/common";
 import type { ToolUi } from "../../computers/mcp";
@@ -22,9 +22,18 @@ export interface CoreToolDef {
   name: string;
   description: string;
   inputSchema: Record<string, unknown>;
+  /** The tool changes nothing (no write, send, start or stop): listed with `readOnlyHint`, so the runtime runs its calls of one round together. */
+  readOnly?: boolean;
+  /** Agent SDK 0.0.120: a PER-CALL concurrency answer for this tool (`McpSdkServerConfig.concurrentCalls`, keyed by
+   *  this tool's name on its server): a synchronous pure function of one call's input, in memory only, returning
+   *  exactly `true` only when THAT call may run beside the round's other calls. `coreToolsServer` asks it for the
+   *  server's config and never lets a throw or any other answer out as concurrent. A scheduling statement only:
+   *  it never marks the tool read-only anywhere (no `readOnlyHint` is listed for it). Only `run_tool` carries one
+   *  today (`tree/run-tool.ts`), because whether its call may run beside others depends on the inner tool it names. */
+  concurrentWhen?: (input: unknown) => boolean;
   /** `signal`: the runtime's abort of this call (the user's stop, a pause, the turn's end), for a tool whose work can
    *  be stopped part way (the Windows Bash and PowerShell). A tool may ignore it. */
-  run(input: unknown, extra?: { signal?: AbortSignal }): Promise<CoreToolResult>;
+  run(input: unknown, extra?: { signal?: AbortSignal; callId?: string }): Promise<CoreToolResult>;
 }
 
 /** A core tool's result. `endTurn`: the runtime's turn ends once this call's result is in, and the driver goes on at
@@ -37,6 +46,8 @@ export interface CoreToolResult {
    *  (`AppScreenshot`; the item-10 probe pins an image item reaching the model's input). */
   images?: readonly { data: string; mimeType: string }[];
   meta?: Record<string, unknown>;
+  /** The same answer as fields, for a caller that reads them (a script tool): MCP `structuredContent`. The model reads `text`. */
+  fields?: Record<string, unknown>;
   endTurn?: { note: string };
 }
 
@@ -53,11 +64,20 @@ export interface BotMcpTool {
   /** The user turned it off (the tool setting): only a listing made to say why a call is refused carries it; no model is
    *  ever offered it. */
   off?: true;
-  /** The tool's own title, for the conversation only (`tool_call.displayTitle`): never in what the runtime lists to the
-   *  model, never on a card. */
+  /** The tool's own title, for the conversation and result-save cards. Never in the model listing or permission key. */
   title?: string;
   /** MCP Apps: the page this tool names (its `_meta.ui`), when it has one. */
   ui?: ToolUi;
+  /** The owning computer's listing marks this tool read-only (`annotations.readOnlyHint`, reduced to that one
+   *  word; `computers/mcp-listing.ts`'s `botServer` carries it from a remote listing). It decides only whether a
+   *  `run_tool` call naming this tool may run beside a round's other calls (`tree/run-tool.ts`): a tool registered
+   *  as a session's own still lists no annotation, as before. */
+  annotations?: { readOnlyHint?: boolean };
+  /** A built-in tool that acts on its own machine's screen (a bundled plugin that brings a native helper: computer use): an
+   *  attached session's call runs on the environment it is attached to, by that environment's engine and helper, under its
+   *  rules; the schema is the one loaded at the start (`PluginMcp.servers`, `oneHome`). Every other plugin tool answers
+   *  from home. */
+  followsAttach?: true;
 }
 
 /** A plugin's MCP server as the session sees it (lanes B and D's host, J's placement). */
@@ -75,7 +95,8 @@ export interface BotMcpServer {
 
 /** Lane J's MCP router (`ComputerNode.mcp`, `McpRouter.run`), as the driver calls it. */
 export interface McpRunner {
-  run(server: string, tool: string, input: Record<string, unknown>, ctx: { session: string; as: Caller; callId: string; epoch?: number; signal?: AbortSignal; here?: HereJudge }): Promise<{ result: { content: unknown[]; isError?: boolean; structuredContent?: unknown }; computer: string }>;
+  /** `at`: the computer a local server's call runs on (`McpCallContext.at`): an attached session names it itself. */
+  run(server: string, tool: string, input: Record<string, unknown>, ctx: { session: string; as: Caller; callId: string; epoch?: number; signal?: AbortSignal; here?: HereJudge; sessionLevel?: Level; at?: string; inlineImages?: boolean }): Promise<{ result: { content: unknown[]; isError?: boolean; structuredContent?: unknown }; computer: string }>;
 }
 
 function text(t: string, isError: boolean): { content: unknown[]; isError: boolean } {
@@ -96,23 +117,45 @@ export const SERVER_CALL_LIMIT_MS = 2_147_483_647;
 export function coreToolsServer(tools: () => readonly CoreToolDef[]): McpSdkServerConfigWithInstance {
   const initial = tools();
   const toolNames: Record<string, string> = {};
-  for (const t of initial) toolNames[t.name] = t.name;
+  // Agent SDK 0.0.120 (`McpSdkServerConfig.concurrentCalls`, keyed by the server's own tool name): each tool that
+  // carries a per-call answer (`CoreToolDef.concurrentWhen`) declares one here. The answer is asked again here at
+  // scheduling time, and only an exact `true` is concurrent: a throw, any other answer, or a tool that has since
+  // gone from the list is serial, so a predicate that cannot answer never fails the call it was judging (the
+  // runtime swallows the same way). The tools are read once, as `toolNames` is: a tool that joins the list later
+  // reaches the runtime when its server is rebuilt, as its listing does.
+  const concurrentCalls: Record<string, (input: unknown) => boolean> = {};
+  for (const t of initial) {
+    toolNames[t.name] = t.name;
+    if (t.concurrentWhen === undefined) continue;
+    concurrentCalls[t.name] = (input) => {
+      try {
+        return tools().find((d) => d.name === t.name)?.concurrentWhen?.(input) === true;
+      } catch {
+        return false;
+      }
+    };
+  }
   const instance: WinterMcpServerInstance = {
-    listTools: () => tools().map((t) => ({ name: t.name, description: t.description, inputSchema: t.inputSchema, _meta: { "anthropic/alwaysLoad": true } })),
+    listTools: () => tools().map((t) => ({
+      name: t.name, description: t.description, inputSchema: t.inputSchema,
+      ...(t.readOnly === true ? { annotations: { readOnlyHint: true } } : {}),
+      _meta: { "anthropic/alwaysLoad": true },
+    })),
     async callTool(name, args, extra) {
       const def = tools().find((t) => t.name === name);
       if (def === undefined) return text(`unknown tool: ${name}`, true);
       try {
-        const r = await def.run(args, extra?.signal === undefined ? undefined : { signal: extra.signal });
+        const callId = toolUseIdOf(extra as { _meta?: Record<string, unknown> } | undefined);
+        const r = await def.run(args, extra?.signal === undefined && callId === undefined ? undefined : { ...(extra?.signal === undefined ? {} : { signal: extra.signal }), ...(callId === undefined ? {} : { callId }) });
         const images = (r.images ?? []).filter((i) => /^image\/[a-z0-9.+-]+$/i.test(i.mimeType) && /^[A-Za-z0-9+/=]+$/.test(i.data)).map((i) => ({ type: "image", data: i.data, mimeType: i.mimeType.toLowerCase() }));
         const out = text(r.text, r.isError);
-        return { content: [...out.content, ...images], isError: out.isError, ...(r.meta === undefined ? {} : { _meta: r.meta }) };
+        return { content: [...out.content, ...images], isError: out.isError, ...(r.fields === undefined ? {} : { structuredContent: r.fields }), ...(r.meta === undefined ? {} : { _meta: r.meta }) };
       } catch (err) {
         return text(err instanceof Error ? err.message : String(err), true);
       }
     },
   };
-  return { type: "sdk", name: CORE_TOOLS_SERVER, instance, toolNames, timeout: SERVER_CALL_LIMIT_MS };
+  return { type: "sdk", name: CORE_TOOLS_SERVER, instance, toolNames, timeout: SERVER_CALL_LIMIT_MS, ...(Object.keys(concurrentCalls).length > 0 ? { concurrentCalls } : {}) };
 }
 
 /** The key the agent runtime (0.0.93) puts the call's own id under in a tool call's `_meta`: the `tool_use_id` its
@@ -133,8 +176,15 @@ export function routedMcpServer(o: {
   session: string;
   as: Caller;
   epoch?: () => number | undefined;
+  /** The session's approval level now, read at each call: a plugin server is told it in the call's `_meta`
+   *  (`moss/level`). Left out or undefined: the call carries none. */
+  level?: () => Level | undefined;
   /** Called once a routed call answers, with the computer that ran it. */
   onRan?(call: { server: string; tool: string; computer: string }): void;
+  /** An attached session's say on where each call runs (`McpCallContext.at`), asked at each call: a computer by name, or the
+   *  one line the agent gets instead when the environment it is attached to can't serve the tool (nothing runs). Undefined:
+   *  the router picks, as before. */
+  place?(tool: string): { at: string } | { line: string } | undefined;
   /** This computer's judgement for where the call saves files here (lane XC's C, the driver's). */
   here?(command: string, signal?: AbortSignal): HereJudge | undefined;
   /** Where a result's `structuredContent` waits, by call id, for the projector's `tool_result.display`
@@ -159,11 +209,18 @@ export function routedMcpServer(o: {
       // The runtime's own id for this very call (`_meta`, agent SDK 0.0.93): never inferred from arrival order.
       const callId = toolUseIdOf(extra) ?? `mcp-${crypto.randomUUID()}`;
       const epoch = o.epoch?.();
+      const sessionLevel = o.level?.();
+      const place = o.place?.(name);
+      if (place !== undefined && "line" in place) return text(place.line, true);
       try {
         const here = o.here?.(`mcp__${server.server}__${name}`, extra?.signal);
         const { result, computer } = await o.runner.run(server.server, name, args, {
           session: o.session, as: o.as, callId, ...(epoch === undefined ? {} : { epoch }), ...(extra?.signal === undefined ? {} : { signal: extra.signal }),
           ...(here === undefined ? {} : { here }),
+          ...(sessionLevel === undefined ? {} : { sessionLevel }),
+          ...(place === undefined ? {} : { at: place.at }),
+          // A picture in the result reaches the model as the picture (a screenshot), here or from another environment.
+          inlineImages: true,
         });
         o.onRan?.({ server: server.server, tool: name, computer });
         // A call cancelled while it ran shows nothing: its result never reaches the conversation as a success.

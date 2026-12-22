@@ -16,8 +16,10 @@ import {
   type BotView, type Caller, type CardMeta, type CommandView, type ComputerView, type MossWindow, type DeviceView, type FileStat, type HostProcess,
   type HoldTarget, type HoldView, type InstallSource, type MemoryEntry, type PlanReading, type PluginState, type RoutineRunView, type RoutineView,
   type Screenshot, type SessionView, type TabOwner, type TabView, type UsageRow, type Viewport, BUNDLED_ROOT_PLUGIN,
-  topPluginIdOf, type ActivityView, type DataKind, type PictureView, type PicturePublishMeta,
+  topPluginIdOf, type ActivityState, type ActivityView, type DataKind, type PictureView, type PicturePublishMeta,
 } from "@waifucave/moss-protocol";
+
+export type { ActivityState, ActivityView };
 
 
 export type Unsubscribe = () => void;
@@ -288,7 +290,9 @@ export async function webhookKeyHash(key: string): Promise<string> {
  *  `expect({ api }).toEqual({ api })` and a bundle's `import * as ns` are safe. A call's `bind`, `call` and `apply`
  *  work, and `JSON.stringify(api)` gives undefined; `api` is calls, not data, so `structuredClone(api)` fails as
  *  cloning any function does. `api.plugin` is plain data. */
-export type HostPluginApi = Omit<PluginApi, "t" | "conversation"> & {
+export type HostPluginApi = Omit<PluginApi, "t" | "conversation" | "downloads"> & {
+  /** `import` is a component's alone: a host half reads a download's files with `read`. */
+  readonly downloads: Omit<DownloadsApi, "import">;
   /** `answer` is a component's alone (the user's own answer): a host half never answers a question as the user. */
   readonly conversation?: Partial<Omit<ConversationApi, "answer">>;
 };
@@ -421,6 +425,70 @@ export interface OutsideRun {
  *  (`timedOut`), unless the program ends first. Without it the input is written and closed at once. */
 export interface OutsideApi {
   run(program: string, args?: readonly string[], opts?: { cwd?: string; input?: string; timeoutMs?: number; closeInputAfter?: string }): Promise<OutsideRun>;
+  /** Starts one of its manifest's servers (`host.outside.servers`), or answers the one already running under that
+   *  name. The engine starts `program` as the person, outside the sandbox, as `run` does, but keeps it running: it is
+   *  stopped by `stop`, when the plugin stops, is turned off or removed, and when MOSS stops; an exit nobody asked for
+   *  starts it again after a delay that grows (each restart reaches the plugin's components as the event
+   *  `OUTSIDE_SERVER_RESTARTED_EVENT` on `host.on`, with `{ name, url }`).
+   *
+   *  In `args` and in `env`'s values the engine puts: `${port}`, a loopback port it picked (the server's last one when it is free, so its page keeps its origin; else a new one); `${host}`,
+   *  `127.0.0.1`; `${tokenFile}`, a file in the plugin's own data folder holding a fresh random token (mode 0600);
+   *  `${downloadDir}`, for a program in one of its downloads, that download's folder. The args or env must name
+   *  `${tokenFile}`: requiring the token on every request is the program's own business (for example
+   *  `--connection-token-file ${tokenFile}`), and so is listening on `${host}` only.
+   *
+   *  It resolves once `readyLine` (plain text) shows on the program's output, or without one once its port takes a
+   *  connection, within `OUTSIDE_SERVE_READY_MS`; and only when the port answers on 127.0.0.1 and on no other address
+   *  of this computer (one that does is stopped and refused). `name`: the server's name in the manifest; without it,
+   *  the first server the manifest lists with this program. The token is for the host half: a component asks its host
+   *  half for it. Host halves in a process of their own only. */
+  serve(program: string, args?: readonly string[], opts?: { env?: Readonly<Record<string, string>>; readyLine?: string; name?: string }): Promise<OutsideServe>;
+  /** Starts one of its manifest's programs to talk to (`host.outside.spawns`), or attaches to the one already running under that
+   *  name, and hands out its standard output and input as byte streams. The engine starts `program` as the person, outside the
+   *  sandbox, as `run` does, and keeps it running as `serve` does (stopped by `stop`, when the plugin stops, is turned off or
+   *  removed or its folder changes, and when MOSS stops; an exit nobody asked for starts it again after a delay that grows,
+   *  and the host half attaches again by calling `spawn(name)`). `args` go to it as given, no shell; `env` goes on top of
+   *  the person's own; `${downloadDir}` is filled for a program in a download. There is no port and no token, and no ready
+   *  wait: it resolves once the process exists, or is refused with why it could not start.
+   *
+   *  `stdout` gives the program's bytes in order, in pieces of at most 32 KiB, and ends after the last byte it wrote. The engine
+   *  reads its output only as fast as the stream is read, so a slow reader pauses the program's own writes once the OS pipe
+   *  fills; nothing is dropped inside a run. `stdin`: each write goes to the program's input in order, and a program that does
+   *  not read slows the writer; `close()` ends its input, and an exit after that counts as asked (no restart; the next `spawn`
+   *  starts it again). Its standard error is never handed out: the engine keeps its last lines for the log.
+   *
+   *  One attachment per running program: `spawn` of a running name attaches anew, and the earlier attachment's streams are
+   *  aborted (bytes it had not read are lost); `restart: true` stops the program first and starts it afresh. `exited`
+   *  resolves when the run's end arrives, after the last byte of `stdout` was sent, with how the program ended, or, when the attachment was aborted (another
+   *  attach, a stop, the plugin stopping), with a null code and signal and `why`. Host halves in a process of their own only. */
+  spawn(program: string, args?: readonly string[], opts?: { name?: string; env?: Readonly<Record<string, string>>; restart?: boolean }): Promise<OutsideProcess>;
+  /** Stops its server or spawned program `name`, if it runs; nothing restarts it until the next `serve` or `spawn`. */
+  stop(name: string): Promise<void>;
+}
+
+/** A program a plugin talks to (`outside.spawn`): its name in the manifest, its output and input as byte streams, and how it ended. */
+export interface OutsideProcess {
+  name: string;
+  stdout: ReadableStream<Uint8Array>;
+  stdin: WritableStream<Uint8Array>;
+  /** When the run's end arrives, which is after its last byte was sent: its exit code (null when a signal ended it) and the signal's
+   *  name. When this attachment was aborted instead (another attach, a stop, the plugin stopping or cancelling `stdout`): both null,
+   *  and `why`. */
+  exited: Promise<OutsideExit>;
+}
+
+/** How a spawned program ended (`OutsideProcess.exited`). */
+export interface OutsideExit {
+  code: number | null;
+  signal: string | null;
+  /** Only when the attachment was aborted, not when the program ended. */
+  why?: string;
+}
+
+/** A running server of the plugin's (`outside.serve`): where its pages are, on this computer only, and its token. */
+export interface OutsideServe {
+  url: string;
+  token: string;
 }
 
 /** A host half reaches its components' `host.on` (§5.4 "Its components"). */
@@ -468,6 +536,12 @@ export interface KeyedFetchOptions {
   /** How long silence (no data either way) may last before `idle_timeout`: held to 1 s - 30 min (a shorter one is
    *  raised, a longer one lowered); absent, five minutes. Lane A's interface v1 has the same option. */
   idleTimeoutMs?: number;
+  /** A download of a public website (`network:public`) from a host half: the body may run to `PUBLIC_DOWNLOAD_MAX_BYTES`
+   *  (2 GiB, not 10 MiB) and the whole fetch to `PUBLIC_DOWNLOAD_TOTAL_MS` (nine minutes, not one: under a plugin tool
+   *  call's ten). Everything else is as for any public fetch: public addresses only, the dangerous-domain list, every
+   *  redirect hop checked, no key, the head and idle limits. A component's fetch and a fetch to a declared host ignore
+   *  it. */
+  download?: boolean;
 }
 
 /** Lane A's codes, plus `no_account`: `auth: "waifucave"` with no waifucave account signed in on this computer. */
@@ -591,6 +665,54 @@ export interface ActivityApi {
   watch(kind: DataKind, listener: (activity: ActivityView) => void): Unsubscribe;
 }
 
+/** One model call, made by the core under the serving session's provider credentials (the plugin never sees a key):
+ *  what a host half hands `model.complete`, and what it answers. */
+export interface ModelCompleteRequest {
+  /** The conversation to complete, in order. */
+  messages: { role: "user" | "assistant" | "system"; content: string }[];
+  /** An instruction set before the messages (the engine's `instructions`); a place for the task, never for secrets. */
+  system?: string;
+  /** A provider-qualified model tag (`<provider>/<model>`) to run on. Absent: a small fast model of the session's own
+   *  provider — the light model the engine's own light jobs use for that session's model (its titles job's choice), so
+   *  a plugin that only needs an answer over text it already holds spends the session's light model, never its main one. */
+  model?: string;
+}
+
+/** What `model.complete` answers: the model's text, and the qualified tag that actually ran. */
+export interface ModelCompleteResult {
+  text: string;
+  readonly model: string;
+}
+
+/** `model.complete` (a host half's, no capability): one completion by the session whose tool call this host half is
+ *  serving (as `tools.currentCaller` binds it), under that session's provider credentials inside the core. Refused
+ *  outside a tool call, and when the session's provider has no small model to run or the call itself fails: the
+ *  refusal is a plain error the caller may answer around, never a key, a provider answer or a session's words. */
+export interface ModelApi {
+  complete(request: ModelCompleteRequest, opts?: CallOptions): Promise<ModelCompleteResult>;
+  /** Start a background child during a session tool call. Use full MCP tool names.
+   *  Only the engine can choose the report path and notify the calling session. */
+  background(request: BackgroundRequest): Promise<{ taskId: string }>;
+}
+
+export interface BackgroundRequest {
+  prompt: string;
+  tools: string[];
+  /** May only repeat the model named by the originating tool call. */
+  model?: string;
+  /** Defaults 5 minutes, 20 calls and 64 KiB. Ceilings 15 minutes, 60 calls and 256 KiB. */
+  timeoutMs?: number;
+  maxCalls?: number;
+  maxBytes?: number;
+}
+
+/** `tools.currentCaller` (a host half's, no capability): whose tool call it is serving right now, as the core recorded it. */
+export interface ToolsApi {
+  /** The session the `tools/call` this host half is serving is for: its id, its kind and its bot. Refused outside a tool
+   *  call ("not serving a tool call") and in components. */
+  currentCaller(): Promise<{ sessionId: string; sessionKind: "bot" | "side-thread" | "agent" | "coding"; bot?: string }>;
+}
+
 /** A tool's live picture (spec revision 19, §3.6, G5). Reading is by kind (`picture.read.sessions`,
  *  `picture.read.bots`); `open` gives the picture's frames as a byte stream (each frame a 4-byte big-endian length and one
  *  image). `publish` is a tool's host half's, while it serves a tool call, when its server declares `picture: true`: the
@@ -641,7 +763,7 @@ export interface TriggerHandler {
 }
 
 /** `computers.read` gives the registry; `computers.control` gives holds, the user-working mark, MOSS's own windows
- *  and the action signal (§9.2), whose OK says "controls the screen and input of your computers". */
+ *  and the action signal (§9.2), whose OK says "controls the screen and input of your environments". */
 export interface ComputersApi {
   list(): Promise<ComputerView[]>;
   get(name: string): Promise<ComputerView>;
@@ -688,6 +810,16 @@ export interface FilesApi {
   readText(path: string, opts?: { offset?: number; length?: number; noFollow?: boolean }): Promise<string>;
   readBytes(path: string, opts?: { offset?: number; length?: number; noFollow?: boolean }): Promise<Uint8Array>;
   write(path: string, data: string | Uint8Array, opts?: { createDirs?: boolean }): Promise<void>;
+  /** A pieced write: a file bigger than one `write` carries (16 MiB; a page's call about 1 MB), seen whole or not at
+   *  all. Use the SDK's `writeLarge`, which makes these three calls. `writeBegin` makes a hidden temp beside `path` (a
+   *  tree path or a `grant:` save file; the checks of a write there apply) and answers a handle that is this plugin's
+   *  alone. Each piece (at most 16 MiB) lands at `offset`, which is at most the length written so far (no gap).
+   *  `writeEnd` with `commit: true` puts the temp in the file's place in one rename (a reader sees the old file or the
+   *  whole new one); `commit: false` removes it. A handle with no piece for ten minutes is ended and its temp removed.
+   *  The old file's executable bit is kept unless `executable` says. Optional in the type so a stand-in needn't carry them. */
+  writeBegin?(path: string, opts?: { createDirs?: boolean; executable?: boolean }): Promise<{ handle: string }>;
+  writePiece?(handle: string, data: Uint8Array, offset: number): Promise<{ written: number }>;
+  writeEnd?(handle: string, opts: { commit: boolean }): Promise<void>;
   list(path: string): Promise<FileStat[]>;
   /** The real path of a file or folder the user picked in this plugin's page (`grant:<uuid>`, or `grant:<uuid>/<path>`
    *  under a picked folder), for a program the host half starts (ffmpeg takes paths). The host half only, never the
@@ -804,7 +936,7 @@ export interface ShellApi {
   /** The bot's editor (the pencil): this tab's bot by default. */
   openBotEditor(bot?: string): Promise<void>;
   /** A panel view of this tab (`session`, `browser`, ...): open it, close it, or whichever the other. */
-  openPanel(view: string): Promise<void>;
+  openPanel(view: string, options?: { documentId?: string }): Promise<void>;
   closePanel(view: string): Promise<void>;
   togglePanel(view: string): Promise<void>;
   /** Rest the sidebar as a rail of icons (`true`) or open it (`false`); `toggleSidebar` is the other of the two. */
@@ -863,6 +995,9 @@ export interface BrowserApi {
   navigate(tab: string, url: string): Promise<TabView>;
   show(tab: string, view: string, viewport: Viewport): Promise<TabView>;
   hide(tab: string): Promise<TabView>;
+  /** The person's explicit "Give back" of a tab they took over (the bot is told and goes on). A component's alone, like `show` and
+   *  `hide`; it only lets go, it can never take a tab. */
+  giveBack(tab: string): Promise<void>;
   screenshot(tab: string, opts?: { format?: "png" | "jpeg" | "webp"; quality?: number }): Promise<Screenshot>;
   /** Resolves with the DevTools method's own result, unwrapped. */
   cdp<R = unknown>(tab: string, method: string, params?: Record<string, unknown>, opts?: { viewport?: Viewport }): Promise<R>;
@@ -886,6 +1021,63 @@ export interface UsageApi {
 export interface LogsApi {
   read(source: "core" | { plugin: string }, opts?: { lines?: number }): Promise<string[]>;
   follow(source: "core" | { plugin: string }, listener: (line: string) => void): Unsubscribe;
+}
+
+/** Where one of a plugin's downloads stands (`downloads.status`):
+ *  * `absent`: not fetched on this computer (or its pinned hash changed since);
+ *  * `fetching`: on its way, `got` of `size` bytes so far;
+ *  * `ready`: checked against its pinned SHA-256, unpacked, and served to the plugin's own pages under `base`;
+ *  * `failed`: the last fetch failed, with `error` (what went wrong, in a few words); `fetch` tries again.
+ *  `size` is the archive's size from the manifest. */
+export interface DownloadStatus {
+  state: "absent" | "fetching" | "ready" | "failed";
+  size: number;
+  got?: number;
+  error?: string;
+  /** The URL prefix the files are served under on the plugin's own origin, `/_x/<plugin id>/<name>/`, once ready. */
+  base?: string;
+}
+
+/** The archives a plugin's manifest names (`downloads`), in both halves, with no capability: its OK card names each
+ *  one. A plugin reaches only its own. The engine fetches one when the plugin first asks, checks its size and SHA-256
+ *  before unpacking anything, keeps it where no plugin process can write, and serves its files read-only to the
+ *  plugin's own pages at `base` (scripts, styles, JSON, images, fonts, media and wasm; never HTML). */
+export interface DownloadsApi {
+  /** Where `name` stands now. A page polls it for progress while a fetch runs. */
+  status(name: string): Promise<DownloadStatus>;
+  /** Fetches `name` if it isn't ready (one fetch at a time per download: a second call waits for the same one) and
+   *  resolves with its `base` once it is; rejects with why when it fails (a later call tries again). A bundled plugin,
+   *  which has no OK card, calls it from the person's own press (a "Get the editor (14 MB from github.com)" button). */
+  fetch(name: string): Promise<{ base: string }>;
+  /** The names of its downloads for this computer's platform (a download whose `platform` names another is left out). */
+  list(): Promise<string[]>;
+  /** A host half's own read of one file of `name` once it is ready (a page's `index.html` that names its hashed scripts,
+   *  a config): `path` inside the files `base` serves, no `..`, no link out, at most 4 MiB. `{ encoding: "utf8" }` answers
+   *  text, else bytes. Any kind of file, HTML included: it is the plugin's own read, never a page served. Refused with
+   *  why while it isn't ready. Host halves only. */
+  read(name: string, path: string, opts: { encoding: "utf8" }): Promise<string>;
+  read(name: string, path: string, opts?: { encoding?: undefined }): Promise<Uint8Array>;
+  read(name: string, path: string, opts?: { encoding?: "utf8" }): Promise<string | Uint8Array>;
+  /** A program file of its own ready download, for its host half to run itself (`host.process: "own"` with
+   *  `host.programs: true` or `{ picks: "files" }`, whose fence reads its own downloads for this computer, never writes them). `path` is a plain
+   *  path inside the files `base` serves: the file the download placed, still of the size and time it had then, reached
+   *  through no link; it is made executable (0755). Answers its real `path` and `dir`, the download's files folder (a
+   *  program's own folder to run in). Refused with why otherwise: not ready, changed, another platform's, or a host half
+   *  that doesn't run programs. A host half in a process of its own only. */
+  program(name: string, path: string): Promise<{ path: string; dir: string }>;
+  /** A component's import of an ES module (`.js` or `.mjs`) of its own download, once it is ready (waiting as `fetch`
+   *  does): a web build's glue code, which a built client can't `import()` by a computed name. `path` is relative to the
+   *  download's `base`: no `..`, `.` or empty part, no `\`, `?`, `#` or scheme. The module's own relative imports resolve
+   *  under the same `base`. Components only: a host half reads files with `read`.
+   *
+   *  With `{ frame }`, the module runs in that frame instead (a web build that boots in a document of its own): the frame
+   *  must be a child of the component's own document, with no `src` or `srcdoc`, on the component's own origin; the SDK
+   *  adds `<script type="module" src="…">` for the module to the frame's document and resolves once it has loaded (it
+   *  rejects when it fails to load, or when the frame isn't such a child). Its stylesheets are the plugin's own `<link>`
+   *  tags, their `href` prefixed with the `base` `fetch` resolves with. */
+  import(name: string, path: string): Promise<Record<string, unknown>>;
+  import(name: string, path: string, opts: { frame: HTMLIFrameElement }): Promise<void>;
+  import(name: string, path: string, opts?: { frame?: HTMLIFrameElement }): Promise<Record<string, unknown> | void>;
 }
 
 /** `notify`: a notification to the user through the notifiers (§10), always under the plugin's own name. The core
@@ -913,11 +1105,12 @@ export interface StreamOpenOptions {
 /** What the writing end hears of its stream: the other half accepted it, or the stream was aborted (its reason). */
 export type StreamOpenEvent = { type: "open"; id: string } | { type: "aborted"; reason: string };
 
-/** What the reading end hears: a stream opened to it, its pieces in order, its end, or its abort (its reason). */
+/** What the reading end hears: a stream opened to it, its pieces in order, its end (with the `detail` the writer gave it, plain
+ *  JSON of at most `STREAM_META_MAX_BYTES`: how a program's output ended), or its abort (its reason). */
 export type StreamReadEvent =
   | { type: "opened"; id: string; meta: StreamMeta }
   | { type: "chunk"; id: string; data: Uint8Array }
-  | { type: "end"; id: string }
+  | { type: "end"; id: string; detail?: StreamMeta }
   | { type: "aborted"; id: string; reason: string };
 
 /** `accept`'s answer: its `Unsubscribe` (stop accepting, abort the streams being read), and `opened`, which settles once
@@ -932,7 +1125,7 @@ export type StreamsAcceptHandle = Unsubscribe & { readonly opened: Promise<void>
  *
  *  A half `accept`s a name; the other half `open`s it (a component to its host half, a host half to one of its
  *  components: the newest acceptor of the name there is picked, and none is a refusal naming why). The opener writes, the
- *  acceptor reads. At most 8 streams open at once per plugin; a write waits while the reader hasn't consumed what it was
+ *  acceptor reads. At most 24 streams open at once per plugin, and its halves accept at most 48 names; a write waits while the reader hasn't consumed what it was
  *  sent (the daemon buffers 256 KiB and has 192 KiB unacknowledged at most, in pieces of at most 32 KiB). */
 export interface StreamsApi {
   /** Opens `name` to the other half. Resolves once an acceptor took it, with the writable end: `write` any number of
@@ -943,6 +1136,12 @@ export interface StreamsApi {
    *  `meta`. The readable acknowledges the bytes as they are read, so a slow reader slows the writer; `cancel()` cancels
    *  the stream. The returned function stops accepting and aborts the streams still being read. */
   accept(name: string, onStream: (stream: ReadableStream<Uint8Array>, meta: StreamMeta) => void): StreamsAcceptHandle;
+  /** A named stream a core feature offers (`StreamHub.offer`), read by this half: the engine writes, the readable gives the bytes
+   *  (and acknowledges them as they are read). Needs the capability the offer names (the screen's: `screen.remote`); a plugin that
+   *  doesn't hold it is refused, and a name nothing offers is not found. Any core feature can offer one: nothing here knows what flows. */
+  fromEngine(name: string, options?: { meta?: unknown; signal?: AbortSignal }): Promise<ReadableStream<Uint8Array>>;
+  /** The same, the other way: this half writes (`write` any number of `Uint8Array`s, `close()` ends it) and the engine reads. */
+  intoEngine(name: string, options?: { meta?: unknown; signal?: AbortSignal }): Promise<WritableStream<Uint8Array>>;
   /** What `open`'s writable stands on: one piece (at most 32 KiB) of stream `id`, resolving once the daemon has room. Only the writing end's half. */
   write(id: string, bytes: Uint8Array): Promise<void>;
   /** What `close()` stands on: no more pieces; the reader's stream ends once it has them all. */
@@ -1070,8 +1269,8 @@ export interface PluginApi {
   readonly files?: FilesApi;
   /** The bundled `moss` tree's host halves only (its Browser tool, for the session a tool call serves): `tabs`, `open`,
    *  `close`, `navigate`, `screenshot`, `cdp` (the tool's own nine DevTools methods) and `caller`. `show`, `hide`,
-   *  `onCdpEvent` and `watch` are the person's panel's (a component's), not a host half's; a third-party plugin's `browser` isn't served. */
-  readonly browser?: NotYet<BrowserApi, "show" | "hide" | "onCdpEvent" | "watch">;
+   *  `giveBack`, `onCdpEvent` and `watch` are the person's panel's (a component's), not a host half's; a third-party plugin's `browser` isn't served. */
+  readonly browser?: NotYet<BrowserApi, "show" | "hide" | "giveBack" | "onCdpEvent" | "watch">;
   /** Components only. `shell.read`, `shell.control`: each gives its own members. */
   readonly shell?: Partial<ShellApi>;
   /** Components only. */
@@ -1089,10 +1288,17 @@ export interface PluginApi {
   readonly turns: TurnsApi;
   /** Byte streams between its own two halves (§5.4 "Streams"). */
   readonly streams: StreamsApi;
+  /** The archives its manifest names (`downloads`): fetched when it first asks, served to its own pages. */
+  readonly downloads: DownloadsApi;
   /** Spec revision 19 (§3.6): code sessions (`sessions.read`), the activity feed (`activity.read.sessions`,
    *  `activity.read.bots`) and live pictures (`picture.read.sessions`, `picture.read.bots`) by kind. `pictures.publish`
    *  is a host half's alone, for a server whose manifest says `picture: true`. */
   readonly sessions?: SessionsApi;
   readonly activity?: ActivityApi;
   readonly pictures?: PicturesApi;
+  /** In host halves, no capability: `currentCaller`, whose tool call the host half is serving. */
+  readonly tools?: ToolsApi;
+  /** In host halves, no capability: `complete`, one model call under the serving session's provider credentials,
+   *  on that session's provider's small fast model unless the request names a model tag. */
+  readonly model?: ModelApi;
 }

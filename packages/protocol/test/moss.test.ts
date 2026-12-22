@@ -138,8 +138,8 @@ describe("the event table", () => {
       else expect(MossSessionEvent.safeParse(e.fixture).success).toBe(true);
     }
     const sessionTypes = events.filter((e) => e.scope === "session").map((e) => e.type).sort();
-    // Revision 20 (§9.5): another code session's message, `session_message`.
-    expect(sessionTypes).toEqual(["agent_finished", "agent_message", "bot_message", "note", "plugin_message", "routine_result", "session_message"]);
+    // Revision 20 (§9.5): another code session's message, `session_message`; a routine's report to its bot, `routine_notification`.
+    expect(sessionTypes).toEqual(["agent_finished", "agent_message", "agent_start_refused", "bot_message", "message_delivery", "note", "plugin_message", "reply_files", "routine_notification", "routine_result", "session_message"]);
   });
 
   test("every area has events, and each event names an owner and roles", () => {
@@ -607,6 +607,28 @@ describe("the stacked asks (C, L, H, F, G, A, I)", () => {
     expect(spec.params.safeParse({ id: "s_alpha", input: { from: "agent", agent: "a_1", text: "done" } }).success).toBe(false);
   });
 
+  test("L10: link.session.deliver carries another session's message and a delivery id; link.session.stop is the peer's", () => {
+    const spec = MOSS_METHODS.get("link.session.deliver")!;
+    const parse = (p: Record<string, unknown>) => spec.params.safeParse({ id: "c_code1", computer: "Studio", ...p }).success;
+    expect(parse({ input: { from: "session", session: "b_luna", text: "hi", depth: 2 } })).toBe(true);
+    expect(parse({ deliveryId: "d_0123456789abcdef", input: { from: "session", session: "b_luna", text: "hi" } })).toBe(true);
+    expect(parse({ deliveryId: "short", input: { from: "session", session: "b_luna", text: "hi" } })).toBe(false);
+    expect(parse({ deliveryId: "d_0123456789/abcdef", input: { from: "session", session: "b_luna", text: "hi" } })).toBe(false);
+    expect(parse({ input: { from: "session", session: "b_luna", text: "hi", deliveryId: "d_0123456789abcdef" } })).toBe(false);
+    expect(parse({ input: { from: "notice", label: "Not delivered", text: "Your message to c_x was not delivered: it ended." } })).toBe(true);
+    expect(parse({ input: { from: "notice", label: "x".repeat(121), text: "t" } })).toBe(false);
+    expect(parse({ input: { from: "notice", label: "Not delivered", text: "t", by: { kind: "core" } } })).toBe(false);
+    const stop = MOSS_METHODS.get("link.session.stop")!;
+    expect(stop.roles).toEqual(["peer"]);
+    expect(stop.params.safeParse({ id: "agent_abcdef", computer: "Studio", deliveryId: "d_0123456789abcdef", reason: "stopped" }).success).toBe(true);
+    expect(stop.params.safeParse({ id: "agent_abcdef" }).success).toBe(false);
+    expect(stop.params.safeParse({ id: "agent_abcdef", computer: "Studio", seenSeq: 12 }).success).toBe(true);
+    expect(stop.params.safeParse({ id: "agent_abcdef", computer: "Studio", seenSeq: -1 }).success).toBe(false);
+    expect(stop.result.safeParse({ stopped: true }).success).toBe(true);
+    expect(calls("peer").has("link.session.stop")).toBe(true);
+    expect(calls("app").has("link.session.stop")).toBe(false);
+  });
+
   test("check 2 and D, H: a layer installs from an index or npm only; reports reach a bot; a replaced answer key is a card", () => {
     const install = MOSS_METHODS.get("plugin.install")!;
     expect(paramsFor(install, "layer").safeParse({ source: { from: "index", id: "tarot" } }).success).toBe(true);
@@ -677,8 +699,8 @@ describe("the tree protocol version (lane J's noFollow, #225)", () => {
     expect(M.get("tree.stat")!.params.safeParse({ path: "home/Studio/a", noFollow: true }).success).toBe(true);
     expect(M.get("tree.read")!.params.safeParse({ path: "home/Studio/a", noFollow: true }).success).toBe(true);
     expect(M.get("tree.read")!.params.safeParse({ path: "home/Studio/a", noFollow: "yes" }).success).toBe(false);
-    expect(TREE_PROTOCOL).toEqual({ major: 1, minor: 3 });
-    expect(treeFeature()).toBe("tree/1.3");
+    expect(TREE_PROTOCOL).toEqual({ major: 1, minor: 4 });
+    expect(treeFeature()).toBe("tree/1.4");
     expect(treeProtocolOf(undefined)).toEqual({ major: 1, minor: 0 });
     expect(treeProtocolOf(["x", "tree/1.1", "tree/1.0"])).toEqual({ major: 1, minor: 1 });
     expect(treeProtocolOf(["tree/1.x", "tree/"])).toEqual({ major: 1, minor: 0 });
@@ -715,6 +737,21 @@ describe("the tree protocol version (lane J's noFollow, #225)", () => {
     expect(peerTakesTreeCall("tree.grant", { folders: ["home/Studio/a"], command: "make" }, ["tree/1.3"])).toBe(true);
     expect(peerTakesTreeCall("tree.ungrant", { grant: "g" }, ["tree/1.2"])).toBe(true);
     expect(M.get("tree.grant")!.result.safeParse({ grants: [{ grant: "g1", folder: "home/Studio/a", expiresAt: 1 }] }).success).toBe(true);
+  });
+
+  test("tree 1.4: a grant for one file's write takes the file instead of folders and a command, and needs a 1.4 peer", async () => {
+    const { MOSS_METHODS: M, peerTakesTreeCall } = await import("../src/index");
+    const p = (params: Record<string, unknown>) => M.get("tree.grant")!.params.safeParse(params).success;
+    expect(p({ file: "home/Studio/Decks/big.pptx" })).toBe(true);
+    expect(p({ file: "home/Studio/Decks/big.pptx", createDirs: true })).toBe(true);
+    expect(p({ file: "home/Studio/Decks/big.pptx", command: "make" })).toBe(false);
+    expect(p({ file: "home/Studio/Decks/big.pptx", folders: ["home/Studio/Decks"] })).toBe(false);
+    expect(p({ folders: ["home/Studio/a"], command: "make", createDirs: true })).toBe(false);
+    expect(p({ folders: ["home/Studio/a"] })).toBe(false);
+    expect(p({})).toBe(false);
+    expect(peerTakesTreeCall("tree.grant", { file: "home/Studio/a" }, ["tree/1.3"])).toBe(false);
+    expect(peerTakesTreeCall("tree.grant", { file: "home/Studio/a" }, ["tree/1.4"])).toBe(true);
+    expect(peerTakesTreeCall("tree.grant", { folders: ["home/Studio/a"], command: "make" }, ["tree/1.3"])).toBe(true);
   });
 });
 

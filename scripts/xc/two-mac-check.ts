@@ -400,7 +400,7 @@ async function main(): Promise<number> {
   };
   const ta = await terminal(coreEndpoint(alphaHome), tokenHere(HARNESS_TOKEN_FILE));
   let tb = await terminal(betaPath, await tokenThere(HARNESS_TOKEN_FILE));
-  type Card = { id: string; hash: string; kind: string; computer?: string | null; binds?: { computer?: string }; options: { id: string; kind: string; remember?: string }[] };
+  type Card = { id: string; change?: string; hash: string; kind: string; computer?: string | null; binds?: { computer?: string }; options: { id: string; kind: string; remember?: string }[] };
   const cards = async (cl: MossClient) => (await cl.request<{ cards: Card[] }>("card.list")).cards;
   const approve = async (cl: MossClient, card: Card) => {
     const option = card.options.find((x) => x.kind === "approve") ?? fail(`card ${card.kind} has no approve option`);
@@ -434,12 +434,14 @@ async function main(): Promise<number> {
   try {
     const t0 = Date.now();
     const begun = await c.request<{ qr: string }>("device.pair.begin", {});
-    await betaApp.request("device.pair.join", { code: begun.qr });
+    const joined = await betaApp.request<{ words: string[] }>("device.pair.join", { code: begun.qr });
     const wa = await until("Alpha's terminal hearing the four words", 60_000, () => ta.words[0]);
     const wb = await until("Beta's terminal hearing the four words", 60_000, () => tb.words[0]);
     if (wa.join(" ") !== wb.join(" ")) fail("the two terminals heard different words");
-    for (const [cl, who] of [[c, "Alpha"], [betaApp, "Beta"]] as const) {
-      const card = await until(`${who}'s add card`, 60_000, async () => (await cards(cl)).find((k) => JSON.stringify(k).includes(wa.join(" "))));
+    if (joined.words.join(" ") !== wa.join(" ") || (await cards(betaApp)).some((k) => k.change === "device-add")) fail("Beta must show matching words without an add card");
+    {
+      const cl = c;
+      const card = await until("Alpha's add card", 60_000, async () => (await cards(cl)).find((k) => JSON.stringify(k).includes(wa.join(" "))));
       await approve(cl, card);
     }
     await bothAt("automatic");

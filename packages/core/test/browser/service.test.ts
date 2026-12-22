@@ -167,7 +167,7 @@ describe("opening and owning tabs", () => {
     expect(await code(service.open(asAlpha, { owner: alpha }))).toBe("no_app");
   });
 
-  test("without links to other computers, another computer's tabs are refused (no_computer); this one's list stays its own", async () => {
+  test("without links to other environments, another environment's tabs are refused (no_computer); this one's list stays its own", async () => {
     const { service } = setup();
     expect(await code(service.open(asAlpha, { owner: alpha, computer: "Laptop" }))).toBe("no_computer");
     expect(await code(service.list(asAlpha, { computer: "Laptop" }))).toBe("no_computer");

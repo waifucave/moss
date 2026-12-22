@@ -1,0 +1,365 @@
+diff --git a/apps/gridcraft-web/src/host.rs b/apps/gridcraft-web/src/host.rs
+index a59e39a..24a785d 100644
+--- a/apps/gridcraft-web/src/host.rs
++++ b/apps/gridcraft-web/src/host.rs
+@@ -18,6 +18,9 @@
+ //!   `saveAs` remains `false`; it does not distinguish Save from Save As here.
+ //! - `gridcraft:dirty` whenever unsaved changes appear or go away, `gridcraft:failed` when the
+ //!   app couldn't start.
++//! - `gridcraft:theme` (from the host): `{ theme, appearance }`, a `craft-design-theme` v1 file as
++//!   JSON text and `light` or `dark`. GridCraft draws with it over its own palette, in that
++//!   appearance, until the next one; one that doesn't parse leaves the theme as it was.
+ //!
+ //! In both host modes the page starts with an empty workbook instead of a sample, saves and PDF
+ //! exports are handed to the page rather than downloaded, and `?author=` names the user for new
+@@ -49,6 +52,8 @@ pub struct Bridge {
+     save_target: Rc<SaveTarget>,
+     /// Names of the files handed to the host since the last frame.
+     saved: Rc<RefCell<Vec<String>>>,
++    /// The newest theme the host sent and its appearance (dark), taken by the shell's next frame.
++    theme: Rc<RefCell<Option<(String, bool)>>>,
+ }
+ 
+ impl Bridge {
+@@ -68,7 +73,7 @@ impl Bridge {
+             }
+             Mode::Page => SaveTarget::Page(canvas.clone()),
+         };
+-        Some(Self { host: Rc::new(host), save_target: Rc::new(save_target), saved: Rc::default() })
++        Some(Self { host: Rc::new(host), save_target: Rc::new(save_target), saved: Rc::default(), theme: Rc::default() })
+     }
+ 
+     /// Send saved and exported files to the host instead of downloading them, and hear files
+@@ -116,12 +121,21 @@ impl Bridge {
+     }
+ 
+     fn listen(&self, inbox: Inbox, ctx: egui::Context) {
+-        self.host.listen(move |message| {
+-            if let Message::Open { name, data } = message {
+-                deliver_open(&inbox, &ctx, &name, &data);
++        let theme = self.theme.clone();
++        self.host.listen(move |message| match message {
++            Message::Open { name, data } => deliver_open(&inbox, &ctx, &name, &data),
++            Message::Theme { theme: json, dark } => {
++                *theme.borrow_mut() = Some((json, dark));
++                ctx.request_repaint();
+             }
++            _ => {}
+         });
+     }
++
++    /// The theme the host sent since the last call (the newest), with its appearance (dark).
++    pub fn take_theme(&self) -> Option<(String, bool)> {
++        self.theme.borrow_mut().take()
++    }
+ }
+ 
+ /// A save-only adapter: the pinned host crate's `post_save` cannot add app-specific fields.
+diff --git a/apps/gridcraft-web/src/web.rs b/apps/gridcraft-web/src/web.rs
+index 428772f..a3fa35f 100644
+--- a/apps/gridcraft-web/src/web.rs
++++ b/apps/gridcraft-web/src/web.rs
+@@ -44,6 +44,9 @@ pub fn start() {
+         // document and talks over DOM `CustomEvent`s on the canvas.
+         let bridge = crate::host::Bridge::detect(&canvas);
+         let app_bridge = bridge.clone();
++        // A page that runs GridCraft in its own document (`data-host="page"`) has no URL of GridCraft's to carry
++        // `?chrome=`: it says the same on the canvas, `data-chrome="none|notitlebar|nofiletab"`. The URL's wins.
++        let canvas_chrome = canvas.get_attribute("data-chrome");
+         let result = eframe::WebRunner::new()
+             .start(
+                 canvas,
+@@ -68,7 +71,7 @@ pub fn start() {
+                     // `?chrome=none|notitlebar|nofiletab`: a host that embeds the sheet in its own window and owns the files
+                     // can leave the title bar and/or the File tab undrawn (`Chrome`, #1877). An unknown value keeps
+                     // everything, as the default does.
+-                    if let Some(chrome) = query_param("chrome") {
++                    if let Some(chrome) = query_param("chrome").or(canvas_chrome) {
+                         match chrome.as_str() {
+                             "none" => app.chrome = gridcraft_ui_egui::Chrome { title_bar: false, file_tab: false },
+                             "notitlebar" => app.chrome.title_bar = false,
+@@ -132,6 +135,21 @@ struct WebShell {
+     prefs: crate::prefs::PrefsSync,
+ }
+ 
++impl WebShell {
++    /// A theme the host sent (`gridcraft:theme`): drawn over GridCraft's own palette, and its appearance replaces
++    /// the browser's (the host follows its own light and dark, which the browser may not know).
++    fn take_host_theme(&mut self, ctx: &egui::Context) {
++        let Some((json, dark)) = self.bridge.as_ref().and_then(crate::host::Bridge::take_theme) else { return };
++        if let Err(e) = gridcraft_ui_egui::theme::set_host_theme(&json) {
++            log::warn!("the host's theme was not taken: {e}");
++        }
++        self.app.ui.system_theme = false;
++        self.app.ui.dark = dark;
++        gridcraft_ui_egui::theme::apply(ctx, dark);
++        ctx.request_repaint();
++    }
++}
++
+ fn local_storage() -> Option<web_sys::Storage> {
+     web_sys::window()?.local_storage().ok()?
+ }
+@@ -143,6 +161,7 @@ fn stored(key: &str) -> Option<String> {
+ 
+ impl eframe::App for WebShell {
+     fn logic(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
++        self.take_host_theme(ctx);
+         let dropped = ctx.input_mut(|i| std::mem::take(&mut i.raw.dropped_files));
+         for f in dropped {
+             let inbox = self.inbox.clone();
+diff --git a/crates/ui-egui/src/framework.rs b/crates/ui-egui/src/framework.rs
+index 3bcbf97..0b61910 100644
+--- a/crates/ui-egui/src/framework.rs
++++ b/crates/ui-egui/src/framework.rs
+@@ -9,7 +9,7 @@
+ //! events in egui's input for GridCraft's shortcuts. A grid that holds egui focus keeps Escape and the clipboard
+ //! events in egui as one of GridCraft's own widgets does.
+ 
+-use std::sync::{Arc, OnceLock};
++use std::sync::{Arc, Mutex, OnceLock, PoisonError};
+ 
+ use craft_host::target::ShellInfo;
+ use craft_host::{AppInfo, Host};
+@@ -87,6 +87,26 @@ fn command_overrides() -> Arc<Overrides> {
+         .clone()
+ }
+ 
++/// The hosting page's theme as a craft-theme definition, parsed once for each theme the page sends; `None` without
++/// one, or when it doesn't parse as a `craft-design-theme` file (GridCraft's own chrome still takes its pins).
++fn host_theme_def() -> Option<Arc<craft_theme::ThemeDef>> {
++    type Parsed = Option<(Arc<str>, Option<Arc<craft_theme::ThemeDef>>)>;
++    static PARSED: Mutex<Parsed> = Mutex::new(None);
++    let host = crate::theme::host_theme()?;
++    let mut parsed = PARSED.lock().unwrap_or_else(PoisonError::into_inner);
++    if !parsed.as_ref().is_some_and(|(source, _)| Arc::ptr_eq(source, &host.source)) {
++        let def = match craft_theme::format::parse(host.source.as_bytes()) {
++            Ok(file) => Some(Arc::new(file.theme)),
++            Err(_) => {
++                log::warn!("the host's theme is not a craft-design-theme file the framework reads; its dialogs keep their own");
++                None
++            }
++        };
++        *parsed = Some((host.source.clone(), def));
++    }
++    parsed.as_ref().and_then(|(_, def)| def.clone())
++}
++
+ impl SheetApp {
+     /// The framework's part of `App::raw_input_hook`, once per frame before the first pass: takes what the runtime
+     /// gathered since the last frame and gives the coming passes the root values (theme mode, interface scale).
+@@ -100,6 +120,10 @@ impl SheetApp {
+     fn frame_input(&mut self, _output: FrameOutput) -> FrameInput {
+         let mode = if self.effective_dark { craft_theme::Mode::Dark } else { craft_theme::Mode::Light };
+         let mut root = RootEnv::new().mode(mode).scale(Scale::new(self.ui.zoom_factor()));
++        // A hosting page's theme (the web build's `theme` host message) is the framework dialogs' theme too.
++        if let Some(def) = host_theme_def() {
++            root = root.library_theme(def);
++        }
+         // GridCraft's rule for every text field, the framework's ones included (the print page's Copies): Escape
+         // leaves the field, and only the next Escape reaches the view (it closes File).
+         root.escape_leaves_fields = true;
+diff --git a/crates/ui-egui/src/theme.rs b/crates/ui-egui/src/theme.rs
+index 1910a8a..8b9038e 100644
+--- a/crates/ui-egui/src/theme.rs
++++ b/crates/ui-egui/src/theme.rs
+@@ -14,7 +14,7 @@
+ //! foreground/background pairs are listed in `contrast_tests`, which holds them to WCAG 2 (4.5:1
+ //! for text, 3:1 for glyphs) in both themes: a new token goes there too.
+ 
+-use std::sync::Arc;
++use std::sync::{Arc, RwLock};
+ 
+ #[cfg(not(target_arch = "wasm32"))]
+ use egui::epaint::text::Blob;
+@@ -212,8 +212,17 @@ impl Tokens {
+         Tokens::palette(true)
+     }
+ 
+-    /// One palette for both modes: each colour is written once, with its light and dark values.
++    /// One palette for both modes, with a hosting page's theme (`set_host_theme`) drawn over it.
+     fn palette(dark: bool) -> Tokens {
++        let mut t = Tokens::own_palette(dark);
++        if let Some(host) = host_theme() {
++            host.paint(&mut t, dark);
++        }
++        t
++    }
++
++    /// GridCraft's own palette: each colour is written once, with its light and dark values.
++    fn own_palette(dark: bool) -> Tokens {
+         Tokens {
+             dark,
+             window: pick(dark, Color32::from_rgb(0xF3, 0xF3, 0xF3), Color32::from_rgb(0x29, 0x29, 0x29)),
+@@ -318,6 +327,119 @@ impl Tokens {
+     }
+ }
+ 
++/// A theme the hosting page supplied (the web build's `theme` host message): a `craft-design-theme` v1 file whose
++/// light and dark pins are drawn over GridCraft's own chrome colours, and whose shape sets the corner radii. Colours
++/// that sit on the sheet keep reading on white: they take the light pins in both modes.
++pub struct HostTheme {
++    light: Vec<(String, Color32)>,
++    dark: Vec<(String, Color32)>,
++    /// `shape.radius`: control, surface, window.
++    radius: Option<[u8; 3]>,
++    /// The file as the host sent it, for the framework's own dialogs (`framework::host_theme_def`).
++    pub source: Arc<str>,
++}
++
++static HOST_THEME: RwLock<Option<Arc<HostTheme>>> = RwLock::new(None);
++
++/// The hosting page's theme, when it sent one that parsed.
++pub fn host_theme() -> Option<Arc<HostTheme>> {
++    HOST_THEME.read().unwrap_or_else(std::sync::PoisonError::into_inner).clone()
++}
++
++/// Takes the hosting page's theme (JSON text); `Err` leaves the theme in force as it was. Call [`apply`] after it.
++pub fn set_host_theme(json: &str) -> Result<(), String> {
++    let theme = HostTheme::parse(json)?;
++    *HOST_THEME.write().unwrap_or_else(std::sync::PoisonError::into_inner) = Some(Arc::new(theme));
++    Ok(())
++}
++
++/// `#RRGGBB` or `#RRGGBBAA`.
++fn hex_color(text: &str) -> Option<Color32> {
++    let hex = text.strip_prefix('#')?;
++    if !(hex.len() == 6 || hex.len() == 8) || !hex.is_ascii() {
++        return None;
++    }
++    let byte = |i: usize| u8::from_str_radix(hex.get(i..i + 2)?, 16).ok();
++    let alpha = if hex.len() == 8 { byte(6)? } else { 255 };
++    Some(Color32::from_rgba_unmultiplied(byte(0)?, byte(2)?, byte(4)?, alpha))
++}
++
++impl HostTheme {
++    fn parse(json: &str) -> Result<HostTheme, String> {
++        let file: serde_json::Value = serde_json::from_str(json).map_err(|e| format!("not JSON: {e}"))?;
++        if file.get("schema").and_then(|v| v.as_str()) != Some("craft-design-theme") {
++            return Err("not a craft-design-theme file".into());
++        }
++        let pins = |mode: &str| -> Vec<(String, Color32)> {
++            let Some(map) = file.get(mode).and_then(|v| v.as_object()) else { return Vec::new() };
++            map.iter().filter_map(|(k, v)| Some((k.clone(), hex_color(v.as_str()?)?))).collect()
++        };
++        let radius = file.get("shape").and_then(|s| s.get("radius")).and_then(|r| {
++            let n = |k: &str| r.get(k).and_then(|v| v.as_f64()).map(|v| v.clamp(0.0, 32.0) as u8);
++            Some([n("control")?, n("surface")?, n("window")?])
++        });
++        Ok(HostTheme { light: pins("light"), dark: pins("dark"), radius, source: Arc::from(json) })
++    }
++
++    fn pin(list: &[(String, Color32)], key: &str) -> Option<Color32> {
++        list.iter().find(|(k, _)| k == key).map(|(_, c)| *c)
++    }
++
++    /// Draws the pins over `t`. A token the theme doesn't pin keeps GridCraft's value.
++    fn paint(&self, t: &mut Tokens, dark: bool) {
++        let own = if dark { &self.dark } else { &self.light };
++        let c = |key: &str| HostTheme::pin(own, key);
++        let sheet = |key: &str| HostTheme::pin(&self.light, key);
++        fn set(slot: &mut Color32, v: Option<Color32>) {
++            if let Some(v) = v {
++                *slot = v;
++            }
++        }
++        set(&mut t.window, c("surface.background"));
++        set(&mut t.tab_bar, c("surface.background"));
++        set(&mut t.status_bar, c("surface.background"));
++        set(&mut t.ribbon, c("surface.panel"));
++        set(&mut t.tab_active, c("surface.panel"));
++        set(&mut t.paper, c("surface.panel"));
++        set(&mut t.menu_bg, c("surface.raised"));
++        set(&mut t.desk, c("surface.sunken"));
++        set(&mut t.input_bg, c("surface.control"));
++        set(&mut t.ribbon_border, c("line.border"));
++        set(&mut t.input_border, c("line.control_edge"));
++        set(&mut t.separator, c("line.divider"));
++        set(&mut t.header_line, c("line.divider"));
++        set(&mut t.header_bg, c("surface.chrome"));
++        set(&mut t.text, c("text.normal"));
++        set(&mut t.header_sel_text, c("text.normal"));
++        set(&mut t.text_dim, c("text.muted"));
++        set(&mut t.header_text, c("text.muted"));
++        set(&mut t.text_disabled, c("text.disabled"));
++        set(&mut t.accent, c("accent.solid"));
++        set(&mut t.accent_dark, c("accent.pressed"));
++        set(&mut t.accent_soft, c("accent.soft"));
++        set(&mut t.on_accent, c("text.on_accent"));
++        set(&mut t.hover, c("state.hover"));
++        set(&mut t.pressed, c("state.pressed"));
++        set(&mut t.header_sel_bg, c("state.selected"));
++        set(&mut t.header_all_bg, c("state.selected"));
++        set(&mut t.active_row, c("accent.soft"));
++        set(&mut t.danger, c("status.bad.fg"));
++        set(&mut t.notice_warn_bg, c("status.warn.bg"));
++        set(&mut t.notice_warn_border, c("status.warn.border"));
++        set(&mut t.notice_info_bg, c("status.info.bg"));
++        set(&mut t.notice_info_border, c("status.info.border"));
++        // The icons' category colours: one ink, as the host's own icons are.
++        if let Some(ink) = c("text.muted") {
++            t.cat = [ink; 8];
++        }
++        // On the sheet, which stays white in both modes: the light pins.
++        set(&mut t.sel_border, sheet("accent.solid"));
++        set(&mut t.sel_fill, sheet("accent.soft"));
++        set(&mut t.sheet_fill, sheet("accent.solid"));
++        set(&mut t.sheet_focus, sheet("line.focus"));
++    }
++}
++
+ /// WCAG 2 relative luminance of an opaque colour.
+ pub fn luminance(c: Color32) -> f32 {
+     let lin = |v: u8| {
+@@ -361,6 +483,16 @@ pub fn apply(ctx: &egui::Context, dark: bool) {
+         v.window_corner_radius = egui::CornerRadius::same(10);
+         v.menu_corner_radius = egui::CornerRadius::same(8);
+         v.popup_shadow = egui::epaint::Shadow { offset: [0, 4], blur: 16, spread: 0, color: t.shadow };
++        if let Some([control, popup, window]) = host_theme().and_then(|h| h.radius) {
++            for w in [&mut v.widgets.noninteractive, &mut v.widgets.inactive, &mut v.widgets.hovered, &mut v.widgets.active, &mut v.widgets.open] {
++                w.corner_radius = egui::CornerRadius::same(control);
++            }
++            v.menu_corner_radius = egui::CornerRadius::same(popup);
++            v.window_corner_radius = egui::CornerRadius::same(window);
++        }
++        if let Some(focus) = host_theme().and_then(|h| HostTheme::pin(if dark { &h.dark } else { &h.light }, "line.focus")) {
++            v.selection.stroke = Stroke::new(1.0, focus);
++        }
+         ctx.set_visuals_of(theme, v);
+     }
+     ctx.options_mut(|o| o.fallback_theme = egui::Theme::Light);
+@@ -521,5 +653,34 @@ mod contrast_tests {
+     }
+ }
+ 
++#[cfg(test)]
++mod host_theme_tests {
++    use super::*;
++
++    #[test]
++    fn a_host_theme_is_read_from_its_pins_and_shape() {
++        let json = r##"{"schema":"craft-design-theme","schema_version":1,"id":"moss.host",
++            "seeds":{"neutral":"#808080","accent":"#0a0a0a","status":{"good":"#1e7f47","warn":"#c27c00","bad":"#c93c3c","info":"#6b6b6b"}},
++            "shape":{"radius":{"control":6,"surface":8,"window":12,"panel":8,"button":6}},
++            "light":{"surface.panel":"#FFFFFF","accent.solid":"#0A0A0A","accent.soft":"#00000012"},
++            "dark":{"surface.panel":"#191919","accent.solid":"#F2F2F2"}}"##;
++        let h = HostTheme::parse(json).unwrap_or_else(|e| unreachable_theme(&e));
++        assert_eq!(h.radius, Some([6, 8, 12]));
++        let mut t = Tokens::own_palette(true);
++        h.paint(&mut t, true);
++        assert_eq!(t.ribbon, rgb(0x191919));
++        assert_eq!(t.accent, rgb(0xF2F2F2));
++        assert_eq!(t.sel_border, rgb(0x0A0A0A), "the sheet stays white: its selection takes the light pin");
++        assert_eq!(t.sel_fill, Color32::from_rgba_unmultiplied(0, 0, 0, 0x12));
++        assert!(HostTheme::parse("{}").is_err());
++        assert!(HostTheme::parse("not json").is_err());
++    }
++
++    fn unreachable_theme(e: &str) -> HostTheme {
++        assert!(e.is_empty(), "the theme should parse: {e}");
++        HostTheme { light: Vec::new(), dark: Vec::new(), radius: None, source: Arc::from("") }
++    }
++}
++
+ #[cfg(all(test, not(target_arch = "wasm32")))]
+ mod tests;

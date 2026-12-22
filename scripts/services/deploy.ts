@@ -366,6 +366,7 @@ async function realDeploy(args: Args, merged: Env, ordered: ServiceSpec[], setti
           if (there && !rotating) {
             act[sec.remote] = "keep";
           } else if ((merged[sec.env] ?? "").trim() === "") {
+            if (!sec.required && !rotating) continue;
             refusals.push(`${sec.env} is not on the ${spec.id} Worker and is not set`);
           } else {
             act[sec.remote] = rotating && there ? "rotate" : "put";

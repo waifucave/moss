@@ -1851,7 +1851,7 @@ export class ComputerV2Service {
         }
         case "permission_missing": {
           const which = data.permission === "screenRecording" ? "Screen Recording" : "Accessibility";
-          return { kind: "PermissionMissing", message: `Winter Computer Use needs the ${which} permission — ask the user to grant it in Settings → Computer Use` };
+          return { kind: "PermissionMissing", message: `Winter Computer Use needs the ${which} permission. Allow Winter Computer Use in System Settings → Privacy & Security → ${which}, then retry once the helper is idle.` };
         }
         case "busy": {
           // The helper's own sentence is kept (it says what happened and what to do; it may name a control, so it

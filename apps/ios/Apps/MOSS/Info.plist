@@ -19,9 +19,13 @@
 	<key>CFBundleShortVersionString</key>
 	<string>1.0</string>
 	<key>CFBundleVersion</key>
-	<string>1</string>
+	<string>$(CURRENT_PROJECT_VERSION)</string>
 	<key>NSCameraUsageDescription</key>
 	<string>MOSS uses the camera to read the pairing code shown on your computer, and to take a picture you choose to send. Nothing is recorded otherwise.</string>
+	<key>NSLocalNetworkUsageDescription</key>
+	<string>MOSS finds your own computers on your local network.</string>
+	<key>MossPairingGroup</key>
+	<string>$(AppIdentifierPrefix)com.waifucave.moss.pairing</string>
 	<key>UILaunchScreen</key>
 	<dict/>
 	<key>UISupportedInterfaceOrientations</key>

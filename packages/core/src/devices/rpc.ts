@@ -9,7 +9,7 @@
 // computer, which shows its own card (`mountMainChoiceRequests`), since its main choice is its own to take. The peer
 // methods (`peer.*`, `sync.*`) ride the link and aren't here.
 import {
-  MOSS_ERR, DEVICES_METHODS, ERR, PhoneApp,
+  MOSS_ERR, DEVICES_METHODS, ERR, PhoneApp, ADD_CARD_WORDS_LEAD, ADD_CARD_ROW_LABELS,
   type AccountView, type Caller, type ChangeResult, type DeviceView, type LinkView, type MethodSpec, type Program,
 } from "@waifucave/moss-protocol";
 import { answerKeyWords } from "../identity/sas";
@@ -181,13 +181,13 @@ export function devicesMethods(deps: DevicesMethodsDeps): Record<string, MethodH
   const { registry, pairing } = deps;
   /** A device's card (§5.5): the engine's own title and sentence, and what a device calls itself only as the value of a row of its
    *  own, never inside a sentence, so no character in a name can close or continue what the engine says. */
-  const changeCard = (change: "device-add" | "device-revoke" | "main-computer", title: string, what: string | undefined, rows: { label: string; value: string; name?: true }[], aboutDevice?: string, computersOnly?: { askedBy?: string }): ApprovalRequest => ({
+  const changeCard = (change: "device-add" | "device-revoke" | "main-computer", title: string, what: string | undefined, rows: { label: string; value: string; name?: true }[], aboutDevice?: string, computersOnly?: ApprovalRequest["computersOnly"]): ApprovalRequest => ({
     kind: "change", origin: "user", computers: [], effect: "other", change, ...(aboutDevice === undefined ? {} : { aboutDevice }), ...(computersOnly === undefined ? {} : { computersOnly }),
     fields: { title: { type: "text", text: title }, ...(what === undefined ? {} : { what: { type: "text", text: what } }), detail: { type: "rows", rows } },
   });
 
-  // The add card (§5.5): the engine raises it, with its own four words and the other device's name, on every pairing an app began or
-  // joined (a page's included) the moment the words step is reached; the person compares the words on the card and presses it. A
+  // The add card (§5.5): the engine raises it, with its own four words and the other device's name, on every pairing an app began
+  // (a page's included) the moment the words step is reached; the person compares the words on the card and presses it. A
   // pairing the user's own terminal began is confirmed there instead (`device.pair.confirm` with the words typed). The card is
   // raised once per pairing, and what a card says is the engine's, never a caller's.
   const cardDriven = new Set<string>();
@@ -208,11 +208,11 @@ export function devicesMethods(deps: DevicesMethodsDeps): Record<string, MethodH
       watchPairings();
       const ctl = new AbortController();
       withdraw.set(pairingId, ctl);
-      const opened = await deps.openCard(changeCard("device-add", "Add this device?", `Check that these four words are the same on the other device's screen: ${real.join(" ")}`, [
-        { label: "The name it gives itself", value: peer.name, name: true },
-        { label: "What it says it is", value: peer.kind },
-        { label: "It would join", value: registry.self().name, name: true },
-      ]), { signal: ctl.signal });
+      const opened = await deps.openCard(changeCard("device-add", "Add this device?", `${ADD_CARD_WORDS_LEAD}${real.join(" ")}`, [
+        { label: ADD_CARD_ROW_LABELS.name, value: peer.name, name: true },
+        { label: ADD_CARD_ROW_LABELS.kind, value: peer.kind },
+        { label: ADD_CARD_ROW_LABELS.joins, value: registry.self().name, name: true },
+      ], undefined, { thisOnly: true }), { signal: ctl.signal });
       if (!opened.card) {
         // Answered before its id was known: still a card's answer, never the user's terminal.
         if (!(await opened.allowed)) throw new MethodError(ERR.INVALID_REQUEST, "refused");
@@ -226,8 +226,8 @@ export function devicesMethods(deps: DevicesMethodsDeps): Record<string, MethodH
     asked.set(pairingId, once);
     // A failed ask is not kept. The pairing is over, or it never reached its words, or its card could not be built: then it is
     // ended here, at once and with a reason, never left at the words step with no card to press.
-    once.catch((e: unknown) => {
-      deps.log?.(`[devices] a pairing ended at its words step: its add card couldn't be shown (${e instanceof Error ? e.message : String(e)})`);
+    once.catch(() => {
+      deps.log?.("[devices] a pairing ended at its words step: its add card couldn't be shown");
       asked.delete(pairingId);
       pairing.abort(pairingId, "the card to add the device couldn't be shown");
       withdraw.delete(pairingId);
@@ -253,11 +253,10 @@ export function devicesMethods(deps: DevicesMethodsDeps): Record<string, MethodH
         withdraw.get(pid)?.abort();
         return;
       }
-      if (c.pairing.status === "words" && cardDriven.has(pid)) void askToAdd(pid).catch(() => undefined);
+      if (c.pairing.role === "host" && c.pairing.status === "words" && cardDriven.has(pid)) void askToAdd(pid).catch(() => undefined);
     });
   };
-  /** Takes a pairing the engine raises the add card for. A joiner's words step is reached inside `join` itself, before its
-   *  caller has the id, so the step is looked at once here too. */
+  /** Watch the code shown here until a joiner has proved its side. */
   const drive = (id: string): void => {
     watchPairings();
     cardDriven.add(id);
@@ -313,7 +312,7 @@ export function devicesMethods(deps: DevicesMethodsDeps): Record<string, MethodH
     const name = shownName(c.name);
     // A computer made the main one from a terminal (lane XC 5c): said, OK only (making another one the main is the way back).
     const req = c.kind === "main"
-      ? changeCard("main-computer", terminalChangeWords(c), undefined, [{ label: "This computer", value: name, name: true }])
+      ? changeCard("main-computer", terminalChangeWords(c), undefined, [{ label: "This environment", value: name, name: true }])
       : changeCard("device-revoke", terminalChangeWords(c), still ? "Remove it if it isn't yours." : undefined, [
         { label: "The device", value: name, name: true },
       ], c.device);
@@ -329,9 +328,9 @@ export function devicesMethods(deps: DevicesMethodsDeps): Record<string, MethodH
 
   return {
     [M.deviceList.name]: handler(M.deviceList, () => {
-      const main = deps.main?.lease.state().main ?? null;
+      const main = deps.main === undefined ? null : mainForList(deps.main);
       const self = registry.self().id;
-      return { devices: registry.list().map((d) => deviceView(d, self, linkOf(deps.transport, d.id), d.id === main, deps.programKeys?.registrations(self))) };
+      return { devices: registry.list().filter((d) => !d.phoneParent).map((d) => listedDevice(registry, deps.transport, d, self, d.id === main, deps.programKeys?.registrations(self))) };
     }),
 
     [M.deviceRename.name]: handler(M.deviceRename, async (p, ctx): Promise<ChangeResult> => {
@@ -360,6 +359,7 @@ export function devicesMethods(deps: DevicesMethodsDeps): Record<string, MethodH
       const d = registry.get(p.id);
       if (!d || d.revokedAt !== undefined) throw new MethodError(ERR.NOT_FOUND, `no device ${p.id}`);
       if (p.id === registry.self().id) throw new MethodError(ERR.INVALID_REQUEST, "this device can't revoke itself");
+      const family = registry.phoneFamily(p.id);
       const run = () => revokeDevice({ registry, ...deps.revoke }, p.id, "revoked by the user");
       // From a terminal with none of the person's apps or phones connected: at once, logged and kept to show; with one
       // connected, the card below, as for every other caller (a process the OS started for an approved command can't
@@ -371,11 +371,11 @@ export function devicesMethods(deps: DevicesMethodsDeps): Record<string, MethodH
       }
       const opened = await deps.openCard(changeCard("device-revoke", "Revoke this device?", undefined, [
         { label: "The device", value: d.name, name: true }, { label: "What it is", value: d.kind },
-        // A phone with both apps paired is two devices: the card says which app this one is, from the registry's record (never the device's own text).
-        ...(d.kind === "phone" && (d.app === "moss" || d.app === "code") ? [{ label: "The app", value: PHONE_APP_NAMES[d.app] }] : []),
+        ...(family.length === 2 ? [{ label: "The apps", value: "MOSS and MOSS Code" }] :
+          d.kind === "phone" && (d.app === "moss" || d.app === "code") ? [{ label: "The app", value: PHONE_APP_NAMES[d.app] }] : []),
       ], p.id,
         // Answered at a computer, or by the phone whose own request this is (a link's authenticated device, never what it says), never by another phone.
-        { ...(ctx.caller.kind === "user" && ctx.caller.client !== "app" && ctx.caller.client !== "cli" && ctx.caller.device !== undefined ? { askedBy: ctx.caller.device } : {}) }));
+        { ...(ctx.caller.kind === "user" && ctx.caller.client !== "app" && ctx.caller.client !== "cli" && ctx.caller.device !== undefined && !family.includes(ctx.caller.device) ? { askedBy: ctx.caller.device } : {}) }));
       if (!opened.card) {
         if (!(await opened.allowed)) throw new MethodError(ERR.INVALID_REQUEST, "refused");
         await run();
@@ -387,25 +387,29 @@ export function devicesMethods(deps: DevicesMethodsDeps): Record<string, MethodH
 
     [M.devicePairBegin.name]: handler(M.devicePairBegin, async (_p, ctx) => {
       requireUser(ctx, "pair a device");
-      const view = await pairing.begin();
+      const view = await pairing.begin({ appHost: !inTerminal(ctx) });
       if (!inTerminal(ctx)) drive(view.pairingId);
       return view;
     }),
 
     [M.devicePairJoin.name]: handler(M.devicePairJoin, async (p, ctx) => {
       requireUser(ctx, "pair a device");
-      const view = await pairing.join(p.code);
-      if (inTerminal(ctx)) return view;
-      // An app (a page of its own included) is never given the four words: the engine draws them on the add card it raises itself.
-      drive(view.pairingId);
-      const { words: _words, ...rest } = view;
-      return rest;
+      if (inTerminal(ctx)) return pairing.join(p.code);
+      if (ctx.caller.kind !== "user" || ctx.caller.client !== "app" || ctx.caller.device !== undefined) {
+        throw new MethodError(MOSS_ERR.NOT_THE_USER, "Join from this environment's own app.");
+      }
+      const view = await pairing.join(p.code, { appJoin: true });
+      // The words event already happened inside join. Only the joining app gets its comparison here.
+      const state = pairing.get(view.pairingId);
+      if (!state?.peer || state.status === "failed") throw new MethodError(ERR.INVALID_REQUEST, state?.error ?? "The pairing ended.");
+      return { ...view, peerName: state.peer.name };
     }),
 
     [M.devicePairConfirm.name]: handler(M.devicePairConfirm, async (p, ctx): Promise<ChangeResult> => {
       requireUser(ctx, "pair a device");
       const state = pairing.get(p.pairingId);
       if (!state) throw new MethodError(ERR.NOT_FOUND, `no pairing ${p.pairingId}`);
+      if (state.appJoin) throw new MethodError(ERR.INVALID_REQUEST, "Approve the pairing on the environment showing the code.");
       // From a terminal with none of the person's apps or phones connected (a server's case): the typed words alone, logged
       // and kept to show. With one connected, the same as an app's: the words checked here, then the engine's own card.
       if (inTerminal(ctx) && deps.personAt?.() !== true) {
@@ -437,7 +441,7 @@ export function devicesMethods(deps: DevicesMethodsDeps): Record<string, MethodH
 
     [M.accountSignIn.name]: handler(M.accountSignIn, async (p, ctx) => {
       requireUser(ctx, "sign in");
-      if (!deps.account) throw new MethodError(ERR.INVALID_REQUEST, "accounts aren't set up on this computer");
+      if (!deps.account) throw new MethodError(ERR.INVALID_REQUEST, "accounts aren't set up on this environment");
       const { url, done } = await deps.account.startSignIn(p.provider);
       void done.catch(() => undefined);
       return { url };
@@ -449,17 +453,14 @@ export function devicesMethods(deps: DevicesMethodsDeps): Record<string, MethodH
       return { ok: true as const };
     }),
 
-    // TODO(H-M3, lane B's heldBy): once lane B's follow-up (lane/b-m1-followups, fd143e92e) is on main, `LeaseView` has
-    // `heldBy`: fill it here and in `lease_changed` below, from this computer's registry: `self` for this device, a
-    // known computer by its name, `unknown` for a holder it doesn't know (not paired yet, or removed), null with none.
-    [M.mainGet.name]: handler(M.mainGet, () => ({ lease: mustMain(deps).lease.state() })),
+    [M.mainGet.name]: handler(M.mainGet, () => ({ lease: withHeldBy(mustMain(deps).lease.state(), registry) })),
 
     [M.mainSet.name]: handler(M.mainSet, async (p, ctx): Promise<ChangeResult> => {
-      requireUser(ctx, "choose the main computer");
+      requireUser(ctx, "choose the main environment");
       const main = mustMain(deps);
       const d = registry.get(p.device);
       if (!d || d.revokedAt !== undefined) throw new MethodError(ERR.NOT_FOUND, `no device ${p.device}`);
-      if (!d.runsCore) throw new MethodError(ERR.INVALID_PARAMS, `${d.name} doesn't run MOSS's core, so it can't be the main computer`);
+      if (!d.runsCore) throw new MethodError(ERR.INVALID_PARAMS, `${d.name} doesn't run MOSS's core, so it can't be the main environment`);
       if (p.device !== registry.self().id) {
         // That computer's choice is its own: it shows its own card (any of the user's devices may answer it).
         try {
@@ -474,7 +475,7 @@ export function devicesMethods(deps: DevicesMethodsDeps): Record<string, MethodH
       // one of the person's apps or phones is connected it raises this computer's card too; with none, it applies at once
       // and is kept as a terminal change, shown when an app or phone next connects.
       const atOnce = inTerminal(ctx) && deps.personAt?.() !== true;
-      const r = await chooseHere(main, deps.openCard, d.name, atOnce);
+      const r = await chooseHere(main, deps.openCard, d.name, atOnce, deps.log);
       if (atOnce && r.applied) noteTerminal({ kind: "main", device: d.id, name: d.name, at: deps.clock.now() });
       return r;
     }),
@@ -510,7 +511,7 @@ export function answerKeyMethods(deps: AnswerKeyMethodsDeps): Record<string, Met
   const usedHandOvers = new Map<string, number>();
   const live = (): FileDeviceRegistry => {
     const r = deps.registry();
-    if (r === undefined) throw new MethodError(ERR.RETRY, "this computer's device registry isn't open yet: try again in a moment");
+    if (r === undefined) throw new MethodError(ERR.RETRY, "this environment's device registry isn't open yet: try again in a moment");
     return r;
   };
   return {
@@ -535,7 +536,7 @@ export function answerKeyMethods(deps: AnswerKeyMethodsDeps): Record<string, Met
         const rotationSignature = fromBase64(p.rotation.signature);
         if (rotationSignature === null) throw new MethodError(ERR.INVALID_PARAMS, "device.answerKey.set: the hand-over's signature isn't base64");
         const r = deps.answerKeyRotation?.();
-        if (!r) throw new MethodError(ERR.RETRY, "replacing the answer key takes the approvals, which aren't running on this computer yet: try again in a moment");
+        if (!r) throw new MethodError(ERR.RETRY, "replacing the answer key takes the approvals, which aren't running on this environment yet: try again in a moment");
         // Each hand-over counts once while it could be taken: keyed on what it says (from, to, at) and on its signature's
         // bytes, never on a base64 spelling.
         const now = deps.clock.now();
@@ -593,47 +594,92 @@ export function answerKeyMethods(deps: AnswerKeyMethodsDeps): Record<string, Met
 export const MAIN_CHOOSE = "link.lease.choose";
 
 function mustMain(deps: Pick<DevicesMethodsDeps, "main">): NonNullable<DevicesMethodsDeps["main"]> {
-  if (!deps.main) throw new MethodError(ERR.INVALID_REQUEST, "there's no main computer on this daemon");
+  if (!deps.main) throw new MethodError(ERR.INVALID_REQUEST, "there's no main environment on this daemon");
   return deps.main;
 }
 
 const mainCard = (name: string): ApprovalRequest => ({
   kind: "change", origin: "user", computers: [], effect: "other", change: "main-computer",
   // This computer's name is a row of its own, never a word inside the engine's title (the add card does the same).
-  fields: { title: { type: "text", text: "Make this computer the main computer?" }, detail: { type: "rows", rows: [{ label: "This computer", value: name, name: true }] } },
+  fields: { title: { type: "text", text: "Make this environment the main environment?" }, detail: { type: "rows", rows: [{ label: "This environment", value: name, name: true }] } },
 });
 
 /** Makes this computer the main one: at once from the user's terminal, otherwise once its card is approved. */
-async function chooseHere(main: NonNullable<DevicesMethodsDeps["main"]>, openCard: CardOpener, name: string, terminal: boolean): Promise<ChangeResult> {
+async function chooseHere(main: NonNullable<DevicesMethodsDeps["main"]>, openCard: CardOpener, name: string, terminal: boolean, log?: (line: string) => void, fromPeer = false): Promise<ChangeResult> {
+  // A choice that can't move the lease here is refused where it was made, with the sentence saying why and what to do,
+  // before any card opens (the person's yes would move nothing). Made on another computer, the sentence is read there,
+  // so it names this one.
+  await said(main.coordinator.checkChooseSelf(fromPeer ? name : undefined));
   if (terminal) {
-    await main.coordinator.chooseSelf();
+    await said(main.coordinator.chooseSelf());
     return { applied: true };
   }
   const opened = await openCard(mainCard(name));
   if (!opened.card) {
     if (!(await opened.allowed)) throw new MethodError(ERR.INVALID_REQUEST, "refused");
-    await main.coordinator.chooseSelf();
+    await said(main.coordinator.chooseSelf());
     return { applied: true };
   }
-  void opened.allowed.then((ok) => (ok ? main.coordinator.chooseSelf() : undefined)).catch(() => undefined);
+  // After the person's yes the call has long answered: when the lease can't move here, the plain line says why.
+  void opened.allowed.then((ok) => (ok ? main.coordinator.chooseSelf() : undefined)).catch((err: unknown) => {
+    log?.(`[devices] this environment couldn't become the main environment after the card's yes: ${err instanceof Error ? err.message : String(err)}`);
+  });
   return { applied: false, card: opened.card };
+}
+
+/** The lease's own refusal of the choice, as the method's error: its sentence is what the person reads. */
+async function said<T>(p: Promise<T>): Promise<T> {
+  try {
+    return await p;
+  } catch (err) {
+    if (isContractError(err, "offline") || isContractError(err, "refused")) throw new MethodError(ERR.INVALID_REQUEST, err.message);
+    throw err;
+  }
 }
 
 /** Takes another computer's request that this one become the main computer (the user chose it there): this computer
  *  shows its own sealed card, since a peer's word never makes the choice by itself (review N7, `main-computer`). */
 export function mountMainChoiceRequests(o: {
   transport: Pick<LinkTransport, "handle">; registry: FileDeviceRegistry; main: NonNullable<DevicesMethodsDeps["main"]>; openCard: CardOpener;
+  /** Where a choice that couldn't move the lease after its card's yes says why. */
+  log?: (line: string) => void;
 }): Unsubscribe {
   return o.transport.handle(MAIN_CHOOSE, async (_raw, from) => {
     const d = o.registry.get(from);
-    if (!d || d.revokedAt !== undefined || !d.runsCore) throw new ContractError("refused", "only a paired computer asks");
+    if (!d || d.revokedAt !== undefined || !d.runsCore) throw new ContractError("refused", "only a paired environment asks");
     const self = o.registry.self();
-    return chooseHere(o.main, o.openCard, self.name, false);
+    return chooseHere(o.main, o.openCard, self.name, false, o.log, true);
   });
 }
 
 function linkOf(t: Pick<LinkTransport, "links">, id: string): LinkView | undefined {
   return t.links().find((l) => l.peer === id);
+}
+
+/** The computer the device list marks as main (`isMain`, which Settings > Devices reads to hide its "Make main" button there): with a lease record
+ *  the lease's main; with none (no handshake service), the computer the bots are expected to start on (the person's choice, else where they ran
+ *  last, else the automatic main), the same one the refusal line names. */
+/** The lease with who holds it as this computer knows them (`heldBy`): itself, a computer it knows by name, or one it doesn't; null with no holder. */
+export function withHeldBy<L extends { holder: string | null }>(lease: L, registry: { self(): { id: string }; get(id: string): { name: string; computer?: string; revokedAt?: number } | undefined }): L & { heldBy: { kind: "self" } | { kind: "computer"; computer: string } | { kind: "unknown" } | null } {
+  const h = lease.holder;
+  if (h === null) return { ...lease, heldBy: null };
+  if (h === registry.self().id) return { ...lease, heldBy: { kind: "self" } };
+  const d = registry.get(h);
+  return { ...lease, heldBy: d !== undefined && d.revokedAt === undefined && d.computer !== undefined ? { kind: "computer", computer: d.computer } : { kind: "unknown" } };
+}
+
+export function mainForList(main: Pick<MainComputerHandle, "lease" | "coordinator">): string | null {
+  return main.lease.hasScope() ? main.lease.state().main : main.coordinator.choice.expected();
+}
+
+function listedDevice(registry: FileDeviceRegistry, transport: Pick<LinkTransport, "links">, device: DeviceRecord, self: string, main = false, keys?: readonly { program: Program; publicKey: string }[]): DeviceView {
+  const d = device.phoneParent ? registry.get(device.phoneParent) ?? device : device;
+  const view = deviceView(d, self, linkOf(transport, d.id), main, keys);
+  if (d.kind !== "phone" || !d.app) return view;
+  const sibling = registry.phoneFamily(d.id)[1];
+  if (!sibling) return { ...view, apps: [d.app] };
+  const last = Math.max(d.lastSeenAt ?? 0, registry.get(sibling)?.lastSeenAt ?? 0);
+  return { ...view, apps: ["moss", "code"], online: view.online || linkOf(transport, sibling)?.up === true, ...(last ? { lastSeenAt: last } : {}) };
 }
 
 export function deviceView(d: DeviceRecord, self: string, link: LinkView | undefined, isMain = false, ownKeys?: readonly { program: Program; publicKey: string }[]): DeviceView {
@@ -670,12 +716,12 @@ export function devicesEvents(
   const offs: Unsubscribe[] = [];
   offs.push(deps.registry.watch((c) => {
     if (c.type === "revoked") emit({ type: "device_removed", ts: ts(), id: c.id, revoked: true });
-    else emit({ type: "device_changed", ts: ts(), device: deviceView(c.device, self, linkOf(deps.transport, c.device.id)) });
+    else emit({ type: "device_changed", ts: ts(), device: listedDevice(deps.registry, deps.transport, c.device, self) });
   }));
   offs.push(deps.transport.watch((link) => {
     emit({ type: "link_changed", ts: ts(), link });
     const d = deps.registry.get(link.peer);
-    if (d && d.revokedAt === undefined) emit({ type: "device_changed", ts: ts(), device: deviceView(d, self, link) });
+    if (d && d.revokedAt === undefined) emit({ type: "device_changed", ts: ts(), device: listedDevice(deps.registry, deps.transport, d, self) });
   }));
   offs.push(deps.pairing.watch((c) => {
     if (c.type !== "changed") return;
@@ -694,8 +740,7 @@ export function devicesEvents(
       const key = JSON.stringify(lease);
       if (key === last) return;
       last = key;
-      // TODO(H-M3, lane B's heldBy): `heldBy` as in `main.get` once B's follow-up is on main.
-      emit({ type: "lease_changed", ts: ts(), lease });
+      emit({ type: "lease_changed", ts: ts(), lease: withHeldBy(lease, deps.registry) });
     }));
   }
   return () => {

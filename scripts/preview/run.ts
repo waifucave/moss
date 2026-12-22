@@ -38,6 +38,8 @@ import { quirksOf, seed, titleFor } from "./seed";
 import { startControl, type RunningControl } from "./control";
 import { USES_LAUNCHES, USES_PROGRAMS, diffSnapshots, guardShim, readSpent, realAgentEnv, renderSpent, resolveReal, snapshot, usesShim } from "./real-lib";
 import { newToken } from "./control-lib";
+import { devBundledBuildSource, stageDevPluginFetches } from "../dev-plugin-stage";
+import { hostShipTarget } from "../../packages/core/src/registry/ship";
 
 const REPO = resolve(import.meta.dir, "..", "..");
 const DESKTOP = join(REPO, "apps", "desktop");
@@ -320,15 +322,13 @@ async function main(o: Options): Promise<void> {
   if (problems.length > 0) throw new Error(`the preview's environment is not isolated: ${problems.join("; ")}`);
 
   say("building the dev bundled plugins");
-  const bundled = spawnSync(process.execPath, ["-e", `
-    const { buildDevBundledPlugins } = await import(${JSON.stringify(join(REPO, "packages/core/src/registry/bundled-stage.ts"))});
-    const { readdirSync, existsSync } = await import("node:fs");
-    const { join } = await import("node:path");
-    const sources = ${JSON.stringify(join(REPO, "plugins"))};
-    const ids = readdirSync(sources).filter((id) => existsSync(join(sources, id, "moss.json"))).sort();
-    const built = await buildDevBundledPlugins({ sources, ids, mossHome: ${JSON.stringify(layout.home)} });
-    console.log("built " + built.built.join(","));
-  `], { cwd: REPO, env: baseEnv(input), encoding: "utf8", timeout: 600_000 });
+  // With their staged folders, as a release stages them (scripts/dev-plugin-stage.ts): the editor server, the Sheets web build, the
+  // web plugin's programs, each pinned and checked, from this checkout's cache of checked downloads.
+  const target = hostShipTarget();
+  if (target === undefined) throw new Error(`no release target builds for ${process.platform}-${process.arch}`);
+  const fetched = await stageDevPluginFetches({ sources: join(REPO, "plugins"), target, cacheDir: join(REPO, "dist", "dev", "plugin-fetch-cache"), log: (l) => say(`plugins: ${l}`) });
+  for (const line of fetched.notMade) say(`plugins: not made: ${line}`);
+  const bundled = spawnSync(process.execPath, ["-e", devBundledBuildSource({ root: REPO, mossHome: layout.home, staged: fetched.staged })], { cwd: REPO, env: baseEnv(input), encoding: "utf8", timeout: 600_000 });
   writeFileSync(join(layout.logs, "bundled-build.log"), `${bundled.stdout ?? ""}${bundled.stderr ?? ""}`);
   if (bundled.status !== 0) throw new Error(`building the dev bundled plugins failed (${layout.logs}/bundled-build.log)`);
 

@@ -77,7 +77,7 @@ describe("linuxConfinementState with a given probe", () => {
 });
 
 /** Runs a probe that prints `keychainSandboxState()`, directly or through the SDK's launcher. */
-function runProbe(confined: boolean): { code: number; out: string; err: string } {
+function runProbe(confined: boolean, entry?: string): { code: number; out: string; err: string } {
   const dir = mkdtempSync(join(tmpdir(), "moss-linux-guard-"));
   temps.push(dir);
   const probeFile = join(dir, "probe.ts");
@@ -93,8 +93,8 @@ function runProbe(confined: boolean): { code: number; out: string; err: string }
   const env = { PATH: process.env.PATH ?? "/usr/bin:/bin", HOME: dir, BUN_RUNTIME_TRANSPILER_CACHE_PATH: "0" };
   let cmd = [process.execPath, probeFile];
   if (confined) {
-    const launcher = join(dir, "launcher.ts");
-    writeFileSync(launcher, `import { linuxConfineMain } from ${JSON.stringify(Bun.resolveSync("@waifucave/clover-agent-runtime", import.meta.dir))};\nprocess.exit(linuxConfineMain(process.argv));\n`);
+    const launcher = entry ?? join(dir, "launcher.ts");
+    if (entry === undefined) writeFileSync(launcher, `import { linuxConfineMain } from ${JSON.stringify(Bun.resolveSync("@waifucave/clover-agent-runtime", import.meta.dir))};\nprocess.exit(linuxConfineMain(process.argv));\n`);
     // The launcher's spec (the SDK's `LinuxConfinementSpec`, version 1): the worker to exec once confined, nothing
     // read-denied beyond the SDK's own rules, the SDK's Landlock floor.
     const spec = Buffer.from(JSON.stringify({ version: 1, target: { file: process.execPath, args: [probeFile] }, readDeny: [], minLandlockAbi: 3 }), "utf8").toString("base64url");
@@ -119,5 +119,11 @@ describe("keychainSandboxState on Linux, for real", () => {
     expect(got.state).toEqual({ ok: true });
     // The launcher's filter refuses the socket call itself, whatever the domain: an AF_INET socket fails too.
     expect(got.inet).toBe(-1);
+  }, 30_000);
+
+  test.if(onLinux)("the embedded session's launcher runs its worker under the same confinement", () => {
+    const r = runProbe(true, join(import.meta.dir, "../runtime-sdk/linux-confine-entry.ts"));
+    expect({ code: r.code, err: r.err }).toMatchObject({ code: 0 });
+    expect(JSON.parse(r.out)).toEqual({ state: { ok: true }, inet: -1 });
   }, 30_000);
 });

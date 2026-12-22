@@ -91,7 +91,7 @@ describe("own-bot per entry", () => {
     expect(ran.at(-1)).toBe("note");
   });
 
-  test("another computer's call is judged as a local one: as the bot it names, only from the computer running that bot; naming no bot, or for a plugin, refused", async () => {
+  test("another environment's call is judged as a local one: as the bot it names, only from the environment running that bot; naming no bot, or for a plugin, refused", async () => {
     const reg = mika();
     const ran: string[] = [];
     const host = { invoke: async (c: { handler: string }) => { ran.push(c.handler); return { ok: true }; } };
@@ -110,10 +110,10 @@ describe("own-bot per entry", () => {
     await expect(runCommand({ find: o.find, host: o.host }, { name: "mika.scene" }, peer(MAIN, "session", "mika"))).rejects.toThrow(refused);
     // Naming no bot, for a session or the core over there: refused.
     for (const as of ["session", "core", "peer"]) {
-      await expect(runCommand(o, { name: "mika.scene" }, peer(MAIN, as))).rejects.toThrow("a call from another computer that names no bot doesn't run it");
+      await expect(runCommand(o, { name: "mika.scene" }, peer(MAIN, as))).rejects.toThrow("a call from another environment that names no bot doesn't run it");
     }
     // For a plugin over there: nothing runs, its grant can't be read here.
-    await expect(runCommand(o, { name: "mika.note" }, peer(MAIN, "plugin"))).rejects.toThrow("can't be run for another computer's plugin");
+    await expect(runCommand(o, { name: "mika.note" }, peer(MAIN, "plugin"))).rejects.toThrow("can't be run for another environment's plugin");
     // For the user over there: as the user here. Beside the bot: anyone, as before.
     await runCommand(o, { name: "mika.scene" }, { kind: "peer", device: OTHER, asKind: "user" } as unknown as Caller);
     await runCommand(o, { name: "mika.note" }, peer(OTHER, "session", "alpha"));

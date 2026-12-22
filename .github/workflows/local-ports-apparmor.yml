@@ -2,16 +2,21 @@ name: local-ports-apparmor
 
 # Local ports on a person's STOCK Ubuntu 24.04 (packages/core/test/fence/local-ports.apparmor.test.ts): AppArmor's restriction on unprivileged user
 # namespaces left ON (its sysctl at the runner's default, asserted to read 1), and only what MOSS's deb installs for AppArmor loaded: the profile for
-# /usr/bin/bwrap, put there by the package's own script (packaging/linux/after-install.sh, the section between its markers, run as root). Runs on a
-# Runs on a push to an integration or lane branch that touches its paths, weekly, and by hand; in no gate, called by no other workflow. Every mount, namespace and profile is made on GitHub's disposable runner.
+# /usr/bin/bwrap, put there by the package's own script (packaging/linux/after-install.sh, the section between its markers, run as root).
+# Runs on a push to main, in the merge queue for a change to its paths, weekly, twice a day on the tip of lane-int/moss (nightly-lane-int.yml), by hand, and
+# for a lane: the lane's own run (ci.yml's `changes` job, scripts/ci/lane-runs.ts) dispatches it when the lane's diff touches its paths, so a push to a
+# lane's branch does not start it by itself. In no gate, called by no other workflow. Every mount, namespace and profile is made on GitHub's disposable runner.
 on:
   schedule:
     - cron: "23 5 * * 1"   # weekly: Ubuntu's own AppArmor changes
   workflow_dispatch:
   push:
-    # The integration branches and any lane's branch: a push that touches the feature's code, its packaging, its runtime pin or a lockfile (a runtime pin moves in the
-    # lockfiles) runs it, as `deb mount` does for the launcher.
-    branches: ["main", "lane-int/**", "lane/**"]
+    # Main only. A lane's branch is covered by its own run, which dispatches this workflow when the diff touches the merge-queue paths below
+    # (scripts/ci/lane-runs.ts COVERED). Not a push to an integration branch: that runs ci.yml's quick checks only; this runs
+    # in the merge queue and in the twice-a-day run (nightly-lane-int.yml).
+    branches: ["main"]
+  merge_group:
+    types: [checks_requested]
     paths: ["packages/core/test/fence/local-ports.apparmor.test.ts", "packages/core/src/fence/session-network.ts", "packages/core/src/runtime-sdk/versions.ts", "packaging/linux/**", "bun.lock", "pnpm-lock.yaml", ".github/workflows/local-ports-apparmor.yml"]
 
 permissions:
@@ -40,14 +45,16 @@ jobs:
           bun-version-file: .bun-version
 
       - name: Install dependencies
-        run: bun install --frozen-lockfile
+        shell: bash
+        run: bash scripts/ci/bun-install-retry.sh --frozen-lockfile
         env:
           NODE_AUTH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
       - name: bubblewrap, and MOSS's AppArmor entry for it exactly as the package installs it (the sysctl is NOT touched)
         run: |
           set -e
-          sudo apt-get update -qq && sudo apt-get install -y -qq --no-install-recommends bubblewrap python3
+          bash "$GITHUB_WORKSPACE/scripts/ci/apt-retry.sh" update -qq
+          sudo apt-get install -y -qq --no-install-recommends bubblewrap python3
           echo "machine: $(uname -m), kernel $(uname -r); apparmor enabled: $(cat /sys/module/apparmor/parameters/enabled 2>&1)"
           missing=""
           for t in bwrap nsenter readlink aa-status unshare; do command -v "$t" >/dev/null 2>&1 || missing="$missing $t"; done

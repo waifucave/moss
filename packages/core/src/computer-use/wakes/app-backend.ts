@@ -249,7 +249,7 @@ function failure(err: unknown, t: AppWakeTarget, c: WakeCondition): Error {
       if (reason === "no_accessibility") return new AutomationFailure("NotAllowed", `${t.name}'s window exposes no accessibility here, so MOSS can't watch it — ask the user to show the window once on its desktop, then bind it again`);
       if (/^unknown method/i.test(err.message)) return new AutomationFailure("HelperUnavailable", `Winter Computer Use is too old to wait on an app (it needs ${HELPER_WATCH_VERSION} or later) — update MOSS`);
       return new AutomationFailure("HelperUnavailable", "Winter Computer Use could not arm the trigger (it may be quitting) — try again", true);
-    case "permission_missing": return new AutomationFailure("PermissionMissing", `Winter Computer Use needs the ${err.data.permission === "screenRecording" ? "Screen Recording" : "Accessibility"} permission — ask the user to grant it in Settings → Computer Use`);
+    case "permission_missing": return new AutomationFailure("PermissionMissing", `Winter Computer Use needs the ${err.data.permission === "screenRecording" ? "Screen Recording" : "Accessibility"} permission. Allow Winter Computer Use in System Settings → Privacy & Security, then retry once the helper is idle.`);
     case "busy": return new AutomationFailure("TargetBusy", `${t.name} is busy, or Winter Computer Use holds too many watches — try again in a moment`);
     case "cancelled": return new AutomationFailure("Cancelled", "the call was cancelled");
     case "invalid_params": return new TypeError(err.message.slice(0, 300));

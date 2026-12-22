@@ -1,0 +1,203 @@
+/* The side panel's tabs: a row of tabs on top (PanelTabRow), the tab in front below it (PanelHost), and the options page when
+   no tab is in front. A tab behind stays drawn, hidden; a view with no header of its own draws no header row. */
+.cl-panel__view[hidden] {
+  display: none;
+}
+
+.cl-panel__head:not(:has(.cl-panel__head-own)) {
+  display: none;
+}
+
+.cl-panel-tabs {
+  box-sizing: border-box;
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 2px;
+  height: var(--moss-plugin-moss-bar-height);
+  /* The panel's row and the window's bar read as one line: the same height, the same 2px lift of the content row (styles.css,
+     .cl-window__bar) and the same ground. */
+  padding: 0 var(--moss-space-s) 2px;
+  overflow-x: auto;
+  border-bottom: var(--moss-line-width) solid var(--moss-color-hairline);
+  background: var(--moss-plugin-moss-bar-tint);
+  scrollbar-width: none;
+}
+
+.cl-panel-tabs::-webkit-scrollbar {
+  display: none;
+}
+
+/* Each tab is the bar's own pill (`.cl-tab`, TabPill in styles.css): the panel's row draws nothing of its own for one. */
+.cl-panel-tabs__loading {
+  flex: none;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--moss-color-text-muted);
+}
+
+/* + stands beside the tabs: as high as a tab, square, with a tab's corner. */
+.cl-panel-tabs__new {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: var(--moss-control-tab-height);
+  height: var(--moss-control-tab-height);
+  padding: 0;
+  border: none;
+  border-radius: var(--moss-control-tab-radius);
+  background: transparent;
+  color: var(--moss-color-text-secondary);
+  cursor: pointer;
+}
+
+.cl-panel-tabs__new:hover,
+.cl-panel-tabs__new[data-active] {
+  background: var(--moss-color-hover);
+  color: var(--moss-color-text);
+}
+
+/* The full-area button: the last thing in the row, at its right end. It sticks there while the tabs scroll, so it is reachable
+   however many tabs there are; the row's ground under it keeps a tab scrolling past from showing through. Only the column has
+   it: a drawer, a float or a sheet already covers what it covers. */
+.cl-panel-tabs__expand {
+  position: sticky;
+  right: 0;
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: var(--moss-control-tab-height);
+  height: var(--moss-control-tab-height);
+  margin-left: auto;
+  padding: 0;
+  border: none;
+  border-radius: var(--moss-control-tab-radius);
+  background: var(--moss-plugin-moss-bar-tint);
+  color: var(--moss-color-text-secondary);
+  cursor: pointer;
+}
+
+.cl-panel-tabs__expand:hover:not(:disabled),
+.cl-panel-tabs__expand[data-full] {
+  background: var(--moss-color-hover);
+  color: var(--moss-color-text);
+}
+
+.cl-panel-tabs__expand:disabled {
+  color: var(--moss-color-text-muted);
+  cursor: default;
+}
+
+.cl-window:not([data-panel-mode="column"]) .cl-panel-tabs__expand {
+  display: none;
+}
+
+/* The options page: every panel the session can open, one press each. */
+.cl-panel-options {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  gap: var(--moss-space-s);
+  min-height: 0;
+  padding: var(--moss-space-l);
+  overflow-y: auto;
+}
+
+.cl-panel-options__heading {
+  margin: 0;
+  color: var(--moss-color-text-secondary);
+  font-size: var(--moss-font-size-label);
+  font-weight: var(--moss-font-weight-regular);
+}
+
+.cl-panel-options__none {
+  margin: 0;
+  color: var(--moss-color-text-muted);
+  font-size: var(--moss-font-size-label);
+}
+
+.cl-panel-options__list {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.cl-panel-options__item {
+  display: flex;
+  align-items: center;
+  gap: var(--moss-space-s);
+  width: 100%;
+  padding: 7px var(--moss-space-s);
+  border: none;
+  border-radius: var(--moss-radius-medium);
+  background: transparent;
+  color: var(--moss-color-text);
+  cursor: pointer;
+  text-align: left;
+}
+
+.cl-panel-options__item:hover,
+.cl-panel-options__item[aria-pressed="true"] {
+  background: var(--moss-color-hover);
+}
+
+.cl-panel-options__icon {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  color: var(--moss-color-text-secondary);
+}
+
+/* A panel tab is as wide as its name, between 120 and 220 px, and the tabs give way together when the row is full: a short name
+   ("moss") does not keep a wide box while its neighbour is cut. The session strip's tabs keep their own sizes. */
+.cl-panel-tabs .cl-tab:not([data-compact]) {
+  flex: 0 1 auto;
+  max-width: 220px;
+}
+
+/* A tab with no room left for a readable name (layoutFor): its icon alone (its name is on hover and for a screen reader). */
+.cl-panel-tabs .cl-tab[data-compact] {
+  flex: 0 0 auto;
+  min-width: 44px;
+}
+
+.cl-panel-tabs .cl-tab[data-compact] .cl-tab__close {
+  margin: 0 2px 0 0;
+  width: 14px;
+}
+
+.cl-panel-tabs__new-wrap {
+  position: relative;
+  display: flex;
+  flex: none;
+}
+
+/* The + menu of tab types (drawn into the window, placed under +; after + when the row is drawn alone). */
+.cl-panel-tabs__menu {
+  position: absolute;
+  top: 100%;
+  right: 0;
+  z-index: 5;
+  display: flex;
+  flex-direction: column;
+  min-width: 160px;
+  padding: 4px;
+  border: 1px solid var(--moss-color-hairline-raised);
+  border-radius: var(--moss-radius-medium);
+  background: var(--moss-color-surface);
+}
+
+/* The room of a bar button whose panel has not said yet whether anything fills it. */
+.cl-panel-toggle--slot {
+  visibility: hidden;
+  pointer-events: none;
+}

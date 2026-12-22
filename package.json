@@ -45,6 +45,7 @@
     "typecheck": "bun run typecheck:page-runtime && bun run typecheck:scripts && bun scripts/workspaces.ts run typecheck",
     "dev:daemon": "bun run scripts/dev-daemon.ts",
     "dev:app": "bun run scripts/dev-app.ts",
+    "dev:copy": "bun run scripts/dev-copy.ts",
     "dev:helper": "bun run scripts/dev-helper.ts",
     "dev:cowork-native": "bun run scripts/dev-cowork-native.ts",
     "dev:headless": "bun run scripts/dev-headless.ts",
@@ -78,7 +79,8 @@
       "@types/node": "25.9.3",
       "sharp": "0.35.5",
       "undici": "7.30.1",
-      "minimatch@>=7 <11.0.8": "11.0.8"
+      "vite": "8.3.7",
+      "minimatch@>=7 <11.0.8": "11.0.10"
     }
   },
   "overrides": {
@@ -87,6 +89,7 @@
     "@types/node": "25.9.3",
     "sharp": "0.35.5",
     "undici": "7.30.1",
-    "minimatch@>=7 <11.0.8": "11.0.8"
+    "vite": "8.3.7",
+    "minimatch@>=7 <11.0.8": "11.0.10"
   }
 }

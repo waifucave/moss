@@ -2,7 +2,8 @@
 // pressing Create at once works: the agent, then its model and effort, then the folder. Creating starts the session
 // (`agent.start` from the part, the person's press) and opens its tab.
 import { useEffect, useRef, useState } from "react";
-import { AgentMark } from "@waifucave/moss-plugin-sdk/ui";
+import { projectLeadHint } from "@waifucave/moss-plugin-sdk/session-words";
+import { MossIcon, AgentMark } from "@waifucave/moss-plugin-sdk/ui";
 import { agentChoices, effortsFor, modelName, pickAgent, pickFolder, pickModel, startParams, type AgentChoice, type AgentOptions, type BackendRow, type FolderToken, type ModelPick, type RecentStart } from "./preselect";
 import { byPerson } from "./Block";
 import { S } from "./strings";
@@ -29,14 +30,18 @@ export interface NewSessionPanelProps {
   onClose(): void;
   /** A step shown open at first (the gallery's pictures). */
   initialStep?: PanelStep;
+  project: boolean;
+  setProject(value: boolean): void;
+  projects: { id: string; name: string }[];
 }
 
 export function NewSessionPanel(p: NewSessionPanelProps) {
-  const choices = p.rows === undefined ? undefined : agentChoices(p.rows, p.here);
+  const { project, setProject } = p;
+  const [name, setName] = useState("");
+  const choices = p.rows === undefined ? undefined : agentChoices(p.rows.filter((b) => !project || b.canOrchestrate), p.here);
   const [recent, setRecent] = useState<RecentStart | undefined | null>(null);
   const [folders, setFolders] = useState<readonly FolderToken[]>([]);
   const [agent, setAgent] = useState<string | undefined>();
-  const [agentFrom, setAgentFrom] = useState<string>("none");
   const [options, setOptions] = useState<Record<string, AgentOptions | undefined | null>>({});
   const [pick, setPick] = useState<ModelPick | undefined>();
   const [folder, setFolder] = useState<FolderToken | undefined>();
@@ -62,7 +67,6 @@ export function NewSessionPanel(p: NewSessionPanelProps) {
     const got = pickAgent(choices, recent);
     if (got.agent !== undefined) {
       setAgent(got.agent);
-      setAgentFrom(got.from);
     }
   }, [choices, recent, agent]);
 
@@ -86,12 +90,12 @@ export function NewSessionPanel(p: NewSessionPanelProps) {
 
 
   const chosen = choices?.find((c) => c.id === agent);
-  const ready = agent !== undefined && folder !== undefined && pick !== undefined && !busy;
+  const ready = (!project || !!name.trim()) && chosen?.installed === true && agent !== undefined && folder !== undefined && pick !== undefined && !busy;
   // Once every step is chosen, Create has the focus: Enter (or Space) creates at once.
   const createRef = useRef<HTMLButtonElement>(null);
   const focused = useRef(false);
   useEffect(() => {
-    if (ready && !focused.current) {
+    if (!project && ready && !focused.current) {
       focused.current = true;
       createRef.current?.focus();
     }
@@ -104,7 +108,7 @@ export function NewSessionPanel(p: NewSessionPanelProps) {
     setBusy(true);
     setError(undefined);
     // Inside the press: `agent.start` is the person's.
-    void p.starter.start(startParams(agent!, folder!, pick!)).then(
+    void p.starter.start({ ...startParams(agent!, folder!, pick!), ...(project ? { projectName: name.trim() } : {}) }).then(
       (session) => { if (session !== undefined) p.onStarted(session); },
       (err: unknown) => setError(err instanceof Error ? err.message : String(err)),
     ).finally(() => {
@@ -123,21 +127,48 @@ export function NewSessionPanel(p: NewSessionPanelProps) {
   };
 
   return (
-    <div className="cv-panel" ref={panel} role="dialog" aria-label={S.newSession} onKeyDown={(e) => { if (e.key === "Escape") { e.stopPropagation(); p.onClose(); } }}>
+    <div className="cv-panel" ref={panel} role="dialog" aria-label={project ? "New project" : S.newSession} onKeyDown={(e) => { if (e.key === "Escape") { e.stopPropagation(); p.onClose(); } }}>
       <div className="cv-panel__head">
-        <h2 className="cv-panel__title">{S.newSession}</h2>
-        <button type="button" className="cv-icon" aria-label={S.close} onClick={p.onClose}>×</button>
+        <h2 className="cv-panel__title">{project ? "New project" : S.newSession}</h2>
+        <button type="button" className="cv-link" disabled={busy} onClick={() => {
+          setProject(!project);
+          setStep(undefined);
+          setError(undefined);
+          if (!project && !p.rows?.some((b) => b.id === agent && b.canOrchestrate)) {
+            setAgent(undefined);
+            setPick(undefined);
+          }
+        }}>{project ? S.newSession : "New project"}</button>
+        <button type="button" className="cv-icon" aria-label={S.close} onClick={p.onClose}><MossIcon name="close" size={14} /></button>
       </div>
 
+      {p.projects.length > 0 && <section className="cv-project-list" aria-label="Projects">
+        <h3 className="cv-panel__label">Projects</h3>
+        {p.projects.map((x) => <button key={x.id} className="cv-folder cv-project-open cv-step__value" type="button" onClick={() => p.onStarted(x.id)}>{x.name}</button>)}
+      </section>}
+      {project && <label className="cv-field cv-project-name">Project name
+        <input value={name} maxLength={120} onChange={(e) => setName(e.target.value)} />
+      </label>}
       <h3 className="cv-panel__label" id="cv-agent-label">
-        {S.agent} <span className="cv-panel__hint">· {agentFrom === "last" ? S.agentHint : agentFrom === "moss" ? S.agentHintDefault : ""}</span>
+        {project ? "Main agent" : S.agent}
       </h3>
       {choices === undefined ? <p className="cv-panel__note" role="status">{S.loading}</p> : choices.length === 0 ? <p className="cv-panel__note" role="status">{S.noAgents}</p> : (
-        <div className="cv-chips" role="radiogroup" aria-labelledby="cv-agent-label">
-          {choices.map((c) => <AgentChip key={c.id} choice={c} checked={c.id === agent} onPick={() => { setAgent(c.id); setAgentFrom("picked"); setStep(undefined); }} />)}
+        <div role="radiogroup" aria-labelledby="cv-agent-label">
+          <div className="cv-chips">
+            {choices.filter((c) => c.installed).map((c) => <AgentChip key={c.id} choice={c} checked={c.id === agent} onPick={() => { setAgent(c.id); setStep(undefined); }} />)}
+          </div>
+          {choices.some((c) => !c.installed) && (
+            <>
+              <p className="cv-panel__sub">{S.notInstalledLabel}</p>
+              <div className="cv-chips">
+                {choices.filter((c) => !c.installed).map((c) => <AgentChip key={c.id} choice={c} checked={c.id === agent} onPick={() => { setAgent(c.id); setStep(undefined); }} />)}
+              </div>
+            </>
+          )}
         </div>
       )}
 
+      {project && chosen && <p className="cv-panel__note" role="status">{projectLeadHint(chosen.id)}</p>}
       <h3 className="cv-panel__label">
         {S.modelEffort} <span className="cv-panel__hint">· {pick?.from === "last" ? S.modelHintLast : S.modelHintDefault}</span>
       </h3>
@@ -169,7 +200,7 @@ export function NewSessionPanel(p: NewSessionPanelProps) {
       )}
 
       <h3 className="cv-panel__label">
-        {S.folder} <span className="cv-panel__hint">{folder !== undefined && folders[0]?.token === folder.token ? `· ${S.folderHintLast}` : ""}</span>
+        {S.folder}{project && p.here ? ` · ${p.here}` : ""} <span className="cv-panel__hint">{folder !== undefined && folders[0]?.token === folder.token ? `· ${S.folderHintLast}` : ""}</span>
       </h3>
       <div className="cv-step" data-open={step === "folder" || undefined}>
         <span className="cv-step__value" data-none={folder === undefined || undefined}>{folder?.name ?? S.folderNone}</span>
@@ -188,7 +219,7 @@ export function NewSessionPanel(p: NewSessionPanelProps) {
         </div>
       )}
 
-      {folder === undefined && <p className="cv-panel__note">{S.needFolder}</p>}
+      {folder === undefined && folders.length > 0 && <p className="cv-panel__note">{S.needFolder}</p>}
       <button
         ref={createRef}
         type="button"
@@ -198,7 +229,7 @@ export function NewSessionPanel(p: NewSessionPanelProps) {
         // Focus comes here once every step is chosen: a held Enter's repeats (one begun on an earlier step, say) must not
         // press it. Only a fresh press does, as in the composer.
         onKeyDown={(e) => { if ((e.key === "Enter" || e.key === " ") && e.repeat) e.preventDefault(); }}
-      >{busy ? S.creating : S.create}</button>
+      >{busy ? S.creating : project ? "Create project" : S.create}</button>
       {error !== undefined && <p className="cv-error" role="alert">{error}</p>}
     </div>
   );

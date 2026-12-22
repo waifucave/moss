@@ -239,6 +239,7 @@ function isStoredEntry(v: unknown): v is StoredEntry {
 export class RoleHealthRegistry {
   private entries = new Map<string, StoredEntry>();
   private readonly path: string;
+  private closed = false;
 
   constructor(home: string) {
     this.path = join(home, "runtimes", "role-health.json");
@@ -266,6 +267,7 @@ export class RoleHealthRegistry {
    *  way, and a note that fails to persist is no worse than the pre-restart world this feature adds
    *  to, never worse than that. */
   private persist(): void {
+    if (this.closed) return;
     try {
       mkdirSync(dirname(this.path), { recursive: true });
       const tmp = `${this.path}.tmp-${process.pid}`;
@@ -275,6 +277,10 @@ export class RoleHealthRegistry {
       console.error(`role-health: failed to persist ${this.path}: ${err instanceof Error ? err.message : String(err)}`);
     }
   }
+
+  /** The engine stopped: notes still kept in memory, none written to its home from here on (an internal job that ends
+   *  after the stop records nothing on disk). */
+  close(): void { this.closed = true; }
 
   /** `modelTag` is the EFFECTIVE, provider-qualified tag that actually ran this call — never the
    *  role's stored pin verbatim when the two can differ (a pin the daemon fell back away from, an

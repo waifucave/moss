@@ -63,7 +63,7 @@ const view = { id: "s_luna", status: "idle", bot: "luna" } as unknown as Session
 const record = (seq: number, body: Pick<SessionRecord, "type"> & Record<string, unknown>): SessionRecord =>
   ({ ...body, seq, sessionId: view.id, ts: 1_000 + seq }) as SessionRecord;
 
-describe("sessions' records from another computer", () => {
+describe("sessions' records from another environment", () => {
   test("a copied session_grant never grants here; it keeps its place in the log; the person's own card here does", async () => {
     const host = new LogHost();
     const sink = sinkWithoutCopiedGrants(host);
@@ -107,8 +107,8 @@ describe("sessions' records from another computer", () => {
   });
 });
 
-describe("set-aside records from another computer", () => {
-  test("appended on the computer running the session, a grant among them is converted too", () => {
+describe("set-aside records from another environment", () => {
+  test("appended on the environment running the session, a grant among them is converted too", () => {
     const host = new LogHost();
     const sink = sinkWithoutCopiedGrants(host);
     sink.appendLate(view.id, [record(7, { type: "driver", event: { type: "session_grant", key: USER_BROWSER_PARTITION_GRANT, cardId: "card_laptop" } })], { from: "dev_laptop", computer: "Laptop" });

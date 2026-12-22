@@ -5,15 +5,8 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.outlined.CheckCircle
-import androidx.compose.material.icons.outlined.DesktopWindows
-import androidx.compose.material.icons.outlined.ErrorOutline
-import androidx.compose.material.icons.outlined.TimerOff
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
-import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.foundation.ScrollState
 import androidx.compose.ui.platform.testTag
 import androidx.compose.foundation.layout.heightIn
@@ -92,7 +85,7 @@ object Sealed {
  */
 val CARD_FIELDS = listOf("title", "what", "command", "computer", "risk", "reason", "source", "host", "paths", "detail", "expires", "rule")
 val CARD_FIELD_LABELS = mapOf(
-    "title" to "What", "what" to "Tool", "command" to "Command", "computer" to "Computer", "risk" to "Risk", "reason" to "Why",
+    "title" to "What", "what" to "Tool", "command" to "Command", "computer" to "Environment", "risk" to "Risk", "reason" to "Why",
     "source" to "From", "host" to "Site", "paths" to "Files", "detail" to "Everything it sends", "expires" to "Expires", "rule" to "What \"Always allow\" covers",
 )
 
@@ -249,7 +242,11 @@ fun CardView(
                     is SealedValue.Rows -> Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                         val open = expanded.contains(name)
                         value.rows.forEach { r ->
-                            val label = if (open) Sealed.visible(r.label) else Sealed.cutLines(r.label, 120, 1).shown
+                            val label = when {
+                                name == "rule" && r.label == "computers" -> "Environments"
+                                open -> Sealed.visible(r.label)
+                                else -> Sealed.cutLines(r.label, 120, 1).shown
+                            }
                             val v = if (open) Sealed.visible(r.value) else Sealed.cutLines(r.value, ROW_CHARS, ROW_LINES).shown
                             if (large) Column {
                                 Text(label, style = MossType.body, color = c.secondary)
@@ -319,20 +316,21 @@ fun CardView(
         // The footer: which computer, and how long the card has left.
         Row(verticalAlignment = Alignment.CenterVertically) {
             card.footerComputer()?.let {
-                Icon(Icons.Outlined.DesktopWindows, null, tint = c.secondary, modifier = Modifier.size(14.dp))
+                Icon(MossIcon.Monitor.vector, null, tint = c.secondary, modifier = Modifier.size(14.dp))
                 Spacer(Modifier.width(4.dp))
                 Text("on ${Sealed.visible(it.text)}", style = MossType.caption, color = c.secondary)
             }
             Spacer(Modifier.weight(1f))
             // A card the person's own turn raised never expires (`expiresAt` reads as never): it says nothing.
-            if (card.expiresAt != Long.MAX_VALUE) {
+            // A closed card (expired, answered elsewhere) says nothing of time left; a failed one is still waiting.
+            if (card.expiresAt != Long.MAX_VALUE && (note == null || note == CardNote.failed)) {
                 val left = (card.expiresAt - now) / 1000
                 if (left > 0) Text("Expires in ${maxOf(1, left / 60)} min", style = MossType.caption, color = c.secondary)
             }
         }
         if (overflows && fieldsScroll.canScrollForward) Row(verticalAlignment = Alignment.CenterVertically,
             modifier = Modifier.semantics(mergeDescendants = true) { contentDescription = "More below: scroll the card to read it all" }) {
-            Icon(Icons.Filled.KeyboardArrowDown, null, tint = c.secondary, modifier = Modifier.size(16.dp))
+            Icon(MossIcon.ChevronDown.vector, null, tint = c.secondary, modifier = Modifier.size(16.dp))
             Spacer(Modifier.width(4.dp))
             // A cue, not a control: nothing scrolls for the person (so no fast scroll skips the middle checkboxes); it says
             // what Allow waits for.
@@ -346,8 +344,8 @@ fun CardView(
         if (changed) Text("This card changed while it was shown. Read it again before you answer.", style = MossType.footnote, color = c.secondary)
         if (!card.drawable()) {
             // A field this build can't draw: the person would approve less than what they were asked. No buttons.
-            Text("Answer this one on your computer: it holds something this phone can't show.", style = MossType.footnote, color = c.secondary,
-                modifier = Modifier.semantics { contentDescription = "Answer this one on your computer" })
+            Text("Answer this one on your environment: it holds something this phone can't show.", style = MossType.footnote, color = c.secondary,
+                modifier = Modifier.semantics { contentDescription = "Answer this one on your environment" })
         } else if (note == null && unopened.isNotEmpty()) {
             Text("Some of this card is cut short. Open each \"Show all\" above to allow.", style = MossType.footnote, color = c.secondary,
                 modifier = Modifier.semantics { contentDescription = "Open each cut part to allow" })
@@ -357,7 +355,7 @@ fun CardView(
         if (!card.drawable()) Unit
         else if (note != null) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Icon(if (note == CardNote.failed) Icons.Outlined.ErrorOutline else Icons.Outlined.TimerOff, null, tint = c.secondary, modifier = Modifier.size(16.dp))
+                Icon(if (note == CardNote.failed) MossIcon.Alert.vector else MossIcon.Timeout.vector, null, tint = c.secondary, modifier = Modifier.size(16.dp))
                 Spacer(Modifier.width(6.dp))
                 Text(note.text, style = MossType.footnote, color = c.secondary)
             }
@@ -425,30 +423,31 @@ private fun CutText(s: String, limit: Int, open: Boolean, onOpen: () -> Unit, st
 
 /** The gathered list of cards, behind the bell: both apps share it. */
 @Composable
-fun NeedsYouScreen(model: CardsModel, who: (Card) -> String, onBack: () -> Unit) {
+fun NeedsYouScreen(model: CardsModel, who: (Card) -> String, only: String? = null, onBack: () -> Unit) {
     val c = MossTheme.colors
     val scope = rememberCoroutineScope()
     LaunchedEffect(model) { model.run() }
     Scaffold(
-        containerColor = c.grouped,
+        containerColor = c.background,
         topBar = {
             CenterAlignedTopAppBar(
+                modifier = Modifier.softTop(),
                 title = { Text("Needs you", style = MossType.title) },
-                navigationIcon = { IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back") } },
-                colors = TopAppBarDefaults.centerAlignedTopAppBarColors(containerColor = c.grouped),
+                navigationIcon = { RoundButton(MossIcon.ArrowLeft.vector, "Back", onClick = onBack) },
+                colors = TopAppBarDefaults.centerAlignedTopAppBarColors(containerColor = androidx.compose.ui.graphics.Color.Transparent),
             )
         },
     ) { pad ->
-        Box(Modifier.fillMaxSize().padding(pad)) {
+        Box(Modifier.fillMaxSize().padding(bottom = pad.calculateBottomPadding())) {
             when {
-                !model.loaded -> Loading(Modifier.align(Alignment.Center))
-                model.cards.isEmpty() && !model.loadFailed -> EmptyState(Icons.Outlined.CheckCircle, "Nothing needs you",
+                !model.loaded -> Loading(Modifier.align(Alignment.Center)) { model.load() }
+                model.cards.isEmpty() && !model.loadFailed -> EmptyState(MossIcon.CheckCircle.vector, "Nothing needs you",
                     "When a bot or an agent needs your answer, it shows here.", modifier = Modifier.align(Alignment.Center))
-                else -> LazyColumn(contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(18.dp)) {
+                else -> LazyColumn(contentPadding = PaddingValues(top = pad.calculateTopPadding() + 12.dp, start = 22.dp, end = 22.dp, bottom = 22.dp), verticalArrangement = Arrangement.spacedBy(18.dp)) {
                     if (model.loadFailed) item {
                         UnreachableNotice(null, null, { scope.launch { model.load() } }, Modifier.cardSurface(c).padding(14.dp))
                     }
-                    items(model.cards, key = { it.id }) { card -> // in arrival order: a new card comes in at the end
+                    items(model.cards.filter { only == null || it.id == only }, key = { it.id }) { card -> // in arrival order: a new card comes in at the end
                         Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                             GroupHeading(who(card), Modifier.padding(start = 6.dp))
                             CardView(card, card.id in model.answering, model.note(card),

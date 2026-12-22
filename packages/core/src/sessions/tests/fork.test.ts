@@ -81,7 +81,7 @@ async function forked() {
   return { clock, runs, laptop, studio, laptopDriver, studioDriver, shared, laptopHome, studioHome };
 }
 
-describe("a fork: the main's log wins, and the other computer's records go after it, late", () => {
+describe("a fork: the main's log wins, and the other environment's records go after it, late", () => {
   test("A10, A11 against B10: set aside, cut back, followed; the main appends them late behind a note; nothing runs; a resend adds nothing", async () => {
     const { laptop, studio, studioDriver, shared, laptopHome, clock } = await forked();
     const view = studio.get("b_alpha")!;
@@ -258,7 +258,7 @@ describe("a fork: the main's log wins, and the other computer's records go after
     expect(studio.head("b_alpha")).toBe(head + n + 1);
   });
 
-  test("records already late from a third computer keep where they came from, and go in once whoever resends them", async () => {
+  test("records already late from a third environment keep where they came from, and go in once whoever resends them", async () => {
     const { laptop, studio, shared } = await forked();
     const aside = laptop.setAside("b_alpha", shared, { from: "studio-device" });
     const fromDesk = aside.filter((r) => r.type !== "status").map((r, i) => ({ ...r, late: true, lateFrom: { device: "desk-device", computer: "Desk", seq: 100 + i, ts: r.ts } })) as SessionRecord[];

@@ -3,6 +3,7 @@
 // and the surface windows (the island, the pill: `app.surface` entries with `window`). Pure: the options are data,
 // unit-tested; index.ts creates the windows.
 import type { BrowserWindowConstructorOptions } from "electron";
+import { windowBackdrops } from "@waifucave/moss-plugin-sdk/ui/bridge";
 import type { Material } from "./ui/runtime";
 
 export interface WindowPlan {
@@ -64,6 +65,8 @@ export function mainWindowPlan(input: {
   solid: string;
   symbol: string;
   webPreferences: BrowserWindowConstructorOptions["webPreferences"];
+  /** Linux on Wayland (`linuxSession`): no window there may place itself, so the main process cannot move a frameless window. */
+  wayland?: boolean;
 }): WindowPlan {
   const base: BrowserWindowConstructorOptions = {
     width: 1280,
@@ -82,9 +85,7 @@ export function mainWindowPlan(input: {
         ...base,
         titleBarStyle: "hiddenInset",
         trafficLightPosition: { x: 16, y: 15 },
-        vibrancy: "sidebar",
-        visualEffectState: "followWindow",
-        backgroundColor: "#00000000",
+        ...windowBackdrops.vibrancy,
       },
     };
   }
@@ -96,9 +97,15 @@ export function mainWindowPlan(input: {
         ...base,
         titleBarStyle: "hidden",
         titleBarOverlay: input.acrylic ? overlay : { ...overlay, color: input.solid },
-        ...(input.acrylic ? { backgroundMaterial: "acrylic" as const, backgroundColor: "#00000000" } : { backgroundColor: input.solid }),
+        ...(input.acrylic ? windowBackdrops.acrylic : { backgroundColor: input.solid }),
       },
     };
+  }
+  // Wayland ignores `setPosition`, so a window with no frame of its own could not be dragged: it keeps the system frame, whose
+  // title bar the compositor moves (as a surface window's does, `surfaceWindowPlan`). No overlay: the shell reserves nothing
+  // at the end for window buttons (index.ts sets its frame metrics).
+  if (input.platform === "linux" && input.wayland === true) {
+    return { material: "none", options: { ...base, frame: true, backgroundColor: input.solid } };
   }
   return {
     material: "none",
@@ -160,10 +167,10 @@ export function surfaceWindowPlan(input: { surface: SurfaceWindow; webPreference
     // hangs from the very top edge of the screen, came up 33 px low with a gap above it. This option turns that frame
     // constraint off; only a floating overlay (the `moss` tree's surfaces) asks for it, and the app keeps its bounds on its display.
     ...(overlay && input.surface.alwaysOnTop === true && (input.platform ?? process.platform) === "darwin" ? { enableLargerThanScreen: true } : {}),
-    // A panel may become the key window (a click on the pill's field or an island question's field types into it) without
-    // making MOSS the active app, so the person keeps typing in it while staying in the other app; any other overlay never
-    // takes the keyboard.
-    focusable: !overlay || panel,
+    // A click on the pill's field or an island question's field types into the window. On a Mac the panel may become the key
+    // window without making MOSS the active app. On Windows and Linux an always-on-top overlay takes the keyboard when it is
+    // clicked (it is still shown without focus, so only a click brings MOSS forward). Any other overlay never takes the keyboard.
+    focusable: !overlay || panel || (overlay && input.surface.alwaysOnTop === true && (input.platform ?? process.platform) !== "darwin"),
     // The click that finds the panel not yet key (the app is not the active one) is the click on its button: it reaches the page
     // as the press it is, not only as the click that makes the panel key (a card's Approve pressed once, not twice).
     ...(panel ? { acceptFirstMouse: true } : {}),

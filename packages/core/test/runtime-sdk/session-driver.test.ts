@@ -99,12 +99,12 @@ class FakeQuery {
 
 const result = (): Frame => ({ type: "result", subtype: "success", is_error: false, permission_denials: [], result: "" });
 
-function table(overrides: Partial<MossLegDeps> = {}, runtimeExtra: Record<string, unknown> = {}, wrapSdk?: (sdk: ReturnType<typeof createRuntimeSdkHost>) => ReturnType<typeof createRuntimeSdkHost>, opts: { legacyRouter?: boolean; runHomes?: Parameters<typeof recordedRunHomes>[1] } = {}) {
+function table(overrides: Partial<MossLegDeps> = {}, runtimeExtra: Record<string, unknown> = {}, wrapSdk?: (sdk: ReturnType<typeof createRuntimeSdkHost>) => ReturnType<typeof createRuntimeSdkHost>, opts: { legacyRouter?: boolean; runHomes?: Parameters<typeof recordedRunHomes>[1]; parent?: string } = {}) {
   // `legacyRouter`: the PRE-run-home branch (router 0.0.11) the daemon still keeps behind its feature
   // detection — the support flag pinned false, a router without `requireRunHome`, and no run-home deps.
   // Dead once R.4 pins a run-home router for good; kept only for the tests of that branch.
   if (opts.legacyRouter === true) setRunHomeSupportForTests(false);
-  const home = mkdtempSync(join(tmpdir(), "moss-table-"));
+  const home = mkdtempSync(join(opts.parent ?? tmpdir(), "moss-table-"));
   const store = new SessionStore(home);
   const hub = new SessionHub(store);
   const rs = openRuntimeStateDb(home);
@@ -210,7 +210,7 @@ describe("createMossSessionDrivers — the table", () => {
       mkdirSync(join(t.home, "cowork"));
       const activation = new HostCodeExecutionService(t.home, null).refreshForStorage(t.home, {
         coordinationDir: mkdtempSync(join(tmpdir(), "moss-code-policy-coordination-")), coworkStorageActive: true,
-      }, 1000);
+      }); // the product's own limit: the refresh builds a run home, whose time is the machine's
       await Bun.sleep(0);
       expect(session.handoffPending).toBe(true);
       expect((await session.send("queued", "fixture")).queued).toBe(true);
@@ -770,8 +770,11 @@ describe("on a bubblewrap that binds by path, a session whose write root holds t
     for (const mode of ["path-recheck", "descriptor"] as const) {
       const notices: { kind: string }[] = [];
       // Its outputs folder elsewhere (the table's default is the home itself, which would hold every allow).
-      const outputs = mkdtempSync(join(tmpdir(), "moss-note-outputs-"));
-      const t = table({ assembler: { assemble: () => "BASE PROMPT" }, outDirOf: () => outputs, notice: (n: { kind: string; text: string }) => { notices.push(n); } } as unknown as Partial<MossLegDeps>);
+      // The session canonicalizes its cwd. Keep its home under that same real
+      // path on macOS, with outputs outside the write root, even for /var or /tmp.
+      const parent = realpathSync(mkdtempSync(join(tmpdir(), "moss-note-project-")));
+      const outputs = realpathSync(mkdtempSync(join(tmpdir(), "moss-note-outputs-")));
+      const t = table({ assembler: { assemble: () => "BASE PROMPT" }, outDirOf: () => outputs, notice: (n: { kind: string; text: string }) => { notices.push(n); } } as unknown as Partial<MossLegDeps>, {}, undefined, { parent });
       setAllowBindModeForTests(mode);
       try {
         const cwd = dirname(t.home); // holds the MOSS home
@@ -781,7 +784,12 @@ describe("on a bubblewrap that binds by path, a session whose write root holds t
         expect([mode, prompt.includes("Use the Read tool there; write only in your outputs folder")]).toEqual([mode, mode === "path-recheck"]);
         expect([mode, notices.map((n) => n.kind)]).toEqual([mode, mode === "path-recheck" ? ["shell-own-folders-unavailable"] : []]);
         await session.end();
-      } finally { setAllowBindModeForTests(undefined); t.close(); }
+      } finally {
+        setAllowBindModeForTests(undefined);
+        t.close();
+        rmSync(parent, { recursive: true, force: true });
+        rmSync(outputs, { recursive: true, force: true });
+      }
     }
   });
 });

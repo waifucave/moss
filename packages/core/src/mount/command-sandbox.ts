@@ -10,7 +10,8 @@
 //   * macOS (`macCommandSandboxFor`): the mount is the session's (the helper, started before the command), so the answer
 //     carries no launcher: the session's settings, and for a command holding a write grant on a live point that point
 //     re-opened for writes (`withWritesThrough`) and the helper's write lock opened while the command runs
-//     (`mount.writable`). Combined with the bot's socket disk into one answer (`combineCommandSandboxes`).
+//     (`mount.writable`), until the command's grants are let go (a background job it left running keeps them, and the
+//     lock with them). Combined with the bot's socket disk into one answer (`combineCommandSandboxes`).
 // EVERYTHING THE CALLBACK RECEIVES IS UNTRUSTED (the command text, the cwd the model moves with `cd`, `background`,
 // `attempt`; `toolUseId` comes from the provider): no authority is keyed on any of it. Which points get a stage is the
 // session's own state (`MountManager`), never the call's.
@@ -26,6 +27,7 @@ import type { SessionNetworkFacts } from "../fence/session-network";
 import type { MountInvalidators } from "./invalidators";
 import type { MountRequests } from "./link";
 import type { MountManager, MountSupport } from "./manager";
+import { mountTrace, mountTraceOn } from "./trace";
 import { REQUIRED_WINTER_AGENT_SDK, versionAtLeast } from "../runtime-sdk/versions";
 
 /** The first agent runtime that keeps the session's non-host denies under a per-command answer (clover-sdk PR 120). */
@@ -45,13 +47,13 @@ export type WriteClosedCode = "runtime" | "deny-around" | "denied-path-itself" |
 /** The bot's one line for a point a granted command can't write through, BY ITS CODE (never by the runtime's text). */
 export function writeClosedLine(computer: string, code: WriteClosedCode): string {
   const where = `home/${computer}`;
-  const way = `Change files there with \`cd ${where}/…\` (the command then runs on ${computer}) or the copy commands (\`cp\`, \`mv\` between home/<Computer>/ paths).`;
+  const way = `Change files there with \`cd ${where}/…\` (the command then runs on ${computer}) or the copy commands (\`cp\`, \`mv\` between home/<Environment>/ paths).`;
   switch (code) {
-    case "runtime": return `${where} was read-only to this command although it may write there: this computer's agent runtime can't open a live folder for writing yet. ${way}`;
+    case "runtime": return `${where} was read-only to this command although it may write there: this environment's agent runtime can't open a live folder for writing yet. ${way}`;
     case "deny-around": return `${where} was read-only to this command: a deny around this folder keeps it read-only, and MOSS never lifts one. ${way}`;
     case "floor": return `${where} was read-only to this command: your settings deny writes there (a deny of yours, a permission rule or the managed policy covers it), and MOSS never lifts one. ${way}`;
     case "missing": return `${where} was read-only to this command: the live folder wasn't there when the command started. The next command tries again.`;
-    case "protected": return `${where} was read-only to this command: it lies in a place this computer's sandbox always protects. ${way}`;
+    case "protected": return `${where} was read-only to this command: it lies in a place this environment's sandbox always protects. ${way}`;
     case "link": return `${where} was read-only to this command: its place goes through a link, which a write is never re-opened through. ${way}`;
     case "pattern": return `${where} was read-only to this command: a sandbox pattern covers it, which a write is never re-opened under. ${way}`;
     case "unnamed-deny": return `${where} was read-only to this command: another deny around it wasn't one MOSS could open. ${way}`;
@@ -62,7 +64,7 @@ export function writeClosedLine(computer: string, code: WriteClosedCode): string
 /** The bot's one line (said once per session) when a command with a live folder couldn't be given the session's own
  *  network: it ran with a network of its own, so a server another command of this session started on 127.0.0.1 isn't
  *  reachable from it. */
-export const NETWORK_KEPT_APART_LINE = "A command with another computer's live folder ran in a network of its own this time, not this session's: a server your earlier commands started on 127.0.0.1 or localhost wasn't reachable from it. Run what needs that server in a command that doesn't use home/<Computer>/, or copy the files you need here first.";
+export const NETWORK_KEPT_APART_LINE = "A command with another environment's live folder ran in a network of its own this time, not this session's: a server your earlier commands started on 127.0.0.1 or localhost wasn't reachable from it. Run what needs that server in a command that doesn't use home/<Environment>/, or copy the files you need here first.";
 
 /** The bot's one line when a command's live folder dropped while it ran (its link died). */
 export function liveFolderDroppedLine(computer: string, why: string): string {
@@ -194,7 +196,12 @@ export interface CommandSandboxDeps {
   /** The write grants settled for exactly this call in the driver's PreToolUse (`mount/writes.ts`): taken here, they are
    *  live for its mount's requests. Keyed by the call's tool-use id and command text: they FIND the grants, they grant
    *  nothing (what was judged, on the holder, is that command text). */
-  writes?: { take(session: string, toolUseId: string | undefined, command: string): readonly { computer: string }[] };
+  writes?: {
+    take(session: string, toolUseId: string | undefined, command: string): readonly { computer: string }[];
+    /** `fn` once this call's grants are let go (its end, or its background tasks' end: `MountWrites.whenReleased`);
+     *  false when it holds none now. Absent: at the spawn's end, as before. */
+    whenReleased?(session: string, toolUseId: string | undefined, command: string, fn: () => void): boolean;
+  };
   /** Every recorded entry's `home/` now (`mount/entry-records.ts`, one literal each, from the engine's records and never from
    *  a listing), added to EVERY answer's `denyWrite` so an entry made after the turn's draw is held in the next command. The
    *  answer merges with the person's floor and denies only grow. */
@@ -278,6 +285,9 @@ export function commandSandboxFor(deps: CommandSandboxDeps, session: { id: strin
   const endedHere = new WeakSet<FormALink>();
   /** Each answer's re-opened points, by computer (the runtime's report, when it hands one, names them by path). */
   const reopenedBy = new WeakMap<object, Map<string, string>>();
+  /** Each answer's call (its tool-use id and command): a link of a call whose grants a background job keeps ends with
+   *  them, not with the spawn (a job its shell left running still writes through it). */
+  const callBy = new WeakMap<object, CommandCall>();
   /** `computer\0code` lines already told this session (each said once). */
   const told = new Set<string>();
   const tell = (computer: string, code: WriteClosedCode) => {
@@ -373,6 +383,7 @@ export function commandSandboxFor(deps: CommandSandboxDeps, session: { id: strin
     const net = networkStageFor(settings.launcher as CommandSandbox["launcher"], linux.bwrap, deps.dupFd ?? dupDescriptor, network, networkSaid);
     const answer: CommandSandbox = { ...settings, ...(fs === undefined ? {} : { filesystem: fs }), launcher: net === undefined ? { outer, bwrap: linux.bwrap, fdsOwned: true } : { outer: [...net, ...outer], bwrap: linux.bwrap, fdsOwned: true, networkNamespace: "joined" } };
     byAnswer.set(answer, mine);
+    if (granted.size > 0) callBy.set(answer, call);
     if (reopened.size > 0) reopenedBy.set(answer, reopened);
     return answer;
   };
@@ -386,11 +397,17 @@ export function commandSandboxFor(deps: CommandSandboxDeps, session: { id: strin
       reopenedBy.delete(settings);
       if (reopened !== undefined) for (const n of writeNotReopenedOf(report)) { const c = reopened.get(n.path); if (c !== undefined) tell(c, n.code); }
       const mine = byAnswer.get(settings);
+      const call = callBy.get(settings);
+      callBy.delete(settings);
       if (mine === undefined) return;
       byAnswer.delete(settings);
       // Only a link still open (one the session's end, or its own close, let go already is left alone).
       // A link whose launcher already ended by itself (a refusal) closed with its own reason, said to the place.
-      for (const l of mine) if (links.delete(l)) { if (l.failure() === undefined) endedHere.add(l); l.end("the command ended"); }
+      const endLinks = () => { for (const l of mine) if (links.delete(l)) { if (l.failure() === undefined) endedHere.add(l); l.end("the command ended"); } };
+      // A granted call's links end when its grants are let go: at its PostToolUse, or when the background job it left
+      // running ends (the session's end, `end`, ends any still open).
+      if (call !== undefined && deps.writes?.whenReleased?.(session.id, call.toolUseId, call.command, endLinks) === true) return;
+      endLinks();
     },
     /** The session stopped: every command's link still open ends. */
     end(reason: string): void { for (const l of links) { if (l.failure() === undefined) endedHere.add(l); l.end(reason); } links.clear(); },
@@ -403,7 +420,12 @@ export function commandSandboxFor(deps: CommandSandboxDeps, session: { id: strin
  *  call settled in its PreToolUse. */
 export interface MacCommandDeps {
   mounts: Pick<MountManager, "state" | "holdWritable" | "tell">;
-  writes: { take(session: string, toolUseId: string | undefined, command: string): readonly { computer: string }[] };
+  writes: {
+    take(session: string, toolUseId: string | undefined, command: string): readonly { computer: string }[];
+    /** `fn` once this call's grants are let go (its end, or its background tasks' end: `MountWrites.whenReleased`);
+     *  false when it holds none now. Absent: at the spawn's end, as before. */
+    whenReleased?(session: string, toolUseId: string | undefined, command: string, fn: () => void): boolean;
+  };
   /** Tests: whether a point is there now (otherwise an lstat, no link followed: a folder). */
   exists?: (path: string) => boolean;
 }
@@ -422,6 +444,8 @@ export function withoutOutside(s: SandboxSettingsConfig): SandboxSettingsConfig 
  *  point: then that point is re-opened (`withWritesThrough`) and the helper's write lock opened until the spawn ends. */
 export function macCommandSandboxFor(deps: MacCommandDeps, session: { id: string; scratch: string }, base: () => SandboxSettingsConfig) {
   const holdsBy = new WeakMap<object, (() => void)[]>();
+  /** Each answer's call: the write lock a granted call holds is let go with its grants (a background job keeps them). */
+  const callBy = new WeakMap<object, CommandCall>();
   const open = new Set<() => void>();
   const told = new Set<string>();
   const tell = (computer: string, code: WriteClosedCode) => {
@@ -448,16 +472,30 @@ export function macCommandSandboxFor(deps: MacCommandDeps, session: { id: string
     if (holds.length === 0) return settings;
     const answer = { ...settings, filesystem: w.fs } as SandboxSettingsConfig;
     holdsBy.set(answer, holds);
+    callBy.set(answer, call);
     return answer;
   };
   const release = (answer: object) => {
     const hs = holdsBy.get(answer);
     if (hs === undefined) return;
     holdsBy.delete(answer);
-    for (const h of hs) { open.delete(h); h(); }
+    const call = callBy.get(answer);
+    callBy.delete(answer);
+    const free = () => { for (const h of hs) if (open.delete(h)) h(); };
+    // Open until the call's grants are let go: its PostToolUse, or the end of the background job it left running (the
+    // last holder closes the helper's lock; the session's end, `end`, closes what is left).
+    if (call !== undefined && deps.writes.whenReleased?.(session.id, call.toolUseId, call.command, free) === true) return;
+    free();
   };
   return {
-    sandboxFor: async (call: CommandCall): Promise<SandboxSettingsConfig> => answerOver(base(), call),
+    sandboxFor: async (call: CommandCall): Promise<SandboxSettingsConfig> => {
+      if (!mountTraceOn) return answerOver(base(), call);
+      // Measured only (the trace seam): the live folders' answer for this command, as a duration.
+      const t0 = performance.now();
+      const answer = answerOver(base(), call);
+      mountTrace(`split commandSandbox: disk 0.000, mount ${(performance.now() - t0).toFixed(3)}`);
+      return answer;
+    },
     answerOver,
     ended(settings: object): void { release(settings); },
     end(_reason?: string): void { for (const h of open) h(); open.clear(); },
@@ -485,9 +523,13 @@ export function combineCommandSandboxes(disk: CommandSandboxHook | undefined, mo
     const diskAnswerOf = new WeakMap<object, object>();
     return {
       sandboxFor: async (call: CommandCall) => {
+        const t0 = mountTraceOn ? performance.now() : 0;
         const first = await d.sandboxFor(call);
+        const t1 = mountTraceOn ? performance.now() : 0;
         const answer = m.answerOver(first, call);
         diskAnswerOf.set(answer, first);
+        // Measured only (the trace seam): the socket disk's answer, then the live folders' over it, as durations.
+        if (mountTraceOn) mountTrace(`split commandSandbox: disk ${(t1 - t0).toFixed(3)}, mount ${(performance.now() - t1).toFixed(3)}`);
         return answer;
       },
       ended: (settings: object) => {

@@ -22,7 +22,7 @@ import {
   type CallerFence, type Fence, type FenceContext, type FencedKind, type FencedPath, type FenceOp, type FenceVerdict,
   type SandboxPolicy,
 } from "../contracts/fence";
-import { canonicalPath, linksOnTheWay, TooManyLinks } from "./canonical";
+import { canonicalPath, linksOnTheWay, memoIo, TooManyLinks, type CanonicalIo } from "./canonical";
 import { components, foldPath, nonAsciiAlias } from "./fold";
 import { mountHomeDenies } from "./mount-homes";
 import { engineRecordsDir } from "../mount/engine-records";
@@ -58,11 +58,12 @@ export interface MossFenceOptions {
    *  Chromium sends no SOCKS credentials, so no fenced command may reach them. L's filter takes connections only from
    *  the browser's own network process; this is the second layer. */
   loopbackPorts?: () => readonly number[];
-  /** How a path is resolved on this disk; the conformance suite's paths are fictional, so it passes its own. */
-  canonical?: (path: string) => string;
+  /** How a path is resolved on this disk; the conformance suite's paths are fictional, so it passes its own. `io`, when
+   *  given, is one fenced-set build's shared disk calls (`memoIo`): a resolver of this disk may use it, any other ignores it. */
+  canonical?: (path: string, io?: CanonicalIo) => string;
   /** The links on the way to a path (`linksOnTheWay`); a test that passes its own `canonical` gets none unless it
-   *  passes these too (its paths aren't on this disk). */
-  linksOf?: (path: string) => string[];
+   *  passes these too (its paths aren't on this disk). `io` as for `canonical`. */
+  linksOf?: (path: string, io?: CanonicalIo) => string[];
   /** Enforce `ENFORCED_AHEAD` (default true). Off for B's contract suite until its next version names those kinds. */
   enforceAhead?: boolean;
   /** The plugins a bot built (its workshop, `FenceContext.workshop`): the ids whose install record says
@@ -95,8 +96,8 @@ export class MossFence implements Fence {
   readonly #userData: string;
   readonly #sessionData: string | undefined;
   readonly #layout: Partial<Record<FencedKind, string[]>>;
-  readonly #canonical: (path: string) => string;
-  readonly #linksOf: (path: string) => string[];
+  readonly #canonical: (path: string, io?: CanonicalIo) => string;
+  readonly #linksOf: (path: string, io?: CanonicalIo) => string[];
   readonly #listeners = new Listeners<void>();
   readonly #loopbackPorts: () => readonly number[];
   readonly #agentInstalls: string[];
@@ -106,8 +107,8 @@ export class MossFence implements Fence {
 
   constructor(opts: MossFenceOptions) {
     this.os = opts.os ?? osOf();
-    this.#canonical = opts.canonical ?? ((p) => canonicalPath(p));
-    this.#linksOf = opts.linksOf ?? (opts.canonical !== undefined ? () => [] : (p) => linksOnTheWay(p));
+    this.#canonical = opts.canonical ?? ((p, io) => canonicalPath(p, undefined, io));
+    this.#linksOf = opts.linksOf ?? (opts.canonical !== undefined ? () => [] : (p, io) => linksOnTheWay(p, undefined, io));
     this.#home = this.#canonical(opts.home);
     this.#mossHome = this.#canonical(opts.mossHome);
     this.#temp = this.#canonical(opts.temp ?? (this.os === "windows" ? win32.join(opts.home, "AppData", "Local", "Temp") : "/tmp"));
@@ -170,27 +171,64 @@ export class MossFence implements Fence {
 
   /** An item's path as the fence holds it, and the links on the way to it inside the user's home. A path with a link
    *  loop on the way (`TooManyLinks`) is held under its own name, never thrown out of every run (#392's review). */
-  #held(path: string): { path: string; links?: string[] } {
+  #held(path: string, io?: CanonicalIo): { path: string; links?: string[] } {
     let canonical: string;
-    try { canonical = this.#canonical(path); } catch (e) {
+    try { canonical = this.#canonical(path, io); } catch (e) {
       if (!(e instanceof TooManyLinks)) throw e;
       // Past the bound (a loop, or a chain built to tire the walk): held under its own name, and every hop the walk met held too (the closed answer:
       // none can be removed or re-pointed to shorten the chain, and the folder of each is a naming folder on Linux), never thrown out of every run.
       let hops: string[] = [];
-      try { this.#linksOf(path); } catch (e2) { if (e2 instanceof TooManyLinks) hops = [...e2.hops]; }
+      try { this.#linksOf(path, io); } catch (e2) { if (e2 instanceof TooManyLinks) hops = [...e2.hops]; }
       const links = [...new Set([...(this.os === "windows" ? [] : [path, ...hops]).filter((l) => inside(l, this.#home, this.os) && l !== this.#home)])];
       return links.length === 0 ? { path } : { path, links };
     }
     if (this.os === "windows") return { path: canonical };
     let links: string[];
-    try { links = this.#linksOf(path).filter((l) => inside(l, this.#home, this.os) && l !== this.#home); } catch { return { path: canonical, links: [path] }; }
+    try { links = this.#linksOf(path, io).filter((l) => inside(l, this.#home, this.os) && l !== this.#home); } catch { return { path: canonical, links: [path] }; }
     return links.length === 0 ? { path: canonical } : { path: canonical, links };
   }
 
+  /** How deep `oneFencedSet` runs now, and the set it worked out (none outside one). */
+  #oneDepth = 0;
+  #oneSet: readonly FencedPath[] | undefined;
+
+  /** Opens one check's scope (bot-check's `oneCheck`): until the end it returns is called, the fenced set is worked out at
+   *  most once however often it is asked for (a sandbox drawn from `policy`, a `check`), then thrown away, so the next
+   *  check works it out again from the disk. Calling the end twice ends it once. Synchronous only: end it before any
+   *  await (a rule, level, root or grant may change while one waits). */
+  beginOneFencedSet(): () => void {
+    this.#oneDepth++;
+    let open = true;
+    return () => {
+      if (!open) return;
+      open = false;
+      if (--this.#oneDepth === 0) this.#oneSet = undefined;
+    };
+  }
+
+  /** `fn` inside one such scope; `fn` must be synchronous (the scope ends when it returns, never across an await). */
+  oneFencedSet<T>(fn: () => T): T {
+    const end = this.beginOneFencedSet();
+    try {
+      return fn();
+    } finally {
+      end();
+    }
+  }
+
   fencedSet(): readonly FencedPath[] {
+    if (this.#oneDepth === 0) return this.#fencedSetNow();
+    this.#oneSet ??= this.#fencedSetNow();
+    return this.#oneSet;
+  }
+
+  #fencedSetNow(): readonly FencedPath[] {
+    // The items share most folders on their way (the home, the MOSS home): each is looked at on the disk once in this build,
+    // and the memo is dropped with it (the next build looks again).
+    const io = memoIo();
     const out: FencedPath[] = [];
     const add = (kind: FencedKind, path: string) =>
-      out.push({ kind, ...this.#held(path), deny: READ_DENIED_KINDS.includes(kind) ? "read-write" : kind === "bot-memory" ? "caller" : "write" });
+      out.push({ kind, ...this.#held(path, io), deny: READ_DENIED_KINDS.includes(kind) ? "read-write" : kind === "bot-memory" ? "caller" : "write" });
     for (const [kind, paths] of Object.entries(fenceLayout(this.#mossHome, this.os)) as [LaidOutKind, string[]][]) {
       for (const p of this.#layout[kind] ?? paths) add(kind, p);
     }
@@ -205,7 +243,7 @@ export class MossFence implements Fence {
     const aheadDeny: Record<string, "write" | "read-write"> = { "hook-shell": "write", "session-transcripts": "write", "self-update": "write" };
     for (const kind of this.#enforceAhead ? ENFORCED_AHEAD : []) {
       for (const path of (this.#layout as Record<string, string[] | undefined>)[kind] ?? pending[kind] ?? []) {
-        out.push({ kind: kind as FencedKind, ...this.#held(path), deny: aheadDeny[kind]! });
+        out.push({ kind: kind as FencedKind, ...this.#held(path, io), deny: aheadDeny[kind]! });
       }
     }
     // The kinds that need more than the MOSS home: the login places (under the user's home), the browser's
@@ -216,7 +254,7 @@ export class MossFence implements Fence {
     // own fence held them (their homes are write-denied whole through the run-later list). Listed before that list, so a refusal inside
     // one names its own kind, not the home's.
     if (this.#layout["browser-profiles"] === undefined) {
-      for (const { kind, path } of otherInstallReadDenied(this.os, this.#home)) out.push({ kind, ...this.#held(path), deny: "read-write" });
+      for (const { kind, path } of otherInstallReadDenied(this.os, this.#home)) out.push({ kind, ...this.#held(path, io), deny: "read-write" });
     }
     for (const p of this.#layout["login-start"] ?? loginStartPaths(this.#home, this.#mossHome, this.os)) add("login-start", p);
     // Python's user site folders (one `site-packages` per `python*` folder read on this disk).
@@ -250,7 +288,7 @@ export class MossFence implements Fence {
     catch { /* the disk is unreadable: the pattern still rules */ }
     const p = this.os === "windows" && !this.#mossHome.startsWith("/") ? win32 : posix;
     for (const [folder, bot] of known) {
-      out.push({ kind: "bot-memory", path: this.#canonical(p.join(this.#mossHome, "bots", folder, "memory")), deny: "caller", ...(this.#bots.includes(bot) ? { bot } : {}) });
+      out.push({ kind: "bot-memory", path: this.#canonical(p.join(this.#mossHome, "bots", folder, "memory"), io), deny: "caller", ...(this.#bots.includes(bot) ? { bot } : {}) });
     }
     return out;
   }
@@ -589,6 +627,8 @@ export class MossFence implements Fence {
       os: base.os,
       get context() { return base.#withWorkshop(context)!; },
       fencedSet: () => base.fencedSet(),
+      beginOneFencedSet: () => base.beginOneFencedSet(),
+      oneFencedSet: <T>(fn: () => T): T => base.oneFencedSet(fn),
       touches: (paths: readonly string[]) => base.touches(paths),
       checkAgentRoot: (root: string) => base.checkAgentRoot(root),
       check: (op: FenceOp) => base.check(op, context),

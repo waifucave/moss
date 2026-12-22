@@ -1,28 +1,42 @@
-// The frame's line icons: Lucide's (ISC, `LICENSES/lucide-react.txt`), drawn in the text colour around them. 18 px at
-// a 1.75 stroke in the bars, 16 px at Lucide's 2 elsewhere: both a 1.3 px line, as the reference app's icons are.
-// Decorative: each is hidden from assistive tech, and the control or text beside it carries the meaning.
-import { AppWindow, Bot, PanelLeft, ChevronDown, Ellipsis, FileDiff, Folder, Globe, Maximize2, PanelRight, PencilLine, Puzzle, SquareTerminal, X, type LucideIcon } from "lucide-react";
+import { iconComponent, MossIcon } from "@waifucave/moss-plugin-sdk/ui";
 
-function icon(Glyph: LucideIcon, size: number, className = "cl-panel-icon") {
-  const Icon = () => <Glyph className={className} size={size} strokeWidth={size >= 18 ? 1.75 : 2} aria-hidden="true" focusable="false" />;
-  Icon.displayName = `Icon(${Glyph.displayName ?? "lucide"})`;
-  return Icon;
-}
-
-export const IconChevronDown = () => <ChevronDown className="cl-window-icon" size={14} strokeWidth={2} aria-hidden="true" focusable="false" />;
+export const IconChevronDown = iconComponent("chevron-down", 14, "cl-window-icon");
 
 // The bar's toggles and the panel headers.
-export const IconSession = icon(PanelRight, 18);
-export const IconTerminal = icon(SquareTerminal, 18);
-export const IconDiff = icon(FileDiff, 18);
-export const IconGlobe = icon(Globe, 18);
-export const IconFolder = icon(Folder, 18);
-export const IconAgent = icon(Bot, 18);
-export const IconMore = icon(Ellipsis, 18);
-export const IconClose = icon(X, 18);
-export const IconExpand = icon(Maximize2, 16);
-export const IconPlugin = icon(Puzzle, 18);
+export const IconSession = iconComponent("panel", 18, "cl-panel-icon");
+export const IconTerminal = iconComponent("terminal", 18, "cl-panel-icon");
+export const IconDiff = iconComponent("file-diff", 18, "cl-panel-icon");
+export const IconGlobe = iconComponent("browser", 18, "cl-panel-icon");
+export const IconFolder = iconComponent("folder", 18, "cl-panel-icon");
+export const IconAgent = iconComponent("agent", 18, "cl-panel-icon");
+export const IconMore = iconComponent("more", 18, "cl-panel-icon");
+export const IconClose = iconComponent("close", 18, "cl-panel-icon");
+export const IconExpand = iconComponent("expand", 16, "cl-panel-icon");
+export const IconCollapse = iconComponent("collapse", 16, "cl-panel-icon");
+export const IconPlugin = iconComponent("plugin", 18, "cl-panel-icon");
 /** The glyph of a panel a plugin adds when it names no icon the shell can draw. */
-export const IconOwnPanel = icon(AppWindow, 18);
-export const IconSidebar = icon(PanelLeft, 18);
-export const IconEdit = icon(PencilLine, 18);
+export const IconOwnPanel = iconComponent("window", 18, "cl-panel-icon");
+/** The small mark on a bar button that opens a menu (a plugin that adds several panels). */
+export const IconMenuMark = iconComponent("chevron-down", 8, "cl-panel-toggle__mark");
+/** The "Other panels" button: more panels than the bar had room for (not the ⋯ of More). */
+export const IconOtherPanels = iconComponent("grid", 18, "cl-panel-icon");
+export const IconSidebar = iconComponent("sidebar", 18, "cl-panel-icon");
+export const IconEdit = iconComponent("edit", 18, "cl-panel-icon");
+/** The bar's one panel button: the whole side panel, shown or hidden. */
+export const IconPanel = iconComponent("show-panel", 18, "cl-panel-icon");
+/** The tab row's new-tab mark. */
+export const IconPlus = iconComponent("plus", 14, "cl-tab__icon");
+
+/** The fixed first tab's mark: the canvas (the same three blocks the canvas's own switch draws). */
+export const IconStart = iconComponent("canvas", 16, "cl-tab__icon");
+/** A tab's close mark. */
+export const IconTabClose = iconComponent("close", 12, "cl-tab__icon");
+
+export const IconScreen = iconComponent("monitor", 18, "cl-panel-icon");
+export const IconClock = iconComponent("clock", 18, "cl-panel-icon");
+export const IconMemory = iconComponent("notebook", 18, "cl-panel-icon");
+export function documentIcon(name: string) {
+  const icon = /\.(xlsx?|ods|csv)$/i.test(name) ? "sheet" : /\.(pptx?|odp)$/i.test(name) ? "slides"
+    : /\.(jpe?g|png|gif|webp|svg)$/i.test(name) ? "file-image" : "file-text";
+  return <MossIcon name={icon} size={16} />;
+}

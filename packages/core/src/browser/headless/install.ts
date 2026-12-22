@@ -17,7 +17,7 @@ import { createHash } from "node:crypto";
 import { chmodSync, constants as fsConstants, cpSync, existsSync, lstatSync, mkdirSync, readdirSync, readlinkSync, renameSync, rmSync } from "node:fs";
 import { randomBytes } from "node:crypto";
 import { join } from "node:path";
-import ruled from "../../../../../plugins/moss/plugins/browser/headless-shell.pins.json" with { type: "json" };
+import ruled from "./headless-shell.pins.json" with { type: "json" };
 import integrity from "./integrity.json" with { type: "json" };
 import { entryData, extractAll, listEntries } from "./unzip";
 
@@ -39,7 +39,7 @@ export interface HeadlessPin {
   platforms: Partial<Record<string, PlatformPin>>;
 }
 
-/** The production pin, in the controller's shape (`plugins/moss/plugins/browser/headless-shell.pins.json`): lane M's
+/** The production pin, in the controller's shape (`headless-shell.pins.json`, beside this file): lane M's
  *  CI check keeps its milestone on the Chromium of the app's Electron. */
 export interface HeadlessShellPins {
   electron: string;
@@ -160,6 +160,8 @@ export interface InstallOptions {
   /** Chrome for Testing's platform name (default: this machine's). */
   platform?: string;
   fetch?: (url: string) => Promise<Response>;
+  /** Waits between the download's tries (default: a real wait); a test passes its own. */
+  sleep?: (ms: number) => Promise<void>;
   log?: (line: string) => void;
 }
 
@@ -258,7 +260,7 @@ export async function installHeadlessShell(opts: InstallOptions): Promise<Instal
   mkdirSync(root, { recursive: true, mode: 0o700 });
   const url = archiveUrl(pin, plat);
   log(`downloading ${url}`);
-  const zip = await download(url, p, opts.fetch ?? ((u) => fetch(u)));
+  const zip = await download(url, p, opts.fetch ?? ((u) => fetch(u)), opts.sleep ?? ((ms) => Bun.sleep(ms)), log);
   // The archive matched its pin; its tree must too (an unpack bug never hands over a different browser).
   const staging = join(root, `.staging-${plat}-${process.pid}-${Date.now()}`);
   try {
@@ -277,14 +279,44 @@ export async function installHeadlessShell(opts: InstallOptions): Promise<Instal
   return { version: pin.version, platform: plat, dir, bin, reused: false };
 }
 
+const DOWNLOAD_RETRY_STATUSES: ReadonlySet<number> = new Set([429, 503]);
+/** Tries in all (the first and up to three more), and the most time all the waits between them may take. */
+const DOWNLOAD_TRIES = 4;
+const DOWNLOAD_MAX_WAIT_MS = 60_000;
+const DOWNLOAD_MAX_ONE_WAIT_MS = 30_000;
+
+/** How long to wait before the next try: the server's `Retry-After` (seconds or a date) when it sends one, else 2 s, 4 s, 8 s;
+ *  never more than 30 s. Pure. */
+export function retryDelayMs(header: string | null, attempt: number, now: number = Date.now()): number {
+  let ms = 2000 * 2 ** (attempt - 1);
+  if (header !== null && header.trim() !== "") {
+    const secs = Number(header);
+    const at = Date.parse(header);
+    if (Number.isFinite(secs) && secs >= 0) ms = secs * 1000;
+    else if (Number.isFinite(at)) ms = Math.max(0, at - now);
+  }
+  return Math.min(ms, DOWNLOAD_MAX_ONE_WAIT_MS);
+}
+
 /** The archive, in memory, once its size, SHA-256 and (when the server gives one) MD5 match. Nothing is written to disk
  *  before that. */
-async function download(url: string, p: PlatformPin, fetchFn: (url: string) => Promise<Response>): Promise<Uint8Array> {
+async function download(url: string, p: PlatformPin, fetchFn: (url: string) => Promise<Response>, sleep: (ms: number) => Promise<void>, log: (line: string) => void): Promise<Uint8Array> {
   let res: Response;
-  try {
-    res = await fetchFn(url);
-  } catch (e) {
-    throw new InstallError("download", `downloading ${url} failed: ${e instanceof Error ? e.message : String(e)}`);
+  let waited = 0;
+  for (let attempt = 1; ; attempt++) {
+    try {
+      res = await fetchFn(url);
+    } catch (e) {
+      throw new InstallError("download", `downloading ${url} failed: ${e instanceof Error ? e.message : String(e)}`);
+    }
+    // Only "too many requests" and "unavailable" are tried again, a few times, within a bounded total wait; every other answer ends here.
+    if (!DOWNLOAD_RETRY_STATUSES.has(res.status) || attempt >= DOWNLOAD_TRIES) break;
+    const wait = retryDelayMs(res.headers.get("retry-after"), attempt);
+    if (waited + wait > DOWNLOAD_MAX_WAIT_MS) break;
+    await res.body?.cancel().catch(() => undefined);
+    log(`the download answered HTTP ${res.status}: trying again in ${Math.round(wait / 1000)} s`);
+    waited += wait;
+    await sleep(wait);
   }
   if (!res.ok || res.body === null) throw new InstallError("download", `downloading ${url} failed: HTTP ${res.status}`);
   const announced = res.headers.get("content-length");

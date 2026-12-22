@@ -2,7 +2,9 @@
 // named as the app names its partitions, its traffic all through the network filter, and nothing of its own that
 // reaches out (no updates, no sync, no crash upload, no field trials, no discovery on the local network). Pure, so the
 // flags are tested without a browser.
+import { existsSync } from "node:fs";
 import { join, win32 } from "node:path";
+import { USERNS_SYSCTL, userNamespacesRestricted } from "../../fence/linux-userns-hint";
 import { AGENT_VIEWPORT, type TabOwner } from "../contract";
 import { partitionFor } from "../policy";
 
@@ -50,13 +52,48 @@ export interface HeadlessArgsOptions {
   profile: string;
   /** Chromium's proxy rules for the profile's owner (`NetworkFilter.proxyFor`), passed as they are. */
   proxy: string;
+  /** Start without Chromium's own sandbox (`--no-sandbox`); only where `chromiumSandboxDropped` says so. Default: with it. */
+  noSandbox?: boolean;
 }
 
-/** The headless shell's switches, less the DevTools pipe's own (`launch.ts` adds those). Never `--no-sandbox`: on
- *  Linux the sandbox needs the AppArmor profile (S7 §5), and a start without it fails with Chromium's own message. */
+/** The profile the packages install for the app (`packaging/linux/apparmor-profile`, placed by the deb and rpm as
+ *  `/etc/apparmor.d/<executable>`): MOSS's, or MOSS Code's. */
+export const MOSS_APP_PROFILES: readonly string[] = ["/etc/apparmor.d/moss-app", "/etc/apparmor.d/moss-code"];
+
+/** Whether a MOSS package's AppArmor profile is installed (one of the files exists). It is what lets the app's executables,
+ *  and the headless shell the package's profile names, make the user namespace Chromium's sandbox needs where Ubuntu
+ *  restricts them; an AppImage has no install step and so none. */
+export function mossProfileInstalled(files: readonly string[] = MOSS_APP_PROFILES): boolean {
+  return files.some((f) => existsSync(f));
+}
+
+export interface SandboxFacts {
+  readonly platform: string;
+  /** The kernel restricts unprivileged user namespaces through AppArmor (`kernel.apparmor_restrict_unprivileged_userns` reads 1). */
+  readonly restricted: boolean;
+  /** A MOSS package's AppArmor profile is installed. */
+  readonly profile: boolean;
+}
+
+/** Whether the headless shell starts without Chromium's own sandbox. Only on Linux, where the kernel restricts unprivileged
+ *  user namespaces and MOSS's profile isn't installed to allow them for the shell (an AppImage can't install it): there
+ *  Chromium's sandbox can't start and the shell would not run at all. Everywhere else it keeps its sandbox. */
+export function chromiumSandboxDropped(f: SandboxFacts): boolean {
+  return f.platform === "linux" && f.restricted && !f.profile;
+}
+
+/** `chromiumSandboxDropped` for this machine, read now. */
+export function headlessSandboxDropped(platform: string = process.platform, sysctl: string = USERNS_SYSCTL, files: readonly string[] = MOSS_APP_PROFILES): boolean {
+  return platform === "linux" && chromiumSandboxDropped({ platform, restricted: userNamespacesRestricted(sysctl), profile: mossProfileInstalled(files) });
+}
+
+/** The headless shell's switches, less the DevTools pipe's own (`launch.ts` adds those). With Chromium's own sandbox, as
+ *  always, except `noSandbox` (`chromiumSandboxDropped`: Linux with the user-namespace restriction on and no MOSS profile for
+ *  the shell, where the shell cannot start otherwise). */
 export function headlessArgs(opts: HeadlessArgsOptions): string[] {
   if (opts.proxy.trim() === "" || /[\s"]/.test(opts.proxy)) throw new Error("the browser's proxy rules are missing or malformed");
   return [
+    ...(opts.noSandbox === true ? ["--no-sandbox"] : []),
     `--user-data-dir=${opts.profile}`,
     // Every connection through the filter, loopback included (`<-loopback>`: Chromium otherwise sends loopback direct),
     // so the owner's address policy (R13) holds for every request. A fixed proxy means no system proxy settings, PAC

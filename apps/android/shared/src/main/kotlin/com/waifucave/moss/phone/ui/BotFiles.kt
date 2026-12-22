@@ -1,0 +1,49 @@
+package com.waifucave.moss.phone.ui
+
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.unit.dp
+import com.waifucave.moss.phone.vm.ConversationModel
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.launch
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+internal fun BotFiles(model: ConversationModel, open: () -> Unit) {
+    val c = MossTheme.colors
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var revision by remember { mutableIntStateOf(0) }
+    var loading by remember { mutableStateOf(true) }
+    var failed by remember { mutableStateOf(false) }
+    LaunchedEffect(model, revision) {
+        loading = true
+        failed = false
+        try { model.loadFiles() } catch (e: CancellationException) { throw e } catch (_: Exception) { failed = true }
+        loading = false
+    }
+    val rows = model.fileMessages
+    Scaffold(containerColor = c.background, topBar = {
+        TopAppBar(title = { NameText("Files", MossType.title, c.text) }, navigationIcon = { PanelButton(open) },
+            actions = { IconButton(onClick = { revision++ }) { Icon(MossIcon.Refresh.vector, "Refresh") } })
+    }) { pad ->
+        LazyColumn(Modifier.fillMaxSize().padding(pad), contentPadding = PaddingValues(start = 20.dp, top = 20.dp, end = 20.dp, bottom = 20.dp + LocalTabSpace.current),
+            verticalArrangement = Arrangement.spacedBy(16.dp)) {
+            item { NameText(model.title, MossType.title, c.text) }
+            if (loading) item { LinearProgressIndicator(Modifier.fillMaxWidth()) }
+            if (failed) item { TextButton(onClick = { revision++ }) { Text("Couldn’t load files. Try again") } }
+            if (!loading && !failed && rows.isEmpty()) item { Text("No files in this conversation yet.", color = c.secondary) }
+            items(rows, key = { it.id }) { message ->
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text(TimeText.divider(message.at, nowMs()), style = MossType.footnote, color = c.secondary)
+                    ReplyFilesRow(message) { file -> scope.launch { openAttachment(context, model, message, file) } }
+                }
+            }
+        }
+    }
+}

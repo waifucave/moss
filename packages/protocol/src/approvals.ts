@@ -157,6 +157,10 @@ export const CardMeta = z.object({
    *  plain `approvals` hears and places these alone; `approvals.all` hears every card. */
   ownedBy: z.array(AnyPluginId).max(2).optional(),
   origin: TurnOrigin,
+  /** What a `change` card is about (`device-add`, `plugin-remove`…): the subject only, never the card's words. A plugin that draws the
+   *  cards its own page raised (Settings places the ones it started) reads it to know which are its to place. Absent on any other
+   *  card, and on a card an older engine sent: then nothing is read from it. */
+  subject: ChangeSubject.optional(),
   issuedAt: Timestamp,
   /** Set when the turn's origin isn't the user's: denied then, 10 minutes after it was issued (§5.5). */
   expiresAt: Timestamp.nullable(),

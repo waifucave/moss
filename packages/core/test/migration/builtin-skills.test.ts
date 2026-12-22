@@ -168,6 +168,28 @@ describe("seedBuiltinSkills", () => {
   });
 });
 
+describe("retiring a skill that is not offered", () => {
+  const retire = (home: string) => seedBuiltinSkills(home, { skills: skill(V1), retire: ["computer-use"], log: () => {} }).skills["computer-use"];
+
+  test("an untouched managed copy is removed with its record; a home that never had it is left alone", () => {
+    const home = newHome();
+    expect(retire(home)).toBe("not-ours");
+    expect(existsSync(seededSkillPath(home, "computer-use"))).toBe(false);
+    run(home, V1);
+    expect(retire(home)).toBe("retired");
+    expect(existsSync(seededSkillPath(home, "computer-use"))).toBe(false);
+    expect(record(home)).toEqual({});
+  });
+
+  test("an edited copy stays", () => {
+    const home = newHome();
+    run(home, V1);
+    writeFileSync(seededSkillPath(home, "computer-use"), V1 + "mine\n");
+    expect(retire(home)).toBe("edited");
+    expect(readFileSync(seededSkillPath(home, "computer-use"), "utf8")).toBe(V1 + "mine\n");
+  });
+});
+
 describe("the shipped list", () => {
   test("every seeded skill's text is its packages/core/skills/<name>/SKILL.md, byte for byte (the builtin listing and the copy agree)", () => {
     expect(BUILTIN_SEEDED_SKILLS.map((s) => s.name)).toContain("computer-use");
@@ -188,13 +210,34 @@ describe("the daemon's boot", () => {
   });
 
   async function boot(home: string): Promise<void> {
-    daemon = await startDaemon({ home, secrets: new FileSecretStore(join(home, "test-secrets")), agentProvider: null });
+    // A helper that is present (a fake one): the `computer-use` skill is kept only where its tool's helper is.
+    daemon = await startDaemon({ home, secrets: new FileSecretStore(join(home, "test-secrets")), agentProvider: null,
+      computerUse: { launcher: { installed: () => true, launch: async () => {} } } });
+  }
+  async function bootNoHelper(home: string): Promise<void> {
+    daemon = await startDaemon({ home, secrets: new FileSecretStore(join(home, "test-secrets")), agentProvider: null,
+      computerUse: { launcher: { installed: () => false, launch: async () => {} } } });
   }
   async function reboot(home: string): Promise<void> {
     await daemon?.stop();
     daemon = undefined;
     await boot(home);
   }
+
+  test("no helper: the skill is not seeded on a new home, and an untouched managed copy is removed (and seeded again once a helper is present)", async () => {
+    const home = newHome();
+    await bootNoHelper(home);
+    const target = seededSkillPath(home, "computer-use");
+    expect(existsSync(target)).toBe(false);
+    await reboot(home); // helper present: seeded
+    expect(existsSync(target)).toBe(true);
+    await daemon?.stop();
+    daemon = undefined;
+    await bootNoHelper(home); // gone again, record forgotten
+    expect(existsSync(target)).toBe(false);
+    expect(existsSync(dirname(target))).toBe(false);
+    expect(record(home)["computer-use"]).toBeUndefined();
+  });
 
   test("seeds the shipped skills into sdk/skills on every boot, and honours a deletion and an edit across boots", async () => {
     const home = newHome();

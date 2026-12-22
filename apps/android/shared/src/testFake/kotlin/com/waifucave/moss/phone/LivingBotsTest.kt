@@ -20,6 +20,30 @@ import kotlin.math.abs
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35])
 class LivingBotsTest {
+    @Test fun darkSleepingFacesKeepTheirEyesVisible() {
+        for ((color, expected) in listOf("lime" to "rgb(146,180,61)", "#000000" to "rgb(120,120,122)")) {
+            val bot = LivingBots.makeBot("Onyx", color = color)
+            val life = LivingBots.wake(bot, "asleep")
+            repeat(90) { LivingBots.step(bot, life, 1.0 / 30) }
+            val pose = LivingBots.poseOf(bot, life, 44.0, dark = true)
+            assertEquals(expected, pose.fill)
+            assertEquals(2, pose.eyes.size)
+        }
+    }
+
+    @Test fun capsuleAndUnknownEyes() {
+        val bot = LivingBots.makeBot("MOSS", eyes = "capsule")
+        val life = LivingBots.wake(bot).apply { yaw = 0.0; pitch = -0.15 }
+        val eyes = LivingBots.poseOf(bot, life).eyes
+        assertEquals(2, eyes.size)
+        val left = eyes.first()
+        near("straight side", left.first(), left[left.size - 2])
+        near("smaller eye", 0.9 * (left[0] - left[46]), eyes.last()[0] - eyes.last()[46])
+        val future = LivingBots.makeBot("MOSS", eyes = "future")
+        assertEquals(LivingBots.makeBot("MOSS").eye.kind, future.eye.kind)
+        assertEquals(2, LivingBots.poseOf(future, LivingBots.wake(future)).eyes.size)
+    }
+
     private fun near(what: String, want: Double, got: Double, tol: Double = 1e-3) {
         if (abs(want - got) > tol) throw AssertionError("$what: the kit says $want, the port $got")
     }
@@ -65,6 +89,40 @@ class LivingBotsTest {
         near("$what sx", want.getDouble("sx"), got.sx, 1e-5); near("$what sy", want.getDouble("sy"), got.sy, 1e-5)
         assertEquals("$what eyes", want.getInt("eyes"), got.eyes.size)
         nums(want.getJSONArray("eye0")).forEachIndexed { k, v -> near("$what eye0[$k]", v, got.eyes[0][k]) }
+    }
+
+    @Test fun aTapMakesTheAwakeFaceJumpAndTheSleepingFacePeek() {
+        val bot = LivingBots.makeBot("Juniper", seed = 3141592653L)
+        val awake = LivingBots.wake(bot, "listening")
+        LivingBots.poke(awake)
+        org.junit.Assert.assertTrue(awake.joy > 0 && awake.crouch > 0)
+        val asleep = LivingBots.wake(bot, "asleep")
+        LivingBots.poke(asleep)
+        org.junit.Assert.assertTrue(asleep.peek > 0 && asleep.crouch == 0.0)
+    }
+
+    @Test fun storedSeedDrawsTheSameFaceBeforeAndAfterRename() {
+        val original = LivingBots.makeBot("Juniper")
+        val renamed = LivingBots.makeBot("Totally Different Name", seed = original.hash)
+        assertEquals(original.shape, renamed.shape)
+        assertEquals(original.colorName, renamed.colorName)
+        assertEquals(original.color, renamed.color)
+        assertEquals(original.eye.kind, renamed.eye.kind)
+        assertEquals(original.temper, renamed.temper)
+        assertEquals(original.outline.size, renamed.outline.size)
+        for (i in original.outline.indices) {
+            near("outline[$i][0]", original.outline[i][0], renamed.outline[i][0], 1e-9)
+            near("outline[$i][1]", original.outline[i][1], renamed.outline[i][1], 1e-9)
+        }
+        val p1 = LivingBots.poseOf(original, LivingBots.wake(original, "idle"), 48.0, dark = false)
+        val p2 = LivingBots.poseOf(renamed, LivingBots.wake(renamed, "idle"), 48.0, dark = false)
+        assertEquals(p1.fill, p2.fill)
+        near("x", p1.x, p2.x, 1e-9)
+        near("y", p1.y, p2.y, 1e-9)
+        assertEquals(
+            com.waifucave.moss.phone.ui.CardPalette.botAccent("Juniper", com.waifucave.moss.phone.model.BotFaceSpec(seed = original.hash)),
+            com.waifucave.moss.phone.ui.CardPalette.botAccent("Totally Different Name", com.waifucave.moss.phone.model.BotFaceSpec(seed = original.hash)),
+        )
     }
 }
 

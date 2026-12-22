@@ -1,0 +1,108 @@
+import { MossIcon } from "@waifucave/moss-plugin-sdk/ui";
+import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties } from "react";
+import { FaceCanvas, makeBot } from "@waifucave/moss-plugin-sdk/ui/faces";
+import type { MenuPreferences, MossView } from "../shared/view";
+import { Conversation } from "./conversation/Conversation";
+import { bridge } from "./bridge";
+import { Row, Toggle } from "../../../../plugins/moss/plugins/settings/client/rows";
+
+const keys = (shortcut: string) => shortcut.startsWith("Control") ? ["Ctrl", "Alt", "Shift", shortcut.slice(-1)] : ["⌘", "⌥", "⇧", shortcut.slice(-1)];
+
+export function MenuSettings({ initial: prefs, onChange }: { initial: MenuPreferences; onChange: (prefs: MenuPreferences) => void }) {
+  const change = (enabled: boolean, shortcut: string) => {
+    void bridge().menuPreferences?.({ enabled, shortcut }).then(next => { if (next) onChange(next); });
+  };
+  return <>
+    <Row label="Show bot in menu bar"><Toggle label="Show bot in menu bar" on={prefs.enabled} onChange={on => change(on, prefs.shortcut)} /></Row>
+    <Row label="Shortcut" {...(prefs.unavailable ? { detail: "Shortcut unavailable. Choose another letter." } : {})}>
+      <select className="cl-settings__input cl-settings__input--short" aria-label="Shortcut" disabled={!prefs.enabled} value={prefs.shortcut} onChange={e => change(prefs.enabled, e.target.value)}>
+        {Array.from("ABCDEFGHIJKLMNOPQRSTUVWXYZ", letter => <option key={letter} value={prefs.shortcut.slice(0, -1) + letter}>{keys(letter).join(" ")}</option>)}
+      </select>
+    </Row>
+  </>;
+}
+
+export function MenuPanel({ preview }: { preview?: string }) {
+  const [view, setView] = useState<MossView>();
+  const [prefs, setPrefs] = useState<MenuPreferences>();
+  const [selected, select] = useState<string>();
+  const [greeting, greet] = useState(true);
+  const [list, showList] = useState(false);
+  const box = useRef<HTMLDivElement>(null);
+  const reduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+  const api = bridge();
+  useEffect(() => {
+    let updated = false;
+    const off = api.onView(v => { updated = true; setView(v); });
+    void api.view().then(v => { if (!updated) setView(v); });
+    if (preview) setPrefs({ selected: preview, enabled: true, shortcut: "Command+Option+Shift+M", tip: true });
+    else void api.menuPreferences?.().then(setPrefs);
+    return off;
+  }, [api, preview]);
+  const bot = view?.bots.find(b => b.id === (selected ?? prefs?.selected)) ?? view?.bots.find(b => b.default) ?? view?.bots[0];
+  const ready = !!view && !!prefs;
+  useLayoutEffect(() => {
+    if (!ready || !box.current) return;
+    const panel = box.current;
+    let opened = false;
+    let greetingTimer: ReturnType<typeof setTimeout> | undefined;
+    // Keep the initial 340 pt layout until a waiting card has measured and painted.
+    // Once open, later cards and ordinary height changes never block the composer.
+    const publish = () => {
+      if (!opened) {
+        opened = true;
+        panel.dataset.menuLaidOut = "true";
+        mutations.disconnect();
+        clearTimeout(fallback);
+        greetingTimer = setTimeout(() => greet(false), 480);
+      }
+      api.menuAction?.({ height: panel.clientHeight, reduced });
+    };
+    const layout = () => {
+      if (opened || !panel.querySelector(".card:not([data-card-painted])")) publish();
+    };
+    const mutations = new MutationObserver(layout);
+    mutations.observe(panel, { subtree: true, childList: true, attributes: true, attributeFilter: ["data-card-painted"] });
+    const observer = new window.ResizeObserver(layout);
+    observer.observe(panel);
+    // Keep the panel usable even if a sealed document fails to load.
+    const fallback = setTimeout(publish, 3000);
+    return () => {
+      mutations.disconnect();
+      observer.disconnect();
+      clearTimeout(fallback);
+      clearTimeout(greetingTimer);
+    };
+  }, [ready, reduced, api]);
+  useEffect(() => {
+    if (ready && bot) api.menuAction?.({ select: bot.id });
+  }, [ready, bot?.id, api]);
+  if (!view || !prefs) return null;
+  const cards = view.cards.filter(c => !c.own && (!c.bot || c.bot === bot?.id));
+  const mood = cards.length ? "asking" : view.botsRun?.state === "paused" ? "asleep" : bot?.mood ?? "idle";
+  const tint = makeBot(bot?.name ?? "MOSS", bot?.face as Parameters<typeof makeBot>[1]).color;
+  return <div className="menu-bar-panel" ref={box} style={{ "--tint": tint } as CSSProperties}>
+    <button className="menu-full icon-button" aria-label="Open conversation in MOSS" onClick={() => api.menuAction?.({ open: "conversation" })}>
+      <MossIcon name="sidebar" size={17} />
+    </button>
+    {bot ? <>
+      <div className="menu-face" role="img" aria-label={bot.name + ", " + mood}>
+        <FaceCanvas name={bot.name} face={bot.face} mood={!reduced && greeting ? "listening" : mood} size={44} />
+      </div>
+      <button className="menu-name" aria-label={"Switch bot, " + bot.name} aria-expanded={list} onClick={() => showList(!list)}><span>{bot.name}</span></button>
+      {list && <div className="menu-bots">{view.bots.map(b => {
+        const status = view.cards.some(c => c.bot === b.id) ? "needs you" : b.unread ? "unread" : undefined;
+        return <button key={b.id} aria-pressed={b.id === bot.id} aria-label={status ? b.name + ", " + status : b.name}
+          onClick={() => { select(b.id); showList(false); }}><span>{b.name}</span>{status && <MossIcon name="dot" size={20} />}</button>;
+      })}</div>}
+      <div className="menu-field">
+        {prefs.tip && !prefs.unavailable && <div className="menu-tip">
+          <button aria-label="Dismiss shortcut tip" onClick={() => { setPrefs({ ...prefs, tip: false }); api.menuAction?.({ dismiss: true }); }}><MossIcon name="close" size={12} /></button>
+          <div><strong>Toggle with {keys(prefs.shortcut).map(k => <kbd key={k}>{k}</kbd>)}</strong>
+          <div>Change the shortcut in <button onClick={() => api.menuAction?.({ open: "settings" })}>Settings</button></div></div>
+        </div>}
+        <Conversation key={bot.id} compact bot={bot} cards={cards} talk={view.talk} panelOpen={false} onPanel={() => {}} />
+      </div>
+    </> : <p>{view.botsLoading ? "Loading bots" : "Add a bot in MOSS"}</p>}
+  </div>;
+}

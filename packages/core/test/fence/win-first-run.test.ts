@@ -5,7 +5,7 @@ import { mkdtempSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSyn
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
-  ELEVATION_DECLINED, FIRST_RUN_SAY, FirstRunService, copyIfDifferent, elevatedStartArgs, firstRunKind, firstRunPlan, runFirstRun,
+  ELEVATION_DECLINED, FIRST_RUN_SAY, FirstRunService, copyIfDifferent, elevatedStartArgs, firstRunKind, firstRunKindLater, firstRunPlan, runFirstRun,
   type FirstRunFactsDeps, type FirstRunServiceDeps,
 } from "../../src/fence/win-first-run";
 import { formatInstallMarker, installMarkerPath, setupBashRefusal } from "../../src/fence/win-sandbox";
@@ -31,6 +31,16 @@ function machine(o: { installLauncher?: boolean; copy?: boolean; markerText?: st
 }
 
 describe("where the person stands", () => {
+  test("status reads both launcher pins and the marker off the loop, with the same verdict as setup", async () => {
+    for (const facts of [machine({}), machine({ installLauncher: false }), machine({ copy: true, markerText: marker(true) }),
+      machine({ copy: true, markerText: marker(false) }), machine({ copy: true, copyLauncherOk: false, markerText: marker(true) })]) {
+      const sync = (): never => { throw new Error("synchronous status read"); };
+      const actual = await firstRunKindLater({ ...facts, problemOf: sync, readText: sync, exists: sync, later: {
+        problemOf: async p => facts.problemOf(p), exists: async p => facts.exists(p), readText: async p => facts.readText(p),
+      } });
+      expect(actual).toEqual(firstRunKind(facts));
+    }
+  });
   test("nothing set up: missing", () => expect(firstRunKind(machine({}))).toEqual({ kind: "missing" }));
   test("set up, with the pinned launcher and the ports: ready, nothing to ask", () => expect(firstRunKind(machine({ copy: true, markerText: marker(true) }))).toEqual({ kind: "ready" }));
   test("an app update that changes only the engine asks nothing (the copy's launcher is still the pinned one)", () => {
@@ -240,6 +250,11 @@ describe("the elevated step", () => {
     expect(await runFirstRun(["--owner", SID, "--force"], b.deps)).toBe(0);
     expect(readdirSync(f.dest).sort()).toEqual(["moss-core.exe", "srt-win.exe", "winfsp-2.2.26323.msi"]);
     expect(b.ran[0]!.force).toBe(true);
+  });
+  test("an older winfsp msi beside the engine is not copied", async () => {
+    const f = fixture("b2", { "winfsp-2.2.26323.msi": "msi", "winfsp-2.1.1.msi": "old" }); const b = base(f);
+    expect(await runFirstRun(["--owner", SID, "--force"], b.deps)).toBe(0);
+    expect(readdirSync(f.dest).sort()).toEqual(["moss-core.exe", "srt-win.exe", "winfsp-2.2.26323.msi"]);
   });
   test("not elevated: exit 2, nothing written", async () => {
     const f = fixture("c"); const b = base(f, { elevated: async () => false });

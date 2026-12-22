@@ -8,6 +8,7 @@
 // an approval's risk and, in Needs you, its command follow below them.
 
 import { useEffect, useState, type ReactElement } from "react";
+import { FaceCanvas } from "@waifucave/moss-plugin-sdk/ui";
 import {
   answerLabels,
   questionAnswered,
@@ -62,6 +63,11 @@ export function SealedCardContent({ card, lines = 4, withCommand = false, hover,
     <div ref={ref} className="clv-card-frame">
       <kit.Card id={card.id} tokens={tokens} className="clv-card-parts" onReady={gated ? onReady : undefined}>
         <div className="clv-card-header">
+          {card.source !== undefined ? (
+            <span className="clv-bot-face">
+              <FaceCanvas name={card.source.name} {...(card.source.face !== undefined ? { face: card.source.face as never } : {})} mood="asking" size={14} surface="page" dark />
+            </span>
+          ) : null}
           <Glyph name={kindGlyph(card.kind)} />
           <span className="clv-card-header-line">{tool ? <kit.Field name="title" lines={1} /> : <kit.Field name="source" lines={1} />}</span>
           {card.computer ? <span className="clv-card-header-trailing">{card.computer}</span> : null}
@@ -74,6 +80,7 @@ export function SealedCardContent({ card, lines = 4, withCommand = false, hover,
             <kit.Field name="preview" className="clv-preview" />
             {all ? (
               <>
+                <kit.Field name="source" lines={8} className="clv-more-field" />
                 <kit.Field name="paths" lines={3} className="clv-more-field" />
                 <kit.Field name="command" lines={8} className="clv-more-field" />
                 <kit.Field name="detail" lines={10} className="clv-more-field" />
@@ -138,6 +145,11 @@ export function QuestionCardContent(props: QuestionCardContentProps): ReactEleme
   return (
     <div className="clv-card-parts">
       <div className="clv-card-header">
+        {card.source !== undefined ? (
+          <span className="clv-bot-face">
+            <FaceCanvas name={card.source.name} {...(card.source.face !== undefined ? { face: card.source.face as never } : {})} mood="asking" size={14} surface="page" dark />
+          </span>
+        ) : null}
         <Glyph name="question" />
         <span className="clv-card-header-line">{questionHeader(card)}</span>
         {position ? <span className="clv-card-header-trailing">{position}</span> : null}

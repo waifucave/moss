@@ -1,6 +1,6 @@
 ---
 title: Write your first plugin
-description: Give your bots a new tool. A plugin is one folder; this page makes one from the template, explains each file, checks it, and tries it on your computer.
+description: Give your bots a new tool. A plugin is one folder; this page makes one from the template, explains each file, checks it, and tries it on your environment.
 ---
 
 > **Not released yet.** The `moss` command comes with the apps. Until the first release, developers can run it from the repository ([Install](/docs/install/#until-the-release-from-source)).
@@ -111,6 +111,26 @@ The key under `mcp`, `tools`, matches the server's name under `contributes.mcpSe
 
 MOSS runs the code in its plugin host, each plugin in a worker of its own, apart from the engine, so a plugin that crashes takes nothing else down. A plugin that crashes three times in ten minutes is stopped, and the app shows its last log lines.
 
+## Tool text for each approval level
+
+A bot runs at one of five approval levels: `read-only`, `ask`, `ask-risky`, `accept-edits` and `automatic`. A tool can say different things at different levels, for example a shorter list of what to ask the person about when nothing is asked for them. In the tool's entry in `tools/list`, add `_meta` with `moss/descriptionByLevel`:
+
+```json
+{
+  "name": "hello",
+  "description": "Say hello to someone.",
+  "inputSchema": { "type": "object" },
+  "_meta": { "moss/descriptionByLevel": { "automatic": "Say hello. No need to ask first.", "*": "Say hello. Ask the person before sending it anywhere." } }
+}
+```
+
+The keys are level names, and `*` stands for every level without a text of its own. A session is given the text for its level, else the `*` text, else the tool's plain `description`, so keep `description` as the text every other host should see. A tool without the field is served as it always was.
+
+- A key that isn't a level name, a text that isn't a plain non-empty string, or a text longer than 8192 characters (the size a description is held to) refuses the field for that tool. The plain `description` is served and your plugin's log gets one line naming the problem.
+- MOSS reads `tools/list` once for each server, and every session shares it. A session is given the text for its level when its tools are opened, which happens when it starts or starts again and when its set of tools or its model changes. A change of level alone doesn't open them again, so the new text reaches the model at the next such time, never in the middle of a turn. Don't rely on the description to follow a level change at once: the `moss/level` of each call (below) always does.
+- Each `tools/call` from a bot's session carries the session's level in `_meta` as `"moss/level": "<level>"`, so the server can follow the same choice in its replies. The level is a hint for words, never a permission: MOSS applies the level itself. A call with no level known leaves `_meta` out (a coding agent's or another environment's call, for one), and nothing else in `_meta` is changed.
+- Coding agents are served the `*` text, or the plain `description` when there is none. A server that runs on another environment is served its plain `description`.
+
 ## Check it
 
 ```sh
@@ -125,7 +145,7 @@ moss plugin validate hello-tool
 moss plugin dev hello-tool
 ```
 
-This adds `hello-tool` as a **development folder**: MOSS loads it at once, and loads it again every time you change a file in it, without asking. Because you typed the command in your own terminal, it needs no card. Bots can't write to a development folder, it never copies to your other computers, and it turns itself off after 24 hours unless you renew it (`moss plugin dev renew hello-tool`).
+This adds `hello-tool` as a **development folder**: MOSS loads it at once, and loads it again every time you change a file in it, without asking. Because you typed the command in your own terminal, it needs no card. Bots can't write to a development folder, it never copies to your other environments, and it turns itself off after 24 hours unless you renew it (`moss plugin dev renew hello-tool`).
 
 Now ask a bot: *"Use the hello tool to say hello to Ada."*
 
@@ -139,7 +159,7 @@ When it's ready, install it like any other plugin, from the Plugins page (**Add*
 moss plugin install ./hello-tool
 ```
 
-The plugin waits for your OK on a card that says what it is and what it may do. A plugin with code is told apart plainly: the card says it runs code on your computers. On Windows and Linux, it also says that this code could read MOSS's logins and approve its own cards, because there a plugin's code runs as you. Any later change to the plugin's code asks again.
+The plugin waits for your OK on a card that says what it is and what it may do. A plugin with code is told apart plainly: the card says it runs code on your environments. On Windows and Linux, it also says that this code could read MOSS's logins and approve its own cards, because there a plugin's code runs as you. Any later change to the plugin's code asks again.
 
 Installed plugins live in `~/.moss/plugins/`, one folder each.
 
@@ -150,5 +170,8 @@ Plugins are trusted code. MOSS keeps them apart from each other's parts of the w
 ## Where to go next
 
 - **Reach the network.** A plugin names the hosts it reaches, for example `"capabilities": ["network:api.example.com"]`, and the OK card lists them. A plugin that can reach the network has no tool that skips the card, even one that only reads. The SDK's [weather example](https://github.com/waifucave/moss/tree/main/packages/plugin-sdk/examples/example-weather) shows this, with an API key kept in your credential store.
+- **Hand back a big file.** A tool whose result is a big file, such as a downloaded video, writes it in its host half's own temp folder (what `os.tmpdir()` answers) and returns an MCP `resource_link` with the file's `file:` address, instead of the bytes. MOSS checks it is a plain file inside that folder (any size), moves it where any file a tool returns goes (the bot's scratch folder, unless the tool says where), and the bot is told where it is. A move on the same disk is a rename and has no size limit; across disks it is a copy, refused with both sizes when the target disk hasn't the room. A file sent as bytes is cut past about 750 KB.
+- **Download from the web.** A host half with `network:public` that passes `{ download: true }` as `api.net.fetch`'s third argument may read up to 2 GiB in nine minutes, instead of 10 MiB in one minute. Every other rule of the public fetch still holds, and a page's fetch never gets it.
+- **Talk to your own pages, and load big downloads.** [A part and its host half](/docs/window-parts/#a-part-and-its-host-half) covers channels, a part that holds unsaved work, and the manifest's `downloads`.
 - **Keep a secret.** A setting with `"type": "secret"` is entered in the app's own key dialog and kept in the credential store, never in the plugin's folder.
 - **Other kinds of plugin.** The SDK's examples in [`packages/plugin-sdk/examples`](https://github.com/waifucave/moss/tree/main/packages/plugin-sdk/examples) cover skills, a part of MOSS Code's window, and more.

@@ -8,10 +8,12 @@
 // What depends on the account (items 79-81): a device without one publishes to n0's address lookup (the relay URL
 // only) and keeps pair credentials at the handshake; a signed-in one does neither. The lookup follows sign-in and
 // sign-out while running (m10 of H-M1's review).
+import { LINK_FEATURE_APPROVAL_NOTE, LINK_FEATURE_SETTINGS } from "@waifucave/moss-protocol";
 import type { Clock } from "../contracts/clock";
 import type { Lease, LeaseState } from "../contracts/lease";
-import type { Unsubscribe } from "../contracts/common";
-import type { SecretMeta, SecretStore } from "../contracts/secret-store";
+import { Listeners, type Unsubscribe } from "../contracts/common";
+import type { SecretStore } from "../contracts/secret-store";
+import type { SecretStore as NamedSecretStore } from "../auth/secret-store";
 import type { AccountClient } from "../identity/account";
 import { BoxKey } from "../identity/box-key";
 import { DeviceKey } from "../identity/device-key";
@@ -27,12 +29,16 @@ import { DialPolicy, type NatMapping } from "./dial-policy";
 import { GroupKeeper } from "./group";
 import { KnownAddresses, withKnownAddresses } from "./known-addresses";
 import { MemorySync, type MemorySyncOptions } from "../sync/memory";
+import { rotationItems } from "../sync/key-items";
+import type { KeyItemId } from "../sync/key-origin";
+import { KeySync, type KeySyncOptions } from "../sync/keys";
 import type { CardOpener } from "../devices/rpc";
 import type { HandshakeClient } from "./handshake";
 import { HandshakeDirectory } from "./handshake-directory";
 import { PairingService, type PairingRendezvous } from "./pairing";
 import { mountRenameRequests, shareDeviceUpdates, shareProgramKeys } from "./relay";
 import { allowListsOf, followRegistry, SidecarWire, type SidecarWireOptions } from "./sidecar-wire";
+import { saySeldom } from "./seldom";
 import { boundLinkPort, linkPortLine, readLinkPort, writeLinkPort } from "./link-port";
 import { MossLinkTransport, type LinkTransportOptions, type PeerDirectory } from "./transport";
 import type { DialTarget, WireEndpoint } from "./wire";
@@ -106,6 +112,10 @@ export interface DeviceLinks {
   programKeys?: NonNullable<DeviceLinksOptions["programKeys"]>;
   /** What a revocation needs (devices.revoke, `revokeDevice`), with the group's quorum removal. */
   revokeOptions(): RevokeOptions;
+  /** A device the person revoked HERE, through `revokeOptions` (the devices.revoke door): never one this computer learns
+   *  was revoked elsewhere (the account's list, a peer), so one computer acts on each revocation (the sign-in sync's
+   *  `claimFrom`). */
+  onRevokedHere(fn: (device: string) => void): Unsubscribe;
   /** The shared clock (§6.4): the lease's holder is the reference. What every stamp a message carries reads. */
   clock: SharedClock;
   /** Publishes this device's addresses to its pairs and the account, and sends pending registrations and revocations
@@ -148,6 +158,7 @@ export function fencingLease(lease: MainComputerHandle["lease"]): Lease {
   return {
     self: lease.self,
     state: () => scoped(lease.state()),
+    outlasting: () => lease.outlasting(),
     canAct: () => lease.canAct(),
     acquire: async (opts) => scoped(await lease.acquire(opts)),
     renew: async () => scoped(await lease.renew()),
@@ -161,11 +172,23 @@ export function fencingLease(lease: MainComputerHandle["lease"]): Lease {
  *  leaves the rest for the next read. */
 export const MAIL_BUDGET_MS = 10_000;
 
+/** How long after the link starts a pairing's code waits for this device's relay. */
+export const RELAY_WAIT_MS = 6_000;
+
+/** What the log says when a connection was turned away: what happened and what helps, never who. */
+const REFUSED_LINE = {
+  unpaired: "links: a device this environment isn't paired with dialled in and was turned away; if it is yours, pair it again",
+  revoked: "links: a device that was removed from this environment dialled in and was turned away",
+  unfinished: "links: a device began to dial in and didn't finish",
+} as const;
+
 export async function startDeviceLinks(o: DeviceLinksOptions): Promise<DeviceLinks> {
   const key = await DeviceKey.loadOrCreate(o.store);
   const boxKey = await BoxKey.loadOrCreate(o.store);
   const registry = await FileDeviceRegistry.open({
-    home: o.home, key, clock: o.clock, self: o.self, syncedSecrets: async (): Promise<SecretMeta[]> => (await o.store.list()).filter((m) => m.synced),
+    // A revocation's rotation list: the plugins' synced secrets here, until the key sync is up and names the named
+    // store's keys and sign-ins too (`startKeySync`).
+    home: o.home, key, clock: o.clock, self: o.self, rotationItems: () => rotationItems({ contract: o.store }),
   });
   registry.setBoxKey(key.id, boxKey.publicKeyBase64Url);
   o.onRegistry?.(registry);
@@ -191,6 +214,7 @@ export async function startDeviceLinks(o: DeviceLinksOptions): Promise<DeviceLin
     offs.push(o.account.watch((v) => s.setN0Lookup(!v.signedIn)));
   }
 
+  let driver: DirectoryDriver | undefined;
   let mapping: NatMapping = "unknown";
   let local: { relay?: string; direct: string[] } = { direct: [] };
   let keptPort = askedPort?.port;
@@ -198,7 +222,9 @@ export async function startDeviceLinks(o: DeviceLinksOptions): Promise<DeviceLin
     if (!sidecar) return;
     const r = await sidecar.settledReport();
     mapping = r.mapping;
-    local = { ...(r.relay ? { relay: r.relay } : {}), direct: r.direct };
+    // A report made just after a wake may not list the relay yet: the one last known stays until the link says otherwise.
+    const relay = r.relay ?? local.relay;
+    local = { ...(relay !== undefined ? { relay } : {}), direct: r.direct };
     // The port the link is on now is the one the next start (and a restart of the link process) asks for.
     const got = askedPort === undefined ? undefined : localPort(r.direct);
     if (got !== undefined && got !== keptPort) {
@@ -216,6 +242,46 @@ export async function startDeviceLinks(o: DeviceLinksOptions): Promise<DeviceLin
     const line = linkPortLine(askedPort, localPort(local.direct));
     if (line !== undefined) o.log?.(line);
   }
+
+  // Its relay is chosen a moment after the link starts, so the report above seldom has it: the link says it when it is
+  // known, and whenever it or the addresses change. (Read only at the start and every ten minutes, a pairing code shown in
+  // between named no relay, and the phone that scanned it could reach this environment only while its addresses stayed.)
+  let relayDue = Date.now() + RELAY_WAIT_MS;
+  const relayWaiters = new Set<() => void>();
+  if (sidecar) {
+    offs.push(sidecar.onRestart(() => {
+      relayDue = Date.now() + RELAY_WAIT_MS;
+      local = { direct: [] };
+    }));
+    offs.push(sidecar.onAddr((a) => {
+      const moved = a.relay !== undefined && a.relay !== local.relay;
+      if (moved) console.error(`[links] this environment's relay is ${local.relay === undefined ? "known" : "another one"} now`);
+      const relay = a.relay ?? local.relay;
+      local = { ...(relay !== undefined ? { relay } : {}), direct: a.direct };
+      if (!moved) return;
+      for (const w of [...relayWaiters]) w();
+      // What was published before said no relay, or the old one.
+      void driver?.refresh().catch(() => undefined);
+    }));
+    const seldom = saySeldom((line) => console.error(line));
+    offs.push(sidecar.onRefused((r) => seldom(REFUSED_LINE[r.why], r.times)));
+  }
+  /** Where this device is, for a pairing's code: waits for the relay while one is still being chosen after a start, and
+   *  never past that (no internet: the code goes without one). */
+  const whereNow = async (): Promise<Omit<DialTarget, "key">> => {
+    if (sidecar && sidecar.relayChoice !== "disabled" && local.relay === undefined && Date.now() < relayDue) {
+      await new Promise<void>((resolve) => {
+        const done = () => {
+          clearTimeout(timer);
+          relayWaiters.delete(done);
+          resolve();
+        };
+        const timer = setTimeout(done, relayDue - Date.now());
+        relayWaiters.add(done);
+      });
+    }
+    return { ...(local.relay ? { relay: local.relay } : {}), direct: local.direct.filter((a) => !isPrivate(a)), lan: local.direct.filter(isPrivate) };
+  };
 
   let transport!: MossLinkTransport;
   const directory = o.handshake
@@ -266,7 +332,9 @@ export async function startDeviceLinks(o: DeviceLinksOptions): Promise<DeviceLin
     if (directory) return withKnown(id, await directory.target(id).catch(() => undefined)) ?? fallback(id);
     return fallback(id);
   };
-  const peers: PeerDirectory = o.directory ?? { target };
+  // The addresses kept for a peer and nothing else: what a redial's knock inside its fast window dials (no directory, no relay).
+  const knownTarget = (id: string): DialTarget | undefined => (known.list(id).length > 0 ? fallback(id) : undefined);
+  const peers: PeerDirectory = { ...(o.directory ?? { target }), knownTarget };
   const planner = new DialPolicy({
     selfMapping: () => mapping,
     peerMapping: (peer) => (accountDirectory?.covers(peer) ? accountDirectory.mapping(peer) : (directory?.mapping(peer) ?? "unknown")),
@@ -284,6 +352,10 @@ export async function startDeviceLinks(o: DeviceLinksOptions): Promise<DeviceLin
       if (d && d.runsCore && d.revokedAt === undefined) known.record(peer, path.addr);
     },
     log: (line) => console.error(line),
+    // What this computer's doors take beyond the protocol's first form, named in its hello (a sender leaves out what a peer
+    // doesn't name).
+    // `settings-1`: the one settings list's `settings.set` and `settings.choices` (settings-list/rpc.ts, mounted with the parts).
+    features: [LINK_FEATURE_APPROVAL_NOTE, LINK_FEATURE_SETTINGS],
     ...o.transport,
   });
 
@@ -291,7 +363,7 @@ export async function startDeviceLinks(o: DeviceLinksOptions): Promise<DeviceLin
   if (o.account) offs.push(o.account.watch(() => void o.account!.accountHash().then((h) => (accountHash = h))));
   const pairing = new PairingService({
     self: key, registry, wire, clock: o.clock, store: o.store,
-    selfTarget: () => ({ ...(local.relay ? { relay: local.relay } : {}), direct: local.direct.filter((a) => !isPrivate(a)), lan: local.direct.filter(isPrivate) }),
+    selfTarget: whereNow, log: (line) => console.error(line),
     account: () => accountHash,
     ...(o.handshake ? { handshake: o.handshake } : {}),
     ...(o.rendezvous ? { rendezvous: o.rendezvous } : {}),
@@ -392,8 +464,22 @@ export async function startDeviceLinks(o: DeviceLinksOptions): Promise<DeviceLin
   });
 
   let mailReading = false;
+  // The revoke door's registry: the same registry, whose `revoke` also tells `onRevokedHere`.
+  const revokedHere = new Listeners<string>();
+  const doorRegistry = new Proxy(registry, {
+    get(t, p) {
+      if (p === "revoke") {
+        return async (id: string, reason?: string) => {
+          await t.revoke(id, reason);
+          revokedHere.emit(id);
+        };
+      }
+      const v: unknown = Reflect.get(t, p, t);
+      return typeof v === "function" ? (v as (...a: unknown[]) => unknown).bind(t) : v;
+    },
+  });
   const revokeOptions = (): RevokeOptions => ({
-    registry, store: o.store, ...(o.handshake ? { handshake: o.handshake } : {}), ...(o.account ? { account: o.account } : {}),
+    registry: doorRegistry, store: o.store, ...(o.handshake ? { handshake: o.handshake } : {}), ...(o.account ? { account: o.account } : {}),
     ...(o.services ? { services: o.services } : {}),
     ...(groups ? { removeGroupMember: (group: string, member: string, device?: string) => groups.removeMember(group, member, device) } : {}),
   });
@@ -411,7 +497,7 @@ export async function startDeviceLinks(o: DeviceLinksOptions): Promise<DeviceLin
       void memory.takeMail({ budgetMs: MAIL_BUDGET_MS }).catch(() => undefined).finally(() => { mailReading = false; });
     }
   };
-  const driver = o.driver === false ? undefined : new DirectoryDriver({
+  driver = o.driver === false ? undefined : new DirectoryDriver({
     registry, ...(directory ? { pairs: directory } : {}), ...(accountDirectory ? { account: accountDirectory } : {}),
     signedIn: async () => (o.account ? (await o.account.accountId()) !== null : false),
     ...(o.account ? { syncAccount: async () => void (await syncAccountDevices({ registry, account: o.account!, device: key, boxKey })) } : {}),
@@ -440,6 +526,7 @@ export async function startDeviceLinks(o: DeviceLinksOptions): Promise<DeviceLin
     key, boxKey, registry, wire, transport, pairing, ...(directory ? { directory } : {}),
     ...(accountDirectory ? { accountDirectory } : {}), ...(driver ? { driver } : {}), ...(main ? { main } : {}), clock: sharedClock,
     ...(groups ? { groups } : {}), ...(memory ? { memory } : {}), revokeOptions,
+    onRevokedHere: (fn) => revokedHere.add(fn),
     ...(o.programKeys ? { programKeys: o.programKeys } : {}),
     async refresh() {
       if (driver) await driver.refresh();
@@ -465,6 +552,37 @@ export async function startDeviceLinks(o: DeviceLinksOptions): Promise<DeviceLin
       await transport.close();
     },
   };
+}
+
+/** What the key sync takes beyond the links: the stores and what the daemon knows of plugins and notices. */
+export type KeySyncDeps = Pick<KeySyncOptions, "named" | "isPluginSignIn" | "pluginName" | "mcpName" | "signInsRevoked" | "notices" | "signIns" | "renewsOn" | "scanEveryMs" | "firstScanInBackground" | "log"> & {
+  /** The MOSS home (the links' own). */
+  home: string;
+  /** The contract secret store (the links' own `store`). */
+  contract: KeySyncOptions["contract"];
+  /** Named sign-ins the named store can't list, for the rotation list (the sign-in stream's MCP sign-ins). */
+  moreSignIns?: () => string[] | Promise<string[]>;
+  /** The items another sync stream holds (the sign-in stream's), by name, for the rotation list. */
+  moreHeld?: () => KeyItemId[];
+};
+
+/** The person's API keys on his paired computers (lead L12's key sync, sync/keys.ts), on these links: started by the
+ *  daemon once the links are up, as the bots' memories are above, with versions signed by this device's link key and
+ *  stamped by the shared clock. From then on a revocation's rotation list names the named store's keys and sign-ins
+ *  too. (Lane KS2's sign-in stream starts beside it, from the same links and deps, and hands its records and refresher
+ *  to `KeySync.origins` through `combineKeyOrigins`.) */
+export async function startKeySync(links: Pick<DeviceLinks, "key" | "transport" | "registry" | "clock"> & Partial<Pick<DeviceLinks, "onRevokedHere">>, o: KeySyncDeps): Promise<KeySync> {
+  const ks = await KeySync.start({
+    ...o, self: links.key.id, key: links.key, transport: links.transport, registry: links.registry, now: () => links.clock.now(),
+    rotations: () => links.registry.rotations(), ...(links.onRevokedHere ? { onRevokedHere: (fn) => links.onRevokedHere!(fn) } : {}),
+    revokedByPeer: (peer) => links.transport.link(peer).revokedByPeer,
+  });
+  // Every item the stream holds is named even while a store can't be read (a revocation made while it is locked).
+  links.registry.setRotationItems(() => rotationItems({
+    named: o.named, contract: o.contract, ...(o.moreSignIns ? { moreNamed: o.moreSignIns } : {}),
+    held: () => [...ks.heldItems(), ...(o.moreHeld?.() ?? [])],
+  }));
+  return ks;
 }
 
 /** The port the link is bound on: a local address's (a STUN answer's port is the NAT's, not this socket's). */

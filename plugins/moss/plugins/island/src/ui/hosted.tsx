@@ -2,7 +2,9 @@
 // lines) from the SDK's own hooks, with the capabilities its manifest holds, so a copy of this plugin installed from a folder under
 // another id draws and acts the same. (Before this lived in the app's own layer, beside the app's wiring.)
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactElement, type ReactNode } from "react";
+import type { Mood } from "@waifucave/moss-plugin-sdk/ui";
 import { Card as SdkCard, CardApprove, CardDeny, CardField, CardReadiness, Spot, useApprovals, useMountContext, usePluginApi, useSurface, useSpotEntries, useSurfaceEnvironment, useT, type EntryProps } from "@waifucave/moss-plugin-sdk/ui";
+import type { CardFacePins } from "../model/cards";
 import { IslandApp as IslandView, IslandHostContext } from "./host";
 import type { IslandHost } from "./host";
 import type { IslandTabEntry } from "./Island";
@@ -96,21 +98,51 @@ export function IslandHosted({ props, tokens }: EntryProps<Record<string, unknow
       ...(api.bots?.watch !== undefined ? { watchWork: (listener: () => void) => api.bots!.watch(() => listener()) } : {}),
     };
   }, [api]);
-  const [bots, setBots] = useState<readonly { id: string; name: string }[]>([]);
+  const [bots, setBots] = useState<readonly { id: string; name: string; face?: CardFacePins }[]>([]);
+  const [botMoods, setBotMoods] = useState<ReadonlyMap<string, Mood>>(() => new Map());
   useEffect(() => {
+    const facePins = (v: unknown): CardFacePins | undefined => {
+      if (typeof v !== "object" || v === null) return undefined;
+      const o = v as Record<string, unknown>;
+      const out: CardFacePins = {};
+      for (const k of ["shape", "color", "eyes", "temper", "material"] as const) if (typeof o[k] === "string" && o[k].length <= 16) out[k] = o[k];
+      return Object.keys(out).length > 0 ? out : undefined;
+    };
+    const toRow = (b: { id: string; name: unknown; face?: unknown; record?: { face?: unknown } }) => {
+      const face = facePins(b.face ?? b.record?.face);
+      const name = typeof b.name === "string" ? b.name : typeof (b.name as { en?: unknown } | undefined)?.en === "string" ? (b.name as { en: string }).en : b.id;
+      return { id: b.id, name, ...(face !== undefined ? { face } : {}) };
+    };
     const list = api.bots?.list;
-    if (list === undefined) return;
     let live = true;
-    void list().then((all) => { if (live) setBots(all.map((b) => ({ id: b.id, name: typeof b.name === "string" ? b.name : b.name.en }))); }, () => undefined);
-    return () => { live = false; };
+    if (list !== undefined) {
+      void list().then((all) => { if (live) setBots((all as readonly { id: string; name: unknown; face?: unknown; record?: { face?: unknown } }[]).map(toRow)); }, () => undefined);
+    }
+    const offBots = api.bots?.watch?.((b) => {
+      if (!live) return;
+      const next = toRow(b as { id: string; name: unknown; face?: unknown; record?: { face?: unknown } });
+      setBots((cur) => (cur.some((x) => x.id === next.id) ? cur.map((x) => (x.id === next.id ? next : x)) : [...cur, next]));
+    });
+    const onActivity = (a: { subject?: { kind?: string; id?: string }; state?: string }) => {
+      if (!live || a.subject?.kind !== "bots" || typeof a.subject.id !== "string" || typeof a.state !== "string") return;
+      const id = a.subject.id;
+      const mood = a.state as Mood;
+      setBotMoods((cur) => (cur.get(id) === mood ? cur : new Map(cur).set(id, mood)));
+    };
+    const offActivity = api.activity?.watch?.("bots", onActivity as never);
+    void Promise.resolve(api.activity?.list?.("bots")).then((all) => { for (const a of all ?? []) onActivity(a as never); }, () => undefined);
+    return () => { live = false; offBots?.(); offActivity?.(); };
   }, [api]);
   const host: IslandHost | undefined = environment === undefined ? undefined : {
     environment,
     window,
-    cards: islandCards(approvals.cards),
+    cards: islandCards(approvals.cards, bots),
     tabs,
     ...(lines !== undefined ? { lines } : {}),
+    bots,
     botName: (id) => bots.find((b) => b.id === id)?.name,
+    botFace: (id) => bots.find((b) => b.id === id)?.face,
+    botMood: (id) => botMoods.get(id),
     t,
   };
   if (host === undefined) return null;

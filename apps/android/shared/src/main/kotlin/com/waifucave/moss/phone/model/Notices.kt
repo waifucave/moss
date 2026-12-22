@@ -1,0 +1,51 @@
+package com.waifucave.moss.phone.model
+
+/**
+ * The words of the engine's notices list, the desktop's `NOTICE_WORDS` (`apps/moss/src/shared/view.ts`), in one place. A row of
+ * `NoticesTest` reads that file, so a word cannot drift. `{}` is where a count goes.
+ */
+object NoticeWords {
+    const val row = "Notices"
+    const val title = "From MOSS"
+    const val dismiss = "Dismiss"
+    const val dismissAll = "Dismiss all"
+    const val repeatsTemplate = "said {} times"
+    const val moreTemplate = "and {} more"
+    const val unseenTemplate = "{} unseen"
+
+    fun repeats(n: Int) = repeatsTemplate.replace("{}", n.toString())
+    fun more(n: Int) = moreTemplate.replace("{}", n.toString())
+    fun unseen(n: Int) = unseenTemplate.replace("{}", n.toString())
+}
+
+/**
+ * One notice the engine has for the person (`notices.list`, `notice_changed`), as the desktop draws it: the engine's sentence,
+ * then the names it is about (`names`: each in quotes, cut in the middle at 40, joined by " · "; the core makes it).
+ */
+data class EngineNotice(
+    val id: String,
+    val text: String,
+    val names: String? = null,
+    /** How many more of the same kind from the same computer were folded into this one. */
+    val more: Int? = null,
+    val first: Long = 0,
+    val at: Long = 0,
+    /** How many times it was said (1 for once). */
+    val count: Int = 1,
+    val seen: Boolean = false,
+) {
+    /** The small line under the sentence: the names, "said N times" when more than once, "and N more" when folded; null for none. */
+    val detail: String?
+        get() = listOfNotNull(names, if (count > 1) NoticeWords.repeats(count) else null, more?.takeIf { it > 0 }?.let { NoticeWords.more(it) })
+            .joinToString(" · ").ifEmpty { null }
+}
+
+/** The list after a `notice_changed`: `gone` removes them by id; otherwise each replaces its own or is added. Newest first. */
+fun List<EngineNotice>.applying(changed: List<EngineNotice>, gone: Boolean): List<EngineNotice> {
+    val ids = changed.map { it.id }.toSet()
+    val kept = filter { it.id !in ids }
+    return if (gone) kept else (changed + kept).sortedByDescending { it.at }.take(NOTICES_MAX)
+}
+
+/** The most notices the engine keeps (`NOTICES_MAX`). */
+const val NOTICES_MAX = 200

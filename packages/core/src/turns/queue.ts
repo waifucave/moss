@@ -80,7 +80,7 @@ export class TurnQueues {
       throw new ContractError("refused", `${who.pluginId} already has ${TURN_TAKES_PER_NAME} takes of ${name} held or waiting; one must end before another joins`);
     }
     if (mine.length >= TURN_TAKES_PER_PLUGIN) throw new ContractError("refused", `${who.pluginId} already has ${TURN_TAKES_PER_PLUGIN} takes held or waiting; one must end before another joins`);
-    if (this.#takes.size >= TURN_TAKES_ALL) throw new ContractError("refused", `${TURN_TAKES_ALL} takes are held or waiting on this computer; one must end before another joins`);
+    if (this.#takes.size >= TURN_TAKES_ALL) throw new ContractError("refused", `${TURN_TAKES_ALL} takes are held or waiting on this environment; one must end before another joins`);
     const note = opts.note === undefined ? "" : cleanTurnNote(opts.note);
     const t: Take = {
       id: `turn_${randomUUID()}`, name, pluginId: who.pluginId, side: who.side, limitMs: opts.limitMs ?? TURN_LIMIT_DEFAULT_MS, takenAt: this.#o.clock.now(), listener,

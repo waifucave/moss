@@ -234,7 +234,7 @@ describe("the card that removes a device is never the removed device's", () => {
   };
   const phoneCaller = (device: string): Caller => ({ kind: "user", client: "ios", device }) as Caller;
 
-  test("the person removes app A's device at the computer: neither A nor B is sent the card, both are refused whatever way they answer, the computer's yes cuts A at once", async () => {
+  test("the person removes app A's device at the computer: neither A nor B is sent the card, both are refused whatever way they answer, the environment's yes cuts A at once", async () => {
     const net = new MemoryNetwork();
     const a = await computer(net, "Studio");
     const { A, B, C } = await withPhones(a);
@@ -256,7 +256,7 @@ describe("the card that removes a device is never the removed device's", () => {
     expect(a.registry.get(C.id)?.revokedAt).toBeUndefined();
   });
 
-  test("a phone's own request to remove a device: that same phone answers it; a second phone can't, nor the one it names; the computer still can", async () => {
+  test("a phone's own request to remove a device: that same phone answers it; a second phone can't, nor the one it names; the environment still can", async () => {
     const net = new MemoryNetwork();
     const a = await computer(net, "Studio");
     const { A, B, C } = await withPhones(a);
@@ -304,7 +304,7 @@ describe("the card that removes a device is never the removed device's", () => {
     expect(a.broker.answerableBy(fromApp.card, undefined)).toBe(true);
   });
 
-  test("a revoke from the terminal needs no card at all (the person's own act at that computer)", async () => {
+  test("a revoke from the terminal needs no card at all (the person's own act at that environment)", async () => {
     const net = new MemoryNetwork();
     const a = await computer(net, "Studio");
     const b = await computer(net, "Laptop");
@@ -321,7 +321,7 @@ describe("the card that removes a device is never the removed device's", () => {
 const pluginCaller: Caller = { kind: "plugin", pluginId: "acme/pairer" } as Caller;
 const peerCaller: Caller = { kind: "peer", device: "dev_peer" } as Caller;
 
-/** A shows a code and B joins it, each begun as `who` (the user's terminal gets the four words back; an app never does). */
+/** A shows a code and B joins it, each begun as `who` (the joining screen gets the comparison words). */
 async function showWords(a: Awaited<ReturnType<typeof computer>>, b: Awaited<ReturnType<typeof computer>>, who: Caller = terminal) {
   const view = (await a.call("device.pair.begin", {}, who)) as { pairingId: string; qr: string };
   const joined = (await b.call("device.pair.join", { code: view.qr }, who)) as { pairingId: string; words?: string[] };
@@ -341,15 +341,13 @@ const answer = (c: Awaited<ReturnType<typeof computer>>, id: string, optionId: "
 };
 
 describe("pairing's edges", () => {
-  test("an app's pairing raises the add card itself, once, with the engine's own four words and where it joins; the app was never given the words", async () => {
+  test("an app's pairing raises the add card itself, once, with the engine's own four words and where it joins; the joining app shows the same words without a card", async () => {
     const net = new MemoryNetwork();
     const a = await computer(net, "Studio");
     const b = await computer(net, "Laptop");
     const { view, joined } = await showWords(a, b, app);
-    // The join's answer to an app carries no words; the engine's step to it carries none either (the daemon's sender checks the roles).
-    expect(joined.words).toBeUndefined();
-    // Nobody asked for a card: the engine raised one on each side as the words step came.
-    await waitFor(() => a.broker.cards().length === 1 && b.broker.cards().length === 1);
+    await waitFor(() => a.broker.cards().length === 1);
+    expect(b.broker.cards()).toHaveLength(0);
     const words = a.pairing.get(view.pairingId)!.view.words!;
     expect(words).toHaveLength(4);
     const card = a.broker.cards()[0]!;
@@ -359,16 +357,16 @@ describe("pairing's edges", () => {
     expect(lines).toContain("same on the other device's screen");
     expect(cardRows(card)).toContainEqual({ label: "It would join", value: "Studio" });
     expect(nameLabels(card)).toEqual(["The name it gives itself", "It would join"]);
-    expect(JSON.stringify(b.broker.cards()[0]!)).toContain(words.join(" "));
+    expect(joined).toMatchObject({ words, peerName: "Studio" });
+    await expect(b.call("device.pair.confirm", { pairingId: view.pairingId, words }, app)).rejects.toThrow("Approve the pairing");
+    expect(b.broker.cards()).toHaveLength(0);
     // Asking for it again (a caller that has the real words) is the same card, not a second one.
     const again = (await a.call("device.pair.confirm", { pairingId: view.pairingId, words }, app)) as { applied: false; card: string };
     expect(again).toEqual({ applied: false, card: card.id });
     expect(a.broker.cards()).toHaveLength(1);
-    // Neither side has the other until the person presses each card.
     expect(a.registry.get(b.key.id)).toBeUndefined();
+    expect(b.registry.get(a.key.id)).toBeUndefined();
     expect(await answer(a, card.id, "approve")).toBe("accepted");
-    expect(a.registry.get(b.key.id)).toBeUndefined();
-    expect(await answer(b, b.broker.cards()[0]!.id, "approve")).toBe("accepted");
     await waitFor(() => a.registry.get(b.key.id) !== undefined && b.registry.get(a.key.id) !== undefined);
   });
 
@@ -384,7 +382,7 @@ describe("pairing's edges", () => {
     // An app's pairing already has its card: one wrong guess ends the pairing and withdraws the card, on both sides.
     const c = await computer(net, "Tablet");
     const { view } = await showWords(a, c, app);
-    await waitFor(() => a.broker.cards().length === 1 && c.broker.cards().length === 1);
+    await waitFor(() => a.broker.cards().length === 1 && c.broker.cards().length === 0);
     const words = a.pairing.get(view.pairingId)!.view.words!;
     await expect(a.call("device.pair.confirm", { pairingId: view.pairingId, words: ["one", "two", "three", "four"] }, app)).rejects.toThrow();
     expect(a.pairing.get(view.pairingId)?.status).toBe("failed");
@@ -398,7 +396,7 @@ describe("pairing's edges", () => {
   // The phone's way (native/phone-core/tests/engine.rs): the computer's pairing is begun by its app, the other device joins over the link with
   // no card of its own (a terminal-like joiner), confirms its side, and the computer's person then types wrong words.
   for (const joinerConfirmsFirst of [true, false]) {
-    test(`a remote joiner ${joinerConfirmsFirst ? "has confirmed" : "has not yet confirmed"} when the computer's person types wrong words: the pairing fails and NO add card is left, a press on it later adds nothing (through the daemon's opener)`, async () => {
+    test(`a remote joiner ${joinerConfirmsFirst ? "has confirmed" : "has not yet confirmed"} when the environment's person types wrong words: the pairing fails and NO add card is left, a press on it later adds nothing (through the daemon's opener)`, async () => {
       const net = new MemoryNetwork();
       const box: { broker?: FakeApprovalBroker } = {};
       // The daemon's own wiring (`openOnBroker`, ipc/device-links.ts), with the broker the computer is given a moment after.
@@ -425,42 +423,33 @@ describe("pairing's edges", () => {
     });
   }
 
-  // The links answer begin and join before the engine's parts (and its approval broker) are up: the computers unit's pairing
-  // that left Alpha's card up and none on Beta (lane XC's finding). A joiner whose broker comes a moment later still raises its card.
-  test("a pairing joined before the joiner's approval broker is up: the card waits for the broker, and both cards are raised and answered", async () => {
+  test("the host's card waits for its broker and the joiner needs no broker", async () => {
     const net = new MemoryNetwork();
     const box: { broker?: FakeApprovalBroker } = {};
     let partsUp: (v: unknown) => void = () => {};
     const ready = new Promise((r) => { partsUp = r; });
-    const a = await computer(net, "Studio");
-    const b = await computer(net, "Laptop", undefined, undefined, { openCard: openOnBroker(() => box.broker, ready) });
-    const view = (await a.call("device.pair.begin", {}, app)) as { pairingId: string; qr: string };
-    await b.call("device.pair.join", { code: view.qr }, app);
+    const a = await computer(net, "Studio", undefined, undefined, { openCard: openOnBroker(() => box.broker, ready) });
+    const b = await computer(net, "Laptop", undefined, undefined, { openCard: () => Promise.reject(new Error("no joiner broker")) });
+    const { view, joined } = await showWords(a, b, app);
+    expect(a.pairing.get(view.pairingId)?.status).toBe("words");
+    expect([a.broker.cards().length, b.broker.cards().length]).toEqual([0, 0]);
+    box.broker = a.broker;
+    partsUp(a.broker);
     await waitFor(() => a.broker.cards().length === 1);
-    await new Promise((r) => setTimeout(r, 150));
-    // Still at its words on both sides, with the joiner's card waiting for its broker.
-    expect([b.pairing.get(view.pairingId)?.status, b.broker.cards().length, a.broker.cards().length]).toEqual(["words", 0, 1]);
-    box.broker = b.broker;
-    partsUp(b.broker);
-    await waitFor(() => b.broker.cards().length === 1);
-    for (const c of [a, b]) {
-      const card = c.broker.cards()[0]!;
-      expect(JSON.stringify(card)).toContain(a.pairing.get(view.pairingId)!.view.words!.join(" "));
-      const r = await c.broker.answer(card.id, { optionId: "approve", hash: card.hash, proof: { via: "sealed-frame", frame: c.broker.frameChannel(card.id)!, input: "click", at: Date.now() } }, { role: "app" });
-      expect(r).toBe("accepted");
-    }
+    const card = a.broker.cards()[0]!;
+    expect(JSON.stringify(card)).toContain(joined.words!.join(" "));
+    expect(await answer(a, card.id, "approve")).toBe("accepted");
     await waitFor(() => a.registry.get(b.key.id) !== undefined && b.registry.get(a.key.id) !== undefined);
   });
 
-  test("a joiner whose parts never bring a broker: the pairing ends on both sides with no card left anywhere, and the engine says why", async () => {
+  test("a host without a broker ends the pairing on both sides and says why", async () => {
     const net = new MemoryNetwork();
     const lines: string[] = [];
-    const a = await computer(net, "Studio");
-    const b = await computer(net, "Laptop", undefined, undefined, { openCard: openOnBroker(() => undefined, Promise.resolve(undefined)), log: (l) => lines.push(l) });
+    const a = await computer(net, "Studio", undefined, undefined, { openCard: openOnBroker(() => undefined, Promise.resolve(undefined)), log: (l) => lines.push(l) });
+    const b = await computer(net, "Laptop");
     const view = (await a.call("device.pair.begin", {}, app)) as { pairingId: string; qr: string };
     await b.call("device.pair.join", { code: view.qr }, app);
     await waitFor(() => a.pairing.get(view.pairingId)?.status === "failed" && b.pairing.get(view.pairingId)?.status === "failed");
-    await new Promise((r) => setTimeout(r, 50));
     expect([a.broker.cards().length, b.broker.cards().length]).toEqual([0, 0]);
     expect(lines.some((l) => l.startsWith("[devices] a pairing ended at its words step: its add card couldn't be shown"))).toBe(true);
   });
@@ -483,15 +472,12 @@ describe("pairing's edges", () => {
     const a = await computer(net, "Studio");
     const b = await computer(net, "Laptop");
     const { view } = await showWords(a, b, app);
-    await waitFor(() => a.broker.cards().length === 1 && b.broker.cards().length === 1);
-    const [cardA, cardB] = [a.broker.cards()[0]!, b.broker.cards()[0]!];
+    await waitFor(() => a.broker.cards().length === 1 && b.broker.cards().length === 0);
+    const card = a.broker.cards()[0]!;
     await a.call("device.pair.cancel", { pairingId: view.pairingId }, app);
     await waitFor(() => a.broker.cards().length === 0 && b.broker.cards().length === 0);
-    // The cards are gone: a yes to either finds nothing to answer.
-    for (const [c, card] of [[a, cardA], [b, cardB]] as const) {
-      const r = await c.broker.answer(card.id, { optionId: "approve", hash: card.hash, proof: { via: "sealed-frame", frame: "gone", input: "click", at: Date.now() } }, { role: "app" }).catch(() => "refused");
-      expect(r).not.toBe("accepted");
-    }
+    const r = await a.broker.answer(card.id, { optionId: "approve", hash: card.hash, proof: { via: "sealed-frame", frame: "gone", input: "click", at: Date.now() } }, { role: "app" }).catch(() => "refused");
+    expect(r).not.toBe("accepted");
     await new Promise((r) => setTimeout(r, 80));
     expect(a.registry.get(b.key.id)).toBeUndefined();
     expect(b.registry.get(a.key.id)).toBeUndefined();
@@ -617,6 +603,20 @@ describe("pairing's edges", () => {
     await waitFor(() => a.registry.get(b.key.id) !== undefined && b.registry.get(a.key.id) !== undefined);
   });
 
+  test("declining the host card ends the joining app's wait and neither adds", async () => {
+    const net = new MemoryNetwork();
+    const a = await computer(net, "Studio");
+    const b = await computer(net, "Laptop");
+    const { view } = await showWords(a, b, app);
+    await waitFor(() => a.broker.cards().length === 1);
+    expect(await answer(a, a.broker.cards()[0]!.id, "deny")).toBe("accepted");
+    await waitFor(() => b.pairing.get(view.pairingId)?.status === "failed");
+    expect(b.events.at(-1)).toMatchObject({ step: "failed", reason: "the other device did not approve the pairing" });
+    expect(b.broker.cards()).toHaveLength(0);
+    expect(a.registry.get(b.key.id)).toBeUndefined();
+    expect(b.registry.get(a.key.id)).toBeUndefined();
+  });
+
   test("a refused add card leaves no device on either side", async () => {
     const net = new MemoryNetwork();
     const a = await computer(net, "Studio");
@@ -736,6 +736,8 @@ describe("pairing's edges", () => {
       const card = a.broker.cards()[0]!;
       fake.advance(60_000);
       expect(a.pairing.get(view.pairingId)).toMatchObject({ status: "failed", error: "expired" });
+      expect(b.pairing.get(view.pairingId)).toMatchObject({ status: "failed", error: "expired" });
+      expect(b.events.at(-1)).toMatchObject({ type: "pairing_changed", step: "expired" });
       await waitFor(() => a.broker.cards().length === 0);
       expect(await Promise.resolve().then(() => answer(a, card.id, "approve")).catch(() => "gone")).not.toBe("accepted");
       await new Promise((r) => setTimeout(r, 50));

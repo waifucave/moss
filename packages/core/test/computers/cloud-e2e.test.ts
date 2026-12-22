@@ -43,8 +43,8 @@ function everyFile(dir: string): string[] {
 }
 
 for (const kind of ["hetzner", "gcp"] as const) {
-  describe(`a cloud computer on a stand-in ${kind}`, () => {
-    test("the person's OK makes it: one card, one VM, in the cloud's list and in the registry of computers; resize and delete each ask", async () => {
+  describe(`a cloud environment on a stand-in ${kind}`, () => {
+    test("the person's OK makes it: one card, one VM, in the cloud's list and in the registry of environments; resize and delete each ask", async () => {
       const { rig, home, cards, cloud, point } = await boot(kind);
       expect(await point.sync()).toMatchObject({ created: ["Cloud1"], failed: [] });
       expect(cards).toEqual([{ kind: "cloud-create", name: "Cloud1", provider: rig.providerId, size: rig.sizes.small, region: rig.folder.region, folder: "computer-cloud1" }]);
@@ -132,11 +132,11 @@ describe("what can reach a provider's handler", () => {
     expect(() => declaredPointFor(rig.registry, "computerProviders", "someone/else")).toThrow();
   });
 
-  test("a computer that is not the main refuses to remove a provider plugin: only the main holds the machines, and a removal syncs as a delete", async () => {
+  test("an environment that is not the main refuses to remove a provider plugin: only the main holds the machines, and a removal syncs as a delete", async () => {
     const { rig, cards, cloud } = await boot("hetzner");
     const notMain = new CloudPoint({ registry: rig.registry, cloud, active: () => false });
     const e = await notMain.guardRemoval(rig.pluginId).catch((x) => x);
-    expect((e as Error).message).toContain("only the main computer manages them");
+    expect((e as Error).message).toContain("only the main environment manages them");
     // The main asks; a plugin that provides nothing goes at once on any computer.
     const main = new CloudPoint({ registry: rig.registry, cloud, active: () => true });
     await main.sync();
@@ -150,7 +150,7 @@ describe("what can reach a provider's handler", () => {
     expect(rig.cloud.billed()).toBe(0);
   });
 
-  test("before the computers run, or on a computer whose node never started, removing or switching off a provider plugin is refused with a plain reason; a plugin that provides nothing goes", async () => {
+  test("before the environments run, or on an environment whose node never started, removing or switching off a provider plugin is refused with a plain reason; a plugin that provides nothing goes", async () => {
     const { rig } = await boot("hetzner");
     for (const action of ["remove", "switch-off"] as const) {
       const lone = (machines: () => string[], others: string[] | undefined = []) => ({ otherComputers: () => others, machinesOf: machines });
@@ -159,7 +159,7 @@ describe("what can reach a provider's handler", () => {
       expect(isContractError(e, "refused")).toBe(true);
       expect((e as Error).message).toContain("aren't running");
       expect((e as Error).message).toContain("Cloud1");
-      expect((e as Error).message).toContain("on the main computer");
+      expect((e as Error).message).toContain("on the main environment");
       expect((e as Error).message).toContain(rig.pluginId);
       // Its record lists none: nothing can be left billing, so it goes (it could otherwise never be removed when the parts never start).
       expect(await askBeforeProviderGoes(undefined, rig.registry, rig.pluginId, action, lone(() => []))).toBeUndefined();
@@ -172,7 +172,7 @@ describe("what can reach a provider's handler", () => {
       for (const machines of [() => [], () => { throw new Error("missing"); }]) {
         const g = await askBeforeProviderGoes(undefined, rig.registry, rig.pluginId, action, lone(machines, ["Studio"])).catch((x) => x);
         expect(isContractError(g, "refused")).toBe(true);
-        expect((g as Error).message).toContain("main computer (Studio)");
+        expect((g as Error).message).toContain("main environment (Studio)");
       }
       // The list of other computers can't be read: refused, never "alone".
       const unk = await askBeforeProviderGoes(undefined, rig.registry, rig.pluginId, action, { otherComputers: () => undefined, machinesOf: () => [] }).catch((x) => x);

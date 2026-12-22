@@ -8,6 +8,7 @@
 // made once, by MOSS Code's afterPack (apps/desktop/scripts/host-helper.mjs), and copied from the stash the release build
 // names (`MOSS_HOST_HELPER_STASH`), which also refuses a MOSS without it (scripts/release/build.ts). A plain `bun run dist`
 // names none: MOSS is packaged without a host, and says so.
+import { verifyAppleIcon } from "../../../scripts/verify-apple-icon.mjs";
 import { chmodSync, cpSync, existsSync, readdirSync, renameSync, rmSync } from "node:fs";
 import { join, relative } from "node:path";
 
@@ -73,6 +74,7 @@ export default async function afterPack(context) {
   if (context.electronPlatformName !== "darwin" && context.electronPlatformName !== "mas") return;
   const packager = context.packager;
   const appPath = join(context.appOutDir, `${packager.appInfo.productFilename}.app`);
+  if (packager.config?.mac?.icon?.endsWith(".icon")) verifyAppleIcon(appPath);
   const stash = process.env[HOST_HELPER_STASH_ENV];
   if (!stash) {
     console.log("  • no host helper for MOSS (a plain dist: the release build stages MOSS Code's)");

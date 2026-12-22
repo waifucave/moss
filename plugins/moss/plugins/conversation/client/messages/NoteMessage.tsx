@@ -4,6 +4,7 @@ import { formatTime } from "../format";
 import { IconError, IconInfo, IconPlug, IconWarning } from "../icons";
 import { S } from "../strings";
 import type { NoteItem, NoteSource } from "../types";
+import { DeliveryMark } from "./DeliveryMark";
 
 /** Who wrote a note that isn't the core's. Names are the plugin's own choice, so each sits in `<bdi>`
  *  (bidi controls in a name can't reorder the label around it), and a plugin's id shows beside its
@@ -72,6 +73,7 @@ export function NoteMessage({ item, ctx }: { item: NoteItem; ctx: MessageContext
         )}
         {item.text}
       </span>
+      <DeliveryMark delivery={item.delivery} />
       {tryAgain && (
         <>
           <button

@@ -2,14 +2,14 @@ import org.jetbrains.kotlin.gradle.dsl.JvmTarget
 
 plugins {
     alias(libs.plugins.android.library)
-    alias(libs.plugins.kotlin.android)
     alias(libs.plugins.kotlin.compose)
     alias(libs.plugins.roborazzi)
+    alias(libs.plugins.ksp)
 }
 
 android {
     namespace = "com.waifucave.moss.phone"
-    compileSdk = 35
+    compileSdk = 37
     defaultConfig {
         // Android 8.0. See apps/android/README.md for why.
         minSdk = 26
@@ -28,11 +28,20 @@ android {
         create("fake") { dimension = "engine" }
     }
     testOptions {
+        // The tests' own target, unchanged by AGP 9 (which would default it to compileSdk): minSdk, as before. Robolectric
+        // runs the SDK each test's @Config names (35).
+        targetSdk = 26
         unitTests {
             isIncludeAndroidResources = true
             all {
                 it.systemProperty("robolectric.pixelCopyRenderMode", "hardware")
                 it.maxHeapSize = "3g"
+                // The job's log is the evidence: each test's line, and what it prints.
+                it.testLogging {
+                    events("passed", "failed", "skipped")
+                    showStandardStreams = true
+                    exceptionFormat = org.gradle.api.tasks.testing.logging.TestExceptionFormat.FULL
+                }
             }
         }
     }
@@ -61,8 +70,19 @@ dependencies {
     api(libs.compose.ui.graphics)
     api(libs.compose.foundation)
     api(libs.compose.material3)
-    implementation(libs.compose.icons.extended)
+    implementation("com.google.maps.android:maps-compose:8.4.0")
+    // A bot's interactive reply (OpenUI Lang) drawn natively: the renderer, and the processor that turns the annotated
+    // components into the handles the library lists (the Kotlin compiler's own jar runs with it, at the build's Kotlin).
+    implementation(libs.openui.compose)
+    ksp(libs.openui.ksp)
+    ksp(libs.kotlin.compiler.embeddable)
     api(libs.kotlinx.coroutines.android)
+    // The pairing screen's camera and QR reader (PairingScanner.kt).
+    implementation(libs.androidx.camera.core)
+    implementation(libs.androidx.camera.camera2)
+    implementation(libs.androidx.camera.lifecycle)
+    implementation(libs.androidx.camera.view)
+    implementation(libs.zxing.core)
 
     testImplementation(libs.junit)
     testImplementation(libs.kotlinx.coroutines.test)

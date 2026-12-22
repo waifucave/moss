@@ -35,7 +35,33 @@ const keepHeld = (event: KeyboardEvent): void => {
 window.addEventListener("keydown", keepHeld, { capture: true });
 window.addEventListener("keypress", keepHeld, { capture: true });
 
-if (isRoot || isLayer) {
+if (isRoot && location.pathname === "/menu.html") {
+  document.addEventListener("DOMContentLoaded", () => {
+    if (process.argv.includes("--moss-solid-panel")) document.documentElement.classList.add("solid-panel");
+    if (process.platform === "linux") document.documentElement.style.opacity = "0";
+  }, { once: true });
+  if (process.platform === "linux") ipcRenderer.on("moss:panel-alpha", (_, alpha: number) => {
+    document.documentElement.style.opacity = String(alpha);
+  });
+  const active = () => (navigator as { userActivation?: { isActive: boolean } }).userActivation?.isActive === true;
+  const menu: import("../code-menu").CodeMenuBridge = {
+    read: () => ipcRenderer.invoke("moss:code-menu", { action: "read" }),
+    resize: (height, reduced) => { void ipcRenderer.invoke("moss:code-menu", { action: "resize", height, reduced }); },
+    open: id => ipcRenderer.invoke("moss:code-menu", { action: "open", active: active(), id }),
+  };
+  contextBridge.exposeInMainWorld("codeMenu", menu);
+} else if (isRoot || isLayer) {
+  const markPaused = (paused: unknown): void => {
+    const on = paused === true;
+    const set = (): void => {
+      const prev = document.documentElement.hasAttribute("data-moss-paused");
+      document.documentElement.toggleAttribute("data-moss-paused", on);
+      if (prev !== on) document.dispatchEvent(new Event("moss:visibilitychange"));
+    };
+    if (document.documentElement !== null) set(); else document.addEventListener("DOMContentLoaded", set, { once: true });
+  };
+  markPaused(ipcRenderer.sendSync("moss:window-paused-now"));
+  ipcRenderer.on("moss:window-paused", (_event, paused: unknown) => markPaused(paused));
   const activated = (): boolean => (navigator as { userActivation?: { isActive: boolean } }).userActivation?.isActive === true;
   const token = isLayer ? new URLSearchParams(location.search).get("mount") ?? undefined : undefined;
   const listeners = new Set<(m: LayerMessage) => void>();
@@ -55,9 +81,10 @@ if (isRoot || isLayer) {
     setProps: (child, props) => ipcRenderer.send("moss:props", { child, props }),
     callback: (id, args) => ipcRenderer.send("moss:callback", { id, args }),
     reportSize: (height) => ipcRenderer.send("moss:size", { height }),
+    holdAwake: (held, opts) => ipcRenderer.send("moss:hold", { held, ...(opts?.survivesQuit === true ? { survivesQuit: true } : {}) }),
     release: (mounts) => ipcRenderer.send("moss:release", { mounts: [...mounts] }),
     reload: (child) => ipcRenderer.invoke("moss:reload", { child }),
-    sleep: (child) => ipcRenderer.send("moss:sleep", { child }),
+    sleep: (child) => ipcRenderer.invoke("moss:sleep", { child }),
     wake: (child) => ipcRenderer.invoke("moss:wake", { child }),
     rectReply: (id, rect) => ipcRenderer.send("moss:rect-reply", { id, rect }),
     menu: (mount, items, x, y) => ipcRenderer.invoke("moss:menu", { mount, items, x, y }),
@@ -75,6 +102,7 @@ if (isRoot || isLayer) {
     userSend: (mount, to, message) => ipcRenderer.invoke("moss:user-send", { mount, to, message, active: activated() }),
     shell: (mount, method, args) => ipcRenderer.invoke("moss:shell", { mount, method, args, active: activated() }),
     shellReport: (mount, report) => ipcRenderer.send("moss:shell-report", { mount, report }),
+    sessionWindow: (mount, ask) => ipcRenderer.send("moss:session-window", { mount, ask }),
     api: (mount, method, params) => ipcRenderer.invoke("moss:api", { mount, method, params, active: activated() }),
     terminalInput: (mount, terminalId, input) => ipcRenderer.invoke("moss:terminal-input", { mount, terminalId, input }),
     dragOffer: (mount, offer) => ipcRenderer.invoke("moss:drag-offer", { mount, offer }),
@@ -125,7 +153,7 @@ if (isRoot || isLayer) {
   document.addEventListener("DOMContentLoaded", () => page.apply());
   contextBridge.exposeInMainWorld("mossSealed", {
     answer: (option: string, children?: readonly string[], press?: unknown) => ipcRenderer.invoke("moss:sealed-answer", { token, option, children, press }),
-    visible: (visible: boolean) => void ipcRenderer.send("moss:sealed-visible", { token, visible }),
+    visible: (visible: boolean, terms?: unknown) => void ipcRenderer.send("moss:sealed-visible", { token, visible, terms }),
     // The report a press asked for (a new observer made at the press): whether the button showed whole and uncovered right then, and how
     // long the report took. The answer that follows is taken only on this.
     fresh: (seen: boolean, ms: number, press?: unknown) => void ipcRenderer.send("moss:sealed-fresh", { token, seen, ms, press }),

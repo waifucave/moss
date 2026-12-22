@@ -19,15 +19,23 @@ export interface DaemonAgentRecord {
   pluginId?: string;
   bot?: string;
   parent?: string;
+  /** Model-named member folder, including when a peer reopens it. */
+  projectMember?: true;
   computer: string;
   /** The root's tree path. */
   root: string;
   /** A routine's raised level the delegation runs at (§7). */
   level?: Level;
+  /** The approval level the person chose for a session run here for another computer (`session.setLevel`), which keeps the
+   *  session's view: this computer holds it so a restart keeps it. A session this computer keeps itself holds it in its own record. */
+  chosen?: Level;
   /** The agent's own session id, for `session/load` or `session/resume`. */
   agentSessionId?: string;
   /** The plugin agent definition it started from, `<plugin>:<id>`. */
   definition?: string;
+  /** The person opened it from MOSS's own window (`agent.start` from the app), which draws what an agent writes in
+   *  OpenUI Lang: its instructions carry the visual answers section, at each start of the session (a reattach too). */
+  visual?: true;
   /** The name of the session's bridge server (`moss_` and 16 hex digits). It is the session's for good: the agent's own
    *  history holds the tools it was offered under that name (`mcp__<server>__<tool>`, its frozen tool list and the tools it
    *  loaded), so a reattach after a restart goes on under the same name, never a new one that leaves that history naming a
@@ -55,16 +63,45 @@ export function writeAgentRecord(home: string, rec: DaemonAgentRecord): void {
 }
 
 export function readAgentRecord(home: string, sessionId: string): DaemonAgentRecord | undefined {
+  const r = readAgentRecordFully(home, sessionId);
+  return r.kind === "ok" ? r.record : undefined;
+}
+
+/** Read errors that pass by themselves (too many open files, a busy or briefly unavailable file, an I/O error): the read is tried
+ *  again later. Any other error counts as for good. */
+const TRANSIENT_READ_ERRORS: ReadonlySet<string> = new Set(["EMFILE", "ENFILE", "EBUSY", "EAGAIN", "EINTR", "EIO"]);
+
+/** The daemon's record, or why not: `missing` and `malformed` hold for good; `transient` is a read error that may pass
+ *  (a reattach tries again later instead of ending a live agent). `read` is for tests. */
+export type AgentRecordRead =
+  | { kind: "ok"; record: DaemonAgentRecord }
+  | { kind: "missing" }
+  | { kind: "malformed" }
+  | { kind: "transient"; code: string };
+
+export function readAgentRecordFully(home: string, sessionId: string, read: (path: string) => string = (path) => readFileSync(path, "utf8")): AgentRecordRead {
+  let text: string;
   try {
-    const r = JSON.parse(readFileSync(agentRecordPath(home, sessionId), "utf8")) as Partial<DaemonAgentRecord>;
-    if (r.v !== 1 || r.sessionId !== sessionId || typeof r.backend !== "string" || typeof r.root !== "string" || typeof r.computer !== "string") return undefined;
-    if (r.level !== undefined && !(LEVELS as readonly string[]).includes(r.level)) return undefined;
-    // A name of any other shape is dropped, not trusted: the session then gets a new one.
-    if (r.bridge !== undefined && !(typeof r.bridge === "string" && BRIDGE_NAME_RE.test(r.bridge))) delete r.bridge;
-    return r as DaemonAgentRecord;
-  } catch {
-    return undefined;
+    text = read(agentRecordPath(home, sessionId));
+  } catch (err) {
+    const code = (err as { code?: unknown }).code;
+    if (typeof code === "string" && TRANSIENT_READ_ERRORS.has(code)) return { kind: "transient", code };
+    return code === "ENOENT" ? { kind: "missing" } : { kind: "malformed" };
   }
+  let r: Partial<DaemonAgentRecord>;
+  try {
+    r = JSON.parse(text) as Partial<DaemonAgentRecord>;
+  } catch {
+    return { kind: "malformed" };
+  }
+  if (r === null || typeof r !== "object") return { kind: "malformed" };
+  if (r.v !== 1 || r.sessionId !== sessionId || typeof r.backend !== "string" || typeof r.root !== "string" || typeof r.computer !== "string") return { kind: "malformed" };
+  if (r.level !== undefined && !(LEVELS as readonly string[]).includes(r.level)) return { kind: "malformed" };
+  if (r.chosen !== undefined && !(LEVELS as readonly string[]).includes(r.chosen)) delete r.chosen;
+  // A name of any other shape is dropped, not trusted: the session then gets a new one.
+  if (r.bridge !== undefined && !(typeof r.bridge === "string" && BRIDGE_NAME_RE.test(r.bridge))) delete r.bridge;
+  if (r.visual !== undefined && r.visual !== true) delete r.visual;
+  return { kind: "ok", record: r as DaemonAgentRecord };
 }
 
 export function removeAgentRecord(home: string, sessionId: string): void {

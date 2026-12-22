@@ -1,30 +1,77 @@
 #!/bin/bash
 # lane: run CI on GitHub for the branch you are on, so many lanes can be checked at once without queuing on one Mac.
 #
-#   scripts/ci/lane start [--all] [--parked] [--only acceptance|acceptance-linux|acceptance-windows|computers-windows|win-peer-probe]
+#   scripts/ci/lane start [--scoped | --all] [--why "<text>"] [--parked] [--areas a,b] [--units u,v]
+#                         [--only acceptance|acceptance-linux|acceptance-windows|computers-windows|win-peer-probe|acceptance-upgrade[,...]] [--from <rev>]
 #                                               push this branch, start CI on it, print the run's number and address.
-#                                               The run is SCOPED: the jobs your branch's changes since its merge-base with
-#                                               origin/lane-int/moss need (every area you touched with its full checks, the acceptance
-#                                               units you touched; a path no area maps runs everything). --all runs every job but the PARKED ones.
+#                                               The run is an OWN run (the default): YOUR checks for your branch's changes since its merge-base
+#                                               with origin/lane-int/moss (scripts/ci-changes.ts ownAreasFor): names and layout, typecheck,
+#                                               lockfiles and codegen always; the unit tests of what you touched on Linux, their macOS and Windows
+#                                               legs only when a changed file names that system (a per-OS list, a .darwin./-mac/-win/windows name
+#                                               marker, a platform guard in the file); a diff of test files only runs each file's own job and
+#                                               nothing that builds; builds, packages, installers, the sealed core, the Windows fence, parity and
+#                                               acceptance units only for their own sources. A path no area maps, CI's own definition, the
+#                                               toolchain or a lockfile runs what --scoped would. A green OWN run is not a full run: the merge
+#                                               queue's full run guards main.
+#                                               --areas a,b    also run these areas (ci-changes.ts area names, or parity), e.g. --areas packages
+#                                               --units u,v    also run these acceptance units (scripts/ci/acceptance-units.ts ON_GITHUB)
+#                                               --scoped       every area you touched with its full checks, the acceptance units you touched
+#                                               --all          every job but the PARKED ones
+#                                               --why "<text>" the reason for --scoped or --all. On a lane/** branch they run as an OWN run unless you give
+#                                               one (--why, or --areas): ci.yml's `changes` job decides, and the run's scope line says "asked scoped,
+#                                               ran own: no reason given (why=)". A scoped or full run is ~100 jobs, many on the account's few
+#                                               macOS runners; own runs and the merge queue's full run are what a lane needs. Never lowered on
+#                                               lane-int/*, main, the queue or the twice-a-day run.
+#                                               A newer head also cancels this branch's QUEUED runs of older heads (every workflow; a run that is
+#                                               in progress, or one with at least half of its jobs finished, skipped ones not counted, is kept: GitHub shows a run as queued
+#                                               again while its last jobs wait for a machine): lane start does it before it starts the run, and
+#                                               ci.yml's `changes` job does it for a push or a run started by hand. One line per run cancelled or kept.
 #                                               PARKED (swift, cowork): macOS jobs for parts the first release does not ship (the old Chrome
 #                                               extension's native host, Cowork's launcher and libkrun queue). They run only when their own
 #                                               sources changed since the merge-base, --all or not; --parked runs them whatever you changed.
+#                                               --only a,b     one run per item, each started as one --only run is.
+#                                               The phone apps (MOSS, MOSS Code) have workflows of their own, not ci.yml: lane start runs none of them.
+#   scripts/ci/lane own-tests [--run]          the LOCAL half of an own run: the test files that read, import or sit beside a file you changed
+#                                               since the merge-base, by the job that runs them and its systems; --run runs the ones this
+#                                               machine's system runs, with the pinned bun, one at a time (scripts/ci/plan.ts --tests)
 #   scripts/ci/lane wait [run]                  block until the run ends, print each job's result and time and the run's scope; exits 0
 #                                               when the `lane gate` job passed (Windows aside), 1 when it did not
 #   scripts/ci/lane failures [run]              each failed job's failing steps and the error lines of their logs
 #   scripts/ci/lane rerun [run]                 run only the failed jobs of a finished run again, ONCE (a second rerun is refused: find the
 #                                               cause); then scripts/ci/lane wait
+#   scripts/ci/lane gate [--why "<reason>"] <branch>
+#                                               the check before a lane lands (the controller runs it before every merge, a lead before it hands
+#                                               over): for the branch's CURRENT head (origin/<branch>) it prints the branch's own run on that head
+#                                               ("CI · all · own", a manual ci.yml run whose head is the head: another kind of run, a push, a
+#                                               scoped or full or acceptance run, is never taken as it; the newest finished one if there are
+#                                               several, else the newest): its id, address and state; each red job and each job that was cancelled or
+#                                               never started (skipped ones are normal and not listed); the run's scope line; the commits made after
+#                                               the last GREEN own run of the branch (or "no green own run"). An own run on an older head is named,
+#                                               with how many commits since. A red typecheck is listed as a red job; the macOS jobs show as skipped.
+#                                               It also prints the acceptance units the change NEEDED (those whose own sources the diff touches: an own run's
+#                                               rules, scripts/ci-changes.ts) that the own run did not run (the run's "scope units" annotation), and, for the
+#                                               shell's code and the base theme, the moss unit's Windows run (`acceptance-windows`, which `lane start` also
+#                                               starts after such an own run): any missing makes it exit non-zero. What a full scoped run would ALSO pick
+#                                               (every unit for any plugin, app or engine file) is a note and does not fail it.
+#                                               Exit 0 when the own run on the head FINISHED (red or green: reds are printed for you to judge) and ran every
+#                                               unit the change needs; non-zero when there is none, or it is queued, in progress or cancelled, or units are missing.
+#                                               --why "<reason>"  passes anyway (exit 0) and prints the reason in its first line.
 #   scripts/ci/lane result [sha]                the gate and every check that is not green, from the commit's check-runs (the run's job
 #                                               list often answers HTTP 502; this does not need it); default: HEAD
 #
 # Windows acceptance: only with `--only acceptance-windows`, until it is green; then it joins the ordinary run (the one condition to flip is on the
 # `acceptance-windows` job in .github/workflows/ci.yml). `--only computers-windows` runs the `computers` unit alone with both engines on one Windows
 # runner (lane XC, owed item 7), likewise. `--only win-peer-probe` runs the Windows peer folder's probe alone (lane XC,
-# docs/windows-peer-folder.md §5 test 0).
+# docs/windows-peer-folder.md §5 test 0). `--only acceptance-upgrade` runs the upgrade pair from source alone (scripts/acceptance/upgrade.ts,
+# one macOS job of up to 25 minutes); `--from <rev>` names its old build (default: ci.yml's, try 31). Nothing else starts that job.
 # `run` defaults to the newest run of this branch's HEAD commit. `--only acceptance` runs just the acceptance units (and the names and
 # layout checks), to run them again after a fix. What a lane reads is `lane gate`: every job but the Windows ones, plus the acceptance
 # run (a red Windows job shows in the table and does not fail the lane gate). The gate prints its scope: which areas ran and which were
-# skipped as untouched, so a green over a scoped run is never read as a full run.
+# skipped as untouched, so a green over an own or a scoped run is never read as a full run.
+# On an integration branch (lane-int/*) a push starts only the TIP checks (names and layout, typecheck, lockfiles, protocol codegen): the
+# FULL run is main's merge queue at a landing and the twice-a-day run on the tip of lane-int/moss (.github/workflows/nightly-lane-int.yml).
+# A try is cut only from a commit that has a green full run (the twice-a-day one, or one dispatched with `gh workflow run ci.yml --ref <branch>
+# -f only=all -f scope=all`; its title reads `CI · all · all`). A green over `TIP CHECKS ONLY` is never a full run.
 # It needs `gh`, signed in with access to this repository, and `jq`. It pushes only the branch you are on and starts only ci.yml.
 # LANE_BASE_REF names another integration branch to count your changes from (default origin/lane-int/moss).
 set -u
@@ -34,8 +81,11 @@ command -v gh >/dev/null || die "the GitHub CLI (gh) is not installed"
 command -v jq >/dev/null || die "jq is not installed"
 branch="$(git rev-parse --abbrev-ref HEAD)"
 sha="$(git rev-parse HEAD)"
-[ "$branch" != HEAD ] || die "a detached HEAD: check out your lane's branch"
-case "$branch" in main) die "this is main: CI for main runs through the merge queue" ;; esac
+# (`gate` is given its branch and reads origin/<branch>: it works from a detached checkout, a merge tree, or any branch)
+if [ "${1:-}" != gate ]; then
+  [ "$branch" != HEAD ] || die "a detached HEAD: check out your lane's branch"
+  case "$branch" in main) die "this is main: CI for main runs through the merge queue" ;; esac
+fi
 base_ref="${LANE_BASE_REF:-origin/lane-int/moss}"
 # What a lane's changes are counted from can only be an integration branch or main: `LANE_BASE_REF=HEAD` (or a branch of your own) counts nothing and
 # would start a run that checks nothing.
@@ -81,30 +131,69 @@ print_scope() {
   if [ -n "$lines" ]; then
     printf '%s\n' "$lines"
     case "$lines" in *"(0 file(s) changed"*) echo "lane: WARNING: this run counted ZERO changed files, so it checked almost nothing; its green means nothing. Start it again from a branch that has your commits (scripts/ci/lane start)." ;; esac
+    case "$lines" in *"OWN RUN"*) echo "lane: this is an OWN run: only your own checks ran (Linux first; macOS and Windows legs only for files that name them; builds, packages and acceptance only for their own sources). It is NOT a full run: the merge queue's full run checks the rest. scripts/ci/lane start --scoped or --all runs more." ;; esac
     case "$lines" in *"SCOPED RUN"*) echo "lane: this is a SCOPED run: an area listed as skipped did not run because your changes do not touch it; the integration branch's own run covers everything. scripts/ci/lane start --all runs every job." ;; esac
   else
     echo "scope: not reported by this run (it ran before scoped starts, or the annotation is not readable): read it as a full run only if it was started with --all"
   fi
 }
 
+# Did the run's `lane gate` job run to an end (success or failure)? (args: jobs_tsv's lines.) A job cut off by its own time limit makes the whole run
+# read "cancelled", but the gate job (`always()`) still runs after it; a run somebody cancelled stops the gate job too.
+gate_ran() {
+  printf '%s\n' "$1" | awk -F'\t' '$3 == "lane gate" && ($1 == "success" || $1 == "failure") {f = 1} END {exit !f}'
+}
+
 cmd="${1:-}"; [ $# -gt 0 ] && shift
 case "$cmd" in
   start)
-    only=all; scope=scoped; parked=false
+    onlys=all; scope=own; parked=false; areas=""; units=""; from=""; why=""
     while [ $# -gt 0 ]; do
       case "$1" in
         --all) scope=all; shift ;;
+        --scoped) scope=scoped; shift ;;
+        --why) why="${2:-}"; [ -n "${why//[[:space:]]/}" ] || die "--why takes the reason for the scoped or full run (free text)"; shift 2 ;;
         --parked) parked=true; shift ;;
-        --only) only="${2:-}"; { [ "$only" = acceptance ] || [ "$only" = acceptance-linux ] || [ "$only" = acceptance-windows ] || [ "$only" = computers-windows ] || [ "$only" = win-peer-probe ]; } || die "--only takes acceptance, acceptance-linux, acceptance-windows, computers-windows or win-peer-probe"; shift 2 ;;
+        --areas) areas="${2:-}"; [ -n "$areas" ] || die "--areas takes a comma list of area names"; shift 2 ;;
+        --units) units="${2:-}"; [ -n "$units" ] || die "--units takes a comma list of acceptance units"; shift 2 ;;
+        --from) from="${2:-}"; [ -n "$from" ] || die "--from takes the old build's commit or tag (with --only acceptance-upgrade)"; shift 2 ;;
+        --only) onlys="${2:-}"
+          [ -n "${onlys//,/}" ] || die "--only takes acceptance, acceptance-linux, acceptance-windows, computers-windows, win-peer-probe or acceptance-upgrade (a comma list: one run each)"
+          for o in ${onlys//,/ }; do
+            { [ "$o" = acceptance ] || [ "$o" = acceptance-linux ] || [ "$o" = acceptance-windows ] || [ "$o" = computers-windows ] || [ "$o" = win-peer-probe ] || [ "$o" = acceptance-upgrade ]; } || die "--only takes acceptance, acceptance-linux, acceptance-windows, computers-windows, win-peer-probe or acceptance-upgrade (a comma list: one run each)"
+          done
+          shift 2 ;;
         *) die "unknown option $1 (scripts/ci/lane with no arguments prints the usage)" ;;
       esac
     done
+    case ",$onlys," in *,acceptance-upgrade,*) ;; *) [ -z "$from" ] || die "--from names the old build of --only acceptance-upgrade" ;; esac
+    [ -z "$areas" ] || [ "$scope" = own ] || die "--areas names areas for an own run: --scoped and --all run their areas already"
+    [ -z "$why" ] || [ "$scope" != own ] || die "--why gives the reason for --scoped or --all: an own run needs none"
+    # What the workflow will decide (ci.yml, scripts/ci-changes.ts effectiveScope): on a lane/** branch a scoped or full run with no reason is an OWN run.
+    # `scope` is what is asked of the workflow; `pscope` is the one this script previews and plans with.
+    pscope="$scope"
+    case "$branch" in
+      lane/*) if [ "$scope" != own ] && [ -z "$why" ]; then
+          pscope=own
+          say "no --why: the $scope run you asked for will be an OWN run (your own checks, not ~100 jobs); give --why \"<the reason>\" to run it as asked"
+        fi ;;
+    esac
+    # (`--units` adds units to an own run, or picks the units of an --only acceptance run; a scoped or full run takes its own)
+    case ",$onlys," in *,all,*) [ -z "$units" ] || [ "$scope" = own ] || die "--units adds units to an own run (or picks them for --only acceptance): --scoped and --all take theirs from the diff" ;; esac
     [ -z "$(git status --porcelain --untracked-files=no)" ] || say "note: uncommitted changes are not in the run (it runs what is pushed)"
     case "$branch" in
-      lane-int/*) say "pushing $branch: a push to an integration branch starts CI by itself, and runs every area"
+      lane-int/*) say "pushing $branch: a push to an integration branch starts the tip checks only (names and layout, typecheck, lockfiles, protocol codegen), NOT a full run; the full run is the merge queue's and the twice-a-day one's (nightly-lane-int.yml); start one now with: gh workflow run ci.yml --ref $branch -f only=all -f scope=all"
         git push origin "HEAD:refs/heads/$branch" >&2 || die "the push failed"
         for i in $(seq 1 12); do run="$(find_run)"; [ -n "$run" ] && break; sleep "${LANE_TEST_POLL:-5}"; done ;;
       *) git push origin "HEAD:refs/heads/$branch" >&2 || die "the push failed"
+        # A newer head cancels this lane's QUEUED runs on older heads, whatever the workflow (in progress, or half its jobs finished: kept; a failure only warns).
+        case "$branch" in lane/*)
+          top0="$(git rev-parse --show-toplevel)"
+          if [ -x "$top0/scripts/pinned-bun" ] && [ -f "$top0/scripts/ci/lane-runs.ts" ]; then
+            "$top0/scripts/pinned-bun" "$top0/scripts/ci/lane-runs.ts" cancel-older --ref "$branch" --sha "$sha" >&2 || say "warning: could not cancel older queued runs"
+          fi ;;
+        esac
+        for only in ${onlys//,/ }; do
         args=(-f "only=$only")
         if [ "$only" = all ]; then
           git fetch origin "${base_ref#origin/}" >/dev/null 2>&1 || say "note: could not refresh $base_ref; counting from the copy here"
@@ -122,19 +211,26 @@ case "$cmd" in
           fi
           top="$(git rev-parse --show-toplevel)"
           plan=("$top/scripts/pinned-bun" "$top/scripts/ci/plan.ts")
-          # A merge-base equal to HEAD (nothing of yours since it) counts no file: a scoped run over nothing runs nothing, so it is every job instead.
-          if [ -n "$mb" ] && [ "$scope" = scoped ] && [ -z "$(git diff --name-only --no-renames "$mb" HEAD 2>/dev/null | head -1)" ]; then
-            say "NO CHANGED FILE since the merge-base with $base_ref (${mb:0:9}): a scoped run over nothing would check nothing, so this run starts EVERY job"
+          # A merge-base equal to HEAD (nothing of yours since it) counts no file: a run over nothing runs nothing, so it is every job instead.
+          if [ -n "$mb" ] && [ "$pscope" != all ] && [ -z "$(git diff --name-only --no-renames "$mb" HEAD 2>/dev/null | head -1)" ]; then
+            say "NO CHANGED FILE since the merge-base with $base_ref (${mb:0:9}): a $scope run over nothing would check nothing, so this run starts EVERY job"
             mb=""
           fi
           if [ -n "$mb" ]; then
             # The base goes with --all too: the PARKED areas (swift, cowork) take only their own sources from the diff, whatever the scope.
             args+=(-f "scope=$scope" -f "base=$mb")
-            if [ "$scope" = scoped ]; then
-              say "scoped run: your changes since ${mb:0:9} (the merge-base with $base_ref); --all runs every job but the parked ones"
+            [ -z "$why" ] || args+=(-f "why=$why")
+            if [ "$pscope" = own ]; then
+              say "own run: your own checks for your changes since ${mb:0:9} (the merge-base with $base_ref); NOT a full run (the merge queue's is); --scoped or --all runs more"
+              say "its local half: scripts/ci/lane own-tests --run runs here the tests that read, import or sit beside what you changed"
+              plan+=(--own --base "$mb")
+              [ -z "$areas" ] || { args+=(-f "areas=$areas"); plan+=(--areas "$areas"); }
+              [ -z "$units" ] || plan+=(--units "$units")
+            elif [ "$pscope" = scoped ]; then
+              say "scoped run (why: $why): your changes since ${mb:0:9} (the merge-base with $base_ref); --all runs every job but the parked ones"
               plan+=(--base "$mb")
             else
-              say "full run: every area but the parked ones (swift, cowork), which run only for their own sources changed since ${mb:0:9}"
+              say "full run (why: $why): every area but the parked ones (swift, cowork), which run only for their own sources changed since ${mb:0:9}"
               plan+=(--all --parked-base "$mb")
             fi
             [ "$parked" = true ] && plan+=(--parked)
@@ -142,7 +238,7 @@ case "$cmd" in
             say "no usable merge-base with $base_ref: running every job, the parked ones too (fail closed)"
             args+=(-f scope=all)
             parked=true
-            plan+=(--all --parked)
+            plan=("$top/scripts/pinned-bun" "$top/scripts/ci/plan.ts" --all --parked)
           fi
           [ "$parked" = true ] && args+=(-f parked=true)
           # Said on EVERY start, so --all is never read as "every job": the parked areas run for their own sources only.
@@ -151,19 +247,44 @@ case "$cmd" in
           else
             say "parked areas (swift: the old Chrome extension's native host; cowork: Cowork's launcher and libkrun queue): run ONLY when their own sources changed since the merge-base, --all or not; --parked runs them"
           fi
-          # What it will start, from ci.yml's own conditions (best effort: the run's own scope line is the record).
-          if [ -x "$top/scripts/pinned-bun" ] && [ -f "$top/scripts/ci/plan.ts" ]; then "${plan[@]}" 2>/dev/null | sed 's/^/lane: this run: /' >&2 || true; fi
+          # What it will start, from ci.yml's own conditions (the run's own scope line is the record). An area or unit name the plan does
+          # not know is refused here, before the run starts.
+          if [ -x "$top/scripts/pinned-bun" ] && [ -f "$top/scripts/ci/plan.ts" ]; then
+            planned="$("${plan[@]}" 2>&1)"; pst=$?
+            [ "$pst" != 2 ] || die "$(printf '%s' "$planned" | tail -1)"
+            [ "$pst" != 0 ] || printf '%s\n' "$planned" | sed 's/^/lane: this run: /' >&2
+          fi
         else
           args+=(-f scope=all)
         fi
+        [ -z "$units" ] || args+=(-f "units=$units")
+        [ "$only" != acceptance-upgrade ] || [ -z "$from" ] || args+=(-f "from=$from")
         before="$(find_run)"
-        gh workflow run ci.yml --ref "$branch" "${args[@]}" >&2 || die "could not start ci.yml on $branch"
+        gh workflow run ci.yml --ref "$branch" "${args[@]}" >&2 || die "could not start ci.yml on $branch (only=$only)"
         run=""
-        for i in $(seq 1 12); do sleep "${LANE_TEST_POLL:-5}"; run="$(find_run)"; [ -n "$run" ] && [ "$run" != "$before" ] && break; run=""; done ;;
+        for i in $(seq 1 12); do sleep "${LANE_TEST_POLL:-5}"; run="$(find_run)"; [ -n "$run" ] && [ "$run" != "$before" ] && break; run=""; done
+        [ -n "$run" ] || die "no run of $sha (only=$only) showed up yet: scripts/ci/lane wait finds it later"
+        echo "run $run  $(gh run view "$run" --json url --jq .url)"
+        done
+        # An own run of a change the Windows acceptance presses on (scripts/ci-changes.ts OWN_WINDOWS_UNITS: the shell's code, the base theme) also
+        # starts `acceptance-windows` for those units, which no run starts unless asked.
+        case ",$onlys," in *,all,*) if [ "$pscope" = own ] && [ -n "${mb:-}" ] && [ -x "${top:-}/scripts/pinned-bun" ]; then
+          wunits="$("$top/scripts/pinned-bun" "$top/scripts/ci-changes.ts" --windows-units --base "$mb" 2>/dev/null | jq -r 'if type == "array" then join(",") else "" end' 2>/dev/null || true)"
+          if [ -n "$wunits" ]; then
+            say "this change is pressed on by the Windows acceptance too: starting acceptance-windows for $wunits"
+            "$0" start --only acceptance-windows --units "$wunits" || say "warning: could not start acceptance-windows for $wunits: scripts/ci/lane start --only acceptance-windows --units $wunits"
+          fi
+        fi ;; esac
+        exit 0 ;;
     esac
     [ -n "${run:-}" ] || die "no run of $sha showed up yet: scripts/ci/lane wait finds it later"
     echo "run $run  $(gh run view "$run" --json url --jq .url)"
     ;;
+  own-tests)
+    git fetch origin "${base_ref#origin/}" >/dev/null 2>&1 || say "note: could not refresh $base_ref; counting from the copy here"
+    mb="$(git merge-base HEAD "$base_ref" 2>/dev/null)" || die "no merge-base with $base_ref"
+    top="$(git rev-parse --show-toplevel)"
+    exec "$top/scripts/pinned-bun" "$top/scripts/ci/plan.ts" --tests --base "$mb" "$@" ;;
   wait)
     run="${1:-$(find_run)}"; [ -n "$run" ] || die "no run of $sha: scripts/ci/lane start first"
     say "waiting for run $run"
@@ -182,6 +303,10 @@ case "$cmd" in
       exit 1
     fi
     printf '%s\n' "$rows" | awk -F'\t' '$1 != "skipped" {print $1 "\t" $2 "\t" $3}' | sort -t$'\t' -k3,3
+    if [ "$conclusion" = cancelled ] && gate_ran "$rows"; then
+      echo "lane: the run reads cancelled, but its lane gate ran: a job hit its time limit (listed above as cancelled), nobody cancelled the run"
+      conclusion=timed_out_job
+    fi
     if [ "$conclusion" = cancelled ]; then
       echo "lane gate: cancelled (a newer run on this branch superseded it, or it was cancelled by hand): wait for the newer run: scripts/ci/lane wait"
       exit 1
@@ -213,6 +338,138 @@ case "$cmd" in
     gh run rerun "$run" --failed >&2 || die "could not start the rerun of run $run's failed jobs"
     say "run $run: its failed jobs run again (attempt 2), with the jobs that wait on them (the gates). Report both results; an acceptance unit that failed is a fault until proven otherwise."
     say "now: scripts/ci/lane wait $run" ;;
+  gate)
+    why=""; gbranch=""
+    while [ $# -gt 0 ]; do
+      case "$1" in
+        --why) why="${2:-}"; [ -n "${why//[[:space:]]/}" ] || die "--why takes the reason the gate is passed anyway (free text)"; shift 2 ;;
+        -*) die "unknown option $1 (scripts/ci/lane with no arguments prints the usage)" ;;
+        *) [ -z "$gbranch" ] || die "gate takes one branch"; gbranch="${1#origin/}"; shift ;;
+      esac
+    done
+    [ -n "$gbranch" ] || die "gate takes the branch to check: scripts/ci/lane gate <branch>"
+    [ -z "$why" ] || echo "lane gate PASSED ANYWAY: $why"
+    git fetch -q origin "+refs/heads/$gbranch:refs/remotes/origin/$gbranch" 2>/dev/null || true
+    ghead="$(git rev-parse --verify --quiet "origin/$gbranch^{commit}")" || die "no branch $gbranch on origin"
+    # The branch's own runs, newest first: a manual ci.yml run titled "CI · all · own". A push run, a scoped or full run, an acceptance run
+    # is never one of them.
+    own="$(gh run list --workflow ci.yml --branch "$gbranch" --limit 100 --json databaseId,headSha,status,conclusion,event,displayTitle,createdAt,url \
+      --jq '[.[] | select(.event == "workflow_dispatch" and .displayTitle == "CI · all · own")] | sort_by(.createdAt) | reverse | .[] | [.databaseId, .headSha, .status, (.conclusion // ""), .url] | @tsv' 2>/dev/null)" \
+      || die "the run list of $gbranch did not answer (rate limit? gh api rate_limit --jq .resources.core)"
+    echo "branch: $gbranch  head: ${ghead:0:10}"
+    on_head="$(printf '%s\n' "$own" | awk -F'\t' -v h="$ghead" '$2 == h')"
+    # A finished run: completed and not cancelled, or one that reads cancelled only because a job hit its time limit (its `lane gate` job still ran).
+    finished=""; cutoff=""
+    while IFS=$'\t' read -r crid csha cst ccon curl; do
+      [ "$cst" = completed ] || continue
+      if [ "$ccon" != cancelled ]; then finished="$(printf '%s\t%s\t%s\t%s\t%s' "$crid" "$csha" "$cst" "$ccon" "$curl")"; break; fi
+      if crows="$(jobs_tsv "$crid" 2>/dev/null)" && gate_ran "$crows"; then finished="$(printf '%s\t%s\t%s\t%s\t%s' "$crid" "$csha" "$cst" "$ccon" "$curl")"; cutoff=1; break; fi
+    done <<<"$on_head"
+    rc=1
+    if [ -z "$on_head" ]; then
+      echo "own run: NONE on this head (${ghead:0:10})"
+      older="$(printf '%s\n' "$own" | awk -F'\t' 'NF {print; exit}')"
+      if [ -n "$older" ]; then
+        IFS=$'\t' read -r orid osha ost ocon ourl <<<"$older"
+        n="$(git rev-list --count "$osha..$ghead" 2>/dev/null || echo "?")"
+        echo "own run on an older head: $orid on ${osha:0:10} ($n commit(s) since), $ost${ocon:+ / $ocon}  $ourl"
+      else
+        echo "no own run of this branch at all: scripts/ci/lane start"
+      fi
+    elif [ -z "$finished" ]; then
+      IFS=$'\t' read -r rid _ rst rcon rurl <<<"$(printf '%s\n' "$on_head" | head -1)"
+      if [ "$rst" = completed ] && [ "$rcon" = cancelled ]; then
+        echo "own run $rid: cancelled  $rurl"
+      else
+        echo "own run $rid: $rst (not finished)  $rurl"
+      fi
+      echo "no finished own run on this head: scripts/ci/lane wait $rid"
+    else
+      IFS=$'\t' read -r rid _ rst rcon rurl <<<"$finished"
+      echo "own run $rid: $rst / $rcon${cutoff:+ (a job hit its time limit: the run reads cancelled, but its lane gate ran and nobody cancelled it)}  $rurl"
+      rc=0
+      if rrows="$(jobs_tsv "$rid")"; then
+        reds="$(printf '%s\n' "$rrows" | awk -F'\t' '$1 == "failure" || $1 == "timed_out" || $1 == "action_required" {print "  red: " $3 "  (job " $4 ")"}')"
+        cut="$(printf '%s\n' "$rrows" | awk -F'\t' '$1 == "cancelled" && $2 != "-" {print "  cut off (started, then stopped: its time limit, or a cancel): " $3 "  (job " $4 ", ran " $2 ")"}')"
+        notrun="$(printf '%s\n' "$rrows" | awk -F'\t' '($1 == "cancelled" && $2 == "-") || $1 == "queued" || $1 == "in_progress" || $1 == "waiting" || $1 == "pending" || $1 == "requested" {print "  not run (" $1 "): " $3 "  (job " $4 ")"}')"
+        [ -z "$reds" ] || printf '%s\n' "$reds"
+        [ -z "$cut" ] || printf '%s\n' "$cut"
+        [ -z "$notrun" ] || printf '%s\n' "$notrun"
+        [ -n "$reds$cut$notrun" ] || echo "  no red job, none cut off, none cancelled or never started"
+        print_scope "$rrows"
+      else
+        echo "  (the run's job list did not answer: scripts/ci/lane result ${ghead:0:9} later)"
+      fi
+    fi
+    # The acceptance units the change NEEDED that the own run did not run: the units whose own sources the diff touches (an own run's rules:
+    # scripts/ci-changes.ts ownAreasFor, OWN_UNITS and the step files; every unit when CI's own definition changed). A scoped run also
+    # takes EVERY unit for any plugin, app or engine file (fail closed): that is printed as a note and does not fail the gate.
+    if [ "$rc" = 0 ]; then
+      git fetch -q origin "${base_ref#origin/}" 2>/dev/null || true
+      top="$(cd "$(dirname "$0")/../.." && pwd)"
+      mb="$(git merge-base "$ghead" "$base_ref" 2>/dev/null || true)"
+      uerr="$(mktemp 2>/dev/null || echo /dev/null)"
+      units_of() { "$top/scripts/pinned-bun" "$top/scripts/ci-changes.ts" "$@" 2>>"$uerr" | sed -n 's/^acceptance_units=//p'; }
+      need=""; wide=""; wneed=""
+      if [ -n "$mb" ]; then
+        need="$(units_of --own --base "$mb" --head "$ghead")"
+        wide="$(units_of --base "$mb" --head "$ghead")"
+        wneed="$("$top/scripts/pinned-bun" "$top/scripts/ci-changes.ts" --windows-units --base "$mb" --head "$ghead" 2>>"$uerr")"
+      fi
+      gid="$(printf '%s\n' "${rrows:-}" | awk -F'\t' '$3 == "lane gate" {print $4; exit}')"
+      ranmsg=""; [ -z "$gid" ] || ranmsg="$(gh api "repos/{owner}/{repo}/check-runs/$gid/annotations" --jq '.[] | select(.title == "scope units") | .message' 2>/dev/null | head -1)"
+      ranlist="${ranmsg#acceptance units: }"
+      if ! printf '%s' "$need" | jq -e 'type == "array"' >/dev/null 2>&1; then
+        echo "acceptance units the change needs: could not be worked out here (base ${mb:-none}); read the scope above. The error:"
+        { [ -s "$uerr" ] && tail -4 "$uerr" || echo "(no merge-base with $base_ref, or no output)"; } | sed 's/^/  /'
+        rc=1
+      elif [ -z "$ranmsg" ]; then
+        echo "acceptance units: the own run does not report which it ran (an older run): $(printf '%s' "$need" | jq -r 'if length == 0 then "none" else join(", ") end') needed"
+        rc=1
+      else
+        [ "$ranlist" != none ] || ranlist="[]"
+        missing="$(jq -rn --argjson need "$need" --argjson ran "$ranlist" '$need - $ran | join(", ")' 2>/dev/null)" || missing="?"
+        echo "acceptance units the change needs (the units whose own sources it touches): $(printf '%s' "$need" | jq -r 'if length == 0 then "none" else join(", ") end')"
+        if [ -n "$missing" ]; then
+          echo "NOT RUN though the change needs them: $missing  (run them: scripts/ci/lane start --units $(printf '%s' "$missing" | tr -d ' '), or pass --why)"
+          rc=1
+        else
+          echo "  every unit the change needs was run by the own run"
+        fi
+        if printf '%s' "$wide" | jq -e 'type == "array"' >/dev/null 2>&1; then
+          extra="$(jq -rn --argjson wide "$wide" --argjson need "$need" --argjson ran "$ranlist" '$wide - $need - $ran | join(", ")' 2>/dev/null || true)"
+          [ -z "$extra" ] || echo "note: a full scoped run would also pick: $extra (any plugin, app or engine file selects every unit; not required here)"
+        fi
+      fi
+      [ "$uerr" = /dev/null ] || rm -f "$uerr"
+      # The same units on Windows (`acceptance-windows` runs only when asked: lane start asks for these after the own run).
+      if printf '%s' "$wneed" | jq -e 'type == "array" and length > 0' >/dev/null 2>&1; then
+        wlist="$(printf '%s' "$wneed" | jq -r 'join(",")')"
+        winrun="$(gh run list --workflow ci.yml --branch "$gbranch" --limit 100 --json databaseId,headSha,status,conclusion,event,displayTitle,createdAt,url \
+          --jq '[.[] | select(.event == "workflow_dispatch" and .displayTitle == "CI · acceptance-windows · all" and .status == "completed" and .conclusion != "cancelled")] | sort_by(.createdAt) | reverse | .[] | [.databaseId, .headSha, .conclusion, .url] | @tsv' 2>/dev/null | awk -F'\t' -v h="$ghead" '$2 == h {print; exit}')"
+        if [ -n "$winrun" ]; then
+          IFS=$'\t' read -r wid _ wcon wurl <<<"$winrun"
+          echo "acceptance-windows ($wlist): run $wid finished / $wcon  $wurl"
+        else
+          echo "NOT RUN on Windows though the change needs them: $wlist  (scripts/ci/lane start --only acceptance-windows --units $wlist, or pass --why)"
+          rc=1
+        fi
+      fi
+    fi
+    green="$(printf '%s\n' "$own" | awk -F'\t' '$3 == "completed" && $4 == "success" {print; exit}')"
+    if [ -z "$green" ]; then
+      echo "commits after the last green own run: no green own run"
+    else
+      IFS=$'\t' read -r grid gsha _ <<<"$green"
+      if [ "$gsha" = "$ghead" ]; then echo "commits after the last green own run ($grid): none, it is on this head"
+      else
+        echo "commits after the last green own run ($grid on ${gsha:0:10}):"
+        git log --oneline "$gsha..$ghead" 2>/dev/null | sed 's/^/  /' || true
+        git cat-file -e "$gsha^{commit}" 2>/dev/null || echo "  (that head is not in this clone)"
+      fi
+    fi
+    [ -z "$why" ] || rc=0
+    exit "$rc" ;;
   result)
     target="${1:-$sha}"
     full="$(git rev-parse --verify --quiet "${target}^{commit}" 2>/dev/null)" && target="$full"
@@ -230,5 +487,5 @@ case "$cmd" in
     '
     # The scope the lane gate reported, for each run that has one.
     printf '%s\n' "$all" | jq -r 'select(.name == "lane gate") | .id' | while read -r id; do scope_lines "$id" | head -3; done ;;
-  *) sed -n '2,24p' "$0" | sed 's/^# \{0,1\}//' >&2; exit 2 ;;
+  *) awk 'NR > 1 && /^#/ { print; next } NR > 1 { exit }' "$0" | sed 's/^# \{0,1\}//' >&2; exit 2 ;;
 esac

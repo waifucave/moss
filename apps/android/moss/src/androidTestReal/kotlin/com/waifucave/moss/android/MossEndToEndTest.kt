@@ -3,16 +3,20 @@ package com.waifucave.moss.android
 import android.util.Log
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
 import androidx.compose.ui.test.hasContentDescription
+import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.hasClickAction
+import androidx.compose.ui.test.isEnabled
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.waifucave.moss.phone.engine.Engines
+import com.waifucave.moss.phone.engine.CoreEngineClient
+import com.waifucave.moss.phone.engine.LocalInvitations
 import com.waifucave.moss.phone.model.*
 import com.waifucave.moss.phone.vm.*
 import com.waifucave.moss.phonecore.RelayChoice
@@ -82,12 +86,15 @@ class MossEndToEndTest {
     fun pairsTalksAnswersSurvivesARestartAndUnpairs(): Unit = runBlocking {
         withTimeout(900_000) {
             val ctx = InstrumentationRegistry.getInstrumentation().targetContext
+            // With a bot listed, MOSS asks for the notification permission once (Android 13+, for keeping bots current); the test
+            // grants it up front so no system dialog stands over the screen it drives (as MOSS Code's test does).
+            runCatching { InstrumentationRegistry.getInstrumentation().uiAutomation.grantRuntimePermission(ctx.packageName, "android.permission.POST_NOTIFICATIONS") }
             val client = Engines.client(ctx, PhoneApp.moss, RelayChoice.Disabled, callTimeoutMs = CALL_TIMEOUT_MS)
             client.unpair()
             // Pairing, as the pairing screen drives it: the code the computer shows, the four words compared with the ones the
             // engine's person read on its add card, then confirmed.
             val offer = Runner.json("/pair")
-            val pairing = PairingModel(client)
+            val pairing = PairingModel(client, PhoneApp.moss)
             pairing.scanned(offer.getString("qr"))
             val proposal = (pairing.step as? PairingModel.Step.Confirming)?.proposal ?: throw AssertionError("no words: ${pairing.step}")
             val engineWords = Runner.text("/words?pairing=${offer.getString("pairingId")}").split(" ")
@@ -97,6 +104,49 @@ class MossEndToEndTest {
             assertTrue("paired: ${pairing.step}", pairing.step is PairingModel.Step.Paired)
             eventually("the engine lists this phone as moss") { Runner.text("/phones").contains("\"app\":\"moss\"") }
             eventually("connected") { client.connectionState() == ConnectionState.Connected && runCatching { client.sessions() }.isSuccess }
+
+            // The two clients use private Keystore aliases and only the enrollment store in common.
+            val invitations = LocalInvitations(ctx)
+            fun sibling(alias: String) = CoreEngineClient(
+                ctx, PhoneApp.code, CoreEngineClient.Config("Phone", RelayChoice.Disabled, alias, "MOSS Code test"), invitations,
+            )
+            val beforeJoin = Runner.text("/phones")
+            val other = sibling("code-companion-test")
+            other.unpair()
+            val joined = PairingModel(other, PhoneApp.code).restore()
+            assertTrue("the sibling joined without another code or approval", joined != null)
+            eventually("both apps connected") { other.connectionState() == ConnectionState.Connected && runCatching { other.sessions() }.isSuccess }
+            assertEquals(beforeJoin, Runner.text("/phones"))
+            val duplicate = sibling("code-duplicate-test")
+            duplicate.unpair()
+            val missing = PairingModel(duplicate, PhoneApp.code)
+            assertNull(missing.restore())
+            assertEquals(PairingModel.Step.Scanning, missing.step)
+            client.shareActivePairing()
+            assertTrue(invitations.environments().isNotEmpty())
+            assertNull(PairingModel(duplicate, PhoneApp.code).restore())
+            assertEquals(beforeJoin, Runner.text("/phones"))
+            duplicate.unpair()
+            other.unpair()
+
+            // Settings' own pages of this environment, read and changed through the engine's phone doors.
+            val hostPages = com.waifucave.moss.phone.vm.HostSettingsModel(client, PhoneApp.moss)
+            hostPages.refresh()
+            assertTrue("the engine serves these pages to a paired phone", hostPages.offered)
+            assertTrue(hostPages.devices.any { it.isSelf })
+            val phone = hostPages.devices.first { it.kind == com.waifucave.moss.phone.model.HostDevice.Kind.Phone }
+            assertTrue(hostPages.rename(phone, "Renamed phone"))
+            assertTrue(hostPages.rename(hostPages.devices.first { it.id == phone.id && it.name == "Renamed phone" }, phone.name))
+            assertTrue(hostPages.addPrivate("~/Phone private"))
+            hostPages.removePrivate(hostPages.rules.first { it.place == "~/Phone private" })
+            assertTrue(hostPages.rules.none { it.place == "~/Phone private" })
+            hostPages.loadTools()
+            assertTrue(hostPages.tools != null)
+            assertTrue(hostPages.saveSecret("phone-row", "A row of this test", java.util.UUID.randomUUID().toString()))
+            assertTrue(hostPages.secrets.orEmpty().any { it.name == "phone-row" })
+            assertTrue(hostPages.removeSecret("phone-row"))
+            assertTrue(hostPages.secrets.orEmpty().none { it.name == "phone-row" })
+            Log.i(TAG, "settings read and changed")
 
             // The bots.
             val botId = Runner.json("/bot").getString("id")
@@ -193,9 +243,15 @@ class MossEndToEndTest {
                 putExtra("startNew", true); putExtra("screen", "conversation"); putExtra("open", "$botId"); putExtra("newBotName", INJECTED)
             }
             val scenario = ActivityScenario.launch<MainActivity>(hostile)
-            compose.waitUntil(60_000) { compose.onAllNodes(hasContentDescription("Echo.", substring = true)).fetchSemanticsNodes().isNotEmpty() }
-            // The person opens the conversation, as the hostile scenario wanted: nothing is sent, typed or staged.
-            compose.onAllNodes(hasContentDescription("Echo.", substring = true))[0].performClick()
+            // MOSS restores a conversation on launch. Pick this bot from the side panel, even if it is already active.
+            val panel = hasContentDescription("Open the side panel") and hasClickAction()
+            compose.waitUntil(60_000) { compose.onAllNodes(panel).fetchSemanticsNodes().isNotEmpty() }
+            compose.onNode(panel).performClick()
+            compose.waitForIdle()
+            compose.onNode(hasTestTag("rail-$botId"), useUnmergedTree = true).performClick()
+            val title = hasTestTag("bot-top-title") and hasContentDescription(bot.name)
+            compose.waitUntil(60_000) { compose.onAllNodes(title).fetchSemanticsNodes().isNotEmpty() }
+            // The person opened the requested conversation: nothing was sent, typed or staged.
             delay(4_000)
             compose.waitForIdle()
             assertTrue("no injected draft", compose.onAllNodes(hasText(INJECTED, substring = true)).fetchSemanticsNodes().isEmpty())
@@ -220,6 +276,19 @@ class MossEndToEndTest {
             val drawnDecision = Runner.json("/decision?card=$drawnId").getJSONObject("decision")
             assertTrue("the drawn button approved: $drawnDecision", drawnDecision.getBoolean("allowed"))
             Log.i(TAG, "the drawn button answered the card")
+
+            // A reply that holds an interface: the echo of a message with an openui-lang block draws its button (not code), and a
+            // tap on it sends the button's label as the person's next message, once.
+            conv.draft = "Pick one\n\n```openui-lang\nroot = Card([Buttons([Button(\"Monday\"), Button(\"Tuesday\")])])\n```"
+            assertTrue("the program sent: ${conv.errorText}", conv.send())
+            val drawnButton = hasText("Tuesday") and hasClickAction() and isEnabled()
+            compose.waitUntil(60_000) { compose.onAllNodes(drawnButton).fetchSemanticsNodes().isNotEmpty() }
+            val pressesBefore = Runner.json("/counts")
+            compose.onAllNodes(drawnButton)[0].performSemanticsAction(SemanticsActions.OnClick)
+            eventually("the echo of the press") { conv.messages.count { it.text == "Echo: Tuesday" } == 1 }
+            delay(2_000)
+            assertEquals("one echo of the press", 1, conv.messages.count { it.text == "Echo: Tuesday" })
+            Log.i(TAG, "a drawn button sent its label once (before: $pressesBefore)")
             scenario.close()
             Log.i(TAG, "the app's screen shows the bot, and no extra reached the engine")
 

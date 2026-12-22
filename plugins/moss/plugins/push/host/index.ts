@@ -86,7 +86,7 @@ export async function stop(): Promise<void> {
 }
 
 function live(): PushNotifier {
-  if (!current) throw new Error("waifucave push is not running on this computer");
+  if (!current) throw new Error("waifucave push is not running on this environment");
   return current;
 }
 

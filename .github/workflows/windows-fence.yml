@@ -26,10 +26,15 @@ jobs:
   # computer node's Bash fenced end to end with every refusal against a positive control
   # (packages/core/test/fence/win-fenced.e2e.test.ts), then `sandbox remove` (twice) and a check that nothing is left.
   e2e:
-    name: windows fence · setup, Bash and PowerShell, remove
-    if: ${{ inputs.skip_e2e != true }}
+    name: windows fence · setup, Bash and PowerShell, remove · part ${{ matrix.part }}
+    if: ${{ inputs.skip_e2e != true && inputs.only != 'unit' }}
     runs-on: windows-latest
     timeout-minutes: 180
+    # Two runners share the end-to-end rows (each row is in exactly one part: win-fenced.e2e.test.ts says which, and each part prints the rows it ran): the whole file took 60 to 80 minutes on a slow runner, next to the 4800 s cap.
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [a, b]
     defaults:
       run:
         shell: pwsh
@@ -48,13 +53,14 @@ jobs:
         name: Where the job runs
         run: scripts/ci/windows-fence/probe-env.ps1
 
-      - &launcher
-        name: Build srt-win from the pinned source and compare its digest with the pin
+      - name: Build srt-win from the pinned source and compare its digest with the pin
+        id: launcher
         run: scripts/ci/windows-fence/build-launcher.ps1
 
       - &install
         name: Install dependencies
-        run: bun install --frozen-lockfile
+        shell: bash
+        run: bash scripts/ci/bun-install-retry.sh --frozen-lockfile
         env:
           NODE_AUTH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
@@ -79,19 +85,22 @@ jobs:
         run: |
           $env:MOSS_WIN_FENCE_E2E = "1"
           $env:MOSS_WIN_FENCE_TIMING = "1"
+          $env:MOSS_WIN_FENCE_E2E_PART = "${{ matrix.part }}"
           . "$env:GITHUB_WORKSPACE/scripts/ci/windows-fence/lib.ps1"
           $code = Invoke-Streamed "the e2e suite" (Get-Command bun).Source @("test", "--timeout", "900000", "test/fence/win-fenced.e2e.test.ts") 4800
           if ($code -ne 0) { exit 1 }
 
+      # With no launcher nothing was set up: these two then fail on what is missing (a five-minute wait and a folder that isn't there), over the
+      # one failure that matters, which already fails the job.
       - name: sandbox remove, twice, and nothing left
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && steps.launcher.outcome == 'success' }}
         timeout-minutes: 20
         run: scripts/ci/windows-fence/remove.ps1
 
       # Lane WS7: srt-win's own tests of the ACL code the MOSS patches change (patch 0004's entry shapes, and an access
       # check of the delete-child entries), in the tree the launcher step patched: its release build compiles no test.
       - name: srt-win's tests of the patched ACL code (acl's unit tests, the access-check cases)
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && steps.launcher.outcome == 'success' }}
         timeout-minutes: 30
         working-directory: vendor/srt-win-src/vendor/srt-win-src
         run: |
@@ -121,7 +130,7 @@ jobs:
   # made here: the runner's account is an administrator without the consent screen.
   first-run:
     name: windows fence · first-run setup from the installed layout
-    if: ${{ inputs.only != 'e2e' }}
+    if: ${{ inputs.only != 'e2e' && inputs.only != 'unit' }}
     runs-on: windows-latest
     timeout-minutes: 150
     defaults:
@@ -131,7 +140,19 @@ jobs:
       - *checkout
       - *bun
       - *where
-      - *launcher
+      # Only consumers of the executable can reuse it. The ACL tests need the fresh patched source tree.
+      - &launcher-cache
+        name: Restore the pinned x64 launcher
+        id: launcher-cache
+        uses: actions/cache@5a3ec84eff668545956fd18022155c47e93e2684 # v4.2.3
+        with:
+          path: vendor/srt-win/srt-win.exe
+          key: srt-win-x64-v1-${{ hashFiles('packages/core/src/fence/windows-launcher.ts', 'scripts/build-srt-win.ps1', 'scripts/ci/windows-fence/build-launcher.ps1', 'scripts/ci/windows-fence/pinned-msvc.ps1', 'vendor/srt-win/patches/**') }}
+      - &checked-launcher
+        name: Build on a miss and check the launcher digest against the pin
+        env:
+          LAUNCHER_CACHE_HIT: ${{ steps.launcher-cache.outputs.cache-hit }}
+        run: scripts/ci/windows-fence/build-launcher.ps1
       - *install
       - *daemon
       - name: The product's own first-run step, then a bot's Bash and PowerShell
@@ -151,11 +172,11 @@ jobs:
   # Three parts, each on a runner of its own (matrix `part`): "rows-a" (no-placeholders, new-folders, automatic-level), "rows-b" (win-path,
   # read-rules) and "suite" (win-fenced). One task that ran all of them ended at its 5400 s limit with every row so far passing (run
   # 46834363881: 5249 s of row time, 15 rows to go); then two parts ("rows" 3,742 to 3,987 s, "suite" 2,541 s, 5,016 s with a sixth file) left
-  # every run waiting for the slowest, an hour or more. Each part has its own setup, its own 5400 s task and its own removal, and prints a
+  # every run waiting for the slowest, an hour or more. Each part has its own setup, its own 5,760 s task (was 5400, which the longest part's 3,814 s had reached 71% of) and its own removal, and prints a
   # "[part]" line with its total: about 1,500, 2,200 and 2,500 s.
   standard-user:
     name: windows fence · a standard user's startup task (Session 0) · ${{ matrix.part }}
-    if: ${{ inputs.only != 'e2e' }}
+    if: ${{ inputs.only != 'e2e' && inputs.only != 'unit' }}
     runs-on: windows-latest
     timeout-minutes: 150
     strategy:
@@ -169,7 +190,8 @@ jobs:
       - *checkout
       - *bun
       - *where
-      - *launcher
+      - *launcher-cache
+      - *checked-launcher
       - *install
       - *daemon
       - name: Set up, run the fenced suite as the user's task, remove
@@ -179,7 +201,7 @@ jobs:
 
   standard-user-interactive:
     name: windows fence · a standard user's own session (fails closed)
-    if: ${{ inputs.only != 'e2e' }}
+    if: ${{ inputs.only != 'e2e' && inputs.only != 'unit' }}
     runs-on: windows-latest
     timeout-minutes: 150
     defaults:
@@ -189,7 +211,8 @@ jobs:
       - *checkout
       - *bun
       - *where
-      - *launcher
+      - *launcher-cache
+      - *checked-launcher
       - *install
       - *daemon
       - name: Set up, run the fenced suite as the user's task, remove
@@ -224,12 +247,13 @@ jobs:
       # The workspace's install runs workerd's postinstall (wrangler's), which has no Windows arm64 binary and fails;
       # the fence's tests need none of the install scripts.
       - name: Install dependencies (no install scripts)
-        run: bun install --frozen-lockfile --ignore-scripts
+        shell: bash
+        run: bash scripts/ci/bun-install-retry.sh --frozen-lockfile --ignore-scripts
         env:
           NODE_AUTH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
       - name: Core · the Windows fence's unit tests (arm64)
         working-directory: packages/core
-        run: bun test --timeout 30000 test/platform/win-pipe.test.ts test/platform/win-job.test.ts test/fence/win-sandbox.test.ts test/fence/win-fenced.test.ts test/fence/fold-paths.test.ts test/fence/long-path.test.ts test/tree/windows-shell.test.ts test/fence/spelling.test.ts test/fence/win-sddl-alias.test.ts test/fence/win-file-tools-fence.test.ts test/plugins/hook-runner-windows-shell.test.ts
+        run: bun test --timeout 30000 test/platform/win-pipe.test.ts test/platform/win-job.test.ts test/fence/win-sandbox.test.ts test/fence/win-fenced.test.ts test/fence/win-profile.test.ts test/win-registry.test.ts test/daemon-log-file.test.ts test/fence/fold-paths.test.ts test/fence/long-path.test.ts test/tree/windows-shell.test.ts test/fence/spelling.test.ts test/fence/win-sddl-alias.test.ts test/fence/win-file-tools-fence.test.ts test/plugins/hook-runner-windows-shell.test.ts test/parity/windows/outside-folders-windows.test.ts
 
   # The Windows fence's own unit tests, which no other job ran (the core suite's Windows run doesn't exist; the Linux
   # shards skip them): the named pipe, the job object and the launcher's pure half.
@@ -252,19 +276,22 @@ jobs:
         run: scripts/ci/windows-fence/probe-env.ps1
 
       - name: Install dependencies
-        run: bun install --frozen-lockfile
+        shell: bash
+        run: bash scripts/ci/bun-install-retry.sh --frozen-lockfile
         env:
           NODE_AUTH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
       - name: Core · the Windows fence's unit tests
         working-directory: packages/core
-        run: bun test --timeout 30000 test/platform/win-pipe.test.ts test/platform/win-job.test.ts test/fence/win-sandbox.test.ts test/fence/win-fenced.test.ts test/fence/fold-paths.test.ts test/fence/long-path.test.ts test/tree/windows-shell.test.ts test/fence/spelling.test.ts test/fence/win-sddl-alias.test.ts test/fence/win-file-tools-fence.test.ts test/plugins/hook-runner-windows-shell.test.ts
+        run: bun test --timeout 30000 test/platform/win-pipe.test.ts test/platform/win-job.test.ts test/fence/win-sandbox.test.ts test/fence/win-fenced.test.ts test/fence/win-profile.test.ts test/win-registry.test.ts test/daemon-log-file.test.ts test/fence/fold-paths.test.ts test/fence/long-path.test.ts test/tree/windows-shell.test.ts test/fence/spelling.test.ts test/fence/win-sddl-alias.test.ts test/fence/win-file-tools-fence.test.ts test/plugins/hook-runner-windows-shell.test.ts test/parity/windows/outside-folders-windows.test.ts
 
       - name: Core · the plugin host's link, the plugin guard, the secrets store and the ACL read-back on Windows
         working-directory: packages/core
-        run: bun test --timeout 60000 src/plugin-host/tests/process.test.ts src/plugin-host/tests/windows-link.test.ts src/registry/tests/plugin-guard-windows.test.ts src/registry/tests/remove-busy.test.ts src/secrets/tests/windows-store.test.ts test/platform/win-acl.test.ts test/platform/caller-probe.test.ts test/platform/one-shot-pipes-windows.test.ts
+        # private-file-flush: the secret writes' flushes and renames off the JS thread, and the stop's drain of them, on Windows'
+        # own rename and flush; pairing: a device removed while its pairing is being written down.
+        run: bun test --timeout 60000 src/plugin-host/tests/process.test.ts src/plugin-host/tests/windows-link.test.ts src/registry/tests/plugin-guard-windows.test.ts src/registry/tests/remove-busy.test.ts src/secrets/tests/windows-store.test.ts test/platform/win-acl.test.ts test/platform/caller-probe.test.ts test/platform/one-shot-pipes-windows.test.ts test/secrets/private-file-flush.test.ts src/links/tests/pairing.test.ts
 
-      - name: Core · a bot session on the embedded runtime, the fenced shell tools swapped in (agent SDK 0.0.107)
+      - name: Core · a bot session on the embedded runtime, the fenced shell tools swapped in (agent SDK 0.0.123)
         working-directory: packages/core
         run: |
           $env:MOSS_WIN_RUNTIME_E2E = "1"
@@ -275,3 +302,9 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           # Lane WS8: MOSS's coding agent's real turn on Windows, its Bash MOSS's.
           bun test --timeout 300000 src/agents/tests/moss-code.test.ts -t "a real agent turn on Windows"
+
+      - name: Core · exec_command's shells and the runtime's path keys against real git on Windows (agent SDK 0.0.123)
+        # Read whatever the steps before it gave: the real-git rows are the pin's condition.
+        if: ${{ !cancelled() }}
+        working-directory: packages/core
+        run: bun test --timeout 60000 test/exec-tools/exec-shells-windows.test.ts test/runtime-sdk/git-keys-windows.test.ts

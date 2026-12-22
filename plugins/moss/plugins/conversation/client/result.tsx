@@ -303,11 +303,16 @@ function SearchOrRaw({ call, data, output }: { call: ToolCall; data: unknown; ou
   return SearchChips({ call, data }) ?? (data !== undefined && typeof data === "object" && data !== null ? <KeyValueView data={data} raw={output} /> : null);
 }
 
+const DRAWN_TOOLS = new Set(["Write", "Edit", "MultiEdit", "NotebookEdit", "Bash", "BashOutput", "Read", "Grep", "Glob", "WebSearch", "WebFetch", "Agent", "Task"]);
+
 /** The drawn result of a call, or `null` when the standard plain block should draw. */
 export function ToolResult({ call, agents }: { call: ToolCall; agents?: readonly AgentLive[] }): ReactNode {
   const output = call.output;
   const plugin = splitPluginTool(call.name);
-  const tool = (plugin ? plugin.tool : call.name).replace(/^mcp__[^_]+__/, "");
+  const named = (plugin ? plugin.tool : call.name).replace(/^mcp__[^_]+__/, "");
+  // A coding agent may name its call with what it touched ("Edit /a/b/c.ts"): the first word is the tool when it is one drawn here.
+  const word = /^([A-Za-z]+)\s/.exec(named)?.[1];
+  const tool = word !== undefined && !plugin && DRAWN_TOOLS.has(word) ? word : named;
   // An agent that has just started has no output yet, but it has a name and a status to show.
   if (output === undefined) return (tool === "Agent" || tool === "Task") && agents && agents.length > 0 ? <AgentView call={call} data={undefined} agents={agents} /> : null;
   const data = tryParse(output);

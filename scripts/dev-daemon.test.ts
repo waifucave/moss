@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { bundledLinkBinary } from "../packages/core/src/links/sidecar-binary";
 import { OTHER_INSTALL_HOMES } from "../packages/core/src/other-installs";
 import { LINK_BUILD, LINK_OUTPUT } from "./build-packages";
-import { describeDevDaemonPlan, designatedRequirementOf, DEV_DAEMON_IDENTIFIER, DEV_LINK_IDENTIFIER, DEV_PLUGIN_BUN_IDENTIFIER, devCompileCommand, devLinkSidecarPlan, devPluginBunPath, devPluginBunSignArgs, devPluginBunStale, devDaemonHome, devDaemonPlan, devDaemonRequirement, devOs, resolveDevSigningIdentity, signedFacts } from "./dev-daemon-lib";
+import { describeDevDaemonPlan, designatedRequirementOf, DEV_DAEMON_IDENTIFIER, DEV_LINK_IDENTIFIER, DEV_PLUGIN_BUN_IDENTIFIER, devCompileCommand, devHelperSignArgs, devLinkSidecarPlan, devPluginBunPath, devPluginBunSignArgs, devPluginBunStale, devDaemonHome, devDaemonPlan, devDaemonRequirement, devOs, resolveDevSigningIdentity, signedFacts } from "./dev-daemon-lib";
 
 const TEAM = "37N77U9RSZ";
 const IDENTITIES = `  1) ${"A".repeat(40)} "Apple Development: someone@example.invalid (AAAAAAAAAA)"
@@ -142,6 +142,8 @@ describe("the dev daemon's plan on each OS", () => {
     expect(mac.some((l) => l.startsWith(`  sign     codesign as ${DEV_DAEMON_IDENTIFIER}`))).toBe(true);
     expect(mac).toContain("  then     the one-time dev Keychain transition, and exit");
     expect(mac.some((l) => l.startsWith("  beside   dist/dev/moss-process-holder, signed under its own .dev identifier"))).toBe(true);
+    expect(mac.some((l) => l.startsWith("  beside   dist/dev/MOSS Screen.app, built with swift under its own .dev identifier and name"))).toBe(true);
+    expect(linux.some((l) => l.includes("MOSS Screen.app"))).toBe(false);
     expect(describeDevDaemonPlan(plan(["--dry-run", "--no-build"], "win32"))).toContain("  build    none (--no-build): dist/dev/moss-core.exe as it is");
   });
 });
@@ -175,6 +177,9 @@ describe("the dev plugin Bun (#234's check 5)", () => {
     expect(DEV_PLUGIN_BUN_IDENTIFIER).not.toBe(DEV_DAEMON_IDENTIFIER);
     const args = devPluginBunSignArgs("/tmp/b", "/repo/scripts/bun-jit.entitlements");
     expect(args).toEqual(["--force", "--sign", "-", "--identifier", DEV_PLUGIN_BUN_IDENTIFIER, "--options", "runtime,restrict", "--timestamp=none", "--entitlements", "/repo/scripts/bun-jit.entitlements", "/tmp/b"]);
+    // A plugin helper app: signed as a bundle with the dev identity under its manifest's identifier, hardened, no timestamp.
+    expect(devHelperSignArgs("/tmp/Tool Helper.app", "ABCDEF0123456789ABCDEF0123456789ABCDEF01", "com.example.tool.helper"))
+      .toEqual(["--force", "--sign", "ABCDEF0123456789ABCDEF0123456789ABCDEF01", "--identifier", "com.example.tool.helper", "--options", "runtime", "--timestamp=none", "/tmp/Tool Helper.app"]);
   });
 
   test("it is made again when it's missing, the pinned Bun changed, or the copy there was swapped", () => {

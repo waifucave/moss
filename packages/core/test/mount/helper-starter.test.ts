@@ -22,6 +22,8 @@ function runDir(): string {
   return d;
 }
 
+/** The manager's retry pattern (manager.ts, the start loop), copied: a reason matching it is tried again. */
+const RETRIED = /mount was refused|input\/output error|timed out/i;
 type Behaviour = { hello?: boolean; ready?: boolean; exitAt?: "start" | "never"; stderr?: string; wrongToken?: boolean };
 
 /** A fake helper: on its token it connects to `--socket`, says hello, and writes its ready byte, as told. */
@@ -100,6 +102,30 @@ describe("the session-scoped starter", () => {
     const seen = { got: [] as string[], killed: false };
     await expect(starter(runDir(), { exitAt: "start", stderr: "\nmount_nfs: can't mount: Operation not permitted\nmore" }, seen).start({ computer: "Studio", point: "/p", expect: "1:2,1:3,1:4", sessions: [] }))
       .rejects.toThrow("mount_nfs: can't mount: Operation not permitted");
+  });
+
+  test("a refusal behind a test build's trace lines: the reason is the refusal line, which the manager's retry pattern matches", async () => {
+    if (!POSIX) return;
+    const seen = { got: [] as string[], killed: false };
+    const err = "moss-mount trace: stage hello answered at +3 ms\nmoss-mount trace: #1 mount.getattr asked 0 answered after 4 ms: busy\nmoss-mount: the mount was refused (input/output error): this environment's folder is unavailable here\n";
+    const why = await starter(runDir(), { exitAt: "start", stderr: err }, seen).start({ computer: "Studio", point: "/p", expect: "1:2,1:3,1:4", sessions: [] }).then(() => "", (e: Error) => e.message);
+    expect(why).toBe("moss-mount: the mount was refused (input/output error): this environment's folder is unavailable here");
+    expect(RETRIED.test(why)).toBe(true);
+  });
+
+  test("a refusal with no trace lines gives the same reason, retried as before", async () => {
+    if (!POSIX) return;
+    const seen = { got: [] as string[], killed: false };
+    const why = await starter(runDir(), { exitAt: "start", stderr: "moss-mount: the mount was refused (timed out)\n" }, seen).start({ computer: "Studio", point: "/p", expect: "1:2,1:3,1:4", sessions: [] }).then(() => "", (e: Error) => e.message);
+    expect(RETRIED.test(why)).toBe(true);
+  });
+
+  test("another error behind trace lines is its own reason and is not retried", async () => {
+    if (!POSIX) return;
+    const seen = { got: [] as string[], killed: false };
+    const why = await starter(runDir(), { exitAt: "start", stderr: "moss-mount trace: stage home opened at +2 ms\nmoss-mount: no such folder\n" }, seen).start({ computer: "Studio", point: "/p", expect: "1:2,1:3,1:4", sessions: [] }).then(() => "", (e: Error) => e.message);
+    expect(why).toBe("moss-mount: no such folder");
+    expect(RETRIED.test(why)).toBe(false);
   });
 
   test("a helper that never mounts: killed at the deadline, the start fails plainly, nothing left listening", async () => {
@@ -217,7 +243,7 @@ describe("condition 13: a helper that is gone never leaves its mount behind", ()
     const w = tableWorld({ leftover: leftover() });
     expect(await w.make({}).clearLeftover({ point: w.point, expect: "1:2,1:3" })).toBe(true);
     expect(w.orders.map((x) => x.order)).toEqual([{ point: w.point, expect: "1:2,1:3", fsid: [9, 9], from: "localhost:/moss-m_earlier00000000-abcd" }]);
-    const refused = tableWorld({ leftover: leftover(), outcome: { refused: "moss-mount: something else is mounted over this computer's folder: left as it is" } });
+    const refused = tableWorld({ leftover: leftover(), outcome: { refused: "moss-mount: something else is mounted over this environment's folder: left as it is" } });
     expect(await refused.make({}).clearLeftover({ point: refused.point, expect: "1:2,1:3" })).toContain("couldn't be taken down (moss-mount: something else is mounted over");
     const foreign = tableWorld({ leftover: { fstype: "smbfs", on: "/s/home/Studio", from: "//server/share", fsid: [1, 1] } });
     expect(await foreign.make({}).clearLeftover({ point: foreign.point, expect: "1:2,1:3" })).toContain("something MOSS didn't make is mounted at home/Studio");

@@ -2,6 +2,7 @@
 // day, a table grouped by source, model, bot or computer, and every plan reading. One series in the chart, so one
 // hue and no legend; the table is the chart's numbers as text; plan states come with words, never colour alone.
 
+import { MossIcon } from "@waifucave/moss-plugin-sdk/ui";
 import { useState, type ReactElement } from "react";
 import {
   breakdown,
@@ -50,20 +51,7 @@ function Segments<T extends string>({ label, values, value, title, onChange }: {
 /** A small mark beside a plan's words when it nears or reaches its limit: the words say it, the mark backs them. */
 function LevelGlyph({ level }: { level: PlanLevel }): ReactElement | null {
   if (level === "ok") return null;
-  if (level === "out")
-    return (
-      <svg width="12" height="12" viewBox="0 0 12 12" aria-hidden="true">
-        <circle cx="6" cy="6" r="5.25" fill="none" stroke="currentColor" strokeWidth="1.5" />
-        <path d="M3.4 8.6 8.6 3.4" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" />
-      </svg>
-    );
-  return (
-    <svg width="12" height="12" viewBox="0 0 12 12" aria-hidden="true">
-      <path d="M6 1.2 11 10.4H1z" fill="none" stroke="currentColor" strokeWidth="1.3" strokeLinejoin="round" />
-      <path d="M6 4.6v2.6" stroke="currentColor" strokeWidth="1.3" strokeLinecap="round" />
-      <circle cx="6" cy="8.7" r="0.75" fill="currentColor" />
-    </svg>
-  );
+  return <MossIcon name={level === "out" ? "slash-circle" : "warning"} size={12} />;
 }
 
 /** A day as the user's language writes it short ("Oct 29", "29 oct.", "10月29日"); English as drawn. */

@@ -2,7 +2,7 @@
 // replies", this plugin's own `speakReplies`). Which voice speaks
 // isn't kept here: its own point `moss.voice.modes` takes one filler at a time (P4), and Settings draws its picker (titled "Voice")
 // and tells the user when the one they picked stops.
-import { usePluginApi } from "@waifucave/moss-plugin-sdk/ui";
+import { HelpMark, usePluginApi } from "@waifucave/moss-plugin-sdk/ui";
 import { useCallback, useEffect, useId, useState } from "react";
 import { S } from "./strings";
 
@@ -47,8 +47,7 @@ export function VoiceSection() {
     <>
       <div className="cl-settings__row" role="group" aria-labelledby={speakId}>
         <div className="cl-settings__text">
-          <span className="cl-settings__label" id={speakId}>{S.speak}</span>
-          <span className="cl-settings__detail">{S.speakDetail}</span>
+          <span className="cl-settings__label" id={speakId}>{S.speak}<HelpMark text={S.speakDetail} /></span>
         </div>
         <div className="cl-settings__control">
           <button type="button" role="switch" aria-checked={speak} aria-label={S.speak} className="cl-settings__switch" onClick={() => void toggleSpeak()}>
@@ -56,7 +55,6 @@ export function VoiceSection() {
           </button>
         </div>
       </div>
-      <p className="cl-settings__note">{S.offNote}</p>
       {error !== undefined && <p className="cl-settings__note" role="alert">{error}</p>}
     </>
   );

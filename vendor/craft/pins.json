@@ -1,0 +1,267 @@
+{
+  "pins": 1,
+  "libs": {
+    "repo": "storytold/craft-libs",
+    "rev": "8fa4db64a9bb943520259ea95331a303ba788f21",
+    "patches": {
+      "0001-web-host-theme-message.patch": "e8d1256d09a754e102104288e2bff8b1c1207c15c90b4486be7e10282c525a5d",
+      "0002-theme-name.patch": "d6abb260c1bd7200621b966291e088550df2a7c97e2790024e122ad5474f4cd2",
+      "0003-embedded-chrome.patch": "b9d26bd4b15410b16dd5cfb1c10594f222f964df871a101510d7ce4a193252e8",
+      "0004-moss-control-names.patch": "ecf58c67c3127719028c2b480c2b59b80ba7ea2f1c1f5dd5dbcf0d5544b03a3e",
+      "0004-lightcraft-names.patch": "7129118b5406ce5c3eed3f18f63894b515799d6115f984dcdfae980f7994d384",
+      "0005-vector-control-names.patch": "657696300a621cbf4ef458636ddec224c7fffe78f051c4731c7d14cce7e668dd",
+      "0006-moss-disclosures.patch": "c5aa147683aec6ec5038638abcfc9fbccdfc5e3099f7acd90003e865d86e5120",
+      "0007-latex-source-link.patch": "fe7650f52c1e54ed9b2112cdc76b36a4421559b9851b4cc11c9b9f4fd300d387"
+    },
+    "apply": [
+      "0001-web-host-theme-message.patch",
+      "0002-theme-name.patch",
+      "0003-embedded-chrome.patch",
+      "0004-moss-control-names.patch",
+      "0006-moss-disclosures.patch"
+    ],
+    "revisions": {
+      "figcraft": "d45308b704a4c60e3538c38294b911ba6fa514f0",
+      "vectorcraft": "22334cf00f062aa4a34d8a4a26257e4397f46cb7",
+      "pdfcraft": "9888a585552d872ec94734daf064f96a0a25c41e",
+      "lightcraft": "b2d2a1e948c43d95aa769d4f0a06fe6b869edc39",
+      "wordcraft": "21804e1e7e523b7d17d6ad6b80d401eee3e14320",
+      "filmcraft": "a4db799563c9ccd7217e1731ec34c58f6ba57248"
+    }
+  },
+  "egui": {
+    "repo": "storytold/egui",
+    "rev": "b9770908e0f304896f9658d239a7b29cf8af1564"
+  },
+  "craftFonts": {
+    "repo": "storytold/craft-fonts",
+    "commit": "37827adc41fd165f9a9234ac40f94dbad353aa69",
+    "manifests": {
+      "fonts/latin-manifest.txt": "ed0271fc566c46642ad4280bafd2fd4125b3df5ebe582ca9f85e14372a503542",
+      "fonts/manifest.txt": "e825709cd46ff7abe213c141e981c0c11e098195a134951e95dada85eaea778a"
+    }
+  },
+  "editors": {
+    "gridcraft": {
+      "repo": "storytold/gridcraft",
+      "tag": "v0.20.0",
+      "commit": "fc9fd456b70041e7beced6d295085b83349c3ea3",
+      "libsRev": "8fa4db64a9bb943520259ea95331a303ba788f21",
+      "patches": {
+        "0001-host-theme-and-canvas-chrome.patch": "da050f522592fbac4ca20695a46e91e428b2843e859e3d0082c46735632a3413",
+        "0002-names-out.patch": "deb40d4a5af2eb9f75f1180aa180505cf0392c0428c564567f7841450349533b",
+        "0003-moss-command-bar.patch": "3c6abd53c4aee3d001385bf27041e88e17fe8d22a3d993a0c827ce857112d0f0",
+        "0004-web-cell-faces-and-quiet-corner.patch": "1b08da3a087339b4b8c3190cccd24a6044f9c1ca8213ec93e24fd1e1820eb624",
+        "0005-moss-icons.patch": "180c3f35f4a0b106bdb9c192e5d93cb1ae3decf5868ece97798348690813d451",
+        "0006-moss-symbols.patch": "1763b6b4e50c29440de53a57ed19f357ed4ea0fe3a951fc2743ffb00463656b6"
+      },
+      "assets": {
+        "repo": "google/fonts",
+        "commit": "99c71a05dd6b9e1224bd42d3ecef52ad91f72f65",
+        "files": {
+          "crates/ui-egui/moss-fonts/Carlito-Regular.ttf": {
+            "from": "ofl/carlito/Carlito-Regular.ttf",
+            "blob": "427b95989fee609ab683d800ad00e22a4b14ecad"
+          },
+          "crates/ui-egui/moss-fonts/Carlito-Bold.ttf": {
+            "from": "ofl/carlito/Carlito-Bold.ttf",
+            "blob": "67543b5a1efe4b910317116b02e8e9e01659692e"
+          },
+          "crates/ui-egui/moss-fonts/Carlito-Italic.ttf": {
+            "from": "ofl/carlito/Carlito-Italic.ttf",
+            "blob": "8dc3c84edfc8f0b6c6acdbd112abfda827b484ac"
+          },
+          "crates/ui-egui/moss-fonts/Carlito-BoldItalic.ttf": {
+            "from": "ofl/carlito/Carlito-BoldItalic.ttf",
+            "blob": "e2c5d8803828d9a3373459d71cf18ec06753cef5"
+          },
+          "crates/ui-egui/moss-fonts/OFL.txt": {
+            "from": "ofl/carlito/OFL.txt",
+            "blob": "8d6b170e4d9a5580a34471dc4ac3e8fc5fbbd712"
+          }
+        },
+        "notices": {
+          "OFL-Carlito.txt": "crates/ui-egui/moss-fonts/OFL.txt"
+        }
+      }
+    },
+    "figcraft": {
+      "repo": "storytold/figcraft",
+      "tag": "v0.20.0",
+      "commit": "7caa0f2a188a0ce83e7d50562dfff50d81705d20",
+      "libsRev": "d45308b704a4c60e3538c38294b911ba6fa514f0",
+      "eguiRev": "6121fec2a54fbbb50246b27a59cfcb818e6921f9",
+      "patches": {
+        "0001-page-palette.patch": "a684186473e04336730e51c72f6b083f50077eda11079afbca56485209eda779",
+        "0002-host-and-chrome.patch": "2327c36d4a2ea1cd41bd7ae3bff8177d6a38401ecfa7ced5c2c4d3e0e23c2914",
+        "0003-command-help.patch": "839a01f6fce4f7a2c020fd0eb5d0bd55126987b67ade903ed8030f8c47f6c3ba",
+        "0004-text-ink-tests.patch": "9b6865d49f63d29e56ac90b5dcb9d22794ecb7ba1aa695c252e32069390556e1",
+        "0005-moss-icons.patch": "0a89afeb425fa0950c33beed3cd7743df3a0fc1c02e2949caf4bc475bb218cb6",
+        "0006-moss-symbols.patch": "7468a1ed173814622ac524648e551db7dfff78d31bcd6eca341b0df9189535d3"
+      },
+      "craftFonts": true
+    },
+    "vectorcraft": {
+      "repo": "storytold/vectorcraft",
+      "tag": "v0.25.3",
+      "commit": "c390b247d77ec5ee50ac5e2bde6acb41c7fa8b9d",
+      "libsRev": "22334cf00f062aa4a34d8a4a26257e4397f46cb7",
+      "eguiRev": "6efc317490d9aaac118cd7a2bc9471b0a2eca96d",
+      "libsPatches": [
+        "0002-theme-name.patch",
+        "0005-vector-control-names.patch",
+        "0006-moss-disclosures.patch"
+      ],
+      "patches": {
+        "0001-page-palette.patch": "0808a9211c1087f4fdd76d726096f7ae54a4780da7dc0bd378ad16ecc092ecbf",
+        "0002-host-and-chrome.patch": "04a110b312fd3451a26eafa5fa3d5d041a9853e82000bd17e8bcfc0878bc19de",
+        "0003-text-ink-tests.patch": "1dd833d38925d0976a393f0c557b039b4f5cc0d82ff7fd5c60bc6e4511ccddff",
+        "0004-toolbar-fit-tests.patch": "25666363267ae2b8bcc814a20ede0a68a9c7d3443da7651513819abd56ac7568",
+        "0005-names-out.patch": "c0b9005c62a46243a740767ac3b57f757c42cf09d4900d45d99f9a55d3c477af",
+        "0006-moss-symbols.patch": "7cf89898eebf05467dc4ec344aba919361f7c290cd60f6d22f01ec450f5c11d4"
+      },
+      "craftFonts": true
+    },
+    "pdfcraft": {
+      "repo": "storytold/pdfcraft",
+      "tag": "v0.23.2",
+      "commit": "1955e5635f37405e001a086eb00f06762d3296a7",
+      "libsRev": "9888a585552d872ec94734daf064f96a0a25c41e",
+      "eguiRev": "f5025284445ea19c35f746d96fc0b75468b3f560",
+      "patches": {
+        "0001-page-palette.patch": "d55388bc6d07187de71a2628f722caa72988741ab641d3fe7000a8cacb978fc4",
+        "0002-host-and-chrome.patch": "c38e3288a0a23350efadd584f7676ccbfb6d9a430cc36c26e5c9a42259b05e9f",
+        "0003-text-ink-tests.patch": "93a33556818dbf06892f72b775dae0d6765d6f35bad59a85d37e92fe770c348f",
+        "0004-names-out.patch": "5625626b8f7dc491302ae6589c8ddfc6a58a89ffc25484b5996b4251c3075c2a",
+        "0005-toolbar-fit-tests.patch": "735b565b9a4290c8b26c7871d14d8cdb98bf2129651b363687568304e75a1093",
+        "0006-neutral-accent.patch": "753102442496c321efe84eefd86fa2dac86e9afd3a9506c78239e15d9d125424",
+        "0007-icons-one-ink.patch": "c624fe97f3193eff12bb8bd041f03bc3fadfd017930a6b49429fd529ba3a2cf9",
+        "0008-neutral-solid.patch": "34b0d82c93ac4d7dc3fc1c39f51bcf8e8e31a9d55c8f48cb3dfa397a1a3b47e2",
+        "0009-neutral-visuals.patch": "41596fc7ba17d33f5f8d3edcf1b099a7adf3dc054046001c52c63f2bd43fba66",
+        "0010-theme-received-test.patch": "708dd97ac0a6e29ef9bb85491f46feb51424162b9a463c51ef8ccb3b14747158",
+        "0011-moss-symbols.patch": "960a70124ea42b35b7343f04814aa2ba0933a45d85fe134128a415306d50f59a"
+      },
+      "craftFonts": true
+    },
+    "lightcraft": {
+      "repo": "storytold/lightcraft",
+      "tag": "v0.22.0",
+      "commit": "84fad67b66816941bd8b35adf86f60ec5155413c",
+      "libsRev": "b2d2a1e948c43d95aa769d4f0a06fe6b869edc39",
+      "eguiRev": "6d518fc799681571963842f95b55a6b68431b15a",
+      "libsPatches": [
+        "0004-lightcraft-names.patch"
+      ],
+      "patches": {
+        "0001-page-palette.patch": "c528c44eb879201222af4f6177cbc173767102901c122bd52e42bba78157772e",
+        "0002-host-and-chrome.patch": "e1a701abcb2de9fae05989e07e2d08cc2b859cca4857ee5cabd9f100ff0e9f31",
+        "0003-text-ink-tests.patch": "b6d6bc283b241ecce692a0dc883316ed294bad382332c87a5f4e86aa3d2ca864",
+        "0004-toolbar-fit-tests.patch": "9a2d39e3ec85e24958ee29f007584a57af4e1f6de65428da59cfc137f6e6c904",
+        "0005-names-out.patch": "6ed9f393c23168065424999ca6f63b95492c1afd19ef8fc2e2ffb8538694e92e",
+        "0006-names-out.patch": "49502400472d2cd9c9491deeba9d159d8ec1dc7aef2b12ba9b930dc247228638",
+        "0007-names-out.patch": "7f66bfe68665ac8df47205a16a34249b4b60b964d151bb3c320f9b0ba97cd05e",
+        "0008-theme-listener.patch": "69ed077c0a70e9d01c724845132a3a12529144aff7c79d363c1c0ad30c0f6005",
+        "0009-theme-on-receipt.patch": "ce2ff3c974ac5a4640f9c93827257be245b3683fb44bc2e7d9e146a37f2755d3",
+        "0010-no-welcome-in-panel.patch": "12eed1fb163b552bfc2e86970eeff8b34d048bb889850927aa793f157ad12adf",
+        "0011-light-surround.patch": "e62442dbc45619899de33c499c5fd87820460c5b0bee2780c04699264db41639",
+        "0013-names-out.patch": "d6ddc36b946e3cda2d43d55c233355809ae2d5f9abfc00661be777cfdb39b069",
+        "0014-moss-icons.patch": "d7abd59a1da98bb99e141bb0b691f0ca9ce1981b8cce5b0fd86aa6c9eb8a4a5f",
+        "0015-moss-symbols.patch": "97969b4c7ce4a109df947338b43d740f8b32b2194f747384b2f25b32b7da74ef"
+      },
+      "craftFonts": true
+    },
+    "wordcraft": {
+      "repo": "storytold/wordcraft",
+      "tag": "v0.21.0",
+      "commit": "261c6192c03d90fe6de6ca2ccd4beae37f865159",
+      "libsRev": "21804e1e7e523b7d17d6ad6b80d401eee3e14320",
+      "eguiRev": "c4550042e06a4bb43b2c453464b21e247e295dff",
+      "libsPatches": [
+        "0002-theme-name.patch",
+        "0005-vector-control-names.patch",
+        "0006-moss-disclosures.patch",
+        "0007-latex-source-link.patch"
+      ],
+      "libsLocked": true,
+      "patches": {
+        "0001-names-out.patch": "5811e1a19b8655107313d9f4b7e590bdc2a9ef13a5123b4e0db1176428d30c3b",
+        "0002-moss-icons.patch": "fbcb0dc7b63bdcd504b6605156d9d2c4bc1152ca57e9a5970e46bc785cb653d0",
+        "0003-moss-symbols.patch": "ebd46147acc5cd90f4a89f7e19d95002f3cfbe379cb810335bc0741d7330c51e"
+      },
+      "craftFonts": {
+        "repo": "storytold/craft-fonts",
+        "commit": "b076417b5880bd4154bd22f00695b1d28c6bea83",
+        "manifests": {
+          "fonts/manifest.txt": "e825709cd46ff7abe213c141e981c0c11e098195a134951e95dada85eaea778a"
+        }
+      },
+      "i18n": {
+        "repo": "storytold/craft-i18n",
+        "commit": "02f5956811881daad9ea25c87501671b1e140a97"
+      }
+    },
+    "deckcraft": {
+      "repo": "storytold/deckcraft",
+      "tag": "v0.20.0",
+      "commit": "99f845c691382f9d6e38d224cd19b617ac49096d",
+      "libsRev": "8fa4db64a9bb943520259ea95331a303ba788f21",
+      "libsPatches": [
+        "0002-theme-name.patch",
+        "0004-moss-control-names.patch",
+        "0006-moss-disclosures.patch"
+      ],
+      "libsLocked": true,
+      "patches": {
+        "0001-names-out.patch": "cfc2fb6aa7b91fbbf10179ba0922029ab1325ddd78ece70b106f18f5d3f6ae9a",
+        "0002-moss-icons.patch": "704aa954fe61b1b40ae1de3155f8525d705db11c73c92b686615611a5a8f4453",
+        "0003-moss-symbols.patch": "c992d1d33fbbcbef86c66dc5861ea278f10d9d56bea181da24157790e8831a4d"
+      }
+    },
+    "filmcraft": {
+      "repo": "storytold/filmcraft",
+      "tag": "v0.21.1",
+      "commit": "b2853f13f27f3bafdaf96666f9c5f121bf98f7df",
+      "libsRev": "a4db799563c9ccd7217e1731ec34c58f6ba57248",
+      "eguiRev": "f5025284445ea19c35f746d96fc0b75468b3f560",
+      "libsPatches": [
+        "0002-theme-name.patch",
+        "0004-moss-control-names.patch",
+        "0006-moss-disclosures.patch"
+      ],
+      "libsLocked": true,
+      "patches": {
+        "0001-names-out.patch": "51740a0a5d286c96119f69ff12011c8f4ada2366321777779a8c280f1e2e800d",
+        "0002-moss-icons.patch": "6f048d510d1ae12d78418541a7566d50174a374ad67f6d4277e267759ce9f839",
+        "0003-moss-symbols.patch": "d42cec88edc45ecdbff1e13b927bdbc75078ebb7a1ab2be841c9e390a7af9f83"
+      },
+      "craftFonts": {
+        "repo": "storytold/craft-fonts",
+        "commit": "b076417b5880bd4154bd22f00695b1d28c6bea83",
+        "manifests": {
+          "fonts/manifest.txt": "e825709cd46ff7abe213c141e981c0c11e098195a134951e95dada85eaea778a"
+        }
+      }
+    },
+    "effectcraft": {
+      "repo": "storytold/effectcraft",
+      "tag": "v0.26.0",
+      "commit": "c9339144c4ed1c5fc58292273b1c2c81c6116b58",
+      "libsRev": "8fa4db64a9bb943520259ea95331a303ba788f21",
+      "libsPatches": [
+        "0002-theme-name.patch",
+        "0004-moss-control-names.patch",
+        "0006-moss-disclosures.patch"
+      ],
+      "libsLocked": true,
+      "patches": {
+        "0001-names-out.patch": "ac3a3f38a6e589c5b241f8bfd71a5430959301e02947ebb67eb77f8040eafd33",
+        "0002-moss-icons.patch": "e266c3fbf022733bb543e7f03d4c4f21e36281d39ee6eb8dc1be957b0a97272f",
+        "0003-moss-symbols.patch": "1f00b2af72f7c71004e6c1bf95348a877b3b8d49f41072890bb7b6746bad907e"
+      }
+    }
+  },
+  "twoRevs": {
+    "rev": "a4db799563c9ccd7217e1731ec34c58f6ba57248",
+    "from": "storytold/filmcraft v0.21.1 (b2853f13f27f3bafdaf96666f9c5f121bf98f7df), Cargo.toml"
+  }
+}

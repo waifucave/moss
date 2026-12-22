@@ -221,7 +221,7 @@ function machine(refresh: { code: number; stdout?: string; stderr?: string }, o:
       return { code: 0, stdout: "", stderr: "" };
     },
     readFile: (p) => (p.endsWith("S-1-5-21-1.json") ? marker : files[win32.basename(p)] ?? null),
-    writeFile: (p, text) => { const k = win32.basename(p); if (!(k in files)) return false; files[k] = text; return true; },
+    writeFile: async (p, text) => { const k = win32.basename(p); if (!(k in files)) return false; files[k] = text; return true; },
     leaseTimeoutMs: 0,
     profileBusyPollMs: 1,
     // A remade generation is looked for briefly (no reset remakes one here): what a command registered goes soon after it.

@@ -1,6 +1,6 @@
 ---
 title: Talking to a bot
-description: Each bot has one conversation that never ends. This page covers sending messages and files, interrupting, the line that says what a bot is doing, its questions, and what it shows of the web.
+description: Each bot has one conversation that never ends. This page covers sending messages and files, interrupting, the line that says what a bot is doing, its questions, files in replies and reading web pages.
 ---
 
 > **Not released yet.** This page describes MOSS as it is being built for the first release.
@@ -11,7 +11,7 @@ Each bot has one conversation, like texting a person. You never start a new chat
 
 When the conversation grows long, the bot sums up what came before and carries on from the summary. It does this when its context is nearly full, and also, on a long conversation, just before the model's cached copy of it would expire, which is when summing up costs least.
 
-You can change a bot's model in its settings at any time; the next turn uses it.
+You can change a bot's model, and its effort where the model offers levels, on the **Model** tab of its settings at any time; the next turn uses them.
 
 ## Sending
 
@@ -19,7 +19,7 @@ Type in the box that says *Message* and the bot's name, and press Return.
 
 - **Files and pictures.** Press **+** (*Attach files*). A message can carry up to 4 pictures and 10 files.
 - **Talking.** With a voice set up, hold the microphone button, or Ctrl+Shift+Space, while you talk. [Voice](/docs/voice/) says more.
-- **If it can't send.** Sending needs MOSS's engine reachable on the computer that runs the bot. If it isn't, MOSS says *MOSS couldn't send just now. Your message is still here: press Send again.*
+- **If it can't send.** Sending needs MOSS's engine reachable on the environment that runs the bot. If it isn't, MOSS says *MOSS couldn't send just now. Your message is still here: press Send again.*
 
 ## Your message interrupts
 
@@ -41,6 +41,16 @@ Its face shows it too: [Faces and moods](/docs/faces/).
 
 When a bot needs a choice from you, it asks a question in the conversation: the question, a few answers to pick from, each with a line about it, and a box for your own words. Some questions take more than one answer. Once answered, the question says what you chose.
 
-## What it shows of the web
+## Maths in replies
 
-A bot's replies can have bold and italic text, lists, code and links. A link opens in your own browser, and only if it is an ordinary web or email link. A picture in a reply is shown as a link and never loaded, so a reply can't fetch anything on your behalf just by being read.
+MOSS and MOSS Code on macOS, Windows and Linux display formulas within a sentence or on their own line. The apps typeset the maths locally. Copy a formula to get its original notation, including the delimiters.
+
+## Files in replies
+
+For questions that need several searches and careful reading, a bot can start a deep search and carry on with the conversation. A notification brings a short answer and a link to the Markdown report.
+
+When a bot reads the web, it can also save what it finds there as files, in its scratch folder on the environment that runs it (`~/.moss/scratch/`, a folder per bot), and then work with them like any other file.
+
+## Reading the web
+
+Paste one or more addresses and ask a question about them. [Reading web pages](/docs/web-fetch/) explains how to compare pages and save pictures or video.

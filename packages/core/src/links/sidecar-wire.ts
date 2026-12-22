@@ -18,6 +18,7 @@
 //
 // Hooks for the other lanes: `spawn` is where lane C's fence wraps the process (it needs UDP and its pipes, nothing
 // else; `spawnSidecar` is the plain spawn to wrap), and `binary` is the signed one lane M ships beside the core.
+import { blocking } from "../loop-watch";
 import { ContractError, Listeners, type Unsubscribe } from "../contracts/common";
 import { type Bytes, concat, fromBase64, fromUtf8, own, toHex, utf8 } from "../identity/bytes";
 import { publicKeyFromBase64 } from "../identity/keys";
@@ -27,7 +28,7 @@ import { FrameReader, MAX_FRAME } from "./frames";
 import { bundledLinkBinary } from "./sidecar-binary";
 import { AgentJob } from "../platform/win-job";
 import {
-  ALPN_LINK, ALPN_PAIR, CLOSE_LOST, CLOSE_NORMAL, RESET_CONN_LOST, STREAM_WINDOW,
+  ALPN_LINK, ALPN_PAIR, ALPN_PHONE_APP, CLOSE_LOST, CLOSE_NORMAL, RESET_CONN_LOST, STREAM_WINDOW,
   type DialOptions, type DialTarget, type PathInfo, type WireClose, type WireConn, type WireEndpoint, type WireStream, WireOffline,
 } from "./wire";
 
@@ -121,8 +122,13 @@ export function pipeWriter(stdin: { write(b: Uint8Array): number | Promise<numbe
   };
   return (b) => {
     try {
-      quiet(stdin.write(b));
-      quiet(stdin.flush());
+      if (process.platform === "win32") {
+        quiet(blocking("link: write to sidecar pipe", () => stdin.write(b)));
+        quiet(blocking("link: flush sidecar pipe", () => stdin.flush()));
+      } else {
+        quiet(stdin.write(b));
+        quiet(stdin.flush());
+      }
     } catch {
       // gone
     }
@@ -303,6 +309,19 @@ export class SidecarWire implements WireEndpoint {
     return this.#restarted.add(fn);
   }
 
+  readonly #addr = new Listeners<{ relay?: string; direct: string[] }>();
+  readonly #refused = new Listeners<{ why: "unpaired" | "revoked" | "unfinished"; times: number }>();
+
+  /** This device's relay and addresses changed (its relay is chosen a moment after the start). */
+  onAddr(fn: (a: { relay?: string; direct: string[] }) => void): Unsubscribe {
+    return this.#addr.add(fn);
+  }
+
+  /** Connections the link process turned away before the core saw them, by kind and count: never who. */
+  onRefused(fn: (r: { why: "unpaired" | "revoked" | "unfinished"; times: number }) => void): Unsubscribe {
+    return this.#refused.add(fn);
+  }
+
   /** The two-STUN mapping check (iroh's net report over QUIC address discovery), and this endpoint's addresses. */
   async netReport(): Promise<NetReport> {
     const m = await this.#ask("netReport");
@@ -457,7 +476,7 @@ export class SidecarWire implements WireEndpoint {
     }
     const sent = { allow: this.#allow, n0Lookup: this.#n0Lookup };
     send(proc, {
-      op: "init", seed: toHex(seed), alpns: [...(o.alpns ?? [ALPN_LINK, ALPN_PAIR])], relay: this.#relayChoice,
+      op: "init", seed: toHex(seed), alpns: [...(o.alpns ?? [ALPN_LINK, ALPN_PAIR, ALPN_PHONE_APP])], relay: this.#relayChoice,
       n0Lookup: sent.n0Lookup, window: STREAM_WINDOW, incomingWindow: INCOMING_STREAM_WINDOW, ...(o.congestion ? { congestion: o.congestion } : {}),
       ...(o.bind ? { bind: o.bind } : this.#port !== undefined ? { port: this.#port } : {}), allow: sent.allow.keys, revoked: sent.allow.revoked,
     });
@@ -653,6 +672,12 @@ export class SidecarWire implements WireEndpoint {
         a?.resolve(m);
         return;
       }
+      case "addr":
+        this.#addr.emit({ ...(typeof m.relay === "string" ? { relay: m.relay } : {}), direct: Array.isArray(m.direct) ? m.direct.filter((a): a is string => typeof a === "string") : [] });
+        return;
+      case "refused":
+        if (m.why === "unpaired" || m.why === "revoked" || m.why === "unfinished") this.#refused.emit({ why: m.why, times: typeof m.times === "number" ? m.times : 1 });
+        return;
       case "error":
         this.#o.onLog?.(`the link sidecar: ${String(m.message ?? "an error")}`.slice(0, 2000));
         return;

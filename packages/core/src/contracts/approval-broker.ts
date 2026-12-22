@@ -150,8 +150,10 @@ export interface ApprovalRequest {
   /** The card is for a computer to answer, never a phone (the removal of a device, the owner's ruling 2026-11-24: a phone with both
    *  apps paired is two devices, and whoever holds it holds both, so one app could deny the card that removes the other). Only a
    *  device the engine's own registry records as a computer may see or answer it (never what the answering device says it is), or
-   *  `askedBy`, the device whose own request raised it. This computer's own app is always allowed. `aboutDevice` still never may. */
-  computersOnly?: { askedBy?: string };
+   *  `askedBy`, the device whose own request raised it. This computer's own app is always allowed. `aboutDevice` still never may.
+   *  `thisOnly` (a device's add card): no other device at all, a second paired computer included; only this computer's own app answers, on the
+   *  surface that draws the four words. */
+  computersOnly?: { askedBy?: string; thisOnly?: true };
   /** A plugin's `confirm` or OK: whose. */
   pluginId?: string;
   /** A call to a plugin's tool: the plugin whose server the router binds it to (set by the core's approval check, never
@@ -279,7 +281,7 @@ export interface CardRecord {
   /** `ApprovalRequest.aboutDevice`, kept with the record. */
   aboutDevice?: string;
   /** `ApprovalRequest.computersOnly`, kept with the record. */
-  computersOnly?: { askedBy?: string };
+  computersOnly?: { askedBy?: string; thisOnly?: true };
 }
 
 export interface SavedRule {
@@ -398,6 +400,7 @@ export function cardMetaOf(card: Card): CardMeta {
     ...(card.pluginId === undefined ? {} : { pluginId: card.pluginId }),
     ...(card.ownedBy === undefined ? {} : { ownedBy: [...card.ownedBy] }),
     origin: card.origin,
+    ...(card.kind === "change" && card.change !== undefined ? { subject: card.change } : {}),
     issuedAt: card.issuedAt,
     expiresAt: card.expiresAt,
     options: card.options.map((o) => ({ id: o.id, kind: o.kind, ...(o.remember === undefined ? {} : { remember: o.remember }) })),
@@ -539,7 +542,9 @@ export function deviceMayHaveCard(req: Pick<ApprovalRequest, "aboutDevice" | "co
   if (device === undefined) return true;
   if (req.aboutDevice === device) return false;
   const rule = req.computersOnly;
-  if (rule === undefined || rule.askedBy === device) return true;
+  if (rule === undefined) return true;
+  if (rule.thisOnly === true) return false;
+  if (rule.askedBy === device) return true;
   const kind = kindOf?.(device);
   return kind !== undefined && COMPUTER_DEVICE_KINDS.includes(kind);
 }

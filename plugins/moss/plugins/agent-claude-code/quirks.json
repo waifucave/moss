@@ -32,8 +32,12 @@
         ],
         "versionPattern": "^(?:(?:@agentclientprotocol/)?claude-agent-acp\\s+)?v?(\\d+\\.\\d+\\.\\d+)\\s*$"
       },
-      "envAllow": [],
-      "envSet": {},
+      "envAllow": [
+        "CLAUDE_CODE_THINKING_DISPLAY"
+      ],
+      "envSet": {
+        "CLAUDE_CODE_THINKING_DISPLAY": "summarized"
+      },
       "versions": ">=0.100.0 <0.200.0",
       "adapter": {
         "package": "@agentclientprotocol/claude-agent-acp",

@@ -15,7 +15,7 @@ describe("the schedule trigger", () => {
     expect(schedule.check({ fields: { schedule: "x".repeat(201) } }).ok).toBe(false);
   });
 
-  test("next fires a cron line in the routine's zone, not the computer's", () => {
+  test("next fires a cron line in the routine's zone, not the environment's", () => {
     // 08:00 in London during British Summer Time is 07:00 UTC.
     expect(schedule.next({ fields: { schedule: "0 8 * * *" }, after: at("2026-07-01T06:00:00Z"), timezone: "Europe/London" }).at).toBe(at("2026-07-01T07:00:00Z"));
     expect(schedule.next({ fields: { schedule: "0 8 * * *" }, after: at("2026-07-01T06:00:00Z"), timezone: "Asia/Tokyo" }).at).toBe(at("2026-07-01T23:00:00Z"));
@@ -23,7 +23,7 @@ describe("the schedule trigger", () => {
     expect(() => schedule.next({ fields: { schedule: "0 8 * * *" }, after: 0, timezone: "Mars/Olympus" })).toThrow("time zone");
   });
 
-  test("missed lists a cron line's fires while the computer was off, skips the spring-forward gap, and none for an interval", () => {
+  test("missed lists a cron line's fires while the environment was off, skips the spring-forward gap, and none for an interval", () => {
     const fires = schedule.missed({ fields: { schedule: "30 1 * * *" }, after: at("2026-03-27T12:00:00Z"), until: at("2026-03-30T12:00:00Z"), timezone: "Europe/London" }).at;
     // 01:30 on 29 March doesn't exist in London (clocks go 01:00 → 02:00).
     expect(fires).toEqual([at("2026-03-28T01:30:00Z"), at("2026-03-30T00:30:00Z")]);

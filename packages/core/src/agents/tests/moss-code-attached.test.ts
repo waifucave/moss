@@ -1,0 +1,177 @@
+// MOSS's coding agent attached to a computer (`agents/moss-code/routing.ts`): a coding session recorded as attached gets the
+// same door a bot's calls go through: a call that goes to another computer runs there and is ANSWERED by the last
+// PreToolUse hook (the runtime's own tool never runs), the session's own tools (`list_environments`, `attach_environment`,
+// `transfer_files`) are served beside the runtime's, and a session that is by-folder (every one made before) is what it was.
+// Three computers on the fake link in one process; the runtime is a scripted query that only keeps the options it was opened with.
+import { afterAll, afterEach, expect, test } from "bun:test";
+import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import type { HookCallbackMatcher, Options } from "@waifucave/clover-agent-sdk";
+import { FakeFence } from "../../contracts/fakes/fence";
+import { MossCodeBackend, type MossCodeDeps } from "../moss-code/backend";
+import { agentRouting } from "../moss-code/routing";
+import { hostOs } from "../../tree/names";
+import { Cluster, shellExecutor, until, type TestComputer } from "../../../test/tree/cluster-support";
+
+const root = realpathSync(mkdtempSync(join(tmpdir(), "moss-code-attached-")));
+afterAll(() => rmSync(root, { recursive: true, force: true }));
+let cluster: Cluster | undefined;
+afterEach(() => { cluster?.close(); cluster = undefined; });
+const MODEL = "winter-test/calls";
+
+async function computers() {
+  const ran: string[] = [];
+  cluster = new Cluster();
+  const executor = (name: string) => ({ run: (tool: string, input: unknown, ctx: Parameters<typeof shellExecutor.run>[2]) => { ran.push(`${name}: ${(input as { command: string }).command}`); return shellExecutor.run(tool, input, ctx); } });
+  const alpha = await cluster.add("Alpha", { executor });
+  const beta = await cluster.add("Beta", { executor });
+  const gamma = await cluster.add("Gamma", { executor });
+  await cluster.join();
+  for (const c of [alpha, beta, gamma]) await c.node.registry.setLevel(c.name, "automatic", { via: "terminal" });
+  await until(() => ["Beta", "Gamma"].every((n) => alpha.node.registry.get(n)?.level === "automatic"), 5000, "levels on Alpha");
+  for (const c of [beta, gamma]) {
+    mkdirSync(join(c.home, "proj"), { recursive: true });
+    writeFileSync(join(c.home, "proj", "who"), `${c.name}\n`);
+  }
+  return { alpha, beta, gamma, ran };
+}
+
+function tree(a: TestComputer) {
+  const n = a.node;
+  return {
+    directory: n.peers.directory(), resolve: (p: string, as: Parameters<typeof n.tree.resolve>[1]) => n.tree.resolve(p, as), names: () => n.registry.list().map((c) => c.name),
+    tools: { run: (tool: string, input: unknown, rc: Parameters<typeof n.tools.run>[2]) => n.tools.run(tool, input, rc), transferFiles: (i: Parameters<typeof n.tools.transferFiles>[0], c: Parameters<typeof n.tools.transferFiles>[1]) => n.tools.transferFiles(i, c), checkFolder: (f: string, c: Parameters<typeof n.tools.checkFolder>[1]) => n.tools.checkFolder(f, c) },
+    deviceOf: (name: string) => n.registry.get(name)?.device, nameOfDevice: (device: string) => n.registry.byDevice(device)?.name,
+  };
+}
+
+/** The backend, opened as the manager opens a session, with the options its runtime was opened with. */
+async function started(a: TestComputer, routing: { shellMode?: string; attachedComputer?: string } | undefined, opts: { recorded?: string[] } = {}) {
+  const opened: { options: Options }[] = [];
+  const query = ((args: { prompt: AsyncIterable<string>; options: Options }) => {
+    opened.push({ options: args.options });
+    async function* run() {
+      yield { type: "system", subtype: "init", model: MODEL, permissionMode: "default" };
+      for await (const _ of args.prompt) {
+        yield { type: "assistant", message: { content: [{ type: "text", text: "ok" }] } };
+        yield { type: "result", subtype: "success", is_error: false, result: "ok", usage: { input_tokens: 1, output_tokens: 1 } };
+      }
+    }
+    return Object.assign(run(), { interrupt: async () => {}, setModel: async () => {}, setPermissionMode: async () => {}, setEffort: async () => {}, supportedModels: async () => [] });
+  }) as unknown as MossCodeDeps["query"];
+  const fence = new FakeFence({ home: root, mossHome: join(root, ".moss") });
+  const backend = new MossCodeBackend({
+    home: join(root, ".moss"), clock: { now: () => Date.now() } as never, defaultModel: () => MODEL, sandboxReady: () => true, pause: { mayAct: () => true },
+    baseOptions: (o) => ({ model: o.model, cwd: o.cwd, env: { PATH: process.env["PATH"] ?? "/usr/bin:/bin" }, settingSources: [] }) as Options,
+    query, routing: agentRouting({ tree: tree(a), home: join(root, ".moss"), os: hostOs() }),
+  });
+  const s = await backend.start({
+    sessionId: `s_code_${opened.length}`, root, bridge: { name: "moss_testbridge", command: "x", args: [], env: {}, tools: [] }, fence: fence.policy(),
+    inProcessBridge: { type: "sdk", name: "moss_testbridge", instance: {} } as never,
+    ...(routing === undefined ? {} : { sessionRouting: { computer: "Alpha", kind: "coding" as const, ...routing, attachedChanged: (d: string) => { opts.recorded?.push(d); } } }),
+  });
+  expect((await s.prompt({ text: "go" })).stopReason).toBe("end_turn");
+  return { s, options: opened[0]!.options };
+}
+
+/** What the runtime does with a call's PreToolUse hooks: each in order, until one decides. */
+async function preTool(options: Options, tool: string, input: Record<string, unknown>, id: string): Promise<Record<string, unknown>> {
+  const matchers = (options.hooks as { PreToolUse?: HookCallbackMatcher[] } | undefined)?.PreToolUse ?? [];
+  const raw = { hook_event_name: "PreToolUse", tool_name: tool, tool_input: input, tool_use_id: id };
+  let current = raw;
+  for (const m of matchers) {
+    if (m.matcher !== undefined && !new RegExp(`^(${m.matcher})$`).test(tool)) continue;
+    for (const hook of m.hooks) {
+      const out = (await hook(current as never, id, { signal: new AbortController().signal } as never)) as { hookSpecificOutput?: { permissionDecision?: string; toolResult?: unknown; updatedInput?: Record<string, unknown> } };
+      const h = out.hookSpecificOutput;
+      if (h?.permissionDecision !== undefined || h?.toolResult !== undefined) return out as Record<string, unknown>;
+      if (h?.updatedInput !== undefined) current = { ...current, tool_input: h.updatedInput };
+    }
+  }
+  return {};
+}
+const toolResult = (out: Record<string, unknown>) => (out.hookSpecificOutput as { toolResult?: { content: string; isError?: boolean } } | undefined)?.toolResult;
+const served = async (options: Options) => {
+  const server = (options.mcpServers as Record<string, { instance?: { listTools(): { name: string }[] } }> | undefined)?.moss_core;
+  return server?.instance?.listTools().map((t) => t.name) ?? [];
+};
+
+test("a coding session recorded as attached: its calls go to the attached environment through the door and are answered there; its tools are served", async () => {
+  if (process.platform === "win32") return;
+  const { alpha, beta, gamma, ran } = await computers();
+  const recorded: string[] = [];
+  const { s, options } = await started(alpha, { shellMode: "attached", attachedComputer: beta.node.registry.self().device }, { recorded });
+  try {
+    expect(await served(options)).toEqual(["list_environments", "attach_environment", "transfer_files"]);
+    // Attached to Beta (recorded): a command runs there and the answer is the hook's, never the runtime's own Bash.
+    const out = await preTool(options, "Bash", { command: "cat proj/who" }, "t1");
+    expect(toolResult(out)?.content).toBe("Beta");
+    expect(ran).toEqual(["Beta: cat proj/who"]);
+    // A file tool: a relative path is Beta's; a tree path names its own computer; this computer's own tree path is rewritten
+    // to its real path for the fence and the runtime's own tool.
+    expect(toolResult(await preTool(options, "Read", { file_path: "proj/who" }, "t2"))?.content).toContain("Beta");
+    expect(toolResult(await preTool(options, "Read", { file_path: "home/Gamma/proj/who" }, "t3"))?.content).toContain("Gamma");
+    expect(await preTool(options, "Read", { file_path: "home/Alpha/x" }, "t4")).toEqual({});
+    // A `cd home/<Other>` line moves nothing.
+    await preTool(options, "Bash", { command: "cd home/Gamma/proj && cat who" }, "t5");
+    expect(ran.at(-1)).toBe("Beta: cd home/Gamma/proj && cat who");
+    // The call the door answered is let through the permission check once; its own tools need no card; another call is asked as before.
+    const canUse = (options as unknown as { canUseTool: (n: string, i: Record<string, unknown>, o: { signal: AbortSignal; toolUseID: string }) => Promise<{ behavior: string }> }).canUseTool;
+    const sig = new AbortController().signal;
+    expect((await canUse("Bash", { command: "cat proj/who" }, { signal: sig, toolUseID: "t1" })).behavior).toBe("allow");
+    expect((await canUse("list_environments", {}, { signal: sig, toolUseID: "t6" })).behavior).toBe("allow");
+    // The session's own tools: attach moves it, and records the device.
+    const server = (options.mcpServers as Record<string, { instance: { callTool(n: string, a: unknown, e?: unknown): Promise<{ content: { text: string }[]; isError?: boolean }> } }>).moss_core!.instance;
+    const attach = await server.callTool("attach_environment", { environment_id: "Gamma" });
+    expect(attach.isError).toBeFalsy();
+    expect(recorded).toEqual([gamma.node.registry.self().device]);
+    expect(toolResult(await preTool(options, "Bash", { command: "cat proj/who" }, "t7"))?.content).toBe("Gamma");
+    const moved = await server.callTool("transfer_files", { from: "home/Gamma/proj/who", to: "home/Beta/from-gamma" });
+    expect(moved.isError).toBeFalsy();
+    expect(readFileSync(join(beta.home, "from-gamma"), "utf8")).toBe("Gamma\n");
+  } finally {
+    await s.stop();
+  }
+}, 60_000);
+
+test("a coding session that is by-folder, or has no record, is what it was: no hook of the door, no environment tools", async () => {
+  if (process.platform === "win32") return;
+  const { alpha } = await computers();
+  const baseline = await started(alpha, undefined);
+  const byFolder = await started(alpha, { shellMode: "by-folder" });
+  const unknown = await started(alpha, { shellMode: "any-command" });
+  try {
+    for (const x of [byFolder, unknown]) {
+      expect(await served(x.options)).toEqual([]);
+      expect(((x.options.hooks as { PreToolUse?: unknown[] }).PreToolUse ?? []).length).toBe(((baseline.options.hooks as { PreToolUse?: unknown[] }).PreToolUse ?? []).length);
+      expect(await preTool(x.options, "Bash", { command: "cd home/Beta/proj && ls" }, "t1")).toEqual({});
+    }
+    expect(await served(baseline.options)).toEqual([]);
+  } finally {
+    await baseline.s.stop();
+    await byFolder.s.stop();
+    await unknown.s.stop();
+  }
+}, 60_000);
+
+test("a recorded environment that is paired but off fails the call and stays; one that is no longer paired starts on its own environment and is told so", async () => {
+  if (process.platform === "win32") return;
+  const { alpha, beta, ran } = await computers();
+  const factory = agentRouting({ tree: tree(alpha), home: join(root, ".moss"), os: hostOs() });
+  const session = (attachedComputer: string) => factory({ sessionId: "s_x", kind: "coding", computer: "Alpha", shellMode: "attached", attachedComputer, gate: { mayAct: () => true }, hold: async () => true })!;
+  const off = session(beta.node.registry.self().device);
+  cluster!.net.partition(beta.device);
+  await until(() => alpha.node.registry.get("Beta")?.state !== "online", 5000, "Beta offline on Alpha");
+  const raw = { hook_event_name: "PreToolUse", tool_name: "Bash", tool_input: { command: "cat proj/who" }, tool_use_id: "o1" };
+  const sig = { signal: new AbortController().signal } as never;
+  for (const m of off.hooks.route) for (const h of m.hooks) await h(raw as never, "o1", sig);
+  const failed = (await off.hooks.handOff[0]!.hooks[0]!(raw as never, "o1", sig)) as { hookSpecificOutput: { toolResult: { content: string; isError: boolean } } };
+  expect(failed.hookSpecificOutput.toolResult).toEqual({ content: "Error: environment offline: Beta is offline", isError: true });
+  expect(ran).toEqual([]);
+  expect(off.instructions).not.toContain("no longer one of the user's");
+  const lost = session("dev_not_paired_0000");
+  expect(lost.instructions).toContain("The environment you were attached to is no longer one of the user's, so you are attached to Alpha, where this session runs.");
+  expect(lost.instructions).toContain("attach_environment");
+  expect(lost.door.computerFor({ name: "Bash", input: { command: "ls" } })).toBe(alpha.node.registry.self().device);
+}, 60_000);

@@ -1,6 +1,7 @@
 // Every composer state the gallery shows.
 import { useState, type ReactNode } from "react";
 import { Composer } from "../client/Composer";
+import { IconMic } from "../client/icons";
 import { MOSS_LEVELS, DEFAULT_LEVEL } from "../client/levels";
 import type { SlashCommand } from "../client/slash";
 import type { ComposerAttachment, ComposerLevel, ComposerModelChoice, ComposerProps, ComposerSlash } from "../client/types";
@@ -76,9 +77,33 @@ const many: ComposerAttachment[] = Array.from({ length: 21 }, (_, i) => ({ id: `
 export const stories: Story[] = [
   { id: "composer/empty", title: "Empty", render: () => <Demo /> },
   {
+    id: "composer/microphone",
+    title: "Nothing typed: the microphone stands where Send stands",
+    notes: "A voice plugin's button, handed to the composer as its microphone: with nothing to send it stands in Send's place, and the first word or picture brings Send back.",
+    render: () => (
+      <Demo
+        mic={
+          <button type="button" className="cl-composer__icon-button" aria-label="Hold to talk" title="Hold to talk">
+            <IconMic />
+          </button>
+        }
+      />
+    ),
+  },
+  {
     id: "composer/draft",
     title: "A draft over several lines",
     render: () => <Demo initial={"Can you look at the island tab?\nThe badge overlaps the notch on the 14-inch screen,\nand the Usage tab still shows yesterday."} />,
+  },
+  {
+    id: "composer/focused",
+    title: "The field focused",
+    notes: "A text field shows its caret and no rectangle; the box around it makes its own 1 px edge a little stronger.",
+    render: () => (
+      <div style={{ display: "contents" }} data-act={JSON.stringify({ kind: "focus", target: ".cl-composer__field" })}>
+        <Demo initial="Can you look at the island tab?" />
+      </div>
+    ),
   },
   { id: "composer/attachments", title: "Images and a file attached", render: () => <Demo initial="Which of these reads better?" attachments={ATTACHMENTS} /> },
   { id: "composer/too-many", title: "Too many attachments", render: () => <Demo attachments={many} /> },
@@ -92,7 +117,7 @@ export const stories: Story[] = [
   {
     id: "composer/asleep",
     title: "The bot is asleep",
-    notes: "No computer running the bot can be reached: the draft stays and sending waits.",
+    notes: "No environment running the bot can be reached: the draft stays and sending waits.",
     render: () => <Demo initial="Remind me to call the bank tomorrow." asleep={{ reason: "Studio can't be reached" }} />,
   },
   {
@@ -108,7 +133,7 @@ export const stories: Story[] = [
   {
     id: "composer/level-asked",
     title: "A level change asked for",
-    notes: "The pill names the computer the level belongs to. A pick is a request: the old level stands, with the asked-for one beside it, until the sealed card is answered (spec §5.5).",
+    notes: "The pill names the environment the level belongs to. A pick is a request: the old level stands, with the asked-for one beside it, until the sealed card is answered (spec §5.5).",
     render: () => (
       <Bottom>
         <Demo level={{ ...LEVEL, requested: "automatic" }} initialMenu="level" />
@@ -122,6 +147,16 @@ export const stories: Story[] = [
     render: () => (
       <Bottom>
         <Demo initialMenu="level" />
+      </Bottom>
+    ),
+  },
+  {
+    id: "composer/attached",
+    title: "Attached to another environment",
+    notes: "A coding session attached to Laptop (not this environment, Studio) says so in the controls row, with the environment's kind icon. A press lists the environments, read-only: the agent attaches, the person watches. Attached here, or by folder, there is no pill.",
+    render: () => (
+      <Bottom>
+        <Demo attached={{ name: "Laptop", computers: [{ name: "Studio", here: true }, { name: "Laptop", attached: true }] }} />
       </Bottom>
     ),
   },

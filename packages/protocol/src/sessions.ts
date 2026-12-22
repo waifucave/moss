@@ -9,13 +9,14 @@
 import { z } from "zod";
 import { utf16 } from "./strings";
 import {
-  AnyPluginId, BotId, ChangeResult, ComputerName, Cursor, DeviceId, Empty, Ok, SessionId, SessionKind, Text,
+  AnyPluginId, BotId, ChangeResult, ComputerName, Cursor, DeviceId, Empty, Level, Ok, SessionId, SessionKind, Text,
   Timestamp, TreePath,
 } from "./common";
 import { canonicalJson } from "./approvals";
 import { STAGE_IMAGE_B64_MAX_LENGTH, STAGE_IMAGE_MAX_BYTES, STAGE_IMAGE_MEDIA_TYPES } from "./methods";
 import { coreEvent, defineEvent, defineMethod } from "./rpc";
 import { SessionLinkEvent, SessionLinksParams, SessionLinksResult, SessionStarter, SessionSubagent, SessionWaiting, SUBAGENTS_MAX } from "./session-graph";
+import { ReplyFile, REPLY_FILE_SEND_TOOL_MAX } from "./events";
 
 // -------------------------------------------------------------------------------------------------
 // Bots
@@ -122,7 +123,15 @@ export const ArchivedSessionView = z.object({
 });
 export type ArchivedSessionView = z.infer<typeof ArchivedSessionView>;
 
+/** A session's icon: a short name the person picked from the drawing set a client ships (`^[a-z][a-z0-9-]{0,31}$`). It is a
+ *  plain id and not an enum on purpose: each client (the phones, the window) owns its own drawings, and a name it doesn't
+ *  have draws as its default. */
+export const SessionIcon = z.string().regex(/^[a-z][a-z0-9-]{0,31}$/);
+export type SessionIcon = z.infer<typeof SessionIcon>;
+
 export const SessionView = z.object({
+  /** A coding project's id is its lead session's id. Members are independent coding sessions. */
+  project: z.object({ id: SessionId, name: utf16(120, 1) }).optional(),
   id: SessionId,
   kind: SessionKind,
   bot: BotId.optional(),
@@ -149,6 +158,19 @@ export const SessionView = z.object({
   changes: z.number().int().nonnegative().optional(),
   /** A routine run's routine. */
   routine: utf16(128).optional(),
+  /** How the session's calls pick their computer, as recorded when it started: `attached` (one current computer) or
+   *  `by-folder` (the folder a call names). Absent: `by-folder`. A plain string and not an enum on purpose: a value a later
+   *  release records (it may add a third) must still parse here, and reads as `by-folder`. */
+  shellMode: utf16(32).optional(),
+  /** The computer an attached session acts on (`shellMode: "attached"`), as a device id: it survives a restart and a
+   *  takeover. Absent: the computer running the session. A plain string: an id no computer here has (it is no longer paired)
+   *  still parses, and the session starts on its own computer and says so. */
+  attachedComputer: utf16(200).optional(),
+  /** A coding session's own approval level, the one the person chose in its composer (`session.setLevel`); its
+   *  value is one of `LEVELS`. Absent: it follows its computer's level (a session saved before this field, an older engine, and
+   *  every bot, side thread and bot's agent, which keep their computer's level from Settings). A plain string and not an enum on purpose: a value
+   *  a later release records must still parse here, and reads as the computer's level. */
+  level: utf16(32).optional(),
   /** A background agent started from a plugin's agent definition: `<plugin>:<id>`, as the core read it from the
    *  plugin registry (never the bot's words). */
   definition: utf16(200).optional(),
@@ -161,6 +183,7 @@ export const SessionView = z.object({
   rebasedAt: Timestamp.optional(),
   /** The user put this session in the archive: the sidebar's lists leave it out (the Archive page is where it lives). Absent: not archived. */
   archived: z.boolean().optional(),
+  pinned: z.boolean().optional(),
   // The session graph (spec revision 20, §9.5; session-graph.ts, lane CG). `parent` and `bot` above stay as they are.
   /** Who started it: the person, a bot, another session or a routine. The engine's, set at the start. Absent on a session
    *  from before revision 20 (read it as `parent`/`bot` say: a bot's agent was its bot's; a coding session the person's). */
@@ -170,6 +193,10 @@ export const SessionView = z.object({
   waiting: SessionWaiting.optional(),
   /** The subagents its agent reported through its tool calls, oldest first: rows under it, never sessions. */
   subagents: z.array(SessionSubagent).max(SUBAGENTS_MAX).optional(),
+  /** The icon the person chose for it (`session.setIcon`), the same on every computer and phone (it travels on a record stream of its own,
+   *  beside the session's own log). Absent: none chosen, and a client draws its default. A change reaches every reader as
+   *  `session_changed`. */
+  icon: SessionIcon.optional(),
 });
 export type SessionView = z.infer<typeof SessionView>;
 
@@ -234,6 +261,9 @@ export const RoutineView = z.object({
   /** Why MOSS paused it, while it stays paused (a plugin's trigger started it too often, §7); the user's resume (the
    *  file's `paused` taken out) clears it. */
   pausedWhy: utf16(300).optional(),
+  /** The model its file names for its runs, and its effort; absent: its bot's own model (and effort). */
+  model: utf16(256).optional(),
+  effort: utf16(128).optional(),
   lastRunAt: Timestamp.optional(),
   nextRunAt: Timestamp.optional(),
 });
@@ -291,6 +321,8 @@ export type SessionDiff = z.infer<typeof SessionDiff>;
 
 /** A model as a picker lists it (`models.list`). */
 export const ModelListing = z.object({
+  shortName: Text.optional(),
+  usual: z.boolean().optional(),
   /** The model id `session.setModel` takes: a qualified catalog id, or, for a session on an ACP agent (`provider` is then
    *  the agent's backend id), the agent's own model id as it reported it. */
   id: utf16(200, 1),
@@ -307,6 +339,10 @@ export const ModelListing = z.object({
   images: z.boolean(),
   /** Whether its provider is signed in; a model whose provider isn't can't run a turn yet. */
   signedIn: z.boolean(),
+  /** A faster mode of another listed model (its catalog row's `variant` field, never its id's ending): `model` is the base
+   *  model's id and `label` the provider's own word for the mode ("fast", "ultrafast"). A picker shows the base model
+   *  once and offers its modes as choices; picking one sets the model to this id. */
+  variantOf: z.object({ model: utf16(200, 1), label: utf16(32, 1) }).optional(),
 });
 export type ModelListing = z.infer<typeof ModelListing>;
 
@@ -367,6 +403,17 @@ export const SandboxFirstRun = z.object({
   last: z.object({ result: z.enum(["done", "declined", "failed"]), say: Text }).optional(),
 });
 export type SandboxFirstRun = z.infer<typeof SandboxFirstRun>;
+
+/** "Use moss in the terminal" (`cli.path.get`, `cli.path.set`): whether `<home>/bin/moss` is the engine's command and is on the PATH a new
+ *  terminal reads (one marked line in the person's shell startup file; on Windows the user's `Path`), as read from those files now. */
+export const CliPathState = z.object({
+  /** False where it can't be set here (no engine binary to name, a shell MOSS has no line for): `say` tells why. */
+  available: z.boolean(),
+  on: z.boolean(),
+  /** One plain line for the row. */
+  say: Text,
+});
+export type CliPathState = z.infer<typeof CliPathState>;
 
 /** At most this many open questions are answered by `session.openQuestions` (a session asks one at a time; more is a bug, and the answer fits a phone link's frame). */
 export const OPEN_QUESTIONS_MAX = 4;
@@ -450,6 +497,18 @@ export const SESSIONS_METHODS = {
     result: SessionDiff,
     doc: "A coding session's or an agent's changes in its folder, read only: the working tree against HEAD (untracked files as added), per file with its hunks, bounded per file and in total. A folder that isn't a git repository, or isn't on this computer, answers no files and a notice. A plugin's own connection (a layer) also needs the capability files, since the diff carries file contents.",
   }),
+  sessionFiles: defineMethod({
+    name: "session.files", owner: "D", roles: ["remote"], userOnly: true,
+    params: z.object({ id: SessionId, path: utf16(4096), offset: z.number().int().nonnegative() }),
+    result: z.object({
+      entries: z.array(z.object({ name: utf16(255, 1), folder: z.boolean() })).max(500).optional(),
+      data: utf16(700000).optional(),
+      next: z.number().int().nonnegative().optional(),
+      size: z.number().int().nonnegative().optional(),
+      modified: z.number().int().nonnegative().optional(),
+    }),
+    doc: "Lists one folder or reads one bounded part of a file under a coding session root for a paired phone. Paths are relative to the session. No links are followed.",
+  }),
   sessionOutputs: defineMethod({
     name: "session.outputs", owner: "D", roles: ["app", "cli", "remote", "web", "layer"], capability: "conversation.*",
     params: z.object({ id: SessionId, limit: z.number().int().min(1).max(100).optional() }),
@@ -523,11 +582,33 @@ export const SESSIONS_METHODS = {
     result: Ok,
     doc: "Switches an agent's or coding session's model mid-session; a bot's model is its user layer (§6.3).",
   }),
+  sessionSetLevel: defineMethod({
+    name: "session.setLevel", owner: "D", roles: ["app", "cli", "remote"], userOnly: true,
+    params: z.object({ id: SessionId, level: Level, confirmed: z.literal(true).optional() }),
+    result: z.object({ ok: z.literal(true), applies: z.enum(["now", "at-turn-end"]) }),
+    doc: "Sets the approval level of a coding session (a bot, its side threads and its agents use their computer's level, set in Settings): the person's own app, terminal or phone only. `automatic` needs `confirmed: true`. Lowering applies at once (`now`); raising applies when the running turn ends (`at-turn-end`), or at once when the session is idle. The session's view (`level`) shows the new level at once, and `session_changed` carries it.",
+  }),
+  sessionOrganize: defineMethod({
+    name: "session.organize", owner: "D", roles: ["app", "remote"], userOnly: true,
+    params: z.object({ id: SessionId, edit: z.union([
+      z.object({ title: utf16(200, 1) }).strict(),
+      z.object({ pinned: z.boolean() }).strict(),
+      z.object({ archived: z.boolean() }).strict(),
+    ]) }),
+    result: Ok,
+    doc: "Rename, pin or archive a coding session in the person's list. Archiving only hides the row. The session keeps running and can be restored.",
+  }),
+  sessionSetIcon: defineMethod({
+    name: "session.setIcon", owner: "D", roles: ["app", "cli", "remote"], userOnly: true,
+    params: z.object({ id: SessionId, icon: SessionIcon.nullable() }),
+    result: Ok,
+    doc: "Sets the icon the person chose for a session, or clears it (`icon: null`): the person's own app, terminal or phone only (a bot, a plugin's page or another session is refused). The icon is one record on a signed record stream of its own, so every computer and phone shows it; it may be set for a copy of a session another computer runs.",
+  }),
   sessionSetConfig: defineMethod({
-    name: "session.setConfig", owner: "D", roles: ["app", "cli"], userOnly: true,
+    name: "session.setConfig", owner: "D", roles: ["app", "cli", "remote"], userOnly: true,
     params: z.object({ id: SessionId, option: utf16(128, 1), value: utf16(200, 1) }),
     result: Ok,
-    doc: "Sets one of an agent session's other options (`models.list {session}`'s `options`) to one of its listed values: the person's own app or CLI only (a bot, a plugin's page or another session is refused). The agent may refuse it.",
+    doc: "Sets one of an agent session's other options (`models.list {session}`'s `options`) to one of its listed values: the person's app or CLI, or a paired phone choosing an offered mode in a local coding session. The agent may refuse it.",
   }),
   sessionStageImage: defineMethod({
     name: "session.stageImage", owner: "D", roles: ["app", "cli", "remote"], userOnly: true,
@@ -582,6 +663,46 @@ export const SESSIONS_METHODS = {
     }),
     doc: "A paired phone sends a picture to a bot's conversation or a coding session on the computer it is linked to, in chunks of at most `STAGE_FILE_CHUNK_BYTES` (a phone's link drops a frame over 1 MiB, which a photo exceeds, so `session.stageImage`'s single request can't carry one from a phone), and names it in the next `session.send` (`images`, with `[Image #n]` in the text). The desktop's `session.stageImage` is unchanged. A picture is at most `STAGE_IMAGE_MAX_BYTES`, its first bytes must be the type it says, and once whole it is staged by the same checks and into the same folder as `session.stageImage`'s; it counts in the same per-device limits as a file (`STAGE_FILE_OPEN_MAX` open, `STAGE_FILE_DAY_MAX_BYTES` and `STAGE_FILE_DAY_MAX_FILES` a day, `STAGE_FILE_PARTIAL_TTL_MS` idle). Only a phone paired with an answer key, only to a session this computer runs.",
   }),
+  sessionReplyFile: defineMethod({
+    name: "session.replyFile", owner: "D", roles: ["remote"], userOnly: true,
+    params: z.object({
+      id: SessionId,
+      /** The `seq` of the `assistant_message` or `reply_files` event that lists the file. */
+      seq: z.number().int().nonnegative(),
+      /** The entry's `n` within that event's `files`. */
+      n: z.number().int().min(1).max(20),
+      /** From where the last chunk ended; left out or 0 for the first. */
+      offset: z.number().int().nonnegative().max(64 * 1024 * 1024).optional(),
+    }),
+    result: z.object({
+      name: utf16(255, 1),
+      /** The file's size in bytes. */
+      size: z.number().int().min(0).max(64 * 1024 * 1024),
+      /** This chunk's bytes, at most `STAGE_FILE_CHUNK_BYTES` of them; empty once done. */
+      dataBase64: z.string().max(STAGE_FILE_CHUNK_B64_MAX_LENGTH),
+      /** Where the next chunk starts; equal to `size` once done. */
+      offset: z.number().int().nonnegative().max(64 * 1024 * 1024),
+      done: z.boolean(),
+    }),
+    doc: "A paired phone fetches a file a reply showed it (`files` on its `assistant_message`, or a `reply_files` event from `send_file`), in chunks of at most `STAGE_FILE_CHUNK_BYTES`: only a file such an entry lists, in a conversation this phone may read, and only while that entry stands `ok` or `unchecked` and the file is at most `REPLY_FILE_SEND_MAX` bytes (a `too_large` entry is refused). The engine checks the file against the person's read rules and its guarded files again when it is fetched. Only a phone paired with an answer key, only a file on this computer.",
+  }),
+  sessionReplyFileOpen: defineMethod({
+    name: "session.replyFileOpen", owner: "D", roles: ["app"], userOnly: true,
+    params: z.object({
+      id: SessionId,
+      seq: z.number().int().nonnegative(),
+      n: z.number().int().min(1).max(20),
+      /** `open`: open the file (or its picture's real file) in its usual app; `reveal`: show it in its folder; `stat`: whether it is still there, and its size (for a gone file's greyed chip). */
+      action: z.enum(["open", "reveal", "stat"]),
+    }),
+    result: z.object({
+      name: utf16(255, 1),
+      /** For `stat`: whether the file is still there, and how big it is now. */
+      exists: z.boolean().optional(),
+      size: z.number().int().min(0).max(Number.MAX_SAFE_INTEGER).optional(),
+    }),
+    doc: "The person's own app opens (or shows in its folder) a file a reply listed (`files` on its `assistant_message`, or a `reply_files` event), on this computer, or asks whether it is still there (`stat`). Only a file such an entry lists, checked against the person's read rules and the engine's guarded files again; a file on another computer is refused in plain words.",
+  }),
   sessionOpenQuestions: defineMethod({
     name: "session.openQuestions", owner: "D", roles: ["remote"], userOnly: true,
     params: z.object({ id: SessionId }),
@@ -606,7 +727,13 @@ export const SESSIONS_METHODS = {
       /** What the plugins on offer the phone to run (`command.run`): its name and what it does, not its arguments. */
       commands: z.array(z.object({ name: utf16(128, 3), description: Text })).max(200),
       /** A coding session's models it may be switched to (`session.setModel`), those whose provider is signed in; empty for a bot (its model is its user layer). */
-      models: z.array(z.object({ id: utf16(200, 1), name: Text, efforts: z.array(utf16(32, 1)).max(16) })).max(300),
+      models: z.array(z.object({
+        id: utf16(200, 1), name: Text, efforts: z.array(utf16(32, 1)).max(16),
+        shortName: Text.optional(), usual: z.boolean().optional(),
+        /** A faster mode of another listed model (as `models.list`'s `variantOf`, never read from the id's ending): `model` is the base model's id and `label` the provider's own word for the mode ("fast"). A picker shows the base once and offers its modes; picking one sets the model to this row's id. */
+        variantOf: z.object({ model: utf16(200, 1), label: utf16(32, 1) }).optional(),
+      })).max(300),
+      modes: z.array(z.object({ option: utf16(128, 1), id: utf16(200, 1), name: Text, selected: z.boolean() })).max(200).optional(),
       /** The session's model now, always given with `models` (`session.setModel` needs it). */
       model: utf16(200, 1).optional(),
       /** The effort levels of that model and the one set now; empty for a bot. */
@@ -651,10 +778,28 @@ export const SESSIONS_METHODS = {
     result: SandboxFirstRun,
     doc: "Windows only: the person pressed the setup button. Asks Windows for its one permission prompt and sets the sandbox up from the installed app; answers at once with `working` (the setup takes minutes: read `sandbox.state`). A No leaves everything else working.",
   }),
+  cliPathGet: defineMethod({
+    name: "cli.path.get", owner: "A", roles: ["app", "cli"],
+    params: z.object({}),
+    result: CliPathState,
+    doc: "\"Use moss in the terminal\": whether `<home>/bin/moss` links to this home's engine and a new terminal finds it on its PATH, read from the shell startup files (Windows: the user's `Path`). Writes nothing.",
+  }),
+  cliPathSet: defineMethod({
+    name: "cli.path.set", owner: "A", roles: ["app"], userOnly: true, windowOnly: true, noSessions: true,
+    params: z.object({ on: z.boolean() }),
+    result: CliPathState,
+    doc: "The person's switch: on links `<home>/bin/moss` to the engine and adds one marked line to their shell's startup file (Windows: `<home>\\bin` on the user's `Path`, no admin); off removes exactly that line and the link. Only new terminal windows see it.",
+  }),
   sessionCompact: defineMethod({
     name: "session.compact", owner: "D", roles: ["app", "cli"], userOnly: true,
     params: SessionParams, result: Ok,
     doc: "Compacts now: the conversation becomes a summary and the prompt's harness blocks are rebuilt (a cache miss). A conversation inside the compaction's retention window is refused as having nothing to compact; an instructions edit doesn't need it, since it reaches the next turn (§5.6).",
+  }),
+  botHome: defineMethod({
+    name: "bot.home", owner: "D", roles: ["app"], userOnly: true, windowOnly: true,
+    params: z.object({ bot: BotId, path: utf16(1024, 0) }),
+    result: z.union([z.object({ entries: z.array(z.object({ name: z.string(), folder: z.boolean() })) }), z.object({ text: z.string() })]),
+    doc: "List one folder or read one text file in the local bot's home. An empty path lists the root.",
   }),
   memoryList: defineMethod({
     name: "memory.list", owner: "D", roles: ["app", "cli", "layer"], capability: "memory.read",
@@ -702,6 +847,10 @@ export const SESSIONS_METHODS = {
         instructions: utf16(60_000, 1).optional(),
         /** `paused: true` in its file, or taken out (resume). */
         paused: z.boolean().optional(),
+        /** The model its runs go on (`model:` in its file), or null to take it out and run on its bot's own model. */
+        model: utf16(256, 1).nullable().optional(),
+        /** The effort its runs go on at (`effort:` in its file), or null to take it out. */
+        effort: utf16(128, 1).nullable().optional(),
       }).strict(),
     }),
     result: z.object({ routine: RoutineView }),
@@ -770,14 +919,64 @@ function sessionEvent<T extends string, S extends z.ZodRawShape>(type: T, shape:
   });
 }
 
+/** What the engine did with a message when it reached the session (lead L10, M6): `turn`, it started a turn; `interrupted`, the
+ *  person's message stopped the running step and starts the next one; `folded`, it joined the running turn (the model reads it
+ *  after its next tool call); `queued`, it waits for the next turn, which it starts; `note`, it waits for the next turn and
+ *  starts none itself (a note, or a routine's result in a bot's conversation). Set on the event a message is first shown as
+ *  (`user_message` and each event below that a message becomes); absent on a log written before it was. A later change is a
+ *  `message_delivery`. */
+export const MessageDisposition = z.enum(["turn", "interrupted", "folded", "queued", "note"]);
+export type MessageDisposition = z.infer<typeof MessageDisposition>;
+const delivered = { disposition: MessageDisposition.optional() };
+
+/** The longest list of messages one `message_delivery` names. */
+export const MESSAGE_DELIVERY_MAX = 1_000;
+/** A message's seq, as its first event carries it. */
+const MessageSeq = z.number().int().nonnegative();
+
+/** A change to how messages already shown stand (lead L10, M6), naming each by the seq of the event it was first shown as (a
+ *  message put back in line keeps that seq). `taken`: the model has them now (a turn that was running took them after its
+ *  end was recorded); `waiting`: put back in line (the turn they were handed to ended before the model read them), they wait
+ *  for the next turn; `not_delivered`: dropped from the line (the session's turn failed, or it was stopped, or it was a note
+ *  for an agent that takes no notes while it works: one sent during a turn, or held for a turn that then started without it), and `why`
+ *  says why; the sender of each, when another session sent it, is told so in its own conversation ("Not delivered"). A message
+ *  a turn starts with is named by that turn's `turn_started` (`messages`), not here. */
+export const MessageDeliveryEvent = sessionEvent("message_delivery", {
+  messages: z.array(MessageSeq).min(1).max(MESSAGE_DELIVERY_MAX),
+  state: z.enum(["taken", "waiting", "not_delivered"]),
+  why: utf16(500).optional(),
+});
+/** The `why` of a `message_delivery` `not_delivered` on the person's own message that their Stop kept from running (lead L10,
+ *  M18): it was still waiting in line, or it started the stopped turn and the model never took it. A client may show it as
+ *  "Not run"; one that prefixes "Not delivered: " still reads plainly. */
+export const STOPPED_BEFORE_RUN_WHY = "you pressed Stop before this ran";
+/** The field `turn_started` gains (lead L10, M6): the messages the turn starts with, by the seq of the event each was first
+ *  shown as: the one that started it, then the notes that waited for it. Absent on a log written before it was (the turn then
+ *  started with the oldest message waiting). */
+export const TurnStartedStamp = z.object({ messages: z.array(MessageSeq).min(1).max(MESSAGE_DELIVERY_MAX).optional() });
+
+/** A bot's `Agent` call MOSS refused before any agent started (lane M4, `approvals/bot-check.ts`): the backend as the call
+ *  named it, and MOSS's own refusal, the words the model was given. Recorded in the bot's conversation for the person. */
+export const AgentStartRefusedEvent = sessionEvent("agent_start_refused", { backend: utf16(128), reason: utf16(4_000) });
+
+/** The files one `send_file` call showed the person, at the call's place in the conversation, mid-turn too.
+ *  `caption` is the call's one short line, when it gave one; `threadId` is the thread the call ran on. Only
+ *  files that passed the session's checks become entries: a refused or missing path is answered to the model
+ *  in the tool's own result text and carried nowhere. This event exists only when at least one file went. */
+export const ReplyFilesEvent = sessionEvent("reply_files", {
+  threadId: z.string().min(1),
+  files: z.array(ReplyFile).min(1).max(REPLY_FILE_SEND_TOOL_MAX),
+  caption: utf16(500).optional(),
+});
+
 /** Another bot's `SendMessage`, folded into this conversation (§6.4). */
-export const BotMessageEvent = sessionEvent("bot_message", { from: BotId, fromSession: SessionId, text: utf16(1_000_000) });
+export const BotMessageEvent = sessionEvent("bot_message", { from: BotId, fromSession: SessionId, text: utf16(1_000_000), ...delivered });
 /** Another session's `SendMessage` to this one, where neither is a bot's (§9.5: a session the person drives messaging
  *  another of the person's code sessions): the sending session and the words. A message between a bot's sessions stays
  *  `bot_message` / `agent_message`. */
-export const SessionMessageEvent = sessionEvent("session_message", { fromSession: SessionId, text: utf16(1_000_000) });
+export const SessionMessageEvent = sessionEvent("session_message", { fromSession: SessionId, text: utf16(1_000_000), ...delivered });
 /** A background agent's `SendMessage` to its bot while it works (§9.3). Shown as `agent-report` (§5.5). */
-export const AgentMessageEvent = sessionEvent("agent_message", { agent: SessionId, text: utf16(1_000_000) });
+export const AgentMessageEvent = sessionEvent("agent_message", { agent: SessionId, text: utf16(1_000_000), ...delivered });
 /** A background agent finished: the task notification, with the final text unchanged (spike S5 §8). */
 export const AgentFinishedEvent = sessionEvent("agent_finished", {
   agent: SessionId,
@@ -787,16 +986,50 @@ export const AgentFinishedEvent = sessionEvent("agent_finished", {
   /** Its full transcript in the tree (`bots/<bot>/agents/…`). */
   transcript: TreePath,
   usage: z.object({ inputTokens: z.number().int().nonnegative(), outputTokens: z.number().int().nonnegative() }).optional(),
+  ...delivered,
 });
-/** A routine run's short result, posted into the bot's main conversation (§7). */
+/** A routine run's short result, posted into the bot's main conversation (§7) when its bot could not write it up
+ *  (the conversation stopped or failed, or its turn on the report failed): the one form the person is shown as it is. */
 export const RoutineResultEvent = sessionEvent("routine_result", {
   routine: utf16(128), name: utf16(200), sideThread: SessionId, text: utf16(100_000),
   /** The run didn't finish well: an error, a timeout, a refusal, or it was stopped or cut off (lane G's notifier shows
    *  only these when the user asks for routine failures). */
   failed: z.boolean(),
+  ...delivered,
 });
+/** A routine run's report given to its bot as a notification (§7): the bot takes a turn on it and tells the person
+ *  in its own words, so clients do not draw this; it stays in the bot's context and the session's log. Older clients
+ *  that don't know the type don't draw it either. `at` is when the run ended. */
+export const RoutineNotificationEvent = sessionEvent("routine_notification", {
+  routine: utf16(128), name: utf16(200), sideThread: SessionId, text: utf16(100_000),
+  failed: z.boolean(),
+  at: Timestamp.optional(),
+  ...delivered,
+});
+/** How a bot's command that waited for the person stands (lead L10, M16): `allowed` (a command outside the sandbox the
+ *  person allowed; the bot runs it again itself), `declined`, `running` (the person allowed it and MOSS runs it in the
+ *  background), `finished` (it exited, with `exitCode`), `stopped` (`stoppedBy`: the bot's TaskStop, or the bots paused),
+ *  `timed-out`, `cut-off` (MOSS stopped while it ran), `not-run` (the person allowed it but it didn't start, `reason`
+ *  says why) and `lapsed` (an allowed command outside the sandbox not run again in time). */
+export const COMMAND_APPROVAL_OUTCOMES = ["allowed", "declined", "running", "finished", "stopped", "timed-out", "cut-off", "not-run", "lapsed"] as const;
+export const CommandApprovalOutcome = z.enum(COMMAND_APPROVAL_OUTCOMES);
+export type CommandApprovalOutcome = z.infer<typeof CommandApprovalOutcome>;
+/** A "Command approval" note's structured outcome (`NoteEvent.approval`), written by the core alone, so the window draws it
+ *  without reading the note's words. `command`: the command's first line, at most 200 characters. */
+export const CommandApprovalNote = z.object({
+  callId: utf16(128, 1),
+  tool: z.enum(["Bash", "PowerShell"]),
+  command: utf16(200),
+  outcome: CommandApprovalOutcome,
+  exitCode: z.number().int().optional(),
+  stoppedBy: z.enum(["bot", "pause"]).optional(),
+  /** Why an allowed command didn't run (`not-run`), in MOSS's own words. */
+  reason: utf16(300).optional(),
+});
+export type CommandApprovalNote = z.infer<typeof CommandApprovalNote>;
+
 /** A labelled note: a plugin's (`conversation.post`), a `turn.start` hook's, or the core's (servers added between
- *  compactions, §6.1). */
+ *  compactions, §6.1; a bot's command that waited for the person, with `approval`). */
 export const NoteEvent = sessionEvent("note", {
   from: z.discriminatedUnion("kind", [
     z.object({ kind: z.literal("plugin"), pluginId: AnyPluginId }),
@@ -805,6 +1038,9 @@ export const NoteEvent = sessionEvent("note", {
   ]),
   label: utf16(120),
   text: utf16(100_000),
+  /** The core's "Command approval" note only: how the command stands. */
+  approval: CommandApprovalNote.optional(),
+  ...delivered,
 });
 /** A message a plugin sends a bot: its `conversation.send` (with `conversation.post`), or an MCP Apps page's
  *  `ui/message`, which is never the user's, whatever key press or click came with it (§5.5). The turn it starts is the
@@ -814,15 +1050,17 @@ export const PluginMessageEvent = sessionEvent("plugin_message", {
   text: utf16(1_000_000),
   /** An MCP Apps page's message: the tool call whose page sent it. */
   app: z.object({ callId: utf16(128, 1) }).optional(),
+  ...delivered,
 });
 /** The fields the user's `user_message` gains (§6.4): the device it came from and its send time on the shared
  *  clock. A message stamped before output the model already produced sits after that output, showing its time. */
-export const UserMessageStamp = z.object({ device: DeviceId, sentAt: Timestamp });
+export const UserMessageStamp = z.object({ device: DeviceId, sentAt: Timestamp, ...delivered });
 
 export const SetupChangedEvent = coreEvent("setup_changed", { setup: SetupState });
 
 export const MossSessionEvent = z.discriminatedUnion("type", [
-  BotMessageEvent, AgentMessageEvent, AgentFinishedEvent, RoutineResultEvent, NoteEvent, PluginMessageEvent, SessionMessageEvent,
+  BotMessageEvent, AgentMessageEvent, AgentFinishedEvent, RoutineResultEvent, RoutineNotificationEvent, NoteEvent, PluginMessageEvent, SessionMessageEvent,
+  MessageDeliveryEvent, AgentStartRefusedEvent, ReplyFilesEvent,
 ]);
 export type MossSessionEvent = z.infer<typeof MossSessionEvent>;
 
@@ -877,7 +1115,7 @@ export const SESSIONS_EVENTS = {
   }),
   botMessage: defineEvent({
     type: "bot_message", owner: "D", roles: READERS, capability: "conversation.read", scope: "session", schema: BotMessageEvent,
-    fixture: { type: "bot_message", seq: 12, sessionId: "s_alpha", ts: 1781270000000, epoch: 3, from: "pack/luna", fromSession: "s_luna", text: "The deploy finished." },
+    fixture: { type: "bot_message", seq: 12, sessionId: "s_alpha", ts: 1781270000000, epoch: 3, from: "pack/luna", fromSession: "s_luna", text: "The deploy finished.", disposition: "folded" },
     doc: "Another bot's message, folded in.",
   }),
   agentMessage: defineEvent({
@@ -897,7 +1135,12 @@ export const SESSIONS_EVENTS = {
   routineResult: defineEvent({
     type: "routine_result", owner: "D", roles: READERS, capability: "conversation.read", scope: "session", schema: RoutineResultEvent,
     fixture: { type: "routine_result", seq: 15, sessionId: "s_alpha", ts: 1781270003000, routine: "r_morning", name: "Morning brief", sideThread: "s_side_9", text: "3 new issues, no failed deploys.", failed: false },
-    doc: "A routine run's result in the main conversation.",
+    doc: "A routine run's result in the main conversation, shown as it is when its bot could not write it up.",
+  }),
+  routineNotification: defineEvent({
+    type: "routine_notification", owner: "D", roles: READERS, capability: "conversation.read", scope: "session", schema: RoutineNotificationEvent,
+    fixture: { type: "routine_notification", seq: 21, sessionId: "s_alpha", ts: 1781270003000, routine: "r_morning", name: "Morning brief", sideThread: "s_side_9", text: "3 new issues, no failed deploys.", failed: false, at: 1781270003000 },
+    doc: "A routine run's report to its bot, not drawn: the bot writes it up for the person; a routine_result follows only when it cannot.",
   }),
   note: defineEvent({
     type: "note", owner: "D", roles: READERS, capability: "conversation.read", scope: "session", schema: NoteEvent,
@@ -913,5 +1156,20 @@ export const SESSIONS_EVENTS = {
     type: "plugin_message", owner: "D", roles: READERS, capability: "conversation.read", scope: "session", schema: PluginMessageEvent,
     fixture: { type: "plugin_message", seq: 17, sessionId: "s_alpha", ts: 1781270005000, from: { kind: "plugin", pluginId: "blender" }, text: "Render the next frame.", app: { callId: "call_7" } },
     doc: "A plugin's message to the bot; the turn it starts is the plugin's.",
+  }),
+  messageDelivery: defineEvent({
+    type: "message_delivery", owner: "D", roles: READERS, capability: "conversation.read", scope: "session", schema: MessageDeliveryEvent,
+    fixture: { type: "message_delivery", seq: 19, sessionId: "s_alpha", ts: 1781270007000, messages: [12, 15], state: "not_delivered", why: "its turn failed" },
+    doc: "Messages already shown changed how they stand: taken by the model, waiting again for the next turn, or not delivered and why.",
+  }),
+  agentStartRefused: defineEvent({
+    type: "agent_start_refused", owner: "K", roles: READERS, capability: "conversation.read", scope: "session", schema: AgentStartRefusedEvent,
+    fixture: { type: "agent_start_refused", seq: 20, sessionId: "s_alpha", ts: 1781270008000, backend: "codex", reason: "The tool was refused: the person declined it." },
+    doc: "A bot's agent start that MOSS refused before anything started, and why.",
+  }),
+  replyFiles: defineEvent({
+    type: "reply_files", owner: "D", roles: READERS, capability: "conversation.read", scope: "session", schema: ReplyFilesEvent,
+    fixture: { type: "reply_files", seq: 21, sessionId: "s_alpha", ts: 1781270009000, threadId: "main", caption: "the build", files: [{ n: 1, written: "~/build/app.dmg", treePath: "home/Studio/build/app.dmg", name: "app.dmg", size: 5600000, kind: "file", state: "ok" }] },
+    doc: "The files one `send_file` call showed the person, at the call's place.",
   }),
 } as const;

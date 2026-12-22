@@ -1,6 +1,7 @@
 // push.waifucave.com: waifucave push (spec §10). The user's computer (the moss/push notifier) sends a count;
 // this service sends an empty "you have N updates" through Apple to the account's phones and through Web Push
-// to its browsers. It never receives content: there is none to receive.
+// to its browsers. Paired phones receive only the originating environment’s sealed preview.
+//   PUT/DELETE /v1/targets/phone/:id    signed phone registration or removal by its environment
 //
 //   GET    /v1/vapid                                   -> { publicKey }            for browsers to subscribe
 //   PUT    /v1/targets/self  ApnsTarget | FcmTarget | WebPushTarget -> 204         a phone or browser registers itself
@@ -21,6 +22,7 @@ import { errorResponse, json, readJsonObject } from "../../shared/http";
 import { APNS_TOKEN_RE } from "./apns";
 import { FCM_TOKEN_RE, fcmConfig } from "./fcm";
 import type { Caller, PushDO, Target } from "./push-do";
+import { parseSealed, phoneId, verifyClaim } from "./phone";
 import type { Env } from "./env";
 import { allowedEndpoint, usableSubscriptionKey, vapidPublicKey } from "./webpush";
 
@@ -66,18 +68,41 @@ async function authenticated(request: Request, env: Env, path: string[]): Promis
   const stub = await accountObject(env, identity.account);
   const route = `${request.method} ${path[0] ?? ""}${path.length > 1 ? "/:id" : ""}`;
   const id = path[1] ?? "";
+  const environment = ["desktop", "cloud", "server"].includes(identity.deviceKind ?? "");
+  if (path.length === 3 && path[0] === "targets" && id === "phone" && phoneId.test(path[2]!) && ["PUT", "DELETE"].includes(request.method)) {
+    if (!environment) return errorResponse(403, "environment_required");
+    if (!(await env.API_RATE.limit({ key: identity.account })).success) return errorResponse(429, "rate_limited");
+    const phone = path[2]!;
+    const row = "pair:" + identity.device + ":" + phone;
+    if (request.method === "DELETE") {
+      const result = await stub.deleteTarget(caller, row);
+      return result.ok ? new Response(null, { status: 204 }) : errorResponse(result.status, result.error);
+    }
+    const body = await readJsonObject(request);
+    const target = await parseTarget({ ...body, kind: body?.env === "fcm" ? "fcm" : "apns" }, env);
+    if (!body || !target || target.kind === "webpush") return errorResponse(400, "bad_target");
+    const key = await verifyClaim(body, target, identity.account, identity.device, phone);
+    if (!key) return errorResponse(403, "bad_claim");
+    if (target.kind === "fcm" ? !fcmConfig(env) : !(env.APNS_PRIVATE_KEY && env.APNS_TEAM_ID && env.APNS_KEY_ID &&
+        (target.app === "moss" ? env.APNS_TOPIC_MOSS : env.APNS_TOPIC_CODE))) return errorResponse(503, "not_configured");
+    const result = await stub.putTarget(caller, row, target, key);
+    return result.ok ? new Response(null, { status: 204 }) : errorResponse(result.status, result.error);
+  }
   if (path.length > 2) return errorResponse(404, "not_found");
 
   switch (route) {
     case "POST notify": {
       const { success } = await env.NOTIFY_RATE.limit({ key: identity.account });
       if (!success) return errorResponse(429, "rate_limited", {}, { "retry-after": "60" });
-      const body = await readJsonObject(request);
+      const body = await readJsonObject(request, 208_000);
+      const sealed = body?.sealed === undefined ? undefined : parseSealed(body.sealed);
+      if (sealed === null) return errorResponse(400, "bad_sealed");
+      if (sealed && !environment) return errorResponse(403, "environment_required");
       const badge = body?.badge;
       if (typeof badge !== "number" || !Number.isInteger(badge) || badge < 0 || badge > 99_999) return errorResponse(400, "bad_request");
       const phones = parsePhones(body?.phones);
       if (phones === null) return errorResponse(400, "bad_request");
-      const result = await stub.notify(caller, { badge, urgent: body?.urgent === true, ...(phones ? { phones } : {}) });
+      const result = await stub.notify(caller, { badge, ...(sealed ? { sealed } : {}), urgent: body?.urgent === true, ...(phones ? { phones } : {}) });
       if (!result.ok) return errorResponse(result.status, result.error);
       return json({ sent: result.sent, removed: result.removed, failed: result.failed });
     }
@@ -87,8 +112,8 @@ async function authenticated(request: Request, env: Env, path: string[]): Promis
       if (!success) return errorResponse(429, "rate_limited", {}, { "retry-after": "60" });
       const target = await parseTarget(await readJsonObject(request), env);
       if (!target) return errorResponse(400, "bad_target");
-      // No FCM credentials exist yet: a well-formed Android target is refused as what it is, never stored.
-      if (target.kind === "fcm" && fcmConfig(env) === null) return errorResponse(503, "not_configured");
+      // Android only registers with a signed phone claim.
+      if (target.kind === "fcm") return errorResponse(503, "not_configured");
       const result = await stub.putTarget(caller, identity.device, target);
       return result.ok ? new Response(null, { status: 204 }) : errorResponse(result.status, result.error);
     }

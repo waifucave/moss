@@ -23,17 +23,16 @@ describe("moss.json (spec §5.9, format 1)", () => {
     // activity.read.bots: a bot's live state, which its face shows; sessions.read + conversation.read: the code sessions and the bots' (a link with a bot's end is heard only by a
     // plugin that reads both kinds); bots.read: a bot's name and face; computers.read: which agents this computer has;
     // sessions.start: + (agent.start, ui.pick for agent.start); user.send: a block's composer; shell.control: Open in MOSS.
-    expect([...manifest.capabilities].sort()).toEqual(["activity.read.bots", "bots.read", "computers.read", "conversation.read", "sessions.read", "sessions.start", "shell.control", "user.send"]);
+    expect([...manifest.capabilities].sort()).toEqual(["activity.read.bots", "activity.read.sessions", "bots.read", "computers.read", "conversation.read", "sessions.read", "sessions.start", "shell.control", "user.send"]);
     for (const c of manifest.capabilities) expect([c, CAPABILITIES.has(c)]).toEqual([c, true]);
   });
 
-  test("its entries: the start page (main keyed start) and the tab's corner (session.corner, code tabs only)", async () => {
+  test("the canvas contributes the start page and its bar only", async () => {
     const entry = await import(join(root, manifest.client.entry));
-    const start = manifest.contributes.ui.find((u: { spot: string }) => u.spot === "main");
-    const corner = manifest.contributes.ui.find((u: { spot: string }) => u.spot === "session.corner");
-    expect(start).toMatchObject({ key: "start", component: "CanvasStart" });
-    expect(corner).toMatchObject({ component: "CanvasCorner", title: expect.any(String), icon: "assets/canvas.svg", when: { session: ["coding", "agent"] } });
-    expect(existsSync(join(root, corner.icon))).toBe(true);
+    expect(manifest.contributes.ui).toEqual([
+      { spot: "main", key: "start", component: "CanvasStart" },
+      { spot: "page.bar", key: "start", component: "CanvasBar", title: "Sessions" },
+    ]);
     for (const ui of manifest.contributes.ui) expect([ui.component, typeof entry[ui.component]]).toEqual([ui.component, "function"]);
   });
 

@@ -12,6 +12,7 @@ import { MemorySecretStore } from "../../contracts/fakes/secret-store";
 import { pluginRegistryMethods } from "../../plugin-host/registry-methods";
 import { sameSource } from "../leftovers";
 import { openPluginRegistry } from "../open";
+import { registryWritesSettled } from "../state";
 
 const temps: string[] = [];
 afterAll(() => { for (const d of temps) rmSync(d, { recursive: true, force: true }); });
@@ -75,7 +76,9 @@ async function world() {
     failDeletes: (v: boolean) => { failDelete = v; },
     /** MOSS stops and starts again on the same home. */
     reopen: async () => {
-      await Bun.sleep(100); // the write counters reach the secret store
+      // As the engine's stop: the records' writes land, then the write counters reach the secret store.
+      await registryWritesSettled();
+      await Bun.sleep(100);
       w.opened.close();
       Object.assign(w, await open());
     },
@@ -151,6 +154,7 @@ describe("what a plugin leaves when its folder goes by hand", () => {
         await w.leave(id);
       }
       // Changed outside MOSS: the records fail their check.
+      await registryWritesSettled();
       writeFileSync(join(w.home, "plugins-state", "installed.json"), "{\"body\":\"{}\"}\n");
       await w.reopen();
       for (const id of ["tarot", "nova", "luna"]) expect([id, w.opened.registry.get(id)?.state, await w.has(id)]).toEqual([id, "found", KEPT]);
@@ -170,9 +174,11 @@ describe("what a plugin leaves when its folder goes by hand", () => {
     try {
       await w.opened.registry.approve("tarot", (await w.install(source("one"))).treeHash);
       await w.leave();
+      await registryWritesSettled();
       const old = readFileSync(join(w.home, "plugins-state", "installed.json"));
       await w.opened.registry.approve("nova", (await w.install(source("one", "nova"))).treeHash);
       await w.leave("nova");
+      await registryWritesSettled();
       writeFileSync(join(w.home, "plugins-state", "installed.json"), old);
       await w.reopen();
       expect(w.logs.some((l) => l.includes("installed.json was changed outside MOSS"))).toBe(true);
@@ -219,7 +225,7 @@ describe("what a plugin leaves when its folder goes by hand", () => {
       let answer: "refuse" | "ok" = "refuse";
       const m = pluginRegistryMethods({
         opened: w.opened, host: { restart: async () => {} }, home: w.home, indexes: w.opened.indexes!,
-        beforeRemove: async (id) => { asked.push(id); if (answer === "refuse") throw new Error("its cloud computers weren't answered"); return undefined; },
+        beforeRemove: async (id) => { asked.push(id); if (answer === "refuse") throw new Error("its cloud environments weren't answered"); return undefined; },
       });
       await expect(m["plugin.remove"]!({ id: "tarot" }, APP)).rejects.toThrow("weren't answered");
       expect(existsSync(w.dir)).toBe(true);

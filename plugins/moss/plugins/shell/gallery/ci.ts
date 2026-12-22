@@ -1,8 +1,11 @@
 // The shell's `gallery` script, run by CI's gallery job (docs/moss-layout.md, "A gallery"): builds the gallery,
-// installs Playwright's Chromium and renders every story to PNG, light and dark, under $MOSS_GALLERY_OUT/shell/
+// installs Playwright's Chromium and renders every story to PNG, light and dark, under $MOSS_GALLERY_OUT/shell/ (MOSS_GALLERY_SHARD=i/n shoots one share of the (theme, story) pairs: shard.mjs)
 // (`site/`, the page, and `png/<theme>/<part>--<state>.png`). CI only: it downloads and runs a browser.
 import { spawnSync } from "node:child_process";
+import { createHash } from "node:crypto";
+import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
+import { parseShard } from "./shard.mjs";
 
 const root = process.env.MOSS_GALLERY_OUT;
 if (root === undefined || root === "") {
@@ -24,4 +27,51 @@ function run(cmd: string[]): void {
 
 run(["bun", "gallery/build.ts", join(out, "site")]);
 run(["node", "node_modules/playwright/cli.js", "install", "--with-deps", "chromium"]);
-run(["node", "gallery/shoot.mjs", join(out, "site"), join(out, "png")]);
+// Encode only the gallery's synthetic conversations, on the hosted runner.
+run(["bash", "../../../../scripts/ci/apt-retry.sh", "install", "-y", "-qq", "--no-install-recommends", "ffmpeg"]);
+// Keep the runner's evidence even if one of the checked stories fails. The
+// original exit status still fails the gallery after the pictures are printed.
+const shot = spawnSync("node", ["gallery/shoot.mjs", join(out, "site"), join(out, "png")],
+  { cwd: pkg, stdio: "inherit", env: { ...process.env } });
+process.exitCode = shot.status ?? 1;
+
+// The job's artifact can't be downloaded, so the screens the owner looks at (the main computer can't be reached; a send the engine refused; a choice it refused) are also
+// printed into the log, in the format of pictures-code.yml's PRINT_PICTURES: a manifest, then per picture a BEGIN line
+// (label, name, bytes, sha256), its base64 in `@@D ` lines of 3000 characters, and an END line; and DONE.
+const label = "shell-gallery";
+const shown = [...["settings", "main-unreachable", "send-refused", "choice-refused", "agent-ends"].map((screen) => `${screen}-1440`), "own-panels-900", "own-panels-other-900", "own-panels-1024", "own-panels-1440", "own-panels-menu-1440", "own-panels-corner-office-1024", "own-panels-corner-creative-1024"].flatMap((screen) => ["light", "dark"].map((theme) => ({ name: `${theme}_screen--${screen}.png`, path: join(out, "png", theme, `screen--${screen}.png`) }))).filter((f) => existsSync(f.path));
+// The strip of open sessions in the top bar (screens, not stories of a part): one tab, five, many, the status line and the start page's tab, at two widths.
+shown.push(...["tabs-one", "tabs-five", "tabs-many", "tabs-many-rest", "tabs-many-middle", "tabs-many-end", "tabs-canvas", "session-window", "session-window-main"].flatMap((screen) => ["1440", "900"].flatMap((width) => ["light", "dark"].map((theme) => ({ name: `${theme}_screen--${screen}-${width}.png`, path: join(out, "png", theme, `screen--${screen}-${width}.png`) })))).filter((f) => existsSync(f.path)));
+// Three of Settings' pages (stories, not whole-window screens): Tools, Levels and Appearance (the theme plugin row).
+shown.push(...["settings--tools", "settings--levels", "settings--appearance"].flatMap((story) => ["light", "dark"].map((theme) => ({ name: `${theme}_${story}.png`, path: join(out, "png", theme, `${story}.png`) }))).filter((f) => existsSync(f.path)));
+// The conversation's delivery marks (a story): Queued, Not delivered, Not run.
+shown.push(...["light", "dark"].map((theme) => ({ name: `${theme}_conversation--delivery.png`, path: join(out, "png", theme, "conversation--delivery.png") })).filter((f) => existsSync(f.path)));
+// A reply with a link (a story): the text colour and an underline.
+shown.push(...["light", "dark"].map((theme) => ({ name: `${theme}_conversation--basic.png`, path: join(out, "png", theme, "conversation--basic.png") })).filter((f) => existsSync(f.path)));
+// A reply's interface at its widest (a story): an eight-column table over a line chart, in MOSS Code's reading column.
+shown.push(...["light", "dark"].map((theme) => ({ name: `${theme}_conversation--visual-answer-wide.png`, path: join(out, "png", theme, "conversation--visual-answer-wide.png") })).filter((f) => existsSync(f.path)));
+// A plugin's choice setting on the Plugins page's detail (a story with many options, one current), under the name the owner's pictures use;
+// a picture that was not rendered is said, never dropped.
+for (const theme of ["light", "dark"]) {
+  const f = { name: `${theme}_07-choice-plugin-setting.png`, path: join(out, "png", theme, "plugin-index--detail-choice.png") };
+  if (existsSync(f.path)) shown.push(f);
+  else if (parseShard(process.env.MOSS_GALLERY_SHARD).count > 1) console.log(`not in this shard: 07-choice-plugin-setting (${theme}) is shot by the shard that owns plugin-index/detail-choice`);
+  else console.log(`MISSING 07-choice-plugin-setting (${theme}): the gallery did not render plugin-index/detail-choice (${f.path})`);
+}
+for (const theme of ["light", "dark"]) {
+  const folder = join(out, "png", theme);
+  if (!existsSync(folder)) continue;
+  // shoot.mjs prints the icon proofs at capture time.
+  for (const name of readdirSync(folder).filter(n => (n.startsWith("daybreak--") || n.startsWith("conversation--reply-")) && n.endsWith(".png"))) {
+    shown.push({ name: theme + "_" + name, path: join(folder, name) });
+  }
+}
+console.log(`@@MANIFEST ${label} ${shown.length}`);
+for (const f of shown) {
+  const bytes = readFileSync(f.path);
+  console.log(`@@BEGIN ${label} ${f.name} ${bytes.length} ${createHash("sha256").update(bytes).digest("hex")}`);
+  const b64 = bytes.toString("base64");
+  for (let i = 0; i < b64.length; i += 3000) console.log(`@@D ${b64.slice(i, i + 3000)}`);
+  console.log(`@@END ${label} ${f.name}`);
+}
+console.log(`@@DONE ${label} ${shown.length}`);

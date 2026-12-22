@@ -40,13 +40,13 @@ export function serveHolds(o: { transport: LinkTransport; registry: CoreComputer
   const takenBy = new Map<string, string>();
   const offs: Unsubscribe[] = [];
   const guard = (from: string) => {
-    if (!o.mayCall(from)) throw new ContractError("refused", "this computer isn't paired with yours");
+    if (!o.mayCall(from)) throw new ContractError("refused", "this environment isn't paired with yours");
   };
   offs.push(t.handle("computer.takeHold", (raw, from) => {
     guard(from);
     const p = TakeParams.safeParse(raw);
     if (!p.success) throw new ContractError("invalid", `computer.takeHold: ${p.error.issues[0]?.message ?? "bad params"}`);
-    checkActFence(o.fence, p.data.fence, "computer.takeHold");
+    checkActFence(o.fence, p.data.fence, "computer.takeHold", from);
     const hold = o.registry.takeHold({ computer: o.registry.self().name, target: p.data.target, pluginId: p.data.pluginId, ...(p.data.session ? { session: p.data.session } : {}) });
     takenBy.set(hold.id, from);
     return { hold };
@@ -55,7 +55,7 @@ export function serveHolds(o: { transport: LinkTransport; registry: CoreComputer
     guard(from);
     const p = ReleaseParams.safeParse(raw);
     if (!p.success) throw new ContractError("invalid", "computer.releaseHold takes an id");
-    checkActFence(o.fence, p.data.fence, "computer.releaseHold");
+    checkActFence(o.fence, p.data.fence, "computer.releaseHold", from);
     if (takenBy.get(p.data.id) !== from) return { ok: true };
     takenBy.delete(p.data.id);
     o.registry.releaseHold(p.data.id);
@@ -65,7 +65,7 @@ export function serveHolds(o: { transport: LinkTransport; registry: CoreComputer
     guard(from);
     const p = SessionParams.safeParse(raw);
     if (!p.success) throw new ContractError("invalid", "computer.releaseSession takes a session");
-    checkActFence(o.fence, p.data.fence, "computer.releaseSession");
+    checkActFence(o.fence, p.data.fence, "computer.releaseSession", from);
     let n = 0;
     for (const h of o.registry.holds(o.registry.self().name)) {
       if (h.session !== p.data.session || takenBy.get(h.id) !== from) continue;
@@ -79,7 +79,7 @@ export function serveHolds(o: { transport: LinkTransport; registry: CoreComputer
     guard(from);
     const p = HoldsParams.safeParse(raw ?? {});
     if (!p.success) throw new ContractError("invalid", "computer.holds takes no params but `fence`");
-    checkActFence(o.fence, p.data.fence, "computer.holds");
+    checkActFence(o.fence, p.data.fence, "computer.holds", from);
     const self = o.registry.self().name;
     return { holds: o.registry.holds(self), userWorking: o.registry.userWorking(self).length > 0 };
   }));
@@ -111,7 +111,7 @@ export class HoldRouter {
 
   async takeHold(req: HoldRequest): Promise<HoldView> {
     const c = this.#registry.get(req.computer);
-    if (!c) throw new ContractError("not_found", `no computer ${req.computer}`);
+    if (!c) throw new ContractError("not_found", `no environment ${req.computer}`);
     if (c.name === this.#registry.self().name) return this.#registry.takeHold({ ...req, computer: c.name });
     if (c.state !== "online") throw new ContractError("computer_offline", `${c.name} is offline`, { computer: c.name });
     const r = await this.#request<{ hold: HoldView }>(c.name, c.device, "computer.takeHold", { target: req.target, pluginId: req.pluginId, ...(req.session ? { session: req.session } : {}) });
@@ -153,7 +153,7 @@ export class HoldRouter {
   /** The holds on a computer's screen, from that computer. */
   async holds(computer: string): Promise<{ holds: HoldView[]; userWorking: boolean }> {
     const c = this.#registry.get(computer);
-    if (!c) throw new ContractError("not_found", `no computer ${computer}`);
+    if (!c) throw new ContractError("not_found", `no environment ${computer}`);
     if (c.name === this.#registry.self().name) return { holds: this.#registry.holds(c.name), userWorking: this.#registry.userWorking(c.name).length > 0 };
     if (c.state !== "online") throw new ContractError("computer_offline", `${c.name} is offline`, { computer: c.name });
     return this.#request(c.name, c.device, "computer.holds", {});

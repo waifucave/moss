@@ -25,6 +25,7 @@ import { dirname } from "node:path";
 import { advanceAuthorityRevision } from "./authority-revision";
 import { lockToPersonSync } from "./fence/win-home-registry";
 import { sdkGlobalConfigPath, sdkSettingsPath } from "./agent/paths";
+import { blocking } from "./loop-watch";
 
 /** claude `Settings`, as far as the daemon reads or writes it. Every other key is preserved verbatim. */
 export interface SdkSettingsFile {
@@ -104,7 +105,7 @@ export function writeTextAtomic(path: string, body: string, o: { privateOnWindow
     // the person alone, while it is still empty; the rename keeps it.
     if (o.privateOnWindows === true && process.platform === "win32" && !lockToPersonSync(tmp)) throw new Error(`${path}: its new copy couldn't be given an access list of its own (the person alone)`);
     writeSync(fd, body);
-    fsyncSync(fd);
+    blocking("sdk file flush", () => fsyncSync(fd!));
     closeSync(fd);
     fd = undefined;
     renameSync(tmp, path);

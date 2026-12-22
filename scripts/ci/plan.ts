@@ -4,11 +4,22 @@
 // areas to the jobs behind them.
 //
 //   bun scripts/ci/plan.ts [--base <rev> | --all | --files a,b] [--event workflow_dispatch|push|pull_request|merge_group] [--only all|acceptance|acceptance-linux] [--list]
+//                          [--own [--areas a,b] [--units u,v]]
+//   bun scripts/ci/plan.ts --core-reads (--base <rev> | --files a,b)
+//                                   the core test files an own run's one `core · linux` job runs (corelinux_reads): ownTests' core files that Linux runs,
+//                                   one repo path per line
+//   bun scripts/ci/plan.ts --tests [--base <rev> | --files a,b] [--run]
+//                                   the LOCAL half of an own run: the test files that read, import or sit beside a changed file, by the job
+//                                   that runs them and its systems; --run runs the ones this system runs, one bun at a time (ownTests below)
 //
-// Prints the checks and the macOS runners the run would start; `--list` also names every job.
+// Prints the checks and the macOS runners the run would start; `--list` also names every job. `--own` sizes a lane's OWN run (ci-changes.ts
+// ownAreasFor: `scripts/ci/lane start`'s default) and prints its scope line; `--areas` and `--units` are what the lane names.
 import { readFileSync } from "node:fs";
+import { dirname } from "node:path";
+import { ownersOf, readsOf, runsOnMacos, tracked } from "./test-reads";
 import { join, resolve } from "node:path";
-import { acceptanceUnits, areasFor, CI_AREA_NAMES, type CiArea } from "../ci-changes";
+import { execFileSync } from "node:child_process";
+import { acceptanceUnits, alsoDispatchFor, areasFor, CI_AREA_NAMES, OWN_OUTPUTS, ownAreasFor, ownScopeOf, type CiArea, type OwnScope, type ReadFile } from "../ci-changes";
 import { ON_GITHUB } from "./acceptance-units";
 
 export type PlanEvent = "pull_request" | "merge_group" | "workflow_dispatch" | "push";
@@ -49,7 +60,7 @@ export function readWorkflow(file = "ci.yml", root = ROOT): { jobs: Record<strin
 export function evaluate(cond: string | undefined, ctx: { event: PlanEvent; only: string; areas: Record<string, boolean | string>; units?: readonly string[] }): boolean {
   if (cond === undefined) return true;
   const text = cond.trim().replace(/^\$\{\{\s*/, "").replace(/\s*\}\}$/, "");
-  const tokens = text.match(/contains\(fromJSON\(needs\.changes\.outputs\.acceptance_units\),\s*'[^']*'\)|\(|\)|&&|\|\||always\(\)|[A-Za-z_.]+\s*(?:==|!=)\s*'[^']*'/g) ?? [];
+  const tokens = text.match(/contains\(fromJSON\(needs\.changes\.outputs\.acceptance_units\),\s*'[^']*'\)|!cancelled\(\)|\(|\)|&&|\|\||always\(\)|[A-Za-z_.]+\s*(?:==|!=)\s*'[^']*'/g) ?? [];
   if (tokens.join("").replace(/\s/g, "") !== text.replace(/\s/g, "")) throw new Error(`plan: cannot read the condition ${JSON.stringify(cond)}`);
   let at = 0;
   const atom = (t: string): boolean => {
@@ -57,11 +68,14 @@ export function evaluate(cond: string | undefined, ctx: { event: PlanEvent; only
     // A job of one acceptance unit (the computers unit's packaged form): it runs when the run's units name it.
     const unit = /^contains\(fromJSON\(needs\.changes\.outputs\.acceptance_units\),\s*'([^']*)'\)$/.exec(t);
     if (unit !== null) return (ctx.units ?? []).includes(unit[1]!);
+    // The Mac jobs ask `!cancelled()` (so a skipped typecheck does not skip them) and `needs.typecheck.result != 'failure'`: a plan models a run in which every job passed.
+    if (t === "!cancelled()") return true;
     const m = /^([A-Za-z_.]+)\s*(==|!=)\s*'([^']*)'$/.exec(t)!;
     const left = m[1]!;
     let value: string;
     if (left === "github.event_name") value = ctx.event;
     else if (left === "github.event.inputs.only") value = ctx.event === "workflow_dispatch" ? ctx.only : "";
+    else if (/^needs\.[a-z-]+\.result$/.test(left)) value = "success";
     else if (left.startsWith("needs.changes.outputs.")) value = String(ctx.areas[left.slice("needs.changes.outputs.".length)] ?? "");
     else throw new Error(`plan: cannot read ${left} in ${JSON.stringify(cond)}`);
     return m[2] === "==" ? value === m[3] : value !== m[3];
@@ -76,14 +90,21 @@ export function evaluate(cond: string | undefined, ctx: { event: PlanEvent; only
   return or();
 }
 
+/** An axis written `${{ fromJSON(needs.changes.outputs.X == 'true' && '[..]' || '[..]') }}` (core-linux's shards): the list for these outputs. Any other form throws. */
+function fromJson(text: string, areas: Record<string, boolean | string>): unknown[] {
+  const m = /^\$\{\{\s*fromJSON\(needs\.changes\.outputs\.([a-z_]+) == 'true' && '(\[[^']*\])' \|\| '(\[[^']*\])'\)\s*\}\}$/.exec(text.trim());
+  if (m === null) throw new Error(`plan: cannot read the matrix axis ${JSON.stringify(text)}`);
+  return JSON.parse(String(areas[m[1]!] ?? "") === "true" ? m[2]! : m[3]!) as unknown[];
+}
+
 /** The legs of a job's matrix, each as its runner (the leg's `runner`, or the job's own `runs-on`). */
-function legs(job: Job, units: readonly string[]): string[] {
+function legs(job: Job, units: readonly string[], areas: Record<string, boolean | string> = {}): string[] {
   const runsOn = typeof job["runs-on"] === "string" && !job["runs-on"].includes("${{") ? job["runs-on"] : "";
   const matrix = job.strategy?.matrix;
   if (matrix === undefined) return [runsOn];
   const include = Array.isArray(matrix.include) ? (matrix.include as Array<Record<string, unknown>>) : [];
   const axes = Object.entries(matrix).filter(([k]) => k !== "include" && k !== "exclude");
-  const values = axes.map(([k, v]) => (typeof v === "string" ? (k === "unit" ? [...units] : []) : (v as unknown[])));
+  const values = axes.map(([k, v]) => (typeof v === "string" ? (k === "unit" ? [...units] : fromJson(v, areas)) : (v as unknown[])));
   if (axes.length === 0) return include.map((l) => String(l.runner ?? runsOn));
   const runnerAxis = axes.findIndex(([k]) => k === "runner");
   const count = values.reduce((n, v) => n * v.length, 1);
@@ -93,7 +114,7 @@ function legs(job: Job, units: readonly string[]): string[] {
 }
 
 /** What the run starts for `areas` (and the acceptance `units`), on `event`. */
-export function planFor(areas: Record<CiArea, boolean>, units: readonly string[], event: PlanEvent, only = "all", root = ROOT): Plan {
+export function planFor(areas: Record<CiArea, boolean> & Partial<Record<string, boolean>>, units: readonly string[], event: PlanEvent, only = "all", root = ROOT): Plan {
   const wf = readWorkflow("ci.yml", root);
   const ctx = { event, only, areas: { ...areas } as Record<string, boolean | string>, units };
   for (const [k, v] of Object.entries(ctx.areas)) ctx.areas[k] = String(v);
@@ -104,16 +125,88 @@ export function planFor(areas: Record<CiArea, boolean>, units: readonly string[]
     if (job.uses !== undefined) {
       // A workflow this one calls: its jobs are this job's checks (all Windows today).
       const called = readWorkflow(job.uses.replace(/^\.\/\.github\/workflows\//, ""), root);
-      const n = Object.values(called.jobs).reduce((sum, j) => sum + legs(j, units).length, 0);
-      const win = Object.values(called.jobs).flatMap((j) => legs(j, units)).filter((r) => r.startsWith("windows")).length;
+      // In an own run the Windows consumers can request just the two unit runners.
+      const rows = Object.values(called.jobs).filter((j) => id !== "windows-fence" || areas.windows_suite !== false || !j.if?.includes("inputs.only != 'unit'"));
+      const n = rows.reduce((sum, j) => sum + legs(j, units).length, 0);
+      const win = rows.flatMap((j) => legs(j, units)).filter((r) => r.startsWith("windows")).length;
       jobs.push({ id, checks: n, macos: 0, windows: win || Object.values(called.jobs).filter((j) => (j["runs-on"] ?? "").startsWith("windows")).length });
       continue;
     }
-    const runners = legs(job, units);
+    const runners = legs(job, units, ctx.areas);
     jobs.push({ id, checks: runners.length, macos: runners.filter((r) => r.startsWith("macos")).length, windows: runners.filter((r) => r.startsWith("windows")).length });
   }
   const sum = (f: (j: PlannedJob) => number) => jobs.reduce((n, j) => n + f(j), 0);
   return { jobs, skipped, checks: sum((j) => j.checks), macos: sum((j) => j.macos), windows: sum((j) => j.windows) };
+}
+
+/** The plan of a lane's OWN run for the files changed (ci-changes.ts ownAreasFor; `read` gives a changed file's text, by default the
+ *  working tree's), with the areas and units the lane names. */
+export function planForOwn(changed: readonly string[] | undefined, opts: { read?: ReadFile; force?: readonly string[]; units?: readonly string[]; parked?: readonly string[] | "all"; root?: string } = {}): Plan & { areas: CiArea[]; units: string[]; own: OwnScope } {
+  const root = opts.root ?? ROOT;
+  const read: ReadFile = opts.read ?? ((p) => { try { return readFileSync(join(root, p), "utf8"); } catch { return undefined; } });
+  const own = ownAreasFor(changed, { read, root, ...(opts.force !== undefined ? { force: opts.force } : {}), ...(opts.units !== undefined ? { units: opts.units } : {}), ...(opts.parked !== undefined ? { parked: opts.parked } : {}) });
+  const outputs = Object.fromEntries(OWN_OUTPUTS.map((o) => [o, own.outputs[o]]));
+  return { ...planFor({ ...own.areas, ...outputs }, own.units, "workflow_dispatch", "all", root), areas: CI_AREA_NAMES.filter((a) => own.areas[a]), units: own.units, own };
+}
+
+/** A test file a change reaches, why, the job that runs it and that job's systems. */
+export interface OwnTest { test: string; why: string; job: string; os: Array<"linux" | "macos" | "windows"> }
+
+const JOB_OF: Readonly<Record<string, { job: string; os: OwnTest["os"] }>> = {
+  scripts: { job: "scripts · linux", os: ["linux"] }, scriptsmac: { job: "macOS (scripts)", os: ["macos"] },
+  corelinux: { job: "core · linux", os: ["linux"] }, core: { job: "macOS (core)", os: ["macos"] }, link: { job: "link", os: ["linux", "windows", "macos"] },
+  cli: { job: "cli", os: ["linux", "windows", "macos"] }, extension: { job: "test · winter-for-chrome", os: ["linux"] }, workspaces: { job: "workspaces", os: ["linux", "macos", "windows"] },
+};
+
+/** The tests a change reaches, for a lane to run on its own machine before its own run (the LOCAL half of `own`): every tracked test file that
+ *  READS a changed path (scripts/ci/test-reads.ts: its path literals and joins), IMPORTS a changed file directly (a relative import), or SITS
+ *  BESIDE one (the same folder, its `test/` or `tests/` folder, or the package's `test/` folder of the same sub-path), and every changed test.
+ *  It does not see a test that reaches a changed file through another module (an import of an import), nor a path assembled at run time. */
+export function ownTests(changed: readonly string[], root = ROOT): OwnTest[] {
+  const t = tracked(root);
+  const isTest = (f: string) => /\.(?:test|proof)\.[cm]?[jt]sx?$/.test(f);
+  const changedSet = new Set(changed);
+  const near = new Set<string>();
+  for (const c of changed) {
+    const d = dirname(c);
+    near.add(`${d}/`); near.add(`${d}/test/`); near.add(`${d}/tests/`);
+    // packages/x/src/a/b.ts -> packages/x/test/a/
+    const m = /^((?:packages|apps|plugins\/(?:[^/]+\/)*?)[^/]+)\/src\/(.*)$/.exec(d + "/");
+    if (m !== null) near.add(`${m[1]}/test/${m[2]}`);
+  }
+  const out: OwnTest[] = [];
+  for (const f of [...t.files].sort()) {
+    if (!isTest(f)) continue;
+    let why: string | undefined;
+    if (changedSet.has(f)) why = "changed";
+    else if (near.has(`${dirname(f)}/`)) why = "beside a changed file";
+    else {
+      const src = readFileSync(join(root, f), "utf8");
+      const read = [...readsOf(src, t)].find((r) => changed.some((c) => (r.endsWith("/") ? c.startsWith(r) : c === r)));
+      if (read !== undefined) why = `reads ${read}`;
+      else {
+        for (const m of src.matchAll(/(?:\bfrom\s+|\bimport\(\s*|\brequire\(\s*)(["'])(\.{1,2}\/[^"']+)\1/g)) {
+          const r = join("/r", dirname(f), m[2]!).replace(/^\/r\//, "");
+          const hit = [r, `${r}.ts`, `${r}.tsx`, `${r}.js`, `${r}.mjs`, `${r}/index.ts`].find((x) => changedSet.has(x));
+          if (hit !== undefined) { why = `imports ${hit}`; break; }
+        }
+      }
+    }
+    if (why === undefined) continue;
+    const owners = ownersOf(f, isTest(f) && f.startsWith("packages/core/") ? readFileSync(join(root, f), "utf8") : undefined);
+    const owner = owners === null ? undefined : owners.find((o) => o !== "core" || runsOnMacos(f)) ?? owners[0];
+    const job = owner === undefined ? { job: "names and layout, or no CI job", os: ["linux" as const] } : JOB_OF[owner] ?? { job: owner, os: ["linux" as const] };
+    out.push({ test: f, why, job: job.job, os: [...job.os] });
+  }
+  return out;
+}
+
+/** The core test files an own run's one `core · linux` job runs when the diff leaves the core's own sources alone (ci-changes.ts corelinux_reads): the
+ *  core's tests that ownTests finds (they read, import or sit beside a changed file, or are changed) and Linux runs (every one but `*.darwin.test.ts`,
+ *  which runs on the macOS legs only). The core's scans of the plugins, the scripts, the examples and the guides are found as the reads they are
+ *  (test-reads.ts `readsOf`: a bare folder joined to the repo root is a read of every file in it), so a new scan is in the list without an entry here. */
+export function coreReadsTests(changed: readonly string[], root = ROOT): string[] {
+  return ownTests(changed, root).map((t) => t.test).filter((f) => f.startsWith("packages/core/") && !f.endsWith(".darwin.test.ts"));
 }
 
 /** The plan for the files changed (`undefined`: every area) as a lane's manual run takes them: the areas ci-changes.ts selects. */
@@ -126,7 +219,6 @@ export function planForFiles(changed: readonly string[] | undefined, event: Plan
 if (import.meta.main) {
   const argv = process.argv.slice(2);
   const flag = (name: string): string | undefined => { const at = argv.indexOf(name); return at === -1 ? undefined : (argv[at + 1] ?? ""); };
-  const { execFileSync } = await import("node:child_process");
   const base = flag("--base");
   const files = flag("--files");
   const changed = argv.includes("--all") ? undefined
@@ -137,7 +229,51 @@ if (import.meta.main) {
   // The parked areas (ci-changes.ts PARKED): `--parked-base` is the lane's own diff when `--all` is given; `--parked` runs them.
   const parkedBase = flag("--parked-base");
   const parkedDiff = parkedBase === undefined ? undefined : (() => { try { return execFileSync("git", ["diff", "--name-only", "--no-renames", parkedBase, "HEAD"], { encoding: "utf8" }).split("\n").filter(Boolean); } catch { return "all" as const; } })();
-  const p = planForFiles(changed, event, flag("--only") ?? "all", ROOT, argv.includes("--parked") ? "all" : parkedDiff);
+  if (argv.includes("--core-reads")) {
+    if (changed === undefined) { console.error("plan: --core-reads needs --base or --files"); process.exit(2); }
+    const tests = coreReadsTests(changed);
+    console.error(`plan: ${tests.length} core test file(s) read, import or sit beside the ${changed.length} changed file(s)${tests.length === 0 ? ": nothing for core · linux to run in this own run" : ""}`);
+    for (const t of tests) console.log(t);
+    process.exit(0);
+  }
+  if (argv.includes("--tests")) {
+    if (changed === undefined) { console.error("plan: --tests needs --base or --files"); process.exit(2); }
+    const tests = ownTests(changed);
+    const here = process.platform === "darwin" ? "macos" : process.platform === "win32" ? "windows" : "linux";
+    console.log(`${tests.length} test file(s) reach the ${changed.length} changed file(s) (read, import, beside, or changed; not an import of an import):`);
+    for (const job of [...new Set(tests.map((x) => x.job))]) {
+      const of = tests.filter((x) => x.job === job);
+      console.log(`  ${job} (${of[0]!.os.join(", ")})`);
+      for (const x of of) console.log(`    ${x.test}  [${x.why}]`);
+    }
+    if (argv.includes("--run")) {
+      // One bun at a time, each test where its package runs it (the core's and the CLI's from their own folder, for their bunfig).
+      const mine = tests.filter((x) => x.os.includes(here));
+      const cwdOf = (f: string) => /^(packages\/(?:core|cli))\//.exec(f)?.[1] ?? "";
+      let failed = 0;
+      for (const cwd of [...new Set(mine.map((x) => cwdOf(x.test)))]) {
+        const files = mine.filter((x) => cwdOf(x.test) === cwd).map((x) => `./${cwd === "" ? x.test : x.test.slice(cwd.length + 1)}`);
+        console.log(`plan: running ${files.length} on ${here}${cwd === "" ? "" : ` in ${cwd}`}`);
+        const r = Bun.spawnSync([join(ROOT, "scripts", "pinned-bun"), "test", ...files], { cwd: join(ROOT, cwd), stdout: "inherit", stderr: "inherit" });
+        if (r.exitCode !== 0) failed++;
+      }
+      process.exit(failed === 0 ? 0 : 1);
+    }
+    process.exit(0);
+  }
+  const list = (name: string) => (flag(name) ?? "").split(",").map((x) => x.trim()).filter((x) => x !== "");
+  const parked = argv.includes("--parked") ? "all" as const : parkedDiff;
+  let p: Plan & { areas: CiArea[]; units: string[] };
+  if (argv.includes("--own")) {
+    let own: ReturnType<typeof planForOwn>;
+    try {
+      own = planForOwn(changed, { force: list("--areas"), units: list("--units"), ...(parked !== undefined ? { parked } : {}) });
+    } catch (e) { console.error((e as Error).message); process.exit(2); }
+    p = own;
+    console.log(ownScopeOf({ changed, own: own.own, why: "plan.ts", ...(base !== undefined && changed !== undefined ? { base: base.slice(0, 9) } : {}) }).scope);
+  } else p = planForFiles(changed, event, flag("--only") ?? "all", ROOT, parked);
   console.log(`${p.checks} checks start (${p.macos} on macOS, ${p.windows} on Windows), ${p.skipped.length} jobs skipped; areas: ${p.areas.join(" ") || "none"}; acceptance units: ${p.units.length} of ${ON_GITHUB.length}`);
+  const also = alsoDispatchFor(changed ?? (Array.isArray(parkedDiff) ? parkedDiff : undefined), ROOT);
+  if (also.length > 0) console.log(`also dispatch on this head by hand (the diff hits their paths; not part of this run): ${also.join(", ")}`);
   if (argv.includes("--list")) for (const j of p.jobs) console.log(`  ${j.id}\t${j.checks}\t${j.macos} macOS`);
 }

@@ -1,0 +1,151 @@
+diff --git a/crates/engine/src/commands.rs b/crates/engine/src/commands.rs
+index f41cbdc..9b3068c 100644
+--- a/crates/engine/src/commands.rs
++++ b/crates/engine/src/commands.rs
+@@ -465,12 +465,12 @@ pub const COMMANDS: &[CommandSpec] = &[
+     c("prepress.hairlines", "Fix hairlines…", None, None, Modification, "minus"),
+     c("page.properties", "Page properties…", PAGES, None, Modification, "info"),
+     c("help.shortcuts", "Keyboard shortcuts", HELP, None, Nothing, "circle-help"),
+-    c("help.discord", "Join the ArtCraft Discord", HELP, None, Nothing, "messages-square"),
+-    c("help.app_page", "PdfCraft web page", HELP, None, Nothing, "globe"),
+-    c("help.github", "PdfCraft on GitHub", HELP, None, Nothing, "code-xml"),
+-    c("help.website", "ArtCraft website", HELP, None, Nothing, "open"),
++    c("help.discord", "Community", HELP, None, Nothing, "messages-square"),
++    c("help.app_page", "Web page", HELP, None, Nothing, "globe"),
++    c("help.github", "Source code", HELP, None, Nothing, "code-xml"),
++    c("help.website", "Website", HELP, None, Nothing, "open"),
+     c("help.check_updates", "Check for updates…", HELP, None, Nothing, "cloud"),
+-    c("help.about", "About PdfCraft", HELP, None, Nothing, "info"),
++    c("help.about", "About PDF", HELP, None, Nothing, "info"),
+ ];
+ 
+ pub fn command(id: &str) -> Option<&'static CommandSpec> {
+diff --git a/crates/engine/src/links.rs b/crates/engine/src/links.rs
+index d7af230..372d638 100644
+--- a/crates/engine/src/links.rs
++++ b/crates/engine/src/links.rs
+@@ -7,9 +7,9 @@ use std::path::{Path, PathBuf};
+ /// The app's name in ArtCraft URLs (`getartcraft.com/apps/{APP}`, `github.com/storytold/{APP}`).
+ pub const APP: &str = "pdfcraft";
+ 
+-pub const DISCORD: &str = "https://discord.gg/artcraft";
+-pub const WEBSITE: &str = "https://getartcraft.com";
+-pub const APP_PAGE: &str = "https://getartcraft.com/apps/pdfcraft";
++pub const DISCORD: &str = "";
++pub const WEBSITE: &str = "";
++pub const APP_PAGE: &str = "";
+ pub const GITHUB: &str = "https://github.com/storytold/pdfcraft";
+ 
+ /// A link and the registry command that opens it.
+@@ -24,10 +24,7 @@ pub struct Link {
+ 
+ /// In the order they are shown. Discord comes first: it is where people get help fastest.
+ pub const LINKS: &[Link] = &[
+-    Link { command: "help.discord", label: "Join the ArtCraft Discord", url: DISCORD, icon: "messages-square" },
+-    Link { command: "help.app_page", label: "PdfCraft web page", url: APP_PAGE, icon: "globe" },
+-    Link { command: "help.github", label: "PdfCraft on GitHub", url: GITHUB, icon: "code-xml" },
+-    Link { command: "help.website", label: "ArtCraft website", url: WEBSITE, icon: "open" },
++    Link { command: "help.github", label: "Source code", url: GITHUB, icon: "code-xml" },
+ ];
+ 
+ pub fn for_command(id: &str) -> Option<&'static Link> {
+diff --git a/crates/ui-egui/src/brand.rs b/crates/ui-egui/src/brand.rs
+index ff05745..d55a505 100644
+--- a/crates/ui-egui/src/brand.rs
++++ b/crates/ui-egui/src/brand.rs
+@@ -9,5 +9,6 @@ const MARK: &[u8] = include_bytes!("../../../docs/brand/artcraft-mark.svg");
+ 
+ /// The square ArtCraft mark at `size`.
+ pub(crate) fn mark(ui: &mut egui::Ui, size: PictureSize) {
+-    let _ = Picture::svg("ArtCraft".to_string(), MARK).extent(size).show(ui);
++    if crate::moss::embedded() { return; }
++    let _ = Picture::svg("PDF".to_string(), MARK).extent(size).show(ui);
+ }
+diff --git a/crates/ui-egui/src/chrome.rs b/crates/ui-egui/src/chrome.rs
+index babb1ef..9ac21f8 100644
+--- a/crates/ui-egui/src/chrome.rs
++++ b/crates/ui-egui/src/chrome.rs
+@@ -40,7 +40,7 @@ pub(crate) fn shell(app: &mut PdfCraftApp, ui: &mut egui::Ui) {
+         // macOS with a right-to-left system language puts the traffic lights at the right: the title bar mirrors
+         // with them, Home beside the lights and the tabs reading from the right (production 4448ee940).
+         .title_follows_lights(true)
+-        .title_bar(|ui, _, app: &mut PdfCraftApp| title_bar(app, ui))
++        .title_bar(|ui, _, app: &mut PdfCraftApp| { if !crate::moss::embedded() { title_bar(app, ui); } })
+         .top(Slot::new("modes").visible(modes_visible), |ui, _, app: &mut PdfCraftApp| mode_bar::show(app, ui))
+         .start(
+             Slot::new("view-rail-start").visible(fallback_rail && app.rail_side == craft::behavior::DockSide::Start),
+@@ -99,7 +99,6 @@ fn title_bar(app: &mut PdfCraftApp, ui: &mut egui::Ui) {
+     let theme_label = format!("{}: {theme_label}", tl!("Display theme"));
+     let out = TitleBar::new()
+         .trailing(|ui, _| {
+-            Button::command("help.discord").label("Discord").icon(IconId::new("messages-square")).tooltip(tl!("Join the ArtCraft Discord")).show(ui);
+             IconButton::command(IconId::new("circle-help"), "help.shortcuts").show(ui);
+             let theme_button = IconButton::command(IconId::new(theme_icon), ThemeChoice::NextMode.command()).label(theme_label.clone()).show(ui);
+             let opener = theme_button.response().clone();
+diff --git a/crates/ui-egui/src/dialogs/about.rs b/crates/ui-egui/src/dialogs/about.rs
+index 5299221..274d3d6 100644
+--- a/crates/ui-egui/src/dialogs/about.rs
++++ b/crates/ui-egui/src/dialogs/about.rs
+@@ -15,15 +15,13 @@ const LOGO_WHITE: &[u8] = include_bytes!("../../../../docs/brand/artcraft-logo-w
+ /// What the About tab shows: PdfCraft's name, blurb and version, the ArtCraft brand, and the community links.
+ fn info() -> AboutInfo {
+     let info = AboutInfo::new(
+-        "PdfCraft",
++        "PDF",
+         tl!("A clean-room, open-source PDF application written in Rust. MIT OR Apache-2.0."),
+         pdfcraft_engine::build_info::version(),
+     )
+-    .mark(AboutImage::svg("ArtCraft", MARK))
+-    .part_of(AboutImage::svg("ArtCraft", LOGO).dark(LOGO_WHITE))
+     .built_with("Rendering: hayro (bootstrap) · UI: egui · Icons: Lucide (ISC) · Fonts: Inter, JetBrains Mono, Dancing Script (OFL)");
+     info.links(pdfcraft_engine::links::LINKS.iter().enumerate().map(|(i, l)| {
+-        let label = if i == 0 { tl!("Join our Discord") } else { tl!(l.label) };
++        let label = tl!(l.label);
+         AboutLink::new(label.to_string(), l.url).icon(IconId::new(l.icon))
+     }))
+ }
+diff --git a/crates/ui-egui/src/home.rs b/crates/ui-egui/src/home.rs
+index 7a97abd..313bd65 100644
+--- a/crates/ui-egui/src/home.rs
++++ b/crates/ui-egui/src/home.rs
+@@ -161,7 +161,7 @@ pub fn show(app: &mut PdfCraftApp, ui: &mut egui::Ui) {
+             let _ = Text::new(tl!("Welcome to PdfCraft").to_string()).role(TypeRole::Display).show(ui);
+             let _ = Text::new(tl!("An open-source PDF workbench — local, private, and scriptable.").to_string()).show(ui);
+             if community_card {
+-                Stack::new().label(tl!("Join the ArtCraft community")).fill_width().surface(SurfaceKind::Raised).pad(Pad::Regular).show(
++                Stack::new().label(tl!("Community")).fill_width().surface(SurfaceKind::Raised).pad(Pad::Regular).show(
+                     ui,
+                     |ui, _| {
+                         Row::new().show(ui, |ui, _| {
+@@ -171,10 +171,10 @@ pub fn show(app: &mut PdfCraftApp, ui: &mut egui::Ui) {
+                                 asked.borrow_mut().push(Asked::CloseCommunityCard);
+                             }
+                         });
+-                        let _ = Text::new(tl!("Get help, share feedback and follow development on Discord.").to_string()).show(ui);
++                        let _ = Text::new(tl!("Get help, share feedback and follow development.").to_string()).show(ui);
+                         Row::new().wrap(true).show(ui, |ui, _| {
+                             for (i, link) in pdfcraft_engine::links::LINKS.iter().enumerate() {
+-                                let label = if i == 0 { tl!("Join our Discord") } else { tl!(link.label) };
++                                let label = if i == 0 { tl!("Join our community") } else { tl!(link.label) };
+                                 let variant = if i == 0 { craft::theme::Variant::PRIMARY } else { craft::theme::Variant::SECONDARY };
+                                 if clicked(&Button::new(label.to_string()).variant(variant).icon(IconId::new(link.icon)).show(ui)) {
+                                     asked.borrow_mut().push(Asked::Link(link.command));
+diff --git a/crates/ui-egui/src/panes.rs b/crates/ui-egui/src/panes.rs
+index 4a817f1..20c48c8 100644
+--- a/crates/ui-egui/src/panes.rs
++++ b/crates/ui-egui/src/panes.rs
+@@ -527,7 +527,13 @@ pub(crate) fn page_area(app: &mut PdfCraftApp, ui: &mut egui::Ui) {
+ fn main_pane(app: &mut PdfCraftApp, main: Option<usize>, ui: &mut egui::Ui) {
+     match main {
+         None if app.combine_showing() => crate::combine_ui::page(app, ui),
+-        None => crate::home::show(app, ui),
++        None => {
++            if crate::moss::embedded() {
++                ui.centered_and_justified(|ui| { ui.label("Open a PDF to begin"); });
++            } else {
++                crate::home::show(app, ui);
++            }
++        }
+         Some(index) => match crate::compare_ui::side_by_side(app, index) {
+             Some((old, new)) => crate::compare_ui::compare_area(app, old, new, ui),
+             None => crate::canvas::document_area(app, index, ui),

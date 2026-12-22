@@ -54,8 +54,30 @@ function toMossMaterial(material: RuntimeCredentialMaterial): MossCredentialMate
  * either of these two providers, so anything else refuses typed rather than silently resolving to
  * nothing (mirrors the package's own `file`/`env` stores' `unsupported` arm).
  */
-export function credentialStoreOverSecretStore(secrets: SecretStore): CredentialStore {
+/** Where a sign-in's renewal goes (the sign-in sync's `SignInRouter`): the one computer that renews it, asked over the
+ *  link when that isn't this one (lead L12; spec §8.5 "Credentials"). */
+export interface RoutedRenewal {
+  /** Whether this slot is a synced sign-in. */
+  handles(account: string): boolean;
+  /** Resolves when newer material may be stored (read it again); throws when none can come now. */
+  renewAccount(account: string): Promise<void>;
+}
+
+/**
+ * With `renewal`, the store has `refresh` (`CredentialStore.refresh`, WS-25 §7's seam): the agent runtime's
+ * `refreshOauthMaterial` then posts no refresh-token grant itself, it asks this, which renews through the computer that
+ * renews the sign-in and reads the slot again. A slot that isn't a synced sign-in answers what is stored, as `get` does.
+ */
+export function credentialStoreOverSecretStore(secrets: SecretStore, renewal?: RoutedRenewal): CredentialStore {
   return {
+    ...(renewal === undefined ? {} : {
+      async refresh(ref: Extract<CredentialRef, { kind: "keychain" }>): Promise<RuntimeCredentialMaterial> {
+        if (renewal.handles(ref.account)) await renewal.renewAccount(ref.account);
+        const material = await readCredentialMaterial(secrets, ref.account);
+        if (material === null) throw new CredentialResolutionError("io", `${STORE_NAME}: no credential is stored for ${ref.account}`);
+        return material;
+      },
+    }),
     async get(ref: CredentialRef): Promise<RuntimeCredentialMaterial | null> {
       if (ref.kind === "none") return null;
       if (ref.kind !== "keychain") {

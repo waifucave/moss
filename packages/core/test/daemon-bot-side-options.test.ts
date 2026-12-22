@@ -93,7 +93,7 @@ async function boot(home: string, bots: DaemonBotsInput, net: MemoryNetwork, hs:
   }
   const cli = { role: "cli" as const, token: d.tokens.harness, clientName: "lane-d-test" };
   await mossCall(d.socketPath, cli, "main.set", { device: links.key.id });
-  await waitFor("this computer running Luna", () => d.mossParts.bots()?.bots.botsRunHere().includes("luna") === true);
+  await waitFor("this environment running Luna", () => d.mossParts.bots()?.bots.botsRunHere().includes("luna") === true);
   return d;
 }
 

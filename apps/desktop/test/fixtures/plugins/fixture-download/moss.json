@@ -1,0 +1,14 @@
+{
+  "manifest": 1,
+  "id": "fixture-download",
+  "name": "Fixture download",
+  "description": "A third-party plugin page for the app's tests: it imports a module of its own pinned download in its own realm, and runs another as a module script in a child frame of its own.",
+  "engines": { "moss": "^1.0.0" },
+  "client": { "entry": "client/index.js" },
+  "downloads": {
+    "tool": { "url": "https://downloads.invalid/tool.zip", "sha256": "0000000000000000000000000000000000000000000000000000000000000000", "size": 1, "unpack": "zip" }
+  },
+  "contributes": {
+    "ui": [{ "spot": "app.surface", "id": "download", "component": "FixtureDownload", "window": { "type": "overlay", "alwaysOnTop": true, "transparent": true } }]
+  }
+}

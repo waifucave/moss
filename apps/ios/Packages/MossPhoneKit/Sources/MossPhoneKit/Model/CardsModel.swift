@@ -14,7 +14,7 @@ public enum CardNote: Equatable, Sendable {
         case .expired: return "This card expired before it was answered."
         case .answeredElsewhere: return "Already answered on another device."
         case .failed: return "That didn't work. The card is still waiting."
-        case .refused(let why): return "Your computer didn't take that answer: \(why)"
+        case .refused(let why): return "Your environment didn't take that answer: \(why)"
         }
     }
 }
@@ -22,6 +22,7 @@ public enum CardNote: Equatable, Sendable {
 /// The cards waiting for the person. Which of them this app shows is the client's answer (`shows(_:in:)`).
 @MainActor @Observable
 public final class CardsModel {
+    let privateEntries: PrivateEntries
     public private(set) var cards: [Card] = []
     public private(set) var answering: Set<String> = []
     public private(set) var notes: [String: CardNote] = [:]
@@ -48,6 +49,7 @@ public final class CardsModel {
 
     public init(client: EngineClient, app: PhoneApp, now: @escaping @Sendable () -> Int64 = { Int64(Date().timeIntervalSince1970 * 1000) },
                 settleWait: Duration = .milliseconds(1200)) {
+        privateEntries = PrivateEntries(client: client)
         self.client = client; self.app = app; self.now = now; self.settleWait = settleWait
     }
     // MARK: What counts as on screen
@@ -116,6 +118,7 @@ public final class CardsModel {
     public func setAppActive(_ active: Bool) {
         guard active != appActive else { return }
         appActive = active
+        if active, app == .moss { privateEntries.reload() }
         for id in surfaces.keys { unsettle(id) }
     }
     private func unsettle(_ id: String) {
@@ -278,6 +281,7 @@ public final class CardsModel {
         listener = Task { [weak self] in
             guard let self else { return }
             let stream = await client.events()
+            if app == .moss { privateEntries.reload() }
             await self.load()
             for await event in stream {
                 await self.apply(event)
@@ -285,10 +289,14 @@ public final class CardsModel {
             }
         }
     }
-    public func stopListening() { listener?.cancel(); listener = nil }
+    public func stopListening() { listener?.cancel(); listener = nil; privateEntries.clear() }
 
     public func apply(_ event: EngineEvent) async {
         switch event {
+        case .secretPromptsChanged, .eventsMissed, .connection(.connected):
+            if app == .moss { privateEntries.reload() }
+        case .connection, .hostChanged:
+            privateEntries.clear()
         case .cardRequested(let c):
             guard await client.shows(c, in: app) else { break }
             // The same card again with new content replaces the one on screen, in its place (never stale text whose press fails).

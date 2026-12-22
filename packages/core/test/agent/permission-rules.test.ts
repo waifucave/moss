@@ -268,7 +268,7 @@ describe("ruleMatches", () => {
     expect(ruleMatches(editRule, call("edit", { path: "/a", old_string: "x", new_string: "y" }))).toBe(true);
   });
 
-  test("Computer any-rule matches computer calls only", () => {
+  test("Environment any-rule matches environment calls only", () => {
     expect(ruleMatches(computerRule, call("computer", { action: "screenshot" }))).toBe(true);
     expect(ruleMatches(computerRule, call("bash", { command: "ls" }))).toBe(false);
   });

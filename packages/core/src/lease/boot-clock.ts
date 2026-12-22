@@ -100,7 +100,8 @@ function estimatedClocks(): MachineClocks {
 
 export interface SleepWatchOptions {
   clocks?: Pick<MachineClocks, "boot" | "awake">;
-  /** How often to compare the two clocks; 2 s by default (half a wakeup a second, well inside the idle budget). */
+  /** How often to compare the two clocks; 10 s by default. A wake is still noticed within one interval, and the
+   *  lease's own deadlines read the boot clock on demand, not from this watch; the watch only shortens the notice. */
   everyMs?: number;
   /** A gap over this is a sleep; 1.5 s by default, so a busy event loop never reads as one. */
   thresholdMs?: number;
@@ -111,7 +112,7 @@ export interface SleepWatchOptions {
 /** Calls `onWake(sleptMs)` after the machine slept: the boot clock ran on while the awake clock stood still. */
 export function watchSleep(onWake: (sleptMs: number) => void, o: SleepWatchOptions = {}): Unsubscribe {
   const clocks = o.clocks ?? machineClocks();
-  const every = o.everyMs ?? 2_000;
+  const every = o.everyMs ?? 10_000;
   const threshold = o.thresholdMs ?? 1_500;
   let lastBoot = clocks.boot();
   let lastAwake = clocks.awake();

@@ -78,7 +78,7 @@ beforeAll(async () => {
 afterAll(async () => {
   await harness?.stop();
   cleanup();
-});
+}, 30_000);
 
 interface Computer {
   host: WebLinkHost;
@@ -142,7 +142,7 @@ async function serviceSeesOffline(record: PairRecord, timeoutMs = 10_000): Promi
   const pair = new HandshakeClient({ origin: harness.url }).pair(record.pair, await signerFromKeyPair(record.signer));
   const end = Date.now() + timeoutMs;
   while ((await pair.get()).peer.online) {
-    if (Date.now() > end) throw new Error(`the service still counts the computer online after ${timeoutMs} ms`);
+    if (Date.now() > end) throw new Error(`the service still counts the environment online after ${timeoutMs} ms`);
     await Bun.sleep(20);
   }
 }
@@ -168,7 +168,7 @@ async function pairUp(c: Computer, b = browser()): Promise<{ record: PairRecord;
 }
 
 describe.skipIf(!ready)("the web companion", () => {
-  tracedTest("a browser pairs once: both ends show the same four words, and the computer registers it", async () => {
+  tracedTest("a browser pairs once: both ends show the same four words, and the environment registers it", async () => {
     const c = await computer();
     await c.host.start();
     const { record, words } = await pairUp(c);
@@ -216,7 +216,7 @@ describe.skipIf(!ready)("the web companion", () => {
     c.host.stop();
   }, 30_000);
 
-  tracedTest("a refusal on the computer refuses the browser; nothing is kept", async () => {
+  tracedTest("a refusal on the environment refuses the browser; nothing is kept", async () => {
     const c = await computer({ confirm: false });
     await c.host.start();
     const err = await pairUp(c).catch((e: unknown) => e);
@@ -260,7 +260,7 @@ describe.skipIf(!ready)("the web companion", () => {
     c.host.stop();
   }, 30_000);
 
-  tracedTest("a restarted computer answers the browsers it already paired", async () => {
+  tracedTest("a restarted environment answers the browsers it already paired", async () => {
     const store = new MemoryPairStore();
     const first = await computer({ store });
     await first.host.start();
@@ -275,7 +275,7 @@ describe.skipIf(!ready)("the web companion", () => {
     second.host.stop();
   }, 30_000);
 
-  tracedTest("a computer that restarts slowly is dialled only once it is online, so no signal waits in its inbox", async () => {
+  tracedTest("an environment that restarts slowly is dialled only once it is online, so no signal waits in its inbox", async () => {
     // The browser's socket is open long before the restarted computer's. Signals sent before then would wait in the
     // computer's inbox, which keeps the newest 16: an offer with many ICE candidates behind it could be lost.
     const store = new MemoryPairStore();
@@ -313,7 +313,7 @@ describe.skipIf(!ready)("the web companion", () => {
     second.host.stop();
   }, 30_000);
 
-  tracedTest("revoking the browser ends its pairing on both ends; forgetting on the page ends it on the computer", async () => {
+  tracedTest("revoking the browser ends its pairing on both ends; forgetting on the page ends it on the environment", async () => {
     const c = await computer();
     await c.host.start();
     const { record, b } = await pairUp(c);

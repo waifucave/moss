@@ -1,6 +1,7 @@
 // browser-press: the main process's reading of a part's MOSS Browser call (browser-calls.ts).
 import { expect, test } from "bun:test";
-import { BrowserAreaFrames, browserReach, browserRefusal, isBrowserEvent, ViewBindings } from "../src/main/ui/browser-calls";
+import { BrowserAreaFrames, browserReach, browserRefusal, isBrowserEvent, PRESENTING_CDP_METHODS, ViewBindings } from "../src/main/ui/browser-calls";
+import { CDP_DENIED_METHODS as CORE_DENIED_METHODS, PANEL_CDP_METHODS as CORE_PANEL_CDP_METHODS } from "../../../packages/core/src/browser/policy";
 
 const both = (call: string, params: Record<string, unknown>, args: unknown[], o: { showing?: (tab: string) => boolean } = {}) =>
   [browserReach(call, params, o), browserReach("plugin.layer.call", { call, args }, o)];
@@ -34,6 +35,30 @@ test("acting needs a press: every other DevTools method, navigate, open for ever
   for (const r of both("browser.screenshot", { id: "shown" }, ["shown"])) expect(r.kind).toBe("act"); // nobody says it is shown
   for (const r of both("browser.someFutureCall", {}, [])) expect(r.kind).toBe("act");
   expect(browserReach("plugin.layer.watch", { call: "browser.watch", args: [null] }).kind).toBe("act");
+});
+
+test("the device preview's three DevTools methods need no press on the tab the part shows; on another tab, or a fourth method, a press", () => {
+  const showing = (tab: string) => tab === "shown";
+  expect([...PRESENTING_CDP_METHODS]).toEqual(["Emulation.setTouchEmulationEnabled", "Emulation.setEmitTouchEventsForMouse", "Emulation.setUserAgentOverride"]);
+  // The same three the core passes a component (the Browser tool's door refuses them: the core's api-handlers rows),
+  // and the page's size stays refused.
+  expect([...PRESENTING_CDP_METHODS]).toEqual([...CORE_PANEL_CDP_METHODS]);
+  for (const m of PRESENTING_CDP_METHODS) expect(CORE_DENIED_METHODS).not.toContain(m);
+  expect(CORE_DENIED_METHODS).toContain("Emulation.setDeviceMetricsOverride");
+  for (const m of PRESENTING_CDP_METHODS) {
+    for (const r of both("browser.cdp", { id: "shown", method: m }, ["shown", m], { showing })) expect([m, r.kind]).toEqual([m, "look"]);
+    for (const r of both("browser.cdp", { id: "other", method: m }, ["other", m], { showing })) expect([m, r.kind]).toEqual([m, "act"]);
+    for (const r of both("browser.cdp", { id: "shown", method: m }, ["shown", m])) expect([m, r.kind]).toEqual([m, "act"]); // nobody says it is shown
+  }
+  for (const m of ["Emulation.setDeviceMetricsOverride", "Emulation.setGeolocationOverride", "Emulation.setScriptExecutionDisabled", "Network.setUserAgentOverride", "Runtime.evaluate"]) {
+    for (const r of both("browser.cdp", { id: "shown", method: m }, ["shown", m], { showing })) expect([m, r.kind]).toEqual([m, "act"]);
+  }
+  // A press-free call is never spent from a press, and a background part still has none of it.
+  let presses = 0;
+  const reach = browserReach("browser.cdp", { id: "shown", method: "Emulation.setTouchEmulationEnabled" }, { showing });
+  expect(browserRefusal(reach, { background: false, takePress: () => (presses++, false) })).toBeUndefined();
+  expect(presses).toBe(0);
+  expect(browserRefusal(reach, { background: true, takePress: () => true })).toMatch(/background/);
 });
 
 test("a background part is refused everything; an acting call goes only with a press, which a look never spends", () => {

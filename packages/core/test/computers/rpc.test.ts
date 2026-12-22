@@ -49,7 +49,7 @@ describe("computer.* for the app", () => {
     expect(await code(call("computer.rename", { name: "Desk", to: "con" }))).not.toBe("ok");
   });
 
-  test("hold.list gives the computer's holds and its user-working mark", async () => {
+  test("hold.list gives the environment's holds and its user-working mark", async () => {
     const { registry, call } = make();
     expect(await call("hold.list", { computer: "Studio" })).toEqual({ holds: [], userWorking: false });
     const hold = registry.takeHold({ computer: "Studio", target: { kind: "app", app: "Safari" }, session: "s1", pluginId: "moss/cu" });
@@ -57,7 +57,7 @@ describe("computer.* for the app", () => {
     expect(await call("hold.list", { computer: "Studio" })).toEqual({ holds: [hold], userWorking: true });
   });
 
-  test("only the user changes a computer", async () => {
+  test("only the user changes an environment", async () => {
     const { call, code } = make();
     expect(await code(call("computer.setLevel", { name: "Studio", level: "read-only" }, bot))).toBe(MOSS_ERR.NOT_THE_USER);
     expect(await code(call("computer.rename", { name: "Studio", to: "Desk" }, bot))).toBe(MOSS_ERR.NOT_THE_USER);
@@ -65,7 +65,7 @@ describe("computer.* for the app", () => {
 });
 
 describe("computer.peerFolders (lane PW): a Windows holder's unchecked folders, the person's own terminal only", () => {
-  test("listed and cleared from the terminal; refused to the app and to a bot; none on a computer with no list", async () => {
+  test("listed and cleared from the terminal; refused to the app and to a bot; none on an environment with no list", async () => {
     const registry = new CoreComputerRegistry({ clock, self: { name: "Studio", device: "studio00000000000000" } });
     const list = [{ path: "C:\\Users\\me\\proj", why: "x couldn't be moved aside", at: 5 }];
     const m = computerMethods({ registry, peerFolders: { unchecked: () => list, clearUnchecked: (p) => { const had = list.some((u) => u.path === p); list.splice(0); return had; } } });

@@ -92,6 +92,11 @@ export interface CatchUpDeps {
   check(): Promise<UpdateOutcome>;
   /** Installs the downloaded update now and relaunches (`Updater.install(true)`); false when it couldn't start. */
   install(): boolean;
+  /** Asked just before the install quits the app: false (the person kept the app open, because a panel holds work not yet saved) waits
+   *  `retryMs` and goes round again, asking nothing more until nothing is held (the app's own answer decides). Absent: always yes. */
+  mayInstall?(): Promise<boolean>;
+  /** The install did not start (`install()` said false): whatever was released for it (a yes to losing unsaved work) is held again. */
+  installFailed?(): void;
   notice(n: ReleaseNotice | undefined): void;
   /** Runs `fn` after `ms`. */
   after(ms: number, fn: () => void): void;
@@ -132,9 +137,18 @@ export class ReleaseCatchUp {
       let r: UpdateOutcome;
       try { r = await this.d.check(); } catch (err) { r = { kind: "failed", why: err instanceof Error ? err.message : String(err) }; }
       if (r.kind === "ready") {
+        const go = this.d.mayInstall === undefined ? true : await this.d.mayInstall().catch(() => false);
+        if (!go) {
+          // The person kept the app open: the update waits, with the notice still saying it is behind, and asks again later.
+          this.d.log("release: the update waits: a panel holds work that isn't saved and the person kept the app open");
+          this.d.notice({ kind: "updating", phase: "checking", needs });
+          await new Promise<void>((resolve) => this.d.after(this.d.retryMs ?? CATCH_UP_RETRY_MS, resolve));
+          continue;
+        }
         this.d.notice({ kind: "updating", phase: "installing", needs });
         if (this.d.install()) return; // the app quits and the new one starts; this notice stays until then
         this.d.log("release: the update downloaded but did not start installing; checking again later");
+        this.d.installFailed?.();
       } else {
         this.d.log(`release: looking for release ${needs}: ${r.kind}${r.kind === "failed" ? ` (${r.why.slice(0, 160)})` : ""}`);
         // Offline: says so plainly and does not connect. Anything else: this build can't reach it.
@@ -157,6 +171,8 @@ export interface BringDeps {
   startEngine?(): Promise<unknown>;
   /** `release.bring` on the door connection. */
   bring(p: { release: string; bundlePath: string; now?: boolean }): Promise<{ state: "waiting" | "switching" }>;
+  /** The engine did not take the switch: what a yes released is held again. */
+  failed?(): void;
   notice(n: ReleaseNotice | undefined): void;
   resetCommand?(): string | undefined;
   log(line: string): void;
@@ -192,6 +208,7 @@ export class BringWatch {
       if (r.state === "switching") this.#switch();
     } catch (err) {
       this.d.log(`release: the engine did not take release.bring: ${err instanceof Error ? err.message : String(err)}`);
+      this.d.failed?.();
       this.d.notice({ kind: "cannot", needs: i.release, ...(this.d.resetCommand?.() !== undefined ? { command: this.d.resetCommand() } : {}) });
     }
   }
@@ -263,6 +280,10 @@ export interface ReleaseDeps {
    *  server's outcome and the wait between looks. Undefined in a release build. */
   stand?: { outcome?: string | undefined; retryMs?: string | undefined };
   updater(): { checkNow(): Promise<UpdateOutcome>; install(now: boolean): boolean } | undefined;
+  /** Whether the install that quits the app may go on (asks the person when a panel holds unsaved work); absent: yes. */
+  mayInstall?(): Promise<boolean>;
+  /** The install (or the engine's switch) did not start: what a yes released is held again. */
+  installFailed?(): void;
   /** The command that takes the home's engine out so this app installs its own (`moss-core engine reset`). */
   resetCommand?(): string | undefined;
   /** Starts the engine through the OS (a switch whose new engine hasn't answered). */
@@ -292,11 +313,13 @@ export function createRelease(d: ReleaseDeps): { catchUp: ReleaseCatchUp; bringW
       if (stand !== undefined) { d.log("release: a test build's stand-in update installs here (nothing is installed)"); return true; }
       return d.updater()?.install(true) ?? false;
     },
+    ...(d.mayInstall ? { mayInstall: d.mayInstall } : {}),
+    ...(d.installFailed ? { installFailed: d.installFailed } : {}),
     notice,
     after: (ms, fn) => { setTimeout(fn, retry > 0 ? retry : ms); },
     ...(d.resetCommand ? { resetCommand: d.resetCommand } : {}),
     log: d.log,
   });
-  const bringWatch = new BringWatch({ bring: d.bring, notice, ...(d.startEngine ? { startEngine: d.startEngine } : {}), ...(d.after ? { after: d.after } : {}), ...(d.resetCommand ? { resetCommand: d.resetCommand } : {}), log: d.log });
+  const bringWatch = new BringWatch({ bring: d.bring, ...(d.installFailed ? { failed: d.installFailed } : {}), notice, ...(d.startEngine ? { startEngine: d.startEngine } : {}), ...(d.after ? { after: d.after } : {}), ...(d.resetCommand ? { resetCommand: d.resetCommand } : {}), log: d.log });
   return { catchUp, bringWatch, notice: () => current };
 }

@@ -62,11 +62,40 @@ export type PressSource = "island" | "window" | "fallback";
 /** Whether a press is taken, by the engine's placement (`pressMatchesPlacement`): the island only for a card placed there, the
  *  window only for one placed in it. While the engine has placed none, the window-local rule: no island press while the
  *  window is in front. The sealed page's own gates (and the engine's own placement check at `card.answer`) still judge it. */
-export function pressMayBeTaken(input: { from: PressSource; placed: CardPlacement | undefined; front: boolean }): boolean {
+export function pressMayBeTaken(input: { from: PressSource; placed: CardPlacement | undefined; front: boolean; /** The window the press was made in, by its presence name: the main window's (`MAIN_WINDOW`) unless said, a session window's (`session.<n>`) when it is one. */ window?: string }): boolean {
   if (input.from === "fallback") return true;
   if (input.placed === undefined) return !(input.from === "island" && input.front);
   const placed: CardPlacement = input.placed.kind === "elsewhere" ? { kind: "island" } : input.placed;
-  return pressMatchesPlacement(placed, input.from === "island" ? { kind: "island" } : { kind: "window", program: "code", window: MAIN_WINDOW });
+  return pressMatchesPlacement(placed, input.from === "island" ? { kind: "island" } : { kind: "window", program: "code", window: input.window ?? MAIN_WINDOW });
+}
+
+/** What the app calls each program of the product. */
+const PROGRAM_NAME: Record<string, string> = { code: "MOSS Code", moss: "MOSS" };
+const programName = (program: string): string => PROGRAM_NAME[program] ?? program;
+
+/** The words for where a card really is, by the router's placement: "on the island", "in MOSS Code's window, its conversation"
+ *  (or "its own card", the window's strip), "nowhere on this computer" (no window or host to draw it), or "not placed yet".
+ *  Ids and words of the app only: the one name the refusal's log line and its reason both use. */
+export function cardPlaceName(placed: CardPlacement | undefined): string {
+  if (placed === undefined) return "not placed yet";
+  if (placed.kind === "island") return "on the island";
+  if (placed.kind === "elsewhere") return "nowhere on this environment (no window of MOSS's is in front)";
+  return `in ${programName(placed.program)}'s window, ${placed.kind === "conversation" ? "its conversation" : "its own card"}`;
+}
+
+/** The words for where a press came from. */
+export function pressSourceName(from: PressSource): string {
+  return from === "island" ? "the island" : from === "window" ? "MOSS Code's window" : "MOSS Code's own card";
+}
+
+/** A refused press: the log line, and the reason the person reads (where the card is now, in the app's words). */
+export function pressRefusal(from: PressSource, placed: CardPlacement | undefined): { log: string; reason: string } {
+  const at = placed === undefined ? "the router has not placed yet" : `the router placed ${cardPlaceName(placed)}`;
+  const log = `sealed: answer refused (a press from ${pressSourceName(from)} for a card ${at})`;
+  if (placed === undefined) return { log, reason: "this card has no place yet; try again in a moment" };
+  if (placed.kind === "island") return { log, reason: "this card is on the island now" };
+  if (placed.kind === "elsewhere") return { log, reason: "this card is waiting: no window of MOSS's was in front to take it; bring MOSS Code forward and press it again" };
+  return { log, reason: `this card is in ${programName(placed.program)}'s window now` };
 }
 
 /** Whether the frames of a window count as showing a card's buttons: only those of the place the router put the card (the island's
@@ -107,11 +136,26 @@ export function showingOf(state: { tab: { kind: string; id?: string }; dialog?: 
   return null;
 }
 
-/** This program's presence: its one window, focused (in front, its own card windows counting) or not, visible, and what it
- *  shows. No window: no window in the report. */
-export function presenceOf(main: { exists: boolean; visible: boolean; minimized: boolean; front: boolean }, showing: Showing | null): PresenceReport {
-  if (!main.exists) return { windows: [] };
-  return { windows: [{ window: MAIN_WINDOW, focused: main.front, visible: main.visible && !main.minimized, showing }] };
+/** This program's presence: its main window, focused (in front, its own card windows counting) or not, visible, and what it
+ *  shows; then each session window (a session in a window of its own, session-windows.ts), focused only when it is the one in
+ *  front. No window: no window in the report. At most 16 windows (the protocol's bound). */
+export function presenceOf(main: { exists: boolean; visible: boolean; minimized: boolean; front: boolean }, showing: Showing | null, others: readonly OtherWindow[] = [], focusedWindow: string = MAIN_WINDOW): PresenceReport {
+  const windows: PresenceReport["windows"] = [];
+  if (main.exists) windows.push({ window: MAIN_WINDOW, focused: main.front && focusedWindow === MAIN_WINDOW, visible: main.visible && !main.minimized, showing });
+  for (const o of others) windows.push({ window: o.window, focused: main.front && focusedWindow === o.window, visible: o.visible && !o.minimized, showing: o.showing });
+  return { windows: windows.slice(0, 16) };
+}
+
+/** A window of this program besides the main one (a session window): its presence name, whether it is on screen, and what it shows. */
+export interface OtherWindow { window: string; visible: boolean; minimized: boolean; showing: Showing | null }
+
+/** Which of this program's windows is the one in front, by its presence name: the one with the OS's focus now, else the one that
+ *  had it last (a click onto one of the app's own card windows keeps the window it was made over), else the main window. */
+export function focusedWindowOf(windows: readonly { name: string; focused: boolean }[], last: string | undefined): string {
+  const now = windows.find((w) => w.focused);
+  if (now !== undefined) return now.name;
+  if (last !== undefined && windows.some((w) => w.name === last)) return last;
+  return MAIN_WINDOW;
 }
 
 /** What the front rules read of a window (Electron's BrowserWindow answers all four). */
@@ -119,11 +163,15 @@ export interface WatchedWindow { isDestroyed(): boolean; isFocused(): boolean; i
 
 /** Whether MOSS is in front: its main window is up and not minimised, and the main window OR one of the app's own card windows
  *  has the focus. A card window is a window of its own, so a click on it blurs the main window: that is MOSS still in front. */
-export function mossFront(main: WatchedWindow | undefined, cardWindows: Iterable<WatchedWindow | undefined>): { exists: boolean; visible: boolean; minimized: boolean; focused: boolean } {
-  if (main === undefined || main.isDestroyed()) return { exists: false, visible: false, minimized: false, focused: false };
-  let focused = main.isFocused();
+export function mossFront(main: WatchedWindow | undefined, cardWindows: Iterable<WatchedWindow | undefined>, sessionWindows: Iterable<WatchedWindow | undefined> = []): { exists: boolean; visible: boolean; minimized: boolean; focused: boolean } {
+  // The app's windows: the main one and each session window (a session in a window of its own). MOSS Code is in front while any of
+  // them, or one of its card windows, has the focus; it is on screen while any of them is shown and not minimised.
+  const live = [main, ...sessionWindows].filter((w): w is WatchedWindow => w !== undefined && !w.isDestroyed());
+  if (live.length === 0) return { exists: false, visible: false, minimized: false, focused: false };
+  let focused = live.some((w) => w.isFocused());
   for (const w of cardWindows) if (w !== undefined && !w.isDestroyed() && w.isFocused()) focused = true;
-  return { exists: true, visible: main.isVisible(), minimized: main.isMinimized(), focused };
+  const shown = live.some((w) => w.isVisible() && !w.isMinimized());
+  return { exists: true, visible: shown || live.some((w) => w.isVisible()), minimized: !shown && live.some((w) => w.isMinimized()), focused };
 }
 
 /** The preview's window state: it has no island and no host, so no other place could draw a card; its one window counts as in front (focused, visible) whenever it
@@ -170,6 +218,7 @@ export class PresenceReporter {
   #settled = false;
   #lastFocused: boolean | undefined;
   #lastShowing = "null";
+  #lastWindow: string | undefined;
   #inFlight: Promise<void> | undefined;
   #unserved = false;
 
@@ -177,6 +226,10 @@ export class PresenceReporter {
     /** The window now: whether it exists, is visible, is minimised, and is in front this instant (unsettled). */
     read: () => { exists: boolean; visible: boolean; minimized: boolean; front: boolean };
     showing: () => Showing | null;
+    /** The session windows (their presence names, state and what they show); none by default. */
+    others?: () => readonly OtherWindow[];
+    /** Which window is the one in front (`focusedWindowOf`); the main window by default. */
+    focusedWindow?: () => string;
     send: (report: PresenceReport) => Promise<PresenceSent>;
     log?: (line: string) => void;
   }) {}
@@ -209,25 +262,30 @@ export class PresenceReporter {
     const st = this.o.read();
     const showing = st.exists ? this.o.showing() : null;
     const focused = this.#settled;
+    const others = this.o.others?.() ?? [];
+    const at = this.o.focusedWindow?.() ?? MAIN_WINDOW;
     const said = `${focused ? "focused" : "not focused"}, showing ${showing === null ? "nothing" : showing.kind}`;
-    this.o.log?.(`presence: the window ${st.exists ? said : "closed"}`);
+    this.o.log?.(`presence: the window ${st.exists ? said : "closed"}${others.length > 0 ? `; ${others.length} session window(s)${focused && at !== MAIN_WINDOW ? `, ${at} in front` : ""}` : ""}`);
     this.#lastShowing = JSON.stringify(showing);
     this.#lastFocused = focused;
-    const r = await this.o.send(presenceOf({ exists: st.exists, visible: st.visible, minimized: st.minimized, front: focused }, showing));
+    this.#lastWindow = at;
+    const r = await this.o.send(presenceOf({ exists: st.exists, visible: st.visible, minimized: st.minimized, front: focused }, showing, others, at));
     if (r === "unserved") this.#unserved = true;
     if (r === "failed") this.#lastFocused = undefined;
   }
 
   async beforePress(): Promise<void> {
     if (this.o.read().front && !this.#settled) this.#settled = true;
-    if (this.#lastFocused !== this.#settled) await this.report();
+    // A click from one of the app's windows to another keeps the app in front, but moves the window in front: reported first too.
+    const at = this.o.focusedWindow?.() ?? MAIN_WINDOW;
+    if (this.#lastFocused !== this.#settled || (this.#settled && this.#lastWindow !== at)) await this.report();
     else if (this.#inFlight !== undefined) await this.#inFlight.catch(() => undefined);
   }
 }
 
 /** The areas the app's own connection hears: the registry's, the app's, the cards' (`card_requested`, `card_resolved`) and
  *  where the engine's router places each card (`card_placed`, lane RT), and the release channel's. */
-export const APP_EVENT_AREAS: readonly string[] = ["plugins", "app", "approvals", "surfaces", "release"];
+export const APP_EVENT_AREAS: readonly string[] = ["plugins", "app", "approvals", "surfaces", "release", "sessions"];
 
 /** On each connection: the cards' events subscribed FIRST, then the cards already waiting listed, each handed to
  *  `waiting`. A connection's calls are answered in order and `card.list` waits for the engine's late doors (its parts):
@@ -310,4 +368,10 @@ export class PlacementBook {
   entries(): IterableIterator<[string, CardPlacement]> {
     return this.#places.entries();
   }
+}
+
+/** The Code window hosting a device confirmation in Settings. A placement
+ * in MOSS belongs to that app alone. Neither creates a fallback window. */
+export function ownChangeMayDraw(placed: CardPlacement | undefined): boolean {
+  return (placed?.kind === "strip" || placed?.kind === "conversation") && placed.program === "code";
 }

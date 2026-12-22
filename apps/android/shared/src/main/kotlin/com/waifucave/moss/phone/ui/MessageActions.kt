@@ -1,0 +1,123 @@
+package com.waifucave.moss.phone.ui
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.*
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.selection.SelectionContainer
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.input.pointer.*
+import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.CustomAccessibilityAction
+import androidx.compose.ui.semantics.customActions
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.unit.dp
+import com.waifucave.moss.phone.model.*
+import kotlin.math.abs
+
+/** Observe vertical drags without consuming the scroll, including a drag at the end of the list. */
+internal fun Modifier.dismissOnDown(taps: Boolean = false, drags: Boolean = true, dismiss: () -> Unit): Modifier = pointerInput(taps, drags, dismiss) {
+    awaitEachGesture {
+        val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+        var tap = taps
+        while (true) {
+            val event = awaitPointerEvent(PointerEventPass.Initial)
+            val change = event.changes.singleOrNull() ?: break
+            if (change.id != down.id) break
+            val move = change.position - down.position
+            if (move.getDistance() > viewConfiguration.touchSlop) tap = false
+            if (!change.pressed) {
+                if (tap && change.uptimeMillis - down.uptimeMillis < viewConfiguration.longPressTimeoutMillis) dismiss()
+                break
+            }
+            if (abs(move.x) > 24.dp.toPx() || move.y < -viewConfiguration.touchSlop) break
+            if (move.y > 32.dp.toPx()) { if (drags) dismiss(); break }
+        }
+    }
+}
+
+@Composable
+internal fun QuoteStrip(text: String, close: (() -> Unit)? = null) {
+    val c = MossTheme.colors
+    Row(Modifier.fillMaxWidth().padding(horizontal = if (close == null) 0.dp else 16.dp, vertical = 4.dp)
+        .background(c.softButton, RoundedCornerShape(14.dp)).padding(start = 12.dp, end = 4.dp)
+        .testTag(if (close == null) "quoted-message" else "reply-preview"),
+        verticalAlignment = Alignment.CenterVertically) {
+        Box(Modifier.width(3.dp).height(28.dp).background(c.secondary, RoundedCornerShape(2.dp)))
+        FadingText(text, MossType.footnote, c.text, Modifier.weight(1f).padding(10.dp), maxLines = 2)
+        if (close != null) IconButton(onClick = close) { Icon(MossIcon.Close.vector, "Cancel reply", tint = c.text) }
+    }
+}
+
+@Composable
+internal fun MessageActions(message: ChatMessage, reply: (ChatMessage) -> Unit, content: @Composable () -> Unit) {
+    if (message.role !in setOf(MessageRole.bot, MessageRole.user, MessageRole.agent) || message.text.isBlank()) {
+        content()
+        return
+    }
+    val haptic = LocalHapticFeedback.current
+    val clipboard = LocalClipboardManager.current
+    var menu by remember(message.id) { mutableStateOf(false) }
+    var selecting by remember(message.id) { mutableStateOf(false) }
+    var offset by remember(message.id) { mutableFloatStateOf(0f) }
+    val startReply by rememberUpdatedState(reply)
+    val plain = remember(message.text) { MessageQuote.split(message.text).second }
+    fun copy() { clipboard.setText(AnnotatedString(plain)) }
+    Box(Modifier.semantics {
+            customActions = listOf(CustomAccessibilityAction("Reply") { startReply(message); true },
+                CustomAccessibilityAction("Copy") { copy(); true },
+                CustomAccessibilityAction("Select text") { selecting = true; true })
+        }
+        .pointerInput(message.id, message.text, "menu") {
+            awaitEachGesture {
+                val down = awaitFirstDown(requireUnconsumed = false)
+                val held = awaitLongPressOrCancellation(down.id) ?: return@awaitEachGesture
+                held.consume()
+                menu = true
+                waitForUpOrCancellation()?.consume()
+            }
+        }
+        .pointerInput(message.id, message.text) {
+            val threshold = 60.dp.toPx()
+            awaitEachGesture {
+                val down = awaitFirstDown(requireUnconsumed = false)
+                val drag = awaitTouchSlopOrCancellation(down.id) { change, _ ->
+                    val d = change.position - down.position
+                    if (-d.x > abs(d.y) * 1.5f && change.uptimeMillis - down.uptimeMillis < viewConfiguration.longPressTimeoutMillis) change.consume()
+                } ?: return@awaitEachGesture
+                var ticked = false
+                fun move(x: Float) {
+                    offset = (x - down.position.x).coerceIn(-threshold * 1.3f, 0f)
+                    if (!ticked && offset <= -threshold) {
+                        ticked = true
+                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                    }
+                }
+                try {
+                    move(drag.position.x)
+                    val ended = horizontalDrag(drag.id) { change -> move(change.position.x); change.consume() }
+                    if (ended && offset <= -threshold) startReply(message)
+                } finally { offset = 0f }
+            }
+        }) {
+        Box(Modifier.graphicsLayer { translationX = offset }) { content() }
+        DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+            DropdownMenuItem(text = { Text("Reply") }, onClick = { menu = false; startReply(message) })
+            DropdownMenuItem(text = { Text("Copy") }, onClick = { menu = false; copy() })
+            DropdownMenuItem(text = { Text("Select text") }, onClick = { menu = false; selecting = true })
+        }
+    }
+    if (selecting) AlertDialog(onDismissRequest = { selecting = false }, title = { Text("Select text") },
+        text = { SelectionContainer { Text(plain, Modifier.verticalScroll(rememberScrollState())) } },
+        confirmButton = { TextButton(onClick = { selecting = false }) { Text("Done") } })
+}

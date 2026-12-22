@@ -69,6 +69,8 @@ export const AgentBackendView = z.object({
   placement: z.enum(["local", "cloud"]),
   /** Whether a person can open a session with it (`agent.start`). False for a backend only a turn's own subagents use. */
   userStartable: z.boolean().default(true),
+  canOrchestrate: z.boolean().optional(),
+  outsideSessions: z.boolean().optional(),
   /** Per computer: installed, its version, sandboxed there, and the marks that apply there. */
   computers: z.array(z.object({
     computer: ComputerName,
@@ -99,6 +101,9 @@ export const BackendModelOption = z.object({
   name: Text,
   efforts: z.array(utf16(32, 1)).max(16),
   defaultEffort: utf16(32, 1).optional(),
+  /** A faster mode of another of the backend's models (the catalog row's `variant`, for MOSS's coding agent): the base
+   *  model's id and the provider's own word for the mode. */
+  variantOf: z.object({ model: utf16(200, 1), label: utf16(32, 1) }).optional(),
 });
 export type BackendModelOption = z.infer<typeof BackendModelOption>;
 
@@ -177,6 +182,19 @@ export const AGENTS_METHODS = {
     params: Empty, result: z.object({ definitions: z.array(AgentDefView) }),
     doc: "Agent definitions from plugins, the presets `Agent` offers.",
   }),
+  agentListOutside: defineMethod({
+    name: "agent.listOutside", owner: "K", roles: ["app"], userOnly: true, windowOnly: true,
+    params: z.object({ backend: utf16(128, 1) }).strict(),
+    result: z.object({ sessions: z.array(z.object({
+      token: utf16(64, 1), folder: utf16(4096, 1), title: utf16(120, 1), updatedAt: z.number().optional(),
+    })) }),
+    doc: "List saved conversations reported by an installed local coding agent. Only the engine holds their ACP ids.",
+  }),
+  agentAdoptOutside: defineMethod({
+    name: "agent.adoptOutside", owner: "K", roles: ["app"], userOnly: true, windowOnly: true,
+    params: z.object({ token: utf16(64, 1) }).strict(), result: z.object({ session: SessionId }),
+    doc: "Open a listed conversation as a local coding session, or return its existing tab.",
+  }),
   agentStart: defineMethod({
     name: "agent.start", owner: "K", roles: ["app", "cli", "remote"], userOnly: true,
     params: z.object({
@@ -186,11 +204,17 @@ export const AGENTS_METHODS = {
       root: TreePath,
       model: utf16(200).optional(),
       effort: utf16(32).optional(),
+      projectName: utf16(120, 1).optional(),
       definition: utf16(128).optional(),
       prompt: utf16(1_000_000).optional(),
     }),
     result: z.object({ session: SessionId }),
-    doc: "Starts a coding session the user drives directly, with no bot (`moss code`, §9.3). From a plugin part (`sessions.start`, the app's door) it takes the model, the effort and a first message too (§9.5). From a paired phone (`remote`, the owner's decision of 2026-11-24) it starts one on the computer the phone is linked to and no other, in any folder of that computer's home the desktop's own start accepts, by a phone that is still paired and holds an answer key; the cards the start raises are raised as for the desktop's, and answered on the phone.",
+    doc: "Starts a coding session the user drives directly, with no bot (`moss code`, §9.3). From a plugin part (`sessions.start`, the app's door) it takes the model, the effort and a first message too (§9.5). A projectName starts the project lead in this folder. From a paired phone (`remote`, the owner's decision of 2026-11-24) it starts one on the computer the phone is linked to and no other, in any folder of that computer's home the desktop's own start accepts, by a phone that is still paired and holds an answer key; the cards the start raises are raised as for the desktop's, and answered on the phone.",
+  }),
+  agentFinishProject: defineMethod({
+    name: "agent.finishProject", owner: "K", roles: ["app", "remote"], userOnly: true,
+    params: z.object({ session: SessionId }), result: Ok,
+    doc: "From the app or a paired phone with an answer key, finish coordination on an idle project. Keep the lead conversation and leave each member running as an independent coding session.",
   }),
   agentOptions: defineMethod({
     name: "agent.options", owner: "CA", roles: ["app", "cli", "remote"],

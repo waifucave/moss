@@ -1,0 +1,62 @@
+{
+  "manifest": 1,
+  "id": "mochi-maker",
+  "name": "Mochi Maker",
+  "description": "The Mochi Maker editor for Live2D Cubism-compatible models, in a panel of its own in MOSS Code, working on the folders you pick. Your coding sessions get tools that drive the open editor: you see every change land and can undo it.",
+  "icon": "assets/icon.svg",
+  "version": "0.1.0",
+  "license": "Apache-2.0",
+  "homepage": "https://github.com/waifucave/Mochi-Maker",
+  "engines": {
+    "moss": "^1.0.0"
+  },
+  "host": {
+    "entry": "host/index.ts",
+    "runtime": "bun",
+    "process": "own"
+  },
+  "client": {
+    "entry": "client/index.tsx"
+  },
+  "capabilities": [
+    "files"
+  ],
+  "downloads": {
+    "editor": {
+      "url": "https://github.com/waifucave/Mochi-Maker/releases/download/v0.1.1/mochi-maker-web.zip",
+      "sha256": "0e04fe58a0a4c3509267cf7b122f2c89e8f9a5b9c8f79ea1ed4bdd48378b40e7",
+      "size": 561341,
+      "unpack": "zip",
+      "title": "Mochi Maker editor"
+    }
+  },
+  "contributes": {
+    "ui": [
+      {
+        "spot": "panel",
+        "id": "mochi-maker",
+        "key": "mochi-maker",
+        "title": "Mochi Maker",
+        "icon": "assets/icon.svg",
+        "component": "MochiPanel",
+        "when": {
+          "session": "coding"
+        }
+      }
+    ],
+    "mcpServers": {
+      "editor": {
+        "type": "host",
+        "readOnly": [
+          "mochi_status",
+          "mochi_describe",
+          "mochi_query",
+          "mochi_history",
+          "mochi_diff",
+          "mochi_evaluate",
+          "mochi_validate"
+        ]
+      }
+    }
+  }
+}

@@ -731,7 +731,7 @@ describe("updates: the review's cases", () => {
     }
   });
 
-  test("removing a plugin forgets this computer's pin for its id; a later install under it isn't pinned", async () => {
+  test("removing a plugin forgets this environment's pin for its id; a later install under it isn't pinned", async () => {
     const { w } = await installed();
     try {
       await w.m["plugin.pin"]!({ id: "luna", pinned: true }, APP);

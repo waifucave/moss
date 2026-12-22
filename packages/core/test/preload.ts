@@ -3,6 +3,9 @@
 // (or any test file) can call `os.tmpdir()`. See ./per-process-tmp.ts. Every `mkdtempSync(join(tmpdir(), …))`
 // in this file therefore lands inside that root too.
 import "./per-process-tmp";
+// SECOND import, on purpose: this process's tests get a throwaway home (HOME, and USERPROFILE on Windows), set before any module below can
+// read it, and the account's home (the password database's) is guarded, with the home the run started with when that is the account's (./throwaway-home.ts, ./real-home-fs-guard.ts).
+import "./throwaway-home";
 // The real-home guard (src/fence/real-home-guard.ts) is live only in a process that loaded THIS preload: an in-process flag, not an environment variable.
 import { markUnitTestProcess } from "../src/fence/real-home-guard";
 markUnitTestProcess();

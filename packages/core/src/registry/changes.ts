@@ -4,7 +4,7 @@
 //   hosts, helper permissions, hook events, add-ons, `stdio` commands that fetch code, code children; adult content),
 //   or changes what runs: any file that isn't data, a `stdio` server's `command`, `args` or `env`, a hook's or agent
 //   backend's `command` or `args`, the `host`, `client` or `helper` fields, a field whose format is `program` or
-//   `code`, or a setting's `default`;
+//   `code`, a setting's `default`, or a download (`downloads`) added or changed in any field;
 // * waits alone (`card-styling`) when it changes only how the tree styles approval cards (§5.5);
 // * applies at once (`applies`) otherwise: themes, layouts, CSS, Markdown, assets.
 import { posix } from "node:path";
@@ -20,6 +20,9 @@ export interface PluginFingerprint {
   capabilities: string[];
   networkHosts: string[];
   helperPermissions: string[];
+  /** Its folders that hold a runtime running code the bot writes (`botCode`): adding one asks again, like a helper
+   *  permission. Absent in older snapshots: read as none. */
+  botCode?: string[];
   hookEvents: string[];
   fetchesCode: string[];
   addons: boolean;
@@ -174,7 +177,10 @@ function runsOf(m: Manifest | undefined, codeFieldsOf: CodeFieldsOf): string {
   // The same for the web tools (`webSearch`, `webFetch`), which the approvals judge as a search or a page fetch.
   const web = Object.entries(c.mcpServers ?? {}).filter(([, s]) => (s.webSearch ?? []).length > 0 || (s.webFetch ?? []).length > 0 || (s.browserTools ?? []).length > 0)
     .map(([name, s]) => ({ name, search: [...new Set(s.webSearch ?? [])].sort(), fetch: [...new Set(s.webFetch ?? [])].sort(), ...((s.browserTools ?? []).length > 0 ? { browser: [...new Set(s.browserTools ?? [])].sort() } : {}) }));
-  return canonicalJson({ host: m.host, client: m.client, helper: m.helper, mcp, hooks, backends, dotted, ...(readOnly.length > 0 ? { readOnly } : {}), ...(contained.length > 0 ? { contained } : {}), ...(web.length > 0 ? { web } : {}) });
+  // The archives it downloads (`downloads`) are code it runs in its pages: adding one, or changing any field of one, asks
+  // again. Only a manifest that names one carries the key, so every other plugin's snapshot reads as before.
+  const downloads = m.downloads !== undefined && Object.keys(m.downloads).length > 0 ? m.downloads : undefined;
+  return canonicalJson({ host: m.host, client: m.client, helper: m.helper, mcp, hooks, backends, dotted, ...(readOnly.length > 0 ? { readOnly } : {}), ...(contained.length > 0 ? { contained } : {}), ...(web.length > 0 ? { web } : {}), ...(downloads !== undefined ? { downloads } : {}) });
 }
 
 function defaultsOf(m: Manifest | undefined): string {
@@ -289,6 +295,7 @@ export function fingerprintOf(report: ManifestReport, codeFieldsOf: CodeFieldsOf
     capabilities: sorted(report.capabilities),
     networkHosts: sorted(report.networkHosts),
     helperPermissions: sorted(report.helperPermissions),
+    ...((report.botCode?.length ?? 0) > 0 ? { botCode: sorted(report.botCode!) } : {}),
     hookEvents: sorted((m?.contributes?.hooks ?? []).flatMap((h) => h.on)),
     fetchesCode: sorted(report.fetchesCode),
     addons: report.addons,
@@ -428,11 +435,12 @@ const reachesMore = (before: PluginFingerprint, after: PluginFingerprint) => add
  *  when it is code; a data child applies, like any data file. */
 function pluginAsksAgain(before: PluginFingerprint | undefined, after: PluginFingerprint): boolean {
   if (!before) return after.class !== "data" || after.adult || after.addons || after.capabilities.length > 0 || definitionsChanged(undefined, after)
-    || after.networkHosts.length > 0 || after.helperPermissions.length > 0 || after.hookEvents.length > 0 || after.dynamicHosts;
+    || after.networkHosts.length > 0 || after.helperPermissions.length > 0 || (after.botCode?.length ?? 0) > 0 || after.hookEvents.length > 0 || after.dynamicHosts;
   return CLASS_RANK[after.class] > CLASS_RANK[before.class]
     || adds(before.capabilities, after.capabilities)
     || adds(before.networkHosts, after.networkHosts)
     || adds(before.helperPermissions, after.helperPermissions)
+    || adds(before.botCode ?? [], after.botCode ?? [])
     || adds(before.hookEvents, after.hookEvents)
     || adds(before.fetchesCode, after.fetchesCode)
     || (after.addons && !before.addons)
@@ -495,6 +503,16 @@ function outsideListsOf(fp: PluginFingerprint): string {
   }
 }
 
+/** What a fingerprint's `runs` names to download (`downloads`), as canonical JSON: adding one or changing any field of
+ *  one (its pinned hash included) asks again, an update's too. */
+function downloadsOf(fp: PluginFingerprint): string {
+  try {
+    return canonicalJson((JSON.parse(fp.runs) as { downloads?: unknown }).downloads ?? null);
+  } catch {
+    return fp.runs;
+  }
+}
+
 /** The read-only tools in a fingerprint's `runs` (b-api's key), by server, as canonical JSON, with its web tools when it
  *  has any (they run without a card too). */
 function readOnlyOf(fp: PluginFingerprint): string {
@@ -524,6 +542,7 @@ export function updateAddsTrigger(ok: OkSnapshot, now: OkSnapshot): string | und
     if (adds(before.capabilities, after.capabilities)) return `${who} asks for more capabilities`;
     if (adds(before.networkHosts, after.networkHosts) || (after.dynamicHosts && !before.dynamicHosts)) return `${who} reaches more hosts`;
     if (adds(before.helperPermissions, after.helperPermissions)) return `${who} asks for more helper permissions`;
+    if (adds(before.botCode ?? [], after.botCode ?? [])) return `${who} now runs code the bot writes`;
     if (adds(before.hookEvents, after.hookEvents)) return `${who} hooks more events`;
     if (adds(before.fetchesCode, after.fetchesCode)) return `${who} fetches more code when it runs`;
     if (after.addons && !before.addons) return `${who} loads add-ons`;
@@ -531,6 +550,7 @@ export function updateAddsTrigger(ok: OkSnapshot, now: OkSnapshot): string | und
     if (reachesMore(before, after)) return `${who} sends its keys or calls somewhere else`;
     if (readOnlyOf(after) !== readOnlyOf(before)) return `${who} changes the tools that run without asking`;
     if (outsideListsOf(after) !== outsideListsOf(before)) return `${who} changes the programs it runs or the folders it reads outside its sandbox`;
+    if (downloadsOf(after) !== downloadsOf(before)) return `${who} adds or changes a download`;
     if (after.label !== before.label) return `${who} changes its name or its author`;
     if (hostProgramsOf(after) && !hostProgramsOf(before)) return `${key === "" ? "its" : `its child ${key}'s`} host code now runs programs`;
     if (after.agentBackends !== before.agentBackends) return `${who} adds or changes an agent backend`;
@@ -553,7 +573,7 @@ export function updateAddsTrigger(ok: OkSnapshot, now: OkSnapshot): string | und
 function hostProgramsOf(fp: PluginFingerprint): boolean {
   try {
     const host = (JSON.parse(fp.runs) as { host?: { programs?: unknown; process?: unknown } | null }).host;
-    return host?.programs === true;
+    return host?.programs === true || (typeof host?.programs === "object" && host.programs !== null);
   } catch {
     return true; // unreadable: read as running programs, so adding it never passes unasked
   }

@@ -126,6 +126,12 @@ export const launchServicesLauncher: HelperLauncher = {
 
 interface Pending { resolve(v: unknown): void; reject(e: unknown): void; timer: ReturnType<typeof setTimeout> }
 
+/** Is the helper app on this computer (where `helperAppPathFor` looks), by the same check the client launches on? A
+ *  stat, never a launch. Used before a daemon exists to say whether the computer tool and its skill are offered. */
+export function helperAppPresent(profile: MossProfile, launcher: HelperLauncher = launchServicesLauncher): boolean {
+  try { return launcher.installed(helperAppPathFor(profile)); } catch { return false; }
+}
+
 export interface HelperStatus {
   installed: boolean; running: boolean; version?: string; permissions?: HelperPermissions;
   /** The running helper speaks another protocol: nothing works until MOSS is updated. */
@@ -144,6 +150,9 @@ export class HelperClient {
   private mismatchedHelperRunning = false;
   /** The last handshake found a helper older than `HELPER_MIN_VERSION` (its version), until one succeeds. */
   private lastOutdated: string | undefined;
+  private readonly requestedGrants = new Set<keyof HelperPermissions>();
+  private grantTimer: ReturnType<typeof setTimeout> | undefined;
+  private grantCheck = 0;
   private permissionsCache: HelperPermissions | undefined;
   private closedByUs = false;
   private connectionGeneration = 0;
@@ -239,7 +248,7 @@ export class HelperClient {
       if (!this.launcher.installed(this.appPath)) {
         throw new HelperUnavailableError(this.deps.profile === "dev"
           ? "Winter Computer Use Dev is not built — run `bun run dev:helper`, then try again"
-          : "Winter Computer Use is not installed — reinstall MOSS, then try again", false);
+          : "Computer use is not available: its helper is not on this environment", false);
       }
       try { await this.launcher.launch(this.appPath); } catch (err) {
         throw new HelperUnavailableError(`Winter Computer Use could not be launched (${err instanceof Error ? err.message : "error"})`);
@@ -355,6 +364,7 @@ export class HelperClient {
   private onClose(conn: HelperConnection): void {
     if (this.conn !== conn && this.conn !== undefined) return;
     const wasOurs = this.conn === conn;
+    if (wasOurs) this.permissionsCache = undefined;
     this.conn = undefined;
     for (const [id, p] of this.pending) {
       this.pending.delete(id);
@@ -410,6 +420,44 @@ export class HelperClient {
     this.send(conn, method, params, 10_000).catch((err) => { try { onError?.(err); } catch { /* best effort */ } });
   }
 
+  /** Is the helper usable on this computer right now: its app is where the client looks for it, or a connection to
+   *  it is open. A cheap, synchronous check (one stat); never connects or launches. A MOSS that ships no helper
+   *  answers false, and the computer tool is then not offered at all (`capabilities/index.ts`). */
+  present(): boolean {
+    if (this.conn !== undefined) return true;
+    try { return this.launcher.installed(this.appPath); } catch { return false; }
+  }
+
+  /** Only following a person's request. A stale helper retires itself if idle, then
+   * the next check uses the normal verified launch. Never replay a tool or a prompt. */
+  followGrant(kind: keyof HelperPermissions, intervalMs = 3_000, attempts = 40): void {
+    clearTimeout(this.grantTimer);
+    this.requestedGrants.add(kind);
+    const check = ++this.grantCheck;
+    const tick = async (): Promise<void> => {
+      if (check !== this.grantCheck) return;
+      try {
+        const refresh = this.requestedGrants.has("screenRecording") && attempts > 1;
+        let status = await this.request<StatusResult>("status", refresh ? { refreshIfDenied: true } : {}, { timeoutMs: 5_000 });
+        if (refresh && !status.permissions.screenRecording) {
+          // The shell retires after sending its answer, only if still idle.
+          await new Promise(resolve => setTimeout(resolve, Math.min(600, intervalMs)));
+          if (check !== this.grantCheck) return;
+          if (!this.connected) status = await this.request<StatusResult>("status", {}, { timeoutMs: 5_000 });
+        }
+        if (check !== this.grantCheck) return;
+        this.permissionsCache = status.permissions;
+        for (const grant of this.requestedGrants) if (status.permissions[grant]) this.requestedGrants.delete(grant);
+        if (!this.requestedGrants.size) return;
+      } catch { /* The system may itself have closed the app. Retry within this press's budget. */ }
+      if (check !== this.grantCheck) return;
+      if (--attempts <= 0) { this.requestedGrants.clear(); return; }
+      this.grantTimer = setTimeout(tick, intervalMs);
+      this.grantTimer.unref?.();
+    };
+    void tick();
+  }
+
   /** What Settings → Computer Use shows. Never launches the helper; asks a connected one for its status. */
   async status(): Promise<HelperStatus> {
     let installed = false;
@@ -437,6 +485,9 @@ export class HelperClient {
   }
 
   close(): void {
+    this.grantCheck++;
+    this.requestedGrants.clear();
+    clearTimeout(this.grantTimer);
     const conn = this.conn;
     if (conn !== undefined) this.drop(conn);
   }

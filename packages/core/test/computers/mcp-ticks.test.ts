@@ -221,7 +221,7 @@ describe("a levels/ folder that can't be written", () => {
   });
 });
 
-describe("a local server across two computers", () => {
+describe("a local server across two environments", () => {
   let cluster: Cluster | undefined;
   afterEach(() => cluster?.close());
 

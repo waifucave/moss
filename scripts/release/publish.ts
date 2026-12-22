@@ -37,6 +37,7 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { SIGNATURE_SUFFIX, signFeed, verifyFeed } from "../../packages/update-feed/src/index";
 import { keychain, signingKey } from "./feed-key";
+import { attachDmg, detachDmg, spawnRunner } from "./disk-image";
 import { nameScan } from "./name-scan";
 import { APP_KEYS, appArtifacts, appOfInstaller, engineArtifacts, RELEASE_OSES, type AppKey } from "./artifacts";
 import { renderPackageManagers, CASKS } from "./package-managers";
@@ -112,8 +113,12 @@ export function planRelease(
 ): ReleasePlan {
   const problems: string[] = [];
   const where = new Map<string, string>();
+  // A file the release doesn't hold may sit in several builds' folders (electron-builder's builder-debug.yml is in every
+  // build's artifact): only a file of the artifact table, or its block map, found twice is a problem.
+  const held = new Set(RELEASE_OSES.flatMap((os) => expectedArtifacts(version, os, channel)).flatMap((n) => [n, `${n}.blockmap`]));
   for (const dir of dirs) {
     for (const name of list(dir)) {
+      if (where.has(name) && where.get(name) !== dir && !held.has(name)) continue;
       if (where.has(name) && where.get(name) !== dir) problems.push(`${name} is in both ${where.get(name)} and ${dir}`);
       else where.set(name, dir);
     }
@@ -190,12 +195,47 @@ export function signFeeds(plan: ReleasePlan, read: (dir: string, name: string) =
   });
 }
 
+/** The release page's fixed section next to the download: where the source of each program MOSS bundles is, for the GPL's sake (yt-dlp) and as a courtesy
+ *  (deno, ffmpeg). The versions are the ones plugins/moss/moss.build.json pins (a test holds them together). */
+export const BUNDLED_SOURCES = { ytDlp: "2026.12.06", deno: "2.9.9", ffmpeg: "v9.1-moss.1" } as const;
+export function sourceOfBundledPrograms(version: string): string {
+  const doc = `https://github.com/waifucave/moss/blob/v${version}/plugins/moss/plugins/web/THIRD-PARTY.md`;
+  return [
+    "## Source of bundled programs",
+    "",
+    "- Baguette 0.5.9 (MOSS Code for Apple silicon), Apache-2.0. Source https://github.com/tddworks/baguette/tree/v0.5.9. Notices and licenses in Resources/preview/.",
+    `- yt-dlp ${BUNDLED_SOURCES.ytDlp}: source https://github.com/yt-dlp/yt-dlp/tree/${BUNDLED_SOURCES.ytDlp}, release https://github.com/yt-dlp/yt-dlp/releases/tag/${BUNDLED_SOURCES.ytDlp}. The standalone builds are GPLv3+ as a whole; the GPL text is in the app (licenses/GPL-3.0.txt). yt-dlp is a separate program that MOSS starts by command line; MOSS's own licence is unchanged. Each library packed into it, with its licence and source page, is named in ${doc}`,
+    `- deno ${BUNDLED_SOURCES.deno} (MIT): source https://github.com/denoland/deno/tree/v${BUNDLED_SOURCES.deno}; its crates' and V8's notices are in the app (licenses/deno-notices.txt).`,
+    `- ffmpeg and ffprobe, moss-ffmpeg ${BUNDLED_SOURCES.ffmpeg} (LGPL-2.1-or-later): source and build files https://github.com/waifucave/moss-ffmpeg/releases/tag/${BUNDLED_SOURCES.ffmpeg}.`,
+  ].join("\n");
+}
+
+/** The release's notes: its name line, then the owner's own sections (`ownerNotes`, from `releases/moss-notes/<version>.md`) when given, then the
+ *  bundled programs' section above. */
+export const releaseNotes = (version: string, channel: string, owner?: string): string =>
+  `MOSS ${version}${channel === "beta" ? " (beta)" : ""}.\n\n${owner === undefined || owner.trim() === "" ? "" : `${owner.trim()}\n\n`}${sourceOfBundledPrograms(version)}\n`;
+
+/** Where the owner writes a release's notes: one file per version, beside the repository's other release files (a version's file needs no flag, so
+ *  the release step and the dry run read the same one). `releases/moss-notes/TEMPLATE.md` is what it starts from. */
+export const notesPath = (root: string, version: string): string => join(root, "releases", "moss-notes", `${version}.md`);
+
+/** The owner's notes file for `version`: its text, or undefined when the file is missing or holds nothing but blanks. */
+export function ownerNotes(root: string, version: string): string | undefined {
+  const path = notesPath(root, version);
+  if (!existsSync(path)) return undefined;
+  const text = readFileSync(path, "utf8");
+  return text.trim() === "" ? undefined : text;
+}
+
+/** Why a release can't be made without the owner's notes (the plain reason `--create-draft` stops with). */
+export const noNotesReason = (path: string): string => `no release notes file: ${path} is missing or empty (start it from releases/moss-notes/TEMPLATE.md)`;
+
 /** `gh release create` for the plan: tagged at the builds' commit, a draft, a pre-release on beta, never marked latest
  *  until the owner publishes. */
-export function draftReleaseArgs(plan: ReleasePlan, repo: string): string[] {
+export function draftReleaseArgs(plan: ReleasePlan, repo: string, owner?: string): string[] {
   if (plan.commit === undefined) throw new Error("the plan has no commit to tag");
   return ["gh", "release", "create", `v${plan.version}`, "--repo", repo, "--target", plan.commit, "--draft", ...(plan.channel === "beta" ? ["--prerelease"] : []),
-    "--title", `MOSS ${plan.version}`, "--notes", `MOSS ${plan.version}${plan.channel === "beta" ? " (beta)" : ""}.`,
+    "--title", `MOSS ${plan.version}`, "--notes", releaseNotes(plan.version, plan.channel, owner),
     ...plan.assets.map((a) => join(a.dir, a.name))];
 }
 
@@ -223,8 +263,8 @@ export const BETA_FEEDS = RELEASE_OSES.length * APP_KEYS.length + 3 * RELEASE_OS
 
 const CORE_IN_APP = ["MOSS Code.app", "Contents", "Resources", "daemon", "moss-core"] as const;
 
-/** How the shipped copies are opened: the update zip with `ditto -x -k`, the dmg read-only with `hdiutil attach
- *  -nobrowse -noautoopen` (mounted, never shown in the Finder or opened) at a temp mount point, detached after. */
+/** How the shipped copies are opened: the update zip with `ditto -x -k`, the dmg read-only, not browsable (`diskutil image attach`,
+ *  `hdiutil attach` as the fallback; scripts/release/disk-image.ts) (mounted, never shown in the Finder or opened) at a temp mount point, detached after. */
 export interface ShippedOpeners {
   extractZip(zip: string, dest: string): boolean;
   /** Mounts the dmg at `mountpoint`; answers how to detach it, or undefined when it couldn't mount. */
@@ -234,9 +274,8 @@ export interface ShippedOpeners {
 export const REAL_SHIPPED_OPENERS: ShippedOpeners = {
   extractZip: (zip, dest) => (spawnSync("ditto", ["-x", "-k", zip, dest]).status ?? 1) === 0,
   mountDmg: (dmg, mountpoint) => {
-    const r = spawnSync("hdiutil", ["attach", "-nobrowse", "-noautoopen", "-readonly", "-mountpoint", mountpoint, dmg], { encoding: "utf8" });
-    if (r.status !== 0) return undefined;
-    return () => { if ((spawnSync("hdiutil", ["detach", mountpoint]).status ?? 1) !== 0) spawnSync("hdiutil", ["detach", "-force", mountpoint]); };
+    if (!attachDmg(dmg, mountpoint, spawnRunner).ok) return undefined;
+    return () => { detachDmg(mountpoint, spawnRunner); };
   },
 };
 
@@ -327,6 +366,20 @@ export function planListing(plan: ReleasePlan): string[] {
  * WHERE each file of the release would go, and by whose hand: the dry run's second half. Only the first line is this script's own
  * (`--create-draft`); the rest are the owner's steps, each named with the command or the place, so a dry run shows the whole release.
  */
+/** The full release's notes once a beta is promoted: no "(beta)". */
+export const promotedNotes = (version: string, owner?: string): string => releaseNotes(version, "latest", owner);
+
+/** What the owner does next for the apt and dnf repositories after `--promote` (this script touches no repository): the beta tree is the
+ *  release run's own `moss-linux-repo-beta`, which the owner already has. */
+export function promoteNextSteps(version: string): string[] {
+  return [
+    `next, the apt and dnf stable suite of ${version} (a beta user on apt or dnf gets the full release only through it):`,
+    `  1. bun scripts/release/linux-repo.ts promote --from <${version}'s moss-linux-repo-beta tree> --out <new dir> --version ${version}`,
+    "  2. bun scripts/release/linux-repo.ts sign --dir <new dir>",
+    "  3. bun scripts/release/linux-repo.ts upload --dir <new dir> --yes",
+  ];
+}
+
 export function uploadListing(plan: ReleasePlan): string[] {
   const feedSigs = plan.feeds.map((f) => `${f}${SIGNATURE_SUFFIX}`);
   const debs = plan.assets.filter((x) => /\.(deb|rpm)$/.test(x.name)).map((x) => x.name);
@@ -335,6 +388,8 @@ export function uploadListing(plan: ReleasePlan): string[] {
     `Homebrew ${TAP_REPO}: ${APP_KEYS.map((k) => `Casks/${CASKS[k].token}.rb`).join(", ")}, from the release's dmgs' checksums [by hand: copy from --render-to's casks/]`,
     `winget microsoft/winget-pkgs: ${APP_KEYS.map((k) => `manifests/w/waifucave/${WINGET_PACKAGE[k].split(".")[1]}/${plan.version}/ (${WINGET_PACKAGE[k]}: version, installer and locale files)`).join("; ")} [by hand: a pull request of --render-to's winget/]`,
     `apt and dnf repositories ${REPO_BASE_URL} (R2 bucket ${REPO_BUCKET}): ${debs.length} packages (${debs.join(", ")}) [linux-repo.ts metadata, sign, upload: the owner's Mac]`,
+    // A full release also fills the beta suite (a beta user takes it); `--promote` fills stable from the beta tree.
+    `apt and dnf suites: ${plan.channel === "latest" ? "stable and beta (a full release is both)" : "beta (stable is filled by --promote, `linux-repo.ts promote`, once the owner makes it a full release)"}`,
   ];
   return lines;
 }
@@ -358,6 +413,9 @@ function dryRun(a: Extract<PublishArgs, { mode: "draft" }>, version: string, pla
   const keyring = keyringProblem(root);
   if (keyring !== undefined) console.log(`release/publish: NOTE (a real run would stop here): ${keyring}`);
   for (const s of DRY_RUN_SKIPS) console.log(`release/publish: dry run skips: ${s}`);
+  const owner = ownerNotes(root, version);
+  if (owner === undefined) console.log(`release/publish: no release notes file: ${notesPath(root, version)}`);
+  else console.log(`release/publish: the release notes it would use (${notesPath(root, version)}):\n${releaseNotes(version, a.channel, owner)}`);
   if (a.renderTo !== undefined) {
     const sums = new Map(plan.assets.map((x) => [x.name, createHash("sha256").update(readFileSync(join(x.dir, x.name))).digest("hex")] as const));
     const shaOf = (name: string): string => { const v = sums.get(name); if (v === undefined) throw new Error(`${name} is not in the release`); return v; };
@@ -382,6 +440,8 @@ export async function main(argv: readonly string[], root: string, deps: { proveS
   }
   if (a.mode === "promote") {
     const tag = `v${a.version}`;
+    // The release page's notes are replaced by the promote: without the owner's file they would lose his text, so there is no promote.
+    if (ownerNotes(root, a.version) === undefined) { console.error(`release/publish: ${noNotesReason(notesPath(root, a.version))}`); return 1; }
     const view = gh(["gh", "release", "view", tag, "--repo", REPO, "--json", "isPrerelease,isDraft,assets"]);
     if (view.status !== 0) { console.error(`release/publish: no release ${tag}: ${view.out.trim()}`); return 1; }
     const info = JSON.parse(view.out) as { isPrerelease: boolean; isDraft: boolean; assets: Array<{ name: string }> };
@@ -391,7 +451,7 @@ export async function main(argv: readonly string[], root: string, deps: { proveS
     const unsigned = betas.filter((n) => !info.assets.some((x) => x.name === `${n}${SIGNATURE_SUFFIX}`));
     if (unsigned.length > 0) { console.error(`release/publish: ${tag} has no signature for ${unsigned.join(", ")}`); return 1; }
     console.log(`release/publish: promote ${tag}: upload ${betas.map(promotedName).join(", ")} and their signatures, then make it a full release and the latest`);
-    if (!a.yes) { console.log("release/publish: nothing done (add --yes)"); return 0; }
+    if (!a.yes) { console.log("release/publish: nothing done (add --yes)"); for (const line of promoteNextSteps(a.version)) console.log(`release/publish: ${line}`); return 0; }
     const dir = mkdtempSync(join(tmpdir(), "moss-promote-"));
     try {
       const privateKey = await signingKey(keychain);
@@ -411,9 +471,11 @@ export async function main(argv: readonly string[], root: string, deps: { proveS
       });
       const up = gh(["gh", "release", "upload", tag, "--repo", REPO, "--clobber", ...files]);
       if (up.status !== 0) throw new Error(`the upload failed: ${up.out.trim()}`);
-      const edit = gh(["gh", "release", "edit", tag, "--repo", REPO, "--prerelease=false", "--latest"]);
+      // The body said "(beta)": the notes become the full release's, the owner's sections kept.
+      const edit = gh(["gh", "release", "edit", tag, "--repo", REPO, "--prerelease=false", "--latest", "--notes", promotedNotes(a.version, ownerNotes(root, a.version))]);
       if (edit.status !== 0) throw new Error(`the release edit failed: ${edit.out.trim()}`);
       console.log(`release/publish: ${tag} is the latest release`);
+      for (const line of promoteNextSteps(a.version)) console.log(`release/publish: ${line}`);
       return 0;
     } catch (err) {
       console.error(`release/publish: ${(err as Error).message}`);
@@ -424,6 +486,9 @@ export async function main(argv: readonly string[], root: string, deps: { proveS
   }
   const version = (JSON.parse(readFileSync(join(root, "apps", "desktop", "package.json"), "utf8")) as { version: string }).version;
   for (const d of a.from) if (!existsSync(d)) { console.error(`release/publish: ${d} doesn't exist`); return 2; }
+  // A real release carries the owner's own notes: without the file there is no draft (a dry run says so in a plain line and goes on).
+  const owner = ownerNotes(root, version);
+  if (a.create && owner === undefined) { console.error(`release/publish: ${noNotesReason(notesPath(root, version))}`); return 1; }
   const plan = planRelease(version, a.channel, a.from, (d) => readdirSync(d), (d, n) => new Uint8Array(readFileSync(join(d, n))));
   // A dry run (`--dry-run`) reads the folders and checks what the files alone can show: the table's files, every update file against the
   // files it names, one commit across the systems. It never calls gh, git, codesign or the Keychain; each check it skips is named.
@@ -473,7 +538,7 @@ export async function main(argv: readonly string[], root: string, deps: { proveS
       writeFileSync(join(sigDir, s.name), s.signature);
       plan.assets.push({ name: s.name, dir: sigDir });
     }
-    const created = gh(draftReleaseArgs(plan, REPO));
+    const created = gh(draftReleaseArgs(plan, REPO, owner));
     if (created.status !== 0) { console.error(`release/publish: gh release create failed: ${created.out.trim()}`); return 1; }
     console.log(`release/publish: the draft is up: ${created.out.trim()}. Publishing it on GitHub releases it.`);
     return 0;

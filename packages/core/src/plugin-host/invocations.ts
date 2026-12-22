@@ -5,6 +5,7 @@
 // its call has ended (a `ctx.api` kept past its call, #179's review S1). The plugin never names its caller.
 import type { Caller } from "@waifucave/moss-protocol";
 import { ContractError } from "../contracts/common";
+import { copyBackgroundStart } from "./background";
 
 export interface OpenInvocation {
   pluginId: string;
@@ -28,7 +29,9 @@ export class InvocationTable {
   /** The core is making call `id` into `pluginId` for `caller`; the returned function ends it. */
   open(id: string, invocation: OpenInvocation): () => void {
     if (this.#open.has(id)) throw new ContractError("conflict", `call ${id} is already open`);
-    this.#open.set(id, { ...invocation, caller: structuredClone(invocation.caller) });
+    const entry = { ...invocation, caller: structuredClone(invocation.caller) };
+    if (entry.tool !== undefined) copyBackgroundStart(invocation.caller, entry);
+    this.#open.set(id, entry);
     return () => {
       const was = this.#open.get(id);
       if (!this.#open.delete(id) || was === undefined) return;
@@ -58,7 +61,9 @@ export class InvocationTable {
     if (invocation === undefined) return undefined;
     const open = this.#open.get(invocation);
     if (open === undefined || open.pluginId !== pluginId || open.server === undefined) return undefined;
-    return { id: invocation, ...(open.server !== undefined ? { server: open.server } : {}), ...(open.tool !== undefined ? { tool: open.tool } : {}) };
+    const info = { id: invocation, server: open.server, ...(open.tool !== undefined ? { tool: open.tool } : {}) };
+    copyBackgroundStart(open, info);
+    return info;
   }
 
   /** The open call's session, if it has one. */

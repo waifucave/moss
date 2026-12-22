@@ -1,0 +1,174 @@
+diff --git a/crates/engine/src/cmd/help.rs b/crates/engine/src/cmd/help.rs
+index e88f00d..4afe4a6 100644
+--- a/crates/engine/src/cmd/help.rs
++++ b/crates/engine/src/cmd/help.rs
+@@ -7,8 +7,8 @@ use super::{CommandSpec, Result, always, cmd};
+ 
+ /// The app's id on getartcraft.com and GitHub.
+ pub const APP_ID: &str = "vectorcraft";
+-pub const DISCORD_URL: &str = "https://discord.gg/artcraft";
+-pub const WEBSITE_URL: &str = "https://getartcraft.com";
++pub const DISCORD_URL: &str = "";
++pub const WEBSITE_URL: &str = "";
+ 
+ /// This app's page on the website.
+ pub fn app_page_url() -> String {
+@@ -22,9 +22,9 @@ pub fn github_url() -> String {
+ 
+ pub fn specs() -> Vec<CommandSpec> {
+     vec![
+-        cmd!(query "help.discord", "Join Our Discord", ["Help"], None, "{} → {url} the ArtCraft community Discord", always, |_, _| url(DISCORD_URL.into())),
++        cmd!(query "help.discord", "Community", ["Help"], None, "{} → {url} the community", always, |_, _| url(DISCORD_URL.into())),
+         cmd!(query "help.website", "ArtCraft Website", ["Help"], None, "{} → {url}", always, |_, _| url(WEBSITE_URL.into())),
+-        cmd!(query "help.appPage", "VectorCraft on getartcraft.com", ["Help"], None, "{} → {url} this app's page", always, |_, _| url(app_page_url())),
++        cmd!(query "help.appPage", "Web page", ["Help"], None, "{} → {url} this app's page", always, |_, _| url(app_page_url())),
+         cmd!(query "help.github", "VectorCraft on GitHub", ["Help"], None, "{} → {url} source code, issues and releases", always, |_, _| url(github_url())),
+         cmd!(query "help.links", "Links", [], None, "{} → {discord, website, appPage, github}", always, |_, _| {
+             Ok(json!({ "discord": DISCORD_URL, "website": WEBSITE_URL, "appPage": app_page_url(), "github": github_url() }))
+diff --git a/crates/ui-egui/src/app.rs b/crates/ui-egui/src/app.rs
+index 7a516a9..9e691cc 100644
+--- a/crates/ui-egui/src/app.rs
++++ b/crates/ui-egui/src/app.rs
+@@ -746,7 +746,7 @@ impl VectorcraftApp {
+             .opening(opening)
+             .large_tabs(large_tabs)
+             .tabs(|ui, _cx| {
+-                if !presenting && let Ok(mut app) = app.try_borrow_mut() {
++                if !presenting && !crate::moss::embedded() && let Ok(mut app) = app.try_borrow_mut() {
+                     chrome::doc_tabs(&mut app, ui);
+                 }
+             })
+@@ -839,7 +839,7 @@ impl VectorcraftApp {
+         // PLAN: assumed `chrome::window_title(&VectorcraftApp) -> String` (shell-01 A1 names the call, no row gives its signature; shell-w9).
+         let window_title = chrome::window_title(self);
+         let shell = AppShell::new(WindowKey::main())
+-            .title_bar_if(true, |_| None, chrome::app_bar)
++            .title_bar_if(!crate::moss::embedded(), |_| None, chrome::app_bar)
+             .options_bar(
+                 self.ui.control_bar,
+                 |_| None,
+diff --git a/crates/ui-egui/src/canvas/home.rs b/crates/ui-egui/src/canvas/home.rs
+index b7d6620..603d09f 100644
+--- a/crates/ui-egui/src/canvas/home.rs
++++ b/crates/ui-egui/src/canvas/home.rs
+@@ -39,7 +39,7 @@ pub(super) fn home(app: &mut VectorcraftApp, ui: &mut Ui, rect: egui::Rect) {
+     let mut links = vec![];
+     let discord = crate::credits::discord_url(app);
+     if !discord.is_empty() {
+-        links.push(StartLink::url(tl!("Join our Discord"), Some(IconId::new("message-circle")), discord).primary());
++        links.push(StartLink::url(tl!("Join our community"), Some(IconId::new("message-circle")), discord).primary());
+     }
+     for ((label, url), icon) in crate::community::link_urls(app).into_iter().zip(LINK_ICONS) {
+         links.push(StartLink::url(tl!(label), Some(IconId::new(icon)), url));
+diff --git a/crates/ui-egui/src/community.rs b/crates/ui-egui/src/community.rs
+index 3672b1b..753702d 100644
+--- a/crates/ui-egui/src/community.rs
++++ b/crates/ui-egui/src/community.rs
+@@ -18,7 +18,7 @@ const DISCORD: Color32 = Color32::from_rgb(0x58, 0x65, 0xF2);
+ /// on its icon alone. It opens the community link.
+ pub fn discord_button(app: &mut VectorcraftApp, ui: &mut Ui) {
+     let icon = IconSpec::svg(IconId::new("message-circle")).data_color(DataColor::new(DISCORD));
+-    let shown = Button::new(tl!("Discord")).icon(icon).tooltip(tl!("Join the ArtCraft community on Discord (discord.gg/artcraft)")).show(ui);
++    let shown = Button::new(tl!("Community")).icon(icon).tooltip(tl!("Join our community")).show(ui);
+     if shown.clicks > 0 {
+         app.open_link("help.discord");
+     }
+@@ -30,8 +30,8 @@ pub fn link_urls(app: &mut VectorcraftApp) -> [(&'static str, String); 3] {
+     let l = app.session.execute("help.links", &serde_json::json!({})).unwrap_or_default();
+     let url = |k: &str| l[k].as_str().unwrap_or("").to_string();
+     [
+-        (tl!("ArtCraft website"), url("website")),
+-        (tl!("VectorCraft on getartcraft.com"), url("appPage")),
++        (tl!("Website"), url("website")),
++        (tl!("Web page"), url("appPage")),
+         (tl!("Source code on GitHub"), url("github")),
+     ]
+ }
+diff --git a/crates/ui-egui/src/credits.rs b/crates/ui-egui/src/credits.rs
+index 1235e2a..d385ffa 100644
+--- a/crates/ui-egui/src/credits.rs
++++ b/crates/ui-egui/src/credits.rs
+@@ -70,7 +70,7 @@ pub fn about_info(app: &mut VectorcraftApp) -> AboutInfo {
+     let discord = discord_url(app);
+     let links = crate::community::link_urls(app).map(|(label, url)| AboutLink::new(tl!(label), url));
+     let mut built_with =
+-        tl!("Part of ArtCraft. MIT OR Apache-2.0. Fonts: Source Sans 3, Inter, JetBrains Mono (OFL). Icons: Lucide (ISC) + VectorCraft.").to_string();
++        tl!("MIT OR Apache-2.0. Fonts: Source Sans 3, Inter, JetBrains Mono (OFL). Icons: Lucide (ISC).").to_string();
+     // The GPU the window renders with, for bug reports (Preferences › Performance picks it).
+     if let Some(adapter) = &app.graphics_adapter {
+         built_with.push('\n');
+@@ -81,7 +81,7 @@ pub fn about_info(app: &mut VectorcraftApp) -> AboutInfo {
+         .built_with(built_with)
+         .icon(crate::brand::image());
+     if !discord.is_empty() {
+-        info = info.community(AboutLink::new(tl!("Join our Discord"), discord));
++        info = info.community(AboutLink::new(tl!("Join our community"), discord));
+     }
+     info
+ }
+diff --git a/crates/ui-egui/src/menus/model.rs b/crates/ui-egui/src/menus/model.rs
+index 460b394..f2fd7e8 100644
+--- a/crates/ui-egui/src/menus/model.rs
++++ b/crates/ui-egui/src/menus/model.rs
+@@ -79,6 +79,9 @@ pub(crate) fn home_key(app: &VectorcraftApp) -> (Option<u64>, usize) {
+ /// and Preferences › General › Show The Home Screen When No Documents Are Open is on (#394). Off,
+ /// an app with no document shows an empty window, and the Home button still opens the screen.
+ pub(crate) fn home_showing(app: &VectorcraftApp) -> bool {
++    if crate::moss::embedded() {
++        return false;
++    }
+     app.ui.home.is_some() || (app.session.active().is_none() && app.session.prefs.show_home_screen)
+ }
+ 
+diff --git a/crates/ui-egui/src/menus/tree.rs b/crates/ui-egui/src/menus/tree.rs
+index b086d84..4b0bbd2 100644
+--- a/crates/ui-egui/src/menus/tree.rs
++++ b/crates/ui-egui/src/menus/tree.rs
+@@ -839,9 +839,9 @@ fn built_in_tree(english_names: bool, listed: &Listed) -> Vec<(&'static str, Vec
+             vec![
+                 c("Search Commands…", "help.commandPalette"),
+                 Sep,
+-                c("Join Our Discord", "help.discord"),
+-                c("ArtCraft Website", "help.website"),
+-                c("VectorCraft on getartcraft.com", "help.appPage"),
++                c("Community", "help.discord"),
++                c("Website", "help.website"),
++                c("Web page", "help.appPage"),
+                 c("VectorCraft on GitHub", "help.github"),
+                 Sep,
+                 c("VectorCraft Help…", "help.discover"),
+diff --git a/crates/ui-egui/src/prefs_dialog/model.rs b/crates/ui-egui/src/prefs_dialog/model.rs
+index a3f21c7..3bdf514 100644
+--- a/crates/ui-egui/src/prefs_dialog/model.rs
++++ b/crates/ui-egui/src/prefs_dialog/model.rs
+@@ -46,7 +46,7 @@ fn agents_page(live: &mut Live<'_>, ui: &mut egui::Ui) -> bool {
+     let Some((status, mcp_flag)) = crate::agents::page_state(live.app) else { return false };
+     if !mcp_flag {
+         Text::new(tl!(
+-            "Agents use VectorCraft without a window. The ArtCraft Launcher's Settings › AI agents switch lets them into the open window once the suite's AI-MCP flag is on."
++            "Agents use VectorCraft without a window. The launcher's Settings › AI agents switch lets them into the open window once the suite's AI-MCP flag is on."
+         ))
+         .shade(Shade::Muted)
+         .show(ui);
+@@ -392,7 +392,7 @@ impl PreferencesModel for Live<'_> {
+         #[cfg(not(target_arch = "wasm32"))]
+         if self.app.agents.is_some() {
+             use crate::agents::PAGE_TITLE;
+-            let keywords = "agents AI MCP ArtCraft Launcher control port folders";
++            let keywords = "agents AI MCP control port folders";
+             pages.push(PageSpec::custom(PAGE_TITLE, tl!(PAGE_TITLE)).keywords(keywords).resettable(false));
+         }
+         pages
+diff --git a/crates/ui-egui/src/updates_ui.rs b/crates/ui-egui/src/updates_ui.rs
+index b232aa7..c3f4114 100644
+--- a/crates/ui-egui/src/updates_ui.rs
++++ b/crates/ui-egui/src/updates_ui.rs
+@@ -124,7 +124,7 @@ pub(crate) fn check(app: &mut VectorcraftApp) -> Result<Value, String> {
+                 if !h.is_open::<HostedAlert>() {
+                     h.open(HostedAlert::new(Alert::new(
+                         tl!("VectorCraft Updates").to_string(),
+-                        tl!("VectorCraft Nightly's updates come from ArtCraft Launcher.").to_string(),
++                        tl!("Updates come from the launcher.").to_string(),
+                     )));
+                 }
+             });

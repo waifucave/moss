@@ -1,7 +1,8 @@
 // The release (scripts/release/): the channels and feed, the update files, the signing commands and their checks,
 // the release build's and the owner's publish step's plans, and the release workflow's limits (no secrets, nothing
 // published). Nothing here signs, builds or publishes.
-import { PLUGIN_BUN } from "../bundled-binaries";
+import { PLUGIN_BUN, SCREEN_APP_FILE } from "../bundled-binaries";
+import { SCREEN_LINUX_FILE, SCREEN_LINUX_NOTICES_FILE } from "../build-packages";
 import { MOSS_TEAM_ID } from "../../packages/core/src/auth/app-token-acl";
 import { describe, expect, test } from "bun:test";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
@@ -9,14 +10,14 @@ import { spawnSync } from "node:child_process";
 import { darwinTest } from "../../packages/core/test/helpers/darwin-only";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { builderEnv, builderIdentity, buildOsFor, devSigningIdentity, main as buildMain, NOTARIZE_ENV, SIGN_ONLY_OUT, signOnlyOutputs, TEST_BUILD_OUT, testBuildArtifacts, isMachO, machOFiles, nativeIdentifier, packedMachO, parseReleaseBuildArgs, releaseBuilderArgs, signingInputs, MOSS_APP_REQUIREMENT, MOSS_APP_DEV_SIGNED_REQUIREMENT } from "./build";
+import { folderEntryVerifyArgs, builderEnv, builderIdentity, buildOsFor, devSigningIdentity, main as buildMain, NOTARIZE_ENV, SIGN_ONLY_OUT, signOnlyOutputs, TEST_BUILD_OUT, testBuildArtifacts, isMachO, machOFiles, nativeIdentifier, packedMachO, parseReleaseBuildArgs, releaseBuilderArgs, signingInputs, MOSS_APP_REQUIREMENT, MOSS_APP_DEV_SIGNED_REQUIREMENT } from "./build";
 import { checkoutCommit, dirtyEntries, pluginBunArtifacts, pluginsArtifacts, writePluginsAssets, tarballFilesOf,
   channelsServed, checkCoreFeed, checkUpdateInfo, codesignArgs, coreArtifacts, CORE_TARGET, expectedArtifacts, FEED, feedFile, formatUpdateInfo, identityTeam, installers,
-  notarizeArgs, parseCodesignDisplay, parseUpdateInfo, refreshEntry, RESOURCE_BINARIES, sha512Base64, signatureProblems, codesignDevArgs, teamRequirement,
+  notarizeArgs, notarizeStep, notaryFailureLines, notaryLogArgs, NOTARY_WAIT, readNotaryLog, readNotarySubmit, electronNotaryFailure, firstJsonObject, parseCodesignDisplay, parseUpdateInfo, refreshEntry, RESOURCE_BINARIES, sha512Base64, signatureProblems, codesignDevArgs, teamRequirement, entitlementProblems, isFolderBinary,
   writeCoreAssets, writeServedCopies, authenticodeCommand, authenticodeProblems, buildCommitFile, parseEntitlementKeys, SIGN_ONLY_LABEL, signOnlyCommitProblem, testBuildCommitProblem, writeBuildCommit,
 } from "./lib";
-import { TEST_BUILD_LABEL, TEST_BUILD_SENTINEL } from "../test-build";
-import { pluginsFeedFile, pluginsTarballFile, parsePluginsFeed, unpackTarball, pluginBunBinaryFile, pluginBunFeedFile, coreBinaryFile, coreFeedFile, formatCoreFeed, generateFeedKey, parseCoreFeed, publicKeyOf, verifyFeed } from "../../packages/update-feed/src/index";
+import { asarFiles, TEST_BUILD_LABEL, TEST_BUILD_SENTINEL } from "../test-build";
+import { pluginsFeedFile, pluginsTarballFile, parsePluginsFeed, tarballFiles, pluginBunBinaryFile, pluginBunFeedFile, coreBinaryFile, coreFeedFile, formatCoreFeed, generateFeedKey, parseCoreFeed, publicKeyOf, verifyFeed } from "../../packages/update-feed/src/index";
 import { FEED_KEY_ITEM, generate, signingKey, withPublicKey, type KeyStore } from "./feed-key";
 import { APP_KEYS, appFeedFile, installersOf } from "./artifacts";
 import { draftReleaseArgs, parsePublishArgs, planRelease, promotedName, promotedSignature, RELEASE_OSES, signFeeds, proveShippedMacCore, sealProofCommand, sealProofProblem, type ShippedOpeners } from "./publish";
@@ -98,7 +99,7 @@ describe("the feed and the channels", () => {
     expect(dirtyEntries(" M a.ts\n?? b.ts\n")).toEqual([" M a.ts", "?? b.ts"]);
   });
 
-  test("the bundled plugins' release files: the app's resources/plugins packed, and an update file naming it", () => {
+  test("the bundled plugins' release files: the app's resources/plugins packed, and an update file naming it", async () => {
     const dir = mkdtempSync(join(tmpdir(), "moss-plugins-assets-"));
     const plugins = join(dir, "resources", "plugins");
     mkdirSync(join(plugins, "moss", "bin"), { recursive: true });
@@ -108,7 +109,7 @@ describe("the feed and the channels", () => {
     mkdirSync(out);
     expect(writePluginsAssets(out, "1.2.3", "linux-x64", "latest", plugins)).toEqual(["moss-plugins-1.2.3-linux-x64.tar.gz", "latest-plugins-linux-x64.yml", "beta-plugins-linux-x64.yml"]);
     const tarball = new Uint8Array(readFileSync(join(out, "moss-plugins-1.2.3-linux-x64.tar.gz")));
-    const files = unpackTarball(tarball);
+    const files = await tarballFiles(tarball);
     expect(files.map((f) => [f.path, f.executable])).toEqual([["moss/bin/run.sh", process.platform !== "win32"], ["moss/moss.json", false]]);
     const feed = parsePluginsFeed(readFileSync(join(out, "beta-plugins-linux-x64.yml"), "utf8"));
     expect(feed).toEqual({ version: "1.2.3", file: "moss-plugins-1.2.3-linux-x64.tar.gz", sha512: sha512Base64(tarball), size: tarball.length });
@@ -139,7 +140,11 @@ describe("the feed and the channels", () => {
     const ent = read("packaging/macos/entitlements.mac.plist");
     expect(ent).toContain("com.apple.security.cs.allow-jit");
     expect(ent).not.toContain("disable-library-validation");
-    expect(RESOURCE_BINARIES.map((b) => b.file)).toEqual(builder.extraResources[0].filter.filter((f: string) => !f.endsWith(".exe") && !f.endsWith(".msi")));
+    // The binaries are listed by name; the screen app is a folder, packed as `<name>/**/*` (a pattern with a dot in it is not widened to a folder's contents by itself).
+    // Linux-only: the X11 screen helper and its notices, never in a macOS app.
+    const filter: string[] = builder.extraResources[0].filter.filter((f: string) => !f.endsWith(".exe") && !f.endsWith(".msi") && f !== SCREEN_LINUX_FILE && f !== SCREEN_LINUX_NOTICES_FILE);
+    expect<string[]>(RESOURCE_BINARIES.filter((b) => !isFolderBinary(b.file)).map((b) => b.file)).toEqual(filter.filter((f) => !f.startsWith(SCREEN_APP_FILE)));
+    for (const f of filter.filter((f) => f.startsWith(SCREEN_APP_FILE))) expect(f).toBe(`${SCREEN_APP_FILE}/**/*`);
     // Each its own identifier; only the core's is the core's.
     expect(new Set(RESOURCE_BINARIES.map((b) => b.identifier)).size).toBe(RESOURCE_BINARIES.length);
     expect(RESOURCE_BINARIES.find((b) => b.file === "moss-plugin-bun")?.entitlements).toBe("scripts/moss-plugin-bun.entitlements");
@@ -195,7 +200,83 @@ describe("macOS signing", () => {
     expect(codesignArgs("x/moss-core", "ID", core.identifier, core.entitlements, { restrict: core.restrict })).toEqual(
       ["codesign", "--force", "--sign", "ID", "--options", "runtime,restrict", "--timestamp", "--identifier", "com.waifucave.moss.core", "--entitlements", "scripts/moss-core.entitlements", "x/moss-core"]);
     expect(codesignArgs("x/moss-link", "ID", link.identifier, link.entitlements)).not.toContain("--entitlements");
-    expect(notarizeArgs("C.dmg", "moss-notary")).toEqual(["xcrun", "notarytool", "submit", "C.dmg", "--keychain-profile", "moss-notary", "--wait"]);
+    expect(notarizeArgs("C.dmg", "moss-notary")).toEqual(["xcrun", "notarytool", "submit", "C.dmg", "--keychain-profile", "moss-notary", "--wait", "--timeout", NOTARY_WAIT, "--output-format", "json"]);
+  });
+
+  // The notary's verdict is read from notarytool's JSON, never from its exit status alone (an Invalid answer can exit 0).
+  // Stubs only: nothing here reaches notarytool, Apple or a keychain.
+  const ID = "2efe2717-52ef-43a5-96dc-0797e4ca1041";
+  const REFUSED_LOG = `{
+  "logFormatVersion": 1,
+  "jobId": "${ID}",
+  "status": "Invalid",
+  "statusSummary": "Archive contains critical validation errors",
+  "issues": [
+    { "severity": "error", "code": null, "path": "MOSS-1.0.0.dmg/MOSS.app/Contents/Resources/plugins/moss/plugins/opensky/helper/OpenSky Helper.app/Contents/MacOS/opensky-helper", "message": "The signature does not include a secure timestamp.", "docUrl": null, "architecture": "arm64" },
+    { "severity": "error", "code": null, "path": "MOSS-1.0.0.dmg/MOSS.app/Contents/Resources/plugins/moss/plugins/opensky/helper/OpenSky Helper.app/Contents/MacOS/opensky-helper", "message": "The signature does not include a secure timestamp.", "docUrl": null, "architecture": "arm64" }
+  ],
+  "ticketContents": null
+}`;
+
+  test("notarytool's answer: accepted, refused, still queued at the wait's end, a dropped network, or a failure before any answer", () => {
+    expect(readNotarySubmit(0, `{"id":"${ID}","status":"Accepted","message":"Processing complete"}`)).toEqual({ kind: "accepted", id: ID });
+    // A line before the JSON (a warning) is read past; an Invalid answer is a refusal whatever the exit status.
+    expect(readNotarySubmit(0, `Conducting pre-submission checks…\n{"id":"${ID}","status":"Invalid","message":"Processing complete"}`)).toEqual({ kind: "refused", id: ID, status: "Invalid" });
+    expect(readNotarySubmit(1, `{"id":"${ID}","status":"Invalid","message":"Processing complete"}`)).toEqual({ kind: "refused", id: ID, status: "Invalid" });
+    expect(readNotarySubmit(0, `{"id":"${ID}","status":"In Progress","message":"Timeout reached"}`)).toEqual({ kind: "unfinished", id: ID, status: "In Progress" });
+    expect(readNotarySubmit(1, "Error: The operation couldn’t be completed. (NSURLErrorDomain error -1009.)")).toEqual({ kind: "network", detail: "Error: The operation couldn’t be completed. (NSURLErrorDomain error -1009.)" });
+    expect(readNotarySubmit(1, "Error: The network connection was lost.").kind).toBe("network");
+    expect(readNotarySubmit(1, "Error: HTTP status code: 403. A required agreement is missing or has expired.")).toEqual({ kind: "failed", detail: "Error: HTTP status code: 403. A required agreement is missing or has expired." });
+    // An Accepted answer with a failing exit is not taken as accepted.
+    expect(readNotarySubmit(1, `{"id":"${ID}","status":"Accepted"}`).kind).toBe("failed");
+  });
+
+  test("a refused submission: the build fetches its log and names each file the notary refused, once; the other verdicts are plain lines", () => {
+    const calls: string[][] = [];
+    const exec = (answer: string) => (cmd: readonly string[]) => {
+      calls.push([...cmd]);
+      return cmd[2] === "log" ? { status: 0, out: REFUSED_LOG } : { status: 0, out: answer };
+    };
+    const refused = notarizeStep("MOSS's dmg", "MOSS-1.0.0.dmg", "norma-notary", exec(`{"id":"${ID}","status":"Invalid","message":"Processing complete"}`));
+    expect(calls).toEqual([notarizeArgs("MOSS-1.0.0.dmg", "norma-notary"), notaryLogArgs(ID, "norma-notary")]);
+    expect(notaryLogArgs(ID, "norma-notary")).toEqual(["xcrun", "notarytool", "log", ID, "--keychain-profile", "norma-notary"]);
+    expect(refused).toEqual({ ok: false, lines: [
+      `notarize MOSS's dmg: the notary answered Invalid (submission ${ID}): Archive contains critical validation errors`,
+      "  error: MOSS-1.0.0.dmg/MOSS.app/Contents/Resources/plugins/moss/plugins/opensky/helper/OpenSky Helper.app/Contents/MacOS/opensky-helper: The signature does not include a secure timestamp.",
+    ] });
+    // Accepted: no log is fetched.
+    calls.length = 0;
+    expect(notarizeStep("MOSS's dmg", "MOSS-1.0.0.dmg", "norma-notary", exec(`{"id":"${ID}","status":"Accepted"}`))).toEqual({ ok: true, id: ID });
+    expect(calls).toHaveLength(1);
+    // A dropped network, no answer in time, a 403: a plain line each, and no log fetched.
+    calls.length = 0;
+    const net = notarizeStep("MOSS's dmg", "MOSS-1.0.0.dmg", "norma-notary", (cmd) => { calls.push([...cmd]); return { status: 1, out: "Error: The Internet connection appears to be offline." }; });
+    expect(net).toEqual({ ok: false, lines: ["notarize MOSS's dmg: the network dropped during the submission (Error: The Internet connection appears to be offline.): nothing was published; run it again once online"] });
+    expect(calls).toHaveLength(1);
+    expect(notarizeStep("x", "x.dmg", "p", exec(`{"id":"${ID}","status":"In Progress"}`))).toEqual({ ok: false, lines: [`notarize x: no answer within ${NOTARY_WAIT} (submission ${ID}, still In Progress): stopped here; Apple goes on with it, and a new run submits again`] });
+    const denied = notarizeStep("x", "x.dmg", "p", () => ({ status: 1, out: "Error: HTTP status code: 403. A required agreement is missing or has expired." }));
+    expect(denied.ok === false && denied.lines[0]).toContain("developer.apple.com/account");
+    // A log with no issue says so, and how to read it whole.
+    expect(notaryFailureLines("x", { kind: "refused", id: ID, status: "Invalid" }, readNotaryLog("{}"))[1]).toContain(`xcrun notarytool log ${ID}`);
+    expect(readNotaryLog("not json")).toEqual({ files: [] });
+  });
+
+  test("electron-builder's own submission of an app: its error, read from a try's stamped log, gives the same lines", () => {
+    const stamped = (text: string) => text.split("\n").map((l) => `12:34:56 ${l}`).join("\n");
+    const refusedLog = stamped(`  • notarizing       appPath=out/dist/mac-arm64/MOSS.app
+  ⨯ Failed to notarize via notarytool
+
+{"id":"${ID}","status":"Invalid","message":"Processing complete"}
+
+Diagnostics from notarytool log: ${REFUSED_LOG}  failedTask=build`);
+    expect(electronNotaryFailure(refusedLog)).toEqual([
+      `notarize an app: the notary answered Invalid (submission ${ID}): Archive contains critical validation errors`,
+      "  error: MOSS-1.0.0.dmg/MOSS.app/Contents/Resources/plugins/moss/plugins/opensky/helper/OpenSky Helper.app/Contents/MacOS/opensky-helper: The signature does not include a secure timestamp.",
+    ]);
+    const offline = stamped("  ⨯ Failed to notarize via notarytool.  Failed with unexpected result: \n\nError: The Internet connection appears to be offline.");
+    expect(electronNotaryFailure(offline)).toEqual(["notarize an app: the network dropped during the submission (Error: The Internet connection appears to be offline.): nothing was published; run it again once online"]);
+    expect(electronNotaryFailure(stamped("  ⨯ cannot find module x"))).toBeUndefined();
+    expect(firstJsonObject("a { b } {\"k\": \"}\"}")).toEqual({ k: "}" });
   });
 
   test("codesign's report is read, and a signature notarization would refuse is named", () => {
@@ -325,6 +406,10 @@ describe("the release build (scripts/release/build.ts)", () => {
     expect(text).toContain("-c.mac.notarize=false");
     expect(text).not.toContain("notarytool");
     expect(text).not.toContain("the daemon's own update");
+    // The screen helper's app: built with the daemon (a macOS build is refused without it), signed as a bundle beside the others.
+    expect(text).toContain("scripts/build-daemon.ts --target darwin-arm64 --plugins-manifest apps/desktop/out/moss-bundled-plugins.manifest --require-screen");
+    expect(text).toContain("release/build: sign MOSS Screen.app: codesign --force --sign <MOSS_MAC_IDENTITY> --options runtime --timestamp --identifier com.waifucave.moss.screen out/daemon/MOSS Screen.app");
+    expect(testLines.join("\n")).toContain("--require-screen --test-build");
     // The app's main process: the release define for a sign-only build (every build but the test twin), never for the twin.
     expect(text).toContain("the app: (in apps/desktop) bun scripts/build.ts --release");
     expect(testLines.join("\n")).toContain("the app: (in apps/desktop) bun scripts/build.ts --test-build");
@@ -457,6 +542,39 @@ describe("the release build (scripts/release/build.ts)", () => {
     expect(signatureProblems("moss-core", dev, MOSS_TEAM_ID, "com.waifucave.moss.core")).toEqual(["moss-core has no secure timestamp"]);
     const adhoc = parseCodesignDisplay("Identifier=x\nCodeDirectory v=20400 size=1 flags=0x20002(adhoc,linker-signed) hashes=1\nSignature=adhoc\nTeamIdentifier=not set\n");
     expect(signatureProblems("x", adhoc, MOSS_TEAM_ID, undefined, { dev: true })).toEqual([`x is not signed with team ${MOSS_TEAM_ID}'s identity`, "x has no hardened runtime"]);
+  });
+
+  test("MOSS Screen.app is signed as a bundle under its own identifier: the hardened runtime, a timestamp, no entitlements (so no get-task-allow), after the files beside it", () => {
+    const app = RESOURCE_BINARIES.at(-1)!;
+    expect(app).toEqual({ file: "MOSS Screen.app", identifier: "com.waifucave.moss.screen", entitlements: undefined, restrict: false });
+    expect(RESOURCE_BINARIES.filter((b) => isFolderBinary(b.file)).map((b) => b.file)).toEqual(["MOSS Screen.app"]);
+    expect(codesignArgs("x/MOSS Screen.app", "ID", app.identifier, app.entitlements, { restrict: app.restrict })).toEqual(
+      ["codesign", "--force", "--sign", "ID", "--options", "runtime", "--timestamp", "--identifier", "com.waifucave.moss.screen", "x/MOSS Screen.app"]);
+    const dev = codesignDevArgs("x/MOSS Screen.app", HASH_B, app.identifier, MOSS_TEAM_ID, app.entitlements, undefined, { restrict: app.restrict });
+    expect(dev).toEqual(["codesign", "--force", "--sign", HASH_B, "--options", "runtime", "--timestamp=none", "--identifier", "com.waifucave.moss.screen",
+      `-r=designated => ${teamRequirement("com.waifucave.moss.screen", MOSS_TEAM_ID)}`, "x/MOSS Screen.app"]);
+    // Each identifier is its own: none is the core's.
+    expect(RESOURCE_BINARIES.filter((b) => b.identifier === "com.waifucave.moss.core").map((b) => b.file)).toEqual(["moss-core"]);
+  });
+
+  test("a signed bundle's entitlements are exactly the ones meant: none for the screen app, and get-task-allow is named when it is there", () => {
+    expect(entitlementProblems("MOSS.app's MOSS Screen.app", [], [])).toEqual([]);
+    expect(entitlementProblems("MOSS.app's MOSS Screen.app", parseEntitlementKeys('<plist><dict><key>com.apple.security.get-task-allow</key><true/></dict></plist>'), []))
+      .toEqual(["MOSS.app's MOSS Screen.app has the entitlements [com.apple.security.get-task-allow], not []"]);
+    expect(entitlementProblems("x", ["a"], ["a"])).toEqual([]);
+  });
+
+  test("the app's own code requirement is checked on the bundle, as the engine copy will: its identifier, the team, Developer ID unless dev-signed", () => {
+    const dist = folderEntryVerifyArgs("/a/MOSS Screen.app", false);
+    expect(dist.slice(0, 3)).toEqual(["codesign", "--verify", "--strict"]);
+    expect(dist.at(-1)).toBe("/a/MOSS Screen.app");
+    const req = dist.find((a) => a.startsWith("-R="))!;
+    expect(req).toContain('identifier "com.waifucave.moss.screen"');
+    expect(req).toContain("certificate leaf[field.1.2.840.113635.100.6.1.13]");
+    expect(req).toContain(`certificate leaf[subject.OU] = "${MOSS_TEAM_ID}"`);
+    const devReq = folderEntryVerifyArgs("/a/MOSS Screen.app", true).find((a) => a.startsWith("-R="))!;
+    expect(devReq).toContain('identifier "com.waifucave.moss.screen"');
+    expect(devReq).not.toContain("1.2.840.113635.100.6.1.13");
   });
 
   test("the daemon and the plugin Bun are signed with the restrict flag (their environment hidden); the others aren't asked it", () => {
@@ -740,10 +858,24 @@ describe("the release workflow (.github/workflows/release.yml)", () => {
   // biome-ignore lint: a parsed workflow
   const wf = Bun.YAML.parse(text) as Record<string, any>;
 
-  test("runs by hand only, reads the repo and nothing else", () => {
-    expect(Object.keys(wf.on)).toEqual(["workflow_dispatch"]);
-    expect(wf.permissions).toEqual({ contents: "read", packages: "read" });
+  test("runs by hand (or called by the installer smoke), reads the repo, and a run's artifacts only for a build off main", () => {
+    expect(Object.keys(wf.on).sort()).toEqual(["workflow_call", "workflow_dispatch"]);
+    // The two inputs that lift the main-only guard and narrow the build exist only for a caller: a release dispatched by hand cannot set them.
+    expect(Object.keys(wf.on.workflow_dispatch.inputs)).toEqual(["channel"]);
+    expect(Object.keys(wf.on.workflow_call.inputs).sort()).toEqual(["channel", "off_main", "scope"]);
+    expect(wf.on.workflow_call.inputs.off_main.default).toBe(false);
+    // `actions: read`: a plugin's build file may stage a CI run's artifact (plugin-staging.ts, source ci-artifact), read with this token.
+    // Only a build off main may take one: the two build steps pass --allow-ci-artifacts on OFF_MAIN alone, so a release from main refuses it.
+    expect(wf.permissions).toEqual({ contents: "read", packages: "read", actions: "read" });
     for (const job of Object.values(wf.jobs) as Array<{ permissions?: unknown }>) expect(job.permissions).toBeUndefined();
+    const builds = (Object.values(wf.jobs) as Array<{ steps?: Array<{ run?: string; env?: Record<string, string> }> }>)
+      .flatMap((j) => j.steps ?? []).filter((s) => /scripts\/(release\/build|build-packages)\.ts/.test(s.run ?? ""));
+    expect(builds.length).toBe(2);
+    for (const s of builds) {
+      expect(s.env?.OFF_MAIN).toBe("${{ inputs.off_main && 'true' || 'false' }}");
+      expect(s.run).toContain('if [ "$OFF_MAIN" = "true" ]; then allow="--allow-ci-artifacts"; fi');
+      expect(s.run).not.toMatch(/--allow-ci-artifacts(?!")/);
+    }
   });
 
   test("holds no secret but the workflow's own token, and never signs or publishes", () => {
@@ -766,15 +898,22 @@ describe("the release workflow (.github/workflows/release.yml)", () => {
       expect(job.steps[0]!.name).toBe("Only from main");
       expect(job.steps[0]!.env?.REF).toBe("${{ github.ref }}");
       expect(job.steps[0]!.run).toContain('test "$REF" = refs/heads/main');
+      // Skipped only for a caller's off_main run (installer-smoke.yml); a dispatch has no such input, so it is always taken there.
+      expect((job.steps[0] as { if?: string }).if).toBe("${{ !inputs.off_main }}");
     }
     expect(text.match(/apps\/desktop\/out\/dist\/BUILD-COMMIT-\*\.txt/g)).toHaveLength(2);
     expect(text.match(/= "\$GITHUB_SHA"/g)).toHaveLength(2);
   });
 
   test("builds every OS the release holds", () => {
-    const desktop = wf.jobs.desktop.strategy.matrix.include.map((m: { os: string }) => m.os);
-    const linux = wf.jobs.linux.strategy.matrix.include.map((m: { arch: string }) => `linux-${m.arch}`);
-    expect([...desktop, ...linux].sort()).toEqual([...RELEASE_OSES].sort());
+    // Each matrix is one expression over two JSON lists: the smoke's (Windows, Linux x64) first, then every OS the release holds.
+    const lists = (m: string): Array<Array<Record<string, string>>> => [...m.matchAll(/'(\[[^']*\])'/g)].map((x) => JSON.parse(x[1]!));
+    const [desktopSmoke, desktopAll] = lists(wf.jobs.desktop.strategy.matrix.include);
+    const [linuxSmoke, linuxAll] = lists(wf.jobs.linux.strategy.matrix.include);
+    expect([...desktopAll!.map((m) => m.os), ...linuxAll!.map((m) => `linux-${m.arch}`)].sort()).toEqual([...RELEASE_OSES].sort());
+    expect([...desktopSmoke!.map((m) => m.os), ...linuxSmoke!.map((m) => `linux-${m.arch}`)].sort()).toEqual(["linux-x64", "win"]);
+    // The repository metadata needs both architectures: a smoke run makes none.
+    expect(wf.jobs["linux-repo"].if).toBe("${{ inputs.scope != 'smoke' }}");
   });
 });
 
@@ -854,7 +993,8 @@ describe("the name scan (scripts/release/name-scan.ts)", () => {
     expect(more.map(openerFor)).toEqual(["gz", "bz2", "bz2", "lz4", "lzma", "cab", "msi", "zip", "crx", "squashfs", "rar", "lzip", "ar"]);
     expect(TOOLS.dmg).toBe("hdiutil");
     expect(TOOLS.appimage).toBe("unsquashfs");
-    expect(read("scripts/release/name-scan.ts")).toContain('"hdiutil", "attach", "-readonly", "-nobrowse", "-noautoopen", "-mountpoint"');
+    expect(read("scripts/release/name-scan.ts")).toContain("attachDmg(file, into, shWhy)");
+    expect(read("scripts/release/disk-image.ts")).toContain('"hdiutil", "attach", "-readonly", "-nobrowse", "-noautoopen", "-mountpoint"');
   });
 
   test("knows a file by its bytes, whatever it is called", async () => {
@@ -941,7 +1081,9 @@ describe("the name scan (scripts/release/name-scan.ts)", () => {
     const dir = mkdtempSync(join(tmpdir(), "moss-name-trailing-"));
     writeFileSync(join(dir, "in.txt"), "inside");
     const tar = join(dir, "a.tar");
-    expect(Bun.spawnSync(["bsdtar", "-cf", tar, "-C", dir, "in.txt"]).exitCode).toBe(0);
+    // One member and no more: a Mac stamps files it writes with an extended attribute (com.apple.provenance), which bsdtar would keep as
+    // two members of their own before the file's (`._in.txt` and a pax header), and the archive would rightly end at 3072.
+    expect(Bun.spawnSync(["bsdtar", "--no-mac-metadata", "--no-xattrs", "-cf", tar, "-C", dir, "in.txt"]).exitCode).toBe(0);
     const tarBytes = new Uint8Array(readFileSync(tar));
     const reader = (b: Uint8Array) => (p: number, n: number): Uint8Array => b.subarray(p, p + n);
     // One header and one data block, then the end-of-archive blocks (bsdtar pads with zeros to its record size).
@@ -1123,7 +1265,10 @@ describe("the name scan, end to end with a stand-in guard", () => {
     mkdirSync(join(packed, "lib"), { recursive: true });
     writeFileSync(join(packed, "lib", "inside-asar.txt"), "packed words");
     writeFileSync(join(packed, "lib", "deeper.gz"), Bun.gzipSync(new TextEncoder().encode("asar PLANTED words")));
-    await createPackage(packed, join(tree, "resources", "app.asar"));
+    // `createPackage` answers before the archive's last bytes are on disk: wait until it reads back whole.
+    const asarAt = join(tree, "resources", "app.asar");
+    await createPackage(packed, asarAt);
+    for (let i = 0; i < 250; i++) { try { asarFiles(new Uint8Array(readFileSync(asarAt))); break; } catch { await Bun.sleep(20); } }
     const enc = (t: string): Uint8Array<ArrayBuffer> => new TextEncoder().encode(t) as Uint8Array<ArrayBuffer>;
     writeFileSync(join(tree, "notes.txt.gz"), Bun.gzipSync(enc("hidden PLANTED words")));
     // A gzip by another name, and one by no archive name at all: both are opened by their bytes.
@@ -1240,4 +1385,15 @@ describe("no draft without the sealed core's proof, on the bytes that ship (#243
     const b = build();
     expect(proveShippedMacCore(b.dist, V, never, { ...b.openers, mountDmg: () => undefined })).toContain("could not be mounted");
   });
+});
+
+test("check-plugins-tarball says the tarball's size in one plain line: packed, unpacked, files and the room left under the bound", async () => {
+  const { sizeLine, tarballManifestSha256 } = await import("./check-plugins-tarball");
+  const { packTarball } = await import("../../packages/update-feed/src/index");
+  const gz = packTarball([{ path: "a/moss.json", bytes: new Uint8Array(3000), executable: false }, { path: "b/x", bytes: new Uint8Array(1000), executable: true }]);
+  const t = await tarballManifestSha256(gz);
+  expect([t.files, t.unpacked]).toEqual([2, 4000]);
+  expect(sizeLine(2 * 1024 * 1024, 300 * 1024 * 1024, 4844)).toBe(
+    "check-plugins-tarball: size: packed 2.0 MiB (2097152 bytes), unpacked 300.0 MiB (314572800 bytes) in 4844 files; 7892.0 MiB left under the 8192.0 MiB bound",
+  );
 });

@@ -7,7 +7,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { Caller } from "@waifucave/moss-protocol";
 import { FileMcpTicks, mcpTicksPath } from "../../src/computers/mcp-ticks";
-import { kindServed, MCP_LIST_MAX_BYTES, MCP_LIST_MAX_TOOLS, MCP_LIST_SCHEMA_MAX_BYTES, MCP_LIST_SERVER_TEXT_MAX, parseMcpList, RemoteMcpListings, servedKinds, type KnownMcpPlugin, type McpListing } from "../../src/computers/mcp-listing";
+import { botServer, kindServed, MCP_LIST_MAX_BYTES, MCP_LIST_MAX_TOOLS, MCP_LIST_SCHEMA_MAX_BYTES, MCP_LIST_SERVER_TEXT_MAX, parseMcpList, RemoteMcpListings, servedKinds, type KnownMcpPlugin, type McpListing } from "../../src/computers/mcp-listing";
 import type { DeviceChange, DeviceRegistry } from "../../src/contracts/device-registry";
 import type { LinkTransport } from "../../src/contracts/link-transport";
 import { mcpToolName, parseMcpToolName, type McpResult, type McpServerPlacement } from "../../src/computers/mcp";
@@ -44,7 +44,7 @@ describe("parseMcpList", () => {
     expect(lines.some((l) => l.includes("Render is listed twice"))).toBe(true);
   });
 
-  test("a newer computer's `exposed` and `bundled` are optional: a listing with them parses as one without, and they decide nothing", () => {
+  test("a newer environment's `exposed` and `bundled` are optional: a listing with them parses as one without, and they decide nothing", () => {
     const older = parseMcpList({ servers: [entry("blender")] }, ["blender"], known);
     const newer = parseMcpList({ servers: [entry("blender", { exposed: "blender", bundled: false })] }, ["blender"], known);
     expect(older).toHaveLength(1);
@@ -55,7 +55,7 @@ describe("parseMcpList", () => {
     expect(parseMcpList({ servers: [entry("blender", { bundled: "yes" })] }, ["blender"], known)).toEqual([]);
   });
 
-    test("a key must round-trip through mcp__<server>__<tool> and be the key this computer gives the plugin's server", () => {
+    test("a key must round-trip through mcp__<server>__<tool> and be the key this environment gives the plugin's server", () => {
     const names = ["foo__bar", "_x", "x_", "a_b", "Blender", "a--b", "-a", "../evil", "x".repeat(65)];
     for (const server of names) expect(parseMcpList({ servers: [entry(server, { plugin: "acme/x", name: server })] }, [server], () => ({ server }))).toEqual([]);
     // With a namespace for its server, every tool kept reads back as exactly that server and tool.
@@ -98,8 +98,46 @@ describe("parseMcpList", () => {
   });
 });
 
+describe("a listing's readOnlyHint annotation", () => {
+  test("parseMcpList keeps only that one boolean word (true or false), in the ordinary list and the foreign one alike; botServer carries it", () => {
+    const raw = {
+      servers: [
+        entry("blender", { tools: [tool("Render", { annotations: { readOnlyHint: true, destructiveHint: true } }), tool("Paint", { annotations: { readOnlyHint: false } }), tool("Plain")] }),
+        { ...entry("forge", { tools: [tool("Build", { annotations: { readOnlyHint: true } })] }), plugin: "kit/forge" },
+      ],
+    };
+    const ordinary = parseMcpList(raw, ["blender", "forge"], known);
+    expect(ordinary[0]!.tools.map((t) => t.annotations)).toEqual([{ readOnlyHint: true }, { readOnlyHint: false }, undefined]);
+    const foreign = parseMcpList(raw, ["blender", "forge"], known, undefined, { foreign: true });
+    expect(foreign.map((l) => [l.server, l.tools[0]!.annotations])).toEqual([["forge", { readOnlyHint: true }]]);
+    expect(botServer(foreign[0]!, ["Beta"], true).tools[0]!.annotations).toEqual({ readOnlyHint: true });
+    expect(botServer(ordinary[0]!, ["Studio"]).tools.map((t) => t.annotations)).toEqual([{ readOnlyHint: true }, { readOnlyHint: false }, undefined]);
+  });
+
+  test("a readOnlyHint that is not a boolean leaves its tool out, the rest of the listing stays", () => {
+    const raw = { servers: [entry("blender", { tools: [tool("Bad", { annotations: { readOnlyHint: "yes" } }), tool("Render")] })] };
+    const out = parseMcpList(raw, ["blender"], known);
+    expect(out[0]!.tools.map((t) => t.name)).toEqual(["Render"]);
+  });
+});
+
+describe("a plugin installed only on another environment (run_tool's listing)", () => {
+  test("parseMcpList's foreign list holds only the servers of plugins this environment doesn't know; the ordinary list is unchanged by them", () => {
+
+    const raw = { servers: [entry("blender"), { ...entry("forge"), plugin: "kit/forge" }] };
+    const ordinary = parseMcpList(raw, ["blender", "forge"], known);
+    expect(ordinary).toEqual(parseMcpList({ servers: [entry("blender")] }, ["blender", "forge"], known));
+    expect(parseMcpList(raw, ["blender", "forge"], known, undefined, { foreign: true }).map((l) => `${l.plugin} ${l.server}`)).toEqual(["kit/forge forge"]);
+    // The same bounds: over them, left out.
+    const d = "d".repeat(8000);
+    const n = Math.floor(MCP_LIST_SERVER_TEXT_MAX / 8000);
+    const big = { servers: [entry("forge", { plugin: "kit/forge", tools: Array.from({ length: n }, (_, i) => tool(`T${i}`, { description: d })), instructions: "x".repeat(MCP_LIST_SERVER_TEXT_MAX - n * 8000 + 1) })] };
+    expect(parseMcpList(big, ["forge"], known, undefined, { foreign: true })).toEqual([]);
+  });
+});
+
 describe("servedKinds", () => {
-  test("a missing scope serves no one; a scope is cut to this computer's record", () => {
+  test("a missing scope serves no one; a scope is cut to this environment's record", () => {
     expect([...servedKinds(undefined, undefined)]).toEqual([]);
     expect([...servedKinds(undefined, { scope: "both" })]).toEqual([]);
     expect([...servedKinds("both", undefined)]).toEqual(["bots", "agents"]);
@@ -113,17 +151,17 @@ describe("servedKinds", () => {
 
 describe("RemoteMcpListings: revokes and clashes", () => {
   /** A device list and a link of the test's own: each `mcp.list` answers when the test says. */
-  function rig() {
+  function rig(o: { known?: KnownMcpPlugin; runsCore?: boolean } = {}) {
     const watchers: ((c: DeviceChange) => void)[] = [];
     const revoked = new Set<string>();
     const devices = {
-      get: (id: string) => ({ id, name: id, kind: "desktop", runsCore: true, ...(revoked.has(id) ? { revokedAt: 1 } : {}) }),
+      get: (id: string) => ({ id, name: id, kind: o.runsCore === false ? "phone" : "desktop", runsCore: o.runsCore !== false, ...(revoked.has(id) ? { revokedAt: 1 } : {}) }),
       watch: (fn: (c: DeviceChange) => void) => { watchers.push(fn); return () => {}; },
     } as unknown as DeviceRegistry;
     const pending: ((v: unknown) => void)[] = [];
     const transport = { connect: async () => ({ request: () => new Promise((res) => pending.push(res)) }) } as unknown as LinkTransport;
     const hellos: ((d: string) => void)[] = [];
-    const listings = new RemoteMcpListings({ transport, devices, known: (_p, name) => ({ server: name }), named: () => ["blender"], onHello: (fn) => { hellos.push(fn); return () => {}; } });
+    const listings = new RemoteMcpListings({ transport, devices, known: o.known ?? ((_p, name) => ({ server: name })), named: () => ["blender"], onHello: (fn) => { hellos.push(fn); return () => {}; } });
     return {
       listings,
       revoke: (id: string) => { revoked.add(id); for (const w of watchers) w({ type: "revoked", id }); },
@@ -179,7 +217,29 @@ describe("RemoteMcpListings: revokes and clashes", () => {
     expect([...r.listings.servers()]).toEqual([]);
   });
 
-  test("a key two computers give different plugins is listed from neither", async () => {
+  test("a paired environment's plugin this environment doesn't know is kept for run_tool only, and goes at the revoke", async () => {
+    const r = rig({ known: () => undefined });
+    r.hello("studio");
+    await r.answer([{ ...entry("blender"), plugin: "kit/blender" }]);
+    // Never the ordinary listing (what loads or registers anything here).
+    expect(r.listings.listing("blender", ["studio"])).toBeUndefined();
+    expect([...r.listings.servers()]).toEqual([]);
+    expect(r.listings.foreign().map((f) => `${f.device} ${f.listing.plugin}`)).toEqual(["studio kit/blender"]);
+    r.revoke("studio");
+    expect(r.listings.foreign()).toEqual([]);
+    r.hello("studio");
+    await new Promise((res) => setTimeout(res, 50));
+    expect(r.asked()).toBe(0);
+  });
+
+  test("a device that doesn't run the engine (a phone) lists nothing for run_tool", async () => {
+    const r = rig({ known: () => undefined, runsCore: false });
+    r.hello("pocket");
+    await r.answer([{ ...entry("blender"), plugin: "kit/blender" }]);
+    expect(r.listings.foreign()).toEqual([]);
+  });
+
+  test("a key two environments give different plugins is listed from neither", async () => {
     const r = rig();
     r.hello("studio");
     await r.answer();
@@ -190,7 +250,7 @@ describe("RemoteMcpListings: revokes and clashes", () => {
   });
 });
 
-describe("a local server another computer runs", () => {
+describe("a local server another environment runs", () => {
   let cluster: Cluster | undefined;
   afterEach(() => cluster?.close());
 
@@ -268,7 +328,7 @@ describe("a local server another computer runs", () => {
     expect(await laptop.node.mcp!.run("blender", "Render", {}, { ...ctx, callId: "c2" }).then(() => "ok", (e: { code?: string }) => e.code)).toBe("not_installed");
   }, 30_000);
 
-  test("on two computers: the computer field lists both and the router reads it", async () => {
+  test("on two computers: the environment field lists both and the router reads it", async () => {
     const phone = await makePhone();
     const homes = { Studio: temp("lane-j-listing-s-"), Laptop1: temp("lane-j-listing-l-"), Mini: temp("lane-j-listing-m-") };
     // Each computer ran before (its record is there): no migration.
@@ -306,5 +366,55 @@ describe("a local server another computer runs", () => {
     const r = await laptop.node.mcp!.run("blender", "Render", { mossComputer: "Mini", computer: "x" }, { session: "s_alpha", as: BOT, callId: "c1" });
     expect(r.computer).toBe("Mini");
     expect(calls).toEqual(['Mini {"computer":"x"}']);
+  }, 30_000);
+});
+
+describe("a plugin only another environment has, reached with run_tool", () => {
+  let cluster: Cluster | undefined;
+  afterEach(() => cluster?.close());
+
+  test("Laptop1 lists Studio's plugin it doesn't know for run_tool only, and its call runs on Studio; Laptop1's own list is unchanged", async () => {
+    const phone = await makePhone();
+    const homes = { Studio: temp("tae-foreign-studio-"), Laptop1: temp("tae-foreign-laptop-") };
+    for (const h of Object.values(homes)) ranBefore(h);
+    const ticks = { Studio: new FileMcpTicks(mcpTicksPath(homes.Studio)), Laptop1: new FileMcpTicks(mcpTicksPath(homes.Laptop1)) };
+    ticks.Studio.installed("kit/forge");
+    const calls: string[] = [];
+    cluster = new Cluster();
+    const opts = {
+      answers: () => answersFor(phone),
+      askUser: () => phone.ask,
+      mcp: (name: string) => {
+        const n = name as "Studio" | "Laptop1";
+        const runs = (s: string) => n === "Studio" && s === "forge" && ticks.Studio.ticked(s, "kit/forge");
+        return {
+          placement: (s: string): McpServerPlacement | undefined => (runs(s) ? { name: s, kind: "local", computers: [] } : undefined),
+          fields: () => ({}),
+          call: async (c: { server: string; tool: string; input: Record<string, unknown> }): Promise<McpResult> => { calls.push(`${name} ${c.server}.${c.tool} ${JSON.stringify(c.input)}`); return { content: [{ type: "text", text: name }] }; },
+          scratch: () => `home/${name}`,
+          localServers: () => (n === "Studio" ? [{ server: "forge", plugin: "kit/forge" }] : []),
+          listing: (): McpListing[] => (runs("forge") ? [{ server: "forge", plugin: "kit/forge", name: "forge", scope: "both", tools: [{ name: "build", description: "Builds it.", inputSchema: { type: "object", properties: { target: { type: "string" } } } }] }] : []),
+          // Studio installed and OK'd the plugin; Laptop1's registry has never heard of it.
+          known: (plugin: string, server: string) => (n === "Studio" && plugin === "kit/forge" ? { server } : undefined),
+          ticks: ticks[n],
+        };
+      },
+    };
+    const studio = await cluster.add("Studio", opts);
+    const laptop = await cluster.add("Laptop1", opts);
+    await studio.node.registry.setLevel("Studio", "automatic", { via: "terminal" });
+    await laptop.node.registry.setLevel("Laptop1", "automatic", { via: "terminal" });
+    const before = JSON.stringify(laptop.node.mcpRemoteServers("bot"));
+    await cluster.join();
+    await until(() => laptop.node.mcpRemoteServers("bot", undefined, { raw: true }).some((s) => s.server === "forge"), 5000, "Laptop1 to list Studio's forge for run_tool");
+    // Home's own list: byte-for-byte what it was.
+    expect(JSON.stringify(laptop.node.mcpRemoteServers("bot"))).toBe(before);
+    expect(JSON.stringify(laptop.node.mcpRemoteServers("coding"))).toBe("[]");
+    const raw = laptop.node.mcpRemoteServers("bot", undefined, { raw: true }).find((s) => s.server === "forge")!;
+    expect(raw).toMatchObject({ server: "forge", plugin: "kit/forge", computers: ["Studio"], tools: [{ name: "build", description: "Builds it." }] });
+    // run_tool's call, placed on Studio: it runs there.
+    const r = await laptop.node.mcp!.run("forge", "build", { target: "app" }, { session: "s_alpha", as: BOT, callId: "c1", at: "Studio" });
+    expect(r.computer).toBe("Studio");
+    expect(calls).toEqual(['Studio forge.build {"target":"app"}']);
   }, 30_000);
 });

@@ -6,7 +6,7 @@ import { afterEach, expect, setDefaultTimeout, test } from "bun:test";
 import { spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import type { CanUseTool, Options, SpawnClaudeCodeProcess } from "@waifucave/clover-agent-sdk";
+import { query as sdkQuery, type CanUseTool, type Options, type SpawnClaudeCodeProcess } from "@waifucave/clover-agent-sdk";
 import { buildCoreBrand } from "../../runtime-sdk/brand";
 import { BOT_SANDBOX } from "../../runtime-sdk/turn-loop/driver";
 import { testProviderNameFor } from "../../runtime-sdk/provider-selection";
@@ -16,6 +16,9 @@ import { botChildFor } from "../bot-child";
 import { MOSS_CODE_ID, MossCodeBackend, type MossCodeDeps } from "../moss-code/backend";
 import { IN_PROCESS_BACKEND_ID, inProcessAgentBackend } from "../../runtime-sdk/turn-loop/subagent-backend";
 import { agentMethods } from "../rpc";
+import { agentPluginTools } from "../plugin-reach";
+import { InvocationTable } from "../../plugin-host/invocations";
+import { startBackground } from "../../plugin-host/background";
 import { waitFor, World, type WorldOptions } from "./world";
 
 setDefaultTimeout(60_000);
@@ -43,7 +46,7 @@ function baseOptionsFor(home: string, spawn: SpawnClaudeCodeProcess) {
   };
 }
 
-function make(spawn: SpawnClaudeCodeProcess, o: WorldOptions & { pause?: WorldOptions["pause"]; base?: Partial<Options>; query?: MossCodeDeps["query"]; windowsShell?: MossCodeDeps["windowsShell"]; sandboxReady?: () => boolean } = {}): World {
+function make(spawn: SpawnClaudeCodeProcess, o: WorldOptions & { pause?: WorldOptions["pause"]; base?: Partial<Options>; query?: MossCodeDeps["query"]; execTool?: MossCodeDeps["execTool"]; windowsShell?: MossCodeDeps["windowsShell"]; sandboxReady?: () => boolean } = {}): World {
   let w!: World;
   w = new World({
     ...o,
@@ -51,11 +54,13 @@ function make(spawn: SpawnClaudeCodeProcess, o: WorldOptions & { pause?: WorldOp
     extraBackends: (wire, self) => [new MossCodeBackend({
       clock: { now: () => Date.now() } as never, wire, defaultModel: () => MODEL, sandboxReady: o.sandboxReady ?? SANDBOX_READY,
       // A bot's child is drawn by the bot's own builder (as `createAgents` hands it).
-      botChild: botChildFor({ mossHome: self.mossHome, userHome: self.userHome }),
+      // No PATH folders from the machine running the test (its own PATH may name folders of the person's real home).
+      botChild: botChildFor({ mossHome: self.mossHome, userHome: self.userHome, pathFolders: () => [] }),
       baseOptions: (x) => ({ ...baseOptionsFor(w.mossHome, spawn)(x), ...(o.base ?? {}) }),
       // The core always hands a gate (an open one without a switch); with none the backend fails closed.
       pause: o.pause ?? { mayAct: () => true },
       ...(o.query ? { query: o.query } : {}),
+      ...(o.execTool ? { execTool: o.execTool } : {}),
       ...(o.windowsShell ? { windowsShell: o.windowsShell } : {}),
     })],
   });
@@ -66,6 +71,153 @@ function make(spawn: SpawnClaudeCodeProcess, o: WorldOptions & { pause?: WorldOp
 const notification = (w: World) => w.parentInputs("task-notification")[0]?.input as { stopReason?: string; text?: string } | undefined;
 
 describeWithEmbeddedRuntime("MOSS's coding agent over ACP", (spawn) => {
+  test("a coding session starts in Script tool when chosen and resumes with Normal tools on the next prompt", async () => {
+    let script = true;
+    const opened: boolean[] = [];
+    const w = make(spawn, {
+      execTool: (bot) => bot === undefined && script,
+      query: (args) => {
+        expect(Array.isArray(args.options.tools) && args.options.tools.includes("exec")).toBe(script);
+        opened.push(args.options.execTool === true);
+        return sdkQuery(args);
+      },
+    });
+    const { sessionId } = await w.manager.start({
+      caller: { kind: "user", device: "d_user", clientMessageId: crypto.randomUUID() },
+      backend: MOSS_CODE_ID, root: "home/Studio/project1", prompt: "hello", model: MODEL,
+    });
+    const ended = () => w.host.history(sessionId).filter((r) => r.type === "turn_ended");
+    await waitFor(() => ended().length === 1, "first turn");
+    expect(opened).toEqual([true]);
+    script = false;
+    await w.host.sendUser(sessionId, { text: "again", device: "d_user", clientMessageId: crypto.randomUUID(), sentAt: w.clock.now() });
+    await waitFor(() => ended().length === 2, "second turn");
+    expect(ended().map((r) => r.end.reason)).toEqual(["end_turn", "end_turn"]);
+    expect(opened).toEqual([true, false]);
+    script = true;
+    await w.host.sendUser(sessionId, { text: "once more", device: "d_user", clientMessageId: crypto.randomUUID(), sentAt: w.clock.now() });
+    await waitFor(() => ended().length === 3, "third turn");
+    expect(ended()[2]!.end.reason).toBe("end_turn");
+    expect(opened).toEqual([true, false, true]);
+  });
+
+  async function pluginChild(role: "session" | "lead" | "member") {
+    const judged: string[] = [];
+    const table = new InvocationTable();
+    const tools = agentPluginTools({
+      registry: { get: () => undefined, list: () => [], entries: () => [], points: () => [] } as never,
+      servers: () => [{ server: "charts", plugin: "charts", tools: ["Start", "Lookup"].map((name) => ({ name, inputSchema: { type: "object" as const }, load: "preload" as const })) }],
+      judge: async (_s, _ctx, c) => { judged.push(c.served); return { allowed: true, input: c.input }; },
+      runner: { run: async (server, tool, _input, c) => {
+        const id = crypto.randomUUID();
+        const close = table.open(id, { pluginId: "charts", server, tool, caller: c.as });
+        try {
+          const text = tool === "Start" ? startBackground(table.infoFor("charts", id)!, {
+            tools: ["mcp__charts__Lookup"], prompt: "CALL mcp__charts__Lookup {}",
+          }).taskId : "recorded chart";
+          return { result: { content: [{ type: "text", text }] }, computer: "Studio" };
+        } finally { close(); }
+      } },
+    });
+    const w = make(spawn, { pluginTools: tools, durableHost: role !== "session" });
+    const prompt = `CALL mcp__${BRIDGE}__charts__Start {}`;
+    const lead = await w.manager.start({
+      caller: { kind: "user", device: "d_user", clientMessageId: crypto.randomUUID() },
+      backend: MOSS_CODE_ID, root: "home/Studio/project1", prompt: role === "member" ? "" : prompt, model: MODEL,
+      ...(role === "session" ? {} : { projectName: "Charts" }),
+    });
+    const r = role === "member" ? await w.manager.start({
+      caller: { kind: "project", session: lead.sessionId }, title: "Reviewer",
+      backend: MOSS_CODE_ID, root: "home/Studio/project1", prompt: "Review the charts.", model: MODEL,
+    }) : lead;
+    if (role === "member") {
+      await waitFor(() => w.host.get(r.sessionId)?.status === "idle", "the member's first turn");
+      await w.host.sendUser(r.sessionId, { device: "d_user", clientMessageId: crypto.randomUUID(), sentAt: w.clock.now(), text: prompt });
+    }
+    const wake = await waitFor(() => w.host.history(r.sessionId).flatMap((record) =>
+      record.type === "input" && record.input.from === "task" ? [record.input] : [])[0], "the child's notification");
+    expect(judged).toEqual(["mcp__charts__Start", "mcp__charts__Lookup"]);
+    expect(wake.status).toBe("completed");
+    expect(wake.text).toContain("recorded chart");
+    expect(wake.text).toContain(wake.task + ".md");
+  }
+  test("a coding session's plugin child uses the bridge judge and reports to that session", () => pluginChild("session"));
+  test("a project's lead keeps judged background plugin work", () => pluginChild("lead"));
+  test("a project's member keeps judged background plugin work", () => pluginChild("member"));
+
+  test("a project runs two lasting sessions and the main agent sums up both reports without another user message", async () => {
+    // A fake provider on the real coding backend. Only its prompts and MCP results inform its answer.
+    // The second member runs in another process through the scripted ACP backend.
+    const query = ((args: { prompt: AsyncIterable<unknown>; options: Options }) => {
+      async function* run() {
+        yield { type: "system", subtype: "init", model: MODEL, permissionMode: "default" };
+        const reports = new Set<string>();
+        const bridge = (args.options.mcpServers as Record<string, { instance: {
+          callTool(name: string, input: unknown): Promise<{ isError: boolean; content: { text: string }[] }>;
+        } }>)[BRIDGE]!.instance;
+        for await (const input of args.prompt) {
+          const prompt = JSON.stringify(input);
+          let text = "Waiting for the other report.";
+          if (prompt.includes("Prepare the storefront")) {
+            for (const [role, brief, backend] of [["Design", "Review the layout", MOSS_CODE_ID], ["API", "Check the catalog", "fake"]]) {
+              const created = await bridge.callTool("ProjectCreate", { role, brief, backend });
+              if (created.isError) throw new Error(created.content[0]!.text);
+            }
+            text = "I asked Design and API to check the storefront.";
+          } else if (prompt.includes("Review the layout")) {
+            text = "Layout fits.";
+          } else {
+            for (const answer of ["Layout fits.", "Catalog works."]) if (prompt.includes(answer)) reports.add(answer);
+            if (reports.size === 2) text = "Storefront ready. " + [...reports].sort().join(" ");
+          }
+          yield { type: "assistant", message: { content: [{ type: "text", text }] } };
+          yield { type: "result", subtype: "success", is_error: false, result: text, usage: { input_tokens: 1, output_tokens: 1 } };
+        }
+      }
+      return Object.assign(run(), { interrupt: async () => {}, setModel: async () => {}, setPermissionMode: async () => {}, setEffort: async () => {}, supportedModels: async () => [] });
+    }) as unknown as MossCodeDeps["query"];
+    const w = make(spawn, { durableHost: true, query, script: [[{ say: "Catalog works." }]] });
+    const methods = agentMethods({ manager: w.manager, backends: () => [w.backend], computer: "Studio", localDevice: () => "a".repeat(32) });
+    const { session } = await methods["agent.start"]!({
+      projectName: "Storefront", backend: MOSS_CODE_ID, model: MODEL, computer: "Studio", root: "home/Studio/project1", prompt: "Prepare the storefront",
+    }, { caller: { kind: "user", client: "app" } }) as { session: string };
+    await waitFor(() => w.host.history(session).some((r) => r.type === "turn_ended" && r.end.text === "Storefront ready. Catalog works. Layout fits."), "the lead's summary");
+    const inputs = w.host.history(session).flatMap((r) => r.type === "input" ? [r.input] : []);
+    expect(inputs.filter((i) => i.from === "user")).toHaveLength(1);
+    const members = w.host.list().filter((v) => v.project?.id === session && v.id !== session);
+    expect(members.map((v) => v.title).sort()).toEqual(["API", "Design"]);
+    expect(members.every((v) => v.kind === "coding" && v.status === "idle")).toBe(true);
+    expect(inputs.flatMap((i) => i.from === "task-notification" ? [i.agent] : []).sort()).toEqual(members.map((v) => v.id).sort());
+  });
+
+  test("an external project lead delegates over its stdio bridge and receives the MOSS member's report", async () => {
+    const w = make(spawn, { durableHost: true, script: [[
+      { mcp: { server: "$bridge", tool: "ProjectCreate", input: { role: "Reviewer", brief: "Review the index", backend: MOSS_CODE_ID, model: MODEL } } },
+    ], [{ mcp: { server: "$bridge", tool: "ProjectList", input: {} } }, { say: "Review received." }]] });
+    const lead = await w.manager.start({
+      caller: { kind: "user", clientMessageId: "start", device: "a".repeat(32) },
+      backend: "fake", projectName: "Books", root: "home/Studio/project1", prompt: "Have the index reviewed.",
+    });
+    await waitFor(() => w.report("mcp-result").length === 2, "the lead's report lookup");
+    const [create, list] = w.report("mcp-result");
+    expect(create?.isError).toBe(false);
+    expect(list?.isError).toBe(false);
+    const { member } = JSON.parse(String(create?.text));
+    expect(JSON.parse(String(list?.text))).toMatchObject([{ member, role: "Reviewer", report: { reason: "end_turn" } }]);
+    expect(w.host.get(member)).toMatchObject({ kind: "coding", backend: MOSS_CODE_ID, project: { id: lead.sessionId } });
+    expect(w.report("prompt")[1]?.text).toContain(member);
+  });
+
+  test("the embedded calls provider can delegate from the lead through its in-process project bridge", async () => {
+    const w = make(spawn, { durableHost: true, script: [[{ say: "Checked." }]] });
+    const lead = await w.manager.start({
+      caller: { kind: "user", clientMessageId: "start", device: "a".repeat(32) },
+      backend: MOSS_CODE_ID, projectName: "Books", root: "home/Studio/project1", model: MODEL,
+      prompt: `CALL mcp__${BRIDGE}__ProjectCreate {"role":"Review","brief":"Check the index","backend":"fake"}`,
+    });
+    await waitFor(() => w.host.history(lead.sessionId).some((r) => r.type === "input" && r.input.from === "task-notification" && r.input.text === "Checked."), "the reviewer's report");
+    expect(w.host.list().filter((v) => v.project?.id === lead.sessionId)).toHaveLength(2);
+  });
   test("a delegation runs in its root; a write asks through ACP and the level; the bot gets the report", async () => {
     const w = make(spawn);
     const file = join(w.project, "fixed.txt");
@@ -82,6 +234,28 @@ describeWithEmbeddedRuntime("MOSS's coding agent over ACP", (spawn) => {
     const transcript = readFileSync(join(w.mossHome, r.transcript), "utf8");
     expect(transcript).toContain("session/request_permission");
     expect(transcript).toContain("moss-code");
+  });
+
+  test("a MOSS coding session records how it picks its environment when it is first made, and, attached, where it starts: its delegating bot's environment", async () => {
+    const attached = make(spawn, { durableHost: true, shellMode: () => "attached", attachedOf: (session) => (session === "s_alpha" ? "dev_beta_0000" : undefined) });
+    const r = await attached.manager.start({ caller: { kind: "bot", bot: "alpha", session: "s_alpha", origin: "user" }, backend: MOSS_CODE_ID, root: "home/Studio/project1", title: "A", prompt: "hello", model: MODEL });
+    expect(attached.host.get(r.sessionId)).toMatchObject({ shellMode: "attached", attachedComputer: "dev_beta_0000" });
+    await attached.close();
+    // Nothing stored: the product's default, attached, starting on the delegating bot's computer. A stored by-folder, or a value this version doesn't know: by-folder, with no start computer.
+    for (const [stored, want] of [[undefined, "attached"], ["any-command", "by-folder"], ["by-folder", "by-folder"]] as const) {
+      const w = make(spawn, { durableHost: true, shellMode: () => stored, attachedOf: () => "dev_beta_0000" });
+      world = w;
+      const s = await w.manager.start({ caller: { kind: "bot", bot: "alpha", session: "s_alpha", origin: "user" }, backend: MOSS_CODE_ID, root: "home/Studio/project1", title: "B", prompt: "hello", model: MODEL });
+      expect(w.host.get(s.sessionId)).toMatchObject({ shellMode: want });
+      if (want === "attached") expect(w.host.get(s.sessionId)?.attachedComputer).toBe("dev_beta_0000");
+      else expect(w.host.get(s.sessionId)?.attachedComputer).toBeUndefined();
+      await w.close();
+    }
+    // Another backend's session records nothing.
+    const other = new World({ durableHost: true, shellMode: () => "attached" });
+    world = other;
+    const o = await other.manager.start({ caller: { kind: "bot", bot: "alpha", session: "s_alpha", origin: "user" }, backend: "fake", root: "home/Studio/project1", title: "C", prompt: "hello" });
+    expect(other.host.get(o.sessionId)?.shellMode).toBeUndefined();
   });
 
   test("its bridge is in-process: SendMessage reaches the bot with no bridge process and no socket hello", async () => {
@@ -181,7 +355,7 @@ describeWithEmbeddedRuntime("MOSS's coding agent over ACP", (spawn) => {
     for (const fn of listeners) fn();
   }, 60_000);
 
-  test("it lists as an ACP backend of this computer, sandboxed, at the SDK's version", async () => {
+  test("it lists as an ACP backend of this environment, sandboxed, at the SDK's version", async () => {
     const w = make(spawn);
     const methods = agentMethods({ manager: w.manager, backends: () => [new MossCodeBackend({ clock: { now: () => 0 } as never, defaultModel: () => MODEL, baseOptions: baseOptionsFor(w.mossHome, spawn), sandboxReady: SANDBOX_READY })], computer: "Studio", localDevice: () => "a".repeat(32) });
     const view = (await methods["agent.backends"]!({}, { caller: { kind: "user", client: "app" } })) as { backends: Record<string, unknown>[] };
@@ -284,7 +458,7 @@ describeWithEmbeddedRuntime("MOSS's coding agent over ACP", (spawn) => {
     expect(JSON.stringify(said)).toContain('"permissionDecision":"deny"');
   });
 
-  test("on Windows a read-only command of its fenced Bash runs with no ACP request, only while the fence is set up; a writing one, PowerShell and a hostile one ask (lane WS9)", async () => {
+  test("on Windows a read-only command of its fenced Bash or PowerShell runs with no ACP request, only while the fence is set up; a writing one and a hostile one ask (lane WS9)", async () => {
     let seen: (Options & { canUseTool?: CanUseTool }) | undefined;
     const fakeQuery = ((args: { prompt: AsyncIterable<string>; options: Options }) => {
       seen = args.options;
@@ -316,10 +490,16 @@ describeWithEmbeddedRuntime("MOSS's coding agent over ACP", (spawn) => {
     // A network path (Windows would resolve the host and connect): no allowance, it asks (the same helper as a bot's).
     expect((await call("Bash", "ls //host/share")).asked).toBe(true);
     expect((await call("Bash", "cat \\\\\\\\host\\\\share\\\\x")).asked).toBe(true);
-    expect((await call("PowerShell", "Get-ChildItem")).asked).toBe(true);
+    // PowerShell's equal rule: a read runs with no request, as Bash's `ls -la` does; a writer, a redirection or a share asks.
+    expect(await call("PowerShell", "Get-ChildItem")).toEqual({ behavior: "allow", asked: false });
+    expect(await call("PowerShell", "gci -Recurse src | Select-String foo")).toEqual({ behavior: "allow", asked: false });
+    expect((await call("PowerShell", "Remove-Item x")).asked).toBe(true);
+    expect((await call("PowerShell", "gci > out.txt")).asked).toBe(true);
+    expect((await call("PowerShell", "gci \\\\host\\share")).asked).toBe(true);
     // The fence removed meanwhile: no allowance, it asks.
     ready = false;
     expect((await call("Bash", "ls -la")).asked).toBe(true);
+    expect((await call("PowerShell", "Get-ChildItem")).asked).toBe(true);
   });
 
   // Windows only, with MOSS_WIN_RUNTIME_E2E=1 (the windows-fence workflow's unit job): a real turn on the embedded runtime,
@@ -349,7 +529,7 @@ describeWithEmbeddedRuntime("MOSS's coding agent over ACP", (spawn) => {
     await w.manager.start({ caller: { kind: "bot", bot: "alpha", session: "s_alpha", origin: "user" }, backend: MOSS_CODE_ID, root: "home/Studio/project1", title: "No sandbox", prompt: 'CALL Bash {"command":"echo ran"}', model: MODEL });
     const n = await waitFor(() => notification(w), "the refusal");
     expect(n.stopReason).toBe("error");
-    expect(n.text ?? "").toMatch(/macOS-only for now|isn't set up on this computer yet/);
+    expect(n.text ?? "").toMatch(/macOS-only for now|isn't set up on this computer yet|in a sandbox.*bubblewrap/);
   });
 
   test("the base options' hooks are kept and the pause goes first; host messaging or a missing root refuses the start", async () => {

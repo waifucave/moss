@@ -102,14 +102,14 @@ export function ipcLine(w: IpcWindow, cpu: readonly ProcessCpu[]): string {
   let line = head;
   for (const p of cpu) {
     const next = `${line} ${p.type} ${p.percent.toFixed(1)}%`;
-    if (next.length > APP_LOG_LINE_MAX) break;
+    if (next.length >= APP_LOG_LINE_MAX) break;
     line = next;
   }
   const names = [...(w.detail ?? new Map<string, number>()).entries()].sort((a, b) => b[1] - a[1]).slice(0, 4).map(([k, v]) => `${k} ${v}`);
   let calls = "";
   for (const n of names) {
     const next = calls === "" ? n : `${calls}, ${n}`;
-    if (`${line} calls (${next})`.length > APP_LOG_LINE_MAX) break;
+    if (`${line} calls (${next})`.length >= APP_LOG_LINE_MAX) break;
     calls = next;
   }
   return calls === "" ? line : `${line} calls (${calls})`;

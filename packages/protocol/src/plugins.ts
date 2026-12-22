@@ -7,7 +7,7 @@
 import { z } from "zod";
 import { utf16 } from "./strings";
 import {
-  AnyPluginId, BotId, Caller, MAX_CHILD_PLUGINS, CardId, ChangeResult, ComputerName, Empty, HostProcess, Ok, Scope, SemverVersion, Text,
+  AnyPluginId, BotId, KeyFromView, KeyRenewsOnView, SignInRecordId, Caller, MAX_CHILD_PLUGINS, CardId, ChangeResult, ComputerName, Empty, HostProcess, Ok, Scope, SemverVersion, Text,
   SessionId, SessionKind, Timestamp, TopPluginId, TreeHash,
 } from "./common";
 import { coreEvent, defineEvent, defineMethod } from "./rpc";
@@ -129,6 +129,9 @@ export const PluginDetail = PluginSummary.extend({
   logTail: z.array(utf16(4000)).max(200),
   /** Computers ticked for `chosen` and for its local servers (§5.2, §9.1), by server name; `*` is its host half. */
   computers: z.record(z.string(), z.array(ComputerName)).optional(),
+  /** The computer the OK this computer holds for the plugin came from, when it was carried with the synced plugin list
+   *  and not given here ("OK'd on <computer>"); absent for an OK given on this computer. */
+  okFrom: ComputerName.optional(),
   pinned: z.boolean(),
 });
 export type PluginDetail = z.infer<typeof PluginDetail>;
@@ -241,6 +244,10 @@ export const PluginAuthView = z.object({
   /** Who is signed in, when the service says (an email, an account name). */
   account: utf16(320).optional(),
   reason: utf16(2000).optional(),
+  /** Where the stored key or token was written, when another computer wrote it (key sync). */
+  from: KeyFromView.optional(),
+  /** For a synced sign-in: which computer renews it, and whether that is this one. */
+  renewsOn: KeyRenewsOnView.optional(),
 });
 export type PluginAuthView = z.infer<typeof PluginAuthView>;
 
@@ -296,10 +303,22 @@ export const UiPluginView = z.object({
   clientEntry: utf16(4096).optional(),
   /** The manifest's `client.isolated`, present only when true: the plugin's layer is cross-origin isolated (SharedArrayBuffer). */
   isolated: z.literal(true).optional(),
+  /** Present only when true: the plugin declares servers of its own (`host.outside.servers`), so its layer's frames may
+   *  show the pages they serve on this computer's loopback. */
+  servesPages: z.literal(true).optional(),
   /** The registry's load-time build of a TypeScript or TSX `client.entry` (core `registry/client-builds.ts`), once it
    *  has landed: the folder it is in (outside the plugin's), the module's name there, and its SHA-256 (hex), which the
    *  app checks before serving the file on the plugin's own layer origin. Absent while it builds. */
   clientBuild: z.object({ base: utf16(4096), file: utf16(64), sha256: z.string().regex(/^[0-9a-f]{64}$/) }).optional(),
+  /** The archives its manifest names (`downloads`), each with the SHA-256 pinned now and the engine's folder for that
+   *  pin (outside the plugin's): the app serves that folder's files at `/_x/<plugin id>/<name>/` on the plugin's own
+   *  layer origin once the engine has placed it, and never a folder of another hash. */
+  // This computer's only: a plugin offers at most 8 on any one platform (the SDK's DOWNLOADS_MAX).
+  downloads: z.array(z.object({ name: utf16(32, 1), sha256: z.string().regex(/^[0-9a-f]{64}$/), folder: utf16(4096, 1) })).max(8).optional(),
+  /** A bundled plugin's placed folders (the engine's registry/placed.ts): a folder its build staged from another project
+   *  (an editor's web build, a server), relative to `assetBase`, and where the engine's copy of the build keeps it (outside
+   *  the staged copy, read-only to every runner). The app serves a file under `folder` from `at`, as it serves `assetBase`'s. */
+  placed: z.array(z.object({ folder: utf16(1024, 1), at: utf16(4096, 1) })).max(32).optional(),
   ui: z.array(z.record(z.string(), z.unknown())).max(500),
   themes: z.array(z.object({ id: utf16(128), file: utf16(4096) })).max(100),
   locales: z.array(z.object({ lang: utf16(35), file: utf16(4096) })).max(200),
@@ -393,7 +412,7 @@ export const ToolSettingsChangedEvent = coreEvent("tool_settings_changed", {
 
 export const PLUGINS_METHODS = {
   pluginList: defineMethod({
-    name: "plugin.list", owner: "B", roles: ["app", "cli"],
+    name: "plugin.list", owner: "B", roles: ["app", "cli", "remote"],
     params: Empty,
     /** `adultConfirmed`: the user already confirmed they are 18 or older (§5.7), so Settings needn't ask again before an
      *  adult plugin is switched on (lane F's ask). The registry always sends it; absent reads as not confirmed. */
@@ -410,7 +429,7 @@ export const PLUGINS_METHODS = {
      *  card (`{ applied: false, card }`) and never loads it directly, from any caller. Switching on a plugin the user
      *  OK'd and only switched off applies at once. Refused for a refused or invalid plugin, and for switching
      *  the bundled `moss` plugin off (it would turn off Settings itself). */
-    name: "plugin.setEnabled", owner: "B", roles: ["app", "cli", "layer"], userOnly: true, change: "core",
+    name: "plugin.setEnabled", owner: "B", roles: ["app", "cli", "remote", "layer"], userOnly: true, change: "core",
     params: z.object({
       id: AnyPluginId, enabled: z.boolean(),
       /** For a plugin that dresses parts of bots' tabs: which bots, replacing its `when.bot` (§5.5). */
@@ -419,6 +438,8 @@ export const PLUGINS_METHODS = {
        *  Refused for a plugin with no such parts. */
       part: z.literal("app").optional(),
     }),
+    /** A paired phone's Settings has the plugin's own switch and nothing else of this call. */
+    roleParams: { remote: z.strictObject({ id: AnyPluginId, enabled: z.boolean() }) },
     result: ChangeResult,
     doc: "Switches a plugin or child on or off, or with `part: \"app\"` only its parts beside its bot; switching a parent off switches its children off (§5.1); a found plugin's switch is its OK card.",
   }),
@@ -438,6 +459,12 @@ export const PLUGINS_METHODS = {
     result: ChangeResult,
     doc: "Ticks the computers a local server or a `chosen` host half runs on; Mirror ticks every computer (§9.1).",
   }),
+  pluginSetOptedOut: defineMethod({
+    name: "plugin.setOptedOut", owner: "B", roles: ["app", "cli", "layer"], userOnly: true, change: "core",
+    params: z.object({ id: AnyPluginId, computer: ComputerName, out: z.boolean() }),
+    result: ChangeResult,
+    doc: "Leaves a plugin off one computer (or brings it back); the synced list carries it (§8.5).",
+  }),
   pluginRestart: defineMethod({
     name: "plugin.restart", owner: "B", roles: ["app", "cli"], userOnly: true,
     params: IdParams, result: Ok,
@@ -456,7 +483,7 @@ export const PLUGINS_METHODS = {
     doc: "A plugin's settings with their values (a bot's, for `bot` settings); secret fields say only whether they are set.",
   }),
   pluginSettingsSet: defineMethod({
-    name: "plugin.settings.set", owner: "B", roles: ["app", "cli", "layer"], userOnly: true, change: "core",
+    name: "plugin.settings.set", owner: "B", roles: ["app", "cli", "remote", "layer"], userOnly: true, change: "core",
     params: z.object({
       id: AnyPluginId, key: utf16(128, 1),
       /** Null goes back to the default. A `secret` field's value goes into the credential store and never comes back. */
@@ -466,6 +493,8 @@ export const PLUGINS_METHODS = {
        *  dialog). */
       noSecret: z.literal(true).optional(),
     }),
+    /** From a paired phone: a plain field alone (a key goes through the settings list's own entry), never a bot's here. */
+    roleParams: { remote: z.strictObject({ id: AnyPluginId, key: utf16(128, 1), value: z.unknown().nullable(), noSecret: z.literal(true) }) },
     result: ChangeResult,
     doc: "Sets one of a plugin's settings as the user; bots can't (§9.1), and from a layer it is a sealed card (§5.5). A plugin's own page changes its own plain settings with no card through `plugin.layer.call`'s `settings.set` instead (§5.4).",
   }),
@@ -488,7 +517,7 @@ export const PLUGINS_METHODS = {
     doc: "The files and folders the user picked for a plugin, for its page in Settings. Kept until the user removes them or the plugin.",
   }),
   toolPermissions: defineMethod({
-    name: "tool.permissions", owner: "A", roles: ["app", "cli"], userOnly: true,
+    name: "tool.permissions", owner: "A", roles: ["app", "cli", "remote"], userOnly: true,
     params: Empty,
     result: z.object({
       plugins: z.array(z.object({
@@ -517,7 +546,7 @@ export const PLUGINS_METHODS = {
     doc: "Settings' Tools tab: every installed plugin that gives bots tools, each with its tools, this computer's value for each (Always allow, Ask, Always block) and the card rules saved for single bots. The user's own view: a plugin, a bot or an agent never reads it.",
   }),
   toolSetPermission: defineMethod({
-    name: "tool.setPermission", owner: "A", roles: ["app", "cli"], userOnly: true,
+    name: "tool.setPermission", owner: "A", roles: ["app", "cli", "remote"], userOnly: true,
     params: z.object({
       server: utf16(256, 1),
       /** One tool, or absent for every tool the plugin lists now (a tool added later starts at Ask). */
@@ -528,7 +557,7 @@ export const PLUGINS_METHODS = {
     doc: "Always allow (no card, whatever the call is given), Ask (what the approval level decides) or Always block (refused, with no card, and the bot is told the user blocked it in Settings), for every bot on this computer. Takes effect on the next call. Only the user sets it.",
   }),
   toolSetAvailability: defineMethod({
-    name: "tool.setAvailability", owner: "TS", roles: ["app", "cli"], userOnly: true,
+    name: "tool.setAvailability", owner: "TS", roles: ["app", "cli", "remote"], userOnly: true,
     params: z.object({
       server: utf16(256, 1),
       /** One tool, or absent for every tool the plugin lists now (a tool added later starts at its declared default). */
@@ -539,13 +568,13 @@ export const PLUGINS_METHODS = {
     doc: "Off, on demand (behind Glossary, or an ACP agent's own tool search) or always on, for every bot and agent on this computer; the next turn uses it. Only the user sets it.",
   }),
   toolTakeBackRule: defineMethod({
-    name: "tool.takeBackRule", owner: "A", roles: ["app", "cli"], userOnly: true,
+    name: "tool.takeBackRule", owner: "A", roles: ["app", "cli", "remote"], userOnly: true,
     params: z.object({ server: utf16(256, 1), tool: utf16(256, 1), bot: BotId }),
     result: z.object({ removed: z.number().int().nonnegative() }),
     doc: "Takes back what a card's \"Always allow\" saved for one bot's use of one tool.",
   }),
   pluginAuthList: defineMethod({
-    name: "plugin.auth.list", owner: "A", roles: ["app", "cli"],
+    name: "plugin.auth.list", owner: "A", roles: ["app", "cli", "remote"],
     params: IdParams, result: z.object({
       auth: z.array(PluginAuthView).max(32),
       /** A plugin that serves a local server (2026-11-24): whether it answers now, and how many models it lists. */
@@ -554,12 +583,14 @@ export const PLUGINS_METHODS = {
     doc: "A plugin's sign-ins and their state, and for a local server whether it is running, for Settings and the welcome guide (§3.3, §5.1).",
   }),
   pluginAuthSignIn: defineMethod({
-    name: "plugin.auth.signIn", owner: "A", roles: ["app", "cli"], userOnly: true,
+    name: "plugin.auth.signIn", owner: "A", roles: ["app", "cli", "remote"], userOnly: true,
     params: z.object({
       id: AnyPluginId, index: z.number().int().min(0).max(31),
       /** An `api-key` entry's key, which goes into the credential store and never comes back. */
       key: utf16(8192, 1).optional(),
     }),
+    /** From a paired phone: a key alone. A browser sign-in ends on the environment itself, so it starts there. */
+    roleParams: { remote: z.strictObject({ id: AnyPluginId, index: z.number().int().min(0).max(31), key: utf16(8192, 1) }) },
     result: z.object({ state: PluginAuthView.shape.state, authorizeUrl: z.string().url().optional() }),
     doc: "Signs in with one `auth` entry: a key is stored; `oauth-pkce` returns the URL to open and the core finishes on the redirect; `custom` runs its handler on the refresher (§8.5).",
   }),
@@ -572,6 +603,14 @@ export const PLUGINS_METHODS = {
     }),
     result: z.union([Ok, z.object({ applied: z.literal(false), card: CardId })]),
     doc: "Signs out of one `auth` entry and deletes its secret everywhere. With `card`, only after the user's yes on a sealed card.",
+  }),
+  signinsRenewHere: defineMethod({
+    /** The person's "Renew here instead" on a sign-in row whose renewing computer is off (`renewsOn.waiting: "off"`):
+     *  the app or CLI of the person alone, never a bot's session, a plugin's layer or another computer. */
+    name: "signins.renewHere", owner: "A", roles: ["app", "cli"], userOnly: true,
+    params: z.object({ id: SignInRecordId }),
+    result: z.object({ state: z.enum(["renewed", "sign-in", "failed"]) }),
+    doc: "Renews one synced sign-in on this computer, which renews it from then on, when the computer that renewed it is off. `sign-in`: its token is dead; sign in again. `failed`: nothing changed.",
   }),
   pluginInstall: defineMethod({
     /** Whoever installs and from wherever (the app's plugin index, the CLI, a bot, a paste), the plugin lands `found`
@@ -590,7 +629,7 @@ export const PLUGINS_METHODS = {
     doc: "Downloads or wraps a plugin into the plugins folder, where it is found: its OK is a sealed card, whoever installed it.",
   }),
   pluginRemove: defineMethod({
-    name: "plugin.remove", owner: "B", roles: ["app", "cli"], userOnly: true,
+    name: "plugin.remove", owner: "B", roles: ["app", "cli", "remote"], userOnly: true,
     params: z.object({
       id: TopPluginId,
       /** Ask first, on a sealed card (the app sets it for a part of its own tree: a part's page shows plugin text, so a
@@ -599,6 +638,8 @@ export const PLUGINS_METHODS = {
       /** Delete its data folder too (and copies set aside by earlier removals), instead of setting it aside. */
       deleteData: z.literal(true).optional(),
     }),
+    /** From a paired phone it always asks on the card, as Settings does at the environment. */
+    roleParams: { remote: z.strictObject({ id: TopPluginId, card: z.literal(true) }) },
     result: z.union([Ok, z.object({ applied: z.literal(false), card: CardId })]),
     doc: "Removes a top-level plugin everywhere; its keys and settings on this computer are deleted, its data set aside, or deleted with `deleteData` (§5.1). With `card`, only after the user's yes on a sealed card, which says which.",
   }),

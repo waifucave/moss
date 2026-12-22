@@ -139,7 +139,7 @@ describe("device paths no comparison can place, and the deny decisions that refu
 
 describe("a share in the file tools' deny decisions on Windows: refused unless inside a granted share root (lane WS8)", () => {
   const granted = ["C:\\Users\\u\\proj", "\\\\nas\\share\\proj"];
-  test("every loopback and own-name spelling of this computer is refused (no list of its names is kept)", () => {
+  test("every loopback and own-name spelling of this environment is refused (no list of its names is kept)", () => {
     for (const p of [
       "\\\\localhost\\C$\\Users\\u\\.ssh\\id_ed25519", "\\\\127.0.0.1\\C$\\Users\\u\\.moss\\run\\token", "\\\\[::1]\\C$\\x",
       "//LOCALHOST/c$/Users/u/.ssh/id", "\\/localhost\\C$/Users\\u", "\\\\MYPC\\Users\\u\\.ssh", "\\\\?\\UNC\\localhost\\C$\\Users\\u",
@@ -205,7 +205,7 @@ describe("a project on a mapped drive (lane WS9, the reviewer's should-fix): its
       expect([p, windowsPathRefused(p, forms, "windows")]).toEqual([p, false]);
     }
   });
-  test("the share outside the project, and this computer's own shares, stay refused", () => {
+  test("the share outside the project, and this environment's own shares, stay refused", () => {
     const forms = () => grantedForms(["Z:\\proj"], "Z:\\proj", real);
     for (const p of ["\\\\nas\\share\\other\\x", "\\\\nas\\share", "\\\\localhost\\C$\\Users\\u\\.ssh\\id", "\\\\nas\\share\\proj2\\x"]) {
       expect([p, windowsPathRefused(p, forms, "windows")]).toEqual([p, true]);

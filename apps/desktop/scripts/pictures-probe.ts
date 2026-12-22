@@ -1,0 +1,1059 @@
+import { codeReplies } from "./code-reply-examples";
+import { replyExamples, replyFence } from "./reply-examples";
+// Pictures of MOSS Code for a product review: the app from source, headless and OFFSCREEN, over a real engine on a throwaway home,
+// driven by scripts/acceptance/ui-probe.ts (which starts the engine, the fake model provider and the app, then calls `run` here).
+// A picture is a render, never a check: a scene that cannot be reached is skipped with one line saying why, and the run goes on.
+//
+//   bun scripts/acceptance/ui-probe.ts apps/desktop/scripts/pictures-probe.ts
+//
+// The app must be the acceptance build (`bun run build --acceptance` in apps/desktop), and PROBE_APP_ENV must name the two test
+// seams this script writes: MOSS_TEST_APPEARANCE_FILE (light or dark) and MOSS_TEST_MAIN_FRONT_FILE (front or back). Pictures go to
+// PICTURES_OUT as `<nn>-<scene>-<scheme>.png`, 1280x800 for the window; the island's and the pill's at their own size.
+//
+// The model is the acceptance run's fake provider, behind a small relay of this script's own on the fake's port: a session's plain
+// words are handed to the fake as its scripted directives (so the transcripts show what a person would type), and the fake's
+// answers come back as ordinary prose and titles. Nothing here reaches the network.
+import { spawnSync, type ChildProcess } from "node:child_process";
+import { randomUUID } from "node:crypto";
+import { mkdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
+import { dirname, join } from "node:path";
+import type { Cdp } from "../../../scripts/acceptance/cdp";
+import type { MossClient } from "../../../scripts/acceptance/client";
+import { startFakeAnthropic, type FakeProvider } from "../../../scripts/acceptance/fake-anthropic";
+import { layGround, toCodingSession } from "../../../scripts/acceptance/ui-steps";
+
+interface Ctx { cdp: Cdp; rpc: MossClient; home: string; fake: FakeProvider; root: string; logs: string; dummyKey: string; daemon: ChildProcess }
+
+const OUT = process.env.PICTURES_OUT ?? join(process.cwd(), ".pictures-out");
+const SEAMS = JSON.parse(process.env.PROBE_APP_ENV ?? "{}") as Record<string, string>;
+const APPEARANCE = SEAMS.MOSS_TEST_APPEARANCE_FILE;
+const FRONT = SEAMS.MOSS_TEST_MAIN_FRONT_FILE;
+const ROOT_URL = "moss-core://app/";
+const MODEL = "anthropic/claude-opus-5-5";
+/** The whole run's budget: past it the remaining scenes are skipped (and said), and the run returns normally. */
+const BUDGET_MS = Number(process.env.PICTURES_BUDGET_MS ?? 35 * 60_000);
+/** PICTURES_README=1: only the README's two pictures (the canvas with sessions, a session with the model menu open), light,
+ *  1280x820, `readme-<scene>.png`, each with the words of every document beside it (`.txt`) read against README_LEAK. */
+const README = process.env.PICTURES_README === "1";
+/** Words that must never be in a README picture (apps/moss/src/main/test-runs.ts has the same). Case-sensitive. */
+const README_LEAK = /ACCEPT(ANCE)?-|\/private\/|\/var\/folders|\/Users\/|clv-ui-|Untitled session|to see it wrap|Long message|example\.(com|test|invalid)|\brunner\b|Mac-\d|\.local\b|sk-ant-|someone/;
+/** Page script: the words a document shows (its text, and every title, label, placeholder, alt and field value). */
+const WORDS = `(() => {
+  const out = [document.body ? document.body.innerText : ""];
+  for (const e of document.querySelectorAll("[title], [aria-label], [placeholder], [alt]")) for (const a of ["title", "aria-label", "placeholder", "alt"]) { const v = e.getAttribute(a); if (v) out.push(a + ": " + v); }
+  for (const e of document.querySelectorAll("input, textarea, select")) if (e.value) out.push("value: " + e.value);
+  return out.join("\\n");
+})()`;
+const J = JSON.stringify;
+const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
+const say = (line: string) => console.log(`pictures: ${line}`);
+const why = (e: unknown) => (e instanceof Error ? e.message : String(e)).slice(0, 400);
+const slug = (s: string) => s.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 40) || "page";
+
+async function until<T>(what: string, ms: number, probe: () => Promise<T | undefined> | T | undefined, every = 400): Promise<T> {
+  const end = Date.now() + ms;
+  for (;;) {
+    const v = await probe();
+    if (v !== undefined && v !== null && (v as unknown) !== false) return v;
+    if (Date.now() > end) throw new Error(`${what}: not within ${Math.round(ms / 1000)} s`);
+    await sleep(every);
+  }
+}
+
+// ---------------------------------------------------------------------------------------------------------------------------------
+// The scripted sessions: what the person types, what the fake is told to do for it, the title and the words that come back.
+
+interface Script { phrase: string; title: string; directive?: string; reply: string; afterTools?: string }
+
+const LIMITER = `export class RateLimiter {
+  private tokens: number;
+  private windowStart = Date.now();
+
+  constructor(private readonly limit: number, private readonly windowMs: number) {
+    this.tokens = limit;
+  }
+
+  take(): boolean {
+    const now = Date.now();
+    if (now - this.windowStart >= this.windowMs) {
+      // A new window: the whole bucket again.
+      this.tokens = this.limit;
+      this.windowStart = now;
+    }
+    if (this.tokens === 0) return false;
+    this.tokens -= 1;
+    return true;
+  }
+}
+`;
+const SESSION_TS = `import { redirect, type Response } from "./http";
+import type { Session } from "./store";
+
+/** Where a signed-in person goes next. */
+export function nextPathFor(session: Session): string {
+  return session.returnTo ?? "/home";
+}
+
+/** Signs the person out and sends them on. */
+export function signOut(res: Response, session: Session): void {
+  redirect(res, nextPathFor(session));
+  session.clear();
+}
+`;
+const SIGN_OUT_OLD = "  redirect(res, nextPathFor(session));\n  session.clear();";
+const SIGN_OUT_NEW = "  // Cleared first: /login must not see a live session and send the person back.\n  session.clear();\n  redirect(res, \"/login\");";
+const REDIRECT_TEST = `import { readFileSync } from "node:fs";
+const src = readFileSync(new URL("../src/auth/session.ts", import.meta.url), "utf8");
+const body = src.slice(src.indexOf("export function signOut"));
+const ok = [
+  ["clears the session before it redirects", body.indexOf("session.clear()") < body.indexOf("redirect(")],
+  ["sends the person to /login", body.includes('redirect(res, "/login")')],
+];
+for (const [name, pass] of ok) console.log(\`\${pass ? "ok  " : "FAIL"} signOut \${name}\`);
+const failed = ok.filter(([, pass]) => !pass).length;
+console.log(\`\${ok.length - failed} passed, \${failed} failed\`);
+process.exit(failed === 0 ? 0 : 1);
+`;
+
+const STUDY_PHRASE = "Read through the docs site and write me study notes";
+const HELD_PHRASE = "Could the same burst happen in the login limiter as well";
+
+function scripts(dirs: { web: string; api: string; mobile: string }): Script[] {
+  const calls = (list: { tool: string; input: Record<string, unknown> }[]) => `ACCEPTANCE-CALLS ${J(list)}`;
+  return [
+    {
+      phrase: "The app keeps bouncing between /login and /home after signing out",
+      title: "Fix sign-out redirect loop",
+      directive: calls([
+        { tool: "Read", input: { file_path: join(dirs.web, "src", "auth", "session.ts") } },
+        { tool: "Bash", input: { command: "git log --oneline -5", description: "Recent commits" } },
+      ]),
+      reply: "Looking into it.",
+      afterTools: "Found it: `signOut()` picks where to send the person before it clears the session, so `/login` still sees a live session and sends them back to `/home`. Clearing the session first, and always landing on `/login`, ends the loop. Want me to make the change?",
+    },
+    {
+      phrase: "Go ahead and fix it, then run the redirect test",
+      title: "Fix sign-out redirect loop",
+      directive: calls([
+        { tool: "Edit", input: { file_path: join(dirs.web, "src", "auth", "session.ts"), old_string: SIGN_OUT_OLD, new_string: SIGN_OUT_NEW } },
+        { tool: "Bash", input: { command: "node test/redirect.test.mjs", description: "Run the redirect test" } },
+      ]),
+      reply: "On it.",
+      afterTools: "Done. `signOut()` now clears the session before it redirects and always sends the person to `/login`. The redirect test passes: 2 passed, 0 failed.",
+    },
+    {
+      phrase: "Why does the rate limiter let bursts through at the start of a window",
+      title: "Rate limiter bursts",
+      directive: calls([{ tool: "Read", input: { file_path: join(dirs.api, "src", "limiter.ts") } }]),
+      reply: "Let me look.",
+      afterTools: "`take()` refills the whole bucket the moment a new window starts, so a client that waits for the boundary can spend the last window's tokens and then a full new bucket at once: twice the limit in a few milliseconds. Refilling by the time that passed (`tokens += limit * elapsed / windowMs`, capped at `limit`) makes the rate smooth across the boundary.",
+    },
+    {
+      phrase: "Draft a changelog entry for version 2.4",
+      title: "Changelog for 2.4",
+      reply: "Here is a draft:\n\n## 2.4.0\n\n- Signing out always returns to the login page (no more loop back to home).\n- The API's rate limiter refills by elapsed time, so bursts at a window boundary are gone.\n- Faster search in the docs site.\n\nShall I add it to `CHANGELOG.md`?",
+    },
+    {
+      phrase: "List the screens that still use the old navigation bar",
+      title: "Old nav bar screens",
+      directive: calls([{ tool: "Bash", input: { command: "grep -rln LegacyNavBar src", description: "Find the old navigation bar" } }]),
+      reply: "Searching.",
+      afterTools: "Three screens still use `LegacyNavBar`: Settings, Profile and Order history. Everything else already uses `NavHeader`.",
+    },
+    {
+      phrase: "Set up a test runner for the new package",
+      title: "Test runner for the new package",
+      directive: `ACCEPTANCE-CALL AskUserQuestion ${J({ questions: [{ question: "Which tests should the new package start with?", header: "Tests", multiSelect: false, options: [{ label: "Unit tests only", description: "Fast, and enough for a small package" }, { label: "Unit and integration", description: "Also runs the package against the API server" }, { label: "Snapshot tests too", description: "Keeps the command's output from drifting" }] }] })}`,
+      reply: "Before I set it up:",
+      afterTools: "Got it, I'll use that.",
+    },
+    {
+      phrase: "Tidy up the story notes in my home folder",
+      title: "Tidy the story notes",
+      directive: "ACCEPTANCE-EDIT",
+      reply: "Editing the notes.",
+      afterTools: "Updated the notes: the river paragraph now reads in the right season.",
+    },
+    // README only: a session that messages another (a line on the canvas; its directive is set once the other's id is known), and one held open (working).
+    { phrase: STUDY_PHRASE, title: "Docs site study notes", reply: "Passing that on.", afterTools: "I let the navigation session know where the docs notes will be." },
+    { phrase: HELD_PHRASE, title: "Rate limiter bursts", directive: "ACCEPTANCE-SLOW", reply: "Drafting the release notes." },
+  ];
+}
+
+type Block = { type?: string; text?: string };
+type Msg = { role?: string; content?: string | Block[] };
+const isToolResultMsg = (m: Msg) => Array.isArray(m.content) && m.content.some((b) => b.type === "tool_result");
+const textOfMsg = (m: Msg | undefined): string => (m === undefined ? "" : typeof m.content === "string" ? m.content : (m.content ?? []).filter((b) => b.type === "text").map((b) => b.text ?? "").join("\n"));
+
+/** A relay on `port` in front of the fake: the scripted sessions' words become the fake's directives on the way in, and its
+ *  marker answers become the scripts' prose and titles on the way out. Anything else passes as it is. */
+function startRelay(port: number, upstream: string, table: Script[]): { url: string; seen: () => number; stop: () => void } {
+  let n = 0;
+  const toolSets = new Set<string>();
+  const entryIn = (text: string) => table.find((s) => text.includes(s.phrase));
+  const server = Bun.serve({
+    hostname: "127.0.0.1",
+    port,
+    idleTimeout: 0,
+    async fetch(req) {
+      const url = new URL(req.url);
+      const raw = await req.text();
+      let body: { tools?: unknown[]; messages?: Msg[] } | undefined;
+      try { body = JSON.parse(raw) as typeof body; } catch { body = undefined; }
+      const messages = body?.messages ?? [];
+      const lastHuman = [...messages].reverse().find((m) => m.role === "user" && !isToolResultMsg(m));
+      const human = textOfMsg(lastHuman);
+      const title = human.startsWith("USER MESSAGE:");
+      const turn = !title && Array.isArray(body?.tools) && body!.tools!.length > 0;
+      const entry = title || turn ? entryIn(human) : undefined;
+      const afterTools = messages.length > 0 && isToolResultMsg(messages[messages.length - 1]!);
+      let out = raw;
+      if (turn) {
+        const names = (body!.tools as { name?: unknown }[]).map((t) => String(t.name ?? "?")).sort().join(",");
+        if (!toolSets.has(names)) { toolSets.add(names); say(`relay: a turn's offered tools: ${names.slice(0, 1500)}`); }
+      }
+      if (turn && body !== undefined) {
+        for (const m of messages) {
+          if (m.role !== "user") continue;
+          if (typeof m.content === "string") { const e = entryIn(m.content); if (e?.directive !== undefined) m.content = e.directive; continue; }
+          for (const b of m.content ?? []) if (b.type === "text" && typeof b.text === "string") { const e = entryIn(b.text); if (e?.directive !== undefined) b.text = e.directive; }
+        }
+        out = J(body);
+      }
+      if (url.pathname.endsWith("/messages")) n++;
+      const headers = new Headers(req.headers);
+      headers.delete("host");
+      headers.delete("content-length");
+      const res = await fetch(`${upstream}${url.pathname}${url.search}`, { method: req.method, headers, body: req.method === "GET" || req.method === "HEAD" ? undefined : out });
+      const type = res.headers.get("content-type") ?? "application/json";
+      let text = await res.text();
+      const fix = (t: string): string => {
+        if (entry === undefined) return t;
+        if (title) return t.startsWith("ACCEPTANCE-") ? entry.title : t;
+        if (t.startsWith("ACCEPTANCE-DONE")) return entry.afterTools ?? entry.reply;
+        if (t.startsWith("ACCEPTANCE-REPLY-OK")) return entry.reply;
+        return t;
+      };
+      let said = "";
+      if (type.includes("event-stream")) {
+        text = text.split("\n").map((line) => {
+          if (!line.startsWith("data: ")) return line;
+          try {
+            const o = JSON.parse(line.slice(6)) as { type?: string; delta?: { type?: string; text?: string } };
+            if (o.type === "content_block_delta" && o.delta?.type === "text_delta" && typeof o.delta.text === "string") { said += o.delta.text; o.delta.text = fix(o.delta.text); return `data: ${J(o)}`; }
+          } catch { /* not JSON */ }
+          return line;
+        }).join("\n");
+      } else {
+        try {
+          const o = JSON.parse(text) as { content?: Block[] };
+          for (const b of o.content ?? []) if (b.type === "text" && typeof b.text === "string") { said += b.text; b.text = fix(b.text); }
+          text = J(o);
+        } catch { /* leave it */ }
+      }
+      say(`relay #${n} ${title ? "title" : turn ? "turn" : "other"}${entry !== undefined ? ` "${entry.phrase.slice(0, 40)}"` : ""}${afterTools ? " (after tools)" : ""} -> ${res.status} ${said.replace(/\s+/g, " ").slice(0, 90) || "(tool use)"}`);
+      return new Response(text, { status: res.status, headers: { "content-type": type } });
+    },
+  });
+  return { url: `http://127.0.0.1:${server.port}`, seen: () => n, stop: () => server.stop(true) };
+}
+
+// ---------------------------------------------------------------------------------------------------------------------------------
+// The window: documents, presses and pictures.
+
+async function rootDoc(cdp: Cdp): Promise<{ session: string; url: string }> {
+  return until("the window's root document", 30_000, async () => (await cdp.documents()).find((d) => d.url === ROOT_URL));
+}
+
+/** The first document holding `selector` (with `text`, when given). */
+async function docWith(cdp: Cdp, selector: string, text?: string): Promise<{ session: string; url: string } | undefined> {
+  const pick = text === undefined ? "els.length > 0" : `els.some((e) => (e.innerText || e.getAttribute('aria-label') || '').includes(${J(text)}))`;
+  for (const d of await cdp.documents()) {
+    const v = await cdp.evaluate(d.session, `(() => { const els = [...document.querySelectorAll(${J(selector)})]; return ${pick}; })()`).catch(() => false);
+    if (v === true) return d;
+  }
+  return undefined;
+}
+
+/** A trusted press on the first element matching `selector` (and `text`) in any document. */
+async function press(cdp: Cdp, what: string, selector: string, text?: string, ms = 20_000): Promise<void> {
+  const at = await until(what, ms, async () => {
+    for (const d of await cdp.documents()) {
+      const c = await cdp.centerOf(d.session, selector, text).catch(() => undefined);
+      if (c !== undefined) return { d, c };
+    }
+    return undefined;
+  });
+  await cdp.click(at.d.session, at.c.x, at.c.y);
+  await sleep(400);
+}
+
+async function escape(cdp: Cdp): Promise<void> {
+  for (const d of await cdp.documents()) {
+    if (d.url !== ROOT_URL && !d.url.startsWith("moss-plugin://")) continue;
+    for (const type of ["keyDown", "keyUp"]) await cdp.send("Input.dispatchKeyEvent", { type, key: "Escape", code: "Escape", windowsVirtualKeyCode: 27 }, d.session).catch(() => undefined);
+  }
+  await sleep(300);
+}
+
+async function emulate(cdp: Cdp, scheme: "light" | "dark"): Promise<void> {
+  if (APPEARANCE !== undefined) writeFileSync(APPEARANCE, scheme);
+  for (const d of await cdp.documents()) await cdp.send("Emulation.setEmulatedMedia", { features: [{ name: "prefers-color-scheme", value: scheme }] }, d.session).catch(() => undefined);
+}
+
+const shots: string[] = [];
+
+/** The window at 1280x800, light then dark: `<nn>-<scene>-<scheme>.png`. `ensure` runs after the scheme is taken and before the
+ *  picture (a menu or card that closed is opened again). */
+async function shoot(cdp: Cdp, nn: string, scene: string, ensure?: () => Promise<void>, width = 1280): Promise<void> {
+  if (README) return;
+  const root = await rootDoc(cdp);
+  await cdp.send("Emulation.setDeviceMetricsOverride", { width, height: 800, deviceScaleFactor: 1, mobile: false }, root.session).catch(() => undefined);
+  const made: Buffer[] = [];
+  for (const scheme of ["light", "dark"] as const) {
+    await emulate(cdp, scheme);
+    await layGround(cdp, scheme);
+    await until(`the window in the ${scheme} scheme`, 10_000, async () => ((await cdp.evaluate(root.session, `matchMedia('(prefers-color-scheme: dark)').matches === ${scheme === "dark"}`).catch(() => false)) === true ? true : undefined), 150).catch(() => undefined);
+    await sleep(900);
+    if (ensure !== undefined) await ensure().catch((e: unknown) => say(`${nn}-${scene}: could not set the scene up again in ${scheme} (${why(e)})`));
+    await cdp.evaluate(root.session, "new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(() => r(true))))").catch(() => undefined);
+    await sleep(400);
+    const shot = await cdp.send<{ data: string }>("Page.captureScreenshot", { format: "png" }, root.session);
+    const png = Buffer.from(shot.data, "base64");
+    const file = `${nn}-${scene}-${scheme}.png`;
+    writeFileSync(join(OUT, file), png);
+    shots.push(file);
+    made.push(png);
+  }
+  if (made.length === 2 && made[0]!.equals(made[1]!)) say(`${nn}-${scene}: the light and dark pictures are the same bytes`);
+  say(`pictured ${nn}-${scene} (light, dark)`);
+}
+
+/** A README picture: the window at 1280x820, light, `<scene>.png`, and the words of every document of the window beside it in
+ *  `<scene>.txt` (read at the same moment). A leak is said (`README LEAK`) and listed in README-LEAKS.txt. */
+async function shootReadme(cdp: Cdp, scene: string, ensure?: () => Promise<void>, scheme: "light" | "dark" = "light"): Promise<void> {
+  const root = await rootDoc(cdp);
+  await cdp.send("Emulation.setDeviceMetricsOverride", { width: 1280, height: 820, deviceScaleFactor: 1, mobile: false }, root.session).catch(() => undefined);
+  await emulate(cdp, scheme);
+  await layGround(cdp, scheme);
+  await sleep(900);
+  if (ensure !== undefined) await ensure();
+  await cdp.evaluate(root.session, "new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(() => r(true))))").catch(() => undefined);
+  await sleep(400);
+  const shot = await cdp.send<{ data: string }>("Page.captureScreenshot", { format: "png" }, root.session);
+  const parts: string[] = [];
+  let i = 0;
+  for (const d of await cdp.documents()) {
+    if (/[?&]surface=/.test(d.url)) continue;
+    const words = await cdp.evaluate(d.session, WORDS).catch((e: unknown) => `(unreadable: ${why(e)})`);
+    parts.push(`--- document ${i++} (${d.url.split(":")[0]})\n${String(words)}`);
+  }
+  const text = parts.join("\n");
+  writeFileSync(join(OUT, `${scene}.png`), Buffer.from(shot.data, "base64"));
+  writeFileSync(join(OUT, `${scene}.txt`), text);
+  shots.push(`${scene}.png`);
+  // What the picture can show (the words, placeholders, field values, alt text) must hold no leak; a hover's title or a
+  // screen reader's label cannot be seen in a picture: a match there is listed (README-HOVER.txt), not failed.
+  const hoverLine = (l: string) => l.startsWith("title: ") || l.startsWith("aria-label: ");
+  for (const [kind, lines, file] of [["LEAK", text.split("\n").filter((l) => !hoverLine(l)), "README-LEAKS.txt"], ["HOVER", text.split("\n").filter(hoverLine), "README-HOVER.txt"]] as const) {
+    const found = lines.flatMap((l) => [...l.matchAll(new RegExp(README_LEAK.source, "g"))].map((m) => `"${m[0]}" in "${l.slice(0, 160)}"`));
+    if (found.length === 0) continue;
+    const line = `README ${kind} in ${scene}: ${found.slice(0, 20).join("; ")}`;
+    say(line);
+    writeFileSync(join(OUT, file), `${line}\n`, { flag: "a" });
+  }
+  say(`pictured ${scene} (${scheme}, 1280x820)`);
+}
+
+/** A surface the window's process draws in a window of its own (the island, the pill): its page at its own size, on an opaque
+ *  ground of the scheme's (the window itself is see-through, which a JPEG would flatten to black). */
+async function shootSurface(cdp: Cdp, nn: string, scene: string, surface: "island" | "pill"): Promise<boolean> {
+  const page = (await cdp.documents()).find((d) => new RegExp(`[?&]surface=${surface}(&|$)`).test(d.url));
+  if (page === undefined) { say(`SKIPPED ${nn}-${scene}: no ${surface} surface page in MOSS Code's process (documents: ${(await cdp.documents()).map((d) => d.url.slice(0, 50)).join(" | ")})`); return false; }
+  const ground = { light: { r: 0xe8, g: 0xe8, b: 0xe8, a: 1 }, dark: { r: 0x30, g: 0x30, b: 0x30, a: 1 } } as const;
+  try {
+    for (const scheme of ["light", "dark"] as const) {
+      await emulate(cdp, scheme);
+      await cdp.send("Emulation.setDefaultBackgroundColorOverride", { color: ground[scheme] }, page.session).catch(() => undefined);
+      await sleep(1_200);
+      const size = await cdp.evaluate(page.session, "[innerWidth, innerHeight]").catch(() => undefined);
+      const shot = await cdp.send<{ data: string }>("Page.captureScreenshot", { format: "png" }, page.session);
+      const file = `${nn}-${scene}-${scheme}.png`;
+      writeFileSync(join(OUT, file), Buffer.from(shot.data, "base64"));
+      shots.push(file);
+      say(`pictured ${file} (the ${surface}'s page, ${J(size)}, drawn by MOSS Code's own process)`);
+    }
+  } finally {
+    await cdp.send("Emulation.setDefaultBackgroundColorOverride", {}, page.session).catch(() => undefined);
+  }
+  return true;
+}
+
+/** What the window showed when a scene failed: a picture of it and every document's address, buttons and words, in the log. */
+async function dumpState(cdp: Cdp, nn: string, scene: string): Promise<void> {
+  try {
+    const root = await rootDoc(cdp);
+    const shot = await cdp.send<{ data: string }>("Page.captureScreenshot", { format: "png" }, root.session);
+    const file = `zz-failed-${nn}-${scene}.png`;
+    writeFileSync(join(OUT, file), Buffer.from(shot.data, "base64"));
+    say(`kept ${file}`);
+  } catch (e) { say(`no failure picture (${why(e)})`); }
+  for (const d of await cdp.documents().catch(() => [])) {
+    const seen = await cdp.evaluate(d.session, "JSON.stringify({ buttons: [...document.querySelectorAll('button, [role=tab], [role=menuitem], [role=menuitemradio]')].slice(0, 40).map((b) => (b.getAttribute('aria-label') || (b.innerText || '').trim()).slice(0, 30)), text: (document.body ? document.body.innerText : '').replace(/\\s+/g, ' ').slice(0, 300) })").catch(() => "gone");
+    say(`  doc ${d.url.slice(0, 90)} ${String(seen).slice(0, 900)}`);
+  }
+}
+
+const started = Date.now();
+async function scene(cdp: Cdp, nn: string, name: string, budgetMs: number, fn: () => Promise<void>): Promise<boolean> {
+  if (Date.now() - started > BUDGET_MS) { say(`SKIPPED ${nn} ${name}: the run's budget is spent`); return false; }
+  const t0 = Date.now();
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    await Promise.race([fn(), new Promise<never>((_, bad) => { timer = setTimeout(() => bad(new Error(`not done within ${Math.round(budgetMs / 1000)} s`)), budgetMs); })]);
+    say(`scene ${nn} ${name}: done in ${Math.round((Date.now() - t0) / 1000)} s`);
+    return true;
+  } catch (e) {
+    say(`SKIPPED ${nn} ${name}: ${why(e)}`);
+    await dumpState(cdp, nn, slug(name));
+    return false;
+  } finally { if (timer !== undefined) clearTimeout(timer); }
+}
+
+// ---------------------------------------------------------------------------------------------------------------------------------
+// The engine's side: sessions, turns and cards.
+
+type Ev = { type?: string };
+interface CardRow { id: string; hash: string; kind?: string; session?: string; pluginId?: string; options: { id: string; kind: string }[] }
+
+async function turnsDone(rpc: MossClient, id: string): Promise<number> {
+  const h = await rpc.request<{ events: Ev[] }>("session.history", { id, limit: 500 }).catch(() => ({ events: [] as Ev[] }));
+  return h.events.filter((e) => e.type === "turn_completed").length;
+}
+
+/** A card answered: its Approve pressed in the window where a sealed frame of it is drawn (the person's way), else over the
+ *  engine's card door as the preview's seeding does. Whether it is gone from the engine's list after. */
+async function answerCard(rpc: MossClient, cdp: Cdp, card: CardRow, label = "Approve"): Promise<boolean> {
+  const gone = async () => !(await rpc.request<{ cards: CardRow[] }>("card.list").catch(() => ({ cards: [] as CardRow[] }))).cards.some((c) => c.id === card.id);
+  const prefix = `moss-sealed://card/${encodeURIComponent(card.id)}/`;
+  for (const d of (await cdp.documents()).filter((x) => x.url.startsWith(prefix))) {
+    const at = await cdp.centerOf(d.session, "button", `=${label}`).catch(() => undefined);
+    if (at === undefined) continue;
+    await cdp.click(d.session, at.x, at.y).catch((e: unknown) => say(`card ${card.id}: the press failed (${why(e)})`));
+    const ok = await until(`card ${card.id} answered`, 8_000, async () => ((await gone()) ? true : undefined), 400).catch(() => false);
+    if (ok) { say(`card ${card.id} (${card.kind}): ${label} pressed in the window`); return true; }
+  }
+  const option = card.options.find((o) => o.kind === (label === "Deny" ? "deny" : "approve")) ?? card.options[0];
+  if (option === undefined) return false;
+  const frame = await rpc.request<{ channel: string }>("card.frame", { id: card.id });
+  const r = await rpc.request<{ accepted?: boolean; reason?: string }>("card.answer", { id: card.id, hash: card.hash, option: option.id, proof: { via: "sealed-frame", frame: frame.channel, input: "click", at: Date.now() } });
+  const ok = r.accepted !== false && await until(`card ${card.id} answered`, 8_000, async () => ((await gone()) ? true : undefined), 400).catch(() => false);
+  say(`card ${card.id} (${card.kind}): over the card door: ${J(r).slice(0, 200)}; ${ok ? "answered" : "still pending"}`);
+  return ok;
+}
+
+/** While the home is being filled: every card a seeding turn raises is answered (Approve), so none waits when a picture is taken. */
+function cardSweeper(rpc: MossClient, cdp: Cdp): { stop: () => void; answered: () => string[] } {
+  const done = new Set<string>();
+  const kinds: string[] = [];
+  let busy = false;
+  const timer = setInterval(() => {
+    if (busy) return;
+    busy = true;
+    void (async () => {
+      const listed = await rpc.request<{ cards: CardRow[] }>("card.list").catch(() => ({ cards: [] as CardRow[] }));
+      for (const card of listed.cards) {
+        if (done.has(card.id)) continue;
+        const ok = await answerCard(rpc, cdp, card).catch((e: unknown) => { say(`seeding: a card (${card.kind}) was not answered: ${why(e)}`); return false; });
+        if (ok) { done.add(card.id); kinds.push(card.kind ?? "?"); }
+      }
+    })().finally(() => { busy = false; });
+  }, 700);
+  return { stop: () => clearInterval(timer), answered: () => kinds };
+}
+
+function git(dir: string, args: string[], env: Record<string, string>): void {
+  const r = spawnSync("git", ["-c", "user.name=MOSS Pictures", "-c", "user.email=pictures@example.invalid", "-c", "commit.gpgsign=false", ...args], { cwd: dir, env: { ...process.env, ...env }, encoding: "utf8" });
+  if (r.status !== 0) say(`git ${args[0]} in ${dir}: ${(r.stderr ?? "").trim().slice(0, 200)}`);
+}
+
+/** A project folder in the run's user home, a git repository with one commit (the Changes panel reads the tree against HEAD). */
+function project(userHome: string, name: string, files: Record<string, string>): string {
+  const dir = join(userHome, "work", name);
+  for (const [rel, text] of Object.entries(files)) {
+    mkdirSync(dirname(join(dir, rel)), { recursive: true });
+    writeFileSync(join(dir, rel), text);
+  }
+  const env = { HOME: userHome, GIT_CONFIG_NOSYSTEM: "1" };
+  git(dir, ["init", "-q", "-b", "main"], env);
+  git(dir, ["add", "-A"], env);
+  git(dir, ["commit", "-q", "-m", `Start ${name}`], env);
+  return realpathSync(dir);
+}
+
+// ---------------------------------------------------------------------------------------------------------------------------------
+
+export async function run(ctx: Ctx): Promise<void> {
+  const { cdp, rpc } = ctx;
+  mkdirSync(OUT, { recursive: true });
+  if (FRONT !== undefined) writeFileSync(FRONT, "front");
+  if (APPEARANCE === undefined || FRONT === undefined) say("PROBE_APP_ENV names no appearance or front seam: dark/light follow the emulated media only, and the island cards may not be placed");
+  const userHome = join(ctx.root, "user");
+  say(`out ${OUT}; the user's home ${userHome}`);
+
+  // The projects first (the relay's scripts name their files).
+  const web = project(userHome, "web-app", {
+    "package.json": `${J({ name: "web-app", private: true, type: "module", scripts: { test: "node test/redirect.test.mjs" } }, null, 2)}\n`,
+    "src/auth/session.ts": SESSION_TS,
+    "src/auth/http.ts": "export type Response = { headers: Map<string, string>; status: number };\nexport function redirect(res: Response, to: string): void {\n  res.status = 302;\n  res.headers.set(\"location\", to);\n}\n",
+    "src/auth/store.ts": "export interface Session { returnTo?: string; clear(): void }\n",
+    "test/redirect.test.mjs": REDIRECT_TEST,
+    "README.md": "# web-app\n\nThe customer-facing web app.\n",
+  });
+  const api = project(userHome, "api-server", { "src/limiter.ts": LIMITER, "package.json": `${J({ name: "api-server", private: true }, null, 2)}\n`, "README.md": "# api-server\n" });
+  const mobile = project(userHome, "mobile-app", {
+    "src/screens/Settings.tsx": "import { LegacyNavBar } from \"../nav/LegacyNavBar\";\nexport const Settings = () => <LegacyNavBar title=\"Settings\" />;\n",
+    "src/screens/Profile.tsx": "import { LegacyNavBar } from \"../nav/LegacyNavBar\";\nexport const Profile = () => <LegacyNavBar title=\"Profile\" />;\n",
+    "src/screens/OrderHistory.tsx": "import { LegacyNavBar } from \"../nav/LegacyNavBar\";\nexport const OrderHistory = () => <LegacyNavBar title=\"Orders\" />;\n",
+    "src/screens/Home.tsx": "import { NavHeader } from \"../nav/NavHeader\";\nexport const Home = () => <NavHeader title=\"Home\" />;\n",
+    "src/nav/LegacyNavBar.tsx": "export const LegacyNavBar = ({ title }: { title: string }) => <header>{title}</header>;\n",
+    "src/nav/NavHeader.tsx": "export const NavHeader = ({ title }: { title: string }) => <header>{title}</header>;\n",
+  });
+  project(userHome, "docs-site", { "docs/index.md": "# Docs\n", "CHANGELOG.md": "# Changelog\n\n## 2.3.0\n\n- Dark mode for the docs site.\n" });
+  project(userHome, "cli-tool", { "packages/new-package/package.json": `${J({ name: "new-package", private: true }, null, 2)}\n`, "packages/new-package/src/index.ts": "export const hello = () => \"hello\";\n" });
+  // The approval card's file (the fake's ACCEPTANCE-EDIT edits it, in a folder of the home that asks before a change).
+  mkdirSync(join(userHome, ".acceptance"), { recursive: true });
+  writeFileSync(join(userHome, ".acceptance", "story_of_egypt.md"), "# Notes\n\nThe river rose each year.\nThe farmers waited.\nThen the fields were green.\n");
+  const table = scripts({ web, api, mobile });
+  const sizes: Script = {
+    phrase: "Which bundles grew the most in the last release?",
+    title: "Compare bundle sizes",
+    reply: [
+      "The editor accounts for 42 of the 50 KB increase. I’d start with its syntax highlighter.",
+      "",
+      "```openui-lang",
+      'root = Card([title, totals, files, actions])',
+      'title = CardHeader("Bundle sizes", "Production build · compressed")',
+      'totals = Stack([Stat("Previous", "280 KB"), Stat("Current", "330 KB"), Stat("Change", "+18%")], "row")',
+      'files = Table(["Bundle", "Previous", "Current", "Change"], [["Editor", "120 KB", "162 KB", "+42 KB"], ["Dashboard", "96 KB", "106 KB", "+10 KB"], ["Shared", "64 KB", "62 KB", "−2 KB"]])',
+      'actions = Buttons([Button("Inspect editor imports", null, "primary"), Button("Show all bundles")])',
+      "```",
+    ].join("\n"),
+  };
+  const budget: Script = {
+    phrase: "Help me set a bundle size budget for the editor.",
+    title: "Editor build budget",
+    reply: [
+      "The editor is at 162 KB. A 150 KB limit would flag the current build.",
+      "",
+      "```openui-lang",
+      '$limit = 150',
+      '$mode = "warn"',
+      '$format = "gzip"',
+      'root = Card([form])',
+      'form = Form("Bundle budget", [limit, format, mode], Buttons([Button("Draft the check", null, "primary"), Button("Show an example")]))',
+      'limit = FormControl("Size limit (KB)", Slider("limit", 100, 200, 5, $limit))',
+      'format = FormControl("Compression", Select("format", [Option("gzip", "Gzip"), Option("brotli", "Brotli")], "Format", $format))',
+      'mode = FormControl("When over budget", RadioGroup("mode", [Option("warn", "Warn only"), Option("fail", "Fail the build")], $mode))',
+      "```",
+    ].join("\n"),
+  };
+  if (README) {
+    for (const tone of ["light", "dark"]) {
+      writeFileSync(join(web, tone + ".png"), readFileSync(join(import.meta.dir, "../build/Icon.icon/Assets/icon-" + tone + ".png")));
+    }
+    table.push(...codeReplies.map(({ key, phrase, title, program }) => ({
+      phrase, title, reply: replyFence(program) + (key === "gallery" ? "\n\n![Light](home/Studio/work/web-app/light.png) ![Dark](home/Studio/work/web-app/dark.png)" : ""),
+    })));
+  }
+  table.push(sizes, budget, ...replyExamples.map(({ phrase, title, program }) => ({ phrase, title, reply: replyFence(program) })));
+
+  // The relay takes the fake's own port (the engine's settings already name it): a fake of this run's own answers behind it.
+  const upstream = startFakeAnthropic({ key: ctx.dummyKey, writePath: join(userHome, ".acceptance", "w.txt"), writeContent: "x\n", slowHoldMs: 15 * 60_000 });
+  const port = Number(new URL(ctx.fake.url).port);
+  ctx.fake.close();
+  await sleep(300);
+  let relay: ReturnType<typeof startRelay> | undefined;
+  for (let i = 0; i < 10 && relay === undefined; i++) {
+    try { relay = startRelay(port, upstream.url, table); } catch (e) { say(`the relay could not take port ${port} yet (${why(e)})`); await sleep(500); }
+  }
+  if (relay === undefined) {
+    // The port stayed taken: the relay on a port of its own, and the engine's settings pointed at it (read at each call).
+    relay = startRelay(0, upstream.url, table);
+    const settings = join(ctx.home, "settings.json");
+    const s = JSON.parse(readFileSync(settings, "utf8")) as { providers?: Record<string, { baseUrl?: string }> };
+    s.providers = { ...(s.providers ?? {}), anthropic: { baseUrl: relay.url } };
+    writeFileSync(settings, `${J(s)}\n`, { mode: 0o600 });
+    say(`the relay is on ${relay.url}; the engine's settings point at it`);
+  } else {
+    say(`the relay holds the fake's port ${port}; the fake behind it is ${upstream.url}`);
+  }
+
+  const docs = await cdp.documents().catch(() => []);
+  say(`documents at the start: ${docs.map((d) => d.url.slice(0, 70)).join(" | ")}`);
+  const computer = (await rpc.request<{ computers: { name: string }[] }>("computer.list", {})).computers[0]?.name;
+  if (computer === undefined) throw new Error("computer.list lists no environment");
+  if (README && computer !== "Studio") {
+    say(`README LEAK: this environment is named "${computer}", not "Studio": no README pictures`);
+    writeFileSync(join(OUT, "README-LEAKS.txt"), `the environment is not named Studio\n`, { flag: "a" });
+    return;
+  }
+  const rootOf = (dir: string) => `home/${computer}/work/${dir.split("/").pop()}`;
+
+  // 1. A fresh home, first open: the setup guide as the app shows it, then the empty start page.
+  let signedIn = false;
+  await scene(cdp, "01", "first open", 6 * 60_000, async () => {
+    await until("the window's shell", 120_000, () => docWith(cdp, ".cl-window, .cl-sidebar, [data-moss-welcome-step]"));
+    const guide = await until("the setup guide", 60_000, () => docWith(cdp, "[data-moss-welcome-step]")).catch(() => undefined);
+    if (guide === undefined) { say("01: no setup guide showed on the fresh home"); await shoot(cdp, "01", "first-open"); return; }
+    if (README && await docWith(cdp, "[data-moss-welcome=begin]")) {
+      await press(cdp, "Skip for now", "[data-moss-welcome=skip]");
+      return;
+    }
+    await until("the guide's provider list", 60_000, () => docWith(cdp, "[data-moss-provider]")).catch(() => say("01: the guide listed no provider within 60 s"));
+    await sleep(1_500);
+    await shoot(cdp, "01", "first-open-guide");
+    const plugin = "moss/model-anthropic";
+    const field = `[data-moss-key="${plugin}#0"]`;
+    for (let i = 0; i < 3 && (await docWith(cdp, field)) === undefined; i++) {
+      await press(cdp, "Anthropic's row in the guide", `[data-moss-open="${plugin}"]`, undefined, 30_000).catch((e: unknown) => say(`01: ${why(e)}`));
+      await sleep(800);
+    }
+    const terms = `[data-moss-terms="${plugin}"]`;
+    if ((await docWith(cdp, terms)) !== undefined) await press(cdp, "Anthropic's terms", terms);
+    const f = await until("the key field", 20_000, () => docWith(cdp, field));
+    await press(cdp, "the key field", field);
+    await cdp.evaluate(f.session, `(() => { const e = document.querySelector(${J(field)}); e.focus(); e.select?.(); return true; })()`);
+    await cdp.send("Input.insertText", { text: ctx.dummyKey }, f.session);
+    await sleep(300);
+    await press(cdp, "Save", `[data-moss-save="${plugin}#0"]`);
+    await until("Anthropic signed in, in the guide", 30_000, () => docWith(cdp, `[data-moss-auth="${plugin}#0"] .moss-page__ok`));
+    signedIn = true;
+    await shoot(cdp, "01", "first-open-guide-key-added");
+    await press(cdp, "Next", "[data-moss-welcome=next]");
+    await until("the guide's model step", 20_000, () => docWith(cdp, "[data-moss-welcome-step=model]")).catch(() => undefined);
+    await sleep(800);
+    await shoot(cdp, "01", "first-open-guide-model");
+    await press(cdp, "Next", "[data-moss-welcome=next]");
+    await until("the guide's done step", 20_000, () => docWith(cdp, "[data-moss-welcome-step=done]")).catch(() => undefined);
+    await sleep(800);
+    await shoot(cdp, "01", "first-open-guide-done");
+    await press(cdp, "Start", "[data-moss-welcome=start]");
+  });
+  if (!signedIn) {
+    // The guide didn't take the key: the provider signed in over the engine's own door, as the preview does.
+    try {
+      const plugin = "moss/model-anthropic";
+      const auth = await until("plugin.auth.list served", 90_000, async () => await rpc.request<{ auth: { index: number; method: string }[] }>("plugin.auth.list", { id: plugin }).catch(() => undefined), 500);
+      const entry = auth.auth.find((a) => a.method === "api-key");
+      if (entry === undefined) throw new Error("no api-key sign-in for Anthropic");
+      const r = await rpc.request<{ state: string }>("plugin.auth.signIn", { id: plugin, index: entry.index, key: ctx.dummyKey });
+      say(`signed in over the engine's door: ${r.state}`);
+      await escape(cdp);
+      for (const sel of ["[data-moss-welcome=skip]"]) if ((await docWith(cdp, sel)) !== undefined) await press(cdp, "Skip for now", sel).catch(() => undefined);
+    } catch (e) { say(`the sign-in over the engine's door failed: ${why(e)}`); }
+  }
+  await scene(cdp, "01", "empty start page", 2 * 60_000, async () => {
+    await until("the start page (the canvas)", 60_000, () => docWith(cdp, "section.cv"));
+    await sleep(1_500);
+    await shoot(cdp, "01", "start-page-empty");
+  });
+
+  // 2. A lived-in home: sessions with titles and a turn each, made through the engine's own doors as the app makes them.
+  const sweeper = cardSweeper(rpc, cdp);
+  const made: { id: string; what: string }[] = [];
+  const start = async (dir: string, phrase: string): Promise<string> => (await rpc.request<{ session: string }>("agent.start", { backend: "moss-code", computer, root: rootOf(dir), model: MODEL, prompt: phrase }, 60_000)).session;
+  const turnEnded = (id: string, n: number) => until(`turn ${n} of ${id}`, 150_000, async () => ((await turnsDone(rpc, id)) >= n ? true : undefined), 700);
+  const send = (id: string, text: string) => rpc.request("session.send", { id, message: { text, clientMessageId: randomUUID() } }, 30_000);
+  let webSession: string | undefined;
+  await scene(cdp, "02", "seeding the sessions", 12 * 60_000, async () => {
+    const seed = async (dir: string, phrases: string[], what: string): Promise<string> => {
+      const id = await start(dir, phrases[0]!);
+      made.push({ id, what });
+      if (dir === web) webSession = id;
+      await turnEnded(id, 1);
+      for (let i = 1; i < phrases.length; i++) { await send(id, phrases[i]!); await turnEnded(id, i + 1); }
+      const title = await until(`${what}'s title`, 60_000, async () => (await rpc.request<{ session: { title?: string } }>("session.get", { id })).session.title).catch(() => "(none)");
+      say(`seeded ${what}: ${id}, titled "${title}"`);
+      return id;
+    };
+    // The README's canvas holds four sessions (a fifth would be cut off at the window's foot).
+    if (!README) await seed(join(userHome, "work", "docs-site"), [table[3]!.phrase], "a plain answer (docs-site)");
+    await seed(api, [table[2]!.phrase], "a Read (api-server)");
+    const navSession = await seed(mobile, [table[4]!.phrase], "a Bash (mobile-app)");
+    if (README) {
+      // One session messages the one just made (the canvas draws a line between them, the two side by side in its column).
+      const study = table.find((t) => t.phrase === STUDY_PHRASE);
+      if (study === undefined) throw new Error("no study script");
+      study.directive = `ACCEPTANCE-CALLS ${J([{ tool: "SendMessage", input: { to: navSession, message: "I am checking the docs site too: the navigation notes will be in docs-site/NOTES.md." } }])}`;
+      const id = await start(join(userHome, "work", "docs-site"), STUDY_PHRASE);
+      made.push({ id, what: "a session that messages another (docs-site)" });
+      await turnEnded(id, 1);
+      await turnEnded(navSession, 2).catch(() => say("02: the navigation session did not answer the message"));
+    }
+    webSession = await seed(web, [table[0]!.phrase, table[1]!.phrase], "Read, Bash, then Edit and Bash (web-app)");
+    if (README) {
+      // A second question to the api-server session, its turn held open: that block is working (it kept its title from the first).
+      const apiId = made.find((m) => m.what.includes("api-server"))?.id;
+      if (apiId !== undefined) { await send(apiId, HELD_PHRASE); await sleep(5_000); }
+    }
+    say(`the relay saw ${relay!.seen()} model requests; the cards answered while seeding: ${sweeper.answered().join(", ") || "none"}`);
+    const after = readFileSync(join(web, "src", "auth", "session.ts"), "utf8");
+    say(`the web-app Edit ${after.includes("session.clear();\n  redirect(res, \"/login\")") ? "applied" : "did NOT apply"} on disk`);
+  });
+  sweeper.stop();
+
+  await scene(cdp, "02", "start page with sessions", 3 * 60_000, async () => {
+    await press(cdp, "the sidebar's New session", ".cl-sidebar__action", "New session", 30_000).catch((e: unknown) => say(`02: ${why(e)}`));
+    await until("the canvas", 60_000, () => docWith(cdp, "section.cv"));
+    await sleep(2_500);
+    if (README) {
+      const blocks = await cdp.evaluate((await docWith(cdp, "section.cv"))!.session, "document.querySelector('section.cv').innerText").catch(() => "");
+      if (String(blocks).includes("Untitled session")) say("02: a session block is still untitled");
+      await shootReadme(cdp, "readme-canvas");
+    }
+    await shoot(cdp, "02", "start-page-sessions");
+  });
+
+  const openSession = async (id: string) => {
+    await rpc.request("session.attach", { id }).catch(() => undefined);
+    await toCodingSession(cdp, id, (what, selector, text, ms) => press(cdp, what, selector, text, ms));
+    await sleep(2_000);
+  };
+  await scene(cdp, "02", "a coding session with tool calls", 3 * 60_000, async () => {
+    const target = webSession ?? made[made.length - 1]?.id;
+    if (target === undefined) throw new Error("no session was made");
+    await openSession(target);
+    await until("the session's answer on screen", 30_000, async () => docWith(cdp, ".cl-conv__unit", "redirect test passes")).catch(() => say("02: the last answer's words weren't found on screen"));
+    await sleep(1_000);
+    if (README) {
+      // The tool rows stay closed; the conversation at its end, the model menu open with its checked row in the middle.
+      const PILL = ".cl-composer button[aria-label^=\"Model:\"]";
+      const CHECKED = "[role=menu] [role=menuitemradio][aria-checked=true]";
+      const toEnd = async () => {
+        const conv = await docWith(cdp, ".cl-conv");
+        if (conv === undefined) return;
+        // The last unit to the bottom of whatever scrolls it (every scrolling ancestor, the document too).
+        const seen = await cdp.evaluate(conv.session, `(() => {
+          const c = document.querySelector('.cl-conv');
+          c.scrollTop = c.scrollHeight;
+          const last = [...document.querySelectorAll('.cl-conv__unit')].pop();
+          if (last) last.scrollIntoView({ block: 'end' });
+          const r = (e) => { const b = e.getBoundingClientRect(); return [Math.round(b.top), Math.round(b.bottom)]; };
+          return JSON.stringify({ conv: r(c), scroll: [c.scrollTop, c.scrollHeight, c.clientHeight], last: last ? r(last) : null, units: document.querySelectorAll('.cl-conv__unit').length, inner: innerHeight });
+        })()`).catch((e: unknown) => why(e));
+        say(`readme-model-menu: the conversation ${String(seen)}`);
+      };
+      const openMenu = async () => {
+        await toEnd();
+        if ((await docWith(cdp, CHECKED)) === undefined) await press(cdp, "the model button", PILL);
+        const m = await until("the model menu's checked row", 15_000, () => docWith(cdp, CHECKED));
+        // The menu's own list scrolled (never scrollIntoView, which scrolls the conversation behind it too).
+        await cdp.evaluate(m.session, `(() => {
+          const row = document.querySelector(${J(CHECKED)});
+          let box = row.parentElement;
+          while (box && !(box.scrollHeight > box.clientHeight + 1 && /auto|scroll/.test(getComputedStyle(box).overflowY))) box = box.parentElement;
+          if (box) box.scrollTop += row.getBoundingClientRect().top - box.getBoundingClientRect().top - (box.clientHeight - row.offsetHeight) / 2;
+          return true;
+        })()`);
+        await sleep(300);
+        await toEnd();
+        await sleep(600);
+        const menu = await cdp.evaluate(m.session, `JSON.stringify([...document.querySelectorAll('[role=menu]')].map((e) => { const b = e.getBoundingClientRect(); return [Math.round(b.left), Math.round(b.top), Math.round(b.width), Math.round(b.height)]; }))`).catch((e: unknown) => why(e));
+        say(`readme-model-menu: the menu's boxes ${String(menu)} in ${m.url.slice(0, 40)}`);
+      };
+      await shootReadme(cdp, "readme-model-menu", openMenu);
+      await escape(cdp);
+      return;
+    }
+    await shoot(cdp, "02", "session-tools");
+    // The tool rows opened as a person opens them (a press on the row), the latest first: the Edit's diff, then the Read.
+    let opened = 0;
+    for (const row of ["Used Edit", "Used Bash", "Used Read"]) {
+      const done = await press(cdp, `the "${row}" row`, "button, [role=button], summary", row, 6_000).then(() => true, () => false);
+      if (done) { opened++; await sleep(700); }
+    }
+    say(`02: tool rows opened: ${opened}`);
+    if (opened > 0) {
+      await shoot(cdp, "02", "session-tools-open");
+      const conv = await docWith(cdp, ".cl-conv__unit");
+      if (conv !== undefined) {
+        await cdp.evaluate(conv.session, "(() => { const u = [...document.querySelectorAll('.cl-conv__unit')]; const t = u.find((e) => (e.innerText || '').includes('Used Edit')); t?.scrollIntoView({ block: 'start' }); return true; })()").catch(() => undefined);
+        await sleep(800);
+        await shoot(cdp, "02", "session-tools-edit");
+      }
+    }
+  });
+
+  if (README) {
+    await escape(cdp);
+    const id = await start(web, sizes.phrase);
+    await turnEnded(id, 1);
+    await openSession(id);
+    const answer = await until("the visual reply in the coding transcript", 30_000, () => docWith(cdp, ".cl-conv-ui__table", "Editor"));
+    for (const scheme of ["light", "dark"] as const) {
+      await shootReadme(cdp, "readme-openui-transcript-" + scheme, async () => {
+        await cdp.evaluate(answer.session, "document.querySelector('.cl-conv-ui__card').scrollIntoView({block:'nearest'})");
+        await sleep(350);
+      }, scheme);
+    }
+    const form = await start(web, budget.phrase);
+    await turnEnded(form, 1);
+    await openSession(form);
+    const options = await until("the budget choices", 30_000, () => docWith(cdp, ".cl-conv-ui__form", "Warn only"));
+    await shootReadme(cdp, "readme-openui-choices-light");
+    await press(cdp, "Fail the build", '.cl-conv-ui input[value="fail"]');
+    await until("the selected budget option", 8_000, () => docWith(cdp, '.cl-conv-ui input[value="fail"]:checked'));
+    for (const scheme of ["light", "dark"] as const) {
+      await shootReadme(cdp, "readme-openui-selected-" + scheme, async () => {
+        await cdp.evaluate(options.session, "document.querySelector('.cl-conv-ui__form').scrollIntoView({block:'nearest'})");
+      }, scheme);
+    }
+    for (const example of [...replyExamples, ...codeReplies]) {
+      const session = await start(web, example.phrase);
+      await turnEnded(session, 1);
+      await openSession(session);
+      const region = await until(example.title, 30_000, () => docWith(cdp, ".cl-conv-ui__card", codeReplies.some(r => r.key === example.key) ? example.title : undefined));
+      if (example.key === "weather") {
+        await until("both reported scores", 10_000, () => cdp.evaluate(region.session,
+          "Array.from(document.querySelectorAll('.cl-conv-ui__stat-value'), el => el.textContent).slice(-2).join('-') === '2-1' || undefined"));
+      }
+      if (example.key === "gallery") {
+        // If this host has no reply preview, exercise the same file picker the
+        // person uses. No file contents or paths go into the reply programme.
+        for (const tone of ["light", "dark"]) {
+          const selector = 'input[data-picture="' + tone + '.png"]';
+          if (!(await cdp.evaluate(region.session, "!!document.querySelector(" + J(selector) + ")"))) continue;
+          say("App artwork: selecting local " + tone + " image");
+          const { root } = await cdp.send<{ root: { nodeId: number } }>("DOM.getDocument", {}, region.session);
+          const { nodeId } = await cdp.send<{ nodeId: number }>("DOM.querySelector", { nodeId: root.nodeId, selector }, region.session);
+          await cdp.send("DOM.setFileInputFiles", { nodeId, files: [join(web, tone + ".png")] }, region.session);
+        }
+        await until("both gallery images decoded", 10_000, () => cdp.evaluate(region.session,
+          "Array.from(document.querySelectorAll('.cl-code-picture img')).filter(el => el.naturalWidth > 0).length === 2 || undefined"));
+      }
+      for (const scheme of ["light", "dark"] as const) {
+        await shootReadme(cdp, "readme-openui-" + example.key + "-" + scheme, async () => {
+          await cdp.evaluate(region.session, "document.querySelector('.cl-conv-ui__card').scrollIntoView({block:'nearest'})");
+        }, scheme);
+      }
+    }
+    say(`README pictures (${shots.length}): ${shots.join(" ")}`);
+    relay.stop();
+    upstream.close();
+    return;
+  }
+  await scene(cdp, "02", "the side panels", 5 * 60_000, async () => {
+    const holder = await until("the panel toggles", 20_000, () => docWith(cdp, "button.cl-panel-toggle"));
+    const labels = (await cdp.evaluate(holder.session, "[...document.querySelectorAll('button.cl-panel-toggle')].map((b) => b.getAttribute('aria-label') || '')")) as string[];
+    say(`02: the panel toggles: ${labels.join(", ")}`);
+    for (const label of labels.filter((l) => l !== "")) {
+      const on = `button.cl-panel-toggle[aria-label=${J(label)}]`;
+      await press(cdp, `the ${label} toggle`, `${on}[aria-pressed=false]`, undefined, 10_000).catch(() => press(cdp, `the ${label} toggle`, on, undefined, 10_000));
+      await sleep(2_500);
+      await shoot(cdp, "02", `session-panel-${slug(label)}`);
+      // A shortcut is drawn only while the panel is closed: the panel button closes what it opened; the panel and session buttons close themselves.
+      const off = label === "Panel" || label === "Session" ? `${on}[aria-pressed=true]` : "button.cl-panel-toggle[aria-label=Panel][aria-pressed=true]";
+      await press(cdp, `the ${label} toggle again`, off, undefined, 10_000).catch((e: unknown) => say(`02: ${label} didn't close (${why(e)})`));
+      await sleep(800);
+    }
+  });
+
+  // 3. The composer's model menu, open (and its Effort section when the model lists efforts).
+  await scene(cdp, "03", "the model menu", 3 * 60_000, async () => {
+    const PILL = ".cl-composer button[aria-label^=\"Model:\"]";
+    const MENU = "[role=menu] [role=menuitemradio]";
+    const openMenu = async () => {
+      if ((await docWith(cdp, MENU)) !== undefined) return;
+      await press(cdp, "the model button", PILL);
+      await until("the model menu's rows", 15_000, async () => {
+        const d = await docWith(cdp, MENU);
+        return d === undefined ? undefined : Number(await cdp.evaluate(d.session, `document.querySelectorAll(${J(MENU)}).length`)) >= 2 ? true : undefined;
+      });
+    };
+    const composer = await until("the composer", 20_000, () => docWith(cdp, ".cl-composer"));
+    const buttons = await cdp.evaluate(composer.session, "[...document.querySelectorAll('.cl-composer button')].map((b) => b.getAttribute('aria-label') || (b.innerText || '').trim()).filter(Boolean).join(' | ')").catch(() => "?");
+    say(`03: the composer's buttons: ${String(buttons)}`);
+    await openMenu();
+    await sleep(800);
+    await shoot(cdp, "03", "model-menu", openMenu);
+    const effort = await docWith(cdp, "[role=menu] [role=group][aria-label=Effort]");
+    if (effort !== undefined) {
+      const toEffort = async () => { await openMenu(); await cdp.evaluate((await docWith(cdp, "[role=menu] [role=group][aria-label=Effort]"))!.session, "document.querySelector('[role=menu] [role=group][aria-label=Effort]').scrollIntoView({ block: 'center' })"); };
+      await toEffort();
+      await sleep(600);
+      await shoot(cdp, "03", "model-menu-effort", toEffort);
+    } else say("03: the menu has no Effort section for this model");
+    await escape(cdp);
+    // A separate effort control, if the composer has one.
+    const effortButton = ".cl-composer button[aria-label^=\"Effort\"]";
+    if ((await docWith(cdp, effortButton)) !== undefined) {
+      const openEffort = async () => { if ((await docWith(cdp, "[role=menu]")) === undefined) await press(cdp, "the effort button", effortButton); };
+      await openEffort();
+      await sleep(600);
+      await shoot(cdp, "03", "effort-menu", openEffort);
+      await escape(cdp);
+    }
+  });
+
+  // 4. Settings: every section, one picture each.
+  await scene(cdp, "04", "Settings", 10 * 60_000, async () => {
+    await press(cdp, "the Settings button", "button[aria-label=Settings]", undefined, 30_000);
+    const page = await until("the Settings dialog", 30_000, () => docWith(cdp, ".cl-settings button.cl-settings__section"));
+    const sections = (await cdp.evaluate(page.session, "[...document.querySelectorAll('button.cl-settings__section')].map((b) => (b.innerText || '').trim())")) as string[];
+    say(`04: the Settings sections: ${sections.join(", ")}`);
+    let k = 0;
+    for (const name of sections) {
+      k++;
+      try {
+        await press(cdp, `the ${name} section`, "button.cl-settings__section", `=${name}`, 10_000);
+        await sleep(1_500);
+        await shoot(cdp, "04", `settings-${String(k).padStart(2, "0")}-${slug(name)}`);
+        // What a page opens in place, and a page longer than the window at its end.
+        const file = `settings-${String(k).padStart(2, "0")}-${slug(name)}`;
+        const opens = ({ models: "[data-item='model.default'] [data-pick-open]", tools: ".cl-settings__fold", plugins: "[data-plugin-settings='moss/web']" } as Record<string, string>)[slug(name)];
+        if (opens !== undefined) {
+          try {
+            await press(cdp, `what ${name} opens`, opens, undefined, 10_000);
+            await sleep(1_000);
+            await shoot(cdp, "04", `${file}-open`);
+          } catch (e) { say(`SKIPPED 04 settings ${name}, open: ${why(e)}`); }
+        }
+        const long = await docWith(cdp, ".cl-settings__page");
+        if (opens === undefined && long !== undefined && (await cdp.evaluate(long.session, "(() => { const p = document.querySelector('.cl-settings__page'); if (p.scrollHeight <= p.clientHeight + 8) return false; p.scrollTop = p.scrollHeight; return true; })()")) === true) {
+          await sleep(500);
+          await shoot(cdp, "04", `${file}-end`);
+        }
+        if (slug(name).startsWith("keys")) {
+          // Conversation's live-source keys (currency, stock, weather, Google Maps): pictured with none
+          // saved, then with a dummy key saved for the first, its value never shown. The dummy goes in
+          // over the engine's own door, as Anthropic's above; only its state is read back.
+          try {
+            await press(cdp, "Add a provider", "[data-keys-add-open]", undefined, 10_000);
+            const field = await until("the keys search field", 10_000, () => docWith(cdp, "[data-keys-find]"));
+            await press(cdp, "the keys search field", "[data-keys-find]", undefined, 10_000);
+            await cdp.evaluate(field.session, `(() => { const e = document.querySelector("[data-keys-find]"); e.focus(); e.select?.(); return true; })()`);
+            await cdp.send("Input.insertText", { text: "Conversation" }, field.session);
+            await until("Conversation's key rows", 10_000, () => docWith(cdp, '[data-key-row^="moss/conversation"]'));
+            await sleep(800);
+            await shoot(cdp, "04", "settings-keys-live-none");
+            const r = await rpc.request<{ state: string }>("plugin.auth.signIn", { id: "moss/conversation", index: 0, key: ctx.dummyKey });
+            say(`04: Conversation's first live key signed in (${r.state})`);
+            await until("the saved live key read back", 30_000, async () => {
+              const list = await rpc.request<{ auth: { index: number; state: string }[] }>("plugin.auth.list", { id: "moss/conversation" }).catch(() => undefined);
+              return list?.auth.find((a) => a.index === 0)?.state === "signed-in" ? true : undefined;
+            });
+            await press(cdp, "Settings' close button", ".cl-settings__close", undefined, 10_000).catch(() => escape(cdp));
+            await press(cdp, "the Settings button", "button[aria-label=Settings]", undefined, 30_000);
+            await until("the Settings dialog again", 30_000, () => docWith(cdp, ".cl-settings button.cl-settings__section"));
+            await press(cdp, `the ${name} section again`, "button.cl-settings__section", `=${name}`, 10_000);
+            await sleep(1_500);
+            await shoot(cdp, "04", "settings-keys-live-one");
+          } catch (e) { say(`SKIPPED 04 settings live keys: ${why(e)}`); }
+        }
+      } catch (e) { say(`SKIPPED 04 settings ${name}: ${why(e)}`); }
+    }
+    await press(cdp, "Settings' close button", ".cl-settings__close", undefined, 10_000).catch(() => escape(cdp));
+  });
+
+  // 7. A choice drawn as buttons in the page (never a native menu): Settings' theme plugin and approval levels. The Plugins page's own
+  //    choice setting (a plugin with a choice in its manifest) is not pictured here: this probe installs no such plugin and has no
+  //    route to the Plugins page's detail, so 07-choice-plugin-setting is skipped (said below).
+  await scene(cdp, "07", "choices as buttons", 4 * 60_000, async () => {
+    say("SKIPPED 07-choice-plugin-setting: the picture comes from the shell gallery's story plugin-index/detail-choice (printed by the gallery job as 07-choice-plugin-setting)");
+    await press(cdp, "the Settings button", "button[aria-label=Settings]", undefined, 30_000);
+    await until("the Settings dialog", 30_000, () => docWith(cdp, ".cl-settings button.cl-settings__section"));
+    try {
+      await press(cdp, "the Appearance section", "button.cl-settings__section", "=Appearance", 10_000);
+      await until("the theme plugin's choice", 10_000, () => docWith(cdp, ".cl-settings [role=radiogroup][aria-label=Theme]"));
+      await sleep(800);
+      await shoot(cdp, "07", "choice-theme-plugin");
+    } catch (e) { say(`SKIPPED 07-choice-theme-plugin: ${why(e)}`); }
+    try {
+      await press(cdp, "the Approval level section", "button.cl-settings__section", "=Approval level", 10_000);
+      await until("the levels' choice", 10_000, () => docWith(cdp, ".cl-settings [role=radiogroup][aria-label$=\"'s level\"]"));
+      await sleep(800);
+      await shoot(cdp, "07", "choice-levels");
+    } catch (e) { say(`SKIPPED 07-choice-levels: ${why(e)}`); }
+    await press(cdp, "Settings' close button", ".cl-settings__close", undefined, 10_000).catch(() => escape(cdp));
+  });
+
+  // 6 (first half): the island and the pill at rest, as MOSS Code's own process draws them (no background host under this run).
+  await scene(cdp, "06", "the island and the pill at rest", 2 * 60_000, async () => {
+    const surfaces = (await cdp.documents()).filter((d) => /[?&]surface=/.test(d.url)).map((d) => d.url);
+    say(`06: surface pages in MOSS Code's process: ${surfaces.join(" | ") || "none"}`);
+    await shootSurface(cdp, "06", "pill-idle", "pill");
+    await shootSurface(cdp, "06", "island-idle", "island");
+  });
+
+  // 5. Cards in a coding session: a question, an approval (and the island with it), a plugin's OK card (and the island with it).
+  const cardFor = (match: (c: CardRow) => boolean, ms: number) => until("the card", ms, async () => (await rpc.request<{ cards: CardRow[] }>("card.list").catch(() => ({ cards: [] as CardRow[] }))).cards.find(match), 500);
+  const islandHolds = async (cardId: string): Promise<boolean> => {
+    const page = (await cdp.documents()).find((d) => /[?&]surface=island/.test(d.url));
+    if (page === undefined) return false;
+    const own = new Set(((await cdp.evaluate(page.session, "[...document.querySelectorAll('iframe')].map((f) => f.src)").catch(() => [])) as string[]) ?? []);
+    for (const d of await cdp.documents()) {
+      if (!own.has(d.url) && d.session !== page.session) continue;
+      const n = Number(await cdp.evaluate(d.session, `document.querySelectorAll('[data-moss-card="${cardId}"]').length`).catch(() => 0));
+      if (n > 0) return true;
+    }
+    return false;
+  };
+  const islandWith = async (nn: string, name: string, cardId: string) => {
+    if (FRONT !== undefined) writeFileSync(FRONT, "back");
+    const held = await until("the island holding the card", 30_000, async () => ((await islandHolds(cardId)) ? true : undefined)).catch(() => false);
+    if (!held) say(`${nn}-${name}: the island never held the card (pictured as it is)`);
+    await sleep(2_500);
+    await shootSurface(cdp, nn, name, "island");
+    if (FRONT !== undefined) writeFileSync(FRONT, "front");
+    await sleep(1_000);
+  };
+
+  await scene(cdp, "05", "a question card", 4 * 60_000, async () => {
+    const id = await start(join(userHome, "work", "cli-tool"), table[5]!.phrase);
+    await openSession(id);
+    await until("the question card, pending, in the conversation", 120_000, () => docWith(cdp, ".cl-conv-question[data-state=pending]"));
+    await sleep(1_500);
+    await shoot(cdp, "05", "question-card");
+  });
+
+  await scene(cdp, "05", "an approval card", 4 * 60_000, async () => {
+    const id = await start(join(userHome, "work", "docs-site"), table[6]!.phrase);
+    await openSession(id);
+    const card = await cardFor((c) => c.session === id, 120_000);
+    say(`05: the approval card: ${card.kind ?? "?"} (${card.options.map((o) => o.kind).join("/")})`);
+    await until("the card's sealed frames in the window", 30_000, async () => (await cdp.documents()).some((d) => d.url.startsWith(`moss-sealed://card/${encodeURIComponent(card.id)}/`)) ? true : undefined).catch(() => say("05: no sealed frame of the card was found in the window"));
+    await sleep(2_000);
+    await shoot(cdp, "05", "approval-card");
+    for (const width of [1024, 900, 800]) {
+      await shoot(cdp, "05", `approval-card-${width}`, undefined, width);
+    }
+    await cdp.send("Emulation.setDeviceMetricsOverride", { width: 1280, height: 800, deviceScaleFactor: 1, mobile: false }, (await rootDoc(cdp)).session);
+    await islandWith("06", "island-approval-card", card.id);
+    await answerCard(rpc, cdp, card).catch((e: unknown) => say(`05: the approval card was not answered: ${why(e)}`));
+  });
+
+  await scene(cdp, "05", "a plugin's OK card", 4 * 60_000, async () => {
+    await press(cdp, "the sidebar's New session", ".cl-sidebar__action", "New session", 30_000).catch((e: unknown) => say(`05: ${why(e)}`));
+    await sleep(1_500);
+    const folder = join(ctx.root, "plugin-src", "word-count");
+    mkdirSync(join(folder, "host"), { recursive: true });
+    writeFileSync(join(folder, "moss.json"), `${J({ manifest: 1, id: "word-count", name: "Word count", description: "Counts the words in the files of a session's folder.", version: "1.0.0", engines: { moss: "^1.0.0" }, host: { entry: "host/index.ts", runtime: "bun", start: "each" } }, null, 2)}\n`);
+    writeFileSync(join(folder, "host", "index.ts"), "export async function start(): Promise<void> {}\nexport async function stop(): Promise<void> {}\n");
+    const installed = await rpc.request<{ id: string; card?: string }>("plugin.install", { source: { from: "folder", path: folder } }, 60_000);
+    const card = await cardFor((c) => (installed.card !== undefined && c.id === installed.card) || c.pluginId === installed.id, 30_000);
+    await sleep(2_500);
+    const frames = (await cdp.documents()).filter((d) => d.url.startsWith(`moss-sealed://card/${encodeURIComponent(card.id)}/`));
+    say(`05: the OK card's sealed frames: ${frames.length}; in: ${(await Promise.all(frames.map(async (f) => (await cdp.ancestry(f.session)).slice(-1)[0] ?? "?"))).join(" | ")}`);
+    await shoot(cdp, "05", "plugin-ok-card");
+    await islandWith("06", "island-plugin-ok-card", card.id);
+    await answerCard(rpc, cdp, card).catch((e: unknown) => say(`05: the OK card was not answered: ${why(e)}`));
+  });
+
+  if (APPEARANCE !== undefined) writeFileSync(APPEARANCE, "system");
+  say(`made sessions: ${made.map((m) => `${m.what} ${m.id}`).join("; ")}`);
+  say(`the relay saw ${relay.seen()} model requests in all`);
+  say(`pictures (${shots.length}): ${shots.join(" ")}`);
+  relay.stop();
+  upstream.close();
+}

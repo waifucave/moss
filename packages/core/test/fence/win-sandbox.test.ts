@@ -4,6 +4,7 @@ import { describe, expect, test } from "bun:test";
 import { mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { launcherDigestLater, launcherProblemLater } from "../../src/fence/windows-launcher";
 import {
   MOSS_WFP_SUBLAYER,
   SANDBOX_EXIT,
@@ -120,6 +121,17 @@ describe("the pinned launcher", () => {
     expect(launcherPinned(file)).toBe(false);
     // The problem explains the mismatch
     expect(launcherProblem(file)).toContain("isn't installed");
+  });
+
+  test("the launcher's check read off the event loop gives the same answers: missing, not a PE image, a folder", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "moss-srt-"));
+    const file = join(dir, "srt-win.exe");
+    expect(await launcherDigestLater(file)).toEqual(launcherDigest(file));
+    expect(await launcherProblemLater(file)).toBe(launcherProblem(file));
+    writeFileSync(file, "fake-launcher");
+    expect(await launcherDigestLater(file)).toEqual({ present: false, digest: null });
+    expect(await launcherProblemLater(file)).toBe(launcherProblem(file));
+    expect(await launcherDigestLater(dir)).toEqual(launcherDigest(dir));
   });
 
   test("the launcher lives beside moss-core, overridable for dev", () => {

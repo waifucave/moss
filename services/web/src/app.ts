@@ -26,7 +26,7 @@ import {
   type PairRequest,
 } from "../protocol/pairing";
 import { LinkError, type RtcLink } from "../protocol/rtc-link";
-import { dial, type RtcEnvironment, SignalRouter } from "../protocol/signalling";
+import { dialWithRetry, isConnectionBroken, type RtcEnvironment, SignalRouter } from "../protocol/signalling";
 
 /** A computer this browser has paired with. The keys are CryptoKeys that can't be read back out. */
 export interface PairRecord {
@@ -91,6 +91,12 @@ export interface Connection {
   record: PairRecord;
   /** The pair's handshake channel stays open, so the computer can be re-dialled when the link drops. */
   close(): void;
+}
+
+/** What the page says when connecting did not work, in plain words. */
+export function connectFailureWords(err: unknown, computerName: string): string {
+  if (isConnectionBroken(err)) return `The connection to ${computerName} broke while it was being set up, and a second try didn't help.`;
+  return `Couldn't reach ${computerName}. It may be asleep or offline.`;
 }
 
 export class Companion {
@@ -274,7 +280,7 @@ export class Companion {
           ),
         ),
       ]);
-      const link = await dial({ channel, router, rtc: this.options.rtc, peer: record.computerKey, timeoutMs });
+      const link = await dialWithRetry({ channel, router, rtc: this.options.rtc, peer: record.computerKey, timeoutMs });
       return {
         link,
         record,

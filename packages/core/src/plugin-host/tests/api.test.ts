@@ -157,7 +157,7 @@ describe("the router: the one capability gate", () => {
     expect(await code(call(r, "luna", "net.fetch", ["not a url"]))).toBe("invalid");
     const bare = routerWith(registry());
     const e = await failure(call(bare, "luna", "storage.synced.keys"));
-    expect([e.code, e.message]).toEqual(["refused", "storage.synced.keys is not served on this computer"]);
+    expect([e.code, e.message]).toEqual(["refused", "storage.synced.keys is not served on this environment"]);
   });
 
   test("handlers get the caller the core bound, never one the call names", async () => {

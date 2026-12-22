@@ -24,7 +24,7 @@ import { builtClientUrl } from "./files";
 import { StringStore, stringTable } from "./strings";
 import { CORE_STRINGS } from "./core-strings";
 import { isSealedLookAllowed } from "@waifucave/moss-plugin-sdk";
-import { fieldPage, buttonPage, ownCardPage, placeholderPage, summaryFieldPage, labelOf, REVIEW_IN_MOSS_TEXT } from "../sealed-pages";
+import { fieldPage, pairFieldPage, buttonPage, ownCardPage, placeholderPage, summaryFieldPage, labelOf, REVIEW_IN_MOSS_TEXT } from "../sealed-pages";
 import { alwaysSentence, summarize as summarizeCard } from "../card-summary";
 import { homedir } from "node:os";
 import { sealHeaders } from "./documents";
@@ -97,6 +97,13 @@ interface Mount {
   tokenState?: "issued" | "served" | "bound" | "gone" | "asleep";
   issuedAt?: number;
   frame?: { key: string; processId: number; routingId: number; osPid?: number };
+  /** A frame's document says it holds unsaved work (`useHoldAwake`): it isn't put to sleep while it, or a frame under it, does. */
+  held?: true;
+  /** Its hold is one whose work comes back by itself (`useHoldAwake(held, { survivesQuit: true })`): it keeps the frame awake
+   *  but is nothing to ask about before a quit, a restart or a close. */
+  heldSurvivesQuit?: true;
+  /** What its parent document was last told about that (`child-hold`): none, a hold to ask about, or only holds that survive a quit. */
+  heldTold?: "none" | "asks" | "survives";
   /** Children by place (`placeOf`: the `<Spot>` instance, the spot, its key, the entry ref). */
   children: Map<string, string>;
   /** Placed by the moss layer with a session kind (`when.session`). */
@@ -123,6 +130,8 @@ export interface WindowInfo {
    *  draws a place in. It never gets a live sealed frame: each card element it would place is a plain placeholder of
    *  the same size, and no card's mint, timing or visibility hears of it. */
   render?: true;
+  /** A session window (session-windows.ts): the session it is given to, handed to its `app.root` part as the `session` prop. */
+  session?: string;
 }
 
 export interface RuntimeOptions {
@@ -144,6 +153,9 @@ export interface RuntimeOptions {
   themes?: ThemeStore;
   /** A mount's document, or the mount itself, is gone (its native views go with it). */
   onGone?: (mount: string) => void;
+  /** Which frames hold unsaved work changed (a frame held or let go, or one that held went away): the app's main process
+   *  tells the engine the new count (`unsaved-report.ts`). Called after the change, with no argument: read `heldTitles()`. */
+  onHoldChange?: () => void;
   /** The system's language, until the user picks one in Settings. */
   systemLanguage?: string;
   /** The sealed frames' store (E-M3): the cards' own book, its mint and its serves. */
@@ -245,10 +257,17 @@ export class UiRuntime {
     this.themes.clear();
     this.strings.clear();
     this.changed(true);
-    // A frame's document served to load another module than its plugin has now (a client the core built at load that
-    // landed after the frame was served, or built again): it loads again, so its boot loads the module there is now.
-    // A frame loading again already (its token issued, not yet served) isn't reloaded again: it takes the plugin as it
-    // is now, and is served the module there is then.
+    this.syncFrames();
+  }
+
+  /** A frame's document served to load another module than its plugin has now (a client the core built at load that
+   *  landed after the frame was served, or built again): it loads again, so its boot loads the module there is now.
+   *  A frame loading again already (its token issued, not yet served) isn't reloaded again: it takes the plugin as it
+   *  is now, and is served the module there is then.
+   *  A frame that holds unsaved work (`holdAwake`), or has a frame under it that does, is NOT loaded again: that would drop
+   *  what the person has not saved. It keeps its document, and takes the new version when it lets go (`holdAwake(false)`
+   *  looks again) or the next time it is opened. */
+  private syncFrames(): void {
     for (const m of [...this.mounts.values()]) {
       if (m.kind !== "frame" || m.plugin === undefined) continue;
       const now = this.plugins.find((p) => p.id === m.plugin!.id);
@@ -266,6 +285,7 @@ export class UiRuntime {
         continue;
       }
       if (micChanged) {
+        if (this.heldDeep(m)) continue;
         m.plugin = now;
         m.servedModule = this.assets({ ...m, plugin: now }).module;
         this.refreshDocument(m, "its plugin's hold on the microphone changed");
@@ -273,6 +293,10 @@ export class UiRuntime {
       }
       const module = this.assets({ ...m, plugin: now }).module;
       if (module === m.servedModule) continue;
+      if (this.heldDeep(m)) {
+        this.log(`layers: ${m.id} (${m.plugin.id}): its client changed, but it holds unsaved work; it keeps its document until it lets go`);
+        continue;
+      }
       m.plugin = now;
       m.servedModule = module;
       this.refreshDocument(m, "its plugin's client changed");
@@ -471,8 +495,8 @@ export class UiRuntime {
   // ----------------------------------------------------------------------------------------------
 
   /** A window's core root: `app.root` for the main window, one `app.surface` entry for a surface window. */
-  openWindow(windowId: number, input: { material: Material; surface?: { id: string; ref: string; spot?: "app.surface" | "app.background" }; render?: boolean }): string {
-    this.windows.set(windowId, { material: input.material, frame: defaultFrameMetrics(this.opts.platform ?? "darwin"), narrow: false, ...(input.render === true ? { render: true as const } : {}) });
+  openWindow(windowId: number, input: { material: Material; surface?: { id: string; ref: string; spot?: "app.surface" | "app.background" }; render?: boolean; session?: string }): string {
+    this.windows.set(windowId, { material: input.material, frame: defaultFrameMetrics(this.opts.platform ?? "darwin"), narrow: false, ...(input.render === true ? { render: true as const } : {}), ...(input.session !== undefined && input.surface === undefined ? { session: input.session } : {}) });
     const id = this.mountId();
     const m: Mount = {
       id,
@@ -493,6 +517,18 @@ export class UiRuntime {
     this.retheme(m);
     this.mounts.set(id, m);
     return id;
+  }
+
+  /** The props the core gives the part it mounts in a window's `app.root`: the session of a session window; none otherwise. */
+  private rootProps(parent: Mount, spot: string): Record<string, unknown> {
+    if (parent.kind !== "root" || spot !== "app.root") return {};
+    const session = this.windows.get(parent.windowId)?.session;
+    return session === undefined ? {} : { session };
+  }
+
+  /** The session a session window is given to (`openWindow`'s `session`); none for any other window. */
+  sessionOfWindow(windowId: number): string | undefined {
+    return this.windows.get(windowId)?.session;
   }
 
   closeWindow(windowId: number): void {
@@ -963,7 +999,8 @@ export class UiRuntime {
       styles,
       tokens: {},
       tokensKey: "",
-      props: {},
+      // A session window's shell is told the session its window is given to, from its first frame (`app.root`'s `session`).
+      props: this.rootProps(parent, spot),
       children: new Map(),
       ...(session !== undefined ? { session } : {}),
     };
@@ -1073,6 +1110,13 @@ export class UiRuntime {
 
   /** A fresh single-use URL for a child frame, after its layer stopped. */
   reload(frame: FrameRef, child: string): string | undefined {
+    // A document restarting itself must not navigate to its spent URL. Its parent
+    // alone receives the new address, through the usual guarded reload path.
+    const doc = this.requireDoc(frame);
+    if (doc.kind === "frame" && doc.id === child) {
+      this.sendFreshAddress(doc, "its editor requested a restart", true, true);
+      return undefined;
+    }
     const m = this.childOf(frame, child);
     if (m.kind !== "frame") return undefined;
     return this.reissue(m);
@@ -1083,6 +1127,13 @@ export class UiRuntime {
     this.opts.onGone?.(m.id);
     for (const id of [...m.children.values()]) this.drop(id);
     m.children.clear();
+    // A new document holds nothing yet.
+    if (m.held === true) {
+      delete m.held;
+      delete m.heldSurvivesQuit;
+      this.refreshHolds(m);
+      this.opts.onHoldChange?.();
+    }
     if (m.frame !== undefined) this.byFrame.delete(m.frame.key);
     delete m.frame;
     if (m.token !== undefined) { this.byToken.delete(m.token); this.spend(m.token, m.id); }
@@ -1099,14 +1150,89 @@ export class UiRuntime {
     if (this.spentTokens.size > 2048) this.spentTokens.delete(this.spentTokens.keys().next().value!);
   }
 
-  private drop(id: string): void {
+  private drop(id: string, top = true): void {
     const m = this.mounts.get(id);
     if (m === undefined) return;
     this.opts.onGone?.(id);
-    for (const child of m.children.values()) this.drop(child);
+    for (const child of m.children.values()) this.drop(child, false);
     if (m.token !== undefined) this.byToken.delete(m.token);
     if (m.frame !== undefined) this.byFrame.delete(m.frame.key);
     this.mounts.delete(id);
+    // A held frame gone from under a parent frame: the parent holds no more for it.
+    if (top && m.parent !== undefined) this.refreshHolds(this.mounts.get(m.parent));
+    if (m.held === true) this.opts.onHoldChange?.();
+  }
+
+  /** Whether a frame holds itself awake, or any frame placed under it (or under its inline parts) does: a frame that sleeps
+   *  takes its children with it, so a held child holds its ancestors. */
+  private heldDeep(m: Mount): boolean {
+    if (m.held === true) return true;
+    for (const id of m.children.values()) {
+      const child = this.mounts.get(id);
+      if (child !== undefined && this.heldDeep(child)) return true;
+    }
+    return false;
+  }
+
+  /** Whether a frame, or any frame placed under it, holds work to ask about before it goes (a hold without `survivesQuit`). */
+  private asksDeep(m: Mount): boolean {
+    if (m.held === true && m.heldSurvivesQuit !== true) return true;
+    for (const id of m.children.values()) {
+      const child = this.mounts.get(id);
+      if (child !== undefined && this.asksDeep(child)) return true;
+    }
+    return false;
+  }
+
+  /** Tells each parent document, from `from` up, of a frame whose holding changed (`child-hold`): `survivesQuit` when every
+   *  hold at or under it is one whose work comes back by itself. */
+  private refreshHolds(from: Mount | undefined): void {
+    let at = from;
+    while (at !== undefined) {
+      const doc = this.docOf(at);
+      if (doc === undefined || doc.kind !== "frame" || doc.parent === undefined) return;
+      const held = this.heldDeep(doc);
+      const now = !held ? "none" : this.asksDeep(doc) ? "asks" : "survives";
+      if ((doc.heldTold ?? "none") !== now) {
+        doc.heldTold = now;
+        const parent = this.mounts.get(doc.parent);
+        const parentDoc = parent === undefined ? undefined : this.docOf(parent);
+        if (parentDoc !== undefined) this.post(parentDoc.id, { type: "child-hold", child: doc.id, held, ...(now === "survives" ? { survivesQuit: true as const } : {}) });
+      }
+      at = this.mounts.get(doc.parent);
+    }
+  }
+
+  /** The titles of the panels that hold unsaved work now (a frame that holds itself, by its entry's title, else its plugin's name):
+   *  what Quit says it would lose. One per frame, in no set order. A hold whose work comes back by itself (`survivesQuit`) is
+   *  not in it: nothing is lost. */
+  heldTitles(): string[] {
+    const out: string[] = [];
+    for (const m of this.mounts.values()) {
+      if (m.kind !== "frame" || m.held !== true || m.heldSurvivesQuit === true) continue;
+      const entry = this.plugins.find((p) => p.id === m.plugin?.id)?.entries.find((e) => e.id === m.entryId);
+      out.push(String(entry?.fields.title ?? m.plugin?.name ?? ""));
+    }
+    return out;
+  }
+
+  /** A frame holds itself awake (it has unsaved work) or lets go: its parent is told, and it isn't put to sleep meanwhile.
+   *  `survivesQuit`: the work comes back by itself, so the hold keeps the frame awake but is nothing to ask about before a
+   *  quit, a restart or a close. The frame is the caller's own document, never a child it names: no frame holds another's. */
+  holdAwake(frame: FrameRef, held: boolean, survivesQuit = false): void {
+    const doc = this.requireDoc(frame);
+    if (doc.kind !== "frame" || doc.parent === undefined) return;
+    const survives = held && survivesQuit;
+    if ((doc.held === true) === held && (doc.heldSurvivesQuit === true) === survives) return;
+    const wasHeld = doc.held === true;
+    if (held) doc.held = true;
+    else delete doc.held;
+    if (survives) doc.heldSurvivesQuit = true;
+    else delete doc.heldSurvivesQuit;
+    this.refreshHolds(doc);
+    this.opts.onHoldChange?.();
+    // A change that came while it held (a plugin's new client) is taken now.
+    if (!held && wasHeld) this.syncFrames();
   }
 
   /** A frame far from the screen for a while sleeps (§5.5): its document and everything under it go, and its process
@@ -1114,6 +1240,8 @@ export class UiRuntime {
   sleep(frame: FrameRef, child: string): boolean {
     const m = this.childOf(frame, child);
     if (m.kind !== "frame" || m.tokenState === "asleep") return false;
+    // A frame holding unsaved work, or one with a held frame under it, isn't put to sleep.
+    if (this.heldDeep(m)) return false;
     this.opts.onGone?.(m.id);
     for (const id of [...m.children.values()]) this.drop(id);
     m.children.clear();
@@ -1210,6 +1338,12 @@ export class UiRuntime {
    *  handlers judge a microphone request by it: the layer is read from the frame's own address, which only that plugin's files can have. */
   layerHolds(layer: string, capability: string): boolean {
     return this.plugins.some((p) => p.layer === layer && p.capabilities.has(capability));
+  }
+
+  /** Whether a layer is a plugin's that declares servers of its own (`host.outside.servers`): its frames may show their
+   *  loopback pages (`server-frames.ts`). */
+  layerServesPages(layer: string): boolean {
+    return this.plugins.some((p) => p.layer === layer && p.servesPages === true);
   }
 
   /** The surface window a document may steer: the frame its window's root placed, and only that one. */
@@ -1339,6 +1473,7 @@ export class UiRuntime {
   sealed?: SealedFrames;
 
   /** The name a bot goes by on a card ("Alpha"), from its id; the app fills it in. */
+  sessionName?: (id: string) => string | undefined;
   botName?: (id: string) => string | undefined;
 
   /** A part asks for one sealed element's frame: `field:<name>` or `button:<option>` (with the look it asks the button
@@ -1479,8 +1614,8 @@ export class UiRuntime {
 
   /** Whether the card has a field of that name: one the core sealed into it, or the two the app composes from them. */
   /** The card's line and preview: the bot's name from the daemon's list, the places under this user's home. */
-  private summaryOf(card: { kind: string; fields: Readonly<Record<string, unknown>>; bot?: string; options?: readonly { remember?: string }[] }) {
-    return summarizeCard(card, card.bot !== undefined ? this.botName?.(card.bot) : undefined, homedir());
+  private summaryOf(card: { session?: string; kind: string; fields: Readonly<Record<string, unknown>>; bot?: string; options?: readonly { remember?: string }[] }) {
+    return summarizeCard(card, card.bot !== undefined ? this.botName?.(card.bot) : undefined, homedir(), card.session ? this.sessionName?.(card.session) : undefined);
   }
 
   /** The sentence for what the card's "always" would store, from the rule the broker wrote into the card. */
@@ -1522,6 +1657,11 @@ export class UiRuntime {
       if (summary === undefined || (element === "field:preview" && summary.preview === undefined)) return undefined;
       return summaryFieldPage({ cardId: card.id, token, field: element === "field:summary" ? "summary" : "preview", summary, tokens });
     }
+    if (element === "field:what") {
+      // A device's add card: the words block with the device's name and kind, in the one frame a part places for what the card says.
+      const pair = pairFieldPage({ cardId: card.id, token, fields: card.fields, tokens });
+      if (pair !== undefined) return pair;
+    }
     if (element.startsWith("field:")) {
       const value = card.fields[element.slice("field:".length)];
       if (value === undefined || typeof value !== "object") return undefined;
@@ -1557,6 +1697,12 @@ export class UiRuntime {
       this.byFrame.delete(m.frame.key);
       for (const id of [...m.children.values()]) this.drop(id);
       m.children.clear();
+      if (m.held === true) {
+        delete m.held;
+        delete m.heldSurvivesQuit;
+        this.refreshHolds(m);
+        this.opts.onHoldChange?.();
+      }
       const parentDoc = m.parent === undefined ? undefined : this.docOf(this.mounts.get(m.parent)!);
       if (parentDoc !== undefined) this.post(parentDoc.id, { type: "child-gone", child: m.id, reason: "its layer stopped" });
     }

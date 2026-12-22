@@ -1,0 +1,57 @@
+// A notice's `approval` (a bot's command that waited for the person) goes to another computer only when its hello names
+// `LINK_FEATURE_APPROVAL_NOTE`: an older MOSS gets the notice without the field, and takes it.
+import { describe, expect, test } from "bun:test";
+import { LINK_FEATURE_APPROVAL_NOTE } from "@waifucave/moss-protocol";
+import { z } from "zod";
+import type { DeliveredInput } from "../../contracts/session-host";
+import { inputForPeer, linkDeliverySender } from "../bot-relay";
+
+const notice: DeliveredInput = {
+  from: "notice", label: "Command approval", text: "The person declined your Bash command; it did not run",
+  approval: { callId: "call_1", tool: "Bash", command: "make", outcome: "declined" },
+};
+
+/** The notice as `link.session.deliver` took it before the field. */
+const OLDER_NOTICE = z.strictObject({ from: z.literal("notice"), label: z.string().min(1).max(120), text: z.string() });
+
+/** A paired computer whose hello named `features`; what each request carried is kept. */
+function peer(features: readonly string[] | undefined) {
+  const sent: { method: string; params: Record<string, unknown> }[] = [];
+  const link = {
+    view: () => ({ peer: "dev-laptop", up: true, ...(features === undefined ? {} : { features: [...features] }) }),
+    request: async (method: string, params: unknown) => { sent.push({ method, params: params as Record<string, unknown> }); return { disposition: "turn", seq: 1 }; },
+  };
+  const sender = linkDeliverySender({
+    transport: { connect: async () => link as never },
+    registry: { list: () => [{ id: "dev-laptop", runsCore: true, computer: "Laptop" }] as never },
+    self: () => "Studio",
+  });
+  return { sender, sent };
+}
+
+describe("a notice's approval field and an older environment", () => {
+  test("an environment that names the feature gets the field; one that doesn't gets the notice without it, which its schema takes", async () => {
+    const newer = peer([LINK_FEATURE_APPROVAL_NOTE]);
+    await newer.sender.deliver("Laptop", "b_alpha", notice, { deliveryId: "approval-call_1" });
+    expect((newer.sent[0]!.params["input"] as Record<string, unknown>)["approval"]).toEqual(notice.from === "notice" ? notice.approval : undefined);
+
+    for (const features of [[], undefined]) {
+      const older = peer(features);
+      await older.sender.deliver("Laptop", "b_alpha", notice, { deliveryId: "approval-call_1" });
+      const params = older.sent[0]!.params;
+      expect(params["input"]).toEqual({ from: "notice", label: "Command approval", text: "The person declined your Bash command; it did not run" });
+      expect(params["deliveryId"]).toBe("approval-call_1");
+      // The notice as an older computer's strict form reads it (no field it doesn't name): accepted.
+      expect(OLDER_NOTICE.safeParse(params["input"]).success).toBe(true);
+      expect(OLDER_NOTICE.safeParse(newer.sent[0]!.params["input"]).success).toBe(false);
+    }
+  });
+
+  test("anything but a notice with the field goes as it is", () => {
+    const plain: DeliveredInput = { from: "notice", label: "Not delivered", text: "x" };
+    expect(inputForPeer(plain, [])).toBe(plain);
+    const bot: DeliveredInput = { from: "bot", bot: "alpha", session: "b_alpha", text: "hi" } as DeliveredInput;
+    expect(inputForPeer(bot, undefined)).toBe(bot);
+    expect(inputForPeer(notice, [LINK_FEATURE_APPROVAL_NOTE])).toBe(notice);
+  });
+});

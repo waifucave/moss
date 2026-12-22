@@ -502,7 +502,7 @@ const readersFrom = (table: Record<string, () => Promise<PlanReading>>): PlanRea
 });
 
 describe("usage.plans", () => {
-  test("each window of each app that answered, named for this computer; an app that isn't here or fails is left out", async () => {
+  test("each window of each app that answered, named for this environment; an app that isn't here or fails is left out", async () => {
     const reading = (over: Partial<PlanReading>): PlanReading => ({ provider: "codex", source: "codex-app-server", at: 1_000, windows: [], ...over });
     const readers = readersFrom({
       codex: async () => reading({ planType: "pro", windows: [{ id: "a", kind: "five_hour", windowMinutes: 300, usedPercent: 42, resetsAt: 9_000, stale: false }, { id: "b", kind: "weekly", usedPercent: 7, stale: false }] }),

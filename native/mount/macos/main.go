@@ -74,6 +74,9 @@ func parse() (args, error) {
 			a.socket, err = next()
 		case "--mount":
 			a.mount, err = next()
+		case "--trace":
+			// CI's rows only (the engine passes it under its test trace seam): per-call lines while the helper lives.
+			traceOn = true
 		case "--ready-fd":
 			s, err = next()
 			if err == nil {
@@ -293,6 +296,7 @@ func run() int {
 	if err != nil {
 		return fail("the engine's socket: %v", err)
 	}
+	widenBuffers(conn)
 	result, reader, err := helloOn(conn, token, helperDeadline)
 	token = ""
 	if err != nil {
@@ -306,6 +310,7 @@ func run() int {
 		Watch      string `json:"watch"`
 		Cache      struct {
 			AttrTtlMs    int `json:"attrTtlMs"`
+			EntryTtlMs   int `json:"entryTtlMs"`
 			WatchedMaxMs int `json:"watchedMaxMs"`
 		} `json:"cache"`
 	}
@@ -316,14 +321,14 @@ func run() int {
 	if deadline < helperDeadline {
 		deadline = helperDeadline
 	}
-	ttl := time.Duration(hello.Cache.AttrTtlMs) * time.Millisecond
-	if hello.Watch == "mount" && hello.Cache.WatchedMaxMs > 0 {
-		ttl = time.Duration(hello.Cache.WatchedMaxMs) * time.Millisecond
-	}
 	l := startLink(conn, reader, deadline, hello.Inflight)
 	var writable atomic.Bool
 	writable.Store(hello.Writable)
-	fs := newLinkFS(l, ttl, writable.Load, hello.Watch == "mount")
+	// A folder's listing is kept for the NFS client's pages for the entry lifetime the hello names, watched or not.
+	// Attributes: the short lifetime where nothing is watched, the long one while the whole mount is (it follows the
+	// engine's mount.unwatched and mount.watching from here on).
+	fs := newLinkFS(l, time.Duration(hello.Cache.AttrTtlMs)*time.Millisecond, time.Duration(hello.Cache.WatchedMaxMs)*time.Millisecond,
+		time.Duration(hello.Cache.EntryTtlMs)*time.Millisecond, writable.Load, hello.Watch == "mount")
 	ended := make(chan string, 1)
 	applyNote = func(n note) {
 		switch n.method {
@@ -399,6 +404,7 @@ func run() int {
 	if testHook != nil {
 		testHook(g)
 	}
+	statsStart()
 
 	stop := make(chan os.Signal, 1)
 	signal.Notify(stop, syscall.SIGTERM, syscall.SIGINT, syscall.SIGHUP)
@@ -414,6 +420,9 @@ func run() int {
 		fmt.Fprintf(os.Stderr, "moss-mount: %s: the live folder ended\n", why)
 		code = 1
 	}
+	// CI's cost rows only (MOSS_MOUNT_STATS=1): what the kernel asked for that wasn't there, the link's calls and the
+	// file system's own counters (stats.go).
+	statsPrint(os.Stderr, fs.statsLine())
 	if err := unmountByHome(home, mntfrom, fsid); err != nil && err != syscall.ESRCH {
 		fmt.Fprintf(os.Stderr, "moss-mount: the unmount: %v\n", err)
 		return 1
@@ -483,4 +492,42 @@ func servedLine() string {
 		parts = append(parts, fmt.Sprintf("%s %d x %d ms", p, n, nfs.CallNanos[p].Load()/n/int64(time.Millisecond)))
 	}
 	return strings.Join(parts, ", ")
+}
+
+// linkBuffer: the helper's send and receive buffers on its link to the engine. A Mac's local socket starts at 8 KiB
+// (net.local.stream.sendspace), and a stream's sender may queue only its own send buffer's worth in the receiver: a
+// 1 MiB write (1.4 MB of base64 on the line) then crossed in about 171 pieces, each a wakeup of the engine. Bytes and
+// their order are the socket's as before; only how much may wait in it at once changes.
+const linkBuffer = 4 << 20
+
+func widenBuffers(c net.Conn) {
+	u, ok := c.(*net.UnixConn)
+	if !ok {
+		return
+	}
+	snd0, rcv0 := socketBuffers(u)
+	_ = u.SetWriteBuffer(linkBuffer)
+	_ = u.SetReadBuffer(linkBuffer)
+	if traceOn {
+		snd1, rcv1 := socketBuffers(u)
+		traceLine("socket sndbuf %d rcvbuf %d then sndbuf %d rcvbuf %d", snd0, rcv0, snd1, rcv1)
+	}
+}
+
+// socketBuffers reads SO_SNDBUF and SO_RCVBUF (sizes only; -1 when unread).
+func socketBuffers(u *net.UnixConn) (snd, rcv int) {
+	snd, rcv = -1, -1
+	rc, err := u.SyscallConn()
+	if err != nil {
+		return
+	}
+	_ = rc.Control(func(fd uintptr) {
+		if v, err := syscall.GetsockoptInt(int(fd), syscall.SOL_SOCKET, syscall.SO_SNDBUF); err == nil {
+			snd = v
+		}
+		if v, err := syscall.GetsockoptInt(int(fd), syscall.SOL_SOCKET, syscall.SO_RCVBUF); err == nil {
+			rcv = v
+		}
+	})
+	return
 }

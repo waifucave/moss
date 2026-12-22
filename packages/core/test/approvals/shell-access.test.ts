@@ -222,8 +222,10 @@ describe("the conversation's sandbox", () => {
     expect(granted.filesystem?.allowWrite).toContain(join(w.user, "Documents"));
     // Every deny still holds, and the new root's git hooks are denied too.
     expect(granted.filesystem?.denyWrite).toEqual(expect.arrayContaining(plain.filesystem?.denyWrite ?? []));
-    // Under every root, whole `.git` folders in any letter case (the glob from `/`).
-    if (os === "macos") expect(granted.filesystem?.denyWrite).toContain("/**/*.[gG][iI][tT]");
+    // Under every root, whole `.git` folders in any letter case (the glob from `/`) when no level says otherwise; a level decides it
+    // (ruled 2026-12-15: free at fully automatic, only hooks and config of a repository that was there below it: fence/git-hold.test.ts).
+    const noLevel = botSandboxSettings(policy, { mossHome: w.moss, userHome: w.user, level: undefined, grantedWrite: [join(w.user, "Documents")] });
+    if (os === "macos") expect(noLevel.filesystem?.denyWrite).toContain("/**/*.[gG][iI][tT]");
     // Never a network key, at any level: the runtime then denies the whole network, unix sockets included.
     for (const level of ["read-only", "ask", "ask-risky", "accept-edits", "automatic"] as const) {
       const at = botSandboxSettings(policy, { mossHome: w.moss, userHome: w.user, level, grantedWrite: [join(w.user, "Documents")] });
@@ -262,8 +264,10 @@ describe("a git directory by its content, whatever its name (the review's item o
     const fence = new MossFence({ os, home: w.user, mossHome: w.moss, temp: join(w.user, "tmp") });
     const policy = fence.forCaller({ kind: "session", sessionId: "s1", sessionKind: "bot", bot: "luna" } as never).policy();
     const deny = botSandboxSettings(policy, { mossHome: w.moss, userHome: w.user, level: "ask-risky", grantedWrite: [join(w.user, "Projects", "app")] }).filesystem?.denyWrite ?? [];
+    // Its hooks and config are held (a repository that was there before the command); the rest of it is ordinary git's (ruled 2026-12-15: .git by the level).
     expect(rootCovered(join(bare, "hooks", "pre-commit"), deny, os)).toBe(true);
-    expect(rootCovered(bare, deny, os)).toBe(true);
+    expect(rootCovered(join(bare, "config"), deny, os)).toBe(true);
+    expect(rootCovered(join(bare, "HEAD"), deny, os)).toBe(false);
     expect(rootCovered(join(w.user, "Projects", "app", "src.ts"), deny, os)).toBe(false);
     // The path classes call it a card (so a file tool's write there is a run-later place, refused before any card).
     expect(w.classOf([join(bare, "hooks", "pre-commit")])).toBe("card");
@@ -338,7 +342,8 @@ describe("the run-later denies under every root (the review's blocker on 408d1c8
       const deny = draw(level, { grantedWrite: [join(w.user, "Projects", "app")] }).filesystem?.denyWrite ?? [];
       const covers = (p: string) => rootCovered(p, deny, os);
       const app = join(w.user, "Projects", "app");
-      for (const name of [".git", ".GIT", "x.git", ".vscode", ".idea", ".claude", ".husky", ".githooks", ".mcp.json", ".envrc", ".gitmodules", ".ripgreprc", ".zshrc", "Tool.app", ".moss"]) {
+      // `.git` by the level (ruled 2026-12-15): not a name held whole any more; fence/git-hold.test.ts has its rows.
+      for (const name of [".vscode", ".idea", ".claude", ".husky", ".githooks", ".mcp.json", ".envrc", ".gitmodules", ".ripgreprc", ".zshrc", "Tool.app", ".moss"]) {
         if (os !== "macos" && name !== name.toLowerCase() && name !== "Tool.app") continue;
         expect([level, name, covers(join(app, "deep", "er", name, "inside"))]).toEqual([level, name, true]);
         expect([level, name, covers(join(app, name))]).toEqual([level, name, true]);
@@ -352,7 +357,8 @@ describe("the run-later denies under every root (the review's blocker on 408d1c8
 
   test("the runtime's own default list for the working folder is a subset of what every root gets (never wider under a granted root)", () => {
     // index-q1vv1628.js:6200-6209, buildDefaultWriteProtectionBlock (cwd only).
-    const runtimeCwd = [".gitconfig", ".gitmodules", ".bashrc", ".bash_profile", ".zshrc", ".zprofile", ".profile", ".ripgreprc", ".mcp.json", ".vscode", ".idea", ".claude", ".git"];
+    // (`.git` is not in the list: it is held by the level since 2026-12-15, and the runtime's own default for its working folder is its own.)
+    const runtimeCwd = [".gitconfig", ".gitmodules", ".bashrc", ".bash_profile", ".zshrc", ".zprofile", ".profile", ".ripgreprc", ".mcp.json", ".vscode", ".idea", ".claude"];
     const { w, draw } = setup();
     const deny = draw("automatic", { grantedWrite: [join(w.user, "Projects", "app")] }).filesystem?.denyWrite ?? [];
     for (const n of runtimeCwd) expect([n, rootCovered(join(w.user, "Projects", "app", n), deny, os)]).toEqual([n, true]);

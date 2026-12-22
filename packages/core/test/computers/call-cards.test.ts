@@ -57,20 +57,28 @@ describe("the call cards", () => {
     expect(tricky.fields.command).toEqual({ type: "code", code: "echo \\\\u{0430} \\u{27E6}40 spaces\\u{27E7}" });
   });
 
-  test("a level raise is a computer-level change; a move between computers binds both; a Bash call shows its command", () => {
+  test("a level raise is a computer-level change; a move between environments binds both; a Bash call shows its command", () => {
     const raise = render({ computer: "Studio", method: "computer.setLevel", params: { name: "Studio", level: "automatic" } })!;
-    expect(raise).toMatchObject({ kind: "change", change: "computer-level", fields: { title: { type: "text", text: "Studio asks you to approve this" }, what: { type: "text", text: 'Change a computer\'s level. Set this computer to "Automatic"?' } } });
+    expect(raise).toMatchObject({ kind: "change", change: "computer-level", fields: { title: { type: "text", text: "Studio asks you to approve this" }, what: { type: "text", text: 'Change an environment\'s level. Set this environment to "Automatic"?' } } });
     const move = { operation: "move", from: "home/Laptop1/p", to: "home/Studio/p", source: "Laptop1", destination: "Studio" };
     expect(render({ computer: "Laptop1", method: "tree.transfer", params: move })!.binds).toEqual({ computer: "Studio", source: "Laptop1", method: "tree.transfer", params: sha256(callBindingInput("tree.transfer", move)) });
     const bash = render({ computer: "Studio", method: "tool.run", params: { tool: "Bash", input: { command: "make test", cwd: "home/Studio/p" } } })!;
     expect(bash.fields.command).toEqual({ type: "code", code: "make test" });
+    // A PowerShell choice is named on the card; a plain Bash command's card carries no shell row, as before.
+    const shellOf = (c: ReturnType<typeof render>) => (c!.fields.detail as { rows?: { label: string; value: string }[] } | undefined)?.rows?.find((r) => r.label === "Shell")?.value;
+    expect(shellOf(bash)).toBeUndefined();
+    expect(bash.fields.detail).toBeUndefined();
+    const ps = render({ computer: "Studio", method: "tool.run", params: { tool: "Bash", input: { command: "Write-Output hi", cwd: "home/Studio/p", shell: "powershell" } } })!;
+    expect(shellOf(ps)).toBe("PowerShell");
+    const sh = render({ computer: "Studio", method: "tool.run", params: { tool: "Bash", input: { command: "echo hi", shell: "bash" } } })!;
+    expect(shellOf(sh)).toBeUndefined();
   });
 
-  test("a mount's write grant: ONE card for a command's folders on a computer, the command, then the folders with the computer's name", () => {
+  test("a mount's write grant: ONE card for a command's folders on an environment, the command, then the folders with the environment's name", () => {
     const card = render({ computer: "Studio", method: "tree.grant", params: { folders: ["home/Studio/proj", "home/Studio/docs"], command: "make all" } })!;
     expect(card.kind).toBe("tool");
     const what = (card.fields.what as { text: string }).text;
-    expect(what).toContain("While this command runs on the other computer, the bot that runs it (its conversation and its side threads) may change files in these 2 folders on Studio, each whole");
+    expect(what).toContain("While this command runs on the other environment, the bot that runs it (its conversation and its side threads) may change files in these 2 folders on Studio, each whole");
     expect(what).not.toContain("session");
     expect(card.fields.paths).toEqual({ type: "list", items: ["home/Studio/proj", "home/Studio/docs"] });
     expect(card.fields.command).toEqual({ type: "code", code: "make all" });
@@ -81,7 +89,21 @@ describe("the call cards", () => {
     expect(hidden.fields.paths).toEqual({ type: "list", items: ["home/Studio/ab"] });
   });
 
-  test("the same call renders the same card on any computer with these tables; another call never matches it", () => {
+  test("a file's write grant (tree 1.4): a plugin on another environment may write this file here, the file named; it binds that file alone", () => {
+    const card = render({ computer: "Studio", method: "tree.grant", params: { file: "home/Studio/Decks/big.pptx" } })!;
+    const what = (card.fields.what as { text: string }).text;
+    console.log(`a file's write grant card: ${what}`);
+    expect(what).toContain("Let a plugin on another environment write a file here");
+    expect(what).toContain("A plugin on another environment may write this file on Studio, replacing it whole. Allow it?");
+    expect(card.fields.paths).toEqual({ type: "list", items: ["home/Studio/Decks/big.pptx"] });
+    expect(card.fields.command).toBeUndefined();
+    const made = render({ computer: "Studio", method: "tree.grant", params: { file: "home/Studio/Decks/big.pptx", createDirs: true } })!;
+    expect((made.fields.what as { text: string }).text).toContain(", and make the folders on the way");
+    const other = render({ computer: "Studio", method: "tree.grant", params: { file: "home/Studio/Decks/other.pptx" } })!;
+    expect(cardContentInput(other)).not.toBe(cardContentInput(card));
+  });
+
+  test("the same call renders the same card on any environment with these tables; another call never matches it", () => {
     const a = render({ computer: "Studio", method: "tree.remove", params: { path: "home/Studio/old.log" } })!;
     const again = callCardRenderer(sha256)({ computer: "Studio", method: "tree.remove", params: { path: "home/Studio/old.log" } })!;
     expect(cardContentInput(again)).toBe(cardContentInput(a));
@@ -123,7 +145,7 @@ describe("the node's answers: a signed answer is fresh, and counts once, across 
   });
 });
 
-describe("through two computers on the real tables", () => {
+describe("through two environments on the real tables", () => {
   let cluster: Cluster | undefined;
   afterEach(() => cluster?.close());
 
@@ -146,7 +168,7 @@ describe("through two computers on the real tables", () => {
     return { studio, laptop, answered };
   }
 
-  test("the holder's own card is shown on the calling computer, the signed answer runs the call once, and a replay is refused after a restart", async () => {
+  test("the holder's own card is shown on the calling environment, the signed answer runs the call once, and a replay is refused after a restart", async () => {
     const phone = await makePhone();
     const ledgerHome = temp("lane-j-answers-cluster-");
     const { studio, laptop, answered } = await two(phone, ledgerHome);

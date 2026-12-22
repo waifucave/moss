@@ -194,7 +194,7 @@ function assertNoLinkOnWritePath(dir: string): void {
   for (const p of [dotMoss, projectMcpConfigPath(dir)]) {
     let isLink = false;
     try { isLink = lstatSync(p).isSymbolicLink(); } catch { /* absent: fine */ }
-    if (isLink) throw new Error(`refusing to write the project MCP config — ${p} is a symbolic link`);
+    if (isLink) throw new Error(`refusing to write the folder's MCP config — ${p} is a symbolic link`);
   }
 }
 

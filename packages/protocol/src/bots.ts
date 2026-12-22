@@ -48,36 +48,54 @@ export const PHONE_BOT_CREATES_PER_DAY = 5;
  *  `EYES`, `TEMPERS`) as plain strings, so the engine never imports the app; a test on the app's side keeps them equal. */
 export const BOT_FACE_SHAPES = ["ball", "drop", "dome", "bowl", "pill", "loaf", "tile", "peak", "gem", "cup"] as const;
 export const BOT_FACE_COLORS = ["gold", "coral", "sky", "mint", "violet", "lagoon", "lime", "orchid", "ember", "iris"] as const;
-export const BOT_FACE_EYES = ["round", "tall", "dot", "calm"] as const;
+export const BOT_FACE_EYES = ["round", "tall", "dot", "calm", "capsule"] as const;
+export const BOT_FACE_MATERIALS = ["flat", "glow", "clay", "glass", "fold"] as const;
 export const BOT_FACE_TEMPERS = ["steady", "restless", "slow", "bright"] as const;
-/** A face's pins; a trait left out comes from the name. */
-export const BotFace = z.strictObject({
+/** The largest face seed: the kit's seeds are unsigned 32-bit numbers. */
+export const BOT_FACE_SEED_MAX = 4_294_967_295;
+const botFaceShape = {
   shape: z.enum(BOT_FACE_SHAPES).optional(),
   /** One of the kit's ten colour names, or any `#rrggbb`. */
   color: z.union([z.enum(BOT_FACE_COLORS), z.string().regex(/^#[0-9a-f]{6}$/i)]).optional(),
   eyes: z.enum(BOT_FACE_EYES).optional(),
+  material: z.enum(BOT_FACE_MATERIALS).optional(),
   temper: z.enum(BOT_FACE_TEMPERS).optional(),
-});
+  /** The number the kit draws the rest of the face from (its proportions, its eyes' size and spacing, its breathing),
+   *  as the bot's name gave it when the bot was made, so a rename never changes the drawing. Absent: the name's own. */
+  seed: z.number().int().min(0).max(BOT_FACE_SEED_MAX).optional(),
+};
+/** A face's pins as a record holds them; a trait left out comes from the name. Loose: a trait a newer build pins
+ *  is kept and passed on unchanged by a build that does not know it, never a reason to refuse the record. */
+export const BotFace = z.looseObject(botFaceShape);
 export type BotFace = z.infer<typeof BotFace>;
+/** The same pins as an input (making a bot, editing its face): strict, so a trait nobody pins — a typo — is
+ *  refused at the door instead of being kept as if meant. */
+export const BotFaceInput = z.strictObject(botFaceShape);
+export type BotFaceInput = z.infer<typeof BotFaceInput>;
 
 /** Who made a bot: the person, another bot (which may then edit its instructions with no card), or the move. */
 export const BotMaker = z.discriminatedUnion("kind", [
-  z.object({ kind: z.literal("user") }),
-  z.object({ kind: z.literal("bot"), id: BotId }),
-  z.object({ kind: z.literal("move"), plugin: AnyPluginId }),
+  z.looseObject({ kind: z.literal("user") }),
+  z.looseObject({ kind: z.literal("bot"), id: BotId }),
+  z.looseObject({ kind: z.literal("move"), plugin: AnyPluginId }),
   /** The default bot MOSS offers (Alpha, §6.2). */
-  z.object({ kind: z.literal("default") }),
+  z.looseObject({ kind: z.literal("default") }),
 ]);
 export type BotMaker = z.infer<typeof BotMaker>;
 
-/** The record on disk (`bots/<seg>/bot.json`), format 1. */
-export const BotRecord = z.object({
+/** The record on disk (`bots/<seg>/bot.json`), format 1. Loose: a field a newer build adds is kept and passed
+ *  on unchanged by a build that does not know it, so mixed builds never lose or fork a bot. */
+export const BotRecord = z.looseObject({
   record: z.literal(1),
   id: BotId,
   name: Text,
   /** A qualified catalog id; unset: the user's default model (§6.1). */
   model: utf16(200).optional(),
   effort: utf16(32).optional(),
+  manageSettings: z.boolean().optional(),
+  /** The "visual answers" switch: the bot's instructions carry the catalogue of buttons, charts and forms it may draw in
+   *  a reply. Absent reads as on; only an explicit `false` turns it off. */
+  visualAnswers: z.boolean().optional(),
   greeting: utf16(20_000).optional(),
   face: BotFace.optional(),
   madeBy: BotMaker,
@@ -100,8 +118,11 @@ export const BotPatch = z.object({
   instructions: utf16(200_000).optional(),
   model: utf16(200).nullable().optional(),
   effort: utf16(32).nullable().optional(),
+  manageSettings: z.boolean().nullable().optional(),
+  /** `null` clears it back to on. */
+  visualAnswers: z.boolean().nullable().optional(),
   greeting: utf16(20_000).nullable().optional(),
-  face: BotFace.nullable().optional(),
+  face: BotFaceInput.nullable().optional(),
 });
 export type BotPatch = z.infer<typeof BotPatch>;
 
@@ -112,7 +133,7 @@ export const MAKE_BOT_TOOL = "MakeBot";
 export const MakeBotInput = z.strictObject({
   name: utf16(80, 1),
   instructions: utf16(200_000).optional(),
-  face: BotFace.optional(),
+  face: BotFaceInput.optional(),
   model: utf16(200).optional(),
 });
 export type MakeBotInput = z.infer<typeof MakeBotInput>;
@@ -185,7 +206,7 @@ export const BOTS_METHODS = {
      *  `effort` and `face` from a phone are refused, not dropped), at most `PHONE_BOT_CREATES_PER_DAY` a day per device. A bot
      *  making a bot is an open point (the lane map's undefined points). */
     name: "bot.create", owner: "BT", roles: ["app", "cli", "remote"], userOnly: true,
-    params: z.object({ name: Text, instructions: utf16(200_000).optional(), model: utf16(200).optional(), effort: utf16(32).optional(), face: BotFace.optional() }),
+    params: z.object({ name: Text, instructions: utf16(200_000).optional(), model: utf16(200).optional(), effort: utf16(32).optional(), face: BotFaceInput.optional() }),
     result: z.object({ bot: BotRecordView }),
     doc: "Makes a bot: a folder under the home's bots/ with its record and instructions file; its id comes from its name. From a paired phone it is the same call with the same name and model checks, and takes the name and the model only: a call that also carries instructions, an effort or a face is refused, so the app learns (the phone sets those on the desktop). It works only while the phone is paired with an answer key, and each device makes at most " + PHONE_BOT_CREATES_PER_DAY + " bots in any 24 hours (the desktop's own create has no such cap). The phone changes, archives, restores or removes no bot and sets no user layer.",
   }),

@@ -33,10 +33,12 @@ written with `/`, and must stay inside it. `Text` (a name, a description, a titl
 | `host` | for host code | `{ "entry": "host/index.ts", "runtime": "bun" }`; see below. |
 | `client` | for components | `{ "entry": "client/index.ts", "css": ["client/style.css"], "isolated": true }`: `isolated` (default false) makes its pages cross-origin isolated, for `SharedArrayBuffer`; see plugin-ui. |
 | `helper` | no | Refused by the check: don't use it. A host half with `programs: true` runs a program instead (plugin-host). |
+| `botCode` | no | Folders of the plugin's own, e.g. `["runtime"]`, holding a runtime that runs code the bot writes (a REPL). In them alone, the script check of a plugin built for shipping lets through `import()` of a computed name, `createRequire()` and a Worker started from a path; every other check holds. Each must be committed files or a pinned fetch's output. The OK card says "Runs code the bot writes". |
 | `capabilities` | no | Strings from plugin-catalog ("Capabilities"); each is a line on the OK card. |
 | `settings` | no | The plugin's settings, by key; see below. |
 | `auth` | no | Sign-ins for the plugin's own service; see below. |
 | `addons` | no | `{ "description": "…" }`: the plugin runs add-ons of its own, in a format it chooses (a video editor's effects). The OK card says so. |
+| `downloads` | no | Archives MOSS fetches for it when it first asks, pinned by URL, SHA-256 and size, served to its own pages; see below. Top level only. |
 | `contributes` | almost always | What it adds; see below. |
 | `availability`, `built`, `generated` | never | MOSS writes these for its own plugins; a plugin of yours carrying one is refused. |
 
@@ -45,16 +47,71 @@ written with `/`, and must stay inside it. `Text` (a name, a description, a titl
 - `entry`: the module (TypeScript is fine). `runtime`: `bun`, the only one (a worker in the shared plugin host, the
   default); the check refuses `node`: use `process: "own"` for a process of its own.
 - `process: "own"`: a process of its own under Bun too. Needed for `secrets.get` (plugin-host).
-- `programs: true` (with `process: "own"`, in a top-level plugin only): the host half may run programs on the computer,
+- `programs: true` (with `process: "own"`, in a top-level plugin, or a child of MOSS's own plugins): the host half may run programs on the environment,
   such as ffmpeg, within its own folders and the files the user picks (plugin-host, "Programs"). The OK card says so.
 - `outside: { programs, read }` (with `process: "own"`, in a top-level plugin only): programs of the user's its host half
   runs outside the sandbox with the user's own access (`api.outside.run`), and folders of the user's it reads (plugin-host,
   "Outside the sandbox"). The OK card names each with a warning; a change to either list asks again. Naming a program
   means none of its tools skips the card (`readOnly`, `contained`, `webSearch`, `webFetch` don't hold).
-- `start`: `each`, `main` or `chosen`: start at once on those computers; without it the host half starts when
-  something needs it (a tool call, a component's `host.call`). `chosen` is the computer the plugin is added on, and
-  `main` moves with the main computer. The OK card says it runs in the background, and where.
+- `start`: `each`, `main` or `chosen`: start at once on those environments; without it the host half starts when
+  something needs it (a tool call, a component's `host.call`). `chosen` is the environment the plugin is added on, and
+  `main` moves with the main environment. The OK card says it runs in the background, and where.
 - `declares`: points the host half serves (a data point other plugins fill, read with `points.*`), as below.
+
+### `downloads`
+
+Big files a plugin's pages need but that don't belong in its folder (a web build, a wasm engine of 100 MB), by name:
+
+```json
+"downloads": {
+  "editor": {
+    "url": "https://github.com/acme/editor/releases/download/v1.4.0/editor-web.zip",
+    "sha256": "<64 lowercase hex digits: the archive's SHA-256>",
+    "size": 14336000,
+    "unpack": "zip",
+    "root": "dist",
+    "title": "the editor"
+  }
+}
+```
+
+- The name: a lowercase letter, then up to 31 lowercase letters, digits and `-`. At most 8 downloads. A child plugin
+  can't carry them (the check refuses `downloads_child`): put them on the top-level plugin. The one exception is a child
+  of MOSS's own plugins, which may carry its own.
+- `url`: https only, with no user name, password or `#fragment`. Redirects are followed (a GitHub release redirects to
+  another host).
+- `sha256`: the archive's SHA-256, lowercase hex. `size`: its exact size in bytes, at most 256 MiB. A download whose
+  bytes or hash differ is refused and nothing is unpacked.
+- `unpack`: `zip`, `tar.gz`, or `none` (one file, kept under its URL's last path segment, which must be a plain file
+  name). An archive may hold at most 20,000 entries and unpack to at most 1 GiB; links, devices, absolute paths and `..`
+  are refused.
+- `root` (not with `none`): a folder inside the archive whose contents are served; the rest is left out.
+- `title`: `Text` for the OK card; the name when absent.
+- `platform` (optional): `"darwin-arm64"`, `"windows-x64"`, `"linux-x64"` or `"linux-arm64"`, or a list of them, for a
+  build that differs by environment (a program per platform). Absent: every platform. At most 8 downloads on any one
+  platform (one with no `platform` counts for each). On another platform the calls answer that it is not for this
+  environment, and the OK card there doesn't name it; `api.downloads.list()` gives the names for this environment.
+- Files keep the modes their archive records (a zip made on Unix, a tar.gz), so a program keeps its execute bit;
+  setuid, setgid and sticky are dropped.
+
+Nothing is fetched at install. The plugin calls `api.downloads.fetch("editor")` (plugin-catalog lists the calls) when
+it first needs it, and its pages load the files from the `base` it resolves with, `/_x/<plugin id>/editor/`, on their
+own origin: scripts, styles, JSON, images, fonts, audio, video and wasm, never HTML. `api.downloads.status("editor")`
+says `absent`, `fetching` (with `got` of `size` bytes), `ready` (with `base`) or `failed` (with `error`); poll it for
+a progress bar. A page's `fetch` waits as long as the download takes, past a single call's time limit: it resolves when
+the download is ready and rejects only when it failed.
+
+Your pages can't load the archive's `index.html` (`/_x/` never serves HTML). When a web build names its hashed scripts
+only there, the host half reads it: `api.downloads.read("editor", "index.html", { encoding: "utf8" })` answers the text
+(without `encoding`, the bytes) of one file of a ready download, any kind, at most 4 MiB, inside its folder only; then
+tell the page which scripts to load. It is a host half's call only, and is refused with why until the download is
+ready. A page loads a module of the download with `api.downloads.import` (in its own realm, or with `{ frame }` in a child
+frame of its own; plugin-ui, "Code and assets from a download").
+
+The OK card names each download: "It downloads "the editor" (about 14 MB) from github.com when it first needs it,
+checked against the hash in its manifest." Adding a download or changing any field of one asks for the OK again. A
+plugin MOSS ships has no OK card, so it asks the person itself before fetching: call `downloads.fetch` from the
+person's press, e.g. a "Get the editor (14 MB from github.com)" button.
 
 ### `settings`
 
@@ -63,7 +120,7 @@ written with `/`, and must stay inside it. `Text` (a name, a description, a titl
 - `type`: `string`, `number`, `boolean`, `enum` (with `options`: strings or `{ "value", "title" }`), `color`, or
   `secret` (kept in the keychain, never in a file; read only from a process of its own).
 - `title` (required), `description`, `default`, `min`, `max`.
-- `scope`: `account` (default, synced), `device` (this computer only), `bot` (one value per bot).
+- `scope`: `account` (default, synced), `device` (this environment only), `bot` (one value per bot).
 - `hidden: true`: the plugin's own state (a place it remembers, a last choice): the plugin reads and writes it with
   `api.settings.get/set` as any setting, and Settings never lists it. Not for a `secret`.
 - `required: true`: the plugin waits until the user sets it. Avoid it unless the plugin can't work at all without it.

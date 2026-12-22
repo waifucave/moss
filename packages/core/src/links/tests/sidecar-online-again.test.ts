@@ -34,7 +34,7 @@ const portOf = (direct: readonly string[]): number | undefined => {
   return a === undefined ? undefined : Number(a.slice(a.lastIndexOf(":") + 1));
 };
 
-describe.skipIf(!built)("a paired computer whose link process started again is reached again (no directory)", () => {
+describe.skipIf(!built)("a paired environment whose link process started again is reached again (no directory)", () => {
   test("a dial by key alone reaches the peer on the port it had, after iroh dropped its own memory of it (more than 60 s with no connection)", async () => {
     const ka = await DeviceKey.loadOrCreate(new MemorySecretStore());
     const kb = await DeviceKey.loadOrCreate(new MemorySecretStore());

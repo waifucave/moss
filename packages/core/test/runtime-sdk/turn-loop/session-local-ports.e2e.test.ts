@@ -76,7 +76,7 @@ describeWithEmbeddedRuntime("a bot session's network namespace, as the runtime r
     expect(w.events.indexOf("namespace:stopped")).toBeGreaterThan(w.events.indexOf("runtime1:exited"));
   }, 60_000);
 
-  test("a driver given no namespaces, and a computer that makes none, leave the settings without a launcher", async () => {
+  test("a driver given no namespaces, and an environment that makes none, leave the settings without a launcher", async () => {
     for (const localNetwork of [undefined, { open: async () => undefined, close: () => {} } as unknown as BotDriverDeps["localNetwork"]]) {
       const home = temp("moss-ports-");
       const seen: (SandboxSettingsConfig | undefined)[] = [];

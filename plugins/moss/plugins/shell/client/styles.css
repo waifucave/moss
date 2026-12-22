@@ -20,6 +20,11 @@
   font-family: var(--moss-font-sans);
   font-size: var(--moss-font-size-body);
   line-height: var(--moss-font-line-body);
+  /* The fade (docs/brand.md): a name that does not fit fades out over this much of its end, never an "…". The owner judges it in the
+     pictures: one line to change. The sidebar plugin's names read it too. */
+  --cl-fade: 24px;
+  /* The widest a hovered tab grows to show its whole name; past it the name fades at that width. */
+  --cl-tab-hover-max: 320px;
 }
 
 .cl-window[data-panel="open"] {
@@ -30,21 +35,18 @@
   font: inherit;
 }
 
-.cl-window :focus-visible {
-  outline: 2px solid var(--moss-color-focus);
-  outline-offset: 1px;
-}
-
 .cl-window__sidebar {
   position: relative;
   display: flex;
   min-height: 0;
-  border-right: 1px solid var(--moss-color-hairline-raised);
+  border-right: var(--moss-line-width) solid var(--moss-color-hairline);
   background: var(--moss-plugin-moss-sidebar-solid);
 }
 
 .cl-window[data-translucent] .cl-window__sidebar {
-  background: var(--moss-plugin-moss-sidebar-tint);
+  --cl-solid: var(--moss-plugin-moss-sidebar-solid);
+  --cl-tint: var(--moss-plugin-moss-sidebar-tint);
+  background: var(--cl-material-fill);
 }
 
 /* The main column: the bar floats over its top, and the body fills it all, under the bar. */
@@ -72,11 +74,16 @@
   align-items: center;
   gap: var(--moss-space-s);
   height: var(--moss-plugin-moss-bar-height);
-  padding: 0 var(--moss-space-s) 0 14px;
-  border-bottom: 1px solid var(--moss-color-hairline-raised);
+  /* The bar's content row stands 1px higher than its middle (2px below it): the window's own top edge sits above the bar, so the tab's shape
+     is centred between the window's visible top and the bar's bottom line. The bar's height and its line stay. */
+  padding: 0 var(--moss-space-s) 2px 14px;
+  border-bottom: var(--moss-line-width) solid var(--moss-color-hairline);
   overflow: hidden;
-  background: var(--moss-plugin-moss-bar-tint);
-  backdrop-filter: blur(var(--moss-plugin-moss-bar-blur)) saturate(1.6);
+  --cl-solid: var(--moss-color-surface);
+  --cl-tint: var(--moss-plugin-moss-bar-tint);
+  --cl-radius: var(--moss-plugin-moss-bar-blur);
+  background: var(--cl-material-fill);
+  backdrop-filter: var(--cl-material-filter);
   -webkit-app-region: drag;
 }
 
@@ -86,6 +93,7 @@
 
 .cl-window__title {
   display: inline-flex;
+  flex: 0 1 auto;
   align-items: center;
   gap: 6px;
   min-width: 0;
@@ -112,7 +120,9 @@ button.cl-window__title:hover {
 .cl-window__title-text {
   min-width: 0;
   overflow: hidden;
-  text-overflow: ellipsis;
+  text-overflow: clip;
+  animation: cl-fade-end linear both;
+  animation-timeline: scroll(self inline);
   white-space: nowrap;
 }
 
@@ -123,7 +133,9 @@ button.cl-window__title:hover {
   overflow: hidden;
   color: var(--moss-color-attention-text);
   font-size: var(--moss-font-size-label);
-  text-overflow: ellipsis;
+  text-overflow: clip;
+  animation: cl-fade-end linear both;
+  animation-timeline: scroll(self inline);
   white-space: nowrap;
 }
 
@@ -148,6 +160,322 @@ button.cl-window__title:hover {
   flex: none;
   align-items: center;
   gap: 4px;
+}
+
+/* The open sessions in the bar's title area (SessionTabs): the start page's fixed tab, then one tab per session. They narrow from
+   their full width to a floor, then the strip scrolls sideways (its scrollbar hidden). The strip and its tabs are not part of the
+   window's drag area; the bar's empty room after them still is. A tab's close mark keeps its room (so the title never shifts on
+   hover) and shows on hover, on focus and on the selected tab. */
+.cl-tabs {
+  display: flex;
+  flex: 0 100 auto;
+  /* As tall as the bar's own room (above its bottom line): the tabs centre in it, so the pill has the same gap above and below. */
+  align-self: stretch;
+  align-items: center;
+  gap: 2px;
+  min-width: 0;
+  -webkit-app-region: no-drag;
+}
+
+.cl-tabs__scroll {
+  position: relative;
+  display: flex;
+  flex: 0 1 auto;
+  align-items: center;
+  gap: 2px;
+  min-width: 0;
+  overflow-x: auto;
+  overflow-y: hidden;
+  scrollbar-width: none;
+}
+
+/* Tabs past an edge fade into the bar there (a mask on this leaf only, which holds no frame): at the right just before the panel icons, at the left just after the start tab. */
+.cl-tabs__scroll[data-more-left] {
+  -webkit-mask-image: linear-gradient(to right, transparent, var(--moss-color-text) 24px);
+  mask-image: linear-gradient(to right, transparent, var(--moss-color-text) 24px);
+}
+
+.cl-tabs__scroll[data-more-right] {
+  -webkit-mask-image: linear-gradient(to left, transparent, var(--moss-color-text) 24px);
+  mask-image: linear-gradient(to left, transparent, var(--moss-color-text) 24px);
+}
+
+.cl-tabs__scroll[data-more-left][data-more-right] {
+  -webkit-mask-image: linear-gradient(to right, transparent, var(--moss-color-text) 24px, var(--moss-color-text) calc(100% - 24px), transparent);
+  mask-image: linear-gradient(to right, transparent, var(--moss-color-text) 24px, var(--moss-color-text) calc(100% - 24px), transparent);
+}
+
+.cl-tabs__scroll::-webkit-scrollbar {
+  display: none;
+}
+
+/* One tab pill (TabPill), the same in the bar's strip and in the side panel's row: `control.tab.*` for its size and corner, `state.*`
+   for hover and selected. Between two pills, a separator (the line: `line.width` of `color.hairline`), hidden beside a selected or
+   hovered pill as a browser's tabs do. */
+.cl-tab {
+  --moss-shard-ring: var(--moss-color-surface);
+  position: relative;
+  box-sizing: border-box;
+  display: flex;
+  flex: 0 1 180px;
+  align-items: center;
+  min-width: 120px;
+  max-width: 180px;
+  height: var(--moss-control-tab-height);
+  border-radius: var(--moss-control-tab-radius);
+  color: var(--moss-color-text-secondary);
+  font-size: var(--moss-font-size-control);
+  line-height: var(--moss-font-line-tight);
+}
+
+.cl-tab + .cl-tab::before {
+  position: absolute;
+  top: 25%;
+  bottom: 25%;
+  left: 0;
+  width: var(--moss-line-width);
+  background: var(--moss-color-hairline);
+  content: "";
+  pointer-events: none;
+}
+
+.cl-tab:is([data-selected], [data-active], :hover)::before,
+.cl-tab:is([data-selected], [data-active], :hover) + .cl-tab::before {
+  visibility: hidden;
+}
+
+.cl-tab:hover {
+  --moss-shard-ring: var(--moss-state-hover-background);
+  background: var(--moss-state-hover-background);
+  color: var(--moss-state-hover-text);
+}
+
+.cl-tab[data-selected],
+.cl-tab[data-active] {
+  --moss-shard-ring: var(--moss-state-selected-background);
+  background: var(--moss-state-selected-background);
+  color: var(--moss-state-selected-text);
+}
+
+button.cl-tab--start {
+  flex: none;
+  justify-content: center;
+  min-width: 0;
+  width: 32px;
+  padding: 0;
+  border: none;
+  background: transparent;
+  cursor: pointer;
+}
+
+button.cl-tab--start:hover {
+  background: var(--moss-state-hover-background);
+}
+
+button.cl-tab--start[data-selected] {
+  background: var(--moss-state-selected-background);
+}
+
+.cl-tab__icon {
+  flex: none;
+}
+
+.cl-tab__main {
+  display: flex;
+  flex: 1 1 auto;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  height: 100%;
+  padding: 0 0 0 var(--moss-control-tab-padding);
+  border: none;
+  border-radius: var(--moss-control-tab-radius);
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.cl-tab__main > svg {
+  flex: none;
+  width: var(--moss-icon-size-small);
+  height: var(--moss-icon-size-small);
+}
+
+.cl-tab[data-page] .cl-tab__main {
+  padding-right: var(--moss-control-tab-padding);
+  cursor: default;
+}
+
+/* The name takes the pill's whole inner room, and only then fades (the fade: never an "…"). */
+.cl-tab__title {
+  flex: 1 1 auto;
+  min-width: 0;
+  /* The text's box is trimmed to its capital letters (cap height to baseline), so it is the letters that sit in the middle of the tab's shape,
+     not a line box with room for descenders below; the padding and the equal negative margin give the descenders (g, p, y) back inside the
+     clip without changing the box the tab centres. 0.6em holds the font's whole line (ascent and descent), so no glyph is cut. */
+  padding-block: 0.6em;
+  margin-block: -0.6em;
+  text-box: trim-both cap alphabetic;
+  overflow: hidden;
+  text-overflow: clip;
+  white-space: nowrap;
+}
+
+/* A name whose start the row's other names share: the start fades, the part that tells it apart stays in view. */
+.cl-tab__title--split {
+  display: flex;
+  padding-block: 0;
+  margin-block: 0;
+  /* Its parts clip their own text and reach above and below it to hold the descenders: it clips only sideways, never a glyph's foot. */
+  overflow-x: clip;
+  overflow-y: visible;
+}
+
+/* Each part is trimmed to its capital letters as a whole name is, so a split name sits on the same line as its neighbours'. */
+.cl-tab__stem,
+.cl-tab__tail {
+  padding-block: 0.6em;
+  margin-block: -0.6em;
+  text-box: trim-both cap alphabetic;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: clip;
+  white-space: pre;
+}
+
+.cl-tab__stem {
+  flex: 0 1 auto;
+}
+
+.cl-tab__tail {
+  flex: 0 0 auto;
+  max-width: 70%;
+}
+
+/* A file's extension is never cut or faded: only the start before it gives way. */
+.cl-tab__tail--ext {
+  max-width: none;
+}
+
+.cl-tab__title[data-cut],
+.cl-tab__stem[data-cut],
+.cl-tab__tail[data-cut] {
+  -webkit-mask-image: linear-gradient(to right, var(--moss-color-text) calc(100% - var(--cl-fade)), transparent);
+  mask-image: linear-gradient(to right, var(--moss-color-text) calc(100% - var(--cl-fade)), transparent);
+}
+
+/* Selected text anywhere in the window wears the theme's selected state, never the system's blue (docs/brand.md rule 2). */
+.cl-window ::selection {
+  background: var(--moss-state-selected-background);
+  color: var(--moss-state-selected-text);
+}
+
+/* A hovered pill's copy, as wide as its whole name up to --cl-tab-hover-max, floating over its neighbours: the row never moves. */
+.cl-tab-float {
+  position: absolute;
+  z-index: 5;
+  flex: none;
+  width: max-content;
+  max-width: var(--cl-tab-hover-max);
+  background: var(--moss-state-hover-background);
+  color: var(--moss-state-hover-text);
+  box-shadow: var(--moss-shadow-raised);
+  -webkit-app-region: no-drag;
+}
+
+.cl-tab-float[data-on] {
+  background: var(--moss-state-selected-background);
+  color: var(--moss-state-selected-text);
+}
+
+.cl-tab-float .cl-tab__close {
+  visibility: visible;
+}
+
+.cl-tab__environment {
+  display: flex;
+  max-width: 9ch;
+  min-width: 0;
+  color: var(--moss-color-text-muted);
+}
+
+.cl-tab__shard {
+  flex: none;
+}
+
+.cl-tab__dot {
+  flex: none;
+  box-sizing: border-box;
+  width: 7px;
+  height: 7px;
+  border-radius: var(--moss-radius-round);
+  background: var(--moss-color-text-muted);
+}
+
+.cl-tab__dot[data-status="running"] {
+  background: var(--moss-color-accent);
+}
+
+.cl-tab__dot[data-status="needs-you"] {
+  background: var(--moss-color-attention-text);
+}
+
+/* Stalled is a ring, failed a filled dot: the same family, never the same mark as needs-you (the sidebar's row says it the same way). */
+.cl-tab__dot[data-status="stalled"] {
+  border: 1.5px solid var(--moss-color-danger);
+  background: transparent;
+}
+
+.cl-tab__dot[data-status="failed"],
+.cl-tab__dot[data-status="crashed"],
+.cl-tab__dot[data-status="sign-in"] {
+  background: var(--moss-color-danger);
+}
+
+.cl-tab__close {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 20px;
+  height: 20px;
+  margin: 0 4px 0 2px;
+  padding: 0;
+  border: none;
+  border-radius: var(--moss-radius-small);
+  background: transparent;
+  color: var(--moss-color-text-muted);
+  cursor: pointer;
+  visibility: hidden;
+}
+
+.cl-tab:hover .cl-tab__close,
+.cl-tab:focus-within .cl-tab__close,
+.cl-tab[data-selected] .cl-tab__close,
+.cl-tab[data-active] .cl-tab__close {
+  visibility: visible;
+}
+
+/* While its copy floats over the row, the pill under it and any neighbour the copy covers in part draw nothing (their boxes stay, so no tab
+   moves): the name and the close mark show once, and nothing peeks out past the copy's edge.
+   After the rules above, at their weight, so a selected or front pill's close mark hides too. */
+.cl-tab[data-floating] > *,
+.cl-tab[data-floating] .cl-tab__close,
+.cl-tab[data-covered] > *,
+.cl-tab[data-covered] .cl-tab__close {
+  visibility: hidden;
+}
+
+/* A covered neighbour's fill goes too (a selected one's would show past the copy as an empty pill). */
+.cl-tab[data-covered] {
+  background: transparent;
+}
+
+.cl-tab__close:hover {
+  background: var(--moss-color-control);
+  color: var(--moss-color-text);
 }
 
 .cl-window__body {
@@ -213,11 +541,12 @@ button.cl-window__title:hover {
 }
 
 .cl-window__panel {
+  position: relative;
   display: flex;
   flex-direction: column;
   min-width: 0;
   min-height: 0;
-  border-left: 1px solid var(--moss-color-hairline-raised);
+  border-left: var(--moss-line-width) solid var(--moss-color-hairline);
   background: var(--moss-color-surface);
 }
 
@@ -302,7 +631,7 @@ button.cl-window__title:hover {
   gap: var(--moss-space-m);
   min-height: 28px;
   padding: 0 var(--moss-space-m);
-  border-top: 1px solid var(--moss-color-hairline);
+  border-top: var(--moss-line-width) solid var(--moss-color-hairline);
   color: var(--moss-color-text-secondary);
   font-size: var(--moss-font-size-label);
 }
@@ -433,7 +762,7 @@ button.cl-window__title:hover {
 }
 
 .cl-new-session__agent + .cl-new-session__agent {
-  border-top: 1px solid var(--moss-color-hairline);
+  border-top: var(--moss-line-width) solid var(--moss-color-hairline);
 }
 
 .cl-new-session__agent:hover[data-installed="true"] {
@@ -450,8 +779,8 @@ button.cl-window__title:hover {
 }
 
 .cl-new-session__agent:has(:focus-visible) {
-  outline: 2px solid var(--moss-color-focus);
-  outline-offset: -2px;
+  outline: var(--moss-focus-ring-width) solid var(--moss-focus-ring-color);
+  outline-offset: var(--moss-focus-ring-offset);
 }
 
 .cl-new-session__agent input {
@@ -578,12 +907,6 @@ button.cl-window__title:hover {
   gap: 6px;
 }
 
-.cl-window__toggles .cl-agent-tab__status {
-  width: auto;
-  margin: 0 var(--moss-space-s) 0 0;
-  padding: 0;
-}
-
 .cl-agent-tab__status {
   box-sizing: border-box;
   display: flex;
@@ -597,7 +920,13 @@ button.cl-window__title:hover {
   font-size: var(--moss-font-size-label);
 }
 
+/* In main the status is one quiet line over the composer: the dot and the state word. */
+.cl-agent-tab__status[data-quiet] .cl-agent-tab__state {
+  color: var(--moss-color-text-secondary);
+}
+
 .cl-agent-tab__dot {
+  flex: none;
   width: 7px;
   height: 7px;
   border-radius: var(--moss-radius-round);
@@ -614,14 +943,18 @@ button.cl-window__title:hover {
 }
 
 .cl-agent-tab__state {
+  flex: none;
   color: var(--moss-color-text);
+  white-space: nowrap;
 }
 
 .cl-agent-tab__where {
   flex: 1 1 auto;
   min-width: 0;
   overflow: hidden;
-  text-overflow: ellipsis;
+  text-overflow: clip;
+  animation: cl-fade-end linear both;
+  animation-timeline: scroll(self inline);
   white-space: nowrap;
 }
 
@@ -683,12 +1016,6 @@ button.cl-window__title:hover {
   color: var(--moss-color-text);
 }
 
-.cl-panel-toggle:focus-visible,
-.cl-panel :focus-visible {
-  outline: 2px solid var(--moss-color-focus);
-  outline-offset: -2px;
-}
-
 /* The host: one view, or two one above the other. */
 .cl-panel {
   display: flex;
@@ -713,8 +1040,10 @@ button.cl-window__title:hover {
   min-height: 0;
 }
 
-.cl-panel__view + .cl-panel__view {
-  border-top: 1px solid var(--moss-color-hairline-raised);
+/* A line only between two views that are drawn: a hidden view (a tab behind) before the front one must not leave its line under the tab row, where it
+   would stack on the row's own bottom line (two lines, 2 px). */
+.cl-panel__view:not([hidden]) ~ .cl-panel__view:not([hidden]) {
+  border-top: var(--moss-line-width) solid var(--moss-color-hairline);
 }
 
 .cl-panel__head {
@@ -725,7 +1054,7 @@ button.cl-window__title:hover {
   gap: 4px;
   height: var(--moss-plugin-moss-bar-height);
   padding: 0 var(--moss-space-s) 0 21px;
-  border-bottom: 1px solid var(--moss-color-hairline-raised);
+  border-bottom: var(--moss-line-width) solid var(--moss-color-hairline);
 }
 
 .cl-panel__head-main {
@@ -754,7 +1083,9 @@ button.cl-window__title:hover {
   color: var(--moss-color-text-secondary);
   font-size: var(--moss-font-size-label);
   font-weight: var(--moss-font-weight-regular);
-  text-overflow: ellipsis;
+  text-overflow: clip;
+  animation: cl-fade-end linear both;
+  animation-timeline: scroll(self inline);
   white-space: nowrap;
 }
 
@@ -918,6 +1249,8 @@ button.cl-window__title:hover {
   transition: color 260ms ease, border-color 260ms ease, background-color 260ms ease;
 }
 
+.cl-window[data-skin~="bar"] .cl-title-tone:has(+ .cl-window__bar) { display: none; }
+
 .cl-window[data-skin~="bar"] .cl-window__bar {
   border-bottom-color: var(--cl-skin-bar-rule);
   background: transparent;
@@ -939,6 +1272,7 @@ button.cl-window__title:hover {
 .cl-window[data-skin~="accent"] .cl-chrome-panels {
   --moss-color-accent: var(--cl-skin-accent);
   --moss-color-focus: var(--cl-skin-accent);
+  --moss-focus-ring-color: var(--cl-skin-accent);
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -1016,6 +1350,9 @@ button.cl-window__title:hover {
 }
 
 .cl-window[data-bar-mode="float"] .cl-window__main {
+  --cl-title-inset: var(--cl-shape-bar-inset, 10px);
+  --cl-title-radius: var(--cl-shape-bar-radius, 14px);
+  --cl-title-height: var(--cl-bar-own);
   --cl-bar-own: var(--cl-shape-bar-height, 45px);
   --moss-plugin-moss-bar-height: calc(var(--cl-bar-own) + var(--cl-shape-bar-inset, 10px) * 2);
 }
@@ -1028,14 +1365,226 @@ button.cl-window__title:hover {
   --cl-panel-top: 0px;
 }
 
-/* The stock sidebar's width (the same on every tab). */
-.cl-window__sidebar .cl-sidebar:not([data-collapsed]) {
-  width: 247px;
+/* A width the person kept for the panel (`--cl-panel-w`, already held to the room the window leaves; the kept value itself is never
+   changed by that): the column's panel takes it and the conversation the rest, and a drawer or float takes it as its width. */
+.cl-window[data-panel="open"][data-panel-sized][data-panel-mode="column"] {
+  grid-template-columns: auto minmax(360px, 1fr) var(--cl-panel-w);
+}
+
+.cl-window[data-panel-sized][data-panel-mode="drawer"] .cl-window__panel,
+.cl-window[data-panel-sized][data-panel-mode="float"] .cl-window__panel {
+  width: var(--cl-panel-w);
+}
+
+/* The panel fills the area right of the sidebar (`data-panel-full`, the column mode only): the panel spans the conversation's track and its
+   own, and the conversation (the bar with it) stays where it is, laid out as before but not drawn and out of the Tab order
+   (`visibility`, not `display`, so its scroll place, its draft and its running turn are untouched). */
+.cl-window[data-panel-full] .cl-window__sidebar {
+  grid-column: 1;
+  grid-row: 1;
+}
+
+.cl-window[data-panel-full] .cl-window__main {
+  grid-column: 2;
+  grid-row: 1;
+}
+
+/* Everything in it, whatever a rule inside says (a tab's close mark sets `visible` for itself). */
+.cl-window[data-panel-full] .cl-window__main,
+.cl-window[data-panel-full] .cl-window__main * {
+  visibility: hidden !important;
+}
+
+.cl-window[data-panel-full] .cl-window__panel {
+  grid-column: 2 / -1;
+  grid-row: 1;
+  z-index: 3;
+}
+
+/* The handle (docs/brand.md): every divider between two areas (sidebar | conversation, conversation | panel) is a 9 px area along
+   its line, inside the area it resizes (nothing of it reaches into the conversation, where a card may be). Hovered or dragged, the whole line is highlighted from the window's top edge to its bottom (3 px of `state.selected.background`)
+   and a circle in the same colour sits at the pointer's height, with two chevrons; with the keyboard focus, a 2 px line in the focus
+   colour. It is never part of the window's drag area. */
+.cl-divider {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  z-index: 5;
+  width: 9px;
+  cursor: col-resize;
+  touch-action: none;
+  background: transparent;
+  -webkit-app-region: no-drag;
+}
+
+/* The panel's handle runs along its left edge, the sidebar's along its right. Its highlight is the line itself in the highlight colour
+   and 2 px beside it, inside the area: 3 px in all. */
+.cl-panel-resizer {
+  left: 0;
+}
+
+.cl-sidebar-resizer {
+  right: 0;
+}
+
+.cl-divider::before {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 2px;
+  background: transparent;
+  content: "";
+}
+
+.cl-panel-resizer::before {
+  left: 0;
+}
+
+.cl-sidebar-resizer::before {
+  right: 0;
+}
+
+.cl-divider:hover::before,
+.cl-divider[data-active]::before {
+  background: var(--moss-state-selected-background);
+}
+
+.cl-window__panel:has(> .cl-panel-resizer:is(:hover, [data-active])) {
+  border-left-color: var(--moss-state-selected-background);
+}
+
+.cl-window__sidebar:has(> .cl-sidebar-resizer:is(:hover, [data-active])) {
+  border-right-color: var(--moss-state-selected-background);
+}
+
+/* The circle sits on the line itself (centred on the handle's outer edge by its transform): a picture only, it takes no press. */
+.cl-divider__knob {
+  position: absolute;
+  display: none;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 22px;
+  border-radius: var(--moss-radius-round);
+  background: var(--moss-state-selected-background);
+  color: var(--moss-color-text);
+  pointer-events: none;
+}
+
+.cl-panel-resizer .cl-divider__knob {
+  left: 0;
+  transform: translate(-50%, -50%);
+}
+
+.cl-sidebar-resizer .cl-divider__knob {
+  right: 0;
+  transform: translate(50%, -50%);
+}
+
+.cl-divider:hover .cl-divider__knob,
+.cl-divider[data-active] .cl-divider__knob {
+  display: inline-flex;
+}
+
+.cl-divider__chevron {
+  flex: none;
+  margin: 0 -2px;
+}
+
+.cl-divider:focus-visible::before {
+  width: 2px;
+  background: var(--moss-color-focus);
+}
+
+.cl-window .cl-divider:focus-visible {
+  outline: none;
+}
+
+.cl-window[data-resizing] {
+  cursor: col-resize;
+  user-select: none;
+}
+
+/* The sidebar hidden (`data-sidebar="hidden"`): there is no sidebar element and no strip, so the grid has no sidebar track and the content
+   takes the whole width. The show button sits in the bar's first place, after the window's own controls (`--cl-safe-left`: the
+   macOS buttons' reach, 0 where there are none or in full screen), and the bar's content starts after it. */
+.cl-window[data-sidebar="hidden"] {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.cl-window[data-sidebar="hidden"][data-panel="open"][data-panel-mode="column"] {
+  grid-template-columns: minmax(360px, 2fr) minmax(0, 3fr);
+}
+
+.cl-window[data-sidebar="hidden"][data-panel="open"][data-panel-sized][data-panel-mode="column"] {
+  grid-template-columns: minmax(360px, 1fr) var(--cl-panel-w);
+}
+
+.cl-window[data-sidebar="hidden"][data-panel="open"]:not([data-panel-mode="column"]) {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.cl-window[data-sidebar="hidden"][data-panel-full] .cl-window__main {
+  grid-column: 1;
+}
+
+.cl-window[data-sidebar="hidden"][data-panel-full] .cl-window__panel {
+  grid-column: 1 / -1;
+}
+
+.cl-window[data-sidebar="hidden"] .cl-window__bar {
+  padding-left: calc(var(--cl-safe-left, 0px) + 14px);
+}
+
+.cl-window[data-sidebar="hidden"][data-reveal] .cl-window__bar {
+  padding-left: calc(var(--cl-safe-left, 0px) + var(--moss-space-s) + 28px + var(--moss-space-xs));
+}
+
+.cl-window__reveal {
+  position: absolute;
+  top: calc((var(--moss-plugin-moss-bar-height) - 2px - 28px) / 2);
+  left: calc(var(--cl-safe-left, 0px) + var(--moss-space-s));
+  z-index: 3;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border: none;
+  border-radius: var(--moss-control-tab-radius);
+  background: transparent;
+  color: var(--moss-color-text-secondary);
+  cursor: pointer;
+  -webkit-app-region: no-drag;
+}
+
+.cl-window__reveal:hover {
+  background: var(--moss-color-hover);
+  color: var(--moss-color-text);
+}
+
+/* Something waits that the sidebar would have shown: a small neutral dot in the text colour, never a hue. */
+.cl-window__reveal-mark {
+  position: absolute;
+  top: 4px;
+  right: 4px;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--moss-color-text);
+  box-shadow: 0 0 0 2px var(--moss-color-surface);
+}
+
+/* The stock sidebar's width (the same on every tab): the kept one or the default (`SIDEBAR_DEFAULT`), set by the window. */
+.cl-window__sidebar .cl-sidebar {
+  width: var(--cl-sidebar-w);
 }
 
 /* Panels. `column` is the standard column; the others lift the panel out of the grid. */
 .cl-window[data-panel="open"]:not([data-panel-mode="column"]) {
-  grid-template-columns: minmax(0, 1fr);
+  /* The panel is out of the grid, so the sidebar and the main column keep their two tracks (a narrow window's drawer is the stock window's own). */
+  grid-template-columns: auto minmax(0, 1fr);
 }
 
 .cl-window[data-panel-over] .cl-window__panel {
@@ -1081,11 +1630,47 @@ button.cl-window__title:hover {
   height: 100% !important;
 }
 
-/* The buttons of panels plugins add, after the stock ones; the overflow menu past three. */
+/* The buttons of panels plugins add, after the stock ones: one per plugin, a plugin with several panels opening a menu of them; the
+   plugins past the bar's room are in one overflow menu, a several-panel plugin's panels grouped under its name. */
+.cl-panel-toggle--menu {
+  gap: 0;
+}
+
+.cl-panel-toggle--menu .cl-panel-toggle__mark {
+  flex: none;
+  margin-left: -2px;
+}
+
+/* The bar clips what overflows it; an open menu under a button reaches past the bar's height. */
+.cl-window__bar:has([data-own-menu][aria-expanded="true"]) {
+  overflow: visible;
+  /* And over the session tab's corner (z-index 2), which a side panel can bring under the menu's first item; still under a panel drawer (4), a floating sidebar (5) and the dialog layer (6). */
+  z-index: 3;
+}
+
+.cl-panel-toggles__group {
+  display: flex;
+  flex-direction: column;
+}
+
+.cl-panel-toggles__group-name {
+  padding: 6px 8px 2px;
+  color: var(--moss-color-text-secondary);
+  font-size: var(--moss-font-size-label);
+}
+
+/* A plugin's picture drawn as a mask in the text colour: it follows the bar's ink on both themes, whatever colours its file has. */
 .cl-panel-toggle__image {
+  display: block;
+  flex: none;
   width: 18px;
   height: 18px;
-  object-fit: contain;
+  /* Inside its 28 px button and never the target of a press: the button takes every hit, whatever the picture's own size. */
+  pointer-events: none;
+  overflow: hidden;
+  background-color: currentColor;
+  -webkit-mask: var(--cl-own-icon) center / contain no-repeat;
+  mask: var(--cl-own-icon) center / contain no-repeat;
 }
 
 .cl-panel-toggles__menu-wrap {
@@ -1136,4 +1721,155 @@ button.cl-window__title:hover {
   flex-wrap: wrap;
   gap: 6px;
   margin-top: 8px;
+}
+
+/* The fade (docs/brand.md): a text that does not fit fades out over its last --cl-fade (24 px), never an "…". The mask is an animation on
+   the text's own inline scroll timeline: it applies only while the text overflows (a text that fits has no scroll range, so the timeline is
+   inactive and nothing is drawn). */
+@keyframes cl-fade-end {
+  from,
+  to {
+    -webkit-mask-image: linear-gradient(to right, var(--moss-color-text) calc(100% - var(--cl-fade, 24px)), transparent);
+    mask-image: linear-gradient(to right, var(--moss-color-text) calc(100% - var(--cl-fade, 24px)), transparent);
+  }
+}
+
+.cl-first-project {
+  box-sizing: border-box;
+  width: min(94vw, 560px);
+  max-height: 92vh;
+  overflow: auto;
+  border: 1px solid var(--moss-color-hairline);
+  border-radius: var(--moss-radius-large);
+  background: var(--moss-color-surface);
+  color: var(--moss-color-text);
+  padding: var(--moss-space-l);
+}
+.cl-first-project > button { float: right; }
+.cl-first-sun {
+  display: grid;
+  place-items: center;
+  height: 134px;
+  background: radial-gradient(ellipse 42% 10% at 50% 86%, color-mix(in srgb, var(--moss-color-attention-text) 38%, transparent), transparent),
+    radial-gradient(circle 66px, color-mix(in srgb, var(--moss-color-attention-text) 40%, transparent), color-mix(in srgb, var(--moss-color-attention-text) 5%, transparent) 99%, transparent);
+}
+
+.cl-first-project { height:min(520px,100%); overflow:hidden; }
+.cl-first-project .cl-new-session { height:100%; display:flex; flex-direction:column; gap:var(--moss-space-m); padding:0; }
+.cl-first-project .cl-new-session__page { flex:1; width:100%; overflow:auto; gap:var(--moss-space-s); }
+.cl-first-project .cl-first-sun { min-height:104px; }
+.cl-first-project .cl-new-session__actions { flex:none; gap:var(--moss-space-s); }
+.cl-first-project .day-model { display:grid; gap:var(--moss-space-s); }
+.cl-first-project .day-model button {
+  display:flex; justify-content:space-between; padding:8px 12px; border:0;
+  border-radius:var(--moss-radius-medium); color:inherit; background:var(--moss-color-control); text-align:start;
+}
+.cl-first-project .day-model .day-quiet { justify-self:start; background:none; }
+.cl-first-project .day-model .day-options { overflow:auto; max-height:160px; }
+.cl-first-project .day-model .day-options button { width:100%; }
+.cl-first-project .day-model button > svg { flex: none; align-self: center; }
+
+/* The roster stays above the conversation. Leave room for the canvas switch at the right. */
+.cl-window__content .cl-agent-tab[data-place="main"] > .cl-bot-tab:has(.cl-project) > .cl-bot-tab__conversation {
+  --cl-inset-top: 0px;
+}
+.cl-project {
+  display: flex;
+  align-items: center;
+  gap: var(--moss-space-s);
+  margin: 0 56px 0 16px;
+  min-height: 44px;
+  padding: 6px 0;
+  overflow-x: auto;
+  white-space: nowrap;
+  font-size: var(--moss-font-size-caption);
+  color: var(--moss-color-text-muted);
+}
+.cl-project-members {
+  display: flex;
+  align-items: center;
+  flex: 1;
+  gap: var(--moss-space-s);
+  overflow-x: auto;
+  min-width: 0;
+}
+.cl-project-confirm { flex: 1; min-width: 140px; white-space: normal; }
+.cl-project button {
+  border: 1px solid var(--moss-color-hairline-raised);
+  background: var(--moss-color-surface);
+  border-radius: var(--moss-radius-medium);
+  padding: 6px 10px;
+  font: inherit;
+  color: var(--moss-color-text);
+  cursor: pointer;
+}
+.cl-project button:hover { background: var(--moss-color-hover); }
+.cl-project-member {
+  display: grid;
+  align-items: center;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  gap: 2px 6px;
+  text-align: left;
+  flex: 0 0 220px;
+}
+.cl-project-member small {
+  grid-column: 2 / -1;
+  font-size: inherit;
+  color: var(--moss-color-text-muted);
+}
+
+/* Only the live main transcript borrows the composer's space. A sealed stack,
+   a plugin's controls or a delivery notice always gets a separate row. */
+.cl-window__content .cl-bot-tab:has(.cl-conv__viewport):has(.cl-composer__box):not(:has(.cl-conv__stack, iframe[data-moss-sealed], .cl-bot-tab__controls, .cl-conv__notice)) {
+  --cl-glass-plane: var(--moss-color-surface);
+  --cl-underlap: var(--cl-dock-height, 0px);
+  --cl-edge-display: block;
+  --cl-jump-height: 0px;
+  --cl-jump-align: flex-end;
+  --cl-control-blur: blur(var(--cl-input-softness));
+  --cl-control-layer: backdrop-filter;
+  --cl-control-cover: var(--cl-control-weight);
+  /* Back the one-pixel rim with the plane. The input paint stops at its
+     inner edge, so a transparent border would expose an untinted line. */
+  --cl-control-rim: color-mix(in srgb, var(--moss-color-text) 6%, var(--moss-color-surface));
+}
+.cl-bot-tab__composer {
+  position: relative;
+  z-index: 1;
+}
+.cl-window:has(:where(.cl-agent-tab[data-place="main"], .cl-window__content > .cl-bot-tab)) {
+  --cl-title-tone-display: block;
+  --cl-title-height: var(--moss-plugin-moss-bar-height);
+  --cl-title-fill: color-mix(in srgb, var(--moss-color-surface) var(--cl-bar-cover), transparent);
+}
+.cl-window:has(:where(.cl-agent-tab[data-place="main"], .cl-window__content > .cl-bot-tab)) .cl-panel-tabs {
+  background: var(--cl-title-fill);
+}
+.cl-window:has(:where(.cl-agent-tab[data-place="main"], .cl-window__content > .cl-bot-tab)) .cl-window__bar {
+  will-change: backdrop-filter;
+  transition: none;
+  box-shadow: var(--cl-material-shadow);
+}
+@media (prefers-reduced-transparency: reduce), (prefers-contrast: more), (forced-colors: active) {
+  .cl-window[data-translucent] .cl-window__sidebar { background: var(--moss-plugin-moss-sidebar-solid); }
+  .cl-window__content .cl-bot-tab {
+    --cl-underlap: 0px !important;
+    --cl-edge-display: none !important;
+    --cl-control-blur: none !important;
+    --cl-control-layer: auto !important;
+    --cl-control-cover: 100% !important;
+    --cl-control-rim: initial !important;
+    --cl-jump-height: auto !important;
+  }
+  .cl-window__main > .cl-window__bar, .cl-window .cl-panel-tabs {
+    background: var(--moss-color-surface) !important;
+    backdrop-filter: none !important;
+    will-change: auto !important;
+    box-shadow: none !important;
+  }
+}
+
+.cl-window__dialog:has([data-app-settings]) {
+  padding: var(--moss-plugin-moss-bar-height) 0 0;
+  background: var(--moss-color-surface);
 }

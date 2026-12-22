@@ -7,6 +7,7 @@ import { startDaemon, FileSecretStore, type RunningDaemon } from "@waifucave/mos
 import { CoworkRepository } from "../../core/src/cowork/repository";
 import { runtimeStateOnline } from "../../core/src/runtime-state/wiring";
 import { MossClient } from "../src/client";
+import { rejection } from "./helpers/rejection";
 import { COWORK_CLI_USAGE, parseCoworkArgs, runCoworkRoute, formatCoworkResult, coworkErrorMessage, type CoworkCliRoute } from "../src/cowork-cli";
 
 const ceiling = { toolClasses: ["read"], hostServices: [], connectors: [], network: "none" as const };
@@ -156,7 +157,7 @@ describe("typed Cowork CLI against a private daemon with disabled production pro
     const narrowed = route("workspace", ["policy", "set-publication", workspaceId, "--publication", "manual", "--revision", "2", "--request-id", "publication-off"]);
     const receipt = await runCoworkRoute(client, narrowed); expect("value" in receipt && "detailState" in receipt.value && receipt.value.detailState).toBe("complete");
     expect(records.policy(workspaceId).publication).toBe("manual");
-    await expect(runCoworkRoute(client, route("workspace", ["source", "add-repository", workspaceId, "--selection-id", "opaque-choice", "--revision", "3", "--request-id", "add"]))).rejects.toMatchObject({ rpc: { data: { code: "unsupported_topology" } } });
+    expect(await rejection(runCoworkRoute(client, route("workspace", ["source", "add-repository", workspaceId, "--selection-id", "opaque-choice", "--revision", "3", "--request-id", "add"])))).toMatchObject({ rpc: { data: { code: "unsupported_topology" } } });
     expect(records.sources(workspaceId)).toHaveLength(1);
   });
   test("legacy summary pages and narrow policy receipts remain typed; malformed results are rejected", async () => {

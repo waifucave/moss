@@ -48,6 +48,22 @@ describe("the tab row", () => {
 });
 
 describe("the chrome", () => {
+  test("a tab with no page says where to type, and its words are true; a loading tab keeps today's words; a tab with a page has no hint", () => {
+    const view = (tab: { id: string; title: string; url: string; loading?: boolean }) => render(<BrowserChrome tab={tab} live={false} onNavigate={async () => true} frameRef={{ current: null }} />);
+    const empty = view({ id: "e", title: "", url: "" });
+    expect((screen.getByRole("textbox", { name: "Address" }) as HTMLInputElement).placeholder).toBe("Type an address");
+    expect(empty.container.querySelector(".cl-browser__placeholder-title")?.textContent).toBe("No page yet");
+    expect(empty.container.querySelector(".cl-browser__placeholder-text")?.textContent).toBe("Type an address above to open one.");
+    cleanup();
+    const loading = view({ id: "l", title: "", url: "", loading: true });
+    expect((screen.getByRole("textbox", { name: "Address" }) as HTMLInputElement).placeholder).toBe("");
+    expect(loading.container.querySelector(".cl-browser__placeholder-title")?.textContent).toBe("The live page shows here");
+    expect(loading.container.querySelector(".cl-browser__placeholder-text")?.textContent).toBe("The page opens here as soon as the browser has it.");
+    cleanup();
+    view({ id: "p", title: "Docs", url: "https://x.test/" });
+    expect((screen.getByRole("textbox", { name: "Address" }) as HTMLInputElement).placeholder).toBe("");
+  });
+
   test("the address bar hands what was typed to the container on Enter", () => {
     const onNavigate = mock((_u: string) => undefined);
     render(<BrowserChrome tab={TABS[0]} onNavigate={onNavigate} />);

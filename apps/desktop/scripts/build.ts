@@ -1,3 +1,4 @@
+import { copyReplyMath } from "../../../scripts/reply-math";
 // Builds the app into out/ (electron-builder packages out/main and out/renderer, electron-builder.yml):
 //
 //   out/main/index.js            the main process, one ESM file for Electron's Node (electron stays external)
@@ -19,6 +20,8 @@
 import { cpSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { dirname, join, relative } from "node:path";
 import { spawnSync } from "node:child_process";
+import { prepareDockIcons } from "../../../scripts/mac-dock-icons";
+import { startPage } from "../../../packages/plugin-sdk/src/ui/start/mark";
 import { CLIENT_BARE_IMPORTS } from "../../../packages/plugin-sdk/src/manifest/schema";
 import { acceptanceBuildDefine, previewBuildDefine, RELEASE_BUILD_BANNER, releaseBuildDefine, testBuildDefine } from "../../../scripts/test-build";
 
@@ -98,10 +101,22 @@ await build({ entrypoints: [join(root, "src", "main", "preload.ts")], outdir: jo
 // ---- The app's own icons: the tray's (macOS's template, the Windows and Linux themes') and MOSS Code Dev's ----
 // Drawn from assets/brand/moss-code/ by scripts/brand-icons.ts and committed; copied as they are.
 cpSync(join(root, "resources", "icons"), join(out, "main", "icons"), { recursive: true });
+prepareDockIcons(root, join(out, "main", "icons"));
 
 // ---- The core root ----
-for (const f of ["index.html", "root.css"]) cpSync(join(root, "src", "core", f), join(coreOut, f));
+cpSync(join(root, "../../packages/plugin-sdk/src/ui/daybreak/daybreak.css"), join(coreOut, "daybreak.css"));
+cpSync(join(root, "../../packages/plugin-sdk/src/ui/start/start.css"), join(coreOut, "start.css"));
+for (const f of ["root.css", "menu.html", "menu.css"]) cpSync(join(root, "src", "core", f), join(coreOut, f));
+{
+  // An app window opens on the start page. A surface (the island, the pill) and a render window are the same document without it.
+  const html = readFileSync(join(root, "src", "core", "index.html"), "utf8");
+  writeFileSync(join(coreOut, "index.html"), startPage(html, "MOSS Code"));
+  writeFileSync(join(coreOut, "surface.html"), html.replace("<!-- start -->", ""));
+}
 await build({ ...browser, entrypoints: [join(root, "src", "core", "root.ts")], outdir: coreOut }, "the core root");
+
+cpSync(join(root, "..", "moss", "src", "window", "window.css"), join(coreOut, "panel.css"));
+await build({ ...browser, entrypoints: [join(root, "src", "core", "menu.ts")], outdir: coreOut }, "the Code menu");
 
 // ---- React, once per layer: one bundle, and a module per specifier with React's own export names ----
 const vendorTmp = join(out, "vendor-src");
@@ -137,7 +152,10 @@ rmSync(vendorTmp, { recursive: true, force: true });
 const sdkUi = join(repo, "packages", "plugin-sdk", "src", "ui", "index.tsx");
 await build({ ...browser, entrypoints: [sdkUi], outdir: layerOut, naming: "sdk-ui.[ext]", external: LAYER_EXTERNALS.filter((n) => n !== "@waifucave/moss-plugin-sdk/ui") }, "the UI API");
 await build({ ...browser, entrypoints: [join(root, "src", "layer", "boot.tsx")], outdir: layerOut, external: LAYER_EXTERNALS }, "the layer boot");
-cpSync(join(root, "src", "layer", "layer.css"), join(layerOut, "layer.css"));
+writeFileSync(join(layerOut, "layer.css"), [
+  readFileSync(join(root, "src/layer/layer.css"), "utf8"),
+  readFileSync(join(dirname(sdkUi), "ultra-thin-material.css"), "utf8"),
+].join("\n"));
 
 // ---- The `moss` tree: every child's client entry, found by its manifest ----
 interface Child {
@@ -174,6 +192,7 @@ for (const id of modules) {
   for (const file of child?.css ?? []) css.push(`/* ${relative(repo, file)} */\n${readFileSync(file, "utf8")}`);
 }
 writeFileSync(join(layerOut, "moss.css"), css.join("\n"));
+copyReplyMath(layerOut);
 
 // ---- The screen add-on (macOS; native/input) ----
 // Built with clang alone: the few Node-API calls it makes are declared in its own source. Where it can't be built (no

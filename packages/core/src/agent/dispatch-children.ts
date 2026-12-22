@@ -338,7 +338,7 @@ export class DispatchChildren {
     if (!isAbsolute(dir) || dir === "/") throw new SessionSpawnRefusal("dir must be an absolute directory path (not '/').");
     if (!isDirectory(dir)) throw new SessionSpawnRefusal(`dir '${raw}' does not exist or is not a directory — pass the absolute path of an existing directory.`);
     const home = this.deps.mossHome === undefined ? undefined : realOrSelf(this.deps.mossHome);
-    if (home !== undefined && pathWithin(dir, home, hostOs())) throw new SessionSpawnRefusal(`dir '${raw}' is inside MOSS's own folder, where no child session works — pass a project folder.`);
+    if (home !== undefined && pathWithin(dir, home, hostOs())) throw new SessionSpawnRefusal(`dir '${raw}' is inside MOSS's own folder, where no child session works — pass a working folder.`);
     const prompt = typeof args.prompt === "string" ? args.prompt.trim() : "";
     if (!prompt) throw new SessionSpawnRefusal("prompt is required — write the child a complete, self-contained task.");
     const model = typeof args.model === "string" && args.model.trim() !== "" ? args.model.trim() : undefined;

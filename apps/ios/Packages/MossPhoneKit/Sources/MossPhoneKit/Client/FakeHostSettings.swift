@@ -1,0 +1,139 @@
+import Foundation
+
+#if DEBUG
+/// The fake environment behind Settings' own pages: it takes the engine's calls and answers in the engine's JSON, so the screens and the
+/// tests read it exactly as they read the real one. A typed value is counted, never kept.
+struct FakeHostSettings {
+    struct Tool { var name: String; var title: String; var permission = "ask"; var availability = "on-demand"; var declared = "on-demand"; var isNew = false; var rules: [(bot: String, computers: [String])] = [] }
+    struct Plugin { var id: String; var name: String; var source = "bundled"; var enabled = true; var state = "running"; var reason: String?; var labels: [String] = []; var keys: [(secret: String, stored: Bool)] = [] }
+    struct Device { var id: String; var name: String; var kind: String; var apps: [String] = []; var isThis = false; var isMain = false; var online = false; var lastSeenAt: Int64? }
+    struct Refused: Error { var words: String }
+
+    var plugins: [Plugin]
+    var tools: [(plugin: String, name: String, server: String, tools: [Tool])]
+    var devices: [Device]
+    var muted: [String] = []
+    var rules: [String] = []
+    var secrets: [(name: String, purpose: String, lastUsed: Int64?)] = []
+
+    static func sample(_ name: String, now: Int64) -> FakeHostSettings {
+        FakeHostSettings(
+            plugins: [
+                Plugin(id: "moss/web", name: "Web"), Plugin(id: "moss/voice", name: "Voice"), Plugin(id: "moss/memory", name: "Memory"),
+                Plugin(id: "weather", name: "Weather", source: "index"),
+                Plugin(id: "reading-list", name: "Reading list", source: "npm", enabled: false, state: "off"),
+                Plugin(id: "moss/maps", name: "Maps", enabled: false, state: "off", reason: "not available in this build yet"),
+                Plugin(id: "moss/model-anthropic", name: "Anthropic", labels: ["Model"], keys: [("API key", true)]),
+                Plugin(id: "moss/model-fireworks", name: "Fireworks", labels: ["Model"], keys: [("API key", true)]),
+                Plugin(id: "moss/model-mistral", name: "Mistral", labels: ["Model"], keys: [("API key", false)]),
+                Plugin(id: "moss/model-groq", name: "Groq", labels: ["Model"], keys: [("API key", false)]),
+                Plugin(id: "moss/model-xai", name: "xAI", labels: ["Model"], keys: [("API key", false)]),
+            ],
+            tools: [
+                ("moss/web", "Web", "web", [Tool(name: "WebSearch", title: "Search the web", permission: "allow", availability: "always", declared: "preload"),
+                                            Tool(name: "WebFetch", title: "Read a page", rules: [("alpha", [name])])]),
+                ("weather", "Weather", "weather", [Tool(name: "Forecast", title: "Forecast", isNew: true), Tool(name: "Alerts", title: "Weather alerts")]),
+            ],
+            devices: [
+                Device(id: "studio0000000001", name: name, kind: "desktop", isThis: true, isMain: true, online: true),
+                Device(id: "laptop0000000002", name: "Laptop", kind: "desktop", lastSeenAt: now - 7_200_000),
+                Device(id: "phone00000000003", name: "My phone", kind: "phone", apps: ["moss", "code"], online: true),
+            ],
+            rules: ["Read(~/Private/**)", "Read(~/Documents/taxes.pdf)"],
+            secrets: [("calendar", "Read the calendar", now - 86_400_000), ("home-hub", "Turn lights on and off", nil)])
+    }
+
+    private func json(_ v: Any) -> String { String(decoding: (try? JSONSerialization.data(withJSONObject: v, options: [.sortedKeys])) ?? Data(), as: UTF8.self) }
+    private var ruleList: String { json(["rules": rules]) }
+    private var secretList: String { json(["secrets": secrets.map { ["name": $0.name, "purpose": $0.purpose, "lastUsedHere": $0.lastUsed.map { $0 as Any } ?? NSNull()] as [String: Any] }]) }
+    private var done: String { json(["applied": true]) }
+    private var ok: String { json(["ok": true]) }
+
+    /// The answer, or the card the engine raises before the change (its title and what the change is).
+    enum Answer { case json(String), card([String: SealedValue]) }
+
+    mutating func answer(_ method: String, _ params: String) throws -> Answer {
+        let p = (try? JSONSerialization.jsonObject(with: Data(params.utf8)) as? [String: Any]) ?? [:]
+        let id = p["id"] as? String ?? ""
+        switch method {
+        case "plugin.list":
+            return .json(json(["plugins": plugins.map { x -> [String: Any] in
+                var o: [String: Any] = ["id": x.id, "name": ["en": x.name], "state": x.state, "enabled": x.enabled, "source": x.source, "labels": x.labels]
+                if let r = x.reason { o["reason"] = r }
+                return o
+            }]))
+        case "plugin.setEnabled":
+            guard let i = plugins.firstIndex(where: { $0.id == id }), let on = p["enabled"] as? Bool else { throw Refused(words: "\(id) isn't installed") }
+            plugins[i].enabled = on; plugins[i].state = on ? "running" : "off"
+            return .json(done)
+        case "plugin.remove":
+            guard let x = plugins.first(where: { $0.id == id }), p["card"] as? Bool == true else { throw Refused(words: "\(id) isn't installed") }
+            return .card(["title": .text("Remove this plugin?"), "source": .rows([.init(label: "Plugin", value: x.name), .init(label: "Id", value: x.id)]),
+                          "detail": .list(["Its saved keys and settings on this environment are deleted. Its data is set aside."])])
+        case "plugin.settings.set": return .card(["title": .text("Change this setting?"), "detail": .list([p["key"] as? String ?? ""])])
+        case "plugin.auth.list":
+            let x = plugins.first { $0.id == id }
+            return .json(json(["auth": (x?.keys ?? []).enumerated().map { ["index": $0.offset, "method": "api-key", "secret": $0.element.secret, "state": $0.element.stored ? "signed-in" : "signed-out"] as [String: Any] }]))
+        case "notify.mutes": return .json(json(["muted": muted]))
+        case "notify.setMuted":
+            let plugin = p["pluginId"] as? String ?? ""
+            muted.removeAll { $0 == plugin }
+            if p["muted"] as? Bool == true { muted.append(plugin) }
+            return .json(ok)
+        case "tool.permissions":
+            return .json(json(["plugins": tools.map { g -> [String: Any] in
+                ["pluginId": g.plugin, "name": g.name, "server": g.server, "tools": g.tools.map { t -> [String: Any] in
+                    ["name": t.name, "title": t.title, "permission": t.permission, "availability": t.availability, "declared": t.declared, "isNew": t.isNew,
+                     "cardRules": t.rules.map { ["bot": $0.bot, "computers": $0.computers] as [String: Any] }]
+                }]
+            }]))
+        case "tool.setPermission", "tool.setAvailability", "tool.takeBackRule":
+            guard let g = tools.firstIndex(where: { $0.server == p["server"] as? String }) else { throw Refused(words: "that plugin gives no tools here") }
+            for t in tools[g].tools.indices where p["tool"] == nil || tools[g].tools[t].name == p["tool"] as? String {
+                if let v = p["permission"] as? String { tools[g].tools[t].permission = v; tools[g].tools[t].isNew = false }
+                if let v = p["availability"] as? String { tools[g].tools[t].availability = v }
+                if let bot = p["bot"] as? String { tools[g].tools[t].rules.removeAll { $0.bot == bot } }
+            }
+            return .json(ok)
+        case "reads.list": return .json(ruleList)
+        case "reads.deny":
+            let typed = p["rule"] as? String ?? ""
+            guard typed.hasPrefix("~") || typed.hasPrefix("/") else { throw Refused(words: "Type a folder or file, like ~/Private") }
+            rules.append("Read(\(typed)/**)")
+            return .json(ruleList)
+        case "reads.remove":
+            rules.removeAll { $0 == p["rule"] as? String }
+            return .json(ruleList)
+        case "secret.saved": return .json(secretList)
+        case "secret.remove":
+            secrets.removeAll { $0.name == p["name"] as? String }
+            return .json(secretList)
+        case "device.list":
+            return .json(json(["devices": devices.map { d -> [String: Any] in
+                var o: [String: Any] = ["id": d.id, "name": d.name, "kind": d.kind, "runsCore": d.kind == "desktop", "isThis": d.isThis, "isMain": d.isMain, "online": d.online]
+                if !d.apps.isEmpty { o["apps"] = d.apps }
+                if let at = d.lastSeenAt { o["lastSeenAt"] = at }
+                return o
+            }]))
+        case "device.rename":
+            guard let i = devices.firstIndex(where: { $0.id == id }), let name = p["name"] as? String else { throw Refused(words: "no such device") }
+            devices[i].name = name
+            return .json(done)
+        case "main.set": return .card(["title": .text("Make this environment the main environment?"), "detail": .rows([.init(label: "This environment", value: devices.first { $0.id == p["device"] as? String }?.name ?? "")])])
+        case "device.revoke": return .card(["title": .text("Revoke this device?"), "detail": .rows([.init(label: "The device", value: devices.first { $0.id == id }?.name ?? "")])])
+        default: throw Refused(words: "no such method \(method)")
+        }
+    }
+
+    /// What the person's yes on the card does.
+    mutating func approved(_ method: String, _ params: String) {
+        let p = (try? JSONSerialization.jsonObject(with: Data(params.utf8)) as? [String: Any]) ?? [:]
+        switch method {
+        case "plugin.remove": plugins.removeAll { $0.id == p["id"] as? String }; tools.removeAll { $0.plugin == p["id"] as? String }
+        case "main.set": for i in devices.indices { devices[i].isMain = devices[i].id == p["device"] as? String }
+        case "device.revoke": devices.removeAll { $0.id == p["id"] as? String }
+        default: break
+        }
+    }
+}
+#endif

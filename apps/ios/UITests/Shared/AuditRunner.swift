@@ -1,4 +1,5 @@
 import XCTest
+import UIKit
 
 /// Runs Apple's accessibility audit on every screen of an app, at the default text size and at the largest accessibility
 /// size, and prints each element's spoken label (what VoiceOver reads). Headless on a simulator.
@@ -6,17 +7,19 @@ import XCTest
 enum AuditRunner {
     static let screensByApp: [String: [(String, [String])]] = [
         "com.waifucave.moss.ios": [
-            ("home", ["-screen", "home"]), ("conversation", ["-screen", "conversation", "-scenario", "midTurn"]),
+            ("home", ["-screen", "home"]), ("rail", ["-screen", "home", "-rail", "-scenario", "threeHosts"]), ("composer", ["-screen", "conversation", "-draft", "A short note"]), ("conversation", ["-screen", "conversation", "-scenario", "midTurn"]),
             ("cards", ["-screen", "cards"]), ("pairScan", ["-screen", "pairScan"]), ("pairWords", ["-screen", "pairWords"]),
-            ("settings", ["-screen", "settings"]), ("unreachable", ["-screen", "home", "-scenario", "unreachable"]),
+            ("settings", ["-screen", "settings"]), ("settingsPhone", ["-screen", "settings", "-settingsTab", "phone"]), ("settingsDevices", ["-screen", "settings", "-settingsTab", "devices"]), ("unreachable", ["-screen", "home", "-scenario", "unreachable"]),
             ("empty", ["-screen", "home", "-scenario", "empty"]), ("cardStates", ["-screen", "cards", "-scenario", "cardStates"]), ("providerConsent", ["-screen", "cards", "-scenario", "providerConsent"]), ("manyPaths", ["-screen", "cards", "-scenario", "manyPaths"]),
             ("sendFails", ["-screen", "conversation", "-scenario", "sendFails"]),
+            ("visualReply", ["-screen", "conversation", "-scenario", "visualReply"]),
         ],
         "com.waifucave.moss.code.ios": [
-            ("sessions", ["-screen", "sessions"]), ("session", ["-screen", "session"]), ("cards", ["-screen", "cards"]),
-            ("pairScan", ["-screen", "pairScan"]), ("pairWords", ["-screen", "pairWords"]), ("settings", ["-screen", "settings"]),
+            ("sessions", ["-screen", "sessions"]), ("composer", ["-screen", "session", "-draft", "A short note"]), ("session", ["-screen", "session"]), ("cards", ["-screen", "cards"]),
+            ("pairScan", ["-screen", "pairScan"]), ("pairWords", ["-screen", "pairWords"]), ("settings", ["-screen", "settings"]), ("settingsPhone", ["-screen", "settings", "-settingsTab", "phone"]), ("settingsDevices", ["-screen", "settings", "-settingsTab", "devices"]),
             ("newSession", ["-screen", "newSession"]), ("longQuestion", ["-screen", "session", "-open", "c5"]), ("unreachable", ["-screen", "sessions", "-scenario", "unreachable"]),
             ("empty", ["-screen", "sessions", "-scenario", "empty"]),
+            ("visualReply", ["-screen", "session", "-scenario", "visualReply"]),
         ],
     ]
 
@@ -24,9 +27,28 @@ enum AuditRunner {
     /// either size); any other failed contrast fails the audit. The list is to be emptied, never grown without an owner.
     struct KnownContrast { let app: String; let screen: String; let element: String; let reason: String; let owed: String }
     static let knownContrast: [KnownContrast] = [
-        .init(app: "com.waifucave.moss.code.ios", screen: "sessions", element: "moss",
-              reason: "pinned section header on the list's material; the screenshot shows clean grey on white; cause not found (room under the bar and an opaque ground didn't clear it; the same headers further down pass)",
-              owed: "a real iPhone look"),
+        .init(app: "com.waifucave.moss.ios", screen: "cards", element: "Done",
+              reason: "iOS 27's own toolbar glass button (Apple's component, not restyled per the settled look)", owed: "re-check at the next iOS"),
+        .init(app: "com.waifucave.moss.ios", screen: "settings", element: "Done",
+              reason: "iOS 27's own toolbar glass button (Apple's component, not restyled per the settled look)", owed: "re-check at the next iOS"),
+        .init(app: "com.waifucave.moss.ios", screen: "cardStates", element: "Done",
+              reason: "iOS 27's own toolbar glass button (Apple's component, not restyled per the settled look)", owed: "re-check at the next iOS"),
+        .init(app: "com.waifucave.moss.ios", screen: "providerConsent", element: "Done",
+              reason: "iOS 27's own toolbar glass button (Apple's component, not restyled per the settled look)", owed: "re-check at the next iOS"),
+        .init(app: "com.waifucave.moss.ios", screen: "manyPaths", element: "Done",
+              reason: "iOS 27's own toolbar glass button (Apple's component, not restyled per the settled look)", owed: "re-check at the next iOS"),
+        .init(app: "com.waifucave.moss.code.ios", screen: "cards", element: "Done",
+              reason: "iOS 27's own toolbar glass button (Apple's component, not restyled per the settled look)", owed: "re-check at the next iOS"),
+        .init(app: "com.waifucave.moss.code.ios", screen: "settings", element: "Done",
+              reason: "iOS 27's own toolbar glass button (Apple's component, not restyled per the settled look)", owed: "re-check at the next iOS"),
+        .init(app: "com.waifucave.moss.code.ios", screen: "newSession", element: "Cancel",
+              reason: "iOS 27's own toolbar glass button (Apple's component, not restyled per the settled look)", owed: "re-check at the next iOS"),
+        .init(app: "com.waifucave.moss.code.ios", screen: "newSession", element: "Start",
+              reason: "iOS 27's own toolbar glass button (Apple's component, not restyled per the settled look)", owed: "re-check at the next iOS"),
+        .init(app: "com.waifucave.moss.code.ios", screen: "empty", element: "No sessions",
+              reason: "ContentUnavailableView's own label, no colour chosen by the app (iOS 27's drawing)", owed: "re-check at the next iOS"),
+        .init(app: "com.waifucave.moss.code.ios", screen: "session", element: "MOSS Code · kimi-k3",
+              reason: "the system's own navigation subtitle on iOS 27's bar, no colour chosen by the app (navigationSubtitle)", owed: "re-check at the next iOS"),
     ]
 
     /// A known entry names an element by its label's first line (a question's label goes on over several lines), its
@@ -64,21 +86,27 @@ enum AuditRunner {
 
     /// A failed contrast's evidence, kept in the result bundle: the whole screen (the bars and whatever is behind the
     /// element) and the element's own crop, with what the audit says it is, so the cause can be read, not guessed.
-    static func keepPicture(of issue: XCUIAccessibilityAuditIssue, app: XCUIApplication, screen: String, size: String?, in test: XCTestCase) {
-        let tag = "\(screen) \(size ?? "default") \(firstLine(issue.element?.label))"
-        if let e = issue.element {
-            print("AUDIT ELEMENT \(tag): type \(e.elementType.rawValue) id '\(e.identifier)' frame \(e.frame) :: \(issue.detailedDescription)")
-        } else {
-            print("AUDIT ELEMENT \(tag): no element :: \(issue.detailedDescription)")
-        }
-        let whole = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
-        whole.name = "contrast \(tag) (screen)"; whole.lifetime = .keepAlways
-        test.add(whole)
-        if let e = issue.element, e.exists, !e.frame.isEmpty {
-            let crop = XCTAttachment(screenshot: e.screenshot())
+    static func keepPicture(of issue: XCUIAccessibilityAuditIssue, element: XCUIElementSnapshot?, image: UIImage,
+                            screen: String, size: String?, in test: XCTestCase) {
+        let tag = "\(screen) \(size ?? "default") \(firstLine(element?.label))"
+        guard let e = element, !e.frame.isEmpty else { return }
+        print("IW AUDIT ELEMENT \(tag): type \(e.elementType.rawValue) id '\(e.identifier)' frame \(e.frame) :: \(issue.detailedDescription)")
+        let rect = e.frame.applying(CGAffineTransform(scaleX: image.scale, y: image.scale)).integral
+        if let cg = image.cgImage?.cropping(to: rect) {
+            let crop = XCTAttachment(image: UIImage(cgImage: cg))
             crop.name = "contrast \(tag) (element)"; crop.lifetime = .keepAlways
             test.add(crop)
         }
+    }
+
+    static func descendants(_ root: XCUIElementSnapshot) -> [XCUIElementSnapshot] {
+        var stack = root.children
+        var nodes: [XCUIElementSnapshot] = []
+        while let node = stack.popLast() {
+            nodes.append(node)
+            stack.append(contentsOf: node.children)
+        }
+        return nodes
     }
 
     /// Conversation text scrolled under a bar is half-covered by design. On a conversation screen (it has the composer's
@@ -86,33 +114,43 @@ enum AuditRunner {
     /// frame overlaps the header's (the system navigation bar, which SwiftUI can't name) or the composer bar's frame by a
     /// non-zero area. A bar's own elements are never exempt, nor is an element that only touches a bar's edge. Returns
     /// the bar it is under, or nil.
-    static func underChrome(_ element: XCUIElement?, in app: XCUIApplication) -> String? {
-        guard let e = element, e.exists else { return nil }
-        let composer = app.descendants(matching: .any).matching(identifier: "chrome-composer").firstMatch
-        guard composer.exists else { return nil }
-        let header = app.navigationBars.firstMatch
-        let frame = e.frame
-        func isOwn(_ bar: XCUIElement) -> Bool {
-            bar.descendants(matching: e.elementType).allElementsBoundByIndex.contains { $0.frame == frame && $0.label == e.label }
+    static func underChrome(_ element: XCUIElementSnapshot?, in nodes: [XCUIElementSnapshot]) -> String? {
+        guard let e = element else { return nil }
+        guard let composer = nodes.first(where: { $0.identifier == "chrome-composer" }) else { return nil }
+        let header = nodes.first { $0.identifier == "bot-top" } ?? nodes.first { $0.elementType == .navigationBar }
+        let frame = e.frame, label = e.label, type = e.elementType
+        func isOwn(_ bar: XCUIElementSnapshot) -> Bool {
+            descendants(bar).contains { $0.elementType == type && $0.frame == frame && $0.label == label }
         }
         func overlaps(_ r: CGRect) -> Bool {
             let o = frame.intersection(r)
             return !o.isNull && o.width > 0 && o.height > 0
         }
-        for (name, bar) in [("header", header), ("composer", composer)] where bar.exists {
+        for (name, candidate) in [("header", header), ("composer", Optional(composer))] {
+            guard let bar = candidate else { continue }
             // The composer's chrome is its bar's frame plus the system's fade above it (across the screen's width);
             // the header gets no band.
-            let fade = name == "composer" ? composerFadeBand(above: bar.frame) : .null
+            var fade = name == "composer" ? composerFadeBand(above: bar.frame) : CGRect.null
+            // iOS 27's top bar has a hard edge at its bottom, and the status bar's zone above it is part of the same
+            // chrome: content scrolled up there is under it too. The region is everything from the screen's top to the
+            // bar's bottom edge; the numbers are printed so the measurement can be read from the log.
+            if name == "header" {
+                // A bot's own top (`bot-top`) blurs and fades what passes under it for 24 points below its frame (BotTop.swift):
+                // that soft edge is part of the bar, as the composer's fade is.
+                let softEdge: CGFloat = bar.identifier == "bot-top" ? 28 : 0
+                fade = CGRect(x: -10_000, y: -10_000, width: 20_000, height: 10_000 + bar.frame.maxY + softEdge)
+                if overlaps(fade) && !overlaps(bar.frame) { print("AUDIT HEADER REGION bar frame \(bar.frame); element frame \(frame): above the bar, in the zone from the screen's top to the bar's bottom edge") }
+            }
             guard overlaps(bar.frame) || overlaps(fade) else { continue }
             if isOwn(bar) { return nil }
-            return overlaps(bar.frame) ? name : "composer fade"
+            return overlaps(bar.frame) ? name : (name == "header" ? "header" : "composer fade")
         }
         return nil
     }
 
     /// The height of the soft fade the system draws above the composer's bar: the conversation's
     /// `.scrollEdgeEffectStyle(.soft, for: .bottom)`. Measured once, not read (the system exposes no value): in the
-    /// audit's own screenshots on the iOS 26.5 simulator (CI's), at the default and the largest text size alike, the
+    /// audit's own screenshots on the iOS 26.5 simulator (the CI image's then; iOS 27 re-measured by the audits), at the default and the largest text size alike, the
     /// content under it first changes 38.33 points above the bar's top edge (a card's border column; the plain
     /// background visibly dims from 19 points). Re-measure it if the effect changes; AUDIT NEAR FADE says when a
     /// failing element sits just above this band.
@@ -124,54 +162,68 @@ enum AuditRunner {
 
     /// A failing element on a conversation screen whose frame lies within twice the fade's height above the composer's
     /// bar but outside the band: printed, so a changed effect is noticed rather than failing or passing silently.
-    static func nearFade(_ element: XCUIElement?, in app: XCUIApplication) -> Bool {
-        guard let e = element, e.exists else { return false }
-        let composer = app.descendants(matching: .any).matching(identifier: "chrome-composer").firstMatch
-        guard composer.exists else { return false }
+    static func nearFade(_ element: XCUIElementSnapshot?, in nodes: [XCUIElementSnapshot]) -> Bool {
+        guard let e = element, let composer = nodes.first(where: { $0.identifier == "chrome-composer" }) else { return false }
         let top = composer.frame.minY
         let near = CGRect(x: -10_000, y: top - 2 * composerFadeHeight, width: 20_000, height: composerFadeHeight)
         let o = e.frame.intersection(near)
         return !o.isNull && o.width > 0 && o.height > 0
     }
 
-    static func run(bundleID: String, size: String?, in test: XCTestCase) throws {
+    static func run(bundleID: String, screen: String, size: String?, in test: XCTestCase) throws {
         test.continueAfterFailure = true
         // Known entries this run matched; one that matched nothing is printed as AUDIT STALE (its fix may have worked:
         // the entry is to be removed once a run shows it quiet), so the list can't keep an entry nobody needs.
         var matchedKnown: Set<String> = []
         defer {
-            for k in knownContrast where k.app == bundleID && !matchedKnown.contains("\(k.screen)\t\(k.element)") {
+            for k in knownContrast where k.app == bundleID && k.screen == screen && !matchedKnown.contains("\(k.screen)\t\(k.element)") {
                 print("AUDIT STALE \(size ?? "default"): \(k.screen) :: \(k.element) matched nothing in this run")
             }
         }
-        for (name, args) in screensByApp[bundleID] ?? [] {
+        let (name, args) = try XCTUnwrap(screensByApp[bundleID]?.first { $0.0 == screen })
+        do {
+            print("IW audit start \(bundleID) \(name) \(size ?? "default")")
+            fflush(stdout)
             let app = XCUIApplication(bundleIdentifier: bundleID)
             // Still motion (as Reduce Motion asks, Debug builds only): the shimmering status line and a bot's face hold
             // still, so the screen settles and the audit reads one picture of it.
             app.launchArguments = args + ["-stillMotion"] + (size.map { ["-UIPreferredContentSizeCategoryName", $0] } ?? [])
             app.launch()
-            _ = app.wait(for: .runningForeground, timeout: 10)
-            settle(app, name: name, size: size)
-            var labels: [String] = []
-            for q in [app.buttons, app.staticTexts, app.textFields, app.switches] {
-                for e in q.allElementsBoundByIndex where e.exists && !e.label.isEmpty { labels.append(e.label) }
+            // A loaded runner can be slow to bring the app up: wait for it to run in the foreground before the first query;
+            // if it still is not, launch once more and wait again, then say so plainly. What was read is printed.
+            let launchStart = Date()
+            var up = app.wait(for: .runningForeground, timeout: 30)
+            print("IW audit launch \(bundleID) \(name) \(size ?? "default"): foreground \(up) after \(String(format: "%.1f", Date().timeIntervalSince(launchStart))) s, state \(app.state.rawValue)")
+            if !up {
+                app.launch()
+                up = app.wait(for: .runningForeground, timeout: 30)
+                print("IW audit launch \(bundleID) \(name) \(size ?? "default"): launched once more, foreground \(up) after \(String(format: "%.1f", Date().timeIntervalSince(launchStart))) s, state \(app.state.rawValue)")
+                XCTAssertTrue(up, "\(name): the app did not come to the foreground after two launches")
             }
-            let unlabelled = app.buttons.allElementsBoundByIndex.filter { $0.exists && $0.label.isEmpty }.count
-            print("AUDIT \(bundleID) \(name) \(size ?? "default"): unlabelled buttons \(unlabelled); spoken: \(labels.joined(separator: " | "))")
+            settle(app, name: name, size: size)
+            var elements = descendants(try app.snapshot())
+            let labels = elements.filter { [.button, .staticText, .textField, .switch, .searchField].contains($0.elementType) && !$0.label.isEmpty }.map(\.label)
+            let unlabelledButtons = elements.filter { $0.elementType == .button && $0.label.isEmpty }
+            let unlabelled = unlabelledButtons.count
+            // Where each one is, so a red names the control to label.
+            for b in unlabelledButtons {
+                print("AUDIT UNLABELLED \(name) \(size ?? "default"): frame \(b.frame) id '\(b.identifier)' value '\(String(describing: b.value ?? ""))'")
+            }
+            print("IW AUDIT \(bundleID) \(name) \(size ?? "default"): unlabelled buttons \(unlabelled); spoken: \(labels.joined(separator: " | "))")
             XCTAssertEqual(unlabelled, 0, "\(name): a button with no label")
             // Dynamic type is checked at the large size; contrast and the rest at both.
             var types: XCUIAccessibilityAuditType = [.sufficientElementDescription, .hitRegion, .contrast, .textClipped, .trait]
             if size != nil { types.insert(.dynamicType) }
             // A failed contrast that isn't known: nil when it isn't one, else the element's first label line.
-            func unknownFailedContrast(_ issue: XCUIAccessibilityAuditIssue) -> String? {
+            @MainActor func unknownFailedContrast(_ issue: XCUIAccessibilityAuditIssue, _ snapshot: XCUIElementSnapshot?) -> String? {
                 guard issue.auditType == .contrast, !issue.compactDescription.localizedCaseInsensitiveContains("nearly") else { return nil }
-                let element = firstLine(issue.element?.label)
-                if let bar = underChrome(issue.element, in: app) {
-                    print("AUDIT UNDER CHROME \(bar) \(name) \(size ?? "default"): \(element) (frame \(issue.element?.frame ?? .zero))")
+                let element = firstLine(snapshot?.label)
+                if let bar = underChrome(snapshot, in: elements) {
+                    print("AUDIT UNDER CHROME \(bar) \(name) \(size ?? "default"): \(element) (frame \(snapshot?.frame ?? .zero))")
                     return nil
                 }
-                if nearFade(issue.element, in: app) {
-                    print("AUDIT NEAR FADE \(name) \(size ?? "default"): \(element) (frame \(issue.element?.frame ?? .zero)) within twice the fade's \(composerFadeHeight) points above the composer: re-measure the fade if this repeats")
+                if nearFade(snapshot, in: elements) {
+                    print("AUDIT NEAR FADE \(name) \(size ?? "default"): \(element) (frame \(snapshot?.frame ?? .zero)) within twice the fade's \(composerFadeHeight) points above the composer: re-measure the fade if this repeats")
                 }
                 if let known = knownContrast.first(where: { $0.app == bundleID && $0.screen == name && $0.element == element }) {
                     matchedKnown.insert("\(known.screen)\t\(known.element)")
@@ -182,40 +234,62 @@ enum AuditRunner {
             }
             // First pass: every type. A failed contrast is only noted here; it fails in the second pass when the SAME
             // element fails again on the settled screen.
-            var failedOnce: Set<String> = []
-            try app.performAccessibilityAudit(for: types) { issue in
-                print("AUDIT ISSUE \(name) \(size ?? "default"): \(issue.compactDescription) :: \(issue.element?.label ?? "-")")
-                // Missing descriptions, wrong traits, small hit regions and FAILED contrast (twice) fail the test. A contrast
-                // that nearly passed, clipped text and Dynamic Type are reported only (the audit flags the system's own bars
-                // and scrolled-away labels with those as well).
-                // A file path is read out letter by letter on purpose: what a card shows is what it covers.
-                if issue.auditType == .sufficientElementDescription, issue.element?.label.contains("/") == true { return true }
-                if issue.auditType == .contrast {
-                    if !issue.compactDescription.localizedCaseInsensitiveContains("nearly") { keepPicture(of: issue, app: app, screen: name, size: size, in: test) }
-                    if let element = unknownFailedContrast(issue) { failedOnce.insert(element) }
-                    return true
-                }
-                return [XCUIAccessibilityAuditType.dynamicType, .textClipped].contains(issue.auditType)
-            }
-            // Second pass: contrast only, after the screen settles again.
-            var failedTwice: Set<String> = []
-            if !failedOnce.isEmpty {
-                settle(app, name: name, size: size)
-                try app.performAccessibilityAudit(for: .contrast) { issue in
-                    guard let element = unknownFailedContrast(issue) else { return true }
-                    print("AUDIT ISSUE (second pass) \(name) \(size ?? "default"): \(issue.compactDescription) :: \(issue.element?.label ?? "-")")
-                    guard failedOnce.contains(element) else {
-                        print("AUDIT FLAKY \(name) \(size ?? "default"): \(element) (failed the second pass only)")
+            // The audit owns the accessibility server while it calls back. Never
+            // walk the live app or take screenshots there. Resolve each issue once
+            // afterwards, and use one picture for all crops on the settled screen.
+            @MainActor func contrasts(_ checks: XCUIAccessibilityAuditType, evidence: Bool) throws -> Set<String> {
+                var issues: [XCUIAccessibilityAuditIssue] = []
+                try app.performAccessibilityAudit(for: checks) { issue in
+                    if issue.auditType == .contrast {
+                        if !issue.compactDescription.localizedCaseInsensitiveContains("nearly") { issues.append(issue) }
                         return true
                     }
-                    failedTwice.insert(element)
-                    return false
+                    if issue.auditType == .sufficientElementDescription, issue.element?.label.contains("/") == true { return true }
+                    return [XCUIAccessibilityAuditType.dynamicType, .textClipped].contains(issue.auditType)
+                }
+                var failures = Set<String>()
+                let shot = evidence && !issues.isEmpty ? XCUIScreen.main.screenshot() : nil
+                if let shot {
+                    let whole = XCTAttachment(screenshot: shot)
+                    whole.name = "contrast \(name) \(size ?? "default") (screen)"
+                    whole.lifetime = .keepAlways
+                    test.add(whole)
+                }
+                for issue in issues {
+                    let snapshot = try issue.element?.snapshot()
+                    if let shot { keepPicture(of: issue, element: snapshot, image: shot.image, screen: name, size: size, in: test) }
+                    if let element = unknownFailedContrast(issue, snapshot) { failures.insert(element) }
+                }
+                return failures
+            }
+            let failedOnce = try contrasts(types, evidence: true)
+            if !failedOnce.isEmpty {
+                settle(app, name: name, size: size)
+                elements = descendants(try app.snapshot())
+                let second = try contrasts(.contrast, evidence: false)
+                let failedTwice = failedOnce.intersection(second)
+                for element in failedTwice.sorted() {
+                    XCTFail("Contrast failed twice on \(name), \(size ?? "default"): \(element)")
+                }
+                for element in second.subtracting(failedOnce).sorted() {
+                    print("AUDIT FLAKY \(name) \(size ?? "default"): \(element) (failed the second pass only)")
                 }
                 for element in failedOnce.subtracting(failedTwice).sorted() {
                     print("AUDIT FLAKY \(name) \(size ?? "default"): \(element) (failed the first pass only)")
                 }
             }
-            app.terminate()
+            // Ending the app can be slow on a loaded runner (the simulator then reports "Failed to terminate"): that one call,
+            // and nothing else, sits in a non-strict expected failure. Then wait, bounded, for the process to be gone.
+            let terminateOptions = XCTExpectedFailure.Options()
+            terminateOptions.isStrict = false
+            XCTExpectFailure("the simulator can be slow to end the app on a loaded runner; the next launch waits for it", options: terminateOptions) {
+                app.terminate()
+            }
+            let endStart = Date()
+            let gone = app.wait(for: .notRunning, timeout: 30)
+            let previousEnd = "gone \(gone) after \(String(format: "%.1f", Date().timeIntervalSince(endStart))) s, state \(app.state.rawValue)"
+            print("IW audit end \(bundleID) \(name) \(size ?? "default"): \(previousEnd)")
+            fflush(stdout)
         }
     }
 }

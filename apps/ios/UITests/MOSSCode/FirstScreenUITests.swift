@@ -1,0 +1,171 @@
+import XCTest
+
+/// The sessions drawer keeps the covered transcript inaccessible and uses the native navigation bar and tab row.
+final class FirstScreenCodeUITests: XCTestCase {
+    private var running: XCUIApplication?
+    override func record(_ issue: XCTIssue) {
+        var issue = issue
+        let shot = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
+        shot.name = "screen at failure"; shot.lifetime = .keepAlways
+        issue.add(shot)
+        if let app = running, app.state == .runningForeground {
+            let tree = XCTAttachment(string: app.debugDescription)
+            tree.name = "view hierarchy at failure"; tree.lifetime = .keepAlways
+            issue.add(tree)
+        }
+        super.record(issue)
+    }
+    private func launch(_ args: [String]) -> XCUIApplication {
+        let app = XCUIApplication(bundleIdentifier: "com.waifucave.moss.code.ios")
+        app.launchArguments = args + ["-stillMotion"]
+        app.launch()
+        running = app
+        return app
+    }
+    private func row(_ app: XCUIApplication, _ title: String) -> XCUIElement {
+        app.descendants(matching: .any).matching(NSPredicate(format: "identifier == 'list-row' AND label BEGINSWITH %@", title)).firstMatch
+    }
+
+    func testRenamePinArchiveAndRestore() {
+        let app = launch(["-screen", "session", "-scenario", "codeLayout", "-open", "c1"])
+        let more = app.buttons["session-more"]
+        func choose(_ label: String) {
+            XCTAssertTrue(more.waitForExistence(timeout: 20))
+            more.tap()
+            let action = app.buttons[label].firstMatch
+            XCTAssertTrue(action.waitForExistence(timeout: 10))
+            action.tap()
+        }
+        choose("Rename")
+        let alert = app.alerts["Rename session"]
+        let field = alert.textFields.firstMatch
+        XCTAssertTrue(field.waitForExistence(timeout: 10))
+        field.tap()
+        field.typeText("Weekend work")
+        let name = field.value as? String ?? "Weekend work"
+        XCTAssertTrue(name.contains("Weekend work"))
+        alert.buttons["Save"].tap()
+        let title = app.descendants(matching: .any).matching(
+            NSPredicate(format: "identifier == 'session-title' AND label == %@", name)
+        ).firstMatch
+        XCTAssertTrue(title.waitForExistence(timeout: 10))
+        choose("Pin")
+        app.buttons["sidebar-open"].tap()
+        XCTAssertTrue(app.staticTexts["Pinned"].waitForExistence(timeout: 10))
+        row(app, name).tap()
+        choose("Unpin")
+        choose("Archive")
+        XCTAssertTrue(app.buttons["sessions-more"].waitForExistence(timeout: 10))
+        XCTAssertFalse(row(app, name).exists)
+        app.buttons["sessions-more"].tap()
+        app.buttons["Archived"].tap()
+        let old = row(app, name)
+        XCTAssertTrue(old.waitForExistence(timeout: 10))
+        XCTAssertTrue(old.label.contains("Restore"))
+        old.tap()
+        XCTAssertTrue(app.navigationBars["Sessions"].waitForExistence(timeout: 10))
+        XCTAssertTrue(row(app, name).waitForExistence(timeout: 10))
+    }
+
+    @MainActor
+    func testThePanelHasTheSystemBarAndHostMenu() {
+        let app = launch(["-screen", "sessions", "-scenario", "threeHosts"])
+        XCTAssertTrue(row(app, "Fix the flaky pairing test").waitForExistence(timeout: 30))
+        // UIKit may retain the scroll container to preserve the reading position.
+        // Its text and actions must be inaccessible beneath the modal panel.
+        let transcript = app.scrollViews["conversation-transcript"].firstMatch
+        XCTAssertFalse(transcript.exists && transcript.isHittable)
+        XCTAssertFalse(transcript.descendants(matching: .staticText).matching(NSPredicate(format: "label != ''")).firstMatch.exists)
+        XCTAssertFalse(transcript.descendants(matching: .button).firstMatch.exists)
+        let plus = app.buttons["New session in moss"]
+        XCTAssertTrue(plus.isHittable)
+        XCTAssertTrue(app.navigationBars["Sessions"].exists)
+        XCTAssertTrue(app.buttons["sessions-back"].isHittable)
+        XCTAssertTrue(app.buttons["All"].isSelected)
+        let tabs = app.descendants(matching: .any).matching(identifier: "sidebar").firstMatch.otherElements["phone-tabs"]
+        XCTAssertTrue(tabs.isHittable)
+        XCTAssertGreaterThan(tabs.frame.minY, app.windows.firstMatch.frame.height * 0.7)
+        // With three environments the native menu scrolls. Its last actions
+        // can exist in the accessibility tree before they are on screen.
+        let settings = app.buttons["Settings"].firstMatch
+        func openHostMenu() {
+            let more = app.buttons["sessions-more"]
+            XCTAssertTrue(more.wait(for: \.isHittable, toEqual: true, timeout: 10))
+            more.tap()
+            XCTAssertTrue(settings.waitForExistence(timeout: 10))
+            if !settings.isHittable {
+                // Keep both ends inside the menu, starting in the gap above
+                // the ordering toggle. An unbounded swipe can dismiss it.
+                let start = app.buttons["Newest first"].firstMatch
+                    .coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0))
+                start.press(forDuration: 0.01, thenDragTo: start.withOffset(CGVector(dx: 0, dy: -240)),
+                            withVelocity: .fast, thenHoldForDuration: 0.1)
+            }
+            XCTAssertTrue(settings.wait(for: \.isHittable, toEqual: true, timeout: 10))
+        }
+
+        openHostMenu()
+        for name in ["Studio", "Workstation", "Laptop"] {
+            XCTAssertTrue(app.buttons[name].firstMatch.exists, "Missing environment " + name)
+        }
+        // Another host: its sessions, and the panel closes.
+        app.buttons["Workstation"].firstMatch.tap()
+        XCTAssertTrue(plus.waitForNonExistence(timeout: 10), "the panel closed")
+        XCTAssertFalse(row(app, "Fix the flaky pairing test").exists)
+
+        let sidebar = app.buttons["sidebar-open"].firstMatch
+        XCTAssertTrue(sidebar.wait(for: \.isHittable, toEqual: true, timeout: 10))
+        sidebar.tap()
+        openHostMenu()
+        settings.tap()
+        XCTAssertTrue(app.navigationBars["Settings"].waitForExistence(timeout: 10))
+    }
+
+    func testPanelSearchFiltersProjectsFromTheMenu() {
+        let app = launch(["-screen", "sessions", "-scenario", "threeHosts"])
+        let more = app.buttons["sessions-more"]
+        XCTAssertTrue(more.waitForExistence(timeout: 30))
+        more.tap()
+        app.buttons["Search"].tap()
+        let search = app.searchFields.firstMatch
+        XCTAssertTrue(search.waitForExistence(timeout: 10))
+        XCTAssertGreaterThan(search.frame.width, app.windows.firstMatch.frame.width * 0.5)
+        XCTAssertLessThan(search.frame.midY, app.windows.firstMatch.frame.height * 0.4)
+        search.tap()
+        XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 10))
+        search.typeText("flaky")
+        XCTAssertTrue(row(app, "Fix the flaky pairing test").waitForExistence(timeout: 10))
+    }
+
+    func testMenuOpensSettings() {
+        let app = launch(["-screen", "sessions"])
+        let more = app.buttons["sessions-more"]
+        XCTAssertTrue(more.waitForExistence(timeout: 30))
+        more.tap()
+        let profile = app.buttons["Settings"].firstMatch
+        XCTAssertTrue(profile.waitForExistence(timeout: 30))
+        profile.tap()
+        XCTAssertTrue(app.navigationBars["Settings"].waitForExistence(timeout: 10))
+    }
+
+    func testEnvironmentFilterAndProjectDraft() {
+        let app = launch(["-screen", "sessions", "-scenario", "codeLayout"])
+        let notebook = app.buttons["Notebook"]
+        XCTAssertTrue(notebook.waitForExistence(timeout: 30))
+        notebook.tap()
+        XCTAssertTrue(notebook.isSelected)
+        XCTAssertFalse(row(app, "Read the failing CI log").exists)
+        app.buttons["New session in website"].tap()
+        XCTAssertTrue(app.buttons["Folder, home/Studio/website"].waitForExistence(timeout: 10))
+        XCTAssertTrue(app.buttons["Notebook"].exists)
+    }
+
+    func testASessionRowHasNoLeftToRightSwipe() {
+        let app = launch(["-screen", "sessions", "-scenario", "tabBar"])
+        let r = row(app, "Fix the flaky pairing test")
+        XCTAssertTrue(r.waitForExistence(timeout: 30))
+        r.swipeRight()
+        sleep(1)
+        XCTAssertFalse(app.buttons["Pin"].exists || app.buttons["Unpin"].exists, "no row action from the left")
+    }
+}

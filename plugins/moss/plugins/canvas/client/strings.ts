@@ -42,9 +42,8 @@ export const S = {
   close: "Close",
   // The + panel.
   agent: "Agent",
-  agentHint: "last used is chosen",
-  agentHintDefault: "MOSS's own is chosen",
   notInstalled: "not installed",
+  notInstalledLabel: "Not installed",
   noAgents: "No agent can be started on this computer.",
   modelEffort: "Model and effort",
   modelHintLast: "last used for this agent",
@@ -65,8 +64,6 @@ export const S = {
   creating: "Creating…",
   needFolder: "Choose a folder to start in.",
   loading: "Loading…",
-  // The tab's corner.
-  corner: "Show on the canvas",
   // Announcements.
   state: (title: string, meta: string, status: string) => [title, meta, status].filter(Boolean).join(", "),
 } as const;

@@ -27,7 +27,8 @@ import {
   type ReactNode,
   type RefObject,
 } from "react";
-import { IconArrowUp, IconCheck, IconChevronDown, IconCross, IconFile, IconMoon, IconPlus, IconShield, IconStop } from "./icons";
+import { UltraThinMaterial } from "@waifucave/moss-plugin-sdk/ui";
+import { IconArrowUp, IconCheck, IconChevronDown, IconCloud, IconCross, IconFile, IconMonitor, IconMoon, IconPhone, IconPlus, IconServer, IconShield, IconStop } from "./icons";
 import { canSend, keyAction } from "./keys";
 import { armedFor, matchCommands, slashLine, type SlashItem } from "./slash";
 import { S } from "./strings";
@@ -157,6 +158,9 @@ function Menu({
   );
 }
 
+/** How many parts of the footer give way whole, in order (`data-drop-order`): the effort word, then the computer's name. */
+export const FOOTER_DROPS = 2;
+
 export function Composer(props: ComposerProps) {
   const {
     botName,
@@ -174,12 +178,14 @@ export function Composer(props: ComposerProps) {
     model,
     options = [],
     level,
+    attached,
     cardPending = false,
     maxAttachments = MAX_ATTACHMENTS,
     placeholder,
     autoFocus,
     renderAction,
     added,
+    mic,
     slash,
     initialMenu,
     controlsInside = false,
@@ -187,12 +193,13 @@ export function Composer(props: ComposerProps) {
   const field = useRef<HTMLTextAreaElement>(null);
   const modelPill = useRef<HTMLButtonElement>(null);
   const levelPill = useRef<HTMLButtonElement>(null);
+  const attachedPill = useRef<HTMLButtonElement>(null);
   const noteId = useId();
   const [dragging, setDragging] = useState(false);
   // The model menu shows the signed-in providers' models; the rest of the catalog (a thousand more) is one press away.
   const [allModels, setAllModels] = useState(false);
   const optionPills = useRef(new Map<string, HTMLButtonElement | null>());
-  const [menu, setMenu] = useState<"model" | "level" | `option:${string}` | null>(() =>
+  const [menu, setMenu] = useState<"model" | "level" | "attached" | `option:${string}` | null>(() =>
     initialMenu === "model" && model ? "model" : initialMenu === "level" && level ? "level" : null,
   );
   const closeMenu = useCallback(() => setMenu(null), []);
@@ -321,6 +328,35 @@ export function Composer(props: ComposerProps) {
       )
     : null;
 
+  // The footer is one line. When its words do not fit, whole parts give way before anything is cut: the effort word first, then the
+  // computer's name (both stay in the pills' tooltips); only then do the mode and the model fade (docs/brand.md, the fade).
+  const footerRow = useRef<HTMLDivElement | null>(null);
+  const footerKey = [model?.model, model?.effort, model?.models.map((m) => m.label).join(","), level?.level, level?.computer, level?.levels.map((l) => l.label).join(","), attached?.name, attached?.computers.map((c) => c.name).join(","), options.map((o) => `${o.id}=${o.value}`).join(",")].join("|");
+  useLayoutEffect(() => {
+    const row = footerRow.current;
+    if (!row) return;
+    const fit = () => {
+      const labels = [...row.querySelectorAll<HTMLElement>(".cl-composer__pill-label, .cl-composer__pill-detail")];
+      const clipped = (el: HTMLElement) => el.getClientRects().length > 0 && el.scrollWidth > el.clientWidth + 1;
+      let drop = 0;
+      row.dataset.drop = "0";
+      while (drop < FOOTER_DROPS && labels.some(clipped)) row.dataset.drop = String(++drop);
+      // Measure again after all whole-word drops. The remaining label needs its fade even when animations are off.
+      for (const label of labels) label.toggleAttribute("data-overflowing", clipped(label));
+    };
+    fit();
+    // Again whenever a face finishes loading (a word's width changes with it, the row's does not), and whenever the row or one of its
+    // pills changes size (a pill grows with its words until the row is full).
+    let live = true;
+    const fonts = typeof document !== "undefined" ? document.fonts : undefined;
+    const onFonts = () => { if (live) fit(); };
+    void fonts?.ready.then(onFonts);
+    fonts?.addEventListener?.("loadingdone", onFonts);
+    const watch = typeof ResizeObserver === "undefined" ? undefined : new ResizeObserver(fit);
+    if (watch) for (const el of [row, ...row.children]) watch.observe(el);
+    return () => { live = false; fonts?.removeEventListener?.("loadingdone", onFonts); watch?.disconnect(); };
+  }, [footerKey, controlsInside]);
+
   const modelLabel = model ? (model.models.find((m) => m.id === model.model)?.label ?? model.model) || S.defaultModel : "";
   const modelButton = model
     ? action(
@@ -336,8 +372,8 @@ export function Composer(props: ComposerProps) {
           disabled={cardPending}
           onClick={() => setMenu((m) => (m === "model" ? null : "model"))}
         >
-          <span className="cl-composer__pill-label">{modelLabel}</span>
-          {model.effort && <span className="cl-composer__pill-detail">{model.effort}</span>}
+          <span className="cl-composer__pill-label" title={model.effort ? `${modelLabel}, ${model.effort}` : modelLabel}>{modelLabel}</span>
+          {model.effort && <span className="cl-composer__pill-detail" data-drop-order="1">{model.effort}</span>}
           <IconChevronDown />
         </button>,
       )
@@ -367,6 +403,32 @@ export function Composer(props: ComposerProps) {
   });
   const openOption = options.find((o) => menu === `option:${o.id}`);
 
+  // The environment the session is attached to, when it isn't this computer: its name with its kind's icon. A press
+  // lists the environments, read-only (the agent attaches; the person watches).
+  const kindIcon = (c: { kind?: string; hasDisplay?: boolean }): ReactNode =>
+    c.kind === "cloud" ? <IconCloud /> : c.kind === "phone" ? <IconPhone /> : c.hasDisplay === false ? <IconServer /> : <IconMonitor />;
+  const attachedButton = attached
+    ? (
+        <button
+          key="attached"
+          ref={attachedPill}
+          type="button"
+          className="cl-composer__pill"
+          data-attached={attached.name}
+          aria-haspopup="menu"
+          aria-expanded={menu === "attached"}
+          aria-label={S.attached(attached.name)}
+          title={S.attached(attached.name)}
+          disabled={cardPending}
+          onClick={() => setMenu((m) => (m === "attached" ? null : "attached"))}
+        >
+          {kindIcon(attached)}
+          <span className="cl-composer__pill-label" title={attached.name}>{attached.name}</span>
+          <IconChevronDown />
+        </button>
+      )
+    : null;
+
   const levelName = (id: string) => level?.levels.find((l) => l.id === id)?.label ?? id;
   const levelLabel = level ? levelName(level.level) : "";
   const requestedLabel = level?.requested && level.requested !== level.level ? levelName(level.requested) : undefined;
@@ -375,8 +437,8 @@ export function Composer(props: ComposerProps) {
         "level",
         <span key="level" className="cl-composer__pill cl-composer__pill--static" data-level={level.level} aria-label={S.level(level.computer, levelLabel, undefined)}>
           <IconShield />
-          <span className="cl-composer__pill-label">{levelLabel}</span>
-          <span className="cl-composer__pill-detail">{level.computer}</span>
+          <span className="cl-composer__pill-label" title={`${levelLabel}, ${level.computer}`}>{levelLabel}</span>
+          <span className="cl-composer__pill-detail" data-drop-order="2" title={level.computer}>{level.computer}</span>
         </span>,
       )
     : level
@@ -396,8 +458,8 @@ export function Composer(props: ComposerProps) {
           onClick={() => setMenu((m) => (m === "level" ? null : "level"))}
         >
           <IconShield />
-          <span className="cl-composer__pill-label">{levelLabel}</span>
-          <span className="cl-composer__pill-detail">{level.computer}</span>
+          <span className="cl-composer__pill-label" title={`${levelLabel}, ${level.computer}`}>{levelLabel}</span>
+          <span className="cl-composer__pill-detail" data-drop-order="2" title={level.computer}>{level.computer}</span>
           {requestedLabel && <span className="cl-composer__pill-request">{S.levelAsked(requestedLabel)}</span>}
           <IconChevronDown />
         </button>,
@@ -416,10 +478,13 @@ export function Composer(props: ComposerProps) {
           </button>,
         )
       : null;
+  // The microphone stands in Send's place while there is nothing to send; Send returns with the first word or picture.
   const sendButton =
     running && empty && stopButton
       ? null
-      : action(
+      : mic !== undefined && empty
+        ? mic
+        : action(
           "send",
           <button key="send" type="button" className="cl-composer__send" aria-label={S.send} title={S.send} disabled={!sendable} onClick={send}>
             <IconArrowUp />
@@ -437,6 +502,11 @@ export function Composer(props: ComposerProps) {
     </div>
   ) : null;
 
+  // A model's faster modes are their own models (`variantOf`): the Model section lists each base model once, and the
+  // Speed section offers the current base's modes, its standard speed first.
+  const baseModels = model ? model.models.filter((m) => m.variantOf === undefined) : [];
+  const currentBase = model ? (model.models.find((m) => m.id === model.model)?.variantOf?.model ?? model.model) : "";
+  const modes = model ? model.models.filter((m) => m.variantOf?.model === currentBase) : [];
   const openMenu =
     menu === "model" && model ? (
       <Menu
@@ -448,18 +518,34 @@ export function Composer(props: ComposerProps) {
           {
             title: S.modelSection,
             items: [
-              ...(allModels || !model.models.some((m) => m.signedIn === true) ? model.models : model.models.filter((m) => m.signedIn === true || m.id === model.model)).map((m) => ({
+              ...(allModels || !baseModels.some((m) => m.signedIn === true) ? baseModels : baseModels.filter((m) => m.signedIn === true || m.id === currentBase)).map((m) => ({
                 id: m.id,
                 label: m.label,
                 detail: m.detail,
-                checked: m.id === model.model,
+                checked: m.id === currentBase,
                 onPick: () => model.onChange({ model: m.id, effort: model.effort }),
               })),
-              ...(!allModels && model.models.some((m) => m.signedIn === true)
-                ? [{ id: "all-models", label: S.allModels(model.models.filter((m) => m.signedIn !== true && m.id !== model.model).length), checked: false, action: true, onPick: () => setAllModels(true) }]
+              ...(!allModels && baseModels.some((m) => m.signedIn === true)
+                ? [{ id: "all-models", label: S.allModels(baseModels.filter((m) => m.signedIn !== true && m.id !== currentBase).length), checked: false, action: true, onPick: () => setAllModels(true) }]
                 : []),
             ],
           },
+          ...(modes.length > 0
+            ? [
+                {
+                  title: S.speed,
+                  items: [
+                    { id: `speed-${currentBase}`, label: S.standardSpeed, checked: model.model === currentBase, onPick: () => model.onChange({ model: currentBase, effort: model.effort }) },
+                    ...modes.map((m) => ({
+                      id: `speed-${m.id}`,
+                      label: m.variantOf!.label,
+                      checked: m.id === model.model,
+                      onPick: () => model.onChange({ model: m.id, effort: model.effort }),
+                    })),
+                  ],
+                },
+              ]
+            : []),
           ...(model.efforts && model.efforts.length > 0
             ? [
                 {
@@ -485,6 +571,27 @@ export function Composer(props: ComposerProps) {
           title: openOption.name,
           items: openOption.values.map((v) => ({ id: v.value, label: v.label, checked: v.value === openOption.value, onPick: () => openOption.onChange(v.value) })),
         }]}
+      />
+    ) : menu === "attached" && attached ? (
+      <Menu
+        label={S.attachedMenu}
+        side="start"
+        opener={attachedPill}
+        onClose={closeMenu}
+        note={S.attachedNote}
+        sections={[
+          {
+            title: S.attachedMenu,
+            items: attached.computers.map((c) => ({
+              id: c.name,
+              label: c.name,
+              detail: c.here === true ? S.attachedHere : c.state !== undefined && c.state !== "online" ? S.attachedAway : undefined,
+              checked: c.attached === true,
+              action: true,
+              onPick: () => undefined,
+            })),
+          },
+        ]}
       />
     ) : menu === "level" && level ? (
       <Menu
@@ -588,7 +695,7 @@ export function Composer(props: ComposerProps) {
       {openMenu}
       {slashList}
       {slashResult}
-      <div className="cl-composer__box">
+      <UltraThinMaterial surface="composer" underlay className="cl-composer__box">
         {attachments.length > 0 && (
           <ul className="cl-composer__attachments">
             {attachments.map((a) => (
@@ -652,8 +759,9 @@ export function Composer(props: ComposerProps) {
         </div>
         {controlsInside && (
           // Inside the box (the theme's arrangement): the level and the model at the start, stop or send at the end.
-          <div className="cl-composer__under" data-inside="">
+          <div className="cl-composer__under" data-inside="" ref={footerRow}>
             {levelButton}
+            {attachedButton}
             {modelButton}
             {optionButtons}
             <span className="cl-composer__spacer" />
@@ -662,10 +770,11 @@ export function Composer(props: ComposerProps) {
           </div>
         )}
         {dragging && <div className="cl-composer__drop">{S.dropHere}</div>}
-      </div>
-      {!controlsInside && (levelButton || modelButton || optionButtons.length > 0) && (
-        <div className="cl-composer__under">
+      </UltraThinMaterial>
+      {!controlsInside && (levelButton || attachedButton || modelButton || optionButtons.length > 0) && (
+        <div className="cl-composer__under" ref={footerRow}>
           {levelButton}
+          {attachedButton}
           <span className="cl-composer__spacer" />
           {modelButton}
           {optionButtons}

@@ -280,6 +280,8 @@ export class PluginUpdater {
     const dest = join(this.#o.pluginsDir, r.id);
     const name = `.${r.id}.previous-${randomBytes(6).toString("hex")}`;
     this.#o.client.setUpdating(r.id, { previous: name, treeHash: r.treeHash, provenance: r.provenance as Record<string, unknown>, to: treeHash });
+    // The record is on disk before the first rename: a stop between the renames is undone at the next start from it.
+    await this.#o.client.recorded();
     try {
       this.#rename(dest, join(this.#o.pluginsDir, name));
     } catch (err) {

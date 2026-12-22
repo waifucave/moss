@@ -70,7 +70,7 @@ describe("the real broker's saved rules and records", () => {
     await another;
   });
 
-  test("a rule matches only a request that names a computer", async () => {
+  test("a rule matches only a request that names an environment", async () => {
     const b = new MossApprovalBroker({ clock: clockAt() });
     const saved = answerNext(b, "always");
     await b.request(bash());
@@ -132,7 +132,7 @@ describe("the real broker's saved rules and records", () => {
     expect(b.rules()).toEqual([]);
   });
 
-  test("paths from a session on another computer are unresolved: a card every time, no rule matched or saved", async () => {
+  test("paths from a session on another environment are unresolved: a card every time, no rule matched or saved", async () => {
     const b = new MossApprovalBroker({ clock: clockAt(), localComputer: "Studio", levels: () => "automatic" });
     const read = (over: Partial<ApprovalRequest> = {}) => bash({ effect: "read", ruleKey: "Read", paths: ["/p/a.ts"], computers: ["Laptop"], ...over });
     // The local computer's own paths run as the level says.
@@ -160,7 +160,7 @@ describe("the real broker's saved rules and records", () => {
     expect(asks.rules().map((r) => r.ruleKey)).toEqual(["Edit(/p/a.ts)"]);
   });
 
-  test("a bot session on another computer sends its paths as given and marked unresolved", () => {
+  test("a bot session on another environment sends its paths as given and marked unresolved", () => {
     const remote = { botId: "luna", sessionId: "s2", computer: "Laptop", paths: { scratch: "/nowhere" } } as unknown as BotSessionContext;
     const r = botToolRequest(remote, "user", "Write", { file_path: "notes.md", content: "x" }, { localComputer: "Studio" });
     expect(r).toMatchObject({ paths: ["notes.md"], pathsUnresolved: true, computers: ["Laptop"] });
@@ -370,7 +370,7 @@ describe("the broker's close (INT, #292 review: the daemon closes it first at th
   });
 });
 
-describe("a bot's calls on this computer's fence first (INT, the broker swap; #347's review and the owner's ruling)", () => {
+describe("a bot's calls on this environment's fence first (INT, the broker swap; #347's review and the owner's ruling)", () => {
   const userHome = realpathSync(home());
   const mossHome = join(userHome, ".moss");
   mkdirSync(join(mossHome, "run"), { recursive: true });
@@ -394,7 +394,7 @@ describe("a bot's calls on this computer's fence first (INT, the broker swap; #3
     ] as const) {
       const d = await call(b, tool, input);
       expect(d?.behavior).toBe("deny");
-      expect((d as { message: string }).message).toContain("fenced on this computer");
+      expect((d as { message: string }).message).toContain("fenced on this environment");
     }
     expect(b.cards()).toEqual([]);
   });
@@ -413,7 +413,7 @@ describe("a bot's calls on this computer's fence first (INT, the broker swap; #3
     const scratchEdit = { file_path: join(scratch, "notes.md"), old_string: "a", new_string: "b" };
     const memoryWrite = { file_path: join(mossHome, "bots", "luna", "memory", "MEMORY.md"), content: "x" };
     for (const [tool, input] of [["Edit", scratchEdit], ["Write", memoryWrite]] as const) {
-      expect(await call(b, tool, input, "read-only")).toEqual({ behavior: "deny", message: `${tool} was refused: this computer's level doesn't allow it.` });
+      expect(await call(b, tool, input, "read-only")).toEqual({ behavior: "deny", message: `${tool} was refused: this environment's level doesn't allow it.` });
     }
     // A routine's own read-only level, the computer's above it: the same.
     const routine = { ...ctx, level: "read-only" } as unknown as BotSessionContext;

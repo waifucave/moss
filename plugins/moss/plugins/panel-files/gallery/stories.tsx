@@ -9,7 +9,7 @@ export const filesStories: Story[] = [
   {
     id: "panel-files/empty",
     title: "The tree, with no file open",
-    notes: "A filter box over the project's tree; the viewer says how to open a file.",
+    notes: "A filter box over the folder tree; the viewer says how to open a file.",
     width: 760,
     height: 460,
     render: () => <FilesPanel root={ROOT} listing={LISTING} onOpen={noop} />,

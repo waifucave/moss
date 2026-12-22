@@ -2,6 +2,7 @@
 // at the bottom of the list, with a count while some are unseen. It opens a short list over the list column: each notice's
 // sentence, where it is about and when, a way to dismiss it, and one to dismiss all. Opening the list marks them seen. Plain
 // and neutral like the rest of the window: no colour of its own, never raw data; every word is drawn as text.
+import { MossIcon } from "@waifucave/moss-plugin-sdk/ui";
 import { useEffect, useState } from "react";
 import { bridge, shortTime } from "../bridge";
 import { NOTICE_WORDS, type MossView } from "../../shared/view";
@@ -37,7 +38,7 @@ export function Notices(props: { notices: NonNullable<MossView["notices"]> }) {
                   {[n.where, n.count > 1 ? NOTICE_WORDS.repeats.replace("{}", String(n.count)) : undefined, n.more !== undefined ? NOTICE_WORDS.more.replace("{}", String(n.more)) : undefined, shortTime(n.at)].filter((x) => x !== undefined && x !== "").join(" · ")}
                 </p>
                 <button type="button" className="notices__x" aria-label={NOTICE_WORDS.dismiss} title={NOTICE_WORDS.dismiss} data-notice-dismiss onClick={() => void bridge().noticesDismiss(n.id)}>
-                  <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M4 4l8 8M12 4l-8 8" /></svg>
+                  <MossIcon name="close" size={12} />
                 </button>
               </li>
             ))}
@@ -45,7 +46,7 @@ export function Notices(props: { notices: NonNullable<MossView["notices"]> }) {
         </section>
       ) : null}
       <button type="button" className={`nav-item${open ? " is-on" : ""}`} aria-expanded={open} onClick={() => setOpen((o) => !o)} data-notices-row>
-        <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3 11.5V7a5 5 0 0 1 10 0v4.5l1 1H2z" /><path d="M6.5 14h3" /></svg>
+        <MossIcon name="bell" size={17} />
         {NOTICE_WORDS.row}
         {unseen > 0 ? <span className="notices__count" aria-label={NOTICE_WORDS.unseen.replace("{}", String(unseen))} data-notices-count>{unseen}</span> : null}
       </button>

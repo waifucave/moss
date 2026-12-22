@@ -36,7 +36,7 @@ export type OfferOutcome = "not-fresh" | "no-old-home" | "already-chosen" | "fre
 export const OFFER_TEXT = {
   offer: {
     title: `Bring your data over from ${OLD}?`,
-    what: `MOSS found ${OLD}'s data on this computer: your bots, conversations, memory, routines, plugins and settings.`,
+    what: `MOSS found ${OLD}'s data on this environment: your bots, conversations, memory, routines, plugins and settings.`,
     detail: [
       `Bring my data over: MOSS copies it. ${OLD}'s own folder is left exactly as it is, so ${OLD} keeps working and stays your way back.`,
       "Start fresh: MOSS starts empty, and won't ask again.",
@@ -60,7 +60,7 @@ export const OFFER_TEXT = {
     kept: "Your approval levels, trusted folders and saved \"Always allow\" choices came over as they were.",
     plugins: "Plugins you installed yourself wait for your OK again, as their files were updated for MOSS: switch each one on in Plugins to see its card.",
     login: `${OLD} still starts when you log in, so both would run your routines. "Turn off ${OLD}'s login start" runs ${OLD}'s own autostart disable command for its folder: this changes ${OLD}'s own login setting (${OLD} moves its login item into its own folder). ${OLD} stays installed and can still be opened; nothing else of it changes.`,
-    setAside: (folder: string) => `What this computer's MOSS held before the copy (conversations or settings made before you pressed) is kept, set aside, in ${folder}.`,
+    setAside: (folder: string) => `What this environment's MOSS held before the copy (conversations or settings made before you pressed) is kept, set aside, in ${folder}.`,
     loginOff: `Turn off ${OLD}'s login start`,
     leave: "Leave it on",
     ok: "OK",

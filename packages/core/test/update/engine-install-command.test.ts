@@ -71,6 +71,21 @@ describe("engine install", () => {
     expect(JSON.parse(readFileSync(join(home, "bin", "engine.json"), "utf8")).build).toBe("7");
   });
 
+  test("a same-release home copy without srt-win.exe gets it from a bundle that has it", async () => {
+    const home = join(root, "h-opt");
+    const lean = app("1.0.0");
+    for (const f of ["srt-win.exe", "moss-mount.exe"]) rmSync(join(dirname(lean.exec), f));
+    expect((await run(home, lean, "1.0.0", ["--build", "7"], { platform: "win32" })).out[0]).toMatchObject({ installed: true });
+    expect(existsSync(join(home, "bin", "daemon", "srt-win.exe"))).toBe(false);
+    const full = app("1.0.0");
+    const r = await run(home, full, "1.0.0", ["--build", "7"], { platform: "win32" });
+    console.log(`[parity] same release, bundle with srt-win.exe: ${JSON.stringify(r.out[0])}`);
+    expect(r.out[0]).toMatchObject({ installed: true });
+    for (const f of ["srt-win.exe", "moss-mount.exe"]) expect(existsSync(join(home, "bin", "daemon", f))).toBe(true);
+    // And a bundle with nothing more to give leaves the whole copy alone.
+    expect((await run(home, full, "1.0.0", ["--build", "7"], { platform: "win32" })).out[0]).toMatchObject({ installed: false });
+  });
+
   test("an engine that is already running is never swapped under: nothing is placed, and it says it was deferred", async () => {
     const home = join(root, "h5");
     await run(home, app("1.0.0"), "1.0.0");
@@ -123,6 +138,23 @@ describe("the home's engine is checked before the app starts it, and engine rese
     const r4 = await run(join(root, "h8"), app("1.0.0"), "1.0.0", [], { platform: "darwin", check: () => true });
     expect(r4.out[0].unsafe).toBeUndefined();
     expect(asked[0]).toContain("identifier");
+  });
+
+  test("macOS: an ordinary start with nothing changed runs no code check of the placed copy; a new install checks it in full", async () => {
+    const home = join(root, "h11");
+    const placedChecks: string[] = [];
+    const check = (p: string) => { if (!p.endsWith(".new")) placedChecks.push(p); return true; };
+    expect((await run(home, app("1.0.0"), "1.0.0", ["--build", "7"], { platform: "darwin", check })).out[0]).toMatchObject({ installed: true });
+    const afterInstall = placedChecks.length;
+    expect(afterInstall).toBeGreaterThan(0);
+    // The next start checks what it hadn't yet (the sidecars, for `intact`); the one after, with nothing changed, runs no codesign at all.
+    expect((await run(home, app("1.0.0"), "1.0.0", ["--build", "7"], { platform: "darwin", check })).out[0]).toMatchObject({ installed: false });
+    const second = placedChecks.length;
+    expect((await run(home, app("1.0.0"), "1.0.0", ["--build", "7"], { platform: "darwin", check })).out[0]).toMatchObject({ installed: false });
+    expect(placedChecks.length).toBe(second);
+    // A newer build placed: its files are new, so they are checked in full.
+    expect((await run(home, app("1.0.0"), "1.0.0", ["--build", "8"], { platform: "darwin", check })).out[0]).toMatchObject({ installed: true });
+    expect(placedChecks.length).toBeGreaterThan(second);
   });
 
   test("engine reset takes out the engine, its sidecars, tree, marker and records, refuses while an engine answers, and touches nothing else", async () => {

@@ -74,7 +74,7 @@ export function safeStorageVault(file: string, storage: SafeStorageLike, platfor
     }
   };
   const write = (path: string, text: string) => {
-    if (!storage.isEncryptionAvailable()) throw new Error("this computer's protected store isn't available");
+    if (!storage.isEncryptionAvailable()) throw new Error("this environment's protected store isn't available");
     mkdirSync(dirname(path), { recursive: true });
     const tmp = `${path}.tmp`;
     writeFileSync(tmp, storage.encryptString(text), { mode: 0o600 });
@@ -459,7 +459,7 @@ export class AnswerKey {
     try {
       this.vault.promoteStaged();
     } catch {
-      this.log("answer key: the new key stays staged in this computer's store until the next start");
+      this.log("answer key: the new key stays staged in this environment's store until the next start");
     }
   }
 }

@@ -26,12 +26,13 @@ describe("the ledger", () => {
   test("follows the live groups: new ones recorded with their leader's start time, ended ones dropped, the file gone when none live", () => {
     const home = tempHome();
     try {
-      const started = new Map([[4101, "Mon Jan  1 00:00:01 2026"], [4102, "Mon Jan  1 00:00:02 2026"]]);
+      const first = process.pid + 1, second = first + 1;
+      const started = new Map([[first, "Mon Jan  1 00:00:01 2026"], [second, "Mon Jan  1 00:00:02 2026"]]);
       const ledger = createProcessGroupLedger({ home, startedAt: (pid) => started.get(pid) ?? null });
-      ledger.update([4101, 4102, 4103 /* leader unreadable: not recorded, cannot be verified later */]);
-      expect(readLedger(home)).toEqual({ daemonPid: process.pid, groups: [{ pgid: 4101, startedAt: "Mon Jan  1 00:00:01 2026" }, { pgid: 4102, startedAt: "Mon Jan  1 00:00:02 2026" }], version: 1 } as never);
-      ledger.update([4102]);
-      expect(readLedger(home).groups.map((g) => g.pgid)).toEqual([4102]);
+      ledger.update([first, second, second + 1 /* unreadable */]);
+      expect(readLedger(home)).toEqual({ daemonPid: process.pid, groups: [{ pgid: first, startedAt: "Mon Jan  1 00:00:01 2026" }, { pgid: second, startedAt: "Mon Jan  1 00:00:02 2026" }], version: 1 } as never);
+      ledger.update([second]);
+      expect(readLedger(home).groups.map((g) => g.pgid)).toEqual([second]);
       ledger.update([]);
       expect(existsSync(processGroupLedgerPath(home))).toBe(false);
       // Never 0, 1, a negative id or this process's own group.
@@ -46,13 +47,16 @@ describe("the ledger", () => {
     const home = tempHome();
     try {
       mkdirSync(join(home, "run"), { recursive: true });
-      writeFileSync(processGroupLedgerPath(home), JSON.stringify({ version: 1, daemonPid: 999999, groups: [{ pgid: 5001, startedAt: "A" }, { pgid: 5002, startedAt: "B" }, { pgid: 5003, startedAt: "C" }] }));
+      // The real reader excludes its own pid. None of the three fake leaders
+      // can be that process, even on a runner which assigned the test pid 5002.
+      const live = process.pid + 1, reused = live + 1, gone = live + 2;
+      writeFileSync(processGroupLedgerPath(home), JSON.stringify({ version: 1, daemonPid: 999999, groups: [{ pgid: live, startedAt: "A" }, { pgid: reused, startedAt: "B" }, { pgid: gone, startedAt: "C" }] }));
       const killed: number[] = [];
       const log: string[] = [];
-      const now: Record<number, string | null> = { 5001: "A" /* still the recorded process */, 5002: "B-later" /* pid reused */, 5003: null /* gone */ };
+      const now: Record<number, string | null> = { [live]: "A", [reused]: "B-later", [gone]: null };
       const result = sweepProcessGroupLedger({ home, startedAt: (pid) => now[pid] ?? null, killGroup: (pgid) => (killed.push(pgid), true), log: (l) => log.push(l) });
-      expect(result).toEqual({ killed: [5001], leftAlone: [5002, 5003] });
-      expect(killed).toEqual([5001]);
+      expect(result).toEqual({ killed: [live], leftAlone: [reused, gone] });
+      expect(killed).toEqual([live]);
       expect(existsSync(processGroupLedgerPath(home))).toBe(false);
       expect(log).toEqual(["process groups a previous daemon (pid 999999) left running: killed 1, left 2 that could not be verified as the recorded process"]);
       // No ledger: nothing to do, nothing logged.

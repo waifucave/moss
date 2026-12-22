@@ -1,0 +1,128 @@
+name: package-manifests
+
+# Format checks for the Homebrew casks and the winget manifests, rendered with made-up checksums (nothing is published, nothing
+# needs a secret). The macOS job runs `brew style` and an offline `brew audit --cask` on both casks in a throwaway local tap;
+# the Windows job runs `winget validate --manifest` on each manifest folder when winget is on the runner, and otherwise checks
+# each file against winget's published JSON schema.
+on:
+  workflow_dispatch:
+  push:
+    branches: ["lane/**"]
+    paths:
+      - "packaging/moss.rb.tmpl"
+      - "packaging/moss-code.rb.tmpl"
+      - "packaging/winget/**"
+      - "packaging/tap/**"
+      - "scripts/winget.ts"
+      - "scripts/publish-tap.ts"
+      - "scripts/release/package-manifests*.ts"
+      - "scripts/release/package-managers*.ts"
+      - "scripts/release/artifacts.ts"
+      - ".github/workflows/package-manifests.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  casks:
+    name: casks · brew style and offline audit
+    runs-on: macos-latest
+    timeout-minutes: 20
+    steps:
+      # These jobs change machine-wide state (a Homebrew tap, installed tools): they run only on a GitHub-hosted runner.
+      - name: Refuse to run off a GitHub-hosted runner
+        run: |
+          if [ "${RUNNER_ENVIRONMENT:-}" != "github-hosted" ]; then echo "not a GitHub-hosted runner: refusing"; exit 1; fi
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version-file: .bun-version
+      - name: Render both casks with placeholder checksums
+        run: bun scripts/release/package-manifests.ts --version 0.001.0 --placeholder --out "$RUNNER_TEMP/rendered"
+      - name: Put them in a throwaway local tap
+        env:
+          HOMEBREW_NO_AUTO_UPDATE: "1"
+        run: |
+          brew tap-new waifucave/checks
+          # Homebrew 6 loads nothing from an untrusted tap; this is the job's own throwaway tap. Older Homebrew has no `brew trust`.
+          if brew commands --quiet | grep -qx trust; then brew trust waifucave/checks; fi
+          tap_dir="$(brew --repository waifucave/checks)"
+          mkdir -p "$tap_dir/Casks"
+          cp "$RUNNER_TEMP/rendered/tap/Casks/"*.rb "$tap_dir/Casks/"
+          ls "$tap_dir/Casks"
+      - name: brew style
+        env:
+          HOMEBREW_NO_AUTO_UPDATE: "1"
+        run: brew style --cask waifucave/checks/moss waifucave/checks/moss-code
+      - name: brew audit, offline (no download, no network check)
+        env:
+          HOMEBREW_NO_AUTO_UPDATE: "1"
+        run: brew audit --cask waifucave/checks/moss waifucave/checks/moss-code
+      - name: Remove the throwaway tap
+        if: always()
+        run: brew untap waifucave/checks || true
+
+  winget:
+    name: winget · validate both manifest folders
+    runs-on: windows-latest
+    timeout-minutes: 20
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - name: Refuse to run off a GitHub-hosted runner
+        run: |
+          if [ "${RUNNER_ENVIRONMENT:-}" != "github-hosted" ]; then echo "not a GitHub-hosted runner: refusing"; exit 1; fi
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version-file: .bun-version
+      - name: Render both manifest folders with placeholder checksums
+        run: bun scripts/release/package-manifests.ts --version 0.001.0 --placeholder --out "$RUNNER_TEMP/rendered"
+      - name: winget validate, when winget is on this runner
+        id: winget
+        run: |
+          if ! command -v winget >/dev/null 2>&1; then echo "winget is not on this runner: the schema check below runs instead"; echo "have=false" >> "$GITHUB_OUTPUT"; exit 0; fi
+          winget --version
+          failed=0
+          for app in MOSS MOSSCode; do
+            echo "== $app"
+            set +e
+            out="$(winget validate --manifest "$(cygpath -w "$RUNNER_TEMP/rendered/winget-pkgs/manifests/w/waifucave/$app/0.001.0")" 2>&1)"
+            code=$?
+            set -e
+            echo "$out"
+            if [ "$code" -eq 0 ]; then continue; fi
+            # An older winget client does not know the newest schema's header and warns about it (exit 40). That one warning is
+            # accepted; any other warning or error fails. The JSON-schema check below is the second gate.
+            others="$(printf '%s\n' "$out" | grep -E 'Manifest (Warning|Error)' | grep -v 'The schema header URL does not match the expected pattern' || true)"
+            if [ "$code" -eq 40 ] && [ -z "$others" ]; then echo "$app: only the schema-header warning: accepted"; continue; fi
+            echo "::error::winget validate failed for $app (exit $code)"
+            failed=1
+          done
+          echo "have=false" >> "$GITHUB_OUTPUT"
+          exit "$failed"
+      - name: Check each file against winget's published JSON schema
+        if: always()
+        run: |
+          python -m pip install --quiet jsonschema pyyaml requests
+          python - "$RUNNER_TEMP/rendered/winget-pkgs/manifests" <<'PY'
+          import glob, json, sys, yaml, requests, jsonschema
+          kinds = {"version": "version", "installer": "installer", "defaultLocale": "defaultLocale"}
+          files = sorted(glob.glob(sys.argv[1] + "/**/*.yaml", recursive=True))
+          assert len(files) == 6, files
+          for f in files:
+              text = open(f, encoding="utf8").read()
+              doc = yaml.load(text, Loader=yaml.BaseLoader)  # every scalar a string, as the schema's patterns expect
+              kind, version = doc["ManifestType"], doc["ManifestVersion"]
+              header = f"# yaml-language-server: $schema=https://aka.ms/winget-manifest.{kind}.{version}.schema.json"
+              assert text.startswith(header), f"{f}: first line is not {header}"
+              schema = requests.get(f"https://aka.ms/winget-manifest.{kind}.{version}.schema.json", timeout=60).json()
+              # BaseLoader keeps lists and maps; the one non-string the schema wants is none of ours.
+              jsonschema.validate(doc, schema)
+              print("valid:", f)
+          PY

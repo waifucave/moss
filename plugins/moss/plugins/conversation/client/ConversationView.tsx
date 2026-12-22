@@ -6,19 +6,20 @@
 // through `renderMessageExtra` (`conversation.message.extra`). The runtime entry (`entry.tsx`) points
 // all three at <Spot>s, each falling back to this view's own drawing.
 //
-// Nothing in this view may overlap the conversation's own content: an approval card's sealed buttons
-// count a click only while nothing covers them (spec §5.5), so the "Jump to latest" pill lives in a
-// strip below the scrolling area rather than over it. The window's translucent title bar does sit over
-// the view's top (`--cl-inset-top`): a card that starts waiting is brought into view below it, and while
-// it waits it pins below it rather than scroll under it (styles.css).
+// The jump button stays outside the scroller. The shell can float it above the composer in
+// the main session, but while an approval waits the footer keeps its own row. Sealed buttons
+// must stay clear of both the footer and the title bar (spec §5.5).
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ComponentType, type ReactNode } from "react";
+import { SessionShard } from "@waifucave/moss-plugin-sdk/ui";
 import type { MessageContext, MessageSpotProps } from "./context";
 import { liveAgents, type AgentStatus } from "./agents";
 import { afterContentChange, distanceFromBottom, isAtBottom } from "./follow";
-import { IconArrowDown, IconMoss } from "./icons";
+import { IconMoss } from "./icons";
+import { TurnNavigator } from "./TurnNavigator";
 import { AgentReport } from "./messages/AgentReport";
 import { ApprovalMessage } from "./messages/ApprovalMessage";
 import { BotMessage } from "./messages/BotMessage";
+import { FilesMessage } from "./messages/FilesMessage";
 import { NoteMessage } from "./messages/NoteMessage";
 import { QuestionMessage } from "./messages/QuestionMessage";
 import { RoutineResult } from "./messages/RoutineResult";
@@ -26,6 +27,9 @@ import { TaskNotification } from "./messages/TaskNotification";
 import { ThinkingRow } from "./messages/ThinkingRow";
 import { ToolRun, type ToolRunProps } from "./messages/ToolRun";
 import { UserMessage } from "./messages/UserMessage";
+import { AccentContext } from "./openui/block-context";
+import type { ReplyAccent } from "./openui/palette";
+import { VisualPressContext } from "./openui/press";
 import { S } from "./strings";
 import { buildTimeline, keepUnchanged, sameData, streamingText, type MessageItem, type Unit } from "./timeline";
 import type {
@@ -80,10 +84,13 @@ export interface ConversationViewProps extends ConversationActions {
   bot: { id: string; name: string };
   items: readonly ConversationItem[];
   turn?: TurnState;
+  /** The session tab already names a waiting turn above its composer. */
+  waitingStatus?: boolean;
   /** The shared clock's now, for deadlines and day labels. */
   now?: SharedTime;
   /** The session this conversation is. */
   session?: string;
+  navigateTurns?: boolean;
   /** Files dropped on the conversation, for the host to attach. Without it, a drop does nothing. */
   onDropFiles?: (files: File[]) => void;
   /** The device this view is on. */
@@ -113,6 +120,13 @@ export interface ConversationViewProps extends ConversationActions {
   initialFollow?: boolean;
   /** Tool items whose runs start open, by item id. */
   initialExpanded?: readonly string[];
+  /** A press inside a reply's interface (an `openui-lang` block): the person's next message, as plain text (a button's
+   *  label, a form's "Label: value" lines). Called only inside the person's own press. Without it, the interface's
+   *  buttons that would send are disabled. */
+  onVisualPress?: (text: string) => void;
+  /** The colour a card in a reply wears by default: the face colour of the bot whose conversation this is. Left out
+   *  (an agent's session has no bot face), the cards stay neutral. */
+  accent?: ReplyAccent;
 }
 
 /** The turn's status line, or nothing when the turn is idle or its last unit already shows that it
@@ -199,14 +213,19 @@ function MessageUnit({
       const R = renderers.note;
       return <R bot={{ id: ctx.botId, name: ctx.botName }} session={ctx.session} item={item} ctx={ctx} />;
     }
+    case "files":
+      // No spot key: the view draws a `send_file` row itself, like `thinking`.
+      return <FilesMessage item={item} ctx={ctx} />;
   }
 }
 
 
 /** One row of the transcript, drawn again only when one of its props changed (`memo`): its unit (kept as the same object
  *  while its data is the same), the shared context, whether it is open, and the stable functions the view hands it. */
-const Row = memo(function Row({ unit, renderers, ctx, expanded, toggle, inline, renderToolResult, renderMessageExtra }: {
+const Row = memo(function Row({ unit, renderers, ctx, expanded, toggle, inline, keeps, renderToolResult, renderMessageExtra }: {
   unit: Exclude<Unit, { type: "day" }>;
+  /** In the stack of waiting cards: this one keeps its words when the room is short (the others fold to their title and buttons). */
+  keeps?: boolean;
   renderers: MessageRenderers;
   ctx: MessageContext;
   expanded: boolean;
@@ -223,6 +242,7 @@ const Row = memo(function Row({ unit, renderers, ctx, expanded, toggle, inline, 
       data-unit={unit.type === "message" ? unit.item.kind : unit.type}
       data-key={unit.key}
       data-pending={unit.type === "message" && unit.item.kind === "approval" && unit.item.state === "pending" ? "" : undefined}
+      data-keeps={keeps === true ? "" : undefined}
     >
       <MessageUnit
         unit={unit}
@@ -237,6 +257,9 @@ const Row = memo(function Row({ unit, renderers, ctx, expanded, toggle, inline, 
     </div>
   );
 });
+
+/** A card that waits for the person's answer: it is drawn in the view's pinned stack, not in the transcript. */
+const isWaitingCard = (u: Unit): boolean => u.type === "message" && u.item.kind === "approval" && u.item.state === "pending";
 
 /** Brings a waiting card into view, its buttons first: a card taller than the view (a narrow window, a long preview) shows
  *  its buttons rather than its head, since a press counts only on a button that shows; the reader scrolls up for the rest. */
@@ -266,6 +289,7 @@ export function ConversationView(props: ConversationViewProps) {
     onSkipQuestion,
     onOpenLink,
     onOpenFile,
+    onReplyFile,
     onOpenDiff,
     onOpenThread,
     onOpenAgent,
@@ -290,13 +314,16 @@ export function ConversationView(props: ConversationViewProps) {
   }, [items, now, format.locale, format.timeZone]); // eslint-disable-line react-hooks/exhaustive-deps
   const latest = useRef(props);
   latest.current = props;
-  const handlers = { onAnswerQuestion, onSkipQuestion, onOpenLink, onOpenFile, onOpenDiff, onOpenThread, onOpenAgent, onCopy, onMessageAction, onTryAgain };
+  const handlers = { onAnswerQuestion, onSkipQuestion, onOpenLink, onOpenFile, onReplyFile, onOpenDiff, onOpenThread, onOpenAgent, onCopy, onMessageAction, onTryAgain };
   const present = (Object.keys(handlers) as (keyof typeof handlers)[]).filter((k) => handlers[k] !== undefined).join(",");
   const actions = useMemo<ConversationActions>(() => {
     const out: Record<string, unknown> = {};
     for (const name of present.split(",").filter((n) => n !== "")) out[name] = (...args: unknown[]) => (latest.current[name as keyof typeof handlers] as ((...a: unknown[]) => unknown) | undefined)?.(...args);
     return out as ConversationActions;
   }, [present]);
+  // Stable for the view's life (it reads the latest prop), so a finished reply isn't drawn again for a new callback.
+  const hasVisualPress = props.onVisualPress !== undefined;
+  const visualPress = useMemo(() => (hasVisualPress ? (text: string) => latest.current.onVisualPress?.(text) : undefined), [hasVisualPress]);
   const toolResult = useMemo(() => (renderToolResult === undefined ? undefined : (call: ToolCall, standard: ReactNode) => latest.current.renderToolResult?.(call, standard)), [renderToolResult === undefined]); // eslint-disable-line react-hooks/exhaustive-deps
   const messageExtra = useMemo(() => (renderMessageExtra === undefined ? undefined : (item: MessageItem) => latest.current.renderMessageExtra?.(item)), [renderMessageExtra === undefined]); // eslint-disable-line react-hooks/exhaustive-deps
   const keptAgents = useRef<ReturnType<typeof liveAgents>>([]);
@@ -335,7 +362,7 @@ export function ConversationView(props: ConversationViewProps) {
     el.scrollTop = el.scrollHeight;
     pinnedTop.current = el.scrollTop;
   };
-  const [showJump, setShowJump] = useState(false);
+  const [, setShowJump] = useState(false);
   const growth = `${items.length}:${streamingText(items)?.length ?? -1}:${turn?.running ? turn.phase ?? "on" : "off"}`;
   useLayoutEffect(() => {
     const el = viewport.current;
@@ -439,18 +466,33 @@ export function ConversationView(props: ConversationViewProps) {
     if (!el) return;
     following.current = isAtBottom(el) || (following.current && pinnedTop.current >= 0 && el.scrollTop >= pinnedTop.current - 1);
     if (following.current) setShowJump(false);
+    else if (!pendingKey && el.closest('.cl-agent-tab[data-place="main"]')) setShowJump(true);
     if (hasLater && onLoadLater && nearEnd(el)) onLoadLater();
-  };
-  const jump = () => {
-    const el = viewport.current;
-    if (!el) return;
-    toBottom(el);
-    following.current = true;
-    setShowJump(false);
   };
 
   const status = workingText(turn, bot.name, units[units.length - 1]);
+  // The card that keeps its words when the stack's room is short: the one the person opened, else the oldest still waiting.
+  const [openCard, setOpenCard] = useState<string | undefined>(undefined);
+  const stackedKeys = units.flatMap((u) => (u.type !== "day" && isWaitingCard(u) ? [u.key] : []));
+  const keeper = openCard !== undefined && stackedKeys.includes(openCard) ? openCard : stackedKeys[0];
+  const renderRow = (unit: Exclude<Unit, { type: "day" }>) => (
+    <Row
+      key={unit.key}
+      unit={unit}
+      renderers={renderers}
+      ctx={ctx}
+      expanded={open.has(unit.key)}
+      toggle={toggle}
+      inline={inlineExtra(unit)}
+      keeps={unit.key === keeper}
+      {...(toolResult !== undefined ? { renderToolResult: toolResult } : {})}
+      {...(messageExtra !== undefined ? { renderMessageExtra: messageExtra } : {})}
+    />
+  );
+  const stacked = units.filter((u): u is Exclude<Unit, { type: "day" }> => u.type !== "day" && isWaitingCard(u));
   return (
+    <VisualPressContext.Provider value={visualPress}>
+    <AccentContext.Provider value={props.accent}>
     <div
       className="cl-conv"
       data-turn={turn?.running ? turn.phase ?? "running" : undefined}
@@ -464,7 +506,24 @@ export function ConversationView(props: ConversationViewProps) {
         if (files.length > 0) props.onDropFiles?.(files);
       }}
     >
-      <div className="cl-conv__viewport" ref={viewport} onScroll={onScroll} onWheel={moved} onTouchStart={moved} onPointerDown={moved} onKeyDown={moved} role="log" aria-label={S.conversationLabel(bot.name)} tabIndex={0}>
+      <div className="cl-conv__viewport" data-moss-transcript="" ref={viewport} onScroll={onScroll} onWheel={moved} onTouchStart={moved} onPointerDown={moved} onKeyDown={moved} role="log" aria-label={S.conversationLabel(bot.name)} tabIndex={0}>
+        {/* Every waiting card, in order, in one stack pinned under the title bar: each card is drawn once, here, and the transcript keeps
+            its own line about the wait ("Waiting to run a command"). The stack is as tall as its cards, up to the room; past that each
+            card gives up its share by scrolling its words (title and buttons stay). */}
+        {stacked.length > 0 && (
+          <div
+            className="cl-conv__stack"
+            data-count={stacked.length}
+            onClick={(e) => {
+              // The press on a folded card's "Show what it asks": that card keeps its words, the others fold.
+              const open = (e.target as HTMLElement).closest("[data-open-card]");
+              const key = open?.closest<HTMLElement>("[data-key]")?.dataset.key;
+              if (key !== undefined) setOpenCard(key);
+            }}
+          >
+            {stacked.map(renderRow)}
+          </div>
+        )}
         <div className="cl-conv__column" ref={column}>
           {hasEarlier && onLoadEarlier && (
             <button type="button" className="cl-conv__earlier" onClick={onLoadEarlier}>
@@ -477,18 +536,8 @@ export function ConversationView(props: ConversationViewProps) {
               <div key={unit.key} className="cl-conv-day" role="separator" aria-label={unit.label}>
                 <span className="cl-conv-day__label">{unit.label}</span>
               </div>
-            ) : (
-              <Row
-                key={unit.key}
-                unit={unit}
-                renderers={renderers}
-                ctx={ctx}
-                expanded={open.has(unit.key)}
-                toggle={toggle}
-                inline={inlineExtra(unit)}
-                {...(toolResult !== undefined ? { renderToolResult: toolResult } : {})}
-                {...(messageExtra !== undefined ? { renderMessageExtra: messageExtra } : {})}
-              />
+            ) : isWaitingCard(unit) ? null : (
+              renderRow(unit)
             ),
           )}
           {hasLater && onLoadLater && (
@@ -496,28 +545,33 @@ export function ConversationView(props: ConversationViewProps) {
               {S.showLater}
             </button>
           )}
-          {status && (
+          {status && !(turn?.phase === "waiting" && props.waitingStatus) && (
             <div className="cl-conv-working" data-phase={turn?.phase ?? "thinking"}>
               <span className="cl-conv-working__glyph" aria-hidden="true">
-                <IconMoss />
+                {props.session !== undefined && props.session !== "" ? (
+                  <SessionShard mood={turn?.phase === "working" ? "working" : "thinking"} size={18} />
+                ) : (
+                  <IconMoss />
+                )}
               </span>
               <span className="cl-conv-working__text">{status}</span>
             </div>
           )}
         </div>
       </div>
+      {props.navigateTurns && props.session && !pendingKey && (
+        <TurnNavigator key={props.session} session={props.session} units={units} viewport={viewport}
+          onJump={() => { following.current = false; pinnedTop.current = -1; }} />
+      )}
       <div className="cl-conv__footer">
         {/* The turn's state for screen readers: outside the log, so the log only ever gains messages. */}
         <span className="cl-conv__announce" role="status">
           {status ?? ""}
         </span>
-        {showJump && (
-          <button type="button" className="cl-conv__jump" onClick={jump}>
-            <IconArrowDown />
-            {S.jumpToLatest}
-          </button>
-        )}
+        {/* No jump-to-latest button (the owner, 2026-12-20: "remove the scrolling indicator"). */}
       </div>
     </div>
+    </AccentContext.Provider>
+    </VisualPressContext.Provider>
   );
 }

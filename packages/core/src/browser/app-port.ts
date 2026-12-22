@@ -57,9 +57,17 @@ function hostDownPort(): AppTabPort {
 
 /** `browser.report` and `browser.hold`: only the pages' owner's connection (the server's role list has checked the app
  *  role; lane HS: and it must be the connection that runs the pages, `pagesOwner`). */
-export function browserAppHandlers(getService: () => BrowserService | undefined, owner: (conn: MossConn) => boolean = () => true): Record<"browser.report" | "browser.hold", MossHandler> {
-  const service = (conn: MossConn): BrowserService => {
-    if (conn.role !== "app" || !owner(conn)) throw new MossRpcError(MOSS_ERR.NOT_THE_USER, "only the program that runs the browser's pages reports them");
+export function browserAppHandlers(
+  getService: () => BrowserService | undefined,
+  owner: (conn: MossConn) => boolean = () => true,
+  /** A window that doesn't run the pages (MOSS's, or MOSS Code's while the host runs them) may still GIVE a tab back: `browser.hold`
+   *  with `held: false`, and only for a tab it has a view of that it may take input on (the host door's `viewing`). Taking a tab is
+   *  the person's input arriving at the pages' owner (`host.tab.input`), never this call. */
+  mayGiveBack: (conn: MossConn, tab: string) => boolean = () => false,
+): Record<"browser.report" | "browser.hold", MossHandler> {
+  const service = (conn: MossConn, giveBack?: { tab: string }): BrowserService => {
+    const mine = conn.role === "app" && (owner(conn) || (giveBack !== undefined && mayGiveBack(conn, giveBack.tab)));
+    if (!mine) throw new MossRpcError(MOSS_ERR.NOT_THE_USER, giveBack !== undefined ? "only the program that runs the browser's pages, or a window that shows the tab, holds it" : "only the program that runs the browser's pages reports them");
     const s = getService();
     if (s === undefined) throw new MossRpcError(ERR.RETRY, "the browser isn't up yet");
     return s;
@@ -74,7 +82,7 @@ export function browserAppHandlers(getService: () => BrowserService | undefined,
     "browser.hold": async (conn, raw) => {
       const p = BROWSER_METHODS.browserHold.params.safeParse(raw);
       if (!p.success) throw new MossRpcError(ERR.INVALID_PARAMS, "browser.hold takes a tab id and held");
-      service(conn).hold(p.data.id, p.data.held);
+      service(conn, p.data.held ? undefined : { tab: p.data.id }).hold(p.data.id, p.data.held);
       return { ok: true };
     },
   };

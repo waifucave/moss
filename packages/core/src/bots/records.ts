@@ -25,13 +25,16 @@
 //   folder move to `archive/bots/<seg>/`, from which `restore` moves them back. Nothing is deleted. A crash in the
 //   middle is finished at the next start (`archived.json`'s `state`).
 // * **The move** (`move`): once, each plugin bot to a record of the same id (below, `move`).
+// * **The person's other computers** (`sync/bots.ts`): a bot made there is `adopt`ed under its own id, a later version of
+//   one held here is `takeSynced`; the sync reads instructions with `syncedInstructions`, which throws on a file it can't
+//   read rather than taking it as empty.
 import { removeOwnFolder } from "../fence/live-folder";
 import { isDeletedBot, tombstoneProblem } from "../deletion/tombstones";
 import { randomBytes } from "node:crypto";
 import { closeSync, existsSync, lstatSync, mkdirSync, openSync, readdirSync, readFileSync, renameSync, rmSync, writeSync } from "node:fs";
 import { dirname, join } from "node:path";
 import {
-  BOT_ARCHIVE_DIR, BOT_INSTRUCTIONS_FILE, BOT_MOVE_JOURNAL, BOT_RECORD_FILE, BotFace, BotId, BotMoveJournal, BotPatch, BotRecord, MakeBotInput,
+  BOT_ARCHIVE_DIR, BOT_INSTRUCTIONS_FILE, BOT_MOVE_JOURNAL, BOT_RECORD_FILE, BotFace, BotFaceInput, BotId, BotMoveJournal, BotPatch, BotRecord, MakeBotInput,
   type ArchivedBot, type BotMaker, type BotMoveOutcome, type BotRecordView, type MakeBotResult, type Text,
 } from "@waifucave/moss-protocol";
 import type { Clock } from "../contracts/clock";
@@ -42,6 +45,7 @@ import {
 import { instructionsEditRule } from "@waifucave/moss-protocol";
 import { readJson, writeJsonAtomic } from "../sessions/atomic-file";
 import { syncDir, syncFile } from "../sessions/durable-io";
+import { renameOverSync } from "../platform/rename-retry";
 import { botSegment, mainSessionIdFor, transcriptsDir } from "../sessions/ids";
 import { BOT_RECORD_MAX_BYTES, plainFolder, readRecordFile } from "./made-by";
 import { seedMemory } from "./memory";
@@ -49,6 +53,25 @@ import { readOwnFile } from "./own-file";
 import { botStateFile } from "./paths";
 import { GREETING_MAX_CHARS, INSTRUCTIONS_MAX_CHARS } from "./plugin-bot";
 import { MODEL_ID_RE } from "./user-layer";
+import { markDefaultBotTouched } from "./default-bot-refresh";
+import { completeFace, withCompleteFace } from "./face";
+
+/** A bot's definition as it crosses the person's computers (`sync/bots.ts`): its record's fields but the format, its id
+ *  (the record's key) and when it was made here (each computer's own), and its instructions' text. Spelled out (not
+ *  `Omit<BotRecord, …>`, whose indexed loose form would lose the field types) with the loose index kept: a field a
+ *  newer build adds rides along and is written back unchanged. */
+export interface SyncedBotFields {
+  name: BotRecord["name"];
+  model?: string;
+  effort?: string;
+  manageSettings?: boolean;
+  visualAnswers?: boolean;
+  greeting?: string;
+  face?: BotFace;
+  madeBy: BotRecord["madeBy"];
+  instructions: string;
+  [key: string]: unknown;
+}
 
 /** How many proposals one maker may have waiting for the person's OK at once. */
 export const PROPOSALS_PER_MAKER = 3;
@@ -95,9 +118,13 @@ export interface BotRecordStoreOptions {
 }
 
 interface Held {
+  /** The record as it is on the disk (and as the bots' sync reads it). */
   record: BotRecord;
-  /** The instructions file as last read: its stamp and text. */
-  instructions?: { stamp: string; text: string };
+  /** Its whole look (face.ts) for the record it was worked out from: a record that leaves part of it out is completed
+   *  here, where it is read, never written for that alone. */
+  look?: { of: BotRecord; face: BotFace };
+  /** The instructions file as last read: its stamp and text (`unread`: it couldn't be read, and a turn took it as empty). */
+  instructions?: { stamp: string; text: string; unread?: string };
 }
 
 interface ArchiveMark {
@@ -136,7 +163,7 @@ function writeTextAtomic(path: string, text: string): void {
   }
   closeSync(fd);
   try {
-    renameSync(tmp, path);
+    renameOverSync(tmp, path);
   } catch (err) {
     rmSync(tmp, { force: true });
     throw err;
@@ -264,7 +291,13 @@ export class BotRecordStore implements BotRecords {
 
   #view(held: Held): BotRecordView {
     const { record: _r, ...rest } = held.record;
-    return { ...rest, mainSession: mainSessionIdFor(held.record.id), instructionsBytes: Buffer.byteLength(this.#instructionsOf(held), "utf8") };
+    return { ...rest, face: this.#look(held), mainSession: mainSessionIdFor(held.record.id), instructionsBytes: Buffer.byteLength(this.#instructionsOf(held), "utf8") };
+  }
+
+  /** The bot's whole look: its record's, with any part it leaves out from its name (face.ts), worked out once per record. */
+  #look(held: Held): BotFace {
+    if (held.look?.of !== held.record) held.look = { of: held.record, face: completeFace(held.record.name, held.record.face) };
+    return { ...held.look.face };
   }
 
   #held(id: string): Held {
@@ -273,17 +306,24 @@ export class BotRecordStore implements BotRecords {
     return held;
   }
 
-  /** The instructions file now: read again only when it changed (its inode, size and time), never through a link. */
-  #instructionsOf(held: Held): string {
+  /** The instructions file now: read again only when it changed (its inode, size and time), never through a link. A turn
+   *  takes a file that can't be read, or isn't there, as empty; `strict` (the sync's read, `syncedInstructions`) throws
+   *  instead, so neither is ever sent to the other computers as empty instructions (every bot is written with its file, and
+   *  a file missing for a moment, mid-save, must not blank the bot everywhere). */
+  #instructionsOf(held: Held, strict = false): string {
     const path = instructionsFile(this.#home, held.record.id);
     let stamp: string;
     try {
       const st = lstatSync(path);
       stamp = `${st.ino}:${st.size}:${st.mtimeMs}:${st.nlink}:${st.isSymbolicLink() ? "l" : "f"}`;
-    } catch {
+    } catch (err) {
+      if (strict) throw new ContractError("failed", `${held.record.id}'s instructions file can't be read (${(err as NodeJS.ErrnoException).code === "ENOENT" ? "missing" : "unreadable"})`);
       return "";
     }
-    if (held.instructions?.stamp === stamp) return held.instructions.text;
+    if (held.instructions?.stamp === stamp) {
+      if (strict && held.instructions.unread !== undefined) throw new ContractError("failed", `${held.record.id}'s instructions file can't be read (${held.instructions.unread})`);
+      return held.instructions.text;
+    }
     const read = readOwnFile(this.#home, path, { maxBytes: INSTRUCTIONS_MAX_BYTES, whole: true });
     let text = "";
     if (read.ok) {
@@ -291,7 +331,10 @@ export class BotRecordStore implements BotRecords {
       if (text.charCodeAt(0) === 0xfeff) text = text.slice(1);
       if (text.length > INSTRUCTIONS_MAX_CHARS) text = text.slice(0, INSTRUCTIONS_MAX_CHARS);
     } else {
+      if (strict) throw new ContractError("failed", `${held.record.id}'s instructions file can't be read (${read.why})`);
       this.#warn(`${held.record.id}'s instructions file wasn't read (${read.why}); it is taken as empty`);
+      held.instructions = { stamp, text, unread: read.why };
+      return text;
     }
     held.instructions = { stamp, text };
     return text;
@@ -306,7 +349,8 @@ export class BotRecordStore implements BotRecords {
     return held ? this.#view(held) : undefined;
   }
 
-  /** The record as it is on the disk's terms (who made it), for the instructions rule. */
+  /** The record as it is on the disk's terms (who made it), for the instructions rule and the bots' sync: its face as
+   *  stored, never completed (the views are). */
   record(id: string): BotRecord | undefined {
     const held = this.#records.get(id);
     return held === undefined ? undefined : structuredClone(held.record);
@@ -333,6 +377,12 @@ export class BotRecordStore implements BotRecords {
     return this.#instructionsOf(this.#held(id));
   }
 
+  /** A bot's instructions as the bot definitions' sync reads them (`sync/bots.ts`): THROWS when the file can't be read (a
+   *  link, too big, not a plain file, not there), so the sync leaves that bot as it is and never sends it blank. */
+  syncedInstructions(id: string): string {
+    return this.#instructionsOf(this.#held(id), true);
+  }
+
   watch(fn: (change: { bot: BotRecordView } | { removed: string }) => void): Unsubscribe {
     return this.#listeners.add(fn);
   }
@@ -345,7 +395,8 @@ export class BotRecordStore implements BotRecords {
 
   // ── Making and changing ─────────────────────────────────────────────────────────────────────────
 
-  /** Writes a new bot: its folders, its instructions, then its record (last). */
+  /** Writes a new bot: its folders, its instructions, then its record (last). A bot made here comes with its whole look
+   *  (`create` and the move complete it, face.ts); one from another computer is written as it came. */
   #write(record: BotRecord, instructions: string): void {
     checkRecordSize(record);
     const seg = botSegment(record.id);
@@ -363,14 +414,15 @@ export class BotRecordStore implements BotRecords {
     plainFolders(root, "instructions");
   }
 
-  #checkFields(f: { name?: Text; instructions?: string; model?: string | null; effort?: string | null; greeting?: string | null; face?: unknown }): void {
+  #checkFields(f: { name?: Text; instructions?: string; model?: string | null; effort?: string | null; greeting?: string | null; face?: unknown }, syncedFace = false): void {
     if (f.name !== undefined && textOf(f.name).trim() === "") throw new ContractError("invalid", "a bot needs a name");
     if (f.name !== undefined && textOf(f.name).length > 200) throw new ContractError("invalid", "a bot's name is at most 200 characters");
     if (typeof f.instructions === "string" && f.instructions.length > INSTRUCTIONS_MAX_CHARS) throw new ContractError("invalid", `a bot's instructions are at most ${INSTRUCTIONS_MAX_CHARS} characters`);
     if (typeof f.model === "string" && !MODEL_ID_RE.test(f.model)) throw new ContractError("invalid", `"${f.model.slice(0, 200)}" is not a qualified model id (<provider>/<model>)`);
     if (typeof f.effort === "string" && !EFFORT_RE.test(f.effort)) throw new ContractError("invalid", `"${f.effort.slice(0, 32)}" is not an effort`);
     if (typeof f.greeting === "string" && f.greeting.length > GREETING_MAX_CHARS) throw new ContractError("invalid", `a greeting is at most ${GREETING_MAX_CHARS} characters`);
-    if (f.face !== undefined && f.face !== null && !BotFace.safeParse(f.face).success) throw new ContractError("invalid", "a face pins a shape and a colour only");
+    // A face being given here pins only the kit's traits (strict); a face that arrived by sync is kept as it came (loose).
+    if (f.face !== undefined && f.face !== null && !(syncedFace ? BotFace : BotFaceInput).safeParse(f.face).success) throw new ContractError("invalid", "invalid bot face traits");
   }
 
   async create(input: { name: Text; instructions?: string; model?: string; effort?: string; face?: BotFace }, by: BotMaker): Promise<BotRecordView> {
@@ -381,7 +433,8 @@ export class BotRecordStore implements BotRecords {
       ...(input.model !== undefined ? { model: input.model } : {}), ...(input.effort !== undefined ? { effort: input.effort } : {}),
       ...(input.face !== undefined ? { face: BotFace.parse(input.face) } : {}),
     };
-    this.#write(BotRecord.parse(record), input.instructions ?? "");
+    // Its whole look, worked out from its name now and kept as its own (face.ts).
+    this.#write(withCompleteFace(BotRecord.parse(record)), input.instructions ?? "");
     return this.#emit(id);
   }
 
@@ -427,18 +480,80 @@ export class BotRecordStore implements BotRecords {
     this.#checkFields(p);
     const next: BotRecord = { ...held.record };
     if (p.name !== undefined) next.name = p.name;
-    for (const k of ["model", "effort", "greeting", "face"] as const) {
+    for (const k of ["model", "effort", "manageSettings", "visualAnswers", "greeting", "face"] as const) {
       const v = p[k];
       if (v === null) delete next[k];
       else if (v !== undefined) (next as Record<string, unknown>)[k] = v;
     }
-    const parsedNext = BotRecord.parse(next);
+    // The look stays the bot's own: a rename keeps it, and a face that leaves a part out keeps the one it had (the look
+    // shown, an earlier build's record's completed from its name, written now along with this change). Only a face
+    // cleared (`null`) takes the look the name gives now, stored again.
+    const settled = withCompleteFace(next, p.face === null ? undefined : this.#look(held));
+    const parsedNext = BotRecord.parse(settled);
     checkRecordSize(parsedNext);
     this.#folders(id);
     if (p.instructions !== undefined) writeTextAtomic(instructionsFile(this.#home, id), p.instructions);
     writeJsonAtomic(recordFile(this.#home, id), parsedNext, { mode: 0o600 });
-    held.record = next;
+    held.record = settled;
     return this.#emit(id);
+  }
+
+  // ── From the person's other computers (sync/bots.ts) ───────────────────────────────────────────────
+
+  /** The record's fields as a synced definition gives them, checked as a bot made here is; `createdAt` is this computer's. */
+  #syncedRecord(id: string, value: SyncedBotFields, createdAt: number): BotRecord {
+    const { instructions, ...fields } = value;
+    this.#checkFields({ ...fields, instructions }, true);
+    // A model this computer doesn't offer is kept as it is: a turn falls back as it does for any record (the service's
+    // `#recordEffective`), and the record stays the person's choice for the computers that do. The face is kept as it
+    // came, so the record is the stream's value and nothing echoes back; one that leaves part of the look out is
+    // completed where it is read (face.ts).
+    const record = BotRecord.parse({ ...fields, record: 1, id, createdAt } satisfies BotRecord);
+    checkRecordSize(record);
+    return record;
+  }
+
+  /**
+   * A bot made on another of the person's computers, kept here under the id it has there (never a new one from its name,
+   * and never `-2` because its memory's sync made its folder first). Written as `#moveOne` writes a bot: its folders, its
+   * instructions, then its record; and told, so the bot service adds it. Refused for an id this computer holds (a record
+   * or an archived bot: `takeSynced`, after a restore, is for those) and for one the person deleted here.
+   */
+  adopt(id: string, value: SyncedBotFields): BotRecordView {
+    if (!BotId.safeParse(id).success) throw new ContractError("invalid", "not a bot id");
+    if (this.#records.has(id) || this.#archive.has(id)) throw new ContractError("conflict", `a bot ${id} is already here`);
+    const problem = tombstoneProblem(this.#home);
+    if (problem !== undefined) throw new ContractError("failed", `the bot ${id} can't be taken now: ${problem}`);
+    if (isDeletedBot(this.#home, id)) throw new ContractError("refused", `the bot ${id} was deleted on this environment`);
+    // A record file that isn't this bot's (one left as it is at the start) is never written over.
+    if (existsSync(recordFile(this.#home, id))) throw new ContractError("conflict", `bots/${botSegment(id)}/bot.json is already there; ${id} is left as it is`);
+    this.#write(this.#syncedRecord(id, value, this.#o.clock.now()), value.instructions);
+    return this.#emit(id);
+  }
+
+  /**
+   * A later version of a bot this computer holds, from another of the person's computers: its record's fields (its
+   * `createdAt` stays this computer's) and its instructions, each written only when it differs. Returns the instructions
+   * it replaced when they differed and could be read (the sync keeps a copy at a first meeting), and the new view.
+   */
+  takeSynced(id: string, value: SyncedBotFields, keep?: (replaced: string) => void): { view: BotRecordView; replaced?: string } {
+    const held = this.#held(id);
+    const next = this.#syncedRecord(id, value, held.record.createdAt);
+    this.#folders(id);
+    let before: string | undefined;
+    try { before = this.#instructionsOf(held, true); } catch { before = undefined; }
+    let replaced: string | undefined;
+    if (before !== value.instructions) {
+      if (before !== undefined && before !== "") replaced = before;
+      // Kept first (a first meeting's copy): one that can't be kept throws, and nothing is replaced.
+      if (replaced !== undefined) keep?.(replaced);
+      writeTextAtomic(instructionsFile(this.#home, id), value.instructions);
+    }
+    if (JSON.stringify(next) !== JSON.stringify(held.record)) {
+      writeJsonAtomic(recordFile(this.#home, id), next, { mode: 0o600 });
+      held.record = next;
+    }
+    return { view: this.#emit(id), ...(replaced === undefined ? {} : { replaced }) };
   }
 
   async writeInstructions(editor: InstructionsEditor, id: string, text: string): Promise<{ written: true } | { written: false; card: true }> {
@@ -448,6 +563,7 @@ export class BotRecordStore implements BotRecords {
     if (rule === "card") return { written: false, card: true };
     this.#checkFields({ instructions: text });
     this.#folders(id);
+    if (held.record.madeBy.kind === "default") markDefaultBotTouched(this.#home, id);
     writeTextAtomic(instructionsFile(this.#home, id), text);
     this.#emit(id);
     return { written: true };
@@ -603,6 +719,66 @@ export class BotRecordStore implements BotRecords {
     return this.#emit(id);
   }
 
+  /**
+   * `restore` for a later version from another of the person's computers (sync/bots.ts). The syncs may have made some of
+   * the bot's places again while it was archived here (its memory's sync its `bots/<seg>/memory/`, the sessions' sync its
+   * conversation's copy): what is there is kept as it is, never overwritten. Each archived part goes back where nothing
+   * is. A bot folder that holds only what the memory's sync makes (`memory/`) takes the archive's record and
+   * instructions beside it; the archive's own memory is put aside. Anything else in the way keeps both: what is there
+   * stays, and the archive's part is put aside whole (`tell`: the person hears of it), as nothing of a local restore's
+   * conflict moves. Aside is `archive/bots-aside/<seg>-<time>/` (never under `archive/bots/`, so it is no archived bot).
+   * The archive mark goes either way. `view` is absent when no record came back (its folder was in the way): the caller
+   * then takes the synced value as a new bot of that id (`adopt`).
+   */
+  async restoreSynced(id: string): Promise<{ view?: BotRecordView; aside?: string; tell: boolean }> {
+    const mark = this.#archive.get(id);
+    if (!mark) throw new ContractError("not_found", `no archived bot ${id}`);
+    if (this.#records.has(id)) throw new ContractError("conflict", `a bot ${id} exists`);
+    const seg = botSegment(id);
+    const dir = archiveDir(this.#home, id);
+    writeJsonAtomic(this.#markPath(id), { ...mark, state: "restoring" } satisfies ArchiveMark);
+    let aside: string | undefined;
+    let tell = false;
+    const putAside = (from: string, name: string, notable: boolean): void => {
+      aside ??= join("archive", "bots-aside", `${seg}-${this.#o.clock.now()}`);
+      const to = join(this.#home, aside, name);
+      mkdirSync(dirname(to), { recursive: true, mode: 0o700 });
+      renameSync(from, to);
+      if (notable) tell = true;
+    };
+    for (const { part, root } of ARCHIVED_PARTS) {
+      const kept = join(dir, part);
+      if (!existsSync(kept)) continue;
+      const to = join(root(this.#home), seg);
+      let st: ReturnType<typeof lstatSync> | undefined;
+      try { st = lstatSync(to); } catch { st = undefined; }
+      if (st === undefined) {
+        mkdirSync(dirname(to), { recursive: true });
+        renameSync(kept, to);
+        continue;
+      }
+      const onlyMemory = part === "bot" && st.isDirectory() && !st.isSymbolicLink() && readdirSync(to).every((e) => e === "memory");
+      if (!onlyMemory) {
+        putAside(kept, part, true);
+        continue;
+      }
+      for (const entry of readdirSync(kept)) {
+        if (entry === "memory" && existsSync(join(to, entry))) putAside(join(kept, entry), join(part, entry), false);
+        else renameSync(join(kept, entry), join(to, entry));
+      }
+      rmSync(kept, { recursive: true, force: true });
+      syncDir(to);
+    }
+    rmSync(dir, { recursive: true, force: true });
+    this.#archive.delete(id);
+    const back = aside === undefined ? {} : { aside };
+    if (!existsSync(recordFile(this.#home, id))) return { ...back, tell };
+    const record = readRecordFile(recordFile(this.#home, id));
+    if (record === undefined || record.id !== id) throw new ContractError("failed", `${id}'s record didn't come back readable; its folder is in bots/ as it was`);
+    this.#records.set(id, { record });
+    return { view: this.#emit(id), ...back, tell };
+  }
+
   // ── Plugins' bot-scoped settings ────────────────────────────────────────────────────────────────
 
   pluginSettings(bot: string): BotPluginSettings[] {
@@ -694,9 +870,11 @@ export class BotRecordStore implements BotRecords {
         ...(greeting !== undefined && greeting !== "" ? { greeting: greeting.slice(0, GREETING_MAX_CHARS) } : {}),
         ...(b.face === undefined ? {} : { face: b.face }),
       } satisfies BotRecord);
+      // A bot made here by the move: its whole look kept as its own (face.ts).
+      const whole = withCompleteFace(record);
       const instructions = (layer.instructions ?? b.instructions).slice(0, INSTRUCTIONS_MAX_CHARS);
       this.#seed(b);
-      this.#write(record, instructions);
+      this.#write(whole, instructions);
       if (b.archive === true) this.#archiveNow(b.id, b.plugin);
       else this.#emit(b.id);
       return { outcome: "moved", id: b.id, plugin: b.plugin };

@@ -22,6 +22,8 @@ import type { SandboxPolicy } from "../contracts/fence";
 import type { Caller } from "@waifucave/moss-protocol";
 import { BOT_READ_DENIED, fenceContextFor } from "../contracts/fence";
 import { SRT_WIN_PINS, launcherDigest, launcherProblem, srtWinArch, srtWinPath, type SrtWinArch } from "./windows-launcher";
+import { blocking } from "../loop-watch";
+import { openLeaseLater } from "./win-profile";
 
 /** The protected copy location for elevated sandbox commands, per user SID.
  *  Uses `[Environment]::GetFolderPath("ProgramFiles")` to find Program Files.
@@ -34,7 +36,7 @@ export async function protectedCopyPath(): Promise<string> {
     $sid = [System.Security.Principal.WindowsIdentity]::GetCurrent().User.Value
     Write-Output "$pf\\MOSS Sandbox\\$sid\\moss-core.exe"
   `.trim();
-  const out = execFileSync("powershell", ["-NoProfile", "-NoLogo", "-NonInteractive", "-Command", ps], { encoding: "utf8", windowsHide: true });
+  const out = blocking("powershell protected copy path (child process)", () => execFileSync("powershell", ["-NoProfile", "-NoLogo", "-NonInteractive", "-Command", ps], { encoding: "utf8", windowsHide: true }));
   return String(out).trim();
 }
 
@@ -46,7 +48,7 @@ export async function isProtectedCopy(execPath: string = process.execPath): Prom
   const sid = installerTargetSid(execPath);
   if (sid === null) return false;
   const { execFileSync } = await import("node:child_process");
-  const pf = String(execFileSync("powershell", ["-NoProfile", "-NoLogo", "-NonInteractive", "-Command", "[Environment]::GetFolderPath('ProgramFiles')"], { encoding: "utf8", windowsHide: true, env: minimalChildEnv() })).trim();
+  const pf = String(blocking("powershell Program Files path (child process)", () => execFileSync("powershell", ["-NoProfile", "-NoLogo", "-NonInteractive", "-Command", "[Environment]::GetFolderPath('ProgramFiles')"], { encoding: "utf8", windowsHide: true, env: minimalChildEnv() }))).trim();
   return win32.normalize(execPath).toUpperCase() === win32.join(pf, "MOSS Sandbox", sid, "moss-core.exe").toUpperCase();
 }
 
@@ -96,8 +98,9 @@ export interface PoolMember {
 
 /** The escape account, beside the pool (the controller's ruling: an approved escape gets the network, as the spec and
  *  the Mac give it): `moss-sb-<6hex>-e`, installed `--network-open` (srt-win patch 0003: its filter blocks only the
- *  cloud metadata address). Only a command the person approved to leave the sandbox runs as it (`FencedRun.network`);
- *  every other control of the sandbox is the same as the pool's. */
+ *  cloud metadata address). Nothing runs as it now: a command the person approved to leave the sandbox runs as the person,
+ *  not as this account. Its setup step is still here; taking it out is for a later change. Every other control of the
+ *  sandbox is the same as the pool's. */
 export function escapeMember(ownerSid: string): PoolMember {
   const principal = poolPrincipalName(ownerSid, "e");
   return { principal, sublayer: poolSublayerGuid(ownerSid, principal), network: true };
@@ -488,8 +491,10 @@ export function parseWhoamiSid(stdout: string): string | null {
  *  could carry a token — nothing is inherited just because a variable was forgotten. `USERPROFILE` and
  *  `ProgramData` stay because identity-adjacent lookups may read them; the fence never trusts them. */
 export function minimalChildEnv(env: NodeJS.ProcessEnv = process.env): Record<string, string> {
+  // The Windows folder of THIS computer (`SystemRoot`, else `windir`): not every one is `C:\Windows`.
+  const sys = [env.SystemRoot, env.windir].find((v): v is string => typeof v === "string" && v !== "") ?? "C:\\Windows";
   const out: Record<string, string> = {
-    PATH: "C:\\Windows\\System32;C:\\Windows;C:\\Windows\\System32\\Wbem;C:\\Windows\\System32\\WindowsPowerShell\\v1.0",
+    PATH: [win32.join(sys, "System32"), sys, win32.join(sys, "System32", "Wbem"), win32.join(sys, "System32", "WindowsPowerShell", "v1.0")].join(";"),
   };
   for (const k of ["SystemRoot", "windir", "SystemDrive", "TEMP", "TMP", "PATHEXT", "USERPROFILE", "ProgramData", "LOCALAPPDATA"]) {
     const v = env[k];
@@ -622,6 +627,7 @@ export interface LeaseStore {
   /** Open (creating) `lockPath` and take its exclusive lock WITHOUT waiting: the guard on
    *  success, `null` when another holder owns it. Never throws for a busy lock. */
   tryLock(lockPath: string): PoolLockGuard | null;
+  tryLockLater?(lockPath: string): Promise<PoolLockGuard | null>;
 }
 
 /** Acquire one pool principal exclusively (controller ruling 3): the first member whose lock
@@ -751,39 +757,47 @@ export function createWindowsLockStore(leasesDir: string, o: { poolState?: boole
     if (problem !== null) throw new Error(`refusing untrusted leases dir ${leasesDir}: ${problem}`);
   }
   return {
-    tryLock(lockPath: string): PoolLockGuard | null {
-      const k = K32();
-      const path = Buffer.from(`${lockPath}\0`, "utf16le");
-      // `BigInt()` normalises the u64 return either way; INVALID_HANDLE_VALUE never validates.
-      const handle = BigInt(k.CreateFileW(path, GENERIC_READ_WRITE, FILE_SHARE_LOCK, null, OPEN_ALWAYS, FILE_ATTRIBUTE_NORMAL, null) as never);
-      if (handle === INVALID_HANDLE_VALUE) return null;
-      // OVERLAPPED, zeroed: lock 1 byte at offset 0. hEvent NULL + FAIL_IMMEDIATELY never waits.
-      const region = new Uint8Array(32);
-      let locked = false;
+    tryLock: path => lockOpenedLease(openLeaseHandle(path)),
+    tryLockLater: async path => lockOpenedLease(await openLeaseLater(path)),
+  };
+}
+
+/** Worker threads share the process handle table. Open with exactly the same
+ * sharing flags on either thread. Only the caller takes and releases the lock. */
+export function openLeaseHandle(lockPath: string): bigint {
+  const k = K32();
+  const path = Buffer.from(`${lockPath}\0`, "utf16le");
+  return BigInt(k.CreateFileW(path, GENERIC_READ_WRITE, FILE_SHARE_LOCK, null, OPEN_ALWAYS, FILE_ATTRIBUTE_NORMAL, null) as never);
+}
+
+function lockOpenedLease(handle: bigint): PoolLockGuard | null {
+  const k = K32();
+  if (handle === INVALID_HANDLE_VALUE) return null;
+  // OVERLAPPED, zeroed: lock 1 byte at offset 0. hEvent NULL + FAIL_IMMEDIATELY never waits.
+  const region = new Uint8Array(32);
+  let locked = false;
+  try {
+    locked = (k.LockFileEx(handle, LOCK_EXCLUSIVE_IMMEDIATE, 0, 1, 0, region) as unknown as number) !== 0;
+  } catch {
+    locked = false;
+  }
+  if (!locked) {
+    try {
+      k.CloseHandle(handle);
+    } catch { /* ignore */ }
+    return null;
+  }
+  let released = false;
+  return {
+    release(): void {
+      if (released) return;
+      released = true;
       try {
-        locked = (k.LockFileEx(handle, LOCK_EXCLUSIVE_IMMEDIATE, 0, 1, 0, region) as unknown as number) !== 0;
-      } catch {
-        locked = false;
-      }
-      if (!locked) {
-        try {
-          k.CloseHandle(handle);
-        } catch { /* ignore */ }
-        return null;
-      }
-      let released = false;
-      return {
-        release(): void {
-          if (released) return;
-          released = true;
-          try {
-            k.UnlockFileEx(handle, 0, 1, 0, new Uint8Array(32));
-          } catch { /* ignore */ }
-          try {
-            k.CloseHandle(handle);
-          } catch { /* ignore */ }
-        },
-      };
+        k.UnlockFileEx(handle, 0, 1, 0, new Uint8Array(32));
+      } catch { /* ignore */ }
+      try {
+        k.CloseHandle(handle);
+      } catch { /* ignore */ }
     },
   };
 }
@@ -810,12 +824,12 @@ export function readLeasesDirSecurity(leasesDir: string): LeasesDirSecurity | nu
       "@{ userSid=$user; ownerSid=$owner; allows=$allows } | ConvertTo-Json -Compress -Depth 4",
     ].join("; ");
     // The minimal environment: a PowerShell 7 parent's PSModulePath would hide Windows PowerShell's own Get-Acl.
-    const out = execFileSync("powershell", ["-NoProfile", "-NoLogo", "-NonInteractive", "-Command", script], {
+    const out = blocking("powershell Get-Acl (child process)", () => execFileSync("powershell", ["-NoProfile", "-NoLogo", "-NonInteractive", "-Command", script], {
       encoding: "utf8",
       windowsHide: true,
       timeout: 15_000,
       env: minimalChildEnv(),
-    }) as string;
+    })) as string;
     const o = JSON.parse(out) as { userSid?: unknown; ownerSid?: unknown; allows?: unknown };
     if (typeof o.userSid !== "string" || typeof o.ownerSid !== "string" || !Array.isArray(o.allows)) return null;
     const allows: { sid: string; allow: boolean }[] = [];
@@ -1237,7 +1251,7 @@ export function statusText(o: { ready: boolean; reason: string | null; unchecked
 /** The refusal when the principal or its filters are missing: Bash never runs without the fence. */
 export function setupBashRefusal(reason: string | null): string {
   const why = reason ? `${reason}. ` : "";
-  return `${why}Bash isn't set up under MOSS's fence on this computer yet. Open MOSS's Settings and press the setup button under Bash for bots; Windows asks for your permission once.`;
+  return `${why}Bash isn't set up under MOSS's fence on this environment yet. Open MOSS's Settings and press the setup button under Bash for bots; Windows asks for your permission once.`;
 }
 
 /** Whether `net session` (admin-only) succeeded: the elevation check for `setup` and `remove`. */

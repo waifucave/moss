@@ -201,6 +201,10 @@ export class Cluster {
     return c;
   }
 
+  async revoke(on: TestComputer, peer: TestComputer): Promise<void> {
+    await this.#keys.get(on.device)!.devices.revoke(peer.device);
+  }
+
   /** What lane H's device list does after a rename: every computer's list names the computer anew. */
   renameComputer(device: string, name: string): void {
     for (const k of this.#keys.values()) k.devices.setComputer(device, name);
@@ -208,7 +212,7 @@ export class Cluster {
 
   get(name: string): TestComputer {
     const c = this.computers.get(name);
-    if (!c) throw new Error(`no computer ${name}`);
+    if (!c) throw new Error(`no environment ${name}`);
     return c;
   }
 

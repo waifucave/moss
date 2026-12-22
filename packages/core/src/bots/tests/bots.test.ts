@@ -7,11 +7,13 @@ import { BotView, MOSS_ERR, RoutineRunView, SESSIONS_EVENTS, SessionView } from 
 import { isContractError } from "../../contracts/common";
 import { FakeClock, flush } from "../../contracts/fakes/clock";
 import { FakeFence } from "../../contracts/fakes/fence";
+import { FakeSessionDriver } from "../../contracts/fakes/session-host";
+import type { DeliveredInput } from "../../contracts/session-host";
 import type { FakePluginInput } from "../../contracts/fakes/plugin-registry";
 import { sessionLogPath } from "../../sessions/ids";
 import { projectRecords } from "../../sessions/wire";
 import { botPaths, userLayerFile } from "../paths";
-import type { BotServiceEvent } from "../service";
+import { routineResultId, type BotServiceEvent } from "../service";
 import { ALPHA_FOLDER, boot, botManifest, pluginFromFolder, removeTemps, tempDir, writePlugin } from "./fixtures";
 
 afterEach(removeTemps);
@@ -181,7 +183,9 @@ describe("bots from plugins", () => {
     await b.registry.setEnabled("pack/luna", false);
     await b.bots.settled();
     expect(b.bots.list().map((v) => v.id)).toEqual(["pack/nova"]);
-    expect(events.filter((e) => e.type === "bot_removed")).toEqual([{ type: "bot_removed", ts: b.clock.now(), id: "pack/luna" }]);
+    // Switched off, not let go of: it keeps what it is owed (`letGo` reads the registry, so a restart agrees).
+    expect(events.filter((e) => e.type === "bot_removed")).toEqual([{ type: "bot_removed", ts: b.clock.now(), id: "pack/luna", reason: "off" }]);
+    expect(b.bots.letGo("pack/luna")).toBe(false);
     expect(b.host.isAttached("b_pack--luna")).toBe(false);
     expect(b.drivers.for("b_pack--luna").stopped).toBe(true);
     SESSIONS_EVENTS.botRemoved.schema.parse(events.find((e) => e.type === "bot_removed"));
@@ -453,7 +457,7 @@ describe("the user layer", () => {
 });
 
 describe("a bot's state and its sessions", () => {
-  test("thinking while its conversation runs a turn, idle after, asleep without its computer; each change is a bot_changed", async () => {
+  test("thinking while its conversation runs a turn, idle after, asleep without its environment; each change is a bot_changed", async () => {
     const home = tempDir();
     const b = await boot({ home, plugins: await alphaInputs() });
     const events: BotServiceEvent[] = [];
@@ -476,7 +480,7 @@ describe("a bot's state and its sessions", () => {
     await b.shutdown();
   });
 
-  test("a routine runs in a side thread with the bot's instructions, and posts its short result without waking the conversation", async () => {
+  test("a routine runs in a side thread with the bot's instructions; its report wakes the conversation as a notification the person is not shown, and the bot writes it up", async () => {
     const home = tempDir();
     const b = await boot({ home, plugins: await alphaInputs() });
     const run = b.bots.runSideThread("alpha", { routine: "r_morning", name: "Morning brief", text: "Check my inbox and summarise." });
@@ -499,15 +503,28 @@ describe("a bot's state and its sessions", () => {
     const view = RoutineRunView.parse(await run);
     expect(view).toMatchObject({ routine: "r_morning", session: side.ctx.sessionId, outcome: "done", summary: "3 new messages; one from the landlord about Friday." });
     expect(b.host.get(side.ctx.sessionId)?.status).toBe("stopped");
+    await flush();
+    // The report arrived as a notification: it started the bot's own turn, and no raw result is in the conversation.
+    expect(b.drivers.for("b_alpha").turns.at(-1)).toMatchObject({ origin: "routine", input: { from: "routine", notify: true, routine: "r_morning", name: "Morning brief", sideThread: side.ctx.sessionId, text: "3 new messages; one from the landlord about Friday.", failed: false } });
     const main = projectRecords(b.host.history("b_alpha"), { kind: "bot" });
-    expect(main.at(-1)).toMatchObject({ type: "routine_result", routine: "r_morning", name: "Morning brief", sideThread: side.ctx.sessionId, text: "3 new messages; one from the landlord about Friday." });
-    SESSIONS_EVENTS.routineResult.schema.parse(main.at(-1));
-    expect(b.drivers.for("b_alpha").turns).toHaveLength(2);
+    const notice = main.find((e) => e.type === "routine_notification");
+    expect(notice).toMatchObject({ routine: "r_morning", name: "Morning brief", sideThread: side.ctx.sessionId, text: "3 new messages; one from the landlord about Friday.", failed: false });
+    SESSIONS_EVENTS.routineNotification.schema.parse(notice);
+    expect(main.filter((e) => e.type === "routine_result")).toEqual([]);
+    // The bot writes it up for the person in its own words; still no raw result beside it.
+    b.drivers.for("b_alpha").emit({ type: "assistant_message", text: "Three new messages; one is from your landlord about Friday." });
+    b.drivers.for("b_alpha").end({ text: "Three new messages; one is from your landlord about Friday." });
+    await flush();
+    const written = projectRecords(b.host.history("b_alpha"), { kind: "bot" });
+    expect(written.some((e) => e.type === "assistant_message" && e.text === "Three new messages; one is from your landlord about Friday.")).toBe(true);
+    expect(written.filter((e) => e.type === "routine_result")).toEqual([]);
     expect(b.bots.get("alpha")?.state).toBe("idle");
-    // The result reaches the conversation's next turn.
+    // The report is in the bot's context, so a later question is answered from it (the write-up turn took it).
     await b.host.sendUser("b_alpha", user("anything new?"));
     await flush();
-    expect(b.drivers.for("b_alpha").turns.at(-1)!.folded).toMatchObject([{ from: "routine", name: "Morning brief" }]);
+    expect(b.drivers.for("b_alpha").turns.at(-1)!.input).toMatchObject({ from: "user", text: "anything new?" });
+    b.drivers.for("b_alpha").end({ text: "Three new messages; one is from your landlord about Friday." });
+    await flush();
     // The side thread's own log keeps the run, and both survive a restart.
     const sideEvents = projectRecords(b.host.history(side.ctx.sessionId), { kind: "side-thread" });
     expect(sideEvents[0]).toMatchObject({ type: "note", from: { kind: "core" }, label: "Morning brief", text: "Check my inbox and summarise." });
@@ -529,20 +546,224 @@ describe("a bot's state and its sessions", () => {
 
     const again = await boot({ home, clock, plugins: await alphaInputs() });
     expect(again.host.get(side.ctx.sessionId)?.status).toBe("stopped");
+    await flush();
+    // The interrupted report reaches the bot as a notification (failed), and it takes a turn on it: no raw result.
     const main = projectRecords(again.host.history("b_alpha"), { kind: "bot" });
-    expect(main.at(-1)).toMatchObject({ type: "routine_result", routine: "r_digest", name: "Digest", sideThread: side.ctx.sessionId, text: "The run was interrupted." });
+    expect(main.filter((e) => e.type === "routine_notification").at(-1)).toMatchObject({ routine: "r_digest", name: "Digest", sideThread: side.ctx.sessionId, text: "The run was interrupted.", failed: true });
+    expect(main.filter((e) => e.type === "routine_result")).toEqual([]);
     expect(again.drivers.made.map((m) => m.ctx.kind)).toEqual(["bot"]);
+    expect(again.drivers.for("b_alpha").turns.at(-1)).toMatchObject({ origin: "routine", input: { from: "routine", notify: true, failed: true, text: "The run was interrupted." } });
+    again.drivers.for("b_alpha").end({ text: "The Digest run was cut off before it finished." });
+    await flush();
+    expect(projectRecords(again.host.history("b_alpha"), { kind: "bot" }).filter((e) => e.type === "routine_result")).toEqual([]);
     expect(again.warnings).toEqual([]);
     await again.shutdown();
   });
 
-  test("a failed run says so in the conversation", async () => {
+  test("a run whose result its conversation holds already is not posted again as interrupted after a crash", async () => {
+    const home = tempDir();
+    const clock = new FakeClock();
+    const first = await boot({ home, clock, plugins: await alphaInputs() });
+    void first.bots.runSideThread("alpha", { routine: "r_digest", name: "Digest", text: "Summarise the feeds." });
+    await flush();
+    const side = first.drivers.made.at(-1)!.ctx.sessionId;
+    // Its result reached the conversation (or waits in the outbox under the same id) before the crash cut the run off.
+    await first.host.deliver("b_alpha", { from: "routine", routine: "r_digest", name: "Digest", sideThread: side, text: "Two new posts.", failed: false, notify: true, deliveryId: routineResultId(side) } as DeliveredInput);
+    const again = await boot({ home, clock, plugins: await alphaInputs() });
+    expect(again.host.get(side)?.status).toBe("stopped");
+    await flush();
+    // Never the interrupted text beside it: the held notification stands once, and because its write-up turn was
+    // cut off and never went back in line (this driver does not say what it took), the raw result is shown once.
+    const projected = projectRecords(again.host.history("b_alpha"), { kind: "bot" });
+    expect(projected.map((e) => (e as unknown as { text?: string }).text)).not.toContain("The run was interrupted.");
+    expect(projected.filter((e) => e.type === "routine_notification").map((e) => (e as unknown as { text: string }).text)).toEqual(["Two new posts."]);
+    expect(projected.filter((e) => e.type === "routine_result").map((e) => (e as unknown as { text: string }).text)).toEqual(["Two new posts."]);
+    await again.shutdown();
+  });
+
+  test("another environment's running side thread, copied here, is left running when the bot loads again here", async () => {
+    const clock = new FakeClock();
+    const studio = await boot({ home: tempDir(), clock, plugins: await alphaInputs() });
+    void studio.bots.runSideThread("alpha", { routine: "r_digest", name: "Digest", text: "Summarise the feeds." });
+    await flush();
+    const run = studio.drivers.made.at(-1)!.ctx.sessionId;
+    expect(studio.host.get(run)?.status).toBe("prompting");
+    // Laptop holds a copy of Studio's run (the sessions' sync), with no driver: it runs on Studio.
+    const home = tempDir();
+    const laptop = await boot({ home, clock, computer: "Laptop", plugins: await alphaInputs() });
+    laptop.host.ingest(studio.host.get(run)!, studio.host.history(run), { from: "studio-device", late: false });
+    await laptop.shutdown();
+
+    const again = await boot({ home, clock, computer: "Laptop", plugins: await alphaInputs() });
+    // Not ended here, and nothing posted: Studio ends its own run and posts its result.
+    expect(again.host.get(run)?.computer).toBe("Studio");
+    expect(["stopped", "failed"]).not.toContain(again.host.get(run)?.status);
+    expect(projectRecords(again.host.history("b_alpha"), { kind: "bot" }).filter((e) => e.type === "routine_result" || e.type === "routine_notification")).toEqual([]);
+    expect(again.warnings).toEqual([]);
+    await again.shutdown();
+    await studio.shutdown();
+  });
+
+  test("a failed run tells the bot it failed and why, as a notification; its write-up says so and no raw result is shown", async () => {
     const b = await boot({ home: tempDir(), plugins: await alphaInputs() });
     const run = b.bots.runSideThread("alpha", { routine: "r_x", name: "Deploy check", text: "Check the deploy." });
     await flush();
     b.drivers.made.at(-1)!.driver.end({ reason: "failed", failure: "error", text: "the provider is down" });
     expect(await run).toMatchObject({ outcome: "failed", summary: "The run failed (error): the provider is down" });
-    expect(projectRecords(b.host.history("b_alpha"), { kind: "bot" }).at(-1)).toMatchObject({ type: "routine_result", text: "The run failed (error): the provider is down" });
+    await flush();
+    const main = projectRecords(b.host.history("b_alpha"), { kind: "bot" });
+    expect(main.filter((e) => e.type === "routine_notification").at(-1)).toMatchObject({ type: "routine_notification", text: "The run failed (error): the provider is down", failed: true });
+    expect(main.filter((e) => e.type === "routine_result")).toEqual([]);
+    // The bot's turn on the notification is its write-up turn.
+    expect(b.drivers.for("b_alpha").turns.at(-1)).toMatchObject({ origin: "routine", input: { from: "routine", notify: true, failed: true, text: "The run failed (error): the provider is down" } });
+    b.drivers.for("b_alpha").end({ text: "The deploy check failed: the provider is down." });
+    await flush();
+    expect(projectRecords(b.host.history("b_alpha"), { kind: "bot" }).filter((e) => e.type === "routine_result")).toEqual([]);
+    await b.shutdown();
+  });
+
+  test("when the bot's turn on a notification fails, the raw result is shown once, titled with the routine's name", async () => {
+    const b = await boot({ home: tempDir(), plugins: await alphaInputs() });
+    const run = b.bots.runSideThread("alpha", { routine: "r_x", name: "Deploy check", text: "Check the deploy." });
+    await flush();
+    b.drivers.made.at(-1)!.driver.end({ text: "All deployed." });
+    expect(await run).toMatchObject({ outcome: "done", summary: "All deployed." });
+    await flush();
+    expect(projectRecords(b.host.history("b_alpha"), { kind: "bot" }).filter((e) => e.type === "routine_result")).toEqual([]);
+    b.drivers.for("b_alpha").end({ reason: "failed", failure: "error", text: "the provider is down" });
+    await flush();
+    const shown = projectRecords(b.host.history("b_alpha"), { kind: "bot" }).filter((e) => e.type === "routine_result");
+    expect(shown).toHaveLength(1);
+    expect(shown[0]).toMatchObject({ routine: "r_x", name: "Deploy check", text: "All deployed.", failed: false });
+    SESSIONS_EVENTS.routineResult.schema.parse(shown[0]);
+    await b.shutdown();
+  });
+
+  test("a routine report with nothing for the person ends its turn quietly: no message shown, no raw result, no fallback", async () => {
+    const b = await boot({ home: tempDir(), plugins: await alphaInputs() });
+    const run = b.bots.runSideThread("alpha", { routine: "r_watch", name: "Release watch", text: "Check for new model releases." });
+    await flush();
+    b.drivers.made.at(-1)!.driver.end({ text: "No new model releases found since yesterday." });
+    expect(await run).toMatchObject({ outcome: "done", summary: "No new model releases found since yesterday." });
+    await flush();
+    // The bot took its turn on the notification and ended it saying nothing (the deliberate quiet end).
+    expect(b.drivers.for("b_alpha").turns.at(-1)).toMatchObject({ origin: "routine", input: { from: "routine", notify: true, name: "Release watch", text: "No new model releases found since yesterday." } });
+    b.drivers.for("b_alpha").end({});
+    await flush();
+    const projected = projectRecords(b.host.history("b_alpha"), { kind: "bot" });
+    expect(projected.filter((e) => e.type === "routine_notification")).toHaveLength(1);
+    // Nothing new said: the only assistant message in the log is still the greeting the conversation opened with.
+    expect(projected.filter((e) => e.type === "assistant_message" && (typeof e.text !== "string" || !e.text.includes("Hi, I'm Alpha")))).toEqual([]);
+    expect(projected.filter((e) => e.type === "routine_result")).toEqual([]);
+    expect(b.bots.get("alpha")?.state).toBe("idle");
+    await b.shutdown();
+  });
+
+  test("when the main conversation has stopped, the raw result is shown once instead of a notification", async () => {
+    const b = await boot({ home: tempDir(), plugins: await alphaInputs() });
+    const run = b.bots.runSideThread("alpha", { routine: "r_x", name: "Deploy check", text: "Check the deploy." });
+    await flush();
+    const side = b.drivers.made.at(-1)!;
+    await b.host.stop("b_alpha", "stopped by the user");
+    side.driver.end({ text: "All deployed." });
+    expect(await run).toMatchObject({ outcome: "done", summary: "All deployed." });
+    await flush();
+    const projected = projectRecords(b.host.history("b_alpha"), { kind: "bot" });
+    expect(projected.filter((e) => e.type === "routine_notification")).toEqual([]);
+    const shown = projected.filter((e) => e.type === "routine_result");
+    expect(shown).toHaveLength(1);
+    expect(shown[0]).toMatchObject({ routine: "r_x", name: "Deploy check", text: "All deployed." });
+    await b.shutdown();
+  });
+
+  test("a routine's model and effort run its side thread; without one, the bot's own", async () => {
+    const b = await boot({ home: tempDir(), plugins: await alphaInputs() });
+    const run = b.bots.runSideThread("alpha", { routine: "r_x", name: "Deploy check", text: "Check the deploy.", model: "anthropic/claude-sonnet-5-5", effort: "high" });
+    await flush();
+    const side = b.drivers.made.at(-1)!;
+    expect(side.ctx.current()).toMatchObject({ model: "anthropic/claude-sonnet-5-5", effort: "high" });
+    expect(b.host.get(side.ctx.sessionId)).toMatchObject({ model: "anthropic/claude-sonnet-5-5", effort: "high" });
+    side.driver.end({ text: "All deployed." });
+    expect(await run).toMatchObject({ outcome: "done" });
+    await flush();
+    const posted = b.host.history("b_alpha").filter((r) => r.type === "input" && r.input.from === "routine").map((r) => (r.type === "input" && r.input.from === "routine" ? r.input : undefined));
+    expect(posted.at(-1)).toMatchObject({ notify: true, text: "All deployed." });
+    expect(posted.at(-1)?.note).toBeUndefined();
+    b.drivers.for("b_alpha").end({ text: "All deployed." });
+    await flush();
+    await b.shutdown();
+  });
+
+  test("a routine model that is not available falls back to the bot's own, with one plain line in the notification", async () => {
+    const b = await boot({ home: tempDir(), plugins: await alphaInputs(), modelOffer: (m) => m.startsWith("anthropic/") ? "absent" : "offered" });
+    const run = b.bots.runSideThread("alpha", { routine: "r_x", name: "Deploy check", text: "Check the deploy.", model: "anthropic/claude-sonnet-5-5" });
+    await flush();
+    const side = b.drivers.made.at(-1)!;
+    expect(side.ctx.current().model).toBe(b.bots.effective("alpha").model);
+    side.driver.end({ text: "All deployed." });
+    expect(await run).toMatchObject({ outcome: "done" });
+    await flush();
+    const posted = b.host.history("b_alpha").filter((r) => r.type === "input" && r.input.from === "routine").map((r) => (r.type === "input" && r.input.from === "routine" ? r.input : undefined));
+    expect(posted.at(-1)).toMatchObject({ notify: true, text: "All deployed." });
+    expect(posted.at(-1)?.note).toContain(`The routine's model anthropic/claude-sonnet-5-5 isn't available, so this run used the bot's own model (${b.bots.effective("alpha").model}).`);
+    b.drivers.for("b_alpha").end({ text: "All deployed." });
+    await flush();
+    await b.shutdown();
+  });
+});
+
+describe("what a bot's agents owe it when the bot stops running here (BotService.letGo)", () => {
+  type Booted = Awaited<ReturnType<typeof boot>>;
+  const reports = (b: Booted, session: string) => b.host.history(session).filter((r) => r.type === "input" && r.input.from === "task-notification").length;
+  const agentOf = (b: Booted, bot: string, parent: string) =>
+    b.host.open({ id: `a_${bot.replace(/[^a-z]/g, "")}1`, kind: "agent", bot, parent, computer: "Studio", backend: "fake" }, new FakeSessionDriver({ canFold: false }));
+
+  test("a bot whose plugin is switched off keeps its agent's report, and runs it when it is back", async () => {
+    const b = await boot({ home: tempDir(), plugins: (await pluginFromFolder(packFolder(tempDir()))).inputs });
+    agentOf(b, "pack/luna", "b_pack--luna");
+    await b.registry.setEnabled("pack/luna", false);
+    await b.bots.settled();
+    expect(b.bots.letGo("pack/luna")).toBe(false);
+    await b.host.stop("a_packluna1", "stopped");
+    await flush();
+    expect(reports(b, "b_pack--luna")).toBe(1);
+    await b.registry.setEnabled("pack/luna", true);
+    await b.bots.settled();
+    await flush();
+    expect(b.drivers.for("b_pack--luna").turns.map((t) => t.input.from)).toEqual(["task-notification"]);
+    await b.shutdown();
+  });
+
+  test("a bot whose plugin was removed owes its agent nothing: no report reaches its conversation", async () => {
+    const b = await boot({ home: tempDir(), plugins: (await pluginFromFolder(packFolder(tempDir()))).inputs });
+    const events: BotServiceEvent[] = [];
+    b.bots.onEvent((e) => events.push(e));
+    agentOf(b, "pack/luna", "b_pack--luna");
+    b.registry.remove("pack/luna");
+    await b.bots.settled();
+    expect(events.filter((e) => e.type === "bot_removed")).toMatchObject([{ id: "pack/luna", reason: "removed" }]);
+    expect(b.bots.letGo("pack/luna")).toBe(true);
+    await b.host.stop("a_packluna1", "stopped");
+    await flush();
+    expect(reports(b, "b_pack--luna")).toBe(0);
+    await b.shutdown();
+  });
+
+  test("an archived bot owes its agent nothing: archiving stops the agent and no report is owed", async () => {
+    const b = await boot({ home: tempDir(), plugins: [], botSource: "records" });
+    const made = await b.bots.createBot({ name: "Nova" }, { kind: "user" });
+    const agentId = `a_${made.id.replace(/[^a-z]/g, "")}1`;
+    agentOf(b, made.id, made.mainSession);
+    const seen: { sessionId: string; type: string; event?: { type?: string }; input?: { from?: string } }[] = [];
+    b.host.tap(({ record }) => void seen.push(record as never));
+    const events: BotServiceEvent[] = [];
+    b.bots.onEvent((e) => events.push(e));
+    await b.bots.archiveBot(made.id);
+    await flush();
+    expect(events.filter((e) => e.type === "bot_removed")).toMatchObject([{ id: made.id, reason: "archived" }]);
+    expect(b.bots.letGo(made.id)).toBe(true);
+    expect(seen.some((r) => r.sessionId === agentId && r.type === "driver" && r.event?.type === "delivery_owed")).toBe(false);
+    expect(seen.some((r) => r.sessionId === made.mainSession && r.type === "input" && r.input?.from === "task-notification")).toBe(false);
     await b.shutdown();
   });
 });

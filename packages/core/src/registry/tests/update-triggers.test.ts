@@ -44,7 +44,7 @@ describe("every OK-card line an update adds or alters asks again", () => {
       ["It adds: (a new kind of contribution)", withContrib({ hooks: [{ id: "h", on: ["turn.start"], command: "bin/hook" }] }), { "bin/hook": "#!/bin/sh\n" }],
       ["a capability's line", withContrib({}, { capabilities: ["notify"] })],
       ["the hosts it reaches", withContrib({}, { capabilities: ["network:api.example.com"] })],
-      ["this computer or the local network", withContrib({}, { capabilities: ["network:localhost:8080"] })],
+      ["this environment or the local network", withContrib({}, { capabilities: ["network:localhost:8080"] })],
       ["hosts from its settings", withContrib({}, { capabilities: ["network:${setting:region}.example.com"], settings: { region: { type: "string", title: "Region" } } })],
       ["code fetched at run time", withContrib(srv({ command: "npx", args: ["-y", "some-server"] }))],
       ["read-only tools", withContrib(srv({ readOnly: ["search"] }))],
@@ -53,6 +53,8 @@ describe("every OK-card line an update adds or alters asks again", () => {
       // plugin may have; a helper is refused, so it never reaches the card.
       ["add-ons of its own", withContrib({}, { addons: { description: "Effects" } })],
       ["adult content", withContrib({}, { adult: true })],
+      // A folder of a runtime that runs code the bot writes (`botCode`).
+      ["code the bot writes", withContrib({}, { botCode: ["runtime"] })],
       // backgroundOkLines: a pill target (the Dispatch pill's list; its host handler gets the user's words).
       ["a pill target", { ...withContrib({ ui: [{ spot: "pill.target", id: "t", title: "Luna target", handler: "target" }] }), host: { entry: "host/index.js" } }, { "host/index.js": "export const target = { send() {} };\n" }],
       // hookOkLines.
@@ -85,7 +87,11 @@ describe("every OK-card line an update adds or alters asks again", () => {
     const h1 = await snap({ ...host("main"), version: "1.2.0" }, { "host/index.js": "export {};\n" });
     const h2 = await snap({ ...host("each"), version: "1.3.0" }, { "host/index.js": "export {};\n" });
     expect(updateAddsTrigger(h0.snapshot, h1.snapshot)).toContain("It runs in the background from the moment MOSS or MOSS Code starts, on your main computer.");
-    expect(updateAddsTrigger(h1.snapshot, h2.snapshot)).toContain("on every computer it's installed on");
+    expect(updateAddsTrigger(h1.snapshot, h2.snapshot)).toContain("on every environment it's installed on");
+    // A plugin that now declares a folder running code the bot writes asks again for that alone.
+    const bot = await snap({ ...BASE, version: "1.1.0", botCode: ["runtime"] });
+    expect(updateAddsTrigger(base.snapshot, bot.snapshot)).toBe("it now runs code the bot writes");
+    expect(bot.lines).toContain("Runs code the bot writes.");
     // A data plugin that now runs code: its first line alters.
     const data = await snap({ manifest: 1, id: "luna", name: "Luna", version: "1.0.0" }, {});
     expect(updateAddsTrigger(data.snapshot, base.snapshot)).toBe("it now runs code");

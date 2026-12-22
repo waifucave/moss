@@ -6,7 +6,7 @@ import { useMemo, useState, type ReactNode } from "react";
 import { SAMPLE_SESSION_SCENE, type SessionSceneStep } from "@waifucave/moss-plugin-sdk/ui/testing";
 import { fakeCore, playSessionScene, runtimeWith, TestLayer } from "@waifucave/moss-plugin-sdk/ui/testing";
 import type { SessionView } from "@waifucave/moss-plugin-sdk";
-import { CanvasBar, CanvasCorner, CanvasStart, type CanvasStartProps } from "../client/entry";
+import { CanvasBar, CanvasStart, type CanvasStartProps } from "../client/entry";
 import { BACKENDS, FOLDERS, LAST_LINES, manySessions, OPTIONS, RECENT } from "./fixtures";
 
 export interface Story {
@@ -37,10 +37,10 @@ const backends = (more = false) => [...BACKENDS, ...(more ? EXTRA_BACKENDS : [])
 /** The window's bar's height (the base theme's, its rule included). */
 const BAR_HEIGHT = 45;
 
-function World({ scene, at = 0, live = true, initial, params, onRoute, botState = "idle", more = false }: { more?: boolean; scene: readonly SessionSceneStep[]; at?: number; live?: boolean; initial?: CanvasStartProps["initial"]; params?: { session?: string }; onRoute?: (r: string) => void; botState?: string | Record<string, string> }) {
+function World({ scene, at = 0, live = true, initial, params, onRoute, botState = "idle", sessionStates, more = false }: { more?: boolean; scene: readonly SessionSceneStep[]; at?: number; live?: boolean; initial?: CanvasStartProps["initial"]; params?: { session?: string }; onRoute?: (r: string) => void; botState?: string | Record<string, string>; sessionStates?: Record<string, string> }) {
   const runtime = useMemo(() => {
     const handlers: Record<string, (p: any) => unknown> = {
-      "agent.backends": () => ({ backends: backends(more) }),
+      "agent.backends": () => ({ backends: backends(more).map((b) => ({ ...b, canOrchestrate: true })) }),
       "computer.list": () => ({ computers: [{ name: "Studio", link: "self" }] }),
       "agent.recent": () => ({ ...RECENT, roots: [] }),
       "agent.options": (p: { backend: string }) => OPTIONS[p.backend] ?? { backend: p.backend, known: false, source: "unknown", models: [] },
@@ -62,11 +62,17 @@ function World({ scene, at = 0, live = true, initial, params, onRoute, botState 
       settings: { get: async () => undefined, set: async () => undefined },
       sessions: { history: async (s: string) => ({ events: LAST_LINES[s] ?? [], hasMore: false }) },
       bots: { list: async () => BOTS.map((b) => ({ id: b.id, name: b.name, face: b.face })) },
-      // The activity feed: each bot's live state, which its face shows.
-      activity: { list: async () => BOTS.map((b) => ({ subject: { kind: "bots", id: b.id }, state: typeof botState === "string" ? botState : botState[b.id] ?? "idle", since: 0 })), watch: () => () => undefined },
+      // The activity feed: each bot's live state and each session's mood.
+      activity: {
+        list: async (kind?: string) =>
+          kind === "sessions"
+            ? Object.entries(sessionStates ?? {}).map(([id, state]) => ({ subject: { kind: "sessions", id }, state, since: 0 }))
+            : BOTS.map((b) => ({ subject: { kind: "bots", id: b.id }, state: typeof botState === "string" ? botState : botState[b.id] ?? "idle", since: 0 })),
+        watch: () => () => undefined,
+      },
     };
     return runtimeWith({ core: () => core, api: () => api, userSend: () => async () => undefined });
-  }, [scene, at, live, more, JSON.stringify(botState)]);
+  }, [scene, at, live, more, JSON.stringify(botState), JSON.stringify(sessionStates ?? {})]);
   // As the window draws it: the window's frosted bar (the shell's, a stand-in here) holds the canvas's line and +
   // (`page.bar`), and the canvas runs up under it.
   return (
@@ -102,8 +108,8 @@ const T0 = 1_781_270_000_000;
  *  kit's tile in coral with round eyes), and two with other traits. The gallery's build hands these to MOSS's own faces kit. */
 const BOTS = [
   { id: "moss", name: "MOSS", face: { shape: "tile", color: "coral", eyes: "round" } },
-  { id: "pip", name: "Pip", face: { shape: "drop", color: "sky", eyes: "tall", temper: "restless" } },
-  { id: "juno", name: "Juno", face: { shape: "gem", color: "mint", eyes: "dot", temper: "slow" } },
+  { id: "pip", name: "Pip", face: { shape: "drop", color: "sky", material: "glow", eyes: "tall", temper: "restless" } },
+  { id: "juno", name: "Juno", face: { shape: "gem", color: "gold", material: "glow", eyes: "dot", temper: "slow" } },
 ];
 
 /** Three bots, each with a session it started. */
@@ -195,6 +201,21 @@ function newAgentsScene(): SessionSceneStep[] {
     v("n_km", "Translate the setup guide", "kimi", "moonshot/kimi-k2", "prompting"),
   ];
 }
+/** Five coding sessions covering all five shard moods (working, thinking, done, idle, asleep) plus a needs-you badge, beside two bots in listening and asleep moods. */
+function shardMoodsScene(): SessionSceneStep[] {
+  const v = (id: string, title: string, backend: string, model: string, status: SessionView["status"], extra: Partial<SessionView> = {}): SessionSceneStep =>
+    ({ at: 0, event: { type: "session_changed", ts: T0, session: { id, kind: "coding", computer: "Studio", status, startedAt: T0, updatedAt: T0, title, backend, model, effort: "medium", startedBy: { kind: "user" }, ...extra } } });
+  return [
+    v("sm_work", "Running test suite", "claude-code", "anthropic/claude-opus-5-5", "prompting"),
+    v("sm_think", "Planning schema migration", "codex", "openai/gpt-6", "prompting"),
+    v("sm_done", "Updated release notes", "moss-code", "anthropic/claude-sonnet-5", "idle"),
+    v("sm_idle", "Waiting for next prompt", "opencode", "muse/spark-1-3", "idle"),
+    v("sm_asleep", "Stopped overnight run", "gemini", "google/gemini-3-pro", "stopped"),
+    v("sm_needs", "Deploy staging approval", "claude-code", "anthropic/claude-sonnet-5", "prompting", { needsYou: { cards: 1, questions: 0 } }),
+    { at: 0, event: { type: "session_changed", ts: T0, session: { id: "s_moss", kind: "bot", bot: "moss", computer: "Studio", status: "idle", startedAt: T0, updatedAt: T0, title: "MOSS" } } },
+    { at: 0, event: { type: "session_changed", ts: T0, session: { id: "s_juno", kind: "bot", bot: "juno", computer: "Studio", status: "idle", startedAt: T0, updatedAt: T0, title: "Juno" } } },
+  ];
+}
 /** Thirty sessions, and a few messages crossing between them once it opens. */
 function manyScene(): SessionSceneStep[] {
   const sessions = Object.values(manySessions(30));
@@ -204,8 +225,31 @@ function manyScene(): SessionSceneStep[] {
   return steps;
 }
 
+const projectScene: SessionSceneStep[] = ["Storefront", "Checkout", "Inventory"].map((title, i) => ({
+  at: i, event: { type: "session_changed", ts: T0 + i, session: {
+    id: i ? `member-${i}` : "store", kind: "coding", computer: "Studio", title, project: { id: "store", name: "Storefront" },
+    startedAt: T0 + i, updatedAt: T0 + i, backend: i ? "codex" : "moss-code", status: i ? "prompting" : "idle",
+    ...(i ? { startedBy: { kind: "session", session: "store" } } : {}),
+  } },
+}));
 export const STORIES: Story[] = [
+  { id: "project", title: "A project and its sessions", render: () => <World scene={projectScene} at={100} live={false} /> },
+  { id: "project-new", title: "Start a project", render: () => <World scene={projectScene} at={100} live={false} initial={{ panel: true, project: true }} /> },
   { id: "scene", title: "The sample scene, live", notes: "SAMPLE_SESSION_SCENE played on real timers. Press Replay to watch it again.", render: () => <Live /> },
+  {
+    id: "shard-moods",
+    title: "Agent marks across all five states, plus listening and asleep bots",
+    notes: "Working, thinking, done, idle and asleep sessions plus a needs-you lower-right badge, beside MOSS listening and Juno asleep.",
+    render: () => (
+      <World
+        scene={shardMoodsScene()}
+        live={false}
+        initial={{ showEnded: true }}
+        botState={{ moss: "listening", juno: "asleep" }}
+        sessionStates={{ sm_work: "working", sm_think: "thinking", sm_done: "done", sm_idle: "idle", sm_asleep: "asleep", sm_needs: "asking" }}
+      />
+    ),
+  },
   { id: "trips", title: "A message crossing", notes: "The three receivers and the two senders side by side, over each block's own running light. Replay, slow it down, try it dark.", render: () => <Trips /> },
   ...CASES.map((c) => ({ id: `trip-${c.kind}`, title: c.title, notes: `${c.notes} (pinned at a moment for the pictures with #t=<seconds>)`, render: () => <World scene={tripScene(c.kind, 60)} /> })),
   { id: "bots", title: "Bots, idle", notes: "Three bots with their records' faces, drawn by MOSS's own faces kit (the gallery's build feeds it in where the plugin will take the SDK's BotFace).", render: () => <World scene={botsScene()} live={false} botState="idle" /> },
@@ -227,16 +271,5 @@ export const STORIES: Story[] = [
   },
   { id: "closeup", title: "A running block, close", notes: "Claude Code's block while it runs, centred.", render: () => <World scene={PALETTE} at={9_500} live={false} params={{ session: "s_a" }} /> },
   { id: "closeup-gemini", title: "A two-colour agent running, close", render: () => <World scene={PALETTE} at={9_500} live={false} params={{ session: "s_g" }} /> },
-  { id: "focus", title: "From a tab's corner", notes: "The canvas opened for one session: its block centred.", render: () => <World scene={SAMPLE_SESSION_SCENE} at={9_500} live={false} params={{ session: "s_d" }} /> },
-  {
-    id: "corner", title: "The tab's corner switch", notes: "In a session tab's top corner, beside the shell's own controls.",
-    render: () => (
-      <div className="g-tab">
-        <span className="g-tab__title">Fix the login flow</span>
-        <TestLayer runtime={runtimeWith({ api: () => ({}) })} pluginId="moss/canvas" entry="canvas-corner" spot="session.corner">
-          <CanvasCorner props={{ session: "s_a", kind: "coding", navigate: () => undefined }} />
-        </TestLayer>
-      </div>
-    ),
-  },
+  { id: "focus", title: "From the fixed canvas tab", notes: "The canvas opened for one session: its block centred.", render: () => <World scene={SAMPLE_SESSION_SCENE} at={9_500} live={false} params={{ session: "s_d" }} /> },
 ];

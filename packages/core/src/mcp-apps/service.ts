@@ -101,7 +101,7 @@ export class McpAppsService {
     // Not bound: the session isn't running on this computer (its tool, and so its server, belong to another one), the page
     // is older than this run of the engine, or it was never stamped. Said plainly; the result shows as text.
     const b = this.#sessions.get(sessionId)?.get(callId);
-    if (b === undefined) throw new McpAppRefusal("not_here", "this page isn't available on this computer (its session isn't running here, or the page is older than this run)");
+    if (b === undefined) throw new McpAppRefusal("not_here", "this page isn't available on this environment (its session isn't running here, or the page is older than this run)");
     return b;
   }
 

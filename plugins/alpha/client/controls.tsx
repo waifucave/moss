@@ -3,8 +3,8 @@
 // window's own buttons reach into her tab (`shell.state`'s `safeArea` less the sidebar beside it; none while the sidebar lies under them). What they do
 // is the plugin API's `shell.*` (the window's own state and acts, each act the user's own press): nothing here is special-cased for Alpha by the app, and
 // another bot's plugin can draw its own the same way.
-import { useEffect, useRef, useState, type ReactNode } from "react";
-import { usePluginApi } from "@waifucave/moss-plugin-sdk/ui";
+import { useEffect, useRef, useState } from "react";
+import { MossIcon, usePluginApi } from "@waifucave/moss-plugin-sdk/ui";
 import type { ShellState } from "@waifucave/moss-plugin-sdk";
 import { useStageState } from "./stage-store";
 import { DARK_SCENES } from "./backdrop";
@@ -25,7 +25,6 @@ html, body { background: transparent !important; margin: 0; overflow: hidden; fo
 .ac__btn:hover { background: var(--wash); color: var(--accent); transform: translateY(-1px); }
 .ac__btn:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .ac__btn[aria-pressed="true"] { background: var(--wash); color: var(--accent); border-color: var(--accent); }
-.ac__btn svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
 .ac__who { all: unset; display: flex; align-items: center; gap: 10px; padding: 4px 16px 4px 5px; border-radius: 999px; min-width: 0; cursor: pointer; background: var(--glass); border: 1px solid var(--edge); box-shadow: 0 10px 24px -16px rgba(60,36,130,.5); }
 .ac__who:hover { background: var(--wash); }
 .ac__who:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
@@ -48,17 +47,15 @@ html, body { background: transparent !important; margin: 0; overflow: hidden; fo
 .ac__act { all: unset; box-sizing: border-box; height: 32px; padding: 0 12px; border-radius: 10px; display: flex; align-items: center; gap: 7px; font-size: 13.5px; color: var(--soft); cursor: pointer; }
 .ac__act:hover, .ac__act[aria-pressed="true"] { background: var(--wash); color: var(--ink); }
 .ac__act:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
-.ac__act svg { width: 17px; height: 17px; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
 @media (max-width: ${WIDE_MIN_PX - 1}px) { .ac__lbl { display: none; } .ac__act { padding: 0 9px; } }
 @media (prefers-reduced-motion: reduce) { .ac__face, .ac__dot, .ac__btn { animation: none !important; transition: none !important; } }
 `;
 
-const Icon = ({ children }: { children: ReactNode }) => <svg viewBox="0 0 24 24" aria-hidden="true">{children}</svg>;
-const SIDEBAR = <Icon><rect x="3.5" y="4.5" width="17" height="15" rx="3.5" /><path d="M9.5 4.5v15" /></Icon>;
-const EDIT = <Icon><path d="M4 20h4L19 9a2.8 2.8 0 0 0-4-4L4 16z" /><path d="M13.5 6.5l4 4" /></Icon>;
+const SIDEBAR = <MossIcon name="sidebar" size={18} />;
+const EDIT = <MossIcon name="edit" size={17} />;
 const PANEL_NAMES: Record<string, string> = { browser: "Browser", session: "Session" };
-const PANEL = <Icon><rect x="3.5" y="4.5" width="17" height="15" rx="3.5" /><path d="M14.5 4.5v15" /></Icon>;
-const GLOBE = <Icon><circle cx="12" cy="12" r="8.5" /><path d="M3.5 12h17M12 3.5c2.6 2.4 3.8 5.2 3.8 8.5S14.6 18.1 12 20.5M12 3.5C9.4 5.9 8.2 8.7 8.2 12s1.2 6.1 3.8 8.5" /></Icon>;
+const PANEL = <MossIcon name="panel" size={17} />;
+const GLOBE = <MossIcon name="browser" size={17} />;
 
 interface BotNow { state: string; portrait?: string; model: string; credit?: string }
 

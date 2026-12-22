@@ -5,7 +5,9 @@
 import { BOTS_METHODS, type ChangeResult } from "@waifucave/moss-protocol";
 import { ContractError } from "../contracts/common";
 import type { DurableSessionHost } from "../sessions/durable-host";
-import { projectRecords, readsSealed, type WireEvent } from "../sessions/wire";
+import { mainSessionIdFor } from "../sessions/ids";
+import { conversationPage } from "../sessions/conversation-page";
+import { readsSealed } from "../sessions/wire";
 import { handler, requireUser, type MethodHandler } from "../rpc/handler";
 import { isPhoneCaller, requirePairedPhone, type PhoneMay } from "../rpc/phone-door";
 import { PhoneBotCap } from "./phone-bot-cap";
@@ -14,7 +16,7 @@ import type { BotService } from "./service";
 
 export interface BotRecordMethodsDeps {
   bots: BotService;
-  host: Pick<DurableSessionHost, "history" | "length">;
+  host: Pick<DurableSessionHost, "history" | "length"> & Partial<Pick<DurableSessionHost, "shownEarlier">>;
   /** Every plugin's bot-scoped settings for one bot, with their schema (`bot.pluginSettings`); without it, not served. */
   pluginSettingViews?: PluginBotSettings["views"];
   /** Whether the paired phone `device` may act on this computer now (`mayStartSessions` over the device registry's record of it).
@@ -93,29 +95,12 @@ export function botRecordMethods(deps: BotRecordMethodsDeps): Record<string, Met
     // parts.
     [M.botConversation.name]: handler(M.botConversation, async ({ id, before, limit }, ctx) => {
       must(id);
+      // A bot listed before its conversation's copy is here: nothing to show yet.
+      if (bots.awaitingBot(id)) return { session: mainSessionIdFor(id), events: [], hasMore: false };
       const session = bots.mainSession(id);
       const opts = { kind: "bot" as const, sealed: !readsSealed(ctx.caller) };
-      const length = host.length(session);
-      const eventsIn = (start: number, end: number) => projectRecords(host.history(session, { afterSeq: start - 1, limit: end - start }), opts);
-      let end = Math.min(before ?? length, length);
-      const page: WireEvent[] = [];
-      let hasMore = false;
-      while (end > 0) {
-        const start = Math.max(0, end - SCAN_STEP);
-        const events = eventsIn(start, end);
-        const need = limit - page.length;
-        if (events.length > need) {
-          page.unshift(...events.slice(events.length - need));
-          hasMore = true;
-          break;
-        }
-        page.unshift(...events);
-        end = start;
-        if (page.length === limit) {
-          for (let e = end; e > 0 && !hasMore; e = Math.max(0, e - SCAN_STEP)) hasMore = eventsIn(Math.max(0, e - SCAN_STEP), e).length > 0;
-          break;
-        }
-      }
+      // What this computer set aside and waits to be copied back is shown after the log's own (`conversationPage`).
+      const { events: page, hasMore } = conversationPage(host, session, { ...(before === undefined ? {} : { before }), limit }, opts, SCAN_STEP);
       return { session, events: page as Record<string, unknown>[], hasMore };
     }),
     ...(deps.pluginSettingViews === undefined ? {} : {

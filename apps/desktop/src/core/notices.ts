@@ -1,8 +1,9 @@
 // The engine's notices in MOSS Code's window (the engine has things to tell the person that are neither a card nor a
-// message): one small quiet pill in the window's lower corner, only while there are notices, with a count while some are
+// message): one small bell, docked outside the stage while an approval waits, only while there are notices, with a count while some are
 // unseen. It opens a short list: each notice's sentence, where it is about and when, a dismiss for one and for all. Opening
 // it marks them seen. Core code, plain DOM and no inline styles (the root's CSP); no colour of its own; every word is set as
 // text, never as markup. Draws in the main window only, never a surface's: the island is for when no window is in front.
+import { iconElement } from "@waifucave/moss-plugin-sdk/ui/icon-element";
 import type { Call, Translate } from "./pages";
 
 export interface NoticeRow { id: string; text: string; where?: { computer?: string; folder?: string; file?: string; bot?: string }; at: number; count: number; more?: number; seen: boolean }
@@ -53,40 +54,70 @@ export function noticeRows(raw: unknown): NoticeRow[] {
   return rows.sort((a, b) => b.at - a.at);
 }
 
-/** Mounts the pill in `host` (the window's root); `refresh` reads the notices again (at start, and when the engine says they changed). */
-export function mountNotices(host: HTMLElement, t: Translate, call: Call): { refresh(): Promise<void> } {
+/** Mounts the pill in `host` (the window's root); `refresh` reads the notices again (at start, and when the engine says they changed)
+ *  and tells whether the read worked (a thrown or unusable answer is a miss). `retry` is for the engine's "ready" signal: it reads
+ *  again only while no read has worked yet, so a first read that came too early is made up and a later one costs nothing. */
+export function mountNotices(host: HTMLElement, t: Translate, call: Call): { refresh(): Promise<boolean>; retry(): Promise<void> } {
+  let worked = false;
   let open = false;
   let rows: NoticeRow[] = [];
-  const draw = (): void => {
-    host.replaceChildren();
+  // Keep the actual pointer target attached while the seen event refreshes the list.
+  // Removing it between pointerdown and pointerup loses the person's close click.
+  const pill = el("button", { type: "button", class: "moss-notices__pill", "data-notices-row": "" });
+  pill.append(iconElement("bell", 17));
+  const draw = (restore = host.contains(document.activeElement)): void => {
+    host.querySelector("[data-notices-list]")?.remove();
     const unseen = rows.filter((r) => !r.seen).length;
     host.hidden = rows.length === 0;
-    if (rows.length === 0) { open = false; return; }
+    if (rows.length === 0) { open = false; pill.remove(); return; }
     if (open) {
       const list = el("ul", { class: "moss-notices__list" });
       for (const r of rows) {
         const meta = [noticeWhere(r.where), r.count > 1 ? t("notices.repeats", { count: r.count }) : "", r.more !== undefined ? t("notices.more", { count: r.more }) : "", noticeTime(r.at, t("notices.now"))].filter((x) => x !== "").join(" · ");
-        const x = el("button", { type: "button", class: "moss-notices__x", "aria-label": t("notices.dismiss"), title: t("notices.dismiss"), "data-notice-dismiss": "" }, "×");
+        const x = el("button", { type: "button", class: "moss-notices__x", "aria-label": t("notices.dismiss"), title: t("notices.dismiss"), "data-notice-dismiss": "" }, iconElement("close", 12));
         x.addEventListener("click", () => void call("notices.dismiss", { id: r.id }).then(refresh, refresh));
         list.append(el("li", { class: "moss-notices__item", "data-notice-id": r.id }, el("p", { class: "moss-notices__text" }, r.text), el("p", { class: "moss-notices__meta" }, meta), x));
       }
       const all = el("button", { type: "button", "data-notices-dismiss-all": "" }, t("notices.dismiss-all"));
       all.addEventListener("click", () => void call("notices.dismiss", {}).then(refresh, refresh));
-      host.append(el("section", { class: "moss-notices__panel", "aria-label": t("notices.title"), "data-notices-list": "" }, el("header", { class: "moss-notices__head" }, el("h2", {}, t("notices.title")), all), list));
+      host.prepend(el("section", { class: "moss-notices__panel", "aria-label": t("notices.title"), "data-notices-list": "" }, el("header", { class: "moss-notices__head" }, el("h2", {}, t("notices.title")), all), list));
     }
-    const pill = el("button", { type: "button", class: "moss-notices__pill", "aria-expanded": open ? "true" : "false", "data-notices-row": "" }, t("notices.row"));
+    const label = t("notices.row");
+    pill.title = label;
+    pill.setAttribute("aria-label", unseen ? label + " (" + unseen + ")" : label);
+    pill.setAttribute("aria-expanded", String(open));
+    pill.querySelector("[data-notices-count]")?.remove();
     if (unseen > 0) pill.append(el("span", { class: "moss-notices__count", "data-notices-count": "" }, String(unseen)));
-    pill.addEventListener("click", () => {
-      open = !open;
-      draw();
-      // Opening the list is looking at it: what is in it counts as seen.
-      if (open && unseen > 0) void call("notices.seen", {}).then(refresh, refresh);
-    });
-    host.append(pill);
+    if (!pill.parentElement) host.append(pill);
+    if (restore && document.activeElement !== pill) pill.focus({ preventScroll: true });
   };
-  async function refresh(): Promise<void> {
-    rows = noticeRows(await call("notices.list", {}).catch(() => undefined));
+  pill.addEventListener("click", () => {
+    open = !open;
     draw();
+    if (open && rows.some(r => !r.seen)) void call("notices.seen", {}).then(refresh, refresh);
+  });
+  host.addEventListener("keydown", event => {
+    if (event.key !== "Escape" || !open) return;
+    event.preventDefault();
+    open = false;
+    draw();
+  });
+  const close = () => { if (open) { open = false; draw(false); } };
+  document.addEventListener("pointerdown", event => {
+    if (!host.contains(event.target as Node)) close();
+  });
+  // A click in the shell's iframe moves focus into a different document.
+  window.addEventListener("blur", () => { if (document.activeElement?.tagName === "IFRAME") close(); });
+  async function refresh(): Promise<boolean> {
+    const answer = await call("notices.list", {}).catch(() => undefined);
+    const ok = Array.isArray((answer as { notices?: unknown } | undefined)?.notices);
+    if (ok) worked = true;
+    rows = noticeRows(answer);
+    draw();
+    return ok;
   }
-  return { refresh };
+  async function retry(): Promise<void> {
+    if (!worked) await refresh();
+  }
+  return { refresh, retry };
 }

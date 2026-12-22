@@ -12,6 +12,8 @@
   "include": [
     "client",
     "gallery",
+    "host",
+    "src",
     "test"
   ]
 }

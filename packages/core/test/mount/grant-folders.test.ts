@@ -2,7 +2,7 @@
 // coordinator's rule): each named path's containing folder (the path itself when it is a folder there), de-duplicated
 // by ancestry, at most 4 per computer, past that their common ancestor unless it is the computer's home root.
 import { describe, expect, test } from "bun:test";
-import { grantFolders, namedPaths } from "../../src/mount/grant-folders";
+import { grantFolders, leadingCdBase, namedPaths } from "../../src/mount/grant-folders";
 import { EngineGrants, refusedNote } from "../../src/mount/grants";
 
 const o = { computers: ["Alpha", "Studio", "Laptop"], scratch: "/m/scratch/luna", os: "linux" as const };
@@ -40,6 +40,21 @@ describe("the paths a command names", () => {
     expect(namedPaths("cd /tmp && touch home/Studio/x", o).size).toBe(0);
   });
 
+  test("a leading `cd` is read as the router reads it: a new line or CRLF ends it, a quoted folder may hold a space, `cd X &&` alone moves the base", () => {
+    const touch = (c: string) => namedPaths(c, o).get("Studio");
+    expect(touch("cd home/Studio/a\ntouch y")).toEqual(["home/Studio/a/", "home/Studio/a/touch", "home/Studio/a/y"]);
+    expect(touch("cd home/Studio/a\r\ntouch y")).toEqual(["home/Studio/a/", "home/Studio/a/touch", "home/Studio/a/y"]);
+    expect(touch("pushd home/Studio/a\r\ntouch y")).toEqual(["home/Studio/a/", "home/Studio/a/touch", "home/Studio/a/y"]);
+    expect(touch(`cd 'home/Studio/my proj' && touch y`)).toEqual(["home/Studio/my proj/", "home/Studio/my proj/touch", "home/Studio/my proj/y"]);
+    expect(touch(`cd "home/Studio/my proj"; touch y`)).toEqual(["home/Studio/my proj/", "home/Studio/my proj/touch", "home/Studio/my proj/y"]);
+    // A folder given alone, or with nothing after `&&`: the base moves and nothing else is named.
+    expect(leadingCdBase("cd home/Studio/a", "/m/scratch/luna")).toEqual({ base: "/m/scratch/luna/home/Studio/a", rest: "" });
+    expect(leadingCdBase("cd home/Studio/a &&", "/m/scratch/luna")).toEqual({ base: "/m/scratch/luna/home/Studio/a", rest: "" });
+    expect(leadingCdBase("cd home/Studio/a\r\n", "/m/scratch/luna")).toEqual({ base: "/m/scratch/luna/home/Studio/a", rest: "" });
+    // An empty quoted folder, a quote or a shell character in a bare one: not followed.
+    for (const c of [`cd "" && touch home/Studio/x`, `cd '' && touch home/Studio/x`, "cd a(b) && touch home/Studio/x", "cd a<b && touch home/Studio/x"]) expect([c, namedPaths(c, o).size]).toEqual([c, 0]);
+  });
+
   test("a `cd` it can't follow: no grant for anything in the command", () => {
     for (const c of [
       "(cd home/Studio/x; touch y)",
@@ -55,7 +70,7 @@ describe("the paths a command names", () => {
     ]) expect(namedPaths(c, o).size).toBe(0);
   });
 
-  test("a computer's name in another case: matched where the volume folds case, kept as the tree spells it", () => {
+  test("an environment's name in another case: matched where the volume folds case, kept as the tree spells it", () => {
     expect(namedPaths("touch home/studio/proj/x", { ...o, os: "macos" }).get("Studio")).toEqual(["home/Studio/proj/x"]);
     expect(namedPaths("touch home/studio/proj/x", o).size).toBe(0);
   });
@@ -76,7 +91,7 @@ describe("the grant folders", () => {
     expect(await grantFolders("Studio", ["home/Studio/a/x", "home/Studio/proj/y"], isFolder)).toEqual(["home/Studio/a", "home/Studio/proj"]);
   });
 
-  test("more than 4: the common ancestor, never the computer's home root", async () => {
+  test("more than 4: the common ancestor, never the environment's home root", async () => {
     const five = ["a", "b", "c", "d", "e"].map((x) => `home/Studio/work/${x}/f.txt`);
     expect(await grantFolders("Studio", five, isFolder)).toEqual(["home/Studio/work"]);
     const spread = ["a", "b", "c", "d", "e"].map((x) => `home/Studio/${x}/f.txt`);
@@ -124,7 +139,7 @@ describe("a change's grant", () => {
     expect(g.dropSession("s1").map((x) => x.id)).toEqual(["mg_2"]);
   });
 
-  test("the note for a held name: the reason and the way through on that computer", () => {
+  test("the note for a held name: the reason and the way through on that environment", () => {
     const n = refusedNote(2, [{ computer: "Studio", path: "home/Studio/proj/.git/config", why: "refused" }, { computer: "Studio", path: "home/Studio/proj/.git/HEAD", why: "refused" }]);
     expect(n).toContain("2 changes through the live folder were refused");
     expect(n).toContain("runs code later or holds secrets");

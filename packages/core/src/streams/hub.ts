@@ -28,7 +28,7 @@ export type StreamEvent =
   | { type: "open"; id: string }
   | { type: "opened"; id: string; meta: StreamMeta }
   | { type: "chunk"; id: string; data: Uint8Array }
-  | { type: "end"; id: string }
+  | { type: "end"; id: string; detail?: StreamMeta }
   | { type: "aborted"; id: string; reason: string };
 
 interface Endpoint {
@@ -55,6 +55,8 @@ interface Stream {
   written: number;
   sent: number;
   producerEnded: boolean;
+  /** What the writer said with its `end` (plain JSON, bounded like a meta): the reader's `end` carries it. */
+  endDetail?: StreamMeta;
   /** A points stream: it counts toward its reader's (the caller's) cap only. */
   point?: true;
   /** A stream into the engine (a tool's live picture): it counts toward its writer's cap only. */
@@ -63,6 +65,23 @@ interface Stream {
   openedAt: number;
   pumping: boolean;
   again: boolean;
+}
+
+/** A named stream a core feature offers to a plugin's component or host half (`streams.fromEngine` / `streams.intoEngine`) or to
+ *  the app's own window (the `stream.*` door): the feature opens the engine's end itself (`from`: the engine writes, the caller
+ *  reads; `into`: the caller writes, the engine reads) and the caller is held to the offer's capability. General: any core
+ *  feature can offer, and nothing here knows what flows. A name is `<prefix><rest>`, the rest the feature's own (a session's id). */
+export interface EngineStreamOffer {
+  /** The names it serves start with this (a feature's own, ending in "/"). */
+  prefix: string;
+  /** The capability a plugin must hold (granted by its OK) to open one; the app's window, the user's own connection, needs none.
+   *  An offer names exactly one of `capability` and `allows`. */
+  capability?: string;
+  /** The alternative to `capability`, for a feature whose streams belong to one caller (a program a plugin's host half
+   *  started): whether `who` may open the stream named `<prefix><rest>`. The feature's own, checked on every open. */
+  allows?(who: { pluginId: string; side: HostProcess | "ui" }, rest: string): boolean;
+  from?(who: { pluginId: string; side: HostProcess | "ui" }, rest: string, listener: (event: StreamEvent) => void): Unsubscribe;
+  into?(who: { pluginId: string; side: HostProcess | "ui" }, rest: string, listener: (event: StreamEvent) => void): Unsubscribe;
 }
 
 export interface StreamHubOptions {
@@ -85,6 +104,7 @@ export class StreamHub {
   readonly #o: StreamHubOptions;
   readonly #streams = new Map<string, Stream>();
   readonly #acceptors = new Map<string, Acceptor[]>();
+  readonly #offers: EngineStreamOffer[] = [];
   /** Why recently ended streams ended, for a write or end that comes after. */
   readonly #recent = new Map<string, string>();
   #seq = 0;
@@ -178,6 +198,26 @@ export class StreamHub {
     this.#abort(s, failure ?? "the handler finished without ending its stream", s.producer);
   }
 
+  /** A core feature offers named streams (`EngineStreamOffer`). A prefix another offer already serves is refused. The returned
+   *  function withdraws it. */
+  offer(offer: EngineStreamOffer): Unsubscribe {
+    if (!offer.prefix.endsWith("/") || !STREAM_NAME.test(offer.prefix.slice(0, -1))) throw new ContractError("invalid", "an offer's prefix is a stream name ending in /");
+    if ((offer.capability === undefined) === (offer.allows === undefined)) throw new ContractError("invalid", "an offer names one of a capability and an allows check, never both and never neither");
+    if (this.#offers.some((o) => o.prefix.startsWith(offer.prefix) || offer.prefix.startsWith(o.prefix))) throw new ContractError("conflict", `the streams named ${offer.prefix}… are already offered`);
+    this.#offers.push(offer);
+    return () => {
+      const at = this.#offers.indexOf(offer);
+      if (at >= 0) this.#offers.splice(at, 1);
+    };
+  }
+
+  /** The offer that serves `name`, and the rest of the name after its prefix. */
+  offerFor(name: string): { offer: EngineStreamOffer; rest: string } | undefined {
+    checkName(name);
+    for (const offer of this.#offers) if (name.startsWith(offer.prefix) && name.length > offer.prefix.length) return { offer, rest: name.slice(offer.prefix.length) };
+    return undefined;
+  }
+
   /** Whether `id` is open (tests). */
   has(id: string): boolean {
     return this.#streams.has(id);
@@ -202,10 +242,12 @@ export class StreamHub {
     });
   }
 
-  /** The writer ends the stream: the reader hears `end` after the last piece. */
-  end(id: string, who: { pluginId: string; side: HostProcess | "ui" }): void {
+  /** The writer ends the stream: the reader hears `end` after the last piece, with the writer's `detail` when it gave one (plain
+   *  JSON, at most STREAM_META_MAX_BYTES serialized: how it ended, as an exit code says how a program ended). */
+  end(id: string, who: { pluginId: string; side: HostProcess | "ui" }, detail?: unknown): void {
     const s = this.#owned(id, who, "producer", "ends");
     if (s.writer !== undefined) throw new ContractError("refused", "await the last write before ending the stream");
+    if (detail !== undefined && detail !== null) s.endDetail = checkMeta(detail);
     s.producerEnded = true;
     this.#pump(s);
   }
@@ -341,7 +383,7 @@ export class StreamHub {
     this.#streams.delete(s.id);
     this.#remember(s.id, "it ended");
     this.#o.log?.(`streams: ${s.name} (${s.id.slice(5, 13)}) ended by its writer (done): ${s.written} bytes in ${seconds(this.#now() - s.openedAt)}`);
-    this.#tell(s.consumer, { type: "end", id: s.id });
+    this.#tell(s.consumer, { type: "end", id: s.id, ...(s.endDetail !== undefined ? { detail: s.endDetail } : {}) });
   }
 
   /** The stream ends without the writer's say: the writer's pending write fails, and each end but `except` (the one that

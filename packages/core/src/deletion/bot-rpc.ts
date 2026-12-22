@@ -55,13 +55,13 @@ export function botDeletionMethods(deps: BotDeletionMethodsDeps): Record<string,
         card: {
           change: "bot-delete",
           title: "Delete this bot?",
-          what: "This deletes the bot from this computer for good. It can't be undone. Archive keeps it instead.",
+          what: "This deletes the bot from this environment for good. It can't be undone. Archive keeps it instead.",
           rows: [
             { label: "The bot", value: name },
             { label: "Its id", value: p.id },
             { label: "Deleted", value: "its instructions and settings, its conversation and side threads, its memory, its scratch files, its agents' transcripts, its routines, your changes to it, and the rules you saved for it" },
             { label: "Stays", value: "files it wrote in your folders, and other bots" },
-            { label: "Your other computers", value: ONLY_HERE },
+            { label: "Your other environments", value: ONLY_HERE },
           ],
         },
         run: async () => {

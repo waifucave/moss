@@ -1,0 +1,310 @@
+name: pictures
+
+# The product review's pictures: both apps drawn offscreen on a runner (never on a person's screen), each picture printed
+# into the job's log so a reviewer reads it through the API (no artifact). Round one runs only what already draws:
+#   pictures · moss            MOSS (apps/moss) against its fake engine, scene by scene (apps/moss/scripts/render.ts), light and dark, two sizes
+#   pictures · <unit>          real MOSS Code and MOSS from source over a real engine on a fresh home: the acceptance units that keep renders
+#                              (scripts/ci/acceptance-unit.ts writes them under <out>/renders): the setup guide, the canvas start
+#                              pages, the Plugins page; a red row still prints what was drawn, and its failed-step picture
+#   pictures · galleries       (four legs, 1 to 4 of 4) the plugins' own galleries (a pretend world in Chromium, not the app): the canvas and the shell's whole-window screens
+#
+# The README's MOSS pictures (`readme-*.png`, light, 1280x820, the fake engine's README world) are drawn in `pictures · moss`, each
+# printed as a PNG with its words (`@@TEXT <name>` … `@@ENDTEXT <name>`); the job fails on a leak in the words (README-LEAKS.txt),
+# on a picture over 400 KB, or on a missing one. With the dispatch input readme_only the README's pictures only are made.
+#
+# The log format, per picture: `@@BEGIN <job> <name> <bytes> <sha256>`, lines `@@D <base64>`, `@@END <job> <name>`. macOS jobs
+# print a JPEG made with sips (quality 85) to keep the log small; Linux prints the PNG as drawn. The reader checks every hash.
+on:
+  workflow_dispatch:
+    inputs:
+      readme_only:
+        description: "Take only the README's pictures"
+        type: boolean
+        default: false
+      scenes:
+        description: "Only MOSS's own scenes whose name starts with this (for example settings-screen), light and dark, both sizes drawn and the usual size printed: the other jobs and the README's pictures are left out"
+        type: string
+        default: ""
+      galleries_only:
+        description: "Only the galleries job (use with stories)"
+        type: boolean
+        default: false
+      stories:
+        description: "Which gallery pictures the galleries job prints: a regex on each picture's path under the gallery folder"
+        type: string
+        default: '^(canvas/.*|shell/png/[a-z]+/screen--.*)\.png$'
+
+permissions:
+  contents: read
+  packages: read
+
+concurrency:
+  group: pictures-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  # Prints every PNG under a folder whose path (relative to it) matches a pattern: `bash -c "$PRINT_PICTURES" _ <dir> <label> [regex]`.
+  PRINT_PICTURES: |
+    set -u
+    dir="$1"; label="$2"; filter="${3:-.}"
+    work="$RUNNER_TEMP/print-$label-$RANDOM"
+    mkdir -p "$work"
+    if [ ! -d "$dir" ]; then echo "@@MANIFEST $label 0 (no folder $dir)"; exit 0; fi
+    list="$work/list.txt"
+    ( cd "$dir" && find . -type f -name '*.png' | sed 's|^\./||' | grep -E -e "$filter" | sort ) > "$list" || true
+    echo "@@MANIFEST $label $(grep -c . "$list" || true)"
+    i=0
+    while IFS= read -r f; do
+      [ -n "$f" ] || continue
+      i=$((i+1))
+      src="$dir/$f"
+      if [ "${PRINT_AS:-jpg}" != png ] && command -v sips >/dev/null 2>&1 && sips -s format jpeg -s formatOptions 85 "$src" --out "$work/$i.jpg" >/dev/null 2>&1; then out="$work/$i.jpg"; ext=jpg; else out="$src"; ext=png; fi
+      sum="$(shasum -a 256 "$out" | cut -d' ' -f1)"
+      bytes="$(wc -c < "$out" | tr -d ' ')"
+      name="$(printf '%s' "${f%.png}" | tr '/ ' '__').$ext"
+      echo "@@BEGIN $label $name $bytes $sum"
+      base64 < "$out" | tr -d '\n' | fold -w 3000 | sed 's/^/@@D /'
+      echo
+      echo "@@END $label $name"
+    done < "$list"
+    echo "@@DONE $label $i"
+
+jobs:
+  moss:
+    name: pictures · moss ${{ matrix.part }}
+    if: ${{ !inputs.galleries_only }}
+    runs-on: macos-latest
+    # Every scene in light and dark at three sizes is more than one run's twenty minutes: three share them.
+    strategy:
+      fail-fast: false
+      matrix:
+        part: ${{ (inputs.readme_only || inputs.scenes != '') && fromJSON('["1/1"]') || fromJSON('["1/3","2/3","3/3"]') }}
+    timeout-minutes: 40
+    env:
+      MOSS_PINNED_BUN: "0"
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+
+      # A short computer name in the pictures (the engine names this computer from its host name): runner only.
+      - name: Name the runner "Studio"
+        run: |
+          [ "$GITHUB_ACTIONS" = true ] && [ "$RUNNER_ENVIRONMENT" = github-hosted ] || { echo "not a GitHub-hosted runner: refusing"; exit 1; }
+          sudo scutil --set HostName Studio && sudo scutil --set LocalHostName Studio && sudo scutil --set ComputerName Studio
+          hostname
+
+      - name: The runner's own start-up work (Spotlight off)
+        run: scripts/ci/mac-quiet.sh
+        env:
+          MOSS_QUIET_MDUTIL: "1"
+          MOSS_QUIET_MAX_S: "0"
+
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version-file: .bun-version
+
+      - uses: actions/cache/restore@5a3ec84eff668545956fd18022155c47e93e2684 # v4.2.3
+        with:
+          path: ~/Library/Caches/electron
+          key: electron-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('bun.lock') }}
+          restore-keys: electron-${{ runner.os }}-${{ runner.arch }}-
+
+      - name: Install dependencies
+        run: bun install --frozen-lockfile
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+      # bun's install doesn't run electron's postinstall (the binary's fetch); then a background-only copy, which render.ts requires on macOS.
+      - name: Electron for MOSS, background-only
+        working-directory: apps/moss
+        run: |
+          set -e
+          pkg="$(bun -e 'const { createRequire } = require("node:module"); console.log(require("node:path").dirname(createRequire(process.cwd() + "/package.json").resolve("electron/package.json")))')"
+          [ -f "$pkg/path.txt" ] || node "$pkg/install.js" || node "$pkg/install.js"
+          bun run scripts/background-electron.ts "$RUNNER_TEMP/bg-electron"
+          echo "MOSS_UI_LOCAL_ELECTRON=$RUNNER_TEMP/bg-electron/Electron.app/Contents/MacOS/Electron" >> "$GITHUB_ENV"
+
+      - name: Render MOSS (every scene, light and dark, usual and narrow)
+        id: render
+        if: ${{ !inputs.readme_only }}
+        continue-on-error: true
+        working-directory: apps/moss
+        env:
+          MOSS_RENDER_SCENES: ${{ inputs.scenes }}
+          MOSS_RENDER_PART: ${{ matrix.part }}
+        run: bun run scripts/render.ts "$RUNNER_TEMP/pictures/moss"
+
+      - name: Render the README's pictures (light, 1280x820)
+        id: readme
+        if: ${{ inputs.scenes == '' && startsWith(matrix.part, '1/') }}
+        continue-on-error: true
+        working-directory: apps/moss
+        env:
+          MOSS_RENDER_SCENES: readme-
+        run: bun run scripts/render.ts "$RUNNER_TEMP/pictures/readme"
+
+      - name: Print the README's pictures and their words
+        if: ${{ !cancelled() && inputs.scenes == '' && startsWith(matrix.part, '1/') }}
+        run: |
+          dir="$RUNNER_TEMP/pictures/readme"
+          for f in "$dir"/readme-*.png; do [ -f "$f" ] && echo "@@SIZE $(basename "$f") $(wc -c < "$f" | tr -d ' ') bytes $(sips -g pixelWidth -g pixelHeight "$f" 2>/dev/null | awk '/pixel/ {printf "%s ", $2}')"; done
+          PRINT_AS=png bash -c "$PRINT_PICTURES" _ "$dir" moss-readme '^readme-[a-z-]+\.png$'
+          for f in "$dir"/readme-*.txt; do [ -f "$f" ] || continue; n="$(basename "$f" .txt)"; echo "@@TEXT $n"; cat "$f"; echo; echo "@@ENDTEXT $n"; done
+          [ -f "$dir/README-LEAKS.txt" ] && cat "$dir/README-LEAKS.txt" || echo "no README leak"
+          [ -f "$dir/README-HOVER.txt" ] && cat "$dir/README-HOVER.txt" || echo "no README match in a hover title or label"
+
+      - name: Print the pictures (usual size first)
+        if: ${{ !cancelled() && !inputs.readme_only }}
+        run: |
+          bash -c "$PRINT_PICTURES" _ "$RUNNER_TEMP/pictures/moss" moss-usual '-usual\.png$'
+          bash -c "$PRINT_PICTURES" _ "$RUNNER_TEMP/pictures/moss" moss-narrow '-narrow\.png$'
+          bash -c "$PRINT_PICTURES" _ "$RUNNER_TEMP/pictures/moss" moss-wide '-wide\.png$'
+
+      # Last, so a failure still printed what was drawn: four pictures, none over 400 KB, no leak in their words, the render ok.
+      - name: The README's pictures are clean
+        if: ${{ !cancelled() && inputs.scenes == '' && startsWith(matrix.part, '1/') }}
+        run: |
+          dir="$RUNNER_TEMP/pictures/readme"
+          bad=0
+          for n in readme-conversation readme-bot-settings readme-plugins readme-approval; do [ -f "$dir/$n.png" ] || { echo "missing: $n.png"; bad=1; }; done
+          big="$(find "$dir" -name 'readme-*.png' -size +400000c 2>/dev/null)"
+          [ -z "$big" ] || { echo "over 400 KB: $big"; bad=1; }
+          [ ! -f "$dir/README-LEAKS.txt" ] || { echo "README LEAK:"; cat "$dir/README-LEAKS.txt"; bad=1; }
+          [ "${{ steps.readme.outcome }}" = success ] || { echo "the README render failed (${{ steps.readme.outcome }})"; bad=1; }
+          exit "$bad"
+
+      # The two renders above carry continue-on-error so the pictures are still printed after one fails; this last step then fails the job and names each one.
+      - name: Fail the job when a render step failed
+        if: ${{ always() }}
+        env:
+          RENDER: ${{ steps.render.outcome }}
+          README: ${{ steps.readme.outcome }}
+        run: |
+          bad=0
+          [ "$RENDER" != failure ] || { echo "::error::the step 'Render MOSS (every scene, light and dark, usual and narrow)' failed"; bad=1; }
+          [ "$README" != failure ] || { echo "::error::the step 'Render the README's pictures (light, 1280x820)' failed"; bad=1; }
+          exit "$bad"
+
+  acceptance:
+    name: pictures · ${{ matrix.unit }}
+    if: ${{ !inputs.readme_only && !inputs.galleries_only && inputs.scenes == '' }}
+    runs-on: macos-latest
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        unit: [setup, canvas-app, window-2, chain]
+    env:
+      MOSS_PINNED_BUN: "0"
+      MOSS_ACCEPT_TICK_MIN: "10"
+      MOSS_ACCEPT_TIME_SCALE: "3"
+      MOSS_ACCEPT_MEASURE: "mac-only"
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+
+      # A short computer name in the pictures (the engine names this computer from its host name): runner only.
+      - name: Name the runner "Studio"
+        run: |
+          [ "$GITHUB_ACTIONS" = true ] && [ "$RUNNER_ENVIRONMENT" = github-hosted ] || { echo "not a GitHub-hosted runner: refusing"; exit 1; }
+          sudo scutil --set HostName Studio && sudo scutil --set LocalHostName Studio && sudo scutil --set ComputerName Studio
+          hostname
+
+      - name: The runner's own start-up work (Spotlight off)
+        run: scripts/ci/mac-quiet.sh
+        env:
+          MOSS_QUIET_MDUTIL: "1"
+          MOSS_QUIET_MAX_S: "0"
+
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version-file: .bun-version
+
+      - uses: actions/cache/restore@5a3ec84eff668545956fd18022155c47e93e2684 # v4.2.3
+        with:
+          path: ~/Library/Caches/electron
+          key: electron-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('bun.lock') }}
+          restore-keys: electron-${{ runner.os }}-${{ runner.arch }}-
+
+      - name: Install dependencies
+        run: bun install --frozen-lockfile
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Acceptance · ${{ matrix.unit }} (for its renders)
+        id: unit
+        continue-on-error: true
+        run: bun scripts/ci/acceptance-unit.ts ${{ matrix.unit }} "$RUNNER_TEMP/acceptance-${{ matrix.unit }}"
+
+      - name: Print the pictures
+        if: ${{ !cancelled() }}
+        run: |
+          bash -c "$PRINT_PICTURES" _ "$RUNNER_TEMP/acceptance-${{ matrix.unit }}/renders" "${{ matrix.unit }}"
+          PRINT_AS=png bash -c "$PRINT_PICTURES" _ "$RUNNER_TEMP/acceptance-${{ matrix.unit }}/renders" "${{ matrix.unit }}-png" '(start-page|canvas-plus|plugins-installed|plugins-detail)-(light|dark)\.png$'
+          bash -c "$PRINT_PICTURES" _ "$RUNNER_TEMP/acceptance-${{ matrix.unit }}/logs" "${{ matrix.unit }}-logs"
+
+      # The unit step carries continue-on-error so its renders are still printed; this last step then fails the job and names it.
+      - name: Fail the job when the acceptance unit failed
+        if: ${{ always() }}
+        env:
+          UNIT: ${{ steps.unit.outcome }}
+        run: |
+          [ "$UNIT" != failure ] || { echo "::error::the step 'Acceptance · ${{ matrix.unit }} (for its renders)' failed"; exit 1; }
+
+  # Use the same four gallery shards as ci.yml. Each (theme, story) pair belongs to exactly one.
+  # The first also renders the canvas and base theme. Each leg prints its own selection under
+  # galleries-<i>of4. The stories filter only controls which finished pictures are printed.
+  galleries:
+    name: pictures · galleries (pretend world) ${{ matrix.shard }} of 4
+    if: ${{ !inputs.readme_only && inputs.scenes == '' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 18
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4]
+    steps:
+      - name: Start the leg's clock
+        run: echo "LEG_START=$(date +%s)" >> "$GITHUB_ENV"
+
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version-file: .bun-version
+
+      - name: Install dependencies
+        run: bun install --frozen-lockfile
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+      # Playwright's browser install runs apt-get update as root: the image's third-party sources (Microsoft's answers 403 at times) are set aside first, as in ci.yml's gallery job.
+      - name: apt reads only the Ubuntu archive (Playwright updates apt for its browser's packages)
+        run: bash scripts/ci/apt-retry.sh update -qq
+
+      - name: Build and render every gallery
+        id: gallery
+        continue-on-error: true
+        env:
+          MOSS_GALLERY_OUT: ${{ runner.temp }}/gallery
+          MOSS_GALLERY_SHARD: ${{ matrix.shard }}/4
+        run: bun scripts/workspaces.ts run gallery
+
+      - name: This leg's minutes
+        if: ${{ always() }}
+        run: bash scripts/ci/leg-minutes.sh "galleries ${{ matrix.shard }} of 4" "$LEG_START" 18
+
+      - name: Print the pictures (the canvas, the shell's whole-window screens, or the `stories` pattern)
+        if: ${{ !cancelled() }}
+        env:
+          STORIES: ${{ inputs.stories }}
+        run: |
+          ( cd "$RUNNER_TEMP/gallery" 2>/dev/null && find . -type f -name '*.png' | sed 's|^\./||' | awk -F/ '{print $1}' | sort | uniq -c ) || true
+          filter="${STORIES:-}"; [ -n "$filter" ] || filter='^(canvas/.*|shell/png/[a-z]+/screen--.*)\.png$'
+          bash -c "$PRINT_PICTURES" _ "$RUNNER_TEMP/gallery" "galleries-${{ matrix.shard }}of4" "$filter"
+
+      # The build-and-render step carries continue-on-error so the pictures are still printed; this last step then fails the job and names it.
+      - name: Fail the job when the gallery step failed
+        if: ${{ always() }}
+        env:
+          GALLERY: ${{ steps.gallery.outcome }}
+        run: |
+          [ "$GALLERY" != failure ] || { echo "::error::the step 'Build and render every gallery' failed (its log above names the story rows)"; exit 1; }

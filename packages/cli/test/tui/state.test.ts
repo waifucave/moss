@@ -482,7 +482,7 @@ describe("state.ts — pending cards (f)", () => {
     let s = initialState();
     const options = [
       { id: "allow_once", label: "Allow once" },
-      { id: "allow_project", label: 'Allow "Bash(git push:*)" in this project', rule: "Bash(git push:*)", scope: "project" as const },
+      { id: "allow_project", label: 'Allow "Bash(git push:*)" in this folder', rule: "Bash(git push:*)", scope: "project" as const },
       { id: "allow_global", label: 'Allow "Bash(git push:*)" everywhere', rule: "Bash(git push:*)", scope: "global" as const },
       { id: "deny", label: "Deny" },
     ];
@@ -585,7 +585,7 @@ describe("state.ts — user messages", () => {
     expect(s.committed).toEqual([{ kind: "note", text: "↻ child session update" }]);
   });
 
-  test("ComputerV2 wake triggers: armed → a note; the wake message (computer-wake) → what happened, from the pair — never the model's text", () => {
+  test("ComputerV2 wake triggers: armed → a note; the wake message (environment-wake) → what happened, from the pair — never the model's text", () => {
     let s = initialState();
     s = reduce(s, { type: "wake_armed", threadId: "main", wakeId: "wk_000000000001", condition: "clicked", targetLabel: "Chrome — Dashboard", elementLabel: "“Submit for review”", expiresAt: 1 }, T0);
     expect(s.committed).toEqual([{ kind: "note", text: "⏳ waiting for you to click “Submit for review” in Chrome — Dashboard" }]);

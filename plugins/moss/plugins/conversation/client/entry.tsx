@@ -18,20 +18,33 @@
 // forward from the session's start, a page at a time by its `cursor`, so an old session opens at its start and the
 // next page comes as the reader nears the end (the view's `onLoadLater`), until the whole session is shown.
 import { plain } from "./local";
-import { Spot, SpotHints, useApprovals, useBackendNames, useCore, useOpenLink, usePluginApi, useSpotEntries, useTokens } from "@waifucave/moss-plugin-sdk/ui";
+import type { SessionView } from "@waifucave/moss-plugin-sdk";
+import { failureEndWhenIdle } from "@waifucave/moss-plugin-sdk/session-words";
+import { botFaceLook, Spot, SpotHints, useApprovals, useBackendNames, useCore, useOpenLink, usePluginApi, useSpotEntries, useTokens, useUserSend } from "@waifucave/moss-plugin-sdk/ui";
 import { useCallback, useContext, useEffect, useMemo, useRef, useState, type ComponentProps, type ComponentType, type ReactNode } from "react";
 import type { AgentStatus } from "./agents";
 import { ConversationView, DEFAULT_RENDERERS, type MessageRenderers } from "./ConversationView";
+import { faceAccent, type ReplyAccent } from "./openui/palette";
+import { ReplyLibrary } from "./openui/Block";
+import { library } from "./openui/library";
+import { codeLibrary } from "./openui/code/library";
+import { TurnLiveContext } from "./openui/press";
+import { SettingsFeed, type Feed, type LiveLookup, type Snapshot } from "./openui/code/connected";
+import { liveKindOfSecret } from "../src/live";
 import type { MessageSpotProps } from "./context";
 import { project, type CoreEvent } from "./project";
 import type { ActionOutcome, ConversationItem, MessageAction, QuestionAnswer, SharedTime } from "./types";
 
 export interface ConversationEntryProps {
-  bot: { id: string; name: string };
+  waitingStatus?: boolean;
+  bot: { id: string; name: string; face?: Parameters<typeof botFaceLook>[1] };
   session: string;
   /** Opens an agent's live tab: a bot's tab opens it in the panel (the owner's item 90). */
   onOpenAgent?: (agentId: string) => void;
   onOpenFile?: (path: string) => void;
+  /** A file a reply listed, by its entry: the host's own door when given; otherwise the part calls the engine's
+   *  (`session.replyFileOpen`), which checks the entry again and opens or reveals it on this computer. */
+  onReplyFile?: (seq: number, n: number, action: "open" | "reveal" | "stat") => Promise<{ exists?: boolean; size?: number } | void>;
   /** The shared clock's now, for deadlines and day labels; the device's clock when absent. */
   now?: SharedTime;
   /** An old session from the archive: read from `archive.history`, page by page from its start, read only. */
@@ -91,10 +104,35 @@ function spotRenderers(): Partial<MessageRenderers> {
 
 const RENDERERS = spotRenderers();
 
+/** Why a press in a reply's interface did not send, in a few words, the way the composer says a refused send. */
+const PRESS_REFUSED = {
+  stopped: "MOSS isn't running, so your choice wasn't sent.",
+  gesture: "Your choice wasn't sent: press it again.",
+  other: "Your choice wasn't sent.",
+  /** After the engine's own sentence: the choice stays on the screen. */
+  again: "You can press it again.",
+};
+/** What the app puts in front of the sentence the engine gave for a refused send. A literal here: a plugin imports from neither the app
+ *  (apps/desktop/src/main/ui/engine-send.ts) nor the composer (its client/strings.ts `engineSaid`), which both say the same text. */
+const ENGINE_SAID = "the engine said: ";
+export function pressRefusal(err: unknown): string {
+  const text = err instanceof Error ? err.message : "";
+  const at = text.indexOf(ENGINE_SAID);
+  const said = at < 0 ? "" : text.slice(at + ENGINE_SAID.length).trim();
+  if (said !== "") return `${/[.!?…]$/.test(said) ? said : `${said}.`} ${PRESS_REFUSED.again}`;
+  return /isn't running/.test(text) ? PRESS_REFUSED.stopped : /key press or click/.test(text) ? PRESS_REFUSED.gesture : PRESS_REFUSED.other;
+}
+
 export function ConversationEntry({ props }: { props: ConversationEntryProps }) {
   const api = usePluginApi();
   const openLink = useOpenLink();
   const core = useCore();
+  // A press in a reply's interface sends the person's words the way the composer does (`useUserSend` to this session,
+  // inside the press: the app counts it as theirs only there).
+  const send = useUserSend();
+  // A refused press says why, under the conversation, until the next press or another session.
+  const [pressNotice, setPressNotice] = useState<string | undefined>(undefined);
+  useEffect(() => setPressNotice(undefined), [props.session]);
   // MOSS Code's window shows code sessions only (spec §9.4): read through `sessions.*` (`sessions.read`); the user's
   // answer to a question card goes through `conversation.answer` (`conversation.post`). An archived session (the
   // previous app's, whose kind isn't kept) is read with both reads (`archive.history`), so the part keeps
@@ -122,6 +160,9 @@ export function ConversationEntry({ props }: { props: ConversationEntryProps }) 
   }, [conv, archived, props.session]);
   const shownKind = archived ? "archived" : kindOf?.session === props.session ? kindOf.kind : undefined;
   const hints = useMemo(() => (shownKind === undefined ? {} : { session: shownKind }), [shownKind]);
+  // Use only the face already supplied by the host. Agents stay neutral.
+  const botName = props.bot.name;
+  const accent = useMemo<ReplyAccent | undefined>(() => (shownKind === "bot" || shownKind === "side-thread" ? faceAccent(botFaceLook(botName, props.bot.face)) : undefined), [shownKind, botName, props.bot.face]);
 
   useEffect(() => {
     let live = true;
@@ -206,9 +247,9 @@ export function ConversationEntry({ props }: { props: ConversationEntryProps }) 
     setAgentStatus({});
     if (!core || archived) return;
     return core.on("session_changed", (e) => {
-      const s = (e as { session?: { id?: string; kind?: string; parent?: string; status?: string; backend?: string; definition?: string } }).session;
+      const s = (e as { session?: { id?: string; kind?: string; parent?: string; status?: string; failure?: SessionView["failure"]; backend?: string; definition?: string } }).session;
       if (!s || s.kind !== "agent" || s.parent !== props.session || typeof s.id !== "string") return;
-      const next: AgentStatus = { status: String(s.status ?? "working"), ...(s.backend ? { backend: s.backend } : {}), ...(s.definition ? { definition: s.definition } : {}) };
+      const next: AgentStatus = { status: failureEndWhenIdle({ status: String(s.status ?? "working"), failure: s.failure }) ?? String(s.status ?? "working"), ...(s.backend ? { backend: s.backend } : {}), ...(s.definition ? { definition: s.definition } : {}) };
       setAgentStatus((m) => ({ ...m, [s.id as string]: next }));
     });
   }, [core, archived, props.session]);
@@ -250,11 +291,41 @@ export function ConversationEntry({ props }: { props: ConversationEntryProps }) 
     [core, props.session],
   );
 
+  // Live refresh for the coding widgets whose source the person has given a key for in Settings
+  // (this plugin's `auth` entries): read once which keys are saved here, and only those kinds get a
+  // lookup, which calls the host half (`liveFeed`); the key itself never enters this window. A kind
+  // with no key saved keeps the agent refresh ("Ask for update") it has today.
+  const [liveFeeds, setLiveFeeds] = useState<Partial<Record<Feed, LiveLookup>> | undefined>(undefined);
+  useEffect(() => {
+    if (core === undefined || archived || api.host === undefined) return;
+    let live = true;
+    void (core.call as (m: string, p: unknown) => Promise<{ auth?: { secret?: string; state: string }[] }>)("plugin.auth.list", { id: api.plugin.id }).then((r) => {
+      if (!live) return;
+      const feeds: Partial<Record<Feed, LiveLookup>> = {};
+      for (const a of r.auth ?? []) {
+        if (a.state !== "signed-in" || a.secret === undefined) continue;
+        const kind = liveKindOfSecret(a.secret);
+        if (kind === undefined) continue;
+        feeds[kind as Feed] = (subject, widgetProps) =>
+          api.host.call<Snapshot>("liveFeed", { kind, subject, props: widgetProps }, { timeoutMs: 30_000 });
+      }
+      setLiveFeeds(feeds);
+    }, () => undefined);
+    return () => { live = false; };
+  }, [api, core, archived]);
+
   return (
     <SpotHints.Provider value={hints}>
+     <ReplyLibrary.Provider value={shownKind === "coding" ? codeLibrary : library}>
+     <SettingsFeed.Provider value={liveFeeds}>
+     <TurnLiveContext.Provider value={turn?.running === true}>
+      <div style={{ display: "flex", flexDirection: "column", height: "100%", minHeight: 0 }}>
       <ConversationView
         bot={props.bot}
+        waitingStatus={props.waitingStatus === true}
         session={props.session}
+        navigateTurns={shownKind === "coding" || shownKind === "agent"}
+        {...(accent !== undefined ? { accent } : {})}
         items={items as ConversationItem[]}
         turn={turn}
         now={now}
@@ -273,11 +344,39 @@ export function ConversationEntry({ props }: { props: ConversationEntryProps }) 
         onAnswerQuestion={archived ? undefined : (callId: string, answer: QuestionAnswer) => api.conversation?.answer?.(props.session, callId, answer.answers)}
         onOpenAgent={props.onOpenAgent}
         onOpenFile={props.onOpenFile}
+        {...(props.onReplyFile !== undefined || archived || core === undefined
+          ? (props.onReplyFile !== undefined ? { onReplyFile: props.onReplyFile } : {})
+          : { onReplyFile: (seq: number, n: number, action: "open" | "reveal" | "stat") => core.call("session.replyFileOpen", { id: props.session, seq, n, action }) as Promise<{ exists?: boolean; size?: number }> })}
         onCopy={(text) => void navigator.clipboard?.writeText(text)}
         {...(messageActions.length > 0 && core !== undefined ? { messageActions, onMessageAction: runAction } : {})}
         // Try again on a failed turn: the app's own door checks the session's log and sends the user's own words again.
         onTryAgain={archived || !core ? undefined : () => core.call("session.resend", { session: props.session })}
+        {...(archived || send === undefined
+          ? {}
+          : {
+              // Returns whether the send went, so the block lets the person press again when it did not.
+              onVisualPress: (text: string) => {
+                setPressNotice(undefined);
+                return send({ session: props.session }, { text }).then(
+                  () => true,
+                  (err: unknown) => {
+                    setPressNotice(pressRefusal(err));
+                    return false;
+                  },
+                ) as unknown as void;
+              },
+            })}
       />
+      {pressNotice !== undefined && (
+        // In the reading column, in the words' colour the composer gives a refused send (styles.css `.cl-conv__notice`).
+        <div className="cl-conv__notice">
+          <p role="status">{pressNotice}</p>
+        </div>
+      )}
+      </div>
+     </TurnLiveContext.Provider>
+     </SettingsFeed.Provider>
+     </ReplyLibrary.Provider>
     </SpotHints.Provider>
   );
 }

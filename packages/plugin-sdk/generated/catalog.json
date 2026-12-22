@@ -35,13 +35,13 @@
     {
       "name": "computers.read",
       "lets": "Read the computer registry: each computer's folders, level and state",
-      "ok": "sees your computers, their folders and levels",
+      "ok": "sees your environments, their folders and levels",
       "warns": false
     },
     {
       "name": "computers.control",
       "lets": "Take and release holds and the user-working mark, learn where MOSS's windows are, and say when an action is running",
-      "ok": "controls the screen and input of your computers",
+      "ok": "controls the screen and input of your environments",
       "warns": true
     },
     {
@@ -93,15 +93,21 @@
       "warns": false
     },
     {
+      "name": "screen.remote",
+      "lets": "Read and write the streams of a screen session the person started on another of their computers (`streams.fromEngine`, `streams.intoEngine` on `screen.remote/<session>/<viewer>`, the viewer token its own window was given): the picture of that computer's display, and the clicks and keys sent to it",
+      "ok": "watches the screens of your other computers and clicks and types on them for you",
+      "warns": true
+    },
+    {
       "name": "files",
       "lets": "Read and write files through the folder tree, inside the fence",
-      "ok": "reads and writes files on your computers",
+      "ok": "reads and writes files on your environments",
       "warns": false
     },
     {
       "name": "project.write",
-      "lets": "Let its hooks and stdio MCP servers change files in the session's project folders (never `.git/hooks`, `.git/config` or a credential file); without it, those folders are read-only to them",
-      "ok": "changes files in your project folders",
+      "lets": "Let its hooks and stdio MCP servers change files in the session's working folders (never `.git/hooks`, `.git/config` or a credential file); without it, those folders are read-only to them",
+      "ok": "changes files in your working folders",
       "warns": true
     },
     {
@@ -113,7 +119,7 @@
     {
       "name": "terminal",
       "lets": "Open terminals on the user's computers from a component (never on one at read-only), and resize, read and close its own: what a terminal runs is only what the user types or pastes into it, which the app hands over itself; no call of the plugin's writes to one",
-      "ok": "opens terminals on your computers that run what you type in them, as you, outside MOSS's sandbox, and sees what they show",
+      "ok": "opens terminals on your environments that run what you type in them, as you, outside MOSS's sandbox, and sees what they show",
       "warns": true
     },
     {
@@ -268,8 +274,8 @@
     },
     {
       "name": "network:public",
-      "lets": "Reach any public host through the core's fetch, with its web floors: public addresses only (a private address is refused, with no card to allow it), the dangerous-domain list, size and time caps, no key, and the audit log; its components reach no host from it",
-      "ok": "connects to any public website, through MOSS's web safeguards, so what you or your bots give it can leave your computer",
+      "lets": "Reach any public host, from its code through the core's fetch and from its programs through its proxy, with the web floors: ports 443 and 80, public addresses only (a private address is refused, with no card to allow it), the dangerous-domain list, no key, and the audit log",
+      "ok": "connects to any public website, from its code and from the programs it runs, through MOSS's web safeguards, so what you or your bots give it can leave your computer",
       "warns": true
     },
     {
@@ -673,7 +679,7 @@
       "shape": "single",
       "declaredBy": "app",
       "botsOffer": false,
-      "doc": "The main window's root: the shell, which declares every other spot.",
+      "doc": "A window's root: the shell, which declares every other spot. `session`: set in a window given to one session (a session window).",
       "fields": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "type": "object",
@@ -682,7 +688,11 @@
       "props": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "type": "object",
-        "properties": {}
+        "properties": {
+          "session": {
+            "type": "string"
+          }
+        }
       }
     },
     {
@@ -1019,7 +1029,7 @@
       "context": [
         "session"
       ],
-      "doc": "The panel host, keyed by panel: each stock panel (session, terminal, diff, files, browser, agent) is a plugin of its own, and replaceable. An entry whose key is not a stock one ADDS a panel of the plugin's own, with a button of its own beside the stock ones: it needs a `title`, `icon` is optional, and `when.session` (`bot`, `agent`, `coding`) says which tabs show it (all when absent). Inside a bot's plugin it shows on that bot's tab only; beside the bot (`\"app\": true`) or in a plugin with no bot, on every tab of the kinds it names. A panel for some sessions only says so with `when.session` (the code-only panels: `\"coding\"`); a stock key no plugin fills shows the host's placeholder.",
+      "doc": "The panel host, keyed by panel: each stock panel (session, terminal, diff, files, browser, agent) is a plugin of its own, and replaceable. An entry whose key is not a stock one ADDS a panel of the plugin's own, with a button of its own beside the stock ones: it needs a `title`, `icon` is optional, and `when.session` (`bot`, `agent`, `coding`) says which tabs show it (all when absent). Inside a bot's plugin it shows on that bot's tab only; beside the bot (`\"app\": true`) or in a plugin with no bot, on every tab of the kinds it names. A panel for some sessions only says so with `when.session` (the code-only panels: `\"coding\"`); a stock key no plugin fills shows the host's placeholder. Each part is a tab in the panel's row, titled with its entry's `title` until the part says what it shows: `useTabTitle(\"Budget.xlsx\")` (or the `setTitle` callback in its props) sets that tab's title, as plain text; the icon stays the entry's.",
       "fields": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "type": "object",
@@ -1900,6 +1910,69 @@
       }
     },
     {
+      "name": "file.open",
+      "shape": "list",
+      "declaredBy": "file-view",
+      "botsOffer": false,
+      "doc": "A way to open a file in a plugin's own panel, for the file extensions it names (`extensions`: lower case, no dot, such as `ai` or `docx`). A list, not keyed: several plugins may open one extension and the Files panel offers each of them. `title` is the title of the plugin's own panel: the Files panel draws each matching entry's component with the file's `path` and `extension`, and the component draws \"Open in <title>\", opens the panel and hands it the file (as a `file.preview` component does). A file with no preview and a binary body shows its entries where the preview would be; a plugin whose own `file.preview` already draws for the file is not offered twice.",
+      "fields": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "title": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "en": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "en"
+                ],
+                "additionalProperties": {
+                  "type": "string"
+                }
+              }
+            ]
+          },
+          "extensions": {
+            "minItems": 1,
+            "maxItems": 64,
+            "type": "array",
+            "items": {
+              "type": "string",
+              "pattern": "^[a-z0-9][a-z0-9+_-]{0,15}$"
+            }
+          }
+        },
+        "required": [
+          "title",
+          "extensions"
+        ]
+      },
+      "props": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "path": {
+            "type": "string"
+          },
+          "extension": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "path",
+          "extension"
+        ]
+      }
+    },
+    {
       "name": "island.tab",
       "shape": "list",
       "declaredBy": "island",
@@ -2185,31 +2258,31 @@
     {
       "name": "color.accent",
       "type": "color",
-      "default": "#2F6FDF",
-      "dark": "#4180E3",
+      "default": "#0A0A0A",
+      "dark": "#F2F2F2",
       "follows": "system",
       "doc": "The accent as the OS gives it: focus, marks, a checkbox, small controls. Filled controls take `color.accent.fill`."
     },
     {
       "name": "color.accent.fill",
       "type": "color",
-      "default": "#2F6FDF",
-      "dark": "#3570D8",
+      "default": "#0A0A0A",
+      "dark": "#F2F2F2",
       "follows": "system",
       "doc": "Filled controls: primary actions, the send button, a toggle's on state. The accent darkened in its own hue until white text reads at 4.5:1."
     },
     {
       "name": "color.accent.text",
       "type": "color",
-      "default": "#1F5FCC",
-      "dark": "#A7C4E6",
+      "default": "#1F1F1F",
+      "dark": "#F2F2F2",
       "doc": "The accent carrying text, at 4.5:1 or more on the content plane."
     },
     {
       "name": "color.accent.soft",
       "type": "color",
-      "default": "#E8F0FC",
-      "dark": "#1F2633",
+      "default": "#00000012",
+      "dark": "#FFFFFF1F",
       "doc": "A wash of the accent: a chosen chip, a highlighted mention."
     },
     {
@@ -2319,10 +2392,10 @@
     {
       "name": "color.focus",
       "type": "color",
-      "default": "#2F6FDF",
-      "dark": "#4180E3",
+      "default": "#7A7A7A",
+      "dark": "#8C8C8C",
       "follows": "system",
-      "doc": "The keyboard focus ring."
+      "doc": "The keyboard focus ring: a soft neutral grey that keeps 3:1 on the surface, canvas and raised planes."
     },
     {
       "name": "bubble.user.background",
@@ -2454,8 +2527,8 @@
     {
       "name": "card.approve.background",
       "type": "color",
-      "default": "#2F6FDF",
-      "dark": "#3570D8",
+      "default": "#0A0A0A",
+      "dark": "#F2F2F2",
       "follows": "system",
       "doc": "The approve button."
     },
@@ -2711,6 +2784,182 @@
       "doc": "Something floating: a menu, a popover."
     },
     {
+      "name": "control.button.height",
+      "type": "dimension",
+      "default": "28px",
+      "doc": "A button's height (conversation `.cl-conv-ui__button` min-height; composer `.cl-composer__icon-button`)."
+    },
+    {
+      "name": "control.button.padding",
+      "type": "dimension",
+      "default": "12px",
+      "doc": "A button's horizontal padding (shell `.cl-new-session__button`: `space.m`)."
+    },
+    {
+      "name": "control.button.radius",
+      "type": "dimension",
+      "default": "8px",
+      "doc": "A button's corner (shell `.cl-new-session__button`: `radius.medium`)."
+    },
+    {
+      "name": "control.input.height",
+      "type": "dimension",
+      "default": "28px",
+      "doc": "A field's height (composer `.cl-composer__field` min-height; shell `.cl-new-session__select`)."
+    },
+    {
+      "name": "control.input.padding",
+      "type": "dimension",
+      "default": "8px",
+      "doc": "A field's horizontal padding (shell `.cl-new-session__select`: `space.s`)."
+    },
+    {
+      "name": "control.input.radius",
+      "type": "dimension",
+      "default": "8px",
+      "doc": "A field's corner (shell `.cl-new-session__select`: `radius.medium`)."
+    },
+    {
+      "name": "control.tab.height",
+      "type": "dimension",
+      "default": "31px",
+      "doc": "A tab's height: the bar's height less 14px (shell `.cl-tab`)."
+    },
+    {
+      "name": "control.tab.padding",
+      "type": "dimension",
+      "default": "10px",
+      "doc": "A tab's start padding (shell `.cl-tab__main`)."
+    },
+    {
+      "name": "control.tab.radius",
+      "type": "dimension",
+      "default": "12px",
+      "doc": "A tab's corner (shell `.cl-tab`: `radius.large`)."
+    },
+    {
+      "name": "control.toolbar.height",
+      "type": "dimension",
+      "default": "45px",
+      "doc": "A toolbar's height, its rule included: the bar and a panel's header (shell `.cl-window__bar`, `.cl-panel__head`)."
+    },
+    {
+      "name": "control.toolbar.padding",
+      "type": "dimension",
+      "default": "8px",
+      "doc": "A toolbar's end padding (shell `.cl-window__bar`: `space.s`)."
+    },
+    {
+      "name": "control.toolbar.radius",
+      "type": "dimension",
+      "default": "8px",
+      "doc": "The corner of a button on a toolbar (shell `.cl-panel-toggle`, `.cl-panel__icon-button`: `radius.medium`)."
+    },
+    {
+      "name": "state.hover.background",
+      "type": "color",
+      "default": "#EFEFEF",
+      "dark": "#2A2A2A",
+      "doc": "A control's fill under the pointer (shell `.cl-tab:hover`: `color.hover`)."
+    },
+    {
+      "name": "state.hover.text",
+      "type": "color",
+      "default": "#1F1F1F",
+      "dark": "#F2F2F2",
+      "doc": "A control's text under the pointer (shell `.cl-tab:hover`: `color.text`)."
+    },
+    {
+      "name": "state.pressed.background",
+      "type": "color",
+      "default": "#DFDFDF",
+      "dark": "#3D3D3D",
+      "doc": "A control's fill while pressed: the selected step."
+    },
+    {
+      "name": "state.pressed.text",
+      "type": "color",
+      "default": "#1F1F1F",
+      "dark": "#F2F2F2",
+      "doc": "A control's text while pressed."
+    },
+    {
+      "name": "state.selected.background",
+      "type": "color",
+      "default": "#DFDFDF",
+      "dark": "#3D3D3D",
+      "doc": "A chosen control's fill (shell `.cl-tab[data-selected]`: `color.selected`)."
+    },
+    {
+      "name": "state.selected.text",
+      "type": "color",
+      "default": "#1F1F1F",
+      "dark": "#F2F2F2",
+      "doc": "A chosen control's text (shell `.cl-tab[data-selected]`: `color.text`)."
+    },
+    {
+      "name": "focus.ring.color",
+      "type": "color",
+      "default": "#7A7A7A",
+      "dark": "#8C8C8C",
+      "doc": "The focus ring's colour: a soft neutral grey (`color.focus`'s value)."
+    },
+    {
+      "name": "focus.ring.width",
+      "type": "dimension",
+      "default": "1.5px",
+      "doc": "The focus ring's line."
+    },
+    {
+      "name": "focus.ring.offset",
+      "type": "dimension",
+      "default": "-2px",
+      "doc": "The gap between a control and its focus ring: negative, so the ring sits just inside the control's edge and follows its corner."
+    },
+    {
+      "name": "line.width",
+      "type": "dimension",
+      "default": "1px",
+      "doc": "A separator's width: between tabs, between the window's columns, the bar's bottom rule (shell `.cl-window__sidebar`, `.cl-window__panel`, `.cl-window__bar`)."
+    },
+    {
+      "name": "icon.size",
+      "type": "dimension",
+      "default": "24px",
+      "doc": "The icon grid a panel icon is drawn on."
+    },
+    {
+      "name": "icon.stroke",
+      "type": "number",
+      "default": 1.5,
+      "doc": "An icon's stroke on that grid, in the grid's units."
+    },
+    {
+      "name": "icon.size.bar",
+      "type": "dimension",
+      "default": "18px",
+      "doc": "An icon in the bar and a panel's header (shell `icons.tsx`)."
+    },
+    {
+      "name": "icon.stroke.bar",
+      "type": "number",
+      "default": 1.5,
+      "doc": "The same stroke on the bar's icon grid."
+    },
+    {
+      "name": "icon.size.small",
+      "type": "dimension",
+      "default": "16px",
+      "doc": "A small icon in a row or a tab (shell `icons.tsx`)."
+    },
+    {
+      "name": "appearance",
+      "type": "keyword",
+      "default": "light",
+      "dark": "dark",
+      "doc": "The appearance in effect in this part: `light` or `dark`, never `system`. Set by the app, not by a theme."
+    },
+    {
       "name": "motion.fast",
       "type": "duration",
       "default": "150ms",
@@ -2785,7 +3034,7 @@
     {
       "name": "island.accept",
       "type": "color",
-      "default": "#4180E3",
+      "default": "#F2F2F2",
       "follows": "system",
       "doc": "The ✓ circle."
     },
@@ -2811,7 +3060,7 @@
     {
       "name": "island.working",
       "type": "color",
-      "default": "#4180E3",
+      "default": "#F2F2F2",
       "doc": "The working bolt."
     },
     {
@@ -2919,7 +3168,7 @@
     {
       "name": "pill.accept",
       "type": "color",
-      "default": "#4180E3",
+      "default": "#F2F2F2",
       "follows": "system",
       "doc": "The ✓ circle on a pill card."
     },
@@ -2963,19 +3212,19 @@
     {
       "name": "pill.plume.tail",
       "type": "color",
-      "default": "#0D54FF",
+      "default": "#4A4A4A",
       "doc": "The working plume where it cools."
     },
     {
       "name": "pill.plume.body",
       "type": "color",
-      "default": "#298CFF",
+      "default": "#B5B5B5",
       "doc": "The working plume's body."
     },
     {
       "name": "pill.plume.hot",
       "type": "color",
-      "default": "#CCEDFF",
+      "default": "#FFFFFF",
       "doc": "The working plume at the nozzle."
     }
   ],
@@ -3025,6 +3274,15 @@
     },
     "outside.run": {
       "where": "host"
+    },
+    "outside.serve": {
+      "where": "own"
+    },
+    "outside.stop": {
+      "where": "own"
+    },
+    "outside.spawn": {
+      "where": "own"
     },
     "ui.send": {
       "where": "host"
@@ -3200,6 +3458,18 @@
       "capability": "files",
       "where": "both"
     },
+    "files.writeBegin": {
+      "capability": "files",
+      "where": "both"
+    },
+    "files.writePiece": {
+      "capability": "files",
+      "where": "both"
+    },
+    "files.writeEnd": {
+      "capability": "files",
+      "where": "both"
+    },
     "files.list": {
       "capability": "files",
       "where": "both"
@@ -3289,6 +3559,10 @@
       "where": "ui"
     },
     "browser.onCdpEvent": {
+      "capability": "browser",
+      "where": "ui"
+    },
+    "browser.giveBack": {
       "capability": "browser",
       "where": "ui"
     },
@@ -3428,6 +3702,12 @@
     "streams.accept": {
       "where": "both"
     },
+    "streams.fromEngine": {
+      "where": "both"
+    },
+    "streams.intoEngine": {
+      "where": "both"
+    },
     "streams.write": {
       "where": "both"
     },
@@ -3481,6 +3761,33 @@
       "where": "both"
     },
     "pictures.publish": {
+      "where": "host"
+    },
+    "downloads.status": {
+      "where": "both"
+    },
+    "downloads.fetch": {
+      "where": "both"
+    },
+    "downloads.list": {
+      "where": "both"
+    },
+    "downloads.read": {
+      "where": "host"
+    },
+    "downloads.program": {
+      "where": "own"
+    },
+    "downloads.import": {
+      "where": "ui"
+    },
+    "tools.currentCaller": {
+      "where": "host"
+    },
+    "model.complete": {
+      "where": "host"
+    },
+    "model.background": {
       "where": "host"
     }
   },

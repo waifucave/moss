@@ -6,6 +6,7 @@ import { join } from "node:path";
 import type { Caller } from "@waifucave/moss-protocol";
 import { DEFAULT_BOT_FACE, DEFAULT_BOT_GREETING, DEFAULT_BOT_INSTRUCTIONS } from "../default-bot";
 import { DEFAULT_BOT_REFRESH_FILE, defaultBotRefreshed } from "../default-bot-refresh";
+import { completeFace } from "../face";
 import { instructionsFile, recordFile } from "../records";
 import { userLayerFile } from "../paths";
 import { boot, removeTemps, tempDir } from "./fixtures";
@@ -44,7 +45,8 @@ describe("MOSS, the default bot", () => {
     const b = await start(home);
     const bot = b.bots.records!.get("alpha")!;
     expect(bot).toMatchObject({ id: "alpha", name: "MOSS", face: { shape: "tile", color: "coral", eyes: "round" }, greeting: DEFAULT_BOT_GREETING, madeBy: { kind: "default" }, mainSession: "b_alpha" });
-    expect(bot.face).toEqual(DEFAULT_BOT_FACE);
+    // The default's three pins, and the temper her name gives, stored as her own.
+    expect(bot.face).toEqual(completeFace("MOSS", DEFAULT_BOT_FACE));
     expect(b.bots.records!.instructions("alpha")).toBe(DEFAULT_BOT_INSTRUCTIONS);
     expect(DEFAULT_BOT_INSTRUCTIONS).toStartWith("You are MOSS, the first bot people meet in the MOSS app.");
     expect(DEFAULT_BOT_INSTRUCTIONS).not.toContain("Alpha");
@@ -89,10 +91,12 @@ describe("MOSS, the default bot", () => {
     b = await start(home);
     expect(b.bots.records!.get("alpha")!.greeting).toBe("Hello there.");
     await b.shutdown();
-    // A colour they pinned stays; a pin they never made is filled.
+    // A colour they pinned stays; the rest of her look is the one she had (her earlier name's), kept through the rename
+    // and stored along with it.
     home = await olderHome((r) => { r.face = { color: "mint" }; });
     b = await start(home);
-    expect(b.bots.records!.get("alpha")!.face).toEqual({ color: "mint" });
+    expect(b.bots.records!.get("alpha")!.face).toEqual(completeFace("Alpha", { color: "mint" }));
+    expect(b.bots.records!.record("alpha")!.face).toEqual(completeFace("Alpha", { color: "mint" }));
     expect(b.bots.records!.get("alpha")!.name).toBe("MOSS");
     await b.shutdown();
     // Their model.
@@ -122,7 +126,9 @@ describe("MOSS, the default bot", () => {
     const home = await olderHome((r) => { r.madeBy = { kind: "user" }; });
     const b = await start(home);
     expect(b.bots.records!.get("alpha")).toMatchObject({ name: "Alpha", madeBy: { kind: "user" } });
-    expect(b.bots.records!.get("alpha")!.face).toBeUndefined();
+    // Its look is the one its name gives, shown and not written (nothing about it changed).
+    expect(b.bots.records!.get("alpha")!.face).toEqual(completeFace("Alpha"));
+    expect(b.bots.records!.record("alpha")!.face).toBeUndefined();
     expect(b.bots.records!.instructions("alpha")).toBe(OLD_INSTRUCTIONS);
     expect(existsSync(marker(home))).toBe(false);
     await b.shutdown();
@@ -162,7 +168,8 @@ describe("MOSS, the default bot", () => {
     await b.shutdown();
     b = await start(home);
     expect(b.bots.records!.get("alpha")).toMatchObject({ name: "Alpha", greeting: OLD_GREETING });
-    expect(b.bots.records!.get("alpha")!.face).toBeUndefined();
+    // Un-pinned, her look is the one her name gives now, stored again; the refresh doesn't put the default's back.
+    expect(b.bots.records!.get("alpha")!.face).toEqual(completeFace("Alpha"));
     await b.shutdown();
     void USER;
   });

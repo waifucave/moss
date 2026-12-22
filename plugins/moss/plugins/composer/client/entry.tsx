@@ -7,7 +7,14 @@
 // Each button draws through `composer.action`, keyed by action id, falling back to its own.
 //
 // A plugin's own button (a `composer.action` entry under a key that isn't one of the composer's, hold-to-talk among them) is
-// drawn among the buttons plugins add, before stop and send, in the spot's order: the composer looks for no key of theirs.
+// drawn among the buttons plugins add, before stop and send, in the spot's order: the composer looks for no key of theirs. A
+// voice plugin's button is the exception: it is handed to the composer as its microphone, standing in Send's place while
+// there is nothing to send.
+//
+// Attachments: the + button picks through the page's `files` door, and pictures dropped or pasted into the box are taken
+// the same way (a drop also arrives as grants, beside the composer's own files — one picture, once). Only PNG, JPEG and
+// WebP pictures ride a message to a session (`user.send`'s images), at most four; their bytes are read when attached, the
+// chips clear only when the send lands, and anything else is refused in a line by the box.
 //
 // The model list comes from the core's `models.list` (the models a session can switch to).
 //
@@ -16,8 +23,9 @@
 // goes to that plugin alone, as the command's args (`argsFor`); the line never goes to the bot. The result, or why it
 // didn't run, shows as a row above the box, here only: it isn't added to the conversation, so neither the bot nor any
 // other plugin reads it.
+import type { SessionView } from "@waifucave/moss-plugin-sdk";
 import { Spot, useApprovals, useComposerHost, useKept, usePluginApi, useSpotEntries, useTokens, useUserSend } from "@waifucave/moss-plugin-sdk/ui";
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { Composer } from "./Composer";
 import { argsFor, inScope, refusalText, resultText, type SlashCommand } from "./slash";
 import { MOSS_LEVELS } from "./levels";
@@ -71,12 +79,18 @@ function useLoad<T>(load: () => Promise<T> | undefined, deps: readonly unknown[]
   return value;
 }
 
+/** A faster mode's base model and the provider's word for it (`models.list`'s `variantOf`), read defensively. */
+function variantOfListing(v: unknown): { variantOf?: { model: string; label: string } } {
+  const o = v as { model?: unknown; label?: unknown } | undefined;
+  return typeof o?.model === "string" && o.model.length > 0 && typeof o.label === "string" && o.label.length > 0 ? { variantOf: { model: o.model, label: o.label } } : {};
+}
+
 /** The catalog's models, read defensively: a qualified id, a label, the provider, the efforts. */
 function modelsOf(catalog: unknown): ComposerModel[] {
   const list = (catalog as { models?: unknown[] } | undefined)?.models;
   if (!Array.isArray(list)) return [];
   return list.flatMap((m) => {
-    const o = m as { id?: unknown; label?: unknown; name?: unknown; provider?: unknown; providerName?: unknown; plugin?: unknown; signedIn?: unknown; efforts?: unknown; defaultEffort?: unknown };
+    const o = m as { id?: unknown; label?: unknown; name?: unknown; provider?: unknown; providerName?: unknown; plugin?: unknown; signedIn?: unknown; efforts?: unknown; defaultEffort?: unknown; variantOf?: unknown };
     if (typeof o.id !== "string") return [];
     const label = typeof o.label === "string" ? o.label : typeof o.name === "string" ? o.name : o.id;
     const provider = typeof o.providerName === "string" ? o.providerName : typeof o.provider === "string" ? o.provider : undefined;
@@ -88,6 +102,7 @@ function modelsOf(catalog: unknown): ComposerModel[] {
       id: o.id, label, ...(detail !== undefined ? { detail } : {}), ...(typeof o.signedIn === "boolean" ? { signedIn: o.signedIn } : {}),
       ...(efforts.length > 0 ? { efforts } : {}),
       ...(typeof o.defaultEffort === "string" && efforts.includes(o.defaultEffort) ? { defaultEffort: o.defaultEffort } : {}),
+      ...variantOfListing(o.variantOf),
     }];
   });
 }
@@ -107,16 +122,52 @@ function optionsOf(catalog: unknown): { id: string; name: string; current?: stri
   });
 }
 
+/** A message carries at most this many pictures (`user.send`'s own bound, the desktop app's check). */
+export const MAX_PICTURES = 4;
+/** One picture is at most this many bytes (the desktop app's `sendImages` bound). */
+export const MAX_PICTURE_BYTES = 7_500_000;
+
+export type PictureMediaType = "image/png" | "image/jpeg" | "image/webp";
+
+/** The picture type a name (and, when the picker or clipboard gives one, a MIME type) is, or undefined when it is not a
+ *  PNG, JPEG or WebP picture — the only kinds a message to a session can carry. */
+export function pictureMediaType(name: string, type?: string): PictureMediaType | undefined {
+  if (type === "image/png" || type === "image/jpeg" || type === "image/webp") return type;
+  const ext = /\.([A-Za-z0-9]+)$/.exec(name)?.[1]?.toLowerCase();
+  return ext === "png" ? "image/png" : ext === "jpg" || ext === "jpeg" ? "image/jpeg" : ext === "webp" ? "image/webp" : undefined;
+}
+
+interface HeldPicture {
+  id: string;
+  name: string;
+  mediaType: PictureMediaType;
+  previewUrl?: string;
+  /** The picture's bytes, read when it was attached (the send itself stays inside its key press or click). */
+  bytes: Promise<Uint8Array>;
+}
+
 export function ComposerEntry({ props }: { props: ComposerEntryProps }) {
   const api = usePluginApi();
   const host = useComposerHost();
   const send = useUserSend();
   const { cards } = useApprovals();
-  // The buttons plugins add under keys of their own (the spot's `*`), in its order.
+  // The buttons plugins add under keys of their own (the spot's `*`), in its order. A voice plugin's own button
+  // (its `voice` key, or a key naming talk) is the microphone: it stands in Send's place while there is nothing to
+  // send, as MOSS's built-in microphone does; every other added button keeps its place beside Send.
   const added = useSpotEntries("composer.action", "*", { bot: props.bot }).entries.filter((e) => e.key !== undefined);
+  const isMicKey = (key: string): boolean => key === "voice" || key.includes("talk");
+  const micEntries = added.filter((e) => e.key !== undefined && isMicKey(e.key));
+  const addedEntries = added.filter((e) => e.key === undefined || !isMicKey(e.key));
   // A pick changes the session's own model: the session is read again after it, so the label says what the next turn runs on.
   const [rev, setRev] = useState(0);
-  const session = useLoad(() => api.sessions?.get?.(props.session), [api, props.session, rev]);
+  const loadedSession = useLoad(() => api.sessions?.get?.(props.session), [api, props.session, rev]);
+  // The session's own changes arrive live (`sessions.watch`): an attach mid-conversation moves the pill at once.
+  const [liveSession, setLiveSession] = useState<SessionView | undefined>(undefined);
+  useEffect(() => {
+    setLiveSession(undefined);
+    return api.sessions?.watch?.((v: SessionView) => { if (v.id === props.session) setLiveSession(v); });
+  }, [api, props.session]);
+  const session = liveSession ?? loadedSession;
   const kind = session?.kind ?? props.sessionKind;
   const computers = useLoad(() => api.computers?.list?.(), [api]);
   // Read again after a pick and when the session's state changes: its agent reports its options once it has started.
@@ -125,8 +176,97 @@ export function ComposerEntry({ props }: { props: ComposerEntryProps }) {
   // its own layer loads it again), per conversation.
   const [draft, setDraft] = useKept<string>(`composer.draft:${props.session}`, "");
   const [notice, setNotice] = useState<string | undefined>(undefined);
+  // Pictures attached with +, dropped or pasted: held here (bytes read at attach time, so the send stays inside its
+  // own press), shown as chips by the composer, and sent with the words. Anything that is not a PNG, JPEG or WebP
+  // picture is refused with a line, as a picture over the size or count bounds is.
+  const [pictures, setPictures] = useState<HeldPicture[]>([]);
+  const heldPictures = useRef<HeldPicture[]>([]);
+  const pictureSeq = useRef(0);
+  // A real drop reaches this page twice: once as `File`s (the composer's own drop) and once as grants (the preload
+  // reads the dropped files' paths in main and tells the page). The same picture arriving by both doors within a
+  // moment is one picture.
+  const handedOver = useRef(new Map<string, number>());
+  const takePictures = useCallback((items: { name: string; mediaType?: string; size?: number; previewUrl?: string; bytes: Promise<Uint8Array> }[]): void => {
+    const said: string[] = [];
+    const say = (line: string): void => { if (!said.includes(line)) said.push(line); };
+    let room = MAX_PICTURES - heldPictures.current.length;
+    const keep: HeldPicture[] = [];
+    for (const item of items) {
+      const mediaType = pictureMediaType(item.name, item.mediaType);
+      if (mediaType === undefined) { say(S.attachPicturesOnly); continue; }
+      if (item.size !== undefined && item.size > MAX_PICTURE_BYTES) { say(S.attachPictureTooBig); continue; }
+      if (room <= 0) { say(S.attachTooManyPictures); continue; }
+      room--;
+      keep.push({ id: `picture-${++pictureSeq.current}`, name: item.name, mediaType, ...(item.previewUrl !== undefined ? { previewUrl: item.previewUrl } : {}), bytes: item.bytes });
+    }
+    if (keep.length > 0) {
+      heldPictures.current = [...heldPictures.current, ...keep];
+      setPictures(heldPictures.current);
+    }
+    if (said.length > 0) setNotice(said.join(" "));
+  }, []);
+  const addFiles = useCallback((files: File[]): void => {
+    const now = Date.now();
+    for (const f of files) handedOver.current.set(`${f.name}:${f.size}`, now + 2_000);
+    takePictures(files.map((f) => {
+      let previewUrl: string | undefined;
+      try { previewUrl = URL.createObjectURL(f); } catch { previewUrl = undefined; }
+      return { name: f.name, mediaType: f.type, size: f.size, ...(previewUrl !== undefined ? { previewUrl } : {}), bytes: f.arrayBuffer().then((b) => new Uint8Array(b)) };
+    }));
+  }, [takePictures]);
+  const addGrants = useCallback((grants: readonly unknown[]): void => {
+    const now = Date.now();
+    const items: { name: string; size?: number; previewUrl?: string; bytes: Promise<Uint8Array> }[] = [];
+    for (const g of grants) {
+      const grant = g as { token?: unknown; name?: unknown; kind?: unknown; size?: unknown };
+      if (typeof grant.token !== "string" || typeof grant.name !== "string" || grant.kind !== "file") continue;
+      const size = typeof grant.size === "number" ? grant.size : undefined;
+      const key = `${grant.name}:${size ?? ""}`;
+      const until = handedOver.current.get(key);
+      if (until !== undefined && until > now) { handedOver.current.delete(key); continue; }
+      handedOver.current.set(key, now + 2_000);
+      let url: string | undefined;
+      try { url = api.files?.url?.(grant.token); } catch { url = undefined; }
+      if (url === undefined) continue;
+      items.push({ name: grant.name, ...(size !== undefined ? { size } : {}), previewUrl: url, bytes: fetch(url).then((r) => { if (!r.ok) throw new Error("the picture couldn't be read"); return r.arrayBuffer(); }).then((b) => new Uint8Array(b)) });
+    }
+    if (items.length > 0) takePictures(items);
+  }, [api, takePictures]);
+  // Files dropped on the page arrive as grants too (above): take those the composer's own drop didn't already bring.
+  useEffect(() => api.files?.onDrop?.((grants) => addGrants(grants)), [api, addGrants]);
+  const attach = useCallback((): void => {
+    void Promise.resolve(api.files?.pickOpen?.({ multiple: true })).then(
+      (r) => { if (r !== undefined && "grants" in r) addGrants(r.grants as unknown[]); },
+      () => setNotice(S.attachPicturesOnly),
+    );
+  }, [api, addGrants]);
+  const removePicture = useCallback((id: string): void => {
+    heldPictures.current = heldPictures.current.filter((p) => p.id !== id);
+    setPictures(heldPictures.current);
+  }, []);
   const where = session?.computer;
   const computer = computers?.find((c) => c.name === where);
+  // Resolve the session's attachment by device, including a local attachment when there is a choice.
+  const attachedComputer = session?.shellMode === "attached" && (kind === "coding" || kind === "agent")
+    ? session.attachedComputer === undefined ? computer : computers?.find((c) => c.device === session.attachedComputer)
+    : undefined;
+  const attached = attachedComputer !== undefined && (computers?.length ?? 0) > 1
+    ? {
+        name: attachedComputer.name,
+        kind: attachedComputer.kind,
+        os: attachedComputer.os,
+        hasDisplay: attachedComputer.hasDisplay,
+        computers: (computers ?? []).map((c) => ({
+          name: c.name,
+          kind: c.kind,
+          os: c.os,
+          hasDisplay: c.hasDisplay,
+          state: c.state,
+          ...(c.device === attachedComputer.device ? { attached: true as const } : {}),
+          ...(c.link === "self" || c.name === where ? { here: true as const } : {}),
+        })),
+      }
+    : undefined;
   const running = session?.status === "prompting" || session?.status === "starting" || session?.status === "cancelling";
   const cardPending = cards.some((c) => c.session === props.session);
   const current = session?.model;
@@ -213,10 +353,24 @@ export function ComposerEntry({ props }: { props: ComposerEntryProps }) {
         // The user's own words, from inside this key press or click: the app's one door for them (`pill.send`).
         if (!send) return;
         setNotice(undefined);
-        void send({ session: props.session }, { text: message.text }).then(() => setDraft(""), (err: unknown) => {
+        // The pictures' bytes were read when they were attached: this await is already settled by send time, so the
+        // send still rides this press. A refused send keeps the words and the pictures here.
+        const withPictures = (async (): Promise<{ mediaType: PictureMediaType; data: Uint8Array }[]> => {
+          const images: { mediaType: PictureMediaType; data: Uint8Array }[] = [];
+          for (const a of message.attachments) {
+            const held = heldPictures.current.find((p) => p.id === a.id);
+            if (held !== undefined) images.push({ mediaType: held.mediaType, data: await held.bytes });
+          }
+          return images;
+        })();
+        void withPictures.then((images) => send({ session: props.session }, { text: message.text, ...(images.length > 0 ? { images } : {}) })).then(() => { setDraft(""); heldPictures.current = []; setPictures([]); }, (err: unknown) => {
           // The send was refused: the draft stays, and the person is told why in a few words (the reason is in the app's log).
           const text = err instanceof Error ? err.message : "";
-          setNotice(/isn't running/.test(text) ? S.sendRefusedStopped : /key press or click/.test(text) ? S.sendRefusedGesture : S.sendRefused);
+          // The engine's own sentence, when the app marked one (a computer that is off, an older MOSS…): shown as it is. Anything else is
+          // the app's own wording, which keeps its lines below (the stopped one, the gesture one) or the general one.
+          const at = text.indexOf(S.engineSaid);
+          const said = at < 0 ? "" : text.slice(at + S.engineSaid.length).trim();
+          setNotice(said !== "" ? S.sendRefusedBecause(said) : /isn't running/.test(text) ? S.sendRefusedStopped : /key press or click/.test(text) ? S.sendRefusedGesture : S.sendRefused);
         });
       }}
       notice={notice}
@@ -248,10 +402,23 @@ export function ComposerEntry({ props }: { props: ComposerEntryProps }) {
             },
           }
         : {})}
+      {...(attached ? { attached } : {})}
       renderAction={(id: ComposerActionId, standard: ReactNode) => (
         <Spot name="composer.action" spotKey={id} props={{ bot: props.bot, session: props.session }} fallback={standard} />
       )}
-      added={added.map((e) => (
+      attachments={pictures.map((p) => ({ id: p.id, kind: "image" as const, name: p.name, ...(p.previewUrl !== undefined ? { previewUrl: p.previewUrl } : {}) }))}
+      maxAttachments={MAX_PICTURES}
+      onAttach={attach}
+      onAddFiles={addFiles}
+      onRemoveAttachment={removePicture}
+      {...(micEntries.length > 0
+        ? {
+            mic: micEntries.map((e) => (
+              <Spot key={`${e.pluginId}#${e.id}`} name="composer.action" spotKey={e.key} entry={`${e.pluginId}#${e.id}`} props={{ bot: props.bot, session: props.session }} />
+            )),
+          }
+        : {})}
+      added={addedEntries.map((e) => (
         <Spot key={`${e.pluginId}#${e.id}`} name="composer.action" spotKey={e.key} entry={`${e.pluginId}#${e.id}`} props={{ bot: props.bot, session: props.session }} />
       ))}
     />

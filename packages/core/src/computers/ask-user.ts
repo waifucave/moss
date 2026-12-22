@@ -23,8 +23,11 @@ import { callCardTitle } from "./call-cards";
 /** The holder's card as a refusal carries it: a card's content, its binding sealed. */
 const HolderCard = Card.pick({ kind: true, fields: true, options: true, change: true, children: true }).extend({ binds: CallBinding });
 
-/** What each call a card may bind does, for the request's effect (the card is always shown: rule 9). */
-export function effectOfCall(method: string): ActionEffect {
+/** What each call a card may bind does, for the request's effect (the card is always shown: rule 9). `fields`: the
+ *  holder's card, for `tree.grant`: a command's grant shows its command (`command`, or `detail` when too long to show),
+ *  a file's write grant (tree 1.4) shows none and is a write of that file. */
+export function effectOfCall(method: string, fields?: Readonly<Record<string, unknown>>): ActionEffect {
+  if (method === "tree.grant" && fields !== undefined && fields.command === undefined && fields.detail === undefined) return "edit";
   switch (method) {
     case "tree.remove": return "delete";
     case "tree.move": case "tree.transfer": return "move";
@@ -39,7 +42,7 @@ export function effectOfCall(method: string): ActionEffect {
 
 /** No device of the person's here can sign an answer (lane XC): the card would wait for nothing. */
 export function noSignerWords(computer: string): string {
-  return `${computer} needs your yes from a device that signs its answers (MOSS on a computer, or your phone); none is set up here`;
+  return `${computer} needs your yes from a device that signs its answers (MOSS on an environment, or your phone); none is set up here`;
 }
 
 /** A yes that came back unsigned (an app without an answer key): the holder can't check it. */
@@ -62,7 +65,7 @@ export function brokerAsker(o: {
   return async (need, ctx) => {
     const parsed = HolderCard.safeParse(need.card);
     if (!parsed.success) {
-      log(`askUser: ${need.computer}'s refusal of ${need.method} carried no card this computer can show`);
+      log(`askUser: ${need.computer}'s refusal of ${need.method} carried no card this environment can show`);
       return null;
     }
     const card = parsed.data;
@@ -92,7 +95,7 @@ export function brokerAsker(o: {
       d = await o.broker.request({
         kind: card.kind, ...(card.change === undefined ? {} : { change: card.change }),
         origin: askOrigin(ctx), computers: [b.computer, ...(b.source === undefined ? [] : [b.source])],
-        effect: effectOfCall(need.method), fields: card.fields, boundCard: card,
+        effect: effectOfCall(need.method, card.fields), fields: card.fields, boundCard: card,
         ...(session === undefined ? {} : { session }), ...(bot === undefined ? {} : { bot }),
       }, ctx.signal ? { signal: ctx.signal } : {});
     } catch (e) {

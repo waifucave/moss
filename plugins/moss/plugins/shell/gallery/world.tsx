@@ -6,7 +6,7 @@
 // The world counts the calls still in flight, so the gallery says it is ready only once every screen has drawn its
 // data (`whenIdle`).
 import { type TestEntry as UiEntry, type TestRuntime as UiRuntime, card, catalogSpot, computerView, deviceView, fakeApi, pluginDetail, pluginSummary, runtimeWith } from "@waifucave/moss-plugin-sdk/ui/testing";
-import type { BotView, CardMeta, ComputerView, DeviceView, PluginApi, PluginSummary, PointEntry, SessionView } from "@waifucave/moss-plugin-sdk";
+import type { ActivityView, BotView, CardMeta, ComputerView, DeviceView, PluginApi, PluginSummary, PointEntry, SessionView } from "@waifucave/moss-plugin-sdk";
 import type { CoreClient } from "@waifucave/moss-plugin-sdk/ui";
 import type { EntryComponent } from "../client/local";
 
@@ -33,6 +33,8 @@ import { FILES } from "../../panel-diff/gallery/fixtures";
 import panelFilesManifest from "../../panel-files/moss.json";
 import * as panelFilesClient from "../../panel-files/client/index";
 import { LISTING, OPEN_FILE, ROOT } from "../../panel-files/gallery/fixtures";
+import { fakeBrowser } from "../../browser-view/gallery/fake-api";
+import { tabView } from "../../browser-view/gallery/fixtures";
 import panelTerminalManifest from "../../panel-terminal/moss.json";
 import * as panelTerminalClient from "../../panel-terminal/client/index";
 import { FEED } from "../../panel-terminal/gallery/fixtures";
@@ -114,10 +116,27 @@ export const BUNDLED: { pluginId: string; capabilities: string[]; entries: UiEnt
 const IDLE_GRACE_MS = 300;
 let pending = 0;
 const idleWaiters = new Set<() => void>();
+/** The calls in flight, by method, for a gallery that never goes quiet to name them (shoot.mjs prints them). */
+const inFlight = new Map<string, number>();
+const started = new Map<string, number>();
+(globalThis as { __galleryInFlight?: () => string[] }).__galleryInFlight = () => [
+  ...[...inFlight].map(([m, n]) => `${m} ×${n} in flight`),
+  ...[...started].sort((a, b) => b[1] - a[1]).slice(0, 5).map(([m, n]) => `${m} ×${n} so far`),
+];
 
-function track<T>(p: Promise<T>): Promise<T> {
+/** How many calls of one method the world has begun (its rows read it). */
+export function callsBegun(method: string): number {
+  return started.get(method) ?? 0;
+}
+
+function track<T>(p: Promise<T>, method = "(a world timer)"): Promise<T> {
   pending++;
+  inFlight.set(method, (inFlight.get(method) ?? 0) + 1);
+  started.set(method, (started.get(method) ?? 0) + 1);
   const done = () => {
+    const left = (inFlight.get(method) ?? 1) - 1;
+    if (left > 0) inFlight.set(method, left);
+    else inFlight.delete(method);
     pending--;
     if (pending === 0) setTimeout(() => pending === 0 && idleWaiters.forEach((w) => w()), IDLE_GRACE_MS);
   };
@@ -138,8 +157,8 @@ export function whenIdle(): Promise<void> {
   });
 }
 
-const later = <T,>(value: T): Promise<T> => track(new Promise((r) => setTimeout(() => r(value), 0)));
-const fail = (message: string): Promise<never> => track(new Promise((_r, reject) => setTimeout(() => reject(new Error(message)), 0)));
+const later = <T,>(value: T, method?: string): Promise<T> => track(new Promise((r) => setTimeout(() => r(value), 0)), method);
+const fail = (message: string, method?: string): Promise<never> => track(new Promise((_r, reject) => setTimeout(() => reject(new Error(message)), 0)), method);
 
 // -------------------------------------------------------------------------------------------------
 // The data
@@ -164,20 +183,20 @@ export const SESSIONS: SessionView[] = [
   session("s_luna", { kind: "bot", bot: "luna", needsYou: { cards: 1, questions: 1 } }),
   session("s_juniper", { kind: "bot", bot: "juniper" }),
   session("s_mira", { kind: "bot", bot: "mira" }),
-  session("agent-export", { parent: "s_alpha", bot: "alpha", backend: "Codex", title: "Fix the CSV export's dates", status: "prompting", model: "openai/gpt-6", effort: "medium", root: "home/Studio/projects/garden-planner" }),
-  session("task-digest", { kind: "side-thread", parent: "s_alpha", bot: "alpha", title: "Weekly notes digest" }),
-  session("agent-lint", { parent: "s_alpha", bot: "alpha", backend: "OpenCode", computer: "Laptop", title: "Fix the lint warnings", status: "prompting", needsYou: { cards: 1, questions: 0 } }),
-  session("session-panels", { kind: "coding", backend: "Codex", title: "The panels as plugins", root: ROOT, status: "idle", model: "openai/gpt-6", effort: "high" }),
-  session("session-hub", { kind: "coding", backend: "Codex", title: "Hub migrations on staging", root: ROOT, needsYou: { cards: 1, questions: 0 } }),
-  session("session-docs", { kind: "coding", backend: "Claude Code", title: "README for the plugin index", root: ROOT }),
-  session("session-spread", { kind: "coding", backend: "Codex", computer: "Laptop", title: "Three-card spread layout", root: "home/Laptop/code/tarot-panel" }),
-  session("session-icons", { kind: "coding", backend: "Codex", computer: "Laptop", title: "Card icons at every size", root: "home/Laptop/code/tarot-panel", status: "failed" }),
+  session("agent-export", { parent: "s_alpha", bot: "alpha", backend: "Codex", title: "CSV export dates", status: "prompting", model: "openai/gpt-6", effort: "medium", root: "home/Studio/projects/garden-planner" }),
+  session("task-digest", { kind: "side-thread", parent: "s_alpha", bot: "alpha", title: "Weekly digest" }),
+  session("agent-lint", { parent: "s_alpha", bot: "alpha", backend: "OpenCode", computer: "Laptop", title: "Lint warnings", status: "prompting", needsYou: { cards: 1, questions: 0 } }),
+  session("session-panels", { kind: "coding", backend: "Codex", title: "Panel host split", root: ROOT, status: "idle", model: "openai/gpt-6", effort: "high" }),
+  session("session-hub", { kind: "coding", backend: "Codex", title: "Hub migrations", root: ROOT, needsYou: { cards: 1, questions: 0 }, model: "openai/gpt-6", effort: "high" }),
+  session("session-docs", { kind: "coding", backend: "Claude Code", title: "Plugin index README", root: ROOT, model: "openai/gpt-6", effort: "high" }),
+  session("session-spread", { kind: "coding", backend: "Codex", computer: "Laptop", title: "Three-card spread", root: "home/Laptop/code/tarot-panel", model: "openai/gpt-6", effort: "high" }),
+  session("session-icons", { kind: "coding", backend: "Codex", computer: "Laptop", title: "Card icon sizes", root: "home/Laptop/code/tarot-panel", status: "failed", model: "openai/gpt-6", effort: "high" }),
 ];
 
 const COMPUTERS: ComputerView[] = [
   computerView("Studio", { device: "dev_studio", level: "ask-risky", link: "self", isMain: true, agents: ["codex"] }),
   computerView("Laptop", { device: "dev_laptop", level: "ask", link: "lan", agents: ["opencode"] }),
-  computerView("Cloud computer", { device: "dev_cloud", os: "linux", hasDisplay: false, level: "automatic", link: "relay" }),
+  computerView("Cloud environment", { device: "dev_cloud", os: "linux", hasDisplay: false, level: "automatic", link: "relay" }),
 ];
 
 /** The devices, by the ids the conversation's fixtures use. */
@@ -270,6 +289,21 @@ export interface WorldOptions {
   transcripts?: Record<string, { items: readonly ConversationItem[]; running?: boolean }>;
   /** Cards waiting now. */
   cards?: CardMeta[];
+  /** Sessions this world lists beyond the usual ones (a screen's own, so no other screen changes). */
+  extraSessions?: SessionView[];
+  /** Live activity states per session id (for the shards' five moods). */
+  sessionStates?: Record<string, ActivityView["state"]>;
+  /** The computers the core lists, instead of the usual three. */
+  computers?: ComputerView[];
+  /** The engine's sentence for a refused send: every send of the user's words is then refused as the app hands it to a part
+   *  (the app's mark, then the sentence; the desktop's engine-send.ts makes it). Without it the gallery gives no send. */
+  sendRefusedBecause?: string;
+  /** The shell's own kept settings (the side panel's width), by key: what a plugin's `settings.get` answers. */
+  settings?: Record<string, unknown>;
+  /** The signed-in person's name, instead of the usual short one (the sidebar's account row). */
+  accountName?: string;
+  /** The pages the Browser panel's browser holds, instead of one empty tab (a screen's own titles and site icons). */
+  browserTabs?: Parameters<typeof tabView>[1][];
   /** Plugins beyond MOSS's own: their entries and components. */
   extra?: { pluginId: string; entries: Omit<UiEntry, "pluginId" | "source" | "enabledAt">[]; components: Record<string, EntryComponent>; capabilities?: string[] }[];
 }
@@ -293,8 +327,19 @@ const coreHandlers: Handlers = {
       uiPluginView("midnight", [{ id: "midnight", file: "midnight.css" }], [{ lang: "de", file: "de.json" }, { lang: "fr", file: "fr.json" }]),
     ],
   }),
+  // MOSS Screen's two macOS grants, as a Mac that has allowed neither answers (Settings' Devices page shows its row with Allow…).
+  "screen.permissions": () => ({ available: true, screenRecording: false, accessibility: false }),
+  "screen.ask": () => ({ available: true, screenRecording: false, accessibility: false }),
   "plugin.settings.get": () => ({ settings: [] }),
-  "plugin.auth.list": () => ({ auth: [] }),
+  // Settings › Account: "Use moss in the terminal", off.
+  "cli.path.get": () => ({ available: true, on: false, say: "New terminal windows see the change; windows already open don't." }),
+  // Settings › Keys and sign-ins: two connected (a key, a browser sign-in), the rest behind Add a provider.
+  "plugin.auth.list": (p) => { const id = (p as { id?: unknown } | undefined)?.id; return {
+    auth: id === "moss" ? [{ index: 0, method: "api-key", secret: "moss", state: "signed-in" }]
+      : id === "story-mode" ? [{ index: 0, method: "oauth-pkce", state: "signed-in", account: "sam@example.com" }]
+      : id === "tarot-panel" || id === "weather-routine" ? [{ index: 0, method: "api-key", secret: id, state: "signed-out" }]
+      : [],
+  }; },
   "plugin.index.list": () => ({ indexes: INDEXES }),
   "plugin.index.search": ({ query }) => ({ entries: INDEX_ENTRIES.filter((e) => !query || `${e.id} ${e.name ?? ""} ${e.description ?? ""}`.toLowerCase().includes(query.toLowerCase())) }),
   "plugin.install": ({ source }) => ({ id: source.from === "index" ? source.id : "local", state: "found" }),
@@ -346,18 +391,22 @@ export function world(options: WorldOptions = {}): UiRuntime {
     cards = [...cards, card(id, { issuedAt: NOW })];
     for (const l of listeners) l();
   };
-  const sessions = SESSIONS.map((s) => (transcripts[s.id]?.running ? { ...s, status: "prompting" as const } : s));
+  // A session with a card waiting carries its count, as the core's session list does (the sidebar's badge, the tab's mark).
+  const waitingCards = (id: string) => (options.cards ?? []).filter((c) => c.session === id).length;
+  const sessions = [...SESSIONS, ...(options.extraSessions ?? [])].map((s) => (transcripts[s.id]?.running ? { ...s, status: "prompting" as const } : s)).map((s) => (waitingCards(s.id) > 0 ? { ...s, needsYou: { cards: waitingCards(s.id), questions: 0 } } : s));
 
   const core: CoreClient = {
     call(method, params) {
-      const handler = coreHandlers[method] as ((p: unknown) => unknown) | undefined;
-      if (!handler) return fail(`no such method: ${method}`);
+      const handler = (method === "account.status" && options.accountName !== undefined
+        ? () => ({ signedIn: true, provider: "email", user: { id: "u1", name: options.accountName } })
+        : coreHandlers[method]) as ((p: unknown) => unknown) | undefined;
+      if (!handler) return fail(`no such method: ${method}`, method);
       try {
         const result = handler(params) as { applied?: boolean; card?: string };
         if (result && result.applied === false && result.card) raise(result.card);
-        return later(result) as never;
+        return later(result, method) as never;
       } catch (e) {
-        return fail(String(e));
+        return fail(String(e), method);
       }
     },
     on: () => () => undefined,
@@ -391,7 +440,9 @@ export function world(options: WorldOptions = {}): UiRuntime {
     const base = fakeApi({ pluginId, computer: "Studio" });
     return {
       ...base,
-      settings: { get: () => later(undefined), set: () => later(undefined), watch: () => () => undefined },
+      settings: { get: <T,>(key: string) => later(options.settings?.[key] as T | undefined), set: () => later(undefined), watch: () => () => undefined },
+      // The Browser panel's plugin: a browser that holds one empty tab and never draws a live view (the panel shows its placeholder).
+      ...(caps.has("browser") ? { browser: fakeBrowser(options.browserTabs !== undefined ? options.browserTabs.map((t, i) => tabView(`b${i + 1}`, { owner: { kind: "session", session: "session-panels" }, ...t })) : [tabView("b1", { owner: { kind: "session", session: "session-panels" } })], { shows: false }) as never } : {}),
       points: { ...base.points, entries: <T,>(point: string) => later((points[point] ?? []) as PointEntry<T>[]) },
       ...(has("bots.read") ? { bots: { list: () => later(BOTS), get: (id: string) => (BOTS.find((b) => b.id === id) ? later(BOTS.find((b) => b.id === id)!) : fail("no bot")), watch: () => () => undefined } } : {}),
       ...(has("conversation.read")
@@ -417,8 +468,26 @@ export function world(options: WorldOptions = {}): UiRuntime {
             },
           }
         : {}),
-      ...(has("computers.read") ? { computers: { list: () => later(COMPUTERS), watch: () => () => undefined } } : {}),
+      ...(has("computers.read") ? { computers: { list: () => later(options.computers ?? COMPUTERS), watch: () => () => undefined } } : {}),
       ...(has("devices.read") ? { devices: { list: () => later(DEVICES), watch: () => () => undefined } } : {}),
+      ...(has("activity.read.sessions") || has("activity.read.bots")
+        ? {
+            activity: {
+              list: (kind: "bots" | "sessions") =>
+                later<ActivityView[]>(
+                  kind === "sessions"
+                    ? sessions.map((s): ActivityView => ({
+                        subject: { kind: "sessions", id: s.id },
+                        state: options.sessionStates?.[s.id] ?? (s.status === "prompting" ? "working" : s.status === "stopped" ? "asleep" : "idle"),
+                        since: NOW,
+                      }))
+                    : BOTS.map((b): ActivityView => ({ subject: { kind: "bots", id: b.id }, state: b.state === "paused" ? "asleep" : b.state, since: NOW })),
+                  "activity.list",
+                ),
+              watch: () => () => undefined,
+            },
+          }
+        : {}),
       // No `approvals` area: a plugin doesn't read the cards that wait (the catalog's `notYet`); parts hear cards through
       // the runtime's own approvals (the `approvals` below).
       ...(has("files")
@@ -487,6 +556,9 @@ export function world(options: WorldOptions = {}): UiRuntime {
     tokens: () => TOKENS,
     approvals,
     sealedText,
+    ...(options.sendRefusedBecause !== undefined
+      ? { userSend: () => async () => { throw new Error(`Error invoking remote method 'moss:user-send': LayerError: the engine said: ${options.sendRefusedBecause}`); } }
+      : {}),
     os: "macos",
   });
 }

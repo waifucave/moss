@@ -319,8 +319,12 @@ describe("a read-only command of the fenced Bash on Windows (lane WS9): no card,
       test(`Bash \`npm test\` (it writes), fence ${fence}, at ${level}: ${before[fence][level]}, as before`, async () => {
         expect(await judged("Bash", "npm test", level, fence)).toBe(before[fence][level]);
       });
-      test(`PowerShell \`Get-ChildItem\`, fence ${fence}, at ${level}: ${before[fence][level]}, as before (no classifier for it)`, async () => {
-        expect(await judged("PowerShell", "Get-ChildItem", level, fence)).toBe(before[fence][level]);
+      // PowerShell's equal rule (powershell-read-only.ts): a read gets no more cards than its bash counterpart.
+      test(`PowerShell \`Get-ChildItem\`, fence ${fence}, at ${level}: ${fence === "up" ? "allow, no card (as Bash's `ls`)" : before[fence][level]}`, async () => {
+        expect(await judged("PowerShell", "Get-ChildItem", level, fence)).toBe(fence === "up" ? "allow" : before[fence][level]);
+      });
+      test(`PowerShell \`Remove-Item x\` (it writes), fence ${fence}, at ${level}: ${before[fence][level]}, as before`, async () => {
+        expect(await judged("PowerShell", "Remove-Item x", level, fence)).toBe(before[fence][level]);
       });
     }
   }
@@ -414,7 +418,7 @@ describe("a read-only command of the fenced Bash on Windows (lane WS9): no card,
       expect([command, fencedReadOnlyCommand("Bash", { command })]).toEqual([command, true]);
     }
   });
-  test("never while the sandbox isn't this computer's fence (`commandsAlwaysCard`), nor without the daemon's word (macOS and Linux: their runtime decides it before this check)", async () => {
+  test("never while the sandbox isn't this environment's fence (`commandsAlwaysCard`), nor without the daemon's word (macOS and Linux: their runtime decides it before this check)", async () => {
     expect(await judged("Bash", "ls", "automatic", "up", { alwaysCard: true })).toBe("card");
     expect(await judged("Bash", "ls", "ask", "up", { flag: false })).toBe("card");
     expect(await judged("Bash", "ls", "read-only", "up", { flag: false })).toBe("deny");
@@ -423,9 +427,58 @@ describe("a read-only command of the fenced Bash on Windows (lane WS9): no card,
     expect(fencedReadOnlyCommand("Bash", { command: "ls", dangerouslyDisableSandbox: true })).toBe(false);
     expect(fencedReadOnlyCommand("Bash", { command: "ls", dangerouslyDisableSandbox: "yes" })).toBe(false);
     expect(fencedReadOnlyCommand("Bash", { command: "ls", dangerouslyDisableSandbox: false })).toBe(true);
-    expect(fencedReadOnlyCommand("PowerShell", { command: "Get-ChildItem" })).toBe(false);
+    expect(fencedReadOnlyCommand("PowerShell", { command: "Get-ChildItem", dangerouslyDisableSandbox: true })).toBe(false);
+    expect(fencedReadOnlyCommand("PowerShell", { command: "Get-ChildItem" })).toBe(true);
+    expect(fencedReadOnlyCommand("PowerShell", { command: "  " })).toBe(false);
+    expect(fencedReadOnlyCommand("Monitor", { command: "ls" })).toBe(false);
     expect(fencedReadOnlyCommand("Bash", { command: "" })).toBe(false);
     expect(fencedReadOnlyCommand("Bash", null)).toBe(false);
+  });
+
+  // PowerShell's equal rule (powershell-read-only.ts), under the same conditions as Bash's: Windows, the fence set up, a
+  // call that stays in the sandbox, at every level. It decides only whether a card is shown first; the fence holds the run.
+  const psReads = [
+    "Get-ChildItem", "gci -Recurse src | Select-String foo", "Get-Content README.md | Measure-Object -Line", "git status; git log -5", "pwd",
+    "dir", "ls -la", "GET-CHILDITEM -Path src -Filter *.ts -Recurse", "gc -Tail 20 'log file.txt'", "cat README.md", "type .\\notes.md",
+    "Select-String -Pattern 'TODO' -Path src\\*.ts", "sls foo *.md | Select-Object -First 5", "Test-Path package.json", "Get-Item . | Format-List",
+    "Resolve-Path ..\\other", "gci | Sort-Object Length -Descending | Select-Object -First 3 Name, Length", "gci | Where-Object Length -gt 1000",
+    "gci | ? Name -like '*.ts' | Measure-Object", "gci | Format-Table Name, Length", "Get-Content x.json | ConvertFrom-Json", "Write-Output hello",
+    "echo 'cost: $5'", "gci $env:USERPROFILE", "gci -Recurse:$false", "git diff --stat; git log --oneline -n 3", "gl\ngci", "gci;", "Get-Content a,b | Out-String",
+    "Select-String 'foo$' f.txt", "Select-String 'TODO:' src\\*.ts", "gci -Filter:'*.md'", "gci -Path C:\\Users\\x", "Get-FileHash README.md", "Split-Path -Parent C:\\a\\b", "gci -ErrorAction SilentlyContinue",
+  ];
+  const psAsks = [
+    "Remove-Item x", "gci > out.txt", "gci >> out.txt", "gci 2> err.txt", "gci *> all.txt", "Get-Content x | Out-File y", "Get-Content x | Set-Content y",
+    "iex (gc x)", "Invoke-Expression 'gci'", "& ./build.ps1", ". ./profile.ps1", "./build.ps1", "gci \\\\host\\share", "gci //host/share",
+    "gci -Path:\\\\host\\share", "Get-ChildItem HKLM:\\Software", "gci Env:", "gci Cert:\\CurrentUser", "gci Registry::HKEY_LOCAL_MACHINE",
+    "gci FileSystem::\\\\host\\share", "gci '\\??\\UNC\\host\\share'", "powershell -EncodedCommand ZwBjAGkA", "pwsh -c gci", "Get-Frobnicator",
+    "echo $(Remove-Item x)", "echo \"$(Remove-Item x)\"", "gci @(1)", "gci | ForEach-Object { Remove-Item $_ }", "gci | % Delete", "gci | ? { $_.Length -gt 1 }",
+    "gci `\n| rm", "gci -OutVariable x", "gci -ov x", "gci -o x", "gci -Out x", "Select-String foo x -ErrorVariable e", "gci -PipelineVariable p",
+    "New-Item x", "Set-Location ..", "Start-Process calc", "Invoke-WebRequest http://x -OutFile y", "Out-File x", "gci | Out-Null",
+    "$x = 1", "$env:PATH = 'x'", "gci $x", "gci $env:X.Length", "[IO.File]::Delete('x')", "gci #comment", "gci && rm x", "gci || rm x",
+    "gci |", "| gci", "gci | | gci", "gci 'unterminated", "gci \u2013Path x", "gci \u2018x\u2019", "'gci'", "Microsoft.PowerShell.Management\\Get-ChildItem",
+    "git push", "git -c core.pager=less log", "git diff --output=x", "git log --outp=x", "git commit -m x", "git status; Remove-Item x", "gci --% x",
+    "gci {Remove-Item x}", "echo a\u0007", "gci -Path:'HKLM:\\Software'", "gci -Path:\"\\\\host\\x\"", "gci a\u00a0HKLM:\\x", "gci -Pa'th' x", "gci a,Env:",
+  ];
+  test("PowerShell's read-only rule: the reads (a closed list of cmdlets and aliases, git's read-only subcommands, plain words) get no card", () => {
+    for (const command of psReads) expect([command, fencedReadOnlyCommand("PowerShell", { command })]).toEqual([command, true]);
+  });
+  test("PowerShell's read-only rule: what it can't read with certainty asks (a writer, a script block, a call operator, a subexpression, a redirection, a writing parameter, another provider, a share, an unknown command)", () => {
+    for (const command of psAsks) expect([command, fencedReadOnlyCommand("PowerShell", { command })]).toEqual([command, false]);
+  });
+  for (const level of ["ask", "read-only"] as const) {
+    test(`PowerShell at ${level}, fence up: the reads run with no card; the rest ${level === "ask" ? "asks" : "is refused"}, as before`, async () => {
+      for (const command of ["Get-ChildItem", "gci -Recurse src | Select-String foo", "git status; git log -5"]) expect([command, await judged("PowerShell", command, level, "up")]).toEqual([command, "allow"]);
+      for (const command of ["Remove-Item x", "gci > out.txt", "gci \\\\host\\share", "Get-ChildItem HKLM:\\Software"]) expect([command, await judged("PowerShell", command, level, "up")]).toEqual([command, level === "ask" ? "card" : "deny"]);
+    });
+  }
+  test("PowerShell with the fence not set up, or without the daemon's word, or where the sandbox isn't this environment's fence: a read asks", async () => {
+    expect(await judged("PowerShell", "Get-ChildItem", "ask", "not set up")).toBe("card");
+    expect(await judged("PowerShell", "Get-ChildItem", "ask", "up", { flag: false })).toBe("card");
+    expect(await judged("PowerShell", "Get-ChildItem", "automatic", "up", { alwaysCard: true })).toBe("card");
+  });
+  test("the Bash rule is unchanged by PowerShell's: a PowerShell line is not a Bash read, and a Bash line is judged as before", () => {
+    expect(fencedReadOnlyCommand("Bash", { command: "Get-ChildItem" })).toBe(false);
+    expect(fencedReadOnlyCommand("Bash", { command: "ls -la src" })).toBe(true);
   });
 });
 
@@ -451,7 +504,8 @@ describe("a flagged Bash at every level", () => {
       expect(card.fields.title).toEqual({ type: "text", text: "Run a command" });
       expect(card.fields.what).toEqual({ type: "code", code: "luna wants to run a command outside the sandbox" });
       expect(card.fields.command).toEqual({ type: "code", code: command, language: "sh" });
-      expect(card.fields.reason).toEqual({ type: "text", text: OUTSIDE_SANDBOX_SENTENCE });
+      // The one sentence, the same on every OS: the command runs as the person on each.
+      expect(card.fields.reason).toEqual({ type: "text", text: "It runs as you, with the network and everything your account can reach." });
       expect(card.options.map((o) => o.id)).toEqual(["approve", "deny"]);
       expect(broker.cards()).toHaveLength(0);
     });

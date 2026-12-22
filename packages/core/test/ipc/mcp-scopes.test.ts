@@ -51,6 +51,29 @@ class TestClient {
   close(): void { this.socket.end(); }
 }
 
+/** The git commands started on this thread (Bun.spawnSync) while `f` runs that name a path under `under`. */
+async function gitOnThisThread(under: string, f: () => Promise<unknown>): Promise<string[]> {
+  const real = Bun.spawnSync;
+  const seen: string[] = [];
+  (Bun as { spawnSync: unknown }).spawnSync = ((cmd: unknown, ...rest: unknown[]) => {
+    const argv = (Array.isArray(cmd) ? cmd : (cmd as { cmd?: unknown[] }).cmd ?? []).map(String);
+    if (String(argv[0]).endsWith("git") && argv.some((a) => a.startsWith(under))) seen.push(argv.join(" "));
+    return (real as (...a: unknown[]) => unknown)(cmd, ...rest);
+  }) as typeof Bun.spawnSync;
+  try { await f(); } finally { (Bun as { spawnSync: unknown }).spawnSync = real; }
+  return seen;
+}
+
+/** A repository with a subfolder, its real path. */
+function repoWithSub(prefix: string): { repo: string; sub: string } {
+  const repo = realpathSync(mkdtempSync(join(tmpdir(), prefix)));
+  const r = Bun.spawnSync(["git", "init", "-q"], { cwd: repo, stdout: "pipe", stderr: "pipe" });
+  if (r.exitCode !== 0) throw new Error("git init failed");
+  const sub = join(repo, "pkg", "app");
+  mkdirSync(sub, { recursive: true });
+  return { repo, sub };
+}
+
 describe("mcp.add / remove / get over the three scopes", () => {
   let stop: (() => void) | undefined;
   afterEach(() => { stop?.(); stop = undefined; });
@@ -103,6 +126,17 @@ describe("mcp.add / remove / get over the three scopes", () => {
     expect(existsSync(join(project, ".mcp.json"))).toBe(false);
     expect((await c.request(METHODS.mcpGet, { name: "team", scope: "project", cwd: project })).result.found).toBe(true);
     expect((await c.request(METHODS.mcpRemove, { name: "team", scope: "project", cwd: project })).result.removed).toBe(true);
+  });
+
+  test("a folder no session has started in: a project-scope mcp.add and mcp.get run no git on the engine's thread, and write at its repository", async () => {
+    const { c } = await boot();
+    const { repo, sub } = repoWithSub("moss-mcpscope-repo-");
+    const git = await gitOnThisThread(repo, async () => {
+      expect((await c.request(METHODS.mcpAdd, { name: "team", entry: stdio, scope: "project", cwd: sub })).result.scope).toBe("project");
+      expect((await c.request(METHODS.mcpGet, { name: "team", scope: "project", cwd: sub })).result.found).toBe(true);
+    });
+    expect(git).toEqual([]);
+    expect(JSON.parse(readFileSync(join(repo, ".moss", "mcp.json"), "utf8"))).toEqual({ mcpServers: { team: stdio } });
   });
 
   test("a project entry keeps a credential-shaped header (claude parity); the user's own file refuses one", async () => {

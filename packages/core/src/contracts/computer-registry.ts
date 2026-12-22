@@ -26,9 +26,11 @@ import { callBindingInput, cardHashInput, UNATTENDED_CARD_TIMEOUT_MS, type MossW
 import type { AnswerLedger, CardRecord } from "./approval-broker";
 import type { Unsubscribe } from "./common";
 
-/** What a raise takes: this computer's approved card record, a paired device's signed answer, or the user's own
- *  terminal, which only the IPC layer may claim, after its caller check (§3.1), and never for a peer. */
-export type LevelRaiseProof = { via: "card"; record: CardRecord } | { via: "signed"; answer: SignedCardAnswer } | { via: "terminal" };
+/** What a raise takes: this computer's approved card record, a paired device's signed answer, the user's own
+ *  terminal, which only the IPC layer may claim, after its caller check (§3.1), and never for a peer, or the settings
+ *  list's word (G1, `settings-list/who.ts`) that the person's own press, on one of their places, carried their one plain
+ *  confirmation (`confirmed: true`), which only the list's `settings.set` claims, after its own caller check. */
+export type LevelRaiseProof = { via: "card"; record: CardRecord } | { via: "signed"; answer: SignedCardAnswer } | { via: "terminal" } | { via: "confirmed" };
 
 /** How long after the person's answer a card still raises a level: the unattended card timeout (10 minutes). A raise
  *  is asked for and done at once, so an older approval (a card answered and kept for later) never counts. */
@@ -50,9 +52,9 @@ export function cardRaiseProblem(
 ): string | null {
   if (!c.cardRecord) return "no approval broker here to check a card";
   const own = c.cardRecord(handed.card.id);
-  if (!own) return "this computer's approval broker holds no such card";
+  if (!own) return "this environment's approval broker holds no such card";
   const { card, outcome, optionId, resolvedAt } = own;
-  if (card.id !== handed.card.id || c.sha256(cardHashInput(card)) !== card.hash || card.hash !== handed.card.hash) return "the card isn't the one this computer's approval broker holds";
+  if (card.id !== handed.card.id || c.sha256(cardHashInput(card)) !== card.hash || card.hash !== handed.card.hash) return "the card isn't the one this environment's approval broker holds";
   if (outcome !== "approved" || card.options.find((o) => o.id === optionId)?.kind !== "approve") return "the card wasn't approved";
   if (resolvedAt === undefined || resolvedAt < c.since || resolvedAt > c.now || c.now - resolvedAt > CARD_PROOF_MAX_AGE_MS) return "the card's answer is too old";
   const { method, params } = levelRaiseCall(c.name, c.level);

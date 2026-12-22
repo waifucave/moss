@@ -4,7 +4,7 @@
 export const CODE_TOKEN_PREFIX = "c0de";
 
 export interface FakeLogEntry {
-  service: "apns" | "webpush" | "unexpected";
+  service: "apns" | "fcm" | "webpush" | "unexpected";
   url: string;
   status: number;
   token?: string;

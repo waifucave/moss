@@ -2,6 +2,7 @@
 // while some are unseen, a short list that marks them seen, dismiss for one and for all; every sentence is text. The page's
 // calls reach the engine's `notices.*` methods through the root's checked list. Under happy-dom: nothing is drawn on a screen.
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
+import { iconArt } from "@waifucave/moss-plugin-sdk/ui/icon-art";
 import { afterAll, describe, expect, test } from "bun:test";
 import { pageCall, PAGE_CALLS, type PageClient, type PageDeps } from "../src/main/core-pages";
 import { CORE_STRINGS_EN } from "../src/main/ui/core-strings";
@@ -47,7 +48,15 @@ describe("the notices pill", () => {
     const n = r.mount();
     await n.refresh();
     expect(r.host.hidden).toBe(false);
+    const original = r.host.querySelector("[data-notices-row]");
     expect(r.host.querySelector("[data-notices-count]")?.textContent).toBe("2");
+    expect(r.host.querySelector("[data-notices-row] svg")).not.toBeNull();
+    const bell = r.host.querySelector('[data-notices-row] svg[data-moss-icon="bell"]')!;
+    expect(bell.getAttribute("aria-hidden")).toBe("true");
+    expect(bell.getAttribute("viewBox")).toBe(iconArt("bell").viewBox);
+    expect(bell.querySelector("path")?.getAttribute("d")).toBe(iconArt("bell").path);
+    expect(bell.querySelector("path")?.getAttribute("stroke-width")).toBe(String(iconArt("bell").strokeWidth));
+    expect(r.host.querySelector("[data-notices-row]")?.getAttribute("aria-label")).toBe("notices.row (2)");
     expect(r.host.querySelector("[data-notices-list]")).toBeNull();
     (r.host.querySelector("[data-notices-row]") as HTMLButtonElement).click();
     await wait();
@@ -58,9 +67,12 @@ describe("the notices pill", () => {
     expect(r.host.querySelectorAll("img, script").length).toBe(0);
     expect((window as unknown as { __pwned?: number }).__pwned).toBeUndefined();
     expect(r.calls.filter(([c]) => c === "notices.seen")).toEqual([["notices.seen", {}]]);
-    // Seen: the count is gone, the list stays.
+    // Seen: the count is gone, the list and the same click target stay.
+    expect(r.host.querySelector("[data-notices-row]")).toBe(original);
     expect(r.host.querySelector("[data-notices-count]")).toBeNull();
     expect(r.host.querySelector("[data-notices-list]")).not.toBeNull();
+    r.host.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+    expect(r.host.querySelector("[data-notices-list]")).toBeNull();
   });
 
   test("dismiss removes one, Dismiss all removes every one and the pill goes away", async () => {
@@ -76,6 +88,29 @@ describe("the notices pill", () => {
     await wait();
     expect(r.calls.filter(([c]) => c === "notices.dismiss")).toEqual([["notices.dismiss", { id: "n-1" }], ["notices.dismiss", {}]]);
     expect(r.host.hidden).toBe(true);
+  });
+
+  test("a first read that fails is read again on the engine's ready signal; once one worked, that signal reads no more", async () => {
+    const r = rig([row("n-1")]);
+    let fail = true;
+    const host = r.host;
+    const calls: string[] = [];
+    const n = mountNotices(host, t as never, (async (name: string) => {
+      calls.push(name);
+      if (fail) throw new Error("daemon not ready");
+      return { notices: [row("n-1")] };
+    }) as never);
+    expect(await n.refresh()).toBe(false);
+    expect(host.hidden).toBe(true);
+    fail = false;
+    await n.retry();
+    expect(calls).toEqual(["notices.list", "notices.list"]);
+    expect(host.hidden).toBe(false);
+    expect(host.querySelector("[data-notices-row]")).not.toBeNull();
+    await n.retry();
+    await n.retry();
+    expect(calls.length).toBe(2);
+    expect(await n.refresh()).toBe(true);
   });
 
   test("an answer that isn't a list, or a row that isn't a notice, is ignored", () => {

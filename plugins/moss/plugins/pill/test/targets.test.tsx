@@ -77,7 +77,9 @@ describe("the pill's targets", () => {
     const targets = pillTargets(BOTS, ENTRIES);
     const { container } = render(<BarMenus menu="targets" target={targets[0]!} targets={targets} width={420} />);
     const items = [...container.querySelectorAll(".clp-menu-item")];
-    expect(items.map((i) => i.textContent)).toEqual(["AAlpha", "LLuna", "CCodexAgents", "SSceneBlender", "LLightsHome"]);
+    expect(items.map((i) => i.textContent)).toEqual(["Alpha", "Luna", "CCodexAgents", "SSceneBlender", "LLightsHome"]);
+    expect(items[0]!.querySelector('canvas.face[data-face="Alpha"]')).not.toBeNull();
+    expect(items[1]!.querySelector('canvas.face[data-face="Luna"]')).not.toBeNull();
     expect(container.querySelectorAll(".clp-menu-divider")).toHaveLength(1);
     expect(container.querySelector(".clp-menu-divider")?.nextElementSibling?.textContent).toBe("CCodexAgents");
   });
@@ -93,11 +95,13 @@ describe("PillApp, the app.surface entry", () => {
         <PillApp props={{ surface: "pill" }} />
       </PillHostContext.Provider>,
     );
-    expect(container.querySelector(".clp-portrait")?.textContent).toBe("L");
+    expect(container.querySelector('.clp-portrait canvas.face[data-face="Luna"][data-mood="idle"]')).not.toBeNull();
     const field = container.querySelector("textarea")!;
     act(() => {
       fireEvent.change(field, { target: { value: "dim the lights" } });
     });
+    // Typing to an idle bot switches its face mood to listening.
+    expect(container.querySelector('.clp-portrait canvas.face[data-face="Luna"][data-mood="listening"]')).not.toBeNull();
     act(() => {
       fireEvent.keyDown(field, { key: "Enter" });
     });
@@ -176,7 +180,7 @@ describe("PillApp, the app.surface entry", () => {
     for (const entry of parts) expect(typeof (client as Record<string, unknown>)[entry.component!]).toBe("function");
     // No conversation.post: its turns are the plugin's, never the user's. The pill sends through the SDK's user-send, which its OK
     // card says ("sends messages to your bots and sessions as you, with text it chooses"); it is on top of everything, shows all the cards, and puts a line in the tray.
-    expect(manifest.capabilities).toEqual(["approvals", "approvals.all", "bots.read", "overlay", "tray", "user.send"]);
+    expect(manifest.capabilities).toEqual(["approvals", "approvals.all", "bots.read", "activity.read.bots", "overlay", "tray", "user.send"]);
     expect(manifest.contributes.ui.find((e) => e.spot === "app.tray")).toMatchObject({ toggles: "pill" });
     expect(parts[0]!.window).toMatchObject({ front: "steps-aside", summon: ["tap"] });
   });

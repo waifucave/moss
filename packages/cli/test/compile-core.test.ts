@@ -14,6 +14,22 @@ import { HOST_BUNDLE_ENTRIES, HOST_BUNDLE_FILES } from "../../core/src/plugin-ho
 import { CLIENT_BUILDER_BUNDLE_FILE, CLIENT_BUILDER_ENTRY } from "../../core/src/registry/client-builds";
 
 const CLI_DIR = join(import.meta.dir, "..");
+
+/** Removes a folder, trying again a bounded number of times when the system still holds it (Windows keeps the folder of a
+ *  binary that has just exited for a moment). Any other error, or the last try's, is thrown. */
+function removeFolder(path: string): void {
+  const HELD = ["EBUSY", "EPERM", "EACCES", "ENOTEMPTY"];
+  const TRIES = 10;
+  for (let attempt = 1; ; attempt++) {
+    try {
+      rmSync(path, { recursive: true, force: true });
+      return;
+    } catch (e) {
+      if (attempt >= TRIES || !HELD.includes((e as NodeJS.ErrnoException).code ?? "")) throw e;
+      Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 300);
+    }
+  }
+}
 const manifest = JSON.parse(readFileSync(join(CLI_DIR, "package.json"), "utf8")) as { scripts: Record<string, string> };
 const WORKER_FILE = join(CLI_DIR, "src", basename(COMPILED_EMBEDDED_WORKER_ENTRY));
 /** The Worker graph's real source, bundled ALONE into the gitignored bundle the worker file imports. */
@@ -27,23 +43,23 @@ describe("compile:core carries the embedded Worker entry (WS-23)", () => {
     expect(dirname(WORKER_FILE)).toBe(join(CLI_DIR, "src"));
   });
 
-  test("both compile scripts pre-bundle each worker graph ALONE, then pass src/main.ts AND both worker files as entrypoints", () => {
+  test("both compile scripts pre-bundle each worker graph ALONE, then pass src/main.ts and all worker files as entrypoints", () => {
     for (const name of ["compile", "compile:core"]) {
       const steps = manifest.scripts[name]!.split("&&").map((s) => s.trim().split(/\s+/));
-      expect([name, steps.length]).toEqual([name, 7]);
-      const [prebundle, prebundleFd, , , , prebundleSupervisor, compile] = steps as [string[], string[], string[], string[], string[], string[], string[]];
-      // Steps 1, 2 and 6: each worker's graph, bundled on its own — never beside src/main.ts.
-      for (const [step, source, bundle] of [[prebundle, WORKER_SOURCE_REL, WORKER_BUNDLE_REL], [prebundleFd, "src/fd-receiver-worker.source.ts", ".build/fd-receiver-worker.bundle.js"], [prebundleSupervisor, "src/linux-supervisor-worker.source.ts", ".build/linux-supervisor-worker.bundle.js"]] as const) {
+      expect([name, steps.length]).toEqual([name, 9]);
+      const [prebundle, prebundleFd, , , , prebundleSupervisor, prebundleKeys, prebundleProfile, compile] = steps as [string[], string[], string[], string[], string[], string[], string[], string[], string[]];
+      // Steps 1, 2, 6, 7 and 8: each worker's graph, bundled on its own — never beside src/main.ts.
+      for (const [step, source, bundle] of [[prebundle, WORKER_SOURCE_REL, WORKER_BUNDLE_REL], [prebundleFd, "src/fd-receiver-worker.source.ts", ".build/fd-receiver-worker.bundle.js"], [prebundleSupervisor, "src/linux-supervisor-worker.source.ts", ".build/linux-supervisor-worker.bundle.js"], [prebundleKeys, "src/project-keys-worker.source.ts", ".build/project-keys-worker.bundle.js"], [prebundleProfile, "src/win-profile-worker.source.ts", ".build/win-profile-worker.bundle.js"]] as const) {
         expect([name, step.slice(0, 2), step.filter((t) => t.startsWith("src/"))]).toEqual([name, ["bun", "build"], [source]]);
         expect([name, step.includes("--compile")]).toEqual([name, false]);
         expect([name, step[step.indexOf("--target") + 1], step[step.indexOf("--outfile") + 1]]).toEqual([name, "bun", bundle]);
       }
-      // Step 7: the compile, whose extra entrypoints are the plain-path Worker files (steps 3 and 4, the plugin host's
+      // Step 9: the compile, whose extra entrypoints are the plain-path Worker files (steps 3 and 4, the plugin host's
       // bundles, and step 5, the client builder's, are pinned below).
       expect([name, compile.slice(0, 4), compile.filter((t) => t.startsWith("src/"))]).toEqual([
         name,
         ["bun", "build", "--compile", "--no-macros"],
-        ["src/main.ts", `src/${basename(COMPILED_EMBEDDED_WORKER_ENTRY)}`, `src/${basename(COMPILED_FD_RECEIVER_WORKER_ENTRY)}`, "src/linux-supervisor-worker.ts"],
+        ["src/main.ts", `src/${basename(COMPILED_EMBEDDED_WORKER_ENTRY)}`, `src/${basename(COMPILED_FD_RECEIVER_WORKER_ENTRY)}`, "src/linux-supervisor-worker.ts", "src/project-keys-worker.ts", "src/win-profile-worker.ts", "src/sync-clock-preload.ts"],
       ]);
     }
   });
@@ -116,6 +132,22 @@ describe("compile:core carries the embedded Worker entry (WS-23)", () => {
     for (const arg of [SHIM_ARG, RELAY_ARG, "hook-shim"]) expect(main).toContain(`process.argv[2] === "${arg}"`);
   });
 
+  test("the project keys' thread is a compiled entry the worker probe loads", async () => {
+    const { COMPILED_PROJECT_KEYS_WORKER_ENTRY } = await import("../../core/src/runtime-sdk/project-keys");
+    const { PROBED_WORKER_ENTRIES } = await import("../src/worker-entry-probe");
+    expect(PROBED_WORKER_ENTRIES).toContain(COMPILED_PROJECT_KEYS_WORKER_ENTRY);
+    const file = join(CLI_DIR, "src", basename(COMPILED_PROJECT_KEYS_WORKER_ENTRY));
+    expect(existsSync(file)).toBe(true);
+    expect([...readFileSync(file, "utf8").matchAll(/^import\s+"([^"]+)";$/gm)].map((m) => m[1])).toEqual(["../.build/project-keys-worker.bundle.js"]);
+  });
+
+  test("the Windows profile worker loads through the compiled worker probe", async () => {
+    const { COMPILED_PROFILE_WORKER_ENTRY } = await import("../../core/src/fence/win-profile");
+    const { PROBED_WORKER_ENTRIES } = await import("../src/worker-entry-probe");
+    expect(PROBED_WORKER_ENTRIES).toContain(COMPILED_PROFILE_WORKER_ENTRY);
+    expect(readFileSync(join(CLI_DIR, "src", basename(COMPILED_PROFILE_WORKER_ENTRY)), "utf8")).toContain('import "../.build/win-profile-worker.bundle.js"');
+  });
+
   test("both compile scripts pin the compile's root to src/, so an embedded file elsewhere can't rename the Worker entries", () => {
     for (const name of ["compile", "compile:core"]) {
       const compile = manifest.scripts[name]!.split("&&").map((s) => s.trim().split(/\s+/)).at(-1)!;
@@ -143,8 +175,20 @@ describe("compile:core carries the embedded Worker entry (WS-23)", () => {
     for (const name of ["compile", "compile:core"]) {
       const compile = manifest.scripts[name]!.split("&&").map((s) => s.trim().split(/\s+/)).at(-1)!;
       expect([name, compile.includes("--no-compile-autoload-tsconfig"), compile.includes("--no-compile-autoload-package-json")]).toEqual([name, true, true]);
-      expect([name, compile.some((t) => t.startsWith("--compile-exec-argv"))]).toEqual([name, false]);
+      // The one exec argv the scripts bake in: the sync-call clock's preload, an entry of this compile at the binary's own
+      // embedded root (scripts/build-daemon.ts swaps in the release's, which adds --use-system-ca and the target's root).
+      expect([name, compile.filter((t) => t.includes("--compile-exec-argv"))]).toEqual([name, ["'--compile-exec-argv=--preload=/$bunfs/root/sync-clock-preload.js'"]]);
     }
+  });
+
+  test("the sync-call clock's preload is an entry beside src/main.ts that installs the clock and imports nothing else", () => {
+    const file = join(CLI_DIR, "src", "sync-clock-preload.ts");
+    expect(existsSync(file)).toBe(true);
+    const imports = [...readFileSync(file, "utf8").matchAll(/^import\s+.*?from\s+"([^"]+)";$/gm)].map((m) => m[1]!);
+    expect(imports).toEqual(["../../core/src/sync-clock"]);
+    // The clock's own file reaches nothing of the core's: the preload's bundle stays a few lines.
+    const clockImports = [...readFileSync(join(CLI_DIR, "..", "core", "src", "sync-clock.ts"), "utf8").matchAll(/^import\s+.*?from\s+"([^"]+)";$/gm)].map((m) => m[1]!);
+    expect(clockImports).toEqual(["node:module"]);
   });
 
   test("the worker file imports only the pre-built bundle, and the bundle's source is the daemon package's own Worker entry", () => {
@@ -172,7 +216,7 @@ describe("compile:core carries the embedded Worker entry (WS-23)", () => {
       const load = run([join(out, basename(COMPILED_EMBEDDED_WORKER_ENTRY).replace(/\.ts$/, ".js"))]);
       expect([load.code, load.stderr.trim()]).toEqual([0, ""]);
     } finally {
-      rmSync(out, { recursive: true, force: true });
+      removeFolder(out);
     }
   }, 120_000);
 });
@@ -208,8 +252,8 @@ describe("compile:core carries the skills it seeds (the managed copy of computer
       expect(seeded).toBe(readFileSync(join(CORE_DIR, "skills", "computer-use", "SKILL.md"), "utf8"));
       expect(seeded.startsWith("---\nname: computer-use\n")).toBe(true);
     } finally {
-      rmSync(out, { recursive: true, force: true });
-      rmSync(elsewhere, { recursive: true, force: true });
+      removeFolder(out);
+      removeFolder(elsewhere);
     }
   }, 150_000);
 });

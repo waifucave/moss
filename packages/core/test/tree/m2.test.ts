@@ -42,7 +42,7 @@ async function two(o: { phone?: Phone; reviewer?: PeerReviewer; levels?: Record<
 }
 
 describe("approvals follow the files (R1)", () => {
-  test("at ask-risky the holder's reviewer passes what isn't risky; the rest shows its card on the calling computer", async () => {
+  test("at ask-risky the holder's reviewer passes what isn't risky; the rest shows its card on the calling environment", async () => {
     const reviewed: string[] = [];
     const reviewer: PeerReviewer = async (c) => {
       reviewed.push(`${c.computer} ${c.method}`);
@@ -144,7 +144,7 @@ describe("the direct path: copies, and mv and cp in Bash (item 89)", () => {
     expect(existsSync(join(laptop.home, "proj"))).toBe(false);
   });
 
-  test("a copy between computers keeps the source; a copy on one computer too", async () => {
+  test("a copy between environments keeps the source; a copy on one environment too", async () => {
     const { studio, laptop, phone } = await two({ levels: { Laptop1: "automatic", Studio: "automatic" } });
     mkdirSync(join(studio.home, "proj", "src"), { recursive: true });
     writeFileSync(join(studio.home, "proj", "src", "a.ts"), "export {}");
@@ -157,7 +157,7 @@ describe("the direct path: copies, and mv and cp in Bash (item 89)", () => {
     expect(await code(studio.node.tree.copy("home/Studio/proj", "home/Laptop1/proj", { as: BOT }))).toBe("conflict");
   });
 
-  test("Bash's plain mv and cp -r between computers take the direct path, as the shell would answer", async () => {
+  test("Bash's plain mv and cp -r between environments take the direct path, as the shell would answer", async () => {
     const { studio, laptop } = await two({ levels: { Laptop1: "automatic", Studio: "automatic" } });
     mkdirSync(join(studio.home, "proj"));
     writeFileSync(join(studio.home, "proj", "a.txt"), "a");
@@ -175,7 +175,7 @@ describe("the direct path: copies, and mv and cp in Bash (item 89)", () => {
 });
 
 describe("transfers count in the bulk slots (check 2's N3)", () => {
-  test("another computer's transfers here wait behind its 4 slots, and a full queue refuses", async () => {
+  test("another environment's transfers here wait behind its 4 slots, and a full queue refuses", async () => {
     const { studio, laptop } = await two({ levels: { Laptop1: "automatic", Studio: "automatic" } });
     writeFileSync(join(studio.home, "a.txt"), "a");
     const gates: (() => void)[] = [];
@@ -200,8 +200,8 @@ describe("transfers count in the bulk slots (check 2's N3)", () => {
   });
 });
 
-describe("levels per computer", () => {
-  test("another computer's level is changed there: a lowering at once, a raise with the user's answer for its card", async () => {
+describe("levels per environment", () => {
+  test("another environment's level is changed there: a lowering at once, a raise with the user's answer for its card", async () => {
     const { studio, laptop, phone } = await two();
     await studio.node.registry.setLevel("Laptop1", "read-only");
     expect(laptop.node.registry.self().level).toBe("read-only");
@@ -217,8 +217,8 @@ describe("levels per computer", () => {
   });
 });
 
-describe("holds on another computer's screen (review minor 4)", () => {
-  test("live on that computer: two computers can't hold the same app on a third, and a turn's end lets go everywhere", async () => {
+describe("holds on another environment's screen (review minor 4)", () => {
+  test("live on that computer: two environments can't hold the same app on a third, and a turn's end lets go everywhere", async () => {
     cluster = new Cluster();
     const studio = await cluster.add("Studio");
     const laptop = await cluster.add("Laptop1");
@@ -249,7 +249,7 @@ describe("holds on another computer's screen (review minor 4)", () => {
 describe("the terminal panel (R4)", () => {
   const sh = () => ({ launch: (cwd: string) => ({ cmd: ["/bin/sh"], env: { PATH: process.env.PATH ?? "/usr/bin:/bin", HOME: cwd, PS1: "$ ", TERM: "xterm" } }) });
 
-  test("a shell here, and one on another computer whose output streams back", async () => {
+  test("a shell here, and one on another environment whose output streams back", async () => {
     if (!posix || typeof Bun.Terminal !== "function") return;
     const { studio, laptop, phone } = await two({ levels: { Laptop1: "automatic" }, extra: { terminals: sh } });
     const out = new Map<string, string>();
@@ -272,7 +272,7 @@ describe("the terminal panel (R4)", () => {
     await studio.node.terminals.close(here.terminalId);
   });
 
-  test("below automatic a terminal on another computer takes the user's answer; read-only refuses a plugin here", async () => {
+  test("below automatic a terminal on another environment takes the user's answer; read-only refuses a plugin here", async () => {
     if (!posix || typeof Bun.Terminal !== "function") return;
     const { studio, laptop, phone } = await two({ extra: { terminals: sh } });
     const t = await studio.node.terminals.open({ computer: "Laptop1", cols: 80, rows: 24 });
@@ -286,7 +286,7 @@ describe("the terminal panel (R4)", () => {
     void laptop;
   });
 
-  test("one computer keeps at most 8 terminals at another; a session's end closes its terminals everywhere", async () => {
+  test("one environment keeps at most 8 terminals at another; a session's end closes its terminals everywhere", async () => {
     if (!posix || typeof Bun.Terminal !== "function") return;
     const { studio, laptop } = await two({ levels: { Laptop1: "automatic" }, extra: { terminals: sh } });
     const ids: string[] = [];
@@ -329,7 +329,7 @@ describe("the terminal panel (R4)", () => {
     expect(got.at(-1)!.exited).toEqual({ code: 0 });
   });
 
-  test("a terminal on another computer streams a steady flood at the pacer's rate", async () => {
+  test("a terminal on another environment streams a steady flood at the pacer's rate", async () => {
     if (!posix || typeof Bun.Terminal !== "function") return;
     const flood = () => ({ launch: () => ({ cmd: ["/bin/sh", "-c", "yes | head -c 3000000"], env: { PATH: process.env.PATH ?? "/usr/bin:/bin" } }) });
     const { studio } = await two({ levels: { Laptop1: "automatic" }, extra: { terminals: flood } });
@@ -372,7 +372,7 @@ describe("the terminal panel (R4)", () => {
   });
 });
 
-describe("a paste's card on the computer that holds the terminal comes down with the paste", () => {
+describe("a paste's card on the environment that holds the terminal comes down with the paste", () => {
   const APP = { kind: "user", client: "app" } as const;
   /** Laptop1 holds the terminal; its card waits for an answer the test gives (or never), and records its signal. */
   async function pasteSetup() {
@@ -403,7 +403,7 @@ describe("a paste's card on the computer that holds the terminal comes down with
     expect(seen().includes("two")).toBe(false);
   });
 
-  test("the link to the calling computer lost: the card is withdrawn, a late yes pastes nothing", async () => {
+  test("the link to the calling environment lost: the card is withdrawn, a late yes pastes nothing", async () => {
     if (!posixPty) return;
     const { studio, laptop, cards, t } = await pasteSetup();
     const pasted = studio.node.terminals.write(t.terminalId, "one\ntwo\n", { paste: true, as: APP }).catch((e: Error) => e);
@@ -436,12 +436,12 @@ describe("a paste's card on the computer that holds the terminal comes down with
   });
 });
 
-describe("MCP tools across computers", () => {
+describe("MCP tools across environments", () => {
   const blender: McpServerPlacement = { name: "blender", kind: "local", computers: ["Studio", "Laptop1"] };
   const figma: McpServerPlacement = { name: "figma", kind: "remote", computers: [] };
   const PNG = Buffer.from("not really a png").toString("base64");
 
-  test("the other computer's bot is handed a path it can read: a file result is saved by the holder's engine in the caller's own folder, and the caller's Read through the tree returns it", async () => {
+  test("the other environment's bot is handed a path it can read: a file result is saved by the holder's engine in the caller's own folder, and the caller's Read through the tree returns it", async () => {
     const TEXT = "a text result";
     const servers = new Map([["blender", blender]]);
     const { studio, laptop } = await two({
@@ -476,7 +476,7 @@ describe("MCP tools across computers", () => {
     expect(existsSync(join(laptop.mossHome, "scratch"))).toBe(false);
   });
 
-  test("a local server on two computers gets a required computer field; a remote one an optional saveTo", () => {
+  test("a local server on two environments gets a required environment field; a remote one an optional saveTo", () => {
     const tools = [{ name: "Render", inputSchema: { type: "object" as const, properties: { scene: { type: "string" } }, required: ["scene"] } }];
     const local = placementFields(blender, tools);
     expect(local.fields).toEqual({ computer: "computer" });
@@ -491,7 +491,7 @@ describe("MCP tools across computers", () => {
     expect(placementFields(figma, clash).fields).toEqual({ saveTo: "mossSaveTo" });
   });
 
-  test("calls run on the computer they name, or the one that holds saveTo, and the files land there", async () => {
+  test("calls run on the environment they name, or the one that holds saveTo, and the files land there", async () => {
     const calls: string[] = [];
     const host = (self: string) => async (c: { server: string; tool: string; input: Record<string, unknown>; as: Caller }): Promise<McpResult> => {
       calls.push(`${self} ${c.server}.${c.tool} ${JSON.stringify(c.input)} as ${c.as.kind}`);
@@ -545,7 +545,7 @@ describe("MCP tools across computers", () => {
     expect(await code(studio.node.mcp!.run("blender", "Render", { scene: "a", computer: "Laptop1" }, ctx))).toBe("computer_offline");
   });
 
-  test("Mirror installs a server on another computer only with the user's answer for that computer's card", async () => {
+  test("Mirror installs a server on another environment only with the user's answer for that environment's card", async () => {
     const installed: string[] = [];
     const { studio, phone } = await two({
       levels: { Laptop1: "automatic" },

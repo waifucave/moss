@@ -337,7 +337,7 @@ describe("chat/dispatch base prompts follow the Exa key", () => {
 // 2026-10-07: a Dispatch on a home with computer use off was told to load `Computer`, found nothing, and told
 // the user its own tooling was broken. The prompt names a computer tool only when the incarnation built it —
 // and since ComputerV2 (2026-10-08), the ONE it built: `ComputerV2`, or the legacy `Computer` A/B.
-describe("dispatch's base prompt follows which computer tool was built", () => {
+describe("dispatch's base prompt follows which environment tool was built", () => {
   test("ComputerV2 (the default build): in the routing order, loaded by name, described; never `Computer`", () => {
     const text = dispatchSystemPrompt({ computerOffered: "ComputerV2" });
     expect(text).toContain("< Bash < ComputerV2 < SpawnSession.");
@@ -347,19 +347,19 @@ describe("dispatch's base prompt follows which computer tool was built", () => {
     expect(text).not.toMatch(/\bComputer\b(?!V2| use| Use)/);
   });
 
-  test("the legacy Computer (computerUse.legacyComputer): named instead, never ComputerV2", () => {
+  test("the legacy Environment (computerUse.legacyComputer): named instead, never ComputerV2", () => {
     const text = dispatchSystemPrompt({ computerOffered: "Computer" });
     expect(text).toContain("< Bash < Computer < SpawnSession.");
     expect(text).toContain("`select:Computer` loads Computer by name");
     expect(text).not.toContain("ComputerV2");
   });
 
-  test("not offered: no computer tool is named as a tool to use, and the model is told how the user turns it on", () => {
+  test("not offered: no environment tool is named as a tool to use, and the model is told how the user turns it on", () => {
     for (const exaKeyPresent of [true, false]) {
       const text = dispatchSystemPrompt({ exaKeyPresent, computerOffered: false });
       expect(text).toContain("< Bash < SpawnSession.");
       expect(text).not.toContain("select:Computer");
-      expect(text).not.toContain("Computer < ");
+      expect(text).not.toContain("Environment < ");
       expect(text).not.toContain("ComputerV2");
       expect(text).toContain("`select:Browser` loads Browser by name");
       expect(text).toContain("Computer use is turned off");

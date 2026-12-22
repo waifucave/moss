@@ -1,0 +1,167 @@
+import SwiftUI
+import Foundation
+
+/// Data-only bot replies. Code sessions never select this renderer.
+enum BasicPart {
+    struct Item: Decodable {
+        let title: String?
+        let caption: String?
+        let url: String?
+        let file: Int?
+        let lat: Double?
+        let lon: Double?
+        var destination: URL? {
+            guard let url, url.utf16.count <= 2048, let safe = VisualLinks.safe(url),
+                  safe.scheme?.lowercased() == "https", safe.user == nil, safe.password == nil, safe.host != nil else { return nil }
+            return safe
+        }
+    }
+
+    private struct Header: Decodable { let type: String }
+    private struct Choices: Decodable { let items: [String] }
+    private struct Rows: Decodable { let items: [Item] }
+    private struct Session: Decodable { let title: String; let id: String }
+    case choices([String]), links([Item]), photos([Item]), map([Item]), session(String, String)
+
+    static func parse(_ source: String) -> Self? {
+        guard source.utf16.count <= 24000 else { return nil }
+        let data = Data(source.utf8), decoder = JSONDecoder()
+        func words(_ text: String?, _ limit: Int = 120) -> Bool {
+            guard let text else { return false }
+            return text.utf16.count <= limit && !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty &&
+                text.rangeOfCharacter(from: .controlCharacters) == nil
+        }
+        guard let kind = try? decoder.decode(Header.self, from: data).type else { return nil }
+        switch kind {
+        case "choices":
+            guard let items = try? decoder.decode(Choices.self, from: data).items, (1...6).contains(items.count), items.allSatisfy({ words($0, 80) }) else { return nil }
+            return .choices(items)
+        case "session":
+            guard let session = try? decoder.decode(Session.self, from: data), words(session.title), words(session.id, 128),
+                  session.id.range(of: "^[A-Za-z0-9._:-]+$", options: .regularExpression) != nil else { return nil }
+            return .session(session.id, session.title)
+        case "links", "photos", "map":
+            guard let rows = try? decoder.decode(Rows.self, from: data).items, (1...8).contains(rows.count),
+                  rows.allSatisfy({ ($0.caption == nil || words($0.caption, 240)) && (kind == "photos" && $0.title == nil || words($0.title)) }) else { return nil }
+            if kind == "links" { return rows.allSatisfy { $0.destination != nil } ? .links(rows) : nil }
+            if kind == "photos" { return rows.allSatisfy { (1...20).contains($0.file ?? 0) } ? .photos(rows) : nil }
+            return rows.allSatisfy { abs($0.lat ?? 90) <= 85 && abs($0.lon ?? 181) <= 180 } ? .map(rows) : nil
+        default: return nil
+        }
+    }
+}
+
+struct BasicReplyView: View {
+    // Hierarchical secondary inside a button would dim the bot tint as well.
+    static var detailColor: Color { Color(uiColor: .label).opacity(0.74) }
+
+    let part: BasicPart
+    let context: ReplyInterfaceContext
+    let files: [ChatReplyFile]
+    let openFile: ((ChatReplyFile) -> Void)?
+    @Environment(\.botControls) private var bot
+    @Environment(\.openURL) private var openURL
+    @State private var waiting = false
+    @State private var failed = false
+    @State private var page: Int? = 0
+
+    private var accent: String? { CardPalette.customPin(bot?.bot.face?.color) ?? context.accent }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            switch part {
+            case .choices(let labels):
+                VisualFlow(spacing: 8) {
+                    ForEach(labels.indices, id: \.self) { i in
+                        Button {
+                            waiting = true
+                            Task {
+                                let accepted = await context.send(labels[i])
+                                waiting = false
+                                failed = !accepted
+                            }
+                        } label: { Text(verbatim: labels[i]).fixedSize(horizontal: false, vertical: true) }
+                        .buttonStyle(.bordered).controlSize(.large)
+                        .disabled(context.running || !context.canPress || waiting)
+                    }
+                }
+            case .links(let rows):
+                ForEach(rows.indices, id: \.self) { i in
+                    if i > 0 { Divider() }
+                    let row = rows[i]
+                    if let url = row.destination {
+                        Button { openURL(url) } label: {
+                            HStack {
+                                VStack(alignment: .leading, spacing: 3) {
+                                    Text(verbatim: row.title ?? "").font(.body.weight(.medium)).foregroundStyle(Color(uiColor: .label))
+                                    if let caption = row.caption { Text(verbatim: caption).font(.subheadline).foregroundStyle(BasicReplyView.detailColor) }
+                                    Text(verbatim: url.host ?? "").font(.footnote).foregroundStyle(BasicReplyView.detailColor).environment(\.layoutDirection, .leftToRight)
+                                }
+                                Spacer()
+                                MossGlyph(.open, size: 16).accessibilityHidden(true)
+                            }.frame(minHeight: 44).contentShape(Rectangle())
+                        }.multilineTextAlignment(.leading).accessibilityHint("Opens the website")
+                    }
+                }
+            case .session(let id, let title):
+                Button {
+                    waiting = true
+                    Task {
+                        let opened = await context.openSession?(id)
+                        waiting = false
+                        failed = opened != true
+                    }
+                } label: {
+                    HStack {
+                        VStack(alignment: .leading) {
+                            Text(verbatim: title).font(.headline).foregroundStyle(Color(uiColor: .label))
+                            Text("Open session · \(id)").font(.footnote).foregroundStyle(BasicReplyView.detailColor)
+                        }
+                        Spacer()
+                        MossGlyph(.chevronRight, size: 16).accessibilityHidden(true)
+                    }.frame(minHeight: 44).contentShape(Rectangle())
+                }.disabled(waiting || context.openSession == nil).multilineTextAlignment(.leading)
+            case .photos(let rows):
+                let selected = min(page ?? 0, rows.count - 1)
+                ScrollView(.horizontal) {
+                    HStack(spacing: 12) {
+                        ForEach(rows.indices, id: \.self) { i in
+                            let row = rows[i]
+                            Group {
+                                if let file = files.first(where: { $0.n == row.file && $0.picture }),
+                                   let bytes = file.preview.flatMap({ Data(base64Encoded: $0) }), let image = UIImage(data: bytes) {
+                                    Button { openFile?(file) } label: {
+                                        Image(uiImage: image).resizable().scaledToFit().accessibilityLabel(row.title ?? file.name)
+                                    }.buttonStyle(.plain)
+                                } else { Text("Photo unavailable").foregroundStyle(BasicReplyView.detailColor) }
+                            }
+                            .frame(height: 214)
+                            .containerRelativeFrame(.horizontal) { width, _ in rows.count == 1 ? width : width * 0.76 }
+                            .background(Theme.softButton, in: RoundedRectangle(cornerRadius: 20))
+                            .clipShape(RoundedRectangle(cornerRadius: 20))
+                            .id(i)
+                        }
+                    }.scrollTargetLayout()
+                }
+                .scrollTargetBehavior(.viewAligned(limitBehavior: .always, anchor: .center))
+                .scrollIndicators(.hidden)
+                .scrollPosition(id: $page, anchor: .center)
+                HStack {
+                    VStack(alignment: .leading, spacing: 2) {
+                        if let title = rows[selected].title { Text(verbatim: title).font(.headline) }
+                        if let caption = rows[selected].caption { Text(verbatim: caption).font(.subheadline).foregroundStyle(BasicReplyView.detailColor) }
+                    }
+                    Spacer()
+                    if rows.count > 1 {
+                        Button { page = (selected + rows.count - 1) % rows.count } label: { MossGlyph(.chevronLeft, size: 20) }.accessibilityLabel("Previous photo")
+                        Text("\(selected + 1) / \(rows.count)").font(.caption.monospacedDigit())
+                        Button { page = (selected + 1) % rows.count } label: { MossGlyph(.chevronRight, size: 20) }.accessibilityLabel("Next photo")
+                    }
+                }.buttonStyle(.bordered)
+            case .map(let rows):
+                BasicPlaces(rows: rows, accent: accent)
+            }
+            if failed { Text("That didn’t work. Try again.").font(.footnote).foregroundStyle(BasicReplyView.detailColor) }
+        }.tint(CardPalette.reply(accent, .text))
+    }
+}

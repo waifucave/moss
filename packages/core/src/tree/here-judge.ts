@@ -12,6 +12,8 @@ export interface HereJudgeOp {
   paths: readonly string[];
   /** The command, for the card. */
   command: string;
+  /** Only saveFiles supplies this, on the holder. The first path is the destination folder, the rest its generated files. */
+  resultFolder?: string;
   /** The command's judgement: the level and its one card. After it, each landing entry meets the per-path refusals. */
   top: boolean;
 }
@@ -28,6 +30,11 @@ export function mintHereJudge(command: string, judge: (op: HereJudgeOp) => Promi
   const j: HereJudge = Object.freeze({ judge: (op: Omit<HereJudgeOp, "command">) => judge({ ...op, command }) });
   minted.add(j);
   return j;
+}
+
+/** The judgement of one transfer a harness session asks for (agents/manager.ts, from the daemon's `judgeHere`): made here, so no other product file names the mint. */
+export function hereJudgeForHarness(command: string, judge: (op: HereJudgeOp) => Promise<void>): HereJudge {
+  return mintHereJudge(command, judge);
 }
 
 /** Whether `x` is a judgement `mintHereJudge` made. */

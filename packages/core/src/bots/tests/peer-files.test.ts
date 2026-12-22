@@ -30,7 +30,7 @@ function victim(h: string): { dir: string; file: string } {
 }
 const posix = process.platform !== "win32";
 
-describe("what another computer's saved files leave behind, kept by the engine alone", () => {
+describe("what another environment's saved files leave behind, kept by the engine alone", () => {
   test("a file older than three days goes, a newer one stays; one log line with the count", () => {
     const h = home();
     const old = put(h, "dev_a", "old.png", PEER_FILES_MAX_AGE_MS + DAY);
@@ -39,7 +39,7 @@ describe("what another computer's saved files leave behind, kept by the engine a
     expect(sweepPeerFiles({ home: h, now: () => NOW, log: (l) => logs.push(l) })).toEqual({ files: 1, folders: 0 });
     expect(existsSync(old)).toBe(false);
     expect(existsSync(fresh)).toBe(true);
-    expect(logs).toEqual(["[peer-files] swept another computers' saved files: 1 file(s) and 0 folder(s) removed"]);
+    expect(logs).toEqual(["[peer-files] swept another environments' saved files: 1 file(s) and 0 folder(s) removed"]);
   });
 
   test("past the size cap the oldest go first, per device; another device's folder is not counted in", () => {
@@ -161,5 +161,23 @@ describe("what another computer's saved files leave behind, kept by the engine a
     expect(() => writePeerFile(dir, "call_2-0.png", { base64: false, data: "overwritten" })).toThrow();
     expect(readFileSync(v.file, "utf8")).toBe("mine");
     expect(() => writePeerFile(dir, "../escape.png", { base64: false, data: "x" })).toThrow("not a name");
+  });
+
+  test.skipIf(!posix)("a file handed back by path is moved in under its name, never over an existing name or through a link, and its old name goes", () => {
+    const h = home();
+    const v = victim(h);
+    const dir = ensurePeerFolder(h, "dev_a");
+    const from = join(h, "handed.mp4");
+    writeFileSync(from, "media");
+    writePeerFile(dir, "call_1-0-clip.mp4", { base64: false, data: "", from });
+    expect(readFileSync(join(dir, "call_1-0-clip.mp4"), "utf8")).toBe("media");
+    expect(existsSync(from)).toBe(false);
+    const again = join(h, "again.mp4");
+    writeFileSync(again, "second");
+    expect(() => writePeerFile(dir, "call_1-0-clip.mp4", { base64: false, data: "", from: again })).toThrow();
+    symlinkSync(v.file, join(dir, "call_2-0-clip.mp4"));
+    expect(() => writePeerFile(dir, "call_2-0-clip.mp4", { base64: false, data: "", from: again })).toThrow();
+    expect(readFileSync(v.file, "utf8")).toBe("mine");
+    expect(existsSync(again)).toBe(true);
   });
 });

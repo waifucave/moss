@@ -187,7 +187,7 @@ export class AgentTranscript {
   /** `caps`: each file's cap in bytes, `TRANSCRIPT_CAPS` by default. `sink`: an agent this computer runs for another
    *  (K-M3's placement on other computers): nothing is written here; each line, its secrets replaced, goes to the
    *  computer running the bot, which writes it (§6.5: `bots/<bot>/agents/` resolves to that computer). */
-  constructor(home: string, sessionId: string, bot?: string, caps: Readonly<Record<string, number>> = TRANSCRIPT_CAPS, opts: { sink?: (file: string, text: string) => void } = {}) {
+  constructor(home: string, sessionId: string, bot?: string, caps: Readonly<Record<string, number>> = TRANSCRIPT_CAPS, opts: { sink?: (file: string, text: string) => void; prepared?: boolean } = {}) {
     this.#caps = caps;
     this.#sink = opts.sink;
     const p = transcriptSteps(home, sessionId, bot);
@@ -195,7 +195,8 @@ export class AgentTranscript {
     this.treeDir = p.treeDir;
     this.#home = home;
     this.#steps = p.steps;
-    if (this.#sink) return;
+    // The member worker already made the folders. Every open still checks each one.
+    if (this.#sink || opts.prepared) return;
     try {
       if (!makeFolders(home, p.steps)) this.#broken = true;
     } catch {

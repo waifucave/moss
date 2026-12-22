@@ -34,6 +34,25 @@ export function appShortcut(input: KeyInput, platform: NodeJS.Platform): AppShor
   return undefined;
 }
 
+/** The tab chords: new tab (⌘T, Ctrl+T), close tab (⌘W, Ctrl+W: `appShortcut` calls the same press "close-window" and the app asks the shell first), and
+ *  next and previous tab (Ctrl+Tab, Ctrl+Shift+Tab, on every system). Which row a chord acts on (the panel's or the session strip's) is the shell's to
+ *  say, from where the focus is; a browser page's own chord comes with `where: "panel"`. */
+export type TabChord = "new" | "close" | "next" | "prev";
+
+export function tabChord(input: KeyInput, platform: NodeJS.Platform): TabChord | undefined {
+  if (input.type !== "keyDown" || input.alt) return undefined;
+  if (input.key === "Tab" && input.control && !input.meta) return input.shift ? "prev" : "next";
+  const primary = platform === "darwin" ? input.meta && !input.control : input.control && !input.meta;
+  if (!primary || input.shift) return undefined;
+  const key = input.key.toLowerCase();
+  return key === "t" ? "new" : key === "w" ? "close" : undefined;
+}
+
+/** What the app does with the close chord: the shell closes a tab while it has one to close; the window closes only when none is left. */
+export function closeChordGoes(tabs: { panel: number; sessions: number } | undefined): "tab" | "window" {
+  return tabs !== undefined && tabs.panel + tabs.sessions > 0 ? "tab" : "window";
+}
+
 /** Whether the app's own fallback card window may show. A headless run never shows a window on the owner's screen, except the
  *  sealed smoke run that asks for it (`MOSS_SMOKE_SEALED_FALLBACK=1`, an unpackaged or test-marked run) because it has to press
  *  the card's button; that one logs that it showed a window while headless. */

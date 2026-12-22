@@ -20,6 +20,8 @@ export interface RemoteViewport {
   place(target: RemoteTarget): void;
   /** One picture (a jpeg, png or webp, base64). */
   draw(frame: { format: string; width: number; height: number; data: string }): void;
+  /** A quiet bar at the top of the page area while the tab is loading, over whatever picture there is. */
+  setLoading?(on: boolean): void;
   /** The page's input, with whether it has the keyboard focus. */
   onInput(fn: (ev: ViewportInput, focused: boolean) => void): void;
   /** The real input the main process saw on the view's own contents. */
@@ -38,7 +40,8 @@ export interface RemoteViewDeps {
   log?(line: string): void;
 }
 
-interface Open { tab: string; stream?: string; vp: RemoteViewport; opening: boolean; closed: boolean }
+interface Picture { stream?: unknown; format?: unknown; width?: unknown; height?: unknown; data?: unknown }
+interface Open { view: string; tab: string; stream?: string; vp: RemoteViewport; opening: boolean; closed: boolean; pictured?: boolean }
 
 const SHOWN_HERE = (t: TabView) => t.place === "shown";
 
@@ -47,6 +50,9 @@ export class RemoteViews {
   readonly #targets = new Map<string, RemoteTarget>();
   readonly #open = new Map<string, Open>(); // by view name
   readonly #byStream = new Map<string, Open>();
+  /** The newest picture of each stream no view has yet, kept while a view is opening: the engine gives a tab's newest picture as it
+   *  opens the view, before the answer that names the stream, and a page at rest sends no other. */
+  readonly #early = new Map<string, Picture>();
   #on = false;
 
   constructor(private readonly deps: RemoteViewDeps) {}
@@ -68,6 +74,8 @@ export class RemoteViews {
     const before = this.#tabs.get(tab.id)?.view;
     if (tab.view !== before) this.deps.log?.(`browser: the host's tab ${tab.id} is ${tab.view !== undefined ? `placed in view ${tab.view}` : `out of any view (${tab.place})`}`);
     this.#tabs.set(tab.id, tab);
+    // A view already showing this tab follows its loading at once (no settling: the bar is not a place).
+    for (const o of this.#open.values()) if (o.tab === tab.id && !o.closed) o.vp.setLoading?.(tab.loading);
     for (const view of new Set([before, tab.view].filter((v): v is string => v !== undefined))) this.#sync(view);
   }
 
@@ -78,9 +86,15 @@ export class RemoteViews {
   }
 
   /** A `picture.frame` notification: drawn in the view whose stream it is. */
-  frame(p: { stream?: unknown; format?: unknown; width?: unknown; height?: unknown; data?: unknown }): void {
-    const o = typeof p.stream === "string" ? this.#byStream.get(p.stream) : undefined;
-    if (o === undefined || o.closed || typeof p.data !== "string" || typeof p.format !== "string") return;
+  frame(p: Picture): void {
+    if (typeof p.stream !== "string" || typeof p.data !== "string" || typeof p.format !== "string") return;
+    const o = this.#byStream.get(p.stream);
+    if (o === undefined) {
+      if ([...this.#open.values()].some((v) => v.opening)) this.#early.set(p.stream, p);
+      return;
+    }
+    if (o.closed) return;
+    if (o.pictured !== true) { o.pictured = true; this.deps.log?.(`browser: view ${o.view} has its first picture`); }
     o.vp.draw({ format: p.format, width: Number(p.width) || 0, height: Number(p.height) || 0, data: p.data });
   }
 
@@ -125,7 +139,8 @@ export class RemoteViews {
     if (now !== undefined) { now.vp.place(target); return; }
     const vp = this.deps.makeViewport();
     vp.place(target);
-    const o: Open = { tab: tab.id, vp, opening: true, closed: false };
+    vp.setLoading?.(tab.loading);
+    const o: Open = { view, tab: tab.id, vp, opening: true, closed: false };
     this.#open.set(view, o);
     vp.onInput((ev, focused) => this.#input(o, ev, focused));
     const size = { width: Math.max(16, Math.round(target.bounds.width)), height: Math.max(16, Math.round(target.bounds.height)) };
@@ -137,10 +152,12 @@ export class RemoteViews {
       o.stream = stream;
       this.#byStream.set(stream, o);
       this.deps.log?.(`browser: view ${view} shows the host's tab ${tab.id}`);
+      const early = this.#early.get(stream);
+      if (early !== undefined) this.frame(early);
     }, (e: unknown) => {
       o.opening = false;
       this.deps.log?.(`browser: the host's tab ${tab.id} didn't open in view ${view}: ${(e as Error).message}`);
-    });
+    }).finally(() => { if (![...this.#open.values()].some((v) => v.opening)) this.#early.clear(); });
   }
 
   #close(view: string): void {

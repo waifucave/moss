@@ -138,7 +138,7 @@ describe.skipIf(!ready || !node)("end to end against wrangler's local runtime", 
     }
   }, 30_000);
 
-  test("a webhook posted to the Worker reaches the computer's socket, opened, and is deleted once taken", async () => {
+  test("a webhook posted to the Worker reaches the environment's socket, opened, and is deleted once taken", async () => {
     const { client, deliveries } = computer("e2e-account-1", "laptop", memoryKeys());
     await client.start();
     await until(() => client.state === "open", "the connection");
@@ -156,7 +156,7 @@ describe.skipIf(!ready || !node)("end to end against wrangler's local runtime", 
     await client.stop();
   }, 30_000);
 
-  test("holds webhooks while the computer is away, and hands them over when it reconnects", async () => {
+  test("holds webhooks while the environment is away, and hands them over when it reconnects", async () => {
     const keys = memoryKeys();
     const first = computer("e2e-account-2", "desktop", keys);
     await first.client.start();
@@ -203,7 +203,7 @@ describe.skipIf(!ready || !node)("end to end against wrangler's local runtime", 
     await client.stop();
   }, 30_000);
 
-  test("a webhook at the production cap (1 MiB) reaches the computer, with two computers on the account", async () => {
+  test("a webhook at the production cap (1 MiB) reaches the environment, with two environments on the account", async () => {
     const laptop = computer("e2e-account-5", "laptop", memoryKeys());
     const desktop = computer("e2e-account-5", "desktop", memoryKeys());
     await laptop.client.start();

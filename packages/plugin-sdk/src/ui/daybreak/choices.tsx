@@ -1,0 +1,94 @@
+import { MossIcon } from "../icons";
+import { useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import { orderProviders, providerIdOf, type Orderable } from "@waifucave/moss-protocol/provider-order";
+
+// Only installed entries are offered. The catalog order fills gaps in this short list.
+const preferred = ["codex-oauth", "anthropic", "opencode-go"];
+export function recommendations<T extends Orderable>(rows: readonly T[]): T[] {
+  const ordered = orderProviders(rows, "");
+  const first = preferred.flatMap(id => ordered.filter(row => providerIdOf(row.id) === id));
+  return [...new Set([...first, ...ordered])].slice(0, 3);
+}
+
+export function ProviderChoices<T extends Orderable>({ rows, added, renderRow, repair }: {
+  rows: T[]; added(row: T): boolean; renderRow(row: T, alone: boolean): ReactNode; repair?: string;
+}) {
+  const [more, expand] = useState(false);
+  const [query, search] = useState("");
+  const input = useRef<HTMLInputElement>(null);
+  const trigger = useRef<HTMLButtonElement>(null);
+  const featured = recommendations(rows);
+  const extra = rows.filter(r => added(r) && !featured.includes(r));
+  const visible = more ? orderProviders(rows, query) : featured;
+  useLayoutEffect(() => {
+    if (repair) { expand(true); search(repair); }
+  }, [repair]);
+  useLayoutEffect(() => { if (more) input.current?.focus(); }, [more]);
+  const close = () => { expand(false); search(""); requestAnimationFrame(() => trigger.current?.focus()); };
+  return <div className="day-providers" onKeyDown={e => {
+    if (more && e.key === "Escape") { e.preventDefault(); e.stopPropagation(); close(); }
+  }}>
+    {more && <div className="day-search">
+      <input type="search" autoComplete="off" ref={input} aria-label="Search providers" placeholder="Search providers" value={query} onChange={e => search(e.target.value)} />
+      <button type="button" className="day-quiet" onClick={close}>Close</button>
+    </div>}
+    <ul className="day-results" aria-label={more ? "All providers" : "Suggested providers"}>
+      {visible.map(r => renderRow(r, visible.length === 1))}
+      {!visible.length && <li>No provider matches that.</li>}
+    </ul>
+    {!more && extra.length > 0 && <small>Added · {extra.map(r => r.name).join(", ")}</small>}
+    {!more && rows.length > featured.length && <button type="button" className="day-quiet" data-more-providers ref={trigger} onClick={() => expand(true)}>More providers</button>}
+  </div>;
+}
+
+export interface GuideModel { id: string; title: string; provider: string; efforts?: string[]; defaultEffort?: string }
+export function ModelChoice({ models, initial, initialEffort, scope, onPick }: {
+  models: GuideModel[]; initial: string; initialEffort?: string; scope: "Bot" | "First session";
+  onPick(model: string, effort?: string): void;
+}) {
+  const [id, choose] = useState(initial);
+  const [effort, setEffort] = useState<string>();
+  const [opened, open] = useState(false);
+  const [advanced, reveal] = useState(false);
+  const summary = useRef<HTMLButtonElement>(null);
+  const list = useRef<HTMLDivElement>(null);
+  const model = models.find(m => m.id === id);
+  const shown = effort ?? (id === initial ? initialEffort : undefined) ?? model?.defaultEffort;
+  const groups = new Map<string, GuideModel[]>();
+  if (opened) for (const m of models) {
+    if (!groups.has(m.provider)) groups.set(m.provider, []);
+    groups.get(m.provider)!.push(m);
+  }
+  useLayoutEffect(() => {
+    if (opened) (list.current?.querySelector<HTMLButtonElement>('[aria-pressed=true]') ?? list.current?.querySelector("button"))?.focus();
+  }, [opened]);
+  const close = () => { open(false); summary.current?.focus(); };
+  return <div className="day-model" onKeyDown={e => {
+    if (opened && e.key === "Escape") { e.stopPropagation(); e.preventDefault(); close(); }
+  }}>
+    <button type="button" className="setup__chosen day-summary" ref={summary} aria-expanded={opened}
+      data-setup-model-picker data-moss-model-picker data-setup-default={model?.id} data-moss-default={model?.id}
+      onClick={() => { open(!opened); reveal(false); }}>
+      {model ? <span><strong>{model.title}{shown && " · " + shown}</strong><span className="muted"> · {model.provider}</span></span> : "Choose a model"}
+      <MossIcon name={opened ? "chevron-up" : "chevron-down"} size={14} />
+    </button>
+    {opened && <div className="day-options" ref={list} aria-label="Models" role="group">
+      {[...groups].map(([provider, group]) => <section key={provider}>
+        <h3>{provider}</h3>
+        {group.map(row => <button key={row.id} type="button" data-guide-model={row.id} aria-pressed={id === row.id}
+          onClick={() => {
+            if (id !== row.id) { choose(row.id); setEffort(undefined); onPick(row.id); }
+            close();
+          }}>{row.title}{id === row.id && <MossIcon name="check" size={16} />}</button>)}
+      </section>)}
+    </div>}
+    {!opened && !!model?.efforts?.length && <>
+      <button type="button" className="day-quiet" data-advanced aria-expanded={advanced} onClick={() => reveal(!advanced)}>Advanced</button>
+      {advanced && <div className="day-options" role="group" aria-label={scope + " effort"}>
+        <h3>{scope} effort</h3>
+        {model.efforts.map(level => <button type="button" key={level} data-guide-effort={level} aria-pressed={shown === level}
+          onClick={() => { setEffort(level); onPick(id, level); }}>{level}{shown === level && <MossIcon name="check" size={16} />}</button>)}
+      </div>}
+    </>}
+  </div>;
+}

@@ -15,7 +15,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactElement } from "react";
 import type { Rect } from "../model/geometry";
 import { islandPlacement, overlayWindow, toFrameRect, type SurfaceEnvironment, type SurfaceWindowSpec } from "../model/placement";
-import { isSealed, type IslandCard, type QuestionCard } from "../model/cards";
+import type { Mood } from "@waifucave/moss-plugin-sdk/ui";
+import { isSealed, type CardFacePins, type IslandCard, type QuestionCard } from "../model/cards";
 import { Island, type IslandTabEntry, type IslandTimers } from "./Island";
 import type { LineSource } from "./Lines";
 
@@ -39,6 +40,8 @@ export interface IslandSurfaceProps {
   /** The plugins' lines (`island.line`). */
   lines?: LineSource;
   botName?: (id: string) => string | undefined;
+  botFace?: (id: string) => CardFacePins | undefined;
+  botMood?: (id: string) => Mood | undefined;
   onAnswerQuestion?: (card: QuestionCard, answers: Record<string, string>) => Promise<boolean> | boolean | void;
   host?: SurfaceHostApi;
   reducedMotion?: boolean;
@@ -128,6 +131,8 @@ export function IslandSurface(props: IslandSurfaceProps): ReactElement {
       lines={props.lines}
       mainFront={front}
       botName={props.botName}
+      botFace={props.botFace}
+      botMood={props.botMood}
       onAnswerQuestion={props.onAnswerQuestion}
       alwaysOpen={placement.mode === "window"}
       onRegions={onRegions}

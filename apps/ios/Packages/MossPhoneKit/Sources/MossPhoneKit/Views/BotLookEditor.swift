@@ -1,0 +1,283 @@
+import SwiftUI
+
+enum BotLook {
+    static let traits = ["shape", "color", "material", "eyes", "temper"]
+
+    static func updated(_ original: BotFaceSpec?, key: String, value: String) -> BotFaceSpec {
+        var face = original ?? BotFaceSpec()
+        switch key {
+        case "shape": face.shape = value
+        case "color": face.color = value
+        case "material": face.material = value
+        case "eyes": face.eyes = value
+        case "temper": face.temper = value
+        default: break
+        }
+        return face
+    }
+}
+
+/// Controls come from the selected bot's owning environment. Each choice saves
+/// only that trait. The draft stays local until the engine confirms the write.
+struct BotLookEditor: View {
+    let bot: Bot
+    let model: SettingsModel
+    let onChange: (String, String) -> Void
+    let onHelp: (SettingsEntry) -> Void
+    let onDone: () -> Void
+    @State private var tab = "look"
+    @State private var draft = ""
+    @State private var pending: (key: String, value: String)?
+    @State private var failure: String?
+    @FocusState private var naming: Bool
+
+    private var tabs: [SettingsSectionGroup] { model.botTabs(bot.id) }
+    private var builtIns: [SettingsSectionGroup] { tabs.filter { !$0.id.hasPrefix("plugin:") } }
+    private var plugins: [SettingsSectionGroup] { tabs.filter { $0.id.hasPrefix("plugin:") } }
+    private func field(_ key: String) -> SettingsEntry? {
+        let prefix = "bot:" + bot.id
+        guard let entry = model.entry(id: prefix + "." + key), entry.belongs == .bot(bot.id),
+              entry.section == prefix, entry.shown(in: .moss) else { return nil }
+        return entry
+    }
+    private func value(_ key: String) -> String? {
+        if let pending, pending.key == key { return pending.value }
+        return field(key)?.value?.editableText
+    }
+    private var name: String { value("name") ?? bot.name }
+    private var face: BotFaceSpec {
+        var current = bot.face ?? BotFaceSpec()
+        for key in BotLook.traits {
+            if let text = value(key), !text.isEmpty { current = BotLook.updated(current, key: key, value: text) }
+        }
+        return current
+    }
+    private var saving: Bool { pending != nil }
+    private var changedName: Bool { draft != name }
+
+    var body: some View {
+        VStack(spacing: 0) {
+            if builtIns.count > 1 {
+                Picker("Bot settings", selection: $tab) {
+                    ForEach(builtIns) { item in Text(item.title).tag(item.id) }
+                    if tab.hasPrefix("plugin:") { Text("Plugins").tag(tab) }
+                }
+                .pickerStyle(.segmented)
+                .padding(.horizontal).padding(.bottom, 8)
+            }
+            if !plugins.isEmpty {
+                ScrollView(.horizontal) {
+                    HStack {
+                        ForEach(plugins) { item in
+                            Button(item.title) { tab = item.id }
+                                .buttonStyle(.bordered)
+                                .accessibilityAddTraits(tab == item.id ? .isSelected : [])
+                        }
+                    }.padding(.horizontal)
+                }.scrollIndicators(.hidden)
+            }
+            if let failure {
+                Text(failure).font(.footnote).foregroundStyle(Theme.subtle)
+                    .padding(.horizontal).accessibilityIdentifier("look-error")
+            }
+            if !model.loadedSettings { Spacer(); DaybreakConnecting(loading: "Opening the bot’s look", compact: true, retry: { await model.reloadSettings() }); Spacer() }
+            else if tab == "look" {
+                #if DEBUG
+                if let sample = UserDefaults.standard.string(forKey: "materialSheet"),
+                   let choices = field("material")?.choices {
+                    MaterialSheet(sample: sample, choices: choices)
+                } else { look }
+                #else
+                look
+                #endif
+            }
+            else if let group = tabs.first(where: { $0.id == tab }) {
+                Form {
+                    ForEach(group.entries) { entry in
+                        SettingEntryRow(model: model, entry: entry, onHelp: { onHelp(entry) })
+                    }
+                }
+            }
+        }
+        .background(Color(uiColor: .systemGroupedBackground))
+        .navigationTitle(name)
+        .navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+            ToolbarItem(placement: .confirmationAction) {
+                Button("Done") {
+                    if changedName { saveName(close: true) } else { onDone() }
+                }.disabled(saving)
+            }
+        }
+        .interactiveDismissDisabled(saving || changedName)
+        .onAppear { draft = name }
+        .onChange(of: name) { old, new in if draft == old && !naming { draft = new } }
+        .onChange(of: model.environments.map(\.computer), initial: true) { _, names in
+            if let computer = bot.computer, names.contains(computer) { model.selectedEnvironment = computer }
+            else if let owner = model.environments.first(where: { env in env.entries.contains { $0.section == "bot:" + bot.id } }) {
+                model.selectedEnvironment = owner.computer
+            }
+        }
+    }
+
+    private var look: some View {
+        Form {
+            Section {
+                HStack {
+                    BotFaceView(name: name, face: face, mood: .listening, size: 78, tracksScroll: true)
+                        .padding(.trailing, 10)
+                    VStack(alignment: .leading, spacing: 5) {
+                        Text("Name").font(.footnote).foregroundStyle(Theme.subtle)
+                        TextField("Name", text: $draft)
+                            .font(.headline).focused($naming)
+                            .accessibilityIdentifier("look-name")
+                            .submitLabel(.done).onSubmit { saveName(close: false) }
+                            .disabled(field("name").map { !model.canEdit($0) } ?? true)
+                    }
+                    if changedName {
+                        Button("Save name", moss: .check) { saveName(close: false) }
+                            .labelStyle(.iconOnly).buttonStyle(.bordered).buttonBorderShape(.circle)
+                    }
+                }.padding(.vertical, 8)
+            }
+            if field("shape") == nil {
+                Text("Update MOSS on the computer to edit all face traits.").foregroundStyle(Theme.subtle)
+            }
+            ForEach(BotLook.traits, id: \.self) { key in
+                if let entry = field(key), let choices = entry.choices {
+                    Section {
+                        if key == "shape" || key == "color" || key == "material" {
+                            LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 4), count: 5), spacing: 6) {
+                                ForEach(choices) { option in swatch(key, option: option) }
+                            }
+                            .padding(.vertical, 4)
+                        } else {
+                            let selection = Binding(get: { value(key) ?? "" }, set: { save(key, $0) })
+                            Picker(SettingsModel.nameInTab(entry), selection: selection) {
+                                ForEach(choices) { option in Text(option.title).tag(option.value.editableText) }
+                            }
+                            .pickerStyle(.segmented)
+                            .accessibilityIdentifier("look-" + key)
+                        }
+                    } header: { FormHeader(SettingsModel.nameInTab(entry)) }
+                    .disabled(!model.canEdit(entry))
+                }
+            }
+        }
+        .contentMargins(.top, 8, for: .scrollContent)
+        .disabled(saving)
+        .accessibilityIdentifier("bot-tab-look")
+    }
+
+    private func swatch(_ key: String, option: SettingChoice) -> some View {
+        let choice = option.value.editableText
+        let selected = value(key) == choice
+        return Button {
+            save(key, choice)
+        } label: {
+            ZStack {
+                if key == "color" {
+                    Circle().fill(Color(uiColor: CardPalette.uiColor(choice).resolvedColor(with: UITraitCollection(userInterfaceStyle: .dark))))
+                        .frame(width: 31, height: 31)
+                } else {
+                    BotFaceView(name: name, face: BotLook.updated(face, key: key, value: choice), size: 32)
+                        .environment(\.drawerFacesPaused, true)
+                }
+                if selected { Circle().strokeBorder(.primary, lineWidth: 2).frame(width: 43, height: 43) }
+            }
+            .frame(minWidth: 44, minHeight: 44)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(option.title)
+        .accessibilityIdentifier("look-" + key + "-" + choice)
+        .accessibilityAddTraits(selected ? .isSelected : [])
+    }
+
+    private func saveName(close: Bool) {
+        naming = false
+        let text = draft.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !text.isEmpty, text.utf16.count <= 80 else {
+            draft = name
+            failure = "Use 1 to 80 characters."
+            return
+        }
+        draft = text
+        save("name", text, close: close)
+    }
+
+    private func save(_ key: String, _ text: String, close: Bool = false) {
+        guard !saving else { return }
+        guard text != value(key) else { if close { onDone() }; return }
+        pending = (key, text)
+        failure = nil
+        Task {
+            let accepted = await model.saveLook(bot: bot.id, key: key, value: text)
+            pending = nil
+            if accepted {
+                onChange(key, text)
+                if close { onDone() }
+            } else {
+                if key == "name" { draft = name }
+                failure = "Couldn’t save. Your previous look is back."
+            }
+        }
+    }
+}
+
+#if DEBUG
+/// Two bodies per phone-width page. Use the same settled instant as the desktop gallery.
+private struct MaterialSheet: View {
+    let sample: String
+    let choices: [SettingChoice]
+    private var mood: String { String(sample.prefix { $0 != "-" }) }
+    private var shapes: [String] { sample.hasSuffix("-a") ? ["tile", "drop"] : ["dome", "loaf"] }
+
+    var body: some View {
+        VStack(spacing: 6) {
+            Text("Living bots · \(mood) · 120 + 24").font(.headline)
+            ForEach(choices) { choice in
+                HStack(spacing: 6) {
+                    Text(choice.title).font(.caption).frame(width: 40, alignment: .leading)
+                    ForEach(shapes, id: \.self) { shape in
+                        let color = ["tile": "coral", "drop": "gold", "dome": "mint", "loaf": "orchid"][shape]
+                        let face = BotFaceSpec(shape: shape, color: color, eyes: "round", temper: "steady", material: choice.value.editableText)
+                        MaterialSample(name: shape, face: face, mood: mood, size: 120)
+                        MaterialSample(name: shape, face: face, mood: mood, size: 24)
+                    }
+                }
+            }
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background(Color(uiColor: .systemBackground))
+    }
+}
+
+private struct MaterialSample: View {
+    let name: String
+    let face: BotFaceSpec
+    let mood: String
+    let size: CGFloat
+    @Environment(\.colorScheme) private var scheme
+    @State private var frame: FaceAnimator.Frame?
+
+    var body: some View {
+        Canvas { context, bounds in frame?.draw(in: &context, bounds: bounds) }
+            .frame(width: size * BotFaceView.canvasScale, height: size * BotFaceView.canvasScale)
+            .frame(width: size, height: size)
+            .task(id: scheme) {
+                let key = UUID().uuidString
+                let look = BotFaceView.look(name: name, face: face)
+                let animator = FaceAnimator.shared
+                var sample: FaceAnimator.Frame?
+                for _ in 0..<82 {
+                    if Task.isCancelled { break }
+                    sample = await animator.frame(key: key, look: look, name: name, face: face, mood: mood,
+                                                  size: size, dark: scheme == .dark, dt: 1.0 / 30)
+                }
+                await animator.drop(key)
+                if !Task.isCancelled { frame = sample }
+            }
+    }
+}
+#endif

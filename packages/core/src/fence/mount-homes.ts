@@ -43,7 +43,7 @@ export function setOtherMossHomes(homes: readonly string[]): void {
 export const MOSS_HOMES_MAX = 32;
 
 /** The person's line when more MOSS homes started since boot than are kept apart. */
-export const TOO_MANY_HOMES_LINE = "Too many MOSS installs have started on this computer since it was last restarted. Folders from other computers come back after a restart.";
+export const TOO_MANY_HOMES_LINE = "Too many MOSS installs have started on this environment since it was last restarted. Folders from other environments come back after a restart.";
 
 const allHomes = (mossHome: string) => [...new Set([mossHome, ...defaultMossHomeSpellings(), ...others])];
 

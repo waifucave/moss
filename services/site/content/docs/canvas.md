@@ -9,6 +9,8 @@ MOSS Code opens on a canvas of your sessions. Each session is a block, and lines
 
 {{picture moss-code-canvas "MOSS Code's canvas with sample sessions: Fix login redirect loop, idle; Run the dev server, waiting on one background job, with a dashed edge; Profile checkout page load, running and lit; and MOSS, a bot, joined by a line to Study notes, the session it started." "Sessions on MOSS's own coding agent, and the bot that started one of them."}}
 
+A [project](/docs/projects/) links its main agent to the member sessions it starts. Open the project tab to see each member’s state.
+
 ## A block
 
 Each block shows the agent's mark, the session's title, its model and effort, and one line saying where it is:
@@ -31,7 +33,7 @@ The bar at the top counts your sessions. **Hide ended** takes the ended ones off
 
 ## Starting a session
 
-Press **+** on the bar, or **New session** in the sidebar. Pick the **Agent**, its **Model and effort** and the **Folder** it works in, each already set to what you used last, then press **Create session**. An agent that isn't installed on this computer is marked *not installed*.
+Press **+** on the bar, or **New session** in the sidebar. Pick the **Agent**, its **Model and effort** and the **Folder** it works in, each already set to what you used last, then press **Create session**. An agent that isn't installed on this environment is marked *not installed*.
 
 ## Writing to a session from the canvas
 

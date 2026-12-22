@@ -12,7 +12,7 @@
   flex-direction: column;
   gap: var(--moss-space-xs);
   width: 100%;
-  max-width: 832px;
+  max-width: calc(var(--cl-input-width, 768px) + 64px);
   margin: 0 auto;
   padding: 0 var(--moss-space-xxl);
   color: var(--moss-composer-text);
@@ -21,30 +21,40 @@
   line-height: var(--moss-font-line-body);
 }
 
-.cl-composer button {
+/* `:where` so a button's own class keeps its size: as `.cl-composer button` this outranked it, and the model read larger than the level. */
+:where(.cl-composer) button {
   font: inherit;
-}
-
-.cl-composer :focus-visible {
-  outline: 2px solid var(--moss-color-focus);
-  outline-offset: 2px;
 }
 
 /* The box: attachments, then the row of + / text / microphone / send. */
 .cl-composer__box {
+  --cl-solid: var(--moss-composer-background);
   position: relative;
   display: flex;
   flex-direction: column;
   gap: var(--moss-space-s);
   padding: 7px 6px 7px 5px;
-  border: 1px solid var(--moss-composer-rim);
+  border: 1px solid var(--cl-control-rim, var(--moss-composer-rim));
   border-radius: var(--moss-composer-radius);
-  background: var(--moss-composer-background);
+  z-index: 0;
+}
+
+/* Only the empty paint below the editor samples the backdrop. */
+.cl-composer__box::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: max(0px, var(--moss-composer-radius) - 1px);
+  z-index: -1;
+  pointer-events: none;
+  background: var(--cl-material-fill);
+  backdrop-filter: var(--cl-material-filter);
+  will-change: var(--cl-control-layer, auto);
 }
 
 /* The field shows its focus on the box around it. */
 .cl-composer__box:focus-within {
-  border-color: var(--moss-color-focus);
+  border-color: var(--moss-color-hairline-raised);
 }
 
 .cl-composer__row {
@@ -150,6 +160,12 @@
   padding: 0 var(--moss-space-s) 2px;
 }
 
+/* Keep the permission and model labels above the transcript's soft edge. */
+.cl-composer__under:not([data-inside]) {
+  position: relative;
+  z-index: 1;
+}
+
 .cl-composer__spacer {
   flex: 1 1 auto;
 }
@@ -164,15 +180,62 @@
   display: inline-flex;
   align-items: center;
   gap: 6px;
+  flex: 0 1 auto;
+  min-width: 0;
   min-height: 28px;
   padding: 0 var(--moss-space-s);
   border: none;
   border-radius: var(--moss-radius-small);
   background: transparent;
   color: var(--moss-color-text-muted);
+  /* A button does not take the page font by itself: without this the model picker reads larger than the level beside it. */
+  font: inherit;
   font-size: var(--moss-font-size-label);
+  white-space: nowrap;
   cursor: pointer;
 }
+
+/* The footer is one line whatever the names' lengths or the room (a side panel leaves about 380 px): a pill never wraps.
+   Whole parts give way first (Composer.tsx, `data-drop`): the effort word, then the computer's name; the full text is in the
+   tooltips. Only then do the mode and the model fade over their last 24 px (docs/brand.md, the fade), never an "…". */
+/* A page's own "button { font: inherit }" (the app window's .moss-page button, 0-1-1) outranks the class above and drew the model
+   picker at the body size beside the level's label size: the pill's size holds at a higher rank (the owner, 2026-12-20: the model
+   the same size as the level). */
+.cl-composer .cl-composer__pill {
+  font-size: var(--moss-font-size-label);
+}
+
+.cl-composer__pill > svg {
+  flex: none;
+}
+
+.cl-composer__under[data-drop="1"] [data-drop-order="1"],
+.cl-composer__under[data-drop="2"] [data-drop-order] {
+  display: none;
+}
+
+.cl-composer__pill-label,
+.cl-composer__pill-detail {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: clip;
+  animation: cl-fade-end linear both;
+  animation-timeline: scroll(self inline);
+  white-space: nowrap;
+}
+
+/* Keep the same mask on measured overflows when the scroll animation is inactive. */
+.cl-composer__pill-label[data-overflowing],
+.cl-composer__pill-detail[data-overflowing] {
+  mask-image: linear-gradient(to right, var(--moss-color-text) calc(100% - var(--cl-fade, 24px)), transparent);
+}
+
+.cl-composer__pill-request {
+  flex: none;
+  white-space: nowrap;
+}
+
 
 /* A level that can't be asked for from here yet: a label, not a control. */
 .cl-composer__pill--static {
@@ -236,7 +299,7 @@
 
 .cl-composer__menu-section + .cl-composer__menu-section {
   padding-top: var(--moss-space-xs);
-  border-top: 1px solid var(--moss-color-hairline);
+  border-top: var(--moss-line-width) solid var(--moss-color-hairline);
 }
 
 .cl-composer__menu-title {
@@ -286,7 +349,7 @@
 .cl-composer__menu-note {
   margin: 0;
   padding: var(--moss-space-xs) var(--moss-space-s) 2px;
-  border-top: 1px solid var(--moss-color-hairline);
+  border-top: var(--moss-line-width) solid var(--moss-color-hairline);
   color: var(--moss-color-text-muted);
   font-size: var(--moss-font-size-caption);
 }
@@ -332,7 +395,9 @@
   overflow: hidden;
   color: var(--moss-color-text-secondary);
   font-size: var(--moss-font-size-caption);
-  text-overflow: ellipsis;
+  text-overflow: clip;
+  animation: cl-fade-end linear both;
+  animation-timeline: scroll(self inline);
   white-space: nowrap;
 }
 
@@ -364,7 +429,7 @@
 .cl-composer__slash-note {
   margin: 0;
   padding: var(--moss-space-xs) var(--moss-space-s) 2px;
-  border-top: 1px solid var(--moss-color-hairline);
+  border-top: var(--moss-line-width) solid var(--moss-color-hairline);
   color: var(--moss-color-text-muted);
   font-size: var(--moss-font-size-caption);
 }
@@ -444,7 +509,9 @@
 .cl-composer__attachment-name {
   min-width: 0;
   overflow: hidden;
-  text-overflow: ellipsis;
+  text-overflow: clip;
+  animation: cl-fade-end linear both;
+  animation-timeline: scroll(self inline);
   white-space: nowrap;
 }
 
@@ -481,7 +548,8 @@
   justify-content: center;
   border: 2px dashed var(--moss-color-accent);
   border-radius: var(--moss-composer-radius);
-  background: var(--moss-color-accent-soft);
+  /* The wash is a translucent neutral now, so the box's own fill goes under it: what the drop covers stays covered. */
+  background: linear-gradient(var(--moss-color-accent-soft), var(--moss-color-accent-soft)), var(--moss-composer-background);
   color: var(--moss-color-accent-text);
   font-size: var(--moss-font-size-control);
 }
@@ -506,5 +574,16 @@
 @media (prefers-reduced-motion: reduce) {
   .cl-composer * {
     transition: none;
+  }
+}
+
+/* The fade (docs/brand.md): a text that does not fit fades out over its last --cl-fade (24 px), never an "…". The mask is an animation on
+   the text's own inline scroll timeline: it applies only while the text overflows (a text that fits has no scroll range, so the timeline is
+   inactive and nothing is drawn). */
+@keyframes cl-fade-end {
+  from,
+  to {
+    -webkit-mask-image: linear-gradient(to right, var(--moss-color-text) calc(100% - var(--cl-fade, 24px)), transparent);
+    mask-image: linear-gradient(to right, var(--moss-color-text) calc(100% - var(--cl-fade, 24px)), transparent);
   }
 }

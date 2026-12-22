@@ -24,6 +24,7 @@
 // clover-sdk's ACP package (plan §4 K) once that package exists; K-M3 adds the agent side there for the inherited
 // coding agent.
 import { realpathSync } from "node:fs";
+import { realHome } from "../real-home";
 import { join } from "node:path";
 import type { Level } from "@waifucave/moss-protocol";
 import type { AgentBackend } from "../contracts/agent-backend";
@@ -47,7 +48,7 @@ import type { PluginPartsSource } from "./placement";
 import { contributedBackends, ContributedBackendCache, type ContributedBackend } from "./plugin-backends";
 import { AdapterStore } from "./adapter/store";
 import type { IndexFetch } from "../registry/indexes/client";
-import { pluginBun } from "../registry/plugin-run";
+import { pluginBunForStart } from "../registry/plugin-run";
 import { BackendModelLists, reportedModels } from "./model-list";
 import { ADMISSIONS } from "./sandbox/admission";
 import type { PluginRegistry } from "../contracts/plugin-registry";
@@ -125,13 +126,21 @@ export interface AgentsOptions {
   glossary?: AgentManagerOptions["glossary"];
   /** A computer's level, for the read-only mode of an agent that acts without asking; read-only when unknown. */
   levelOf?: (computer: string) => Level | undefined;
+  /** The person's stored `computers.mode`, live (`AgentManagerOptions.shellMode`). */
+  shellMode?: () => string | undefined;
+  /** This computer's judgement of a harness transfer's reads and writes on this disk (`AgentManagerOptions.judgeHere`). */
+  judgeHere?: AgentManagerOptions["judgeHere"];
+  /** The group the coding harnesses are fed (`AgentManagerOptions.group`): none until G4's exec tools are injected. */
+  group?: AgentManagerOptions["group"];
+  /** The device a delegating session is attached to now (`AgentManagerOptions.attachedOf`). */
+  attachedOf?: (session: string) => string | undefined;
   /** The levels changed (the computer registry's `watch`): running agents follow straight away (`levelsChanged`). */
   watchLevels?: (fn: () => void) => () => void;
   /** The pause switch (lane D's gate): paused, delegated agents are held. */
   pause?: AgentPauseGate;
   /** MOSS's own coding agent (`moss-code`) on the embedded runtime: lane A's embedded-session seam
    *  (`embeddedSessionOptions`, `fillProvider`) and the user's default model. Without it the backend isn't offered. */
-  mossCode?: Pick<MossCodeDeps, "baseOptions" | "fillProvider" | "defaultModel" | "defaultEffort" | "query" | "tasks" | "windowsShell" | "sandboxReady" | "readRules">;
+  mossCode?: Pick<MossCodeDeps, "execTool" | "baseOptions" | "fillProvider" | "defaultModel" | "defaultEffort" | "query" | "tasks" | "windowsShell" | "sandboxReady" | "readRules" | "questions" | "routing">;
   /** Agents on other computers (K-M3, remote.ts), over lane J's link: the transport, the computers' devices, who may
    *  call, and this computer's lease fence (#237). Without it, an agent runs only here. */
   peers?: Pick<AgentPeersOptions, "transport" | "computer" | "mayCall" | "fence">;
@@ -147,6 +156,8 @@ export interface AgentsOptions {
   readRulesGap?: AgentManagerOptions["readRulesGap"];
   /** Each agent or coding session's turn as it starts (the manager's `turnStarted`). */
   turnStarted?: AgentManagerOptions["turnStarted"];
+  /** The device line due before a user's message (the manager's `deviceLine`). */
+  deviceLine?: AgentManagerOptions["deviceLine"];
   /** The host's exchange depths, shared with the bots' `SendMessage` (`DurableSessionHost.depths`). */
   depths?: AgentManagerOptions["depths"];
   log?: (line: string) => void;
@@ -163,7 +174,7 @@ function realOrSelf(path: string): string {
 export function homeFoldersOf(home: string): string[] {
   let real = home;
   try {
-    real = realpathSync(home);
+    real = realHome(home);
   } catch {
     // Not made yet: the written path is all there is.
   }
@@ -210,7 +221,11 @@ export function createAgents(o: AgentsOptions): { manager: AgentManager; moss: B
     ...(o.readRulesGap ? { readRulesGap: o.readRulesGap } : {}),
     backends: () => backends(),
     bridge: { ...bridgeCommand(), socketPath },
-    watchdog: new StallWatchdog({ clock: o.clock }),
+    ...(o.shellMode === undefined ? {} : { shellMode: o.shellMode }),
+    ...(o.judgeHere === undefined ? {} : { judgeHere: o.judgeHere }),
+    ...(o.group === undefined ? {} : { group: o.group }),
+    ...(o.attachedOf === undefined ? {} : { attachedOf: o.attachedOf }),
+    watchdog: new StallWatchdog({ clock: o.clock, ...(o.log ? { log: o.log } : {}) }),
     oks: new FileAgentOks(o.home),
     // Only an agent of the bundled tree has its name in a card's title; by its install record (`approvals/title-name.ts`).
     bundledPlugin: (pluginId) => { const r = o.registry?.get(pluginId); return r !== undefined && isBundledMoss(r); },
@@ -224,6 +239,7 @@ export function createAgents(o: AgentsOptions): { manager: AgentManager; moss: B
     ...(o.botWriteRoots ? { childCommandsHeld: (c: { bot: string; parent?: string; rootPath: string; level: Level | undefined }) => grantsCover(o.botWriteRoots!(c.parent, c.bot, c.level), c.rootPath, botChildHomes.os) } : {}),
     childRunsLater: (c, path) => botChildRunsLater(c.fence, { ...botChildHomes, root: c.rootPath, level: c.level }, path),
     ...(o.turnStarted ? { turnStarted: o.turnStarted } : {}),
+    ...(o.deviceLine ? { deviceLine: o.deviceLine } : {}),
     ...(o.depths ? { depths: o.depths } : {}),
     ...(o.log ? { log: o.log } : {}),
     modelsReported: (b, s) => {
@@ -258,7 +274,7 @@ export function createAgents(o: AgentsOptions): { manager: AgentManager; moss: B
     ...(c.bundled && c.id in place ? { place: place[c.id as keyof typeof place] } : {}),
     ...(c.file.readOnlyMode ? { readOnlyMode: c.file.readOnlyMode } : {}),
     ...(c.modelList ? { modelList: c.modelList } : {}),
-    ...(c.adapter ? { adapter: c.adapter, adapters, runtime: () => pluginBun(o.home) } : {}),
+    ...(c.adapter ? { adapter: c.adapter, adapters, runtime: () => pluginBunForStart(o.home) } : {}),
   });
   const cache = new ContributedBackendCache(build);
   // Core backends: MOSS's own coding agent and lane A's in-process subagents.

@@ -13,7 +13,9 @@ import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { startFakeEngine, type FakeEngine } from "./fake-engine/engine";
+import { BOTS, botId } from "./fake-engine/fixtures";
 import { pagePng } from "./picture";
+import { IDLE_WORK_FILE } from "../src/main/render-marker";
 
 const root = join(import.meta.dir, "..");
 const ci = process.env.CI === "true" && process.env.MOSS_UI_TESTS === "1";
@@ -143,4 +145,77 @@ describe.skipIf(!enabled)("MOSS in Electron, headless, against the fake engine",
       await e.close();
     }
   }, 120_000);
+
+  test("the list rests, one thinking bot stays under budget, hides completely and wakes to work", async () => {
+    const home = mkdtempSync(join(tmpdir(), "mu-idle-"));
+    tmp.push(home);
+    const e = await startFakeEngine({ home, noCards: true, peerPid: () => pid });
+    // Put all bots idle (Onyx stays asleep) so the bot list is genuinely idle.
+    for (const b of BOTS) {
+      e.feed.set({ subject: { kind: "bots", id: botId(b.name) }, state: b.mood === "asleep" ? "asleep" : "idle", name: b.name, since: Date.now() - b.ago * 60_000 });
+    }
+    const out = join(home, "idle-measure.json");
+    const workMarker = join(home, IDLE_WORK_FILE);
+    let phase = "";
+    const watchWork = setInterval(() => {
+      if (!existsSync(workMarker)) return;
+      const next = readFileSync(workMarker, "utf8");
+      if (next === phase || (next !== "thinking" && next !== "working")) return;
+      phase = next;
+      e.feed.set({ subject: { kind: "bots", id: "juniper" }, state: next, name: "Juniper", ...(next === "working" ? { tool: "Read" } : {}), since: Date.now() });
+    }, 100);
+    try {
+      const env: NodeJS.ProcessEnv = { ...process.env, MOSS_HOME: home, MOSS_USER_DATA: join(home, "user-data"), MOSS_TEST_FRONT: "1", ELECTRON_ENABLE_LOGGING: "1" };
+      delete env.MOSS_PROFILE;
+      delete env.ELECTRON_RUN_AS_NODE;
+      delete env.MOSS_APP_TOKEN;
+      const child = spawn(electron(), [root, `--moss-idle-measure=${out}`, "--force-prefers-no-reduced-motion"], { env, stdio: ["ignore", "pipe", "pipe"] });
+      pid = child.pid;
+      let output = "";
+      child.stdout.on("data", (d: Buffer) => { output += d.toString(); });
+      child.stderr.on("data", (d: Buffer) => { output += d.toString(); });
+      await new Promise<void>((resolve) => {
+        const t = setTimeout(() => { child.kill("SIGKILL"); resolve(); }, 120_000);
+        child.on("exit", () => { clearTimeout(t); resolve(); });
+      });
+      expect(existsSync(out), output.slice(-6000)).toBe(true);
+      interface Phase { seconds: number; frames: number; framesPerSec: number; draws: number; drawsPerSec: number; faces?: number; byFace?: Record<string, number> }
+      interface HiddenPhase extends Phase { mainFrames: number; docFrames: number }
+      interface IdleResult { ok: boolean; platform: string; visibleWindows: number; start: { seconds: number; framesPerSec: number; cpuByType: Record<string, number>; reduced: boolean; shownLightMs: number; hiddenLightMs: number; light: number }; idle: Phase & { faces: number; cpuSeconds20s: number; cpuByType20s: Record<string, number> }; hidden: HiddenPhase; thinking: Phase & { visible: boolean; thinkingDraws: Record<string, number>; cpuByType20s: Record<string, number> }; working: Phase }
+      const m = JSON.parse(readFileSync(out, "utf8")) as IdleResult;
+      console.log(`IDLE-MEASURE [${m.platform}] faces=${m.idle.faces} | idle: ${m.idle.framesPerSec} fps (${m.idle.drawsPerSec} draws/s, 20s CPU=${m.idle.cpuSeconds20s}s ${JSON.stringify(m.idle.cpuByType20s)}) | hidden: ${m.hidden.framesPerSec} fps (main=${m.hidden.mainFrames}, doc=${m.hidden.docFrames}, draws=${m.hidden.draws}) | working: ${m.working.framesPerSec} fps (${m.working.drawsPerSec} draws/s)`);
+      expect(m.ok, output.slice(-6000)).toBe(true);
+      expect(m.visibleWindows).toBe(0);
+      // The start page's breathing light: the same ceiling and floor, and nothing once the window is put away.
+      console.log(`START-MEASURE [${m.platform}] ${m.start.framesPerSec} fps, reduced motion ${m.start.reduced}, the light moved ${m.start.shownLightMs} ms while shown and ${m.start.hiddenLightMs} ms while hidden, CPU seconds ${JSON.stringify(m.start.cpuByType)}`);
+      expect((m.start.cpuByType.GPU ?? 0) / m.start.seconds).toBeLessThanOrEqual(0.25);
+      expect(m.start.framesPerSec).toBeGreaterThanOrEqual(10);
+      expect(m.start.light).toBeGreaterThan(0);
+      expect(m.start.hiddenLightMs).toBe(0);
+      // Same quarter-core ceiling as the host acceptance row, over the measured idle interval.
+      expect((m.idle.cpuByType20s.GPU ?? 0) / m.idle.seconds).toBeLessThanOrEqual(0.25);
+      expect(m.idle.faces).toBeGreaterThanOrEqual(9);
+      console.log(`THINKING-MEASURE [${m.platform}] ${m.thinking.framesPerSec} fps, paints ${JSON.stringify(m.thinking.thinkingDraws)}, CPU seconds ${JSON.stringify(m.thinking.cpuByType20s)}`);
+      expect(m.thinking.visible).toBe(true);
+      for (const surface of ["face face--list", "face face--header", "dots"]) {
+        expect((m.thinking.thinkingDraws[surface] ?? 0) / m.thinking.seconds).toBeGreaterThanOrEqual(10);
+      }
+      expect(m.thinking.framesPerSec).toBeGreaterThanOrEqual(10);
+      expect((m.thinking.cpuByType20s.GPU ?? 0) / m.thinking.seconds).toBeLessThanOrEqual(0.25);
+      // Hidden window (both main-process hide/pause and Page Visibility API) must draw 0 frames.
+      expect(m.hidden.mainFrames).toBe(0);
+      expect(m.hidden.docFrames).toBe(0);
+      expect(m.hidden.frames).toBe(0);
+      expect(m.hidden.draws).toBe(0);
+      // Idle bot list must rest at a low frame rate (a few frames/sec at most).
+      expect(m.idle.framesPerSec).toBeLessThanOrEqual(5);
+      // Working bot must animate actively without dragging all idle siblings up to full rate.
+      expect(m.working.framesPerSec).toBeGreaterThan(m.idle.framesPerSec * 2);
+      expect(m.working.framesPerSec).toBeGreaterThanOrEqual(10);
+      expect(m.working.drawsPerSec).toBeLessThan(m.working.framesPerSec * 5);
+    } finally {
+      clearInterval(watchWork);
+      await e.close();
+    }
+  }, 150_000);
 });

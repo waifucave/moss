@@ -56,12 +56,12 @@ export function takeEraseResult(home: string, uid: number | undefined = process.
     return undefined;
   }
   // True after an erase and on a brand-new install alike (a signal planted beside a new home reads as erased).
-  if (r.result === "erased") return { ok: true, message: "MOSS is starting fresh on this computer.", detail: "Nothing MOSS kept here before is left. The apps themselves stay until you uninstall them." };
+  if (r.result === "erased") return { ok: true, message: "MOSS is starting fresh on this environment.", detail: "Nothing MOSS kept here before is left. The apps themselves stay until you uninstall them." };
   if (r.result !== "partial") return undefined;
   const words = [...new Set((Array.isArray(r.left) ? r.left : []).flatMap((k) => (typeof k === "string" && Object.hasOwn(KIND_WORDS, k) ? [KIND_WORDS[k]!] : [])))];
   return {
     ok: false,
     message: "MOSS couldn't erase everything.",
-    detail: words.length > 0 ? `Still on this computer: ${words.join(", ")}. You can try Erase everything again in Settings.` : "Some of it is still on this computer. You can try Erase everything again in Settings.",
+    detail: words.length > 0 ? `Still on this environment: ${words.join(", ")}. You can try Erase everything again in Settings.` : "Some of it is still on this environment. You can try Erase everything again in Settings.",
   };
 }

@@ -10,7 +10,7 @@ import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import * as openpgp from "openpgp";
-import { generateRepoKey, metadata, refreshTree, RELEASE_VALID_DAYS, signRelease, signTree } from "./linux-repo";
+import { generateRepoKey, metadata, promoteSuite, refreshTree, RELEASE_VALID_DAYS, signRelease, signTree } from "./linux-repo";
 
 const ok = (cmd: string[]): boolean => (spawnSync(cmd[0]!, cmd.slice(1), { stdio: "inherit" }).status ?? 1) === 0;
 
@@ -83,6 +83,18 @@ writeFileSync(inReleasePath, readFileSync(inReleasePath, "utf8").replace("Suite:
 const tampered = aptGet();
 if (tampered.ok) failures.push("apt-get update accepted a changed InRelease");
 
+// ---- a promoted stable suite (`linux-repo.ts promote`): a beta tree's Packages under `stable`, signed, through the same apt-get update ----
+const betaRepo = join(dir, "beta-repo");
+metadata([debs], "beta", betaRepo);
+const promoted = join(dir, "promoted");
+promoteSuite(betaRepo, promoted, "0.0.1");
+await signTree(promoted, key, k.publicKey);
+writeFileSync(join(apt, "sources.list"), `deb [arch=amd64 signed-by=${join(promoted, "moss-archive-keyring.asc")}] file:${join(promoted, "apt")} stable main\n`);
+const stable = aptGet();
+if (!stable.ok) failures.push(`apt-get update refused the promoted stable suite:\n${stable.out}`);
+const stableShown = spawnSync("apt-cache", [...aptOptions, "show", "moss-fixture"], { encoding: "utf8" });
+if ((stableShown.status ?? 1) !== 0 || !stableShown.stdout.includes("Version: 0.0.1")) failures.push(`apt-cache doesn't know the promoted stable suite's package:\n${stableShown.stdout}${stableShown.stderr}`);
+
 for (const f of failures) console.error(`linux-repo-verify: ${f}`);
-if (failures.length === 0) console.log("linux-repo-verify: gpgv and sqv accept the signatures and refuse a changed Release; apt-get update takes the signed file:// repository, refuses it expired until refreshed, and refuses a changed InRelease");
+if (failures.length === 0) console.log("linux-repo-verify: gpgv and sqv accept the signatures and refuse a changed Release; apt-get update takes the signed file:// repository, refuses it expired until refreshed, and refuses a changed InRelease; a stable suite promoted from a beta tree updates the same way");
 process.exit(failures.length === 0 ? 0 : 1);

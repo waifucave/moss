@@ -2,8 +2,9 @@
 // searchable, and one plugin opened: what it is, where it came from, what its OK lets it do, the tools it gives, its
 // settings (a key only as saved or not, entered in the app's own key dialog), its sign-ins and its log. Removing it and
 // signing out ask on a sealed card the core raises; the page says so.
-import { useEffect, useState } from "react";
-import { MossMark, IconPlugin, IconSearch } from "./icons";
+import { useEffect, useState, type KeyboardEvent } from "react";
+import { MossMark, IconBack, IconPlugin, IconSearch } from "./icons";
+import { withCode, withoutTicks } from "./inline-code";
 import { S } from "./strings";
 import type { DetailProps, DetailSetting, InstalledGroup, InstalledPlugin, InstalledProps } from "./types";
 
@@ -14,7 +15,7 @@ const GROUP_OF: Record<InstalledPlugin["state"], InstalledGroup> = {
 const GROUPS: InstalledGroup[] = ["attention", "on", "off"];
 
 /** The registry's reason for a plugin whose `platforms` leave this computer out ("Not for this computer: it supports …"). */
-const NOT_HERE = "Not for this computer";
+const NOT_HERE = "Not for this environment";
 
 /** A state in words, with its reason when the reason says more ("Waiting for your OK: waiting for your OK" doesn't). */
 export function stateText(state: InstalledPlugin["state"], reason: string | undefined): string {
@@ -103,7 +104,7 @@ function Row({ p, onOpen, onAppParts }: { p: InstalledPlugin; onOpen: () => void
           {[p.id, p.version, p.source, p.children.length > 0 ? S.children(p.children.length) : undefined].filter(Boolean).join(" · ")}
         </span>
         <Labels labels={p.labels} />
-        {p.description && <span className="cl-plugin-index__line" title={p.description}>{p.description}</span>}
+        {p.description && <span className="cl-plugin-index__line" title={withoutTicks(p.description)}>{withCode(p.description)}</span>}
         <AppPartsSwitch p={p} onChange={onAppParts} />
         {p.notYet && <span className="cl-plugin-index__description" data-not-yet="">{S.notYet}</span>}
         {!p.notYet && p.notYetParts !== undefined && p.notYetParts.length > 0 && <span className="cl-plugin-index__line" data-not-yet-parts="">{S.notYetPartsLine(p.notYetParts.length)}</span>}
@@ -167,7 +168,18 @@ function Section({ title, children }: { title: string; children: React.ReactNode
   );
 }
 
-/** A plain setting's control. A switch or a choice is saved on the user's click; text and a number on Save or Enter.
+/** The arrow keys move between a group's buttons; choosing is the press (Enter or Space) on the one focused. */
+function moveAmong(e: KeyboardEvent<HTMLElement>): void {
+  const step = e.key === "ArrowRight" || e.key === "ArrowDown" ? 1 : e.key === "ArrowLeft" || e.key === "ArrowUp" ? -1 : 0;
+  if (step === 0) return;
+  const all = [...e.currentTarget.querySelectorAll<HTMLButtonElement>("button:not(:disabled)")];
+  const at = all.indexOf(document.activeElement as HTMLButtonElement);
+  if (all.length === 0 || at < 0) return;
+  e.preventDefault();
+  all[(at + step + all.length) % all.length]!.focus();
+}
+
+/** A plain setting's control. A switch or a choice is saved on the user's click (a choice is a row of buttons in the page, never a native menu: its pick would not be a press in this page); text and a number on Save or Enter.
  *  What shows is what the core holds: after a save the page reads again, so a refused one goes back, with why on the
  *  page's status line (a card's no or failed yes too, by `plugin_card_note`). */
 function SettingEditor({ s, onSetting }: { s: DetailSetting; onSetting: NonNullable<DetailProps["onSetting"]> }) {
@@ -185,12 +197,16 @@ function SettingEditor({ s, onSetting }: { s: DetailSetting; onSetting: NonNulla
   }
   if (c.kind === "select") {
     return (
-      <select className="cl-plugin-index__field cl-plugin-index__field--short" aria-label={s.title} value={c.value} onChange={(e) => e.target.value !== c.value && onSetting(s.key, e.target.value, asks)}>
-        {c.options.some((o) => o.value === c.value) ? null : <option value={c.value} disabled>{c.value}</option>}
+      <div className="cl-plugin-index__options" role="radiogroup" aria-label={s.title} onKeyDown={moveAmong}>
+        {c.options.some((o) => o.value === c.value) ? null : (
+          <button type="button" role="radio" aria-checked="true" disabled className="cl-plugin-index__option">{c.value}</button>
+        )}
         {c.options.map((o) => (
-          <option key={o.value} value={o.value}>{o.title}</option>
+          <button key={o.value} type="button" role="radio" aria-checked={o.value === c.value} className="cl-plugin-index__option" onClick={() => o.value !== c.value && onSetting(s.key, o.value, asks)}>
+            {o.title}
+          </button>
         ))}
-      </select>
+      </div>
     );
   }
   const value = c.kind === "number" ? (draft.trim() === "" ? null : Number(draft)) : draft;
@@ -222,7 +238,7 @@ export function Detail(props: DetailProps) {
   return (
     <div className="cl-plugin-index__detail" data-plugin={p.id}>
       <button type="button" className="cl-plugin-index__back" onClick={props.onBack}>
-        ‹ {S.back}
+        <IconBack />{S.back}
       </button>
       <header className="cl-plugin-index__head">
         <div className="cl-plugin-index__title-row">
@@ -230,7 +246,9 @@ export function Detail(props: DetailProps) {
           <h1 className="cl-plugin-index__title">{p.name}</h1>
           <StateBadge state={p.state} />
         </div>
-        <div className="cl-plugin-index__actions">
+      </header>
+      <div className="cl-plugin-index__actions">
+        <div className="cl-plugin-index__action-group">
           {
             // Not available in this build yet: no switch, no restart, pin or remove (the state line says why).
             p.state !== "found" && p.state !== "invalid" && !p.notYet && (
@@ -249,23 +267,26 @@ export function Detail(props: DetailProps) {
               {p.pinned ? S.letThrough : S.holdBack}
             </button>
           )}
-          {!p.notYet && (
+        </div>
+        {!p.notYet && (
+          <div className="cl-plugin-index__action-group" data-destructive="">
             <button type="button" className="cl-plugin-index__button" data-tone="danger" onClick={props.onRemove}>
               {S.remove}
             </button>
-          )}
-          {!p.notYet && props.onRemoveWithData && (
-            <button type="button" className="cl-plugin-index__button" data-tone="danger" onClick={props.onRemoveWithData}>
-              {S.removeWithData}
-            </button>
-          )}
-        </div>
-      </header>
+            {props.onRemoveWithData && (
+              <button type="button" className="cl-plugin-index__button" data-tone="danger" onClick={props.onRemoveWithData}>
+                {S.removeWithData}
+              </button>
+            )}
+          </div>
+        )}
+      </div>
       <p className="cl-plugin-index__meta">{[p.id, p.version, p.source, p.pinned ? S.pinned : undefined].filter(Boolean).join(" · ")}</p>
       <Labels labels={p.labels} />
       <AppPartsSwitch p={p} onChange={props.onAppParts} />
       <p className="cl-plugin-index__intro">{p.provenance}</p>
-      {p.description && <p className="cl-plugin-index__intro">{p.description}</p>}
+      {p.okFrom !== undefined && <p className="cl-plugin-index__intro" data-ok-from="">{S.okdOn(p.okFrom)}</p>}
+      {p.description && <p className="cl-plugin-index__intro">{withCode(p.description)}</p>}
       {p.partlyRemoved && <p className="cl-plugin-index__state-line" data-state={p.state} data-partly-removed="" role="status">{S.partlyRemoved}</p>}
       {p.notYet ? (
         <p className="cl-plugin-index__state-line" data-state={p.state} data-not-yet="" role="status">{S.notYet}</p>

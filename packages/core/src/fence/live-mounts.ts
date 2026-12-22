@@ -10,9 +10,10 @@
 //     never read through the kernel by the engine.
 // Only a mount the engine itself made and holds live is listed: a folder of the same name that isn't one is ordinary.
 import { existsSync, lstatSync, readlinkSync, realpathSync } from "node:fs";
+import { lstat, readlink } from "node:fs/promises";
 import { isAbsolute, join, resolve, sep } from "node:path";
 import type { Os } from "@waifucave/moss-protocol";
-import { pathKey, pathWithin } from "./fold";
+import { diskName, foldName, pathKey, pathWithin } from "./fold";
 
 export interface LiveMount {
   /** The mount point's real path: `<scratch>/home/<computer>`. */
@@ -105,6 +106,36 @@ export class LiveMounts {
     return undefined;
   }
 
+  /** `treePathOf` off the event loop: the same walk component by component, stopping at a mount point without touching it,
+   *  with each `lstat` and `readlink` waiting on the disk without holding the loop. */
+  async treePathOfAsync(path: string, os: Os, fs: { lstat(p: string): Promise<{ isSymbolicLink(): boolean }>; readlink(p: string): Promise<string> } = REAL_FS_ASYNC): Promise<string | undefined> {
+    if (this.#by.size === 0 || !isAbsolute(path)) return undefined;
+    const parts = resolve(path).split(sep).filter((s) => s !== "");
+    let cur = resolve(path).startsWith(sep) ? sep : "";
+    if (os === "windows") cur = "";
+    let hops = 0;
+    for (let i = 0; i < parts.length; i++) {
+      const next = cur === "" ? `${parts[i]!}${sep}` : join(cur, parts[i]!);
+      const m = this.#pointAt(next, os);
+      if (m !== undefined) {
+        const rest = parts.slice(i + 1).join("/");
+        return rest === "" ? `home/${m.computer}` : `home/${m.computer}/${rest}`;
+      }
+      let link = false;
+      try { link = (await fs.lstat(next)).isSymbolicLink(); } catch { link = false; }
+      if (link) {
+        if (++hops > 40) return undefined;
+        const target = resolve(cur === "" ? next : cur, await fs.readlink(next));
+        parts.splice(0, i + 1, ...target.split(sep).filter((s) => s !== ""));
+        cur = target.startsWith(sep) ? sep : "";
+        i = -1;
+        continue;
+      }
+      cur = next;
+    }
+    return undefined;
+  }
+
   #pointAt(path: string, os: Os): LiveMount | undefined {
     const direct = this.#by.get(path);
     if (direct !== undefined) return direct;
@@ -116,9 +147,34 @@ export class LiveMounts {
 }
 
 const REAL_FS = { lstat: (p: string) => lstatSync(p), readlink: (p: string) => readlinkSync(p) };
+const REAL_FS_ASYNC = { lstat: (p: string) => lstat(p), readlink: (p: string) => readlink(p) };
 
 /** The engine's one set. */
 export const liveMounts = new LiveMounts();
+
+/** Which computer's live folder `path` is in, by its text alone (never the disk, never the engine's list: a folder whose
+ *  mount ended is still named): `<scratch>/home/<computer>` or anything under it, absolute or relative to the scratch
+ *  folder (`home/Beta/x`, and on Windows `home\Beta\x`). `scratches`: the scratch folder as the session names it and as it
+ *  really is (a temp folder behind a link). `computers`: the names to match, compared as the volume compares names (case
+ *  folded on macOS and Windows); the answer is the computer's own spelling. Undefined for a path elsewhere, one that
+ *  names no computer in `computers`, or a `~` or drive-relative path. */
+export function liveFolderOf(path: string, scratches: readonly string[], os: Os, computers: readonly string[]): string | undefined {
+  if (path.startsWith("~")) return undefined;
+  const written = pathKey(path, os);
+  if (written.startsWith("?rel:") && /^\?rel:[a-z]:/.test(written)) return undefined;
+  for (const scratch of scratches) {
+    const root = pathKey(scratch, os);
+    if (root.startsWith("?rel:")) continue;
+    const key = written.startsWith("?rel:") ? pathKey(`${scratch}${os === "windows" ? "\\" : "/"}${path}`, os) : written;
+    const top = `${root.replace(/\/+$/, "")}/home/`;
+    if (!key.startsWith(top)) continue;
+    const name = key.slice(top.length).split("/")[0] ?? "";
+    if (name === "") continue;
+    const found = computers.find((n) => (os === "linux" ? n === name : foldName(diskName(n, os)) === name));
+    if (found !== undefined) return found;
+  }
+  return undefined;
+}
 
 /** Where `path` lies against the PLACES of the live folders, by its text alone (never by the disk, never by the engine's
  *  list, which a mount made before a restart or not yet recorded is missing from): "home" for a scratch folder's `home/`

@@ -142,6 +142,38 @@ describe("project", () => {
     expect(p.items.slice(6).map((i) => (i.kind === "note" ? i.text : ""))).toEqual(["Blocked: a write to package-lock.json", "Asked to use Bash: rm -rf build", "Denied"]);
   });
 
+  test("a routine report given as a notification is not drawn; the bot's written reply carries its run", () => {
+    const p = project([
+      ev("routine_notification", { routine: "weather", name: "Weather", sideThread: "t1", text: "Rain at 3, raw report", failed: false, at: 5 }),
+      ev("turn_started"),
+      ev("assistant_message", { text: "Rain at 3 today." }),
+      ev("turn_completed", { stopReason: "end_turn" }),
+    ]);
+    expect(p.items.map((i) => i.kind)).toEqual(["bot"]);
+    expect(p.items[0]).toMatchObject({ kind: "bot", text: "Rain at 3 today.", threadId: "t1" });
+    expect(JSON.stringify(p.items)).not.toContain("raw report");
+    // A notification its turn never wrote up carries no run into the next turn's reply.
+    const unwritten = project([
+      ev("routine_notification", { routine: "weather", name: "Weather", sideThread: "t1", text: "raw", failed: true }),
+      ev("turn_started"),
+      ev("turn_completed", { stopReason: "error" }),
+      ev("assistant_message", { text: "unrelated" }),
+    ]);
+    expect(unwritten.items.map((i) => i.kind)).toEqual(["note", "bot"]);
+    expect(unwritten.items[1]).not.toHaveProperty("threadId");
+    // A quiet turn (the bot deliberately says nothing for a nothing-new report) draws no bubble at all.
+    const quiet = project([
+      ev("routine_notification", { routine: "watch", name: "Release watch", sideThread: "t9", text: "No new releases.", failed: false }),
+      ev("turn_started"),
+      ev("assistant_delta", { delta: "" }),
+      ev("assistant_message", { text: "" }),
+      ev("turn_completed", { stopReason: "end_turn" }),
+    ]);
+    expect(quiet.items).toEqual([]);
+    expect(quiet.turn.running).toBe(false);
+    expect(quiet.items.some((i) => i.kind === "bot")).toBe(false);
+  });
+
   test("a tool's hint is its command's first line, a path, a URL or a query", () => {
     expect(toolHint(JSON.stringify({ command: "a\nb" }))).toBe("a");
     expect(toolHint(JSON.stringify({ url: "https://x.example" }))).toBe("https://x.example");
@@ -192,6 +224,27 @@ describe("the conversation entry", () => {
     );
     return { core, push: (e: CoreEvent) => listener?.(e) };
   }
+
+  test("a live agent that crashed or needs to sign in reads its end word, not Done; an idle one without a failure reads Finished", async () => {
+    const history = [ev("user_message", { text: "go" }), ev("turn_started"), ev("tool_call", { callId: "a1", name: "Agent", argsJson: JSON.stringify({ description: "lint" }) })];
+    const { core } = mount({ liveHistory: async () => ({ events: history, hasMore: false }) });
+    await act(() => settle());
+    const state = () => document.querySelector('[data-result="agent"] .cl-conv-result__state')?.textContent;
+    const say = async (extra: Record<string, unknown>) => {
+      await act(async () => core.emit("session_changed", { session: { id: "ag1", kind: "agent", parent: "s_alpha", status: "idle", definition: "p:lint", ...extra } }));
+      await act(() => settle());
+    };
+    await say({ failure: "crashed" });
+    // The call is folded into one line while the agent runs; open it.
+    await act(async () => void fireEvent.click(document.querySelector(".cl-conv-tools__summary")!));
+    expect(state()).toBe("Crashed");
+    await say({ failure: "sign-in" });
+    expect(state()).toBe("Needs sign-in");
+    await say({ status: "prompting", failure: "crashed" });
+    expect(state()).toBe("Working");
+    await say({});
+    expect(state()).toBe("Finished");
+  });
 
   test("message actions: the spot's data entries, drawn without a frame; a press names the entry, the session and the seq on the app's door", async () => {
     const reply = HISTORY[1]!.seq as number;

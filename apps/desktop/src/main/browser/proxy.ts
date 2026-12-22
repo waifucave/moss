@@ -446,7 +446,7 @@ export function proxyRoutes(setting: BrowserProxySetting, o: ProxyRoutesOptions 
     if ((sys.bypassSimple === true && !host.includes(".") && !host.includes(":")) || bypassMatches(sys.bypass, host, port)) return [{ kind: "direct" }];
     if (sys.pacUrl !== undefined) {
       if (o.pac === undefined) {
-        o.log?.("browser proxy: the system names a PAC file, which this computer can't run; the connection is refused");
+        o.log?.("browser proxy: the system names a PAC file, which this environment can't run; the connection is refused");
         return [];
       }
       return parsePacResult(await o.pac(sys.pacUrl, pacUrlFor(scheme, host, port)));

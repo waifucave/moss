@@ -4,7 +4,6 @@ export interface Seen { tool?: { name: string; detail: string; status: string; t
   /** The same counts for today alone (the local day, by each event's own time): the day's tally. `files` counts the distinct files a write or an edit named. */
   today: { replies: number; tools: number; files: number } }
 
-export const GLYPH: Record<string, string> = { write: "✎", edit: "✎", read: "❒", bash: "›_", websearch: "⌕", webfetch: "⤓", agent: "✦" };
 export const NOW: Record<string, string> = { write: "Writing", edit: "Editing", read: "Reading", bash: "Running a command", websearch: "Searching the web", webfetch: "Reading a page", agent: "Handing off" };
 /** The local date as `YYYY-MM-DD`: the day the stage's tally counts (the server writes the same form). */
 export function localDay(at: number = Date.now()): string {

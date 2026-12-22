@@ -1607,6 +1607,9 @@
                 ]
               }
             ]
+          },
+          "newSession": {
+            "type": "boolean"
           }
         },
         "required": [
@@ -1831,7 +1834,7 @@
       }
     },
     "app.quit": {
-      "doc": "The daemon tells the app it is stopping the pair (a Quit from the CLI, an update).",
+      "doc": "The daemon tells the app it is stopping the pair (a Quit from the CLI, an update). For an update (a newer copy of the program took over) a window that holds unsaved work asks its person first; one kept open answers `kept`, and stays.",
       "owner": "E",
       "direction": "from-daemon",
       "roles": [
@@ -1858,6 +1861,10 @@
         "type": "object",
         "properties": {
           "ok": {
+            "type": "boolean",
+            "const": true
+          },
+          "kept": {
             "type": "boolean",
             "const": true
           }
@@ -2534,8 +2541,10 @@
       "direction": "to-daemon",
       "roles": [
         "app",
-        "cli"
+        "cli",
+        "remote"
       ],
+      "userOnly": true,
       "params": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "type": "object",
@@ -2567,8 +2576,10 @@
       "direction": "to-daemon",
       "roles": [
         "app",
-        "cli"
+        "cli",
+        "remote"
       ],
+      "userOnly": true,
       "params": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "type": "object",
@@ -2693,11 +2704,12 @@
       }
     },
     "notices.list": {
-      "doc": "The engine's notices for the person, newest first. The person's window only: never a plugin, a bot, a phone or another computer.",
+      "doc": "The engine's notices for the person, newest first. The person's own window and paired phone only: never a plugin, a bot, the web companion or another computer.",
       "owner": "E",
       "direction": "to-daemon",
       "roles": [
-        "app"
+        "app",
+        "remote"
       ],
       "userOnly": true,
       "windowOnly": true,
@@ -2804,11 +2816,12 @@
       }
     },
     "notices.seen": {
-      "doc": "Marks one notice seen, or every notice when `id` is left out. A seen notice stays in the list.",
+      "doc": "Marks one notice seen, or every notice when `id` is left out. A seen notice stays in the list. The person's own window and paired phone only (seen is the engine's one list, shared by both).",
       "owner": "E",
       "direction": "to-daemon",
       "roles": [
-        "app"
+        "app",
+        "remote"
       ],
       "userOnly": true,
       "windowOnly": true,
@@ -2840,11 +2853,12 @@
       }
     },
     "notices.dismiss": {
-      "doc": "Removes one notice, or every notice when `id` is left out. The same thing said again later is a new notice.",
+      "doc": "Removes one notice, or every notice when `id` is left out. The same thing said again later is a new notice. The person's own window and paired phone only (the list is the engine's one list, shared by both).",
       "owner": "E",
       "direction": "to-daemon",
       "roles": [
-        "app"
+        "app",
+        "remote"
       ],
       "userOnly": true,
       "windowOnly": true,
@@ -2925,6 +2939,45 @@
           "ready",
           "idle",
           "busy"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "app.unsavedHold": {
+      "doc": "The app says how many of its panels hold unsaved work (0: none) and is told how often to say it again. While it is more than 0 the update gate counts one more busy reason (`unsaved`), so no planned restart (an update, the engine's own update, a settings or plugin restart) cuts the work. The hold ends when the connection closes, and lapses after three renewals missed; time asleep doesn't count.",
+      "owner": "M",
+      "direction": "to-daemon",
+      "roles": [
+        "app"
+      ],
+      "windowOnly": true,
+      "params": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "held": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 10000
+          }
+        },
+        "required": [
+          "held"
+        ],
+        "additionalProperties": false
+      },
+      "result": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "renewEveryMs": {
+            "type": "integer",
+            "minimum": 1000,
+            "maximum": 600000
+          }
+        },
+        "required": [
+          "renewEveryMs"
         ],
         "additionalProperties": false
       }
@@ -3204,11 +3257,12 @@
       }
     },
     "notice_changed": {
-      "doc": "Notices were added or changed (`gone: false`, each with its fields now) or removed (`gone: true`: the dismissed ones as they were). For the person's apps only.",
+      "doc": "Notices were added or changed (`gone: false`, each with its fields now) or removed (`gone: true`: the dismissed ones as they were). For the person's own window and paired phone only.",
       "owner": "E",
       "scope": "core",
       "roles": [
-        "app"
+        "app",
+        "remote"
       ],
       "schema": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",

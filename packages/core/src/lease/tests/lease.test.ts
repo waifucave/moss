@@ -39,7 +39,7 @@ describe("MainLease beyond the contract", () => {
     expect(lease.isStale(1, "group:g2")).toBe(false);
   });
 
-  test("a lease held by a group member this computer doesn't know reads as held, by no device it can name, never as lapsed", async () => {
+  test("a lease held by a group member this environment doesn't know reads as held, by no device it can name, never as lapsed", async () => {
     const clock = new FakeClock();
     const lease = new MainLease({
       self: "studio", clock,
@@ -188,6 +188,83 @@ describe("MainLease beyond the contract", () => {
     studio.watch(() => acts.push(studio.canAct()));
     clock.advance(studio.ttlMs - studio.marginMs);
     expect(acts).toEqual([false]);
+  });
+
+  test("past the record's end, the holder's token is its record's while canAct holds, by the same exception and nothing else", async () => {
+    const clock = new FakeClock();
+    const service = new MemoryLeaseService(clock);
+    let linked = true;
+    const asked: [number, string | undefined][] = [];
+    const studio = memoryLease(service, { self: "studio", clock, mayOutlast: (d, h) => (asked.push([d, h]), linked) });
+    await studio.acquire();
+    service.cutOff("studio");
+    // Live: the ordinary token, no window.
+    expect(studio.outlasting()).toBeUndefined();
+    clock.advance(studio.ttlMs + 1);
+    expect(studio.state().holder).toBe(null);
+    expect(studio.canAct()).toBe(true);
+    expect(studio.outlasting()).toEqual({ scope: "memory", epoch: 1, holder: "studio" });
+    // The holder asks the exception about its own tenure: no holder named.
+    expect(asked.every(([, h]) => h === undefined)).toBe(true);
+    linked = false;
+    expect(studio.canAct()).toBe(false);
+    expect(studio.outlasting()).toBeUndefined();
+    linked = true;
+    // A peer's claim of a later epoch stops both together.
+    studio.peerEpoch(2, undefined, "server");
+    expect([studio.canAct(), studio.outlasting()]).toEqual([false, undefined]);
+  });
+
+  test("another environment names the record's holder past its end only while the exception holds there, judged from the record's end on its own clock, less the margin", async () => {
+    const clock = new FakeClock();
+    const service = new MemoryLeaseService(clock);
+    let linked = true;
+    const asked: [number, string | undefined][] = [];
+    const studio = memoryLease(service, { self: "studio", clock, mayOutlast: () => true });
+    const laptop = memoryLease(service, { self: "laptop", clock, mayOutlast: (d, h) => (asked.push([d, h]), linked) });
+    await studio.acquire();
+    await laptop.refresh();
+    const [seen, now0, end] = [clock.monotonic(), clock.now(), service.record.expiresAt!];
+    expect(laptop.outlasting()).toBeUndefined();
+    service.cutOff("studio");
+    service.cutOff("laptop");
+    clock.advance(laptop.ttlMs + 1);
+    expect(laptop.outlasting()).toEqual({ scope: "memory", epoch: 1, holder: "studio" });
+    expect(laptop.canAct()).toBe(false);
+    // Asked about Studio's tenure, from where the record ends on Laptop's clock, less the margin.
+    expect(asked.at(-1)).toEqual([seen + (end - now0) - laptop.marginMs, "studio"]);
+    linked = false;
+    expect(laptop.outlasting()).toBeUndefined();
+    linked = true;
+    // A peer's claim of a later epoch: no one is named until the service settles it.
+    laptop.peerEpoch(2, undefined, "server");
+    expect(laptop.outlasting()).toBeUndefined();
+  });
+
+  test("a wake, a released record and a new tenure each end another environment's naming of the old holder", async () => {
+    const clock = new FakeClock();
+    const service = new MemoryLeaseService(clock);
+    const studio = memoryLease(service, { self: "studio", clock, mayOutlast: () => true });
+    const laptop = memoryLease(service, { self: "laptop", clock, mayOutlast: () => true });
+    const server = memoryLease(service, { self: "server", clock, mayOutlast: () => true });
+    await studio.acquire();
+    await laptop.refresh();
+    clock.advance(laptop.ttlMs + 1);
+    expect(laptop.outlasting()?.holder).toBe("studio");
+    // A wake: nothing until a record from the service after it.
+    laptop.wake();
+    expect(laptop.outlasting()).toBeUndefined();
+    await laptop.refresh();
+    expect(laptop.outlasting()?.holder).toBe("studio");
+    // A hand-back's release: the record names no holder.
+    await studio.acquire();
+    await studio.release();
+    clock.advance(laptop.ttlMs + 1);
+    expect(laptop.outlasting()).toBeUndefined();
+    // Another computer's tenure, past its end: its holder, never the old one.
+    await server.acquire();
+    clock.advance(laptop.ttlMs + 1);
+    expect(laptop.outlasting()).toEqual({ scope: "memory", epoch: service.record.epoch, holder: "server" });
   });
 
   test("a read never steps back to an older record", async () => {

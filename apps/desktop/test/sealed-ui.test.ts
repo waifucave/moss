@@ -52,7 +52,7 @@ afterAll(async () => {
   for (const a of apps.splice(0)) { try { a.kill("SIGKILL"); } catch { /* gone */ } }
   for (const f of fakes.splice(0)) await f.close().catch(() => undefined);
   for (const h of homes.splice(0)) rmSync(h, { recursive: true, force: true });
-});
+}, 30_000);
 
 function home(): string {
   // Short, for the Unix socket's path limit.

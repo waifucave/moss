@@ -242,6 +242,55 @@ export function registerReapTaskArgs(o: { exe: string; ownerSid: string }): read
   return psEncodedArgs(script);
 }
 export function runReapTaskArgs(ownerSid: string): readonly string[] { return ["schtasks", "/run", "/tn", reapTaskName(ownerSid)]; }
+
+/** `sandbox status`'s look at the reap task: `schtasks` itself, not a PowerShell `Get-ScheduledTask`. A cold
+ *  PowerShell (the ScheduledTasks module over CIM) takes most of a status child's 30 s on a loaded machine, and its
+ *  failure then read as "the reap task is missing" (run 50475905749: every member ready, the COM block whole, and
+ *  status not ready because that one lookup failed). `schtasks.exe` answers in well under a second, and its
+ *  failures say which failure it was: see `parseReapTaskQuery`. The verbose CSV row's fields are positional
+ *  (host, task name, next run, status, logon mode, last run, last result, author, task to run, start in, comment,
+ *  scheduled-task state, …), as the reset task's row is read in win-fenced.ts. */
+export function reapTaskQueryArgs(ownerSid: string): readonly string[] { return ["schtasks", "/query", "/tn", reapTaskName(ownerSid), "/fo", "csv", "/v", "/nh"]; }
+
+/** What a reap-task lookup answered, told apart: the task is there (and its status word), there but disabled, not
+ *  there (`schtasks` says it cannot find it), or the lookup itself failed (an exit, a timeout's 124, output that
+ *  does not parse) — `detail` then carries what the lookup said, so status reports the failure instead of calling
+ *  the task missing. */
+export type ReapTaskLookup = { kind: "present"; status: string } | { kind: "disabled"; status: string } | { kind: "missing" } | { kind: "failed"; detail: string };
+
+function csvRow(line: string): string[] {
+  const fields: string[] = [];
+  let field = "";
+  let quoted = false;
+  for (let i = 0; i < line.length; i++) {
+    const c = line[i]!;
+    if (quoted) {
+      if (c === '"') { if (line[i + 1] === '"') { field += '"'; i++; } else quoted = false; }
+      else field += c;
+    } else if (c === '"' && field === "") quoted = true;
+    else if (c === ",") { fields.push(field); field = ""; }
+    else field += c;
+  }
+  fields.push(field);
+  return fields;
+}
+
+export function parseReapTaskQuery(code: number, out: string): ReapTaskLookup {
+  const detail = out.replace(/\s+/g, " ").trim().slice(0, 240);
+  if (code !== 0) {
+    // schtasks' own words for a task that is not there; anything else (a timeout, the scheduler unreachable, a
+    // spawn failure) is the lookup failing, never a missing task.
+    if (/cannot find/i.test(out)) return { kind: "missing" };
+    return { kind: "failed", detail: detail === "" ? `exit ${code}` : `exit ${code}: ${detail}` };
+  }
+  const line = out.split(/\r?\n/).map((l) => l.trim()).find((l) => l.startsWith('"')) ?? "";
+  const fields = line === "" ? [] : csvRow(line);
+  const status = (fields[3] ?? "").trim();
+  const scheduledState = (fields[11] ?? "").trim();
+  if (fields.length < 12 || status === "") return { kind: "failed", detail: detail === "" ? "schtasks answered with no task row" : `schtasks' answer didn't parse: ${detail}` };
+  if (/disabled/i.test(status) || /disabled/i.test(scheduledState)) return { kind: "disabled", status };
+  return { kind: "present", status };
+}
 /** The file a reap request writes (its cutoff, epoch milliseconds) before it starts the reap task (the engine's start, setup's first round): only processes created before it are ended. */
 export function reapFile(poolDir: string, principal: string): string { return win32.join(poolDir, `${principal}.reap`); }
 
@@ -253,8 +302,10 @@ export interface ReapDeps {
   readonly ownerSid: string | null;
   readonly leasesDir: string;
   exec(argv: readonly string[], o?: { timeoutMs?: number }): Promise<{ code: number }>;
-  readFile(path: string): string | null;
-  writeFile(path: string, text: string): boolean;
+  readFile(path: string): string | null | Promise<string | null>;
+  /** Writes the request (the cutoff), without holding the event loop; false when it can't. The request is written WITHOUT a flush (`flush` is false: the reap task reads it right
+   *  after it is written; if it is lost in a crash that reap simply isn't confirmed, and the next engine start writes a new request for each account it holds). A synchronous writer is fine too. */
+  writeFile(path: string, text: string, flush: boolean): boolean | Promise<boolean>;
 }
 
 /** The engine's start: asks the reap task once for every account in `principals` and waits (up to `timeoutMs` in all) for each word. Returns the accounts whose word came
@@ -265,13 +316,15 @@ export async function reapAllConfirmed(deps: ReapDeps, principals: readonly stri
   try {
     if (deps.ownerSid === null || principals.length === 0) return confirmed;
     const cutoff = String(Date.now());
-    const asked = principals.filter((p) => deps.writeFile(reapFile(deps.leasesDir, p), cutoff));
+    // Every account's request is written at once (each on the work pool), none holds the event loop, and the task is asked only after all are in.
+    const wrote = await Promise.all(principals.map(async (p) => { try { return await deps.writeFile(reapFile(deps.leasesDir, p), cutoff, false); } catch { return false; } }));
+    const asked = principals.filter((_, i) => wrote[i] === true);
     if (asked.length === 0) return confirmed;
     const started = await deps.exec(runReapTaskArgs(deps.ownerSid), { timeoutMs: 30_000 });
     if (started.code !== 0) return confirmed;
     for (const until = Date.now() + timeoutMs; Date.now() < until;) {
       for (const p of asked) {
-        if (confirmed.has(p) || (deps.readFile(reapedFile(deps.leasesDir, p)) ?? "").trim() !== cutoff) continue;
+        if (confirmed.has(p) || ((await deps.readFile(reapedFile(deps.leasesDir, p))) ?? "").trim() !== cutoff) continue;
         confirmed.add(p);
         // The caller's next step for that account (its lift) runs as soon as ITS word is in, so it can let go of the account's lock at once.
         if (onConfirmed !== undefined) { try { await onConfirmed(p); } catch { /* the caller's own step is best effort */ } }
@@ -293,12 +346,12 @@ export async function reapConfirmed(deps: ReapDeps, principal: string, timeoutMs
   try {
     if (deps.ownerSid === null) return false;
     const cutoff = String(Date.now());
-    if (!deps.writeFile(reapFile(deps.leasesDir, principal), cutoff)) return false;
+    if (!(await deps.writeFile(reapFile(deps.leasesDir, principal), cutoff, false))) return false;
     const started = await deps.exec(runReapTaskArgs(deps.ownerSid), { timeoutMs: 30_000 });
     if (started.code !== 0) return false;
     const done = reapedFile(deps.leasesDir, principal);
     for (const until = Date.now() + timeoutMs; Date.now() < until;) {
-      if ((deps.readFile(done) ?? "").trim() === cutoff) return true;
+      if (((await deps.readFile(done)) ?? "").trim() === cutoff) return true;
       await new Promise<void>((r) => setTimeout(r, 100));
     }
     return false;

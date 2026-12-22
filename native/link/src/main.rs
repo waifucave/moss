@@ -65,6 +65,8 @@ const T_JSON: u8 = 0;
 const T_DATA: u8 = 1;
 const T_CREDIT: u8 = 2;
 const MAX_FRAME: usize = 16 * 1024 * 1024 + 16;
+/// How often the core is told of connections turned away here, for each kind (`refused`).
+const REFUSED_EVERY: Duration = Duration::from_secs(10);
 // Keeps its old spelling on purpose: clients that keep the old name speak this value on the wire.
 const LINK_ALPN: &str = "clover/link/1";
 const CLOSE_UNPAIRED: u32 = 2;
@@ -169,6 +171,8 @@ struct Sidecar {
     next_conn: AtomicU64,
     /// Streams this side accepts get odd ids; the core picks even ones for those it opens.
     next_stream: AtomicU64,
+    /// Connections turned away, by kind: when the core was last told, and how many since.
+    refused: std::sync::Mutex<HashMap<&'static str, (Option<std::time::Instant>, u64)>>,
 }
 
 const KNOWN_PER_KEY: usize = 4;
@@ -340,7 +344,16 @@ impl Sidecar {
                 .portmapper_config(iroh::endpoint::PortmapperConfig::Disabled)
                 .relay_mode(relay_mode.clone())
         };
-        let ep = if let Some(bind) = init["bind"].as_str() {
+        // A switch for tests that measure a relayed path: with `MOSS_LINK_TEST_NO_IP=1` in the process's environment the
+        // endpoint has no IP transport at all, so the relay is the only path it can have. It only takes a path away. The
+        // core never passes an environment on to this process (`sidecarEnv`), so only a test that spawns it itself sets it.
+        let no_ip_for_test = std::env::var("MOSS_LINK_TEST_NO_IP").map(|v| v == "1").unwrap_or(false);
+        let ep = if no_ip_for_test {
+            if matches!(relay_mode, iroh::RelayMode::Disabled) {
+                bail!("MOSS_LINK_TEST_NO_IP needs a relay");
+            }
+            builder().clear_ip_transports().bind().await.context("bind the iroh endpoint")?
+        } else if let Some(bind) = init["bind"].as_str() {
             let addr: SocketAddr = bind.parse().context("bind address")?;
             builder().clear_ip_transports().bind_addr(addr)?.bind().await.context("bind the iroh endpoint")?
         } else if let Some(port) = init["port"].as_u64().filter(|p| (1..=65535).contains(p)) {
@@ -379,9 +392,38 @@ impl Sidecar {
             known: Mutex::new(HashMap::new()),
             next_conn: AtomicU64::new(1),
             next_stream: AtomicU64::new(1),
+            refused: std::sync::Mutex::default(),
         });
         sidecar.set_n0_lookup(init["n0Lookup"].as_bool() == Some(true))?;
+        // Where this device is, whenever it changes: its relay is chosen a moment after the start, and its addresses move
+        // with its networks. The core puts them in the codes it shows and in what it publishes.
+        let me = sidecar.clone();
+        tokio::spawn(async move {
+            use iroh::Watcher;
+            let mut addr = me.ep.watch_addr().stream();
+            while let Some(a) = addr.next().await {
+                emit(&me.out, json!({
+                    "ev": "addr", "relay": a.relay_urls().next().map(|u| u.to_string()),
+                    "direct": a.ip_addrs().map(|a| a.to_string()).collect::<Vec<_>>(),
+                }));
+            }
+        });
         Ok(sidecar)
+    }
+
+    /// Tells the core that a connection was turned away here, by kind only, at most every `REFUSED_EVERY` for each kind
+    /// with how many there were: whoever knocks again and again costs one small message.
+    fn refused(&self, why: &'static str) {
+        let mut said = self.refused.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+        let e = said.entry(why).or_insert((None, 0));
+        e.1 += 1;
+        if e.0.is_some_and(|at| at.elapsed() < REFUSED_EVERY) {
+            return;
+        }
+        let times = std::mem::take(&mut e.1);
+        e.0 = Some(std::time::Instant::now());
+        drop(said);
+        emit(&self.out, json!({ "ev": "refused", "why": why, "times": times }));
     }
 
     /// Publishes to n0's address lookup, and resolves through it, or stops (items 79-81: only a device without an
@@ -508,17 +550,17 @@ impl Sidecar {
             let me = self.clone();
             tokio::spawn(async move {
                 let Ok(accepting) = incoming.accept() else { return };
-                let Ok(conn) = accepting.await else { return };
+                let Ok(conn) = accepting.await else { return me.refused("unfinished") };
                 let alpn = String::from_utf8_lossy(conn.alpn()).into_owned();
                 let peer = *conn.remote_id().as_bytes();
                 if alpn == LINK_ALPN {
                     if me.revoked.lock().await.contains(&peer) {
                         conn.close(VarInt::from_u32(CLOSE_REVOKED), b"the device was revoked");
-                        return;
+                        return me.refused("revoked");
                     }
                     if !me.allow.lock().await.contains(&peer) {
                         conn.close(VarInt::from_u32(CLOSE_UNPAIRED), b"not a paired device");
-                        return;
+                        return me.refused("unpaired");
                     }
                 }
                 let path = path_of(&conn);

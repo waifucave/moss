@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, test } from "bun:test";
-import { mkdirSync, mkdtempSync, existsSync, writeFileSync, readFileSync, renameSync } from "node:fs";
+import { mkdirSync, mkdtempSync, existsSync, writeFileSync, readFileSync, realpathSync, renameSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { LineDecoder, encodeLine, METHODS, PROTOCOL_VERSION, ConnWriter, ERR, type WritableSocket } from "@waifucave/moss-protocol";
@@ -342,6 +342,29 @@ describe("memory.* RPCs (Phase 5b Task 3) — legacy store (memory.enabled: fals
 // exercises the hot toggle. `scope` is NOT consulted once this path is taken (memory-file-ops.ts
 // has no scope concept) — a request's `cwd` (present or absent) is what decides the directory; see
 // ipc/server.ts's `memoryFileDir` helper.
+/** The git commands started on this thread (Bun.spawnSync) while `f` runs that name a path under `under`. */
+async function gitOnThisThread(under: string, f: () => Promise<unknown>): Promise<string[]> {
+  const real = Bun.spawnSync;
+  const seen: string[] = [];
+  (Bun as { spawnSync: unknown }).spawnSync = ((cmd: unknown, ...rest: unknown[]) => {
+    const argv = (Array.isArray(cmd) ? cmd : (cmd as { cmd?: unknown[] }).cmd ?? []).map(String);
+    if (String(argv[0]).endsWith("git") && argv.some((a) => a.startsWith(under))) seen.push(argv.join(" "));
+    return (real as (...a: unknown[]) => unknown)(cmd, ...rest);
+  }) as typeof Bun.spawnSync;
+  try { await f(); } finally { (Bun as { spawnSync: unknown }).spawnSync = real; }
+  return seen;
+}
+
+/** A repository with a subfolder, its real path. */
+function repoWithSub(prefix: string): { repo: string; sub: string } {
+  const repo = realpathSync(mkdtempSync(join(tmpdir(), prefix)));
+  const r = Bun.spawnSync(["git", "init", "-q"], { cwd: repo, stdout: "pipe", stderr: "pipe" });
+  if (r.exitCode !== 0) throw new Error("git init failed");
+  const sub = join(repo, "pkg", "app");
+  mkdirSync(sub, { recursive: true });
+  return { repo, sub };
+}
+
 describe("memory.* RPCs (T2) — file-backed (memory.enabled: true, default)", () => {
   let daemon: RunningDaemon;
   let harnessToken: string;
@@ -403,6 +426,21 @@ describe("memory.* RPCs (T2) — file-backed (memory.enabled: true, default)", (
 
     const read = await c.request(METHODS.memoryRead, { scope: "project", name: "build-cmd", cwd: projectDir });
     expect(read.result.fact).toMatchObject({ name: "build-cmd", body: "Use bun run build" });
+    c.close();
+  });
+
+  test("a folder no session has started in: memory.write and memory.list run no git on the engine's thread, and file under its repository", async () => {
+    await boot();
+    const c = await TestClient.connect(daemon.socketPath);
+    await c.hello(harnessToken, "memory-files-tester");
+    const { repo, sub } = repoWithSub("moss-memory-files-repo-");
+    const git = await gitOnThisThread(repo, async () => {
+      expect((await c.request(METHODS.memoryWrite, { scope: "project", name: "build-cmd", description: "d", body: "b", cwd: sub })).error).toBeUndefined();
+      expect((await c.request(METHODS.memoryList, { scope: "project", cwd: sub })).result.facts.map((f: { name: string }) => f.name)).toEqual(["build-cmd"]);
+    });
+    expect(git).toEqual([]);
+    // Filed under the repository's own key: the same folder as the repository root's.
+    expect(existsSync(join(memoryDirFor(repo, { mossHome: home }), "build-cmd.md"))).toBe(true);
     c.close();
   });
 

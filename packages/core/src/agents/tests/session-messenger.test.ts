@@ -4,7 +4,9 @@ import { describe, expect, test } from "bun:test";
 import { LIST_SESSIONS_MAX, SESSION_SEND_LIMIT, SESSION_SEND_WINDOW_MS, reachRefusal, type SessionKind, type SessionView } from "@waifucave/moss-protocol";
 import { runSessionMessengerConformance } from "../../contracts/conformance/session-reach";
 import type { DeliveredInput } from "../../contracts/session-host";
-import { EngineSessionMessenger, type EngineMessengerWorld } from "../bridge/messenger";
+import { ContractError } from "../../contracts/common";
+import { notDeliveredOff } from "../../links/outbox";
+import { EngineSessionMessenger, deliveryOutcome, type EngineMessengerWorld } from "../bridge/messenger";
 
 runSessionMessengerConformance((world) => new EngineSessionMessenger(world));
 
@@ -150,5 +152,60 @@ describe("what the real messenger does that the contract's fake does not", () =>
     const m = new EngineSessionMessenger({ sessions: () => [v("s_a"), v("s_b")], deliver: () => {}, now: () => 0 });
     expect(await m.send("s_a", { message: "x".repeat(100_001), to: "s_b" })).toMatchObject({ refused: expect.stringContaining("at most 100000") });
     expect("refused" in (await m.send("s_a", { message: "", to: "s_b" }))).toBe(true);
+  });
+});
+
+describe("a send says only what is true", () => {
+  const me: SessionView = { id: "a_mine", kind: "agent", bot: "moss", parent: "b_moss", computer: "Studio", status: "prompting", startedAt: 1, updatedAt: 1, startedBy: { kind: "session", session: "b_moss" } };
+  const theirs: SessionView = { id: "c_theirs", kind: "coding", computer: "Laptop", status: "idle", startedAt: 1, updatedAt: 1, startedBy: { kind: "user" } };
+  const make = (o: { parentStopped?: boolean; answer?: unknown; drivenFrom?: string; endedWhy?: string }) => {
+    const sent: DeliveredInput[] = [];
+    const world: EngineMessengerWorld = {
+      sessions: () => [{ id: "b_moss", kind: "bot", bot: "moss", computer: "Studio", status: o.parentStopped === true ? "stopped" : "idle", startedAt: 0, updatedAt: 0 }, me, theirs],
+      deliver: (_to, input) => { sent.push(input); return Promise.resolve(o.answer); },
+      now: () => 0,
+      ...(o.drivenFrom === undefined ? {} : { drivenFrom: () => o.drivenFrom }),
+      ...(o.endedWhy === undefined ? {} : { endedWhy: () => o.endedWhy }),
+    };
+    return { m: new EngineSessionMessenger(world), sent };
+  };
+
+  test("a session an outside client drives is refused up front, saying where to message it", async () => {
+    expect(reachRefusal(me, theirs, () => false)).toBeUndefined();
+    const { m, sent } = make({ drivenFrom: "Zed" });
+    expect(await m.send("a_mine", { message: "hi", to: "c_theirs" })).toEqual({ refused: "This session is driven from Zed: message it there." });
+    expect(sent).toEqual([]);
+  });
+
+  test("a send that waits for another environment says which", async () => {
+    const { m } = make({ answer: { disposition: "queued", seq: -1, waitingFor: "Laptop" } });
+    expect(await m.send("a_mine", { message: "hi", to: "c_theirs" })).toEqual({ delivered: "c_theirs", disposition: "queued", waitingFor: "Laptop" });
+  });
+
+  test("a send to an environment that is off is refused with the outbox's own words, nothing more", async () => {
+    const m = new EngineSessionMessenger({
+      sessions: () => [{ id: "b_moss", kind: "bot", bot: "moss", computer: "Studio", status: "idle", startedAt: 0, updatedAt: 0 }, me, theirs],
+      deliver: () => { throw notDeliveredOff("Laptop", new ContractError("offline", "no path")); },
+      now: () => 0,
+    });
+    expect(await m.send("a_mine", { message: "hi", to: "c_theirs" })).toEqual({ refused: "Not delivered: Laptop is off." });
+    // An agent placed on a computer that is off: refused before anything is delivered or asked.
+    const sent: string[] = [];
+    let asked = 0;
+    const placed = new EngineSessionMessenger({
+      sessions: () => [{ id: "b_moss", kind: "bot", bot: "moss", computer: "Studio", status: "idle", startedAt: 0, updatedAt: 0 }, me, theirs],
+      deliver: (to) => void sent.push(to),
+      placedOff: async (s) => (s === "c_theirs" ? "Laptop is off" : undefined),
+      now: () => 0,
+    });
+    expect(await placed.send("a_mine", { message: "hi", to: "c_theirs" }, async () => { asked++; return undefined; })).toEqual({ refused: "Not delivered: Laptop is off." });
+    expect(sent).toEqual([]);
+    expect(asked).toBe(0);
+    expect(deliveryOutcome("queued", "Laptop")).toBe("Laptop hasn't taken it yet; it is sent again, and you are told if it can't be delivered");
+  });
+
+  test("an ended session's refusal says why it ended", async () => {
+    const { m } = make({ parentStopped: true, endedWhy: "it was stopped (TaskStop)" });
+    expect(await m.send("a_mine", { message: "hi" })).toEqual({ refused: "b_moss has ended (it was stopped (TaskStop)); it takes no messages." });
   });
 });

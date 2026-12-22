@@ -261,13 +261,13 @@ describe("a session's network namespace", () => {
     expect(killed).toEqual(["x"]);
     expect(f.log[0]).toContain("could not be read");
   });
-  test("a computer that can't give a session its namespace TELLS the person ONCE PER ENGINE RUN per reason, in one plain sentence with the reason: 50 sessions, one notice; another reason, another notice; never one per session", async () => {
+  test("an environment that can't give a session its namespace TELLS the person ONCE PER ENGINE RUN per reason, in one plain sentence with the reason: 50 sessions, one notice; another reason, another notice; never one per session", async () => {
     const told: string[] = [];
     const tell = (s: string, text: string) => told.push(`${s}: ${text}`);
     const none = new SessionNetworks({ bwrap: undefined, nsenter: "/usr/bin/nsenter", tell });
     for (let i = 0; i < 50; i++) await none.open(`session-${i}`);
     expect(told.length).toBe(1);                         // 50 sessions, one notice
-    expect(told[0]).toContain("session-0: Local ports are unavailable on this computer");
+    expect(told[0]).toContain("session-0: Local ports are unavailable on this environment");
     expect(told[0]).toContain("bubblewrap isn't installed");
     const noNsenter = new SessionNetworks({ bwrap: "/usr/bin/bwrap", nsenter: undefined, tell });
     await noNsenter.open("c");

@@ -68,7 +68,7 @@ A command handler gets the args its `args` schema describes, from the user in th
 object with `arm({ routine, type, fields })` and `disarm({ routine, type })`: a routine file that uses the trigger arms
 it, and the plugin then calls `api.routines.fire(routine, type, payload?)` when the routine should run, with the API
 its `start(api)` was given (a call's own `ctx.api` ends with the call). MOSS arms each routine again whenever the
-host half starts, so `arm` replaces what it had. A plugin with triggers runs in the background on every computer, and
+host half starts, so `arm` replaces what it had. A plugin with triggers runs in the background on every environment, and
 its OK card says so. The trigger example in plugin-examples is complete.
 
 ### Tools that drive a page
@@ -86,10 +86,10 @@ and after each change `api.ui.send("changed", …)` so an open page redraws. Eve
 `own`, and what the plugin's capabilities open:
 
 - `api.plugin`: `{ id, namespace, version, computer }`.
-- `api.storage.dataFolder`: `<home>/plugin-data/<id>/` on this computer (a string), the plugin's own folder for files
+- `api.storage.dataFolder`: `<home>/plugin-data/<id>/` on this environment (a string), the plugin's own folder for files
   (read and write with Bun's own `node:fs` / `Bun.file`); it exists before `start` runs, never synced, kept when the
   plugin is removed. Put an app's documents, caches and anything large here (a video editor's project and renders).
-- `api.storage.synced`: a small store (1 MB) synced across the user's computers: `get`, `set`, `delete`, `keys`,
+- `api.storage.synced`: a small store (1 MB) synced across the user's environments: `get`, `set`, `delete`, `keys`,
   `watch`. Components read it; only the host half writes it.
 - `api.settings.get(key)`, `watch`, `set`: the manifest's `settings`.
 - `api.ui.send(event, data)`: to the plugin's components (`api.host.on` there).
@@ -140,7 +140,7 @@ try {
   the user.
 - `api.turns.state(name)` and `api.turns.watch(name, listener)`: who holds it and how many wait. A take still waiting
   leaves the queue with an `AbortSignal` (`{ signal }`), or when its holder goes.
-- A plugin may have 64 takes of one name and 256 over all its names held or waiting at once (4,096 on the computer);
+- A plugin may have 64 takes of one name and 256 over all its names held or waiting at once (4,096 on the environment);
   one more is refused with why. A note is for the log and `state`: control characters in it become spaces.
 
 ### Streams: bytes between your halves
@@ -162,16 +162,48 @@ await out.close();      // out.abort("why") cancels it
 - A component opens to its host half and a host half to one of its components. Wait for `accept(...).opened` before you
   tell the other half you are ready; an open with no acceptor on the other side is refused, with why.
 - A write waits until the daemon has room, so a slow reader slows the writer instead of filling memory. The daemon
-  buffers 256 KiB a stream and sends in chunks of at most 32 KiB; the SDK cuts bigger writes for you. At most 8 streams
-  open at once per plugin, 16 accepted names.
+  buffers 256 KiB a stream and sends in chunks of at most 32 KiB; the SDK cuts bigger writes for you.
 - Either side can cancel (`abort(reason)` on the writable, `cancel(reason)` on the readable) and the other hears why
   (its stream errors). A stream also ends when a frame goes, a host process exits, the plugin stops or the app quits.
   Close the writable when you are done: the reader's stream ends after the last chunk.
+- At most 24 streams open at once per plugin, 48 accepted names (a channel, below, uses two streams and a name or two).
 - A point handler may answer another plugin with a stream: return a `Uint8Array`, an async iterable or a
   `ReadableStream` of bytes from the handler, and the declarer calls it with
   `await api.points.stream("ex-editor.sources", { pluginId, entryId }, "<field>", args)`, which gives a
   `ReadableStream` (the same checks as `points.call`; a failing handler errors the stream; leaving it cancels the
   handler).
+
+### Channels: a conversation with your pages
+
+For more than notices: a page that sends a document and asks for answers, a host half (or a bot's tool) that must ASK an
+open page something. A channel is ordered, lossless messages of any size, each a JSON value and optional bytes, with
+request and reply and timeouts, built on two streams. The page calls `openChannel`; the host half accepts:
+
+```ts
+import { acceptChannels } from "@waifucave/moss-plugin-sdk";
+const pages = acceptChannels(api, "doc", (ch, meta) => {   // once for each page that opens "doc"; meta is what it gave
+  ch.on(async (msg, bytes, reply) => {                     // its messages (unknown JSON), and its requests (reply is set)
+    if ((msg as { type?: string }).type === "save") { await store(meta.path, bytes!); await reply!({ saved: true }); }
+  });
+  ch.onClose((why) => forget(ch));                         // the page was closed, reloaded, or went to sleep
+  open.set(meta.path, ch);
+});
+await pages.opened;                                        // the name is accepted: tell the pages they may open
+const { msg } = await open.get(path)!.request({ ask: "text" }, undefined, { timeoutMs: 10_000 }); // ask THAT page
+```
+
+- Each open page has its own `Channel`; `pages.channels()` lists them and `ch.id` tells them apart. Address a page by the
+  channel you keep for it. `ch.send(msg, bytes?)`, `ch.request(msg, bytes?, { timeoutMs, signal })`, `ch.on(handler)`,
+  `ch.close(reason?)`, `ch.onClose(listener)` are the same at both ends (`plugin-ui`, "Talking to the host half").
+- Do set `ch.on` inside the accept callback: what the page sends first is kept for it (up to 8 MiB), then the channel
+  stops reading and the page's `send` waits. A page going (closed, reloaded, asleep) closes its channel and rejects every
+  request still waiting on it with why; a reloaded page opens a new channel.
+- A message may be up to 128 MiB (`maxMessageBytes` lowers it). A handler is not awaited, so a handler may `request` back.
+  Frames are written one at a time: a very large message holds the ones queued behind it.
+- A request's rejection has a `code` (`ChannelError`): `closed`, `timeout`, `aborted`, `failed`, `unavailable` (nothing
+  accepts the name, or the plugin's stream caps are reached), `too_large`, `invalid`. A late answer is dropped.
+- Test with `channelPair()` and `fakeStreams()` from `@waifucave/moss-plugin-sdk/ui/testing`: `fakeApi({ streams: fake.host })`
+  is your host half's API and `fake.frame()` is a page's; `frame.drop()` is that page going.
 
 ## Picked files
 
@@ -183,6 +215,13 @@ capability the host half uses a token as the path:
   `grant:<uuid>/<relative path>` (`grant:<uuid>/clips/a.mp4`). `remove`, `move`, `glob` and `grep` don't take a token.
 - An open pick is read-only; a save pick writes that one file (and reads it); a folder picked for writing reads and
   writes everything under it. Another plugin's token, or one the user removed, is refused.
+- A file bigger than one `write` carries (16 MiB), such as a 40 MB deck saved to a save pick: `writeLarge(ctx.api,
+  token, bytes)` from `@waifucave/moss-plugin-sdk` (bytes, or an async iterable of chunks; `{ pieceSize? }` up to
+  16 MiB in a host half). It works the same on a tree path. MOSS writes a hidden temp beside the file
+  (`.<name>.moss-write-…`) and renames it over the file at the end, so a reader sees the old file or the whole new one;
+  on any error the temp is removed and the error is thrown. Under it are `files.writeBegin(path, { createDirs?,
+  executable? })` → `{ handle }`, `files.writePiece(handle, bytes, offset)` (an offset at most the length written so
+  far) and `files.writeEnd(handle, { commit })`; a handle is this plugin's alone and ends after ten minutes with no piece.
 - `api.files.path(token)` (host half only) gives the real path, for a program that takes paths (plugin-host,
   "Programs"). The plugin's own processes (its host, its `stdio` servers, its hook commands) may read the open picks
   and read and write the save picks and export folders, nothing else of the user's.
@@ -197,8 +236,8 @@ converter) with
 "host": { "entry": "host/index.ts", "process": "own", "programs": true }
 ```
 
-(a child plugin's `programs` is refused, and so is one without `process: "own"`). Its OK card says "It runs programs on
-this computer, limited to its own folder and the files you pick."; adding `programs` to a plugin already OK'd pauses
+(a child plugin's `programs` is refused unless the child belongs to MOSS's own plugins, and so is one without `process: "own"`). Its OK card says "It runs programs on
+this environment, limited to its own folder and the files you pick."; adding `programs` to a plugin already OK'd pauses
 it until the user OKs that. The host half then starts the program itself, on the real paths of the user's picks:
 
 ```ts
@@ -216,7 +255,13 @@ if ((await ffmpeg.exited) !== 0) throw new Error((await new Response(ffmpeg.stde
   user takes back replaces it after 5 seconds, running call or not. So have the user pick the input and the output
   before a job starts, and keep the project's state where a new process finds it (the synced store or the data
   folder), never in memory alone. The plugin's `stdio` servers follow picks the same way.
-- A program the computer lacks fails to start: check with `Bun.which("ffmpeg")` and tell the user what to install.
+- A host that edits documents the user picks, and must keep its process through a Save as or Open pick, declares
+  `"programs": { "picks": "files" }` instead of `true` (`"host": { "entry": "host/index.ts", "process": "own", "programs": { "picks": "files" } }`).
+  Its fence then holds none of the user's picks and a pick never replaces its process: it reads and writes the picked
+  files through `api.files.*` only, and runs its programs on copies in its own temp and data folders (never on a
+  picked path). Its OK card says "It runs programs on this environment, limited to its own folders; the files you pick
+  reach it only through MOSS's files."; changing a plugin between `{ "picks": "files" }` and `true` asks again (the card's line changes).
+- A program the environment lacks fails to start: check with `Bun.which("ffmpeg")` and tell the user what to install.
 
 Without `programs`, a program runs from the plugin's `stdio` MCP server or a hook's `command` instead (a bot's tool):
 those are fenced the same way and may run programs on the user's picks, but have no plugin API to turn a `grant:` token
@@ -248,6 +293,8 @@ folders of the user's it reads, in its manifest (a top-level plugin, with `proce
   outside MOSS's sandbox, with whatever arguments it chooses and your own access (…): codex." and "It reads these
   folders of yours outside its sandbox: ~/.codex.". A change to either list asks for the OK again, a narrowing too,
   and your process starts again with the new fence.
+  A program that is also a spawn's or a server's program and a file of one of your downloads is named once, in one line
+  that also says the download and that it is kept running, not three times.
 - A plugin that names a program has no tool that skips the card: its `readOnly`, `contained`, `webSearch` and
   `webFetch` lists don't hold, and its card says its tools still ask (a tool is your code, which could run the
   program with what a bot hands it).

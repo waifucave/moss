@@ -5,12 +5,28 @@
 import { useEffect, useState } from "react";
 import type { usePluginApi } from "@waifucave/moss-plugin-sdk/ui";
 
+import type { PillFacePins } from "../model/targets";
+
 export interface PillBotRow {
   id: string;
   name: string;
+  face?: PillFacePins;
 }
 
-const row = (b: { id: unknown; name?: unknown }): PillBotRow => ({ id: String(b.id), name: String(b.name ?? b.id) });
+function facePins(v: unknown): PillFacePins | undefined {
+  if (typeof v !== "object" || v === null) return undefined;
+  const o = v as Record<string, unknown>;
+  const out: PillFacePins = {};
+  for (const k of ["shape", "color", "eyes", "temper", "material"] as const) {
+    if (typeof o[k] === "string" && o[k].length <= 16) out[k] = o[k];
+  }
+  return Object.keys(out).length > 0 ? out : undefined;
+}
+
+const row = (b: { id: unknown; name?: unknown; face?: unknown; record?: { face?: unknown } }): PillBotRow => {
+  const face = facePins(b.face ?? b.record?.face);
+  return { id: String(b.id), name: String(b.name ?? b.id), ...(face !== undefined ? { face } : {}) };
+};
 
 /** A first read that fails (the link to the core not open yet, a refusal while the plugin is being switched on) is tried again after
  *  these waits, then left: with no bot the pill draws nothing at all, so one lost read would leave it blank for good. */

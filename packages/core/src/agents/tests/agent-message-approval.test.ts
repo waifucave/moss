@@ -34,7 +34,7 @@ function judgeAt(levels: Record<string, Level>, target: { own: boolean; computer
   return { broker, send: () => judge(FACTS, CTX, { served: "SendMessage", input: { to: "s_alpha", message: "hi" }, callId: "c1" }), asked };
 }
 
-describe("a bot's agent's SendMessage by the computer's level", () => {
+describe("a bot's agent's SendMessage by the environment's level", () => {
   for (const [level, expected] of [["read-only", "refused"], ["ask", "card"], ["ask-risky", "allowed"], ["accept-edits", "allowed"], ["automatic", "allowed"]] as const) {
     test(`to the bot's own session at ${level}: ${expected}`, async () => {
       expect(LEVELS).toContain(level);
@@ -53,7 +53,7 @@ describe("a bot's agent's SendMessage by the computer's level", () => {
     });
   }
 
-  test("to a session on a computer of a wider level a card every time (ask for risky actions), to one of no wider level none", async () => {
+  test("to a session on an environment of a wider level a card every time (ask for risky actions), to one of no wider level none", async () => {
     const wider = judgeAt({ Studio: "ask-risky", Big: "automatic" }, { own: false, computer: "Big" });
     const asked = wider.asked();
     const verdict = wider.send();
@@ -76,12 +76,12 @@ describe("the manager asks for a bot's agent's message, at the target the rule r
 
   test("a refusal reaches the agent as the refusal, nothing is delivered, and the judge saw the session the message goes to", async () => {
     judged.length = 0;
-    const w = (world = new World({ script: [[{ say: "ok" }]], pluginTools: source({ allowed: false, message: "SendMessage was refused: this computer's level doesn't allow it." }) }));
+    const w = (world = new World({ script: [[{ say: "ok" }]], pluginTools: source({ allowed: false, message: "SendMessage was refused: this environment's level doesn't allow it." }) }));
     const { sessionId } = await w.manager.start({ caller: BOT, backend: "fake", prompt: "Go.", root: "home/Studio/project1" });
     await waitFor(() => (w.host.get(sessionId)?.status === "idle" ? true : undefined), "the agent to be idle");
     const before = w.parentInputs("agent").length;
     const err = await w.manager.bridgeHandlers().sendMessage(sessionId, { text: "progress" }).catch((e: unknown) => e as Error);
-    expect((err as Error).message).toBe("SendMessage was refused: this computer's level doesn't allow it.");
+    expect((err as Error).message).toBe("SendMessage was refused: this environment's level doesn't allow it.");
     expect(w.parentInputs("agent").length).toBe(before);
     expect(judged).toEqual([{ served: "SendMessage", input: { to: "s_alpha", message: "progress" } }]);
   });
@@ -97,7 +97,7 @@ describe("the manager asks for a bot's agent's message, at the target the rule r
     expect(judged.length).toBe(1);
   });
 
-  test("with no approvals wired on this computer a bot's agent's message is refused, not sent without the ask", async () => {
+  test("with no approvals wired on this environment a bot's agent's message is refused, not sent without the ask", async () => {
     const w = (world = new World({ script: [[{ say: "ok" }]], noApprovals: true }));
     const { sessionId } = await w.manager.start({ caller: BOT, backend: "fake", prompt: "Go.", root: "home/Studio/project1" });
     await waitFor(() => (w.host.get(sessionId)?.status === "idle" ? true : undefined), "the agent to be idle");
@@ -125,7 +125,23 @@ describe("the manager asks for a bot's agent's message, at the target the rule r
     const a = await w.manager.start({ caller: USER, backend: "fake", prompt: "Hi.", root: "home/Studio/project1", title: "One" });
     const b = await w.manager.start({ caller: { ...USER, clientMessageId: "m2" }, backend: "fake", prompt: "Hi.", root: "home/Studio/project1", title: "Two" });
     await waitFor(() => (w.host.get(a.sessionId)?.status === "idle" && w.host.get(b.sessionId)?.status === "idle" ? true : undefined), "both idle");
-    await w.manager.bridgeHandlers().sendMessage(a.sessionId, { text: "hello", to: b.sessionId });
+    // The agent is told what became of it, in the words a bot's SendMessage uses.
+    expect(await w.manager.bridgeHandlers().sendMessage(a.sessionId, { text: "hello", to: b.sessionId })).toEqual({ said: `Sent to ${b.sessionId}: it starts their next turn now.` });
     expect(judged).toEqual([]);
+  });
+
+  test("a message to an idle agent whose program isn't installed is refused at send time by the bridge, and nothing is delivered", async () => {
+    const w = (world = new World({ script: [[{ say: "ok" }]], pluginTools: source({ allowed: true }) }));
+    const a = await w.manager.start({ caller: USER, backend: "fake", prompt: "Hi.", root: "home/Studio/project1", title: "One" });
+    const b = await w.manager.start({ caller: { ...USER, clientMessageId: "m2" }, backend: "fake", prompt: "Hi.", root: "home/Studio/project1", title: "Two" });
+    await waitFor(() => (w.host.get(a.sessionId)?.status === "idle" && w.host.get(b.sessionId)?.status === "idle" ? true : undefined), "both idle");
+    // Its process is gone and the program has since been removed from this computer.
+    await w.manager.sessionOptions(b.sessionId)!.session!.stop();
+    const detect = w.backend.detect.bind(w.backend);
+    w.backend.detect = async () => ({ ...(await detect()), installed: false });
+    const before = w.host.history(b.sessionId).filter((r) => r.type === "input").length;
+    const err = await w.manager.bridgeHandlers().sendMessage(a.sessionId, { text: "hello", to: b.sessionId }).catch((e: unknown) => e as Error);
+    expect((err as Error).message).toBe(`Not delivered: ${b.sessionId} can't run here: its program fake isn't installed on this environment`);
+    expect(w.host.history(b.sessionId).filter((r) => r.type === "input").length).toBe(before);
   });
 });

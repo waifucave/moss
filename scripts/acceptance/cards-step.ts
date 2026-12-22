@@ -12,6 +12,8 @@ import { ownTurnCompleted } from "./turn-end";
 import { randomUUID } from "node:crypto";
 import { join, resolve } from "node:path";
 import { clickTree, escape, fail, installFromPage, leave, SIDEBAR_ITEMS, sleep, treeDocs, until, type ExampleCtx } from "./example-steps";
+import { clickShown, openSettingsSection } from "./window-open";
+import { mainWindowRead } from "./window-read";
 
 export const CARDS_STEP = "a third-party plugin with `approvals` places the card its own tool's call raised in a code session in a page of its own and the run presses Approve in that frame (the tool runs); a second plugin with `approvals` and no claim on that card is mounted, lists its cards, and is never told of it; with the page out of the window the card is still pressable (the island's buttons or the app's fallback card)";
 
@@ -143,7 +145,9 @@ async function run(ctx: ExampleCtx): Promise<string> {
       })())`).catch(() => "gone");
       inA = `${d.url.slice(0, 60)} ${String(v)}`;
     }
-    return `sealed doc: ${String(inSealed)}; A's doc: ${inA}`;
+    // The window the frame is drawn in, both its page's view and Electron's (window-read.ts): try 30's step 58 read "not visible" with
+    // no word on whether the main window was drawing at all.
+    return `sealed doc: ${String(inSealed)}; A's doc: ${inA}; ${await mainWindowRead(cdp, { appLog: ctx.appLog, ...(ctx.readWindow !== undefined ? { ask: ctx.readWindow } : {}) })}`;
   };
   await until("the sealed page ready to answer", 10_000, async () => {
     const v = await cdp.evaluate((await nowSealed()).session, "document.body.dataset.ready ?? 'none'").catch(() => "gone");
@@ -193,6 +197,8 @@ async function run(ctx: ExampleCtx): Promise<string> {
   // (the tool runs); then "Always block": no card either, the tool does not run and the model is told the user blocked it in Settings.
   await clickTree(cdp, "the Settings button", "button[aria-label=Settings]");
   await clickTree(cdp, "the Settings window's Tools section", "button.cl-settings__section", "Tools");
+  // The plugin's own tools open under its row.
+  await clickTree(cdp, "the plugin's tools, unfolded", `section[data-item="${A}"] button[aria-expanded=false]`, undefined, 30_000);
   const radio = (value: string) => `section[data-item="${A}"] [role=radiogroup][aria-label$="ask_card may do"] button[data-value=${value}]`;
   const pickTool = async (value: string) => {
     await clickTree(cdp, `the tool's ${value} control`, radio(value), undefined, 30_000);
@@ -232,5 +238,120 @@ async function run(ctx: ExampleCtx): Promise<string> {
   if (strayDeny.length > 0) fail(`with Always block set in Settings a card was raised: ${strayDeny.join(", ")}`);
   await pickTool("ask");
   done.push("Settings -> Tools: Always allow pressed in the window, the next turn ran the tool with no card; Always block pressed, the next turn raised no card, the tool did not run and the model was told the user blocked it in Settings; Ask restored");
+  done.push(await noticesPillPress(ctx));
+  await noticesStripPictures(ctx);
   return done.join("; ");
+}
+
+/** Pictures of the notices button and its open list in the main window, light then dark,
+ *  printed into the job log in the pictures format (`@@BEGIN <label> <name> <bytes> <sha256>`, `@@D <base64>` lines, `@@END`), as a
+ *  JPEG (quality 85) from the window's own capture. It only looks and prints: nothing here fails the row. */
+async function noticesStripPictures(ctx: ExampleCtx): Promise<void> {
+  const { cdp } = ctx;
+  const label = "cards-notices-strip";
+  try {
+    await escape(cdp).catch(() => undefined);
+    await sleep(1_000);
+    const page = cdp.mainPage();
+    const visible = page === undefined ? false : (await cdp.evaluate(page, "(() => { const e = document.getElementById('moss-notices'); return e !== null && !e.hidden && e.getClientRects().length > 0; })()").catch(() => false)) === true;
+    if (page === undefined || !visible) {
+      console.error("notices strip picture: SKIPPED (no notice)");
+      return;
+    }
+    const { createHash } = await import("node:crypto");
+    const schemes = ctx.setAppearance !== undefined ? (["light", "dark"] as const) : (["light"] as const);
+    if (ctx.setAppearance === undefined) console.error("notices strip picture: light only (this build has no appearance seam)");
+    for (const scheme of schemes) {
+      ctx.setAppearance?.(scheme);
+      await sleep(1_500);
+      for (const state of ["button", "open"]) {
+        const r = await cdp.send<{ data: string }>("Page.captureScreenshot", { format: "jpeg", quality: 85 }, page);
+        const bytes = Buffer.from(r.data, "base64");
+        const name = `notices-${state}-${scheme}.jpg`;
+        const lines = [`@@BEGIN ${label} ${name} ${bytes.length} ${createHash("sha256").update(bytes).digest("hex")}`];
+        const b64 = bytes.toString("base64");
+        for (let i = 0; i < b64.length; i += 3000) lines.push(`@@D ${b64.slice(i, i + 3000)}`);
+        lines.push("", `@@END ${label} ${name}`);
+        console.error(lines.join("\n"));
+        const pill = JSON.parse(String(await cdp.evaluate(page, PILL_READ))) as PillRead;
+        if (!pill.onPill) throw new Error("notices button is covered");
+        await cdp.click(page, pill.x!, pill.y!);
+        await sleep(350);
+      }
+    }
+  } catch (e) {
+    console.error(`notices strip picture: SKIPPED (${String((e as Error)?.message ?? e).slice(0, 200)})`);
+  } finally {
+    ctx.setAppearance?.("system");
+  }
+}
+
+/** What the main window's page says of the Notices pill: its centre, what the page has at that point, and whether the core's page is up. */
+const PILL_READ = `(() => {
+  const p = document.querySelector('#moss-notices .moss-notices__pill');
+  const pg = document.getElementById('moss-page');
+  const page = !!pg && !pg.hidden && !pg.hasAttribute('data-aside');
+  const panel = !!document.querySelector('#moss-notices .moss-notices__panel');
+  if (!p) return JSON.stringify({ pill: false, page, panel });
+  const r = p.getBoundingClientRect();
+  if (!(r.width > 0 && r.height > 0)) return JSON.stringify({ pill: false, page, panel, why: 'the pill has no box' });
+  const x = r.left + r.width / 2, y = r.top + r.height / 2;
+  const hit = document.elementFromPoint(x, y);
+  const name = (e) => e ? e.tagName.toLowerCase() + (e.id ? '#' + e.id : '') + (typeof e.className === 'string' && e.className ? '.' + e.className.split(' ')[0] : '') : 'nothing';
+  return JSON.stringify({ pill: true, x, y, onPill: !!hit && (p === hit || p.contains(hit)), hit: name(hit), page, panel, win: [innerWidth, innerHeight] });
+})()`;
+interface PillRead { pill: boolean; x?: number; y?: number; onPill?: boolean; hit?: string; page: boolean; panel: boolean; why?: string; win?: number[] }
+
+/** A real press on the Notices pill at its centre with a core page open over the window: the page is the setup guide (Settings' "Open the setup
+ *  guide", the person's own way to it), the element the page has at the pill's centre is the pill, a trusted press there opens the notices list, and
+ *  the list and the page are closed again (the pill, then the guide's "Skip for now"). Without a pill the row fails, naming what the engine holds. */
+async function noticesPillPress(ctx: ExampleCtx): Promise<string> {
+  const { cdp } = ctx;
+  const read = async (): Promise<PillRead> => {
+    const page = cdp.mainPage();
+    if (page === undefined) return { pill: false, page: false, panel: false, why: "no main window page is attached" };
+    return JSON.parse(String(await cdp.evaluate(page, PILL_READ).catch(() => "{\"pill\":false,\"page\":false,\"panel\":false,\"why\":\"the page did not answer\"}"))) as PillRead;
+  };
+  await escape(cdp).catch(() => undefined);
+  // The window reads the engine's list at its start and again on the engine's ready signal while no read has worked, and when the engine says it changed.
+  // No pill within the wait is a FAIL below: the engine is not told anything to make the window draw it.
+  const first = await until("the Notices pill (a notice this run's engine was given)", 20_000, async () => { const r = await read(); return r.pill ? r : undefined; }).catch(() => undefined);
+  if (first === undefined) {
+    // What the engine and the window each say, so the cause is in the line: the file the run seeded, the engine's own list, and the strip's element.
+    const { readFileSync } = await import("node:fs");
+    const file = (() => { try { return `${readFileSync(join(ctx.home, "notices.json"), "utf8").length} bytes`; } catch (e) { return `unreadable (${(e as NodeJS.ErrnoException).code ?? "?"})`; } })();
+    const listed = await ctx.rpc.request<{ notices: { kind: string }[] }>("notices.list", {}).then((r) => `${r.notices.length} notice(s): ${r.notices.map((n) => n.kind).join(", ")}`, (e: unknown) => `refused: ${String((e as Error).message).slice(0, 100)}`);
+    const main = cdp.mainPage();
+    const strip = main === undefined ? "no main page" : String(await cdp.evaluate(main, "(() => { const e = document.getElementById('moss-notices'); return e ? 'hidden=' + e.hidden + ' children=' + e.children.length + ' url=' + location.href.slice(0, 60) : 'no #moss-notices in ' + location.href.slice(0, 60); })()").catch((e: unknown) => `unreadable: ${String(e).slice(0, 80)}`));
+    throw new Error(`FAIL the Notices pill: the window drew no pill within 20 s while the engine held a notice (${JSON.stringify(await read())}; notices.json in the run's home: ${file}; the engine's list: ${listed}; the strip: ${strip})`);
+  }
+  const page = cdp.mainPage()!;
+  const pageUp = async (up: boolean) => until(`the core's page ${up ? "over" : "gone from"} the window`, 20_000, async () => (((await read()).page === up) ? true : undefined), async () => JSON.stringify(await read()));
+  let opened = false;
+  try {
+    await openSettingsSection(ctx, "Account");
+    await clickShown(ctx, "Settings' Open the setup guide", "button.cl-settings__button", "Open the setup guide");
+    await pageUp(true);
+    await sleep(500);
+    const withPage = await read();
+    if (!withPage.pill) fail(`with the core's page open the Notices pill is not drawn (${JSON.stringify(withPage)})`);
+    if (withPage.onPill !== true) fail(`with the core's page open, the element at the Notices pill's centre (${Math.round(withPage.x!)},${Math.round(withPage.y!)}) is ${withPage.hit}, not the pill (the page covers it) [apps/desktop/src/core/root.css #moss-main, #moss-notices]`);
+    await cdp.click(page, withPage.x!, withPage.y!);
+    opened = true;
+    await until("the notices list after a press on the pill", 15_000, async () => (((await read()).panel) ? true : undefined), async () => `the press at ${Math.round(withPage.x!)},${Math.round(withPage.y!)} hit ${withPage.hit}; ${JSON.stringify(await read())}`);
+    const items = Number(await cdp.evaluate(page, "document.querySelectorAll('#moss-notices .moss-notices__item').length").catch(() => 0));
+    // The list closed again by a press on the pill (which sits lower with the list above it), then the page.
+    const shut = await read();
+    if (shut.pill && shut.onPill === true) await cdp.click(page, shut.x!, shut.y!);
+    await until("the notices list closed", 15_000, async () => (((await read()).panel) ? undefined : true));
+    opened = false;
+    const skip = await until("the guide's Skip for now", 15_000, async () => cdp.centerOf(page, "[data-moss-welcome=skip]").catch(() => undefined));
+    await cdp.click(page, skip.x, skip.y);
+    await pageUp(false);
+    return `the Notices pill at its centre (${Math.round(withPage.x!)},${Math.round(withPage.y!)}) took a press with the core's page open (the setup guide): the element there was the pill (${withPage.hit}), the list opened (${items} notice(s)) and closed again, then the page closed with Skip for now`;
+  } finally {
+    // Whatever failed above, the run's window is left as it was found: the list shut, the page closed.
+    if (opened) { const r = await read(); if (r.pill && r.x !== undefined) await cdp.click(page, r.x, r.y!).catch(() => undefined); }
+    if ((await read()).page) { const sk = await cdp.centerOf(page, "[data-moss-welcome=skip]").catch(() => undefined); if (sk !== undefined) await cdp.click(page, sk.x, sk.y).catch(() => undefined); }
+  }
 }

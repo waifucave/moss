@@ -5,7 +5,7 @@ import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSyn
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { gitRunLaterPlaces } from "../../src/approvals/ordinary-paths";
-import { LiveMounts, liveMounts } from "../../src/fence/live-mounts";
+import { LiveMounts, liveFolderOf, liveMounts } from "../../src/fence/live-mounts";
 import { TreeRouter } from "../../src/tree/route";
 import { hostOs } from "../../src/tree/names";
 
@@ -68,7 +68,7 @@ describe("live mounts", () => {
     expect(gitRunLaterPlaces(join(point, "repo"), o).places).toEqual([]);
   });
 
-  test("the router maps a file tool's mount path to the tree path and sends it to that computer", () => {
+  test("the router maps a file tool's mount path to the tree path and sends it to that environment", () => {
     const r = new TreeRouter({
       directory: {
         self: () => "Alpha",
@@ -76,8 +76,41 @@ describe("live mounts", () => {
       },
       resolve: (p) => ({ computer: p.split("/")[1]!, path: `/real/${p}` }),
       mountTreePath: (p) => (p.startsWith("/s/bot/home/Studio/") ? `home/Studio/${p.slice("/s/bot/home/Studio/".length)}` : undefined),
-    }, { kind: "session", sessionId: "s1", sessionKind: "bot", bot: "luna" });
+    }, { kind: "session", sessionId: "s1", sessionKind: "bot", bot: "luna" }, { shell: "by-folder" });
     expect(r.route("Read", { file_path: "/s/bot/home/Studio/notes.md" })).toEqual({ kind: "other", computer: "Studio", online: true });
     expect(r.route("Read", { file_path: "/s/bot/mine.md" })).toEqual({ kind: "local" });
+  });
+});
+
+describe("liveFolderOf: whose live folder a path is in, by its text", () => {
+  test("a path in <scratch>/home/<Environment>, absolute or relative to the scratch folder, on each system's spelling", () => {
+    expect(liveFolderOf("/s/bot/home/Studio/a/b.txt", ["/s/bot"], "linux", ["Studio"])).toBe("Studio");
+    expect(liveFolderOf("/s/bot/home/Studio", ["/s/bot"], "linux", ["Studio"])).toBe("Studio");
+    expect(liveFolderOf("home/Studio/a", ["/s/bot"], "linux", ["Studio"])).toBe("Studio");
+    expect(liveFolderOf("/S/BOT/HOME/studio/a", ["/s/bot"], "macos", ["Studio"])).toBe("Studio"); // APFS compares names without case
+    expect(liveFolderOf("/S/BOT/home/studio/a", ["/s/bot"], "linux", ["Studio"])).toBeUndefined(); // ext4 does not
+    expect(liveFolderOf("C:\\Moss\\scratch\\luna\\home\\Beta\\project", ["C:\\Moss\\scratch\\luna"], "windows", ["Beta"])).toBe("Beta");
+    expect(liveFolderOf("c:/moss/SCRATCH/luna/home/beta/project", ["C:\\Moss\\scratch\\luna"], "windows", ["Beta"])).toBe("Beta");
+    expect(liveFolderOf("home\\Beta\\project", ["C:\\Moss\\scratch\\luna"], "windows", ["Beta"])).toBe("Beta");
+    expect(liveFolderOf("home/Beta/project", ["C:\\Moss\\scratch\\luna"], "windows", ["Beta"])).toBe("Beta");
+  });
+
+  test("the scratch folder as it really is counts too; `..` is resolved by text", () => {
+    expect(liveFolderOf("/real/s/bot/home/Studio/x", ["/link/bot", "/real/s/bot"], "linux", ["Studio"])).toBe("Studio");
+    expect(liveFolderOf("/s/bot/home/Studio/../../x", ["/s/bot"], "linux", ["Studio"])).toBeUndefined();
+    expect(liveFolderOf("home/../home/Studio/x", ["/s/bot"], "linux", ["Studio"])).toBe("Studio");
+  });
+
+  test("nothing for a path elsewhere, the home folder itself, a name that is no environment, or ~ and drive-relative forms", () => {
+    const at = (p: string, os: "linux" | "windows" = "linux") => liveFolderOf(p, [os === "windows" ? "C:\\s\\bot" : "/s/bot"], os, ["Studio", "Beta"]);
+    expect(at("/s/bot/notes.md")).toBeUndefined();
+    expect(at("/s/bot/home")).toBeUndefined();
+    expect(at("/s/bot/home/")).toBeUndefined();
+    expect(at("/s/bot/home/Other/x")).toBeUndefined();
+    expect(at("/s/bot/homeStudio/x")).toBeUndefined();
+    expect(at("/s/other/home/Studio/x")).toBeUndefined();
+    expect(at("~/home/Studio/x")).toBeUndefined();
+    expect(at("D:x", "windows")).toBeUndefined();
+    expect(at("notes.md")).toBeUndefined();
   });
 });

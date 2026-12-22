@@ -7,7 +7,12 @@ import { COLOR_LITERAL, frameUnsafeRules, parseCss, positionedRules } from "./cs
 const css = readFileSync(join(import.meta.dir, "../client/styles.css"), "utf8");
 
 /** Leaves that may move or fade: they never hold a sealed frame. */
-const LEAVES: string[] = [".cl-sidebar-icon"];
+// A name's fade (a mask over its end) is on text, which holds nothing.
+const LEAVES: string[] = [".cl-sidebar-icon", ".cl-sidebar__title", ".cl-sidebar__project-name", ".cl-sidebar__account-detail",
+  // The list fades into the account row while there is more below: it holds session rows, never a sealed frame.
+  ".cl-sidebar__scroll",
+  // A session's state mark: an empty span (Sidebar.tsx, role img), so its turning ring can hold nothing.
+  ".cl-sidebar__state"];
 
 /** Nothing in the sidebar leaves the flow. */
 const POSITIONED: string[] = [];
@@ -39,5 +44,26 @@ describe("the sidebar stylesheet", () => {
 
   test("animations stop for reduced motion", () => {
     expect(css).toContain("@media (prefers-reduced-motion: reduce)");
+  });
+});
+
+describe("names fade, never an ellipsis (docs/brand.md, the fade)", () => {
+  test("a session's, a project's and a row's name clip and fade over --cl-fade when they do not fit", () => {
+    const rules = parseCss(css);
+    expect(rules.filter((r) => r.declarations.some((d) => d.value.includes("ellipsis"))).map((r) => r.prelude)).toEqual([]);
+    const fade = rules.find((r) => r.prelude.includes(".cl-sidebar__title[data-cut]"));
+    expect(fade?.declarations.find((d) => d.property === "mask-image")?.value).toBe("linear-gradient(to right, var(--moss-color-text) calc(100% - var(--cl-fade, 24px)), transparent)");
+  });
+});
+
+describe("the account row keeps the gear in view", () => {
+  test("this environment's name takes the room left, gives way first and fades; the gear keeps its size", () => {
+    const rules = parseCss(css);
+    const decl = (selector: string, property: string) =>
+      rules.find((r) => r.context.length === 0 && r.prelude.split(",").map((x) => x.trim()).includes(selector))?.declarations.find((d) => d.property === property)?.value;
+    expect([decl(".cl-sidebar__account-detail", "flex"), decl(".cl-sidebar__account-detail", "min-width"), decl(".cl-sidebar__account-detail", "overflow")]).toEqual(["0 100 auto", "0", "hidden"]);
+    expect(decl(".cl-sidebar__account", "min-width")).toBe("0");
+    expect(decl(".cl-sidebar__icon-button", "flex")).toBe("none");
+    expect(rules.some((r) => r.prelude.split(",").map((x) => x.trim()).includes(".cl-sidebar__account-detail[data-cut]"))).toBe(true);
   });
 });

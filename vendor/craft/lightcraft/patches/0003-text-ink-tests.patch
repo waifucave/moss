@@ -1,0 +1,62 @@
+diff --git a/crates/ui-egui/src/lib.rs b/crates/ui-egui/src/lib.rs
+index 0b25088..b4198a6 100644
+--- a/crates/ui-egui/src/lib.rs
++++ b/crates/ui-egui/src/lib.rs
+@@ -63,6 +63,8 @@ mod test_budget;
+ #[cfg(test)]
+ mod tests;
++#[cfg(test)]
++mod moss_text_ink_tests;
+ #[cfg(test)]
+ use tests::panels as tests_panels;
+ #[cfg(test)]
+ use tests::{fixtures as tests_fixtures, render_fixtures as tests_render_fixtures};
+diff --git a/crates/ui-egui/src/moss_text_ink_tests.rs b/crates/ui-egui/src/moss_text_ink_tests.rs
+new file mode 100644
+index 0000000..0b774af
+--- /dev/null
++++ b/crates/ui-egui/src/moss_text_ink_tests.rs
+@@ -0,0 +1,43 @@
++//! MOSS: the browser has no system fonts, so LightCraft's web build draws text only with the
++//! faces built into it (CRAFT_FONTS_DIR, which MOSS's build always sets with
++//! CRAFT_FONTS_REQUIRED=1; on wasm32 its engine embeds BIZ UDPGothic, Noto Sans Thai, Georgian
++//! and Hebrew Regular, and the Chinese face ships beside the wasm). These tests run on the
++//! installed font definitions alone: the faces are built in, and words in Latin, Thai, Georgian,
++//! Hebrew and Japanese have glyphs in the interface families.
++
++use egui::{FontFamily, FontId};
++
++#[test]
++fn the_build_has_its_web_faces_built_in() {
++    let families: Vec<&str> = lightcraft_engine::CRAFT_FONTS.iter().map(|f| f.family).collect();
++    for want in ["BIZ UDPGothic", "Noto Sans Thai", "Noto Sans Georgian", "Noto Sans Hebrew"] {
++        assert!(families.contains(&want), "no {want} among the built-in faces: {families:?}");
++    }
++}
++
++#[test]
++fn a_persons_text_draws_ink_without_system_fonts() {
++    let ctx = egui::Context::default();
++    crate::theme::install_fonts(&ctx);
++    // This egui has no fonts until the first frame has run.
++    let mut first = ctx.run_ui(egui::RawInput::default(), |_| {});
++    first.textures_delta.clear();
++    let mut glyphs = 0usize;
++    ctx.fonts_mut(|fonts| {
++        for ch in ['A', 'g'] {
++            if fonts.has_glyph(&FontId::new(20.0, FontFamily::Proportional), ch) {
++                glyphs += 1;
++            }
++        }
++        // Thai, Georgian, Hebrew and Japanese samples: the built-in fallback faces carry them.
++        for ch in ['\u{0e01}', '\u{10d0}', '\u{05d0}', '\u{3042}'] {
++            if fonts.has_glyph(&FontId::new(20.0, FontFamily::Proportional), ch) {
++                glyphs += 1;
++            }
++        }
++        if fonts.has_glyph(&FontId::new(20.0, FontFamily::Monospace), '\u{3042}') {
++            glyphs += 1;
++        }
++    });
++    assert!(glyphs >= 5, "only {glyphs} of the sampled characters have glyphs in the built-in faces");
++}

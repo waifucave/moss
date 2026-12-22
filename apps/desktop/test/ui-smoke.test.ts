@@ -7,9 +7,9 @@
 // LSBackgroundOnly on macOS); every run is headless: no window shown, no Dock or tray icon, no focus (plan §8).
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { spawn, spawnSync, type ChildProcess } from "node:child_process";
-import { copyFileSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { copyFileSync, cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
-import { tmpdir } from "node:os";
+import { homedir, tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { readCalls } from "./fake-core/fake-daemon";
 import { IPV6_REACHABILITY_PROBE, offMachine, readNetLog } from "./netlog";
@@ -61,15 +61,53 @@ function env(h: string, registry: string, extra: Record<string, string> = {}): N
   return e;
 }
 
-function smoke(executable: string, args: string[], registry: string, extra: Record<string, string> = {}): { status: number | null; facts: Smoke | undefined; output: string; all: string; home: string; netlog: string } {
+function smoke(executable: string, args: string[], registry: string, extra: Record<string, string> = {}): { status: number | null; ended?: string; facts: Smoke | undefined; output: string; all: string; home: string; netlog: string } {
   const h = home();
   const out = join(h, "smoke.json");
   // Every run records a net log: what it sent off the machine is asserted (none of it beyond loopback).
   const netlog = join(h, "net.json");
+  const began = Date.now();
   const r = spawnSync(executable, [...args, "--moss-smoke", `--log-net-log=${netlog}`], { env: env(h, registry, { MOSS_SMOKE_OUT: out, ...extra }), encoding: "utf8", timeout: 100_000 });
   const facts = existsSync(out) ? (JSON.parse(readFileSync(out, "utf8")) as Smoke) : undefined;
   const all = `${r.stdout ?? ""}${r.stderr ?? ""}${r.error ? `\n${r.error.message}` : ""}`;
-  return { status: r.status, facts, output: all.slice(-6000), all, home: h, netlog };
+  // A run a signal ended has no status: which signal, how far it had come and the system's own crash report say why.
+  const ended = r.status === 0 ? undefined : howItEnded({ status: r.status, signal: r.signal, pid: r.pid, began, home: h, all });
+  return { status: r.status, ...(ended !== undefined ? { ended } : {}), facts, output: all.slice(-6000), all, home: h, netlog };
+}
+
+/** Why a run did not end with 0, in one text: its status or the signal that ended it, how long it ran, whether it had said its facts, the
+ *  last things its daemon was asked, macOS's crash report of that very process (written a moment after it), and its last output. */
+function howItEnded(o: { status: number | null; signal: NodeJS.Signals | null; pid: number; began: number; home: string; all: string }): string {
+  const lines = [`the app (pid ${o.pid}) ended with ${o.signal !== null ? `signal ${o.signal}` : `status ${o.status}`} after ${Date.now() - o.began} ms`];
+  lines.push(`its facts were ${existsSync(join(o.home, "smoke.json")) ? "written" : "never written"} before that`);
+  lines.push(`its daemon's last events: ${readCalls(o.home).slice(-8).map((c) => (c.event === "request" ? String(c.method) : c.event)).join(", ") || "none"}`);
+  if (process.platform === "darwin" && o.signal !== null) lines.push(crashReport(o.pid, o.began));
+  // The words the frames log at every quit bury the last of the app's own: those are given first.
+  const own = o.all.split("\n").filter((l) => /^\[|FATAL|ERROR|Check failed|uncaught/i.test(l));
+  lines.push("its last own lines:", ...own.slice(-25).map((l) => `  ${l.slice(0, 300)}`));
+  return lines.join("\n");
+}
+
+/** macOS's report of process `pid`'s crash (~/Library/Logs/DiagnosticReports), cut to its reason and the crashed thread's frames. */
+function crashReport(pid: number, began: number): string {
+  const dir = join(homedir(), "Library", "Logs", "DiagnosticReports");
+  const end = Date.now() + 15_000;
+  do {
+    for (const f of existsSync(dir) ? readdirSync(dir).filter((n) => n.endsWith(".ips")) : []) {
+      try {
+        if (statSync(join(dir, f)).mtimeMs < began) continue;
+        // Two JSON documents: one line of header, then the report.
+        const text = readFileSync(join(dir, f), "utf8");
+        const c = JSON.parse(text.slice(text.indexOf("\n") + 1)) as { pid?: number; exception?: unknown; termination?: unknown; faultingThread?: number; threads?: { name?: string; queue?: string; frames?: { symbol?: string; imageIndex?: number; imageOffset?: number }[] }[]; usedImages?: { name?: string }[] };
+        if (c.pid !== pid) continue;
+        const thread = c.threads?.[c.faultingThread ?? 0];
+        const frames = (thread?.frames ?? []).slice(0, 25).map((x) => `  ${c.usedImages?.[x.imageIndex ?? -1]?.name ?? "?"} ${x.symbol ?? `+0x${(x.imageOffset ?? 0).toString(16)}`}`);
+        return [`crash report ${f}: ${JSON.stringify(c.exception)} ${JSON.stringify(c.termination ?? null)}; thread ${c.faultingThread} ${thread?.name ?? thread?.queue ?? ""}`, ...frames].join("\n");
+      } catch { /* not whole yet, or not a report */ }
+    }
+    spawnSync("sleep", ["0.5"]);
+  } while (Date.now() < end);
+  return `macOS wrote no crash report for it within 15 s (${dir})`;
 }
 
 /** Nothing left the machine: no lookup, socket or request beyond loopback (and `allowed`, the probe's control). */
@@ -121,7 +159,7 @@ function stoppedWhy(r: { all: string }): string {
 }
 
 function expectBothStopped(r: ReturnType<typeof smoke>): void {
-  expect(r.status, r.output).toBe(0);
+  expect(r.status, `${r.ended ?? ""}\n${r.output}`).toBe(0);
   const calls = readCalls(r.home).map((c) => (c.event === "request" ? `request ${String(c.method)}` : c.event));
   expect(calls).toContain("autostart-enable");
   expect(calls).toContain("autostart-start");
@@ -177,6 +215,16 @@ beforeAll(() => {
   writeFileSync(join(gated, "moss.json"), JSON.stringify(gm));
   registries.gated = join(work, "gated.json");
   writeFileSync(registries.gated, JSON.stringify({ plugins: [...base, folderView(gated, 1008)], pluginSettings: { "fixture-gated": { shown: true } }, pluginSettingsLater: { afterMs: 4_000, pluginId: "fixture-gated", key: "shown", value: false } }));
+  // A plugin's pinned download, laid out as the engine places it (`<…>/<name>/<sha256>/files`), generated here: a glue
+  // module whose own relative import resolves under the download's base, and a boot script for a child frame.
+  const SHA = "0".repeat(64);
+  const dlFiles = join(work, "run", "plugin-downloads", "fixture-download", "tool", SHA, "files");
+  mkdirSync(join(dlFiles, "snippets", "fixture-x"), { recursive: true });
+  writeFileSync(join(dlFiles, "snippets", "fixture-x", "inline0.js"), "export const twice = (n) => n * 2;\n");
+  writeFileSync(join(dlFiles, "glue.js"), "import { twice } from \"./snippets/fixture-x/inline0.js\";\nexport const answer = (n) => twice(n) + 2;\n");
+  writeFileSync(join(dlFiles, "boot.js"), "window.fixtureBooted = 'yes';\n");
+  registries.download = join(work, "download.json");
+  writeFileSync(registries.download, JSON.stringify({ plugins: [...base, { ...folderView(join(FIXTURES, "fixture-download"), 1009), downloads: [{ name: "tool", sha256: SHA, folder: dlFiles }] }] }));
   registries.spin = join(work, "spin.json");
   writeFileSync(registries.spin, JSON.stringify({ plugins: [...base, folderView(join(FIXTURES, "fixture-spin"), 1004)] }));
   registries.dns = join(work, "dns.json");
@@ -185,12 +233,26 @@ beforeAll(() => {
   // ("killed 1 dangling process") and no test of this file runs.
 }, 180_000);
 
+// Windows holds the folder of a binary that has just exited for a moment (the compiled fake core here; EBUSY, as the CLI's compile-core
+// cleanup met): the removal is tried again, bounded; any other error, or the last try's, is thrown.
+function removeFolder(path: string): void {
+  for (let attempt = 1; ; attempt++) {
+    try {
+      rmSync(path, { recursive: true, force: true });
+      return;
+    } catch (e) {
+      if (attempt >= 10 || !["EBUSY", "EPERM", "EACCES", "ENOTEMPTY"].includes((e as NodeJS.ErrnoException).code ?? "")) throw e;
+      Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 300);
+    }
+  }
+}
+
 afterAll(() => {
   // MOSS_UI_KEEP_HOMES=1 keeps each run's home (its log, net log and calls) for a look after a failure.
   if (process.env.MOSS_UI_KEEP_HOMES === "1") return;
-  for (const h of homes) rmSync(h, { recursive: true, force: true });
-  if (work !== undefined) rmSync(work, { recursive: true, force: true });
-});
+  for (const h of homes) removeFolder(h);
+  if (work !== undefined) removeFolder(work);
+}, 30_000);
 
 describe.if(enabled)("the app in Electron (UI test: CI, or locally with a background-only Electron)", () => {
   test("a third-party page with the files capability picks a file, plays it from the media URL, runs WebAssembly from its folder and saves through the save picker", () => {
@@ -241,9 +303,12 @@ describe.if(enabled)("the app in Electron (UI test: CI, or locally with a backgr
     const software = process.platform === "linux" ? ["--use-angle=swiftshader", "--enable-unsafe-swiftshader", "--ignore-gpu-blocklist"] : [];
     const r = smoke(electron(), [root, ...software], "media", { MOSS_SMOKE_LAYERS: "0", MOSS_SMOKE_DROP: video, MOSS_SMOKE_WAIT_TEXT: "drop:", MOSS_SMOKE_SETTLE_MS: "1000" });
     const frame = (r.facts!.surfaces as { id: string; frames: Frame[] }[]).find((x) => x.id === "media")?.frames.find((x) => x.origin === "moss-plugin://fixture-media");
+    expect(r.facts?.dropPhase, stoppedWhy(r) || r.output).toBe("sent");
+    expect(r.facts?.visibleWindows).toBe(0);
     expect(frame!.text, stoppedWhy(r) || r.output).toContain("drop: dropped.webm read token");
     expect(frame!.text).not.toContain(h);
     const asked = readCalls(r.home).filter((c) => c.event === "request" && c.method === "plugin.grant.add");
+    expect(asked).toHaveLength(1);
     expect(asked[0]!.params).toMatchObject({ pluginId: "fixture-media", kind: "file", access: "read" });
   }, 120_000);
 
@@ -353,7 +418,7 @@ describe.if(enabled)("the app in Electron (UI test: CI, or locally with a backgr
     expectShell(r);
     expect(r.all).toContain("welcome: this home isn't set up for a first reply; the setup guide opens");
     const rootFrame = r.facts!.frames.find((x) => x.origin === "moss-core://app")!;
-    expect(rootFrame.text).toContain("Welcome to MOSS");
+    expect(rootFrame.text).toContain("Choose a provider");
     expect(rootFrame.text).toContain("Use it kindly.");
     expect(rootFrame.text).toContain("Signed in");
     const signIn = readCalls(r.home).find((c) => c.event === "request" && c.method === "plugin.auth.signIn");
@@ -391,6 +456,21 @@ describe.if(enabled)("the app in Electron (UI test: CI, or locally with a backgr
     expect(web[0]!.text).toContain("bridge: none; node: none");
     // The view is drawn over its part, in the window (shown, though the window itself never is in a headless run).
     expect(web[0]!.visible).toBe(true);
+    expectBothStopped(r);
+    expectQuiet(r);
+  }, 120_000);
+
+  test("a page imports a module of its own pinned download in its own realm, and runs another in a child frame of its own; `..` is refused", () => {
+    const r = smoke(electron(), [root], "download", { MOSS_SMOKE_LAYERS: "0", MOSS_SMOKE_WAIT_TEXT: "realm: |frame: |dots: ", MOSS_SMOKE_SETTLE_MS: "1500" });
+    const surfaces = r.facts!.surfaces as { id: string; frames: Frame[] }[];
+    const frame = surfaces.find((x) => x.id === "download")?.frames.find((x) => x.origin === "moss-plugin://fixture-download");
+    expect(frame, r.output).toBeDefined();
+    console.log(`evidence: the download fixture's page says: ${frame!.text.slice(0, 400)}`);
+    // The glue module came from /_x/ and its own import of ./snippets/… resolved there: answer = 20 * 2 + 2.
+    expect(frame!.text, stoppedWhy(r)).toContain("realm: answer=42");
+    // The boot script ran in the child frame's realm and set a value on the frame's window.
+    expect(frame!.text).toContain("frame: booted=yes");
+    expect(frame!.text).toContain("dots: refused:");
     expectBothStopped(r);
     expectQuiet(r);
   }, 120_000);

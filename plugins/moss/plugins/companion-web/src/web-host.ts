@@ -96,7 +96,7 @@ export class WebLinkHost {
     this.unwatch?.();
     this.unwatch = null;
     for (const entry of this.listening.values()) {
-      entry.link?.close("the computer stopped");
+      entry.link?.close("the environment stopped");
       entry.channel.close();
     }
     this.listening.clear();

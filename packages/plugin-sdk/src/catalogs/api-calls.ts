@@ -4,9 +4,9 @@
 // `PluginApi`: a call added there and missing here, or the reverse, fails the typecheck.
 import type {
   ApprovalsApi, BotsApi, DesktopNotifications, BrowserApi, CommandsApi, ComputersApi, ConversationApi, DevicesApi, FilesApi, HostApi, KeysApi,
-  LogsApi, MemoryApi, NetApi, NotifyApi, OutsideApi, PluginApi, PluginsApi, PointsApi, RoutinesApi, SecretsApi, SettingsApi, SyncedStore,
+  LogsApi, MemoryApi, ModelApi, NetApi, NotifyApi, OutsideApi, PluginApi, PluginsApi, PointsApi, RoutinesApi, SecretsApi, SettingsApi, SyncedStore,
   ShellApi, TerminalApi, UiSendApi, UsageApi,
-  TurnsApi, StreamsApi, SessionsApi, ActivityApi, PicturesApi,
+  TurnsApi, StreamsApi, SessionsApi, ActivityApi, PicturesApi, DownloadsApi, ToolsApi,
 } from "../api/plugin-api";
 import { isKindFamily, kindCapability, type HostProcess } from "@waifucave/moss-protocol";
 
@@ -25,7 +25,8 @@ export type ApiCallPath =
   | `usage.${FnKeys<UsageApi>}` | `logs.${FnKeys<LogsApi>}` | `notify.${FnKeys<NotifyApi>}`
   | `desktop.${FnKeys<DesktopNotifications>}`
   | `turns.${FnKeys<TurnsApi>}` | `streams.${FnKeys<StreamsApi>}`
-  | `sessions.${FnKeys<SessionsApi>}` | `activity.${FnKeys<ActivityApi>}` | `pictures.${FnKeys<PicturesApi>}`;
+  | `sessions.${FnKeys<SessionsApi>}` | `activity.${FnKeys<ActivityApi>}` | `pictures.${FnKeys<PicturesApi>}`
+  | `downloads.${FnKeys<DownloadsApi>}` | `tools.${FnKeys<ToolsApi>}` | `model.${FnKeys<ModelApi>}`;
 
 /** How many notifications a plugin may send in a minute, and in an hour (`notify.send`, its host half and its layer
  *  together). */
@@ -35,6 +36,11 @@ export const NOTIFY_PER_MINUTE = 3;
 export const OUTSIDE_OUTPUT_MAX = 1_048_576;
 export const OUTSIDE_TIMEOUT_MS = 60_000;
 export const OUTSIDE_TIMEOUT_MAX_MS = 600_000;
+/** `outside.serve`: how long a server has to print its ready line, or take a connection on its port. */
+export const OUTSIDE_SERVE_READY_MS = 60_000;
+/** The event a plugin's components hear on `host.on` each time one of its servers was started again after an exit nobody
+ *  asked for: `{ name, url }`. */
+export const OUTSIDE_SERVER_RESTARTED_EVENT = "moss.outside.server-restarted";
 export const NOTIFY_PER_HOUR = 20;
 /** Point messages (`points.send`): the most one may carry, serialized, and how many a plugin may send a second (its host
  *  half and its parts together, every point). */
@@ -80,6 +86,13 @@ export const API_CALLS = {
   /** P5: the programs its manifest names (`host.outside.programs`, each on its OK card with a warning), run outside the
    *  sandbox with the user's own access; the list is the grant, so no capability. Host halves only. */
   "outside.run": { where: "host" },
+  /** Its manifest's servers (`host.outside.servers`), started as the person and kept running; the list is the grant.
+   *  Only a host half in a process of its own. */
+  "outside.serve": { where: "own" }, "outside.stop": { where: "own" },
+  /** Its manifest's spawns (`host.outside.spawns`): a program the engine starts as the person and keeps running, whose output and
+   *  input the host half gets as byte streams (the engine's own streams, `outside/…`). The list is the grant. Only a host half
+   *  in a process of its own. */
+  "outside.spawn": { where: "own" },
   "ui.send": { where: "host" },
   /** A layer reads its own store (`plugin.layer.call`) and hears its changes (`plugin_store_changed`); only its host half
    *  writes it, so what a component hands over is checked by the plugin's own code first. */
@@ -114,6 +127,7 @@ export const API_CALLS = {
    *  places, never a card's text. A host half has no cards: they are the user's, and a sealed frame is a component's. */
   "approvals.pending": { capability: "approvals", where: "ui" }, "approvals.watch": { capability: "approvals", where: "ui" },
   "files.stat": both("files"), "files.readText": both("files"), "files.readBytes": both("files"), "files.write": both("files"),
+  "files.writeBegin": both("files"), "files.writePiece": both("files"), "files.writeEnd": both("files"),
   "files.list": both("files"), "files.remove": both("files"), "files.move": both("files"), "files.glob": both("files"), "files.grep": both("files"),
   "files.watch": both("files"),
   "files.path": { capability: "files", where: "host" },
@@ -131,6 +145,8 @@ export const API_CALLS = {
   /** Components only: a listener can't cross a call, so the panel hears the tabs change as the core's `tab_changed` and
    *  `tab_closed` events; a page's DevTools events (`onCdpEvent`) are a component's watch, the panel's alone, of the `Page.*` events. */
   "browser.watch": { capability: "browser", where: "ui" }, "browser.onCdpEvent": { capability: "browser", where: "ui" },
+  /** Components only: the person's explicit give-back of a tab they took over. */
+  "browser.giveBack": { capability: "browser", where: "ui" },
   /** Components only, of the bundled `moss` tree: what reaches a terminal the runtime derives from trusted events. */
   "terminal.open": { capability: "terminal", where: "ui" }, "terminal.input": { capability: "terminal", where: "ui" },
   "terminal.onData": { capability: "terminal", where: "ui" }, "terminal.resize": { capability: "terminal", where: "ui" },
@@ -162,7 +178,7 @@ export const API_CALLS = {
   /** Byte streams between a plugin's own two halves (§5.4 "Streams"), in both halves, with no capability: a stream
    *  connects only one plugin's own halves, or (`points.stream`) a caller to a handler it may already `points.call`. */
   "points.stream": both(),
-  "streams.open": both(), "streams.accept": both(), "streams.write": both(), "streams.end": both(), "streams.cancel": both(), "streams.ack": both(),
+  "streams.open": both(), "streams.accept": both(), "streams.fromEngine": both(), "streams.intoEngine": both(), "streams.write": both(), "streams.end": both(), "streams.cancel": both(), "streams.ack": both(),
   /** Spec revision 19 (§3.6, G4 to G6), shapes pinned by lane SP; lane AF serves them. Code sessions by `sessions.read`;
    *  the activity feed and live pictures by kind; `pictures.publish` by the server's manifest (`picture: true`) and the
    *  tool call it serves, with no capability. */
@@ -173,6 +189,26 @@ export const API_CALLS = {
   "pictures.list": { capability: "picture.read.*", where: "both" }, "pictures.watch": { capability: "picture.read.*", where: "both" },
   "pictures.open": { capability: "picture.read.*", where: "both" },
   "pictures.publish": { where: "host" },
+  /** The archives its own manifest names (`downloads`), in both halves, with no capability: the OK card names each one,
+   *  and a plugin reaches only its own. */
+  "downloads.status": both(), "downloads.fetch": both(), "downloads.list": both(),
+  /** A file of its own ready download, read by its host half (a page's `index.html`, up to 4 MiB). */
+  "downloads.read": { where: "host" },
+  /** A program file of its own ready download, checked and made executable, for a host half that runs programs (a
+   *  process of its own with `host.programs`). */
+  "downloads.program": { where: "own" },
+  /** A component's import of a module of its own ready download, made in the layer by the SDK (its own origin, under the
+   *  download's base), never sent to the core: a host half reads files with `read`. */
+  "downloads.import": { where: "ui" },
+  /** Whose tool call a host half is serving (the session, its kind and bot, as the core recorded it): no capability, a host
+   *  half's alone, refused outside a tool call. */
+  "tools.currentCaller": { where: "host" },
+  /** One model call for the session whose tool call the host half is serving, under that session's provider credentials
+   *  inside the core (the plugin never sees a key): no capability, a host half's alone, refused outside a tool call and
+   *  when the session's provider has no small model to run it. Absent a named model tag it runs on the session's
+   *  provider's light model (the titles job's choice for that session's model). */
+  "model.complete": { where: "host" },
+  "model.background": { where: "host" },
 } as const satisfies Record<ApiCallPath, ApiCallInfo>;
 
 /** Whether a plugin with these capabilities has a call, where it runs (§5.4: without the capability, the call doesn't

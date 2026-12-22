@@ -6,7 +6,7 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type PointerEvent as ReactPointerEvent } from "react";
 import { BlockView, type BlockReaction, type Port } from "./Block";
 import { LINE_LIGHT, lightPieces, planMessage, ringStartAt, type MessagePlan, type Reaction } from "./message";
-import { bounds, EMPTY_LAYOUT, place, rectOf, SIZE, type Layout, type Point, type Rect } from "./layout";
+import { bounds, EMPTY_LAYOUT, OPEN_GROW, openRoom, place, rectOf, SIZE, type Layout, type Point, type Rect } from "./layout";
 import { livePeers, type LinkState, type Wave } from "./links";
 import type { BackendLook, BotState } from "./look";
 import { buildModel, type Block, type BotFacePins, type CanvasModel, type Edge } from "./model";
@@ -32,6 +32,10 @@ export interface CanvasProps {
   botFaces?: ReadonlyMap<string, BotFacePins>;
   /** Each bot's state from the activity feed (its face's expression). */
   botStates?: ReadonlyMap<string, BotState>;
+  /** Each code session's state from the activity feed (its shard's mood). */
+  sessionStates?: ReadonlyMap<string, BotState>;
+  /** Offline computers: their sessions draw asleep. */
+  offlineComputers?: ReadonlySet<string>;
   rows: readonly BackendRow[] | undefined;
   here?: string;
   loaded?: boolean;
@@ -46,7 +50,7 @@ export interface CanvasProps {
   /** Asked inside the + press: the last start and the recent folders. */
   beginNew(): { recent: Promise<RecentStart | undefined>; folders: Promise<readonly FolderToken[] | undefined> };
   starter: Starter;
-  /** A session whose block is brought into view (the tab corner's switch). */
+  /** A session whose block is brought into view (the fixed canvas tab). */
   focus?: string;
   /** The view kept across a reload of the window's document. */
   view?: View;
@@ -56,7 +60,7 @@ export interface CanvasProps {
   /** Where the line on the bar and its + meet the page (bar.ts); the document's own by default. */
   bar?: BarLink;
   /** The gallery's pictures: a block or the + panel open at first, ended sessions shown. */
-  initial?: { open?: string; panel?: boolean; step?: PanelStep; showEnded?: boolean };
+  initial?: { open?: string; panel?: boolean; project?: boolean; step?: PanelStep; showEnded?: boolean };
 }
 
 /** Where a point of a block is, in the world. */
@@ -111,7 +115,10 @@ export function curveLength(from: Point, fp: Port, to: Point, tp: Port): number 
 }
 
 export function Canvas(p: CanvasProps) {
-  const model = useMemo<CanvasModel>(() => buildModel(p.sessions, p.backends, p.botNames, p.botStates, p.botFaces), [p.sessions, p.backends, p.botNames, p.botStates, p.botFaces]);
+  const model = useMemo<CanvasModel>(
+    () => buildModel(p.sessions, p.backends, p.botNames, p.botStates, p.botFaces, p.sessionStates, p.offlineComputers),
+    [p.sessions, p.backends, p.botNames, p.botStates, p.botFaces, p.sessionStates, p.offlineComputers],
+  );
 
   // Ended blocks fold into a count, but one that ended while the canvas was open stays until it is opened again: the
   // person sees it end (and its last report arrive). Its slot stays reserved either way, so nothing moves.
@@ -168,12 +175,14 @@ export function Canvas(p: CanvasProps) {
   // The first time there is something to show and no view was kept: fit it, readably. Never again on its own (no jumps).
   useLayoutEffect(() => { if (view === undefined && shown.length > 0) fit(FIRST_FIT_FLOOR); }, [view === undefined, shown.length > 0]); // eslint-disable-line react-hooks/exhaustive-deps
   const v = view ?? { x: 0, y: inset, k: 1 };
-  // A session asked for (the corner's switch): its block centred, at the zoom as it is.
+  // A session asked for (the fixed canvas tab): its block centred, at the zoom as it is.
   const focused = useRef<string | undefined>(undefined);
   useLayoutEffect(() => {
     if (p.focus === undefined || focused.current === p.focus) return;
     const b = model.byId.get(p.focus);
     if (b === undefined) return;
+    // A session opened from its tab must be visible even when it ended before the canvas mounted.
+    if (!shownIds.has(b.id)) setShowEnded(true);
     focused.current = p.focus;
     const r = rect(b);
     const { w, h } = size();
@@ -206,6 +215,10 @@ export function Canvas(p: CanvasProps) {
 
   // ---- Opening a block; clicking elsewhere closes it ----
   const [open, setOpen] = useState<string | undefined>(p.initial?.open);
+  // The room around the open block: the card fits it (layout.ts), so it never covers another block's head and nothing is moved for it.
+  const openShown = open === undefined ? undefined : shown.find((b) => b.id === open);
+  const openRoomNow = openShown === undefined ? undefined : openRoom(rects.get(openShown.id)!, rects.get(openShown.id)!.w + OPEN_GROW[openShown.type], [...rects].filter(([id]) => id !== openShown.id).map(([, r]) => r));
+
   // Its last line: read each time a block is opened, and again when its session changes while it is open.
   const [lines, setLines] = useState<Record<string, string | null>>({});
   const openBlock = open === undefined ? undefined : model.byId.get(open);
@@ -273,8 +286,12 @@ export function Canvas(p: CanvasProps) {
   const [panel, setPanel] = useState<{ recent: Promise<RecentStart | undefined>; folders: Promise<readonly FolderToken[] | undefined> } | undefined>(
     () => (p.initial?.panel ? p.beginNew() : undefined),
   );
-  const plus = () => {
-    if (panel !== undefined) return setPanel(undefined);
+  const [projectPanel, setProjectPanel] = useState(p.initial?.project === true);
+  const panelKey = useRef(0);
+  const plus = (project = false) => {
+    if (panel !== undefined && project === projectPanel) return setPanel(undefined);
+    panelKey.current++;
+    setProjectPanel(project);
     // Inside the press: the recent folders are the app's dialog's answer, which only a press may ask.
     setPanel(p.beginNew());
     setOpen(undefined);
@@ -347,9 +364,9 @@ export function Canvas(p: CanvasProps) {
   const link = p.bar ?? barLink;
   const act = useRef({ plus, toggleEnded: () => setShowEnded((x) => !x) });
   act.current = { plus, toggleEnded: () => setShowEnded((x) => !x) };
-  useEffect(() => link.attach({ plus: () => act.current.plus(), toggleEnded: () => act.current.toggleEnded() }), [link]);
+  useEffect(() => link.attach({ plus: (project) => act.current.plus(project), toggleEnded: () => act.current.toggleEnded() }), [link]);
   useEffect(() => {
-    link.publish({ ready: p.loaded !== false, sessions: mains.length, folded: folded.length, showEnded, panel: panel !== undefined });
+    link.publish({ ready: p.loaded !== false, sessions: mains.length, folded: folded.length, showEnded, panel: panel !== undefined, project: panel !== undefined && projectPanel });
   });
 
   return (
@@ -358,6 +375,10 @@ export function Canvas(p: CanvasProps) {
       {panel !== undefined && (
         <NewSessionPanel
           rows={p.rows}
+          key={panelKey.current}
+          project={projectPanel}
+          setProject={setProjectPanel}
+          projects={Object.values(p.sessions).flatMap((s) => !s.archived && s.project?.id === s.id ? [s.project] : [])}
           here={p.here}
           recent={panel.recent}
           folders={panel.folders}
@@ -397,6 +418,7 @@ export function Canvas(p: CanvasProps) {
                 rect={rects.get(b.id)!}
                 {...(b.backend !== undefined && p.backends.has(b.backend) ? { look: p.backends.get(b.backend)! } : {})}
                 open={open === b.id}
+                {...(open === b.id && openRoomNow !== undefined ? { room: openRoomNow } : {})}
                 joined={joined.get(b.id) ?? NONE}
                 dragging={drag?.id === b.id}
                 {...(p.links.heard[`to:${b.id}`] !== undefined ? { heard: p.links.heard[`to:${b.id}`]! } : {})}

@@ -1,6 +1,8 @@
 // FIRST import, on purpose — see packages/core/test/per-process-tmp.ts: one fresh temp root for this test
 // process, `TMPDIR` pointed at it, the whole tree removed at exit.
 import "../../core/test/per-process-tmp";
+// Then a throwaway home for every test, and the real home's app folders guarded (packages/core/test/throwaway-home.ts).
+import "../../core/test/throwaway-home";
 import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";

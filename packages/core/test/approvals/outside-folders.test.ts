@@ -144,7 +144,7 @@ describe("the never-list, on real paths", () => {
     expect(ruleOf(join(w.disk, "work", "proj"), { ...w.deps, os: "macos", foldsCase: () => true })).toBe("ok"); // macOS draws every name in any case
   });
 
-  test("another computer's files shown here (a live mount) are never given", () => {
+  test("another environment's files shown here (a live mount) are never given", () => {
     const w = world();
     const point = join(w.disk, "work", "proj", "src");
     liveMounts.add({ point, computer: "Other", session: "s1" });
@@ -344,7 +344,7 @@ describe("RequestAccess for a folder outside the ordinary ones", () => {
     expect(a.grants.folders("s1", "luna", "automatic")).toEqual([]);
   });
 
-  test("a read-only computer asks no one and grants nothing; no MOSS home known: nothing outside is given", async () => {
+  test("a read-only environment asks no one and grants nothing; no MOSS home known: nothing outside is given", async () => {
     const w = world();
     const a = access(w, "read-only");
     const r = await a.tool.run({ folder: join(w.disk, "work", "proj"), why: "x" });
@@ -355,17 +355,17 @@ describe("RequestAccess for a folder outside the ordinary ones", () => {
     expect(b.grants.folders("s1", "luna", "automatic")).toEqual([]);
   });
 
-  test("Windows is another lane's: nothing outside the ordinary folders is given there", async () => {
+  test("Windows judged with a POSIX path is refused as not real (the Windows rows are in outside-folders-windows.test.ts)", async () => {
     const w = world();
     const broker = new MossApprovalBroker({ clock: new FakeClock(), levels: () => "automatic", localComputer: "Studio" });
     const grants = new SandboxGrants({ isOrdinary: () => false, isOutside: () => true });
     const tool = requestAccessTool({ broker, grants, pathClass: w.pathClass, home: w.user, levelOf: () => "automatic", os: "windows", mossHome: w.moss }, w.ctx, () => "user");
     const r = await tool.run({ folder: join(w.disk, "work", "proj"), why: "x" });
-    expect(r).toMatchObject({ isError: true, text: expect.stringContaining("never get write access") });
+    expect(r.isError).toBe(true);
     expect(grants.folders("s1", "luna", "automatic")).toEqual([]);
   });
 
-  test("another computer's command still gets no folder outside the ordinary ones (the peer floor's rule is unchanged)", () => {
+  test("another environment's command still gets no folder outside the ordinary ones (the peer floor's rule is unchanged)", () => {
     const w = world();
     for (const f of [join(w.disk, "work", "proj"), join(w.base, "srv", "site"), join(w.user, ".proj")]) {
       const why = peerFolderRefusal(f, { userHome: w.user, mossHome: w.moss, os: w.deps.os, pathFolders: w.held });
@@ -399,7 +399,8 @@ describe("a grant is looked at again at every draw", () => {
       const roots = s.filesystem?.allowWrite ?? [];
       expect([level, roots.includes(a2), roots.includes(c)]).toEqual([level, true, true]);
       const denies = s.filesystem?.denyWrite ?? [];
-      expect(rootCovered(join(a2, "x", ".git", "hooks", "pre-commit"), denies, w.deps.os)).toBe(true);
+      // A repository the command makes is the command's (ruled 2026-12-15: `.git` by the level; the ones that are there hold their hooks and config, fence/git-hold.test.ts).
+      expect(rootCovered(join(a2, "x", ".git", "hooks", "pre-commit"), denies, w.deps.os)).toBe(false);
       expect(rootCovered(join(a2, ".vscode", "tasks.json"), denies, w.deps.os)).toBe(true);
       expect(rootCovered(join(a2, "notes.txt"), denies, w.deps.os)).toBe(false);
       expect(rootCovered(join(c, "notes.txt"), denies, w.deps.os)).toBe(false);
@@ -458,7 +459,7 @@ describe("what the first review round found", () => {
     expect(ruleOf(join(w.base, "srv", "site"), { ...w.deps, mossHomes: () => [recorded] })).toBe("moss-home");
   });
 
-  test("another disk's homes, Library and system folders are refused as this computer's are (read from that disk's own top)", () => {
+  test("another disk's homes, Library and system folders are refused as this environment's are (read from that disk's own top)", () => {
     const w = world();
     const top = join(w.base, "oldmac");
     for (const d of ["Users/me/Library/LaunchAgents", "Users/me/proj", "Users/Shared/x", "Library/LaunchDaemons", "System/Library", "work/proj"]) mkdirSync(join(top, d), { recursive: true });
@@ -514,13 +515,13 @@ describe("what the first review round found", () => {
     if (w.deps.os === "macos" && existsSync("/System/Volumes/Data/Users")) expect(["system", "second-path", "not-real"]).toContain(ruleOf(`/System/Volumes/Data${realpathSync(w.user)}`, w.deps));
   });
 
-  test("a network share is given only on a card, at every level, and the card says other computers may run files from it", async () => {
+  test("a network share is given only on a card, at every level, and the card says other environments may run files from it", async () => {
     const w = world();
     const folder = join(w.disk, "work", "proj");
     const deps = { ...w.deps, networkShare: () => true };
     const v = outsideFolderVerdict(folder, deps);
     expect(v).toMatchObject({ ok: true, card: { rules: ["network-share"] } });
-    expect(v.ok && v.card?.say).toContain("other computers may run files from it");
+    expect(v.ok && v.card?.say).toContain("other environments may run files from it");
     for (const level of ["automatic", "accept-edits", "ask-risky"] as const) {
       const a = access(w, level, { extra: { disk: { mountPoint: () => false, foldsCase: () => false, networkShare: () => true } } });
       const yes = a.answer("approve");
@@ -528,7 +529,7 @@ describe("what the first review round found", () => {
       await yes;
       expect([level, a.cards.length]).toEqual([level, 1]);
       const risk = a.cards[0]!.fields.risk;
-      expect(risk?.type === "text" ? risk.text : "").toContain("other computers may run files from it");
+      expect(risk?.type === "text" ? risk.text : "").toContain("other environments may run files from it");
       expect(r).toMatchObject({ isError: false });
       // A card's yes is the person's: it counts at any level, and is no "auto" grant.
       expect(a.grants.list("luna")).toEqual([{ folder, how: "card", session: "s1" }]);

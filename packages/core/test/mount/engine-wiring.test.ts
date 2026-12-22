@@ -63,7 +63,7 @@ describe("the engine's mount pieces, wired", () => {
     let asked = 0;
     const pair = () => { asked++; return { mossMount: "/usr/lib/moss/moss-mount", bwrap: "/usr/bin/bwrap" }; };
     setMountSwitchForTest({ linux: false });
-    expect(mountSupportHere("linux", { pair })()).toEqual({ none: "live folders are off on this computer for now" });
+    expect(mountSupportHere("linux", { pair })()).toEqual({ none: "live folders are off on this environment for now" });
     expect(asked).toBe(0);
     setMountSwitchForTest({ linux: true });
     expect(mountSupportHere("linux", { pair })()).toEqual({ scope: "command" });
@@ -110,7 +110,7 @@ describe("the engine's mount pieces, wired", () => {
     expect(readFileSync(join(s.beta.home, "proj", "out.txt"), "utf8")).toBe("made");
   });
 
-  test("writes.before never throws: a session not running here, or a computer that refuses the stat, is simply no grant", async () => {
+  test("writes.before never throws: a session not running here, or an environment that refuses the stat, is simply no grant", async () => {
     setMountSwitchForTest({ linux: true });
     const s = await setup({ running: [] });
     if (!s) return;

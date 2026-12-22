@@ -1,0 +1,98 @@
+diff --git a/crates/engine/src/lib.rs b/crates/engine/src/lib.rs
+--- a/crates/engine/src/lib.rs
++++ b/crates/engine/src/lib.rs
+@@ -773,6 +773,8 @@
+ mod textfit_tests;
+ #[cfg(test)]
+ mod theme_pages_tests;
++#[cfg(test)]
++mod moss_text_ink_tests;
+ #[cfg(test)]
+ mod tidy_tests;
+ #[cfg(test)]
+diff --git a/crates/engine/src/moss_text_ink_tests.rs b/crates/engine/src/moss_text_ink_tests.rs
+new file mode 100644
+--- /dev/null
++++ b/crates/engine/src/moss_text_ink_tests.rs
+@@ -0,0 +1,81 @@
++//! MOSS: the browser has no system fonts, so Design's web build draws text only with the craft-fonts faces
++//! built into it (`CRAFT_FONTS_DIR`, which MOSS's build always sets with `CRAFT_FONTS_REQUIRED=1`). These
++//! tests run without the system's fonts: a person's text draws ink on the page and in an export, and a
++//! family the build doesn't have falls back to a built-in face.
++
++use figcraft_doc::{NodeId, NodeKind};
++use serde_json::{Value, json};
++
++use crate::Session;
++use crate::tools::{PointerEvent, PointerKind};
++
++fn ex(s: &mut Session, cmd: &str, p: Value) -> Value {
++    s.execute(cmd, &p).unwrap_or_else(|e| panic!("{cmd}: {e}"))
++}
++
++/// A new file and a text typed with the Text tool at (40, 40), as a person makes it; the new text layer.
++fn typed_text(s: &mut Session) -> NodeId {
++    figcraft_text::opt_out_of_system_fonts();
++    ex(s, "file.new", json!({}));
++    ex(s, "tool.text", json!({}));
++    s.pointer(&PointerEvent::at(PointerKind::Down, 40.0, 40.0, 1.0)).unwrap();
++    s.pointer(&PointerEvent::at(PointerKind::Up, 40.0, 40.0, 1.0)).unwrap();
++    let id = s.selection()[0];
++    ex(s, "text.edit.insert", json!({"text": "Hello"}));
++    ex(s, "text.edit.end", json!({}));
++    id
++}
++
++/// Pixels of an RGBA8 buffer with any coverage.
++fn inked(rgba: &[u8]) -> usize {
++    rgba.chunks_exact(4).filter(|p| p[3] > 0).count()
++}
++
++/// The text layer `id` of `doc` drawn alone at 4x (no page colour): how many pixels have ink.
++fn ink_of(doc: &figcraft_doc::Document, id: NodeId) -> usize {
++    let pix = figcraft_render::render_node(doc, id, 4.0).expect("a render of the text");
++    inked(&figcraft_render::to_rgba8(&pix))
++}
++
++#[test]
++fn the_build_has_its_text_faces_built_in() {
++    let families: Vec<&str> = figcraft_text::CRAFT_FONTS.iter().map(|f| f.family).collect();
++    assert!(families.contains(&"Inter"), "no Inter among the built-in faces: {families:?}");
++}
++
++#[test]
++fn a_persons_text_draws_ink_without_system_fonts() {
++    let mut s = Session::empty();
++    let id = typed_text(&mut s);
++    let doc = s.doc().unwrap();
++    let ink = ink_of(&doc, id);
++    assert!(ink > 20, "the text drew {ink} pixels of ink");
++}
++
++#[test]
++fn an_export_of_the_text_has_drawn_pixels() {
++    use base64::Engine as _;
++    let mut s = Session::empty();
++    let id = typed_text(&mut s);
++    let out = ex(&mut s, "file.export", json!({"ids": [id], "format": "png", "scale": 4}));
++    let data = out.get("data").and_then(Value::as_str).unwrap_or_else(|| panic!("file.export gave no data: {out}"));
++    let png = base64::engine::general_purpose::STANDARD.decode(data).expect("base64 PNG");
++    let pix = figcraft_render::Pixmap::decode_png(&png).expect("a PNG");
++    let ink = inked(&figcraft_render::to_rgba8(&pix));
++    assert!(ink > 20, "the exported text has {ink} pixels of ink ({}x{})", pix.width(), pix.height());
++}
++
++#[test]
++fn a_family_the_build_lacks_falls_back_to_a_built_in_face() {
++    let mut s = Session::empty();
++    let id = typed_text(&mut s);
++    let mut doc = (*s.doc().unwrap()).clone();
++    if let Some(NodeKind::Text(t)) = doc.node_mut(id).map(|n| &mut n.kind) {
++        let n = t.characters.chars().count();
++        t.restyle(0, n, |st| st.font_family = "No Such Family MOSS".into());
++    } else {
++        panic!("the typed layer is not a text");
++    }
++    let ink = ink_of(&doc, id);
++    assert!(ink > 20, "a missing family drew {ink} pixels of ink");
++}

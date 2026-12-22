@@ -8,8 +8,10 @@
 //   smaller device id dialled; both sides rank the same way, so they agree which ones to retire, and a retired
 //   connection closes once nothing is in flight on it.
 // * The dialler's first message is `peer.hello` (protocol version, device, lease epoch, features, a proposed
-//   sequence number); the acceptor checks the device is the authenticated key's, answers with the version and the
-//   agreed sequence, and only then does either side take requests on that connection.
+//   sequence number, and an optional mark of the sender's start); the acceptor checks the device is the authenticated
+//   key's, answers with the version and the agreed sequence (and its own mark), and only then does either side take
+//   requests on that connection. The mark only tells a link held as up that the peer's engine started again: the link
+//   reports down, then up, so a listener that keeps something per peer process sees the restart.
 // * Messages travel on lanes, one stream per priority class per direction (control, tokens, screenshots, files), so
 //   a big message never holds up the small ones of a higher class; each LinkStream is a stream of its own (§8.2).
 // * Only paired, unrevoked devices get a link: an incoming connection from any other key is closed, and a revocation
@@ -18,15 +20,18 @@
 //   failed within `failFastMs`; a request in flight when its connection drops fails `offline` (§9.1).
 // * A link re-dials by itself with backoff after a loss, and at once on `networkChanged` (S1: re-dial on every
 //   network change and wake, keep whichever connection answers first).
+import { pathLabel, viewPath } from "./path-label";
 import { peerTakesTreeCall, treeFeature, treeProtocolOf } from "@waifucave/moss-protocol";
 import { type LinkPath, type LinkView, PEER_PROTOCOL_VERSION_RANGE } from "./versions";
 import type { Clock, TimerHandle } from "../contracts/clock";
 import { ContractError, isContractError, Listeners, type Unsubscribe } from "../contracts/common";
 import { deviceIdFor, type DeviceChange, type DeviceRecord } from "../contracts/device-registry";
 import { LINK_PRIORITIES, type Link, type LinkPriority, type LinkRequestOptions, type LinkStream, type LinkTransport } from "../contracts/link-transport";
+import { toBase64Url } from "../identity/bytes";
 import { decode, encode } from "./codec";
+import { mountTrace, mountTraceOn } from "../mount/trace";
 import { FrameReader, frame } from "./frames";
-import { LEGACY_IDLE_TIMEOUT_MS, LEGACY_KEEPALIVE_MS, LINK_IDLE_TIMEOUT_MS, LINK_KEEPALIVE_MS } from "./timings";
+import { LEGACY_IDLE_TIMEOUT_MS, LEGACY_KEEPALIVE_MS, LINK_IDLE_TIMEOUT_MS, LINK_KEEPALIVE_MS, REDIAL_LADDER_MS, nextRedialWaitMs } from "./timings";
 import {
   ALPN_LINK, CLOSE_PROTOCOL, LIVE_STREAM_WINDOW, STREAM_WINDOW, CLOSE_REVOKED, CLOSE_SHUTDOWN, CLOSE_SUPERSEDED, CLOSE_UNPAIRED, type DialTarget,
   type PathInfo, RESET_ABORTED, RESET_CONN_LOST, RESET_NOT_FOUND, WIRE_PRIORITY, type WireConn, type WireEndpoint,
@@ -36,6 +41,9 @@ import {
 /** Where a paired peer may be reached; undefined when no address is known. */
 export interface PeerDirectory {
   target(device: string): Promise<DialTarget | undefined> | DialTarget | undefined;
+  /** The addresses this computer kept for the peer, with nothing else: its key and those addresses, no relay, no network call; undefined when none are kept.
+   *  A redial inside its fast window knocks on them (`PeerLink.#knock`) beside the full dial. */
+  knownTarget?(device: string): DialTarget | undefined;
 }
 
 /** One dial attempt in a plan: when it starts, after the first, and whether it may use the relay. */
@@ -71,6 +79,9 @@ export interface LinkTransportOptions {
    *  path moved while it was up: where the peer was reached, to keep for a start with no directory (`KnownAddresses`). */
   onPeerPath?: (peer: string, path: PathInfo) => void;
   features?: readonly string[];
+  /** The mark of this transport's start that its hellos carry (`newStartMark`): made at random when none is given. A
+   *  value is for a test; `null` sends none, as a build that predates the mark does. */
+  startMark?: string | null;
   /** The tree protocol this daemon names in its hello (`treeFeature`); default `TREE_PROTOCOL`. Tests play an older
    *  peer with it. */
   treeProtocol?: { major: number; minor: number };
@@ -95,6 +106,9 @@ export interface LinkTransportOptions {
   helloTimeoutMs?: number;
   retireGraceMs?: number;
   redialBackoffMs?: readonly number[];
+  /** Tests: the fast redial window and its step for a dial that only knocks on kept addresses (`timings.ts`'s defaults otherwise). */
+  fastRedialWindowMs?: number;
+  fastRedialStepMs?: number;
   /** How long after this side added a peer its "not paired yet" refusal means "try again" (it may not have added
    *  this device yet); after that it is a failure and the link stops being wanted. */
   unpairedGraceMs?: number;
@@ -107,13 +121,19 @@ const DEFAULTS = {
   idleTimeoutMs: LEGACY_IDLE_TIMEOUT_MS,
   helloTimeoutMs: 5_000,
   retireGraceMs: 5_000,
-  redialBackoffMs: [0, 250, 1_000, 2_000, 5_000, 10_000, 30_000] as readonly number[],
+  redialBackoffMs: REDIAL_LADDER_MS,
   unpairedGraceMs: 60_000,
 };
 
-type ResolvedLinkOptions = Required<Omit<LinkTransportOptions, "relayLabel" | "epoch" | "epochScope" | "onPeerEpoch" | "onPeerPath" | "log">> & Pick<LinkTransportOptions, "relayLabel" | "epoch" | "epochScope" | "onPeerEpoch" | "onPeerPath" | "log">;
+type ResolvedLinkOptions = Required<Omit<LinkTransportOptions, "relayLabel" | "epoch" | "epochScope" | "onPeerEpoch" | "onPeerPath" | "log" | "startMark">> & Pick<LinkTransportOptions, "relayLabel" | "epoch" | "epochScope" | "onPeerEpoch" | "onPeerPath" | "log">;
 
 const PRIORITY_OF: Record<number, LinkPriority> = { 3: "control", 2: "tokens", 1: "screenshots", 0: "files" };
+/** Measured only (the mount trace seam): the live folder's calls whose time on the link is split, by the tag of their
+ *  `split <tag>:` line on the asking side (OUT) and on the holder's (IN). A write keeps FW1's tags. */
+const TRACED_OUT: ReadonlyMap<string, string> = new Map([["tree.writeAt", "linkOut"], ["tree.read", "linkOutRead"], ["tree.stat", "linkOutStat"]]);
+const TRACED_IN: ReadonlyMap<string, string> = new Map([["tree.writeAt", "linkIn"], ["tree.read", "linkInRead"], ["tree.stat", "linkInStat"]]);
+/** The smallest answer whose decode on the asking side is traced (a live folder's read of a large piece). */
+const TRACED_ANSWER_MIN = 256 * 1024;
 
 /** How far a peer's connection sequence may run ahead of the last this side saw: enough for any real run of
  *  re-dials, never a jump that would wrap the ranking. */
@@ -132,7 +152,37 @@ type Handler = (params: unknown, from: string) => unknown | Promise<unknown>;
 const SAID_KINDS = 8;
 /** How often a link says its liveness check ran late. */
 const LATE_SAID_EVERY_MS = 60_000;
-const offline = (peer: string) => new ContractError("offline", `${peer} can't be reached`, { peer });
+/** A request nobody awaited that the link's end (or a failed dial) rejected: it is not a crash, but it is said once in the log, with
+ *  the method's name and the reason's code (never params, a payload or a peer key), so a dropped request stays visible. Whether anyone
+ *  awaited is whether a `then`, `catch` or `finally` was ever called on the promise handed out; checked a macrotask after the
+ *  rejection so a late attach still counts. */
+function droppedRequestSaid<R>(asked: WatchedRequest<R>, method: string, log: ((line: string) => void) | undefined): Promise<R> {
+  // Register directly on the request, without counting our own listener as the caller.
+  Promise.prototype.then.call(asked, undefined, (e: unknown) => {
+    setTimeout(() => {
+      if (asked.observed) return;
+      const why = e instanceof ContractError ? e.code : e instanceof Error ? e.name : "failed";
+      try { log?.(`links: a request nobody waited for (${method}) ended with ${why}`); } catch { /* a log line is never a reason to fail */ }
+    }, 0);
+  });
+  return asked;
+}
+
+/** A real promise, so native consumers can use it. Await, catch and finally all call then on a subclass. */
+class WatchedRequest<T> extends Promise<T> {
+  observed = false;
+  static override get [Symbol.species](): PromiseConstructor { return Promise; }
+  override then<A = T, B = never>(onfulfilled?: ((value: T) => A | PromiseLike<A>) | null, onrejected?: ((reason: unknown) => B | PromiseLike<B>) | null): Promise<A | B> {
+    this.observed = true;
+    return super.then(onfulfilled, onrejected);
+  }
+}
+const offline = (peer: string, extra: Record<string, unknown> = {}) => new ContractError("offline", `${peer} can't be reached`, { peer, ...extra });
+/** The error a link's end gives one request or stream it ended: the same class, code, message and detail, plus what names the one it
+ *  is for (a request's `method`, a stream's `label`; never params or payloads), so a rejection nobody handled says which call it was. */
+function endedFor(err: Error, extra: Record<string, unknown>): Error {
+  return err instanceof ContractError ? new ContractError(err.code, err.message, { ...err.detail, ...extra }) : err;
+}
 /** A call that was sent when the link was closed as silent: the peer may have run it (`offlineAs`, tree/remote.ts, words it so). */
 const lostInFlight = (peer: string) => new ContractError("offline", `the link to ${peer} was lost while a call was in flight`, { peer, lostInFlight: true });
 
@@ -143,6 +193,11 @@ function errorToWire(err: unknown): { code: string; message: string; detail?: un
 
 export class MossLinkTransport implements LinkTransport {
   readonly self: string;
+  /** What this transport's hellos say of its own start (`newStartMark`): one value for as long as the transport lives, so
+   *  a peer that sees another one on a link it holds up knows this computer's engine started again. A daemon makes one
+   *  transport, so the mark is the engine's; a test that starts a second transport under the same key plays a restart.
+   *  Undefined sends none. */
+  readonly startMark: string | undefined;
   readonly #o: ResolvedLinkOptions;
   readonly #links = new Map<string, PeerLink>();
   readonly #handlers = new Map<string, Handler>();
@@ -159,6 +214,7 @@ export class MossLinkTransport implements LinkTransport {
 
   constructor(opts: LinkTransportOptions) {
     this.self = opts.self;
+    this.startMark = opts.startMark === undefined ? newStartMark() : opts.startMark ?? undefined;
     if (opts.startingUntil !== undefined) this.startingUntil(opts.startingUntil);
     this.#o = {
       planner: ONE_DIAL, features: [], ...DEFAULTS, ...opts,
@@ -182,7 +238,7 @@ export class MossLinkTransport implements LinkTransport {
     if (opts.signal?.aborted) throw new ContractError("cancelled", "the dial was cancelled");
     if (peer === this.self) throw new ContractError("invalid", "a device has no link to itself");
     const d = this.#o.registry.get(peer);
-    if (!d || d.revokedAt !== undefined) throw new ContractError("refused", `${peer} isn't a paired device`, { peer });
+    if (!d || d.revokedAt !== undefined) throw new ContractError("refused", `${peer} isn't a paired device`, { peer, revoked: true });
     const link = this.#link(peer);
     // A peer that told this device it was revoked is not wanted again by anything but a new pairing: `ready` below answers so.
     if (!link.revokedByPeer) link.wanted = true;
@@ -294,7 +350,7 @@ export class MossLinkTransport implements LinkTransport {
     const fn = this.#handlers.get(method);
     if (!fn && this.#starting) {
       const me = this.#o.registry.get(this.self);
-      throw new ContractError("busy", `${me?.computer ?? me?.name ?? "the other computer"} is still starting; try again in a moment`, { reason: "starting" });
+      throw new ContractError("busy", `${me?.computer ?? me?.name ?? "the other environment"} is still starting; try again in a moment`, { reason: "starting" });
     }
     if (!fn) throw new ContractError("not_found", `${this.self} serves no \`${method}\``);
     return fn(params, from);
@@ -367,15 +423,22 @@ export class MossLinkTransport implements LinkTransport {
     l.shutdown(CLOSE_REVOKED, "the device was revoked");
   }
 
+  /** @internal A session was adopted: the tick runs only while sessions live (its work is their keepalives and
+   *  silence closes), so adoption starts it again. */
+  sessionAdopted(): void { this.#schedule(); }
+
   #schedule(): void {
-    if (this.#closed) return;
+    if (this.#closed || this.#tick !== undefined) return;
     const every = Math.max(250, Math.floor(Math.min(this.#o.keepaliveMs, this.#o.directKeepaliveMs) / 2));
     const due = this.#o.clock.monotonic() + every;
     this.#tick = this.#o.clock.setTimeout(() => {
+      this.#tick = undefined;
       // How late this check itself ran: after a stall of THIS engine's loop the peer's bytes may sit unread.
       const late = Math.max(0, this.#o.clock.monotonic() - due);
       for (const l of this.#links.values()) l.tick(late);
-      this.#schedule();
+      // Nothing connected: the tick has no session to keep alive or close for silence, so it stops here and the
+      // next adoption starts it again. An idle engine with its links down pays no tick a second for that.
+      if ([...this.#links.values()].some((l) => l.sessions.size > 0)) this.#schedule();
     }, every);
   }
 }
@@ -392,6 +455,20 @@ function featuresOf(v: unknown): string[] {
   return Array.isArray(v) ? v.filter((f): f is string => typeof f === "string" && f.length <= 64).slice(0, 64) : [];
 }
 
+/** A fresh start mark: 16 random bytes, base64url (22 characters). Not a secret and no part of who is let in: it
+ *  only says "the engine that sent this hello is the one that sent the last". */
+function newStartMark(): string {
+  return toBase64Url(crypto.getRandomValues(new Uint8Array(16)));
+}
+
+/** The longest start mark a hello may carry (a base64url text). */
+const START_MARK_MAX = 64;
+
+/** A hello's `startMark`, kept only as a short base64url string; anything else reads as no mark (an older build sends none). */
+function startMarkOf(v: unknown): string | undefined {
+  return typeof v === "string" && v.length > 0 && v.length <= START_MARK_MAX && /^[A-Za-z0-9_-]+$/.test(v) ? v : undefined;
+}
+
 class PeerLink implements Link {
   readonly peer: string;
   readonly #t: MossLinkTransport;
@@ -401,8 +478,17 @@ class PeerLink implements Link {
   #lastDialFailedAt = Number.NEGATIVE_INFINITY;
   #redialTimer: TimerHandle | undefined;
   #attempt = 0;
+  /** The path last written to the log while the link was up (undefined while down), when it last went down, and whether it was ever up. */
+  #loggedPath: string | undefined;
+  #downAt: number | undefined;
+  #everUp = false;
+  /** When the fast redial window began (the link went down, or this computer woke or changed network), and when the next full dial is due (monotonic ms). */
+  #windowStart: number | undefined;
+  #fullDueAt: number | undefined;
   #since: number | undefined;
   #lastView = "";
+  /** The start mark of the last session adopted that carried one: what the peer's engine said of its start. */
+  #peerMark: string | undefined;
   /** Dials to this peer failing since (monotonic ms), and the kind of the last failure said (`dialFailureKind`):
    *  one line when the first fails, one for each new kind of reason, one when the link is back. Never one per attempt. */
   #failingSince: number | undefined;
@@ -435,7 +521,7 @@ class PeerLink implements Link {
     const p = best.conn.path();
     const relay = p.kind === "relay" && p.relay !== undefined ? (this.#t.opts.relayLabel?.(p.relay) ?? p.relay) : undefined;
     return {
-      peer: this.peer, up: true, path: p.kind as LinkPath,
+      peer: this.peer, up: true, path: viewPath(p) as LinkPath,
       ...(relay === undefined ? {} : { relay }),
       ...(p.rttMs === undefined ? {} : { rttMs: p.rttMs }),
       ...(this.#since === undefined ? {} : { since: this.#since }),
@@ -450,7 +536,7 @@ class PeerLink implements Link {
 
   /** A ready session, dialling one if needed; `offline` when none comes. */
   async ready(signal?: AbortSignal): Promise<Session> {
-    if (this.revoked) throw new ContractError("refused", `${this.peer} was revoked`, { peer: this.peer });
+    if (this.revoked) throw new ContractError("refused", `${this.peer} was revoked`, { peer: this.peer, revoked: true });
     if (this.revokedByPeer) throw new ContractError("refused", `${this.peer} revoked this device`, { peer: this.peer, revoked: true });
     if (this.#best) return this.#best;
     if (!this.#dialing && this.#t.opts.clock.monotonic() - this.#lastDialFailedAt < this.#t.opts.failFastMs) throw offline(this.peer);
@@ -490,20 +576,35 @@ class PeerLink implements Link {
   request<R = unknown>(method: string, params: unknown, opts: LinkRequestOptions = {}): Promise<R> {
     if (opts.signal?.aborted) return Promise.reject(new ContractError("cancelled", "the request was cancelled"));
     let payload: Uint8Array;
+    // Measured only (the mount trace seam), for a live folder's write, read and stat: the params' encoding, the wait for a
+    // connection, the call whole (a read's answer, its megabyte, comes back inside the call).
+    const tag = mountTraceOn ? TRACED_OUT.get(method) : undefined;
+    const t0 = tag !== undefined ? performance.now() : undefined;
     try {
       payload = encode(params);
     } catch (err) {
       return Promise.reject(err);
     }
-    return this.ready(opts.signal).then((s) => {
-      // A peer on an older protocol would drop what it doesn't know (a `noFollow` read, and follow links): refused here,
-      // judged by what the peer's hello named on the connection the call would take, never trusted to the peer.
-      if (!peerTakesTreeCall(method, params, s.peerFeatures)) {
-        const has = treeProtocolOf(s.peerFeatures);
-        throw new ContractError("unsupported", `${this.peer} speaks tree protocol ${has.major}.${has.minor}, which can't take ${method} as asked`, { peer: this.peer, method });
-      }
-      return s.request<R>(method, payload, opts);
+    const t1 = t0 === undefined ? 0 : performance.now();
+    // Resolve the public request with the session's promise as soon as the connection is ready.
+    // No intermediate rejected copy is created for the dropped-request diagnostic.
+    const asked = new WatchedRequest<R>((resolve, reject) => {
+      void this.ready(opts.signal).then((s) => {
+        // A peer on an older protocol would drop what it doesn't know (a `noFollow` read, and follow links): refused here,
+        // judged by what the peer's hello named on the connection the call would take, never trusted to the peer.
+        if (!peerTakesTreeCall(method, params, s.peerFeatures)) {
+          const has = treeProtocolOf(s.peerFeatures);
+          throw new ContractError("unsupported", `${this.peer} speaks tree protocol ${has.major}.${has.minor}, which can't take ${method} as asked`, { peer: this.peer, method });
+        }
+        if (t0 === undefined) return resolve(s.request<R>(method, payload, opts));
+        const t2 = performance.now();
+        resolve(s.request<R>(method, payload, opts).then((r) => {
+          mountTrace(`split ${tag}: encode ${(t1 - t0).toFixed(3)}, ready ${(t2 - t1).toFixed(3)}, request ${(performance.now() - t2).toFixed(3)}, bytes ${payload.byteLength}`);
+          return r;
+        }));
+      }).catch(reject);
     });
+    return droppedRequestSaid(asked, method, this.#t.opts.log);
   }
 
   notify(method: string, params: unknown, opts: { priority?: LinkPriority } = {}): void {
@@ -527,12 +628,21 @@ class PeerLink implements Link {
       return;
     }
     this.sessions.add(s);
+    this.#t.sessionAdopted();
     this.lastSeq = Math.max(this.lastSeq, s.seq);
     const wasUp = this.#best !== undefined;
+    // The peer's engine started again while this side still held the link as up (it was gone and back before the silence
+    // limit): its hello carries another start mark than the last one seen. Only the views are told: who is let in
+    // is decided by the hello's checks and which connection is best by `rank`, never by a mark. A hello with no mark (a
+    // build that predates it) is no change, whichever side lacks it.
+    const restarted = wasUp && s.peerMark !== undefined && this.#peerMark !== undefined && s.peerMark !== this.#peerMark;
+    if (s.peerMark !== undefined) this.#peerMark = s.peerMark;
     const best = [...this.sessions].filter((x) => x.isReady && !x.retiring).sort(rank)[0];
     for (const x of this.sessions) if (x !== best && x.isReady && !x.retiring) x.retire();
+    if (restarted) this.#restarted();
     this.#best = best;
     this.#attempt = 0;
+    this.#fullDueAt = undefined;
     if (best && this.#failingSince !== undefined) {
       const s = ((this.#t.opts.clock.monotonic() - this.#failingSince) / 1000).toFixed(1);
       this.#t.opts.log?.(`links: ${this.peer}: online again (${best.dialler === this.#t.self ? "this side's dial" : "the peer dialled in"}) after ${this.#failures} failed dial${this.#failures === 1 ? "" : "s"} over ${s} s`);
@@ -544,9 +654,20 @@ class PeerLink implements Link {
       this.#t.opts.clock.clearTimeout(this.#redialTimer);
       this.#redialTimer = undefined;
     }
-    if (!wasUp) this.#since = this.#t.opts.clock.now();
+    if (!wasUp || restarted) this.#since = this.#t.opts.clock.now();
     this.#changed();
     if (best) for (const w of [...this.#bestWaiters]) w(best);
+  }
+
+  /** Whether the peer is known to use a connection that outranks `old`: it has sent something on it that only a side with its hello done sends. */
+  peerMovedOn(old: Session): boolean {
+    for (const s of this.sessions) if (s !== old && s.isReady && s.peerReady && rank(s, old) < 0) return true;
+    return false;
+  }
+
+  /** The peer began to use a connection: the ones it took over from may close now. */
+  peerTook(): void {
+    for (const s of this.sessions) s.closeWhenIdle();
   }
 
   /** A session ended. */
@@ -555,7 +676,7 @@ class PeerLink implements Link {
     if (this.#best === s) {
       const next = [...this.sessions].filter((x) => x.isReady && !x.retiring).sort(rank)[0];
       this.#best = next;
-      if (!next) this.#since = this.#t.opts.clock.now();
+      if (!next) { this.#since = this.#t.opts.clock.now(); this.#windowStart = this.#t.opts.clock.monotonic(); }
       this.#changed();
       if (!next && this.wanted && !this.revoked && !this.#t.closedFlag) this.#scheduleRedial();
     }
@@ -570,10 +691,50 @@ class PeerLink implements Link {
     const key = JSON.stringify({ up: v.up, path: v.path, relay: v.relay, rttMs: v.rttMs });
     if (key === this.#lastView) return;
     this.#lastView = key;
+    this.#logPath(v.up);
     this.#t.emitView(v);
   }
 
+  /** One line in the log each time the link comes up or changes the path it takes (never per ping or round trip): who, how, and whether it is the
+   *  first time or back after how long. Names a computer and a path kind only. */
+  #logPath(up: boolean): void {
+    const now = this.#t.opts.clock.monotonic();
+    if (!up) {
+      if (this.#loggedPath !== undefined) this.#downAt = now;
+      this.#loggedPath = undefined;
+      return;
+    }
+    const p = this.#best?.conn.path();
+    if (p === undefined) return;
+    const label = pathLabel(p);
+    if (label === this.#loggedPath) return;
+    const changed = this.#loggedPath !== undefined;
+    this.#loggedPath = label;
+    const d = this.#t.opts.registry.get(this.peer);
+    const name = d?.computer ?? d?.name ?? "a paired device";
+    const how = changed ? "path changed" : !this.#everUp ? "first up" : `back after ${this.#downAt === undefined ? "?" : Math.round((now - this.#downAt) / 1000)} s`;
+    this.#everUp = true;
+    this.#t.opts.log?.(`links: link up with ${name} via ${label} (${how})`);
+  }
+
+  /** The peer's engine started again under a link held as up: the link reads down now (the view a drop gives, with the
+   *  link's `since` at this moment), and `adopt` goes on to the connection that came in, which reads up as for any link
+   *  that came up. A listener that lets go of what belonged to the peer's last process on a down, and asks again on an
+   *  up, sees both, in that order. */
+  #restarted(): void {
+    this.#t.opts.log?.(`links: ${this.peer}: its engine started again while the link was held as up; the link is reported down, then up`);
+    this.#best = undefined;
+    this.#since = this.#t.opts.clock.now();
+    this.#changed();
+  }
+
   redialNow(): void {
+    // A reset event dials at once and starts the ladder and the fast window again: this computer woke or changed
+    // network, or a person's action dialled now (`dialNow`). A device that has been unreachable long enough to be
+    // at the ladder's ceiling wait is therefore retried within seconds of any of those, not after the ceiling.
+    this.#windowStart = this.#t.opts.clock.monotonic();
+    this.#attempt = 0;
+    this.#fullDueAt = undefined;
     if (this.#redialTimer) {
       this.#t.opts.clock.clearTimeout(this.#redialTimer);
       this.#redialTimer = undefined;
@@ -588,12 +749,29 @@ class PeerLink implements Link {
 
   #scheduleRedial(): void {
     if (this.#redialTimer || this.#dialing) return;
-    const backoff = this.#t.opts.redialBackoffMs;
-    const ms = backoff[Math.min(this.#attempt, backoff.length - 1)] ?? 30_000;
-    this.#attempt++;
-    this.#redialTimer = this.#t.opts.clock.setTimeout(() => {
+    const o = this.#t.opts;
+    const now = o.clock.monotonic();
+    // A computer that was never up this run (it was off when this one started) has its window begin at the first failed dial.
+    this.#windowStart ??= now;
+    const ladder = o.redialBackoffMs;
+    // The full dial's due time is kept, so the knocks in between never move it.
+    this.#fullDueAt ??= now + (ladder[Math.min(this.#attempt, ladder.length - 1)] ?? 30_000);
+    const ms = nextRedialWaitMs(this.#fullDueAt - now, {
+      knocking: o.directory.knownTarget !== undefined,
+      sinceWindowMs: now - this.#windowStart,
+      ...(o.fastRedialWindowMs === undefined ? {} : { windowMs: o.fastRedialWindowMs }),
+      ...(o.fastRedialStepMs === undefined ? {} : { stepMs: o.fastRedialStepMs }),
+    });
+    this.#redialTimer = o.clock.setTimeout(() => {
       this.#redialTimer = undefined;
       if (this.#best || this.revoked || this.#t.closedFlag) return;
+      if (o.clock.monotonic() < (this.#fullDueAt ?? 0)) {
+        // Not time for the full dial: a knock on the kept addresses, which never advances the attempt.
+        this.#knock().catch(() => undefined).finally(() => { if (!this.#best) this.#scheduleRedial(); });
+        return;
+      }
+      this.#fullDueAt = undefined;
+      this.#attempt++;
       this.#dial().catch(() => {
         if (!this.#best) this.#scheduleRedial();
       });
@@ -663,7 +841,19 @@ class PeerLink implements Link {
     const target = await o.directory.target(this.peer);
     if (!target) throw new ContractError("offline", `no address is known for ${this.peer}`, { peer: this.peer });
     const steps = await o.planner.plan(this.peer, target);
-    const conn = await runPlan(o.wire, target, steps, o.clock, o.dialTimeoutMs);
+    return this.#session(await runPlan(o.wire, target, steps, o.clock, o.dialTimeoutMs));
+  }
+
+  /** One knock on the addresses kept for this peer, direct only (no relay step, no directory call). A knock that is answered goes the normal way: its
+   *  hello, then `adopt`. A failed one says nothing and costs nothing: the full dial's own failures are what the log tells. */
+  async #knock(): Promise<Session> {
+    const o = this.#t.opts;
+    const target = o.directory.knownTarget?.(this.peer);
+    if (!target) throw offline(this.peer);
+    return this.#session(await runPlan(o.wire, target, [{ atMs: 0, directOnly: true }], o.clock, o.dialTimeoutMs));
+  }
+
+  async #session(conn: WireConn): Promise<Session> {
     if ((await deviceIdFor(conn.peerKey)) !== this.peer) {
       conn.close(CLOSE_PROTOCOL, "the wrong device answered");
       throw offline(this.peer);
@@ -761,7 +951,7 @@ export function dialFailureKind(e: unknown): string {
   return dialErrorText(e).toLowerCase().replace(/\[[0-9a-f:.]*\]|[0-9a-f]{16,}|\d+(\.\d+)*/g, "#");
 }
 
-type Pending = { resolve: (v: unknown) => void; reject: (e: Error) => void; timer?: TimerHandle };
+type Pending = { method: string; resolve: (v: unknown) => void; reject: (e: Error) => void; timer?: TimerHandle };
 
 /** One wire connection's link protocol: the hello, the lanes, requests, notifications and streams. */
 class Session {
@@ -789,6 +979,8 @@ class Session {
   seq = 0;
   /** What the peer's `peer.hello` named on this connection: its tree protocol among them. */
   peerFeatures: readonly string[] = [];
+  /** The start mark the peer's hello carried on this connection, when it carried a well-formed one. */
+  peerMark: string | undefined;
   /** The device that dialled this connection. */
   dialler: string;
 
@@ -821,6 +1013,11 @@ class Session {
     void this.conn.closed.then((c) => {
       // The peer closed it as revoked: it revoked this device, so the link stops being wanted.
       if (c.code === CLOSE_REVOKED && !c.local) this.#link.peerRevoked();
+      // Calls end with it: the log says how it closed (the calls themselves only say the peer can't be reached). Method names, never params.
+      const waiting = [...this.#pending].filter(([id]) => id !== 0).map(([, p]) => p.method);
+      if (!this.#ended && waiting.length > 0) {
+        this.#t.opts.log?.(`links: ${this.#link.peer}: a connection closed with ${waiting.length} call${waiting.length === 1 ? "" : "s"} waiting (${[...new Set(waiting)].slice(0, 3).join(", ")}): code ${c.code}, ${c.local ? "closed here" : "closed by the peer or the network"}${this.retiring ? ", a newer connection had taken over" : ""} (${dialErrorText(new Error(c.reason))})`);
+      }
       this.#end(
         c.code === CLOSE_REVOKED ? new ContractError("refused", `${this.#link.peer} was revoked`, { peer: this.#link.peer, revoked: true })
           // Just after a pairing the peer may not have added this device yet: a refusal to retry, not a dead path.
@@ -834,9 +1031,10 @@ class Session {
     if (this.conn.outbound) {
       const proposed = this.#link.lastSeq + 1;
       this.#link.lastSeq = proposed;
-      const hello = { protocolVersion: PEER_PROTOCOL_VERSION_RANGE.current, device: t.self, ...t.epochOf(), features: helloFeatures(t.opts.features, t.opts.treeProtocol), connSeq: proposed };
+      const hello = { protocolVersion: PEER_PROTOCOL_VERSION_RANGE.current, device: t.self, ...t.epochOf(), features: helloFeatures(t.opts.features, t.opts.treeProtocol), ...(t.startMark === undefined ? {} : { startMark: t.startMark }), connSeq: proposed };
       const p = this.#send("control", ["q", 0, "peer.hello", hello]);
       this.#pending.set(0, {
+        method: "peer.hello",
         resolve: (v) => {
           this.#pending.delete(0);
           this.#helloAnswered(v);
@@ -851,19 +1049,20 @@ class Session {
   }
 
   #helloAnswered(v: unknown): void {
-    const r = v as { protocolVersion?: unknown; device?: unknown; connSeq?: unknown; epoch?: unknown; epochScope?: unknown; features?: unknown };
+    const r = v as { protocolVersion?: unknown; device?: unknown; connSeq?: unknown; epoch?: unknown; epochScope?: unknown; features?: unknown; startMark?: unknown };
     if (r?.device !== this.#link.peer || !seqOk(r.connSeq, this.#link.lastSeq) || !PEER_PROTOCOL_VERSION_RANGE.accepts(r.protocolVersion)) {
       this.close(CLOSE_PROTOCOL, "a bad hello answer");
       return;
     }
     this.seq = r.connSeq;
     this.peerFeatures = featuresOf(r.features);
+    this.peerMark = startMarkOf(r.startMark);
     this.#peerEpoch(r.epoch, r.epochScope);
     this.#becomeReady();
   }
 
   #answerHello(id: number, lane: number, v: unknown): void {
-    const h = v as { protocolVersion?: unknown; device?: unknown; connSeq?: unknown; features?: unknown; epoch?: unknown; epochScope?: unknown };
+    const h = v as { protocolVersion?: unknown; device?: unknown; connSeq?: unknown; features?: unknown; epoch?: unknown; epochScope?: unknown; startMark?: unknown };
     if (this.conn.outbound || this.#ready) {
       this.close(CLOSE_PROTOCOL, "an unexpected hello");
       return;
@@ -873,16 +1072,17 @@ class Session {
       return;
     }
     if (!PEER_PROTOCOL_VERSION_RANGE.accepts(h.protocolVersion)) {
-      void this.#reply(lane, id, false, { code: "refused", message: `protocol version ${String(h.protocolVersion)} isn't supported` }).finally(() => this.close(CLOSE_PROTOCOL, "unsupported protocol version"));
+      void this.#reply(lane, id, false, { code: "refused", message: `protocol version ${String(h.protocolVersion)} isn't supported` }).catch(() => undefined).then(() => this.close(CLOSE_PROTOCOL, "unsupported protocol version"));
       return;
     }
     this.peerFeatures = featuresOf(h.features);
+    this.peerMark = startMarkOf(h.startMark);
     const agreed = Math.max(h.connSeq, this.#link.lastSeq + 1);
     this.#link.lastSeq = agreed;
     this.seq = agreed;
     this.#peerEpoch(h.epoch, h.epochScope);
     const t = this.#t;
-    const answer = { protocolVersion: PEER_PROTOCOL_VERSION_RANGE.agree(h.protocolVersion as number), device: t.self, ...t.epochOf(), features: helloFeatures(t.opts.features, t.opts.treeProtocol), connSeq: agreed };
+    const answer = { protocolVersion: PEER_PROTOCOL_VERSION_RANGE.agree(h.protocolVersion as number), device: t.self, ...t.epochOf(), features: helloFeatures(t.opts.features, t.opts.treeProtocol), ...(t.startMark === undefined ? {} : { startMark: t.startMark }), connSeq: agreed };
     void this.#reply(lane, id, true, answer).then(() => this.#becomeReady(), (e: unknown) => this.#fail(e instanceof Error ? e : new Error(String(e))));
   }
 
@@ -898,6 +1098,9 @@ class Session {
     if (this.#helloTimer) this.#t.opts.clock.clearTimeout(this.#helloTimer);
     this.#link.starting.delete(this);
     this.#link.adopt(this);
+    // Another connection is open: the peer hears at once that this side uses the new one, so the old one can close (`peerMovedOn`).
+    // A peer whose build sends no such ping is heard at its next keepalive, or the old one goes at the grace.
+    if (this.#link.sessions.size > 1) void this.#send("control", ["p"]).catch(() => undefined);
     this.#reachedAt();
     this.#resolveReady(this);
   }
@@ -954,12 +1157,12 @@ class Session {
     }
     if (now - this.#lastIn > idleTimeoutMs) {
       this.#lostInFlight = true;
-      this.#t.opts.log?.(`links: ${this.#link.peer} heard nothing for ${((now - this.#lastIn) / 1000).toFixed(1)} s (limit ${idleTimeoutMs / 1000} s, ${direct ? "direct link between computers" : "phone, browser or relay-carried link"}); closed as silent`);
+      this.#t.opts.log?.(`links: ${this.#link.peer} heard nothing for ${((now - this.#lastIn) / 1000).toFixed(1)} s (limit ${idleTimeoutMs / 1000} s, ${direct ? "direct link between environments" : "phone, browser or relay-carried link"}); closed as silent`);
       this.close(CLOSE_SUPERSEDED, "nothing heard from the peer");
       return;
     }
     if (now - this.#lastOut >= keepaliveMs) void this.#send("control", ["p"]).catch(() => undefined);
-    this.#closeWhenIdle();
+    this.closeWhenIdle();
   }
 
   /** A better session took over: stop starting work here and close once nothing is in flight either way. */
@@ -967,7 +1170,7 @@ class Session {
     if (this.retiring) return;
     this.retiring = true;
     this.#armRetireGrace();
-    this.#closeWhenIdle();
+    this.closeWhenIdle();
   }
 
   /** The grace closes a retired session, unless streams still run on it and it is healthy (S3): a transfer isn't cut
@@ -988,16 +1191,20 @@ class Session {
     return this.#t.opts.clock;
   }
 
+  /** The peer has sent something on this connection past its hello: it uses it. */
+  peerReady = false;
   /** Requests this side is still answering. */
   #serving = 0;
   #lingering = false;
 
   /** A retired session closes once nothing is in flight either way: no request of ours waiting, none of the peer's
    *  being answered here, no stream open. Only the side that dialled it closes it (both sides rank alike, so both
-   *  retire it), and only after a short linger, since closing a QUIC connection drops bytes not yet sent: the last
+   *  retire it), only once the peer is known to use a newer one (until it has heard of that one it still sends requests
+   *  here, and a close would end them as "can't be reached"), and only after a short linger, since closing a QUIC connection drops bytes not yet sent: the last
    *  answer must reach the peer first. The grace timer closes it anyway. */
-  #closeWhenIdle(): void {
-    if (!this.retiring || this.#ended || !this.conn.outbound || this.#lingering) return;
+  /** @internal */
+  closeWhenIdle(): void {
+    if (!this.retiring || this.#ended || !this.conn.outbound || this.#lingering || !this.#link.peerMovedOn(this)) return;
     if (this.#pending.size > 0 || this.#serving > 0 || this.#streams.size > 0) return;
     this.#lingering = true;
     this.#t.opts.clock.setTimeout(() => {
@@ -1009,7 +1216,7 @@ class Session {
   close(code: number, reason: string): void {
     if (this.#ended) return;
     this.conn.close(code, reason);
-    this.#end(code === CLOSE_REVOKED ? new ContractError("refused", `${this.#link.peer} was revoked`) : this.#lostInFlight ? lostInFlight(this.#link.peer) : offline(this.#link.peer));
+    this.#end(code === CLOSE_REVOKED ? new ContractError("refused", `${this.#link.peer} was revoked`, { peer: this.#link.peer, revoked: true }) : this.#lostInFlight ? lostInFlight(this.#link.peer) : offline(this.#link.peer));
   }
 
   #end(err: Error): void {
@@ -1019,10 +1226,10 @@ class Session {
     this.#link.starting.delete(this);
     for (const [, p] of this.#pending) {
       if (p.timer) this.#t.opts.clock.clearTimeout(p.timer);
-      p.reject(err);
+      p.reject(endedFor(err, { method: p.method }));
     }
     this.#pending.clear();
-    for (const s of [...this.#streams]) s.finishWith(err);
+    for (const s of [...this.#streams]) s.finishWith(endedFor(err, { label: s.label }));
     this.#streams.clear();
     this.#rejectReady(err);
     this.#link.dropped(this);
@@ -1055,16 +1262,20 @@ class Session {
 
   async #sendRaw(priority: LinkPriority, head: unknown[], payload: Uint8Array): Promise<void> {
     if (this.#ended) throw offline(this.#link.peer);
+    const t0 = mountTraceOn && head[2] === "tree.writeAt" ? performance.now() : undefined;
     // The params were encoded once by the caller; splice them in as the last element of the message array.
     const headBytes = encode(head);
     // Framed before the write: a message past one frame is refused as that (`frame`), never read as the peer gone.
     const bytes = frame(spliceLast(headBytes, payload));
     this.#lastOut = this.#t.opts.clock.monotonic();
+    const t1 = t0 === undefined ? 0 : performance.now();
     try {
       await this.#lane(priority).write(bytes);
     } catch {
       throw offline(this.#link.peer);
     }
+    // Measured only: the head and frame made, and the lane's write until it took the bytes.
+    if (t0 !== undefined) mountTrace(`split linkOut: frame ${(t1 - t0).toFixed(3)}, laneWrite ${(performance.now() - t1).toFixed(3)}`);
   }
 
   async #reply(laneP: number, id: number, ok: boolean, value: unknown): Promise<void> {
@@ -1090,16 +1301,16 @@ class Session {
   }
 
   request<R>(method: string, payload: Uint8Array, opts: LinkRequestOptions): Promise<R> {
-    if (this.#ended) return Promise.reject(offline(this.#link.peer));
+    if (this.#ended) return Promise.reject(offline(this.#link.peer, { method }));
     const id = this.#nextId++;
     const priority = opts.priority ?? "control";
-    return new Promise<R>((resolve, reject) => {
+    const asked = new Promise<R>((resolve, reject) => {
       const clock = this.#t.opts.clock;
-      const p: Pending = { resolve: resolve as (v: unknown) => void, reject };
+      const p: Pending = { method, resolve: resolve as (v: unknown) => void, reject };
       const settle = () => {
         if (p.timer) clock.clearTimeout(p.timer);
         this.#pending.delete(id);
-        this.#closeWhenIdle();
+        this.closeWhenIdle();
       };
       p.resolve = (v) => {
         settle();
@@ -1114,6 +1325,10 @@ class Session {
       this.#pending.set(id, p);
       this.#sendRaw(priority, ["q", id, method], payload).catch((e: unknown) => p.reject(e instanceof Error ? e : offline(this.#link.peer)));
     });
+    // A link's end rejects every request it carried. The caller that awaits still gets it; a caller that dropped the promise
+    // (a fire-and-forget request) must not turn the link's end into an unhandled rejection of the whole process.
+    asked.catch(() => undefined);
+    return asked;
   }
 
   notify(method: string, params: unknown, priority: LinkPriority): void {
@@ -1141,7 +1356,7 @@ class Session {
 
   streamEnded(s: SessionStream): void {
     this.#streams.delete(s);
-    this.#closeWhenIdle();
+    this.closeWhenIdle();
   }
 
   // ---- receiving ----
@@ -1166,12 +1381,17 @@ class Session {
           continue;
         }
         let msg: unknown;
+        const d0 = mountTraceOn ? performance.now() : 0;
         try {
           msg = decode(f);
         } catch {
           this.close(CLOSE_PROTOCOL, "a malformed message");
           return;
         }
+        // Measured only (the mount trace seam): a live folder's write decoded on the holder's side.
+        if (mountTraceOn && Array.isArray(msg) && msg[0] === "q" && msg[2] === "tree.writeAt") mountTrace(`split linkIn: decode ${(performance.now() - d0).toFixed(3)}, frames ${frames.length}, bytes ${f.byteLength}`);
+        // Measured only: a large answer decoded on the asking side (a live folder's read: its data comes back in the answer).
+        if (mountTraceOn && Array.isArray(msg) && msg[0] === "r" && f.byteLength >= TRACED_ANSWER_MIN) mountTrace(`split linkBackRead: decode ${(performance.now() - d0).toFixed(3)}, bytes ${f.byteLength}`);
         if (kind === undefined) {
           if (Array.isArray(msg) && msg[0] === "L") {
             kind = "lane";
@@ -1229,6 +1449,11 @@ class Session {
       return;
     }
     const [type] = msg;
+    // Anything but a hello and its answer is sent only by a side whose hello on this connection is done.
+    if (!this.peerReady && !(type === "q" && msg[2] === "peer.hello") && !(type === "r" && msg[1] === 0)) {
+      this.peerReady = true;
+      this.#link.peerTook();
+    }
     if (type === "p") return;
     if (type === "q") {
       const [, id, method, params] = msg as [string, number, string, unknown];
@@ -1271,6 +1496,7 @@ class Session {
     try {
       let ok = true;
       let value: unknown;
+      const t0 = mountTraceOn && TRACED_IN.has(method) ? performance.now() : undefined;
       try {
         value = await this.#t.serve(method, params, this.#link.peer);
       } catch (err) {
@@ -1278,10 +1504,13 @@ class Session {
         value = errorToWire(err);
       }
       if (this.#ended) return;
+      const t1 = t0 === undefined ? 0 : performance.now();
       await this.#reply(lane, id, ok, value).catch(() => undefined);
+      // Measured only: the holder's handler whole, and the answer encoded, framed and taken by the lane.
+      if (t0 !== undefined) mountTrace(`split ${TRACED_IN.get(method)}: serve ${(t1 - t0).toFixed(3)}, reply ${(performance.now() - t1).toFixed(3)}`);
     } finally {
       this.#serving--;
-      this.#closeWhenIdle();
+      this.closeWhenIdle();
     }
   }
 }
@@ -1442,7 +1671,7 @@ class SessionStream implements LinkStream {
       code === RESET_NOT_FOUND
         ? new ContractError("not_found", `${this.#peer} takes no \`${this.label}\` streams`)
         : code === RESET_CONN_LOST
-          ? offline(this.#peer)
+          ? offline(this.#peer, { label: this.label })
           : new ContractError("closed", "the peer aborted the stream"),
     );
   }

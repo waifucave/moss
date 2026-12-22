@@ -1,0 +1,151 @@
+{
+  "$comment": "What the release stages for MOSS's whole tree, at its top (plugins/moss/bin/, one folder per helper; scripts/release/plugin-staging.ts): the programs the web plugin's video tools run (plugins/moss/plugins/web/src/programs.ts says where each is looked for; THIRD-PARTY.md at the web plugin's top says what each is licensed under; licenses/deno-notices.txt is committed, made by .github/workflows/deno-notices.yml). yt-dlp 2026.12.06 is staged beside them (a single PyInstaller file per system, GPLv3+ as a whole; its source and each packed library's are pointed to in plugins/moss/plugins/web/THIRD-PARTY.md and in the release page's \"Source of bundled programs\"; its licence texts land in licenses/yt-dlp/ and licenses/pyinstaller/). Read only by the release and build scripts, never by the engine.",
+  "build": 1,
+  "fetch": {
+    "all": [
+      {
+        "url": "https://raw.githubusercontent.com/yt-dlp/yt-dlp/2026.12.06/THIRD_PARTY_LICENSES.txt",
+        "sha256": "510233b06ab5222b087d3384ac82ee3f369fde9991fb71e08175d88b72383584",
+        "into": "licenses/yt-dlp",
+        "format": "file",
+        "name": "THIRD_PARTY_LICENSES.txt"
+      },
+      {
+        "url": "https://raw.githubusercontent.com/pyinstaller/pyinstaller/v6.22.3/COPYING.txt",
+        "sha256": "0598064c7d2718e38d7914a7d08343b2fa008e3bea9ebba2aa7a6ffa5900dd64",
+        "into": "licenses/pyinstaller",
+        "format": "file",
+        "name": "COPYING.txt"
+      }
+    ],
+    "darwin-arm64": [
+      {
+        "url": "https://github.com/denoland/deno/releases/download/v2.9.9/deno-aarch64-apple-darwin.zip",
+        "sha256": "09a92f9c78ae8f6215631156dd5585f038aa81f9e20d185d6f8a7dcfe925e17f",
+        "into": "bin/deno",
+        "format": "zip",
+        "strip": 0,
+        "executables": {
+          "deno": {
+            "sign": "publisher",
+            "team": "2H4KBF436B"
+          }
+        }
+      },
+      {
+        "url": "https://github.com/waifucave/moss-ffmpeg/releases/download/v9.1-moss.1/ffmpeg-darwin-arm64.tar.gz",
+        "sha256": "bfad62838eab78c208db186710f070cea90162059b03b4ccee11cb51650e9bad",
+        "into": "bin/ffmpeg",
+        "format": "tar.gz",
+        "strip": 0,
+        "executables": {
+          "ffmpeg": {},
+          "ffprobe": {}
+        }
+      },
+      {
+        "url": "https://github.com/yt-dlp/yt-dlp/releases/download/2026.12.06/yt-dlp_macos",
+        "sha256": "4cc85940e10e5d7f8705d1461dba87fda6d9f703fc3ea3de978349c4492c1417",
+        "into": "bin/yt-dlp",
+        "format": "file",
+        "name": "yt-dlp_macos",
+        "executables": {
+          "yt-dlp_macos": {
+            "entitlements": [
+              "com.apple.security.cs.disable-library-validation"
+            ]
+          }
+        }
+      }
+    ],
+    "linux-x64": [
+      {
+        "url": "https://github.com/denoland/deno/releases/download/v2.9.9/deno-x86_64-unknown-linux-gnu.zip",
+        "sha256": "96d071a7efe3104f3aab665ea4cfd7be8268a9b0e1ecdb4648b0108da91dd909",
+        "into": "bin/deno",
+        "format": "zip",
+        "strip": 0,
+        "executables": {
+          "deno": {}
+        }
+      },
+      {
+        "url": "https://github.com/waifucave/moss-ffmpeg/releases/download/v9.1-moss.1/ffmpeg-linux-x64.tar.gz",
+        "sha256": "0f2dd0613104f4886bd7f13f9af6979db862c4e9e04d3c5919312913e85b9699",
+        "into": "bin/ffmpeg",
+        "format": "tar.gz",
+        "strip": 0,
+        "executables": {
+          "ffmpeg": {},
+          "ffprobe": {}
+        }
+      },
+      {
+        "url": "https://github.com/yt-dlp/yt-dlp/releases/download/2026.12.06/yt-dlp_linux",
+        "sha256": "babeaad74de6d6457ea026b3934fff8de57e0d65a353d93895957af07c427046",
+        "into": "bin/yt-dlp",
+        "format": "file",
+        "name": "yt-dlp",
+        "executables": {
+          "yt-dlp": {}
+        }
+      }
+    ],
+    "linux-arm64": [
+      {
+        "url": "https://github.com/denoland/deno/releases/download/v2.9.9/deno-aarch64-unknown-linux-gnu.zip",
+        "sha256": "038787cef2029b4c8260abfea17bbfd7b7af2d62e023d4d629d0006848c36df1",
+        "into": "bin/deno",
+        "format": "zip",
+        "strip": 0,
+        "executables": {
+          "deno": {}
+        }
+      },
+      {
+        "url": "https://github.com/waifucave/moss-ffmpeg/releases/download/v9.1-moss.1/ffmpeg-linux-arm64.tar.gz",
+        "sha256": "8d3837addf524ceb08c89624fafe8b25a4ab209680d92abd9469de15d4a42ae7",
+        "into": "bin/ffmpeg",
+        "format": "tar.gz",
+        "strip": 0,
+        "executables": {
+          "ffmpeg": {},
+          "ffprobe": {}
+        }
+      },
+      {
+        "url": "https://github.com/yt-dlp/yt-dlp/releases/download/2026.12.06/yt-dlp_linux_aarch64",
+        "sha256": "08f4e51c5b8ed97db1a9ee4b0a30d4865472223f8ebb8684dc343f726e2cac31",
+        "into": "bin/yt-dlp",
+        "format": "file",
+        "name": "yt-dlp",
+        "executables": {
+          "yt-dlp": {}
+        }
+      }
+    ],
+    "windows-x64": [
+      {
+        "url": "https://github.com/denoland/deno/releases/download/v2.9.9/deno-x86_64-pc-windows-msvc.zip",
+        "sha256": "efdeb5d780faba02b4af2dddaaae6b360c188f97f0e43774df56e0240b7aeade",
+        "into": "bin/deno",
+        "format": "zip",
+        "strip": 0
+      },
+      {
+        "url": "https://github.com/waifucave/moss-ffmpeg/releases/download/v9.1-moss.1/ffmpeg-win32-x64.tar.gz",
+        "sha256": "63d877a79250154abbecc38ea72097acfd568a71c70411e2a2bcb215243629d0",
+        "into": "bin/ffmpeg",
+        "format": "tar.gz",
+        "strip": 0
+      },
+      {
+        "url": "https://github.com/yt-dlp/yt-dlp/releases/download/2026.12.06/yt-dlp.exe",
+        "sha256": "ac8abef21e2c2a6a341cff7969b05497aad40390b22beb5ab1bd1cdcf8792df5",
+        "into": "bin/yt-dlp",
+        "format": "file",
+        "name": "yt-dlp.exe"
+      }
+    ]
+  }
+}

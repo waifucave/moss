@@ -23,12 +23,17 @@ public enum Theme {
     /// The person's bubble: black with white text (white with black text in dark mode), as the desktop draws it.
     public static let userBubble = Color(uiColor: UIColor { $0.userInterfaceStyle == .dark ? UIColor(white: 0.93, alpha: 1) : UIColor(white: 0.07, alpha: 1) })
     public static let userBubbleText = Color(uiColor: UIColor { $0.userInterfaceStyle == .dark ? UIColor(white: 0.07, alpha: 1) : .white })
-    public static let botBubble = Color(uiColor: UIColor { $0.userInterfaceStyle == .dark ? UIColor(white: 0.17, alpha: 1) : UIColor(red: 0xF0 / 255, green: 0xF0 / 255, blue: 0xF0 / 255, alpha: 1) })
+    public static let botBubble = Color(uiColor: UIColor { $0.userInterfaceStyle == .dark ? UIColor(white: 33.0 / 255, alpha: 1) : UIColor(red: 0xF0 / 255, green: 0xF0 / 255, blue: 0xF0 / 255, alpha: 1) })
     /// Buttons and marks: the text colour itself (ink on light, paper on dark).
+    static let drawerRim = Color.primary.opacity(0.16)
+    static let panel = Color(uiColor: .systemBackground)
     public static let accent = Color.primary
-    /// The two blues the owner allowed: the unread dot and a link.
-    public static let unreadDot = Color(uiColor: .systemBlue)
-    public static let link = Color(uiColor: UIColor { $0.userInterfaceStyle == .dark ? UIColor(red: 0.30, green: 0.75, blue: 0.85, alpha: 1) : UIColor(red: 0.05, green: 0.52, blue: 0.64, alpha: 1) })
+    /// Neutral switch track when on: dark charcoal on light, mid-grey on dark so the white thumb keeps clear contrast without blue or green.
+    public static let switchTint = Color(uiColor: UIColor { $0.userInterfaceStyle == .dark ? UIColor(white: 0.45, alpha: 1) : UIColor(white: 0.15, alpha: 1) })
+    /// The unread dot: ink (MOSS is plain neutral; only a bot's own face has colour).
+    public static let unreadDot = Color.primary
+    /// A link: the text colour, set apart by an underline (as on the desktop; MOSS has no blue).
+    public static let link = Color.primary
     /// The inverse of the canvas: the Send, Stop and voice circles (black on light, near white on dark).
     public static let inverse = Color(uiColor: UIColor { $0.userInterfaceStyle == .dark ? UIColor(white: 0.93, alpha: 1) : UIColor(white: 0.07, alpha: 1) })
     /// "Needs you": the dot.
@@ -40,6 +45,8 @@ public enum Theme {
     /// Quiet text that still reads (labels, headers, times, small notes): a neutral grey past 4.5:1 on the canvas, the
     /// grouped background and the card, where the system's secondary falls short on the smaller sizes.
     public static let subtle = Color(uiColor: UIColor { $0.userInterfaceStyle == .dark ? UIColor(white: 0.68, alpha: 1) : UIColor(white: 0.36, alpha: 1) })
+    /// The pill under the selected item of the tab bar: a neutral grey that reads on the canvas in light and dark.
+    public static let barPill = Color(uiColor: UIColor { $0.userInterfaceStyle == .dark ? UIColor(white: 0.22, alpha: 1) : UIColor(white: 0.925, alpha: 1) })
     /// A soft round button's fill.
     public static let softButton = Color(uiColor: UIColor { $0.userInterfaceStyle == .dark ? UIColor(white: 0.17, alpha: 1) : UIColor(white: 0.955, alpha: 1) })
     public static let ink = Color(red: 0x1B / 255, green: 0x1D / 255, blue: 0x2B / 255)
@@ -72,6 +79,18 @@ public enum TimeText {
         if now - at < 6 * 86_400_000 { return date.formatted(.dateTime.weekday(.wide)) }
         return date.formatted(.dateTime.day().month(.abbreviated))
     }
+    static func chatDivider(at: Int64, now: Int64, calendar: Calendar = .current) -> String {
+        let date = Date(timeIntervalSince1970: Double(at) / 1000)
+        let today = Date(timeIntervalSince1970: Double(now) / 1000)
+        let days = calendar.dateComponents([.day], from: calendar.startOfDay(for: today), to: calendar.startOfDay(for: date))
+        guard days.day == 0 || days.day == -1 else { return divider(at: at, now: now, calendar: calendar) }
+        let formatter = RelativeDateTimeFormatter()
+        formatter.unitsStyle = .full
+        formatter.dateTimeStyle = .named
+        formatter.formattingContext = .beginningOfSentence
+        return formatter.localizedString(from: days) + " " + date.formatted(.dateTime.hour().minute())
+    }
+
     /// The centred time above a run of messages: the time, with "Yesterday" or the date before it when not today.
     public static func divider(at: Int64, now: Int64, calendar: Calendar = .current) -> String {
         let date = Date(timeIntervalSince1970: Double(at) / 1000), today = Date(timeIntervalSince1970: Double(now) / 1000)

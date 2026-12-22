@@ -3,12 +3,10 @@ name: S2 S8 focused experiments
 # test here reads it), so a change there no longer starts a macOS and a Windows job here. Nothing is deleted; workflow_dispatch runs them.
 # native/sandbox is no workspace package and no CI job builds it: only the name scans read it (the always-on names job, and the scripts' job, whose
 # area lists it). If a job here is ever meant to guard it, add its path back.
+# Run by hand only (2026-12-15): a landing on main is a pull request whose diff carries every spike change since the last landing, so the path filter
+# started these experiments on each landing, where no one reads them (windows-measurements has not matched the current Windows image since 2026-11-16).
+# The spikes are parked and in no required check; workflow_dispatch runs them when someone works on them again.
 on:
-  pull_request:
-    paths:
-      - spikes/s2-windows-fence/**
-      - spikes/s8-secrets/**
-      - .github/workflows/spike-s2-s8.yml
   workflow_dispatch:
 permissions:
   contents: read
@@ -23,7 +21,7 @@ jobs:
       - name: Install isolated probe dependencies
         run: |
           echo 'Installing focused probe dependencies'
-          sudo apt-get update -qq
+          bash "$GITHUB_WORKSPACE/scripts/ci/apt-retry.sh" update -qq
           sudo apt-get install -y bubblewrap xdg-dbus-proxy dbus-daemon python3-dbus python3-gi python3-cryptography gnome-keyring libsecret-tools gcc git ripgrep socat
       - name: Install the scoped AppArmor launcher profile
         run: bash spikes/s8-secrets/linux-apparmor.sh

@@ -11,7 +11,7 @@
 import { createHash } from "node:crypto";
 import { existsSync, readFileSync } from "node:fs";
 import { dirname, win32 } from "node:path";
-import { WINFSP_MISSING, winfspInstalled } from "./windows-mounts";
+import { WINFSP_MISSING, winfspInstalled, winfspInstalledAsync } from "./windows-mounts";
 
 export { WINFSP_CREDIT, WINFSP_PIN, WINFSP_REPOSITORY } from "./winfsp-pin";
 import { WINFSP_CREDIT, WINFSP_PIN, WINFSP_REPOSITORY } from "./winfsp-pin";
@@ -43,6 +43,8 @@ export function olderThan(a: string, b: string): boolean {
 export type WinFspSetup =
   | { kind: "installed"; version: string; restart: boolean }
   | { kind: "kept"; version: string | undefined }
+  /** The person said no to Windows' prompt (`installWinFspWithPrompt`). */
+  | { kind: "declined" }
   | { kind: "not-installed"; why: string };
 
 export interface WinFspSetupDeps {
@@ -63,6 +65,7 @@ export function winfspSetupLine(r: WinFspSetup): string {
   switch (r.kind) {
     case "installed": return `WinFsp ${r.version} installed for live folders${r.restart ? " (Windows asks for a restart to finish)" : ""}; ${WINFSP_CREDIT}, ${WINFSP_REPOSITORY}`;
     case "kept": return `WinFsp ${r.version ?? "(version not read)"} is already installed; left as it is`;
+    case "declined": return "WinFsp was not installed (the prompt was declined); live folders stay off until it is (https://winfsp.dev)";
     case "not-installed": return `WinFsp was not installed (${r.why}); live folders stay off until it is (https://winfsp.dev)`;
   }
 }
@@ -106,5 +109,93 @@ export async function ensureWinFsp(d: WinFspSetupDeps): Promise<WinFspSetup> {
     return { kind: "installed", version: pin.version, restart: r.code !== 0 };
   } catch (e) {
     return { kind: "not-installed", why: e instanceof Error ? e.message : String(e) };
+  }
+}
+
+export interface WinFspPromptDeps {
+  /** Runs a program, handing each output line to `onLine` as it comes; the code and the whole output at its end. */
+  runLines: (argv: readonly string[], onLine: (line: string) => void, timeoutMs: number) => Promise<{ code: number; out: string }>;
+  dir?: string;
+  /** Whether WinFsp is installed, read fresh; may be async (the daemon's reads the registry off the engine's main thread). */
+  installed?: () => boolean | Promise<boolean>;
+  readFile?: (path: string) => Uint8Array;
+  exists?: (path: string) => boolean;
+  pin?: { version: string; file: string; sha256: string };
+}
+
+/** `'` doubled, for a PowerShell single-quoted string. */
+const psq = (v: string): string => `'${v.replace(/'/g, "''")}'`;
+
+/** The PowerShell that runs the installer elevated. msiexec gets ONE argument string (`/i "<msi>" /qn /norestart`) with the
+ *  installer's path in double quotes: `Start-Process -ArgumentList` joins separate items with spaces and adds no quotes of its
+ *  own, so a path with a space (a user name with one) would reach msiexec in pieces. The whole string is one PowerShell
+ *  single-quoted literal (a `'` in the path doubled); a Windows path has no `"` of its own. */
+export function winfspPromptScript(msi: string): string {
+  return [
+    "$ErrorActionPreference = 'Stop'",
+    `try { $p = Start-Process -FilePath 'msiexec' -ArgumentList ${psq(`/i "${msi}" /qn /norestart`)} -Verb RunAs -PassThru } catch { Write-Output 'DECLINED'; exit 5 }`,
+    "Write-Output 'STARTED'",
+    "$p.WaitForExit()",
+    "Write-Output ('EXIT:' + $p.ExitCode)",
+  ].join("; ");
+}
+
+/** The command that runs `winfspPromptScript`: as `-EncodedCommand` (UTF-16LE base64), so no quote in the script depends on how
+ *  the command line is split on the way to powershell. */
+export function winfspPromptArgv(msi: string): string[] {
+  return ["powershell", "-NoProfile", "-NonInteractive", "-EncodedCommand", Buffer.from(winfspPromptScript(msi), "utf16le").toString("base64")];
+}
+
+/** WinFsp installed when the person picks the by-folder mode (Settings), no longer at sandbox setup: the pinned MSI beside the
+ *  running moss-core, run elevated through ONE Windows prompt (`Start-Process -Verb RunAs`). `onApproved` is called when the prompt was
+ *  answered yes and the installer started (before that the prompt is up). A WinFsp already installed is left alone, whatever its
+ *  version; a prompt answered no is `declined`; anything else that stops it is `not-installed` with the reason. Never throws. */
+export async function installWinFspWithPrompt(d: WinFspPromptDeps, onApproved: () => void): Promise<WinFspSetup> {
+  const pin = d.pin ?? WINFSP_PIN;
+  try {
+    // Read fresh and off the engine's main thread (the registry through an awaited child process), before and after the installer.
+    const installed = d.installed ?? (() => winfspInstalledAsync());
+    if (await installed()) return { kind: "kept", version: undefined };
+    const msi = win32.join(d.dir ?? dirname(process.execPath), pin.file);
+    if (!(d.exists ?? existsSync)(msi)) return { kind: "not-installed", why: `its installer ${pin.file} isn't beside moss-core` };
+    const hash = createHash("sha256").update((d.readFile ?? readFileSync)(msi)).digest("hex");
+    if (hash !== pin.sha256) return { kind: "not-installed", why: `${pin.file} is not the pinned installer (SHA-256 ${hash})` };
+    let declined = false;
+    const r = await d.runLines(winfspPromptArgv(msi), (line) => {
+      const l = line.trim();
+      if (l === "STARTED") onApproved();
+      if (l === "DECLINED") declined = true;
+    }, 12 * 60_000);
+    if (declined) return { kind: "declined" };
+    const exit = /EXIT:(-?\d+)/.exec(r.out)?.[1];
+    const code = exit === undefined ? r.code : Number(exit);
+    if (code !== 0 && code !== 3010 && code !== 1641) return { kind: "not-installed", why: `the installer exited ${code}` };
+    if (!(await installed())) return { kind: "not-installed", why: `the installer exited ${code} but WinFsp isn't found afterwards` };
+    return { kind: "installed", version: pin.version, restart: code !== 0 };
+  } catch (e) {
+    return { kind: "not-installed", why: e instanceof Error ? e.message : String(e) };
+  }
+}
+
+/** `WinFspPromptDeps.runLines` over a real process: its output line by line as it comes, ended at `timeoutMs`. */
+export async function runLinesOf(argv: readonly string[], onLine: (line: string) => void, timeoutMs: number): Promise<{ code: number; out: string }> {
+  const p = Bun.spawn([...argv], { stdin: "ignore", stdout: "pipe", stderr: "pipe", windowsHide: true });
+  const timer = setTimeout(() => p.kill(), timeoutMs);
+  let out = "";
+  let rest = "";
+  const dec = new TextDecoder();
+  try {
+    for await (const chunk of p.stdout as ReadableStream<Uint8Array>) {
+      const text = dec.decode(chunk, { stream: true });
+      out += text;
+      rest += text;
+      const lines = rest.split(/\r?\n/);
+      rest = lines.pop() ?? "";
+      for (const l of lines) onLine(l);
+    }
+    if (rest !== "") onLine(rest);
+    return { code: await p.exited, out };
+  } finally {
+    clearTimeout(timer);
   }
 }

@@ -19,6 +19,7 @@
 // leader has already exited while members live cannot be verified and is left alone; and `ps` must work.
 import { mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { blocking } from "../loop-watch";
 
 /** One recorded group: its id (its leader's pid) and the leader's start time (`ps -o lstart=`, C locale, UTC). */
 export interface LedgerEntry {
@@ -50,7 +51,7 @@ export function processGroupLedgerPath(home: string): string {
 export function processStartedAt(pid: number): string | null {
   if (!Number.isInteger(pid) || pid <= 1) return null;
   try {
-    const result = Bun.spawnSync(["ps", "-o", "lstart=", "-p", String(pid)], { env: { ...process.env, LC_ALL: "C", TZ: "UTC" }, stdout: "pipe", stderr: "ignore" });
+    const result = blocking("process start time (child process)", () => Bun.spawnSync(["ps", "-o", "lstart=", "-p", String(pid)], { env: { ...process.env, LC_ALL: "C", TZ: "UTC" }, stdout: "pipe", stderr: "ignore" }));
     if (result.exitCode !== 0) return null;
     const out = result.stdout.toString().trim();
     return out.length > 0 ? out : null;

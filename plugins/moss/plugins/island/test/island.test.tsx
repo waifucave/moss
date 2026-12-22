@@ -285,17 +285,17 @@ describe("Island", () => {
   });
 
   test("a tab beside Needs you shows when chosen", () => {
-    const { clock, view } = mount([APPROVAL], { tabs: [{ id: "devices", title: "Devices", pluginId: "moss", render: () => <p>Studio · this computer</p> }] });
+    const { clock, view } = mount([APPROVAL], { tabs: [{ id: "devices", title: "Devices", pluginId: "moss", render: () => <p>Studio · this environment</p> }] });
     clock.advance(8000);
     fireEvent.click(view.container.querySelector(".clv-strip")!);
     clock.advance(600);
     fireEvent.click(screen.getByRole("tab", { name: "Devices" }));
-    expect(screen.getByText("Studio · this computer")).toBeTruthy();
+    expect(screen.getByText("Studio · this environment")).toBeTruthy();
   });
 
   test("an open island and its chosen tab outlive a reload of the document (a plugin with its own layer installed), and a tab that arrives after it is chosen when it shows up", () => {
     sessionStorage.clear();
-    const guest = [{ id: "devices", title: "Devices", pluginId: "moss", render: () => <p>Studio · this computer</p> }];
+    const guest = [{ id: "devices", title: "Devices", pluginId: "moss", render: () => <p>Studio · this environment</p> }];
     const first = mount([APPROVAL], { tabs: guest });
     first.clock.advance(8000);
     fireEvent.click(first.view.container.querySelector(".clv-strip")!);
@@ -315,7 +315,7 @@ describe("Island", () => {
         <Island shape={NOTCH} cards={[APPROVAL]} timers={again.clock.timers} tabs={guest} onOpenChange={opened} />
       </SealedKitContext.Provider>,
     );
-    expect(screen.getByText("Studio · this computer")).toBeTruthy();
+    expect(screen.getByText("Studio · this environment")).toBeTruthy();
   });
 
   test("an island put away is closed after a reload, and an unmount drops the place", () => {

@@ -1,0 +1,36 @@
+diff --git a/crates/web-host/src/web.rs b/crates/web-host/src/web.rs
+--- a/crates/web-host/src/web.rs
++++ b/crates/web-host/src/web.rs
+@@ -17,4 +17,31 @@
+ use crate::{Inbox, Incoming, MAX_THEME_BYTES, Mode, Outgoing, VERSION, appearance_is_dark, file_name, message_type};
+-
++
++/// Presentation choices for an editor embedded in a page. An absent policy
++/// keeps the editor's standalone interface and native shortcut labels.
++#[derive(Clone, Copy, Debug, Eq, PartialEq)]
++pub struct EmbeddedChrome {
++    /// The shell handles file actions, tabs, branding and the start screen.
++    pub host_bar: bool,
++    /// The modifier used for command shortcuts on the host platform.
++    pub command_key: &'static str,
++}
++
++impl EmbeddedChrome {
++    /// Read the canvas dataset once, before the editor constructs its UI.
++    /// No URL or user-agent inference is needed in individual editors.
++    pub fn from_canvas(canvas: &JsValue) -> Option<Self> {
++        let data = js_sys::Reflect::get(canvas, &JsValue::from_str("dataset")).ok()?;
++        if string(&data, "host").as_deref() != Some("page") {
++            return None;
++        }
++        let command_key = match string(&data, "commandKey").as_deref() {
++            Some("Cmd") => "Cmd",
++            Some("Ctrl") => "Ctrl",
++            _ => return None,
++        };
++        Some(Self { host_bar: string(&data, "chrome").as_deref() == Some("none"), command_key })
++    }
++}
++
+ /// A file the host passes in, not yet copied into the app's memory: check its size first.
+ pub enum FileData {

@@ -24,10 +24,10 @@ export const ACCOUNT_DELETE_CARD = {
   title: "Delete your MOSS account?",
   what: "This deletes your account at waifucave for good. It can't be undone.",
   rows: [
-    { label: "Deleted at waifucave", value: "your sign-in (email, and Discord or Google if used), your devices' list with their names and keys, your phones' push addresses, your computers' webhook keys and the webhooks waiting for them, and your account's connection records" },
-    { label: "Removed from this computer", value: "your sign-in, and the devices only your account added" },
-    { label: "Your other computers and phones", value: "they sign out the next time they reach waifucave" },
-    { label: "Stays on this computer", value: "your conversations, bots, memory, settings and files, your providers' keys, and devices you paired by code" },
+    { label: "Deleted at waifucave", value: "your sign-in (email, and Discord or Google if used), your devices' list with their names and keys, your phones' push addresses, your environments' webhook keys and the webhooks waiting for them, and your account's connection records" },
+    { label: "Removed from this environment", value: "your sign-in, and the devices only your account added" },
+    { label: "Your other environments and phones", value: "they sign out the next time they reach waifucave" },
+    { label: "Stays on this environment", value: "your conversations, bots, memory, settings and files, your providers' keys, and devices you paired by code" },
   ],
 };
 
@@ -36,8 +36,8 @@ export function accountDeletionMethods(deps: AccountDeletionMethodsDeps): Record
   return {
     [M.accountDelete.name]: handler(M.accountDelete, async (p, ctx) => {
       const account = deps.account;
-      if (!account) throw new MethodError(ERR.INVALID_REQUEST, "accounts aren't set up on this computer");
-      if ((await account.accountId()) === null) throw new ContractError("refused", "this computer isn't signed in to an account");
+      if (!account) throw new MethodError(ERR.INVALID_REQUEST, "accounts aren't set up on this environment");
+      if ((await account.accountId()) === null) throw new ContractError("refused", "this environment isn't signed in to an account");
       return byThePerson(ctx, {
         what: "delete the account", confirm: p.confirm, typed: { want: "DELETE", got: p.typed }, openCard: deps.openCard, card: ACCOUNT_DELETE_CARD,
         run: async () => {

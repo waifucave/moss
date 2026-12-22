@@ -52,13 +52,13 @@ const until = async (cond: () => boolean, ms = 3_000) => {
   }
 };
 
-describe("a computer whose link is up but whose home isn't known yet is not called offline", () => {
-  test("the route says it hasn't said where its home is yet; a computer whose link is down is offline", () => {
+describe("an environment whose link is up but whose home isn't known yet is not called offline", () => {
+  test("the route says it hasn't said where its home is yet; an environment whose link is down is offline", () => {
     const at = (online: boolean) => new TreeRouter({
       directory: { self: () => "Alpha", get: (n: string) => (n === "Beta" ? { name: "Beta", aliases: [], online, level: "ask-risky" } : { name: "Alpha", aliases: [], online: true, level: "ask-risky", home: "/a", os: hostOs() }) } as TreeDirectory,
       resolve: () => { throw new ContractError("computer_offline", "Beta hasn't said where its home folder is yet", { computer: "Beta" }); },
       names: () => ["Alpha", "Beta"],
-    }, { kind: "session", sessionId: "s_luna", sessionKind: "bot", bot: "luna" });
+    }, { kind: "session", sessionId: "s_luna", sessionKind: "bot", bot: "luna" }, { shell: "by-folder" });
     expect(at(true).route("Write", { file_path: "home/Beta/x.md", content: "x" })).toEqual({ kind: "refused", reason: "Beta hasn't said where its home is yet; try again in a moment" });
     expect(at(false).route("Write", { file_path: "home/Beta/x.md", content: "x" })).toMatchObject({ kind: "other", computer: "Beta", online: false });
   });

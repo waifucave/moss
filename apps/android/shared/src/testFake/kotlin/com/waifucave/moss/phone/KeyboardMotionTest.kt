@@ -1,0 +1,66 @@
+package com.waifucave.moss.phone
+
+import androidx.activity.ComponentActivity
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.runtime.*
+import androidx.compose.ui.test.*
+import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import com.waifucave.moss.phone.client.FakeEngineClient
+import com.waifucave.moss.phone.client.SampleData
+import com.waifucave.moss.phone.model.PhoneApp
+import com.waifucave.moss.phone.ui.*
+import com.waifucave.moss.phone.vm.*
+import org.junit.Assert.*
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+
+/** Drive the same inset modifier as the platform, including a partial reversal during dismissal. */
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [35], qualifiers = "w412dp-h915dp-xxhdpi")
+class KeyboardMotionTest {
+    @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
+
+    @OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
+    @Test fun transcriptAndInputShareEveryInsetStep() {
+        val client = FakeEngineClient(FakeEngineClient.Scenario.quiet)
+        val model = ConversationModel(ConversationModel.Source.OfBot(SampleData.bots.first()), client)
+        val cards = CardsModel(client, PhoneApp.moss) { SampleData.now }
+        val inset = androidx.compose.foundation.layout.MutableWindowInsets(WindowInsets(bottom = 0))
+        compose.setContent {
+            CompositionLocalProvider(LocalStill provides true) {
+                MossTheme(false) {
+                    ConversationScreen(model, cards, onBack = {}, keyboardInsets = inset)
+                }
+            }
+        }
+        compose.waitForIdle()
+        compose.mainClock.autoAdvance = false
+        val lastRow = compose.onNodeWithTag("transcript-" + model.messages.last().id, useUnmergedTree = true)
+        val bar = compose.onNodeWithTag("composer-row")
+        val scale = compose.activity.resources.displayMetrics.density
+        val frames = (0..12).toList() + (11 downTo 6) + listOf(7, 8, 9) + (8 downTo 0) + listOf(0, 0)
+        val samples = frames.map { frame ->
+            val px = (frame * 22 * scale).toInt()
+            compose.runOnUiThread {
+                inset.insets = WindowInsets(bottom = px)
+                androidx.compose.runtime.snapshots.Snapshot.sendApplyNotifications()
+            }
+            compose.mainClock.advanceTimeByFrame()
+            compose.waitForIdle()
+            val bottom = lastRow.fetchSemanticsNode().boundsInRoot.bottom
+            val top = bar.fetchSemanticsNode().boundsInRoot.top
+            Triple(px, bottom, top)
+        }
+        println("IME_FRAMES inset,last,composer px=" + samples.joinToString())
+        val start = samples.first()
+        for ((px, last, top) in samples) {
+            assertEquals("composer moved with inset $px", start.third - px, top, 1f)
+            assertEquals("last message moved with inset $px", start.second - px, last, 1f)
+            assertEquals("message gap at $px", 16 * scale, top - last, 1f)
+        }
+        compose.mainClock.autoAdvance = true
+    }
+}

@@ -116,6 +116,15 @@ function codesign(args: string[]): Promise<{ stdout: string; stderr: string }> {
 }
 /** The apps whose `Resources/moss-core` may load the host-output add-on. */
 export const HOST_OUTPUT_APP_IDENTIFIERS = [MOSS_PROGRAM_IDENTIFIERS.code.dist, MOSS_PROGRAM_IDENTIFIERS.code.dev, MOSS_PROGRAM_IDENTIFIERS.moss.dist, MOSS_PROGRAM_IDENTIFIERS.moss.dev] as const;
+/** The ids the app's seal is checked against: the real ones, and in a test-marked build (the define folds this branch out of a
+ *  real one, the ids with it) the test twins' own too (scripts/test-build.ts TEST_TWIN_IDENTIFIERS; a test holds them equal). */
+export function hostOutputAppIdentifiers(): readonly string[] {
+  return typeof __MOSS_TEST_BUILD__ === "string"
+    ? [...HOST_OUTPUT_APP_IDENTIFIERS, "com.waifucave.moss-test-twin.code", "com.waifucave.moss-test-twin.moss"]
+    : HOST_OUTPUT_APP_IDENTIFIERS;
+}
+/** The test-build define (scripts/test-build.ts): a string in a test-marked build, folded to false in a real one. */
+declare const __MOSS_TEST_BUILD__: string | false | undefined;
 const signatures: SignatureVerifier = async (app, core, addon) => {
   const team = `anchor apple generic and certificate leaf[subject.OU] = "${TEAM}"`;
   const flags = await codesign(["-dv", core]);
@@ -131,7 +140,7 @@ const signatures: SignatureVerifier = async (app, core, addon) => {
   // Last: seal-check the manifest/image tree pinned before verification.
   // The bundle moss-core lives in: either app carries a copy of the engine (spec revision 19, §3.1), MOSS Code or MOSS,
   // dist or dev. Never the host's id: the host is a helper nested in an app and carries no engine.
-  await verify(app, `(${team}) and (${HOST_OUTPUT_APP_IDENTIFIERS.map((id) => `identifier "${id}"`).join(" or ")})`);
+  await verify(app, `(${team}) and (${hostOutputAppIdentifiers().map((id) => `identifier "${id}"`).join(" or ")})`);
   return true;
 };
 async function load(corePath: string, verify: SignatureVerifier, loadAddon: (fd: number) => Addon, retainMapping: boolean): Promise<HostCodeOutputTransportFactory> {

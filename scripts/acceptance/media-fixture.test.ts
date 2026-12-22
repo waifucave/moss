@@ -21,3 +21,15 @@ test("its page reads crossOriginIsolated, picks a folder and listens for a drop"
   expect(page).toContain("pickFolder");
   expect(page).toContain("onDrop");
 });
+
+test("it has a panel whose component reads isolation and runs a worker on a shared buffer", () => {
+  const manifest = JSON.parse(readFileSync(join(dir, "moss.json"), "utf8")) as { client: { isolated?: boolean }; contributes: { ui: { spot: string; title?: string; component: string }[] } };
+  const panel = manifest.contributes.ui.find((e) => e.spot === "panel");
+  expect(manifest.client.isolated).toBe(true);
+  expect(panel?.title).toBe("Acceptance media panel");
+  const page = readFileSync(join(dir, "client", "index.tsx"), "utf8");
+  expect(page).toContain(`export function ${panel?.component}(`);
+  expect(page).toContain('data-acceptance-media="panel"');
+  expect(page).toContain("new SharedArrayBuffer");
+  expect(page).toContain("Atomics.notify");
+});

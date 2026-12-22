@@ -1,0 +1,178 @@
+{
+ "//": "The jobs (id:checks) ci.yml started for these sample diffs before the own run existed (99e18767af): an own run changes none of them. scripts/ci/plan.test.ts holds the plans to it; PLAN_GOLDEN_WRITE=1 bun test scripts/ci/plan.test.ts rewrites it after a deliberate change to what those runs start.",
+ "samples": {
+  "run-49612494191": [
+   "scripts/ci/stage-packaged-linux.ts",
+   "scripts/ci/stage-packaged-mac.ts",
+   "scripts/ci/stage-packaged-windows.ts",
+   "scripts/release/build.ts",
+   "scripts/release/ci-artifact.test.ts",
+   "scripts/release/plugin-signing.ts",
+   "scripts/release/plugin-staging.ts"
+  ],
+  "run-49611064685": [
+   "plugins/mochi-maker/assets/icon.svg",
+   "plugins/moss/plugins/character/assets/panel.svg",
+   "plugins/moss/plugins/character/moss.json",
+   "plugins/moss/plugins/screen-view/assets/panel.svg",
+   "plugins/moss/plugins/screen-view/moss.json",
+   "plugins/moss/plugins/screen-view/test/manifest.test.ts",
+   "plugins/moss/plugins/shell/client/OwnPanelToggles.tsx",
+   "plugins/moss/plugins/shell/client/Shell.tsx",
+   "plugins/moss/plugins/shell/client/own-bar.ts",
+   "plugins/moss/plugins/shell/client/styles.css",
+   "plugins/moss/plugins/shell/gallery/build.ts",
+   "plugins/moss/plugins/shell/gallery/bundled-icons.ts",
+   "plugins/moss/plugins/shell/gallery/ci.ts",
+   "plugins/moss/plugins/shell/gallery/main.tsx",
+   "plugins/moss/plugins/shell/gallery/own-icons.ts",
+   "plugins/moss/plugins/shell/gallery/screens.tsx",
+   "plugins/moss/plugins/shell/gallery/shoot.mjs",
+   "plugins/moss/plugins/shell/test/bar-icons.test.tsx",
+   "plugins/moss/plugins/shell/test/gallery.test.ts",
+   "plugins/moss/plugins/shell/test/styles.test.ts",
+   "plugins/scene/assets/panel.svg",
+   "plugins/scene/moss.json"
+  ],
+  "run-49610655034": [
+   "packages/core/src/links/tests/session-delivery-hosts.test.ts"
+  ],
+  "run-49610552304": [
+   "apps/desktop/src/main/sealed-pages.ts",
+   "apps/desktop/test/sealed-scheme.test.ts",
+   "packages/plugin-sdk/package.json",
+   "packages/plugin-sdk/src/sealed-look.ts",
+   "packages/plugin-sdk/src/ui/testing.tsx",
+   "packages/plugin-sdk/test/sealed-look.test.ts",
+   "plugins/moss/plugins/conversation/gallery/mock-runtime.css",
+   "plugins/moss/plugins/shell/client/SessionTabs.tsx",
+   "plugins/moss/plugins/shell/client/Shell.tsx",
+   "plugins/moss/plugins/shell/client/Tabs.tsx",
+   "plugins/moss/plugins/shell/client/Window.tsx",
+   "plugins/moss/plugins/shell/client/icons.tsx",
+   "plugins/moss/plugins/shell/client/own-bar.ts",
+   "plugins/moss/plugins/shell/client/strings.ts",
+   "plugins/moss/plugins/shell/client/styles.css",
+   "plugins/moss/plugins/shell/gallery/ci.ts",
+   "plugins/moss/plugins/shell/gallery/screens.tsx",
+   "plugins/moss/plugins/shell/gallery/shoot.mjs",
+   "plugins/moss/plugins/shell/gallery/world.tsx",
+   "plugins/moss/plugins/shell/test/gallery.test.ts",
+   "plugins/moss/plugins/shell/test/shell.test.tsx",
+   "plugins/moss/plugins/shell/test/styles.test.ts",
+   "plugins/moss/plugins/shell/test/tabs.test.tsx"
+  ],
+  "run-49610484172": [
+   "packages/core/src/runtime-sdk/turn-loop/driver.ts",
+   "packages/core/src/tree/leading-cd.ts",
+   "packages/core/src/tree/route.ts",
+   "packages/core/src/tree/tools.ts",
+   "packages/core/test/runtime-sdk/turn-loop/tree-shell-handoff.test.ts",
+   "packages/core/test/tree/leading-cd.test.ts"
+  ],
+  "run-49610463987": [
+   "plugins/moss/plugins/shell/client/PanelResize.tsx",
+   "plugins/moss/plugins/shell/client/Shell.tsx",
+   "plugins/moss/plugins/shell/client/Window.tsx",
+   "plugins/moss/plugins/shell/client/strings.ts",
+   "plugins/moss/plugins/shell/client/styles.css",
+   "plugins/moss/plugins/shell/gallery/screens.tsx",
+   "plugins/moss/plugins/shell/gallery/shoot.mjs",
+   "plugins/moss/plugins/shell/gallery/world.tsx",
+   "plugins/moss/plugins/shell/moss.json",
+   "plugins/moss/plugins/shell/test/gallery.test.ts",
+   "plugins/moss/plugins/shell/test/panel-resize.test.tsx",
+   "plugins/moss/plugins/shell/test/shell.test.tsx",
+   "plugins/moss/plugins/shell/test/styles.test.ts"
+  ],
+  "doc": [
+   "docs/moss-spec.md"
+  ],
+  "core-src": [
+   "packages/core/src/daemon.ts"
+  ],
+  "core-darwin-test": [
+   "packages/core/test/platform/keychain.darwin.test.ts"
+  ],
+  "cli-src": [
+   "packages/cli/src/main.ts"
+  ],
+  "script": [
+   "scripts/build-daemon.ts"
+  ],
+  "ci-yml": [
+   ".github/workflows/ci.yml"
+  ],
+  "unmapped": [
+   "brand-new-top/x.ts"
+  ],
+  "native-link": [
+   "native/link/src/main.rs"
+  ],
+  "packaging": [
+   "packaging/linux/moss.desktop"
+  ],
+  "apple": [
+   "apple/ComputerUse/VERSION"
+  ],
+  "windows-fence": [
+   ".github/workflows/windows-fence.yml"
+  ],
+  "step-file": [
+   "scripts/acceptance/canvas-step.ts"
+  ],
+  "plugin": [
+   "plugins/moss/plugins/shell/client/Shell.tsx"
+  ],
+  "tree": [
+   "packages/core/src/tree/route.ts"
+  ]
+ },
+ "scoped": {
+  "run-49612494191": "changes:1 core-linux-old-bwrap:1 core-linux:3 gate:1 installers-windows:1 installers:1 lane-gate:1 machine-windows:1 machine:3 macos:3 names:1 packages:2 parity:11 scripts:1 stock-ubuntu-26:1 typecheck:1",
+  "run-49611064685": "acceptance-linux-packaged:1 acceptance-linux:30 acceptance-packaged:1 acceptance:30 changes:1 computers-windows-packaged:1 computers-windows:1 core-linux-old-bwrap:1 core-linux:3 gallery:4 gate:1 lane-gate:1 machine-windows:1 machine:3 names:1 parity:11 scripts:1 typecheck:1",
+  "run-49610655034": "changes:1 cli-linux:1 cli-windows:1 core-linux-old-bwrap:1 core-linux:3 gate:1 lane-gate:1 link-windows:1 link:6 machine-windows:1 machine:3 macos:3 names:1 packages:2 parity:11 scripts:1 sealed-core-windows:1 sealed-core:3 stock-ubuntu-26:1 typecheck:1 windows-fence:9",
+  "run-49610552304": "acceptance-linux-packaged:1 acceptance-linux:30 acceptance-packaged:1 acceptance:30 changes:1 cli-linux:1 cli-windows:1 computers-windows-packaged:1 computers-windows:1 core-linux-old-bwrap:1 core-linux:3 gallery:4 gate:1 lane-gate:1 lockfiles:1 machine-windows:1 machine:3 macos:3 names:1 packages:2 parity:11 scripts:1 sealed-core-windows:1 sealed-core:3 stock-ubuntu-26:1 typecheck:1 windows-fence:9",
+  "run-49610484172": "acceptance-linux-packaged:1 acceptance-linux:30 acceptance-packaged:1 acceptance:30 changes:1 cli-linux:1 cli-windows:1 computers-windows-packaged:1 computers-windows:1 core-linux-old-bwrap:1 core-linux:3 gate:1 lane-gate:1 machine-windows:1 machine:3 macos:3 names:1 packages:2 parity:11 scripts:1 sealed-core-windows:1 sealed-core:3 stock-ubuntu-26:1 tree-windows:1 tree:1 typecheck:1 windows-fence:9",
+  "run-49610463987": "acceptance-linux-packaged:1 acceptance-linux:30 acceptance-packaged:1 acceptance:30 changes:1 computers-windows-packaged:1 computers-windows:1 core-linux-old-bwrap:1 core-linux:3 gallery:4 gate:1 lane-gate:1 machine-windows:1 machine:3 names:1 parity:11 scripts:1 typecheck:1",
+  "doc": "changes:1 gate:1 lane-gate:1 names:1",
+  "core-src": "acceptance-linux-packaged:1 acceptance-linux:30 acceptance-packaged:1 acceptance:30 changes:1 cli-linux:1 cli-windows:1 computers-windows-packaged:1 computers-windows:1 core-linux-old-bwrap:1 core-linux:3 gate:1 lane-gate:1 machine-windows:1 machine:3 macos:3 names:1 packages:2 parity:11 scripts:1 sealed-core-windows:1 sealed-core:3 stock-ubuntu-26:1 typecheck:1 windows-fence:9",
+  "core-darwin-test": "changes:1 cli-linux:1 cli-windows:1 core-linux-old-bwrap:1 core-linux:3 gate:1 lane-gate:1 machine-windows:1 machine:3 macos:3 names:1 packages:2 parity:11 scripts:1 sealed-core-windows:1 sealed-core:3 stock-ubuntu-26:1 typecheck:1 windows-fence:9",
+  "cli-src": "acceptance-linux-packaged:1 acceptance-linux:30 acceptance-packaged:1 acceptance:30 changes:1 cli-linux:1 cli-windows:1 computers-windows-packaged:1 computers-windows:1 core-linux-old-bwrap:1 core-linux:3 gate:1 lane-gate:1 machine-windows:1 machine:3 macos:3 names:1 packages:2 parity:11 scripts:1 sealed-core-windows:1 sealed-core:3 stock-ubuntu-26:1 typecheck:1 windows-fence:9",
+  "script": "changes:1 core-linux-old-bwrap:1 core-linux:3 gate:1 installers-windows:1 installers:1 lane-gate:1 machine-windows:1 machine:3 macos:3 names:1 packages:2 parity:11 scripts:1 sealed-core-windows:1 sealed-core:3 stock-ubuntu-26:1 typecheck:1",
+  "ci-yml": "acceptance-linux-packaged:1 acceptance-linux:30 acceptance-packaged:1 acceptance:30 agent-adapters:2 changes:1 cli-linux:1 cli-windows:1 computers-windows-packaged:1 computers-windows:1 core-linux-old-bwrap:1 core-linux:3 gallery:4 gate:1 lane-gate:1 link-windows:1 link:6 linux-repo-signatures:3 lockfiles:1 machine-windows:1 machine:3 macos:3 mount-tests:2 names:1 packages:2 parity:11 protocol-codegen:1 scripts:1 sealed-core-windows:1 sealed-core:3 stock-ubuntu-26:1 test-extension:1 tree-windows:1 tree:1 typecheck:1 windows-fence-guard:9 windows-fence:9",
+  "unmapped": "acceptance-linux-packaged:1 acceptance-linux:30 acceptance-packaged:1 acceptance:30 agent-adapters:2 changes:1 cli-linux:1 cli-windows:1 computers-windows-packaged:1 computers-windows:1 core-linux-old-bwrap:1 core-linux:3 gallery:4 gate:1 installers-windows:1 installers:1 lane-gate:1 link-windows:1 link:6 linux-repo-signatures:3 lockfiles:1 machine-windows:1 machine:3 macos:3 mount-tests:2 names:1 packages:2 parity:11 protocol-codegen:1 scripts:1 sealed-core-windows:1 sealed-core:3 stock-ubuntu-26:1 test-extension:1 tree-windows:1 tree:1 typecheck:1 windows-fence-guard:9 windows-fence:9",
+  "native-link": "changes:1 gate:1 lane-gate:1 link-windows:1 link:6 macos:3 names:1 packages:2 stock-ubuntu-26:1",
+  "packaging": "changes:1 gate:1 installers-windows:1 installers:1 lane-gate:1 names:1 packages:2 scripts:1 stock-ubuntu-26:1",
+  "apple": "changes:1 core-linux-old-bwrap:1 core-linux:3 gate:1 lane-gate:1 macos:3 names:1 parity:11 scripts:1 windows-fence:9",
+  "windows-fence": "changes:1 core-linux-old-bwrap:1 core-linux:3 gate:1 lane-gate:1 names:1 parity:11 scripts:1 windows-fence-guard:9 windows-fence:9",
+  "step-file": "acceptance-linux:1 acceptance:1 changes:1 core-linux-old-bwrap:1 core-linux:3 gate:1 lane-gate:1 names:1 parity:11 scripts:1 typecheck:1",
+  "plugin": "acceptance-linux-packaged:1 acceptance-linux:30 acceptance-packaged:1 acceptance:30 changes:1 computers-windows-packaged:1 computers-windows:1 core-linux-old-bwrap:1 core-linux:3 gallery:4 gate:1 lane-gate:1 machine-windows:1 machine:3 names:1 parity:11 scripts:1 typecheck:1",
+  "tree": "acceptance-linux-packaged:1 acceptance-linux:30 acceptance-packaged:1 acceptance:30 changes:1 cli-linux:1 cli-windows:1 computers-windows-packaged:1 computers-windows:1 core-linux-old-bwrap:1 core-linux:3 gate:1 lane-gate:1 machine-windows:1 machine:3 macos:3 names:1 packages:2 parity:11 scripts:1 sealed-core-windows:1 sealed-core:3 stock-ubuntu-26:1 tree-windows:1 tree:1 typecheck:1 windows-fence:9"
+ },
+ "pull_request": {
+  "run-49612494191": "changes:1 core-linux:3 gate:1 names:1 scripts:1 typecheck:1 workspaces-pr:1",
+  "run-49611064685": "changes:1 core-linux:3 gate:1 names:1 scripts:1 typecheck:1 workspaces-pr:1",
+  "run-49610655034": "changes:1 core-linux:3 gate:1 names:1 scripts:1 typecheck:1 workspaces-pr:1",
+  "run-49610552304": "changes:1 core-linux:3 gate:1 lockfiles:1 names:1 scripts:1 typecheck:1 workspaces-pr:1",
+  "run-49610484172": "changes:1 core-linux:3 gate:1 names:1 scripts:1 typecheck:1 workspaces-pr:1",
+  "run-49610463987": "changes:1 core-linux:3 gate:1 names:1 scripts:1 typecheck:1 workspaces-pr:1",
+  "doc": "changes:1 gate:1 names:1",
+  "core-src": "changes:1 core-linux:3 gate:1 names:1 scripts:1 typecheck:1 workspaces-pr:1",
+  "core-darwin-test": "changes:1 core-linux:3 gate:1 names:1 scripts:1 typecheck:1 workspaces-pr:1",
+  "cli-src": "changes:1 core-linux:3 gate:1 names:1 scripts:1 typecheck:1 workspaces-pr:1",
+  "script": "changes:1 core-linux:3 gate:1 names:1 scripts:1 typecheck:1",
+  "ci-yml": "changes:1 core-linux:3 gate:1 lockfiles:1 names:1 protocol-codegen:1 scripts:1 test-extension:1 typecheck:1 workspaces-pr:1",
+  "unmapped": "changes:1 core-linux:3 gate:1 lockfiles:1 names:1 protocol-codegen:1 scripts:1 test-extension:1 typecheck:1 workspaces-pr:1",
+  "native-link": "changes:1 gate:1 names:1 workspaces-pr:1",
+  "packaging": "changes:1 gate:1 names:1 scripts:1",
+  "apple": "changes:1 core-linux:3 gate:1 names:1 scripts:1",
+  "windows-fence": "changes:1 core-linux:3 gate:1 names:1 scripts:1",
+  "step-file": "changes:1 core-linux:3 gate:1 names:1 scripts:1 typecheck:1",
+  "plugin": "changes:1 core-linux:3 gate:1 names:1 scripts:1 typecheck:1 workspaces-pr:1",
+  "tree": "changes:1 core-linux:3 gate:1 names:1 scripts:1 typecheck:1 workspaces-pr:1"
+ },
+ "all": "acceptance-linux-packaged:1 acceptance-linux:30 acceptance-packaged:1 acceptance:30 agent-adapters:2 changes:1 cli-linux:1 cli-windows:1 computers-windows-packaged:1 computers-windows:1 core-linux-old-bwrap:1 core-linux:3 gallery:4 gate:1 installers-windows:1 installers:1 lane-gate:1 link-windows:1 link:6 linux-repo-signatures:3 lockfiles:1 machine-windows:1 machine:3 macos:3 mount-tests:2 names:1 packages:2 parity:11 protocol-codegen:1 scripts:1 sealed-core-windows:1 sealed-core:3 stock-ubuntu-26:1 test-extension:1 tree-windows:1 tree:1 typecheck:1 windows-fence-guard:9 windows-fence:9",
+ "merge_group": "acceptance-linux-packaged:1 acceptance-linux:30 acceptance-packaged:1 acceptance:30 agent-adapters:2 changes:1 cli-linux:1 cli-windows:1 computers-windows-packaged:1 computers-windows:1 core-linux-old-bwrap:1 core-linux:3 gallery:4 gate:1 installers-windows:1 installers:1 link-windows:1 link:6 linux-repo-signatures:3 lockfiles:1 machine-windows:1 machine:3 macos:3 mount-tests:2 names:1 packages:2 parity:11 protocol-codegen:1 scripts:1 sealed-core-windows:1 sealed-core:3 stock-ubuntu-26:1 test-extension:1 tree-windows:1 tree:1 typecheck:1 windows-fence-guard:9 windows-fence:9",
+ "tip": "changes:1 gate:1 lane-gate:1 lockfiles:1 names:1 protocol-codegen:1 typecheck:1"
+}

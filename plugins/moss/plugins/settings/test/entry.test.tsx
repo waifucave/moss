@@ -5,7 +5,9 @@ import type { PluginDetail, PluginSummary } from "@waifucave/moss-plugin-sdk";
 import { afterEach, describe, expect, test } from "bun:test";
 import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { NOT_AVAILABLE_YET as PROTOCOL_REASON } from "@waifucave/moss-plugin-sdk";
-import { NOT_AVAILABLE_YET, okWords, SettingsEntry } from "../client/entry";
+import { BOT_CODE_WORDS, NOT_AVAILABLE_YET, okWords, SettingsEntry } from "../client/entry";
+import { BOT_CODE_LINE } from "@waifucave/moss-plugin-sdk";
+import { S } from "../client/strings";
 
 /** A running plugin's UI as `plugin.ui` lists it: its themes and string tables, the rest left plain. */
 const uiPluginView = (pluginId: string, themes: { id: string; file: string }[] = [], locales: { lang: string; file: string }[] = []) =>
@@ -33,17 +35,45 @@ let relaySetFails = false;
 /** The Windows sandbox's state as the engine answers it; undefined: an engine that has no answer. */
 let sandboxNow: Record<string, unknown> | undefined;
 const sandboxCalls: string[] = [];
+let terminalNow: { available: boolean; on: boolean; say: string } | undefined;
+const terminalSets: boolean[] = [];
+/** MOSS Screen's two macOS grants as the engine answers them (`screen.permissions`); undefined: an engine that has no answer. `screen.ask` gives `afterAsk`. */
+let screenNow: { available: boolean; reason?: string; screenRecording: boolean; accessibility: boolean; os?: "windows" | "linux"; session?: "x11" | "wayland" } | undefined;
+let screenAfterAsk: typeof screenNow;
+const screenCalls: string[] = [];
 /** The account as `account.status` answers it, and what `account.signIn` does next (a refusal's sentence, or the page main opens). */
 let accountNow: { signedIn: boolean; provider?: string; user?: { id: string; name?: string } } = { signedIn: true, provider: "email", user: { id: "u1", name: "Sam" } };
 let signInRefusal: string | undefined;
 
-async function mount(params: { section?: string; item?: string } = {}, extra: { component?: EntryComponent; holdReads?: Promise<void>; seed?: Record<string, unknown>; timers?: { waitMs?: number; pollMs?: number }; account?: typeof accountNow; refuse?: string } = {}) {
+async function mount(params: { section?: string; item?: string } = {}, extra: { component?: EntryComponent; holdList?: Promise<void>; phoneAlerts?: boolean; holdReads?: Promise<void>; botsRun?: { heldBy: { kind: string; computer?: string }; paused: boolean }; seed?: Record<string, unknown>; timers?: { waitMs?: number; pollMs?: number }; account?: typeof accountNow; refuse?: string; keys?: boolean; holdKeys?: Promise<void>; tools?: unknown; computers?: ReturnType<typeof computerView>[]; devices?: ReturnType<typeof deviceView>[] } = {}) {
   uiAppearance = undefined;
   accountNow = extra.account ?? { signedIn: true, provider: "email", user: { id: "u1", name: "Sam" } };
   signInRefusal = extra.refuse;
   relayNow = { mode: "n0" };
   relaySetFails = false;
+  const notices = fakeApi({ settings: { ...extra.seed } });
   const core = fakeCore({
+    "settings.list": async () => {
+      if (extra.holdList) await extra.holdList;
+      return { computers: [{ computer: "Studio", self: true, entries: [
+        { id: "plugin:moss/shell.appearance.shard", title: "Shard", change: "yes", value: "session-5" },
+        { id: "computer.level", title: "Studio's level", kind: "choice", change: "confirm", value: "ask-risky" },
+        ...(extra.phoneAlerts ? [{ id: "push.enabled", title: "Phone notifications", change: "yes", value: false }] : []),
+        ...(extra.holdList ? [{ id: "coding.toolType", title: "Tool type", change: "yes", value: "normal", choices: [{ value: "normal", title: "Normal" }] }] : []),
+      ] }], botsRun: extra.botsRun };
+    },
+    "settings.set": ({ value }) => ({ applied: true, entry: { value } }),
+    "plugin.settings.get": async ({ id }) => {
+      if (id !== "moss/notifications") throw new Error("unknown plugin");
+      const settings = Array.from(notices.stored, ([key, value]) => ({ key, value }));
+      await extra.holdReads;
+      return { settings };
+    },
+    "plugin.settings.set": async ({ id, key, value }) => {
+      if (id !== "moss/notifications") throw new Error("unknown plugin");
+      await notices.settings.set(key, value);
+      return { applied: true };
+    },
     "plugin.list": () => ({ plugins: PLUGINS }),
     "plugin.get": ({ id }) => ({ plugin: detail(PLUGINS.find((p) => p.id === id)!, id === "weather-routine" ? ["notify", "network:api.weather.example"] : ["conversation.read", "call:moss"], id === "weather-routine" ? ["api.weather.example"] : []) }),
     "plugin.setEnabled": () => { if (setEnabledFails) throw new Error("the plugin couldn't be switched"); return { applied: true }; },
@@ -58,30 +88,35 @@ async function mount(params: { section?: string; item?: string } = {}, extra: { 
     "device.revoke": () => ({ applied: false, card: "card-2" }),
     "main.set": () => ({ applied: false, card: "card-3" }),
     "device.pair.begin": () => ({ pairingId: "p1", code: "KQ7-M2P", qr: "clover-pair:1:abcdefghij", expiresAt: Date.now() + 9 * 60_000 }),
-    // The engine and the door give a page no words; a result that carried them anyway is not drawn.
-    "device.pair.join": () => ({ pairingId: "p2", words: ["amber", "river", "lantern", "moss"], expiresAt: 0 }),
+    // The joining Settings page gets the comparison in its own result, never from an event.
+    "device.pair.join": () => ({ pairingId: "p2", peerName: "Studio", words: ["amber", "river", "lantern", "moss"], expiresAt: 0 }),
     "device.pair.confirm": () => ({ applied: false, card: "card-4" }),
     "device.pair.cancel": () => ({ ok: true }),
     "device.relay.get": () => relayNow,
     "device.relay.set": (p) => { if (relaySetFails) throw new Error("refused"); relayNow = p as typeof relayNow; return relayNow; },
     "app.openSetup": () => { if (setupFails) throw new Error("refused"); return { opened: true }; },
     // The deletion lane: from a page each is the engine's card.
+    "screen.permissions": () => { screenCalls.push("permissions"); if (screenNow === undefined) throw new Error("not served"); return screenNow; },
+    "screen.ask": () => { screenCalls.push("ask"); if (screenAfterAsk !== undefined) screenNow = screenAfterAsk; return screenNow; },
     "sandbox.state": () => { sandboxCalls.push("state"); if (sandboxNow === undefined) throw new Error("not served"); return sandboxNow; },
     "sandbox.setup": () => { sandboxCalls.push("setup"); return { ...sandboxNow, working: true, say: "Setting up.", button: undefined }; },
+    "cli.path.get": () => { if (terminalNow === undefined) throw new Error("not served"); return terminalNow; },
+    "cli.path.set": (p) => { const on = (p as { on: boolean }).on; terminalSets.push(on); terminalNow = { available: true, on, say: on ? "On. New terminal windows find moss; windows already open don't." : "New terminal windows see the change; windows already open don't." }; return terminalNow; },
+    ...(extra.tools !== undefined ? { "tool.permissions": () => extra.tools } : {}),
     "account.delete": () => ({ applied: false, card: "card-5" }),
     "home.erase": () => ({ applied: false, card: "card-6" }),
+    // A core that serves the sign-ins to Settings (`keys`); without it the method is not served, as for a plugin today.
+    ...(extra.keys ? {
+      "plugin.auth.list": async ({ id }: { id: string }) => { await extra.holdKeys; return { auth: id === "moss" ? [{ index: 0, method: "api-key", secret: "currency-key", state: "signed-in" }, { index: 1, method: "api-key", secret: "weather-key", state: "signed-out" }] : [] }; },
+      "plugin.auth.signIn": () => ({ state: "signed-in" }),
+      "ui.secret": () => ({ opened: true }),
+    } : {}),
   });
   const api = fakeApi({
-    ...(extra.seed ? { settings: extra.seed } : {}),
-    computers: { list: async () => [computerView("Studio", { device: "d1", level: "ask-risky", link: "self", isMain: true }), computerView("Laptop", { device: "d2", level: "ask", link: "lan" })] },
-    devices: { list: async () => [deviceView("d1", "Studio", { kind: "desktop", runsCore: true, isThis: true, isMain: true, keys: [{ program: "moss", words: ["cedar", "quill", "basin", "otter"] }] }), deviceView("d2", "Laptop", { kind: "desktop", runsCore: true }), deviceView("d3", "iPhone", { kind: "phone", runsCore: false })], watch: () => () => undefined },
+    computers: { list: async () => extra.computers ?? [computerView("Studio", { device: "d1", level: "ask-risky", link: "self", isMain: true }), computerView("Laptop", { device: "d2", level: "ask", link: "lan" })] },
+    devices: { list: async () => extra.devices ?? [deviceView("d1", "Studio", { kind: "desktop", runsCore: true, isThis: true, isMain: true, keys: [{ program: "moss", words: ["cedar", "quill", "basin", "otter"] }] }), deviceView("d2", "Laptop", { kind: "desktop", runsCore: true }), deviceView("d3", "iPhone", { kind: "phone", runsCore: false })], watch: () => () => undefined },
     bots: { list: async () => [{ id: "alpha", name: "Alpha", model: "m", userLayer: [], state: "idle", mainSession: "s" }], get: async () => { throw new Error("x"); }, watch: () => () => undefined },
   });
-  // A read the page asked for before a press and that is answered after it (a slow runner's first read): the value as it was asked.
-  if (extra.holdReads) {
-    const get = api.settings.get;
-    api.settings.get = (async (...a: Parameters<typeof get>) => { const v = await get(...a); await extra.holdReads; return v; }) as typeof get;
-  }
   const routes: unknown[] = [];
   let closed = 0;
   const runtime = runtimeWith({
@@ -103,17 +138,37 @@ async function mount(params: { section?: string; item?: string } = {}, extra: { 
     rerender(tree(at));
     await act(() => settle());
   };
-  return { core, api, routes, closed: () => closed, reopen };
+  return { core, api, notices, routes, closed: () => closed, reopen };
 }
 
 describe("settings on the runtime", () => {
+  test("the bot holder follows the lease independently of the chosen main", async () => {
+    const botsRun = { heldBy: { kind: "computer", computer: "Laptop" }, paused: false };
+    const { core } = await mount({ section: "devices" }, { botsRun });
+    expect(screen.getByText("Bots running on Laptop")).toBeTruthy();
+    botsRun.paused = true;
+    await act(async () => { core.emit("moss.settings.invalidate", {}); await settle(); });
+    expect(screen.getByText("Bots paused. Can't reach Laptop")).toBeTruthy();
+    expect(screen.queryByText("Bots running on Laptop")).toBeNull();
+  });
+
+  test("the list is read once across idle redraws, then again on the app's change or reconnect signal", async () => {
+    const { core, reopen } = await mount({ section: "devices" });
+    const reads = () => core.calls.filter((c) => c.method === "settings.list").length;
+    await reopen({ section: "devices" });
+    await act(async () => { core.emit("device_changed", {}); await settle(); });
+    expect(reads()).toBe(1);
+    await act(async () => { core.emit("moss.settings.invalidate", {}); await settle(); });
+    expect(reads()).toBe(2);
+  });
+
   test("the Windows sandbox's row: the engine's sentence and its button; a press asks the engine once; nothing where it has no answer or it isn't Windows", async () => {
-    sandboxNow = { supported: true, kind: "missing", say: "Bots can't run commands on this computer yet.", button: "Set up", working: false, last: { result: "declined", say: "You said no, so bots can't run commands on this computer." } };
+    sandboxNow = { supported: true, kind: "missing", say: "Bots can't run commands on this environment yet.", button: "Set up", working: false, last: { result: "declined", say: "You said no, so bots can't run commands on this computer." } };
     const { core } = await mount({ section: "account" });
     await act(() => settle());
     const row = document.querySelector("[data-sandbox]") as HTMLElement;
     expect(row.textContent).toContain("Bash for bots");
-    expect(row.textContent).toContain("Bots can't run commands on this computer yet.");
+    expect(row.textContent).toContain("Bots can't run commands on this environment yet.");
     expect(row.querySelector("[data-sandbox-last=declined]")?.textContent).toContain("You said no");
     fireEvent.click(row.querySelector("[data-sandbox-button]") as HTMLElement);
     await act(() => settle());
@@ -131,10 +186,122 @@ describe("settings on the runtime", () => {
     sandboxCalls.length = 0;
   });
 
+  test("the terminal row: the engine's state and line, a press sends the other state once; a row it can't set has no switch; nothing from an engine without it", async () => {
+    terminalNow = { available: true, on: false, say: "New terminal windows see the change; windows already open don't." };
+    const { core } = await mount({ section: "account" });
+    await act(() => settle());
+    const row = document.querySelector("[data-terminal]") as HTMLElement;
+    expect(row.querySelector(".cl-settings__label")?.textContent).toBe("Use moss in the terminal");
+    expect(row.querySelector("[data-terminal-say]")).toBeNull();
+    fireEvent.mouseEnter(row.querySelector(".cl-settings__label [data-help-mark]")!);
+    expect(row.querySelector("[data-help-text]")?.textContent).toBe("New terminal windows see the change; windows already open don't.");
+    fireEvent.mouseLeave(row.querySelector(".cl-settings__label [data-help-mark]")!);
+    const sw = row.querySelector("[data-terminal-switch]") as HTMLElement;
+    expect(sw.getAttribute("aria-checked")).toBe("false");
+    fireEvent.click(sw);
+    await act(() => settle());
+    expect(terminalSets).toEqual([true]);
+    expect((document.querySelector("[data-terminal-switch]") as HTMLElement).getAttribute("aria-checked")).toBe("true");
+    expect(core.calls.filter((c) => c.method === "cli.path.set").map((c) => c.params)).toEqual([{ on: true }]);
+    cleanup();
+    terminalNow = { available: false, on: false, say: "Your shell (tcsh) isn't one MOSS adds a line for. Add /home/p/.moss/bin to its PATH yourself." };
+    await mount({ section: "account" });
+    await act(() => settle());
+    expect(document.querySelector("[data-terminal-say]")?.textContent).toContain("tcsh");
+    expect(document.querySelector("[data-terminal-switch]")).toBeNull();
+    cleanup();
+    terminalNow = undefined;
+    await mount({ section: "account" });
+    await act(() => settle());
+    expect(document.querySelector("[data-terminal]")).toBeNull();
+    terminalSets.length = 0;
+  });
+
+  test("the Screen row per OS: Windows, Linux X11 and Linux Wayland once allowed say one plain line each and have no grant button", async () => {
+    const cases: [typeof screenNow, string][] = [
+      [{ available: true, screenRecording: true, accessibility: true, os: "windows" }, "Nothing to allow on Windows. Administrator windows and Windows' own security screens can be watched but not controlled."],
+      [{ available: true, screenRecording: true, accessibility: true, os: "linux", session: "x11" }, "Nothing to allow: this desktop needs no permission."],
+      [{ available: true, screenRecording: true, accessibility: true, os: "linux", session: "wayland" }, "Allowed: this desktop kept your choice."],
+      [{ available: true, screenRecording: true, accessibility: false, os: "linux", session: "wayland" }, "Watching is allowed. Control isn't offered on this desktop."],
+    ];
+    for (const [now, line] of cases) {
+      screenNow = now;
+      await mount({ section: "devices" });
+      await act(() => settle());
+      const row = document.querySelector("[data-screen]") as HTMLElement;
+      expect(row.querySelector(".cl-settings__label")?.textContent).toBe("Screen viewing");
+      expect(row.querySelector("[data-screen-state]")?.textContent).toBe(line);
+      expect(row.textContent).not.toContain("macOS");
+      expect(row.querySelector("[data-screen-button]")).toBeNull();
+      cleanup();
+    }
+    screenCalls.length = 0;
+  });
+
+  test("the Screen row on Linux Wayland before the desktop kept a choice: a plain line and Allow…; opening the page only reads", async () => {
+    screenNow = { available: true, screenRecording: false, accessibility: false, os: "linux", session: "wayland" };
+    await mount({ section: "devices" });
+    await act(() => settle());
+    const row = document.querySelector("[data-screen]") as HTMLElement;
+    expect(row.querySelector("[data-screen-state]")?.textContent).toBe("This desktop asks someone at this environment before it can be watched. Allow… asks now, so a later watch from your phone needs no one here.");
+    expect(row.textContent).not.toContain("macOS");
+    expect(row.querySelector("[data-screen-button]")).not.toBeNull();
+    expect(screenCalls).toEqual(["permissions"]);
+    cleanup();
+    screenCalls.length = 0;
+    screenNow = undefined;
+  });
+
+  test("the Screen row: what is allowed in a line; Allow… asks once, only on a press; nothing is drawn where the engine has no answer", async () => {
+    screenNow = { available: true, screenRecording: false, accessibility: false };
+    screenAfterAsk = { available: true, screenRecording: true, accessibility: false };
+    await mount({ section: "devices" });
+    await act(() => settle());
+    const row = document.querySelector("[data-screen]") as HTMLElement;
+    expect(row.querySelector(".cl-settings__label")?.textContent).toBe("Screen viewing");
+    expect(row.querySelector("[data-screen-state]")?.textContent).toBe("Screen Recording is off");
+    // Opening the page only read: nothing asked macOS.
+    expect(screenCalls).toEqual(["permissions"]);
+    fireEvent.click(row.querySelector("[data-screen-button]") as HTMLElement);
+    await act(() => settle());
+    expect(screenCalls.filter((c) => c === "ask")).toHaveLength(1);
+    const after = document.querySelector("[data-screen]") as HTMLElement;
+    expect(after.querySelector("[data-screen-state]")?.textContent).toBe("Accessibility is off: viewing works, control doesn't");
+    expect(after.querySelector("[data-screen-button]")?.textContent).toBe("Allow…");
+    screenNow = { available: true, screenRecording: true, accessibility: true };
+    await act(async () => { window.dispatchEvent(new Event("focus")); await settle(); });
+    expect(after.querySelector("[data-screen-state]")?.textContent).toBe("Allowed");
+    expect(screenCalls.filter(c => c === "ask")).toHaveLength(1);
+    cleanup();
+    screenCalls.length = 0;
+    screenNow = { available: true, screenRecording: true, accessibility: true };
+    await mount({ section: "devices" });
+    await act(() => settle());
+    expect(document.querySelector("[data-screen-state]")?.textContent).toBe("Allowed");
+    expect(document.querySelector("[data-screen-button]")).toBeNull();
+    cleanup();
+    screenNow = { available: false, reason: "screen control isn't on Windows yet", screenRecording: false, accessibility: false };
+    await mount({ section: "devices" });
+    await act(() => settle());
+    expect(document.querySelector("[data-screen-state]")?.textContent).toBe("Not available on this environment yet: screen control isn't on Windows yet");
+    expect(document.querySelector("[data-screen-button]")).toBeNull();
+    expect(screenCalls.filter((c) => c === "ask")).toEqual([]);
+    cleanup();
+    screenNow = undefined;
+    await mount({ section: "devices" });
+    expect(document.querySelector("[data-screen]")).toBeNull();
+    screenCalls.length = 0;
+  });
+
   test("a plugin's OKs read in plain words", () => {
     expect(okWords({ capabilities: ["conversation.read", "call:tarot", "network:x.example", "something.new"], networkHosts: ["x.example"] })).toEqual([
       "Reads your bots' conversations", "Runs tarot's commands", "something.new", "Reaches x.example",
     ]);
+    // A plugin whose manifest names botCode folders runs code the bot writes.
+    expect(okWords({ capabilities: [], networkHosts: [], manifest: { botCode: ["runtime"] } })).toEqual(["Runs code the bot writes"]);
+    expect(okWords({ capabilities: [], networkHosts: [], manifest: {} })).toEqual([]);
+    // Word for word the OK card's line.
+    expect(BOT_CODE_WORDS).toBe(BOT_CODE_LINE);
   });
 
   test("the plugins page: each plugin's state and reason from one plugin.list; the switch, details, the logs and the plugin index", async () => {
@@ -166,36 +333,84 @@ describe("settings on the runtime", () => {
     expect(routes).toEqual([{ route: "plugins", params: {} }]);
   });
 
-  test("a computer's level is not offered; Make main is, and opening the page calls neither", async () => {
+  test("Account and Devices name the same main computer: the chosen one, even while another holds the bots", async () => {
+    // The lease's main is Studio, its holder Laptop: the computers list marks the holder, the devices list marks the choice.
+    const computers = [computerView("Studio", { device: "d1", link: "lan" }), computerView("Laptop", { device: "d2", link: "self", isMain: true })];
+    const devices = [deviceView("d1", "Studio", { runsCore: true, isMain: true }), deviceView("d2", "Laptop", { runsCore: true, isThis: true })];
+    await mount({ section: "account" }, { computers, devices });
+    const row = screen.getByText("Main environment").closest(".cl-settings__row") ?? screen.getByText("Main environment").parentElement!.parentElement!;
+    expect(row.querySelector(".cl-settings__value")?.textContent).toBe("Studio");
+    cleanup();
+    await mount({ section: "devices" }, { computers, devices });
+    expect(screen.queryByRole("button", { name: "Make Studio the main environment" })).toBeNull();
+    expect(screen.getByRole("button", { name: "Make Laptop the main environment" })).toBeTruthy();
+  });
+
+  test("an environment's level is changed through the settings list, and one the list doesn't offer is only said; opening the page calls nothing", async () => {
     const lv = await mount({ section: "levels" });
-    const select = screen.getAllByRole("combobox")[0] as HTMLSelectElement;
-    expect(select.value).toBe("ask-risky");
-    expect(select.disabled).toBe(true);
+    // Laptop's list isn't here (it is off): its level is said, not drawn as a choice that can't be pressed.
+    expect(screen.queryByRole("radiogroup", { name: "Laptop's level" })).toBeNull();
+    expect(document.querySelector("[data-level]")?.textContent).toBe("Ask before every action");
+    expect(lv.core.calls.some((c) => c.method === "settings.set")).toBe(false);
+    await act(async () => { fireEvent.click(within(screen.getByRole("radiogroup", { name: "Studio's level" })).getByRole("radio", { name: "Read only" })); await settle(); });
+    expect(lv.core.calls.filter((c) => c.method === "settings.set").map((c) => c.params)).toEqual([{ computer: "Studio", id: "computer.level", value: "read-only" }]);
     cleanup();
     const dv = await mount({ section: "devices" });
-    expect(screen.getByRole("button", { name: "Make Laptop the main computer" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Make Laptop the main environment" })).toBeTruthy();
     // The main one has no such button.
-    expect(screen.queryByRole("button", { name: "Make Studio the main computer" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Make Studio the main environment" })).toBeNull();
     for (const { core } of [lv, dv]) expect(core.calls.some((c) => /^(computer\.setLevel|main\.set)/.test(c.method))).toBe(false);
     // Opening the page starts nothing: no pairing, no removal, until the user presses a control.
     expect(dv.core.calls.some((c) => /^device\.(pair|revoke)/.test(c.method))).toBe(false);
   });
 
-  test("Devices: Make main asks the engine (main.set for that computer), which comes back its sealed card; the page applies nothing", async () => {
+  test("Devices: Make main asks the engine (main.set for that environment), which comes back its sealed card; the page applies nothing", async () => {
     const { core } = await mount({ section: "devices" });
-    fireEvent.click(screen.getByRole("button", { name: "Make Laptop the main computer" }));
+    fireEvent.click(screen.getByRole("button", { name: "Make Laptop the main environment" }));
     await act(() => settle());
     expect(core.calls.filter((c) => c.method === "main.set").map((c) => c.params)).toEqual([{ device: "d2" }]);
     // Until the card is answered, Studio is still the main one.
-    expect(screen.queryByRole("button", { name: "Make Studio the main computer" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Make Studio the main environment" })).toBeNull();
+  });
+
+  test("the creator previews both themes with real marks, cancels locally and saves one design", async () => {
+    const { core } = await mount({ section: "appearance" });
+    const click = (name: string) => fireEvent.click(screen.getByRole("button", { name }));
+    click("Edit shard");
+    click("Thinking");
+    expect(screen.getByRole("img", { name: "Shard, thinking" })).toBeTruthy();
+    for (const tone of ["light", "dark"]) {
+      const column = document.querySelector(`[data-tone="${tone}"]`)!;
+      expect([...column.querySelectorAll("[data-placement] [data-shard] svg")].map((svg) => svg.getAttribute("width"))).toEqual(["32", "20", "20", "18", "26", "22", "40"]);
+      expect(column.querySelectorAll("[data-session-identity=list]")).toHaveLength(3);
+      expect(column.querySelectorAll("[data-session-identity=block]")).toHaveLength(1);
+      expect(column.querySelectorAll("[data-agent-mark]")).toHaveLength(4);
+      expect(column.querySelector("[data-shard]:not([data-still])")).toBeNull();
+    }
+    click("Shuffle");
+    click("Restore design 1");
+    click("Disc");
+    click("Cancel");
+    expect(core.calls.filter((c) => c.method === "settings.set")).toHaveLength(0);
+    click("Edit shard");
+    expect(screen.getByRole("button", { name: "Tile" }).getAttribute("aria-pressed")).toBe("true");
+    click("Egg");
+    click("3");
+    click("Gold");
+    click("Save");
+    await act(() => settle());
+    expect(core.calls.filter((c) => c.method === "settings.set").map((c) => c.params)).toEqual([{
+      computer: "Studio", id: "plugin:moss/shell.appearance.shard",
+      value: JSON.stringify({ seed: "session-5", shape: "egg", pieces: 3, seam: "#E5A72E" }),
+    }]);
   });
 
   test("appearance: the theme plugin through `ui.set`; light or dark only as the core's `appearance` (the one main applies), the text size as this plugin's setting; the language", async () => {
     const { core, api } = await mount({ section: "appearance" });
-    const theme = screen.getByRole("combobox", { name: /theme/i }) as HTMLSelectElement;
-    expect([...theme.options].map((o) => o.textContent)).toEqual(["Plain", "midnight"]);
-    expect(theme.value).toBe("midnight#night");
-    fireEvent.change(theme, { target: { value: "moss/base-theme#base" } });
+    const theme = screen.getByRole("radiogroup", { name: "Theme" });
+    expect(within(theme).getAllByRole("radio").map((o) => o.textContent)).toEqual(["Plain", "midnight"]);
+    expect(within(theme).getByRole("radio", { checked: true }).textContent).toBe("midnight");
+    fireEvent.click(within(theme).getByRole("radio", { name: "Plain" }));
     fireEvent.click(screen.getByRole("radio", { name: "Dark" }));
     await act(() => settle());
     expect(core.calls.filter((c) => c.method === "ui.set").map((c) => c.params)).toEqual([{ patch: { globalTheme: "moss/base-theme#base" } }, { patch: { appearance: "dark" } }]);
@@ -210,8 +425,35 @@ describe("settings on the runtime", () => {
     expect(core.calls.filter((c) => c.method === "ui.set").map((c) => c.params)).toContainEqual({ patch: { language: "de" } });
   });
 
+  test("the first settings list leaves the extension tab under the pointer", async () => {
+    let answer!: () => void;
+    const holdList = new Promise<void>(resolve => { answer = resolve; });
+    await mount({}, { component: () => <p>Tarot settings</p>, holdList });
+    const target = screen.getByRole("tab", { name: "Tarot" });
+    const before = screen.getAllByRole("tab").indexOf(target);
+    fireEvent.click(screen.getByRole("tab", { name: "Tool type" }));
+    expect(screen.getByText("Reading the tool type…")).toBeTruthy();
+    await act(async () => { answer(); await settle(); });
+    expect(screen.getByRole("radiogroup", { name: "Tool type" })).toBeTruthy();
+    expect(screen.getAllByRole("tab")[before]).toBe(target);
+    fireEvent.click(target);
+    await act(() => settle());
+    expect(screen.getByText("Tarot settings")).toBeTruthy();
+  });
+
+  test("phone rows arriving from the environment follow the desktop notification switches", async () => {
+    const extra = { phoneAlerts: false };
+    const { core } = await mount({ section: "notifications" }, extra);
+    const first = screen.getByRole("switch", { name: /needs you/i });
+    extra.phoneAlerts = true;
+    await act(async () => { core.emit("moss.settings.invalidate", {}); await settle(); });
+    const switches = screen.getAllByRole("switch");
+    expect(switches[0]).toBe(first);
+    expect(switches.at(-1)).toBe(screen.getByRole("switch", { name: "Phone notifications" }));
+  });
+
   test("a change that isn't saved (refused: the shared budget spent) goes back to the stored value and says so beside it", async () => {
-    const { api } = await mount({ section: "notifications" });
+    const { notices: api } = await mount({ section: "notifications" });
     const sw = () => screen.getByRole("switch", { name: /needs you/i });
     expect(sw().getAttribute("aria-checked")).toBe("true");
     const set = api.settings.set;
@@ -227,7 +469,7 @@ describe("settings on the runtime", () => {
     await act(() => settle());
     expect(sw().getAttribute("aria-checked")).toBe("false");
     expect(sw().parentElement!.querySelector("[role=alert]")).toBeNull();
-    expect(api.stored.get("notifications.needsYou")).toBe(false);
+    expect(api.stored.get("needsYou")).toBe(false);
   });
 
   test("a plugin's switch whose change fails stays as it was and says so beside it", async () => {
@@ -247,7 +489,7 @@ describe("settings on the runtime", () => {
 
   test("a press made while the page's first read of its settings is still on its way is kept when that read is answered (window row 13: the switch went back to true though the daemon held false)", async () => {
     let answer!: () => void;
-    const { api } = await mount({ section: "notifications" }, { holdReads: new Promise<void>((r) => { answer = r; }), seed: { "notifications.needsYou": true } });
+    const { notices: api } = await mount({ section: "notifications" }, { holdReads: new Promise<void>((r) => { answer = r; }), seed: { "needsYou": true } });
     const sw = () => screen.getByRole("switch", { name: /needs you/i });
     expect(sw().getAttribute("aria-checked")).toBe("true");
     fireEvent.click(sw());
@@ -255,12 +497,12 @@ describe("settings on the runtime", () => {
     expect(sw().getAttribute("aria-checked")).toBe("false");
     // The read, asked before the press, is answered now with the value it saw.
     await act(async () => { answer(); await settle(); });
-    expect(api.stored.get("notifications.needsYou")).toBe(false);
+    expect(api.stored.get("needsYou")).toBe(false);
     expect(sw().getAttribute("aria-checked")).toBe("false");
   });
 
   test("while a change is being saved its control takes no second press", async () => {
-    const { api } = await mount({ section: "notifications" });
+    const { notices: api } = await mount({ section: "notifications" });
     let release!: () => void;
     let writes = 0;
     api.settings.set = () => { writes++; return new Promise<void>((r) => { release = r; }); };
@@ -310,6 +552,16 @@ describe("settings on the runtime", () => {
     expect(screen.getByText("KQ7-M2P")).toBeTruthy();
     // What a phone scans, and the time the code stops working.
     expect(screen.getByRole("img", { name: /scan this/i })).toBeTruthy();
+    for (const el of document.querySelectorAll("svg.cl-settings__qr > *")) expect(el.getAttribute("stroke")).toBe("none");
+    // The picture holds a link the phone's own Camera opens (the engine's code as its fragment), in the app the person picks; the text under it is the bare code.
+    const qrText = () => document.querySelector("svg.cl-settings__qr")?.getAttribute("data-qr-text");
+    expect(qrText()).toBe("https://moss.waifucave.com/pair/moss#clover-pair:1:abcdefghij");
+    expect(document.querySelector(".cl-settings__pair-qrtext")?.textContent).toBe("clover-pair:1:abcdefghij");
+    fireEvent.click(screen.getByRole("radio", { name: "MOSS Code" }));
+    expect(qrText()).toBe("https://moss.waifucave.com/pair/code#clover-pair:1:abcdefghij");
+    expect(document.querySelector("[data-pairing-app]")?.getAttribute("data-pairing-app")).toBe("code");
+    fireEvent.click(screen.getByRole("radio", { name: "MOSS" }));
+    expect(qrText()).toBe("https://moss.waifucave.com/pair/moss#clover-pair:1:abcdefghij");
     expect(document.querySelector("[data-pairing-expiry]")?.textContent).toMatch(/^Works until \d/);
     // A device turned away at this code's door: the engine's own words, with the code still shown; another pairing's note is not this one's.
     await act(async () => { core.emit("pairing_changed", { pairingId: "other", step: "waiting", reason: "A device tried to join and was turned away: elsewhere." }); await settle(); });
@@ -322,7 +574,7 @@ describe("settings on the runtime", () => {
     expect(screen.queryByText(/Stranger/)).toBeNull();
     // The engine's step brings the other device's name; if the words came with it anyway the page would still not draw them.
     await act(async () => { core.emit("pairing_changed", { pairingId: "p1", step: "words", peerName: "Pixel", words: ["amber", "river", "lantern", "moss"] }); await settle(); });
-    expect(screen.getByText(/Pixel is in\. A card on this computer asks you/)).toBeTruthy();
+    expect(screen.getByText(/Compare the four words on the card with Pixel\./)).toBeTruthy();
     expect(document.body.textContent).not.toMatch(/amber|lantern/);
     expect(screen.queryByRole("button", { name: "They match" })).toBeNull();
     await act(async () => { core.emit("pairing_changed", { pairingId: "p1", step: "card", peerName: "Pixel" }); await settle(); });
@@ -334,14 +586,17 @@ describe("settings on the runtime", () => {
     expect(screen.getByRole("button", { name: "Show a code" })).toBeTruthy();
   });
 
-  test("Devices: joining with the other device's code waits for the engine's card (no words drawn, none sent back); a pairing that fails or expires says so; Cancel tells the engine", async () => {
+  test("Devices: joining shows the words and waits for the host without a second press; a pairing that fails or expires says so; Cancel tells the engine", async () => {
     const { core } = await mount({ section: "devices" });
-    fireEvent.change(screen.getByRole("textbox", { name: "Code from another device" }), { target: { value: " KQ7-M2P " } });
+    const codeField = screen.getByLabelText("Code from another device");
+    expect(codeField.getAttribute("type")).toBe("password");
+    fireEvent.change(codeField, { target: { value: " KQ7-M2P " } });
     fireEvent.click(screen.getByRole("button", { name: "Join" }));
     await act(() => settle());
     expect(core.calls.filter((c) => c.method === "device.pair.join").map((c) => c.params)).toEqual([{ code: "KQ7-M2P" }]);
-    expect(screen.getByText(/A card on this computer asks you to compare four words/)).toBeTruthy();
-    expect(document.body.textContent).not.toMatch(/amber|lantern/);
+    expect(screen.getByText(/Waiting for approval on Studio/)).toBeTruthy();
+    expect(screen.getByText("amber river lantern moss")).toBeTruthy();
+    expect(core.calls.some((c) => c.method === "device.pair.confirm")).toBe(false);
     await act(async () => { core.emit("pairing_changed", { pairingId: "p2", step: "failed", reason: "the words didn't match" }); await settle(); });
     expect(screen.getByText("The pairing didn't finish: the words didn't match")).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "OK" }));
@@ -358,10 +613,10 @@ describe("settings on the runtime", () => {
     expect(core.calls.some((c) => c.method === "device.pair.confirm")).toBe(false);
   });
 
-  test("Devices: each row says what the device is and when it was last seen; the relay is read, chosen and saved at once; a relay plugin is listed and not offered", async () => {
+  test("Devices: each row says what the device is and when it was last seen; the relay is read, and a choice is kept at the press", async () => {
     const { core } = await mount({ section: "devices" });
     const row = (name: string) => screen.getByText(name).closest("[data-item]") as HTMLElement;
-    expect(row("Studio").textContent).toContain("Computer");
+    expect(row("Studio").textContent).toContain("Environment");
     expect(row("Studio").textContent).toContain("Online now");
     expect(row("iPhone").textContent).toContain("Phone");
     // A computer's answer keys as four words, read-only (lane XC, xc-6): what a "new key" card on another computer shows.
@@ -370,19 +625,19 @@ describe("settings on the runtime", () => {
     await act(() => settle());
     // The engine's choice, read when the page opens.
     expect(core.calls.some((c) => c.method === "device.relay.get")).toBe(true);
-    const n0 = document.querySelector('[data-relay="n0"]') as HTMLElement;
-    expect(n0.getAttribute("aria-checked")).toBe("true");
-    // A server of one's own takes an https address only; Save sends the choice and the engine applies it.
-    fireEvent.click(document.querySelector('[data-relay="custom"]') as HTMLElement);
+    const relay = (name: string) => within(screen.getByRole("radiogroup", { name: "Relay" })).getByRole("radio", { name });
+    expect(relay("Public (n0)").getAttribute("aria-checked")).toBe("true");
+    // A server of one's own takes an https address only, and is kept once it has one.
+    fireEvent.click(relay("Your own"));
     fireEvent.change(screen.getByRole("textbox", { name: "Relay server's address" }), { target: { value: "http://relay.example.test" } });
     expect((screen.getByRole("button", { name: "Save" }) as HTMLButtonElement).disabled).toBe(true);
+    expect(core.calls.some((c) => c.method === "device.relay.set")).toBe(false);
     fireEvent.change(screen.getByRole("textbox", { name: "Relay server's address" }), { target: { value: "https://relay.example.test" } });
     fireEvent.click(screen.getByRole("button", { name: "Save" }));
     await act(() => settle());
     expect(core.calls.filter((c) => c.method === "device.relay.set").map((c) => c.params)).toEqual([{ mode: "custom", url: "https://relay.example.test" }]);
-    expect(screen.getByText("Saved. The links use it now.")).toBeTruthy();
-    fireEvent.click(document.querySelector('[data-relay="off"]') as HTMLElement);
-    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    expect(screen.queryByRole("button", { name: "Save" })).toBeNull();
+    fireEvent.click(relay("None"));
     await act(() => settle());
     expect(core.calls.filter((c) => c.method === "device.relay.set").map((c) => c.params)).toEqual([{ mode: "custom", url: "https://relay.example.test" }, { mode: "off" }]);
   });
@@ -391,12 +646,12 @@ describe("settings on the runtime", () => {
     const { core } = await mount({ section: "devices" });
     await act(() => settle());
     relaySetFails = true;
-    fireEvent.click(document.querySelector('[data-relay="off"]') as HTMLElement);
-    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    const relay = (name: string) => within(screen.getByRole("radiogroup", { name: "Relay" })).getByRole("radio", { name });
+    fireEvent.click(relay("None"));
     await act(() => settle());
     expect(core.calls.filter((c) => c.method === "device.relay.set").length).toBe(1);
     expect(screen.getByText("Relay wasn't changed. Try again.")).toBeTruthy();
-    expect((document.querySelector('[data-relay="n0"]') as HTMLElement).getAttribute("aria-checked")).toBe("true");
+    expect(relay("Public (n0)").getAttribute("aria-checked")).toBe("true");
   });
 
   test("opened at an item (lane E's useOpen): the row is brought into view and marked, until the user moves on", async () => {
@@ -414,10 +669,10 @@ describe("settings on the runtime", () => {
       await reopen({ section: "devices", item: "d3" });
       expect(marked()).toEqual([["d3", "true"]]);
       await reopen({ section: "levels", item: "Laptop" });
-      expect(screen.getByRole("region", { name: "Levels" })).toBeTruthy();
+      expect(screen.getByRole("tabpanel", { name: "Approval level" })).toBeTruthy();
       expect(marked()).toEqual([["Laptop", "true"]]);
       expect(shown).toEqual(["d2", "d3", "Laptop"]);
-      fireEvent.click(within(screen.getByRole("navigation", { name: "Sections" })).getByRole("button", { name: "Plugins" }));
+      fireEvent.click(within(screen.getByRole("navigation", { name: "Sections" })).getByRole("tab", { name: "Plugins" }));
       expect(marked()).toEqual([]);
     } finally {
       HTMLElement.prototype.scrollIntoView = scroll;
@@ -426,14 +681,14 @@ describe("settings on the runtime", () => {
 
   test("no Bots page: bots are MOSS's to show; a kept card rule names its bot by its id", async () => {
     await mount({ section: "tools" });
-    expect(screen.queryByRole("button", { name: "Bots" })).toBeNull();
+    expect(screen.queryByRole("tab", { name: "Bots" })).toBeNull();
     expect(screen.queryByRole("button", { name: "Edit Alpha" })).toBeNull();
   });
 
   test("a section a plugin adds shows after MOSS's own and draws its page", async () => {
     const Section: EntryComponent = () => <p>Tarot settings</p>;
     await mount({}, { component: Section });
-    fireEvent.click(screen.getByRole("button", { name: "Tarot" }));
+    fireEvent.click(screen.getByRole("tab", { name: "Tarot" }));
     await act(() => settle()); // the section's spot resolves through the layer, as in the app
     expect(screen.getByText("Tarot settings")).toBeTruthy();
   });
@@ -455,7 +710,7 @@ describe("settings on the runtime", () => {
   test("Account, signed out: the sentence, Sign in with Discord and with Google (no email); a press asks the engine once and the line says to finish in the browser", async () => {
     const { core } = await mount({ section: "account" }, { account: { signedIn: false } });
     expect([...document.querySelectorAll("[data-account-sign-in]")].map((b) => b.textContent)).toEqual(["Sign in with Discord", "Sign in with Google"]);
-    expect(document.body.textContent).toContain("Not signed in. Signing in links your computers and phone.");
+    expect(document.body.textContent).toContain("Not signed in");
     expect(document.querySelector("[data-account-sign-in=email]")).toBeNull();
     expect(document.querySelector("[data-account-sign-out]")).toBeNull();
     expect(document.querySelector("[data-delete-account]")).toBeNull();
@@ -467,10 +722,10 @@ describe("settings on the runtime", () => {
   });
 
   test("Account: the engine's refusal is shown in its own words and the buttons still work; a second press starts again", async () => {
-    const { core } = await mount({ section: "account" }, { account: { signedIn: false }, refuse: "accounts aren't set up on this computer" });
+    const { core } = await mount({ section: "account" }, { account: { signedIn: false }, refuse: "accounts aren't set up on this environment" });
     fireEvent.click(document.querySelector("[data-account-sign-in=google]") as HTMLElement);
     await act(() => settle());
-    expect(document.querySelector("[data-account-note]")?.textContent).toBe("accounts aren't set up on this computer");
+    expect(document.querySelector("[data-account-note]")?.textContent).toBe("accounts aren't set up on this environment");
     expect(document.querySelector("[data-account-waiting]")).toBeNull();
     for (const b of document.querySelectorAll<HTMLButtonElement>("[data-account-sign-in]")) expect(b.disabled).toBe(false);
     signInRefusal = undefined;
@@ -529,7 +784,7 @@ describe("settings on the runtime", () => {
     expect(document.querySelectorAll("[data-account-sign-in]")).toHaveLength(2);
     expect(document.querySelector("[data-account-sign-out]")).toBeNull();
     expect(document.querySelector("[data-delete-account]")).toBeNull();
-    expect(document.body.textContent).toContain("Not signed in. Signing in links your computers and phone.");
+    expect(document.body.textContent).toContain("Not signed in");
   });
 
   test("Account has a way back to the setup guide (the app menu's item is macOS only): one press asks the app to open it, Settings steps aside; a refusal says so and stays", async () => {
@@ -555,4 +810,77 @@ describe("settings on the runtime", () => {
     fireEvent.click(screen.getByRole("button", { name: "Close settings" }));
     expect(closed()).toBe(1);
   });
+});
+
+describe("the Wayland lines", () => {
+  test("each is at most 200 UTF-16 units", () => {
+    for (const line of [S.screenWaylandAsk, S.screenWaylandAllowed, S.screenWaylandWatchOnly]) {
+      expect(line.length).toBeGreaterThan(0);
+      expect(line.length).toBeLessThanOrEqual(200);
+    }
+  });
+});
+
+describe("Keys and sign-ins on the runtime", () => {
+  test("listed from the first paint; where the core doesn't serve the sign-ins the page has no rows and no buttons; a key's press opens MOSS's own key dialog, and no field takes a key here", async () => {
+    const off = await mount({ section: "keys" });
+    expect(screen.getByRole("tab", { name: "Keys and sign-ins" })).toBeTruthy();
+    expect(document.querySelectorAll("[data-key-row]").length).toBe(0);
+    expect(document.querySelector("[data-key-edit]")).toBeNull();
+    expect(off.core.calls.filter((c) => c.method === "ui.secret")).toEqual([]);
+    cleanup();
+    const on = await mount({ section: "keys" }, { keys: true });
+    await act(() => settle());
+    expect(screen.getByRole("tab", { name: "Keys and sign-ins" })).toBeTruthy();
+    const listed = document.querySelectorAll("[data-key-row]");
+    expect([...listed].map((r) => r.getAttribute("data-key-row"))).toEqual(["moss#0"]);
+    // A plugin with several sign-ins names each row by its secret, or the rows would read alike.
+    expect(screen.getByRole("group", { name: "MOSS · Currency key" })).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Add a provider" }));
+    const row = document.querySelector('[data-key-row="moss#1"]') as HTMLElement;
+    expect(row.textContent).toContain("MOSS · Weather key");
+    await act(async () => { fireEvent.click(row.querySelector("[data-key-edit]")!); await settle(); });
+    expect(row.querySelector("[data-key-field]")).toBeNull();
+    expect(on.core.calls.filter((c) => c.method === "ui.secret").map((c) => c.params)).toEqual([{ id: "moss", index: 1 }]);
+    expect(on.core.calls.filter((c) => c.method === "plugin.auth.signIn")).toEqual([]);
+    // The sign-ins are read once per opening (and again on a change), never in a loop.
+    const reads = on.core.calls.length;
+    await act(async () => { await settle(); await new Promise((r) => setTimeout(r, 200)); await settle(); });
+    expect(on.core.calls.slice(reads).map((c) => c.method)).toEqual([]);
+  });
+  test("Keys answering after Tools is chosen leaves Tools open with its controls; the section list never moves; a Mac's own tools draw", async () => {
+    let answer!: () => void;
+    const held = new Promise<void>((r) => { answer = r; });
+    // Tools only a Mac has (computer use): preloaded, a kept card rule, one new and always allowed.
+    const tools = { plugins: [{ pluginId: "moss/computer-use", name: "Computer use", server: "computer-use", tools: [
+      { name: "computer", title: "Computer", permission: "ask", declared: "preload", availability: "always", cardRules: [{ bot: "alpha", computers: ["Studio"] }] },
+      { name: "screenshot", permission: "allow", declared: "on-demand", availability: "on-demand", isNew: true, cardRules: [] },
+    ] }] };
+    await mount({ section: "appearance" }, { keys: true, holdKeys: held, tools });
+    const listed = () => [...document.querySelectorAll("button.cl-settings__section")].map((b) => b.textContent);
+    const first = listed();
+    expect(first).toContain("Keys and sign-ins");
+    await act(async () => { fireEvent.click(screen.getByRole("tab", { name: "Tools" })); await settle(); });
+    await act(async () => { answer(); await settle(); await settle(); });
+    expect(listed()).toEqual(first);
+    expect(document.querySelector("button.cl-settings__section[aria-current=page]")?.textContent).toBe("Tools");
+    expect(document.querySelector("[data-page-failed]")).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Computer use's tools, one by one" }));
+    const group = document.querySelector('section[data-item="moss/computer-use"] [role=radiogroup][aria-label$="computer may do"]');
+    expect(group?.querySelector("button[data-value=allow]")).toBeTruthy();
+    expect(screen.getByText("screenshot")).toBeTruthy();
+  });
+});
+
+test("the setup join closes only after the matching host confirms and never confirms here", async () => {
+  const { core, closed } = await mount({ section: "devices", item: "setup-join" });
+  fireEvent.change(screen.getByLabelText("Code from another device"), { target: { value: "fixture" } });
+  fireEvent.click(screen.getByRole("button", { name: "Join" }));
+  await act(() => settle());
+  expect(closed()).toBe(0);
+  await act(async () => { core.emit("pairing_changed", { pairingId: "other", step: "done" }); await settle(); });
+  expect(closed()).toBe(0);
+  await act(async () => { core.emit("pairing_changed", { pairingId: "p2", step: "done" }); await settle(); });
+  expect(closed()).toBe(1);
+  expect(core.calls.some(c => c.method === "device.pair.confirm" || c.method === "app.openSetup")).toBe(false);
 });

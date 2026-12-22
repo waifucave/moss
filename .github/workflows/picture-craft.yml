@@ -1,0 +1,360 @@
+name: picture-craft
+
+# The built-in panels' pictures and measures (lane CE1): the nine Craft-based editor panels (Documents, Sheets, Slides; Vector, PDF, Design,
+# Photo library; Video, Motion), Mochi Maker, MOSS Editor, the 3D panel (with the 3D files buttons) and Device preview, as MOSS draws them
+# today, pictured on a runner so the next work can be judged from them. A hand-dispatched run only (never on a push). The `os` input picks the
+# system: linux (the default, no macOS job, so it does not count against the macOS run cap), windows, or macos (a counted macOS run: dispatch it
+# only once the Linux one is green). It is no acceptance row and no unit.
+#
+# MOSS Code from source over a real engine on a fresh home, headless under Xvfb, exactly as the Linux acceptance units run it
+# (scripts/acceptance/run.ts, started with --craft-pictures; scripts/acceptance/craft-pictures.ts drives it). For each editor it does what a
+# person does: opens the panel beside the Files panel, presses "Get the editor" (the engine fetches the pinned upstream build on the runner:
+# the "before" set, nothing in the plugins is changed), opens a small generated document, and pictures the whole MOSS window with the app's own
+# capture (`moss-core app screenshot`, Electron's capturePage of the window, never the screen):
+#   <panel>-460-<light|dark>.png      the panel at the drawer's default width, 460 px
+#   <panel>-column-<light|dark>.png   the panel at the column layout's width, in the 1440x900 window
+#   files-column-<light|dark>.png     the Files panel alone, MOSS's own panel, as the reference
+# 13 panels x 2 widths x 2 appearances = 52 pictures, and 2 of the Files panel. The appearance is the app's own Theme choice.
+# Per panel it also measures (measures.json, and a table in index.md): the first open's time (the press that opens the panel until its frame
+# answers ready, counting any Get the editor press and download) and a second, warm one; whether the first open used the network or asked the
+# person for anything. A panel that does not start on a system is a measured row ("did not open: <reason>"), not a failure; on Linux the nine
+# editors must open. The job fails when a picture of a panel that did open is missing, a document never showed in its panel, or a picture is
+# blank (one colour). The artifact `craft-pictures` (30 days; `craft-pictures-windows` and `-macos` for the other systems) holds the pictures,
+# index.md (each picture with its editor's version), measures.json and result.json.
+on:
+  workflow_dispatch:
+    inputs:
+      editors:
+        description: "Which panels: a comma list of documents, sheets, slides, vector, pdf, design, photos, video, motion, mochi, vscode, scene, preview; empty or all is every one"
+        type: string
+        default: ""
+      os:
+        description: "The system to run on. macos is a counted macOS run: dispatch it only once the Linux one is green"
+        type: choice
+        options: [linux, windows, macos]
+        default: linux
+      ref:
+        description: "The git ref to run (a branch, tag or commit); empty is the ref this run was dispatched on"
+        type: string
+        default: ""
+      route:
+        description: "Sheets' command bar: toolbar (MOSS's toolbar, GridCraft's chrome off; the default) or themed (GridCraft's ribbon in MOSS's look)"
+        type: choice
+        options: [toolbar, themed]
+        default: toolbar
+      canvas_previews:
+        description: "Also compile the seven canvas previews with the MOSS icons in CI (Linux only)"
+        type: boolean
+        default: false
+      web_builds:
+        description: "Same-commit web builds for the five bundled editors, e.g. vectorcraft=123,gridcraft=456. Empty uses the release pins."
+        type: string
+        default: ""
+
+permissions:
+  actions: read
+  contents: read
+  packages: read
+
+concurrency:
+  group: picture-craft-${{ github.ref }}-${{ inputs.os }}
+  cancel-in-progress: true
+
+jobs:
+  pictures:
+    name: picture-craft · the panels beside the Files panel · ${{ inputs.os || 'linux' }}
+    runs-on: ${{ inputs.os == 'windows' && 'windows-latest' || inputs.os == 'macos' && 'macos-latest' || 'ubuntu-24.04' }}
+    timeout-minutes: 150
+    defaults:
+      run:
+        shell: bash
+    env:
+      MOSS_PINNED_BUN: "0"
+      MOSS_ACCEPT_TICK_MIN: "10"
+      MOSS_ACCEPT_TIME_SCALE: "3"
+      MOSS_ACCEPT_MEASURE: "mac-only"
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          ref: ${{ inputs.ref }}
+
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version-file: .bun-version
+
+      # As acceptance-linux in ci.yml: the private Secret Service's tools, the bot fence's, and the virtual display (the app runs headless on it).
+      - name: The private Secret Service's tools, the fence's, and the display
+        if: runner.os == 'Linux'
+        run: bash scripts/ci/apt-retry.sh update -qq && bash scripts/ci/apt-retry.sh install -y -qq --no-install-recommends dbus gnome-keyring libsecret-1-0 xvfb xauth x11-utils bubblewrap socat
+
+      # Chromium's sandbox needs unprivileged user namespaces, which Ubuntu 24.04's AppArmor turns off by default.
+      - name: Chromium's sandbox
+        if: runner.os == 'Linux'
+        run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+
+      - name: The runner's own start-up work (Spotlight off)
+        if: runner.os == 'macOS'
+        run: scripts/ci/mac-quiet.sh
+        env:
+          MOSS_QUIET_MDUTIL: "1"
+          MOSS_QUIET_MAX_S: "0"
+
+      - uses: actions/cache/restore@5a3ec84eff668545956fd18022155c47e93e2684 # v4.2.3
+        id: electron
+        if: runner.os != 'Windows'
+        with:
+          path: ${{ runner.os == 'macOS' && '~/Library/Caches/electron' || '~/.cache/electron' }}
+          key: electron-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('bun.lock') }}
+          restore-keys: electron-${{ runner.os }}-${{ runner.arch }}-
+
+      - name: Install dependencies
+        shell: bash
+        run: bash scripts/ci/bun-install-retry.sh --frozen-lockfile
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+      # Windows: the coding agent needs the fence, as acceptance-windows in ci.yml builds it.
+      - name: Windows fence for the agent · build srt-win from the pinned source
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: scripts/ci/windows-fence/build-launcher.ps1
+
+      - name: Windows fence for the agent · build moss-core.exe
+        if: runner.os == 'Windows'
+        run: for i in 1 2 3; do bun scripts/build-daemon.ts --target windows-x64 && exit 0; sleep 20; done; exit 1
+
+      - name: Windows fence for the agent · sandbox setup, from the protected copy
+        if: runner.os == 'Windows'
+        timeout-minutes: 40
+        shell: pwsh
+        env:
+          MOSS_FENCE_SETUP_ONCE: "1"
+        run: scripts/ci/windows-fence/setup.ps1
+
+      - name: Select same-commit editor builds for the pictures
+        if: inputs.web_builds != ''
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          PICTURE_BUILDS: ${{ inputs.web_builds }}
+        run: bun scripts/craft/picture-builds.ts
+
+      - name: MOSS editor builds for Office and Creative
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: bun scripts/ci/stage-source-builds.ts plugins/office plugins/creative
+
+      - name: The pictures
+        id: pictures
+        shell: bash
+        env:
+          EDITORS: ${{ inputs.editors }}
+          ROUTE: ${{ inputs.route }}
+        run: |
+          set -u
+          out="$RUNNER_TEMP/craft-pictures"
+          logs="$RUNNER_TEMP/craft-pictures-logs"
+          mkdir -p "$out" "$logs"
+          export MOSS_CRAFT_SHEETS_ROUTE="${ROUTE:-toolbar}"
+          echo "Sheets' look: $MOSS_CRAFT_SHEETS_ROUTE"
+          args=(--verbose --keep-logs "$logs" --craft-pictures "$out")
+          if [ -n "$EDITORS" ]; then args+=(--craft-editors "$EDITORS"); fi
+          set +e
+          if [ "$RUNNER_OS" = Linux ]; then
+            xvfb-run -a scripts/with-private-secret-service.sh bun scripts/acceptance/run.ts "${args[@]}"
+          else
+            bun scripts/acceptance/run.ts "${args[@]}"
+          fi
+          code=$?
+          set -e
+          echo "run.ts ended $code"
+          ls -l "$out" || true
+          if [ -f "$out/index.md" ]; then cat "$out/index.md"; cat "$out/index.md" >> "$GITHUB_STEP_SUMMARY"; else echo "::error::no index.md: the run ended before it wrote one"; code=1; fi
+          [ -f "$out/result.json" ] || { echo "::error::no result.json"; code=1; }
+          exit "$code"
+
+      - name: MOSS controls for the editor packages
+        if: inputs.web_builds != ''
+        shell: bash
+        run: bun scripts/craft/panel-icons.ts "$RUNNER_TEMP/craft-pictures/controls"
+
+      - name: Design release review folder
+        if: runner.os == 'Linux' && inputs.editors == 'design'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          review="$RUNNER_TEMP/design-review"
+          bun scripts/craft/export-release-repo.ts --out "$review/repo"
+          mkdir -p "$review/pictures" "$RUNNER_TEMP/builds/craft-figcraft-web"
+          cp "$RUNNER_TEMP/craft-pictures"/{design,files}-*.png "$review/pictures/"
+          cp "$RUNNER_TEMP/craft-pictures"/{index.md,result.json,measures.json} "$review/pictures/"
+          for f in LICENSE-MIT LICENSE-APACHE NOTICE; do
+            cmp "plugins/creative/LICENSES/figcraft/$f" "$review/repo/LICENSES/figcraft/$f"
+          done
+          cd "$GITHUB_WORKSPACE"
+          # A CI-artifact pin is packaged as the release would be; a release pin (pin-release.ts) is already the published file,
+          # whose bytes the stage step checked against the pin: its staged files are compared with the release repository's.
+          source="$(bun -e 'const p=require("./plugins/creative/moss.build.json").fetch.all[0];console.log(p.source==="ci-artifact"?"ci-artifact":p.url)')"
+          if [ "$source" = ci-artifact ]; then
+            bun -e '
+              const fs = require("node:fs"), path = require("node:path");
+              const pin = require("./plugins/creative/moss.build.json").fetch.all[0];
+              const out = process.env.RUNNER_TEMP + "/builds/craft-figcraft-web";
+              for (const f of Object.keys(pin.files)) {
+                fs.mkdirSync(path.dirname(path.join(out, f)), { recursive: true });
+                fs.copyFileSync(path.join("plugins/creative", pin.into, f), path.join(out, f));
+              }
+            '
+            bun scripts/craft/package-release.ts --in "$RUNNER_TEMP/builds" --out "$review/release" | tee "$review/RELEASE-LIST.txt"
+            (cd "$review/release" && sha256sum --check SHA256SUMS)
+            staged="$RUNNER_TEMP/builds/craft-figcraft-web"
+          else
+            echo "pinned to the release file $source (its SHA-256 checked when staged)" | tee "$review/RELEASE-LIST.txt"
+            staged="plugins/creative/editors/figcraft-web"
+          fi
+          # The fonts' licence texts the build ships are the ones the release repository carries.
+          for f in "$staged"/OFL-*.txt; do
+            cmp "$f" "$review/repo/LICENSES/craft-fonts/$(basename "$f")"
+          done
+          (cd "$review/repo" && sha256sum LICENSES/figcraft/* LICENSES/egui-figcraft/* LICENSES/craft-libs-figcraft/* LICENSES/craft-fonts/*) | tee "$review/LICENCES-CHECK.txt"
+          (cd "$review/pictures" && sha256sum *.png) | tee "$review/PICTURES.txt"
+
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        if: runner.os == 'Linux' && inputs.editors == 'design'
+        with:
+          name: design-review
+          path: ${{ runner.temp }}/design-review
+          include-hidden-files: true
+          retention-days: 30
+          if-no-files-found: error
+
+      # Batch 2's release review folder (the controller publishes it in moss-craft): the exported repository, the
+      # staged builds packaged as the release would pack them, the licences checked against the export, the pictures.
+      - name: Batch-2 release review folder
+        if: runner.os == 'Linux' && (contains(inputs.editors, 'vector') || contains(inputs.editors, 'pdf') || contains(inputs.editors, 'photos'))
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          review="$RUNNER_TEMP/b2-review"
+          bun scripts/craft/export-release-repo.ts --out "$review/repo"
+          mkdir -p "$review/pictures" "$RUNNER_TEMP/b2-builds"
+          cp "$RUNNER_TEMP/craft-pictures"/vector-*.png "$review/pictures/" 2>/dev/null || true
+          cp "$RUNNER_TEMP/craft-pictures"/pdf-*.png "$review/pictures/" 2>/dev/null || true
+          cp "$RUNNER_TEMP/craft-pictures"/photos-*.png "$review/pictures/" 2>/dev/null || true
+          cp "$RUNNER_TEMP/craft-pictures"/files-*.png "$review/pictures/" 2>/dev/null || true
+          cp "$RUNNER_TEMP/craft-pictures"/{index.md,result.json,measures.json} "$review/pictures/" 2>/dev/null || true
+          for id in vectorcraft pdfcraft lightcraft; do
+            for f in LICENSE-MIT LICENSE-APACHE NOTICE; do
+              cmp "plugins/creative/LICENSES/$id/$f" "$review/repo/LICENSES/$id/$f"
+            done
+            mkdir -p "$RUNNER_TEMP/b2-builds/craft-$id-web"
+            cp -R "plugins/creative/editors/$id-web/." "$RUNNER_TEMP/b2-builds/craft-$id-web/"
+          done
+          bun scripts/craft/package-release.ts --in "$RUNNER_TEMP/b2-builds" --out "$review/release" | tee "$review/RELEASE-LIST.txt"
+          (cd "$review/release" && sha256sum --check SHA256SUMS)
+          (cd "$review/repo" && sha256sum LICENSES/vectorcraft/* LICENSES/pdfcraft/* LICENSES/lightcraft/* LICENSES/egui-vectorcraft/* LICENSES/egui-pdfcraft/* LICENSES/egui-lightcraft/* LICENSES/craft-libs-vectorcraft/* LICENSES/craft-libs-pdfcraft/* LICENSES/craft-libs-lightcraft/* LICENSES/craft-fonts/*) | tee "$review/LICENCES-CHECK.txt"
+          (cd "$review/pictures" && sha256sum *.png) | tee "$review/PICTURES.txt"
+
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        if: runner.os == 'Linux' && (contains(inputs.editors, 'vector') || contains(inputs.editors, 'pdf') || contains(inputs.editors, 'photos'))
+        with:
+          name: b2-review
+          path: ${{ runner.temp }}/b2-review
+          include-hidden-files: true
+          retention-days: 30
+          if-no-files-found: error
+
+      - uses: actions/cache/save@5a3ec84eff668545956fd18022155c47e93e2684 # v4.2.3
+        if: ${{ !cancelled() && runner.os != 'Windows' && steps.electron.outputs.cache-hit != 'true' }}
+        with:
+          path: ${{ runner.os == 'macOS' && '~/Library/Caches/electron' || '~/.cache/electron' }}
+          key: electron-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('bun.lock') }}
+
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        if: ${{ !cancelled() }}
+        with:
+          name: craft-pictures${{ inputs.os != 'linux' && inputs.os != '' && format('-{0}', inputs.os) || '' }}
+          path: ${{ runner.temp }}/craft-pictures
+          retention-days: 30
+          if-no-files-found: warn
+
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        if: ${{ !cancelled() }}
+        # Left ignored on purpose: this uploads the kept logs for a person to read; the run's verdict is the 'The pictures' step, and a failed upload of logs must not turn a green run red.
+        continue-on-error: true
+        with:
+          name: craft-pictures-logs${{ inputs.os != 'linux' && inputs.os != '' && format('-{0}', inputs.os) || '' }}
+          path: ${{ runner.temp }}/craft-pictures-logs
+          retention-days: 7
+          if-no-files-found: warn
+
+  # These jobs run the web builds in their MOSS clients. The bundled editors use
+  # the same patches as craft-build, with a paint observer for the pictures.
+  preview:
+    name: source canvas · ${{ matrix.editor }}
+    if: inputs.canvas_previews && inputs.os == 'linux'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    permissions:
+      contents: read
+      packages: read
+    strategy:
+      fail-fast: false
+      max-parallel: 4
+      matrix:
+        editor: [wordcraft, deckcraft, vectorcraft, pdfcraft, lightcraft, filmcraft, effectcraft]
+    env:
+      PANEL_ID: ${{ matrix.editor }}
+      CARGO_NET_GIT_FETCH_WITH_CLI: "true"
+      CARGO_TERM_COLOR: never
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          ref: ${{ inputs.ref }}
+          persist-credentials: false
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version-file: .bun-version
+      - name: Install dependencies
+        run: bash scripts/ci/bun-install-retry.sh --frozen-lockfile
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      - name: Prepare Chromium
+        env:
+          PLAYWRIGHT_BROWSERS_PATH: ${{ runner.temp }}/browsers
+        # The runner has the Chromium libraries. The editor builds bring their own fonts.
+        run: node plugins/moss/plugins/shell/node_modules/playwright/cli.js install chromium
+      - uses: dtolnay/rust-toolchain@b725eda525362e7cf34af9a7243cac1e3f01a7ec # as in craft-build
+        with:
+          toolchain: 1.99.1
+          targets: wasm32-unknown-unknown
+      - name: Connect the UI kit at the pinned editor's painting entry point
+        run: bun scripts/craft/panel-preview.ts "$PANEL_ID"
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          key: canvas-${{ matrix.editor }}-${{ hashFiles('vendor/craft/panel-icons.json', 'vendor/craft/pins.json') }}
+          workspaces: .craft-work/${{ matrix.editor }} -> target
+      - name: Compile the web canvas
+        working-directory: .craft-work/${{ matrix.editor }}
+        run: |
+          set -euo pipefail
+          case "$PANEL_ID" in
+            lightcraft|filmcraft|effectcraft)
+              cargo install wasm-bindgen-cli --version "=$WASM_BINDGEN_VERSION" --locked
+              cargo xtask web
+              if [ "$PANEL_ID" = lightcraft ]; then dist=target/web-site; else dist=target/web/dist; fi
+              ;;
+            *)
+              cargo install trunk --locked --version 0.21.14
+              (cd "apps/$PANEL_ID-web" && trunk build --release)
+              dist=dist/web
+              ;;
+          esac
+          echo "CANVAS_DIST=$PWD/$dist" >> "$GITHUB_ENV"
+      - name: Pair the editor modules with the client and a sample document
+        run: HOME="$(mktemp -d)" bun scripts/craft/panel-sample.ts "$PANEL_ID" "$RUNNER_TEMP/client" "$CANVAS_DIST"
+      - name: Open a sample, verify an icon painted and print both appearances
+        env:
+          PLAYWRIGHT_BROWSERS_PATH: ${{ runner.temp }}/browsers
+        run: HOME="$(mktemp -d)" node scripts/craft/panel-shots.mjs "$RUNNER_TEMP/client" "$CANVAS_DIST"

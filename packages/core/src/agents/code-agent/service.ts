@@ -123,9 +123,9 @@ export class CodeAgentService {
 
   async #open(conn: CodeAgentConnection, p: { cwd: string; model?: string; effort?: string }): Promise<{ session: string }> {
     const backend = this.#o.backend();
-    if (!backend) throw new ContractError("not_installed", "MOSS's coding agent isn't on this computer");
+    if (!backend) throw new ContractError("not_installed", "MOSS's coding agent isn't on this environment");
     const detected = await backend.detect();
-    if (!detected.installed) throw new ContractError("not_installed", detected.reason ?? "MOSS's coding agent isn't available on this computer");
+    if (!detected.installed) throw new ContractError("not_installed", detected.reason ?? "MOSS's coding agent isn't available on this environment");
     const { root, treePath } = this.#root(p.cwd);
     const id = `agent_${randomBytes(9).toString("base64url")}`;
     const transcript = new AgentTranscript(this.#o.home, id);
@@ -243,7 +243,7 @@ export class CodeAgentService {
     if (method.startsWith("session/") && (relay.acpSession === undefined || named !== relay.acpSession)) return refuse("this connection serves one session, the one it opened");
     if (method === "session/set_mode" || (method === "session/set_config_option" && str(params["configId"]) === "mode")) {
       const mode = str(method === "session/set_mode" ? params["modeId"] : params["value"]);
-      if (!this.#modeOk(mode)) return refuse(`the mode ${mode ?? "(none)"} would skip asking, which this computer's level doesn't allow`);
+      if (!this.#modeOk(mode)) return refuse(`the mode ${mode ?? "(none)"} would skip asking, which this environment's level doesn't allow`);
       relay.mode = mode ?? relay.mode;
     }
     return msg;
@@ -344,7 +344,9 @@ export class CodeAgentService {
   #driver(relay: Relay): SessionDriver {
     return {
       canFold: false,
-      // The client drives it: a message from MOSS's own surfaces is answered, never sent on.
+      // The client drives it: a sender is refused up front (`drivenFrom`), and a message that reaches it anyway is answered,
+      // never sent on.
+      drivenFrom: relay.conn.clientName,
       turn: async (): Promise<TurnEnd> => ({ reason: "refusal", text: `This session is driven from ${relay.conn.clientName}: message it there.` }),
       // The user's interrupt from MOSS cancels the client's running prompt.
       interrupt: async () => {
@@ -384,9 +386,9 @@ export class CodeAgentService {
     if (real === undefined) throw new ContractError("not_found", `the folder ${cwd} isn't there`);
     const userHome = this.#real(this.#o.userHome ?? homedir()) ?? (this.#o.userHome ?? homedir());
     const treePath = homeTreePath({ userHome, computer: this.#o.computer, dir: real });
-    if (treePath === undefined) throw new ContractError("refused", "MOSS's coding agent works in a folder of your home folder on this computer");
+    if (treePath === undefined) throw new ContractError("refused", "MOSS's coding agent works in a folder of your home folder on this environment");
     const loc = this.#o.tree.resolve(treePath);
-    if (loc.area !== "home" || loc.computer !== this.#o.computer) throw new ContractError("refused", `${treePath} isn't a folder of this computer`);
+    if (loc.area !== "home" || loc.computer !== this.#o.computer) throw new ContractError("refused", `${treePath} isn't a folder of this environment`);
     const verdict = this.#o.fence.checkAgentRoot(loc.path);
     if (!verdict.allowed) throw new ContractError("fenced", `an agent's root may not hold MOSS's own folders (${verdict.reason})`, { path: verdict.path });
     return { root: this.#real(loc.path) ?? loc.path, treePath };

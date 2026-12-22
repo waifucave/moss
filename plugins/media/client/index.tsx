@@ -1,0 +1,159 @@
+// The Media plugin's components: the panels (Video and Motion), one component parameterised by its app, and the Files panel's "Open in
+// Video" / "Open in Motion" for a file the plugin takes (a project, or a media file the Files panel shows no preview of), which opens it
+// in its panel.
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { useHoldAwake, useRestartFrame, useTabTitle, usePluginApi } from "@waifucave/moss-plugin-sdk/ui";
+import { aboutSize, appById, appForFile, baseName, creditOf, kindOf, type AppId, type MediaApp } from "../shared/apps";
+import { PanelController, type PanelView } from "./controller";
+import type { EditorLike } from "./editor";
+import { Header } from "./commands";
+import { editorFor } from "./editors";
+
+type PanelProps = { props?: { app?: string; documentId?: string; usedLast?: boolean; session?: string; bot?: string } };
+
+const mb = (n: number) => (n / 1_000_000).toFixed(1);
+
+/** One panel: the download card until its editor is there, then a slim header above the editor's canvas. */
+export function MediaPanel({ app, documentId, usedLast, session, editor }: { app: MediaApp; documentId?: string; usedLast?: boolean; session?: string; editor?: EditorLike }) {
+  const api = usePluginApi();
+  const restart = useRestartFrame();
+  const ed = useMemo(() => editor ?? editorFor(app, restart), [editor, app, restart]);
+  const ctl = useMemo(() => new PanelController({ api, app, documentId, ...(session !== undefined ? { session } : {}), editor: ed }), [api, app, ed]);
+  useEffect(() => ctl.setFront(usedLast !== false), [ctl, usedLast]);
+  useEffect(() => ctl.setSession(session), [ctl, session]);
+  const [view, setView] = useState<PanelView>(ctl.view);
+  const stage = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    const off = ctl.subscribe(() => setView(ctl.view));
+    void ctl.init();
+    return () => {
+      off();
+      ctl.dispose();
+    };
+  }, [ctl]);
+  // The canvas is in the document before the editor starts: the editor looks it up by its id.
+  useLayoutEffect(() => {
+    if (stage.current !== null) ed.attach(stage.current);
+  }, [ed]);
+  // The shell's "Close X? It has changes that aren't saved" follows the shown project's own report.
+  useTabTitle(view.name ?? (view.editor === "ready" ? app.untitled : undefined));
+  useHoldAwake(view.dirty);
+
+  const started = view.fetched === "ready" && view.editor !== "idle";
+  return (
+    <div className="media" data-media-panel={app.id} data-media-state={started ? view.editor : `download-${view.fetched}`} onPointerDown={() => ctl.touched()}>
+      {started ? <Header app={app} view={view} ctl={ctl} /> : <DownloadCard app={app} view={view} ctl={ctl} />}
+      {view.sheet !== undefined ? (
+        <div className="media__sheet" role="dialog" aria-label="Open" data-media-sheet="">
+          <p>{view.sheet.text}</p>
+          <button type="button" className="media__primary" onClick={() => ctl.answerSheet(true)}>Continue</button>
+          <button type="button" className="media__quiet" onClick={() => ctl.answerSheet(false)}>Cancel</button>
+        </div>
+      ) : null}
+      {view.missing.length > 0 ? (
+        <ul className="media__missing" data-media-missing="" aria-label="Media that wasn't found">
+          {view.missing.map((m) => (
+            <li key={`${m.recorded}`} data-media-missing-item={m.name}>{m.name}: {m.why}.{app.relinks ? " Use Import… to add it." : ""}</li>
+          ))}
+        </ul>
+      ) : null}
+      {view.editor === "loading" ? <p className="media__line" data-media-starting="">Starting {app.title}…</p> : null}
+      {view.editor === "failed" ? <p className="media__line media__line--error" role="alert">{app.title} couldn't start: {view.editorError ?? "no reason given"}</p> : null}
+      <div ref={stage} className="media__stage" data-shown={started && view.editor !== "failed" ? "true" : "false"} />
+    </div>
+  );
+}
+
+function DownloadCard({ app, view, ctl }: { app: MediaApp; view: PanelView; ctl: PanelController }) {
+  return (
+    <section className="media__card" aria-label={`${app.title}: get the editor`}>
+      <h2 className="media__title">{app.title}</h2>
+      <p>{app.title} runs {app.kind} in this panel. It downloads once, {aboutSize(view.size)}, from {app.source}.</p>
+      <p className="media__credit">{creditOf(app)}</p>
+      {view.fetched === "fetching" ? (
+        <div className="media__progress" data-media-progress="">
+          <progress max={view.size} value={view.got ?? 0} />
+          <span>Downloading… {mb(view.got ?? 0)} of {mb(view.size)} MB</span>
+        </div>
+      ) : view.fetched === "failed" ? (
+        <>
+          <p className="media__line media__line--error" role="alert">The download failed: {view.fetchError ?? "no reason given"}</p>
+          <button type="button" className="media__primary" onClick={() => void ctl.getEditor()}>Try again</button>
+        </>
+      ) : view.fetched === "checking" ? (
+        <p className="media__line" data-media-checking="">Checking…</p>
+      ) : view.fetched === "absent" ? (
+        <button type="button" className="media__primary" onClick={() => void ctl.getEditor()}>Get the editor</button>
+      ) : (
+        <p className="media__line">Starting {app.title}…</p>
+      )}
+    </section>
+  );
+}
+
+
+const panelFor = (id: AppId) => {
+  const app = appById(id)!;
+  return function Panel({ props }: PanelProps) {
+    return <MediaPanel app={app} documentId={props?.documentId} usedLast={props?.usedLast} {...(props?.session !== undefined ? { session: props.session } : {})} />;
+  };
+};
+
+export const VideoPanel = panelFor("filmcraft");
+export const MotionPanel = panelFor("effectcraft");
+
+/** The Files panel's "Open in Video" for a file the plugin takes: its name and a button that opens it in its panel (a project opens; a
+ *  media file is imported into the open project, and is only read). */
+export function MediaOpen({ props }: { props: { path: string; extension?: string } }) {
+  const api = usePluginApi();
+  const app = appForFile(props.path);
+  const [said, setSaid] = useState<{ text: string; error?: boolean } | undefined>(undefined);
+  if (app === undefined) return <p className="media__line">No Media editor opens {baseName(props.path)}.</p>;
+  const kind = kindOf(app, props.path);
+  const verb = kind === "media" ? "Import" : "Open";
+  const press = () => {
+    // The panel first, inside the press (the window takes it only from the person's own press), then the file. A refusal is said,
+    // never swallowed: the person then opens the panel from the bar, and the file waits for it there.
+    const documentId = crypto.randomUUID();
+    const opening = api.shell?.openPanel?.(app.panel, { documentId });
+    const panelRefused = (e: unknown) => `Open the ${app.title} panel from the bar (${e instanceof Error ? e.message : String(e)}).`;
+    let refusedPanel: string | undefined = opening === undefined ? `Open the ${app.title} panel from the bar.` : undefined;
+    const panel = (opening ?? Promise.resolve()).then(() => undefined, (e: unknown) => {
+      refusedPanel = panelRefused(e);
+      setSaid({ text: refusedPanel, error: true });
+    });
+    const send = (discard: boolean) => api.host.call<{ delivered: boolean; unsaved?: string; failed?: string; session?: string; note?: string }>("open", { ...(refusedPanel === undefined ? { documentId } : {}), path: props.path, ...(discard ? { discard: true } : {}) }, { timeoutMs: 160_000 });
+    setSaid({ text: `${kind === "media" ? "Importing" : "Opening"} in ${app.title}…` });
+    void (async () => {
+      try {
+        await panel;
+        let r = await send(false);
+        if (r.unsaved !== undefined) {
+          // Unsaved work is replaced only on the person's own yes.
+          const yes = await api.confirm(`${r.unsaved}. Open ${baseName(props.path)} in ${app.title} in its place? The unsaved changes are lost.`);
+          if (!yes) return setSaid({ text: `${baseName(props.path)} wasn't opened: ${r.unsaved}.` });
+          r = await send(true);
+        }
+        if (r.failed !== undefined) return setSaid({ text: `${baseName(props.path)} wasn't opened: ${r.failed}.`, error: true });
+        const where = r.delivered ? `${kind === "media" ? "Imported" : "Opened"} in ${app.title}.${r.note !== undefined ? ` ${r.note}` : ""}` : `It ${kind === "media" ? "imports" : "opens"} in ${app.title} once its editor is there.`;
+        if (refusedPanel === undefined) return setSaid({ text: `${where}` });
+        // The panel didn't open here: say where the file went. A panel already open (on this tab or another) took it, or it waits for the panel to open.
+        const went = r.delivered
+          ? `${baseName(props.path)} went to the ${app.title} panel that was already open${r.session !== undefined ? ` (session ${r.session})` : ""}.`
+          : `${baseName(props.path)} goes there once the panel is open.`;
+        setSaid({ text: `${refusedPanel} ${went}`, error: true });
+      } catch (e) {
+        setSaid({ text: e instanceof Error ? e.message : String(e), error: true });
+      }
+    })();
+  };
+  return (
+    <section className="media__preview" data-media-open={app.id}>
+      <p className="media__name">{baseName(props.path)}</p>
+      <button type="button" className="media__primary" onClick={press}>Open in {app.title}</button>
+      {kind === "media" ? <p className="media__line">{verb}s it into the open project; the file itself is only read.</p> : null}
+      {said !== undefined ? <p className={`media__line${said.error === true ? " media__line--error" : ""}`} role="status">{said.text}</p> : null}
+    </section>
+  );
+}

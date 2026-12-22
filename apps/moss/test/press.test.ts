@@ -9,7 +9,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { programAnswerKeyStatement, programCardAnswerSigningInput } from "@waifucave/moss-protocol";
 import { daemonEndpoint, dial, type DaemonClient } from "../src/main/client";
-import { memoryVault, ProgramAnswerKey } from "../src/main/answer-key";
+import { KEY_WAITING_PRESS_WORDS, memoryVault, OWN_KEY_CARD_WORDS, ProgramAnswerKey } from "../src/main/answer-key";
 import { MossEngine } from "../src/main/engine";
 import { mossHello } from "../src/main/connection";
 import { PresenceReporter } from "../src/main/presence";
@@ -50,10 +50,10 @@ interface Rig {
   press(card: string, opts?: { fresh?: boolean | "none"; pressed?: boolean; frame?: string }): string;
 }
 
-async function rig(opts: { register?: boolean; surface?: "moss" | "code" } = {}): Promise<Rig> {
+async function rig(opts: { pairCard?: boolean; register?: boolean; surface?: "moss" | "code" } = {}): Promise<Rig> {
   const h = mkdtempSync(join(tmpdir(), "ma-"));
   homes.push(h);
-  const e = await startFakeEngine({ home: h });
+  const e = await startFakeEngine({ home: h, pairCard: opts.pairCard });
   closers.push(() => e.close());
   const client = (await dial(daemonEndpoint(h)))!;
   closers.push(() => client.close());
@@ -115,6 +115,26 @@ describe("MOSS's answer key", () => {
 });
 
 describe("a press on a card MOSS draws", () => {
+  test("a device confirmation keeps its original sealed frame over presence refreshes and accepts one settled press", async () => {
+    const r = await rig({ pairCard: true });
+    await r.engine.pairBegin("juniper");
+    await until(() => r.engine.view().cards.some(c => c.own));
+    const id = r.engine.view().cards.find(c => c.own)!.id;
+    const token = r.sealed.mint(id, OWN_ELEMENT, { parent: PARENT }, WIN)!.token;
+    expect(r.sealed.serve(token)?.windowId).toBe(WIN);
+    for (let tick = 0; tick < 30; tick++) {
+      await r.client.request("presence.report", { windows: [{ window: "main", focused: true, visible: true, showing: { kind: "bot", id: "juniper" } }] });
+      expect(r.engine.view().cards.some(c => c.id === id)).toBe(true);
+      expect(r.sealed.windowOf(token)).toBe(WIN);
+    }
+    await new Promise(resolve => setTimeout(resolve, 1100));
+    press1(r.sealed, token);
+    r.record.mouseDown(WIN);
+    r.record.frameSaw(WIN, FRAME);
+    expect(await go(r, token, "approve")).toEqual({ accepted: true });
+    expect(r.e.answered().filter(answer => answer.id === id)).toEqual([{ id, option: "approve", program: "moss" }]);
+  }, 10000);
+
   test("taken: the engine checks MOSS's signature and the card resolves", async () => {
     const r = await rig();
     expect(await go(r, r.press("card_juniper_book"))).toEqual({ accepted: true });
@@ -168,7 +188,7 @@ describe("a press on a card MOSS draws", () => {
     expect(stackingRule({ kind: "conversation", program: "moss", window: "main" }, { window: "main", visible: true, focused: true, minimized: false })).toBeUndefined();
   });
 
-  test("while computer use acts the engine refuses the answer, and MOSS says its refusal plainly; MOSS asks no computer.acting of its own", async () => {
+  test("while computer use acts the engine refuses the answer, and MOSS says its refusal plainly; MOSS asks no environment.acting of its own", async () => {
     const r = await rig();
     const lines: string[] = [];
     r.e.setActing(true);
@@ -248,7 +268,18 @@ describe("a press on a card MOSS draws", () => {
 
   test("refused while MOSS's key isn't registered", async () => {
     const r = await rig({ register: false });
-    expect(await go(r, r.press("card_juniper_book"))).toMatchObject({ accepted: false, reason: "this computer's answer key for MOSS isn't registered yet" });
+    expect(await go(r, r.press("card_juniper_book"))).toMatchObject({ accepted: false, reason: "this environment's answer key for MOSS isn't registered yet" });
+  });
+
+  test("while MOSS's new key waits on its card, a press says where that card is answered, never to try again", async () => {
+    const r = await rig({ register: false });
+    const waiting = (card: string) => ({ ...r.deps, keyReady: async () => ({ kind: "waiting" as const, why: "its key was lost", card }) });
+    const own = await answerPress(waiting("card_juniper_book"), { token: r.press("card_juniper_book"), option: "allow_once", senderKey: SENDER, frame: FRAME, windowId: WIN, press: P1 });
+    expect(own).toMatchObject({ accepted: false, reason: OWN_KEY_CARD_WORDS });
+    const other = await answerPress(waiting("card_moss_key"), { token: r.press("card_juniper_book"), option: "allow_once", senderKey: SENDER, frame: FRAME, windowId: WIN, press: P1 });
+    expect(other).toMatchObject({ accepted: false, reason: KEY_WAITING_PRESS_WORDS });
+    expect(refusalWords(other as { reason: string })).toContain("moss device key reset moss");
+    expect(r.e.answered()).toEqual([]);
   });
 
   test("a sender on another binding answers nothing", async () => {

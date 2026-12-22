@@ -25,8 +25,8 @@ export const ANSWER_KEY_ROTATE_MAX_SKEW_MS = 5 * 60 * 1000;
 export const ANSWER_KEY_ROTATE = "device.answerKey.rotate";
 
 export const ANSWER_KEY_ROTATE_TEXT = {
-  title: "Replace this computer's answer key",
-  what: "Replace the key this computer answers cards with? Other computers take its answers with the new key from now on. Approve only if you asked for this here.",
+  title: "Replace this environment's answer key",
+  what: "Replace the key this environment answers cards with? Other environments take its answers with the new key from now on. Approve only if you asked for this here.",
   yes: "Replace the key",
   no: "Keep the current key",
 } as const;

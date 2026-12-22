@@ -75,7 +75,9 @@ class Client {
   close(): void { this.socket.end(); }
 }
 
-const outside: PeerFacts = { pid: 4242, ancestors: [1], probe: { sandboxedMac: false, inHostNamespacesLinux: true, tokenRestrictedWin: false, appContainerWin: false }, floor: "outside-floor" };
+// The stand-in peer's pid: never this test process's own (a constant was, once, on a CI shard), so a proof bound to it can't pass for ours.
+const PEER_PID = process.pid + 100_000; // far from ours and from the children this process starts
+const outside: PeerFacts = { pid: PEER_PID, ancestors: [1], probe: { sandboxedMac: false, inHostNamespacesLinux: true, tokenRestrictedWin: false, appContainerWin: false }, floor: "outside-floor" };
 const fenced: PeerFacts = { pid: 5151, ancestors: [5150, 1], probe: { sandboxedMac: true }, floor: "fenced" };
 
 /** K's `BridgeTokens` as the server sees them: one token for one session, accepted only from the agent's tree,
@@ -190,7 +192,7 @@ describe("MOSS connections (C-M1)", () => {
     const appPeer = opts.appPeer === "default" ? {} : { appPeer: opts.appPeer ?? ("none" as const) };
     moss = createMossServer({ tokens, processes, serverVersion: "test", deviceId: "d".repeat(32), pair, appToken, ...appPeer,
       ...(opts.grants || opts.records ? { pluginCapabilities: (id: string) => grantsInForce(records[id]) } : {}),
-      hostPidOf: (hp) => (hp === "shared" ? 4242 : undefined), linkPid: () => 4242,
+      hostPidOf: (hp) => (hp === "shared" ? PEER_PID : undefined), linkPid: () => PEER_PID,
       ...(opts.realPeer ? {} : { probe: () => peer }), ...(bridge ? { bridge } : {}), handlers: { ...bridgeHandlers, ...laneHandlers, "app.capture": appCaptureHandler({ connections: () => moss.connections(), ask: (conn, method, params, ms) => moss.ask(conn, method, params, ms) }), ...appOpenHandlers({ connections: () => moss.connections(), ask: (conn, method, params, ms) => moss.ask(conn, method, params, ms) }) },
       ...(opts.heartbeat ? { heartbeat: opts.heartbeat } : {}), ...(opts.acceptUpdateExit ? { acceptUpdateExit: opts.acceptUpdateExit } : {}), killApp: (pid, handle) => { killed.push(pid); killedVia.push(handle); }, log: (l) => logs.push(l) });
     const server = startIpcServer({ socketPath, serverVersion: "test", tokens: authority, store, mossConnections: moss });
@@ -576,7 +578,7 @@ describe("MOSS connections (C-M1)", () => {
     await Bun.sleep(100);
     app.close();
     expect((await waiting).error.code).toBe(ERR.RETRY);
-    expect((await cli.request("app.capture", { window: "main" })).error).toMatchObject({ code: ERR.NOT_FOUND, message: "the app isn't running on this computer" });
+    expect((await cli.request("app.capture", { window: "main" })).error).toMatchObject({ code: ERR.NOT_FOUND, message: "the app isn't running on this environment" });
     cli.close(); layer.close(); bots.close();
   });
 
@@ -654,7 +656,7 @@ describe("MOSS connections (C-M1)", () => {
     c.close(); d.close(); e.close(); f.close();
   });
 
-  test("peer: another computer is always fenced, and comes only from the link sidecar's process", async () => {
+  test("peer: another environment is always fenced, and comes only from the link sidecar's process", async () => {
     const b = await boot();
     const t = b.tokens.mint({ role: "peer", device: "e".repeat(32) });
     const c = await Client.connect(b.socketPath);
@@ -692,8 +694,8 @@ describe("MOSS connections (C-M1)", () => {
     const c = await Client.connect(b.socketPath);
     const nonce = "n".repeat(32);
     const r = (await c.request("protocol.prove", { nonce })).result;
-    expect(r.pid).toBe(4242);
-    expect(checkDaemonProof(b.appToken, nonce, r.proof, 4242)).toBe(true);
+    expect(r.pid).toBe(PEER_PID);
+    expect(checkDaemonProof(b.appToken, nonce, r.proof, PEER_PID)).toBe(true);
     expect(checkDaemonProof(b.appToken, nonce, r.proof, process.pid)).toBe(false);
     expect((await c.request("protocol.prove", { nonce: "short" })).error.code).toBe(ERR.INVALID_PARAMS);
     expect((await c.hello("app", b.appToken)).result.ok).toBe(true); // then the hello, on the same connection
@@ -880,7 +882,7 @@ describe("MOSS connections (C-M1)", () => {
     hung.answerPings = false;
     await hung.hello("app", b.appToken);
     for (let i = 0; i < 600 && b.killed.length === 0; i++) await Bun.sleep(10);
-    expect(b.killed).toEqual([4242]); // the peer's pid, from the caller check
+    expect(b.killed).toEqual([PEER_PID]); // the peer's pid, from the caller check
     hung.close(); // what the kill does
     for (let i = 0; i < 100 && b.pair.status().appConnected; i++) await Bun.sleep(5);
     expect(b.pair.status().safeMode).toBe(true);
@@ -900,7 +902,7 @@ describe("MOSS connections (C-M1)", () => {
     expect(said()).toBe(1);
     slept += 60_000; // the process was held up: the next tick reads it as a sleep, and the count starts again
     for (let i = 0; i < 300 && b.killed.length === 0; i++) await Bun.sleep(10);
-    expect(b.killed).toEqual([4242]);
+    expect(b.killed).toEqual([PEER_PID]);
     expect(said()).toBe(1);
     hung.close();
     for (let i = 0; i < 100 && b.pair.status().appConnected; i++) await Bun.sleep(5);
@@ -926,7 +928,8 @@ describe("MOSS connections (C-M1)", () => {
     const b = await boot({ heartbeat: { intervalMs: 20, timeoutMs: 3_000, now: () => Date.now() + late } });
     const app = await Client.connect(b.socketPath);
     await app.hello("app", b.appToken);
-    await Bun.sleep(100);
+    // Pings flowing, waited on as the event it is: on a loaded runner the first ticks land well after 100 ms.
+    for (let i = 0; i < 300 && app.fromDaemon.filter((m) => m.method === "app.ping").length <= 1; i++) await Bun.sleep(10);
     expect(app.fromDaemon.filter((m) => m.method === "app.ping").length).toBeGreaterThan(1);
     const said = () => b.logs.filter((l) => /has not answered app\.ping for \d+ ms/.test(l));
     // 1.8 s late: past half the limit (1.5 s), short of what counts as a sleep (2.02 s here, 10 s at the real 5 s beat).
@@ -939,18 +942,19 @@ describe("MOSS connections (C-M1)", () => {
     expect(said()).toHaveLength(1);
     expect(said()[0]).toContain("pings unanswered");
     for (let i = 0; i < 400 && b.killed.length === 0; i++) await Bun.sleep(10);
-    expect(b.killed).toEqual([4242]);
+    expect(b.killed).toEqual([PEER_PID]);
     app.close();
     for (let i = 0; i < 100 && b.pair.status().appConnected; i++) await Bun.sleep(5);
   }, 20_000);
 
-  test("the heartbeat after a sleep: the time the computer slept is not the app's silence; a real hang after the wake still ends it", async () => {
+  test("the heartbeat after a sleep: the time the environment slept is not the app's silence; a real hang after the wake still ends it", async () => {
     // The daemon's clock, which a sleep moves on while no timer runs.
     let slept = 0;
     const b = await boot({ heartbeat: { intervalMs: 20, timeoutMs: 2_500, now: () => Date.now() + slept } });
     const app = await Client.connect(b.socketPath);
     await app.hello("app", b.appToken);
-    await Bun.sleep(100);
+    // Pings flowing, waited on as the event it is (the same loaded-runner lag as the row above).
+    for (let i = 0; i < 300 && app.fromDaemon.filter((m) => m.method === "app.ping").length <= 1; i++) await Bun.sleep(10);
     const before = app.fromDaemon.filter((m) => m.method === "app.ping").length;
     expect(before).toBeGreaterThan(1);
     // A night's sleep: the next tick comes a minute "later", far past the timeout, with no ping sent in between.
@@ -968,7 +972,7 @@ describe("MOSS connections (C-M1)", () => {
     // An app that really stops answering after the wake is still ended.
     app.answerPings = false;
     for (let i = 0; i < 600 && b.killed.length === 0; i++) await Bun.sleep(10);
-    expect(b.killed).toEqual([4242]);
+    expect(b.killed).toEqual([PEER_PID]);
     app.close();
     for (let i = 0; i < 100 && b.pair.status().appConnected; i++) await Bun.sleep(5);
     expect(b.pair.status().safeMode).toBe(true);
@@ -992,12 +996,12 @@ describe("MOSS connections (C-M1)", () => {
   });
 
   test("bridge (K): K's tokens check it with the peer's pid; its four methods only, bound to its session; one live connection", async () => {
-    const gate = new FakeBridgeTokens("t".repeat(43), "s-agent", (pid) => pid === 4242);
+    const gate = new FakeBridgeTokens("t".repeat(43), "s-agent", (pid) => pid === PEER_PID);
     const b = await boot({ bridge: gate });
     const c = await Client.connect(b.socketPath);
     const r = await c.hello("bridge", gate.token, { agentSessionId: "s-agent" });
     expect(r.result.caller).toEqual({ kind: "session", sessionId: "s-agent", sessionKind: "agent", bot: "alpha" });
-    expect(gate.seen).toEqual([4242]);
+    expect(gate.seen).toEqual([PEER_PID]);
     expect(b.moss.connections().find((x) => x.role === "bridge")?.bridgeConnection).toBe(1); // K's accept's number
     expect((await c.request("bridge.tools", {})).result).toEqual({ tools: [], instructions: "hi" });
     expect((await c.request("bridge.sendMessage", { text: "done" })).result).toEqual({ ok: true });
@@ -1019,7 +1023,7 @@ describe("MOSS connections (C-M1)", () => {
   });
 
   test("bridge (K): a wrong token, another session, a process outside the agent, and a revoked token", async () => {
-    const gate = new FakeBridgeTokens("t".repeat(43), "s-agent", (pid) => pid === 4242);
+    const gate = new FakeBridgeTokens("t".repeat(43), "s-agent", (pid) => pid === PEER_PID);
     const b = await boot({ bridge: gate });
     const bad = await Client.connect(b.socketPath);
     expect((await bad.hello("bridge", "x".repeat(43), { agentSessionId: "s-agent" })).error.code).toBe(ERR.UNAUTHORIZED);

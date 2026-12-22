@@ -1,0 +1,38 @@
+// Every string the Pose bar shows.
+import type { Effector } from "../../shared/ik";
+
+export const P = {
+  pose: "Pose",
+  poseTitle: "Pose a figure: drag the round handles on its hands, feet, head and hips",
+  bar: "Pose",
+  effectors: { leftHand: "Left hand", rightHand: "Right hand", leftFoot: "Left foot", rightFoot: "Right foot", head: "Head", hips: "Hips" } satisfies Record<Effector, string>,
+  pins: "Hold in place",
+  pin: (name: string) => `Pin ${name.toLowerCase()}`,
+  balance: "Balance",
+  balanceTitle: "Keep its weight over its feet by moving the hips",
+  settle: "Settle",
+  settleTitle: "Let the free arms and legs hang and stand it on the ground",
+  reset: "Reset",
+  resetTitle: "Back to the pose its file has",
+  rig: "Rig",
+  rigTitle: "Give this mesh a skeleton and skin weights, saved as a new file beside it",
+  rigging: "Rigging…",
+  canRig: "This mesh has no skeleton yet. Rig gives it one (it should stand facing front with its arms held out to the sides).",
+  pick: "Pick a model in the list to pose it.",
+  loading: "The model is still loading.",
+  nothing: (why: string) => `Nothing to pose here: ${why}.`,
+  hint: "Drag a handle; let go to keep the pose.",
+  noView: "Posing a figure needs the 3D view, which needs graphics acceleration.",
+  rigged: (file: string) => `Rigged and saved as ${file}.`,
+  // What a pose or a rig says (to the person in the panel, and to the bot through its tools).
+  atTarget: (what: string) => `the ${what} is at its target`,
+  short: (what: string, m: string) => `the ${what} stopped ${m} m short of its target (out of reach)`,
+  settled: "it settled onto its feet",
+  weightOver: "its weight is over its feet",
+  weightNotOver: "its weight is not over its feet",
+  posed: "posed",
+  noMesh: "there is no single unrigged mesh here to rig",
+  riggedWith: (n: number) => `Rigged with ${n} bones; it can be posed now.`,
+  noEffector: (what: string) => `this skeleton has no ${what}`,
+  atRest: "Back in its rest pose.",
+} as const;

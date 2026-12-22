@@ -25,3 +25,13 @@ for (const story of stories) {
     expect(errors).toEqual([]);
   });
 }
+
+// MOSS Voice's speak button (lane NO-BLUE-2's picture of its icon): a plugin's message action draws only on a reply the log names
+// (its `seq`), so the story's replies carry one.
+test("the basic story draws the speak button on the bot's replies, its picture on the app's /_t/ route", () => {
+  const story = stories.find((s) => s.id === "conversation/basic")!;
+  const { container } = render(<div style={{ width: story.width ?? 880, height: story.height }}>{story.render()}</div>);
+  const buttons = container.querySelectorAll('[data-action="moss/voice#speak"]');
+  expect(buttons.length).toBeGreaterThan(0);
+  expect(buttons[0]!.querySelector("img")?.getAttribute("src")).toBe("/_t/moss-voice/assets/speak.svg");
+});

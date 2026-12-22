@@ -176,6 +176,13 @@ async fn pairs_calls_hears_and_answers_cards_then_is_revoked() {
     let computer = paired.expect("the pairing completed");
     assert_eq!(computer.name, "Studio");
     assert_eq!(computer.app, PhoneApp::Moss);
+    // The first connection, right after the pairing, as the app makes it.
+    let first = std::time::Instant::now();
+    let conn = core.clone().connect(computer.id.clone(), ConnectOptions { client_name: "phone-core test".into(), areas: vec![], call_timeout_ms: 30_000 }).await.unwrap();
+    until_event(&conn, "the first link after the pairing", |e| matches!(e, ConnEvent::Up)).await;
+    println!("FIRST-LINK right after a pairing: up after {} ms", first.elapsed().as_millis());
+    assert!(first.elapsed() < Duration::from_secs(5), "{:?}", first.elapsed());
+    conn.disconnect();
     // The engine lists the phone, with the same id the phone derives from its own key.
     let me = core.identity();
     engine.ok(json!({ "cmd": "waitDevice", "device": me.device_id })).await;
@@ -241,11 +248,41 @@ async fn pairs_calls_hears_and_answers_cards_then_is_revoked() {
         assert_eq!(raw["open"], json!([]));
         assert!(conn.open_questions(b.main_session.clone()).await.expect("open_questions()").is_empty());
         assert!(conn.pending_question(b.main_session.clone()).await.expect("pending_question()").is_none());
+        // The person's icon for a session: set through the typed call, read back by the engine's own views, then cleared.
+        conn.set_session_icon(b.main_session.clone(), Some("rocket".into())).await.expect("set_session_icon()");
+        let got: Value = serde_json::from_str(&conn.call("session.get".into(), json!({ "id": b.main_session }).to_string()).await.expect("session.get")).unwrap();
+        assert_eq!(got["session"]["icon"], json!("rocket"));
+        if let Some(row) = conn.sessions().await.expect("sessions()").into_iter().find(|r| r.id == b.main_session) {
+            assert_eq!(row.icon.as_deref(), Some("rocket"));
+        }
+        conn.set_session_icon(b.main_session.clone(), None).await.expect("set_session_icon(None)");
+        let got: Value = serde_json::from_str(&conn.call("session.get".into(), json!({ "id": b.main_session }).to_string()).await.expect("session.get")).unwrap();
+        assert!(got["session"].get("icon").is_none());
     }
     match conn.call("plugin.install".into(), "{}".into()).await {
         Err(CoreError::Rpc { .. }) => {}
         other => panic!("a call off the remote list should be refused: {other:?}"),
     }
+
+    // Only the listed settings go over the phone link. The app reads the
+    // resulting record on its independent connection and sees its event.
+    let look = engine.ok(json!({ "cmd": "makeLookBot" })).await;
+    let bot_id = look["id"].as_str().expect("a bot id");
+    let setting = |trait_name: &str| format!("bot:{bot_id}.{trait_name}");
+    let text = |s: &str| moss_phone_core::engine::SettingValue::Text { value: s.to_string() };
+    for (field, choice) in [("shape", "tile"), ("eyes", "calm"), ("temper", "slow"), ("material", "glow"), ("color", "coral")] {
+        let saved = conn.settings_set("Studio".into(), setting(field), text(choice), false).await.unwrap();
+        assert_eq!(saved.value, Some(text(choice)));
+        assert!(conn.settings_set("Studio".into(), setting(field), text("unknown"), false).await.is_err());
+    }
+    let desktop = engine.ok(json!({ "cmd": "desktopLook", "bot": bot_id })).await;
+    assert_eq!(desktop["color"], "coral");
+    assert_eq!(desktop["shape"], "tile");
+    assert_eq!(desktop["eyes"], "calm");
+    assert_eq!(desktop["temper"], "slow");
+    assert_eq!(desktop["material"], "glow");
+    assert_eq!(desktop["seed"], look["seed"]);
+    assert!(conn.settings_set("Studio".into(), setting("seed"), text("1"), false).await.is_err());
 
     // A card raised now arrives as an event; the phone answers it and the engine takes the signature.
     let card_id = engine.ok(json!({ "cmd": "raiseCard" })).await["cardId"].as_str().unwrap().to_string();
@@ -312,6 +349,7 @@ async fn pairs_calls_hears_and_answers_cards_then_is_revoked() {
     until_event(&conn, "revoked", |e| matches!(e, ConnEvent::Revoked)).await;
     assert_eq!(conn.state(), moss_phone_core::LinkState::Revoked);
     assert!(matches!(conn.call("bot.list".into(), "{}".into()).await, Err(_)));
+    assert!(conn.settings_set("Studio".into(), setting("color"), text("mint"), false).await.is_err());
     conn.disconnect();
     // Forgetting the computer deletes every item its pairing kept (the group key's item named by a hash of the id).
     assert!(storage.0.lock().unwrap().keys().any(|k| k.starts_with("group-key:") && k.len() == "group-key:".len() + 32));
@@ -320,6 +358,56 @@ async fn pairs_calls_hears_and_answers_cards_then_is_revoked() {
     assert!(left.iter().all(|k| k == "device-key" || k == "answer-key" || k == "computers"), "left behind: {left:?}");
     core.shutdown().await;
     engine.stop().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn two_apps_have_independent_links_and_one_removal_on_each_computer() {
+    if !enabled() { return; }
+    let mut first = Engine::start().await;
+    let mut second = Engine::start().await;
+    // Each app has a separate private host slot for each computer, as in the two platform clients.
+    for engine in [&mut first, &mut second] {
+        let moss = phone(Arc::new(MemStorage::default()));
+        let code = phone(Arc::new(MemStorage::default()));
+        let shared = Arc::new(MemStorage::default());
+        let host = pair(engine, &moss, None, true).await.0.unwrap();
+        moss.share_phone_pairing(host.id.clone(), shared.clone()).unwrap();
+        let other_store = Arc::new(MemStorage::default());
+        assert!(code.clone().join_phone_pairing(host.id.clone(), PhoneApp::Code, other_store).await.is_err());
+        assert!(code.clone().join_phone_pairing(host.id.clone(), PhoneApp::Moss, shared.clone()).await.is_err());
+        let before = engine.ok(json!({ "cmd": "devices" })).await;
+        assert_eq!(before["devices"].as_array().unwrap().iter().find(|d| d["kind"] == "phone").unwrap()["apps"], json!(["moss"]));
+        let attached = code.clone().join_phone_pairing(host.id.clone(), PhoneApp::Code, shared.clone()).await.unwrap();
+        assert_eq!(attached.id, host.id);
+        assert_ne!(attached.pair_id, host.pair_id);
+        assert_ne!(code.identity().device_id, moss.identity().device_id);
+        assert_ne!(code.identity().answer_key, moss.identity().answer_key);
+        assert!(shared.0.lock().unwrap().is_empty());
+        assert_eq!(engine.ok(json!({ "cmd": "addCards" })).await, json!(0));
+        let opts = || ConnectOptions { client_name: "phone apps".into(), areas: vec!["devices".into()], call_timeout_ms: 30_000 };
+        let a = moss.clone().connect(host.id.clone(), opts()).await.unwrap();
+        let b = code.clone().connect(host.id.clone(), opts()).await.unwrap();
+        for link in [&a, &b] {
+            until_event(link, "both apps connected", |e| matches!(e, ConnEvent::Up)).await;
+        }
+        for link in [&a, &b] {
+            let devices: Value = serde_json::from_str(&link.call("device.list".into(), "{}".into()).await.unwrap()).unwrap();
+            let phones: Vec<_> = devices["devices"].as_array().unwrap().iter().filter(|d| d["kind"] == "phone").collect();
+            assert_eq!(phones.len(), 1);
+            assert_eq!(phones[0]["apps"], json!(["moss", "code"]));
+            assert_eq!(phones[0]["online"], true);
+        }
+        engine.ok(json!({ "cmd": "revoke", "device": moss.identity().device_id })).await;
+        for link in [&a, &b] {
+            until_event(link, "both apps revoked", |e| matches!(e, ConnEvent::Revoked)).await;
+            assert!(link.call("device.list".into(), "{}".into()).await.is_err());
+            link.disconnect();
+        }
+        moss.shutdown().await;
+        code.shutdown().await;
+    }
+    first.stop().await;
+    second.stop().await;
 }
 
 #[tokio::test(flavor = "multi_thread")]

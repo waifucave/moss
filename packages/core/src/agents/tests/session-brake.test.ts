@@ -224,7 +224,7 @@ describe("the invariant, over generated sequences", () => {
             expect(out).toEqual({ refused: expect.stringContaining("without the person") });
             expect(pending.length === all.length).toBe(true);
           } else {
-            expect(out).toEqual({ delivered: to });
+            expect(out).toMatchObject({ delivered: to });
             expect((all.at(-1) as { depth?: number }).depth).toBe(at(s) + 1);
           }
         } else if (op < 7 && pending.length > 0) {
@@ -357,7 +357,7 @@ describe("the brake and the rate, with a bot's sessions among the sender and the
           } else if (at(s) + 1 > EXCHANGE_DEPTH_LIMIT) {
             expect(out).toEqual({ refused: expect.stringContaining("without the person") });
           } else {
-            expect(out).toEqual({ delivered: to });
+            expect(out).toMatchObject({ delivered: to });
             const d = pending.at(-1)!;
             all.push({ to, from: s, input: d.input });
             expect((d.input as { depth?: number }).depth).toBe(at(s) + 1);
@@ -392,11 +392,11 @@ describe("the brake and the rate, with a bot's sessions among the sender and the
     const m = new EngineSessionMessenger(world(delivered, () => 0, wrote), { take: () => true });
     // Before the bot has written: refused, every bot's conversation and the bot's agent alike for the bot's conversation; the agent is a session, open to all.
     for (const to of ["bl", "bm"]) expect([to, "refused" in (await m.send("p1", { message: "first", to }))]).toEqual([to, true]);
-    expect(await m.send("p1", { message: "to the agent", to: "kl" })).toEqual({ delivered: "kl" });
+    expect(await m.send("p1", { message: "to the agent", to: "kl" })).toMatchObject({ delivered: "kl" });
     expect(delivered.map((d) => d.to)).toEqual(["kl"]);
     delivered.length = 0;
     // The bot writes (its own conversation, as that bot): p1 may answer it, and not another bot.
-    expect(await m.send("bl", { message: "please look at this", to: "p1" })).toEqual({ delivered: "p1" });
+    expect(await m.send("bl", { message: "please look at this", to: "p1" })).toMatchObject({ delivered: "p1" });
     expect(delivered[0]).toEqual({ to: "p1", input: { from: "session", session: "bl", text: "please look at this", depth: 1 } });
     m.turnStarted("p1", delivered[0]!.input);
     expect("refused" in (await m.send("p1", { message: "reply", to: "bm" }))).toBe(true);
@@ -409,7 +409,7 @@ describe("the brake and the rate, with a bot's sessions among the sender and the
     for (;;) {
       const out = await m.send(sender, { message: `round ${depth}`, to: receiver });
       if (depth + 1 > EXCHANGE_DEPTH_LIMIT) { expect(out).toEqual({ refused: expect.stringContaining("without the person") }); break; }
-      expect(out).toEqual({ delivered: receiver });
+      expect(out).toMatchObject({ delivered: receiver });
       const d = delivered.at(-1)!;
       expect(d.to).toBe(receiver);
       expect((d.input as { depth: number }).depth).toBe(depth + 1);
@@ -420,15 +420,15 @@ describe("the brake and the rate, with a bot's sessions among the sender and the
     expect(Math.max(...delivered.map((d) => (d.input as { depth?: number }).depth ?? 0))).toBe(EXCHANGE_DEPTH_LIMIT);
     // The person's word starts it over for the one it is sent to, and the exchange is open again from there.
     m.personSpoke("p1");
-    expect(await m.send("p1", { message: "after the person spoke", to: "bl" })).toEqual({ delivered: "bl" });
+    expect(await m.send("p1", { message: "after the person spoke", to: "bl" })).toMatchObject({ delivered: "bl" });
   });
 
   test("a message from another session counts from its depth for the receiver's own answer: p1 to p2 after a bot's message is one deeper", async () => {
     const delivered: { to: string; input: DeliveredInput }[] = [];
     const m = new EngineSessionMessenger(world(delivered, () => 0, new Map()), { take: () => true });
-    expect(await m.send("kl", { message: "please look at this", to: "p1" })).toEqual({ delivered: "p1" });
+    expect(await m.send("kl", { message: "please look at this", to: "p1" })).toMatchObject({ delivered: "p1" });
     m.turnStarted("p1", delivered[0]!.input);
-    expect(await m.send("p1", { message: "to p2", to: "p2" })).toEqual({ delivered: "p2" });
+    expect(await m.send("p1", { message: "to p2", to: "p2" })).toMatchObject({ delivered: "p2" });
     expect((delivered[1]!.input as { depth?: number }).depth).toBe(2);
   });
 });

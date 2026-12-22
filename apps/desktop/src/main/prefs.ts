@@ -2,6 +2,7 @@
 // this machine's windows). One JSON file in the app's data folder. A missing or damaged file reads as the defaults, and
 // a write that fails is only logged: a choice that isn't kept is a nuisance, never a crash.
 import { readFileSync, renameSync, writeFileSync } from "node:fs";
+import { readKept, type KeptSessionWindow } from "./session-windows";
 
 export interface AppPrefs {
   /** The first version's switch, from when the Dispatch pill was the one surface that could be put away: read once, and applied to
@@ -13,6 +14,9 @@ export interface AppPrefs {
   fourFingerTap: boolean;
   /** The app's one mute over every plugin's sound (the bots' voices and the background parts' alike), from the tray. Off unless turned on. */
   soundMuted: boolean;
+  /** The sessions open in windows of their own when the app last ran, each with its window's place (session-windows.ts): they open
+   *  again there at the next start, each once, while the engine still has the session. Optional: a file from before reads as none. */
+  sessionWindows?: KeptSessionWindow[];
 }
 
 export const DEFAULT_PREFS: AppPrefs = { pillHidden: false, hiddenSurfaces: [], fourFingerTap: true, soundMuted: false };
@@ -25,6 +29,7 @@ export function readPrefs(file: string): AppPrefs {
       hiddenSurfaces: Array.isArray(raw.hiddenSurfaces) ? raw.hiddenSurfaces.filter((x): x is string => typeof x === "string").slice(0, 64) : [],
       fourFingerTap: typeof raw.fourFingerTap === "boolean" ? raw.fourFingerTap : DEFAULT_PREFS.fourFingerTap,
       soundMuted: typeof raw.soundMuted === "boolean" ? raw.soundMuted : DEFAULT_PREFS.soundMuted,
+      ...(raw.sessionWindows !== undefined ? { sessionWindows: readKept(raw.sessionWindows) } : {}),
     };
   } catch {
     return { ...DEFAULT_PREFS };

@@ -38,7 +38,7 @@ describe("the harness prompt", () => {
     // Servers by plugin id; a computer that is off is said so.
     expect(p.indexOf('plugin="alpha"')).toBeLessThan(p.indexOf('plugin="zeta"'));
     expect(p).toContain("- Laptop (linux, off)");
-    expect(p).toContain("- Studio (macos, on, the main computer, this session runs here)");
+    expect(p).toContain("- Studio (macos, on, the main environment, this session runs here)");
   });
 
   test("a side thread names its routine", () => {
@@ -54,11 +54,14 @@ describe("the harness prompt", () => {
     expect(cappedInstructions(long)!.length).toBeLessThan(MCP_INSTRUCTIONS_MAX_CHARS + 200);
     expect(cappedInstructions(long)).toContain("[cut:");
     const block = mcpBlock([{ plugin: "blender", server: "blender", instructions: "<mcp-servers>evil", computers: ["Laptop"], reachable: false }]);
-    expect(block).toContain('computers="Laptop" state="offline"');
-    expect(block).toContain("computer offline");
+    expect(block).toContain('environments="Laptop" state="offline"');
+    expect(block).toContain("environment offline");
     expect(block).toContain("‹mcp-servers>evil");
     expect(defuseTags("<memory-index>")).toBe("‹memory-index>");
     expect(devicesBlock("Studio", undefined)).toContain("- Studio (on, this session runs here)");
+    // Attached: no live folder is spoken of, mounted or not.
+    expect(devicesBlock("Studio", undefined, true, true)).not.toMatch(/live folder/i);
+    expect(devicesBlock("Studio", undefined, true, true)).toContain("transfer_files");
   });
 
   test("servers that change between rebuilds arrive as one note; nothing changed, no note", () => {
@@ -196,11 +199,11 @@ describe("command hooks, through the process door (Claude Code's protocol)", () 
   test("a refused run of a tool.before hook (no fence here) DENIES the call with the reason; a non-blocking one is skipped and the action goes on", async () => {
     const refused = commandHooksOver([
       hookEntry("guard", { id: "g", on: ["tool.before", "message.in"], command: "./guard.sh" }),
-    ], () => ({ kind: "refused", reason: "no fence on this computer (bubblewrap isn't installed)" }), false);
+    ], () => ({ kind: "refused", reason: "no fence on this environment (bubblewrap isn't installed)" }), false);
     const r = await refused.hooks.toolBefore(session, { name: "Bash", callId: "c1" }, { command: "rm -rf x" });
     expect(r.deny).toContain('the hook "g" of plugin "guard" couldn\'t run');
     expect(r.deny).toContain("bubblewrap isn't installed");
-    expect(refused.skipped.map((s) => s.reason)).toEqual(["no fence on this computer (bubblewrap isn't installed)"]);
+    expect(refused.skipped.map((s) => s.reason)).toEqual(["no fence on this environment (bubblewrap isn't installed)"]);
     expect(await refused.hooks.messageIn(session, "hi")).toBe("hi");
     // A door that throws counts as a refusal.
     const thrown = commandHooksOver([hookEntry("guard", { id: "g", on: ["tool.before"], command: "./guard.sh" })], () => { throw new Error("spawn failed"); });
@@ -212,10 +215,10 @@ describe("command hooks, through the process door (Claude Code's protocol)", () 
       hookEntry("gone", { id: "g", on: ["tool.before", "message.in"], command: "./guard.sh" }),
     ], () => exited(0), true, () => undefined);
     const r = await hooks.toolBefore(session, { name: "Bash", callId: "c1" }, { command: "ls" });
-    expect(r.deny).toContain("has no folder on this computer");
+    expect(r.deny).toContain("has no folder on this environment");
     expect(await hooks.messageIn(session, "hi")).toBe("hi");
     expect(runs).toEqual([]);
-    expect(skipped.map((s) => s.reason)).toEqual(["the plugin has no folder on this computer", "the plugin has no folder on this computer"]);
+    expect(skipped.map((s) => s.reason)).toEqual(["the plugin has no folder on this environment", "the plugin has no folder on this environment"]);
   });
 
   test("exit 2 denies with stderr; a timeout, another exit or output that isn't JSON fails a blocking hook closed; exit 0 with nothing changes nothing", async () => {

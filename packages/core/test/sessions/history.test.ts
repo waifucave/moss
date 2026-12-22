@@ -26,7 +26,20 @@ describe("readHistoryPage", () => {
     return { store, sessionId };
   }
 
-  test("the allowlist is exactly the 20 persisted content/control types", () => {
+  test("a script parent survives phone history and live filtering on both actions and results", () => {
+    const { store, sessionId } = boot();
+    const base = { sessionId, threadId: "main", callId: "inner", parentCallId: "outer" };
+    store.append(sessionId, { ...base, type: "tool_call", name: "Read", argsJson: "{}", displayTitle: "Read it" });
+    store.append(sessionId, { ...base, type: "tool_result", output: "done", isError: false, app: { resourceUri: "ui://charts/open" } });
+    const events = readHistoryPage(store, { sessionId }).events.filter((e) => e.type === "tool_call" || e.type === "tool_result");
+    expect(events).toHaveLength(2);
+    for (const e of events) {
+      expect(phoneViewOf(e)).toMatchObject(base);
+      expect(filterRemoteStreamEvent(e)).toMatchObject(base);
+    }
+  });
+
+  test("the allowlist is exactly the 21 persisted content/control types", () => {
     // Widening cast: HISTORY_EVENT_TYPES is a ReadonlySet<SessionEvent["type"]>, so the plain
     // string[] literal below (not a member of that narrower union type) would otherwise fail
     // toEqual's generic inference (bound to the `expect(...)` receiver's type) under tsc.
@@ -43,6 +56,8 @@ describe("readHistoryPage", () => {
         "workspace_sources_changed", "workspace_policy_changed", "workspace_operation_changed", "workspace_metadata_changed", "workspace_instructions_changed",
         // ComputerV2 wake triggers (2026-10-12): the armed/ended pair (flat, bounded strings; never the model's note).
         "wake_armed", "wake_ended",
+        // Reply files (2026-12): a `send_file` call's files at the call's place (20 -> 21).
+        "reply_files",
       ].sort(),
     );
     expect(HISTORY_EVENT_TYPES.has("thinking_delta" as SessionEvent["type"])).toBe(false);

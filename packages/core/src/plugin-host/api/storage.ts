@@ -92,6 +92,7 @@ export class SyncedStores {
   readonly #backend: SyncedStoreBackend;
   readonly #listeners = new Map<string, Listeners<string>>();
   readonly #changed: ((pluginId: string, key: string) => void) | undefined;
+  readonly #all = new Listeners<{ pluginId: string; key: string }>();
 
   /** `changed` hears every key that changes, of every plugin (the daemon tells each plugin's own UI layer). */
   constructor(backend: SyncedStoreBackend, opts: { changed?(pluginId: string, key: string): void } = {}) {
@@ -101,6 +102,7 @@ export class SyncedStores {
 
   #emit(pluginId: string, key: string): void {
     this.#listeners.get(pluginId)?.emit(key);
+    this.#all.emit({ pluginId, key });
     try {
       this.#changed?.(pluginId, key);
     } catch {
@@ -135,6 +137,39 @@ export class SyncedStores {
 
   keys(pluginId: string): string[] {
     return Object.keys(this.#backend.read(pluginId)).filter((k) => STORE_KEY_RE.test(k) && !OBJECT_NAMES.has(k)).sort();
+  }
+
+  /** What of a plugin's store syncs between a person's computers (lead L12): every plain key; the `moss.` keys (the add-on
+   *  hashes this person OK'd on this computer) stay local. */
+  syncedView(pluginId: string): Record<string, unknown> {
+    const out: Record<string, unknown> = {};
+    for (const [k, v] of Object.entries(this.#backend.read(pluginId))) {
+      if (STORE_KEY_RE.test(k) && !OBJECT_NAMES.has(k)) out[k] = v;
+    }
+    return out;
+  }
+
+  /** Another computer's whole store for this plugin: replaces every plain key, keeps this computer's `moss.` keys, and
+   *  tells the listeners of each key that changed. A store with a bad key or value, or over `SYNCED_STORE_LIMIT_BYTES` once
+   *  this computer's own keys are counted, is refused and nothing changes. */
+  replaceFromSync(pluginId: string, incoming: Record<string, unknown>): string[] {
+    const current = this.#backend.read(pluginId);
+    const next: Record<string, unknown> = {};
+    for (const [k, v] of Object.entries(current)) if (!STORE_KEY_RE.test(k) && !OBJECT_NAMES.has(k)) next[k] = v;
+    for (const [k, v] of Object.entries(incoming)) next[checkKey(k)] = jsonValue(v);
+    const size = new TextEncoder().encode(JSON.stringify(next)).length;
+    if (size > SYNCED_STORE_LIMIT_BYTES) throw new ContractError("refused", `the synced store holds up to ${SYNCED_STORE_LIMIT_BYTES} bytes; this would make it ${size}`);
+    const keys = new Set([...Object.keys(current), ...Object.keys(next)]);
+    const changed = [...keys].filter((k) => JSON.stringify(current[k]) !== JSON.stringify(next[k]));
+    if (changed.length === 0) return [];
+    this.#backend.write(pluginId, next);
+    for (const k of changed) if (STORE_KEY_RE.test(k)) this.#emit(pluginId, k);
+    return changed;
+  }
+
+  /** Every key change of every plugin, here or from another computer. */
+  watchAll(fn: (pluginId: string, key: string) => void): Unsubscribe {
+    return this.#all.add((c) => fn(c.pluginId, c.key));
   }
 
   /** A key changed, here or (once lane H syncs it) from another computer: `changed` tells the listeners. */

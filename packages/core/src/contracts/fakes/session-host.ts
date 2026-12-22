@@ -7,7 +7,7 @@ import type { ApprovalBroker } from "../approval-broker";
 import { compareStamps, type Clock } from "../clock";
 import { ContractError, Listeners, type Unsubscribe } from "../common";
 import {
-  originOf,
+  DELIVERY_ID_MAX, originOf,
   type AgentStopReason, type DeliveredInput, type Disposition, type SessionDriver, type SessionHost, type SessionRecord,
   type SessionRecordBody, type SessionSpec, type TurnControl, type TurnEnd, type TurnInput, type UserInput,
 } from "../session-host";
@@ -28,6 +28,8 @@ interface Hosted {
   asleep: boolean;
   /** The bots whose conversation or side thread delivered to it. */
   wrote: Set<string>;
+  /** The deliveries' ids it recorded, with the first answer each got. */
+  deliveryIds: Map<string, { disposition: Disposition }>;
 }
 
 export class FakeSessionHost implements SessionHost {
@@ -59,7 +61,7 @@ export class FakeSessionHost implements SessionHost {
       ...(spec.routine === undefined ? {} : { routine: spec.routine }),
       ...(spec.definition === undefined ? {} : { definition: spec.definition }),
     };
-    const s: Hosted = { view, driver, log: [], subscribers: new Listeners(), queue: [], asleep: false, wrote: new Set() };
+    const s: Hosted = { view, driver, log: [], subscribers: new Listeners(), queue: [], asleep: false, wrote: new Set(), deliveryIds: new Map() };
     this.#sessions.set(id, s);
     this.#record(s, { type: "status", status: "ready" });
     this.#watchers.emit({ ...view });
@@ -80,7 +82,7 @@ export class FakeSessionHost implements SessionHost {
 
   async sendUser(id: string, input: Omit<UserInput, "from">): Promise<{ disposition: Disposition }> {
     const s = this.#live(id);
-    if (s.asleep) throw new ContractError("bot_asleep", "can't reach the computer running this bot; the draft is kept");
+    if (s.asleep) throw new ContractError("bot_asleep", "can't reach the environment running this bot; the draft is kept");
     if (s.view.kind === "side-thread") throw new ContractError("refused", "a side thread takes no messages from the user");
     const full: UserInput = { from: "user", ...input, sentAt: clampSentAt(input.sentAt, this.#clock.now()) };
     if (s.running && s.view.kind === "bot") {
@@ -104,11 +106,19 @@ export class FakeSessionHost implements SessionHost {
 
   async deliver(id: string, input: DeliveredInput): Promise<{ disposition: Disposition }> {
     const s = this.#live(id);
+    // The same delivery sent again answers its first answer and records nothing.
+    if (input.deliveryId !== undefined) {
+      if (input.deliveryId.length === 0 || input.deliveryId.length > DELIVERY_ID_MAX) throw new ContractError("invalid", `a delivery id is 1 to ${DELIVERY_ID_MAX} characters`);
+      const seen = s.deliveryIds.get(input.deliveryId);
+      if (seen !== undefined) return { ...seen };
+    }
     if (input.from === "note") {
       this.#record(s, { type: "input", input, disposition: "note" });
+      if (input.deliveryId !== undefined) s.deliveryIds.set(input.deliveryId, { disposition: "note" });
       return { disposition: "note" };
     }
     const accepted = this.#accept(s, input);
+    if (input.deliveryId !== undefined) s.deliveryIds.set(input.deliveryId, accepted);
     // A bot's own conversation or side thread delivering to it: remembered (the real host's record, `botsThatWrote`).
     const from = input.from === "session" ? input.session : input.from === "bot" ? input.session : undefined;
     const sender = from === undefined ? undefined : this.#sessions.get(from)?.view;
@@ -120,8 +130,11 @@ export class FakeSessionHost implements SessionHost {
     return [...(this.#sessions.get(id)?.wrote ?? [])];
   }
 
-  async interrupt(id: string): Promise<void> {
+  /** `by: "user"`: the person's Stop, as the real host takes it: their own messages waiting in line come out of it (the real
+   *  host also records each not run); another session's stay. */
+  async interrupt(id: string, o: { by?: "user" } = {}): Promise<void> {
     const s = this.#live(id);
+    if (o.by === "user" && s.running) s.queue = s.queue.filter((i) => i.from !== "user");
     if (s.running) await this.#interruptStep(s);
   }
 

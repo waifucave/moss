@@ -83,8 +83,8 @@ describe("the computerProviders handler", () => {
     expect(await provider.list({ label: "computer-cloud7" }, ctx)).toMatchObject([{ serverId: "108", label: "computer-cloud7" }]);
     // Another computer's server, or the hand-made one, by id: refused, untouched.
     for (const a of [{ serverId: "102", label: "computer-cloud0" }, { serverId: "900", label: "computer-cloud0" }]) {
-      expect(((await provider.delete({ ...a, region: "fsn1" }, ctx).catch((e: Error) => e)) as Error).message).toContain("isn't the MOSS computer");
-      expect(((await provider.resize({ ...a, region: "fsn1", size: "cx52" }, ctx).catch((e: Error) => e)) as Error).message).toContain("isn't the MOSS computer");
+      expect(((await provider.delete({ ...a, region: "fsn1" }, ctx).catch((e: Error) => e)) as Error).message).toContain("isn't the MOSS environment");
+      expect(((await provider.resize({ ...a, region: "fsn1", size: "cx52" }, ctx).catch((e: Error) => e)) as Error).message).toContain("isn't the MOSS environment");
     }
     expect(h.servers.get(102)!.server_type).toBe("cx22");
     expect(h.servers.has(900)).toBe(true);

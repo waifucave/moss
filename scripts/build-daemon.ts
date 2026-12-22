@@ -12,6 +12,9 @@
 //   bun run build:daemon --plugins-manifest <file>        embed the bundled plugins' manifest (#259: the release
 //                                                         builds measure the staged tree; packages/core/src/
 //                                                         bundled-plugins-dir.ts). Without one the core bundles none
+//   bun run build:daemon --profile dev|dist               whose identity the screen helper's app carries (dist by default)
+//   bun run build:daemon --require-screen                 refuse to finish a darwin-arm64 build without MOSS Screen.app (the release
+//                                                         and the packaged staging pass it; a plain dev build goes on without it)
 //   bun run build:daemon --test-build                     a test-marked core (scripts/test-build.ts; macOS's, for
 //                                                         scripts/release/build.ts --test-build, and linux-x64's,
 //                                                         for the Linux compiled-engine acceptance job; never packaged:
@@ -26,7 +29,9 @@
 //
 // Beside it go the binaries that run code not the core's own (scripts/bundled-binaries.ts): `moss-plugin-bun`, the
 // pinned Bun's release build for the target (checked against its pinned SHA-256), and on macOS `moss-process-holder`,
-// built from the installed agent runtime's source. Each is signed ad hoc under its own identifier here.
+// built from the installed agent runtime's source. Each is signed ad hoc under its own identifier here. Also on macOS the screen
+// helper's app, `MOSS Screen.app` (native/screen/macos built with `swift build`, wrapped as an app by scripts/bundled-binaries.ts,
+// signed ad hoc as a bundle): where swift is missing a plain build says so in one line and goes on, `--require-screen` refuses.
 //
 // Output: dist/daemon/<target>/moss-core (moss-core.exe on Windows), with its size and SHA-256 printed. The
 // binary is unsigned on every OS: the dev daemon signs its own copy on macOS (scripts/dev-daemon.ts), and release
@@ -41,7 +46,7 @@ import { DIST_BUILD_DEFINE } from "../packages/core/src/build-kind";
 import { BUNDLED_MANIFEST_FILE, parseBundledManifest } from "../packages/core/src/bundled-plugins-dir";
 import { HOST_BUNDLE_FILES } from "../packages/core/src/plugin-host/bundles";
 import { bunPinProblem, thisBunFirst } from "./bun-pin";
-import { bundledFiles, buildHolder, HOLDER_FILE, stagePluginBun } from "./bundled-binaries";
+import { bundledFiles, buildHolder, buildScreenApp, HOLDER_FILE, SCREEN_APP_FILE, screenBuildArgs, stagePluginBun } from "./bundled-binaries";
 import { GATE_SKIPPED, gateMayRun, internalEntriesLine } from "./internal-entries";
 import { sealFile } from "./seal-bun-doors";
 import { TEST_BUILD_LABEL, testBuildDefineArg, testBuildMarkerProblems } from "./test-build";
@@ -74,10 +79,27 @@ export function daemonOutput(target: DaemonTarget): string {
 }
 
 const COMPILE = "bun build --compile";
-/** A release's TLS trusts the OS's certificate store (Bun's bundled roots plus what the OS trusts: a corporate CA its
- *  IT installs there), never a CA from the environment (`build-kind.ts`'s refusal). Adding to the OS store takes the
- *  user's authentication on macOS and root on Linux. Baked into the binary's execArgv, so nothing at run time sets it. */
-export const DIST_EXEC_ARGV = "--compile-exec-argv=--use-system-ca";
+/** The compiled core's preload (packages/cli/src/sync-clock-preload.ts): an entry of the compile, named in the binary by
+ *  its path under `--root src`, and run before main.ts's modules load so the sync-call clock times every sync call. */
+export const SYNC_CLOCK_PRELOAD_ENTRY = "src/sync-clock-preload.ts";
+const SYNC_CLOCK_PRELOAD_JS = "sync-clock-preload.js";
+/** Where a compiled binary keeps its entries: `/$bunfs/root/`, and `B:/~BUN/root/` on Windows (build-kind.ts). */
+export function embeddedRoot(target: DaemonTarget): string {
+  return target.startsWith("windows-") ? "B:/~BUN/root/" : "/$bunfs/root/";
+}
+/** The exec argv the compile scripts carry (a POSIX shell, `bun run`, a macOS or Linux build): the preload alone. */
+export const PACKAGE_EXEC_ARGV = `'--compile-exec-argv=--preload=/$bunfs/root/${SYNC_CLOCK_PRELOAD_JS}'`;
+/** A release's exec argv, which replaces the scripts' (`--compile-exec-argv` is one flag: its value holds both):
+ *  - its TLS trusts the OS's certificate store (Bun's bundled roots plus what the OS trusts: a corporate CA its IT installs
+ *    there), never a CA from the environment (`build-kind.ts`'s refusal). Adding to the OS store takes the user's
+ *    authentication on macOS and root on Linux. Baked into the binary's execArgv, so nothing at run time sets it;
+ *  - the sync-call clock's preload, at the target's own embedded root.
+ *  Quoted for the shell `runScriptLine` uses on the building computer: cmd.exe on Windows (where `$` is plain and only
+ *  double quotes group), `/bin/sh` elsewhere (where single quotes keep `$bunfs` from expanding). */
+export function distExecArgv(target: DaemonTarget, platform: NodeJS.Platform = process.platform): string {
+  const value = `--compile-exec-argv=--use-system-ca --preload=${embeddedRoot(target)}${SYNC_CLOCK_PRELOAD_JS}`;
+  return platform === "win32" ? `"${value}"` : `'${value}'`;
+}
 const COMPILE_CORE_OUTFILE = "--outfile ../../dist/moss-core";
 /** Where `--plugins-manifest`'s file is copied for the compile (relative to packages/cli, beside the worker bundles):
  *  the compile step embeds it as a file (Bun.embeddedFiles), which the core reads as its bundled-plugins manifest. */
@@ -94,13 +116,15 @@ export const MANIFEST_EMBED = `.build/${BUNDLED_MANIFEST_FILE}`;
  *  it out as the per-user install does). */
 export const TEST_BUILD_TARGETS: readonly DaemonTarget[] = ["darwin-arm64", "linux-x64", "windows-x64"];
 
-export function daemonCompileCommand(compileCoreScript: string, target: DaemonTarget, embedManifest = false, testBuild = false, buildStamp?: string): string {
+export function daemonCompileCommand(compileCoreScript: string, target: DaemonTarget, embedManifest = false, testBuild = false, buildStamp?: string, platform: NodeJS.Platform = process.platform): string {
   if (testBuild && !TEST_BUILD_TARGETS.includes(target)) throw new Error(`a test-marked core is built for ${TEST_BUILD_TARGETS.join(" and ")} only, not ${target}`);
   if (buildStamp !== undefined && !/^\d{14}$/.test(buildStamp)) throw new Error(`a build stamp is 14 digits (UTC YYYYMMDDHHMMSS), not ${JSON.stringify(buildStamp)}`);
   if (compileCoreScript.split(COMPILE).length !== 2) throw new Error(`compile:core no longer has exactly one \`${COMPILE}\` — update scripts/build-daemon.ts`);
   if (compileCoreScript.split(COMPILE_CORE_OUTFILE).length !== 2) throw new Error(`compile:core no longer writes ${COMPILE_CORE_OUTFILE} — update scripts/build-daemon.ts`);
+  if (compileCoreScript.split(PACKAGE_EXEC_ARGV).length !== 2) throw new Error(`compile:core no longer carries ${PACKAGE_EXEC_ARGV} once — update scripts/build-daemon.ts`);
   return compileCoreScript
-    .replace(COMPILE, `${COMPILE} --target=${DAEMON_TARGETS[target]} ${DIST_EXEC_ARGV}`)
+    .replace(COMPILE, `${COMPILE} --target=${DAEMON_TARGETS[target]}`)
+    .replace(PACKAGE_EXEC_ARGV, distExecArgv(target, platform))
     .replace(COMPILE_CORE_OUTFILE, `${embedManifest ? `${MANIFEST_EMBED} ` : ""}--outfile ../../${daemonOutput(target)}`)
     .replaceAll("bun build ", `bun build --define ${DIST_BUILD_DEFINE} --define ${testBuildDefineArg(testBuild)}${buildStamp === undefined ? "" : ` --define ${ENGINE_BUILD_DEFINE_NAME}=${buildStamp}`} `);
 }
@@ -122,6 +146,10 @@ export interface BuildDaemonArgs {
   pluginsManifest?: string;
   /** A test-marked core (scripts/test-build.ts): `TEST_BUILD_TARGETS` only. */
   testBuild?: boolean;
+  /** Whose identity the screen helper's app carries (`dist` when not given); the dev daemon builds its own through `buildScreenApp`. */
+  profile?: "dist" | "dev";
+  /** A darwin-arm64 build without `MOSS Screen.app` is an error, not a note. */
+  requireScreen?: boolean;
 }
 
 /** `host` is this machine's target (`hostTarget()`), passed in so the parse stays pure. */
@@ -131,9 +159,17 @@ export function parseBuildDaemonArgs(argv: readonly string[], host: DaemonTarget
   let dryRun = false;
   let pluginsManifest: string | undefined;
   let testBuild = false;
+  let profile: "dist" | "dev" | undefined;
+  let requireScreen = false;
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i]!;
     if (a === "--smoke") smoke = true;
+    else if (a === "--require-screen") requireScreen = true;
+    else if (a === "--profile" || a.startsWith("--profile=")) {
+      const value = a === "--profile" ? argv[++i] : a.slice("--profile=".length);
+      if (value !== "dist" && value !== "dev") throw new Error("--profile takes dist or dev");
+      profile = value;
+    }
     else if (a === "--test-build") testBuild = true;
     else if (a === "--dry-run") dryRun = true;
     else if (a === "--plugins-manifest" || a.startsWith("--plugins-manifest=")) {
@@ -146,7 +182,7 @@ export function parseBuildDaemonArgs(argv: readonly string[], host: DaemonTarget
       const unknown = list.filter((t) => !(t in DAEMON_TARGETS));
       if (list.length === 0 || unknown.length > 0) throw new Error(`--target takes some of ${Object.keys(DAEMON_TARGETS).join(", ")}${unknown.length > 0 ? ` (not ${unknown.join(", ")})` : ""}`);
       targets = [...new Set(list as DaemonTarget[])];
-    } else throw new Error(`unknown argument ${a} (usage: build:daemon [--target <t>[,<t>…] | --all] [--smoke] [--dry-run] [--plugins-manifest <file>] [--test-build])`);
+    } else throw new Error(`unknown argument ${a} (usage: build:daemon [--target <t>[,<t>…] | --all] [--smoke] [--dry-run] [--plugins-manifest <file>] [--test-build] [--profile dist|dev] [--require-screen])`);
   }
   if (targets === undefined) {
     if (host === undefined) throw new Error(`this machine runs none of the targets (${Object.keys(DAEMON_TARGETS).join(", ")}): name one with --target`);
@@ -154,7 +190,7 @@ export function parseBuildDaemonArgs(argv: readonly string[], host: DaemonTarget
   }
   if (smoke && (host === undefined || !targets.includes(host))) throw new Error("--smoke runs the host's own binary: include this machine's target");
   if (testBuild && targets.some((t) => !TEST_BUILD_TARGETS.includes(t))) throw new Error(`--test-build makes a core for ${TEST_BUILD_TARGETS.join(" and ")} only (not ${targets.filter((t) => !TEST_BUILD_TARGETS.includes(t)).join(", ")})`);
-  return { targets, smoke, dryRun, ...(pluginsManifest === undefined ? {} : { pluginsManifest }), ...(testBuild ? { testBuild } : {}) };
+  return { targets, smoke, dryRun, ...(pluginsManifest === undefined ? {} : { pluginsManifest }), ...(testBuild ? { testBuild } : {}), ...(profile === undefined ? {} : { profile }), ...(requireScreen ? { requireScreen } : {}) };
 }
 
 /**
@@ -346,18 +382,18 @@ export function embeddedHostBundlesLine(binary: string, testBuild = false): stri
 }
 
 /** `__worker-entry-probe` (no home, Keychain or daemon) on a built core: a compiled Worker entry
- *  (`./fd-receiver-worker.ts` and `./linux-supervisor-worker.ts`, named as `./embedded-worker.ts` is) load inside the binary, on every OS. Throws when not. */
+ *  (`./fd-receiver-worker.ts`, `./linux-supervisor-worker.ts`, `./project-keys-worker.ts` and `./win-profile-worker.ts`, named as `./embedded-worker.ts` is) load inside the binary, on every OS. Throws when not. */
 export function workerEntryLine(binary: string, testBuild = false): string {
   const home = mkdtempSync(join(tmpdir(), "moss-build-daemon-worker-"));
   try {
-    for (const entry of ["./fd-receiver-worker.ts", "./linux-supervisor-worker.ts"]) {
+    for (const entry of ["./fd-receiver-worker.ts", "./linux-supervisor-worker.ts", "./project-keys-worker.ts", "./win-profile-worker.ts"]) {
       const r = spawnSync(binary, ["__worker-entry-probe", entry], { env: probeEnv(home, testBuild), encoding: "utf8", timeout: 60_000 });
       const out = (r.stdout ?? "").trim().split("\n").at(-1) ?? "";
       let ok = false;
       try { ok = (JSON.parse(out) as { ok?: unknown }).ok === true; } catch { ok = false; }
       if (r.status !== 0 || !ok) throw new Error(`${binary} __worker-entry-probe ${entry}: exit ${r.status ?? r.signal}, printed ${JSON.stringify(out.slice(0, 300))}${r.stderr ? ` (stderr: ${r.stderr.trim().slice(0, 600)})` : ""}: a compiled Worker entry doesn't resolve (is compile:core's \`--root src\` still there?)`);
     }
-    return "Worker entries resolve (the worker-entry probe loaded ./fd-receiver-worker.ts and ./linux-supervisor-worker.ts)";
+    return "Worker entries resolve (the worker-entry probe loaded ./fd-receiver-worker.ts, ./linux-supervisor-worker.ts, ./project-keys-worker.ts and ./win-profile-worker.ts)";
   } finally {
     rmSync(home, { recursive: true, force: true });
   }
@@ -381,6 +417,7 @@ async function buildTargets(args: BuildDaemonArgs, root: string, cliDir: string,
     const output = join(root, ...daemonOutput(target).split("/"));
     if (args.dryRun) {
       console.log(`build:daemon: ${target}: (in packages/cli) ${command}`);
+      if (target === "darwin-arm64") console.log(`build:daemon: ${target}: the screen helper's app (${args.profile ?? "dist"}${args.requireScreen ? ", required" : ""}): ${screenBuildArgs().join(" ")}, wrapped as ${SCREEN_APP_FILE}`);
       continue;
     }
     console.log(`build:daemon: ${target}: compiling…`);
@@ -416,6 +453,20 @@ async function buildTargets(args: BuildDaemonArgs, root: string, cliDir: string,
         buildHolder(root, join(dirname(output), HOLDER_FILE));
       }
       console.log(`build:daemon: ${target}: beside it ${bundledFiles(target).join(", ")}`);
+      // The screen helper's app (macOS, Apple silicon): built here with swift and wrapped, or said to be missing in one line.
+      if (target === "darwin-arm64") {
+        const appOut = join(dirname(output), SCREEN_APP_FILE);
+        rmSync(appOut, { recursive: true, force: true }); // never a stale one beside a new core
+        const screen = process.platform === "darwin"
+          ? buildScreenApp({ root, out: appOut, version, kind: args.profile ?? "dist" })
+          : { ok: false as const, reason: `${SCREEN_APP_FILE} builds on macOS only` };
+        if (screen.ok) {
+          console.log(`build:daemon: ${target}: beside it ${SCREEN_APP_FILE} (${args.profile ?? "dist"}); its executable holds the checkout's or the account's path: ${screen.holdsBuilderPath}`);
+          if (screen.holdsBuilderPath && args.requireScreen === true) throw new Error(`${SCREEN_APP_FILE}'s executable holds a path of this machine (the release's name scan would refuse it): the build line's path-hygiene flags (scripts/bundled-binaries.ts) are not enough`);
+        }
+        else if (args.requireScreen === true) throw new Error(`${SCREEN_APP_FILE} can't be built: ${screen.reason}`);
+        else console.log(`build:daemon: ${target}: no ${SCREEN_APP_FILE} (${screen.reason}): screen control is unavailable in this build`);
+      }
     } catch (err) {
       console.error(`build:daemon: ${target}: ${(err as Error).message}`);
       return 1;

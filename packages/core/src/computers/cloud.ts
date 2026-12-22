@@ -181,7 +181,7 @@ export class FileCloudStateStore implements CloudStateStore {
     const all = Array.isArray(v.vms) ? v.vms : [];
     const vms = all.filter((m, i) => {
       const ok = typeof m?.name === "string" && COMPUTER_NAME_RE.test(m.name);
-      if (!ok) this.#log?.(`cloud.json: machine record ${i + 1} dropped (its name isn't a computer name)`);
+      if (!ok) this.#log?.(`cloud.json: machine record ${i + 1} dropped (its name isn't an environment name)`);
       return ok;
     });
     return { vms, kept: Array.isArray(v.kept) ? v.kept : [], tokens: Array.isArray(v.tokens) ? v.tokens : [] };
@@ -356,7 +356,7 @@ export class CloudComputers {
       } catch (e) {
         const reason = e instanceof Error ? e.message : String(e);
         out.failed.push({ name, reason });
-        this.#o.log?.(`cloud computer ${name}: ${reason}`);
+        this.#o.log?.(`cloud environment ${name}: ${reason}`);
       }
     };
     for (const f of folders) {
@@ -370,13 +370,13 @@ export class CloudComputers {
     for (const id of new Set([...this.#o.providerIds(), ...folders.map((f) => f.provider), ...this.#state.vms.map((v) => v.provider)])) {
       const p = this.#o.provider(id);
       if (!p) {
-        unreachable.set(id, `no computer provider ${id}`);
+        unreachable.set(id, `no environment provider ${id}`);
         continue;
       }
       try {
         for (const vm of await p.list({})) if (vm.state !== "gone") found.set(vm.label, { provider: id, vm });
       } catch (e) {
-        unreachable.set(id, `the computer provider ${id} couldn't be asked for its VMs (${(e as Error).message}); nothing was changed`);
+        unreachable.set(id, `the environment provider ${id} couldn't be asked for its VMs (${(e as Error).message}); nothing was changed`);
         this.#o.log?.(`cloud provider ${id} can't be asked for its VMs: ${(e as Error).message}`);
       }
     }
@@ -385,15 +385,15 @@ export class CloudComputers {
       const label = cloudLabelOf(f.folder);
       seen.add(label);
       await attempt(f.name, async () => {
-        if (!COMPUTER_NAME_RE.test(f.name)) throw new ContractError("invalid", `${f.name} isn't a computer name`);
+        if (!COMPUTER_NAME_RE.test(f.name)) throw new ContractError("invalid", `${f.name} isn't an environment name`);
         // The card shows the whole image name (the yes is bound to it); a name too long to show whole is refused, never cut.
         if (f.image !== undefined && Array.from(f.image).length > CLOUD_IMAGE_MAX) throw new ContractError("invalid", `${f.name}'s image name is longer than ${CLOUD_IMAGE_MAX} characters`);
         const why = unreachable.get(f.provider);
         if (why) throw new ContractError("not_installed", why);
         const other = this.#state.vms.find((v) => v.name === f.name && v.label !== label);
-        if (other) throw new ContractError("conflict", `${f.name} is ${other.folder}'s computer already`);
+        if (other) throw new ContractError("conflict", `${f.name} is ${other.folder}'s environment already`);
         const renamed = this.#state.vms.find((v) => v.label === label && v.name !== f.name);
-        if (renamed) throw new ContractError("conflict", `${f.folder}'s computer is ${renamed.name}; rename it in the tree, not in its folder`);
+        if (renamed) throw new ContractError("conflict", `${f.folder}'s environment is ${renamed.name}; rename it in the tree, not in its folder`);
         const there = found.get(label);
         if (there) {
           const vm = this.#adopt(f, label, there.vm, out);
@@ -458,7 +458,7 @@ export class CloudComputers {
   async delete(name: string, why: "folder-removed" | "asked" = "asked"): Promise<boolean> {
     const tenure = this.#mustAct();
     const vm = this.#state.vms.find((v) => v.name === name);
-    if (!vm) throw new ContractError("not_found", `no cloud computer ${name}`);
+    if (!vm) throw new ContractError("not_found", `no cloud environment ${name}`);
     const p = this.#provider(vm.provider);
     const there = (await p.list({ label: vm.label })).find((x) => x.label === vm.label && x.state !== "gone");
     if (!there) {
@@ -487,7 +487,7 @@ export class CloudComputers {
         this.#save();
         const p = this.#o.provider(vm.provider);
         if (p?.paired && vm.serverId) {
-          await p.paired({ serverId: vm.serverId, label: vm.label, region: vm.region }).catch((e: Error) => this.#o.log?.(`cloud computer ${name}: its user-data wasn't cleared (${e.message})`));
+          await p.paired({ serverId: vm.serverId, label: vm.label, region: vm.region }).catch((e: Error) => this.#o.log?.(`cloud environment ${name}: its user-data wasn't cleared (${e.message})`));
         }
         const folder = folders().find((f) => f.name === name);
         if (folder?.makeMain !== "no" && this.#o.makeMain && (await this.#o.confirm({ kind: "cloud-make-main", name })) === true && this.#stillMain(tenure)) {
@@ -570,7 +570,7 @@ export class CloudComputers {
     try {
       this.#o.dropTicket?.(name);
     } catch (e) {
-      this.#o.log?.(`cloud computer ${name}: its join ticket wasn't given up (${(e as Error).message})`);
+      this.#o.log?.(`cloud environment ${name}: its join ticket wasn't given up (${(e as Error).message})`);
     }
   }
 
@@ -661,7 +661,7 @@ export class CloudComputers {
 
   /** Still the main under the tenure a change started in: refused otherwise, before anything happens. */
   #guard(tenure: string): void {
-    if (!this.#stillMain(tenure)) throw new ContractError("not_main", "this computer lost the main computer's lease; nothing was done");
+    if (!this.#stillMain(tenure)) throw new ContractError("not_main", "this environment lost the main environment's lease; nothing was done");
   }
 
   #stillMain(tenure: string): boolean {
@@ -670,7 +670,7 @@ export class CloudComputers {
 
   #mustAct(): string {
     const tenure = this.#o.authority.tenure();
-    if (!this.#o.authority.canAct() || tenure === undefined) throw new ContractError("not_main", "only the main computer changes cloud computers");
+    if (!this.#o.authority.canAct() || tenure === undefined) throw new ContractError("not_main", "only the main environment changes cloud environments");
     return tenure;
   }
 
@@ -693,7 +693,7 @@ export class CloudComputers {
 
   #provider(id: string): CloudProviderHandler {
     const p = this.#o.provider(id);
-    if (!p) throw new ContractError("not_installed", `no computer provider ${id}`);
+    if (!p) throw new ContractError("not_installed", `no environment provider ${id}`);
     return p;
   }
 
@@ -761,7 +761,7 @@ export class CloudComputers {
           // kept mark made now would outlast switching it on again and hide a machine whose folder was removed meanwhile.
           if (action === "remove") for (const v of mine()) this.#keep(v.label);
           this.#save();
-          this.#o.log?.(`cloud computers ${names.join(", ")}: kept; once the provider is removed MOSS can no longer manage them and they keep billing until you delete them in the provider's own console`);
+          this.#o.log?.(`cloud environments ${names.join(", ")}: kept; once the provider is removed MOSS can no longer manage them and they keep billing until you delete them in the provider's own console`);
           return "kept" as const;
         },
       };

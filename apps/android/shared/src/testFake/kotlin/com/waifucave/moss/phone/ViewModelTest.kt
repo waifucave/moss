@@ -185,6 +185,57 @@ class ViewModelTest {
         assertTrue(c.sessions().any { it.id == id })
     }
 
+    @Test fun searchFindsOlderMessagesWithoutMarkingTheConversationRead() = runTest {
+        val c = fake()
+        val model = BotsListModel(c, MemoryPinStore())
+        model.load()
+        c.setConversation("s_alpha", List(75) { index ->
+            ChatMessage("s_alpha#$index", MessageRole.user, if (index == 3) "Earlier match" else "Recent", index.toLong())
+        })
+        val hits = mutableListOf<String>()
+        assertTrue(model.search("earlier match") { _, message -> hits.add(message.id) })
+        assertEquals(listOf("s_alpha#3"), hits)
+        assertTrue(c.markedRead.isEmpty())
+    }
+
+    @Test fun activityUsesEveryEngineMoodAndIgnoresOlderUpdates() = runTest {
+        val model = BotsListModel(fake(), MemoryPinStore())
+        model.load()
+        for ((index, mood) in BotMood.entries.withIndex()) {
+            model.apply(EngineEvent.Activity(BotActivity("alpha", mood, index.toLong() + 1)))
+            model.apply(EngineEvent.Activity(BotActivity("alpha", BotMood.idle, 0)))
+            assertEquals(mood, model.rows.single { it.id == "alpha" }.activity)
+        }
+    }
+
+    @Test fun retryKeepsStartChoices() = runTest {
+        val c = fake()
+        val m = NewSessionModel(c, "Studio")
+        m.load()
+        m.chooseModel("claude-opus")
+        m.effort = "low"
+        m.pickedFolder = m.folders.last()
+        val folder = m.folder
+        c.failNext = FakeEngineClient.Failure("down")
+        m.load()
+        assertTrue(m.loadFailed)
+        m.load()
+        assertFalse(m.loadFailed)
+        assertEquals("claude-opus", m.model)
+        assertEquals("low", m.effort)
+        assertEquals(folder, m.folder)
+        m.chooseBackend("moss-code")
+        m.typedFolder = "personal/project"
+        val chosen = m.model to m.effort
+        c.failNext = FakeEngineClient.Failure("down")
+        m.load()
+        assertTrue(m.loadFailed)
+        m.load()
+        assertEquals("moss-code", m.backend)
+        assertEquals("personal/project", m.folder)
+        assertEquals(chosen, m.model to m.effort)
+    }
+
     @Test fun newSessionDefaultsFollowTheAgentChosen() = runTest {
         val m = NewSessionModel(fake(), "Studio")
         m.load()
@@ -220,7 +271,7 @@ class ViewModelTest {
 
     @Test fun pairingHappyPath() = runTest {
         val c = fake(Scenario.unpaired)
-        val p = PairingModel(c)
+        val p = PairingModel(c, PhoneApp.moss)
         p.scanned("moss-pair:abc")
         val step = p.step as PairingModel.Step.Confirming
         assertEquals(4, step.proposal.words.size)
@@ -231,7 +282,7 @@ class ViewModelTest {
 
     @Test fun pairingRejectsForeignCodeAndCanCancel() = runTest {
         val c = fake(Scenario.unpaired)
-        val p = PairingModel(c)
+        val p = PairingModel(c, PhoneApp.moss)
         p.scanned("https://example.com")
         assertEquals(PairingModel.Step.Failed(PairingError.unreadableCode), p.step)
         p.retry()
@@ -337,7 +388,7 @@ class ViewModelTest {
         assertEquals(6, rows.size)
         assertTrue(rows.none { it.closing })
         assertEquals(
-            listOf("Answered", "Answered by a plugin", "Skipped", "Withdrawn", "Ended: your computer stopped", "Closed"),
+            listOf("Answered", "Answered by a plugin", "Skipped", "Withdrawn", "Ended: your environment stopped", "Closed"),
             rows.map { it.state.status?.title },
         )
         assertEquals("calendar-sync", rows[1].state.status?.detail)
@@ -442,5 +493,63 @@ class ViewModelTest {
         assertNull(m.create())
         assertTrue(m.errorText!!.startsWith("This phone has made 5 bots today"))
         assertEquals("One more", m.name)
+    }
+
+    // Read again (a set-aside, missed events): the iPhone's rows, case for case.
+
+    private fun said(m: ConversationModel) = m.messages.map { it.text }
+    private fun rec(seq: Long, text: String, at: Long, role: MessageRole = MessageRole.user, device: String? = null) =
+        ChatMessage("s_alpha#$seq", role, text, at, device)
+
+    /**
+     * An open conversation while the computer sets its records aside (the runner's record lands where they were) and later gets
+     * them back (each late copy at the place it was shown under): every record once, in the computer's order, never blank.
+     */
+    @Test fun anOpenConversationAcrossASetAsideAndADeliveryShowsEveryRecordOnceInOrder() = runTest {
+        val c = fake(Scenario.quiet)
+        val base = EarlierShown.BASE
+        c.setConversation("s_alpha", listOf(rec(0, "one", 1), rec(1, "two", 2)))
+        val m = ConversationModel(ConversationModel.Source.OfBot(SampleData.bots[0]), c)
+        m.load()
+        assertEquals(listOf("one", "two"), said(m))
+        val three = rec(1, "three", 3, device = "Studio")
+        c.setConversation("s_alpha", listOf(rec(0, "one", 1), three, rec(base, "Earlier on Pixel", 4, MessageRole.note), rec(base + 1, "two", 2)))
+        m.apply(EngineEvent.Message("s_alpha", three))
+        assertEquals(listOf("one", "three", "Earlier on Pixel", "two"), said(m))
+        m.apply(EngineEvent.Message("s_alpha", rec(base, "Earlier on Pixel", 4, MessageRole.note)))
+        m.apply(EngineEvent.Message("s_alpha", rec(base + 1, "two", 2)))
+        m.apply(EngineEvent.Message("s_alpha", rec(4, "four", 5)))
+        assertEquals(listOf("one", "three", "Earlier on Pixel", "two", "four"), said(m))
+        c.setConversation("s_alpha", listOf(rec(0, "one", 1), three, rec(2, "Earlier on Pixel", 4, MessageRole.note), rec(3, "two", 2), rec(4, "four", 5)))
+        m.apply(EngineEvent.EventsMissed)
+        assertEquals(listOf("one", "three", "Earlier on Pixel", "two", "four"), said(m))
+    }
+
+    /** A record the computer shows as set aside, heard live by a conversation that never read it: the page is read again. */
+    @Test fun aShownSetAsideRecordHeardLiveReadsThePageAgain() = runTest {
+        val c = fake(Scenario.quiet)
+        c.setConversation("s_alpha", listOf(rec(0, "one", 1)))
+        val m = ConversationModel(ConversationModel.Source.OfBot(SampleData.bots[0]), c)
+        m.load()
+        val shown = rec(EarlierShown.BASE + 1, "two", 2)
+        c.setConversation("s_alpha", listOf(rec(0, "one", 1), rec(EarlierShown.BASE, "Earlier on Pixel", 3, MessageRole.note), shown))
+        m.apply(EngineEvent.Message("s_alpha", shown))
+        assertEquals(listOf("one", "Earlier on Pixel", "two"), said(m))
+    }
+
+    /** Events went past unread (`Lagged`): an open conversation fills its gap from the page; a re-read that fails keeps what is shown. */
+    @Test fun missedEventsFillAnOpenConversationsGap() = runTest {
+        val c = fake(Scenario.quiet)
+        c.setConversation("s_alpha", listOf(rec(0, "one", 1)))
+        val m = ConversationModel(ConversationModel.Source.OfBot(SampleData.bots[0]), c)
+        m.load()
+        c.setConversation("s_alpha", listOf(rec(0, "one", 1), rec(1, "missed", 2), rec(2, "heard", 3)))
+        m.apply(EngineEvent.Message("s_alpha", rec(2, "heard", 3)))
+        assertEquals(listOf("one", "heard"), said(m))
+        c.failNext = FakeEngineClient.Failure("down")
+        m.apply(EngineEvent.EventsMissed)
+        assertEquals("a failed read keeps what is shown", listOf("one", "heard"), said(m))
+        m.apply(EngineEvent.EventsMissed)
+        assertEquals(listOf("one", "missed", "heard"), said(m))
     }
 }

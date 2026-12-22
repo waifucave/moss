@@ -3,7 +3,7 @@
 // come from the contract's rules (`computeRegistry`), as the fake's do, so the conformance suite pins both. Where
 // plugins come from (folders, their tree hashes and what a change since the OK does) is `folders.ts`'s; this takes
 // each one as a `RegistryInput`.
-import { APP_PARTS_SUFFIX, BUNDLED_ROOT_PLUGIN, GRANT_REVISION, type PluginClass, type PluginProvenance, type PluginSource, type PluginState, type ValidationIssue } from "@waifucave/moss-protocol";
+import { APP_PARTS_SUFFIX, BUNDLED_ROOT_PLUGIN, GRANT_REVISION, type PluginClass, type Scope, type PluginProvenance, type PluginSource, type PluginState, type ValidationIssue } from "@waifucave/moss-protocol";
 import { ContractError, Listeners, type Unsubscribe } from "../contracts/common";
 import type {
   ApproveResult, Contribution, InstallFrom, PluginRecord, PluginRegistry, RegisteredPoint, RegistryChange, SwitchResult,
@@ -13,6 +13,7 @@ import {
 } from "../contracts/plugin-registry-rules";
 import type { CoreEntries, Manifest, PointDecl } from "../contracts/sdk-types";
 import { botNameOf, contributionLabels, pluginParts } from "@waifucave/moss-plugin-sdk";
+import { blocking } from "../loop-watch";
 import type { ChangeKind } from "./changes";
 import type { PluginState as StoredState, RegistryStateFile, RegistryStore } from "./state";
 
@@ -93,6 +94,27 @@ interface Held {
   buildFailed?: { hash: string; reason: string };
   /** Its parts beside its bot are switched on (§5.5, the owner's rule of November 14): their own switch. */
   appParts: boolean;
+  /** The user's override of its scope (`plugin.setScope`); absent, the manifest's. */
+  scope?: Scope;
+}
+
+/** The parts of a scan's put, as the loop watch names them (`#update`): which of them held the loop is in the log. */
+export const PUT_STEPS = {
+  gather: "registry: put: gather the plugins",
+  save: "registry: put: save the state",
+  compute: "registry: put: compute",
+  tell: "registry: put: tell the listeners",
+} as const;
+
+/** Where a listener was added: its caller's file under src and line ("daemon.ts:4840"), or "a listener". */
+function addedAt(): string {
+  // [0] the message, [1] addedAt, [2] #named, [3] watch / watchTrees / watchRecords, [4] its caller.
+  const frame = new Error().stack?.split("\n")[4] ?? "";
+  const m = /\(?([^()\s]+?):(\d+):\d+\)?\s*$/.exec(frame.trim());
+  if (m === null) return "a listener";
+  const path = m[1]!.replace(/\\/g, "/");
+  const at = path.lastIndexOf("/src/");
+  return `${at >= 0 ? path.slice(at + 5) : path.slice(path.lastIndexOf("/") + 1)}:${m[2]}`;
 }
 
 const stableHash = (m: Manifest) => `sha256:${new Bun.CryptoHasher("sha256").update(JSON.stringify(m)).digest("hex")}`;
@@ -102,6 +124,8 @@ export class RegistryCore implements PluginRegistry {
   readonly #listeners = new Listeners<RegistryChange>();
   readonly #okCardListeners = new Listeners<{ id: string; card: string }>();
   readonly #treeListeners = new Listeners<{ id: string }>();
+  /** Told after every recompute (`watchRecords`): what the synced plugin list reads its records from. */
+  readonly #recordListeners = new Listeners<{ at: number }>();
   readonly #okCards = new Map<string, { card: string; treeHash: string; withdraw?: AbortController }>();
   /** Installed plugins' records a development folder stood over, kept after it went (until read again or removed). */
   readonly #devKept = new Set<string>();
@@ -151,6 +175,7 @@ export class RegistryCore implements PluginRegistry {
       if (enabled && state === "found") return { applied: false, card: await this.#raiseOk(parentOf(id) ?? id) };
       held.appParts = enabled;
       this.#update();
+      await this.recorded();
       return { applied: true };
     }
     if (id === BUNDLED_ROOT_PLUGIN && held.input.source === "bundled" && !enabled) throw new ContractError("refused", "MOSS's own plugin holds Settings; it stays on");
@@ -163,6 +188,7 @@ export class RegistryCore implements PluginRegistry {
     if (enabled && state === "found") return { applied: false, card: await this.#raiseOk(parentOf(id) ?? id) };
     held.enabled = enabled;
     this.#update();
+    await this.recorded();
     return { applied: true };
   }
 
@@ -201,6 +227,14 @@ export class RegistryCore implements PluginRegistry {
   }
 
   async approve(id: string, treeHash: string, selection: Readonly<Record<string, boolean>> = {}): Promise<ApproveResult> {
+    const result = this.#approve(id, treeHash, selection);
+    // The person's OK is on disk (its record and its snapshot) before it answers: a stop or a crash after the answer keeps it.
+    if (result === "approved") await this.recorded();
+    return result;
+  }
+
+  /** The OK's state, written now; its records queued (`approve` waits for them, a carried OK doesn't). */
+  #approve(id: string, treeHash: string, selection: Readonly<Record<string, boolean>>): ApproveResult {
     const held = this.#mustGet(id);
     if (held.hash !== treeHash) return "changed";
     held.approved = true;
@@ -233,20 +267,62 @@ export class RegistryCore implements PluginRegistry {
     return "approved";
   }
 
+  /** The person's OK for `treeHash` that came with the synced plugin list from another of their computers
+   *  (`synced-list.ts`), counted here with no card: the same state `approve` writes (the OK'd tree, the catalog revision, the
+   *  OK's snapshot through `onOk`), and a card waiting for this tree is withdrawn. The caller has already checked, against
+   *  the files on this computer, that `treeHash` is the tree here. `changed`: the registry's tree isn't `treeHash`.
+   *  `refused`: the person refused this tree here, and that stands. A bundled plugin and a development folder are never
+   *  OK'd this way. */
+  async approveCarried(id: string, treeHash: string): Promise<ApproveResult | "refused" | "not-carried"> {
+    const held = this.#mustGet(id);
+    if (held.input.dev === true || held.input.source === "bundled" || parentOf(id) !== undefined) return "not-carried";
+    if (held.hash !== treeHash) return "changed";
+    if (held.refused) return "refused";
+    this.#withdrawOk(id);
+    return this.approve(id, treeHash);
+  }
+
   async refuse(id: string): Promise<void> {
     this.#mustGet(id).refused = true;
     this.#okCards.delete(id);
     this.#update();
+    await this.recorded();
+  }
+
+  /** Resolves once the records a person's action wrote (the installed records, the OK snapshots, the age confirmation)
+   *  are on disk. A write that failed is the action's answer: MOSS keeps the change, serves it and tries again. */
+  async recorded(): Promise<void> {
+    try {
+      await this.#o.store.written?.();
+    } catch (err) {
+      const code = (err as NodeJS.ErrnoException | undefined)?.code ?? (err instanceof Error ? err.name : typeof err);
+      throw new ContractError("failed", `the plugin records couldn't be saved on this environment (${code}); MOSS keeps the change and tries again`);
+    }
   }
 
   watch(fn: (change: RegistryChange) => void): Unsubscribe {
-    return this.#listeners.add(fn);
+    return this.#listeners.add(this.#named(fn));
   }
+
+  /** A put's "tell" step names each listener's call by where it was added (its caller's file and line), so the loop watch
+   *  says which listener held the loop. Outside a put's tell it runs as it is. */
+  #named<T>(fn: (value: T) => void): (value: T) => void {
+    const name = `${PUT_STEPS.tell}: ${addedAt()}`;
+    return (value) => (this.#telling ? blocking(name, () => fn(value)) : fn(value));
+  }
+
+  #telling = false;
 
   /** A plugin's tree changed under its id (its tree hash or version: an update applied, a folder edited) while nothing
    *  `watch` reports changed with it (its state, reason or what it waits for). */
   watchTrees(fn: (changed: { id: string }) => void): Unsubscribe {
-    return this.#treeListeners.add(fn);
+    return this.#treeListeners.add(this.#named(fn));
+  }
+
+  /** Any recompute of the records (a switch, a scope override, an order or a folder): the synced plugin list
+   *  (`synced-list.ts`) reads its records again and sends what changed. */
+  watchRecords(fn: () => void): Unsubscribe {
+    return this.#recordListeners.add(this.#named(() => fn()));
   }
 
   /** A plugin's OK card was raised (it waits, found, for the user's answer): its id and the card's. */
@@ -264,7 +340,7 @@ export class RegistryCore implements PluginRegistry {
   putAll(inputs: readonly RegistryInput[], removed: readonly string[] = []): void {
     for (const id of removed) this.#drop(id);
     for (const i of inputs) this.#hold(i);
-    this.#update();
+    this.#update(PUT_STEPS);
   }
 
   /** A folder went away; its children go with it, and so does its place in the records (a removal syncs as a delete). */
@@ -381,10 +457,12 @@ export class RegistryCore implements PluginRegistry {
     const withdraw = new AbortController();
     const raised = this.#cards.raise({ id, treeHash, children }, (a) => {
       if (this.#okCards.get(id)?.card !== card) return;
-      if (!a.approved) return void this.refuse(id);
+      // The card's answer has no caller to answer: a record that couldn't be saved is kept and tried again (the file
+      // queue's log line names it).
+      if (!a.approved) return void this.refuse(id).catch(() => undefined);
       // An answer that carries no list ticked none: never the engine's own defaults, which the person may not have seen drawn.
       const picked = new Set(a.children ?? []);
-      void this.approve(id, treeHash, Object.fromEntries(children.map((c) => [c.id, picked.has(c.id)])));
+      void this.approve(id, treeHash, Object.fromEntries(children.map((c) => [c.id, picked.has(c.id)]))).catch(() => undefined);
     }, { signal: withdraw.signal });
     card = await raised;
     // Its tree moved on while the card was being raised: this one is no longer the question.
@@ -465,6 +543,10 @@ export class RegistryCore implements PluginRegistry {
       ...(okRevision === undefined ? {} : { okRevision }),
       cardHeld,
       appParts: this.#plugins.get(input.id)?.appParts ?? stored?.appParts ?? true,
+      ...((): { scope?: Scope } => {
+        const scope = this.#plugins.get(input.id)?.scope ?? stored?.scope;
+        return scope === undefined ? {} : { scope };
+      })(),
     });
   }
 
@@ -490,41 +572,67 @@ export class RegistryCore implements PluginRegistry {
     return out;
   }
 
-  #update(): void {
+  /** `steps`, when given, names the parts of the recompute for the loop watch (a scan's `putAll`); every other caller runs it
+   *  as before, unnamed. */
+  #update(steps?: Readonly<Record<keyof typeof PUT_STEPS, string>>): void {
+    const part = <T>(name: keyof typeof PUT_STEPS, fn: () => T): T => (steps === undefined ? fn() : blocking(steps[name], fn));
     const ids = this.#ordered();
     const plugins = new Map<string, RegistryPlugin>();
-    for (const id of ids) {
-      const h = this.#plugins.get(id)!;
-      const i = h.input;
-      const p: RegistryPlugin = { id, manifest: i.manifest, approved: h.approved, refused: h.refused, enabled: h.enabled, hash: h.hash, cardHeld: h.cardHeld };
-      if (!h.appParts) p.appParts = false;
-      // Its parts beside its bot (§5.5), as the SDK reads its manifest (a child's scope defaults to its top plugin's).
-      const beside = pluginParts(i.manifest, this.#plugins.get(parentOf(id) ?? id)?.input.manifest).beside;
-      if (beside.length > 0) p.beside = { refs: beside.map((b) => b.ref), kinds: beside.map((b) => b.kind) };
-      if (i.source !== undefined) p.source = i.source;
-      if (h.okHash !== undefined) p.okHash = h.okHash;
-      if (h.okRevision !== undefined) p.okRevision = h.okRevision;
-      if (i.invalid !== undefined) p.invalid = i.invalid;
-      else if (h.buildFailed !== undefined && h.buildFailed.hash === h.hash) p.invalid = h.buildFailed.reason;
-      if (h.stopped !== undefined) p.stopped = h.stopped;
-      if (i.folder !== undefined) p.folder = i.folder;
-      if (i.issues !== undefined) p.issues = i.issues;
-      if (i.class !== undefined) p.class = i.class;
-      if (i.provenance !== undefined) p.provenance = i.provenance;
-      if (i.dev !== undefined) p.dev = i.dev;
-      plugins.set(id, p);
-    }
-    this.#persist(ids);
+    part("gather", () => {
+      for (const id of ids) {
+        const h = this.#plugins.get(id)!;
+        const i = h.input;
+        // The user's scope override (`plugin.setScope`) stands in for the manifest's, so every reader of a plugin's scope
+        // (the record's `scope`, `scopeOf`, `servesPlugin`) reads it; a child with no scope of its own takes its top's.
+        const manifest = h.scope === undefined ? i.manifest : { ...i.manifest, scope: h.scope };
+        const p: RegistryPlugin = { id, manifest, approved: h.approved, refused: h.refused, enabled: h.enabled, hash: h.hash, cardHeld: h.cardHeld };
+        if (!h.appParts) p.appParts = false;
+        // Its parts beside its bot (§5.5), as the SDK reads its manifest (a child's scope defaults to its top plugin's).
+        const beside = pluginParts(i.manifest, this.#plugins.get(parentOf(id) ?? id)?.input.manifest).beside;
+        if (beside.length > 0) p.beside = { refs: beside.map((b) => b.ref), kinds: beside.map((b) => b.kind) };
+        if (i.source !== undefined) p.source = i.source;
+        if (h.okHash !== undefined) p.okHash = h.okHash;
+        if (h.okRevision !== undefined) p.okRevision = h.okRevision;
+        if (i.invalid !== undefined) p.invalid = i.invalid;
+        else if (h.buildFailed !== undefined && h.buildFailed.hash === h.hash) p.invalid = h.buildFailed.reason;
+        if (h.stopped !== undefined) p.stopped = h.stopped;
+        if (i.folder !== undefined) p.folder = i.folder;
+        if (i.issues !== undefined) p.issues = i.issues;
+        if (i.class !== undefined) p.class = i.class;
+        if (i.provenance !== undefined) p.provenance = i.provenance;
+        if (i.dev !== undefined) p.dev = i.dev;
+        plugins.set(id, p);
+      }
+    });
+    part("save", () => this.#persist(ids));
     const before = this.#snap;
-    this.#snap = computeRegistry(plugins, { catalog: this.#o.catalog, adultConfirmed: this.#adult, labels: contributionLabels, ...(this.#o.platform !== undefined ? { platform: this.#o.platform } : {}) });
-    const changes = registryChanges(before, this.#snap);
-    for (const change of changes) this.#listeners.emit(change);
-    // A plugin whose tree changed under the same id (an update applied, a folder edited) and is still there, when the
-    // changes above didn't already name it.
-    const named = new Set(changes.flatMap((c) => (c.type === "plugin" ? [c.id] : [])));
-    for (const [id, rec] of this.#snap.records) {
-      const was = before.records.get(id);
-      if (was !== undefined && !named.has(id) && (was.treeHash !== rec.treeHash || was.version !== rec.version)) this.#treeListeners.emit({ id });
+    part("compute", () => {
+      this.#snap = computeRegistry(plugins, { catalog: this.#o.catalog, adultConfirmed: this.#adult, labels: contributionLabels, ...(this.#o.platform !== undefined ? { platform: this.#o.platform } : {}) });
+    });
+    part("tell", () => {
+      // A put that runs inside a listener (an unnamed one) tells unnamed, and the outer put's naming comes back after it.
+      const was = this.#telling;
+      this.#telling = steps !== undefined;
+      try {
+        this.#tell(before);
+      } finally {
+        this.#telling = was;
+      }
+    });
+  }
+
+  #tell(before: RegistrySnapshot): void {
+    {
+      const changes = registryChanges(before, this.#snap);
+      for (const change of changes) this.#listeners.emit(change);
+      // A plugin whose tree changed under the same id (an update applied, a folder edited) and is still there, when the
+      // changes above didn't already name it.
+      const named = new Set(changes.flatMap((c) => (c.type === "plugin" ? [c.id] : [])));
+      for (const [id, rec] of this.#snap.records) {
+        const was = before.records.get(id);
+        if (was !== undefined && !named.has(id) && (was.treeHash !== rec.treeHash || was.version !== rec.version)) this.#treeListeners.emit({ id });
+      }
+      this.#recordListeners.emit({ at: 0 });
     }
   }
 
@@ -546,6 +654,7 @@ export class RegistryCore implements PluginRegistry {
       if (h.refused) s.refusedHash = h.hash;
       if (h.cardHeld) s.cardHeld = true;
       if (!h.appParts) s.appParts = false;
+      if (h.scope !== undefined) s.scope = h.scope;
       plugins[id] = s;
     }
     // Records a development folder stood over while it was on (#drop keeps them): kept until the installed plugin is
@@ -584,6 +693,54 @@ export class RegistryCore implements PluginRegistry {
     this.#state = next;
     this.#o.store.save(next);
     this.#listeners.emit({ type: "entries", point });
+  }
+
+  /** The user's override of a plugin's scope (`plugin.setScope`, §5.1), or undefined for the manifest's. */
+  scopeOverride(id: string): Scope | undefined {
+    return this.#plugins.get(id)?.scope;
+  }
+
+  /** Keeps the user's override of a plugin's scope, or (null) goes back to the manifest's. Nothing else changes: not its
+   *  OK, not its switch. */
+  setScopeOverride(id: string, scope: Scope | null): void {
+    const held = this.#mustGet(id);
+    if ((held.scope ?? null) === scope) return;
+    if (scope === null) delete held.scope;
+    else held.scope = scope;
+    this.#update();
+  }
+
+  /** The synced list's switches for a plugin (`synced-list.ts`): its own switch and its parts' beside its bot, set as
+   *  they are, with no card. Never an OK: a found plugin stays found (its switch is only what its OK card will show
+   *  ticked), and MOSS's own plugin stays on. Answers whether anything changed. */
+  setSwitches(id: string, s: { enabled?: boolean; appParts?: boolean }): boolean {
+    const held = this.#plugins.get(id);
+    if (held === undefined) return false;
+    let changed = false;
+    if (s.enabled !== undefined && s.enabled !== held.enabled && !(id === BUNDLED_ROOT_PLUGIN && held.input.source === "bundled" && !s.enabled)) {
+      held.enabled = s.enabled;
+      changed = true;
+    }
+    if (s.appParts !== undefined && s.appParts !== held.appParts) {
+      held.appParts = s.appParts;
+      changed = true;
+    }
+    if (changed) this.#update();
+    return changed;
+  }
+
+  /** Puts the top-level plugins named in this order, before the others (the synced list's order, `synced-list.ts`):
+   *  the plugin first keeps a clashing entry id or namespace. Children follow their parents. */
+  reorder(tops: readonly string[]): void {
+    const was = this.#state.order;
+    const want = [...new Set(tops.filter((id) => parentOf(id) === undefined && (this.#plugins.has(id) || was.includes(id))))];
+    const named = new Set(want);
+    const topsNow = [...want, ...was.filter((id) => parentOf(id) === undefined && !named.has(id))];
+    const order = topsNow.flatMap((t) => [t, ...was.filter((k) => parentOf(k) === t)]);
+    for (const k of was) if (!order.includes(k)) order.push(k);
+    if (JSON.stringify(order) === JSON.stringify(was)) return;
+    this.#state = { ...this.#state, order };
+    this.#update();
   }
 
   /** The records' development folders (`folders.ts` keeps them). */

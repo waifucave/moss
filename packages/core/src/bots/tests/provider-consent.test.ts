@@ -269,7 +269,7 @@ describe("#311's review", () => {
     const started: unknown[] = [];
     const manager = { start: async (p: unknown) => (started.push(p), { sessionId: "a_1", transcript: "x" }) } as unknown as Parameters<typeof agentToolDefs>[0];
     const [agent] = agentToolDefs(manager, { bot: "luna", session: "b_luna", origin: "user" }, { checkModel: async () => ({ ok: false, reason: "not allowed" }) });
-    const out = await agent!.run({ prompt: "do it", backend: "moss-code", root: "home/Studio/x", model: "openrouter/qwen-4-max" });
+    const out = await agent!.run({ prompt: "do it", worker: "moss-code/openrouter/qwen-4-max", root: "home/Studio/x" });
     expect(out).toEqual({ text: "not allowed", isError: true });
     expect(started).toHaveLength(0);
   });

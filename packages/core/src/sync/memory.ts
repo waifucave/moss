@@ -348,7 +348,7 @@ export class MemorySync {
         const bot = botOf(raw.stream);
         if (!bot) throw new ContractError("invalid", "sync.pull: bad params");
         if (this.#deleted(bot)) throw new ContractError("refused", "that bot was deleted here");
-        if (!this.#entitled(from, bot)) throw new ContractError("refused", "that computer doesn't keep this bot's memory");
+        if (!this.#entitled(from, bot)) throw new ContractError("refused", "that environment doesn't keep this bot's memory");
         const after = typeof raw.after === "string" ? raw.after : "";
         const limit = Math.min(Math.max(1, Math.floor(typeof raw.limit === "number" ? raw.limit : this.#limits.pushEntries)), this.#limits.pushEntries);
         const have = (raw.have && typeof raw.have === "object" ? raw.have : {}) as Record<string, unknown>;
@@ -890,13 +890,13 @@ export class MemorySync {
     const outer = JSON.parse(fromUtf8(sealed)) as { from?: unknown; id?: unknown; box?: unknown; sig?: unknown };
     const { from, id, box, sig } = outer;
     if (typeof from !== "string" || typeof id !== "string" || typeof box !== "string" || typeof sig !== "string") throw new Error("not memory mail");
-    if (!this.#isComputer(from)) throw new Error("not from a computer of the user's");
+    if (!this.#isComputer(from)) throw new Error("not from an environment of the user's");
     const sigBytes = fromBase64(sig);
     if (!sigBytes || !(await this.#o.registry.verify(from, mailStatement(from, this.#o.self, id, box), sigBytes))) throw new Error("its signature doesn't check");
     const plainBytes = this.#o.boxKey!.open(box, mailAad(from, this.#o.self, id), MAIL_INFO);
     if (!plainBytes) throw new Error("it doesn't open");
     const plain = JSON.parse(fromUtf8(plainBytes)) as { from?: unknown; to?: unknown; id?: unknown; bot?: unknown; entries?: unknown; keys?: unknown };
-    if (plain.from !== from || plain.to !== this.#o.self || plain.id !== id || typeof plain.bot !== "string" || !isAnyPluginId(plain.bot)) throw new Error("not for this computer");
+    if (plain.from !== from || plain.to !== this.#o.self || plain.id !== id || typeof plain.bot !== "string" || !isAnyPluginId(plain.bot)) throw new Error("not for this environment");
     if (!this.#entitled(from, plain.bot)) throw new Error("its sender doesn't keep this bot's memory");
     const r = await this.#take(plain.bot, plain.entries, from, plain.keys);
     if (!r.ok) throw new Error(`refused (${r.reason}${r.detail ? `: ${r.detail}` : ""})`);
@@ -996,7 +996,7 @@ export class MemorySync {
   }
 
   #mustBeComputer(id: string): void {
-    if (!this.#isComputer(id)) throw new ContractError("refused", "only a paired computer syncs");
+    if (!this.#isComputer(id)) throw new ContractError("refused", "only a paired environment syncs");
   }
 
   #warn(key: string, line: string): void {

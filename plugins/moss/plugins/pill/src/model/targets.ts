@@ -5,6 +5,15 @@
 
 import { readsAs, shownName } from "./names";
 
+export interface PillFacePins {
+  shape?: string;
+  color?: string;
+  eyes?: string;
+  material?: string; temper?: string;
+}
+
+export type PillBotMood = "idle" | "listening" | "thinking" | "working" | "asking" | "stuck" | "done" | "asleep";
+
 /** A bot, as `bots.read` lists it (lane B's `BotView`, the fields the pill reads). */
 export interface PillBot {
   id: string;
@@ -12,6 +21,8 @@ export interface PillBot {
   /** An image URL inside the bot's plugin. */
   portrait?: string;
   color?: string;
+  face?: PillFacePins;
+  mood?: PillBotMood;
 }
 
 /** A `pill.target` entry, as `useSpotEntries` lists it for the pill (lane B's `SpotEntryView`): its ref, the plugin,
@@ -50,6 +61,10 @@ export interface ResolvedTarget {
   id: string;
   ref: TargetRef;
   name: string;
+  /** Present for bot targets: draws the bot's Living bots face instead of an initial. */
+  bot?: string;
+  face?: PillFacePins;
+  mood?: PillBotMood;
   portrait?: string;
   color?: string;
   /** Muted words after the name: the plugin a target comes from. */
@@ -68,7 +83,16 @@ export function targetId(ref: TargetRef): string {
 export function pillTargets(bots: readonly PillBot[], entries: readonly PillTargetEntry[]): ResolvedTarget[] {
   const fromBots = bots.map((b): ResolvedTarget => {
     const ref: TargetRef = { kind: "bot", bot: b.id };
-    return { id: targetId(ref), ref, name: b.name, portrait: b.portrait, color: b.color };
+    return {
+      id: targetId(ref),
+      ref,
+      name: b.name,
+      bot: b.id,
+      ...(b.face !== undefined ? { face: b.face } : {}),
+      ...(b.mood !== undefined ? { mood: b.mood } : {}),
+      portrait: b.portrait,
+      color: b.color,
+    };
   });
   const fromPlugins = entries
     .filter((e) => !bots.some((b) => sameName(b.name, e.title) || sameName(b.id, e.title)))

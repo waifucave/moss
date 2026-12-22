@@ -27,7 +27,8 @@ import { isContractError } from "../contracts/common";
 import type { DeliveredInput, Disposition } from "../contracts/session-host";
 import type { DurableSessionHost } from "../sessions/durable-host";
 import { EXCHANGE_DEPTH_LIMIT, brakeRefusal } from "../sessions/exchange-depth";
-import { deliveredAs } from "../agents/bridge/messenger";
+import { AGENT_PROGRAM_MISSING, deliveredAs, deliveryOutcome, programMissingRefusal } from "../agents/bridge/messenger";
+import { isNotDeliveredOff } from "../links/outbox";
 import { plainText, type BotService } from "./service";
 
 /** A core tool in the neutral shape the runtime registers (lane K's `CoreToolDef`). */
@@ -35,6 +36,8 @@ export interface CoreToolDef {
   name: string;
   description: string;
   inputSchema: Record<string, unknown>;
+  /** Changes nothing: listed with `readOnlyHint` (the runtime-facing `CoreToolDef`'s field of the same name). */
+  readOnly?: boolean;
   run(input: unknown): Promise<{ text: string; isError: boolean }>;
 }
 
@@ -72,10 +75,18 @@ export class SendLimiter {
  *  the agent rows from lane K): on any computer, with their status. */
 export interface AgentRows {
   list(): SessionView[];
+  /** The backend a dormant agent waits for, when its program isn't on this computer now (`AgentManager.waitingForBackend`). */
+  waitingForBackend?(id: string): string | undefined;
+  /** The program of an idle agent whose backend is registered but not installed here (`AgentManager.missingProgram`). */
+  missingProgram?(id: string): Promise<string | undefined>;
+  /** Why an agent placed on another computer can't be reached ("Laptop is off", or removed; `AgentManager.placedOff`). */
+  placedOff?(id: string): Promise<string | undefined>;
+  /** A stopped agent a message would start again. */
+  resumable?(id: string): boolean;
 }
 
 export interface BotToolsDeps {
-  host: Pick<DurableSessionHost, "get" | "list" | "deliver" | "callerOf" | "depths" | "botsThatWrote">;
+  host: Pick<DurableSessionHost, "get" | "list" | "deliver" | "callerOf" | "depths" | "botsThatWrote"> & Partial<Pick<DurableSessionHost, "endedWhy" | "drivenFrom" | "runsElsewhere">>;
   bots: Pick<BotService, "list" | "has" | "mainSession" | "deliverTo">;
   /** Lane K's agent rows; without them, the agents are the host's own agent sessions. */
   agents?: AgentRows;
@@ -154,26 +165,17 @@ export function sendMessageTarget(
   return { session: r.session, own: view.bot === caller.bot, computer: view.computer, label };
 }
 
-function what(disposition: Disposition): string {
-  switch (disposition) {
-    case "folded":
-      return "it joins their running turn after its next tool call";
-    case "turn":
-      return "it starts their next turn now";
-    case "queued":
-      return "it waits for their next turn";
-    case "interrupted":
-      return "it interrupted their turn";
-    case "note":
-      return "it was added as a note";
-  }
+/** What a send's answer tells the sender (the agents' bridge says the same words). */
+function what(disposition: Disposition, waitingFor?: string, waitingForBackend?: string): string {
+  return deliveryOutcome(disposition, waitingFor, waitingForBackend);
 }
 
 /** One line of `ListAgents`. */
-export function describeSession(v: SessionView, botName: (id: string) => string | undefined, self: string): string {
+export function describeSession(v: SessionView, botName: (id: string) => string | undefined, self: string, waitingForBackend?: (id: string) => string | undefined, resumable?: (id: string) => boolean): string {
   const parts = [v.id, v.kind];
   if (v.bot !== undefined) parts.push(`bot ${botName(v.bot) ?? v.bot}${botName(v.bot) !== undefined && botName(v.bot) !== v.bot ? ` (${v.bot})` : ""}`);
-  parts.push(v.status + (v.failure ? ` (${v.failure})` : ""));
+  parts.push(v.status + (v.failure ? ` (${v.failure})` : "") + (v.status === "stopped" && resumable?.(v.id) === true ? ", resumable" : ""));
+  if (waitingForBackend?.(v.id) !== undefined) parts.push(AGENT_PROGRAM_MISSING.replace(/^waits: /, "a message waits: "));
   parts.push(`on ${v.computer}`);
   if (v.backend) parts.push(`backend ${v.backend}`);
   if (v.model) parts.push(`model ${v.model}`);
@@ -242,24 +244,34 @@ export function botToolDefs(deps: BotToolsDeps, sessionId: string): CoreToolDef[
             if (barred !== undefined) return fail(barred);
             if (sentAt > EXCHANGE_DEPTH_LIMIT) return fail(brakeRefusal(sentAt - 1));
             // A bot's agent to ANOTHER bot's conversation is that session's own message, as the engine's messenger makes it.
-            const { disposition } = await bots.deliverTo(bot, bot !== caller.bot && caller.sessionKind === "agent" ? asSession : input2);
-            return { text: `Sent to ${names.get(bot) ?? bot} (${target}): ${what(disposition)}.`, isError: false };
+            const sent: { disposition: Disposition; waitingFor?: string } = await bots.deliverTo(bot, bot !== caller.bot && caller.sessionKind === "agent" ? asSession : input2);
+            return { text: `Sent to ${names.get(bot) ?? bot} (${target}): ${what(sent.disposition, sent.waitingFor)}.`, isError: false };
           }
           const view = host.get(target);
           if (view === undefined) return fail(`No bot or session "${to}". ListAgents shows who is running.`);
           const refused = sendMessageRefusal(from, view, wrote);
           if (refused !== undefined) return fail(refused);
-          if (isEnded(view)) return fail(`The session ${target} has ended (${view.status}); it takes no messages.`);
+          if (isEnded(view) && deps.agents?.resumable?.(target) !== true && !(view.status === "stopped" && host.runsElsewhere?.(target) === true)) return fail(`The session ${target} has ended (${host.endedWhy?.(target) ?? view.status}); it takes no messages.`);
+          // A session an outside client drives answers MOSS's messages with a refusal: refused here, before "Sent".
+          const client = host.drivenFrom?.(target);
+          if (client !== undefined) return fail(`This session is driven from ${client}: message it there.`);
           if (sentAt > EXCHANGE_DEPTH_LIMIT) return fail(brakeRefusal(sentAt - 1));
-          const { disposition } = await host.deliver(target, deliveredAs({ id: sessionId, kind: caller.sessionKind, bot: caller.bot }, view, message, sentAt));
-          return { text: `Sent to ${target} (${view.kind}${view.bot === undefined ? "" : ` of ${names.get(view.bot) ?? view.bot}`}): ${what(disposition)}.`, isError: false };
+          // An agent placed on a computer that is off would take it and then fail its turn: refused now, as the outbox does.
+          const off = await deps.agents?.placedOff?.(target);
+          if (off !== undefined) return fail(`Not delivered: ${off}.`);
+          const noProgram = await deps.agents?.missingProgram?.(target);
+          if (noProgram !== undefined) return fail(programMissingRefusal(target, noProgram));
+          const sent = await host.deliver(target, deliveredAs({ id: sessionId, kind: caller.sessionKind, bot: caller.bot }, view, message, sentAt));
+          return { text: `Sent to ${target} (${view.kind}${view.bot === undefined ? "" : ` of ${names.get(view.bot) ?? view.bot}`}): ${what(sent.disposition, sent.waitingFor, deps.agents?.waitingForBackend?.(target))}.`, isError: false };
         } catch (err) {
-          return fail(`The message wasn't sent: ${errorText(err)}`);
+          // A computer that is off: "Not delivered: Studio is off", its whole answer.
+          return fail(isNotDeliveredOff(err) ? `${err.message}.` : `The message wasn't sent: ${errorText(err)}`);
         }
       },
     },
     {
       name: "ListAgents",
+      readOnly: true,
       description: [
         "List every running session, with its status: each bot's main conversation, side threads (routine runs),",
         "background agents and the user's own coding sessions. Your own background agents and side threads come",
@@ -287,13 +299,13 @@ export function botToolDefs(deps: BotToolsDeps, sessionId: string): CoreToolDef[
         const agentRows = deps.agents?.list();
         const sessions = agentRows === undefined ? host.list() : [...host.list().filter((v) => v.kind !== "agent"), ...agentRows];
         const all = sessions
-          .filter((v) => !isEnded(v))
+          .filter((v) => !isEnded(v) || (v.status === "stopped" && deps.agents?.resumable?.(v.id) === true))
           .filter((v) => kind === undefined || v.kind === kind)
           .filter((v) => bot === undefined || v.bot === bot)
           .filter((v) => v.kind !== "bot" || (v.bot !== undefined && bots.has(v.bot)))
           .sort((a, b) => rank(a) - rank(b) || a.startedAt - b.startedAt);
         if (all.length === 0) return { text: "No running sessions match.", isError: false };
-        const shown = all.slice(0, LIST_AGENTS_MAX).map((v) => describeSession(v, (id) => names.get(id), sessionId));
+        const shown = all.slice(0, LIST_AGENTS_MAX).map((v) => describeSession(v, (id) => names.get(id), sessionId, deps.agents?.waitingForBackend?.bind(deps.agents), deps.agents?.resumable?.bind(deps.agents)));
         if (all.length > LIST_AGENTS_MAX) shown.push(`… and ${all.length - LIST_AGENTS_MAX} more; narrow it with kind or bot.`);
         return { text: shown.join("\n"), isError: false };
       },

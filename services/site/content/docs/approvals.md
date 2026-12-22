@@ -9,9 +9,9 @@ description: Before a bot does something its level doesn't allow on its own, it 
 
 When a bot wants to do something its level doesn't let it do on its own, it stops and asks you on a card. A coding agent in MOSS Code asks the same way.
 
-{{picture moss-card "A card in MOSS: Juniper wants to click Book on example-air.test. Under it: Submit the booking form? and the computer's name, Studio. Then what the press does: Press Book, 8:05 nonstop to Lisbon, seat 14A, $312.40. A link, Show everything this approves, and two buttons, Not now and Book it." "A card, as MOSS draws it."}}
+{{picture moss-card "A card in MOSS: Juniper wants to click Book on example-air.test. Under it: Submit the booking form? and the environment's name, Studio. Then what the press does: Press Book, 8:05 nonstop to Lisbon, seat 14A, $312.40. A link, Show everything this approves, and two buttons, Not now and Book it." "A card, as MOSS draws it."}}
 
-A card says who wants to do what, on which computer, and what exactly you're approving. **Show everything this approves** opens the full details. Its buttons say what they do: *Book it* or *Not now*, *Allow* or *Deny*. Many cards also offer **Always allow**, which keeps that permission for the bot that asked, never for every bot.
+A card says who wants to do what, on which environment, and what exactly you're approving. **Show everything this approves** opens the full details. Its buttons say what they do: *Book it* or *Not now*, *Allow* or *Deny*. Many cards also offer **Always allow**, which keeps that permission for the bot that asked, never for every bot.
 
 **Only a real press answers a card.** A bot can't answer its own card, and neither can a command it runs. MOSS draws the cards itself, apart from the rest of the window, so a plugin's code in the window can neither read a card's words nor press its buttons. (On Windows and Linux, a plugin's other code runs as you, and the card that installs such a plugin says it could answer cards.) If another window is covering the button when you press, MOSS doesn't count the press and tells you to bring MOSS to the front.
 
@@ -21,7 +21,7 @@ A card says who wants to do what, on which computer, and what exactly you're app
 
 ## The levels
 
-The level says how much a bot may do on its own on a computer. You set it for each computer in **Settings**, under **Approval level**, and changing it asks you on a card first. Every bot gets the same level: it depends on the computer, never on which bot is acting.
+The level sets what bots may do on an environment. Open **Settings** → **Approval level** and check the environment’s name. Choosing **Fully automatic** in the app asks for confirmation on the device you’re using, including a paired phone. The level applies to all bots on that environment.
 
 | Level | Reads and searches | Changes files | Runs commands, opens pages | Deletes, buys |
 | :- | :- | :- | :- | :- |
@@ -33,7 +33,7 @@ The level says how much a bot may do on its own on a computer. You set it for ea
 
 **Checked** means MOSS's safety reviewer, a model, looks at the action first. If it is sure the action is safe, the bot goes ahead; if it isn't sure, you get a card.
 
-**Ask before risky actions** is the default on a new computer. **Read only** is absolute: nothing you saved, and no card, lets anything but a read through.
+**Ask before risky actions** is the default on a new environment. **Read only** is absolute: nothing you saved, and no card, lets anything but a read through.
 
 ## The default level, in detail
 
@@ -42,10 +42,10 @@ At **Ask before risky actions**, a bot works on its own for whatever its sandbox
 **Runs without asking:**
 
 - Reading files and searching.
-- Changing files in your own folders: Documents, Downloads, Desktop, a project folder.
+- Changing files in your own folders: Documents, Downloads, Desktop, or a folder you work in.
 - Searching the web, and reading a page whose address already came up in the conversation, in your own message or as a search result: up to 5 pages from one site, and 20 in all, in one turn.
 - Commands, inside the sandbox.
-- Messaging its own side threads and the agents it started, starting a coding agent MOSS has tested, and stopping one it started.
+- Messaging its own side threads and the agents it started, starting MOSS's own coding agent, and stopping an agent it started.
 
 **Goes to the safety reviewer, and asks you if it isn't sure:**
 
@@ -61,7 +61,7 @@ At **Ask before risky actions**, a bot works on its own for whatever its sandbox
 
 **Always a card, with no reviewer and no *Always allow*:**
 
-- Changing anything in a `.git` folder, whose hooks and settings run later, outside any sandbox.
+- Changing the hooks or the settings of a repository that was already there (its `.git/hooks` and `.git/config`), which run later, outside any sandbox. This is about a bot's shell commands: at fully automatic git works freely there, and below it ordinary git (commit, branch, a new repository) needs no card. The bot's file tools (Write and Edit) are unchanged: they still never write inside a `.git`.
 - Changing a folder on your `PATH`, where a program runs the next time you type its name.
 
 **At every level, fully automatic included,** changes to MOSS's own settings, levels, permissions, plugins and trusted folders come to you on a card.
@@ -70,16 +70,30 @@ At **Ask before risky actions**, a bot works on its own for whatever its sandbox
 
 Every command a bot runs goes through a sandbox: the Mac's own sandbox on macOS, bubblewrap on Linux, and a separate, restricted account on Windows.
 
-At the default level, a command can write only to the bot's own folders and the temporary folder, and can't reach the network. At **Ask before risky actions, edits allowed** it can also write to the ordinary folders of your home (Documents, Downloads, your projects, not `~/Library`, a dot-folder or the files at the top of the home), and the bot's file changes follow the same folders: a card for anywhere else. At **Fully automatic** it can write to your whole home.
+At the default level, a command can write only to the bot's own folders and the temporary folder, and can't reach the network. At **Ask before risky actions, edits allowed** it can also write to the ordinary folders of your home (Documents, Downloads, your working folders, not `~/Library`, a dot-folder or the files at the top of the home), and the bot's file changes follow the same folders: a card for anywhere else. At **Fully automatic** it can write to your whole home.
 
-**When a command needs more,** the bot asks for it on a card: *"Juniper wants write access to Projects for shell commands."* **Always allow** keeps that folder for that bot. A sensitive folder is never given to commands, and in the first release neither is the network.
+**When a command needs more,** the bot asks for it on a card: *"Juniper wants write access to Website for shell commands."* **Always allow** keeps that folder for that bot. A sensitive folder is never given to commands, and in the first release neither is the network.
 
 **Running one command outside the sandbox** always raises a card that shows the whole command and says plainly that it runs as you, with the network and everything your account can reach. There is no *Always allow* for it, and at **Read only** it is refused.
 
 **Some places are fenced off from bots at every level,** inside the sandbox or out: MOSS's settings and levels, its keys, its plugins folder, and the places your system starts programs from when you log in. A bot that wants one of them changed asks you.
 
+## A bot starting a coding agent
+
+**MOSS's own coding agent** starts with no card, at every level. Starting it does nothing by itself: each thing the agent then does asks at the bot's level, as the bot's own actions do.
+
+**Any other coding agent**, such as Claude Code, Codex, Cursor, Grok or one a plugin adds, runs outside MOSS's sandbox, so a bot's start of one follows the level:
+
+- At **Fully automatic**, it starts with no card.
+- At the levels between, one card, *Start an agent*, names the agent and shows the whole task as the agent will get it. **Always allow** on it keeps the answer for that bot and that agent: that bot's later starts of that agent raise no card.
+- At **Read only**, it is refused.
+
+A bot starts one of these agents only in a turn your own message started, never from a routine, another bot's message or an agent's report. Where a card would show, a task longer than its card can show whole (60,000 characters) is refused, and the bot is told to shorten it.
+
+The first time Claude Code or Codex needs the adapter MOSS downloads for it from npm, the card that asks to download it still shows, at every level.
+
 ## Coding agents in MOSS Code
 
 Each coding agent runs as its own program, with its own sign-in and its own sandbox, which MOSS starts with its fenced places denied. When an agent asks permission for something, the request goes through the same level: answered on its own where the level allows, otherwise shown to you as a card. A model never answers them.
 
-An agent that has no sandbox on a computer starts there only after you OK it, on a card that says what that means.
+An agent that has no sandbox on an environment starts there, when you start it yourself, only after you OK it, on a card that says what that means. A bot's start of it follows the level instead, as above.

@@ -30,7 +30,7 @@ const until = async (what: () => boolean, ms = 2_000): Promise<void> => {
   }
 };
 
-async function setup(drop: FakePiece[] = [], still?: { frameMs: number; picturePng: Uint8Array }, more: { running?: Record<string, { name: string; argsJson: string; displayTitle?: string }> } = {}): Promise<{ e: FakeEngine; client: DaemonClient; engine: MossEngine; sealed: SealedFrames }> {
+async function setup(drop: FakePiece[] = [], still?: { frameMs: number; picturePng: Uint8Array }, more: { running?: Record<string, { name: string; argsJson: string; displayTitle?: string }>; models?: readonly unknown[]; lease?: Record<string, unknown> } = {}): Promise<{ e: FakeEngine; client: DaemonClient; engine: MossEngine; sealed: SealedFrames }> {
   const h = mkdtempSync(join(tmpdir(), "ma-"));
   homes.push(h);
   const e = await startFakeEngine({ home: h, drop, ...(still ?? {}), ...more });
@@ -56,11 +56,35 @@ describe("the bots, from the engine", () => {
     expect(by.get("juniper")).toMatchObject({ name: "Juniper", mood: "working", tool: "mcp__moss__Browser", unread: false });
     expect(by.get("kite")).toMatchObject({ mood: "asking", unread: true });
     expect(by.get("onyx")?.mood).toBe("asleep");
-    expect(by.get("ada")?.face).toEqual({ shape: "cup", color: "violet" });
+    // Her pinned traits, and the rest her name gives, stored as her own by the engine.
+    expect(by.get("ada")?.face).toMatchObject({ shape: "cup", color: "violet" });
+    expect(Object.keys(by.get("ada")?.face ?? {}).sort()).toEqual(["color", "eyes", "seed", "shape", "temper"]);
     expect(new Set(v.bots.map((b) => b.mood)).size).toBe(8);
     // Newest activity first.
     expect(v.bots[0]?.id).toBe("juniper");
     expect(v.pieces).toMatchObject({ bots: "ready", summaries: "ready", activity: "ready" });
+  });
+
+  test("who runs the bots: here says nothing, another environment is named, unreachable is paused, and a lease moving is followed", async () => {
+    const laptop = { main: "devlaptop000000001", holder: "devlaptop000000001", heldBy: { kind: "computer", computer: "Laptop" }, epoch: 2, expiresAt: null, refresher: "devlaptop000000001", state: "held" };
+    const { e, engine } = await setup([], undefined, { lease: laptop });
+    // Read at connect (`main.get`): another computer runs the bots.
+    expect(engine.view().botsRun).toEqual({ state: "running", name: "Laptop" });
+    let last = engine.view();
+    engine.onView((v) => { last = v; });
+    // That computer can't be reached any more: paused, under its name.
+    e.setLease({ ...laptop, state: "unreachable" });
+    await until(() => last.botsRun?.state === "paused");
+    expect(last.botsRun).toEqual({ state: "paused", name: "Laptop" });
+    // The bots moved here: the line follows.
+    e.setLease({ main: "devstudio0000000001", holder: "devstudio0000000001", heldBy: { kind: "self" }, epoch: 3, expiresAt: null, refresher: "devstudio0000000001", state: "held" });
+    await until(() => last.botsRun?.name === "Studio");
+    expect(last.botsRun).toEqual({ state: "running", name: "Studio" });
+  });
+
+  test("who runs the bots: held here at connect names this environment", async () => {
+    const { engine } = await setup();
+    expect(engine.view().botsRun).toEqual({ state: "running", name: "Studio" });
   });
 
   test("a piece the engine doesn't serve yet is waiting, and nothing is made up for it", async () => {
@@ -105,6 +129,8 @@ describe("the conversation", () => {
     // The engine's own words for a failure carry its why; with no words at all it still says it failed.
     expect(messageOf({ type: "routine_result", seq: 10, sessionId: "s", ts: 1, routine: "r_x", name: "Brief", sideThread: "t_1", text: "The run failed (provider): the model refused the key.", failed: true })).toMatchObject({ from: "note", routineFailed: true, text: 'Routine "Brief": The run failed (provider): the model refused the key.' });
     expect(messageOf({ type: "routine_result", seq: 11, sessionId: "s", ts: 1, routine: "r_x", name: "Brief", sideThread: "t_1", text: "  ", failed: true })?.text).toBe('Routine "Brief" failed, and said nothing about why.');
+    // A routine report given to the bot as a notification is not drawn at all: the bot's own reply follows it.
+    expect(messageOf({ type: "routine_notification", seq: 12, sessionId: "s", ts: 1, routine: "r_x", name: "Brief", sideThread: "t_1", text: "Done: 3 mails.", failed: false, at: 1 })).toBeUndefined();
     expect(messageOf({ type: "turn_completed", seq: 8, sessionId: "s", ts: 1, stopReason: "end_turn" })).toBeUndefined();
   });
 
@@ -160,6 +186,26 @@ describe("the pages' data (Plugins, Settings, a bot's Edit view)", () => {
     expect(s.signIns.length).toBeGreaterThan(0);
     for (const r of s.signIns) expect(typeof r.name).toBe("string");
     expect(s.signIns.map((r) => r.name)).toContain("Fish Audio");
+  });
+
+  test("models carry their effort levels and default, read defensively: only non-empty strings, a default only when it is a level", async () => {
+    const m = (id: string, extra: Record<string, unknown>) => ({ id, name: id, provider: "p", providerName: "P", plugin: "moss/model-p", signedIn: true, ...extra });
+    const { engine } = await setup([], undefined, { models: [
+      m("p/good", { efforts: ["low", "high"], defaultEffort: "high" }),
+      m("p/stray-default", { efforts: ["low"], defaultEffort: "max" }),
+      m("p/junk", { efforts: ["", 3, null, "medium"], defaultEffort: "medium" }),
+      m("p/none", { efforts: [], defaultEffort: "high" }),
+      m("p/missing", {}),
+      m("p/not-a-list", { efforts: "high", defaultEffort: "high" }),
+    ] });
+    const rows = await engine.models();
+    if ("waiting" in rows) throw new Error("waiting");
+    const by = (id: string) => rows.find((r) => r.id === id)!;
+    expect(by("p/good")).toMatchObject({ efforts: ["low", "high"], defaultEffort: "high" });
+    expect(by("p/stray-default").efforts).toEqual(["low"]);
+    expect(by("p/stray-default").defaultEffort).toBeUndefined();
+    expect(by("p/junk")).toMatchObject({ efforts: ["medium"], defaultEffort: "medium" });
+    for (const id of ["p/none", "p/missing", "p/not-a-list"]) { expect(by(id).efforts).toBeUndefined(); expect(by(id).defaultEffort).toBeUndefined(); }
   });
 
   test("tools with their declared default, the person's value and permission; models; a bot's record; edits", async () => {
@@ -348,6 +394,17 @@ describe("a bot's record: an event always wins over an answer taken before it", 
     expect(engine.view().bots).toEqual([]);
   });
 
+  test("a bot's visual answers switch comes through as the engine's record has it, and is left out when the record has none", async () => {
+    const { client, nova } = heldRecords();
+    const engine = new MossEngine(new SealedFrames("moss"));
+    await engine.attach(client);
+    expect(await engine.botRecord("nova")).not.toHaveProperty("visualAnswers");
+    const off = { request: async <T,>(method: string): Promise<T> => (method === "bot.records" ? ({ bots: [{ ...nova, visualAnswers: false }] } as T) : client.request<T>(method)) };
+    const engine2 = new MossEngine(new SealedFrames("moss"));
+    await engine2.attach(off);
+    expect(await engine2.botRecord("nova")).toMatchObject({ id: "nova", visualAnswers: false });
+  });
+
   test("a read that fails (an engine too busy to answer in time) shows the record the events keep (the editor row's flake)", async () => {
     const { client, nova } = heldRecords();
     const engine = new MossEngine(new SealedFrames("moss"));
@@ -407,6 +464,50 @@ describe("MOSS with the background host (lane HS)", () => {
     expect(told).toHaveLength(2);
     // An unknown or answered card is never told.
     engine.notification("core.event", { type: "card_placed", card: "card_nobody", place: { kind: "elsewhere" } });
+    expect(told).toHaveLength(2);
+  });
+});
+
+describe("a change the person made themselves (a device added)", () => {
+  const addCard = async () => {
+    const { ADD_CARD_ROW_LABELS, ADD_CARD_WORDS_LEAD } = await import("@waifucave/moss-protocol");
+    const { sealedCard } = await import("./fake-engine/fixtures");
+    return sealedCard({
+      id: "card_pair_x", kind: "change", change: "device-add", computer: null, origin: "user", issuedAt: Date.now(), expiresAt: null,
+      fields: {
+        title: { type: "text", text: "Add this device?" },
+        what: { type: "text", text: `${ADD_CARD_WORDS_LEAD}apple river lantern cobalt` },
+        detail: { type: "rows", rows: [{ label: ADD_CARD_ROW_LABELS.name, value: "Pixel", name: true }, { label: ADD_CARD_ROW_LABELS.kind, value: "phone" }] },
+      },
+      options: [{ id: "deny", kind: "deny", label: "Don't add" }, { id: "approve", kind: "approve", label: "Add" }],
+    } as never);
+  };
+
+  test("a device placement that precedes the card still reaches the background notifier", async () => {
+    const { engine } = await setup();
+    const seen: string[] = [];
+    engine.onOwnChange(id => seen.push(id));
+    const card = await addCard();
+    engine.notification("core.event", { type: "card_placed", card: card.id, place: { kind: "strip", program: "moss", window: "main" } });
+    engine.notification("core.event", { type: "card_requested", card });
+    expect(seen).toEqual([card.id]);
+  });
+
+  test("placed in this window's strip, or waiting for a window, it is told to the app (the app notifies without raising or opening the window); the notice names the device and never the words; the island's elsewhere notification is not used", async () => {
+    const { engine } = await setup();
+    const told: { id: string; notice?: { title: string; body: string } }[] = [];
+    const elsewhere: string[] = [];
+    engine.onOwnChange((id, notice) => told.push({ id, ...(notice !== undefined ? { notice } : {}) }));
+    engine.onElsewhere((c) => elsewhere.push(c.id));
+    engine.notification("core.event", { type: "card_requested", card: await addCard() });
+    engine.notification("core.event", { type: "card_placed", card: "card_pair_x", place: { kind: "strip", program: "moss", window: "main" } });
+    engine.notification("core.event", { type: "card_placed", card: "card_pair_x", place: { kind: "elsewhere" } });
+    expect(told.map((t) => t.id)).toEqual(["card_pair_x", "card_pair_x"]);
+    expect(told[0]!.notice?.title).toBe("Pixel wants to join");
+    expect(JSON.stringify(told)).not.toMatch(/apple|river|lantern|cobalt/);
+    expect(elsewhere).toEqual([]);
+    // A strip in the other program's window is that program's to handle.
+    engine.notification("core.event", { type: "card_placed", card: "card_pair_x", place: { kind: "strip", program: "code", window: "main" } });
     expect(told).toHaveLength(2);
   });
 });
@@ -537,7 +638,9 @@ describe("a bot's question (AskUserQuestion)", () => {
     e.say("kite", { type: "user_message", answersQuestion: "h2", text: `I skipped your question "${ask}". Carry on without an answer.`, clientName: "d", threadId: "t" });
     const page = await engine.conversation("kite");
     const users = ("messages" in page ? page.messages : []).filter((m) => m.from === "user" && m.quoted !== undefined);
-    expect(users.map((m) => [m.text, m.quoted])).toEqual([[`Answered: ${evil}`, ask], ["Skipped the question", ask]]);
+    expect(users.map((m) => [m.text, m.quoted])).toEqual([[`Q: ${ask}\nA: ${evil}`, ask], [`Q: ${ask}\nA: Skipped`, ask]]);
+    // The bubble says which call it answers, so only that call's settled card is left out.
+    expect(users.map((m) => m.answers)).toEqual(["h1", "h2"]);
     // A card whose record isn't the engine's own open-card answer (no `toBot`) never turns a message into an answer bubble: the typed words stay.
     e.say("kite", { type: "question_asked", callId: "h3", questions: [{ question: ask, header: "Pick", options: [{ label: "a" }, { label: "b" }], multiSelect: false }] });
     e.say("kite", { type: "question_resolved", callId: "h3", answers: { [ask]: "a" }, by: "user" });
@@ -548,6 +651,22 @@ describe("a bot's question (AskUserQuestion)", () => {
     expect(typed?.quoted).toBeUndefined();
     // Without the mark, a message is drawn as typed.
     expect(messageOf({ type: "user_message", seq: 3, sessionId: "s", ts: 1, text: "I skipped your question" }, () => ({ text: "x" }))).toMatchObject({ text: "I skipped your question" });
+  });
+
+  test("a card with several questions is one bubble with a Q line and an A line for each; a skip says Skipped for each; what the bot reads is not changed", async () => {
+    const { e, engine } = await setup();
+    const q1 = "Which one?";
+    const q2 = "Which folder?";
+    const opts = [{ label: "a" }, { label: "b" }];
+    e.say("kite", { type: "question_asked", callId: "m1", questions: [{ question: q1, header: "One", options: opts, multiSelect: false }, { question: q2, header: "Two", options: opts, multiSelect: false }] });
+    e.say("kite", { type: "question_resolved", callId: "m1", answers: { [q1]: "a", [q2]: "b" }, by: "user", toBot: true });
+    e.say("kite", { type: "user_message", answersQuestion: "m1", text: "My answer to your questions", clientName: "d", threadId: "t" });
+    e.say("kite", { type: "question_asked", callId: "m2", questions: [{ question: q1, header: "One", options: opts, multiSelect: false }, { question: q2, header: "Two", options: opts, multiSelect: false }] });
+    e.say("kite", { type: "question_resolved", callId: "m2", answers: {}, by: "user", skipped: true, toBot: true });
+    e.say("kite", { type: "user_message", answersQuestion: "m2", text: "I skipped your questions", clientName: "d", threadId: "t" });
+    const page = await engine.conversation("kite");
+    const users = ("messages" in page ? page.messages : []).filter((m) => m.from === "user" && m.quoted !== undefined);
+    expect(users.map((m) => m.text)).toEqual([`Q: ${q1}\nA: a\nQ: ${q2}\nA: b`, `Q: ${q1}\nA: Skipped\nQ: ${q2}\nA: Skipped`]);
   });
 
   test("Stop interrupts the bot's one conversation", async () => {

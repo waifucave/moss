@@ -1,9 +1,16 @@
 package com.waifucave.moss.phone.ui
 
+import com.waifucave.moss.phone.vm.RECONNECTING_TEXT
 import androidx.compose.foundation.background
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.gestures.scrollBy
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.unit.Density
+import androidx.compose.ui.layout.layout
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.platform.testTag
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.*
@@ -11,12 +18,9 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.outlined.ArrowCircleDown
-import androidx.compose.material.icons.outlined.ErrorOutline
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Brush
@@ -34,13 +38,30 @@ import androidx.compose.ui.text.LinkAnnotation
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextLinkStyles
 import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.withStyle
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.foundation.Image
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.platform.LocalContext
+import androidx.core.content.FileProvider
+import android.content.Intent
+import android.graphics.BitmapFactory
+import android.util.Base64
+import android.webkit.MimeTypeMap
 import androidx.compose.ui.unit.dp
 import com.waifucave.moss.phone.model.*
 import com.waifucave.moss.phone.vm.CardNote
 import com.waifucave.moss.phone.vm.CardsModel
 import com.waifucave.moss.phone.vm.ConversationModel
+import com.waifucave.moss.phone.ui.openui.LocalReplyInterface
+import com.waifucave.moss.phone.ui.openui.ReplyInterface
+import com.waifucave.moss.phone.ui.openui.VisualBlock
+import com.waifucave.moss.phone.ui.openui.VisualWidth
+import com.waifucave.moss.phone.ui.openui.VisualLibrary
+import com.waifucave.moss.phone.vm.TabWatchModel
 import kotlinx.coroutines.launch
 
 /** For pictures: what the composer starts with (real runs pass none). */
@@ -48,15 +69,36 @@ data class ComposerPreset(
     val draft: String? = null, val focus: Boolean = false, val picker: Boolean = false,
     /** A sample file staged at the start; [bigFile] one over the limit, for the refusal (the fake build's pictures). */
     val file: PresetFile? = null, val bigFile: PresetFile? = null,
+    /** A control open at the start ([Controls]): the effort slider, the model sheet, the level sheet or the confirmation (the fake build's pictures). */
+    val controls: String? = null,
 )
 
 /** A file a picture stages: a name and a size; its bytes are zeros (never read from anywhere). */
 data class PresetFile(val name: String, val size: Long)
 
+/**
+ * Bot answers leave room for the person's side. Coding answers use the full column.
+ * Both use the same bubble shape and inner padding.
+ * blocks (a table, chart, form, card) sit in the same column as the words.
+ */
+enum class ReplyStyle {
+    Bubbles, FullWidth;
+
+    val hasBubble: Boolean get() = true
+    fun proseWidth(page: Dp, wide: Boolean): Dp =
+        if (this == FullWidth || wide) page - 44.dp else minOf(page - 44.dp, page * .68f)
+
+    companion object {
+        /** MOSS Code's sessions run full width; a bot's conversation keeps its bubbles. */
+        fun of(kind: ConversationKind): ReplyStyle = if (kind == ConversationKind.codingSession) FullWidth else Bubbles
+    }
+}
+
 private sealed class Item {
     data class Divider(val key: String, val text: String) : Item()
-    data class Msg(val m: ChatMessage, val gapAbove: Boolean) : Item()
+    data class Msg(val m: ChatMessage, val gapAbove: Dp) : Item()
     data class CardItem(val card: Card) : Item()
+    data class Private(val prompt: SecretPrompt) : Item()
     data object Status : Item()
 }
 
@@ -64,15 +106,41 @@ private sealed class Item {
  * A conversation: messages, the turn's one status line, the cards that wait in it, and the composer. It serves a bot's
  * conversation and a coding session alike; the header is the bot's face and name, or the session's title, agent and mark.
  */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
-fun ConversationScreen(model: ConversationModel, cards: CardsModel, onBack: () -> Unit, preset: ComposerPreset = ComposerPreset(), startsAtTop: Boolean = false) {
+fun ConversationScreen(
+    model: ConversationModel, cards: CardsModel, onBack: () -> Unit, preset: ComposerPreset = ComposerPreset(), startsAtTop: Boolean = false, scrollTo: String? = null,
+    /** For pictures and tests: after the opening scroll, move the content up by this many dp (negative: down). */
+    scrollBy: Int = 0,
+    /** The Browser button was pressed: the watching of this conversation's tab, to show. */
+    onBrowser: (TabWatchModel) -> Unit = {},
+    botRow: com.waifucave.moss.phone.vm.BotRow? = null,
+    keyboardInsets: WindowInsets = WindowInsets.ime,
+    hosted: Boolean = false,
+    onRoutines: (Bot) -> Unit = {}, onBotSettings: (Bot) -> Unit = {},
+    onBell: (() -> Unit)? = null,
+    onNewSession: (() -> Unit)? = null,
+    onOpenSession: (SessionRow) -> Unit = {},
+    sessions: com.waifucave.moss.phone.vm.SessionsListModel? = null,
+    onArchived: () -> Unit = {},
+    privateClient: com.waifucave.moss.phone.client.EngineClient? = null,
+) {
     val c = MossTheme.colors
     val now = nowMs()
+    val focusManager = androidx.compose.ui.platform.LocalFocusManager.current
+    val keyboard = androidx.compose.ui.platform.LocalSoftwareKeyboardController.current
     val scope = rememberCoroutineScope()
+    var closeRequest by remember(model) { mutableIntStateOf(0) }
     var pickerOpen by remember { mutableStateOf(preset.picker) }
+    var controlsOpen by remember { mutableStateOf(preset.controls) }
+    androidx.activity.compose.BackHandler(enabled = controlsOpen != null || pickerOpen) {
+        if (controlsOpen == Controls.CONFIRM) controlsOpen = Controls.LEVEL
+        else { controlsOpen = null; pickerOpen = false }
+    }
     val density = LocalDensity.current
-    LaunchedEffect(model) { model.run() }
-    LaunchedEffect(preset.draft) { preset.draft?.let { model.draft = it } }
+    if (!hosted) LaunchedEffect(model) { model.run() }
+    var presetApplied by rememberSaveable { mutableStateOf(false) }
+    LaunchedEffect(preset.draft) { if (!presetApplied) preset.draft?.let { model.draft = it }; presetApplied = true }
     LaunchedEffect(model.offers != null) {
         if (model.offers == null) return@LaunchedEffect
         preset.file?.let { f -> if (model.stagedFiles.isEmpty()) model.stageFile(f.name, f.size) { ByteArray(f.size.toInt()) } }
@@ -85,49 +153,217 @@ fun ConversationScreen(model: ConversationModel, cards: CardsModel, onBack: () -
             is ConversationModel.Source.OfSession -> card.session == s.session.id
         }
     }
+    if (waitingCards.isEmpty() && model.messages.isEmpty() && !model.gone && (!model.firstRead || model.initialLoadFailed)) {
+        Connecting(loading = "Opening the conversation", failed = model.initialLoadFailed, retry = { model.load() })
+        return
+    }
     val speaker = when (val s = model.source) {
         is ConversationModel.Source.OfBot -> s.bot.name
         is ConversationModel.Source.OfSession -> AgentLook.of(s.session.backend).name
     }
+    // Each question asked in this conversation, by call id: what an answer bubble names.
+    val answeredText = remember(model.messages) {
+        buildMap {
+            for (m in model.messages) {
+                val q = m.question
+                if (q != null && !q.closing && q.text.isNotEmpty()) put(q.callId, q.text)
+            }
+        }
+    }
+    var expandedActions by remember(model) { mutableStateOf(emptySet<String>()) }
+    val visible = remember(model.messages, expandedActions) { visibleActions(model.messages, expandedActions) }
+    val bot = botRow?.bot ?: (model.source as? ConversationModel.Source.OfBot)?.bot
+    val requests = LocalPrivateRequests.current
+    val privatePrompts = requests?.pending.orEmpty().filter { it.bot == bot?.id }
+    val entrySecure = secureEntryWindow(privatePrompts.isNotEmpty())
+    val hostView = androidx.compose.ui.platform.LocalView.current
+    val mood = when {
+        botRow?.activity != null -> botRow.activity
+        bot?.state == BotState.thinking -> FaceMood.thinking
+        model.turnLine != null -> FaceMood.working
+        botRow != null -> moodOf(botRow, waitingCards.isNotEmpty())
+        else -> (bot?.state ?: BotState.idle).faceMood
+    }
+    val busy = model.turnLine != null || (bot != null && (mood == FaceMood.thinking || mood == FaceMood.working))
+    val newestUser = model.messages.lastOrNull { it.role == MessageRole.user }?.id
     val rows = buildList<Item> {
-        model.messages.forEachIndexed { i, m ->
-            val prev = model.messages.getOrNull(i - 1)
+        visible.forEachIndexed { i, m ->
+            val prev = visible.getOrNull(i - 1)
             if (prev == null || m.at - prev.at > 30 * 60_000) add(Item.Divider("d-" + m.id, TimeText.divider(m.at, now)))
-            add(Item.Msg(m, prev != null && prev.role != m.role))
+            val gap = when {
+                prev == null -> 0.dp
+                prev.role == MessageRole.note || m.role == MessageRole.note -> 4.dp
+                (prev.role == MessageRole.user) != (m.role == MessageRole.user) -> 12.dp
+                else -> 0.dp
+            }
+            val mark = m.delivery?.visible(model.kind, m.id == newestUser)
+            add(Item.Msg(if (mark == m.delivery) m else m.copy(delivery = mark), gap))
         }
         waitingCards.forEach { add(Item.CardItem(it)) }
-        if (model.statusLine != null) add(Item.Status)
+        if (busy) add(Item.Status)
+        privatePrompts.forEach { add(Item.Private(it)) }
     }
-    val list = rememberLazyListState()
+    // Place an already-pending card above the composer in the very first layout, before it
+    // starts accepting taps. A saved reading position, search target or explicit top still wins.
+    val openAtCard = waitingCards.isNotEmpty() && !startsAtTop && scrollTo == null
+    val emptyRow = model.messages.isEmpty() && model.errorText == null
+    val itemCount = rows.size + (if (emptyRow) 1 else 0) + (if (model.hasEarlier) 1 else 0)
+    val list = rememberLazyListState(
+        initialFirstVisibleItemIndex = if (openAtCard) itemCount - 1 else 0,
+        initialFirstVisibleItemScrollOffset = if (openAtCard) 1_000_000 else 0,
+    )
     // A card with live buttons on screen holds the list still: no scroll to the newest message moves it under the finger.
     // A card whose place in the conversation changed (a message came in above it) waits again before it takes a press.
     val cardPlaces = rows.withIndex().filter { it.value is Item.CardItem }.associate { (it.value as Item.CardItem).card.id to it.index }
-    var lastPlaces by remember { mutableStateOf(cardPlaces) }
-    LaunchedEffect(cardPlaces) {
+    var lastPlaces by remember(model) { mutableStateOf(cardPlaces) }
+    val latest = rememberUpdatedState(itemCount)
+    var following by rememberSaveable(model) { mutableStateOf(!startsAtTop && scrollTo == null) }
+    var seenAnswer by rememberSaveable(model) { mutableStateOf(model.answerRevision) }
+    var handledSend by remember(model) { mutableLongStateOf(model.sentRevision) }
+    var positioned by rememberSaveable(model, scrollTo) { mutableStateOf(false) }
+    var jumping by remember(model) { mutableStateOf(false) }
+    val imeOpen = WindowInsets.isImeVisible
+    /** Whether a card with live buttons is on screen: it holds the list still. */
+    fun liveCardShown(): Boolean = list.layoutInfo.visibleItemsInfo.any { info ->
+        (info.key as? String)?.removePrefix("c-")?.takeIf { (info.key as String).startsWith("c-") }
+            ?.let { id -> cards.cards.firstOrNull { it.id == id }?.let { cards.note(it) == null } } == true
+    }
+    suspend fun scrollToEnd() {
+        val count = latest.value
+        if (count == 0) return
+        jumping = true
+        try {
+            list.scrollToItem(count - 1)
+            // A final answer can itself be taller than the viewport.
+            val layout = list.layoutInfo
+            val last = layout.visibleItemsInfo.lastOrNull()
+            if (last != null && last.index == count - 1) {
+                val remaining = last.offset + last.size + layout.afterContentPadding - layout.viewportEndOffset
+                if (remaining > 0) list.scrollBy(remaining.toFloat())
+            }
+            following = true
+            seenAnswer = model.answerRevision
+        } finally { jumping = false }
+    }
+    LaunchedEffect(scrollTo, model.messages.firstOrNull()?.id, model.hasEarlier) {
+        if (scrollTo != null && botRow != null && model.hasEarlier && model.messages.none { it.id == scrollTo }) {
+            model.loadEarlier()
+        }
+    }
+    // A search target or a picture's initial position applies once, never again on an incoming answer.
+    LaunchedEffect(rows.size, scrollTo, model.messages.lastOrNull()?.id, busy, model.sentRevision, cardPlaces) {
+        // The card list and history can arrive in either order. When the first card arrives
+        // after history, the previous end is still above it. Follow once before the newly
+        // drawn buttons accept a tap. Never move an existing card to follow a later arrival.
+        val firstCards = lastPlaces.isEmpty() && cardPlaces.isNotEmpty()
         for ((id, at) in cardPlaces) if (lastPlaces[id] != null && lastPlaces[id] != at) cards.cards.firstOrNull { it.id == id }?.let(cards::rearm)
         lastPlaces = cardPlaces
-    }
-    LaunchedEffect(rows.size) {
-        if (startsAtTop || rows.isEmpty()) return@LaunchedEffect
-        val liveCardShown = list.layoutInfo.visibleItemsInfo.any { info ->
-            (info.key as? String)?.removePrefix("c-")?.takeIf { (info.key as String).startsWith("c-") }
-                ?.let { id -> cards.cards.firstOrNull { it.id == id }?.let { cards.note(it) == null } } == true
+        if (rows.isEmpty()) return@LaunchedEffect
+        if (firstCards && following && !list.isScrollInProgress && !startsAtTop && scrollTo == null) {
+            waitingCards.forEach(cards::rearm)
+            scrollToEnd()
+            return@LaunchedEffect
         }
-        if (!liveCardShown) list.scrollToItem(rows.size - 1 + (if (model.hasEarlier) 1 else 0))
+        if (handledSend != model.sentRevision) {
+            handledSend = model.sentRevision
+            positioned = true
+            scrollToEnd()
+            return@LaunchedEffect
+        }
+        if (!positioned && model.messages.isNotEmpty()) {
+            if (scrollTo != null) {
+                val index = rows.indexOfFirst { it is Item.Msg && it.m.id == scrollTo }
+                if (index < 0) return@LaunchedEffect
+                list.scrollToItem(index + if (model.hasEarlier) 1 else 0)
+            } else if (!startsAtTop && following && !list.isScrollInProgress) {
+                // History may have landed between the card's first layout and this initial position.
+                // Only complete that move while the buttons are still waiting, and restart their delay.
+                if (!liveCardShown()) scrollToEnd()
+                else if (list.canScrollForward && waitingCards.all { cards.waitLeft(it) > 0L }) {
+                    waitingCards.forEach(cards::rearm)
+                    scrollToEnd()
+                }
+            }
+            if (scrollBy != 0) list.scrollBy(scrollBy * density.density)
+            positioned = true
+            following = !startsAtTop && scrollTo == null && !list.canScrollForward
+            return@LaunchedEffect
+        }
+        if (following && !list.isScrollInProgress && !liveCardShown()) scrollToEnd()
     }
-
-    Column(Modifier.fillMaxSize().background(c.background).systemBarsPadding()) {
-        ConversationHeader(model, onBack)
+    LaunchedEffect(list) {
+        list.interactionSource.interactions.collect { event ->
+            if (event is androidx.compose.foundation.interaction.DragInteraction.Start) following = false
+        }
+    }
+    LaunchedEffect(list) {
+        snapshotFlow { list.isScrollInProgress to list.canScrollForward }.collect { (moving, more) ->
+            if (!jumping && positioned) {
+                if (moving && more) following = false
+                if (!more && !moving) {
+                    following = true
+                    seenAnswer = model.answerRevision
+                }
+            }
+        }
+    }
+    val newestReply = model.messages.lastOrNull { it.role == MessageRole.bot || it.role == MessageRole.agent }?.id
+    // A card in a bot's reply wears the bot's face colour (the faces kit's own, one of the ten names); an agent's reply has none.
+    val botAccent = remember(bot?.name, bot?.face) { bot?.let { CardPalette.botAccent(it.name, it.face) } }
+    val replyAccent = remember(bot?.name, bot?.face) { bot?.let { CardPalette.replyAccent(it.name, it.face) } }
+    val reply = remember(model, newestReply, model.isRunning, model.canPress, replyAccent) {
+        ReplyInterface(model.blocks, newestReply, model.isRunning, model.canPress, replyAccent) { text -> model.sendPress(text) }
+    }
+    // A conversation the tab bar keeps is not closed by leaving the screen: the bar closes it when it lets the conversation go.
+    DisposableEffect(model) { onDispose { if (!hosted && !model.ownerDriven) model.blocks.close() } }
+    // Code answers use the entire column, including their bubble.
+    val replyStyle = ReplyStyle.of(model.kind)
+    val side = if (bot == null) 24.dp else 22.dp
+    val original = model.currentSession ?: (model.source as? ConversationModel.Source.OfSession)?.session
+    val row = original?.let { current -> sessions?.sessions?.firstOrNull { it.id == current.id } ?: current }
+    val showProject = sessions != null && row?.codingProject != null
+    val headerHeight = if (bot != null) BOT_TOP_HEIGHT else sessionHeaderHeight() +
+        (if (showProject) projectBarHeight(row?.isProjectLead == true) else 0.dp)
+    val appCtx = LocalContext.current
+    var linked by remember(model) { mutableStateOf<ConversationModel?>(null) }
+    val openLinked: suspend (String) -> Boolean = { id ->
+        val destination = model.linkedConversation(id)
+        linked = destination
+        destination != null
+    }
+    linked?.let { destination ->
+        androidx.compose.ui.window.Dialog(onDismissRequest = { linked = null },
+            properties = androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false, dismissOnClickOutside = false)) {
+            ConversationScreen(destination, cards, onBack = { linked = null })
+        }
+    }
+    CompositionLocalProvider(LocalReplyInterface provides reply, LocalOpenSession provides openLinked) {
+    // Both headers float over the transcript.
+    Box(Modifier.fillMaxSize().background(c.background).systemBarsPadding()) {
+    Column(Modifier.fillMaxSize()) {
         // The composer is measured first and its height handed to the list, the fade and the picker in the same pass
         // (no size written to state during layout and read back by a sibling).
         ComposerOverlay(
-            Modifier.weight(1f).fillMaxWidth(),
+            Modifier.weight(1f).fillMaxWidth().windowInsetsPadding(keyboardInsets)
+                .then(if (imeOpen) Modifier.imeNestedScroll() else Modifier),
+            anchor = {
+                if (positioned && following && !list.isScrollInProgress && latest.value > 0) {
+                    // Anchor the last item in the next measure, including a reply taller than the viewport.
+                    list.requestScrollToItem(latest.value - 1, 1_000_000)
+                }
+            },
             body = { composerH ->
                 Box(Modifier.fillMaxSize()) {
                 LazyColumn(
-                    state = list, modifier = Modifier.fillMaxSize(),
-                    contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = composerH + 8.dp),
-                    verticalArrangement = Arrangement.spacedBy(4.dp, Alignment.Bottom),
+                    state = list, modifier = Modifier.fillMaxSize().dismissOnDown(taps = true, drags = !imeOpen || android.os.Build.VERSION.SDK_INT < 30) {
+                        if (!hostView.hasPrivateFocus()) {
+                            closeRequest++; pickerOpen = false; focusManager.clearFocus(); keyboard?.hide()
+                        }
+                    }
+                        .then(if (bot == null) Modifier.fadingEdges(list, top = headerHeight, bottom = composerH) else Modifier).testTag("conversation-list"),
+                    contentPadding = PaddingValues(start = side, end = side, top = headerHeight + 8.dp, bottom = composerH + 16.dp),
+                    // A short conversation starts at the top (as on the iPhone); a long one opens at its end by the scroll below.
+                    verticalArrangement = Arrangement.spacedBy(4.dp, Alignment.Top),
                 ) {
                     if (model.hasEarlier) item("earlier") {
                         TextButton(onClick = { scope.launch { model.loadEarlier() } }, modifier = Modifier.fillMaxWidth()) {
@@ -141,39 +377,45 @@ fun ConversationScreen(model: ConversationModel, cards: CardsModel, onBack: () -
                         )
                     }
                     items(rows, key = {
-                        when (it) { is Item.Divider -> it.key; is Item.Msg -> "m-" + it.m.id; is Item.CardItem -> "c-" + it.card.id; Item.Status -> "status" }
+                        when (it) { is Item.Divider -> it.key; is Item.Msg -> "m-" + it.m.id; is Item.CardItem -> "c-" + it.card.id; is Item.Private -> "private-" + it.prompt.request; Item.Status -> "status" }
                     }) { item ->
                         when (item) {
                             is Item.Divider -> Text(item.text, style = MossType.footnote, color = c.secondary,
                                 textAlign = androidx.compose.ui.text.style.TextAlign.Center,
                                 modifier = Modifier.fillMaxWidth().padding(vertical = 6.dp).semantics { heading() })
-                            is Item.Msg -> MessageRow(item.m, speaker, Modifier.padding(top = if (item.gapAbove) 6.dp else 0.dp))
+                            is Item.Msg -> if (item.m.action != null) ActionRow(item.m.action, item.m.id in expandedActions,
+                                running = !model.reconnecting && waitingCards.isEmpty() && item.m.action.callId in model.runningActions) {
+                                expandedActions = if (item.m.id in expandedActions) expandedActions - item.m.id else expandedActions + item.m.id
+                            } else MessageActions(item.m, model::replyTo) {
+                                MessageRow(item.m, speaker, replyStyle, answeredText, Modifier.testTag("transcript-" + item.m.id).padding(top = item.gapAbove), accent = botAccent, answerActions = bot == null && item.m.id == newestReply && item.m.text.isNotBlank(), onOpenReplyFile = { f ->
+                                    scope.launch { openAttachment(appCtx, model, item.m, f) }
+                                })
+                            }
                             is Item.CardItem -> CardView(item.card, item.card.id in cards.answering, cards.note(item.card),
                                 onAnswer = { o -> scope.launch { cards.answer(item.card, o) } },
                                 onSettle = { if (cards.note(item.card) == CardNote.failed) cards.clearFailure(item.card) else cards.dismiss(item.card) },
                                 changed = item.card.id in cards.changed, wait = cards.waitLeft(item.card), waitKey = cards.armedAt[item.card.id], onOpen = { f -> cards.open(item.card, f) }, onScrolled = { o, e -> cards.scrolled(item.card, o, e) }, refusal = cards.refusals[item.card.id],
                             ticked = { cards.isTicked(it, item.card) }, onTick = { cards.toggle(it, item.card) },
                             boxesSeen = cards.boxesSeen[item.card.id + "#" + item.card.hash] ?: emptySet(), onBoxSeen = { cards.boxSeen(it, item.card) },
-                                modifier = Modifier.padding(top = 6.dp))
-                            Item.Status -> StatusLine(model.statusLine ?: "", Modifier.padding(start = 4.dp, top = 2.dp))
+                                modifier = Modifier.testTag("transcript-card-" + item.card.id).padding(top = 6.dp))
+                            is Item.Private -> if (requests != null && privateClient != null && bot != null) key(item.prompt) {
+                                PrivateEntryCard(item.prompt, bot.name, privateClient, requests, entrySecure && !pickerOpen && controlsOpen == null)
+                            }
+                            Item.Status -> TurnBubble(model.turnLine ?: "${bot?.name ?: "Session"} is ${mood.name}",
+                                afterUser = waitingCards.isEmpty() && visible.lastOrNull()?.role == MessageRole.user)
                         }
                     }
                 }
-                    // What sits under the composer fades into the canvas, so the floating pill reads on any message.
-                    Box(
-                        Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(composerH + 12.dp)
-                            .background(Brush.verticalGradient(listOf(c.background.copy(alpha = 0f), c.background.copy(alpha = 0.92f), c.background)))
-                    )
                     if (pickerOpen) {
                         Box(Modifier.fillMaxSize().clickable(MutableInteractionSource(), null) { pickerOpen = false }.clearAndSetSemantics {})
                     }
                 }
             },
             composer = {
-                Column(Modifier.fillMaxWidth().imePadding()) {
+                Column(Modifier.fillMaxWidth().then(if (bot == null) Modifier else Modifier.background(c.background)).padding(bottom = LocalTabSpace.current).testTag("composer-area")) {
                     model.errorText?.let { e ->
                         Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                            Icon(Icons.Outlined.ErrorOutline, null, tint = c.secondary, modifier = Modifier.size(16.dp))
+                            Icon(MossIcon.Alert.vector, null, tint = c.secondary, modifier = Modifier.size(16.dp))
                             Spacer(Modifier.width(8.dp))
                             Text(e, style = MossType.footnote, color = c.secondary, modifier = Modifier.weight(1f))
                             if (model.failedSend != null) {
@@ -184,100 +426,355 @@ fun ConversationScreen(model: ConversationModel, cards: CardsModel, onBack: () -
                         }
                     }
                     val q = model.question
-                    // A bot's question doesn't hold the bot: it stays open until answered or skipped, so it can be skipped here.
-                    // Answers and a skip carry the call the composer drew: the model refuses them for another one.
-                    if (q != null) key(q.callId) {
+                    // Deleted on the computer: nothing to send to.
+                    if (model.gone) {
+                        Spacer(Modifier.height(4.dp))
+                    } else if (q != null) key(q.callId) {
+                        // A bot's question doesn't hold the bot: it stays open until answered or skipped, so it can be skipped here.
+                        // Answers and a skip carry the call the composer drew: the model refuses them for another one.
                         QuestionComposer(q, onSubmit = { callId, answers -> model.answerQuestion(callId, answers) },
                             onSkip = if (model.canSkipQuestion) ({ callId -> model.skipQuestion(callId) }) else null)
+                    } else {
+                        Composer(model, preset, pickerOpen, onPicker = { pickerOpen = it }, closeRequest = closeRequest, onControls = { controlsOpen = it })
                     }
-                    else Composer(model, preset, pickerOpen, onPicker = { pickerOpen = it })
                 }
             },
             overlay = { composerH ->
-                if (pickerOpen && model.question == null) {
+                val endHidden by remember(list, composerH, density) { derivedStateOf {
+                    val layout = list.layoutInfo
+                    val last = layout.visibleItemsInfo.lastOrNull() ?: return@derivedStateOf false
+                    last.index < layout.totalItemsCount - 1 || last.offset + last.size > layout.viewportEndOffset - with(density) { composerH.roundToPx() }
+                } }
+                if (positioned && endHidden && list.canScrollForward && !pickerOpen && controlsOpen == null && !model.gone) {
+                    val kind = when {
+                        busy -> JumpKind.Thinking
+                        model.answerRevision > seenAnswer -> JumpKind.Answer
+                        else -> JumpKind.Arrow
+                    }
                     Box(Modifier.fillMaxSize()) {
-                        ComposerPicker(model, onClose = { pickerOpen = false },
+                        JumpToEnd(kind, Modifier.align(Alignment.BottomCenter).padding(bottom = composerH + 10.dp)) {
+                            scope.launch { scrollToEnd() }
+                        }
+                    }
+                }
+                if (!model.gone && model.question == null) ControlsOverlay(model, controlsOpen, onOpen = { controlsOpen = it }, composerHeight = composerH)
+                if (!model.gone && model.question == null) {
+                    Box(Modifier.fillMaxSize()) {
+                        ComposerPicker(model, open = pickerOpen, onClose = { pickerOpen = false },
                             modifier = Modifier.align(Alignment.BottomStart).padding(start = 16.dp, end = 16.dp, bottom = composerH + 4.dp))
                     }
                 }
             },
         )
     }
+    if (bot != null) BotTop(bot, mood, { onRoutines(bot) }, { onBotSettings(bot) }, onBell, cards.waitingCount, browser = model.browserTab != null, onBack = onBack, onBrowser = { model.watchModel()?.let(onBrowser) })
+    else if (row != null) Column(if (showProject) Modifier.background(c.background) else Modifier) {
+        ConversationHeader(model, row, onBack, onNewSession, sessions, onArchived, onBrowser = { model.watchModel()?.let(onBrowser) })
+        if (showProject && sessions != null) ProjectMembers(row, sessions, cards, onOpenSession)
+    }
+    if (model.reconnecting) ReconnectingBar(Modifier.align(Alignment.TopCenter).padding(top = headerHeight))
+    }
+    }
 }
 
+/**
+ * "Reconnecting…" while the link comes back, in a fixed place under the conversation's top: seen however far up the person
+ * has scrolled, and never over the newest message. The status line's own look, on the page's colour.
+ */
 @Composable
-private fun ConversationHeader(model: ConversationModel, onBack: () -> Unit) {
+internal fun ReconnectingBar(modifier: Modifier = Modifier) {
+    Box(modifier.fillMaxWidth().background(MossTheme.colors.background).testTag("reconnecting")) {
+        StatusLine(RECONNECTING_TEXT, Modifier.padding(horizontal = 20.dp, vertical = 6.dp))
+    }
+}
+
+/** The height of a bot's top: the face, and the name's capsule to its lower edge. The list starts below it. */
+internal val BOT_TOP_HEIGHT = 92.dp
+/** The soft fade below a bot's top, and above the composer. The list's padding keeps its first and last rows clear of them. */
+internal val BOT_TOP_FADE = 24.dp
+internal val COMPOSER_FADE = 28.dp
+private val BOT_FACE = 64.dp
+private val BOT_CAPSULE_OVERLAP = 14.dp
+
+/**
+ * The top of a bot's conversation, in the spirit of a call screen's: the bot's own live face large and centred, its name on a
+ * capsule that overlaps the face's foot, Back at the left and (only while a tab is open to watch) Browser at the right. The
+ * list passes under it, behind a scrim that fades from the canvas to nothing. The capsule is the theme's surface at partial
+ * alpha with a hairline and a soft shadow (no blur library). The face is the bot's, from its record, still when animations are off.
+ */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun BotTop(bot: Bot, mood: FaceMood, routines: () -> Unit, settings: () -> Unit, bell: (() -> Unit)?, count: Int, browser: Boolean, onBack: () -> Unit, onBrowser: () -> Unit) {
     val c = MossTheme.colors
-    Box(Modifier.fillMaxWidth().height(56.dp).padding(horizontal = 8.dp)) {
-        Box(Modifier.align(Alignment.CenterStart)) { RoundButton(Icons.AutoMirrored.Filled.ArrowBack, "Back", onClick = onBack) }
-        when (val s = model.source) {
-            is ConversationModel.Source.OfBot -> Row(
-                Modifier.align(Alignment.Center).semantics(mergeDescendants = true) { heading(); contentDescription = s.bot.name },
-                verticalAlignment = Alignment.CenterVertically,
+    Box(Modifier.fillMaxWidth().testTag("bot-top")) {
+        Box(Modifier.fillMaxWidth().height(BOT_TOP_HEIGHT)
+            .background(c.background)
+            .padding(horizontal = 8.dp)) {
+            CenterAlignedTopAppBar(
+                title = {},
+                windowInsets = WindowInsets(0, 0, 0, 0),
+                colors = TopAppBarDefaults.centerAlignedTopAppBarColors(containerColor = Color.Transparent),
+                navigationIcon = {
+                    Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                        RoundButton(MossIcon.Sidebar.vector, "Open the side panel", onClick = onBack)
+                    }
+                },
+                actions = {
+                    if (bell != null) RoundButton(MossIcon.Bell.vector, if (count > 0) "Needs you" else "Notices", count, bell)
+                    if (browser) RoundButton(MossIcon.Browser.vector, "Browser", onClick = onBrowser)
+                },
+            )
+            Column(
+                Modifier.align(Alignment.TopCenter).padding(top = 4.dp).testTag("bot-top-title")
+                    .semantics(mergeDescendants = true) { heading(); contentDescription = bot.name },
+                horizontalAlignment = Alignment.CenterHorizontally,
             ) {
-                BotFace(s.bot.name, s.bot.face, (s.bot.state ?: BotState.idle).faceMood, 22.dp)
-                Spacer(Modifier.width(8.dp))
-                Text(s.bot.name, style = MossType.title, color = c.text)
-            }
-            is ConversationModel.Source.OfSession -> {
-                Column(
-                    Modifier.align(Alignment.Center).padding(horizontal = 60.dp).semantics(mergeDescendants = true) { heading() },
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                ) {
-                    Text(s.session.title ?: "Session", style = MossType.name.copy(fontSize = MossType.line.fontSize), color = c.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    Text(listOfNotNull(AgentLook.of(s.session.backend).name, s.session.model).joinToString(" · "), style = MossType.small, color = c.secondary, maxLines = 1)
-                }
-                Box(Modifier.align(Alignment.CenterEnd).padding(end = 4.dp).size(40.dp).background(c.softButton, RoundedCornerShape(20.dp)), contentAlignment = Alignment.Center) {
-                    AgentMark(s.session.backend, 26.dp)
+                BotFace(bot.name, bot.face, mood, BOT_FACE, Modifier.testTag("bot-top-face").combinedClickable(onClickLabel = "Routines", onLongClickLabel = "Bot settings", onLongClick = settings, onClick = routines))
+                // The capsule overlaps the face's foot: its layout height is shorter than it draws, so the title's bottom is the capsule's.
+                val overlap = with(LocalDensity.current) { BOT_CAPSULE_OVERLAP.roundToPx() }
+                val density = LocalDensity.current
+                // The name keeps to a large-text limit so the capsule stays within the room the list leaves for it.
+                CompositionLocalProvider(LocalDensity provides Density(density.density, minOf(density.fontScale, 1.3f))) {
+                    Box(
+                        Modifier
+                            .layout { m, constraints ->
+                                // The room under the face is shorter than the capsule (it overlaps the face): measured with no height limit.
+                                val p = m.measure(constraints.copy(minHeight = 0, maxHeight = Constraints.Infinity))
+                                layout(p.width, p.height - overlap) { p.place(0, -overlap) }
+                            }
+                            .widthIn(max = 220.dp)
+                            .shadow(6.dp, CircleShape, clip = false, ambientColor = Color.Black.copy(alpha = 0.25f), spotColor = Color.Black.copy(alpha = 0.25f))
+                            .background(c.card.copy(alpha = 0.82f), CircleShape)
+                            .border(0.5.dp, c.stroke, CircleShape)
+                            .padding(horizontal = 18.dp, vertical = 5.dp),
+                    ) { NameText(bot.name, MossType.title, c.text, Modifier.testTag("name")) }
                 }
             }
         }
     }
 }
 
-/** Links in a message are coloured, not underlined. */
-private val URL = Regex("""https?://[^\s]+[^\s.,;:!?)"']""")
+// Reserve the extra room for text by reducing the decorative shard at accessibility sizes.
+@Composable
+private fun sessionHeaderHeight() = if (largeText()) 96.dp else 64.dp
 
 @Composable
-private fun linked(text: String): AnnotatedString {
-    val link = MossTheme.colors.link
-    return buildAnnotatedString {
-        var at = 0
-        for (m in URL.findAll(text)) {
-            append(text.substring(at, m.range.first))
-            pushLink(LinkAnnotation.Url(m.value, TextLinkStyles(SpanStyle(color = link))))
-            append(m.value)
-            pop()
-            at = m.range.last + 1
-        }
-        append(text.substring(at))
-    }
-}
-
-@Composable
-private fun MessageRow(message: ChatMessage, speaker: String, modifier: Modifier = Modifier) {
+private fun ConversationHeader(model: ConversationModel, session: SessionRow, onBack: () -> Unit, create: (() -> Unit)?, sessions: com.waifucave.moss.phone.vm.SessionsListModel?, onArchived: () -> Unit, onBrowser: () -> Unit) {
     val c = MossTheme.colors
-    val shape = RoundedCornerShape(18.dp)
+    var menu by remember(session.id) { mutableStateOf(false) }
+    val context = LocalContext.current
+    var action by remember(session.id) { mutableStateOf<CodeAction?>(null) }
+    if (sessions != null) key(session.id) {
+        SessionActionPanel(session, sessions, action, onArchived) { action = null }
+    }
+    Row(Modifier.fillMaxWidth().height(sessionHeaderHeight()).background(c.background.copy(alpha = .95f))
+        .padding(horizontal = 16.dp).testTag("session-top"), verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        RoundButton(MossIcon.Sidebar.vector, "Open the side panel", onClick = onBack)
+        Column(Modifier.weight(1f).semantics(mergeDescendants = true) { heading() }, verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            NameText(session.codingProject?.takeIf { session.isProjectLead }?.name ?: session.title ?: "Session", MossType.name, c.text, Modifier.testTag("session-title"))
+            NameText(listOf(session.computer, session.project).filter { it.isNotBlank() }.joinToString(" • "),
+                MossType.footnote, c.secondary, Modifier.testTag("session-subtitle"))
+        }
+        if (model.browserTab != null) RoundButton(MossIcon.Browser.vector, "Browser", onClick = onBrowser)
+        Box {
+            RoundButton(MossIcon.More.vector, "Session actions") { menu = true }
+            DropdownMenu(menu, { menu = false }) {
+                if (create != null) DropdownMenuItem({ Text("New session") }, leadingIcon = { Icon(MossIcon.Plus.vector, null) },
+                    onClick = { menu = false; create() })
+                if (sessions != null) {
+                    DropdownMenuItem({ Text(if (session.pinned) "Unpin" else "Pin") },
+                        leadingIcon = { Icon((if (session.pinned) MossIcon.Unpin else MossIcon.Pin).vector, null) },
+                        onClick = { menu = false; action = if (session.pinned) CodeAction.Unpin else CodeAction.Pin })
+                    DropdownMenuItem({ Text("Rename") }, leadingIcon = { Icon(MossIcon.Pencil.vector, null) }, onClick = { menu = false; action = CodeAction.Rename })
+                }
+                DropdownMenuItem({ Text("Copy session ID") }, leadingIcon = { Icon(MossIcon.Copy.vector, null) }, onClick = {
+                    menu = false
+                    context.getSystemService(android.content.ClipboardManager::class.java)
+                        ?.setPrimaryClip(android.content.ClipData.newPlainText("Session ID", session.id))
+                })
+                if (sessions != null) {
+                    if (session.isProjectLead) DropdownMenuItem({ Text("Finish project") }, leadingIcon = { Icon(MossIcon.CheckCircle.vector, null) }, onClick = {
+                        menu = false
+                        action = CodeAction.FinishProject
+                    })
+                    DropdownMenuItem({ Text("Archive", color = c.destructive) }, leadingIcon = { Icon(MossIcon.Archive.vector, null, tint = c.destructive) },
+                        onClick = { menu = false; action = CodeAction.Archive })
+                    HorizontalDivider()
+                    DropdownMenuItem({ Text("Changes") }, leadingIcon = { Icon(MossIcon.Branch.vector, null) }, onClick = { menu = false; action = CodeAction.Changes })
+                    DropdownMenuItem({ Text("Files") }, leadingIcon = { Icon(MossIcon.Folder.vector, null) }, onClick = { menu = false; action = CodeAction.Files })
+                }
+            }
+        }
+    }
+}
+
+/** A small muted line under the person's bubble: "Queued", or "Not delivered: <why>" with the danger tone on the first words only. */
+@Composable
+internal fun DeliveryMark(delivery: Delivery) {
+    val c = MossTheme.colors
+    val text = androidx.compose.ui.text.buildAnnotatedString {
+        val word = delivery.word
+        // Only a fault is in danger tone; "Queued" and "Not run" (the person's own Stop) are muted throughout.
+        if (word == null || !delivery.danger) append(delivery.label)
+        else {
+            withStyle(SpanStyle(color = c.destructive)) { append(word) }
+            delivery.detail?.let { append(": "); append(it) }
+        }
+    }
+    Text(text, style = MossType.small, color = c.secondary,
+        // Read with the bubble (its row's description names it), so it adds nothing of its own.
+        modifier = Modifier.padding(top = 2.dp).clearAndSetSemantics {})
+}
+
+@Composable
+internal fun MessageRow(
+    message: ChatMessage,
+    speaker: String,
+    style: ReplyStyle,
+    answered: Map<String, String> = emptyMap(),
+    modifier: Modifier = Modifier,
+    onOpenReplyFile: ((ChatReplyFile) -> Unit)? = null,
+    accent: String? = null,
+    answerActions: Boolean = false,
+) {
+    val c = MossTheme.colors
+    val shape = RoundedCornerShape(20.dp)
+    val (quote, body) = remember(message.text) { MessageQuote.split(message.text) }
+    val tint = accent?.takeIf { style.hasBubble }?.let { CardPalette.colour(it, c.dark) }
     when (message.role) {
         MessageRole.user -> Column(
-            modifier.fillMaxWidth().padding(start = 64.dp).semantics(mergeDescendants = true) { contentDescription = "You: ${message.text}" },
+            modifier.fillMaxWidth().layout { measurable, bounds ->
+                val width = minOf(bounds.maxWidth, ((bounds.maxWidth + 44.dp.roundToPx()) * .71f).toInt())
+                val child = measurable.measure(bounds.copy(minWidth = width, maxWidth = width))
+                layout(bounds.maxWidth, child.height) { child.placeRelative(bounds.maxWidth - width, 0) }
+            }.semantics(mergeDescendants = true) {
+                val lead = (quote?.let { "Reply to $it. " } ?: "") + if (message.answersQuestion == null) "You: $body" else "Your answer: $body"
+                contentDescription = lead + (message.delivery?.let { ". ${it.label}" } ?: "")
+                // "Not delivered" is a status: announced when it appears.
+                if (message.delivery is Delivery.NotDelivered || message.delivery == Delivery.Taken) liveRegion = LiveRegionMode.Polite
+            },
             horizontalAlignment = Alignment.End,
         ) {
-            Text(message.text, style = MossType.body, color = c.userBubbleText,
-                modifier = Modifier.background(c.userBubble, shape).padding(horizontal = 14.dp, vertical = 9.dp))
-            message.device?.let { Text("from $it", style = MossType.small, color = c.secondary, modifier = Modifier.padding(top = 2.dp)) }
-        }
-        MessageRole.bot, MessageRole.agent -> Column(modifier.fillMaxWidth().padding(end = 64.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            if (message.text.isNotEmpty()) {
-                Text(linked(message.text), style = MossType.body.copy(color = c.text),
-                    modifier = Modifier.background(c.botBubble, shape).padding(horizontal = 14.dp, vertical = 9.dp)
-                        .semantics { contentDescription = "$speaker: ${message.text}" })
+            message.answersQuestion?.let { id ->
+                // The person's answer to (or skip of) a question asked above: said so, never read as a plain message.
+                val label = (answered[id] ?: message.answersQuestionText)?.let { "Answer to: $it" } ?: "Answer to a question"
+                Row(
+                    modifier = Modifier.padding(bottom = 2.dp).testTag("answer-caption"),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    Icon(MossIcon.Reply.vector, null, tint = c.secondary, modifier = Modifier.size(12.dp))
+                    FadingText(label, MossType.small, c.secondary, maxLines = 1, softWrap = false)
+                }
             }
-            message.file?.let { FileCard(it) }
+            if (quote != null) QuoteStrip(quote)
+            Text(body, style = MossType.body, color = if (tint == null) c.userBubbleText else Color.Black,
+                modifier = Modifier.background(tint ?: c.userBubble, shape).padding(horizontal = 15.dp, vertical = 11.dp))
+            message.delivery?.let { DeliveryMark(it) }
         }
-        MessageRole.note -> Text(message.text, style = MossType.footnote, color = c.secondary,
-            textAlign = androidx.compose.ui.text.style.TextAlign.Center, modifier = modifier.fillMaxWidth().padding(vertical = 4.dp))
+        MessageRole.bot, MessageRole.agent -> {
+            val reply = LocalReplyInterface.current.takeUnless { message.markdownOnly }
+            // A mixed answer shares one message surface. Each control keeps its own semantics and block state.
+            val segments = remember(body, reply != null) {
+                if (reply == null) listOf(MarkdownParser.Segment.Prose(body)) else MarkdownParser.segments(body)
+            }
+            val galleryFiles = remember(message.id, segments, message.files) { mutableStateMapOf<Any, Set<Int>>() }
+            val basic = remember(segments, message.role) {
+                if (message.role == MessageRole.bot) segments.filterIsInstance<MarkdownParser.Segment.Visual>()
+                    .filter { it.botPart }.associateWith { basicPart(it.code) } else emptyMap()
+            }
+            Column(modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                if (quote != null) QuoteStrip(quote)
+                val media = basic.values.any { it?.type == "photos" || it?.type == "map" }
+                val grouped = !media && style == ReplyStyle.Bubbles && segments.any { it is MarkdownParser.Segment.Visual }
+                val surface = if (grouped) Modifier.fillMaxWidth().background(c.botBubble, shape).padding(horizontal = 15.dp, vertical = 11.dp) else Modifier
+                Column(surface, verticalArrangement = Arrangement.spacedBy(if (grouped) 12.dp else 6.dp)) {
+                    var named = false
+                    segments.forEachIndexed { n, segment ->
+                        when (segment) {
+                            is MarkdownParser.Segment.Prose -> if (segment.text.isNotBlank()) {
+                                val first = !named
+                                named = true
+                                val wide = remember(segment.text) {
+                                    MarkdownParser.parse(segment.text).any { it is MdBlock.ListBlock || it is MdBlock.Code || it == MdBlock.Rule } ||
+                                        segment.text.lineSequence().any { it.trim().startsWith('|') && it.count { ch -> ch == '|' } >= 2 }
+                                }
+                                val bubble = if (grouped || style == ReplyStyle.FullWidth || wide) Modifier.fillMaxWidth() else Modifier.layout { measurable, bounds ->
+                                    val cap = style.proseWidth(bounds.maxWidth.toDp() + 44.dp, false).roundToPx().coerceIn(0, bounds.maxWidth)
+                                    val child = measurable.measure(bounds.copy(minWidth = 0, maxWidth = cap))
+                                    layout(child.width, child.height) { child.placeRelative(0, 0) }
+                                }
+                                Column(when {
+                                    grouped -> bubble
+                                    style == ReplyStyle.FullWidth -> bubble.padding(vertical = 4.dp)
+                                    else -> bubble.background(c.botBubble, shape).padding(horizontal = 15.dp, vertical = 11.dp)
+                                },
+                                    verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                    // An agent's report names the agent and how it ended ("Codex finished") above its words; TalkBack reads it once, with them.
+                                    if (first) message.title?.let { Text(it, style = MossType.small, fontWeight = FontWeight.SemiBold, color = c.secondary, modifier = Modifier.clearAndSetSemantics {}) }
+                                    MarkdownText(segment.text, speaker = message.title ?: speaker)
+                                }
+                            }
+                            is MarkdownParser.Segment.Visual -> {
+                                val key = message.id + "#" + n
+                                if (segment.botPart) {
+                                    val part = basic[segment]
+                                    if (part != null && reply != null) BasicReply(part, message, reply, onOpenReplyFile)
+                                    else MarkdownBlockView(MdBlock.Code("moss-bot", segment.code))
+                                } else VisualBlock(
+                                    code = segment.code, key = key, coding = style == ReplyStyle.FullWidth, files = message.files,
+                                    onOpenFile = onOpenReplyFile, onGallery = { tile, shown ->
+                                        if (shown.isEmpty()) galleryFiles.remove(tile) else galleryFiles[tile] = shown
+                                    },
+                                    live = reply!!.running && reply.newestReplyId == message.id,
+                                    canSend = reply.canPress, send = reply.send, blocks = reply.blocks,
+                                    fallback = { MarkdownBlockView(MdBlock.Code(VisualLibrary.FENCE_TAG, segment.code)) },
+                                    width = if (style == ReplyStyle.FullWidth) VisualWidth.of(segment.code) else VisualWidth.Fill,
+                                )
+                            }
+                        }
+                    }
+                }
+                message.file?.let { FileCard(it) }
+                if (message.files.isNotEmpty()) {
+                    val claimed = basic.values.filterNotNull().filter { it.type == "photos" }.flatMap { it.rows }.mapNotNull { it.file }.toSet()
+                    val shown = claimed + galleryFiles.values.flatten()
+                    val remaining = message.files.filterNot { it.picture && it.preview != null && it.n in shown }
+                    if (remaining.isNotEmpty()) ReplyFilesRow(message.copy(files = remaining), onOpenReplyFile)
+                }
+                if (answerActions) {
+                    val context = LocalContext.current
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        IconButton(onClick = {
+                            context.getSystemService(android.content.ClipboardManager::class.java)
+                                ?.setPrimaryClip(android.content.ClipData.newPlainText("Answer", message.text))
+                        }) { Icon(MossIcon.Copy.vector, "Copy answer", tint = c.secondary, modifier = Modifier.size(18.dp)) }
+                        IconButton(onClick = {
+                            val send = Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, message.text)
+                            context.startActivity(Intent.createChooser(send, "Share answer"))
+                        }) { Icon(MossIcon.Share.vector, "Share answer", tint = c.secondary, modifier = Modifier.size(18.dp)) }
+                        Text(TimeText.stamp(message.at, nowMs()), style = MossType.footnote, color = c.secondary)
+                    }
+                }
+            }
+        }
+        MessageRole.note -> {
+            val said = message.approval?.sentence(speaker)
+            if (message.approval != null && said != null) {
+                // A command that waited for the person: their own words for how it stands, and the command below in code.
+                Column(modifier.fillMaxWidth().padding(vertical = 4.dp).semantics(mergeDescendants = true) {}, horizontalAlignment = Alignment.CenterHorizontally) {
+                    Text(said, style = MossType.footnote, color = c.secondary, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
+                    message.approval.commandLine?.let {
+                        Text(it, style = MossType.footnote.copy(fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace), color = c.secondary,
+                            textAlign = androidx.compose.ui.text.style.TextAlign.Center, maxLines = 2, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+                    }
+                }
+            } else Text(message.text, style = MossType.footnote, color = c.secondary,
+                textAlign = androidx.compose.ui.text.style.TextAlign.Center, modifier = modifier.fillMaxWidth().padding(vertical = 4.dp))
+        }
         MessageRole.question -> message.question?.let { AskedQuestionRow(it, speaker, modifier) }
+        MessageRole.thinking -> message.thinking?.let { ThinkingRow(it, LocalReplyInterface.current?.running ?: false, modifier) }
     }
 }
 
@@ -290,18 +787,24 @@ private fun AskedQuestionRow(question: AskedQuestion, asker: String, modifier: M
     val c = MossTheme.colors
     val shape = RoundedCornerShape(14.dp)
     val status = question.state.status
+    val parts = question.parts.ifEmpty { if (question.text.isNotEmpty()) listOf(AskedQuestion.Part(question.header, question.text, question.options)) else emptyList() }
     val said = status?.let { s -> s.detail?.let { "${s.title}: $it" } ?: s.title } ?: "Waiting for your answer"
+    val spokenText = parts.joinToString(" ") { it.text }.ifEmpty { question.text }
     Column(
         modifier.fillMaxWidth().padding(end = 32.dp).clip(shape).border(0.5.dp, c.stroke, shape)
-            .semantics(mergeDescendants = true) { contentDescription = "$asker asked: ${question.text}. $said" },
+            .semantics(mergeDescendants = true) { contentDescription = "$asker asked: $spokenText. $said" },
     ) {
-        if (question.text.isNotEmpty()) {
+        if (parts.isNotEmpty()) {
             // The bot's words, in their own box: nothing in them can pass for the status below.
-            Column(Modifier.fillMaxWidth().background(c.botBubble).padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                question.header?.let { Text(it, style = MossType.caption, fontWeight = FontWeight.SemiBold, color = c.secondary) }
-                Text(question.text, style = MossType.body, color = c.text, maxLines = 6, overflow = TextOverflow.Ellipsis)
-                if (question.options.isNotEmpty()) {
-                    Text(question.options.joinToString(" · "), style = MossType.footnote, color = c.secondary, maxLines = 3, overflow = TextOverflow.Ellipsis)
+            Column(Modifier.fillMaxWidth().background(c.botBubble).padding(12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                parts.forEach { part ->
+                    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        part.header?.let { Text(it, style = MossType.caption, fontWeight = FontWeight.SemiBold, color = c.secondary) }
+                        FadingText(part.text, MossType.body, c.text, maxLines = 6)
+                        if (part.options.isNotEmpty()) {
+                            FadingText(part.options.joinToString(" · "), MossType.footnote, c.secondary, maxLines = 3)
+                        }
+                    }
                 }
             }
             HorizontalDivider(color = c.stroke)
@@ -311,7 +814,7 @@ private fun AskedQuestionRow(question: AskedQuestion, asker: String, modifier: M
             verticalArrangement = Arrangement.spacedBy(2.dp)) {
             Text(status?.title ?: "Waiting for your answer below", style = MossType.footnote, fontWeight = FontWeight.SemiBold, color = c.secondary)
             // The plugin's id, small and as plain text.
-            status?.detail?.let { Text(it, style = MossType.small, color = c.secondary, maxLines = 1, overflow = TextOverflow.Ellipsis) }
+            status?.detail?.let { FadingText(it, MossType.small, c.secondary, maxLines = 1, softWrap = false) }
         }
     }
 }
@@ -334,8 +837,65 @@ private fun FileCard(file: ChatFile) {
             Text(file.detail, style = MossType.footnote, color = c.secondary)
         }
         Spacer(Modifier.width(20.dp))
-        Icon(Icons.Outlined.ArrowCircleDown, null, tint = c.secondary, modifier = Modifier.size(24.dp))
+        Icon(MossIcon.DownCircle.vector, null, tint = c.secondary, modifier = Modifier.size(24.dp))
     }
+}
+
+/** The files a reply showed, under its words: a picture from its preview inline, any other file as a chip with
+ *  its name (and size, or that it is too large to fetch). A tap fetches the full file through `onOpen`. */
+@Composable
+internal fun ReplyFilesRow(message: ChatMessage, onOpen: ((ChatReplyFile) -> Unit)?) {
+    val c = MossTheme.colors
+    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        message.replyCaption?.let { Text(it, style = MossType.footnote, color = c.secondary) }
+        message.files.forEach { f ->
+            val available = f.state == "ok" || f.state == "unchecked"
+            val bitmap = remember(f.picture, f.preview) {
+                if (f.picture && f.preview != null) {
+                    try {
+                        val bytes = Base64.decode(f.preview, Base64.DEFAULT)
+                        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+                        BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
+                        if (bounds.outWidth in 1..4096 && bounds.outHeight in 1..4096) {
+                            bounds.inJustDecodeBounds = false
+                            while (maxOf(bounds.outWidth, bounds.outHeight) / bounds.inSampleSize.coerceAtLeast(1) > 1024) {
+                                bounds.inSampleSize = bounds.inSampleSize.coerceAtLeast(1) * 2
+                            }
+                            BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
+                        } else null
+                    } catch (e: Exception) { null }
+                } else null
+            }
+            if (bitmap != null) {
+                Image(bitmap.asImageBitmap(), contentDescription = "Picture: ${f.name}",
+                    modifier = Modifier.widthIn(max = 280.dp).heightIn(max = 320.dp).clip(RoundedCornerShape(12.dp)).clickable(enabled = available && onOpen != null) { onOpen?.invoke(f) })
+            } else {
+                val detail = when {
+                    f.state == "too_large" -> f.name + " · Too large to fetch"
+                    !available -> f.name + " · Unavailable"
+                    else -> f.size?.let { f.name + " · " + readableBytes(it) } ?: f.name
+                }
+                Row(
+                    Modifier.cardSurface(c).clickable(enabled = onOpen != null && available) { onOpen?.invoke(f) }
+                        .padding(12.dp).semantics(mergeDescendants = true) { contentDescription = "File: $detail" },
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Icon(if (f.picture) MossIcon.Image.vector else MossIcon.File.vector, null, tint = c.secondary, modifier = Modifier.size(24.dp))
+                    Spacer(Modifier.width(12.dp))
+                    NameText(detail, MossType.line.copy(fontWeight = FontWeight.SemiBold), c.text, Modifier.weight(1f))
+                    Spacer(Modifier.width(20.dp))
+                    if (available) Icon(MossIcon.DownCircle.vector, null, tint = c.secondary, modifier = Modifier.size(24.dp))
+                }
+            }
+        }
+    }
+}
+
+/** A byte count as the cards say it ("1.2 MB"). */
+private fun readableBytes(size: Long): String = when {
+    size < 1024 -> "$size B"
+    size < 1024 * 1024 -> "${size / 1024} KB"
+    else -> String.format("%.1f MB", size / 1048576.0)
 }
 
 /**
@@ -345,16 +905,21 @@ private fun FileCard(file: ChatFile) {
 @Composable
 private fun ComposerOverlay(
     modifier: Modifier,
+    anchor: () -> Unit,
     body: @Composable (composerHeight: Dp) -> Unit,
     composer: @Composable () -> Unit,
     overlay: @Composable (composerHeight: Dp) -> Unit,
 ) {
+    val previousRoom = remember { intArrayOf(-1) }
     SubcomposeLayout(modifier) { constraints ->
         val width = constraints.maxWidth
         val height = constraints.maxHeight
         val loose = Constraints(minWidth = width, maxWidth = width, minHeight = 0, maxHeight = height)
         val bar = subcompose("composer", composer).map { it.measure(loose) }
         val barHeight = bar.maxOfOrNull { it.height } ?: 0
+        val room = height - barHeight
+        if (previousRoom[0] >= 0 && room != previousRoom[0]) anchor()
+        previousRoom[0] = room
         val barDp = barHeight.toDp()
         val full = Constraints(minWidth = width, maxWidth = width, minHeight = height, maxHeight = height)
         val under = subcompose("body") { body(barDp) }.map { it.measure(full) }
@@ -365,4 +930,48 @@ private fun ComposerOverlay(
             over.forEach { it.place(0, 0) }
         }
     }
+}
+
+@Composable
+private fun ActionRow(action: ToolAction, open: Boolean, running: Boolean, toggle: () -> Unit) {
+    val c = MossTheme.colors
+    val nested = action.childCount > 0
+    Row(Modifier.fillMaxWidth().padding(start = (action.depth.coerceAtMost(5) * 16).dp)
+        .then(if (nested) Modifier.clickable(onClick = toggle) else Modifier)
+        .heightIn(min = if (nested) 48.dp else 36.dp), verticalAlignment = Alignment.CenterVertically) {
+        if (nested) Icon(if (open) MossIcon.ChevronDown.vector else MossIcon.ChevronRight.vector,
+            if (open) "Collapse actions" else "Show actions", tint = c.secondary)
+        else if (action.depth > 0) Spacer(Modifier.width(24.dp))
+        ToolGlyph(remember(action.name) { toolIcon(action.name.orEmpty()) }, running && action.failed == null)
+        Spacer(Modifier.width(6.dp))
+        NameText(action.name.orEmpty(), MossType.line, c.text, Modifier.weight(1f))
+        val status = when (action.failed) { true -> "Failed"; false -> "Done"; null -> "Started" }
+        Text(if (nested) "${action.childCount} · $status" else status, color = c.secondary, style = MossType.footnote)
+    }
+}
+
+internal fun replyViewer(context: android.content.Context, file: java.io.File, picture: Boolean): Intent {
+    val uri = FileProvider.getUriForFile(context, context.packageName + ".replyfiles", file)
+    val extension = file.extension.lowercase()
+    val mime = MimeTypeMap.getSingleton().getMimeTypeFromExtension(extension) ?: when (extension) {
+        "pdf" -> "application/pdf"
+        "txt", "log" -> "text/plain"
+        "csv" -> "text/csv"
+        "jpg", "jpeg" -> "image/jpeg"
+        "png" -> "image/png"
+        "zip" -> "application/zip"
+        else -> if (picture) "image/*" else "application/octet-stream"
+    }
+    return Intent(Intent.ACTION_VIEW).setDataAndType(uri, mime).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+}
+
+internal suspend fun openAttachment(context: android.content.Context, model: ConversationModel, message: ChatMessage, file: ChatReplyFile) {
+    val dir = java.io.File(context.cacheDir, "reply-files")
+    val fetched = model.fetchReplyFile(file, message, dir)
+    fun failure(text: String) = android.widget.Toast.makeText(context, text, android.widget.Toast.LENGTH_SHORT).show()
+    if (fetched == null) { failure("Couldn’t fetch this file."); return }
+    try { context.startActivity(replyViewer(context, fetched, file.picture)) }
+    catch (_: android.content.ActivityNotFoundException) { failure("No app can open this file.") }
+    catch (_: IllegalArgumentException) { failure("Couldn’t open this file.") }
+    catch (_: SecurityException) { failure("Couldn’t open this file.") }
 }

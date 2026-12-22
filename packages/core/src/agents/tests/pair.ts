@@ -91,7 +91,8 @@ export class HeldWatch {
   }
 }
 
-export function make(o: { a?: WorldOptions; b?: WorldOptions; graceMs?: number; graceMsB?: number; outboxBytes?: number; heldWatchB?: HeldWatch; heldWatchA?: HeldWatch; resyncBaseMs?: number; netClock?: Clock; wrapA?: (t: LinkTransport) => LinkTransport } = {}): Pair {
+/** `actFenceA`/`actFenceB`: a computer's fence in place of its `TestFence` (a row on the product's own fence). */
+export function make(o: { a?: WorldOptions; b?: WorldOptions; graceMs?: number; graceMsB?: number; outboxBytes?: number; heldWatchB?: HeldWatch; heldWatchA?: HeldWatch; resyncBaseMs?: number; netClock?: Clock; wrapA?: (t: LinkTransport) => LinkTransport; windowMs?: number; actFenceA?: ActFence; actFenceB?: ActFence } = {}): Pair {
   const net = new FakeLinkNetwork(o.netClock ? { clock: o.netClock } : {});
   const wrapA = o.wrapA ?? ((t: LinkTransport) => t);
   const a = new World({ ...o.a, computer: "Studio", otherComputers: { Laptop: "/nonexistent/laptop" } });
@@ -103,11 +104,11 @@ export function make(o: { a?: WorldOptions; b?: WorldOptions; graceMs?: number; 
   const computer = (name: string) => (devices[name] ? { device: devices[name]!, online: true } : undefined);
   const mayCall = (d: string) => d === STUDIO || d === LAPTOP || d === OTHER;
   const peersA = new AgentPeers(a.manager, {
-    transport: wrapA(o.heldWatchA ? o.heldWatchA.wrap(net.endpoint(STUDIO)) : net.endpoint(STUDIO)), computer, mayCall, fence: fenceA, pause: pauseA, clock: a.clock, home: a.mossHome,
-    ...(o.graceMs ? { linkGraceMs: o.graceMs } : {}),
+    transport: wrapA(o.heldWatchA ? o.heldWatchA.wrap(net.endpoint(STUDIO)) : net.endpoint(STUDIO)), computer, mayCall, fence: o.actFenceA ?? fenceA, pause: pauseA, clock: a.clock, home: a.mossHome,
+    ...(o.graceMs ? { linkGraceMs: o.graceMs } : {}), ...(o.windowMs ? { offlineWindowMs: o.windowMs } : {}),
   });
   const peersB = new AgentPeers(b.manager, {
-    transport: o.heldWatchB ? o.heldWatchB.wrap(net.endpoint(LAPTOP)) : net.endpoint(LAPTOP), computer, mayCall, fence: fenceB, clock: b.clock, home: b.mossHome,
+    transport: o.heldWatchB ? o.heldWatchB.wrap(net.endpoint(LAPTOP)) : net.endpoint(LAPTOP), computer, mayCall, fence: o.actFenceB ?? fenceB, clock: b.clock, home: b.mossHome,
     ...(o.graceMsB ? { linkGraceMs: o.graceMsB } : {}), ...(o.outboxBytes ? { outboxBytes: o.outboxBytes } : {}),
     ...(o.resyncBaseMs ? { resyncBaseMs: o.resyncBaseMs } : {}),
   });

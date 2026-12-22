@@ -1,7 +1,7 @@
 {
   "manifest": 1,
   "name": "Sidebar",
-  "description": "The default sidebar: the code sessions by project, New, the apps, and the account and settings at the bottom.",
+  "description": "The default sidebar: coding sessions grouped by folder or project, New, the apps, and the account and settings at the bottom.",
   "engines": {
     "moss": "^1.0.0"
   },
@@ -14,6 +14,8 @@
   "capabilities": [
     "computers.read",
     "sessions.read",
+    "sessions.start",
+    "activity.read.sessions",
     "account.read",
     "sessions.delete"
   ],

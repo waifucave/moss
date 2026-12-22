@@ -21,7 +21,7 @@ async function until(ok: () => boolean, what: string, ms = 5000): Promise<void> 
   }
 }
 
-test("a watch turned away while the other computer was starting subscribes again at its hello, and hears a resync", async () => {
+test("a watch turned away while the other environment was starting subscribes again at its hello, and hears a resync", async () => {
   const c = await makeLinkCluster(["studio", "laptop"], { clock: new SystemClock() });
   closers.push(() => c.close());
   const studio = c.devices.get("studio")!;
@@ -61,7 +61,7 @@ test("a watch turned away while the other computer was starting subscribes again
   holder.close();
 });
 
-test("a watch whose folder is gone after the other computer's restart ends: one last resync (its listing says why), and no hello asks again", async () => {
+test("a watch whose folder is gone after the other environment's restart ends: one last resync (its listing says why), and no hello asks again", async () => {
   const c = await makeLinkCluster(["studio", "laptop"], { clock: new SystemClock() });
   closers.push(() => c.close());
   const studio = c.devices.get("studio")!;

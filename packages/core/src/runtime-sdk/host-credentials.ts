@@ -146,13 +146,16 @@ export interface HostCredentialDeps {
   /** The daemon's ONE MCP OAuth store (`daemonMcpOAuthStore`). Absent (a test double, a harness without
    *  MCP sign-in): every `mcp-oauth:<id>` answers `not_found`, i.e. the server reads as signed out. */
   mcpOAuthStore?: McpOAuthStore;
-  /** Per provider account, how to renew it (production: `codex-oauth:default` through the refresh-token
-   *  grant, `anthropic:console` through the Console broker). An account with none is never refreshed:
-   *  a `minGeneration` it cannot meet from what is stored answers `stale`. */
+  /** Per provider account, how to renew it (production: `codex-oauth:default` through the sign-in sync's router,
+   *  which posts the grant only on the computer that renews the sign-in and asks it from any other one;
+   *  `anthropic:console` through the Console broker). An account with none is never refreshed: a `minGeneration` it
+   *  cannot meet from what is stored answers `stale`. */
   refreshers?: Readonly<Record<string, ProviderRefresher>>;
   now?: () => number;
   log?: (line: string) => void;
-  /** TEST SEAM: the SDK's MCP refresh (`refreshMcpOAuthToken`), so a test can count grants without a network. */
+  /** The MCP refresh (default: the SDK's `refreshMcpOAuthToken`). The daemon passes the sign-in sync's
+   *  (`SignInRouter.refreshMcp`, lead L12): only the computer that renews a sign-in posts its grant, and another one asks
+   *  it over the link. A test passes one that counts grants without a network. */
   refreshMcp?: typeof refreshMcpOAuthToken;
 }
 

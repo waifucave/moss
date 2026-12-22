@@ -4,7 +4,10 @@ import { readOpenAiApiKey } from "../auth/credential-material";
 import { OPENAI_API_KEY_SECRET } from "../auth/legacy-secret-names";
 import { effortToSpendForRole, liveSettingsView, loadSettings, providerBaseUrlFor, INTERNAL_PROVIDER_IDS, type Settings } from "../settings";
 import type { ModelInfo, Provider, ProviderEvent, TurnRequest } from "./types";
+import { CredentialResolutionError } from "@waifucave/clover-provider-runtime";
+import { CREDENTIAL_MATERIAL_NAMES } from "../auth/credential-material";
 import { createCodexOauthRuntimeProvider, createOpenAiCompatibleRuntimeProvider } from "./runtime-provider";
+import type { RoutedRenewal } from "./credential-store";
 import { QuotaManager, withQuota } from "./quota";
 import { splitTag, type ModelTag } from "../runtime-sdk/model-tag";
 
@@ -134,6 +137,16 @@ export function buildLiveModelResolver(
  * `internalRoleEffortFor` below) survives ONLY for the tests that still construct it directly and for
  * an injected `agentProvider` double; `daemon.ts` stopped calling it. Do not wire it into anything new.
  */
+/** The renewal a provider built outside the daemon gets (the CLI's `provider-smoke`): it never renews. A process with
+ *  no link to the person's other computers can't know which one renews a sign-in, and a grant posted from here could
+ *  replay a refresh token another computer rotated (lead L12). MOSS itself renews it. */
+export const NO_RENEWAL_HERE: RoutedRenewal = {
+  handles: (account) => account === CREDENTIAL_MATERIAL_NAMES.codexOauth,
+  async renewAccount() {
+    throw new CredentialResolutionError("io", "sign-ins are renewed by MOSS itself; open MOSS and try again");
+  },
+};
+
 export async function createProvider(
   settings: Settings,
   secrets: SecretStore,
@@ -166,7 +179,7 @@ export async function createProvider(
     // `streamTurn()` call, same as before.
     // P8d-13: the ONE wiring line for the subscription-quota carry — `quota` already exists above
     // (constructed before the provider-type branch), so this is the door, not a new one.
-    inner = createCodexOauthRuntimeProvider(secrets, undefined, (info) => quota.noteSubscriptionQuota(info));
+    inner = createCodexOauthRuntimeProvider(secrets, undefined, (info) => quota.noteSubscriptionQuota(info), NO_RENEWAL_HERE);
   } else {
     // Fail-fast, unchanged: `createProvider` itself throws before anything is constructed when no
     // key is stored (manager.test.ts pins this exact message).

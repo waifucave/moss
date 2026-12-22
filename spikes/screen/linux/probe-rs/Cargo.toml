@@ -1,0 +1,12 @@
+[package]
+name = "x11probe"
+version = "0.0.0"
+edition = "2021"
+publish = false
+
+[dependencies]
+x11rb = { version = "0.13", features = ["shm", "damage", "xfixes", "xtest", "randr"] }
+libc = "0.2"
+
+[profile.release]
+opt-level = 2

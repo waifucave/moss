@@ -41,6 +41,7 @@ import { activeCatalog } from "../runtime-sdk/model-plugins/catalog-source";
 import { familyOfModel, lightModelForJob } from "../runtime-sdk/model-plugins/light-model";
 import { wireModelIdFor } from "./internal-adapters";
 import { buildInternalProvider, internalWireEffortFor } from "./internal-provider";
+import type { RoutedRenewal } from "./credential-store";
 import { INTERNAL_JOBS_LOGIN_HINT } from "./internal-login-hint";
 import type { InternalProviderView } from "./internal-view";
 import { QuotaManager, withQuota } from "./quota";
@@ -160,6 +161,11 @@ export interface InternalRouter {
    *  role's model), and `null` only when the role has no pin and nothing to default onto. */
   effectiveTag(role: InternalRole, settings: Settings | null | undefined): ModelTag | null;
   resolve(role: InternalRole, settings: Settings | null | undefined, opts?: ResolveOptions): InternalCall | InternalRefusal;
+  /** Resolve ONE named tag on its own provider (the `resolveTag` the role rules above share), for a caller that
+   *  already chose the model itself — the plugin API's `model.complete` with a named tag. Optional so a structurally
+   *  typed double needn't grow it; absent, such a caller refuses rather than substituting another model. The effort
+   *  is the titles role's (`lightEffort` when given, else the stored one for the tag), normalised onto its row. */
+  resolveTag?(tag: ModelTag, settings: Settings | null | undefined, opts?: { lightEffort?: string }): InternalCall | InternalRefusal;
 }
 
 /**
@@ -247,6 +253,8 @@ export function createInternalRouter(deps: {
   quota?: QuotaManager;
   /** TEST-ONLY: a loopback base URL per provider id, threaded into `buildInternalProvider`. */
   testBackendUrl?: (providerId: string) => string | undefined;
+  /** The sign-in sync's router (lead L12): a sign-in slot's renewal goes to the computer that renews it. */
+  renewal?: RoutedRenewal;
   /** Where the router says, once per state, that a job is not running (default: stderr, the daemon's log). */
   log?: (message: string) => void;
 }): InternalRouter {
@@ -291,6 +299,7 @@ export function createInternalRouter(deps: {
       secrets: deps.secrets,
       settings,
       onSubscriptionQuota: (info) => quota.noteSubscriptionQuota(info),
+      ...(deps.renewal !== undefined ? { renewal: deps.renewal } : {}),
       ...(() => {
         const url = deps.testBackendUrl?.(providerId);
         return url === undefined ? {} : { testBackendUrl: url };
@@ -400,6 +409,10 @@ export function createInternalRouter(deps: {
       const r = resolveRole(role, settings, opts);
       return isInternalRefusal(r) ? sayOnce(role, r) : r;
     },
+    resolveTag(tag, settings, opts) {
+      // No `sayOnce`: this answers a caller that named the tag itself, which reports the refusal in its own answer.
+      return resolveTag("titles.model", settings, tag, opts?.lightEffort);
+    },
   };
 
   function resolveRole(role: InternalRole, settings: Settings | null | undefined, opts?: ResolveOptions): InternalCall | InternalRefusal {
@@ -478,6 +491,16 @@ export function staticInternalRouter(cfg: {
       const wanted = effortToSpendForRole(settings, role, effectiveTag, CONSUMER_EFFORT[role], { neverEscalate: true });
       const effort = internalWireEffortFor(effectiveTag, wanted);
       return { provider: cfg.provider, model, tag: effectiveTag, quota, providerId: (() => { try { return splitTag(effectiveTag).providerId; } catch { return cfg.provider.id; } })(), ...(effort === undefined ? {} : { effort }) };
+    },
+    resolveTag(tag, settings, opts) {
+      // The one backend there is, on the named tag's bare model — the same strip `resolve` above makes for a pin.
+      let model: string;
+      try { model = splitTag(tag).modelId; } catch { return { reason: "provider-unsupported", detail: `${JSON.stringify(tag)} is not a provider-qualified model tag`, tag }; }
+      const wanted = effortToSpendForRole(settings, "titles.model", tag, opts?.lightEffort, { neverEscalate: true });
+      const effort = internalWireEffortFor(tag, wanted);
+      let providerId = cfg.provider.id;
+      try { providerId = splitTag(tag).providerId; } catch { /* the provider above */ }
+      return { provider: cfg.provider, model, tag, quota, providerId, ...(effort === undefined ? {} : { effort }) };
     },
   };
 }

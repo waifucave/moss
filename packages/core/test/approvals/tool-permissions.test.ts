@@ -118,7 +118,7 @@ describe("a plugin's row, and a tool that appears later", () => {
 describe("a card's Always allow, shown on the tool's row and taken back there", () => {
   const rule = (tool: string, bot: string): StoredRule => ({ keyHash: ruleKeyHash(`tool:${pluginToolName(SERVER, tool)}`), display: `Always allow: every call to ${pluginToolName(SERVER, tool)}`, computers: ["Delta"], cardId: "card_1", savedAt: 1, bot });
 
-  test("the row lists the bot and the computers; taking it back removes it from the broker and the file, for that bot only", async () => {
+  test("the row lists the bot and the environments; taking it back removes it from the broker and the file, for that bot only", async () => {
     const stored: StoredRule[] = [rule("Export", "alpha"), rule("Export", "luna"), rule("Trim", "alpha")];
     const s = setup(["Export", "Trim"], stored);
     expect((await list(s)).plugins[0]!.tools.map((t) => [t.name, t.cardRules])).toEqual([
@@ -137,7 +137,7 @@ describe("only the user changes or reads these", () => {
     ["a bot's session or tool call", { caller: { kind: "session", sessionId: "s_1", sessionKind: "bot", bot: "alpha" } }],
     ["a coding agent's session", { caller: { kind: "session", sessionId: "s_2", sessionKind: "coding" } }],
     ["the core", { caller: { kind: "core" } }],
-    ["another computer", { caller: { kind: "peer", device: "dev_1" } }],
+    ["another environment", { caller: { kind: "peer", device: "dev_1" } }],
   ] as never;
   for (const [who, ctx] of callers) {
     test(`${who} can neither set, take back nor read`, async () => {

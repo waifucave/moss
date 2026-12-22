@@ -4,6 +4,9 @@
 :root { color-scheme: light dark; }
 html, body { margin: 0; height: 100%; overflow: hidden; background: transparent; }
 body { font: 13px/1.4 system-ui, -apple-system, "Segoe UI", sans-serif; color: var(--moss-color-text, CanvasText); display: flex; flex-direction: column; }
+/* The main area: the stage and the core's page share it, so the page (a dialog over the window) covers the stage and nothing below it; a
+   docked notice stays outside that area. */
+#moss-main { position: relative; flex: 1; min-height: 0; display: flex; flex-direction: column; }
 #moss-stage { position: relative; flex: 1; min-height: 0; }
 #moss-stage > iframe { position: absolute; inset: 0; width: 100%; height: 100%; border: 0; display: block; background: transparent; color-scheme: light dark; }
 #moss-banner, #moss-release { flex: none; display: flex; align-items: center; gap: 12px; padding: 8px 16px 8px 96px; background: var(--moss-color-attention, #C27C00); color: #111; font-weight: 600; }
@@ -19,14 +22,20 @@ body { font: 13px/1.4 system-ui, -apple-system, "Segoe UI", sans-serif; color: v
 .moss-core-note p { margin: 0; max-width: 46ch; }
 
 /* The core's own pages (pages.ts): a dialog over the window, in the system's own look. */
-#moss-page { position: absolute; inset: 0; z-index: 10; display: grid; place-items: center; padding: 48px 24px 24px; background: color-mix(in srgb, Canvas 70%, transparent); }
+#moss-page { position: absolute; inset: 0; z-index: 10; display: grid; grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(0, 1fr); place-items: center; padding: 56px 24px 24px; background: color-mix(in srgb, Canvas 70%, transparent); }
 #moss-page[hidden], #moss-page[data-aside] { display: none; }
-.moss-page { width: min(560px, 100%); max-height: 100%; overflow: auto; display: flex; flex-direction: column; gap: 12px; padding: 20px 24px; border-radius: 12px; background: var(--moss-color-float, Canvas); color: var(--moss-color-text, CanvasText); border: 1px solid var(--moss-color-hairline, color-mix(in srgb, CanvasText 15%, transparent)); box-shadow: 0 12px 40px rgb(0 0 0 / 0.18); }
+.moss-page { width: min(560px, 100%); max-height: 100%; min-height: 0; overflow: hidden; display: flex; flex-direction: column; gap: 12px; padding: 20px 24px; border-radius: 12px; background: var(--moss-color-float, Canvas); color: var(--moss-color-text, CanvasText); border: 1px solid var(--moss-color-hairline, color-mix(in srgb, CanvasText 15%, transparent)); box-shadow: 0 12px 40px rgb(0 0 0 / 0.18); }
 .moss-page__head { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
 .moss-page h1 { margin: 0; font-size: 17px; font-weight: 600; }
 .moss-page h2 { margin: 0 0 6px; font-size: 14px; font-weight: 600; }
 .moss-page p { margin: 0; }
 .moss-page__body, .moss-page__list { display: flex; flex-direction: column; gap: 10px; }
+/* The dialog fits the window: the title, the status and the actions stay in view and the body scrolls between them; on the first step the provider list is what scrolls. */
+.moss-page__body { flex: 1 1 auto; min-height: 120px; overflow: auto; }
+.moss-page__head, .moss-page__status, .moss-page__actions { flex: none; }
+[data-moss-welcome-step="providers"] .moss-page__body > * { flex: none; }
+[data-moss-welcome-step="providers"] .moss-page__body > .moss-page__list { flex: 1 1 auto; min-height: 120px; overflow: auto; }
+.moss-page__how { display: block; margin-top: 2px; font-weight: 400; font-size: 12px; color: var(--moss-color-text-muted, GrayText); }
 .moss-page__search { padding: 8px 10px; border-radius: 8px; border: 1px solid var(--moss-color-hairline, color-mix(in srgb, CanvasText 18%, transparent)); background: transparent; color: inherit; font: inherit; }
 .moss-page__item { display: flex; flex-direction: column; gap: 8px; padding: 12px; border-radius: 8px; border: 1px solid var(--moss-color-hairline, color-mix(in srgb, CanvasText 12%, transparent)); }
 .moss-page__item--row { gap: 0; padding: 0; }
@@ -44,19 +53,46 @@ body { font: 13px/1.4 system-ui, -apple-system, "Segoe UI", sans-serif; color: v
 .moss-page__ok { color: var(--moss-color-success, #1E7F47); font-weight: 600; }
 .moss-page button { font: inherit; padding: 5px 12px; border-radius: 6px; border: 1px solid var(--moss-color-hairline, GrayText); background: var(--moss-color-control, ButtonFace); color: inherit; cursor: default; }
 .moss-page button:disabled { opacity: 0.55; }
-.moss-page__primary { background: var(--moss-color-accent, AccentColor) !important; color: var(--moss-color-accent-contrast, AccentColorText) !important; border-color: transparent !important; }
+.moss-page__primary { background: var(--moss-color-accent, CanvasText) !important; color: var(--moss-color-accent-contrast, Canvas) !important; border-color: transparent !important; }
 .moss-page__danger { color: var(--moss-color-danger, #b3261e) !important; }
 [data-moss-key-confirm] { align-items: center; }
 .moss-page [hidden] { display: none !important; }
-.moss-page__link { border: none !important; background: none !important; padding: 0 !important; color: var(--moss-color-accent-text, LinkText) !important; text-decoration: underline; align-self: flex-start; }
+.moss-page__link { border: none !important; background: none !important; padding: 0 !important; color: var(--moss-color-accent-text, CanvasText) !important; text-decoration: underline; align-self: flex-start; }
+/* The guide's checkboxes and focus ring follow the theme's neutral accent, never the OS's. */
+.moss-page, .moss-notices__panel { accent-color: var(--moss-color-accent, CanvasText); }
+.moss-page :focus-visible, .moss-notices__panel :focus-visible, .moss-notices__pill:focus-visible { outline: var(--moss-focus-ring-width, 1.5px) solid var(--moss-focus-ring-color, var(--moss-color-focus, CanvasText)); outline-offset: var(--moss-focus-ring-offset, -2px); }
+.moss-page :where(textarea, [contenteditable]:not([contenteditable="false"]), input:not([type="checkbox"], [type="radio"], [type="range"], [type="button"], [type="submit"], [type="reset"], [type="file"], [type="color"], [type="image"])):focus-visible, .moss-notices__panel :where(textarea, input:not([type="checkbox"], [type="radio"], [type="button"])):focus-visible { outline: none; }
 
-/* The engine's notices (notices.ts): a small quiet pill in the window's lower corner while there are notices, a short list above it. */
-#moss-notices { position: fixed; right: 12px; bottom: 12px; z-index: 25; display: flex; flex-direction: column; align-items: flex-end; gap: 6px; max-width: min(360px, calc(100vw - 24px)); -webkit-app-region: no-drag; }
+/* Start in normal flow. Main opts into floating only while no sealed card
+   waits. Even a corner overlay can otherwise invalidate the whole shell frame. */
+#moss-notices { flex: none; display: flex; flex-direction: column; align-items: flex-end; gap: 8px; padding: 5px 8px; -webkit-app-region: no-drag; }
 #moss-notices[hidden] { display: none; }
-.moss-notices__pill { display: inline-flex; align-items: center; gap: 6px; font: inherit; padding: 3px 10px; border-radius: 999px; border: 1px solid var(--moss-color-hairline, color-mix(in srgb, CanvasText 18%, transparent)); background: var(--moss-color-float, Canvas); color: var(--moss-color-text-muted, GrayText); cursor: default; }
-.moss-notices__pill:hover { color: var(--moss-color-text, CanvasText); }
-.moss-notices__count { min-width: 16px; padding: 0 5px; border-radius: 8px; background: var(--moss-color-text, CanvasText); color: var(--moss-color-canvas, Canvas); font-size: 11px; font-weight: 700; line-height: 16px; text-align: center; }
-.moss-notices__panel { width: 100%; max-height: 50vh; overflow: auto; padding: 8px; border-radius: 12px; border: 1px solid var(--moss-color-hairline, color-mix(in srgb, CanvasText 15%, transparent)); background: var(--moss-color-float, Canvas); color: var(--moss-color-text, CanvasText); box-shadow: 0 8px 28px rgb(0 0 0 / 0.16); }
+#moss-notices[data-floating] { position: fixed; right: 16px; bottom: 10px; z-index: 12; padding: 0; pointer-events: none; }
+.moss-notices__pill, .moss-notices__panel {
+  pointer-events: auto;
+  box-sizing: border-box;
+  background: var(--moss-color-float, Canvas);
+  border: 1px solid var(--moss-color-hairline-raised, color-mix(in srgb, CanvasText 18%, transparent));
+  color: var(--moss-color-text, CanvasText);
+}
+#moss-notices[data-floating] > :is(.moss-notices__pill, .moss-notices__panel) {
+  background: color-mix(in srgb, var(--moss-color-float, Canvas) 78%, transparent);
+  backdrop-filter: blur(12px);
+  box-shadow: 0 2px 9px color-mix(in srgb, CanvasText 10%, transparent);
+}
+@media (prefers-reduced-transparency: reduce), (prefers-contrast: more), (forced-colors: active) {
+  #moss-notices[data-floating] > :is(.moss-notices__pill, .moss-notices__panel) {
+    background: var(--moss-color-float, Canvas);
+    border-color: currentColor;
+    backdrop-filter: none;
+    box-shadow: none;
+  }
+}
+.moss-notices__pill { position: relative; display: grid; place-items: center; width: 32px; height: 32px; padding: 0; border-radius: 50%; cursor: pointer; }
+.moss-notices__pill svg { width: 17px; height: 17px; }
+.moss-notices__pill:hover { border-color: currentColor; }
+.moss-notices__count { position: absolute; right: -3px; top: -4px; min-width: 10px; padding: 0 3px; border-radius: 9px; background: var(--moss-color-text, CanvasText); color: var(--moss-color-canvas, Canvas); font-size: 10px; font-weight: 700; line-height: 16px; text-align: center; }
+.moss-notices__panel { width: min(360px, 100vw - 24px); max-height: min(300px, 40vh); overflow: auto; overscroll-behavior: contain; padding: 8px; border-radius: 16px; }
 .moss-notices__head { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 2px 4px 8px; }
 .moss-notices__head h2 { margin: 0; font-size: 13px; font-weight: 600; }
 .moss-notices__head button { font: inherit; padding: 3px 9px; border-radius: 6px; border: 1px solid var(--moss-color-hairline, GrayText); background: transparent; color: inherit; cursor: default; }
@@ -65,5 +101,21 @@ body { font: 13px/1.4 system-ui, -apple-system, "Segoe UI", sans-serif; color: v
 .moss-notices__item:hover { background: color-mix(in srgb, CanvasText 5%, transparent); }
 .moss-notices__text { margin: 0; overflow-wrap: anywhere; }
 .moss-notices__meta { margin: 2px 0 0; color: var(--moss-color-text-muted, GrayText); font-size: 12px; overflow-wrap: anywhere; }
-.moss-notices__x { position: absolute; top: 5px; right: 4px; width: 22px; height: 22px; padding: 0; border: 0; border-radius: 6px; background: transparent; color: var(--moss-color-text-muted, GrayText); font: inherit; line-height: 1; cursor: default; }
+.moss-notices__x { display: grid; place-items: center; position: absolute; top: 5px; right: 4px; width: 22px; height: 22px; padding: 0; border: 0; border-radius: 6px; background: transparent; color: var(--moss-color-text-muted, GrayText); font: inherit; line-height: 1; cursor: default; }
 .moss-notices__x:hover { color: var(--moss-color-text, CanvasText); background: color-mix(in srgb, CanvasText 8%, transparent); }
+
+/* MOSS's thin scroll bars where the OS draws classic ones (Linux, Windows; macOS keeps its own overlay bars): the one rule of
+   packages/plugin-sdk/src/scroll-bars.ts, thinBarsCss(THIN_BAR_INKS.layer), on when the root carries data-moss-bars="thin". A test holds
+   this block to that function: change it there. */
+:where(:root[data-moss-bars="thin"])::-webkit-scrollbar, :where(:root[data-moss-bars="thin"]) *::-webkit-scrollbar { width: 10px; height: 10px; background: transparent; }
+:where(:root[data-moss-bars="thin"])::-webkit-scrollbar-track, :where(:root[data-moss-bars="thin"]) *::-webkit-scrollbar-track, :where(:root[data-moss-bars="thin"])::-webkit-scrollbar-corner, :where(:root[data-moss-bars="thin"]) *::-webkit-scrollbar-corner { background: transparent; }
+:where(:root[data-moss-bars="thin"])::-webkit-scrollbar-button, :where(:root[data-moss-bars="thin"]) *::-webkit-scrollbar-button { display: none; width: 0; height: 0; }
+:where(:root[data-moss-bars="thin"])::-webkit-scrollbar-thumb, :where(:root[data-moss-bars="thin"]) *::-webkit-scrollbar-thumb { border: 2px solid transparent; border-radius: 10px; background-clip: padding-box; background-color: color-mix(in srgb, var(--moss-color-text, CanvasText) 26%, transparent); }
+:where(:root[data-moss-bars="thin"])::-webkit-scrollbar-thumb:hover, :where(:root[data-moss-bars="thin"]) *::-webkit-scrollbar-thumb:hover { background-color: color-mix(in srgb, var(--moss-color-text, CanvasText) 42%, transparent); }
+:where(:root[data-moss-bars="thin"])::-webkit-scrollbar-thumb:active, :where(:root[data-moss-bars="thin"]) *::-webkit-scrollbar-thumb:active { background-color: color-mix(in srgb, var(--moss-color-text, CanvasText) 54%, transparent); }
+
+.day-creator { --moss-color-control:var(--dawn-soft); --moss-color-text:var(--dawn-ink); --moss-color-surface:var(--dawn-bg); font-size:13px; }
+.day-creator summary { cursor:pointer; padding:8px 0; }
+.day-creator [data-tone] { overflow-wrap:anywhere; }
+.day-guide .moss-page__field[hidden] { display:none; }
+.day-guide .moss-page__field select { padding:12px; font-size:15px; border-radius:12px; background:var(--dawn-soft); }

@@ -27,7 +27,7 @@ export function homeEraseMethods(deps: HomeEraseMethodsDeps): Record<string, Met
         card: {
           change: "home-erase",
           title: "Erase everything MOSS keeps here?",
-          what: "MOSS and MOSS Code quit, and everything MOSS keeps on this computer is deleted for good. It can't be undone.",
+          what: "MOSS and MOSS Code quit, and everything MOSS keeps on this environment is deleted for good. It can't be undone.",
           rows: [
             { label: "Deleted", value: "your conversations, bots, memory, settings, plugins, routines and logs, MOSS's saved keys and logins, and starting MOSS at login" },
             { label: "Stays", value: ERASE_KEEPS.join("; ") },

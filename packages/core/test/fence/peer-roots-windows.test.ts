@@ -352,7 +352,7 @@ describe("the spawner (peer-folder-windows-spawner.ts)", () => {
     expect(r).toEqual({ kind: "refused", reason: expect.stringContaining("changed before the command started") });
   });
 
-  test("what is moved aside is closed to other accounts, and the person is told where it went (the computer by name, never a device id)", async () => {
+  test("what is moved aside is closed to other accounts, and the person is told where it went (the environment by name, never a device id)", async () => {
     const s = setup({ plant: (fs) => fs.file(`${ROOT}\\new\\.git\\hooks\\post-checkout`) });
     const r = await s.run();
     expect(s.closed.length).toBe(1);
@@ -360,7 +360,7 @@ describe("the spawner (peer-folder-windows-spawner.ts)", () => {
     expect(r.kind === "exited" && r.note).not.toContain("C:\\Users\\me\\.moss\\quarantine");
     const anon = setup({ caller: { kind: "peer", device: "dev_0123456789abcdef" } as unknown as Caller, plant: (fs) => fs.file(`${ROOT}\\x\\.envrc`) });
     await anon.run();
-    expect(anon.notices[0]?.where.computer).toBe("another computer");
+    expect(anon.notices[0]?.where.computer).toBe("another environment");
     expect(JSON.stringify(anon.notices)).not.toContain("dev_0123456789abcdef");
     // Plain words on who can open what was moved: the person and the system (win-close.ts `closedSddl`), within the
     // notice's 400 characters.

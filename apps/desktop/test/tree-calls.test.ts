@@ -1,9 +1,9 @@
 import { describe, expect, test } from "bun:test";
-import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { mkdtempSync, readFileSync, readdirSync, rmSync, statSync } from "node:fs";
 import { basename, join } from "node:path";
 import { homedir } from "node:os";
 import { LAYER_METHODS } from "../src/main/layer-links";
-import { NEVER, SEND_ONLY, TREE_CALLS, needsOf, treeVerdict, type TreeCaller } from "../src/main/ui/tree-calls";
+import { NEVER, SEND_ONLY, SETTINGS_LIST_CALLS, SETTINGS_PART, TREE_CALLS, needsOf, treeVerdict, type TreeCaller } from "../src/main/ui/tree-calls";
 
 // F2: the door asks for capabilities, never for an id. A bundled part's are what its manifest lists (the build grants
 // them), read here from its folder; any other plugin's are what a test gives it.
@@ -126,7 +126,7 @@ describe("the door for parts: by capability, never by id (F2)", () => {
     }
   });
 
-  test("a new session (spec §9.4): agent.start takes only the part's own pick token for a folder in this computer's home, never a path", async () => {
+  test("a new session (spec §9.4): agent.start takes only the part's own pick token for a folder in this environment's home, never a path", async () => {
     const tokens = new PickTokens();
     const sent: unknown[] = [];
     const go = (params: unknown) => {
@@ -136,6 +136,9 @@ describe("the door for parts: by capability, never by id (F2)", () => {
     const inHome = tokens.issue(THIRD, join(homedir(), "projects", "moss"), "agent.start");
     expect(await go({ backend: "codex", root: inHome })).toEqual({ session: "s_new" });
     expect(sent.at(-1)).toEqual(["agent.start", { backend: "codex", computer: "Studio", root: "home/Studio/projects/moss" }]);
+    const projectRoot = tokens.issue(THIRD, join(homedir(), "projects", "store"), "agent.start");
+    expect(await go({ backend: "codex", root: projectRoot, projectName: " Store " })).toEqual({ session: "s_new" });
+    expect(sent.at(-1)).toEqual(["agent.start", { backend: "codex", computer: "Studio", root: "home/Studio/projects/store", projectName: "Store" }]);
     // Spent: a second use is refused.
     expect(await go({ backend: "codex", root: inHome })).toBe("pick the session's folder first");
     // A path from the page, another part's token, a token for another use: refused, nothing started.
@@ -144,8 +147,8 @@ describe("the door for parts: by capability, never by id (F2)", () => {
     expect(await go({ backend: "codex", root: tokens.issue("someone-else", join(homedir(), "x"), "agent.start") })).toBe("pick the session's folder first");
     expect(await go({ backend: "codex", root: tokens.issue(THIRD, join(homedir(), "x"), "plugin.install") })).toBe("pick the session's folder first");
     // A folder outside the home, or the home itself: refused.
-    expect(await go({ backend: "codex", root: tokens.issue(THIRD, "/opt/elsewhere", "agent.start") })).toBe("a session works in a folder of this computer's home: pick one inside it");
-    expect(await go({ backend: "codex", root: tokens.issue(THIRD, homedir(), "agent.start") })).toBe("a session works in a folder of this computer's home: pick one inside it");
+    expect(await go({ backend: "codex", root: tokens.issue(THIRD, "/opt/elsewhere", "agent.start") })).toBe("a session works in a folder of this environment's home: pick one inside it");
+    expect(await go({ backend: "codex", root: tokens.issue(THIRD, homedir(), "agent.start") })).toBe("a session works in a folder of this environment's home: pick one inside it");
     expect(await go({ backend: "../x", root: tokens.issue(THIRD, join(homedir(), "x"), "agent.start") })).toBe("which agent?");
     expect(sent.filter((x) => (x as string[])[0] === "agent.start")).toEqual([]);
     // Its own capability: neither sessions.read nor user.send ("sends as you") starts a session, or picks its folder.
@@ -491,8 +494,25 @@ const EXPECTED: Record<string, { needs: string[]; /** Every one of these as well
   "point.active.list": { needs: ["app.settings"], gesture: false },
   "point.active.set": { needs: ["app.settings"], gesture: true },
   "computer.list": { needs: ["computers.read"], gesture: false },
+  "screen.remote.displays": { needs: ["screen.remote"], gesture: false },
+  "screen.remote.watch": { needs: ["screen.remote"], gesture: true },
+  "screen.remote.stop": { needs: ["screen.remote"], gesture: false },
+  "screen.permissions": { needs: ["app.settings"], gesture: false },
+  "screen.ask": { needs: ["app.settings"], gesture: true },
+  "settings.list": { needs: ["app.settings"], gesture: false },
+  "settings.choices": { needs: ["app.settings"], gesture: false },
+  "settings.set": { needs: ["app.settings"], gesture: true },
+  "reads.list": { needs: ["app.settings"], gesture: false },
+  "reads.deny": { needs: ["app.settings"], gesture: true },
+  "reads.remove": { needs: ["app.settings"], gesture: true },
+  "device.rename": { needs: ["devices.manage"], gesture: true },
+  "cli.path.get": { needs: ["app.settings"], gesture: false },
+  "cli.path.set": { needs: ["app.settings"], gesture: true },
   "agent.backends": { needs: ["sessions.read"], gesture: false },
   "agent.start": { needs: ["sessions.start"], gesture: true },
+  "agent.listOutside": { needs: ["sessions.start"], all: ["sessions.read"], gesture: true },
+  "agent.adoptOutside": { needs: ["sessions.start"], all: ["sessions.read"], gesture: true },
+  "agent.finishProject": { needs: ["sessions.start"], all: ["sessions.read"], gesture: true },
   "app.openIn": { needs: ["shell.control"], gesture: true },
   "app.openSetup": { needs: ["app.settings"], gesture: true },
   "agent.options": { needs: ["sessions.start"], gesture: false },
@@ -577,7 +597,24 @@ const WORST: Record<string, Worst> = {
   "plugin.grant.list": "read", // the files and folders picked for one plugin: paths only the user chose
   "command.list": "read", // each command's default key and whether it is bound, for the Plugins page's Keys lines
   "computer.list": "read", // the computers' names, to tick which a plugin's server runs on
+  "screen.remote.displays": "read", // the displays of one of the person's own computers: sizes and which is the main one
+  "screen.remote.watch": "user's permission press", // starts a view of another of the person's own computers' screens (the watched computer's own consent is unchanged); the person's own press on Watch
+  "screen.remote.stop": "read", // ends one's own view session; nothing is opened
+  "screen.permissions": "read", // what macOS has granted MOSS Screen: two booleans; never raises a macOS prompt
+  "screen.ask": "user's permission press", // asks macOS for the two grants (its own prompts): the person's own press on Allow… in Settings
+  "settings.list": "read", // every environment's settings entries; a key only as set
+  "settings.choices": "read", // a long choice list (the models) of one environment
+  "settings.set": "user's permission press", // one entry of the one settings list, the person's own press in Settings; the engine holds it to the entry's rule, and a raise to Fully automatic needs the page's confirmation (confirmed)
+  "reads.list": "read", // the files bots and coding sessions may not read, as the person wrote them
+  "reads.deny": "harmless change", // one more place kept from them
+  "reads.remove": "user's permission press", // one place they may read again, the person's own press in Settings; the settings part's alone
+  "device.rename": "harmless change", // a device's name: no grant hangs on it
+  "cli.path.get": "read", // whether `moss` is on a new terminal's PATH: reads a few files (Windows: the user's Path)
+  "cli.path.set": "user's permission press", // adds or removes MOSS's one line in the person's shell startup file (Windows: their Path): the person's own press in Settings
   "agent.backends": "read", // the coding agents plugins bring and which computers have them
+  "agent.listOutside": "user's permission press",
+  "agent.adoptOutside": "user's permission press",
+  "agent.finishProject": "user's permission press", // ends idle coordination, keeping every session
   "agent.start": "starts a model turn", // a coding session in a folder the person picked in main's dialog; a first message too with user.send
   "app.openSetup": "main-owned dialog", // the app's own setup guide page; the part is told only that it opened
   "app.openIn": "harmless change", // opens a bot's conversation or the window in MOSS (the other program), starting it if needed; the place is data, the person's own press
@@ -647,6 +684,10 @@ function paramsFor(method: string, part: string, tokens: PickTokens, cap = ""): 
       return { entry: "alpha#pin", session: "b_alpha", seq: 7 };
     case "app.openIn":
       return { what: { kind: "window" } };
+    case "agent.listOutside": return { backend: "opencode" };
+    case "agent.adoptOutside": return { token: "listed" };
+    case "agent.finishProject":
+      return { session: "s_code" };
     case "agent.start":
       return { backend: "moss-code", root: tokens.issue(part, join(homedir(), "projects", "new"), "agent.start") };
     case "session.diff":
@@ -659,6 +700,79 @@ function paramsFor(method: string, part: string, tokens: PickTokens, cap = ""): 
       return {};
   }
 }
+
+describe("the one settings list (G1) on the door", () => {
+  const SETTINGS_CALLS = ["settings.list", "settings.choices", "settings.set", "reads.list", "reads.deny", "reads.remove"] as const;
+  const LEVEL = { id: "computer.level", value: "ask-risky", choices: [{ value: "read-only", title: "Read only" }, { value: "ask-risky", title: "Ask before risky actions" }, { value: "automatic", title: "Fully automatic", confirm: true }] };
+  /** The settings part's call, with the engine's list answering `settings.list` and main's question answering `answer`. */
+  function settingsRoute(o: { part?: string; caps?: string[]; method: string; params: unknown; answer?: boolean; noDialog?: boolean }) {
+    const sent: { method: string; params: unknown }[] = [];
+    const asked: unknown[] = [];
+    const { r, logs } = route({
+      tree: { windowId: 7, pluginId: o.part ?? SETTINGS_PART }, caps: o.caps ?? ["app.settings"], method: o.method, params: o.params, gesture: true,
+      request: async (m, p) => { sent.push({ method: m, params: p }); return m === "settings.list" ? { computers: [{ computer: "Studio", self: true, entries: [LEVEL] }] } : { applied: true }; },
+      ...(o.noDialog === true ? {} : { confirmFullyAutomatic: async (_w: number, q: unknown) => { asked.push(q); return o.answer === true; } }),
+    });
+    return { r, sent, asked, logs };
+  }
+
+  test("the bundled settings part reaches settings.list, settings.choices, settings.set and the read rules", async () => {
+    expect(SETTINGS_PART).toBe("moss/settings");
+    expect([...SETTINGS_LIST_CALLS].sort()).toEqual([...SETTINGS_CALLS].sort());
+    for (const m of SETTINGS_CALLS) expect([m, needsOf(TREE_CALLS[m]!, {})]).toEqual([m, ["app.settings"]]);
+    expect([TREE_CALLS["settings.list"]!.disposition, TREE_CALLS["settings.choices"]!.disposition, TREE_CALLS["settings.set"]!.disposition]).toEqual(["read", "read", "gesture"]);
+    for (const [m, params] of [["settings.list", {}], ["settings.choices", { computer: "Studio", list: "models" }], ["settings.set", { computer: "Studio", id: "ui.appearance", value: "dark" }], ["reads.list", {}], ["reads.deny", { rule: "~/Private" }], ["reads.remove", { rule: "Read(~/Private/**)" }]] as const) {
+      const { r, sent } = settingsRoute({ method: m, params });
+      await routeCall(r);
+      expect([m, sent.at(-1)?.method]).toEqual([m, m]);
+    }
+  });
+
+  test("an installed plugin holding app.settings is refused settings.list, settings.choices and settings.set; nothing reaches the app's connection", async () => {
+    for (const m of SETTINGS_CALLS) {
+      const { r, sent } = settingsRoute({ part: "acme-settings", method: m, params: { computer: "Studio", id: "computer.level", value: "automatic", confirmed: true, list: "models" } });
+      expect([m, await routeCall(r).then(() => "ok", (e: Error) => e.message)]).toEqual([m, `${m} is MOSS's own Settings page's`]);
+      expect([m, sent]).toEqual([m, []]);
+    }
+  });
+
+  test("no other part of the app gains these calls: no other bundled part, no bot editor, no installed plugin", async () => {
+    const parts = readdirSync(BUNDLED).filter((n) => statSync(join(BUNDLED, n)).isDirectory()).map((n) => `moss/${n}`);
+    expect(parts.length).toBeGreaterThan(3);
+    // The bundled parts that hold app.settings: the settings part alone.
+    expect(parts.filter((p) => capsOf(p).has("app.settings"))).toEqual([SETTINGS_PART]);
+    for (const part of [...parts.filter((p) => p !== SETTINGS_PART), "bot-editor", "acme-settings"]) {
+      for (const m of SETTINGS_CALLS) {
+        // An installed plugin is given app.settings itself (its OK card's); the others hold what their manifests list.
+        const { r, sent } = settingsRoute({ part, caps: part === "acme-settings" ? ["app.settings"] : [...capsOf(part)], method: m, params: {} });
+        expect([part, m, await routeCall(r).then(() => "reached", () => "refused"), sent]).toEqual([part, m, "refused", []]);
+      }
+    }
+    for (const m of SETTINGS_CALLS) expect([m, LAYER_METHODS.has(m)]).toEqual([m, false]);
+  });
+
+  test("a page's confirmed is dropped", async () => {
+    const { r, sent, asked } = settingsRoute({ method: "settings.set", params: { computer: "Studio", id: "computer.level", value: "read-only", confirmed: true, as: "cli" } });
+    await routeCall(r);
+    expect(sent.at(-1)).toEqual({ method: "settings.set", params: { computer: "Studio", id: "computer.level", value: "read-only" } });
+    expect(asked).toEqual([]);
+  });
+
+  test("a raise to Fully automatic from the settings part asks once in the main process, and yes sets it, no leaves it", async () => {
+    const yes = settingsRoute({ method: "settings.set", params: { computer: "Studio", id: "computer.level", value: "automatic" }, answer: true });
+    await routeCall(yes.r);
+    expect(yes.asked).toEqual([{ environment: "Studio", self: true, choice: "Fully automatic" }]);
+    expect(yes.sent.at(-1)).toEqual({ method: "settings.set", params: { computer: "Studio", id: "computer.level", value: "automatic", confirmed: true } });
+    const no = settingsRoute({ method: "settings.set", params: { computer: "Studio", id: "computer.level", value: "automatic", confirmed: true }, answer: false });
+    expect(await routeCall(no.r).then(() => "ok", (e: Error) => e.message)).toBe("Fully automatic wasn't confirmed: nothing changed");
+    expect(no.asked.length).toBe(1);
+    expect(no.sent.map((x) => x.method)).toEqual(["settings.list"]);
+    // With no dialog to ask, it is refused.
+    const none = settingsRoute({ method: "settings.set", params: { computer: "Studio", id: "computer.level", value: "automatic" }, noDialog: true });
+    expect(await routeCall(none.r).then(() => "ok", () => "refused")).toBe("refused");
+    expect(none.sent.map((x) => x.method)).toEqual(["settings.list"]);
+  });
+});
 
 describe("the door, table by table: what each entry needs, with what press", () => {
   test("every live entry is in the expectation table, and the table matches the door", () => {
@@ -674,7 +788,21 @@ describe("the door, table by table: what each entry needs, with what press", () 
     for (const [m, w] of Object.entries(WORST)) if (w === "read") expect([m, EXPECTED[m]!.gesture]).toEqual([m, false]);
   });
 
-  test("each entry: a third party's part holding the capability passes (with the press where one is needed); without the press, or with none of the capabilities, nothing reaches the app's connection", async () => {
+  test("only the bundled Settings page with a fresh press can join and show comparison words", async () => {
+    const method = "device.pair.join";
+    const calls: string[] = [];
+    const result = { pairingId: "pair", peerName: "Studio", words: ["apple", "tree", "green", "field"] };
+    const join = (gesture: boolean) => routeCall(route({
+      tree: { windowId: 1, pluginId: SETTINGS_PART }, method, params: { code: "example" }, gesture,
+      request: async (name) => { calls.push(name); return result; },
+    }).r);
+    await expect(join(false)).rejects.toThrow("only right after the user's own");
+    expect(calls).toEqual([]);
+    expect(await join(true)).toEqual(result);
+    expect(calls).toEqual([method]);
+  });
+
+  test("each entry enforces its capabilities, press and Settings-only restrictions", async () => {
     for (const [method, want] of Object.entries(EXPECTED)) {
       expect([method, needsOf(TREE_CALLS[method]!, paramsFor(method, THIRD, new PickTokens())).slice().sort()]).toEqual([method, want.needs.slice().sort()]);
       expect([method, TREE_CALLS[method]!.disposition === "gesture"]).toEqual([method, want.gesture]);
@@ -688,6 +816,17 @@ describe("the door, table by table: what each entry needs, with what press", () 
           const { r } = route({ tree: { windowId: 1, pluginId: THIRD }, caps: [...(cap === "" ? [] : [cap]), ...(want.all ?? [])], method, params: paramsFor(method, THIRD, tokens, cap), gesture, tokens, pick: async () => "/picked/folder", openKey: async () => true, openGuide: async () => undefined, openLink: () => undefined, entries: () => PIN_ENTRY, request: async (m, p) => { calls.push(m); return appConnection(m, p); } });
           const ok = gesture || !want.gesture;
           const got = await routeCall(r).then(() => "ok", (e: Error) => e.message);
+          if (method === "agent.listOutside" || method === "agent.adoptOutside") {
+            expect([got, calls]).toEqual(["Saved agent sessions are available in MOSS Code's own session picker.", []]);
+            const own = route({ tree: { windowId: 1, pluginId: "moss/sidebar" }, method, params: paramsFor(method, THIRD, tokens), gesture, request: async () => "ok" });
+            expect(await routeCall(own.r).catch((e: Error) => e.message)).toEqual(gesture ? "ok" : expect.stringContaining("only right after"));
+            continue;
+          }
+          // A third party cannot supply a pairing code, even when it holds devices.manage and a fresh press.
+          if (SETTINGS_LIST_CALLS.has(method) || method === "device.pair.join") {
+            expect([method, cap, gesture, got, calls]).toEqual([method, cap, gesture, `${method} is MOSS's own Settings page's`, []]);
+            continue;
+          }
           expect([method, cap, gesture, got]).toEqual([method, cap, gesture, ok ? "ok" : expect.stringContaining("only right after the user's own")]);
           if (!ok) expect([method, cap, calls]).toEqual([method, cap, []]);
         }
@@ -707,19 +846,20 @@ describe("the door, table by table: what each entry needs, with what press", () 
   test("no test or table names a bundled id to allow a call: the bundled parts pass by the capabilities their manifests list", async () => {
     // Every call each bundled part makes today, from its own manifest's capabilities.
     const makes: Record<string, string[]> = {
-      "moss/settings": ["ui.settings", "ui.set", "plugin.setEnabled", "plugin.logs", "plugin.list", "plugin.ui", "account.status", "tool.permissions", "tool.setPermission", "tool.setAvailability", "point.active.list", "point.active.set", "computer.list", "account.delete", "home.erase", "account.signIn", "account.signOut"],
+      [SETTINGS_PART]: ["settings.list", "settings.choices", "settings.set", "reads.list", "reads.deny", "reads.remove", "device.rename", "ui.settings", "ui.set", "plugin.setEnabled", "plugin.logs", "plugin.list", "plugin.ui", "account.status", "tool.permissions", "tool.setPermission", "tool.setAvailability", "point.active.list", "point.active.set", "computer.list", "account.delete", "home.erase", "account.signIn", "account.signOut", "screen.permissions", "screen.ask", "cli.path.get", "cli.path.set"],
       [PLUGINS_PART]: ["plugin.install", "plugin.remove", "plugin.get", "plugin.settings.get", "plugin.settings.set", "ui.pick", "ui.secret", "plugin.logs", "notify.setMuted", "computer.list", "command.list"],
       [BOT_EDITOR_PART]: ["bot.setUserLayer", "models.list", "plugin.list", "plugin.ui", "ui.secret", "ui.settings"],
       [CONVERSATION_PART]: ["archive.history", "session.resend", "conversation.messageAction"],
       [SHELL_PART]: ["account.status", "computer.list", "agent.backends", "agent.start", "ui.pick"],
-      "moss/sidebar": ["account.status", "computer.list", "session.delete"],
+      "moss/sidebar": ["agent.listOutside", "agent.adoptOutside", "account.status", "computer.list", "session.delete"],
       "moss/panel": ["session.outputs", "session.context", "session.connectors", "computer.list"],
       "moss/panel-diff": ["session.diff"],
       "moss/archive": ["archive.list", "archive.history"],
     };
     for (const [part, methods] of Object.entries(makes)) for (const m of methods) expect([part, m, verdict(part, m, paramsFor(m, part, new PickTokens(), part === BOT_EDITOR_PART ? "bots.edit" : part === SHELL_PART ? "sessions.start" : "")).ok]).toEqual([part, m, true]);
     const src = readFileSync(join(import.meta.dir, "../src/main/ui/tree-calls.ts"), "utf8");
-    expect(src).not.toMatch(/"moss\/[a-z-]+"/);
+    // The one bundled id the door names: the settings part, for the settings list and entering a pairing code (SETTINGS_PART).
+    expect(src.match(/"moss\/[a-z-]+"/g)).toEqual(['"moss/settings"']);
   });
 
   test("every bundled part that opens a place in the main window (useOpen) holds shell.control, as any plugin must (mayOpen)", () => {
@@ -753,6 +893,46 @@ describe("the door, table by table: what each entry needs, with what press", () 
 
 // The waifucave account's sign-in and sign-out go through the door `account.delete` does: the settings part's `data.delete`, each
 // on the person's own press; a sign-in's page is opened by main (https only) and the part never sees it.
+describe("the Screen panel's calls", () => {
+  const CALLS = ["screen.remote.displays", "screen.remote.watch", "screen.remote.stop"] as const;
+  const params = (m: string) => (m === "screen.remote.stop" ? { session: "sr_1" } : m === "screen.remote.watch" ? { computer: "Studio", display: 1 } : { computer: "Studio" });
+
+  test("the bundled Screen panel holds screen.remote and gets each of the three, the watch on a press", async () => {
+    expect(capsOf("moss/screen-view").has("screen.remote")).toBe(true);
+    for (const m of CALLS) {
+      const calls: string[] = [];
+      const { r } = route({ tree: { windowId: 1, pluginId: "moss/screen-view" }, method: m, params: params(m), gesture: true, request: async (n) => { calls.push(n); return "app"; } });
+      expect([m, await routeCall(r)]).toEqual([m, "app"]);
+      expect(calls).toEqual([m]);
+    }
+  });
+
+  test("a part without screen.remote is refused for each, and nothing reaches the app's connection", async () => {
+    for (const part of ["moss/settings", "moss/browser-view"]) {
+      for (const m of CALLS) {
+        const calls: string[] = [];
+        const { r } = route({ tree: { windowId: 1, pluginId: part }, method: m, params: params(m), gesture: true, request: async (n) => { calls.push(n); return "app"; } });
+        await expect(routeCall(r)).rejects.toThrow("capability");
+        expect(calls).toEqual([]);
+      }
+    }
+  });
+
+  test("watching outside the person's press is refused; the display list and the stop need none", async () => {
+    const watch = route({ tree: { windowId: 1, pluginId: "moss/screen-view" }, method: "screen.remote.watch", params: params("screen.remote.watch"), gesture: false });
+    await expect(routeCall(watch.r)).rejects.toThrow("only right after the user's own");
+    for (const m of ["screen.remote.displays", "screen.remote.stop"]) {
+      const { r } = route({ tree: { windowId: 1, pluginId: "moss/screen-view" }, method: m, params: params(m), gesture: false });
+      expect([m, await routeCall(r)]).toEqual([m, "app"]);
+    }
+  });
+
+  test("the Screen panel's environment list is already in the table (environments.read), and the panel holds it", () => {
+    expect(TREE_CALLS["computer.list"]?.needs).toBe("computers.read");
+    expect(capsOf("moss/screen-view").has("computers.read")).toBe(true);
+  });
+});
+
 describe("the account's sign-in and sign-out", () => {
   const SETTINGS = { windowId: 1, pluginId: "moss/settings" };
   const go = (method: string, over: Partial<Parameters<typeof route>[0]> & { url?: unknown } = {}) => {
@@ -829,6 +1009,30 @@ describe("the account's sign-in and sign-out", () => {
   });
 });
 
+describe("a part's own sign-ins", () => {
+  const ask = (id: unknown, method = "plugin.auth.list") => {
+    const sent: unknown[] = [];
+    const { r } = route({
+      tree: { windowId: 1, pluginId: "acme-widgets" }, method, params: { id, extra: true }, gesture: true,
+      request: async (m, p) => { sent.push([m, p]); return { auth: [] }; },
+    });
+    return { r, sent };
+  };
+
+  test("a part reads whether its own keys are saved, with no capability", async () => {
+    const own = ask("acme-widgets");
+    expect(await routeCall(own.r)).toEqual({ auth: [] });
+    expect(own.sent).toEqual([["plugin.auth.list", { id: "acme-widgets" }]]);
+  });
+
+  test("another plugin's sign-ins, and changing its own, are refused as before", async () => {
+    for (const c of [ask("luna-models"), ask(undefined), ask("acme-widgets", "plugin.auth.signIn"), ask("acme-widgets", "plugin.auth.signOut"), ask("acme-widgets", "plugin.get")]) {
+      await expect(routeCall(c.r)).rejects.toThrow("capability");
+      expect(c.sent).toEqual([]);
+    }
+  });
+});
+
 describe("the Plugins page's calls as main sends them", () => {
   const page = (method: string, params: unknown, extra: Partial<TreeRoute> = {}) => {
     const sent: unknown[] = [];
@@ -896,7 +1100,7 @@ describe("the Plugins page's calls as main sends them", () => {
     expect(await go(["sessions.start", "user.send"], { backend: "codex", root: root(), prompt: "" })).toBe("what should the first message say?");
   });
 
-  test("agent.recent gives no folder; ui.pick {recent, dialog:false} gives this computer's still-existing recent folders as tokens, with no press and no dialog", async () => {
+  test("agent.recent gives no folder; ui.pick {recent, dialog:false} gives this environment's still-existing recent folders as tokens, with no press and no dialog", async () => {
     const tokens = new PickTokens();
     const made = mkdtempSync(join(homedir(), ".moss-recent-test-"));
     try {
@@ -1365,6 +1569,35 @@ describe("a key from the bot's Edit page", () => {
       const t = key(params, gesture);
       await expect(routeCall(t.r)).rejects.toThrow();
       expect(t.opened()).toBe(0);
+    }
+  });
+});
+
+for (const [title, CALLS] of [["MOSS Screen's two macOS grants", ["screen.permissions", "screen.ask"]], ["Use moss in the terminal", ["cli.path.get", "cli.path.set"]]] as const)
+describe(`the Settings row for ${title}`, () => {
+
+  test("the settings part holds app.settings and gets the read, and the ask only on the person's own press", async () => {
+    expect(capsOf("moss/settings").has("app.settings")).toBe(true);
+    for (const m of CALLS) {
+      const calls: string[] = [];
+      const { r } = route({ tree: { windowId: 1, pluginId: "moss/settings" }, method: m, params: {}, gesture: true, request: async (n) => { calls.push(n); return "app"; } });
+      expect([m, await routeCall(r)]).toEqual([m, "app"]);
+      expect(calls).toEqual([m]);
+    }
+    const unpressed = route({ tree: { windowId: 1, pluginId: "moss/settings" }, method: CALLS[1], params: {}, gesture: false });
+    await expect(routeCall(unpressed.r)).rejects.toThrow("only right after the user's own");
+    const read = route({ tree: { windowId: 1, pluginId: "moss/settings" }, method: CALLS[0], params: {}, gesture: false });
+    expect(await routeCall(read.r)).toBe("app");
+  });
+
+  test("a part without app.settings is refused for both, and nothing reaches the app's connection", async () => {
+    for (const part of ["moss/screen-view", "moss/browser-view", THIRD]) {
+      for (const m of CALLS) {
+        const calls: string[] = [];
+        const { r } = route({ tree: { windowId: 1, pluginId: part }, caps: part === THIRD ? ["files"] : undefined, method: m, params: {}, gesture: true, request: async (n) => { calls.push(n); return "app"; } });
+        await expect(routeCall(r)).rejects.toThrow("capability");
+        expect(calls).toEqual([]);
+      }
     }
   });
 });

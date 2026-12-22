@@ -38,6 +38,7 @@ import { lstat as lstatAsync, mkdir as mkdirAsync, readdir as readdirAsync, real
 import { dirname, join } from "node:path";
 import type { Os } from "@waifucave/moss-protocol";
 import { pathKey } from "../fence/fold";
+import { blocking, point as passed } from "../loop-watch";
 import type { LiveMounts } from "../fence/live-mounts";
 import type { MountInvalidators } from "./invalidators";
 import { validWalkStop } from "../runtime-sdk/embedded-path-protection";
@@ -113,6 +114,8 @@ export interface MountManagerOptions {
   startRetryMs?: readonly number[];
   os: Os;
   support: () => MountSupport;
+  /** Fresh support for commands when the synchronous prompt uses a snapshot. */
+  supportLater?: () => Promise<MountSupport>;
   /** The other paired computers (never this one), read at each use. */
   others: () => readonly OtherComputer[];
   live: LiveMounts;
@@ -156,6 +159,8 @@ interface Entry {
   state: PlaceState;
   /** The in-flight start, shared by the place's sessions. */
   starting?: Promise<void>;
+  /** The in-flight end (`#end`): a command that meets the entry ending waits for it, then starts the place again. */
+  ending?: Promise<void>;
   handle?: MountHandle;
   /** A change of this computer's (online, pairing) since it became unavailable: tried again at the next command. */
   retry?: boolean;
@@ -186,7 +191,7 @@ export function unsafeSegment(name: string, os: Os): string | undefined {
 
 /** The one line for a command or file tool refused at or under the scratch folder's `home/` where it is held (the
  *  coordinator's ruling: said once per session, whether or not another computer is paired). */
-export const HOME_HELD_LINE = "`home/` in your scratch folder is where other computers' folders appear; only MOSS makes entries there, so nothing you run can create, change or remove anything directly in it.";
+export const HOME_HELD_LINE = "`home/` in your scratch folder is where other environments' folders appear; only MOSS makes entries there, so nothing you run can create, change or remove anything directly in it.";
 
 /** Whether a call touched the scratch folder's `home/` itself, outside every live folder the session has (`live`, the
  *  computers' names): a Bash command that names such a place (`home/…` from the scratch folder, or its absolute path),
@@ -220,7 +225,7 @@ export function leftoversLine(shown: string): string {
 
 /** The line a bot is told once when a computer's live folder can't be had (the brief's words). */
 export function unavailableLine(computer: string, why: string): string {
-  return `The live folder for ${computer} could not be made here (${why}); \`cd home/${computer}/…\` to run a command there, and the copy commands (\`cp\`, \`mv\` between home/<Computer>/ paths) still work.`;
+  return `The live folder for ${computer} could not be made here (${why}); \`cd home/${computer}/…\` to run a command there, and the copy commands (\`cp\`, \`mv\` between home/<Environment>/ paths) still work.`;
 }
 
 /** How soon after a command a live folder that ended by itself is still told as that command's (the kernel writes a
@@ -246,8 +251,10 @@ export function offlineLine(computer: string): string {
 export interface SessionMounts {
   /** Whether a live folder can be had on this computer at all (the prompt is keyed on it). */
   canMount(): boolean;
-  /** Before a Bash command of `session` that runs here: its scratch folder's places made (never throws). */
-  before(session: string, scratch: string): Promise<void>;
+  /** Before a Bash or PowerShell command of `session` that runs here, or a file tool on a live folder's own path
+   *  (`forFileTool`: no command runs, so no "ended during this command" word follows it): its scratch folder's places
+   *  made, or waited for while they are being made or ended and then made again (never throws). */
+  before(session: string, scratch: string, o?: { forFileTool?: boolean }): Promise<void>;
   /** The lines `session` hasn't been told yet. */
   notes(session: string): string[];
   /** The computers whose live folder `session`'s shell has now. */
@@ -280,6 +287,11 @@ export class MountManager implements SessionMounts {
   constructor(o: MountManagerOptions) {
     this.#o = o;
     this.#fs = o.fs ?? REAL_FS;
+  }
+
+  /** How many sessions have a place now (only by-folder sessions ever attach one). */
+  sessionCount(): number {
+    return this.#sessionPlace.size;
   }
 
   /** Whether this computer can have a live folder at all (the prompt is keyed on this, never on one computer's state:
@@ -345,17 +357,19 @@ export class MountManager implements SessionMounts {
     const key = this.#sessionPlace.get(session);
     const place = key === undefined ? undefined : this.#places.get(key);
     if (place === undefined) return [];
-    this.#leftovers(session, place);
+    passed("live folders: prepare");
+    blocking("live folders: leftovers look", () => this.#leftovers(session, place));
     // What the guard reads that needs a wait of its own (a connect to another engine's socket), freshly.
-    if ("scope" in this.#o.support()) { try { await this.#o.beforePrepare?.(); } catch { /* the guard says no */ } }
-    const support = this.#o.support();
+    const first = this.#o.supportLater ? await this.#o.supportLater() : this.#o.support();
+    if ("scope" in first) { try { await this.#o.beforePrepare?.(); } catch { /* the guard says no */ } }
+    const support = this.#o.supportLater ? await this.#o.supportLater() : this.#o.support();
     // No live folder on this computer at all (no helper for this OS yet, bubblewrap not where the launcher accepts it):
     // a normal state, and the prompt already says so (`canMount`: only `cp` and `mv` carry files); nothing is made or
     // told, and the next command reads the support again (a helper installed later counts). A live folder had while
     // there was support ends now (the security review: never a mount left without what kept it safe).
     if (!("scope" in support)) {
       if (this.#saidNone !== support.none) { this.#saidNone = support.none; this.#o.log?.(`mount: no live folder on this computer: ${support.none}`); }
-      await this.#endLive("this computer can't keep a live folder now");
+      await this.#endLive("this environment can't keep a live folder now");
       // What the person can do something about (install a missing piece): each online computer unavailable with it, said
       // once, and tried again at the next command (`retry`).
       if (support.tell === true) {
@@ -366,7 +380,7 @@ export class MountManager implements SessionMounts {
     if (support.scope === "session") {
       const refused = this.#sessionRefusal();
       if (refused !== undefined && "none" in refused) {
-        await this.#endLive("this computer can't keep a live folder now");
+        await this.#endLive("this environment can't keep a live folder now");
         return [];
       }
       if (refused !== undefined) {
@@ -388,37 +402,50 @@ export class MountManager implements SessionMounts {
       if (e !== undefined && e.state.kind === "live") {
         // Checked again before every command: the bot may have renamed `home` or put a link where a folder was since
         // (a command mounts anew on Linux; on macOS the mount would have moved with its folder, out of `LiveMounts`).
-        const again = this.#moved(place.scratch, c.name, e.state.point, e.handle !== undefined ? "session" : "command", e.handle, e.expect);
+        const livePoint = e.state.point;
+        const again = blocking("live folders: moved check", () => this.#moved(place.scratch, c.name, livePoint, e.handle !== undefined ? "session" : "command", e.handle, e.expect));
         if (!("why" in again)) { if (again.expect !== undefined) e.expect = again.expect; return; }
         const moved = again.why;
         await this.#end(place, c.name, moved);
-        place.computers.set(c.name, { state: { kind: "unavailable", why: moved } });
+        // The computer is online: its place is made again at the next command (a helper that stopped, a folder put back);
+        // one that is still in the way comes out unavailable again, told once.
+        place.computers.set(c.name, { state: { kind: "unavailable", why: moved }, retry: true });
         return;
       }
-      if (e !== undefined) {
+      if (e !== undefined && e.state.kind === "ending") {
+        // The place is being ended (the computer's link flapped, its helper stopped): wait for the end, then make it
+        // again if the computer is still wanted: never a command with no live folder because it met the end half way.
+        await e.ending;
+        if (place.computers.get(c.name) !== undefined || !this.#places.has(pathKey(place.scratch, this.#o.os))) return place.computers.get(c.name)?.starting;
+        if (!this.#o.others().some((o) => this.#fold(o.name) === this.#fold(c.name) && o.online)) return;
+      } else if (e !== undefined) {
         if (e.state.kind === "unavailable" && e.retry) place.computers.delete(c.name);
         else return e.starting;
       }
-      const why = unsafeSegment(c.name, this.#o.os) ?? ((byFold.get(this.#fold(c.name)) ?? 0) > 1 ? "another computer's name is the same folder on this disk" : undefined);
+      const why = unsafeSegment(c.name, this.#o.os) ?? ((byFold.get(this.#fold(c.name)) ?? 0) > 1 ? "another environment's name is the same folder on this disk" : undefined);
       if (why !== undefined) { place.computers.set(c.name, { state: { kind: "unavailable", why } }); return; }
       const entry: Entry = { state: { kind: "starting" } };
       place.computers.set(c.name, entry);
       entry.starting = this.#start(place, c.name, entry, "scope" in support ? support.scope : "command").finally(() => { entry.starting = undefined; });
       await entry.starting;
     }));
+    passed("live folders: prepared");
     const out: { computer: string; point: string; expect?: string }[] = [];
     for (const [computer, e] of place.computers) if (e.state.kind === "live") out.push({ computer, point: e.state.point, ...(e.expect === undefined ? {} : { expect: e.expect }) });
     return out;
   }
 
-  async before(session: string, scratch: string): Promise<void> {
-    this.#inCommand.add(session);
+  async before(session: string, scratch: string, o: { forFileTool?: boolean } = {}): Promise<void> {
+    if (o.forFileTool !== true) this.#inCommand.add(session);
     try {
       this.attach(session, scratch);
       await this.prepare(session);
     } catch (err) {
       this.#o.log?.(`mount: preparing ${session}'s live folders failed: ${err instanceof Error ? err.message : String(err)}`);
     }
+    // A file tool's call is over once its folder is made (or waited for): no command runs through it, so a mount that ends
+    // from here is told as ending just after, never during a command that isn't there.
+    if (o.forFileTool === true && !this.#inCommand.has(session)) this.#commandEnded.set(session, Date.now());
   }
 
   homeHeld(): boolean {
@@ -461,6 +488,7 @@ export class MountManager implements SessionMounts {
   /** The paired computers or their online state changed: a mount of a computer gone or off ends; an unavailable one is
    *  tried again at the next command. */
   async computersChanged(): Promise<void> {
+    passed("live folders: environments changed");
     const now = new Map(this.#o.others().map((c) => [c.name, c.online]));
     const ends: Promise<void>[] = [];
     for (const place of this.#places.values()) {
@@ -477,6 +505,7 @@ export class MountManager implements SessionMounts {
       }
     }
     await Promise.all(ends);
+    passed("live folders: environments changed, ends done");
   }
 
   /** Every mount ends (this computer stops being main; the engine stops). */
@@ -577,7 +606,7 @@ export class MountManager implements SessionMounts {
     }
     // Windows: the helper makes the point itself (a junction it creates in `home`, by handle): only the folders above it
     // here. A folder already at the point (the bot's own from before) is judged as anywhere: never mounted over.
-    const helperMakes = this.#o.os === "windows" && scope === "session" && !this.#plainAtPoint(place.scratch, computer);
+    const helperMakes = this.#o.os === "windows" && scope === "session" && !blocking("live folders: plain folder at the point", () => this.#plainAtPoint(place.scratch, computer));
     const made = helperMakes ? this.#point(place.scratch, computer, "above") : await this.#pointMade(place.scratch, computer);
     if ("why" in made) { entry.state = { kind: "unavailable", why: made.why }; return; }
     const point = made.point;
@@ -645,6 +674,8 @@ export class MountManager implements SessionMounts {
       this.#o.live.remove(point);
       entry.handle = undefined;
       entry.state = { kind: "unavailable", why: `the live folder ended: ${why}` };
+      // Its computer is still online (an offline one is `computersChanged`'s): made again at the next command or file tool.
+      entry.retry = true;
       this.#o.log?.(`mount: ${computer} at ${point} ended by itself: ${why}`);
       // A command that wrote through it may have lost what the kernel still held: never a success with no word.
       const now = Date.now();
@@ -655,30 +686,49 @@ export class MountManager implements SessionMounts {
     });
   }
 
+  /** Ends `computer`'s place, and says why in one line, whatever state it was in. A place already ending is waited for. */
   async #end(place: Place, computer: string, reason: string): Promise<void> {
     const e = place.computers.get(computer);
     if (e === undefined) return;
+    if (e.state.kind === "ending") {
+      this.#o.log?.(`mount: ${computer} is already ending; ${reason} waits for it`);
+      await e.ending;
+      return;
+    }
     if (e.state.kind === "starting") {
       // The start sees the change and ends what it made.
+      this.#o.log?.(`mount: ${computer} ended before it was live: ${reason}`);
       e.state = { kind: "unavailable", why: reason };
       place.computers.delete(computer);
       return;
     }
-    if (e.state.kind !== "live") { place.computers.delete(computer); return; }
+    if (e.state.kind !== "live") {
+      this.#o.log?.(`mount: ${computer} (${e.state.kind}) dropped: ${reason}`);
+      place.computers.delete(computer);
+      return;
+    }
     const point = e.state.point;
     const handle = e.handle;
-    e.unregister?.();
+    passed("live folders: end asked");
+    blocking("live folders: end, unregister", () => e.unregister?.());
     e.state = { kind: "ending", point };
-    try {
-      if (handle !== undefined) await handle.end(reason);
-    } catch (err) {
-      this.#o.log?.(`mount: ending ${computer} at ${point}: ${err instanceof Error ? err.message : String(err)}`);
-    } finally {
-      // Removed in the same step as the mount's end: the engine's walkers never meet a dead mount listed as live, nor
-      // a live one unlisted.
-      this.#o.live.remove(point);
-      if (place.computers.get(computer) === e) place.computers.delete(computer);
-    }
+    e.ending = (async () => {
+      let failed = "";
+      try {
+        if (handle !== undefined) await handle.end(reason);
+      } catch (err) {
+        failed = `; the helper's end failed: ${err instanceof Error ? err.message : String(err)}`;
+      } finally {
+        passed("live folders: end, the helper's end returned");
+        // Removed in the same step as the mount's end: the engine's walkers never meet a dead mount listed as live, nor
+        // a live one unlisted. One line for the end, with its reason (and the helper's error, if it had one).
+        blocking("live folders: end, live list changed", () => this.#o.live.remove(point));
+        if (place.computers.get(computer) === e) place.computers.delete(computer);
+        this.#o.log?.(`mount: ended ${computer} at ${point}: ${reason}${failed}`);
+      }
+    })();
+    await e.ending;
+    passed("live folders: end done");
   }
 
   /** Why a live place's point is no longer where it was made (a part renamed, a link put in), or undefined. A
@@ -723,7 +773,7 @@ export class MountManager implements SessionMounts {
         base = realpathSync.native(scratch);
       } catch { return { why: "the scratch folder isn't there" }; }
       const homeReal = join(base, "home"), pointReal = join(homeReal, computer);
-      if (!validWalkStop(pointReal)) return { why: `home/${computer} in your scratch folder has a character in its path (one of * ? [ ] { }) that the sandbox reads as a pattern, so it can't be kept apart from the sandbox's searches; rename the computer, or the folder it sits in, and the live folder comes back` };
+      if (!validWalkStop(pointReal)) return { why: `home/${computer} in your scratch folder has a character in its path (one of * ? [ ] { }) that the sandbox reads as a pattern, so it can't be kept apart from the sandbox's searches; rename the environment, or the folder it sits in, and the live folder comes back` };
       const mine = this.#o.uid;
       /** One folder below a handle: looked at and, if missing, made, through that handle; then opened and read back. */
       const below = (under: number, name: string, shown: string): { fd: number } | { why: string } => {
@@ -811,6 +861,10 @@ export class MountManager implements SessionMounts {
   }
 
   #point(scratch: string, computer: string, mode: "make" | "recheck" | "above" = "make"): { point: string; expect?: string } | { why: string } {
+    return blocking(`live folders: point look (${mode})`, () => this.#pointNow(scratch, computer, mode));
+  }
+
+  #pointNow(scratch: string, computer: string, mode: "make" | "recheck" | "above"): { point: string; expect?: string } | { why: string } {
     if (this.#fs === REAL_FS && process.platform === "linux" && this.#o.os === "linux") return this.#pointByHandle(scratch, computer, mode);
     const fs = this.#fs;
     let base: string;
@@ -825,7 +879,7 @@ export class MountManager implements SessionMounts {
     const point = join(home, computer);
     // The point is named to the agent runtime as a walk stop while it is live (`HostCodeProtection.walkStops`), and the runtime takes a
     // stop only as a literal, canonical path: one with a pattern character in it can't be named, so nothing is mounted there.
-    if (!validWalkStop(point)) return { why: `home/${computer} in your scratch folder has a character in its path (one of * ? [ ] { }) that the sandbox reads as a pattern, so it can't be kept apart from the sandbox's searches; rename the computer, or the folder it sits in, and the live folder comes back` };
+    if (!validWalkStop(point)) return { why: `home/${computer} in your scratch folder has a character in its path (one of * ? [ ] { }) that the sandbox reads as a pattern, so it can't be kept apart from the sandbox's searches; rename the environment, or the folder it sits in, and the live folder comes back` };
     const parts: [string, string, boolean][] = [[home, "home/ in your scratch folder", false]];
     if (mode !== "above") parts.push([point, `home/${computer} in your scratch folder`, mode === "make"]);
     for (const [path, shown, mustBeEmpty] of parts) {

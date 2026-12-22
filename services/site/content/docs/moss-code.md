@@ -11,9 +11,11 @@ MOSS Code is the app for working with coding agents. A session in it is a conver
 
 Its window is made of plugins, so it can be restyled and rearranged. There are no bots in MOSS Code; they live in MOSS.
 
+You can [design your shard](/docs/shard/) in the first-run guide or Settings. To get a finished file from an agent, ask it to [attach the file to its reply](/docs/reply-files/).
+
 ## The agents it runs
 
-MOSS Code comes with a plugin for each of these agents. You install the agent itself the way its makers say, and sign in to it the way it asks; MOSS Code finds it on your computer.
+MOSS Code comes with a plugin for each of these agents. You install the agent itself the way its makers say, and sign in to it the way it asks; MOSS Code finds it on your environment.
 
 | Agent | What MOSS Code starts |
 | :- | :- |
@@ -31,21 +33,41 @@ MOSS Code comes with a plugin for each of these agents. You install the agent it
 | Qwen | `qwen --acp` |
 | Kimi | `kimi acp` |
 
-If an agent isn't installed, MOSS Code says so, in those words: *"opencode isn't installed on this computer."*
+If an agent isn't installed, MOSS Code says so, in those words: *"opencode isn't installed on this environment."*
 
-**The adapters.** Claude Code and Codex don't speak the protocol MOSS uses to talk to agents (ACP) themselves, so MOSS runs a small adapter for each, from npm. The first time, it asks on a card that names the package, its version, where it comes from and its size, and says plainly that it is code from npm that MOSS will run on your computer. Nothing is downloaded unless you say yes, and every file is checked against a fingerprint the agent's plugin names before anything is unpacked or run.
+**The adapters.** Claude Code and Codex don't speak the protocol MOSS uses to talk to agents (ACP) themselves, so MOSS runs a small adapter for each, from npm. The first time, it asks on a card that names the package, its version, where it comes from and its size, and says plainly that it is code from npm that MOSS will run on your environment. Nothing is downloaded unless you say yes, and every file is checked against a fingerprint the agent's plugin names before anything is unpacked or run.
+
+**Codex on Linux.** Codex runs its own shell in bubblewrap: the first `bwrap` on your PATH, or one of its own if there is none. On Ubuntu 24.04 and later, AppArmor must allow that bubblewrap's user namespaces, or Codex's sandbox fails (`bwrap: loopback: Failed RTM_NEWADDR`). That is Codex's own requirement: MOSS starts Codex as a plain program and doesn't wrap it. Codex's own documentation on its sandbox says how to allow them.
 
 ## Starting a session
 
 Press **+**, then pick the agent, its model and effort, and the folder it works in. Each is already set to what you used last, or to the default. The session opens in a tab of its own.
 
+**Faster modes.** Some providers offer a faster mode of a model, such as *fast* or *ultrafast* for some Anthropic, OpenAI and Codex models. Each mode is a model of its own. In a session on MOSS's own coding agent, the model menu in the message box lists each model once, and for a model with faster modes it adds a **Speed** section: **Standard**, then each mode by its provider's word for it. A Codex mode shows only when your Codex account's own model list offers that tier. A faster mode is never picked for you as a default.
+
 You can also start one from the command line:
 
 ```sh
-moss code ~/projects/web-app --computer Studio --backend opencode -p "Fix the flaky login test"
+moss code ~/code/web-app --computer Studio --backend opencode -p "Fix the flaky login test"
 ```
 
-`--computer` is this computer's name in MOSS, the one Settings shows beside its approval level (here, *Studio*); with `MOSS_COMPUTER` set in your shell you can leave it out. The folder must be inside your home folder. `--backend` is the agent's id (`claude-code`, `codex`, `opencode` and so on); `--model` and `--effort` pick the rest.
+`--computer` is this environment's name in MOSS, the one Settings shows beside its approval level (here, *Studio*); with `MOSS_COMPUTER` set in your shell you can leave it out. The folder must be inside your home folder. `--backend` is the agent's id (`claude-code`, `codex`, `opencode` and so on); `--model` and `--effort` pick the rest.
+
+## Tabs and windows
+
+Each session you open gets a tab in the bar at the top of the window, after the start page's tab. Closing a tab closes only the tab: the session stays in the sidebar. **Ctrl+Tab** and **Ctrl+Shift+Tab** move between the tabs.
+
+A session can also have a window of its own, with the same conversation, message box and panels, and the session's name as the window's title. There are three ways to open one:
+
+- Drag its tab out of the bar and let go outside the window. The new window opens where you let go.
+- Shift-click its tab, or its row in the sidebar.
+- Choose **Open in its own window** from the tab's menu or the row's menu (a right-click).
+
+A session is in one place at a time. While it has a window of its own, it has no tab in the main window, and its row in the sidebar has a small window mark. Clicking the row brings its window to the front.
+
+To bring it back, drag the window's tab onto the main window's tab bar, or choose **Move back to the main window** from that tab's menu. Closing the window doesn't add a tab back; the session stays in the sidebar.
+
+When MOSS Code opens again, these windows open where they were. A window whose screen is no longer connected opens on your main screen. A session you deleted doesn't come back. This works the same on macOS, Windows and Linux. On Linux under Wayland, a tab you drag back onto the main window stays where it is: use the menu instead.
 
 ## The canvas
 
@@ -62,9 +84,9 @@ Click a block to write to that session without leaving the canvas, or open it in
 
 ## The cards
 
-Each agent runs as its own program, with its own sign-in and its own sandbox; MOSS doesn't wrap it in another. It starts the agent in a mode where the agent asks before risky actions, and every permission the agent asks for goes through your [level](/docs/approvals/#the-levels) for that computer: answered on its own where the level allows, otherwise shown to you as a card, the same cards MOSS shows for its bots. A model never answers them.
+Each agent runs as its own program, with its own sign-in and its own sandbox; MOSS doesn't wrap it in another. It starts the agent in a mode where the agent asks before risky actions, and every permission the agent asks for goes through your [level](/docs/approvals/#the-levels) for that environment: answered on its own where the level allows, otherwise shown to you as a card, the same cards MOSS shows for its bots. A model never answers them.
 
-MOSS also tells each agent's sandbox to keep away from MOSS's own settings, keys and plugins, in that agent's own format. An agent that has no sandbox on a computer, or one whose sandbox MOSS hasn't checked there, starts only after you OK it, on a card that says what that means.
+MOSS also tells each agent's sandbox to keep away from MOSS's own settings, keys and plugins, in that agent's own format. An agent that has no sandbox on an environment, or one whose sandbox MOSS hasn't checked there, starts only after you OK it, on a card that says what that means.
 
 ## Sessions that talk to each other
 
@@ -102,7 +124,7 @@ Any agent that speaks ACP can be added with a plugin: a folder with a `moss.json
 }
 ```
 
-- `command` and `args` are what MOSS starts, found on your computer's `PATH`.
+- `command` and `args` are what MOSS starts, found on your environment's `PATH`.
 - `icon` is the agent's mark, a PNG or SVG file in the plugin's folder, and `color` its colour. Without one, MOSS Code draws the agent's first letter.
 - `quirks` names a file of what MOSS knows about how the agent behaves. An agent without one isn't offered. [An agent MOSS doesn't ship](/docs/agent-plugin/) goes through it.
 

@@ -177,7 +177,7 @@ describe("the outside-the-sandbox step's scripted calls", () => {
     expect(routine.tool).toBe("Routine");
     expect(netCommandCall(`<routine name="Outside probe" id="r_1">\n${String(routine.input.instructions)}\n</routine>`)?.input.dangerouslyDisableSandbox).toBe(true);
     const agent = netCommandCall(`ACCEPTANCE-AGENT-NETCMD home/mac/agent-notes ${url}`)!;
-    expect(agent).toMatchObject({ tool: "Agent", input: { backend: "moss-code", root: "home/mac/agent-notes" } });
+    expect(agent).toMatchObject({ tool: "Agent", input: { worker: "moss-code", root: "home/mac/agent-notes" } });
     expect(netCommandCall(String(agent.input.prompt))?.input.dangerouslyDisableSandbox).toBe(true);
   });
   test("each is the newest directive in its text, and other text calls nothing", () => {
@@ -195,7 +195,7 @@ describe("the agent row's echo probe (row 1.93): an agent calls the echo plugin'
         body: JSON.stringify({ model: "claude-sonnet-5", max_tokens: 10, tools: tools.map((name) => ({ name, input_schema: { type: "object" } })), messages: [{ role: "user", content: [{ type: "text", text }] }] }),
       })).json()) as { content: { type: string; name?: string; input?: Record<string, unknown>; text?: string }[] };
       const agent = await send("ACCEPTANCE-AGENT-ECHO home/mac/agent-echo", ["Agent", "Glossary"]);
-      expect(agent.content[0]).toMatchObject({ type: "tool_use", name: "Agent", input: { backend: "moss-code", root: "home/mac/agent-echo" } });
+      expect(agent.content[0]).toMatchObject({ type: "tool_use", name: "Agent", input: { worker: "moss-code", root: "home/mac/agent-echo" } });
       const brief = String(agent.content[0]!.input!.prompt);
       expect(brief).toStartWith("ACCEPTANCE-CHILD-ECHO");
       const bridged = "mcp__moss_0123456789abcdef__acceptance-echo-echo__Echo";
@@ -238,4 +238,22 @@ describe("a round's repeated input (ACCEPTANCE-REPEAT)", () => {
     expect(repeatsExpanded({ content: "ACCEPTANCE-REPEAT:5:xy", n: 3 })).toEqual({ content: "ACCEPTANCE-REPEAT:5:xy", n: 3 });
     expect(repeatsExpanded({ content: `ACCEPTANCE-REPEAT:${32 * 1024 * 1024 + 1}:x` }).content).toBe(`ACCEPTANCE-REPEAT:${32 * 1024 * 1024 + 1}:x`);
   });
+});
+
+test("the project provider uses both reports from this conversation before summarizing", async () => {
+  const fake = startFakeAnthropic({ key: "dummy-key", writePath: "/nonexistent/store", writeContent: "" });
+  try {
+    const tool = "mcp__lead__ProjectCreate";
+    const send = async (...messages: unknown[]) => (await (await fetch(`${fake.url}/v1/messages`, {
+      method: "POST", headers: { "x-api-key": "dummy-key", "content-type": "application/json" },
+      body: JSON.stringify({ model: "claude-sonnet-5", max_tokens: 100, messages, tools: [{ name: tool, input_schema: { type: "object" } }] }),
+    })).json()) as { content: { name?: string; text?: string }[] };
+    const calls = ["STORE-CHECK-LAYOUT", "STORE-CHECK-CATALOG"].map((brief) => ({ tool: "ProjectCreate", input: { role: brief, brief } }));
+    const first = await send(u(`ACCEPTANCE-CALLS ${JSON.stringify(calls)}`));
+    expect(first.content.map((c) => c.name)).toEqual([tool, tool]);
+    const one = (await send(u("STORE-CHECK-LAYOUT"))).content[0]!.text!;
+    const two = (await send(u("STORE-CHECK-CATALOG"))).content[0]!.text!;
+    expect((await send(u(two))).content[0]!.text).toBe("One check is still running.");
+    expect((await send(u(two), a(), u(one))).content[0]!.text).toBe("Both checks passed. The layout fits and the catalog loads.");
+  } finally { fake.close(); }
 });

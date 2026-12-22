@@ -1,8 +1,17 @@
 // Lane A's bot driver on the real embedded runtime (one Worker per session), with the runtime's scripted test models:
 // a turn answers, core tools run under their plain names, MCP calls go to the router as the session, the pause holds a
-// tool call, the user's interrupt stops a turn and what folded in is carried, the turn ends release the holds, the
+// tool call, the user's interrupt stops a turn and what folded in and wasn't taken goes back to the host, the turn ends release the holds, the
 // transcript resumes after a rebuild, and compaction runs on the host's word.
+import { botModelNames } from "../../../src/runtime-sdk/turn-loop/model-tool-names";
+import { MossApprovalBroker } from "../../../src/approvals/broker";
+import { botApprovalCheck } from "../../../src/approvals/bot-check";
+import { toolSettingFor } from "../../../src/approvals/tool-permissions";
+import { ruleKeyHash } from "../../../src/approvals/strings";
+import { FakeClock } from "../../../src/contracts/fakes/clock";
 import { agentToolDefs } from "../../../src/agents/tools";
+import { InvocationTable } from "../../../src/plugin-host/invocations";
+import { modelApi } from "../../../src/plugin-host/api/model";
+import { createApiRouter } from "../../../src/plugin-host/api/router";
 import type { AgentManager } from "../../../src/agents/manager";
 import { afterAll, describe, expect, test } from "bun:test";
 import { existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
@@ -44,6 +53,8 @@ interface Ctl extends TurnControl {
   records: { type: string; [k: string]: unknown }[];
   fold(input: TurnInput): void;
   abort(): void;
+  /** How many of the turn's inputs the driver said the model took (its own first, then each fold). */
+  readonly taken: number;
 }
 
 function control(origin: TurnControl["origin"] = "user"): Ctl {
@@ -51,8 +62,11 @@ function control(origin: TurnControl["origin"] = "user"): Ctl {
   const listeners: ((i: TurnInput) => void)[] = [];
   const held: TurnInput[] = [];
   const records: { type: string; [k: string]: unknown }[] = [];
+  let taken = 0;
   return {
     origin, signal: ac.signal, records,
+    get taken() { return taken; },
+    inputsTaken(n: number) { taken = Math.max(taken, n); },
     onFold(fn) {
       listeners.push(fn);
       for (const h of held.splice(0)) fn(h);
@@ -138,6 +152,81 @@ const results = (end: { text?: string }) => JSON.parse(end.text ?? "[]") as { na
 // A bot's commands always run sandboxed (`BOT_SANDBOX`), and the runtime's sandbox is Seatbelt today: elsewhere it
 // refuses every command, so the tests that run one are macOS only (darwinTest) until lane C's fence.
 describeWithEmbeddedRuntime("the bot driver on the embedded runtime", (spawn) => {
+  test("a tool type change reaches the next turn once and leaves the attachment mode alone", async () => {
+    const home = tempHome();
+    let script = false;
+    const opened: boolean[] = [];
+    const ctx = context(home, "winter-test/echo", { shellMode: "attached" });
+    const driver = new BotSessionDriver(ctx, deps(home, spawn, {
+      execTool: (bot) => bot === "luna" && script,
+      query: (args) => {
+        expect(Array.isArray(args.options.tools) && args.options.tools.includes("exec")).toBe(script);
+        opened.push(args.options.execTool === true);
+        return sdkQuery(args);
+      },
+    }));
+    try {
+      for (const value of [false, true, true, false]) {
+        script = value;
+        expect((await driver.turn(user("hello"), control())).reason).toBe("end_turn");
+      }
+      expect(opened).toEqual([false, true, false]);
+      expect(ctx.shellMode).toBe("attached");
+    } finally { await driver.stop(); }
+  }, 60_000);
+
+  test("a host tool delegates one recorded call, gets its id before completion and receives one report", async () => {
+    const home = tempHome();
+    const invocations = new InvocationTable();
+    const router = createApiRouter({
+      registry: { get: () => ({ id: "charts", state: "running", enabled: true, granted: [] } as never) },
+      handlers: [modelApi({ router: () => null, settings: () => undefined })],
+    });
+    const wakes: { task: string; status: string; text: string }[] = [];
+    const ctx = context(home, "winter-test/calls", { wake: async (w) => { wakes.push(w); return { disposition: "queued", seq: 1 }; } });
+    let release!: () => void;
+    const hold = new Promise<void>((resolve) => { release = resolve; });
+    const ran: string[] = [];
+    let refused = "";
+    const runner: McpRunner = {
+      async run(server, tool, _input, c) {
+        ran.push(tool);
+        const id = crypto.randomUUID();
+        const end = invocations.open(id, { pluginId: "charts", server, tool, caller: c.as });
+        const delegate = () => router({
+          path: "model.background", process: "own", pluginId: "charts", caller: invocations.callerFor("charts", id),
+          invocation: invocations.infoFor("charts", id), args: [{ tools: ["mcp__charts__Lookup"], prompt: "CALL mcp__charts__Lookup {}" }],
+        });
+        try {
+          let text = "recorded answer";
+          if (tool === "Start") text = ((await delegate()) as { taskId: string }).taskId;
+          else {
+            try { await delegate(); } catch (e) { refused = (e as Error).message; }
+            await hold;
+          }
+          return { result: { content: [{ type: "text", text }] }, computer: "Studio" };
+        } finally { end(); }
+      },
+    };
+    const driver = new BotSessionDriver(ctx, deps(home, spawn, {
+      mcp: { servers: () => [{ server: "charts", plugin: "charts", tools: ["Start", "Lookup"].map((name) => ({ name, inputSchema: { type: "object" as const }, load: "preload" as const })) }], runner },
+    }));
+    try {
+      const task = results(await driver.turn(user("CALL mcp__charts__Start {}"), control()))[0]!.content;
+      expect(task).toMatch(/^child_/);
+      expect(wakes).toHaveLength(0);
+      release();
+      for (let i = 0; i < 600 && !wakes.length; i++) await Bun.sleep(25);
+      expect(ran).toEqual(["Start", "Lookup"]);
+      expect(refused).toContain("Children cannot start another child");
+      expect(wakes).toHaveLength(1);
+      expect(wakes[0]).toMatchObject({ task, status: "completed" });
+      const file = join(ctx.paths.scratch, task + ".md");
+      expect(wakes[0]!.text).toContain(file);
+      expect(readFileSync(file, "utf8")).toContain("recorded answer");
+    } finally { release(); await driver.stop(); }
+  }, 60_000);
+
   test("a turn answers, with its usage; the next turn reuses the runtime", async () => {
     const home = tempHome();
     const driver = new BotSessionDriver(context(home, "winter-test/echo"), deps(home, spawn));
@@ -447,6 +536,66 @@ describeWithEmbeddedRuntime("the bot driver on the embedded runtime", (spawn) =>
     }
   }, 90_000);
 
+  const sky: BotMcpServer = { plugin: "moss/opensky", server: "opensky",
+    tools: ["js", "js_reset"].map(name => ({ name, inputSchema: { type: "object" }, load: "preload" })) };
+
+  test("a harness's own cua_repl and other plugins keep their names", () => {
+    const own = botModelNames([sky], ["cua_repl__js"]);
+    expect(own.host("cua_repl__js")).toBe("cua_repl__js");
+    expect(own.model("mcp__opensky__js")).toBe("mcp__opensky__js");
+    expect(botModelNames([{ ...sky, plugin: "another" }], []).model("mcp__opensky__js")).toBe("mcp__opensky__js");
+  });
+
+  test("the browser-only OpenSky presents the same cua_repl names as the Mac one", () => {
+    const browserOnly = botModelNames([{ ...sky, plugin: "moss/opensky-browser" }], []);
+    expect(browserOnly.model("mcp__opensky__js")).toBe("cua_repl__js");
+    expect(browserOnly.model("mcp__opensky__js_reset")).toBe("cua_repl__js_reset");
+    expect(browserOnly.host("cua_repl__js")).toBe("mcp__opensky__js");
+    expect(browserOnly.group({ ...sky, plugin: "moss/opensky-browser" })).toBe("cua_repl");
+  });
+
+  for (const script of [false, true]) test("cua_repl uses the saved opensky rule and original event names in " + (script ? "script" : "normal") + " mode", async () => {
+    const home = tempHome();
+    const ran: string[] = [], checked: string[] = [], decisions: string[] = [], observed: string[] = [];
+    const broker = new MossApprovalBroker({
+      clock: new FakeClock(), levels: () => "ask", localComputer: "Studio",
+      rules: { load: () => [{ keyHash: ruleKeyHash("tool:mcp__opensky__js"), display: "OpenSky", bot: "luna", computers: ["Studio"], cardId: "old", savedAt: 1 }], save() {} },
+    });
+    const check = botApprovalCheck({ request: async req => {
+      const decision = await broker.decideOnly(req);
+      decisions.push(decision?.by ?? "card");
+      return decision ?? { allowed: false, by: "cancelled" };
+    } }, { toolSetting: (_, tool) => {
+      checked.push(tool);
+      return toolSettingFor({ table: () => ({ opensky: { js_reset: "allow" } }), readOnly: () => undefined }, [sky], tool);
+    } });
+    const driver = new BotSessionDriver(context(home, "winter-test/calls"), deps(home, spawn, {
+      execTool: () => script, canUseTool: check,
+      query: args => {
+        const server = args.options.mcpServers?.opensky;
+        expect(server?.type === "sdk" && server.toolNames).toEqual({ js: "cua_repl__js", js_reset: "cua_repl__js_reset" });
+        expect(args.options.systemPrompt).toContain('name="cua_repl"');
+        if (script) expect(args.options.topLevelNames).toMatchObject({ cua_repl__js: "cua_repl__js", cua_repl__js_reset: "cua_repl__js_reset" });
+        return sdkQuery(args);
+      },
+      observe: { toolResult: (_ctx, tool) => observed.push(tool) },
+      mcp: { servers: () => [sky], runner: { async run(server, tool) {
+        ran.push(server + "/" + tool);
+        return { result: { content: [{ type: "text", text: "done" }] }, computer: "Studio" };
+      } } },
+    }));
+    try {
+      const ctl = control();
+      const end = await driver.turn(user("CALL cua_repl__js {}\nCALL cua_repl__js_reset {}"), ctl);
+      expect(end.reason).toBe("end_turn");
+      expect(ran).toEqual(["opensky/js", "opensky/js_reset"]);
+      expect(decisions).toEqual(["rule"]);
+      expect(checked).toEqual(["mcp__opensky__js", "mcp__opensky__js_reset"]);
+      expect(observed).toEqual(checked);
+      expect(ctl.records.filter(r => r.type === "tool_call").map(r => r.name)).toEqual(checked);
+    } finally { await driver.stop(); }
+  }, 60_000);
+
   test("core tools run under their plain names; MCP calls go through the router as the session; holds go at the turn's end", async () => {
     const home = tempHome();
     const ran: { server: string; tool: string; input: unknown; session: string; callId: string; as: unknown }[] = [];
@@ -694,7 +843,7 @@ describeWithEmbeddedRuntime("the bot driver on the embedded runtime", (spawn) =>
     }
   }, 60_000);
 
-  test("the pause holds a tool call until the user resumes; a computer that stops running the bots refuses it", async () => {
+  test("the pause holds a tool call until the user resumes; an environment that stops running the bots refuses it", async () => {
     const home = tempHome();
     let may = false;
     // `resume` is only the real one once the driver holds the call (it is made in `whenMayAct`), and it lets EVERY waiter go: a fixed
@@ -724,7 +873,7 @@ describeWithEmbeddedRuntime("the bot driver on the embedded runtime", (spawn) =>
       const fenced = new BotSessionDriver(context(home, "winter-test/calls", { sessionId: "b_luna2", mayAct: () => false, whenMayAct: async () => { throw new Error("lease lost"); } }), deps(home, spawn, { coreTools: () => core }));
       try {
         const end2 = await fenced.turn(user("CALL ListAgents {}"), control());
-        expect(end2).toEqual({ reason: "stopped", text: "Stopped: this computer no longer runs the bot." });
+        expect(end2).toEqual({ reason: "stopped", text: "Stopped: this environment no longer runs the bot." });
         expect(ran).toEqual(["ListAgents"]);
       } finally {
         await fenced.stop();
@@ -1629,7 +1778,37 @@ describeWithEmbeddedRuntime("the bot driver on the embedded runtime", (spawn) =>
     }
   }, 60_000);
 
-  test("a model turn the pause holds at its start: the interrupt ends it with no request and its text leads the next turn; the runtime's end lets a held one go", async () => {
+  test("a message that arrives as the bot's turn is ending is not given to the ended runtime turn nor told taken; given again as the next turn, the model has it once", async () => {
+    const home = tempHome();
+    let ending: (() => void) | undefined;
+    const ended = new Promise<void>((r) => { ending = r; });
+    const hooks: TurnHooks = { ...NO_HOOKS, turnEnd: async () => { ending?.(); await Bun.sleep(300); } };
+    const { frames, query } = tappedQuery();
+    const driver = new BotSessionDriver(context(home, "winter-test/echo"), deps(home, spawn, { query, hooks }));
+    try {
+      const ctl = control();
+      const p = driver.turn(user("first words"), ctl);
+      await ended;
+      // The runtime's turn is over; the host's isn't. The control has a listener now (the driver's, for the whole turn).
+      ctl.fold({ from: "bot", bot: "sol", session: "s_sol", text: "late words from sol" } as TurnInput);
+      const end = await p;
+      expect(end.reason).toBe("end_turn");
+      expect(ctl.taken).toBe(1);
+      expect(frames.filter((f) => f.msg.type === "result")).toHaveLength(1);
+      // The host puts it back in line: it starts the next turn.
+      const again = control();
+      const next = await driver.turn({ from: "bot", bot: "sol", session: "s_sol", text: "late words from sol" } as TurnInput, again);
+      expect(next.text).toContain("late words from sol");
+      expect(again.taken).toBe(1);
+      const echoed = frames.filter((f) => f.msg.type === "result" && String(f.msg.result ?? "").includes("late words from sol")).length;
+      expect(echoed).toBe(1);
+      console.log(`[turn-end-window] told taken in the ending turn: ${ctl.taken}; results naming the late message: ${echoed}`);
+    } finally {
+      await driver.stop();
+    }
+  }, 60_000);
+
+  test("a model turn the pause holds at its start: the interrupt ends it with no request, its input never told taken (the host has it back, the driver carries none of it); the runtime's end lets a held one go", async () => {
     const home = tempHome();
     let may = false;
     let resume: () => void = () => {};
@@ -1654,11 +1833,15 @@ describeWithEmbeddedRuntime("the bot driver on the embedded runtime", (spawn) =>
       const end = await p;
       expect(end.reason).toBe("interrupted");
       expect(frames.some((f) => f.msg.type === "assistant")).toBe(false);
+      expect(ctl.taken).toBe(0);
       resume();
-      const next = await driver.turn(user("after the resume"), control());
+      const after = control();
+      const next = await driver.turn(user("after the resume"), after);
       expect(next.reason).toBe("end_turn");
-      expect(next.text).toContain("held hello");
+      expect(next.text).not.toContain("held hello");
       expect(next.text).toContain("after the resume");
+      expect(after.taken).toBe(1);
+      console.log(`[pause-held-start] interrupted input told taken: ${ctl.taken}; the next turn's input told taken: ${after.taken}`);
     } finally {
       await driver.stop();
     }
@@ -1774,6 +1957,61 @@ describeWithEmbeddedRuntime("the bot driver on the embedded runtime", (spawn) =>
       expect(asked).toEqual(["Write", "Edit", "Bash", "SendMessage", "mcp__blender__Render"]);
       expect(inputs).toEqual(["turn:user", "user", "bot"]);
       expect(results.filter((r) => r.startsWith("mcp__blender__Render") || r.startsWith("SendMessage"))).toEqual(["SendMessage:seen", "mcp__blender__Render:seen"]);
+    } finally {
+      await driver.stop();
+    }
+  }, 60_000);
+
+  // Agent runtime 0.0.115: a command that exits nonzero is a tool error (`isError: true`, `[exit N]` in its text) and reaches the
+  // hooks as a failure, not as a completed call. It gets what a command that exits 0 gets.
+  darwinTest("a failing Bash on the real runtime: the error mark and [exit 3] for the model, its left-out roots logged, tool.after and the observer see it; a succeeding Bash is unchanged", async () => {
+    const home = tempHome();
+    const leftOut = "[sandbox: left out of this command's writable folders (read-only to it): /h/a (too many protected paths for one command's sandbox)]";
+    const logs: string[] = [];
+    const after: { tool: string; text: string }[] = [];
+    const observed: { tool: string; text: string }[] = [];
+    const hooks: TurnHooks = { ...NO_HOOKS, toolAfter: async (_s, tool, _input, result) => { after.push({ tool: tool.name, text: String(result) }); return result; } };
+    const driver = new BotSessionDriver(context(home, "winter-test/calls"), deps(home, spawn, {
+      hooks, log: (l) => logs.push(l),
+      observe: { toolResult: (_c, tool, response) => observed.push({ tool, text: String(response) }) },
+    }));
+    try {
+      const failing = JSON.stringify({ command: `echo ${JSON.stringify(leftOut)}; exit 3`, description: "fail" });
+      const end = await driver.turn(user(`CALL Bash ${failing}`), control());
+      expect(end.reason).toBe("end_turn");
+      const [r] = results(end);
+      expect(r).toMatchObject({ name: "Bash", isError: true });
+      expect(r!.content).toContain("[exit 3]");
+      expect(logs.filter((l) => l.includes("write roots left out of its sandbox")).length).toBe(1);
+      expect(logs.find((l) => l.includes("write roots left out"))).toContain("/h/a (too-many-mounts)");
+      expect(after).toHaveLength(1);
+      expect(after[0]!.text).toContain("[exit 3]");
+      expect(observed).toHaveLength(1);
+      expect(observed[0]).toMatchObject({ tool: "Bash" });
+      expect(observed[0]!.text).toContain("[exit 3]");
+      // A command that exits 0: no error mark, seen by the same two, its notes logged as before.
+      const ok = await driver.turn(user(`CALL Bash ${JSON.stringify({ command: `echo ${JSON.stringify(leftOut)}`, description: "ok" })}`), control());
+      expect(results(ok)[0]).toMatchObject({ name: "Bash", isError: false });
+      expect(after).toHaveLength(2);
+      expect(observed).toHaveLength(2);
+      expect(logs.filter((l) => l.includes("write roots left out of its sandbox")).length).toBe(2);
+    } finally {
+      await driver.stop();
+    }
+  }, 60_000);
+
+  // Needs the runtime to read `updatedToolOutput` from a failure hook (agent runtime 0.0.115, #164).
+  darwinTest("a plugin's tool.after replacement of a failing Bash's text is what the model sees", async () => {
+    const home = tempHome();
+    const hooks: TurnHooks = { ...NO_HOOKS, toolAfter: async (_s, tool, _input, result) => (tool.name === "Bash" ? String(result).replace("hunter2", "[redacted]") : result) };
+    const driver = new BotSessionDriver(context(home, "winter-test/calls"), deps(home, spawn, { hooks }));
+    try {
+      const end = await driver.turn(user(`CALL Bash ${JSON.stringify({ command: "echo password=hunter2; exit 3", description: "fail" })}`), control());
+      const [r] = results(end);
+      expect(r).toMatchObject({ name: "Bash", isError: true });
+      expect(r!.content).toContain("password=[redacted]");
+      expect(r!.content).not.toContain("hunter2");
+      expect(r!.content).toContain("[exit 3]");
     } finally {
       await driver.stop();
     }
@@ -1914,7 +2152,7 @@ describeWithEmbeddedRuntime("the bot driver on the embedded runtime", (spawn) =>
     const hooks: TurnHooks = {
       ...NO_HOOKS,
       toolBefore: async (_s, tool, input) => {
-        const backend = (input as { backend?: unknown }).backend;
+        const backend = (input as { worker?: unknown }).worker;
         seen.push({ name: tool.name, backend });
         return tool.name === "Agent" && backend !== "moss" ? { deny: "this bot delegates only to MOSS's own agents", input } : { input };
       },
@@ -1924,9 +2162,9 @@ describeWithEmbeddedRuntime("the bot driver on the embedded runtime", (spawn) =>
       coreTools: (ctx) => agentToolDefs(manager, { bot: ctx.botId, session: ctx.sessionId, origin: "bot" }, { backends: () => ["claude-code", "moss"] }),
     }));
     try {
-      const out = await driver.turn(user(`CALL Agent ${JSON.stringify({ description: "fix", prompt: "Fix it.", backend: "claude-code", root: "home/Studio/p" })}`), control());
+      const out = await driver.turn(user(`CALL Agent ${JSON.stringify({ description: "fix", prompt: "Fix it.", worker: "claude-code", root: "home/Studio/p" })}`), control());
       expect(results(out)[0]!.content).toContain("delegates only to MOSS's own agents");
-      const ok = await driver.turn(user(`CALL Agent ${JSON.stringify({ description: "fix", prompt: "Fix it.", backend: "moss", root: "home/Studio/p" })}`), control());
+      const ok = await driver.turn(user(`CALL Agent ${JSON.stringify({ description: "fix", prompt: "Fix it.", worker: "moss", root: "home/Studio/p" })}`), control());
       expect(results(ok)[0]!.isError).toBe(false);
       expect(seen).toEqual([{ name: "Agent", backend: "claude-code" }, { name: "Agent", backend: "moss" }]);
       expect(started).toEqual(["moss"]);

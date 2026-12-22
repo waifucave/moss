@@ -1,7 +1,9 @@
 import { closeSync, existsSync, mkdirSync, openSync, renameSync, statSync, writeSync } from "node:fs";
+import { open as openLater, rename as renameLater, type FileHandle } from "node:fs/promises";
 import { join } from "node:path";
 import { format as formatArg } from "node:util";
 import { assertNotOtherInstallHome } from "./other-installs";
+import { clockFunction } from "./sync-clock";
 
 /**
  * 2026-09-17 (field report, 0.114.x): the release app launches `moss-core` with stdout and stderr
@@ -18,6 +20,10 @@ import { assertNotOtherInstallHome } from "./other-installs";
  *  - Nothing is filtered here. The existing logging discipline (`projector/hooks.ts`'s allowlist,
  *    `describeError` = code/name only, locators never material) is what keeps secrets out of these
  *    lines; this sink only copies what would already have gone to a terminal.
+ *  - On Windows a line is handed to the runtime's work pool instead of written in place (`later`): a write there waits for
+ *    the disk (3.6 and 5.6 s were seen on a busy one), and the engine answered nobody meanwhile. The lines keep their order
+ *    and the time they were said; what is still queued when the process exits or the tee closes is written then, in place.
+ *    A process ended from outside loses only the lines the disk hadn't taken yet.
  *  - Best-effort: a sink that cannot open or write never throws into the daemon — it disables itself
  *    and says so once on the original stream.
  */
@@ -34,7 +40,7 @@ export function daemonLogPathFor(home: string): string {
   return join(home, "logs", DAEMON_LOG_FILE);
 }
 
-export function installDaemonLogFile(home: string, opts: { maxBytes?: number; now?: () => Date; userHomeForTests?: string } = {}): DaemonLogFileHandle {
+export function installDaemonLogFile(home: string, opts: { maxBytes?: number; now?: () => Date; userHomeForTests?: string; later?: boolean } = {}): DaemonLogFileHandle {
   // Never a log inside another install's home (`other-installs.ts` names them).
   assertNotOtherInstallHome(home, opts.userHomeForTests);
   const path = daemonLogPathFor(home);
@@ -54,16 +60,82 @@ export function installDaemonLogFile(home: string, opts: { maxBytes?: number; no
     try { renameSync(path, `${path}.1`); } catch { /* nothing to rotate */ }
     open();
   };
-  const sink = (chunk: string | Uint8Array): void => {
-    if (disabled) return;
+  const put = (stamped: string): void => {
+    if (fd === undefined) open();
+    if (bytes + stamped.length > maxBytes) rotate();
+    writeSync(fd!, stamped);
+    bytes += stamped.length;
+  };
+  const later = opts.later ?? process.platform === "win32";
+  let queue: string[] = [];
+  let queued = 0;
+  let dropped = 0;
+  /** The lines the work pool is writing now. */
+  let going: string[] = [];
+  let pumping = false;
+  let closed = false;
+  const pump = async (): Promise<void> => {
+    let file: FileHandle | undefined;
     try {
-      if (fd === undefined) open();
+      while (queue.length > 0 && !closed) {
+        file ??= await openLater(path, "a");
+        if (closed) return;
+        if (bytes > 0 && bytes + queue[0]!.length > maxBytes) {
+          await file.close();
+          file = undefined;
+          await renameLater(path, `${path}.1`).catch(() => undefined);
+          bytes = 0;
+          continue;
+        }
+        let n = 0;
+        let size = 0;
+        while (n < queue.length && (n === 0 || bytes + size + queue[n]!.length <= maxBytes)) size += queue[n++]!.length;
+        going = queue.splice(0, n);
+        queued -= size;
+        await file.appendFile(going.join(""));
+        bytes += size;
+        going = [];
+      }
+    } catch {
+      disabled = true;
+    } finally {
+      await file?.close().catch(() => undefined);
+      pumping = false;
+      if (queue.length > 0) start();
+    }
+  };
+  const start = (): void => {
+    if (pumping || disabled || closed) return;
+    pumping = true;
+    setImmediate(() => void pump());
+  };
+  const lostNote = (): string => {
+    const note = `${now().toISOString()} daemon log: ${dropped} line(s) not kept: the disk was too slow\n`;
+    dropped = 0;
+    return note;
+  };
+  /** At the end of the process or the tee: what the disk hasn't taken, in place (a batch under way is written whole again, so a
+   *  line may be there twice, never missing). */
+  const drain = (): void => {
+    if (closed) return;
+    closed = true;
+    const rest = [...going, ...queue, ...(dropped > 0 ? [lostNote()] : [])];
+    queue = [];
+    try { for (const line of rest) put(line); } catch { /* best effort, as every write here */ }
+  };
+  const sink = (chunk: string | Uint8Array): void => {
+    if (disabled || closed) return;
+    try {
       const text = typeof chunk === "string" ? chunk : Buffer.from(chunk).toString("utf8");
       const line = text.endsWith("\n") ? text : `${text}\n`;
       const stamped = `${now().toISOString()} ${line}`;
-      if (bytes + stamped.length > maxBytes) rotate();
-      writeSync(fd!, stamped);
-      bytes += stamped.length;
+      if (!later) { put(stamped); return; }
+      // A disk that takes nothing: at most one file's worth waits, and the log says what it lost.
+      if (queued + stamped.length > maxBytes && queue.length > 0) { dropped++; return; }
+      if (dropped > 0) { const note = lostNote(); queue.push(note); queued += note.length; }
+      queue.push(stamped);
+      queued += stamped.length;
+      start();
     } catch {
       disabled = true;
     }
@@ -76,40 +148,55 @@ export function installDaemonLogFile(home: string, opts: { maxBytes?: number; no
   const wrapConsole = (): (() => void) => {
     const names = ["log", "info", "warn", "error", "debug"] as const;
     const originals = Object.fromEntries(names.map((n) => [n, console[n].bind(console)])) as Record<(typeof names)[number], (...a: unknown[]) => void>;
+    // The console's own write to its descriptor, timed by the sync clock as one call ("console write", no path): a write that
+    // waits (a pipe whose reader stopped reading, a stalled disk) names itself in a block line instead of leaving it unnamed.
+    const written = { ...originals } as Record<string, unknown>;
+    for (const n of names) clockFunction(written, n, "console write", { noPath: true });
+    const forward = written as typeof originals;
     for (const n of names) {
       console[n] = ((...args: unknown[]) => {
         inConsole = true;
         try {
           sink(args.map((a) => (typeof a === "string" ? a : formatArg(a))).join(" "));
-          originals[n](...args);
+          forward[n](...args);
         } finally { inConsole = false; }
       }) as typeof console.log;
     }
     return () => { for (const n of names) console[n] = originals[n] as typeof console.log; };
   };
 
-  const wrap = <T extends NodeJS.WriteStream>(stream: T): (() => void) => {
+  const wrap = <T extends NodeJS.WriteStream>(stream: T, label: string): (() => void) => {
     const original = stream.write.bind(stream);
+    // The stream's own write, timed as the console's is (`label`, no path).
+    const written = { write: original } as Record<string, unknown>;
+    clockFunction(written, "write", label, { noPath: true });
+    const forward = written.write as typeof original;
     // `write` has two overloads; one shim covers both — the sink sees the chunk, the original sees every argument.
     const shim = ((chunk: string | Uint8Array, ...rest: unknown[]) => {
       if (!inConsole) sink(chunk);
-      return (original as (...a: unknown[]) => boolean)(chunk, ...rest);
+      return (forward as (...a: unknown[]) => boolean)(chunk, ...rest);
     }) as T["write"];
     stream.write = shim;
     return () => { stream.write = original as T["write"]; };
   };
 
-  try { open(); } catch (err) {
+  try {
+    open();
+    // The pool opens the file itself for each batch: a second handle would keep Windows from renaming it at a rotation.
+    if (later && fd !== undefined) { closeSync(fd); fd = undefined; }
+  } catch (err) {
     disabled = true;
     process.stderr.write(`daemon log: could not open ${path} (${err instanceof Error ? err.name : "unknown"}) — logging to the terminal only\n`);
   }
-  const restoreOut = wrap(process.stdout);
-  const restoreErr = wrap(process.stderr);
+  const restoreOut = wrap(process.stdout, "stdout write");
+  const restoreErr = wrap(process.stderr, "stderr write");
   const restoreConsole = wrapConsole();
+  if (later) process.once("exit", drain);
   return {
     path,
     close() {
       restoreConsole(); restoreOut(); restoreErr();
+      if (later) { process.removeListener("exit", drain); drain(); }
       if (fd !== undefined) { try { closeSync(fd); } catch { /* already closed */ } fd = undefined; }
     },
   };

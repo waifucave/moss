@@ -12,5 +12,7 @@ export interface Story {
   height?: number;
   /** A whole window: drawn on a desktop wallpaper, with the macOS window controls over its corner. */
   desktop?: boolean;
+  /** A selector (or selectors) for what the story is ABOUT, inside it. The picture-taker fails the run when an element is missing, has no size, or draws nothing (the same test for every story); every screen story names one. */
+  subject?: string | readonly string[];
   render: () => ReactNode;
 }

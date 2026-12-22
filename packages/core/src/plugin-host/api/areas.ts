@@ -36,9 +36,11 @@ import { browserApiHandlers } from "../../browser/api-handlers";
 import type { BrowserService } from "../../browser/service";
 import { computersApiRoutes, filesApiRoutes, filesWatch, type ApiRoute } from "../../computers/api";
 import type { ComputerNode } from "../../computers/node";
-import { deviceView } from "../../devices/rpc";
+import { ownEngineCommand, withOwnCommand } from "../../computers/own-command";
+import { deviceView, mainForList } from "../../devices/rpc";
 import type { DeviceLinks } from "../../links/node";
 import type { TerminalOutput } from "../../tree/terminals";
+import { conversationPage } from "../../sessions/conversation-page";
 import { projectRecord, projectRecords, readsSealed, transientFor, type WireEvent } from "../../sessions/wire";
 import { listenerArg, stringArg, type ApiCallContext, type ApiHandler, type ApiHandlers } from "./router";
 
@@ -94,7 +96,7 @@ export function noteLabel(pluginId: string, raw: unknown): string {
 
 const opt = (v: unknown): Record<string, unknown> => (typeof v === "object" && v !== null && !Array.isArray(v) ? (v as Record<string, unknown>) : {});
 const notRunning = (what: string): never => {
-  throw new ContractError("refused", `${what} isn't running on this computer`);
+  throw new ContractError("refused", `${what} isn't running on this environment`);
 };
 
 /** The handlers for the six areas. */
@@ -106,7 +108,7 @@ export function areasApi(s: AreaServices): ApiHandlers {
 export function areasParts(s: AreaServices): { handlers: ApiHandlers; forget(pluginId: string): Promise<void> } {
   const now = s.now ?? Date.now;
   const side = () => s.bots() ?? notRunning("the bot side");
-  const node = () => s.node() ?? notRunning("the computer node");
+  const node = () => s.node() ?? notRunning("the environment node");
   const links = () => s.links() ?? notRunning("the device links");
   const ledger = () => s.usage?.().ledger ?? notRunning("the usage ledger");
   const engine = () => side().routines ?? notRunning("the routine engine");
@@ -188,10 +190,11 @@ export function areasParts(s: AreaServices): { handlers: ApiHandlers; forget(plu
   const route = (pick: (n: ComputerNode) => Record<string, ApiRoute>, path: string) =>
     (ctx: ApiCallContext, args: readonly unknown[]) => {
       const r = pick(node())[path];
-      if (r === undefined) throw new ContractError("refused", `${path} is not served on this computer`);
+      if (r === undefined) throw new ContractError("refused", `${path} is not served on this environment`);
       return r([...args], { pluginId: ctx.pluginId, caller: ctx.caller });
     };
-  const computers = (n: ComputerNode) => computersApiRoutes(n.registry, n.holds);
+  const ownCommand = () => ownEngineCommand(s.home);
+  const computers = (n: ComputerNode) => computersApiRoutes(n.registry, n.holds, ownCommand);
   const files = (n: ComputerNode) => filesApiRoutes(n.tree, () => s.grants?.());
 
   // ---- terminals: each one its opener's ----
@@ -228,27 +231,8 @@ export function areasParts(s: AreaServices): { handlers: ApiHandlers; forget(plu
       const host = side().host;
       const v = sessionOfKind(id);
       const opts = { kind: v.kind, sealed: sealedFor(ctx) };
-      const eventsIn = (start: number, end: number) => projectRecords(host.history(id, { afterSeq: start - 1, limit: end - start }), opts);
-      let end = Math.min(typeof page.before === "number" ? page.before : host.length(id), host.length(id));
-      const events: WireEvent[] = [];
-      let hasMore = false;
-      while (end > 0) {
-        const start = Math.max(0, end - HISTORY_SCAN_STEP);
-        const got = eventsIn(start, end);
-        const need = limit - events.length;
-        if (got.length > need) {
-          events.unshift(...got.slice(got.length - need));
-          hasMore = true;
-          break;
-        }
-        events.unshift(...got);
-        end = start;
-        if (events.length === limit) {
-          for (let e = end; e > 0 && !hasMore; e = Math.max(0, e - HISTORY_SCAN_STEP)) hasMore = eventsIn(Math.max(0, e - HISTORY_SCAN_STEP), e).length > 0;
-          break;
-        }
-      }
-      return { events, hasMore };
+      // What this computer set aside and waits to be copied back is shown after the log's own (`conversationPage`).
+      return conversationPage(host, id, { ...(typeof page.before === "number" ? { before: page.before } : {}), limit }, opts, HISTORY_SCAN_STEP);
     },
     // `since` (an integer, -1 for everything) replays after the watch opens, a page at a time with a yield between
     // pages, at most the latest REPLAY_MAX events; what lands meanwhile, records and transient events alike, waits for
@@ -408,13 +392,13 @@ export function areasParts(s: AreaServices): { handlers: ApiHandlers; forget(plu
       const listener = listenerArg<unknown>(args, 0);
       const registry = node().registry;
       return watch(ctx, () => registry.watch((c) => {
-        if (c.type === "computer") listener(c.computer);
+        if (c.type === "computer") listener(withOwnCommand(c.computer, registry.self().name, ownCommand));
       }));
     },
 
     "devices.list": () => {
       const l = links();
-      const main = l.main?.lease.state().main ?? null;
+      const main = l.main === undefined ? null : mainForList(l.main);
       const self = l.registry.self().id;
       const own = l.programKeys?.registrations(self);
       return l.registry.list().map((d) => deviceView(d, self, l.transport.links().find((k) => k.peer === d.id), d.id === main, own));
@@ -428,7 +412,7 @@ export function areasParts(s: AreaServices): { handlers: ApiHandlers; forget(plu
       const view = (id: string) => {
         const d = l.registry.get(id);
         if (d === undefined || d.revokedAt !== undefined) return;
-        listener(deviceView(d, self, l.transport.links().find((k) => k.peer === id), id === (l.main?.lease.state().main ?? null), l.programKeys?.registrations(self)));
+        listener(deviceView(d, self, l.transport.links().find((k) => k.peer === id), id === (l.main === undefined ? null : mainForList(l.main)), l.programKeys?.registrations(self)));
       };
       const offRegistry = l.registry.watch((c) => {
         if (c.type !== "revoked") view(c.device.id);
@@ -482,7 +466,7 @@ export function areasParts(s: AreaServices): { handlers: ApiHandlers; forget(plu
     // ---- usage (lane D's ledger, read-only; `usage.read`) ----
     "usage.rows": (_ctx, args) => {
       const q = USAGE_METHODS.usageRows.params.safeParse(args[0] ?? {});
-      if (!q.success) throw new ContractError("invalid", "usage.rows takes { since, until?, computer?, source?, bot?, session?, cursor?, limit? }");
+      if (!q.success) throw new ContractError("invalid", "usage.rows takes { since, until?, environment?, source?, bot?, session?, cursor?, limit? }");
       const d = q.data;
       if (d.limit !== undefined && d.limit > USAGE_ROWS_MAX) throw new ContractError("invalid", `usage.rows takes a limit of at most ${USAGE_ROWS_MAX}`);
       return ledger().rows({
@@ -524,6 +508,9 @@ export function areasParts(s: AreaServices): { handlers: ApiHandlers; forget(plu
     "files.readText": route(files, "files.readText"),
     "files.readBytes": route(files, "files.readBytes"),
     "files.write": route(files, "files.write"),
+    "files.writeBegin": route(files, "files.writeBegin"),
+    "files.writePiece": route(files, "files.writePiece"),
+    "files.writeEnd": route(files, "files.writeEnd"),
     "files.list": route(files, "files.list"),
     "files.path": route(files, "files.path"),
     "files.remove": route(files, "files.remove"),
@@ -549,7 +536,7 @@ export function areasParts(s: AreaServices): { handlers: ApiHandlers; forget(plu
 
     "terminal.open": async (ctx, args) => {
       const p = opt(args[0]);
-      const computer = stringArg([p.computer], 0, "the computer");
+      const computer = stringArg([p.computer], 0, "the environment");
       const cols = termSize(p.cols, 80);
       const rows = termSize(p.rows, 24);
       const n = node();

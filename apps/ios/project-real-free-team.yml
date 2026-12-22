@@ -1,0 +1,17 @@
+# The apps on the real engine for a FREE personal Apple team: project-real.yml without the Associated Domains entitlement, which
+# only a paid team can sign (Xcode: "Personal development teams do not support the Associated Domains capability").
+#
+#   xcodegen generate --spec project-real-free-team.yml
+#
+# Everything else is the same: the in-app scanner reads the pairing QR (the https link, or an older computer's bare code) and
+# pairs. Only the phone's own Camera differs: with no associated domain its banner opens the page at moss.waifucave.com in
+# Safari, which says to open the app and scan the code again. The entitlements are written to their own files, so switching
+# between the two specs leaves the committed ones alone.
+include: [project-real-core.yml]
+targets:
+  MOSS:
+    entitlements:
+      path: Apps/MOSS/MOSS.free-team.entitlements
+  MOSSCode:
+    entitlements:
+      path: Apps/MOSSCode/MOSSCode.free-team.entitlements

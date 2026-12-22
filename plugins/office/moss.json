@@ -1,0 +1,297 @@
+{
+  "manifest": 1,
+  "id": "office",
+  "name": "Office",
+  "description": "Documents, Sheets and Slides panels beside a session: a word processor, a spreadsheet editor and a presentation editor for .docx, .xlsx and .pptx files. Documents and Slides are MOSS's own builds of open-source editors, downloaded when you first ask for them; Sheets is MOSS's own build of the open-source GridCraft, in MOSS's look, and comes with MOSS. Files open from the Files panel or with Open…, and save back through MOSS; bots read and edit the open document with its tools.",
+  "version": "1.0.0",
+  "engines": {
+    "moss": "^1.0.0"
+  },
+  "host": {
+    "entry": "host/index.ts",
+    "runtime": "bun",
+    "process": "own",
+    "programs": {
+      "picks": "files"
+    }
+  },
+  "client": {
+    "entry": "client/index.tsx",
+    "css": [
+      "client/styles.css"
+    ]
+  },
+  "capabilities": [
+    "files",
+    "shell.control"
+  ],
+  "settings": {
+    "sheetsLook": {
+      "type": "enum",
+      "title": "Sheets' toolbar",
+      "description": "MOSS's toolbar over the sheet (GridCraft's own title row, ribbon and File tab off), or GridCraft's own ribbon. Both are drawn in MOSS's look. Takes effect the next time the Sheets panel starts.",
+      "options": [
+        {
+          "value": "toolbar",
+          "title": "MOSS's toolbar"
+        },
+        {
+          "value": "themed",
+          "title": "GridCraft's ribbon, in MOSS's look"
+        }
+      ],
+      "default": "toolbar",
+      "scope": "device"
+    }
+  },
+  "downloads": {
+    "wordcraft": {
+      "url": "https://github.com/waifucave/moss-craft/releases/download/v1.3.0/wordcraft-0.21.0-web.zip",
+      "sha256": "ae75c2d7b547b2573c33bbdc70f8c3a235afbd3b7eaf2fc2e22ee904d41bb41e",
+      "size": 44439297,
+      "unpack": "zip",
+      "title": "WordCraft 0.21.0 (word processor)"
+    },
+    "deckcraft": {
+      "url": "https://github.com/waifucave/moss-craft/releases/download/v1.3.0/deckcraft-0.20.0-web.zip",
+      "sha256": "97cef7285c3e50dd8c680306a99e3e1e1b0698e3a85c7ff77df472094395ae2d",
+      "size": 14384685,
+      "unpack": "zip",
+      "title": "DeckCraft 0.20.0 (presentation editor)"
+    },
+    "wordcraft-cli-darwin-arm64": {
+      "url": "https://github.com/storytold/wordcraft/releases/download/v0.21.0/wordcraft-cli-0.21.0-macos-universal.zip",
+      "sha256": "10affbdc798ba17bd5d136422ac94d460fe006fa738412f2d0fcc76b387dcfd0",
+      "size": 120870652,
+      "unpack": "zip",
+      "root": "wordcraft-cli-0.21.0-macos-universal",
+      "title": "WordCraft 0.21.0 command-line program (macOS)",
+      "platform": "darwin-arm64"
+    },
+    "wordcraft-cli-linux-x64": {
+      "url": "https://github.com/storytold/wordcraft/releases/download/v0.21.0/wordcraft-0.21.0-linux-x86_64.tar.gz",
+      "sha256": "c2528a92a18eed37bd19439323cf86fb67d05088b5c9ef925a5105c2e9b5dde7",
+      "size": 173578039,
+      "unpack": "tar.gz",
+      "root": "wordcraft-0.21.0-linux-x86_64",
+      "title": "WordCraft 0.21.0 command-line program (Linux x64)",
+      "platform": "linux-x64"
+    },
+    "wordcraft-cli-linux-arm64": {
+      "url": "https://github.com/storytold/wordcraft/releases/download/v0.21.0/wordcraft-0.21.0-linux-aarch64.tar.gz",
+      "sha256": "ccc5fe7b0b705c13dd7ab136f16a62689f58a7abbd85f3f98da9735488b3b0be",
+      "size": 167189607,
+      "unpack": "tar.gz",
+      "root": "wordcraft-0.21.0-linux-aarch64",
+      "title": "WordCraft 0.21.0 command-line program (Linux arm64)",
+      "platform": "linux-arm64"
+    },
+    "wordcraft-cli-windows-x64": {
+      "url": "https://github.com/storytold/wordcraft/releases/download/v0.21.0/wordcraft-0.21.0-windows-x64-portable.zip",
+      "sha256": "84a967c288c661a6ed08575501e33608cc975da788725a1a3fce170a714b66e0",
+      "size": 174731870,
+      "unpack": "zip",
+      "root": "wordcraft-0.21.0-windows-x64-portable",
+      "title": "WordCraft 0.21.0 command-line program (Windows x64)",
+      "platform": "windows-x64"
+    },
+    "gridcraft-cli-darwin-arm64": {
+      "url": "https://github.com/storytold/gridcraft/releases/download/v0.20.0/gridcraft-cli-0.20.0-macos-universal.zip",
+      "sha256": "bc35bdc767ee4e058688d4c96b70946163bfb2ed5aea009af6d9521d2b14f9cd",
+      "size": 21049868,
+      "unpack": "zip",
+      "root": "gridcraft-cli-0.20.0-macos-universal",
+      "title": "GridCraft 0.20.0 command-line program (macOS)",
+      "platform": "darwin-arm64"
+    },
+    "gridcraft-cli-linux-x64": {
+      "url": "https://github.com/storytold/gridcraft/releases/download/v0.20.0/gridcraft-0.20.0-linux-x86_64.tar.gz",
+      "sha256": "c990bb81168d50382ac5194b09cb93db4cd37a21ccd517c190f5557f57233165",
+      "size": 63805153,
+      "unpack": "tar.gz",
+      "root": "gridcraft-0.20.0-linux-x86_64",
+      "title": "GridCraft 0.20.0 command-line program (Linux x64)",
+      "platform": "linux-x64"
+    },
+    "gridcraft-cli-linux-arm64": {
+      "url": "https://github.com/storytold/gridcraft/releases/download/v0.20.0/gridcraft-0.20.0-linux-aarch64.tar.gz",
+      "sha256": "34afda8d11522185d13c54e2ca9d6d7d28d54be5c1e1894ab90fd928c36bcf53",
+      "size": 61259583,
+      "unpack": "tar.gz",
+      "root": "gridcraft-0.20.0-linux-aarch64",
+      "title": "GridCraft 0.20.0 command-line program (Linux arm64)",
+      "platform": "linux-arm64"
+    },
+    "gridcraft-cli-windows-x64": {
+      "url": "https://github.com/storytold/gridcraft/releases/download/v0.20.0/gridcraft-0.20.0-windows-x64-portable.zip",
+      "sha256": "947fc02b71b3b9a7ee69fa4e3f3c769427349f2e2da588a2c06bf471021563ca",
+      "size": 63113797,
+      "unpack": "zip",
+      "root": "gridcraft-0.20.0-windows-x64-portable",
+      "title": "GridCraft 0.20.0 command-line program (Windows x64)",
+      "platform": "windows-x64"
+    },
+    "deckcraft-cli-darwin-arm64": {
+      "url": "https://github.com/storytold/deckcraft/releases/download/v0.20.0/deckcraft-cli-0.20.0-macos-universal.zip",
+      "sha256": "bf4bbf5e44cc6f764c6ef8b6c1aad1479e7ea10871177b0aee752aeeec567dc0",
+      "size": 96301900,
+      "unpack": "zip",
+      "root": "deckcraft-cli-0.20.0-macos-universal",
+      "title": "DeckCraft 0.20.0 command-line program (macOS)",
+      "platform": "darwin-arm64"
+    },
+    "deckcraft-cli-linux-x64": {
+      "url": "https://github.com/storytold/deckcraft/releases/download/v0.20.0/deckcraft-0.20.0-linux-x86_64.tar.gz",
+      "sha256": "3ba276cb994b598aa20dfc3d32aaa39a025deeac59aeaba2c55c120b07d920c8",
+      "size": 111511787,
+      "unpack": "tar.gz",
+      "root": "deckcraft-0.20.0-linux-x86_64",
+      "title": "DeckCraft 0.20.0 command-line program (Linux x64)",
+      "platform": "linux-x64"
+    },
+    "deckcraft-cli-linux-arm64": {
+      "url": "https://github.com/storytold/deckcraft/releases/download/v0.20.0/deckcraft-0.20.0-linux-aarch64.tar.gz",
+      "sha256": "f0a66c96490484d99cdcd1c2079ee378551e45171f12e1e54beb3b8387b8fea4",
+      "size": 108231120,
+      "unpack": "tar.gz",
+      "root": "deckcraft-0.20.0-linux-aarch64",
+      "title": "DeckCraft 0.20.0 command-line program (Linux arm64)",
+      "platform": "linux-arm64"
+    },
+    "deckcraft-cli-windows-x64": {
+      "url": "https://github.com/storytold/deckcraft/releases/download/v0.20.0/deckcraft-0.20.0-windows-x64-portable.zip",
+      "sha256": "742230a2cc80460cac8346d91454e80bdde6b3d722055a517cf61ab8aa9e14b5",
+      "size": 111137479,
+      "unpack": "zip",
+      "root": "deckcraft-0.20.0-windows-x64-portable",
+      "title": "DeckCraft 0.20.0 command-line program (Windows x64)",
+      "platform": "windows-x64"
+    }
+  },
+  "contributes": {
+    "mcpServers": {
+      "office": {
+        "type": "host",
+        "tools": {
+          "*": "preload"
+        },
+        "instructions": "host/instructions.md",
+        "readOnly": [
+          "OfficeStatus",
+          "OfficeCommands",
+          "OfficeInspect",
+          "OfficeScreenshot"
+        ]
+      }
+    },
+    "ui": [
+      {
+        "spot": "panel",
+        "id": "documents",
+        "key": "documents",
+        "title": "Documents",
+        "icon": "assets/documents.svg",
+        "component": "DocumentsPanel"
+      },
+      {
+        "spot": "panel",
+        "id": "sheets",
+        "key": "sheets",
+        "title": "Sheets",
+        "icon": "assets/sheets.svg",
+        "component": "SheetsPanel"
+      },
+      {
+        "spot": "panel",
+        "id": "slides",
+        "key": "slides",
+        "title": "Slides",
+        "icon": "assets/slides.svg",
+        "component": "SlidesPanel"
+      },
+      {
+        "spot": "file.preview",
+        "id": "preview-docx",
+        "key": "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+        "component": "OfficePreview"
+      },
+      {
+        "spot": "file.preview",
+        "id": "preview-doc",
+        "key": "application/msword",
+        "component": "OfficePreview"
+      },
+      {
+        "spot": "file.preview",
+        "id": "preview-odt",
+        "key": "application/vnd.oasis.opendocument.text",
+        "component": "OfficePreview"
+      },
+      {
+        "spot": "file.preview",
+        "id": "preview-xlsx",
+        "key": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        "component": "OfficePreview"
+      },
+      {
+        "spot": "file.preview",
+        "id": "preview-xls",
+        "key": "application/vnd.ms-excel",
+        "component": "OfficePreview"
+      },
+      {
+        "spot": "file.preview",
+        "id": "preview-ods",
+        "key": "application/vnd.oasis.opendocument.spreadsheet",
+        "component": "OfficePreview"
+      },
+      {
+        "spot": "file.preview",
+        "id": "preview-pptx",
+        "key": "application/vnd.openxmlformats-officedocument.presentationml.presentation",
+        "component": "OfficePreview"
+      },
+      {
+        "spot": "file.preview",
+        "id": "preview-ppt",
+        "key": "application/vnd.ms-powerpoint",
+        "component": "OfficePreview"
+      },
+      {
+        "spot": "file.open",
+        "id": "open-documents",
+        "title": "Documents",
+        "extensions": [
+          "docx",
+          "doc",
+          "odt"
+        ],
+        "component": "OfficePreview"
+      },
+      {
+        "spot": "file.open",
+        "id": "open-sheets",
+        "title": "Sheets",
+        "extensions": [
+          "xlsx",
+          "xls",
+          "ods",
+          "xlsb"
+        ],
+        "component": "OfficePreview"
+      },
+      {
+        "spot": "file.open",
+        "id": "open-slides",
+        "title": "Slides",
+        "extensions": [
+          "pptx",
+          "ppt",
+          "pot",
+          "pps"
+        ],
+        "component": "OfficePreview"
+      }
+    ]
+  }
+}

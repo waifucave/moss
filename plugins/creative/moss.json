@@ -1,0 +1,173 @@
+{
+  "manifest": 1,
+  "id": "creative",
+  "name": "Creative",
+  "description": "Vector, PDF, Design and Photo library panels beside a session: a vector drawing editor for .svg, .ai, .eps, .pdf and .vectorcraft files, a PDF editor for .pdf files, a design editor for .figcraft files (a .fig opens as a copy, a REST .json read-only), and a photo library for .jpg, .png, .webp and .tif photos (each is added as a copy inside the library, whose files on disk are never changed; Export writes a new file; the library is kept inside MOSS and comes back after a restart). All four editors are bundled with MOSS, in MOSS's own builds of them. Files open from the Files panel or with Open…, and save back through MOSS; bots read and edit the open drawing, PDF or design with its tools. Bots can also edit and convert pictures (.png, .jpg, .psd and more) with no panel, using PhotoCraft's command-line program, which is downloaded the first time they edit one, after you say yes.",
+  "version": "1.0.0",
+  "engines": {
+    "moss": "^1.0.0"
+  },
+  "host": {
+    "entry": "host/index.ts",
+    "runtime": "bun",
+    "process": "own",
+    "programs": {
+      "picks": "files"
+    }
+  },
+  "client": {
+    "entry": "client/index.tsx",
+    "css": [
+      "client/styles.css"
+    ]
+  },
+  "capabilities": [
+    "files",
+    "shell.control"
+  ],
+  "downloads": {
+    "photocraft-cli-darwin-arm64": {
+      "url": "https://github.com/storytold/photocraft/releases/download/v0.24.6/photocraft-cli-0.24.6-macos-universal.zip",
+      "sha256": "5550efeeae6c8998746de67816a5ad5d350a0ac9db20456f6da773810fbf530a",
+      "size": 142933916,
+      "unpack": "zip",
+      "root": "photocraft-cli-0.24.6-macos-universal",
+      "title": "PhotoCraft 0.24.6 command-line program (macOS)",
+      "platform": "darwin-arm64"
+    },
+    "photocraft-cli-linux-x64": {
+      "url": "https://github.com/storytold/photocraft/releases/download/v0.24.6/photocraft-0.24.6-linux-x86_64.tar.gz",
+      "sha256": "b4fe2594df1481a3c24348ecfaab2611e8594f757373b70975f5802635a27859",
+      "size": 208252657,
+      "unpack": "tar.gz",
+      "root": "photocraft-0.24.6-linux-x86_64",
+      "title": "PhotoCraft 0.24.6 command-line program (Linux x64)",
+      "platform": "linux-x64"
+    },
+    "photocraft-cli-linux-arm64": {
+      "url": "https://github.com/storytold/photocraft/releases/download/v0.24.6/photocraft-0.24.6-linux-aarch64.tar.gz",
+      "sha256": "329099cdee20a8bb7938d80e80cf1d19c0b70be1ba359d653aaeb598bad44e7f",
+      "size": 199586125,
+      "unpack": "tar.gz",
+      "root": "photocraft-0.24.6-linux-aarch64",
+      "title": "PhotoCraft 0.24.6 command-line program (Linux arm64)",
+      "platform": "linux-arm64"
+    },
+    "photocraft-cli-windows-x64": {
+      "url": "https://github.com/storytold/photocraft/releases/download/v0.24.6/photocraft-0.24.6-windows-x64-portable.zip",
+      "sha256": "1ea07afe59fc0e750f3d6bc529fce1834fe36f7985e214e160e84cbe6300b5eb",
+      "size": 216408913,
+      "unpack": "zip",
+      "title": "PhotoCraft 0.24.6 command-line program (Windows x64)",
+      "platform": "windows-x64"
+    }
+  },
+  "contributes": {
+    "mcpServers": {
+      "creative": {
+        "type": "host",
+        "tools": {
+          "*": "preload"
+        },
+        "instructions": "host/instructions.md",
+        "readOnly": [
+          "CreativeStatus",
+          "CreativeCommands",
+          "CreativeInspect",
+          "CreativeScreenshot",
+          "PhotoStatus",
+          "PhotoCommands",
+          "PhotoInspect",
+          "LibraryStatus",
+          "LibraryList",
+          "LibraryInspect"
+        ]
+      }
+    },
+    "ui": [
+      {
+        "spot": "panel",
+        "id": "vector",
+        "key": "vector",
+        "title": "Vector",
+        "icon": "assets/vector.svg",
+        "component": "VectorPanel"
+      },
+      {
+        "spot": "panel",
+        "id": "pdf",
+        "key": "pdf",
+        "title": "PDF",
+        "icon": "assets/pdf.svg",
+        "component": "PdfPanel"
+      },
+      {
+        "spot": "panel",
+        "id": "design",
+        "key": "design",
+        "title": "Design",
+        "icon": "assets/design.svg",
+        "component": "DesignPanel"
+      },
+      {
+        "spot": "panel",
+        "id": "photos",
+        "key": "photos",
+        "title": "Photo library",
+        "icon": "assets/photos.svg",
+        "component": "PhotosPanel"
+      },
+      {
+        "spot": "file.preview",
+        "id": "preview-pdf",
+        "key": "application/pdf",
+        "component": "CreativePreview"
+      },
+      {
+        "spot": "file.open",
+        "id": "open-vector",
+        "title": "Vector",
+        "extensions": [
+          "ai",
+          "eps",
+          "vectorcraft",
+          "svg"
+        ],
+        "component": "VectorOpen"
+      },
+      {
+        "spot": "file.open",
+        "id": "open-pdf",
+        "title": "PDF",
+        "extensions": [
+          "pdf"
+        ],
+        "component": "PdfOpen"
+      },
+      {
+        "spot": "file.open",
+        "id": "open-design",
+        "title": "Design",
+        "extensions": [
+          "figcraft",
+          "fig"
+        ],
+        "component": "DesignOpen"
+      },
+      {
+        "spot": "file.open",
+        "id": "open-photos",
+        "title": "Photo library",
+        "extensions": [
+          "jpg",
+          "jpeg",
+          "png",
+          "webp",
+          "tif",
+          "tiff"
+        ],
+        "component": "LibraryOpen"
+      }
+    ]
+  }
+}

@@ -49,6 +49,8 @@ export interface FakeAcpConfig {
   quirks: AgentQuirks;
   script: FakeAcpStep[][];
   history?: AgentEvent[];
+  outsidePages?: Record<string, { sessions: unknown[]; nextCursor?: string }>;
+  replayUpdates?: Record<string, unknown>[];
   signedIn?: boolean;
   /** What `--version` prints. */
   version: string;
@@ -77,6 +79,9 @@ export interface FakeAcpConfig {
   editsFollowMode?: boolean;
   /** Asks a permission while it replays a `session/load`'s history, and reports the answer. */
   askDuringReplay?: boolean;
+  /** How a steer into a running turn is answered, where the quirks name a way (`turns.steering`): `injected` by default,
+   *  `failed`, or `hang` (never answered). With no turn running it answers `promptRequired`, as asked. */
+  steer?: "injected" | "startedNewTurn" | "failed" | "hang";
   /** Variables every MCP server it starts gets, whatever its quirks pass on. A run on a test-marked core gives the
    *  test's keychain file's variable here: that core refuses to start (as the bridge too) without it, and an agent's
    *  own environment never carries a MOSS_ variable (buildAgentEnv). */
@@ -219,6 +224,11 @@ async function handle(method: string, params: Record<string, unknown>): Promise<
   switch (method) {
     case "initialize":
       return { protocolVersion: 1, agentCapabilities: caps(), agentInfo: { name: "fake-acp-agent", version: "1.0.0" }, authMethods: q.auth.methods.map((m) => ({ id: m.id, name: m.id })) };
+    case "session/list": {
+      const cursor = String(params["cursor"] ?? "");
+      report({ type: "list", cursor });
+      return cfg.outsidePages?.[cursor] ?? { sessions: [] };
+    }
     case "session/new": {
       if (cfg.signedIn === false) throw new RpcError(q.auth.requiredError.code ?? -32603, "Authentication required. Run 'cursor-agent login' first.");
       sessionId = `fake-session-${++sessionSeq}`;
@@ -242,6 +252,7 @@ async function handle(method: string, params: Record<string, unknown>): Promise<
       const replays = method === "session/load" ? q.sessions.load.replays : q.sessions.resume.replays;
       let replayed = 0;
       if (replays) {
+        for (const event of cfg.replayUpdates ?? []) { update(event); replayed++; }
         for (const e of cfg.history ?? []) {
           if (e.type === "text") update({ sessionUpdate: "agent_message_chunk", content: { type: "text", text: e.text } });
           else if (e.type === "tool_call") update({ sessionUpdate: "tool_call", toolCallId: q.sessions.replayKeepsToolCallIds ? e.id : `replay-0-${replayed}`, title: e.title, kind: e.kind, status: e.status });
@@ -275,6 +286,15 @@ async function handle(method: string, params: Record<string, unknown>): Promise<
     }
     case "session/prompt":
       return runTurn(params);
+    case "_session/steering": {
+      if (q.turns.steering !== "_session/steering") throw new RpcError(-32601, `fake agent: no ${method}`);
+      const text = ((params["prompt"] as { text?: string }[] | undefined) ?? []).map((b) => b.text ?? "").join("");
+      report({ type: "steer", text, turn: turn !== undefined, idle: (params["_meta"] as { steering?: { idleBehavior?: string } } | undefined)?.steering?.idleBehavior ?? null });
+      if (turn === undefined) return { outcome: "promptRequired", reason: "noRunningTurn" };
+      const how = cfg.steer ?? "injected";
+      if (how === "hang") return new Promise(() => {});
+      return { outcome: how };
+    }
     default:
       throw new RpcError(-32601, `fake agent: no ${method}`);
   }

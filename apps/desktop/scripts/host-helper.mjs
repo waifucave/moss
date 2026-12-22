@@ -17,6 +17,7 @@
 // Windows and Linux: no helper bundle. The host is the app's own executable started with `--moss-program=host` (the
 // engine's task `\MOSS\moss-host` and user unit `moss-host.service`, which `moss-core autostart enable` writes, pointing at it), since neither OS
 // signs a running image (spec §3.1: the hello's `surface` and the caller check stand in there).
+import { verifyAppleIcon } from "../../../scripts/verify-apple-icon.mjs";
 import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { execFileSync } from "node:child_process";
 import { createRequire } from "node:module";
@@ -96,7 +97,7 @@ export function makeHostHelper({ appPath, appName, appId, devMain, devPackage })
   // The same app code, and the app's icons.
   const res = join(contents, "Resources");
   for (const n of readdirSync(res)) {
-    if (n === "app.asar" || n === "app.asar.unpacked" || n.endsWith(".icns")) cpSync(join(res, n), join(hc, "Resources", n), { recursive: true, verbatimSymlinks: true });
+    if (n === "app.asar" || n === "app.asar.unpacked" || n === "Assets.car" || n.endsWith(".icns")) cpSync(join(res, n), join(hc, "Resources", n), { recursive: true, verbatimSymlinks: true });
   }
   // Its Info.plist: the app's (its asar integrity, its versions), under the host's identity, with no Dock icon.
   toXml(join(contents, "Info.plist"));
@@ -149,6 +150,7 @@ export default async function afterPack(context) {
   const packager = context.packager;
   const appName = packager.appInfo.productFilename;
   const appPath = join(context.appOutDir, `${appName}.app`);
+  if (packager.config?.mac?.icon?.endsWith(".icon")) verifyAppleIcon(appPath);
   const host = makeHostHelper({ appPath, appName, appId: packager.appInfo.id });
   // The app's fuses, flipped on the helper's own framework (electron-builder flips only the app's, after this hook).
   if (packager.config.electronFuses != null) {
@@ -160,5 +162,8 @@ export default async function afterPack(context) {
   }
   console.log(`  • host helper  ${host}`);
   const stash = process.env[HOST_HELPER_STASH_ENV];
-  if (stash) console.log(`  • host helper stashed for MOSS  ${stashHostHelper(host, stash)}`);
+  if (stash) {
+    console.log(`  • host helper stashed for MOSS  ${stashHostHelper(host, stash)}`);
+    if (process.env.MOSS_LOCAL_PARALLEL_PACK === "1") writeFileSync(join(stash, ".ready"), "");
+  }
 }

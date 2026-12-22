@@ -1,5 +1,5 @@
 // `moss code` (spec §9.3 "The user can also start a coding agent directly from the app or the CLI"): starts a coding
-// session the user drives, with no bot, through the daemon's `agent.start` (lane K's method, packages/core/src/agents/
+// session the user drives, with no bot, through the daemon's `agent.start` over the v1 `cli` connection (lane K's method, packages/core/src/agents/
 // rpc.ts). Owner: lane K, which the controller cleared for this one command in packages/cli.
 //
 //   moss code [folder] --backend <id> [--model <m>] [--effort <e>] [--computer <Name>] [-p <prompt>]
@@ -53,8 +53,8 @@ export function treeRootOf(folder: string | undefined, o: { cwd: string; home: s
     const name = /^home\/([^/]+)/.exec(folder)?.[1];
     return { ok: true, root: folder.replace(/\/+$/, ""), ...(name ? { computer: name } : {}) };
   }
-  if (!o.computer) return { ok: false, message: "name this computer as the folder tree does, with --computer <Name> (or MOSS_COMPUTER)" };
-  if (!COMPUTER_NAME_RE.test(o.computer)) return { ok: false, message: `${o.computer} isn't a computer name (letters, digits and hyphens)` };
+  if (!o.computer) return { ok: false, message: "name this environment as the folder tree does, with --computer <Name> (or MOSS_COMPUTER)" };
+  if (!COMPUTER_NAME_RE.test(o.computer)) return { ok: false, message: `${o.computer} isn't an environment name (letters, digits and hyphens)` };
   const abs = resolve(o.cwd, folder ?? ".");
   const rel = relative(o.home, abs);
   if (rel.startsWith("..") || isAbsolute(rel)) return { ok: false, message: `${abs} isn't inside your home folder, so it has no place in the folder tree` };
@@ -63,7 +63,8 @@ export function treeRootOf(folder: string | undefined, o: { cwd: string; home: s
 }
 
 export interface CodeDeps {
-  connect(name: string): Promise<{ request(method: string, params?: unknown): Promise<unknown>; close(): void }>;
+  /** One request over the engine's v1 socket as a `cli` client (`agent.start` exists only in v1's method table). */
+  call(method: string, params?: unknown): Promise<unknown>;
   log(line: string): void;
   error(line: string): void;
   cwd?: string;
@@ -87,12 +88,11 @@ export async function runCodeCommand(argv: readonly string[], deps: CodeDeps): P
   }
   const on = computer ?? root.computer;
   if (!on) {
-    deps.error("name the computer to run on with --computer <Name>");
+    deps.error("name the environment to run on with --computer <Name>");
     return 1;
   }
-  const c = await deps.connect("cli-code");
   try {
-    const r = (await c.request("agent.start", {
+    const r = (await deps.call("agent.start", {
       backend: a.backend, computer: on, root: root.root,
       ...(a.model ? { model: a.model } : {}), ...(a.effort ? { effort: a.effort } : {}), ...(a.prompt ? { prompt: a.prompt } : {}),
     })) as { session?: string };
@@ -101,7 +101,5 @@ export async function runCodeCommand(argv: readonly string[], deps: CodeDeps): P
   } catch (err) {
     deps.error(`moss code: ${err instanceof Error ? err.message : String(err)}`);
     return 1;
-  } finally {
-    c.close();
   }
 }

@@ -571,7 +571,7 @@ describe("a bot's calls: what MOSS knows beyond a tool's name", () => {
   };
   const levels: Record<string, Level> = { Studio: "ask-risky", Laptop: "automatic" };
   const check = botApprovalCheck(recorder, {
-    hostTools: () => ["SendMessage", "ListAgents", "TaskStop", "Agent", "AgentModels", "Glossary", "PluginValidate", "PluginStatus", "PluginInstall"], bundledTool: bundled, toolPlugin: (_c, tool) => (tool.startsWith("mcp__web__") ? "moss/web" : undefined), readOnlyTool: readOnly, seenUrl: (c, u) => seen.seen(c.sessionId, u),
+    hostTools: () => ["SettingsAction", "SettingsGet", "SettingsSearch", "SettingsSet", "Secrets", "SendMessage", "ListAgents", "TaskStop", "Agent", "AgentModels", "Glossary", "PluginValidate", "PluginStatus", "PluginInstall", "write_stdin"], bundledTool: bundled, toolPlugin: (_c, tool) => (tool.startsWith("mcp__web__") ? "moss/web" : undefined), readOnlyTool: readOnly, seenUrl: (c, u) => seen.seen(c.sessionId, u),
     fetchBudget: (c, u) => seen.take(c.sessionId, u), messageTarget: (_c, to) => targets[to], levelOf: (c) => levels[c],
   });
   const call = async (tool: string, input: Record<string, unknown>) => {
@@ -583,9 +583,14 @@ describe("a bot's calls: what MOSS knows beyond a tool's name", () => {
   test("the core tools: listing is a read; stopping a task and starting an agent are contained", async () => {
     expect(await call("ListAgents", {})).toMatchObject({ effect: "read" });
     // What an agent offers (its model list) starts nothing: a read, no card.
-    expect(await call("AgentModels", { backend: "codex" })).toMatchObject({ effect: "read" });
-    for (const t of ["TaskStop", "Agent"]) expect([t, await call(t, { id: "x" })]).toMatchObject([t, { effect: "other", contained: true }]);
-    expect([...CORE_TOOL_RULES.keys()].sort()).toEqual(["Agent", "AgentModels", "AppScreenshot", "EditBotInstructions", "Glossary", "ListAgents", "MakeBot", "PluginInstall", "PluginStatus", "PluginValidate", "RequestAccess", "SendMessage", "TaskStop"]);
+    expect(await call("AgentModels", { agent: "codex" })).toMatchObject({ effect: "read" });
+    // write_stdin gives more input to a command exec_command already started and judged, one of this session's own: never a new command.
+    for (const t of ["TaskStop", "Agent", "write_stdin"]) expect([t, await call(t, { id: "x" })]).toMatchObject([t, { effect: "other", contained: true }]);
+    expect([...CORE_TOOL_RULES.keys()].sort()).toEqual(["Agent", "AgentModels", "AppScreenshot", "EditBotInstructions", "Glossary", "ListAgents", "MakeBot", "PluginInstall", "PluginStatus", "PluginValidate", "RequestAccess", "Secrets", "SendMessage", "SettingsAction", "SettingsGet", "SettingsSearch", "SettingsSet", "TaskStop", "attach_environment", "list_environments", "transfer_files", "write_stdin"]);
+    // A settings request owns its own change card. A command and web request go back to the broker at use.
+    for (const t of ["Secrets", "SettingsAction", "SettingsGet", "SettingsSearch", "SettingsSet"]) {
+      expect([t, await call(t, {})]).toMatchObject([t, { effect: "read" }]);
+    }
     // Loading an on-demand tool is a read: its own call is judged after (the 14c workshop row's red was Glossary's card).
     expect(await call("Glossary", { load: "mcp__builder__PluginNew" })).toMatchObject({ effect: "read" });
     expect(await call("Glossary", { query: "build a plugin" })).toMatchObject({ effect: "read" });
@@ -607,7 +612,7 @@ describe("a bot's calls: what MOSS knows beyond a tool's name", () => {
       expect(r.cardAlways).toBe(true);
       // The line is the engine's own; the session's title (a bot's or a model's text), its id, its level and its computer are rows, the title marked as a name.
       expect(r.fields.what).toEqual({ type: "code", code: "SendMessage to another session" });
-      expect(r.fields.source).toEqual({ type: "rows", rows: [{ label: "Its title", value: targets[to]!.label, name: true }, { label: "Its id", value: targets[to]!.session }, { label: "Its level", value: to === "sol" ? "automatic" : "an unknown level" }, { label: "Its computer", value: targets[to]!.computer }] });
+      expect(r.fields.source).toEqual({ type: "rows", rows: [{ label: "Its title", value: targets[to]!.label, name: true }, { label: "Its id", value: targets[to]!.session }, { label: "Its level", value: to === "sol" ? "automatic" : "an unknown level" }, { label: "Its environment", value: targets[to]!.computer }] });
     }
     // A routine's narrower level is the bot's own level for this: a target at the computer's level is wider.
     requests.length = 0;

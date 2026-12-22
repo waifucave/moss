@@ -16,7 +16,7 @@ $sectionsOf = @{
   launcher = @('install.core', 'close.tasks', 'close.setup', 'close.stampClass', 'install.developer', 'close.afterInstaller', 'R4.developer', 'close.b', 'close.d', 'close.remove', 'close.ctl.b', 'close.ctl.d')
   repair = @('install.core', 'close.tasks', 'close.setup', 'close.stampClass', 'close.repair')
   foreign = @('install.core', 'close.tasks', 'close.setup', 'close.foreign')
-  doors = @('doors.absent', 'doors.preSetup', 'close.tasks', 'doors.installAfter', 'doors.before', 'doors.setup', 'doors.loads', 'doors.remove', 'doors.foreign', 'doors.callback', 'doors.authz', 'doors.reinstall', 'doors.group')
+  doors = @('doors.absent', 'doors.preSetup', 'close.tasks', 'doors.installAfter', 'doors.before', 'doors.setup', 'doors.loads', 'doors.remove', 'doors.foreign', 'doors.callback', 'doors.authz', 'doors.reinstall', 'doors.group', 'doors.cutoff.setup', 'doors.cutoff.remove', 'doors.cutoff.before', 'doors.cutoff.repair', 'doors.cutoff.byhand', 'doors.adopt.record', 'doors.adopt.more', 'doors.silence.late', 'doors.silence.task')
   custom = @('close.tasks', 'custom')
 }
 # A row's expectation: a failed one is printed and fails the job at the end (the evidence lines are printed either way).
@@ -762,6 +762,236 @@ Section 'R11' {
   End-Engine $K $e2
 }
 
+# ---- cost (lane WB1): what ordinary work on a live folder costs, as the leased pool account, at the stand-in's delays of
+# 0, 20 and 150 ms an answer: a listing of a 2,000-entry folder, a grep over 2,000 small files (20 folders of 100), `git
+# status` on a 2,000-file repository (cold, again at once, and after 5 s), and three editor-style saves (a temp file
+# written, then renamed over the original). Each line: its time, its exit code and what it found (lines of output), and
+# the engine's requests by method within it (the stand-in's log). Printed, never judged. Each measurement has a wall limit
+# of its own (`rc=HUNG`: stopped there). The delays run on the short `foreign` part, before it changes WinFsp, well
+# inside its step's limit (a part of its own would need the workflow's matrix; on `repair` the runner was lost three
+# runs out of three).
+$sectionsOf['foreign'] += @('cost.delay0ms', 'cost.delay20ms', 'cost.delay150ms')
+$sectionsOf['mount'] += @('kept.unit')
+# The helper's kept attributes and data (src/windows/kept.rs): its unit tests, by module path, as readahead.unit.
+Section 'kept.unit' {
+  $manifest = (Resolve-Path "$PSScriptRoot/../../Cargo.toml").Path
+  $out = & cargo test --release --locked --manifest-path $manifest 'windows::kept::' 2>&1
+  $rc = $LASTEXITCODE
+  $lines = @($out | ForEach-Object { "$_" })
+  foreach ($l in @($lines | Where-Object { $_ -match '^test windows::kept::' })) { Write-Output "[wm] kept.unit| $l" }
+  $result = ($lines | Where-Object { $_ -match '^test result:' } | Select-Object -Last 1)
+  Fact 'kept.unit' @{ rc = $rc; result = "$result" }
+  if ($rc -ne 0) { Write-Output ($lines | Select-Object -Last 80) }
+  Expect 'kept.unit' (($rc -eq 0) -and ("$result" -match ' 0 failed') -and ("$result" -notmatch ' 0 passed'))
+}
+# `-ListOnly`: a mount of its own for the 2,000-entry listing alone (listed three times: at once, again, and after 2 s), so
+# the helper's served: line at its end is the listing's own requests by kind.
+function Cost([int]$delay, [int]$cap, [switch]$ListOnly) {
+  $k = if ($ListOnly) { "cost.delay${delay}ms.listOnly" } else { "cost.delay${delay}ms" }
+  $C = New-Place ("botCost$delay" + $(if ($ListOnly) { 'L' } else { '' })) @($pool1.sid)
+  $far = $C.far
+  New-Item -ItemType Directory -Force -Path "$far\big2000" | Out-Null
+  foreach ($i in 1..2000) { [IO.File]::WriteAllText(("$far\big2000\f{0:d4}.txt" -f $i), 'x') }
+  # The control for the listing: the same 2,000 entries in a plain local folder the pool account can read.
+  $local = Join-Path $Shared "cost${delay}-local"
+  if ($ListOnly) { New-Item -ItemType Directory -Force -Path "$local\big2000" | Out-Null; foreach ($i in 1..2000) { [IO.File]::WriteAllText(("$local\big2000\f{0:d4}.txt" -f $i), 'x') } }
+  if (-not $ListOnly) {
+  foreach ($d in 1..40) { New-Item -ItemType Directory -Force -Path "$far\repo\p$d" | Out-Null; foreach ($i in 1..50) { [IO.File]::WriteAllText("$far\repo\p$d\f$i.txt", "$d $i`n") } }
+  foreach ($d in 1..20) { New-Item -ItemType Directory -Force -Path "$far\small\d$d" | Out-Null; foreach ($i in 1..100) { [IO.File]::WriteAllText("$far\small\d$d\f$i.txt", "line $i`nneedle $d`n") } }
+  [IO.File]::WriteAllText("$far\save.txt", 'v0')
+  $git = 'C:\Program Files\Git\cmd\git.exe'
+  $gitArgs = @('-c', 'safe.directory=*', '-c', 'user.email=a@b.c', '-c', 'user.name=a', '-C', "$far\repo")
+  & $git @gitArgs init -q 2>&1 | Out-Null; & $git @gitArgs add -A 2>&1 | Out-Null; & $git @gitArgs commit -qm x 2>&1 | Out-Null
+  # The repository as the other computer left it: its index refreshed there (nothing racily clean).
+  Start-Sleep -Milliseconds 1100; & $git @gitArgs status --porcelain 2>&1 | Out-Null
+  }
+  Fact "$k.far" @{ repoFiles = @(Get-ChildItem -LiteralPath "$far\repo" -Recurse -File -Exclude '.git' -ErrorAction SilentlyContinue | Where-Object { $_.FullName -notmatch '\\\.git\\' }).Count; small = @(Get-ChildItem -LiteralPath "$far\small" -Recurse -File -ErrorAction SilentlyContinue).Count; big2000 = @(Get-ChildItem -LiteralPath "$far\big2000" -File).Count }
+  $e = Start-Engine $C '' $(if ($ListOnly) { @('--helper-trace') } else { @() })
+  $pt = $C.point
+  $b = @'
+$pt = '@PT@'; $cap = @CAP@; $out = '@OUT@'
+$git = 'C:\Program Files\Git\cmd\git.exe'; $grep = 'C:\Program Files\Git\usr\bin\grep.exe'
+function Now { [DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds() }
+# `$own`: a file the command opens and writes itself (`cmd /c "... >file"`), counted for the lines instead of the file Start-Process hands the child (each
+# line written there costs 5-16 ms on a runner: the listing's own time was hidden behind it, lane WL1).
+function Run([string]$name, [string]$exe, [string[]]$argv, [string]$own = '') {
+  $o = Join-Path $out "$name.out"; $er = Join-Path $out "$name.err"; if ($own) { $o = $own }
+  $t0 = Now; $sw = [Diagnostics.Stopwatch]::StartNew()
+  $p = try { Start-Process -FilePath $exe -ArgumentList $argv -WorkingDirectory $pt -RedirectStandardOutput $(if ($own) { Join-Path $out "$name.out" } else { $o }) -RedirectStandardError $er -NoNewWindow -PassThru -ErrorAction Stop } catch { $why = $_.Exception.Message; $null }
+  if (-not $p) { return "phase=$name from=$t0 to=$(Now) ms=0 rc=NOSTART lines=0 err=$why" }
+  $null = $p.Handle
+  $done = $p.WaitForExit($cap * 1000)
+  if (-not $done) { try { $p.Kill($true) } catch {} }
+  $ms = $sw.ElapsedMilliseconds; $t1 = Now
+  $n = @(Get-Content -LiteralPath $o -ErrorAction SilentlyContinue).Count
+  $x = ((Get-Content -LiteralPath $er -Raw -ErrorAction SilentlyContinue) -replace '\s+', ' ').Trim(); if ($x.Length -gt 160) { $x = $x.Substring(0, 160) }
+  "phase=$name from=$t0 to=$t1 ms=$ms rc=$(if ($done) { $p.ExitCode } else { 'HUNG' }) lines=$n err=$x"
+}
+$gs = @('-c', 'safe.directory=*', '-C', 'repo', 'status', '--porcelain')
+Run 'start' "$env:SystemRoot\System32\cmd.exe" @('/d', '/c', 'cd')
+if ('@MODE@' -eq 'list') {
+  Run 'listCold' "$env:SystemRoot\System32\cmd.exe" @('/d', '/c', ('dir /b big2000 >"' + $out + '\listCold.txt"')) "$out\listCold.txt"
+  Run 'listAgain' "$env:SystemRoot\System32\cmd.exe" @('/d', '/c', ('dir /b big2000 >"' + $out + '\listAgain.txt"')) "$out\listAgain.txt"
+  Start-Sleep -Seconds 2
+  Run 'listAfter2s' "$env:SystemRoot\System32\cmd.exe" @('/d', '/c', ('dir /b big2000 >"' + $out + '\listAfter2s.txt"')) "$out\listAfter2s.txt"
+  # The controls: the same command on a plain local folder, and the live folder listed in this process (.NET).
+  Run 'listLocal' "$env:SystemRoot\System32\cmd.exe" @('/d', '/c', ('dir /b @LOCAL@\big2000 >"' + $out + '\listLocal.txt"')) "$out\listLocal.txt"
+  $t0 = Now; $sw = [Diagnostics.Stopwatch]::StartNew(); $n = try { [IO.Directory]::GetFiles("$pt\big2000").Count } catch { -1 }; $ms = $sw.ElapsedMilliseconds
+  "phase=listDotNet from=$t0 to=$(Now) ms=$ms rc=0 lines=$n err="
+  return
+}
+Run 'listCold' "$env:SystemRoot\System32\cmd.exe" @('/d', '/c', ('dir /b big2000 >"' + $out + '\listCold.txt"')) "$out\listCold.txt"
+Run 'grepCold' $grep @('-r', '-l', 'needle', 'small')
+Run 'gitCold' $git $gs
+Run 'gitWarm' $git $gs
+Start-Sleep -Seconds 5
+Run 'gitAfter5s' $git $gs
+foreach ($i in 1..3) {
+  $t0 = Now; $sw = [Diagnostics.Stopwatch]::StartNew()
+  $x = try { [IO.File]::WriteAllText("$pt\save.txt.tmp", "v$i"); [IO.File]::Move("$pt\save.txt.tmp", "$pt\save.txt", $true); 'saved' } catch { 'FAIL ' + $_.Exception.Message }
+  $ms = $sw.ElapsedMilliseconds; $t1 = Now
+  $back = try { [IO.File]::ReadAllText("$pt\save.txt") } catch { 'unread' }
+  "phase=save$i from=$t0 to=$t1 ms=$ms rc=0 lines=1 err=$x reads=$back"
+}
+'@
+  $tag = "cost$delay" + $(if ($ListOnly) { 'L' } else { '' })
+  $b = $b.Replace('@PT@', $pt).Replace('@CAP@', "$cap").Replace('@OUT@', (Join-Path $Shared $tag)).Replace('@MODE@', $(if ($ListOnly) { 'list' } else { 'all' })).Replace('@LOCAL@', $local)
+  $j = Start-Pool $pool1.cred $tag "'ready'" $b
+  if (-not $j.logon) { Fact "$k.noLogon" "the runner's pool gave no logon in 90 s"; Stop-Job2 $j; End-Engine $C $e; return }
+  Fact "$k.lease" @{ mounted = $e.mounted; appliedMs = (Callers $C 1 @(Lease $pool1.sid $j.logon)) }
+  $null = Step $j 'go1' 'ready.txt'
+  Ctl $C "slow $delay"
+  Start-Sleep -Milliseconds 300
+  Set-Content -Path (Join-Path $j.dir 'go2') -Value 'go'
+  $sw = [Diagnostics.Stopwatch]::StartNew()
+  while (-not (Test-Path (Join-Path $j.dir 'done.txt')) -and $sw.ElapsedMilliseconds -lt (($cap * 5 + 90) * 1000)) { Start-Sleep -Milliseconds 500 }
+  $phases = @(Get-Content (Join-Path $j.dir 'done.txt') -ErrorAction SilentlyContinue)
+  # Every request the stand-in read, by when and method.
+  $reqs = @(Get-Content $C.log -ErrorAction SilentlyContinue | ForEach-Object { if ($_ -match '^\{"t":(\d+),"method":"mount\.(\w+)"(?:,"path":"([^"]*)")?') { , @([int64]$matches[1], $matches[2], "$($matches[3])") } })
+  $order = 0
+  foreach ($ph in $phases) {
+    if ($ph -notmatch '^phase=(\S+) from=(\d+) to=(\d+) ms=(\d+) rc=(\S+) lines=(\d+) err=(.*)$') { Fact "$k.unparsed" "$ph"; continue }
+    $name = $matches[1]; $from = [int64]$matches[2]; $to = [int64]$matches[3]
+    $order++
+    $row = [ordered]@{ order = $order; at = [DateTimeOffset]::FromUnixTimeMilliseconds($from).UtcDateTime.ToString('HH:mm:ss'); ms = [int]$matches[4]; rc = $matches[5]; lines = [int]$matches[6]; err = $matches[7] }
+    $calls = [ordered]@{}; $total = 0; $opened = @{}; $statted = @{}
+    foreach ($r in $reqs) {
+      if ($r[0] -ge $from -and $r[0] -le $to) {
+        $calls[$r[1]] = 1 + [int]$calls[$r[1]]; $total++
+        if ($r[1] -eq 'open') { $opened[$r[2]] = 1 + [int]$opened[$r[2]] } elseif ($r[1] -eq 'getattr') { $statted[$r[2]] = 1 + [int]$statted[$r[2]] }
+      }
+    }
+    $row.calls = $calls; $row.total = $total
+    # Paths asked by mount.open and by getattr in the same case, and paths asked more than once (where calls repeat).
+    $both = @($opened.Keys | Where-Object { $statted.ContainsKey($_) })
+    $row.openAndGetattr = @{ n = $both.Count; first = @($both | Select-Object -First 6) }
+    $row.repeated = @{ open = @($opened.Values | Where-Object { $_ -gt 1 }).Count; getattr = @($statted.Values | Where-Object { $_ -gt 1 }).Count; getattrTop = @($statted.GetEnumerator() | Sort-Object Value -Descending | Select-Object -First 5 | ForEach-Object { "$($_.Key)=$($_.Value)" }) }
+    Fact "$k.$name" $row
+  }
+  if ($phases.Count -eq 0) { Fact "$k.unfinished" @{ out = (Job-Out $j); progress = @(Get-Content (Join-Path $j.dir 'progress.txt') -ErrorAction SilentlyContinue) } }
+  # What else the stand-in saw (the helper's own lines, its exit, the changes asked for), the bulk reads left out.
+  $other = @(Get-Content $C.log -ErrorAction SilentlyContinue | Where-Object { $_ -notmatch '"method":"mount\.(getattr|read|readdir|open)"' })
+  Fact "$k.log" @($other | Select-Object -Last 40 | ForEach-Object { if ($_.Length -gt 300) { $_.Substring(0, 300) } else { $_ } })
+  Ctl $C 'slow 0'
+  Stop-Job2 $j
+  End-Engine $C $e
+  Start-Sleep -Seconds 1
+  Fact "$k.served" @(Get-Content $C.log -ErrorAction SilentlyContinue | Where-Object { $_ -match 'served:|kept|data mode' } | Select-Object -Last 4)
+}
+Section 'cost.delay0ms' { Cost 0 120 -ListOnly; Cost 0 120 }
+Section 'cost.delay20ms' { Cost 20 300 -ListOnly; Cost 20 300 }
+Section 'cost.delay150ms' { Cost 150 150 -ListOnly; Cost 150 150 }
+# ---- a save over the original (a temp file written, then renamed over it, as editors and git do) by the leased account:
+# it works twice, the file reads back right through the folder and on the far side, and the folder stays mounted ------
+$sectionsOf['mount'] += @('renameOver')
+Section 'renameOver' {
+  $RO = New-Place 'botRO' @($pool1.sid)
+  Set-Content "$($RO.far)\doc.txt" 'v0'
+  $e = Start-Engine $RO
+  $pt = $RO.point
+  $j = Start-Pool $pool1.cred 'ro' "'ready'" "Probe 'save' { [IO.File]::WriteAllText('$pt\doc.txt.tmp', 'v1'); [IO.File]::Move('$pt\doc.txt.tmp', '$pt\doc.txt', `$true); [IO.File]::ReadAllText('$pt\doc.txt') }; Probe 'again' { [IO.File]::WriteAllText('$pt\doc.txt.tmp', 'v2'); [IO.File]::Move('$pt\doc.txt.tmp', '$pt\doc.txt', `$true); [IO.File]::ReadAllText('$pt\doc.txt') }; Probe 'listed' { (@([IO.Directory]::GetFileSystemEntries('$pt') | ForEach-Object { [IO.Path]::GetFileName(`$_) }) | Sort-Object) -join ',' }"
+  if (-not $j.logon) { $k = "renameOver: the runner's pool gave no logon in 90 s"; $script:failed += $k; Write-Host "[wm] EXPECT FAILED: $k"; Stop-Job2 $j; End-Engine $RO $e; return }
+  Callers $RO 1 @(Lease $pool1.sid $j.logon) | Out-Null
+  $null = Step $j 'go1' 'ready.txt'
+  $r = Step $j 'go2' 'done.txt'
+  $rt = ($r | ConvertTo-Json -Compress -Depth 4)
+  $far = "$(Get-Content "$($RO.far)\doc.txt" -Raw -ErrorAction SilentlyContinue)".Trim()
+  $exits = @(Get-Content $RO.log | Where-Object { $_ -match '"event":"helper-exit"' })
+  Fact 'renameOver' @{ saves = $r; far = $far; pointThere = (Test-Path -LiteralPath $pt); helperExits = $exits; renames = @(Get-Content $RO.log | Where-Object { $_ -match '"method":"mount\.rename"' }).Count }
+  Expect 'renameOver: a save over the original works twice and reads back right' ($rt -match 'save=ok v1' -and $rt -match 'again=ok v2' -and $rt -match 'listed=ok doc\.txt' -and $far -eq 'v2')
+  Expect 'renameOver: the helper is still serving and the folder still mounted after it' ($exits.Count -eq 0 -and (Test-Path -LiteralPath $pt))
+  Stop-Job2 $j
+  End-Engine $RO $e
+}
+
+# ---- what the helper keeps of small files is never served past a change (src/windows/kept.rs), as the leased account.
+# Both mounts are told a 30 s lifetime by the stand-in's hello (`--cache-ttl-ms`), so what is kept outlives any stall of the
+# runner and only the invalidation can change the answer: a helper that ignored it would serve the kept copy (the time
+# since the first read is printed, not judged).
+# keptInvalidate: a small file read twice (its bytes kept), then rewritten on the far side with the SAME size and mtime (the
+# same stamp) and `mount.invalidate` sent for it: the next read gives the new bytes.
+# keptReadRule: data mode on (twenty small files read), then a folder listed (its small files' bytes come with it); a read
+# rule added for one of them and `mount.invalidate {all}` sent, as the engine does on a rule change: the next read of it is
+# refused.
+$sectionsOf['mount'] += @('keptInvalidate', 'keptReadRule')
+function KeptRewrite([string]$file, [string]$text) {
+  $old = (Get-Item -LiteralPath $file).LastWriteTimeUtc
+  [IO.File]::WriteAllText($file, $text)
+  (Get-Item -LiteralPath $file).LastWriteTimeUtc = $old
+}
+Section 'keptInvalidate' {
+  $KI = New-Place 'botKI' @($pool1.sid)
+  [IO.File]::WriteAllText("$($KI.far)\a.txt", 'old-AAAA')
+  Fact 'keptInvalidate.far' @(Get-ChildItem -LiteralPath $KI.far -Name)
+  $e = Start-Engine $KI '' @('--cache-ttl-ms', '30000')
+  $pt = $KI.point
+  $sa = "`$global:t0 = [Diagnostics.Stopwatch]::StartNew(); Probe 'firstReads' { [IO.File]::ReadAllText('$pt\a.txt') + '|' + [IO.File]::ReadAllText('$pt\a.txt') }"
+  $sb = "Probe 'afterInvalidate' { [IO.File]::ReadAllText('$pt\a.txt') + ' after ' + `$global:t0.ElapsedMilliseconds + ' ms' }"
+  $j = Start-Pool $pool1.cred 'ki' $sa $sb
+  if (-not $j.logon) { $k = "keptInvalidate: the runner's pool gave no logon in 90 s"; $script:failed += $k; Write-Host "[wm] EXPECT FAILED: $k"; Stop-Job2 $j; End-Engine $KI $e; return }
+  Callers $KI 1 @(Lease $pool1.sid $j.logon) | Out-Null
+  $first = Step $j 'go1' 'ready.txt'
+  KeptRewrite "$($KI.far)\a.txt" 'new-AAAA'
+  Ctl $KI 'invalidate a.txt'
+  Start-Sleep -Milliseconds 150
+  $r = Step $j 'go2' 'done.txt'
+  $rt = ($r | ConvertTo-Json -Compress -Depth 4)
+  Fact 'keptInvalidate' @{ first = $first; then = $r; helper = @(Get-Content $KI.log | Where-Object { $_ -match 'invalidated|kept for' } | Select-Object -Last 3) }
+  Expect 'keptInvalidate: the mount keeps for 30 s (so only the invalidation can change the answer)' ((@(Get-Content $KI.log | Where-Object { $_ -match 'kept for 30000 ms' }).Count -gt 0))
+  Expect 'keptInvalidate: the reads before were the old bytes' ((($first | ConvertTo-Json -Compress) -match 'firstReads=ok old-AAAA\|old-AAAA'))
+  Expect 'keptInvalidate: after mount.invalidate the next read gives the new bytes (same size, same mtime)' ($rt -match 'afterInvalidate=ok new-AAAA')
+  Stop-Job2 $j
+  End-Engine $KI $e
+}
+Section 'keptReadRule' {
+  $KR = New-Place 'botKR' @($pool1.sid)
+  New-Item -ItemType Directory -Force -Path "$($KR.far)\warm", "$($KR.far)\inner" | Out-Null
+  foreach ($i in 1..24) { [IO.File]::WriteAllText("$($KR.far)\warm\w$i.txt", "warm $i") }
+  foreach ($i in 1..8) { [IO.File]::WriteAllText("$($KR.far)\inner\s$i.txt", "secret $i") }
+  Fact 'keptReadRule.far' @{ warm = @(Get-ChildItem -LiteralPath "$($KR.far)\warm" -Name).Count; inner = @(Get-ChildItem -LiteralPath "$($KR.far)\inner" -Name).Count }
+  $e = Start-Engine $KR '' @('--cache-ttl-ms', '30000')
+  $pt = $KR.point
+  $sa = "`$global:t0 = [Diagnostics.Stopwatch]::StartNew(); `$n = 0; foreach (`$f in [IO.Directory]::GetFiles('$pt\warm')) { [void][IO.File]::ReadAllText(`$f); `$n++ }; Probe 'warmed' { `$n }; Probe 'listed' { @([IO.Directory]::GetFiles('$pt\inner')).Count }"
+  $sb = "Probe 'readAfterRule' { [IO.File]::ReadAllText('$pt\inner\s3.txt') }; Probe 'otherFile' { [IO.File]::ReadAllText('$pt\inner\s4.txt') }; Probe 'elapsed' { `$global:t0.ElapsedMilliseconds }"
+  $j = Start-Pool $pool1.cred 'kr' $sa $sb
+  if (-not $j.logon) { $k = "keptReadRule: the runner's pool gave no logon in 90 s"; $script:failed += $k; Write-Host "[wm] EXPECT FAILED: $k"; Stop-Job2 $j; End-Engine $KR $e; return }
+  Callers $KR 1 @(Lease $pool1.sid $j.logon) | Out-Null
+  $first = Step $j 'go1' 'ready.txt'
+  Ctl $KR 'deny inner/s3.txt'
+  Ctl $KR 'invalidate all'
+  Start-Sleep -Milliseconds 150
+  $r = Step $j 'go2' 'done.txt'
+  $rt = ($r | ConvertTo-Json -Compress -Depth 4)
+  $mode = @(Get-Content $KR.log | Where-Object { $_ -match 'data mode' } | Select-Object -Last 2)
+  Fact 'keptReadRule' @{ first = $first; then = $r; dataMode = $mode; inlineAsked = @(Get-Content $KR.log | Where-Object { $_ -match '"method":"mount\.readdir","path":"inner"' }).Count }
+  Expect 'keptReadRule: data mode was on for the listing' ((($mode -join ' ') -match 'data mode on'))
+  Expect 'keptReadRule: the mount keeps for 30 s (so only the invalidation can change the answer)' ((@(Get-Content $KR.log | Where-Object { $_ -match 'kept for 30000 ms' }).Count -gt 0))
+  Expect 'keptReadRule: after the rule and mount.invalidate the read is refused' ($rt -match 'readAfterRule=FAIL')
+  Expect 'keptReadRule: another file of the folder still reads' ($rt -match 'otherFile=ok secret 4')
+  Stop-Job2 $j
+  End-Engine $KR $e
+}
+
 # ---- WinFsp's control devices: a deny for the sandbox group, read back by the person (the engine's account) -------------
 function Dev([string]$mode, $cred = $null) { if ($cred) { RunCmd "`"$bin\moss-mount.exe`" $mode" $cred 30 } else { $o = & "$bin\moss-mount.exe" $mode.Split(' ') 2>&1; @{ rc = $LASTEXITCODE; out = (Brief $o 1500) } } }
 # The engine's check before a lease: as the person, unelevated; it loads the driver itself when it isn't loaded.
@@ -1400,7 +1630,7 @@ Section 'slowClose' {
   $sw = [Diagnostics.Stopwatch]::StartNew()
   do {
     Start-Sleep -Milliseconds 200
-    $sent = @(Get-Content $SC.log | Select-Object -Skip $before | Where-Object { $_ -match '"method":"mount\.getattr"' })
+    $sent = @(Get-Content $SC.log | Select-Object -Skip $before | Where-Object { $_ -match '"method":"mount\.(getattr|open)"' })
     $both = (@($sent | Where-Object { $_ -match '"path":"seed\.txt"' }).Count -gt 0) -and (@($sent | Where-Object { $_ -match '"path":"sub"' }).Count -gt 0)
   } while (-not $both -and $sw.ElapsedMilliseconds -lt 20000)
   Expect 'slowClose: both requests were waiting on the far side when the link closed' $both
@@ -1713,6 +1943,9 @@ Section 'doors.authz' {
 # WinFsp removed and installed again (its driver service gets a new name): the check fails closed until setup runs again.
 Section 'doors.reinstall' {
   Fact 'doors.reinstall.setup' (Doors 'setup')
+  # What the setup left in its record (missing, unreadable or another `after` show here when a setup is cut off).
+  $recText = Get-Content "$doorPool\winfsp.json" -Raw -ErrorAction SilentlyContinue
+  Fact 'doors.reinstall.record' $(if ($null -eq $recText) { 'missing' } else { Brief $recText 1500 })
   Unload 'doors.reinstall.unload'
   $msi = Join-Path $env:RUNNER_TEMP "winfsp-$WinFspVersion.msi"
   $u = Start-Process msiexec.exe -ArgumentList @('/x', $msi, '/qn', '/norestart') -Wait -PassThru
@@ -1748,6 +1981,294 @@ Section 'doors.group' {
   Fact 'doors.group.remove' (Doors 'remove')
   $c1 = ClassB64 'doors.group.classAfterRemove'
   Fact 'doors.group.byteForByte' @{ class = ($c1 -eq $prevB64); recordedPrevious = $prevB64; now = $c1; service = ((SdShowNow) -match '\(D;;CCDCLCSWRPWPDTLOCRSDRCWDWO;;;') -eq $false }
+}
+# A setup cut off after its record was saved (the SYSTEM task ended with no final save): the record reads `pending` and
+# the class holds what the cut-off left. Each row starts from the state such a setup leaves, made by the real setup and
+# then the record put back to `pending` (the repair task, which only a finished setup registers, taken away), and ends
+# with remove.
+function DoorRec { try { (Get-Content -Raw "$doorPool\winfsp.json").TrimStart([char]0xFEFF) | ConvertFrom-Json } catch { $null } }
+function RepairTaskName { "MOSS WinFsp Repair $($person.sid)" }
+function RepairTaskThere { -not ((schtasks /query /tn (RepairTaskName) 2>&1 | Out-String) -match 'cannot find|ERROR') }
+# The record as a cut-off setup leaves it: everything it had saved first, not finished.
+function PutPending($r) {
+  $r.outcome = 'pending'; $r.done = $false; $r.devices = @()
+  if ($r.PSObject.Properties['reason']) { $r.PSObject.Properties.Remove('reason') }
+  ($r | ConvertTo-Json -Compress -Depth 6) | Set-Content -LiteralPath "$doorPool\winfsp.json" -Encoding UTF8
+}
+function DropRepairTask {
+  schtasks /delete /f /tn (RepairTaskName) 2>&1 | Out-Null
+  Remove-Item -Force "$doorPool\winfsp-repair.ps1", "$doorPool\winfsp-repair.json" -ErrorAction SilentlyContinue
+}
+# Nothing of setup's anywhere, WinFsp's own value on the class: returns its bytes.
+function CutBase([string]$k) {
+  Fact "$k.clean" (Doors 'remove') | Out-Host
+  Start-ScheduledTask -TaskName 'WM Class Default'; Start-Sleep -Seconds 4
+  ClassB64 "$k.classDefault"
+}
+Section 'doors.cutoff.setup' {
+  $k = 'doors.cutoff.setup'
+  $c0 = CutBase $k
+  $sd0 = SdShowNow
+  Fact "$k.first" (Doors 'setup')
+  $first = DoorRec
+  $cStamped = ClassB64 "$k.classStamped"
+  PutPending $first
+  DropRepairTask
+  Fact "$k.pending" (Brief (Get-Content "$doorPool\winfsp.json" -Raw -ErrorAction SilentlyContinue) 1500)
+  $again = Doors 'setup'
+  Fact "$k.again" $again
+  $rec = DoorRec
+  Fact "$k.record" (Brief (Get-Content "$doorPool\winfsp.json" -Raw -ErrorAction SilentlyContinue) 1500)
+  $cNow = ClassB64 "$k.classAfter"
+  $gate = Doors 'gate' $person.cred
+  Fact "$k.gate" $gate
+  Expect 'doors.cutoff: a setup cut off after its record was saved is finished by the next setup' (("$($again.out)" -match '"ok":true') -and $rec.outcome -eq 'stamped' -and $rec.done -eq $true -and ($rec.class.previous -ceq $first.class.previous) -and ($cNow -ceq $cStamped) -and (RepairTaskThere) -and ("$($gate.out)" -match 'answer.{0,4}:null'))
+  Fact "$k.remove" (Doors 'remove')
+  $c1 = ClassB64 "$k.classBack"
+  Expect 'doors.cutoff: remove after the finished setup puts the class back byte for byte' (($c1 -ceq $c0) -and ((SdShowNow) -ceq $sd0))
+}
+Section 'doors.cutoff.remove' {
+  $k = 'doors.cutoff.remove'
+  $c0 = CutBase $k
+  $sd0 = SdShowNow
+  Fact "$k.first" (Doors 'setup')
+  $first = DoorRec
+  $cStamped = ClassB64 "$k.classStamped"
+  PutPending $first
+  DropRepairTask
+  Fact "$k.pending" (Brief (Get-Content "$doorPool\winfsp.json" -Raw -ErrorAction SilentlyContinue) 1500)
+  $rm = Doors 'remove'
+  Fact "$k.remove" $rm
+  $c1 = ClassB64 "$k.classBack"
+  Fact "$k.service" (SdShowNow)
+  Expect "doors.cutoff: sandbox remove puts WinFsp's class back from a record a cut-off setup left" (("$($rm.out)" -match '"ok":true') -and ($c1 -ceq $c0) -and ((SdShowNow) -ceq $sd0) -and (-not (Test-Path "$doorPool\winfsp.json")))
+}
+# The record was saved and the class not yet changed: the class holds WinFsp's own value, the record names the change.
+Section 'doors.cutoff.before' {
+  $k = 'doors.cutoff.before'
+  $c0 = CutBase $k
+  $sd0 = SdShowNow
+  Fact "$k.first" (Doors 'setup')
+  $saved = DoorRec
+  $cStamped = ClassB64 "$k.classStamped"
+  Fact "$k.putBack" (Doors 'remove')
+  PutPending $saved
+  Fact "$k.pending" (Brief (Get-Content "$doorPool\winfsp.json" -Raw -ErrorAction SilentlyContinue) 1500)
+  $rm = Doors 'remove'
+  Fact "$k.remove" $rm
+  $c1 = ClassB64 "$k.classAfterRemove"
+  Expect 'doors.cutoff: remove from a record whose change was never made leaves the class as it is' (("$($rm.out)" -match '"ok":true') -and ($c1 -ceq $c0) -and ((SdShowNow) -ceq $sd0) -and (-not (Test-Path "$doorPool\winfsp.json")))
+  PutPending $saved
+  $again = Doors 'setup'
+  Fact "$k.again" $again
+  $rec = DoorRec
+  $cNow = ClassB64 "$k.classAfter"
+  Expect 'doors.cutoff: a setup cut off before the class was changed is finished by the next setup' (("$($again.out)" -match '"ok":true') -and $rec.outcome -eq 'stamped' -and $rec.done -eq $true -and ($rec.class.previous -ceq $saved.class.previous) -and ($cNow -ceq $cStamped) -and (RepairTaskThere))
+  Fact "$k.removeEnd" (Doors 'remove')
+  $c2 = ClassB64 "$k.classBack"
+  Expect 'doors.cutoff: remove after that setup puts the class back byte for byte' (($c2 -ceq $c0) -and ((SdShowNow) -ceq $sd0))
+}
+# The standing repair task with a record a later, cut-off setup left (its deny is on the class): the driver service
+# that lost its deny gets it back.
+Section 'doors.cutoff.repair' {
+  $k = 'doors.cutoff.repair'
+  # The sandbox group as it is now (doors.group made it again with a new SID).
+  $Gnow = (New-Object System.Security.Principal.NTAccount('sandbox-runtime-users')).Translate([System.Security.Principal.SecurityIdentifier]).Value
+  $c0 = CutBase $k
+  $sd0 = SdShowNow
+  Fact "$k.first" (Doors 'setup')
+  $first = DoorRec
+  Expect 'doors.cutoff.repair: the repair task is there' (RepairTaskThere)
+  PutPending $first
+  # The driver service as WinFsp makes it (no deny of ours): what a reinstall leaves.
+  $svcName = SvcNow
+  $plain = (($first.services | Where-Object { $_.name -eq $svcName } | Select-Object -First 1).previous -split 'S:')[0]
+  sc.exe sdset $svcName $plain | Out-Null
+  Fact "$k.serviceLost" (SdShowNow)
+  Remove-Item -Force "$doorPool\winfsp-repair.json" -ErrorAction SilentlyContinue
+  Start-ScheduledTask -TaskName (RepairTaskName)
+  for ($i = 0; $i -lt 60 -and -not (Test-Path "$doorPool\winfsp-repair.json"); $i++) { Start-Sleep -Seconds 1 }
+  Fact "$k.status" (Brief (Get-Content "$doorPool\winfsp-repair.json" -Raw -ErrorAction SilentlyContinue) 600)
+  $svcNow = SdShowNow
+  Fact "$k.service" $svcNow
+  $rec = DoorRec
+  $gate = Doors 'gate' $person.cred
+  Fact "$k.gate" $gate
+  Expect 'doors.cutoff: the repair task finishes a record a cut-off setup left' (($svcNow -match "\(D;;CCDCLCSWRPWPDTLOCRSDRCWDWO;;;$([regex]::Escape($Gnow))\)") -and $rec.outcome -eq 'stamped' -and ("$($gate.out)" -match 'answer.{0,4}:null'))
+  Fact "$k.remove" (Doors 'remove')
+  $c1 = ClassB64 "$k.classBack"
+  Expect 'doors.cutoff.repair: remove puts everything back' (($c1 -ceq $c0) -and ((SdShowNow) -ceq $sd0))
+}
+# MOSS's deny on WinFsp's class with the record gone: the class value deleted as SYSTEM (one task, run once) still lets
+# setup run, and remove then leaves the class as it was (no value).
+Section 'doors.cutoff.byhand' {
+  $k = 'doors.cutoff.byhand'
+  $c0 = CutBase $k
+  Fact "$k.first" (Doors 'setup')
+  $cStamped = ClassB64 "$k.classStamped"
+  Remove-Item -Force "$doorPool\winfsp.json"
+  DropRepairTask
+  $key = 'HKLM\SYSTEM\CurrentControlSet\Control\Class\{6F9D25FA-6DEE-4A9D-80F5-E98E14F35E54}\Properties'
+  $tn = 'WM Class Delete By Hand'
+  schtasks /create /f /tn $tn /sc once /st 00:00 /ru SYSTEM /rl HIGHEST /tr "reg delete $key /v Security /f" | Out-Null
+  schtasks /run /tn $tn | Out-Null
+  Start-Sleep -Seconds 5
+  schtasks /delete /f /tn $tn 2>&1 | Out-Null
+  $cGone = ClassB64 "$k.classDeleted"
+  $again = Doors 'setup'
+  Fact "$k.again" $again
+  Fact "$k.record" (Brief (Get-Content "$doorPool\winfsp.json" -Raw -ErrorAction SilentlyContinue) 1500)
+  Expect 'doors.cutoff: with MOSS''s deny on the class and no record, deleting the class value as SYSTEM lets setup run again' (($cGone -ceq 'absent') -and ("$($again.out)" -match '"ok":true') -and ((DoorRec).outcome -eq 'stamped'))
+  Fact "$k.remove" (Doors 'remove')
+  $cEnd = ClassB64 "$k.classBack"
+  Expect 'doors.cutoff: remove after the by-hand deletion leaves the class as it was (no value)' ($cEnd -ceq 'absent')
+}
+# MOSS's own deny on WinFsp's class and no usable record (gone, or empty): setup takes its deny out, finds exactly WinFsp's
+# own value left, records that as what was before, and goes on as a normal setup; remove puts WinFsp's own back.
+function ClassSet([string]$sddl) {
+  $fx = "$state\class-set.ps1"
+  Set-Content -Path $fx -Value @'
+$k = 'HKLM:\SYSTEM\CurrentControlSet\Control\Class\{6F9D25FA-6DEE-4A9D-80F5-E98E14F35E54}\Properties'
+if (-not (Test-Path -LiteralPath $k)) { New-Item -Path $k -Force | Out-Null }
+$sd = [Security.AccessControl.RawSecurityDescriptor]::new($args[0])
+$b = New-Object byte[] $sd.BinaryLength; $sd.GetBinaryForm($b, 0)
+Set-ItemProperty -LiteralPath $k -Name Security -Value $b -Type Binary
+'@
+  $action = New-ScheduledTaskAction -Execute "$env:SystemRoot\System32\WindowsPowerShell\v1.0\powershell.exe" -Argument "-NoProfile -ExecutionPolicy Bypass -File `"$fx`" `"$sddl`""
+  Register-ScheduledTask -TaskName 'WM Class Set' -Action $action -Principal (New-ScheduledTaskPrincipal -UserId 'S-1-5-18' -LogonType ServiceAccount -RunLevel Highest) -Force | Out-Null
+  Start-ScheduledTask -TaskName 'WM Class Set'; Start-Sleep -Seconds 5
+  Unregister-ScheduledTask -TaskName 'WM Class Set' -Confirm:$false -ErrorAction SilentlyContinue
+}
+Section 'doors.adopt.record' {
+  $k = 'doors.adopt.record'
+  $c0 = CutBase $k
+  $sd0 = SdShowNow
+  foreach ($how in @('gone', 'empty')) {
+    Fact "$k.$how.first" (Doors 'setup')
+    $cStamped = ClassB64 "$k.$how.classStamped"
+    if ($how -eq 'gone') { Remove-Item -Force "$doorPool\winfsp.json" } else { Set-Content -LiteralPath "$doorPool\winfsp.json" -Value '' -NoNewline }
+    DropRepairTask
+    $again = Doors 'setup'
+    Fact "$k.$how.again" $again
+    $rec = DoorRec
+    Fact "$k.$how.record" (Brief (Get-Content "$doorPool\winfsp.json" -Raw -ErrorAction SilentlyContinue) 1500)
+    $cNow = ClassB64 "$k.$how.classAfter"
+    $gate = Doors 'gate' $person.cred
+    Fact "$k.$how.gate" $gate
+    Expect "doors.adopt: setup finishes when MOSS's own deny is on the class and its record is $how" (("$($again.out)" -match '"ok":true') -and $rec.outcome -eq 'stamped' -and $rec.done -eq $true -and ($rec.adopted -eq $true) -and ($rec.class.previous -ceq $c0) -and ($rec.class.keyExisted -eq $true) -and ($rec.class.classKeyExisted -eq $true) -and ($cNow -ceq $cStamped) -and (RepairTaskThere) -and ("$($gate.out)" -match 'answer.{0,4}:null'))
+    Fact "$k.$how.remove" (Doors 'remove')
+    $c1 = ClassB64 "$k.$how.classBack"
+    Expect "doors.adopt: remove after that setup puts WinFsp's own value back ($how)" (($c1 -ceq $c0) -and ((SdShowNow) -ceq $sd0) -and (-not (Test-Path "$doorPool\winfsp.json")))
+  }
+}
+# The class holds more than WinFsp's own and MOSS's deny (another entry beside it): with no record setup refuses and
+# changes nothing.
+Section 'doors.adopt.more' {
+  $k = 'doors.adopt.more'
+  $c0 = CutBase $k
+  $sd0 = SdShowNow
+  Fact "$k.first" (Doors 'setup')
+  $Gnow = (New-Object System.Security.Principal.NTAccount('sandbox-runtime-users')).Translate([System.Security.Principal.SecurityIdentifier]).Value
+  $sdStamped = SdShowNow
+  # Two values that hold MOSS's deny with no record: another entry beside it, and a different owner and group.
+  foreach ($v in @(@('entry', "O:SYG:SYD:P(D;;FA;;;$Gnow)(A;;GA;;;SY)(A;;GA;;;BA)(A;;GR;;;WD)(A;;GR;;;BU)", 'foreign'), @('owner', "O:BAG:BAD:P(D;;FA;;;$Gnow)(A;;GA;;;SY)(A;;GA;;;BA)(A;;GR;;;WD)", 'unrecorded'))) {
+    $n = $v[0]
+    Remove-Item -Force "$doorPool\winfsp.json" -ErrorAction SilentlyContinue
+    DropRepairTask
+    ClassSet $v[1]
+    $cMore = ClassB64 "$k.$n.class"
+    $again = Doors 'setup'
+    Fact "$k.$n.again" $again
+    Fact "$k.$n.record" (Brief (Get-Content "$doorPool\winfsp.json" -Raw -ErrorAction SilentlyContinue) 600)
+    $cAfter = ClassB64 "$k.$n.classAfter"
+    Expect "doors.adopt: setup still refuses when the class holds more than WinFsp's own plus MOSS's deny ($n), and changes nothing" (("$($again.out)" -match '"ok":false') -and ((DoorRec).outcome -eq $v[2]) -and ($cAfter -ceq $cMore) -and ((SdShowNow) -ceq $sdStamped) -and (-not (RepairTaskThere)))
+  }
+  # Clean up: WinFsp's own value and the service as they were.
+  Remove-Item -Force "$doorPool\winfsp.json" -ErrorAction SilentlyContinue
+  Start-ScheduledTask -TaskName 'WM Class Default'; Start-Sleep -Seconds 4
+  sc.exe sdset (SvcNow) ($sd0 -replace '^\S+ ', '') | Out-Null
+  $cEnd = ClassB64 "$k.classEnd"
+  Expect 'doors.adopt: the row cleaned up WinFsp''s class and service' (($cEnd -ceq $c0) -and ((SdShowNow) -ceq $sd0))
+}
+# A setup whose script fails late (here after its record was saved: the last save of the record is made to throw, in a
+# harness that wraps the real script) says why at once, with the reason, and remove still puts everything back.
+Section 'doors.silence.late' {
+  $k = 'doors.silence.late'
+  $c0 = CutBase $k
+  $sd0 = SdShowNow
+  $repo = (Resolve-Path "$PSScriptRoot/../../../..").Path -replace '\\', '/'
+  Set-Content -LiteralPath "$bin\late.ts" -Encoding utf8 -Value @"
+import { winfspCliStep, winfspEditScript } from "$repo/packages/core/src/fence/win-winfsp.ts";
+const arg = (k: string): string => { const i = process.argv.indexOf(k); return process.argv[i + 1]!; };
+const run = async (argv: readonly string[], timeoutMs?: number): Promise<{ code: number; out: string }> => {
+  const p = Bun.spawn([...argv], { stdin: "ignore", stdout: "pipe", stderr: "pipe", windowsHide: true });
+  const timer = timeoutMs === undefined ? null : setTimeout(() => { try { p.kill(); } catch { /* gone */ } }, timeoutMs);
+  const [o, e] = await Promise.all([new Response(p.stdout).text(), new Response(p.stderr).text()]);
+  const code = await p.exited;
+  if (timer !== null) clearTimeout(timer);
+  return { code, out: o + e };
+};
+const anchor = "`$rec.done = `$true; Save `$recordPath `$rec; `$recFinal = `$true";
+const t0 = Date.now();
+const r = await winfspCliStep("add", {
+  run, poolDir: arg("--pool"), ownerSid: arg("--owner"), systemRoot: process.env.SystemRoot ?? "C:\\Windows",
+  editScript: (o) => {
+    const s = winfspEditScript(o);
+    if (!s.includes(anchor)) throw new Error("the script's last save is not where the row expects it");
+    return s.split(anchor).join("throw 'the record could not be saved (made to fail by the row)'");
+  },
+});
+console.log(JSON.stringify({ ...r, ms: Date.now() - t0 }));
+"@
+  $b = & bun build "$bin\late.ts" --target bun --outfile "$bin\late.js" 2>&1
+  Fact "$k.build" @{ rc = $LASTEXITCODE; out = (Brief $b 300) }
+  $o = & "$bin\bun.exe" "$bin\late.js" --pool $doorPool --owner "$($person.sid)" 2>&1
+  $res = Brief $o 2500
+  Fact "$k.setup" $res
+  $rec = DoorRec
+  Fact "$k.record" (Brief (Get-Content "$doorPool\winfsp.json" -Raw -ErrorAction SilentlyContinue) 1500)
+  $ms = if ("$res" -match '"ms":(\d+)') { [int]$matches[1] } else { 999999 }
+  Expect 'doors.silence: a setup whose script fails late says why' (("$res" -match '"ok":false') -and ("$res" -match 'the setup failed: the record could not be saved \(made to fail by the row\)') -and ("$res" -notmatch 'no result in') -and $ms -lt 100000 -and $rec.outcome -eq 'failed' -and $rec.done -eq $true -and ($rec.reason -match 'made to fail by the row'))
+  Fact "$k.remove" (Doors 'remove')
+  $c1 = ClassB64 "$k.classBack"
+  Fact "$k.afterRemove" @{ class = ($c1 -ceq $c0); service = ((SdShowNow) -ceq $sd0); recordGone = (-not (Test-Path "$doorPool\winfsp.json")); serviceNow = (SdShowNow); serviceBefore = $sd0 }
+  Expect 'doors.silence: remove after that failed setup puts everything back' (($c1 -ceq $c0) -and ((SdShowNow) -ceq $sd0) -and (-not (Test-Path "$doorPool\winfsp.json")))
+  Fact "$k.again" (Doors 'setup')
+  Expect 'doors.silence: setup run again after the failure finishes' ((DoorRec).outcome -eq 'stamped')
+  Fact "$k.removeEnd" (Doors 'remove')
+  $c2 = ClassB64 "$k.classEnd"
+  Fact "$k.afterRemoveEnd" @{ class = ($c2 -ceq $c0); service = ((SdShowNow) -ceq $sd0) }
+  Expect 'doors.silence: and remove puts the class back again' (($c2 -ceq $c0) -and ((SdShowNow) -ceq $sd0))
+}
+# What `schtasks /Delete /F` does to a task instance that is still running, and what `/End` does.
+Section 'doors.silence.task' {
+  $k = 'doors.silence.task'
+  $tn = 'WM Running Task'
+  $tag = [guid]::NewGuid().ToString('N').Substring(0, 8)
+  function MarkedPids([string]$mark) { @(Get-CimInstance Win32_Process -Filter "Name = 'powershell.exe'" | Where-Object { $_.CommandLine -like "*$mark*" } | ForEach-Object { $_.ProcessId }) }
+  function RunningTask([string]$mark) {
+    $action = New-ScheduledTaskAction -Execute "$env:SystemRoot\System32\WindowsPowerShell\v1.0\powershell.exe" -Argument "-NoProfile -NonInteractive -Command `"Start-Sleep -Seconds 120 # $mark`""
+    Register-ScheduledTask -TaskName $tn -Action $action -Principal (New-ScheduledTaskPrincipal -UserId 'S-1-5-18' -LogonType ServiceAccount -RunLevel Highest) -Force | Out-Null
+    schtasks /Run /TN $tn | Out-Null
+    Start-Sleep -Seconds 4
+  }
+  $m1 = "moss-delete-$tag"; $m2 = "moss-end-$tag"
+  RunningTask $m1
+  $running = @(MarkedPids $m1).Count -gt 0
+  $del = (schtasks /Delete /F /TN $tn 2>&1 | Out-String)
+  Start-Sleep -Seconds 3
+  $afterDelete = @(MarkedPids $m1).Count -gt 0
+  Fact "$k.delete" @{ runningBefore = $running; out = (Brief $del 200); aliveAfterDelete = $afterDelete }
+  foreach ($id in @(MarkedPids $m1)) { Stop-Process -Id $id -Force -ErrorAction SilentlyContinue }
+  RunningTask $m2
+  $running2 = @(MarkedPids $m2).Count -gt 0
+  $end = (schtasks /End /TN $tn 2>&1 | Out-String)
+  Start-Sleep -Seconds 3
+  $afterEnd = @(MarkedPids $m2).Count -gt 0
+  schtasks /Delete /F /TN $tn 2>&1 | Out-Null
+  foreach ($id in @(MarkedPids $m2)) { Stop-Process -Id $id -Force -ErrorAction SilentlyContinue }
+  Fact "$k.end" @{ runningBefore = $running2; out = (Brief $end 200); aliveAfterEnd = $afterEnd }
+  Expect 'doors.silence: /End stops a task instance that is still running' ($running2 -and -not $afterEnd)
 }
 # A WinFsp installed in a folder of its own and with no install record of its own (as a product that bundles WinFsp
 # might leave it): found by its driver service; before setup every command is refused; setup denies it; a load raced

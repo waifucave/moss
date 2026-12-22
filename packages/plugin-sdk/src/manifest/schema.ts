@@ -6,6 +6,7 @@ import { LookColor, Os, Platform, RunsOn, Scope, SemverVersion, SessionKind, Top
 import { AUTH_SCHEME_RE } from "../api/keyed-fetch";
 import { DATA_FILE_CAPS, DATA_FILE_TYPES } from "../catalogs/data-files";
 import { TURN_LOCAL_NAME } from "../catalogs/turns";
+import { OUTSIDE_SERVER_NAME_RE, OUTSIDE_SERVERS_MAX, OUTSIDE_SPAWNS_MAX } from "./servers";
 import {
   ComponentName, EntryId, HandlerName, JsonSchema, KEY_CHORD_RE, COMMAND_NAME_RE, LangTag, NAMESPACE_RE, Path, PathGlob,
   LinkUrl, PointName, Program, SecretName, SettingKey, Text, TOOL_NAME_RE, Url,
@@ -473,6 +474,50 @@ export const ContributionsSchema = z.object({
 
 export const HELPER_PERMISSIONS = ["accessibility", "screen-recording", "input-monitoring", "microphone", "camera"] as const;
 
+// -------------------------------------------------------------------------------------------------
+// downloads: archives the engine fetches for the plugin when it first asks
+// -------------------------------------------------------------------------------------------------
+
+/** A download's name: what `api.downloads.status` and `fetch` take, and the folder under `/_x/<plugin id>/`. */
+export const DOWNLOAD_NAME_RE = /^[a-z][a-z0-9-]{0,31}$/;
+/** The most downloads one plugin offers on one platform (an entry with no `platform` counts for every one). */
+export const DOWNLOADS_MAX = 8;
+/** The most downloads one plugin names in all (8 for each of the four platforms). */
+export const DOWNLOADS_TOTAL_MAX = 32;
+/** The most one archive may be, in bytes (its `size`). */
+export const DOWNLOAD_MAX_BYTES = 256 * 1024 * 1024;
+/** How an archive is unpacked: a zip, a gzipped tar, or `none` (one file, kept under its URL's last path segment). */
+export const DOWNLOAD_UNPACK = ["zip", "tar.gz", "none"] as const;
+export const DOWNLOAD_SHA256_RE = /^[0-9a-f]{64}$/;
+
+/** One archive the engine fetches when the plugin first asks (`api.downloads.fetch`), checked against `sha256` and
+ *  `size` before anything is unpacked, kept where no plugin's process can write, and served read-only to the plugin's
+ *  own pages at `/_x/<plugin id>/<name>/`. A top-level plugin's only. `validateManifest` checks each field and names
+ *  what it refuses. */
+export const DownloadSchema = z.strictObject({
+  /** An https URL, without a user name, a password or a fragment. Redirects are followed (on https). */
+  url: utf16(4096, 1).regex(/^https:\/\/[^\s#]+$/).meta({ description: "An https URL, with no user name, password or fragment." }),
+  /** The archive's SHA-256, 64 lowercase hex digits. */
+  sha256: z.string().regex(DOWNLOAD_SHA256_RE),
+  /** The archive's exact size in bytes, at most 256 MiB. */
+  size: z.number().int().min(1).max(DOWNLOAD_MAX_BYTES),
+  unpack: z.enum(DOWNLOAD_UNPACK),
+  /** A folder inside the archive whose contents are served; the rest is left out. Not with `unpack: "none"`. */
+  root: utf16(1024, 1).optional(),
+  /** What its OK card line and the plugin's lists call it; the name when absent. */
+  title: Text.optional(),
+  /** The platforms it is for (`darwin-arm64`, `windows-x64`, `linux-x64`, `linux-arm64`); every one when absent. On
+   *  another, the engine says it isn't for this computer, and its OK card doesn't name it. */
+  platform: z.union([Platform, z.array(Platform).min(1).max(4)]).optional(),
+});
+
+/** Whether a download is for `platform` (every platform when it names none). */
+export function downloadIsFor(d: { platform?: unknown }, platform: string): boolean {
+  if (d.platform === undefined) return true;
+  return Array.isArray(d.platform) ? d.platform.includes(platform) : d.platform === platform;
+}
+export const DownloadsSchema = z.record(utf16(32, 1).regex(DOWNLOAD_NAME_RE), DownloadSchema);
+
 export const ManifestSchema = z.strictObject({
   /** An editor's hint (the JSON Schema's URL); ignored. */
   $schema: utf16(2048).optional(),
@@ -520,17 +565,37 @@ export const ManifestSchema = z.strictObject({
     /** It runs programs (ffmpeg on a file the user picked, the owner's video-editor test): its process may start any
      *  program and fork, fenced as its `stdio` servers are (its own data folder and temp folder, the files the user
      *  picked for it, its tree's network proxy, nothing more of the user's). Only with `process: "own"`; the OK card
-     *  says so. */
-    programs: z.literal(true).optional(),
+     *  says so. `{ picks: "files" }` is the same with the person's picks left out of its fence: the files the user picks
+     *  reach it through `files.*` only, as they reach any host half, and a pick never starts its process again; its
+     *  programs work on copies in its own folders. */
+    programs: z.union([z.literal(true), z.strictObject({ picks: z.literal("files") })]).optional(),
     /** Programs and folders of the user's outside the plugin sandbox (P5; the owner, 2026-11-15: "Yes, named on the
      *  card"). `programs`: what its host half runs OUTSIDE the sandbox through `api.outside.run`, with the user's own
      *  access (their sign-ins, their Keychain, their files, their network), each a bare name found on the user's PATH or
      *  an absolute path; only these leave the sandbox. `read`: folders of the user's (`~/…` or an absolute path) its
      *  host process reads, read only. The OK card names every one with a warning; a change to either list asks for the
-     *  OK again. A top-level plugin's only. */
+     *  OK again. A top-level plugin's only, or a child of the app's own trees (which has no card of its own; the build's
+     *  copy judges that child alone as running outside). A program may also be a file of one of the plugin's own
+     *  downloads, `download:<name>/<path>`: it runs only while the download's hash matched and the file is still the one
+     *  checked; or, for the app's own plugins only, a file the build staged for the plugin's tree, `staged:<path>` (from
+     *  the tree's top folder): it runs only from the build's verified copy, while every file of its folder still has
+     *  the digest staging measured.
+     *
+     *  `servers`: the long-running programs its host half starts through `api.outside.serve`, each by `name` (at most one
+     *  running per name) and its `program` (named as in `programs`). The engine starts each as the person, outside the
+     *  sandbox, on a loopback port it picks, and its components may frame the pages it serves on this computer
+     *  (`http://127.0.0.1:<port>/`). A server not listed here doesn't start. The OK card says so; a change asks again.
+     *
+     *  `spawns`: the programs its host half talks to through their standard input and output with `api.outside.spawn`, each
+     *  by `name` (as a server's, and unique across `servers` and `spawns`: `outside.stop(name)` covers both) and its
+     *  `program` (named as a server's is). The engine starts each as the person, outside the sandbox, keeps it running,
+     *  and hands the host half its output and input as byte streams: no port, no token, no network grant. A spawn not
+     *  listed here doesn't start. The OK card says so; a change asks again. */
     outside: z.strictObject({
       programs: z.array(utf16(1024, 1)).max(16).optional(),
       read: z.array(utf16(1024, 1)).max(16).optional(),
+      servers: z.array(z.strictObject({ name: utf16(40, 1).regex(OUTSIDE_SERVER_NAME_RE), program: utf16(1024, 1) })).max(OUTSIDE_SERVERS_MAX).optional(),
+      spawns: z.array(z.strictObject({ name: utf16(40, 1).regex(OUTSIDE_SERVER_NAME_RE), program: utf16(1024, 1) })).max(OUTSIDE_SPAWNS_MAX).optional(),
     }).optional(),
     /** Starts at once there (§5.2); otherwise only when needed. */
     start: RunsOn.optional(),
@@ -551,11 +616,21 @@ export const ManifestSchema = z.strictObject({
    *  credentials and need no CORP), and sets `allow="cross-origin-isolated"` on the frames of plugins that ask for it, only. Sealed card frames, other plugins' parts in
    *  an isolated layer's spots and its own workers load as in any other layer (every app scheme sends the headers). */
   client: z.strictObject({ entry: Path, css: z.array(Path).max(32).optional(), isolated: z.boolean().optional() }).optional(),
-  /** A native program the plugin host starts and supervises; a signed .app on macOS, started through Launch Services. */
+  /** A native program the engine starts and supervises, which holds the OS permissions its plugin's programs need (§5.2):
+   *  a macOS app in the plugin's folder (`bin["darwin-arm64"]`, a path ending in `.app`), started through Launch Services
+   *  with `--socket <path> --data <folder>` (it writes its pid to `helper.pid` beside its socket) and stopped with
+   *  SIGTERM. A top-level plugin's, or a child's of MOSS's own tree. `ipc` is `socket` (the default); `stdio`, and a
+   *  `bin` for Linux or Windows, are refused at validation, saying what to use. `clients`: the other plugins its owner
+   *  lets use it, by id. A plugin that uses another's helper names only `of`, the owner's id, and is given it while the
+   *  owner lists it. `identifier`: the app's bundle identifier, keyed like `bin`, which a release signs the app under
+   *  and checks against its Info.plist. */
   helper: z.strictObject({
-    bin: z.partialRecord(Platform, Path),
+    bin: z.partialRecord(Platform, Path).optional(),
+    identifier: z.partialRecord(Platform, utf16(255, 1)).optional(),
     permissions: z.array(z.enum(HELPER_PERMISSIONS)).max(HELPER_PERMISSIONS.length).optional(),
     ipc: z.enum(["socket", "stdio"]).optional(),
+    clients: z.array(utf16(200, 1)).max(16).optional(),
+    of: utf16(200, 1).optional(),
   }).optional(),
   /** They gate the plugin API; they are not containment (§5.4). */
   capabilities: z.array(utf16(300, 1)).max(256).optional(),
@@ -564,6 +639,14 @@ export const ManifestSchema = z.strictObject({
   auth: z.array(AuthSchema).max(32).optional(),
   /** Runs add-ons of its own, in a format it chooses (§5.4). */
   addons: z.strictObject({ description: Text }).optional(),
+  /** Archives the engine fetches for it when it first asks (`DownloadSchema`), by name; at most 8. Top level only. */
+  downloads: DownloadsSchema.optional(),
+  /** Folders of the plugin's own that hold a runtime which runs code the bot writes (a REPL, a script engine), at
+   *  most 8. A release's import scan lets three loads through in these folders only: `import()` of a computed
+   *  specifier, `createRequire()`, and a Worker started from a path or URL; every other check stays. Each folder is
+   *  committed files or the output of a pinned, hash-checked fetch the release makes (the release scripts refuse any
+   *  other). The OK card and the plugin's Settings page say "Runs code the bot writes"; adding it asks again. */
+  botCode: z.array(Path).min(1).max(8).optional(),
   contributes: ContributionsSchema.optional(),
   /** Written by MOSS's release build (`buildPluginForShipping`, core `registry/ship.ts`), never by hand: `host.entry`,
    *  `client.entry` and each program a `stdio` server or agent backend runs with `bun` or `node` name built ES modules

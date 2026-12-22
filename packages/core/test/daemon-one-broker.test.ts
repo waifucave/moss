@@ -76,7 +76,7 @@ test("the late-bound broker forwards request and get (a raise's card is read bac
   let bound: MossApprovalBroker | undefined;
   const late = lateBroker(() => bound);
   const req = { kind: "change", change: "computer-level", origin: "user", computers: ["Studio"], effect: "other", fields: { title: { type: "text", text: "Raise" } } } as unknown as ApprovalRequest;
-  await expect(late.request(req)).rejects.toThrow(/aren't up on this computer yet/);
+  await expect(late.request(req)).rejects.toThrow(/aren't up on this environment yet/);
   expect(late.get("card_x")).toBeUndefined();
   bound = new MossApprovalBroker({ clock: new SystemClock(), levels: () => "ask" });
   let cardId: string | undefined;

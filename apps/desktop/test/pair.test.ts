@@ -11,7 +11,7 @@ import type { MossHelloParams } from "@waifucave/moss-protocol";
 import { daemonEndpoint } from "../src/main/protocol/client";
 import { parseAutostartStatus, type DaemonLauncher } from "../src/main/pair/login";
 import { Pair, daemonProof, type PairState } from "../src/main/pair/pair";
-import { quitQuestion } from "../src/main/pair/quit";
+import { mayLeave, quitQuestion, unsavedQuitQuestion } from "../src/main/pair/quit";
 import { appHello, devOverridesAllowed, pairEnv, readAppToken, readStartInfo, startFilePath } from "../src/main/pair/start";
 import { readCalls, startFakeDaemon, type FakeDaemon } from "./fake-core/fake-daemon";
 
@@ -54,7 +54,7 @@ function fakeLauncher(home: string, opts: { startDelayMs?: number } = {}): Daemo
   return l;
 }
 
-function pairFor(home: string, launcher: DaemonLauncher | undefined, extra: { onDaemonQuit?: (r: string) => void; log?: (line: string) => void; prove?: boolean } = {}): { pair: Pair; states: PairState["kind"][] } {
+function pairFor(home: string, launcher: DaemonLauncher | undefined, extra: { onDaemonQuit?: (r: string) => void; mayLeave?: () => Promise<boolean>; log?: (line: string) => void; prove?: boolean; onStep?: (step: string, ms: number) => void } = {}): { pair: Pair; states: PairState["kind"][] } {
   const states: PairState["kind"][] = [];
   const pair = new Pair({
     endpoint: daemonEndpoint(home),
@@ -66,8 +66,10 @@ function pairFor(home: string, launcher: DaemonLauncher | undefined, extra: { on
     timing: FAST,
     onState: (s) => states.push(s.kind),
     ...(extra.onDaemonQuit ? { onDaemonQuit: extra.onDaemonQuit } : {}),
+    ...(extra.mayLeave ? { mayLeave: extra.mayLeave } : {}),
     ...(extra.log ? { log: extra.log } : {}),
     ...(extra.prove ? { prove: { pid: process.pid } } : {}),
+    ...(extra.onStep ? { onStep: extra.onStep } : {}),
   });
   pairs.push(pair);
   return { pair, states };
@@ -242,6 +244,16 @@ describe("quitting", () => {
 });
 
 describe("the daemon's proof before the hello (lane C's protocol.prove, on the same connection)", () => {
+  test("the dial, the proof and the hello are each timed, in that order (the start's timing lines)", async () => {
+    const home = tempHome();
+    fakes.push(await startFakeDaemon({ home }));
+    const steps: string[] = [];
+    const { pair } = pairFor(home, fakeLauncher(home), { prove: true, onStep: (step, ms) => { if (ms >= 0) steps.push(step); } });
+    await pair.start();
+    expect(pair.state.kind).toBe("connected");
+    expect(steps).toEqual(["dial", "prove", "hello"]);
+  });
+
   test("this user's daemon proves it holds the token and sees this process: the hello goes, and the pair connects", async () => {
     const home = tempHome();
     fakes.push(await startFakeDaemon({ home }));
@@ -315,6 +327,65 @@ describe("the daemon's proof before the hello (lane C's protocol.prove, on the s
   });
 });
 
+describe("an older copy told to leave for a newer one (app.quit{update}) asks about unsaved work first", () => {
+  /** The app's own question, as `unsavedAllowed` puts it: nothing held asks nothing. */
+  function pairAsking(titles: string[], answer: "quit" | "cancel", home: string, told: string[], asked: string[]) {
+    return pairFor(home, fakeLauncher(home), {
+      onDaemonQuit: (r) => told.push(r),
+      mayLeave: () => mayLeave({ shuttingDown: false, source: "update", titles, ask: async (q) => { asked.push(q.message); return answer; } }),
+    });
+  }
+
+  test("nothing unsaved: it leaves at once, with no question", async () => {
+    const home = tempHome();
+    const fake = await startFakeDaemon({ home });
+    fakes.push(fake);
+    const told: string[] = [], asked: string[] = [];
+    const { pair } = pairAsking([], "cancel", home, told, asked);
+    await pair.start();
+    const [answer] = await fake.request("app.quit", { reason: "update" });
+    expect(answer).toEqual({ ok: true });
+    await until(() => told.length > 0);
+    expect(told).toEqual(["update"]);
+    expect(asked).toEqual([]);
+  });
+
+  test("Quit anyway: it asks once, names the update, and leaves as before", async () => {
+    const home = tempHome();
+    const fake = await startFakeDaemon({ home });
+    fakes.push(fake);
+    const told: string[] = [], asked: string[] = [];
+    const { pair } = pairAsking(["Sheets"], "quit", home, told, asked);
+    await pair.start();
+    const [answer] = await fake.request("app.quit", { reason: "update" });
+    expect(answer).toEqual({ ok: true });
+    await until(() => told.length > 0);
+    expect(told).toEqual(["update"]);
+    expect(asked).toEqual(["Update MOSS now?"]);
+  });
+
+  test("Keep open: it stays up and connected, says so with a flag (no name), and is not asked to quit for a Quit's own reason differently", async () => {
+    const home = tempHome();
+    const fake = await startFakeDaemon({ home });
+    fakes.push(fake);
+    const told: string[] = [], asked: string[] = [];
+    const { pair } = pairAsking(["Sheets"], "cancel", home, told, asked);
+    await pair.start();
+    const [answer] = await fake.request("app.quit", { reason: "update" });
+    expect(answer).toEqual({ ok: true, kept: true });
+    await new Promise((r) => setTimeout(r, 50));
+    expect(told).toEqual([]);
+    expect(pair.state.kind).toBe("connected");
+    expect(JSON.stringify(answer)).not.toContain("Sheets");
+    // The person's own Quit (reason quit) is not this question's: it still goes through.
+    const [quit] = await fake.request("app.quit", { reason: "quit" });
+    expect(quit).toEqual({ ok: true });
+    await until(() => told.length > 0);
+    expect(told).toEqual(["quit"]);
+    expect(asked).toHaveLength(1);
+  });
+});
+
 describe("what the daemon sends is checked (the E-M1 review's should-fix 2)", () => {
   test("an app.quit that isn't one is answered with an error, and the app stays", async () => {
     const home = tempHome();
@@ -362,7 +433,7 @@ describe("Quit's question", () => {
     expect(quitQuestion(undefined).ask).toBe(false);
   });
 
-  test("bots with another computer to take them: Hand over and quit first", () => {
+  test("bots with another environment to take them: Hand over and quit first", () => {
     const q = quitQuestion({ bots: ["alpha", "luna"], routines: 2, agents: 1, canHandOver: true, safeMode: false });
     expect(q.ask).toBe(true);
     expect(q.detail).toContain("2 bots (alpha, luna), 2 routines and 1 agent");
@@ -370,7 +441,7 @@ describe("Quit's question", () => {
     expect(q.buttons.map((b) => b.label)).toEqual(["Hand over and quit", "Quit", "Cancel"]);
   });
 
-  test("with no other computer, it says the bots stay offline", () => {
+  test("with no other environment, it says the bots stay offline", () => {
     const q = quitQuestion({ bots: ["alpha"], routines: 0, agents: 0, canHandOver: false, safeMode: false });
     expect(q.detail).toContain("stay offline until this one is back");
     expect(q.buttons.map((b) => b.id)).toEqual(["quit", "cancel"]);
@@ -543,5 +614,32 @@ describe("a daemon going away when the app opens (try 9's dead end)", () => {
     await new Promise((r) => setTimeout(r, 400));
     expect(base.started).toBe(0);
     expect(pair.state.kind).toBe("quitting");
+  });
+});
+
+describe("quit with unsaved work", () => {
+  test("nothing held asks nothing; a held panel is named, and the choices are Keep open (first) and Quit anyway", () => {
+    expect(unsavedQuitQuestion([]).ask).toBe(false);
+    const one = unsavedQuitQuestion(["Sheets"]);
+    expect(one).toMatchObject({ ask: true, message: "Quit MOSS?", detail: "Sheets has changes that aren't saved. Quitting loses them." });
+    expect(one.buttons.map((b) => [b.id, b.label])).toEqual([["cancel", "Keep open"], ["quit", "Quit anyway"]]);
+    expect(unsavedQuitQuestion(["Sheets", "Sheets", "MOSS Editor"]).detail).toBe("Sheets and MOSS Editor have changes that aren't saved. Quitting loses them.");
+    expect(unsavedQuitQuestion(["A", "B", "C", "D"]).detail).toContain("A, B and 2 more have changes");
+    expect(unsavedQuitQuestion([""]).detail).toContain("A panel has changes");
+  });
+
+  test("leaving: nothing held asks nothing; Keep open stops it; Quit anyway goes on; a logout or another process's quit never asks", async () => {
+    const asked: string[] = [];
+    const run = (o: { titles: string[]; answer: "quit" | "cancel"; shuttingDown?: boolean; source?: string }) => mayLeave({ shuttingDown: o.shuttingDown ?? false, source: o.source ?? "menu", titles: o.titles, ask: async (q) => { asked.push(q.detail); return o.answer; } });
+    expect(await run({ titles: [], answer: "cancel" })).toBe(true);
+    expect(asked).toEqual([]);
+    expect(await run({ titles: ["Sheets"], answer: "cancel" })).toBe(false);
+    expect(asked).toHaveLength(1);
+    expect(await run({ titles: ["Sheets", "MOSS Editor"], answer: "quit" })).toBe(true);
+    expect(asked[1]).toBe("Sheets and MOSS Editor have changes that aren't saved. Quitting loses them.");
+    expect(await run({ titles: ["Sheets"], answer: "cancel", shuttingDown: true })).toBe(true);
+    expect(await run({ titles: ["Sheets"], answer: "cancel", source: "launcher" })).toBe(true);
+    expect(await run({ titles: ["Sheets"], answer: "cancel", source: "signal" })).toBe(true);
+    expect(asked).toHaveLength(2);
   });
 });

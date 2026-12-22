@@ -1,0 +1,129 @@
+// An arriving card (a change the person made themselves, such as a device added from another computer) never shows,
+// restores, un-hides, focuses or opens MOSS Code's window by itself. When the window is not in front (hidden, minimized,
+// behind, closed), MOSS Code leaves it as it is and shows ONE silent system notification instead, whose click brings the
+// window forward (`bringWindowForward`). Pure: no Electron import, so Bun tests it (test/notify.test.ts).
+
+export interface ClickableWindow {
+  isDestroyed(): boolean;
+  isMinimized(): boolean;
+  restore(): void;
+  show(): void;
+  focus(): void;
+}
+
+/** Whether a card is a change the person made themselves (a device added from another computer). */
+export function isOwnChangeCard(card: { kind: string; origin?: string; change?: string } | undefined): boolean {
+  return card !== undefined && card.kind === "change" && card.origin === "user" && card.change === "device-add";
+}
+
+/** Whether the notifier's `needsYou` switch is on (`moss/notifications`). Off means no notification; with no answer
+ *  from the engine the notification shows, so a card is never left unseen because a read failed. */
+export async function needsYouSwitch(
+  read: () => Promise<{ settings?: { key: string; value?: unknown }[] } | undefined>,
+): Promise<boolean> {
+  try {
+    const r = await read();
+    const f = r?.settings?.find((s) => s.key === "needsYou");
+    return typeof f?.value === "boolean" ? f.value : true;
+  } catch {
+    return true;
+  }
+}
+
+/** Brings the window forward ONLY after the person's own click (e.g. clicking a notification): restores if minimized,
+ *  shows and focuses it, or opens one if none exists. Never called automatically when a card arrives. */
+export function bringWindowForward<W extends ClickableWindow>(
+  getWindow: () => W | undefined,
+  showWindow: (w: W) => void,
+  openWindow: () => Promise<W | undefined>,
+): void {
+  const w = getWindow();
+  if (w !== undefined && !w.isDestroyed()) {
+    if (w.isMinimized()) w.restore();
+    showWindow(w);
+    w.focus();
+    return;
+  }
+  void openWindow().then((opened) => {
+    if (opened === undefined || opened.isDestroyed()) return;
+    if (opened.isMinimized()) opened.restore();
+    showWindow(opened);
+    opened.focus();
+  });
+}
+
+export interface OwnChangeNotice {
+  title: string;
+  body: string;
+}
+
+export interface OwnChangeNotification {
+  title: string;
+  body: string;
+  silent: true;
+}
+
+export interface OwnChangeDeps {
+  headless: boolean;
+  notificationsSupported: () => boolean;
+  needsYouOn: () => Promise<boolean>;
+  isFront: () => boolean;
+  bringForward: () => void;
+  showNotification: (n: OwnChangeNotification, onClick: () => void) => void;
+  log: (line: string) => void;
+  appName?: string;
+}
+
+/** Handles an arriving own-change card without ever raising, showing, restoring, focusing or opening a window.
+ *  When the window is in front, does nothing (the card draws in the window). Otherwise shows ONE silent notification
+ *  per card (unless headless, notifications are unsupported, or the needsYou switch is off). */
+export class OwnChangeNotifier {
+  private readonly notified = new Set<string>();
+  private readonly log: (line: string) => void;
+
+  constructor(private readonly deps: OwnChangeDeps) {
+    this.log = deps.log;
+  }
+
+  forget(cardId: string): void {
+    this.notified.delete(cardId);
+  }
+
+  async notify(card: { id: string; notice?: OwnChangeNotice; botName?: string }): Promise<boolean> {
+    if (this.deps.isFront()) return false;
+    if (this.notified.has(card.id)) return false;
+    this.notified.add(card.id);
+    if (this.notified.size > 256) {
+      const oldest = this.notified.values().next().value;
+      if (oldest !== undefined) this.notified.delete(oldest);
+    }
+
+    const reason = this.deps.headless ? "headless"
+      : !this.deps.notificationsSupported() ? "no notifications"
+      : !(await this.deps.needsYouOn()) ? "switched off"
+      : undefined;
+
+    if (reason !== undefined) {
+      this.log(`card: ${card.id} (a change the person made) left the window as it was; notification not shown (${reason})`);
+      return false;
+    }
+    if (this.deps.isFront()) {
+      this.notified.delete(card.id);
+      return false;
+    }
+
+    const appName = this.deps.appName ?? "MOSS Code";
+    const payload: OwnChangeNotification = card.notice !== undefined
+      ? { title: card.notice.title, body: card.notice.body, silent: true }
+      : { title: `${card.botName ?? appName} needs you`, body: `Open ${appName} to answer.`, silent: true };
+
+    try {
+      this.deps.showNotification(payload, () => this.deps.bringForward());
+      this.log(`card: ${card.id} (a change the person made) left the window as it was; notification shown`);
+      return true;
+    } catch {
+      this.log(`card: ${card.id} (a change the person made) left the window as it was; notification not shown (no notifications)`);
+      return false;
+    }
+  }
+}

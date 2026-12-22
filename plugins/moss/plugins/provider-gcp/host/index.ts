@@ -47,7 +47,7 @@ const last = (url?: string) => url?.split("/").pop() ?? "";
 async function labelled(c: ComputeClient, zone: string, serverId: string, label: string): Promise<Instance | null> {
   const i = await c.byId(zone, serverId);
   if (!i) return null;
-  if (i.labels?.[LABEL] !== label) throw new Error(`Google Cloud: instance ${serverId} isn't the MOSS computer ${label}; nothing was done`);
+  if (i.labels?.[LABEL] !== label) throw new Error(`Google Cloud: instance ${serverId} isn't the MOSS environment ${label}; nothing was done`);
   return i;
 }
 

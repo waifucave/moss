@@ -1,7 +1,7 @@
 # What a paired phone can do, and what a lost one can
 
 Owner: lane PH. Written with PH3's follow-up (2026-11-24). The facts here come from the remote role's list
-(`packages/protocol/generated/moss/allowlists.json`, pinned by `packages/protocol/test/remote-start.test.ts`: 56 calls) and from the
+(`packages/protocol/generated/moss/allowlists.json`, pinned by `packages/protocol/test/remote-start.test.ts`: 97 calls, among them `settings.list`, `settings.choices` and `settings.set` (the one settings list, below), and before them `screen.displays`, `screen.watch` and `screen.stop` (watching and driving a display of the computer over the link), `notices.list`, `notices.seen` and `notices.dismiss`, and `session.setIcon`) and from the
 doors named below.
 
 A phone is the role `remote`. Every call it makes arrives as the person's own (`{ kind: "user", client: "ios" | "android", device }`, the
@@ -64,6 +64,18 @@ These are open to a paired phone today and were not changed by PH2 or PH3:
   refused. The answer's VALUE is never matched against a label: it goes to the model as the phone sent it (a cut label, over 200 units, is
   passed on as sent).
 
+- Choose a session's icon (`session.setIcon`: a short name, `^[a-z][a-z0-9-]{0,31}$`, or `null` to clear it): the person's own call (never a bot, a plugin or
+  another session). The icon is one record on the signed icons stream, so it shows the same on every computer and phone, and a copy of a
+  session another computer runs can carry one too; every `SessionView` has it as `icon`, and `session_changed` follows a change. The phone owns
+  its drawings: a name it doesn't have draws as its default. Changes nothing but that one record.
+
+- Choose a coding session's approval level (`session.setLevel {id, level, confirmed?}`): the person's own call; a bot, its side threads and its agents keep
+  their computer's level from Settings and are refused. `automatic` needs `confirmed: true`. Lowering applies at once, raising when the running turn ends (the
+  answer's `applies` says which). The session's view carries `level`; absent, it follows its computer's level.
+- Read, mark seen and dismiss the engine's notices (`notices.list`, `notices.seen`, `notices.dismiss`), and hear `notice_changed`. A phone gets a
+  notice exactly as the desktop window does, its text and its `where` names (computer, folder, file, bot) included. Seen and dismissed are the
+  engine's one list, shared with the window. The web companion and another computer have none of the four.
+
 Where a phone's file goes: for a bot, the bot's own scratch folder (`<home>/scratch/<bot>/attachments/`, where a file dropped on the
 desktop is copied; it is the bot's, moves with the bot into the archive and comes back with it). For a coding session, a folder of its own
 BESIDE the MOSS home, named after it: **`~/.moss-received/<session>/`** (for the dev app `~/.moss-dev-received/`; for any other home, `<that
@@ -109,10 +121,38 @@ at every call):
   rename moves the link itself, never what it leads to), and the delete is done there. If the rename cannot be done (the folder is gone, or
   the spool is on another volume) nothing is deleted. The same holds in the bot's scratch folder and on the placing's error path.
 
+## The one settings list (G1)
+
+A paired phone reads and changes the entries of the Settings pages through three calls: `settings.list` (every environment's entries, a
+key only as "set"), `settings.choices` (a long choice list, the models) and `settings.set` (one entry). The engine that runs the setting
+holds each change to the entry's own rule (`packages/core/src/settings-list/who.ts`): an entry that can only be changed on its own
+environment (the macOS grants of MOSS Screen, the Windows sandbox) is refused from the phone with "Do this on <Name>"; raising an
+environment's level to Fully automatic needs `confirmed: true`, which the phone's Settings sends after its own confirmation; lowering it
+needs nothing. A change for another environment goes to that environment over the link, live, and is refused at once when it is offline.
+The phone reaches nothing else of Settings through these three; what Settings does beside the list is the next section.
+
+## Settings' own pages
+
+The owner's ruling (2026-12-16): every setting is reachable from the phone. What the desktop's Settings does beside the list, a paired phone
+does too, always on the environment it is linked to (none of these names another one):
+
+- Plugins: `plugin.list`; `plugin.setEnabled` with the id and on or off only; `plugin.settings.set` for a plain field that asks on a card
+  (never a key: a key goes through the list's own entry); `plugin.remove`, which from a phone always carries `card: true` and so always asks
+  on the engine's card; `notify.mutes` and `notify.setMuted`.
+- One tool at a time: `tool.permissions`, `tool.setPermission`, `tool.setAvailability`, `tool.takeBackRule`.
+- Private files: `reads.list`, `reads.deny`, `reads.remove`.
+- Saved secrets: `secret.saved` (names, purposes and last use), `secret.save`, `secret.remove`. No answer holds a value.
+- A provider's first key: `plugin.auth.list` and `plugin.auth.signIn`, from a phone with a key only. A browser sign-in ends on the
+  environment itself, so it starts there.
+
+The forms that are shorter from a phone are the methods' `roleParams.remote`. `device.rename` and `main.set` (its card included) were open
+before and are unchanged. A key or a secret travels once, over the link, and is never repeated: the phone core sends it on the live link only,
+with no retry, and gives the app a fixed sentence when it fails.
+
 ## What a phone still cannot do
 
-Edit, remove, restore or move a bot; set a bot's user layer or plugin settings; install, remove or configure a plugin; change settings;
-pair a device; read or write the folder tree. (It can read any bot's instructions, `bot.instructions.get`; that is one of the older 47.)
+Edit, remove, restore or move a bot (its name, model and visual answers are entries of the settings list, above); set a bot's user layer;
+install a plugin; sign a provider in through a browser; pair a device; read or write the folder tree. (It can read any bot's instructions, `bot.instructions.get`; that is one of the older 47.)
 The remote role's list is the whole of it, and a test fails if a call is added to or taken from it.
 
 ## A lost phone
@@ -128,6 +168,9 @@ a person holding a paired, unlocked phone can:
 - run up the person's provider cost: change the model of a session or a bot to the dearest one (`session.setModel`), start coding sessions
   (`agent.start`) and send to bots, with no limit on how many messages;
 - start coding sessions in any folder of the home, make up to five bots a day, and send files and pictures within the limits below;
+- change any entry of the settings list the person could change in Settings at a computer, among them an environment's level, raised to
+  Fully automatic after the phone's own confirmation, and the keys of the person's providers (a key is written, never read back); switch plugins and tools, change the private files and the
+  saved secrets (written, never read back);
 - remove the person's other devices (`device.revoke`) and move the main computer (`main.set`). Each raises a card, and a phone answers
   cards with its own answer key, so **the card stops nobody who holds the unlocked phone** (a phone moving the main computer, or removing
   a device it asked to remove, answers its own card): it is a mis-tap check, and a notice on the person's other devices. The owner decided
@@ -172,15 +215,14 @@ and the phone doors read the registry at every call, so a call racing the remova
 service, the push and hooks services and the devices' group, each step kept and retried until the service confirms it
 (`devices/account-devices.ts`). So the speed is: this computer at once, after the yes; another computer when the account's device list or
 the group reaches it, which is when it is next online, and until then that computer still lets the phone in. Removing does not undo
-anything: what the phone started, made, sent or relayed stays, and a guided rotation of the synced keys it held starts; keys it already
-holds cannot be taken back.
+anything: what the phone started, made, sent or relayed stays, and the person is told what that device held;
+keys it already holds cannot be taken back.
 
-A removal started at the computer's own screen. In the desktop app's Settings it raises the card above and the person answers it in the
-app's window. From the user's own terminal (the caller `cli`) the engine revokes with no card at all (`inTerminal`, `devices/rpc.ts`: the
-person's own act at that machine, never a bot's, plugin's or phone's). **The terminal path is a gap in this repository, not a feature:**
-the engine has the call, but `packages/cli` speaks the older protocol to the older server and has no client for the one `device.revoke`
-is on, and no `moss devices` command, so a person cannot type it today. No terminal command exists yet. It is noted here and not invented
-(no new way for a command to reach the engine as the user was added).
+In Settings, confirm removal on the card in the app. In your own terminal, run `moss device list` and then
+`moss device revoke <name>`. The CLI asks for confirmation and calls `device.revoke` as the user over v1.
+The engine needs no second card for that terminal request. A bot, plugin or phone cannot use that path.
+Use `moss device rename <name> <new-name>` to change a name. Check this computer's relay with `moss device relay get`
+or choose one with `moss device relay set n0`, `moss device relay set off` or `moss device relay set custom <https-url>`.
 
 Other cards that name a device's standing, checked: a rename raises no card (it applies at once); a main-computer change names a
 computer, and a phone is never one; a computer's level raise is refused to every caller but the terminal and a lowering does not cut a

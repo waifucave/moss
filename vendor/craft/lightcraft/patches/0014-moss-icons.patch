@@ -1,0 +1,17 @@
+diff --git a/crates/ui-egui/src/icons.rs b/crates/ui-egui/src/icons.rs
+--- a/crates/ui-egui/src/icons.rs
++++ b/crates/ui-egui/src/icons.rs
+@@ -4,4 +4,6 @@
+ use egui::{Color32, Painter, Pos2, Rect, Shape, Stroke, pos2, vec2};
+-
++
++mod moss_icons;
++
+ #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+ pub enum Icon {
+@@ -191,2 +193,5 @@
+ fn paint_with(p: &Painter, rect: Rect, icon: Icon, color: Color32, turn: Option<(f32, f32)>) {
++    if cfg!(target_arch = "wasm32") {
++        return moss_icons::paint(p, rect, icon, color, turn);
++    }
+     let side = rect.width().min(rect.height());

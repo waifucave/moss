@@ -1,0 +1,11 @@
+{
+  "seq": 8,
+  "sessionId": "s_fixture",
+  "ts": 1781270000000,
+  "threadId": "main",
+  "type": "tool_result",
+  "callId": "action_1",
+  "output": "recorded",
+  "isError": false,
+  "parentCallId": "script_1"
+}

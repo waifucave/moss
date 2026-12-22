@@ -4,7 +4,7 @@
 // Every installation has its own Ed25519 key in the OS secret store. With a waifucave account, signing in is enough to
 // add a device (the account is the root of trust); without one, devices pair by code or QR plus the 4-word check.
 // Adding or revoking a device is a sensitive change: a sealed card, unless the user does it in their own terminal.
-// Revoking a device cuts its links at once and starts a guided rotation of the keys already synced to it.
+// Revoking a device cuts its links at once; the person is told which keys and sign-ins it held.
 //
 // The registry is also where signatures are checked: `verify` checks a device's link key, and `verifyAnswer` its app's
 // answer key, and both refuse a revoked device.
@@ -37,6 +37,8 @@ export interface DeviceRecord {
    *  paired without one has none. It decides only where a push goes (`phonesToWake`), never what the phone may list or
    *  answer. */
   app?: PhoneApp;
+  /** Set locally only after a signed companion enrollment. Never taken from a peer record. */
+  phoneParent?: string;
   /** Its Ed25519 public key, raw 32 bytes, base64: the core's link key on a computer. */
   publicKey: string;
   /** A desktop's answer key: its app's key, apart from the core's, how the OS holds it, and its algorithm (`alg`,
@@ -65,6 +67,9 @@ export type PairingProof =
   | { via: "account"; account: string }
   /** No account: a code or QR, confirmed by the 4-word check, then the user's sealed card. */
   | { via: "code"; card: string }
+  /** The joining app entered the code and received the host’s signed confirmation. */
+  | { via: "code"; joined: true }
+  | { via: "code"; phoneParent: string }
   /** The user added it in their own terminal (§5.1: no card). */
   | { via: "terminal" }
   /** A cloud computer MOSS made from its own image after the person's create card (§9.2): no words were compared and no
@@ -92,6 +97,9 @@ export interface DeviceRegistry {
    *  may answer no card (`mayAnswerCards`). */
   verifyAnswer(id: string, data: Uint8Array, signature: Uint8Array): Promise<boolean>;
   watch(fn: (change: DeviceChange) => void): Unsubscribe;
+  /** Where the computers' old names come from, so a computer paired or renamed onto one takes a suffix (a registry that
+   *  makes no tree names needs none). */
+  setOldNames?(fn: (() => ReadonlyArray<{ device?: string; name: string }>) | undefined): void;
 }
 
 /** The key a device signs card answers with: a phone's or a desktop's answer key, never its link key (no fallback),

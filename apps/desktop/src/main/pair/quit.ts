@@ -38,14 +38,38 @@ export function quitQuestion(raw: unknown): QuitQuestion {
   if (status.routines > 0) running.push(count(status.routines, "routine", "routines"));
   if (status.agents > 0) running.push(count(status.agents, "agent", "agents"));
   const list = running.length === 1 ? running[0]! : `${running.slice(0, -1).join(", ")} and ${running[running.length - 1]}`;
-  const lines = [`This computer is running ${list}. Quitting stops them here.`];
+  const lines = [`This environment is running ${list}. Quitting stops them here.`];
   if (status.bots.length > 0) {
     lines.push(status.canHandOver
-      ? "Hand over and quit lets another of your computers take the bots right away."
-      : "No other computer can take the bots, so they stay offline until this one is back.");
+      ? "Hand over and quit lets another of your environments take the bots right away."
+      : "No other environment can take the bots, so they stay offline until this one is back.");
   }
   const buttons: { id: QuitChoice; label: string }[] = [];
   if (status.bots.length > 0 && status.canHandOver) buttons.push({ id: "handover", label: "Hand over and quit" });
   buttons.push({ id: "quit", label: "Quit" }, { id: "cancel", label: "Cancel" });
   return { ask: true, message: "Quit MOSS Code?", detail: lines.join("\n\n"), buttons };
+}
+
+/** What Quit asks when a panel holds work the person has not saved (`useHoldAwake`): which panels, by the title they show, and
+ *  Quit anyway / Cancel (the tone of the panel's own "Close anyway"). `titles` is empty when nothing is held: no question. */
+export function unsavedQuitQuestion(titles: readonly string[], source?: string): QuitQuestion {
+  const shown = [...new Set(titles.filter((t) => t !== ""))];
+  if (titles.length === 0) return { ask: false, message: "", detail: "", buttons: [{ id: "quit", label: "Quit" }] };
+  const which = shown.length === 0 ? "A panel" : shown.length === 1 ? shown[0]! : shown.length === 2 ? `${shown[0]} and ${shown[1]}` : `${shown.slice(0, 2).join(", ")} and ${shown.length - 2} more`;
+  const has = shown.length > 1 ? "have" : "has";
+  // An update that restarts the app (source `update`) says so; Quit says Quit.
+  if (source === "update") return { ask: true, message: "Update MOSS now?", detail: `${which} ${has} changes that aren't saved. Updating restarts MOSS and loses them.`, buttons: [{ id: "cancel", label: "Keep open" }, { id: "quit", label: "Update anyway" }] };
+  return { ask: true, message: "Quit MOSS?", detail: `${which} ${has} changes that aren't saved. Quitting loses them.`, buttons: [{ id: "cancel", label: "Keep open" }, { id: "quit", label: "Quit anyway" }] };
+}
+
+/** Whether the app may go on to quit or restart, asking once first when a panel holds unsaved work. `ask` shows the question (a native
+ *  dialog, or a test's answer) and answers the button's id. A logout or shutdown, and a quit another process asked for (`launcher`,
+ *  `smoke`), never ask: no person is at a card, and a system waiting on one only kills the app. */
+export async function mayLeave(o: { shuttingDown: boolean; source: string; titles: readonly string[]; ask: (q: QuitQuestion) => Promise<QuitChoice>; log?: (line: string) => void }): Promise<boolean> {
+  if (o.shuttingDown || o.source === "launcher" || o.source === "smoke" || o.source === "signal") return true;
+  const q = unsavedQuitQuestion(o.titles, o.source);
+  if (!q.ask) return true;
+  const answer = await o.ask(q);
+  o.log?.(`quit (${o.source}): unsaved work in ${o.titles.length} panel(s), ${answer === "cancel" ? "kept open" : "quit anyway"}`);
+  return answer !== "cancel";
 }

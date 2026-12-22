@@ -12,6 +12,7 @@ import { classifyThrown, sanitizeDetail } from "./errors";
 import { isKnownUnpersistedKind, kindOf, summarize } from "./hooks";
 import { isQuestionTool } from "./questions";
 import { ThinkingBlocks, asReasoningProgressFrame } from "./thinking";
+import { ScriptCalls } from "./script-calls";
 import { boundContinuityWarningText, boundHookNoticeText, projectTerminal, sharesMainLedgerRow, totalsOf, turnModelUsageOf, turnUsageOf, type LedgerSnapshot, type MainModelKey, type UsageTotals } from "./terminal";
 import { hostToolNameFor } from "../runtime-sdk/tool-names";
 import { hostInputFoldedCount } from "../runtime-sdk/fold";
@@ -249,6 +250,7 @@ class ProjectorImpl implements Projector {
    * set stays as small as one turn's calls instead of growing for the session's life.
    */
   private readonly resultsThisTurn = new Set<string>();
+  private readonly scripts = new ScriptCalls();
   /** The thinking pill (2026-10-05): the reasoning blocks `system/reasoning_progress` has opened and
    *  not yet closed — see `thinking.ts`. Closed by their own `end` frame, or here when the turn (main +
    *  foreground children, at the `result`), the stream (`acceptError`) or the child
@@ -576,6 +578,7 @@ class ProjectorImpl implements Projector {
 
     const assistant = asAssistantFrame(msg);
     if (assistant !== undefined) {
+      this.scripts.observe(assistant);
       this.running = true;
       this.sawFrame = true;
       this.roundIndex++;
@@ -623,6 +626,7 @@ class ProjectorImpl implements Projector {
 
     const asReceived = asUserFrame(msg);
     if (asReceived !== undefined) {
+      this.scripts.observe(asReceived);
       this.running = true;
       this.sawFrame = true;
       this.roundIndex++;
@@ -771,6 +775,7 @@ class ProjectorImpl implements Projector {
       this.sharedRowActivity = false;
       this.stopAnnounced = false;
       this.resultsThisTurn.clear();
+      this.scripts.clear();
       this.running = false;
       this.sawFrame = false;
       if (this.openTurns > 0) this.openTurns--;
@@ -933,6 +938,7 @@ class ProjectorImpl implements Projector {
     this.roundsThisTurn = 0;
     this.sharedRowActivity = false;   // same terminal-to-terminal window as the result path above
     this.resultsThisTurn.clear();
+    this.scripts.clear();
     // An abort is a TURN BOUNDARY, never an error (ruling P8b-24) — the same rule `terminal.ts`
     // applies to `result.interrupted`, applied here so a thrown AbortError cannot smuggle an
     // `agent_error` past it.
@@ -1109,6 +1115,13 @@ class ProjectorImpl implements Projector {
     const persist: SessionEvent[] = [];
     const broadcast: SessionEvent[] = [];
     for (const e of events) {
+      if (e.type === "tool_call" || e.type === "tool_result") {
+        const action = this.scripts.action(e.callId, e.type === "tool_result");
+        if (action) {
+          e.threadId = action.threadId;
+          e.parentCallId = action.parentCallId;
+        }
+      }
       const transient = TRANSIENT_EVENT_TYPES.has(e.type);
       const seq = transient ? this.lastSeq : (this.lastSeq = this.deps.nextSeq());
       const stamped = { ...e, seq, ts: Number.isFinite(ts) ? ts : Date.now() } as SessionEvent;

@@ -23,6 +23,7 @@ import { PeerRoots } from "./peer-roots-windows";
 import type { MossFence } from "./fence";
 import { openedInFlight, rootGrantListeners, startDutiesDone, windowsDeps, winFencedSpawner } from "./win-fenced";
 import { currentUserSid } from "../platform/win-pipe";
+import { blocking, point } from "../loop-watch";
 import type { EndProblems, FencedRun, FencedRunResult, FencedSpawner } from "./spawn";
 
 /** A system tool's run: argv, an optional environment (added to the fixed one), its exit code and output. */
@@ -226,20 +227,22 @@ export async function prepareWinFolder(o: PeerFolderWindowsOptions, caller: Call
   if (!judgeable(folder, o.spelling)) return { why: `${folder} can't be judged by its spelling` };
   const drive = win32.parse(folder).root;
   if (!/^[A-Za-z]:\\$/.test(drive)) return { why: `${folder} isn't on a lettered drive` };
-  const top = fs.lstat(folder);
+  const top = blocking("peer folder: top look", () => fs.lstat(folder));
   if (top === undefined || top.kind !== "folder") return { why: `${folder} isn't a plain folder` };
-  const vol = (o.volume ?? volumeInfo)(drive);
+  const vol = blocking("peer folder: volume info", () => (o.volume ?? volumeInfo)(drive));
   if (vol === null) return { why: `${drive}'s file system can't be read` };
   if (vol.fs.toUpperCase() !== "NTFS") return { why: `${folder} is on ${vol.fs || "a file system"} (not NTFS), where MOSS can't tell one file from another by its index` };
   if (vol.serial !== top.dev) return { why: `${folder} is on a volume mounted inside ${drive}` };
   const unchecked = o.roots.uncheckedWhy(folder);
   if (unchecked !== undefined) return { why: unchecked };
-  const policy = o.fence.policy(o.fence.contextFor?.(caller) ?? fenceContextFor(caller));
+  const policy = blocking("peer folder: policy", () => o.fence.policy(o.fence.contextFor?.(caller) ?? fenceContextFor(caller)));
+  point("peer folder: quarantine asked");
   const q = await quarantineFor(folder, top.dev, { ...o.quarantine, fs, writeRoots: policy.allowWrite });
+  point("peer folder: quarantine ready");
   if ("why" in q) return q;
   const held = heldMatcher(folder, policy.denyWrite);
   if ("why" in held) return held;
-  const start = recordStart(folder, held, fs, o.limits);
+  const start = blocking("peer folder: start record walk", () => recordStart(folder, held, fs, o.limits));
   if ("why" in start) return start;
   return { start, q };
 }
@@ -249,12 +252,12 @@ export async function prepareWinFolder(o: PeerFolderWindowsOptions, caller: Call
 export const computerOf = (c: Caller, computerName?: (device: string) => string | undefined): string => {
   let name: string | undefined;
   if (c.kind === "peer") { try { name = computerName?.(c.device); } catch { name = undefined; } }
-  return typeof name === "string" && name.trim() !== "" ? name.trim() : "another computer";
+  return typeof name === "string" && name.trim() !== "" ? name.trim() : "another environment";
 };
 
 /** The person's notice when an after-walk moved something aside (the security reviewer's item 3): MOSS's fixed words; the
  *  computer, the folder and where it went only in `where`. */
-export const PEER_FOLDER_MOVED_TEXT = "A command from another computer made names in this folder that MOSS holds (a repository, tool settings, a link, a second name for a file). MOSS moved them, and anything of yours given such a name meanwhile, into its quarantine, which only you and the system can open. They can run code when you use the folder (git hooks, editor tasks, direnv): move back only what you recognise and have looked at.";
+export const PEER_FOLDER_MOVED_TEXT = "A command from another environment made names in this folder that MOSS holds (a repository, tool settings, a link, a second name for a file). MOSS moved them, and anything of yours given such a name, into its quarantine, which only you and the system can open. They can run code when you use the folder (git hooks, editor tasks, direnv): move back only what you recognise and have looked at.";
 
 /** At most one moved-aside notice per folder in this window (the executor's `HOLDER_NOTICE_WINDOW_MS`, the same hour): a
  *  peer can't raise one per command. The engine's log line is written every time. */
@@ -286,17 +289,21 @@ export function peerFolderSpawnerWindows(o: PeerFolderWindowsOptions): FencedSpa
           return noted(res, { note: `${why}, so it ran without access to ${folder}` });
         }
         const fs = o.fs ?? REAL_WIN_FS;
-        const res = await o.inner({ root: folder, stamped: ready.start.stamped, verify: () => verifyStart(ready.start, fs) }).run(r);
+        point("peer folder: command asked");
+        const res = await o.inner({ root: folder, stamped: ready.start.stamped, verify: () => blocking("peer folder: start record check", () => verifyStart(ready.start, fs)) }).run(r);
+        point("peer folder: command answered");
         if (res.kind === "refused") return res;
-        const close = o.close ?? (process.platform === "win32" && o.quarantine.sid !== null ? ((p: string) => closeToOthers(p, o.quarantine.sid!)) : undefined);
+        const closeWith = o.close ?? (process.platform === "win32" && o.quarantine.sid !== null ? ((p: string) => closeToOthers(p, o.quarantine.sid!)) : undefined);
+        const close = closeWith === undefined ? undefined : (p: string) => blocking("peer folder: close to others", () => closeWith(p));
         // The drive-root quarantine held open for the whole walk (none of its folders can be renamed meanwhile); when it
         // can't be, nothing is moved there (each move is refused, and the folder goes unchecked).
-        const hold = ready.q.hold?.();
+        const hold = blocking("peer folder: quarantine held open", () => ready.q.hold?.());
         const qok = hold !== undefined && typeof hold !== "function" ? () => hold.why : ready.q.qok;
         let after: ReturnType<typeof checkAfter>;
         try {
-          after = checkAfter(ready.start, { qdir: ready.q.qdir, qok, tempRoot: o.root, ...(close === undefined ? {} : { close }), ...(o.fs ? { fs: o.fs } : {}), ...(o.limits ?? {}) });
-        } finally { if (typeof hold === "function") hold(); }
+          after = blocking("peer folder: after walk", () => checkAfter(ready.start, { qdir: ready.q.qdir, qok, tempRoot: o.root, ...(close === undefined ? {} : { close }), ...(o.fs ? { fs: o.fs } : {}), ...(o.limits ?? {}) }));
+        } finally { if (typeof hold === "function") blocking("peer folder: quarantine let go", () => hold()); }
+        point("peer folder: after walk done");
         if (after.moved.length > 0) {
           const at = (o.now ?? Date.now)(), key = folder.toLowerCase(), last = o.noticed?.get(key);
           const due = last === undefined || at - last >= MOVED_NOTICE_WINDOW_MS;

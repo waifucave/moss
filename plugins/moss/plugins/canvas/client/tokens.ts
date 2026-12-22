@@ -8,7 +8,6 @@ export const CATALOG_TOKENS = [
   "color.canvas",
   "color.danger",
   "color.float",
-  "color.focus",
   "color.hairline.raised",
   "color.hover",
   "color.raised",

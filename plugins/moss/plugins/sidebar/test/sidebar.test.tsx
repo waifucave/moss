@@ -1,6 +1,4 @@
 import { afterEach, describe, expect, mock, test } from "bun:test";
-import { readFileSync } from "node:fs";
-import { join } from "node:path";
 import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { Sidebar } from "../client/Sidebar";
 import type { SidebarProps } from "../client/types";
@@ -91,20 +89,31 @@ describe("banners and the rail", () => {
     const onOpenPluginManager = mock(() => undefined);
     setup({ safeMode: true, paused: true, onResume, onOpenPluginManager, link: { state: "unreachable", main: "Studio" } });
     expect(screen.getByText("Safe mode: only MOSS's own plugins are running.")).toBeTruthy();
-    expect(screen.getByText("Can't reach your main computer, Studio. Your bots wait for it.")).toBeTruthy();
+    expect(screen.getByText("Paused: can't reach Studio.")).toBeTruthy();
+    // Behind the question mark: the bots carry on when it is back, and how to run them here instead.
+    fireEvent.click(screen.getByRole("button", { name: "More about this" }));
+    expect(screen.getByRole("tooltip").textContent).toContain("carry on here as soon as Studio is back");
+    expect(screen.getByRole("tooltip").textContent).toContain("make this environment the main one in Settings, under Devices");
     fireEvent.click(screen.getByRole("button", { name: "Resume" }));
     fireEvent.click(screen.getByRole("button", { name: "Open the plugin manager" }));
     expect(onResume).toHaveBeenCalledTimes(1);
     expect(onOpenPluginManager).toHaveBeenCalledTimes(1);
   });
 
-  test("collapsed, every row and banner keeps an accessible name, and the projects stay", () => {
-    const onResume = mock(() => undefined);
-    setup({ collapsed: true, paused: true, onResume, link: { state: "offline" } });
-    fireEvent.click(screen.getByRole("button", { name: "Every bot and routine is paused." }));
-    expect(onResume).toHaveBeenCalledTimes(1);
-    expect(screen.getByRole("button", { name: "Offline: other devices can't be reached." })).toBeTruthy();
-    expect(screen.getByRole("button", { name: "moss: 3" })).toBeTruthy();
+  test("another environment online running the bots is one quiet line, with no question mark", () => {
+    setup({ link: { state: "running", main: "Studio" } });
+    expect(screen.getByText("Running on Studio")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "More about this" })).toBeNull();
+  });
+
+  test("it has one form: the whole list, with a button that asks the window to hide it, and no rail", () => {
+    const onToggle = mock(() => undefined);
+    const { container } = setup({ onToggleCollapsed: onToggle, paused: true, link: { state: "offline" } });
+    fireEvent.click(screen.getByRole("button", { name: "Hide the sidebar" }));
+    expect(onToggle).toHaveBeenCalledTimes(1);
+    expect(container.querySelector("[data-collapsed], .cl-sidebar__marks, .cl-sidebar__rail-toggle")).toBeNull();
+    expect(screen.getByText("Every bot and routine is paused.")).toBeTruthy();
+    expect(screen.getByRole("button", { name: /^Fold moss/ })).toBeTruthy();
   });
 });
 
@@ -126,15 +135,49 @@ describe("the room for the window's controls, and ids", () => {
     expect(document.getElementById(controls)?.textContent).toContain("One");
   });
 
-  test("running never shares a mark with needs-you or stalled", () => {
+  test("a finished row has a close button, a stalled one too, a running one none; without onCloseAgent none at all", () => {
+    const projects = [{ id: "p", name: "p", path: "home/Studio/p", sessions: [
+      { id: "st", title: "Stuck", status: "stalled" as const },
+      { id: "dn", title: "Done", status: "completed" as const },
+      { id: "rn", title: "Busy", status: "running" as const },
+    ] }];
+    const h = setup({ projects });
+    expect(screen.queryByRole("button", { name: /^Close Busy/ })).toBeNull();
+    expect(screen.queryByRole("button", { name: /^Close Done/ })).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: /^Close Stuck/ }));
+    expect(h.onCloseAgent).toHaveBeenCalledWith("st");
+    cleanup();
+    setup({ projects, canCloseAgent: (id) => id === "dn" });
+    expect(screen.queryByRole("button", { name: /^Close Stuck/ })).toBeNull();
+    expect(screen.queryByRole("button", { name: /^Close Done/ })).toBeTruthy();
+    cleanup();
+    setup({ projects, onCloseAgent: undefined });
+    expect(screen.queryByRole("button", { name: /^Close Stuck/ })).toBeNull();
+  });
+
+  test("a coding session's row is its name: no shard and no agent icon, one state dot, and the agent and environment on a second line", () => {
     const { container } = setup({ projects: [...PROJECTS, { id: "stuck", name: "stuck", path: "home/Studio/stuck", sessions: [{ id: "st", title: "Stuck", status: "stalled" as const }] }] });
-    expect(container.querySelector('.cl-sidebar__dot[data-status="running"]')).toBeTruthy();
-    expect(container.querySelector('.cl-sidebar__dot[data-status="stalled"]')).toBeTruthy();
-    const css = readFileSync(join(import.meta.dir, "../client/styles.css"), "utf8");
-    const rule = (sel: string) => css.slice(css.indexOf(sel), css.indexOf("}", css.indexOf(sel)));
-    expect(rule('.cl-sidebar__dot[data-status="running"]')).toContain("--moss-color-accent");
-    expect(rule('.cl-sidebar__dot[data-status="stalled"]')).toContain("--moss-color-danger");
-    expect(rule('.cl-sidebar__dot[data-status="needs-you"]')).toContain("--moss-color-attention");
+    // No mark of any kind inside a session's row, and none beside the Sessions heading.
+    expect(container.querySelector("[data-session] [data-agent-mark]")).toBeNull();
+    expect(container.querySelector("[data-session] [data-shard]")).toBeNull();
+    expect(container.querySelector(".cl-sidebar__heading [data-shard]")).toBeNull();
+    // The one shard the person made sits at the top of the sidebar.
+    expect(container.querySelector(".cl-sidebar__brand [data-shard]")).not.toBeNull();
+
+    const running = container.querySelector('[data-session="session-panels"] .cl-sidebar__state') as HTMLElement | null;
+    expect(running).not.toBeNull();
+    expect(running!.getAttribute("data-mood")).toBe("thinking");
+    expect(running!.hasAttribute("data-status")).toBe(false);
+    expect(running!.getAttribute("role")).toBe("img");
+
+    const needsYou = container.querySelector('[data-session="session-hub"] .cl-sidebar__state')!;
+    expect(needsYou.getAttribute("data-status")).toBe("needs-you");
+    const stalled = container.querySelector('[data-session="st"] .cl-sidebar__state')!;
+    expect(stalled.getAttribute("data-status")).toBe("stalled");
+
+    // The name is always there; the second line (agent and environment) is in the row, closed by the stylesheet until hover.
+    const row = container.querySelector('[data-session="session-panels"]')!;
+    expect(row.querySelector(".cl-sidebar__names > .cl-sidebar__title")).not.toBeNull();
   });
 });
 

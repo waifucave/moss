@@ -49,3 +49,9 @@ const PRESS_AGAIN = /sealed: press on \S+ \S+ in [^\n]*: (?:not-visible|opening|
 export function pressTurnedDownAsEarly(logSinceClick: string): boolean {
   return PRESS_AGAIN.test(logSinceClick);
 }
+
+/** A closing button frame alone proves nothing. Require this card's own
+ * acknowledgement after the click, even when CDP loses the frame first. */
+export function islandAnswerAccepted(logSinceClick: string, id: string): boolean {
+  return logSinceClick.split(/\r?\n/).some(line => line.endsWith(`sealed: answer accepted for ${id}`));
+}

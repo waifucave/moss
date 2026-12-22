@@ -24,6 +24,13 @@ export interface BridgeToolDef {
   /** A plugin tool's declared title (its listing's `title`, plain and bounded), for the conversation only: never listed
    *  to the agent (`listedBridgeTool`). */
   displayTitle?: string;
+  /** Agent SDK 0.0.120: a PER-CALL concurrency answer for this tool, as `CoreToolDef.concurrentWhen` is for a core
+   *  tool: a synchronous pure function of one call's input, in memory only, exactly `true` only when THAT call may
+   *  run beside the round's other calls. Only `run_tool` carries one (`agents/plugin-reach.ts`), because whether
+   *  its call may run beside others depends on the inner tool it names. Read only where the bridge runs in-process
+   *  with the runtime (`bridge/in-process.ts`'s server config): the stdio bridge serves an external agent over JSON,
+   *  where a function cannot travel, and `listedBridgeTool` never lists it. */
+  concurrentWhen?: (input: unknown) => boolean;
 }
 
 /** A bridge tool as MCP's `tools/list` gives it. */
@@ -36,6 +43,7 @@ export function listedBridgeTool(t: BridgeToolDef): { name: string; description:
 /** Who a bridge call runs for (the review's K-M2 item 7): a plugin tool an agent calls runs under its bot's approval
  *  rules, at the delegation's level on its computer, with the turn's origin. */
 export interface BridgeCallContext {
+  background?: import("../background").AgentBackground;
   bot?: string;
   computer: string;
   /** A routine's raised level the delegation runs at (§7); the computer's own level otherwise. */
@@ -189,12 +197,15 @@ export function bridgeInstructions(a: { bot?: string; serverName: string }): str
   if (a.bot === undefined) {
     return [
       "You are working with the user in MOSS, in a coding session they drive.",
+      "A message may start with a line like [Sent from Alpha (phone)]: it names the device the user wrote from. Keep answers short when that is a phone, and read \"here\" as that device.",
+      "To show the person a file or a picture, call send_file.",
       `The MCP server "${a.serverName}" gives you ${reach}, and Glossary, to look up and load the skills and tools MOSS's plugins offer you.`,
     ].join(" ");
   }
   const who = `the bot "${a.bot}"`;
   return [
     `You are working on a task from ${who} in MOSS, as a background agent.`,
+    "To show the person a file or a picture, call send_file.",
     `Your final reply is delivered to ${who} when you finish, together with this session's transcript.`,
     `The MCP server "${a.serverName}" gives you SendMessage, to send ${who} progress or a question while you work (or, with \`to\`, another session you may reach), ListSessions, to see which, and`,
     "Glossary, to look up and load the skills and tools MOSS's plugins offer you.",

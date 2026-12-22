@@ -6,6 +6,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, writeFi
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { Caller } from "@waifucave/moss-protocol";
+import { observeNamedSteps } from "../../src/loop-watch";
 import { SystemClock } from "../../src/clock/system-clock";
 import { FakePluginRegistry } from "../../src/contracts/fakes/plugin-registry";
 import { BASH_DEFAULT_TIMEOUT_MS, BASH_MAX_TIMEOUT_MS, EXECUTOR_CALLERS, fencedExecutor, fencedPath, peerFolderParent } from "../../src/computers/fenced-executor";
@@ -39,7 +40,7 @@ function ctx(over: Partial<ToolRunContext> = {}): ToolRunContext & { seen: strin
 }
 
 describe("fencedExecutor over a spawner", () => {
-  test("runs another computer's Bash as that peer, in its folder, with an environment built whole; output goes to the stream", async () => {
+  test("runs another environment's Bash as that peer, in its folder, with an environment built whole; output goes to the stream", async () => {
     const s = fake(() => ({ kind: "exited", code: 0, stdout: "hi\n", stderr: "warn\n", shell: "sh" }));
     process.env.LANE_J_DAEMON_ONLY = "never-in-a-child";
     try {
@@ -57,7 +58,7 @@ describe("fencedExecutor over a spawner", () => {
     }
   });
 
-  test("lane XC's C: any caller but another computer's is refused, fail closed, and nothing is spawned", async () => {
+  test("lane XC's C: any caller but another environment's is refused, fail closed, and nothing is spawned", async () => {
     const s = fake(() => ({ kind: "exited", code: 0, stdout: "", stderr: "", shell: "sh" }));
     const exec = fencedExecutor({ spawner: s, home: "/Users/me", temp: "/private/tmp", os: "macos", peerSpawner: () => s });
     const callers: Caller[] = [
@@ -66,7 +67,7 @@ describe("fencedExecutor over a spawner", () => {
     ];
     for (const as of callers) {
       const r = await exec.run("Bash", { command: "echo hi > x" }, ctx({ as }));
-      expect([as.kind, r.isError, JSON.stringify(r.output).includes("runs only another computer's commands")]).toEqual([as.kind, true, true]);
+      expect([as.kind, r.isError, JSON.stringify(r.output).includes("runs only another environment's commands")]).toEqual([as.kind, true, true]);
     }
     expect(s.runs).toHaveLength(0);
     expect([...EXECUTOR_CALLERS]).toEqual(["peer"]);
@@ -78,13 +79,19 @@ describe("fencedExecutor over a spawner", () => {
     const s = fake(() => ({ kind: "exited", code: 0, stdout: "", stderr: "", shell: "sh" }));
     const peerRoots: string[] = [];
     const exec = fencedExecutor({ spawner: s, home: "/Users/me", temp: shared, mossHome: moss, os: "macos", peerSpawner: (root) => { peerRoots.push(root); return s; } });
-    await exec.run("Bash", { command: "true" }, ctx({ as: PEER }));
+    const steps: string[] = [];
+    const stop = observeNamedSteps(name => steps.push(name));
+    try { await exec.run("Bash", { command: "true" }, ctx({ as: PEER })); }
+    finally { stop(); }
+    expect(steps.filter(name => name.startsWith("peer command:"))).toEqual([
+      "peer command: check temp parent", "peer command: create temp folder", "peer command: remove temp folder",
+    ]);
     expect(s.runs[0]!.env.TMPDIR).toBe(peerRoots[0]);
     expect(peerRoots[0]!.startsWith(join(peerFolderParent(shared, moss), "peer-"))).toBe(true);
     expect(existsSync(peerRoots[0]!)).toBe(false);
   });
 
-  test("another computer's call runs as that peer; a timeout asked for is capped", async () => {
+  test("another environment's call runs as that peer; a timeout asked for is capped", async () => {
     const s = fake(() => ({ kind: "exited", code: 3, stdout: "", stderr: "", shell: "sh" }));
     const r = await fencedExecutor({ spawner: fake(() => ({ kind: "refused", reason: "not this one" })), home: "/home/me", temp: temp("lane-j-exec-ptemp-"), os: "linux", peerSpawner: () => s }).run("Bash", { command: "false", cwd: "home/Studio", timeoutMs: 24 * 3600 * 1000 }, ctx({ as: PEER }));
     expect(r.isError).toBe(true);
@@ -98,7 +105,7 @@ describe("fencedExecutor over a spawner", () => {
     expect(await run(fake(() => ({ kind: "refused", reason: "no sandbox here" }), false))).toEqual({ output: { error: "refused: no sandbox here" }, isError: true });
     expect(await run(fake(() => ({ kind: "timeout", stdout: "part", stderr: "", shell: "sh" })))).toEqual({ output: { stdout: "part", stderr: "", code: null, timedOut: true, aborted: false }, isError: true });
     const throws: FencedSpawner = { available: true, run: async () => { throw new Error("sandbox-exec vanished"); } };
-    expect((await run(throws)).output).toEqual({ error: "this computer's fenced process failed to start: sandbox-exec vanished" });
+    expect((await run(throws)).output).toEqual({ error: "this environment's fenced process failed to start: sandbox-exec vanished" });
     const none = fake(() => ({ kind: "exited", code: 0, stdout: "", stderr: "", shell: "sh" }));
     expect((await run(none, "Write")).isError).toBe(true);
     expect((await run(none, "Bash", { command: "" })).isError).toBe(true);
@@ -182,7 +189,7 @@ describe("through the daemon's parts (startDaemonParts), as the daemon wires it"
     return { node: parts.node!, userHome, home };
   }
 
-  test("lane XC's C: a bot's or a coding session's Bash on this computer's tree is refused by the tree; the daemon's spawner never runs it", async () => {
+  test("lane XC's C: a bot's or a coding session's Bash on this environment's tree is refused by the tree; the daemon's spawner never runs it", async () => {
     const s = fake(() => ({ kind: "exited", code: 0, stdout: "ok\n", stderr: "", shell: "sh" }));
     const { node } = await start(s);
     const name = node.registry.self().name;
@@ -204,7 +211,7 @@ describe("through the daemon's parts (startDaemonParts), as the daemon wires it"
 
   // Lane XC: the daemon hands no spawner, so the parts build `fencedSpawner` over their one MossFence for another
   // computer's calls; a session of this computer's never reaches it (lane XC's C).
-  test("given no spawner, the node still refuses this computer's own sessions' Bash on its tree; a fenced file stays unwritten", async () => {
+  test("given no spawner, the node still refuses this environment's own sessions' Bash on its tree; a fenced file stays unwritten", async () => {
     const { node, home } = await start();
     const name = node.registry.self().name;
     writeFileSync(join(home, "settings.json"), "orig");
@@ -214,4 +221,76 @@ describe("through the daemon's parts (startDaemonParts), as the daemon wires it"
     expect(JSON.stringify(planted.output)).toContain("runs in the session's own shell");
     expect(readFileSync(join(home, "settings.json"), "utf8")).toBe("orig");
   }, 30_000)
+});
+
+describe("a command that keeps its input open or runs in the background", () => {
+  const done = (r: FencedRun): FencedRunResult => ({ kind: "exited", code: 0, stdout: "a", stderr: "", shell: "sh" });
+  const port = { attach: () => {} };
+
+  test("`stdin` hands the spawner the call's port, output streams live and is not given twice, and `background` runs under no default timeout", async () => {
+    const s = fake((r) => { r.onOutput?.("a", "stdout"); return done(r); });
+    const c = ctx({ as: PEER, stdin: port, background: true });
+    const r = await fencedExecutor({ spawner: s, home: "/Users/me", temp: temp("lane-j-exec-bg-"), os: "macos", peerSpawner: () => s }).run("Bash", { command: "cat", stdin: true, background: true }, c);
+    expect(r.isError).toBe(false);
+    expect(s.runs[0]!.stdinPort).toBe(port);
+    expect(s.runs[0]!.timeoutMs).toBeGreaterThan(BASH_MAX_TIMEOUT_MS * 100);
+    expect(c.seen).toEqual(["stdout:a"]);
+  });
+
+  test("without them nothing changes: no port, no live output hook, the default timeout, the output once at the end", async () => {
+    const s = fake(done);
+    const c = ctx({ as: PEER });
+    await fencedExecutor({ spawner: s, home: "/Users/me", temp: temp("lane-j-exec-plain-"), os: "macos", peerSpawner: () => s }).run("Bash", { command: "echo a" }, c);
+    expect(s.runs[0]!.stdinPort).toBeUndefined();
+    expect(s.runs[0]!.onOutput).toBeUndefined();
+    expect(s.runs[0]!.timeoutMs).toBe(BASH_DEFAULT_TIMEOUT_MS);
+    expect(c.seen).toEqual(["stdout:a"]);
+  });
+
+  test("`background` in the input alone (the service didn't confirm it) keeps the default timeout", async () => {
+    const s = fake(done);
+    await fencedExecutor({ spawner: s, home: "/Users/me", temp: temp("lane-j-exec-bg2-"), os: "macos", peerSpawner: () => s }).run("Bash", { command: "echo a", background: true }, ctx({ as: PEER }));
+    expect(s.runs[0]!.timeoutMs).toBe(BASH_DEFAULT_TIMEOUT_MS);
+  });
+});
+
+describe("a Bash call's per-call shell choice", () => {
+  const ok = (): FencedRunResult => ({ kind: "exited", code: 0, stdout: "hi\n", stderr: "", shell: "sh" });
+
+  test("`shell: \"powershell\"` on a Windows environment reaches the fenced run as its shell", async () => {
+    const s = fake(ok);
+    const r = await fencedExecutor({ spawner: s, home: "C:/Users/me", temp: temp("lane-j-exec-win-"), os: "windows", peerSpawner: () => s }).run("Bash", { command: "Write-Output hi", shell: "powershell" }, ctx({ as: PEER }));
+    expect(r.isError).toBe(false);
+    expect(s.runs[0]!.shell).toBe("powershell");
+  });
+
+  test("`shell: \"bash\"` and no choice at all reach the fenced run as before (bash; the choice only when given)", async () => {
+    const s = fake(ok);
+    const exec = fencedExecutor({ spawner: s, home: "C:/Users/me", temp: temp("lane-j-exec-win2-"), os: "windows", peerSpawner: () => s });
+    await exec.run("Bash", { command: "echo hi", shell: "bash" }, ctx({ as: PEER }));
+    await exec.run("Bash", { command: "echo hi" }, ctx({ as: PEER }));
+    expect(s.runs.map((r) => r.shell)).toEqual(["bash", undefined]);
+  });
+
+  test("`shell: \"powershell\"` on a Mac or Linux environment is refused in one plain line, and nothing runs", async () => {
+    for (const os of ["macos", "linux"] as const) {
+      const s = fake(ok);
+      const exec = fencedExecutor({ spawner: s, home: "/Users/me", temp: temp(`lane-j-exec-${os}-`), os, peerSpawner: () => s });
+      const r = await exec.run("Bash", { command: "Write-Output hi", shell: "powershell" }, ctx({ as: PEER }));
+      expect([os, r.isError]).toEqual([os, true]);
+      const error = (r.output as { error?: string }).error ?? "";
+      expect([os, error]).toEqual([os, expect.stringContaining("PowerShell runs only on a Windows environment")]);
+      expect([os, error.includes("\n")]).toEqual([os, false]);
+      expect(s.runs).toHaveLength(0);
+    }
+  });
+
+  test("a shell that is neither \"bash\" nor \"powershell\" is refused in one plain line, and nothing runs", async () => {
+    const s = fake(ok);
+    const exec = fencedExecutor({ spawner: s, home: "C:/Users/me", temp: temp("lane-j-exec-bad-"), os: "windows", peerSpawner: () => s });
+    const r = await exec.run("Bash", { command: "echo hi", shell: "fish" }, ctx({ as: PEER }));
+    expect(r.isError).toBe(true);
+    expect((r.output as { error?: string }).error).toContain("shell");
+    expect(s.runs).toHaveLength(0);
+  });
 });

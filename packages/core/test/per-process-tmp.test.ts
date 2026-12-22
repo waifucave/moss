@@ -76,8 +76,9 @@ describe("a finished run leaves nothing behind in the temp folder it started wit
     `);
     const child = Bun.spawn(["bun", "test"], { cwd: fixture, env: { ...process.env, TMPDIR: outer }, stdout: "pipe", stderr: "pipe" });
     if (signal !== undefined) {
-      // Wait for the nested run to have made its root, then kill it the hard way.
-      await until("the nested run's temp root", () => readdirSync(outer).some((n) => n.startsWith("moss-test-")), 15_000);
+      // Kill it the hard way once it is in its own test, its mess made: the root alone says too little, as the preload makes it a moment
+      // before it starts the watcher that removes it (a kill in between left the root, with nobody to remove it).
+      await until("the nested run's own test", () => readdirSync(outer).some((n) => n.startsWith("moss-test-") && readdirSync(join(outer, n)).some((m) => m.startsWith("mess-ro-"))), 15_000);
       child.kill(signal);
     }
     const exitCode = await child.exited;

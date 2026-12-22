@@ -64,7 +64,7 @@ export function appTerminals(o: AppTerminalsOptions): { handlers: Record<string,
     [M.terminalOpen.name]: wrap(async (conn, raw) => {
       const p = parse(M.terminalOpen, raw);
       // The app's shape names a computer; the other one is a peer's, which comes over the link, never here.
-      if (!("computer" in p)) throw new MethodError(ERR.INVALID_PARAMS, "terminal.open: name the computer to open it on");
+      if (!("computer" in p)) throw new MethodError(ERR.INVALID_PARAMS, "terminal.open: name the environment to open it on");
       const as: Caller = conn.caller;
       const { terminalId } = await o.terminals.open({ computer: p.computer, cols: p.cols, rows: p.rows, ...(p.cwd ? { cwd: p.cwd } : {}), ...(p.session ? { session: p.session } : {}) }, as);
       owners.set(terminalId, conn);

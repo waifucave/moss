@@ -29,7 +29,7 @@ class RulesTest {
     @Test fun composerPrimarySlot() {
         assertEquals(ComposerRules.Primary.stop, ComposerRules.primary(running = true, draft = "text"))
         assertEquals(ComposerRules.Primary.send, ComposerRules.primary(running = false, draft = "text"))
-        assertEquals(ComposerRules.Primary.voice, ComposerRules.primary(running = false, draft = ""))
+        assertEquals(ComposerRules.Primary.microphone, ComposerRules.primary(running = false, draft = ""))
         assertTrue(ComposerRules.showsMic(false, ""))
         assertFalse(ComposerRules.showsMic(true, ""))
         assertFalse(ComposerRules.showsMic(false, "a"))

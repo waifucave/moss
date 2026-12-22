@@ -77,6 +77,25 @@ What only this signed run proves, and no unit test can:
 
 The `host` units cannot run packaged. A dist core ignores `MOSS_HOST_COMMAND`, and a test-marked core never starts a host through the OS. They stay source-only (`--units host`).
 
+#### The feed step (in the upgrade pair)
+
+With `--upgrade-from`, the old twin updates itself to this try's twin through the real updater before the upgrade rows run, as the last three rows of `upgrade-new`'s table:
+- **find**: the old twin reads the try's update file and its signature from the try's own feed on 127.0.0.1;
+- **download and check**: it downloads the new zip and checks it (the update file's signature under the try's key, the zip's SHA-512, the updater's own signature check of the new app);
+- **replace on quit**: it installs as it quits, and the installed bundle's `app.asar` and `moss-core` are the new twin's byte for byte; the upgrade rows then start that app by its path on the old run's home, which shows the person's data is kept.
+
+The pieces:
+- Both twins carry their own bundle ids in every try (`com.waifucave.moss-test-twin.code`, `com.waifucave.moss-test-twin.moss`; `release/build.ts --test-build`, `scripts/test-build.ts` `TEST_TWIN_IDENTIFIERS`). A test-marked engine accepts them beside the real ids; a real build's checks are unchanged and its feed guard (`scripts/release/feed-guard.ts`, in `build.ts` and `verify.sh`) refuses the twin ids, the seam's names and any local feed.
+- The try makes its own Ed25519 key with `scripts/try/test-feed-key.ts` (never the release's key commands), signs the feed with `scripts/try/feed-make.ts`, and deletes the private half once the feed is signed and again at the end. The old twin gets the feed's address and public key through its feed seam (`packages/app-release/src/test-feed.ts`, a test-marked build's only).
+- The updater's launchd job and folder carry the twin's id; the try removes exactly `com.waifucave.moss-test-twin.code.ShipIt` (the job) and `~/Library/Caches/com.waifucave.moss-test-twin.code.ShipIt` (the folder) at its end and when it fails (`scripts/try/ship-it.ts`).
+- An old twin without the seam (one built before it) runs the pair as before, and the summary says the feed step was not run.
+
+The feed step does not prove that the app reopens by itself after an update: the twin installs as it quits, and the try starts the new app by its path.
+
+When the feed step runs:
+- No twin built before the seam can run it. The next try keeps its twin (by default in `<out>/kept-twin`), and the try after it runs the feed step from that kept twin.
+- Nothing is released before the feed rows have passed once on a real pair. If the next try is itself the release candidate, a second pair runs first, `--twin-only` from a commit that has the seam, and only with the owner's word.
+
 ### Each install state: what runs, what the person sees, and what proves it
 
 Test files:

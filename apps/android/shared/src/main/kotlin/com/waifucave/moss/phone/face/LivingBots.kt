@@ -27,7 +27,7 @@ object LivingBots {
     )
     val SHAPES = listOf("ball", "drop", "dome", "bowl", "pill", "loaf", "tile", "peak", "gem", "cup")
     val MOODS = listOf("idle", "listening", "thinking", "working", "asking", "stuck", "done", "asleep")
-    val EYES = listOf("round", "tall", "dot", "calm")
+    val EYES = listOf("round", "tall", "dot", "calm", "capsule")
     val TEMPERS = listOf("steady", "restless", "slow", "bright")
     const val INK = "#1B1D2B"
 
@@ -46,15 +46,17 @@ object LivingBots {
     private fun ease(t: Double) = t * t * (3 - 2 * t)
 
     /** FNV-1a over UTF-16 code units, as `hashText`. */
-    fun hashText(text: String): Long {
-        var h = 2166136261L.toInt()
+    fun hashText(text: String, from: Long = 2166136261L): Long {
+        var h = from.toInt()
         for (c in text) { h = h xor c.code; h *= 16777619 }
         return h.toLong() and 0xFFFFFFFFL
     }
 
+    private fun seedOk(n: Long?): Boolean = n != null && n >= 0L && n <= 4294967295L
+
     /** The kit's `seeded`: the same 32-bit generator. */
-    class Rng(key: String) {
-        private var s: Int = run { val h = hashText(key); (if (h == 0L) 1L else h).toInt() }
+    class Rng(key: String, from: Long = 2166136261L) {
+        private var s: Int = run { val h = hashText(key, from); (if (h == 0L) 1L else h).toInt() }
         operator fun invoke(): Double {
             s += 0x6d2b79f5
             var t = (s xor (s ushr 15)) * (1 or s)
@@ -126,7 +128,7 @@ object LivingBots {
     class Face(val y: Double, val reach: Double, val lo: Double, val hi: Double)
 
     class Bot internal constructor(
-        val seed: String, val shape: String, val colorName: String, val color: String,
+        val seed: String, val hash: Long, val shape: String, val colorName: String, val color: String,
         val outline: List<DoubleArray>, val top: Double, val foot: Double, val ax: Double, val ay: Double,
         private val rows: DoubleArray, val face: Face, val eye: Eye, val yawMax: Double, val temper: String,
         val breathSeconds: Double, val blink: DoubleArray, val glance: DoubleArray, val home: DoubleArray,
@@ -144,19 +146,28 @@ object LivingBots {
 
     /**
      * Make the bot for a name. The same name always gives the same bot; capitals and outer spaces do not count. Each of
-     * shape, color (a PALETTE name or '#RRGGBB'), eyes and temper is drawn from the name unless set.
+     * shape, color (a PALETTE name or '#RRGGBB'), eyes and temper is drawn from the name (or [seed]) unless set.
      */
-    fun makeBot(name: String?, shape: String? = null, color: String? = null, eyes: String? = null, temper: String? = null): Bot {
+    fun makeBot(
+        name: String?,
+        shape: String? = null,
+        color: String? = null,
+        eyes: String? = null,
+        temper: String? = null,
+        seed: Long? = null,
+    ): Bot {
         val key = (name ?: "").trim().lowercase().ifEmpty { "bot" }
-        val picked = Rng("flat/$key/body").pick(SHAPES)
+        val hash = if (seedOk(seed)) seed!! else hashText("flat/$key")
+        fun from(part: String) = Rng(part, hash)
+        val picked = from("/body").pick(SHAPES)
         val shapeName = if (shape != null && BODIES.containsKey(shape)) shape else picked
-        var tone = Rng("flat/$key/colour").pick(PALETTE)
+        var tone = from("/colour").pick(PALETTE)
         if ((AVOID[shapeName] ?: emptyList()).contains(tone.first)) tone = PALETTE[(PALETTE.indexOf(tone) + 1) % PALETTE.size]
         val asked = color?.trim() ?: ""
         val named = PALETTE.firstOrNull { it.first == asked.lowercase() }
         if (named != null) tone = named
         else if (HEX.matches(asked)) tone = "custom" to asked.uppercase()
-        val spec = BODIES.getValue(shapeName)(Rng("flat/$key/$shapeName"))
+        val spec = BODIES.getValue(shapeName)(from("/$shapeName"))
 
         // fit: every body gets about the same area, and none grows past the frame
         val unit = wrap(spec.circles)
@@ -185,19 +196,21 @@ object LivingBots {
             rows[i] = if (lo <= hi) (hi - lo) / 2 else 0.0
         }
         // A provisional bot to measure with; the real one is made below with the same rows.
-        val probe = Bot(key, shapeName, tone.first, tone.second, outline, top, foot, ax, ay, rows, Face(0.0, 0.0, 0.0, 0.0),
+        val probe = Bot(key, hash, shapeName, tone.first, tone.second, outline, top, foot, ax, ay, rows, Face(0.0, 0.0, 0.0, 0.0),
             Eye("", 0.0, 0.0, 0.0, 0.0, 0.0), 0.0, "", 0.0, DoubleArray(2), DoubleArray(2), DoubleArray(2), 0.0, 0.0, DoubleArray(2))
 
-        val e = Rng("flat/$key/eyes"); val drawnEyes = e.pick(EYE_ODDS); val faceY = 500 + (spec.face - my) * s
+        val e = from("/eyes"); val drawnEyes = e.pick(EYE_ODDS); val faceY = 500 + (spec.face - my) * s
         val kind = if (eyes != null && eyes in EYES) eyes else drawnEyes
-        val want = e.range(0.255, 0.3) * (if (kind == "dot") 0.78 else 1.0)
-        val tall = if (kind == "tall") e.range(1.22, 1.34) else if (kind == "dot") 1.0 else e.range(1.0, 1.1)
-        val apart = if (kind == "dot") e.range(0.44, 0.54) else e.range(0.38, 0.47)
+        // Icon 1: radius 42, eyes 10×20 and 9×18, centres 21 apart (as in the kit).
+        val capsule = kind == "capsule"
+        val want = if (capsule) 5.0 / 42 else e.range(0.255, 0.3) * (if (kind == "dot") 0.78 else 1.0)
+        val tall = if (capsule) 2.0 else if (kind == "tall") e.range(1.22, 1.34) else if (kind == "dot") 1.0 else e.range(1.0, 1.1)
+        val apart = if (capsule) 0.265 else if (kind == "dot") e.range(0.44, 0.54) else e.range(0.38, 0.47)
         val rest = if (kind == "calm") 1 - e.range(0.2, 0.28) else 1.0
         // eye size goes by the width of the body over the whole height of the eye, so a pointed body gets eyes that suit it
         var size = probe.widthAt(faceY) * want
         for (i in 0 until 3) size = (want * (probe.widthAt(faceY - size * tall) + 2 * probe.widthAt(faceY) + probe.widthAt(faceY + size * tall))) / 4
-        size = clamp(size, 318 * 0.17, min(318 * 0.3, ay * 0.46))
+        size = clamp(size, if (capsule) 318 * want * 0.8 else 318 * 0.17, min(318 * 0.3, ay * 0.46))
         // two eyes of radius r need a clear half-width of g * r to sit side by side without touching
         val g = sqrt(1 + (1.06 / sin(apart)).pow(2))
         // how far up and down the eyes may go before the body gets too narrow for them
@@ -205,7 +218,7 @@ object LivingBots {
         fun roomy(y: Double) = probe.fitAt(y, size * tall * 0.64) >= 0.64 * g * size
         while (lo - 6 > top && roomy(lo - 6)) lo -= 6
         while (hi + 6 < foot && roomy(hi + 6)) hi += 6
-        val t = Rng("flat/$key/temper"); val drawnTemper = t.pick(TEMPER_ODDS)
+        val t = from("/temper"); val drawnTemper = t.pick(TEMPER_ODDS)
         val temperName = if (temper != null && temper in TEMPERS) temper else drawnTemper
         val breath = if (temperName == "slow") t.range(5.5, 6.5) else if (temperName == "restless") t.range(2.4, 3.0) else t.range(3.6, 4.6)
         val blink = if (temperName == "restless") doubleArrayOf(1.5, 3.2) else if (temperName == "slow") doubleArrayOf(3.2, 6.4) else doubleArrayOf(2.2, 5.0)
@@ -219,7 +232,7 @@ object LivingBots {
         val play = when (temperName) {
             "bright" -> doubleArrayOf(5.0, 9.0); "restless" -> doubleArrayOf(6.0, 11.0); "slow" -> doubleArrayOf(13.0, 22.0); else -> doubleArrayOf(8.0, 15.0)
         }
-        return Bot(key, shapeName, tone.first, tone.second, outline, top, foot, ax, ay, rows, Face(faceY, spec.reach * s, lo, hi),
+        return Bot(key, hash, shapeName, tone.first, tone.second, outline, top, foot, ax, ay, rows, Face(faceY, spec.reach * s, lo, hi),
             Eye(kind, size, tall, apart, rest, g), 1.2 - apart, temperName, breath, blink, glance, doubleArrayOf(hx, hy), tilt, spring, play)
     }
 
@@ -238,7 +251,8 @@ object LivingBots {
     }
 
     fun wake(B: Bot, mood: String = "idle"): Life {
-        val r = Rng("flat/${B.seed}/life"); val t0 = r.range(0.0, 20.0)
+        val r = if (seedOk(B.hash)) Rng("/life", B.hash) else Rng("flat/${B.seed}/life")
+        val t0 = r.range(0.0, 20.0)
         return Life(if (mood in MOODS) mood else "idle", r, t0, B)
     }
 
@@ -420,13 +434,26 @@ object LivingBots {
         // in a tight spot the eyes get smaller, so they never touch each other or the edge
         val room = clamp(B.fitAt(y, tall) / (E.g * full), 0.3, 1.0)
         val r = full * room; val hy = tall * room; val fit = B.fitAt(y, hy)
-        return EyeNow(500 + x1 * sqrt(max(fit * fit - r * r, 0.0)), y, r * fx, hy, r)
+        val scale = if (E.kind == "capsule" && side > 0) 0.9 else 1.0
+        return EyeNow(500 + x1 * sqrt(max(fit * fit - r * r, 0.0)), y, r * fx * scale, hy * scale, r * scale)
     }
 
-    /** An eye is an oval that closes by flattening into a soft bar, and the bar can bow. As x0, y0, x1, y1 ... */
-    private fun eyeOutline(hx: Double, hy: Double, bar: Double, bend: Double, ox: Double, oy: Double): DoubleArray {
+    /** An oval or capsule closes by flattening into a soft bar, and the bar can bow. As x0, y0, x1, y1 ... */
+    private fun eyeOutline(hx: Double, hy: Double, bar: Double, bend: Double, ox: Double, oy: Double, capsule: Boolean): DoubleArray {
         val out = DoubleArray(EYE_POINTS * 2)
         val h = max(hy, min(bar, hx * 0.9)); val e = 2 / (2 + 3 * clamp(1 - h / (0.55 * hx), 0.0, 1.0))
+        // Join the semicircles with straight sides until the ends meet.
+        if (capsule && h > hx) {
+            val half = EYE_POINTS / 2
+            for (i in 0 until EYE_POINTS) {
+                val sign = if (i < half) 1.0 else -1.0
+                val a = (i % half) * Math.PI / (half - 1)
+                val x = sign * hx * cos(a)
+                out[2 * i] = ox + x
+                out[2 * i + 1] = oy + sign * (h - hx + hx * sin(a)) - bend * (1 - (x * x) / (hx * hx))
+            }
+            return out
+        }
         for (i in 0 until EYE_POINTS) {
             val a = (i.toDouble() / EYE_POINTS) * TAU; val cc = cos(a); val sn = sin(a)
             val x = hx * cc.sign * abs(cc).pow(e)
@@ -451,23 +478,34 @@ object LivingBots {
     }
 
     private fun rgbOf(hex: String) = intArrayOf(1, 3, 5).map { hex.substring(it, it + 2).toInt(16) }
-    private fun toward(from: List<Int>, to: List<Int>, t: Double) =
+    private fun toward(from: List<Int>, to: List<Double>, t: Double) =
         "rgb(" + from.indices.joinToString(",") { i -> floor(from[i] + (to[i] - from[i]) * t + 0.5).toInt().toString() } + ")"
+
+    // Match the kit's sleep fade, including the floor for dark custom bodies.
+    private fun sleepFill(color: String, surface: List<Int>, dim: Double, dark: Boolean): String {
+        val rgb = rgbOf(color)
+        if (!dark) return toward(rgb, surface.map { it.toDouble() }, dim * 0.4)
+        val target = rgb.mapIndexed { i, v -> v + (surface[i] - v) * 0.12 }
+        val luma = 0.2126 * target[0] + 0.7152 * target[1] + 0.0722 * target[2]
+        if (luma >= 120) return toward(rgb, target, dim)
+        val lift = (120 - luma) / (255 - luma)
+        return toward(rgb, target.map { it + (255 - it) * lift }, dim)
+    }
 
     /** One frame of a bot as plain numbers in a 1000 by 1000 square (the kit's `poseOf`). */
     class Pose(val fill: String, val outline: List<DoubleArray>, val foot: Double, val x: Double, val y: Double, val roll: Double,
                val sx: Double, val sy: Double, val eyes: List<DoubleArray>)
 
-    fun poseOf(B: Bot, S: Life, px: Double = 96.0, dark: Boolean = false, surface: String? = null): Pose {
+    fun poseOf(B: Bot, S: Life, px: Double = 96.0, dark: Boolean = false, surface: String? = null, bodyColor: String = B.color): Pose {
         val Y = S.yaw + S.spin; val slow = S.dim > 0.5
         val breath = (if (slow) 0.024 else 0.012) * sin((S.t * TAU) / (B.breathSeconds * (if (slow) 1.6 else 1.0)))
         val sq = S.squash - 0.07 * S.slump + 0.035 * S.perk
         val surf = rgbOf(if (surface != null && HEX.matches(surface)) surface else if (dark) "#20254A" else "#FFFFFF")
-        val fill = if (S.dim > 0.01) toward(rgbOf(B.color), surf, S.dim * (if (dark) 0.28 else 0.4)) else B.color
+        val fill = if (S.dim > 0.01) sleepFill(bodyColor, surf, S.dim, dark) else bodyColor
         val eyes = ArrayList<DoubleArray>()
         if (px >= 12) for (side in intArrayOf(-1, 1)) {
             val p = eyeNow(B, S, side, boostFor(px)) ?: continue
-            eyes.add(eyeOutline(p.hx, p.h, p.bar, p.bend, p.x, p.y))
+            eyes.add(eyeOutline(p.hx, p.h, p.bar, p.bend, p.x, p.y, B.eye.kind == "capsule"))
         }
         return Pose(fill, B.outline, B.foot, 500 + B.ax * 0.05 * sin(S.yaw), B.foot - S.hop * HOP, S.roll,
             (1 - sq * 0.72) * (1 - 0.05 * abs(sin(Y))), (1 + sq) * (1 + breath), eyes)

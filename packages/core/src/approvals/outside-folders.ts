@@ -1,4 +1,4 @@
-// Folders outside the home's ordinary folders that a bot's shell commands may be given (macOS and Linux): another disk's
+// Folders outside the home's ordinary folders that a bot's shell commands may be given (every system): another disk's
 // project (`/Volumes/Work/proj`), a folder such as `/srv/site`, a dot-folder in the home. The person's decision of 2
 // December: at fully automatic no card; below it one card for that one folder (`request-access.ts`); and at every level
 // the NEVER-LIST below, which no answer and no level opens. Everything here judges the folder's REAL path (a link, a
@@ -29,7 +29,7 @@
 // run-later names, `*.app`, the PATH folders, the secret places), written under the folder as a root.
 import { spawnSync } from "node:child_process";
 import { existsSync, lstatSync, readdirSync, readFileSync, realpathSync, statSync } from "node:fs";
-import { dirname, posix } from "node:path";
+import { dirname, posix, win32 } from "node:path";
 import type { Os } from "@waifucave/moss-protocol";
 import { autoRunEntries, secretReadPlaces } from "../contracts/fence";
 import { liveMounts } from "../fence/live-mounts";
@@ -57,7 +57,7 @@ export interface OutsideDeps {
   /** The user's home (its real path is read too). */
   home: string;
   mossHome?: string;
-  os: "macos" | "linux";
+  os: "macos" | "linux" | "windows";
   /** The folders their shells run programs from, and the tool homes: `hostShellHeldFolders`. */
   heldFolders: () => readonly string[];
   /** R1's class of a folder on this computer's disk (`pathsClassOnDisk`). */
@@ -110,7 +110,7 @@ function diskFoldsCase(real: string): boolean {
 
 /** A folder's identity: its device and inode. */
 function idOf(p: string): string | undefined {
-  try { const st = statSync(p); return `${st.dev}:${st.ino}`; } catch { return undefined; }
+  try { const st = statSync(p, { bigint: true }); return `${st.dev}:${st.ino}`; } catch { return undefined; }
 }
 
 /** The top folder of the disk `real` is on: climbing while the parent is on the same device. */
@@ -186,14 +186,14 @@ const SAY: Record<OutsideRule, (shown: string, extra?: string) => string> = {
   "not-real": (s) => `${s} isn't a folder's own real path (a link, or another spelling of one): shell commands are only given the real folder.`,
   "missing": (s) => `${s} doesn't exist: shell commands are only given a folder that is already there, so ask the person to make it.`,
   "home-or-above": (s) => `${s} is the person's home or a folder above it: shell commands never get write access to a whole home, only to a folder inside it.`,
-  "root-or-disk": (s) => `${s} is a disk's top or a root, not a project folder: shell commands never get write access to a whole disk or volume, only to a folder inside one.`,
+  "root-or-disk": (s) => `${s} is a disk's top or a root. Shell commands never get write access to a whole disk or volume, only to a folder inside one.`,
   "system": (s) => `${s} is, or holds, a system folder: shell commands never get write access to it.`,
-  "other-account": (s) => `${s} belongs to another account on this computer: shell commands never get write access to it.`,
+  "other-account": (s) => `${s} belongs to another account on this environment: shell commands never get write access to it.`,
   "moss-home": (s) => `${s} is, or holds, MOSS's own folder: shell commands never get write access to it.`,
   "path-folder": (s, e) => `${s} is, or holds, a folder your shells run programs from${e === undefined ? "" : ` (${e})`}: shell commands never get write access to it.`,
   "protected-place": (s, e) => `${s} ${e ?? "holds a place that runs later or keeps secrets"}: shell commands never get write access to it.`,
   "git-internals": (s) => `${s} is inside a git repository's own folder, or holds the hooks a repository names: shell commands never get write access to it.`,
-  "live-mount": (s) => `${s} shows another computer's files: shell commands never get write access to it from here.`,
+  "live-mount": (s) => `${s} shows another environment's files: shell commands never get write access to it from here.`,
   "person-rule": (s, e) => `${s} is a place your own read rules keep bots out of${e === undefined ? "" : ` (${e})`}: shell commands never get write access to it.`,
   "second-path": (s, e) => `${s} is another way into ${e ?? "a place that is never given"} (a second mount of the same folder): shell commands never get write access to it.`,
   "case-folding-disk": (s) => `${s} is on a disk that ignores letter case, where a .GIT would be git's .git and cannot be held by name: shell commands never get write access to it on Linux.`,
@@ -202,7 +202,149 @@ const SAY: Record<OutsideRule, (shown: string, extra?: string) => string> = {
 /** Whether `real` is a folder a bot's shell commands may be given, though it isn't one of the home's ordinary folders. The caller has
  *  already refused hidden characters (`neverGiven`) and the held start-up places by name (`heldPlace`). Never for a path that isn't its
  *  folder's own real path. `shown` is how the folder is named in the sentence (the caller's, with hiding characters removed). */
+/** Windows' system folders, under a disk's top or the home drive's top. */
+const WINDOWS_SYSTEM_TOPS = ["Windows", "Program Files", "Program Files (x86)", "ProgramData", "System Volume Information"];
+
+/** A folder's identity on Windows: device and file index; an index of 0 (some volumes report none) says nothing. */
+function idOfWin(p: string): string | undefined {
+  try { const st = statSync(p, { bigint: true }); return st.ino === 0n ? undefined : `${st.dev}:${st.ino}`; } catch { return undefined; }
+}
+
+/** Whether `at` is a second way into a never-given `places` folder on Windows: some folder on the way up from `at` (itself
+ *  included) is the same folder, by device and file index, as one of them while its path is not that place's own. */
+function secondPathWin(at: string, places: readonly string[], deps: OutsideDeps): string | undefined {
+  const identity = deps.identityOf ?? idOfWin;
+  const known = new Map<string, { keys: Set<string>; first: string }>();
+  const add = (p: string) => {
+    const id = identity(p);
+    if (id === undefined) return;
+    const k = known.get(id);
+    if (k === undefined) known.set(id, { keys: new Set([pathKey(p, "windows")]), first: p });
+    else k.keys.add(pathKey(p, "windows"));
+  };
+  for (const p of places) add(p);
+  for (let p = at, i = 0; i < 128; i++) {
+    const id = identity(p);
+    const k = id === undefined ? undefined : known.get(id);
+    if (k !== undefined && !k.keys.has(pathKey(p, "windows"))) return k.first;
+    const up = win32.dirname(p);
+    if (up === p) break;
+    p = up;
+  }
+  return undefined;
+}
+
+/** The never-list on Windows, the same rules as macOS and Linux read with Windows' separators and drives: a folder on
+ *  another disk (`D:\work\proj`) is given as `/srv/site` is; a whole disk (`D:\`), a system folder (`C:\Windows`,
+ *  `D:\Windows` on a disk that holds a whole system), another account's home (`C:\Users\<other>`), MOSS's own home,
+ *  a PATH folder or tool home, a run-later or secret place (its AppData and the `autoRunEntries`/`secretReadPlaces`
+ *  lists), a git directory, a live mount, or a place the person's read rules name are never given. A UNC folder is
+ *  on a network share, so it asks on a card at every level, as a share does elsewhere. */
+function windowsVerdict(real: string, deps: OutsideDeps, shown: string): OutsideVerdict {
+  const no = (rule: OutsideRule, extra?: string): OutsideVerdict => ({ ok: false, rule, say: SAY[rule](shown, extra) });
+  const within = (p: string, root: string) => pathWithin(p, root, "windows");
+  const key = (p: string) => pathKey(p, "windows");
+  // A plain, absolute, normalised path; where it exists, its own real path (a link, or a second spelling, is refused, not followed).
+  if (!win32.isAbsolute(real)) return no("not-real");
+  const root = win32.parse(real).root;
+  const trimmed = real.replace(/[\\/]+$/, "");
+  if (trimmed.length < real.length && real.length > root.length) return no("not-real");
+  if (win32.normalize(real).replace(/[\\/]+$/, "") !== trimmed) return no("not-real");
+  const canon = realOf(real);
+  if (canon !== undefined && key(canon) !== key(real)) return no("not-real");
+  const at = canon ?? real;
+  const homes = [...new Set([deps.home, realOf(deps.home) ?? deps.home])];
+  const mossNames = deps.mossHome === undefined ? [] : [deps.mossHome, ...(deps.mossHomes?.() ?? [
+    ...deniedMossHomes(deps.mossHome), ...defaultMossHomeSpellings(deps.home), ...renamedFromHomes(deps.home),
+    ...(realOf(deps.home) === undefined || realOf(deps.home) === deps.home ? [] : [...defaultMossHomeSpellings(realOf(deps.home)!), ...renamedFromHomes(realOf(deps.home)!)]),
+  ])];
+  const mosses = [...new Set(mossNames.flatMap((m) => [m, realOf(m) ?? m]))];
+  // A disk's top first (it holds the home too), then the home or a folder above it.
+  if (key(at) === key(root)) return no("root-or-disk");
+  if ((deps.mountPoint ?? (() => false))(at)) return no("root-or-disk");
+  if (homes.some((h) => within(h, at))) return no("home-or-above");
+  // Another way in (a subst drive, a junction target reached by a second name): judged by which folder it really is.
+  const atTop = win32.parse(at).root;
+  const atTopKey = atTop.toLowerCase();
+  const homeTops = [...new Set(homes.map((h) => win32.parse(h).root.toLowerCase()))];
+  const systemPlaces = [...new Set([atTop, ...homeTops].flatMap((t) => WINDOWS_SYSTEM_TOPS.map((s) => win32.join(t, s))))];
+  const second = secondPathWin(at, [...homes, ...mosses, ...systemPlaces], deps);
+  if (second !== undefined) return no("second-path", second);
+  // This computer's system folders (on the home's own drive), and a whole-system disk's, read from that disk's top.
+  const onHomeDrive = homeTops.includes(atTopKey);
+  if (onHomeDrive && systemPlaces.some((s) => win32.parse(s).root.toLowerCase() === atTopKey && (within(at, s) || within(s, at)))) return no("system");
+  if (!homes.some((h) => within(at, h)) && !homeTops.includes(atTopKey)) {
+    const refused = onWindowsSystemDisk(at, deps, within);
+    if (refused !== undefined) return no(refused);
+  }
+  // Another account's home on this computer: `<drive>\Users\<other>` (the shared `Public` folder's insides are shared, not anyone's;
+  // the home's own account folder is this account, judged outside the home by the rules below).
+  for (const h of homes) {
+    const users = win32.join(win32.parse(h).root, "Users");
+    if (!within(at, users) || within(at, h)) continue;
+    const rel = at.slice(users.length).split(/[\\/]+/).filter(Boolean);
+    if ((rel[0] ?? "").toLowerCase() === "public" && rel.length > 1) continue;
+    const ownRel = h.slice(users.length).split(/[\\/]+/).filter(Boolean);
+    if (rel[0] !== undefined && ownRel[0] !== undefined && key(rel[0]) === key(ownRel[0])) continue;
+    return no("other-account");
+  }
+  if (mosses.some((m) => within(m, at) || within(at, m))) return no("moss-home");
+  for (const f of deps.heldFolders()) {
+    if (within(at, f) || within(f, at)) return no("path-folder", key(f) === key(at) ? undefined : win32.basename(f));
+  }
+  // In the home: AppData (where start-up items and settings live), or a run-later or secret place, or a folder holding one.
+  for (const h of homes) {
+    if (!within(at, h)) continue;
+    const rel = at.slice(h.length).split(/[\\/]+/).filter(Boolean);
+    if ((rel[0] ?? "").toLowerCase() === "appdata") return no("protected-place", "is in your AppData folder, where start-up items and settings live");
+    let entries: { path: string }[] = [];
+    try { entries = [...autoRunEntries("windows", h, runLaterExtras("windows", h)), ...secretReadPlaces("windows", h)]; } catch { /* the list can't be read: nothing more is known here */ }
+    const hit = entries.find((e) => within(e.path, at) || within(at, e.path));
+    if (hit !== undefined) {
+      const name = within(hit.path, h) ? hit.path.slice(h.length).replace(/^[\\/]+/, "") : win32.basename(hit.path);
+      return no("protected-place", within(at, hit.path) ? `is, or is inside, ~\\${name}, a place that runs later or keeps secrets` : `holds ~\\${name}, a place that runs later or keeps secrets, so it can't be one folder to write in`);
+    }
+  }
+  // From here the rules read the disk: the folder has to be there, and be a folder itself.
+  let st;
+  try { st = lstatSync(at); } catch { return no("missing"); }
+  if (st.isSymbolicLink() || !st.isDirectory()) return no("not-real");
+  if (deps.pathClass([at]) === "card") return no("git-internals");
+  if (liveMounts.holding(at, "windows") !== undefined) return no("live-mount");
+  const rule = deps.personRule?.(at);
+  if (rule !== undefined) return no("person-rule", rule);
+  if (deps.recheck === true) return { ok: true };
+  const rules: OutsideCardRule[] = [];
+  if ((deps.networkShare ?? ((f: string) => /^\\\\/.test(win32.normalize(f))))(at)) rules.push("network-share");
+  const scanned = deps.scanComplete ?? ((f: string) => gitRunLaterPlaces(f, { home: homes[0]!, os: "windows" }, { left: SCAN_BUDGET }).complete);
+  if (!scanned(at)) rules.push("scan-cut");
+  if (rules.length === 0) return { ok: true };
+  const say = [
+    rules.includes("network-share") ? "It is on a network share: other environments may run files from it." : undefined,
+    rules.includes("scan-cut") ? "It is too large for MOSS to check fully: a git repository kept under another name, or a hooks folder a repository's settings point to, past what MOSS looked through, isn't protected." : undefined,
+  ].filter((x): x is string => x !== undefined).join(" ");
+  return { ok: true, card: { rules, say } };
+}
+
+/** When `at` is on a Windows disk that holds a whole system at its top (two or more of `Users`, `Windows`,
+ *  `Program Files`…), that system's system folders and every account's home, read relative to the disk's top. */
+function onWindowsSystemDisk(at: string, deps: OutsideDeps, within: (p: string, root: string) => boolean): "system" | "other-account" | undefined {
+  const top = (deps.volumeRoot ?? ((f: string) => win32.parse(f).root))(at);
+  if (top === undefined) return undefined;
+  let names: string[] = [];
+  try { names = readdirSync(top).map((n) => n.toLowerCase()); } catch { return undefined; }
+  if (SYSTEM_DISK_MARKERS.filter((m) => names.includes(m)).length < 2) return undefined;
+  if (WINDOWS_SYSTEM_TOPS.some((s) => { const x = win32.join(top, s); return within(at, x) || within(x, at); })) return "system";
+  const users = win32.join(top, "Users");
+  if (within(at, users)) {
+    const rel = at.slice(users.length).split(/[\\/]+/).filter(Boolean);
+    if (!((rel[0] ?? "").toLowerCase() === "public" && rel.length > 1)) return "other-account";
+  }
+  return undefined;
+}
+
 export function outsideFolderVerdict(real: string, deps: OutsideDeps, shown: string = real): OutsideVerdict {
+  if (deps.os === "windows") return windowsVerdict(real, deps, shown);
   const os = deps.os;
   const no = (rule: OutsideRule, extra?: string): OutsideVerdict => ({ ok: false, rule, say: SAY[rule](shown, extra) });
   const key = (p: string) => pathKey(p, os);
@@ -306,7 +448,7 @@ export function outsideFolderVerdict(real: string, deps: OutsideDeps, shown: str
   if (!scanned(at)) rules.push("scan-cut");
   if (rules.length === 0) return { ok: true };
   const say = [
-    rules.includes("network-share") ? "It is on a network share: other computers may run files from it." : undefined,
+    rules.includes("network-share") ? "It is on a network share: other environments may run files from it." : undefined,
     rules.includes("scan-cut") ? "It is too large for MOSS to check fully: a git repository kept under another name, or a hooks folder a repository's settings point to, past what MOSS looked through, isn't protected." : undefined,
   ].filter((x): x is string => x !== undefined).join(" ");
   return { ok: true, card: { rules, say } };

@@ -58,7 +58,7 @@ describe("PermissionGate v1", () => {
   // classification test is gone with it; task_stop's own read-only classification is covered by
   // the "guard" test at the bottom of this file (task_stop is a READ_ONLY member there).
 
-  test("computer (Phase 5 CU) is mutating: ask under ask, allow under auto, deny under plan", () => {
+  test("environment (Phase 5 CU) is mutating: ask under ask, allow under auto, deny under plan", () => {
     expect(gate.evaluate("computer", "ask")).toBe("ask");
     expect(gate.evaluate("computer", "auto")).toBe("allow");
     expect(gate.evaluate("computer", "plan")).toBe("deny");

@@ -343,7 +343,7 @@ describe("the real fence on a real disk", () => {
     expect(pendingFenced({ home: "/h", mossHome: "/h/.moss", os: "linux" })["self-update"]).toEqual([
       "/h/.moss/update", "/h/.moss/bin/plugins", "/h/.moss/bin/plugins.new", "/h/.moss/bin/plugins.old",
       "/h/.moss/bin/daemon/moss-core", "/h/.moss/bin/daemon/moss-core.new", "/h/.moss/bin/daemon/moss-core.old",
-      "/h/.moss/bin/engine.json", "/h/.moss/bin/.install.lock", "/h/.moss/bin/.restarted-into.json",
+      "/h/.moss/bin/engine.json", "/h/.moss/bin/.install.lock", "/h/.moss/bin/.restarted-into.json", "/h/.moss/bin/.code-checks.json",
       "/h/.moss/bin/moss-core", "/h/.moss/bin/moss-core.new", "/h/.moss/bin/moss-core.old",
       "/h/.moss/bin/.new", "/h/.moss/bin/.old", "/h/.moss/install.json",
     ]);
@@ -603,7 +603,7 @@ describe("the real fence on a real disk", () => {
     expect(win.check({ op: "read", path: "\\\\nas\\share\\notes.txt" })).toEqual({ allowed: true });
   });
 
-  test("#205 check 3: shares back to this computer and admin shares are refused; so are drive-relative paths", () => {
+  test("#205 check 3: shares back to this environment and admin shares are refused; so are drive-relative paths", () => {
     const win = new MossFence({ os: "windows", home: "C:\\Users\\me", mossHome: "C:\\Users\\me\\.moss", canonical: (p) => p });
     const host = require("node:os").hostname() as string;
     const tail = "Users\\me\\.moss\\settings.json";

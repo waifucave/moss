@@ -142,7 +142,7 @@ export function runSecretStoreConformance(make: SecretStoreFactory): void {
       expect(await greedy.current("hooks.waifucave.com")).toBeNull();
     });
 
-    test("a headless computer never waits locked: systemd-creds where it works, else a key file labelled plaintext", () => {
+    test("a headless environment never waits locked: systemd-creds where it works, else a key file labelled plaintext", () => {
       const linux = (over: Partial<KeyStoreProbe>): KeyStoreProbe => ({ os: "linux", secretService: "absent", interactive: false, systemdCreds: false, tpm: false, ...over });
       expect(secretKeySourceFor({ os: "windows", interactive: true, systemdCreds: false, tpm: true })).toEqual({ source: "credential-manager", tpm: false });
       expect(secretKeySourceFor(linux({ secretService: "unlocked", interactive: true }))).toEqual({ source: "secret-service", tpm: false });

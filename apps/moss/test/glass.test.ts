@@ -1,7 +1,7 @@
 // MOSS's glass (the owner, 2026-11-22): the list column and the top bars look as MOSS Code's sidebar and bar do. Three things
 // are held here: the window asks for a material only where there is one (a real visible macOS window), the page's styles
-// go see-through only when the page was told it has one, and the tint and the blur are MOSS Code's numbers (the SDK
-// catalog's), which MOSS's own token block must never drift from.
+// go see-through only when the page was told it has one, and the tint and the blur are MOSS Code's numbers (the base
+// theme's sidebar and the SDK catalog's blur), which MOSS's own token block must never drift from.
 import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
@@ -10,6 +10,7 @@ import { CLEAR_BACKING, materialOf, materialOptions } from "../src/main/window-p
 
 const here = import.meta.dir;
 const css = readFileSync(join(here, "..", "src", "window", "window.css"), "utf8");
+const material = readFileSync(join(here, "../../../packages/plugin-sdk/src/ui/ultra-thin-material.css"), "utf8");
 const pages = readFileSync(join(here, "..", "src", "window", "pages.css"), "utf8");
 
 /** The value of a custom property in the light block (`:root {`) or the dark one (the `prefers-color-scheme: dark` block). */
@@ -23,12 +24,18 @@ const norm = (v: string | undefined): string | undefined => (v === undefined ? u
 
 describe("the window's material", () => {
   const real = { platform: "darwin" as const, headless: false, offscreen: false };
-  test("only a real, visible macOS window has one", () => {
+  test("only a visible macOS or supported Windows window has one", () => {
     expect(materialOf(real)).toBe("vibrancy");
     expect(materialOf({ ...real, headless: true })).toBe("none");
     expect(materialOf({ ...real, offscreen: true })).toBe("none");
     expect(materialOf({ ...real, headless: true, offscreen: true })).toBe("none");
-    // No acrylic, no other system's material: Windows and Linux keep their solid colour.
+    // A missing build is not evidence that acrylic is available.
+    const windows = { ...real, platform: "win32" as const, release: "10.0.22621" };
+    expect(materialOf(windows)).toBe("acrylic");
+    expect(materialOf({ ...windows, release: "10.0.22000" })).toBe("none");
+    expect(materialOf({ ...windows, offscreen: true })).toBe("none");
+    expect(materialOf({ ...windows, headless: true })).toBe("none");
+    expect(materialOptions("acrylic", "#FFFFFF")).toEqual({ backgroundColor: CLEAR_BACKING, backgroundMaterial: "acrylic" });
     expect(materialOf({ ...real, platform: "win32" })).toBe("none");
     expect(materialOf({ ...real, platform: "linux" })).toBe("none");
   });
@@ -41,29 +48,43 @@ describe("the window's material", () => {
 });
 
 describe("the glass tint and blur are MOSS Code's, one source of numbers", () => {
-  test("the list's and the bars' tint is the catalog's sidebar tint and title bar tint, light and dark", () => {
-    const side = tokenInfo("sidebar.tint")!;
-    const bar = tokenInfo("titlebar.tint")!;
-    // MOSS Code's sidebar and bar are one tint (the owner, 2026-11-22), so MOSS's list and bars are too.
-    expect([side.default, side.dark]).toEqual([bar.default, bar.dark]);
-    expect(norm(token("light", "--glass-tint"))).toBe(norm(String(side.default)));
-    expect(norm(token("dark", "--glass-tint"))).toBe(norm(String(side.dark)));
+  test("both apps shade the material lightly in light mode and more in dark mode", () => {
+    const theme = JSON.parse(readFileSync(join(here, "../../../plugins/moss/plugins/base-theme/theme.json"), "utf8"));
+    for (const scheme of ["light", "dark"] as const) {
+      const tint = token(scheme, "--glass-tint")!;
+      expect(norm(tint)).toBe(norm((scheme === "light" ? theme : theme.dark).tokens["plugin.moss.sidebar.tint"]));
+      expect(norm(tint)).toBe(scheme === "light" ? "#0000000a" : "#00000059");
+    }
   });
   test("the blur is the catalog's title bar blur", () => {
     expect(token("light", "--glass-blur")).toBe(String(tokenInfo("titlebar.blur")!.default));
   });
-  test("the bars use that tint and that blur, over the column they float on", () => {
+  test("the bars float over the column and back themselves with the content plane at a high alpha under a heavy blur, so a line scrolled under one is not readable", () => {
     const rule = /\.conversation__head, \.page__head, \.panel__head \{([^}]*)\}/.exec(css)?.[1] ?? "";
     expect(rule).toContain("position: absolute");
-    expect(rule).toContain("background: var(--glass-tint)");
-    expect(rule).toContain("backdrop-filter: blur(var(--glass-blur)) saturate(1.6)");
+    expect(rule).toContain("--cl-tint: var(--bar-tint)");
+    expect(rule).toContain("--cl-radius: var(--bar-blur)");
+    expect(rule).toContain("background: var(--cl-material-fill)");
+    expect(rule).toContain("backdrop-filter: var(--cl-material-filter)");
+    expect(material).toContain("--cl-material-fill: var(--cl-title-fill, var(--cl-tint))");
+    expect(material).toContain("blur(var(--cl-bar-softness, var(--cl-radius)))");
+    for (const scheme of ["light", "dark"] as const) {
+      const tint = /^#([0-9a-f]{6})([0-9a-f]{2})$/i.exec(token(scheme, "--bar-tint") ?? "");
+      expect(tint, `${scheme} bar tint`).not.toBeNull();
+      // The plane the bar floats over (`--bg`), at 90% or more.
+      expect(tint![1]!.toLowerCase()).toBe((token(scheme, "--bg") ?? "").replace("#", "").toLowerCase());
+      expect(parseInt(tint![2]!, 16) / 255).toBeGreaterThanOrEqual(0.9);
+    }
+    expect(Number.parseInt(token("light", "--bar-blur") ?? "0", 10)).toBeGreaterThanOrEqual(20);
   });
 });
 
 describe("the page goes see-through only where it has a material", () => {
   test("the list is the glass only under data-translucent; its solid colour stays the rule everywhere else", () => {
     expect(css).toMatch(/\.list \{[^}]*background: var\(--list-bg\)/);
-    expect(css).toMatch(/:root\[data-translucent\] \.list \{ background: var\(--glass-tint\); \}/);
+    expect(css).toMatch(/:root\[data-translucent\] \.list \{[^}]*--cl-tint: var\(--glass-tint\);[^}]*background: var\(--cl-material-fill\);/);
+    expect(material).toContain("color-mix(in srgb, var(--cl-solid) 94%, var(--cl-tint))");
+    expect(material).toContain("color-mix(in srgb, var(--cl-side-tone) var(--cl-side-cover, 61%), transparent)");
     expect(css).toMatch(/:root\[data-translucent\] body \{ background: transparent; \}/);
     // Nothing else of the page goes see-through: the middle and the panel keep their own planes.
     expect(css).toMatch(/\.middle \{[^}]*background: var\(--bg\)/);
@@ -92,7 +113,7 @@ describe("the page goes see-through only where it has a material", () => {
 
 describe("nothing is born hidden under a bar", () => {
   test("the scrolling areas start below the bar (their top padding holds it), unless a card waits", () => {
-    expect(css).toMatch(/\.messages \{[^}]*padding: calc\(var\(--under\) \+ 18px\) 22px 8px/);
+    expect(css).toMatch(/\.messages \{[^}]*padding: calc\(var\(--under\) \+ 18px\) 22px 28px/);
     expect(css).toMatch(/\.page__body \{[^}]*padding: calc\(var\(--under\) \+ 18px\) 22px 28px/);
     expect(pages).toMatch(/\.ma2-settings__nav \{[^}]*padding: calc\(var\(--under\) \+ 14px\)/);
     expect(css).toMatch(/--under: var\(--bar-h\)/);
@@ -114,5 +135,13 @@ describe("nothing is born hidden under a bar", () => {
     expect(css).toMatch(/\.panel__head \{[^}]*-webkit-app-region: drag/);
     expect(css).toContain(".conversation__head > *, .page__head > * { -webkit-app-region: no-drag; }");
     expect(css).toContain(".panel__head > * { -webkit-app-region: no-drag; }");
+  });
+});
+
+describe("links", () => {
+  test("a link is drawn in the text colour with an underline, in light and dark, never blue", () => {
+    for (const scheme of ["light", "dark"] as const) expect(token(scheme, "--link")).toBe("var(--text)");
+    expect(css).not.toMatch(/#0B63C5|#6CAEFF/i);
+    expect(/^a \{[^}]*color: var\(--link\);[^}]*text-decoration: underline;/m.test(css)).toBe(true);
   });
 });

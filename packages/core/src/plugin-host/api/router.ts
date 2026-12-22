@@ -92,7 +92,7 @@ export function createApiRouter(o: ApiRouterOptions): ApiRouter {
       throw new ContractError("refused", refusal(path, call.process, target), { call: path });
     }
     const fn = handlerOf(o.handlers, path);
-    if (fn === undefined) throw new ContractError("refused", `${path} is not served on this computer`, { call: path });
+    if (fn === undefined) throw new ContractError("refused", `${path} is not served on this environment`, { call: path });
     return await fn({ pluginId: call.pluginId, process: call.process, caller: call.caller, record, path, ...(call.session !== undefined ? { session: call.session } : {}), ...(call.invocation !== undefined ? { invocation: call.invocation } : {}) }, call.args);
   };
 }

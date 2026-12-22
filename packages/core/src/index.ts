@@ -4,13 +4,17 @@ export { startDaemon, stopOnSignals, stopWithin, STOP_BUDGET_MS, CORE_VERSION, t
 export { bootstrapMossDir, resolveMossHome, isDefaultMossHome } from "./moss-dir";
 export { resolveEndpoint, homePipeId, isPipe, endpointPresent, WINDOWS_PIPE_PREFIX, type DaemonPlatform, type Endpoint } from "./platform/transport";
 export {
-  loginEnable, loginDisable, loginRemove, loginStatus, readUnit, liveLoginOsDeps, bunRunner, startDaemonThroughOs, windowsUserSid, windowsProfilePath, parseProfileImagePath, stopDaemonCleanly, stopThroughOs,
+  loginEnable, loginDisable, loginRemove, loginStatus, enableWouldChangeNothing, disableWouldChangeNothing, readUnit, liveLoginOsDeps, bunRunner, startDaemonThroughOs, windowsUserSid, windowsProfilePath, parseProfileImagePath, stopDaemonCleanly, stopThroughOs,
   hostExecutable, renderLaunchdPlist, renderSystemdUnit, renderSchtasksXml, schtasksFallbackProblem, loginLabel, loginUnitPath,
   systemdUnitName, schtasksTaskName, SUPERVISE_ARGS,
   superviseLoop, backoffMs, UPDATE_RESTART_EXIT_CODE,
   type LoginSpec, type LoginOsDeps, type LoginStatus, type LoginState, type Runner, type DaemonStartResult, type CleanStopResult, type CleanStopDeps,
   type SuperviseDeps, type SuperviseResult, type DaemonRun,
 } from "./platform/login";
+// An uninstaller's hand-over to the app that stays (`autostart refresh --leaving`) and the host's end with the engine (`autostart stop`).
+export { endHostTask, existsOutside, loginRefresh } from "./platform/login";
+export { FileHeld, heldWait, type HeldWait } from "./platform/rename-retry";
+export { printAndOpenUrl, openerArgv, type OpenUrlDeps } from "./platform/open-url";
 export {
   DaemonPair, appRestartPlan, resolveAppLauncher, appStarter, startDaemonPairSide, PAIR_DEFAULTS,
   mintAppToken, removeAppToken, writeAppStart, appTokenPath, appStartPath, APP_TOKEN_FILE, APP_START_FILE, proveDaemon, checkDaemonProof,
@@ -23,6 +27,8 @@ export { resolveMossCaller, isFencedCaller, gateMossRequest, SessionProcesses, t
 export { mossCall } from "./ipc/moss-client";
 export { UpdateGate, UpdateRestartingRefusal, isUpdateRestarting, UPDATE_RESTARTING_MESSAGE, type BusySource, type GateVerdict } from "./update/gate";
 export { type SelfUpdate } from "./update/service";
+// The login start's own check: no MOSS app installed any more retires the login item (`moss-core supervise`, login-start-check.ts).
+export { appPresence, isServerHome, loginCheckApplies, retireLoginItem, repointHostUnit, SERVER_RECORD, type AppPresence, type RetireResult } from "./platform/login";
 export { INSTALL_MARKER, parseInstallMarker, readInstallMarker, removeInstallMarker, updatesItself, writeInstallMarker, type InstallChannel, type InstallKind, type InstallMarker } from "./update/install-marker";
 export { createMossServer, MossRpcError, bridgeMethodHandlers, laneMethodHandlers, type LaneMethodHandler, type MossConn, type MossServer, type MossServerDeps, type MossHandler, type BridgeGate, type BridgeMethods, type BridgeVerdict } from "./ipc/moss";
 export { linkClientServer, mountMossRemoteClients, LINK_CONN_ID_BASE, type MossRemoteClientsOptions } from "./ipc/link-clients";
@@ -58,6 +64,7 @@ export * from "./fence/win-first-run";
 export { homeItemLinksWin, linkAdvice } from "./fence/win-home-registry";
 export { claimDaemonChildren, spawnDisclaimed, type DisclaimedProcess } from "./platform/daemon-children";
 export { runEngineInstall, runEngineReset, ENGINE_INSTALL_USAGE, ENGINE_RESET_USAGE } from "./update/engine-install-command";
+export { ENGINE_BUILD } from "./engine-build";
 export { runErase, ERASE_USAGE } from "./deletion/erase-command";
 export { dropMossOsItems } from "./deletion/erase-home";
 export { tombstoneProblem } from "./deletion/tombstones";
@@ -349,6 +356,7 @@ export {
 } from "./migration/project-files";
 
 export { sandboxBindModeLine } from "./runtime-sdk/mode-options";
+export { installUnhandledRejectionGuard, uninstallUnhandledRejectionGuard, unhandledErrorCount, describeUnhandledRejection } from "./unhandled-rejections";
 export { installDaemonLogFile, daemonLogPathFor, DAEMON_LOG_FILE, DAEMON_LOG_MAX_BYTES, type DaemonLogFileHandle } from "./daemon-log-file";
 export { MossSecretStore, openMossSecretStore, secretStoreWarning, probeSystemdCreds, systemdCredsKey, KeychainValues, EncryptedFileValues, bunVault, memoryVault, vaultKey, keyFileKey, type Vault, type ValueBackend } from "./secrets/moss-secret-store";
 export * as registry from "./registry/index";

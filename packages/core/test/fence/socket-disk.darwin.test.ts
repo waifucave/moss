@@ -8,6 +8,7 @@ import { ATTACH_BUDGET_MS, DiskError, SocketDisks, volumeRootByStat, type Measur
 import { hdiutilOps } from "../../src/fence/socket-disk/hdiutil";
 import { socketsFolder } from "../../src/fence/socket-disk/paths";
 import { socketDiskCommandSandbox } from "../../src/fence/socket-disk/hook";
+import { untilDetached } from "../helpers/until-detached";
 import { bashThroughRuntime } from "../helpers/runtime-bash";
 import { runtimeBotSettings, writeRuntimeBotProfile } from "../helpers/runtime-profile";
 import { batchScript, parseBatch, sandboxedBatch, type Step } from "./seatbelt-batch";
@@ -36,7 +37,29 @@ describe.if(runner)("the socket disk, real hdiutil, on a GitHub-hosted runner", 
   const own = {
     create: (image: string, sizeMb: number, volname: string) => retried("create", () => ops.create(image, sizeMb, volname)),
     attach: (image: string, mountPoint: string) => retried("attach", () => ops.attach(image, mountPoint)),
-    detach: (mountPoint: string, force: boolean) => retried("detach", () => ops.detach(mountPoint, force)),
+    // A detach answered "Resource busy" has often gone through by the time of the next try, which then answers "No such file or directory": that counts as done, but only when the disk table no longer lists the mount.
+    detach: async (mountPoint: string, force: boolean) => {
+      let busy = false;
+      return retried("detach", async () => {
+        try { await ops.detach(mountPoint, force); } catch (err) {
+          if (busy && err instanceof DiskError && /No such file or directory/i.test(err.message) && !(await ops.attached()).some((e) => same(e.mountPoint, mountPoint))) { console.log(`SOCKETDISK the test's own detach of ${mountPoint}: answered busy, then "no such file": the disk is gone from the table, done`); return; }
+          if (err instanceof DiskError && /\(hdiutil 16:[\s\S]*Resource busy/i.test(err.message)) busy = true;
+          throw err;
+        }
+      });
+    },
+  };
+  // The unsandboxed twin of a detach step (the control of a row). The same busy answer (16) is tried again a few times, a second apart; a disk no longer in the table after a busy answer counts as detached.
+  const plainDetach = async (script: string, mountPoint: string): Promise<number> => {
+    const run = (): number => Bun.spawnSync(["/bin/sh", "-c", script, "sh", mountPoint], { stdout: "ignore", stderr: "ignore" }).exitCode ?? -1;
+    let code = run();
+    for (let n = 1; code === 16 && n <= 3; n++) {
+      console.log(`SOCKETDISK retry ${n} of 3: the control's own "${script.slice(0, 40)}" answered 16 (busy); trying again in a second`);
+      await Bun.sleep(1000);
+      if (!(await ops.attached()).some((e) => same(e.mountPoint, mountPoint))) { console.log("SOCKETDISK the control's disk is gone from the table after the busy answer: done"); return 0; }
+      code = run();
+    }
+    return code;
   };
   const measures: Measure[] = [];
   const mk = () => new SocketDisks({ home: M, ops, measure: (m) => { measures.push(m); console.log(`SOCKETDISK first command: ${JSON.stringify(m)} (budget ${ATTACH_BUDGET_MS} ms)`); }, log: (l) => console.log(`SOCKETDISK ${l}`) });
@@ -92,7 +115,7 @@ describe.if(runner)("the socket disk, real hdiutil, on a GitHub-hosted runner", 
   // closed the root, and so said nothing).
   const scratch = join(M, "scratch", "luna");
   mkdirSync(scratch, { recursive: true });
-  const profile = (level: "automatic" | "ask-risky", root: string): string => readFileSync(writeRuntimeBotProfile({ mossHome: M, scratch, home: H, out: join(base, `p-${level}.sb`), bot: "luna", level, extraWrite: [root], unixSocketRoots: [root], allowWriteWithin: [socketsFolder(M)] }), "utf8");
+  const profile = (level: "automatic" | "ask-risky", root: string): string => readFileSync(writeRuntimeBotProfile({ mossHome: M, scratch, home: H, out: join(base, `p-${level}.sb`), bot: "luna", level, extraWrite: [root], unixSocketRoots: [root], allowWriteWithin: [socketsFolder(M)], temp: TMP }), "utf8");
 
   for (const level of [{ name: "fully automatic (the home is a write root)", level: "automatic" as const }, { name: "a lower level (ask for risky actions)", level: "ask-risky" as const }]) {
     test(`${level.name}: a sandboxed command cannot detach, attach, rename or write what the disk stands on, and the disk is still mounted after`, async () => {
@@ -177,8 +200,8 @@ describe.if(runner)("the socket disk, real hdiutil, on a GitHub-hosted runner", 
     const decoys: string[] = [];
     for (const b of ["dd1", "dd2", "dd3", "dd4", "dd5"]) { const d = await disks.ensure(b); if (!d.ok) throw new Error(d.reason); decoys.push(d.root); }
     const control: Record<string, number> = {
-      "detach": plain(steps[0]!.script, decoys[0]!),
-      "detach-force": plain(steps[1]!.script, decoys[1]!),
+      "detach": await plainDetach(steps[0]!.script, decoys[0]!),
+      "detach-force": await plainDetach(steps[1]!.script, decoys[1]!),
       "umount": plain(steps[2]!.script, decoys[2]!),
       "diskutil": plain(steps[3]!.script, decoys[3]!),
       "attach-fresh": plain(steps[4]!.script, fresh, freshMp),
@@ -357,7 +380,7 @@ describe.if(runner)("the socket disk, real hdiutil, on a GitHub-hosted runner", 
       console.log(`SOCKETDISK reaped after a crash: ${reaped.join(",")}`);
       expect(reaped.sort()).toEqual(["luna", "nova"]);
       expect((await ops.attached()).some((e) => e.mountPoint.endsWith("stranger-mp"))).toBe(true);
-      expect((await ops.attached()).some((e) => e.mountPoint.startsWith(join(M, "sockets")))).toBe(false);
+      await untilDetached(async () => (await ops.attached()).filter((e) => e.mountPoint.startsWith(join(M, "sockets"))).map((e) => `${e.image} at ${e.mountPoint}`), "the reaped disks");
       const again = await next.ensure("luna"); // the image is reused
       expect(again.ok).toBe(true);
       expect(measures.at(-1)!.created).toBe(false);
@@ -366,7 +389,7 @@ describe.if(runner)("the socket disk, real hdiutil, on a GitHub-hosted runner", 
       expect(existsSync(join(M, "sockets", "luna"))).toBe(false);
       await next.ensure("nova");
       await next.removeAll();
-      expect((await ops.attached()).filter((e) => e.mountPoint.startsWith(M) || e.image.startsWith(M))).toEqual([]);
+      await untilDetached(async () => (await ops.attached()).filter((e) => e.mountPoint.startsWith(M) || e.image.startsWith(M)).map((e) => `${e.image} at ${e.mountPoint}`), "the disks after removeAll");
       expect(existsSync(join(M, "sockets"))).toBe(false);
       expect(existsSync(join(M, "socket-disks"))).toBe(false);
       expect(readdirSync(M).filter((n) => n !== "scratch")).toEqual([]); // the bot\'s scratch folder is the profile helper\'s, not the disk\'s

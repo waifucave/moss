@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
-import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, realpathSync as realpathJs, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { readSdkGlobalConfig } from "@waifucave/moss-core";
@@ -10,6 +10,9 @@ import {
   renderMcpAddOutcome, renderMcpRemoveOutcome, renderMcpGetOutcome, mossMcpConfigPath,
   type McpDoor, type McpRouteDeps,
 } from "../src/mcp-cli";
+
+// The native form: a Windows runner's temp folder is spelled with an 8.3 short name (RUNNER~1) that git and the product report in full.
+const realpathSync = realpathJs.native;
 
 describe("parseMcpAddArgs", () => {
   test("name + command, no flags", () => {

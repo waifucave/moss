@@ -6,7 +6,7 @@ import { ruleSandboxPathsFor } from "@waifucave/clover-agent-runtime/sandbox";
 import { mkdirSync, mkdtempSync, linkSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { patternForms, windowsRegexSource, PERSON_READ_RULES_MAX, personReadDenied, personReadRefusal, personReadRules } from "../../src/fence/person-reads";
+import { identOf, patternForms, windowsRegexSource, PERSON_READ_RULES_MAX, personReadDenied, personReadRefusal, personReadRules } from "../../src/fence/person-reads";
 
 const HOME = "/Users/pat";
 const SDK = "/Users/pat/.moss/sdk";
@@ -88,7 +88,7 @@ describe("what can't be held is said", () => {
     expect(linux.partial.map((p) => p.why)).toEqual(["linux-pattern", "plugins-unfenced"]);
     expect(linux.partial[0]!.rule).toBe("Read(**/.env)");
     expect(linux.partial[0]!.say).toContain("only inside the folders they can write");
-    expect(linux.partial[0]!.say).toContain("another of your computers");
+    expect(linux.partial[0]!.say).toContain("another of your environments");
     expect(linux.partial[1]!.say).toContain("plugins start");
     expect(rules(["Read(**/.env)"], { os: "macos" }).partial).toEqual([]);
   });
@@ -132,7 +132,7 @@ describe("the forms that name nothing, and the Windows commands", () => {
     const pat = d.partial.filter((p) => p.why === "windows-pattern");
     expect(pat.map((p) => p.rule)).toEqual(["Read(**/.env)"]);
     expect(pat[0]!.say).toContain("only inside the folders they can write");
-    expect(pat[0]!.say).toContain("a command another of your computers runs here");
+    expect(pat[0]!.say).toContain("a command another of your environments runs here");
     expect(rules(["Read(~/a/**)"], { os: "macos" }).partial.some((p) => p.why === "windows-pattern")).toBe(false);
     expect(rules([], { os: "windows" }).partial).toEqual([]);
     // A home called `pat (x)`: the place is the folder as it is (the runtime's mapping escaped the parentheses and its backslashes are separators too).
@@ -249,5 +249,33 @@ describe("a home the runtime cannot map back to the real folder is SAID, never s
       const r = personReadRules({ user: ["Read(~/notes/**)", "Read(~/keys/id_*)"], userHome: home, sdkHome: `${home}/.moss/sdk`, os: "macos" });
       expect([home, r.partial.map((p) => p.why)]).toEqual([home, []]);
     }
+  });
+});
+
+describe("a file's identity keeps all its bits", () => {
+  test("two sibling files whose numbers differ only above 2^53 are told apart, and a file's own name for it is the same", () => {
+    const big = 2n ** 60n;
+    const stat = (p: string, o: { bigint: true }) => {
+      expect(o.bigint).toBe(true);
+      return { isFile: () => !p.endsWith("dir"), dev: 7n, ino: p.endsWith("secret.txt") ? big : p.endsWith("f.txt") ? big + 1n : 5n };
+    };
+    expect(identOf("/p/secret.txt", stat)).not.toBe(identOf("/p/f.txt", stat));
+    expect(identOf("/p/secret.txt", stat)).toBe(identOf("/p/secret.txt", stat));
+    expect(identOf("/p/dir", stat)).toBeUndefined();
+    expect(identOf("/p/gone", () => { throw new Error("ENOENT"); })).toBeUndefined();
+  });
+
+  test("a rule's file is refused and its sibling is read, by identity as by name", () => {
+    const dir = realpathSync(mkdtempSync(join(tmpdir(), "moss-ident-")));
+    try {
+      writeFileSync(join(dir, "secret.txt"), "s");
+      writeFileSync(join(dir, "f.txt"), "f");
+      linkSync(join(dir, "secret.txt"), join(dir, "other-name"));
+      const r = personReadRules({ user: ["Read(~/secret.txt)"], userHome: dir, sdkHome: join(dir, "sdk") });
+      const o = { userHome: dir };
+      expect(personReadDenied(join(dir, "secret.txt"), r, o)).toBeDefined();
+      expect(personReadDenied(join(dir, "other-name"), r, o)).toBeDefined();
+      expect(personReadDenied(join(dir, "f.txt"), r, o)).toBeUndefined();
+    } finally { rmSync(dir, { recursive: true, force: true }); }
   });
 });

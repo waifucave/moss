@@ -551,7 +551,7 @@ describe("the move aside (§3b)", () => {
 describe("what the bot reads", () => {
   test("moved, said and left lines in the note; the unchecked folder and what wasn't moved as end problems", () => {
     const e = peerEndOf(ROOT, { moved: [{ path: "a", why: "w", to: "q" }], notMoved: [{ path: "b", why: "x" }], unchecked: ["c"], said: ["moss: d"] });
-    expect(e.note).toContain("a (w) was moved aside into this computer's quarantine");
+    expect(e.note).toContain("a (w) was moved aside into this environment's quarantine");
     expect(e.note).not.toContain("into q\n");
     expect(e.note).toContain("couldn't fully check");
     expect(e.endProblems).toEqual({ unswept: [{ root: ROOT, why: "c" }], notMoved: [{ path: "b", why: "x" }] });

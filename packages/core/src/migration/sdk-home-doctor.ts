@@ -78,7 +78,7 @@ export function sdkHomeDoctorLines(home: string): string[] {
     const records = [...(existsSync(live) ? [live] : []), ...archivedApprovedRecords(home)];
     for (const record of records) {
       const n = projectCount(record);
-      if (n > 0) lines.push(`approved rules: ${n} project(s) still have "in this project" answers in the old record ${record} — run \`moss migrate-project\` in each to move them into its .moss/settings.local.json`);
+      if (n > 0) lines.push(`approved rules: ${n} folder(s) still have "in this folder" answers in the old record ${record} — run \`moss migrate-project\` in each to move them into its .moss/settings.local.json`);
     }
 
     if (existsSync(join(home, "runtimes", "runtime-state.db"))) {

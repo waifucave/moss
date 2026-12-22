@@ -377,6 +377,9 @@ export function planMemoryKeyMigration(deps: {
    *  nothing about the zod shape, the same convention `memory-dir.ts` follows. */
   memoryDirectory?: string;
   fs?: MemoryKeyFs;
+  /** Each cwd's memory key as `compatibilityKeys` gives it, worked out off the loop beforehand (`projectKeysOffLoop`);
+   *  a cwd it doesn't know is asked directly. */
+  memoryKeyOf?: (cwd: string) => string | undefined;
 }): MemoryKeyPlan {
   const { rs, home, store } = deps;
   const fs = deps.fs ?? NODE_FS;
@@ -409,7 +412,7 @@ export function planMemoryKeyMigration(deps: {
   const destinationFor = (cwd: string): string => {
     const cached = destinations.get(cwd);
     if (cached !== undefined) return cached;
-    const key = compatibilityKeys(cwd).memoryProjectKey;
+    const key = deps.memoryKeyOf?.(cwd) ?? compatibilityKeys(cwd).memoryProjectKey;
     destinations.set(cwd, key);
     return key;
   };

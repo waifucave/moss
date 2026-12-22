@@ -9,7 +9,7 @@ export { AgentStatus, AgentTab } from "./Tabs";
 export { NewSession, agentsHere, type NewSessionAgent } from "./NewSession";
 export { BotTab, Window, type WindowProps } from "./Window";
 export { PanelEmpty, PanelHost } from "./PanelHost";
-export { belongsIn, CODE_ONLY, PANEL_VIEWS, PanelToggles, toggleView, VIEWS_BY_KIND } from "./PanelToggles";
+export { belongsIn, CODE_ONLY, PANEL_VIEWS, PanelToggles, SHORTCUTS, VIEWS_BY_KIND } from "./PanelToggles";
 export type * from "./panel-types";
 export { TOKENS } from "./tokens";
 export { ChromeContext, useChrome, type ChromeApi, type ChromePartId } from "./chrome";

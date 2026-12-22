@@ -33,6 +33,20 @@ object Decode {
         return o["en"].str() ?: o.values.firstNotNullOfOrNull { it.str() }
     }
 
+    fun sessionLink(event: JsonElement?): EngineEvent.SessionLink? {
+        if (event["type"].str() != "session_link") return null
+        return liveSessionLink(event["from"]["end"].str(), event["link"].str(),
+            event["from"]["session"].str(), event["to"]["session"].str())
+    }
+
+    fun activity(item: JsonElement?, kind: String = "bots"): BotActivity? {
+        val subject = item["subject"]
+        if (subject["kind"].str() != kind) return null
+        val id = subject["id"].str()?.takeIf { it.length in 1..256 } ?: return null
+        val mood = BotMood.entries.firstOrNull { it.name == item["state"].str() } ?: return null
+        return BotActivity(id, mood, item["since"].long() ?: return null)
+    }
+
     private fun sealed(e: JsonElement?, clean: (String) -> String): SealedValue? {
         val o = e.obj() ?: return null
         return when (o["type"].str()) {
@@ -115,6 +129,86 @@ class EngineCalls(private val call: suspend (method: String, params: JsonObject)
     /** Follows a session live (its events come as the core's `SessionEvent`s); with `since`, the ones after it come first. */
     suspend fun sessionAttach(id: String, since: Long?) { call("session.attach", p("id" to id, "since" to since)) }
     suspend fun sessionDetach(id: String) { call("session.detach", p("id" to id)) }
+    /** Extra canvas fields the shared session row does not carry. Never read conversation text for a line. */
+    suspend fun organizeSession(id: String, edit: SessionEdit) {
+        val field = when (edit) {
+            is SessionEdit.Title -> "title" to JsonPrimitive(edit.value.trim())
+            is SessionEdit.Pinned -> "pinned" to JsonPrimitive(edit.value)
+            is SessionEdit.Archived -> "archived" to JsonPrimitive(edit.value)
+        }
+        val payload = JsonObject(mapOf("id" to JsonPrimitive(id), "edit" to JsonObject(mapOf(field))))
+        check(call("session.organize", payload)["ok"].bool() == true)
+    }
+
+    suspend fun sessionChanges(id: String): SessionChanges {
+        val result = call("session.diff", p("id" to id))
+        require(result["files"] is JsonArray)
+        return SessionChanges(result["files"].arr().map { file ->
+            val lines = file["hunks"].arr().flatMap { hunk ->
+                listOf(PatchLine("header", clean(hunk["header"].str().orEmpty()))) +
+                    hunk["lines"].arr().map { PatchLine(it["kind"].str().orEmpty(), clean(it["text"].str().orEmpty())) }
+            }
+            FileChange(clean(requireNotNull(file["path"].str())), clean(file["status"].str().orEmpty()),
+                file["added"].long()?.toInt() ?: 0, file["removed"].long()?.toInt() ?: 0, lines,
+                file["from"].str()?.let(clean), file["binary"].bool() == true, file["tooLarge"].bool() == true)
+        }, result["notice"].str()?.let(clean))
+    }
+
+    suspend fun sessionFiles(id: String, path: String, offset: Long): SessionFilePage {
+        val result = call("session.files", p("id" to id, "path" to path, "offset" to offset))
+        val entries = (result["entries"] as? JsonArray)?.mapNotNull { item ->
+            val name = item["name"].str() ?: return@mapNotNull null
+            if (clean(name) != name || runCatching { childPath(path, name) }.isFailure) return@mapNotNull null
+            FolderItem(name, item["folder"].bool() ?: return@mapNotNull null)
+        }
+        val bytes = result["data"].str()?.let {
+            require(it.length <= 700000)
+            java.util.Base64.getDecoder().decode(it)
+        }
+        return SessionFilePage(entries, bytes, result["next"].long(), result["size"].long(), result["modified"].long())
+    }
+
+    suspend fun codeDirectory(): CodeDirectory {
+        suspend fun read(method: String): JsonElement? = try { call(method, p()) }
+            catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (_: Exception) { null }
+        val computers = read("computer.list")["computers"].arr().mapNotNull { item ->
+            val name = item["name"].str()?.let(clean) ?: return@mapNotNull null
+            CodeEnvironment(name, item["state"].str())
+        }
+        val details = read("session.list")["sessions"].arr().mapNotNull { item ->
+            val id = item["id"].str() ?: return@mapNotNull null
+            val starter = item["startedBy"]
+            val kind = starter["kind"].str()
+            val parent = if (kind == "bot") starter["bot"].str() else starter["session"].str()
+            val agents = item["subagents"].arr().mapNotNull agent@{ agent ->
+                AgentRow(agent["id"].str() ?: return@agent null, clean(agent["name"].str().orEmpty()),
+                    clean(agent["state"].str() ?: return@agent null), agent["model"].str()?.let(clean))
+            }
+            id to SessionDetail(kind, parent, item["effort"].str()?.let(clean), agents)
+        }.toMap()
+        val pairs = read("session.links")["pairs"]
+        val edges = pairs.arr().mapNotNull { item ->
+            val from = item["from"]["session"].str() ?: return@mapNotNull null
+            val target = item["to"]["session"].str() ?: return@mapNotNull null
+            from to target
+        }
+        return CodeDirectory(computers, details, edges, linksAvailable = pairs is JsonArray)
+    }
+
+    suspend fun routines(bot: String): List<PhoneRoutine> {
+        val listed = call("routine.list", p("bot" to bot))["routines"] as? JsonArray
+            ?: throw IllegalStateException("Routines unavailable")
+        return listed.mapNotNull { item ->
+            if (item["bot"].str() != bot) return@mapNotNull null
+            PhoneRoutine(item["id"].str() ?: return@mapNotNull null, bot,
+                clean(item["name"].str() ?: return@mapNotNull null),
+                clean(item["state"].str() ?: return@mapNotNull null),
+                item["triggers"].arr().mapNotNull { it["summary"].str()?.let(clean) },
+                item["nextRunAt"].long(), item["pausedWhy"].str()?.let(clean), item["lastRunAt"].long())
+        }
+    }
+
+    suspend fun botActivity(kind: String = "bots") = call("activity.list", p("kind" to kind))["activity"].arr().take(4096).mapNotNull { Decode.activity(it, kind) }
     suspend fun devices(): List<Decode.Device> = Decode.devices(call("device.list", p()), clean)
     /** Each bot's stored model (`bot.records`: as it was asked for; absent when none was), by id. */
     suspend fun botStoredModels(): Map<String, String?> =

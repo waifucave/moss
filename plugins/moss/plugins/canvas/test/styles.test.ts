@@ -10,6 +10,8 @@ const rules = parseCss(css);
 /** What may move, fade, blur or transform. The canvas holds no sealed frame anywhere (no card, no `Card*` element:
  *  approvals stay in the session's tab), so these are listed to say what each one is, not to fence a frame. */
 const LEAVES = [
+  // The fade (docs/brand.md): a mask over a text's end, on the text itself, which holds nothing.
+  ".cv-summary", ".cv-title", ".cv-meta", ".cv-status__text", ".cv-last", ".cv-step__value",
   ".cv-ring::before", // the light round a running block (rotates)
   ".cv-dot", // the status dot (breathes while waiting)
   ".cv-card", // an ended block, dimmed
@@ -60,8 +62,17 @@ describe("the canvas stylesheet", () => {
     expect(rules.filter((r) => r.prelude.startsWith(".cv-port[data-port")).length).toBe(4);
   });
 
+  test("a text that does not fit fades, never an ellipsis", () => {
+    expect(rules.filter((r) => r.declarations.some((d) => d.value.includes("ellipsis"))).map((r) => r.prelude)).toEqual([]);
+    for (const sel of [".cv-summary", ".cv-title", ".cv-meta", ".cv-status__text", ".cv-last", ".cv-step__value"]) {
+      const r = rules.find((x) => x.context.length === 0 && x.prelude.split(",").map((p) => p.trim()).includes(sel))!;
+      expect([sel, r.declarations.find((d) => d.property === "animation-timeline")?.value]).toEqual([sel, "scroll(self inline)"]);
+    }
+  });
+
   test("animations run only on a running or waiting block and on a wave: a still canvas animates nothing", () => {
-    const animated = rules.filter((r) => r.context.length === 0 && r.declarations.some((d) => d.property === "animation" && d.value !== "none")).map((r) => r.prelude);
+    // The fade (docs/brand.md) is not motion: it follows a text's own overflow (its scroll timeline), so it is left out here.
+    const animated = rules.filter((r) => r.context.length === 0 && r.declarations.some((d) => d.property === "animation" && d.value !== "none" && d.value !== "cl-fade-end linear both")).map((r) => r.prelude);
     expect(animated.sort()).toEqual([
       ".cv-dotflash", ".cv-march__rect", ".cv-node[data-motion=\"running\"] .cv-dot", ".cv-node[data-motion=\"waiting\"] .cv-dot", ".cv-ring::before", ".cv-ring[data-handover]::before",
       // A message, only while one crosses (Canvas.tsx draws it then): its light, the timer, the blocks' reactions.

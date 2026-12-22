@@ -136,6 +136,12 @@
                   "default": true,
                   "type": "boolean"
                 },
+                "canOrchestrate": {
+                  "type": "boolean"
+                },
+                "outsideSessions": {
+                  "type": "boolean"
+                },
                 "computers": {
                   "maxItems": 256,
                   "type": "array",
@@ -277,7 +283,7 @@
                   "type": "string",
                   "minLength": 1,
                   "maxLength": 4096,
-                  "pattern": "^(home|bots)(\\/|$)"
+                  "pattern": "^(home|bots|disk)(\\/|$)"
                 }
               },
               "required": [
@@ -296,8 +302,116 @@
         "additionalProperties": false
       }
     },
+    "agent.listOutside": {
+      "doc": "List saved conversations reported by an installed local coding agent. Only the engine holds their ACP ids.",
+      "owner": "K",
+      "direction": "to-daemon",
+      "roles": [
+        "app"
+      ],
+      "userOnly": true,
+      "windowOnly": true,
+      "params": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "backend": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128
+          }
+        },
+        "required": [
+          "backend"
+        ],
+        "additionalProperties": false
+      },
+      "result": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "sessions": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "token": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 64
+                },
+                "folder": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 4096
+                },
+                "title": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 120
+                },
+                "updatedAt": {
+                  "type": "number"
+                }
+              },
+              "required": [
+                "token",
+                "folder",
+                "title"
+              ],
+              "additionalProperties": false
+            }
+          }
+        },
+        "required": [
+          "sessions"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "agent.adoptOutside": {
+      "doc": "Open a listed conversation as a local coding session, or return its existing tab.",
+      "owner": "K",
+      "direction": "to-daemon",
+      "roles": [
+        "app"
+      ],
+      "userOnly": true,
+      "windowOnly": true,
+      "params": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "token": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 64
+          }
+        },
+        "required": [
+          "token"
+        ],
+        "additionalProperties": false
+      },
+      "result": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "session": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128,
+            "pattern": "^[A-Za-z0-9._:-]+$"
+          }
+        },
+        "required": [
+          "session"
+        ],
+        "additionalProperties": false
+      }
+    },
     "agent.start": {
-      "doc": "Starts a coding session the user drives directly, with no bot (`moss code`, §9.3). From a plugin part (`sessions.start`, the app's door) it takes the model, the effort and a first message too (§9.5). From a paired phone (`remote`, the owner's decision of 2026-11-24) it starts one on the computer the phone is linked to and no other, in any folder of that computer's home the desktop's own start accepts, by a phone that is still paired and holds an answer key; the cards the start raises are raised as for the desktop's, and answered on the phone.",
+      "doc": "Starts a coding session the user drives directly, with no bot (`moss code`, §9.3). From a plugin part (`sessions.start`, the app's door) it takes the model, the effort and a first message too (§9.5). A projectName starts the project lead in this folder. From a paired phone (`remote`, the owner's decision of 2026-11-24) it starts one on the computer the phone is linked to and no other, in any folder of that computer's home the desktop's own start accepts, by a phone that is still paired and holds an answer key; the cards the start raises are raised as for the desktop's, and answered on the phone.",
       "owner": "K",
       "direction": "to-daemon",
       "roles": [
@@ -325,7 +439,7 @@
             "type": "string",
             "minLength": 1,
             "maxLength": 4096,
-            "pattern": "^(home|bots)(\\/|$)"
+            "pattern": "^(home|bots|disk)(\\/|$)"
           },
           "model": {
             "type": "string",
@@ -334,6 +448,11 @@
           "effort": {
             "type": "string",
             "maxLength": 32
+          },
+          "projectName": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 120
           },
           "definition": {
             "type": "string",
@@ -363,6 +482,45 @@
         },
         "required": [
           "session"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "agent.finishProject": {
+      "doc": "From the app or a paired phone with an answer key, finish coordination on an idle project. Keep the lead conversation and leave each member running as an independent coding session.",
+      "owner": "K",
+      "direction": "to-daemon",
+      "roles": [
+        "app",
+        "remote"
+      ],
+      "userOnly": true,
+      "params": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "session": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128,
+            "pattern": "^[A-Za-z0-9._:-]+$"
+          }
+        },
+        "required": [
+          "session"
+        ]
+      },
+      "result": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "ok": {
+            "type": "boolean",
+            "const": true
+          }
+        },
+        "required": [
+          "ok"
         ],
         "additionalProperties": false
       }
@@ -465,6 +623,26 @@
                   "type": "string",
                   "minLength": 1,
                   "maxLength": 32
+                },
+                "variantOf": {
+                  "type": "object",
+                  "properties": {
+                    "model": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 200
+                    },
+                    "label": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 32
+                    }
+                  },
+                  "required": [
+                    "model",
+                    "label"
+                  ],
+                  "additionalProperties": false
                 }
               },
               "required": [
@@ -559,7 +737,7 @@
                   "type": "string",
                   "minLength": 1,
                   "maxLength": 4096,
-                  "pattern": "^(home|bots)(\\/|$)"
+                  "pattern": "^(home|bots|disk)(\\/|$)"
                 },
                 "at": {
                   "type": "integer",

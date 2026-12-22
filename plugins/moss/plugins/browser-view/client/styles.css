@@ -23,11 +23,6 @@
   font: inherit;
 }
 
-.cl-browser-panel :focus-visible {
-  outline: 2px solid var(--moss-color-focus);
-  outline-offset: -2px;
-}
-
 /* The tab row: the panel's header row, 45 px with its rule. */
 .cl-browser-panel__head {
   box-sizing: border-box;
@@ -36,7 +31,7 @@
   align-items: center;
   height: var(--moss-plugin-moss-bar-height);
   padding: 0 var(--moss-space-s) 0 var(--moss-space-m);
-  border-bottom: 1px solid var(--moss-color-hairline-raised);
+  border-bottom: var(--moss-line-width) solid var(--moss-color-hairline);
 }
 
 .cl-browser-tabs {
@@ -88,7 +83,9 @@
 .cl-browser-tabs__title {
   min-width: 0;
   overflow: hidden;
-  text-overflow: ellipsis;
+  text-overflow: clip;
+  animation: cl-fade-end linear both;
+  animation-timeline: scroll(self inline);
   white-space: nowrap;
 }
 
@@ -131,6 +128,12 @@
 }
 
 /* The chrome under the row: toolbar, frame, annotate strip. */
+/* Selected text wears the theme's selected state, never the system's blue (docs/brand.md rule 2): the address when its words are selected. */
+.cl-browser ::selection {
+  background: var(--moss-state-selected-background);
+  color: var(--moss-state-selected-text);
+}
+
 .cl-browser {
   display: flex;
   flex: 1 1 auto;
@@ -140,7 +143,7 @@
 
 .cl-browser__top {
   flex: none;
-  border-bottom: 1px solid var(--moss-color-hairline);
+  border-bottom: var(--moss-line-width) solid var(--moss-color-hairline);
 }
 
 /* 8 + 28 + 8 = 44 px, and the rule makes it 45. */
@@ -166,6 +169,11 @@
   cursor: pointer;
 }
 
+.cl-browser__button[aria-pressed="true"] {
+  background: var(--moss-color-accent-soft);
+  color: var(--moss-color-accent-text);
+}
+
 .cl-browser__button:hover:not(:disabled) {
   background: var(--moss-color-hover);
   color: var(--moss-color-text);
@@ -176,6 +184,24 @@
   cursor: default;
 }
 
+/* The person gives a held tab back to its bot. */
+.cl-browser__give-back {
+  flex: none;
+  height: 28px;
+  padding: 0 var(--moss-space-m);
+  border: none;
+  border-radius: var(--moss-radius-medium);
+  background: var(--moss-color-raised);
+  color: var(--moss-color-text);
+  cursor: pointer;
+}
+
+.cl-browser__give-back:hover {
+  background: var(--moss-color-hover);
+}
+
+/* The address is plain text on the panel's ground (the owner's item 1): no filled or rounded box, nothing that reads as a tab. A long
+   address fades at its end (docs/brand.md, "the fade"), never an "…". With the keyboard focus it wears the standard focus ring. */
 .cl-browser__address {
   box-sizing: border-box;
   flex: 1 1 auto;
@@ -184,11 +210,17 @@
   margin-left: var(--moss-space-xs);
   padding: 0 var(--moss-space-m);
   border: none;
-  border-radius: var(--moss-radius-medium);
-  background: var(--moss-color-raised);
+  border-radius: 0;
+  background: transparent;
   color: var(--moss-color-text);
   text-align: center;
-  text-overflow: ellipsis;
+  text-overflow: clip;
+}
+
+/* The hint of an empty tab: plain grey text where to type, no box or background. */
+.cl-browser__address::placeholder {
+  color: var(--moss-color-text-placeholder);
+  opacity: 1;
 }
 
 .cl-browser__address:disabled {
@@ -196,13 +228,52 @@
 }
 
 .cl-browser__address:focus-visible {
-  outline-offset: -2px;
   text-align: left;
 }
 
 .cl-browser__address[aria-invalid="true"] {
   outline: 1px solid var(--moss-color-danger);
   outline-offset: -1px;
+}
+
+/* The device menu: a line of the flow under the bar while it is open (the live view covers anything over the frame). */
+.cl-browser__device {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--moss-space-xs);
+  padding: 0 var(--moss-space-s) var(--moss-space-s);
+}
+
+.cl-browser__device-kind {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--moss-space-xs);
+  height: 28px;
+  padding: 0 var(--moss-space-s);
+  border: none;
+  border-radius: var(--moss-radius-medium);
+  background: transparent;
+  color: var(--moss-color-text-secondary);
+  font-size: var(--moss-font-size-label);
+  cursor: pointer;
+}
+
+.cl-browser__device-kind:hover {
+  background: var(--moss-color-hover);
+  color: var(--moss-color-text);
+}
+
+.cl-browser__device-kind[aria-pressed="true"] {
+  background: var(--moss-color-accent-soft);
+  color: var(--moss-color-accent-text);
+}
+
+.cl-browser__device-size {
+  flex: none;
+  color: var(--moss-color-text-muted);
+  font-size: var(--moss-font-size-label);
+  font-variant-numeric: tabular-nums;
 }
 
 /* A failure, in plain words, attached to the bar. A line of the flow above the frame, never over it. */
@@ -259,11 +330,6 @@
   cursor: pointer;
 }
 
-.cl-browser__still:focus-visible {
-  outline: 2px solid var(--moss-color-focus);
-  outline-offset: -2px;
-}
-
 .cl-browser__still-picture {
   display: block;
   max-width: 100%;
@@ -279,6 +345,41 @@
   flex-direction: column;
   min-height: 0;
   overflow: hidden;
+}
+
+/* A device: the stage is the room the panel leaves it (measured, so the page's size can be cut to fit), the bezel is
+   drawn AROUND the frame, and the frame is exactly the page's size. The live view covers the frame, so nothing is ever
+   drawn inside it: only the bezel's outer corners are round. */
+.cl-browser__stage {
+  box-sizing: border-box;
+  display: flex;
+  flex: 1 1 auto;
+  align-items: center;
+  justify-content: center;
+  min-width: 0;
+  min-height: 0;
+  padding: var(--moss-space-s);
+  overflow: hidden;
+  background: var(--moss-color-raised);
+}
+
+.cl-browser__bezel {
+  box-sizing: content-box;
+  flex: none;
+  background: var(--moss-color-text-secondary);
+}
+
+.cl-browser__bezel[data-device="phone"] {
+  border-radius: 32px;
+}
+
+.cl-browser__bezel[data-device="tablet"] {
+  border-radius: 24px;
+}
+
+.cl-browser__frame[data-device] {
+  flex: none;
+  background: var(--moss-color-surface);
 }
 
 .cl-browser__placeholder {
@@ -316,7 +417,7 @@
   justify-content: center;
   gap: var(--moss-space-xs);
   padding: var(--moss-space-xs);
-  border-top: 1px solid var(--moss-color-hairline-raised);
+  border-top: var(--moss-line-width) solid var(--moss-color-hairline);
   background: var(--moss-color-surface);
 }
 
@@ -373,5 +474,16 @@
 
   .cl-browser-icon[data-spin] {
     animation: none;
+  }
+}
+
+/* The fade (docs/brand.md): a text that does not fit fades out over its last --cl-fade (24 px), never an "…". The mask is an animation on
+   the text's own inline scroll timeline: it applies only while the text overflows (a text that fits has no scroll range, so the timeline is
+   inactive and nothing is drawn). */
+@keyframes cl-fade-end {
+  from,
+  to {
+    -webkit-mask-image: linear-gradient(to right, var(--moss-color-text) calc(100% - var(--cl-fade, 24px)), transparent);
+    mask-image: linear-gradient(to right, var(--moss-color-text) calc(100% - var(--cl-fade, 24px)), transparent);
   }
 }

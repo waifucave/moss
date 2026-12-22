@@ -8,7 +8,7 @@ import { FakeHostWorld } from "../../contracts/fakes/host-supervisor";
 import type { MossConn } from "../../ipc/moss";
 import { hostDoor, viewMayShow, viewTakesInput } from "../door";
 import { EngineHostSupervisor } from "../supervisor";
-import { EngineTabFrames, pagesOwner } from "../tab-frames";
+import { EngineTabFrames, pagesOwner, FixtureTabFrames } from "../tab-frames";
 import { APP_BROWSER_FEATURE } from "../../browser/app-port";
 import { EngineCardRouter } from "../../surfaces/card-router";
 import { cardPressGate } from "../../surfaces/routing";
@@ -141,6 +141,17 @@ describe("the host door", () => {
   });
 });
 
+test("the host menu carries a selected session or the request for a new one to Code", async () => {
+  const calls: unknown[] = [];
+  const t = setup({ openApp: async (app, target) => { calls.push([app, target]); } });
+  await t.supervisor.boot();
+  const h = conn("host");
+  await t.call(h.c, "host.ready", ready);
+  await t.call(h.c, "host.menu", { action: "open-code", session: "s_1" });
+  await t.call(h.c, "host.menu", { action: "open-code", newSession: true });
+  expect(calls).toEqual([["code", { session: "s_1" }], ["code", { newSession: true }]]);
+});
+
 describe("the browser's views and frames", () => {
   function withHost() {
     const t = setup();
@@ -174,23 +185,118 @@ describe("the browser's views and frames", () => {
     await expect(t.call(t.h.c, "browser.view.open", { tab: "own-tab", ...vp })).rejects.toThrow("a window's");
   });
 
-  test("input goes only from MOSS Code's window, on its own view, to a code session's tab or the person's own", async () => {
+  test("input goes only from a MOSS window, on its own view: MOSS Code's to a code session's tab or the person's own, MOSS's to a bot's tab", async () => {
     const t = withHost();
     await t.supervisor.boot();
     await t.call(t.h.c, "host.ready", ready);
     const vp = { viewport: { width: 640, height: 400 } };
     const events = [{ kind: "mouse", type: "down", x: 1, y: 1, button: "left" }];
     const mossView = (await t.call(t.moss.c, "browser.view.open", { tab: "bot-tab", ...vp })) as { stream: string };
-    // MOSS is watch only, on its own view too.
-    await expect(t.call(t.moss.c, "browser.view.input", { stream: mossView.stream, events })).rejects.toThrow("watch only");
+    // MOSS takes input on its own view of a bot's tab (the owner's ruling of 2026-12-10: the person takes the bot's browser over).
+    await t.call(t.moss.c, "browser.view.input", { stream: mossView.stream, events });
+    expect(t.asked.filter((a) => a.method === "host.tab.input")).toEqual([{ conn: t.h.c.connId, method: "host.tab.input", params: { id: "bot-tab", events } }]);
     // MOSS Code can't press into another window's view (a bot's tab, MOSS's view).
     await expect(t.call(t.code.c, "browser.view.input", { stream: mossView.stream, events })).rejects.toThrow("a view this window opened");
     const codeView = (await t.call(t.code.c, "browser.view.open", { tab: "code-tab", ...vp })) as { stream: string };
     await t.call(t.code.c, "browser.view.input", { stream: codeView.stream, events });
-    expect(t.asked.filter((a) => a.method === "host.tab.input")).toEqual([{ conn: t.h.c.connId, method: "host.tab.input", params: { id: "code-tab", events } }]);
-    // A second MOSS Code connection can't use the first one's stream.
+    expect(t.asked.filter((a) => a.method === "host.tab.input").at(-1)).toEqual({ conn: t.h.c.connId, method: "host.tab.input", params: { id: "code-tab", events } });
+    // MOSS can't press into MOSS Code's view either, and a second MOSS Code connection can't use the first one's stream.
+    await expect(t.call(t.moss.c, "browser.view.input", { stream: codeView.stream, events })).rejects.toThrow("a view this window opened");
     const other = conn("code");
     await expect(t.call(other.c, "browser.view.input", { stream: codeView.stream, events })).rejects.toThrow("a view this window opened");
+    // The host and any other program send no input.
+    await expect(t.call(t.h.c, "browser.view.input", { stream: mossView.stream, events })).rejects.toThrow("only a MOSS window");
+  });
+
+  test("a window may give a tab back only while it has a view of that tab open and may take input on it", async () => {
+    const t = withHost();
+    await t.supervisor.boot();
+    await t.call(t.h.c, "host.ready", ready);
+    const vp = { viewport: { width: 640, height: 400 } };
+    expect(t.door.viewing(t.moss.c, "bot-tab")).toBe(false);
+    const view = (await t.call(t.moss.c, "browser.view.open", { tab: "bot-tab", ...vp })) as { stream: string };
+    expect(t.door.viewing(t.moss.c, "bot-tab")).toBe(true);
+    // Not another tab, not another window's connection, not the host or MOSS Code (which has no view of a bot's tab).
+    expect(t.door.viewing(t.moss.c, "code-tab")).toBe(false);
+    expect(t.door.viewing(conn("moss").c, "bot-tab")).toBe(false);
+    expect(t.door.viewing(t.code.c, "bot-tab")).toBe(false);
+    expect(t.door.viewing(t.h.c, "bot-tab")).toBe(false);
+    await t.call(t.code.c, "browser.view.open", { tab: "own-tab", ...vp });
+    expect(t.door.viewing(t.code.c, "own-tab")).toBe(true);
+    // Once the view is closed, or the window is gone, the right goes with it.
+    await t.call(t.moss.c, "browser.view.close", { stream: view.stream });
+    expect(t.door.viewing(t.moss.c, "bot-tab")).toBe(false);
+    const again = (await t.call(t.moss.c, "browser.view.open", { tab: "bot-tab", ...vp })) as { stream: string };
+    expect(again.stream).not.toBe(view.stream);
+    t.door.closed(t.moss.c);
+    expect(t.door.viewing(t.moss.c, "bot-tab")).toBe(false);
+  });
+
+  test("a window that leaves a held tab (its view closes, or its connection goes) gives it back; an unheld tab, another window's view and the host going do not", async () => {
+    const released: string[] = [];
+    const held = new Set<string>(["bot-tab", "code-tab"]);
+    const tabsNow = new Map<string, TabView>([["bot-tab", tab("bot-tab", { kind: "bot", bot: "b_1" } as TabView["owner"])], ["code-tab", tab("code-tab", { kind: "session", session: "s_1" } as TabView["owner"])], ["own-tab", tab("own-tab", { kind: "user" })]]);
+    const t = setup({ tab: (id) => { const x = tabsNow.get(id); return x === undefined ? undefined : { ...x, heldByUser: held.has(id) }; }, releaseTab: (id) => { released.push(id); held.delete(id); } });
+    await t.supervisor.boot();
+    const host = conn("host", { features: ["browser"] });
+    const moss = conn("moss");
+    const code = conn("code");
+    t.conns.push(host.c, moss.c, code.c);
+    await t.call(host.c, "host.ready", ready);
+    const vp = { viewport: { width: 640, height: 400 } };
+    // The view closes on purpose: a held tab is given back, an unheld one is not.
+    const a = (await t.call(moss.c, "browser.view.open", { tab: "bot-tab", ...vp })) as { stream: string };
+    await t.call(moss.c, "browser.view.close", { stream: a.stream });
+    expect(released).toEqual(["bot-tab"]);
+    const o = (await t.call(code.c, "browser.view.open", { tab: "own-tab", ...vp })) as { stream: string };
+    await t.call(code.c, "browser.view.close", { stream: o.stream });
+    expect(released).toEqual(["bot-tab"]);
+    // The window goes (closed, or the app quit): a held tab it showed is given back.
+    held.add("bot-tab");
+    await t.call(moss.c, "browser.view.open", { tab: "bot-tab", ...vp });
+    t.door.closed(moss.c);
+    expect(released).toEqual(["bot-tab", "bot-tab"]);
+    // Another window's view of the same tab keeps it held (nobody has left it yet).
+    held.add("code-tab");
+    const c1 = (await t.call(code.c, "browser.view.open", { tab: "code-tab", ...vp })) as { stream: string };
+    const code2 = conn("code");
+    t.conns.push(code2.c);
+    await t.call(code2.c, "browser.view.open", { tab: "code-tab", ...vp });
+    await t.call(code.c, "browser.view.close", { stream: c1.stream });
+    expect(released).toEqual(["bot-tab", "bot-tab"]);
+    t.door.closed(code2.c);
+    expect(released).toEqual(["bot-tab", "bot-tab", "code-tab"]);
+    // The host going is not a window leaving: nothing is given back.
+    held.add("bot-tab");
+    const moss2 = conn("moss");
+    t.conns.push(moss2.c);
+    await t.call(moss2.c, "browser.view.open", { tab: "bot-tab", ...vp });
+    t.door.closed(host.c);
+    expect(released).toEqual(["bot-tab", "bot-tab", "code-tab"]);
+  });
+
+  test("tabInput: another device's input goes to the host's host.tab.input; with no host it is not taken (false), and a batch is cut at 256", async () => {
+    const t = withHost();
+    await t.supervisor.boot();
+    expect(await t.door.tabInput("bot-tab", [{ kind: "ime", text: "x" }])).toBe(false);
+    await t.call(t.h.c, "host.ready", ready);
+    const events = Array.from({ length: 300 }, (_, i) => ({ kind: "mouse" as const, type: "move" as const, x: i, y: i }));
+    expect(await t.door.tabInput("bot-tab", events)).toBe(true);
+    const sent = t.asked.filter((a) => a.method === "host.tab.input");
+    expect(sent).toHaveLength(1);
+    expect(sent[0]).toMatchObject({ conn: t.h.c.connId, params: { id: "bot-tab" } });
+    expect((sent[0]!.params as { events: unknown[] }).events).toHaveLength(256);
+  });
+
+  test("viewTakesInput: MOSS takes input on bots' tabs only; MOSS Code on a code session's and the person's own, on a bot's only while it still shows the bots", () => {
+    const owners = { bot: { owner: { kind: "bot", bot: "b_1" } }, session: { owner: { kind: "session", session: "s_1" } }, user: { owner: { kind: "user" } }, plugin: { owner: { kind: "plugin", plugin: "p" } } } as unknown as Record<string, Pick<TabView, "owner">>;
+    const takes = (program: "moss" | "code" | "host" | undefined, bots?: "code" | "moss") => Object.fromEntries(Object.entries(owners).map(([k, v]) => [k, viewTakesInput(program, v, bots)]));
+    expect(takes("moss")).toEqual({ bot: true, session: false, user: false, plugin: false });
+    expect(takes("moss", "code")).toEqual({ bot: true, session: false, user: false, plugin: false });
+    expect(takes("code", "moss")).toEqual({ bot: false, session: true, user: true, plugin: false });
+    expect(takes("code", "code")).toEqual({ bot: true, session: true, user: true, plugin: false });
+    expect(takes("host")).toEqual({ bot: false, session: false, user: false, plugin: false });
+    expect(takes(undefined)).toEqual({ bot: false, session: false, user: false, plugin: false });
   });
 
   test("a frame counts only from the pages' owner, as a real jpeg, png or webp within the stream's size, and too many are dropped", async () => {
@@ -209,7 +315,10 @@ describe("the browser's views and frames", () => {
     // Not an image by its header, or a header that says another size, or larger than the tab's viewport.
     await expect(t.call(t.h.c, "host.tab.frame", frame(100, 80, Buffer.from("not an image at all!").toString("base64")))).rejects.toThrow("frame refused");
     await expect(t.call(t.h.c, "host.tab.frame", { ...frame(100, 80), width: 99 })).rejects.toThrow("frame refused");
-    await expect(t.call(t.h.c, "host.tab.frame", frame(1281, 800))).rejects.toThrow("frame refused");
+    // A picture over the picture limits is refused; one over the viewport but within them waits (below) and never reaches a reader at that size.
+    await expect(t.call(t.h.c, "host.tab.frame", frame(3841, 800))).rejects.toThrow("frame refused");
+    await t.call(t.h.c, "host.tab.frame", frame(1281, 800));
+    expect(t.code.notes.filter((n) => n.method === "picture.frame")).toHaveLength(0);
     await t.call(t.h.c, "host.tab.frame", frame(100, 80));
     const pictures = t.code.notes.filter((n) => n.method === "picture.frame");
     expect(pictures).toHaveLength(1);
@@ -227,6 +336,173 @@ describe("the browser's views and frames", () => {
     // The view closes: the last reader is gone, so the tab's stream stops at the host.
     await t.call(t.code.c, "browser.view.close", { stream: view.stream });
     expect(t.asked.filter((a) => a.method === "app.tab.command").at(-1)!.params).toMatchObject({ command: { kind: "stream", on: false } });
+  });
+});
+
+describe("a reader of a tab's pictures", () => {
+  test("a picture that comes within its gap reaches it once the gap has passed, the newest only; a reader that left gets none", async () => {
+    const frames = new FixtureTabFrames();
+    const pic = (seq: number) => ({ tab: "t", seq, format: "jpeg" as const, width: 8, height: 8, data: "", at: 1 });
+    frames.push(pic(1));
+    const got: number[] = [];
+    const gone: number[] = [];
+    // Each is given the newest picture as it subscribes; the page paints twice more at once and then rests.
+    frames.subscribe("t", (f) => { got.push(f.seq); }, { maxFps: 10 });
+    const off = frames.subscribe("t", (f) => { gone.push(f.seq); }, { maxFps: 10 });
+    frames.push(pic(2));
+    frames.push(pic(3));
+    expect(got).toEqual([1]);
+    off();
+    for (let i = 0; i < 500 && got.length < 2; i++) await Bun.sleep(10);
+    expect(got).toEqual([1, 3]);
+    expect(gone).toEqual([1]);
+  });
+});
+
+describe("a tab's pictures follow the panel's size", () => {
+  /** A stream on a tab whose viewport the test moves; the clock is the test's. */
+  function stream(start = { width: 800, height: 600 }) {
+    let vp: { width: number; height: number } | undefined = start;
+    let now = 1000;
+    const asked: { method: string; params: { command: { on: boolean; stream: string } } }[] = [];
+    const logs: string[] = [];
+    const host = conn("host", { features: ["browser"] }).c;
+    const frames = new EngineTabFrames({
+      connections: () => [host], ask: async (_c, method, p) => { asked.push({ method, params: p as never }); return { ok: true }; },
+      viewport: () => vp, now: () => now, log: (l) => logs.push(l),
+    });
+    const got: { seq: number; width: number; height: number }[] = [];
+    const off = frames.subscribe("t1", (f) => got.push({ seq: f.seq, width: f.width, height: f.height }));
+    const id = () => asked.filter((a) => a.params.command.on).at(-1)!.params.command.stream;
+    const send = (w: number, h: number) => frames.accept(host, { stream: id(), seq: 1, format: "jpeg", width: w, height: h, data: jpeg(w, h), at: 1 });
+    return { frames, host, got, logs, asked, off, send, id, setViewport: (v: typeof vp) => { vp = v; }, advance: (ms: number) => { now += ms; } };
+  }
+
+  test("a picture at the panel's larger size is accepted after its resize", () => {
+    const s = stream();
+    s.setViewport({ width: 618, height: 730 });
+    expect(s.send(618, 730)).toBe("taken");
+    expect(s.got).toEqual([{ seq: 1, width: 618, height: 730 }]);
+  });
+
+  test("a picture that arrives before the tab's record has its new size is held, then delivered once the record has it (the change told)", () => {
+    const s = stream();
+    expect(s.send(618, 730)).toBe("held");
+    expect(s.got).toEqual([]);
+    expect(s.logs.filter((l) => l.includes("held: 618x730 over its viewport's 800x600"))).toHaveLength(1);
+    s.setViewport({ width: 618, height: 730 });
+    s.frames.viewportChanged("t1");
+    expect(s.got).toEqual([{ seq: 1, width: 618, height: 730 }]);
+    expect(s.frames.latest("t1")?.width).toBe(618);
+    s.advance(500);
+    expect(s.got).toHaveLength(1);
+    expect(s.logs.some((l) => l.includes("a tab's held picture delivered (618x730)"))).toBe(true);
+  });
+
+  test("a held picture is delivered to a reader that subscribes after the size is reached", () => {
+    const s = stream();
+    expect(s.send(618, 730)).toBe("held");
+    s.setViewport({ width: 618, height: 730 });
+    const late: number[] = [];
+    s.frames.subscribe("t1", (f) => late.push(f.width));
+    expect(late).toEqual([618]);
+  });
+
+  test("a held picture is replaced by a newer one and never queued", () => {
+    const s = stream();
+    expect(s.send(618, 730)).toBe("held");
+    expect(s.send(620, 700)).toBe("held");
+    s.setViewport({ width: 620, height: 700 });
+    s.frames.viewportChanged("t1");
+    expect(s.got).toEqual([{ seq: 1, width: 620, height: 700 }]);
+    s.setViewport({ width: 618, height: 730 });
+    s.frames.viewportChanged("t1");
+    s.advance(500);
+    expect(s.got).toHaveLength(1);
+    // A picture that fits replaces what waits.
+    expect(s.send(900, 900)).toBe("held");
+    s.advance(100);
+    expect(s.send(100, 80)).toBe("taken");
+    s.setViewport({ width: 900, height: 900 });
+    s.frames.viewportChanged("t1");
+    expect(s.got.map((g) => g.width)).toEqual([620, 100]);
+  });
+
+  test("a fitting picture dropped by the rate limit does not discard the held one", () => {
+    const s = stream();
+    expect(s.send(100, 80)).toBe("taken");
+    expect(s.send(900, 900)).toBe("held");
+    expect(s.send(100, 80)).toBe("dropped");
+    s.advance(100);
+    s.setViewport({ width: 900, height: 900 });
+    s.frames.viewportChanged("t1");
+    expect(s.got.map((g) => g.width)).toEqual([100, 900]);
+  });
+
+  test("a held picture whose size the viewport never reaches is not delivered", () => {
+    const s = stream();
+    expect(s.send(618, 730)).toBe("held");
+    s.advance(60_000);
+    s.frames.viewportChanged("t1");
+    expect(s.got).toEqual([]);
+    expect(s.frames.latest("t1")).toBeUndefined();
+  });
+
+  test("a held picture waits as long as it takes: nothing times it out", () => {
+    const s = stream();
+    expect(s.send(618, 730)).toBe("held");
+    s.advance(10 * 60_000);
+    expect(s.got).toEqual([]);
+    s.setViewport({ width: 618, height: 730 });
+    s.frames.viewportChanged("t1");
+    expect(s.got).toEqual([{ seq: 1, width: 618, height: 730 }]);
+  });
+
+  test("after the panel shrinks, a picture at the old larger size is not delivered", () => {
+    const s = stream();
+    s.setViewport({ width: 618, height: 730 });
+    expect(s.send(800, 600)).toBe("held");
+    s.advance(5_000);
+    expect(s.got).toEqual([]);
+    // And what fits the smaller size is taken.
+    expect(s.send(600, 700)).toBe("taken");
+    expect(s.got).toEqual([{ seq: 1, width: 600, height: 700 }]);
+  });
+
+  test("a picture over the picture limits is refused, and so is one that is not the stream owner's", () => {
+    const s = stream({ width: 3840, height: 2400 });
+    expect(s.send(3841, 600)).toBe("refused");
+    expect(s.send(600, 2401)).toBe("refused");
+    const other = conn("host", { features: ["browser"] }).c;
+    expect(s.frames.accept(other, { stream: s.id(), seq: 1, format: "jpeg", width: 10, height: 10, data: jpeg(10, 10), at: 1 })).toBe("refused");
+    expect(s.got).toEqual([]);
+  });
+
+  test("with no viewport known the bound is the picture limits", () => {
+    const s = stream();
+    s.setViewport(undefined);
+    expect(s.send(2000, 1500)).toBe("taken");
+  });
+
+  test("stopping the stream drops a held picture", () => {
+    const s = stream();
+    expect(s.send(618, 730)).toBe("held");
+    s.off();
+    s.setViewport({ width: 618, height: 730 });
+    s.frames.viewportChanged("t1");
+    expect(s.got).toEqual([]);
+  });
+
+  test("the pages' owner going drops a held picture; a new owner's stream starts at the viewport now", () => {
+    const s = stream();
+    expect(s.send(618, 730)).toBe("held");
+    s.frames.ownerGone(s.host.connId);
+    s.setViewport({ width: 618, height: 730 });
+    s.frames.reown();
+    expect(s.logs.at(-1)).toContain("(618x730)");
+    s.frames.viewportChanged("t1");
+    expect(s.got).toEqual([]);
+    expect(s.frames.latest("t1")).toBeUndefined();
   });
 });
 
@@ -286,7 +562,34 @@ test("browser.report and browser.hold are the pages' owner's alone; with the hos
   await expect(port!.list()).rejects.toThrow(/background host that runs the browser's pages isn't running; it starts again by itself/);
 });
 
-test("R12: host.surfaces is the ready host's alone, kept as this computer's MOSS windows, and cleared when it goes", async () => {
+test("a window may give a tab back (browser.hold held:false) only while it has a view of it; it never takes one with that call", async () => {
+  const { browserAppHandlers } = await import("../../browser/app-port");
+  const t = setup();
+  await t.supervisor.boot();
+  const host = conn("host", { features: ["browser"] });
+  const moss = conn("moss");
+  const code = conn("code");
+  t.conns.push(host.c, moss.c, code.c);
+  await t.call(host.c, "host.ready", ready);
+  const holds: [string, boolean][] = [];
+  const service = { report: () => undefined, hold: (id: string, held: boolean) => { holds.push([id, held]); } } as never;
+  const h = browserAppHandlers(() => service, (c) => c.connId === host.c.connId, (c, tab) => t.door.viewing(c, tab));
+  const hold = (c: MossConn, p: { id: string; held: boolean }) => Promise.resolve().then(() => h["browser.hold"](c, p));
+  // No view yet: refused, either way.
+  await expect(hold(moss.c, { id: "bot-tab", held: false })).rejects.toThrow(/or a window that shows the tab/);
+  await t.call(moss.c, "browser.view.open", { tab: "bot-tab", viewport: { width: 640, height: 400 } });
+  // With its view of the bot's tab open, MOSS's window gives it back; taking is not its call, and another tab is not its to give.
+  await hold(moss.c, { id: "bot-tab", held: false });
+  await expect(hold(moss.c, { id: "bot-tab", held: true })).rejects.toThrow(/runs the browser's pages/);
+  await expect(hold(moss.c, { id: "own-tab", held: false })).rejects.toThrow(/or a window that shows the tab/);
+  // MOSS Code has no view of a bot's tab (the bots are MOSS's), and the host, which runs the pages, holds and releases as ever.
+  await expect(hold(code.c, { id: "bot-tab", held: false })).rejects.toThrow(/or a window that shows the tab/);
+  await hold(host.c, { id: "bot-tab", held: true });
+  await hold(host.c, { id: "own-tab", held: false });
+  expect(holds).toEqual([["bot-tab", false], ["bot-tab", true], ["own-tab", false]]);
+});
+
+test("R12: host.surfaces is the ready host's alone, kept as this environment's MOSS windows, and cleared when it goes", async () => {
   const kept: unknown[][] = [];
   const t = setup({ surfacesAt: (w) => { kept.push([...w]); } });
   const island = { id: "moss#island", x: 600, y: 0, width: 400, height: 340 };
@@ -309,12 +612,13 @@ describe("the views follow lane BT's bot switch (the controller's ruling)", () =
       expect(viewMayShow("code", { owner: o as TabView["owner"] }, "code")).toBe(true);
       expect(viewTakesInput("code", { owner: o as TabView["owner"] }, "code")).toBe(true);
     }
-    expect(viewTakesInput("moss", { owner: owners.bot as TabView["owner"] }, "code")).toBe(false);
+    // MOSS's window takes input on a bot's tab whichever window shows the bots (the ruling of 2026-12-10: the person takes it over).
+    expect(viewTakesInput("moss", { owner: owners.bot as TabView["owner"] }, "code")).toBe(true);
   });
-  test("once the bots are records (MOSS_BOT_SOURCE=records), a bot's tab is refused in MOSS Code's panel and watch only in MOSS", async () => {
+  test("once the bots are records (MOSS_BOT_SOURCE=records), a bot's tab is refused in MOSS Code's panel and MOSS's panel shows it and takes the person's input", async () => {
     expect(viewMayShow("code", { owner: owners.bot as TabView["owner"] }, "moss")).toBe(false);
     expect(viewTakesInput("code", { owner: owners.bot as TabView["owner"] }, "moss")).toBe(false);
-    expect([viewMayShow("moss", { owner: owners.bot as TabView["owner"] }, "moss"), viewTakesInput("moss", { owner: owners.bot as TabView["owner"] }, "moss")]).toEqual([true, false]);
+    expect([viewMayShow("moss", { owner: owners.bot as TabView["owner"] }, "moss"), viewTakesInput("moss", { owner: owners.bot as TabView["owner"] }, "moss")]).toEqual([true, true]);
     // Through the door: the switch's word refuses MOSS Code's view of a bot's tab; at the default it opens.
     for (const [bots, opens] of [["moss", false], ["code", true]] as const) {
       const t = setup({ botsShownIn: () => bots });
@@ -407,7 +711,7 @@ test("B2: the press gate takes a press on an elsewhere card from MOSS Code's rep
   router.report({ connId: 2, program: "moss" }, win);
   expect(router.pending({ id: "card_1" })).toEqual({ kind: "elsewhere" });
   expect(cardPressGate({ door, router }, 1, "card_1")).toBeUndefined();
-  expect(cardPressGate({ door, router }, 2, "card_1")).toBe("this card isn't drawn on this computer now");
+  expect(cardPressGate({ door, router }, 2, "card_1")).toBe("this card isn't drawn on this environment now");
   // A code connection that reports no window (it draws no fallback card) is refused.
-  expect(cardPressGate({ door, router }, 3, "card_1")).toBe("this card isn't drawn on this computer now");
+  expect(cardPressGate({ door, router }, 3, "card_1")).toBe("this card isn't drawn on this environment now");
 });

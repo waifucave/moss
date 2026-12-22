@@ -1,7 +1,7 @@
 // An app's updates (spec §3.1, plan §4 M-M2; shared by MOSS and MOSS Code since lane PK, each reading its OWN update files from
 // the same release: MOSS Code's as electron-builder names them, MOSS's with `MOSS_APP_FEED_PREFIX` in front, `startUpdater`'s
 // `feedPrefix`): electron-updater over the GitHub releases electron-builder publishes to
-// (apps/desktop/electron-builder.yml's `publish`, its channel baked into app-update.yml), with one change: every update
+// (apps/desktop/electron-builder.yml's `publish`; the channel: `readUpdateChannel`), with one change: every update
 // file it reads (`latest-mac.yml`, `beta.yml`, …) must carry a good Ed25519 signature in the `.sig` beside it,
 // checked against the key the app carries (packages/update-feed), before electron-updater parses a byte of it. The
 // update's own SHA-512 is in that file, so the download is trusted only once the file is: the Linux AppImage has no OS
@@ -129,6 +129,60 @@ export function parseUpdateConfig(text: string): { owner: string; repo: string; 
   const owner = fields.get("owner"), repo = fields.get("repo");
   if (fields.get("provider") !== "github" || !owner || !repo) return undefined;
   return { owner, repo, channel: fields.get("channel") || "latest" };
+}
+
+/** The sticky channel file the app owns (`<home>/update-channel`: `beta` or `latest`); settings.json belongs to the engine. */
+export const UPDATE_CHANNEL_FILE = "update-channel";
+
+/**
+ * The update channel, in this order: (1) the person's `updates.channel` in `<home>/settings.json` (`beta` is beta, `stable` is latest);
+ * (2) the sticky file `<home>/update-channel` (`beta` or `latest`); (3) the channel the build was baked with (app-update.yml), written to
+ * that file ONCE and used from then on. So an install stays on its channel through a full release or a promoted beta, whatever the newer
+ * build was baked with, and the person's own setting always wins. Known edge: a fresh install of promoted beta bytes seeds beta.
+ * The app never writes settings.json.
+ */
+export function readUpdateChannel(home: string, baked: string = "latest"): "latest" | "beta" {
+  try {
+    const parsed: unknown = JSON.parse(readFileSync(join(home, "settings.json"), "utf8"));
+    const set = (parsed as { updates?: { channel?: unknown } } | null)?.updates?.channel;
+    if (set === "beta") return "beta";
+    if (set === "stable") return "latest";
+  } catch {
+    // no readable settings: the sticky file
+  }
+  try {
+    const kept = readFileSync(join(home, UPDATE_CHANNEL_FILE), "utf8").trim().toLowerCase();
+    if (kept === "beta" || kept === "latest") return kept;
+  } catch {
+    // none yet, or unreadable: seed from the bake
+  }
+  const seeded = baked === "beta" ? "beta" : "latest";
+  try {
+    mkdirSync(home, { recursive: true });
+    writeFileSync(join(home, `${UPDATE_CHANNEL_FILE}.tmp`), `${seeded}\n`, { mode: 0o600 });
+    renameSync(join(home, `${UPDATE_CHANNEL_FILE}.tmp`), join(home, UPDATE_CHANNEL_FILE));
+  } catch {
+    // not written: the bake still decides this time
+  }
+  return seeded;
+}
+
+/** The part of `autoUpdater` the channel is set on. */
+export interface ChannelTarget {
+  channel: string | null;
+  allowPrerelease: boolean;
+  allowDowngrade: boolean;
+}
+
+/** Points `au` at the person's channel (read now). Beta takes the newest release of either kind (a beta is a GitHub
+ *  prerelease; a full release carries both feed names); latest only full releases. Setting the channel turns downgrades
+ *  on in electron-updater, so they are switched off after it: a signed older file must never take the app back. */
+export function applyUpdateChannel(au: ChannelTarget, home: string, baked?: string): "latest" | "beta" {
+  const channel = readUpdateChannel(home, baked);
+  au.channel = channel;
+  au.allowPrerelease = channel === "beta";
+  au.allowDowngrade = false;
+  return channel;
 }
 
 /** Whether this app updates itself: packaged, and on Linux only as an AppImage. */
@@ -273,14 +327,22 @@ export class InstallGate {
   }
 }
 
+/** The test-build define (scripts/test-build.ts): a string in a test-marked build, folded to false in a real one. */
+declare const __MOSS_TEST_BUILD__: string | false | undefined;
+
 export interface UpdaterDeps {
   packaged: boolean;
+  /** The engine's home: the update channel is kept here (`readUpdateChannel`: the setting, else `<home>/update-channel`, else the bake once). */
+  home: string;
   /** Whose update files: MOSS Code's (`""`, the default) or MOSS's (`MOSS_APP_FEED_PREFIX`). */
   feedPrefix?: FeedPrefix;
   resourcesPath: string;
   /** The update is downloaded and checked, and installs at an idle moment (`InstallGate`). */
   onReady(version: string): void;
   log(line: string): void;
+  /** A test-marked build's feed seam (test-feed.ts), which the caller passes only behind the compile-time test-build define:
+   *  the try's own feed on 127.0.0.1 and its own key in place of the release's, and an install that never reopens the app. */
+  testFeed?: { url: string; provider: new (...args: never[]) => unknown; line: string };
 }
 
 /** The part of electron-updater's `autoUpdater` a forced check uses (a fake stands in for it in the tests). */
@@ -328,34 +390,45 @@ export async function startUpdater(deps: UpdaterDeps): Promise<Updater> {
   } catch {
     config = undefined;
   }
-  if (config === undefined) {
+  // The test twin's feed seam is read behind the compile-time define at each use, so a real build folds it out whole.
+  if (config === undefined && !(typeof __MOSS_TEST_BUILD__ === "string" && deps.testFeed !== undefined)) {
     deps.log("updater: no GitHub publish settings in app-update.yml; this build doesn't update itself");
     return NO_UPDATER;
   }
   const { autoUpdater } = (await import("electron-updater")).default;
   autoUpdater.logger = { info: (m: unknown) => deps.log(`updater: ${String(m)}`), warn: (m: unknown) => deps.log(`updater: ${String(m)}`), error: (m: unknown) => deps.log(`updater: ${String(m)}`), debug: () => {} };
-  const updateProvider = deps.feedPrefix === MOSS_APP_FEED_PREFIX ? VerifiedMossGitHubProvider : VerifiedGitHubProvider;
-  autoUpdater.setFeedURL({ provider: "custom", updateProvider, owner: config.owner, repo: config.repo } as never);
-  autoUpdater.channel = config.channel;
-  // Beta takes the newest release of either kind (a beta is a GitHub prerelease); latest only full releases.
-  autoUpdater.allowPrerelease = config.channel === "beta";
-  // Setting the channel turns downgrades on; a signed older file must never take the app back.
-  autoUpdater.allowDowngrade = false;
+  if (typeof __MOSS_TEST_BUILD__ === "string" && deps.testFeed !== undefined) {
+    deps.log(deps.testFeed.line);
+    autoUpdater.setFeedURL({ provider: "custom", updateProvider: deps.testFeed.provider, url: deps.testFeed.url } as never);
+  } else {
+    const updateProvider = deps.feedPrefix === MOSS_APP_FEED_PREFIX ? VerifiedMossGitHubProvider : VerifiedGitHubProvider;
+    autoUpdater.setFeedURL({ provider: "custom", updateProvider, owner: config!.owner, repo: config!.repo } as never);
+  }
+  const baked = config?.channel ?? "latest";
+  const applyChannel = (): void => { applyUpdateChannel(autoUpdater, deps.home, baked); };
+  applyChannel();
   autoUpdater.autoDownload = true;
   // Never at an arbitrary quit (a crash's restart, a restart into safe mode): only through InstallGate.
   autoUpdater.autoInstallOnAppQuit = false;
   autoUpdater.on("update-downloaded", (info: { version: string }) => deps.onReady(info.version));
   autoUpdater.on("error", (err: Error) => deps.log(`updater: ${err.message}`));
   const check = (): void => {
+    applyChannel();
     autoUpdater.checkForUpdates().catch((err: unknown) => deps.log(`updater: ${err instanceof Error ? err.message : String(err)}`));
   };
   check();
   const timer = setInterval(check, UPDATE_CHECK_MS);
   timer.unref?.();
   return {
-    checkNow: () => checkAndDownload(autoUpdater as unknown as AutoUpdaterLike),
+    checkNow: () => {
+      applyChannel();
+      return checkAndDownload(autoUpdater as unknown as AutoUpdaterLike);
+    },
     stop: () => clearInterval(timer),
-    install: (relaunch) => {
+    install: (asked) => {
+      // The feed seam never reopens the app: Squirrel's reopen goes through Launch Services without the try's environment
+      // (its temp home, its test switches), so the install happens as the app quits and the try starts the new app itself.
+      const relaunch = typeof __MOSS_TEST_BUILD__ === "string" && deps.testFeed !== undefined ? false : asked;
       // macOS (Squirrel) reads this instead of quitAndInstall's arguments: relaunch, or install as the app quits.
       autoUpdater.autoRunAppAfterInstall = relaunch;
       autoUpdater.quitAndInstall(true, relaunch);

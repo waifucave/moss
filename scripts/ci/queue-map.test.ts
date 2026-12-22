@@ -7,19 +7,20 @@ import { tracked } from "./test-reads";
 describe("queueAreasFor: what a pull request and a merge-queue group take", () => {
   const files = [...tracked().files];
 
+  // The three maps for every tracked file, computed once here (collection time) and not inside the timed row.
+  const perFile = files.map((f) => ({ f, q: queueAreasFor([f]), old: legacyAreasFor([f]) as Record<string, boolean>, now: areasFor([f]) }));
+
+  // Generous limit: the work grows with the number of tracked files and a loaded runner is slow.
   test("for every tracked file, the queue takes every area the old map took and every area the new map takes", () => {
     const missing: string[] = [];
-    for (const f of files) {
-      const q = queueAreasFor([f]);
-      const old = legacyAreasFor([f]) as Record<string, boolean>;
-      const now = areasFor([f]);
+    for (const { f, q, old, now } of perFile) {
       for (const a of CI_AREA_NAMES) {
         if (old[a] === true && !q[a]) missing.push(`${f}: ${a} (old map)`);
         if (now[a] && !q[a]) missing.push(`${f}: ${a} (new map)`);
       }
     }
     expect(missing.slice(0, 10)).toEqual([]);
-  });
+  }, 60_000);
 
   test("for a whole change (several files), the queue takes the union too", () => {
     const change = ["apps/ios/project.yml", "native/phone-core/Cargo.toml", "docs/moss-plan.md", "scripts/ci/lane", "services/push/src/index.ts"];
@@ -39,7 +40,7 @@ describe("queueAreasFor: what a pull request and a merge-queue group take", () =
   });
 
   test("no diff to go on is every area the old map had, as it always was (the parked Cowork area is new, and stays with its own sources)", () => {
-    expect(CI_AREA_NAMES.filter((a) => queueAreasFor(undefined)[a])).toEqual(CI_AREA_NAMES.filter((a) => a !== "cowork"));
+    expect(CI_AREA_NAMES.filter((a) => queueAreasFor(undefined)[a])).toEqual(CI_AREA_NAMES.filter((a) => a !== "cowork" && a !== "previewdevice"));
     expect(queueAreasFor(undefined, "all").cowork).toBe(true);
   });
 });

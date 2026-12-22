@@ -71,6 +71,7 @@ import { renderNoCredentialHint } from "./handoff";
 import { neutralSelectionRefusal, refusalDetailCategoryFor } from "./refusal-copy";
 import { legForNewSession, sessionLegOf, type SessionLeg } from "./leg";
 import { attachWinterSession } from "./messaging";
+import { forgetSessionProjectKeys, projectKeysForStart, ProjectKeysRefusal, type ProjectKeys } from "./project-keys";
 import { buildMossOptions, bypassAllowedAtSpawn, childSandboxConfigFor, homeAllowsLeftOut, permissionModeFor, settingsAdditionalDirectories, shellLeftOutNote, workDirInHomeRefusal } from "./mode-options";
 import { providerFor, rowForTag, testProviderNameFor, toolsRefusedFor } from "./provider-selection";
 import { splitTag, UNSTATED_TAG, isModelTag, MOSS_TEST_PREFIX, type ModelTag } from "./model-tag";
@@ -141,6 +142,9 @@ export type MossLegRefusalCode =
   // refused before any child spawns, naming the path — never the child's generic death at spawn, and
   // never a silent fallback to another directory (`sessionCwdRefusal`).
   | "session_cwd_unavailable"
+  // The session's project keys couldn't be worked out (their thread failed twice, `project-keys.ts`): the start is
+  // refused with the folder and the reason, nothing is written under any key, and starting it again tries again.
+  | "project_keys_unavailable"
   // The daemon is stopping (`beginShutdown`): no session is created, resumed or (re)opened from here on,
   // so no runtime child can be spawned into a daemon that is going away and outlive it.
   | "daemon_shutting_down"
@@ -170,6 +174,11 @@ export type MossLegRefusalCode =
  * passes. Only the cwd the SESSION stored is checked — a cwd-less session runs in its daemon-owned temp
  * dir, which is MOSS's own to create.
  */
+/** A start whose project keys couldn't be worked out: its one sentence, typed. Anything else as it came. */
+function projectKeysRefusal(err: unknown): unknown {
+  return err instanceof ProjectKeysRefusal ? new MossLegRefusal("project_keys_unavailable", err.message) : err;
+}
+
 export function sessionCwdRefusal(cwd: string): MossLegRefusal | undefined {
   let isDirectory: boolean;
   try {
@@ -370,6 +379,11 @@ export interface MossLegDeps {
   hub: SessionHub;
   secrets: SecretStore;
   buildSessionCapabilities: (session: CapabilitySession) => CapabilityServerRecord;
+  /** Is the helper the computer tool drives present on this computer, read live at each incarnation build
+   *  (one stat, never a launch)? `false` when neither computer server was built says dispatch's standing
+   *  text only that no computer tool is here ("unavailable"), never that computer use is turned off.
+   *  Absent reads as present, as at every other door. */
+  computerHelperPresent?: () => boolean;
   approvals: ApprovalBroker;
   questions: QuestionBroker;
   gate: PermissionGate;
@@ -734,6 +748,9 @@ export function coldResumeRunHomeFor(deps: {
 
 export function createMossSessionDrivers(deps: MossLegDeps): MossSessionDrivers {
   const drivers = new Map<string, LegSession>();
+  // A created session's project keys, worked out before its record (which names its memory key) and handed to its first
+  // open, which keeps them for the child's life; every later incarnation works out its own.
+  const firstKeys = new Map<string, Promise<ProjectKeys>>();
   /** An evicted driver still ending (`evict`): the session's next driver waits for it before its first open. */
   const evictedPredecessors = new Map<string, Promise<void>>();
   /** Per live MOSS-leg child: the provider its `runtimes.advisorModel` pin names when that is ANOTHER
@@ -1016,9 +1033,14 @@ export function createMossSessionDrivers(deps: MossLegDeps): MossSessionDrivers 
       // `exaKeyPresent`). Independent Keychain reads, so they are issued in parallel, and re-issued at
       // EVERY incarnation: adding or removing the Exa key must reach a session's next turn with no
       // daemon restart, which is what `credentials.ts`'s eviction closes for the live child.
+      // And the session's project keys, worked out off the loop for THIS child and kept for its life (`project-keys.ts`):
+      // every builder below that names them reads what this start kept.
+      const first = firstKeys.get(sessionId);
+      firstKeys.delete(sessionId);
       const [credentials, exaPresent] = await Promise.all([
         credentialPresenceFrom(deps.secrets),
         exaKeyPresent(deps.secrets),
+        (first ?? projectKeysForStart(cwd, { sessionId, log })).catch((err: unknown) => { throw projectKeysRefusal(err); }),
       ]);
       // `resolveSel`, the retired engine's resolution, carried here: dispatch runs its PIN — the live
       // `pinsFor(settings).dispatch` at `dispatchEffortFor` (the `pins.dispatch` role's stored effort,
@@ -1130,7 +1152,7 @@ export function createMossSessionDrivers(deps: MossLegDeps): MossSessionDrivers 
         // The same rule for the computer tool, read off the record this incarnation just BUILT (not the setting
         // again), so a toggle landing between the two reads can never split the prompt from the tool list —
         // and the prompt names WHICH one was built (`ComputerV2`, or the legacy `Computer` A/B).
-        computerOffered: capabilityKeys.has("computer_v2") ? "ComputerV2" : capabilityKeys.has("computer") ? "Computer" : false,
+        computerOffered: capabilityKeys.has("computer_v2") ? "ComputerV2" : capabilityKeys.has("computer") ? "Computer" : deps.computerHelperPresent?.() === false ? "unavailable" : false,
         // WS-21 (L3.4): the run folder carries the instructions, the output style and the code memory.
         ...(runHomeApplied ? { runHomeApplied: true } : {}),
       });
@@ -1760,6 +1782,18 @@ export function createMossSessionDrivers(deps: MossLegDeps): MossSessionDrivers 
     const providerId = decided?.providerId ?? splitTag(effectiveTag).providerId;
     const providerAuthKinds = activeCatalog().providers.find((p) => p.id === providerId)?.authKinds ?? [];
     const authFamily: RuntimeSelection["authFamily"] = providerAuthKinds.includes("api-key") ? "api-key" : "custom";
+    // The child's project keys, off the loop, before the record that names its memory key (`memoryKeyOf` then reads the
+    // root they seeded). A cwd that is gone is refused by the first open, as before.
+    if (meta.cwd == null || sessionCwdRefusal(cwd) === undefined) {
+      const keys = projectKeysForStart(cwd, { sessionId, log });
+      firstKeys.set(sessionId, keys);
+      try {
+        await keys;
+      } catch (err) {
+        firstKeys.delete(sessionId);
+        throw projectKeysRefusal(err);
+      }
+    }
     try {
       records.create({
         winterSessionId: sessionId,
@@ -1802,6 +1836,8 @@ export function createMossSessionDrivers(deps: MossLegDeps): MossSessionDrivers 
       await session.open();
     } catch (err) {
       drivers.delete(sessionId);
+      firstKeys.delete(sessionId);
+      forgetSessionProjectKeys(sessionId);
       if (err instanceof MossLegRefusal) throw err;
       if (err instanceof RunHomeError) throw new MossLegRefusal(err.code, err.message);
       throw new MossLegRefusal("winter_leg_unavailable", `the winter child for ${sessionId} could not be started (${err instanceof Error ? err.name : "unknown"})`);
@@ -1840,6 +1876,8 @@ export function createMossSessionDrivers(deps: MossLegDeps): MossSessionDrivers 
       await session.open();
     } catch (err) {
       drivers.delete(sessionId);
+      firstKeys.delete(sessionId);
+      forgetSessionProjectKeys(sessionId);
       if (err instanceof MossLegRefusal) throw err;
       if ((err as { code?: unknown })?.code === "winter_session_ended") throw new MossLegRefusal("winter_session_ended", (err as Error).message);
       throw new MossLegRefusal("winter_leg_unavailable", `the winter child for ${sessionId} could not be resumed (${err instanceof Error ? err.name : "unknown"})`);
@@ -1876,6 +1914,8 @@ export function createMossSessionDrivers(deps: MossLegDeps): MossSessionDrivers 
       const session = drivers.get(sessionId);
       drivers.delete(sessionId);
       advisorProviders.delete(sessionId);   // the next incarnation records its own
+      firstKeys.delete(sessionId);
+      forgetSessionProjectKeys(sessionId);  // and works out its own project keys
       modelCatalogKeys.delete(sessionId);
       // M5 (whole-branch review): `diff-attach.ts`'s pending map is per-session and in-memory —
       // an evicted session's own PostToolUse attachments (a call whose matching `tool_result`

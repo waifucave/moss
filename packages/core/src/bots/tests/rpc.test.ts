@@ -10,6 +10,8 @@ import type { Unsubscribe } from "../../contracts/common";
 import { FakeClock, flush } from "../../contracts/fakes/clock";
 import { FakeSessionDriver } from "../../contracts/fakes/session-host";
 import type { WireEvent } from "../../sessions/wire";
+import { MossFence } from "../../fence/fence";
+import { personReadRules } from "../../fence/person-reads";
 import { botPaths } from "../paths";
 import { MethodError, sessionsMethods, type MethodContext } from "../rpc";
 import { ALPHA_FOLDER, boot, pluginFromFolder, removeTemps, tempDir } from "./fixtures";
@@ -22,11 +24,11 @@ const aBot: Caller = { kind: "session", sessionId: "b_alpha", sessionKind: "bot"
 const aPlugin: Caller = { kind: "plugin", pluginId: "weather" };
 const theCli: Caller = { kind: "user", client: "cli" };
 
-async function setup() {
+async function setup(readRules?: () => string[]) {
   const home = tempDir();
   const clock = new FakeClock();
   const b = await boot({ home, clock, plugins: (await pluginFromFolder(ALPHA_FOLDER, { bundled: true })).inputs });
-  const methods = sessionsMethods({ home, computer: "Studio", bots: b.bots, host: b.host, clock, localDevice: "studio0000000000000" });
+  const methods = sessionsMethods({ home, ...(readRules ? { homeReads: { fence: new MossFence({ home, mossHome: home }), userHome: home, personReads: () => personReadRules({ user: readRules(), userHome: home, sdkHome: join(home, "sdk") }) } } : {}), computer: "Studio", bots: b.bots, host: b.host, clock, localDevice: "studio0000000000000" });
   const call = async <S extends MethodSpec>(spec: S, params: unknown, caller: Caller = theUser, ctx: Partial<MethodContext> = {}): Promise<z.output<S["result"]>> =>
     spec.result.parse(await methods[spec.name]!(params, { caller, ...ctx })) as z.output<S["result"]>;
   const fails = async (spec: MethodSpec, params: unknown, caller: Caller = theUser): Promise<MethodError> => {
@@ -97,6 +99,21 @@ describe("the sessions area's methods", () => {
     await b.shutdown();
   });
 
+  test("session.send to a session another environment runs, where this environment has no way to send it there, is refused saying so; nothing is written or staged", async () => {
+    const { b, clock, fails, call } = await setup();
+    const desk = await boot({ home: tempDir(), clock, computer: "Desk", plugins: (await pluginFromFolder(ALPHA_FOLDER, { bundled: true })).inputs });
+    desk.host.open({ id: "c_desk1", kind: "coding", computer: "Desk", title: "Desk project" }, new FakeSessionDriver());
+    b.host.ingest(desk.host.get("c_desk1")!, desk.host.history("c_desk1"), { from: "devdesk0000000000000", late: false });
+    const err = await fails(M.sessionSend, { id: "c_desk1", message: { text: "hello", clientMessageId: "c-copy" } }, thePhone);
+    expect(err.message).toBe("Not delivered: Desk project runs on Desk, and this environment has no way to send it there");
+    expect(b.host.history("c_desk1").filter((x) => x.type === "input")).toEqual([]);
+    // A bot's own conversation is sent as before.
+    await call(M.sessionSend, { id: "b_alpha", message: { text: "hi alpha", clientMessageId: "c-main" } }, thePhone);
+    expect(b.host.history("b_alpha").some((x) => x.type === "input" && x.input.from === "user" && x.input.text === "hi alpha")).toBe(true);
+    await desk.shutdown();
+    await b.shutdown();
+  });
+
   test("session.resend refuses a side thread, a turn that wasn't the user's, an unsigned relay, a turn that didn't fail and a second call", async () => {
     const { b, call, fails } = await setup();
     const driver = () => b.drivers.for("b_alpha");
@@ -106,7 +123,12 @@ describe("the sessions area's methods", () => {
     expect((await fails(M.sessionResend, { session: side.ctx.sessionId })).message).toMatch(/only a bot's own conversation/);
     side.driver.end({ text: "ok" });
     await run;
-    expect((await fails(M.sessionResend, { session: "b_alpha" })).message).toMatch(/no turn has ended/);
+    await flush();
+    // The routine's report came as a notification: its write-up turn is running on the conversation now.
+    expect((await fails(M.sessionResend, { session: "b_alpha" })).message).toMatch(/running/);
+    driver().end({ text: "ok" });
+    await flush();
+    expect((await fails(M.sessionResend, { session: "b_alpha" })).message).toMatch(/did not fail/);
     // A bot's message starts the turn, and it fails: not the user's.
     await b.host.deliver("b_alpha", { from: "bot", bot: "pack/luna", session: "s_luna", text: "from luna" });
     await flush();
@@ -273,7 +295,7 @@ describe("the sessions area's methods", () => {
     await b.shutdown();
   });
 
-  test("only a client on this computer sends images, and only files it may", async () => {
+  test("only a client on this environment sends images, and only files it may", async () => {
     const { b, fails, home } = await setup();
     const message = { text: "look [Image #1]", clientMessageId: "i1", images: [{ n: 1, path: join(home, "user-layers", "alpha.json") }] };
     const remote = await fails(M.sessionSend, { id: "b_alpha", message }, thePhone);
@@ -342,6 +364,47 @@ describe("the sessions area's methods", () => {
     expect(await run).toMatchObject({ outcome: "failed", summary: "The run was stopped." });
     expect((await call(M.sessionGet, { id: side.ctx.sessionId })).session.status).toBe("stopped");
     expect((await call(M.sessionList, { bot: "alpha", kinds: ["side-thread"] })).sessions.map((s) => s.id)).toEqual([side.ctx.sessionId]);
+    await b.shutdown();
+  });
+
+  test("session.interrupt reaches the host as the person's Stop", async () => {
+    const { b, call } = await setup();
+    const seen: unknown[] = [];
+    const interrupt = b.host.interrupt.bind(b.host);
+    b.host.interrupt = (id: string, o?: { by?: "user" }) => {
+      seen.push(o);
+      return interrupt(id, o);
+    };
+    await call(M.sessionSend, { id: "b_alpha", message: { text: "go", clientMessageId: "g" } });
+    await flush();
+    await call(M.sessionInterrupt, { id: "b_alpha" });
+    expect(seen).toEqual([{ by: "user" }]);
+    await b.shutdown();
+  });
+
+  test("bot.home lists the bot's folders and rechecks the conversation's read rules on every open", async () => {
+    let blocked = false;
+    const { home, b, call, fails } = await setup(() => [
+      "Read(~/bots/alpha/notes/private.md)",
+      ...(blocked ? ["Read(~/bots/alpha/notes/trip.md)"] : []),
+    ]);
+    const root = botPaths(home, "alpha").root;
+    for (const dir of ["notes", "agents", "memory"]) mkdirSync(join(root, dir), { recursive: true });
+    writeFileSync(join(root, "memory/MEMORY.md"), "Travel notes");
+    writeFileSync(join(root, "notes/trip.md"), "Train at noon");
+    writeFileSync(join(root, "notes/private.md"), "Private");
+    const read = (path: string) => call(M.botHome, { bot: "alpha", path });
+    const listing = await read("");
+    expect("entries" in listing && listing.entries.map(e => e.name)).toContain("memory");
+    expect("entries" in listing && listing.entries.map(e => e.name)).not.toContain("agents");
+    expect(await read("memory/MEMORY.md")).toEqual({ text: "Travel notes" });
+    expect(await read("notes")).toEqual({ entries: [{ name: "trip.md", folder: false }] });
+    expect(await read("notes/trip.md")).toEqual({ text: "Train at noon" });
+    blocked = true;
+    expect(await read("notes")).toEqual({ entries: [] });
+    expect((await fails(M.botHome, { bot: "alpha", path: "notes/trip.md" })).code).toBe(ERR.NOT_FOUND);
+    expect((await fails(M.botHome, { bot: "alpha", path: "" }, aPlugin)).code).toBe(MOSS_ERR.NOT_THE_USER);
+    expect(M.botHome.roles).toEqual(["app"]);
     await b.shutdown();
   });
 

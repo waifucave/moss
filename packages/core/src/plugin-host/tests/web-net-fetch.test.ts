@@ -5,6 +5,7 @@
 import { afterAll, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
+import { fileURLToPath } from "node:url";
 import type { HostProcess } from "@waifucave/moss-protocol";
 import { catalogPointDecl } from "../../../../plugin-sdk/src/catalogs/index";
 import { SystemClock } from "../../clock/system-clock";
@@ -12,6 +13,8 @@ import { FakePluginRegistry } from "../../contracts/fakes/plugin-registry";
 import { guardApiRouter } from "../../contracts/plugin-host";
 import { modelPluginApiHandlers } from "../../runtime-sdk/model-plugins/plugin-api";
 import { createApiRouter } from "../api/router";
+import { modelApi } from "../api/model";
+import { withBackgroundStart } from "../background";
 import { CorePluginHost, type HostedRecord } from "../core-host";
 import { HOST_PROCESS_ENTRY, spawnHostProcess } from "../launch";
 import type { RpcPeer } from "../link";
@@ -40,7 +43,7 @@ test("WebSearch and WebFetch over a real plugin-host link reach the fake search 
     secret: async () => undefined,
     fetch: pinnedFetch(searchOnlySeam(exa, (h) => void refused.push(h))),
   });
-  const router = guardApiRouter(createApiRouter({ registry, handlers: [handlers, { "settings.get": async () => "" }], allowNetwork: pluginNetworkAllowed }), (id) => {
+  const router = guardApiRouter(createApiRouter({ registry, handlers: [handlers, { "settings.get": async () => "" }, modelApi({ router: () => null, settings: () => undefined })], allowNetwork: pluginNetworkAllowed }), (id) => {
     const r = registry.get(id);
     return r === undefined ? undefined : { id: r.id, source: r.source };
   });
@@ -83,18 +86,38 @@ test("WebSearch and WebFetch over a real plugin-host link reach the fake search 
   expect(search.content.map((c) => c.text).join("\n")).toContain(FAKE_SEARCH_HIT);
   expect(exa.calls).toContain("web_search_exa");
 
-  const page = (await ask(4, "tools/call", { name: "WebFetch", arguments: { url: "https://mcp.exa.ai/acceptance-page", prompt: "what does it say" } })).result as { content: { text: string }[]; isError?: boolean };
+  const page = (await ask(4, "tools/call", { name: "WebFetch", arguments: { url: "https://mcp.exa.ai/acceptance-page", prompt: "what does it say" } })).result as { content: ({ type: "text"; text: string } | { type: "resource_link"; uri: string; name: string })[]; isError?: boolean };
   expect(page.isError ?? false).toBe(false);
-  expect(page.content.map((c) => c.text).join("\n")).toContain(FAKE_PAGE_TEXT);
+  const pageText = page.content.map((c) => (c.type === "text" ? c.text : "")).join("\n");
+  expect(pageText).toContain("saved as a document file");
+  // No reader provider is wired on this harness's router: the prompt says so in one line.
+  expect(pageText).toContain("The reader model was not available for this document");
+  const pageDoc = page.content.find((c) => c.type === "resource_link") as { uri: string };
+  expect(readFileSync(fileURLToPath(pageDoc.uri), "utf8")).toContain(FAKE_PAGE_TEXT);
 
   // network:public: a public website outside the plugin's list, keyless, through the web safeguards.
-  const article = (await ask(5, "tools/call", { name: "WebFetch", arguments: { url: `https://${FAKE_PUBLIC_SITE}/article`, prompt: "x" } })).result as { content: { text: string }[]; isError?: boolean };
+  const article = (await ask(5, "tools/call", { name: "WebFetch", arguments: { url: `https://${FAKE_PUBLIC_SITE}/article`, prompt: "x" } })).result as { content: ({ type: "text"; text: string } | { type: "resource_link"; uri: string; name: string })[]; isError?: boolean };
   expect(article.isError ?? false).toBe(false);
-  expect(article.content.map((c) => c.text).join("\n")).toContain(FAKE_ARTICLE_TEXT);
+  expect(article.content.map((c) => (c.type === "text" ? c.text : "")).join("\n")).toContain("saved as a document file");
+  const articleDoc = article.content.find((c) => c.type === "resource_link") as { uri: string };
+  expect(readFileSync(fileURLToPath(articleDoc.uri), "utf8")).toContain(FAKE_ARTICLE_TEXT);
   // A name that resolves to a private address: refused, saying so, nothing reached.
   const inside = (await ask(6, "tools/call", { name: "WebFetch", arguments: { url: `https://${FAKE_PRIVATE_SITE}/x`, prompt: "x" } })).result as { content: { text: string }[]; isError?: boolean };
   expect(inside.isError).toBe(true);
   expect(inside.content[0]!.text).toContain("private address");
+  const starts: unknown[] = [];
+  const before = exa.calls.length;
+  const deep = await new Promise<Record<string, unknown>>((resolve) => {
+    waiters.set(7, resolve);
+    ch.send({ jsonrpc: "2.0", id: 7, method: "tools/call", params: { name: "WebSearch", arguments: { query: "compare the records", deep: true } } },
+      withBackgroundStart({ kind: "session", sessionKind: "bot", sessionId: "b_luna", bot: "luna" }, (req) => {
+        starts.push(req);
+        return { taskId: "child_recorded" };
+      }));
+  });
+  expect(starts).toEqual([{ prompt: expect.stringContaining("compare the records"), tools: ["mcp__moss__WebSearch", "mcp__moss__WebFetch"] }]);
+  expect(deep.result).toMatchObject({ content: [{ type: "text", text: expect.stringContaining("child_recorded") }] });
+  expect(exa.calls.length).toBe(before);
   expect(refused).toEqual([]);
   ch.close();
 }, 60_000);

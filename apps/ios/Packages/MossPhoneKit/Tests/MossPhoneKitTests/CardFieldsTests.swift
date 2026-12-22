@@ -17,6 +17,7 @@ final class CardFieldsTests: XCTestCase {
 
     func testThePhonesFieldListIsTheProtocols() throws {
         XCTAssertEqual(Card.fieldNames, try protocolFieldNames())
+        XCTAssertEqual(CardView.labels["computer"], "Environment")
         // Every field under the heading has the desktop's label.
         for name in Card.bodyFields { XCTAssertNotNil(CardView.labels[name], "no label for \(name)") }
     }
@@ -325,6 +326,17 @@ final class CardFieldsTests: XCTestCase {
     /// A frame presented for whatever the surface waits for now.
     @MainActor private func frame(_ model: CardsModel, _ id: String) {
         if let t = model.frameRequest[id] { model.framePresented(id, ticket: t) }
+    }
+
+    func testOnlyAnOpenCardSaysHowLongItHasLeft() {
+        let now: Int64 = 1_000_000
+        let c = Card(id: "card_exp00001", kind: "tool", bot: "alpha", origin: "bot", issuedAt: now, expiresAt: now + 600_000,
+                     hash: String(repeating: "a", count: 64), fields: ["title": .text("T")], options: [])
+        XCTAssertEqual(CardView.expiryLine(c, note: nil, now: now), "Expires in 10 min")
+        XCTAssertEqual(CardView.expiryLine(c, note: .failed, now: now), "Expires in 10 min")
+        XCTAssertNil(CardView.expiryLine(c, note: .expired, now: now))
+        XCTAssertNil(CardView.expiryLine(c, note: .answeredElsewhere, now: now))
+        XCTAssertNil(CardView.expiryLine(c, note: .refused("no"), now: now))
     }
 }
 

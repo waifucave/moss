@@ -13,6 +13,7 @@ export const modules = [
   "moss/canvas",
   "moss/settings",
   "moss/browser-view",
+  "moss/screen-view",
   "moss/archive",
   "moss/plugin-index",
   "moss/island",
@@ -22,6 +23,7 @@ export const modules = [
   "moss/usage",
   "moss/voice",
   "moss/devices",
+  "moss/delegation",
 ] as const;
 
 export type MossChildId = (typeof modules)[number];

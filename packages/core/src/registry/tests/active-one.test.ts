@@ -39,9 +39,9 @@ describe("the active one", () => {
     const reg = new RegistryCore({ catalog: catalogPointDecl, store: memoryRegistryStore() });
     const mode = (id: string, source?: "bundled"): RegistryInput => ({ id, approved: true, treeHash: `sha256:${id}`, ...(source ? { source } : {}), manifest: m({ name: id, contributes: { computerProviders: [{ id, name: id, auth: [], handler: "provide" }] } as Manifest["contributes"] }) });
     reg.putAll([mode("theirs"), mode("ours", "bundled"), OTHER]);
-    const catalog = [...CORE_POINTS.filter((p) => p.name !== "computerProviders"), { ...CORE_POINTS.find((p) => p.name === "computerProviders")!, oneAtATime: true, title: "Cloud computers" }];
+    const catalog = [...CORE_POINTS.filter((p) => p.name !== "computerProviders"), { ...CORE_POINTS.find((p) => p.name === "computerProviders")!, oneAtATime: true, title: "Cloud environments" }];
     const one = activeOne(reg, "computerProviders", catalog);
-    expect([one?.point.declaredBy, one?.title, ref(one?.active && refOf(one.active))]).toEqual(["core", "Cloud computers", "ours/ours"]);
+    expect([one?.point.declaredBy, one?.title, ref(one?.active && refOf(one.active))]).toEqual(["core", "Cloud environments", "ours/ours"]);
     expect(oneAtATimePoints(reg, catalog).map((o) => o.point.name)).toEqual(["computerProviders"]);
     expect(mayReadActive(reg, "computerProviders", "theirs", catalog).name).toBe("computerProviders");
     expect(() => mayReadActive(reg, "computerProviders", "other", catalog)).toThrow(/only the plugin that declares/);

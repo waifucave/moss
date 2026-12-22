@@ -1,0 +1,217 @@
+// The one settings list (G1): a description, in each environment's engine, of every setting on the MOSS and MOSS Code
+// Settings pages, plus plugin-declared and per-bot settings. It is not a store: a change goes to the handler that owns
+// the value today (`ui.set`, `computer.setLevel`, `plugin.settings.set`, `models.setDefault`, `device.relay.set`,
+// `tool.setPermission`, `bot.edit`, `plugin.auth.signIn`), and the list says what each holds now.
+//
+// * Read: each environment publishes its own list to the person's other environments on a signed record stream (prefix
+//   `settings-list:`, one record per environment, its id the environment's device id, its value the ordered entries,
+//   `SettingsRecordEntry`). An environment that is off keeps showing its last record, with `asOf`. The app, the
+//   terminal and a paired phone read every environment's list from the engine they talk to (`settings.list`).
+// * Change: `settings.set` is one live call to the environment that owns the setting. An environment that is off is
+//   refused at once; one whose MOSS doesn't name the link feature `settings-1` gets the older-MOSS line. A change answers
+//   with the new entry; everyone else hears `settings_changed`, then the stream. Two changes at once: the later one to
+//   arrive wins.
+// * Who: the engine works out each entry's `change` for the caller (the app or terminal on that environment, a paired
+//   phone, another of the person's environments). A bot, a plugin or a layer is never a caller.
+// * Text is the engine's, in English; a client with its own translation for an id may use it. Wire names keep
+//   `computer` (the `computer` parameter, the `computers` area).
+import { z } from "zod";
+import { utf16 } from "./strings";
+import { BotId, ComputerName, DeviceId, Timestamp } from "./common";
+import { coreEvent, defineEvent, defineMethod } from "./rpc";
+
+/** The hello feature an engine that serves the list names (`protocol.hello`'s result `features`). */
+export const SETTINGS_LIST_FEATURE = "settings.list";
+/** The link feature an engine names in its `peer.hello` when it takes `settings.set` and `settings.choices` over the link. */
+export const LINK_FEATURE_SETTINGS = "settings-1";
+/** The record stream's prefix (sync/record-stream.ts): one record per environment, its id the device id. */
+export const SETTINGS_LIST_STREAM_PREFIX = "settings-list:";
+
+/** The kinds a client knows today. `kind` is an open string: a client skips an entry whose kind it doesn't know. */
+export const SETTING_KINDS = ["toggle", "choice", "number", "text", "secret", "state"] as const;
+export type SettingKind = (typeof SETTING_KINDS)[number];
+
+/** Which Settings pages show an entry. */
+export const SettingsApp = z.enum(["moss", "moss-code"]);
+export type SettingsApp = z.infer<typeof SettingsApp>;
+
+/** A setting's value: a toggle's boolean, a number, a choice's or a text's string, or null for none. Never a secret. */
+export const SettingValue = z.union([z.boolean(), z.number().finite(), utf16(8192), z.null()]);
+export type SettingValue = z.infer<typeof SettingValue>;
+
+/** One of a choice's options. `confirm`: choosing it needs the person's one plain confirmation on the device where they
+ *  pressed (`settings.set`'s `confirmed: true`), as Fully automatic does. */
+export const SettingChoice = z.object({
+  value: z.union([utf16(256, 1), z.number().finite(), z.boolean()]),
+  title: utf16(200, 1),
+  confirm: z.literal(true).optional(),
+});
+export type SettingChoice = z.infer<typeof SettingChoice>;
+
+/** Whose a setting is: this environment's own, the person's (the same on every environment), or one bot's. */
+export const SettingBelongs = z.union([z.enum(["computer", "person"]), z.object({ bot: BotId })]);
+export type SettingBelongs = z.infer<typeof SettingBelongs>;
+
+/** What the caller may do: change it at once, after one confirmation (a choice marked `confirm`), only on its own
+ *  environment (`hereLine` says where), or never from Settings. */
+export const SettingChange = z.enum(["yes", "confirm", "here", "no"]);
+export type SettingChange = z.infer<typeof SettingChange>;
+
+/** The owning environment's rule for an entry, the same for every caller; the reading engine turns it into `change`.
+ *  `open`: any of the person's places; `here`: only on its own environment; `level`: a choice marked `confirm` needs the
+ *  person's confirmation, except from the terminal on that environment; `no`: shown only. An unknown rule reads as `no`. */
+export const SETTING_RULES = ["open", "here", "level", "no"] as const;
+export type SettingRule = (typeof SETTING_RULES)[number];
+
+const entryFields = {
+  /** `model.default`, `computer.level`, `ui.appearance`, `plugin:moss/voice.speakReplies`, `bot:<id>.model`, … */
+  id: utf16(300, 1),
+  /** The Settings section it sits in (`account`, `keys`, `models`, `devices`, `appearance`, `notifications`, `plugins`, `tools`,
+   *  `levels`, or a plugin's own), in the pages' order. */
+  section: utf16(128, 1),
+  title: utf16(200, 1),
+  help: utf16(1000).optional(),
+  apps: z.array(SettingsApp).min(1).max(2),
+  kind: utf16(32, 1),
+  choices: z.array(SettingChoice).max(64).optional(),
+  /** A long list of choices kept out of the record (the models of every provider): the client asks for it with
+   *  `settings.choices`. `value` still names the chosen one. */
+  choicesFrom: utf16(64, 1).optional(),
+  min: z.number().finite().optional(),
+  max: z.number().finite().optional(),
+  /** Never on a secret. */
+  value: SettingValue.optional(),
+  /** A secret's: whether one is stored. Its value is never in the list, a record or a reply. */
+  set: z.boolean().optional(),
+  belongs: SettingBelongs,
+  /** With a `here` rule: "Do this on <Name>". */
+  hereLine: utf16(300).optional(),
+};
+
+/** One entry as an environment publishes it in its record: the owner's rule, not yet the caller's `change`. */
+export const SettingsRecordEntry = z.object({ ...entryFields, rule: utf16(32, 1) });
+export type SettingsRecordEntry = z.infer<typeof SettingsRecordEntry>;
+
+/** One entry as a client reads it: its `change` for this caller, and when its environment last published it. */
+export const SettingsEntry = z.object({ ...entryFields, change: SettingChange, asOf: Timestamp });
+export type SettingsEntry = z.infer<typeof SettingsEntry>;
+
+/** One environment's list, as `settings.list` gives it. `older`: its MOSS doesn't take changes from here (update it);
+ *  `online: false`: it is off, its last record is shown and nothing on it can be changed. */
+export const SettingsComputerList = z.object({
+  computer: ComputerName,
+  device: DeviceId,
+  self: z.boolean(),
+  online: z.boolean(),
+  older: z.literal(true).optional(),
+  /** When it last published its list; absent when no record of it has arrived yet. */
+  asOf: Timestamp.optional(),
+  entries: z.array(SettingsEntry).max(512),
+});
+export type SettingsComputerList = z.infer<typeof SettingsComputerList>;
+
+/** The long choice lists `choicesFrom` names. */
+export const SETTINGS_CHOICE_LISTS = ["models"] as const;
+
+export const SettingsChangedEvent = coreEvent("settings_changed", { computer: ComputerName, ids: z.array(utf16(300, 1)).max(512) });
+
+export const SecretPrompt = z.object({
+  request: z.string().uuid(), bot: BotId, name: utf16(96, 1), purpose: utf16(500, 1), replacing: z.boolean(),
+});
+export type SecretPrompt = z.infer<typeof SecretPrompt>;
+export const SecretPromptsChanged = coreEvent("secret_prompts_changed", {});
+
+export const SecretName = z.string().regex(/^[A-Za-z0-9._-]{1,96}$/);
+/** One secret saved for the bots: never its value. */
+export const SavedSecret = z.object({ name: SecretName, purpose: utf16(500), lastUsedHere: z.number().nullable() });
+export type SavedSecret = z.infer<typeof SavedSecret>;
+const SavedSecrets = z.object({ secrets: z.array(SavedSecret).max(10_000) });
+const ReadRules = z.object({ rules: z.array(utf16(4096)).max(10_000) });
+
+export const SETTINGS_LIST_METHODS = {
+  secretPending: defineMethod({
+    name: "secret.pending", owner: "J", roles: ["app", "remote"], userOnly: true, windowOnly: true,
+    params: z.object({}), result: z.object({ prompts: z.array(SecretPrompt) }),
+    doc: "Pending private entry cards in conversations. Contains names and purposes only.",
+  }),
+  secretSubmit: defineMethod({
+    name: "secret.submit", owner: "J", roles: ["app", "remote"], userOnly: true, windowOnly: true,
+    params: z.strictObject({ request: z.string().uuid(), value: utf16(8192, 1).nullable() }),
+    result: z.object({ saved: z.boolean() }),
+    doc: "Send directly from an entry card to the environment credential store, or null to cancel. Never replay or queue.",
+  }),
+  secretSaved: defineMethod({
+    name: "secret.saved", owner: "J", roles: ["app", "remote"], userOnly: true, windowOnly: true,
+    params: z.object({}), result: SavedSecrets,
+    doc: "The secrets saved for the bots, for Settings: names, purposes and last use here. Never a value.",
+  }),
+  secretSave: defineMethod({
+    name: "secret.save", owner: "J", roles: ["app", "remote"], userOnly: true, windowOnly: true,
+    params: z.strictObject({ name: SecretName, purpose: utf16(500, 1), value: utf16(8192, 1) }), result: SavedSecrets,
+    doc: "The person adds or replaces a saved secret in Settings. The value goes to the credential store and never comes back.",
+  }),
+  secretRemove: defineMethod({
+    name: "secret.remove", owner: "J", roles: ["app", "remote"], userOnly: true, windowOnly: true,
+    params: z.strictObject({ name: SecretName }), result: SavedSecrets,
+    doc: "The person removes a saved secret in Settings.",
+  }),
+  readsList: defineMethod({
+    name: "reads.list", owner: "J", roles: ["app", "remote"], userOnly: true, windowOnly: true,
+    params: z.object({}), result: ReadRules,
+    doc: "The files bots and agents may not read, as the person's own `Read(...)` rules on this environment.",
+  }),
+  readsDeny: defineMethod({
+    name: "reads.deny", owner: "J", roles: ["app", "remote"], userOnly: true, windowOnly: true,
+    params: z.strictObject({ rule: utf16(2048, 1) }), result: ReadRules,
+    doc: "Adds a place to that list: a folder or file by its path (`~/Private`), a pattern, or a `Read(...)` rule as written.",
+  }),
+  readsRemove: defineMethod({
+    name: "reads.remove", owner: "J", roles: ["app", "remote"], userOnly: true, windowOnly: true,
+    params: z.strictObject({ rule: utf16(4096, 1) }), result: ReadRules,
+    doc: "Takes one rule off that list, by its exact text.",
+  }),
+  appSetupStep: defineMethod({
+    name: "app.setupStep", owner: "J", roles: ["app"], direction: "from-daemon",
+    params: z.object({ bot: BotId, provider: utf16(256, 1).optional(), index: z.number().int().min(0).max(31).optional() }),
+    result: z.object({ ok: z.boolean(), state: utf16(128).optional() }),
+    doc: "Show pairing in the bot conversation or start a provider sign-in in MOSS. Only status comes back.",
+  }),
+  settingsList: defineMethod({
+    name: "settings.list", owner: "J", roles: ["app", "cli", "remote"], userOnly: true,
+    params: z.object({ computer: ComputerName.optional() }),
+    result: z.object({ computers: z.array(SettingsComputerList).max(64) }),
+    doc: "Every environment's settings (or one's), each from its own last record, with each entry's `change` for this caller and when it was published. A client reads it again after `settings_changed`.",
+  }),
+  settingsChoices: defineMethod({
+    name: "settings.choices", owner: "J", roles: ["app", "cli", "remote"], userOnly: true,
+    params: z.object({ computer: ComputerName, list: utf16(64, 1) }),
+    result: z.object({ choices: z.array(SettingChoice).max(10_000) }),
+    doc: "A long choice list an entry names (`choicesFrom`), from the environment that owns the entry: refused at once when it is off.",
+  }),
+  settingsSet: defineMethod({
+    name: "settings.set", owner: "J", roles: ["app", "cli", "remote"], userOnly: true,
+    params: z.object({
+      computer: ComputerName,
+      id: utf16(300, 1),
+      /** A secret's key goes once to that environment's secret store and never comes back; null removes it. */
+      value: SettingValue,
+      /** The person confirmed a choice marked `confirm` on the device where they pressed. */
+      confirmed: z.boolean().optional(),
+    }),
+    result: z.object({ applied: z.literal(true), entry: SettingsEntry }),
+    doc: "Changes one setting on the environment that owns it, through the handler that owns the value. Refused at once when that environment is off or its MOSS is older, for an entry this caller may not change, and for a choice marked `confirm` without `confirmed: true` (but from the terminal on that environment).",
+  }),
+} as const;
+
+export const SETTINGS_LIST_EVENTS = {
+  secretPromptsChanged: defineEvent({
+    type: "secret_prompts_changed", owner: "J", roles: ["app", "remote"], schema: SecretPromptsChanged,
+    fixture: { type: "secret_prompts_changed", ts: 1781270000000 },
+    doc: "Read secret.pending again. No card content is in the event.",
+  }),
+  settingsChanged: defineEvent({
+    type: "settings_changed", owner: "J", roles: ["app", "cli", "remote"], schema: SettingsChangedEvent,
+    fixture: { type: "settings_changed", ts: 1781270000000, computer: "Studio", ids: ["computer.level"] },
+    doc: "Settings of one environment changed (a change made here, or its new record arrived): a client reads `settings.list` again.",
+  }),
+} as const;

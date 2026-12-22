@@ -2,7 +2,7 @@
 // new-session sheet offers (`agent.backends`, `agent.options`, `agent.recent`, the three the desktop's own start panel reads), make a
 // bot (`bot.create`: a name and a model, five a day), send a file (`session.stageFile`) or a picture (`session.stagePicture`) to a bot or a coding session and read what a conversation's composer offers
 // (`session.composerOffers`), and may do nothing more than before. The remote role's calls are pinned: the 47 it had before (the frozen
-// list below), the four of the start (PH2) and the four of PH3, exactly. A call that is added or taken away breaks this until its
+// list below), the four of the start (PH2), the four of PH3 and `browser.watchable` (the viewer's read of the tabs it may watch), exactly. A call that is added or taken away breaks this until its
 // author says so here and in the report.
 import { describe, expect, test } from "bun:test";
 import { AGENTS_METHODS } from "../src/agents";
@@ -10,7 +10,9 @@ import { BOT_FILE_MAX_BYTES, BOT_FILES_MAX } from "../src/app";
 import { BOTS_METHODS, PHONE_BOT_CREATES_PER_DAY } from "../src/bots";
 import { IROH_MAX_FRAME_BYTES, STAGE_IMAGE_B64_MAX_LENGTH, STAGE_IMAGE_MAX_BYTES } from "../src/methods";
 import { SESSIONS_METHODS, STAGE_FILE_CHUNK_B64_MAX_LENGTH, STAGE_FILE_MAX_BYTES, STAGE_FILE_PENDING_MAX_BYTES, STAGE_FILE_DAY_MAX_BYTES, STAGE_FILES_PER_MESSAGE_MAX } from "../src/sessions";
-import { MOSS_METHODS, allowedMethods } from "../src/moss";
+import { MOSS_METHODS, allowedEvents, allowedMethods, peerCallVerdict } from "../src/moss";
+import { paramsFor } from "../src/rpc";
+import { BROWSER_INPUT_LABEL, BROWSER_INPUT_LINE_MAX, BROWSER_METHODS, BrowserInputReply } from "../src/browser";
 
 const BEFORE = [
   "account.status", "activity.list", "bot.conversation", "bot.get", "bot.instructions.get", "bot.list", "bot.markRead", "bot.records",
@@ -21,11 +23,27 @@ const BEFORE = [
   "session.outputs", "session.send", "session.setModel", "session.stageImage", "session.stop", "usage.summary",
 ];
 
+/** What Settings does beside the settings list, on a paired phone too: plugins, one tool at a time, private files, saved secrets and
+ *  a provider's first key. Renaming a device and choosing the main environment were on the list before. */
+const SETTINGS_BY_HAND = [
+  "plugin.list", "plugin.setEnabled", "plugin.settings.set", "plugin.remove", "notify.mutes", "notify.setMuted",
+  "tool.permissions", "tool.setPermission", "tool.setAvailability", "tool.takeBackRule",
+  "reads.list", "reads.deny", "reads.remove", "secret.saved", "secret.save", "secret.remove", "plugin.auth.list", "plugin.auth.signIn",
+];
+
 describe("the remote role's calls", () => {
-  test("are the 47 they were, plus agent.start and the three reads of its sheet, bot.create, session.stageFile, session.stagePicture, session.composerOffers and session.openQuestions", () => {
+  test("phone.push is a versioned state exchange for a paired phone only", () => {
+    const method = MOSS_METHODS.get("phone.push")!;
+    expect([...method.roles]).toEqual(["remote"]);
+    expect(method.userOnly).toBe(true);
+    expect(method.params.safeParse({ v: 1, front: true }).success).toBe(true);
+    expect(method.params.safeParse({ v: 2 }).success).toBe(false);
+    expect(method.params.safeParse({ v: 1, registration: { app: "code" } }).success).toBe(false);
+  });
+  test("are the 47 they were, plus agent.start and the three reads of its sheet, bot.create, session.stageFile, session.stagePicture, session.composerOffers, session.openQuestions, session.setIcon (the person picks a session's icon), session.setConfig (a listed mode), session.setLevel (the person picks an agent's or coding session's approval level), browser.watchable (the list of tabs a viewer may watch, beside browser.stream), browser.take and browser.giveBack (the person takes a tab they watch over, and gives it back), and the three of screen control (`screen.displays`, `screen.watch`, `screen.stop`), and the engine's notices (`notices.list`, `notices.seen`, `notices.dismiss`), and `computers.mountStatus` (whether another computer's folder is reached), and the one settings list's three (`settings.list`, `settings.choices`, `settings.set`, G1), and `session.replyFile` (fetching a file a reply listed), session.organize and session.files, and the 18 calls of Settings' own pages", () => {
     expect(BEFORE).toHaveLength(47);
-    expect([...allowedMethods("remote")].sort()).toEqual([...BEFORE, "agent.backends", "agent.options", "agent.recent", "agent.start", "bot.create", "session.stageFile", "session.stagePicture", "session.composerOffers", "session.openQuestions"].sort());
-    expect(allowedMethods("remote").size).toBe(56);
+    expect([...allowedMethods("remote")].sort()).toEqual([...BEFORE, "agent.finishProject", "agent.backends", "agent.options", "agent.recent", "agent.start", "bot.create", "session.stageFile", "session.stagePicture", "session.composerOffers", "session.openQuestions", "session.setIcon", "session.setLevel", "session.setConfig", "browser.watchable", "browser.take", "browser.giveBack", "screen.displays", "screen.watch", "screen.stop", "notices.list", "notices.seen", "notices.dismiss", "computers.mountStatus", "settings.list", "settings.choices", "settings.set", "session.replyFile", "session.organize", "session.files", "secret.pending", "secret.submit", "phone.push", ...SETTINGS_BY_HAND].sort());
+    expect(allowedMethods("remote").size).toBe(97);
   });
 
   test("bot.create, session.stageFile, session.stagePicture and session.composerOffers are the person's own calls (userOnly) with no `change` class; the file and picture doors and the offers are the phone's alone", () => {
@@ -37,6 +55,10 @@ describe("the remote role's calls", () => {
     expect([...SESSIONS_METHODS.sessionStageFile.roles]).toEqual(["remote"]);
     expect([...SESSIONS_METHODS.sessionStagePicture.roles]).toEqual(["remote"]);
     expect([...SESSIONS_METHODS.sessionComposerOffers.roles]).toEqual(["remote"]);
+    expect([...SESSIONS_METHODS.sessionFiles.roles]).toEqual(["remote"]);
+    expect([...SESSIONS_METHODS.sessionOrganize.roles]).toEqual(["app", "remote"]);
+    expect(SESSIONS_METHODS.sessionFiles.userOnly).toBe(true);
+    expect(SESSIONS_METHODS.sessionOrganize.userOnly).toBe(true);
     expect([...SESSIONS_METHODS.sessionOpenQuestions.roles]).toEqual(["remote"]);
     // The desktop's picture door is the one it was.
     expect([...SESSIONS_METHODS.sessionStageImage.roles]).toEqual(["app", "cli", "remote"]);
@@ -88,10 +110,138 @@ describe("the remote role's calls", () => {
     for (const role of ["layer", "plugin-host", "bridge", "web", "peer"] as const) expect([role, allowedMethods(role).has("agent.start")]).toEqual([role, false]);
   });
 
-  test("nothing that creates, pairs, installs or configures is on the phone's list", () => {
+  test("finishing an idle project is the person's call from the app or a paired phone", () => {
+    expect(AGENTS_METHODS.agentFinishProject.userOnly).toBe(true);
+    expect([...AGENTS_METHODS.agentFinishProject.roles]).toEqual(["app", "remote"]);
+  });
+
+  test("the calls of Settings' own pages are the person's own", () => {
+    // `plugin.list` and `plugin.auth.list` are reads a bot's own terminal has too; the rest are the person's alone.
+    for (const m of SETTINGS_BY_HAND) expect([m, MOSS_METHODS.get(m)!.userOnly]).toEqual([m, !["plugin.list", "plugin.auth.list"].includes(m)]);
+  });
+
+  test("a phone sends the short form of a plugin's calls: its own switch, a plain field, a removal that asks on its card, a key", () => {
+    const takes = (m: string, p: unknown): boolean => paramsFor(MOSS_METHODS.get(m)!, "remote").safeParse(p).success;
+    expect(takes("plugin.setEnabled", { id: "tarot", enabled: false })).toBe(true);
+    expect(takes("plugin.setEnabled", { id: "tarot", enabled: false, bots: "all" })).toBe(false);
+    expect(takes("plugin.remove", { id: "tarot", card: true })).toBe(true);
+    expect(takes("plugin.remove", { id: "tarot" })).toBe(false);
+    expect(takes("plugin.remove", { id: "tarot", card: true, deleteData: true })).toBe(false);
+    expect(takes("plugin.settings.set", { id: "tarot", key: "deck", value: "x", noSecret: true })).toBe(true);
+    expect(takes("plugin.settings.set", { id: "tarot", key: "deck", value: "x" })).toBe(false);
+    expect(takes("plugin.auth.signIn", { id: "moss/model-anthropic", index: 0, key: "k" })).toBe(true);
+    expect(takes("plugin.auth.signIn", { id: "moss/model-anthropic", index: 0 })).toBe(false);
+  });
+
+  test("nothing that creates, pairs, installs or configures is on the phone's list, but for Settings' own pages", () => {
     const remote = allowedMethods("remote");
-    const reach = [...MOSS_METHODS.keys()].filter((m) => /^(bot\.(edit|remove|restore|archived|setModel|rename|archive|setUserLayer|pluginSettings|move)|pair\.|plugin\.|plugins\.|settings\.|setting\.|account\.(register|sign|link)|devices?\.(pair|add|code)|agent\.definitions|codeAgent\.|tree\.|routine\.(create|set|remove|run$))/.test(m));
+    const reach = [...MOSS_METHODS.keys()].filter((m) => /^(bot\.(edit|remove|restore|archived|setModel|rename|archive|setUserLayer|pluginSettings|move)|pair\.|plugin\.|plugins\.|settings\.(?!(list|choices|set)$)|setting\.|account\.(register|sign|link)|devices?\.(pair|add|code)|agent\.definitions|codeAgent\.|tree\.|routine\.(create|set|remove|run$))/.test(m) && !SETTINGS_BY_HAND.includes(m));
     expect(reach.length).toBeGreaterThan(5);
     for (const m of reach) expect([m, remote.has(m)]).toEqual([m, false]);
+  });
+});
+
+describe("the one settings list (G1)", () => {
+  test("private entry is user only, on a paired phone or app window", () => {
+    expect(allowedEvents("remote").has("secret_prompts_changed")).toBe(true);
+    for (const id of ["secret.pending", "secret.submit"]) {
+      const spec = MOSS_METHODS.get(id)!;
+      expect([spec.roles, spec.windowOnly, spec.userOnly]).toEqual([["app", "remote"], true, true]);
+    }
+  });
+
+  const SETTINGS = ["settings.list", "settings.choices", "settings.set"];
+
+  test("the phone reaches only settings.list, settings.choices and settings.set of the settings calls, and hears settings_changed", () => {
+    const remote = [...allowedMethods("remote")].filter((m) => m.startsWith("settings.") || m.startsWith("setting."));
+    expect(remote.sort()).toEqual([...SETTINGS].sort());
+    expect(allowedEvents("remote").has("settings_changed")).toBe(true);
+  });
+
+  test("each is the person's own call (userOnly) for the app, the terminal and a phone only: a layer, a plugin host, a bridge and the web companion are refused", () => {
+    for (const name of SETTINGS) {
+      const spec = MOSS_METHODS.get(name)!;
+      expect([name, [...spec.roles], spec.userOnly]).toEqual([name, ["app", "cli", "remote"], true]);
+      for (const role of ["layer", "plugin-host", "bridge", "web", "peer"] as const) expect([name, role, allowedMethods(role).has(name)]).toEqual([name, role, false]);
+    }
+  });
+
+  test("a paired environment reaches them only over its own link method: peer.call without the person's signed answer is refused", () => {
+    for (const name of SETTINGS) expect([name, peerCallVerdict(name, "remote", { kind: "user" })]).toEqual([name, "needs-answer"]);
+  });
+});
+
+describe("watching a computer's browser from another of the person's devices", () => {
+  test("browser.watchable and browser.stream are read-only calls of a phone and of another computer; the app's chunks are the app's alone", () => {
+    for (const spec of [BROWSER_METHODS.browserWatchable, BROWSER_METHODS.browserStream]) {
+      expect([spec.name, [...spec.roles]]).toEqual([spec.name, ["remote", "peer"]]);
+      expect([spec.name, spec.userOnly === true, (spec as { change?: unknown }).change === undefined]).toEqual([spec.name, false, true]);
+      expect([spec.name, allowedMethods("remote").has(spec.name), allowedMethods("peer").has(spec.name)]).toEqual([spec.name, true, true]);
+      // The web companion's list stays the shorter one, and the app and layers keep browser.tabs.
+      expect([spec.name, allowedMethods("web").has(spec.name)]).toEqual([spec.name, false]);
+    }
+    expect([...BROWSER_METHODS.browserStreamData.roles]).toEqual(["app"]);
+    for (const role of ["remote", "web", "peer", "layer", "cli"] as const) expect([role, allowedMethods(role).has("browser.stream.data")]).toEqual([role, false]);
+    expect([...BROWSER_METHODS.browserTabs.roles]).toEqual(["app", "layer"]);
+  });
+
+  test("browser.hold stays the app's and the person's own call; browser.giveBack only releases (a layer's Give back, and a device's that took the tab), is no userOnly call and never takes one; browser.take is the person's own, a device's alone", () => {
+    const hold = BROWSER_METHODS.browserHold;
+    expect([...hold.roles]).toEqual(["app"]);
+    expect([(hold as { capability?: unknown }).capability, hold.userOnly === true]).toEqual([undefined, true]);
+    const back = BROWSER_METHODS.browserGiveBack;
+    expect([...back.roles]).toEqual(["layer", "remote", "peer"]);
+    expect([back.capability, back.userOnly === true, (back as { change?: unknown }).change === undefined]).toEqual(["browser", false, true]);
+    expect(BROWSER_METHODS.browserGiveBack.params.safeParse({ id: "tab_1" }).success).toBe(true);
+    expect(BROWSER_METHODS.browserGiveBack.params.safeParse({ id: "tab_1", held: true }).success).toBe(true); // an extra field is ignored: it can only release
+    const take = BROWSER_METHODS.browserTake;
+    expect([...take.roles]).toEqual(["remote", "peer"]);
+    expect([take.capability, take.noSessions === true, take.userOnly === true]).toEqual(["browser", true, false]);
+    expect(take.params.safeParse({ id: "tab_1", stream: "bs_1" }).success).toBe(true);
+    expect(take.params.safeParse({ id: "tab_1" }).success).toBe(false);
+    expect(take.params.safeParse({ tab: "tab_1", stream: "bs_1" }).success).toBe(false);
+    for (const role of ["layer", "remote", "peer"] as const) expect([role, allowedMethods(role).has("browser.giveBack")]).toEqual([role, true]);
+    for (const role of ["remote", "peer"] as const) expect([role, allowedMethods(role).has("browser.take")]).toEqual([role, true]);
+    for (const role of ["web", "app", "cli", "layer"] as const) expect([role, allowedMethods(role).has("browser.take")]).toEqual([role, false]);
+    for (const role of ["web", "app", "cli"] as const) expect([role, allowedMethods(role).has("browser.giveBack")]).toEqual([role, false]);
+    expect(allowedMethods("layer").has("browser.hold")).toBe(false);
+    for (const role of ["remote", "web", "peer", "app", "cli"] as const) expect([role, allowedMethods(role).has("browser.hold")]).toEqual([role, role === "app"]);
+  });
+
+  test("the one line the engine writes back on a device's browser.input stream is an error and the code input_failed, and nothing else", () => {
+    expect(BrowserInputReply.safeParse({ error: "The page isn't taking your input right now.", code: "input_failed" }).success).toBe(true);
+    expect(BrowserInputReply.safeParse({ error: "x", code: "other" }).success).toBe(false);
+    expect(BrowserInputReply.safeParse({ code: "input_failed" }).success).toBe(false);
+    expect(BROWSER_INPUT_LABEL).toBe("browser.input");
+    expect(BROWSER_INPUT_LINE_MAX).toBe(4096);
+  });
+
+  test("another computer reaches both through peer.call as the person's own call, with no signed answer", () => {
+    expect(peerCallVerdict("browser.watchable", "remote", { kind: "user" })).toBe("allowed");
+    expect(peerCallVerdict("browser.stream", "remote", { kind: "user" })).toBe("allowed");
+    expect(peerCallVerdict("browser.stream.data", "remote", { kind: "user" })).toBe("refused");
+    // Taking a tab over is the person's own call on the other computer, never a session's, a plugin's or the core's there.
+    expect(peerCallVerdict("browser.take", "remote", { kind: "user" })).toBe("allowed");
+    expect(peerCallVerdict("browser.giveBack", "remote", { kind: "user" })).toBe("allowed");
+    for (const as of [{ kind: "session" }, { kind: "plugin" }, { kind: "core" }] as const) expect([as.kind, peerCallVerdict("browser.take", "remote", as as never)]).toEqual([as.kind, "refused"]);
+  });
+
+  test("the window is optional: an older receiver's params are as they were, and the answer's window is optional too", () => {
+    const old = { id: "tab_1", on: true, maxKbps: 2000, codecs: ["h264", "vp8"] };
+    expect(BROWSER_METHODS.browserStream.params.safeParse(old).success).toBe(true);
+    expect(BROWSER_METHODS.browserStream.params.safeParse({ ...old, window: 6 }).success).toBe(true);
+    expect(BROWSER_METHODS.browserStream.params.safeParse({ ...old, window: 0 }).success).toBe(false);
+    expect(BROWSER_METHODS.browserStream.params.safeParse({ ...old, window: 2.5 }).success).toBe(false);
+    expect(BROWSER_METHODS.browserStream.result.safeParse({ stream: "bs_1" }).success).toBe(true);
+    expect(BROWSER_METHODS.browserStream.result.safeParse({ stream: "bs_1", window: 6 }).success).toBe(true);
+  });
+
+  test("a chunk of the app's stream is one of three kinds, and a frame's bytes are capped at the link format's largest", () => {
+    const p = BROWSER_METHODS.browserStreamData.params;
+    expect(p.safeParse({ stream: "bs_1", chunk: { kind: "config", codec: "h264", width: 1280, height: 800, codecString: "avc1.42E028" } }).success).toBe(true);
+    expect(p.safeParse({ stream: "bs_1", chunk: { kind: "frame", key: true, timestamp: 33_000, data: "AAAA" } }).success).toBe(true);
+    expect(p.safeParse({ stream: "bs_1", chunk: { kind: "ended", reason: "stopped" } }).success).toBe(true);
+    expect(p.safeParse({ stream: "bs_1", chunk: { kind: "frame", key: true, timestamp: 1, data: "A".repeat(Math.ceil((16 * 1024 * 1024) / 3) * 4 + 4) } }).success).toBe(false);
+    expect(p.safeParse({ stream: "bs_1", chunk: { kind: "unknown" } }).success).toBe(false);
   });
 });

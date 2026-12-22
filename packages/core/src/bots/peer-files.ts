@@ -14,8 +14,9 @@
 // * A device that is unpaired takes its folder with it (`removePeerFiles`: entry by entry, then the empty folder), and the
 //   sweep does the same for the folder of a device that is no longer paired, only when the registry lists another paired
 //   device (an empty or not-yet-loaded registry removes nothing).
-import { closeSync, constants, lstatSync, mkdirSync, openSync, readdirSync, rmdirSync, unlinkSync, writeSync, type Stats } from "node:fs";
+import { closeSync, constants, copyFileSync, linkSync, lstatSync, mkdirSync, openSync, readdirSync, rmdirSync, unlinkSync, writeSync, type Stats } from "node:fs";
 import { join } from "node:path";
+import { checkRoomToCopy } from "../computers/copy-room";
 import { peerFilesDir, peerFilesRoot } from "./paths";
 
 export const PEER_FILES_MAX_AGE_MS = 3 * 24 * 60 * 60 * 1000;
@@ -59,10 +60,30 @@ export function ensurePeerFolder(home: string, device: string): string {
   return dir;
 }
 
-/** Writes one saved file into `folder`: a new file only (never over an existing name), never through a link at its name. */
-export function writePeerFile(folder: string, name: string, file: { base64: boolean; data: string }): void {
+/** Writes one saved file into `folder`: a new file only (never over an existing name), never through a link at its name.
+ *  With `from`, the file is a large one a plugin's host half handed back by path (`computers/mcp.ts` `handedFile` checked
+ *  it): it is moved in, by a new name for it and then the old one removed, or across volumes a copy that never replaces. */
+export function writePeerFile(folder: string, name: string, file: { base64: boolean; data: string; from?: string }): void {
   if (!SAVED_NAME.test(name)) throw new Error("not a name the engine makes");
   if (plainDir(folder) === undefined) throw new Error("the folder is not a plain folder");
+  if (file.from !== undefined) {
+    const to = join(folder, name);
+    try {
+      linkSync(file.from, to);
+    } catch (e) {
+      if ((e as NodeJS.ErrnoException).code !== "EXDEV") throw e;
+      checkRoomToCopy(lstatSync(file.from).size, folder);
+      try {
+        copyFileSync(file.from, to, constants.COPYFILE_EXCL);
+      } catch (err) {
+        // A failed copy (the disk filled after the check) leaves no half file under a name the engine made.
+        try { unlinkSync(to); } catch { /* not there */ }
+        throw err;
+      }
+    }
+    unlinkSync(file.from);
+    return;
+  }
   const fd = openSync(join(folder, name), constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL | (constants.O_NOFOLLOW ?? 0), 0o600);
   try {
     const bytes = file.base64 ? Buffer.from(file.data, "base64") : Buffer.from(file.data, "utf8");
@@ -128,7 +149,7 @@ export function sweepPeerFiles(o: PeerFilesOptions & { paired?: readonly string[
       o.log?.(`[peer-files] ${name} couldn't be swept: ${e instanceof Error ? e.message : String(e)}`);
     }
   }
-  if (files > 0 || folders > 0) o.log?.(`[peer-files] swept another computers' saved files: ${files} file(s) and ${folders} folder(s) removed`);
+  if (files > 0 || folders > 0) o.log?.(`[peer-files] swept another environments' saved files: ${files} file(s) and ${folders} folder(s) removed`);
   if (left.length > 0) o.log?.(`[peer-files] left alone (not regular files): ${left.length} item(s), such as ${left[0]}`);
   return { files, folders };
 }
@@ -158,10 +179,10 @@ export function removePeerFiles(home: string, device: string, log?: (line: strin
   try {
     const r = emptyFolder(dir);
     const gone = r.left.length === 0 && removeEmptyFolder(parent, dir);
-    log?.(gone ? "[peer-files] an unpaired computer's saved files were removed" : `[peer-files] an unpaired computer's folder was emptied but ${r.left.length} item(s) that are not regular files were left`);
+    log?.(gone ? "[peer-files] an unpaired environment's saved files were removed" : `[peer-files] an unpaired environment's folder was emptied but ${r.left.length} item(s) that are not regular files were left`);
     return gone;
   } catch (e) {
-    log?.(`[peer-files] an unpaired computer's folder couldn't be removed: ${e instanceof Error ? e.message : String(e)}`);
+    log?.(`[peer-files] an unpaired environment's folder couldn't be removed: ${e instanceof Error ? e.message : String(e)}`);
     return false;
   }
 }

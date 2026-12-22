@@ -356,7 +356,7 @@ describe("home.erase: only the person's yes on the engine's card", () => {
   for (const [who, caller] of [
     ["a bot's session", { kind: "session", sessionId: "b_alpha" }],
     ["a plugin", { kind: "plugin", pluginId: "acme/thing" }],
-    ["a peer computer", { kind: "peer", device: "x" }],
+    ["a peer environment", { kind: "peer", device: "x" }],
   ] as const) {
     test(`${who} is refused: no card, nothing armed`, async () => {
       const t = setup(true);

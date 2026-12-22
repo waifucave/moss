@@ -1,14 +1,15 @@
-import { AppView } from "@waifucave/moss-plugin-sdk/ui";
-import { useId, type ReactNode } from "react";
+import { AppView, ToolIcon, hasToolMotion, toolIcon, type ToolIconName } from "@waifucave/moss-plugin-sdk/ui";
+import { useId, useRef, type ReactNode } from "react";
+import { useDropWhole } from "../drop-whole";
 import type { MessageContext, MessageSpotProps } from "../context";
 import { clip, firstLine, hostOf } from "../format";
-import { IconChevron, IconFileText, IconGlobe, IconPencil, IconSparkles, IconTerminal, IconWrench } from "../icons";
+import { IconChevron } from "../icons";
 import { StatusGlyph } from "../parts";
 import { Link } from "../Link";
 import { safeAsset } from "../links";
 import { S } from "../strings";
 import { ToolResult, shortPath, writeVerb } from "../result";
-import { isOwnTool, runStatus, sharedComputer, splitPluginTool, titleFor, toolSentence, toolWords } from "../tool-phrases";
+import { isOwnTool, runStatus, scriptAction, sharedComputer, shortenPaths, splitPluginTool, titleFor, toolSentence, toolWords } from "../tool-phrases";
 import type { ToolCall, ToolRunItem } from "../types";
 
 /** Bounds on what one output block DRAWS (the core already capped what it stores). */
@@ -50,14 +51,32 @@ function runKind(calls: readonly ToolCall[]): string {
   return kinds.size === 1 ? [...kinds][0]! : "mixed";
 }
 
-/** The run's kind as one icon, for a theme that shows the run as a card (`.cl-conv-tools__icon`, hidden in the stock look). */
-function kindIcon(kind: string): { name: string; glyph: ReactNode } {
-  if (kind === "write") return { name: "edit", glyph: <IconPencil /> };
-  if (kind === "bash") return { name: "terminal", glyph: <IconTerminal /> };
-  if (kind === "websearch" || kind === "webfetch" || kind === "browser") return { name: "web", glyph: <IconGlobe /> };
-  if (kind === "agent" || kind === "task") return { name: "agent", glyph: <IconSparkles /> };
-  if (kind === "read" || /(^|-)(read|note|notes|file|files)(-|$)/.test(kind)) return { name: "file", glyph: <IconFileText /> };
-  return { name: "tool", glyph: <IconWrench /> };
+// In a mixed run, follow the active call. An expanded script can include calls from several tool sets.
+function runIcon(calls: readonly ToolCall[]): ToolIconName {
+  const active = calls.find(c => c.status === "running");
+  if (active) {
+    const child = active.children?.find(c => c.status === "running");
+    return toolIcon(child?.name ?? active.name);
+  }
+  const names = new Set(calls.map(c => toolIcon(c.name)));
+  // Looking up a command and then using it is one operation in the collapsed
+  // transcript. Keep the lookup's own drawing in its expanded row.
+  const actions = [...names].filter(name => name !== "glossary" && name !== "tool-search");
+  if (actions.length === 1) return actions[0]!;
+  return names.size === 1 ? [...names][0]! : "tools";
+}
+
+function RunMark({ name, status, row = false }: { name: ToolIconName; status: ToolCall["status"]; row?: boolean }) {
+  const moving = status === "running" && hasToolMotion(name);
+  return (
+    <>
+      <span className={row ? "cl-conv-call__icon" : "cl-conv-tools__icon"} data-icon={name}
+        {...(moving ? { role: "img", "aria-label": S.toolRunning } : { "aria-hidden": true })}>
+        <ToolIcon name={name} running={moving} size={16} className="cl-conv-icon" />
+      </span>
+      {!moving && <StatusGlyph status={status} />}
+    </>
+  );
 }
 
 /** A one-call run's result in a few words, for a theme that shows the run as a card (`.cl-conv-tools__meta`): its
@@ -149,14 +168,17 @@ function Output({ call }: { call: ToolCall }) {
 function CallDetail({ call, ctx }: { call: ToolCall; ctx: MessageContext }) {
   const detail = call.detail;
   const open = ctx.actions.onOpenFile;
-  if (detail && open && FILE_TOOLS.has(call.name)) {
+  // A file tool's header shows the path the way the result's path line does (`…/auth/session.ts`), the whole path in the tooltip.
+  const file = detail !== undefined && FILE_TOOLS.has(call.name);
+  if (detail && open && file) {
     return (
-      <button type="button" className="cl-conv-call__path" onClick={() => open(detail)} title={detail}>
-        <bdi>{detail}</bdi>
+      <button type="button" className="cl-conv-call__path" onClick={() => open(detail)} title={detail} aria-label={detail}>
+        <bdi>{shortPath(detail)}</bdi>
       </button>
     );
   }
-  return detail === undefined ? null : <span className="cl-conv-call__detail"><bdi>{detail}</bdi></span>;
+  if (detail === undefined) return null;
+  return file ? <span className="cl-conv-call__detail" title={detail}><bdi>{shortPath(detail)}</bdi></span> : <span className="cl-conv-call__detail"><bdi>{detail}</bdi></span>;
 }
 
 export function ToolRun({ item, ctx, expanded, onToggle, renderResult }: ToolRunProps) {
@@ -164,46 +186,71 @@ export function ToolRun({ item, ctx, expanded, onToggle, renderResult }: ToolRun
   const bodyId = useId();
   const status = runStatus(calls);
   const computer = sharedComputer(calls);
+  // "on <computer>" drops whole before the run's sentence is cut.
+  const summary = useRef<HTMLButtonElement>(null);
   const reviewing = calls.some((c) => c.reviewing);
   const failure = status === "failed" ? failureSummary(calls) : undefined;
   const own = calls.filter((c) => isOwnTool(c.name, ctx.botId));
   const others = calls.filter((c) => !isOwnTool(c.name, ctx.botId));
   const diffs = calls.filter((c) => c.diff);
   const apps = calls.filter((c) => c.app);
-  // What a theme can show of the run as a card (hidden in the stock look): the kind's icon, and for one call its hint
-  // and its result in a few words.
-  const kind = kindIcon(runKind(calls));
+  const kind = runIcon(calls);
   const single = others.length === 1 && own.length === 0 ? others[0] : undefined;
-  const detail = single ? (titleFor(single, ctx.botId) ?? single.detail) : undefined;
+  const detail = single && !single.children ? (titleFor(single, ctx.botId) ?? single.detail) : undefined;
   const meta = single ? resultMeta(single) : undefined;
+  useDropWhole(summary, ".cl-conv-tools__sentence, .cl-conv-tools__detail", `${toolSentence(others)}|${detail ?? ""}|${computer ?? ""}`);
+  function action(call: ToolCall, nested = false): ReactNode {
+    const drawn = ToolResult({ call, agents: ctx.agents });
+    const standard = (
+      <>
+        {drawn ?? <Output call={call} />}
+        <DiffChip call={call} ctx={ctx} />
+        {!(drawn && toolKind(call.name) === "websearch") && <Sites call={call} ctx={ctx} />}
+      </>
+    );
+    const custom = renderResult?.(call, standard);
+    return (
+      <li key={call.callId} className="cl-conv-call" data-tool={toolKind(call.name)} data-status={call.status}>
+        <div className="cl-conv-call__head">
+          <RunMark name={toolIcon(call.name)} status={call.status} row />
+          <span className="cl-conv-call__name" title={callName(call, ctx.botId)}>{nested ? toolSentence([scriptAction(call)]) : shortenPaths(callName(call, ctx.botId))}</span>
+          {titleFor(call, ctx.botId) ? <span className="cl-conv-call__detail"><bdi>{titleFor(call, ctx.botId)}</bdi></span> : null}
+          <CallDetail call={call} ctx={ctx} />
+          {call.computer && !computer && <span className="cl-conv-call__computer">{S.toolOnComputer(call.computer)}</span>}
+          {call.reviewing && <span className="cl-conv-tools__reviewing">{S.toolReviewing}</span>}
+        </div>
+        {custom === undefined ? standard : <div className="cl-conv-call__custom">{custom}</div>}
+        {call.children && <ol className="cl-conv-tools__calls cl-conv-call__children">{call.children.map((c) => action(c, true))}</ol>}
+      </li>
+    );
+  }
   return (
     <div className="cl-conv-tools" data-kind="tool" data-tool={runKind(calls)} data-status={status} data-open={expanded || undefined}>
       <button
         type="button"
+        ref={summary}
         className="cl-conv-tools__summary"
         aria-expanded={expanded}
         aria-controls={expanded ? bodyId : undefined}
         title={expanded ? S.toolHideDetails : S.toolShowDetails}
         onClick={onToggle}
       >
-        <span className="cl-conv-tools__icon" data-icon={kind.name} aria-hidden="true">
-          {kind.glyph}
-        </span>
-        <StatusGlyph status={status} />
-        {others.length > 0 && <span className="cl-conv-tools__sentence">{toolSentence(others)}</span>}
+        <RunMark name={kind} status={status} />
+        {others.length > 0 && <span className="cl-conv-tools__sentence" title={toolSentence(others, true)}>{toolSentence(others)}</span>}
         {detail !== undefined && detail !== "" && <span className="cl-conv-tools__detail"><bdi>{detail}</bdi></span>}
         {meta !== undefined && <span className="cl-conv-tools__meta"><bdi>{meta}</bdi></span>}
         {own.length > 0 && (
           <span className="cl-conv-tools__chips">
             {own.map((c) => (
               <span key={c.callId} className="cl-conv-chip" data-tool={toolKind(c.name)} data-kind={c.display?.kind} data-status={c.status} title={titleFor(c, ctx.botId)}>
+                {calls.length > 1 && <ToolIcon name={toolIcon(c.name)} size={14} className="cl-conv-icon" running={false} />}
                 {c.display?.swatch && /^#[0-9A-Fa-f]{6}$/.test(c.display.swatch) ? <span className="cl-conv-chip__swatch" aria-hidden="true" style={{ background: c.display.swatch }} /> : null}
                 <bdi>{chipText(c)}</bdi>
               </span>
             ))}
           </span>
         )}
-        {computer && <span className="cl-conv-tools__computer">{S.toolOnComputer(computer)}</span>}
+        {computer && <span className="cl-conv-tools__computer" data-drop-order="1" title={S.toolOnComputer(computer)}>{S.toolOnComputer(computer)}</span>}
         {reviewing && <span className="cl-conv-tools__reviewing">{S.toolReviewing}</span>}
         <span className="cl-conv-chevron" aria-hidden="true">
           <IconChevron />
@@ -219,30 +266,7 @@ export function ToolRun({ item, ctx, expanded, onToggle, renderResult }: ToolRun
       )}
       {expanded && (
         <ol className="cl-conv-tools__calls" id={bodyId}>
-          {calls.map((call) => {
-            const drawn = ToolResult({ call, agents: ctx.agents });
-            const standard = (
-              <>
-                {drawn ?? <Output call={call} />}
-                <DiffChip call={call} ctx={ctx} />
-                {!(drawn && toolKind(call.name) === "websearch") && <Sites call={call} ctx={ctx} />}
-              </>
-            );
-            const custom = renderResult?.(call, standard);
-            return (
-              <li key={call.callId} className="cl-conv-call" data-tool={toolKind(call.name)} data-status={call.status}>
-                <div className="cl-conv-call__head">
-                  <StatusGlyph status={call.status} />
-                  <span className="cl-conv-call__name">{callName(call, ctx.botId)}</span>
-                  {titleFor(call, ctx.botId) ? <span className="cl-conv-call__detail"><bdi>{titleFor(call, ctx.botId)}</bdi></span> : null}
-                  <CallDetail call={call} ctx={ctx} />
-                  {call.computer && !computer && <span className="cl-conv-call__computer">{S.toolOnComputer(call.computer)}</span>}
-                  {call.reviewing && <span className="cl-conv-tools__reviewing">{S.toolReviewing}</span>}
-                </div>
-                {custom === undefined ? standard : <div className="cl-conv-call__custom">{custom}</div>}
-              </li>
-            );
-          })}
+          {calls.map((call) => action(call))}
         </ol>
       )}
       {apps.map((call) => (

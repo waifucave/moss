@@ -17,7 +17,13 @@
 /** How long after the main process saw the press a drag may still begin. */
 export const DRAG_PRESS_WINDOW_MS = 400;
 
-export interface Press { x: number; y: number; at: number }
+export interface Press {
+  x: number;
+  y: number;
+  at: number;
+  /** Where on the screen the main process saw it. */
+  screen: { x: number; y: number };
+}
 interface Going { window: { x: number; y: number }; cursor: { x: number; y: number } }
 
 export type DragStart = { ok: true } | { ok: false; why: string };
@@ -29,22 +35,23 @@ export class TitleDrag {
   constructor(private readonly now: () => number = Date.now) {}
 
   /** The main process saw a mouse press come to the window (`before-mouse-event`); only the primary button counts. */
-  down(windowId: number, mouse: { button?: string; x: number; y: number }): void {
+  down(windowId: number, mouse: { button?: string; x: number; y: number; screen: { x: number; y: number } }): void {
     if (mouse.button !== undefined && mouse.button !== "left") return;
-    this.presses.set(windowId, { x: mouse.x, y: mouse.y, at: this.now() });
+    this.presses.set(windowId, { x: mouse.x, y: mouse.y, at: this.now(), screen: mouse.screen });
   }
 
-  /** The shell says its press was on a drag region: begin, if every rule holds. `cursor` is where the main process saw
-   *  that press on the screen. */
-  start(windowId: number, o: { shell: boolean; titleHeight: number; cardPending: boolean; window: { x: number; y: number }; cursor: { x: number; y: number } | undefined }): DragStart {
+  /** The shell says its press was on a drag region: begin, if every rule holds. The window follows the cursor
+   *  from where the press was, not from where the cursor is when the shell's word arrives: the pointer has often moved by
+   *  then, and the window would stay that far behind it for the whole drag. */
+  start(windowId: number, o: { shell: boolean; titleHeight: number; cardPending: boolean; window: { x: number; y: number } }): DragStart {
     if (!o.shell) return { ok: false, why: "only the shell the core mounted in app.root drags the window" };
     const press = this.presses.get(windowId);
     this.presses.delete(windowId);
     if (press === undefined || this.now() - press.at > DRAG_PRESS_WINDOW_MS) return { ok: false, why: "no primary-button press of the user's just before" };
     if (press.y < 0 || press.y >= o.titleHeight) return { ok: false, why: "the press wasn't in the title area" };
     if (o.cardPending) return { ok: false, why: "a sealed card is pending in this window" };
-    if (o.cursor === undefined) return { ok: false, why: "the cursor's place on the screen is unknown" };
-    this.going.set(windowId, { window: o.window, cursor: o.cursor });
+    if (!Number.isFinite(press.screen.x) || !Number.isFinite(press.screen.y)) return { ok: false, why: "the press's place on the screen is unknown" };
+    this.going.set(windowId, { window: o.window, cursor: press.screen });
     return { ok: true };
   }
 
@@ -71,8 +78,10 @@ export class TitleDrag {
     return Number.isFinite(x) && Number.isFinite(y) ? { x, y } : undefined;
   }
 
-  /** The release (or the window losing the pointer): the drag is over. */
+  /** The release (or the window losing the pointer): the drag is over, and a press whose drag has not begun yet begins none (the
+   *  shell's word can come after the release of a quick click: the window would follow a pointer with no button down). */
   end(windowId: number): { x: number; y: number } | undefined {
+    this.presses.delete(windowId);
     const d = this.going.get(windowId);
     this.going.delete(windowId);
     return d?.window;

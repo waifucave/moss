@@ -12,7 +12,11 @@
 // not the one this engine pins, or the install is from before local ports. A new engine alone asks nothing.
 import { createHash } from "node:crypto";
 import { appendFileSync, copyFileSync, existsSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync } from "node:fs";
+import { access, readFile } from "node:fs/promises";
+import { launcherProblemLater } from "./windows-launcher";
 import { posix, win32 } from "node:path";
+import { WINFSP_PIN } from "../mount/winfsp-pin";
+import { heldWait, type HeldWait } from "../platform/rename-retry";
 import { installMarkerPath, installerTargetSid, launcherProblem, minimalChildEnv, parseInstallMarker, psEncodedArgs, SANDBOX_EXIT, srtWinArch } from "./win-sandbox";
 
 /** This code touches the real disk: the platform's own path rules (the tests run it on any system). */
@@ -42,6 +46,11 @@ export interface FirstRunFactsDeps {
   problemOf(path: string): string | null;
   exists(path: string): boolean;
   readText(path: string): string | null;
+  later?: {
+    problemOf(path: string): Promise<string | null>;
+    exists(path: string): Promise<boolean>;
+    readText(path: string): Promise<string | null>;
+  };
 }
 
 /** Where the person stands: nothing set up, set up, or set up from before something that must match changed. Reads a few files, nothing else. */
@@ -55,17 +64,39 @@ export function firstRunKind(d: FirstRunFactsDeps): { kind: FirstRunKind; why?: 
   const hasMarker = marker !== null && marker.ownerSid === d.ownerSid && marker.members.length > 0;
   const copyLauncher = P.join(copy, "srt-win.exe");
   const copyHolds = d.exists(copyLauncher) && d.exists(P.join(copy, "moss-core.exe"));
-  // No marker: setup never finished here (a copy without it is a setup that was stopped), so it is asked for as a first one.
+  return copyVerdict(hasMarker, marker?.ports === true, hasMarker && copyHolds && d.problemOf(copyLauncher) === null);
+}
+
+function copyVerdict(hasMarker: boolean, ports: boolean, pinnedCopy: boolean): ReturnType<typeof firstRunKind> {
+  // A copy without its marker is a setup that never finished.
   if (!hasMarker) return { kind: "missing" };
-  if (!copyHolds) return { kind: "needs-update", why: "launcher" };
-  if (d.problemOf(copyLauncher) !== null) return { kind: "needs-update", why: "launcher" };
-  if (marker!.ports !== true) return { kind: "needs-update", why: "ports" };
+  if (!pinnedCopy) return { kind: "needs-update", why: "launcher" };
+  if (!ports) return { kind: "needs-update", why: "ports" };
   return { kind: "ready" };
+}
+
+/** The read-only status RPC uses fresh files, including both launcher pins.
+ * Resolve them off the event loop, then apply the same verdict as setup. */
+export async function firstRunKindLater(d: FirstRunFactsDeps): Promise<ReturnType<typeof firstRunKind>> {
+  if (!d.later || d.platform !== "win32" || d.ownerSid === null || d.programData === null) return firstRunKind(d);
+  const installed = P.join(d.installDir, "srt-win.exe");
+  const copy = P.join(d.programFiles, "MOSS Sandbox", d.ownerSid);
+  const launcher = P.join(copy, "srt-win.exe");
+  const engine = P.join(copy, "moss-core.exe");
+  const [problem, marker, haveLauncher, haveEngine] = await Promise.all([
+    d.later.problemOf(installed), d.later.readText(installMarkerPath(d.programData, d.ownerSid)),
+    d.later.exists(launcher), d.later.exists(engine),
+  ]);
+  if (problem !== null) return { kind: "unavailable" };
+  const parsed = parseInstallMarker(marker);
+  const hasMarker = parsed !== null && parsed.ownerSid === d.ownerSid && parsed.members.length > 0;
+  const pinnedCopy = hasMarker && haveLauncher && haveEngine && await d.later.problemOf(launcher) === null;
+  return copyVerdict(hasMarker, parsed?.ports === true, pinnedCopy);
 }
 
 /** The sentences, in plain words (the apps draw them as they are). */
 export const FIRST_RUN_SAY = {
-  missing: "Bots can't run commands on this computer yet. MOSS keeps their commands in a protected area, and setting that up needs your permission once. Windows will ask.",
+  missing: "Bots can't run commands on this environment yet. MOSS keeps their commands in a protected area, and setting that up needs your permission once. Windows will ask.",
   launcher: "MOSS was updated, and the part that keeps a bot's commands in their protected area changed. It has to be set up again, so Windows asks for your permission once more.",
   ports: "This update lets a bot's commands reach programs running on this computer. That needs the protected area set up again, so Windows asks for your permission once more.",
   ready: "Bots can run commands on this computer.",
@@ -144,7 +175,14 @@ export class FirstRunService {
   constructor(private readonly d: FirstRunServiceDeps) {}
 
   state(): FirstRunView {
-    const f = firstRunKind(this.d);
+    return this.view(firstRunKind(this.d));
+  }
+
+  async stateLater(): Promise<FirstRunView> {
+    return this.view(await firstRunKindLater(this.d));
+  }
+
+  private view(f: ReturnType<typeof firstRunKind>): FirstRunView {
     if (f.kind === "unsupported") return { supported: false, kind: "unsupported", say: "", working: false };
     // A run that finished means the state is read afresh: done is then simply "ready".
     const say = this.#working ? FIRST_RUN_SAY.working
@@ -199,6 +237,11 @@ export function realFirstRunFacts(o: { ownerSid: string | null; execPath?: strin
     programFiles: process.env.ProgramFiles ?? "C:\\Program Files",
     programData: process.env.ProgramData ?? null,
     installDir: P.dirname(execPath),
+    later: {
+      problemOf: p => launcherProblemLater(p, arch),
+      exists: p => access(p).then(() => true, () => false),
+      readText: p => readFile(p, "utf8").catch(() => null),
+    },
     problemOf: (p) => launcherProblem(p, arch),
     exists: (p) => existsSync(p),
     readText: (p) => { try { return readFileSync(p, "utf8"); } catch { return null; } },
@@ -229,16 +272,16 @@ export interface RunFirstRunDeps {
 const sha = (p: string): string => createHash("sha256").update(readFileSync(p)).digest("hex");
 
 /** Puts `src` at `dst` unless `dst` already holds the same bytes. A running copy can't be written over but can be renamed away: the new file
- *  is written beside it, the old one moved aside, the new one moved in. */
-export function copyIfDifferent(src: string, dst: string): "same" | "copied" {
+ *  is written beside it, the old one moved aside, the new one moved in. A file another program holds (a virus scanner) is waited for, bounded. */
+export function copyIfDifferent(src: string, dst: string, held: HeldWait = heldWait()): "same" | "copied" {
   if (existsSync(dst) && sha(dst) === sha(src)) return "same";
   const fresh = `${dst}.new`;
   const old = `${dst}.old`;
-  copyFileSync(src, fresh);
-  rmSync(old, { force: true });
-  if (existsSync(dst)) renameSync(dst, old);
-  renameSync(fresh, dst);
-  rmSync(old, { force: true });
+  held(fresh, () => copyFileSync(src, fresh));
+  held(old, () => rmSync(old, { force: true }));
+  if (existsSync(dst)) held(dst, () => renameSync(dst, old));
+  held(fresh, () => renameSync(fresh, dst));
+  held(old, () => rmSync(old, { force: true }));
   return "copied";
 }
 
@@ -258,11 +301,13 @@ export async function runFirstRun(args: readonly string[], d: RunFirstRunDeps): 
   const problem = d.problemOf(launcher);
   if (problem !== null) { say(`sandbox first-run refused: ${problem}`); return SANDBOX_EXIT.HASH_MISMATCH; }
   const dir = P.join(d.programFiles, "MOSS Sandbox", owner);
-  const extras = readdirSync(from).filter((f) => OPTIONAL_COPY.test(f));
+  // Only the pinned installer (an older one left beside the engine is not carried on).
+  const extras = readdirSync(from).filter((f) => f === WINFSP_PIN.file);
   try {
     mkdirSync(dir, { recursive: true });
+    const held = heldWait();
     for (const f of [...FIRST_RUN_FILES, ...extras]) {
-      const how = copyIfDifferent(f === "moss-core.exe" ? d.selfPath : P.join(from, f), P.join(dir, f));
+      const how = copyIfDifferent(f === "moss-core.exe" ? d.selfPath : P.join(from, f), P.join(dir, f), held);
       say(`sandbox first-run: ${f} ${how === "same" ? "is already there" : "copied"}`);
     }
   } catch (e) {

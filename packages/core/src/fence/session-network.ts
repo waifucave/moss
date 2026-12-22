@@ -372,7 +372,7 @@ export class SessionNetworks {
       const key = why.replace(/\d+/g, "#").slice(0, 160);
       if (!this.#told.has(key) && this.#told.size < MAX_TOLD) {
         this.#told.add(key);
-        try { this.#o.tell?.(session, `Local ports are unavailable on this computer: a server or helper that a bot or a coding session starts in one command can't be reached by its next command here (${why}). Every command still runs, in its own isolated network, as before.`); } catch { /* telling never fails the open */ }
+        try { this.#o.tell?.(session, `Local ports are unavailable on this environment: a server or helper that a bot or a coding session starts in one command can't be reached by its next command here (${why}). Every command still runs, in its own isolated network, as before.`); } catch { /* telling never fails the open */ }
       }
       return undefined;
     };
@@ -384,7 +384,7 @@ export class SessionNetworks {
     const parentOf = this.#o.parentOf ?? procParent;
     const self = this.#o.self ?? { pid: process.pid, netIno: Number(/\[(\d+)\]/.exec(readlinkSync("/proc/self/ns/net"))?.[1]) };
     // The engine's own namespace must be known to be told from the holder's: a name that does not parse fails closed (a NaN would match nothing).
-    if (!Number.isInteger(self.netIno)) { holder.kill(); return fail("this computer's network namespace could not be read", "this process's own network namespace could not be read: each command keeps a network namespace of its own"); }
+    if (!Number.isInteger(self.netIno)) { holder.kill(); return fail("this environment's network namespace could not be read", "this process's own network namespace could not be read: each command keeps a network namespace of its own"); }
     let ns: { user: number; net: number; name: string; ino: number; userIdentity?: { dev: number; ino: number }; netIdentity?: { dev: number; ino: number } } | undefined;
     let claimed: number | undefined;
     try {
@@ -423,7 +423,7 @@ export class SessionNetworks {
       holder.kill();
       if (claimed !== undefined && this.#inodes.get(claimed) === session) this.#inodes.delete(claimed);
       const reason = e instanceof Error ? e.message : String(e);
-      return fail(`this computer would not let MOSS make a private network space for it: ${reason.split("\n")[0]!.slice(0, 200)}`, `a private network namespace could not be made (${reason}): each command keeps a network namespace of its own`);
+      return fail(`this environment would not let MOSS make a private network space for it: ${reason.split("\n")[0]!.slice(0, 200)}`, `a private network namespace could not be made (${reason}): each command keeps a network namespace of its own`);
     }
   }
 }

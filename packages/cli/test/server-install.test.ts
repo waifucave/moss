@@ -4,7 +4,7 @@ import { describe, expect, test } from "bun:test";
 import { existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readlinkSync, realpathSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { readInstallMarker, removeInstallMarker, writeInstallMarker, type LoginSpec } from "@waifucave/moss-core";
+import { isServerHome, readInstallMarker, removeInstallMarker, SERVER_RECORD, writeInstallMarker, type LoginSpec } from "@waifucave/moss-core";
 import { earlierLayoutFiles, insideApp, migrateEarlierLayout, parseServerArgs, profileNote, serverBinary, serverInstall, serverUninstall, type ServerDeps } from "../src/server-install";
 import { serverPluginBun, type PluginBunResult } from "../src/plugin-bun-install";
 import { serverPluginsDir, type PluginsResult } from "../src/plugins-install";
@@ -74,6 +74,19 @@ describe("moss-core server install and uninstall", () => {
     expect(s.ran.at(-1)).toBe("loginctl disable-linger srv");
     expect(readInstallMarker(s.home)).toBeUndefined();
     expect(existsSync(bin)).toBe(false);
+  });
+
+  test("the server's own record is written with its login start and taken away at uninstall; an app's marker written later doesn't hide it", async () => {
+    const s = setup("linux");
+    expect(await serverInstall(s.deps, "latest")).toBe(0);
+    expect(existsSync(join(s.home, SERVER_RECORD))).toBe(true);
+    // An app started on the same home rewrites install.json: the home is still a server's.
+    writeFileSync(join(s.home, "install.json"), `${JSON.stringify({ kind: "app" })}\n`);
+    expect(isServerHome(s.home)).toBe(true);
+    writeInstallMarker(s.home, { kind: "server", channel: "latest" });
+    expect(await serverUninstall(s.deps)).toBe(0);
+    expect(existsSync(join(s.home, SERVER_RECORD))).toBe(false);
+    expect(isServerHome(s.home)).toBe(false);
   });
 
   test("lingering the user already had is left on at uninstall", async () => {

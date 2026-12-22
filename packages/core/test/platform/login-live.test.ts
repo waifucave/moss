@@ -3,8 +3,8 @@ import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { liveLoginOsDeps, logonTriggerState, stopThroughOs, windowsUserSid, type Runner, type TaskXmlWriter } from "../../src/platform/login/live";
-import { startDaemonThroughOs } from "../../src/platform/login/start";
-import { loginUnitPath, parkedPlistPath, renderSchtasksXml, type LoginSpec } from "../../src/platform/login/render";
+import { loadedStale, startDaemonThroughOs } from "../../src/platform/login/start";
+import { loginUnitPath, parkedPlistPath, renderLaunchdPlist, renderSchtasksXml, type LoginSpec } from "../../src/platform/login/render";
 import { appBundleOf, hasGraphicalSession, resolveAppLauncher } from "../../src/platform/pair/launch";
 
 /** A runner that records each command and answers from a table of command prefixes. */
@@ -148,6 +148,67 @@ describe("starting the daemon through the OS", () => {
     expect(calls.filter((c) => c.startsWith("launchctl kickstart")).length).toBe(2);
     const both = recorder([["launchctl kickstart", false], ["launchctl bootstrap", false]]);
     expect(await startDaemonThroughOs(s, both.run)).toBe("failed");
+  });
+
+  test("macOS: the item asks for an Interactive job, never a Background one", () => {
+    const plist = renderLaunchdPlist(spec("darwin"));
+    expect(plist).toContain("<key>ProcessType</key><string>Interactive</string>");
+    expect(plist).not.toContain("Background");
+  });
+
+  test("macOS: a job loaded from an older item (another spawn type) and not running is booted out and loaded again from the new item; a running one is left alone", async () => {
+    const s = spec("darwin");
+    mkdirSync(join(s.home, "login"), { recursive: true });
+    mkdirSync(join(loginUnitPath(s)!, ".."), { recursive: true });
+    writeFileSync(loginUnitPath(s)!, renderLaunchdPlist(s));
+    const idleOld = "\tspawn type = background (5)\n\tstate = not running\n";
+    const loaded = { yes: true };
+    const calls: string[] = [];
+    const run: Runner = async (argv) => {
+      const line = argv.join(" ");
+      calls.push(line);
+      if (/^launchctl print gui\/\d+\/com\.waifucave/.test(line)) return { ok: true, out: idleOld };
+      if (line.startsWith("launchctl bootout")) { loaded.yes = false; return { ok: true, out: "" }; }
+      if (line.startsWith("launchctl kickstart")) return { ok: loaded.yes, out: "" };
+      return { ok: true, out: "" };
+    };
+    expect(await startDaemonThroughOs(s, run)).toBe("started");
+    const order = calls.filter((c) => /^launchctl (bootout|kickstart|bootstrap)/.test(c)).map((c) => c.split(" ")[1]);
+    expect(order).toEqual(["bootout", "kickstart", "bootstrap"]);
+    expect(calls.find((c) => c.startsWith("launchctl bootstrap"))).toEndWith(loginUnitPath(s)!);
+    // Running, or already Interactive, or no spawn type said: never booted out.
+    expect(loadedStale({ ok: true, out: "spawn type = background (5)\nstate = running\n" })).toBe(false);
+    expect(loadedStale({ ok: true, out: "spawn type = interactive (4)\nstate = not running\n" })).toBe(false);
+    expect(loadedStale({ ok: true, out: "" })).toBe(false);
+    expect(loadedStale({ ok: false, out: idleOld })).toBe(false);
+    // An item on disk an older engine wrote (Background): reloading it would change nothing, so it isn't booted out.
+    writeFileSync(loginUnitPath(s)!, renderLaunchdPlist(s).replace("Interactive", "Background"));
+    loaded.yes = true;
+    calls.length = 0;
+    expect(await startDaemonThroughOs(s, run)).toBe("started");
+    expect(calls.some((c) => c.startsWith("launchctl bootout"))).toBe(false);
+  });
+
+  test("macOS: a bootstrap that fails once right after the bootout is failed; the next start, the job no longer loaded, bootstraps it", async () => {
+    const s = spec("darwin");
+    mkdirSync(join(loginUnitPath(s)!, ".."), { recursive: true });
+    writeFileSync(loginUnitPath(s)!, renderLaunchdPlist(s));
+    let loaded = true, bootstraps = 0;
+    const calls: string[] = [];
+    const run: Runner = async (argv) => {
+      const line = argv.join(" ");
+      calls.push(line);
+      if (/^launchctl print gui\/\d+\/com\.waifucave/.test(line)) return loaded ? { ok: true, out: "\tspawn type = background (5)\n\tstate = not running\n" } : { ok: false, out: "" };
+      if (line.startsWith("launchctl bootout")) { loaded = false; return { ok: true, out: "" }; }
+      if (line.startsWith("launchctl kickstart")) return { ok: loaded, out: "" };
+      if (line.startsWith("launchctl bootstrap")) { if (++bootstraps === 1) return { ok: false, out: "" }; loaded = true; return { ok: true, out: "" }; }
+      return { ok: true, out: "" };
+    };
+    expect(await startDaemonThroughOs(s, run)).toBe("failed");
+    calls.length = 0;
+    expect(await startDaemonThroughOs(s, run)).toBe("started");
+    expect(calls.some((c) => c.startsWith("launchctl bootout"))).toBe(false);
+    expect(calls.filter((c) => /^launchctl (kickstart|bootstrap)/.test(c)).map((c) => c.split(" ")[1])).toEqual(["kickstart", "bootstrap"]);
   });
 
   test("Linux and Windows: start the unit or run the task; tell a missing one from a failure", async () => {

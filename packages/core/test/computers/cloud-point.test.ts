@@ -24,8 +24,8 @@ async function setup(answer: (c: CloudCard) => boolean = () => true, o: { asShip
   return { registry, folder, hetzner, cards, cloud, point, bundled };
 }
 
-describe("the computer point", () => {
-  test("as this build ships it: the Hetzner provider is parked, so a cloud computer folder makes nothing and asks nothing", async () => {
+describe("the environment point", () => {
+  test("as this build ships it: the Hetzner provider is parked, so a cloud environment folder makes nothing and asks nothing", async () => {
     const { registry, bundled, hetzner, cards, cloud, point } = await setup(() => true, { asShipped: true });
     expect(bundled.report.children.find((c) => c.folder === "provider-hetzner")?.ok).toBe(true);
     expect([registry.get(PROVIDER)?.state, registry.get(PROVIDER)?.reason]).toEqual(["off", NOT_AVAILABLE_YET]);
@@ -35,7 +35,7 @@ describe("the computer point", () => {
     expect([cards, hetzner.servers.size, cloud.get("Cloud1")?.serverId]).toEqual([[], 0, undefined]);
   });
 
-  test("a cloud computer folder makes its VM through the Hetzner plugin, with the official image and the user's token", async () => {
+  test("a cloud environment folder makes its VM through the Hetzner plugin, with the official image and the user's token", async () => {
     const { bundled, hetzner, cards, cloud, point } = await setup();
     expect(bundled.report.children.find((c) => c.folder === "provider-hetzner")?.ok).toBe(true);
     expect(await point.sync()).toMatchObject({ created: ["Cloud1"], failed: [] });
@@ -79,7 +79,7 @@ describe("the computer point", () => {
   });
 });
 
-describe("cloud computers on a node", () => {
+describe("cloud environments on a node", () => {
   test("only the lease's holder makes VMs; when the lease moves, the old holder stops", async () => {
     const cluster = new Cluster();
     const handshake = new FakeLeaseAuthority({ clock: new FakeClock() });

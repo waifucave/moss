@@ -28,11 +28,6 @@
   font: inherit;
 }
 
-.cl-conv :focus-visible {
-  outline: 2px solid var(--moss-color-focus);
-  outline-offset: 2px;
-}
-
 /* Its own stacking context: the pending card's z-index below lifts it over the rest of the transcript,
    never over the window's title bar. */
 .cl-conv__viewport {
@@ -43,6 +38,8 @@
   overflow-y: auto;
   overscroll-behavior: contain;
   scroll-padding-top: var(--cl-inset-top, 0px);
+  scroll-padding-bottom: calc(var(--cl-underlap, 0px) + var(--cl-scroll-space, 0px));
+  margin-bottom: calc(0px - var(--cl-underlap, 0px));
   isolation: isolate;
   /* Its size is its pane's, never what it holds, and nothing inside it lays out anything outside it: a streamed word
      or a card's growth lays out the scroller alone, not the window around it (each pass in a narrow window laid out the
@@ -50,31 +47,288 @@
      still gets a scroller half the window tall. No paint containment: it clips nothing it didn't already. */
   contain: size layout;
   contain-intrinsic-block-size: 50vh;
+  /* The view is the container a pinned card measures its largest height against (`cqh`, below). */
+  container-type: size;
 }
 
-.cl-conv__viewport:focus-visible {
-  outline-offset: -2px;
-}
-
-/* The reading column: at most 728 px of text, at least 36 px from each side. */
+/* Standalone reading column. A window with a measured input aligns it below. */
 .cl-conv__column {
   box-sizing: border-box;
   display: flex;
   flex-direction: column;
   gap: var(--moss-space-l);
-  max-width: 800px;
+  max-width: calc(var(--cl-reading-width, 728px) + 72px);
   margin: 0 auto;
-  padding: calc(var(--cl-inset-top, 0px) + var(--moss-space-xl)) 36px var(--moss-space-l);
+  padding: calc(var(--cl-inset-top, 0px) + var(--moss-space-xl)) 36px calc(max(var(--moss-space-l), var(--cl-scroll-space, 0px)) + var(--cl-underlap, 0px));
 }
 
-/* A pending card pins just below the bar when the transcript scrolls past it, and a jump to it stops
-   there too: no part of the bar ever covers it. It paints over what scrolls under it, a later message's
-   positioned parts (another plugin's tool result, say) included. */
-.cl-conv__unit[data-pending] {
+/* Every waiting card, in order, is one stack pinned just below the bar: it is the first thing in the view and stays there while the
+   transcript scrolls under it, so no card is ever off the screen or under another. The stack is as tall as its cards, up to the room
+   under the bar; past that each card gives up its share by scrolling its words (its title row and its buttons stay), and a hairline
+   separates one card from the next. It paints over what scrolls under it, a later message's positioned parts (another plugin's tool
+   result, say) included.
+   Its box is the cards with a band of the content plane's colour above them (the gap to the bar shows no line of the transcript passing
+   beneath) and the same colour behind them (the cards' rounded corners and anything below a border show no text either). Below it, a
+   band of about 32px runs from that colour to nothing: a shadow in `color.surface`, as wide as the stack plus its spread so a line's
+   first letters at its side are covered too, pushed down so it shows below the box and hardly above it, never over a card or its
+   frames. The first 8px under the stack are solid, so no part of a line touches a border, then it fades; the room under the stack holds
+   the band, so the transcript starts past it. */
+.cl-conv__stack {
   position: sticky;
-  top: calc(var(--cl-inset-top, 0px) + var(--moss-space-xs));
+  top: var(--cl-inset-top, 0px);
   z-index: 1;
-  scroll-margin-top: var(--moss-space-s);
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  gap: var(--moss-space-s);
+  max-width: calc(var(--cl-reading-width, 728px) + 72px);
+  max-height: calc(100cqh - var(--cl-inset-top, 0px) - 120px);
+  margin: var(--cl-inset-top, 0px) auto calc(var(--moss-space-xl) + var(--moss-space-xs));
+  /* Reserve the corner control's width on the right without changing the stack's
+     total horizontal inset. Multiple cards need the full height below the bar. */
+  padding: 0 44px 0 28px;
+  border-top: var(--moss-space-s) solid var(--moss-color-surface);
+  background: var(--moss-color-surface);
+  /* The first shadow fades below the stack. The second continues the
+     card's backing behind the floating bar, so transcript lines that
+     passed behind a pinned card do not reappear above it. */
+  box-shadow: 0 var(--moss-space-l) var(--moss-space-l) var(--moss-space-l) var(--moss-color-surface), 0 calc(0px - var(--cl-inset-top, 0px)) 0 color-mix(in oklab, var(--moss-color-surface) 70%, transparent);
+}
+
+@container (max-width: 640px) {
+  /* A single card can sit below the corner to leave more room for its buttons. */
+  .cl-conv__stack[data-count="1"] {
+    padding: 32px clamp(8px, calc((100cqw - 549px) / 2), 36px) 0;
+  }
+}
+
+/* The transcript starts under the stack with the room the stack already left. */
+.cl-conv__stack + .cl-conv__column {
+  padding-top: var(--moss-space-s);
+}
+
+.cl-conv__stack > .cl-conv__unit {
+  display: flex;
+  /* The later cards take the squeeze first (ten times the keeper's share of it); a folded card takes none. */
+  flex: 0 10 auto;
+  flex-direction: column;
+  /* A card never shrinks below its title row, two lines of words (what it asks comes first) and its buttons: 117px of card besides the
+     words with the buttons in one row, 154px in a narrow view, where they wrap and "Show everything" takes a row (measured: 152px of chrome at 394px wide). A card that cannot have that folds instead (below). */
+  min-height: calc(2lh + 117px);
+}
+
+@container (max-width: 800px) {
+  .cl-conv__stack > .cl-conv__unit {
+    min-height: calc(2lh + 154px);
+  }
+}
+
+/* The keeper: shrink factor 1, so a card alone (or with only folded ones) takes the whole squeeze, and with others waiting gives up the least. */
+.cl-conv__stack > .cl-conv__unit[data-keeps] {
+  flex-shrink: 1;
+}
+
+/* Folded: only its title and its buttons, and the press that opens it. The stack folds every card but the keeper (the oldest, or the one
+   the person opened) when the room under the bar cannot hold every card whole, so no two cards both show cut lines. */
+.cl-conv__stack:not([data-count="1"], [data-count="2"], [data-count="3"], [data-count="4"], [data-count="5"]) > .cl-conv__unit:not([data-keeps]) {
+  min-height: 0;
+  flex-shrink: 0;
+}
+
+.cl-conv__stack:not([data-count="1"], [data-count="2"], [data-count="3"], [data-count="4"], [data-count="5"]) > .cl-conv__unit:not([data-keeps]) .cl-conv-approval__body,
+.cl-conv__stack:not([data-count="1"], [data-count="2"], [data-count="3"], [data-count="4"], [data-count="5"]) > .cl-conv__unit:not([data-keeps]) .cl-conv-approval__show-all {
+  display: none;
+}
+
+.cl-conv__stack:not([data-count="1"], [data-count="2"], [data-count="3"], [data-count="4"], [data-count="5"]) > .cl-conv__unit:not([data-keeps]) .cl-conv-approval__open {
+  display: inline-flex;
+}
+
+/* Whole cards need the room for each at its typical height (330px wide, 370px narrow: a long card is taller than a typical one), the 17px between them, the bar and the conversation's
+   120px floor (165px of the view's own): two cards need a view of 842px (922px in a narrow column), three 1189 (1292), four 1536 (1662), five 1883
+   (2032); six or more fold at any size. A card folded to its title and buttons is 104px (146px in a narrow column, where the buttons wrap), the
+   keeper's floor 159px (196px): when even those do not fit the room (the second line of folds, below) every card but the keeper folds to ONE line,
+   its title and the press that opens it, 60px. */
+@container (min-width: 801px) and (max-height: 841px) {
+  .cl-conv__stack[data-count="2"] > .cl-conv__unit:not([data-keeps]) { min-height: 0; flex-shrink: 0; }
+  .cl-conv__stack[data-count="2"] > .cl-conv__unit:not([data-keeps]) .cl-conv-approval__body,
+  .cl-conv__stack[data-count="2"] > .cl-conv__unit:not([data-keeps]) .cl-conv-approval__show-all { display: none; }
+  .cl-conv__stack[data-count="2"] > .cl-conv__unit:not([data-keeps]) .cl-conv-approval__open { display: inline-flex; }
+}
+
+@container (max-width: 800px) and (max-height: 921px) {
+  .cl-conv__stack[data-count="2"] > .cl-conv__unit:not([data-keeps]) { min-height: 0; flex-shrink: 0; }
+  .cl-conv__stack[data-count="2"] > .cl-conv__unit:not([data-keeps]) .cl-conv-approval__body,
+  .cl-conv__stack[data-count="2"] > .cl-conv__unit:not([data-keeps]) .cl-conv-approval__show-all { display: none; }
+  .cl-conv__stack[data-count="2"] > .cl-conv__unit:not([data-keeps]) .cl-conv-approval__open { display: inline-flex; }
+}
+
+@container (min-width: 801px) and (max-height: 1188px) {
+  .cl-conv__stack[data-count="3"] > .cl-conv__unit:not([data-keeps]) { min-height: 0; flex-shrink: 0; }
+  .cl-conv__stack[data-count="3"] > .cl-conv__unit:not([data-keeps]) .cl-conv-approval__body,
+  .cl-conv__stack[data-count="3"] > .cl-conv__unit:not([data-keeps]) .cl-conv-approval__show-all { display: none; }
+  .cl-conv__stack[data-count="3"] > .cl-conv__unit:not([data-keeps]) .cl-conv-approval__open { display: inline-flex; }
+}
+
+@container (max-width: 800px) and (max-height: 1291px) {
+  .cl-conv__stack[data-count="3"] > .cl-conv__unit:not([data-keeps]) { min-height: 0; flex-shrink: 0; }
+  .cl-conv__stack[data-count="3"] > .cl-conv__unit:not([data-keeps]) .cl-conv-approval__body,
+  .cl-conv__stack[data-count="3"] > .cl-conv__unit:not([data-keeps]) .cl-conv-approval__show-all { display: none; }
+  .cl-conv__stack[data-count="3"] > .cl-conv__unit:not([data-keeps]) .cl-conv-approval__open { display: inline-flex; }
+}
+
+@container (min-width: 801px) and (max-height: 1535px) {
+  .cl-conv__stack[data-count="4"] > .cl-conv__unit:not([data-keeps]) { min-height: 0; flex-shrink: 0; }
+  .cl-conv__stack[data-count="4"] > .cl-conv__unit:not([data-keeps]) .cl-conv-approval__body,
+  .cl-conv__stack[data-count="4"] > .cl-conv__unit:not([data-keeps]) .cl-conv-approval__show-all { display: none; }
+  .cl-conv__stack[data-count="4"] > .cl-conv__unit:not([data-keeps]) .cl-conv-approval__open { display: inline-flex; }
+}
+
+@container (max-width: 800px) and (max-height: 1661px) {
+  .cl-conv__stack[data-count="4"] > .cl-conv__unit:not([data-keeps]) { min-height: 0; flex-shrink: 0; }
+  .cl-conv__stack[data-count="4"] > .cl-conv__unit:not([data-keeps]) .cl-conv-approval__body,
+  .cl-conv__stack[data-count="4"] > .cl-conv__unit:not([data-keeps]) .cl-conv-approval__show-all { display: none; }
+  .cl-conv__stack[data-count="4"] > .cl-conv__unit:not([data-keeps]) .cl-conv-approval__open { display: inline-flex; }
+}
+
+@container (min-width: 801px) and (max-height: 1882px) {
+  .cl-conv__stack[data-count="5"] > .cl-conv__unit:not([data-keeps]) { min-height: 0; flex-shrink: 0; }
+  .cl-conv__stack[data-count="5"] > .cl-conv__unit:not([data-keeps]) .cl-conv-approval__body,
+  .cl-conv__stack[data-count="5"] > .cl-conv__unit:not([data-keeps]) .cl-conv-approval__show-all { display: none; }
+  .cl-conv__stack[data-count="5"] > .cl-conv__unit:not([data-keeps]) .cl-conv-approval__open { display: inline-flex; }
+}
+
+@container (max-width: 800px) and (max-height: 2031px) {
+  .cl-conv__stack[data-count="5"] > .cl-conv__unit:not([data-keeps]) { min-height: 0; flex-shrink: 0; }
+  .cl-conv__stack[data-count="5"] > .cl-conv__unit:not([data-keeps]) .cl-conv-approval__body,
+  .cl-conv__stack[data-count="5"] > .cl-conv__unit:not([data-keeps]) .cl-conv-approval__show-all { display: none; }
+  .cl-conv__stack[data-count="5"] > .cl-conv__unit:not([data-keeps]) .cl-conv-approval__open { display: inline-flex; }
+}
+
+@container (min-width: 801px) and (max-height: 443px) {
+  .cl-conv__stack[data-count="2"] > .cl-conv__unit:not([data-keeps]) .cl-conv-approval__card { flex-direction: row; align-items: center; }
+  .cl-conv__stack[data-count="2"] > .cl-conv__unit:not([data-keeps]) .cl-conv-approval__head { flex: 1 1 auto; min-width: 0; }
+  .cl-conv__stack[data-count="2"] > .cl-conv__unit:not([data-keeps]) .cl-conv-approval__buttons { flex: none; margin-top: 0; }
+  .cl-conv__stack[data-count="2"] > .cl-conv__unit:not([data-keeps]) .cl-conv-approval__buttons > :not(.cl-conv-approval__open) { display: none; }
+}
+
+@container (max-width: 800px) and (max-height: 522px) {
+  .cl-conv__stack[data-count="2"] > .cl-conv__unit:not([data-keeps]) .cl-conv-approval__card { flex-direction: row; align-items: center; }
+  .cl-conv__stack[data-count="2"] > .cl-conv__unit:not([data-keeps]) .cl-conv-approval__head { flex: 1 1 auto; min-width: 0; }
+  .cl-conv__stack[data-count="2"] > .cl-conv__unit:not([data-keeps]) .cl-conv-approval__buttons { flex: none; margin-top: 0; }
+  .cl-conv__stack[data-count="2"] > .cl-conv__unit:not([data-keeps]) .cl-conv-approval__buttons > :not(.cl-conv-approval__open) { display: none; }
+}
+
+@container (min-width: 801px) and (max-height: 555px) {
+  .cl-conv__stack[data-count="3"] > .cl-conv__unit:not([data-keeps]) .cl-conv-approval__card { flex-direction: row; align-items: center; }
+  .cl-conv__stack[data-count="3"] > .cl-conv__unit:not([data-keeps]) .cl-conv-approval__head { flex: 1 1 auto; min-width: 0; }
+  .cl-conv__stack[data-count="3"] > .cl-conv__unit:not([data-keeps]) .cl-conv-approval__buttons { flex: none; margin-top: 0; }
+  .cl-conv__stack[data-count="3"] > .cl-conv__unit:not([data-keeps]) .cl-conv-approval__buttons > :not(.cl-conv-approval__open) { display: none; }
+}
+
+@container (max-width: 800px) and (max-height: 676px) {
+  .cl-conv__stack[data-count="3"] > .cl-conv__unit:not([data-keeps]) .cl-conv-approval__card { flex-direction: row; align-items: center; }
+  .cl-conv__stack[data-count="3"] > .cl-conv__unit:not([data-keeps]) .cl-conv-approval__head { flex: 1 1 auto; min-width: 0; }
+  .cl-conv__stack[data-count="3"] > .cl-conv__unit:not([data-keeps]) .cl-conv-approval__buttons { flex: none; margin-top: 0; }
+  .cl-conv__stack[data-count="3"] > .cl-conv__unit:not([data-keeps]) .cl-conv-approval__buttons > :not(.cl-conv-approval__open) { display: none; }
+}
+
+@container (min-width: 801px) and (max-height: 667px) {
+  .cl-conv__stack[data-count="4"] > .cl-conv__unit:not([data-keeps]) .cl-conv-approval__card { flex-direction: row; align-items: center; }
+  .cl-conv__stack[data-count="4"] > .cl-conv__unit:not([data-keeps]) .cl-conv-approval__head { flex: 1 1 auto; min-width: 0; }
+  .cl-conv__stack[data-count="4"] > .cl-conv__unit:not([data-keeps]) .cl-conv-approval__buttons { flex: none; margin-top: 0; }
+  .cl-conv__stack[data-count="4"] > .cl-conv__unit:not([data-keeps]) .cl-conv-approval__buttons > :not(.cl-conv-approval__open) { display: none; }
+}
+
+@container (max-width: 800px) and (max-height: 830px) {
+  .cl-conv__stack[data-count="4"] > .cl-conv__unit:not([data-keeps]) .cl-conv-approval__card { flex-direction: row; align-items: center; }
+  .cl-conv__stack[data-count="4"] > .cl-conv__unit:not([data-keeps]) .cl-conv-approval__head { flex: 1 1 auto; min-width: 0; }
+  .cl-conv__stack[data-count="4"] > .cl-conv__unit:not([data-keeps]) .cl-conv-approval__buttons { flex: none; margin-top: 0; }
+  .cl-conv__stack[data-count="4"] > .cl-conv__unit:not([data-keeps]) .cl-conv-approval__buttons > :not(.cl-conv-approval__open) { display: none; }
+}
+
+@container (min-width: 801px) and (max-height: 779px) {
+  .cl-conv__stack[data-count="5"] > .cl-conv__unit:not([data-keeps]) .cl-conv-approval__card { flex-direction: row; align-items: center; }
+  .cl-conv__stack[data-count="5"] > .cl-conv__unit:not([data-keeps]) .cl-conv-approval__head { flex: 1 1 auto; min-width: 0; }
+  .cl-conv__stack[data-count="5"] > .cl-conv__unit:not([data-keeps]) .cl-conv-approval__buttons { flex: none; margin-top: 0; }
+  .cl-conv__stack[data-count="5"] > .cl-conv__unit:not([data-keeps]) .cl-conv-approval__buttons > :not(.cl-conv-approval__open) { display: none; }
+}
+
+@container (max-width: 800px) and (max-height: 984px) {
+  .cl-conv__stack[data-count="5"] > .cl-conv__unit:not([data-keeps]) .cl-conv-approval__card { flex-direction: row; align-items: center; }
+  .cl-conv__stack[data-count="5"] > .cl-conv__unit:not([data-keeps]) .cl-conv-approval__head { flex: 1 1 auto; min-width: 0; }
+  .cl-conv__stack[data-count="5"] > .cl-conv__unit:not([data-keeps]) .cl-conv-approval__buttons { flex: none; margin-top: 0; }
+  .cl-conv__stack[data-count="5"] > .cl-conv__unit:not([data-keeps]) .cl-conv-approval__buttons > :not(.cl-conv-approval__open) { display: none; }
+}
+
+/* Six or more: one line each. */
+.cl-conv__stack:not([data-count="1"], [data-count="2"], [data-count="3"], [data-count="4"], [data-count="5"]) > .cl-conv__unit:not([data-keeps]) .cl-conv-approval__card { flex-direction: row; align-items: center; }
+.cl-conv__stack:not([data-count="1"], [data-count="2"], [data-count="3"], [data-count="4"], [data-count="5"]) > .cl-conv__unit:not([data-keeps]) .cl-conv-approval__head { flex: 1 1 auto; min-width: 0; }
+.cl-conv__stack:not([data-count="1"], [data-count="2"], [data-count="3"], [data-count="4"], [data-count="5"]) > .cl-conv__unit:not([data-keeps]) .cl-conv-approval__buttons { flex: none; margin-top: 0; }
+.cl-conv__stack:not([data-count="1"], [data-count="2"], [data-count="3"], [data-count="4"], [data-count="5"]) > .cl-conv__unit:not([data-keeps]) .cl-conv-approval__buttons > :not(.cl-conv-approval__open) { display: none; }
+
+.cl-conv-approval__buttons .cl-conv-approval__open {
+  display: none;
+  flex: none;
+  margin-right: auto;
+  align-items: center;
+  color: var(--moss-color-text-secondary);
+  font-size: var(--moss-font-size-control);
+  font-weight: var(--moss-font-weight-regular);
+  white-space: nowrap;
+}
+
+.cl-conv__stack > .cl-conv__unit + .cl-conv__unit {
+  padding-top: var(--moss-space-s);
+  border-top: 1px solid var(--moss-color-hairline);
+}
+
+/* The chain from a unit down to its card lets the card shrink to its share of the room: each is a column that may be shorter than its content. */
+.cl-conv__stack .cl-conv-approval,
+.cl-conv__stack [data-moss-card] {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  min-height: 0;
+}
+
+.cl-conv-approval__card {
+  box-sizing: border-box;
+  flex: 1 1 auto;
+  min-height: 0;
+}
+
+/* A card that has to give up room keeps its title row and its buttons and its border and corners whole: only its words scroll, in their
+   own box between them. */
+.cl-conv-approval__body {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  gap: 8px;
+  /* The floor of its words is the unit's (the view sets it: two lines while all the cards' floors fit the room, else only the box's edge). */
+  min-height: 0;
+}
+
+
+/* The words' box always carries a transparent 1px border above and below (its height never changes), and while more of the words lie
+   below the box, above it, or both (the view marks it: `data-more`), the edge that has more takes the hairline colour, so a line cut by
+   that edge meets a defined rule, as in any scrolled list. The margin takes the border's room back, so a card whose words fit
+   keeps its old spacing. Nothing lies over the words (a mask or an overlay over a card's frames is never used). */
+.cl-conv__unit[data-pending] .cl-conv-approval__body {
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  margin-block: -1px;
+  border-block: 1px solid transparent;
+}
+
+.cl-conv__unit[data-pending] .cl-conv-approval__body[data-more="above"],
+.cl-conv__unit[data-pending] .cl-conv-approval__body[data-more="both"] {
+  border-top-color: var(--moss-color-hairline);
+}
+
+.cl-conv__unit[data-pending] .cl-conv-approval__body[data-more="below"],
+.cl-conv__unit[data-pending] .cl-conv-approval__body[data-more="both"] {
+  border-bottom-color: var(--moss-color-hairline);
 }
 
 /* A long transcript costs what shows, not its length: a row off screen is left out of layout and paint and keeps
@@ -87,6 +341,9 @@
 }
 
 .cl-conv__footer {
+  height: var(--cl-jump-height, auto);
+  align-items: var(--cl-jump-align, stretch);
+  z-index: 1;
   position: relative;
   box-sizing: border-box;
   flex: 0 0 auto;
@@ -95,15 +352,53 @@
   padding-left: var(--cl-axis-shift, 0px);
 }
 
+/* Why a press in a reply's interface wasn't sent, under the conversation: its words start where the messages' words start
+   (the reading column, with the frame's axis shift), in the colour and size the composer gives a refused send
+   (`.cl-composer__error`). It sits outside `.cl-conv`, so it names its own face. */
+.cl-conv__notice {
+  box-sizing: border-box;
+  flex: 0 0 auto;
+  padding-left: var(--cl-axis-shift, 0px);
+}
+
+.cl-conv__notice > p {
+  box-sizing: border-box;
+  max-width: calc(var(--cl-reading-width, 728px) + 72px);
+  margin: 0 auto;
+  padding: var(--moss-space-xs) 36px;
+  color: var(--moss-color-danger);
+  font-family: var(--moss-font-sans);
+  font-size: var(--moss-font-size-control);
+  line-height: var(--moss-font-line-body);
+}
+
+/* The viewport and notice already carry the axis shift. Use the actual
+   input bounds. Keep the pending stack's independent clearances for its
+   title and controls. */
+@container style(--cl-dock-measured: yes) {
+  .cl-conv__column, .cl-conv__notice > p {
+    width: var(--cl-box-width);
+    max-width: none;
+    margin-left: calc(var(--cl-edge-left) - var(--cl-axis-shift, 0px));
+    margin-right: 0;
+    padding-inline: var(--cl-transcript-inset, 0px);
+  }
+}
+
 .cl-conv__jump {
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  margin: 6px 0 8px;
-  padding: 6px 12px;
+  margin: 6px 0 6px;
+  justify-content: center;
+  width: 32px;
+  height: 32px;
+  padding: 0;
   border: 1px solid var(--moss-color-hairline-raised);
   border-radius: var(--moss-radius-round);
-  background: var(--moss-color-control);
+  background: color-mix(in srgb, var(--moss-color-control) var(--cl-control-cover, 100%), transparent);
+  backdrop-filter: var(--cl-control-blur, none);
+  will-change: var(--cl-control-layer, auto);
   color: var(--moss-color-text);
   font-size: var(--moss-font-size-label);
   cursor: pointer;
@@ -179,7 +474,7 @@
 .cl-conv-divider::after {
   content: "";
   flex: 1;
-  border-top: 1px solid var(--moss-color-hairline);
+  border-top: var(--moss-line-width) solid var(--moss-color-hairline);
 }
 
 .cl-conv-day__label {
@@ -245,6 +540,64 @@
 }
 
 /* The bot's message, and Markdown wherever it shows. */
+
+/* The files a reply showed: pictures inline, other files as chips (the user's bubble chips' look). */
+
+.cl-conv-reply__files {
+  margin-top: 8px;
+}
+
+.cl-conv-reply__caption {
+  color: var(--moss-color-text-muted);
+  font-size: var(--moss-font-size-caption);
+  margin-bottom: 6px;
+}
+
+.cl-conv-reply__row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  align-items: flex-start;
+}
+
+.cl-conv-reply__picture {
+  display: block;
+  padding: 0;
+  border: 0;
+  background: none;
+  cursor: pointer;
+}
+
+.cl-conv-reply__img {
+  display: block;
+  max-width: 320px;
+  max-height: 240px;
+  border: 1px solid var(--moss-color-hairline);
+  border-radius: var(--moss-radius-large);
+}
+
+.cl-conv-reply__chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 8px;
+  border: 0;
+  border-radius: var(--moss-radius-small);
+  background: var(--moss-color-control);
+  color: var(--moss-color-text);
+  font-size: var(--moss-font-size-control);
+  cursor: pointer;
+}
+
+.cl-conv-reply__chip[data-gone] {
+  color: var(--moss-color-text-muted);
+  cursor: default;
+}
+
+.cl-conv-reply__gone {
+  color: var(--moss-color-text-muted);
+  font-size: var(--moss-font-size-caption);
+}
 
 .cl-conv-bot__interrupted {
   margin-top: 6px;
@@ -370,18 +723,16 @@
 .cl-conv-md hr {
   margin: 14px 0;
   border: none;
-  border-top: 1px solid var(--moss-color-hairline);
+  border-top: var(--moss-line-width) solid var(--moss-color-hairline);
 }
 
-/* A link reads as a soft chip in the accent, and underlines under the pointer. */
+/* A link is text in the text colour with an underline (the owner's plain theme, no blue, no chip); the pointer thickens the line. */
 .cl-conv-md a,
 .cl-conv-md__link,
 .cl-conv-md__image-link {
-  padding: 1px 3px;
-  border-radius: var(--moss-radius-small);
-  background: var(--moss-color-accent-soft);
-  color: var(--moss-color-accent-text);
-  text-decoration: none;
+  color: var(--moss-color-text);
+  text-decoration: underline;
+  text-underline-offset: 0.2em;
 }
 
 .cl-conv-md__host {
@@ -395,7 +746,7 @@
 .cl-conv-md a:hover,
 .cl-conv-md__link:hover {
   text-decoration: underline;
-  text-underline-offset: 2px;
+  text-decoration-thickness: 2px;
 }
 
 .cl-conv-md code {
@@ -445,7 +796,7 @@
   align-items: center;
   justify-content: space-between;
   padding: 3px 6px 3px 12px;
-  border-bottom: 1px solid var(--moss-color-hairline-raised);
+  border-bottom: var(--moss-line-width) solid var(--moss-color-hairline);
   color: var(--moss-color-text-muted);
   font-size: var(--moss-font-size-caption);
 }
@@ -457,6 +808,747 @@
   font-family: var(--moss-font-mono);
   font-size: var(--moss-font-size-code);
   line-height: var(--moss-plugin-moss-line-code);
+}
+
+/* A reply's interface: an `openui-lang` block drawn live (client/openui/). Small neutral cards in the reply's own type;
+   the primary action in the text's colour on the surface's (black on light, near-white on dark); every colour a token,
+   so a theme restyles it. Nothing fades or moves: a disabled control is drawn in the placeholder's colour. */
+.cl-conv-ui {
+  margin: 0 0 var(--moss-space-m);
+}
+
+/* The card palette. A card's accent is a name on an element (`data-accent`, from the bot whose reply it is, a card's own
+   `color`, a series, a figure or a button); the stylesheet answers it with one colour per theme, here and nowhere else.
+   The ten are the bots' face colours, moved in lightness (never in hue) until each holds 3:1 on the card in both themes and
+   on the window's own card surface in MOSS; the ink is what a filled control's text wears on it, black or white by
+   luminance. test/openui.test.tsx reads this block and prints its contrast table. With no accent the default is the text
+   colour on the surface's, as before: an agent's reply has no bot face, and a session's colour would be set here later. */
+.cl-conv-ui {
+  --cl-conv-ui-accent: var(--moss-color-text);
+  --cl-conv-ui-ink: var(--moss-color-surface);
+}
+
+.cl-conv-ui[data-accent="gold"],
+.cl-conv-ui [data-accent="gold"] {
+  --cl-conv-ui-accent: light-dark(#A97715, #E5A72E);
+  --cl-conv-ui-ink: light-dark(#000000, #000000);
+}
+
+.cl-conv-ui[data-accent="coral"],
+.cl-conv-ui [data-accent="coral"] {
+  --cl-conv-ui-accent: light-dark(#EC421E, #F0694C);
+  --cl-conv-ui-ink: light-dark(#000000, #000000);
+}
+
+.cl-conv-ui[data-accent="sky"],
+.cl-conv-ui [data-accent="sky"] {
+  --cl-conv-ui-accent: light-dark(#1981E7, #4A9CEC);
+  --cl-conv-ui-ink: light-dark(#000000, #000000);
+}
+
+.cl-conv-ui[data-accent="mint"],
+.cl-conv-ui [data-accent="mint"] {
+  --cl-conv-ui-accent: light-dark(#2E906A, #3DBE8B);
+  --cl-conv-ui-ink: light-dark(#000000, #000000);
+}
+
+.cl-conv-ui[data-accent="violet"],
+.cl-conv-ui [data-accent="violet"] {
+  --cl-conv-ui-accent: light-dark(#8B68EE, #9A7BF0);
+  --cl-conv-ui-ink: light-dark(#000000, #000000);
+}
+
+.cl-conv-ui[data-accent="lagoon"],
+.cl-conv-ui [data-accent="lagoon"] {
+  --cl-conv-ui-accent: light-dark(#198E97, #1FB2BE);
+  --cl-conv-ui-ink: light-dark(#000000, #000000);
+}
+
+.cl-conv-ui[data-accent="lime"],
+.cl-conv-ui [data-accent="lime"] {
+  --cl-conv-ui-accent: light-dark(#708A27, #A2C73B);
+  --cl-conv-ui-ink: light-dark(#000000, #000000);
+}
+
+.cl-conv-ui[data-accent="orchid"],
+.cl-conv-ui [data-accent="orchid"] {
+  --cl-conv-ui-accent: light-dark(#BE54CE, #C86FD6);
+  --cl-conv-ui-ink: light-dark(#000000, #000000);
+}
+
+.cl-conv-ui[data-accent="ember"],
+.cl-conv-ui [data-accent="ember"] {
+  --cl-conv-ui-accent: light-dark(#D15F0C, #F4893A);
+  --cl-conv-ui-ink: light-dark(#000000, #000000);
+}
+
+.cl-conv-ui[data-accent="iris"],
+.cl-conv-ui [data-accent="iris"] {
+  --cl-conv-ui-accent: light-dark(#5F70E2, #6878E4);
+  --cl-conv-ui-ink: light-dark(#000000, #000000);
+}
+
+.cl-conv-ui__card {
+  display: flex;
+  flex-direction: column;
+  gap: var(--moss-space-m);
+  max-width: 560px;
+  padding: var(--moss-space-l);
+  border: 1px solid var(--moss-color-hairline-raised);
+  border-radius: var(--moss-radius-large);
+  background: var(--moss-color-raised);
+}
+
+/* MOSS Code's reading column has no bubble: a card may use the column (800 px less its sides) instead of the bubble's 560 px.
+   A table or a chart takes the whole column and scrolls inside it when it needs more; a form keeps a readable width; any
+   other card is as wide as its content. MOSS's own bubbles (`.bubble-row`) sit outside `.cl-conv__column` and keep the cap above. */
+.cl-conv__column .cl-conv-ui__card {
+  box-sizing: border-box;
+  width: fit-content;
+  min-width: min(100%, 240px);
+  max-width: 100%;
+}
+
+.cl-conv__column .cl-conv-ui__card:has(.cl-conv-ui__form, .cl-conv-ui__fields) {
+  width: min(100%, 560px);
+}
+
+.cl-conv__column .cl-conv-ui__card:has(.cl-conv-ui__table, .cl-conv-ui__chart) {
+  width: 100%;
+}
+
+.cl-conv-ui__header {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.cl-conv-ui__title,
+.cl-conv-ui__callout-title,
+.cl-conv-ui__chart-title {
+  font-weight: 600;
+}
+
+.cl-conv-ui__subtitle,
+.cl-conv-ui__hint,
+.cl-conv-ui__row-subtitle,
+.cl-conv-ui__stat-label {
+  color: var(--moss-color-text-muted);
+  font-size: var(--moss-font-size-caption);
+}
+
+.cl-conv-ui .cl-conv-ui__text {
+  margin: 0;
+}
+
+.cl-conv-ui .cl-conv-ui__text[data-size="small"] {
+  color: var(--moss-color-text-secondary);
+  font-size: var(--moss-font-size-caption);
+}
+
+.cl-conv-ui .cl-conv-ui__text[data-size="large"],
+.cl-conv-ui__stat-value {
+  font-size: calc(var(--moss-font-size-body) * 1.25);
+  font-weight: 600;
+}
+
+.cl-conv-ui__stat-value {
+  color: var(--cl-conv-ui-accent);
+  font-variant-numeric: tabular-nums;
+}
+
+.cl-conv-ui__callout {
+  padding: var(--moss-space-s) var(--moss-space-m);
+  border-left: 3px solid var(--moss-color-text-muted);
+  border-radius: var(--moss-radius-small);
+  background: var(--moss-color-control);
+}
+
+.cl-conv-ui__callout[data-variant="success"] {
+  border-left-color: var(--moss-color-diff-added);
+}
+
+.cl-conv-ui__callout[data-variant="warning"] {
+  border-left-color: var(--moss-color-attention-text);
+}
+
+.cl-conv-ui__callout[data-variant="error"] {
+  border-left-color: var(--moss-color-danger);
+}
+
+.cl-conv-ui__callout-text {
+  color: var(--moss-color-text-secondary);
+}
+
+.cl-conv-ui .cl-conv-ui__separator {
+  margin: 0;
+  border: 0;
+  border-top: var(--moss-line-width) solid var(--moss-color-hairline);
+}
+
+.cl-conv-ui__stack {
+  display: flex;
+  flex-direction: column;
+  gap: var(--moss-space-m);
+}
+
+.cl-conv-ui__stack[data-direction="row"] {
+  flex-direction: row;
+  flex-wrap: wrap;
+}
+
+.cl-conv-ui .cl-conv-ui__list,
+.cl-conv-ui .cl-conv-ui__legend {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.cl-conv-ui .cl-conv-ui__list {
+  overflow: hidden;
+  border: 1px solid var(--moss-color-hairline);
+  border-radius: var(--moss-radius-small);
+}
+
+.cl-conv-ui .cl-conv-ui__row + .cl-conv-ui__row {
+  margin-top: 0;
+  border-top: var(--moss-line-width) solid var(--moss-color-hairline);
+}
+
+.cl-conv-ui__row,
+.cl-conv-ui__row-button {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: var(--moss-space-s) var(--moss-space-m);
+}
+
+.cl-conv-ui__row:has(> .cl-conv-ui__row-button) {
+  padding: 0;
+}
+
+.cl-conv-ui__row-button {
+  width: 100%;
+  border: 0;
+  background: none;
+  color: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.cl-conv-ui__row-button:hover:not(:disabled) {
+  background: var(--moss-color-hover);
+}
+
+.cl-conv-ui__table {
+  overflow-x: auto;
+}
+
+.cl-conv-ui .cl-conv-ui__table table {
+  width: 100%;
+  border-collapse: collapse;
+}
+
+.cl-conv-ui .cl-conv-ui__table th,
+.cl-conv-ui .cl-conv-ui__table td {
+  padding: 6px 10px;
+  border: 0;
+  border-bottom: var(--moss-line-width) solid var(--moss-color-hairline);
+  text-align: left;
+}
+
+.cl-conv-ui .cl-conv-ui__table th {
+  background: none;
+  color: var(--moss-color-text-secondary);
+  font-size: var(--moss-font-size-caption);
+}
+
+.cl-conv-ui .cl-conv-ui__table th[data-number],
+.cl-conv-ui .cl-conv-ui__table td[data-number] {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+.cl-conv-ui__buttons {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--moss-space-s);
+}
+
+.cl-conv-ui__button {
+  min-height: 28px;
+  padding: 4px var(--moss-space-m);
+  border: 1px solid var(--moss-color-hairline-raised);
+  border-radius: var(--moss-radius-small);
+  background: var(--moss-color-control);
+  color: var(--moss-color-text);
+  font-size: var(--moss-font-size-control);
+  cursor: pointer;
+}
+
+.cl-conv-ui__button:hover:not(:disabled) {
+  background: var(--moss-color-hover);
+}
+
+.cl-conv-ui__button[data-variant="primary"] {
+  border-color: var(--cl-conv-ui-accent);
+  background: var(--cl-conv-ui-accent);
+  color: var(--cl-conv-ui-ink);
+}
+
+.cl-conv-ui__button[data-variant="primary"]:hover:not(:disabled) {
+  border-color: var(--moss-color-text-secondary);
+  background: var(--moss-color-text-secondary);
+}
+
+/* With a colour (the bot's, the card's or the button's own) the hover deepens the fill toward the text colour instead. */
+.cl-conv-ui[data-accent] .cl-conv-ui__button[data-variant="primary"]:hover:not(:disabled),
+.cl-conv-ui [data-accent] .cl-conv-ui__button[data-variant="primary"]:hover:not(:disabled),
+.cl-conv-ui__button[data-accent][data-variant="primary"]:hover:not(:disabled) {
+  border-color: color-mix(in srgb, var(--cl-conv-ui-accent) 84%, var(--moss-color-text));
+  background: color-mix(in srgb, var(--cl-conv-ui-accent) 84%, var(--moss-color-text));
+}
+
+/* A secondary button that names a colour wears it as its outline. */
+.cl-conv-ui__button[data-accent]:not([data-variant="primary"]):not(:disabled) {
+  border-color: var(--cl-conv-ui-accent);
+}
+
+.cl-conv-ui__button:disabled,
+.cl-conv-ui__button[data-variant="primary"]:disabled,
+.cl-conv-ui__row-button:disabled {
+  border-color: var(--moss-color-hairline);
+  background: var(--moss-color-control);
+  color: var(--moss-color-text-placeholder);
+  cursor: default;
+}
+
+.cl-conv-ui__host {
+  unicode-bidi: isolate;
+  direction: ltr;
+  color: var(--moss-color-text-muted);
+  font-size: var(--moss-font-size-caption);
+}
+
+.cl-conv-ui__button[data-variant="primary"] .cl-conv-ui__host {
+  color: inherit;
+}
+
+.cl-conv-ui__form,
+.cl-conv-ui__fields {
+  display: flex;
+  flex-direction: column;
+  gap: var(--moss-space-m);
+}
+
+.cl-conv-ui__field {
+  display: flex;
+  flex-direction: column;
+  gap: var(--moss-space-xs);
+}
+
+.cl-conv-ui__label {
+  color: var(--moss-color-text-secondary);
+  font-size: var(--moss-font-size-label);
+}
+
+.cl-conv-ui__input {
+  box-sizing: border-box;
+  width: 100%;
+  padding: 6px 8px;
+  border: 1px solid var(--moss-color-hairline-raised);
+  border-radius: var(--moss-radius-small);
+  background: var(--moss-color-surface);
+  color: var(--moss-color-text);
+  font: inherit;
+}
+
+.cl-conv-ui__input::placeholder {
+  color: var(--moss-color-text-placeholder);
+}
+
+.cl-conv-ui__input:disabled {
+  color: var(--moss-color-text-placeholder);
+}
+
+.cl-conv-ui__choices {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--moss-space-xs) var(--moss-space-l);
+}
+
+.cl-conv-ui__choice {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--moss-space-xs);
+}
+
+.cl-conv-ui__choice input {
+  accent-color: var(--moss-color-text);
+}
+
+.cl-conv-ui__slider {
+  display: flex;
+  align-items: center;
+  gap: var(--moss-space-s);
+}
+
+/* A slider in a reply wears the apps' neutral, never the system's native track and thumb (blue on Windows):
+ * a thin track in the raised hairline, and a surface thumb ringed in the text colour. */
+.cl-conv-ui__range {
+  flex: 1;
+  appearance: none;
+  height: 24px;
+  background: none;
+  cursor: pointer;
+}
+
+.cl-conv-ui__range::-webkit-slider-runnable-track {
+  height: 4px;
+  border-radius: var(--moss-radius-round);
+  background: var(--moss-color-hairline-raised);
+}
+
+.cl-conv-ui__range::-webkit-slider-thumb {
+  appearance: none;
+  width: 16px;
+  height: 16px;
+  margin-top: -6px;
+  border: 2px solid var(--moss-color-text);
+  border-radius: var(--moss-radius-round);
+  background: var(--moss-color-surface);
+}
+
+.cl-conv-ui__range::-moz-range-track {
+  height: 4px;
+  border-radius: var(--moss-radius-round);
+  background: var(--moss-color-hairline-raised);
+}
+
+.cl-conv-ui__range::-moz-range-thumb {
+  width: 12px;
+  height: 12px;
+  border: 2px solid var(--moss-color-text);
+  border-radius: var(--moss-radius-round);
+  background: var(--moss-color-surface);
+}
+
+.cl-conv-ui__range:focus-visible {
+  outline-width: 1.5px;
+  outline-style: solid;
+  outline-color: var(--moss-color-text);
+  outline-offset: 2px;
+  border-radius: var(--moss-radius-round);
+}
+
+.cl-conv-ui__range:disabled {
+  cursor: default;
+}
+
+.cl-conv-ui__range:disabled::-webkit-slider-thumb {
+  border-color: var(--moss-color-hairline-raised);
+}
+
+.cl-conv-ui__range:disabled::-moz-range-thumb {
+  border-color: var(--moss-color-hairline-raised);
+}
+
+.cl-conv-ui__slider-value {
+  min-width: 3ch;
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+}
+
+.cl-conv-ui__chart {
+  display: flex;
+  flex-direction: column;
+  gap: var(--moss-space-xs);
+  margin: 0;
+}
+
+.cl-conv-ui__chart-svg {
+  display: block;
+  width: 100%;
+  height: auto;
+}
+
+.cl-conv-ui__grid {
+  stroke: var(--moss-color-hairline);
+}
+
+.cl-conv-ui__axis-zero {
+  stroke: var(--moss-color-hairline-raised);
+}
+
+.cl-conv-ui__tick {
+  fill: var(--moss-color-text-muted);
+  font-size: var(--moss-font-size-caption);
+}
+
+.cl-conv-ui__s0 {
+  color: var(--moss-color-text);
+}
+
+.cl-conv-ui__s1 {
+  color: var(--moss-color-text-secondary);
+}
+
+.cl-conv-ui__s2 {
+  color: var(--moss-color-text-muted);
+}
+
+.cl-conv-ui__s3 {
+  color: var(--moss-color-text-placeholder);
+}
+
+.cl-conv-ui__s4 {
+  color: var(--moss-color-text-muted);
+}
+
+/* A series with a colour draws in it; its dash, marker and shade step stay, so hue is never the only difference. */
+.cl-conv-ui__chart g[data-accent],
+.cl-conv-ui__chart li[data-accent] > .cl-conv-ui__swatch,
+.cl-conv-ui__chart li[data-accent] > .cl-conv-ui__swatch-line {
+  color: var(--cl-conv-ui-accent);
+}
+
+/* A legend entry's words stay the text's own colour (they are small text, held to a higher contrast than a mark); only its swatch wears the colour. */
+.cl-conv-ui__chart li[data-accent] {
+  color: var(--moss-color-text-secondary);
+}
+
+.cl-conv-ui__chart [data-step="1"] .cl-conv-ui__bar,
+.cl-conv-ui__chart [data-step="1"] .cl-conv-ui__swatch {
+  background: color-mix(in srgb, currentColor 76%, var(--moss-color-text));
+  fill: color-mix(in srgb, currentColor 76%, var(--moss-color-text));
+}
+
+.cl-conv-ui__chart [data-step="2"] .cl-conv-ui__bar,
+.cl-conv-ui__chart [data-step="2"] .cl-conv-ui__swatch {
+  background: color-mix(in srgb, currentColor 54%, var(--moss-color-text));
+  fill: color-mix(in srgb, currentColor 54%, var(--moss-color-text));
+}
+
+.cl-conv-ui__bar,
+.cl-conv-ui__dot,
+.cl-conv-ui__swatch {
+  fill: currentColor;
+}
+
+.cl-conv-ui__line {
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2;
+}
+
+.cl-conv-ui__s1 .cl-conv-ui__line {
+  stroke-dasharray: 6 4;
+}
+
+.cl-conv-ui__s2 .cl-conv-ui__line {
+  stroke-dasharray: 2 3;
+}
+
+.cl-conv-ui__s3 .cl-conv-ui__line {
+  stroke-dasharray: 10 3 2 3;
+}
+
+.cl-conv-ui__s4 .cl-conv-ui__line {
+  stroke-dasharray: 14 3 3 3 3 3;
+}
+
+.cl-conv-ui .cl-conv-ui__legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--moss-space-xs) var(--moss-space-m);
+  font-size: var(--moss-font-size-caption);
+}
+
+.cl-conv-ui .cl-conv-ui__legend li {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--moss-space-xs);
+  margin: 0;
+}
+
+.cl-conv-ui__swatch {
+  display: inline-block;
+  width: 10px;
+  height: 10px;
+  border-radius: 2px;
+  background: currentColor;
+}
+
+/* A line series' legend entry: its own dash and marker. */
+.cl-conv-ui__swatch-line {
+  display: inline-block;
+  width: 24px;
+  height: 10px;
+  overflow: visible;
+}
+
+/* A reply shares the kit's control heights, surfaces and spacing. The gallery
+   can show the original renderer side by side using the same program. */
+@scope (.cl-conv-ui:not([data-reply-baseline] *)) {
+  :scope, [data-accent] {
+    --cl-conv-ui-tone: color-mix(in srgb, var(--cl-conv-ui-accent) 56%, var(--moss-color-text));
+    --cl-conv-ui-wash: color-mix(in srgb, var(--cl-conv-ui-accent) 9%, var(--moss-color-surface));
+    --cl-conv-ui-edge: color-mix(in srgb, var(--cl-conv-ui-accent) 52%, var(--moss-color-hairline-raised));
+  }
+
+  /* Only the host's validated face can set these attributes. An authored
+     card or series can still choose a catalogue name, never a CSS value. */
+  :scope[data-ink] {
+    --cl-conv-ui-accent: attr(data-accent type(<color>), var(--moss-color-text));
+    --cl-conv-ui-ink: attr(data-ink type(<color>), var(--moss-color-surface));
+    --cl-conv-ui-tone: light-dark(attr(data-light type(<color>)), attr(data-dark type(<color>)));
+  }
+
+  /* Card is the programme root. The transcript or chat bubble already
+     supplies its surface, type and horizontal inset. */
+  :scope .cl-conv-ui__card {
+    box-sizing: border-box;
+    min-width: 0;
+    gap: var(--moss-space-l);
+    padding: 0;
+    border: 0;
+    border-radius: 0;
+    background: none;
+    color: inherit;
+    font: inherit;
+    overflow-wrap: anywhere;
+  }
+
+  .cl-conv-ui__card > *, .cl-conv-ui__stack > * { min-width: 0; }
+  .cl-conv-ui__header, .cl-conv-ui__stat { display: grid; gap: 2px; }
+  .cl-conv-ui__title { font-size: 1.05em; line-height: var(--moss-font-line-tight); }
+  .cl-conv-ui__chart-title, .cl-conv-ui__label, .cl-conv-ui__row-title { font-weight: 550; }
+  .cl-conv-ui__subtitle, .cl-conv-ui__row-subtitle, .cl-conv-ui__hint, .cl-conv-ui__stat-label {
+    color: var(--moss-color-text-secondary);
+    font-size: var(--moss-font-size-control);
+  }
+  :scope .cl-conv-md__link, :scope a, .cl-conv-ui__stat-value, .cl-conv-ui__slider-value {
+    color: var(--cl-conv-ui-tone);
+  }
+  .cl-conv-ui__stat-value { font-size: var(--moss-font-size-title); line-height: var(--moss-font-line-tight); }
+  .cl-conv-ui__stack[data-direction="row"] { column-gap: var(--moss-space-xl); }
+  .cl-conv-ui__callout {
+    padding: 0 var(--moss-space-m);
+    border-radius: 0;
+    background: none;
+    font-size: var(--moss-font-size-control);
+  }
+  .cl-conv-ui__callout[data-variant="info"] { border-left-color: var(--cl-conv-ui-accent); }
+  .cl-conv-ui__callout-text { margin-top: var(--moss-space-xs); }
+  :scope .cl-conv-ui__list, .cl-conv-ui__table {
+    border: 0;
+    border-radius: 0;
+  }
+  :scope .cl-conv-ui__table table { margin: 0; font-size: inherit; }
+  :scope .cl-conv-ui__table th, :scope .cl-conv-ui__table td { padding: var(--moss-space-s) var(--moss-space-m); }
+  :scope .cl-conv-ui__table :is(th, td):first-child { padding-inline-start: 0; }
+  :scope .cl-conv-ui__table :is(th, td):last-child { padding-inline-end: 0; }
+  :scope .cl-conv-ui__table th { background: none; color: inherit; font-size: var(--moss-font-size-control); font-weight: 600; }
+  :scope .cl-conv-ui__table tbody tr:last-child td { border-bottom: 0; }
+  .cl-conv-ui__row, .cl-conv-ui__row-button { padding-inline: 0; gap: 2px; font: inherit; }
+  .cl-conv-ui__row-button:not(:disabled) .cl-conv-ui__row-title { color: var(--cl-conv-ui-tone); }
+  .cl-conv-ui__chart { gap: var(--moss-space-s); }
+  .cl-conv-ui__bar { rx: var(--moss-space-xs); }
+  :scope .cl-conv-ui__legend { gap: var(--moss-space-m); font-size: var(--moss-font-size-caption); }
+  .cl-conv-ui__swatch { border-radius: var(--moss-radius-round); }
+  .cl-conv-ui__buttons { align-items: center; gap: var(--moss-space-s); }
+  /* A row of suggestions stays quiet. Keep a label readable while the
+     conversation holds further sends, including after a form submission. */
+  :scope .cl-conv-ui__button:disabled, :scope .cl-conv-ui__row-button:disabled {
+    color: var(--moss-color-text-muted);
+    background: none;
+    cursor: default;
+  }
+  :scope .cl-conv-ui__button:enabled:active, :scope .cl-conv-ui__row-button:enabled:active {
+    background: var(--moss-color-selected);
+  }
+  :scope .cl-conv-ui__button:focus-visible, :scope .cl-conv-ui__row-button:focus-visible,
+  :scope .cl-conv-ui__input:focus-visible, :scope .cl-conv-ui__choice:has(input:focus-visible) {
+    outline-style: solid;
+    outline-color: var(--cl-conv-ui-tone);
+    outline-width: 2px;
+    outline-offset: 2px;
+  }
+  :scope .cl-conv-ui__row-button:focus-visible { outline-offset: -2px; }
+  .cl-conv-ui__button, .cl-conv-ui__input, .cl-conv-ui__choice {
+    box-sizing: border-box;
+    max-width: 100%;
+    min-height: calc(var(--moss-space-l) * 2 + var(--moss-space-xs));
+    font-size: var(--moss-font-size-control);
+    border-radius: var(--moss-radius-medium);
+    padding: var(--moss-space-s) var(--moss-space-m);
+  }
+  .cl-conv-ui__button, .cl-conv-ui__choice {
+    border-radius: var(--moss-radius-round);
+    cursor: pointer;
+    font-weight: 500;
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+  .cl-conv-ui__button { padding-inline: var(--moss-space-m); }
+  .cl-conv-ui__button[data-variant="secondary"]:enabled { background: none; }
+  .cl-conv-ui__button[data-variant="secondary"]:enabled:hover { background: var(--moss-color-hover); }
+  :scope .cl-conv-ui__button[data-variant="primary"]:enabled:hover:not(:disabled) {
+    background: var(--cl-conv-ui-accent);
+    border-color: var(--cl-conv-ui-accent);
+    text-decoration: underline;
+    text-underline-offset: 0.18em;
+  }
+  .cl-conv-ui__form, .cl-conv-ui__fields { gap: var(--moss-space-m); }
+  .cl-conv-ui__form { padding-block: var(--moss-space-xs); }
+  .cl-conv-ui__input:disabled { color: var(--moss-color-text-secondary); }
+  .cl-conv-ui__field { gap: var(--moss-space-s); }
+  .cl-conv-ui__input {
+    min-width: 0;
+    border: var(--moss-line-width) solid var(--moss-color-hairline-raised);
+    caret-color: var(--cl-conv-ui-tone);
+  }
+  textarea.cl-conv-ui__input { resize: vertical; }
+  select.cl-conv-ui__input:has(option:checked:not(:disabled)) { border-color: var(--cl-conv-ui-edge); }
+  select.cl-conv-ui__input option:checked { background: var(--cl-conv-ui-accent); color: var(--cl-conv-ui-ink); }
+  .cl-conv-ui__input:focus { border-color: var(--cl-conv-ui-tone); }
+  .cl-conv-ui__choices { gap: var(--moss-space-s); }
+  .cl-conv-ui__choice { gap: var(--moss-space-s); border: var(--moss-line-width) solid var(--moss-color-hairline); }
+  .cl-conv-ui__choice input { margin: 0; accent-color: var(--cl-conv-ui-accent); }
+  .cl-conv-ui__choice:has(:enabled):hover { background: var(--moss-color-hover); }
+  .cl-conv-ui__choice:has(:checked), .cl-conv-ui__choice:has(:checked):hover {
+    background: var(--cl-conv-ui-wash);
+    border-color: var(--cl-conv-ui-edge);
+  }
+  .cl-conv-ui__choice:has(:checked) span { font-weight: 600; }
+  .cl-conv-ui__choices[role="group"] .cl-conv-ui__choice {
+    border: 0;
+    border-radius: var(--moss-radius-small);
+    padding-inline: var(--moss-space-s);
+  }
+  .cl-conv-ui__choice:has(:disabled) { cursor: default; }
+  .cl-conv-ui__slider { gap: var(--moss-space-m); }
+  .cl-conv-ui__slider-value { font-size: var(--moss-font-size-control); font-weight: 600; }
+  .cl-conv-ui__range {
+    min-width: 0;
+    --cl-conv-ui-stop: calc(attr(data-fill type(<number>), 0) * 1%);
+    --cl-conv-ui-track: linear-gradient(to right, var(--cl-conv-ui-accent) var(--cl-conv-ui-stop), var(--moss-color-hairline-raised) var(--cl-conv-ui-stop));
+  }
+  .cl-conv-ui__range:enabled::-webkit-slider-runnable-track { background: var(--cl-conv-ui-track); }
+  .cl-conv-ui__range:enabled:active::-webkit-slider-thumb { background: var(--cl-conv-ui-accent); }
+  .cl-conv-ui__range:enabled::-webkit-slider-thumb { border-color: var(--cl-conv-ui-accent); }
+  .cl-conv-ui__range:enabled::-moz-range-progress { background: var(--cl-conv-ui-accent); }
+  .cl-conv-ui__range:enabled::-moz-range-thumb { border-color: var(--cl-conv-ui-accent); }
+}
+
+@media (prefers-contrast: more), (forced-colors: active) {
+  .cl-conv-ui.cl-conv-ui[data-accent], .cl-conv-ui.cl-conv-ui [data-accent] {
+    --cl-conv-ui-accent: var(--moss-color-text);
+    --cl-conv-ui-ink: var(--moss-color-surface);
+    --cl-conv-ui-tone: var(--moss-color-text);
+    --cl-conv-ui-edge: var(--moss-color-text);
+    --cl-conv-ui-wash: var(--moss-color-control);
+  }
 }
 
 /* The streaming caret: a leaf at the end of the last line of text, inside a list's last item or a
@@ -512,7 +1604,9 @@
 
 .cl-conv-thinking__label {
   overflow: hidden;
-  text-overflow: ellipsis;
+  text-overflow: clip;
+  animation: cl-fade-end linear both;
+  animation-timeline: scroll(self inline);
   white-space: nowrap;
 }
 
@@ -532,10 +1626,15 @@
 }
 
 .cl-conv-thinking[data-running] .cl-conv-thinking__glyph,
-.cl-conv-thinking[data-running] .cl-conv-thinking__label,
-.cl-conv-working__glyph,
+.cl-conv-working__glyph:not(:has([data-shard])),
 .cl-conv-working__text {
   animation: cl-conv-breathe 2s ease-in-out infinite;
+}
+
+/* A running thinking label breathes and keeps its fade (two animations, each on its own timeline). */
+.cl-conv-thinking[data-running] .cl-conv-thinking__label {
+  animation: cl-conv-breathe 2s ease-in-out infinite, cl-fade-end linear both;
+  animation-timeline: auto, scroll(self inline);
 }
 
 @keyframes cl-conv-breathe {
@@ -570,9 +1669,7 @@
 
 /* Tool runs. */
 
-/* A run reads as one quiet line, the way the rest of the window is quiet: the summary in muted text
-   with the chevron after it, and a status mark only when the run needs a look (still going, held,
-   failed, cut off). A click opens the calls below it. */
+/* One quiet line per run. A running terminal or pointer carries its own status. */
 .cl-conv-tools {
   color: var(--moss-color-text-muted);
   font-size: var(--moss-font-size-body);
@@ -580,11 +1677,6 @@
 
 .cl-conv-tools[data-status="succeeded"] .cl-conv-tools__summary > .cl-conv-status {
   display: none;
-}
-
-/* With no status mark before the line, what sits under it lines up with the line itself. */
-.cl-conv-tools[data-status="succeeded"] .cl-conv-tools__diffs {
-  margin-left: 0;
 }
 
 .cl-conv-tools__summary {
@@ -607,9 +1699,16 @@
   color: var(--moss-color-text);
 }
 
-/* What a theme can show of a run as a card: its kind's icon, one call's hint and its result in a few words. The stock
-   look is the one line, so they stay hidden here. */
-.cl-conv-tools__icon,
+.cl-conv-tools__icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  width: 16px;
+  height: 16px;
+}
+
+/* A theme can add the hint and result to a run. */
 .cl-conv-tools__detail,
 .cl-conv-tools__meta {
   display: none;
@@ -618,8 +1717,20 @@
 .cl-conv-tools__sentence {
   min-width: 0;
   overflow: hidden;
-  text-overflow: ellipsis;
+  text-overflow: clip;
+  animation: cl-fade-end linear both;
+  animation-timeline: scroll(self inline);
   white-space: nowrap;
+}
+
+/* Keep clipped words faded next to the chevron even if the scroll animation is inactive. */
+.cl-conv-tools__sentence[data-overflowing] {
+  mask-image: linear-gradient(to right, var(--moss-color-text) calc(100% - var(--cl-fade, 24px)), transparent);
+}
+
+/* No room for the run's words and its computer: "on <computer>" gives way whole (drop-whole.ts), then the words fade. */
+.cl-conv-tools__summary[data-drop="1"] > [data-drop-order="1"] {
+  display: none;
 }
 
 .cl-conv-tools__computer,
@@ -652,6 +1763,11 @@
   margin: 4px 0 0 22px;
 }
 
+.cl-conv-call__children {
+  margin-inline-start: var(--moss-space-l);
+  border-inline-start: 1px solid var(--moss-color-hairline-raised);
+}
+
 .cl-conv-tools__calls {
   display: flex;
   flex-direction: column;
@@ -669,6 +1785,11 @@
   min-width: 0;
 }
 
+.cl-conv-call__icon {
+  display: inline-flex;
+  flex: none;
+}
+
 .cl-conv-call__name {
   flex: none;
   color: var(--moss-color-text);
@@ -681,7 +1802,9 @@
   overflow: hidden;
   font-family: var(--moss-font-mono);
   font-size: var(--moss-font-size-caption);
-  text-overflow: ellipsis;
+  text-overflow: clip;
+  animation: cl-fade-end linear both;
+  animation-timeline: scroll(self inline);
   white-space: nowrap;
 }
 
@@ -726,7 +1849,7 @@
 
 .cl-conv-output__more {
   padding: 4px 10px;
-  border-top: 1px solid var(--moss-color-hairline-raised);
+  border-top: var(--moss-line-width) solid var(--moss-color-hairline);
   color: var(--moss-color-text-muted);
   font-size: var(--moss-font-size-caption);
 }
@@ -822,6 +1945,8 @@ button.cl-conv-diff:hover {
 /* Approval cards: this view's layout around the core's sealed frames. */
 
 .cl-conv-approval__card {
+  min-width: 0;
+  overflow-wrap: anywhere;
   display: flex;
   flex-direction: column;
   gap: 8px;
@@ -833,6 +1958,7 @@ button.cl-conv-diff:hover {
 
 .cl-conv-approval__head {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 8px;
   color: var(--moss-color-text);
@@ -862,12 +1988,29 @@ button.cl-conv-diff:hover {
   gap: var(--moss-space-xs) var(--moss-space-m);
 }
 
+/* A label takes about its own width (a computer's name), and what is said about the risk takes the rest of the row: a frame is
+   as wide as the box it is in, so the box is sized here, not by the words. */
+.cl-conv-approval__facts > [data-slot="computer"] {
+  flex: 0 1 14ch;
+  min-width: 6ch;
+}
+
+.cl-conv-approval__facts > [data-slot="risk"] {
+  flex: 1 1 0;
+  min-width: 0;
+}
+
 .cl-conv-approval__buttons {
   display: flex;
   flex-wrap: wrap;
   justify-content: flex-end;
   gap: var(--moss-space-s);
   margin-top: var(--moss-space-xs);
+}
+
+/* "Show everything this approves" sits at the start of the buttons' row, the buttons stay at its end. */
+.cl-conv-approval__show-all {
+  margin-right: auto;
 }
 
 /* A sealed button keeps at least the 24 by 24 the core counts clicks on. */
@@ -1058,7 +2201,7 @@ button.cl-conv-diff:hover {
 
 .cl-conv-question__preview figcaption {
   padding: 4px 10px;
-  border-bottom: 1px solid var(--moss-color-hairline-raised);
+  border-bottom: var(--moss-line-width) solid var(--moss-color-hairline);
   color: var(--moss-color-text-muted);
   font-size: var(--moss-font-size-caption);
 }
@@ -1280,6 +2423,15 @@ button.cl-conv-diff:hover {
     animation: none !important;
     transition: none !important;
   }
+
+  /* The fade is not motion: it follows the text's own overflow (its scroll timeline), so it stays. */
+  .cl-conv .cl-conv-thinking__label,
+  .cl-conv .cl-conv-tools__sentence,
+  .cl-conv .cl-conv-call__detail,
+  .cl-conv .cl-conv-call__path {
+    animation: cl-fade-end linear both !important;
+    animation-timeline: scroll(self inline) !important;
+  }
 }
 
 .cl-conv-note__id {
@@ -1344,7 +2496,7 @@ span.cl-conv-user__open {
 .cl-conv-result__path,
 .cl-conv-result__command {
   padding: 5px 10px;
-  border-bottom: 1px solid var(--moss-color-hairline-raised);
+  border-bottom: var(--moss-line-width) solid var(--moss-color-hairline);
   font-family: var(--moss-font-mono);
   overflow-wrap: anywhere;
 }
@@ -1399,8 +2551,14 @@ span.cl-conv-user__open {
   flex-wrap: wrap;
   gap: 4px 10px;
   padding: 4px 10px;
-  border-top: 1px solid var(--moss-color-hairline-raised);
+  border-top: var(--moss-line-width) solid var(--moss-color-hairline);
   color: var(--moss-color-text-muted);
+}
+
+.cl-conv-result--agent[data-state="failed"] .cl-conv-result__state,
+.cl-conv-result--agent[data-state="crashed"] .cl-conv-result__state,
+.cl-conv-result--agent[data-state="sign-in"] .cl-conv-result__state {
+  color: var(--moss-color-danger);
 }
 
 .cl-conv-result__status[data-state="failed"] {
@@ -1563,4 +2721,216 @@ span.cl-conv-user__open {
   height: 10px;
   border-radius: 50%;
   border: 1px solid var(--moss-color-hairline);
+}
+
+/* Delivery: a message that waits for the next turn, or was dropped. Muted; the danger tone only on "Not delivered". */
+
+.cl-conv-delivery {
+  display: inline-block;
+  color: var(--moss-color-text-muted);
+  font-size: var(--moss-font-size-control);
+}
+
+.cl-conv-delivery__word {
+  color: var(--moss-color-danger);
+}
+
+/* The fade (docs/brand.md): a text that does not fit fades out over its last --cl-fade (24 px), never an "…". The mask is an animation on
+   the text's own inline scroll timeline: it applies only while the text overflows (a text that fits has no scroll range, so the timeline is
+   inactive and nothing is drawn). */
+@keyframes cl-fade-end {
+  from,
+  to {
+    -webkit-mask-image: linear-gradient(to right, var(--moss-color-text) calc(100% - var(--cl-fade, 24px)), transparent);
+    mask-image: linear-gradient(to right, var(--moss-color-text) calc(100% - var(--cl-fade, 24px)), transparent);
+  }
+}
+
+@font-face {
+  font-family: "Reply Math";
+  src: url("reply-math.woff2") format("woff2");
+}
+.cl-conv-formula math, .cl-conv-formula-block math {
+  font-family: "Reply Math", math;
+  color: inherit;
+}
+.cl-conv-formula-block {
+  display: block;
+  overflow-x: auto;
+  text-align: center;
+  padding-block: 0.5em;
+}
+.cl-conv-formula {
+  display: inline-block;
+  max-width: 100%;
+  vertical-align: middle;
+  overflow-x: auto;
+}
+
+/* The strip uses only the reading gutter. The preview's padding bridges the pointer
+   route to the bookmark. Neither is mounted while an approval is waiting. */
+.cl-conv:has(> .cl-turns) { position: relative; }
+.cl-turns {
+  position: absolute;
+  inset: calc(var(--cl-inset-top, 0px) + 8px) 0 8px;
+  display: flex;
+  align-items: center;
+  pointer-events: none;
+}
+.cl-turns__strip {
+  position: relative;
+  max-height: 100%;
+  overflow-y: auto;
+  scrollbar-width: none;
+  overscroll-behavior: contain;
+  pointer-events: auto;
+}
+.cl-turns button {
+  display: flex;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  padding: 0;
+  cursor: pointer;
+}
+.cl-turns button:focus-visible { outline: 1px solid currentColor; outline-offset: -1px; }
+.cl-turns .cl-turns__tick {
+  width: 36px;
+  height: 10px;
+  padding-left: 9px;
+  align-items: center;
+  color: color-mix(in srgb, var(--moss-color-text) 24%, transparent);
+}
+.cl-turns__tick span { height: 2px; background: currentColor; }
+.cl-turns__tick[aria-current] { color: var(--moss-color-text-secondary); }
+.cl-turns__tick[data-preview], .cl-turns__tick:focus-visible { color: var(--moss-color-text); }
+@media (prefers-reduced-motion: no-preference) {
+  .cl-turns__tick span { transition: width 100ms ease-out; }
+}
+.cl-turns__preview {
+  position: absolute;
+  left: 36px;
+  padding-left: 8px;
+  width: 320px;
+  pointer-events: auto;
+}
+.cl-turns__card {
+  display: flex;
+  align-items: flex-start;
+  box-sizing: border-box;
+  padding: 10px;
+  border: 1px solid var(--moss-color-hairline-raised);
+  border-radius: var(--moss-radius-large);
+  background: var(--moss-color-raised);
+  box-shadow: 0 5px 16px color-mix(in srgb, var(--moss-color-text) 9%, transparent);
+  font-size: var(--moss-font-size-control);
+  line-height: 20px;
+}
+.cl-turns__card .cl-turns__jump {
+  display: block;
+  flex: 1;
+  min-width: 0;
+  text-align: left;
+}
+.cl-turns__prompt, .cl-turns__answer {
+  display: block;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+  mask-image: linear-gradient(to right, var(--moss-color-text) calc(100% - 18px), transparent);
+}
+.cl-turns__prompt { white-space: nowrap; font-weight: 500; }
+.cl-turns__answer { max-height: 40px; margin-top: 5px; color: var(--moss-color-text-secondary); }
+.cl-turns__card .cl-turns__mark {
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 22px;
+  color: var(--moss-color-text-muted);
+}
+.cl-turns__mark:hover, .cl-turns__mark[aria-pressed="true"] { color: var(--moss-color-text); }
+
+/* Coding sessions use the reading column as the surface. The widgets own only
+   their internal spacing and controls, including when a stack wraps. */
+.cl-conv__column .cl-conv-ui__card:has(.cl-code-group) { width: 100%; }
+.cl-code-group, .cl-code-list, .cl-code-grid {
+  display: grid;
+  min-width: 0;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--moss-space-s);
+  font-variant-numeric: tabular-nums;
+}
+.cl-code-list > * + * {
+  padding-top: var(--moss-space-s);
+  border-top: var(--moss-line-width) solid var(--moss-color-hairline);
+}
+.cl-code-grid {
+  grid-template-columns: repeat(auto-fit, minmax(min(12em, 100%), 1fr));
+  align-items: start;
+  gap: var(--moss-space-l);
+}
+.cl-code-row, .cl-code-segments {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--moss-space-s);
+}
+.cl-code-row > .cl-conv-ui__input { flex: 1 1 9em; min-width: 0; }
+.cl-code-row > * { max-width: 100%; }
+.cl-code-direction { display: inline-block; vertical-align: middle; }
+.cl-code-row:dir(rtl) .cl-code-direction { transform: scaleX(-1); }
+.cl-code-group small, .cl-code-group summary { color: var(--moss-color-text-secondary); }
+.cl-code-group summary, .cl-code-segments label { cursor: pointer; }
+.cl-code-group pre { white-space: pre-wrap; overflow-wrap: anywhere; }
+.cl-code-group textarea[data-code] { font-family: var(--moss-font-mono, monospace); }
+.cl-code-group progress, .cl-code-row input, .cl-conv-ui input[role="switch"] { accent-color: var(--moss-color-text); }
+.cl-code-segments, .cl-code-badge {
+  width: fit-content;
+  max-width: 100%;
+  border-radius: var(--moss-radius-large);
+  padding: var(--moss-space-xs);
+  background: var(--moss-color-hover);
+}
+.cl-code-badge, .cl-code-segments label {
+  padding-inline: var(--moss-space-m);
+  font-size: var(--moss-font-size-control);
+}
+.cl-code-segments label { border-radius: inherit; padding-block: var(--moss-space-xs); }
+.cl-code-segments input { appearance: none; margin: 0; width: 0; }
+.cl-code-segments label:has(input:focus-visible) { outline: 2px solid currentColor; }
+.cl-code-segments label:has(input:checked), .cl-code-group .cl-conv-ui__button[aria-pressed="true"] {
+  background: var(--moss-color-text);
+  color: var(--moss-color-surface);
+}
+.cl-code-plot, .cl-code-ring {
+  width: 100%;
+  max-height: 260px;
+  fill: currentColor;
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+}
+.cl-code-ring { max-height: 175px; font-size: 9px; }
+.cl-code-bar { display: flex; gap: var(--moss-space-m); align-items: center; justify-content: space-between; }
+.cl-code-bar > svg { flex: 1; min-width: 2em; }
+.cl-code-bar > span:first-child { flex: 0 1 10em; }
+.cl-code-bar > span:last-child { text-align: end; }
+.cl-code-grid > [data-expanded] { grid-column: 1 / -1; }
+.cl-code-picture { padding: 0; border: 0; background: none; cursor: zoom-in; }
+.cl-code-picture img, .cl-code-group video {
+  display: block;
+  width: 100%;
+  max-height: 18em;
+  object-fit: contain;
+  border-radius: var(--moss-radius-large);
+}
+[data-expanded] > .cl-code-picture { cursor: zoom-out; }
+[data-expanded] > .cl-code-picture img { max-height: 36em; }
+.cl-code-entity summary { cursor: pointer; font-weight: 550; }
+.cl-code-entity svg { vertical-align: middle; }
+.cl-code-pin { fill: var(--moss-color-surface); }
+.cl-code-plot g:has(> .cl-code-pin), .cl-code-plot circle { cursor: pointer; }
+.cl-conv-ui__field:has(> input[role="switch"]) {
+  flex-direction: row;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--moss-space-s);
 }

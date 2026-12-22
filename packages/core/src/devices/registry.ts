@@ -13,7 +13,7 @@
 //   (the controller's ruling: a signing key per device per pair, never one key both hold);
 // * the group those devices form (the controller's ruling on item 85: one group record per user's account-less
 //   devices, which H-M2's lease uses);
-// * the guided rotation a revocation starts: the synced keys the revoked device held, to be rotated (§8.1).
+// * what a revocation records: the synced keys the revoked device held, so the person is told which to change (§8.1).
 import { join } from "node:path";
 import type { DeviceKind, DeviceOs, PhoneApp, Program } from "@waifucave/moss-protocol";
 import { AnswerKeyHolder, COMPUTER_NAME_RE, MOSS_PROGRAMS, programAnswerKeyRotateStatement, programAnswerKeyStatement } from "@waifucave/moss-protocol";
@@ -77,11 +77,16 @@ export interface GroupRecord {
  *  (its revoke couldn't reach a quorum, so it started a new group). */
 export type GroupLeaving = "moved" | "removed" | "left";
 
-/** The synced keys a revoked device held, to be rotated by the user (§8.1: revoking starts a guided rotation). */
+/** The synced keys a revoked device held, kept so the person is told which ones to change (§8.1). */
 export interface RotationRecord {
   device: string;
   startedAt: number;
   items: { owner: string; name: string; rotatedAt?: number }[];
+}
+
+/** A setup date: a positive whole number of milliseconds, not in the future (a minute's skew allowed). */
+export function validSince(at: unknown, now: number): at is number {
+  return typeof at === "number" && Number.isSafeInteger(at) && at > 0 && at <= now + 60_000;
 }
 
 interface FileShape {
@@ -105,6 +110,9 @@ interface FileShape {
   /** Groups this device left: moved out of in a merge, or was removed from by another member. It never goes back to one
    *  on its own. */
   groupsLeft: Record<string, { at: number; how: GroupLeaving }>;
+  /** When each computer's MOSS home was first set up (ms epoch): the computer's own word (`own`: it said so itself over its link) or a
+   *  third computer's report of it (kept only until the own word comes). Beside `updates`; an older engine ignores it. */
+  since?: Record<string, { at: number; own?: true }>;
   /** The `at` of the last program-keys message each peer sent (`applyPeerProgramKeys`), so an old one can't be replayed. */
   programUpdates?: Record<string, number>;
   /** When this holder took each peer program key it holds (its own clock): a hand-over chain's first step must come
@@ -281,23 +289,33 @@ export interface FileDeviceRegistryOptions {
      *  existing registry keeps the app it has, whatever is passed here. Only a phone has one. */
     app?: PhoneApp };
   clock: Pick<Clock, "now">;
-  /** For a revocation's rotation list: the synced items in the secret store (names only, never values). */
+  /** For tests: the setup date this computer says for itself (otherwise its own record's `addedAt`). */
+  setupDate?: number;
+  /** For a revocation's rotation list: the synced items this computer holds, by owner and name only, never values
+   *  (key sync's `rotationItems`, sync/key-items.ts). `setRotationItems` replaces it while running. */
+  rotationItems?: () => Promise<RotationRecord["items"]>;
+  /** The older form, when `rotationItems` isn't given: the synced items of a contract secret store. */
   syncedSecrets?: () => Promise<SecretMeta[]>;
 }
 
 export class FileDeviceRegistry implements DeviceRegistry {
   readonly #path: string;
   readonly #clock: Pick<Clock, "now">;
+  readonly #setupDate: number | undefined;
   readonly #listeners = new Listeners<DeviceChange>();
   readonly #programListeners = new Listeners<ProgramKeyChange>();
-  readonly #syncedSecrets: FileDeviceRegistryOptions["syncedSecrets"];
+  #rotationItems: FileDeviceRegistryOptions["rotationItems"];
+  #oldNames: (() => ReadonlyArray<{ device?: string; name: string }>) | undefined;
   #state: FileShape;
 
   private constructor(path: string, state: FileShape, opts: FileDeviceRegistryOptions) {
     this.#path = path;
     this.#state = state;
     this.#clock = opts.clock;
-    this.#syncedSecrets = opts.syncedSecrets;
+    this.#setupDate = opts.setupDate;
+    const synced = opts.syncedSecrets;
+    this.#rotationItems = opts.rotationItems ?? (synced === undefined ? undefined : async () => (await synced()).filter((m) => m.synced)
+      .map((m) => ({ owner: m.ref.owner.kind === "plugin" ? `plugin:${m.ref.owner.pluginId}` : m.ref.owner.kind, name: m.ref.name })));
   }
 
   /** Opens the registry, writing it with this device as its first entry if it isn't there yet. A registry written
@@ -354,6 +372,15 @@ export class FileDeviceRegistry implements DeviceRegistry {
     return d ? { ...d } : undefined;
   }
 
+  /** One removal unit, with separate link and answer keys for the two apps. */
+  phoneFamily(id: string): string[] {
+    const d = this.#find(id);
+    if (d?.kind !== "phone") return [id];
+    const root = d.phoneParent ?? id;
+    const child = this.#state.devices.find((x) => x.phoneParent === root && x.revokedAt === undefined);
+    return child ? [root, child.id] : [root];
+  }
+
   async add(device: Omit<DeviceRecord, "addedAt" | "addedBy" | "revokedAt">, proof: PairingProof): Promise<DeviceRecord> {
     const existing = this.#find(device.id);
     if (existing && existing.revokedAt === undefined) throw new ContractError("conflict", `${device.id} is already paired`);
@@ -372,19 +399,52 @@ export class FileDeviceRegistry implements DeviceRegistry {
     // Every computer has its tree name (§9.1; lane J's ask): the one it names, if it passes lane J's rules, else one made
     // from its name; unique here ignoring case, with a `-2` on a collision (S4 of H-M1's review).
     const computer = device.runsCore ? { computer: this.#treeName(device.computer ?? device.name, device.id) } : {};
+    // Recheck after the asynchronous id derivation. No await between eligibility, insertion and save.
+    if (this.#find(device.id) || device.phoneParent !== undefined) throw new ContractError("refused", "invalid device registration");
     const record: DeviceRecord = { ...stripUndefined(device), ...computer, addedAt: this.#clock.now(), addedBy: proof.via };
+    if ("phoneParent" in proof) {
+      const first = this.#find(proof.phoneParent);
+      if (!first || first.kind !== "phone" || first.runsCore || first.revokedAt !== undefined || first.phoneParent || !first.app ||
+          !first.answerKey || !this.pairWith(first.id) || device.kind !== "phone" || device.runsCore || !device.app ||
+          first.app === device.app || !device.answerKey || first.answerKey.publicKey === device.answerKey.publicKey ||
+          first.os !== device.os || this.phoneFamily(first.id).length !== 1) throw new ContractError("refused", "this phone cannot add another app");
+      record.phoneParent = first.id;
+      record.name = first.name;
+    }
     this.#state.devices.push(record);
     this.#save();
     this.#listeners.emit({ type: "added", device: { ...record } });
     return { ...record };
   }
 
+  /** Where the old names of the computers come from (the computer node, once it is up): a name another computer had
+   *  before a rename still finds it, so a computer paired or renamed onto it takes a suffix like a current name does. */
+  setOldNames(fn: (() => ReadonlyArray<{ device?: string; name: string }>) | undefined): void {
+    this.#oldNames = fn;
+  }
+
+  /** Where a revocation's rotation list comes from from now on (the key sync, once it is up). */
+  setRotationItems(fn: FileDeviceRegistryOptions["rotationItems"]): void {
+    this.#rotationItems = fn;
+  }
+
   async revoke(id: string, reason?: string): Promise<void> {
-    if (id === this.#state.self) throw new ContractError("refused", "this device can't revoke itself");
+    // Mark every member before starting any asynchronous rotation or notifying listeners.
+    const family = this.phoneFamily(id);
+    if (family.includes(this.#state.self)) throw new ContractError("refused", "this device can't revoke itself");
+    const active = family.filter((member) => this.#find(member)?.revokedAt === undefined);
+    for (const member of active) {
+      const d = this.#find(member);
+      if (!d) throw new ContractError("not_found", `no device ${member}`);
+      d.revokedAt = this.#clock.now();
+    }
+    await Promise.all(active.map((member) => this.#finishRevoke(member, reason)));
+  }
+
+  async #finishRevoke(id: string, reason?: string): Promise<void> {
     const d = this.#find(id);
     if (!d) throw new ContractError("not_found", `no device ${id}`);
-    if (d.revokedAt !== undefined) return;
-    d.revokedAt = this.#clock.now();
+    if (d.revokedAt === undefined) return;
     // Its program keys go at once (lane XC): nothing it signed counts here again. And everything this holder kept about
     // them (xc-6): the last message's time, when each key was taken, a key waiting on a card, the declined and the
     // retired keys, so none of it outlives the record.
@@ -395,12 +455,9 @@ export class FileDeviceRegistry implements DeviceRegistry {
     }
     for (const p of this.#state.pairs) if (p.peer === id && p.endedAt === undefined) p.endedAt = d.revokedAt;
     if (this.#state.group) delete this.#state.group.members[id];
-    const synced = this.#syncedSecrets ? await this.#syncedSecrets().catch(() => []) : [];
-    if (synced.length > 0) {
-      this.#state.rotations.push({
-        device: id, startedAt: d.revokedAt,
-        items: synced.filter((m) => m.synced).map((m) => ({ owner: m.ref.owner.kind === "plugin" ? `plugin:${m.ref.owner.pluginId}` : m.ref.owner.kind, name: m.ref.name })),
-      });
+    const items = this.#rotationItems ? await this.#rotationItems().catch((): RotationRecord["items"] => []) : [];
+    if (items.length > 0) {
+      this.#state.rotations.push({ device: id, startedAt: d.revokedAt, items: items.map((i) => ({ owner: i.owner, name: i.name })) });
     }
     this.#save();
     // A card waiting on one of its keys is withdrawn.
@@ -503,6 +560,55 @@ export class FileDeviceRegistry implements DeviceRegistry {
   ownAnswerKeyProof(): AnswerKeyProof | undefined {
     const p = this.#state.answerKeyProof;
     return p ? { registration: p.registration, rotations: p.rotations.map((r) => ({ ...r })) } : undefined;
+  }
+
+  /** When `id`'s home was first set up, as far as this computer knows: its own record's `addedAt` for this computer (the registry file is
+   *  made once, so an existing home keeps its original date), and what it said itself or another computer reported for a peer. A value
+   *  that isn't a positive whole number, or lies in the future, counts as none. */
+  since(id: string): number | undefined {
+    const at = id === this.#state.self ? (this.#setupDate ?? this.self().addedAt) : this.#state.since?.[id]?.at;
+    return validSince(at, this.#clock.now()) ? at : undefined;
+  }
+
+  /** Every date this computer knows (its own and each peer's), for the `link.device.since` message. */
+  sinceAll(): Record<string, number> {
+    const out: Record<string, number> = {};
+    for (const d of this.#state.devices) {
+      if (d.revokedAt !== undefined || !d.runsCore) continue;
+      const at = this.since(d.id);
+      if (at !== undefined) out[d.id] = at;
+    }
+    return out;
+  }
+
+  /** Takes the dates a paired computer sent over its link: `from` is the device the link authenticated. Its own entry is its own word and
+   *  wins over any report of it; an entry for a third computer is a report, kept (the earlier of two) only while that computer's own
+   *  word hasn't come; one for this computer is ignored. Returns whether anything changed. */
+  applySince(from: string, dates: unknown): boolean {
+    const d = this.#find(from);
+    if (!d || d.revokedAt !== undefined || from === this.#state.self || dates === null || typeof dates !== "object" || Array.isArray(dates)) return false;
+    const now = this.#clock.now();
+    const map = (this.#state.since ??= {});
+    let changed = false;
+    for (const [id, at] of Object.entries(dates as Record<string, unknown>)) {
+      if (id === this.#state.self || !validSince(at, now)) continue;
+      const known = this.#find(id);
+      if (!known || known.revokedAt !== undefined) continue;
+      const cur = map[id];
+      if (id === from) {
+        if (cur?.own === true && cur.at === at) continue;
+        map[id] = { at: at as number, own: true };
+        changed = true;
+      } else if (cur === undefined || (cur.own !== true && (at as number) < cur.at)) {
+        map[id] = { at: at as number };
+        changed = true;
+      }
+    }
+    if (changed) {
+      this.#save();
+      this.#listeners.emit({ type: "changed", device: { ...d } });
+    }
+    return changed;
   }
 
   /** Takes a peer's new answer key or name from what it sent, signed with its link key (`peerUpdateStatement`). A new
@@ -891,11 +997,13 @@ export class FileDeviceRegistry implements DeviceRegistry {
   }
 
   /** A tree name for device `id` from `want`: `want` if it passes lane J's rules, else one made from it; then unique
-   *  among this registry's other computers ignoring case (`Studio`, `Studio-2`, `Studio-3`…). */
+   *  among this registry's other computers ignoring case, their old names included (`Studio`, `Studio-2`, `Studio-3`…). */
   #treeName(want: string, id: string): string {
     let base = computerNameProblem(want) === null ? want : computerNameFor(want);
     if (computerNameProblem(base) !== null) base = "Computer";
     const taken = new Set(this.#state.devices.filter((d) => d.id !== id && d.revokedAt === undefined && d.computer).map((d) => d.computer!.toLowerCase()));
+    // Another computer's old name is taken too: it still finds that computer, and a second holder would be refused.
+    for (const o of this.#oldNames?.() ?? []) if (o.device !== id) taken.add(o.name.toLowerCase());
     if (!taken.has(base.toLowerCase())) return base;
     for (let n = 2; ; n++) {
       const suffix = `-${n}`;
@@ -933,7 +1041,7 @@ const WINDOWS_DEVICE_NAMES = /^(con|prn|aux|nul|com[0-9]|lpt[0-9])$/i;
 /** Why `name` can't be a computer's tree name, by lane J's rules (letters, digits and single hyphens, at most 63, and
  *  no name Windows keeps for a device); null when it can. */
 export function computerNameProblem(name: string): string | null {
-  if (name.length === 0 || name.length > 63 || !COMPUTER_NAME_RE.test(name)) return "a computer's name is letters, digits and hyphens";
+  if (name.length === 0 || name.length > 63 || !COMPUTER_NAME_RE.test(name)) return "an environment's name is letters, digits and hyphens";
   if (WINDOWS_DEVICE_NAMES.test(name)) return `${name} is a name Windows keeps for a device`;
   return null;
 }

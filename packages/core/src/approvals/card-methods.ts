@@ -32,11 +32,11 @@ const REASONS: Record<Exclude<AnswerResult, "accepted">, string> = {
   "bad-option": "that isn't one of the card's options",
   "bad-proof": "the answer's signature didn't check out",
   "bad-origin": "the answer can't come from here",
-  "bad-time": "the answer's time is too far from this computer's",
+  "bad-time": "the answer's time is too far from this environment's",
 };
 
 function notRunning(): MossRpcError {
-  return new MossRpcError(ERR.RETRY, "MOSS's approval broker isn't running on this computer yet: try again in a moment");
+  return new MossRpcError(ERR.RETRY, "MOSS's approval broker isn't running on this environment yet: try again in a moment");
 }
 
 /** The device a device link (`remote`, `peer`) authenticated; none for a connection on this computer. */
@@ -54,6 +54,7 @@ function usersOwn(conn: MossConn, method: string): void {
  *  program and window, or the island, drawing it), and whether computer use is acting here, read at the answer itself
  *  rather than by a round trip from the app before it (a 3 s request at the press, refused under load). */
 export interface AnswerGates {
+  log?(line: string): void;
   press?(conn: MossConn, cardId: string): string | undefined;
   acting?(): boolean;
 }
@@ -103,6 +104,11 @@ export function cardMethods(broker: () => CardBroker | undefined, capabilitiesOf
     },
     [APPROVALS_METHODS.cardAnswer.name]: async (conn, params) => {
       const p = params as { id: string; hash: string; option: string; proof: CardAnswerProof; children?: string[] };
+      const refuse = (why: Exclude<AnswerResult, "accepted">, gateReason?: string) => {
+        // Only log an engine-issued id and a fixed reason, never the submitted id or answer.
+        gates.log?.(`card ${up().get(p.id)?.card.id ?? "unknown"} answer refused: ${gateReason ?? why}`);
+        return { accepted: false, reason: gateReason ?? REASONS[why] };
+      };
       const device = linkDevice(conn.role, conn.caller);
       // A test-marked build: the harness's own `cli` connection (the user's, outside any session) is marked, so the
       // broker may take its sealed-frame answer as the app's; a real build compiles this out.
@@ -112,25 +118,25 @@ export function cardMethods(broker: () => CardBroker | undefined, capabilitiesOf
       };
       // A card this device may not answer (it is about it, or a computer's alone) is refused here; the broker refuses it too, by the
       // proof's device (a relayed answer).
-      if (device !== undefined && !up().answerableBy(p.id, device)) return { accepted: false, reason: REASONS["bad-origin"] };
+      if (device !== undefined && !up().answerableBy(p.id, device)) return refuse("bad-origin");
       // A user's own device link answers for itself: its device must be the one whose key signed. A paired computer
       // (a `peer` caller, through `peer.call`) may relay another device's signed answer, which binds that device end to end.
       if (conn.caller.kind === "user" && conn.role === "remote" && p.proof.via === "device" && p.proof.device !== device) {
         up();
-        return { accepted: false, reason: REASONS["bad-origin"] };
+        return refuse("bad-origin");
       }
       if (conn.role === "app") {
         up();
         // A click counts only while no computer-use action runs on this computer (§5.5).
-        if (gates.acting?.() === true) return { accepted: false, reason: "computer use is acting right now" };
+        if (gates.acting?.() === true) return refuse("bad-origin", "computer use is acting right now");
         // No press is forwarded from one program to another: a proof names the key of the program whose connection
         // sends it (MOSS Code's may still use the device's single key, which is its own).
-        if (p.proof.via === "device" && conn.program !== undefined && (p.proof.program ?? "code") !== conn.program) return { accepted: false, reason: REASONS["bad-origin"] };
+        if (p.proof.via === "device" && conn.program !== undefined && (p.proof.program ?? "code") !== conn.program) return refuse("bad-origin");
         const placed = gates.press?.(conn, p.id);
-        if (placed !== undefined) return { accepted: false, reason: placed };
+        if (placed !== undefined) return refuse("bad-origin", placed);
       }
       const result = await up().answer(p.id, { optionId: p.option, hash: p.hash, proof: p.proof, ...(p.children ? { children: p.children } : {}) }, from);
-      return result === "accepted" ? { accepted: true } : { accepted: false, reason: REASONS[result] };
+      return result === "accepted" ? { accepted: true } : refuse(result);
     },
   };
 }

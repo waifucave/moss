@@ -3,11 +3,11 @@
 // host, its key added by the core's keyed fetch where the plugin's manifest says. Recorded fakes only: no network, no
 // account, no real key.
 import { afterEach, beforeAll, describe, expect, test } from "bun:test";
-import { existsSync, readFileSync } from "node:fs";
-import { join } from "node:path";
-import { createHash } from "node:crypto";
+import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { isAbsolute, join, relative } from "node:path";
+import { createHash, randomBytes } from "node:crypto";
 import { loadCatalog } from "@waifucave/clover-provider-catalog";
-import { hostServedProviderAdapter, type ProviderEvent } from "@waifucave/clover-provider-runtime";
+import { HOST_MODEL_ADAPTER_SUBTYPES, hostServedProviderAdapter, type ProviderEvent } from "@waifucave/clover-provider-runtime";
 import { bedrockFake, codexFake, geminiFake, openaiResponsesFake, startFake, type FakeServer } from "@waifucave/clover-provider-conformance/fakes";
 import { catalogPointDecl } from "../../../../plugin-sdk/src/catalogs/index";
 import { pluginFromFolder, removeTemps, tempDir } from "../../../src/bots/tests/fixtures";
@@ -19,7 +19,12 @@ import type { HostModule } from "../../../src/contracts/sdk-types";
 import { BUNDLED_CHILDREN_DIR, CODE_PLUGINS, modelPluginId } from "../../../src/runtime-sdk/model-plugins/bundled";
 import { modelPluginApiHandlers, secretStoreCredentials } from "../../../src/runtime-sdk/model-plugins/plugin-api";
 import { serveApiHandlers } from "./api-handlers-host";
-import { ModelPlugins } from "../../../src/runtime-sdk/model-plugins/service";
+import { closeFileWritesUnder, fileWritesSettled, openFileWritesUnder } from "../../../src/file-writes";
+import { DESCRIBED_FILE, ModelPlugins, ModelPluginsStopped, describedKey } from "../../../src/runtime-sdk/model-plugins/service";
+import { startModelPlugins } from "../../../src/runtime-sdk/model-plugins/start";
+import { installedModelPlugins } from "../../../src/runtime-sdk/model-plugins/index";
+import { fenceLayout } from "../../../src/fence/layout";
+import type { SecretStore as DaemonSecretStore } from "../../../src/auth/secret-store";
 
 const sdk = loadCatalog();
 const KEY = "test-key-not-a-secret-a2";
@@ -471,5 +476,550 @@ describe("a slow start after an install costs no provider", () => {
     } finally {
       plugins.stop();
     }
+  });
+});
+
+describe("the catalog is up without waiting for a code adapter's describe", () => {
+  const GOOGLE = "winter.google-generate-content";
+  const GOOGLE_PLUGIN = modelPluginId("google");
+  const describedPath = (home: string) => join(home, "run", "models", DESCRIBED_FILE);
+
+  /** Google's plugin whose worker takes `startMs` on the fake clock to come up; `describeAs` makes it answer as another
+   *  adapter; `treeHash` sets its installed tree (the bundled tree's: a child's record carries its top plugin's). */
+  async function googleWorld(o: { home: string; startMs: number; describeAs?: string; treeHash?: string; dev?: boolean; gate?: boolean; withCodex?: boolean; describeLimitMs?: number }) {
+    const clock = new FakeClock();
+    const keep = new Set(["moss", GOOGLE_PLUGIN, modelPluginId("groq"), ...(o.withCodex === true ? [modelPluginId("codex-oauth")] : [])]);
+    const registry = new FakePluginRegistry({ catalog: catalogPointDecl, plugins: bundled.filter((i) => keep.has(i.id)).map((i) => (i.id === "moss" && o.treeHash !== undefined ? { ...i, treeHash: o.treeHash } : i.id === GOOGLE_PLUGIN && o.dev === true ? { ...i, dev: true } : i)) });
+    const host = new FakePluginHost({ clock });
+    const record = registry.get(GOOGLE_PLUGIN)!;
+    const real = (await import(join(record.folder, record.manifest!.host!.entry))) as HostModule & { adapter: { describe: () => Record<string, unknown> } };
+    const adapter = o.describeAs === undefined ? real.adapter : { ...real.adapter, describe: () => ({ ...real.adapter.describe(), id: o.describeAs }) };
+    host.define(record.id, { ...real, adapter, start: async (api) => { await new Promise<void>((r) => clock.setTimeout(r, o.startMs)); await real.start?.(api); } } as HostModule, { source: "bundled", runtime: "bun" });
+    if (o.withCodex === true) {
+      const codex = registry.get(modelPluginId("codex-oauth"))!;
+      host.define(codex.id, (await import(join(codex.folder, codex.manifest!.host!.entry))) as HostModule, { source: "bundled", runtime: "bun" });
+    }
+    let asked = 0;
+    // With `gate`, each describe waits until the test lets it through (`release`), or fails it (`fail`).
+    const gates: { release: () => void; fail: () => void }[] = [];
+    const invoke = host.invoke.bind(host);
+    host.invoke = ((req: { pluginId: string; method: string }) => {
+      if (req.pluginId === GOOGLE_PLUGIN && req.method === "describe") {
+        asked += 1;
+        if (o.gate === true) {
+          return new Promise((resolve, reject) => {
+            gates.push({ release: () => { invoke(req as never).then((v) => resolve(v as never), reject); }, fail: () => reject(new Error("describe failed")) });
+          });
+        }
+      }
+      return invoke(req as never);
+    }) as typeof host.invoke;
+    serveApiHandlers(host, registry).addApiHandlers(modelPluginApiHandlers({ registry, ...secretStoreCredentials(new MemorySecretStore()) }));
+    const log: string[] = [];
+    let changed = 0;
+    const plugins = new ModelPlugins({ registry, host, home: o.home, clock, log: (l) => log.push(l), changed: () => { changed += 1; }, ...(o.describeLimitMs !== undefined ? { describeLimitMs: o.describeLimitMs } : {}) });
+    return { clock, plugins, log, registry, gates, asked: () => asked, changed: () => changed };
+  }
+
+  /** A first start on `home` whose describe answers: its answer is remembered. */
+  async function remembered(home: string): Promise<void> {
+    const w = await googleWorld({ home, startMs: 0 });
+    const done = w.plugins.start();
+    await advanceAndSettle(w.clock, 1_000, 500);
+    expect((await done).served.has(GOOGLE)).toBe(true);
+    w.plugins.stop();
+    // The answers are remembered off the main thread: on disk once the queue has settled.
+    await fileWritesSettled();
+  }
+
+  test("a first start: the catalog is published at once with the slow adapter on this build's own, and again when it answers", async () => {
+    const home = tempDir("moss-su2-first-");
+    const w = await googleWorld({ home, startMs: 25_000 });
+    try {
+      const settled = w.plugins.start();
+      const first = await w.plugins.whenPublished();
+      expect(first.served.has(GOOGLE)).toBe(false);
+      expect(first.describing).toEqual([GOOGLE_PLUGIN]);
+      expect(first.refused).toEqual([]);
+      // The provider is listed meanwhile, on the compiled adapter (never a row without one).
+      expect(w.plugins.catalog!.providers.find((p) => p.id === "google")?.adapterId).toBe(sdk.providers.find((p) => p.id === "google")!.adapterId);
+      expect(w.plugins.catalog!.providers.some((p) => p.id === "groq")).toBe(true);
+      expect(w.plugins.rebuilding).toBe(true);
+      expect(w.changed()).toBe(1);
+      await advanceAndSettle(w.clock, 30_000, 1_000);
+      const snap = await settled;
+      expect(snap.served.has(GOOGLE)).toBe(true);
+      expect(snap.describing).toEqual([]);
+      expect(w.plugins.rebuilding).toBe(false);
+      expect(w.changed()).toBe(2);
+      // The slow describe keeps its log line.
+      expect(w.log.some((l) => /moss\/model-google described its adapter in \d+ ms/.test(l))).toBe(true);
+      await fileWritesSettled();
+      expect(JSON.parse(readFileSync(describedPath(home), "utf8")).adapters[GOOGLE_PLUGIN].description.id).toBe(GOOGLE);
+    } finally {
+      w.plugins.stop();
+    }
+  });
+
+  test("an ordinary start: the same installed tree is served on its remembered answer before its worker is up; it is still asked, and an unchanged answer moves nothing", async () => {
+    const home = tempDir("moss-su2-ordinary-");
+    await remembered(home);
+    const w = await googleWorld({ home, startMs: 25_000 });
+    try {
+      const settled = w.plugins.start();
+      const first = await w.plugins.whenPublished();
+      expect(first.served.get(GOOGLE)?.description.id).toBe(GOOGLE);
+      expect(first.describing).toEqual([]);
+      expect(w.plugins.sessionOption({ caller: { kind: "core" } })!.hostAdapters!.map((a) => a.id)).toContain(GOOGLE);
+      const key = w.plugins.sessionKey();
+      expect(w.asked()).toBe(1);
+      await advanceAndSettle(w.clock, 30_000, 1_000);
+      const snap = await settled;
+      expect(snap.served.has(GOOGLE)).toBe(true);
+      expect(w.plugins.sessionKey()).toBe(key);
+    } finally {
+      w.plugins.stop();
+    }
+  });
+
+  test("a mismatch found once the worker answers leaves it out with the reason, forgets it, and a turn on it is refused typed", async () => {
+    const home = tempDir("moss-su2-mismatch-");
+    await remembered(home);
+    const w = await googleWorld({ home, startMs: 25_000, describeAs: "acme.someone-else", withCodex: true });
+    try {
+      const settled = w.plugins.start();
+      expect((await w.plugins.whenPublished()).served.has(GOOGLE)).toBe(true);
+      // A session opened meanwhile is on the plugin's adapter.
+      expect(w.plugins.providerKey("google")).toStartWith(`host:${GOOGLE}@`);
+      const meanwhile = w.plugins.sessionOption({ caller: { kind: "core" } })!;
+      await advanceAndSettle(w.clock, 30_000, 1_000);
+      const snap = await settled;
+      expect(snap.served.has(GOOGLE)).toBe(false);
+      expect(snap.refused.find((r) => r.pluginId === GOOGLE_PLUGIN)).toMatchObject({ code: "adapter-unavailable", retryable: false });
+      expect(snap.refused.find((r) => r.pluginId === GOOGLE_PLUGIN)!.message).toContain("its adapter says it is acme.someone-else");
+      // The sessions were told, and the provider's key moved: a session on it is replaced, onto this build's own adapter.
+      expect(w.changed()).toBe(2);
+      expect(w.plugins.providerKey("google")).toStartWith(`compiled:${GOOGLE}:`);
+      expect(w.plugins.catalog!.providers.find((p) => p.id === "google")?.adapterId).toBe(sdk.providers.find((p) => p.id === "google")!.adapterId);
+      expect(w.plugins.providerAdapterFor("google", { caller: { kind: "core" } })).toBeUndefined();
+      const now = w.plugins.sessionOption({ caller: { kind: "core" } })!;
+      expect(now.hostAdapters!.map((a) => a.id)).toEqual(["winter.codex-oauth"]);
+      await fileWritesSettled();
+      expect(JSON.parse(readFileSync(describedPath(home), "utf8")).adapters[GOOGLE_PLUGIN]).toBeUndefined();
+      // A call on it through what the sessions are given now is refused, typed.
+      expect(await now.serve!(HOST_MODEL_ADAPTER_SUBTYPES.open, { adapterId: GOOGLE, method: "streamTurn", connection: { providerId: "google" }, stallTimeoutMs: 1000, req: { model: "gemini-2.5-flash", messages: [] } }, { signal: new AbortController().signal })).toMatchObject({ ok: false, error: { code: "not_served" } });
+      // Codex had no remembered answer: the session opened meanwhile had only Google's.
+      expect(meanwhile.hostAdapters!.map((a) => a.id)).toEqual([GOOGLE]);
+    } finally {
+      w.plugins.stop();
+    }
+    // The next start doesn't serve it on what was remembered: it waits for its answer.
+    const again = await googleWorld({ home, startMs: 25_000, describeAs: "acme.someone-else" });
+    try {
+      void again.plugins.start().catch(() => undefined);
+      expect((await again.plugins.whenPublished()).served.has(GOOGLE)).toBe(false);
+    } finally {
+      again.plugins.stop();
+    }
+  });
+
+  test("a remembered adapter whose worker doesn't answer is left out, and a retry doesn't put it back until it answers", async () => {
+    const home = tempDir("moss-su2-unanswered-");
+    await remembered(home);
+    const w = await googleWorld({ home, startMs: 40_000, describeLimitMs: 10_000 });
+    try {
+      const settled = w.plugins.start();
+      expect((await w.plugins.whenPublished()).served.has(GOOGLE)).toBe(true);
+      await advanceAndSettle(w.clock, 11_000, 1_000);
+      const snap = await settled;
+      expect(snap.served.has(GOOGLE)).toBe(false);
+      expect(snap.refused.find((r) => r.pluginId === GOOGLE_PLUGIN)).toMatchObject({ code: "adapter-unavailable", retryable: true });
+      const moved = w.changed();
+      // The retry 15 s on: still cold, and still out; the rebuild it started published nothing new (no flip back onto
+      // what was remembered).
+      await advanceAndSettle(w.clock, 15_000, 1_000);
+      expect(w.log.some((l) => l.includes("asking the adapters left out again"))).toBe(true);
+      expect(w.plugins.snapshot!.served.has(GOOGLE)).toBe(false);
+      expect(w.changed()).toBe(moved);
+      // It answers by the next retry: served again.
+      await advanceAndSettle(w.clock, 80_000, 1_000);
+      expect(w.plugins.snapshot!.served.has(GOOGLE)).toBe(true);
+      // What was remembered stays for the next start.
+      await fileWritesSettled();
+      expect(JSON.parse(readFileSync(describedPath(home), "utf8")).adapters[GOOGLE_PLUGIN].description.id).toBe(GOOGLE);
+    } finally {
+      w.plugins.stop();
+    }
+  });
+
+  test("a changed plugin is described again: a remembered answer of another tree isn't served", async () => {
+    const home = tempDir("moss-su2-changed-");
+    await remembered(home);
+    const w = await googleWorld({ home, startMs: 25_000, treeHash: `sha256:${"c".repeat(64)}` });
+    try {
+      const settled = w.plugins.start();
+      const first = await w.plugins.whenPublished();
+      expect(first.served.has(GOOGLE)).toBe(false);
+      expect(first.describing).toEqual([GOOGLE_PLUGIN]);
+      await advanceAndSettle(w.clock, 30_000, 1_000);
+      expect((await settled).served.has(GOOGLE)).toBe(true);
+      expect(w.asked()).toBe(1);
+      // The new tree's answer replaces the old one.
+      const again = await googleWorld({ home, startMs: 25_000, treeHash: `sha256:${"c".repeat(64)}` });
+      void again.plugins.start().catch(() => undefined);
+      expect((await again.plugins.whenPublished()).served.has(GOOGLE)).toBe(true);
+      again.plugins.stop();
+    } finally {
+      w.plugins.stop();
+    }
+  });
+
+  test("what is remembered is read from the engine's run folder only, and a record there that isn't this tree's is not served", async () => {
+    const home = tempDir("moss-su2-where-");
+    await remembered(home);
+    // The file is in the run folder, which the fence denies to bots' reads and writes.
+    const os = process.platform === "win32" ? "windows" : process.platform === "darwin" ? "macos" : "linux";
+    const inside = (dir: string) => { const rel = relative(dir, describedPath(home)); return rel !== "" && !rel.startsWith("..") && !isAbsolute(rel); };
+    expect(fenceLayout(home, os)["run-folder"].some(inside)).toBe(true);
+    // A record whose key isn't this tree's (forged, or copied from another computer) is never served.
+    await fileWritesSettled();
+    const file = JSON.parse(readFileSync(describedPath(home), "utf8"));
+    file.adapters[GOOGLE_PLUGIN].key = "0".repeat(64);
+    writeFileSync(describedPath(home), JSON.stringify(file));
+    let w = await googleWorld({ home, startMs: 25_000 });
+    try {
+      void w.plugins.start().catch(() => undefined);
+      expect((await w.plugins.whenPublished()).served.has(GOOGLE)).toBe(false);
+    } finally {
+      w.plugins.stop();
+    }
+    // The right key with another adapter's id in it isn't served either (the identity check applies to what is read).
+    await remembered(home);
+    await fileWritesSettled();
+    const file2 = JSON.parse(readFileSync(describedPath(home), "utf8"));
+    file2.adapters[GOOGLE_PLUGIN].description.id = "acme.someone-else";
+    writeFileSync(describedPath(home), JSON.stringify(file2));
+    w = await googleWorld({ home, startMs: 25_000 });
+    try {
+      void w.plugins.start().catch(() => undefined);
+      expect((await w.plugins.whenPublished()).served.has(GOOGLE)).toBe(false);
+    } finally {
+      w.plugins.stop();
+    }
+    // A good record in a folder a plugin writes (its data folder) is never read: only the run folder's is.
+    await remembered(home);
+    const planted = join(home, "plugin-data", GOOGLE_PLUGIN);
+    mkdirSync(planted, { recursive: true });
+    await fileWritesSettled();
+    writeFileSync(join(planted, DESCRIBED_FILE), readFileSync(describedPath(home)));
+    rmSync(describedPath(home));
+    w = await googleWorld({ home, startMs: 25_000 });
+    try {
+      void w.plugins.start().catch(() => undefined);
+      expect((await w.plugins.whenPublished()).served.has(GOOGLE)).toBe(false);
+    } finally {
+      w.plugins.stop();
+    }
+  });
+
+  /** The remembered key a build of the current tree has (what `describedKey` makes of the registry now). */
+  const keyNow = (w: Awaited<ReturnType<typeof googleWorld>>): string | undefined => {
+    const a = w.plugins.snapshot!.set.adapters.get("google")!;
+    return describedKey(w.registry.get(GOOGLE_PLUGIN), { ...a, handler: a.handler! });
+  };
+  const remembering = (home: string): { key?: string } | undefined => (existsSync(describedPath(home)) ? JSON.parse(readFileSync(describedPath(home), "utf8")).adapters[GOOGLE_PLUGIN] : undefined);
+  const catalogFiles = (home: string): string[] => readdirSync(join(home, "run", "models")).filter((n) => n.startsWith("catalog-") && n.endsWith(".json")).sort();
+  const moss = () => bundled.find((i) => i.id === "moss")!;
+  const hashOf = (c: string) => `sha256:${c.repeat(64)}`;
+  /** The plugin's tree changes (what an update does) and a plugin's state moves with it (its restart), which the service follows. */
+  const update = (w: Awaited<ReturnType<typeof googleWorld>>, c: string): void => {
+    w.registry.put({ ...moss(), treeHash: hashOf(c), approved: true });
+    w.registry.setStopped(modelPluginId("groq"), `restart-${c}`);
+  };
+  const flush = () => new Promise<void>((r) => setTimeout(r, 60));
+  const letThrough = async (w: Awaited<ReturnType<typeof googleWorld>>, i: number): Promise<void> => { w.gates[i]!.release(); await advanceAndSettle(w.clock, 1_000, 500); };
+
+  test("a registry change during a rebuild: the older build's answer is not remembered under the new tree's key, and it moves nothing", async () => {
+    const home = tempDir("moss-su3-change-");
+    const w = await googleWorld({ home, startMs: 0, gate: true });
+    try {
+      const settled = w.plugins.start();
+      await w.plugins.whenPublished();
+      await until(() => w.gates.length === 1);
+      const keyBefore = keyNow(w);
+      update(w, "d");
+      await until(() => w.gates.length === 2);
+      expect(keyNow(w)).not.toBe(keyBefore);
+      const changed = w.changed();
+      // The first build's answer lands first, after the registry has moved on.
+      await letThrough(w, 0);
+      await flush();
+      expect(remembering(home)).toBeUndefined();
+      expect(w.changed()).toBe(changed);
+      expect(w.plugins.snapshot!.served.has(GOOGLE)).toBe(false);
+      expect(w.plugins.rebuilding).toBe(true);
+      // The latest build's answer is the one remembered, under its own tree's key.
+      await letThrough(w, 1);
+      const snap = await settled;
+      expect(snap.served.has(GOOGLE)).toBe(true);
+      await fileWritesSettled();
+      expect(remembering(home)?.key).toBe(keyNow(w));
+      expect(remembering(home)?.key).not.toBe(keyBefore);
+    } finally {
+      w.plugins.stop();
+    }
+  });
+
+  test("stopped during a build (a describe still pending): after the stop nothing under the home is made or changed, and the home removed stays gone", async () => {
+    const home = tempDir("moss-stop-mid-build-");
+    const w = await googleWorld({ home, startMs: 0, gate: true });
+    try {
+      const settled = w.plugins.start();
+      settled.catch(() => undefined);
+      await w.plugins.whenPublished();
+      await until(() => w.gates.length === 1);
+      // The engine's stop: the service's, then its home's writes closed (after their one try).
+      w.plugins.stop();
+      await fileWritesSettled();
+      await closeFileWritesUnder(home);
+      const listing = (): string[] => {
+        const out: string[] = [];
+        const walk = (d: string): void => {
+          for (const e of readdirSync(d, { withFileTypes: true })) {
+            const p = join(d, e.name);
+            if (e.isDirectory()) walk(p);
+            else out.push(`${relative(home, p)} ${readFileSync(p).length} ${createHash("sha256").update(readFileSync(p)).digest("hex")}`);
+          }
+        };
+        walk(home);
+        return out.sort();
+      };
+      const before = listing();
+      // The slow describe answers after the stop, and the 2 s after it pass.
+      await letThrough(w, 0);
+      await new Promise<void>((resolve) => { setTimeout(resolve, 2_000); });
+      expect(listing()).toEqual(before);
+      await expect(settled).rejects.toBeDefined();
+      rmSync(home, { recursive: true, force: true });
+      await new Promise<void>((resolve) => { setTimeout(resolve, 300); });
+      expect(existsSync(home)).toBe(false);
+    } finally {
+      w.plugins.stop();
+      openFileWritesUnder(home);
+    }
+  }, 15_000);
+
+  test("stopped with a describe that never answers: the start's promise settles at the stop, not when the describe does", async () => {
+    const home = tempDir("moss-stop-never-answers-");
+    const w = await googleWorld({ home, startMs: 0, gate: true });
+    try {
+      const settled = w.plugins.start();
+      let outcome: string | undefined;
+      settled.then(() => { outcome = "resolved"; }, (e: unknown) => { outcome = e instanceof ModelPluginsStopped ? "stopped" : String(e); });
+      await w.plugins.whenPublished();
+      await until(() => w.gates.length === 1);
+      w.plugins.stop();
+      await new Promise<void>((resolve) => { setTimeout(resolve, 50); });
+      expect(outcome).toBe("stopped");
+    } finally {
+      w.plugins.stop();
+    }
+  });
+
+  test("a superseded build's late answers write no catalog file and remove none: the published file stays", async () => {
+    const home = tempDir("moss-su3-late-");
+    const w = await googleWorld({ home, startMs: 0, gate: true });
+    try {
+      const settled = w.plugins.start();
+      await w.plugins.whenPublished();
+      for (const [i, c] of ["a", "b", "c"].entries()) {
+        await until(() => w.gates.length === i + 1);
+        update(w, c);
+      }
+      await until(() => w.gates.length === 4);
+      // Build 4 answers and publishes; builds 1 to 3 answer after it (one of them failing).
+      await letThrough(w, 3);
+      const snap = await settled;
+      expect(snap.served.has(GOOGLE)).toBe(true);
+      const files = catalogFiles(home);
+      expect(files).toContain(`catalog-${snap.catalogSha256}.json`);
+      await fileWritesSettled();
+      const memory = readFileSync(describedPath(home), "utf8");
+      await letThrough(w, 0);
+      w.gates[1]!.fail();
+      await letThrough(w, 2);
+      await flush();
+      expect(catalogFiles(home)).toEqual(files);
+      expect(existsSync(snap.catalogPath)).toBe(true);
+      expect(w.plugins.snapshot).toBe(snap);
+      await fileWritesSettled();
+      expect(readFileSync(describedPath(home), "utf8")).toBe(memory);
+      expect(w.log.some((l) => /left out/.test(l))).toBe(false);
+    } finally {
+      w.plugins.stop();
+    }
+  });
+
+  test("a burst of registry changes is one rebuild", async () => {
+    const home = tempDir("moss-su3-burst-");
+    const w = await googleWorld({ home, startMs: 0, gate: true });
+    try {
+      const settled = w.plugins.start();
+      await w.plugins.whenPublished();
+      await until(() => w.gates.length === 1);
+      for (const c of ["a", "b", "c", "d"]) update(w, c);
+      await until(() => w.gates.length === 2);
+      await flush();
+      expect(w.gates.length).toBe(2);
+      expect(w.asked()).toBe(2);
+      await letThrough(w, 0);
+      await letThrough(w, 1);
+      expect((await settled).served.has(GOOGLE)).toBe(true);
+      await fileWritesSettled();
+      expect(remembering(home)?.key).toBe(keyNow(w));
+    } finally {
+      w.plugins.stop();
+    }
+  });
+
+  test("a development folder, and a record with no tree hash, are served on their answer but never remembered", async () => {
+    for (const o of [{ dev: true }, { treeHash: "" }] as const) {
+      const home = tempDir("moss-su3-never-");
+      const w = await googleWorld({ home, startMs: 0, ...o });
+      try {
+        const done = w.plugins.start();
+        await advanceAndSettle(w.clock, 1_000, 500);
+        expect((await done).served.has(GOOGLE)).toBe(true);
+        expect(keyNow(w)).toBeUndefined();
+        expect(remembering(home)).toBeUndefined();
+      } finally {
+        w.plugins.stop();
+      }
+    }
+  });
+
+  /** A running engine whose google plugin has been described once (gate 0), then its installed files change (tree "e"):
+   *  the new tree's describe is the gate at index 1. */
+  async function updatedWhileRunning(home: string) {
+    const w = await googleWorld({ home, startMs: 0, gate: true });
+    const settled = w.plugins.start();
+    await w.plugins.whenPublished();
+    await until(() => w.gates.length === 1);
+    await letThrough(w, 0);
+    expect((await settled).served.has(GOOGLE)).toBe(true);
+    const keyBefore = w.plugins.providerKey("google");
+    update(w, "e");
+    await until(() => w.gates.length === 2);
+    return { w, keyBefore };
+  }
+
+  test("a plugin whose files change while the engine runs keeps its provider, models and sessions until the new describe answers, then the new answer is served", async () => {
+    const home = tempDir("moss-l4k-keep-");
+    const { w, keyBefore } = await updatedWhileRunning(home);
+    try {
+      const changed = w.changed();
+      // The gap: nothing remembered for the new tree, the new describe not answered yet.
+      expect(w.plugins.snapshot!.served.has(GOOGLE)).toBe(true);
+      expect(w.plugins.catalog!.providers.some((p) => p.id === "google")).toBe(true);
+      expect(w.plugins.catalog!.models.some((m) => m.providerId === "google")).toBe(true);
+      expect(w.plugins.providerKey("google")).toBe(keyBefore);
+      expect(w.plugins.providerKey("google")).not.toBe("absent");
+      expect(w.changed()).toBe(changed);
+      expect(w.plugins.providerAdapterFor("google", { caller: { kind: "core" } })).toBeDefined();
+      await letThrough(w, 1);
+      await flush();
+      expect(w.plugins.snapshot!.served.has(GOOGLE)).toBe(true);
+      await fileWritesSettled();
+      expect(remembering(home)?.key).toBe(keyNow(w));
+    } finally {
+      w.plugins.stop();
+    }
+  });
+
+  test("a new describe that fails then leaves the provider out with its reason", async () => {
+    const home = tempDir("moss-l4k-fail-");
+    const { w, keyBefore } = await updatedWhileRunning(home);
+    try {
+      expect(w.plugins.providerKey("google")).toBe(keyBefore);
+      w.gates[1]!.fail();
+      await flush();
+      const snap = w.plugins.snapshot!;
+      expect(snap.served.has(GOOGLE)).toBe(false);
+      expect(snap.refused.find((r) => r.pluginId === GOOGLE_PLUGIN)).toMatchObject({ code: "adapter-unavailable", retryable: true });
+      expect(w.plugins.providerKey("google")).toStartWith(`compiled:${GOOGLE}:`);
+    } finally {
+      w.plugins.stop();
+    }
+  });
+
+  test("startModelPlugins is up within its grace while a describe is still slow, says when, and logs `up` once the answers are in", async () => {
+    const home = tempDir("moss-su2-start-");
+    const clock = new FakeClock();
+    const keep = new Set(["moss", GOOGLE_PLUGIN, modelPluginId("groq")]);
+    const registry = new FakePluginRegistry({ catalog: catalogPointDecl, plugins: bundled.filter((i) => keep.has(i.id)) });
+    const host = new FakePluginHost({ clock });
+    const record = registry.get(GOOGLE_PLUGIN)!;
+    const real = (await import(join(record.folder, record.manifest!.host!.entry))) as HostModule;
+    host.define(record.id, { ...real, start: async (api) => { await new Promise<void>((r) => clock.setTimeout(r, 25_000)); await real.start?.(api); } } as HostModule, { source: "bundled", runtime: "bun" });
+    const api = serveApiHandlers(host, registry);
+    const slots: DaemonSecretStore = { get: async () => null, set: async () => {}, delete: async () => false };
+    const lines: string[] = [];
+    const started = await startModelPlugins({ registry, host, home, secrets: slots, addApiHandlers: (h) => api.addApiHandlers(h), settleGraceMs: 20, log: (l) => lines.push(l) });
+    try {
+      expect(installedModelPlugins()).toBe(started.plugins);
+      expect(started.plugins.catalog!.providers.some((p) => p.id === "google")).toBe(true);
+      expect(lines.find((l) => l.startsWith("[model-plugins] catalog ready"))).toMatch(/^\[model-plugins\] catalog ready \d+ ms after the engine's start: 0 code adapter\(s\) served, 1 still describing \(moss\/model-google\)$/);
+      expect(lines.some((l) => l.startsWith("[model-plugins] up:"))).toBe(false);
+      await advanceAndSettle(clock, 30_000, 1_000);
+      await started.settled;
+      expect(lines.find((l) => l.startsWith("[model-plugins] up:"))).toBe("[model-plugins] up: the plugins' catalog, 1 code adapter(s) served (winter.google-generate-content)");
+      expect(started.plugins.snapshot!.served.has(GOOGLE)).toBe(true);
+    } finally {
+      started.stop();
+    }
+  });
+});
+
+describe("the kept catalog build and the service's stop", () => {
+  const keptDir = (home: string) => join(home, "run", "models");
+  function keeping() {
+    const keep = new Set(["moss", modelPluginId("groq")]);
+    const registry = new FakePluginRegistry({ catalog: catalogPointDecl, plugins: bundled.filter((i) => keep.has(i.id)) });
+    const home = tempDir("moss-kept-stop-");
+    const plugins = new ModelPlugins({ registry, host: new FakePluginHost({ clock: new FakeClock() }), home, serveCodeAdapters: false, keptCatalogKey: new Uint8Array(randomBytes(32)) });
+    return { plugins, home };
+  }
+  /** Past the turn a keep is armed for. */
+  const pastKeepTimer = () => new Promise<void>((r) => setTimeout(r, 30));
+
+  test("without a stop, the build is kept in the run folder", async () => {
+    const { plugins, home } = keeping();
+    await plugins.refresh();
+    await plugins.keptWritten();
+    plugins.stop();
+    expect(plugins.buildStats.keptWrites).toBe(1);
+    expect(existsSync(join(keptDir(home), "kept-catalog.json"))).toBe(true);
+  });
+
+  test("a catalog build published as the service stops is not kept: nothing is written under run/models after stop", async () => {
+    const { plugins, home } = keeping();
+    const built = plugins.refresh(); // publishes at once; the keep waits for a later turn
+    plugins.stop();
+    // Its answers come after the stop: given up (nothing more of a stopped service's build is made or written).
+    await expect(built).rejects.toBeInstanceOf(ModelPluginsStopped);
+    await plugins.keptWritten(); // settles; the catalog file itself is the publish's, only the kept build is under test
+    await pastKeepTimer();
+    expect(plugins.buildStats.keptWrites).toBe(0);
+    expect(existsSync(join(keptDir(home), "kept-catalog.json"))).toBe(false);
+  });
+
+  test("a build asked for after the stop is not made: nothing is written under run/models", async () => {
+    const { plugins, home } = keeping();
+    plugins.stop();
+    await expect(plugins.refresh()).rejects.toBeInstanceOf(ModelPluginsStopped);
+    await plugins.keptWritten();
+    await pastKeepTimer();
+    expect(plugins.buildStats.keptWrites).toBe(0);
+    expect(existsSync(keptDir(home))).toBe(false);
   });
 });

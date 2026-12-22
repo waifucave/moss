@@ -193,7 +193,7 @@ export async function startDaemonLinks(input: DaemonLinksInput): Promise<DaemonL
   // device on it. Its links, the computer node, the folder tree, the bots and the agents all start; it just can't pair
   // or reach another device until it has the sidecar. One computer on its own is the main case, not an error.
   const localOnly = !input.wire && !binary;
-  if (localOnly) log("[links] no link sidecar (moss-link) beside the daemon: this computer runs local-only, without links to other devices");
+  if (localOnly) log("[links] no link sidecar (moss-link) beside the daemon: this environment runs local-only, without links to other devices");
   // Local-only, nothing leaves the machine: no account or handshake (no other device to find or pair), no public time
   // (the shared clock has no one to share with), no directories' driver (nothing to publish or look up) and no network
   // watch (no one to re-dial). A test's own seams still win.
@@ -260,7 +260,7 @@ export async function startDaemonLinks(input: DaemonLinksInput): Promise<DaemonL
     if (input.emit) {
       offs.push(devicesEvents({ registry: links.registry, transport: links.transport, pairing: links.pairing, clock: links.clock, ...(links.main ? { main: links.main } : {}) }, input.emit));
     }
-    if (links.main) offs.push(mountMainChoiceRequests({ transport: links.transport, registry: links.registry, main: links.main, openCard }));
+    if (links.main) offs.push(mountMainChoiceRequests({ transport: links.transport, registry: links.registry, main: links.main, openCard, log }));
     const self = links.key.id;
     offs.push(mountPeerCall(links.transport, {
       computer: () => links.registry.get(self)?.computer ?? self,

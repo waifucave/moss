@@ -128,7 +128,7 @@ describe("the helper client", () => {
     fake.running = false;
     fake.installed = false;
     await expect(client(fake).c.ensure()).rejects.toThrow("bun run dev:helper");
-    await expect(client(fake, { profile: "dist" }).c.ensure()).rejects.toThrow("not installed");
+    await expect(client(fake, { profile: "dist" }).c.ensure()).rejects.toThrow("its helper is not on this environment");
     const slow = new FakeHelper();
     slow.running = false;
     slow.launcher.launch = async () => { /* launched, but it never listens */ };
@@ -259,6 +259,36 @@ describe("the helper client", () => {
     ac.abort();
     await p.catch(() => {});
     expect(fake.calls("cancel")).toEqual([{ callId: "cv2_1" }]);
+  });
+
+  test("a grant check relaunches an idle helper that retired, never asks again and stops on success", async () => {
+    const fake = new FakeHelper();
+    const { c } = client(fake);
+    fake.handlers.status = (params) => {
+      const fresh = fake.launched.length > 0;
+      if (!fresh && params.refreshIfDenied) setTimeout(() => fake.quit(), 1);
+      return { helperVersion: fake.helperVersion, permissions: { accessibility: true, screenRecording: fresh } };
+    };
+    c.followGrant("screenRecording", 15, 5);
+    for (let i = 0; i < 100 && !c.permissions?.screenRecording; i++) await Bun.sleep(10);
+    expect(fake.launched).toHaveLength(1);
+    expect(c.permissions?.screenRecording).toBe(true);
+    expect(fake.calls("status")).toHaveLength(2);
+    expect(fake.calls("permissions.request")).toHaveLength(0);
+    c.close();
+  });
+
+  test("grant checks are bounded and Accessibility never asks for a restart", async () => {
+    const fake = new FakeHelper();
+    const { c } = client(fake);
+    c.followGrant("screenRecording", 5, 3);
+    for (let i = 0; i < 100 && fake.calls("status").length < 3; i++) await Bun.sleep(10);
+    expect(fake.calls("status")).toEqual([{ refreshIfDenied: true }, { refreshIfDenied: true }, {}]);
+    c.followGrant("accessibility", 5, 3);
+    await Bun.sleep(30);
+    expect(fake.calls("status").slice(3)).toEqual([{}]);
+    expect(fake.terminated).toHaveLength(0);
+    c.close();
   });
 
   test("tell() never launches the helper; status() never launches it either", async () => {

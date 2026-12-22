@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { netMove, replacement, windowShowsCard, APP_EVENT_AREAS, previewMainState, subscribeThenListCards, mossFront, FrontWatcher, islandMayDraw, placeCard, placeFromEngine, placeLine, presenceOf, pressMayBeTaken, showingOf, type WatchedWindow } from "../src/main/card-place";
+import { netMove, replacement, windowShowsCard, APP_EVENT_AREAS, previewMainState, subscribeThenListCards, mossFront, FrontWatcher, islandMayDraw, ownChangeMayDraw, placeCard, placeFromEngine, placeLine, presenceOf, pressMayBeTaken, cardPlaceName, pressSourceName, pressRefusal, showingOf, type WatchedWindow } from "../src/main/card-place";
 import { SealedFrames } from "../src/main/sealed";
 
 /** The app's bookkeeping for where a pending card is drawn, as index.ts keeps it, over a fake front state: the three
@@ -446,5 +446,49 @@ describe("what a card's move does to the app's own card", () => {
     expect(netMove(undefined, "window", true)).toBe("none");
     expect(netMove("window", "island", true)).toBe("stand-down");
     expect(netMove("window", "conversation", false)).toBe("none");
+  });
+});
+
+describe("the words for where a card is and where a press came from", () => {
+  const code = { program: "code", window: "main" } as const;
+  const moss = { program: "moss", window: "main" } as const;
+  test("each place of the router has its own name", () => {
+    expect(cardPlaceName({ kind: "island" })).toBe("on the island");
+    expect(cardPlaceName({ kind: "elsewhere" })).toBe("nowhere on this environment (no window of MOSS's is in front)");
+    expect(cardPlaceName({ kind: "conversation", ...code })).toBe("in MOSS Code's window, its conversation");
+    expect(cardPlaceName({ kind: "strip", ...code })).toBe("in MOSS Code's window, its own card");
+    expect(cardPlaceName({ kind: "conversation", ...moss })).toBe("in MOSS's window, its conversation");
+    expect(cardPlaceName({ kind: "strip", ...moss })).toBe("in MOSS's window, its own card");
+    expect(cardPlaceName(undefined)).toBe("not placed yet");
+  });
+  test("elsewhere and a moss placement never read as MOSS Code's window", () => {
+    expect(cardPlaceName({ kind: "elsewhere" })).not.toContain("window,");
+    expect(cardPlaceName({ kind: "conversation", ...moss })).not.toContain("MOSS Code");
+    expect(cardPlaceName({ kind: "strip", ...moss })).not.toContain("MOSS Code");
+  });
+  test("each press source has its own name", () => {
+    expect(pressSourceName("island")).toBe("the island");
+    expect(pressSourceName("window")).toBe("MOSS Code's window");
+    expect(pressSourceName("fallback")).toBe("MOSS Code's own card");
+  });
+  test("the refusal's log line and the reason say where the card really is", () => {
+    expect(pressRefusal("window", { kind: "island" })).toEqual({ log: "sealed: answer refused (a press from MOSS Code's window for a card the router placed on the island)", reason: "this card is on the island now" });
+    expect(pressRefusal("island", { kind: "strip", ...code })).toEqual({ log: "sealed: answer refused (a press from the island for a card the router placed in MOSS Code's window, its own card)", reason: "this card is in MOSS Code's window now" });
+    expect(pressRefusal("island", { kind: "conversation", ...moss }).reason).toBe("this card is in MOSS's window now");
+    expect(pressRefusal("window", { kind: "elsewhere" }).reason).toBe("this card is waiting: no window of MOSS's was in front to take it; bring MOSS Code forward and press it again");
+    expect(pressRefusal("window", { kind: "elsewhere" }).log).toBe("sealed: answer refused (a press from MOSS Code's window for a card the router placed nowhere on this environment (no window of MOSS's is in front))");
+    expect(pressRefusal("fallback", { kind: "strip", ...moss }).log).toBe("sealed: answer refused (a press from MOSS Code's own card for a card the router placed in MOSS's window, its own card)");
+    expect(pressRefusal("fallback", undefined)).toEqual({ log: "sealed: answer refused (a press from MOSS Code's own card for a card the router has not placed yet)", reason: "this card has no place yet; try again in a moment" });
+  });
+});
+
+describe("a change the person made themselves (a device added)", () => {
+  test("only a placement inside Code belongs to its Devices page", () => {
+    expect(ownChangeMayDraw({ kind: "strip", program: "moss", window: "main" })).toBe(false);
+    expect(ownChangeMayDraw(undefined)).toBe(false);
+    expect(ownChangeMayDraw({ kind: "island" })).toBe(false);
+    expect(ownChangeMayDraw({ kind: "elsewhere" })).toBe(false);
+    expect(ownChangeMayDraw({ kind: "strip", program: "code", window: "main" })).toBe(true);
+    expect(ownChangeMayDraw({ kind: "conversation", program: "code", window: "main" })).toBe(true);
   });
 });

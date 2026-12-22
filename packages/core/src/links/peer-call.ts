@@ -49,9 +49,9 @@ export async function peerCall(deps: PeerCallDeps, raw: unknown, from: string): 
   const p = parsed.data;
   // An act of an old main is refused, not just marked late (H-M2's review): the receiver's own fence decides.
   const fence = fenceOf(raw);
-  if (fence && deps.isStale?.(fence.epoch, fence.scope)) throw new ContractError("not_main", "the call comes from a main computer that has since lost the lease", { fence });
+  if (fence && deps.isStale?.(fence.epoch, fence.scope)) throw new ContractError("not_main", "the call comes from a main environment that has since lost the lease", { fence });
   const verdict = peerCallVerdict(p.method, p.role, p.as);
-  if (verdict === "refused") throw new ContractError("refused", `${p.method} can't be called from another computer as ${p.role}${p.as.kind === "user" ? "" : ` for its ${p.as.kind}`}`);
+  if (verdict === "refused") throw new ContractError("refused", `${p.method} can't be called from another environment as ${p.role}${p.as.kind === "user" ? "" : ` for its ${p.as.kind}`}`);
   if (verdict === "needs-answer") {
     if (!p.answer) throw new ContractError("refused", `${p.method} needs the user's signed answer`);
     const check = deps.verify ?? verifySignedAnswer;

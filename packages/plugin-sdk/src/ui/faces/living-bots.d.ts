@@ -2,7 +2,7 @@
 
 export type Shape = 'ball' | 'drop' | 'dome' | 'bowl' | 'pill' | 'loaf' | 'tile' | 'peak' | 'gem' | 'cup';
 export type Mood = 'idle' | 'listening' | 'thinking' | 'working' | 'asking' | 'stuck' | 'done' | 'asleep';
-export type Eyes = 'round' | 'tall' | 'dot' | 'calm';
+export type Eyes = 'round' | 'tall' | 'dot' | 'calm' | 'capsule';
 export type Temper = 'steady' | 'restless' | 'slow' | 'bright';
 export type ColorName = 'gold' | 'coral' | 'sky' | 'mint' | 'violet' | 'lagoon' | 'lime' | 'orchid' | 'ember' | 'iris';
 
@@ -24,12 +24,17 @@ export interface BotOptions {
   color?: ColorName | string;
   eyes?: Eyes;
   temper?: Temper;
+  /** The number the rest of the drawing comes from: a bot's `hash`, kept so a rename keeps the same drawing. An unsigned
+   *  32-bit integer; anything else is ignored and the name's own is used. */
+  seed?: number;
 }
 
 /** One bot. Make it again from its name and options when you need it; it holds functions, so it does not survive JSON. */
 export interface Bot {
   /** The name it was made from, trimmed and in lower case. */
   seed: string;
+  /** The number the drawing came from: the name's own, or `options.seed`. */
+  hash: number;
   /** Goes up if a later file draws names differently. */
   version: number;
   shape: Shape;

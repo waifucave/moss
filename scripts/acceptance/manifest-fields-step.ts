@@ -137,7 +137,7 @@ export function writeRefused(root: string): { node: string; helper: string } {
 
 /** The instead-messages validation gives (packages/plugin-sdk/src/manifest/validate.ts). */
 export const NODE_REFUSAL = "node is not supported: a plugin's host runs under Bun";
-export const HELPER_REFUSAL = "a helper isn't supported: run a program from the host half";
+export const HELPER_REFUSAL = "isn't an app: a helper is a macOS app bundle in the plugin's folder";
 
 /** The main fixture: settings by scope, a `custom` sign-in, a child off by default, servers by placement. */
 export function writeFields(root: string): string {

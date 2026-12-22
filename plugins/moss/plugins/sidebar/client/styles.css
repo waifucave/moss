@@ -8,7 +8,7 @@
   box-sizing: border-box;
   display: flex;
   flex-direction: column;
-  width: 247px;
+  width: 264px;
   height: 100%;
   min-height: 0;
   padding: 0 var(--moss-space-s);
@@ -19,20 +19,9 @@
   line-height: var(--moss-font-line-tight);
 }
 
-/* The rail stays wide enough for the window's own controls over its top. */
-.cl-sidebar[data-collapsed] {
-  width: max(64px, var(--cl-window-controls, 80px));
-  align-items: center;
-}
-
 .cl-sidebar button {
   font: inherit;
   -webkit-app-region: no-drag;
-}
-
-.cl-sidebar :focus-visible {
-  outline: 2px solid var(--moss-color-focus);
-  outline-offset: -2px;
 }
 
 /* No specificity, so each list's own class sets its margins. */
@@ -58,22 +47,12 @@
   width: calc(var(--cl-window-controls, 80px) - var(--moss-space-s));
 }
 
-.cl-sidebar[data-collapsed] .cl-sidebar__controls {
-  width: 0;
-}
-
 .cl-sidebar__brand {
   display: inline-flex;
   align-items: center;
   margin-left: auto;
   padding: 0 6px;
   color: var(--moss-plugin-moss-mark);
-}
-
-.cl-sidebar__rail-toggle {
-  display: flex;
-  justify-content: center;
-  margin-bottom: var(--moss-space-s);
 }
 
 /* Bots or code: two halves on a track. */
@@ -86,11 +65,6 @@
   box-sizing: border-box;
   border-radius: var(--moss-radius-medium);
   background: var(--moss-color-control);
-}
-
-.cl-sidebar[data-collapsed] .cl-sidebar__switch {
-  flex-direction: column;
-  height: auto;
 }
 
 .cl-sidebar__switch-option {
@@ -123,6 +97,7 @@
 }
 
 .cl-sidebar__row {
+  --moss-shard-ring: var(--moss-plugin-moss-sidebar-solid);
   box-sizing: border-box;
   display: flex;
   align-items: center;
@@ -139,24 +114,20 @@
 }
 
 .cl-sidebar__row:hover {
+  --moss-shard-ring: var(--moss-color-hover);
   background: var(--moss-color-hover);
 }
 
 .cl-sidebar__row[aria-current="page"] {
+  --moss-shard-ring: var(--moss-color-selected);
   background: var(--moss-color-selected);
-}
-
-.cl-sidebar[data-collapsed] .cl-sidebar__row {
-  justify-content: center;
-  width: 40px;
-  padding: 0;
 }
 
 .cl-sidebar__title {
   min-width: 0;
   flex: 1 1 auto;
   overflow: hidden;
-  text-overflow: ellipsis;
+  text-overflow: clip;
   white-space: nowrap;
 }
 
@@ -190,10 +161,22 @@
   margin: 18px calc(-1 * var(--moss-space-s)) 0;
   padding: 0 var(--moss-space-s) var(--moss-space-s);
   overflow-y: auto;
+  /* More below: the list fades into the account row over its last --cl-fade, so a row half under it never shows a hard edge. On the
+     list's own block scroll timeline: drawn while there is more to scroll to, gone at the end (and when nothing scrolls). */
+  animation: cl-sidebar-more linear both;
+  animation-timeline: scroll(self block);
 }
 
-.cl-sidebar[data-collapsed] .cl-sidebar__scroll {
-  align-items: center;
+@keyframes cl-sidebar-more {
+  0%,
+  99.9% {
+    -webkit-mask-image: linear-gradient(to bottom, var(--moss-color-text) calc(100% - var(--cl-fade, 24px)), transparent);
+    mask-image: linear-gradient(to bottom, var(--moss-color-text) calc(100% - var(--cl-fade, 24px)), transparent);
+  }
+  100% {
+    -webkit-mask-image: none;
+    mask-image: none;
+  }
 }
 
 .cl-sidebar__section {
@@ -250,8 +233,16 @@
   overflow: hidden;
   color: var(--moss-color-text-muted);
   font-size: var(--moss-font-size-label);
-  text-overflow: ellipsis;
+  text-overflow: clip;
   white-space: nowrap;
+}
+
+/* A name that does not fit fades out over its end (docs/brand.md, "the fade"), never an "…": Fade marks it `data-cut`. */
+.cl-sidebar__title[data-cut],
+.cl-sidebar__project-name[data-cut],
+.cl-sidebar__account-detail[data-cut] {
+  -webkit-mask-image: linear-gradient(to right, var(--moss-color-text) calc(100% - var(--cl-fade, 24px)), transparent);
+  mask-image: linear-gradient(to right, var(--moss-color-text) calc(100% - var(--cl-fade, 24px)), transparent);
 }
 
 .cl-sidebar__fill {
@@ -322,6 +313,12 @@
   gap: 2px;
 }
 
+/* A folder's sessions sit one step in from the folder's name (the owner, 2026-12-20: "add some indentation to the sessions in
+   the folder"); the row's highlight still spans the full width. */
+.cl-sidebar__sessions .cl-sidebar__row {
+  padding-left: 24px;
+}
+
 .cl-sidebar__agent {
   display: flex;
   align-items: center;
@@ -337,6 +334,84 @@
 
 .cl-sidebar__agents .cl-sidebar__row--nested {
   padding-left: 30px;
+}
+
+/* A session row: its name, and under it the agent and environment, closed until the pointer rests on the row (or the
+   keyboard is on it). */
+.cl-sidebar__names {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.cl-sidebar__where {
+  display: grid;
+  grid-template-rows: 0fr;
+  min-width: 0;
+  color: var(--moss-color-text-muted);
+  font-size: var(--moss-font-size-caption);
+  transition: grid-template-rows 160ms ease;
+}
+
+.cl-sidebar__where > * {
+  min-height: 0;
+}
+
+.cl-sidebar__row:hover .cl-sidebar__where,
+.cl-sidebar__row:focus-visible .cl-sidebar__where {
+  grid-template-rows: 1fr;
+  transition-delay: 450ms;
+}
+
+/* The state: nothing at rest; a dot while it works, the attention colour when it waits on the person, a hollow
+   danger ring when it stalled or failed. */
+.cl-sidebar__state {
+  display: none;
+  flex: none;
+  box-sizing: border-box;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--moss-color-text-muted);
+}
+
+.cl-sidebar__state[data-mood="thinking"],
+.cl-sidebar__state[data-mood="working"],
+.cl-sidebar__state[data-status] {
+  display: block;
+}
+
+.cl-sidebar__state[data-status="needs-you"] {
+  background: var(--moss-color-attention);
+}
+
+/* A session that is running shows a small turning ring instead of the dot (the owner, 2026-12-21: running sessions get the
+   ring on their rows). A session that needs the person or has failed keeps its mark below. */
+.cl-sidebar__state[data-mood="thinking"]:not([data-status]),
+.cl-sidebar__state[data-mood="working"]:not([data-status]) {
+  width: 12px;
+  height: 12px;
+  border: 1.6px solid color-mix(in srgb, var(--moss-color-text-muted) 28%, transparent);
+  border-top-color: var(--moss-color-text-muted);
+  background: transparent;
+  animation: cl-sidebar-turn 0.9s linear infinite;
+}
+
+@keyframes cl-sidebar-turn {
+  to { transform: rotate(360deg); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .cl-sidebar__state[data-mood="thinking"]:not([data-status]),
+  .cl-sidebar__state[data-mood="working"]:not([data-status]) {
+    animation: none;
+  }
+}
+
+.cl-sidebar__state[data-status]:not([data-status="needs-you"]) {
+  border: 1.5px solid var(--moss-color-danger);
+  background: transparent;
 }
 
 .cl-sidebar__dot {
@@ -362,7 +437,9 @@
   background: transparent;
 }
 
-.cl-sidebar__dot[data-status="failed"] {
+.cl-sidebar__dot[data-status="failed"],
+.cl-sidebar__dot[data-status="crashed"],
+.cl-sidebar__dot[data-status="sign-in"] {
   background: var(--moss-color-danger);
 }
 
@@ -381,7 +458,9 @@
   color: var(--moss-color-attention-text);
 }
 
-.cl-sidebar__state[data-status="failed"] {
+.cl-sidebar__state[data-status="failed"],
+.cl-sidebar__state[data-status="crashed"],
+.cl-sidebar__state[data-status="sign-in"] {
   color: var(--moss-color-danger);
 }
 
@@ -441,7 +520,7 @@
 .cl-sidebar__project-name {
   min-width: 0;
   overflow: hidden;
-  text-overflow: ellipsis;
+  text-overflow: clip;
   white-space: nowrap;
 }
 
@@ -452,6 +531,14 @@
   gap: 3px;
   color: var(--moss-plugin-moss-branch);
   font-size: var(--moss-font-size-label);
+}
+
+/* A session in a window of its own: a small mark in the muted text colour (a click on the row brings that window forward). */
+.cl-sidebar__own-window {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  color: var(--moss-plugin-moss-branch);
 }
 
 .cl-sidebar__empty {
@@ -507,32 +594,6 @@
   cursor: pointer;
 }
 
-.cl-sidebar__marks {
-  display: flex;
-  flex: none;
-  flex-direction: column;
-  gap: var(--moss-space-xs);
-  padding-top: var(--moss-space-s);
-}
-
-.cl-sidebar__mark {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 32px;
-  height: 32px;
-  padding: 0;
-  border: none;
-  border-radius: var(--moss-radius-medium);
-  background: var(--moss-color-control);
-  color: var(--moss-color-text-secondary);
-  cursor: pointer;
-}
-
-.cl-sidebar__mark[data-tone="attention"] {
-  color: var(--moss-color-attention-text);
-}
-
 /* The account and the settings gear, at the bottom. */
 .cl-sidebar__footer {
   display: flex;
@@ -541,11 +602,6 @@
   align-self: stretch;
   gap: var(--moss-space-xs);
   padding: var(--moss-space-xs) 0 var(--moss-space-s);
-}
-
-.cl-sidebar[data-collapsed] .cl-sidebar__footer {
-  flex-direction: column;
-  align-items: center;
 }
 
 .cl-sidebar__account {
@@ -579,9 +635,14 @@
   flex: 0 1 auto;
 }
 
+/* This computer's name gives way before the person's: it takes what room is left and fades (docs/brand.md, the fade); the gear
+   beside the row keeps its size. */
 .cl-sidebar__account-detail {
-  flex: none;
+  flex: 0 100 auto;
+  min-width: 0;
+  overflow: hidden;
   color: var(--moss-color-text-muted);
+  white-space: nowrap;
 }
 
 .cl-sidebar__count--corner {
@@ -594,7 +655,29 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
+  .cl-sidebar__where {
+    transition: none;
+  }
+
   .cl-sidebar * {
     transition: none;
   }
+}
+
+.cl-sidebar__outside-label {
+  display: block;
+  padding: 6px 10px 3px;
+  color: var(--moss-color-text-secondary);
+  font-size: var(--moss-font-size-caption);
+}
+.cl-sidebar__row.cl-sidebar__outside {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 2px;
+  height: auto;
+  text-align: left;
+}
+.cl-sidebar__outside small {
+  color: var(--moss-color-text-secondary);
+  font-size: var(--moss-font-size-caption);
 }

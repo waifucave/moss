@@ -193,9 +193,9 @@ export function pluginHooks(o: PluginHooksOptions): TurnHooks {
         const key = `${pluginId}/${entry.id}`;
         if (!reportedCommand.has(key)) {
           reportedCommand.add(key);
-          o.onSkipped?.({ pluginId, hook: entry.id, event, reason: sanitizeReason("a command hook has no process door on this computer") });
+          o.onSkipped?.({ pluginId, hook: entry.id, event, reason: sanitizeReason("a command hook has no process door on this environment") });
         }
-        if (failClosed("couldn't run (a command hook has no process door on this computer)")) break;
+        if (failClosed("couldn't run (a command hook has no process door on this environment)")) break;
         continue;
       }
       const args: HookInput = {
@@ -217,8 +217,8 @@ export function pluginHooks(o: PluginHooksOptions): TurnHooks {
         const folder = o.registry.get(pluginId)?.folder;
         if (folder === undefined || folder === "") {
           // No folder of its own (the plugin went away mid-turn): it never runs in the core's own directory.
-          o.onSkipped?.({ pluginId, hook: entry.id, event, reason: "the plugin has no folder on this computer" });
-          if (failClosed("couldn't run (the plugin has no folder on this computer)")) break;
+          o.onSkipped?.({ pluginId, hook: entry.id, event, reason: "the plugin has no folder on this environment" });
+          if (failClosed("couldn't run (the plugin has no folder on this environment)")) break;
           continue;
         }
         // MOSS's input with Claude Code's names beside it, so a wrapped Claude Code hook reads what it expects.

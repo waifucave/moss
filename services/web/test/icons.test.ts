@@ -32,13 +32,13 @@ describe("the page's icons", () => {
     for (const [, href] of linked) expect(existsSync(at(href!))).toBe(true);
     expect(pngSize(at("/icons/favicon-32.png"))).toEqual([32, 32]);
     expect(pngSize(at("/icons/apple-touch-icon.png"))).toEqual([180, 180]);
-    // The favicon is the kit's tile: the mark on Night.
-    expect(readFileSync(at("/icons/favicon.svg"), "utf8")).toContain('rx="230.4" fill="#161A33"');
+    // The favicon is the gem's tile: the gold gem on its dark tile.
+    expect(readFileSync(at("/icons/favicon.svg"), "utf8")).toContain('rx="230.4" fill="#221D1C"');
   });
 
   test("the manifest: MOSS's name, its Night, and icons at 192 and 512 (one maskable), each the size it says", () => {
     expect(manifest.name).toBe("MOSS");
-    expect(manifest.theme_color).toBe("#161A33");
+    expect(manifest.theme_color).toBe("#221D1C");
     expect(manifest.icons.filter((i) => i.purpose === "maskable").map((i) => i.src)).toEqual(["/icons/icon-maskable-512.png"]);
     for (const icon of manifest.icons) {
       expect(existsSync(at(icon.src))).toBe(true);

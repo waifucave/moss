@@ -14,7 +14,7 @@ export function serveApiHandlers(host: Pick<PluginHost, "serveApi">, registry: P
     if (record === undefined) throw new ContractError("not_installed", `${call.pluginId} isn't installed`);
     let fn: ApiHandlers[ApiCallPath] | undefined;
     for (const h of list) fn = h[call.path as ApiCallPath] ?? fn;
-    if (fn === undefined) throw new ContractError("refused", `${call.path} is not served on this computer`);
+    if (fn === undefined) throw new ContractError("refused", `${call.path} is not served on this environment`);
     return fn({ pluginId: call.pluginId, process: call.process, caller: call.caller, record, path: call.path as ApiCallPath }, call.args);
   }, (id) => {
     const r = registry.get(id);

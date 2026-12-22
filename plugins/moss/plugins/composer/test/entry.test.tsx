@@ -1,5 +1,5 @@
 // The composer on the runtime: sends, stops, model and level changes through the core.
-import { card, computerView, fakeApi, fakeApprovals, fakeCore, settle, runtimeWith, TestLayer } from "@waifucave/moss-plugin-sdk/ui/testing";
+import { card, computerView, fakeApi, fakeApprovals, fakeCore, fakeFiles, settle, runtimeWith, TestLayer } from "@waifucave/moss-plugin-sdk/ui/testing";
 import type { BotView, ComputerView, SessionView } from "@waifucave/moss-plugin-sdk";
 import type { EntryComponent } from "../client/local";
 import { afterEach, describe, expect, test } from "bun:test";
@@ -13,7 +13,7 @@ const ALPHA: BotView = { id: "alpha", name: "Alpha", model: "openai/gpt-6", effo
 const STUDIO: ComputerView = computerView("Studio", { device: "d1", level: "ask-risky", link: "self", isMain: true });
 const session = (extra: Partial<SessionView>): SessionView => ({ id: "s_alpha", kind: "bot", bot: "alpha", computer: "Studio", status: "idle", startedAt: 0, updatedAt: 0, ...extra });
 
-async function mount(s: SessionView = session({}), opts: { options?: unknown[]; refuseOption?: boolean; level?: "applied" | "card"; entries?: Parameters<typeof runtimeWith>[0]["entries"]; component?: EntryComponent; refuse?: string; kept?: Map<string, string>; models?: { id: string; name: string; providerName: string; plugin?: string; signedIn?: boolean; efforts?: string[]; defaultEffort?: string }[]; modelsRead?: () => Promise<unknown>; commands?: SlashCommand[]; run?: (name: string, args: unknown) => unknown; tokens?: Record<string, number> } = {}) {
+async function mount(s: SessionView = session({}), opts: { options?: unknown[]; refuseOption?: boolean; level?: "applied" | "card"; entries?: Parameters<typeof runtimeWith>[0]["entries"]; component?: EntryComponent; refuse?: string; kept?: Map<string, string>; models?: { id: string; name: string; providerName: string; plugin?: string; signedIn?: boolean; efforts?: string[]; defaultEffort?: string }[]; modelsRead?: () => Promise<unknown>; commands?: SlashCommand[]; run?: (name: string, args: unknown) => unknown; tokens?: Record<string, number>; computers?: ComputerView[]; files?: Parameters<typeof fakeFiles>[0] } = {}) {
   const core = fakeCore({ "computer.setLevel": () => (opts.level === "applied" ? { applied: true } : { applied: false, card: "card-level" }) });
   // The composer spot's host callbacks: the core decides what each one is (a bot's user layer, a session's model).
   const host: string[][] = [];
@@ -40,7 +40,8 @@ async function mount(s: SessionView = session({}), opts: { options?: unknown[]; 
   const api = fakeApi({
     // The session as the core holds it (`sessions.get`): its model is what a pick last set.
     sessions: { list: async () => [s], get: async () => (held === ALPHA && s.kind !== "bot" ? s : { ...s, model: held.model, ...(held.effort !== undefined ? { effort: held.effort } : {}) }), watch: () => () => undefined, history: async () => ({ events: [], hasMore: false }), follow: () => () => undefined },
-    computers: { list: async () => [STUDIO] },
+    computers: { list: async () => opts.computers ?? [STUDIO] },
+    ...(opts.files ? { files: fakeFiles(opts.files) } : {}),
   });
   const runtime = runtimeWith({
     api: () => api,
@@ -76,6 +77,50 @@ describe("the composer entry", () => {
     expect((screen.getByRole("textbox", { name: "Message to Alpha" }) as HTMLTextAreaElement).value).toBe("");
   });
 
+  test("a coding session attached to another environment shows it in the controls row; the list it opens is read-only", async () => {
+    const laptop = computerView("Laptop", { device: "d2", level: "ask", link: "lan" });
+    const { host, sends } = await mount(
+      session({ kind: "coding", bot: undefined, shellMode: "attached", attachedComputer: "d2" }),
+      { computers: [STUDIO, laptop] },
+    );
+    const pill = screen.getByRole("button", { name: "Attached to Laptop" });
+    expect(pill.textContent).toContain("Laptop");
+    fireEvent.click(pill);
+    await act(() => settle());
+    const menu = screen.getByRole("menu", { name: "Attached environment" });
+    expect(menu.textContent).toContain("Studio");
+    expect(menu.textContent).toContain("Laptop");
+    expect(menu.textContent).toContain("This environment");
+    expect(menu.textContent).toContain("read-only");
+    // A press on an environment changes nothing: the agent attaches, the person watches.
+    const before = [...host];
+    fireEvent.click(screen.getByRole("menuitem", { name: /Studio/ }));
+    await act(() => settle());
+    expect(host).toEqual(before);
+    expect(sends).toEqual([]);
+  });
+
+  test("the local attachment appears only with several environments, never in folder mode", async () => {
+    const laptop = computerView("Laptop", { device: "d2", level: "ask", link: "lan" });
+    const local = session({ kind: "coding", bot: undefined, shellMode: "attached", attachedComputer: "d1" });
+    await mount(local, { computers: [STUDIO] });
+    expect(screen.queryByRole("button", { name: /Attached to/ })).toBeNull();
+    cleanup();
+    await mount(session({ kind: "coding", bot: undefined, shellMode: "attached" }), { computers: [STUDIO, laptop] });
+    expect(screen.getByRole("button", { name: "Attached to Studio" })).toBeTruthy();
+    cleanup();
+    await mount(local, { computers: [STUDIO, laptop] });
+    expect(screen.getByRole("button", { name: "Attached to Studio" })).toBeTruthy();
+    for (const s of [
+      session({ kind: "coding", bot: undefined, shellMode: "by-folder", attachedComputer: "d2" }),
+      session({ kind: "coding", bot: undefined }),
+    ]) {
+      cleanup();
+      await mount(s, { computers: [STUDIO, laptop] });
+      expect(screen.queryByRole("button", { name: /Attached to/ })).toBeNull();
+    }
+  });
+
   test("a refused send keeps the draft and says why, in a few words, by the composer", async () => {
     for (const [refuse, said] of [["the user's words go only right after their own key press or click", "press Send, or Enter, again"], ["MOSS isn't running", "MOSS isn't running"], ["bad request", "wasn't sent"]] as const) {
       cleanup();
@@ -90,6 +135,35 @@ describe("the composer entry", () => {
       fireEvent.change(box, { target: { value: "Hello!" } });
       expect(screen.queryByRole("alert")).toBeNull();
     }
+  });
+
+  test("a refusal the engine gave a sentence for shows that sentence, and the draft stays", async () => {
+    const sentences = [
+      "Not delivered: Studio's MOSS is older and can't take a message from another environment; update MOSS on Studio, then send it again",
+      "Not delivered: Studio is off",
+    ];
+    for (const sentence of sentences) {
+      cleanup();
+      // As the frame gets it over Electron's IPC: the remote method's name, the error's name, then the app's mark and the sentence.
+      await mount(session({}), { refuse: `Error invoking remote method 'moss:user-send': LayerError: the engine said: ${sentence}` });
+      const box = screen.getByRole("textbox", { name: "Message to Alpha" }) as HTMLTextAreaElement;
+      fireEvent.change(box, { target: { value: "Hello" } });
+      fireEvent.click(screen.getByRole("button", { name: "Send" }));
+      await act(() => settle());
+      expect(box.value).toBe("Hello");
+      expect(screen.getByRole("alert").textContent).toBe(`${sentence}. Your message is still here.`);
+    }
+  });
+
+  test("a failure the app did not mark shows the general line", async () => {
+    cleanup();
+    await mount(session({}), { refuse: "Error invoking remote method 'moss:user-send': Error: Not delivered: Studio is off" });
+    const box = screen.getByRole("textbox", { name: "Message to Alpha" }) as HTMLTextAreaElement;
+    fireEvent.change(box, { target: { value: "Hello" } });
+    fireEvent.click(screen.getByRole("button", { name: "Send" }));
+    await act(() => settle());
+    expect(box.value).toBe("Hello");
+    expect(screen.getByRole("alert").textContent).toBe("Your message wasn't sent. It is still here.");
   });
 
   test("the theme's composer.controls.inside sets the row under the text inside the box", async () => {
@@ -196,9 +270,9 @@ describe("the composer entry", () => {
     expect(screen.getByRole("button", { name: /^Model: Grok 5/ })).toBeTruthy();
   });
 
-  test("the computer's level is a label, not a control: no menu, and computer.setLevel is never called", async () => {
+  test("the environment's level is a label, not a control: no menu, and computer.setLevel is never called", async () => {
     const { core } = await mount();
-    const label = screen.getByLabelText("Approval level on Studio: Ask when risky");
+    const label = screen.getByLabelText("Approval level on Studio: Ask before risky actions");
     expect(label.tagName).not.toBe("BUTTON");
     fireEvent.click(label);
     expect(screen.queryByRole("menuitemradio")).toBeNull();
@@ -218,10 +292,21 @@ describe("the composer entry", () => {
     expect(screen.queryByRole("button", { name: "Send" })).toBeNull();
   });
 
-  test("a plugin's own button (a `composer.action` key that isn't one of the composer's) is drawn among the added ones, beside Send", async () => {
+  test("a voice plugin's button is the microphone: it stands where Send stands while there is nothing to send, and Send takes its place back", async () => {
     const Talk: EntryComponent = ({ props }) => <button type="button">{`Talk to ${(props.bot as { name: string }).name}`}</button>;
     await mount(session({}), { component: Talk, entries: [{ pluginId: "any-voice", id: "talk", spot: "composer.action", key: "hold-to-talk", component: "Talk", source: "installed", enabledAt: 1 }] });
     expect(screen.getByRole("button", { name: "Talk to Alpha" })).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Send" })).toBeNull();
+    fireEvent.change(screen.getByRole("textbox", { name: "Message to Alpha" }), { target: { value: "Hello" } });
+    await act(() => settle());
+    expect(screen.getByRole("button", { name: "Send" })).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Talk to Alpha" })).toBeNull();
+  });
+
+  test("a plugin's own button that is not a voice button keeps its place beside Send, empty box or not", async () => {
+    const Suggest: EntryComponent = ({ props }) => <button type="button">{`Suggest for ${(props.bot as { name: string }).name}`}</button>;
+    await mount(session({}), { component: Suggest, entries: [{ pluginId: "suggest", id: "suggest", spot: "composer.action", key: "suggest", component: "Suggest", source: "installed", enabledAt: 1 }] });
+    expect(screen.getByRole("button", { name: "Suggest for Alpha" })).toBeTruthy();
     expect(screen.getByRole("button", { name: "Send" })).toBeTruthy();
   });
 
@@ -351,6 +436,89 @@ describe("the composer entry", () => {
       fireEvent.keyDown(screen.getByRole("textbox", { name: "Message to Alpha" }), { key: "Enter" });
       await act(() => settle());
       expect(sends).toEqual([{ to: { session: "s_alpha" }, message: { text: "/say hi" } }]);
+    });
+  });
+
+  describe("attachments", () => {
+    const png = (name = "shot.png"): File => new File([new Uint8Array([137, 80, 78, 71])], name, { type: "image/png" });
+
+    test("a picture pasted into the box rides the send as its bytes, and the chip clears with the words", async () => {
+      const { sends } = await mount();
+      const box = screen.getByRole("textbox", { name: "Message to Alpha" });
+      fireEvent.paste(box, { clipboardData: { files: [png()], types: ["Files"], getData: () => "" } });
+      await act(() => settle());
+      expect(screen.getByRole("button", { name: "Remove shot.png" })).toBeTruthy();
+      fireEvent.change(box, { target: { value: "look at this" } });
+      fireEvent.click(screen.getByRole("button", { name: "Send" }));
+      await act(() => settle());
+      expect(sends).toEqual([{ to: { session: "s_alpha" }, message: { text: "look at this", images: [{ mediaType: "image/png", data: new Uint8Array([137, 80, 78, 71]) }] } }]);
+      expect(screen.queryByRole("button", { name: "Remove shot.png" })).toBeNull();
+    });
+
+    test("a picture dropped on the box attaches the same way", async () => {
+      const { sends } = await mount();
+      const root = document.querySelector(".cl-composer") as HTMLElement;
+      fireEvent.drop(root, { dataTransfer: { types: ["Files"], files: [png("dropped.png")] } });
+      await act(() => settle());
+      expect(screen.getByRole("button", { name: "Remove dropped.png" })).toBeTruthy();
+      fireEvent.change(screen.getByRole("textbox", { name: "Message to Alpha" }), { target: { value: "dropped" } });
+      fireEvent.click(screen.getByRole("button", { name: "Send" }));
+      await act(() => settle());
+      expect(sends).toEqual([{ to: { session: "s_alpha" }, message: { text: "dropped", images: [{ mediaType: "image/png", data: new Uint8Array([137, 80, 78, 71]) }] } }]);
+    });
+
+    test("the + button picks pictures through the files door and they ride the send", async () => {
+      const grant = { token: "grant:12345678-1234-4234-8234-123456789012", name: "picked.jpg", kind: "file" as const, access: "read" as const, size: 4 };
+      const realFetch = globalThis.fetch;
+      globalThis.fetch = (async () => ({ ok: true, arrayBuffer: async () => new Uint8Array([255, 216, 255, 217]).buffer })) as unknown as typeof fetch;
+      try {
+        const { sends } = await mount(session({}), { files: { pickOpen: async () => ({ grants: [grant] }), url: (t: string) => `/_g/${t.slice(6)}` } });
+        fireEvent.click(screen.getByRole("button", { name: "Attach files" }));
+        await act(() => settle());
+        expect(screen.getByRole("button", { name: "Remove picked.jpg" })).toBeTruthy();
+        fireEvent.change(screen.getByRole("textbox", { name: "Message to Alpha" }), { target: { value: "picked" } });
+        fireEvent.click(screen.getByRole("button", { name: "Send" }));
+        await act(() => settle());
+        expect(sends).toEqual([{ to: { session: "s_alpha" }, message: { text: "picked", images: [{ mediaType: "image/jpeg", data: new Uint8Array([255, 216, 255, 217]) }] } }]);
+      } finally {
+        globalThis.fetch = realFetch;
+      }
+    });
+
+    test("what is not a PNG, JPEG or WebP picture is refused in a line, never silently held", async () => {
+      await mount();
+      const box = screen.getByRole("textbox", { name: "Message to Alpha" });
+      fireEvent.paste(box, { clipboardData: { files: [new File(["notes"], "notes.txt", { type: "text/plain" })], types: ["Files"], getData: () => "" } });
+      await act(() => settle());
+      expect(screen.queryByRole("button", { name: "Remove notes.txt" })).toBeNull();
+      expect(screen.getByRole("alert").textContent).toContain("Only PNG, JPEG and WebP pictures can be attached here.");
+    });
+
+    test("a fifth picture is refused in a line; four ride", async () => {
+      const { sends } = await mount();
+      const box = screen.getByRole("textbox", { name: "Message to Alpha" });
+      fireEvent.paste(box, { clipboardData: { files: [png("1.png"), png("2.png"), png("3.png"), png("4.png"), png("5.png")], types: ["Files"], getData: () => "" } });
+      await act(() => settle());
+      expect(screen.queryByRole("button", { name: "Remove 5.png" })).toBeNull();
+      expect(screen.getByRole("alert").textContent).toContain("A message can carry at most 4 pictures.");
+      fireEvent.change(box, { target: { value: "four" } });
+      fireEvent.click(screen.getByRole("button", { name: "Send" }));
+      await act(() => settle());
+      expect((sends[0]!.message as { images: unknown[] }).images.length).toBe(4);
+    });
+
+    test("a refused send keeps the picture; removing its chip lets it go", async () => {
+      const { sends } = await mount(session({}), { refuse: "bad request" });
+      const box = screen.getByRole("textbox", { name: "Message to Alpha" });
+      fireEvent.paste(box, { clipboardData: { files: [png()], types: ["Files"], getData: () => "" } });
+      await act(() => settle());
+      fireEvent.change(box, { target: { value: "keep me" } });
+      fireEvent.click(screen.getByRole("button", { name: "Send" }));
+      await act(() => settle());
+      expect(sends).toEqual([]);
+      expect(screen.getByRole("button", { name: "Remove shot.png" })).toBeTruthy();
+      fireEvent.click(screen.getByRole("button", { name: "Remove shot.png" }));
+      expect(screen.queryByRole("button", { name: "Remove shot.png" })).toBeNull();
     });
   });
 

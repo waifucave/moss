@@ -1,0 +1,279 @@
+name: release
+
+# A release of MOSS's builds of the Craft editors, made on GitHub's runners from the tagged commit and nothing else: the
+# upstream sources at their pinned commits with the patches in vendor/craft (each checked against its SHA-256 in
+# vendor/craft/pins.json), built here, packed, summed (SHA256SUMS) and attested (build provenance), then published as the
+# tag's release. No secret, no signing (MOSS signs the macOS programs when it packages them) and no file from anyone's computer.
+#
+# A push of a tag `v*` builds and publishes. A dispatch (any branch) builds and packs the same files and keeps them as the
+# run's artifact `release-files`, publishing nothing: the dry run.
+#
+# The build steps are craft-build.yml's (the MOSS repository's), step for step; scripts/craft/release-repo.test.ts there checks
+# that they stay the same.
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+    inputs:
+      targets:
+        description: "A comma list of web, darwin-arm64, windows-x64, linux-x64, linux-arm64"
+        type: string
+        default: "web,darwin-arm64,windows-x64,linux-x64,linux-arm64"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  RUST_TOOLCHAIN: 1.99.1
+  CARGO_TERM_COLOR: never
+  CARGO_NET_GIT_FETCH_WITH_CLI: "true"
+  EDITOR_ID: gridcraft
+  TRUNK_VERSION: 0.21.14
+  CARGO_ABOUT_VERSION: 0.9.3
+
+jobs:
+  prepare:
+    name: pins and patches
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    outputs:
+      web: ${{ steps.targets.outputs.web }}
+      cli: ${{ steps.targets.outputs.cli }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version-file: .bun-version
+      - name: The targets
+        id: targets
+        env:
+          TARGETS: ${{ inputs.targets || 'web,darwin-arm64,windows-x64,linux-x64,linux-arm64' }}
+        run: |
+          set -euo pipefail
+          bun -e '
+            const all = { "darwin-arm64": "macos-15", "windows-x64": "windows-2025", "linux-x64": "ubuntu-24.04", "linux-arm64": "ubuntu-24.04-arm" };
+            const asked = process.env.TARGETS.split(",").map((s) => s.trim()).filter(Boolean);
+            const unknown = asked.filter((t) => t !== "web" && !(t in all));
+            if (unknown.length) { console.error("unknown targets: " + unknown.join(", ")); process.exit(1); }
+            const cli = asked.filter((t) => t in all).map((target) => ({ target, os: all[target] }));
+            const fs = require("node:fs");
+            fs.appendFileSync(process.env.GITHUB_OUTPUT, "web=" + asked.includes("web") + "\ncli=" + JSON.stringify(cli) + "\n");
+            console.log("web: " + asked.includes("web") + "; cli: " + JSON.stringify(cli));
+          '
+      - name: Every patch against its pinned SHA-256
+        run: bun scripts/craft/prepare.ts verify
+      - name: A tag builds every target
+        if: startsWith(github.ref, 'refs/tags/')
+        run: |
+          set -euo pipefail
+          [ "${{ steps.targets.outputs.web }}" = true ] && [ "$(echo '${{ steps.targets.outputs.cli }}' | grep -o target | wc -l)" = 4 ]
+
+  web:
+    strategy:
+      fail-fast: false
+      matrix:
+        editor: [gridcraft, figcraft, vectorcraft, pdfcraft, lightcraft, wordcraft, deckcraft, filmcraft, effectcraft]
+    env:
+      EDITOR_ID: ${{ matrix.editor }}
+    name: web (Trunk) · ${{ matrix.editor }}
+    needs: prepare
+    if: needs.prepare.outputs.web == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version-file: .bun-version
+      - uses: dtolnay/rust-toolchain@b725eda525362e7cf34af9a7243cac1e3f01a7ec # stable branch; the version is RUST_TOOLCHAIN
+        with:
+          toolchain: ${{ env.RUST_TOOLCHAIN }}
+          targets: wasm32-unknown-unknown
+      - name: The pinned sources, patched
+        run: bun scripts/craft/prepare.ts fetch --editor "$EDITOR_ID" --into .craft-work
+      - name: Trunk
+        if: ${{ !contains(fromJSON('["lightcraft", "filmcraft", "effectcraft"]'), env.EDITOR_ID) }}
+        run: cargo install trunk --locked --version "$TRUNK_VERSION"
+      - name: cargo-about
+        run: cargo install cargo-about --locked --features cli --version "$CARGO_ABOUT_VERSION"
+      - name: The web build
+        if: ${{ !contains(fromJSON('["lightcraft", "filmcraft", "effectcraft"]'), env.EDITOR_ID) }}
+        working-directory: .craft-work/${{ env.EDITOR_ID }}/apps/${{ env.EDITOR_ID }}-web
+        run: trunk build --release --dist "$RUNNER_TEMP/dist"
+      # LightCraft has no Trunk build: upstream's releases run `cargo xtask web` (wasm-bindgen CLI at the lock's
+      # version, the Chinese face beside the wasm), which is what MOSS ships for it too.
+      - name: The web build (LightCraft's xtask)
+        if: env.EDITOR_ID == 'lightcraft'
+        working-directory: .craft-work/lightcraft
+        run: |
+          set -euo pipefail
+          cargo install wasm-bindgen-cli --locked --version 0.2.129
+          cargo xtask web
+      # Film's and Effects' releases are their own xtask's too, with no Chinese face beside them.
+      - name: The web build (Film's and Effects' xtask)
+        if: env.EDITOR_ID == 'filmcraft' || env.EDITOR_ID == 'effectcraft'
+        working-directory: .craft-work/${{ env.EDITOR_ID }}
+        run: |
+          set -euo pipefail
+          cargo install wasm-bindgen-cli --locked --version 0.2.129
+          cargo xtask web
+      - name: What MOSS ships of it, and its size
+        run: |
+          set -euo pipefail
+          out="$RUNNER_TEMP/out/craft-$EDITOR_ID-web"
+          dist="$RUNNER_TEMP/dist"
+          if [ "$EDITOR_ID" = lightcraft ]; then dist="$PWD/.craft-work/lightcraft/target/web-site"; fi
+          case "$EDITOR_ID" in filmcraft|effectcraft) dist="$PWD/.craft-work/$EDITOR_ID/target/web/dist" ;; esac
+          bun scripts/craft/stage-web.ts --editor "$EDITOR_ID" --dist "$dist" --src ".craft-work/$EDITOR_ID" --out "$out"
+          ls -la "$out"
+          echo "unzipped bytes: $(du -sb "$out" | cut -f1)"
+          cat "$out/moss-editor.json"
+      - name: Third-party notices (every crate compiled in; a licence not accepted fails the build)
+        run: |
+          set -euo pipefail
+          cargo about generate --locked --fail -c vendor/craft/release/about.toml --target wasm32-unknown-unknown \
+            -m ".craft-work/$EDITOR_ID/apps/$EDITOR_ID-web/Cargo.toml" -o "$RUNNER_TEMP/out/craft-$EDITOR_ID-web/NOTICE-THIRD-PARTY.txt" vendor/craft/release/about.hbs
+          grep -c '^== ' "$RUNNER_TEMP/out/craft-$EDITOR_ID-web/NOTICE-THIRD-PARTY.txt"
+          if [ "$EDITOR_ID" = figcraft ]; then
+            dir="$RUNNER_TEMP/out/craft-$EDITOR_ID-web"
+            grep -Fx 'This software is based in part on the work of the Independent JPEG Group.' "$dir/MOSS-NOTICE.txt"
+            grep -F '(IJG)' "$dir/NOTICE-THIRD-PARTY.txt"
+            grep -F 'jpeg-encoder 0.7.1' "$dir/NOTICE-THIRD-PARTY.txt"
+          fi
+      - name: Names out
+        run: bun scripts/craft/names.ts "$RUNNER_TEMP/out/craft-$EDITOR_ID-web"
+      - name: Every file's SHA-256 (for a build file's ci-artifact entry)
+        run: bun scripts/craft/digests.ts "$RUNNER_TEMP/out/craft-$EDITOR_ID-web"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: craft-${{ env.EDITOR_ID }}-web
+          path: ${{ runner.temp }}/out/craft-${{ env.EDITOR_ID }}-web
+          retention-days: 7
+          if-no-files-found: error
+
+  cli:
+    name: cli ${{ matrix.target }}
+    needs: prepare
+    if: needs.prepare.outputs.cli != '[]'
+    strategy:
+      fail-fast: false
+      matrix:
+        include: ${{ fromJSON(needs.prepare.outputs.cli) }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 90
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - name: No line-ending changes in any checkout
+        run: git config --global core.autocrlf false
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version-file: .bun-version
+      - uses: dtolnay/rust-toolchain@b725eda525362e7cf34af9a7243cac1e3f01a7ec # stable branch; the version is RUST_TOOLCHAIN
+        with:
+          toolchain: ${{ env.RUST_TOOLCHAIN }}
+      - name: The pinned sources, patched
+        run: bun scripts/craft/prepare.ts fetch --editor "$EDITOR_ID" --into .craft-work
+      - name: cargo-about
+        run: cargo install cargo-about --locked --features cli --version "$CARGO_ABOUT_VERSION"
+      - name: The command-line program
+        working-directory: .craft-work/${{ env.EDITOR_ID }}
+        run: cargo build --release -p "$EDITOR_ID-cli"
+      - name: What MOSS ships of it
+        run: |
+          set -euo pipefail
+          out="$RUNNER_TEMP/out/craft-$EDITOR_ID-${{ matrix.target }}"
+          mkdir -p "$out"
+          exe=""; [ "${{ matrix.target }}" = windows-x64 ] && exe=".exe"
+          cp ".craft-work/$EDITOR_ID/target/release/$EDITOR_ID-cli$exe" "$out/"
+          for f in LICENSE-MIT LICENSE-APACHE NOTICE; do cp ".craft-work/$EDITOR_ID/$f" "$out/"; done
+          printf 'Based on GridCraft by the ArtCraft team.\nMOSS builds it from the pinned source with the changes listed in vendor/craft/README.md of github.com/waifucave/moss-craft.\n' > "$out/MOSS-NOTICE.txt"
+          ls -la "$out"
+          "$out/$EDITOR_ID-cli$exe" --help | head -5 || true
+      - name: Third-party notices (every crate compiled in; a licence not accepted fails the build)
+        run: |
+          set -euo pipefail
+          cargo about generate --locked --fail -c vendor/craft/release/about.toml \
+            -m ".craft-work/$EDITOR_ID/apps/$EDITOR_ID-cli/Cargo.toml" -o "$RUNNER_TEMP/out/craft-$EDITOR_ID-${{ matrix.target }}/NOTICE-THIRD-PARTY.txt" vendor/craft/release/about.hbs
+          grep -c '^== ' "$RUNNER_TEMP/out/craft-$EDITOR_ID-${{ matrix.target }}/NOTICE-THIRD-PARTY.txt"
+      - name: Names out
+        run: bun scripts/craft/names.ts "$RUNNER_TEMP/out/craft-$EDITOR_ID-${{ matrix.target }}"
+      - name: Every file's SHA-256 (for a build file's ci-artifact entry)
+        run: bun scripts/craft/digests.ts "$RUNNER_TEMP/out/craft-$EDITOR_ID-${{ matrix.target }}"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: craft-${{ env.EDITOR_ID }}-${{ matrix.target }}
+          path: ${{ runner.temp }}/out/craft-${{ env.EDITOR_ID }}-${{ matrix.target }}
+          retention-days: 7
+          if-no-files-found: error
+
+  files:
+    name: the release's files
+    needs: [prepare, web, cli]
+    if: ${{ !cancelled() && needs.prepare.result == 'success' && (needs.web.result == 'success' || needs.web.result == 'skipped') && (needs.cli.result == 'success' || needs.cli.result == 'skipped') }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version-file: .bun-version
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          pattern: craft-*
+          path: ${{ runner.temp }}/builds
+      - name: Zips, notices and SHA256SUMS
+        run: |
+          set -euo pipefail
+          bun scripts/craft/package-release.ts --in "$RUNNER_TEMP/builds" --out "$RUNNER_TEMP/release"
+          (cd "$RUNNER_TEMP/release" && sha256sum --check SHA256SUMS && cat SHA256SUMS)
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: release-files
+          path: ${{ runner.temp }}/release
+          retention-days: 30
+          if-no-files-found: error
+
+  publish:
+    name: publish the tag's release
+    needs: files
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    permissions:
+      contents: write
+      id-token: write
+      attestations: write
+    steps:
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: release-files
+          path: ${{ runner.temp }}/release
+      - name: Build provenance for every file
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-path: ${{ runner.temp }}/release/*
+      - name: The release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/release"
+          sha256sum --check SHA256SUMS
+          printf 'MOSS'"'"'s builds of the Craft editors, made by this repository'"'"'s release workflow from %s.\nEach file is in SHA256SUMS and has build provenance (gh attestation verify <file> --repo %s).\n' "$TAG" "$GITHUB_REPOSITORY" > "$RUNNER_TEMP/notes.md"
+          gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --verify-tag --title "$TAG" --notes-file "$RUNNER_TEMP/notes.md" ./*

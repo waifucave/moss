@@ -16,7 +16,21 @@ export const AccountDeletionStep = z.enum(["hooks", "push", "handshake", "sign-i
 export type AccountDeletionStep = z.infer<typeof AccountDeletionStep>;
 import { SignedCardAnswer } from "./approvals";
 import { coreEvent, defineEvent, defineMethod } from "./rpc";
-import { UserMessageInput } from "./sessions";
+import { CommandApprovalNote, UserMessageInput } from "./sessions";
+
+/** The add card's sentence and rows (`device-add`, raised by the engine's `devices/rpc.ts`): the engine writes them and the app's sealed
+ *  pages read them back, so the four words are drawn large and numbered on the card the engine opens and nowhere else. The words are
+ *  carried by no new field: they stay in the card's `what` text, exactly as before. */
+export const ADD_CARD_WORDS_LEAD = "Check that these four words are the same on the other device's screen: ";
+/** The add card's rows: what the other device calls itself, what it says it is, and the computer it would join. */
+export const ADD_CARD_ROW_LABELS = { name: "The name it gives itself", kind: "What it says it is", joins: "It would join" } as const;
+/** The four words of an add card's `what` text, or `undefined` when the text is not the engine's own sentence with four words. */
+export function addCardWordsOf(what: unknown): readonly [string, string, string, string] | undefined {
+  if (typeof what !== "string" || !what.startsWith(ADD_CARD_WORDS_LEAD)) return undefined;
+  const words = what.slice(ADD_CARD_WORDS_LEAD.length).split(" ");
+  if (words.length !== 4 || !words.every((w) => /^[a-z]+(?:-[a-z]+)*$/.test(w) && w.length <= 24)) return undefined;
+  return [words[0]!, words[1]!, words[2]!, words[3]!];
+}
 
 export const DeviceKind = z.enum(["desktop", "server", "cloud", "phone", "browser"]);
 export type DeviceKind = z.infer<typeof DeviceKind>;
@@ -110,6 +124,8 @@ export const DeviceView = z.object({
   hasDisplay: z.boolean().optional(),
   /** For a phone: the app it paired as (`PhoneApp`); absent for any other device and for a phone that recorded none. */
   app: PhoneApp.optional(),
+  /** Apps authenticated for this phone, grouped only after a signed introduction. */
+  apps: z.array(PhoneApp).max(2).optional(),
   online: z.boolean(),
   link: LinkView.optional(),
   /** A computer's answer keys, each program's as four words in the pairing card's short form (lane XC, xc-6): this
@@ -185,6 +201,7 @@ export const PairingView = z.object({
   /** What the QR encodes. */
   qr: utf16(4096).optional(),
   words: z.array(utf16(32)).length(4).optional(),
+  peerName: utf16(63, 1).optional(),
   expiresAt: Timestamp,
 });
 
@@ -198,7 +215,10 @@ export const SyncStream = utf16(256, 1).regex(/^[a-z][a-z-]*(:[A-Za-z0-9._:/-]+)
 /** What a peer's sync entry can never grant by itself (review N7): every §5.5 sensitive change. A plugin's OK, a
  *  computer's level, a saved rule, a raised routine level; adding or revoking a device and choosing the main computer;
  *  a development folder, a trusted repo, a connector permission; the 18+ confirmation; and a replaced provider
- *  credential. */
+ *  credential. The one exception is the owner's ruling of 2026-12-12 ("carry the OK"): the synced plugin list's record may
+ *  carry the person's OK for a plugin's tree (`plugin-ok`, kept here as the label of that card), and a computer counts it
+ *  only for the same tree hash, computed there from its own files, from a record and an OK of computers of the person's
+ *  now. A different or changed tree still asks. */
 export const PEER_STREAM_GRANTS = [
   "plugin-ok", "computer-level", "saved-rule", "routine-level-raise", "device-add", "device-revoke", "main-computer",
   "dev-folder", "repo-trust", "connector-permission", "adult-confirmation", "provider-credential",
@@ -221,8 +241,34 @@ const ConnSeq = z.number().int().nonnegative().max(Number.MAX_SAFE_INTEGER);
 
 /** An Ed25519 public key or signature, base64. */
 const Base64Key = utf16(256, 1).regex(/^[A-Za-z0-9+/]+={0,2}$/);
+/** A sending computer's id for one delivery over the link (`link.session.deliver`, `link.session.stop`). */
+export const DeliveryId = utf16(128, 8).regex(/^[A-Za-z0-9_-]+$/);
+
+/** The link hello's feature of a computer whose `link.session.deliver` takes a notice's `approval` (a bot's command that
+ *  waited for the person). A sender leaves the field out for a computer whose hello doesn't name it: an older MOSS takes
+ *  the notice without it. */
+export const LINK_FEATURE_APPROVAL_NOTE = "session-deliver.approval";
+
+export const PhonePush = z.object({
+  v: z.literal(1), front: z.boolean().optional(), off: z.boolean().optional(),
+  registration: z.object({
+    app: PhoneApp, env: z.enum(["sandbox", "production", "fcm"]), token: z.string().min(64).max(4096),
+    publicKey: z.string().length(43), at: Timestamp, signature: z.string().length(86),
+  }).optional(),
+});
+export type PhonePush = z.infer<typeof PhonePush>;
 
 export const DEVICES_METHODS = {
+  phonePush: defineMethod({
+    name: "phone.push", owner: "H", roles: ["remote"], userOnly: true,
+    params: PhonePush,
+    result: z.object({
+      v: z.literal(1), status: z.enum(["setup", "ready", "registered", "off"]),
+      account: z.string().optional(), device: DeviceId.optional(), phone: DeviceId.optional(),
+      kid: z.string().length(22).optional(), key: z.string().length(43).optional(),
+    }),
+    doc: "A paired phone reports presence, requests the signing context, registers for sealed alerts or withdraws.",
+  }),
   deviceList: defineMethod({
     name: "device.list", owner: "H", roles: ["app", "cli", "remote", "layer"], capability: "devices.read",
     params: Empty, result: z.object({ devices: z.array(DeviceView) }),
@@ -236,7 +282,7 @@ export const DEVICES_METHODS = {
   deviceRevoke: defineMethod({
     name: "device.revoke", owner: "H", roles: ["app", "cli", "remote"], userOnly: true, change: "sensitive",
     params: z.object({ id: DeviceId }), result: ChangeResult,
-    doc: "Revokes a device: its links are cut at once and a guided rotation of synced keys starts (§8.1).",
+    doc: "Revokes a device: its links are cut at once, and the person is told which keys and sign-ins that computer held (§8.1).",
   }),
   devicePairBegin: defineMethod({
     name: "device.pair.begin", owner: "H", roles: ["app", "cli"], userOnly: true,
@@ -246,13 +292,13 @@ export const DEVICES_METHODS = {
   devicePairJoin: defineMethod({
     name: "device.pair.join", owner: "H", roles: ["app", "cli"], userOnly: true,
     params: z.object({ code: utf16(4096, 1) }), result: PairingView,
-    doc: "Joins another device's pairing by its code or QR payload; both then show the same four words: on the engine's sealed add card, which it raises itself for an app caller (the result carries no words), or in the user's own terminal (the words come back, and `device.pair.confirm` is the check).",
+    doc: "Joins by code or QR. The joining app shows the returned name and words while the host approves its card. A terminal still confirms the words.",
   }),
   devicePairConfirm: defineMethod({
     name: "device.pair.confirm", owner: "H", roles: ["app", "cli"], userOnly: true, change: "sensitive",
     params: z.object({ pairingId: utf16(128, 1), words: z.array(utf16(32)).length(4) }),
     result: ChangeResult,
-    doc: "Confirms the four words typed by the user's own terminal (no card), or, from an app that holds them, asks for the sealed add card the engine raises anyway (once per pairing). A page of a plugin never holds the words and the app's door does not offer it this call.",
+    doc: "Confirms the four words typed by the user's own terminal (no card), or, from an app that holds them, asks for the sealed add card the engine raises anyway (once per pairing). The app's door does not offer this call to pages.",
   }),
   devicePairCancel: defineMethod({
     name: "device.pair.cancel", owner: "H", roles: ["app", "cli"], userOnly: true,
@@ -382,11 +428,20 @@ export const DEVICES_METHODS = {
       id: SessionId,
       /** The sending computer's tree name; the receiver refuses one that isn't the link's peer. */
       computer: ComputerName,
+      /** The sender's id for this delivery, the same on every try (its outbox resends until the receiver answers): the
+       *  receiver takes a delivery once, and answers a repeat with the first answer. Absent from an older sender. */
+      deliveryId: DeliveryId.optional(),
       input: z.discriminatedUnion("from", [
         // `depth`: how far the exchange has gone without the person (the loop brake, sessions/exchange-depth.ts); the receiver
         // reads one beyond its limit as the limit.
         z.strictObject({ from: z.literal("bot"), bot: BotId, session: SessionId, text: utf16(1_000_000), depth: z.number().int().nonnegative().max(1_000).optional() }),
         z.strictObject({ from: z.literal("agent"), agent: utf16(128, 1), text: utf16(1_000_000), depth: z.number().int().nonnegative().max(1_000).optional() }),
+        /** Another session's `SendMessage` (§9.5): `session` is the sending session, which the receiver's own copy of it
+         *  must say runs on the sending computer; the protocol's reach rule (`reachRefusal`) judges it there. */
+        z.strictObject({ from: z.literal("session"), session: SessionId, text: utf16(1_000_000), depth: z.number().int().nonnegative().max(1_000).optional() }),
+        /** The engine's own word to a session that runs on the receiving computer (a message it sent wasn't delivered):
+         *  never the person's; it starts a turn as the engine's notice does. */
+        z.strictObject({ from: z.literal("notice"), label: utf16(120, 1), text: utf16(1_000_000), approval: CommandApprovalNote.optional() }),
         z.strictObject({ from: z.literal("routine"), routine: utf16(128, 1), name: utf16(200), sideThread: SessionId, text: utf16(1_000_000), failed: z.boolean().optional() }),
         /** An agent's final report reaching its bot. */
         z.strictObject({
@@ -398,7 +453,25 @@ export const DEVICES_METHODS = {
       ]),
     }),
     result: z.object({ disposition: z.enum(["turn", "interrupted", "folded", "queued", "note"]), seq: z.number().int().nonnegative() }),
-    doc: "A bot's, an agent's or a routine's message, or an agent's final report, to a session that runs on this computer, from the computer that sent it.",
+    doc: "A bot's, an agent's, another session's or a routine's message, or an agent's final report, to a session that runs on this computer, from the computer that sent it.",
+  }),
+  linkSessionStop: defineMethod({
+    /** `TaskStop` (or a session's end) asked on a computer that holds only a copy of the session: the computer running
+     *  it stops it. Taken only from a paired computer running moss-core whose tree name is `computer`, and never for a
+     *  bot's main conversation. */
+    name: "link.session.stop", owner: "H", roles: ["peer"],
+    params: z.object({
+      id: SessionId,
+      computer: ComputerName,
+      /** The sender's id for this stop, the same on every try. */
+      deliveryId: DeliveryId.optional(),
+      reason: utf16(200).optional(),
+      /** How many of the session's records the sender's copy held when the stop was asked: the receiver refuses the stop
+       *  when the person wrote to the session after them (a stop that waited must not end what they went on with). */
+      seenSeq: z.number().int().nonnegative().max(Number.MAX_SAFE_INTEGER).optional(),
+    }),
+    result: z.object({ stopped: z.boolean() }),
+    doc: "Stops a session that runs on this computer, asked by the computer that holds its copy.",
   }),
   peerSessionDeliver: defineMethod({
     name: "peer.session.send", owner: "D", roles: ["peer"],
@@ -412,7 +485,7 @@ export const DEVICES_METHODS = {
       sentAt: Timestamp,
     }),
     result: z.object({ seq: z.number().int().nonnegative() }),
-    doc: "A user's message from another device, for a bot that thinks here (§6.4). The receiver verifies the sending device's signature over the session, message id, message hash and send time; without a good one the turn it starts isn't the user's (review N3).",
+    doc: "A user's message from another device, for a session that runs here: a bot's conversation that thinks here, or an agent or a coding session (§6.4). The receiver verifies the sending device's signature over the session, message id, message hash and send time; without a good one the turn it starts isn't the user's (review N3).",
   }),
   syncHeads: defineMethod({
     name: "sync.heads", owner: "H", roles: ["peer"],

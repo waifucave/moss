@@ -47,7 +47,7 @@ async function twoComputers(): Promise<{ alpha: TestComputer; beta: TestComputer
   return { alpha, beta };
 }
 
-describeWithEmbeddedRuntime("a bot's tools on another computer's files (lane XC, the hand-off)", (spawn) => {
+describeWithEmbeddedRuntime("a bot's tools on another environment's files (lane XC, the hand-off)", (spawn) => {
   type Asked = { tool: string; computer: string; reason: string; plugin?: string };
   function driverOn(c: TestComputer, o: { hooks?: TurnHooks; level?: Level; may?: { act: boolean }; askHere?: (q: Asked) => boolean; runs?: string[] } = {}) {
     const bot: EffectiveBot = { id: "luna", name: "Luna", instructions: "You are Luna.", model: "winter-test/calls", modelFrom: "user", userLayer: [] };
@@ -128,7 +128,7 @@ describeWithEmbeddedRuntime("a bot's tools on another computer's files (lane XC,
       const started = Date.now();
       const second = results(await driver.turn(user(call("Read", { file_path: "home/Beta/x.md" })), control()));
       expect(second[0]?.isError).toBe(true);
-      expect(second[0]?.content).toContain("computer offline");
+      expect(second[0]?.content).toContain("environment offline");
       expect(Date.now() - started).toBeLessThan(15_000);
     } finally {
       await driver.stop();
@@ -165,7 +165,7 @@ describeWithEmbeddedRuntime("a bot's tools on another computer's files (lane XC,
     }
   }, 90_000);
 
-  darwinTest("a move between Alpha and Beta raises one card that binds both computers", async () => {
+  darwinTest("a move between Alpha and Beta raises one card that binds both environments", async () => {
     const phone = await makePhone();
     const { alpha, beta } = await judgedComputers(phone);
     mkdirSync(join(alpha.home, "site"), { recursive: true });
@@ -183,7 +183,7 @@ describeWithEmbeddedRuntime("a bot's tools on another computer's files (lane XC,
   }, 90_000);
 
   // The review of 1b (blockers 1 and 2, should-fixes 3 and 4).
-  darwinTest("a plugin's rewrite is what runs on Beta; a plugin's ask raises this computer's card before the call goes, and Beta's level decides its own", async () => {
+  darwinTest("a plugin's rewrite is what runs on Beta; a plugin's ask raises this environment's card before the call goes, and Beta's level decides its own", async () => {
     const phone = await makePhone();
     const { alpha, beta } = await judgedComputers(phone);
     await beta.node.registry.setLevel("Beta", "automatic", { via: "terminal" });
@@ -293,7 +293,7 @@ describeWithEmbeddedRuntime("a bot's tools on another computer's files (lane XC,
     }
   }, 90_000);
 
-  darwinTest("a plugin that asks before a Read on Beta: this computer's card, every time; a no reads nothing", async () => {
+  darwinTest("a plugin that asks before a Read on Beta: this environment's card, every time; a no reads nothing", async () => {
     const { alpha, beta } = await twoComputers();
     writeFileSync(join(beta.home, "tax.md"), "PROBE-TAX");
     const hooks: TurnHooks = { ...NO_HOOKS, toolBefore: async (_s, tool, input) => (tool.name === "Read" ? { ask: "reads of tax files are asked", input } : { input }) };

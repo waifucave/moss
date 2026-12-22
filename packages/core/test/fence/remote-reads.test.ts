@@ -6,7 +6,7 @@
 //   0.0.94's allowRead): another session's folder, made at any time, even while a command runs, stays unreadable; `run/` is one plain deny, whole (Linux's runtime then mounts an empty folder over it for a command's
 //   whole life, so what `run/` gains later is never seen: tree-pictures.e2e.test.ts proves it live on macOS and Linux);
 // - the folder's name is the engine's own session id (or its hash), one per id on a disk that folds letter case.
-import { describe, expect, test } from "bun:test";
+import { afterAll, describe, expect, test } from "bun:test";
 import { existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, posix, win32 } from "node:path";
@@ -20,6 +20,9 @@ const PROFILES: { os: Os; home: string; moss: string }[] = [
   { os: "linux", home: "/home/me", moss: "/home/me/.moss" },
   { os: "windows", home: "C:\\Users\\me", moss: "C:\\Users\\me\\.moss" },
 ];
+// The macOS and Linux profiles' temp folder: one of this file's own, so drawing a profile never walks the machine's /tmp.
+const RR_TEMP = realpathSync(mkdtempSync(join(tmpdir(), "moss-rr-temp-")));
+afterAll(() => rmSync(RR_TEMP, { recursive: true, force: true }));
 const BOT = { kind: "session", sessionId: "b_luna", sessionKind: "bot", bot: "luna" } as const;
 
 /** A path as the deny lists' `/`-joined form compares it (Windows' `\` as `/`). */
@@ -32,7 +35,7 @@ const readDeniedWith = (r: { denyRead: readonly string[]; allowRead: readonly st
 describe("remote-reads: never written by a bot, read only by its own session; run/ denied whole", () => {
   for (const { os, home, moss } of PROFILES) {
     const p = os === "windows" ? win32 : posix;
-    const fence = new MossFence({ os, home, mossHome: moss, temp: os === "windows" ? "C:\\Temp" : "/tmp", canonical: (x) => x });
+    const fence = new MossFence({ os, home, mossHome: moss, temp: os === "windows" ? "C:\\Temp" : RR_TEMP, canonical: (x) => x });
     const reads = p.join(moss, REMOTE_READS);
     const run = p.join(moss, "run");
     const own = remoteReadsFolder(moss, "b_luna", os);
@@ -86,7 +89,7 @@ describe("remote-reads: never written by a bot, read only by its own session; ru
         for (const n of others) {
           for (const x of [p.join(reads, n), p.join(reads, n, "a.png")]) expect([x, readDeniedWith(after, x, os)]).toEqual([x, true]);
         }
-      }, 30_000); // drawing the Linux profile on a Mac asks git for its places, a few seconds
+      }, 20_000); // drawing the Linux profile takes seconds even over an empty temp folder (the draw's run-later denies and link chains steps)
     }
   }
 });

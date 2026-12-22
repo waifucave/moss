@@ -1,0 +1,292 @@
+// A SESSION'S PROJECT KEYS: the agent SDK's `compatibilityKeys` (its transcripts', its memory's and its temp folder's key)
+// and MOSS's own memory root (`repoRootFor`), worked out once when MOSS starts a session's runtime child and kept in memory
+// for that child's life; a new child (a resume, a restart, a respawn) works them out again. Nothing is stored. The runtime
+// keeps its own key the same way (once per child module), so the two sides agree for the child's whole life: a `git init`
+// in the folder during a session changes neither until the next start.
+//
+// The answer can wait on the disk (git, or the files git reads) for seconds, so it is never worked out on the engine's
+// main thread: each start asks a fresh Worker (`project-keys-worker.ts`), and the start waits for it with the loop free,
+// with no time limit for a local folder (a key made up in its place would hide the folder's memory). After 2 s, and every
+// 2 s after, the start's log says what it waits for. A Worker that started and then died or failed is tried once more in
+// a fresh one; when that fails too, the start fails with one plain sentence naming the folder and the reason, nothing is
+// kept under any key, and the next start asks again. A Worker that could not be made at all (a build without its entry)
+// is a build fault: the start works the keys out directly, as before, and says so in one error line.
+//
+// A cwd in a live folder (another computer's files, `fence/live-folder.ts`) never reaches the Worker: no repository
+// question is asked through the mount, and its keys come from its path alone, spelled the same however the cwd was
+// written: the live folder's own path (its mount point and the rest), never resolved through the mount.
+import { compatibilityKeys, transcriptProjectKey } from "@waifucave/clover-agent-sdk";
+import { existsSync, realpathSync } from "node:fs";
+import { isAbsolute, join, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
+import { knowRepoRoot, repoRootFor, repoRootKnown, setLiveFolderRoot } from "../agent/memory-dir";
+import { inCompiledBinary } from "../fence/linux-fence-args";
+import { liveMounts, type LiveMounts } from "../fence/live-mounts";
+import { during } from "../loop-watch";
+import { askGitTop } from "./git-top";
+import { gitRootKnown, knowGitRoot } from "./run-home-input";
+import { windowsMountTreePath } from "../mount/windows-mounts";
+import { hostOs } from "../tree/names";
+import type { MemberFiles, ProjectKeysAnswer } from "./project-keys-worker";
+
+export interface ProjectKeys {
+  transcriptProjectKey: string;
+  memoryProjectKey: string;
+  tempProjectKey: string;
+  /** The folder MOSS files the session's memory under (`memoryProjectKeyFor`'s root). */
+  mossMemoryRoot: string;
+  /** The folder's own git top (`gitRootFor`'s answer: the project tier's and the local scope's root), null outside git. */
+  gitTop: string | null;
+}
+
+/** The `compile:core` entry the Worker is reached by in a compiled engine (packages/cli/src/project-keys-worker.ts). */
+export const COMPILED_PROJECT_KEYS_WORKER_ENTRY = "./project-keys-worker.ts";
+
+/** The Worker could not be made or never loaded (a build fault), as opposed to one that started and then failed. */
+export class ProjectKeysWorkerUnavailable extends Error {
+  constructor(readonly entry: string, why: string) {
+    super(`the project keys' worker entry ${entry} couldn't be loaded (${why})`);
+    this.name = "ProjectKeysWorkerUnavailable";
+  }
+}
+
+/** A start that couldn't get its keys: its one sentence is what the person is told. */
+export class ProjectKeysRefusal extends Error {
+  constructor(readonly cwd: string, readonly reason: string) {
+    super(`this session can't start: MOSS couldn't work out the folder keys for ${cwd} (${reason}); nothing was written, and starting it again tries again`);
+    this.name = "ProjectKeysRefusal";
+  }
+}
+
+let entryForTests: string | undefined;
+/** Tests: the Worker entry (a file path) in place of the real one; none puts it back. */
+export function setProjectKeysWorkerEntryForTests(entry?: string): void {
+  entryForTests = entry;
+}
+
+function workerEntry(): string {
+  if (entryForTests !== undefined) return entryForTests;
+  return inCompiledBinary() ? COMPILED_PROJECT_KEYS_WORKER_ENTRY : fileURLToPath(new URL("./project-keys-worker.ts", import.meta.url));
+}
+
+/** One question to a fresh Worker. */
+export function prepareMemberFiles(files: MemberFiles): Promise<void> {
+  return during("project member: prepare session files", () => askWorker(files));
+}
+
+function askWorker(cwd: string): Promise<ProjectKeys>;
+function askWorker(files: MemberFiles): Promise<void>;
+function askWorker(request: string | MemberFiles): Promise<ProjectKeys | void> {
+  const entry = workerEntry();
+  let w: Worker;
+  try {
+    w = new Worker(entry);
+  } catch (err) {
+    return Promise.reject(new ProjectKeysWorkerUnavailable(entry, err instanceof Error ? err.message : String(err)));
+  }
+  return new Promise<ProjectKeys | void>((resolvePromise, reject) => {
+    let ready = false;
+    let settled = false;
+    const done = (f: () => void): void => {
+      if (settled) return;
+      settled = true;
+      try { w.terminate(); } catch { /* already gone */ }
+      f();
+    };
+    w.onmessage = (e: MessageEvent) => {
+      const m = e.data as { ready?: boolean } & ProjectKeysAnswer;
+      if (m.ready === true) { ready = true; w.postMessage(typeof request === "string" ? { cwd: request } : request); return; }
+      if (typeof request !== "string") {
+        done(() => m.ok && m.prepared ? resolvePromise() : reject(new Error("Could not prepare the member's session files.")));
+        return;
+      }
+      if (m.ok && m.keys !== undefined) done(() => resolvePromise(m.keys!));
+      else done(() => reject(new Error(m.error ?? "its thread answered without keys")));
+    };
+    w.onerror = (e: ErrorEvent) => {
+      // The first line, without the runtime's "error:" (the stack is not the person's to read).
+      const said = e.message || "";
+      const thrown = (e as ErrorEvent & { error?: unknown }).error;
+      const why = (thrown instanceof Error ? thrown.message : /(?:^|\n)\s*(?:uncaught\s+)?error:\s*([^\n]+)/i.exec(said)?.[1] ?? said.split("\n")[0] ?? "").trim() || "its thread failed";
+      e.preventDefault?.();
+      done(() => reject(ready ? new Error(why) : new ProjectKeysWorkerUnavailable(entry, why)));
+    };
+    w.addEventListener("close", () => done(() => reject(ready ? new Error("its thread ended without an answer") : new ProjectKeysWorkerUnavailable(entry, "it ended before it loaded"))));
+  });
+}
+
+/** A Worker's answer, asked once more in a fresh one after any failure (one that died while loading too). What the
+ *  second failure was decides: a Worker that couldn't be made or loaded again is a build fault (worked out here, one
+ *  error line), any other failure is the start's refusal. */
+async function askWorkerTwice(cwd: string, said: (line: string) => void): Promise<ProjectKeys> {
+  const fallBack = (err: ProjectKeysWorkerUnavailable): ProjectKeys => {
+    console.error(`[project keys] ${err.message}: worked out on the engine's thread instead (a build fault)`);
+    return keysHere(cwd);
+  };
+  try {
+    return await during("project keys: worked out off the loop", () => askWorker(cwd));
+  } catch (first) {
+    said(`[project keys] ${cwd}: the thread working them out failed (${(first as Error).message}); asking a fresh one`);
+    try {
+      return await during("project keys: worked out off the loop", () => askWorker(cwd));
+    } catch (second) {
+      if (second instanceof ProjectKeysWorkerUnavailable) return fallBack(second);
+      throw new ProjectKeysRefusal(cwd, (second as Error).message);
+    }
+  }
+}
+
+/** Today's direct answer, on this thread. */
+function keysHere(cwd: string): ProjectKeys {
+  const k = compatibilityKeys(cwd);
+  return { transcriptProjectKey: k.transcriptProjectKey, memoryProjectKey: k.memoryProjectKey, tempProjectKey: k.tempProjectKey, mossMemoryRoot: repoRootFor(cwd), gitTop: askGitTop(cwd) };
+}
+
+/** A cwd in a live folder: its keys from its path alone, spelled as the live folder's own path (the mount point and the
+ *  rest), whatever spelling it came in (through a link, `..`, another case where the volume folds case, `home\<Computer>`
+ *  on Windows). The walk that finds it stops at the mount point: nothing under it is looked at. */
+export function liveFolderKeys(cwd: string, live: Pick<LiveMounts, "treePathOf" | "points"> = liveMounts, os = hostOs()): ProjectKeys | undefined {
+  if (live.points().length === 0) return undefined;
+  let tree: string | undefined;
+  try { tree = windowsMountTreePath(live, os, cwd); } catch { tree = undefined; }
+  if (tree === undefined) return undefined;
+  const [, computer, ...rest] = tree.split("/");
+  const fold = (x: string): string => (os === "linux" ? x : x.toLowerCase());
+  const point = live.points().find((p) => fold(p.split(/[\\/]/).at(-1) ?? "") === fold(computer ?? ""));
+  const own = point === undefined ? resolve(cwd) : rest.length === 0 ? point : join(point, ...rest);
+  const key = transcriptProjectKey(own);
+  return { transcriptProjectKey: key, memoryProjectKey: key, tempProjectKey: key, mossMemoryRoot: own, gitTop: own };
+}
+
+// Every project root the engine reads (repoRootFor, gitRootFor, projectScopeRootFor: the saved rules' key, the project
+// tier, the fence's project paths) takes a live folder's from its path too: git is never asked through a mount. The
+// answer is kept per folder until a live folder is added or removed (the walk that finds it reads the disk here).
+const liveRoots = new Map<string, string | undefined>();
+let liveRootsAt = -1;
+setLiveFolderRoot((cwd) => {
+  if (liveMounts.points().length === 0) return undefined;
+  if (liveRootsAt !== liveMounts.revision) { liveRoots.clear(); liveRootsAt = liveMounts.revision; }
+  if (liveRoots.has(cwd)) return liveRoots.get(cwd);
+  const root = liveFolderKeys(cwd)?.mossMemoryRoot;
+  liveRoots.set(cwd, root);
+  return root;
+});
+
+/** What each child's start worked out, by session; and the newest for each folder, for a caller that names no session. */
+const bySession = new Map<string, { cwd: string; keys: ProjectKeys }>();
+const byCwd = new Map<string, ProjectKeys>();
+const toldHere = new Set<string>();
+
+/** Keeps a start's keys for its child (replacing the last child's). */
+export function keepProjectKeys(sessionId: string | undefined, cwd: string, keys: ProjectKeys): void {
+  if (sessionId !== undefined) bySession.set(sessionId, { cwd, keys });
+  byCwd.set(cwd, keys);
+}
+
+/** Forgets what was kept (tests). */
+export function forgetProjectKeys(): void {
+  bySession.clear();
+  byCwd.clear();
+  toldHere.clear();
+  liveRoots.clear();
+}
+
+/** Forgets what a session's child started with (the session's driver left the table: its next start works them out). */
+export function forgetSessionProjectKeys(sessionId: string): void {
+  bySession.delete(sessionId);
+}
+
+/** For a caller that can't wait: the keys this session's child started with, else the newest start's for the folder.
+ *  A live folder's from its path. With neither, worked out here as before, and said once per folder: no start kept them. */
+export function keptProjectKeys(cwd: string, sessionId?: string): ProjectKeys {
+  const mine = sessionId === undefined ? undefined : bySession.get(sessionId);
+  if (mine !== undefined && mine.cwd === cwd) return mine.keys;
+  const kept = byCwd.get(cwd);
+  if (kept !== undefined) return kept;
+  const live = liveFolderKeys(cwd);
+  if (live !== undefined) return live;
+  if (!toldHere.has(cwd)) {
+    toldHere.add(cwd);
+    console.error(`[project keys] ${cwd}: worked out on the engine's thread (no start kept them)`);
+  }
+  return keysHere(cwd);
+}
+
+/** The session's temp folder's key, which asks no repository question (`compatibilityKeys`' cwd key: the folder's real
+ *  path): what its child started with, else a live folder's from its path, else from the folder's real path here. */
+export function tempProjectKeyFor(cwd: string, sessionId?: string): string {
+  const mine = sessionId === undefined ? undefined : bySession.get(sessionId);
+  if (mine !== undefined && mine.cwd === cwd) return mine.keys.tempProjectKey;
+  const kept = byCwd.get(cwd);
+  if (kept !== undefined) return kept.tempProjectKey;
+  const live = liveFolderKeys(cwd);
+  if (live !== undefined) return live.tempProjectKey;
+  let real = resolve(cwd);
+  try { real = realpathSync(real); } catch { /* as written, as the SDK takes it */ }
+  return transcriptProjectKey(process.platform === "darwin" ? real.normalize("NFC") : real);
+}
+
+/** Every second this long, while a start waits for its keys, the log says so (tests shorten it). */
+const WAIT_SAID_EVERY_MS = 2_000;
+
+/** A start's keys, worked out off the loop (see the head of this file); kept for `sessionId`'s child once known. */
+export async function projectKeysForStart(cwd: string, o: { sessionId?: string; log?: (line: string) => void; saidEveryMs?: number } = {}): Promise<ProjectKeys> {
+  const live = liveFolderKeys(cwd);
+  if (live !== undefined) {
+    keepProjectKeys(o.sessionId, cwd, live);
+    return live;
+  }
+  const log = o.log ?? ((line: string) => console.error(line));
+  const started = Date.now();
+  const every = o.saidEveryMs ?? WAIT_SAID_EVERY_MS;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const say = (): void => {
+    log(`[project keys] working out the project's keys for ${cwd} (${Math.round((Date.now() - started) / 1000)} s so far)`);
+    timer = setTimeout(say, every);
+  };
+  timer = setTimeout(say, every);
+  try {
+    const keys = await askWorkerTwice(cwd, log);
+    keepProjectKeys(o.sessionId, cwd, keys);
+    seedRoots(cwd, keys);
+    return keys;
+  } finally {
+    if (timer !== undefined) clearTimeout(timer);
+  }
+}
+
+/** A start's answers kept as `repoRootFor`'s and `gitRootFor`'s, so the engine's thread asks git nothing for the folder. */
+function seedRoots(cwd: string, keys: ProjectKeys): void {
+  try { knowRepoRoot(cwd, keys.mossMemoryRoot); } catch { /* its folder can't be resolved: repoRootFor answers for itself */ }
+  knowGitRoot(cwd, keys.gitTop);
+}
+
+/** Keys for a list of folders, off the loop, each once (the memory-key migration, the boot's record backfill): no
+ *  session keeps them, and each folder's repository root is seeded so `repoRootFor` on the engine's thread asks git
+ *  nothing for it afterwards. A folder the Worker fails twice for throws (`ProjectKeysRefusal`). */
+export async function projectKeysOffLoop(cwds: Iterable<string>, said: (line: string) => void = (line) => console.error(line)): Promise<Map<string, ProjectKeys>> {
+  const out = new Map<string, ProjectKeys>();
+  for (const cwd of new Set(cwds)) {
+    const live = liveFolderKeys(cwd);
+    if (live !== undefined) { out.set(cwd, live); continue; }
+    const keys = await askWorkerTwice(cwd, said);
+    seedRoots(cwd, keys);
+    out.set(cwd, keys);
+  }
+  return out;
+}
+
+/** Before a caller reads a folder's project roots on the engine's thread (`repoRootFor`, `gitRootFor`): a folder no start
+ *  has seen yet (an RPC that names it, a coding agent's start) has them worked out off the loop first and seeded. A live
+ *  folder, one already known, or anything that isn't an existing absolute folder: nothing to do. A folder its thread failed
+ *  twice for is said, and the caller works it out itself. */
+export async function projectRootsOffLoop(cwd: unknown): Promise<void> {
+  if (typeof cwd !== "string" || !isAbsolute(cwd)) return;
+  if (repoRootKnown(cwd) && gitRootKnown(cwd)) return;
+  if (!existsSync(cwd)) return;
+  try {
+    await projectKeysOffLoop([cwd], () => {});
+  } catch (err) {
+    console.error(`[project keys] ${cwd}: its project roots weren't worked out off the loop (${err instanceof Error ? err.message : String(err)}); read on the engine's thread`);
+  }
+}

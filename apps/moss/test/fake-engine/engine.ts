@@ -7,17 +7,18 @@
 //
 // It never touches a real home: the tests give it a temp folder. Everything it is asked goes to `<home>/fake/calls.jsonl`.
 import { createHmac, randomBytes } from "node:crypto";
-import { appendFileSync, existsSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
+import { appendFileSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createServer, type Server, type Socket } from "node:net";
 import { join } from "node:path";
 import {
-  encodeLine, LineDecoder, programCardAnswerSigningInput, RELEASE_DOOR_METHODS, releaseStanding, SURFACE_MOUNTS, MOSS_ERR,
+  ADD_CARD_ROW_LABELS, ADD_CARD_WORDS_LEAD, BotFaceInput, encodeLine, LineDecoder, programCardAnswerSigningInput, RELEASE_DOOR_METHODS, releaseStanding, SURFACE_MOUNTS, MOSS_ERR,
   type ActivityState, type Card, type CardPlacement, type RoutineView, type Surface,
 } from "@waifucave/moss-protocol";
 import { FakeActivityFeed, FakeBotRecords, FakeCardRouter, FakeLivePictures, FakeProgramAnswerKeys, FakeToolSettings } from "@waifucave/moss-core/contracts/fakes";
 import type { Clock, TimerHandle } from "@waifucave/moss-core/contracts";
 import { daemonEndpoint } from "../../src/main/client";
-import { BOTS, botId, cardsAt, MEMORY, MODELS, PLUGINS, routinesOf, TOOL_VALUES } from "./fixtures";
+import { BOTS, botId, cardsAt, sealedCard, LONG_MODELS, MEMORY, MODELS, PLUGINS, README_BOTS, README_DEFAULT_MODEL, README_MODELS, readmeCardsAt, routinesOf, TOOL_VALUES } from "./fixtures";
+import { FakeSettings } from "./settings";
 
 export const FAKE_DEVICE = "devstudio0000000001";
 
@@ -49,6 +50,8 @@ export interface FakeEngineOptions {
   updateIdle?: () => boolean;
   /** What `release.bring` answers (default: `waiting`, or `switching` with `now`). */
   bring?: (p: { release: string; bundlePath: string; now?: boolean }) => "waiting" | "switching";
+  /** What `models.list` lists instead of the fixture's models. */
+  models?: readonly unknown[];
   /** A PNG for the live picture's frames; none: no picture. */
   picturePng?: Uint8Array;
   /** How often a followed picture sends a frame. */
@@ -60,13 +63,34 @@ export interface FakeEngineOptions {
   /** A tool call running on a bot's main session: sent as a `tool_call` event when MOSS attaches to that session (the
    *  status line takes a file's base name or a site's host from its input; the conversation never draws it). */
   running?: Record<string, { name: string; argsJson: string; displayTitle?: string }>;
+  /** A pairing that reaches its four words right after `device.pair.begin`: the other device's name, and the engine's add card raised for it
+   *  (the renders' pairing scenes: the card, then Settings with the device paired once the card is answered yes). */
+  pairCard?: boolean;
+  /** Keep the initial scan step on screen for its own picture. */
+  pairScanWhileFile?: string;
   /** No approval cards at all (a render of a scene that is about something else: its sealed fields cannot draw offscreen). */
   noCards?: boolean;
+  /** A third card waiting (Cobalt's): the strip scene with three cards. */
+  thirdCard?: boolean;
+  /** Juniper's short card and one long card: the strip scene with a card too tall for the strip's room. */
+  longCard?: boolean;
+  /** Bots drawn under another name (by id: the fixture's id stays, so a scene still opens it by that): the renders' long name. */
+  names?: Record<string, string>;
   longTalk?: { bot: string; messages: number; /** The words of message `i` (0-based; even ones are the person's). Default: "Long message N". */ text?: (i: number) => string };
+  /** While this file exists `models.list` answers `LONG_MODELS` (the renders' long-model scene: the page's own process writes it). */
+  longModelsWhileFile?: string;
   /** While this file exists `account.status` answers signed out (the renders' signed-out Account scene: the page's own process writes it). */
   signedOutWhileFile?: string;
+  /** The lease `main.get` answers at first (default: held here, on Studio). */
+  lease?: Record<string, unknown>;
+  /** While this file exists `main.get` answers the lease its contents name (`running`: Laptop runs the bots;
+   *  `paused`: Laptop runs them but can't be reached; the renders' lease scenes: the page's own process writes it). */
+  leaseWhileFile?: string;
   /** What `host.status` answers (the background host's state). */
   host?: { state: string; crashes: number; since: number; gaveUp?: boolean };
+  /** Which made-up world it serves: the tests' (default) or the README pictures' (`README_BOTS`, its one card, the catalog's
+   *  current models, no plugin that isn't in this build). */
+  world?: "test" | "readme";
 }
 
 interface Conn {
@@ -104,6 +128,8 @@ export interface FakeEngine {
   setActing(acting: boolean): void;
   /** A card the engine raises now: pending, routed, and told to every connection that follows the approvals. */
   raise(card: Card): void;
+  /** Makes the waiting cards the set a render scene names (the default two; with Cobalt's third; Juniper's with one long card): cards no longer in it are resolved, new ones raised. */
+  setCardSet(set: "default" | "three" | "long"): void;
   /** Runs before the next `card.list` is answered (a card raised between a connection's subscribe and its list). */
   beforeCardList(fn: () => void): void;
   /** Asks every app connection a request of the engine's own (`app.ping`, `app.quit`). */
@@ -113,8 +139,23 @@ export interface FakeEngine {
   /** A session event of a bot's main conversation, as the engine's log has it: kept (a page lists it) and sent to each
    *  connection following that session. Its seq, session and time are filled in. */
   say(bot: string, e: Record<string, unknown>): Record<string, unknown>;
+  /** Replaces what a bot's conversation reads as (`bot.conversation`'s pages), as the engine's does when its log was set back on
+   *  this computer: the events as given, with their own seqs; nothing is sent live. */
+  setTalk(bot: string, events: Record<string, unknown>[]): void;
+  /** Sends one event live to the connections attached to a bot's conversation, as it is (its own seq), keeping nothing. */
+  hear(bot: string, e: Record<string, unknown>): void;
   /** A core event of the `devices` area to every connection that follows it (`pairing_changed`, `device_changed`). */
   devicesEvent(e: Record<string, unknown>): void;
+  /** Drive the existing synthetic phone through the host-side display stages. */
+  previewPair(stage: "words" | "done"): void;
+  /** The lease from now on (`main.get` answers it), and a `lease_changed` event for it, as the engine sends when who
+   *  runs the bots moves. */
+  setLease(lease: Record<string, unknown>): void;
+  /** The `lease_changed` event for what `leaseWhileFile` names now (its file was written or removed). */
+  leaseFileChanged(): void;
+  /** What `plugin.auth.list` adds to the Anthropic model plugin's one sign-in from now on (key sync's `from` and `renewsOn`);
+   *  `emit` also sends `plugin_auth_changed`, as the engine does after a quiet moment when an origin moved. */
+  setAuthOrigin(o: { from?: { computer: string; at: number }; renewsOn?: { computer: string; self: boolean; waiting?: "off"; id?: string } }, emit?: boolean): void;
   /** The account `account.status` answers from now on; `emit` also sends `account_changed`, as the engine does when the sign-in finishes. */
   setAccount(account: { signedIn: boolean; provider?: string; user?: { id: string; name?: string; email?: string } }, emit?: boolean): void;
   /** What `account.signIn` answers next: the page to open (default an https address), or a refusal's sentence. */
@@ -138,18 +179,49 @@ export async function startFakeEngine(o: FakeEngineOptions): Promise<FakeEngine>
   const log: { method: string; params: unknown; conn: number }[] = [];
   const answered: { id: string; option: string; program: string }[] = [];
   let actingNow = false;
+  let pairedName: string | undefined;
+  let pairCardId: string | undefined;
+  let pairCount = 0;
   let relay: { mode: "n0" | "off" | "custom"; url?: string } = { mode: "n0" };
+  // The person's UI choices (`ui.settings`): none set at first, so the look is the system's.
+  let ui: { appearance?: "light" | "dark" | "system" } = {};
+  // "Use moss in the terminal" (cli.path.*): off at first, set by the person's press.
+  let cliPath = { available: true, on: false, say: "New terminal windows see the change; windows already open don't." };
+  // The notifier's own fields (the moss/notifications plugin): every switch at its default, on.
+  const notices: Record<string, boolean> = { needsYou: true, agentDone: true, routineFailed: true, sounds: true };
+  let authOrigin: { from?: { computer: string; at: number }; renewsOn?: { computer: string; self: boolean; waiting?: "off"; id?: string } } = {};
   let account: { signedIn: boolean; provider?: string; user?: { id: string; name?: string; email?: string } } = { signedIn: true, provider: "email", user: { id: "u_1", name: "Sam", email: "sam@example.test" } };
   let signInAnswer: { url: string } | { refuse: string } = { url: "https://accounts.example.test/start" };
+  /** How agents reach other environments (`computers.mode`): attached unless a test sets it by folder. */
+  let attachMode: "attached" | "by-folder" = "attached";
+  const disabled = new Set<string>();
+  const renamed = new Map<string, string>();
+  const toolType = { id: "bot:juniper.toolType", title: "Tool type", kind: "choice", choices: [{ value: "normal", title: "Normal tools" }, { value: "script", title: "Script tool" }], value: "normal", change: "yes" };
+  /** The lease `main.get` answers: held here unless a test (or a render scene's file) moves it. */
+  let lease: Record<string, unknown> = o.lease ?? { main: FAKE_DEVICE, holder: FAKE_DEVICE, heldBy: { kind: "self" }, epoch: 1, expiresAt: null, refresher: FAKE_DEVICE, state: "held" };
+  const leaseNow = (): Record<string, unknown> => {
+    if (o.leaseWhileFile !== undefined && existsSync(o.leaseWhileFile)) {
+      const named = readFileSync(o.leaseWhileFile, "utf8").trim();
+      const heldBy = { kind: "computer", computer: "Laptop" };
+      if (named === "paused") return { main: "devlaptop000000001", holder: "devlaptop000000001", heldBy, epoch: 2, expiresAt: 1_800_000_000_000, refresher: "devlaptop000000001", state: "unreachable" };
+      if (named === "running") return { main: "devlaptop000000001", holder: "devlaptop000000001", heldBy, epoch: 2, expiresAt: 1_800_000_000_000, refresher: "devlaptop000000001", state: "held" };
+    }
+    return lease;
+  };
   let beforeList: (() => void) | undefined;
 
   const now = Date.now();
+  const readme = o.world === "readme";
   const bots = new FakeBotRecords({ clock: realClock });
   const feed = new FakeActivityFeed();
   const pictures = new FakeLivePictures({ clock: realClock });
   const router = new FakeCardRouter({ clock: realClock, hostLive: true });
   const keys = new FakeProgramAnswerKeys();
   const tools = new FakeToolSettings();
+  const settings = new FakeSettings({
+    bots: () => bots.list().map((b) => ({ id: b.id, name: typeof b.name === "string" ? b.name : b.name.en })), mode: () => attachMode, model: "anthropic/claude-sonnet",
+    tools: () => PLUGINS.filter((p) => Object.keys(p.tools).length > 0).map((p) => ({ pluginId: p.id, name: p.name, server: p.server, tools: tools.list().filter((r) => r.server === p.server) })),
+  });
   for (const p of PLUGINS) tools.declare(p.server, { ...p.tools } as Record<string, "preload" | "on-demand">);
   for (const v of TOOL_VALUES) {
     if (v.availability !== undefined) tools.setAvailability(v.server, v.tool, v.availability);
@@ -174,9 +246,19 @@ export async function startFakeEngine(o: FakeEngineOptions): Promise<FakeEngine>
     for (const k of conns.values()) if (k.attached.has(v.mainSession)) write(k, { jsonrpc: "2.0", method: "event", params: full });
     return full;
   };
+  const setTalk = (bot: string, events: Record<string, unknown>[]): void => {
+    const v = bots.get(bot)!;
+    talk.set(bot, events.map((e) => ({ sessionId: v.mainSession, threadId: "main", ...e })));
+  };
+  const hear = (bot: string, e: Record<string, unknown>): void => {
+    const v = bots.get(bot)!;
+    const full = { sessionId: v.mainSession, threadId: "main", ...e };
+    for (const k of conns.values()) if (k.attached.has(v.mainSession)) write(k, { jsonrpc: "2.0", method: "event", params: full });
+  };
   const summaries = new Map<string, { id: string; last?: { text: string; from: "user" | "bot" | "note"; at: number }; unread: boolean }>();
-  for (const b of BOTS) {
-    const v = await bots.create({ name: b.name, ...(b.face !== undefined ? { face: b.face } : {}), ...(b.model !== undefined ? { model: b.model } : {}), ...(b.instructions !== undefined ? { instructions: b.instructions } : {}) }, { kind: "user" });
+  for (const b of readme ? README_BOTS : BOTS) {
+    const v = await bots.create({ name: b.name, ...(b.face !== undefined ? { face: b.face } : {}), ...(b.model !== undefined ? { model: b.model } : {}), ...(b.effort !== undefined ? { effort: b.effort } : {}), ...(b.instructions !== undefined ? { instructions: b.instructions } : {}) }, { kind: "user" });
+    if (o.names?.[v.id] !== undefined) await bots.edit(v.id, { name: o.names[v.id]! });
     const session = v.mainSession;
     const events: Record<string, unknown>[] = [];
     const start = now - b.ago * 60_000 - b.talk.length * 90_000;
@@ -208,8 +290,43 @@ export async function startFakeEngine(o: FakeEngineOptions): Promise<FakeEngine>
     pub.frame(o.picturePng);
     pictureId = pub.id;
   }
-  const cards = new Map<string, Card>((o.noCards === true ? [] : cardsAt(now)).map((c) => [c.id, c]));
-  for (const c of cards.values()) router.pending({ id: c.id, ...(c.session !== undefined ? { session: c.session } : {}), ...(c.bot !== undefined ? { bot: c.bot } : {}) });
+  const cards = new Map<string, Card>((o.noCards === true ? [] : readme ? readmeCardsAt(now) : cardsAt(now, o.thirdCard === true, o.longCard === true)).map((c) => [c.id, c]));
+  const routedOf = (c: Card) => ({ id: c.id, ...(c.session !== undefined ? { session: c.session } : {}), ...(c.bot !== undefined ? { bot: c.bot } : {}), ...(c.kind === "change" && c.origin === "user" ? { own: true as const } : {}) });
+  const cardNow = new Map([...cards.keys()].map((id) => [id, id] as const));
+  const cardSeen = new Set(cards.keys());
+  let cardGen = 0;
+  for (const c of cards.values()) router.pending(routedOf(c));
+  const raiseCard = (card: Card): void => {
+    cards.set(card.id, card);
+    router.pending(routedOf(card));
+    event("approvals", { type: "card_requested", card });
+  };
+  /** The renders' pairing (`pairCard`): the other device is in and the engine's add card is raised, or (`done`) the device is already paired. */
+  const pairSteps = (pairingId: string, name: string, done = false): void => {
+    // The last pairing's card and device are put away, so each scene starts from the same Settings.
+    if (pairCardId !== undefined && cards.has(pairCardId)) { cards.delete(pairCardId); router.resolved(pairCardId); event("approvals", { type: "card_resolved", id: pairCardId, outcome: "denied", option: "deny" }); }
+    pairCardId = `card_pair_${++pairCount}`;
+    const cardId = pairCardId;
+    pairedName = undefined;
+    setTimeout(() => {
+      if (done) {
+        pairedName = name;
+        event("devices", { type: "pairing_changed", pairingId, step: "done" });
+        event("devices", { type: "device_changed", device: { id: "devphone000000000002", name, kind: "phone" } });
+        return;
+      }
+      event("devices", { type: "pairing_changed", pairingId, step: "words", peerName: name });
+      raiseCard(sealedCard({
+        id: cardId, kind: "change", change: "device-add", computer: null, origin: "user", issuedAt: Date.now(), expiresAt: null,
+        fields: {
+          title: { type: "text", text: "Add this device?" },
+          what: { type: "text", text: `${ADD_CARD_WORDS_LEAD}apple river lantern cobalt` },
+          detail: { type: "rows", rows: [{ label: ADD_CARD_ROW_LABELS.name, value: name, name: true }, { label: ADD_CARD_ROW_LABELS.kind, value: "phone" }, { label: ADD_CARD_ROW_LABELS.joins, value: "Studio", name: true }] },
+        },
+        options: [{ id: "deny", kind: "deny", label: "Don't add" }, { id: "approve", kind: "approve", label: "Add" }],
+      } as never));
+    }, 150);
+  };
 
   const conns = new Map<number, Conn>();
   let nextConn = 1;
@@ -291,7 +408,7 @@ export async function startFakeEngine(o: FakeEngineOptions): Promise<FakeEngine>
       }
       case "bot.create": {
         piece("bots", method);
-        const v = await bots.create({ name: String(params.name), ...(typeof params.model === "string" ? { model: params.model } : {}) }, { kind: "user" });
+        const v = await bots.create({ name: String(params.name), ...(params.face !== undefined ? { face: BotFaceInput.parse(params.face) } : {}), ...(typeof params.model === "string" ? { model: params.model } : {}) }, { kind: "user" });
         talk.set(v.id, []);
         summaries.set(v.id, { id: v.id, unread: false });
         feed.set({ subject: { kind: "bots", id: v.id }, state: "idle", name: String(params.name), since: Date.now() });
@@ -313,13 +430,13 @@ export async function startFakeEngine(o: FakeEngineOptions): Promise<FakeEngine>
       case "routine.get": {
         piece("routines", method);
         const r = routinesFor(String(params.bot)).find((x) => x.id === params.id);
-        if (r === undefined) throw new RpcError(-32004, `no routine ${String(params.id)} of this bot on this computer`);
+        if (r === undefined) throw new RpcError(-32004, `no routine ${String(params.id)} of this bot on this environment`);
         return { routine: r, instructions: routineText.get(r.id) ?? `What ${r.name} does.\n` };
       }
       case "routine.runNow": {
         piece("routines", method);
         const r = [...routines.values()].flat().find((x) => x.id === params.id);
-        if (r === undefined) throw new RpcError(-32004, `no routine ${String(params.id)} on this computer`);
+        if (r === undefined) throw new RpcError(-32004, `no routine ${String(params.id)} on this environment`);
         if (r.state !== "active") throw new RpcError(-32600, `the routine ${r.id} is ${r.state}`);
         return { session: `s_side_${r.id}` };
       }
@@ -327,17 +444,29 @@ export async function startFakeEngine(o: FakeEngineOptions): Promise<FakeEngine>
         piece("routines", method);
         const list = routinesFor(String(params.bot));
         const i = list.findIndex((x) => x.id === params.id);
-        if (i < 0) throw new RpcError(-32004, `no routine ${String(params.id)} of this bot on this computer`);
-        const patch = params.patch as { name?: string; schedule?: string; instructions?: string; paused?: boolean };
+        if (i < 0) throw new RpcError(-32004, `no routine ${String(params.id)} of this bot on this environment`);
+        const patch = params.patch as { name?: string; schedule?: string; instructions?: string; paused?: boolean; model?: string | null; effort?: string | null };
         if (patch.schedule !== undefined && !/^(every \d+[smhd]|(\S+ ){4}\S+)$/.test(patch.schedule)) throw new RpcError(-32602, `the schedule doesn't read: "${patch.schedule}"`);
         const r = { ...list[i]! };
         if (patch.name !== undefined) r.name = patch.name;
         if (patch.schedule !== undefined) r.triggers = [{ type: "schedule", summary: patch.schedule }, ...r.triggers.filter((t) => t.type !== "schedule")];
         if (patch.instructions !== undefined) routineText.set(r.id, `${patch.instructions}\n`);
+        if (patch.model === null) delete r.model;
+        else if (patch.model !== undefined) r.model = patch.model;
+        if (patch.effort === null) delete r.effort;
+        else if (patch.effort !== undefined) r.effort = patch.effort;
         if (patch.paused === true) r.state = "paused";
         if (patch.paused === false && r.state === "paused") r.state = "active";
         list[i] = r;
         return { routine: r };
+      }
+      case "bot.home": {
+        const files = MEMORY[String(params.bot)] ?? {};
+        if (params.path === "") return { entries: [{ name: "memory", folder: true }] };
+        if (params.path === "memory") return { entries: Object.keys(files).map(name => ({ name, folder: false })) };
+        const text = files[String(params.path).slice("memory/".length)];
+        if (text === undefined) throw new RpcError(-32004, "No file.");
+        return { text };
       }
       case "memory.list": {
         const files = MEMORY[String(params.bot)];
@@ -424,6 +553,10 @@ export async function startFakeEngine(o: FakeEngineOptions): Promise<FakeEngine>
         return { ok: true };
       case "command.run":
         return { result: null };
+      // MOSS Screen's two macOS grants, as a Mac that hasn't allowed either answers (`screen.permissions`, and `screen.ask`, whose prompt this world never raises).
+      case "screen.permissions":
+      case "screen.ask":
+        return { available: true, screenRecording: false, accessibility: false };
       // The voice point and its plugin's held command, as MOSS Voice declares them (the talk command MOSS derives).
       case "point.active.list":
         return { points: [{ point: "moss.voice.modes", title: "Voice", declaredBy: "moss/voice", fillers: [{ pluginId: "moss/voice", entryId: "moss-voice", name: "MOSS Voice" }], active: { pluginId: "moss/voice", entryId: "moss-voice" } }] };
@@ -461,6 +594,13 @@ export async function startFakeEngine(o: FakeEngineOptions): Promise<FakeEngine>
         return { ok: true };
       case "session.attach": {
         c.attached.add(String(params.id));
+        // `since`: the events after that seq are sent again to this connection, as the engine's attach does.
+        if (typeof params.since === "number") {
+          for (const [bot, evs] of talk) {
+            if (bots.get(bot)?.mainSession !== String(params.id)) continue;
+            for (const ev of evs) if ((ev.seq as number) > params.since) write(c, { jsonrpc: "2.0", method: "event", params: ev });
+          }
+        }
         for (const [bot, call] of Object.entries(o.running ?? {})) {
           const v = bots.get(bot);
           if (v === undefined || v.mainSession !== String(params.id)) continue;
@@ -475,7 +615,9 @@ export async function startFakeEngine(o: FakeEngineOptions): Promise<FakeEngine>
       case "plugin.list":
         // Names as the real engine sends them: a plugin's `Text` may be a table of languages (the first as one, the rest
         // as plain strings), which the window must never draw as it is (it once took the whole window down).
-        return { plugins: [...PLUGINS.map((p) => ({ id: p.id, name: p.id === "fish-audio" ? { en: p.name } : p.name, version: "1.0.0", enabled: p.enabled, state: "running" })), { id: "moss/relay-cloudflare", name: "Cloudflare relay", version: "1.0.0", enabled: false, state: "off", reason: "not available in this build yet", labels: ["Relay"] }] };
+        return { plugins: [...PLUGINS.map((p) => ({ id: p.id, name: p.id === "fish-audio" ? { en: p.name } : p.name, version: "1.0.0", source: "bundled", enabled: p.enabled && !disabled.has(p.id), state: disabled.has(p.id) ? "off" : "running", ...(p.id.startsWith("moss/model-") ? { labels: ["Model"] } : {}) })), ...(readme ? [] : [
+          { id: "moss/web", name: "Web search and fetch", version: "1.0.0", source: "bundled", enabled: true, state: "running" }, { id: "weather-notes", name: "Weather notes", version: "1.0.0", source: "npm", enabled: !disabled.has("weather-notes"), state: disabled.has("weather-notes") ? "off" : "running" },
+          { id: "moss/relay-cloudflare", name: "Cloudflare relay", version: "1.0.0", enabled: false, state: "off", reason: "not available in this build yet", source: "bundled", labels: ["Relay"] }])] };
       case "tool.permissions": {
         piece("tools", method);
         const rows = tools.list();
@@ -498,6 +640,8 @@ export async function startFakeEngine(o: FakeEngineOptions): Promise<FakeEngine>
         return { state: typeof params.key === "string" ? "signed-in" : "signed-out", ...(typeof params.key === "string" ? {} : { authorizeUrl: "https://example.test/authorize" }) };
       case "plugin.auth.signOut":
         return { applied: false, card: "card_signout_000001" };
+      case "signins.renewHere":
+        return { state: "renewed" };
       case "bot.archived":
         piece("bots", method);
         return { bots: bots.archived() };
@@ -533,11 +677,74 @@ export async function startFakeEngine(o: FakeEngineOptions): Promise<FakeEngine>
       case "host.status":
         return o.host ?? { state: "running", crashes: 0, since: now };
       case "models.list":
-        return { models: MODELS, default: "anthropic/claude-sonnet" };
+        return { models: o.models ?? (readme ? README_MODELS : o.longModelsWhileFile !== undefined && existsSync(o.longModelsWhileFile) ? LONG_MODELS : MODELS), default: readme ? README_DEFAULT_MODEL : "anthropic/claude-sonnet" };
       case "plugin.install":
         return { id: "added-plugin", state: "found", card: "card_added_plugin" };
       case "account.status":
         return o.signedOutWhileFile !== undefined && existsSync(o.signedOutWhileFile) ? { signedIn: false } : account;
+      case "main.get":
+        return { lease: leaseNow() };
+      case "settings.list": {
+        const all = settings.list(FAKE_DEVICE, now) as { computers: { entries: unknown[] }[] };
+        all.computers[0]!.entries.push(toolType);
+        return all;
+      }
+      case "settings.choices":
+        return { choices: ((o.models ?? MODELS) as typeof MODELS).filter((m) => m.signedIn !== false).map((m) => ({ value: m.id, title: `${m.name} · ${m.providerName}` })) };
+      case "settings.set": {
+        const said = (entry: unknown): unknown => {
+          event("computers", { type: "settings_changed", computer: String(params.computer), ids: [String(params.id)] });
+          return { applied: true, entry };
+        };
+        if (params.id === toolType.id && (params.value === "normal" || params.value === "script")) {
+          toolType.value = params.value;
+          return said(toolType);
+        }
+        if (params.id === "computers.mode") {
+          if (params.value !== "attached" && params.value !== "by-folder") throw new RpcError(-32600, "computers.mode takes attached or by-folder");
+          attachMode = params.value;
+          return said({ id: "computers.mode", value: attachMode, change: "yes" });
+        }
+        const kept = settings.set(String(params.computer), String(params.id), params.value as never);
+        if (kept === undefined) throw new RpcError(-32600, `There is no setting ${String(params.id)}`);
+        return said(kept);
+      }
+      case "reads.list":
+        return { rules: settings.rules };
+      case "reads.deny": {
+        const typed = String(params.rule);
+        if (!/^[~/]/.test(typed)) throw new RpcError(-32602, "Type a folder or file, like ~/Private");
+        settings.rules = [...settings.rules, `Read(${typed}/**)`];
+        return { rules: settings.rules };
+      }
+      case "reads.remove":
+        settings.rules = settings.rules.filter((r) => r !== params.rule);
+        return { rules: settings.rules };
+      case "secret.saved":
+        return { secrets: settings.secrets };
+      case "secret.save":
+        settings.secrets = [...settings.secrets.filter((x) => x.name !== params.name), { name: String(params.name), purpose: String(params.purpose), lastUsedHere: null }];
+        return { secrets: settings.secrets };
+      case "secret.remove":
+        settings.secrets = settings.secrets.filter((x) => x.name !== params.name);
+        return { secrets: settings.secrets };
+      case "notify.mutes":
+        return { muted: settings.muted };
+      case "notify.setMuted":
+        settings.muted = [...settings.muted.filter((x) => x !== params.pluginId), ...(params.muted === true ? [String(params.pluginId)] : [])];
+        return { ok: true };
+      case "plugin.setEnabled":
+        disabled[params.enabled === true ? "delete" : "add"](String(params.id));
+        event("plugins", { type: "plugin_changed", id: String(params.id) });
+        return { applied: true };
+      case "plugin.remove":
+        return { applied: false, card: "card_plugin_remove_01" };
+      case "device.rename":
+        renamed.set(String(params.id), String(params.name));
+        event("devices", { type: "device_changed", device: { id: String(params.id), name: String(params.name) } });
+        return { applied: true };
+      case "main.set":
+        return { applied: false, card: "card_main_set_0001" };
       case "account.signIn":
         if ("refuse" in signInAnswer) throw new RpcError(-32600, signInAnswer.refuse);
         return { url: signInAnswer.url };
@@ -546,11 +753,24 @@ export async function startFakeEngine(o: FakeEngineOptions): Promise<FakeEngine>
         event("devices", { type: "account_changed", account });
         return { ok: true };
       case "device.list":
-        return { devices: [{ id: FAKE_DEVICE, name: "Studio", kind: "desktop", isThis: true }, { id: "devphone000000000001", name: "Phone", kind: "phone", lastSeenAt: 1_780_000_000_000 }] };
+        return { devices: [{ id: FAKE_DEVICE, name: renamed.get(FAKE_DEVICE) ?? "Studio", kind: "desktop", isThis: true, isMain: true }, { id: "devlaptop00000000001", name: renamed.get("devlaptop00000000001") ?? "Laptop", kind: "desktop", online: true }, { id: "devphone000000000001", name: renamed.get("devphone000000000001") ?? "Phone", kind: "phone", apps: ["moss", "code"], lastSeenAt: 1_780_000_000_000 }, ...(pairedName !== undefined ? [{ id: "devphone000000000002", name: pairedName, kind: "phone", lastSeenAt: 1_780_000_100_000 }] : [])] };
       case "computer.list":
-        return { computers: [{ name: "Studio", level: "ask-risky" }, { name: "Laptop", level: "ask" }] };
+        return { computers: [{ name: "Studio", link: "self", level: "ask-risky" }, { name: "Laptop", level: "ask" }] };
       // Pairing and removing a device, as the engine answers them for the app's own press: a code, the words, and a sealed card
       // for the add and the removal (`applied: false`).
+      case "cli.path.get":
+        return cliPath;
+      case "cli.path.set":
+        cliPath = { ...cliPath, on: params.on === true, say: params.on === true ? "On. New terminal windows find moss; windows already open don't." : cliPath.say };
+        return cliPath;
+      case "ui.settings":
+        return ui;
+      case "ui.set": {
+        const patch = (params.patch ?? {}) as { appearance?: unknown };
+        if (patch.appearance !== undefined && patch.appearance !== "light" && patch.appearance !== "dark" && patch.appearance !== "system") throw new RpcError(-32602, "appearance is light, dark or system");
+        ui = { ...ui, ...(patch.appearance !== undefined ? { appearance: patch.appearance } : {}) };
+        return { applied: true };
+      }
       case "device.relay.get":
         return relay;
       case "device.relay.set":
@@ -558,18 +778,23 @@ export async function startFakeEngine(o: FakeEngineOptions): Promise<FakeEngine>
         relay = { mode: params.mode as "n0" | "off" | "custom", ...(params.mode === "custom" ? { url: String(params.url) } : {}) };
         return relay;
       case "device.pair.begin":
+        if (o.pairCard === true && !(o.pairScanWhileFile && existsSync(o.pairScanWhileFile))) pairSteps("pair_host", pairCount === 1 ? "Anastasia's travelling phone with the cracked blue case, the old one" : "Pixel");
         return { pairingId: "pair_host", qr: "clover-pair:1:AAAA", code: "KQ7-M2P", expiresAt: now + 600_000 };
       case "device.pair.join":
-        // The engine gives an app no words (its sealed card draws them): the fake sends none either.
-        return { pairingId: "pair_join", expiresAt: now + 600_000 };
+        if (o.pairCard === true && params.code === "PAIRED") pairSteps("pair_join", "Pixel", true);
+        return { pairingId: "pair_join", peerName: "Studio", words: ["amber", "river", "lantern", "moss"], expiresAt: now + 600_000 };
       case "device.pair.confirm":
         return { applied: false, card: "card_pair" };
       case "device.pair.cancel":
+        if (pairCardId && cards.delete(pairCardId)) {
+          router.resolved(pairCardId);
+          event("approvals", { type: "card_resolved", id: pairCardId, outcome: "cancelled" });
+        }
         return { ok: true };
       case "device.revoke":
         return { applied: false, card: "card_revoke" };
       case "plugin.auth.list":
-        if (params.id === "moss/model-anthropic") return { auth: [{ index: 0, method: "api-key", state: "signed-in" }] };
+        if (params.id === "moss/model-anthropic") return { auth: [{ index: 0, method: "api-key", state: "signed-in", ...authOrigin }] };
         if (params.id === "fish-audio") return { auth: [{ index: 0, method: "api-key", state: "signed-out" }] };
         return { auth: [] };
       case "plugin.settings.get":
@@ -580,6 +805,7 @@ export async function startFakeEngine(o: FakeEngineOptions): Promise<FakeEngine>
             { key: "speakReplies", type: "boolean", title: "Speak replies", scope: "account", required: false, value: true, set: false },
           ] };
         }
+        if (params.id === "moss/notifications") return { settings: Object.entries(notices).map(([key, value]) => ({ key, type: "boolean", title: key, scope: "account", required: false, value, set: false })) };
         return { settings: [] };
       case "bot.pluginSettings":
         piece("bots", method);
@@ -588,6 +814,7 @@ export async function startFakeEngine(o: FakeEngineOptions): Promise<FakeEngine>
           { key: "silent", type: "boolean", title: "No voice for this bot", scope: "bot", required: false, value: false, set: false },
         ] }] };
       case "plugin.settings.set":
+        if (params.id === "moss/notifications" && typeof params.key === "string" && params.key in notices && typeof params.value === "boolean") notices[params.key] = params.value;
         return { applied: true };
       default:
         throw notServed(method);
@@ -632,19 +859,50 @@ export async function startFakeEngine(o: FakeEngineOptions): Promise<FakeEngine>
   void pictureId;
 
   return {
-    home: o.home, token, endpoint, bots, feed, router, keys, say,
+    home: o.home, token, endpoint, bots, feed, router, keys, say, setTalk, hear,
     calls: () => [...log],
     answered: () => [...answered],
     placements: () => router.list(),
     setActing: (acting) => { actingNow = acting; },
-    raise: (card) => {
-      cards.set(card.id, card);
-      router.pending({ id: card.id, ...(card.session !== undefined ? { session: card.session } : {}), ...(card.bot !== undefined ? { bot: card.bot } : {}) });
-      event("approvals", { type: "card_requested", card });
+    setCardSet: (set) => {
+      const want = new Map(cardsAt(now, set === "three", set === "long").map((c) => [c.id, c]));
+      // A card that was resolved and is wanted again comes back under a new id (the window keeps the ids it has seen answered).
+      for (const [base, id] of [...cardNow]) {
+        if (want.has(base)) continue;
+        cards.delete(id);
+        router.resolved(id);
+        event("approvals", { type: "card_resolved", id, outcome: "denied", option: "deny" });
+        cardNow.delete(base);
+      }
+      for (const [base, c] of want) {
+        if (cardNow.has(base)) continue;
+        const id = cardSeen.has(base) ? `${base}_${++cardGen}` : base;
+        const { hash: _hash, ...rest } = c;
+        const card = id === base ? c : sealedCard({ ...rest, id } as Omit<Card, "hash">);
+        cardNow.set(base, id);
+        cardSeen.add(base);
+        cards.set(id, card);
+        router.pending(routedOf(card));
+        event("approvals", { type: "card_requested", card });
+      }
     },
+    raise: raiseCard,
     beforeCardList: (fn) => { beforeList = fn; },
     releaseChanged: (e) => event("release", { type: "release_changed", engine: o.release ?? "0.124.0", ...e }),
     devicesEvent: (e) => event("devices", e),
+    previewPair(stage) {
+      if (stage === "words") { pairSteps("pair_host", "Pixel"); return; }
+      if (!pairCardId || !cards.delete(pairCardId)) throw new Error("Missing fixture device card");
+      router.resolved(pairCardId);
+      event("approvals", { type: "card_resolved", id: pairCardId, outcome: "approved", option: "approve" });
+      event("devices", { type: "pairing_changed", pairingId: "pair_host", step: "done", peerName: "Pixel" });
+    },
+    setLease: (l) => { lease = l; event("devices", { type: "lease_changed", lease: l }); },
+    leaseFileChanged: () => event("devices", { type: "lease_changed", lease: leaseNow() }),
+    setAuthOrigin: (o, emit = false) => {
+      authOrigin = o;
+      if (emit) event("plugins", { type: "plugin_auth_changed", id: "moss/model-anthropic", auth: { index: 0, method: "api-key", state: "signed-in", ...o } });
+    },
     setAccount: (a, emit = false) => { account = a; if (emit) event("devices", { type: "account_changed", account }); },
     setSignIn: (a) => { signInAnswer = a; },
     serve: (p) => { drop.delete(p); },

@@ -137,7 +137,7 @@ describe("lane D's grants behind the person's own browser (R10)", () => {
   });
 });
 
-describe("the computer field, across computers", () => {
+describe("the environment field, across environments", () => {
   function twoComputers(opts: { mayCall?: (device: string) => boolean; level?: Level; grants?: SessionGrantsPort } = {}) {
     const net = new FakeLinkNetwork();
     const studio = net.endpoint("dev-studio");
@@ -159,7 +159,7 @@ describe("the computer field, across computers", () => {
     return { net, here, there, laptopApp, events };
   }
 
-  test("a bot's session opens and drives a tab on another computer, which that computer's browser holds", async () => {
+  test("a bot's session opens and drives a tab on another environment, which that environment's browser holds", async () => {
     const { here, there, laptopApp, events } = twoComputers();
     const tab = await here.open(asAlpha, { owner: alpha, url: "https://example.com/", computer: "Laptop" });
     expect(tab).toMatchObject({ computer: "Laptop", owner: alpha, partition: "persist:bot-alpha" });
@@ -187,6 +187,22 @@ describe("the computer field, across computers", () => {
     expect(events.at(-1)).toEqual({ type: "tab_closed", id: tab.id, computer: "Laptop" });
   });
 
+  test("another environment's tab shows its site icon here: the field its app reported passes through, and a navigation that drops it drops it here", async () => {
+    const { here, there, events } = twoComputers();
+    const tab = await here.open(asAlpha, { owner: alpha, url: "https://example.com/", computer: "Laptop" });
+    const icon = "data:image/png;base64,iVBORw0KGgo=";
+    there.report([{ kind: "changed", tab: { ...there.tabs(person)[0]!, title: "Example", icon } }]);
+    await tick();
+    const seen = events.filter((e) => e.type === "tab_changed" && e.tab.id === tab.id);
+    expect(seen.at(-1)).toMatchObject({ tab: { title: "Example", icon } });
+    expect((await here.list(asAlpha, { computer: "Laptop" })).find((t) => t.id === tab.id)?.icon).toBe(icon);
+    const { icon: _gone, ...without } = there.tabs(person)[0]!;
+    there.report([{ kind: "changed", tab: { ...without, url: "https://example.org/" } }]);
+    await tick();
+    const last = events.filter((e) => e.type === "tab_changed" && e.tab.id === tab.id).at(-1);
+    expect(last?.type === "tab_changed" && last.tab.icon).toBeUndefined();
+  });
+
   test("the holder's rules: another bot's session can't use it, nobody shows it here, the person's tabs there are refused", async () => {
     const { here } = twoComputers();
     const tab = await here.open(asAlpha, { owner: alpha, computer: "Laptop" });
@@ -202,7 +218,7 @@ describe("the computer field, across computers", () => {
     expect(await code(here.open({ kind: "plugin", pluginId: "acme/tool" }, { owner: { kind: "plugin", plugin: "acme/tool" }, computer: "Laptop" }))).toBe("not_yours");
   });
 
-  test("DevTools events from another computer's tab reach the caller's listener; unsubscribing stops them", async () => {
+  test("DevTools events from another environment's tab reach the caller's listener; unsubscribing stops them", async () => {
     const { here, there } = twoComputers();
     const tab = await here.open(asAlpha, { owner: alpha, computer: "Laptop" });
     const got: string[] = [];
@@ -236,7 +252,7 @@ describe("the computer field, across computers", () => {
     expect(browserCallerOf({ kind: "peer", device: "dev-studio", sessionId: "sess_code" })).toEqual({ kind: "agent", device: "dev-studio", session: "sess_code" });
   });
 
-  test("the receiving computer's own level judges the call: read-only only looks, ask refuses acting with needs_ok", async () => {
+  test("the receiving environment's own level judges the call: read-only only looks, ask refuses acting with needs_ok", async () => {
     for (const level of ["read-only", "ask"] as const) {
       const { here, there, laptopApp } = twoComputers({ level });
       const want = level === "read-only" ? "read_only" : "needs_ok";
@@ -265,7 +281,7 @@ describe("the computer field, across computers", () => {
     expect(events.some((e) => e.type === "tab_changed" && e.tab.title === "Not for you")).toBe(false);
   });
 
-  test("an offline computer answers at once; an unknown one is no_computer; an unpaired caller is refused", async () => {
+  test("an offline environment answers at once; an unknown one is no_computer; an unpaired caller is refused", async () => {
     const { net, here } = twoComputers();
     const tab = await here.open(asAlpha, { owner: alpha, computer: "Laptop" });
     net.partition("dev-studio", "dev-laptop");
@@ -358,7 +374,7 @@ describe("the review's fixes", () => {
     expect((await service.open(person, { owner: alpha })).id).toBe("tab_1");
   });
 
-  test("another computer's session streams to its own device only", async () => {
+  test("another environment's session streams to its own device only", async () => {
     const net = new FakeLinkNetwork();
     const studio = net.endpoint("dev-studio");
     net.endpoint("dev-phone").onStream(STREAM_LINK_LABEL, () => undefined);

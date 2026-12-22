@@ -25,6 +25,7 @@ import { pluginPath } from "./storage";
 import { readJsonOrKeepAside } from "../paths";
 import { randomUUID } from "node:crypto";
 import { listenerArg, stringArg, type ApiHandlers } from "./router";
+import { blocking } from "../../loop-watch";
 import { onCardYes, type CardYesOutput } from "../card-yes";
 import { titleWithName } from "../../approvals/title-name";
 
@@ -208,7 +209,7 @@ export class PluginSettings {
       }
       // Checked before the card is raised: a value the field refuses never reaches it.
       if (value !== null && value !== undefined) checkSettingValue(key, field, value);
-      if (this.#o.openCard === undefined) throw new ContractError("refused", `${key} decides where ${pluginId} sends its requests and keys; changing it needs a sealed card, and this computer's approval broker isn't running`);
+      if (this.#o.openCard === undefined) throw new ContractError("refused", `${key} decides where ${pluginId} sends its requests and keys; changing it needs a sealed card, and this environment's approval broker isn't running`);
       const n = this.#o.registry.get(pluginId)?.name;
       const name = typeof n === "string" ? n : pluginId;
       const opened = await this.#o.openCard({
@@ -232,7 +233,7 @@ export class PluginSettings {
       }
       return { applied: false, card: opened.card };
     }
-    if (this.#o.secrets === undefined) throw new ContractError("locked", "the credential store isn't open on this computer");
+    if (this.#o.secrets === undefined) throw new ContractError("locked", "the credential store isn't open on this environment");
     const ref = { owner: { kind: "plugin" as const, pluginId }, name: key };
     if (value === null || value === undefined) await this.#o.secrets.delete(ref);
     else if (typeof value !== "string" || value.length === 0 || value.length > 16_384) throw new ContractError("invalid", `${key}: a secret is a string of 1 to 16,384 characters`);
@@ -302,9 +303,12 @@ export class PluginSettings {
   async views(pluginId: string, bot?: string): Promise<PluginSettingView[]> {
     await this.scrubSecrets(pluginId);
     const values = this.#o.backend.read(pluginId);
-    const stored = new Set((this.#o.secrets ? await this.#o.secrets.list({ kind: "plugin", pluginId }) : []).map((m) => m.ref.name));
+    const fields = this.fields(pluginId);
+    const stored = new Set((this.#o.secrets && fields.some(([, f]) => f.type === "secret")
+      ? await this.#o.secrets.list({ kind: "plugin", pluginId }) : []).map((m) => m.ref.name));
     const manifest = this.#o.registry.get(pluginId)?.manifest;
-    return this.fields(pluginId).map(([key, f]) => {
+    // The mapping itself (each field's templated check walks the manifest): named, so a slow read says so in the loop records.
+    return blocking("plugin settings: views", () => fields.map(([key, f]) => {
       const scope = f.scope ?? "account";
       // Its title and description as the manifest has them (a language map included); an enum's choices and a number's
       // bounds, for a control; `asks` when the value feeds what the plugin runs or reaches (`settingTemplated`), so the
@@ -321,7 +325,7 @@ export class PluginSettings {
       const set = slot !== undefined && Object.hasOwn(slot, key);
       const value = set ? slot[key] : f.default;
       return { ...base, ...(value === undefined ? {} : { value }), set };
-    });
+    }));
   }
 
   /** What the plugin's own UI layer reads of its settings (`plugin.layer.call`'s `settings.get`): a field's value in

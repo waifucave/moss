@@ -6,38 +6,106 @@ import Observation
 public final class PairingModel {
     public enum Step: Equatable, Sendable {
         case scanning
+        /// A link opened the app: asking the person first. Nothing is dialled until they go on.
+        case askingLink
         case checking
         case confirming(PairingProposal)
         case paired(PairedComputer)
         case failed(PairingError)
     }
     public private(set) var step: Step = .scanning
+    public private(set) var joining = false
+    public var canDismiss: Bool { !joining && step != .checking }
     @ObservationIgnored private let client: EngineClient
+    /// The app this is: a link made for the other one is told to open there.
+    public let app: PhoneApp
+    /// The code a link carried, held in memory while the person is asked. Never in `step`, so no description of the model, log or
+    /// test message can print it.
+    @ObservationIgnored private var heldCode: String?
 
-    public init(client: EngineClient, step: Step = .scanning) { self.client = client; self.step = step }
+    public init(client: EngineClient, app: PhoneApp, step: Step = .scanning) { self.client = client; self.app = app; self.step = step }
 
-    public func scanned(_ code: String) async {
-        guard step == .scanning else { return }
+    public private(set) var restoring = false
+
+    /// Called before showing the scanner. A missing invitation simply leaves the scanner available.
+    public func restore() async -> PairedComputer? {
+        guard !restoring else { return nil }
+        switch step {
+        case .scanning, .paired: break
+        default: return await client.pairedComputer
+        }
+        restoring = true
+        defer { restoring = false }
+        await client.joinSharedEnvironments()
+        return await client.pairedComputer
+    }
+
+    /// A code the person scanned inside the app (or pasted): the raw code an older computer shows, or the link its QR is now
+    /// (`PairingAddress`). Both reach the engine as the same code and go through the same steps from there.
+    public func scanned(_ text: String) async {
+        guard step == .scanning, !restoring else { return }
+        switch PairingAddress.resolve(text, for: app) {
+        case .unreadable: step = .failed(.unreadableCode)
+        case .otherApp(let other): step = .failed(.openInOtherApp(other))
+        case .code(let code): await dial(code)
+        }
+    }
+
+    /// A link the system opened (the phone's own Camera, a message). It starts nothing: it is read by the same reader as a
+    /// scan, and a good one for this app is held while the screen asks "Pair this phone with a computer?". Only `goOn()` dials.
+    /// A failed earlier try gives way to it; words being checked or shown are not interrupted.
+    public func opened(_ link: String) async {
+        switch step {
+        case .checking, .confirming, .paired: return
+        case .failed: retry()
+        case .scanning, .askingLink: break
+        }
+        switch PairingAddress.resolveOpened(link, for: app) {
+        case .unreadable: heldCode = nil; step = .failed(.unreadableCode)
+        case .otherApp(let other): heldCode = nil; step = .failed(.openInOtherApp(other))
+        case .code(let code): heldCode = code; step = .askingLink
+        }
+    }
+
+    /// The person said yes to "Pair this phone with a computer?": the same steps as a scan from here.
+    public func goOn() async {
+        guard step == .askingLink, let code = heldCode else { return }
+        heldCode = nil
+        await dial(code)
+    }
+
+    /// The person said no: the held code is dropped and the scanner is back.
+    public func declineLink() {
+        guard step == .askingLink else { return }
+        heldCode = nil
+        step = .scanning
+    }
+
+    private func dial(_ code: String) async {
         step = .checking
         do { step = .confirming(try await client.beginPairing(code: code)) }
+        catch let e as AlreadyPaired { step = .paired(e.host) }
         catch let e as PairingError { step = .failed(e) }
         catch { step = .failed(.unreachable) }
     }
 
-    /// The person says the four words match what the computer shows.
+    /// The phone joins once. The computer alone presents the decision.
     public func confirm() async {
-        guard case .confirming(let p) = step else { return }
+        guard !joining, case .confirming(let p) = step else { return }
+        joining = true
+        defer { joining = false }
         do { step = .paired(try await client.confirmPairing(p)) }
         catch let e as PairingError { step = .failed(e) }
         catch { step = .failed(.unreachable) }
     }
 
-    /// The words do not match, or the person backs out.
+    /// An offer can be rejected locally only until it has been submitted.
     public func cancel() async {
+        guard canDismiss else { return }
         if case .confirming(let p) = step { await client.cancelPairing(p) }
         step = .scanning
     }
-    public func retry() { step = .scanning }
+    public func retry() { heldCode = nil; step = .scanning }
 }
 
 public extension PairingError {
@@ -45,8 +113,10 @@ public extension PairingError {
         switch self {
         case .unreadableCode: return "That isn't a MOSS pairing code. Scan the code your computer shows."
         case .expired: return "That code has expired. Show a new one on your computer."
+        case .computerDeclined: return "The computer declined or ended pairing. Show a new code to try again."
         case .wordsDoNotMatch: return "The words didn't match, so nothing was paired."
         case .unreachable: return "Can't reach your computer. Is it on and nearby?"
+        case .openInOtherApp(let other): return "That code is for \(other.displayName). Open \(other.displayName) on this phone to pair it."
         }
     }
 }

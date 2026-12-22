@@ -4,6 +4,16 @@ import XCTest
 
 @MainActor
 final class ViewModelTests: XCTestCase {
+    /// Polls every 20 ms until the condition holds or the timeout passes; returns whether it held.
+    func waitUntil(timeout: Duration = .seconds(10), _ condition: @MainActor () -> Bool) async -> Bool {
+        let deadline = ContinuousClock.now + timeout
+        while !condition() {
+            if ContinuousClock.now >= deadline { return false }
+            try? await Task.sleep(for: .milliseconds(20))
+        }
+        return true
+    }
+
     func fake(_ s: FakeEngineClient.Scenario = .idle) -> FakeEngineClient { FakeEngineClient(scenario: s) }
 
     func testBotsListPinsAndOrders() async {
@@ -47,6 +57,75 @@ final class ViewModelTests: XCTestCase {
         while let e = await it.next() { m.apply(e); if m.statusLine == nil { break } }
         XCTAssertFalse(m.isRunning)
         XCTAssertEqual(m.messages.last?.role, .bot)
+    }
+
+    // MARK: Read again (a set-aside, missed events)
+
+    private func said(_ m: ConversationModel) -> [String] { m.messages.map(\.text) }
+    private func rec(_ seq: Int64, _ text: String, at: Int64, role: MessageRole = .user, device: String? = nil) -> ChatMessage {
+        ChatMessage(id: "s_alpha#\(seq)", role: role, text: text, at: at, device: device)
+    }
+
+    /// An open conversation while the computer sets its records aside (the runner's record lands where they were) and
+    /// later gets them back (each late copy at the place it was shown under): every record once, in the computer's order,
+    /// and the conversation is never blank on the way.
+    func testAnOpenConversationAcrossASetAsideAndADeliveryShowsEveryRecordOnceInOrder() async {
+        let c = fake(.quiet)
+        let base = EarlierShown.base
+        await c.setConversation("s_alpha", [rec(0, "one", at: 1), rec(1, "two", at: 2)])
+        let m = ConversationModel(source: .bot(SampleData.bots[0]), client: c)
+        await m.load()
+        XCTAssertEqual(said(m), ["one", "two"])
+        // The set-aside: the computer's log now holds the runner's "three" at 1; "two" is shown behind the note.
+        let three = rec(1, "three", at: 3, device: "Studio")
+        await c.setConversation("s_alpha", [rec(0, "one", at: 1), three, rec(base, "Earlier on iPhone", at: 4, role: .note), rec(base + 1, "two", at: 2)])
+        m.apply(.message(subject: "s_alpha", three))
+        XCTAssertEqual(said(m), ["one", "two"], "what was shown stays until the page replaces it")
+        await m.rereadTask?.value
+        XCTAssertEqual(said(m), ["one", "three", "Earlier on iPhone", "two"])
+        // The delivery: the late copies come back at the places they were shown under, then a new message.
+        m.apply(.message(subject: "s_alpha", rec(base, "Earlier on iPhone", at: 4, role: .note)))
+        m.apply(.message(subject: "s_alpha", rec(base + 1, "two", at: 2)))
+        m.apply(.message(subject: "s_alpha", rec(4, "four", at: 5)))
+        await m.rereadTask?.value
+        XCTAssertEqual(said(m), ["one", "three", "Earlier on iPhone", "two", "four"])
+        // Read again later (the log as it is after the delivery): the same, each once.
+        await c.setConversation("s_alpha", [rec(0, "one", at: 1), three, rec(2, "Earlier on iPhone", at: 4, role: .note), rec(3, "two", at: 2), rec(4, "four", at: 5)])
+        m.apply(.eventsMissed)
+        await m.rereadTask?.value
+        XCTAssertEqual(said(m), ["one", "three", "Earlier on iPhone", "two", "four"])
+    }
+
+    /// A record the computer shows as set aside, heard live by a conversation that never read it: the page is read again.
+    func testAShownSetAsideRecordHeardLiveReadsThePageAgain() async {
+        let c = fake(.quiet)
+        await c.setConversation("s_alpha", [rec(0, "one", at: 1)])
+        let m = ConversationModel(source: .bot(SampleData.bots[0]), client: c)
+        await m.load()
+        let shown = rec(EarlierShown.base + 1, "two", at: 2)
+        await c.setConversation("s_alpha", [rec(0, "one", at: 1), rec(EarlierShown.base, "Earlier on iPhone", at: 3, role: .note), shown])
+        m.apply(.message(subject: "s_alpha", shown))
+        await m.rereadTask?.value
+        XCTAssertEqual(said(m), ["one", "Earlier on iPhone", "two"])
+    }
+
+    /// Events went past unread (`Lagged`): an open conversation fills its gap from the page; a re-read that fails keeps
+    /// what is shown.
+    func testMissedEventsFillAnOpenConversationsGap() async {
+        let c = fake(.quiet)
+        await c.setConversation("s_alpha", [rec(0, "one", at: 1)])
+        let m = ConversationModel(source: .bot(SampleData.bots[0]), client: c)
+        await m.load()
+        await c.setConversation("s_alpha", [rec(0, "one", at: 1), rec(1, "missed", at: 2), rec(2, "heard", at: 3)])
+        m.apply(.message(subject: "s_alpha", rec(2, "heard", at: 3)))
+        XCTAssertEqual(said(m), ["one", "heard"], "the gap before the next record heard")
+        await c.setFail(.init("down"))
+        m.apply(.eventsMissed)
+        await m.rereadTask?.value
+        XCTAssertEqual(said(m), ["one", "heard"], "a failed read keeps what is shown")
+        m.apply(.eventsMissed)
+        await m.rereadTask?.value
+        XCTAssertEqual(said(m), ["one", "missed", "heard"])
     }
 
     func testSendFailureKeepsTheWords() async {
@@ -132,6 +211,33 @@ final class ViewModelTests: XCTestCase {
         XCTAssertEqual(m.note(for: card), .answeredElsewhere)
     }
 
+    func testReplySendsOneBoundedQuoteAndPreservesItOnFailure() async {
+        let c = fake()
+        let bot = SampleData.bots[0]
+        let m = ConversationModel(source: .bot(bot), client: c)
+        let quote = MessageQuote("First line\n\nSecond line")
+        m.reply = quote
+        m.draft = "My reply"
+        await m.send()
+        let sent = await c.sent
+        XCTAssertEqual(sent.first?.text, "> First line Second line\n\nMy reply")
+        let parts = MessageQuote.split(sent.first?.text ?? "")
+        XCTAssertEqual(parts.quote, quote.excerpt)
+        XCTAssertEqual(parts.body, "My reply")
+        XCTAssertNil(m.reply)
+        XCTAssertEqual(MessageQuote(String(repeating: "a", count: 250)).excerpt.count, 200)
+        XCTAssertNil(MessageQuote.split("> literal").quote)
+        let failed = ConversationModel(source: .bot(bot), client: fake(.sendFails))
+        failed.reply = quote
+        failed.draft = "Still here"
+        await failed.send()
+        XCTAssertEqual(failed.reply, quote)
+        XCTAssertEqual(failed.draft, "Still here")
+        let id = failed.failedSend?.id
+        await failed.retry()
+        XCTAssertEqual(failed.failedSend?.id, id)
+    }
+
     func testFailedSendKeepsTextAndRetryUsesTheSameId() async {
         let c = FakeEngineClient(scenario: .sendFails)
         var n = 0
@@ -166,6 +272,31 @@ final class ViewModelTests: XCTestCase {
         XCTAssertTrue(s.groups.isEmpty)
     }
 
+    func testNewSessionUsesTheSelectedComputerAndFolder() async {
+        let c = fake()
+        let m = NewSessionModel(client: c, computer: "Studio")
+        await m.load()
+        m.environment = "Workstation"
+        m.pickedFolder = "home/Workstation/project"
+        let id = await m.start()
+        XCTAssertNotNil(id)
+        let requests = await c.started
+        XCTAssertEqual(requests.last?.computer, "Workstation")
+        XCTAssertEqual(requests.last?.root, "home/Workstation/project")
+    }
+
+    func testCanvasLinksAndRoutineDatesDecodeFromEngineRecords() throws {
+        let decoder = JSONDecoder()
+        let session = try decoder.decode(SessionConnection.self, from: Data(#"{"from":{"end":"session","session":"a"},"to":{"session":"b"},"count":3}"#.utf8))
+        XCTAssertEqual(session.from.session, "a")
+        XCTAssertEqual(session.to.session, "b")
+        let person = try decoder.decode(SessionConnection.self, from: Data(#"{"from":{"end":"user"},"to":{"session":"b"}}"#.utf8))
+        XCTAssertNil(person.from.session)
+        let routine = try decoder.decode(PhoneRoutine.self, from: Data(#"{"id":"r","name":"Report","bot":"a","state":"active","triggers":[],"lastRunAt":1234}"#.utf8))
+        XCTAssertEqual(routine.lastRunAt, 1234)
+        XCTAssertNil(routine.nextRunAt)
+    }
+
     func testNewSessionPreselectsLastUsedAndStarts() async throws {
         let c = fake()
         let m = NewSessionModel(client: c, computer: "Studio")
@@ -196,6 +327,54 @@ final class ViewModelTests: XCTestCase {
         XCTAssertEqual(m.options?.known, false); XCTAssertNil(m.model)
     }
 
+    func testNewSessionKeepsThePersonsAgentThroughAReload() async {
+        let c = fake()
+        let m = NewSessionModel(client: c, computer: "Studio")
+        await m.load()
+        XCTAssertEqual(m.backend, "claude-code")                   // the last used agent
+        m.backend = "moss-code"                                     // the person picks another one
+        for _ in 0..<150 where m.options?.backend != "moss-code" { try? await Task.sleep(for: .milliseconds(20)) }
+        await m.load()                                              // the picker's page returns, or the list is read again
+        XCTAssertEqual(m.backend, "moss-code")
+        XCTAssertEqual(m.options?.backend, "moss-code")
+        XCTAssertEqual(m.model, "kimi-k3"); XCTAssertEqual(m.effort, "medium")
+        let id = await m.start()
+        XCTAssertNotNil(id)
+        let started = await c.started
+        XCTAssertEqual(started.first?.backend, "moss-code"); XCTAssertEqual(started.first?.model, "kimi-k3")
+    }
+
+    func testRetryKeepsStartChoices() async {
+        let c = fake()
+        let m = NewSessionModel(client: c, computer: "Studio")
+        await m.open()
+        m.model = "claude-opus"
+        m.effort = "low"
+        m.pickedFolder = m.folders.last
+        let folder = m.folder
+        await c.setFail(.init("down"))
+        await m.load()
+        XCTAssertTrue(m.loadFailed)
+        await m.load()
+        XCTAssertFalse(m.loadFailed)
+        XCTAssertEqual(m.model, "claude-opus")
+        XCTAssertEqual(m.effort, "low")
+        XCTAssertEqual(m.folder, folder)
+    }
+
+    func testNewSessionOpenedAfreshStartsOnTheLastUsedAgent() async {
+        let c = fake()
+        let m = NewSessionModel(client: c, computer: "Studio")
+        await m.open()
+        m.backend = "codex"                                         // picked, then the screen was closed without starting
+        for _ in 0..<150 where m.options?.backend != "codex" { try? await Task.sleep(for: .milliseconds(20)) }
+        XCTAssertEqual(m.model, "gpt-5-codex"); XCTAssertEqual(m.effort, "high")   // its own last choice
+        await m.open()
+        XCTAssertEqual(m.backend, "claude-code")                   // the last used agent again
+        XCTAssertEqual(m.options?.backend, "claude-code")
+        XCTAssertEqual(m.model, "claude-sonnet"); XCTAssertEqual(m.effort, "medium")
+    }
+
     func testNewSessionRefusesTheMossHomeAndEmptyFolders() async {
         let c = fake()
         let m = NewSessionModel(client: c, computer: "Studio")
@@ -224,7 +403,7 @@ final class ViewModelTests: XCTestCase {
 
     func testPairingHappyPath() async {
         let c = fake(.unpaired)
-        let p = PairingModel(client: c)
+        let p = PairingModel(client: c, app: .moss)
         await p.scanned("moss-pair:abc")
         guard case .confirming(let prop) = p.step else { return XCTFail("\(p.step)") }
         XCTAssertEqual(prop.words.count, 4)
@@ -236,7 +415,7 @@ final class ViewModelTests: XCTestCase {
 
     func testPairingRejectsForeignCodeAndCanCancel() async {
         let c = fake(.unpaired)
-        let p = PairingModel(client: c)
+        let p = PairingModel(client: c, app: .moss)
         await p.scanned("https://example.com")
         XCTAssertEqual(p.step, .failed(.unreadableCode))
         p.retry()
@@ -370,7 +549,7 @@ final class ViewModelTests: XCTestCase {
         let plugin = AskedQuestion.State.answeredByPlugin("acme.tools").status
         XCTAssertEqual(plugin?.title, "Answered by a plugin"); XCTAssertEqual(plugin?.detail, "acme.tools")
         XCTAssertEqual(AskedQuestion.State.withdrawn.status?.title, "Withdrawn")
-        XCTAssertEqual(AskedQuestion.State.engineStopped.status?.title, "Ended: your computer stopped")
+        XCTAssertEqual(AskedQuestion.State.engineStopped.status?.title, "Ended: your environment stopped")
         let unknown = AskedQuestion.State.closed.status?.title
         XCTAssertEqual(unknown, "Closed")
         XCTAssertNotEqual(unknown, "Answered"); XCTAssertNotEqual(unknown, "Withdrawn")
@@ -508,14 +687,16 @@ final class ViewModelTests: XCTestCase {
         let sessions = SessionsListModel(client: c)
         let cards = CardsModel(client: c, app: .moss)
         bots.start(); sessions.start(); cards.start()
-        try await Task.sleep(for: .milliseconds(200))
+        // Loaded means the listener has subscribed to the events and read the lists once, so the reconnect below cannot be missed.
+        let loaded = await waitUntil { bots.loaded && sessions.loaded && cards.loaded }
+        XCTAssertTrue(loaded, "the lists never finished their first read")
         let before = bots.rows.count
         await c.setMuted(true)
         _ = try await c.createBot(name: "Gap", model: nil)      // changes while the link is down: no event reaches the app
         await c.setConnection(.unreachable(since: nil))
         await c.setMuted(false)
         await c.setConnection(.connected)
-        try await Task.sleep(for: .milliseconds(300))
+        _ = await waitUntil { bots.rows.count == before + 1 }
         XCTAssertEqual(bots.rows.count, before + 1)
         bots.stop(); sessions.stopListening(); cards.stopListening()
     }

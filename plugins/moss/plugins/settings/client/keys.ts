@@ -10,7 +10,12 @@ export const NOTIFICATION_KEYS = ["needsYou", "agentDone", "routineFailed", "sou
 
 export const settingKey = (group: "appearance" | "notifications", field: string): string => `${group}.${field}`;
 
-/** Every key this part touches. */
+/** A secret's saved name as a row's own words ("google-maps-key" -> "Google maps key"): how a plugin
+ *  with several sign-ins tells its rows apart. The name itself is the manifest's, never a key. */
+export const secretName = (secret: string): string =>
+  secret.replaceAll("-", " ").replace(/^./, (c) => c.toUpperCase());
+
+/** This manifest retains hidden notification keys for upgrades from older desktops. */
 export const OWN_SETTING_KEYS: readonly string[] = [
   ...APPEARANCE_KEYS.map((k) => settingKey("appearance", k)),
   ...NOTIFICATION_KEYS.map((k) => settingKey("notifications", k)),

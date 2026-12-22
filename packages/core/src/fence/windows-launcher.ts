@@ -17,6 +17,7 @@
 // also checks that the signature is MOSS's (a native check, still to be built).
 import { createHash } from "node:crypto";
 import { existsSync, readFileSync } from "node:fs";
+import { readFile } from "node:fs/promises";
 import { win32 } from "node:path";
 
 /** The architectures lane M builds. */
@@ -161,6 +162,19 @@ export function launcherDigest(path: string): LauncherDigest {
   }
 }
 
+/** `launcherDigest` with the file read off the event loop (the runtime's work pool): the launcher is several MB, and on a
+ *  busy machine its read can take seconds (a scan of the file as it is opened). The same answer for the same file. */
+export async function launcherDigestLater(path: string): Promise<LauncherDigest> {
+  let bytes: Buffer;
+  try { bytes = await readFile(path); } catch { return { present: false, digest: null }; }
+  try {
+    validateCertificateTable(bytes);
+    return { present: true, digest: authenticodeDigest(bytes) };
+  } catch {
+    return { present: false, digest: null };
+  }
+}
+
 /** Whether `path` is the launcher pinned for `arch`. `true` only on an exact digest match. */
 export function launcherPinned(path: string, arch: SrtWinArch = srtWinArch(), pins: Readonly<Record<SrtWinArch, string>> = SRT_WIN_PINS): boolean {
   const { present, digest } = launcherDigest(path);
@@ -169,7 +183,15 @@ export function launcherPinned(path: string, arch: SrtWinArch = srtWinArch(), pi
 
 /** Why the launcher can't be used, or null when it is the pinned one. Exit 3 is the launch's fail-closed code. */
 export function launcherProblem(path: string, arch: SrtWinArch = srtWinArch(), pins: Readonly<Record<SrtWinArch, string>> = SRT_WIN_PINS): string | null {
-  const { present, digest } = launcherDigest(path);
+  return problemOf(launcherDigest(path), arch, pins);
+}
+
+/** `launcherProblem` with the file read off the event loop (`launcherDigestLater`). */
+export async function launcherProblemLater(path: string, arch: SrtWinArch = srtWinArch(), pins: Readonly<Record<SrtWinArch, string>> = SRT_WIN_PINS): Promise<string | null> {
+  return problemOf(await launcherDigestLater(path), arch, pins);
+}
+
+function problemOf({ present, digest }: LauncherDigest, arch: SrtWinArch, pins: Readonly<Record<SrtWinArch, string>>): string | null {
   if (!present) return "the launcher isn't installed";
   const pin = pins[arch];
   if (pin === undefined) return `no launcher is pinned for ${arch}`;

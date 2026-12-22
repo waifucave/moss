@@ -1,0 +1,39 @@
+diff --git a/crates/ui-egui/src/panels/all_tools_ui.rs b/crates/ui-egui/src/panels/all_tools_ui.rs
+index 3b464f2..69e8263 100644
+--- a/crates/ui-egui/src/panels/all_tools_ui.rs
++++ b/crates/ui-egui/src/panels/all_tools_ui.rs
+@@ -53,7 +53,7 @@ fn query_stamp(query: &str) -> u64 {
+ fn tile(g: &'static ToolGroup, items: &[&'static str]) -> Tile<'static> {
+     let mut tile = Tile::new(tl!(g.label).to_owned())
+         .icon(IconSpec::svg(IconId::new(g.icon)))
+-        .hue(DataColor::new(Color32::from_rgb(g.hue[0], g.hue[1], g.hue[2])));
++        .hue(DataColor::new(egui::Color32::from_gray(0x8A)));
+     // What found the tool, or else whether it works today.
+     let note = if items.is_empty() {
+         match g.availability {
+diff --git a/crates/ui-egui/src/panels/tools.rs b/crates/ui-egui/src/panels/tools.rs
+index 8943e43..cd429c1 100644
+--- a/crates/ui-egui/src/panels/tools.rs
++++ b/crates/ui-egui/src/panels/tools.rs
+@@ -50,7 +50,7 @@ impl ItemSource<usize> for Rows {}
+ 
+ /// The colour a tool's data gives its icon.
+ pub(super) fn data_hue(g: &ToolGroup) -> DataColor {
+-    DataColor::new(Color32::from_rgb(g.hue[0], g.hue[1], g.hue[2]))
++    DataColor::new(egui::Color32::from_gray(0x8A))
+ }
+ 
+ /// One line of text in the body: a section heading, or a quiet note. It takes its line's height, so the controls
+diff --git a/crates/ui-egui/src/home.rs b/crates/ui-egui/src/home.rs
+index fe0dc15..8565768 100644
+--- a/crates/ui-egui/src/home.rs
++++ b/crates/ui-egui/src/home.rs
+@@ -92,7 +92,7 @@ impl ItemSource<usize> for Tools {
+ 
+ /// The tile of tool group `g`; `unpinnable` adds the hover action that takes it off Home.
+ fn tool_tile(g: &'static ToolGroup, unpinnable: bool) -> Tile<'static> {
+-    let hue = DataColor::new(egui::Color32::from_rgb(g.hue[0], g.hue[1], g.hue[2]));
++    let hue = DataColor::new(egui::Color32::from_gray(0x8A));
+     let tile = Tile::new(tl!(g.label).to_string()).icon(IconId::new(g.icon)).hue(hue);
+     if unpinnable { tile.action(IconId::new("close"), CommandRef::new("home.unpin_tool")) } else { tile }
+ }

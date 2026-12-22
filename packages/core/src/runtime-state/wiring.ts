@@ -25,9 +25,10 @@ import { ChildProfiles, RuntimeChildren } from "./children";
 import { openRuntimeStateDb, type RuntimeStateDb } from "./db";
 import { createSqliteRuntimeDirectoryStore } from "./directory-store";
 import { RuntimeLeases, processStartedAt, type LeaseProbe } from "./leases";
-import { backfillNativeSessions, type BackfillReport } from "./migrations/backfill";
+import { backfillCwds, backfillNativeSessions, type BackfillReport } from "./migrations/backfill";
 import { migrateModelRefsToTags } from "./migrations/tags";
 import { splitTag } from "../runtime-sdk/model-tag";
+import { projectKeysOffLoop } from "../runtime-sdk/project-keys";
 import { applyMemoryKeyMigration, memoryKeyRelocations, planMemoryKeyMigration, reconcileMemoryKeyManifest, type MemoryKeyFs } from "./migrations/memory-keys";
 import { RuntimeSessionRecords } from "./records";
 import { recoverRuntimeState, type RecoveryHooks, type RecoveryReport } from "./recovery";
@@ -116,7 +117,8 @@ export interface RuntimeStateWiring {
   /** Resolves once every queued deletion has run. Teardown and tests only. */
   deletionsSettled(): Promise<void>;
   /** `settings-apply.ts`'s diff path: re-checks the opt-in migrations against the new settings. */
-  applySettings(next: Settings | null): void;
+  /** Settles once the memory-key migration this change asked for has run (its keys worked out off the loop first). */
+  applySettings(next: Settings | null): Promise<void>;
   /**
    * P8b-17's live half: where a project key's memory ACTUALLY is, for a home that has run §17
    * phase 5. `undefined` for every key that was never relocated — which is every key in a home that
@@ -246,6 +248,10 @@ export async function startRuntimeState(deps: DaemonRuntimeStateDeps): Promise<D
       log("runtime backfill skipped: settings.json names no provider (it re-runs at the next boot)");
     } else {
       try {
+        // Each new record's memory key names its repository root: worked out off the loop first, so the backfill's own
+        // reads of it ask git nothing on the engine's thread.
+        // A folder its thread failed twice for: said, and the backfill works that one out itself.
+        await projectKeysOffLoop(backfillCwds({ rs, store, home }), log).catch((e: unknown) => log(`runtime backfill: a project's keys weren't worked out off the loop (${e instanceof Error ? e.message : String(e)})`));
         lastBackfill = backfillNativeSessions({ rs, store, home, providerId });
         if (lastBackfill.created.length > 0 || lastBackfill.errors.length > 0) {
           log(`runtime backfill: ${lastBackfill.created.length} created, ${lastBackfill.skipped.length} phone-owned, ${lastBackfill.errors.length} failed`);
@@ -323,7 +329,7 @@ export async function startRuntimeState(deps: DaemonRuntimeStateDeps): Promise<D
      * only while the flag is on AND the migration is unfinished — the marker short-circuits the
      * moment there is nothing left to do.
      */
-    const runMemoryKeyMigration = (settings: Settings | null): void => {
+    const migrateWith = (settings: Settings | null, memoryKeyOf: (cwd: string) => string | undefined): void => {
       if (closing) return;
       if (settings?.runtimes?.migrations?.memoryKeys !== true) return;
       try {
@@ -334,7 +340,7 @@ export async function startRuntimeState(deps: DaemonRuntimeStateDeps): Promise<D
         // to migrate. The contract in the docstring is only a contract if nothing is outside this.
         if (markerIsSet()) return; // a home that DID migrate must not start narrating about it again
         // WS-21: the MEMDIR override moved to `sdk/settings.json` (`autoMemoryDirectory`, read live).
-        const plan = planMemoryKeyMigration({ rs, home, records, store, memoryDirectory: sdkAutoMemory(home).directory, fs: deps.memoryKeyFs });
+        const plan = planMemoryKeyMigration({ rs, home, records, store, memoryDirectory: sdkAutoMemory(home).directory, fs: deps.memoryKeyFs, memoryKeyOf });
         // Declined, NOT done: no marker, so clearing `memory.directory` on THIS running daemon still
         // gets a migration. The decline refuses before the plan touches the disk or spawns git, so
         // re-entering it on every settings change is free.
@@ -410,7 +416,26 @@ export async function startRuntimeState(deps: DaemonRuntimeStateDeps): Promise<D
         }
       }
     };
-    runMemoryKeyMigration(deps.settings());
+    /** `migrateWith`, its records' project keys first worked out off the loop (`projectKeysOffLoop`: a repository
+     *  question per distinct cwd, never on the engine's thread). Never throws. */
+    const runMemoryKeyMigration = async (settings: Settings | null): Promise<void> => {
+      if (closing || settings?.runtimes?.migrations?.memoryKeys !== true) return;
+      let keys: Map<string, { memoryProjectKey: string }>;
+      try {
+        try { if (markerIsSet()) return; } catch { /* the migration itself says why it can't run */ }
+        const cwds: string[] = [];
+        for (const r of records.list()) {
+          try { cwds.push(store.meta(r.winterSessionId).cwd ?? home); } catch { /* its session is gone: the plan says so */ }
+        }
+        keys = await projectKeysOffLoop(cwds);
+      } catch (e) {
+        log(`memory-key migration: the project keys weren't worked out (it retries at the next change or boot): ${errName(e)}`);
+        return;
+      }
+      if (closing) return;
+      migrateWith(settings, (cwd) => keys.get(cwd)?.memoryProjectKey);
+    };
+    await runMemoryKeyMigration(deps.settings());
 
     // ── §16 retention: at boot, then hourly, always off the LIVE windows ─────────────────────────
     const sweepNow = async (): Promise<{ deliveriesPruned: number; leasesPruned: number; sinkCallsPruned: number }> => {

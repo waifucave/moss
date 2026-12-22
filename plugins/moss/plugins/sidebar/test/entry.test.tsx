@@ -1,11 +1,11 @@
 // The sidebar on the runtime: code sessions by project and app buttons from the API, and routes to the shell. MOSS
 // Code's window has no bots (spec §9.4): the sidebar reads code sessions only (`sessions.read`).
 import { computerView, fakeApi, fakeCore, settle, runtimeWith, TestLayer } from "@waifucave/moss-plugin-sdk/ui/testing";
-import type { SessionView } from "@waifucave/moss-plugin-sdk";
+import type { ComputerView, SessionView } from "@waifucave/moss-plugin-sdk";
 import type { EntryComponent } from "../client/local";
 import { afterEach, describe, expect, test } from "bun:test";
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
-import { agentStatus, SidebarEntry, toShellRoute, toSidebarRoute, type ShellRoute } from "../client/entry";
+import { agentStatus, LISTING, SidebarEntry, type SidebarEntryProps, toShellRoute, toSidebarRoute, type ShellRoute } from "../client/entry";
 
 afterEach(cleanup);
 
@@ -18,11 +18,16 @@ const SESSIONS = [
   s("code-3", { kind: "coding", root: "home/Laptop/code/tarot", title: "Spreads" }),
 ];
 
-async function mount(route: ShellRoute = { route: "agent", params: { session: "code-1" } }, opts: { entries?: Parameters<typeof runtimeWith>[0]["entries"]; component?: EntryComponent; onWatch?: (listener: (s: SessionView) => void) => void } = {}) {
-  const core = fakeCore({ "account.status": () => ({ signedIn: true, user: { id: "u1", name: "Sam" } }), "session.delete": () => ({ applied: false, card: "card-del" }) });
+async function mount(route: ShellRoute = { route: "agent", params: { session: "code-1" } }, opts: { outside?: boolean; props?: Partial<SidebarEntryProps>; list?: () => Promise<SessionView[]>; entries?: Parameters<typeof runtimeWith>[0]["entries"]; component?: EntryComponent; onWatch?: (listener: (s: SessionView) => void) => void; onClose?: (id: string) => Promise<boolean> | boolean; computers?: ComputerView[]; onComputers?: (listener: (c: ComputerView) => void) => void; listGate?: Promise<void>; watch?: (l: (s: SessionView) => void) => () => void } = {}) {
+  const core = fakeCore({ ...(opts.outside ? {
+    "agent.backends": () => ({ backends: [{ id: "opencode", name: "OpenCode", outsideSessions: true, computers: [{ computer: "Studio", installed: true }] }] }),
+    "agent.listOutside": () => ({ sessions: [{ title: "Budget", token: "row1", folder: "projects/moss", updatedAt: 1760000000000 },
+      { title: "Review", token: "row2", folder: "work/studio" }] }),
+    "agent.adoptOutside": () => ({ session: "adopted" }),
+  } : {}), "account.status": () => ({ signedIn: true, user: { id: "u1", name: "Sam" } }), "session.delete": () => ({ applied: false, card: "card-del" }) });
   const api = fakeApi({
-    sessions: { list: async () => SESSIONS, get: async (id) => SESSIONS.find((x) => x.id === id)!, watch: (l) => { opts.onWatch?.(l); return () => undefined; }, history: async () => ({ events: [], hasMore: false }), follow: () => () => undefined },
-    computers: { list: async () => [computerView("Studio", { device: "d1", level: "ask", link: "self", isMain: true })] },
+    sessions: { list: opts.list ?? (async () => SESSIONS), get: async (id) => SESSIONS.find((x) => x.id === id)!, watch: (l) => { opts.onWatch?.(l); return opts.watch ? opts.watch(l) : () => undefined; }, history: async () => ({ events: [], hasMore: false }), follow: () => () => undefined },
+    computers: { list: async () => { await opts.listGate; return opts.computers ?? [computerView("Studio", { device: "d1", level: "ask", link: "self", isMain: true })]; }, watch: (l) => { opts.onComputers?.(l); return () => undefined; } },
   });
   const routes: ShellRoute[] = [];
   const runtime = runtimeWith({
@@ -37,12 +42,35 @@ async function mount(route: ShellRoute = { route: "agent", params: { session: "c
   });
   render(
     <TestLayer runtime={runtime}>
-      <SidebarEntry props={{ route, navigate: (r) => routes.push(r) }} />
+      <SidebarEntry props={{ route, navigate: (r) => routes.push(r), ...(opts.onClose ? { onClose: opts.onClose } : {}), ...(opts.props ?? {}) }} />
     </TestLayer>,
   );
   await act(() => settle());
   return { routes, core };
 }
+
+describe("closing a session's tab", () => {
+  const closeButton = (title: string) => screen.queryByRole("button", { name: new RegExp(`^Close ${title}`) });
+  test("with the shell's say (onClose) only the shown tab's finished row has the close button; it asks the shell, by id", async () => {
+    const closed: string[] = [];
+    const { routes } = await mount({ route: "agent", params: { session: "code-2" } }, { onClose: (id) => (closed.push(id), false) });
+    expect(closeButton("The panels")).toBeNull();
+    fireEvent.click(closeButton("The docs")!);
+    await act(() => settle());
+    expect(closed).toEqual(["code-2"]);
+    expect(routes).toEqual([]);
+  });
+
+  test("a finished row that is not the shown tab has no close button, since closing it would do nothing", async () => {
+    await mount({ route: "agent", params: { session: "code-1" } }, { onClose: () => true });
+    expect(closeButton("The docs")).toBeNull();
+  });
+
+  test("without it, as before: no tab-close button", async () => {
+    await mount({ route: "agent", params: { session: "code-2" } });
+    expect(closeButton("The docs")).toBeNull();
+  });
+});
 
 describe("the sidebar entry", () => {
   test("routes map both ways; a bot's route has no place here", () => {
@@ -58,7 +86,16 @@ describe("the sidebar entry", () => {
     // A coding session whose turn failed stays open (idle) and reads failed, not done, until a turn ends well.
     expect(agentStatus(s("x", { status: "idle", failure: "error" }))).toBe("failed");
     expect(agentStatus(s("x", { status: "idle", failure: "stalled" }))).toBe("stalled");
+    // The failure is kept while the next turn runs: it reads running then, and still names itself when no turn runs.
+    expect(agentStatus(s("x", { status: "prompting", failure: "crashed" }))).toBe("running");
+    expect(agentStatus(s("x", { status: "ready", failure: "sign-in" }))).toBe("sign-in");
+    expect(agentStatus(s("x", { status: "ready" }))).toBe("running");
+    expect(agentStatus(s("x", { status: "idle", failure: "crashed" }))).toBe("crashed");
     expect(agentStatus(s("x", { status: "idle" }))).toBe("completed");
+    expect(agentStatus(s("x", { status: "idle", failure: "sign-in" }))).toBe("sign-in");
+    expect(agentStatus(s("x", { status: "failed", failure: "crashed" }))).toBe("crashed");
+    expect(agentStatus(s("x", { status: "failed", failure: "error" }))).toBe("failed");
+    expect(agentStatus(s("x", { status: "stopped" }))).toBe("stopped");
   });
 
   test("a session with no title yet reads as the canvas's \"Untitled session\", never its raw id", async () => {
@@ -147,4 +184,193 @@ describe("the sidebar entry", () => {
     expect(routes).toEqual([{ route: "agent", params: { session: "code-3" } }]);
   });
 
+});
+
+describe("the sidebar lists its sessions again when the first listing fails", () => {
+  const warn = console.warn;
+  afterEach(() => { console.warn = warn; });
+  const quiet = () => { const said: string[] = []; console.warn = (m: unknown) => { said.push(String(m)); }; return said; };
+  const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
+
+  test("a first listing that fails and then succeeds ends with the sessions shown, one warning per failed attempt", async () => {
+    const said = quiet();
+    const real = LISTING.delayMs;
+    LISTING.delayMs = () => 5;
+    try {
+      let calls = 0;
+      await mount(undefined, { list: async () => { if (++calls < 3) throw new Error("busy"); return SESSIONS; } });
+      await act(() => wait(60));
+      expect(screen.getByText("The panels")).toBeTruthy();
+      expect(calls).toBe(3);
+      expect(said.length).toBe(2);
+      expect(said[0]).toContain("attempt 1 of 5");
+      expect(said[1]).toContain("busy");
+    } finally { LISTING.delayMs = real; }
+  });
+
+  test("a session the watch delivered before the listing succeeds is kept, and its newer view wins over the listing's", async () => {
+    quiet();
+    const real = LISTING.delayMs;
+    LISTING.delayMs = () => 5;
+    try {
+      let calls = 0;
+      let push: ((v: SessionView) => void) | undefined;
+      await mount(undefined, { onWatch: (l) => { push = l as (v: SessionView) => void; }, list: async () => { if (++calls < 2) throw new Error("busy"); return SESSIONS; } });
+      await act(async () => { push!(s("code-9", { kind: "coding", root: "home/Studio/projects/moss", title: "From the watch" })); push!(s("code-1", { kind: "coding", root: "home/Studio/projects/moss", title: "Renamed by the watch" })); });
+      await act(() => wait(60));
+      expect(screen.getByText("From the watch")).toBeTruthy();
+      expect(screen.getByText("Renamed by the watch")).toBeTruthy();
+      expect(screen.queryByText("The panels")).toBeNull();
+      expect(screen.getByText("The docs")).toBeTruthy();
+    } finally { LISTING.delayMs = real; }
+  });
+
+  test("a watch that opens late: the sessions are listed again when its open settles, and a title it delivers shows on the row", async () => {
+    quiet();
+    const real = LISTING.delayMs;
+    const realLate = LISTING.lateMs;
+    LISTING.delayMs = () => 5;
+    LISTING.lateMs = 10;
+    try {
+      let lists = 0;
+      let open!: () => void;
+      const gate = new Promise<void>((r) => { open = r; });
+      let opened = false;
+      let deliver: ((v: SessionView) => void) | undefined;
+      await mount(undefined, {
+        list: async () => { lists++; return SESSIONS; },
+        watch: (l) => {
+          // Nothing it is handed is called until it opens (the SDK opens it again by itself).
+          deliver = (v) => { if (opened) l(v); };
+          return Object.assign(() => undefined, { opened: gate.then(() => { opened = true; }), ended: new Promise<string>(() => undefined) });
+        },
+      });
+      await act(() => wait(20));
+      expect(lists).toBe(1);
+      open();
+      await act(() => wait(20));
+      expect(lists).toBe(2);
+      await act(async () => deliver!(s("code-1", { kind: "coding", root: "home/Studio/projects/moss", title: "Named by the late watch" })));
+      expect(screen.getByText("Named by the late watch")).toBeTruthy();
+    } finally { LISTING.delayMs = real; LISTING.lateMs = realLate; }
+  });
+
+  test("a watch that opens on its first try (a few milliseconds) leaves the listing at one call: the sessions are not read again", async () => {
+    quiet();
+    let lists = 0;
+    await mount(undefined, {
+      list: async () => { lists++; return SESSIONS; },
+      watch: () => Object.assign(() => undefined, { opened: wait(5), ended: new Promise<string>(() => undefined) }),
+    });
+    await act(() => wait(60));
+    expect(lists).toBe(1);
+  });
+});
+
+describe("the link to the main environment", () => {
+  const laptop = computerView("Laptop", { device: "d1", link: "self", isMain: false });
+  const studio = (extra: Partial<ComputerView>) => computerView("Studio", { device: "d2", link: "lan", isMain: true, ...extra });
+  const banner = () => screen.queryByText(/Paused: can't reach/);
+
+  test("the main environment offline shows its name, and the banner goes when it is back", async () => {
+    let push: (c: ComputerView) => void = () => undefined;
+    await mount(undefined, { computers: [laptop, studio({ state: "offline" })], onComputers: (l) => { push = l; } });
+    expect(banner()?.textContent).toContain("Studio");
+    await act(async () => { push(studio({ state: "online" })); await settle(); });
+    expect(banner()).toBeNull();
+    expect(screen.queryByText("Running on Studio")).toBeTruthy();
+  });
+
+  test("a main that goes offline while the window is open shows the banner; asleep reads the same", async () => {
+    let push: (c: ComputerView) => void = () => undefined;
+    await mount(undefined, { computers: [laptop, studio({})], onComputers: (l) => { push = l; } });
+    expect(banner()).toBeNull();
+    await act(async () => { push(studio({ state: "asleep" })); await settle(); });
+    expect(banner()?.textContent).toContain("Studio");
+  });
+
+  test("a listing that lands after the watch doesn't put the older view of the main back", async () => {
+    let push: (c: ComputerView) => void = () => undefined;
+    let release: () => void = () => undefined;
+    const late = new Promise<void>((r) => { release = r; });
+    // The listing answers only after the watch has said the main is back online.
+    await mount(undefined, { computers: [laptop, studio({ state: "offline" })], onComputers: (l) => { push = l; }, listGate: late });
+    await act(async () => { push(studio({ state: "online" })); await settle(); });
+    await act(async () => { release(); await settle(); });
+    expect(banner()).toBeNull();
+  });
+
+  test("a single environment that is its own main shows none", async () => {
+    await mount(undefined, { computers: [computerView("Studio", { device: "d1", link: "self", isMain: true })] });
+    expect(banner()).toBeNull();
+  });
+});
+
+describe("a hidden sidebar", () => {
+  const WAITING = [
+    ...SESSIONS,
+    s("code-4", { kind: "coding", root: "home/Studio/projects/moss", title: "Waits for you", needsYou: { cards: 1, questions: 0 } }),
+    s("code-5", { kind: "coding", root: "home/Laptop/code/tarot", title: "Also waits", needsYou: { cards: 0, questions: 1 } }),
+  ];
+
+  test("draws nothing at all: no rail, no strip of icons", async () => {
+    await mount({ route: "agent", params: { session: "code-1" } }, { props: { collapsed: true } });
+    expect(document.querySelector(".cl-sidebar")).toBeNull();
+    expect(document.body.textContent).toBe("");
+  });
+
+  test("tells how many sessions need an answer, the one shown not counted: its own card is in view", async () => {
+    const told: number[] = [];
+    await mount({ route: "agent", params: { session: "code-4" } }, { list: async () => WAITING, props: { collapsed: true, onNotice: (n) => told.push(n) } });
+    expect(told.at(-1)).toBe(1);
+    expect(document.querySelector(".cl-sidebar")).toBeNull();
+  });
+
+  test("counts the link being down, and says none when nothing waits", async () => {
+    const told: number[] = [];
+    await mount({ route: "agent", params: { session: "code-1" } }, { props: { collapsed: true, onNotice: (n) => told.push(n) } });
+    expect(told.at(-1)).toBe(0);
+    const offline: ComputerView[] = [computerView("Laptop", { device: "d1", link: "self", isMain: false }), computerView("Studio", { device: "d2", link: "lan", isMain: true, state: "offline" })];
+    const again: number[] = [];
+    cleanup();
+    await mount({ route: "agent", params: { session: "code-1" } }, { computers: offline, props: { collapsed: true, onNotice: (n) => again.push(n) } });
+    expect(again.at(-1)).toBe(1);
+  });
+
+  test("shown again, it is the whole sidebar as before", async () => {
+    await mount({ route: "agent", params: { session: "code-1" } }, { props: { collapsed: false } });
+    expect(document.querySelector(".cl-sidebar")).not.toBeNull();
+    expect(screen.getByRole("button", { name: "Hide the sidebar" })).toBeTruthy();
+  });
+});
+
+test("named projects group their lead and members across folders beside independent sessions", async () => {
+  const project = { id: "store", name: "Store" };
+  const { routes } = await mount(undefined, { list: async () => [
+    ...SESSIONS,
+    s("ui", { kind: "coding", root: "home/Studio/web", title: "Design", project }),
+    s("store", { kind: "coding", root: "home/Studio/projects/moss", title: "Store", project }),
+  ] });
+  const group = screen.getByText("Project · Store").closest("li")!;
+  expect(group.previousElementSibling).toBeNull();
+  expect(group.textContent).toContain("Design");
+  expect(group.textContent).not.toContain("The panels");
+  fireEvent.click(screen.getByText("Main agent"));
+  expect(routes).toEqual([{ route: "agent", params: { session: "store" } }]);
+});
+
+test("a press discovers sessions grouped by local folder and another opens the selected session", async () => {
+  const { core, routes } = await mount(undefined, { outside: true });
+  expect(core.calls.some(c => c.method === "agent.listOutside")).toBe(false);
+  await act(async () => { fireEvent.click(screen.getByText("Find OpenCode sessions")); await settle(); });
+  expect(screen.getAllByText("Started outside MOSS")).toHaveLength(2);
+  const external = screen.getByText("Budget");
+  const folder = external.closest(".cl-sidebar__project")!;
+  expect(folder.textContent).toContain("The panels");
+  expect(folder.textContent).toContain("OpenCode");
+  expect(screen.getByText("Review").closest(".cl-sidebar__project")?.textContent).toContain("studio");
+  await act(async () => { fireEvent.click(external); await settle(); });
+  expect(routes.at(-1)).toEqual({ route: "agent", params: { session: "adopted" } });
+  expect(screen.queryByText("Budget")).toBeNull();
+  expect(core.calls.find(c => c.method === "agent.adoptOutside")?.params).toEqual({ token: "row1" });
 });

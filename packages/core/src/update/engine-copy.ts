@@ -14,9 +14,17 @@
 // would be refused is refused with the installed set untouched. The renames then go sidecars, tree, engine, marker; one
 // that fails is undone in reverse (the `.old` put back), so an error leaves the old set as it was. What no code can undo
 // is the process being killed between two renames: that leaves the marker old, and the next install of a newer copy (or of
-// the same one, when `intact` says the set is not whole) places the set again. Renaming each file, never the folder, is
-// deliberate: Windows cannot rename a folder that holds a running executable, and a release switch places a copy while
-// the old engine still runs.
+// the same one, when `intact` says the set is not whole) places the set again. Renaming each file, never the engine's own
+// folder, is deliberate: Windows cannot rename a folder that holds a running executable, and a release switch places a
+// copy while the old engine still runs. The one folder the copy renames is a FOLDER ENTRY of the set (a signed app bundle
+// beside the engine, `engineSidecars`' `folder`): macOS can rename a folder that holds a running program, which is why
+// folder entries are macOS's alone and any other OS refuses a list that names one. A folder entry is staged as
+// `<name>.new` and swapped with the sidecars, its old copy kept as `<name>.old` and undone like a file's.
+//
+// A FILE THAT IS HELD (Windows: a virus scanner reading a file just written, or the image of a program that just ran): every
+// removal and rename waits for it, bounded (`heldWait`), and one that stays held is said in a plain sentence. Clearing the
+// staging after a failure never replaces that failure's own error: what can't be cleared stays as `.new`, which the next
+// install clears first.
 //
 // WHAT DECIDES WHICH BINARY RUNS (the reviewer's list):
 //   * `engineBinaryPath`: the login item and the apps start the engine from here, never from an app's own resources.
@@ -27,16 +35,20 @@
 //   * the sidecars: only the names `engineSidecars` lists, each a regular file whose real path is the same folder as the
 //     engine's own (a link out of the bundle, or to another name, names nothing), each checked on its staged bytes against
 //     its own identifier's requirement on macOS. Nothing in the bundle's folder that the list doesn't name is placed.
+//     A folder entry is a directory (never a link) whose real path is beside the engine under its own name, with no link
+//     inside it that leads outside it; it is copied as it is (links kept, file modes kept) and its STAGED folder is the one
+//     checked, against the entry's own identifier's requirement on macOS.
 //     A sidecar the list marks optional (Windows' moss-conpty.exe) is placed when the bundle has it and skipped when it hasn't:
 //     a bundle without it is still a whole engine (its terminal runs on pipes), and an installed one is left as it is.
 import { spawnSync } from "node:child_process";
-import { chmodSync, cpSync, existsSync, lstatSync, mkdirSync, readFileSync, realpathSync, renameSync, rmSync, writeFileSync } from "node:fs";
-import { basename, dirname, isAbsolute, join, sep } from "node:path";
+import { chmodSync, cpSync, existsSync, lstatSync, mkdirSync, readFileSync, readdirSync, readlinkSync, realpathSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { compareReleases, type AppInstallRecord } from "@waifucave/moss-protocol";
-import { DEVELOPER_ID_CLAUSES, MOSS_TEAM_ID, engineSidecars, isOptionalSidecar } from "../bundled-identities";
+import { DEVELOPER_ID_CLAUSES, MOSS_TEAM_ID, engineSidecars, type SidecarSpec } from "../bundled-identities";
 import { TEST_KEYCHAIN_ENV } from "../auth/test-isolation";
 import type { MossProfile } from "../profile";
 import type { EngineCopy } from "../contracts/release-home";
+import { FileHeld, heldWait, type HeldWait } from "../platform/rename-retry";
 
 export const ENGINE_MARKER = join("bin", "engine.json");
 const MAX_MARKER_BYTES = 4096;
@@ -71,12 +83,12 @@ export function readEngineMarker(home: string): EngineCopy | undefined {
   }
 }
 
-function writeEngineMarker(home: string, copy: EngineCopy): void {
+function writeEngineMarker(home: string, copy: EngineCopy, renameHeld: EngineFs["rename"]): void {
   const path = join(home, ENGINE_MARKER);
   mkdirSync(dirname(path), { recursive: true });
   const tmp = `${path}.${process.pid}.tmp`;
   writeFileSync(tmp, `${JSON.stringify({ release: copy.release, ...(copy.build !== undefined ? { build: copy.build } : {}), from: copy.from })}\n`, { mode: 0o600 });
-  renameSync(tmp, path);
+  renameHeld(tmp, path);
 }
 
 /** Order of two builds of one release: digit strings (the build stamp, `ENGINE_BUILD`: UTC time of the build, fixed width) by
@@ -107,24 +119,51 @@ export function isSameCopy(a: EngineCopy, b: EngineCopy): boolean {
 /** Where an app bundle keeps its engine and tree (electron-builder's `extraResources`, the same places
  *  `locateDaemonBinary` reads): macOS `<app>/Contents/Resources`, Windows and a deb's folder `<dir>/resources`. An AppImage
  *  is a file: its engine can't be read from outside, so the app installs it itself (`moss-core engine install`). */
-export function locateEngineIn(bundlePath: string, platform: NodeJS.Platform = process.platform): { binary: string; tree: string; sidecars: string[] } | undefined {
+export function locateEngineIn(bundlePath: string, platform: NodeJS.Platform = process.platform, specs: readonly SidecarSpec[] = engineSidecars(platform)): { binary: string; tree: string; sidecars: string[] } | undefined {
   if (!isAbsolute(bundlePath)) return undefined;
   const resources = platform === "darwin" ? join(bundlePath, "Contents", "Resources") : join(bundlePath, "resources");
-  return { binary: join(resources, "daemon", engineBinaryName(platform)), tree: join(resources, "plugins"), sidecars: engineSidecars(platform).map((s) => join(resources, "daemon", s.file)) };
+  return { binary: join(resources, "daemon", engineBinaryName(platform)), tree: join(resources, "plugins"), sidecars: specs.map((s) => join(resources, "daemon", s.file)) };
 }
 
 /** `<home>/bin/daemon/<file>` of every sidecar of this OS: what the copy places beside the engine. */
-export function engineSidecarPaths(home: string, platform: NodeJS.Platform = process.platform): string[] {
-  return engineSidecars(platform).map((s) => join(dirname(engineBinaryPath(home, platform)), s.file));
+export function engineSidecarPaths(home: string, platform: NodeJS.Platform = process.platform, specs: readonly SidecarSpec[] = engineSidecars(platform)): string[] {
+  return specs.map((s) => join(dirname(engineBinaryPath(home, platform)), s.file));
 }
 
-/** What a copy is placed from: the engine, the files beside it, the bundled tree, and the folder every real path must stay in. */
-export interface EngineSource { binary: string; tree?: string; root?: string; sidecars?: readonly string[] }
+/** What a copy is placed from: the engine, the files beside it, the bundled tree, and the folder every real path must stay in.
+ *  `specs` is the list of entries the copy knows (default: `engineSidecars` of the copy's OS): which names are optional, which are folders. */
+export interface EngineSource { binary: string; tree?: string; root?: string; sidecars?: readonly string[]; specs?: readonly SidecarSpec[] }
+
+/** Refuses a folder entry that holds a link leading outside it, naming the link. A link that stays inside is fine (it is copied as
+ *  it is). `folder` is the entry's real path. */
+function refuseLinksOut(file: string, folder: string): void {
+  const walk = (dir: string): void => {
+    for (const e of readdirSync(dir, { withFileTypes: true })) {
+      const p = join(dir, e.name);
+      if (e.isSymbolicLink()) {
+        let target: string;
+        try { target = realpathSync(p); } catch (err) {
+          // A link to nothing: where it would point decides, and anything but "not there" is no answer.
+          if ((err as NodeJS.ErrnoException).code !== "ENOENT") throw new Error(`${file}: ${relative(folder, p)} is a link that can't be followed`);
+          target = resolve(dir, readlinkSync(p));
+        }
+        if (target !== folder && !target.startsWith(folder + sep)) throw new Error(`${file}: ${relative(folder, p)} is a link that leads outside the folder`);
+      } else if (e.isDirectory()) {
+        walk(p);
+      }
+    }
+  };
+  walk(folder);
+}
 
 /** The source's files as real paths, refused unless each is what it says: a regular file whose real path is inside `root` (when
  *  given), and, for a sidecar, in the engine's own folder under its own name. A link out of the bundle, or to another file,
- *  names nothing. Throws, naming the file, before anything is copied. */
-function resolveSource(src: EngineSource, platform: NodeJS.Platform = process.platform): { binary: string; tree: string | undefined; sidecars: { file: string; from: string }[] } {
+ *  names nothing. A FOLDER entry (macOS's only) must be a directory itself (never a link), beside the engine under its own
+ *  name, with no link inside it that leads outside it. Throws, naming the file, before anything is copied. */
+function resolveSource(src: EngineSource, platform: NodeJS.Platform = process.platform): { binary: string; tree: string | undefined; sidecars: { file: string; from: string; folder: boolean }[] } {
+  const specs = src.specs ?? engineSidecars(platform);
+  if (platform !== "darwin" && specs.some((s) => s.folder === true)) throw new Error("folder entries are macOS's only");
+  const specOf = (file: string): SidecarSpec | undefined => specs.find((s) => s.file === file);
   const root = src.root === undefined ? undefined : realpathSync(src.root);
   const inside = (p: string): string => {
     const real = realpathSync(p);
@@ -133,17 +172,47 @@ function resolveSource(src: EngineSource, platform: NodeJS.Platform = process.pl
   };
   const binary = inside(src.binary);
   if (!lstatSync(binary).isFile()) throw new Error(`${src.binary} is not a file`);
+  // A folder entry is looked for as it is (a link is something, not nothing); a file is looked for through links as it always was.
+  const there = (p: string, folder: boolean): boolean => { if (!folder) return existsSync(p); try { lstatSync(p); return true; } catch { return false; } };
   // An optional sidecar (the Windows terminal's pseudo-console helper; its name is Windows' alone) missing from the bundle
-  // is skipped, never a refusal. Whether a name is optional is asked for the platform the copy is for.
-  const sidecars = (src.sidecars ?? []).filter((p) => existsSync(p) || !isOptionalSidecar(basename(p), platform)).map((p) => {
+  // is skipped, never a refusal. Whether a name is optional is asked of the entry's spec, the copy's own OS's list by default.
+  const sidecars = (src.sidecars ?? []).filter((p) => there(p, specOf(basename(p))?.folder === true) || specOf(basename(p))?.optional !== true).map((p) => {
     const file = basename(p);
-    if (!existsSync(p)) throw new Error(`${file} is missing from the bundle: the engine would run without it`);
+    const folder = specOf(file)?.folder === true;
+    if (!there(p, folder)) throw new Error(`${file} is missing from the bundle: the engine would run without it`);
+    if (folder) {
+      const st = lstatSync(p);
+      if (st.isSymbolicLink()) throw new Error(`${file} is a link, not a folder`);
+      if (!st.isDirectory()) throw new Error(`${file} is not a folder`);
+      const real = inside(p);
+      if (dirname(real) !== dirname(binary) || basename(real) !== file) throw new Error(`${file} isn't a folder beside the engine (it leads elsewhere)`);
+      refuseLinksOut(file, real);
+      return { file, from: real, folder };
+    }
     const real = inside(p);
     if (dirname(real) !== dirname(binary) || basename(real) !== file) throw new Error(`${file} isn't a file beside the engine (it leads elsewhere)`);
     if (!lstatSync(real).isFile()) throw new Error(`${file} is not a file`);
-    return { file, from: real };
+    return { file, from: real, folder };
   });
   return { binary, tree: src.tree !== undefined && existsSync(src.tree) ? inside(src.tree) : undefined, sidecars };
+}
+
+/** A folder entry copied as it is: links kept as they are, file modes kept, the folder itself not chmodded. */
+const copyFolder = (from: string, to: string): void => cpSync(from, to, { recursive: true, verbatimSymlinks: true });
+
+/** How a copy's files are renamed and removed, and how a wait for a held one passes. The defaults are the real ones; tests give their own. */
+export interface EngineFs {
+  rename(from: string, to: string): void;
+  remove(path: string): void;
+  sleep?(ms: number): void;
+}
+const realEngineFs: EngineFs = { rename: renameSync, remove: (p) => rmSync(p, { recursive: true, force: true }) };
+
+/** `fs` with every step waiting for a held file, all of them on one budget. A new one is made for each part of a placement that must have
+ *  its own time (putting the old set back is never short of it because the swap used it up). */
+function patient(fs: EngineFs, platform: NodeJS.Platform): EngineFs {
+  const wait: HeldWait = heldWait({ platform, ...(fs.sleep !== undefined ? { sleep: fs.sleep } : {}) });
+  return { rename: (from, to) => wait(from, () => fs.rename(from, to)), remove: (p) => wait(p, () => fs.remove(p)) };
 }
 
 /** Places a copy: stages `moss-core.new`, each sidecar's `.new` and `plugins.new` beside their places, checks every staged file
@@ -153,63 +222,121 @@ function resolveSource(src: EngineSource, platform: NodeJS.Platform = process.pl
  *  copy is never visible to a second caller, which waits on the install lock. The sources must be regular files whose real
  *  paths are inside `root` (a link out of the bundle names nothing) and a sidecar must sit beside the engine. Throws on any
  *  failure, leaving the old set as it was (a failed rename is undone) or restorable from `.old`. */
-export function placeEngine(home: string, src: EngineSource, copy: EngineCopy, platform: NodeJS.Platform = process.platform, verifyStaged?: (staged: string) => void, verifySidecar?: (staged: string, file: string) => void): void {
+export function placeEngine(home: string, src: EngineSource, copy: EngineCopy, platform: NodeJS.Platform = process.platform, verifyStaged?: (staged: string) => void, verifySidecar?: (staged: string, file: string) => void, fs: EngineFs = realEngineFs): void {
+  swapSet(home, stageSet(home, src, platform, fs, verifyStaged, verifySidecar), copy);
+}
+
+/** `placeEngine` with one step between the staging (every file copied and checked) and the first rename: `beforeSwap`, which
+ *  the release switch uses to stop what runs from the installed tree (a bundled plugin's server started from a placed
+ *  folder, registry/placed.ts: Windows can't rename a folder that holds a running program). It runs only once the new set
+ *  is whole and checked, so a copy that is refused stops nothing. A rename that still fails is undone as `placeEngine`'s:
+ *  the old set stays in use, and the step's answer (an undo) runs, so what it stopped runs again from the old set. */
+export async function placeEngineAsync(home: string, src: EngineSource, copy: EngineCopy, platform: NodeJS.Platform = process.platform, verifyStaged?: (staged: string) => void, verifySidecar?: (staged: string, file: string) => void, beforeSwap?: () => Promise<void | (() => void)>, fs: EngineFs = realEngineFs): Promise<void> {
+  const set = stageSet(home, src, platform, fs, verifyStaged, verifySidecar);
+  let undo: void | (() => void);
+  try {
+    undo = await beforeSwap?.();
+  } catch (err) {
+    set.drop();
+    throw err;
+  }
+  try {
+    swapSet(home, set, copy);
+  } catch (err) {
+    // The old set is still in place (swapSet put it back): what the step stopped for the swap runs again from it.
+    try { undo?.(); } catch { /* the swap's own error is the one to answer */ }
+    throw err;
+  }
+}
+
+/** A set staged beside its places (`.new`) and checked: what `swapSet` moves in, and how to clear the staging. */
+interface StagedSet {
+  swaps: { dest: string; folder: boolean }[];
+  stale: { dest: string; folder: boolean }[];
+  /** The files' steps, waiting for a held file: a new budget at each call. */
+  steps(): EngineFs;
+  /** Clears the staging after a failure: never throws, so the failure's own error is the one that is said. */
+  drop(): void;
+}
+
+function stageSet(home: string, src: EngineSource, platform: NodeJS.Platform, fs: EngineFs, verifyStaged?: (staged: string) => void, verifySidecar?: (staged: string, file: string) => void): StagedSet {
   const from = resolveSource(src, platform);
+  const specs = src.specs ?? engineSidecars(platform);
   const bin = engineBinaryPath(home, platform);
   const plugins = engineTreePath(home);
   const sidecars = from.sidecars.map((s) => ({ ...s, dest: join(dirname(bin), s.file) }));
   mkdirSync(dirname(bin), { recursive: true });
   const staged = [bin, ...sidecars.map((s) => s.dest), plugins];
   // An optional sidecar an earlier copy installed that this bundle doesn't carry: named exactly (the known optional names of
-  // this OS, in the engine's own folder), never found by a pattern, and only a regular file (a link planted there is left).
+  // this OS, in the engine's own folder), never found by a pattern, and only a regular file (a folder entry: only a real
+  // directory); a link planted there is left.
   const carried = new Set(sidecars.map((s) => s.file));
   // Only when the engine's folder itself is a plain folder (not a link to somewhere else).
   const binDirPlain = ((): boolean => { try { return lstatSync(dirname(bin)).isDirectory(); } catch { return false; } })();
-  const stale = !binDirPlain ? [] : engineSidecars(platform).filter((x) => x.optional === true && !carried.has(x.file)).map((x) => join(dirname(bin), x.file));
-  const clear = (suffix: string): void => { for (const d of staged) rmSync(`${d}${suffix}`, { recursive: true, force: true }); };
-  clear(".new");
-  clear(".old");
-  for (const d of stale) rmSync(`${d}.old`, { recursive: true, force: true });
+  const stale = !binDirPlain ? [] : specs.filter((x) => x.optional === true && !carried.has(x.file)).map((x) => ({ dest: join(dirname(bin), x.file), folder: x.folder === true }));
+  const steps = (): EngineFs => patient(fs, platform);
+  const drop = (): void => {
+    const { remove } = steps();
+    for (const d of staged) { try { remove(`${d}.new`); } catch { /* still held: the next install clears it first */ } }
+  };
+  const { remove } = steps();
+  for (const suffix of [".new", ".old"]) for (const d of staged) remove(`${d}${suffix}`);
+  for (const d of stale) {
+    remove(`${d.dest}.old`);
+    if (d.folder) remove(`${d.dest}.new`);
+  }
   try {
     cpSync(from.binary, `${bin}.new`);
     chmodSync(`${bin}.new`, 0o755);
     // The bytes that will run are the ones checked: the staged copy, not the path it came from.
     verifyStaged?.(`${bin}.new`);
     for (const s of sidecars) {
-      cpSync(s.from, `${s.dest}.new`);
-      chmodSync(`${s.dest}.new`, 0o755);
+      if (s.folder) {
+        copyFolder(s.from, `${s.dest}.new`);
+      } else {
+        cpSync(s.from, `${s.dest}.new`);
+        chmodSync(`${s.dest}.new`, 0o755);
+      }
       verifySidecar?.(`${s.dest}.new`, s.file);
     }
     if (from.tree !== undefined) cpSync(from.tree, `${plugins}.new`, { recursive: true, verbatimSymlinks: true });
   } catch (err) {
-    clear(".new");
+    drop();
     throw err;
   }
-  const swaps = [...sidecars.map((s) => s.dest), ...(from.tree !== undefined ? [plugins] : []), bin];
+  const swaps = [...sidecars.map((s) => ({ dest: s.dest, folder: s.folder })), ...(from.tree !== undefined ? [{ dest: plugins, folder: false }] : []), { dest: bin, folder: false }];
+  return { swaps, stale, steps, drop };
+}
+
+/** Moves a staged set in (sidecars, tree, engine), the old ones aside as `.old`, and writes the marker; a failure is undone. */
+function swapSet(home: string, { swaps, stale, steps, drop }: StagedSet, copy: EngineCopy): void {
+  const { rename } = steps();
   const done: { dest: string; hadOld: boolean }[] = [];
   try {
-    for (const dest of swaps) {
-      const hadOld = existsSync(dest);
-      if (hadOld) renameSync(dest, `${dest}.old`);
+    for (const { dest, folder } of swaps) {
+      // A folder is there when anything is at its place (a link is renamed aside like the folder it stands for), a file when it resolves.
+      const hadOld = folder ? ((): boolean => { try { lstatSync(dest); return true; } catch { return false; } })() : existsSync(dest);
+      if (hadOld) rename(dest, `${dest}.old`);
       done.push({ dest, hadOld });
-      renameSync(`${dest}.new`, dest);
+      rename(`${dest}.new`, dest);
     }
-    for (const dest of stale) {
-      let isFile = false;
-      try { isFile = lstatSync(dest).isFile(); } catch { /* not there: nothing to remove */ }
-      if (!isFile) continue;
-      renameSync(dest, `${dest}.old`);
+    for (const { dest, folder } of stale) {
+      let real = false;
+      try { const st = lstatSync(dest); real = folder ? st.isDirectory() : st.isFile(); } catch { /* not there: nothing to remove */ }
+      if (!real) continue;
+      rename(dest, `${dest}.old`);
       done.push({ dest, hadOld: true });
     }
-    writeEngineMarker(home, copy);
+    writeEngineMarker(home, copy, rename);
   } catch (err) {
+    const back = steps();
     for (const d of done.reverse()) {
       try {
-        rmSync(d.dest, { recursive: true, force: true });
-        if (d.hadOld) renameSync(`${d.dest}.old`, d.dest);
+        back.remove(d.dest);
+        if (d.hadOld) back.rename(`${d.dest}.old`, d.dest);
       } catch { /* what could not be put back stays as `.old`, which the next install makes room of */ }
     }
-    clear(".new");
+    drop();
     throw err;
   }
 }
@@ -224,16 +351,19 @@ export function engineCopyRequirement(profile: MossProfile, developerId: boolean
   return `identifier "${id}" and anchor apple generic${developerId ? ` and ${DEVELOPER_ID_CLAUSES}` : ""} and certificate leaf[subject.OU] = "${MOSS_TEAM_ID}"`;
 }
 
-/** The requirement a sidecar must meet on macOS: the engine's, under the sidecar's own identifier. */
-export function sidecarCopyRequirement(profile: MossProfile, developerId: boolean, file: string, platform: NodeJS.Platform = "darwin"): string {
-  const spec = engineSidecars(platform).find((s) => s.file === file);
+/** The requirement a sidecar must meet on macOS: the engine's, under the sidecar's own identifier (a folder entry's is its
+ *  own too). `specs` is the list of entries the copy knows, `engineSidecars(platform)` by default. */
+export function sidecarCopyRequirement(profile: MossProfile, developerId: boolean, file: string, platform: NodeJS.Platform = "darwin", specs: readonly SidecarSpec[] = engineSidecars(platform)): string {
+  const spec = specs.find((s) => s.file === file);
   if (spec === undefined) throw new Error(`${file} isn't one of the files placed beside the engine`);
   return engineCopyRequirement(profile, developerId, spec.identifier);
 }
 
 /** The requirement an app bundle must meet on macOS before the host is launched from it: either app's identifier. */
 export function appBundleRequirement(profile: MossProfile, developerId: boolean): string {
-  const ids = profile === "dist" ? ["com.waifucave.moss", "com.waifucave.moss.code"] : ["com.waifucave.moss.dev", "com.waifucave.moss.code.dev"];
+  const real = profile === "dist" ? ["com.waifucave.moss", "com.waifucave.moss.code"] : ["com.waifucave.moss.dev", "com.waifucave.moss.code.dev"];
+  // A test-marked build (compiled out of a real one, the ids with it): the test twin's own ids too, spelled out in the folded branch (scripts/test-build.ts TEST_TWIN_IDENTIFIERS).
+  const ids = typeof __MOSS_TEST_BUILD__ === "string" ? [...real, "com.waifucave.moss-test-twin.moss", "com.waifucave.moss-test-twin.code"] : real;
   return `(${ids.map((i) => `identifier "${i}"`).join(" or ")}) and anchor apple generic${developerId ? ` and ${DEVELOPER_ID_CLAUSES}` : ""} and certificate leaf[subject.OU] = "${MOSS_TEAM_ID}"`;
 }
 
@@ -258,6 +388,8 @@ export interface CopyPolicy {
   /** The apps' records (`ReleaseHome.apps()`), which every OS holds a path to. */
   records(): readonly AppInstallRecord[];
   check?: CodeCheck;
+  /** The entries beside the engine this policy knows (default: `engineSidecars` of `platform`). */
+  specs?: readonly SidecarSpec[];
   /** `<binary> --version`'s first line, or undefined (default: runs it with PATH alone, for at most 10 s). */
   versionOf?(binary: string): string | undefined;
 }
@@ -292,27 +424,33 @@ export function verifyStagedEngine(staged: string, release: string, policy: Copy
 }
 
 /** The check on a staged sidecar, before the set takes its place: on macOS its own code requirement (`policy.check`, the same
- *  seam as the engine's). Elsewhere there is no signature to ask of a file (the engine's own check says why), and the
+ *  seam as the engine's; a folder entry's is asked of the staged folder). Elsewhere there is no signature to ask of a file (the engine's own check says why), and the
  *  source rules of `placeEngine` are the check. Throws the refusal. */
 export function verifyStagedSidecar(staged: string, file: string, policy: CopyPolicy): void {
-  if (policy.platform === "darwin" && !(policy.check ?? codesignCheck)(staged, sidecarCopyRequirement(policy.profile, policy.developerId, file, policy.platform))) {
+  if (policy.platform === "darwin" && !(policy.check ?? codesignCheck)(staged, sidecarCopyRequirement(policy.profile, policy.developerId, file, policy.platform, policy.specs))) {
     throw new Error(`${file}'s code signature isn't MOSS's`);
   }
 }
 
 /** Why the set under `<home>/bin/daemon/` is not whole, or undefined when it is: every file a copy places is there as a plain
- *  file (never a link) and, on macOS, meets its code requirement as it sits on disk. What decides that an installed copy of the
+ *  file (a folder entry: as a folder), never a link, and, on macOS, meets its code requirement as it sits on disk. What decides that an installed copy of the
  *  same release and build is placed again (`EngineReleaseHome`'s `intact`). */
 export function installedSetProblem(home: string, policy: CopyPolicy): string | undefined {
   const check = policy.check ?? codesignCheck;
+  const specs = policy.specs ?? engineSidecars(policy.platform);
   const files = [
-    { path: engineBinaryPath(home, policy.platform), name: engineBinaryName(policy.platform), requirement: engineCopyRequirement(policy.profile, policy.developerId) },
-    ...engineSidecars(policy.platform).map((s) => ({ path: join(dirname(engineBinaryPath(home, policy.platform)), s.file), name: s.file, requirement: sidecarCopyRequirement(policy.profile, policy.developerId, s.file, policy.platform) })),
+    { path: engineBinaryPath(home, policy.platform), name: engineBinaryName(policy.platform), requirement: engineCopyRequirement(policy.profile, policy.developerId), folder: false, optional: false },
+    ...specs.map((s) => ({ path: join(dirname(engineBinaryPath(home, policy.platform)), s.file), name: s.file, requirement: sidecarCopyRequirement(policy.profile, policy.developerId, s.file, policy.platform, specs), folder: s.folder === true, optional: s.optional === true })),
   ];
   for (const f of files) {
-    let plain = false;
-    try { const st = lstatSync(f.path); plain = st.isFile() && !st.isSymbolicLink(); } catch { /* missing */ }
-    if (!plain && !existsSync(f.path) && isOptionalSidecar(f.name, policy.platform)) continue;
+    let plain = false, there = false;
+    try {
+      const st = lstatSync(f.path);
+      there = true;
+      plain = (f.folder ? st.isDirectory() : st.isFile()) && !st.isSymbolicLink();
+    } catch { /* missing */ }
+    // A folder entry is absent only when nothing is at its place: a file or a link there is not an absent optional one.
+    if (!plain && !(f.folder ? there : existsSync(f.path)) && f.optional) continue;
     if (!plain) return `${f.name} is missing from ${dirname(f.path)}`;
     if (policy.platform === "darwin" && !check(f.path, f.requirement)) return `${f.name}'s code signature isn't MOSS's`;
   }
@@ -332,12 +470,18 @@ export function engineVersionEnv(source: Record<string, string | undefined>, tes
   return env;
 }
 
-/** `<binary> --version`, run in `engineVersionEnv` for at most 10 s: its first line, or undefined when it failed. */
+/** `<binary> --version`, run in `engineVersionEnv` for at most 10 s: its first line, or undefined when it failed. On Windows a file that can't
+ *  be started because another program holds it is waited for, and then a `FileHeld`; an answer, right or wrong, is taken as it is. */
 export function engineVersionOf(binary: string): string | undefined {
   try {
-    const r = spawnSync(binary, ["--version"], { env: engineVersionEnv(process.env), timeout: 10_000, stdio: ["ignore", "pipe", "ignore"], windowsHide: true, encoding: "utf8" });
+    const r = heldWait()(binary, () => {
+      const ran = spawnSync(binary, ["--version"], { env: engineVersionEnv(process.env), timeout: 10_000, stdio: ["ignore", "pipe", "ignore"], windowsHide: true, encoding: "utf8" });
+      if (ran.error !== undefined) throw ran.error;
+      return ran;
+    });
     return r.status === 0 ? r.stdout.trim().split("\n")[0] : undefined;
-  } catch {
+  } catch (err) {
+    if (err instanceof FileHeld) throw err;
     return undefined;
   }
 }
@@ -350,24 +494,30 @@ export function engineVersionOf(binary: string): string | undefined {
  * `placeEngine` (the bytes that run are the ones checked last). Throws the refusal.
  */
 export function verifyBundleEngine(home: string, bundlePath: string, release: string, policy: CopyPolicy): void {
-  const src = locateEngineIn(bundlePath, policy.platform);
+  const src = locateEngineIn(bundlePath, policy.platform, policy.specs);
   if (src === undefined) throw new Error("no engine to find in that bundle");
   const scratch = join(home, "bin", `.verify-${process.pid}`);
   rmSync(scratch, { recursive: true, force: true });
   mkdirSync(scratch, { recursive: true });
   try {
-    const from = resolveSource({ binary: src.binary, sidecars: src.sidecars, root: bundlePath }, policy.platform);
+    const from = resolveSource({ binary: src.binary, sidecars: src.sidecars, root: bundlePath, ...(policy.specs !== undefined ? { specs: policy.specs } : {}) }, policy.platform);
     const staged = join(scratch, engineBinaryName(policy.platform));
     cpSync(from.binary, staged);
     chmodSync(staged, 0o755);
     verifyStagedEngine(staged, release, policy);
     for (const s of from.sidecars) {
       const sidecar = join(scratch, s.file);
-      cpSync(s.from, sidecar);
-      chmodSync(sidecar, 0o755);
+      if (s.folder) {
+        copyFolder(s.from, sidecar);
+      } else {
+        cpSync(s.from, sidecar);
+        chmodSync(sidecar, 0o755);
+      }
       verifyStagedSidecar(sidecar, s.file, policy);
     }
   } finally {
-    rmSync(scratch, { recursive: true, force: true });
+    // Its engine just ran: Windows may hold the file a moment longer. The check's own answer is the one that counts, so a scratch that stays
+    // held is left (`engine reset` clears `.verify-*`).
+    try { heldWait({ platform: policy.platform })(scratch, () => rmSync(scratch, { recursive: true, force: true })); } catch { /* left */ }
   }
 }

@@ -5,6 +5,10 @@ import androidx.compose.ui.test.junit4.createEmptyComposeRule
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.isEnabled
+import androidx.compose.ui.test.hasClickAction
+import androidx.compose.ui.test.performSemanticsAction
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
@@ -71,12 +75,15 @@ class CodeEndToEndTest {
     fun pairsListsSessionsTalksAnswersSurvivesARestartAndUnpairs(): Unit = runBlocking {
         withTimeout(900_000) {
             val ctx = InstrumentationRegistry.getInstrumentation().targetContext
+            // The tab bar's first item asks for the notification permission once (Android 13+); the test grants it up front so no
+            // system dialog stands over the screen it drives.
+            runCatching { InstrumentationRegistry.getInstrumentation().uiAutomation.grantRuntimePermission(ctx.packageName, "android.permission.POST_NOTIFICATIONS") }
             val client = Engines.client(ctx, PhoneApp.code, RelayChoice.Disabled)
             client.unpair()
             // Pairing, as the pairing screen drives it: the code the computer shows, the four words compared with the ones the
             // engine's person read on its add card, then confirmed.
             val offer = Runner.json("/pair")
-            val pairing = PairingModel(client)
+            val pairing = PairingModel(client, PhoneApp.code)
             pairing.scanned(offer.getString("qr"))
             val proposal = (pairing.step as? PairingModel.Step.Confirming)?.proposal ?: throw AssertionError("no words: ${pairing.step}")
             val engineWords = Runner.text("/words?pairing=${offer.getString("pairingId")}").split(" ")
@@ -93,6 +100,43 @@ class CodeEndToEndTest {
             eventually("the coding session in the list") { list.load(); list.groups.any { g -> g.sessions.any { it.id == sessionId } } }
             val row = list.sessions.first { it.id == sessionId }
             Log.i(TAG, "listed ${row.title}")
+
+            // The person's icon for a session (`session.setIcon` through the core): set, read back on the session's row, then cleared.
+            client.setSessionIcon(sessionId, "rocket")
+            eventually("the icon on the row") { client.sessions().first { it.id == sessionId }.icon == "rocket" }
+            client.setSessionIcon(sessionId, null)
+            eventually("the icon cleared") { client.sessions().first { it.id == sessionId }.icon == null }
+            Log.i(TAG, "the icon was set and cleared")
+
+            // The session's own approval level (`session.setLevel` through the core), on a session the engine's agent manager runs: "ask" is taken
+            // (at once or at the turn's end) and reads back on the session's row; fully automatic is taken with the phone's one confirmation.
+            val levelSession = Runner.json("/agentcoding").getString("id")
+            eventually("the agent session in the list") { client.sessions().any { it.id == levelSession } }
+            val asked = client.setSessionLevel(levelSession, "ask", false)
+            Log.i(TAG, "the level ask was taken, applies when the turn ends: ${asked.appliesWhenTurnEnds}")
+            eventually("the level on the row") { client.sessions().first { it.id == levelSession }.level == "ask" }
+            client.setSessionLevel(levelSession, "automatic", true)
+            Log.i(TAG, "the level automatic was taken after the confirmation")
+
+            // Exercise the generated Kotlin binding and paired calls through the same engine as the desktop.
+            val coding = client.sessions().first { it.id == levelSession }
+            assertTrue(client.backends().any { it.id == "fake-agent" && it.canOrchestrate })
+            val projectId = client.startSession(StartRequest("fake-agent", coding.computer, requireNotNull(coding.root), projectName = "Store"))
+            val lead = client.sessions().first { it.id == projectId }
+            assertEquals(CodingProject(projectId, "Store"), lead.codingProject)
+            val projectChat = ConversationModel(ConversationModel.Source.OfSession(lead), client)
+            val listeningToLead = launch(Dispatchers.Default) { projectChat.run() }
+            try {
+                eventually("the main agent loaded") { projectChat.offers != null }
+                projectChat.draft = "Check the store"
+                assertTrue(projectChat.send())
+                eventually("the main agent answered") { projectChat.messages.any { it.text == "Coding reply" } && !projectChat.isRunning }
+            } finally { listeningToLead.cancel(); listeningToLead.join() }
+            client.finishProject(projectId)
+            val kept = client.sessions().first { it.id == projectId }
+            assertNull(kept.codingProject)
+            assertEquals(SessionStatus.stopped, kept.status)
+            Log.i(TAG, "Project started, answered, finished and kept its session")
 
             val conv = ConversationModel(ConversationModel.Source.OfSession(row), client)
             val listening = launch(Dispatchers.Default) { conv.run() }
@@ -133,6 +177,19 @@ class CodeEndToEndTest {
             assertTrue("no injected draft", compose.onAllNodes(hasText(INJECTED, substring = true)).fetchSemanticsNodes().isEmpty())
             assertTrue("no sample file", compose.onAllNodes(hasText("Quarterly", substring = true)).fetchSemanticsNodes().isEmpty())
             assertEquals("nothing reached the engine", before, Runner.text("/counts"))
+
+            // A reply that holds an interface: the echo of a message with an openui-lang block draws its button (not code), and a
+            // tap on it sends the button's label as the person's next message, once.
+            conv.draft = "Pick one\n\n```openui-lang\nroot = Card([Buttons([Button(\"Monday\"), Button(\"Tuesday\")])])\n```"
+            assertTrue("the program sent: ${conv.errorText}", conv.send())
+            val drawnButton = hasText("Tuesday") and hasClickAction() and isEnabled()
+            compose.waitUntil(60_000) { compose.onAllNodes(drawnButton).fetchSemanticsNodes().isNotEmpty() }
+            val pressesBefore = Runner.json("/counts")
+            compose.onAllNodes(drawnButton)[0].performSemanticsAction(SemanticsActions.OnClick)
+            eventually("the echo of the press") { conv.messages.count { it.text == "Echo: Tuesday" } == 1 }
+            delay(2_000)
+            assertEquals("one echo of the press", 1, conv.messages.count { it.text == "Echo: Tuesday" })
+            Log.i(TAG, "a drawn button sent its label once (before: $pressesBefore)")
             scenario.close()
             Log.i(TAG, "the app's screen shows the session, and no extra reached the engine")
 

@@ -19,6 +19,7 @@ export type PreviewBlock =
   /** An edit: the lines going out and the lines coming in. */
   | { kind: "diff"; removed: readonly string[]; added: readonly string[]; hiddenRemoved: number; hiddenAdded: number; edits?: number }
   /** A command, or the start of what a file will hold. */
+  | { kind: "command"; command: string }
   | { kind: "lines"; label?: string; lines: readonly string[]; hidden: number; mono: boolean }
   /** The input of a tool this card doesn't know the shape of, as rows. */
   | { kind: "rows"; rows: readonly { label: string; value: string; cut: boolean }[]; hidden: number };
@@ -104,18 +105,23 @@ const protectedPart = (part: string): boolean => part.startsWith(".") || part.en
  *  saying how many it holds. */
 export function shortenPath(path: string): string {
   if (path.length <= PATH_COLUMNS) return path;
-  const parts = path.split("/");
-  if (parts.length <= 5) return path;
-  const head = parts.slice(0, 3);
+  // The separator is the path's own shape (a drive letter, a UNC name, or backslashes and no slash), never this computer's: a card can name another one.
+  const unc = path.startsWith("\\\\");
+  const sep = unc || /^[A-Za-z]:\\/.test(path) || (!path.includes("/") && path.includes("\\")) ? "\\" : "/";
+  const parts = path.split(sep);
+  // A UNC path keeps `\\server\share` whole as its head (two empty parts, then the two names).
+  const keep = unc ? 4 : 3;
+  if (parts.length <= keep + 2) return path;
+  const head = parts.slice(0, keep);
   const tail = parts.slice(-2);
   const out = [...head];
   let run = 0;
   const flush = () => { if (run > 0) out.push(`…(${run} ${run === 1 ? "folder" : "folders"})`); run = 0; };
-  for (const part of parts.slice(3, -2)) {
+  for (const part of parts.slice(keep, -2)) {
     if (protectedPart(part)) { flush(); out.push(part); } else run++;
   }
   flush();
-  return [...out, ...tail].join("/");
+  return [...out, ...tail].join(sep);
 }
 
 /** The start of a Browser acting card's `what`, from the core (`browserKnown`). */
@@ -145,7 +151,7 @@ export function ruleSentence(rule: StoredRule, botName?: string, home?: string):
   const site = rule.kind === "plugin-tool" ? /^mcp__browser__Browser\((.+)\)$/.exec(rule.target)?.[1] : undefined;
   if (site !== undefined) {
     const who = rule.bot === "" ? "your coding sessions" : botName ?? nameFromId(rule.bot);
-    const where = rule.computers.length === 0 ? "no computer" : `this computer (${rule.computers.join(", ")})`;
+    const where = rule.computers.length === 0 ? "no environment" : `this environment (${rule.computers.join(", ")})`;
     return `Always allow ${who} to click and type on ${site}, on ${where} only.`;
   }
   // A cut text says how much is hidden, so a cut command never reads as whole.
@@ -155,8 +161,8 @@ export function ruleSentence(rule: StoredRule, botName?: string, home?: string):
     : rule.kind === "tool" ? `every ${rule.target} call, whatever it touches`
     : rule.kind === "plugin-tool" ? `every call to ${rule.target}, whatever it is given`
     : `this exact request (${clip(rule.target.replace(/\s+/g, " "))})`;
-  const who = rule.bot === "" ? "requests that name no bot" : botName ?? nameFromId(rule.bot);
-  const where = rule.computers.length === 0 ? "no computer" : rule.computers.join(", ");
+  const who = rule.bot === "" ? "your own sessions" : botName ?? nameFromId(rule.bot);
+  const where = rule.computers.length === 0 ? "no environment" : rule.computers.join(", ");
   return `Always allow: ${what}, for ${who}, on ${where} only.`;
 }
 
@@ -167,8 +173,45 @@ export function alwaysSentence(card: { fields: Readonly<Record<string, unknown>>
   return rule === undefined ? undefined : ruleSentence(rule, card.bot === rule.bot ? botName : undefined, home);
 }
 
+/** What a card without a line of the app's own asks about, by the fields it holds: the ONE thing it asks (the files, else
+ *  the site and the link, else the command (with its rows), else what it asks), then the warning when it has one: `risk` and
+ *  `reason` are never behind "Show everything this approves", on every kind of card, so a warning is seen at first look
+ *  ("Give shell commands write access" for a network share). The title and the place are the card's head and the rest
+ *  sits behind that control. */
+export function mainFieldNames(has: (name: string) => boolean): readonly string[] {
+  const main = ((): readonly string[] => {
+    if (has("paths")) return ["paths"];
+    if (has("host") && has("command")) return ["host", "command"];
+    // A command with its rows (a bot making a bot: the new bot's instructions and who makes it): both are what is approved.
+    if (has("command") && has("detail")) return ["command", "detail"];
+    for (const name of ["host", "command", "what", "detail", "source"]) if (has(name)) return [name];
+    return [];
+  })();
+  return [...main, ...["risk", "reason"].filter(has)];
+}
+
+/** A main item as the card shows it first, as a tool preview shows its own: the files shortened the way a preview shortens a
+ *  path (the first folders and the file name stay) and a long list cut to its first few; a command, or any other code (a bot's
+ *  whole instructions), cut to `PREVIEW_LINES` lines of `PREVIEW_COLUMNS` characters. Anything else is shown whole. `cut` says
+ *  something was shortened or left out, so the card says so and keeps the whole of it under "Show everything this approves". */
+export function mainView(name: string, value: SealedValue): { value: SealedValue; cut: boolean } {
+  if (value.type === "code" && name !== "paths") {
+    const h = head(value.code);
+    return { value: { ...value, code: h.lines.join("\n") }, cut: h.hidden > 0 || h.cut };
+  }
+  if (name !== "paths" || (value.type !== "list" && value.type !== "code")) return { value, cut: false };
+  // The core seals a tool card's files as a list, a bot's own tool card's as code, one to a line.
+  const all = value.type === "list" ? value.items : value.code.split("\n").filter((l) => l !== "");
+  const shown = all.slice(0, PREVIEW_LINES).map(shortenPath);
+  const cut = all.length > PREVIEW_LINES || shown.some((p, i) => p !== all[i]);
+  return { value: value.type === "list" ? { type: "list", items: shown } : { type: "code", code: shown.join("\n") }, cut };
+}
+
+/** The start of the sentence a held command's card ends its reason with (the core's `CARD_SENTENCE`, bots/deferred-commands.ts). */
+const HELD_COMMAND_REASON = "The bot didn't wait for this";
+
 /** The card's one line and preview, or undefined for a card that isn't a tool call this knows how to say. */
-export function summarize(card: { kind: string; fields: Readonly<Record<string, unknown>>; bot?: string; options?: readonly { remember?: string }[] }, botName?: string, home?: string): CardSummary | undefined {
+export function summarize(card: { session?: string; kind: string; fields: Readonly<Record<string, unknown>>; bot?: string; options?: readonly { remember?: string }[] }, botName?: string, home?: string, sessionName?: string): CardSummary | undefined {
   // A coding agent's card (`agent-permission`) has a bot's tool card's shape (agents/manager.ts `cardFields`) and reads the
   // same; it is the agent that asks, the session's own or a bot's.
   const agentCard = card.kind === "agent-permission";
@@ -187,6 +230,49 @@ export function summarize(card: { kind: string; fields: Readonly<Record<string, 
   const resolved = (f.paths?.type === "list" ? f.paths.items.join("\n") : textOf(f.paths) ?? "").split("\n").filter((x) => x !== "");
   const always = alwaysSentence(card, botName, home);
   const base = { who, ...(title !== undefined ? { title } : {}), ...(always !== undefined ? { always } : {}) };
+  // The holder's words are part of the signed call. Compose the local line without changing the signed fields.
+  const computer = textOf(f.computer);
+  if (computer && title?.endsWith(" asks you to approve this")) {
+    const by = card.bot ? who : sessionName || (card.session ? "This coding session" : "Another environment");
+    const path = resolved.join(" → ");
+    const source = textOf(f.source);
+    const out: CardSummary = { ...base, who: by, verb: "", shortened: false };
+    const [action, ...rest] = what.split(". ");
+    const question = rest.join(". ");
+    switch (action) {
+      case "Run a command from another environment":
+        out.verb = `run a command on ${computer}.`;
+        out.note = question.replace(/^Run this command\? /, "").replace("the folder below", () => path || "its working folder");
+        break;
+      case "Write a file from another environment": out.verb = `write a file on ${computer}`; break;
+      case "Delete from another environment": out.verb = `delete ${question.includes("everything") ? "this and everything in it" : "this"} on ${computer}`; break;
+      case "Move from another environment": out.verb = `move a file on ${computer}`; break;
+      case "Make a folder from another environment": out.verb = `make a folder on ${computer}`; break;
+      case "Make a link from another environment": out.verb = `make a link on ${computer}`; break;
+      case "Move between environments": out.verb = `move files (${computer})`; break;
+      case "Copy between environments": out.verb = `copy files (${computer})`; break;
+      case "Open a terminal from another environment":
+        out.verb = `open a terminal on ${computer}`;
+        out.note = "Whatever is typed in it runs as you.";
+        break;
+      case "Install a tool server from another environment": out.verb = `install and run ${source} on ${computer}`; break;
+      case "Use a tool from another environment": {
+        const tool = asRecord(command);
+        const file = str(tool?.file_path) ?? str(tool?.path);
+        out.verb = `${source === "Read" ? "read a file" : source === "Write" ? "write a file" : `use ${source}`} on ${computer}`;
+        if (file) out.target = file;
+        return out;
+      }
+      default:
+        out.verb = `request permission on ${computer}`;
+        out.note = what;
+    }
+    if (action !== "Run a command from another environment" && path) out.target = path;
+    if (command && (action === "Run a command from another environment" || action === "Let a command from another environment change files here")) {
+      out.preview = { kind: "command", command: command.replace(/\n/g, " ↵ ") };
+    }
+    return out;
+  }
   // The place the card names is the core's resolved path alone. What the model wrote is shown only beside it, and only
   // when it differs.
   const place = (raw: unknown): { target?: string; count?: number; asked?: string } => {
@@ -260,6 +346,9 @@ export function summarize(card: { kind: string; fields: Readonly<Record<string, 
     case "Monitor": {
       const text = command ?? str(input?.command);
       const out: CardSummary = { ...base, verb: "run a command", shortened: false };
+      // A bot's command the core held without making the bot wait: its card's reason says so at the end. The line that rides
+      // with the ask says it at first look, since every field sits behind "Show everything" on a summarised card.
+      if (textOf(f.reason)?.includes(HELD_COMMAND_REASON) === true) out.note = "The bot isn't waiting: allowing sends it a message to run this once.";
       if (text !== undefined) {
         const h = head(text);
         out.preview = { kind: "lines", lines: h.lines, hidden: h.hidden, mono: true };

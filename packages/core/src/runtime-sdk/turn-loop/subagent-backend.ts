@@ -33,10 +33,11 @@ import { mergedHooks } from "./hook-merge";
 import { personReadHook, personSearchHook } from "../../fence/person-hook";
 import type { HookSession, HookSource } from "./hooks";
 import { botSandbox, isUnknownTask } from "./driver";
-import { MISPLACED_SANDBOX_FLAG_REFUSAL, misplacedSandboxFlag, outsideSandboxFlagOf, realFileWriteInput, runLaterFileRefusal } from "../../approvals/bot-check";
+import { MISPLACED_SANDBOX_FLAG_REFUSAL, fencedReadOnlyCommand, misplacedSandboxFlag, outsideSandboxFlagOf, realFileWriteInput, runLaterFileRefusal, windowsFileToolInput } from "../../approvals/bot-check";
 import type { SandboxSettingsConfig } from "@waifucave/clover-agent-sdk";
 import { inProcessSandboxReady, notAvailableHere } from "../../agents/sandbox/in-process";
 import { TASK_NOTIFICATION_FRAME } from "./input";
+import { coreToolsServer, type CoreToolDef } from "./servers";
 import { createHostPromptQueue, type HostPromptQueue } from "../prompt-queue";
 import { mossSessions } from "../sessions";
 import { subagentOf } from "../../agents/subagents";
@@ -89,6 +90,17 @@ export interface InProcessBackendDeps extends EmbeddedSessionDeps {
   /** Whether the embedded runtime's sandbox can run here (lane K's `inProcessSandboxReady`: macOS with Seatbelt); a
    *  test seam. Where it can't, the backend says it isn't available, with the reason (`detect`). */
   sandboxReady?: () => boolean;
+  /** Lane W8, Windows: MOSS's fenced Bash and PowerShell for a session (the daemon's `agentShellTools`, the one MOSS's coding
+   *  agent has), served under their plain names in place of the runtime's own, which has no Windows sandbox. Given, the
+   *  runtime's `Bash` and `PowerShell` are left out of the session's tools and the backend is available when `sandboxReady`
+   *  says the fence is set up, with the reason that names the setup where it isn't. */
+  windowsShell?: (o: { sessionId: string; root: string; sandbox: () => NonNullable<Options["sandbox"]>; served: boolean; bot?: string }) => readonly CoreToolDef[];
+  /** Windows: answers the runtime's `TaskStop` and `TaskOutput` for a background command of the session's own shell (the
+   *  runtime never saw it start), and is null for anything else, which goes on to the runtime untouched. */
+  windowsTask?: (session: string, tool: string, input: unknown) => Promise<{ text: string; isError: boolean } | null>;
+  /** Lane W8, with `windowsShell`: a file tool's path in the disk's one spelling (`windowsFileToolInput`, the default), so the
+   *  runtime's read-before-edit check keys a Read and the Edit of one file alike; a test seam for the disk's spelling. */
+  windowsFileTool?: typeof windowsFileToolInput;
   /** Test seam. */
   query?: typeof sdkQuery;
   pluginId?: string;
@@ -197,6 +209,11 @@ class InProcessSession implements AgentSession {
   readonly #listeners = new Set<(e: AgentEvent) => void>();
   #progressAt = Date.now();
   #turn: RunningTurn | undefined;
+  /** What the runtime answered on its own after the last turn ended (its background task finished and it took the result
+   *  up): carried into the next turn's end, so that turn's report has it. */
+  #after: string[] = [];
+  /** Told when such an answer is kept with no turn running (the driver has the host start one, so it reaches the bot). */
+  readonly #lateListeners = new Set<() => void>();
   /** An interrupt the runtime hasn't answered yet. */
   #interruptOut: Promise<void> | undefined;
   #pump: Promise<void> | undefined;
@@ -255,7 +272,8 @@ class InProcessSession implements AgentSession {
     // After a call, the plugins' tool.after hooks may change its result; the next request waits while the pause holds,
     // and the call itself is never cut off.
     PostToolUse: [this.#pluginsAfter(), this.#afterCall()],
-    PostToolUseFailure: [this.#afterCall()],
+    // A command that exits nonzero comes back as a failure (agent runtime 0.0.115): the plugins' hooks see it as they see one that exits 0.
+    PostToolUseFailure: [this.#pluginsAfterFailedBash(), this.#afterCall()],
     // The pause and a cancel, then the plugins' tool.before hooks (their own matcher, so the pause check that is also
     // put last, below, never runs the plugins' hooks a second time).
     PreToolUse: [this.#pauseBefore(), this.#pluginsBefore()],
@@ -331,6 +349,38 @@ class InProcessSession implements AgentSession {
     };
   }
 
+  /** Windows (lane W8, where the core serves the shell): a file tool's path in the disk's one spelling, handed to the runtime
+   *  in place of the written one (as MOSS's coding agent's), so a Read of `C:\\Users\\RUNNER~1\\…` counts for the Edit of the
+   *  long name. Nothing off Windows: `windowsFileToolInput` gives none there, and the hook isn't offered without `windowsShell`. */
+  #windowsFileHook(): HookCallbackMatcher[] {
+    if (this.deps.windowsShell === undefined) return [];
+    const respell = this.deps.windowsFileTool ?? windowsFileToolInput;
+    return [{
+      failClosed: true,
+      hooks: [async (raw) => {
+        const call = raw as { tool_name?: unknown; tool_input?: unknown };
+        const respelled = typeof call.tool_name === "string" ? respell(call.tool_name, call.tool_input, this.spec.root) : undefined;
+        return respelled === undefined ? {} : { hookSpecificOutput: { hookEventName: "PreToolUse", updatedInput: respelled } };
+      }],
+    }];
+  }
+
+  /** Windows (lane W8): the core's background commands answer the runtime's task tools (`windowsTask`); none elsewhere. */
+  #windowsTaskHook(): HookCallbackMatcher[] {
+    const answerTask = this.deps.windowsTask;
+    if (answerTask === undefined) return [];
+    return [{
+      matcher: "TaskStop|TaskOutput",
+      hooks: [async (input) => {
+        const call = input as { tool_name?: unknown; tool_input?: unknown };
+        if (typeof call.tool_name !== "string") return {};
+        let answer: { text: string; isError: boolean } | null = null;
+        try { answer = await answerTask(this.spec.sessionId, call.tool_name, call.tool_input); } catch { answer = null; }
+        return answer === null ? {} : { hookSpecificOutput: { hookEventName: "PreToolUse", toolResult: { content: answer.text, ...(answer.isError ? { isError: true } : {}) } } };
+      }],
+    }];
+  }
+
   /** The plugins' tool.after hooks on a finished call: they may change its result, as a bot's. */
   #pluginsAfter(): HookCallbackMatcher {
     return {
@@ -344,6 +394,27 @@ class InProcessSession implements AgentSession {
         const result = await hooks.toolAfter(this.#hookSession(), { name, callId: input.tool_use_id ?? toolUseId ?? "" }, input.tool_input, input.tool_response, signal);
         if (result === input.tool_response) return {};
         return { hookSpecificOutput: { hookEventName: "PostToolUse", ...(name.startsWith("mcp__") ? { updatedMCPToolOutput: result } : { updatedToolOutput: result }) } };
+      }],
+    };
+  }
+
+  /** A Bash command that exited nonzero (a failure to the runtime, its text ending `[exit N]`): the plugins' tool.after hooks see
+   *  its text, as for a command that exits 0, and a replacement of the text goes back as the failure hook's `updatedToolOutput`
+   *  (as PostToolUse's). The runtime applies it to a failed Bash result, not to a thrown error, whose text is the exception's
+   *  (the hooks still run there; the replacement is dropped). Another tool's failure goes to them no more than before. */
+  #pluginsAfterFailedBash(): HookCallbackMatcher {
+    return {
+      timeout: 600,
+      hooks: [async (raw, toolUseId, { signal }) => {
+        const hooks = this.deps.hooks?.();
+        if (hooks === undefined || hooks === "none") return {};
+        const input = raw as { tool_name?: string; tool_input?: unknown; tool_use_id?: string; error?: unknown };
+        if (input.tool_name !== "Bash" || typeof input.error !== "string") return {};
+        try {
+          const result = await hooks.toolAfter(this.#hookSession(), { name: "Bash", callId: input.tool_use_id ?? toolUseId ?? "" }, input.tool_input, input.error, signal);
+          if (result !== input.error) return { hookSpecificOutput: { hookEventName: "PostToolUseFailure", updatedToolOutput: result } };
+        } catch { /* a hook never fails the call */ }
+        return {};
       }],
     };
   }
@@ -364,7 +435,11 @@ class InProcessSession implements AgentSession {
     if (outsideSandboxFlagOf(toolName, input) !== "off") {
       return { behavior: "deny", message: `${toolName} was refused: an agent's commands always run in the sandbox; a command can't run outside it here. Run the command in the sandbox instead.` };
     }
-    const answer = await this.#ask(toolName, input, opts);
+    // Windows (lane W8): a read-only command of MOSS's fenced Bash or PowerShell runs with no card, as the runtime's own Bash
+    // does on macOS and Linux, while the fence is set up and by the rule of its shell (`fencedReadOnlyCommand`).
+    const answer: Awaited<ReturnType<CanUseTool>> = this.deps.windowsShell !== undefined && this.deps.sandboxReady?.() === true && fencedReadOnlyCommand(toolName, input)
+      ? { behavior: "allow", updatedInput: input as Record<string, unknown> }
+      : await this.#ask(toolName, input, opts);
     // The pause may have come on while the card was open: an allow given then waits for the user's resume (review B2).
     if (answer !== null && answer.behavior === "allow" && !(await this.#holdWhilePaused(opts.signal))) return { behavior: "deny", message: PAUSED };
     // So may a cancel: its turn's calls never run.
@@ -426,18 +501,22 @@ class InProcessSession implements AgentSession {
     this.#rulesSignature = person?.signature;
     const base = embeddedSessionOptions({ ...deps, readRules: () => person }, { model, ...(spec.effort === undefined ? {} : { effort: spec.effort }), cwd: spec.root });
     const rulesBlock = person === undefined ? "" : person.unreadable !== undefined ? `\n\n${readRulesBlock(true)}` : person.held.length === 0 ? "" : `\n\n${readRulesBlock()}`;
+    // Windows (lane W8): the core's fenced Bash and PowerShell in place of the runtime's, on the session's sandbox as drawn below.
+    let sessionSandbox: NonNullable<Options["sandbox"]> | undefined;
+    const shellTools = deps.windowsShell?.({ sessionId: spec.sessionId, root: spec.root, sandbox: () => sessionSandbox!, served: false, ...(spec.bot === undefined ? {} : { bot: spec.bot }) });
+    const shellServer = shellTools === undefined ? undefined : coreToolsServer(() => shellTools);
     const options: Options = {
       ...base,
       systemPrompt: `${spec.instructions === undefined || spec.instructions.trim() === "" ? SYSTEM_PROMPT : `${SYSTEM_PROMPT}\n\n<bridge>\n${spec.instructions.trim()}\n</bridge>`}${rulesBlock}`,
-      tools: [...SUBAGENT_TOOLS],
+      tools: shellTools === undefined ? [...SUBAGENT_TOOLS] : SUBAGENT_TOOLS.filter((t) => t !== "Bash" && t !== "PowerShell"),
       // Lane K's bridge: in process when the manager hands one (`inProcessBridge`, for a backend that says `inProcess`:
       // a session with no pid can't pass the stdio bridge's pid binding), else the stdio server.
-      mcpServers: { [spec.bridge.name]: inProcessBridgeOf(spec) ?? { type: "stdio", command: spec.bridge.command, args: [...spec.bridge.args], env: { ...spec.bridge.env } } },
+      mcpServers: { [spec.bridge.name]: inProcessBridgeOf(spec) ?? { type: "stdio", command: spec.bridge.command, args: [...spec.bridge.args], env: { ...spec.bridge.env } }, ...(shellServer === undefined ? {} : { [shellServer.name]: shellServer }) },
       canUseTool: this.#canUseTool,
       // The pause hooks first, the base's kept but never allowing (a hook the seam adds later is never dropped), and the
       // pause again last, behind any hook the runtime ranks first (hook-merge.ts).
       // The person's read rules in front of its file tools (fence/person-hook.ts), first and again last, so the runtime's own matcher is never the only check.
-      hooks: mergedHooks(base.hooks, { ...this.#hooks, PostToolUse: [...personSearchHook(this.deps.readRules === undefined ? undefined : () => this.deps.readRules?.(), deps.home, spec.root), ...(this.#hooks.PostToolUse ?? [])], PreToolUse: [...personReadHook(this.deps.readRules === undefined ? undefined : () => this.deps.readRules?.(), spec.root), ...(this.#hooks.PreToolUse ?? [])] }, { last: { PreToolUse: [...personReadHook(this.deps.readRules === undefined ? undefined : () => this.deps.readRules?.(), spec.root), this.#pauseBefore()] } }),
+      hooks: mergedHooks(base.hooks, { ...this.#hooks, PostToolUse: [...personSearchHook(this.deps.readRules === undefined ? undefined : () => this.deps.readRules?.(), deps.home, spec.root), ...(this.#hooks.PostToolUse ?? [])], PreToolUse: [...this.#windowsFileHook(), ...personReadHook(this.deps.readRules === undefined ? undefined : () => this.deps.readRules?.(), spec.root), ...(this.#hooks.PreToolUse ?? []), ...this.#windowsTaskHook()] }, { last: { PreToolUse: [...personReadHook(this.deps.readRules === undefined ? undefined : () => this.deps.readRules?.(), spec.root), this.#pauseBefore()] } }),
       permissionMode: "default",
       abortController: this.#abort,
       // An empty allow list is the runtime's "anywhere": the fence always names at least the root.
@@ -454,6 +533,7 @@ class InProcessSession implements AgentSession {
       ...(privateFolders.length === 0 ? {} : { permissions: { deny: privateFolders.flatMap((p) => ["Read", "Edit", "Write", "Glob", "Grep"].flatMap((t) => [`${t}(/${p})`, `${t}(/${p}/**)`])) } }),
       ...(resume ? { resume: resumeId } : { sessionId: this.agentSessionId }),
     };
+    sessionSandbox = options.sandbox;
     await fillProvider(deps, options);
     this.#queue = queue;
     const gen = ++this.#gen;
@@ -517,9 +597,20 @@ class InProcessSession implements AgentSession {
       const u = { inputTokens: (usage?.input_tokens ?? 0) + (usage?.cache_read_input_tokens ?? 0) + (usage?.cache_creation_input_tokens ?? 0), outputTokens: usage?.output_tokens ?? 0 };
       this.#emit({ type: "usage", ...u });
       const t = this.#turn;
-      if (t === undefined) return;
+      if (t === undefined) {
+        // A turn the runtime ran by itself for a background task that finished after the last turn: kept, never dropped.
+        if (typeof msg.result === "string" && msg.result !== "") {
+          this.#after.push(msg.result);
+          for (const fn of this.#lateListeners) {
+            try { fn(); } catch { /* a listener's fault is its own */ }
+          }
+        }
+        return;
+      }
       this.#turn = undefined;
-      const text = typeof msg.result === "string" ? msg.result : t.text;
+      const own = typeof msg.result === "string" ? msg.result : t.text;
+      const after = this.#after.splice(0);
+      const text = after.length === 0 ? own : `After its last turn, when its background work finished, it said:\n${after.join("\n\n")}\n\nThis turn:\n${own}`;
       const interrupted = msg.interrupted === true || this.#state === "cancelling";
       const stopReason: AgentTurnEnd["stopReason"] = interrupted ? "cancelled" : msg.terminal_reason === "refusal" ? "refusal" : msg.is_error === true || (typeof msg.subtype === "string" && msg.subtype.startsWith("error_")) ? "error" : "end_turn";
       if (this.#state !== "stopped") this.#state = "idle";
@@ -664,6 +755,18 @@ class InProcessSession implements AgentSession {
     this.#permission = fn;
   }
 
+  /** Called when the runtime answered on its own after the last turn ended: what it said waits for the next turn's end
+   *  (the carry-over), so a turn should start. */
+  onLate(fn: () => void): Unsubscribe {
+    this.#lateListeners.add(fn);
+    return () => { this.#lateListeners.delete(fn); };
+  }
+
+  /** Whether such an answer waits for the next turn's end. */
+  hasLate(): boolean {
+    return this.#after.length > 0;
+  }
+
   onEvent(fn: (event: AgentEvent) => void): Unsubscribe {
     this.#listeners.add(fn);
     return () => { this.#listeners.delete(fn); };
@@ -697,7 +800,7 @@ export function inProcessAgentBackend(deps: InProcessBackendDeps): AgentBackend 
     // Its commands run in the embedded runtime's sandbox, which is macOS's Seatbelt for now: elsewhere it isn't available,
     // with lane K's reason, whoever asks (lane K's manager or a direct caller).
     async detect(): Promise<AgentDetection> {
-      if (!(deps.sandboxReady ?? inProcessSandboxReady)()) return notAvailableHere(IN_PROCESS_BACKEND_ID);
+      if (!(deps.sandboxReady ?? inProcessSandboxReady)()) return notAvailableHere(IN_PROCESS_BACKEND_ID, undefined, undefined, deps.windowsShell === undefined ? undefined : "win32");
       return { installed: true, identityOk: true, versionOk: true, sandboxed: true };
     },
     async start(spec: AgentStartSpec): Promise<AgentSession> {

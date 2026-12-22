@@ -1,0 +1,124 @@
+import XCTest
+
+/// The simulator picture job launches the fake and uses actual touches for
+/// system menus. Never capture a launch screen or a half-open composer.
+@MainActor
+final class CodeLayoutPictures: XCTestCase {
+    private let app = XCUIApplication(bundleIdentifier: "com.waifucave.moss.code.ios")
+
+    private func ready(_ element: XCUIElement) throws {
+        guard element.waitForExistence(timeout: 40) else {
+            throw NSError(domain: "Missing picture state", code: 1,
+                          userInfo: [NSLocalizedDescriptionKey: element.description])
+        }
+    }
+
+    private func identified(_ id: String) -> XCUIElement {
+        app.descendants(matching: .any).matching(identifier: id).firstMatch
+    }
+
+    private func item(_ name: String) -> XCUIElement {
+        app.descendants(matching: .any).matching(NSPredicate(format: "label == %@", name)).firstMatch
+    }
+
+    private func capture(_ name: String, when element: XCUIElement) throws {
+        try ready(element)
+        // Let the menu's spring and the keyboard finish after accessibility
+        // has published the destination. Never fall back to a timed Home shot.
+        Thread.sleep(forTimeInterval: 0.8)
+        try ready(element)
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent("code-\(name).png")
+        try XCUIScreen.main.screenshot().pngRepresentation.write(to: url, options: .atomic)
+    }
+
+    private func launch(_ screen: String, session: String = "c1", scenario: String = "codeLayout") throws {
+        app.launchArguments = ["-screen", screen, "-scenario", scenario, "-open", session, "-stillMotion"]
+        app.launch()
+        if screen == "session" {
+            try ready(identified("session-title"))
+            try ready(identified("chrome-composer"))
+            try ready(app.buttons["Add to message"])
+        } else {
+            try ready(app.buttons["sessions-more"])
+            try ready(identified("list-row"))
+        }
+    }
+
+    private func focus() throws {
+        let bar = identified("chrome-composer")
+        let field = bar.textViews.firstMatch.exists ? bar.textViews.firstMatch : bar.textFields.firstMatch
+        try ready(field)
+        field.tap()
+        try ready(app.buttons["composer-model"])
+        try ready(app.keyboards.firstMatch)
+    }
+
+    func testSession() throws {
+        try launch("session")
+        try capture("layout-rest", when: app.buttons["Copy answer"])
+        try focus()
+        try capture("layout-open", when: app.buttons["composer-permission"])
+        app.buttons["session-more"].tap()
+        try capture("layout-session-menu", when: item("Copy session ID"))
+    }
+
+    func testChanges() throws {
+        try launch("session")
+        app.buttons["session-more"].tap()
+        item("Changes").tap()
+        let file = identified("changed-file")
+        try ready(file)
+        XCTAssertEqual(file.label, "Sources/Retry.swift")
+        file.tap()
+        try capture("layout-changes", when: item("+ let delay = 4"))
+        XCTAssertTrue(item("− let delay = 2").exists)
+    }
+
+    func testFiles() throws {
+        try launch("session")
+        app.buttons["session-more"].tap()
+        item("Files").tap()
+        try ready(item("Sources"))
+        item("Sources").tap()
+        try capture("layout-files", when: item("Retry.swift"))
+        item("Retry.swift").tap()
+        try ready(app.navigationBars.matching(NSPredicate(format: "identifier BEGINSWITH %@", "Retry.swift")).firstMatch)
+    }
+
+    func testProjects() throws {
+        try launch("sessions")
+        try capture("layout-projects", when: app.buttons["New session in moss"])
+        app.buttons["sessions-more"].tap()
+        try capture("layout-list-menu", when: item("By folder"))
+    }
+
+    func testEffort() throws {
+        try launch("session")
+        try focus()
+        app.buttons["composer-model"].tap()
+        try capture("layout-effort", when: identified("composer-effort-slider"))
+        identified("composer-effort-title").tap()
+        try ready(identified("composer-model-sheet"))
+        try capture("layout-advanced", when: identified("composer-sheet-speed"))
+    }
+
+    func testPlus() throws {
+        try launch("session")
+        try focus()
+        app.buttons["Add to message"].tap()
+        try capture("layout-plus", when: item("Photos"))
+    }
+
+    func testCompactPicker() throws {
+        try launch("session", session: "c3", scenario: "quiet")
+        app.buttons["Add to message"].tap()
+        try capture("composer-picker", when: item("Photos"))
+    }
+
+    func testExpandedPicker() throws {
+        try launch("session", session: "c2", scenario: "composerControls")
+        try focus()
+        app.buttons["Add to message"].tap()
+        try capture("composer-plus", when: item("Photos"))
+    }
+}

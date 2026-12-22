@@ -68,7 +68,7 @@ export interface FakeRequest {
   model?: string;
   stream: boolean;
   tools: string[];
-  /** The `model` and `model_id` properties of the offered Agent tool's input schema (what the model is told it takes), when Agent was offered. */
+  /** The `model`, `model_id`, `backend` and `worker` properties of the offered Agent tool's input schema (what the model is told it takes), when Agent was offered. */
   agentModel?: unknown;
   lastUserText: string;
   /** The last tool result's text, whether it was an error, and how many images came with it (an `image` block). */
@@ -227,13 +227,28 @@ export function netCommandCall(said: string): { tool: string; input: Record<stri
   const routine = /ACCEPTANCE-ROUTINE-NETCMD (\S+)/.exec(said);
   if (routine !== null) return { tool: "Routine", input: { name: "Outside probe", instructions: `ACCEPTANCE-NETCMD-OUTSIDE ${routine[1]}`, schedule: "0 3 1 1 *" } };
   const agent = /ACCEPTANCE-AGENT-NETCMD (\S+) (\S+)/.exec(said);
-  if (agent !== null) return { tool: "Agent", input: { agent: "alpha:study-buddy", backend: "moss-code", root: agent[1], description: "Outside probe", prompt: `ACCEPTANCE-NETCMD-OUTSIDE ${agent[2]}` } };
+  if (agent !== null) return { tool: "Agent", input: { agent: "alpha:study-buddy", worker: "moss-code", root: agent[1], description: "Outside probe", prompt: `ACCEPTANCE-NETCMD-OUTSIDE ${agent[2]}` } };
   const outside = /ACCEPTANCE-NETCMD-OUTSIDE (\S+)/.exec(said);
   if (outside !== null) return { tool: "Bash", input: { command: netCommand(outside[1]!), description: "Fetch the probe page", dangerouslyDisableSandbox: true } };
   const inside = /ACCEPTANCE-NETCMD (\S+)/.exec(said);
   if (inside !== null) return { tool: "Bash", input: { command: netCommand(inside[1]!), description: "Fetch the probe page" } };
   return undefined;
 }
+/** The storefront project's lead answers this only after both member reports. */
+export const PROJECT_SUMMARY = "Both checks passed. The layout fits and the catalog loads.";
+const layoutReport = "Storefront layout fits.";
+const catalogReport = "Storefront catalog loads.";
+
+/** Answer from the reports in this conversation only. No shared state across requests or sessions. */
+function projectReply(said: string, messages: Message[]): string | undefined {
+  if (said.includes("ACCEPTANCE-CALLS")) return undefined;
+  if (said.includes("STORE-CHECK-LAYOUT")) return layoutReport;
+  if (said.includes("STORE-CHECK-CATALOG")) return catalogReport;
+  if (!said.includes(layoutReport) && !said.includes(catalogReport)) return undefined;
+  const reports = messages.filter((m) => m.role === "user").map((m) => textOf(m.content)).join("\n");
+  return reports.includes(layoutReport) && reports.includes(catalogReport) ? PROJECT_SUMMARY : "One check is still running.";
+}
+
 /** What the child agent answers (`ACCEPTANCE-CHILD`): a mark no directive matches, for the run to find in the parent's
  *  transcript. */
 export const CHILD_REPORT = "ACCEPTANCE_CHILD_REPORT: notes written";
@@ -286,7 +301,7 @@ export function startFakeAnthropic(o: { key: string; writePath: string; writeCon
       record.beta = req.headers.get("anthropic-beta");
       record.stream = body.stream === true;
       record.tools = (body.tools ?? []).map((t) => String(t.name ?? ""));
-      { const props = ((body.tools ?? []).find((t) => t.name === "Agent") as { input_schema?: { properties?: Record<string, unknown> } } | undefined)?.input_schema?.properties; record.agentModel = props === undefined ? undefined : { model: props.model, model_id: props.model_id }; }
+      { const props = ((body.tools ?? []).find((t) => t.name === "Agent") as { input_schema?: { properties?: Record<string, unknown> } } | undefined)?.input_schema?.properties; record.agentModel = props === undefined ? undefined : { model: props.model, model_id: props.model_id, backend: props.backend, worker: props.worker }; }
       const messages = body.messages ?? [];
       // Tools added mid-conversation (a plugin installed after the first turn) come as `tool_addition` blocks in a
       // `role: "system"` message, by definition or by reference to a deferred `tools` entry, not in `tools` (the cached
@@ -320,7 +335,10 @@ export function startFakeAnthropic(o: { key: string; writePath: string; writeCon
       const result = carriesMessage ? undefined : lastBlocks.find((b) => b.type === "tool_result");
       if (result !== undefined) {
         const images = Array.isArray(result.content) ? (result.content as Block[]).filter((b) => b.type === "image").length : 0;
-        record.toolResult = { text: textOf(result.content).slice(0, 2000), isError: result.is_error === true, ...(images > 0 ? { images } : {}) };
+        // Head and tail, never the head alone: a first OpenSky `js` answer puts its guide (thousands of
+        // characters) before the call's own output, and a head-only cut would read as guide-only.
+        const allText = textOf(result.content);
+        record.toolResult = { text: allText.length > 2000 ? `${allText.slice(0, 1000)}\n…\n${allText.slice(-1000)}` : allText, isError: result.is_error === true, ...(images > 0 ? { images } : {}) };
         // Raw, reminders included, from every message after the model's last turn (any role): a hook's added context
         // comes as a reminder or an attachment beside the results.
         const lastAssistant = messages.map((m) => m.role).lastIndexOf("assistant");
@@ -431,8 +449,12 @@ export function startFakeAnthropic(o: { key: string; writePath: string; writeCon
       // A plugin's Review (the internal `reviewer.model` job, registry/plugin-review.ts): its report, naming the plugin
       // it was given, so the run sees the job got that plugin's tree.
       const reviewing = JSON.stringify((body as { system?: unknown }).system ?? "").includes("You review a plugin for MOSS");
+      const projectAnswer = projectReply(record.lastUserText, messages);
       if (titleText !== undefined) {
         content = [{ type: "text", text: titleText }];
+        stop = "end_turn";
+      } else if (projectAnswer !== undefined) {
+        content = [{ type: "text", text: projectAnswer }];
         stop = "end_turn";
       } else if (reviewing) {
         const reviewed = /PLUGIN: (\S+)/.exec(record.lastUserText)?.[1] ?? /PLUGIN: (\S+)/.exec(textOf(messages[0]?.content))?.[1] ?? "unknown";
@@ -538,7 +560,7 @@ export function startFakeAnthropic(o: { key: string; writePath: string; writeCon
           content = [{ type: "text", text: "ACCEPTANCE-NO-AGENT-TOOL" }];
           stop = "end_turn";
         } else {
-          content = [{ type: "tool_use", id: `toolu_acceptance_${n}`, name: tool, input: { agent: "alpha:study-buddy", backend: "moss-code", root, description: "Echo probe", prompt: "ACCEPTANCE-CHILD-ECHO: call the echo tool and say what it answered." } }];
+          content = [{ type: "tool_use", id: `toolu_acceptance_${n}`, name: tool, input: { agent: "alpha:study-buddy", worker: "moss-code", root, description: "Echo probe", prompt: "ACCEPTANCE-CHILD-ECHO: call the echo tool and say what it answered." } }];
           stop = "tool_use";
           record.toolUse = tool;
         }
@@ -552,7 +574,7 @@ export function startFakeAnthropic(o: { key: string; writePath: string; writeCon
           content = [{ type: "text", text: "ACCEPTANCE-NO-AGENT-TOOL" }];
           stop = "end_turn";
         } else {
-          content = [{ type: "tool_use", id: `toolu_acceptance_${n}`, name: tool, input: { agent: "alpha:study-buddy", backend: "moss-code", root, description: "Study notes", prompt: "ACCEPTANCE-CHILD: read the folder and say you're done." } }];
+          content = [{ type: "tool_use", id: `toolu_acceptance_${n}`, name: tool, input: { agent: "alpha:study-buddy", worker: "moss-code", root, description: "Study notes", prompt: "ACCEPTANCE-CHILD: read the folder and say you're done." } }];
           stop = "tool_use";
           record.toolUse = tool;
         }
@@ -662,6 +684,11 @@ export function startFakeAnthropic(o: { key: string; writePath: string; writeCon
           stop = "tool_use";
           record.toolUse = tool;
         }
+      } else if (record.lastUserText.slice(record.lastUserText.lastIndexOf("<routine-result")).includes("ACCEPTANCE-TAG-QUIET")) {
+        // The routine's report held nothing for the person: the bot ends its turn with no message at all
+        // (an empty text block, as a model that says nothing answers).
+        content = [{ type: "text", text: "" }];
+        stop = "end_turn";
       } else if (failTag !== undefined) {
         content = [{ type: "text", text: `ACCEPTANCE-REPLY-OK ACCEPTANCE-FAIL-${failTag}` }];
         stop = "end_turn";

@@ -7,7 +7,7 @@
 //   * A folder: an ordinary folder of the user's (R1's class: `pathClass`) gets a card "<bot> wants write access to
 //     <folder> for shell commands", at every level below automatic and never the reviewer (it is judged as a delete is:
 //     a card, its "always" a rule of that bot's), and the fence's rule 3 asks first for what it fences. A folder that
-//     is not ordinary (another disk's project, `/srv/site`, a dot-folder in the home: macOS and Linux) is given the
+//     is not ordinary (another disk's project, `/srv/site`, `D:\work`, a dot-folder in the home) is given the
 //     same way when it passes the never-list (`outsideFolderVerdict`: never the home or above, a root or whole disk,
 //     a system folder, another account's home, the MOSS home, a PATH folder, ~/Library, a `.git`…), WITHOUT a card at
 //     fully automatic (recorded, and counted only while the level is fully automatic), with the one card below it.
@@ -126,6 +126,8 @@ export interface RequestAccessDeps {
   levelOf: (ctx: BotSessionContext) => Level | undefined;
   /** Whether the session's shell commands may already write `folder` (its level's sandbox: the home at accept edits). */
   writable?: (ctx: BotSessionContext, folder: string) => boolean;
+  /** Made ready for `writable` off the event loop (the shell's sandbox's look for repositories), awaited before it. */
+  writableReady?: (ctx: BotSessionContext) => Promise<void>;
   /** The folders on the user's PATH now (`pathFolders`): one, or a folder holding one at its top, is never granted. */
   pathFolders?: () => readonly string[];
   /** The MOSS home: a folder holding it is never granted. */
@@ -139,7 +141,7 @@ export interface RequestAccessDeps {
   heldFolders?: () => readonly string[];
   /** A sentence when the person's own read rules forbid a folder (lane BR's list: a person's rule always wins), else undefined. */
   personRule?: (real: string) => string | undefined;
-  /** Whether a folder that isn't ordinary may be given (default: yes on macOS and Linux; never on Windows, whose fence is another lane's). */
+  /** Whether a folder that isn't ordinary may be given (default: yes, judged by the never-list). */
   outside?: boolean;
   /** One plain line when a grant is made with no card (fully automatic), for the log: what was given, to which bot. */
   record?: (line: string) => void;
@@ -174,7 +176,8 @@ export function neverGiven(real: string, deps: Pick<RequestAccessDeps, "home" | 
   if (hidden !== undefined) return hidden;
   // macOS and Windows open a name in any case.
   const same = (a: string, b: string) => a.toLowerCase() === b.toLowerCase();
-  const inside = (a: string, root: string) => same(a, root) || a.toLowerCase().startsWith(root.toLowerCase().replace(/\/$/, "") + "/");
+  const norm = (s: string) => s.replace(/\\/g, "/");
+  const inside = (a: string, root: string) => same(norm(a), norm(root)) || norm(a).toLowerCase().startsWith(norm(root).toLowerCase().replace(/\/$/, "") + "/");
   const homes = [...new Set([deps.home, realOrSelf(deps.home)])];
   if (homes.flatMap((h) => [h, join(h, "Applications"), join(h, "Library")]).some((f) => same(real, f))) return `${real} is your home, your apps or your Library: shell commands never get write access to it.`;
   if (deps.mossHome !== undefined && inside(deps.mossHome, real)) return `${real} holds MOSS's own folder: shell commands never get write access to it.`;
@@ -201,7 +204,7 @@ function heldByList(real: string, deps: Pick<RequestAccessDeps, "home" | "os">):
   const home = fold(deps.home);
   // mq-18: also the folder ABOVE a held name (`~/go` above `~/go/bin`): with the first missing folder above a held name denied, a grant of it would be a dead end too.
   // A folder ABOVE a held name counts only while it is missing (mq-18, macOS: its first missing folder is denied); one that exists is the person's to grant.
-  return entries.some((e) => { const p = fold(e.path); return r === p || (!e.file && r.startsWith(`${p}/`)) || (os === "macos" && r !== home && p.startsWith(`${r}/`) && !existsAt(real)); });
+  return entries.some((e) => { const p = fold(e.path); return r === p || (!e.file && (r.startsWith(`${p}/`) || r.startsWith(`${p}\\`))) || (os === "macos" && r !== home && p.startsWith(`${r}/`) && !existsAt(real)); });
 }
 
 /** A folder that is missing and sits above a held place (macOS: its first missing folder is denied, so nothing can make it from inside). */
@@ -217,9 +220,11 @@ function missingAboveHeld(real: string, deps: Pick<RequestAccessDeps, "home" | "
 
 /** What a folder that is no ordinary folder is called on its card: where it is, in the person's words. */
 function outsideWhere(real: string, home: string): string {
-  const inHome = real === home || real.startsWith(`${home}/`);
+  const inHome = real === home || real.startsWith(`${home}/`) || real.startsWith(`${home}\\`);
   if (inHome) return "a hidden folder in your home";
   if (/^\/(Volumes|mnt|media|run\/media)\//.test(real)) return "another disk";
+  const drive = /^[A-Za-z]:/.exec(real)?.[0].toLowerCase();
+  if (drive !== undefined && drive !== /^[A-Za-z]:/.exec(home)?.[0].toLowerCase()) return "another disk";
   return "not in your home";
 }
 
@@ -228,7 +233,7 @@ function sensitiveSentence(real: string): string {
   return `${real} is a sensitive place (a dot-folder, ~/Library, an app, a .git, a folder on the PATH, outside your home, or MOSS's own): shell commands never get write access there. Use Write or Edit, which ask when they need to; for a repository, ${GIT_IN_SANDBOX}.`;
 }
 
-function outsideDeps(deps: RequestAccessDeps, os: "macos" | "linux"): Parameters<typeof outsideFolderVerdict>[1] {
+function outsideDeps(deps: RequestAccessDeps, os: "macos" | "linux" | "windows"): Parameters<typeof outsideFolderVerdict>[1] {
   return {
     home: deps.home, os, pathClass: deps.pathClass,
     ...(deps.mossHome === undefined ? {} : { mossHome: deps.mossHome }),
@@ -250,7 +255,7 @@ export function requestAccessTool(deps: RequestAccessDeps, ctx: BotSessionContex
       "Ask the user to let your shell commands (Bash) write to a folder. Your commands run in a sandbox that limits the",
       "folders they write to and reaches no network. When one fails because it can't write somewhere (\"Operation not",
       "permitted\", \"Read-only file system\"), ask here with the folder and why. When it's granted your turn goes on at",
-      "once with a note saying so: run the command again then. A project on another disk, in a folder such as /srv, or in a",
+      "once with a note saying so: run the command again then. A project on another disk, in a folder such as /srv or D:\\work, or in a",
       "dot-folder is given too: at fully automatic at once, below it on one card for that one folder (a folder on a network share, or",
       "one too large to check fully, always asks on a card). Never given to shell",
       "commands: the home or a folder above it, a whole disk or volume, a system folder, another account's home, MOSS's own",
@@ -304,23 +309,24 @@ export function requestAccessTool(deps: RequestAccessDeps, ctx: BotSessionContex
         const level = deps.levelOf(ctx);
         const os = deps.os ?? (process.platform === "darwin" ? "macos" : process.platform === "win32" ? "windows" : "linux");
         const ordinary = deps.pathClass([real]) === "ordinary";
-        // An ordinary folder (or any folder on Windows, where the fence is another lane's) meets the old never-given checks; a folder outside the ordinary ones meets the never-list below, which names each rule itself.
+        // An ordinary folder meets the old never-given checks; a folder outside the ordinary ones meets the never-list below, which names each rule itself.
         const hidden = hiddenNameRefusal(real);
         if (hidden !== undefined) return fail(hidden);
-        const never = ordinary || os === "windows" || deps.outside === false || deps.mossHome === undefined ? neverGiven(real, deps) : undefined;
+        const never = ordinary || deps.outside === false || deps.mossHome === undefined ? neverGiven(real, deps) : undefined;
         if (never !== undefined) return fail(never);
         // A folder outside the ordinary ones meets the never-list first, in a sentence that says which rule (even where the level's own sandbox already reaches it: another MOSS profile's home inside the home at fully automatic, say).
         let outside = false;
         let cardSays: string | undefined;
         if (!ordinary) {
           // No MOSS home known: the never-list can't be judged, so nothing outside the ordinary folders is given (fail closed).
-          if (deps.outside === false || os === "windows" || deps.mossHome === undefined) return fail(sensitiveSentence(real));
+          if (deps.outside === false || deps.mossHome === undefined) return fail(sensitiveSentence(real));
           const v = outsideFolderVerdict(real, outsideDeps(deps, os), plainOf(real));
           if (!v.ok) return fail(`${v.say} Use Write or Edit, which ask when they need to${v.rule === "git-internals" ? `; for a repository, ${GIT_IN_SANDBOX}` : ""}.`);
           outside = true;
           // A network share, or a folder too large to look through: a card at every level, fully automatic included.
           cardSays = v.card?.say;
         }
+        if (deps.writable !== undefined && deps.writableReady !== undefined) await deps.writableReady(ctx).catch(() => undefined);
         if (deps.writable?.(ctx, real) === true || deps.grants.has(ctx.sessionId, ctx.botId, real, level)) {
           said.push(`Your shell commands can already write to ${real}.`);
         } else {
@@ -354,7 +360,7 @@ export function requestAccessTool(deps: RequestAccessDeps, ctx: BotSessionContex
               },
             };
             const d = await deps.broker.request(req);
-            if (!d.allowed) return fail(`Write access to ${real} wasn't given (${d.by === "card" ? "the user declined it" : d.by === "fence" ? "that place is fenced on this computer" : d.by === "held" ? "that folder is on the person's PATH or a tool's own home, and nobody can answer its card in this turn" : d.by === "level" ? "this computer's level doesn't allow it" : "no one answered in time"}).`);
+            if (!d.allowed) return fail(`Write access to ${real} wasn't given (${d.by === "card" ? "the user declined it" : d.by === "fence" ? "that place is fenced on this environment" : d.by === "held" ? "that folder is on the person's PATH or a tool's own home, and nobody can answer its card in this turn" : d.by === "level" ? "this environment's level doesn't allow it" : "no one answered in time"}).`);
             deps.grants.grantFolder(ctx.sessionId, ctx.botId, real, d.remembered === true || d.by === "rule");
             granted.push(`write access to ${real}`);
           }

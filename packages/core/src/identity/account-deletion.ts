@@ -57,7 +57,7 @@ export async function deleteAccount(deps: AccountDeletionDeps): Promise<AccountD
   const marker: Marker | null = await deps.account.deletionMark();
   if (account === null) {
     // Signed out: only a deletion the service already accepted can be finished, here alone.
-    if (!marker || marker.answeredAt === undefined) throw new ContractError("refused", "this computer isn't signed in to an account");
+    if (!marker || marker.answeredAt === undefined) throw new ContractError("refused", "this environment isn't signed in to an account");
     return finishHere(deps);
   }
   let pending: AccountDeletionStep[];
@@ -93,10 +93,10 @@ export async function resumeAccountDeletion(deps: AccountDeletionDeps): Promise<
       return undefined;
     }
     const out = await finishHere(deps);
-    deps.log?.("[account] finished, on this computer, the account's deletion the service had accepted before a stop");
+    deps.log?.("[account] finished, on this environment, the account's deletion the service had accepted before a stop");
     return out;
   } catch (err) {
-    deps.log?.(`[account] the account's deletion isn't finished on this computer yet (${err instanceof Error ? err.name : "error"}): tried again at the next start`);
+    deps.log?.(`[account] the account's deletion isn't finished on this environment yet (${err instanceof Error ? err.name : "error"}): tried again at the next start`);
     return undefined;
   }
 }

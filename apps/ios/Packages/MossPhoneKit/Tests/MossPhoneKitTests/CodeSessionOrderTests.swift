@@ -1,0 +1,36 @@
+import XCTest
+@testable import MossPhoneKit
+
+final class CodeSessionOrderTests: XCTestCase {
+    func testPinnedFirstForEveryOrderAndDirection() {
+        var rows = Array(SampleData.sessions.prefix(3))
+        rows[1].pinned = true
+        for order in CodeSessionOrder.allCases {
+            for newest in [false, true] {
+                XCTAssertEqual(order.ordered(rows, waiting: ["c3"], newestFirst: newest).first?.id, rows[1].id)
+            }
+        }
+    }
+
+    func testPhoneEditAndFileWireShapes() throws {
+        let edit = try JSONEncoder().encode(SessionEdit.pinned(false))
+        XCTAssertEqual(try JSONDecoder().decode([String: Bool].self, from: edit), ["pinned": false])
+        let page = try JSONDecoder().decode(SessionFilePage.self, from: Data(#"{"data":"YWJj","modified":123,"size":3}"#.utf8))
+        XCTAssertEqual(page.data, Data("abc".utf8))
+        XCTAssertNil(page.next)
+        let changes = try JSONDecoder().decode(SessionChanges.self, from: Data(#"{"files":[{"path":"file","status":"modified","added":1,"removed":0,"hunks":[{"header":"@@","lines":[{"kind":"add","new":1,"text":"hello"}]}]}]}"#.utf8))
+        XCTAssertEqual(changes.files.first?.hunks?.first?.lines.first?.text, "hello")
+    }
+
+    func testPriorityUsesLiveCardsBeforeActivityAndRespectsTimeDirection() {
+        let rows = Array(SampleData.sessions.prefix(3))
+        XCTAssertEqual(CodeSessionOrder.priority.ordered(rows, waiting: ["c3"], newestFirst: true).map(\.id),
+                       ["c2", "c3", "c1"])
+        XCTAssertEqual(CodeSessionOrder.priority.ordered(rows, waiting: ["c3"], newestFirst: false).map(\.id),
+                       ["c3", "c2", "c1"])
+        XCTAssertEqual(CodeSessionOrder.time.ordered(rows, waiting: ["c3"], newestFirst: true).map(\.id),
+                       ["c1", "c2", "c3"])
+        XCTAssertEqual(CodeSessionOrder.project.ordered(rows, waiting: [], newestFirst: false).map(\.id),
+                       ["c3", "c2", "c1"])
+    }
+}

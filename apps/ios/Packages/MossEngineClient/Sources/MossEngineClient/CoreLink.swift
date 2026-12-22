@@ -49,8 +49,15 @@ public struct LinkCardOutcome: Sendable, Equatable {
 /// or end (the one status line), a question, or something the phone doesn't draw.
 public enum LinkItem: Sendable, Equatable {
     case message(ChatMessage)
-    case turnStarted
+    /// The active tool's drawing only. A matching result retires the drawing.
+    case toolActivity(callId: String, icon: MossIcon?)
+    /// A turn started; `messages` are the seqs of the messages it starts with (no longer queued).
+    case turnStarted(messages: [UInt64])
     case turnEnded
+    /// A turn ended by the person's Stop (`stopReason` `aborted`): its "Interrupted" note.
+    case turnAborted(ChatMessage)
+    /// Messages already shown changed how they stand (`message_delivery`).
+    case delivery(messages: [UInt64], change: DeliveryChange, why: String?)
     /// A question closed, and how (`question_resolved`).
     case questionResolved(callId: String, state: AskedQuestion.State)
     case other
@@ -64,6 +71,13 @@ public struct LinkPage: Sendable {
     public init(session: String, items: [(seq: UInt64, item: LinkItem)], hasMore: Bool) { self.session = session; self.items = items; self.hasMore = hasMore }
 }
 
+/// What the computer's `browser.phone` stream brings (`PhoneBrowserItem`).
+public enum PhoneLinkItem: Sendable, Equatable {
+    case request(String)
+    /// The stream ended, or a newer one replaced it: the tabs its bot opened are no longer the computer's.
+    case streamEnded
+}
+
 /// What a connection tells, in order (`ConnEvent`).
 public enum LinkEvent: Sendable {
     case connecting
@@ -71,12 +85,18 @@ public enum LinkEvent: Sendable {
     case pendingCards([ShownCard])
     case cardRequested(ShownCard)
     case cardResolved(id: String, outcome: String)
+    case activity(PhoneActivity)
     case botChanged(Bot)
     case botSummaryChanged(BotSummary)
     case botRemoved(id: String)
     case sessionChanged(SessionRow)
     case sessionRemoved(id: String)
     case sessionItem(session: String, seq: UInt64, item: LinkItem)
+    /// The engine's notices changed (`notice_changed`): each as it is now, or (`gone`) removed.
+    case noticeChanged([EngineNotice], gone: Bool)
+    /// Settings of one environment changed (`settings_changed`).
+    case secretPromptsChanged
+    case settingsChanged(computer: String, ids: [String])
     /// A card whose hash didn't match: not shown, never signed.
     case tamperedCard
     /// A message larger than the phone takes was dropped.
@@ -108,7 +128,7 @@ public enum LinkError: Error, Sendable, Equatable {
 
     /// The engine has no such door, or doesn't open it to a phone (an older engine, or a door not merged yet).
     public var isNotOffered: Bool {
-        if case .rpc(let code, let words, _) = self { return code == -32601 || (code == -32001 && words.contains("may not call")) }
+        if case .rpc(let code, let words, _) = self { return code == -32601 || code == -32010 || (code == -32001 && words.contains("may not call")) }
         return false
     }
 }
@@ -137,16 +157,30 @@ public protocol ConnectionLink: AnyObject, Sendable {
     func sendMessage(session: String, text: String, clientMessageId: String, images: [String], files: [String]) async throws -> UInt64
     func stageFile(session: String, name: String, data: Data) async throws -> (name: String, path: String)
     func stageImage(session: String, mediaType: String, data: Data) async throws -> String
+    /// A file a reply listed (`session.replyFile`): the full bytes, fetched in chunks by the core.
+    func replyFile(session: String, seq: UInt64, n: UInt32) async throws -> Data
 
+    func activities(kind: String) async throws -> [PhoneActivity]
+    func routines(bot: String) async throws -> [PhoneRoutine]
     func bots() async throws -> [Bot]
     func botSummaries() async throws -> [BotSummary]
     func conversation(bot: String, beforeSeq: Int64?, limit: UInt32) async throws -> LinkPage
     func markRead(bot: String, at: Int64) async throws
     func createBot(name: String, model: String?) async throws -> Bot
+    func sessionConnections() async throws -> [SessionConnection]
+    func environmentStates() async throws -> [CodeEnvironment]
+    func changes(session: String) async throws -> SessionChanges
+    func files(session: String, path: String, offset: Int) async throws -> SessionFilePage
+    func organize(session: String, edit: SessionEdit) async throws
     func sessions() async throws -> [SessionRow]
     func history(session: String, beforeSeq: Int64?, limit: UInt32) async throws -> LinkPage
     func stop(session: String) async throws
+    func setMode(session: String, option: String, mode: String) async throws
     func setModel(session: String, model: String, effort: String?) async throws
+    /// `session.setIcon`: the person's icon for a session (an id of the icon set); `nil` clears it.
+    func setSessionIcon(session: String, icon: String?) async throws
+    /// `session.setLevel`: the session's approval level; true when a running turn keeps the old level until it ends.
+    func setSessionLevel(session: String, level: String, confirmed: Bool) async throws -> Bool
     func composerOffers(session: String) async throws -> ComposerOffers
     func pendingQuestion(session: String) async throws -> AskQuestion?
     func answerQuestion(session: String, callId: String, answers: [String: String]) async throws
@@ -155,36 +189,170 @@ public protocol ConnectionLink: AnyObject, Sendable {
     func startOptions(backend: String, computer: String?) async throws -> BackendOptions
     func recentStart() async throws -> RecentStart
     func startSession(_ request: StartRequest) async throws -> String
+    func finishProject(session: String) async throws
     /// `models.list`: the models on offer (signed in), and the default.
     func models(session: String?) async throws -> NewBotOptions
     func runCommand(name: String) async throws
+    /// `browser.watchable`: the tabs on the computer this phone may watch.
+    func watchable() async throws -> [ViewableTab]
+    /// The next request the computer made of the phone's own browser (JSON, on its `browser.phone` stream); nil once closed.
+    func nextPhoneItem() async -> PhoneLinkItem?
+    /// Sends the computer one JSON message on that stream (an answer or a tab event); throws while it has none open.
+    func sendPhoneMessage(_ json: String) throws
+    /// `browser.stream`: starts watching a tab, H.264 or pictures; the core's `TabWatch`, in the screens' terms.
+    func watchTab(id: String, maxKbps: Int?) async throws -> TabWatching
+    /// `screen.displays`: the computer's displays this phone may watch and drive, and why the list is empty when it is.
+    func screenDisplays() async throws -> ComputerDisplays
+    /// `notices.list`, `notices.seen` and `notices.dismiss` (an nil id is every notice).
+    func notices() async throws -> [EngineNotice]
+    func noticesSeen(id: String?) async throws
+    func noticesDismiss(id: String?) async throws
+    /// The features the paired environment named in `protocol.hello` (for example `"settings.list"`).
+    func features() -> [String]
+    /// `settings.list`, `settings.choices` and `settings.set`.
+    func secretPending() async throws -> [PrivatePrompt]
+    func secretSubmit(request: String, value: String) async throws -> Bool
+    func settingsList(computer: String?) async throws -> [SettingsComputerList]
+    func settingsChoices(computer: String, list: String) async throws -> [SettingChoice]
+    func settingsSet(computer: String, id: String, value: SettingValue, confirmed: Bool) async throws -> SettingsEntry
+    /// One of `HostRequest`'s calls, over the core's plain `call`: the params and the answer as JSON.
+    func hostCall(method: String, params: String) async throws -> String
+    /// The core's typed calls for a value the person typed: sent once on the live link, and a failure repeats nothing.
+    func secretSave(name: String, purpose: String, value: String) async throws
+    func providerKey(plugin: String, index: Int, key: String) async throws -> Bool
+    /// `screen.watch`: starts watching a display and opens its control stream; the core's `ScreenWatch`, in the screens' terms.
+    func watchScreen(display: UInt32, maxKbps: Int?) async throws -> ScreenWatching
 
     func state() -> LinkState
     func networkChanged()
+    /// How it stands with reaching the environment (`Reach`).
+    func reach() -> LinkReach
+    /// From the start, on a fresh network endpoint (`try_again`).
+    func tryAgain()
+    func inFront(_ front: Bool)
+    /// The link's own plain log lines since last asked: no address, key or code in them.
+    func takeLog() -> [String]
     func disconnect()
+}
+
+public extension ConnectionLink {
+    func finishProject(session: String) async throws { throw SessionEditUnavailable() }
+    func activities(kind: String) async throws -> [PhoneActivity] { throw NotAvailableYet("activity.list") }
+    func sessionConnections() async throws -> [SessionConnection] { [] }
+    func environmentStates() async throws -> [CodeEnvironment] { [] }
+    func changes(session: String) async throws -> SessionChanges { throw SessionPanelUnavailable() }
+    func files(session: String, path: String, offset: Int) async throws -> SessionFilePage { throw SessionPanelUnavailable() }
+    func organize(session: String, edit: SessionEdit) async throws { throw SessionEditUnavailable() }
+    func routines(bot: String) async throws -> [PhoneRoutine] { throw RoutineListUnavailable() }
+    /// A link without screens reads as an engine that doesn't offer them.
+    func screenDisplays() async throws -> ComputerDisplays { throw ScreenNotOffered() }
+    /// A link that doesn't know icons can't keep one.
+    func setSessionIcon(session: String, icon: String?) async throws { throw IconsNotKept() }
+    /// A link that doesn't know the call can't set a level.
+    func setSessionLevel(session: String, level: String, confirmed: Bool) async throws -> Bool { throw LevelNotOffered() }
+    func watchScreen(display: UInt32, maxKbps: Int?) async throws -> ScreenWatching { throw ScreenNotOffered() }
+    /// A link that doesn't know the notices has none.
+    func notices() async throws -> [EngineNotice] { [] }
+    func noticesSeen(id: String?) async throws {}
+    func noticesDismiss(id: String?) async throws {}
+    /// A link that doesn't report features or settings reads as an older MOSS.
+    func features() -> [String] { [] }
+    func secretPending() async throws -> [PrivatePrompt] { [] }
+    func secretSubmit(request: String, value: String) async throws -> Bool { throw PrivateEntryUnavailable() }
+    func settingsList(computer: String?) async throws -> [SettingsComputerList] { throw SettingsNotOffered() }
+    func settingsChoices(computer: String, list: String) async throws -> [SettingChoice] { throw SettingsNotOffered() }
+    func settingsSet(computer: String, id: String, value: SettingValue, confirmed: Bool) async throws -> SettingsEntry { throw SettingsNotOffered() }
+    func hostCall(method: String, params: String) async throws -> String { throw LinkError.rpc(code: -32601, words: "", dataJSON: nil) }
+    func secretSave(name: String, purpose: String, value: String) async throws { throw NotSaved() }
+    func providerKey(plugin: String, index: Int, key: String) async throws -> Bool { throw NotSaved() }
 }
 
 /// The phone core (`PhoneCore`), made over the host's store.
 public protocol CoreLink: AnyObject, Sendable {
     func pairedComputers() throws -> [LinkComputer]
     var deviceName: String { get }
+    func sharePhonePairing(_ id: String) throws
+    func joinPhonePairing(_ id: String, app: LinkApp) async throws -> LinkComputer
     func beginPairing(qr: String, app: LinkApp) async throws -> PairingLink
     func connect(computerId: String, clientName: String, areas: [String]) async throws -> ConnectionLink
+    /// The environment a code names, when this core is paired with it: where it is now is taken from the code.
+    func pairedByCode(_ qr: String) throws -> LinkComputer?
     func forgetComputer(_ id: String) throws
     func shutdown() async
 }
 
-/// How the client reaches the core and its store: making a core (again, after an unpair or a locked Keychain), emptying
-/// the store of every item the core kept (the unpair leaves nothing of the pairing, the identity included), and the
-/// engine's one rule for drawing a computer's text outside a typed field (`visible_text`).
+public extension ConnectionLink {
+    func reach() -> LinkReach { state() == .up ? .up : .trying }
+    func tryAgain() { networkChanged() }
+    func inFront(_ front: Bool) {}
+    func takeLog() -> [String] { [] }
+}
+
+public extension CoreLink {
+    func pairedByCode(_ qr: String) throws -> LinkComputer? { nil }
+    func sharePhonePairing(_ id: String) throws {}
+    func joinPhonePairing(_ id: String, app: LinkApp) async throws -> LinkComputer { throw PairingError.unreachable }
+}
+
+/// How the client reaches the core and its store: making a core per host prefix (again, after an unpair or a locked
+/// Keychain), emptying one host's items or the whole service (when the last host is removed, leaving nothing of any
+/// pairing), reading/writing the host index in the same Keychain service, and the engine's one rule for drawing text
+/// outside a typed field (`visible_text`).
 public struct CoreFactory: Sendable {
-    public var make: @Sendable () throws -> CoreLink
+    public var invitations: @Sendable () throws -> [String] = { [] }
+    public var withdrawInvitation: @Sendable (String) throws -> Void = { _ in }
+    /// The environment a pairing code names (its id), read from the code alone; nil when it isn't one.
+    public var environmentOfCode: @Sendable (String) -> String? = { _ in nil }
+    public var makeForPrefix: @Sendable (String) throws -> CoreLink
+    public var wipePrefix: @Sendable (String) throws -> Void
     public var wipeStore: @Sendable () throws -> Void
+    public var loadIndex: @Sendable () throws -> Data?
+    public var saveIndex: @Sendable (Data) throws -> Void
+    public var deleteIndex: @Sendable () throws -> Void
     public var visible: @Sendable (String) -> String
     /// The same rule for a name (a computer's): `visible_text(text, name: true)`.
     public var visibleName: @Sendable (String) -> String
+
+    public init(
+        makeForPrefix: @escaping @Sendable (String) throws -> CoreLink,
+        wipePrefix: @escaping @Sendable (String) throws -> Void,
+        wipeStore: @escaping @Sendable () throws -> Void,
+        loadIndex: @escaping @Sendable () throws -> Data?,
+        saveIndex: @escaping @Sendable (Data) throws -> Void,
+        deleteIndex: @escaping @Sendable () throws -> Void,
+        visible: @escaping @Sendable (String) -> String = { $0 },
+        visibleName: @escaping @Sendable (String) -> String = { $0 }
+    ) {
+        self.makeForPrefix = makeForPrefix
+        self.wipePrefix = wipePrefix
+        self.wipeStore = wipeStore
+        self.loadIndex = loadIndex
+        self.saveIndex = saveIndex
+        self.deleteIndex = deleteIndex
+        self.visible = visible
+        self.visibleName = visibleName
+    }
+
+    /// Single-host convenience initializer (used by existing tests).
     public init(make: @escaping @Sendable () throws -> CoreLink, wipeStore: @escaping @Sendable () throws -> Void, visible: @escaping @Sendable (String) -> String = { $0 },
                 visibleName: @escaping @Sendable (String) -> String = { $0 }) {
-        self.make = make; self.wipeStore = wipeStore; self.visible = visible; self.visibleName = visibleName
+        final class IndexBox: @unchecked Sendable {
+            let lock = NSLock()
+            var data: Data?
+        }
+        let box = IndexBox()
+        self.init(
+            makeForPrefix: { _ in try make() },
+            wipePrefix: { _ in try wipeStore() },
+            wipeStore: {
+                box.lock.withLock { box.data = nil }
+                try wipeStore()
+            },
+            loadIndex: { box.lock.withLock { box.data } },
+            saveIndex: { d in box.lock.withLock { box.data = d } },
+            deleteIndex: { box.lock.withLock { box.data = nil } },
+            visible: visible,
+            visibleName: visibleName
+        )
     }
 }

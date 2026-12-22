@@ -44,7 +44,7 @@ describe("FenceGuard (H-M2's review, check 2)", () => {
     expect(new FenceGuard().check(undefined)).toBe("ok");
   });
 
-  test("a computer that leaves its group keeps no view of the old lease (#237's ruling)", () => {
+  test("an environment that leaves its group keeps no view of the old lease (#237's ruling)", () => {
     const g = new FenceGuard();
     g.observe(lease(3, "studio"));
     const token = fencingTokenOf(lease(3, "studio"))!;

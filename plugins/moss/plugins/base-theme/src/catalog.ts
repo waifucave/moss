@@ -84,7 +84,7 @@ export const TOKENS: readonly TokenSpec[] = [
   // Sealed approval cards: the only tokens their frames take.
   t("card.background", "color", "An approval card's face."),
   t("card.text", "color", "What the card asks."),
-  t("card.muted", "color", "The card's meta: the computer, the tool."),
+  t("card.muted", "color", "The card's meta: the environment, the tool."),
   t("card.rim", "color", "The card's rim."),
   t("card.radius", "dimension", "The card's corner."),
   t("card.padding", "dimension", "The card's inset."),
@@ -131,6 +131,34 @@ export const TOKENS: readonly TokenSpec[] = [
   t("space.xxl", "dimension", "32 on the grid."),
   t("shadow.raised", "shadow", "A raised block's shadow."),
   t("shadow.float", "shadow", "Something floating: a menu, a popover."),
+  // Controls, states, the focus ring and icons (the SDK catalog's names; its docs name each value's source selector).
+  t("control.button.height", "dimension", "A button's height."),
+  t("control.button.padding", "dimension", "A button's horizontal padding."),
+  t("control.button.radius", "dimension", "A button's corner."),
+  t("control.input.height", "dimension", "An input's height."),
+  t("control.input.padding", "dimension", "An input's horizontal padding."),
+  t("control.input.radius", "dimension", "An input's corner."),
+  t("control.tab.height", "dimension", "A tab's height."),
+  t("control.tab.padding", "dimension", "A tab's horizontal padding."),
+  t("control.tab.radius", "dimension", "A tab's corner."),
+  t("control.toolbar.height", "dimension", "A toolbar's height."),
+  t("control.toolbar.padding", "dimension", "A toolbar's horizontal padding."),
+  t("control.toolbar.radius", "dimension", "A toolbar's corner."),
+  t("state.hover.background", "color", "A control's hover fill."),
+  t("state.hover.text", "color", "A control's hover text."),
+  t("state.pressed.background", "color", "A control's pressed fill."),
+  t("state.pressed.text", "color", "A control's pressed text."),
+  t("state.selected.background", "color", "A control's selected fill."),
+  t("state.selected.text", "color", "A control's selected text."),
+  t("focus.ring.color", "color", "The focus ring's color."),
+  t("focus.ring.width", "dimension", "The focus ring's width."),
+  t("focus.ring.offset", "dimension", "The focus ring's offset."),
+  t("line.width", "dimension", "A separator's width."),
+  t("icon.size", "dimension", "The icon grid."),
+  t("icon.stroke", "number", "An icon's stroke on that grid."),
+  t("icon.size.bar", "dimension", "An icon in the bar and a panel's header."),
+  t("icon.stroke.bar", "number", "That icon's stroke."),
+  t("icon.size.small", "dimension", "A small icon in a row or a tab."),
   // Motion.
   t("motion.fast", "duration", "A hover, a press."),
   t("motion.medium", "duration", "A state change."),
@@ -258,13 +286,13 @@ export const LABEL_INK = "#000000";
 /** Lane B's catalog values for the accent tokens: what a `"system"` falls back to with nothing beneath it but the
  *  catalog (the base theme's own case) and no OS reading. */
 export const CATALOG_ACCENTS: Readonly<Record<string, { readonly light: string; readonly dark: string }>> = {
-  // Lane F's measured control blue (a step darker under the approve button's white text in dark).
-  "color.accent": { light: "#2F6FDF", dark: "#4180E3" },
-  "color.accent.fill": { light: "#2F6FDF", dark: "#3570D8" },
-  "color.focus": { light: "#2F6FDF", dark: "#4180E3" },
-  "card.approve.background": { light: "#2F6FDF", dark: "#3570D8" },
-  "island.accept": { light: "#4180E3", dark: "#4180E3" },
-  "pill.accept": { light: "#4180E3", dark: "#4180E3" },
+  // The owner's plain neutral theme (no blue): black in light, near-white in dark, the same as MOSS's `--primary`.
+  "color.accent": { light: "#0A0A0A", dark: "#F2F2F2" },
+  "color.accent.fill": { light: "#0A0A0A", dark: "#F2F2F2" },
+  "color.focus": { light: "#7A7A7A", dark: "#8C8C8C" },
+  "card.approve.background": { light: "#0A0A0A", dark: "#F2F2F2" },
+  "island.accept": { light: "#F2F2F2", dark: "#F2F2F2" },
+  "pill.accept": { light: "#F2F2F2", dark: "#F2F2F2" },
 };
 
 export interface AutoInk {

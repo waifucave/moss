@@ -23,12 +23,17 @@ import "../../archive/client/styles.css";
 import "../../archive/gallery/stories.css";
 import "../../sidebar/client/styles.css";
 import "../../sidebar/gallery/stories.css";
+import "../../browser-view/client/styles.css";
+import "../../../../../packages/plugin-sdk/src/ui/ultra-thin-material.css";
 import "../client/styles.css";
+import "../client/panel-tabs.css";
 import "./stories.css";
 import "./theme.css";
 import "./page.css";
 import { Component, useEffect, useState, type ReactNode } from "react";
 import { createRoot } from "react-dom/client";
+import { markThinBars } from "@waifucave/moss-plugin-sdk/scroll-bars";
+import { shardMotion } from "@waifucave/moss-plugin-sdk/ui";
 import { stories as composerStories } from "../../composer/gallery/stories";
 import { stories as conversationStories } from "../../conversation/gallery/stories";
 import { diffStories } from "../../panel-diff/gallery/stories";
@@ -39,13 +44,24 @@ import { settingsStories } from "../../settings/gallery/stories";
 import { pluginIndexStories } from "../../plugin-index/gallery/stories";
 import { archiveStories } from "../../archive/gallery/stories";
 import { stories as sidebarStories } from "../../sidebar/gallery/stories";
-import { screenStories } from "./screens";
+import { installOwnIcons } from "./own-icons";
+import { installPluginAssetRewrite } from "./plugin-assets";
+import { screenStories, startStories } from "./screens";
 import { shellStories } from "./stories";
 import type { Story } from "./story";
+import { ownsPosition, parseShard } from "./shard.mjs";
 import { NOW, whenIdle } from "./world";
 
 // The fixtures' clock (see above).
 Date.now = () => NOW;
+// Still frames for the 280-story gallery page (shoot.mjs captures with animations disabled anyway); avoids injecting
+// `<style>` keyframes on every story scroll.
+shardMotion.calm = true;
+
+// A plugin's own picture (the speak button's) is served from the built page's own files: see plugin-assets.ts.
+installPluginAssetRewrite();
+// The bar draws a plugin's panel icon from the data build.ts wrote beside the page: see own-icons.ts.
+installOwnIcons();
 
 export const GROUPS: { title: string; stories: Story[] }[] = [
   { title: "Whole window", stories: screenStories },
@@ -59,7 +75,7 @@ export const GROUPS: { title: string; stories: Story[] }[] = [
   { title: "Settings", stories: settingsStories },
   { title: "Plugin index", stories: pluginIndexStories },
   { title: "Archive", stories: archiveStories },
-  { title: "The shell's own parts", stories: shellStories },
+  { title: "The shell's own parts", stories: [...shellStories, ...startStories] },
 ];
 
 /** Keeps one broken story from taking the page down, and marks it for the screenshot run. */
@@ -81,7 +97,7 @@ class Boundary extends Component<{ id: string; children: ReactNode }, { error: E
 
 function StoryView({ story }: { story: Story }) {
   return (
-    <section className="g-story" id={story.id} data-story={story.id}>
+    <section className="g-story" id={story.id} data-story={story.id} data-subject={story.subject === undefined ? undefined : JSON.stringify(story.subject)}>
       <h3 className="g-story__title">
         {story.title}
         <span className="g-story__id">{story.id}</span>
@@ -104,7 +120,11 @@ function StoryView({ story }: { story: Story }) {
 function Gallery() {
   const params = new URLSearchParams(globalThis.location?.search ?? "");
   const only = params.get("story");
-  const [theme, setTheme] = useState(params.get("theme") === "dark" ? "dark" : "light");
+  const [theme, setTheme] = useState(() => {
+    const initial = params.get("theme") === "dark" ? "dark" : "light";
+    document.documentElement.dataset.theme = initial;
+    return initial;
+  });
   const [ready, setReady] = useState(false);
   useEffect(() => {
     document.documentElement.dataset.theme = theme;
@@ -116,9 +136,22 @@ function Gallery() {
       live = false;
     };
   }, []);
-  const groups = GROUPS.map((g) => ({ ...g, stories: g.stories.filter((s) => !only || s.id === only) })).filter((g) => g.stories.length > 0);
+  // Keep the full order for ownership, but do not mount hundreds of live windows
+  // (and their backdrop layers) in legs that will never photograph them.
+  const share = parseShard(params.get("share") ?? undefined);
+  const ids = GROUPS.flatMap(g => g.stories.map(s => s.id));
+  const owned = new Set(ids.filter((id, i) => ownsPosition(share, i) || ownsPosition(share, ids.length + i) ||
+    id === "materials/idle" || id === "screen/choice-refused-1440"));
+  // During capture the size sheets have their own page. The thousands of tiny paths should not be
+  // laid out again as the full windows scroll. The gallery a person opens still shows everything.
+  const capture = params.get("capture");
+  const groups = GROUPS.map(g => ({ ...g, stories: g.stories.filter(s => {
+    if (only) return s.id === only;
+    if (capture && s.id.startsWith("icons/") !== (capture === "icons")) return false;
+    return owned.has(s.id);
+  }) })).filter(g => g.stories.length > 0);
   return (
-    <main className="g-page" data-gallery-ready={ready ? "" : undefined}>
+    <main className="g-page" data-gallery-order={JSON.stringify(ids)} data-gallery-ready={ready ? "" : undefined}>
       <header className="g-header">
         <h1>MOSS: the window and its parts</h1>
         <p>Lane F, M2. The default shell on the runtime, every spot filled by the parts' own entries over a pretend core; each part alone against mocked props. Lane G's base theme, lane B's token names.</p>
@@ -150,6 +183,9 @@ function Gallery() {
     </main>
   );
 }
+
+// The app's thin scroll bars where the OS draws classic ones (theme.css holds the rule, as the app's layer documents do).
+markThinBars(document.documentElement, navigator.platform);
 
 const root = document.getElementById("root");
 if (root) {

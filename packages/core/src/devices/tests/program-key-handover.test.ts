@@ -162,7 +162,7 @@ describe("part 2: a rotation's hand-over chain, taken by the holder with no card
   });
 });
 
-describe("part 2, on the computer that rotates: the table keeps the chain and sends it", () => {
+describe("part 2, on the environment that rotates: the table keeps the chain and sends it", () => {
   test("replace keeps each hand-over; registrations carry them; a plain register of another key still needs the card", async () => {
     const clock = new FakeClock({ start: Date.now() });
     const table = new ProgramKeyTable({ now: () => clock.now() });
@@ -181,7 +181,7 @@ describe("part 2, on the computer that rotates: the table keeps the chain and se
   });
 });
 
-describe("part 1: a revoke clears everything the holder kept about the computer's keys", () => {
+describe("part 1: a revoke clears everything the holder kept about the environment's keys", () => {
   test("a waiting key, the declined and retired ones, and the times: gone, and the waiting card is withdrawn", async () => {
     const w = await world();
     const k1 = generateEd25519(), k2 = generateEd25519(), k3 = generateEd25519();

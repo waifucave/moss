@@ -16,6 +16,7 @@ import { lstatSync, readdirSync, watch as fsWatch, type FSWatcher } from "node:f
 import { join, sep } from "node:path";
 import type { Unsubscribe } from "../contracts/common";
 import { ContractError } from "../contracts/common";
+import { blocking } from "../loop-watch";
 
 export type TreeWatchEvent = { type: "changed"; paths: string[] } | { type: "resync" };
 
@@ -97,10 +98,10 @@ export class FolderWatches {
    *  subscriber's fence keeps from it. */
   subscribe(real: string, treeRoot: string, visible: (realChild: string) => boolean, fn: (e: TreeWatchEvent) => void, watcher = "local"): Unsubscribe {
     const held = this.#held.get(watcher) ?? 0;
-    if (held >= this.#budget) throw new ContractError("refused", `you already watch ${this.#budget} folders on this computer`);
+    if (held >= this.#budget) throw new ContractError("refused", `you already watch ${this.#budget} folders on this environment`);
     let w = this.#watched.get(real);
     if (!w) {
-      if (this.#watched.size >= this.#total) throw new ContractError("refused", `this computer already watches ${this.#total} folders`);
+      if (this.#watched.size >= this.#total) throw new ContractError("refused", `this environment already watches ${this.#total} folders`);
       w = { real, watcher: null, subscribers: new Set(), pending: new Set(), flush: null, retry: null, backoffMs: 500, catchUp: null };
       this.#watched.set(real, w);
       this.#arm(w);
@@ -131,7 +132,7 @@ export class FolderWatches {
   #arm(w: Watched): void {
     // Noted before the watcher starts, so a change between the two is a difference at the next look.
     this.#stopCatchUp(w);
-    w.noted = snapshotOf(w.real) ?? null;
+    w.noted = blocking("tree watch: folder snapshot", () => snapshotOf(w.real)) ?? null;
     try {
       w.watcher = this.#watchFn(w.real, { recursive: true }, (_event, filename) => {
         // It is listening: one last look for what changed before it was, then the watcher alone.
@@ -177,7 +178,7 @@ export class FolderWatches {
       if (last) this.#queue(w, null);
       return;
     }
-    const now = snapshotOf(w.real);
+    const now = blocking("tree watch: folder snapshot", () => snapshotOf(w.real));
     if (now === undefined) {
       this.#queue(w, null);
       if (!last) w.noted = null;

@@ -2,9 +2,11 @@
 // `app.root` (a surface window: its one `app.surface` entry) as a frame from that plugin's own layer, and owns what
 // the core draws around it: the safe-mode banner (§5.8), the note when nothing fills the window, and the placeholder
 // with a reload when the shell's layer stops (S9: detected by the main process's census).
-import { showKey, showPlugins, showWelcome, stepAside } from "./pages";
+import { startConnection } from "@waifucave/moss-plugin-sdk/start";
+import { unmountCreator, showKey, showPlugins, showWelcome, stepAside } from "./pages";
 import { mountNotices } from "./notices";
 import { EMPTY_STRINGS, translate, type LayerBridge, type LayerMessage, type MountInfo, type SpotView, type StringTable } from "@waifucave/moss-plugin-sdk/ui/bridge";
+import { markThinBars } from "@waifucave/moss-plugin-sdk/scroll-bars";
 
 interface RootBridge {
   frameMetrics(m: { top: number; start: number; end: number }): void;
@@ -21,6 +23,8 @@ declare global {
   }
 }
 
+// MOSS's thin scroll bars where the OS draws classic ones (Linux, Windows): the core's own pages and the Notices list scroll here.
+markThinBars(document.documentElement, navigator.platform);
 const bridge = window.mossLayer as LayerBridge;
 const root = window.mossRoot as RootBridge;
 const stage = document.getElementById("moss-stage")!;
@@ -28,7 +32,9 @@ const banner = document.getElementById("moss-banner")!;
 const pageHost = document.getElementById("moss-page")!;
 const noticesHost = document.getElementById("moss-notices")!;
 /** The engine's notices (notices.ts), in the main window only; none in a surface's root. */
-let notices: { refresh(): Promise<void> } | undefined;
+let notices: ReturnType<typeof mountNotices> | undefined;
+// Default to in-flow, including reloads. A newer placement event wins over the initial read.
+let placementReceived = false;
 
 function cssName(token: string): string {
   return `--moss-${token.replace(/-/g, "_").replace(/\./g, "-")}`;
@@ -38,7 +44,33 @@ function applyTokens(tokens: Readonly<Record<string, string | number>>): void {
   for (const [name, value] of Object.entries(tokens)) document.documentElement.style.setProperty(cssName(name), String(value));
 }
 
+let dawn: ReturnType<typeof startConnection> | undefined;
+let localName: string | undefined;
+let afterConnection: string | undefined;
+function connecting() {
+  // A render window is a picture of the window as it is, never of its opening.
+  if (new URLSearchParams(location.search).has("render")) return;
+  if (!dawn && !stage.querySelector("iframe")) {
+    const host = document.getElementById("moss-start") ?? document.body.appendChild(document.createElement("div"));
+    dawn = startConnection(host, "MOSS Code", {
+      environment: () => localName,
+      retry() { root.command("retry-engine"); },
+      settings(devices) {
+        afterConnection = devices ? "day-devices" : "day-settings";
+        const detail = host.querySelector("p");
+        if (detail) detail.textContent = devices ? "Environments need the local engine. Devices will open when it connects." : "Settings will open when the local engine connects.";
+      },
+    });
+  }
+}
+/** The shell has drawn: the start page goes, and the shell is what is under it. */
+function arrive(): void {
+  dawn?.stop(true);
+  dawn = undefined;
+}
 function note(lines: string[], action?: { label: string; run: () => void }): void {
+  dawn?.stop();
+  dawn = undefined;
   stage.replaceChildren();
   const box = document.createElement("div");
   box.className = "moss-core-note";
@@ -168,7 +200,13 @@ function reloadIn(item: { mount: string; url: string; ref: string; layer: string
 
 function mount(item: { mount: string; url: string; ref: string; layer: string; isolated?: true; autoplay?: true; microphone?: true }): void {
   if (shown?.mount === item.mount && shown.url === item.url && stage.querySelector("iframe") !== null) return;
-  stage.replaceChildren(frameFor(item));
+  const frame = frameFor(item);
+  if (afterConnection) frame.addEventListener("load", () => {
+    if (afterConnection && frame.isConnected) { root.command(afterConnection); afterConnection = undefined; }
+  }, { once: true });
+  stage.replaceChildren(frame);
+  // The start page stays over the empty frame until its first size report (onMessage), or five seconds, as a reload waits.
+  if (dawn !== undefined) setTimeout(() => { if (frame.isConnected) arrive(); }, 5_000);
   shown = { mount: item.mount, url: item.url };
 }
 
@@ -199,7 +237,10 @@ async function render(): Promise<void> {
       if ((state as { ready?: unknown } | undefined)?.ready !== true) {
         // "Starting MOSS…" is never the end: after a long time with no daemon the root says so, and what to do (the
         // app keeps trying, and draws the shell as soon as a daemon answers).
-        note([(state as { down?: unknown } | undefined)?.down === true ? t("root.down") : t("root.starting")]);
+        connecting();
+        const engine = state as { down?: boolean; unverified?: boolean; environment?: string } | undefined;
+        localName = engine?.environment;
+        if (engine?.down) dawn?.fail(engine.unverified ? "MOSS Code can’t verify the local engine." : undefined);
         syncDrag();
         return;
       }
@@ -228,16 +269,19 @@ function syncFocusStop(): void {
 
 /** The core's own drawing (the note, a page) is in this main frame, which is where Chromium honors a drag region: a strip
  *  over the title area drags the window. With the shell's frame showing, the strip is off (the shell's own drag goes through
- *  the main process, which checks it). The banner's buttons stay clickable (they sit above the strip). */
+ *  the main process, which checks it), and so it is while a page has stepped aside for a card: nothing of this document is
+ *  drawn over the shell's frame then (a strip over it makes the browser read a sealed button in it as not visible). With a page
+ *  open over the frame the strip is on: the page covers the frame by design. The banner's buttons stay clickable (they sit
+ *  above the strip). */
 function syncDrag(): void {
   syncFocusStop();
   const drag = document.getElementById("moss-drag");
   if (drag === null) return;
-  drag.hidden = info?.context.surface !== undefined || (stage.querySelector("iframe") !== null && page === null);
+  drag.hidden = info?.context.surface !== undefined || (stage.querySelector("iframe") !== null && (page === null || pageHost.dataset.aside !== undefined));
 }
 
 function onMessage(m: LayerMessage): void {
-  if (m.type === "respot") { void render(); void drawRelease(); }
+  if (m.type === "respot") { void render(); void drawRelease(); void notices?.retry(); }
   if (m.type === "rect-query") {
     // The menu broker asks where the frame is in the window.
     const el = Array.from(stage.querySelectorAll("iframe")).find((f) => f.dataset.mossMount === m.child);
@@ -253,11 +297,20 @@ function onMessage(m: LayerMessage): void {
     if (page !== null) void showPage(page);
   }
   if (m.type === "core-notices") void notices?.refresh();
+  if (m.type === "core-notices-placement") {
+    placementReceived = true;
+    noticesHost.toggleAttribute("data-floating", m.floating);
+  }
+  // A key's origin or a sign-in changed: the setup guide's rows read again (key sync).
+  if (m.type === "core-keys") pageHost.dispatchEvent(new Event("moss-keys-changed"));
   if (m.type === "core-page") void showPage(m.page);
   // A card waits in this window: the page steps aside (kept, at its step) and is back once none waits.
   if (m.type === "core-page-aside") { stepAside(pageHost, m.aside); syncDrag(); }
   // A reload's new document drew: it takes the old one's place (the old one is let go in main, so this is the new one's).
-  if (m.type === "child-size") rendered.get(m.child)?.();
+  if (m.type === "child-size") {
+    rendered.get(m.child)?.();
+    if (m.child === shown?.mount) arrive();
+  }
   if (m.type === "child-reload" && m.child === shown?.mount) {
     const frame = stage.querySelector("iframe");
     // The new frame gets the flags main sends with the reload: its `allow` as main has it now, as a first load's item gives it.
@@ -312,18 +365,24 @@ async function drawPage(which: "welcome" | "plugins" | "key" | null): Promise<vo
   page = which;
   if (which === null || info.context.surface !== undefined) {
     pageHost.hidden = true;
+    unmountCreator(pageHost);
     pageHost.replaceChildren();
     syncDrag();
+    // Nothing under the page yet: the start page is back until the shell comes.
+    if (which === null && shown === undefined && info.context.surface === undefined) void render();
     return;
   }
   const close = () => void showPage(null);
-  if (which === "welcome") await showWelcome(pageHost, t, root.call, close);
+  if (which === "welcome") await showWelcome(pageHost, t, root.call, close, undefined, true, () => root.command("join-computer"));
   else if (which === "key") await showKey(pageHost, t, root.call, close);
   else await showPlugins(pageHost, t, root.call, close);
+  // A page of the core's own is something to see: the start page gives way to it, whether or not the shell has drawn.
+  arrive();
   syncDrag();
 }
 
 async function start(): Promise<void> {
+  if (document.getElementById("moss-start") !== null) connecting();
   info = await bridge.describe();
   strings = info.strings ?? EMPTY_STRINGS;
   document.documentElement.lang = strings.lang;
@@ -333,6 +392,9 @@ async function start(): Promise<void> {
   bridge.onMessage(onMessage);
   // A page the main process wants shown before this document was ready (the welcome guide on a first start).
   if (info.context.surface === undefined) void root.call("page.current").then((r) => {
+    if (!placementReceived && (r as { noticesFloating?: boolean } | undefined)?.noticesFloating === true) {
+      noticesHost.setAttribute("data-floating", "");
+    }
     const current = (r as { page?: unknown } | undefined)?.page;
     if ((current === "welcome" || current === "plugins" || current === "key") && page === null) void showPage(current);
   }, () => undefined);

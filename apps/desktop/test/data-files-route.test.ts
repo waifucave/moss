@@ -46,7 +46,7 @@ beforeAll(async () => {
   symlinkSync(join(dir, "elsewhere-data"), join(data, "wholelink"));
   const registry = [plugin("wordgame", words, { dataFiles: [WORDS] }), plugin("plain", plain), plugin("other", plain), plugin("linkout", plain), plugin("borrow", plain), plugin("wholelink", plain)];
   const { installUiSession } = await import("../src/main/ui/electron");
-  const ses = { protocol: { handle: (scheme: string, h: typeof handler) => { if (scheme === "moss-plugin") handler = h; } }, webRequest: { onBeforeRequest: () => {} } };
+  const ses = { protocol: { handle: (scheme: string, h: typeof handler) => { if (scheme === "moss-plugin") handler = h; } }, webRequest: { onBeforeRequest: () => {}, onHeadersReceived: () => {} } };
   installUiSession(ses as never, { registry } as never, { core: dir, layer: dir }, () => {}, { pluginDataDir: data } as never);
 });
 

@@ -37,7 +37,7 @@ describe("isText", () => {
   });
 });
 
-describe("Read on another computer", () => {
+describe("Read on another environment", () => {
   test("a binary file is refused before decoding, naming its size and cp; an Edit of it is refused and it stays as it was", async () => {
     const { studio, laptop } = await two();
     mkdirSync(join(laptop.home, "w"), { recursive: true });
@@ -45,7 +45,7 @@ describe("Read on another computer", () => {
     writeFileSync(join(laptop.home, "w", "bin.dat"), bytes);
     const r = await studio.node.tools.run("Read", { file_path: "home/Laptop1/w/bin.dat" }, ctx);
     expect(r.isError).toBe(true);
-    expect((r.output as { message: string }).message).toBe("home/Laptop1/w/bin.dat is not a text file (4096 bytes). To copy it to another computer use Bash: cp home/Laptop1/w/bin.dat home/<Computer>/…");
+    expect((r.output as { message: string }).message).toBe("home/Laptop1/w/bin.dat is not a text file (4096 bytes). To copy it to another computer use Bash: cp home/Laptop1/w/bin.dat home/<Environment>/…");
     const e = await studio.node.tools.run("Edit", { file_path: "home/Laptop1/w/bin.dat", old_string: "a", new_string: "b" }, { ...ctx, callId: "c2" });
     expect(e.isError).toBe(true);
     expect(new Uint8Array(readFileSync(join(laptop.home, "w", "bin.dat")))).toEqual(bytes);
@@ -87,7 +87,7 @@ describe("Read on another computer", () => {
     writeFileSync(join(laptop.home, "d.pdf"), "%PDF-1.4 text-ish\n");
     const r = await studio.node.tools.run("Read", { file_path: "home/Laptop1/p.PNG" }, ctx);
     expect(r.isError).toBe(true);
-    expect((r.output as { message: string }).message).toBe("home/Laptop1/p.PNG is an image (15 bytes) on Laptop1; Read shows a picture only from this computer's own disk for now. Copy it here with Bash: cp home/Laptop1/p.PNG home/Studio/… and Read the copy.");
+    expect((r.output as { message: string }).message).toBe("home/Laptop1/p.PNG is an image (15 bytes) on Laptop1; Read shows a picture only from this environment's own disk for now. Copy it here with Bash: cp home/Laptop1/p.PNG home/Studio/… and Read the copy.");
     const d = await studio.node.tools.run("Read", { file_path: "home/Laptop1/d.pdf" }, { ...ctx, callId: "c2" });
     expect((d.output as { message: string }).message).toStartWith("home/Laptop1/d.pdf is a PDF (18 bytes) on Laptop1; Read shows a PDF only");
     if (process.platform === "win32") return;

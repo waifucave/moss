@@ -281,6 +281,21 @@ describe("contributes", () => {
     expect(has(validateManifest({ ...base, contributes: { ui: [{ spot: "status", component: "S", window: { type: "overlay" } }] } }), "ui_window_not_surface")).toBe(true);
   });
 
+  test("a `file.open` entry names its panel's title and the extensions it opens, lower case without the dot", () => {
+    const base = { ...min(), id: "vectors", engines: { moss: "^1.0.0" }, client: { entry: "c.tsx" } };
+    const panel = { spot: "panel", key: "vectors", component: "VectorsPanel", title: "Vectors" };
+    const ui = (...entries: Record<string, unknown>[]) => validateManifest({ ...base, contributes: { ui: [panel, ...entries] } });
+    expect(ui({ spot: "file.open", component: "OpenAi", title: "Vectors", extensions: ["ai", "eps"] }).issues).toEqual([]);
+    expect(has(ui({ spot: "file.open", component: "OpenAi", extensions: ["ai"] }), "schema", "entry")).toBe(true);
+    expect(has(ui({ spot: "file.open", component: "OpenAi", title: "Vectors" }), "schema", "entry")).toBe(true);
+    expect(has(ui({ spot: "file.open", component: "OpenAi", title: "Vectors", extensions: [] }), "schema", "entry")).toBe(true);
+    expect(has(ui({ spot: "file.open", component: "OpenAi", title: "Vectors", extensions: [".ai"] }), "schema", "entry")).toBe(true);
+    expect(has(ui({ spot: "file.open", component: "OpenAi", title: "Vectors", extensions: ["AI"] }), "schema", "entry")).toBe(true);
+    // The title is the plugin's own panel's title, not free text; a plugin with no panel of its own has none to name.
+    expect(has(ui({ spot: "file.open", component: "OpenAi", title: "Something else", extensions: ["ai"] }), "file_open_title")).toBe(true);
+    expect(has(validateManifest({ ...base, contributes: { ui: [{ spot: "file.open", component: "OpenAi", title: "Vectors", extensions: ["ai"] }] } }), "file_open_title")).toBe(true);
+  });
+
   test("a `panel` entry whose key isn't a stock panel's adds a panel: it needs a title and a plain key; inside a bot it is the bot's tab's (§5.5)", () => {
     const base = { ...min(), id: "sheets", engines: { moss: "^1.0.0" }, client: { entry: "c.tsx" } };
     const ui = (...entries: Record<string, unknown>[]) => validateManifest({ ...base, contributes: { ui: entries } });
@@ -550,7 +565,7 @@ describe("the OK's text", () => {
       contributes: { mcpServers: { tarot: { type: "stdio", command: "npx", args: ["tarot-mcp"] } } },
     });
     const lines = describeOk(r, { os: "linux" });
-    expect(lines).toContain("luna runs code on your computers.");
+    expect(lines).toContain("luna runs code on your environments.");
     expect(lines).toContain("Its code could read MOSS's logins and approve its own cards.");
     expect(lines).toContain("It restyles approval cards.");
     // Plain `approvals`: the cards its own tools' calls raise (the owner's ruling of 2026-11-17), said as such.
@@ -579,13 +594,13 @@ describe("the OK's text", () => {
     const caps = ["network:localhost:3000", "network:127.0.0.1:8080", "network:*.local" /* not a grant: too wide */, "network:printer.local", "network:10.0.0.5", "network:192.168.1.2:80", "network:[::1]:9000", "network:api.luna.example"];
     expect(localNetworkHosts(caps)).toEqual(["localhost:3000", "127.0.0.1:8080", "printer.local", "10.0.0.5", "192.168.1.2:80", "[::1]:9000"]);
     const local = validateManifest({ ...min(), engines: { moss: "^1.0.0" }, capabilities: ["network:localhost:3000", "network:api.luna.example"], ...code });
-    expect(describeOk(local, { os: "macos", hostNetworkHeld: true })).toContain("It can reach services on this computer or your local network: localhost:3000.");
+    expect(describeOk(local, { os: "macos", hostNetworkHeld: true })).toContain("It can reach services on this environment or your local network: localhost:3000.");
     expect(describeOk(listed, { os: "macos", hostNetworkHeld: true }).some((l) => l.includes("local network"))).toBe(false);
     // A remote MCP server on this computer or the local network says so too: the core's own client reaches it.
     const servers = (url: string) => validateManifest({ ...min(), engines: { moss: "^1.0.0" }, contributes: { mcpServers: { ollama: { type: "http", url } } } });
-    expect(describeOk(servers("http://localhost:11434/mcp"), { os: "macos" })).toContain("It can reach services on this computer or your local network: localhost:11434.");
-    expect(describeOk(servers("http://studio.local/mcp"), { os: "macos" })).toContain("It can reach services on this computer or your local network: studio.local.");
-    expect(describeOk(servers("http://dev.localhost:8080/mcp"), { os: "macos" })).toContain("It can reach services on this computer or your local network: dev.localhost:8080.");
+    expect(describeOk(servers("http://localhost:11434/mcp"), { os: "macos" })).toContain("It can reach services on this environment or your local network: localhost:11434.");
+    expect(describeOk(servers("http://studio.local/mcp"), { os: "macos" })).toContain("It can reach services on this environment or your local network: studio.local.");
+    expect(describeOk(servers("http://dev.localhost:8080/mcp"), { os: "macos" })).toContain("It can reach services on this environment or your local network: dev.localhost:8080.");
     expect(describeOk(servers("https://mcp.example.com/mcp"), { os: "macos" }).some((l) => l.includes("local network"))).toBe(false);
   });
 
@@ -612,7 +627,7 @@ describe("the OK's text", () => {
     });
     expect(r.ok).toBe(true);
     expect(r.envSecrets).toEqual([]);
-    expect(describeOk(r, { os: "macos" }).some((l) => l.includes("environment"))).toBe(false);
+    expect(describeOk(r, { os: "macos" }).some((l) => l.includes("gets your keys in its environment"))).toBe(false);
     const http = validateManifest({ ...min(), engines: { moss: "^1.0.0" }, contributes: { mcpServers: { web: { type: "http", url: "https://x.example/mcp", headers: { Authorization: "${secretFile:LUNA_KEY}" } } } } });
     expect(http.issues.some((i) => i.code === "secret_file_outside_stdio")).toBe(true);
     expect(parseInterpolation("${secretFile:LUNA_KEY}")).toEqual({ ok: true, parts: [{ kind: "secretFile", key: "LUNA_KEY" }] });
@@ -622,7 +637,7 @@ describe("the OK's text", () => {
   // #406's review: where there's no plugin fence, a plugin's programs run unconfined, and the OK says so.
   test("without MOSS's sandbox on this computer, a code plugin's OK says its programs run without it", () => {
     const r = validateManifest({ ...min(), engines: { moss: "^1.0.0" }, contributes: { mcpServers: { s: { type: "stdio", command: "luna-mcp" } } } });
-    const line = "Its programs run without MOSS's sandbox on this computer.";
+    const line = "Its programs run without MOSS's sandbox on this environment.";
     expect(describeOk(r, { os: "linux", sandboxed: false })).toContain(line);
     expect(describeOk(r, { os: "macos", sandboxed: true })).not.toContain(line);
     expect(describeOk(r, { os: "macos" })).not.toContain(line);
@@ -642,8 +657,8 @@ describe("the OK's text", () => {
     const r = validateManifest({ ...min(), capabilities: ["project.write"] });
     expect(r.ok).toBe(true);
     expect(r.capabilities).toEqual(["project.write"]);
-    expect(describeOk(r)).toContain("It changes files in your project folders.");
-    expect(describeOk(validateManifest(min()))).not.toContain("It changes files in your project folders.");
+    expect(describeOk(r)).toContain("It changes files in your working folders.");
+    expect(describeOk(validateManifest(min()))).not.toContain("It changes files in your working folders.");
   });
 });
 
@@ -716,14 +731,129 @@ describe("a host runs under Bun (#234's check 3)", () => {
     const why = validateManifest(node).issues.find((i) => i.code === "host_runtime_node")!.message;
     expect([why.startsWith("node is not supported"), why.includes("Node-style code"), why.includes("host.programs"), why.includes("stdio"), why.includes("helper")]).toEqual([true, true, true, true, false]);
   });
-  test("a helper is refused everywhere, saying what to use instead; the OK card never names one", () => {
+});
+
+describe("a helper (§5.2): a macOS app the engine starts and supervises", () => {
+  const helper = (h: Record<string, unknown>, extra: Record<string, unknown> = {}) =>
+    validateManifest({ ...min(), engines: { moss: "^1.0.0" }, helper: h, ...extra });
+  const app = { "darwin-arm64": "helper/Luna Helper.app" };
+  const messageOf = (r: ManifestReport, code: string) => r.issues.find((i) => i.code === code)?.message ?? "";
+
+  test("an app in the plugin's folder is accepted, for MOSS's own plugins too; the OK card names it and each permission, as warnings", () => {
     for (const bundled of [false, true]) {
-      const r = validateManifest({ ...min(), ...(bundled ? { id: "moss" } : {}), engines: { moss: "^1.0.0" }, helper: { bin: { macos: "bin/helper" }, permissions: ["microphone"] } }, { bundled });
-      expect([r.ok, has(r, "helper_not_supported", "plugin")]).toEqual([false, true]);
-      const msg = r.issues.find((i) => i.code === "helper_not_supported")!.message;
-      expect([msg.includes("host.programs"), msg.includes("stdio")]).toEqual([true, true]);
-      expect(describeOk(r).some((l) => l.includes("helper"))).toBe(false);
+      const r = validateManifest({ ...min(), ...(bundled ? { id: "moss" } : {}), engines: { moss: "^1.0.0" }, helper: { bin: app, permissions: ["accessibility", "screen-recording"], ipc: "socket" } }, { bundled });
+      expect([r.ok, codes(r).filter((c) => c.startsWith("error"))]).toEqual([true, []]);
+      expect([r.class, r.helperApp, r.helperPermissions, r.ownPrograms]).toEqual(["code", "Luna Helper.app", ["accessibility", "screen-recording"], true]);
+      const ok = describeOk(r);
+      expect(ok).toContain("Careful: it starts its own app, Luna Helper.app, outside MOSS's sandbox, with your own access (your files, your network and your sign-ins), and its programs talk to it.");
+      expect(ok).toContain("Careful: Luna Helper.app asks macOS for Accessibility and Screen Recording; what you allow it there, you allow this plugin.");
     }
+    // No permissions: the app's line alone.
+    const bare = helper({ bin: app });
+    expect([bare.ok, describeOk(bare).filter((l) => l.includes("Luna Helper.app")).length]).toEqual([true, 1]);
+    // A plugin without one: no helper line.
+    expect(describeOk(validateManifest(min())).some((l) => l.includes("its own app"))).toBe(false);
+  });
+
+  test("`ipc: \"stdio\"` is refused, saying it talks over the socket MOSS names", () => {
+    const r = helper({ bin: app, ipc: "stdio" });
+    expect([r.ok, has(r, "helper_ipc_stdio", "plugin")]).toEqual([false, true]);
+    const msg = messageOf(r, "helper_ipc_stdio");
+    expect([msg.includes("Launch Services"), msg.includes("--socket"), msg.includes("${helperSocket}")]).toEqual([true, true, true]);
+  });
+
+  test("a `bin` for Linux or Windows is refused, saying to run it from a stdio server or the host half", () => {
+    for (const key of ["linux-x64", "linux-arm64", "windows-x64"]) {
+      const r = helper({ bin: { ...app, [key]: "bin/helper" } });
+      expect([r.ok, has(r, "helper_platform", "plugin")]).toEqual([false, true]);
+      const msg = messageOf(r, "helper_platform");
+      expect([msg.includes("macOS only"), msg.includes("stdio"), msg.includes("programs")]).toEqual([true, true, true]);
+    }
+    // macOS left out: it names its app.
+    const none = helper({ bin: {} });
+    expect([none.ok, has(none, "helper_bin_missing", "plugin")]).toEqual([false, true]);
+  });
+
+  test("a path outside the plugin's folder, or one that isn't a .app, is refused", () => {
+    for (const p of ["../outside/Helper.app", "/Applications/Helper.app", "helper/../../Helper.app"]) {
+      const r = helper({ bin: { "darwin-arm64": p } });
+      expect([p, r.ok, has(r, "path_escape", "plugin")]).toEqual([p, false, true]);
+    }
+    for (const p of ["helper/luna-helper", "helper/Helper.app/Contents/MacOS/Helper", "helper/.app"]) {
+      const r = helper({ bin: { "darwin-arm64": p } });
+      expect([p, r.ok, has(r, "helper_not_app", "plugin")]).toEqual([p, false, true]);
+      expect(messageOf(r, "helper_not_app").includes(".app")).toBe(true);
+    }
+  });
+
+  test("a top-level plugin or a child of MOSS's own tree brings one; another plugin's child doesn't", () => {
+    const child = (parent: string, bundled: boolean) => validateManifest({ manifest: 1, name: "Child", engines: { moss: "^1.0.0" }, helper: { bin: app }, contributes: { mcpServers: { cu: { type: "stdio", command: "bun", args: ["s.ts"] } } } }, { parent: { id: parent, namespace: parent }, folderName: "child", bundled });
+    const third = child("luna", false);
+    expect([third.ok, has(third, "helper_top_only", "plugin")]).toEqual([false, true]);
+    const moss = child("moss", true);
+    expect([moss.ok, codes(moss).filter((c) => c.startsWith("error")), moss.helperApp]).toEqual([true, [], "Luna Helper.app"]);
+  });
+
+  test("only its stdio servers and a host half of its own reach it: a host half in a shared process, or a plugin with neither, is warned", () => {
+    const stdio = { contributes: { mcpServers: { cu: { type: "stdio", command: "bun", args: ["s.ts"] } } } };
+    const shared = helper({ bin: app }, { host: { entry: "host/index.ts" }, ...stdio });
+    expect([shared.ok, has(shared, "helper_host_shared"), has(shared, "helper_unreachable")]).toEqual([true, true, false]);
+    const own = helper({ bin: app }, { host: { entry: "host/index.ts", process: "own" } });
+    expect([own.ok, has(own, "helper_host_shared"), has(own, "helper_unreachable")]).toEqual([true, false, false]);
+    const neither = helper({ bin: app }, { host: { entry: "host/index.ts" } });
+    expect([neither.ok, has(neither, "helper_host_shared"), has(neither, "helper_unreachable")]).toEqual([true, true, true]);
+    const servers = helper({ bin: app }, stdio);
+    expect([servers.ok, has(servers, "helper_unreachable")]).toEqual([true, false]);
+    // A user of another's helper is held to the same.
+    const user = helper({ of: "sol" });
+    expect([user.ok, has(user, "helper_unreachable")]).toEqual([true, true]);
+  });
+
+  test("its owner lists the plugins that may use it; one that uses another's names only the owner; both on the OK card", () => {
+    const owner = helper({ bin: app, permissions: ["screen-recording"], clients: ["sol", "moss/remote"] });
+    expect([owner.ok, owner.helperClients]).toEqual([true, ["sol", "moss/remote"]]);
+    expect(describeOk(owner)).toContain("Careful: it lets these plugins use Luna Helper.app too, with what you allow it: sol, moss/remote.");
+    expect(describeOk(helper({ bin: app, clients: ["sol"] }))).toContain("Careful: it lets this plugin use Luna Helper.app too, with what you allow it: sol.");
+    for (const bad of ["luna", "Not An Id", ""]) {
+      const r = helper({ bin: app, clients: [bad] });
+      expect([bad, r.ok, has(r, "helper_client_invalid", "plugin")]).toEqual([bad, false, true]);
+    }
+    expect(has(helper({ bin: app, clients: ["sol", "sol"] }), "helper_client_duplicate")).toBe(true);
+
+    const user = helper({ of: "sol" });
+    expect([user.ok, user.helperOf, user.helperApp, user.ownPrograms]).toEqual([true, "sol", undefined, false]);
+    expect(describeOk(user)).toContain("Careful: it uses the helper app of sol, which runs outside MOSS's sandbox, with your own access and whatever macOS lets that app do.");
+    const both = helper({ of: "sol", bin: app });
+    expect([both.ok, has(both, "helper_of_alone", "plugin")]).toEqual([false, true]);
+    for (const bad of ["luna", "Not An Id"]) expect(has(helper({ of: bad }), "helper_of_invalid", "plugin")).toBe(true);
+    // A user's stdio servers name the helper's paths as an owner's do.
+    const fills = helper({ of: "sol" }, { contributes: { mcpServers: { cu: { type: "stdio", command: "bun", args: ["s.ts", "${helperSocket}"] } } } });
+    expect([fills.ok, has(fills, "helper_path_outside_stdio")]).toEqual([true, false]);
+  });
+
+  test("`${helperSocket}` and `${helperData}` fill a stdio server's args and env of a plugin with a helper, nowhere else", () => {
+    const server = (s: Record<string, unknown>) => ({ contributes: { mcpServers: { cu: { type: "stdio", command: "bun", ...s } } } });
+    const inArgs = helper({ bin: app }, server({ args: ["server.ts", "--socket", "${helperSocket}"], env: { HELPER_DATA: "${helperData}" } }));
+    expect([inArgs.ok, codes(inArgs).filter((c) => c.startsWith("error"))]).toEqual([true, []]);
+    expect(inArgs.contributions).toEqual([{ point: "mcpServers", entries: 1 }]);
+    // No helper: the entry is refused.
+    const none = validateManifest({ ...min(), engines: { moss: "^1.0.0" }, ...server({ args: ["${helperSocket}"] }) });
+    expect([has(none, "helper_path_outside_stdio", "entry"), none.contributions]).toEqual([true, [{ point: "mcpServers", entries: 0 }]]);
+    // Not a stdio server's args or env: the command, an http server's url, a hook's args.
+    const command = helper({ bin: app }, server({ command: "${helperData}/run" }));
+    expect(has(command, "helper_path_outside_stdio", "entry")).toBe(true);
+    const http = helper({ bin: app }, { contributes: { mcpServers: { web: { type: "http", url: "https://example.com/${helperData}" } } } });
+    expect(has(http, "helper_path_outside_stdio", "entry")).toBe(true);
+    const hook = helper({ bin: app }, { contributes: { hooks: [{ id: "h", on: ["tool.after"], command: "bun", args: ["hook.ts", "${helperSocket}"] }] } });
+    expect(has(hook, "helper_path_outside_stdio", "entry")).toBe(true);
+  });
+
+  test("interpolation fills the helper's paths, and refuses them for a plugin with none", () => {
+    const values = { plugin: "/p", data: "/d", setting: () => undefined, secret: () => undefined };
+    expect(interpolate("--socket=${helperSocket} ${helperData}/x", { ...values, helper: { socket: "/h/h.sock", data: "/h/data" } })).toBe("--socket=/h/h.sock /h/data/x");
+    expect(() => interpolate("${helperSocket}", values)).toThrow("names a helper");
+    const parsed = parseInterpolation("${helperSocket}${helperData}");
+    expect(parsed.ok && parsed.parts.map((p) => p.kind)).toEqual(["helperSocket", "helperData"]);
   });
 });
 
@@ -739,18 +869,42 @@ describe("a host of its own that runs programs (`host.programs`, the owner's vid
     const own = validateManifest({ ...base, host: { entry: "host/index.ts", process: "own", programs: true } });
     expect([own.ok, own.hostPrograms, own.ownPrograms]).toEqual([true, true, false]);
     const lines = describeOk(own, { os: "macos", sandboxed: true });
-    expect(lines).toContain("It runs programs on this computer, limited to its own folder and the files you pick.");
+    expect(lines).toContain("It runs programs on this environment, limited to its own folder and the files you pick.");
     expect(lines).not.toContain("It runs its own programs, which MOSS doesn't confine.");
     // Where there's no plugin fence, no promise of limits; the no-sandbox line follows.
     const bare = describeOk(own, { os: "linux", sandboxed: false });
-    expect(bare).toContain("It runs programs on this computer.");
-    expect(bare.indexOf("It runs programs on this computer.")).toBeLessThan(bare.indexOf("Its programs run without MOSS's sandbox on this computer."));
-    // A child's host can't: the OK card that would say so is the top plugin's.
+    expect(bare).toContain("It runs programs on this environment.");
+    expect(bare.indexOf("It runs programs on this environment.")).toBeLessThan(bare.indexOf("Its programs run without MOSS's sandbox on this environment."));
+    // A third-party child's host can't: the OK card that would say so is the top plugin's.
     const child = validateManifest({ manifest: 1, name: "Cut", host: { entry: "host/index.ts", process: "own", programs: true } }, { folderName: "cut", parent: { id: "tarot", namespace: "tarot" } });
     expect([child.ok, has(child, "host_programs_top_only", "plugin"), child.hostPrograms]).toEqual([false, true, false]);
+    // A child of MOSS's own plugins can: it has no card of its own, and the report says it runs programs.
+    const bundledChild = validateManifest({ manifest: 1, name: "Web", engines: { moss: "^1.0.0" }, host: { entry: "host/index.ts", process: "own", programs: true } }, { folderName: "web", parent: { id: "moss", namespace: "moss" }, bundled: true });
+    expect([bundledChild.ok, has(bundledChild, "host_programs_top_only", "plugin"), bundledChild.hostPrograms]).toEqual([true, false, true]);
+    // Still not without a process of its own.
+    const shared = validateManifest({ manifest: 1, name: "Web", engines: { moss: "^1.0.0" }, host: { entry: "host/index.ts", programs: true } }, { folderName: "web", parent: { id: "moss", namespace: "moss" }, bundled: true });
+    expect([shared.ok, has(shared, "host_programs_own_process", "plugin")]).toEqual([false, true]);
     // Without the declaration, an own host's OK says nothing of programs.
     const plain = validateManifest({ ...base, host: { entry: "host/index.ts", process: "own" } });
     expect([plain.hostPrograms, describeOk(plain).some((l) => l.startsWith("It runs programs"))]).toEqual([false, false]);
+  });
+
+  test("`programs: { picks: \"files\" }`: the same host, its picks left out of the fence; its OK line says they reach it only through MOSS's files; nothing else is taken for it", () => {
+    const base = { ...min(), engines: { moss: "^1.0.0" } };
+    const files = validateManifest({ ...base, host: { entry: "host/index.ts", process: "own", programs: { picks: "files" } } });
+    expect([files.ok, files.hostPrograms, files.hostProgramsPicksViaFiles]).toEqual([true, true, true]);
+    expect(describeOk(files, { os: "macos", sandboxed: true })).toContain("It runs programs on this environment, limited to its own folders; the files you pick reach its host only through MOSS's files.");
+    expect(describeOk(files, { os: "linux", sandboxed: false })).toContain("It runs programs on this environment.");
+    // `true` is unchanged: no such flag, the picks line.
+    const fenced = validateManifest({ ...base, host: { entry: "host/index.ts", process: "own", programs: true } });
+    expect(fenced.hostProgramsPicksViaFiles).toBeUndefined();
+    // Still only with a process of its own, and only for a top-level plugin; no other object or value is a declaration.
+    expect(has(validateManifest({ ...base, host: { entry: "host/index.ts", programs: { picks: "files" } } }), "host_programs_own_process", "plugin")).toBe(true);
+    const child = validateManifest({ manifest: 1, name: "Cut", host: { entry: "host/index.ts", process: "own", programs: { picks: "files" } } }, { folderName: "cut", parent: { id: "tarot", namespace: "tarot" } });
+    expect([child.ok, has(child, "host_programs_top_only", "plugin")]).toEqual([false, true]);
+    for (const programs of [{ picks: "fence" }, { picks: "files", more: 1 }, {}, "files", null]) {
+      expect(validateManifest({ ...base, host: { entry: "host/index.ts", process: "own", programs } }).ok, JSON.stringify(programs)).toBe(false);
+    }
   });
 });
 
@@ -771,7 +925,7 @@ describe("the OK says what a plugin runs without being asked", () => {
   const m = (host: Record<string, unknown>, contributes: Record<string, unknown> = {}) =>
     validateManifest({ manifest: 1, id: "svc", name: "Svc", engines: { moss: `^${PLUGIN_API_VERSION}` }, host: { entry: "host/index.ts", ...host }, contributes });
   test("host.start, by where; on demand says nothing", () => {
-    expect(backgroundOkLines([m({ start: "each" })])).toEqual(["It runs in the background from the moment MOSS or MOSS Code starts, on every computer it's installed on."]);
+    expect(backgroundOkLines([m({ start: "each" })])).toEqual(["It runs in the background from the moment MOSS or MOSS Code starts, on every environment it's installed on."]);
     expect(backgroundOkLines([m({ start: "main" })])).toEqual(["It runs in the background from the moment MOSS or MOSS Code starts, on your main computer."]);
     expect(backgroundOkLines([m({ start: "chosen" })])).toEqual(["It runs in the background from the moment MOSS or MOSS Code starts, on the computer you add it on."]);
     expect(backgroundOkLines([m({})])).toEqual([]);

@@ -1,0 +1,256 @@
+package com.waifucave.moss.phone
+
+import androidx.activity.ComponentActivity
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.performScrollTo
+import com.waifucave.moss.phone.client.FakeEngineClient
+import com.waifucave.moss.phone.client.FakeEngineClient.Scenario
+import com.waifucave.moss.phone.client.SampleData
+import com.waifucave.moss.phone.model.*
+import com.waifucave.moss.phone.ui.LocalNow
+import com.waifucave.moss.phone.ui.MossTheme
+import com.waifucave.moss.phone.ui.SettingsScreen
+import com.waifucave.moss.phone.vm.SettingsModel
+import androidx.compose.runtime.CompositionLocalProvider
+import kotlinx.coroutines.test.runTest
+import org.junit.Assert.*
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+
+/**
+ * Android Settings against the engine's one settings list: sections, app filtering, unknown kind skipping,
+ * every control kind, confirm gating, here/no read-only, secret hygiene, engine refusals, offline "as of",
+ * older MOSS fallback, and live `settings_changed`.
+ */
+class SettingsTest {
+    @Test fun sectionsFollowListOrderFilterByAppAndSkipUnknownKinds() = runTest {
+        val c = FakeEngineClient()
+        val moss = SettingsModel(c, "1.0 (1)", PhoneApp.moss)
+        val code = SettingsModel(c, "1.0 (1)", PhoneApp.code)
+        moss.load(); code.load()
+
+        assertEquals(listOf("levels", "keys", "devices", "notifications", "account", "tools"), moss.sections.map { it.id })
+        assertEquals(listOf("levels", "keys", "devices", "tools", "account"), code.sections.map { it.id })
+        // App filtering
+        assertTrue(moss.sections.flatMap { it.entries }.any { it.id == "notifications.enabled" })
+        assertFalse(moss.sections.flatMap { it.entries }.any { it.id == "tools.maxConcurrent" })
+        assertTrue(code.sections.flatMap { it.entries }.any { it.id == "tools.maxConcurrent" })
+        assertFalse(code.sections.flatMap { it.entries }.any { it.id == "notifications.enabled" })
+        // Unknown kind ("gauge") is skipped
+        assertFalse(moss.sections.flatMap { it.entries }.any { it.id == "future.gauge" })
+        assertFalse(code.sections.flatMap { it.entries }.any { it.id == "future.gauge" })
+    }
+
+    @Test fun everyEditableKindSendsTheRightSettingsSetCall() = runTest {
+        val c = FakeEngineClient()
+        val moss = SettingsModel(c, "1.0 (1)", PhoneApp.moss)
+        val code = SettingsModel(c, "1.0 (1)", PhoneApp.code)
+        moss.load(); code.load()
+
+        // Toggle
+        val alerts = moss.entry("notifications.enabled")!!
+        moss.setToggle(alerts, false)
+        assertEquals(SettingValue.Bool(false), moss.entry("notifications.enabled")?.value)
+        assertEquals(FakeEngineClient.SettingsSetCall("Studio", "notifications.enabled", SettingValue.Bool(false), false), c.settingsSetCalls.last())
+
+        // Inline choice (no confirm needed)
+        val relay = moss.entry("devices.relay")!!
+        moss.choose(relay, SettingValue.Text("direct"))
+        assertEquals(SettingValue.Text("direct"), moss.entry("devices.relay")?.value)
+
+        // Remote choicesFrom fetched on demand
+        val modelEntry = moss.entry("keys.defaultModel")!!
+        assertTrue(c.settingsChoicesCalls.isEmpty())
+        moss.loadChoices(modelEntry)
+        assertEquals(listOf("Studio" to "models"), c.settingsChoicesCalls)
+        assertEquals(3, moss.choices(modelEntry).size)
+        moss.choose(modelEntry, SettingValue.Text("openai/gpt-5"))
+        assertEquals(SettingValue.Text("openai/gpt-5"), moss.entry("keys.defaultModel")?.value)
+
+        // Number
+        val maxAgents = code.entry("tools.maxConcurrent")!!
+        code.setNumber(maxAgents, "not a number")
+        assertEquals("Max agents takes a number", code.error(maxAgents))
+        code.setNumber(maxAgents, "8")
+        assertNull(code.error(maxAgents))
+        assertEquals(SettingValue.Number(8.0), code.entry("tools.maxConcurrent")?.value)
+
+        // Text
+        val note = moss.entry("account.label")!!
+        moss.setText(note, "Desk 2")
+        assertEquals(SettingValue.Text("Desk 2"), moss.entry("account.label")?.value)
+    }
+
+    @Test fun confirmOptionSendsNothingUntilConfirmed() = runTest {
+        val c = FakeEngineClient()
+        val m = SettingsModel(c, "1.0 (1)", PhoneApp.moss)
+        m.load()
+        val level = m.entry("levels.default")!!
+
+        // Non-confirm choice applies immediately without dialog
+        m.choose(level, SettingValue.Text("accept-edits"))
+        assertNull(m.pendingConfirmation)
+        assertEquals(1, c.settingsSetCalls.size)
+        assertFalse(c.settingsSetCalls.last().confirmed)
+
+        // Confirm choice holds pending confirmation and sends nothing yet
+        val after = m.entry("levels.default")!!
+        m.choose(after, SettingValue.Text("automatic"))
+        assertNotNull(m.pendingConfirmation)
+        assertEquals(1, c.settingsSetCalls.size)
+
+        // Cancelling clears confirmation and sends nothing
+        m.cancelConfirmation()
+        assertNull(m.pendingConfirmation)
+        assertEquals(1, c.settingsSetCalls.size)
+
+        // Confirming sends confirmed = true
+        m.choose(after, SettingValue.Text("automatic"))
+        m.confirmPending()
+        assertNull(m.pendingConfirmation)
+        assertEquals(2, c.settingsSetCalls.size)
+        assertTrue(c.settingsSetCalls.last().confirmed)
+        assertEquals(SettingValue.Text("automatic"), m.entry("levels.default")?.value)
+    }
+
+    @Test fun hereAndNoEntriesSendNothing() = runTest {
+        val c = FakeEngineClient()
+        val m = SettingsModel(c, "1.0 (1)", PhoneApp.moss)
+        m.load()
+        val computerUse = m.entry("tools.computerUse")!!
+        val engine = m.entry("account.version")!!
+
+        assertFalse(m.canEdit(computerUse))
+        assertFalse(m.canEdit(engine))
+        m.setToggle(computerUse, true)
+        m.setText(engine, "9.9.9")
+        assertTrue(c.settingsSetCalls.isEmpty())
+    }
+
+    @Test fun secretIsSentAndNeverKeptInTheModel() = runTest {
+        val c = FakeEngineClient()
+        val m = SettingsModel(c, "1.0 (1)", PhoneApp.moss)
+        m.load()
+        val keyEntry = m.entry("keys.openai")!!
+        assertEquals(false, keyEntry.set)
+
+        val secret = "sk-test-never-store-on-phone-12345"
+        m.setSecret(keyEntry, secret)
+
+        val updated = m.entry("keys.openai")!!
+        assertEquals(true, updated.set)
+        assertNull("secret value must never be stored on entry", updated.value)
+        assertFalse("secret must never be kept in drafts", m.drafts.values.any { secret in it })
+        assertEquals(FakeEngineClient.SettingsSetCall("Studio", "keys.openai", SettingValue.Text(secret), false), c.settingsSetCalls.last())
+
+        // Removing the key sends Null and flips set to false
+        m.setSecret(updated, null)
+        assertEquals(false, m.entry("keys.openai")?.set)
+        assertEquals(SettingValue.Null, c.settingsSetCalls.last().value)
+    }
+
+    @Test fun engineRefusalIsShownVerbatimUnderTheRow() = runTest {
+        val c = FakeEngineClient()
+        val m = SettingsModel(c, "1.0 (1)", PhoneApp.moss)
+        m.load()
+        c.refuseNextSetting = "That relay is not allowed by your organisation."
+        val relay = m.entry("devices.relay")!!
+        m.choose(relay, SettingValue.Text("direct"))
+        assertEquals("That relay is not allowed by your organisation.", m.error(relay))
+    }
+
+    @Test fun offlineEnvironmentShowsAsOfAndOlderMossShowsPlainLine() = runTest {
+        val c = FakeEngineClient()
+        val m = SettingsModel(c, "1.0 (1)", PhoneApp.moss)
+        m.load()
+        assertNull(m.offlineAsOfText(SampleData.now))
+        m.selectedEnvironment = "Laptop"
+        val offline = m.offlineAsOfText(SampleData.now)
+        assertNotNull(offline)
+        assertTrue("offline text says as of: $offline", offline!!.startsWith("Offline · as of "))
+        assertFalse(m.canEdit(m.entry("levels.default")!!))
+
+        val oldClient = FakeEngineClient(Scenario.olderSettings)
+        val oldModel = SettingsModel(oldClient, "1.0 (1)", PhoneApp.moss)
+        oldModel.load()
+        assertTrue(oldModel.olderMoss)
+        assertTrue(oldModel.sections.isEmpty())
+    }
+
+    @Test fun settingsChangedRefreshesOpenSettings() = runTest {
+        val c = FakeEngineClient()
+        val m = SettingsModel(c, "1.0 (1)", PhoneApp.moss)
+        m.load()
+        val updated = m.entry("account.label")!!.copy(value = SettingValue.Text("Updated on Mac"), asOf = SampleData.now + 1000)
+        c.changeSettingElsewhere("Studio", updated)
+        m.apply(EngineEvent.SettingsChanged("Studio", listOf("account.label")))
+        assertEquals(SettingValue.Text("Updated on Mac"), m.entry("account.label")?.value)
+    }
+}
+
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [35], qualifiers = "w412dp-h915dp-xxhdpi")
+class SettingsUiTest {
+    @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
+
+    @Test fun helpStaysBehindQuestionMarkAndOlderMossShowsPlainLine() {
+        val c = FakeEngineClient()
+        val m = SettingsModel(c, "1.0 (1)", PhoneApp.moss)
+        compose.setContent {
+            CompositionLocalProvider(LocalNow provides SampleData.now) {
+                MossTheme(dark = false) {
+                    SettingsScreen(m, "MOSS", onUnpaired = {}, onBack = {})
+                }
+            }
+        }
+        compose.waitForIdle()
+
+        compose.onNodeWithText("Approval level").performScrollTo().performClick()
+        // Help text is hidden behind the ? icon, not drawn under the row title.
+        assertTrue(compose.onAllNodesWithText("Controls when MOSS asks for your approval", substring = true).fetchSemanticsNodes().isEmpty())
+        compose.onNodeWithContentDescription("About Approval level").performScrollTo().performClick()
+        compose.waitForIdle()
+        compose.onNodeWithText("Controls when MOSS asks for your approval", substring = true).assertIsDisplayed()
+        compose.onNodeWithText("OK").performClick()
+        compose.waitForIdle()
+    }
+
+    @Test fun searchingHelpOpensTheMatchingSetting() {
+        val model = SettingsModel(FakeEngineClient(), "1", PhoneApp.moss)
+        compose.setContent {
+            MossTheme(dark = true) { SettingsScreen(model, "MOSS", onUnpaired = {}, onBack = {}) }
+        }
+        compose.onNodeWithTag("settings-search").performTextInput("before running commands")
+        compose.onNodeWithTag("settings-tab-levels").performScrollTo().performClick()
+        compose.onNodeWithContentDescription("About Approval level").assertIsDisplayed()
+        compose.onNodeWithContentDescription("Back").performClick()
+        compose.onNodeWithTag("settings-search").assertIsDisplayed()
+    }
+
+    @Test fun olderMossScreenShowsPlainLineAndPhoneRows() {
+        val c = FakeEngineClient(Scenario.olderSettings)
+        val m = SettingsModel(c, "1.0 (1)", PhoneApp.moss)
+        compose.setContent {
+            CompositionLocalProvider(LocalNow provides SampleData.now) {
+                MossTheme(dark = false) {
+                    SettingsScreen(m, "MOSS", onUnpaired = {}, onBack = {})
+                }
+            }
+        }
+        compose.waitForIdle()
+        compose.onNodeWithText(m.olderMossLine).assertIsDisplayed()
+        assertTrue(compose.onAllNodesWithText("This phone").fetchSemanticsNodes().isNotEmpty())
+        compose.onNodeWithText("This phone").performClick()
+        compose.onNodeWithText("About").performScrollTo().assertIsDisplayed()
+    }
+}

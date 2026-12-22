@@ -2,3 +2,6 @@
 .build-derived/
 .swiftpm/
 Packages/*/.build/
+
+# XcodeGen stages the versioned primary from the six stable icon sets.
+/Apps/MOSS/Assets.xcassets/MossRelease.appiconset/

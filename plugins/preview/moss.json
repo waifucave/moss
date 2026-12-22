@@ -1,0 +1,87 @@
+{
+  "manifest": 1,
+  "id": "preview",
+  "name": "Device preview",
+  "description": "A booted iOS Simulator's screen in a panel beside a code session, drawn in a device frame, with touches, swipes and typing sent back to it. It uses baguette, an open-source tool MOSS fetches the first time you use it; Xcode's Simulator must be on this computer.",
+  "icon": "assets/icon.svg",
+  "version": "0.1.0",
+  "license": "Apache-2.0",
+  "homepage": "https://github.com/tddworks/baguette",
+  "engines": {
+    "moss": "^1.0.0"
+  },
+  "host": {
+    "entry": "host/index.ts",
+    "runtime": "bun",
+    "process": "own",
+    "outside": {
+      "programs": [
+        "xcrun",
+        "plutil",
+        "download:baguette/Baguette"
+      ],
+      "spawns": [
+        {
+          "name": "stream",
+          "program": "download:baguette/Baguette"
+        },
+        {
+          "name": "input",
+          "program": "download:baguette/Baguette"
+        }
+      ]
+    }
+  },
+  "client": {
+    "entry": "client/index.tsx",
+    "css": [
+      "client/styles.css"
+    ]
+  },
+  "downloads": {
+    "baguette": {
+      "url": "https://github.com/tddworks/baguette/releases/download/v0.5.9/baguette_v0.5.9_macOS_arm64.tar.gz",
+      "sha256": "562541972d65cd5c60f71f1aad8764ef0bb9c497862f1d0c46b48b6d96047776",
+      "size": 45994033,
+      "unpack": "tar.gz",
+      "root": "baguette-v0.5.9-macOS-arm64",
+      "title": "baguette 0.5.9 (iOS Simulator streaming and touch)",
+      "platform": "darwin-arm64"
+    }
+  },
+  "contributes": {
+    "ui": [
+      {
+        "spot": "panel",
+        "id": "preview",
+        "key": "preview",
+        "title": "Device preview",
+        "icon": "assets/icon.svg",
+        "component": "PreviewPanel",
+        "when": {
+          "session": "coding"
+        }
+      }
+    ],
+    "locales": [
+      {
+        "lang": "en",
+        "file": "locales/en.json"
+      }
+    ],
+    "mcpServers": {
+      "preview": {
+        "type": "host",
+        "scope": "agents",
+        "when": {
+          "os": [
+            "macos"
+          ]
+        },
+        "tools": {
+          "*": "on-demand"
+        }
+      }
+    }
+  }
+}

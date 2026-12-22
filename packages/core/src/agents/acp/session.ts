@@ -3,9 +3,9 @@
 // JSON-RPC peer, reading the backend's quirks instead of its name.
 //
 // What it does that the protocol alone doesn't:
-// * **Replays are dropped** (S5 edit 8): updates that arrive between a `session/load` or `session/resume` request and
+// * **Reattach replays are dropped** (S5 edit 8): updates that arrive between a `session/load` or `session/resume` request and
 //   its response are counted in `droppedReplay`, marked `replay` on the wire tap (the transcript skips them) and never
-//   become events.
+//   become events. Only the initial adoption collects display text, separately from live events.
 // * **Permissions** go to the host's handler (the ApprovalBroker). The answer is `allow_once`, `reject_once` or
 //   `cancelled`, never an "always" (S5 edit 5): a handler that picks one is held to the matching "once" option. An
 //   MCP call's server and tool are read from the tool call's structured input where the quirks say (Cursor's
@@ -31,13 +31,14 @@
 // Reaching the folder tree and Bash under the fence through those doors comes with Gemini CLI, which uses them (M2).
 import type { Level } from "@waifucave/moss-protocol";
 import type {
-  AgentEvent, AgentPermissionAnswer, AgentPermissionAsk, AgentQuirks, AgentSession, AgentSessionState, AgentTurnEnd,
+  AgentEvent, AgentPermissionAnswer, AgentPermissionAsk, AgentQuirks, AgentSession, AgentSessionState, AgentTurnEnd, SteerOutcome,
 } from "../../contracts/agent-backend";
 import { AGENT_CANCEL_WAIT_MS } from "../../contracts/agent-backend";
 import type { AgentPermissionOption } from "../../contracts/approval-broker";
 import type { Clock } from "../../contracts/clock";
 import { ContractError, Listeners, type Unsubscribe } from "../../contracts/common";
 import { RPC_METHOD_NOT_FOUND, RpcError, RpcPeer, type JsonRpcMessage } from "@waifucave/clover-agent-sdk/acp";
+import { listOutside, type OutsideSession, type OutsideHistory } from "./outside";
 import { UserSelections } from "./selections";
 import { ownedByMoss } from "../session-options";
 import { metaToolName, subagentOf } from "../subagents";
@@ -78,6 +79,8 @@ export interface ToolCallRecord {
 }
 
 export interface OpenOptions {
+  listing?: OutsideSession[];
+  importHistory?: OutsideHistory;
   quirks: AgentQuirks;
   clock: Clock;
   process: AgentProcess;
@@ -113,6 +116,7 @@ export interface OpenOptions {
    *  own side can: the call's server and tool by its tool call id and the request's own title and kind, or undefined
    *  (moss-code, in the daemon, gives a plugin tool on its own bridge, from the runtime's real tool name). */
   mcpCallOf?: (toolCallId: string, asked: { title?: string; kind?: string }) => { server: string; tool: string } | undefined;
+  scripts?: import("../../projector/script-calls").ScriptCalls;
   /** Names each step of the start that ends (`initialize`, `session/new`, ...), for the start's timing line. */
   mark?: (step: string) => void;
 }
@@ -149,6 +153,8 @@ export const MAX_RAW_INPUT_CHARS = 256 * 1024;
 export const CLIENT_INFO = { name: "moss", title: "MOSS", version: "0.0.0" };
 const DEFAULT_START_TIMEOUT_MS = 120_000;
 const CONFIG_TIMEOUT_MS = 30_000;
+/** How long a steer waits for the agent's answer before it counts as unclear (never sent again). */
+export const STEER_TIMEOUT_MS = 30_000;
 
 interface Turn {
   /** Text since the last tool call: the final text. */
@@ -184,6 +190,7 @@ export class AcpAgentSession implements AgentSession {
   #level: Level | undefined;
   readonly #modeConfirmMs: number;
   readonly #mcpCallOf: OpenOptions["mcpCallOf"];
+  readonly #scripts: OpenOptions["scripts"];
   /** Waiting on the agent's `current_mode_update`. */
   readonly #modeWaiters = new Set<() => void>();
   #readOnly = false;
@@ -191,10 +198,11 @@ export class AcpAgentSession implements AgentSession {
   #modeBefore: string | undefined;
   /** ACP's session modes (`modes` at `session/new`, `current_mode_update`), for agents that offer no `mode` option. */
   #modes: { available: string[]; current?: string } | undefined;
-  #permission: ((ask: AgentPermissionAsk) => Promise<AgentPermissionAnswer>) | undefined;
+  #permission: ((ask: AgentPermissionAsk, childSignal?: AbortSignal) => Promise<AgentPermissionAnswer>) | undefined;
   #turn: Turn | undefined;
   #turnDone: Promise<unknown> | undefined;
   #replaying = false;
+  #import?: OutsideHistory;
   #stopping = false;
   #exited = false;
   #lastProgress: number;
@@ -214,6 +222,7 @@ export class AcpAgentSession implements AgentSession {
     this.#level = opts.level;
     this.#modeConfirmMs = opts.modeConfirmMs ?? MODE_CONFIRM_MS;
     this.#mcpCallOf = opts.mcpCallOf;
+    this.#scripts = opts.scripts;
     const tap = opts.tap;
     this.#peer = new RpcPeer({
       write: (line) => this.#proc.write(line),
@@ -320,7 +329,7 @@ export class AcpAgentSession implements AgentSession {
     return this.#asking > 0;
   }
 
-  onPermission(fn: (ask: AgentPermissionAsk) => Promise<AgentPermissionAnswer>): void {
+  onPermission(fn: (ask: AgentPermissionAsk, childSignal?: AbortSignal) => Promise<AgentPermissionAnswer>): void {
     this.#permission = fn;
   }
 
@@ -341,6 +350,14 @@ export class AcpAgentSession implements AgentSession {
     if (caps.protocolVersion !== undefined && caps.protocolVersion !== ACP_PROTOCOL_VERSION) {
       throw new ContractError("refused", `the agent speaks ACP version ${caps.protocolVersion}; MOSS speaks ${ACP_PROTOCOL_VERSION}`);
     }
+    if (opts.listing) {
+      const capabilities = obj(obj(init)?.agentCapabilities);
+      if (!this.#quirks.sessions.list || !caps.loadSession || !obj(obj(capabilities?.sessionCapabilities)?.list)) {
+        throw new ContractError("refused", "This agent does not offer both session listing and loading.");
+      }
+      opts.listing.push(...await listOutside(params => this.#call("session/list", params, timeoutMs)));
+      return;
+    }
     const promptMeta = this.#systemPromptMeta(opts.instructions);
     if (opts.instructions && !promptMeta) this.#preamble = opts.instructions;
     const meta = promptMeta || opts.meta ? mergeMeta(promptMeta ?? {}, opts.meta ?? {}) : undefined;
@@ -348,19 +365,22 @@ export class AcpAgentSession implements AgentSession {
     let result: unknown;
     if (opts.reattach) {
       const q = this.#quirks.sessions;
-      const honestResume = q.resume.supported && !q.resume.replays && caps.resume;
+      const honestResume = !opts.importHistory && q.resume.supported && !q.resume.replays && caps.resume;
       const load = q.load.supported && caps.loadSession;
       if (!honestResume && !load) throw new ContractError("refused", "this agent can't reattach to a session");
       this.#agentSessionId = opts.reattach.agentSessionId;
       this.reattachedWith = honestResume ? "resume" : "load";
+      this.#import = opts.importHistory;
       this.#replaying = true;
       try {
         result = await this.#call(honestResume ? "session/resume" : "session/load", { sessionId: this.#agentSessionId, ...base }, timeoutMs);
       } finally {
+        this.#import = undefined;
         this.#replaying = false;
       }
       // A later prompt is the agent's next turn; the bridge's essentials are already in its history.
-      this.#preamble = undefined;
+      opts.importHistory?.check();
+      if (!opts.importHistory) this.#preamble = undefined;
     } else {
       result = await this.#call("session/new", base, timeoutMs);
       const id = str(obj(result)?.["sessionId"]);
@@ -459,8 +479,41 @@ export class AcpAgentSession implements AgentSession {
       return await run;
     } finally {
       turn.abort.abort();
-      if (this.#turn === turn) this.#turn = undefined;
+      if (this.#turn === turn) {
+        this.#scripts?.clear();
+        this.#turn = undefined;
+      }
       if (this.#state === "prompting" || this.#state === "cancelling") this.#state = this.#exited ? "failed" : "idle";
+    }
+  }
+
+  /** The person's message into the running turn (`turns.steering`: Codex's adapter's `_session/steering`). Asked to leave an
+   *  idle session alone (`idleBehavior: "promptRequired"`), so it never starts a turn MOSS isn't running. `delivered` when
+   *  the agent took it (`injected`, or `startedNewTurn`); `refused` when it took nothing (`failed`, `promptRequired`, an
+   *  error answer, or no turn running here); `unclear` when no answer came (the time ran out, the link dropped): it may
+   *  have reached the agent, so it is never sent again. Never throws. */
+  canSteer(): boolean {
+    return this.#quirks.turns.steering !== undefined && this.#state === "prompting" && this.#turn !== undefined && !this.#peer.closed;
+  }
+
+  async steer(input: { text: string; images?: { mimeType: string; data: string }[] }): Promise<SteerOutcome> {
+    const method = this.#quirks.turns.steering;
+    if (method === undefined || !this.canSteer()) return "refused";
+    const blocks: Obj[] = [{ type: "text", text: input.text }];
+    if (this.#caps?.image) for (const img of input.images ?? []) blocks.push({ type: "image", mimeType: img.mimeType, data: img.data });
+    const gaveUp = new AbortController();
+    const timer = this.#clock.setTimeout(() => gaveUp.abort(new Error("no answer in time")), STEER_TIMEOUT_MS);
+    try {
+      const result = obj(await this.#peer.request(method, { sessionId: this.#agentSessionId, prompt: blocks, _meta: { steering: { idleBehavior: "promptRequired" } } }, { signal: gaveUp.signal }));
+      const outcome = str(result?.["outcome"]);
+      if (outcome === "injected" || outcome === "startedNewTurn") return "delivered";
+      if (outcome === "failed" || outcome === "promptRequired") return "refused";
+      return "unclear";
+    } catch (err) {
+      // An error answer is the agent's word that it took nothing; anything else (the time, the link) says nothing.
+      return err instanceof RpcError ? "refused" : "unclear";
+    } finally {
+      this.#clock.clearTimeout(timer);
     }
   }
 
@@ -725,26 +778,7 @@ export class AcpAgentSession implements AgentSession {
       options,
       paths: pathsOf(record.fields, record.rawInput),
     };
-    let answer: AgentPermissionAnswer = { outcome: "cancelled" };
-    if (this.#asking >= MAX_OPEN_ASKS) {
-      // A flood: refused without a card (review 12).
-      const reject = options.find((o) => o.kind === "reject_once");
-      answer = reject ? { outcome: "selected", optionId: reject.optionId } : { outcome: "cancelled" };
-    } else if (this.#permission && turn && !turn.abort.signal.aborted && !this.#replaying) {
-      const cancelled = new Promise<AgentPermissionAnswer>((resolve) => {
-        turn.abort.signal.addEventListener("abort", () => resolve({ outcome: "cancelled" }), { once: true });
-      });
-      this.#asking++;
-      try {
-        answer = await Promise.race([this.#permission(ask).catch((): AgentPermissionAnswer => ({ outcome: "cancelled" })), cancelled]);
-      } finally {
-        this.#asking--;
-        // The stall window starts again from the answer: the wait was the user's, not the agent's.
-        this.#lastProgress = this.#clock.now();
-      }
-      if (turn.abort.signal.aborted) answer = { outcome: "cancelled" };
-    }
-    answer = onceOnly(answer, options);
+    const answer = await this.#decide(ask, turn?.abort.signal);
     const kind = answer.outcome === "selected" ? options.find((o) => o.optionId === answer.optionId)?.kind : undefined;
     record.decision = answer.outcome === "cancelled" ? "cancelled" : kind === "allow_once" ? "allowed" : "refused";
     // An allowed command starts now, for the watchdog's command limit.
@@ -753,9 +787,47 @@ export class AcpAgentSession implements AgentSession {
     return answer;
   }
 
+  /** Only the embedded bridge can supply this call record. It has its own
+   *  lifetime and never consumes or updates the foreground turn's records. */
+  async backgroundPermission(id: string, title: string, input: unknown, signal: AbortSignal): Promise<boolean> {
+    const mcp = this.#mcpCallOf?.(id, { kind: "other", title });
+    if (!mcp || this.#stopping || this.#exited || this.#state === "failed" || this.#state === "stopped") return false;
+    const answer = await this.#decide({
+      toolCallId: id, toolKind: "other", title, rawInput: input, paths: pathsOf({}, input), mcp,
+      options: [{ optionId: "allow", name: "Allow once", kind: "allow_once" }, { optionId: "reject", name: "Reject", kind: "reject_once" }],
+    }, signal, true);
+    return answer.outcome === "selected" && answer.optionId === "allow";
+  }
+
+  async #decide(ask: AgentPermissionAsk, signal: AbortSignal | undefined, child = false): Promise<AgentPermissionAnswer> {
+    const { options } = ask;
+    let answer: AgentPermissionAnswer = { outcome: "cancelled" };
+    if (this.#asking >= MAX_OPEN_ASKS) {
+      // A flood: refused without a card (review 12).
+      const reject = options.find((o) => o.kind === "reject_once");
+      answer = reject ? { outcome: "selected", optionId: reject.optionId } : { outcome: "cancelled" };
+    } else if (this.#permission && signal && !signal.aborted && !this.#replaying) {
+      const cancelled = new Promise<AgentPermissionAnswer>((resolve) => {
+        signal.addEventListener("abort", () => resolve({ outcome: "cancelled" }), { once: true });
+      });
+      this.#asking++;
+      try {
+        const request = child ? this.#permission(ask, signal) : this.#permission(ask);
+        answer = await Promise.race([request.catch((): AgentPermissionAnswer => ({ outcome: "cancelled" })), cancelled]);
+      } finally {
+        this.#asking--;
+        // The stall window starts again from the answer: the wait was the user's, not the agent's.
+        this.#lastProgress = this.#clock.now();
+      }
+      if (signal.aborted) answer = { outcome: "cancelled" };
+    }
+    return onceOnly(answer, options);
+  }
+
   #onUpdate(params: unknown): void {
     if (this.#replaying) {
-      this.droppedReplay++;
+      if (this.#import) this.#import.update(params, this.#agentSessionId);
+      else this.droppedReplay++;
       return;
     }
     const update = obj(obj(params)?.["update"]);
@@ -800,7 +872,7 @@ export class AcpAgentSession implements AgentSession {
         if (status && status !== before) {
           const ended = status === "completed" || status === "failed";
           const refused = r.decision === "refused" && ended;
-          const output = ended ? toolOutputOf(r.fields["content"]) : undefined;
+          const output = ended ? (toolOutputOf(r.fields["content"]) ?? rawOutputText(r.fields["rawOutput"])) : undefined;
           this.#emit({ type: "tool_call_update", id, status, ...(refused ? { refused: true } : {}), ...(output ? { output } : {}) });
         }
         return;
@@ -843,7 +915,7 @@ export class AcpAgentSession implements AgentSession {
     const status = readToolStatus(src["status"]);
     if (status) r.status = status;
     if (src["rawInput"] !== undefined && !(isEmptyObject(src["rawInput"]) && r.rawInput !== undefined)) r.rawInput = capRawInput(src["rawInput"]);
-    for (const key of ["locations", "content"]) if (src[key] !== undefined) r.fields[key] = src[key];
+    for (const key of ["locations", "content", "rawOutput"]) if (src[key] !== undefined) r.fields[key] = src[key];
     const toolName = metaToolName(this.#quirks.subagents, src);
     if (toolName !== undefined) r.toolName = toolName;
     return r;
@@ -872,6 +944,13 @@ export class AcpAgentSession implements AgentSession {
   }
 
   #emit(event: AgentEvent): void {
+    if (this.#scripts && (event.type === "tool_call" || event.type === "tool_call_update")) {
+      const action = this.#scripts.action(event.id, event.status === "completed" || event.status === "failed");
+      if (action) {
+        event.parentCallId = action.parentCallId;
+        if (event.type === "tool_call") event.title = action.name;
+      }
+    }
     this.#events.emit(event);
   }
 }
@@ -930,6 +1009,29 @@ export function onceOnly(answer: AgentPermissionAnswer, options: readonly AgentP
 
 /** The most of an agent's tool output kept for the conversation (an outside agent's update is not ours to bound). */
 export const AGENT_TOOL_OUTPUT_MAX = 200_000;
+
+/** The text of a tool's `rawOutput` when its `content` held none (an MCP tool's result: a string, or `{content: [{type: "text", text}]}`, or a
+ *  `structuredContent`/`stdout`/`output` field), cut at `AGENT_TOOL_OUTPUT_MAX`. Only read when the update's content gave no text. */
+export function rawOutputText(raw: unknown): string | undefined {
+  const cut = (t: string) => (t === "" ? undefined : t.slice(0, AGENT_TOOL_OUTPUT_MAX));
+  if (typeof raw === "string") return cut(raw);
+  if (raw === null || typeof raw !== "object") return undefined;
+  const o = raw as Record<string, unknown>;
+  const textOf = (v: unknown): string => {
+    if (!Array.isArray(v)) return "";
+    return v.map((c) => (c !== null && typeof c === "object" && (c as { type?: unknown }).type === "text" && typeof (c as { text?: unknown }).text === "string" ? (c as { text: string }).text : "")).join("");
+  };
+  // codex-acp's completed MCP call: `{ result: { content: [{ type: "text", text }], structuredContent }, error }`; a failure has a non-null `error`.
+  const err = o["error"];
+  if (err !== undefined && err !== null && err !== "") return cut(`[error] ${typeof err === "string" ? err : (() => { try { return JSON.stringify(err); } catch { return String(err); } })()}`);
+  const inner = o["result"] !== null && typeof o["result"] === "object" ? (o["result"] as Record<string, unknown>) : o;
+  const text = textOf(inner["content"]);
+  if (text !== "") return cut(text);
+  for (const k of ["output", "stdout", "text"]) if (typeof inner[k] === "string" && inner[k] !== "") return cut(inner[k] as string);
+  const structured = inner["structuredContent"];
+  if (structured !== undefined && structured !== null) { try { return cut(JSON.stringify(structured)); } catch { return undefined; } }
+  return undefined;
+}
 
 /** A tool call's text output from its ACP `content` (`{type:"content", content:{type:"text", text}}` items; a diff or a
  *  terminal shows as its kind), cut at `AGENT_TOOL_OUTPUT_MAX`. */

@@ -33,7 +33,7 @@
 
 import { existsSync } from "node:fs";
 import { dirname, win32 } from "node:path";
-import { installMarkerPath, parseInstallMarker, psEncodedArgs } from "./win-sandbox";
+import { installMarkerPath, parseInstallMarker, poolStateDir, psEncodedArgs } from "./win-sandbox";
 import { sidOfAccountName } from "../platform/win-acl";
 
 /** Off until the Windows mount is wired: setup, remove and the fence's gate don't run the block while it is false. */
@@ -56,10 +56,12 @@ const SID_RE = /^S-1-[0-9]+(?:-[0-9]+)+$/;
 export interface WinfspState {
   nonce?: string;
   done: boolean;
-  /** "stamped": both in place; "foreign": the class value is someone else's (nothing changed); "unrecorded": ours is there
+  /** "pending": the record was saved and the changes not finished (a setup cut off); "stamped": both in place; "foreign": the class value is someone else's (nothing changed); "unrecorded": ours is there
    *  with no record of what was before (nothing changed); "unreadable": the value couldn't be read (nothing changed). */
   outcome: "pending" | "stamped" | "foreign" | "unrecorded" | "unreadable" | "failed";
   reason?: string;
+  /** Setup found MOSS's own deny on the class with no usable record, took it out, and found exactly WinFsp's own value left: that is what `class.previous` holds. */
+  adopted?: boolean;
   groupSid: string;
   services: { name: string; previous: string; after: string }[];
   class: { keyExisted: boolean; classKeyExisted?: boolean; previous: string | null; after: string | null };
@@ -79,6 +81,8 @@ export interface WinfspRemoved {
 
 export function winfspStatePath(poolDir: string): string { return win32.join(poolDir, "winfsp.json"); }
 export function winfspRemovedPath(poolDir: string): string { return win32.join(poolDir, "winfsp-remove.json"); }
+/** Where the script says why it failed when it failed before it had saved a record of its own (a record already there is left as it was). */
+export function winfspFailedPath(poolDir: string): string { return win32.join(poolDir, "winfsp-failed.json"); }
 export function winfspScriptPath(poolDir: string): string { return win32.join(poolDir, "winfsp-edit.ps1"); }
 export function winfspRepairScriptPath(poolDir: string): string { return win32.join(poolDir, "winfsp-repair.ps1"); }
 export function winfspRepairStatusPath(poolDir: string): string { return win32.join(poolDir, "winfsp-repair.json"); }
@@ -94,9 +98,16 @@ export function winfspRepairTaskName(ownerSid: string): string {
 const q = (s: string): string => s.replace(/'/g, "''");
 
 /** The SYSTEM script. `add` (setup): records what is there BEFORE any change, then stamps; `repair` (the standing task):
- *  the same from the record, doing nothing without a record of a stamp, and changing nothing (only its status) when it
- *  finds a foreign value; `remove`: puts back what was recorded. Every value is compared and restored as bytes. The record
- *  and its group are read when it runs (`groupSid` null: the sandbox group's SID is looked up then). */
+ *  the same from the record, doing nothing without a record of a stamp (or of a setup cut off after its record, whose deny
+ *  is on the class), and changing nothing (only its status) when it finds a foreign value; `remove`: puts back what was
+ *  recorded, from a setup cut off after its record as from a finished one. Every value is compared and restored as bytes. The record
+ *  and its group are read when it runs (`groupSid` null: the sandbox group's SID is looked up then).
+ *
+ *  A script that fails anywhere says so: once its own record is saved, the failure goes into that record (`done`, outcome
+ *  `failed`, a plain `reason`, its nonce); before that nothing has been changed, a record already there is left as it was,
+ *  and the failure goes in `winfsp-failed.json` (remove: in its own result file). When setup finds MOSS's deny on the class
+ *  with no usable record, it takes that deny out of the value: exactly WinFsp's own descriptor left (its owner and group SYSTEM
+ *  or none, its three entries, nothing else) is adopted as what was there before; anything else stays refused. */
 export function winfspEditScript(o: { mode: "add" | "remove" | "repair"; groupSid: string | null; ownerSid: string; dir: string; nonce: string | null }): string {
   if (o.groupSid !== null && !SID_RE.test(o.groupSid)) throw new Error(`not a SID: ${o.groupSid}`);
   if (!SID_RE.test(o.ownerSid)) throw new Error(`not a SID: ${o.ownerSid}`);
@@ -107,6 +118,9 @@ $mode = '${o.mode}'; $owner = '${o.ownerSid}'; $dir = '${q(o.dir)}'; $nonce = '$
 $recordPath = Join-Path $dir 'winfsp.json'
 $removedPath = Join-Path $dir 'winfsp-remove.json'
 $statusPath = Join-Path $dir 'winfsp-repair.json'
+$failedPath = Join-Path $dir 'winfsp-failed.json'
+$recSaved = $false; $recFinal = $false; $res = $null
+try {
 $group = '${o.groupSid ?? ""}'
 if ($group -eq '') { $group = try { (Get-LocalGroup -Name '${WINFSP_SANDBOX_GROUP}' -ErrorAction Stop).SID.Value } catch { '' } }
 $prior = $null
@@ -141,7 +155,7 @@ function Services { @(Get-ChildItem 'HKLM:\SYSTEM\CurrentControlSet\Services' | 
 function SdShow([string]$n) { $t = (& "$env:SystemRoot\System32\sc.exe" sdshow $n | Out-String).Trim(); if ($LASTEXITCODE -ne 0) { throw "sc sdshow $n (exit $LASTEXITCODE)" }; $t }
 function SdSet([string]$n, [string]$t) { $null = & "$env:SystemRoot\System32\sc.exe" sdset $n $t; if ($LASTEXITCODE -ne 0) { throw "sc sdset $n (exit $LASTEXITCODE)" } }
 function OurAce([string]$g) { '(D;;' + $svcDeny + ';;;' + $g + ')' }
-function Strip([string]$t) { foreach ($g in $known) { $t = $t.Replace('D:' + (OurAce $g), 'D:') }; $t }
+function Strip([string]$t) { foreach ($g in $known) { $t = [regex]::Replace($t, '(?<=D:[A-Z]*)' + [regex]::Escape((OurAce $g)), '') }; $t }
 function WithDeny([string]$t) { $i = $t.IndexOf('D:'); if ($i -lt 0) { throw 'no DACL in the service descriptor' }; $j = $i + 2; while ($j -lt $t.Length -and [char]::IsUpper($t[$j])) { $j++ }; $t.Substring(0, $j) + (OurAce $group) + $t.Substring($j) }
 # The control devices loaded now were made before the class value was right: the deny put first in each.
 function StampDevices {
@@ -187,7 +201,13 @@ public static class MossWinFspDevices {
 
 if ($mode -eq 'add' -or $mode -eq 'repair') {
   if ($group -eq '') { if ($mode -eq 'repair') { Status @{ outcome = 'no group'; reason = 'the sandbox group can''t be found; nothing done' }; exit 0 }; throw 'the sandbox group can''t be found' }
-  if ($mode -eq 'repair' -and ($null -eq $prior -or $prior.outcome -ne 'stamped')) { Status @{ outcome = 'nothing to repair'; reason = 'setup has not stamped (no record of a stamp); nothing done' }; exit 0 }
+  if ($mode -eq 'repair') {
+    # A stamp, or a setup cut off after its record was saved whose deny is on the class (the record names what was there before).
+    $ours = $false
+    if ($null -ne $prior -and $prior.outcome -eq 'stamped') { $ours = $true }
+    elseif ($null -ne $prior -and $prior.outcome -eq 'pending' -and $prior.class.after) { try { $ours = ((B64 (ClassRead).value) -eq $prior.class.after) } catch { $ours = $false } }
+    if (-not $ours) { Status @{ outcome = 'nothing to repair'; reason = 'setup has not stamped (no record of a stamp); nothing done' }; exit 0 }
+  }
   $rec = @{ done = $false; outcome = 'pending'; groupSid = $group; services = @(); class = @{ keyExisted = $false; previous = $null; after = $null }; devices = @(); at = (Get-Date).ToUniversalTime().ToString('o') }
   function Refuse([string]$outcome, [string]$why) {
     if ($mode -eq 'repair') { Status @{ outcome = $outcome; reason = $why }; exit 0 }
@@ -198,9 +218,17 @@ if ($mode -eq 'add' -or $mode -eq 'repair') {
   $priorClass = if ($prior) { $prior.class } else { $null }
   $matchesPrior = $priorClass -and $priorClass.after -and ((B64 $c.value) -eq $priorClass.after)
   if ($kind -eq 'other' -and -not $matchesPrior) { Refuse 'foreign' 'the value on WinFsp''s device class is neither WinFsp''s own nor MOSS''s (another product or an administrator set it); nothing was changed' }
-  if ($kind -like 'ours:*' -and -not $matchesPrior) { Refuse 'unrecorded' 'MOSS''s deny is on WinFsp''s device class but there is no record of what was there before; nothing was changed' }
+  # MOSS's deny on the class and no usable record (missing, unreadable, or for another value): take the deny out of the
+  # value; exactly WinFsp's own descriptor left (owner and group SYSTEM or none, its entries, no SACL) is what was there
+  # before. Anything else is refused as before, and the repair never adopts (only setup does).
+  $adopted = $null
+  if ($kind -like 'ours:*' -and -not $matchesPrior) {
+    $left = (Full $c.value).Replace('(D;;FA;;;' + $kind.Substring(5) + ')', '')
+    if ($mode -eq 'add' -and (($left -ceq (Full (Bytes $default))) -or ($left -ceq (Full (Bytes ('O:SYG:SY' + $default)))))) { $adopted = B64 (Bytes $left) }
+    else { Refuse 'unrecorded' 'MOSS''s deny is on WinFsp''s device class but there is no record of what was there before; nothing was changed' }
+  }
   $classKeyHere = $null -ne [Microsoft.Win32.Registry]::LocalMachine.OpenSubKey($classKeyPath, $false)
-  if ($matchesPrior) { $rec.class.keyExisted = [bool]$priorClass.keyExisted; $rec.class.classKeyExisted = if ($null -ne $priorClass.classKeyExisted) { [bool]$priorClass.classKeyExisted } else { $true }; $rec.class.previous = $priorClass.previous } else { $rec.class.keyExisted = $c.key; $rec.class.classKeyExisted = $classKeyHere; $rec.class.previous = B64 $c.value }
+  if ($matchesPrior) { $rec.class.keyExisted = [bool]$priorClass.keyExisted; $rec.class.classKeyExisted = if ($null -ne $priorClass.classKeyExisted) { [bool]$priorClass.classKeyExisted } else { $true }; $rec.class.previous = $priorClass.previous } else { $rec.class.keyExisted = $c.key; $rec.class.classKeyExisted = $classKeyHere; $rec.class.previous = if ($null -ne $adopted) { $adopted } else { B64 $c.value }; if ($null -ne $adopted) { $rec.adopted = $true } }
   $base = if ($null -ne $rec.class.previous) { Full ([Convert]::FromBase64String($rec.class.previous)) } else { $default }
   if ((Dacl (Bytes $base)) -ne $default) { Refuse 'failed' 'the recorded value is not WinFsp''s own; nothing was changed' }
   $new = Bytes ($base.Replace('D:P(', 'D:P(D;;FA;;;' + $group + ')('))
@@ -215,6 +243,7 @@ if ($mode -eq 'add' -or $mode -eq 'repair') {
   $rec.services = $svcRecs
   # The record first; then the changes.
   Save $recordPath $rec
+  $recSaved = $true
   $changed = @()
   try {
     if ((B64 $c.value) -ne $rec.class.after) {
@@ -229,7 +258,7 @@ if ($mode -eq 'add' -or $mode -eq 'repair') {
     $rec.devices = @(StampDevices)
     $rec.outcome = 'stamped'
   } catch { $rec.outcome = 'failed'; $rec.reason = $_.Exception.Message }
-  $rec.done = $true; Save $recordPath $rec
+  $rec.done = $true; Save $recordPath $rec; $recFinal = $true
   if ($mode -eq 'repair') { Status @{ outcome = $rec.outcome; reason = $rec.reason; changed = $changed; devices = $rec.devices } }
   exit 0
 }
@@ -245,7 +274,7 @@ try {
     elseif ((Strip $cur) -ne $cur) { SdSet $s.name (Strip $cur); $res.services += @{ name = $s.name; result = 'deny-taken-out' } }
     else { $res.services += @{ name = $s.name; result = 'left (changed since setup)' } }
   }
-  if ($prior.outcome -eq 'stamped' -or $prior.outcome -eq 'failed') {
+  if (($prior.outcome -eq 'stamped' -or $prior.outcome -eq 'failed' -or $prior.outcome -eq 'pending') -and $null -ne $prior.class.after) {
     $c = ClassRead
     $cur = B64 $c.value
     if ($cur -eq $prior.class.after) {
@@ -269,6 +298,16 @@ try {
   }
 } catch { $res.ok = $false; $res.reason = $_.Exception.Message }
 $res.done = $true; Save $removedPath $res; exit 0
+} catch {
+  $why = '' + $_.Exception.Message
+  try {
+    if ($mode -eq 'remove') { if ($null -eq $res) { $res = @{ services = @(); class = @{ result = 'none recorded'; backByteForByte = $false; keyDeleted = $false } } }; $res.ok = $false; $res.reason = $why; $res.done = $true; Save $removedPath $res }
+    elseif ($recSaved -and -not $recFinal) { $rec.outcome = 'failed'; $rec.reason = $why; $rec.done = $true; Save $recordPath $rec; if ($mode -eq 'repair') { Status @{ outcome = 'failed'; reason = $why } } }
+    elseif ($mode -eq 'repair') { Status @{ outcome = 'failed'; reason = $why } }
+    elseif (-not $recSaved) { Save $failedPath @{ done = $true; outcome = 'failed'; reason = $why } }
+  } catch { }
+  exit 0
+}
 `;
 }
 
@@ -284,6 +323,8 @@ export interface WinfspEditDeps {
   systemRoot: string;
   nonce(): string;
   sleep?(ms: number): Promise<void>;
+  /** The edit script's text (default `winfspEditScript`): a seam for a row that makes the script fail where a failure can't otherwise be made. */
+  editScript?(o: Parameters<typeof winfspEditScript>[0]): string;
 }
 
 const powershellOf = (systemRoot: string): string => win32.join(systemRoot, "System32", "WindowsPowerShell", "v1.0", "powershell.exe");
@@ -313,12 +354,29 @@ export function winfspRegisterTaskArgs(o: { name: string; script: string; system
   return psEncodedArgs(lines.join("; "));
 }
 
+/** What the script's record or failure note says, when it carries this run's nonce (`null`: it is not this run's, or isn't readable yet). */
+function ofThisRun(text: string | null, nonce: string): { json: { done?: boolean; outcome?: string; reason?: string }; text: string } | null {
+  if (text === null) return null;
+  const t = text.replace(/^\uFEFF/, "");
+  try {
+    const json = JSON.parse(t) as { nonce?: string; done?: boolean; outcome?: string; reason?: string };
+    return json !== null && typeof json === "object" && json.nonce === nonce ? { json, text: t } : null;
+  } catch { return null; /* still being written */ }
+}
+
 /** Run the edit as SYSTEM: the script into the pool's state folder, a one-shot task (SYSTEM, its script that file), run,
- *  its result (carrying this run's nonce) awaited, the task deleted. */
+ *  its result (carrying this run's nonce) awaited, the task deleted. A script that failed says so in its record (or, before
+ *  it had one of its own, in `winfsp-failed.json`): that is the reason given. When the wait ends with no finished record, the
+ *  record is read once more and its state is the reason; a task still running then is ended (`schtasks /End`), so nothing of
+ *  it goes on unseen, and the reason says so. */
 async function runAsSystem(deps: WinfspEditDeps, mode: "add" | "remove", out: string, timeoutMs: number): Promise<{ text: string | null; why?: string }> {
   const nonce = deps.nonce();
+  const what = mode === "add" ? "setup" : "removal";
   const script = winfspScriptPath(deps.poolDir);
-  if (!deps.writeFile(script, winfspEditScript({ mode, groupSid: deps.groupSid, ownerSid: deps.ownerSid, dir: deps.poolDir, nonce }))) return { text: null, why: `${script} can't be written` };
+  const failedFile = winfspFailedPath(deps.poolDir);
+  const edit = deps.editScript ?? winfspEditScript;
+  deps.removeFile(failedFile);
+  if (!deps.writeFile(script, edit({ mode, groupSid: deps.groupSid, ownerSid: deps.ownerSid, dir: deps.poolDir, nonce }))) return { text: null, why: `${script} can't be written` };
   const name = winfspTaskName(deps.ownerSid);
   const schtasks = schtasksOf(deps.systemRoot);
   const reg = await deps.exec([...winfspRegisterTaskArgs({ name, script, systemRoot: deps.systemRoot })], { timeoutMs: 60_000 });
@@ -327,14 +385,28 @@ async function runAsSystem(deps: WinfspEditDeps, mode: "add" | "remove", out: st
     const run = await deps.exec([schtasks, "/Run", "/TN", name], { timeoutMs: 30_000 });
     if (run.code !== 0) return { text: null, why: `running the task failed (exit ${run.code})` };
     const sleep = deps.sleep ?? ((ms: number) => new Promise<void>((r) => setTimeout(r, ms)));
+    const look = (): { text: string | null; why?: string } | null => {
+      const rec = ofThisRun(deps.readFile(out), nonce);
+      if (rec !== null && rec.json.done === true) return { text: rec.text };
+      const note = ofThisRun(deps.readFile(failedFile), nonce);
+      if (note !== null && note.json.done === true) return { text: null, why: `the ${what} failed: ${note.json.reason ?? "no reason given"}` };
+      return null;
+    };
     for (const until = Date.now() + timeoutMs; Date.now() < until;) {
-      const t = deps.readFile(out);
-      if (t !== null) {
-        try { const j = JSON.parse(t.replace(/^\uFEFF/, "")) as { nonce?: string; done?: boolean }; if (j.nonce === nonce && j.done === true) return { text: t.replace(/^\uFEFF/, "") }; } catch { /* still being written */ }
-      }
+      const r = look();
+      if (r !== null) return r;
       await sleep(200);
     }
-    return { text: null, why: `the task gave no result in ${timeoutMs / 1000} s` };
+    // The wait is over: one more read, then say what the record says.
+    const last = look();
+    if (last !== null) return last;
+    const seconds = timeoutMs / 1000;
+    const rec = ofThisRun(deps.readFile(out), nonce);
+    const ended = await deps.exec([schtasks, "/End", "/TN", name], { timeoutMs: 30_000 });
+    const endNote = ended.code === 0 ? "the task was ended" : "the task could not be ended";
+    return rec !== null
+      ? { text: null, why: `the ${what} was still working after ${seconds} s (its record says ${rec.json.outcome ?? "nothing"}); ${endNote}` }
+      : { text: null, why: `the ${what} left no record from this run after ${seconds} s (the task did not start, or stopped before it saved one); ${endNote}` };
   } finally {
     await deps.exec([schtasks, "/Delete", "/F", "/TN", name], { timeoutMs: 30_000 });
     deps.removeFile(script);
@@ -348,7 +420,7 @@ export async function winfspSetup(deps: WinfspEditDeps, timeoutMs = 120_000): Pr
   const r = await runAsSystem(deps, "add", file, timeoutMs);
   if (r.text === null) return { ok: false, state: null, why: r.why };
   const state = JSON.parse(r.text) as WinfspState;
-  if (state.outcome !== "stamped") return { ok: false, state, why: state.reason ?? state.outcome };
+  if (state.outcome !== "stamped") return { ok: false, state, why: state.outcome === "failed" ? `the setup failed: ${state.reason ?? "no reason given"}` : (state.reason ?? state.outcome) };
   const script = winfspRepairScriptPath(deps.poolDir);
   if (!deps.writeFile(script, winfspEditScript({ mode: "repair", groupSid: null, ownerSid: deps.ownerSid, dir: deps.poolDir, nonce: null }))) return { ok: false, state, why: `${script} can't be written` };
   const reg = await deps.exec([...winfspRegisterTaskArgs({ name: winfspRepairTaskName(deps.ownerSid), script, systemRoot: deps.systemRoot, ownerSid: deps.ownerSid, denyGroupSid: deps.groupSid })], { timeoutMs: 60_000 });
@@ -373,7 +445,7 @@ export async function winfspRemove(deps: WinfspEditDeps, timeoutMs = 120_000): P
   if (r.text === null) return { ok: false, removed: null, why: r.why };
   const removed = JSON.parse(r.text) as WinfspRemoved;
   if (removed.ok) deps.removeFile(winfspStatePath(deps.poolDir));
-  return { ok: removed.ok, removed, why: removed.reason };
+  return { ok: removed.ok, removed, why: removed.reason === undefined ? undefined : `the removal failed: ${removed.reason}` };
 }
 
 /** The helper's effective check, as the engine runs it (the person, unelevated): loads the driver when it isn't. */
@@ -393,16 +465,21 @@ export function winfspLiveFolders(out: string): { possible: boolean; why: string
  *  couldn't be run). One sentence: the cause and the fix. */
 export function winfspProblem(i: { installed: boolean; check: { code: number; out: string } | null; missing?: "helper" | "group" }): string | null {
   if (!i.installed) return null;
-  if (i.missing === "group") return "WinFsp is on this computer and MOSS's sandbox group (sandbox-runtime-users) can't be found, so MOSS can't check that its sandbox accounts are kept out of WinFsp; run `moss-core sandbox setup` again as an administrator";
-  if (i.check === null) return "WinFsp is on this computer and MOSS can't check that its sandbox accounts are kept out of it (MOSS's WinFsp check isn't installed); reinstall MOSS";
+  if (i.missing === "group") return "WinFsp is on this environment and MOSS's sandbox group (sandbox-runtime-users) can't be found, so MOSS can't check that its sandbox accounts are kept out of WinFsp; run `moss-core sandbox setup` again as an administrator";
+  if (i.check === null) return "WinFsp is on this environment and MOSS can't check that its sandbox accounts are kept out of it (MOSS's WinFsp check isn't installed); reinstall MOSS";
   if (i.check.code === 0 && /check: SAFE/.test(i.check.out)) return null;
   const cause = (/FAILS CLOSED: (.*)/.exec(i.check.out)?.[1]?.trim() ?? `the check gave no verdict (exit ${i.check.code})`).slice(0, 400);
   const launcher = /WinFsp's launcher start "([^"]+)"/.exec(cause)?.[1];
   const fix = launcher !== undefined
     ? `remove the program that registered "${launcher}" with WinFsp's launcher (WinFsp's own Developer feature registers memfs), or ask it to run as its caller`
     : "run `moss-core sandbox setup` again as an administrator";
-  return `Commands can't run sandboxed on this computer while WinFsp lets MOSS's sandbox accounts make a volume of their own (${cause}); ${fix}.`;
+  return `Commands can't run sandboxed on this environment while WinFsp lets MOSS's sandbox accounts make a volume of their own (${cause}); ${fix}.`;
 }
+
+/** What a person sees while the repair task is still working after a WinFsp change (not a fault to fix by hand). */
+export const WINFSP_REPAIRING = "MOSS is repairing its sandbox after a WinFsp change; try again in a moment";
+/** How long a started repair is waited for before the command is refused. */
+export const WINFSP_REPAIR_WAIT_MS = 60_000;
 
 /** The gate the fence and the mount call: null while the block is off; on, the check's answer, failing closed when
  *  there is no check. */
@@ -429,7 +506,9 @@ export function winfspServicesPresent(out: string): boolean {
 /** The engine's check with its looks cached. WinFsp's presence (a WinFsp driver service registered) is read again every
  *  minute; the effective check at most every 2 s, with the sandbox group looked up and every sandbox account (the
  *  install marker's members) judged at each look. When it fails, the repair task is started ONCE (at most once a
- *  minute), and the check is read again until it passes or `repairWaitMs` is up. */
+ *  minute), and the check is read again until it passes, the repair's status file says it ended, or `repairWaitMs` (60 s)
+ *  is up. A refusal while that repair is still working says so (`WINFSP_REPAIRING`); one for a repair that ended, failed
+ *  or could not be started names the cause and sends the person to `sandbox setup`. */
 export function makeWinfspCheck(o: {
   exec(argv: readonly string[], o?: { timeoutMs?: number }): Promise<{ code: number; stdout: string }>;
   helper: string | null;
@@ -440,6 +519,9 @@ export function makeWinfspCheck(o: {
   /** Start the standing repair task (null: none registered). */
   repair?: (() => Promise<boolean>) | null;
   repairWaitMs?: number;
+  /** The repair task's status file (written when it ends: `outcome`, `at`), or null while there is none. A plain file
+   *  read, made only when a command is about to be refused. */
+  repairStatus?: (() => { outcome?: string; at?: string } | null) | null;
   now?(): number;
   sleep?(ms: number): Promise<void>;
   /** Each look, for a row or a log: the check's output and what was done. */
@@ -450,6 +532,18 @@ export function makeWinfspCheck(o: {
   let present: { at: number; v: boolean } | null = null;
   let last: { at: number; v: string | null } | null = null;
   let repairedAt = -Infinity;
+  let repairStarted = false;
+  // Did the repair that was last started end? Its status file is stamped with the time it ended; one older than the
+  // start is an earlier repair's.
+  const repairEnded = (): boolean => {
+    let st: { outcome?: string; at?: string } | null = null;
+    try { st = o.repairStatus?.() ?? null; } catch { st = null; }
+    const at = st?.at === undefined ? NaN : Date.parse(st.at);
+    return st !== null && Number.isFinite(at) && at >= repairedAt;
+  };
+  // The refusal for a problem `v`: while a started repair has not ended (within its wait), it is still working.
+  const refusal = (v: string): string =>
+    repairStarted && now() - repairedAt <= (o.repairWaitMs ?? WINFSP_REPAIR_WAIT_MS) + 5_000 && !repairEnded() ? WINFSP_REPAIRING : v;
   const look = async (): Promise<{ check: { code: number; out: string } | null; missing?: "helper" | "group" }> => {
     const g = o.groupSid();
     if (g === null) return { check: null, missing: "group" };
@@ -478,15 +572,24 @@ export function makeWinfspCheck(o: {
     if (v !== null && l.check !== null && o.repair && now() - repairedAt > 60_000) {
       repairedAt = now();
       repaired = true;
+      repairStarted = false;
       if (await o.repair()) {
-        for (const until = now() + (o.repairWaitMs ?? 20_000); now() < until;) {
+        repairStarted = true;
+        for (const until = now() + (o.repairWaitMs ?? WINFSP_REPAIR_WAIT_MS); now() < until;) {
           await sleep(1_000);
           l = await look();
           v = winfspProblem({ installed: true, ...l });
           if (v === null) break;
+          if (repairEnded()) {
+            // The repair stamps its end after its change: this look may have read the state from before it, so read once more.
+            l = await look();
+            v = winfspProblem({ installed: true, ...l });
+            break;
+          }
         }
       }
     }
+    if (v !== null) v = refusal(v);
     o.onLook?.({ out: l.check?.out ?? "", repaired });
     last = { at: now(), v };
     return v;
@@ -520,6 +623,10 @@ export function winfspDefaultCheck(deps: WinfspFenceDeps): () => Promise<string 
       return (m?.members ?? []).flatMap((x) => (x.principalSid ? [{ name: x.principal, sid: x.principalSid }] : []));
     },
     systemRoot: deps.systemRoot,
+    repairStatus: () => {
+      if (deps.ownerSid === null || !deps.programData || deps.readFile === undefined) return null;
+      try { return JSON.parse((deps.readFile(winfspRepairStatusPath(poolStateDir(deps.programData, deps.ownerSid))) ?? "").replace(/^\uFEFF/, "")) as { outcome?: string; at?: string }; } catch { return null; }
+    },
     repair: deps.ownerSid === null ? null : async () => (await deps.exec([schtasksOf(deps.systemRoot), "/Run", "/TN", winfspRepairTaskName(deps.ownerSid!)], { timeoutMs: 30_000 })).code === 0,
   });
   defaults.set(deps, c);
@@ -534,7 +641,7 @@ export async function winfspGroupSid(exec: (argv: readonly string[]) => Promise<
 }
 
 /** `sandbox setup` and `sandbox remove`'s WinFsp step, whole: one call from the CLI. `message` is the line to print. */
-export async function winfspCliStep(mode: "add" | "remove", o: { run(argv: readonly string[], timeoutMs?: number): Promise<{ code: number; out: string }>; poolDir: string; ownerSid: string; systemRoot: string }): Promise<{ ok: boolean; message: string }> {
+export async function winfspCliStep(mode: "add" | "remove", o: { run(argv: readonly string[], timeoutMs?: number): Promise<{ code: number; out: string }>; poolDir: string; ownerSid: string; systemRoot: string; editScript?: WinfspEditDeps["editScript"] }): Promise<{ ok: boolean; message: string }> {
   const fs = await import("node:fs");
   const exec = (argv: readonly string[], x?: { timeoutMs?: number }) => o.run(argv, x?.timeoutMs);
   const groupSid = await winfspGroupSid(exec);
@@ -544,6 +651,7 @@ export async function winfspCliStep(mode: "add" | "remove", o: { run(argv: reado
     readFile: (p) => { try { return fs.readFileSync(p, "utf8"); } catch { return null; } },
     writeFile: (p, t) => { try { fs.writeFileSync(p, t, "utf8"); return true; } catch { return false; } },
     removeFile: (p) => { try { fs.unlinkSync(p); } catch { /* gone */ } },
+    ...(o.editScript === undefined ? {} : { editScript: o.editScript }),
     nonce: () => (globalThis.crypto.getRandomValues(new Uint8Array(16)) as Uint8Array).reduce((s, b) => s + b.toString(16).padStart(2, "0"), ""),
   };
   if (mode === "add") {

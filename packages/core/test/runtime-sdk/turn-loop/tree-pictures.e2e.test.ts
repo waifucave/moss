@@ -54,7 +54,7 @@ async function twoComputers(): Promise<{ alpha: TestComputer; beta: TestComputer
   return { alpha, beta };
 }
 
-describeWithEmbeddedRuntime("a picture or a PDF on another computer through Read (lane XC)", (spawn) => {
+describeWithEmbeddedRuntime("a picture or a PDF on another environment through Read (lane XC)", (spawn) => {
   /** `sandboxed`: the settings the daemon draws (`botSandboxSettings` at that level, the file fence), not none. */
   /** `withoutCopiesDeny`: the drawn settings without the copies' folder deny (so no pattern form): a control row. */
   function driverOn(c: TestComputer, o: { failAfter?: number; onPart?: () => void; botId?: string; sandboxed?: () => Level; withoutCopiesDeny?: true } = {}) {
@@ -178,7 +178,7 @@ describeWithEmbeddedRuntime("a picture or a PDF on another computer through Read
       const big = { hook_event_name: "PreToolUse", tool_name: "Read", tool_input: { file_path: "home/Beta/huge.png" }, tool_use_id: "c1" };
       await h.preTool(big, "c1", sig);
       const r = await h.handOff(big, "c1", sig) as { hookSpecificOutput: { toolResult: { content: string; isError: boolean } } };
-      expect(r.hookSpecificOutput.toolResult).toEqual({ isError: true, content: `Error: Beta: home/Beta/huge.png is an image (${REMOTE_READ_MAX + 1} bytes) on Beta, past the ${REMOTE_READ_MAX} bytes Read brings from another computer. Copy it here with Bash: cp home/Beta/huge.png home/Alpha/… and Read the copy.` });
+      expect(r.hookSpecificOutput.toolResult).toEqual({ isError: true, content: `Error: Beta: home/Beta/huge.png is an image (${REMOTE_READ_MAX + 1} bytes) on Beta, past the ${REMOTE_READ_MAX} bytes Read brings from another environment. Copy it here with Bash: cp home/Beta/huge.png home/Alpha/… and Read the copy.` });
       expect(copies(ctx)).toHaveLength(0);
       // Two parts (9 MiB); the link drops after the first: an error, and the partial copy removed.
       const pdf = { hook_event_name: "PreToolUse", tool_name: "Read", tool_input: { file_path: "home/Beta/doc.pdf" }, tool_use_id: "c2" };

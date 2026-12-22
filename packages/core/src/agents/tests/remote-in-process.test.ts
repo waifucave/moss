@@ -66,9 +66,9 @@ async function start(p: Pair, backend: string) {
   });
 }
 
-describeWithEmbeddedRuntime("the in-process backends on another computer", (spawn) => {
+describeWithEmbeddedRuntime("the in-process backends on another environment", (spawn) => {
   for (const backend of [MOSS_CODE_ID, IN_PROCESS_BACKEND_ID]) {
-    test(`${backend}: on a computer without its sandbox, a delegation there is refused at once, saying why`, async () => {
+    test(`${backend}: on an environment without its sandbox, a delegation there is refused at once, saying why`, async () => {
       const p = pairWithInProcess(spawn, () => false);
       const t0 = Date.now();
       await start(p, backend);
@@ -76,7 +76,9 @@ describeWithEmbeddedRuntime("the in-process backends on another computer", (spaw
       // there), not a hang.
       const n = await waitFor(() => notification(p.a), "the refusal");
       expect(n.stopReason).toBe("error");
-      expect(n.text).toContain(`${backend} runs in the embedded runtime's sandbox, which is macOS-only for now: it isn't available`);
+      // Linux names bubblewrap (what to install, or MOSS's hint for Ubuntu's restriction); Windows and others keep the older sentence.
+      if (process.platform === "linux") expect(n.text).toMatch(new RegExp(`${backend} runs (its commands )?in a sandbox`));
+      else expect(n.text).toContain(`${backend} runs in the embedded runtime's sandbox, which is macOS-only for now: it isn't available`);
       expect(Date.now() - t0).toBeLessThan(5_000);
       expect(readRan(p)).toBe(false);
     });
@@ -109,7 +111,7 @@ describeWithEmbeddedRuntime("the in-process backends on another computer", (spaw
       await waitFor(() => readRan(p), "the read once OTHER resumes");
     });
 
-    darwinTest(`${backend}: the bot's pause on its own computer holds a read there`, async () => {
+    darwinTest(`${backend}: the bot's pause on its own environment holds a read there`, async () => {
       const p = pairWithInProcess(spawn);
       await start(p, backend);
       await Bun.sleep(500);
@@ -123,7 +125,7 @@ describeWithEmbeddedRuntime("the in-process backends on another computer", (spaw
       expect((await waitFor(() => notification(p.a), "the task notification")).stopReason).toBe("end_turn");
     });
 
-    darwinTest(`${backend}: a dropped link holds a read there until the bot's computer is back`, async () => {
+    darwinTest(`${backend}: a dropped link holds a read there until the bot's environment is back`, async () => {
       const p = pairWithInProcess(spawn);
       await start(p, backend);
       await Bun.sleep(500);

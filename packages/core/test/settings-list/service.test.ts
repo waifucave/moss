@@ -1,0 +1,673 @@
+// The one settings list's engine side (G1), row by row, over fake handlers.
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { describe, expect, jest, test } from "bun:test";
+import { LINK_FEATURE_SETTINGS, type Level, type SettingsRecordEntry } from "@waifucave/moss-protocol";
+import { isContractError } from "../../src/contracts/common";
+import { FakeClock } from "../../src/contracts/fakes/clock";
+import { FakeComputerRegistry } from "../../src/contracts/fakes/computer-registry";
+import type { SettingsSources } from "../../src/settings-list/entries";
+import { Settings, toolTypeFrom } from "../../src/settings";
+import { SettingsList, recordEntries, type SettingsComputer, type StoredSettingsRecord } from "../../src/settings-list/service";
+import { settingsListWiring } from "../../src/settings-list/wiring";
+import type { SettingsCaller } from "../../src/settings-list/who";
+
+const SELF = "a".repeat(32);
+const BETA = "b".repeat(32);
+const GAMMA = "c".repeat(32);
+const SECRET = "sk-test-dummy123";
+
+function world(o: { betaOnline?: boolean; betaFeatures?: string[] | undefined } = {}) {
+  const calls: { method: string; params: unknown }[] = [];
+  // The level goes to the environments' registry (the contract fake), which refuses a raise without a proof.
+  const registry = new FakeComputerRegistry({ clock: new FakeClock(), self: { name: "Studio", device: SELF } });
+  void registry.setLevel("Studio", "ask-risky");
+  const levelProofs: (string | undefined)[] = [];
+  let appearance = "system";
+  let attach: string | undefined;
+  const sources: SettingsSources = {
+    self: () => ({ name: "Studio", device: SELF, os: "macos", level: registry.self().level }),
+    mainName: () => "Studio",
+    async call(method, params) {
+      calls.push({ method, params });
+      switch (method) {
+        case "ui.settings": return { picks: [], lists: [], appearance };
+        case "ui.set": appearance = (params as { patch: { appearance: string } }).patch.appearance ?? appearance; return { applied: true };
+        case "plugin.ui": return { plugins: [] };
+        case "plugin.list": return { plugins: [] };
+        case "device.relay.get": return { mode: "n0" };
+        case "screen.permissions": return { available: true, screenRecording: false, accessibility: false };
+        case "models.list": return { models: [{ id: "anthropic/claude-x", name: "Claude X", providerName: "Anthropic" }], default: "anthropic/claude-x" };
+        case "plugin.settings.get": return { settings: [
+          { key: "speakReplies", type: "boolean", title: "Speak replies", scope: "account", required: false, value: true, set: false },
+          { key: "token", type: "secret", title: "Token", scope: "account", required: false, set: true },
+        ] };
+        case "tool.permissions": return { plugins: [] };
+        default: return {};
+      }
+    },
+    async setLevel(l, proof) { levelProofs.push(proof); await registry.setLevel("Studio", l, { via: proof }); },
+    attach: () => attach,
+    async setAttach(m) { attach = m; },
+    pluginsWithSettings: () => ["moss/voice"],
+    storedKeys: async () => [{ pluginId: "moss/model-anthropic", index: 0, name: "Anthropic" }],
+    botsHere: async () => [],
+  };
+  const events: { computer: string; ids: string[] }[] = [];
+  const requests: { device: string; method: string; params: unknown }[] = [];
+  let records: Record<string, StoredSettingsRecord> = {};
+  const computers: SettingsComputer[] = [
+    { name: "Studio", device: SELF, self: true, online: true },
+    { name: "Beta", device: BETA, self: false, online: o.betaOnline ?? true },
+  ];
+  const list = new SettingsList({
+    sources,
+    computers: () => computers,
+    peerFeatures: (d) => (d === BETA && (o.betaOnline ?? true) ? ("betaFeatures" in o ? o.betaFeatures : [LINK_FEATURE_SETTINGS]) : undefined),
+    async request(device, method, params) {
+      requests.push({ device, method, params });
+      return { applied: true, entry: { id: "ui.appearance", section: "appearance", title: "Light or dark", apps: ["moss"], kind: "choice", value: "dark", belongs: "computer", change: "yes", asOf: 5 } };
+    },
+    store: { read: () => ({ ...records }), write: (all) => { records = all; } },
+    emit: (e) => events.push({ computer: e.computer, ids: e.ids }),
+    now: () => 1_000,
+  });
+  return { list, sources, calls, events, requests, levelProofs, registry, get level(): Level { return registry.self().level; }, get records() { return records; }, set records(r) { records = r; } };
+}
+
+const app: SettingsCaller = { kind: "app" };
+const cli: SettingsCaller = { kind: "cli" };
+const phone: SettingsCaller = { kind: "phone", device: GAMMA };
+
+const refusal = async (p: Promise<unknown>): Promise<{ code: string; message: string }> => {
+  const e = await p.then(() => undefined, (x: unknown) => x);
+  if (!isContractError(e)) throw new Error(`expected a refusal, got ${String(e)}`);
+  return { code: e.code, message: e.message };
+};
+
+describe("this environment's list", () => {
+  test("a paired phone and the CLI can set just the material through settings", async () => {
+    const w = world();
+    w.sources.botsHere = async () => [{ id: "pip", name: "Pip", mainSession: "s_pip", instructionsBytes: 0, madeBy: { kind: "user" }, createdAt: 1 }];
+    for (const material of ["flat", "glow", "clay", "glass", "fold"]) {
+      for (const caller of [phone, cli]) {
+        await w.list.set(caller, { computer: "Studio", id: "bot:pip.material", value: material });
+      }
+      const edit = { method: "bot.edit", params: { id: "pip", patch: { face: { material } } } };
+      expect(w.calls.filter((c) => c.method === "bot.edit").slice(-2)).toEqual([edit, edit]);
+    }
+    expect((await refusal(w.list.set(phone, { computer: "Studio", id: "bot:pip.material", value: "unknown" }))).code).toBe("invalid");
+    expect(w.calls.filter((c) => c.method === "bot.edit")).toHaveLength(10);
+  });
+
+  test("a phone changes only listed face traits and the app reads the saved choices", async () => {
+    const w = world();
+    const face = { shape: "cup", color: "coral", eyes: "round", temper: "steady", material: "flat", seed: 777 } as const;
+    const saved = { ...face };
+    w.sources.botsHere = async () => [{ id: "pip", name: "Pip", face: { ...saved }, mainSession: "s_pip", instructionsBytes: 0, madeBy: { kind: "user" }, createdAt: 1 }];
+    const call = w.sources.call;
+    w.sources.call = async (method, params) => {
+      if (method === "bot.edit") Object.assign(saved, (params as { patch: { face: object } }).patch.face);
+      return call(method, params);
+    };
+    for (const [key, value] of Object.entries({ shape: "drop", color: "mint", eyes: "calm", temper: "bright", material: "glow" })) {
+      const id = "bot:pip." + key;
+      await w.list.set(phone, { computer: "Studio", id, value });
+      const [desktop] = await w.list.list(app, "Studio");
+      expect(desktop!.entries.find((e) => e.id === id)?.value).toBe(value);
+      expect((await refusal(w.list.set(phone, { computer: "Studio", id, value: "unknown" }))).code).toBe("invalid");
+    }
+    expect(saved.seed).toBe(777);
+    expect((await refusal(w.list.set(phone, { computer: "Studio", id: "bot:pip.seed", value: 42 }))).code).toBe("not_found");
+    expect((await refusal(w.list.set(phone, { computer: "Studio", id: "bot:pip.name", value: "a".repeat(81) }))).code).toBe("invalid");
+    expect(w.calls.filter((c) => c.method === "bot.edit")).toHaveLength(5);
+  });
+
+  test("ten idle minutes and unchanged device and lease events schedule no further builds", () => {
+    const { registry, sources } = world();
+    jest.useFakeTimers();
+    try {
+      const wire = settingsListWiring({
+        home: ".", node: () => ({ registry }), dispatch: sources.call, plugins: () => [],
+        attach: sources.attach, setAttach: sources.setAttach, emit() {}, now: Date.now, log() {},
+      });
+      let builds = 0;
+      wire.list.heard = () => { builds++; };
+      wire.settingsChanged();
+      for (let i = 0; i < 200; i++) {
+        jest.advanceTimersByTime(3_000);
+        wire.heard("device_changed");
+        wire.heard("lease_changed");
+      }
+      expect(builds).toBe(1);
+      wire.heard("plugin_settings_changed");
+      expect(builds).toBe(2);
+      wire.stop();
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
+  test("desktop and phone opening before links start need no rebuild on ten idle minutes of link updates", async () => {
+    const { registry, sources, calls } = world();
+    const home = mkdtempSync(join(tmpdir(), "settings-idle-"));
+    const wire = settingsListWiring({
+      home, node: () => ({ registry }), dispatch: sources.call, plugins: () => [],
+      attach: sources.attach, setAttach: sources.setAttach, emit() {}, now: Date.now, log() {},
+    });
+    const read = () => Promise.all([wire.list.list(app), wire.list.list(phone)]);
+    const builds = () => calls.filter((c) => c.method === "ui.settings").length;
+    try {
+      await read();
+      expect(builds()).toBe(1);
+      jest.useFakeTimers();
+      try {
+        for (let i = 0; i < 120; i++) {
+          jest.advanceTimersByTime(5_000);
+          wire.heard("device_changed");
+          wire.heard("lease_changed");
+        }
+      } finally {
+        jest.useRealTimers();
+      }
+      await read();
+      expect(builds()).toBe(1);
+      await registry.setLevel("Studio", "read-only");
+      wire.heard("computer_changed");
+      await read();
+      expect(builds()).toBe(2);
+    } finally {
+      wire.stop();
+      rmSync(home, { recursive: true, force: true });
+    }
+  });
+
+  test("idle and concurrent callers share a record, a handler change rebuilds it once", async () => {
+    const w = world();
+    const builds = () => w.calls.filter((c) => c.method === "ui.settings").length;
+    const read = () => w.list.list(app, "Studio");
+    await Promise.all([read(), read()]);
+    const [remote] = await w.list.list(phone, "Studio");
+    expect(remote!.entries.find((e) => e.id === "screen.permissions")?.change).toBe("here");
+    expect(builds()).toBe(1);
+    await w.sources.call("ui.set", { patch: { appearance: "dark" } });
+    w.list.heard();
+    const [changed] = await read();
+    expect(changed!.entries.find((e) => e.id === "ui.appearance")?.value).toBe("dark");
+    await read();
+    expect(builds()).toBe(2);
+  });
+
+  test("a burst of listings over many bots builds once, reads each plugin's fields once, and never stalls the loop near the limit", async () => {
+    const home = mkdtempSync(join(tmpdir(), "settings-burst-"));
+    const registry = new FakeComputerRegistry({ clock: new FakeClock(), self: { name: "Studio", device: SELF } });
+    void registry.setLevel("Studio", "ask-risky");
+    const P = 24, M = 8;
+    const plugins = Array.from({ length: P }, (_, i) => ({
+      id: `test/p${i}`, enabled: true, state: "running", name: `P${i}`,
+      manifest: { settings: { note: { type: "string", title: "Note" }, nick: { type: "string", title: "Nick", scope: "bot" } } },
+    }));
+    const bots = Array.from({ length: M }, (_, i) => ({ id: `bot${i}`, name: `Bot ${i}`, mainSession: `s${i}`, instructionsBytes: 0, madeBy: { kind: "user" }, createdAt: 1 }));
+    // Each read does a little synchronous work (a file read and a manifest walk in the real handler): 12 ms here.
+    const busy = () => { const end = Date.now() + 12; while (Date.now() < end) { /* the handler's synchronous stretch */ } };
+    const getCalls: string[] = [];
+    let builds = 0;
+    const dispatch = async (method: string, params: unknown) => {
+      const p = params as { id?: string; bot?: string };
+      switch (method) {
+        case "ui.settings": builds++; return { appearance: "system" };
+        case "device.relay.get": return { mode: "n0" };
+        case "screen.permissions": return { available: true, screenRecording: false, accessibility: false };
+        case "plugin.ui": return { plugins: [] };
+        case "models.list": return { default: "m/test", models: [] };
+        case "tool.permissions": return { plugins: [] };
+        case "bot.records": return { bots };
+        case "plugin.settings.get": {
+          busy();
+          getCalls.push(`${p.id}|${p.bot ?? ""}`);
+          return { settings: p.bot
+            ? [{ key: "nick", type: "string", title: "Nick", scope: "bot", required: false, value: `n-${p.bot}`, set: true }]
+            : [{ key: "note", type: "string", title: "Note", scope: "account", required: false, value: "v", set: true }, { key: "nick", type: "string", title: "Nick", scope: "bot", required: false, set: false }] };
+        }
+        default: return {};
+      }
+    };
+    const wire = settingsListWiring({
+      home, node: () => ({ registry }), dispatch, plugins: () => plugins as never,
+      attach: () => undefined, setAttach: async () => {}, emit() {}, now: Date.now, log() {},
+    });
+    // The loop's own lateness, sampled on a 10 ms probe through the whole burst: the longest stall stays far
+    // under the 5 s main-thread limit (a build that re-read everything per answer chained for tens of seconds).
+    let maxLate = 0;
+    let due = Date.now() + 10;
+    const probe = setInterval(() => { const t = Date.now(); maxLate = Math.max(maxLate, t - due); due = t + 10; }, 10);
+    const settle = async (wantBuilds: number, wantGets: number) => {
+      const t0 = Date.now();
+      let last = "";
+      for (;;) {
+        await new Promise((r) => setTimeout(r, 25));
+        const snapshot = `${builds}/${getCalls.length}`;
+        if (builds >= wantBuilds && getCalls.length >= wantGets && snapshot === last) return;
+        if (snapshot === last && builds >= wantBuilds) return;
+        last = snapshot;
+        if (Date.now() - t0 > 20_000) throw new Error(`builds never settled at ${snapshot} (want ${wantBuilds}/${wantGets})`);
+      }
+    };
+    try {
+      for (let i = 0; i < P; i++) {
+        wire.heard("plugin_changed");
+        await new Promise((r) => setTimeout(r, 10));
+      }
+      await settle(1, P + P * M);
+      expect(builds).toBe(1);
+      expect(getCalls).toHaveLength(P + P * M);
+      expect(new Set(getCalls).size).toBe(P + P * M);
+      expect(maxLate).toBeLessThan(1_000);
+      // A later rebuild that only permissions move reuses the cached fields: no plugin is read again.
+      wire.heard("tool_settings_changed");
+      await settle(2, P + P * M);
+      expect(builds).toBe(2);
+      expect(getCalls).toHaveLength(P + P * M);
+      const [here] = await wire.list.list(app, "Studio");
+      expect(here!.entries.find((e) => e.id === "bot:bot0.plugin:test/p0.nick")?.value).toBe("n-bot0");
+    } finally {
+      clearInterval(probe);
+      wire.stop();
+      rmSync(home, { recursive: true, force: true });
+    }
+  }, 30_000);
+
+  test("a change outside the event stream is checked before returning the record", async () => {
+    const w = world();
+    await w.list.list(app);
+    await w.sources.setAttach("by-folder");
+    const [changed] = await w.list.list(app);
+    expect(changed!.entries.find((e) => e.id === "computers.mode")?.value).toBe("by-folder");
+    expect(w.calls.filter((c) => c.method === "ui.settings")).toHaveLength(2);
+  });
+
+  test("a refresh needs only appearance choices, the default model and stored permissions", async () => {
+    const w = world();
+    w.sources.appearance = () => [{ pluginId: "test/theme", name: "Dusk", themes: [{ id: "dark" }], locales: [] }];
+    w.sources.defaultModel = () => "test/model";
+    w.sources.toolRows = () => [{ pluginId: "test/tools", name: "Tools", server: "tools", tools: [{ permission: "deny" }] }];
+    const [here] = await w.list.list(app, "Studio");
+    const entry = (id: string) => here!.entries.find((e) => e.id === id);
+    expect(entry("ui.theme")?.choices?.[0]?.title).toBe("Dusk");
+    expect(entry("model.default")?.value).toBe("test/model");
+    expect(entry("tools:test/tools")?.value).toBe("deny");
+    expect(w.calls.filter((c) => ["plugin.ui", "plugin.list", "models.list", "tool.permissions"].includes(c.method))).toEqual([]);
+  });
+
+  test("is in the pages' order, says each entry's change for the caller, and holds no secret", async () => {
+    const w = world();
+    const [here] = await w.list.list(app, "Studio");
+    const sections = here!.entries.map((e) => e.section);
+    const order = ["account", "keys", "devices", "appearance", "notifications", "plugins", "tools", "levels"];
+    const ranks = sections.filter((s) => order.includes(s)).map((s) => order.indexOf(s));
+    expect(ranks).toEqual([...ranks].sort((a, b) => a - b));
+    expect(sections.indexOf("plugin:moss/voice")).toBeGreaterThan(sections.lastIndexOf("levels"));
+    const key = here!.entries.find((e) => e.id === "key:moss/model-anthropic#0")!;
+    expect([key.kind, key.set, key.value]).toEqual(["secret", true, undefined]);
+    const token = here!.entries.find((e) => e.id === "plugin:moss/voice.token")!;
+    expect([token.kind, token.set, "value" in token]).toEqual(["secret", true, false]);
+    expect(here!.entries.find((e) => e.id === "computer.level")!.change).toBe("confirm");
+    expect(here!.entries.find((e) => e.id === "screen.permissions")!.change).toBe("yes");
+  });
+
+  test("the level's Fully automatic is the one choice marked confirm", async () => {
+    const w = world();
+    const [here] = await w.list.list(app, "Studio");
+    const level = here!.entries.find((e) => e.id === "computer.level")!;
+    expect(level.choices!.filter((c) => c.confirm === true).map((c) => c.value)).toEqual(["automatic"]);
+  });
+
+  test("no title, help or here line says environment", async () => {
+    const w = world();
+    const [here] = await w.list.list(app, "Studio");
+    for (const e of here!.entries) for (const t of [e.title, e.help ?? "", e.hereLine ?? "", ...(e.choices ?? []).map((c) => c.title)]) expect([e.id, t]).not.toEqual([e.id, expect.stringMatching(/\bcomputers?\b/i)]);
+  });
+});
+
+describe("settings.set on this environment", () => {
+  test("a paired phone can read and set the one personal Code shard and the CLI sees the design", async () => {
+    const w = world();
+    const id = "plugin:moss/shell.appearance.shard";
+    let value = "session-5";
+    const call = w.sources.call;
+    w.sources.pluginsWithSettings = () => ["moss/shell"];
+    w.sources.call = async (method, params) => {
+      if (method === "plugin.settings.get") return { settings: [
+        { key: "appearance.shard", type: "string", title: "Shard", scope: "account", value, set: true },
+      ] };
+      if (method === "plugin.settings.set") {
+        value = (params as { value: string }).value;
+        expect(params).toEqual({ id: "moss/shell", key: "appearance.shard", value });
+        return { applied: true };
+      }
+      return call(method, params);
+    };
+    const read = async (caller: SettingsCaller) => (await w.list.list(caller, "Studio"))[0]!.entries.find((e) => e.id === id);
+    expect(await read(phone)).toMatchObject({ section: "appearance", belongs: "person", apps: ["moss-code"], change: "yes", value });
+    const design = JSON.stringify({ seed: "Garden", shape: "tile", pieces: 4, seam: "#E76F81" });
+    await w.list.set(phone, { computer: "Studio", id, value: design });
+    expect((await read(cli))?.value).toBe(design);
+    await w.list.set(cli, { computer: "Studio", id, value: "Field notes" });
+    expect((await read(phone))?.value).toBe("Field notes");
+  });
+
+  test("phone and desktop share independent choices for two bots and coding sessions", async () => {
+    const w = world();
+    const settings = Settings.parse({ schemaVersion: 3 });
+    w.sources.botsHere = async () => ["alpha", "juniper"].map((id) => ({ id, name: id } as never));
+    w.sources.toolType = (bot) => toolTypeFrom(settings, bot);
+    w.sources.setToolType = async (value, bot) => {
+      const types: NonNullable<Settings["toolTypes"]> = settings.toolTypes ??= {};
+      if (bot === undefined) types.coding = value;
+      else (types.bots ??= {})[bot] = value;
+    };
+    const read = async () => (await w.list.list(phone, "Studio"))[0]!.entries.filter((e) => e.id.endsWith(".toolType"));
+    const rows = await read();
+    expect(rows).toHaveLength(3);
+    for (const row of rows) {
+      expect(row.title).toBe("Tool type");
+      expect(row.choices?.map((c) => c.title)).toEqual(["Normal tools", "Script tool"]);
+      expect(row.value).toBe("normal");
+      expect(row.change).toBe("yes");
+    }
+    await w.list.set(phone, { computer: "Studio", id: "bot:alpha.toolType", value: "script" });
+    await w.list.set(app, { computer: "Studio", id: "coding.toolType", value: "script" });
+    expect(Object.fromEntries((await read()).map((e) => [e.id, e.value]))).toEqual({
+      "bot:alpha.toolType": "script", "bot:juniper.toolType": "normal", "coding.toolType": "script",
+    });
+    expect((await refusal(w.list.set(phone, { computer: "Studio", id: "bot:alpha.toolType", value: "attached" }))).code).toBe("invalid");
+    expect(w.sources.attach()).toBeUndefined();
+  });
+
+  test("a change goes to the owning handler, answers with the new entry and is announced", async () => {
+    const w = world();
+    await w.list.refresh();
+    w.events.length = 0;
+    const r = await w.list.set(app, { computer: "Studio", id: "ui.appearance", value: "dark" });
+    expect(w.calls.some((c) => c.method === "ui.set" && JSON.stringify(c.params) === JSON.stringify({ patch: { appearance: "dark" } }))).toBe(true);
+    expect([r.applied, r.entry.id, r.entry.value]).toEqual([true, "ui.appearance", "dark"]);
+    expect(w.events).toEqual([{ computer: "Studio", ids: ["ui.appearance"] }]);
+  });
+
+  test("a value of the wrong kind or outside the choices is refused", async () => {
+    const w = world();
+    expect((await refusal(w.list.set(app, { computer: "Studio", id: "ui.appearance", value: "purple" }))).code).toBe("invalid");
+    expect((await refusal(w.list.set(app, { computer: "Studio", id: "plugin:moss/voice.speakReplies", value: "yes" }))).code).toBe("invalid");
+  });
+
+  test("a raise to Fully automatic without confirmed is refused from the app and a phone", async () => {
+    for (const c of [app, phone]) {
+      const w = world();
+      const r = await refusal(w.list.set(c, { computer: "Studio", id: "computer.level", value: "automatic" }));
+      expect(r.code).toBe("refused");
+      expect(w.level).toBe("ask-risky");
+    }
+  });
+
+  test("a raise to Fully automatic with confirmed works, and carries the confirmed proof", async () => {
+    const w = world();
+    await w.list.set(phone, { computer: "Studio", id: "computer.level", value: "automatic", confirmed: true });
+    expect([w.level, w.levelProofs]).toEqual(["automatic", ["confirmed"]]);
+  });
+
+  test("the cli on its own environment raises without confirmed, as the terminal", async () => {
+    const w = world();
+    await w.list.set(cli, { computer: "Studio", id: "computer.level", value: "automatic" });
+    expect([w.level, w.levelProofs]).toEqual(["automatic", ["terminal"]]);
+  });
+
+  test("lowering, or a raise below Fully automatic, needs nothing, from the app, a phone and another environment", async () => {
+    for (const c of [app, phone, { kind: "peer", device: BETA } as SettingsCaller]) {
+      const w = world();
+      await w.list.set(c, { computer: "Studio", id: "computer.level", value: "read-only" });
+      expect(w.level).toBe("read-only");
+      // A raise the list lets through reaches the registry with the list's proof, and the registry takes it.
+      await w.list.set(c, { computer: "Studio", id: "computer.level", value: "accept-edits" });
+      expect(w.level).toBe("accept-edits");
+    }
+  });
+
+  test("a confirmation is judged on the level as it is now, not as it was last built", async () => {
+    const w = world();
+    await w.list.set(cli, { computer: "Studio", id: "computer.level", value: "automatic" });
+    await w.registry.setLevel("Studio", "read-only");
+    expect((await refusal(w.list.set(phone, { computer: "Studio", id: "computer.level", value: "automatic" }))).code).toBe("refused");
+    expect(w.level).toBe("read-only");
+  });
+
+  test("a here entry is refused from a phone with its here line", async () => {
+    const w = world();
+    const r = await refusal(w.list.set(phone, { computer: "Studio", id: "screen.permissions", value: "Allowed" }));
+    expect([r.code, r.message]).toEqual(["refused", "Do this on Studio"]);
+  });
+
+  test("a shown-only entry is refused", async () => {
+    const w = world();
+    expect((await refusal(w.list.set(app, { computer: "Studio", id: "devices.main", value: "Beta" }))).code).toBe("refused");
+  });
+
+  test("a key goes to the sign-in handler and never comes back", async () => {
+    const w = world();
+    const r = await w.list.set(phone, { computer: "Studio", id: "key:moss/model-anthropic#0", value: SECRET });
+    expect(w.calls.some((c) => c.method === "plugin.auth.signIn")).toBe(true);
+    expect(JSON.stringify(r).includes(SECRET)).toBe(false);
+    const [here] = await w.list.list(phone, "Studio");
+    expect(JSON.stringify(here).includes(SECRET)).toBe(false);
+    const own = await w.list.recordSource().read(SELF);
+    expect((own ?? "").includes(SECRET)).toBe(false);
+  });
+
+  test("a change from another environment is judged as that environment's: a raise needs confirmed", async () => {
+    const w = world();
+    expect((await refusal(w.list.peerSet({ id: "computer.level", value: "automatic" }, BETA))).code).toBe("refused");
+    await w.list.peerSet({ id: "computer.level", value: "automatic", confirmed: true }, BETA);
+    expect(w.level).toBe("automatic");
+    expect((await refusal(w.list.peerSet({ id: "screen.permissions", value: "x" }, BETA))).message).toBe("Do this on Studio");
+  });
+});
+
+describe("another environment", () => {
+  const betaRecord: SettingsRecordEntry[] = [
+    { id: "ui.appearance", section: "appearance", title: "Light or dark", apps: ["moss"], kind: "choice", choices: [{ value: "dark", title: "Dark" }], value: "dark", belongs: "computer", rule: "open" },
+    { id: "computer.level", section: "levels", title: "Beta's level", apps: ["moss"], kind: "choice", value: "ask", belongs: "computer", rule: "level" },
+    { id: "screen.permissions", section: "devices", title: "Screen viewing", apps: ["moss"], kind: "state", value: "Allowed", belongs: "computer", rule: "here", hereLine: "Do this on Beta" },
+    { id: "future.thing", section: "levels", title: "A newer rule", apps: ["moss"], kind: "dial", value: 3, belongs: "computer", rule: "brand-new" },
+  ];
+
+  test("its last record is listed, and each change worked out as the link will carry it: even the cli needs the confirmation there", async () => {
+    const w = world();
+    w.records = { [BETA]: { text: JSON.stringify(betaRecord), at: 777 } };
+    const [beta] = await w.list.list(cli, "Beta");
+    const change = Object.fromEntries(beta!.entries.map((e) => [e.id, e.change]));
+    expect(change).toEqual({ "ui.appearance": "yes", "computer.level": "confirm", "screen.permissions": "here", "future.thing": "here" });
+  });
+
+  test("when it is off: listed with its last record, nothing changeable, and a change is refused at once", async () => {
+    const w = world({ betaOnline: false });
+    w.records = { [BETA]: { text: JSON.stringify(betaRecord), at: 777 } };
+    const [beta] = await w.list.list(phone, "Beta");
+    expect(beta!.online).toBe(false);
+    // Shown with when its record was taken, each entry too.
+    expect(beta!.asOf).toBe(777);
+    expect(beta!.entries.every((e) => e.asOf === 777)).toBe(true);
+    expect(beta!.entries.every((e) => e.change === "no")).toBe(true);
+    const r = await refusal(w.list.set(phone, { computer: "Beta", id: "ui.appearance", value: "dark" }));
+    expect([r.code, r.message]).toEqual(["computer_offline", "Beta is offline"]);
+    expect(w.requests).toEqual([]);
+  });
+
+  test("an older MOSS gets the older-MOSS line, and nothing is sent", async () => {
+    const w = world({ betaFeatures: ["session-deliver.approval"] });
+    const r = await refusal(w.list.set(app, { computer: "Beta", id: "ui.appearance", value: "dark" }));
+    expect(r.message).toBe("Beta's MOSS is older: update it to change its settings from here");
+    expect(w.requests).toEqual([]);
+    const [beta] = await w.list.list(app, "Beta");
+    expect(beta!.older).toBe(true);
+  });
+
+  test("a change goes over the link, live, to the environment that owns it (a phone's included)", async () => {
+    const w = world();
+    const r = await w.list.set(phone, { computer: "Beta", id: "ui.appearance", value: "dark", confirmed: true });
+    expect(w.requests).toEqual([{ device: BETA, method: "settings.set", params: { id: "ui.appearance", value: "dark", confirmed: true } }]);
+    expect(r.entry.value).toBe("dark");
+  });
+
+  test("an unknown environment is not found", async () => {
+    const w = world();
+    expect((await refusal(w.list.set(app, { computer: "Nowhere", id: "x", value: 1 }))).code).toBe("not_found");
+  });
+});
+
+describe("settings.choices", () => {
+  test("the models list comes from the environment that owns the entry", async () => {
+    const w = world();
+    expect(await w.list.choices({ computer: "Studio", list: "models" })).toEqual([{ value: "anthropic/claude-x", title: "Claude X · Anthropic" }]);
+    expect((await refusal(w.list.choices({ computer: "Studio", list: "nothing" }))).code).toBe("not_found");
+  });
+
+  test("a model whose provider has no key or sign-in is not offered", async () => {
+    const list = new SettingsList({ sources: { call: async () => ({ models: [
+      { id: "a/one", name: "One", providerName: "Alpha", signedIn: true }, { id: "b/two", name: "Two", providerName: "Beta", signedIn: false }, { id: "c/three", name: "Three" },
+    ] }) } } as never);
+    expect(await list.choicesHere("models")).toEqual([{ value: "a/one", title: "One · Alpha" }, { value: "c/three", title: "Three" }]);
+  });
+
+  test("an environment that is off is refused at once", async () => {
+    const w = world({ betaOnline: false });
+    expect((await refusal(w.list.choices({ computer: "Beta", list: "models" }))).message).toBe("Beta is offline");
+    expect(w.requests).toEqual([]);
+  });
+});
+
+describe("the record stream's source", () => {
+  test("a record about an environment written by another one is not applied", async () => {
+    const w = world();
+    const src = w.list.recordSource();
+    expect(() => src.apply(BETA, JSON.stringify([]), { writer: GAMMA, via: GAMMA })).toThrow();
+    expect(w.records[BETA]).toBeUndefined();
+    await src.apply(BETA, JSON.stringify([]), { writer: BETA, via: GAMMA });
+    expect(w.records[BETA]).toEqual({ text: "[]", at: 1_000 });
+    // A look here never makes a version of another environment's record.
+    expect([src.offers!(BETA), src.offers!(SELF)]).toEqual([false, true]);
+  });
+
+  test("this environment's record is never taken from elsewhere, and isn't read before its first build", async () => {
+    const w = world();
+    const src = w.list.recordSource();
+    expect(() => src.read(SELF)).toThrow();
+    await src.apply(SELF, JSON.stringify([]), { writer: SELF, via: BETA });
+    expect(() => src.apply(SELF, JSON.stringify([]), { writer: GAMMA, via: GAMMA })).toThrow();
+    await w.list.refresh();
+    expect(recordEntries((await src.read(SELF)) as string).length).toBeGreaterThan(5);
+  });
+
+  test("an arriving record is announced as settings_changed for its environment", async () => {
+    const w = world();
+    await w.list.recordSource().apply(BETA, JSON.stringify([{ id: "ui.appearance", section: "appearance", title: "Light or dark", apps: ["moss"], kind: "choice", value: "dark", belongs: "computer", rule: "open" }]), { writer: BETA, via: BETA });
+    expect(w.events.at(-1)).toEqual({ computer: "Beta", ids: ["ui.appearance"] });
+  });
+});
+
+import { managesSettings, settingsTools } from "../../src/settings-list/bot-tools";
+import type { ApprovalRequest } from "../../src/contracts/approval-broker";
+
+function conversation(permission: "ask" | "allow" = "ask") {
+  const w = world();
+  const cards: ApprovalRequest[] = [];
+  let approved = false;
+  const defs = settingsTools({
+    home: mkdtempSync(join(tmpdir(), "settings-chat-")), bot: "alpha", session: "s_alpha", origin: () => "user",
+    granted: () => true, list: w.list, routines: () => undefined,
+    request: async req => { cards.push(req); return approved; },
+    dispatch: async (method, params) => {
+      w.calls.push({ method, params });
+      if (method === "tool.permissions") return { plugins: [{ server: "example", tools: [{ name: "Lookup", permission }] }] };
+      return { ok: true };
+    },
+    step: async () => ({ ok: true }),
+  });
+  const call = (name: string, input: unknown) => defs.find(d => d.name === name)!.run(input);
+  const act = (action: string, params = {}) => call("SettingsAction", { action, params });
+  const set = (id: string, value: unknown) => call("SettingsSet", { id, value });
+  return { w, cards, call, act, set, approve: () => { approved = true; } };
+}
+
+describe("Settings from the conversation", () => {
+  test("only the default record or a grant offers settings", () => {
+    expect(managesSettings({ madeBy: { kind: "default" } })).toBe(true);
+    expect(managesSettings({ madeBy: { kind: "user" } })).toBe(false);
+    expect(managesSettings({ madeBy: { kind: "user" }, manageSettings: true })).toBe(true);
+  });
+  test("discovery follows plugin entries, plain changes and lowering need no card", async () => {
+    const { call, set, cards } = conversation();
+    expect((await call("SettingsSearch", { query: "speak replies" })).text).toContain("plugin:moss/voice.speakReplies");
+    expect((await call("SettingsGet", { id: "model.default" })).text).toContain("Claude X");
+    expect((await set("ui.appearance", "dark")).text).toContain("system");
+    expect((await set("computer.level", "ask")).isError).toBe(false);
+    expect(cards).toHaveLength(0);
+  });
+  test("account sign-out, archive and restore take effect immediately and say how to undo", async () => {
+    const { w, act, cards } = conversation();
+    expect((await act("account.signOut")).text).toContain("Sign in again");
+    expect((await act("bot.remove", { id: "pip" })).text).toContain("bot.restore");
+    expect((await act("bot.restore", { id: "pip" })).text).toContain("bot.remove");
+    expect(w.calls).toEqual([
+      { method: "account.signOut", params: {} },
+      { method: "bot.remove", params: { id: "pip" } },
+      { method: "bot.restore", params: { id: "pip" } },
+    ]);
+    expect(cards).toHaveLength(0);
+  });
+  test("leaving a tool at always allow is not a raise", async () => {
+    const { w, act, cards } = conversation("allow");
+    const result = await act("tool.setPermission", { server: "example", tool: "Lookup", permission: "allow" });
+    expect(result.text).toContain("Already");
+    expect(w.calls.map(c => c.method)).toEqual(["tool.permissions"]);
+    expect(cards).toHaveLength(0);
+  });
+  test("raises and always allow wait for a change card, a bot cannot answer its own card", async () => {
+    const { w, cards, set, act, approve } = conversation();
+    expect((await set("computer.level", "accept-edits")).isError).toBe(true);
+    expect(w.level).toBe("ask-risky");
+    expect((await act("card.answer")).isError).toBe(true);
+    expect(w.calls.some(c => c.method === "card.answer")).toBe(false);
+    expect((await act("tool.setPermission", { server: "example", permission: "allow" })).isError).toBe(true);
+    expect(cards.map(c => c.kind)).toEqual(["change", "change"]);
+    approve();
+    await set("computer.level", "automatic");
+    expect(w.level).toBe("automatic");
+  });
+  test("deletion and relaxing a read rule wait for the person, owner cards stay with their handlers", async () => {
+    const { cards, set, act, w } = conversation();
+    expect((await set("key:moss/model-anthropic#0", null)).isError).toBe(true);
+    expect((await act("reads.deny", { rule: "Read(~/Private/**)" })).isError).toBe(false);
+    expect((await act("reads.remove", { rule: "Read(~/Private/**)" })).isError).toBe(true);
+    expect((await act("reads.list")).text).toContain("Private");
+    await act("plugin.auth.signOut", { id: "moss/example", index: 0 });
+    expect(w.calls.at(-1)?.params).toEqual({ id: "moss/example", index: 0, card: true });
+    expect(cards).toHaveLength(2);
+  });
+});
+
+test("phone and desktop share notification preferences and see the setup state", async () => {
+  const w = world();
+  const values: Record<string, boolean> = {};
+  w.sources.alerts = { ready: () => false, sessions: () => [{ id: "s_one", title: "Draft" }], values: () => ({ ...values }), set: async (key, value) => { values[key] = value; } };
+  w.sources.botsHere = async () => [{ id: "pip", name: "Pip", mainSession: "s_pip", instructionsBytes: 0, madeBy: { kind: "user" }, createdAt: 1 }];
+  const rows = async (caller: SettingsCaller) => (await w.list.list(caller, "Studio"))[0]!.entries;
+  expect((await rows(phone)).find(e => e.id === "push.setup")?.title).toBe("Notifications need a set-up step");
+  expect((await rows(app)).find(e => e.id === "push.enabled")?.help).toBe("Notifications need a set-up step");
+  for (const id of ["push.enabled", "push.message", "push.attention", "push.agent-finished", "push.routine-result", "push.bot.pip", "push.session.s_one"]) {
+    await w.list.set(phone, { computer: "Studio", id, value: false });
+    expect((await rows(app)).find(e => e.id === id)?.value).toBe(false);
+    await w.list.set(app, { computer: "Studio", id, value: true });
+    expect((await rows(phone)).find(e => e.id === id)?.value).toBe(true);
+  }
+  w.list.stop();
+});

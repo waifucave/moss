@@ -10,6 +10,7 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import { buildSessionAddress, serializeRuntimeAddress } from "@waifucave/clover-agent-sdk/messaging";
 import { isWinterMcpServerInstance, type Query, type WinterMcpServerInstance } from "@waifucave/clover-agent-sdk";
+import { sandboxAvailable } from "../src/agent/sandbox";
 import type { CapabilitySession } from "../src/capabilities";
 import type { RuntimeDirectoryEntry } from "../src/runtime-sdk/host";
 import { existsSync, mkdirSync, writeFileSync } from "node:fs";
@@ -29,7 +30,9 @@ afterEach(async () => {
 });
 
 async function boot(home: string): Promise<RunningDaemon> {
-  daemon = await startDaemon({ home, secrets: new FileSecretStore(join(home, "test-secrets")), agentProvider: null });
+  daemon = await startDaemon({ home, secrets: new FileSecretStore(join(home, "test-secrets")), agentProvider: null,
+    // The helper the computer tool drives is present (a fake): the tool is offered only where it is.
+    computerUse: { launcher: { installed: () => true, launch: async () => {} } } });
   return daemon;
 }
 
@@ -204,10 +207,11 @@ describe("daemon boot — the capability servers (Tasks 6-7, P8b-36)", () => {
       // same "inert not absent" contract every other capability server already follows) since this
       // daemon boot wires no `CapabilityDeps.external`.
       expect(Object.keys(servers)).toEqual([
-        "moss__sessions", "moss__computer_v2", "moss__browser", "moss__office",
+        "moss__sessions", ...(sandboxAvailable() ? ["moss__computer_v2"] : []), "moss__office",
         // `moss__web` was here until 2026-09-18 (`web_fetch`/`web_search` retired in favour of the
-        // runtime child's own `WebFetch`/`WebSearch`), and `moss__research` until 2026-10-01 (`Search`
-        // is the agent SDK's built-in now).
+        // runtime child's own `WebFetch`/`WebSearch`), `moss__research` until 2026-10-01 (`Search`
+        // is the agent SDK's built-in now), and `moss__browser` until 2026-12-22 (the Browser tool
+        // retired; OpenSky's js tool on the built-in browser is the door now, as a plugin tool).
         "moss__lsp",   // fix wave F7: the `lsp` capability server
         "moss__external",   // Phase 8c Lane 3 Task 3.4: plugin-contributed tools (none wired here)
       ]);
@@ -225,7 +229,15 @@ describe("daemon boot — the capability servers (Tasks 6-7, P8b-36)", () => {
     });
   });
 
-  test("the computer server follows the LIVE computerUse.enabled setting — no restart (M2)", async () => {
+  test("no helper on this computer: the environment tool is not in the session's servers", async () => {
+    await withTempHome(async (home) => {
+      const d = await startDaemon({ home, secrets: new FileSecretStore(join(home, "test-secrets")), agentProvider: null,
+        computerUse: { launcher: { installed: () => false, launch: async () => {} } } });
+      try { expect(Object.keys(d.buildSessionCapabilities(session()))).not.toContain("moss__computer_v2"); } finally { await d.stop(); }
+    });
+  });
+
+  test("the environment server follows the LIVE computerUse.enabled setting — no restart (M2)", async () => {
     await withTempHome(async (home) => {
       // Default-ON since 2026-10-07, so the meaningful setting is the explicit opt-out.
       writeFileSync(join(home, "settings.json"), JSON.stringify({ computerUse: { enabled: false } }));
@@ -239,13 +251,14 @@ describe("daemon boot — the capability servers (Tasks 6-7, P8b-36)", () => {
       const d = await boot(home);
       const code = d.buildSessionCapabilities(session({ sessionId: "s_code", mode: "code" }));
       const chat = d.buildSessionCapabilities(session({ sessionId: "s_chat", mode: "chat" }));
-      const browserOf = (servers: Readonly<Record<string, { instance: unknown }>>): WinterMcpServerInstance =>
-        servers["moss__browser"]!.instance as WinterMcpServerInstance;
-      // Both alive at once; the chat one advertises the READ-ONLY browser schema, the code one the
-      // full schema. Nothing is shared between them.
-      const codeSchema = JSON.stringify(browserOf(code).listTools()[0]!.inputSchema);
-      const chatSchema = JSON.stringify(browserOf(chat).listTools()[0]!.inputSchema);
-      expect(codeSchema).not.toBe(chatSchema);
+      // Each session carries its own mode's exposure: office is code-only, so the code session has
+      // its server and the chat one does not; and no session of any mode gets a Browser server any
+      // more. Nothing is shared between the two sessions' servers.
+      expect((code["moss__office"]!.instance as WinterMcpServerInstance).listTools().map((t) => t.name)).toEqual(["docs", "sheets", "slides"]);
+      expect((chat["moss__office"]!.instance as WinterMcpServerInstance).listTools()).toEqual([]);
+      expect(code["moss__browser"]).toBeUndefined();
+      expect(chat["moss__browser"]).toBeUndefined();
+      expect(code["moss__sessions"]!.instance).not.toBe(chat["moss__sessions"]!.instance);
     });
   });
 });

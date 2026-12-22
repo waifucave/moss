@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Where a fetched reply file may be shared from: the cache folder the conversation writes it to. -->
+<paths>
+    <cache-path name="reply-files" path="reply-files/" />
+</paths>

@@ -5,8 +5,9 @@
 // Each field says what it stands for in lane B's contracts (`packages/plugin-sdk/src/api/*.ts` on `lane/b-m0`).
 
 import { createContext, useContext, useMemo, type ReactElement } from "react";
+import type { Mood } from "@waifucave/moss-plugin-sdk/ui";
 import { setTranslator, type Translator } from "../strings";
-import type { IslandCard, QuestionCard } from "../model/cards";
+import type { CardFacePins, IslandCard, QuestionCard } from "../model/cards";
 import type { SurfaceEnvironment } from "../model/placement";
 import type { IslandTabEntry } from "./Island";
 import type { LineSource } from "./Lines";
@@ -29,6 +30,8 @@ export interface IslandHost {
   lines?: LineSource;
   /** `bots.read`: a bot's name for its id, for a line that names a bot. */
   botName?: (id: string) => string | undefined;
+  botFace?: (id: string) => CardFacePins | undefined;
+  botMood?: (id: string) => Mood | undefined;
   /** `bots.read`: the bots, so another plugin named as one gets no tab. */
   bots?: readonly { id: string; name: string }[];
   onAnswerQuestion?: (card: QuestionCard, answers: Record<string, string>) => Promise<boolean> | boolean | void;
@@ -69,6 +72,8 @@ export function IslandApp(_: IslandEntryProps<{ surface: string }>): ReactElemen
       botNames={botNames}
       lines={host.lines}
       botName={host.botName}
+      botFace={host.botFace}
+      botMood={host.botMood}
       host={host.window}
       onAnswerQuestion={host.onAnswerQuestion}
       reducedMotion={host.reducedMotion}

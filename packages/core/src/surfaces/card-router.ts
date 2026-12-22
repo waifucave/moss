@@ -98,6 +98,13 @@ export class EngineCardRouter implements CardRouter {
   }
 
   #placeOf(card: RoutedCard): CardPlacement {
+    // Device confirmations belong to an embedded window. Both programs refresh
+    // presence every three seconds. Recency here would unmount the sealed frame
+    // on every heartbeat and restart its pointer-entry and settling checks.
+    if (card.own === true) {
+      const open = this.#pairingWindow();
+      return open === undefined ? { kind: "elsewhere" } : { kind: "strip", program: open.program, window: open.w.window };
+    }
     const f = this.#focused();
     if (f) {
       const s = f.w.showing;
@@ -105,6 +112,19 @@ export class EngineCardRouter implements CardRouter {
       return { kind: shows ? "conversation" : "strip", program: f.program, window: f.w.window };
     }
     return this.#host ? { kind: "island" } : { kind: "elsewhere" };
+  }
+
+  /** Prefer MOSS's visible window, then Code's main window (Devices).
+   * A focus change alone must not tear down the four-word comparison. */
+  #pairingWindow(): { program: WindowProgram; w: WindowPresence } | undefined {
+    let code: WindowPresence | undefined;
+    for (const { program, report } of this.#reports.values()) {
+      const w = report.windows.find(x => x.visible && x.window === "main");
+      if (!w) continue;
+      if (program === "moss") return { program, w };
+      code = w;
+    }
+    return code && { program: "code", w: code };
   }
 
   #place(): void {
@@ -123,8 +143,8 @@ export class EngineCardRouter implements CardRouter {
 
   // lane HS: start
   /** Whether a window of the product is focused and visible now (by the same reports that place the cards). */
-  front(): boolean {
-    return this.#front;
+  front(program?: WindowProgram): boolean {
+    return program === undefined ? this.#front : this.#focused()?.program === program;
   }
 
   /** Hears each change of `front()`. */

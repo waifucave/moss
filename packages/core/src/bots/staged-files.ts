@@ -195,7 +195,7 @@ export interface StageTarget {
 export function stageTargetOf(v: SessionView, bots: Pick<BotService, "mainSession" | "botsRunHere">, computer: string): { target: StageTarget } | { refusal: string; code: "closed" | "refused" } {
   if (v.status === "stopped" || v.status === "failed") return { refusal: `session ${v.id} has ended`, code: "closed" };
   if (v.kind === "bot" && v.bot !== undefined && bots.mainSession(v.bot) === v.id) {
-    if (!bots.botsRunHere().includes(v.bot)) return { refusal: `${v.bot}'s conversation runs on another computer; send the file there`, code: "refused" };
+    if (!bots.botsRunHere().includes(v.bot)) return { refusal: `${v.bot}'s conversation runs on another environment; send the file there`, code: "refused" };
     return { target: { kind: "bot", session: v.id, bot: v.bot } };
   }
   if (v.kind === "coding") {
@@ -521,7 +521,7 @@ export class FileStager {
    *  after 5 MB), under the desktop's own size cap and the same quotas as a file. The whole is checked again when the last chunk lands. */
   #beginPicture(who: { device: string; client: string }, target: StageTarget, p: { mediaType: string; size: number; dataBase64: string }): StageResult {
     const lim = this.#limits;
-    if (this.#o.stagePicture === undefined) throw refused("this computer takes no pictures from a phone");
+    if (this.#o.stagePicture === undefined) throw refused("this environment takes no pictures from a phone");
     if (!Number.isInteger(p.size) || p.size < 1) throw invalid("a picture has at least one byte");
     if (p.size > lim.pictureBytes) throw refused(`A picture can be at most ${(lim.pictureBytes / MB).toFixed(1)} MB; this one is ${(p.size / MB).toFixed(1)} MB.`);
     const bytes = decodeChunk(p.dataBase64, lim.chunkBytes);

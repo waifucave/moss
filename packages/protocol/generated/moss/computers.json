@@ -2,6 +2,1044 @@
   "area": "computers",
   "owner": "J",
   "methods": {
+    "secret.pending": {
+      "doc": "Pending private entry cards in conversations. Contains names and purposes only.",
+      "owner": "J",
+      "direction": "to-daemon",
+      "roles": [
+        "app",
+        "remote"
+      ],
+      "userOnly": true,
+      "windowOnly": true,
+      "params": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {}
+      },
+      "result": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "prompts": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "request": {
+                  "type": "string",
+                  "format": "uuid",
+                  "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                },
+                "bot": {
+                  "type": "string",
+                  "maxLength": 81,
+                  "pattern": "^[a-z][a-z0-9]*(-[a-z0-9]+)*(\\/[a-z][a-z0-9]*(-[a-z0-9]+)*)?$"
+                },
+                "name": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 96
+                },
+                "purpose": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 500
+                },
+                "replacing": {
+                  "type": "boolean"
+                }
+              },
+              "required": [
+                "request",
+                "bot",
+                "name",
+                "purpose",
+                "replacing"
+              ],
+              "additionalProperties": false
+            }
+          }
+        },
+        "required": [
+          "prompts"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "secret.submit": {
+      "doc": "Send directly from an entry card to the environment credential store, or null to cancel. Never replay or queue.",
+      "owner": "J",
+      "direction": "to-daemon",
+      "roles": [
+        "app",
+        "remote"
+      ],
+      "userOnly": true,
+      "windowOnly": true,
+      "params": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "request": {
+            "type": "string",
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+          },
+          "value": {
+            "anyOf": [
+              {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 8192
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "request",
+          "value"
+        ],
+        "additionalProperties": false
+      },
+      "result": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "saved": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "saved"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "secret.saved": {
+      "doc": "The secrets saved for the bots, for Settings: names, purposes and last use here. Never a value.",
+      "owner": "J",
+      "direction": "to-daemon",
+      "roles": [
+        "app",
+        "remote"
+      ],
+      "userOnly": true,
+      "windowOnly": true,
+      "params": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {}
+      },
+      "result": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "secrets": {
+            "maxItems": 10000,
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "name": {
+                  "type": "string",
+                  "pattern": "^[A-Za-z0-9._-]{1,96}$"
+                },
+                "purpose": {
+                  "type": "string",
+                  "maxLength": 500
+                },
+                "lastUsedHere": {
+                  "type": [
+                    "number",
+                    "null"
+                  ]
+                }
+              },
+              "required": [
+                "name",
+                "purpose",
+                "lastUsedHere"
+              ],
+              "additionalProperties": false
+            }
+          }
+        },
+        "required": [
+          "secrets"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "secret.save": {
+      "doc": "The person adds or replaces a saved secret in Settings. The value goes to the credential store and never comes back.",
+      "owner": "J",
+      "direction": "to-daemon",
+      "roles": [
+        "app",
+        "remote"
+      ],
+      "userOnly": true,
+      "windowOnly": true,
+      "params": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9._-]{1,96}$"
+          },
+          "purpose": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 500
+          },
+          "value": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 8192
+          }
+        },
+        "required": [
+          "name",
+          "purpose",
+          "value"
+        ],
+        "additionalProperties": false
+      },
+      "result": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "secrets": {
+            "maxItems": 10000,
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "name": {
+                  "type": "string",
+                  "pattern": "^[A-Za-z0-9._-]{1,96}$"
+                },
+                "purpose": {
+                  "type": "string",
+                  "maxLength": 500
+                },
+                "lastUsedHere": {
+                  "type": [
+                    "number",
+                    "null"
+                  ]
+                }
+              },
+              "required": [
+                "name",
+                "purpose",
+                "lastUsedHere"
+              ],
+              "additionalProperties": false
+            }
+          }
+        },
+        "required": [
+          "secrets"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "secret.remove": {
+      "doc": "The person removes a saved secret in Settings.",
+      "owner": "J",
+      "direction": "to-daemon",
+      "roles": [
+        "app",
+        "remote"
+      ],
+      "userOnly": true,
+      "windowOnly": true,
+      "params": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9._-]{1,96}$"
+          }
+        },
+        "required": [
+          "name"
+        ],
+        "additionalProperties": false
+      },
+      "result": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "secrets": {
+            "maxItems": 10000,
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "name": {
+                  "type": "string",
+                  "pattern": "^[A-Za-z0-9._-]{1,96}$"
+                },
+                "purpose": {
+                  "type": "string",
+                  "maxLength": 500
+                },
+                "lastUsedHere": {
+                  "type": [
+                    "number",
+                    "null"
+                  ]
+                }
+              },
+              "required": [
+                "name",
+                "purpose",
+                "lastUsedHere"
+              ],
+              "additionalProperties": false
+            }
+          }
+        },
+        "required": [
+          "secrets"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "reads.list": {
+      "doc": "The files bots and agents may not read, as the person's own `Read(...)` rules on this environment.",
+      "owner": "J",
+      "direction": "to-daemon",
+      "roles": [
+        "app",
+        "remote"
+      ],
+      "userOnly": true,
+      "windowOnly": true,
+      "params": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {}
+      },
+      "result": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "rules": {
+            "maxItems": 10000,
+            "type": "array",
+            "items": {
+              "type": "string",
+              "maxLength": 4096
+            }
+          }
+        },
+        "required": [
+          "rules"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "reads.deny": {
+      "doc": "Adds a place to that list: a folder or file by its path (`~/Private`), a pattern, or a `Read(...)` rule as written.",
+      "owner": "J",
+      "direction": "to-daemon",
+      "roles": [
+        "app",
+        "remote"
+      ],
+      "userOnly": true,
+      "windowOnly": true,
+      "params": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "rule": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 2048
+          }
+        },
+        "required": [
+          "rule"
+        ],
+        "additionalProperties": false
+      },
+      "result": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "rules": {
+            "maxItems": 10000,
+            "type": "array",
+            "items": {
+              "type": "string",
+              "maxLength": 4096
+            }
+          }
+        },
+        "required": [
+          "rules"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "reads.remove": {
+      "doc": "Takes one rule off that list, by its exact text.",
+      "owner": "J",
+      "direction": "to-daemon",
+      "roles": [
+        "app",
+        "remote"
+      ],
+      "userOnly": true,
+      "windowOnly": true,
+      "params": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "rule": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 4096
+          }
+        },
+        "required": [
+          "rule"
+        ],
+        "additionalProperties": false
+      },
+      "result": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "rules": {
+            "maxItems": 10000,
+            "type": "array",
+            "items": {
+              "type": "string",
+              "maxLength": 4096
+            }
+          }
+        },
+        "required": [
+          "rules"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "app.setupStep": {
+      "doc": "Show pairing in the bot conversation or start a provider sign-in in MOSS. Only status comes back.",
+      "owner": "J",
+      "direction": "from-daemon",
+      "roles": [
+        "app"
+      ],
+      "params": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "bot": {
+            "type": "string",
+            "maxLength": 81,
+            "pattern": "^[a-z][a-z0-9]*(-[a-z0-9]+)*(\\/[a-z][a-z0-9]*(-[a-z0-9]+)*)?$"
+          },
+          "provider": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 256
+          },
+          "index": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 31
+          }
+        },
+        "required": [
+          "bot"
+        ]
+      },
+      "result": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "ok": {
+            "type": "boolean"
+          },
+          "state": {
+            "type": "string",
+            "maxLength": 128
+          }
+        },
+        "required": [
+          "ok"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "settings.list": {
+      "doc": "Every environment's settings (or one's), each from its own last record, with each entry's `change` for this caller and when it was published. A client reads it again after `settings_changed`.",
+      "owner": "J",
+      "direction": "to-daemon",
+      "roles": [
+        "app",
+        "cli",
+        "remote"
+      ],
+      "userOnly": true,
+      "params": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "computer": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 63,
+            "pattern": "^[A-Za-z0-9]+(-[A-Za-z0-9]+)*$"
+          }
+        }
+      },
+      "result": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "computers": {
+            "maxItems": 64,
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "computer": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 63,
+                  "pattern": "^[A-Za-z0-9]+(-[A-Za-z0-9]+)*$"
+                },
+                "device": {
+                  "type": "string",
+                  "pattern": "^[a-z0-9]{16,64}$"
+                },
+                "self": {
+                  "type": "boolean"
+                },
+                "online": {
+                  "type": "boolean"
+                },
+                "older": {
+                  "type": "boolean",
+                  "const": true
+                },
+                "asOf": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 9007199254740991
+                },
+                "entries": {
+                  "maxItems": 512,
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "id": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 300
+                      },
+                      "section": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 128
+                      },
+                      "title": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 200
+                      },
+                      "help": {
+                        "type": "string",
+                        "maxLength": 1000
+                      },
+                      "apps": {
+                        "minItems": 1,
+                        "maxItems": 2,
+                        "type": "array",
+                        "items": {
+                          "type": "string",
+                          "enum": [
+                            "moss",
+                            "moss-code"
+                          ]
+                        }
+                      },
+                      "kind": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 32
+                      },
+                      "choices": {
+                        "maxItems": 64,
+                        "type": "array",
+                        "items": {
+                          "type": "object",
+                          "properties": {
+                            "value": {
+                              "anyOf": [
+                                {
+                                  "type": "string",
+                                  "minLength": 1,
+                                  "maxLength": 256
+                                },
+                                {
+                                  "type": "number"
+                                },
+                                {
+                                  "type": "boolean"
+                                }
+                              ]
+                            },
+                            "title": {
+                              "type": "string",
+                              "minLength": 1,
+                              "maxLength": 200
+                            },
+                            "confirm": {
+                              "type": "boolean",
+                              "const": true
+                            }
+                          },
+                          "required": [
+                            "value",
+                            "title"
+                          ],
+                          "additionalProperties": false
+                        }
+                      },
+                      "choicesFrom": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 64
+                      },
+                      "min": {
+                        "type": "number"
+                      },
+                      "max": {
+                        "type": "number"
+                      },
+                      "value": {
+                        "anyOf": [
+                          {
+                            "type": "boolean"
+                          },
+                          {
+                            "type": "number"
+                          },
+                          {
+                            "type": "string",
+                            "maxLength": 8192
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
+                      },
+                      "set": {
+                        "type": "boolean"
+                      },
+                      "belongs": {
+                        "anyOf": [
+                          {
+                            "type": "string",
+                            "enum": [
+                              "computer",
+                              "person"
+                            ]
+                          },
+                          {
+                            "type": "object",
+                            "properties": {
+                              "bot": {
+                                "type": "string",
+                                "maxLength": 81,
+                                "pattern": "^[a-z][a-z0-9]*(-[a-z0-9]+)*(\\/[a-z][a-z0-9]*(-[a-z0-9]+)*)?$"
+                              }
+                            },
+                            "required": [
+                              "bot"
+                            ],
+                            "additionalProperties": false
+                          }
+                        ]
+                      },
+                      "hereLine": {
+                        "type": "string",
+                        "maxLength": 300
+                      },
+                      "change": {
+                        "type": "string",
+                        "enum": [
+                          "yes",
+                          "confirm",
+                          "here",
+                          "no"
+                        ]
+                      },
+                      "asOf": {
+                        "type": "integer",
+                        "minimum": 0,
+                        "maximum": 9007199254740991
+                      }
+                    },
+                    "required": [
+                      "id",
+                      "section",
+                      "title",
+                      "apps",
+                      "kind",
+                      "belongs",
+                      "change",
+                      "asOf"
+                    ],
+                    "additionalProperties": false
+                  }
+                }
+              },
+              "required": [
+                "computer",
+                "device",
+                "self",
+                "online",
+                "entries"
+              ],
+              "additionalProperties": false
+            }
+          }
+        },
+        "required": [
+          "computers"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "settings.choices": {
+      "doc": "A long choice list an entry names (`choicesFrom`), from the environment that owns the entry: refused at once when it is off.",
+      "owner": "J",
+      "direction": "to-daemon",
+      "roles": [
+        "app",
+        "cli",
+        "remote"
+      ],
+      "userOnly": true,
+      "params": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "computer": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 63,
+            "pattern": "^[A-Za-z0-9]+(-[A-Za-z0-9]+)*$"
+          },
+          "list": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 64
+          }
+        },
+        "required": [
+          "computer",
+          "list"
+        ]
+      },
+      "result": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "choices": {
+            "maxItems": 10000,
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "value": {
+                  "anyOf": [
+                    {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 256
+                    },
+                    {
+                      "type": "number"
+                    },
+                    {
+                      "type": "boolean"
+                    }
+                  ]
+                },
+                "title": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 200
+                },
+                "confirm": {
+                  "type": "boolean",
+                  "const": true
+                }
+              },
+              "required": [
+                "value",
+                "title"
+              ],
+              "additionalProperties": false
+            }
+          }
+        },
+        "required": [
+          "choices"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "settings.set": {
+      "doc": "Changes one setting on the environment that owns it, through the handler that owns the value. Refused at once when that environment is off or its MOSS is older, for an entry this caller may not change, and for a choice marked `confirm` without `confirmed: true` (but from the terminal on that environment).",
+      "owner": "J",
+      "direction": "to-daemon",
+      "roles": [
+        "app",
+        "cli",
+        "remote"
+      ],
+      "userOnly": true,
+      "params": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "computer": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 63,
+            "pattern": "^[A-Za-z0-9]+(-[A-Za-z0-9]+)*$"
+          },
+          "id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 300
+          },
+          "value": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "number"
+              },
+              {
+                "type": "string",
+                "maxLength": 8192
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "confirmed": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "computer",
+          "id",
+          "value"
+        ]
+      },
+      "result": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "applied": {
+            "type": "boolean",
+            "const": true
+          },
+          "entry": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 300
+              },
+              "section": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 128
+              },
+              "title": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 200
+              },
+              "help": {
+                "type": "string",
+                "maxLength": 1000
+              },
+              "apps": {
+                "minItems": 1,
+                "maxItems": 2,
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "enum": [
+                    "moss",
+                    "moss-code"
+                  ]
+                }
+              },
+              "kind": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 32
+              },
+              "choices": {
+                "maxItems": 64,
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "value": {
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 256
+                        },
+                        {
+                          "type": "number"
+                        },
+                        {
+                          "type": "boolean"
+                        }
+                      ]
+                    },
+                    "title": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 200
+                    },
+                    "confirm": {
+                      "type": "boolean",
+                      "const": true
+                    }
+                  },
+                  "required": [
+                    "value",
+                    "title"
+                  ],
+                  "additionalProperties": false
+                }
+              },
+              "choicesFrom": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 64
+              },
+              "min": {
+                "type": "number"
+              },
+              "max": {
+                "type": "number"
+              },
+              "value": {
+                "anyOf": [
+                  {
+                    "type": "boolean"
+                  },
+                  {
+                    "type": "number"
+                  },
+                  {
+                    "type": "string",
+                    "maxLength": 8192
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "set": {
+                "type": "boolean"
+              },
+              "belongs": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "enum": [
+                      "computer",
+                      "person"
+                    ]
+                  },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "bot": {
+                        "type": "string",
+                        "maxLength": 81,
+                        "pattern": "^[a-z][a-z0-9]*(-[a-z0-9]+)*(\\/[a-z][a-z0-9]*(-[a-z0-9]+)*)?$"
+                      }
+                    },
+                    "required": [
+                      "bot"
+                    ],
+                    "additionalProperties": false
+                  }
+                ]
+              },
+              "hereLine": {
+                "type": "string",
+                "maxLength": 300
+              },
+              "change": {
+                "type": "string",
+                "enum": [
+                  "yes",
+                  "confirm",
+                  "here",
+                  "no"
+                ]
+              },
+              "asOf": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 9007199254740991
+              }
+            },
+            "required": [
+              "id",
+              "section",
+              "title",
+              "apps",
+              "kind",
+              "belongs",
+              "change",
+              "asOf"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "required": [
+          "applied",
+          "entry"
+        ],
+        "additionalProperties": false
+      }
+    },
     "computer.list": {
       "doc": "Every computer: its folders' owner, OS, display, agents, level and state (§9.1).",
       "owner": "J",
@@ -58,6 +1096,11 @@
                 "hasDisplay": {
                   "type": "boolean"
                 },
+                "kind": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 32
+                },
                 "agents": {
                   "maxItems": 64,
                   "type": "array",
@@ -95,6 +1138,11 @@
                 },
                 "isMain": {
                   "type": "boolean"
+                },
+                "command": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 1024
                 },
                 "secrets": {
                   "type": "object",
@@ -301,6 +1349,11 @@
               "hasDisplay": {
                 "type": "boolean"
               },
+              "kind": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 32
+              },
               "agents": {
                 "maxItems": 64,
                 "type": "array",
@@ -338,6 +1391,11 @@
               },
               "isMain": {
                 "type": "boolean"
+              },
+              "command": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 1024
               },
               "secrets": {
                 "type": "object",
@@ -570,6 +1628,42 @@
                           "agent",
                           "plugin",
                           "peer"
+                        ]
+                      },
+                      "subject": {
+                        "type": "string",
+                        "enum": [
+                          "routine-level",
+                          "computer-level",
+                          "device-add",
+                          "device-revoke",
+                          "main-computer",
+                          "plugin-load",
+                          "dev-folder",
+                          "repo-trust",
+                          "saved-rule",
+                          "connector-permission",
+                          "computer-create",
+                          "computer-resize",
+                          "computer-delete",
+                          "agent-unsandboxed",
+                          "core-setting",
+                          "answer-key-rotate",
+                          "peer-answer-key",
+                          "answer-key-lost",
+                          "agent-adapter",
+                          "bot-provider",
+                          "plugin-remove",
+                          "plugin-setting-host",
+                          "plugin-sign-out",
+                          "plugin-index-remove",
+                          "plugin-update",
+                          "plugin-confirm-adult",
+                          "home-copy",
+                          "account-delete",
+                          "session-delete",
+                          "bot-delete",
+                          "home-erase"
                         ]
                       },
                       "issuedAt": {
@@ -1072,6 +2166,42 @@
                         "agent",
                         "plugin",
                         "peer"
+                      ]
+                    },
+                    "subject": {
+                      "type": "string",
+                      "enum": [
+                        "routine-level",
+                        "computer-level",
+                        "device-add",
+                        "device-revoke",
+                        "main-computer",
+                        "plugin-load",
+                        "dev-folder",
+                        "repo-trust",
+                        "saved-rule",
+                        "connector-permission",
+                        "computer-create",
+                        "computer-resize",
+                        "computer-delete",
+                        "agent-unsandboxed",
+                        "core-setting",
+                        "answer-key-rotate",
+                        "peer-answer-key",
+                        "answer-key-lost",
+                        "agent-adapter",
+                        "bot-provider",
+                        "plugin-remove",
+                        "plugin-setting-host",
+                        "plugin-sign-out",
+                        "plugin-index-remove",
+                        "plugin-update",
+                        "plugin-confirm-adult",
+                        "home-copy",
+                        "account-delete",
+                        "session-delete",
+                        "bot-delete",
+                        "home-erase"
                       ]
                     },
                     "issuedAt": {
@@ -1932,6 +3062,42 @@
                       "peer"
                     ]
                   },
+                  "subject": {
+                    "type": "string",
+                    "enum": [
+                      "routine-level",
+                      "computer-level",
+                      "device-add",
+                      "device-revoke",
+                      "main-computer",
+                      "plugin-load",
+                      "dev-folder",
+                      "repo-trust",
+                      "saved-rule",
+                      "connector-permission",
+                      "computer-create",
+                      "computer-resize",
+                      "computer-delete",
+                      "agent-unsandboxed",
+                      "core-setting",
+                      "answer-key-rotate",
+                      "peer-answer-key",
+                      "answer-key-lost",
+                      "agent-adapter",
+                      "bot-provider",
+                      "plugin-remove",
+                      "plugin-setting-host",
+                      "plugin-sign-out",
+                      "plugin-index-remove",
+                      "plugin-update",
+                      "plugin-confirm-adult",
+                      "home-copy",
+                      "account-delete",
+                      "session-delete",
+                      "bot-delete",
+                      "home-erase"
+                    ]
+                  },
                   "issuedAt": {
                     "type": "integer",
                     "minimum": 0,
@@ -2348,7 +3514,7 @@
             "type": "string",
             "minLength": 1,
             "maxLength": 4096,
-            "pattern": "^(home|bots)(\\/|$)"
+            "pattern": "^(home|bots|disk)(\\/|$)"
           },
           "noFollow": {
             "type": "boolean"
@@ -2371,7 +3537,7 @@
                     "type": "string",
                     "minLength": 1,
                     "maxLength": 4096,
-                    "pattern": "^(home|bots)(\\/|$)"
+                    "pattern": "^(home|bots|disk)(\\/|$)"
                   },
                   "type": {
                     "type": "string",
@@ -2522,6 +3688,42 @@
                       "peer"
                     ]
                   },
+                  "subject": {
+                    "type": "string",
+                    "enum": [
+                      "routine-level",
+                      "computer-level",
+                      "device-add",
+                      "device-revoke",
+                      "main-computer",
+                      "plugin-load",
+                      "dev-folder",
+                      "repo-trust",
+                      "saved-rule",
+                      "connector-permission",
+                      "computer-create",
+                      "computer-resize",
+                      "computer-delete",
+                      "agent-unsandboxed",
+                      "core-setting",
+                      "answer-key-rotate",
+                      "peer-answer-key",
+                      "answer-key-lost",
+                      "agent-adapter",
+                      "bot-provider",
+                      "plugin-remove",
+                      "plugin-setting-host",
+                      "plugin-sign-out",
+                      "plugin-index-remove",
+                      "plugin-update",
+                      "plugin-confirm-adult",
+                      "home-copy",
+                      "account-delete",
+                      "session-delete",
+                      "bot-delete",
+                      "home-erase"
+                    ]
+                  },
                   "issuedAt": {
                     "type": "integer",
                     "minimum": 0,
@@ -2938,7 +4140,7 @@
             "type": "string",
             "minLength": 1,
             "maxLength": 4096,
-            "pattern": "^(home|bots)(\\/|$)"
+            "pattern": "^(home|bots|disk)(\\/|$)"
           },
           "offset": {
             "type": "integer",
@@ -3106,6 +4308,42 @@
                       "peer"
                     ]
                   },
+                  "subject": {
+                    "type": "string",
+                    "enum": [
+                      "routine-level",
+                      "computer-level",
+                      "device-add",
+                      "device-revoke",
+                      "main-computer",
+                      "plugin-load",
+                      "dev-folder",
+                      "repo-trust",
+                      "saved-rule",
+                      "connector-permission",
+                      "computer-create",
+                      "computer-resize",
+                      "computer-delete",
+                      "agent-unsandboxed",
+                      "core-setting",
+                      "answer-key-rotate",
+                      "peer-answer-key",
+                      "answer-key-lost",
+                      "agent-adapter",
+                      "bot-provider",
+                      "plugin-remove",
+                      "plugin-setting-host",
+                      "plugin-sign-out",
+                      "plugin-index-remove",
+                      "plugin-update",
+                      "plugin-confirm-adult",
+                      "home-copy",
+                      "account-delete",
+                      "session-delete",
+                      "bot-delete",
+                      "home-erase"
+                    ]
+                  },
                   "issuedAt": {
                     "type": "integer",
                     "minimum": 0,
@@ -3522,7 +4760,7 @@
             "type": "string",
             "minLength": 1,
             "maxLength": 4096,
-            "pattern": "^(home|bots)(\\/|$)"
+            "pattern": "^(home|bots|disk)(\\/|$)"
           },
           "data": {
             "oneOf": [
@@ -3688,6 +4926,42 @@
                       "peer"
                     ]
                   },
+                  "subject": {
+                    "type": "string",
+                    "enum": [
+                      "routine-level",
+                      "computer-level",
+                      "device-add",
+                      "device-revoke",
+                      "main-computer",
+                      "plugin-load",
+                      "dev-folder",
+                      "repo-trust",
+                      "saved-rule",
+                      "connector-permission",
+                      "computer-create",
+                      "computer-resize",
+                      "computer-delete",
+                      "agent-unsandboxed",
+                      "core-setting",
+                      "answer-key-rotate",
+                      "peer-answer-key",
+                      "answer-key-lost",
+                      "agent-adapter",
+                      "bot-provider",
+                      "plugin-remove",
+                      "plugin-setting-host",
+                      "plugin-sign-out",
+                      "plugin-index-remove",
+                      "plugin-update",
+                      "plugin-confirm-adult",
+                      "home-copy",
+                      "account-delete",
+                      "session-delete",
+                      "bot-delete",
+                      "home-erase"
+                    ]
+                  },
                   "issuedAt": {
                     "type": "integer",
                     "minimum": 0,
@@ -4104,7 +5378,7 @@
             "type": "string",
             "minLength": 1,
             "maxLength": 4096,
-            "pattern": "^(home|bots)(\\/|$)"
+            "pattern": "^(home|bots|disk)(\\/|$)"
           }
         },
         "required": [
@@ -4124,7 +5398,7 @@
                   "type": "string",
                   "minLength": 1,
                   "maxLength": 4096,
-                  "pattern": "^(home|bots)(\\/|$)"
+                  "pattern": "^(home|bots|disk)(\\/|$)"
                 },
                 "type": {
                   "type": "string",
@@ -4271,6 +5545,42 @@
                       "peer"
                     ]
                   },
+                  "subject": {
+                    "type": "string",
+                    "enum": [
+                      "routine-level",
+                      "computer-level",
+                      "device-add",
+                      "device-revoke",
+                      "main-computer",
+                      "plugin-load",
+                      "dev-folder",
+                      "repo-trust",
+                      "saved-rule",
+                      "connector-permission",
+                      "computer-create",
+                      "computer-resize",
+                      "computer-delete",
+                      "agent-unsandboxed",
+                      "core-setting",
+                      "answer-key-rotate",
+                      "peer-answer-key",
+                      "answer-key-lost",
+                      "agent-adapter",
+                      "bot-provider",
+                      "plugin-remove",
+                      "plugin-setting-host",
+                      "plugin-sign-out",
+                      "plugin-index-remove",
+                      "plugin-update",
+                      "plugin-confirm-adult",
+                      "home-copy",
+                      "account-delete",
+                      "session-delete",
+                      "bot-delete",
+                      "home-erase"
+                    ]
+                  },
                   "issuedAt": {
                     "type": "integer",
                     "minimum": 0,
@@ -4687,7 +5997,7 @@
             "type": "string",
             "minLength": 1,
             "maxLength": 4096,
-            "pattern": "^(home|bots)(\\/|$)"
+            "pattern": "^(home|bots|disk)(\\/|$)"
           },
           "recursive": {
             "type": "boolean"
@@ -4818,6 +6128,42 @@
                       "agent",
                       "plugin",
                       "peer"
+                    ]
+                  },
+                  "subject": {
+                    "type": "string",
+                    "enum": [
+                      "routine-level",
+                      "computer-level",
+                      "device-add",
+                      "device-revoke",
+                      "main-computer",
+                      "plugin-load",
+                      "dev-folder",
+                      "repo-trust",
+                      "saved-rule",
+                      "connector-permission",
+                      "computer-create",
+                      "computer-resize",
+                      "computer-delete",
+                      "agent-unsandboxed",
+                      "core-setting",
+                      "answer-key-rotate",
+                      "peer-answer-key",
+                      "answer-key-lost",
+                      "agent-adapter",
+                      "bot-provider",
+                      "plugin-remove",
+                      "plugin-setting-host",
+                      "plugin-sign-out",
+                      "plugin-index-remove",
+                      "plugin-update",
+                      "plugin-confirm-adult",
+                      "home-copy",
+                      "account-delete",
+                      "session-delete",
+                      "bot-delete",
+                      "home-erase"
                     ]
                   },
                   "issuedAt": {
@@ -5236,13 +6582,13 @@
             "type": "string",
             "minLength": 1,
             "maxLength": 4096,
-            "pattern": "^(home|bots)(\\/|$)"
+            "pattern": "^(home|bots|disk)(\\/|$)"
           },
           "to": {
             "type": "string",
             "minLength": 1,
             "maxLength": 4096,
-            "pattern": "^(home|bots)(\\/|$)"
+            "pattern": "^(home|bots|disk)(\\/|$)"
           },
           "replace": {
             "type": "boolean"
@@ -5367,6 +6713,42 @@
                       "agent",
                       "plugin",
                       "peer"
+                    ]
+                  },
+                  "subject": {
+                    "type": "string",
+                    "enum": [
+                      "routine-level",
+                      "computer-level",
+                      "device-add",
+                      "device-revoke",
+                      "main-computer",
+                      "plugin-load",
+                      "dev-folder",
+                      "repo-trust",
+                      "saved-rule",
+                      "connector-permission",
+                      "computer-create",
+                      "computer-resize",
+                      "computer-delete",
+                      "agent-unsandboxed",
+                      "core-setting",
+                      "answer-key-rotate",
+                      "peer-answer-key",
+                      "answer-key-lost",
+                      "agent-adapter",
+                      "bot-provider",
+                      "plugin-remove",
+                      "plugin-setting-host",
+                      "plugin-sign-out",
+                      "plugin-index-remove",
+                      "plugin-update",
+                      "plugin-confirm-adult",
+                      "home-copy",
+                      "account-delete",
+                      "session-delete",
+                      "bot-delete",
+                      "home-erase"
                     ]
                   },
                   "issuedAt": {
@@ -5785,7 +7167,7 @@
             "type": "string",
             "minLength": 1,
             "maxLength": 4096,
-            "pattern": "^(home|bots)(\\/|$)"
+            "pattern": "^(home|bots|disk)(\\/|$)"
           },
           "offset": {
             "type": "integer",
@@ -5846,7 +7228,7 @@
                 "type": "string",
                 "minLength": 1,
                 "maxLength": 4096,
-                "pattern": "^(home|bots)(\\/|$)"
+                "pattern": "^(home|bots|disk)(\\/|$)"
               },
               "type": {
                 "type": "string",
@@ -5992,6 +7374,42 @@
                       "peer"
                     ]
                   },
+                  "subject": {
+                    "type": "string",
+                    "enum": [
+                      "routine-level",
+                      "computer-level",
+                      "device-add",
+                      "device-revoke",
+                      "main-computer",
+                      "plugin-load",
+                      "dev-folder",
+                      "repo-trust",
+                      "saved-rule",
+                      "connector-permission",
+                      "computer-create",
+                      "computer-resize",
+                      "computer-delete",
+                      "agent-unsandboxed",
+                      "core-setting",
+                      "answer-key-rotate",
+                      "peer-answer-key",
+                      "answer-key-lost",
+                      "agent-adapter",
+                      "bot-provider",
+                      "plugin-remove",
+                      "plugin-setting-host",
+                      "plugin-sign-out",
+                      "plugin-index-remove",
+                      "plugin-update",
+                      "plugin-confirm-adult",
+                      "home-copy",
+                      "account-delete",
+                      "session-delete",
+                      "bot-delete",
+                      "home-erase"
+                    ]
+                  },
                   "issuedAt": {
                     "type": "integer",
                     "minimum": 0,
@@ -6408,7 +7826,7 @@
             "type": "string",
             "minLength": 1,
             "maxLength": 4096,
-            "pattern": "^(home|bots)(\\/|$)"
+            "pattern": "^(home|bots|disk)(\\/|$)"
           },
           "exclusive": {
             "type": "boolean"
@@ -6433,7 +7851,7 @@
                 "type": "string",
                 "minLength": 1,
                 "maxLength": 4096,
-                "pattern": "^(home|bots)(\\/|$)"
+                "pattern": "^(home|bots|disk)(\\/|$)"
               },
               "type": {
                 "type": "string",
@@ -6479,7 +7897,7 @@
       }
     },
     "tree.grant": {
-      "doc": "A mount's write grants (tree 1.3): writes under each of `folders` on this computer for the session's one command, judged once for them all as `tool.run` with that command would be judged running in each folder here (level, reviewer, or the person's signed yes to this computer's ONE card naming every folder). One grant per folder let; a folder the command running here would not be let write gets none, and with none let the call is refused. Refused for a read-only command (nothing to grant).",
+      "doc": "A mount's write grants (tree 1.3): writes under each of `folders` on this computer for the session's one command, judged once for them all as `tool.run` with that command would be judged running in each folder here (level, reviewer, or the person's signed yes to this computer's ONE card naming every folder). One grant per folder let; a folder the command running here would not be let write gets none, and with none let the call is refused. Refused for a read-only command (nothing to grant). Tree 1.4: with `file` instead, one file's write in pieces (a plugin's), judged as a write of that file is (level, reviewer, or the person's signed yes to this computer's card naming it); one grant for the file and its temps beside it, refused when the file has other names (hard links).",
       "owner": "J",
       "direction": "to-daemon",
       "roles": [
@@ -6575,6 +7993,42 @@
                       "agent",
                       "plugin",
                       "peer"
+                    ]
+                  },
+                  "subject": {
+                    "type": "string",
+                    "enum": [
+                      "routine-level",
+                      "computer-level",
+                      "device-add",
+                      "device-revoke",
+                      "main-computer",
+                      "plugin-load",
+                      "dev-folder",
+                      "repo-trust",
+                      "saved-rule",
+                      "connector-permission",
+                      "computer-create",
+                      "computer-resize",
+                      "computer-delete",
+                      "agent-unsandboxed",
+                      "core-setting",
+                      "answer-key-rotate",
+                      "peer-answer-key",
+                      "answer-key-lost",
+                      "agent-adapter",
+                      "bot-provider",
+                      "plugin-remove",
+                      "plugin-setting-host",
+                      "plugin-sign-out",
+                      "plugin-index-remove",
+                      "plugin-update",
+                      "plugin-confirm-adult",
+                      "home-copy",
+                      "account-delete",
+                      "session-delete",
+                      "bot-delete",
+                      "home-erase"
                     ]
                   },
                   "issuedAt": {
@@ -6997,7 +8451,7 @@
               "type": "string",
               "minLength": 1,
               "maxLength": 4096,
-              "pattern": "^(home|bots)(\\/|$)"
+              "pattern": "^(home|bots|disk)(\\/|$)"
             }
           },
           "command": {
@@ -7005,16 +8459,21 @@
             "minLength": 1,
             "maxLength": 100000
           },
+          "file": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 4096,
+            "pattern": "^(home|bots|disk)(\\/|$)"
+          },
+          "createDirs": {
+            "type": "boolean"
+          },
           "ttlMs": {
             "type": "integer",
             "exclusiveMinimum": 0,
             "maximum": 3600000
           }
-        },
-        "required": [
-          "folders",
-          "command"
-        ]
+        }
       },
       "result": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
@@ -7035,7 +8494,7 @@
                   "type": "string",
                   "minLength": 1,
                   "maxLength": 4096,
-                  "pattern": "^(home|bots)(\\/|$)"
+                  "pattern": "^(home|bots|disk)(\\/|$)"
                 },
                 "expiresAt": {
                   "type": "integer",
@@ -7115,6 +8574,75 @@
         },
         "required": [
           "ok"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "tree.renew": {
+      "doc": "Extends a live command write grant whose command's background job still runs: asked by the computer and the session it was given to, it moves only the expiry, to now plus the holder's cap; the folder, the command and the level stay as granted, nothing is judged again and no card is shown. Any other grant (ended, expired, a file's, another computer's or session's) gets one refusal that doesn't say which. A computer whose MOSS predates it answers that it serves no `tree.renew`.",
+      "owner": "J",
+      "direction": "to-daemon",
+      "roles": [
+        "peer"
+      ],
+      "params": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "grant": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 64
+          },
+          "session": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128,
+            "pattern": "^[A-Za-z0-9._:-]+$"
+          },
+          "fence": {
+            "type": "object",
+            "properties": {
+              "scope": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 128
+              },
+              "epoch": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 9007199254740991
+              },
+              "holder": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 64
+              }
+            },
+            "required": [
+              "scope",
+              "epoch",
+              "holder"
+            ]
+          }
+        },
+        "required": [
+          "grant",
+          "session"
+        ]
+      },
+      "result": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "expiresAt": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          }
+        },
+        "required": [
+          "expiresAt"
         ],
         "additionalProperties": false
       }
@@ -7218,6 +8746,42 @@
                       "agent",
                       "plugin",
                       "peer"
+                    ]
+                  },
+                  "subject": {
+                    "type": "string",
+                    "enum": [
+                      "routine-level",
+                      "computer-level",
+                      "device-add",
+                      "device-revoke",
+                      "main-computer",
+                      "plugin-load",
+                      "dev-folder",
+                      "repo-trust",
+                      "saved-rule",
+                      "connector-permission",
+                      "computer-create",
+                      "computer-resize",
+                      "computer-delete",
+                      "agent-unsandboxed",
+                      "core-setting",
+                      "answer-key-rotate",
+                      "peer-answer-key",
+                      "answer-key-lost",
+                      "agent-adapter",
+                      "bot-provider",
+                      "plugin-remove",
+                      "plugin-setting-host",
+                      "plugin-sign-out",
+                      "plugin-index-remove",
+                      "plugin-update",
+                      "plugin-confirm-adult",
+                      "home-copy",
+                      "account-delete",
+                      "session-delete",
+                      "bot-delete",
+                      "home-erase"
                     ]
                   },
                   "issuedAt": {
@@ -7636,7 +9200,7 @@
             "type": "string",
             "minLength": 1,
             "maxLength": 4096,
-            "pattern": "^(home|bots)(\\/|$)"
+            "pattern": "^(home|bots|disk)(\\/|$)"
           },
           "depth": {
             "type": "integer",
@@ -7675,7 +9239,7 @@
                   "type": "string",
                   "minLength": 1,
                   "maxLength": 4096,
-                  "pattern": "^(home|bots)(\\/|$)"
+                  "pattern": "^(home|bots|disk)(\\/|$)"
                 },
                 "type": {
                   "type": "string",
@@ -7833,6 +9397,42 @@
                       "peer"
                     ]
                   },
+                  "subject": {
+                    "type": "string",
+                    "enum": [
+                      "routine-level",
+                      "computer-level",
+                      "device-add",
+                      "device-revoke",
+                      "main-computer",
+                      "plugin-load",
+                      "dev-folder",
+                      "repo-trust",
+                      "saved-rule",
+                      "connector-permission",
+                      "computer-create",
+                      "computer-resize",
+                      "computer-delete",
+                      "agent-unsandboxed",
+                      "core-setting",
+                      "answer-key-rotate",
+                      "peer-answer-key",
+                      "answer-key-lost",
+                      "agent-adapter",
+                      "bot-provider",
+                      "plugin-remove",
+                      "plugin-setting-host",
+                      "plugin-sign-out",
+                      "plugin-index-remove",
+                      "plugin-update",
+                      "plugin-confirm-adult",
+                      "home-copy",
+                      "account-delete",
+                      "session-delete",
+                      "bot-delete",
+                      "home-erase"
+                    ]
+                  },
                   "issuedAt": {
                     "type": "integer",
                     "minimum": 0,
@@ -8249,7 +9849,7 @@
             "type": "string",
             "minLength": 1,
             "maxLength": 4096,
-            "pattern": "^(home|bots)(\\/|$)"
+            "pattern": "^(home|bots|disk)(\\/|$)"
           },
           "size": {
             "type": "integer",
@@ -8285,7 +9885,7 @@
                 "type": "string",
                 "minLength": 1,
                 "maxLength": 4096,
-                "pattern": "^(home|bots)(\\/|$)"
+                "pattern": "^(home|bots|disk)(\\/|$)"
               },
               "type": {
                 "type": "string",
@@ -8431,6 +10031,42 @@
                       "peer"
                     ]
                   },
+                  "subject": {
+                    "type": "string",
+                    "enum": [
+                      "routine-level",
+                      "computer-level",
+                      "device-add",
+                      "device-revoke",
+                      "main-computer",
+                      "plugin-load",
+                      "dev-folder",
+                      "repo-trust",
+                      "saved-rule",
+                      "connector-permission",
+                      "computer-create",
+                      "computer-resize",
+                      "computer-delete",
+                      "agent-unsandboxed",
+                      "core-setting",
+                      "answer-key-rotate",
+                      "peer-answer-key",
+                      "answer-key-lost",
+                      "agent-adapter",
+                      "bot-provider",
+                      "plugin-remove",
+                      "plugin-setting-host",
+                      "plugin-sign-out",
+                      "plugin-index-remove",
+                      "plugin-update",
+                      "plugin-confirm-adult",
+                      "home-copy",
+                      "account-delete",
+                      "session-delete",
+                      "bot-delete",
+                      "home-erase"
+                    ]
+                  },
                   "issuedAt": {
                     "type": "integer",
                     "minimum": 0,
@@ -8852,7 +10488,7 @@
             "type": "string",
             "minLength": 1,
             "maxLength": 4096,
-            "pattern": "^(home|bots)(\\/|$)"
+            "pattern": "^(home|bots|disk)(\\/|$)"
           },
           "limit": {
             "type": "integer",
@@ -8875,7 +10511,7 @@
               "type": "string",
               "minLength": 1,
               "maxLength": 4096,
-              "pattern": "^(home|bots)(\\/|$)"
+              "pattern": "^(home|bots|disk)(\\/|$)"
             }
           },
           "truncated": {
@@ -8988,6 +10624,42 @@
                       "agent",
                       "plugin",
                       "peer"
+                    ]
+                  },
+                  "subject": {
+                    "type": "string",
+                    "enum": [
+                      "routine-level",
+                      "computer-level",
+                      "device-add",
+                      "device-revoke",
+                      "main-computer",
+                      "plugin-load",
+                      "dev-folder",
+                      "repo-trust",
+                      "saved-rule",
+                      "connector-permission",
+                      "computer-create",
+                      "computer-resize",
+                      "computer-delete",
+                      "agent-unsandboxed",
+                      "core-setting",
+                      "answer-key-rotate",
+                      "peer-answer-key",
+                      "answer-key-lost",
+                      "agent-adapter",
+                      "bot-provider",
+                      "plugin-remove",
+                      "plugin-setting-host",
+                      "plugin-sign-out",
+                      "plugin-index-remove",
+                      "plugin-update",
+                      "plugin-confirm-adult",
+                      "home-copy",
+                      "account-delete",
+                      "session-delete",
+                      "bot-delete",
+                      "home-erase"
                     ]
                   },
                   "issuedAt": {
@@ -9411,7 +11083,7 @@
             "type": "string",
             "minLength": 1,
             "maxLength": 4096,
-            "pattern": "^(home|bots)(\\/|$)"
+            "pattern": "^(home|bots|disk)(\\/|$)"
           },
           "glob": {
             "type": "string",
@@ -9444,7 +11116,7 @@
                   "type": "string",
                   "minLength": 1,
                   "maxLength": 4096,
-                  "pattern": "^(home|bots)(\\/|$)"
+                  "pattern": "^(home|bots|disk)(\\/|$)"
                 },
                 "line": {
                   "type": "integer",
@@ -9576,6 +11248,42 @@
                       "peer"
                     ]
                   },
+                  "subject": {
+                    "type": "string",
+                    "enum": [
+                      "routine-level",
+                      "computer-level",
+                      "device-add",
+                      "device-revoke",
+                      "main-computer",
+                      "plugin-load",
+                      "dev-folder",
+                      "repo-trust",
+                      "saved-rule",
+                      "connector-permission",
+                      "computer-create",
+                      "computer-resize",
+                      "computer-delete",
+                      "agent-unsandboxed",
+                      "core-setting",
+                      "answer-key-rotate",
+                      "peer-answer-key",
+                      "answer-key-lost",
+                      "agent-adapter",
+                      "bot-provider",
+                      "plugin-remove",
+                      "plugin-setting-host",
+                      "plugin-sign-out",
+                      "plugin-index-remove",
+                      "plugin-update",
+                      "plugin-confirm-adult",
+                      "home-copy",
+                      "account-delete",
+                      "session-delete",
+                      "bot-delete",
+                      "home-erase"
+                    ]
+                  },
                   "issuedAt": {
                     "type": "integer",
                     "minimum": 0,
@@ -9992,7 +11700,7 @@
             "type": "string",
             "minLength": 1,
             "maxLength": 4096,
-            "pattern": "^(home|bots)(\\/|$)"
+            "pattern": "^(home|bots|disk)(\\/|$)"
           },
           "exact": {
             "type": "boolean"
@@ -10118,6 +11826,42 @@
                       "peer"
                     ]
                   },
+                  "subject": {
+                    "type": "string",
+                    "enum": [
+                      "routine-level",
+                      "computer-level",
+                      "device-add",
+                      "device-revoke",
+                      "main-computer",
+                      "plugin-load",
+                      "dev-folder",
+                      "repo-trust",
+                      "saved-rule",
+                      "connector-permission",
+                      "computer-create",
+                      "computer-resize",
+                      "computer-delete",
+                      "agent-unsandboxed",
+                      "core-setting",
+                      "answer-key-rotate",
+                      "peer-answer-key",
+                      "answer-key-lost",
+                      "agent-adapter",
+                      "bot-provider",
+                      "plugin-remove",
+                      "plugin-setting-host",
+                      "plugin-sign-out",
+                      "plugin-index-remove",
+                      "plugin-update",
+                      "plugin-confirm-adult",
+                      "home-copy",
+                      "account-delete",
+                      "session-delete",
+                      "bot-delete",
+                      "home-erase"
+                    ]
+                  },
                   "issuedAt": {
                     "type": "integer",
                     "minimum": 0,
@@ -10534,7 +12278,7 @@
             "type": "string",
             "minLength": 1,
             "maxLength": 4096,
-            "pattern": "^(home|bots)(\\/|$)"
+            "pattern": "^(home|bots|disk)(\\/|$)"
           }
         },
         "required": [
@@ -10657,6 +12401,42 @@
                       "peer"
                     ]
                   },
+                  "subject": {
+                    "type": "string",
+                    "enum": [
+                      "routine-level",
+                      "computer-level",
+                      "device-add",
+                      "device-revoke",
+                      "main-computer",
+                      "plugin-load",
+                      "dev-folder",
+                      "repo-trust",
+                      "saved-rule",
+                      "connector-permission",
+                      "computer-create",
+                      "computer-resize",
+                      "computer-delete",
+                      "agent-unsandboxed",
+                      "core-setting",
+                      "answer-key-rotate",
+                      "peer-answer-key",
+                      "answer-key-lost",
+                      "agent-adapter",
+                      "bot-provider",
+                      "plugin-remove",
+                      "plugin-setting-host",
+                      "plugin-sign-out",
+                      "plugin-index-remove",
+                      "plugin-update",
+                      "plugin-confirm-adult",
+                      "home-copy",
+                      "account-delete",
+                      "session-delete",
+                      "bot-delete",
+                      "home-erase"
+                    ]
+                  },
                   "issuedAt": {
                     "type": "integer",
                     "minimum": 0,
@@ -11073,7 +12853,7 @@
             "type": "string",
             "minLength": 1,
             "maxLength": 4096,
-            "pattern": "^(home|bots)(\\/|$)"
+            "pattern": "^(home|bots|disk)(\\/|$)"
           },
           "target": {
             "type": "string",
@@ -11202,6 +12982,42 @@
                       "peer"
                     ]
                   },
+                  "subject": {
+                    "type": "string",
+                    "enum": [
+                      "routine-level",
+                      "computer-level",
+                      "device-add",
+                      "device-revoke",
+                      "main-computer",
+                      "plugin-load",
+                      "dev-folder",
+                      "repo-trust",
+                      "saved-rule",
+                      "connector-permission",
+                      "computer-create",
+                      "computer-resize",
+                      "computer-delete",
+                      "agent-unsandboxed",
+                      "core-setting",
+                      "answer-key-rotate",
+                      "peer-answer-key",
+                      "answer-key-lost",
+                      "agent-adapter",
+                      "bot-provider",
+                      "plugin-remove",
+                      "plugin-setting-host",
+                      "plugin-sign-out",
+                      "plugin-index-remove",
+                      "plugin-update",
+                      "plugin-confirm-adult",
+                      "home-copy",
+                      "account-delete",
+                      "session-delete",
+                      "bot-delete",
+                      "home-erase"
+                    ]
+                  },
                   "issuedAt": {
                     "type": "integer",
                     "minimum": 0,
@@ -11618,7 +13434,7 @@
             "type": "string",
             "minLength": 1,
             "maxLength": 4096,
-            "pattern": "^(home|bots)(\\/|$)"
+            "pattern": "^(home|bots|disk)(\\/|$)"
           }
         },
         "required": [
@@ -11680,7 +13496,7 @@
       }
     },
     "tool.run": {
-      "doc": "Runs a tool call (Bash, a local MCP server's tool) on the computer that holds its folder; output streams as `tool_output`.",
+      "doc": "Runs a tool call (Bash, a local MCP server's tool) on the computer that holds its folder; output streams as `tool_output`. A Bash input may carry `stdin: true` (the command's input stays open for `tool.input`) and `background: true` (no default timeout: it runs until it ends, is cancelled or the link to its caller drops).",
       "owner": "J",
       "direction": "to-daemon",
       "roles": [
@@ -11792,6 +13608,42 @@
                       "agent",
                       "plugin",
                       "peer"
+                    ]
+                  },
+                  "subject": {
+                    "type": "string",
+                    "enum": [
+                      "routine-level",
+                      "computer-level",
+                      "device-add",
+                      "device-revoke",
+                      "main-computer",
+                      "plugin-load",
+                      "dev-folder",
+                      "repo-trust",
+                      "saved-rule",
+                      "connector-permission",
+                      "computer-create",
+                      "computer-resize",
+                      "computer-delete",
+                      "agent-unsandboxed",
+                      "core-setting",
+                      "answer-key-rotate",
+                      "peer-answer-key",
+                      "answer-key-lost",
+                      "agent-adapter",
+                      "bot-provider",
+                      "plugin-remove",
+                      "plugin-setting-host",
+                      "plugin-sign-out",
+                      "plugin-index-remove",
+                      "plugin-update",
+                      "plugin-confirm-adult",
+                      "home-copy",
+                      "account-delete",
+                      "session-delete",
+                      "bot-delete",
+                      "home-erase"
                     ]
                   },
                   "issuedAt": {
@@ -12202,6 +14054,100 @@
         "additionalProperties": false
       }
     },
+    "tool.input": {
+      "doc": "Gives a running `tool.run` call that was started with `stdin: true` more input (or ends its input); only the computer and session that started the call can.",
+      "owner": "J",
+      "direction": "to-daemon",
+      "roles": [
+        "peer"
+      ],
+      "params": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "session": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128,
+            "pattern": "^[A-Za-z0-9._:-]+$"
+          },
+          "callId": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128
+          },
+          "data": {
+            "type": "string",
+            "maxLength": 87384
+          },
+          "eof": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "session",
+          "callId",
+          "data"
+        ]
+      },
+      "result": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "ok": {
+            "type": "boolean",
+            "const": true
+          }
+        },
+        "required": [
+          "ok"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "computers.mountStatus": {
+      "doc": "This computer's live-folder mount: off (the mode is attached and no by-folder session needs it), ready, installing, waiting-for-approval (Windows: the WinFsp prompt is up), declined, failed or unsupported, with one plain sentence. Per computer, never synced; read it when the page opens, then follow `computers_mount_changed`.",
+      "owner": "J",
+      "direction": "to-daemon",
+      "roles": [
+        "app",
+        "cli",
+        "remote"
+      ],
+      "capability": "computers.read",
+      "params": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {}
+      },
+      "result": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "status": {
+            "type": "string",
+            "enum": [
+              "off",
+              "ready",
+              "installing",
+              "waiting-for-approval",
+              "declined",
+              "failed",
+              "unsupported"
+            ]
+          },
+          "detail": {
+            "type": "string",
+            "maxLength": 500
+          }
+        },
+        "required": [
+          "status",
+          "detail"
+        ],
+        "additionalProperties": false
+      }
+    },
     "tool.cancel": {
       "doc": "Cancels a running call; if the link is down, the holding computer stops it when the link returns (§6.4).",
       "owner": "J",
@@ -12259,13 +14205,13 @@
             "type": "string",
             "minLength": 1,
             "maxLength": 4096,
-            "pattern": "^(home|bots)(\\/|$)"
+            "pattern": "^(home|bots|disk)(\\/|$)"
           },
           "to": {
             "type": "string",
             "minLength": 1,
             "maxLength": 4096,
-            "pattern": "^(home|bots)(\\/|$)"
+            "pattern": "^(home|bots|disk)(\\/|$)"
           },
           "move": {
             "type": "boolean"
@@ -12357,13 +14303,13 @@
             "type": "string",
             "minLength": 1,
             "maxLength": 4096,
-            "pattern": "^(home|bots)(\\/|$)"
+            "pattern": "^(home|bots|disk)(\\/|$)"
           },
           "to": {
             "type": "string",
             "minLength": 1,
             "maxLength": 4096,
-            "pattern": "^(home|bots)(\\/|$)"
+            "pattern": "^(home|bots|disk)(\\/|$)"
           },
           "move": {
             "type": "boolean"
@@ -12479,6 +14425,42 @@
                       "agent",
                       "plugin",
                       "peer"
+                    ]
+                  },
+                  "subject": {
+                    "type": "string",
+                    "enum": [
+                      "routine-level",
+                      "computer-level",
+                      "device-add",
+                      "device-revoke",
+                      "main-computer",
+                      "plugin-load",
+                      "dev-folder",
+                      "repo-trust",
+                      "saved-rule",
+                      "connector-permission",
+                      "computer-create",
+                      "computer-resize",
+                      "computer-delete",
+                      "agent-unsandboxed",
+                      "core-setting",
+                      "answer-key-rotate",
+                      "peer-answer-key",
+                      "answer-key-lost",
+                      "agent-adapter",
+                      "bot-provider",
+                      "plugin-remove",
+                      "plugin-setting-host",
+                      "plugin-sign-out",
+                      "plugin-index-remove",
+                      "plugin-update",
+                      "plugin-confirm-adult",
+                      "home-copy",
+                      "account-delete",
+                      "session-delete",
+                      "bot-delete",
+                      "home-erase"
                     ]
                   },
                   "issuedAt": {
@@ -13406,6 +15388,42 @@
                       "peer"
                     ]
                   },
+                  "subject": {
+                    "type": "string",
+                    "enum": [
+                      "routine-level",
+                      "computer-level",
+                      "device-add",
+                      "device-revoke",
+                      "main-computer",
+                      "plugin-load",
+                      "dev-folder",
+                      "repo-trust",
+                      "saved-rule",
+                      "connector-permission",
+                      "computer-create",
+                      "computer-resize",
+                      "computer-delete",
+                      "agent-unsandboxed",
+                      "core-setting",
+                      "answer-key-rotate",
+                      "peer-answer-key",
+                      "answer-key-lost",
+                      "agent-adapter",
+                      "bot-provider",
+                      "plugin-remove",
+                      "plugin-setting-host",
+                      "plugin-sign-out",
+                      "plugin-index-remove",
+                      "plugin-update",
+                      "plugin-confirm-adult",
+                      "home-copy",
+                      "account-delete",
+                      "session-delete",
+                      "bot-delete",
+                      "home-erase"
+                    ]
+                  },
                   "issuedAt": {
                     "type": "integer",
                     "minimum": 0,
@@ -13836,7 +15854,7 @@
                 "type": "string",
                 "minLength": 1,
                 "maxLength": 4096,
-                "pattern": "^(home|bots)(\\/|$)"
+                "pattern": "^(home|bots|disk)(\\/|$)"
               },
               "session": {
                 "type": "string",
@@ -13868,7 +15886,7 @@
                 "type": "string",
                 "minLength": 1,
                 "maxLength": 4096,
-                "pattern": "^(home|bots)(\\/|$)"
+                "pattern": "^(home|bots|disk)(\\/|$)"
               },
               "cols": {
                 "type": "integer",
@@ -13966,6 +15984,42 @@
                           "agent",
                           "plugin",
                           "peer"
+                        ]
+                      },
+                      "subject": {
+                        "type": "string",
+                        "enum": [
+                          "routine-level",
+                          "computer-level",
+                          "device-add",
+                          "device-revoke",
+                          "main-computer",
+                          "plugin-load",
+                          "dev-folder",
+                          "repo-trust",
+                          "saved-rule",
+                          "connector-permission",
+                          "computer-create",
+                          "computer-resize",
+                          "computer-delete",
+                          "agent-unsandboxed",
+                          "core-setting",
+                          "answer-key-rotate",
+                          "peer-answer-key",
+                          "answer-key-lost",
+                          "agent-adapter",
+                          "bot-provider",
+                          "plugin-remove",
+                          "plugin-setting-host",
+                          "plugin-sign-out",
+                          "plugin-index-remove",
+                          "plugin-update",
+                          "plugin-confirm-adult",
+                          "home-copy",
+                          "account-delete",
+                          "session-delete",
+                          "bot-delete",
+                          "home-erase"
                         ]
                       },
                       "issuedAt": {
@@ -14537,6 +16591,128 @@
     }
   },
   "events": {
+    "secret_prompts_changed": {
+      "doc": "Read secret.pending again. No card content is in the event.",
+      "owner": "J",
+      "scope": "core",
+      "roles": [
+        "app",
+        "remote"
+      ],
+      "schema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "type": {
+            "type": "string",
+            "const": "secret_prompts_changed"
+          },
+          "ts": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          }
+        },
+        "required": [
+          "type",
+          "ts"
+        ]
+      }
+    },
+    "settings_changed": {
+      "doc": "Settings of one environment changed (a change made here, or its new record arrived): a client reads `settings.list` again.",
+      "owner": "J",
+      "scope": "core",
+      "roles": [
+        "app",
+        "cli",
+        "remote"
+      ],
+      "schema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "type": {
+            "type": "string",
+            "const": "settings_changed"
+          },
+          "ts": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          },
+          "computer": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 63,
+            "pattern": "^[A-Za-z0-9]+(-[A-Za-z0-9]+)*$"
+          },
+          "ids": {
+            "maxItems": 512,
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 300
+            }
+          }
+        },
+        "required": [
+          "type",
+          "ts",
+          "computer",
+          "ids"
+        ]
+      }
+    },
+    "computers_mount_changed": {
+      "doc": "This computer's live-folder mount changed state (its Settings row follows it; nothing polls).",
+      "owner": "J",
+      "scope": "core",
+      "roles": [
+        "app",
+        "cli",
+        "remote"
+      ],
+      "capability": "computers.read",
+      "schema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "type": {
+            "type": "string",
+            "const": "computers_mount_changed"
+          },
+          "ts": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "off",
+              "ready",
+              "installing",
+              "waiting-for-approval",
+              "declined",
+              "failed",
+              "unsupported"
+            ]
+          },
+          "detail": {
+            "type": "string",
+            "maxLength": 500
+          }
+        },
+        "required": [
+          "type",
+          "ts",
+          "status",
+          "detail"
+        ]
+      }
+    },
     "computer_changed": {
       "doc": "A computer was added or changed state, level or name.",
       "owner": "J",
@@ -14595,6 +16771,11 @@
               "hasDisplay": {
                 "type": "boolean"
               },
+              "kind": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 32
+              },
               "agents": {
                 "maxItems": 64,
                 "type": "array",
@@ -14632,6 +16813,11 @@
               },
               "isMain": {
                 "type": "boolean"
+              },
+              "command": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 1024
               },
               "secrets": {
                 "type": "object",
@@ -15029,7 +17215,7 @@
               "type": "string",
               "minLength": 1,
               "maxLength": 4096,
-              "pattern": "^(home|bots)(\\/|$)"
+              "pattern": "^(home|bots|disk)(\\/|$)"
             }
           },
           "resync": {

@@ -2,11 +2,15 @@
 // not listed, not read, not sent as an event (nor replayed to a connection that subscribes late), and refused at the engine by the answering
 // device's id. Another device sees and answers it as before.
 import { describe, expect, test } from "bun:test";
-import type { Caller, MossRole } from "@waifucave/moss-protocol";
+import { programAnswerKeyStatement, programCardAnswerSigningInput, type Caller, type MossRole } from "@waifucave/moss-protocol";
 import { approvalCoreEvents } from "../../src/approvals/core-events";
 import { cardMethods } from "../../src/approvals/card-methods";
 import { MossApprovalBroker } from "../../src/approvals/broker";
-import type { ApprovalRequest } from "../../src/contracts/approval-broker";
+import { deviceProofVerifier, type ApprovalRequest } from "../../src/contracts/approval-broker";
+import { FakeDeviceRegistry } from "../../src/contracts/fakes/device-registry";
+import { toBase64 } from "../../src/identity/bytes";
+import { generateEd25519 } from "../../src/identity/keys";
+import { ProgramKeyTable } from "../../src/surfaces/program-keys";
 import { FakeClock } from "../../src/contracts/fakes/clock";
 import { deviceOfConn, sendCoreEvent } from "../../src/ipc/core-events";
 import type { MossConn } from "../../src/ipc/moss";
@@ -31,6 +35,36 @@ async function raised(broker: MossApprovalBroker, req: ApprovalRequest) {
 }
 
 describe("a card about a device", () => {
+  test("only the local app's signed answer on its own connection approves an add card", async () => {
+    const clock = new FakeClock({ start: Date.now() });
+    const { registry, device } = await FakeDeviceRegistry.create({ clock });
+    const keys = new ProgramKeyTable();
+    const key = generateEd25519();
+    const sign = (s: string) => toBase64(key.sign(new TextEncoder().encode(s)));
+    const registration = { device: device.id, program: "moss" as const, publicKey: toBase64(key.publicKey), held: "none" as const };
+    await keys.register({ ...registration, signature: sign(programAnswerKeyStatement(registration)) });
+    const broker = new MossApprovalBroker({ clock, localDevice: device.id, verify: deviceProofVerifier(registry, keys) });
+    const logs: string[] = [];
+    const methods = cardMethods(() => broker, undefined, { log: (line) => logs.push(line) });
+    const app = Object.assign(conn("app", { kind: "user", client: "app" }), { program: "moss" as const });
+    const { card, decided } = await raised(broker, {
+      kind: "change", origin: "user", computers: [], effect: "other", change: "device-add", computersOnly: { thisOnly: true },
+      fields: { title: { type: "text", text: "Add this device?" } },
+    });
+    const at = clock.now(), option = card.options[0]!.id;
+    const signature = sign(programCardAnswerSigningInput({ program: "moss", id: card.id, hash: card.hash, option, at, children: [] }));
+    const proof = { via: "device" as const, program: "moss" as const, device: device.id, at, signature };
+    const answer = { id: card.id, hash: card.hash, option, proof };
+    const send = methods["card.answer"]!;
+    expect(await broker.answer(card.id, { hash: card.hash, optionId: option, proof }, { role: "remote", device: MINE })).toBe("bad-origin");
+    expect(await send(phone(MINE), answer)).toMatchObject({ accepted: false });
+    expect(await send(app, { ...answer, proof: { ...proof, device: MINE } })).toMatchObject({ accepted: false });
+    expect(await send(app, { ...answer, proof: { ...proof, signature: sign("another answer") } })).toMatchObject({ accepted: false });
+    expect(logs).toEqual(["bad-origin", "bad-origin", "bad-proof"].map((why) => `card ${card.id} answer refused: ${why}`));
+    expect(await send(app, answer)).toEqual({ accepted: true });
+    await expect(decided).resolves.toMatchObject({ allowed: true });
+  });
+
   test("the events go to every connection but that device's, resolved too; the replay to a late subscriber leaves it out", async () => {
     const broker = new MossApprovalBroker({ clock: new FakeClock() });
     const lost = phone(LOST), mine = phone(MINE), app = conn("app", { kind: "user", client: "app" });
@@ -72,7 +106,7 @@ describe("a card about a device", () => {
     await expect(methods["card.get"]!(lost, { id: card.id }) as Promise<unknown>).rejects.toThrow(/no card/);
   });
 
-  test("a card only a computer answers: no phone is sent, listed or shown it (the named one, its other app, another phone), a computer and this computer's app are; the asking phone is", async () => {
+  test("a card only an environment answers: no phone is sent, listed or shown it (the named one, its other app, another phone), an environment and this environment's app are; the asking phone is", async () => {
     const kinds: Record<string, string> = { [LOST]: "phone", [MINE]: "phone", "second-phone-device-01": "phone", "laptop-desktop-device-01": "desktop" };
     const broker = new MossApprovalBroker({ clock: new FakeClock(), verify: () => true, deviceKind: (id) => kinds[id] });
     const methods = cardMethods(() => broker);
@@ -104,6 +138,32 @@ describe("a card about a device", () => {
     expect(types(mine)).toEqual(["card_requested"]);
     expect(((await methods["card.list"]!(mine, {})) as { cards: { id: string }[] }).cards.map((c) => c.id)).toEqual([own.card.id]);
     expect(((await methods["card.list"]!(second, {})) as { cards: unknown[] }).cards).toEqual([]);
+    off();
+  });
+  test("a device's add card (this environment only): no phone and no second environment is sent, listed or shown it and none can answer it; this environment's app is and does", async () => {
+    const kinds: Record<string, string> = { [LOST]: "phone", [MINE]: "phone", "laptop-desktop-device-01": "desktop" };
+    const broker = new MossApprovalBroker({ clock: new FakeClock(), verify: () => true, deviceKind: (id) => kinds[id] });
+    const methods = cardMethods(() => broker);
+    const lost = phone(LOST), mine = phone(MINE);
+    const laptop = conn("remote", { kind: "user", client: "app", device: "laptop-desktop-device-01" }), app = conn("app", { kind: "user", client: "app" });
+    const r = { connections: () => [lost, mine, laptop, app][Symbol.iterator](), now: () => 1 };
+    const off = approvalCoreEvents(broker, (event, opts) => sendCoreEvent(r, event, opts), () => 1);
+    const add: ApprovalRequest = { kind: "change", origin: "user", computers: [], effect: "other", change: "device-add", computersOnly: { thisOnly: true }, fields: { title: { type: "text", text: "Add this device?" } } };
+    const { card, decided } = await raised(broker, add);
+    const types = (c: { got: unknown[] }) => c.got.map((e) => (e as { type: string }).type);
+    for (const c of [lost, mine, laptop]) {
+      expect(c.got).toEqual([]);
+      expect(((await methods["card.list"]!(c, {})) as { cards: unknown[] }).cards).toEqual([]);
+      await expect(methods["card.get"]!(c, { id: card.id }) as Promise<unknown>).rejects.toThrow(/no card/);
+    }
+    expect(types(app)).toEqual(["card_requested"]);
+    const proof = (device: string) => ({ via: "device" as const, device, at: 0, signature: "AAAA" });
+    expect(await methods["card.answer"]!(laptop, { id: card.id, hash: card.hash, option: card.options[0]!.id, proof: proof("laptop-desktop-device-01") })).toMatchObject({ accepted: false });
+    expect(await methods["card.answer"]!(mine, { id: card.id, hash: card.hash, option: card.options[0]!.id, proof: proof(MINE) })).toMatchObject({ accepted: false });
+    expect(broker.cards().map((c) => c.id)).toEqual([card.id]);
+    await broker.answer(card.id, { optionId: card.options[0]!.id, hash: card.hash, proof: { via: "sealed-frame", frame: broker.frameChannel(card.id)!, input: "click", at: 1 } }, { role: "app" });
+    await expect(decided).resolves.toMatchObject({ allowed: true });
+    for (const c of [lost, mine, laptop]) expect(c.got).toEqual([]);
     off();
   });
 });

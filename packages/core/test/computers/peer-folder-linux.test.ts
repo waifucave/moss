@@ -153,7 +153,7 @@ describe("the Linux folder spawner: the peer fence's policy, nothing widened", (
     const r = await exec.run("Bash", { command: "true" }, ctx(w.project, { folder: w.project }));
     // What the engine's notice keys on: the computer, the folder and which kind of problem.
     expect(abouts).toEqual([{ computer: "Laptop", folder: w.project, what: "unchecked" }]);
-    expect(notices).toEqual(["A command from another computer left files MOSS couldn't check. Look there before you run git or open it in an editor."]);
+    expect(notices).toEqual(["A command from another environment left files MOSS couldn't check. Look there before you run git or open it in an editor."]);
     // The exit code kept, the plain line first, an error to the asking bot.
     expect(r.isError).toBe(true);
     expect(r.output).toMatchObject({ code: 0, notClean: true, stdout: "o" });
@@ -178,7 +178,7 @@ describe("the Linux folder spawner: the peer fence's policy, nothing widened", (
     };
     const a = await run({ unswept: [], notMoved: [{ path: odd, why: "EACCES" }] });
     expect(a.notices.length).toBe(1);
-    expect(a.notices[0]).toBe("A command from another computer left a file MOSS couldn't move aside. Look there before you run git or open it in an editor.");
+    expect(a.notices[0]).toBe("A command from another environment left a file MOSS couldn't move aside. Look there before you run git or open it in an editor.");
     expect(a.abouts[0]).toMatchObject({ computer: "Laptop", file: odd });
     const b = await run({ unswept: [], notMoved: [{ path: join(w.tmp, "peer-x", ".git"), why: "EACCES" }] });
     expect(b.notices).toEqual([]);

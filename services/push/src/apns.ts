@@ -2,7 +2,7 @@
 // one POST per device token to /3/device/<token>.
 //
 // What goes to Apple is content-free (spec §10): a count and a fixed, localizable "you have N updates"; the
-// app's notification service extension then connects to the user's own computer to fetch what happened.
+// phone extension opens a sealed preview locally when one is present.
 
 import type { PushApp } from "../../../packages/protocol/src/push-routing";
 import { importPkcs8, signJwt } from "./es256";
@@ -64,11 +64,14 @@ async function providerToken(config: ApnsConfig, now: number, fresh: boolean): P
 
 // Keeps its old spelling on purpose: clients that keep the old name speak this value on the wire.
 /** The notification body: a count, never content. A count of 0 only clears the badge. */
-export function apnsPayload(badge: number): Record<string, unknown> {
+export interface Sealed { kid: string; nonce: string; ciphertext: string }
+
+export function apnsPayload(badge: number, sealed?: Sealed): Record<string, unknown> {
   if (badge === 0) return { aps: { badge: 0 } };
   return {
+    ...(sealed ? { sealed } : {}),
     aps: {
-      alert: { "loc-key": "CLOVER_UPDATES", "loc-args": [String(badge)] },
+      alert: sealed ? { title: "MOSS", body: badge === 1 ? "1 update" : String(badge) + " updates" } : { "loc-key": "CLOVER_UPDATES", "loc-args": [String(badge)] },
       badge,
       sound: "default",
       "mutable-content": 1,
@@ -80,12 +83,12 @@ export function apnsPayload(badge: number): Record<string, unknown> {
 export const APNS_TOKEN_RE = /^(?:[0-9a-f]{2}){32,100}$/;
 
 // Keeps its old spelling on purpose: clients that keep the old name speak this value on the wire.
-export async function sendApns(config: ApnsConfig, target: ApnsTarget, badge: number, now: number): Promise<SendOutcome> {
+export async function sendApns(config: ApnsConfig, target: ApnsTarget, badge: number, now: number, sealed?: Sealed): Promise<SendOutcome> {
   // An app with no topic configured is nothing to push to: not sent, and the target stays (it is not the token's fault).
   const topic = config.topics[target.app];
   if (typeof topic !== "string" || topic === "") return { ok: false, gone: false, status: 0, reason: "not_configured" };
   const origin = target.env === "sandbox" ? config.sandboxOrigin : config.productionOrigin;
-  const body = JSON.stringify(apnsPayload(badge));
+  const body = JSON.stringify(apnsPayload(badge, sealed));
   let outcome: SendOutcome = { ok: false, gone: false, status: 0, reason: "not sent" };
   for (const fresh of [false, true]) {
     const response = await fetch(`${origin}/3/device/${target.token}`, {

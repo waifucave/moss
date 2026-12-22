@@ -1,5 +1,6 @@
 // The sidebar's props contract: plain data and callbacks the host routes back (spec §5.5).
 import type { ReactNode } from "react";
+import type { AgentMarkProps, ShardMood } from "@waifucave/moss-plugin-sdk/ui";
 
 /** What `main` shows (the shell's `main` spot is keyed by these routes, spec §5.5). */
 export type SidebarRoute =
@@ -21,7 +22,7 @@ export interface NeedsYou {
 /** The two counts as one number, for a badge. */
 export const needsYouCount = (n: NeedsYou | undefined): number => (n ? n.cards + n.questions : 0);
 
-export type AgentStatus = "running" | "needs-you" | "completed" | "failed" | "stopped" | "stalled";
+export type AgentStatus = "running" | "needs-you" | "completed" | "failed" | "stopped" | "stalled" | "sign-in" | "crashed";
 
 /** A session the user can open as a live tab: a bot's background agent, or a coding session the user
  *  started directly (spec §9.3). */
@@ -53,6 +54,8 @@ export interface SidebarApp {
 /** This device's link to the computer running the bots (spec §6.4). */
 export type LinkState =
   | { state: "connected" }
+  /** Another computer runs the bots and can be reached: one quiet line says who. */
+  | { state: "running"; main: string }
   /** The main computer is alive but can't be reached: the app says so instead of taking over. */
   | { state: "unreachable"; main: string }
   /** The main is offline and this computer runs the bots until it is back. */
@@ -71,14 +74,30 @@ export interface SidebarSession {
   /** Files it has changed on that branch. */
   changes?: number;
   status: AgentStatus | "idle";
+  /** Live shard mood from real session state (`idle`, `thinking`, `working`, `done`, `asleep`). */
+  mood?: ShardMood;
   /** What waits for the user in it (lane B's `SessionView.needsYou`). */
   needsYou?: NeedsYou;
   backend?: string;
+  look?: AgentMarkProps["backend"];
   computer?: string;
 }
 
 /** A project folder and the sessions in it. */
+export interface OutsideRow {
+  token: string;
+  title: string;
+  folder: string;
+  updatedAt?: number;
+  backend: string;
+  name: string;
+  computer: string;
+}
+
 export interface SidebarProject {
+  outside?: OutsideRow[];
+  /** Named projects own their sessions across folders. */
+  lead?: string;
   id: string;
   name: string;
   /** Its tree path (`home/<Computer>/…`). */
@@ -98,6 +117,13 @@ export interface SidebarProps {
   onNavigate: (route: SidebarRoute) => void;
   /** The code side's project folders. */
   projects?: SidebarProject[];
+  discovery?: {
+    agents: { id: string; name: string }[];
+    busy: boolean;
+    note?: string;
+    list(backend: string): void;
+    open(token: string): void;
+  };
   /** `sidebar.app` buttons. */
   apps?: SidebarApp[];
   /** Draws an app button's own badge: its `sidebar.app` entry's component (§5.4: a UI spot's entry carries one), in
@@ -120,6 +146,8 @@ export interface SidebarProps {
   onDeleteSession?: (sessionId: string) => void;
   /** Close a finished agent's or session's tab. */
   onCloseAgent?: (id: string) => void;
+  /** Which finished rows get that button (all, when absent): the host says where closing does something. */
+  canCloseAgent?: (id: string) => boolean;
   /** Projects drawn folded at first. */
   initialFoldedProjects?: string[];
   link?: LinkState;
@@ -127,8 +155,12 @@ export interface SidebarProps {
   onResume?: () => void;
   safeMode?: boolean;
   onOpenPluginManager?: () => void;
-  /** The narrow rail: icons with accessible names, banners as marks. It stays wide enough for the
-   *  window's controls (`--cl-window-controls`, 80 px by default). */
-  collapsed?: boolean;
+  /** The sessions in windows of their own: each row says so with a small mark. */
+  windows?: readonly string[];
+  /** A shift-click on a row: its session to a window of its own. */
+  onOpenWindow?: (sessionId: string) => void;
+  /** A row's menu (a secondary click), at a point in the page. */
+  onSessionMenu?: (sessionId: string, at: { x: number; y: number }) => void;
+  /** The button at the sidebar's top that hides it. The window draws a hidden sidebar nowhere: no rail, and its show button is the window's. */
   onToggleCollapsed?: () => void;
 }

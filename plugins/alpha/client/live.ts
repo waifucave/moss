@@ -3,7 +3,7 @@ import { useEffect, useState } from "react";
 import { usePluginApi } from "@waifucave/moss-plugin-sdk/ui";
 import { seenFolder, type Seen } from "./seen";
 
-export { GLYPH, NOW, type Seen } from "./seen";
+export { NOW, type Seen } from "./seen";
 
 export interface BotRef { id: string; name: string }
 export interface BotNow { name: string; portrait?: string; model: string; state: string; mainSession: string; credit?: string; /** The user picked another avatar for her (the user layer's `avatar`). */ otherAvatar?: true }

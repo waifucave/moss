@@ -14,6 +14,10 @@ export interface AccountServiceHarness {
   /** `{"keys":[...]}`: the public half of this run's signing key, for `verifyAccountToken`. */
   jwks: string;
   stop(): Promise<void>;
+  /** The Worker's own last lines (stdout and stderr, at most 40, each cut at 300 characters), oldest first. */
+  lastLines(): string[];
+  /** Prints `lastLines()` to stderr under a heading naming why; a test run calls it when a row fails. */
+  report(why: string): void;
 }
 
 export interface AccountServiceOptions {
@@ -38,6 +42,7 @@ export async function startAccountService(options: AccountServiceOptions): Promi
   const kid = `harness-${crypto.randomUUID().slice(0, 8)}`;
   const signingJwks = JSON.stringify({ keys: [{ ...key.privateKey.export({ format: "jwk" }), kid }] });
   const jwks = JSON.stringify({ keys: [{ ...key.publicKey.export({ format: "jwk" }), kid, alg: "EdDSA", use: "sig" }] });
+  const ring = new LineRing();
   const child = Bun.spawn([Bun.which("node")!, join(serviceDir, "test/node/serve.mjs")], {
     cwd: serviceDir,
     env: {
@@ -53,26 +58,43 @@ export async function startAccountService(options: AccountServiceOptions): Promi
     },
     stdin: "pipe",
     stdout: "pipe",
-    stderr: "inherit",
+    stderr: "pipe",
   });
-  const reader = child.stdout.getReader();
-  let buffered = "";
-  while (!buffered.includes("\n")) {
-    const { done, value } = await reader.read();
-    if (done) throw new Error("the account service's harness exited before it was listening");
-    buffered += new TextDecoder().decode(value);
+  // The Worker's stderr still reaches this process's stderr as it did when it was inherited; both streams are also
+  // kept in the ring, for the report of a failed start or a failed row.
+  void ring.drain(child.stderr, (text) => process.stderr.write(text));
+  const urlLine = deferred<string>();
+  void ring.drain(child.stdout, undefined, (line) => {
+    if (line.startsWith('{"url"')) urlLine.resolve(line);
+  });
+  void child.exited.then(() => urlLine.reject(new Error("the account service's harness exited before it was listening")));
+  const report = (why: string) => {
+    const lines = ring.lines();
+    process.stderr.write(`accounts harness: the Worker's last ${lines.length} lines (${why})\n${lines.map((line) => `  | ${line}`).join("\n")}\n`);
+  };
+  const stop = async () => {
+    await child.stdin.end();
+    const exited = await Promise.race([child.exited, Bun.sleep(10_000).then(() => null)]);
+    if (exited === null) child.kill();
+    removeEmptyStateFolders(serviceDir);
+  };
+  let url: string;
+  try {
+    ({ url } = JSON.parse(await urlLine.promise) as { url: string });
+    await routeReady(url);
+  } catch (err) {
+    report(`the start failed: ${err instanceof Error ? err.message : String(err)}`);
+    child.kill();
+    removeEmptyStateFolders(serviceDir);
+    throw err;
   }
-  const { url } = JSON.parse(buffered.slice(0, buffered.indexOf("\n"))) as { url: string };
   return {
     url,
     issuer: url,
     jwks,
-    async stop() {
-      await child.stdin.end();
-      const exited = await Promise.race([child.exited, Bun.sleep(10_000).then(() => null)]);
-      if (exited === null) child.kill();
-      removeEmptyStateFolders(serviceDir);
-    },
+    stop,
+    lastLines: () => ring.lines(),
+    report,
   };
 }
 
@@ -84,5 +106,104 @@ export function removeEmptyStateFolders(dir: string): void {
     } catch {
       // Not there, or not empty: left as it is.
     }
+  }
+}
+
+/** The route the rows use, `GET /v1/devices` without a sign-in: the Worker's own code answers it 401 "unauthorized". */
+const readyRoute = "/v1/devices";
+const readyLimitMs = 60_000;
+// Each probe spends one token of the address rate limit (120 per minute) that the rows share, so the wait is paced
+// 300 ms, 600 ms, 1.2 s, then 3 s, and makes at most 20 probes in all.
+const readyPauses = [300, 600, 1_200];
+const readyMaxProbes = 20;
+
+/**
+ * The Worker counts as ready once the route the rows use answers as the Worker itself answers it, twice in a row with
+ * a short pause between: the first answer can come from the runtime before it has settled. A reset, a refusal or a
+ * try that hangs is "not ready yet" and tried again until the limit.
+ */
+async function routeReady(origin: string): Promise<void> {
+  const started = Date.now();
+  let inARow = 0;
+  let last = "no answer";
+  let probes = 0;
+  while (Date.now() - started < readyLimitMs && probes < readyMaxProbes) {
+    probes++;
+    try {
+      const response = await fetch(`${origin}${readyRoute}`, { signal: AbortSignal.timeout(5_000) });
+      const body = await response.text();
+      if (response.status === 401 && (response.headers.get("content-type") ?? "").includes("application/json") && body.includes('"unauthorized"')) {
+        if (++inARow === 2) {
+          process.stderr.write(`accounts harness: ${readyRoute} answered twice in a row at ${origin} after ${Date.now() - started} ms\n`);
+          return;
+        }
+      } else {
+        inARow = 0;
+        last = `${response.status} ${body.slice(0, 80)}`;
+      }
+    } catch (err) {
+      inARow = 0;
+      last = err instanceof Error ? err.message : String(err);
+    }
+    await Bun.sleep(readyPauses[probes - 1] ?? 3_000);
+  }
+  throw new Error(`${readyRoute} did not answer as the Worker does, twice in a row, within ${readyLimitMs} ms or ${readyMaxProbes} probes (last: ${last})`);
+}
+
+function deferred<T>() {
+  let resolve!: (value: T) => void;
+  let reject!: (reason: unknown) => void;
+  const promise = new Promise<T>((res, rej) => {
+    resolve = res;
+    reject = rej;
+  });
+  promise.catch(() => {});
+  return { promise, resolve, reject };
+}
+
+/** A value that would be a secret if it were one: a token, a bearer header, a long key-like run, or key=value for a secret's name. */
+const secretLike = /eyJ[\w-]{8,}|bearer\s+\S+|[\w-]{40,}|(?:secret|token|password|passwd|api[_-]?key|anon[_-]?key|jwks|private)["']?\s*[:=]\s*\S+/i;
+
+/** The last lines of the Worker's output: 40 at most, a line cut at 300 characters or at its first secret-like value. */
+class LineRing {
+  static readonly maxLines = 40;
+  static readonly maxChars = 300;
+  #kept: string[] = [];
+
+  lines(): string[] {
+    return [...this.#kept];
+  }
+
+  #add(raw: string, onLine?: (line: string) => void): void {
+    const line = raw.replace(/\r$/, "");
+    onLine?.(line);
+    const hit = secretLike.exec(line);
+    const shown = hit ? `${line.slice(0, hit.index)}[cut: a secret-like value follows]` : line;
+    this.#kept.push(shown.length > LineRing.maxChars ? `${shown.slice(0, LineRing.maxChars)}...` : shown);
+    if (this.#kept.length > LineRing.maxLines) this.#kept.shift();
+  }
+
+  /** Reads a stream to its end, line by line; `echo` gets the raw text as it comes, `onLine` each whole line. */
+  async drain(stream: ReadableStream<Uint8Array>, echo?: (text: string) => void, onLine?: (line: string) => void): Promise<void> {
+    const decoder = new TextDecoder();
+    let pending = "";
+    try {
+      const reader = stream.getReader();
+      for (;;) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        const text = decoder.decode(value, { stream: true });
+        echo?.(text);
+        pending += text;
+        let newline: number;
+        while ((newline = pending.indexOf("\n")) >= 0) {
+          this.#add(pending.slice(0, newline), onLine);
+          pending = pending.slice(newline + 1);
+        }
+      }
+    } catch {
+      // The stream ended with the process.
+    }
+    if (pending) this.#add(pending, onLine);
   }
 }

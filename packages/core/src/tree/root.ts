@@ -4,20 +4,32 @@
 // folder of the bots this computer runs. Other computers aren't on disk: nothing is mounted (the owner's item 88), so
 // a program that names one gets "no such file", and `home/` is read-only, so nothing a program writes there lands on
 // the wrong computer. A search of the home folder never walks into the tree, since the tree sits outside it.
-import { constants as FS, promises as fsp } from "node:fs";
+import { constants as FS, lstatSync, promises as fsp } from "node:fs";
 import { join, posix } from "node:path";
 import type { Os } from "@waifucave/moss-protocol";
 import { ContractError } from "../contracts/common";
 import { hostOs } from "./names";
 
-/** Where this computer's tree folder lives: `$XDG_RUNTIME_DIR/moss` on Linux, `/Users/Shared/moss-<uid>` on macOS
+/** What `defaultTreeRoot` reads of the disk on Linux without `XDG_RUNTIME_DIR` (injectable for the rows). */
+export interface TreeRootHost {
+  uid?: number;
+  lstat?: (path: string) => { isDirectory(): boolean; isSymbolicLink(): boolean; uid: number; mode: number } | undefined;
+}
+
+/** Where this computer's tree folder lives: `$XDG_RUNTIME_DIR/moss` on Linux (without it, `/run/user/<uid>/moss` when
+ *  that folder is a real folder the user owns and closed to everyone else, as systemd makes it, else
+ *  `/tmp/moss-<uid>`), `/Users/Shared/moss-<uid>` on macOS
  *  (a user can't make folders in `/` or `/Volumes`, and `$TMPDIR` is cleaned), and `%ProgramData%\MOSS\tree-<user>`
  *  on Windows, outside the user's profile. */
-export function defaultTreeRoot(env: NodeJS.ProcessEnv = process.env, os: Os = hostOs()): string {
+export function defaultTreeRoot(env: NodeJS.ProcessEnv = process.env, os: Os = hostOs(), host: TreeRootHost = {}): string {
   if (os === "linux") {
     const run = env.XDG_RUNTIME_DIR;
-    if (!run) throw new ContractError("invalid", "XDG_RUNTIME_DIR isn't set, so there's nowhere outside the home folder for the tree");
-    return posix.join(run, "moss");
+    if (run) return posix.join(run, "moss");
+    const uid = host.uid ?? process.getuid?.() ?? 0;
+    const lstat = host.lstat ?? ((p: string) => { try { return lstatSync(p); } catch { return undefined; } });
+    const st = lstat(`/run/user/${uid}`);
+    if (st && st.isDirectory() && !st.isSymbolicLink() && st.uid === uid && (st.mode & 0o077) === 0) return `/run/user/${uid}/moss`;
+    return `/tmp/moss-${uid}`;
   }
   if (os === "macos") return `/Users/Shared/moss-${process.getuid?.() ?? 0}`;
   const data = env.ProgramData ?? env.PROGRAMDATA ?? "C:\\ProgramData";
@@ -38,8 +50,8 @@ export interface TreeRootOptions {
 }
 
 /** Makes or repairs the tree folder: the user's own and closed to everyone else, `home/` read-only and holding only
- *  this computer's link (a rename moves it), and `bots/`. A tree folder another user made first is refused
- *  (`refused`); the caller then picks a random name and remembers it.
+ *  this computer's link (a rename moves it), and `bots/`. A tree folder another user made first, or a link in its
+ *  place, is refused (`refused`); the caller then leaves the tree off and logs why (computers/node.ts).
  *
  *  On macOS and Linux: owned by the user, 0700, `home/` 0500. On Windows (`%ProgramData%`, where any local user may
  *  make folders; review S3): the folder and `home\` must be owned by the user (or by Administrators or SYSTEM, which

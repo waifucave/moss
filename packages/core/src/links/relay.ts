@@ -38,7 +38,7 @@ export function mountUserMessageRelay(
 ): Unsubscribe {
   return transport.handle(DEVICES_METHODS.peerSessionDeliver.name, async (raw, from) => {
     const relayer = registry.get(from);
-    if (!relayer || relayer.revokedAt !== undefined || !relayer.runsCore) throw new ContractError("refused", "only a paired computer relays a message");
+    if (!relayer || relayer.revokedAt !== undefined || !relayer.runsCore) throw new ContractError("refused", "only a paired environment relays a message");
     const parsed = DEVICES_METHODS.peerSessionDeliver.params.safeParse(raw);
     if (!parsed.success) throw new ContractError("invalid", "peer.session.send: bad params");
     return deliver(parsed.data, from);
@@ -48,6 +48,11 @@ export function mountUserMessageRelay(
 /** The link's own notification for a device's signed name and answer key (not a protocol method: it never leaves
  *  the link). */
 export const DEVICE_UPDATE = "link.device.update";
+
+/** The link's own notification of when each computer's home was first set up (`{dates: {deviceId: ms}}`): every date the sender knows,
+ *  its own among them, sent on every link that comes up and again when it learns a new one, so computers never linked to each other
+ *  still rank the same (`FileDeviceRegistry.applySince`). An older engine has no handler for it and drops it. */
+export const DEVICE_SINCE = "link.device.since";
 
 /** The link's own request to rename the receiving computer (`device.rename` of another device, S4 of H-M1's review):
  *  a computer's name is its own, so a rename made elsewhere goes to it, and it tells everyone with its signed update.
@@ -64,7 +69,7 @@ export async function renameRemote(transport: Pick<LinkTransport, "connect">, co
 export function mountRenameRequests(transport: Pick<LinkTransport, "handle">, registry: FileDeviceRegistry): Unsubscribe {
   return transport.handle(DEVICE_RENAME, async (raw, from) => {
     const sender = registry.get(from);
-    if (!sender || sender.revokedAt !== undefined || !sender.runsCore) throw new ContractError("refused", "only a paired computer renames this one");
+    if (!sender || sender.revokedAt !== undefined || !sender.runsCore) throw new ContractError("refused", "only a paired environment renames this one");
     const name = (raw as { name?: unknown } | undefined)?.name;
     if (typeof name !== "string") throw new ContractError("invalid", "a rename names the new name");
     await registry.rename(registry.self().id, name);
@@ -105,6 +110,14 @@ export function shareDeviceUpdates(
     void o.transport.connect(peer).then((link) => link.notify(DEVICE_UPDATE, own())).catch(() => undefined);
   };
   const offs: Unsubscribe[] = [];
+  const sendSince = (peer: string) => {
+    void o.transport.connect(peer).then((link) => link.notify(DEVICE_SINCE, { dates: o.registry.sinceAll() })).catch(() => undefined);
+  };
+  offs.push(o.transport.onNotify(DEVICE_SINCE, (raw, from) => {
+    if (!o.registry.applySince(from, (raw as { dates?: unknown } | undefined)?.dates)) return;
+    // What was new here may be new to the others too (this computer is the one that links them).
+    for (const l of o.transport.links()) if (l.up && l.peer !== from) sendSince(l.peer);
+  }));
   offs.push(o.transport.onNotify(DEVICE_UPDATE, (raw, from) => {
     const m = raw as Partial<UpdateWire> | undefined;
     const sig = typeof m?.signature === "string" ? fromBase64(m.signature) : null;
@@ -119,6 +132,7 @@ export function shareDeviceUpdates(
     if (v.up && !up.has(v.peer)) {
       up.add(v.peer);
       send(v.peer);
+      sendSince(v.peer);
     } else if (!v.up) up.delete(v.peer);
   }));
   offs.push(o.registry.watch((c) => {
@@ -216,14 +230,14 @@ export function askAboutNewProgramKeys(o: { registry: FileDeviceRegistry; openCa
     withdraw(device, program);
     const stop = new AbortController();
     open.set(s, { publicKey: key.publicKey, stop });
-    const name = o.registry.get(device)?.name ?? "a computer";
+    const name = o.registry.get(device)?.name ?? "an environment";
     const req: ApprovalRequest & { waitsForUser: true } = {
       kind: "change", change: "peer-answer-key", origin: "user", computers: [], effect: "other", aboutDevice: device, waitsForUser: true,
       // The engine's words never hold a device's name: it is a row of its own, as on the other device cards.
       fields: {
         title: { type: "text", text: `Accept a new key for ${PROGRAM_NAMES[program]}?` },
-        what: { type: "text", text: `${PROGRAM_NAMES[program]} on the computer below has a new answer key. Compare the four words with what its Settings show. If you didn't reinstall it there or clear its data, say no.` },
-        detail: { type: "rows", rows: [{ label: "Computer", value: name, name: true }, { label: "Key", value: answerKeyWords(key.publicKey).join(" "), name: true }] },
+        what: { type: "text", text: `${PROGRAM_NAMES[program]} on the environment below has a new answer key. Compare the four words with what its Settings show. If you didn't reinstall it there or clear its data, say no.` },
+        detail: { type: "rows", rows: [{ label: "Environment", value: name, name: true }, { label: "Key", value: answerKeyWords(key.publicKey).join(" "), name: true }] },
       },
     };
     void (async () => {

@@ -87,7 +87,7 @@ describe("ApprovalBroker", () => {
     const b = new ApprovalBroker();
     const options = [
       { id: "allow_once", label: "Allow once" },
-      { id: "allow_project", label: 'Allow "Bash(git push:*)" in this project', rule: "Bash(git push:*)", scope: "project" as const },
+      { id: "allow_project", label: 'Allow "Bash(git push:*)" in this folder', rule: "Bash(git push:*)", scope: "project" as const },
     ];
     const meta = { toolName: "bash", summary: "run git push", issuedAt: 1000, expiresAt: 6000, options };
     void b.wait("s1", "c1", 5000, meta);

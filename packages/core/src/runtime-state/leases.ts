@@ -17,6 +17,7 @@
 import { readFileSync } from "node:fs";
 import type { RuntimeStateDb } from "./db";
 import { UnknownRuntimeGenerationError } from "./records";
+import { blocking } from "../loop-watch";
 
 /** The honest answer when the OS will not tell us when a process started. Never equal to itself:
  *  two unknowns are not evidence of the same process (see `identityMatches`). */
@@ -88,7 +89,7 @@ export function processStartedAt(pid: number): string {
       // revalidating it (Bun's own test runner, for instance, runs at UTC while the daemon runs
       // local) — and a drifted start time reads as "different process", i.e. a live lease that
       // looks stale, which is precisely the two-writer outcome §11 exists to prevent.
-      const result = Bun.spawnSync(["ps", "-o", "lstart=", "-p", String(pid)], { env: { ...process.env, TZ: "UTC" } });
+      const result = blocking("process start time (child process)", () => Bun.spawnSync(["ps", "-o", "lstart=", "-p", String(pid)], { env: { ...process.env, TZ: "UTC" } }));
       if (result.exitCode !== 0) return UNKNOWN;
       const text = result.stdout.toString().trim();
       if (!text) return UNKNOWN;
