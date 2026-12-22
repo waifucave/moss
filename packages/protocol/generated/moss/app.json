@@ -2541,8 +2541,10 @@
       "direction": "to-daemon",
       "roles": [
         "app",
-        "cli"
+        "cli",
+        "remote"
       ],
+      "userOnly": true,
       "params": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "type": "object",
@@ -2574,8 +2576,10 @@
       "direction": "to-daemon",
       "roles": [
         "app",
-        "cli"
+        "cli",
+        "remote"
       ],
+      "userOnly": true,
       "params": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "type": "object",
