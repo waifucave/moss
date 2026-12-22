@@ -225,6 +225,13 @@ public protocol ConnectionLink: AnyObject, Sendable {
 
     func state() -> LinkState
     func networkChanged()
+    /// How it stands with reaching the environment (`Reach`).
+    func reach() -> LinkReach
+    /// From the start, on a fresh network endpoint (`try_again`).
+    func tryAgain()
+    func inFront(_ front: Bool)
+    /// The link's own plain log lines since last asked: no address, key or code in them.
+    func takeLog() -> [String]
     func disconnect()
 }
 
@@ -268,11 +275,21 @@ public protocol CoreLink: AnyObject, Sendable {
     func joinPhonePairing(_ id: String, app: LinkApp) async throws -> LinkComputer
     func beginPairing(qr: String, app: LinkApp) async throws -> PairingLink
     func connect(computerId: String, clientName: String, areas: [String]) async throws -> ConnectionLink
+    /// The environment a code names, when this core is paired with it: where it is now is taken from the code.
+    func pairedByCode(_ qr: String) throws -> LinkComputer?
     func forgetComputer(_ id: String) throws
     func shutdown() async
 }
 
+public extension ConnectionLink {
+    func reach() -> LinkReach { state() == .up ? .up : .trying }
+    func tryAgain() { networkChanged() }
+    func inFront(_ front: Bool) {}
+    func takeLog() -> [String] { [] }
+}
+
 public extension CoreLink {
+    func pairedByCode(_ qr: String) throws -> LinkComputer? { nil }
     func sharePhonePairing(_ id: String) throws {}
     func joinPhonePairing(_ id: String, app: LinkApp) async throws -> LinkComputer { throw PairingError.unreachable }
 }
@@ -284,6 +301,8 @@ public extension CoreLink {
 public struct CoreFactory: Sendable {
     public var invitations: @Sendable () throws -> [String] = { [] }
     public var withdrawInvitation: @Sendable (String) throws -> Void = { _ in }
+    /// The environment a pairing code names (its id), read from the code alone; nil when it isn't one.
+    public var environmentOfCode: @Sendable (String) -> String? = { _ in nil }
     public var makeForPrefix: @Sendable (String) throws -> CoreLink
     public var wipePrefix: @Sendable (String) throws -> Void
     public var wipeStore: @Sendable () throws -> Void

@@ -595,6 +595,24 @@ public enum ConnectionState: Hashable, Sendable {
     case unreachable(since: Int64?)
 }
 
+/// How it stands with reaching the environment, for the screen that waits for it: what the link's tries came to, never
+/// how long the screen has been up.
+public enum LinkReach: Hashable, Sendable {
+    case up
+    /// Dialling; too soon to say it can't be reached.
+    case trying
+    /// Several tries over every way known reached nothing. It goes on trying.
+    case cantReach
+    /// The environment answers, and says it isn't paired with this phone.
+    case notPaired
+}
+
+/// The code scanned is of an environment this phone is paired with already, and it was reached: nothing to pair.
+public struct AlreadyPaired: Error, Sendable {
+    public let host: PairedComputer
+    public init(host: PairedComputer) { self.host = host }
+}
+
 /// Which phone app is asking, for the client's answer to which cards to show it.
 public enum PhoneApp: String, Hashable, Sendable { case moss, code }
 

@@ -84,6 +84,7 @@ public final class PairingModel {
     private func dial(_ code: String) async {
         step = .checking
         do { step = .confirming(try await client.beginPairing(code: code)) }
+        catch let e as AlreadyPaired { step = .paired(e.host) }
         catch let e as PairingError { step = .failed(e) }
         catch { step = .failed(.unreachable) }
     }

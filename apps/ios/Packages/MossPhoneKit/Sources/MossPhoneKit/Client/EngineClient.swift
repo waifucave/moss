@@ -157,6 +157,12 @@ public protocol EngineClient: AnyObject, Sendable {
     /// The phone came back to the front (or the network changed): dial the computer again now. The core then follows every
     /// session it was following again from the last event it saw in each, in one pass. A client with no link does nothing.
     func networkChanged() async
+    /// How it stands with reaching the environment now.
+    func linkReach() async -> LinkReach
+    /// The person asked to try again: from the start, as when the app opens.
+    func tryAgain() async
+    /// The app is in front of the person, or was put away: in front, an environment that comes back is found within seconds.
+    func inFront(_ front: Bool) async
     /// The sessions the tab bar keeps live: the client never drops one of them to make room for another conversation.
     func keepFollowing(_ sessions: [String]) async
     /// A conversation that is neither on the bar nor on screen any more: no longer followed live.
@@ -215,6 +221,10 @@ public extension EngineClient {
     func setSessionIcon(session: String, icon: String?) async throws { throw IconsNotKept() }
     func setSessionLevel(session: String, level: String, confirmed: Bool) async throws -> LevelChange { throw LevelNotOffered() }
     func networkChanged() async {}
+    /// A client that can't tell more says only whether it is connected.
+    func linkReach() async -> LinkReach { await connectionState() == .connected ? .up : .cantReach }
+    func tryAgain() async { await networkChanged() }
+    func inFront(_ front: Bool) async {}
     func keepFollowing(_ sessions: [String]) async {}
     func stopFollowing(session: String) async {}
     func send(session: String, text: String, clientMessageId: String) async throws {

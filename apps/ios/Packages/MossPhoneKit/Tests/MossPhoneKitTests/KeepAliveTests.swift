@@ -116,4 +116,19 @@ final class KeepAliveTests: XCTestCase {
         link.heard(.connected)
         XCTAssertFalse(link.reconnecting)
     }
+
+    /// Past the window the quiet line stays while the link says it is too soon to tell, and the notice comes once it can't be reached.
+    func testTheNoticeComesWhenItIsTrueNotWhenATimeIsUp() async {
+        let c = FakeEngineClient(scenario: .idle)
+        await c.setReach(.trying)
+        let link = LinkKeeper(client: c, window: .milliseconds(100))
+        link.start()
+        await c.dropLink()
+        await barEventually("the quiet line") { link.reconnecting }
+        try? await Task.sleep(for: .milliseconds(700))
+        XCTAssertTrue(link.reconnecting)
+        await c.setReach(.cantReach)
+        await barEventually("the notice") { !link.reconnecting }
+        link.stop()
+    }
 }
