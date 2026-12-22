@@ -3,7 +3,7 @@
 // The "Always allow" sentence stays beside its button, in plain words (card-summary.ts `mainFieldNames`, `mainView`; sealed-pages.ts `ownCardPage`).
 import { describe, expect, test } from "bun:test";
 import { alwaysSentence, mainFieldNames, ruleSentence, summarize } from "../src/main/card-summary";
-import { ownCardPage } from "../src/main/sealed-pages";
+import { fieldPage, ownCardPage } from "../src/main/sealed-pages";
 import { noInternetCard } from "../../../packages/core/src/local-model/card";
 
 const LONG = "/private/var/folders/q2/p1t6rgxj5fj32g1dc7dmd49r0000gn/T/clv-ui-opFplT/user/.acceptance/story_of_egypt.md";
@@ -217,4 +217,10 @@ test("the no-internet card is its title, one plain sentence with no label, Wait 
   expect(page).not.toContain("<details");
   expect(page).not.toContain('class="fname"');
   expect(page.indexOf(">Wait<")).toBeLessThan(page.indexOf(">Allow<"));
+});
+
+test("where a part places the no-internet card's fields, its sentence is a step quieter than its title", () => {
+  const value = { type: "text" as const, text: "LFM3-VL 2B answers until the connection is back." };
+  expect(fieldPage({ cardId: "card_x", token: "se_1", field: "what", value, quiet: true })).toContain('<p class="text quiet">');
+  expect(fieldPage({ cardId: "card_x", token: "se_1", field: "what", value })).toContain('<p class="text">');
 });
