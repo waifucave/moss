@@ -24,6 +24,7 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
 
 /** An environment's screen, opened where the environments are listed (MOSS Code's Environments, MOSS's Files). */
 class EnvironmentScreenTest {
@@ -66,7 +67,8 @@ class EnvironmentScreenTest {
 }
 
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [35])
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
+@Config(sdk = [35], qualifiers = "w412dp-h915dp-xxhdpi")
 class EnvironmentScreenRowTest {
     @get:Rule val rule = createAndroidComposeRule<ComponentActivity>()
 
@@ -78,7 +80,11 @@ class EnvironmentScreenRowTest {
             EnvironmentScreenHost(shown, c, PhoneApp.code, "MOSS Code", null, {}) { EnvironmentScreenRow("Notebook") }
         } } }
         rule.onNodeWithTag("environment-screen").performClick()
-        rule.waitUntil(10_000) { shown.value?.step == Step.Unpaired }
+        rule.waitForIdle()
+        assertNotNull("the row's press opened nothing", shown.value)
+        assertEquals("Notebook", shown.value?.name)
+        rule.mainClock.advanceTimeBy(1_000)
+        assertEquals(Step.Unpaired, shown.value?.step)
         rule.onNodeWithText("This phone isn't paired with Notebook yet.").assertIsDisplayed()
         rule.onNodeWithTag("environment-screen-pair").performClick()
         rule.waitForIdle()
