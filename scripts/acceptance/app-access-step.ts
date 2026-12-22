@@ -3,7 +3,9 @@
 // answered over the app's methods, the list in Settings is read back, and a change there counts at once. A coding session's call
 // waits for the answer; a bot's is told at once that the answer is open, and the bot hears it as a message. The person's
 // own browser is what is asked for, as every system has it and nothing has to be opened: refused, js says so; allowed once, js goes
-// on to a browser that isn't connected in this run.
+// on to a browser that isn't connected in this run. On a runner of Linux or Windows an ordinary app follows: Mousepad or Notepad, opened by
+// OpenSky, asked for by its name, read once allowed, and shown in Settings with its own icon.
+import { spawnSync } from "node:child_process";
 import { callTurn, fail, pluginsListing, until, type ExampleCtx } from "./example-steps";
 import { scaled } from "./time-scale";
 
@@ -43,6 +45,35 @@ export async function appAccessStep(ctx: ExampleCtx, session: string, bot: strin
     if (more[0]!.label !== session) fail(`${what}: its second answer reads ${JSON.stringify(more[0]!.label)}, not "${session}"`);
     if (!/all bots/.test(card.say?.always ?? "")) fail(`${what}: the card doesn't say how far Always allow reaches`);
   };
+  // Only on a runner: elsewhere it would open an app on somebody's screen.
+  const ordinaryApp = async (): Promise<string> => {
+    const windows = process.platform === "win32";
+    if (process.env.CI !== "true" || process.platform === "darwin") return "an ordinary app: not run here";
+    if (!windows) {
+      if (Bun.which("mousepad") === null) return "an ordinary app: not run, Mousepad is not installed";
+      // What a desktop's login does, and this display had none: the person's service manager learns where the desktop is.
+      const told = spawnSync("systemctl", ["--user", "import-environment", "DISPLAY", "XAUTHORITY", "DBUS_SESSION_BUS_ADDRESS"], { encoding: "utf8", timeout: 10_000 });
+      if (told.status !== 0) fail(`the runner's service manager didn't take the display: ${told.stderr || told.error}`);
+    }
+    const name = windows ? "Notepad" : "Mousepad";
+    const open = `await cua.getApp("${name}");`;
+    const refusedOnce = await answer(open, "refuse");
+    const row = refusedOnce.asked[0]?.accessRow ?? fail(`${name}: no card, and js said: ${refusedOnce.text.slice(0, 400)}`);
+    try {
+      one(name, refusedOnce.asked, row, new RegExp(`^Allow .+ to use .*${name}\\?$`));
+      if (!/does not allow OpenSky/.test(refusedOnce.text)) fail(`${name} refused, js said: ${refusedOnce.text.slice(0, 300)}`);
+      const computer = (await rows()).computer;
+      await ctx.rpc.request("settings.set", { computer, id: row, value: "always" });
+      const allowed = await answer(open, "refuse");
+      if (allowed.asked.length > 0) fail(`${name} set to Always allow, the next call still raised a card`);
+      if (/^SAID:/.test(allowed.text) || !allowed.text.includes(name)) fail(`${name} allowed, js said: ${allowed.text.slice(0, 400)}`);
+      const { png } = await ctx.rpc.request<{ png: string | null }>("settings.icon", { computer, id: row });
+      if (png === null || !png.startsWith("iVBORw0KGgo")) fail(`${name} has no icon in Settings`);
+      return `${name}: one card, refused; set to Always allow in Settings it was opened and read with no card, and Settings has its icon (${Math.round((png!.length * 3) / 4)} bytes)`;
+    } finally {
+      spawnSync(windows ? "taskkill" : "pkill", windows ? ["/f", "/im", "notepad.exe"] : ["-x", "mousepad"], { timeout: 10_000 });
+    }
+  };
   const lines: string[] = [];
   const browse = 'const own = await cua.browsers.get("extension"); await own.tabs.new("about:blank"); nodeRepl.write("OPENED");';
 
@@ -77,6 +108,8 @@ export async function appAccessStep(ctx: ExampleCtx, session: string, bot: strin
   one("a bot's call", its, BROWSER, /^Allow .+ to use your own browser\?$/, "Allow until MOSS restarts");
   await until("the bot to hear the answer", 60_000, async () => (JSON.stringify(await ctx.history(bot)).includes("The person doesn't want you to use their own browser") ? true : undefined));
   lines.push("a bot: told at once that the answer is open, its card answered, and it heard the answer");
+
+  lines.push(await ordinaryApp());
 
   return lines.join("; ");
 }

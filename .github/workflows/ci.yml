@@ -377,7 +377,7 @@ jobs:
         if: env.WORKSPACES == 'true' && runner.os != 'Windows'
         run: bun plugins/moss/plugins/opensky/scripts/fetch-runtime.ts
 
-      - name: OpenSky's runtime, for the browser-only plugin's rows
+      - name: OpenSky's runtime, for Linux's and Windows' plugin's rows
         if: env.WORKSPACES == 'true' && runner.os != 'Windows'
         run: bun plugins/moss/plugins/opensky-browser/scripts/fetch-runtime.ts
 
@@ -700,7 +700,7 @@ jobs:
       - name: OpenSky's runtime, for the opensky plugin's server rows
         run: bun plugins/moss/plugins/opensky/scripts/fetch-runtime.ts
 
-      - name: OpenSky's runtime, for the browser-only plugin's rows
+      - name: OpenSky's runtime, for Linux's and Windows' plugin's rows
         run: bun plugins/moss/plugins/opensky-browser/scripts/fetch-runtime.ts
 
       - name: Workspaces · test (on a private Secret Service)
@@ -2672,10 +2672,10 @@ jobs:
         env:
           NODE_AUTH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
-      # The browser-only OpenSky plugin's runtime at its pin, checked against the pin's SHA-256 before it is
+      # Linux's and Windows' OpenSky runtime at its pin, checked against the pin's SHA-256 before it is
       # unpacked (as the workspaces jobs fetch it): these engines run from the checkout, so without it the
       # plugin's launcher finds no runtime folder and the server never lists.
-      - name: OpenSky's runtime, for the browser-only plugin's server rows
+      - name: OpenSky's runtime, for Linux's and Windows' plugin's server rows
         run: bun plugins/moss/plugins/opensky-browser/scripts/fetch-runtime.ts
 
       # The `computers` unit's link sidecar (lane XC), as on macOS above.
@@ -2709,6 +2709,11 @@ jobs:
       - name: The Creative plugin's editor builds from its pinned files
         if: matrix.unit == 'creative'
         run: bun scripts/ci/stage-source-builds.ts plugins/creative
+
+      # An ordinary app, and what MOSS's own packages recommend for OpenSky to work Linux's apps with (scripts/acceptance/app-access-step.ts).
+      - name: An ordinary app, and the desktop's accessibility interface
+        if: matrix.unit == 'browser'
+        run: bash scripts/ci/apt-retry.sh install -y -qq --no-install-recommends at-spi2-core python3-gi gir1.2-atspi-2.0 gir1.2-gtk-3.0 xdotool xclip mousepad
 
       - name: Acceptance on Linux · ${{ matrix.unit }}
         # No window manager on purpose: the window rows are written for a window that is not focused or shown (offscreen), and a manager
@@ -2910,10 +2915,10 @@ jobs:
         env:
           NODE_AUTH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
-      # The browser-only OpenSky plugin's runtime at its pin, checked against the pin's SHA-256 before it is
+      # Linux's and Windows' OpenSky runtime at its pin, checked against the pin's SHA-256 before it is
       # unpacked (as the workspaces jobs fetch it): these engines run from the checkout, so without it the
       # plugin's launcher finds no runtime folder and the server never lists.
-      - name: OpenSky's runtime, for the browser-only plugin's server rows
+      - name: OpenSky's runtime, for Linux's and Windows' plugin's server rows
         run: bun plugins/moss/plugins/opensky-browser/scripts/fetch-runtime.ts
 
       # MOSS's coding agent on Windows starts only once `moss-core sandbox setup` has been run (the fence's pool of principals and its launcher), as the
