@@ -90,6 +90,8 @@ public final class GuideRun: NSObject, NSWindowDelegate {
             // An entry of an older copy is known from macOS's own line about the reading just made.
             var older = known
             if let a = answer, looks > 0, !a.screen || a.control == .off {
+                // The window doesn't wait for the log, which can take a while.
+                DispatchQueue.main.async { MainActor.assumeIsolated { if self.shown == nil { self.flow.guide.facts = a; self.show() } } }
                 usleep(700_000)
                 older = Set([GuidePermission.screen, .control].filter { $0 == .screen ? !a.screen : a.control == .off }.filter { Permissions.olderEntry(id: id, service: $0.service) })
             }
@@ -190,10 +192,10 @@ public final class GuideRun: NSObject, NSWindowDelegate {
                 switch a {
                 case .clear(let p):
                     // The command knows an app only once Launch Services does.
-                    LSRegisterURL(app as CFURL, true)
+                    let known = LSRegisterURL(app as CFURL, true)
                     let r = Permissions.clearArgs(id: id, p).map { OwnProcess.tool("/usr/bin/tccutil", $0, seconds: 10) }
                     line = ["did": "clear", "permission": p.rawValue, "ok": r?.status == 0]
-                    if let r = r, r.status != 0 { line["why"] = String(String(decoding: r.output, as: UTF8.self).prefix(120)) }
+                    if let r = r, r.status != 0 { line["registered"] = Int(known); line["why"] = String(String(decoding: r.output, as: UTF8.self).prefix(120)) }
                 case .ask(let p):
                     // Through Launch Services and to the front: macOS showed and listed nothing for a request made from the background.
                     let r = OwnProcess.tool("/usr/bin/open", ["-n", "-W", "-a", app.path, "--args", "--ask", p.rawValue], seconds: 10)

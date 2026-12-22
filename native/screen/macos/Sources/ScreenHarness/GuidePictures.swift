@@ -7,7 +7,8 @@ import ScreenCaptureKit
 /// the states are given, and nothing is asked of macOS.
 enum GuidePictures {
     private static let id = "com.waifucave.moss.screen.guide-check"
-    private static let app = URL(fileURLWithPath: NSTemporaryDirectory()).appendingPathComponent("MOSS Screen.app")
+    /// In a hidden folder of the home, as the engine's own copy is: macOS's commands don't know an app that lies in a temporary folder.
+    private static let app = URL(fileURLWithPath: NSHomeDirectory()).appendingPathComponent(".moss-guide-check/MOSS Screen.app")
 
     /// The app as a release lays it out, with MOSS's own icon (`apps/moss/build/icon.icns`, from the repository this runs in): a missing icon is red.
     static func layOut(version: String = "0.0.1") {
