@@ -70,6 +70,7 @@
 // to a sibling folder: on 2026-11-13 the inside home turned rows 48, 50 and 55 red on three product bugs a sibling home
 // had hidden (a bot's Write into its scratch refused as a project's `.moss`; a pasted `bun -e` server refused by the
 // load guard under a dot-folder; a wrapped skill folder missing from Glossary), the last two in a shipped build.
+import { PLACED_EDITORS, placeEditors } from "./placed-editors";
 import { bundledFailure } from "./bundled-failed";
 import { spawn, spawnSync, type ChildProcess } from "node:child_process";
 import { createHash, createPublicKey, generateKeyPairSync, type KeyObject, randomBytes, randomUUID, sign } from "node:crypto";
@@ -461,6 +462,8 @@ const keychain = (copyUpgrade ? undefined : kept_?.keychain) ?? join(root, "kc",
 const answerKeyFile = answerKeyFileFor(keychain);
 const stubBin = join(root, "bin", "moss-core-stub");
 for (const d of [home, userHome, logs, dirname(keychain), dirname(stubBin)]) mkdirSync(d, { recursive: true, mode: 0o700 });
+// Editor builds that are not released yet (placed-editors.ts), in the picture-craft job alone.
+for (const name of placeEditors(process.env[PLACED_EDITORS], home)) console.log(`acceptance: ${name} is in the home as if it had been fetched`);
 const service = (copyUpgrade ? undefined : kept?.service) ?? `com.waifucave.moss.core.test.acceptance-${randomBytes(4).toString("hex")}`;
 const dummyKey = kept?.key ?? `sk-ant-acceptance-dummy-${randomBytes(12).toString("hex")}`;
 // An upgrade writes a file of its own: the old run's is already there.

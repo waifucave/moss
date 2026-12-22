@@ -1,4 +1,18 @@
 {
+  "wordcraft": [
+    {"name": "selected", "steps": [{"run": ["select.text", {"text": "Subscriptions up 18 percent"}]}]},
+    {"name": "outline", "steps": [{"press": "[aria-label=Outline]"}]},
+    {"name": "options", "steps": [{"run": ["select.text", {"text": "Subscriptions up 18 percent"}]}, {"press": "[aria-label='All options']"}]},
+    {"name": "file", "steps": [{"press": "[data-quiet-file]"}]},
+    {"name": "share", "steps": [{"press": "[data-quiet-main]"}]},
+    {"name": "more", "steps": [{"from": "middle", "x": 211, "y": 264}], "sizes": ["wide"]},
+    {"name": "home", "steps": [{"run": ["ui.tab", {"tab": "Home"}]}]},
+    {"name": "insert", "steps": [{"run": ["ui.tab", {"tab": "Insert"}]}]},
+    {"name": "comments", "steps": [{"run": ["select.text", {"text": "Subscriptions up 18 percent"}]}, {"run": ["review.newComment", {"text": "Which plan grew most?"}]}, {"run": ["view.commentsPane", {"value": true}]}]},
+    {"name": "print", "steps": [{"press": "[data-quiet-file]"}, {"press": "[data-office-page='page:print']"}]},
+    {"name": "info", "steps": [{"press": "[data-quiet-file]"}, {"press": "[data-office-page='page:info']"}], "sizes": ["wide"]},
+    {"name": "picture", "steps": [{"run": ["insert.shape", {"kind": "roundedRectangle"}]}]}
+  ],
   "gridcraft": [
     {"name": "sheets", "steps": [{"press": "[aria-label=Sheets]"}]},
     {"name": "options", "steps": [{"press": "[aria-label='All options']"}]},

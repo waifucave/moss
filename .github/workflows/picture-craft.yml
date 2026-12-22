@@ -42,7 +42,7 @@ on:
         type: boolean
         default: false
       web_builds:
-        description: "Same-commit web builds for the five bundled editors, e.g. vectorcraft=123,gridcraft=456. Empty uses the release pins."
+        description: "Same-commit web builds, e.g. vectorcraft=123,deckcraft=456. Empty uses the release pins."
         type: string
         default: ""
 

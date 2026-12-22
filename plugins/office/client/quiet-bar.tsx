@@ -25,6 +25,11 @@ interface Words {
 }
 
 const WORDS: Partial<Record<AppId, Words>> = {
+  wordcraft: {
+    left: "Outline",
+    main: { label: "Share", ask: "main" },
+    pages: [["page:export", "Export…"], ["page:print", "Print…"], ["page:info", "About this document"]],
+  },
   gridcraft: {
     left: "Sheets",
     main: { label: "Share", ask: "main" },

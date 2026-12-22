@@ -1,0 +1,1459 @@
+diff --git a/apps/wordcraft-web/src/web.rs b/apps/wordcraft-web/src/web.rs
+index 9331f71..b007574 100644
+--- a/apps/wordcraft-web/src/web.rs
++++ b/apps/wordcraft-web/src/web.rs
+@@ -24,6 +24,8 @@ use wordcraft_ui_egui::{Services, WordApp};
+ mod font_store;
+ #[path = "moss_symbols.rs"]
+ mod moss_symbols;
++#[path = "moss_quiet_web.rs"]
++mod moss_quiet_web;
+ const CANVAS_ID: &str = "wordcraft_canvas";
+ const LOADING_ID: &str = "wordcraft_loading";
+ 
+@@ -45,6 +47,7 @@ pub fn start() {
+         // on the canvas (`host`). The host guards leaving the page, so this one doesn't.
+         let bridge = crate::host::Bridge::detect(&canvas);
+         let app_bridge = bridge.clone();
++        let quiet_canvas = canvas.clone();
+         let dirty = Rc::new(Cell::new(false));
+         let mut options = eframe::WebOptions::default();
+         if query().contains("webgl")
+@@ -62,6 +65,22 @@ pub fn start() {
+                     }
+                     let ctx = cc.egui_ctx.clone();
+                     moss_symbols::install(&ctx);
++                    // MOSS's panel: the Quiet parts, in the theme the panel sends.
++                    if app_bridge.is_some() {
++                        use wordcraft_ui_egui::moss_quiet as quiet;
++                        quiet::host(true);
++                        let wake = waker(&ctx);
++                        moss_quiet_web::connect("wordcraft", &quiet_canvas, move |what| {
++                            quiet::ask(what);
++                            wake();
++                        });
++                        let wake = waker(&ctx);
++                        moss_quiet_web::theme("wordcraft", &quiet_canvas, move |theme, dark| {
++                            if wordcraft_ui_egui::quiet::receive(theme, dark).is_some() {
++                                wake();
++                            }
++                        });
++                    }
+                     // Fonts the user added on an earlier visit (#582); the app notices them arrive.
+                     font_store::load_all(ctx.clone());
+ 
+@@ -246,6 +265,13 @@ impl eframe::App for WebShell {
+     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
+         // No `embed::before_ui`: it fits and routes a native window, and the page's canvas is neither.
+         self.app.ui(ui);
++        // What this frame showed: its cards, and what it wants of the panel.
++        if wordcraft_ui_egui::moss_quiet::hosted() {
++            moss_quiet_web::tell(&wordcraft_ui_egui::moss_quiet::told());
++            for what in wordcraft_ui_egui::moss_quiet::wanted() {
++                moss_quiet_web::want(what);
++            }
++        }
+     }
+ }
+ 
+diff --git a/crates/ui-egui/src/app.rs b/crates/ui-egui/src/app.rs
+index 498beb9..007c0c8 100644
+--- a/crates/ui-egui/src/app.rs
++++ b/crates/ui-egui/src/app.rs
+@@ -229,6 +229,13 @@ impl WordApp {
+             .alt_code_pages(AltCodePages::new(ansi, oem))
+             .set(ComponentSet::Productivity);
+         env.motion = self.ui.animations.motion_drawn(self.software_drawing);
++        // MOSS: in its panel, its colours and its appearance, whatever the settings say.
++        if let Some((theme, dark)) = crate::quiet::theme() {
++            env = env.mode(if dark { craft::theme::ModeChoice::Dark } else { craft::theme::ModeChoice::Light });
++            if let Some(theme) = theme {
++                env = env.library_theme(theme);
++            }
++        }
+         env.sizes = std::sync::Arc::clone(&APP_SIZES);
+         env
+     }
+diff --git a/crates/ui-egui/src/app/commands.rs b/crates/ui-egui/src/app/commands.rs
+index 68bccb8..0204400 100644
+--- a/crates/ui-egui/src/app/commands.rs
++++ b/crates/ui-egui/src/app/commands.rs
+@@ -39,6 +39,7 @@ impl WordApp {
+     /// Close, Envelopes, Labels and Finish & Merge on a document with unsaved changes first ask
+     /// Save / Don't Save / Cancel, and the command runs once that is answered (`ui.saveChanges`).
+     pub fn run(&mut self, id: &str, params: Value) -> Result<Value, String> {
++        crate::quiet::ran(id);
+         if id == "file.close"
+             && let Some(result) = self.raise_closing()
+         {
+diff --git a/crates/ui-egui/src/app/frame.rs b/crates/ui-egui/src/app/frame.rs
+index 0242d08..96cf91d 100644
+--- a/crates/ui-egui/src/app/frame.rs
++++ b/crates/ui-egui/src/app/frame.rs
+@@ -76,6 +76,11 @@ impl WordApp {
+     /// shell's regions; a window another command swapped in mid-draw returns none.
+     pub(super) fn paint_window(&mut self, ui: &mut egui::Ui) -> ShellRegions {
+         crate::announce::expose(self, ui.ctx());
++        // MOSS: in its panel the pages have the whole window ([`crate::quiet`]).
++        let hosted = crate::moss_quiet::hosted();
++        if hosted {
++            crate::quiet::begin(self, ui.ctx());
++        }
+         if self.chrome.ribbon_context_menu {
+             self.chrome.ribbon_context_menu_tick = self.chrome.ribbon_context_menu_tick.wrapping_add(1);
+         }
+@@ -100,7 +105,11 @@ impl WordApp {
+             .screen_mode(Bind::given(mode))
+             .dropped(Bind::given(dropped))
+             .window_title(self.window_title())
+-            .page(self.ui.backstage, crate::backstage::scope(), |_| None, crate::backstage::show)
++            .page(self.ui.backstage, crate::backstage::scope(), |_| None, crate::backstage::show);
++        let shell = if hosted {
++            shell
++        } else {
++            shell
+             .title_bar(WordApp::title_bar_slot_version, chrome::title_bar::show)
+             .top(Slot::new("screenBar").screen_bar(), WordApp::screen_bar_slot_version, chrome::screen_bar::show)
+             // The ribbon is a tab strip over a group row: its slots are as tall as it is and stack it. A slot of the
+@@ -128,10 +137,16 @@ impl WordApp {
+             // the default size (one options bar high) clips it, so a press on it reached nothing.
+             .top(Slot::new("languagePack").size(SlotSize::Content).visible(language_packs::bar_offer(self)), |_| None, language_packs::pack_bar)
+             .status(true, WordApp::status_bar_slot_version, chrome::status_bar::show)
+-            .body(|ui, _cx, app: &mut WordApp| {
++        };
++        let shell = shell
++            .body(|ui, cx, app: &mut WordApp| {
+                 if stale(app) {
+                     return;
+                 }
++                if hosted {
++                    crate::quiet::body(app, ui, cx, &stale);
++                    return;
++                }
+                 if !app.has_document() {
+                     // The page area offers Blank document, Browse… and Home, so the empty window
+                     // is not a dead end (#3126). The page itself stays empty until one is made or
+@@ -164,7 +179,7 @@ impl WordApp {
+         // Keytips run outside the ribbon slots so legacy sequences and their hint still work when
+         // no ribbon shows (Focus, Full Screen View) and anchor under the slim screen bar.
+         let ribbon_visible =
+-            !self.ui.backstage && (out.screen_mode == craft::ui::shell::ScreenMode::Standard || self.ribbon_dropped) && !out.panels_hidden;
++            !hosted && !self.ui.backstage && (out.screen_mode == craft::ui::shell::ScreenMode::Standard || self.ribbon_dropped) && !out.panels_hidden;
+         let ribbon = match ribbon_out.into_inner() {
+             Some(r) => {
+                 self.chrome.last_ribbon = Some(craft::menu::RibbonOutput {
+diff --git a/crates/ui-egui/src/backstage.rs b/crates/ui-egui/src/backstage.rs
+index 07fb8f8..2c0ed80 100644
+--- a/crates/ui-egui/src/backstage.rs
++++ b/crates/ui-egui/src/backstage.rs
+@@ -191,7 +191,10 @@ pub(crate) fn show(ui: &mut Ui, cx: &mut BodyCx<'_>, app: &mut WordApp) {
+     let current = app.ui.backstage_page.clone();
+     // The row starts at the reading start, so the side menu is at the right in a mirrored interface.
+     let _ = Row::new().fill().show(ui, |ui, _| {
+-        side_menu(ui, band, &current, has_document, &choice);
++        // MOSS: the page has the whole panel; its name opens the others ([`quiet_head`]).
++        if !crate::moss_quiet::hosted() {
++            side_menu(ui, band, &current, has_document, &choice);
++        }
+         let print = current == "print";
+         // Stacked rows' spacing between a page's controls, as production's (Browse… over Browse in WordCraft…).
+         // The page stands on the window's background (production's `t.ribbon`, #f9f9f9 light), not the white panel,
+@@ -202,7 +205,12 @@ pub(crate) fn show(ui: &mut Ui, cx: &mut BodyCx<'_>, app: &mut WordApp) {
+             body = body.scroll(Scroll::vertical());
+         }
+         let _ = body.show(ui, |ui, _| {
+-            ui.add_space(page_band);
++            if crate::moss_quiet::hosted() {
++                ui.add_space((crate::moss_quiet::TOP - 24.0).max(0.0));
++                quiet_head(ui, &current, has_document, &choice);
++            } else {
++                ui.add_space(page_band);
++            }
+             page_body(ui, app, &current);
+         });
+     });
+@@ -234,6 +242,23 @@ fn page_body(ui: &mut Ui, app: &mut WordApp, page: &str) {
+     }
+ }
+ 
++/// MOSS: Back, and the page's name, which opens the list of the others.
++fn quiet_head(ui: &mut Ui, current: &str, has_document: bool, choice: &MenuChoice) {
++    let _ = Row::new().show(ui, |ui, _| {
++        let _ = IconButton::command(IconSpec::svg(IconId::new("chevronLeft")), BackstagePageCommand::Back).show(ui);
++        let name = PAGES.iter().find(|(id, _, _)| *id == current).map_or("File", |(_, name, _)| *name);
++        let face = Button::new(label(name)).id_salt("backstage-quiet-pages").variant(Variant::GHOST);
++        let _ = crate::ribbon::common::menu_button(ui, face, label("File"), None, |ui, _| {
++            for (id, name, _) in PAGES {
++                let on = has_document || works_without_document(id);
++                if craft::ui::menu::MenuItem::new(label(name)).enabled(on).show(ui).ran {
++                    *choice.page.borrow_mut() = Some(id);
++                }
++            }
++        });
++    });
++}
++
+ /// The side menu: Back, one button per page (the page buttons are one inspected region, from which
+ /// the keytips take their rects), then About.
+ fn side_menu(ui: &mut Ui, band: f32, current: &str, has_document: bool, choice: &MenuChoice) {
+diff --git a/crates/ui-egui/src/canvas.rs b/crates/ui-egui/src/canvas.rs
+index 35d3e1b..ba498ed 100644
+--- a/crates/ui-egui/src/canvas.rs
++++ b/crates/ui-egui/src/canvas.rs
+@@ -699,6 +699,17 @@ fn navigation_options(animations: bool) -> NavigationOptions {
+ }
+ 
+ /// The session's view settings as the page view's state for this pass.
++/// MOSS: the width the pages had in the last pass.
++fn state_room(app: &WordApp) -> f32 {
++    app.canvas.shown.rect.width()
++}
++
++/// MOSS: whether the pages are fitted to a panel narrower than they are ([`crate::quiet::fits_the_panel`]).
++fn fitted(app: &WordApp, room: f32) -> bool {
++    let page = wordcraft_engine::cmd::page::sect(&app.session).page_w;
++    app.session.view.mode == wordcraft_layout::ViewMode::Print && room.is_finite() && room > 0.0 && crate::quiet::fits_the_panel(app, page, room)
++}
++
+ fn sync_view_state(app: &WordApp, state: &mut PageViewState) {
+     let v = &app.session.view;
+     let web = v.mode != wordcraft_layout::ViewMode::Print;
+@@ -719,9 +730,13 @@ fn sync_view_state(app: &WordApp, state: &mut PageViewState) {
+     // percent (`show_pages`): the view keeps its exact zoom while it rounds to the session's, or the rounding would
+     // move the place under the pointer on the next pass.
+     let session_zoom = f64::from(if v.zoom.is_finite() { v.zoom.clamp(0.1, 5.0) } else { 1.0 });
+-    if (state.zoom * 100.0).round() != (session_zoom * 100.0).round() {
++    if (state.zoom * 100.0).round() != (session_zoom * 100.0).round() && !fitted(app, state_room(app)) {
+         state.zoom = session_zoom;
+     }
++    // MOSS: a page wider than the panel is fitted to it, on screen only.
++    if fitted(app, state_room(app)) {
++        state.fit = Fit::Width;
++    }
+     state.display = if web || v.fit == "onePage" || v.fit == "pageWidth" || v.single_column { PageDisplay::Single } else { PageDisplay::Columns };
+     state.hide_white_space = v.hide_white_space && v.mode == wordcraft_layout::ViewMode::Print && !editing_part;
+ }
+@@ -953,7 +968,7 @@ fn show_pages(app: &mut WordApp, ui: &mut Ui, layout: &Arc<DocLayout>, full: Rec
+                             let r = Rect::from_min_size(top_left, vec2((c.width * s).max(2.0), c.height * s)).expand2(vec2(40.0, 60.0));
+                             fix.delta = (
+                                 overshoot((r.min.x, r.max.x), (body.rect.min.x, body.rect.max.x)),
+-                                overshoot((r.min.y, r.max.y), (body.rect.min.y, body.rect.max.y)),
++                                overshoot((r.min.y, r.max.y), (body.rect.min.y, crate::quiet::clear_of_the_bar(body.rect))),
+                             );
+                         }
+                         None => {
+@@ -1005,7 +1020,7 @@ fn show_pages(app: &mut WordApp, ui: &mut Ui, layout: &Arc<DocLayout>, full: Rec
+         let top_left = rect.min + vec2(c.x * s, c.top * s);
+         let r = Rect::from_min_size(top_left, vec2((c.width * s).max(2.0), c.height * s)).expand2(vec2(40.0, 60.0));
+         fix.delta =
+-            (overshoot((r.min.x, r.max.x), (body_rect.min.x, body_rect.max.x)), overshoot((r.min.y, r.max.y), (body_rect.min.y, body_rect.max.y)));
++            (overshoot((r.min.x, r.max.x), (body_rect.min.x, body_rect.max.x)), overshoot((r.min.y, r.max.y), (body_rect.min.y, crate::quiet::clear_of_the_bar(body_rect))));
+         fix.go_to = None;
+     }
+     // A jump to a page that was not placed at all (`go_to`) puts the caret's line at the view's top edge: the follow
+@@ -1055,7 +1070,7 @@ fn show_pages(app: &mut WordApp, ui: &mut Ui, layout: &Arc<DocLayout>, full: Rec
+     if zoomed && state.fit == Fit::None {
+         let pct = (state.zoom * 100.0).round().clamp(10.0, 500.0);
+         let _ = app.run("view.zoom", json!({"value": pct}));
+-    } else {
++    } else if !fitted(app, state_room(app)) {
+         sync_fit_zoom(app, state.zoom);
+     }
+     let caret_span = caret.as_ref().and_then(|c| {
+diff --git a/crates/ui-egui/src/icons.rs b/crates/ui-egui/src/icons.rs
+index 7d716b0..597b41f 100644
+--- a/crates/ui-egui/src/icons.rs
++++ b/crates/ui-egui/src/icons.rs
+@@ -408,6 +408,11 @@ pub fn id(name: &'static str) -> IconId {
+     }
+ }
+ 
++/// MOSS: the drawing of `name`, painted where a part of the panel's own needs it ([`crate::quiet`]).
++pub(crate) fn mark(p: &Painter, r: Rect, name: &str, c: Color32) {
++    moss_icons::paint(p, r, name, c, false);
++}
++
+ /// The icon `name` shows in a ribbon button or group: the icon is drawn as text in the interface font
+ /// when it shows a letter or a symbol (see `glyphs`), else it is the SVG document of [`id`].
+ pub fn spec(name: &'static str) -> IconSpec<'static> {
+diff --git a/crates/ui-egui/src/lib.rs b/crates/ui-egui/src/lib.rs
+index 856fcab..56f1b63 100644
+--- a/crates/ui-egui/src/lib.rs
++++ b/crates/ui-egui/src/lib.rs
+@@ -53,6 +53,8 @@ pub(crate) mod language_packs;
+ mod local_time;
+ pub mod md_source;
+ pub mod mini_toolbar;
++#[allow(dead_code)]
++pub mod moss_quiet;
+ pub mod objects;
+ pub mod options;
+ /// The window identity of the channel this build runs as (stable or Nightly).
+@@ -64,6 +66,9 @@ pub mod previews;
+ pub mod print_page;
+ pub mod printing;
+ pub mod proofing_pane;
++pub mod quiet;
++#[cfg(test)]
++mod quiet_tests;
+ pub mod read_aloud;
+ mod restrict_pane;
+ pub mod ribbon;
+diff --git a/crates/ui-egui/src/mini_toolbar.rs b/crates/ui-egui/src/mini_toolbar.rs
+index 5a57802..65c5091 100644
+--- a/crates/ui-egui/src/mini_toolbar.rs
++++ b/crates/ui-egui/src/mini_toolbar.rs
+@@ -113,7 +113,8 @@ pub(crate) fn show(app: &mut WordApp, ui: &mut Ui, body: &PageBody<'_>) {
+     if app.canvas.mini_dismissed.as_ref().is_some_and(|d| *d != app.session.sel) {
+         app.canvas.mini_dismissed = None;
+     }
+-    if !app.ui.mini_toolbar || !visible(app) {
++    // MOSS: the bubble is the bar of what is selected ([`crate::quiet`]).
++    if crate::moss_quiet::hosted() || !app.ui.mini_toolbar || !visible(app) {
+         app.canvas.list_preview = None;
+         if app.canvas.command_previewed.is_some() {
+             ui.ctx().request_repaint();
+diff --git a/crates/ui-egui/src/panes.rs b/crates/ui-egui/src/panes.rs
+index d259b4f..02498e9 100644
+--- a/crates/ui-egui/src/panes.rs
++++ b/crates/ui-egui/src/panes.rs
+@@ -178,6 +178,19 @@ fn pane_body(app: &mut WordApp, ui: &mut Ui, pane: Pane) {
+     }
+ }
+ 
++/// MOSS: a pane's name, its body and its closing, for the card it is shown in ([`crate::quiet`]).
++pub(crate) fn quiet_title(pane: Pane) -> &'static str {
++    tl!(pane.title())
++}
++
++pub(crate) fn quiet_body(app: &mut WordApp, ui: &mut Ui, pane: Pane) {
++    pane_body(app, ui, pane);
++}
++
++pub(crate) fn quiet_close(app: &mut WordApp, pane: Pane) {
++    host::close(app, pane);
++}
++
+ impl PaneContent<Pane> for Content<'_, '_> {
+     fn spec(&self, pane: &Pane) -> PaneSpec {
+         pane.spec(&self.size)
+diff --git a/crates/ui-egui/src/panes/host.rs b/crates/ui-egui/src/panes/host.rs
+index 68344fe..4ddde17 100644
+--- a/crates/ui-egui/src/panes/host.rs
++++ b/crates/ui-egui/src/panes/host.rs
+@@ -111,7 +111,7 @@ pub(crate) fn dock_command(app: &mut WordApp, p: &Value) -> Result<Value, String
+     Ok(json!({"pane": key, "dock": name}))
+ }
+ 
+-fn close(app: &mut WordApp, pane: Pane) {
++pub(super) fn close(app: &mut WordApp, pane: Pane) {
+     match pane.close_command() {
+         Some(id) => {
+             let _ = app.run(id, json!({"value": false}));
+diff --git a/crates/ui-egui/src/quiet.rs b/crates/ui-egui/src/quiet.rs
+new file mode 100644
+index 0000000..6e45abe
+--- /dev/null
++++ b/crates/ui-egui/src/quiet.rs
+@@ -0,0 +1,875 @@
++//! MOSS: Documents in the Quiet style (vendor/craft/README.md). The pages fill the panel; one bar of tools, a bubble
++//! at what is selected, and the outline, the options, the exports, each task pane and each of the ribbon's tabs as a
++//! card that shows when asked for. Only in MOSS's panel ([`crate::moss_quiet::hosted`]).
++
++use std::cell::{Cell, RefCell};
++use std::sync::Arc;
++
++use craft::keymap::CommandRef;
++use craft::ui::contract::{BodyCx, Props as _, Show as _, ShowContainer as _, Trigger};
++use craft::ui::display::Divider;
++use craft::ui::menu::{Menu, MenuItem};
++use egui::{Align2, Color32, FontId, Rect, Response, Sense, Ui, pos2, vec2};
++use serde_json::{Value, json};
++use wordcraft_doc::props::{Align, LineSpacing, Rgb};
++
++use crate::WordApp;
++use crate::moss_quiet::{self as parts, Look, Palette, Places, Side};
++use crate::panes::{self, Pane};
++use crate::theme::semibold;
++
++thread_local! {
++    /// The panel's theme and its colours, as it last sent them.
++    static THEME: RefCell<Option<Arc<craft::theme::ThemeDef>>> = const { RefCell::new(None) };
++    /// The card with a tab's groups is open.
++    static TAB: Cell<bool> = const { Cell::new(false) };
++    /// The card the black button opens.
++    static SHARE: Cell<bool> = const { Cell::new(false) };
++    /// The document the panel was last set up for.
++    static DOCUMENT: Cell<Option<u64>> = const { Cell::new(None) };
++    static STARTED: Cell<bool> = const { Cell::new(false) };
++    /// The person has chosen a size for this document.
++    static SIZED: Cell<bool> = const { Cell::new(false) };
++    /// The panes as last seen: a command that opens one opens the card it is in.
++    static PANES: RefCell<Vec<Pane>> = const { RefCell::new(Vec::new()) };
++    /// Whether the outline and an equation were there in the last frame.
++    static OUTLINE: Cell<bool> = const { Cell::new(false) };
++    static EQUATION: Cell<bool> = const { Cell::new(false) };
++    /// Where a frame put its buttons, for the tests.
++    #[cfg(test)]
++    pub(crate) static SEEN: RefCell<std::collections::BTreeMap<String, Rect>> = const { RefCell::new(std::collections::BTreeMap::new()) };
++}
++
++// ---- the panel's colours ----
++
++/// The theme the panel sent (`vendor/craft/host-theme.ts`). The pages stay white in the dark, so what is drawn on them
++/// is dark in both.
++pub fn receive(theme: &str, dark: bool) -> Option<()> {
++    let mut v: Value = serde_json::from_str(theme).ok()?;
++    let side = if dark { "dark" } else { "light" };
++    let pins = v.get(side)?.clone();
++    let hex = |name: &str| pins.get(name).and_then(Value::as_str).and_then(Rgb::parse).map(|c| Color32::from_rgb(c.0, c.1, c.2));
++    let p = Palette::of(dark, hex);
++    let text = |c: Color32| format!("#{:02X}{:02X}{:02X}", c.r(), c.g(), c.b());
++    let map = v.get_mut(side)?.as_object_mut()?;
++    for name in ["surface.canvas", "surface.canvas_pattern"] {
++        map.insert(name.into(), text(p.ground).into());
++    }
++    for name in ["overlay.stroke", "overlay.handle_stroke", "overlay.marquee", "overlay.caret", "overlay.line"] {
++        map.insert(name.into(), "#1F1F1F".into());
++    }
++    map.insert("overlay.handle_fill".into(), "#FFFFFF".into());
++    map.insert("state.text_selection".into(), "#8080804D".into());
++    let theme = craft::theme::format::parse(serde_json::to_string(&v).ok()?.as_bytes()).ok()?.theme;
++    THEME.replace(Some(Arc::new(theme)));
++    parts::set_palette(p);
++    Some(())
++}
++
++/// The theme to draw with, and whether it is the dark one, in MOSS's panel.
++pub(crate) fn theme() -> Option<(Option<Arc<craft::theme::ThemeDef>>, bool)> {
++    parts::hosted().then(|| (THEME.with_borrow(Clone::clone), parts::palette().dark))
++}
++
++// ---- the pages ----
++
++/// How far down the caret may lie: above the bar.
++pub(crate) fn clear_of_the_bar(area: Rect) -> f32 {
++    let under = parts::FOOT + parts::BAR + 3.0 * parts::GAP;
++    if parts::hosted() && area.height() > under + 120.0 { area.max.y - under } else { area.max.y }
++}
++
++/// A page wider than the panel is shown as wide as the panel, until the person chooses a size. The document's own
++/// size (which its file keeps) stays as it is.
++pub(crate) fn fits_the_panel(app: &WordApp, page: f32, room: f32) -> bool {
++    let v = &app.session.view;
++    parts::hosted() && !SIZED.get() && v.fit.is_empty() && (v.zoom - 1.0).abs() < 1e-3 && page * crate::canvas::PX_PER_PT + 48.0 > room
++}
++
++/// A command the person or a script ran.
++pub(crate) fn ran(id: &str) {
++    if id.starts_with("view.zoom") || id == "view.pageWidth" || id == "view.onePage" || id == "view.multiplePages" {
++        SIZED.set(true);
++    }
++    if id == "ui.tab" && parts::hosted() {
++        TAB.set(true);
++    }
++}
++
++/// Before a frame draws: what the panel around the canvas asked for.
++pub(crate) fn begin(app: &mut WordApp, ctx: &egui::Context) {
++    #[cfg(test)]
++    SEEN.with_borrow_mut(std::collections::BTreeMap::clear);
++    let document = app.session.document_id();
++    if DOCUMENT.replace(Some(document)) != Some(document) {
++        SIZED.set(false);
++        app.session.view.ruler = false;
++    }
++    if !STARTED.replace(true) && !app.has_document() {
++        // The panel opens its document right away: no start page before it.
++        app.ui.backstage = false;
++    }
++    if parts::tell(parts::palette().ground, app.session.can_redo(), "") {
++        ctx.request_repaint();
++    }
++    for what in parts::asked() {
++        match what.as_str() {
++            "left" => parts::set_left(!parts::open().left),
++            "right" => {
++                SHARE.set(false);
++                parts::set_right(!parts::open().right);
++            }
++            "main" => {
++                parts::set_right(false);
++                SHARE.set(!SHARE.get());
++            }
++            _ => {
++                if let Some(page) = parts::asked_for(&what, "page") {
++                    let page = page.to_string();
++                    if !app.ui.backstage {
++                        run(app, "ui.backstage", json!({"value": true, "page": page}));
++                    }
++                    crate::backstage::go_to_page(app, &page);
++                }
++            }
++        }
++        ctx.request_repaint();
++    }
++}
++
++/// The window without the editor's own frame around it. `stale` says another window's document took this one's place
++/// while it drew.
++pub(crate) fn body(app: &mut WordApp, ui: &mut Ui, cx: &mut BodyCx<'_>, stale: &dyn Fn(&WordApp) -> bool) {
++    let p = parts::palette();
++    let full = ui.available_rect_before_wrap();
++    let places = Places::new(full);
++    ui.painter().rect_filled(full, 0.0, p.ground);
++    let under = Rect::from_min_max(pos2(full.min.x, full.min.y + parts::TOP), full.max);
++    let mut page = ui.new_child(egui::UiBuilder::new().id_salt("quiet_page").max_rect(under));
++    page.set_clip_rect(under.intersect(ui.clip_rect()));
++    if crate::language_packs::bar_offer(app) {
++        crate::language_packs::pack_bar(&mut page, cx, app);
++    }
++    if !app.has_document() {
++        crate::canvas::empty_state(app, &mut page);
++        return;
++    }
++    if app.session.md_source.is_some() {
++        crate::md_source::show(app, &mut page);
++    } else {
++        crate::canvas::show(app, &mut page);
++    }
++    if stale(app) {
++        return;
++    }
++    if app.session.read_aloud.open {
++        crate::read_aloud::show(app, &mut page);
++    }
++    follow_commands(app);
++    let open = parts::settle(places.narrow());
++    if places.narrow() && (open.left || open.right) {
++        SHARE.set(false);
++    }
++    let look = p.look();
++    foot(app, ui, &places, &p, &look);
++    bar(app, ui, &places, &p, &look);
++    bubble(app, ui, &places, &p, &look);
++    if TAB.get() {
++        tab_card(app, ui, &places, &p, &look);
++    }
++    if open.left {
++        parts::card(ui, &places, Side::Left, 250.0, "outline", &look, |ui| panes::quiet_body(app, ui, Pane::Navigation));
++    }
++    if open.right {
++        parts::card(ui, &places, Side::Right, 264.0, "options", &look, |ui| options(app, ui, &p, &look));
++    } else if SHARE.get() {
++        parts::card(ui, &places, Side::Right, parts::RIGHT_W, "share", &look, |ui| share(app, ui, &p));
++    }
++}
++
++/// A command that opens a pane opens the card it is in; a closed card closes its pane.
++fn follow_commands(app: &mut WordApp) {
++    let outline = app.session.view.nav_pane;
++    let was = OUTLINE.get();
++    if outline != was {
++        parts::set_left(outline);
++    } else if parts::open().left != outline {
++        app.session.view.nav_pane = parts::open().left;
++    }
++    OUTLINE.set(app.session.view.nav_pane);
++    let now = others(app);
++    let new = now.iter().any(|p| PANES.with_borrow(|was| !was.contains(p)));
++    if new {
++        SHARE.set(false);
++        parts::set_right(true);
++    } else if !parts::open().right {
++        for pane in &now {
++            panes::quiet_close(app, *pane);
++        }
++    }
++    PANES.replace(others(app));
++    // An equation being edited has its tab at hand.
++    let equation = app.session.math.is_some();
++    if equation && !EQUATION.replace(equation) {
++        open_tab(app, "Equation");
++    }
++    EQUATION.set(equation);
++}
++
++/// The open task panes but the outline, which is the left card.
++fn others(app: &WordApp) -> Vec<Pane> {
++    panes::open(app).into_iter().filter(|p| *p != Pane::Navigation).collect()
++}
++
++fn run(app: &mut WordApp, id: &str, p: Value) {
++    if let Err(e) = app.run(id, p) {
++        app.status(e);
++    }
++    app.canvas.focus_page_after_pass();
++}
++
++fn font() -> FontId {
++    FontId::proportional(13.0)
++}
++
++// ---- the bar ----
++
++#[derive(Clone, Copy, PartialEq)]
++enum Tool {
++    Styles,
++    Bold,
++    Italic,
++    Underline,
++    List,
++    Numbers,
++    Align,
++    Picture,
++    Table,
++    Link,
++    Comment,
++    Find,
++    More,
++    Gap,
++}
++
++/// The bar's tools, with how soon each gives way in a narrow panel (`moss_quiet::lay_bar`).
++const BAR: [(Tool, u8); 16] = [
++    (Tool::Styles, 1),
++    (Tool::Gap, parts::GAP_ITEM),
++    (Tool::Bold, 2),
++    (Tool::Italic, 5),
++    (Tool::Underline, 9),
++    (Tool::Gap, parts::GAP_ITEM),
++    (Tool::List, 4),
++    (Tool::Numbers, 10),
++    (Tool::Align, 8),
++    (Tool::Gap, parts::GAP_ITEM),
++    (Tool::Picture, 3),
++    (Tool::Table, 6),
++    (Tool::Link, 11),
++    (Tool::Comment, 7),
++    (Tool::Find, 12),
++    (Tool::More, 0),
++];
++
++impl Tool {
++    fn name(self) -> &'static str {
++        match self {
++            Tool::Styles => tl!("Styles"),
++            Tool::Bold => tl!("Bold"),
++            Tool::Italic => tl!("Italic"),
++            Tool::Underline => tl!("Underline"),
++            Tool::List => tl!("Bullets"),
++            Tool::Numbers => tl!("Numbering"),
++            Tool::Align => tl!("Alignment"),
++            Tool::Picture => tl!("Pictures"),
++            Tool::Table => tl!("Table"),
++            Tool::Link => tl!("Link"),
++            Tool::Comment => tl!("Comment"),
++            Tool::Find => tl!("Find"),
++            Tool::More => tl!("More"),
++            Tool::Gap => "",
++        }
++    }
++
++    fn icon(self) -> &'static str {
++        match self {
++            Tool::Styles => "styles",
++            Tool::Bold => "bold",
++            Tool::Italic => "italic",
++            Tool::Underline => "underline",
++            Tool::List => "bullets",
++            Tool::Numbers => "numbering",
++            Tool::Align => "alignLeft",
++            Tool::Picture => "picture",
++            Tool::Table => "table",
++            Tool::Link => "link",
++            Tool::Comment => "comment",
++            Tool::Find => "find",
++            Tool::More | Tool::Gap => "more",
++        }
++    }
++
++    /// What a plain press runs; nothing for a tool with a menu.
++    fn command(self) -> Option<(&'static str, Value)> {
++        Some(match self {
++            Tool::Bold => ("format.bold", json!({})),
++            Tool::Italic => ("format.italic", json!({})),
++            Tool::Underline => ("format.underline", json!({})),
++            Tool::List => ("para.bullets", json!({})),
++            Tool::Numbers => ("para.numbering", json!({})),
++            Tool::Picture => ("insert.picture", json!({})),
++            Tool::Table => ("ui.dialog", json!({"name": "insertTable"})),
++            Tool::Link => ("ui.dialog", json!({"name": "link"})),
++            Tool::Comment => ("review.newComment", json!({})),
++            Tool::Find => ("ui.dialog", json!({"name": "find"})),
++            Tool::Styles | Tool::Align | Tool::More | Tool::Gap => return None,
++        })
++    }
++}
++
++fn bar(app: &mut WordApp, ui: &mut Ui, places: &Places, p: &Palette, look: &Look) {
++    let (rect, at) = parts::lay_bar(places, &BAR.map(|(_, keep)| keep));
++    ui.interact(rect, ui.scope_id().with("quiet_bar"), Sense::click_and_drag());
++    parts::surface(ui.painter(), rect, parts::BAR_R, look);
++    let st = wordcraft_engine::cmd::format::cached_state(&app.session);
++    let mut hidden = Vec::new();
++    for ((tool, _), r) in BAR.into_iter().zip(at) {
++        match (tool, r) {
++            (Tool::Gap, Some(r)) => parts::divider(ui.painter(), r.min.x, r.center().y, look),
++            (Tool::Gap, None) => {}
++            (_, Some(r)) => tool_cell(app, ui, tool, r, &st, &hidden, p),
++            (_, None) => hidden.push(tool),
++        }
++    }
++}
++
++fn flag(st: &Value, key: &str) -> bool {
++    match st.get(key) {
++        Some(Value::Bool(b)) => *b,
++        Some(Value::String(s)) => !s.is_empty() && s != "none",
++        _ => false,
++    }
++}
++
++fn tool_cell(app: &mut WordApp, ui: &mut Ui, tool: Tool, r: Rect, st: &Value, hidden: &[Tool], p: &Palette) {
++    let list = app.session.doc.para_at(&app.session.sel.focus).map(|_| wordcraft_engine::cmd::para::selection_para(&app.session));
++    let lists = wordcraft_engine::cmd::para::list_buttons(&app.session.doc, list.as_ref().and_then(|r| r.numbering));
++    let on = match tool {
++        Tool::Bold => flag(st, "bold"),
++        Tool::Italic => flag(st, "italic"),
++        Tool::Underline => flag(st, "underline"),
++        Tool::List => lists.bullets,
++        Tool::Numbers => lists.numbering,
++        Tool::More => TAB.get(),
++        _ => false,
++    };
++    let resp = mark(ui, r, tool.icon(), tool.icon(), tool.name(), on, p);
++    if let Some((id, params)) = tool.command() {
++        if resp.clicked() {
++            run(app, id, params);
++        }
++        return;
++    }
++    match tool {
++        Tool::Styles => menu(ui, tool.name(), &resp, |ui, _| styles_menu(app, ui, st)),
++        Tool::Align => menu(ui, tool.name(), &resp, |ui, _| {
++            for (_, label, id, _) in ALIGN {
++                item(ui, tl!(label), id, json!({}));
++            }
++        }),
++        Tool::More if TAB.get() => {
++            if resp.clicked() {
++                TAB.set(false);
++            }
++        }
++        Tool::More => menu(ui, tool.name(), &resp, |ui, _| more(app, ui, hidden)),
++        _ => {}
++    }
++}
++
++const ALIGN: [(&str, &str, &str, Align); 4] = [
++    ("alignLeft", "Align Left", "para.alignLeft", Align::Left),
++    ("alignCenter", "Center", "para.alignCenter", Align::Center),
++    ("alignRight", "Align Right", "para.alignRight", Align::Right),
++    ("justify", "Justify", "para.justify", Align::Justify),
++];
++
++fn menu(ui: &mut Ui, name: &str, opener: &Response, body: impl FnMut(&mut Ui, &mut BodyCx<'_>)) {
++    let _ = Menu::new(name.to_string()).opened_by(opener, Trigger::Click).show(ui, body);
++}
++
++fn item(ui: &mut Ui, label: &str, id: &str, params: Value) {
++    let _ = MenuItem::command(CommandRef::with_params(id, params)).label(label.to_string()).show(ui);
++}
++
++fn line(ui: &mut Ui) {
++    let _ = Divider::horizontal().show(ui);
++}
++
++fn styles_menu(app: &mut WordApp, ui: &mut Ui, st: &Value) {
++    let now = st.get("style").and_then(Value::as_str).unwrap_or("Normal").to_string();
++    let entries = app.previews.style_gallery(&app.session.doc, app.session.rev());
++    for (id, name) in entries.iter() {
++        let _ = MenuItem::command(CommandRef::with_params("para.style", json!({"style": id}))).label(name.clone()).radio_mark(*id == now).show(ui);
++    }
++    line(ui);
++    item(ui, tl!("More Styles…"), "view.stylesPane", json!({"value": true}));
++}
++
++#[cfg(test)]
++fn seen(id: &str, r: Rect) {
++    SEEN.with_borrow_mut(|s| s.insert(id.to_string(), r));
++}
++
++#[cfg(not(test))]
++fn seen(_id: &str, _r: Rect) {}
++
++/// A button of the bar or the bubble with its mark; its name shows under the pointer.
++fn mark(ui: &Ui, r: Rect, id: &str, icon: &str, name: &str, on: bool, p: &Palette) -> Response {
++    let resp = parts::cell(ui, r, ui.scope_id().with(("quiet", id)), on, &p.look());
++    resp.widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, true, on, name));
++    crate::icons::mark(ui.painter(), parts::mark_rect(r), icon, p.text);
++    seen(id, r);
++    resp.on_hover_text(name)
++}
++
++/// A row of a card: a mark, a name.
++fn row(ui: &mut Ui, icon: &str, label: &str, p: &Palette) -> bool {
++    let (r, resp) = ui.allocate_exact_size(vec2(ui.available_width(), parts::CELL), Sense::click());
++    resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, label));
++    if resp.hovered() {
++        ui.painter().rect_filled(r, parts::CELL_R, p.hover);
++    }
++    crate::icons::mark(ui.painter(), Rect::from_center_size(pos2(r.min.x + 17.0, r.center().y), vec2(16.0, 16.0)), icon, p.text);
++    ui.painter().with_clip_rect(r).text(pos2(r.min.x + 34.0, r.center().y), Align2::LEFT_CENTER, label, font(), p.text);
++    seen(label, r);
++    resp.clicked()
++}
++
++pub(crate) fn open_tab(app: &mut WordApp, tab: &str) {
++    app.ui.tab = tab.to_string();
++    TAB.set(true);
++}
++
++/// What the bar had no room for, then every tab of the ribbon: each opens as a card over the bar.
++fn more(app: &mut WordApp, ui: &mut Ui, hidden: &[Tool]) {
++    for tool in hidden {
++        match tool.command() {
++            Some((id, params)) => item(ui, tool.name(), id, params),
++            None => {
++                if MenuItem::new(tool.name().to_string()).show(ui).ran {
++                    open_tab(app, "Home");
++                }
++            }
++        }
++    }
++    if !hidden.is_empty() {
++        line(ui);
++    }
++    for (tab, label) in crate::ribbon::quiet_tabs(app) {
++        if MenuItem::new(label).show(ui).ran {
++            open_tab(app, &tab);
++        }
++    }
++    line(ui);
++    item(ui, tl!("Search commands…"), "ui.dialog", json!({"name": "commands"}));
++    item(ui, tl!("Word Count…"), "ui.dialog", json!({"name": "wordCount"}));
++    item(ui, tl!("Language…"), "ui.dialog", json!({"name": "language"}));
++    item(ui, tl!("Options"), "ui.backstage", json!({"value": true, "page": "options"}));
++}
++
++/// A tab of the ribbon as a card over the bar: its name, which opens the list of tabs, and its groups.
++fn tab_card(app: &mut WordApp, ui: &mut Ui, places: &Places, p: &Palette, look: &Look) {
++    let tabs = crate::ribbon::quiet_tabs(app);
++    if !tabs.iter().any(|(t, _)| *t == app.ui.tab) {
++        app.ui.tab = crate::DEFAULT_TAB.into();
++    }
++    let mut close = false;
++    parts::card(ui, places, Side::OverBar, 920.0, "tab", look, |ui| {
++        let (head, _) = ui.allocate_exact_size(vec2(ui.available_width(), 26.0), Sense::hover());
++        let name = tabs.iter().find(|(t, _)| *t == app.ui.tab).map_or_else(String::new, |(_, l)| l.clone());
++        let end = ui.painter().text(pos2(head.min.x + 2.0, head.center().y), Align2::LEFT_CENTER, &name, semibold(13.0), p.text).max.x;
++        let hit = Rect::from_min_max(pos2(head.min.x - 6.0, head.min.y), pos2(end + 26.0, head.max.y));
++        let resp = ui.interact(hit, ui.scope_id().with("tab_name"), Sense::click());
++        resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, "Tabs"));
++        chevron(ui, pos2(end + 13.0, head.center().y), p);
++        menu(ui, "Tabs", &resp, |ui, _| {
++            for (tab, label) in &tabs {
++                if MenuItem::new(label.clone()).show(ui).ran {
++                    app.ui.tab = tab.clone();
++                }
++            }
++        });
++        let x = Rect::from_center_size(pos2(head.max.x - 11.0, head.center().y), vec2(26.0, 26.0));
++        close = mark(ui, x, "tab_close", "close", tl!("Close"), false, p).clicked();
++        ui.add_space(6.0);
++        crate::ribbon::quiet_row(app, ui);
++    });
++    if close {
++        TAB.set(false);
++    }
++}
++
++fn chevron(ui: &Ui, at: egui::Pos2, p: &Palette) {
++    crate::icons::mark(ui.painter(), Rect::from_center_size(at, vec2(14.0, 14.0)), "chevronDown", p.muted);
++}
++
++// ---- the row at the bottom left ----
++
++/// Which page is in view, its size, and what was just said.
++fn foot(app: &mut WordApp, ui: &mut Ui, places: &Places, p: &Palette, look: &Look) {
++    let r = places.foot(10.0);
++    let cy = r.center().y;
++    let count = format!("Page {} of {}", app.canvas.viewed_page.map_or(1, |n| n + 1), app.chrome.page_total.max(1));
++    let word = |ui: &Ui, text: &str| ui.painter().layout_no_wrap(text.to_string(), font(), p.muted).rect.width();
++    let one = Rect::from_min_max(pos2(r.min.x + 6.0, cy - 15.0), pos2(r.min.x + 22.0 + word(ui, &count), cy + 15.0));
++    let resp = parts::cell(ui, one, ui.scope_id().with("quiet_count"), false, look);
++    resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, &count));
++    ui.painter().text(pos2(one.min.x + 8.0, cy), Align2::LEFT_CENTER, &count, font(), p.muted);
++    seen("foot", one);
++    if resp.on_hover_text(tl!("Navigation")).clicked() {
++        parts::set_left(!parts::open().left);
++    }
++    let percent = (app.canvas.zoom() * 100.0).round();
++    let step = |app: &mut WordApp, by: f64| run(app, "view.zoom", json!({"value": ((percent / 10.0).round() * 10.0 + by).clamp(10.0, 500.0)}));
++    let less = Rect::from_min_size(pos2(one.max.x + 8.0, cy - 15.0), vec2(26.0, 30.0));
++    if mark(ui, less, "zoom_less", "minus", tl!("Zoom Out"), false, p).clicked() {
++        step(app, -10.0);
++    }
++    let size = format!("{percent:.0}%");
++    let middle = Rect::from_min_size(pos2(less.max.x, less.min.y), vec2(46.0, 30.0));
++    let resp = parts::cell(ui, middle, ui.scope_id().with("quiet_size"), false, look);
++    resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, &size));
++    ui.painter().text(middle.center(), Align2::CENTER_CENTER, &size, font(), p.muted);
++    menu(ui, tl!("Zoom"), &resp, |ui, _| {
++        for z in [50, 75, 100, 125, 150, 200] {
++            item(ui, &format!("{z}%"), "view.zoom", json!({"value": z}));
++        }
++        line(ui);
++        item(ui, tl!("Page Width"), "view.pageWidth", json!({}));
++        item(ui, tl!("One Page"), "view.onePage", json!({}));
++        item(ui, tl!("Multiple Pages"), "view.multiplePages", json!({}));
++        item(ui, tl!("Zoom…"), "ui.dialog", json!({"name": "zoom"}));
++    });
++    let plus = Rect::from_min_size(pos2(middle.max.x, less.min.y), vec2(26.0, 30.0));
++    if mark(ui, plus, "zoom_more", "plus", tl!("Zoom In"), false, p).clicked() {
++        step(app, 10.0);
++    }
++    if let Some(said) = app.status.as_ref().filter(|s| craft::platform::clock::monotonic_ms() < s.until) {
++        let clip = Rect::from_min_max(pos2(plus.max.x + 12.0, cy - 15.0), pos2(places.canvas.max.x - parts::GAP, cy + 15.0));
++        ui.painter().with_clip_rect(clip).text(pos2(clip.min.x, cy), Align2::LEFT_CENTER, &said.text, font(), p.text);
++        ui.ctx().request_repaint_after(std::time::Duration::from_millis(500));
++    }
++}
++
++// ---- what is selected ----
++
++/// The selected picture or shape on screen.
++fn object_rect(app: &mut WordApp) -> Option<Rect> {
++    let layout = app.session.layout();
++    let (pos, _) = crate::objects::selected(app)?;
++    let hit = layout.object(&pos, app.session.page_hint)?;
++    let r = hit.rect;
++    let a = crate::canvas::page_to_screen(app, hit.page, r.x, r.y)?;
++    let b = crate::canvas::page_to_screen(app, hit.page, r.x + r.w, r.y + r.h)?;
++    Some(Rect::from_two_pos(a, b))
++}
++
++fn bubble(app: &mut WordApp, ui: &mut Ui, places: &Places, p: &Palette, look: &Look) {
++    if app.session.view.read_mode || app.modal_open() || app.canvas.context_menu_open || app.canvas.drag_selecting() {
++        return;
++    }
++    if app.canvas.object_gesture().is_none()
++        && let Some(around) = object_rect(app)
++    {
++        object_bubble(app, ui, places, around, p, look);
++        return;
++    }
++    if app.canvas.command_previewed.is_some() {
++        return;
++    }
++    let cells = app.session.cell_range().is_some();
++    if !cells && !crate::mini_toolbar::visible(app) {
++        return;
++    }
++    let Some(around) = app.canvas.mini_anchor else { return };
++    let n = 6;
++    let rect = places.bubble(around, n, false);
++    ui.interact(rect, ui.scope_id().with("quiet_bubble"), Sense::click_and_drag());
++    parts::surface(ui.painter(), rect, parts::CARD_R, look);
++    let at = |i: usize| parts::bubble_cell(rect, i);
++    if cells {
++        for (i, icon, name, id) in [
++            (0, "insertBelow", tl!("Insert Below"), "table.insertRowBelow"),
++            (1, "insertRight", tl!("Insert Right"), "table.insertColumnRight"),
++            (2, "merge", tl!("Merge Cells"), "table.merge"),
++        ] {
++            if mark(ui, at(i), &format!("b_{icon}"), icon, name, false, p).clicked() {
++                run(app, id, json!({}));
++            }
++        }
++        let resp = mark(ui, at(3), "b_delete", "deleteTable", tl!("Delete"), false, p);
++        menu(ui, tl!("Delete"), &resp, |ui, _| {
++            item(ui, tl!("Delete Rows"), "table.deleteRow", json!({}));
++            item(ui, tl!("Delete Columns"), "table.deleteColumn", json!({}));
++            item(ui, tl!("Delete Table"), "table.deleteTable", json!({}));
++        });
++        if mark(ui, at(4), "b_style", "tableStyles", tl!("Table Design"), false, p).clicked() {
++            open_tab(app, "Table Design");
++        }
++        if mark(ui, at(5), "b_all", "properties", tl!("All options"), false, p).clicked() {
++            open_tab(app, "Table Layout");
++        }
++        return;
++    }
++    let st = wordcraft_engine::cmd::format::cached_state(&app.session);
++    if mark(ui, at(0), "b_bold", "bold", tl!("Bold"), flag(&st, "bold"), p).clicked() {
++        run(app, "format.bold", json!({}));
++    }
++    if mark(ui, at(1), "b_italic", "italic", tl!("Italic"), flag(&st, "italic"), p).clicked() {
++        run(app, "format.italic", json!({}));
++    }
++    let colour = text_colour(&st).unwrap_or(Color32::BLACK);
++    let resp = parts::cell(ui, at(2), ui.scope_id().with(("quiet", "b_colour")), false, look);
++    resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, tl!("Font Color")));
++    ui.painter().circle(at(2).center(), 8.0, colour, egui::Stroke::new(1.0, p.line));
++    seen("b_colour", at(2));
++    let resp = resp.on_hover_text(tl!("Font Color"));
++    colour_menu(app, ui, &resp);
++    if mark(ui, at(3), "b_link", "link", tl!("Link"), false, p).clicked() {
++        run(app, "ui.dialog", json!({"name": "link"}));
++    }
++    if mark(ui, at(4), "b_comment", "comment", tl!("Comment"), false, p).clicked() {
++        run(app, "review.newComment", json!({}));
++    }
++    if mark(ui, at(5), "b_all", "properties", tl!("All options"), parts::open().right, p).clicked() {
++        SHARE.set(false);
++        parts::set_right(!parts::open().right);
++    }
++}
++
++fn text_colour(st: &Value) -> Option<Color32> {
++    let c = Rgb::parse(st.get("color")?.as_str()?)?;
++    Some(Color32::from_rgb(c.0, c.1, c.2))
++}
++
++fn colour_menu(app: &mut WordApp, ui: &mut Ui, opener: &Response) {
++    use crate::colors::{Remember, Target};
++    menu(ui, tl!("Font Color"), opener, |ui, _| {
++        let _ = crate::colors::menu(ui, app, Target::cmd("format.color").remember(Remember::FontColor));
++    });
++}
++
++fn object_bubble(app: &mut WordApp, ui: &mut Ui, places: &Places, around: Rect, p: &Palette, look: &Look) {
++    let picture = crate::ribbon::has_picture_selected(&app.session);
++    let n = if picture { 5 } else { 4 };
++    let rect = places.bubble(around, n, false);
++    ui.interact(rect, ui.scope_id().with("quiet_bubble"), Sense::click_and_drag());
++    parts::surface(ui.painter(), rect, parts::CARD_R, look);
++    let at = |i: usize| parts::bubble_cell(rect, i);
++    let resp = mark(ui, at(0), "b_wrap", "wrapText", tl!("Wrap Text"), false, p);
++    menu(ui, tl!("Wrap Text"), &resp, |ui, _| {
++        let _ = crate::ribbon::wrap_text_items(ui, app);
++    });
++    if picture && mark(ui, at(1), "b_crop", "crop", tl!("Crop"), false, p).clicked() {
++        run(app, "ui.crop", json!({}));
++    }
++    if mark(ui, at(n - 3), "b_alt", "altText", tl!("Alt Text"), false, p).clicked() {
++        run(app, "view.altTextPane", json!({"value": true}));
++    }
++    if mark(ui, at(n - 2), "b_delete", "reject", tl!("Delete"), false, p).clicked() {
++        run(app, "text.delete", json!({}));
++        return;
++    }
++    if mark(ui, at(n - 1), "b_all", "properties", tl!("All options"), TAB.get(), p).clicked() {
++        let tab = crate::ribbon::contextual_tabs(&app.session).last().copied().unwrap_or(crate::DEFAULT_TAB);
++        open_tab(app, tab);
++    }
++}
++
++// ---- what the black button opens ----
++
++/// What stays with the person: the document in another form, or on paper. Documents has no link online.
++fn share(app: &mut WordApp, ui: &mut Ui, p: &Palette) {
++    ui.spacing_mut().item_spacing.y = 2.0;
++    let mut done = false;
++    if row(ui, "save", tl!("Save a copy…"), p) {
++        parts::want("copy");
++        done = true;
++    }
++    if row(ui, "export", tl!("Export as a PDF…"), p) {
++        run(app, "file.exportPdf", json!({}));
++        done = true;
++    }
++    if row(ui, "picture", tl!("Export as a picture…"), p) {
++        run(app, "file.exportPng", json!({}));
++        done = true;
++    }
++    if row(ui, "print", tl!("Print…"), p) {
++        run(app, "ui.backstage", json!({"value": true, "page": "print"}));
++        done = true;
++    }
++    if done {
++        SHARE.set(false);
++    }
++}
++
++// ---- all options ----
++
++fn options(app: &mut WordApp, ui: &mut Ui, p: &Palette, look: &Look) {
++    ui.spacing_mut().item_spacing = vec2(6.0, 6.0);
++    // A pane a command opened (comments, a shape's format…) has the card to itself, until it is closed.
++    if let Some(pane) = others(app).last().copied() {
++        let (head, _) = ui.allocate_exact_size(vec2(ui.available_width(), 22.0), Sense::hover());
++        ui.painter().text(head.left_center(), Align2::LEFT_CENTER, panes::quiet_title(pane), semibold(13.0), p.text);
++        let x = Rect::from_center_size(pos2(head.max.x - 9.0, head.center().y), vec2(26.0, 26.0));
++        if mark(ui, x, "pane_close", "close", tl!("Close"), false, p).clicked() {
++            panes::quiet_close(app, pane);
++            return;
++        }
++        ui.add_space(4.0);
++        panes::quiet_body(app, ui, pane);
++        return;
++    }
++    let st = wordcraft_engine::cmd::format::cached_state(&app.session);
++    text_options(app, ui, &st, p);
++    parts::rule(ui, look);
++    paragraph_options(app, ui, p);
++    parts::rule(ui, look);
++    page_options(app, ui, p);
++}
++
++fn heading(ui: &mut Ui, word: &str, p: &Palette) {
++    parts::heading(ui, word, semibold(13.0), p.text);
++}
++
++/// A field that opens a menu.
++fn pick(ui: &mut Ui, word: &str, value: &str, p: &Palette, body: impl FnMut(&mut Ui, &mut BodyCx<'_>)) {
++    let (resp, end) = parts::field(ui, ui.available_width(), word, value, &font(), p);
++    chevron(ui, end.center(), p);
++    menu(ui, if word.is_empty() { value } else { word }, &resp, body);
++}
++
++fn text_options(app: &mut WordApp, ui: &mut Ui, st: &Value, p: &Palette) {
++    heading(ui, tl!("Text"), p);
++    let style = st.get("style").and_then(Value::as_str).unwrap_or("Normal");
++    let style = app.previews.style_gallery(&app.session.doc, app.session.rev()).iter().find(|(id, _)| id == style).map_or_else(|| style.to_string(), |(_, n)| n.clone());
++    pick(ui, tl!("Style"), &style, p, |ui, _| styles_menu(app, ui, st));
++    let family = st.get("font").and_then(Value::as_str).unwrap_or("").to_string();
++    let mut text = family.clone();
++    let picked = crate::widgets::font_box::font_box(ui, app, tl!("Font").to_string(), &mut text);
++    if let Some(name) = &picked.picked {
++        run(app, "format.font", json!({"name": name}));
++    }
++    if app.font_box_warning(&family).is_some() {
++        ui.add(egui::Label::new(egui::RichText::new("Not on this computer, shown in a similar font").font(FontId::proportional(12.0)).color(p.muted)).wrap());
++    }
++    let size = st.get("size").and_then(Value::as_f64).map(|s| format!("{s}")).unwrap_or_default();
++    pick(ui, tl!("Size"), &size, p, |ui, _| {
++        for s in [8, 9, 10, 11, 12, 14, 16, 18, 20, 24, 28, 36, 48, 72] {
++            item(ui, &s.to_string(), "format.size", json!({"size": s}));
++        }
++    });
++    let kinds = [
++        ("bold", tl!("Bold"), "format.bold"),
++        ("italic", tl!("Italic"), "format.italic"),
++        ("underline", tl!("Underline"), "format.underline"),
++        ("strike", tl!("Strikethrough"), "format.strikethrough"),
++    ];
++    let pressed = parts::segments(ui, ui.scope_id().with("kinds"), &kinds.map(|k| k.1), |i| kinds.get(i).is_some_and(|k| flag(st, k.0)), p, |painter, r, i| {
++        if let Some(k) = kinds.get(i) {
++            crate::icons::mark(painter, r, k.0, p.text);
++        }
++    });
++    if let Some(k) = pressed.and_then(|i| kinds.get(i)) {
++        run(app, k.2, json!({}));
++    }
++    // The words' colour: a few, and all the others behind the last round.
++    let rounds: Vec<(Color32, &str)> = [((0x1F, 0x1F, 0x1F), "Black"), ((0x6B, 0x6B, 0x6B), "Gray"), ((0xB4, 0x3A, 0x34), "Red"), ((0x2F, 0x7D, 0x4F), "Green"), ((0x3F, 0x6F, 0x8F), "Slate")]
++        .into_iter()
++        .map(|((r, g, b), name)| (Color32::from_rgb(r, g, b), name))
++        .collect();
++    let top = ui.cursor().min;
++    if let Some((c, _)) = parts::swatches(ui, ui.scope_id().with("colours"), &rounds, text_colour(st), p).and_then(|i| rounds.get(i)) {
++        run(app, "format.color", json!({"color": format!("{:02X}{:02X}{:02X}", c.r(), c.g(), c.b())}));
++    }
++    let at = Rect::from_center_size(pos2(top.x + 12.0 + rounds.len() as f32 * 30.0, top.y + parts::FIELD / 2.0), vec2(28.0, 28.0));
++    let resp = mark(ui, at, "more_colours", "plus", tl!("More Colors"), false, p);
++    colour_menu(app, ui, &resp);
++}
++
++fn paragraph_options(app: &mut WordApp, ui: &mut Ui, p: &Palette) {
++    heading(ui, tl!("Paragraph"), p);
++    if app.session.doc.para_at(&app.session.sel.focus).is_none() {
++        return;
++    }
++    let rp = wordcraft_engine::cmd::para::selection_para(&app.session);
++    let now = rp.align.visual(rp.bidi);
++    let pressed = parts::segments(ui, ui.scope_id().with("align"), &ALIGN.map(|a| a.1), |i| ALIGN.get(i).is_some_and(|a| a.3 == now), p, |painter, r, i| {
++        if let Some(a) = ALIGN.get(i) {
++            crate::icons::mark(painter, r, a.0, p.text);
++        }
++    });
++    if let Some(a) = pressed.and_then(|i| ALIGN.get(i)) {
++        run(app, a.2, json!({}));
++    }
++    let lines = match rp.line_spacing {
++        LineSpacing::Multiple(m) => format!("{m}"),
++        LineSpacing::AtLeast(pt) | LineSpacing::Exactly(pt) => format!("{pt} pt"),
++    };
++    pick(ui, tl!("Lines"), &lines, p, |ui, _| {
++        for v in [1.0, 1.15, 1.5, 2.0, 2.5, 3.0] {
++            item(ui, &format!("{v}"), "para.lineSpacing", json!({"value": v}));
++        }
++        line(ui);
++        item(ui, tl!("Line Spacing Options…"), "para.dialog", json!({}));
++    });
++    for (word, key, now) in [(tl!("Before"), "before", rp.space_before), (tl!("After"), "after", rp.space_after)] {
++        pick(ui, word, &format!("{now} pt"), p, |ui, _| {
++            for v in [0, 4, 6, 8, 12, 18, 24] {
++                item(ui, &format!("{v} pt"), "para.spacing", json!({key: v}));
++            }
++        });
++    }
++}
++
++/// The page itself, and how it is shown: what the status bar's views did.
++fn page_options(app: &mut WordApp, ui: &mut Ui, p: &Palette) {
++    heading(ui, tl!("Page"), p);
++    let s = wordcraft_engine::cmd::page::sect(&app.session);
++    let paper = wordcraft_geom::paper_name(s.page_w, s.page_h).unwrap_or("Custom");
++    pick(ui, tl!("Size"), paper, p, |ui, _| crate::ribbon::quiet_size_menu(ui, app));
++    pick(ui, tl!("Orientation"), if s.landscape { tl!("Landscape") } else { tl!("Portrait") }, p, |ui, _| {
++        item(ui, tl!("Portrait"), "layout.orientation", json!({"value": "portrait"}));
++        item(ui, tl!("Landscape"), "layout.orientation", json!({"value": "landscape"}));
++    });
++    let margins = match wordcraft_engine::cmd::page::margins_preset_at(&app.session) {
++        Some("normal") => tl!("Normal"),
++        Some("narrow") => tl!("Narrow"),
++        Some("moderate") => tl!("Moderate"),
++        Some("wide") => tl!("Wide"),
++        _ => tl!("Custom"),
++    };
++    pick(ui, tl!("Margins"), margins, p, |ui, _| {
++        for (label, key) in [("Normal", "normal"), ("Narrow", "narrow"), ("Moderate", "moderate"), ("Wide", "wide")] {
++            item(ui, tl!(label), "layout.margins", json!({"preset": key}));
++        }
++        line(ui);
++        item(ui, tl!("Custom Margins…"), "ui.dialog", json!({"name": "pageSetup"}));
++    });
++    let mode = app.session.view.mode;
++    let views = [
++        ("printLayout", tl!("Print Layout"), "view.printLayout", mode == wordcraft_layout::ViewMode::Print),
++        ("webLayout", tl!("Web Layout"), "view.webLayout", mode == wordcraft_layout::ViewMode::Web),
++        ("readMode", tl!("Read Mode"), "view.readMode", false),
++    ];
++    let pressed = parts::segments(ui, ui.scope_id().with("views"), &views.map(|v| v.1), |i| views.get(i).is_some_and(|v| v.3), p, |painter, r, i| {
++        if let Some(v) = views.get(i) {
++            crate::icons::mark(painter, r, v.0, p.text);
++        }
++    });
++    if let Some(v) = pressed.and_then(|i| views.get(i)) {
++        run(app, v.2, json!({}));
++    }
++}
+diff --git a/crates/ui-egui/src/quiet_tests.rs b/crates/ui-egui/src/quiet_tests.rs
+new file mode 100644
+index 0000000..c9ff0b2
+--- /dev/null
++++ b/crates/ui-egui/src/quiet_tests.rs
+@@ -0,0 +1,167 @@
++//! MOSS: Documents in the Quiet style ([`crate::quiet`]).
++#![allow(clippy::unwrap_used, clippy::expect_used, clippy::indexing_slicing)]
++
++use egui::{Rect, vec2};
++use serde_json::json;
++
++use crate::WordApp;
++use crate::moss_quiet as parts;
++
++struct Panel {
++    h: egui_kittest::Harness<'static, WordApp>,
++}
++
++impl Panel {
++    fn new(width: f32) -> Self {
++        parts::host(true);
++        let mut a = WordApp::new(wordcraft_engine::Session::new(wordcraft_doc::Document::new()), Default::default());
++        a.run("text.insert", json!({"text": "The quick brown fox jumps over the lazy dog"})).unwrap();
++        let h = crate::test_harness::builder().with_size(vec2(width, 698.0)).build_eframe(|_| a);
++        let mut p = Panel { h };
++        p.frames(8);
++        p
++    }
++
++    fn frames(&mut self, n: usize) {
++        self.h.run_steps(n);
++    }
++
++    fn at(&self, id: &str) -> Option<Rect> {
++        crate::quiet::SEEN.with_borrow(|s| s.get(id).copied())
++    }
++
++    fn press(&mut self, id: &str) {
++        let pos = self.at(id).unwrap_or_else(|| panic!("{id} isn't shown")).center();
++        self.h.event(egui::Event::PointerMoved(pos));
++        self.frames(1);
++        for pressed in [true, false] {
++            self.h.event(egui::Event::PointerButton { pos, button: egui::PointerButton::Primary, pressed, modifiers: Default::default() });
++            self.frames(1);
++        }
++        self.frames(5);
++    }
++
++    fn ask(&mut self, what: &str) {
++        parts::ask(what.into());
++        self.frames(5);
++    }
++
++    fn app(&mut self) -> &mut WordApp {
++        self.h.state_mut()
++    }
++
++    fn select(&mut self, words: &str) {
++        self.app().run("select.text", json!({"text": words})).unwrap();
++        self.frames(6);
++    }
++}
++
++#[test]
++fn the_page_lies_between_the_strip_and_the_bar() {
++    for width in [1286.0, 470.0] {
++        std::thread::spawn(move || {
++            let mut p = Panel::new(width);
++            let (_, page) = p.app().canvas.page_rects().next().unwrap();
++            assert!(page.min.y >= parts::TOP, "{page:?} is under the strip");
++            assert!(page.min.x >= 0.0 && page.max.x <= width, "{page:?} is wider than the panel");
++            assert!((page.center().x - width / 2.0).abs() < 12.0, "{page:?} is not in the middle of {width}");
++            let (more, foot) = (p.at("more").unwrap(), p.at("foot").unwrap());
++            assert!(more.max.y <= foot.min.y, "the bar at {more:?} is over the foot at {foot:?}");
++            assert!((p.app().session.view.zoom - 1.0).abs() < 1e-3, "the document's own size is not the panel's");
++        })
++        .join()
++        .unwrap();
++    }
++}
++
++#[test]
++fn a_press_on_the_bar_is_not_one_on_the_page() {
++    let mut p = Panel::new(1286.0);
++    p.select("quick");
++    let before = p.app().session.sel.clone();
++    p.press("bold");
++    assert!(p.app().session.sel == before, "the selection stays");
++    let st = wordcraft_engine::cmd::format::cached_state(&p.app().session);
++    assert_eq!(st.get("bold"), Some(&json!(true)));
++}
++
++#[test]
++fn a_selection_has_its_bubble_and_all_options() {
++    let mut p = Panel::new(1286.0);
++    assert!(p.at("b_all").is_none());
++    p.select("quick");
++    p.press("b_all");
++    assert!(parts::open().right && p.at("strike").is_none());
++    assert!(p.at("more_colours").is_some(), "the options are in the card");
++    p.press("b_italic");
++    let st = wordcraft_engine::cmd::format::cached_state(&p.app().session);
++    assert_eq!(st.get("italic"), Some(&json!(true)));
++}
++
++#[test]
++fn a_narrow_bar_drops_tools_but_never_more() {
++    let p = Panel::new(330.0);
++    assert!(p.at("find").is_none() && p.at("more").is_some());
++}
++
++#[test]
++fn every_tab_of_the_ribbon_opens_over_the_bar() {
++    let mut p = Panel::new(1286.0);
++    let tabs = crate::ribbon::quiet_tabs(p.app());
++    assert!(tabs.len() >= 8, "{tabs:?}");
++    for (tab, _) in tabs {
++        crate::quiet::open_tab(p.app(), &tab);
++        p.frames(4);
++        let close = p.at("tab_close").unwrap_or_else(|| panic!("{tab} has no card"));
++        assert!(close.max.y < p.at("more").unwrap().min.y);
++    }
++    p.press("tab_close");
++    assert!(p.at("tab_close").is_none());
++}
++
++#[test]
++fn a_pane_a_command_opens_is_in_the_options_card() {
++    let mut p = Panel::new(1286.0);
++    p.app().run("view.commentsPane", json!({"value": true})).unwrap();
++    p.frames(6);
++    assert!(parts::open().right);
++    p.press("pane_close");
++    assert!(!p.app().session.view.comments_pane);
++    p.app().run("view.navigationPane", json!({"value": true})).unwrap();
++    p.frames(6);
++    assert!(parts::open().left);
++    p.ask("left");
++    assert!(!parts::open().left && !p.app().session.view.nav_pane);
++}
++
++#[test]
++fn the_strip_asks() {
++    let mut p = Panel::new(1286.0);
++    p.ask("main");
++    p.press("Save a copy…");
++    assert_eq!(parts::wanted(), ["copy"]);
++    p.ask("page:print");
++    assert!(p.app().ui.backstage && p.app().ui.backstage_page == "print");
++}
++
++#[test]
++fn it_wears_the_panels_colours_in_both_appearances() {
++    let theme = |dark: bool, ground: &str, ink: &str| {
++        let own = json!({"surface.background": ground, "surface.panel": ground, "surface.raised": ground, "text.normal": ink});
++        json!({
++            "schema": "craft-design-theme", "schema_version": 1, "id": "moss.host", "name": "MOSS", "version": 1, "variants": "both",
++            "seeds": {"neutral": "#6B6B6B", "accent": "#1F1F1F", "status": {"good": "#1E7F47", "warn": "#C27C00", "bad": "#C93C3C", "info": "#6B6B6B"}},
++            "light": if dark { json!({}) } else { own.clone() }, "dark": if dark { own } else { json!({}) },
++        })
++        .to_string()
++    };
++    let mut p = Panel::new(1286.0);
++    for (dark, ground, ink) in [(true, "#191919", "#EDEDED"), (false, "#F5F5F5", "#1F1F1F")] {
++        assert!(crate::quiet::receive(&theme(dark, ground, ink), dark).is_some(), "the editor takes the panel's theme");
++        p.frames(3);
++        assert_eq!(p.app().ui_is_dark(), dark);
++        let at = parts::palette().ground;
++        assert_eq!(format!("#{:02X}{:02X}{:02X}", at.r(), at.g(), at.b()), ground);
++    }
++    assert!(!crate::canvas::dark_page(p.app()), "the paper stays white");
++}
+diff --git a/crates/ui-egui/src/ribbon.rs b/crates/ui-egui/src/ribbon.rs
+index 6bbbf26..03dab58 100644
+--- a/crates/ui-egui/src/ribbon.rs
++++ b/crates/ui-egui/src/ribbon.rs
+@@ -37,6 +37,7 @@ mod view;
+ pub(crate) use arrange::wrap_text_items;
+ use charts::{chart_design, smart_art_design};
+ use common::custom_groups;
++pub(crate) use common::size_menu as quiet_size_menu;
+ pub(crate) use common::weight_menu;
+ pub(crate) use context_menu::command_menu;
+ use design::design;
+@@ -219,6 +220,40 @@ pub fn show(app: &mut WordApp, ui: &mut Ui) -> RibbonOutput<String> {
+     out
+ }
+ 
++/// MOSS: the tabs the ribbon would show, but File: their names and labels.
++pub(crate) fn quiet_tabs(app: &WordApp) -> Vec<(String, String)> {
++    let mut names: Vec<(String, String)> = Vec::new();
++    for tab in app.session.ribbon.tabs().iter().filter(|t| !t.hidden) {
++        // A custom tab's name is the person's own text: shown as typed.
++        names.push((tab.name.clone(), if tab.custom { tab.name.clone() } else { tl!(tab.name.as_str()).to_string() }));
++    }
++    for ct in contextual_tabs(&app.session) {
++        if !names.iter().any(|(n, _)| n == ct) {
++            names.push((ct.to_string(), tl!(ct).to_string()));
++        }
++    }
++    names
++}
++
++/// MOSS: the shown tab's groups in one row, for the card they are in ([`crate::quiet`]).
++pub(crate) fn quiet_row(app: &mut WordApp, ui: &mut Ui) {
++    let none: [RibbonTab<String>; 0] = [];
++    let custom = app.session.ribbon.tabs().iter().find(|t| t.name == app.ui.tab).cloned();
++    let look = RibbonLook::new(36, 17).arrow(10).row(24).tabs(3).body(craft::menu::ribbon::RibbonBody::Plain);
++    let _ = Ribbon::new(tl!("Ribbon").to_string(), &none, Bind::given(app.ui.tab.clone()))
++        .look(look)
++        .launcher_icon(IconId::new("launcher"))
++        .show(ui, |row, key| {
++            if let Some(tab) = custom.as_ref().filter(|t| t.custom) {
++                return custom_groups(row, app, &tab.groups);
++            }
++            tab_body(row, app, key.as_str());
++            if let Some(tab) = &custom {
++                custom_groups(row, app, &tab.groups);
++            }
++        });
++}
++
+ /// The groups of the built-in tab `tab`.
+ // PLAN: the tab functions (`home`, `insert`, ..., `equation_tab::show`, `custom_groups`) still take `(app, ui)` at the
+ // base; their owners (ribbon-w9, w15-w19) port them to `(row, app)`, which is what is called here. `RibbonRow` has no
