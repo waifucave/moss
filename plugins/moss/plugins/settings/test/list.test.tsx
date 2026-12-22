@@ -125,6 +125,13 @@ describe("the rows", () => {
     expect(of("settings.set")).toEqual([{ computer: "Studio", id: "model.default", value: "a/m17" }]);
   });
 
+  test("two models of one name each say their id; the others don't", async () => {
+    mount("models", { answers: { "settings.choices": () => ({ choices: [{ value: "a/one", title: "One · Alpha" }, { value: "a/two-1", title: "Two · Alpha" }, { value: "a/two-2", title: "Two · Alpha" }] }) } });
+    await settle();
+    fireEvent.click(screen.getByRole("button", { name: "Change" }));
+    expect(screen.getAllByRole("radio").map((r) => r.textContent)).toEqual(["One · Alpha", "Two · Alphatwo-1", "Two · Alphatwo-2"]);
+  });
+
   test("a change that isn't taken goes back to what holds and says so", async () => {
     mount("models", { answers: { "settings.set": () => { throw new Error("no"); } } });
     await settle();

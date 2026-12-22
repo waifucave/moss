@@ -102,6 +102,7 @@ export const S = {
   pickFind: (what: string) => `Find: ${what}`,
   pickNone: "Nothing matches.",
   pickMore: (n: number) => `${n} more: type to find one.`,
+  modelsFind: "Find a model",
   modelsNone: "Add a provider first.",
   removeForGood: "Remove for good",
   // Private files.

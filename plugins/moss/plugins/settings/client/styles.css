@@ -120,6 +120,18 @@
   color: var(--moss-color-text);
 }
 
+/* The clear mark, in the text's own colour (the system's is blue). */
+.cl-settings__search-input::-webkit-search-cancel-button {
+  appearance: none;
+  width: 10px;
+  height: 10px;
+  color: var(--moss-color-text-muted);
+  background:
+    linear-gradient(45deg, transparent 44%, currentColor 44% 56%, transparent 56%),
+    linear-gradient(-45deg, transparent 44%, currentColor 44% 56%, transparent 56%);
+  cursor: pointer;
+}
+
 .cl-settings__search-input::placeholder {
   color: var(--moss-color-text-placeholder);
 }
@@ -867,6 +879,11 @@ li:first-child > .cl-settings__group {
   color: var(--moss-color-text);
   text-align: start;
   cursor: pointer;
+}
+
+.cl-settings__pick-id {
+  margin-inline-start: var(--moss-space-s);
+  color: var(--moss-color-text-muted);
 }
 
 .cl-settings__pick-option:hover {

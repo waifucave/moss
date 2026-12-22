@@ -53,6 +53,9 @@ function Pick({ entry, computer, door, busy, onPick, children }: { entry: Listed
   }, [door, computer, entry.choicesFrom]);
   const value = typeof entry.value === "string" ? entry.value : "";
   const now = value === "" ? S.notSet : all === undefined ? "" : all.find((c) => c.value === value)?.title ?? value.slice(value.indexOf("/") + 1);
+  // Two models may share a name (a dated one and its newest): then each says its id too.
+  const titles = new Map<string, number>();
+  for (const c of all ?? []) titles.set(c.title, (titles.get(c.title) ?? 0) + 1);
   const words = query.trim().toLowerCase().split(/\s+/);
   const found = (all ?? []).filter((c) => words.every((w) => c.title.toLowerCase().includes(w)));
   const shown = [...found.filter((c) => c.value === value), ...found.filter((c) => c.value !== value)].slice(0, PICK_SHOWN);
@@ -67,12 +70,12 @@ function Pick({ entry, computer, door, busy, onPick, children }: { entry: Listed
             <>
               <label className="cl-settings__search">
                 <IconSearch />
-                <input className="cl-settings__search-input" type="search" autoFocus aria-label={S.pickFind(entry.title)} value={query} onChange={(e) => setQuery(e.target.value)} />
+                <input className="cl-settings__search-input" type="search" autoFocus placeholder={entry.choicesFrom === "models" ? S.modelsFind : undefined} aria-label={S.pickFind(entry.title)} value={query} onChange={(e) => setQuery(e.target.value)} />
               </label>
               <div role="radiogroup" aria-label={entry.title} className="cl-settings__pick-list">
                 {shown.map((c) => (
                   <button key={c.value} type="button" role="radio" aria-checked={c.value === value} data-value={c.value} className="cl-settings__pick-option" onClick={() => { setOpen(false); if (c.value !== value) onPick(c.value); }}>
-                    <span>{c.title}</span>
+                    <span>{c.title}{(titles.get(c.title) ?? 0) > 1 ? <span className="cl-settings__pick-id">{c.value.slice(c.value.indexOf("/") + 1)}</span> : null}</span>
                     {c.value === value ? <IconCheck /> : null}
                   </button>
                 ))}

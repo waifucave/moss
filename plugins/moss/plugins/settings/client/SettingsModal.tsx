@@ -701,8 +701,8 @@ function Page({ props }: { props: SettingsModalProps }) {
             <Choice label={S.theme} value={values.appearance.theme} options={["light", "dark", "system"] as const} labels={S.themes} onChange={(v) => onChange("appearance.theme", v)} />
           </Row>
           {props.hideRows?.includes("themePlugin") ? null : (
-            <Row stacked label={S.themePlugin} help={S.themePluginDetail}>
-              <Choice wrap label={S.themePlugin} value={values.theme} options={values.themes.map((t) => t.id)} labels={Object.fromEntries(values.themes.map((t) => [t.id, t.name]))} onChange={(v) => onChange("theme", v)} />
+            <Row wraps label={S.themePlugin} help={S.themePluginDetail}>
+              <Choice label={S.themePlugin} value={values.theme} options={values.themes.map((t) => t.id)} labels={Object.fromEntries(values.themes.map((t) => [t.id, t.name]))} onChange={(v) => onChange("theme", v)} />
             </Row>
           )}
           {props.hideRows?.includes("appIcon") ? null : (
