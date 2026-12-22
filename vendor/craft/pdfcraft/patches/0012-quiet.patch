@@ -268,7 +268,7 @@ index 4bc6610..9095e97 100644
      if let SelectionAction::Copy = action {
          // Copying closes the bar but keeps the words selected, for ⌘C or a second action.
 diff --git a/crates/ui-egui/src/chrome.rs b/crates/ui-egui/src/chrome.rs
-index 9ac21f8..b4d9d9f 100644
+index 9ac21f8..5453e3f 100644
 --- a/crates/ui-egui/src/chrome.rs
 +++ b/crates/ui-egui/src/chrome.rs
 @@ -29,8 +29,10 @@ pub(crate) fn shell(app: &mut PdfCraftApp, ui: &mut egui::Ui) {
@@ -284,20 +284,17 @@ index 9ac21f8..b4d9d9f 100644
      let fallback_rail = window_ui && side_panels::rail_anchor(app).is_none();
      let out = AppShell::new(WindowKey::main())
          .toast_alignment(egui::Align2::CENTER_BOTTOM)
-@@ -40,7 +42,11 @@ pub(crate) fn shell(app: &mut PdfCraftApp, ui: &mut egui::Ui) {
+@@ -40,7 +42,8 @@ pub(crate) fn shell(app: &mut PdfCraftApp, ui: &mut egui::Ui) {
          // macOS with a right-to-left system language puts the traffic lights at the right: the title bar mirrors
          // with them, Home beside the lights and the tabs reading from the right (production 4448ee940).
          .title_follows_lights(true)
 -        .title_bar(|ui, _, app: &mut PdfCraftApp| { if !crate::moss::embedded() { title_bar(app, ui); } })
-+        .title_bar(|ui, _, app: &mut PdfCraftApp| {
-+            if !crate::moss::embedded() {
-+                title_bar(app, ui);
-+            }
-+        })
++        // MOSS: in its page there is none, nor the room for one.
++        .title_bar_if(!crate::moss::embedded(), |ui, _, app: &mut PdfCraftApp| title_bar(app, ui))
          .top(Slot::new("modes").visible(modes_visible), |ui, _, app: &mut PdfCraftApp| mode_bar::show(app, ui))
          .start(
              Slot::new("view-rail-start").visible(fallback_rail && app.rail_side == craft::behavior::DockSide::Start),
-@@ -49,7 +55,7 @@ pub(crate) fn shell(app: &mut PdfCraftApp, ui: &mut egui::Ui) {
+@@ -49,7 +52,7 @@ pub(crate) fn shell(app: &mut PdfCraftApp, ui: &mut egui::Ui) {
          .end(Slot::new("view-rail").visible(fallback_rail && app.rail_side == craft::behavior::DockSide::End), |ui, _, app: &mut PdfCraftApp| {
              view_rail::show(app, ui)
          })
@@ -306,7 +303,7 @@ index 9ac21f8..b4d9d9f 100644
          .show(ui, app);
      // PLAN: assumed `set_screen_mode(&mut self, ScreenMode)` (pdf-shell-w8)
      app.set_screen_mode(out.screen_mode);
-@@ -57,7 +63,7 @@ pub(crate) fn shell(app: &mut PdfCraftApp, ui: &mut egui::Ui) {
+@@ -57,7 +60,7 @@ pub(crate) fn shell(app: &mut PdfCraftApp, ui: &mut egui::Ui) {
  
  /// The dock, under the veil that shows files held over the window. Files dropped on the window open as
  /// documents; the Combine files tab takes its own through its veil.
@@ -315,7 +312,7 @@ index 9ac21f8..b4d9d9f 100644
      let mut dropped = None;
      let organize = app.active_ids().is_some_and(|(index, id)| {
          app.session.get(id).is_some_and(|doc| doc.allows_assembly()) && app.views.get(index).is_some_and(|view| view.organize)
-@@ -68,7 +74,12 @@ fn window_body(app: &mut PdfCraftApp, ui: &mut egui::Ui) {
+@@ -68,7 +71,12 @@ fn window_body(app: &mut PdfCraftApp, ui: &mut egui::Ui) {
          if let Some(files) = files {
              dropped = Some(files.files.clone());
          }
@@ -479,10 +476,10 @@ index cd429c1..2f7f6ae 100644
      } else {
 diff --git a/crates/ui-egui/src/quiet.rs b/crates/ui-egui/src/quiet.rs
 new file mode 100644
-index 0000000..1b512dd
+index 0000000..074e77e
 --- /dev/null
 +++ b/crates/ui-egui/src/quiet.rs
-@@ -0,0 +1,1164 @@
+@@ -0,0 +1,1170 @@
 +//! MOSS: PDF in the Quiet style (vendor/craft/README.md). The pages fill the panel; one bar of tools, a bubble at what
 +//! is selected, and the pages, the comments and the other side panels, the tools and the options as a card that shows
 +//! when asked for. Only in MOSS's panel ([`crate::moss_quiet::hosted`]).
@@ -1304,28 +1301,34 @@ index 0000000..1b512dd
 +        app.choose_right_panel(None);
 +        return;
 +    }
-+    // What the panel's own head and menu had.
++    // What the panel's own head and menu had: the menu beside the way out, the rest in a row of its own.
 +    let rows = side_panels::quiet_rows(app, panel);
-+    if !rows.is_empty() || matches!(panel, RightPanel::Comments | RightPanel::Bookmarks) {
-+        ui.horizontal(|ui| {
-+            side_panels::quiet_header(app, ui, panel);
-+            if !rows.is_empty() {
-+                let (r, _) = ui.allocate_exact_size(vec2(26.0, 26.0), Sense::hover());
-+                let resp = mark(ui, r, "side_more", "more", tl!("More"), false, p);
-+                menu(ui, tl!("More"), &resp, |ui, _| {
-+                    for row in &rows {
-+                        if let PanelRow::Command(command) = row {
-+                            let _ = MenuItem::command(command.clone()).show(ui);
-+                        }
-+                    }
-+                });
++    if !rows.is_empty() {
++        let r = Rect::from_center_size(pos2(ui.max_rect().right() - 37.0, resp.rect.center().y), vec2(26.0, 26.0));
++        let resp = mark(ui, r, "side_more", "more", tl!("More"), false, p);
++        menu(ui, tl!("More"), &resp, |ui, _| {
++            for row in &rows {
++                if let PanelRow::Command(command) = row {
++                    let _ = MenuItem::command(command.clone()).show(ui);
++                }
 +            }
 +        });
++    }
++    let own_row = matches!(panel, RightPanel::Comments | RightPanel::Bookmarks);
++    if own_row {
++        ui.horizontal(|ui| side_panels::quiet_header(app, ui, panel));
 +        ui.add_space(4.0);
 +    }
-+    let room = places.tallest() - 2.0 * parts::CARD_PAD - 66.0;
-+    let height = side_height(app, panel, ui.available_width());
-+    list(ui, room, height, |ui| side_panels::quiet_panel(app, ui, cx, panel));
++    let room = places.tallest() - 2.0 * parts::CARD_PAD - if own_row { 66.0 } else { 30.0 };
++    // The pictures of the pages are one column: in the middle of a wide sheet.
++    let across = ui.available_width();
++    let width = if panel == RightPanel::Pages { across.min(236.0) } else { across };
++    let height = side_height(app, panel, width);
++    list(ui, room, height, |ui| {
++        let r = ui.max_rect();
++        let mut column = ui.new_child(egui::UiBuilder::new().max_rect(r.shrink2(vec2((across - width) / 2.0, 0.0))));
++        side_panels::quiet_panel(app, &mut column, cx, panel);
++    });
 +}
 +
 +/// About how tall what a panel lists is.
@@ -1649,10 +1652,10 @@ index 0000000..1b512dd
 +}
 diff --git a/crates/ui-egui/src/quiet_tests.rs b/crates/ui-egui/src/quiet_tests.rs
 new file mode 100644
-index 0000000..3420f26
+index 0000000..14eaf61
 --- /dev/null
 +++ b/crates/ui-egui/src/quiet_tests.rs
-@@ -0,0 +1,227 @@
+@@ -0,0 +1,228 @@
 +//! MOSS: PDF in the Quiet style ([`crate::quiet`]).
 +#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::indexing_slicing)]
 +
@@ -1766,6 +1769,7 @@ index 0000000..3420f26
 +                let mut p = Panel::new(width);
 +                let page = p.page(0);
 +                assert!(page.min.y >= parts::TOP, "{page:?} is under the strip");
++                assert!(page.min.y < parts::TOP + 40.0, "something lies between the strip and {page:?}");
 +                assert!(page.min.x >= 0.0 && page.max.x <= width, "{page:?} is wider than the panel");
 +                assert!((page.center().x - width / 2.0).abs() < 12.0, "{page:?} is not in the middle of {width}");
 +                let (more, foot) = (p.tool("More").unwrap(), p.at("foot").unwrap());

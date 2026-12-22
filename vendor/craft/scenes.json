@@ -70,7 +70,7 @@
     {"name": "form", "sizes": ["wide"], "steps": [{"ask": ["ui.command", {"id": "form.prepare"}]}]},
     {"name": "organize", "steps": [{"ask": ["ui.command", {"id": "page.organize"}]}]},
     {"name": "find", "steps": [{"ask": ["ui.command", {"id": "edit.find"}]}]},
-    {"name": "more", "steps": [{"ask": ["ui.inspect", {"query": "More", "limit": 3}]}, {"ask": ["ui.click", {"label": "More"}]}]}
+    {"name": "more", "steps": [{"from": "middle", "x": 168, "y": 264}]}
   ],
   "lightcraft": [
     {"name": "grid", "steps": [{"run": ["view.photoGrid", {}]}]},
