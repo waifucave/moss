@@ -101,7 +101,7 @@ public struct ScreenWatchScreen: View {
             status
             if model.canControl {
                 HStack(spacing: 12) { keyboardButton; buttons }
-                if !typing { Text(help).font(.footnote).foregroundStyle(Theme.subtle).multilineTextAlignment(.center) }
+                if !typing { Text(help).font(.footnote).foregroundStyle(Theme.subtle).multilineTextAlignment(.center).fixedSize(horizontal: false, vertical: true) }
             }
             controlNote
             Spacer(minLength: 0)
@@ -158,12 +158,12 @@ public struct ScreenWatchScreen: View {
 
     @ViewBuilder private var controlNote: some View {
         if let note = model.controlNote {
-            Text(note).font(.footnote).foregroundStyle(Theme.subtle).multilineTextAlignment(.center)
+            Text(note).font(.footnote).foregroundStyle(Theme.subtle).multilineTextAlignment(.center).fixedSize(horizontal: false, vertical: true)
         }
     }
 
     private func note(_ words: String, _ id: String) -> some View {
-        Text(words).font(.footnote).foregroundStyle(Theme.subtle).frame(maxWidth: .infinity, alignment: .leading).accessibilityIdentifier(id)
+        Text(words).font(.footnote).foregroundStyle(Theme.subtle).fixedSize(horizontal: false, vertical: true).frame(maxWidth: .infinity, alignment: .leading).accessibilityIdentifier(id)
     }
 
     private var help: String {
@@ -254,7 +254,7 @@ public struct ScreenWatchScreen: View {
         case .live: EmptyView()
         case .ended(let words), .failed(let words):
             VStack(spacing: 8) {
-                if model.framesShown > 0 { Text(words).font(.footnote).foregroundStyle(Theme.subtle).multilineTextAlignment(.center) }
+                if model.framesShown > 0 { Text(words).font(.footnote).foregroundStyle(Theme.subtle).multilineTextAlignment(.center).fixedSize(horizontal: false, vertical: true) }
                 Button("Watch again") { model.retry() }
                     .buttonStyle(.bordered).tint(Theme.accent).foregroundStyle(.primary).frame(minHeight: 44)
             }

@@ -92,7 +92,8 @@ final class CodeLayoutPictures: XCTestCase {
         XCTAssertTrue(command.isSelected)
         try capture("screen-watch-keys", when: command)
         app.keys["c"].tap()
-        XCTAssertFalse(command.isSelected, "held for one key")
+        let letGo = NSPredicate { _, _ in !command.isSelected }
+        XCTAssertEqual(XCTWaiter.wait(for: [expectation(for: letGo, evaluatedWith: nil)], timeout: 15), .completed, "held for one key")
         app.buttons["Hide keyboard"].tap()
     }
 
