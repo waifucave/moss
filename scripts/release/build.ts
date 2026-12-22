@@ -809,7 +809,12 @@ export async function main(argv: readonly string[], root: string): Promise<numbe
       // MOSS Code first: its afterPack makes the host helper and stashes a copy (apps/desktop/scripts/host-helper.mjs), which
       // MOSS's afterPack carries into MOSS.app before MOSS is signed (apps/moss/scripts/host-helper.mjs).
       // On Windows MOSS carries MOSS Code's unpacked app as the host (apps/moss/scripts/host-helper.mjs); macOS's is the stash.
-      const withStash = { ...builderEnv(a, process.env), MOSS_HOST_HELPER_STASH: stash, MOSS_HOST_TREE_FROM: join(outDir, "win-unpacked") };
+      const withStash = {
+        ...builderEnv(a, process.env), MOSS_HOST_HELPER_STASH: stash, MOSS_HOST_TREE_FROM: join(outDir, "win-unpacked"),
+        // The Mac's update zip: a light level, since most of it is the local model's weights, which are packed already and which a higher
+        // level only spends minutes on. (The dmg's own format is in each electron-builder.yml.)
+        ...(a.os === "mac" ? { ELECTRON_BUILDER_COMPRESSION_LEVEL: "3" } : {}),
+      };
       if (a.signOnly) {
         // The stash was cleared above. afterPack signals only after copying the entire helper.
         await packageLocalApps(

@@ -430,6 +430,8 @@ export async function main(argv: readonly string[], root: string): Promise<numbe
   // The sidecar's build carries no path of this machine's (linkBuildEnv).
   process.env.CARGO_ENCODED_RUSTFLAGS = linkBuildEnv(process.env, root).CARGO_ENCODED_RUSTFLAGS;
   delete process.env.RUSTFLAGS;
+  // The level and the processors a deb is packed with (the file there says why fpm can't be told).
+  process.env.PATH = `${join(root, "packaging", "linux", "zstd-for-deb")}:${process.env.PATH}`;
   const version = (JSON.parse(readFileSync(join(desktop, "package.json"), "utf8")) as { version: string }).version;
   // The bundled plugins: built per architecture from the committed files only, where electron-builder.yml packs them,
   // and measured into the manifest that architecture's daemon carries; the stages removed however the build ends (a

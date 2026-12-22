@@ -289,6 +289,17 @@ describe("the Linux packages (electron-builder.yml and packaging/linux)", () => 
     }
   });
 
+  test("the deb and the rpm of both apps are packed with zstd, at one level, on every processor", () => {
+    const deb = readFileSync(join(ROOT, "packaging", "linux", "zstd-for-deb", "zstd"), "utf8");
+    const level = /^exec \/usr\/bin\/zstd -T0 -(\d+) "\$@"$/m.exec(deb)?.[1];
+    expect(level).toBeDefined();
+    for (const file of ["apps/desktop/electron-builder.yml", "apps/moss/electron-builder.yml"]) {
+      const cfg = Bun.YAML.parse(readFileSync(join(ROOT, file), "utf8")) as { deb: { fpm?: string[] }; rpm: { fpm?: string[] } };
+      expect(cfg.deb.fpm, file).toContain("--deb-compression=zst");
+      expect(cfg.rpm.fpm, file).toContain(`--rpm-tag=%define _binary_payload w${level}T0.zstdio`);
+    }
+  });
+
   test("the shell's test for 'another profile attaches to bwrap' and the engine's agree on every line", () => {
     if (process.platform === "win32") return;
     const install = renderLinux("packaging/linux/after-install.sh");
