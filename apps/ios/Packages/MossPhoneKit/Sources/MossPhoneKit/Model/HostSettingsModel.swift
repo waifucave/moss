@@ -30,7 +30,7 @@ public final class HostSettingsModel {
     /// Moves when the host changes: an answer of the one before is let go.
     @ObservationIgnored private var turn = 0
 
-    init(client: EngineClient, app: PhoneApp) {
+    public init(client: EngineClient, app: PhoneApp) {
         self.client = client
         self.app = app
     }
