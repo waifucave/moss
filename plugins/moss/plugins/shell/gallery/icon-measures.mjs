@@ -1,16 +1,3 @@
-// Things with a shape of their own keep it: a phone is tall, a cloud is wide (the owner, 2026-12-22: "stuff like
-// microphone, cloud etc look weird forcing a squared shape"). Everything else fills the grid about equally both ways.
-const natural = [
-  "book", "bookmark", "chevron-down", "chevron-left", "chevron-right", "chevron-up", "cloud", "cloud-off",
-  "code", "database", "eye", "eye-off", "file", "file-add", "file-audio", "file-check", "file-code",
-  "file-config", "file-data", "file-diff", "file-font", "file-image", "file-license", "file-link",
-  "file-model", "file-remove", "file-script", "file-style", "file-test", "file-text", "file-video",
-  "first-frame", "flame", "folder", "folder-open", "game", "hide-keyboard", "italic", "keyboard", "landscape",
-  "laptop", "last-frame", "lightbulb", "location", "lock", "message", "microphone", "microphone-off",
-  "monitor", "payment-card", "pdf", "phone", "portrait", "rain", "tablet", "text-color", "ticket",
-  "toggle-off", "toggle-on", "track-back", "track-forward", "unlock", "vr", "wifi", "zip",
-];
-
 // Runs in the gallery browser. Measure the drawing rather than the square SVG element. Coverage is for
 // comparing neighbours by eye, not a target to meet by darkening a light drawing or thinning a busy one.
 export function measureIcons(sheet) {
@@ -26,7 +13,18 @@ export function measureIcons(sheet) {
     }
   }
   const signs = new Set(["minus", "more", "more-vertical"]);
-  const shaped = new Set(natural);
+  // Things with a shape of their own keep it: a phone is tall, a cloud is wide (the owner, 2026-12-22: "stuff like
+  // microphone, cloud etc look weird forcing a squared shape"). Everything else fills the grid about equally both ways.
+  const shaped = new Set([
+    "book", "bookmark", "chevron-down", "chevron-left", "chevron-right", "chevron-up", "cloud", "cloud-off",
+    "code", "database", "eye", "eye-off", "file", "file-add", "file-audio", "file-check", "file-code",
+    "file-config", "file-data", "file-diff", "file-font", "file-image", "file-license", "file-link",
+    "file-model", "file-remove", "file-script", "file-style", "file-test", "file-text", "file-video",
+    "first-frame", "flame", "folder", "folder-open", "game", "hide-keyboard", "italic", "keyboard", "landscape",
+    "laptop", "last-frame", "lightbulb", "location", "lock", "message", "microphone", "microphone-off",
+    "monitor", "payment-card", "pdf", "phone", "portrait", "rain", "tablet", "text-color", "ticket",
+    "toggle-off", "toggle-on", "track-back", "track-forward", "unlock", "vr", "wifi", "zip",
+  ]);
   return masters.map(svg => {
     const path = svg.querySelector("path");
     const { width, height, x, y } = path.getBBox();
