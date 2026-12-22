@@ -8,7 +8,7 @@ import { FakeHostWorld } from "../../contracts/fakes/host-supervisor";
 import type { MossConn } from "../../ipc/moss";
 import { hostDoor, viewMayShow, viewTakesInput } from "../door";
 import { EngineHostSupervisor } from "../supervisor";
-import { EngineTabFrames, pagesOwner } from "../tab-frames";
+import { EngineTabFrames, pagesOwner, FixtureTabFrames } from "../tab-frames";
 import { APP_BROWSER_FEATURE } from "../../browser/app-port";
 import { EngineCardRouter } from "../../surfaces/card-router";
 import { cardPressGate } from "../../surfaces/routing";
@@ -336,6 +336,26 @@ describe("the browser's views and frames", () => {
     // The view closes: the last reader is gone, so the tab's stream stops at the host.
     await t.call(t.code.c, "browser.view.close", { stream: view.stream });
     expect(t.asked.filter((a) => a.method === "app.tab.command").at(-1)!.params).toMatchObject({ command: { kind: "stream", on: false } });
+  });
+});
+
+describe("a reader of a tab's pictures", () => {
+  test("a picture that comes within its gap reaches it once the gap has passed, the newest only; a reader that left gets none", async () => {
+    const frames = new FixtureTabFrames();
+    const pic = (seq: number) => ({ tab: "t", seq, format: "jpeg" as const, width: 8, height: 8, data: "", at: 1 });
+    frames.push(pic(1));
+    const got: number[] = [];
+    const gone: number[] = [];
+    // Each is given the newest picture as it subscribes; the page paints twice more at once and then rests.
+    frames.subscribe("t", (f) => { got.push(f.seq); }, { maxFps: 10 });
+    const off = frames.subscribe("t", (f) => { gone.push(f.seq); }, { maxFps: 10 });
+    frames.push(pic(2));
+    frames.push(pic(3));
+    expect(got).toEqual([1]);
+    off();
+    for (let i = 0; i < 500 && got.length < 2; i++) await Bun.sleep(10);
+    expect(got).toEqual([1, 3]);
+    expect(gone).toEqual([1]);
   });
 });
 

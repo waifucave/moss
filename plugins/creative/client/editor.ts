@@ -1063,8 +1063,13 @@ export class FigEditor extends BaseEditor {
 
 /** The editors of this document, one per app, for the document's life (a module starts once per document). */
 const editors = new Map<string, BaseEditor>();
-export function editorFor(app: CreativeApp): BaseEditor {
+/** `reload` starts the frame again through its parent (`useRestartFrame`). The document must not reload itself: its address is good for
+ *  one load, so the reload is refused and races the new address its parent is sent, and the panel could be left with no editor. */
+export function editorFor(app: CreativeApp, reload: () => void): BaseEditor {
   let e = editors.get(app.id);
-  if (e === undefined) editors.set(app.id, (e = app.id === "vectorcraft" ? new VectorEditor(app) : app.id === "figcraft" ? new FigEditor(app) : new PdfEditor(app)));
+  if (e === undefined) {
+    const o = { reload };
+    editors.set(app.id, (e = app.id === "vectorcraft" ? new VectorEditor(app, document, o) : app.id === "figcraft" ? new FigEditor(app, document, o) : new PdfEditor(app, document, o)));
+  }
   return e;
 }
