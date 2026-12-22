@@ -2,9 +2,8 @@
 // Each story draws the real parts (PanelTabRow, PanelHost, PanelOptions, PanelToggles) and names its subject, which the picture-taker
 // looks for: a story that does not draw it fails the run.
 import { runtimeWith, TestLayer } from "@waifucave/moss-plugin-sdk/ui/testing";
-import { connectionScreen, type Phase, type Product } from "@waifucave/moss-plugin-sdk/daybreak";
 import "../../../../../packages/plugin-sdk/src/ui/daybreak/daybreak.css";
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useState, type ReactNode } from "react";
 import { BrowserPanel } from "../../browser-view/client/BrowserPanel";
 import { fakeBrowser } from "../../browser-view/gallery/fake-api";
 import { TAB_VIEWS } from "../../browser-view/gallery/fixtures";
@@ -112,28 +111,10 @@ const sizes = [
   { tag: "1440", width: 1440 },
 ] as const;
 
-function ConnectionPicture({ product, phase }: { product: Product; phase: Phase }) {
-  const box = useRef<HTMLDivElement>(null);
-  useEffect(() => {
-    const draw = () => connectionScreen(box.current!, product, phase, { environment: () => "Studio", retry: noop, settings: noop }, undefined, true);
-    let clear = draw();
-    const observer = new MutationObserver(() => { clear(); clear = draw(); });
-    observer.observe(document.documentElement, { attributes: true, attributeFilter: ["data-theme"] });
-    return () => { observer.disconnect(); clear(); };
-  }, [product, phase]);
-  return <div style={{ position: "relative", height: 510 }}><div ref={box} /></div>;
-}
-
 export const shellStories: Story[] = [
   ...iconSheets,
   ...guideStories,
   ...materialStories,
-  ...(["MOSS", "MOSS Code"] as const).flatMap((product) =>
-    (["connecting", "slow", "failed", "connected"] as const).map((phase) => ({
-      id: `daybreak/${product === "MOSS" ? "bot" : "code"}-${phase}`,
-      title: product + " · " + phase, subject: ".day-art", width: 485, height: 510,
-      render: () => <ConnectionPicture product={product} phase={phase} />,
-    }))),
   {
     id: "shell/toggles",
     title: "The bar with the panel closed",
