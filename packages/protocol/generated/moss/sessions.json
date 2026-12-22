@@ -7873,6 +7873,69 @@
           "text"
         ]
       }
+    },
+    "reply_bubble": {
+      "doc": "The next whole bubbles of the answer a bot is writing.",
+      "owner": "D",
+      "scope": "session",
+      "roles": [
+        "app",
+        "remote",
+        "web"
+      ],
+      "capability": "conversation.read",
+      "transient": true,
+      "schema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "type": {
+            "type": "string",
+            "const": "reply_bubble"
+          },
+          "seq": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          },
+          "sessionId": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128,
+            "pattern": "^[A-Za-z0-9._:-]+$"
+          },
+          "ts": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          },
+          "epoch": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          },
+          "late": {
+            "type": "boolean",
+            "const": true
+          },
+          "text": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 1000000
+          },
+          "first": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "type",
+          "seq",
+          "sessionId",
+          "ts",
+          "text",
+          "first"
+        ]
+      }
     }
   },
   "inheritedEventFields": {

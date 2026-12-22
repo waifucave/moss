@@ -8,6 +8,8 @@
 //   title: they never take a title's place, since the title says what those commands are for;
 // * "Thinking", at the turn's start, and again when the bot reasons without a usable title, no tool runs and the last words
 //   have stood for `THINK_AGAIN_MS`. A tool that ends changes nothing by itself: a quick one's words would never be read.
+// * "Writing", after each bubble of an answer that isn't complete (`reply_bubble`), and when the words before it have stood for
+//   `THINK_AGAIN_MS` while the bot writes: a short answer comes without it.
 // `null`: the bot answered, and the line goes until the next step.
 import { STATUS_WORDS, stepOfTitle, stepOfTool } from "@waifucave/moss-protocol/status-line";
 import type { SessionRecord } from "../contracts/session-host";
@@ -58,6 +60,7 @@ export class TurnSteps {
       if (this.#from !== "title" || this.#text === null || !SAYS_LITTLE.has(words)) this.#set(words, "tool");
     } else if (e.type === "tool_result" && call !== undefined) this.#running.delete(call);
     else if (e.type === "assistant_message") this.#set(null, "thinking");
+    else if (e.type === "reply_bubble" || e.type === "assistant_delta" && this.o.now() - this.#at >= THINK_AGAIN_MS) this.#set(STATUS_WORDS.writing, "thinking");
     else if (e.type === "thinking_delta" || e.type === "thinking_block") {
       const title = typeof e["title"] === "string" ? stepOfTitle(e["title"]) : undefined;
       if (title !== undefined) this.#set(title, "title");

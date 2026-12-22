@@ -16,6 +16,8 @@ function follow(records: { type: string; [k: string]: unknown }[] = [], running 
     think: (title?: string) => steps.event({ type: "thinking_delta", threadId: "main", blockId: "b", phase: title === undefined ? "start" : "delta", ...(title === undefined ? {} : { title }) }),
     tool: (callId: string, name: string, args: unknown = {}, more: Record<string, unknown> = {}) => steps.event({ type: "tool_call", threadId: "main", callId, name, argsJson: JSON.stringify(args), ...more }),
     done: (callId: string) => steps.event({ type: "tool_result", threadId: "main", callId, output: "", isError: false }),
+    write: () => steps.event({ type: "assistant_delta", threadId: "main", delta: "Do" }),
+    bubble: () => steps.event({ type: "reply_bubble", text: "Done.\n\n", first: true }),
     answer: () => steps.record(record({ type: "driver", event: { type: "assistant_message", threadId: "main", text: "Done." } })),
   };
 }
@@ -34,6 +36,23 @@ describe("a bot's steps", () => {
     f.answer();
     f.end();
     expect(f.said).toEqual(["Thinking", "Checking the home folders", "Checking the environments", "Listing OpenCode's models", "Starting OpenCode", null]);
+  });
+
+  test("a bot that writes says so after each bubble, and before the first one only when it takes long", () => {
+    const f = follow();
+    f.start();
+    f.write();
+    f.answer();
+    expect(f.said).toEqual(["Thinking", null]);
+    f.tool("1", "AgentModels", { agent: "codex" });
+    f.done("1");
+    f.write();
+    f.bubble();
+    f.tool("2", "WebSearch");
+    f.wait(THINK_AGAIN_MS);
+    f.write();
+    f.answer();
+    expect(f.said.slice(2)).toEqual(["Listing Codex's models", "Writing", "Searching the web", "Writing", null]);
   });
 
   test("a title that says nothing, or carries a path, code or an address, leaves the tool's words", () => {

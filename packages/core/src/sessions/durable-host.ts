@@ -84,6 +84,7 @@ import {
 import { blocking } from "../loop-watch";
 import { readJson, writeJsonAtomic } from "./atomic-file";
 import { MAX_RECORD_BYTES, RecordTooLargeError, SessionLogFile, shrinkRecord } from "./event-log";
+import { ReplyBubbles } from "../bots/reply-bubbles";
 import { finalReplyText, hasLocalFileTargets, replyFilesOf, type ReplyFilesDeps } from "./reply-files";
 import { mainSessionIdFor, mintSessionId, SESSION_ID_PREFIX, sessionLogPath, sessionMetaPath, transcriptsDir } from "./ids";
 import { ExchangeDepths } from "./exchange-depth";
@@ -438,6 +439,8 @@ interface Hosted {
   driver?: SessionDriver;
   subscribers: Listeners<SessionRecord>;
   transient: Listeners<{ type: string; [key: string]: unknown }>;
+  /** A bot's answer while it is written, let go bubble by bubble (`reply-bubbles.ts`). */
+  reply?: ReplyBubbles;
   /** Inputs waiting for a turn of their own, in the order they will run. */
   queue: QueueItem[];
   /** Notes and posted routine results that arrived while no turn ran: folded into the next turn as it starts. */
@@ -1831,6 +1834,9 @@ export class DurableSessionHost implements SessionHost {
     return s.transient.add(fn);
   }
 
+  /** The whole bubbles of the answer a bot is writing now; empty when there are none. */
+  replySoFar(id: string): string { return this.#sessions.get(id)?.reply?.shown ?? ""; }
+
   /** Imported speech is history, never queued input or authority to run a tool.
    *  Folded input outside a turn remains out of the queue on restart too. */
   importCodingHistory(id: string, device: string, messages: readonly { role: "user" | "assistant"; text: string }[]): void {
@@ -2822,6 +2828,12 @@ export class DurableSessionHost implements SessionHost {
     if (reportsTurns(s.meta) && (!s.stopping || finishedFirst) && !isEnded(s.view.status)) {
       this.#owe(s, this.#report(s, stopReasonOf(end), { ...end, text: this.#reportText(s, end) }, `${ENGINE_DELIVERY_PREFIX}report:${s.meta.id}:${running.startedSeq}`));
     }
+    // An answer cut off by the person's Stop or a failure: the bubbles there were stay in the conversation.
+    if (s.reply !== undefined) {
+      const said = s.reply.shown.trim();
+      s.reply.reset();
+      if (said !== "" && (stopped || end.reason === "failed")) this.#tryRecord(s, { type: "driver", event: { type: "assistant_message", threadId: "main", text: said } });
+    }
     // If the disk refuses it, the turn has still ended, and a restart records it interrupted.
     this.#tryRecord(s, { type: "turn_ended", end });
     delete s.running;
@@ -3137,6 +3149,7 @@ export class DurableSessionHost implements SessionHost {
       log,
       subscribers: new Listeners(),
       transient: new Listeners(),
+      ...(meta.kind === "bot" ? { reply: new ReplyBubbles({ now: () => this.#clock.now() }) } : {}),
       queue: [],
       pending: [],
       stopping: false,
@@ -3336,6 +3349,17 @@ export class DurableSessionHost implements SessionHost {
     if (callId !== undefined && s.closedCalls.has(callId)) {
       this.#warn(`session ${s.meta.id}: its driver's ${event.type} for call ${callId}, which MOSS had closed as interrupted, was dropped`);
       return;
+    }
+    // A bot's own words, not a helper's of its.
+    if (s.reply !== undefined && (event.threadId === undefined || event.threadId === "main" || event.threadId === s.meta.id)) {
+      if (event.type === "assistant_message" && typeof event.text === "string") event = { ...event, text: s.reply.logged(event.text) };
+      else if (event.type === "assistant_delta" && typeof event.delta === "string") {
+        const first = s.reply.shown === "";
+        const text = s.reply.push(event.delta);
+        s.transient.emit(structuredClone(event));
+        if (text !== undefined) s.transient.emit({ type: "reply_bubble", text, first });
+        return;
+      }
     }
     if (TRANSIENT_EVENT_TYPES.has(event.type as never)) s.transient.emit(structuredClone(event));
     else if (CORE_ONLY_EVENT_TYPES.has(event.type)) this.#warn(`session ${s.meta.id}: its driver's ${event.type} event was dropped; only the core records those`);

@@ -11,6 +11,7 @@ import type { ActivityState } from "./activity";
 export const STATUS_WORDS = {
   thinking: "Thinking",
   working: "Working",
+  writing: "Writing",
   search: "Searching the web",
   fetch: "Reading {}",
   fetchBare: "Reading a page",

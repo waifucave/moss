@@ -353,6 +353,8 @@ export function sessionsMethods(deps: SessionsMethodsDeps): Record<string, Metho
         // What the bot is doing right now, in words, to the person's own app and devices: after the records and live events
         // it is read from, so an answer is always sent before the step it ends.
         if (v.kind !== "bot" || !transientFor(ctx.caller, "turn_step")) return () => { offRecords(); offTransient(); };
+        const soFar = host.replySoFar(id);
+        if (soFar !== "") stream!.send({ type: "reply_bubble", text: soFar, first: true, seq: Math.max(0, host.length(id) - 1), sessionId: id, ts: deps.clock.now() });
         const steps = new TurnSteps({
           session: id,
           now: () => deps.clock.now(),
