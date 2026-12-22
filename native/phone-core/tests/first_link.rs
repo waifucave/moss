@@ -169,8 +169,10 @@ fn open_phone(storage: &Arc<MemStorage>, relay: RelayChoice) -> Arc<PhoneCore> {
     .unwrap()
 }
 
+/// A phone that has its keys, and is paired with this computer.
 fn paired(storage: &Arc<MemStorage>, c: PairedComputer) -> String {
     let id = c.id.clone();
+    open_phone(storage, RelayChoice::Disabled);
     let s: Arc<dyn SecretStorage> = storage.clone();
     computers::put(&s, c).unwrap();
     id
