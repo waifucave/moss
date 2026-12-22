@@ -109,23 +109,26 @@ jobs:
       - name: MOSS's own rows for the local model, on this runtime
         run: bun test ./test/local-model ./src/agents/tests/moss-code-local.test.ts
         working-directory: packages/core
-      - name: Stage the engine and the model as a build does
+      - name: Stage the engine and the model as a build does, in an app's resources
         run: |
+          if [ "$RUNNER_OS" = macOS ]; then RESOURCES="$RUNNER_TEMP/MOSS.app/Contents/Resources"; else RESOURCES="$RUNNER_TEMP/MOSS/resources"; fi
+          if [ "$RUNNER_OS" = Windows ]; then RESOURCES="$(cygpath -m "$RESOURCES")"; fi
+          export RESOURCES; echo "RESOURCES=$RESOURCES" >> "$GITHUB_ENV"
           bun -e '
             const { stageLocalModel } = await import("./scripts/local-model.ts");
             const target = `${{ runner.os }}` === "Windows" ? "windows-x64" : `${process.platform}-${process.arch}`;
-            await stageLocalModel(process.env.RUNNER_TEMP + "/stage/local-model", target, (l) => console.log(l), { MOSS_LOCAL_MODEL_CACHE: process.env.RUNNER_TEMP + "/downloads" });
+            await stageLocalModel(process.env.RESOURCES + "/local-model", target, (l) => console.log(l), { MOSS_LOCAL_MODEL_CACHE: process.env.RUNNER_TEMP + "/downloads" });
           '
-          cat "$RUNNER_TEMP/stage/local-model/THIRD-PARTY.md"
+          cat "$RESOURCES/local-model/THIRD-PARTY.md"
           rm -rf "$RUNNER_TEMP/downloads"
       - name: Nothing set up
-        run: bun scripts/ci/local-model-e2e.ts "$RUNNER_TEMP/stage/local-model"
+        run: bun scripts/ci/local-model-e2e.ts "$RESOURCES"
       - name: No network at all, with a provider the person has (Linux)
         if: runner.os == 'Linux'
-        run: sudo --preserve-env=GITHUB_ACTIONS,RUNNER_TEMP HOME="$HOME" unshare --net sh -c 'ip link set lo up && exec setpriv --reuid='"$(id -u)"' --regid='"$(id -g)"' --clear-groups '"$(command -v bun)"' scripts/ci/local-model-e2e.ts "$RUNNER_TEMP/stage/local-model" --provider'
+        run: sudo --preserve-env=GITHUB_ACTIONS,RESOURCES HOME="$HOME" unshare --net sh -c 'ip link set lo up && exec setpriv --reuid='"$(id -u)"' --regid='"$(id -g)"' --clear-groups '"$(command -v bun)"' scripts/ci/local-model-e2e.ts "$RESOURCES" --provider'
       - name: What it adds to an installer
         run: |
-          cd "$RUNNER_TEMP/stage"
+          cd "$RESOURCES"
           du -sk local-model/engine local-model/model
           bun -e '
             const { readdirSync, readFileSync, lstatSync } = await import("node:fs");

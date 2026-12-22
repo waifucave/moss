@@ -160,18 +160,19 @@ class LocalAwareDriver implements SessionDriver {
     this.#offlineUntil = this.#now + OFFLINE_KNOWN_MS;
     this.#d.log?.(`session ${this.#ctx.sessionId}: no connection to its model's provider; the local model answers this turn`);
     ctl.record({ type: "continuity_warning", threadId: this.#ctx.sessionId, warning: LOCAL_MODEL_NOTE, text: localModelNoteText(local.name) });
-    return this.#onLocal(input, ctl);
-  }
-
-  /** One turn on the local model, remembered for the bot's own. */
-  async #onLocal(input: TurnInput, ctl: TurnControl): Promise<TurnEnd> {
-    const end = await this.#run(this.#smallDriver(), input, ctl);
+    const end = await this.#onLocal(input, ctl);
     const asked = "text" in input && typeof input.text === "string" ? input.text : "";
     if (end.reason === "end_turn" && end.text !== undefined) this.#meanwhile.add({ asked, answered: end.text });
     return end;
   }
 
-  /** The turn's input, led by what was said on the local model since the bot's own model last answered. */
+  /** One turn on the local model. Only one asked of the bot's own model is remembered for it (`#answerLocally`): what a person
+   *  wrote to the local model itself stays on this computer, whatever the bot runs on later. */
+  #onLocal(input: TurnInput, ctl: TurnControl): Promise<TurnEnd> {
+    return this.#run(this.#smallDriver(), input, ctl);
+  }
+
+  /** The turn's input, led by what the local model answered in the bot's own model's place since that last answered. */
   #caughtUp(input: TurnInput): TurnInput {
     const list = this.#meanwhile.list();
     if (list.length === 0 || !("text" in input) || typeof input.text !== "string") return input;

@@ -421,7 +421,8 @@ export class MossCodeBackend implements AgentBackend {
       fresh = false;
       const end = await current.prompt(earlier === undefined ? input : { ...input, text: `${earlier}\n${input.text}` });
       full = (end.contextTokens ?? 0) > RENEW_AT_TOKENS;
-      if (end.stopReason === "end_turn") kept.add({ asked: input.text, answered: end.text });
+      // Only what was asked of the session's own model is told to it later: what was written to the local model itself stays here.
+      if (away && end.stopReason === "end_turn") kept.add({ asked: input.text, answered: end.text });
       return end;
     };
     return new Proxy(current, {

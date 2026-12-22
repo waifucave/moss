@@ -6,7 +6,8 @@ engine, the pins and the measurements are the agent SDK's (`docs/local-model.md`
 **When it answers.** A model a person picked is asked first, always. The local model answers when nothing was picked and no provider is set up,
 when the person picked it, and when their provider can't be reached because there is no connection. In that last case the turn says so in a few
 words, their choice stays as it was, and once the connection is back their own model answers, told what was said meanwhile
-(`meanwhile.ts`). A wrong key, an empty account or a busy provider is said as before: the local model never steps in for those. An agent of
+(`meanwhile.ts`). What a person writes to the local model itself, picked or for want of any other, goes to no provider: not to a model picked
+later, and not for the session's title, which is its first words. A wrong key, an empty account or a busy provider is said as before: the local model never steps in for those. An agent of
 another maker (Claude Code, Codex) has no fallback.
 
 **What it is given.** A prompt of a few lines and five tools: read, write, change and find a file, and run a command, with the same approvals,

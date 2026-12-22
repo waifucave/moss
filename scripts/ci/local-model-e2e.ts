@@ -2,7 +2,10 @@
 // nothing set up, the pinned engine and model staged as a build stages them (scripts/local-model.ts), and a person's messages sent as an
 // app sends them. What comes back is judged by a plain check, and the times and sizes are printed as one JSON line.
 //
-//   bun scripts/ci/local-model-e2e.ts <staged folder> [--provider]
+//   bun scripts/ci/local-model-e2e.ts <app's resources folder> [--provider]
+//
+// The model is found as an installed app's is: the folder is laid out as an app is, with `local-model` in its resources, and the home holds the
+// record an app leaves of itself. Nothing tells the engine where to look.
 //
 // `--provider`: the home has a provider and a default model of the person's (a dummy key that no service knows), for the run with no
 // network: each turn must be answered by the local model and say so, with their choice left as it was.
@@ -10,7 +13,7 @@
 import { spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { cpus, homedir, totalmem } from "node:os";
-import { join, resolve } from "node:path";
+import { dirname, join, resolve } from "node:path";
 import { ConnWriter, encodeLine, LineDecoder, METHODS, MOSS_PROTOCOL_VERSION, type WritableSocket } from "../../packages/protocol/src/index";
 import { engineEndpoint } from "../../packages/protocol/src/rendezvous";
 import { writeCredentialMaterial } from "../../packages/core/src/auth/credential-material";
@@ -22,7 +25,8 @@ import { USAGE_INERT } from "../../packages/core/src/usage/wiring";
 import { folderBytes } from "../local-model";
 
 if (process.env.GITHUB_ACTIONS !== "true") { console.error("local-model-e2e: runs on a GitHub runner only"); process.exit(2); }
-const dir = resolve(process.argv[2] ?? "");
+const resources = resolve(process.argv[2] ?? "");
+const dir = join(resources, "local-model");
 const withProvider = process.argv.includes("--provider");
 if (!existsSync(join(dir, "local-model.json"))) { console.error(`local-model-e2e: no staged local model at ${dir}`); process.exit(2); }
 
@@ -34,6 +38,9 @@ mkdirSync(home); mkdirSync(join(userHome, "notes"), { recursive: true });
 writeFileSync(join(userHome, "notes", "shopping.txt"), "milk\neggs\nbread\ncoffee\n");
 process.env.HOME = userHome;
 process.env.USERPROFILE = userHome;
+mkdirSync(join(home, "apps"));
+const app = process.platform === "darwin" ? dirname(dirname(resources)) : dirname(resources);
+writeFileSync(join(home, "apps", "moss.json"), JSON.stringify({ record: 1, program: "moss", bundlePath: app, release: "0.124.0", carries: { engine: true, host: false }, seenAt: Date.now() }), { mode: 0o600 });
 const secrets = new FileSecretStore(join(root, "secrets.json"));
 const OWN = "anthropic/claude-opus-5-5";
 if (withProvider) {
@@ -43,7 +50,7 @@ if (withProvider) {
 
 const net = new MemoryNetwork();
 const daemon = await startDaemon({
-  home, localModelDir: dir, secrets, appPeer: "none", usage: USAGE_INERT,
+  home, secrets, appPeer: "none", usage: USAGE_INERT,
   links: { wire: (k: { publicKey: never }) => net.endpoint(k.publicKey), handshake: null, publicTime: null, mainComputer: { watchSleep: false, monotonic: () => performance.now() }, watch: () => () => {}, self: { name: "Studio" } } as never,
   parts: { userHome },
 });

@@ -146,6 +146,15 @@ describe("who answers a bot's turn", () => {
     expect(existsSync(meanwhilePath(home, "b_luna"))).toBe(false);
   });
 
+  test("what a person wrote to the local model itself stays here: another model picked later isn't told of it", async () => {
+    const home = temp();
+    const first = aware({ own: own(async () => ({ reason: "end_turn", text: "mine" })), home, ctx: context(home, "local/small") });
+    await first.driver.turn(user("a private thing"), control());
+    const mine = own(async () => ({ reason: "end_turn", text: "mine" }));
+    await aware({ own: mine, home, ctx: context(home, "anthropic/claude") }).driver.turn(user("hello"), control());
+    expect(mine.inputs).toEqual(["hello"]);
+  });
+
   test("what the local model answered is still told after a restart", async () => {
     const home = temp();
     const first = aware({ own: own(async () => ({ reason: "end_turn", text: "mine" })), home, ctx: context(home, "anthropic/claude"), interfaces: alone });
