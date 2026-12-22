@@ -71,6 +71,7 @@ internal fun PhoneTabs(tabs: List<PhoneTab>, selected: PhoneTab, select: (PhoneT
 internal val LocalTabSpace = compositionLocalOf { 0.dp }
 
 @Composable
-internal fun PanelButton(open: () -> Unit) {
-    RoundButton(MossIcon.Sidebar.vector, "Open the side panel", onClick = open)
+internal fun PanelButton(open: () -> Unit, rail: Boolean = false) {
+    // MOSS's thin rail of bots is chevrons; MOSS Code's sessions list keeps the panel's sign.
+    RoundButton((if (rail) MossIcon.ChevronsRight else MossIcon.Sidebar).vector, "Open the side panel", onClick = open)
 }

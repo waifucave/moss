@@ -19,6 +19,9 @@ import UIKit
         ask(for: scene.effectiveGeometry.interfaceOrientation.isPortrait ? .landscapeRight : .portrait)
     }
 
+    /// The phone's camera is at the page's left edge.
+    static var cameraLeft: Bool { scene?.effectiveGeometry.interfaceOrientation != .landscapeLeft }
+
     private static var scene: UIWindowScene? {
         UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first { $0.activationState == .foregroundActive }
     }

@@ -48,7 +48,7 @@ class ScreenWatchViewTest {
     private fun open() {
         rule.runOnUiThread { rule.activity.actionBar?.hide() }
         rule.setContent { MossTheme(false) { CompositionLocalProvider(LocalStill provides true) { ScreenFlow(client, "Studio", openDisplay = 1L) {} } } }
-        rule.waitUntil(10_000) { rule.onNodeWithText("Live").isShown() }
+        rule.waitUntil(10_000) { rule.onNodeWithContentDescription("Keyboard").isShown() }
         rule.waitForIdle()
     }
 
@@ -113,6 +113,37 @@ class ScreenWatchViewTest {
         assertFalse(rule.onNodeWithText("Studio").isShown())
         val room = rule.onNodeWithTag("screen-touches").fetchSemanticsNode().size
         assertEquals(rule.onRoot().fetchSemanticsNode().size.height, room.height)
+        // The buttons stand beside the picture, never over it.
+        val picture = rule.onNodeWithTag("screen-picture").fetchSemanticsNode().boundsInRoot
+        assertTrue("$picture", rule.onNodeWithContentDescription("Done").fetchSemanticsNode().boundsInRoot.left >= picture.right)
         picture("side")
+        rule.onNodeWithContentDescription("Keyboard").performClick()
+        rule.waitForIdle()
+        assertTrue(rule.onNodeWithContentDescription("Hide keyboard").isShown())
+        picture("side-keys")
+    }
+
+    @Config(qualifiers = "w640dp-h360dp-land-xhdpi")
+    @Test fun whereThePictureNeedsTheWholePhoneTheButtonsGoWhileHeWorksAndComeBackAtTheEdge() {
+        client.screens.displays = listOf(client.screens.displays[1].copy(id = 1, main = true))
+        open()
+        assertTrue(rule.onNodeWithContentDescription("Done").isShown())
+        picture("side-over")
+        rule.onNodeWithTag("screen-touches").performTouchInput { down(center); moveBy(Offset(60f, 0f)); up() }
+        rule.waitForIdle()
+        assertFalse(rule.onNodeWithContentDescription("Done").isShown())
+        picture("side-working")
+        rule.onNodeWithTag("screen-edge").performClick()
+        rule.waitForIdle()
+        assertTrue(rule.onNodeWithContentDescription("Done").isShown())
+    }
+
+    @Test fun uprightThePictureStandsAloneAtTheTopWithItsButtonsUnderIt() {
+        open()
+        val picture = rule.onNodeWithTag("screen-picture").fetchSemanticsNode().boundsInRoot
+        val room = rule.onNodeWithTag("screen-touches").fetchSemanticsNode().boundsInRoot
+        assertEquals(picture.height, room.height, 2f)
+        val keyboard = rule.onNodeWithContentDescription("Keyboard").fetchSemanticsNode().boundsInRoot
+        assertTrue("$picture $keyboard", keyboard.top >= picture.bottom && keyboard.bottom < rule.onRoot().fetchSemanticsNode().size.height / 2)
     }
 }

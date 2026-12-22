@@ -192,7 +192,6 @@ public struct MossRoot: View {
     @State private var showSearch = false
     @State private var botTab: BotTab = .chat
     @State private var settingsBot: Bot?
-    @State private var metrics: [String: CGFloat] = [:]
     @State private var recent: [String: String] = [:]
     @State private var showCards = false
     @State private var showNewBot = false
@@ -304,8 +303,8 @@ public struct MossRoot: View {
     }
 
     private func botPage(_ host: PairedComputer) -> some View {
-        SideDrawer(open: $railOpen, width: HostRail.width) {
-            HostRail(model: bots, cards: cards, current: selectedID, metrics: metrics,
+        SideDrawer(open: $railOpen, width: HostRail.width, ground: Theme.drawer) {
+            HostRail(model: bots, cards: cards, current: selectedID,
                      onPick: { select($0, on: host) },
                      onBotSettings: { railOpen = false; settingsBot = $0 },
                      onNew: { railOpen = false; showNewBot = true },
@@ -339,13 +338,12 @@ public struct MossRoot: View {
                         .navigationBarTitleDisplayMode(.inline)
                         .toolbar {
                             ToolbarItem(placement: .topBarLeading) {
-                                SidebarButton { railOpen = true }
+                                SidebarButton(rail: true) { railOpen = true }
                             }
                         }
                     }
                 }
             }.id(host.id)
-            .onPreferenceChange(RailMetrics.self) { if !$0.isEmpty { metrics = $0 } }
         }
     }
 

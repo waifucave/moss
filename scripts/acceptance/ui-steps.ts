@@ -3127,7 +3127,17 @@ export async function uiSteps(ctx: Ctx, record: (index: number, status: UiStatus
       await until("both completed read rows under the script", 15_000, () => inTree<boolean>(cdp, `(() => {
         const rows = [...document.querySelectorAll('${row} .cl-conv-call__children > .cl-conv-call')];
         return rows.length === 2 && rows.every((r, i) => r.dataset.tool === 'read' && r.dataset.status === 'succeeded' && r.innerText.includes(${JSON.stringify(files)}[i]));
-      })()`), () => dumpFrames(cdp));
+      })()`), async () => {
+        // Which part isn't there: the rows as they stand, whether the script's own row is open, and where they are in the window.
+        const drawn = await inTree<string>(cdp, `(() => {
+          const own = document.querySelector('${row}'), rows = [...document.querySelectorAll('${row} .cl-conv-call__children > .cl-conv-call')];
+          const at = (e) => { const r = e.getBoundingClientRect(); return Math.round(r.top) + ".." + Math.round(r.bottom); };
+          return JSON.stringify({ window: innerHeight, script: own && at(own), scripts: document.querySelectorAll('${row}').length,
+            open: own?.querySelector('.cl-conv-tools__summary')?.getAttribute('aria-expanded') ?? null,
+            rows: rows.map((r) => ({ tool: r.dataset.tool, status: r.dataset.status, drawn: r.innerText.slice(0, 60), held: r.textContent.slice(0, 60), at: at(r) })) });
+        })()`).catch((e: unknown) => String(e));
+        return `the script's rows: ${drawn}; ${await dumpFrames(cdp)}`;
+      });
       return "Script · Read 2 files expanded to both reads, in history order, with matching results";
     } finally { await set(previous); }
   });

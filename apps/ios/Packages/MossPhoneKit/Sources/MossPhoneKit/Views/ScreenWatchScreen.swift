@@ -63,6 +63,8 @@ public struct ScreenWatchScreen: View {
     let computerName: String
     @State private var typing: Bool
     @State private var zoom = ScreenZoom()
+    /// The buttons that lie over the picture's edge are there.
+    @State private var buttonsOver = true
     @Environment(\.dismiss) private var dismiss
     @Environment(\.scenePhase) private var scenePhase
 
@@ -74,7 +76,7 @@ public struct ScreenWatchScreen: View {
         GeometryReader { page in
             let wide = page.size.width > page.size.height + 80
             Group {
-                if wide { lying } else { upright }
+                if wide { lying(page) } else { upright(page.size) }
             }
             .toolbar(wide ? .hidden : .visible, for: .navigationBar)
             .statusBarHidden(wide)
@@ -88,51 +90,80 @@ public struct ScreenWatchScreen: View {
         .onDisappear { model.stop(); PhoneOrientation.mayTurn(false) }
     }
 
-    private var upright: some View {
-        VStack(spacing: 10) {
+    /// The picture alone near the top, as high as it is, with its buttons under it; made larger it takes what height there is.
+    private func upright(_ page: CGSize) -> some View {
+        let display = model.display.size
+        let high = display.width > 0 ? (page.width - 24) * display.height / display.width * zoom.scale : page.height
+        return VStack(spacing: 12) {
             if model.relayed { note(ScreenWatchModel.relayWords, "screen-relay-note") }
             if let notice = model.computerNotice { note(notice, "screen-computer-notice") }
-            room(on: Theme.softButton).clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
+            room(on: .clear).frame(maxHeight: max(1, high)).clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous)).layoutPriority(1)
             status
             if model.canControl {
-                if typing { keys } else {
-                    Text(help).font(.footnote).foregroundStyle(Theme.subtle).multilineTextAlignment(.center)
-                }
-                HStack(spacing: 12) { buttons }
+                HStack(spacing: 12) { keyboardButton; buttons }
+                if !typing { Text(help).font(.footnote).foregroundStyle(Theme.subtle).multilineTextAlignment(.center).fixedSize(horizontal: false, vertical: true) }
             }
             controlNote
+            Spacer(minLength: 0)
+            if model.canControl, typing { keys }
         }
         .padding(.horizontal, 12).padding(.vertical, 8)
     }
 
-    /// The picture has the whole phone; what the person needs lies over its edge.
-    private var lying: some View {
-        VStack(spacing: 6) {
-            room(on: .black).ignoresSafeArea(.container, edges: .vertical)
-                .overlay(alignment: .topTrailing) {
-                    // Beside the picture, or in one row while the keyboard leaves no height for them.
-                    (typing ? AnyLayout(HStackLayout(spacing: 10)) : AnyLayout(VStackLayout(spacing: 10))) {
-                        Button { dismiss() } label: { MossGlyph(.close, size: 20).frame(width: 30, height: 30) }
-                            .buttonStyle(.glass).buttonBorderShape(.circle).accessibilityLabel("Done").accessibilityIdentifier("screen-done")
-                        if model.canControl { buttons }
+    /// The picture has the whole phone, its buttons beside it; where there is no room for them they lie over its edge until he works.
+    private func lying(_ page: GeometryProxy) -> some View {
+        let safe = page.safeAreaInsets
+        let whole = CGSize(width: page.size.width + safe.leading + safe.trailing, height: page.size.height + safe.top + safe.bottom)
+        let side = ScreenSide(page: whole, left: safe.leading, right: safe.trailing, cameraLeft: PhoneOrientation.cameraLeft, display: model.display.size)
+        let edge: Alignment = side.onLeft ? .leading : .trailing
+        return VStack(spacing: 6) {
+            HStack(spacing: 0) {
+                if side.onLeft, side.beside { column.frame(width: side.left) } else { Color.clear.frame(width: side.left) }
+                room(on: .black, onWork: { if !side.beside, buttonsOver { withAnimation(.easeOut(duration: 0.25)) { buttonsOver = false } } })
+                    .overlay(alignment: edge) {
+                        if !side.beside {
+                            if buttonsOver { column.padding(8).transition(.opacity) } else { edgeTap }
+                        }
                     }
-                    .padding(8)
-                }
-                .overlay(alignment: .bottom) { VStack(spacing: 4) { status; controlNote }.padding(8) }
+                    .overlay(alignment: .bottom) { VStack(spacing: 4) { status; controlNote }.padding(8) }
+                if !side.onLeft, side.beside { column.frame(width: side.right) } else { Color.clear.frame(width: side.right) }
+            }
+            .environment(\.layoutDirection, .leftToRight)
+            .ignoresSafeArea(.container, edges: [.vertical, .horizontal])
             if model.canControl, typing { keys.padding(.bottom, 4) }
         }
         .background(Color.black.ignoresSafeArea())
         .environment(\.colorScheme, .dark)
     }
 
+    /// The buttons on its side, one under the other; while he types only what the little height needs.
+    private var column: some View {
+        VStack(spacing: 8) {
+            control(.close, "Done", "screen-done") { dismiss() }
+            if model.canControl {
+                keyboardButton
+                if !typing { buttons }
+            }
+        }
+        .frame(maxHeight: .infinity)
+    }
+
+    /// Where the buttons were: a tap at the edge brings them back.
+    private var edgeTap: some View {
+        Capsule().fill(.white.opacity(0.45)).frame(width: 4, height: 40)
+            .padding(.horizontal, 6).frame(maxHeight: .infinity).contentShape(Rectangle())
+            .onTapGesture { withAnimation(.easeOut(duration: 0.2)) { buttonsOver = true } }
+            .accessibilityElement().accessibilityLabel("Show the buttons").accessibilityAddTraits(.isButton).accessibilityIdentifier("screen-edge")
+    }
+
     @ViewBuilder private var controlNote: some View {
         if let note = model.controlNote {
-            Text(note).font(.footnote).foregroundStyle(Theme.subtle).multilineTextAlignment(.center)
+            Text(note).font(.footnote).foregroundStyle(Theme.subtle).multilineTextAlignment(.center).fixedSize(horizontal: false, vertical: true)
         }
     }
 
     private func note(_ words: String, _ id: String) -> some View {
-        Text(words).font(.footnote).foregroundStyle(Theme.subtle).frame(maxWidth: .infinity, alignment: .leading).accessibilityIdentifier(id)
+        Text(words).font(.footnote).foregroundStyle(Theme.subtle).fixedSize(horizontal: false, vertical: true).frame(maxWidth: .infinity, alignment: .leading).accessibilityIdentifier(id)
     }
 
     private var help: String {
@@ -142,8 +173,9 @@ public struct ScreenWatchScreen: View {
 
     // MARK: The picture
 
-    /// The room for the picture, and in it the picture as large as the person made it. The whole room takes touches, beside the picture too.
-    private func room(on ground: Color) -> some View {
+    /// The room for the picture, and in it the picture as large as the person made it. The whole room takes touches, beside the picture too; `onWork` hears
+    /// of each.
+    private func room(on ground: Color, onWork: @escaping () -> Void = {}) -> some View {
         GeometryReader { geo in
             ZStack(alignment: .topLeading) {
                 ground
@@ -154,9 +186,13 @@ public struct ScreenWatchScreen: View {
                     .offset(x: zoom.origin.x, y: zoom.origin.y)
                     .accessibilityIdentifier("screen-picture")
                 ScreenTouchSurface(active: model.canControl, zooms: model.framesShown > 0, onGesture: { g, _ in
+                    onWork()
                     model.handle(zoom.onPicture(g), in: zoom.size)
                     if !model.directTouch { zoom.follow(model.pointer.position, display: model.display.size) }
-                }, onPinch: { factor, at, by in zoom.pinch(factor, around: at, by: by) })
+                }, onPinch: { factor, at, by in
+                    onWork()
+                    zoom.pinch(factor, around: at, by: by)
+                })
             }
             .frame(width: geo.size.width, height: geo.size.height, alignment: .topLeading)
             .clipped()
@@ -218,7 +254,7 @@ public struct ScreenWatchScreen: View {
         case .live: EmptyView()
         case .ended(let words), .failed(let words):
             VStack(spacing: 8) {
-                if model.framesShown > 0 { Text(words).font(.footnote).foregroundStyle(Theme.subtle).multilineTextAlignment(.center) }
+                if model.framesShown > 0 { Text(words).font(.footnote).foregroundStyle(Theme.subtle).multilineTextAlignment(.center).fixedSize(horizontal: false, vertical: true) }
                 Button("Watch again") { model.retry() }
                     .buttonStyle(.bordered).tint(Theme.accent).foregroundStyle(.primary).frame(minHeight: 44)
             }
@@ -227,8 +263,11 @@ public struct ScreenWatchScreen: View {
 
     // MARK: The controls
 
-    @ViewBuilder private var buttons: some View {
+    private var keyboardButton: some View {
         control(typing ? .hideKeyboard : .keyboard, typing ? "Hide keyboard" : "Keyboard", "screen-keyboard") { typing.toggle() }
+    }
+
+    @ViewBuilder private var buttons: some View {
         control(.rotateDevice, "Turn the picture", "screen-turn") { PhoneOrientation.turn() }
         if displays.count > 1 {
             Menu {
