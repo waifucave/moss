@@ -139,6 +139,14 @@ public struct DisplayInfo {
          "pixelHeight": pixelHeight, "scale": scale, "main": main]
     }
 
+    /// The display's own pixels. `CGDisplayPixelsWide` answers a Retina display's points, so the mode is asked.
+    static func pixels(_ id: CGDirectDisplayID) -> (width: Int, height: Int) {
+        guard let mode = CGDisplayCopyDisplayMode(id), mode.pixelWidth > 0, mode.pixelHeight > 0 else { return (CGDisplayPixelsWide(id), CGDisplayPixelsHigh(id)) }
+        // A turned display's mode is the panel's own; the picture is as it stands.
+        let b = CGDisplayBounds(id)
+        return (b.width < b.height) == (mode.pixelWidth < mode.pixelHeight) ? (mode.pixelWidth, mode.pixelHeight) : (mode.pixelHeight, mode.pixelWidth)
+    }
+
     public static func list() -> [DisplayInfo] {
         var n: UInt32 = 0
         CGGetActiveDisplayList(0, nil, &n)
@@ -146,7 +154,7 @@ public struct DisplayInfo {
         CGGetActiveDisplayList(n, &ids, &n)
         return ids.prefix(Int(n)).map { id in
             let b = CGDisplayBounds(id)
-            let pw = CGDisplayPixelsWide(id), ph = CGDisplayPixelsHigh(id)
+            let (pw, ph) = pixels(id)
             return DisplayInfo(id: id, x: Double(b.minX), y: Double(b.minY), width: Double(b.width), height: Double(b.height),
                                pixelWidth: pw, pixelHeight: ph, scale: b.width > 0 ? Double(pw) / Double(b.width) : 1,
                                main: id == CGMainDisplayID())

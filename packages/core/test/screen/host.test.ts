@@ -52,7 +52,7 @@ describe("a viewer watches a display", () => {
 
     const watched = await begin(s, A, 1, { window: 3, maxKbps: 4000 });
     expect(watched).toEqual({ stream: "sc_1", display: 1, window: 3 });
-    expect(s.helper.ops("start")).toEqual([{ op: "start", display: 1, maxKbps: 4000, fps: 60, window: 8 }]);
+    expect(s.helper.ops("start")).toEqual([{ op: "start", display: 1, maxKbps: 4000, fps: 60, window: 3 }]);
     const stream = lastViewerStream(s);
     expect([stream.label, stream.priority, stream.meta]).toEqual(["screen.stream", "screenshots", { v: 1, stream: "sc_1", display: 1, acks: true, window: 3 }]);
 
@@ -632,7 +632,7 @@ describe("a relayed link means stills, never video", () => {
       const out = await begin(s, A, 1, { maxKbps: 5000 });
       expect(Object.keys(out).sort()).toEqual(["display", "stream", "window"]);
       expect(Object.keys(lastViewerStream(s).meta as object).sort()).toEqual(["acks", "display", "stream", "v", "window"]);
-      expect(s.helper.ops("start")).toEqual([{ op: "start", display: 1, maxKbps: 5000, fps: 60, window: 8 }]);
+      expect(s.helper.ops("start")).toEqual([{ op: "start", display: 1, maxKbps: 5000, fps: 60, window: 2 }]);
       expect(s.host.sessions()[0]).toMatchObject({ relayed: false, mode: "video" });
       s.host.close();
     }
@@ -649,7 +649,7 @@ describe("a relayed link means stills, never video", () => {
     s.transport.linkPath(A, "relay");
     await flush();
     expect(s.helper.ops("start")).toEqual([
-      { op: "start", display: 1, maxKbps: 6000, fps: 60, window: 8 },
+      { op: "start", display: 1, maxKbps: 6000, fps: 60, window: 2 },
       STILLS_START,
     ]);
     expect(s.host.sessions()[0]).toMatchObject({ relayed: true, mode: "stills" });

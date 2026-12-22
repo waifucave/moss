@@ -83,7 +83,7 @@ describe("the screen panel", () => {
     const r = rig();
     await watching(r);
     expect(r.core.calls.map((c) => c.method)).toEqual(["screen.remote.displays", "screen.remote.watch"]);
-    expect(r.core.calls[1]!.params).toEqual({ computer: "Studio", display: 1, preview: true, viewerPlugin: "moss/screen-view" });
+    expect(r.core.calls[1]!.params).toEqual({ computer: "Studio", display: 1, window: 8, viewerPlugin: "moss/screen-view" });
   });
 
   test("a still is acknowledged, the view goes live, and a press and a key reach the environment as input in the display's points", async () => {
@@ -94,7 +94,8 @@ describe("the screen panel", () => {
     expect(acks(r.written)).toEqual([3n]);
     await act(async () => { fireEvent.click(view.container.querySelector("[data-screen-take]")!); });
     await sleep();
-    expect(r.core.calls.filter(c => c.method === "screen.remote.watch").at(-1)?.params).toEqual({ computer: "Studio", display: 1, viewerPlugin: "moss/screen-view" });
+    // The same view goes on: taking over starts nothing again.
+    expect(r.core.calls.filter(c => c.method === "screen.remote.watch")).toHaveLength(1);
     const box = view.container.querySelector("[data-screen-view]") as HTMLElement;
     expect(box).toBeTruthy();
     box.getBoundingClientRect = () => ({ left: 0, top: 0, width: 720, height: 450, right: 720, bottom: 450, x: 0, y: 0, toJSON: () => ({}) }) as DOMRect;
@@ -146,7 +147,7 @@ describe("the screen panel", () => {
     const view = await watching(r);
     await act(async () => { fireEvent.click(view.container.querySelector("[data-screen-take]")!); });
     await sleep();
-    expect(r.core.calls.filter(c => c.method === "screen.remote.watch").at(-1)?.params).toEqual({ computer: "Studio", display: 1, viewerPlugin: "moss/screen-view" });
+    expect(r.core.calls.filter(c => c.method === "screen.remote.watch")).toHaveLength(1);
     const box = view.container.querySelector("[data-screen-view]") as HTMLElement;
     box.getBoundingClientRect = () => ({ left: 0, top: 0, width: 1440, height: 900, right: 1440, bottom: 900, x: 0, y: 0, toJSON: () => ({}) }) as DOMRect;
     await act(async () => { fireEvent.pointerDown(box, { clientX: 100, clientY: 50, button: 0, detail: 1, pointerId: 1 }); });
@@ -160,7 +161,7 @@ describe("the screen panel", () => {
     const view = await watching(r);
     await act(async () => { fireEvent.click(view.container.querySelector("[data-screen-take]")!); });
     await sleep();
-    expect(r.core.calls.filter(c => c.method === "screen.remote.watch").at(-1)?.params).toEqual({ computer: "Studio", display: 1, viewerPlugin: "moss/screen-view" });
+    expect(r.core.calls.filter(c => c.method === "screen.remote.watch")).toHaveLength(1);
     const box = view.container.querySelector("[data-screen-view]") as HTMLElement;
     box.getBoundingClientRect = () => ({ left: 0, top: 0, width: 1440, height: 900, right: 1440, bottom: 900, x: 0, y: 0, toJSON: () => ({}) }) as DOMRect;
     await act(async () => { fireEvent.pointerDown(box, { clientX: 100, clientY: 50, button: 0, detail: 1, pointerId: 1 }); });

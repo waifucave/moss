@@ -249,19 +249,18 @@ async function main(): Promise<void> {
     const cardCount = (what: string): number => Number([...cardSaid.matchAll(new RegExp(`${what}:(\\d+)`, "g"))].at(-1)?.[1] ?? 0);
     await until("the card on the screen", 20_000, () => cardSaid.includes("card_up=true"));
 
-    // Watch: stills until the person takes over.
+    // Watch: live from the first second, and no press reaches the card before the person takes over.
     await press("Watch", "[data-watch]");
-    await until("the first still", 30_000, () => docWith("[data-screen-view][data-phase=live]"));
+    await until("the first picture", 30_000, () => docWith("[data-screen-view][data-phase=live]"));
     await sleep(500);
     await take(page);
     await sleep(6_000);
-    const stills = pictureRows("watch", await take(page), 6);
+    const watched = pictureRows("watch", await take(page), 6);
     row("watch_panel_says", await numbersOf(page));
-    check("watch_shows_pictures", stills.read >= 2);
+    check("watch_shows_video", watched.fps >= 5, `${watched.fps} a second`);
 
-    // Take over: video, and the person's presses.
+    // Take over: the same view, and the person's presses.
     await press("Take over", "[data-screen-take]");
-    await until("video in the panel", 30_000, async () => Object.keys((await take(page)).sizes).some((s) => s.startsWith(`${display.width * display.scale}x`)));
     await sleep(1_500);
     await take(page);
     await sleep(15_000);

@@ -37,6 +37,9 @@ function why(e: unknown, lead: string): string {
   return m === "" ? lead : `${lead} ${m}`;
 }
 
+/** The pictures this window lets the computer have on the way: enough for a far link; the computer sends fewer when they would queue. */
+const WINDOW = 8;
+
 export class RemoteScreens implements RemoteScreenPort {
   readonly #deps: RemoteScreenDeps;
   readonly #live = new Map<string, Live>();
@@ -61,10 +64,10 @@ export class RemoteScreens implements RemoteScreenPort {
     }
   }
 
-  async watch(computer: string, display: number, preview = false): Promise<RemoteWatch> {
+  async watch(computer: string, display: number): Promise<RemoteWatch> {
     let answer: { session?: unknown; window?: unknown; relayed?: unknown; mode?: unknown };
     try {
-      answer = await this.#deps.request("screen.remote.watch", { computer, display, ...(preview ? { preview: true } : {}) }, 30_000);
+      answer = await this.#deps.request("screen.remote.watch", { computer, display, window: WINDOW }, 30_000);
     } catch (e) {
       return { ok: false, why: why(e, `${computer}'s screen couldn't be watched.`) };
     }

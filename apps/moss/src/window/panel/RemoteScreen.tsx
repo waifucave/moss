@@ -69,17 +69,14 @@ export function RemoteScreen(props: { computer: string; onClose: () => void; por
     ctx.drawImage(p.image, 0, 0);
   };
 
-  const watch = async (d: RemoteDisplay, take = false): Promise<void> => {
+  // Watching is the live view from the first second; taking over only adds the pointer and the keyboard, on the same view.
+  const watch = async (d: RemoteDisplay): Promise<void> => {
     if (port === undefined || starting) return;
     setStarting(true);
-    if (take) {
-      await stop();
-      if (closing.current) return;
-    }
-    setControlling(take);
+    setControlling(false);
     setSaid(undefined);
     const hooks: RemoteViewHooks = { draw, onState: setState, onCursor: setCursor, onNumbers: setNumbers, ...props.hooks };
-    const r = await startRemoteView(port, computer, d, hooks, !take);
+    const r = await startRemoteView(port, computer, d, hooks);
     setStarting(false);
     if (!r.ok) { setSaid(r.why); return; }
     if (closing.current) { void r.view.close(); return; }
@@ -204,7 +201,7 @@ export function RemoteScreen(props: { computer: string; onClose: () => void; por
                   {numbersLine(numbers)}{limitLine(numbers) !== undefined && !state.relayed ? <><br />{limitLine(numbers)}</> : null}
                 </span>
               )}
-              {!controlling && state.phase !== "ended" ? <button type="button" className="text-button" data-screen-take disabled={starting} onClick={() => void watch(shown.display, true)}>Take over</button> : null}
+              {!controlling && state.phase !== "ended" ? <button type="button" className="text-button" data-screen-take onClick={() => { setControlling(true); keys.current?.focus(); }}>Take over</button> : null}
               <button type="button" className="text-button" data-remote-stop onClick={() => void stop()}>{state.phase === "ended" ? "Back" : "Stop watching"}</button>
             </div>
           </>

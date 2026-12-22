@@ -75,7 +75,8 @@ export interface ScreenTuning {
   stillsFps: number;
   stillsQuality: number;
   relayWindow: number;
-  /** The helper's own ack window. The per-viewer windows are the engine's, so this is only room for them. */
+  /** The ack window the helper gets for stills. For video it gets the viewer's own: the helper then holds a picture back before it is encoded, and
+   *  the engine's window for that viewer never has to throw one away. */
   helperWindow: number;
   /** The helper is shut down this long after the last viewer (or display list) is done with it. */
   idleMs: number;
@@ -86,7 +87,7 @@ export interface ScreenTuning {
 }
 
 export const DEFAULT_SCREEN_TUNING: ScreenTuning = {
-  defaultKbps: 6000,
+  defaultKbps: 20_000,
   minKbps: 100,
   lowerFactor: 0.7,
   lowerEveryMs: 250,
@@ -239,6 +240,11 @@ interface Capture {
   noEncoder?: boolean;
   /** The helper's own totals at its last `stats`: pictures the screen gave, and pictures its encoder could not take. */
   told?: { captured: number; busy: number };
+  toldAt?: number;
+  /** Pictures the screen gave in the last second told. */
+  changed?: number;
+  /** The bitrate the helper encodes at, how often it had lowered it, and when it last did: the acks came late. */
+  pace?: { kbps: number; lowered: number; at?: number };
   /** From the screen's change to the encoded picture, as the helper last said it. */
   encodeMs?: number;
   /** The least time between a picture's stamp and its arrival here, in microseconds: what turns this clock into the stream's. */
@@ -271,9 +277,13 @@ export function helperNotice(note: unknown): string | undefined {
   return plain === "" ? undefined : plain;
 }
 const MAX_SHAPES = 64;
+/** A link that made the helper lower its bitrate is called slow for this long after. */
+const SLOW_SAID_MS = 5000;
 /** Input refused for want of Accessibility re-reads the grants at most this often, and holds at most this many inputs while it does. */
 export const GRANTS_REREAD_MS = 2000;
 const HELD_INPUT_MAX = 64;
+/** The person is at work while their last input is no older than this. */
+const INPUT_RECENT_MS = 10_000;
 /** The same helper notice is not written again to one control stream within this long. */
 export const NOTICE_REPEAT_MS = 10_000;
 
@@ -302,6 +312,7 @@ export class ScreenHost {
   private grants: ScreenGrants | undefined;
   /** When the grants were last read, and (while a re-read for input is in flight) the input that waits for it, in order. */
   private grantsReadAt = Number.NEGATIVE_INFINITY;
+  private inputAt = Number.NEGATIVE_INFINITY;
   private inputAwaitingGrants: { v: Viewer; c: Control; input: ScreenInput }[] | undefined;
 
   constructor(private readonly opts: ScreenHostOptions) {
@@ -632,7 +643,7 @@ export class ScreenHost {
     const fresh = cap === undefined;
     if (cap === undefined) {
       const made: Capture = { display, mode, preview: mode === "stills" && !relayed, viewers: new Set(), started: Promise.resolve(false), kbps: maxKbps, frames: new Map() };
-      made.started = this.startCapture(helper, made, maxKbps);
+      made.started = this.startCapture(helper, made, maxKbps, window);
       this.capture = made;
       cap = made;
     } else if (cap.mode === "video" && mode === "stills") {
@@ -690,11 +701,11 @@ export class ScreenHost {
   }
 
   /** The helper's `start` for `cap`, in its mode: H.264 at `maxKbps`, or JPEG stills at the relay's scale, rate and quality. Resolves (never rejects) with whether it started. */
-  private startCapture(helper: HelperClient, cap: Capture, maxKbps: number): Promise<boolean> {
+  private startCapture(helper: HelperClient, cap: Capture, maxKbps: number, window = this.tuning.helperWindow): Promise<boolean> {
     const t = this.tuning;
     const base = cap.mode === "stills"
       ? { display: cap.display.id, maxKbps: t.relayKbps, fps: t.stillsFps, window: t.helperWindow, codec: "jpeg" as const, scale: t.relayScale, quality: t.stillsQuality }
-      : { display: cap.display.id, maxKbps, fps: t.fps, window: t.helperWindow };
+      : { display: cap.display.id, maxKbps, fps: t.fps, window };
     const args = { ...base, ...this.tokenField() };
     let seen: () => void = () => {};
     cap.waitingSeen = new Promise<void>((r) => { seen = r; });
@@ -723,6 +734,7 @@ export class ScreenHost {
     cap.mode = "stills";
     cap.preview = false;
     cap.told = undefined;
+    cap.pace = undefined;
     cap.clockUs = undefined;
     cap.config = undefined;
     cap.keyAskedAt = undefined;
@@ -1107,6 +1119,9 @@ export class ScreenHost {
   private onHelperStats(ev: Record<string, unknown>): void {
     const cap = this.capture;
     if (cap === undefined) return;
+    this.keepGrantsFresh(cap);
+    const askedAt = cap.toldAt;
+    cap.toldAt = this.now();
     const captured = typeof ev.captured === "number" ? ev.captured : undefined;
     const busy = typeof ev.busy === "number" ? ev.busy : 0;
     const before = cap.told;
@@ -1114,6 +1129,11 @@ export class ScreenHost {
     const second = captured === undefined || before === undefined ? undefined : { changed: captured - before.captured, busy: busy - before.busy };
     cap.encodeMs = typeof ev.encodeMs === "number" && ev.encodeMs >= 0 ? Math.round(ev.encodeMs * 10) / 10 : undefined;
     const now = this.now();
+    cap.changed = second === undefined || askedAt === undefined ? undefined : Math.round((second.changed * 1000) / Math.max(1, now - askedAt));
+    if (typeof ev.kbps === "number" && typeof ev.lowered === "number") {
+      const at = cap.pace !== undefined && ev.lowered > cap.pace.lowered ? now : cap.pace?.at;
+      cap.pace = { kbps: ev.kbps, lowered: ev.lowered, ...(at !== undefined ? { at } : {}) };
+    }
     for (const v of cap.viewers) {
       v.roundMs = v.round.n === 0 ? undefined : Math.round((v.round.ms / v.round.n) * 10) / 10;
       v.round = { n: 0, ms: 0 };
@@ -1122,15 +1142,20 @@ export class ScreenHost {
       v.counted = { at: now, sent: v.sent };
       if (v.control === undefined || v.control.backlog > this.tuning.controlBacklogMax) continue;
       const limit = this.limitOf(cap, v, second);
-      this.writeLine(v.control, JSON.stringify({ ev: "stats", path: v.path, fps: Math.min(1000, fps), kbps: Math.round(v.kbps), maxKbps: Math.round(v.maxKbps), ...(limit !== undefined ? { limit } : {}), ...(cap.encodeMs !== undefined ? { encodeMs: cap.encodeMs } : {}), ...(v.roundMs !== undefined ? { roundMs: v.roundMs } : {}) } satisfies ScreenControlStats));
+      this.writeLine(v.control, JSON.stringify({ ev: "stats", path: v.path, fps: Math.min(1000, fps), kbps: this.kbpsOf(cap, v), maxKbps: Math.round(v.maxKbps), ...(limit !== undefined ? { limit } : {}), ...(cap.encodeMs !== undefined ? { encodeMs: cap.encodeMs } : {}), ...(v.roundMs !== undefined ? { roundMs: v.roundMs } : {}) } satisfies ScreenControlStats));
     }
+  }
+
+  /** The bitrate a viewer's pictures are held to: its own ceiling, or less where the helper paces itself below it. */
+  private kbpsOf(cap: Capture | undefined, v: Viewer): number {
+    return Math.round(cap?.mode === "video" && cap.pace !== undefined ? Math.min(v.kbps, cap.pace.kbps) : v.kbps);
   }
 
   /** What holds a viewer's pictures back now, the first that applies, or undefined for nothing. */
   private limitOf(cap: Capture, v: Viewer, second: { changed: number; busy: number } | undefined): ScreenLimit | undefined {
     if (cap.mode === "stills") return v.relayed ? "relay" : cap.preview ? "preview" : "shared";
     if (cap.noEncoder === true) return "encoder";
-    if (v.kbps < v.maxKbps) return "link";
+    if (v.kbps < v.maxKbps || (cap.pace?.at !== undefined && this.now() - cap.pace.at < SLOW_SAID_MS)) return "link";
     if (second !== undefined && second.busy > second.changed / 4) return "busy";
     if (second !== undefined && second.changed < this.tuning.quietFps) return "quiet";
     return undefined;
@@ -1140,7 +1165,7 @@ export class ScreenHost {
   private onNote(v: Viewer, c: Control, note: ScreenViewerNote): void {
     if (note.kind === "report") {
       v.report = note;
-      this.opts.log?.(`watch ${v.id}: ${reportWords(note)}, ${v.path}, ${Math.round(v.kbps)} of ${Math.round(v.maxKbps)} kbps, ${v.dropped} dropped, ${v.lowered} times lowered${this.capture?.encodeMs === undefined ? "" : `, capture to encoded ${this.capture.encodeMs} ms`}${v.roundMs === undefined ? "" : `, sent to acknowledged ${v.roundMs} ms`}`);
+      this.opts.log?.(`watch ${v.id}: ${reportWords(note)}, ${v.path}, ${this.kbpsOf(this.capture, v)} of ${Math.round(v.maxKbps)} kbps, ${v.dropped} dropped, ${v.lowered + (this.capture?.pace?.lowered ?? 0)} times lowered${this.capture?.changed === undefined ? "" : `, the screen gave ${this.capture.changed} a second`}${this.capture?.encodeMs === undefined ? "" : `, capture to encoded ${this.capture.encodeMs} ms`}${v.roundMs === undefined ? "" : `, sent to acknowledged ${v.roundMs} ms`}`);
       return;
     }
     const clock = this.capture?.clockUs;
@@ -1224,15 +1249,37 @@ export class ScreenHost {
     }
   }
 
+  /** The grants read again in a running session: a withdrawn Screen Recording ends its viewers. Never rejects. */
+  private rereadGrants(helper: HelperClient, cap: Capture): Promise<void> {
+    return helper.permissions().then(
+      (g) => {
+        if (this.helper !== helper || this.capture !== cap) return;
+        this.grants = g;
+        this.grantsReadAt = this.now();
+        if (!g.screenRecording) for (const viewer of [...cap.viewers]) this.removeViewer(viewer, "failed", PERMISSION_STOPPED, true);
+      },
+      () => undefined,
+    );
+  }
+
+  /** While input comes, the grants are read again before they are too old for it: the read then runs beside the person's input, not in front of it. */
+  private keepGrantsFresh(cap: Capture): void {
+    const now = this.now();
+    if (this.helper === undefined || this.grants?.accessibility !== true || this.inputAwaitingGrants !== undefined) return;
+    if (now - this.inputAt > INPUT_RECENT_MS || now - this.grantsReadAt < GRANTS_REREAD_MS / 4) return;
+    void this.rereadGrants(this.helper, cap);
+  }
+
   /** One input to the helper: display points become global points by adding the display's origin; a point off the display is brought to its edge. */
   private forwardInput(v: Viewer, c: Control, input: ScreenInput): void {
     const cap = this.capture;
     const helper = this.helper;
     if (cap === undefined || helper === undefined || !cap.viewers.has(v) || v.control !== c) return;
     // Recheck on input so both a new Accessibility grant and its withdrawal reach an
-    // existing session. No background polling or process restart. The input that arrives
+    // existing session. No process restart; while the person is at work the read is renewed beside the input (`keepGrantsFresh`), so theirs rarely waits. The input that arrives
     // while that read is in flight waits for it, in order (a button's down is never sent without its up). Refused input is answered once
     // with one plain line, and dropped.
+    this.inputAt = this.now();
     if (this.grants !== undefined) {
       if (this.inputAwaitingGrants !== undefined) {
         // Full: a move is the one input that may go (a later move says where the pointer is); anything else takes the oldest move's place,
@@ -1251,17 +1298,7 @@ export class ScreenHost {
         const held = [{ v, c, input }];
         this.inputAwaitingGrants = held;
         this.grantsReadAt = this.now();
-        void helper.permissions().then(
-          (g) => {
-            if (this.helper !== helper || this.capture !== cap) return;
-            this.grants = g;
-            this.grantsReadAt = this.now();
-            if (!g.screenRecording) {
-              for (const viewer of [...cap.viewers]) this.removeViewer(viewer, "failed", PERMISSION_STOPPED, true);
-            }
-          },
-          () => undefined,
-        ).finally(() => {
+        void this.rereadGrants(helper, cap).finally(() => {
           if (this.inputAwaitingGrants === held) this.inputAwaitingGrants = undefined;
           for (const h of held) this.forwardInput(h.v, h.c, h.input);
         });

@@ -89,16 +89,13 @@ export function ScreenPanel({ props, sources }: ScreenEntryProps & { sources?: S
     ctx.drawImage(p.image, 0, 0);
   };
 
-  const watch = async (d: Display, take = false): Promise<void> => {
+  // Watching is the live view from the first second; taking over only adds the pointer and the keyboard, on the same view.
+  const watch = async (d: Display): Promise<void> => {
     if (core === undefined || streams === undefined || computer === undefined || starting) return;
     setStarting(true);
-    if (take) {
-      await stop();
-      if (gone.current) return;
-    }
-    setControlling(take);
+    setControlling(false);
     setSaid(undefined);
-    const r = await startSession({ core, streams, ...(api?.plugin?.id !== undefined ? { plugin: api.plugin.id } : {}) }, computer, d, { draw, onState: setState, onCursor: setCursor, onNumbers: setNumbers, ...sources?.hooks }, !take);
+    const r = await startSession({ core, streams, ...(api?.plugin?.id !== undefined ? { plugin: api.plugin.id } : {}) }, computer, d, { draw, onState: setState, onCursor: setCursor, onNumbers: setNumbers, ...sources?.hooks });
     setStarting(false);
     if (!r.ok) { setSaid(r.why); return; }
     if (gone.current) { void r.view.close(); return; }
@@ -234,7 +231,7 @@ export function ScreenPanel({ props, sources }: ScreenEntryProps & { sources?: S
                 {limitLine(numbers) !== undefined && !state.relayed ? <span className="cl-screen__limit">{limitLine(numbers)}</span> : null}
               </span>
             )}
-              {!controlling && state.phase !== "ended" ? <button type="button" className="cl-screen__button" data-screen-take disabled={starting} onClick={() => void watch(shown.display, true)}>Take over</button> : null}
+              {!controlling && state.phase !== "ended" ? <button type="button" className="cl-screen__button" data-screen-take onClick={() => { setControlling(true); keys.current?.focus(); }}>Take over</button> : null}
             <button type="button" className="cl-screen__button" data-screen-stop onClick={() => void stop()}>{state.phase === "ended" ? "Back" : "Stop watching"}</button>
           </div>
         </>

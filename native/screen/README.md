@@ -79,7 +79,7 @@ On a Linux computer on Wayland, `start`, `ask` and `permissions` may carry `rest
 | `restoreToken` | `token`: the Linux helper on Wayland, after the desktop's portal started a session and kept the person's choice. The engine keeps it in its home (one per computer, mode 0600) and sends it back; never logged, never sent to a viewer |
 | `cursor` | `x`, `y`, `shapeId`; only when the position or the shape changed |
 | `cursorShape` | `shapeId`, `png` (base64), `hotspot`; once per shape. The cursor is never in the video |
-| `stats` | once a second while a stream runs: `kbps`, `maxKbps`, `sent`, `bytes`, `keyframes`, `dropped`, `lowered`, `raised`, `rttMs`, `outstanding`, `busy`, `captured`, `skippedEmpty` |
+| `stats` | once a second while a stream runs: `kbps`, `maxKbps`, `sent`, `bytes`, `keyframes`, `dropped`, `lowered`, `raised`, `rttMs`, `outstanding`, `busy`, `captured`, `skippedEmpty`; on macOS `encodeMs`, the mean from the screen's change to the encoded picture since the last `stats` |
 | `error` | `message` |
 | `notice` | `text`: a line for the person, sent when a condition starts (the Windows helper: a locked screen or security prompt, no H.264 encoder, an encoder that cannot follow a display change, input Windows refuses). Only the helper's own fixed sentences, no path, window title, process or user name, nothing read from the screen, at most 200 UTF-16 units (the engine drops a longer one); the macOS helper does not send it |
 
@@ -87,9 +87,10 @@ On a Linux computer on Wayland, `start`, `ask` and `permissions` may carry `rest
 
 The helper paces against the viewer's acks, as the browser stream's sender does. Until the first ack arrives nothing is held back. After that:
 
-- At most `window` frames are out unacknowledged. A frame that would be the next one is dropped, and so are the deltas after it until a keyframe; a keyframe is asked for when the window drains.
-- A window that stays full for longer than twice the measured round trip (at least 100 ms) lowers the bitrate to 70%, once per frame sent after the last lowering, never below 300 kbps.
-- After 3 s without trouble the bitrate rises by 15% at most once a second, up to `maxKbps`.
+- A picture is held back **before** it is encoded while as many are out as the link takes; when an ack makes room, the newest one is encoded. Nothing encoded is thrown away, so no keyframe is needed to go on.
+- How many may be out starts at 2 and never passes `window`. It grows by one with an ack that comes as quickly as the quickest of the last 10 to 20 s while pictures were held back, and shrinks by one with an ack that comes more than 50 ms (or half the quickest, when that is more) later: pictures are then queueing on the way or at the viewer. A late ack also lowers the bitrate to 85%; an oldest picture out for longer than twice the measured round trip (at least 100 ms) lowers it to 70%. Once per round trip, never below 300 kbps. The acks of a keyframe, of what was sent behind it, and of a picture alone on the way with none waiting count for nothing here.
+- The bitrate starts at 6000 kbps (or `maxKbps`, when that is less). After 3 s without trouble it rises by 15% at most once a second, up to `maxKbps`, while the pictures use at least half of it.
+- The old rule stays behind the gate: a frame that does come with `window` out is dropped, with the deltas after it, until a keyframe.
 - Acks that stop for 5 s clear the window and the stream goes on from a keyframe.
 - **Stills, for a link too narrow for video** (a relayed one, about 92 KB/s): `start` with `codec: "jpeg"` sends no H.264. Each picture is one stream frame of the browser stream's `jpeg` codec (the config says `"codec":"jpeg"`, and every frame is a whole JPEG picture and a keyframe), encoded with ImageIO at `quality` and at the size `scale` or `maxWidth` ask for. `fps` is 0.2 to 2 pictures a second (default 1). A picture goes when the screen changed since the last one and an interval has passed, and one goes every 5 s with no change so a stale view is refreshed. Acks and the window are as above: with the window full the next picture waits (the plan stays due and asks again 100 ms later), so a slow viewer sees the newest picture, never a growing queue. A keyframe request sends the next picture at the next tick. The bitrate, its floor and its raising play no part.
 - Frames whose screen did not change are not captured (ScreenCaptureKit sends none, and frames with no dirty rectangles are skipped), so a still screen costs nothing.

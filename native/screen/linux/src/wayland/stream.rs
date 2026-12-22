@@ -368,6 +368,14 @@ impl Sender {
             }
             return Ok(());
         }
+        // With as many pictures out as the link takes, this one is not encoded yet: the newest is, once an ack made room.
+        if !self.first && !key_req {
+            let act = self.ctl.pacer.lock().unwrap_or_else(|e| e.into_inner()).gate(0, crate::now_ms());
+            self.ctl.apply(act);
+            if !act.send {
+                return Ok(());
+            }
+        }
         if due {
             self.pending = false;
             *last_capture = Some(now);
@@ -393,7 +401,11 @@ impl Sender {
         if frame.key {
             self.first = false;
         }
-        let act = self.ctl.pacer.lock().unwrap_or_else(|e| e.into_inner()).on_frame(ts_us, frame.key, crate::now_ms());
+        let act = {
+            let mut p = self.ctl.pacer.lock().unwrap_or_else(|e| e.into_inner());
+            p.on_bytes(frame.annexb.len(), crate::now_ms());
+            p.on_frame(ts_us, frame.key, crate::now_ms())
+        };
         self.ctl.apply(act);
         if !act.send || (!self.config_sent && !frame.key) {
             if !self.config_sent {

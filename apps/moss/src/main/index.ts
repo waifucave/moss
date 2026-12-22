@@ -1013,7 +1013,7 @@ function wireBridge(): void {
     const display = typeof a.display === "number" && Number.isInteger(a.display) && a.display >= 0 ? a.display : undefined;
     if (computer === undefined || display === undefined) return { ok: false, why: "No display." };
     if (!personPressed(w, "watching another environment's screen")) return { ok: false, why: "Watching a screen starts only right after your own click." };
-    return remoteScreens.watch(computer, display, a.preview === true);
+    return remoteScreens.watch(computer, display);
   });
   on("moss:screen-consumed", (_w, a) => { const s = str(a.session, 128); if (s !== undefined && typeof a.bytes === "number") remoteScreens.consumed(s, a.bytes); });
   handle("moss:screen-write", (_w, a) => { const s = str(a.session, 128); return s !== undefined && a.bytes instanceof Uint8Array ? remoteScreens.write(s, a.bytes) : undefined; });

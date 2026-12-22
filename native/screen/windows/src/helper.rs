@@ -485,6 +485,14 @@ impl Stream {
         if !(real || self.owes_output()) || now_ms < self.next_encode_ms || !self.cap.has_picture() {
             return Ok(());
         }
+        // With as many pictures out as the link takes, this one is not encoded yet: the newest is, once an ack made room.
+        if real && !self.first && !self.want_key {
+            let a = self.pacer.gate(0, now_ms);
+            self.apply(a);
+            if !a.send {
+                return Ok(());
+            }
+        }
         let force = self.first || self.want_key;
         let (w, h) = self.out_size;
         let ts = self.ts_us();
@@ -524,6 +532,7 @@ impl Stream {
     }
 
     fn emit(&mut self, out: &mut Out, f: EncodedFrame, now_ms: f64) {
+        self.pacer.on_bytes(f.data.len(), now_ms);
         let a = self.pacer.on_frame(f.ts_us, f.key, now_ms);
         self.apply(a);
         if !a.send {

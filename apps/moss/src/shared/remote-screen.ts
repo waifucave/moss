@@ -15,7 +15,7 @@ export type RemoteWatch = { ok: true; session: string; window: number; relayed: 
 /** What MOSS's main process gives the panel for a remote screen. */
 export interface RemoteScreenPort {
   displays(computer: string): Promise<RemoteDisplays>;
-  watch(computer: string, display: number, preview?: boolean): Promise<RemoteWatch>;
+  watch(computer: string, display: number): Promise<RemoteWatch>;
   /** The viewer's frames (acks and inputs, the uplink's format), in order; at most 64 KiB a call. */
   write(session: string, bytes: Uint8Array): Promise<void>;
   /** The window consumed this many bytes of the session's downlink: the engine may send more. */

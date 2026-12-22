@@ -44,6 +44,7 @@ public final class H264Encoder: @unchecked Sendable {
     private var inflight = 0
     private let maxInflight = 6
     private let fps: Int
+    private var lastPts = Int64.min / 2
 
     public init(width: Int, height: Int, bitrate: Int, fps: Int = 60, encoderID wanted: String? = nil, lowLatency: Bool = true) throws {
         self.fps = fps
@@ -106,17 +107,24 @@ public final class H264Encoder: @unchecked Sendable {
         return out
     }
 
-    /// Submits one picture. False when the encoder is already holding too many frames.
-    public func encode(_ pb: CVPixelBuffer, index: Int64, forceKey: Bool) -> Bool {
+    /// Submits one picture. `timestampUs` is when it was taken: the rate control spends its bits by it, so a picture after a pause gets what the
+    /// pause saved (without one, pictures count as `fps` apart). False when the encoder is already holding too many frames.
+    public func encode(_ pb: CVPixelBuffer, index: Int64, timestampUs: Int64? = nil, forceKey: Bool) -> Bool {
         guard let s = session else { return false }
         lock.lock()
         if inflight >= maxInflight { lock.unlock(); return false }
         inflight += 1
         submitted[index] = Clock.nowNs()
+        var pts = CMTime(value: index, timescale: CMTimeScale(fps))
+        if let ts = timestampUs {
+            // Always later than the one before.
+            lastPts = max(ts, lastPts + 1)
+            pts = CMTime(value: lastPts, timescale: 1_000_000)
+        }
         lock.unlock()
         let props: CFDictionary? = forceKey ? ([kVTEncodeFrameOptionKey_ForceKeyFrame: true] as CFDictionary) : nil
         let st = VTCompressionSessionEncodeFrame(s, imageBuffer: pb,
-            presentationTimeStamp: CMTime(value: index, timescale: CMTimeScale(fps)),
+            presentationTimeStamp: pts,
             duration: CMTime(value: 1, timescale: CMTimeScale(fps)),
             frameProperties: props, infoFlagsOut: nil) { [weak self] status, _, sb in
             self?.finished(index: index, status: status, sb: sb)

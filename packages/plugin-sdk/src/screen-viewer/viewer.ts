@@ -87,8 +87,10 @@ export interface ViewerOptions {
   now?: () => number;
 }
 
-/** Deltas waiting in the decoder past this many mean it can't keep up: drop them until the next keyframe. */
+/** Deltas waiting in the decoder past this many (or past the window, when that is larger) mean it can't keep up: drop them until the next keyframe. */
 export const DECODE_QUEUE_MAX = 3;
+/** After the person's own move the pointer is where they put it; the computer's word counts again this long after the last one. */
+export const POINTER_OWN_MS = 250;
 /** How often the numbers are taken, how long a mark waits for its picture, and how many measures the delay is the middle of. */
 export const NUMBERS_EVERY_MS = 1000;
 export const MARK_MAX_MS = 2000;
@@ -138,6 +140,9 @@ export class ScreenViewer {
   #moveTimer: ReturnType<typeof setTimeout> | undefined;
   #pendingMove: { x: number; y: number } | undefined;
   readonly #shapes = new Map<string, CursorShape>();
+  #pointer: { x: number; y: number; shapeId: string } | undefined;
+  #own: { x: number; y: number; at: number } | undefined;
+  #ownTimer: ReturnType<typeof setTimeout> | undefined;
   // numbers
   #stats: ScreenControlStats | undefined;
   #numbers: ViewerNumbers | undefined;
@@ -302,7 +307,7 @@ export class ScreenViewer {
       this.#openVideo(config);
       if (this.#video === undefined) return this.#settle(slot);
     }
-    if (!key && this.#video.decodeQueueSize > DECODE_QUEUE_MAX) return this.#dropLate(slot);
+    if (!key && this.#video.decodeQueueSize > Math.max(DECODE_QUEUE_MAX, this.#o.window)) return this.#dropLate(slot);
     try {
       this.#inDecoder.push(slot);
       this.#video.decode(new this.#d.EncodedVideoChunk!({ type: key ? "key" : "delta", timestamp: Number(ts), data }));
@@ -410,8 +415,26 @@ export class ScreenViewer {
       this.#shapes.set(event.shapeId, { png: event.png, hotspot: event.hotspot });
       return;
     }
-    const shape = this.#shapes.get(event.shapeId);
-    this.#o.onCursor?.({ x: event.x, y: event.y, ...(shape !== undefined ? { shape } : {}) });
+    this.#pointer = { x: event.x, y: event.y, shapeId: event.shapeId };
+    this.#showPointer();
+  }
+
+  /** The pointer: the person's own while they move it (it doesn't wait for the way there and back), the computer's otherwise; its shape is always the computer's. */
+  #showPointer(): void {
+    const p = this.#pointer;
+    if (p === undefined) return;
+    const own = this.#own;
+    const wait = own === undefined ? 0 : own.at + POINTER_OWN_MS - this.#now();
+    const at = own !== undefined && wait > 0 ? own : p;
+    if (own !== undefined && wait <= 0) this.#own = undefined;
+    else if (own !== undefined && this.#ownTimer === undefined) {
+      this.#ownTimer = setTimeout(() => {
+        this.#ownTimer = undefined;
+        if (!this.#closed) this.#showPointer();
+      }, wait);
+    }
+    const shape = this.#shapes.get(p.shapeId);
+    this.#o.onCursor?.({ x: at.x, y: at.y, ...(shape !== undefined ? { shape } : {}) });
   }
 
   // ---- how it runs ----
@@ -502,6 +525,8 @@ export class ScreenViewer {
     this.#generation++;
     if (this.#moveTimer !== undefined) clearTimeout(this.#moveTimer);
     this.#moveTimer = undefined;
+    if (this.#ownTimer !== undefined) clearTimeout(this.#ownTimer);
+    this.#ownTimer = undefined;
     this.#releaseDecoders();
     if (this.#stopped) return;
     this.#stopped = true;
@@ -534,6 +559,8 @@ export class ScreenViewer {
   /** The pointer moved to a point of the display. At most one move is sent each `moveEveryMs`; the last is sent when the time is up. */
   move(x: number, y: number): void {
     if (this.#closed || this.#hidden) return;
+    this.#own = { x, y, at: this.#now() };
+    this.#showPointer();
     const every = this.#o.moveEveryMs ?? 16;
     const wait = this.#lastMoveSent + every - this.#now();
     if (wait <= 0) return this.#sendMove({ x, y });

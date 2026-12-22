@@ -80,7 +80,7 @@ describe("a screen session", () => {
     const r = rig({ "screen.remote.watch": () => ({ session: "sr_1", viewer: "tok", window: 1, relayed: true, mode: "stills" }) });
     const s = await startSession({ core: r.core, streams: r.streams }, "Studio", DISPLAY, r.hooks);
     expect(s.ok).toBe(true);
-    expect(r.calls[0]).toEqual({ method: "screen.remote.watch", params: { computer: "Studio", display: 1, viewerPlugin: "moss/screen-view" } });
+    expect(r.calls[0]).toEqual({ method: "screen.remote.watch", params: { computer: "Studio", display: 1, window: 8, viewerPlugin: "moss/screen-view" } });
     expect(r.names).toEqual(["from screen.remote/sr_1/tok", "into screen.remote/sr_1/tok"]);
     if (s.ok) expect(s.view.viewer.state).toMatchObject({ relayed: true, stills: true });
   });

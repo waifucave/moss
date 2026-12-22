@@ -165,6 +165,29 @@ describe("Accessibility is off", () => {
     expect(c.lines().filter((l) => l.ev === "notice")).toHaveLength(1);
   });
 
+  test("while input comes the grants are read again beside it, so the next input goes at once; a withdrawal seen there refuses it", async () => {
+    const m = midSession();
+    m.state.grants.accessibility = true;
+    await m.host.watch({ device: A, display: 1 });
+    const c = m.transport.openFromViewer("screen.control", { stream: "sc_1" }, A);
+    c.send({ kind: "move", x: 1, y: 1 });
+    expect(m.g.helper.ops("permissions")).toHaveLength(1);
+    m.clock.t += 1_500;
+    m.g.helper.event({ ev: "stats", captured: 1, busy: 0 });
+    await until(() => m.g.helper.ops("permissions").length === 2);
+    await flush();
+    m.clock.t += 1_500;
+    c.send({ kind: "move", x: 2, y: 2 });
+    expect(m.g.helper.ops("input")).toHaveLength(2);
+    m.state.grants.accessibility = false;
+    m.g.helper.event({ ev: "stats", captured: 2, busy: 0 });
+    await until(() => m.g.helper.ops("permissions").length === 3);
+    await flush();
+    c.send({ kind: "move", x: 3, y: 3 });
+    expect(m.g.helper.ops("input")).toHaveLength(2);
+    expect(c.lines().filter((l) => l.ev === "notice")).toHaveLength(1);
+  });
+
   test("while the read is in flight a full hold gives up moves, never the button's up", async () => {
     const m = midSession();
     await m.host.watch({ device: A, display: 1 });

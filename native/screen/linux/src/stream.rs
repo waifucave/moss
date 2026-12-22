@@ -299,6 +299,14 @@ impl Worker {
             }
             return Ok(());
         }
+        // With as many pictures out as the link takes, this one is not taken yet: the newest is, once an ack made room.
+        if !self.first && !key_req {
+            let act = self.shared.pacer.lock().unwrap_or_else(|e| e.into_inner()).gate(0, crate::now_ms());
+            self.shared.apply(act);
+            if !act.send {
+                return Ok(());
+            }
+        }
         if due {
             *changed = false;
             *last_capture = Some(now);
@@ -325,7 +333,11 @@ impl Worker {
         if frame.key {
             self.first = false;
         }
-        let act = self.shared.pacer.lock().unwrap_or_else(|e| e.into_inner()).on_frame(ts_us, frame.key, crate::now_ms());
+        let act = {
+            let mut p = self.shared.pacer.lock().unwrap_or_else(|e| e.into_inner());
+            p.on_bytes(frame.annexb.len(), crate::now_ms());
+            p.on_frame(ts_us, frame.key, crate::now_ms())
+        };
         self.shared.apply(act);
         // A delta before the first keyframe has nothing to decode against.
         if !act.send || (!self.config_sent && !frame.key) {

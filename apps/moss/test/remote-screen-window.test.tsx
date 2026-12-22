@@ -104,7 +104,7 @@ describe("the side panel's remote screen", () => {
     expect(r.container.querySelector("[data-remote-view]")?.getAttribute("data-phase")).toBe("live");
   });
 
-  test("preview ignores input and a control refusal names the environment", async () => {
+  test("watching sends no input until the person takes over, and a control refusal names the environment", async () => {
     const f = fakePort();
     const r = await open(f);
     const box = r.container.querySelector("[data-remote-view]")!;

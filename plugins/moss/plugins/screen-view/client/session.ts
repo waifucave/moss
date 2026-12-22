@@ -45,10 +45,13 @@ export type SessionHooks = Pick<ViewerOptions, "draw" | "onState" | "onCursor" |
 
 export type Started = { ok: true; view: SessionView } | { ok: false; why: string };
 
-export async function startSession(deps: SessionDeps, computer: string, display: Display, hooks: SessionHooks, preview = false): Promise<Started> {
+/** The pictures this window lets the computer have on the way: enough for a far link; the computer sends fewer when they would queue. */
+const WINDOW = 8;
+
+export async function startSession(deps: SessionDeps, computer: string, display: Display, hooks: SessionHooks): Promise<Started> {
   let a: { session: string; viewer: string; window: number; relayed?: true; mode?: "stills" };
   try {
-    a = await deps.core.call("screen.remote.watch", { computer, display: display.id, ...(preview ? { preview: true } : {}), viewerPlugin: deps.plugin ?? VIEWER_PLUGIN });
+    a = await deps.core.call("screen.remote.watch", { computer, display: display.id, window: WINDOW, viewerPlugin: deps.plugin ?? VIEWER_PLUGIN });
   } catch (e) {
     return { ok: false, why: said(e, `${computer}'s screen couldn't be watched.`) };
   }

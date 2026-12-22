@@ -110,4 +110,93 @@ final class PacerTests: XCTestCase {
         XCTAssertEqual(p.setMax(kbps: 2000).newKbps, 2000)
         XCTAssertEqual(p.kbps, 2000)
     }
+
+    func testAPictureIsHeldBeforeItIsEncodedAndNothingIsThrownAway() {
+        let p = Pacer(window: 8, maxKbps: 6000)
+        XCTAssertTrue(p.gate(nowMs: 0).send)
+        _ = p.onFrame(timestampUs: 1, key: true, nowMs: 0)
+        _ = p.onAck(timestampUs: 1, needKeyframe: false, nowMs: 10)
+        XCTAssertTrue(p.gate(nowMs: 16).send)
+        _ = p.onFrame(timestampUs: 2, key: false, nowMs: 16)
+        XCTAssertTrue(p.gate(nowMs: 20).send)
+        XCTAssertFalse(p.gate(inEncoder: 1, nowMs: 20).send)
+        _ = p.onFrame(timestampUs: 3, key: false, nowMs: 32)
+        XCTAssertFalse(p.gate(nowMs: 33).send)
+        _ = p.onAck(timestampUs: 2, needKeyframe: false, nowMs: 34)
+        XCTAssertTrue(p.gate(nowMs: 34).send)
+        XCTAssertTrue(p.onFrame(timestampUs: 4, key: false, nowMs: 34).send)
+        XCTAssertEqual(p.dropped, 0)
+    }
+
+    func testMoreGoOutAtOnceWhileTheAcksStayQuickAndFewerWhenTheyComeLate() {
+        let p = Pacer(window: 8, maxKbps: 6000)
+        _ = p.onFrame(timestampUs: 0, key: true, nowMs: 0)
+        _ = p.onAck(timestampUs: 0, needKeyframe: false, nowMs: 100)
+        // A link with a round trip of 100 ms and room: every picture the screen has is offered, and held while the limit is reached.
+        var out: [(ts: Int64, ms: Double)] = []
+        var t = 100.0
+        var ts: Int64 = 1
+        while t < 2000 {
+            while let f = out.first, t - f.ms >= 100 { _ = p.onAck(timestampUs: f.ts, needKeyframe: false, nowMs: t); out.removeFirst() }
+            if p.gate(nowMs: t).send { XCTAssertTrue(p.onFrame(timestampUs: ts, key: false, nowMs: t).send); out.append((ts, t)); ts += 1 }
+            t += 16
+        }
+        XCTAssertGreaterThanOrEqual(p.limit, 6)
+        XCTAssertEqual(p.lowered, 0)
+        let wide = p.limit
+        // The same link with a queue on it: the acks take 300 ms.
+        while t < 4000 {
+            while let f = out.first, t - f.ms >= 300 { _ = p.onAck(timestampUs: f.ts, needKeyframe: false, nowMs: t); out.removeFirst() }
+            if p.gate(nowMs: t).send { _ = p.onFrame(timestampUs: ts, key: false, nowMs: t); out.append((ts, t)); ts += 1 }
+            t += 16
+        }
+        XCTAssertLessThan(p.limit, wide)
+        XCTAssertLessThan(p.kbps, 6000)
+        XCTAssertEqual(p.dropped, 0)
+    }
+
+    func testAKeyframesSlowAckIsNoQueue() {
+        let p = Pacer(window: 8, maxKbps: 6000)
+        _ = p.onFrame(timestampUs: 1, key: true, nowMs: 0)
+        _ = p.onAck(timestampUs: 1, needKeyframe: false, nowMs: 10)
+        _ = p.onFrame(timestampUs: 2, key: false, nowMs: 20)
+        _ = p.onAck(timestampUs: 2, needKeyframe: false, nowMs: 30)
+        _ = p.onFrame(timestampUs: 3, key: true, nowMs: 40)
+        _ = p.onFrame(timestampUs: 4, key: false, nowMs: 56)
+        _ = p.onAck(timestampUs: 3, needKeyframe: false, nowMs: 240)
+        _ = p.onAck(timestampUs: 4, needKeyframe: false, nowMs: 245)
+        XCTAssertEqual(p.lowered, 0)
+    }
+
+    func testAHeldPictureGoesOnFromAKeyframeWhenTheAcksStop() {
+        let p = Pacer(window: 2, maxKbps: 6000)
+        _ = p.onFrame(timestampUs: 1, key: true, nowMs: 0)
+        _ = p.onAck(timestampUs: 1, needKeyframe: false, nowMs: 10)
+        _ = p.onFrame(timestampUs: 2, key: false, nowMs: 20)
+        _ = p.onFrame(timestampUs: 3, key: false, nowMs: 30)
+        XCTAssertFalse(p.gate(nowMs: 1000).send)
+        let a = p.gate(nowMs: 6000)
+        XCTAssertTrue(a.send)
+        XCTAssertTrue(a.requestKeyframe)
+        XCTAssertTrue(p.onFrame(timestampUs: 4, key: true, nowMs: 6001).send)
+    }
+
+    func testABitrateThatIsNotUsedIsNotRaised() {
+        let p = Pacer(window: 2, maxKbps: 6000, startKbps: 3000)
+        var t = 0.0
+        for i in 0..<100 {
+            p.onBytes(1000, nowMs: t)
+            _ = p.onFrame(timestampUs: Int64(i), key: i == 0, nowMs: t)
+            _ = p.onAck(timestampUs: Int64(i), needKeyframe: false, nowMs: t + 5)
+            t += 100
+        }
+        XCTAssertEqual(p.kbps, 3000)
+        for i in 100..<200 {
+            p.onBytes(30_000, nowMs: t)
+            _ = p.onFrame(timestampUs: Int64(i), key: false, nowMs: t)
+            _ = p.onAck(timestampUs: Int64(i), needKeyframe: false, nowMs: t + 5)
+            t += 100
+        }
+        XCTAssertGreaterThan(p.kbps, 3000)
+    }
 }

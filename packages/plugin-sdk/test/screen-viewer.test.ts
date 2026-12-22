@@ -574,3 +574,22 @@ describe("how the session runs", () => {
     expect((await r.inputs$()).map((i) => i.kind)).toEqual(["down", "up"]);
   });
 });
+
+describe("the pointer", () => {
+  test("it is where the person put it at once, in the computer's shape, and the computer's word counts again a moment after", async () => {
+    let now = 0;
+    const seen: { x: number; y: number; shape?: unknown }[] = [];
+    const r = rig({ now: () => now, onCursor: (c) => seen.push(c) });
+    const cursor = (x: number, y: number) => frame(5, 0, 0n, json({ ev: "cursor", x, y, shapeId: "arrow" }));
+    r.viewer.feed(new Uint8Array([...frame(5, 0, 0n, json({ ev: "cursorShape", shapeId: "arrow", png: "AA==", hotspot: { x: 0, y: 0 } })), ...cursor(1, 1)]));
+    r.viewer.move(50, 60);
+    expect(seen.at(-1)).toMatchObject({ x: 50, y: 60, shape: { png: "AA==" } });
+    now = 100;
+    r.viewer.feed(cursor(40, 40)); // where it was on the way
+    expect(seen.at(-1)).toMatchObject({ x: 50, y: 60 });
+    now = 400;
+    r.viewer.feed(cursor(55, 60));
+    expect(seen.at(-1)).toMatchObject({ x: 55, y: 60 });
+    await r.viewer.close();
+  });
+});

@@ -33,6 +33,8 @@ final class Helper: @unchecked Sendable {
     private var stillsTimer: DispatchSourceTimer?
     private var lastPB: CVPixelBuffer?
     private var lastPBNs: UInt64 = 0
+    /// The last picture has not been encoded: as many are out as the link takes. It, or a newer one, goes when an ack makes room.
+    private var waiting = false
     private var configSent = false
     private var width = 0, height = 0
     private var sent = 0, bytesSent = 0, keyframes = 0, busy = 0
@@ -113,6 +115,7 @@ final class Helper: @unchecked Sendable {
                 let a = pacer?.onAck(timestampUs: Int64(ts), needKeyframe: (m["needKeyframe"] as? Bool) ?? false, nowMs: nowMs())
                 lock.unlock()
                 if let a = a { apply(a) }
+                pump()
             }
         case "input":
             if let err = injector.handle(m) { send(event: ["ev": "error", "message": err]) }
@@ -152,7 +155,7 @@ final class Helper: @unchecked Sendable {
         let pb = lastPB
         let stale = Clock.nowNs() &- lastPBNs > 100_000_000
         lock.unlock()
-        if let pb = pb, stale { submit(pb, arrivedNs: Clock.nowNs()) }
+        if let pb = pb, stale { lock.lock(); waiting = false; lock.unlock(); submit(pb, arrivedNs: Clock.nowNs()) }
     }
 
     // MARK: stream
@@ -179,13 +182,14 @@ final class Helper: @unchecked Sendable {
         let window = Int(JSONWire.number(m["window"]) ?? 2)
         // A narrow link asks for a smaller picture (`scale` 0.25 to 1, `maxWidth` in pixels).
         let (w, h) = OutputSize.fit(pixelWidth: d.pixelWidth, pixelHeight: d.pixelHeight, scale: JSONWire.number(m["scale"]), maxWidth: JSONWire.number(m["maxWidth"]).map { Int($0) })
+        let startKbps = min(maxKbps, Pacer.startKbps)
         var enc: H264Encoder?
         if !isStills {
             let hardwareId = H264Encoder.list().first(where: { $0.codec == "avc1" && $0.hardware })?.id
             let wantedEncoder = (m["encoderId"] as? String) ?? hardwareId
             do {
-                do { enc = try H264Encoder(width: w, height: h, bitrate: maxKbps * 1000, fps: fps, encoderID: wantedEncoder) }
-                catch { enc = try H264Encoder(width: w, height: h, bitrate: maxKbps * 1000, fps: fps) }
+                do { enc = try H264Encoder(width: w, height: h, bitrate: startKbps * 1000, fps: fps, encoderID: wantedEncoder) }
+                catch { enc = try H264Encoder(width: w, height: h, bitrate: startKbps * 1000, fps: fps) }
             } catch {
                 send(event: ["ev": "error", "message": "the encoder could not start: \(error)"])
                 send(event: ["ev": "stopped", "reason": "failed"])
@@ -196,11 +200,11 @@ final class Helper: @unchecked Sendable {
         lock.lock()
         encoder = enc
         capture = cap
-        pacer = Pacer(window: window, maxKbps: maxKbps, nowMs: nowMs())
+        pacer = Pacer(window: window, maxKbps: maxKbps, startKbps: Pacer.startKbps, nowMs: nowMs())
         stills = isStills
         stillsPlan = isStills ? StillsPlan(fps: rawFps, nowMs: nowMs()) : nil
         stillsQuality = max(0.05, min(1.0, JSONWire.number(m["quality"]) ?? 0.6))
-        nextIndex = 0; tsByIndex = [:]; wantKey = false; lastPB = nil; configSent = false
+        nextIndex = 0; tsByIndex = [:]; wantKey = false; lastPB = nil; waiting = false; configSent = false
         width = w; height = h; sent = 0; bytesSent = 0; keyframes = 0; busy = 0
         startNs = Clock.nowNs()
         running = true
@@ -266,8 +270,22 @@ final class Helper: @unchecked Sendable {
         lastPB = pb
         lastPBNs = arrivedNs
         if stills { stillsPlan?.markChanged(); lock.unlock(); return }
+        waiting = true
         lock.unlock()
-        submit(pb, arrivedNs: arrivedNs)
+        pump()
+    }
+
+    /// Encodes the newest picture when one waits and the link takes another; asked when a picture comes, when one leaves the encoder, at each
+    /// ack, and once a second (acks that stopped).
+    private func pump() {
+        lock.lock()
+        guard running, !stills, waiting, let pb = lastPB, let act = pacer?.gate(inEncoder: tsByIndex.count, nowMs: nowMs()) else { lock.unlock(); return }
+        if act.requestKeyframe { wantKey = true }
+        if act.send { waiting = false }
+        let arrived = lastPBNs
+        lock.unlock()
+        if let k = act.newKbps { apply(PacerAction(send: false, requestKeyframe: false, newKbps: k)) }
+        if act.send { submit(pb, arrivedNs: arrived) }
     }
 
     private func submit(_ pb: CVPixelBuffer, arrivedNs: UInt64) {
@@ -279,7 +297,7 @@ final class Helper: @unchecked Sendable {
         let force = idx == 0 || wantKey
         wantKey = false
         lock.unlock()
-        if !enc.encode(pb, index: Int64(idx), forceKey: force) {
+        if !enc.encode(pb, index: Int64(idx), timestampUs: Int64((arrivedNs &- startNs) / 1000), forceKey: force) {
             lock.lock()
             busy += 1
             tsByIndex[Int64(idx)] = nil
@@ -294,6 +312,7 @@ final class Helper: @unchecked Sendable {
         let ts = tsByIndex.removeValue(forKey: f.index) ?? 0
         encodedCount += 1
         encodedMs += Double(Int64((Clock.nowNs() &- startNs) / 1000) - ts) / 1000
+        p.onBytes(f.bytes.count, nowMs: nowMs())
         let act = p.onFrame(timestampUs: ts, key: f.keyframe, nowMs: nowMs())
         var out: [UInt8] = []
         if act.send {
@@ -309,6 +328,7 @@ final class Helper: @unchecked Sendable {
         lock.unlock()
         apply(act)
         if !out.isEmpty { emit(out) }
+        pump()
     }
 
     // MARK: stills
@@ -369,6 +389,7 @@ final class Helper: @unchecked Sendable {
     }
 
     private func sendStats() {
+        pump()
         lock.lock()
         guard let p = pacer, let c = capture else { lock.unlock(); return }
         var e: [String: Any] = ["ev": "stats", "kbps": p.kbps, "maxKbps": p.maxKbps, "sent": sent, "bytes": bytesSent,
