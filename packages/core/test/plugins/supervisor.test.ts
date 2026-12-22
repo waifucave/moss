@@ -106,6 +106,21 @@ function makeSupervisor(overrides: Partial<PluginSupervisorDeps> = {}) {
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
+/** Waits for the thing itself, however slow the machine (the supervisor's timers are real ones), up to 10 s. It looks every 2 ms, so it
+ *  also sees a state that a later timer of the supervisor's ends. */
+async function until(what: string, check: () => boolean, ms = 10_000): Promise<void> {
+  const end = Date.now() + ms;
+  while (!check()) {
+    if (Date.now() > end) throw new Error(`not within ${ms} ms: ${what}`);
+    await sleep(2);
+  }
+}
+
+/** A verified orphan put beside one that must never be signalled: once ITS window has run out (its SIGTERM), so has the other's. */
+const CONTROL_PID = 777_777;
+const control = fakePlugin({ id: "control" });
+const sentTo = (signals: Array<{ pid: number; sig: string }>, pid: number): string[] => signals.filter((s) => s.pid === pid).map((s) => s.sig);
+
 // -------------------------------------------------------------------------------------------
 // Pure functions — directly table-tested, no clock/timer involved.
 // -------------------------------------------------------------------------------------------
@@ -247,8 +262,7 @@ describe("startAll / spawn", () => {
     const { supervisor, mints } = makeSupervisor({ settings: { registrationTimeoutMs: 10, backoffCapMs: 10 } });
     supervisor.startAll([fakePlugin()]);
     expect(mints).toHaveLength(1);
-    await sleep(60);
-    expect(mints.length).toBeGreaterThanOrEqual(2);
+    await until("a second spawn attempt", () => mints.length >= 2);
     // never the same raw token twice
     expect(new Set(mints).size).toBe(mints.length);
   });
@@ -269,8 +283,7 @@ describe("registration timeout", () => {
     const p = fakePlugin();
     supervisor.startAll([p]);
     expect(supervisor.status(p.id)).toBe("starting");
-    await sleep(70);
-    expect(supervisor.status(p.id)).toBe("backoff");
+    await until("the plugin in backoff", () => supervisor.status(p.id) === "backoff");
     expect(signals.some((s) => s.sig === "SIGTERM")).toBe(true);
   });
 
@@ -280,8 +293,7 @@ describe("registration timeout", () => {
     supervisor.startAll([p]);
     const pidPath = join(dir, "plugins", `${p.id}.pid`);
     expect(existsSync(pidPath)).toBe(true);
-    await sleep(70);
-    expect(existsSync(pidPath)).toBe(false);
+    await until("the PID file gone", () => !existsSync(pidPath));
   });
 });
 
@@ -419,8 +431,7 @@ describe("invoke()", () => {
     expect(first).toEqual({ code: "timeout" });
     expect(supervisor.status(p.id)).toBe("backoff"); // 1 failure < circuitFailures(2) — not open yet
 
-    await sleep(30); // past backoffCapMs(10ms) — restartFromBackoff respawns automatically
-    expect(supervisor.status(p.id)).toBe("starting");
+    await until("the automatic respawn from backoff", () => supervisor.status(p.id) === "starting");
     supervisor.notifyRegistered(p.id, fakeConn());
     expect(supervisor.status(p.id)).toBe("running");
 
@@ -545,10 +556,9 @@ describe("circuit breaker (integration)", () => {
     });
     const p = fakePlugin();
     supervisor.startAll([p]);
-    await sleep(250);
-    expect(supervisor.status(p.id)).toBe("circuit-open");
+    await until("the circuit open", () => supervisor.status(p.id) === "circuit-open");
     const countAtOpen = calls.length;
-    await sleep(100);
+    await sleep(100); // ten times the longest wait before an attempt: one that was scheduled would have come by then
     expect(calls.length).toBe(countAtOpen); // circuit-open never schedules another attempt
   });
 
@@ -564,8 +574,8 @@ describe("circuit breaker (integration)", () => {
     });
     const p = fakePlugin();
     supervisor.startAll([p]);
-    await sleep(250);
-    expect(supervisor.status(p.id)).toBe("circuit-open");
+    await until("the circuit open", () => supervisor.status(p.id) === "circuit-open");
+    await sleep(100); // and nothing said again afterwards
     expect(opened).toEqual(["demo"]); // fired exactly once, not once per failure (3 failures preceded it)
   });
 
@@ -598,8 +608,8 @@ describe("circuit breaker (integration)", () => {
     supervisor.notifyDisconnected(p.id); // failure #1 recorded at nowMs=0
     expect(supervisor.status(p.id)).toBe("backoff"); // 1 failure, threshold 2 — not open yet
 
-    await sleep(60); // let the short (15ms) backoff timer respawn automatically
-    expect(supervisor.status(p.id)).toBe("starting"); // second attempt, failures untouched by respawn
+    // The short (15ms) backoff timer respawns automatically: the second attempt, failures untouched by respawn.
+    await until("the automatic respawn from backoff", () => supervisor.status(p.id) === "starting");
 
     // Jump the injected clock far past the 1000ms window before recording the SECOND failure.
     nowMs = 10_000;
@@ -669,16 +679,18 @@ describe("reclaimOrphans", () => {
   test("live PID with verified start time that never re-registers is killed (SIGTERM) after the window and enters backoff", async () => {
     const signals: Array<{ pid: number; sig: string }> = [];
     const { supervisor, dir } = makeSupervisor({
-      settings: { registrationTimeoutMs: 20, killGraceMs: 500 },
+      settings: { registrationTimeoutMs: 20, killGraceMs: 60_000 },
       isAlivePid: (pid) => pid === 424_242,
       signalPid: (pid, sig) => signals.push({ pid, sig }),
     });
     const p = fakePlugin();
     writeOrphanPidFile(dir, p.id, 424_242);
     supervisor.reclaimOrphans([p]);
-    await sleep(70);
+    await until("the orphan's plugin in backoff", () => supervisor.status(p.id) === "backoff");
     expect(signals).toEqual([{ pid: 424_242, sig: "SIGTERM" }]);
-    expect(supervisor.status(p.id)).toBe("backoff");
+    // Within its grace (a minute here) no second signal follows.
+    await sleep(50);
+    expect(sentTo(signals, 424_242)).toEqual(["SIGTERM"]);
   });
 
   test("an unresponsive VERIFIED orphan is SIGKILLed after the kill grace elapses, if still alive", async () => {
@@ -691,7 +703,7 @@ describe("reclaimOrphans", () => {
     const p = fakePlugin();
     writeOrphanPidFile(dir, p.id, 424_242);
     supervisor.reclaimOrphans([p]);
-    await sleep(90);
+    await until("a second signal to the orphan", () => sentTo(signals, 424_242).length >= 2);
     expect(signals).toEqual([
       { pid: 424_242, sig: "SIGTERM" },
       { pid: 424_242, sig: "SIGKILL" },
@@ -729,74 +741,78 @@ describe("reclaimOrphans", () => {
     const signals: Array<{ pid: number; sig: string }> = [];
     const { supervisor, dir } = makeSupervisor({
       settings: { registrationTimeoutMs: 15, killGraceMs: 15 },
-      isAlivePid: (pid) => pid === 424_242,
+      isAlivePid: (pid) => pid === 424_242 || pid === CONTROL_PID,
       signalPid: (pid, sig) => signals.push({ pid, sig }),
-      processStartedAt: () => "the-actual-live-process-start-time",
+      processStartedAt: (pid) => (pid === CONTROL_PID ? FAKE_STARTED_AT : "the-actual-live-process-start-time"),
     });
     const p = fakePlugin();
     const pidPath = join(dir, "plugins", `${p.id}.pid`);
     // Recorded start time (from a previous, now-dead incarnation) does NOT match the live
     // process's actual start time -> the OS almost certainly reused this pid.
     writeOrphanPidFile(dir, p.id, 424_242, "a-stale-recorded-start-time");
-    supervisor.reclaimOrphans([p]);
+    writeOrphanPidFile(dir, control.id, CONTROL_PID);
+    supervisor.reclaimOrphans([p, control]);
     expect(supervisor.status(p.id)).toBe("stopped"); // never adopted
     expect(existsSync(pidPath)).toBe(false); // cleaned up
-    await sleep(50); // long enough that a (bogus) re-registration-window timer would have fired
-    expect(signals).toEqual([]); // never signalled — the innocent live process is left alone
+    await until("the re-registration window over (the verified orphan beside it is told to end)", () => sentTo(signals, CONTROL_PID).length > 0);
+    expect(sentTo(signals, 424_242)).toEqual([]); // never signalled — the innocent live process is left alone
   });
 
   test("processStartedAt unavailable (ps errors, returns null) -> NOT adopted, NOT signalled, file cleaned", async () => {
     const signals: Array<{ pid: number; sig: string }> = [];
     const { supervisor, dir } = makeSupervisor({
       settings: { registrationTimeoutMs: 15, killGraceMs: 15 },
-      isAlivePid: (pid) => pid === 424_242,
+      isAlivePid: (pid) => pid === 424_242 || pid === CONTROL_PID,
       signalPid: (pid, sig) => signals.push({ pid, sig }),
-      processStartedAt: () => null, // simulates ps being unavailable/erroring in this environment
+      processStartedAt: (pid) => (pid === CONTROL_PID ? FAKE_STARTED_AT : null), // simulates ps being unavailable/erroring in this environment
     });
     const p = fakePlugin();
     const pidPath = join(dir, "plugins", `${p.id}.pid`);
     writeOrphanPidFile(dir, p.id, 424_242, FAKE_STARTED_AT);
-    supervisor.reclaimOrphans([p]);
+    writeOrphanPidFile(dir, control.id, CONTROL_PID);
+    supervisor.reclaimOrphans([p, control]);
     expect(supervisor.status(p.id)).toBe("stopped");
     expect(existsSync(pidPath)).toBe(false);
-    await sleep(50);
-    expect(signals).toEqual([]);
+    await until("the re-registration window over (the verified orphan beside it is told to end)", () => sentTo(signals, CONTROL_PID).length > 0);
+    expect(sentTo(signals, 424_242)).toEqual([]);
   });
 
   test("live PID with a recorded startedAt of null (this core itself couldn't stamp it) -> unverifiable, NOT adopted/signalled", async () => {
     const signals: Array<{ pid: number; sig: string }> = [];
     const { supervisor, dir } = makeSupervisor({
       settings: { registrationTimeoutMs: 15, killGraceMs: 15 },
-      isAlivePid: (pid) => pid === 424_242,
+      isAlivePid: (pid) => pid === 424_242 || pid === CONTROL_PID,
       signalPid: (pid, sig) => signals.push({ pid, sig }),
       processStartedAt: () => FAKE_STARTED_AT, // ps works fine NOW, but the recorded value is null
     });
     const p = fakePlugin();
     const pidPath = join(dir, "plugins", `${p.id}.pid`);
     writeOrphanPidFile(dir, p.id, 424_242, null);
-    supervisor.reclaimOrphans([p]);
+    writeOrphanPidFile(dir, control.id, CONTROL_PID);
+    supervisor.reclaimOrphans([p, control]);
     expect(supervisor.status(p.id)).toBe("stopped");
     expect(existsSync(pidPath)).toBe(false);
-    await sleep(50);
-    expect(signals).toEqual([]);
+    await until("the re-registration window over (the verified orphan beside it is told to end)", () => sentTo(signals, CONTROL_PID).length > 0);
+    expect(sentTo(signals, 424_242)).toEqual([]);
   });
 
   test("legacy bare-PID file (pre-fix format) with a LIVE pid -> treated unverifiable, NOT adopted/signalled, file cleaned", async () => {
     const signals: Array<{ pid: number; sig: string }> = [];
     const { supervisor, dir } = makeSupervisor({
       settings: { registrationTimeoutMs: 15, killGraceMs: 15 },
-      isAlivePid: (pid) => pid === 424_242, // genuinely alive — old code would have adopted+later-killed it
+      isAlivePid: (pid) => pid === 424_242 || pid === CONTROL_PID, // genuinely alive — old code would have adopted+later-killed it
       signalPid: (pid, sig) => signals.push({ pid, sig }),
     });
     const p = fakePlugin();
     mkdirSync(join(dir, "plugins"), { recursive: true });
     const pidPath = join(dir, "plugins", `${p.id}.pid`);
     writeFileSync(pidPath, "424242"); // bare PID — the pre-fix on-disk format
-    supervisor.reclaimOrphans([p]);
+    writeOrphanPidFile(dir, control.id, CONTROL_PID);
+    supervisor.reclaimOrphans([p, control]);
     expect(supervisor.status(p.id)).toBe("stopped"); // never adopted
     expect(existsSync(pidPath)).toBe(false); // cleaned up
-    await sleep(50);
-    expect(signals).toEqual([]); // never signalled — no innocent-PID kill from a legacy file
+    await until("the re-registration window over (the verified orphan beside it is told to end)", () => sentTo(signals, CONTROL_PID).length > 0);
+    expect(sentTo(signals, 424_242)).toEqual([]); // never signalled — no innocent-PID kill from a legacy file
   });
 });
 
@@ -1043,8 +1059,7 @@ describe("restart() (manual restart rider)", () => {
     });
     const p = fakePlugin();
     supervisor.startAll([p]);
-    await sleep(50);
-    expect(supervisor.status(p.id)).toBe("circuit-open");
+    await until("the circuit open", () => supervisor.status(p.id) === "circuit-open");
     const before = calls.length;
 
     supervisor.restart(p);
