@@ -68,7 +68,7 @@ describe("loop watch", () => {
     const k = clock();
     const main = { cpu: 0, diskPages: 10, takenOff: 5 };
     const said: string[] = [];
-    const w = createLoopWatch({ now: k.now, cpu: k.cpu, main: () => ({ ...main }), say: (l) => said.push(l) });
+    const w = createLoopWatch({ now: k.now, cpu: k.cpu, main: () => main.cpu, waits: () => ({ diskPages: main.diskPages, takenOff: main.takenOff }), say: (l) => said.push(l) });
     w.blocking("step a", () => { k.c.t += 500; k.c.cpu += 900; main.cpu += 400; });
     k.c.t += 5_750; k.c.cpu += 1_000; main.cpu += 600; main.diskPages += 812; main.takenOff += 340;
     w.tick();
