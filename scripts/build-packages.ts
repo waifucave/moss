@@ -427,6 +427,9 @@ export async function main(argv: readonly string[], root: string): Promise<numbe
   // The sidecar's build carries no path of this machine's (linkBuildEnv).
   process.env.CARGO_ENCODED_RUSTFLAGS = linkBuildEnv(process.env, root).CARGO_ENCODED_RUSTFLAGS;
   delete process.env.RUSTFLAGS;
+  // The debs' xz on every core, as dpkg-deb's own is and the rpms' already are (fpm runs plain `xz`, one core): 79 s instead of 242 for MOSS Code's and 111
+  // instead of 345 for MOSS's on a 4-core runner, each 0.8% bigger, and an install unpacks it on several cores too (measured 2026-12-22).
+  process.env.XZ_DEFAULTS ??= "-T0";
   const version = (JSON.parse(readFileSync(join(desktop, "package.json"), "utf8")) as { version: string }).version;
   // The bundled plugins: built per architecture from the committed files only, where electron-builder.yml packs them,
   // and measured into the manifest that architecture's daemon carries; the stages removed however the build ends (a

@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # The system packages Playwright's Chromium needs, installed through apt-retry.sh (its retries, and apt-fetch.sh's way round a slow mirror) before a
-# gallery's own `playwright install --with-deps`, which then finds them there. The list is Playwright's: it is asked for it.
+# gallery's own install of the browser, which then finds them there. The list is Playwright's: it is asked for it.
 # Usage: scripts/ci/playwright-deps.sh <a package folder that has playwright>
 set -euo pipefail
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
