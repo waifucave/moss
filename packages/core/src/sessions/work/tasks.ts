@@ -1,0 +1,117 @@
+// What runs beside a session's conversation (`session.tasks`): its background commands and the agents its own agent runs
+// inside itself, as the backend tells them (what each runs, when it began and ended, how to stop it, where its output is),
+// kept in memory by the computer that runs the session: they end with the engine. The sessions it started and an outside
+// agent's own subagents are the host's to add (`rpc.ts`); the graph keeps only the count a view shows.
+import { closeSync, constants, fstatSync, openSync, readSync } from "node:fs";
+import { ContractError } from "../../contracts/common";
+
+export const FINISHED_MAX = 200;
+export const OUTPUT_MAX = 200_000;
+
+/** What a backend says of a task it started. */
+export interface TaskInfo {
+  title: string;
+  kind: "command" | "agent";
+  /** Stops it; absent, it can't be stopped by itself. */
+  stop?: () => Promise<unknown> | unknown;
+  /** What it printed so far; absent, a file (`output`) or nothing. */
+  read?: () => string | undefined;
+}
+
+export interface KeptTask extends TaskInfo {
+  id: string;
+  startedAt: number;
+  endedAt?: number;
+  failed?: boolean;
+  /** The file the runtime writes its output to. */
+  output?: string;
+}
+
+export class SessionTasks {
+  readonly #sessions = new Map<string, Map<string, KeptTask>>();
+  constructor(private readonly now: () => number) {}
+
+  started(session: string, id: string, info?: TaskInfo): void {
+    let tasks = this.#sessions.get(session);
+    if (tasks === undefined) this.#sessions.set(session, (tasks = new Map()));
+    const old = tasks.get(id);
+    if (old !== undefined && old.endedAt === undefined) return;
+    tasks.delete(id);
+    tasks.set(id, { title: "Background command", kind: "command", ...info, id, startedAt: this.now() });
+    const ended = [...tasks.values()].filter((t) => t.endedAt !== undefined);
+    for (const t of ended.slice(0, Math.max(0, ended.length - FINISHED_MAX))) tasks.delete(t.id);
+  }
+
+  /** Where the runtime keeps what the task prints. */
+  outputAt(session: string, id: string, file: string): void {
+    const t = this.#sessions.get(session)?.get(id);
+    if (t !== undefined) t.output = file;
+  }
+
+  ended(session: string, id: string, failed = false): void {
+    const t = this.#sessions.get(session)?.get(id);
+    if (t === undefined || t.endedAt !== undefined) return;
+    t.endedAt = this.now();
+    if (failed) t.failed = true;
+    delete t.stop;
+  }
+
+  /** The agent went away: everything it ran ended with it. */
+  gone(session: string): void {
+    for (const t of this.#sessions.get(session)?.values() ?? []) this.ended(session, t.id);
+  }
+
+  forget(session: string): void {
+    this.#sessions.delete(session);
+  }
+
+  list(session: string): readonly KeptTask[] {
+    return [...(this.#sessions.get(session)?.values() ?? [])];
+  }
+
+  clear(session: string): void {
+    const tasks = this.#sessions.get(session);
+    for (const t of [...(tasks?.values() ?? [])]) if (t.endedAt !== undefined) tasks!.delete(t.id);
+  }
+
+  /** Stops one; false when it isn't one of these, or can't be stopped. */
+  async stop(session: string, id: string): Promise<boolean> {
+    const t = this.#sessions.get(session)?.get(id);
+    if (t?.stop === undefined || t.endedAt !== undefined) return false;
+    await t.stop();
+    return true;
+  }
+
+  read(session: string, id: string): { text: string; cut: boolean } {
+    const t = this.#sessions.get(session)?.get(id);
+    if (t === undefined) throw new ContractError("not_found", "That task isn't in the list any more.");
+    const said = t.read?.();
+    if (said !== undefined) return { text: said.slice(-OUTPUT_MAX), cut: said.length > OUTPUT_MAX };
+    return t.output === undefined ? { text: "", cut: false } : tailOf(t.output);
+  }
+}
+
+/** The end of a file the runtime writes, as text; empty when it isn't there. */
+function tailOf(path: string): { text: string; cut: boolean } {
+  let fd: number | undefined;
+  try {
+    fd = openSync(path, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
+    const st = fstatSync(fd);
+    if (!st.isFile()) return { text: "", cut: false };
+    const from = Math.max(0, st.size - OUTPUT_MAX);
+    const buf = Buffer.alloc(st.size - from);
+    let read = 0;
+    while (read < buf.length) {
+      const n = readSync(fd, buf, read, buf.length - read, from + read);
+      if (n <= 0) break;
+      read += n;
+    }
+    // A character cut at the start is dropped with the line it is in.
+    const text = buf.subarray(0, read).toString("utf8");
+    return { text: from === 0 ? text : text.slice(text.indexOf("\n") + 1), cut: from > 0 };
+  } catch {
+    return { text: "", cut: false };
+  } finally {
+    if (fd !== undefined) closeSync(fd);
+  }
+}

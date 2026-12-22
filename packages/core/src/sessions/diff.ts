@@ -1,5 +1,5 @@
-// A coding session's or an agent's changes in its folder, for the diff panel (`session.diff`): the working tree against
-// HEAD, per file with its hunks, untracked files as added. Read only: git runs with no optional locks (it never writes
+// A coding session's or an agent's changes in its folder, for the diff panel (`session.diff`): its branch against the one it
+// left, or another comparison the panel picks (`work/repo.ts`), per file with its hunks, untracked files as added. Read only: git runs with no optional locks (it never writes
 // the index), no fsmonitor, no external diff and no textconv driver, and with the user's global and system config and
 // their attributes file out of the picture (`GIT_CONFIG_GLOBAL=/dev/null`, `GIT_CONFIG_NOSYSTEM=1`,
 // `core.attributesFile=/dev/null`). A symlink is shown as its target's path, never followed, and an untracked file is
@@ -11,7 +11,10 @@
 // cloned with such a filter runs it here as it would in their own `git diff`.
 import { closeSync, constants, fstatSync, lstatSync, openSync, readlinkSync, readSync } from "node:fs";
 import { join } from "node:path";
-import type { SessionDiff, SessionDiffFile } from "@waifucave/moss-protocol";
+import { DIFF_LINES_MAX, type SessionDiff, type SessionDiffFile } from "@waifucave/moss-protocol";
+import { ContractError } from "../contracts/common";
+import { readGit as git } from "./work/git";
+import { comparisonOf, repoOf, TARGETS, WORKING_TREE, type Comparison, type Repo } from "./work/repo";
 
 export const DIFF_FILES_MAX = 300;
 export const DIFF_FILE_MAX_LINES = 2_000;
@@ -19,54 +22,10 @@ export const DIFF_FILE_MAX_BYTES = 256 * 1024;
 export const DIFF_TOTAL_MAX_BYTES = 2 * 1024 * 1024;
 /** The most of git's patch output read; past it every file is listed without its lines. */
 const PATCH_MAX_BYTES = 32 * 1024 * 1024;
-const GIT_TIMEOUT_MS = 15_000;
-/** git's empty tree: the base of a repository with no commits yet. */
-const EMPTY_TREE = "4b825dc642cb6eb9a060e54bf8d69288fbee4904";
-const TARGET = "working tree";
+/** The largest file `folderDiffLines` reads lines of. */
+const LINES_FILE_MAX_BYTES = 8 * 1024 * 1024;
 
 type Hunk = NonNullable<SessionDiffFile["hunks"]>[number];
-
-/** One git command in `dir`: its output, or undefined when it failed (or ran too long, or said too much). */
-async function git(dir: string, args: string[], maxBytes = 4 * 1024 * 1024): Promise<{ out: string; cut: boolean } | undefined> {
-  const env: Record<string, string> = {};
-  for (const k of ["PATH", "HOME", "USER", "TMPDIR", "SYSTEMROOT"]) if (process.env[k] !== undefined) env[k] = process.env[k]!;
-  env.GIT_OPTIONAL_LOCKS = "0";
-  env.GIT_CONFIG_NOSYSTEM = "1";
-  env.GIT_CONFIG_GLOBAL = "/dev/null";
-  env.GIT_TERMINAL_PROMPT = "0";
-  env.LC_ALL = "C";
-  let proc: ReturnType<typeof Bun.spawn>;
-  try {
-    proc = Bun.spawn(["git", "--no-optional-locks", "-c", "core.fsmonitor=false", "-c", "core.quotepath=false", "-c", "core.attributesFile=/dev/null", ...args], { cwd: dir, env, stdin: "ignore", stdout: "pipe", stderr: "ignore" });
-  } catch {
-    return undefined;
-  }
-  const timer = setTimeout(() => proc.kill(), GIT_TIMEOUT_MS);
-  try {
-    const chunks: Uint8Array[] = [];
-    let size = 0;
-    let cut = false;
-    const reader = (proc.stdout as ReadableStream<Uint8Array>).getReader();
-    for (;;) {
-      const { done, value } = await reader.read();
-      if (done) break;
-      if (size + value.length > maxBytes) {
-        cut = true;
-        proc.kill();
-        break;
-      }
-      chunks.push(value);
-      size += value.length;
-    }
-    const code = await proc.exited;
-    if (!cut && code !== 0) return undefined;
-    return { out: Buffer.concat(chunks).toString("utf8"), cut };
-  } catch {
-    return undefined;
-  } finally {
-    clearTimeout(timer);
-  }
-}
 
 /** `--numstat -z`: each file's counts (`-` for a binary one), and a rename's old path. */
 function parseNumstat(out: string): { path: string; from?: string; added: number; removed: number; binary: boolean }[] {
@@ -131,6 +90,31 @@ function parsePatch(out: string): { status: SessionDiffFile["status"] | undefine
   return sections;
 }
 
+/** A regular file's bytes, up to `max`; undefined for anything else. */
+function readPlainFile(full: string, max: number): Buffer | "too large" | undefined {
+  let fd: number | undefined;
+  try {
+    // O_NOFOLLOW: a file swapped for a link after the lstat is refused, not followed (O_NONBLOCK: one swapped for a
+    // FIFO doesn't hold the open). What was opened is checked again: a regular file, within the bound.
+    fd = openSync(full, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
+    const opened = fstatSync(fd);
+    if (!opened.isFile()) return undefined;
+    if (opened.size > max) return "too large";
+    const buf = Buffer.alloc(opened.size);
+    let read = 0;
+    while (read < buf.length) {
+      const n = readSync(fd, buf, read, buf.length - read, read);
+      if (n <= 0) break;
+      read += n;
+    }
+    return buf.subarray(0, read);
+  } catch {
+    return undefined;
+  } finally {
+    if (fd !== undefined) closeSync(fd);
+  }
+}
+
 /** An untracked file, as added: its lines (a symlink: its target's path), or binary, or too large. */
 function untrackedFile(dir: string, path: string): { file: SessionDiffFile; bytes: number } {
   const full = join(dir, path);
@@ -148,28 +132,9 @@ function untrackedFile(dir: string, path: string): { file: SessionDiffFile; byte
   } else if (st.size > DIFF_FILE_MAX_BYTES) {
     return { file: { path, status: "added", added: 0, removed: 0, tooLarge: true }, bytes: 0 };
   } else {
-    let buf: Buffer;
-    let read = 0;
-    let fd: number | undefined;
-    try {
-      // O_NOFOLLOW: a file swapped for a link after the lstat is refused, not followed (O_NONBLOCK: one swapped for a
-      // FIFO doesn't hold the open). What was opened is checked again: a regular file, within the bound.
-      fd = openSync(full, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
-      const opened = fstatSync(fd);
-      if (!opened.isFile()) return { file: { path, status: "added", added: 0, removed: 0 }, bytes: 0 };
-      if (opened.size > DIFF_FILE_MAX_BYTES) return { file: { path, status: "added", added: 0, removed: 0, tooLarge: true }, bytes: 0 };
-      buf = Buffer.alloc(opened.size);
-      while (read < buf.length) {
-        const n = readSync(fd, buf, read, buf.length - read, read);
-        if (n <= 0) break;
-        read += n;
-      }
-    } catch {
-      return { file: { path, status: "added", added: 0, removed: 0 }, bytes: 0 };
-    } finally {
-      if (fd !== undefined) closeSync(fd);
-    }
-    buf = buf.subarray(0, read);
+    const buf = readPlainFile(full, DIFF_FILE_MAX_BYTES);
+    if (buf === undefined) return { file: { path, status: "added", added: 0, removed: 0 }, bytes: 0 };
+    if (buf === "too large") return { file: { path, status: "added", added: 0, removed: 0, tooLarge: true }, bytes: 0 };
     if (buf.subarray(0, 8_000).includes(0)) return { file: { path, status: "added", added: 0, removed: 0, binary: true }, bytes: 0 };
     text = buf.toString("utf8");
   }
@@ -179,21 +144,78 @@ function untrackedFile(dir: string, path: string): { file: SessionDiffFile; byte
   return { file: { path, status: "added", added: lines.length, removed: 0, ...(hunks.length > 0 ? { hunks } : {}) }, bytes: text.length };
 }
 
-/** The changes in `dir`, a folder on this computer. */
-export async function folderDiff(dir: string, allowed?: (path: string) => Promise<boolean>): Promise<SessionDiff> {
-  const empty = (notice: string, base = ""): SessionDiff => ({ base, target: TARGET, targets: [], files: [], notice });
-  const top = await git(dir, ["rev-parse", "--show-toplevel"]);
-  if (top === undefined) return empty("This folder isn't a git repository, so there are no changes to compare.");
-  const head = await git(dir, ["rev-parse", "--verify", "-q", "HEAD"]);
-  const base = head === undefined ? EMPTY_TREE : "HEAD";
-  const label = head === undefined ? "no commits yet" : ((await git(dir, ["rev-parse", "--abbrev-ref", "HEAD"]))?.out.trim() || "HEAD");
-  const diffArgs = ["diff", base, "-M", "--relative", "--no-ext-diff", "--no-textconv", "--no-color"];
+/** What says these are the changes the person looked at: another edit of the file makes another mark. A file listed without
+ *  its lines goes by its counts and, as it lies in the folder, its size and time. */
+function markOf(dir: string, file: SessionDiffFile): string {
+  let extra = "";
+  if (file.hunks === undefined) {
+    try { const st = lstatSync(join(dir, file.path)); extra = `${st.size}:${st.mtimeMs}`; } catch { /* deleted: its counts say it */ }
+  }
+  return Bun.hash(JSON.stringify([file.status, file.from, file.added, file.removed, file.hunks?.map((h) => [h.header, h.lines.map((l) => [l.kind, l.text])]), extra])).toString(36);
+}
+
+const diffOf = (c: Comparison): string[] => ["diff", c.from, ...(c.to === undefined ? [] : [c.to])];
+const untrackedIn = async (dir: string, c: Comparison, spec = "."): Promise<string[]> =>
+  c.to !== undefined ? [] : ((await git(dir, ["ls-files", "--others", "--exclude-standard", "-z", "--", spec]))?.out.split("\0").filter((p) => p !== "") ?? []);
+
+/** What the changes panel opens with, as counts, and how many of the files hold something not committed. */
+export async function folderCounts(dir: string, repo: Repo): Promise<{ base: string; added: number; removed: number; files: number; uncommitted: number } | undefined> {
+  const c = await comparisonOf(dir, repo);
+  if (c === undefined) return undefined;
+  const numstat = await git(dir, [...diffOf(c), "-M", "--relative", "--no-ext-diff", "--no-textconv", "--no-color", "--numstat", "-z", "--", "."]);
+  if (numstat === undefined) return undefined;
+  const rows = parseNumstat(numstat.out);
+  const untracked = await untrackedIn(dir, c);
+  let added = rows.reduce((n, r) => n + r.added, 0);
+  for (const path of untracked.slice(0, DIFF_FILES_MAX)) added += untrackedFile(dir, path).file.added;
+  let uncommitted = rows.length;
+  if (repo.head !== undefined && c.from !== repo.head) {
+    uncommitted = (await git(dir, ["diff", "HEAD", "--relative", "--no-renames", "--no-ext-diff", "--no-textconv", "--name-only", "-z", "--", "."]))?.out.split("\0").filter((p) => p !== "").length ?? 0;
+  }
+  return { base: c.base, added, removed: rows.reduce((n, r) => n + r.removed, 0), files: rows.length + untracked.length, uncommitted: uncommitted + untracked.length };
+}
+
+/** Lines `from` to `to` of one changed file as the comparison's new side has it, and how many it has. */
+export async function folderDiffLines(dir: string, o: { path: string; base?: string; target?: string; from: number; to: number }, allowed?: (path: string) => Promise<boolean>): Promise<{ lines: string[]; total: number }> {
+  const gone = () => new ContractError("not_found", "That file isn't among these changes now. Open the changes again.");
+  if (o.path.startsWith("/") || o.path.includes("\0") || o.path.split("/").some((p) => p === ".." || p === ".")) throw gone();
+  const repo = await repoOf(dir);
+  const c = repo === undefined ? undefined : await comparisonOf(dir, repo, o);
+  if (c === undefined || (allowed && !await allowed(o.path))) throw gone();
+  // Only a file the comparison lists: this is no way to read the rest of the folder.
+  const spec = `:(literal)${o.path}`;
+  const changed = (await git(dir, [...diffOf(c), "--relative", "--no-renames", "--no-ext-diff", "--no-textconv", "--name-only", "-z", "--", spec]))?.out.split("\0") ?? [];
+  if (!changed.includes(o.path) && !(await untrackedIn(dir, c, spec)).includes(o.path)) throw gone();
+  let text: string;
+  if (c.to !== undefined) {
+    const shown = await git(dir, ["show", "--no-textconv", "--no-ext-diff", `${c.to}:./${o.path}`], LINES_FILE_MAX_BYTES);
+    if (shown === undefined || shown.cut) throw new ContractError("refused", "That file is too large to unfold here.");
+    text = shown.out;
+  } else {
+    const buf = readPlainFile(join(dir, o.path), LINES_FILE_MAX_BYTES);
+    if (buf === undefined) throw gone();
+    if (buf === "too large") throw new ContractError("refused", "That file is too large to unfold here.");
+    text = buf.toString("utf8");
+  }
+  const all = text === "" ? [] : text.replace(/\n$/, "").split("\n");
+  return { lines: all.slice(o.from - 1, Math.min(o.to, o.from - 1 + DIFF_LINES_MAX)).map((l) => l.slice(0, 100_000)), total: all.length };
+}
+
+/** The changes in `dir`, a folder on this computer: the comparison `asked` names, or the default one. */
+export async function folderDiff(dir: string, allowed?: (path: string) => Promise<boolean>, asked: { base?: string; target?: string } = {}): Promise<SessionDiff> {
+  const empty = (notice: string, base = ""): SessionDiff => ({ base, target: WORKING_TREE, targets: [], files: [], notice });
+  const repo = await repoOf(dir);
+  if (repo === undefined) return empty("This folder isn't a git repository, so there are no changes to compare.");
+  const c = await comparisonOf(dir, repo, asked);
+  if (c === undefined) return folderDiff(dir, allowed).then((d) => ({ ...d, notice: [`${asked.base ?? asked.target} isn't there to compare with now, so this is the usual comparison.`, d.notice].filter(Boolean).join(" ") }));
+  const label = c.base;
+  const diffArgs = [...diffOf(c), "-M", "--relative", "--no-ext-diff", "--no-textconv", "--no-color"];
   // A phone can ask for the session, never a pathspec. Compare only approved literal paths.
   // This keeps a denied file out of rename detection and out of the patch itself.
   const paths: string[] = allowed ? [] : ["."];
   let limited = false;
   if (allowed) {
-    const names = await git(dir, ["diff", base, "--relative", "--no-renames", "--no-ext-diff", "--no-textconv", "--name-only", "-z", "--", "."]);
+    const names = await git(dir, [...diffOf(c), "--relative", "--no-renames", "--no-ext-diff", "--no-textconv", "--name-only", "-z", "--", "."]);
     if (!names || names.cut) return empty("The list of changes couldn't be read.", label);
     for (const name of names.out.split("\0")) {
       if (!name) continue;
@@ -204,7 +226,7 @@ export async function folderDiff(dir: string, allowed?: (path: string) => Promis
   const numstat = paths.length ? await git(dir, [...diffArgs, "--numstat", "-z", "--", ...paths]) : { out: "", cut: false };
   if (numstat === undefined) return empty("git couldn't read this folder's changes.", label);
   const rows = parseNumstat(numstat.out);
-  const untracked = (await git(dir, ["ls-files", "--others", "--exclude-standard", "-z", "--", "."]))?.out.split("\0").filter((p) => p !== "") ?? [];
+  const untracked = await untrackedIn(dir, c);
   const totalFiles = allowed ? 0 : rows.length + untracked.length;
   const cuts: string[] = [];
   const patch = rows.length === 0 ? { out: "", cut: false } : await git(dir, [...diffArgs, "--unified=3", "--", ...paths], PATCH_MAX_BYTES);
@@ -243,5 +265,6 @@ export async function folderDiff(dir: string, allowed?: (path: string) => Promis
   if (pastFile > 0) cuts.push(`${pastFile} ${pastFile === 1 ? "file is" : "files are"} too big to show here (over ${DIFF_FILE_MAX_LINES} lines or ${DIFF_FILE_MAX_BYTES / 1024} KB)`);
   if (pastTotal > 0) cuts.push(`${pastTotal} more ${pastTotal === 1 ? "file is" : "files are"} listed without lines (the changes shown reached ${DIFF_TOTAL_MAX_BYTES / (1024 * 1024)} MB)`);
   const notice = cuts.length === 0 ? undefined : `${cuts.join("; ")}.`.replace(/^./, (c) => c.toUpperCase());
-  return { base: label, target: TARGET, targets: [], files, ...(notice === undefined ? {} : { notice }) };
+  for (const file of files) file.mark = markOf(dir, file);
+  return { base: label, bases: c.bases, target: c.target, targets: repo.head === undefined ? [WORKING_TREE] : [...TARGETS], files, ...(notice === undefined ? {} : { notice }) };
 }

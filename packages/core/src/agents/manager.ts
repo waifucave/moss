@@ -32,6 +32,7 @@
 // The bridge's server name is `moss_` and a random suffix, new for each session (review 14), so no MCP server of
 // the user's own can share it. The bridge's methods land here too: `SendMessage` from an agent folds into its bot's
 // conversation (§9.3), and only into another session of the same bot.
+import type { DurableSessionHost } from "../sessions/durable-host";
 import { HarnessGroup } from "./bridge/group";
 import type { MossExecTools } from "../contracts/exec-tools";
 import type { AgentRoutingFactory } from "./moss-code/routing";
@@ -1281,6 +1282,8 @@ export class AgentManager {
         offered: (name) => entry.bridgeTools.includes(name),
         save: (task, markdown) => saveBackgroundReport(this.#o.home, sessionScratchDir(this.#o.home, entry), task, markdown),
         wake: (w) => this.#o.host.deliver(id, { from: "task", ...w }),
+        started: (task, info) => (this.#o.host as Partial<Pick<DurableSessionHost, "taskStarted">>).taskStarted?.(id, task, info),
+        ended: (task, failed) => (this.#o.host as Partial<Pick<DurableSessionHost, "taskEnded">>).taskEnded?.(id, task, failed),
       });
     }
     let started = false;
