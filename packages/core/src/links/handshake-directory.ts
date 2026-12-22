@@ -23,6 +23,9 @@ export interface HandshakeDirectoryOptions {
   localAddr(): Promise<Omit<AddrPlaintext, "v" | "at">>;
   /** A peer asked to be dialled now. */
   onDialNow?(peer: string): void;
+  /** Whether a dial to this peer asks it to dial back now. Not while this dial is itself the answer to its "dial now": two computers that
+   *  each asked back in answer would dial each other without end. Always, when absent. */
+  asksBack?(peer: string): boolean;
   /** How long a fetched record is used before it is fetched again. */
   cacheMs?: number;
   ttlSeconds?: number;
@@ -49,7 +52,7 @@ export class HandshakeDirectory implements PeerDirectory {
     const key = publicKeyFromBase64(d.publicKey);
     if (!key) return undefined;
     // "Dial now", so the peer dials back at once (S1): both directions race, and the first through wins.
-    if (this.#pair(device)?.registeredAt !== undefined) void this.dialNow(device).catch(() => undefined);
+    if (this.#pair(device)?.registeredAt !== undefined && this.#o.asksBack?.(device) !== false) void this.dialNow(device).catch(() => undefined);
     const addr = await this.addr(device).catch(() => undefined);
     if (!addr) return { key };
     return {
