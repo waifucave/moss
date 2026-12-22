@@ -323,7 +323,6 @@ public struct ConversationScreen: View {
                         // Keep VoiceOver on the actual bar after the multiline editor folds.
                         .contentShape(.accessibility, Rectangle())
                         .accessibilityIdentifier("chrome-composer")
-                        .railBaseline("bottom")
                         #if DEBUG
                         .background { if KeyboardTrace.shared.enabled { KeyboardMarker(composer: true) } }
                         #endif

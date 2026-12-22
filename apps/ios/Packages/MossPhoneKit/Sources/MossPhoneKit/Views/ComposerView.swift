@@ -650,7 +650,6 @@ struct QuestionComposerView: View {
                 // waiting label to a grey the contrast audit fails.
                 .buttonStyle(UndimmedButtonStyle()).disabled(draft.answers == nil || submitting)
             }
-            .railBaseline("question-actions")
         }
         .padding(16)
         // The computer's words read on a solid ground, whatever the conversation behind the glass shows.

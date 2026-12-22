@@ -74,30 +74,11 @@ extension View {
     }
 }
 
-/// Match the visible page's controls, even when larger text changes the composer.
-struct RailMetrics: PreferenceKey {
-    static let defaultValue: [String: CGFloat] = [:]
-    static func reduce(value: inout [String: CGFloat], nextValue: () -> [String: CGFloat]) {
-        value.merge(nextValue(), uniquingKeysWith: { _, latest in latest })
-    }
-}
-
-extension View {
-    func railBaseline(_ name: String) -> some View {
-        background {
-            GeometryReader { geo in
-                Color.clear.preference(key: RailMetrics.self, value: [name: geo.frame(in: .global).midY])
-            }
-        }
-    }
-}
-
 struct HostRail: View {
     @Environment(\.colorScheme) private var scheme
     let model: BotsListModel
     let cards: CardsModel
     let current: String?
-    let metrics: [String: CGFloat]
     let onPick: (Bot) -> Void
     let onBotSettings: (Bot) -> Void
     let onNew: () -> Void
@@ -215,6 +196,7 @@ struct HostRail: View {
                             .scrollEdgeEffectStyle(.soft, for: .vertical)
                             // A bar, not an inset: the faces fade out under it, as the system does at a list's edge.
                             .safeAreaBar(edge: .bottom, spacing: 0) {
+                                // At the panel's foot, level with the tab bar beside it.
                                 VStack(spacing: 4) {
                                     Button(action: onSearch) { MossGlyph(.search) }
                                         .buttonStyle(.plain)
@@ -225,7 +207,6 @@ struct HostRail: View {
                                 }
                                 .frame(maxWidth: .infinity)
                                 .padding(.top, 6)
-                                .padding(.bottom, min(frame.height * 0.2, max(0, frame.maxY - (metrics["question-actions"] ?? metrics["bottom"] ?? frame.maxY - 22) - 22)))
                             }
                         }
                         .containerBackground(Theme.drawer, for: .navigation)

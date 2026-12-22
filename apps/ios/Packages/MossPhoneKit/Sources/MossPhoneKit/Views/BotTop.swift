@@ -83,7 +83,6 @@ struct BotTopBar: View {
                 if let controls {
                     RoundButton(icon: .sidebar, label: "Open the side panel", action: controls.open)
                         .accessibilityIdentifier("drawer-open")
-                        .railBaseline("top")
                 }
                 Spacer()
                 if let onBrowser {
