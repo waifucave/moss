@@ -1164,7 +1164,7 @@ jobs:
     # Not on a pull request: the merge queue and a manual run.
     if: ${{ !cancelled() && (needs.typecheck.result != 'failure' || github.event_name == 'merge_group') && (github.event_name != 'pull_request' && needs.changes.outputs.installers == 'true') }}
     runs-on: ${{ matrix.runner }}
-    timeout-minutes: 65 # measured with the local model in both apps: 41 min; x 1.5; was 45
+    timeout-minutes: 45
     strategy:
       fail-fast: false
       # The macOS installer here, the Windows one in `installers-windows` (kept out of `lane-gate`): the job runs in the
