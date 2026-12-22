@@ -1,0 +1,8103 @@
+{
+ "engine": [
+  {
+   "site": "agents/manager.ts",
+   "card": {
+    "id": "card_engine0000",
+    "kind": "change",
+    "computer": "Studio",
+    "session": "agent_wfi9nJZzD_Fn",
+    "bot": "alpha",
+    "ownedBy": [
+     "alpha"
+    ],
+    "origin": "bot",
+    "issuedAt": 1000,
+    "expiresAt": null,
+    "change": "agent-adapter",
+    "fields": {
+     "title": {
+      "type": "text",
+      "text": "Download Claude Code's adapter?"
+     },
+     "what": {
+      "type": "text",
+      "text": "The agent below doesn't speak ACP itself, so MOSS runs an adapter for it: the package named below, from npm. It is code from npm that MOSS will run on this environment to talk to the agent, not MOSS's own. MOSS checks each download against a fingerprint its plugin names before anything is unpacked or run. Nothing is downloaded unless you say yes."
+     },
+     "computer": {
+      "type": "text",
+      "text": "Studio"
+     },
+     "source": {
+      "type": "rows",
+      "rows": [
+       {
+        "label": "Agent's name",
+        "value": "Claude Code",
+        "name": true
+       },
+       {
+        "label": "Agent",
+        "value": "claude-code"
+       },
+       {
+        "label": "Package",
+        "value": "@fake/claude-adapter 1.0.0"
+       },
+       {
+        "label": "Downloaded from",
+        "value": "https://registry.npmjs.org"
+       },
+       {
+        "label": "Size",
+        "value": "under 1 MB, 2 packages"
+       },
+       {
+        "label": "Kept in",
+        "value": "/tmp/run/moss-k-Zwu7Ff/home/.moss/run/agent-adapters/@fake__claude-adapter/1.0.0"
+       },
+       {
+        "label": "Plugin",
+        "value": "moss/agent-claude-code"
+       },
+       {
+        "label": "Started by",
+        "value": "alpha"
+       }
+      ]
+     },
+     "detail": {
+      "type": "rows",
+      "rows": [
+       {
+        "label": "Runs on",
+        "value": "MOSS's own runtime, never your own node"
+       },
+       {
+        "label": "Drives, from your environment",
+        "value": "claude"
+       }
+      ]
+     }
+    },
+    "options": [
+     {
+      "id": "approve",
+      "kind": "approve",
+      "label": "Approve"
+     },
+     {
+      "id": "deny",
+      "kind": "deny",
+      "label": "Deny"
+     }
+    ],
+    "say": {
+     "ask": "Download Claude Code's adapter?",
+     "labels": {
+      "title": "Request",
+      "what": "What it asks",
+      "computer": "Environment",
+      "source": "From",
+      "detail": "Details"
+     },
+     "said": [
+      "title"
+     ]
+    },
+    "hash": "0000000000000000000000000000000000000000000000000000000000000000"
+   },
+   "drawn": [
+    {
+     "name": "title",
+     "label": "Request",
+     "value": {
+      "type": "text",
+      "text": "Download Claude Code's adapter?"
+     }
+    },
+    {
+     "name": "what",
+     "label": "What it asks",
+     "value": {
+      "type": "text",
+      "text": "The agent below doesn't speak ACP itself, so MOSS runs an adapter for it: the package named below, from npm. It is code from npm that MOSS will run on this environment to talk to the agent, not MOSS's own. MOSS checks each download against a fingerprint its plugin names before anything is unpacked or run. Nothing is downloaded unless you say yes."
+     }
+    },
+    {
+     "name": "computer",
+     "label": "Environment",
+     "value": {
+      "type": "text",
+      "text": "Studio"
+     }
+    },
+    {
+     "name": "source",
+     "label": "From",
+     "value": {
+      "type": "rows",
+      "rows": [
+       {
+        "label": "Agent's name",
+        "value": "Claude Code",
+        "name": true
+       },
+       {
+        "label": "Agent",
+        "value": "claude-code"
+       },
+       {
+        "label": "Package",
+        "value": "@fake/claude-adapter 1.0.0"
+       },
+       {
+        "label": "Downloaded from",
+        "value": "https://registry.npmjs.org"
+       },
+       {
+        "label": "Size",
+        "value": "under 1 MB, 2 packages"
+       },
+       {
+        "label": "Kept in",
+        "value": "/tmp/run/moss-k-Zwu7Ff/home/.moss/run/agent-adapters/@fake__claude-adapter/1.0.0"
+       },
+       {
+        "label": "Plugin",
+        "value": "moss/agent-claude-code"
+       },
+       {
+        "label": "Started by",
+        "value": "alpha"
+       }
+      ]
+     }
+    },
+    {
+     "name": "detail",
+     "label": "Details",
+     "value": {
+      "type": "rows",
+      "rows": [
+       {
+        "label": "Runs on",
+        "value": "MOSS's own runtime, never your own node"
+       },
+       {
+        "label": "Drives, from your environment",
+        "value": "claude"
+       }
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "site": "agents/manager.ts",
+   "card": {
+    "id": "card_engine0001",
+    "kind": "change",
+    "computer": "Studio",
+    "session": "agent_1qrHDof4vrZ5",
+    "origin": "user",
+    "issuedAt": 1000,
+    "expiresAt": null,
+    "change": "agent-unsandboxed",
+    "fields": {
+     "title": {
+      "type": "text",
+      "text": "Start an agent with code downloaded from npm?"
+     },
+     "what": {
+      "type": "text",
+      "text": "The agent below needs an adapter that MOSS doesn't have yet. If you say yes, MOSS downloads the package named below from npm (code from npm that MOSS will run, not MOSS's own) and starts the agent without a sandbox. While it runs, it could read MOSS's logins and approve its own cards. Nothing is downloaded unless you say yes, and nothing is started."
+     },
+     "computer": {
+      "type": "text",
+      "text": "Studio"
+     },
+     "source": {
+      "type": "rows",
+      "rows": [
+       {
+        "label": "Agent's name",
+        "value": "Codex\" run at automatic",
+        "name": true
+       },
+       {
+        "label": "Agent",
+        "value": "claude-code"
+       },
+       {
+        "label": "Its version",
+        "value": "1.0.0"
+       },
+       {
+        "label": "Package",
+        "value": "@fake/claude-adapter 1.0.0"
+       },
+       {
+        "label": "Downloaded from",
+        "value": "https://registry.npmjs.org"
+       },
+       {
+        "label": "Size",
+        "value": "under 1 MB, 2 packages"
+       },
+       {
+        "label": "Plugin",
+        "value": "moss/agent-claude-code"
+       },
+       {
+        "label": "Started by",
+        "value": "You"
+       },
+       {
+        "label": "Folder",
+        "value": "home/Studio/project1"
+       }
+      ]
+     },
+     "detail": {
+      "type": "rows",
+      "rows": [
+       {
+        "label": "Runs on",
+        "value": "MOSS's own runtime, never your own node"
+       },
+       {
+        "label": "Drives, from your environment",
+        "value": "claude"
+       },
+       {
+        "label": "Gets from your environment",
+        "value": "PATH, HOME"
+       },
+       {
+        "label": "Sets in its environment",
+        "value": "nothing"
+       }
+      ]
+     }
+    },
+    "options": [
+     {
+      "id": "approve",
+      "kind": "approve",
+      "label": "Approve"
+     },
+     {
+      "id": "deny",
+      "kind": "deny",
+      "label": "Deny"
+     }
+    ],
+    "say": {
+     "ask": "Start an agent with code downloaded from npm?",
+     "labels": {
+      "title": "Request",
+      "what": "What it asks",
+      "computer": "Environment",
+      "source": "From",
+      "detail": "Details"
+     },
+     "said": [
+      "title"
+     ]
+    },
+    "hash": "0000000000000000000000000000000000000000000000000000000000000000"
+   },
+   "drawn": [
+    {
+     "name": "title",
+     "label": "Request",
+     "value": {
+      "type": "text",
+      "text": "Start an agent with code downloaded from npm?"
+     }
+    },
+    {
+     "name": "what",
+     "label": "What it asks",
+     "value": {
+      "type": "text",
+      "text": "The agent below needs an adapter that MOSS doesn't have yet. If you say yes, MOSS downloads the package named below from npm (code from npm that MOSS will run, not MOSS's own) and starts the agent without a sandbox. While it runs, it could read MOSS's logins and approve its own cards. Nothing is downloaded unless you say yes, and nothing is started."
+     }
+    },
+    {
+     "name": "computer",
+     "label": "Environment",
+     "value": {
+      "type": "text",
+      "text": "Studio"
+     }
+    },
+    {
+     "name": "source",
+     "label": "From",
+     "value": {
+      "type": "rows",
+      "rows": [
+       {
+        "label": "Agent's name",
+        "value": "Codex\" run at automatic",
+        "name": true
+       },
+       {
+        "label": "Agent",
+        "value": "claude-code"
+       },
+       {
+        "label": "Its version",
+        "value": "1.0.0"
+       },
+       {
+        "label": "Package",
+        "value": "@fake/claude-adapter 1.0.0"
+       },
+       {
+        "label": "Downloaded from",
+        "value": "https://registry.npmjs.org"
+       },
+       {
+        "label": "Size",
+        "value": "under 1 MB, 2 packages"
+       },
+       {
+        "label": "Plugin",
+        "value": "moss/agent-claude-code"
+       },
+       {
+        "label": "Started by",
+        "value": "You"
+       },
+       {
+        "label": "Folder",
+        "value": "home/Studio/project1"
+       }
+      ]
+     }
+    },
+    {
+     "name": "detail",
+     "label": "Details",
+     "value": {
+      "type": "rows",
+      "rows": [
+       {
+        "label": "Runs on",
+        "value": "MOSS's own runtime, never your own node"
+       },
+       {
+        "label": "Drives, from your environment",
+        "value": "claude"
+       },
+       {
+        "label": "Gets from your environment",
+        "value": "PATH, HOME"
+       },
+       {
+        "label": "Sets in its environment",
+        "value": "nothing"
+       }
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "site": "approvals/answer-key-rotation.ts",
+   "card": {
+    "id": "card_engine0002",
+    "kind": "change",
+    "computer": "Studio",
+    "origin": "user",
+    "issuedAt": 1000,
+    "expiresAt": null,
+    "change": "answer-key-rotate",
+    "binds": {
+     "computer": "Studio",
+     "method": "device.answerKey.rotate",
+     "params": "85f4d82b9cf33bd2f01c9470dd6825dd695c9c256b039b58d5e99624bba28115"
+    },
+    "fields": {
+     "title": {
+      "type": "text",
+      "text": "Replace this environment's answer key"
+     },
+     "what": {
+      "type": "text",
+      "text": "Replace the key this environment answers cards with? Other environments take its answers with the new key from now on. Approve only if you asked for this here."
+     },
+     "detail": {
+      "type": "rows",
+      "rows": [
+       {
+        "label": "Current key",
+        "value": "38a5 82f8 12ef 777e 9ede a162 afa1 78fa"
+       },
+       {
+        "label": "New key",
+        "value": "0d13 d886 be4c 9b88 8ee7 3223 b8c8 fa19"
+       },
+       {
+        "label": "Kept in",
+        "value": "app-keychain"
+       }
+      ]
+     }
+    },
+    "options": [
+     {
+      "id": "approve",
+      "kind": "approve",
+      "label": "Replace the key"
+     },
+     {
+      "id": "deny",
+      "kind": "deny",
+      "label": "Keep the current key"
+     }
+    ],
+    "hash": "0000000000000000000000000000000000000000000000000000000000000000"
+   },
+   "drawn": [
+    {
+     "name": "title",
+     "label": "What",
+     "value": {
+      "type": "text",
+      "text": "Replace this environment's answer key"
+     }
+    },
+    {
+     "name": "what",
+     "label": "Tool",
+     "value": {
+      "type": "text",
+      "text": "Replace the key this environment answers cards with? Other environments take its answers with the new key from now on. Approve only if you asked for this here."
+     }
+    },
+    {
+     "name": "detail",
+     "label": "Details",
+     "value": {
+      "type": "rows",
+      "rows": [
+       {
+        "label": "Current key",
+        "value": "38a5 82f8 12ef 777e 9ede a162 afa1 78fa"
+       },
+       {
+        "label": "New key",
+        "value": "0d13 d886 be4c 9b88 8ee7 3223 b8c8 fa19"
+       },
+       {
+        "label": "Kept in",
+        "value": "app-keychain"
+       }
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "site": "approvals/bot-check.ts",
+   "card": {
+    "id": "card_engine0003",
+    "kind": "tool",
+    "computer": "Studio",
+    "session": "s1",
+    "bot": "luna",
+    "ownedBy": [
+     "luna"
+    ],
+    "origin": "user",
+    "issuedAt": 1000,
+    "expiresAt": null,
+    "fields": {
+     "title": {
+      "type": "text",
+      "text": "Run a command"
+     },
+     "what": {
+      "type": "code",
+      "code": "Luna wants to run a command outside the sandbox"
+     },
+     "command": {
+      "type": "code",
+      "code": "sleep 30",
+      "language": "sh"
+     },
+     "computer": {
+      "type": "code",
+      "code": "Studio"
+     },
+     "reason": {
+      "type": "text",
+      "text": "It runs as you, with the network and everything your account can reach."
+     },
+     "detail": {
+      "type": "text",
+      "text": "Time limit: 120 s"
+     }
+    },
+    "options": [
+     {
+      "id": "approve",
+      "kind": "approve",
+      "label": "Approve"
+     },
+     {
+      "id": "deny",
+      "kind": "deny",
+      "label": "Deny"
+     }
+    ],
+    "say": {
+     "ask": "Luna wants to run a command outside the sandbox",
+     "labels": {
+      "title": "Request",
+      "what": "Tool",
+      "command": "Command",
+      "computer": "Environment",
+      "reason": "Why",
+      "detail": "Details"
+     },
+     "said": [
+      "title",
+      "what"
+     ]
+    },
+    "hash": "0000000000000000000000000000000000000000000000000000000000000000"
+   },
+   "drawn": [
+    {
+     "name": "title",
+     "label": "Request",
+     "value": {
+      "type": "text",
+      "text": "Run a command"
+     }
+    },
+    {
+     "name": "what",
+     "label": "Tool",
+     "value": {
+      "type": "code",
+      "code": "Luna wants to run a command outside the sandbox"
+     }
+    },
+    {
+     "name": "command",
+     "label": "Command",
+     "value": {
+      "type": "code",
+      "code": "sleep 30",
+      "language": "sh"
+     }
+    },
+    {
+     "name": "computer",
+     "label": "Environment",
+     "value": {
+      "type": "code",
+      "code": "Studio"
+     }
+    },
+    {
+     "name": "reason",
+     "label": "Why",
+     "value": {
+      "type": "text",
+      "text": "It runs as you, with the network and everything your account can reach."
+     }
+    },
+    {
+     "name": "detail",
+     "label": "Details",
+     "value": {
+      "type": "text",
+      "text": "Time limit: 120 s"
+     }
+    }
+   ]
+  },
+  {
+   "site": "approvals/bot-check.ts",
+   "card": {
+    "id": "card_engine0004",
+    "kind": "tool",
+    "computer": "Studio",
+    "session": "s1",
+    "bot": "luna",
+    "ownedBy": [
+     "luna"
+    ],
+    "origin": "user",
+    "issuedAt": 1000,
+    "expiresAt": null,
+    "fields": {
+     "title": {
+      "type": "text",
+      "text": "Run a command"
+     },
+     "what": {
+      "type": "text",
+      "text": "Bash"
+     },
+     "command": {
+      "type": "code",
+      "code": "npm test",
+      "language": "sh"
+     },
+     "computer": {
+      "type": "code",
+      "code": "Studio"
+     },
+     "reason": {
+      "type": "text",
+      "text": "This agent was started by a bot (named below); the agent is asking, not the bot itself."
+     },
+     "source": {
+      "type": "rows",
+      "rows": [
+       {
+        "label": "Agent",
+        "value": "moss-code"
+       },
+       {
+        "label": "Started by",
+        "value": "luna"
+       },
+       {
+        "label": "Folder",
+        "value": "/tmp/run/lane-c-escape-D7XFIH"
+       }
+      ]
+     },
+     "rule": {
+      "type": "rows",
+      "rows": [
+       {
+        "label": "kind",
+        "value": "command"
+       },
+       {
+        "label": "target",
+        "value": "npm test"
+       },
+       {
+        "label": "bot",
+        "value": "luna"
+       },
+       {
+        "label": "computers",
+        "value": "Studio"
+       }
+      ]
+     }
+    },
+    "options": [
+     {
+      "id": "approve",
+      "kind": "approve",
+      "label": "Approve"
+     },
+     {
+      "id": "always",
+      "kind": "approve",
+      "label": "Always allow",
+      "remember": "always"
+     },
+     {
+      "id": "deny",
+      "kind": "deny",
+      "label": "Deny"
+     }
+    ],
+    "say": {
+     "ask": "Luna's agent wants to run a command on Studio",
+     "labels": {
+      "title": "Request",
+      "what": "Tool",
+      "command": "Command",
+      "computer": "Environment",
+      "reason": "Why",
+      "source": "From",
+      "rule": "What Always keeps"
+     },
+     "always": "Always: Luna may run exactly this command on Studio, in any folder",
+     "said": [
+      "computer",
+      "rule",
+      "title",
+      "what"
+     ]
+    },
+    "hash": "0000000000000000000000000000000000000000000000000000000000000000"
+   },
+   "drawn": [
+    {
+     "name": "title",
+     "label": "Request",
+     "value": {
+      "type": "text",
+      "text": "Run a command"
+     }
+    },
+    {
+     "name": "what",
+     "label": "Tool",
+     "value": {
+      "type": "text",
+      "text": "Bash"
+     }
+    },
+    {
+     "name": "command",
+     "label": "Command",
+     "value": {
+      "type": "code",
+      "code": "npm test",
+      "language": "sh"
+     }
+    },
+    {
+     "name": "computer",
+     "label": "Environment",
+     "value": {
+      "type": "code",
+      "code": "Studio"
+     }
+    },
+    {
+     "name": "reason",
+     "label": "Why",
+     "value": {
+      "type": "text",
+      "text": "This agent was started by a bot (named below); the agent is asking, not the bot itself."
+     }
+    },
+    {
+     "name": "source",
+     "label": "From",
+     "value": {
+      "type": "rows",
+      "rows": [
+       {
+        "label": "Agent",
+        "value": "moss-code"
+       },
+       {
+        "label": "Started by",
+        "value": "luna"
+       },
+       {
+        "label": "Folder",
+        "value": "/tmp/run/lane-c-escape-D7XFIH"
+       }
+      ]
+     }
+    },
+    {
+     "name": "rule",
+     "label": "What Always keeps",
+     "value": {
+      "type": "rows",
+      "rows": [
+       {
+        "label": "kind",
+        "value": "command"
+       },
+       {
+        "label": "target",
+        "value": "npm test"
+       },
+       {
+        "label": "bot",
+        "value": "luna"
+       },
+       {
+        "label": "computers",
+        "value": "Studio"
+       }
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "site": "approvals/bot-check.ts",
+   "card": {
+    "id": "card_engine0005",
+    "kind": "tool",
+    "computer": "Studio",
+    "session": "s1",
+    "bot": "luna",
+    "ownedBy": [
+     "luna"
+    ],
+    "origin": "user",
+    "issuedAt": 1000,
+    "expiresAt": null,
+    "fields": {
+     "title": {
+      "type": "text",
+      "text": "Run a command"
+     },
+     "what": {
+      "type": "code",
+      "code": "Luna wants to run a command outside the sandbox"
+     },
+     "command": {
+      "type": "code",
+      "code": "curl -sS https://example.com",
+      "language": "sh"
+     },
+     "computer": {
+      "type": "code",
+      "code": "Studio"
+     },
+     "reason": {
+      "type": "text",
+      "text": "It runs as you, with the network and everything your account can reach."
+     }
+    },
+    "options": [
+     {
+      "id": "approve",
+      "kind": "approve",
+      "label": "Approve"
+     },
+     {
+      "id": "deny",
+      "kind": "deny",
+      "label": "Deny"
+     }
+    ],
+    "say": {
+     "ask": "Luna wants to run a command outside the sandbox",
+     "labels": {
+      "title": "Request",
+      "what": "Tool",
+      "command": "Command",
+      "computer": "Environment",
+      "reason": "Why"
+     },
+     "said": [
+      "title",
+      "what"
+     ]
+    },
+    "hash": "0000000000000000000000000000000000000000000000000000000000000000"
+   },
+   "drawn": [
+    {
+     "name": "title",
+     "label": "Request",
+     "value": {
+      "type": "text",
+      "text": "Run a command"
+     }
+    },
+    {
+     "name": "what",
+     "label": "Tool",
+     "value": {
+      "type": "code",
+      "code": "Luna wants to run a command outside the sandbox"
+     }
+    },
+    {
+     "name": "command",
+     "label": "Command",
+     "value": {
+      "type": "code",
+      "code": "curl -sS https://example.com",
+      "language": "sh"
+     }
+    },
+    {
+     "name": "computer",
+     "label": "Environment",
+     "value": {
+      "type": "code",
+      "code": "Studio"
+     }
+    },
+    {
+     "name": "reason",
+     "label": "Why",
+     "value": {
+      "type": "text",
+      "text": "It runs as you, with the network and everything your account can reach."
+     }
+    }
+   ]
+  },
+  {
+   "site": "approvals/bot-check.ts",
+   "card": {
+    "id": "card_engine0006",
+    "kind": "tool",
+    "computer": "Studio",
+    "session": "code_1",
+    "origin": "user",
+    "issuedAt": 1000,
+    "expiresAt": null,
+    "fields": {
+     "title": {
+      "type": "text",
+      "text": "Run a command"
+     },
+     "what": {
+      "type": "text",
+      "text": "Bash"
+     },
+     "command": {
+      "type": "code",
+      "code": "make deploy",
+      "language": "sh"
+     },
+     "computer": {
+      "type": "code",
+      "code": "Studio"
+     },
+     "source": {
+      "type": "rows",
+      "rows": [
+       {
+        "label": "Agent",
+        "value": "moss-code"
+       },
+       {
+        "label": "Started by",
+        "value": "You"
+       },
+       {
+        "label": "Folder",
+        "value": "/tmp"
+       }
+      ]
+     },
+     "rule": {
+      "type": "rows",
+      "rows": [
+       {
+        "label": "kind",
+        "value": "command"
+       },
+       {
+        "label": "target",
+        "value": "make deploy"
+       },
+       {
+        "label": "bot",
+        "value": ""
+       },
+       {
+        "label": "computers",
+        "value": "Studio"
+       }
+      ]
+     }
+    },
+    "options": [
+     {
+      "id": "approve",
+      "kind": "approve",
+      "label": "Approve"
+     },
+     {
+      "id": "always",
+      "kind": "approve",
+      "label": "Always allow",
+      "remember": "always"
+     },
+     {
+      "id": "deny",
+      "kind": "deny",
+      "label": "Deny"
+     }
+    ],
+    "say": {
+     "ask": "A coding agent wants to run a command on Studio",
+     "labels": {
+      "title": "Request",
+      "what": "Tool",
+      "command": "Command",
+      "computer": "Environment",
+      "source": "From",
+      "rule": "What Always keeps"
+     },
+     "always": "Always: your own sessions may run exactly this command on Studio, in any folder",
+     "said": [
+      "computer",
+      "rule",
+      "title",
+      "what"
+     ]
+    },
+    "hash": "0000000000000000000000000000000000000000000000000000000000000000"
+   },
+   "drawn": [
+    {
+     "name": "title",
+     "label": "Request",
+     "value": {
+      "type": "text",
+      "text": "Run a command"
+     }
+    },
+    {
+     "name": "what",
+     "label": "Tool",
+     "value": {
+      "type": "text",
+      "text": "Bash"
+     }
+    },
+    {
+     "name": "command",
+     "label": "Command",
+     "value": {
+      "type": "code",
+      "code": "make deploy",
+      "language": "sh"
+     }
+    },
+    {
+     "name": "computer",
+     "label": "Environment",
+     "value": {
+      "type": "code",
+      "code": "Studio"
+     }
+    },
+    {
+     "name": "source",
+     "label": "From",
+     "value": {
+      "type": "rows",
+      "rows": [
+       {
+        "label": "Agent",
+        "value": "moss-code"
+       },
+       {
+        "label": "Started by",
+        "value": "You"
+       },
+       {
+        "label": "Folder",
+        "value": "/tmp"
+       }
+      ]
+     }
+    },
+    {
+     "name": "rule",
+     "label": "What Always keeps",
+     "value": {
+      "type": "rows",
+      "rows": [
+       {
+        "label": "kind",
+        "value": "command"
+       },
+       {
+        "label": "target",
+        "value": "make deploy"
+       },
+       {
+        "label": "bot",
+        "value": ""
+       },
+       {
+        "label": "computers",
+        "value": "Studio"
+       }
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "site": "approvals/bot-check.ts",
+   "card": {
+    "id": "card_engine0007",
+    "kind": "tool",
+    "computer": "Beta",
+    "session": "s_cook",
+    "bot": "cook",
+    "ownedBy": [
+     "cook"
+    ],
+    "origin": "user",
+    "issuedAt": 1000,
+    "expiresAt": null,
+    "fields": {
+     "title": {
+      "type": "text",
+      "text": "Run a command"
+     },
+     "what": {
+      "type": "text",
+      "text": "Bash"
+     },
+     "command": {
+      "type": "code",
+      "code": "git status",
+      "language": "sh"
+     },
+     "computer": {
+      "type": "code",
+      "code": "Beta"
+     },
+     "rule": {
+      "type": "rows",
+      "rows": [
+       {
+        "label": "kind",
+        "value": "command"
+       },
+       {
+        "label": "target",
+        "value": "git status"
+       },
+       {
+        "label": "bot",
+        "value": "cook"
+       },
+       {
+        "label": "computers",
+        "value": "Beta"
+       }
+      ]
+     }
+    },
+    "options": [
+     {
+      "id": "approve",
+      "kind": "approve",
+      "label": "Approve"
+     },
+     {
+      "id": "always",
+      "kind": "approve",
+      "label": "Always allow",
+      "remember": "always"
+     },
+     {
+      "id": "deny",
+      "kind": "deny",
+      "label": "Deny"
+     }
+    ],
+    "say": {
+     "ask": "Cook wants to run a command on Beta",
+     "labels": {
+      "title": "Request",
+      "what": "Tool",
+      "command": "Command",
+      "computer": "Environment",
+      "rule": "What Always keeps"
+     },
+     "always": "Always: Cook may run exactly this command on Beta, in any folder",
+     "said": [
+      "computer",
+      "rule",
+      "title",
+      "what"
+     ]
+    },
+    "hash": "0000000000000000000000000000000000000000000000000000000000000000"
+   },
+   "drawn": [
+    {
+     "name": "title",
+     "label": "Request",
+     "value": {
+      "type": "text",
+      "text": "Run a command"
+     }
+    },
+    {
+     "name": "what",
+     "label": "Tool",
+     "value": {
+      "type": "text",
+      "text": "Bash"
+     }
+    },
+    {
+     "name": "command",
+     "label": "Command",
+     "value": {
+      "type": "code",
+      "code": "git status",
+      "language": "sh"
+     }
+    },
+    {
+     "name": "computer",
+     "label": "Environment",
+     "value": {
+      "type": "code",
+      "code": "Beta"
+     }
+    },
+    {
+     "name": "rule",
+     "label": "What Always keeps",
+     "value": {
+      "type": "rows",
+      "rows": [
+       {
+        "label": "kind",
+        "value": "command"
+       },
+       {
+        "label": "target",
+        "value": "git status"
+       },
+       {
+        "label": "bot",
+        "value": "cook"
+       },
+       {
+        "label": "computers",
+        "value": "Beta"
+       }
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "site": "approvals/bot-check.ts",
+   "card": {
+    "id": "card_engine0008",
+    "kind": "tool",
+    "computer": "Studio",
+    "session": "s1",
+    "bot": "luna",
+    "ownedBy": [
+     "luna"
+    ],
+    "origin": "user",
+    "issuedAt": 1000,
+    "expiresAt": null,
+    "fields": {
+     "title": {
+      "type": "text",
+      "text": "Run a command"
+     },
+     "what": {
+      "type": "text",
+      "text": "Bash"
+     },
+     "command": {
+      "type": "code",
+      "code": "ls",
+      "language": "sh"
+     },
+     "computer": {
+      "type": "code",
+      "code": "Studio"
+     }
+    },
+    "options": [
+     {
+      "id": "approve",
+      "kind": "approve",
+      "label": "Approve"
+     },
+     {
+      "id": "deny",
+      "kind": "deny",
+      "label": "Deny"
+     }
+    ],
+    "say": {
+     "ask": "Luna wants to run a command on Studio",
+     "labels": {
+      "title": "Request",
+      "what": "Tool",
+      "command": "Command",
+      "computer": "Environment"
+     },
+     "said": [
+      "computer",
+      "title",
+      "what"
+     ]
+    },
+    "hash": "0000000000000000000000000000000000000000000000000000000000000000"
+   },
+   "drawn": [
+    {
+     "name": "title",
+     "label": "Request",
+     "value": {
+      "type": "text",
+      "text": "Run a command"
+     }
+    },
+    {
+     "name": "what",
+     "label": "Tool",
+     "value": {
+      "type": "text",
+      "text": "Bash"
+     }
+    },
+    {
+     "name": "command",
+     "label": "Command",
+     "value": {
+      "type": "code",
+      "code": "ls",
+      "language": "sh"
+     }
+    },
+    {
+     "name": "computer",
+     "label": "Environment",
+     "value": {
+      "type": "code",
+      "code": "Studio"
+     }
+    }
+   ]
+  },
+  {
+   "site": "approvals/bot-check.ts",
+   "card": {
+    "id": "card_engine0009",
+    "kind": "tool",
+    "computer": "Studio",
+    "session": "s-alpha",
+    "bot": "alpha",
+    "ownedBy": [
+     "moss",
+     "alpha"
+    ],
+    "origin": "user",
+    "issuedAt": 1000,
+    "expiresAt": null,
+    "fields": {
+     "title": {
+      "type": "text",
+      "text": "Use the screen"
+     },
+     "what": {
+      "type": "code",
+      "code": "Browser: click and type on example.com"
+     },
+     "detail": {
+      "type": "code",
+      "code": "{\n  \"verb\": \"click\",\n  \"ref\": \"e1\"\n}",
+      "language": "json"
+     },
+     "computer": {
+      "type": "code",
+      "code": "Studio"
+     },
+     "command": {
+      "type": "code",
+      "code": "Click an element the page showed"
+     },
+     "rule": {
+      "type": "rows",
+      "rows": [
+       {
+        "label": "kind",
+        "value": "plugin-tool"
+       },
+       {
+        "label": "target",
+        "value": "mcp__browser__Browser@moss/browser(example.com)"
+       },
+       {
+        "label": "bot",
+        "value": "alpha"
+       },
+       {
+        "label": "computers",
+        "value": "Studio"
+       }
+      ]
+     }
+    },
+    "options": [
+     {
+      "id": "approve",
+      "kind": "approve",
+      "label": "Approve"
+     },
+     {
+      "id": "always",
+      "kind": "approve",
+      "label": "Always allow",
+      "remember": "always"
+     },
+     {
+      "id": "deny",
+      "kind": "deny",
+      "label": "Deny"
+     }
+    ],
+    "say": {
+     "ask": "Alpha wants to click and type on example.com on Studio",
+     "labels": {
+      "title": "Request",
+      "what": "Tool",
+      "detail": "What it is given",
+      "computer": "Environment",
+      "command": "Command",
+      "rule": "What Always keeps"
+     },
+     "always": "Always: Alpha may click and type on example.com on Studio",
+     "said": [
+      "computer",
+      "rule",
+      "title",
+      "what"
+     ]
+    },
+    "hash": "0000000000000000000000000000000000000000000000000000000000000000"
+   },
+   "drawn": [
+    {
+     "name": "title",
+     "label": "Request",
+     "value": {
+      "type": "text",
+      "text": "Use the screen"
+     }
+    },
+    {
+     "name": "what",
+     "label": "Tool",
+     "value": {
+      "type": "code",
+      "code": "Browser: click and type on example.com"
+     }
+    },
+    {
+     "name": "command",
+     "label": "Command",
+     "value": {
+      "type": "code",
+      "code": "Click an element the page showed"
+     }
+    },
+    {
+     "name": "computer",
+     "label": "Environment",
+     "value": {
+      "type": "code",
+      "code": "Studio"
+     }
+    },
+    {
+     "name": "detail",
+     "label": "What it is given",
+     "value": {
+      "type": "rows",
+      "rows": [
+       {
+        "label": "Ref",
+        "value": "e1"
+       },
+       {
+        "label": "Verb",
+        "value": "click"
+       }
+      ]
+     }
+    },
+    {
+     "name": "rule",
+     "label": "What Always keeps",
+     "value": {
+      "type": "rows",
+      "rows": [
+       {
+        "label": "kind",
+        "value": "plugin-tool"
+       },
+       {
+        "label": "target",
+        "value": "mcp__browser__Browser@moss/browser(example.com)"
+       },
+       {
+        "label": "bot",
+        "value": "alpha"
+       },
+       {
+        "label": "computers",
+        "value": "Studio"
+       }
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "site": "approvals/bot-check.ts",
+   "card": {
+    "id": "card_engine0010",
+    "kind": "tool",
+    "computer": "Studio",
+    "session": "s-alpha",
+    "bot": "alpha",
+    "ownedBy": [
+     "moss",
+     "alpha"
+    ],
+    "origin": "user",
+    "issuedAt": 1000,
+    "expiresAt": null,
+    "fields": {
+     "title": {
+      "type": "text",
+      "text": "Use the screen"
+     },
+     "what": {
+      "type": "code",
+      "code": "Browser: click and type on example.com"
+     },
+     "detail": {
+      "type": "code",
+      "code": "{\n  \"verb\": \"click\",\n  \"ref\": \"e1\"\n}",
+      "language": "json"
+     },
+     "computer": {
+      "type": "code",
+      "code": "Studio"
+     },
+     "command": {
+      "type": "code",
+      "code": "Click an element the page showed"
+     }
+    },
+    "options": [
+     {
+      "id": "approve",
+      "kind": "approve",
+      "label": "Approve"
+     },
+     {
+      "id": "deny",
+      "kind": "deny",
+      "label": "Deny"
+     }
+    ],
+    "say": {
+     "ask": "Alpha wants to click and type on example.com on Studio",
+     "labels": {
+      "title": "Request",
+      "what": "Tool",
+      "detail": "What it is given",
+      "computer": "Environment",
+      "command": "Command"
+     },
+     "said": [
+      "computer",
+      "title",
+      "what"
+     ]
+    },
+    "hash": "0000000000000000000000000000000000000000000000000000000000000000"
+   },
+   "drawn": [
+    {
+     "name": "title",
+     "label": "Request",
+     "value": {
+      "type": "text",
+      "text": "Use the screen"
+     }
+    },
+    {
+     "name": "what",
+     "label": "Tool",
+     "value": {
+      "type": "code",
+      "code": "Browser: click and type on example.com"
+     }
+    },
+    {
+     "name": "command",
+     "label": "Command",
+     "value": {
+      "type": "code",
+      "code": "Click an element the page showed"
+     }
+    },
+    {
+     "name": "computer",
+     "label": "Environment",
+     "value": {
+      "type": "code",
+      "code": "Studio"
+     }
+    },
+    {
+     "name": "detail",
+     "label": "What it is given",
+     "value": {
+      "type": "rows",
+      "rows": [
+       {
+        "label": "Ref",
+        "value": "e1"
+       },
+       {
+        "label": "Verb",
+        "value": "click"
+       }
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "site": "approvals/bot-check.ts",
+   "card": {
+    "id": "card_engine0011",
+    "kind": "tool",
+    "computer": "Beta",
+    "session": "s_cook",
+    "bot": "cook",
+    "ownedBy": [
+     "cook"
+    ],
+    "origin": "user",
+    "issuedAt": 1000,
+    "expiresAt": null,
+    "fields": {
+     "title": {
+      "type": "text",
+      "text": "Change files"
+     },
+     "what": {
+      "type": "text",
+      "text": "Edit"
+     },
+     "detail": {
+      "type": "code",
+      "code": "{\n  \"file_path\": \"/tmp/cook/a.md\",\n  \"old_string\": \"one\",\n  \"new_string\": \"two\"\n}",
+      "language": "json"
+     },
+     "paths": {
+      "type": "code",
+      "code": "/private/tmp/cook/a.md"
+     },
+     "computer": {
+      "type": "code",
+      "code": "Beta"
+     },
+     "rule": {
+      "type": "rows",
+      "rows": [
+       {
+        "label": "kind",
+        "value": "file"
+       },
+       {
+        "label": "target",
+        "value": "/private/tmp/cook/a.md"
+       },
+       {
+        "label": "bot",
+        "value": "cook"
+       },
+       {
+        "label": "computers",
+        "value": "Beta"
+       }
+      ]
+     }
+    },
+    "options": [
+     {
+      "id": "approve",
+      "kind": "approve",
+      "label": "Approve"
+     },
+     {
+      "id": "always",
+      "kind": "approve",
+      "label": "Always allow",
+      "remember": "always"
+     },
+     {
+      "id": "deny",
+      "kind": "deny",
+      "label": "Deny"
+     }
+    ],
+    "say": {
+     "ask": "Cook wants to change a file on Beta",
+     "labels": {
+      "title": "Request",
+      "what": "Tool",
+      "detail": "What it is given",
+      "paths": "Files",
+      "computer": "Environment",
+      "rule": "What Always keeps"
+     },
+     "always": "Always: Cook may change …/cook/a.md on Beta",
+     "said": [
+      "computer",
+      "rule",
+      "title",
+      "what"
+     ]
+    },
+    "hash": "0000000000000000000000000000000000000000000000000000000000000000"
+   },
+   "drawn": [
+    {
+     "name": "title",
+     "label": "Request",
+     "value": {
+      "type": "text",
+      "text": "Change files"
+     }
+    },
+    {
+     "name": "what",
+     "label": "Tool",
+     "value": {
+      "type": "text",
+      "text": "Edit"
+     }
+    },
+    {
+     "name": "computer",
+     "label": "Environment",
+     "value": {
+      "type": "code",
+      "code": "Beta"
+     }
+    },
+    {
+     "name": "paths",
+     "label": "Files",
+     "value": {
+      "type": "code",
+      "code": "/private/tmp/cook/a.md"
+     }
+    },
+    {
+     "name": "detail",
+     "label": "What it is given",
+     "value": {
+      "type": "rows",
+      "rows": [
+       {
+        "label": "File path",
+        "value": "/tmp/cook/a.md"
+       },
+       {
+        "label": "Old string",
+        "value": "one"
+       },
+       {
+        "label": "New string",
+        "value": "two"
+       }
+      ]
+     }
+    },
+    {
+     "name": "rule",
+     "label": "What Always keeps",
+     "value": {
+      "type": "rows",
+      "rows": [
+       {
+        "label": "kind",
+        "value": "file"
+       },
+       {
+        "label": "target",
+        "value": "/private/tmp/cook/a.md"
+       },
+       {
+        "label": "bot",
+        "value": "cook"
+       },
+       {
+        "label": "computers",
+        "value": "Beta"
+       }
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "site": "approvals/bot-check.ts",
+   "card": {
+    "id": "card_engine0012",
+    "kind": "tool",
+    "computer": "Beta",
+    "session": "s_cook",
+    "bot": "cook",
+    "ownedBy": [
+     "cook"
+    ],
+    "origin": "user",
+    "issuedAt": 1000,
+    "expiresAt": null,
+    "fields": {
+     "title": {
+      "type": "text",
+      "text": "Use a tool"
+     },
+     "what": {
+      "type": "code",
+      "code": "mcp__notes__add"
+     },
+     "detail": {
+      "type": "code",
+      "code": "{\n  \"title\": \"Pasta\",\n  \"tags\": [\n    \"food\",\n    \"fast\"\n  ],\n  \"when\": {\n    \"day\": 3,\n    \"repeat\": true\n  }\n}",
+      "language": "json"
+     },
+     "computer": {
+      "type": "code",
+      "code": "Beta"
+     },
+     "rule": {
+      "type": "rows",
+      "rows": [
+       {
+        "label": "kind",
+        "value": "plugin-tool"
+       },
+       {
+        "label": "target",
+        "value": "mcp__notes__add"
+       },
+       {
+        "label": "bot",
+        "value": "cook"
+       },
+       {
+        "label": "computers",
+        "value": "Beta"
+       }
+      ]
+     }
+    },
+    "options": [
+     {
+      "id": "approve",
+      "kind": "approve",
+      "label": "Approve"
+     },
+     {
+      "id": "always",
+      "kind": "approve",
+      "label": "Always allow",
+      "remember": "always"
+     },
+     {
+      "id": "deny",
+      "kind": "deny",
+      "label": "Deny"
+     }
+    ],
+    "say": {
+     "ask": "Cook wants to use a tool on Beta",
+     "labels": {
+      "title": "Request",
+      "what": "Tool",
+      "detail": "What it is given",
+      "computer": "Environment",
+      "rule": "What Always keeps"
+     },
+     "always": "Always: Cook may use add from notes on Beta, whatever it is given",
+     "said": [
+      "computer",
+      "rule",
+      "title"
+     ]
+    },
+    "hash": "0000000000000000000000000000000000000000000000000000000000000000"
+   },
+   "drawn": [
+    {
+     "name": "title",
+     "label": "Request",
+     "value": {
+      "type": "text",
+      "text": "Use a tool"
+     }
+    },
+    {
+     "name": "what",
+     "label": "Tool",
+     "value": {
+      "type": "code",
+      "code": "mcp__notes__add"
+     }
+    },
+    {
+     "name": "computer",
+     "label": "Environment",
+     "value": {
+      "type": "code",
+      "code": "Beta"
+     }
+    },
+    {
+     "name": "detail",
+     "label": "What it is given",
+     "value": {
+      "type": "rows",
+      "rows": [
+       {
+        "label": "Tags",
+        "value": "food\nfast"
+       },
+       {
+        "label": "Title",
+        "value": "Pasta"
+       },
+       {
+        "label": "When › Day",
+        "value": "3"
+       },
+       {
+        "label": "When › Repeat",
+        "value": "Yes"
+       }
+      ]
+     }
+    },
+    {
+     "name": "rule",
+     "label": "What Always keeps",
+     "value": {
+      "type": "rows",
+      "rows": [
+       {
+        "label": "kind",
+        "value": "plugin-tool"
+       },
+       {
+        "label": "target",
+        "value": "mcp__notes__add"
+       },
+       {
+        "label": "bot",
+        "value": "cook"
+       },
+       {
+        "label": "computers",
+        "value": "Beta"
+       }
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "site": "approvals/bot-check.ts",
+   "card": {
+    "id": "card_engine0013",
+    "kind": "tool",
+    "computer": "Beta",
+    "session": "s_cook",
+    "bot": "cook",
+    "ownedBy": [
+     "cook"
+    ],
+    "origin": "user",
+    "issuedAt": 1000,
+    "expiresAt": null,
+    "fields": {
+     "title": {
+      "type": "text",
+      "text": "Start an agent"
+     },
+     "what": {
+      "type": "text",
+      "text": "A coding agent works outside MOSS's sandbox."
+     },
+     "detail": {
+      "type": "code",
+      "code": "Write a short, fun file called hello_kitchen.md in the current folder containing a 5-line poem about cooking pasta, then reply with one sentence confirming it's done and which model you are.",
+      "language": "text"
+     },
+     "computer": {
+      "type": "code",
+      "code": "Beta"
+     },
+     "source": {
+      "type": "rows",
+      "rows": [
+       {
+        "label": "Agent",
+        "value": "someones-agent"
+       }
+      ]
+     },
+     "rule": {
+      "type": "rows",
+      "rows": [
+       {
+        "label": "kind",
+        "value": "tool"
+       },
+       {
+        "label": "target",
+        "value": "Start someones-agent"
+       },
+       {
+        "label": "bot",
+        "value": "cook"
+       },
+       {
+        "label": "computers",
+        "value": "Beta"
+       }
+      ]
+     }
+    },
+    "options": [
+     {
+      "id": "approve",
+      "kind": "approve",
+      "label": "Approve"
+     },
+     {
+      "id": "always",
+      "kind": "approve",
+      "label": "Always allow",
+      "remember": "always"
+     },
+     {
+      "id": "deny",
+      "kind": "deny",
+      "label": "Deny"
+     }
+    ],
+    "say": {
+     "ask": "Cook wants to start a coding agent on Beta",
+     "labels": {
+      "title": "Request",
+      "what": "Good to know",
+      "detail": "What it is asked to do",
+      "computer": "Environment",
+      "source": "From",
+      "rule": "What Always keeps"
+     },
+     "always": "Always: Cook may start someones-agent on Beta",
+     "said": [
+      "computer",
+      "rule",
+      "title"
+     ]
+    },
+    "hash": "0000000000000000000000000000000000000000000000000000000000000000"
+   },
+   "drawn": [
+    {
+     "name": "title",
+     "label": "Request",
+     "value": {
+      "type": "text",
+      "text": "Start an agent"
+     }
+    },
+    {
+     "name": "what",
+     "label": "Good to know",
+     "value": {
+      "type": "text",
+      "text": "A coding agent works outside MOSS's sandbox."
+     }
+    },
+    {
+     "name": "computer",
+     "label": "Environment",
+     "value": {
+      "type": "code",
+      "code": "Beta"
+     }
+    },
+    {
+     "name": "source",
+     "label": "From",
+     "value": {
+      "type": "rows",
+      "rows": [
+       {
+        "label": "Agent",
+        "value": "someones-agent"
+       }
+      ]
+     }
+    },
+    {
+     "name": "detail",
+     "label": "What it is asked to do",
+     "value": {
+      "type": "code",
+      "code": "Write a short, fun file called hello_kitchen.md in the current folder containing a 5-line poem about cooking pasta, then reply with one sentence confirming it's done and which model you are.",
+      "language": "text"
+     }
+    },
+    {
+     "name": "rule",
+     "label": "What Always keeps",
+     "value": {
+      "type": "rows",
+      "rows": [
+       {
+        "label": "kind",
+        "value": "tool"
+       },
+       {
+        "label": "target",
+        "value": "Start someones-agent"
+       },
+       {
+        "label": "bot",
+        "value": "cook"
+       },
+       {
+        "label": "computers",
+        "value": "Beta"
+       }
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "site": "approvals/bot-check.ts",
+   "card": {
+    "id": "card_engine0014",
+    "kind": "tool",
+    "computer": "Beta",
+    "session": "s_cook",
+    "bot": "cook",
+    "ownedBy": [
+     "cook"
+    ],
+    "origin": "user",
+    "issuedAt": 1000,
+    "expiresAt": null,
+    "fields": {
+     "title": {
+      "type": "text",
+      "text": "Start an agent"
+     },
+     "what": {
+      "type": "text",
+      "text": "A coding agent works outside MOSS's sandbox."
+     },
+     "detail": {
+      "type": "code",
+      "code": "Write a short, fun file called hello_kitchen.md in the current folder containing a 5-line poem about cooking pasta, then reply with one sentence confirming it's done and which model you are.",
+      "language": "text"
+     },
+     "computer": {
+      "type": "code",
+      "code": "Beta"
+     },
+     "rule": {
+      "type": "rows",
+      "rows": [
+       {
+        "label": "kind",
+        "value": "tool"
+       },
+       {
+        "label": "target",
+        "value": "Start opencode"
+       },
+       {
+        "label": "bot",
+        "value": "cook"
+       },
+       {
+        "label": "computers",
+        "value": "Beta"
+       }
+      ]
+     }
+    },
+    "options": [
+     {
+      "id": "approve",
+      "kind": "approve",
+      "label": "Approve"
+     },
+     {
+      "id": "always",
+      "kind": "approve",
+      "label": "Always allow",
+      "remember": "always"
+     },
+     {
+      "id": "deny",
+      "kind": "deny",
+      "label": "Deny"
+     }
+    ],
+    "say": {
+     "ask": "Cook wants to start OpenCode on Beta",
+     "labels": {
+      "title": "Request",
+      "what": "Good to know",
+      "detail": "What it is asked to do",
+      "computer": "Environment",
+      "rule": "What Always keeps"
+     },
+     "always": "Always: Cook may start OpenCode on Beta",
+     "said": [
+      "computer",
+      "rule",
+      "title"
+     ]
+    },
+    "hash": "0000000000000000000000000000000000000000000000000000000000000000"
+   },
+   "drawn": [
+    {
+     "name": "title",
+     "label": "Request",
+     "value": {
+      "type": "text",
+      "text": "Start an agent"
+     }
+    },
+    {
+     "name": "what",
+     "label": "Good to know",
+     "value": {
+      "type": "text",
+      "text": "A coding agent works outside MOSS's sandbox."
+     }
+    },
+    {
+     "name": "computer",
+     "label": "Environment",
+     "value": {
+      "type": "code",
+      "code": "Beta"
+     }
+    },
+    {
+     "name": "detail",
+     "label": "What it is asked to do",
+     "value": {
+      "type": "code",
+      "code": "Write a short, fun file called hello_kitchen.md in the current folder containing a 5-line poem about cooking pasta, then reply with one sentence confirming it's done and which model you are.",
+      "language": "text"
+     }
+    },
+    {
+     "name": "rule",
+     "label": "What Always keeps",
+     "value": {
+      "type": "rows",
+      "rows": [
+       {
+        "label": "kind",
+        "value": "tool"
+       },
+       {
+        "label": "target",
+        "value": "Start opencode"
+       },
+       {
+        "label": "bot",
+        "value": "cook"
+       },
+       {
+        "label": "computers",
+        "value": "Beta"
+       }
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "site": "approvals/bot-check.ts",
+   "card": {
+    "id": "card_engine0015",
+    "kind": "tool",
+    "computer": "Studio",
+    "session": "s1",
+    "bot": "luna",
+    "ownedBy": [
+     "luna"
+    ],
+    "origin": "user",
+    "issuedAt": 1000,
+    "expiresAt": null,
+    "fields": {
+     "title": {
+      "type": "text",
+      "text": "Change files"
+     },
+     "what": {
+      "type": "text",
+      "text": "Write"
+     },
+     "paths": {
+      "type": "code",
+      "code": "/tmp/run/accept-edits-elsewhere-8jmCYO/x/y.txt"
+     },
+     "computer": {
+      "type": "code",
+      "code": "Studio"
+     },
+     "reason": {
+      "type": "text",
+      "text": "This file is outside the folders its commands may write to at \"Accept edits\" on Studio. Its file tools may change files in /tmp/run/accept-edits-elsewhere-8jmCYO/x until this conversation ends or MOSS restarts (its commands still can't write there), or you can allow only this change."
+     }
+    },
+    "options": [
+     {
+      "id": "once",
+      "kind": "approve",
+      "label": "Just this change"
+     },
+     {
+      "id": "folder",
+      "kind": "approve",
+      "label": "Let its file tools change files in …/accept-edits-elsewhere-8jmCYO/x"
+     },
+     {
+      "id": "deny",
+      "kind": "deny",
+      "label": "Deny"
+     }
+    ],
+    "say": {
+     "ask": "Luna wants to change a file on Studio",
+     "labels": {
+      "title": "Request",
+      "what": "Tool",
+      "paths": "Files",
+      "computer": "Environment",
+      "reason": "Why"
+     },
+     "said": [
+      "computer",
+      "title",
+      "what"
+     ]
+    },
+    "hash": "0000000000000000000000000000000000000000000000000000000000000000"
+   },
+   "drawn": [
+    {
+     "name": "title",
+     "label": "Request",
+     "value": {
+      "type": "text",
+      "text": "Change files"
+     }
+    },
+    {
+     "name": "what",
+     "label": "Tool",
+     "value": {
+      "type": "text",
+      "text": "Write"
+     }
+    },
+    {
+     "name": "computer",
+     "label": "Environment",
+     "value": {
+      "type": "code",
+      "code": "Studio"
+     }
+    },
+    {
+     "name": "reason",
+     "label": "Why",
+     "value": {
+      "type": "text",
+      "text": "This file is outside the folders its commands may write to at \"Accept edits\" on Studio. Its file tools may change files in /tmp/run/accept-edits-elsewhere-8jmCYO/x until this conversation ends or MOSS restarts (its commands still can't write there), or you can allow only this change."
+     }
+    },
+    {
+     "name": "paths",
+     "label": "Files",
+     "value": {
+      "type": "code",
+      "code": "/tmp/run/accept-edits-elsewhere-8jmCYO/x/y.txt"
+     }
+    }
+   ]
+  },
+  {
+   "site": "approvals/cloud-cards.ts",
+   "card": {
+    "id": "card_engine0016",
+    "kind": "change",
+    "computer": null,
+    "origin": "routine",
+    "issuedAt": 1000,
+    "expiresAt": null,
+    "change": "computer-create",
+    "fields": {
+     "title": {
+      "type": "text",
+      "text": "Create a cloud environment"
+     },
+     "what": {
+      "type": "text",
+      "text": "Create a cloud environment for this folder? It costs money while it exists."
+     },
+     "computer": {
+      "type": "code",
+      "code": "name: \"studio-cloud\""
+     },
+     "detail": {
+      "type": "code",
+      "code": "folder: \"Projects\"\nprovider: \"hetzner\"\nsize: \"cx22\"\nregion: \"fsn1\"\nimage: \"MOSS's own image\""
+     }
+    },
+    "options": [
+     {
+      "id": "approve",
+      "kind": "approve",
+      "label": "Create"
+     },
+     {
+      "id": "deny",
+      "kind": "deny",
+      "label": "Not now"
+     }
+    ],
+    "say": {
+     "ask": "Create a cloud environment",
+     "labels": {
+      "title": "Request",
+      "what": "What it asks",
+      "computer": "Environment",
+      "detail": "Details"
+     },
+     "said": [
+      "title"
+     ]
+    },
+    "hash": "0000000000000000000000000000000000000000000000000000000000000000"
+   },
+   "drawn": [
+    {
+     "name": "title",
+     "label": "Request",
+     "value": {
+      "type": "text",
+      "text": "Create a cloud environment"
+     }
+    },
+    {
+     "name": "what",
+     "label": "What it asks",
+     "value": {
+      "type": "text",
+      "text": "Create a cloud environment for this folder? It costs money while it exists."
+     }
+    },
+    {
+     "name": "computer",
+     "label": "Environment",
+     "value": {
+      "type": "code",
+      "code": "name: \"studio-cloud\""
+     }
+    },
+    {
+     "name": "detail",
+     "label": "Details",
+     "value": {
+      "type": "code",
+      "code": "folder: \"Projects\"\nprovider: \"hetzner\"\nsize: \"cx22\"\nregion: \"fsn1\"\nimage: \"MOSS's own image\""
+     }
+    }
+   ]
+  },
+  {
+   "site": "approvals/cloud-cards.ts",
+   "card": {
+    "id": "card_engine0017",
+    "kind": "change",
+    "computer": null,
+    "origin": "routine",
+    "issuedAt": 1000,
+    "expiresAt": null,
+    "change": "computer-delete",
+    "fields": {
+     "title": {
+      "type": "text",
+      "text": "Delete a cloud environment"
+     },
+     "what": {
+      "type": "text",
+      "text": "Its folder was removed. Delete this cloud environment and its disk?"
+     },
+     "computer": {
+      "type": "code",
+      "code": "name: \"studio-cloud\""
+     },
+     "detail": {
+      "type": "code",
+      "code": "provider: \"gcp\""
+     }
+    },
+    "options": [
+     {
+      "id": "approve",
+      "kind": "approve",
+      "label": "Delete"
+     },
+     {
+      "id": "deny",
+      "kind": "deny",
+      "label": "Keep it"
+     }
+    ],
+    "say": {
+     "ask": "Delete a cloud environment",
+     "labels": {
+      "title": "Request",
+      "what": "What it asks",
+      "computer": "Environment",
+      "detail": "Details"
+     },
+     "said": [
+      "title"
+     ]
+    },
+    "hash": "0000000000000000000000000000000000000000000000000000000000000000"
+   },
+   "drawn": [
+    {
+     "name": "title",
+     "label": "Request",
+     "value": {
+      "type": "text",
+      "text": "Delete a cloud environment"
+     }
+    },
+    {
+     "name": "what",
+     "label": "What it asks",
+     "value": {
+      "type": "text",
+      "text": "Its folder was removed. Delete this cloud environment and its disk?"
+     }
+    },
+    {
+     "name": "computer",
+     "label": "Environment",
+     "value": {
+      "type": "code",
+      "code": "name: \"studio-cloud\""
+     }
+    },
+    {
+     "name": "detail",
+     "label": "Details",
+     "value": {
+      "type": "code",
+      "code": "provider: \"gcp\""
+     }
+    }
+   ]
+  },
+  {
+   "site": "approvals/cloud-cards.ts",
+   "card": {
+    "id": "card_engine0018",
+    "kind": "change",
+    "computer": null,
+    "origin": "routine",
+    "issuedAt": 1000,
+    "expiresAt": null,
+    "change": "computer-delete",
+    "fields": {
+     "title": {
+      "type": "text",
+      "text": "A second cloud environment"
+     },
+     "what": {
+      "type": "text",
+      "text": "A second cloud environment for this folder exists. Delete it?"
+     },
+     "reason": {
+      "type": "text",
+      "text": "This one's device isn't paired; the one kept's is."
+     },
+     "detail": {
+      "type": "code",
+      "code": "folder: \"Projects\"\nprovider: \"hetzner\"\nthis one: \"4711\"\nthis one's region: \"fsn1\"\nthe one kept: \"42\"\nthe one kept's region: \"fsn1\""
+     }
+    },
+    "options": [
+     {
+      "id": "approve",
+      "kind": "approve",
+      "label": "Delete it"
+     },
+     {
+      "id": "deny",
+      "kind": "deny",
+      "label": "Keep both"
+     }
+    ],
+    "say": {
+     "ask": "A second cloud environment",
+     "labels": {
+      "title": "Request",
+      "what": "What it asks",
+      "reason": "Why",
+      "detail": "Details"
+     },
+     "said": [
+      "title"
+     ]
+    },
+    "hash": "0000000000000000000000000000000000000000000000000000000000000000"
+   },
+   "drawn": [
+    {
+     "name": "title",
+     "label": "Request",
+     "value": {
+      "type": "text",
+      "text": "A second cloud environment"
+     }
+    },
+    {
+     "name": "what",
+     "label": "What it asks",
+     "value": {
+      "type": "text",
+      "text": "A second cloud environment for this folder exists. Delete it?"
+     }
+    },
+    {
+     "name": "reason",
+     "label": "Why",
+     "value": {
+      "type": "text",
+      "text": "This one's device isn't paired; the one kept's is."
+     }
+    },
+    {
+     "name": "detail",
+     "label": "Details",
+     "value": {
+      "type": "code",
+      "code": "folder: \"Projects\"\nprovider: \"hetzner\"\nthis one: \"4711\"\nthis one's region: \"fsn1\"\nthe one kept: \"42\"\nthe one kept's region: \"fsn1\""
+     }
+    }
+   ]
+  },
+  {
+   "site": "approvals/cloud-cards.ts",
+   "card": {
+    "id": "card_engine0019",
+    "kind": "change",
+    "computer": null,
+    "origin": "routine",
+    "issuedAt": 1000,
+    "expiresAt": null,
+    "change": "computer-delete",
+    "fields": {
+     "title": {
+      "type": "text",
+      "text": "A second cloud environment"
+     },
+     "what": {
+      "type": "text",
+      "text": "A second cloud environment for this folder exists. MOSS can't tell which one to keep, so it deletes neither; check both with the provider."
+     },
+     "reason": {
+      "type": "text",
+      "text": "This one's device is paired, and so is the one kept."
+     },
+     "detail": {
+      "type": "code",
+      "code": "folder: \"Projects\"\nprovider: \"hetzner\"\nthis one: \"4711\"\nthis one's region: \"fsn1\"\nthe one kept: \"42\""
+     }
+    },
+    "options": [
+     {
+      "id": "ok",
+      "kind": "deny",
+      "label": "OK"
+     }
+    ],
+    "say": {
+     "ask": "A second cloud environment",
+     "labels": {
+      "title": "Request",
+      "what": "What it asks",
+      "reason": "Why",
+      "detail": "Details"
+     },
+     "said": [
+      "title"
+     ]
+    },
+    "hash": "0000000000000000000000000000000000000000000000000000000000000000"
+   },
+   "drawn": [
+    {
+     "name": "title",
+     "label": "Request",
+     "value": {
+      "type": "text",
+      "text": "A second cloud environment"
+     }
+    },
+    {
+     "name": "what",
+     "label": "What it asks",
+     "value": {
+      "type": "text",
+      "text": "A second cloud environment for this folder exists. MOSS can't tell which one to keep, so it deletes neither; check both with the provider."
+     }
+    },
+    {
+     "name": "reason",
+     "label": "Why",
+     "value": {
+      "type": "text",
+      "text": "This one's device is paired, and so is the one kept."
+     }
+    },
+    {
+     "name": "detail",
+     "label": "Details",
+     "value": {
+      "type": "code",
+      "code": "folder: \"Projects\"\nprovider: \"hetzner\"\nthis one: \"4711\"\nthis one's region: \"fsn1\"\nthe one kept: \"42\""
+     }
+    }
+   ]
+  },
+  {
+   "site": "approvals/request-access.ts",
+   "card": {
+    "id": "card_engine0020",
+    "kind": "tool",
+    "computer": "Studio",
+    "session": "s1",
+    "bot": "luna",
+    "ownedBy": [
+     "luna"
+    ],
+    "origin": "user",
+    "issuedAt": 1000,
+    "expiresAt": null,
+    "fields": {
+     "title": {
+      "type": "text",
+      "text": "Give shell commands write access"
+     },
+     "reason": {
+      "type": "code",
+      "code": "build"
+     },
+     "risk": {
+      "type": "text",
+      "text": "It holds 3 git repositories, 1 app: shell commands can't change their .git, the apps or those folders, or any editor or tool settings in it."
+     },
+     "paths": {
+      "type": "code",
+      "code": "/tmp/run/Projects/app"
+     },
+     "computer": {
+      "type": "code",
+      "code": "Studio"
+     },
+     "what": {
+      "type": "code",
+      "code": "Luna wants write access to /tmp/run/Projects/app for shell commands"
+     },
+     "rule": {
+      "type": "rows",
+      "rows": [
+       {
+        "label": "kind",
+        "value": "other"
+       },
+       {
+        "label": "target",
+        "value": "access:write(/tmp/run/Projects/app)"
+       },
+       {
+        "label": "bot",
+        "value": "luna"
+       },
+       {
+        "label": "computers",
+        "value": "Studio"
+       }
+      ]
+     }
+    },
+    "options": [
+     {
+      "id": "approve",
+      "kind": "approve",
+      "label": "Approve"
+     },
+     {
+      "id": "always",
+      "kind": "approve",
+      "label": "Always allow",
+      "remember": "always"
+     },
+     {
+      "id": "deny",
+      "kind": "deny",
+      "label": "Deny"
+     }
+    ],
+    "say": {
+     "ask": "Luna wants write access to /tmp/run/Projects/app for shell commands",
+     "labels": {
+      "title": "Request",
+      "reason": "Why",
+      "risk": "Risk",
+      "paths": "Files",
+      "computer": "Environment",
+      "what": "Tool",
+      "rule": "What Always keeps"
+     },
+     "always": "Always: Luna may let its commands change …/Projects/app on Studio",
+     "said": [
+      "rule",
+      "title",
+      "what"
+     ]
+    },
+    "hash": "0000000000000000000000000000000000000000000000000000000000000000"
+   },
+   "drawn": [
+    {
+     "name": "title",
+     "label": "Request",
+     "value": {
+      "type": "text",
+      "text": "Give shell commands write access"
+     }
+    },
+    {
+     "name": "what",
+     "label": "Tool",
+     "value": {
+      "type": "code",
+      "code": "Luna wants write access to /tmp/run/Projects/app for shell commands"
+     }
+    },
+    {
+     "name": "computer",
+     "label": "Environment",
+     "value": {
+      "type": "code",
+      "code": "Studio"
+     }
+    },
+    {
+     "name": "risk",
+     "label": "Risk",
+     "value": {
+      "type": "text",
+      "text": "It holds 3 git repositories, 1 app: shell commands can't change their .git, the apps or those folders, or any editor or tool settings in it."
+     }
+    },
+    {
+     "name": "reason",
+     "label": "Why",
+     "value": {
+      "type": "code",
+      "code": "build"
+     }
+    },
+    {
+     "name": "paths",
+     "label": "Files",
+     "value": {
+      "type": "code",
+      "code": "/tmp/run/Projects/app"
+     }
+    },
+    {
+     "name": "rule",
+     "label": "What Always keeps",
+     "value": {
+      "type": "rows",
+      "rows": [
+       {
+        "label": "kind",
+        "value": "other"
+       },
+       {
+        "label": "target",
+        "value": "access:write(/tmp/run/Projects/app)"
+       },
+       {
+        "label": "bot",
+        "value": "luna"
+       },
+       {
+        "label": "computers",
+        "value": "Studio"
+       }
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "site": "approvals/request-access.ts",
+   "card": {
+    "id": "card_engine0021",
+    "kind": "tool",
+    "computer": "Studio",
+    "session": "s1",
+    "bot": "luna",
+    "ownedBy": [
+     "luna"
+    ],
+    "origin": "user",
+    "issuedAt": 1000,
+    "expiresAt": null,
+    "fields": {
+     "title": {
+      "type": "text",
+      "text": "Give shell commands write access"
+     },
+     "reason": {
+      "type": "code",
+      "code": "to save the report"
+     },
+     "paths": {
+      "type": "code",
+      "code": "/tmp/run/Documents"
+     },
+     "computer": {
+      "type": "code",
+      "code": "Studio"
+     },
+     "what": {
+      "type": "code",
+      "code": "Luna wants write access to /tmp/run/Documents for shell commands"
+     },
+     "rule": {
+      "type": "rows",
+      "rows": [
+       {
+        "label": "kind",
+        "value": "other"
+       },
+       {
+        "label": "target",
+        "value": "access:write(/tmp/run/Documents)"
+       },
+       {
+        "label": "bot",
+        "value": "luna"
+       },
+       {
+        "label": "computers",
+        "value": "Studio"
+       }
+      ]
+     }
+    },
+    "options": [
+     {
+      "id": "approve",
+      "kind": "approve",
+      "label": "Approve"
+     },
+     {
+      "id": "always",
+      "kind": "approve",
+      "label": "Always allow",
+      "remember": "always"
+     },
+     {
+      "id": "deny",
+      "kind": "deny",
+      "label": "Deny"
+     }
+    ],
+    "say": {
+     "ask": "Luna wants write access to /tmp/run/Documents for shell commands",
+     "labels": {
+      "title": "Request",
+      "reason": "Why",
+      "paths": "Files",
+      "computer": "Environment",
+      "what": "Tool",
+      "rule": "What Always keeps"
+     },
+     "always": "Always: Luna may let its commands change …/run/Documents on Studio",
+     "said": [
+      "rule",
+      "title",
+      "what"
+     ]
+    },
+    "hash": "0000000000000000000000000000000000000000000000000000000000000000"
+   },
+   "drawn": [
+    {
+     "name": "title",
+     "label": "Request",
+     "value": {
+      "type": "text",
+      "text": "Give shell commands write access"
+     }
+    },
+    {
+     "name": "what",
+     "label": "Tool",
+     "value": {
+      "type": "code",
+      "code": "Luna wants write access to /tmp/run/Documents for shell commands"
+     }
+    },
+    {
+     "name": "computer",
+     "label": "Environment",
+     "value": {
+      "type": "code",
+      "code": "Studio"
+     }
+    },
+    {
+     "name": "reason",
+     "label": "Why",
+     "value": {
+      "type": "code",
+      "code": "to save the report"
+     }
+    },
+    {
+     "name": "paths",
+     "label": "Files",
+     "value": {
+      "type": "code",
+      "code": "/tmp/run/Documents"
+     }
+    },
+    {
+     "name": "rule",
+     "label": "What Always keeps",
+     "value": {
+      "type": "rows",
+      "rows": [
+       {
+        "label": "kind",
+        "value": "other"
+       },
+       {
+        "label": "target",
+        "value": "access:write(/tmp/run/Documents)"
+       },
+       {
+        "label": "bot",
+        "value": "luna"
+       },
+       {
+        "label": "computers",
+        "value": "Studio"
+       }
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "site": "bots/deferred-commands.ts",
+   "card": {
+    "id": "card_engine0022",
+    "kind": "tool",
+    "computer": "Studio",
+    "session": "b_alpha",
+    "bot": "alpha",
+    "ownedBy": [
+     "alpha"
+    ],
+    "origin": "user",
+    "issuedAt": 1000,
+    "expiresAt": null,
+    "fields": {
+     "title": {
+      "type": "text",
+      "text": "Run a command"
+     },
+     "what": {
+      "type": "text",
+      "text": "Bash"
+     },
+     "command": {
+      "type": "code",
+      "code": "rm -rf build",
+      "language": "sh"
+     },
+     "computer": {
+      "type": "code",
+      "code": "Studio"
+     },
+     "reason": {
+      "type": "text",
+      "text": "The bot didn't wait for this: if you allow it, it runs once, by itself, in the background, and the bot gets what it printed."
+     },
+     "detail": {
+      "type": "rows",
+      "rows": [
+       {
+        "label": "Working folder",
+        "value": "/tmp/run/moss-d-1CvEID/scratch/alpha"
+       }
+      ]
+     },
+     "rule": {
+      "type": "rows",
+      "rows": [
+       {
+        "label": "kind",
+        "value": "command"
+       },
+       {
+        "label": "target",
+        "value": "rm -rf build"
+       },
+       {
+        "label": "bot",
+        "value": "alpha"
+       },
+       {
+        "label": "computers",
+        "value": "Studio"
+       }
+      ]
+     }
+    },
+    "options": [
+     {
+      "id": "approve",
+      "kind": "approve",
+      "label": "Approve"
+     },
+     {
+      "id": "always",
+      "kind": "approve",
+      "label": "Always allow",
+      "remember": "always"
+     },
+     {
+      "id": "deny",
+      "kind": "deny",
+      "label": "Deny"
+     }
+    ],
+    "say": {
+     "ask": "Alpha wants to run a command on Studio",
+     "labels": {
+      "title": "Request",
+      "what": "Tool",
+      "command": "Command",
+      "computer": "Environment",
+      "reason": "Why",
+      "detail": "Details",
+      "rule": "What Always keeps"
+     },
+     "always": "Always: Alpha may run exactly this command on Studio, in any folder",
+     "said": [
+      "computer",
+      "rule",
+      "title",
+      "what"
+     ]
+    },
+    "hash": "0000000000000000000000000000000000000000000000000000000000000000"
+   },
+   "drawn": [
+    {
+     "name": "title",
+     "label": "Request",
+     "value": {
+      "type": "text",
+      "text": "Run a command"
+     }
+    },
+    {
+     "name": "what",
+     "label": "Tool",
+     "value": {
+      "type": "text",
+      "text": "Bash"
+     }
+    },
+    {
+     "name": "command",
+     "label": "Command",
+     "value": {
+      "type": "code",
+      "code": "rm -rf build",
+      "language": "sh"
+     }
+    },
+    {
+     "name": "computer",
+     "label": "Environment",
+     "value": {
+      "type": "code",
+      "code": "Studio"
+     }
+    },
+    {
+     "name": "reason",
+     "label": "Why",
+     "value": {
+      "type": "text",
+      "text": "The bot didn't wait for this: if you allow it, it runs once, by itself, in the background, and the bot gets what it printed."
+     }
+    },
+    {
+     "name": "detail",
+     "label": "Details",
+     "value": {
+      "type": "rows",
+      "rows": [
+       {
+        "label": "Working folder",
+        "value": "/tmp/run/moss-d-1CvEID/scratch/alpha"
+       }
+      ]
+     }
+    },
+    {
+     "name": "rule",
+     "label": "What Always keeps",
+     "value": {
+      "type": "rows",
+      "rows": [
+       {
+        "label": "kind",
+        "value": "command"
+       },
+       {
+        "label": "target",
+        "value": "rm -rf build"
+       },
+       {
+        "label": "bot",
+        "value": "alpha"
+       },
+       {
+        "label": "computers",
+        "value": "Studio"
+       }
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "site": "bots/deferred-commands.ts",
+   "card": {
+    "id": "card_engine0023",
+    "kind": "tool",
+    "computer": "Studio",
+    "session": "b_alpha",
+    "bot": "alpha",
+    "ownedBy": [
+     "alpha"
+    ],
+    "origin": "user",
+    "issuedAt": 1000,
+    "expiresAt": null,
+    "fields": {
+     "title": {
+      "type": "text",
+      "text": "Run a command"
+     },
+     "what": {
+      "type": "code",
+      "code": "Alpha wants to run a command outside the sandbox"
+     },
+     "command": {
+      "type": "code",
+      "code": "brew upgrade",
+      "language": "sh"
+     },
+     "computer": {
+      "type": "code",
+      "code": "Studio"
+     },
+     "reason": {
+      "type": "text",
+      "text": "It runs as you, with the network and everything your account can reach. The bot didn't wait for this: if you allow it, it gets a message and may run exactly this command once."
+     }
+    },
+    "options": [
+     {
+      "id": "approve",
+      "kind": "approve",
+      "label": "Approve"
+     },
+     {
+      "id": "deny",
+      "kind": "deny",
+      "label": "Deny"
+     }
+    ],
+    "say": {
+     "ask": "Alpha wants to run a command outside the sandbox",
+     "labels": {
+      "title": "Request",
+      "what": "Tool",
+      "command": "Command",
+      "computer": "Environment",
+      "reason": "Why"
+     },
+     "said": [
+      "title",
+      "what"
+     ]
+    },
+    "hash": "0000000000000000000000000000000000000000000000000000000000000000"
+   },
+   "drawn": [
+    {
+     "name": "title",
+     "label": "Request",
+     "value": {
+      "type": "text",
+      "text": "Run a command"
+     }
+    },
+    {
+     "name": "what",
+     "label": "Tool",
+     "value": {
+      "type": "code",
+      "code": "Alpha wants to run a command outside the sandbox"
+     }
+    },
+    {
+     "name": "command",
+     "label": "Command",
+     "value": {
+      "type": "code",
+      "code": "brew upgrade",
+      "language": "sh"
+     }
+    },
+    {
+     "name": "computer",
+     "label": "Environment",
+     "value": {
+      "type": "code",
+      "code": "Studio"
+     }
+    },
+    {
+     "name": "reason",
+     "label": "Why",
+     "value": {
+      "type": "text",
+      "text": "It runs as you, with the network and everything your account can reach. The bot didn't wait for this: if you allow it, it gets a message and may run exactly this command once."
+     }
+    }
+   ]
+  },
+  {
+   "site": "bots/provider-consent.ts",
+   "card": {
+    "id": "card_engine0024",
+    "kind": "change",
+    "computer": null,
+    "bot": "cook",
+    "ownedBy": [
+     "cook"
+    ],
+    "origin": "user",
+    "issuedAt": 1000,
+    "expiresAt": null,
+    "change": "bot-provider",
+    "fields": {
+     "title": {
+      "type": "text",
+      "text": "Let this bot use a provider its plugin chose?"
+     },
+     "what": {
+      "type": "text",
+      "text": "This bot's plugin, not you, chose a model whose provider uses your stored key."
+     },
+     "reason": {
+      "type": "text",
+      "text": "You can choose the model yourself in the bot's settings instead: then nothing asks."
+     },
+     "source": {
+      "type": "code",
+      "code": "cook"
+     },
+     "host": {
+      "type": "code",
+      "code": "fireworks"
+     },
+     "command": {
+      "type": "code",
+      "code": "fireworks/kimi-k3"
+     }
+    },
+    "options": [
+     {
+      "id": "approve",
+      "kind": "approve",
+      "label": "Approve"
+     },
+     {
+      "id": "deny",
+      "kind": "deny",
+      "label": "Deny"
+     }
+    ],
+    "say": {
+     "ask": "Let this bot use a provider its plugin chose?",
+     "labels": {
+      "title": "Request",
+      "what": "What it asks",
+      "reason": "Why",
+      "source": "Bot",
+      "host": "Provider",
+      "command": "Model"
+     },
+     "said": [
+      "title"
+     ]
+    },
+    "hash": "0000000000000000000000000000000000000000000000000000000000000000"
+   },
+   "drawn": [
+    {
+     "name": "title",
+     "label": "Request",
+     "value": {
+      "type": "text",
+      "text": "Let this bot use a provider its plugin chose?"
+     }
+    },
+    {
+     "name": "what",
+     "label": "What it asks",
+     "value": {
+      "type": "text",
+      "text": "This bot's plugin, not you, chose a model whose provider uses your stored key."
+     }
+    },
+    {
+     "name": "command",
+     "label": "Model",
+     "value": {
+      "type": "code",
+      "code": "fireworks/kimi-k3"
+     }
+    },
+    {
+     "name": "reason",
+     "label": "Why",
+     "value": {
+      "type": "text",
+      "text": "You can choose the model yourself in the bot's settings instead: then nothing asks."
+     }
+    },
+    {
+     "name": "source",
+     "label": "Bot",
+     "value": {
+      "type": "code",
+      "code": "cook"
+     }
+    },
+    {
+     "name": "host",
+     "label": "Provider",
+     "value": {
+      "type": "code",
+      "code": "fireworks"
+     }
+    }
+   ]
+  },
+  {
+   "site": "bots/records-tools.ts",
+   "card": {
+    "id": "card_engine0025",
+    "kind": "confirm",
+    "computer": null,
+    "session": "b_alpha",
+    "bot": "alpha",
+    "origin": "bot",
+    "issuedAt": 1000,
+    "expiresAt": null,
+    "fields": {
+     "title": {
+      "type": "text",
+      "text": "Make a new bot?"
+     },
+     "what": {
+      "type": "text",
+      "text": "A bot of yours wants to make a new bot. A yes makes it, with these instructions and one conversation of its own; the bot that made it can then change its instructions."
+     },
+     "source": {
+      "type": "code",
+      "code": "alpha"
+     },
+     "detail": {
+      "type": "rows",
+      "rows": [
+       {
+        "label": "Name",
+        "value": "Scout"
+       },
+       {
+        "label": "Model",
+        "value": "acme/large"
+       },
+       {
+        "label": "Face",
+        "value": "drop, capsule"
+       }
+      ]
+     },
+     "command": {
+      "type": "code",
+      "code": "Find things.",
+      "language": "markdown"
+     }
+    },
+    "options": [
+     {
+      "id": "approve",
+      "kind": "approve",
+      "label": "Approve"
+     },
+     {
+      "id": "deny",
+      "kind": "deny",
+      "label": "Deny"
+     }
+    ],
+    "say": {
+     "ask": "Make a new bot?",
+     "labels": {
+      "title": "Request",
+      "what": "What it asks",
+      "source": "Asked by",
+      "detail": "The new bot",
+      "command": "Its instructions"
+     },
+     "said": [
+      "title"
+     ]
+    },
+    "hash": "0000000000000000000000000000000000000000000000000000000000000000"
+   },
+   "drawn": [
+    {
+     "name": "title",
+     "label": "Request",
+     "value": {
+      "type": "text",
+      "text": "Make a new bot?"
+     }
+    },
+    {
+     "name": "what",
+     "label": "What it asks",
+     "value": {
+      "type": "text",
+      "text": "A bot of yours wants to make a new bot. A yes makes it, with these instructions and one conversation of its own; the bot that made it can then change its instructions."
+     }
+    },
+    {
+     "name": "command",
+     "label": "Its instructions",
+     "value": {
+      "type": "code",
+      "code": "Find things.",
+      "language": "markdown"
+     }
+    },
+    {
+     "name": "source",
+     "label": "Asked by",
+     "value": {
+      "type": "code",
+      "code": "alpha"
+     }
+    },
+    {
+     "name": "detail",
+     "label": "The new bot",
+     "value": {
+      "type": "rows",
+      "rows": [
+       {
+        "label": "Name",
+        "value": "Scout"
+       },
+       {
+        "label": "Model",
+        "value": "acme/large"
+       },
+       {
+        "label": "Face",
+        "value": "drop, capsule"
+       }
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "site": "browser/service.ts",
+   "card": {
+    "id": "card_engine0026",
+    "kind": "confirm",
+    "computer": "Beta",
+    "session": "s_cook",
+    "bot": "cook",
+    "ownedBy": [
+     "cook"
+    ],
+    "origin": "user",
+    "issuedAt": 1000,
+    "expiresAt": null,
+    "fields": {
+     "title": {
+      "type": "text",
+      "text": "Use your own browser?"
+     },
+     "what": {
+      "type": "text",
+      "text": "This session asks to use your own browser tabs, with your sign-ins. A yes holds for this session only."
+     }
+    },
+    "options": [
+     {
+      "id": "approve",
+      "kind": "approve",
+      "label": "Approve"
+     },
+     {
+      "id": "deny",
+      "kind": "deny",
+      "label": "Deny"
+     }
+    ],
+    "say": {
+     "ask": "Use your own browser?",
+     "labels": {
+      "title": "Request",
+      "what": "What it asks"
+     },
+     "said": [
+      "title"
+     ]
+    },
+    "hash": "0000000000000000000000000000000000000000000000000000000000000000"
+   },
+   "drawn": [
+    {
+     "name": "title",
+     "label": "Request",
+     "value": {
+      "type": "text",
+      "text": "Use your own browser?"
+     }
+    },
+    {
+     "name": "what",
+     "label": "What it asks",
+     "value": {
+      "type": "text",
+      "text": "This session asks to use your own browser tabs, with your sign-ins. A yes holds for this session only."
+     }
+    }
+   ]
+  },
+  {
+   "site": "computers/ask-user.ts",
+   "card": {
+    "id": "card_engine0027",
+    "kind": "tool",
+    "computer": "Laptop1",
+    "session": "s_alpha",
+    "bot": "alpha",
+    "ownedBy": [
+     "alpha"
+    ],
+    "origin": "bot",
+    "issuedAt": 1000,
+    "expiresAt": null,
+    "fields": {
+     "title": {
+      "type": "text",
+      "text": "Laptop1 asks you to approve this"
+     },
+     "what": {
+      "type": "text",
+      "text": "Write a file from another environment. Write this file?"
+     },
+     "computer": {
+      "type": "text",
+      "text": "Laptop1"
+     },
+     "paths": {
+      "type": "list",
+      "items": [
+       "home/Laptop1/x.txt"
+      ]
+     },
+     "command": {
+      "type": "code",
+      "code": "hello"
+     }
+    },
+    "options": [
+     {
+      "id": "approve",
+      "kind": "approve",
+      "label": "Allow"
+     },
+     {
+      "id": "deny",
+      "kind": "deny",
+      "label": "Deny"
+     }
+    ],
+    "binds": {
+     "computer": "Laptop1",
+     "method": "tree.write",
+     "params": "d3378ed0b4c5f736cf6250790b033783f7449723ca975a151dcc91acc7b3e008"
+    },
+    "hash": "0000000000000000000000000000000000000000000000000000000000000000"
+   },
+   "drawn": [
+    {
+     "name": "title",
+     "label": "What",
+     "value": {
+      "type": "text",
+      "text": "Laptop1 asks you to approve this"
+     }
+    },
+    {
+     "name": "what",
+     "label": "Tool",
+     "value": {
+      "type": "text",
+      "text": "Write a file from another environment. Write this file?"
+     }
+    },
+    {
+     "name": "command",
+     "label": "Command",
+     "value": {
+      "type": "code",
+      "code": "hello"
+     }
+    },
+    {
+     "name": "computer",
+     "label": "Environment",
+     "value": {
+      "type": "text",
+      "text": "Laptop1"
+     }
+    },
+    {
+     "name": "paths",
+     "label": "Files",
+     "value": {
+      "type": "list",
+      "items": [
+       "home/Laptop1/x.txt"
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "site": "computers/ask-user.ts",
+   "card": {
+    "id": "card_engine0028",
+    "kind": "tool",
+    "computer": "Laptop1",
+    "session": "s_alpha",
+    "bot": "alpha",
+    "ownedBy": [
+     "alpha"
+    ],
+    "origin": "bot",
+    "issuedAt": 1000,
+    "expiresAt": null,
+    "fields": {
+     "title": {
+      "type": "text",
+      "text": "Laptop1 asks you to approve this"
+     },
+     "what": {
+      "type": "text",
+      "text": "Write a file from another environment. Write this file?"
+     },
+     "computer": {
+      "type": "text",
+      "text": "Laptop1"
+     },
+     "paths": {
+      "type": "list",
+      "items": [
+       "home/Laptop1/x.txt"
+      ]
+     },
+     "command": {
+      "type": "code",
+      "code": "hello"
+     }
+    },
+    "options": [
+     {
+      "id": "always",
+      "kind": "approve",
+      "label": "Always",
+      "remember": "always"
+     }
+    ],
+    "binds": {
+     "computer": "Laptop1",
+     "method": "tree.write",
+     "params": "d3378ed0b4c5f736cf6250790b033783f7449723ca975a151dcc91acc7b3e008"
+    },
+    "hash": "0000000000000000000000000000000000000000000000000000000000000000"
+   },
+   "drawn": [
+    {
+     "name": "title",
+     "label": "What",
+     "value": {
+      "type": "text",
+      "text": "Laptop1 asks you to approve this"
+     }
+    },
+    {
+     "name": "what",
+     "label": "Tool",
+     "value": {
+      "type": "text",
+      "text": "Write a file from another environment. Write this file?"
+     }
+    },
+    {
+     "name": "command",
+     "label": "Command",
+     "value": {
+      "type": "code",
+      "code": "hello"
+     }
+    },
+    {
+     "name": "computer",
+     "label": "Environment",
+     "value": {
+      "type": "text",
+      "text": "Laptop1"
+     }
+    },
+    {
+     "name": "paths",
+     "label": "Files",
+     "value": {
+      "type": "list",
+      "items": [
+       "home/Laptop1/x.txt"
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "site": "computers/ask-user.ts",
+   "card": {
+    "id": "card_engine0029",
+    "kind": "tool",
+    "computer": "Laptop1",
+    "session": "s_alpha",
+    "bot": "alpha",
+    "ownedBy": [
+     "alpha"
+    ],
+    "origin": "user",
+    "issuedAt": 1000,
+    "expiresAt": null,
+    "fields": {
+     "title": {
+      "type": "text",
+      "text": "Laptop1 asks you to approve this"
+     },
+     "what": {
+      "type": "text",
+      "text": "Delete from another environment. Delete this?"
+     },
+     "computer": {
+      "type": "text",
+      "text": "Laptop1"
+     },
+     "paths": {
+      "type": "list",
+      "items": [
+       "home/Laptop1/old.log"
+      ]
+     }
+    },
+    "options": [
+     {
+      "id": "approve",
+      "kind": "approve",
+      "label": "Allow"
+     },
+     {
+      "id": "deny",
+      "kind": "deny",
+      "label": "Deny"
+     }
+    ],
+    "binds": {
+     "computer": "Laptop1",
+     "method": "tree.remove",
+     "params": "078d9779dd6a2fccbc297ec97388737085f6459efe00df25c4601c9c22388946"
+    },
+    "hash": "0000000000000000000000000000000000000000000000000000000000000000"
+   },
+   "drawn": [
+    {
+     "name": "title",
+     "label": "What",
+     "value": {
+      "type": "text",
+      "text": "Laptop1 asks you to approve this"
+     }
+    },
+    {
+     "name": "what",
+     "label": "Tool",
+     "value": {
+      "type": "text",
+      "text": "Delete from another environment. Delete this?"
+     }
+    },
+    {
+     "name": "computer",
+     "label": "Environment",
+     "value": {
+      "type": "text",
+      "text": "Laptop1"
+     }
+    },
+    {
+     "name": "paths",
+     "label": "Files",
+     "value": {
+      "type": "list",
+      "items": [
+       "home/Laptop1/old.log"
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "site": "computers/node-parts.ts",
+   "card": {
+    "id": "card_engine0030",
+    "kind": "confirm",
+    "computer": "Studio",
+    "origin": "user",
+    "issuedAt": 1000,
+    "expiresAt": null,
+    "fields": {
+     "title": {
+      "type": "text",
+      "text": "Paste several lines"
+     },
+     "what": {
+      "type": "text",
+      "text": "Paste these lines into the terminal? A shell runs each line as a command."
+     },
+     "computer": {
+      "type": "code",
+      "code": "\"Studio\""
+     },
+     "command": {
+      "type": "list",
+      "items": [
+       "one",
+       "two"
+      ]
+     }
+    },
+    "options": [
+     {
+      "id": "approve",
+      "kind": "approve",
+      "label": "Paste"
+     },
+     {
+      "id": "deny",
+      "kind": "deny",
+      "label": "Don't paste"
+     }
+    ],
+    "say": {
+     "ask": "Paste several lines",
+     "labels": {
+      "title": "Request",
+      "what": "What it asks",
+      "computer": "Environment",
+      "command": "Command"
+     },
+     "said": [
+      "title"
+     ]
+    },
+    "hash": "0000000000000000000000000000000000000000000000000000000000000000"
+   },
+   "drawn": [
+    {
+     "name": "title",
+     "label": "Request",
+     "value": {
+      "type": "text",
+      "text": "Paste several lines"
+     }
+    },
+    {
+     "name": "what",
+     "label": "What it asks",
+     "value": {
+      "type": "text",
+      "text": "Paste these lines into the terminal? A shell runs each line as a command."
+     }
+    },
+    {
+     "name": "command",
+     "label": "Command",
+     "value": {
+      "type": "list",
+      "items": [
+       "one",
+       "two"
+      ]
+     }
+    },
+    {
+     "name": "computer",
+     "label": "Environment",
+     "value": {
+      "type": "code",
+      "code": "\"Studio\""
+     }
+    }
+   ]
+  },
+  {
+   "site": "deletion/person.ts",
+   "card": {
+    "id": "card_engine0031",
+    "kind": "change",
+    "computer": null,
+    "origin": "user",
+    "issuedAt": 1000,
+    "expiresAt": null,
+    "change": "account-delete",
+    "fields": {
+     "title": {
+      "type": "text",
+      "text": "Delete your MOSS account?"
+     },
+     "what": {
+      "type": "text",
+      "text": "This deletes your account at waifucave for good. It can't be undone."
+     },
+     "detail": {
+      "type": "rows",
+      "rows": [
+       {
+        "label": "Deleted at waifucave",
+        "value": "your sign-in (email, and Discord or Google if used), your devices' list with their names and keys, your phones' push addresses, your environments' webhook keys and the webhooks waiting for them, and your account's connection records"
+       },
+       {
+        "label": "Removed from this environment",
+        "value": "your sign-in, and the devices only your account added"
+       },
+       {
+        "label": "Your other environments and phones",
+        "value": "they sign out the next time they reach waifucave"
+       },
+       {
+        "label": "Stays on this environment",
+        "value": "your conversations, bots, memory, settings and files, your providers' keys, and devices you paired by code"
+       }
+      ]
+     }
+    },
+    "options": [
+     {
+      "id": "approve",
+      "kind": "approve",
+      "label": "Approve"
+     },
+     {
+      "id": "deny",
+      "kind": "deny",
+      "label": "Deny"
+     }
+    ],
+    "say": {
+     "ask": "Delete your MOSS account?",
+     "labels": {
+      "title": "Request",
+      "what": "What it asks",
+      "detail": "Details"
+     },
+     "said": [
+      "title"
+     ]
+    },
+    "hash": "0000000000000000000000000000000000000000000000000000000000000000"
+   },
+   "drawn": [
+    {
+     "name": "title",
+     "label": "Request",
+     "value": {
+      "type": "text",
+      "text": "Delete your MOSS account?"
+     }
+    },
+    {
+     "name": "what",
+     "label": "What it asks",
+     "value": {
+      "type": "text",
+      "text": "This deletes your account at waifucave for good. It can't be undone."
+     }
+    },
+    {
+     "name": "detail",
+     "label": "Details",
+     "value": {
+      "type": "rows",
+      "rows": [
+       {
+        "label": "Deleted at waifucave",
+        "value": "your sign-in (email, and Discord or Google if used), your devices' list with their names and keys, your phones' push addresses, your environments' webhook keys and the webhooks waiting for them, and your account's connection records"
+       },
+       {
+        "label": "Removed from this environment",
+        "value": "your sign-in, and the devices only your account added"
+       },
+       {
+        "label": "Your other environments and phones",
+        "value": "they sign out the next time they reach waifucave"
+       },
+       {
+        "label": "Stays on this environment",
+        "value": "your conversations, bots, memory, settings and files, your providers' keys, and devices you paired by code"
+       }
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "site": "deletion/person.ts",
+   "card": {
+    "id": "card_engine0032",
+    "kind": "change",
+    "computer": null,
+    "origin": "user",
+    "issuedAt": 1000,
+    "expiresAt": null,
+    "change": "bot-delete",
+    "fields": {
+     "title": {
+      "type": "text",
+      "text": "Delete this for good?"
+     },
+     "what": {
+      "type": "text",
+      "text": "It can't be brought back."
+     },
+     "detail": {
+      "type": "rows",
+      "rows": [
+       {
+        "label": "Name",
+        "value": "Cook"
+       }
+      ]
+     }
+    },
+    "options": [
+     {
+      "id": "approve",
+      "kind": "approve",
+      "label": "Approve"
+     },
+     {
+      "id": "deny",
+      "kind": "deny",
+      "label": "Deny"
+     }
+    ],
+    "say": {
+     "ask": "Delete this for good?",
+     "labels": {
+      "title": "Request",
+      "what": "What it asks",
+      "detail": "Details"
+     },
+     "said": [
+      "title"
+     ]
+    },
+    "hash": "0000000000000000000000000000000000000000000000000000000000000000"
+   },
+   "drawn": [
+    {
+     "name": "title",
+     "label": "Request",
+     "value": {
+      "type": "text",
+      "text": "Delete this for good?"
+     }
+    },
+    {
+     "name": "what",
+     "label": "What it asks",
+     "value": {
+      "type": "text",
+      "text": "It can't be brought back."
+     }
+    },
+    {
+     "name": "detail",
+     "label": "Details",
+     "value": {
+      "type": "rows",
+      "rows": [
+       {
+        "label": "Name",
+        "value": "Cook"
+       }
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "site": "deletion/person.ts",
+   "card": {
+    "id": "card_engine0033",
+    "kind": "change",
+    "computer": null,
+    "origin": "user",
+    "issuedAt": 1000,
+    "expiresAt": null,
+    "change": "home-erase",
+    "fields": {
+     "title": {
+      "type": "text",
+      "text": "Delete this for good?"
+     },
+     "what": {
+      "type": "text",
+      "text": "It can't be brought back."
+     },
+     "detail": {
+      "type": "rows",
+      "rows": [
+       {
+        "label": "Name",
+        "value": "Cook"
+       }
+      ]
+     }
+    },
+    "options": [
+     {
+      "id": "approve",
+      "kind": "approve",
+      "label": "Approve"
+     },
+     {
+      "id": "deny",
+      "kind": "deny",
+      "label": "Deny"
+     }
+    ],
+    "say": {
+     "ask": "Delete this for good?",
+     "labels": {
+      "title": "Request",
+      "what": "What it asks",
+      "detail": "Details"
+     },
+     "said": [
+      "title"
+     ]
+    },
+    "hash": "0000000000000000000000000000000000000000000000000000000000000000"
+   },
+   "drawn": [
+    {
+     "name": "title",
+     "label": "Request",
+     "value": {
+      "type": "text",
+      "text": "Delete this for good?"
+     }
+    },
+    {
+     "name": "what",
+     "label": "What it asks",
+     "value": {
+      "type": "text",
+      "text": "It can't be brought back."
+     }
+    },
+    {
+     "name": "detail",
+     "label": "Details",
+     "value": {
+      "type": "rows",
+      "rows": [
+       {
+        "label": "Name",
+        "value": "Cook"
+       }
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "site": "deletion/person.ts",
+   "card": {
+    "id": "card_engine0034",
+    "kind": "change",
+    "computer": null,
+    "origin": "user",
+    "issuedAt": 1000,
+    "expiresAt": null,
+    "change": "session-delete",
+    "fields": {
+     "title": {
+      "type": "text",
+      "text": "Delete this for good?"
+     },
+     "what": {
+      "type": "text",
+      "text": "It can't be brought back."
+     },
+     "detail": {
+      "type": "rows",
+      "rows": [
+       {
+        "label": "Name",
+        "value": "Cook"
+       }
+      ]
+     }
+    },
+    "options": [
+     {
+      "id": "approve",
+      "kind": "approve",
+      "label": "Approve"
+     },
+     {
+      "id": "deny",
+      "kind": "deny",
+      "label": "Deny"
+     }
+    ],
+    "say": {
+     "ask": "Delete this for good?",
+     "labels": {
+      "title": "Request",
+      "what": "What it asks",
+      "detail": "Details"
+     },
+     "said": [
+      "title"
+     ]
+    },
+    "hash": "0000000000000000000000000000000000000000000000000000000000000000"
+   },
+   "drawn": [
+    {
+     "name": "title",
+     "label": "Request",
+     "value": {
+      "type": "text",
+      "text": "Delete this for good?"
+     }
+    },
+    {
+     "name": "what",
+     "label": "What it asks",
+     "value": {
+      "type": "text",
+      "text": "It can't be brought back."
+     }
+    },
+    {
+     "name": "detail",
+     "label": "Details",
+     "value": {
+      "type": "rows",
+      "rows": [
+       {
+        "label": "Name",
+        "value": "Cook"
+       }
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "site": "devices/rpc.ts",
+   "card": {
+    "id": "card_engine0035",
+    "kind": "change",
+    "computer": null,
+    "origin": "user",
+    "issuedAt": 1000,
+    "expiresAt": null,
+    "change": "dev-folder",
+    "fields": {
+     "title": {
+      "type": "text",
+      "text": "Keep loading a plugin you're developing for another 24 hours?"
+     },
+     "source": {
+      "type": "rows",
+      "rows": [
+       {
+        "label": "Its folder",
+        "value": "/tmp/run/moss-b2-dev-4Q10MS/luna"
+       }
+      ]
+     },
+     "detail": {
+      "type": "list",
+      "items": [
+       "Its code runs on this environment as it is, reloading when it changes."
+      ]
+     }
+    },
+    "options": [
+     {
+      "id": "approve",
+      "kind": "approve",
+      "label": "Approve"
+     },
+     {
+      "id": "deny",
+      "kind": "deny",
+      "label": "Deny"
+     }
+    ],
+    "say": {
+     "ask": "Keep loading a plugin you're developing for another 24 hours?",
+     "labels": {
+      "title": "Request",
+      "source": "From",
+      "detail": "Details"
+     },
+     "said": [
+      "title"
+     ]
+    },
+    "hash": "0000000000000000000000000000000000000000000000000000000000000000"
+   },
+   "drawn": [
+    {
+     "name": "title",
+     "label": "Request",
+     "value": {
+      "type": "text",
+      "text": "Keep loading a plugin you're developing for another 24 hours?"
+     }
+    },
+    {
+     "name": "source",
+     "label": "From",
+     "value": {
+      "type": "rows",
+      "rows": [
+       {
+        "label": "Its folder",
+        "value": "/tmp/run/moss-b2-dev-4Q10MS/luna"
+       }
+      ]
+     }
+    },
+    {
+     "name": "detail",
+     "label": "Details",
+     "value": {
+      "type": "list",
+      "items": [
+       "Its code runs on this environment as it is, reloading when it changes."
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "site": "devices/rpc.ts",
+   "card": {
+    "id": "card_engine0036",
+    "kind": "change",
+    "computer": null,
+    "origin": "user",
+    "issuedAt": 1000,
+    "expiresAt": null,
+    "change": "dev-folder",
+    "fields": {
+     "title": {
+      "type": "text",
+      "text": "Load a plugin you're developing?"
+     },
+     "detail": {
+      "type": "list",
+      "items": [
+       "/tmp/run/moss-b2-dev-XH601i/luna",
+       "Its code runs on this environment as it is, reloading when it changes, for 24 hours unless you renew it."
+      ]
+     }
+    },
+    "options": [
+     {
+      "id": "approve",
+      "kind": "approve",
+      "label": "Approve"
+     },
+     {
+      "id": "deny",
+      "kind": "deny",
+      "label": "Deny"
+     }
+    ],
+    "say": {
+     "ask": "Load a plugin you're developing?",
+     "labels": {
+      "title": "Request",
+      "detail": "Details"
+     },
+     "said": [
+      "title"
+     ]
+    },
+    "hash": "0000000000000000000000000000000000000000000000000000000000000000"
+   },
+   "drawn": [
+    {
+     "name": "title",
+     "label": "Request",
+     "value": {
+      "type": "text",
+      "text": "Load a plugin you're developing?"
+     }
+    },
+    {
+     "name": "detail",
+     "label": "Details",
+     "value": {
+      "type": "list",
+      "items": [
+       "/tmp/run/moss-b2-dev-XH601i/luna",
+       "Its code runs on this environment as it is, reloading when it changes, for 24 hours unless you renew it."
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "site": "devices/rpc.ts",
+   "card": {
+    "id": "card_engine0037",
+    "kind": "change",
+    "computer": null,
+    "origin": "user",
+    "issuedAt": 1000,
+    "expiresAt": null,
+    "change": "device-add",
+    "fields": {
+     "title": {
+      "type": "text",
+      "text": "Start a new group for your devices?"
+     },
+     "detail": {
+      "type": "list",
+      "items": [
+       "This environment can't stay in your devices' group: another device removed it, or its revoke couldn't get your devices' agreement. The environments you check are asked to move with it; leave out any you don't trust."
+      ]
+     }
+    },
+    "options": [
+     {
+      "id": "approve",
+      "kind": "approve",
+      "label": "Approve"
+     },
+     {
+      "id": "deny",
+      "kind": "deny",
+      "label": "Deny"
+     }
+    ],
+    "children": [
+     {
+      "id": "c1",
+      "label": "Server",
+      "checked": true
+     },
+     {
+      "id": "c2",
+      "label": "Mini",
+      "checked": true
+     }
+    ],
+    "say": {
+     "ask": "Start a new group for your devices?",
+     "labels": {
+      "title": "Request",
+      "detail": "Details"
+     },
+     "said": [
+      "title"
+     ]
+    },
+    "hash": "0000000000000000000000000000000000000000000000000000000000000000"
+   },
+   "drawn": [
+    {
+     "name": "title",
+     "label": "Request",
+     "value": {
+      "type": "text",
+      "text": "Start a new group for your devices?"
+     }
+    },
+    {
+     "name": "detail",
+     "label": "Details",
+     "value": {
+      "type": "list",
+      "items": [
+       "This environment can't stay in your devices' group: another device removed it, or its revoke couldn't get your devices' agreement. The environments you check are asked to move with it; leave out any you don't trust."
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "site": "devices/rpc.ts",
+   "card": {
+    "id": "card_engine0038",
+    "kind": "change",
+    "computer": null,
+    "origin": "user",
+    "issuedAt": 1000,
+    "expiresAt": null,
+    "change": "device-add",
+    "fields": {
+     "title": {
+      "type": "text",
+      "text": "Move this environment into a new group?"
+     },
+     "what": {
+      "type": "text",
+      "text": "The device named below was paired with another of your devices and moved into its group. The environments you check are asked to move too."
+     },
+     "detail": {
+      "type": "rows",
+      "rows": [
+       {
+        "label": "The device asking",
+        "value": "Server",
+        "name": true
+       }
+      ]
+     }
+    },
+    "options": [
+     {
+      "id": "approve",
+      "kind": "approve",
+      "label": "Approve"
+     },
+     {
+      "id": "deny",
+      "kind": "deny",
+      "label": "Deny"
+     }
+    ],
+    "say": {
+     "ask": "Move this environment into a new group?",
+     "labels": {
+      "title": "Request",
+      "what": "What it asks",
+      "detail": "Details"
+     },
+     "said": [
+      "title"
+     ]
+    },
+    "hash": "0000000000000000000000000000000000000000000000000000000000000000"
+   },
+   "drawn": [
+    {
+     "name": "title",
+     "label": "Request",
+     "value": {
+      "type": "text",
+      "text": "Move this environment into a new group?"
+     }
+    },
+    {
+     "name": "what",
+     "label": "What it asks",
+     "value": {
+      "type": "text",
+      "text": "The device named below was paired with another of your devices and moved into its group. The environments you check are asked to move too."
+     }
+    },
+    {
+     "name": "detail",
+     "label": "Details",
+     "value": {
+      "type": "rows",
+      "rows": [
+       {
+        "label": "The device asking",
+        "value": "Server",
+        "name": true
+       }
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "site": "devices/rpc.ts",
+   "card": {
+    "id": "card_engine0039",
+    "kind": "change",
+    "computer": null,
+    "origin": "user",
+    "issuedAt": 1000,
+    "expiresAt": null,
+    "change": "device-revoke",
+    "fields": {
+     "title": {
+      "type": "text",
+      "text": "Remove this device from your devices?"
+     },
+     "what": {
+      "type": "text",
+      "text": "Another of your devices asks to revoke the device named below."
+     },
+     "detail": {
+      "type": "rows",
+      "rows": [
+       {
+        "label": "The device to remove",
+        "value": "Thief",
+        "name": true
+       },
+       {
+        "label": "Asked by",
+        "value": "Studio",
+        "name": true
+       }
+      ]
+     }
+    },
+    "options": [
+     {
+      "id": "approve",
+      "kind": "approve",
+      "label": "Approve"
+     },
+     {
+      "id": "deny",
+      "kind": "deny",
+      "label": "Deny"
+     }
+    ],
+    "say": {
+     "ask": "Remove this device from your devices?",
+     "labels": {
+      "title": "Request",
+      "what": "What it asks",
+      "detail": "Details"
+     },
+     "said": [
+      "title"
+     ]
+    },
+    "hash": "0000000000000000000000000000000000000000000000000000000000000000"
+   },
+   "drawn": [
+    {
+     "name": "title",
+     "label": "Request",
+     "value": {
+      "type": "text",
+      "text": "Remove this device from your devices?"
+     }
+    },
+    {
+     "name": "what",
+     "label": "What it asks",
+     "value": {
+      "type": "text",
+      "text": "Another of your devices asks to revoke the device named below."
+     }
+    },
+    {
+     "name": "detail",
+     "label": "Details",
+     "value": {
+      "type": "rows",
+      "rows": [
+       {
+        "label": "The device to remove",
+        "value": "Thief",
+        "name": true
+       },
+       {
+        "label": "Asked by",
+        "value": "Studio",
+        "name": true
+       }
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "site": "devices/rpc.ts",
+   "card": {
+    "id": "card_engine0040",
+    "kind": "change",
+    "computer": null,
+    "origin": "user",
+    "issuedAt": 1000,
+    "expiresAt": null,
+    "change": "main-computer",
+    "fields": {
+     "title": {
+      "type": "text",
+      "text": "Make this environment the main environment?"
+     },
+     "detail": {
+      "type": "rows",
+      "rows": [
+       {
+        "label": "This environment",
+        "value": "Studio",
+        "name": true
+       }
+      ]
+     }
+    },
+    "options": [
+     {
+      "id": "approve",
+      "kind": "approve",
+      "label": "Approve"
+     },
+     {
+      "id": "deny",
+      "kind": "deny",
+      "label": "Deny"
+     }
+    ],
+    "say": {
+     "ask": "Make this environment the main environment?",
+     "labels": {
+      "title": "Request",
+      "detail": "Details"
+     },
+     "said": [
+      "title"
+     ]
+    },
+    "hash": "0000000000000000000000000000000000000000000000000000000000000000"
+   },
+   "drawn": [
+    {
+     "name": "title",
+     "label": "Request",
+     "value": {
+      "type": "text",
+      "text": "Make this environment the main environment?"
+     }
+    },
+    {
+     "name": "detail",
+     "label": "Details",
+     "value": {
+      "type": "rows",
+      "rows": [
+       {
+        "label": "This environment",
+        "value": "Studio",
+        "name": true
+       }
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "site": "devices/rpc.ts",
+   "card": {
+    "id": "card_engine0041",
+    "kind": "change",
+    "computer": null,
+    "origin": "user",
+    "issuedAt": 1000,
+    "expiresAt": null,
+    "change": "main-computer",
+    "fields": {
+     "title": {
+      "type": "text",
+      "text": "This environment was made the main environment from a terminal on 2026-01-01"
+     },
+     "detail": {
+      "type": "rows",
+      "rows": [
+       {
+        "label": "This environment",
+        "value": "Studio",
+        "name": true
+       }
+      ]
+     }
+    },
+    "options": [
+     {
+      "id": "approve",
+      "kind": "approve",
+      "label": "OK"
+     }
+    ],
+    "say": {
+     "ask": "This environment was made the main environment from a terminal on 2026-01-01",
+     "labels": {
+      "title": "Request",
+      "detail": "Details"
+     },
+     "said": [
+      "title"
+     ]
+    },
+    "hash": "0000000000000000000000000000000000000000000000000000000000000000"
+   },
+   "drawn": [
+    {
+     "name": "title",
+     "label": "Request",
+     "value": {
+      "type": "text",
+      "text": "This environment was made the main environment from a terminal on 2026-01-01"
+     }
+    },
+    {
+     "name": "detail",
+     "label": "Details",
+     "value": {
+      "type": "rows",
+      "rows": [
+       {
+        "label": "This environment",
+        "value": "Studio",
+        "name": true
+       }
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "site": "devices/rpc.ts",
+   "card": {
+    "id": "card_engine0042",
+    "kind": "change",
+    "computer": null,
+    "origin": "user",
+    "issuedAt": 1000,
+    "expiresAt": null,
+    "change": "peer-answer-key",
+    "fields": {
+     "title": {
+      "type": "text",
+      "text": "Accept a new key for MOSS?"
+     },
+     "what": {
+      "type": "text",
+      "text": "MOSS on the environment below has a new answer key. Compare the four words with what its Settings show. If you didn't reinstall it there or clear its data, say no."
+     },
+     "detail": {
+      "type": "rows",
+      "rows": [
+       {
+        "label": "Environment",
+        "value": "Alpha",
+        "name": true
+       },
+       {
+        "label": "Key",
+        "value": "civil reset hate evil",
+        "name": true
+       }
+      ]
+     }
+    },
+    "options": [
+     {
+      "id": "approve",
+      "kind": "approve",
+      "label": "Approve"
+     },
+     {
+      "id": "deny",
+      "kind": "deny",
+      "label": "Deny"
+     }
+    ],
+    "say": {
+     "ask": "Accept a new key for MOSS?",
+     "labels": {
+      "title": "Request",
+      "what": "What it asks",
+      "detail": "Details"
+     },
+     "said": [
+      "title"
+     ]
+    },
+    "hash": "0000000000000000000000000000000000000000000000000000000000000000"
+   },
+   "drawn": [
+    {
+     "name": "title",
+     "label": "Request",
+     "value": {
+      "type": "text",
+      "text": "Accept a new key for MOSS?"
+     }
+    },
+    {
+     "name": "what",
+     "label": "What it asks",
+     "value": {
+      "type": "text",
+      "text": "MOSS on the environment below has a new answer key. Compare the four words with what its Settings show. If you didn't reinstall it there or clear its data, say no."
+     }
+    },
+    {
+     "name": "detail",
+     "label": "Details",
+     "value": {
+      "type": "rows",
+      "rows": [
+       {
+        "label": "Environment",
+        "value": "Alpha",
+        "name": true
+       },
+       {
+        "label": "Key",
+        "value": "civil reset hate evil",
+        "name": true
+       }
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "site": "devices/rpc.ts",
+   "card": {
+    "id": "card_engine0043",
+    "kind": "change",
+    "computer": null,
+    "origin": "user",
+    "issuedAt": 1000,
+    "expiresAt": null,
+    "change": "plugin-confirm-adult",
+    "fields": {
+     "title": {
+      "type": "text",
+      "text": "Are you 18 or older?"
+     },
+     "detail": {
+      "type": "list",
+      "items": [
+       "Yes lets plugins marked for adults be switched on, on this environment."
+      ]
+     }
+    },
+    "options": [
+     {
+      "id": "approve",
+      "kind": "approve",
+      "label": "Approve"
+     },
+     {
+      "id": "deny",
+      "kind": "deny",
+      "label": "Deny"
+     }
+    ],
+    "say": {
+     "ask": "Are you 18 or older?",
+     "labels": {
+      "title": "Request",
+      "detail": "Details"
+     },
+     "said": [
+      "title"
+     ]
+    },
+    "hash": "0000000000000000000000000000000000000000000000000000000000000000"
+   },
+   "drawn": [
+    {
+     "name": "title",
+     "label": "Request",
+     "value": {
+      "type": "text",
+      "text": "Are you 18 or older?"
+     }
+    },
+    {
+     "name": "detail",
+     "label": "Details",
+     "value": {
+      "type": "list",
+      "items": [
+       "Yes lets plugins marked for adults be switched on, on this environment."
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "site": "devices/rpc.ts",
+   "card": {
+    "id": "card_engine0044",
+    "kind": "change",
+    "computer": null,
+    "origin": "user",
+    "issuedAt": 1000,
+    "expiresAt": null,
+    "change": "plugin-remove",
+    "fields": {
+     "title": {
+      "type": "text",
+      "text": "Remove this plugin?"
+     },
+     "source": {
+      "type": "rows",
+      "rows": [
+       {
+        "label": "Plugin",
+        "value": "tarot",
+        "name": true
+       },
+       {
+        "label": "Id",
+        "value": "tarot"
+       }
+      ]
+     },
+     "detail": {
+      "type": "list",
+      "items": [
+       "Its saved keys and settings on this environment are deleted. Its data is set aside.",
+       "You added it in your terminal."
+      ]
+     }
+    },
+    "options": [
+     {
+      "id": "approve",
+      "kind": "approve",
+      "label": "Approve"
+     },
+     {
+      "id": "deny",
+      "kind": "deny",
+      "label": "Deny"
+     }
+    ],
+    "say": {
+     "ask": "Remove this plugin?",
+     "labels": {
+      "title": "Request",
+      "source": "From",
+      "detail": "Details"
+     },
+     "said": [
+      "title"
+     ]
+    },
+    "hash": "0000000000000000000000000000000000000000000000000000000000000000"
+   },
+   "drawn": [
+    {
+     "name": "title",
+     "label": "Request",
+     "value": {
+      "type": "text",
+      "text": "Remove this plugin?"
+     }
+    },
+    {
+     "name": "source",
+     "label": "From",
+     "value": {
+      "type": "rows",
+      "rows": [
+       {
+        "label": "Plugin",
+        "value": "tarot",
+        "name": true
+       },
+       {
+        "label": "Id",
+        "value": "tarot"
+       }
+      ]
+     }
+    },
+    {
+     "name": "detail",
+     "label": "Details",
+     "value": {
+      "type": "list",
+      "items": [
+       "Its saved keys and settings on this environment are deleted. Its data is set aside.",
+       "You added it in your terminal."
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "site": "migration/old-home/offer.ts",
+   "card": {
+    "id": "card_engine0045",
+    "kind": "change",
+    "computer": null,
+    "origin": "user",
+    "issuedAt": 1000,
+    "expiresAt": null,
+    "change": "home-copy",
+    "fields": {
+     "title": {
+      "type": "text",
+      "text": "Bring your data over from Clover?"
+     },
+     "what": {
+      "type": "text",
+      "text": "MOSS found Clover's data on this environment: your bots, conversations, memory, routines, plugins and settings."
+     },
+     "detail": {
+      "type": "list",
+      "items": [
+       "Bring my data over: MOSS copies it. Clover's own folder is left exactly as it is, so Clover keeps working and stays your way back.",
+       "Start fresh: MOSS starts empty, and won't ask again.",
+       "Sign-ins, keys and paired devices stay with Clover: after the copy, MOSS lists which to set up again.",
+       "MOSS restarts once to finish the copy."
+      ]
+     }
+    },
+    "options": [
+     {
+      "id": "copy",
+      "kind": "approve",
+      "label": "Bring my data over"
+     },
+     {
+      "id": "fresh",
+      "kind": "deny",
+      "label": "Start fresh"
+     }
+    ],
+    "say": {
+     "ask": "Bring your data over from Clover?",
+     "labels": {
+      "title": "Request",
+      "what": "What it asks",
+      "detail": "Details"
+     },
+     "said": [
+      "title"
+     ]
+    },
+    "hash": "0000000000000000000000000000000000000000000000000000000000000000"
+   },
+   "drawn": [
+    {
+     "name": "title",
+     "label": "Request",
+     "value": {
+      "type": "text",
+      "text": "Bring your data over from Clover?"
+     }
+    },
+    {
+     "name": "what",
+     "label": "What it asks",
+     "value": {
+      "type": "text",
+      "text": "MOSS found Clover's data on this environment: your bots, conversations, memory, routines, plugins and settings."
+     }
+    },
+    {
+     "name": "detail",
+     "label": "Details",
+     "value": {
+      "type": "list",
+      "items": [
+       "Bring my data over: MOSS copies it. Clover's own folder is left exactly as it is, so Clover keeps working and stays your way back.",
+       "Start fresh: MOSS starts empty, and won't ask again.",
+       "Sign-ins, keys and paired devices stay with Clover: after the copy, MOSS lists which to set up again.",
+       "MOSS restarts once to finish the copy."
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "site": "plugin-host/api/confirm.ts",
+   "card": {
+    "id": "card_engine0046",
+    "kind": "confirm",
+    "computer": null,
+    "pluginId": "deck",
+    "origin": "plugin",
+    "issuedAt": 1000,
+    "expiresAt": null,
+    "fields": {
+     "title": {
+      "type": "text",
+      "text": "A plugin asks"
+     },
+     "what": {
+      "type": "text",
+      "text": "Shuffle the whole deck?"
+     },
+     "source": {
+      "type": "rows",
+      "rows": [
+       {
+        "label": "Plugin",
+        "value": "Deck"
+       },
+       {
+        "label": "Id",
+        "value": "deck"
+       },
+       {
+        "label": "Source",
+        "value": "local"
+       }
+      ]
+     }
+    },
+    "options": [
+     {
+      "id": "approve",
+      "kind": "approve",
+      "label": "Approve"
+     },
+     {
+      "id": "deny",
+      "kind": "deny",
+      "label": "Deny"
+     }
+    ],
+    "say": {
+     "ask": "A plugin asks",
+     "labels": {
+      "title": "Request",
+      "what": "What it asks",
+      "source": "From"
+     },
+     "said": [
+      "title"
+     ]
+    },
+    "hash": "0000000000000000000000000000000000000000000000000000000000000000"
+   },
+   "drawn": [
+    {
+     "name": "title",
+     "label": "Request",
+     "value": {
+      "type": "text",
+      "text": "A plugin asks"
+     }
+    },
+    {
+     "name": "what",
+     "label": "What it asks",
+     "value": {
+      "type": "text",
+      "text": "Shuffle the whole deck?"
+     }
+    },
+    {
+     "name": "source",
+     "label": "From",
+     "value": {
+      "type": "rows",
+      "rows": [
+       {
+        "label": "Plugin",
+        "value": "Deck"
+       },
+       {
+        "label": "Id",
+        "value": "deck"
+       },
+       {
+        "label": "Source",
+        "value": "local"
+       }
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "site": "plugin-host/api/settings.ts",
+   "card": {
+    "id": "card_engine0047",
+    "kind": "change",
+    "computer": null,
+    "origin": "user",
+    "issuedAt": 1000,
+    "expiresAt": null,
+    "change": "plugin-setting-host",
+    "fields": {
+     "title": {
+      "type": "text",
+      "text": "Change where this plugin sends its requests?"
+     },
+     "source": {
+      "type": "rows",
+      "rows": [
+       {
+        "label": "Plugin",
+        "value": "Notes",
+        "name": true
+       }
+      ]
+     },
+     "detail": {
+      "type": "list",
+      "items": [
+       "a.example → b.example"
+      ]
+     }
+    },
+    "options": [
+     {
+      "id": "approve",
+      "kind": "approve",
+      "label": "Approve"
+     },
+     {
+      "id": "deny",
+      "kind": "deny",
+      "label": "Deny"
+     }
+    ],
+    "say": {
+     "ask": "Change where this plugin sends its requests?",
+     "labels": {
+      "title": "Request",
+      "source": "From",
+      "detail": "Details"
+     },
+     "said": [
+      "title"
+     ]
+    },
+    "hash": "0000000000000000000000000000000000000000000000000000000000000000"
+   },
+   "drawn": [
+    {
+     "name": "title",
+     "label": "Request",
+     "value": {
+      "type": "text",
+      "text": "Change where this plugin sends its requests?"
+     }
+    },
+    {
+     "name": "source",
+     "label": "From",
+     "value": {
+      "type": "rows",
+      "rows": [
+       {
+        "label": "Plugin",
+        "value": "Notes",
+        "name": true
+       }
+      ]
+     }
+    },
+    {
+     "name": "detail",
+     "label": "Details",
+     "value": {
+      "type": "list",
+      "items": [
+       "a.example → b.example"
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "site": "plugin-host/registry-methods.ts",
+   "card": {
+    "id": "card_engine0048",
+    "kind": "change",
+    "computer": null,
+    "origin": "user",
+    "issuedAt": 1000,
+    "expiresAt": null,
+    "change": "plugin-index-remove",
+    "fields": {
+     "title": {
+      "type": "text",
+      "text": "Remove this index?"
+     },
+     "detail": {
+      "type": "list",
+      "items": [
+       "example.org/index"
+      ]
+     }
+    },
+    "options": [
+     {
+      "id": "approve",
+      "kind": "approve",
+      "label": "Approve"
+     },
+     {
+      "id": "deny",
+      "kind": "deny",
+      "label": "Deny"
+     }
+    ],
+    "say": {
+     "ask": "Remove this index?",
+     "labels": {
+      "title": "Request",
+      "detail": "Details"
+     },
+     "said": [
+      "title"
+     ]
+    },
+    "hash": "0000000000000000000000000000000000000000000000000000000000000000"
+   },
+   "drawn": [
+    {
+     "name": "title",
+     "label": "Request",
+     "value": {
+      "type": "text",
+      "text": "Remove this index?"
+     }
+    },
+    {
+     "name": "detail",
+     "label": "Details",
+     "value": {
+      "type": "list",
+      "items": [
+       "example.org/index"
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "site": "plugin-host/registry-methods.ts",
+   "card": {
+    "id": "card_engine0049",
+    "kind": "change",
+    "computer": null,
+    "origin": "user",
+    "issuedAt": 1000,
+    "expiresAt": null,
+    "change": "plugin-update",
+    "fields": {
+     "title": {
+      "type": "text",
+      "text": "Update this plugin?"
+     },
+     "what": {
+      "type": "text",
+      "text": "A newer version of this plugin is on npm."
+     },
+     "source": {
+      "type": "rows",
+      "rows": [
+       {
+        "label": "Plugin",
+        "value": "Notes",
+        "name": true
+       }
+      ]
+     },
+     "detail": {
+      "type": "list",
+      "items": [
+       "Its new code runs on the OK you gave before."
+      ]
+     }
+    },
+    "options": [
+     {
+      "id": "approve",
+      "kind": "approve",
+      "label": "Approve"
+     },
+     {
+      "id": "deny",
+      "kind": "deny",
+      "label": "Deny"
+     }
+    ],
+    "say": {
+     "ask": "Update this plugin?",
+     "labels": {
+      "title": "Request",
+      "what": "What it asks",
+      "source": "From",
+      "detail": "Details"
+     },
+     "said": [
+      "title"
+     ]
+    },
+    "hash": "0000000000000000000000000000000000000000000000000000000000000000"
+   },
+   "drawn": [
+    {
+     "name": "title",
+     "label": "Request",
+     "value": {
+      "type": "text",
+      "text": "Update this plugin?"
+     }
+    },
+    {
+     "name": "what",
+     "label": "What it asks",
+     "value": {
+      "type": "text",
+      "text": "A newer version of this plugin is on npm."
+     }
+    },
+    {
+     "name": "source",
+     "label": "From",
+     "value": {
+      "type": "rows",
+      "rows": [
+       {
+        "label": "Plugin",
+        "value": "Notes",
+        "name": true
+       }
+      ]
+     }
+    },
+    {
+     "name": "detail",
+     "label": "Details",
+     "value": {
+      "type": "list",
+      "items": [
+       "Its new code runs on the OK you gave before."
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "site": "registry/ok-cards.ts",
+   "card": {
+    "id": "card_engine0050",
+    "kind": "plugin-ok",
+    "computer": null,
+    "pluginId": "pack",
+    "origin": "user",
+    "issuedAt": 1000,
+    "expiresAt": null,
+    "fields": {
+     "title": {
+      "type": "text",
+      "text": "pack"
+     },
+     "what": {
+      "type": "list",
+      "items": [
+       "pack runs code on your environments."
+      ]
+     },
+     "source": {
+      "type": "text",
+      "text": "Found on disk"
+     }
+    },
+    "options": [
+     {
+      "id": "approve",
+      "kind": "approve",
+      "label": "Approve"
+     },
+     {
+      "id": "deny",
+      "kind": "deny",
+      "label": "Deny"
+     }
+    ],
+    "children": [
+     {
+      "id": "pack-1",
+      "label": "A",
+      "checked": true
+     },
+     {
+      "id": "pack-2",
+      "label": "B",
+      "checked": true
+     }
+    ],
+    "say": {
+     "ask": "pack",
+     "labels": {
+      "title": "Request",
+      "what": "What it asks",
+      "source": "From"
+     },
+     "said": [
+      "title"
+     ]
+    },
+    "hash": "0000000000000000000000000000000000000000000000000000000000000000"
+   },
+   "drawn": [
+    {
+     "name": "title",
+     "label": "Request",
+     "value": {
+      "type": "text",
+      "text": "pack"
+     }
+    },
+    {
+     "name": "what",
+     "label": "What it asks",
+     "value": {
+      "type": "list",
+      "items": [
+       "pack runs code on your environments."
+      ]
+     }
+    },
+    {
+     "name": "source",
+     "label": "From",
+     "value": {
+      "type": "text",
+      "text": "Found on disk"
+     }
+    }
+   ]
+  },
+  {
+   "site": "routines/engine.ts",
+   "card": {
+    "id": "card_engine0051",
+    "kind": "change",
+    "computer": "Beta",
+    "bot": "cook",
+    "ownedBy": [
+     "cook"
+    ],
+    "origin": "user",
+    "issuedAt": 1000,
+    "expiresAt": null,
+    "change": "routine-level",
+    "fields": {
+     "title": {
+      "type": "text",
+      "text": "Let a routine run at a higher level?"
+     },
+     "what": {
+      "type": "text",
+      "text": "The routine named below asks to run at automatic."
+     },
+     "detail": {
+      "type": "rows",
+      "rows": [
+       {
+        "label": "The routine",
+        "value": "Morning",
+        "name": true
+       }
+      ]
+     },
+     "computer": {
+      "type": "text",
+      "text": "Beta"
+     },
+     "command": {
+      "type": "code",
+      "code": "# Morning\n\nRead the news.",
+      "language": "markdown"
+     }
+    },
+    "options": [
+     {
+      "id": "approve",
+      "kind": "approve",
+      "label": "Approve"
+     },
+     {
+      "id": "deny",
+      "kind": "deny",
+      "label": "Deny"
+     }
+    ],
+    "say": {
+     "ask": "Let a routine run at a higher level?",
+     "labels": {
+      "title": "Request",
+      "what": "What it asks",
+      "detail": "Which one",
+      "computer": "Environment",
+      "command": "What it does"
+     },
+     "said": [
+      "title"
+     ]
+    },
+    "hash": "0000000000000000000000000000000000000000000000000000000000000000"
+   },
+   "drawn": [
+    {
+     "name": "title",
+     "label": "Request",
+     "value": {
+      "type": "text",
+      "text": "Let a routine run at a higher level?"
+     }
+    },
+    {
+     "name": "what",
+     "label": "What it asks",
+     "value": {
+      "type": "text",
+      "text": "The routine named below asks to run at automatic."
+     }
+    },
+    {
+     "name": "command",
+     "label": "What it does",
+     "value": {
+      "type": "code",
+      "code": "# Morning\n\nRead the news.",
+      "language": "markdown"
+     }
+    },
+    {
+     "name": "computer",
+     "label": "Environment",
+     "value": {
+      "type": "text",
+      "text": "Beta"
+     }
+    },
+    {
+     "name": "detail",
+     "label": "Which one",
+     "value": {
+      "type": "rows",
+      "rows": [
+       {
+        "label": "The routine",
+        "value": "Morning",
+        "name": true
+       }
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "site": "runtime-sdk/plugin-auth.ts",
+   "card": {
+    "id": "card_engine0052",
+    "kind": "change",
+    "computer": null,
+    "origin": "user",
+    "issuedAt": 1000,
+    "expiresAt": null,
+    "change": "plugin-sign-out",
+    "fields": {
+     "title": {
+      "type": "text",
+      "text": "Sign out of this plugin?"
+     },
+     "source": {
+      "type": "rows",
+      "rows": [
+       {
+        "label": "Plugin",
+        "value": "Notes",
+        "name": true
+       }
+      ]
+     },
+     "detail": {
+      "type": "list",
+      "items": [
+       "Its saved sign-in on this environment is deleted."
+      ]
+     }
+    },
+    "options": [
+     {
+      "id": "approve",
+      "kind": "approve",
+      "label": "Approve"
+     },
+     {
+      "id": "deny",
+      "kind": "deny",
+      "label": "Deny"
+     }
+    ],
+    "say": {
+     "ask": "Sign out of this plugin?",
+     "labels": {
+      "title": "Request",
+      "source": "From",
+      "detail": "Details"
+     },
+     "said": [
+      "title"
+     ]
+    },
+    "hash": "0000000000000000000000000000000000000000000000000000000000000000"
+   },
+   "drawn": [
+    {
+     "name": "title",
+     "label": "Request",
+     "value": {
+      "type": "text",
+      "text": "Sign out of this plugin?"
+     }
+    },
+    {
+     "name": "source",
+     "label": "From",
+     "value": {
+      "type": "rows",
+      "rows": [
+       {
+        "label": "Plugin",
+        "value": "Notes",
+        "name": true
+       }
+      ]
+     }
+    },
+    {
+     "name": "detail",
+     "label": "Details",
+     "value": {
+      "type": "list",
+      "items": [
+       "Its saved sign-in on this environment is deleted."
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "site": "settings-list/bot-tools.ts",
+   "card": {
+    "id": "card_engine0053",
+    "kind": "change",
+    "computer": null,
+    "session": "s_cook",
+    "bot": "cook",
+    "ownedBy": [
+     "cook"
+    ],
+    "origin": "user",
+    "issuedAt": 1000,
+    "expiresAt": null,
+    "change": "core-setting",
+    "fields": {
+     "title": {
+      "type": "text",
+      "text": "Change this setting?"
+     },
+     "detail": {
+      "type": "rows",
+      "rows": [
+       {
+        "label": "Setting",
+        "value": "Theme",
+        "name": true
+       },
+       {
+        "label": "New value",
+        "value": "Dark",
+        "name": true
+       }
+      ]
+     }
+    },
+    "options": [
+     {
+      "id": "approve",
+      "kind": "approve",
+      "label": "Approve"
+     },
+     {
+      "id": "deny",
+      "kind": "deny",
+      "label": "Deny"
+     }
+    ],
+    "say": {
+     "ask": "Change this setting?",
+     "labels": {
+      "title": "Request",
+      "detail": "Details"
+     },
+     "said": [
+      "title"
+     ]
+    },
+    "hash": "0000000000000000000000000000000000000000000000000000000000000000"
+   },
+   "drawn": [
+    {
+     "name": "title",
+     "label": "Request",
+     "value": {
+      "type": "text",
+      "text": "Change this setting?"
+     }
+    },
+    {
+     "name": "detail",
+     "label": "Details",
+     "value": {
+      "type": "rows",
+      "rows": [
+       {
+        "label": "Setting",
+        "value": "Theme",
+        "name": true
+       },
+       {
+        "label": "New value",
+        "value": "Dark",
+        "name": true
+       }
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "site": "settings-list/secrets-tool.ts",
+   "card": {
+    "id": "card_engine0054",
+    "kind": "tool",
+    "computer": "Beta",
+    "session": "s_cook",
+    "bot": "cook",
+    "ownedBy": [
+     "cook"
+    ],
+    "origin": "user",
+    "issuedAt": 1000,
+    "expiresAt": null,
+    "fields": {
+     "title": {
+      "type": "text",
+      "text": "Send a saved secret to this address?"
+     },
+     "detail": {
+      "type": "rows",
+      "rows": [
+       {
+        "label": "Secret",
+        "value": "mail"
+       }
+      ]
+     },
+     "command": {
+      "type": "code",
+      "code": "https://example.com/in"
+     }
+    },
+    "options": [
+     {
+      "id": "approve",
+      "kind": "approve",
+      "label": "Approve"
+     },
+     {
+      "id": "deny",
+      "kind": "deny",
+      "label": "Deny"
+     }
+    ],
+    "say": {
+     "ask": "Cook wants to send a saved secret to a web address on Beta",
+     "labels": {
+      "title": "Request",
+      "detail": "Which secret",
+      "command": "Address"
+     },
+     "said": [
+      "title"
+     ]
+    },
+    "hash": "0000000000000000000000000000000000000000000000000000000000000000"
+   },
+   "drawn": [
+    {
+     "name": "title",
+     "label": "Request",
+     "value": {
+      "type": "text",
+      "text": "Send a saved secret to this address?"
+     }
+    },
+    {
+     "name": "command",
+     "label": "Address",
+     "value": {
+      "type": "code",
+      "code": "https://example.com/in"
+     }
+    },
+    {
+     "name": "detail",
+     "label": "Which secret",
+     "value": {
+      "type": "rows",
+      "rows": [
+       {
+        "label": "Secret",
+        "value": "mail"
+       }
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "site": "surfaces/rpc.ts",
+   "card": {
+    "id": "card_engine0055",
+    "kind": "change",
+    "computer": "Studio",
+    "origin": "user",
+    "issuedAt": 1000,
+    "expiresAt": null,
+    "change": "answer-key-lost",
+    "binds": {
+     "computer": "Studio",
+     "method": "device.programKey.lost",
+     "params": "2395e7ac8530f885e4021a9620f9e9c7070be2e5bdd26ba035dbc733e3cdd76d"
+    },
+    "fields": {
+     "title": {
+      "type": "text",
+      "text": "Accept MOSS's new key on this environment?"
+     },
+     "what": {
+      "type": "text",
+      "text": "MOSS on this environment has a new answer key. Approve only if you reinstalled MOSS or cleared its data here."
+     },
+     "detail": {
+      "type": "rows",
+      "rows": [
+       {
+        "label": "Environment",
+        "value": "Studio",
+        "name": true
+       },
+       {
+        "label": "New key",
+        "value": "shell eagle stoop dose"
+       }
+      ]
+     }
+    },
+    "options": [
+     {
+      "id": "approve",
+      "kind": "approve",
+      "label": "Accept the new key"
+     },
+     {
+      "id": "deny",
+      "kind": "deny",
+      "label": "Keep the old key"
+     }
+    ],
+    "hash": "0000000000000000000000000000000000000000000000000000000000000000"
+   },
+   "drawn": [
+    {
+     "name": "title",
+     "label": "What",
+     "value": {
+      "type": "text",
+      "text": "Accept MOSS's new key on this environment?"
+     }
+    },
+    {
+     "name": "what",
+     "label": "Tool",
+     "value": {
+      "type": "text",
+      "text": "MOSS on this environment has a new answer key. Approve only if you reinstalled MOSS or cleared its data here."
+     }
+    },
+    {
+     "name": "detail",
+     "label": "Details",
+     "value": {
+      "type": "rows",
+      "rows": [
+       {
+        "label": "Environment",
+        "value": "Studio",
+        "name": true
+       },
+       {
+        "label": "New key",
+        "value": "shell eagle stoop dose"
+       }
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "site": "surfaces/rpc.ts",
+   "card": {
+    "id": "card_engine0056",
+    "kind": "change",
+    "computer": "Studio",
+    "origin": "user",
+    "issuedAt": 1000,
+    "expiresAt": null,
+    "change": "answer-key-lost",
+    "fields": {
+     "title": {
+      "type": "text",
+      "text": "MOSS's new key was accepted from your terminal"
+     },
+     "what": {
+      "type": "text",
+      "text": "Your terminal let MOSS register a new answer key on this environment. If you didn't run moss device key reset here, remove this environment from your devices on another one."
+     },
+     "detail": {
+      "type": "rows",
+      "rows": [
+       {
+        "label": "Environment",
+        "value": "Studio",
+        "name": true
+       },
+       {
+        "label": "New key",
+        "value": "kung lived xerox drank"
+       }
+      ]
+     }
+    },
+    "options": [
+     {
+      "id": "ok",
+      "kind": "approve",
+      "label": "OK"
+     }
+    ],
+    "say": {
+     "ask": "MOSS's new key was accepted from your terminal",
+     "labels": {
+      "title": "Request",
+      "what": "What it asks",
+      "detail": "Details"
+     },
+     "said": [
+      "title"
+     ]
+    },
+    "hash": "0000000000000000000000000000000000000000000000000000000000000000"
+   },
+   "drawn": [
+    {
+     "name": "title",
+     "label": "Request",
+     "value": {
+      "type": "text",
+      "text": "MOSS's new key was accepted from your terminal"
+     }
+    },
+    {
+     "name": "what",
+     "label": "What it asks",
+     "value": {
+      "type": "text",
+      "text": "Your terminal let MOSS register a new answer key on this environment. If you didn't run moss device key reset here, remove this environment from your devices on another one."
+     }
+    },
+    {
+     "name": "detail",
+     "label": "Details",
+     "value": {
+      "type": "rows",
+      "rows": [
+       {
+        "label": "Environment",
+        "value": "Studio",
+        "name": true
+       },
+       {
+        "label": "New key",
+        "value": "kung lived xerox drank"
+       }
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "site": "surfaces/rpc.ts",
+   "card": {
+    "id": "card_engine0057",
+    "kind": "change",
+    "computer": "Studio",
+    "origin": "user",
+    "issuedAt": 1000,
+    "expiresAt": null,
+    "change": "answer-key-rotate",
+    "binds": {
+     "computer": "Studio",
+     "method": "device.programKey.rotate",
+     "params": "2f8bf96dfed11ce0f39819e5d1cb81e8d7e71990d2f7471aaed1098b96a68076"
+    },
+    "fields": {
+     "title": {
+      "type": "text",
+      "text": "Replace MOSS's answer key"
+     },
+     "what": {
+      "type": "text",
+      "text": "Replace the key MOSS answers cards with on this environment? Approve only if you asked for this here."
+     },
+     "detail": {
+      "type": "rows",
+      "rows": [
+       {
+        "label": "Current key",
+        "value": "1e9e bb0f 45a7 acfc b88a 718a 7b64 6a3d"
+       },
+       {
+        "label": "New key",
+        "value": "90bc 3b65 1ed6 dd5c f41d 181d de68 2490"
+       },
+       {
+        "label": "Kept in",
+        "value": "app-keychain"
+       }
+      ]
+     }
+    },
+    "options": [
+     {
+      "id": "approve",
+      "kind": "approve",
+      "label": "Replace the key"
+     },
+     {
+      "id": "deny",
+      "kind": "deny",
+      "label": "Keep the current key"
+     }
+    ],
+    "hash": "0000000000000000000000000000000000000000000000000000000000000000"
+   },
+   "drawn": [
+    {
+     "name": "title",
+     "label": "What",
+     "value": {
+      "type": "text",
+      "text": "Replace MOSS's answer key"
+     }
+    },
+    {
+     "name": "what",
+     "label": "Tool",
+     "value": {
+      "type": "text",
+      "text": "Replace the key MOSS answers cards with on this environment? Approve only if you asked for this here."
+     }
+    },
+    {
+     "name": "detail",
+     "label": "Details",
+     "value": {
+      "type": "rows",
+      "rows": [
+       {
+        "label": "Current key",
+        "value": "1e9e bb0f 45a7 acfc b88a 718a 7b64 6a3d"
+       },
+       {
+        "label": "New key",
+        "value": "90bc 3b65 1ed6 dd5c f41d 181d de68 2490"
+       },
+       {
+        "label": "Kept in",
+        "value": "app-keychain"
+       }
+      ]
+     }
+    }
+   ]
+  }
+ ],
+ "invented": [
+  {
+   "site": "invented",
+   "card": {
+    "id": "card_invented0000",
+    "kind": "moon-landing",
+    "computer": "Beta",
+    "origin": "bot",
+    "bot": "cook",
+    "issuedAt": 1000,
+    "expiresAt": null,
+    "hash": "0000000000000000000000000000000000000000000000000000000000000000",
+    "options": [
+     {
+      "id": "yes",
+      "kind": "approve",
+      "label": "Land"
+     },
+     {
+      "id": "later",
+      "kind": "postpone",
+      "label": "Next week"
+     },
+     {
+      "id": "no",
+      "kind": "deny",
+      "label": "Not now"
+     }
+    ],
+    "fields": {
+     "title": {
+      "type": "text",
+      "text": "Land on the moon?"
+     },
+     "fuel": {
+      "type": "gauge",
+      "percent": 41,
+      "reserve": false,
+      "tanks": {
+       "left": 12.5,
+       "right": null
+      }
+     },
+     "crew": {
+      "type": "people",
+      "people": [
+       {
+        "name": "Ada",
+        "role": "pilot"
+       },
+       {
+        "name": "Lin",
+        "role": "cook"
+       }
+      ]
+     },
+     "view": {
+      "type": "picture",
+      "mime": "image/png",
+      "data": "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGNgYGD4DwABBAEAX+XDSwAAAABJRU5ErkJggg=="
+     },
+     "stops": [
+      "Orbit",
+      "Crater"
+     ],
+     "landing_speed": 3,
+     "note-to-self": "Bring pasta.",
+     "nothing": null,
+     "empty": {}
+    },
+    "say": {
+     "ask": "Cook wants to land on the moon",
+     "labels": {
+      "fuel": "Fuel left",
+      "crew": "Who comes along"
+     },
+     "always": "Always: Cook may land on the moon",
+     "said": []
+    },
+    "weather": {
+     "sky": "clear",
+     "wind": [
+      1,
+      2
+     ]
+    }
+   },
+   "drawn": [
+    {
+     "name": "title",
+     "label": "What",
+     "value": {
+      "type": "text",
+      "text": "Land on the moon?"
+     }
+    },
+    {
+     "name": "crew",
+     "label": "Who comes along",
+     "value": {
+      "type": "rows",
+      "rows": [
+       {
+        "label": "People › 1 › Name",
+        "value": "Ada"
+       },
+       {
+        "label": "People › 1 › Role",
+        "value": "pilot"
+       },
+       {
+        "label": "People › 2 › Name",
+        "value": "Lin"
+       },
+       {
+        "label": "People › 2 › Role",
+        "value": "cook"
+       },
+       {
+        "label": "Type",
+        "value": "people"
+       }
+      ]
+     }
+    },
+    {
+     "name": "empty",
+     "label": "Empty",
+     "value": {
+      "type": "rows",
+      "rows": [
+       {
+        "label": "Value",
+        "value": "None"
+       }
+      ]
+     }
+    },
+    {
+     "name": "fuel",
+     "label": "Fuel left",
+     "value": {
+      "type": "rows",
+      "rows": [
+       {
+        "label": "Percent",
+        "value": "41"
+       },
+       {
+        "label": "Reserve",
+        "value": "No"
+       },
+       {
+        "label": "Tanks › Left",
+        "value": "12.5"
+       },
+       {
+        "label": "Tanks › Right",
+        "value": "None"
+       },
+       {
+        "label": "Type",
+        "value": "gauge"
+       }
+      ]
+     }
+    },
+    {
+     "name": "landing_speed",
+     "label": "Landing speed",
+     "value": {
+      "type": "text",
+      "text": "3"
+     }
+    },
+    {
+     "name": "note-to-self",
+     "label": "Note to self",
+     "value": {
+      "type": "text",
+      "text": "Bring pasta."
+     }
+    },
+    {
+     "name": "nothing",
+     "label": "Nothing",
+     "value": {
+      "type": "text",
+      "text": "None"
+     }
+    },
+    {
+     "name": "stops",
+     "label": "Stops",
+     "value": {
+      "type": "list",
+      "items": [
+       "Orbit",
+       "Crater"
+      ]
+     }
+    },
+    {
+     "name": "view",
+     "label": "View",
+     "value": {
+      "type": "picture",
+      "mime": "image/png",
+      "data": "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGNgYGD4DwABBAEAX+XDSwAAAABJRU5ErkJggg=="
+     }
+    },
+    {
+     "name": "weather",
+     "label": "Weather",
+     "value": {
+      "type": "rows",
+      "rows": [
+       {
+        "label": "Sky",
+        "value": "clear"
+       },
+       {
+        "label": "Wind",
+        "value": "1\n2"
+       }
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "site": "invented",
+   "card": {
+    "id": "card_invented0001",
+    "kind": "x",
+    "computer": "Beta",
+    "origin": "bot",
+    "issuedAt": 1000,
+    "expiresAt": null,
+    "hash": "0000000000000000000000000000000000000000000000000000000000000000",
+    "options": [
+     {
+      "id": "go-ahead",
+      "kind": "approve"
+     },
+     {
+      "id": "no",
+      "kind": "deny",
+      "label": {
+       "fr": "Non",
+       "en": "No"
+      },
+      "cost": {
+       "amount": 3,
+       "unit": "euro"
+      }
+     }
+    ],
+    "fields": {
+     "someThing": {
+      "type": "chart",
+      "x": [
+       1,
+       2,
+       3
+      ]
+     }
+    }
+   },
+   "drawn": [
+    {
+     "name": "someThing",
+     "label": "Some thing",
+     "value": {
+      "type": "rows",
+      "rows": [
+       {
+        "label": "Type",
+        "value": "chart"
+       },
+       {
+        "label": "X",
+        "value": "1\n2\n3"
+       }
+      ]
+     }
+    },
+    {
+     "name": "answers",
+     "label": "Answers",
+     "value": {
+      "type": "rows",
+      "rows": [
+       {
+        "label": "No › Cost › Amount",
+        "value": "3"
+       },
+       {
+        "label": "No › Cost › Unit",
+        "value": "euro"
+       }
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "site": "invented",
+   "card": {
+    "id": "card_invented0002",
+    "kind": "moon-landing",
+    "computer": "Beta",
+    "origin": "bot",
+    "bot": "cook",
+    "issuedAt": 1000,
+    "expiresAt": null,
+    "hash": "0000000000000000000000000000000000000000000000000000000000000000",
+    "options": [
+     {
+      "id": "yes",
+      "kind": "approve",
+      "label": "Land"
+     },
+     {
+      "id": "later",
+      "kind": "postpone",
+      "label": "Next week"
+     },
+     {
+      "id": "no",
+      "kind": "deny",
+      "label": "Not now"
+     }
+    ],
+    "fields": {
+     "title": {
+      "type": "text",
+      "text": "Send this?",
+      "tone": "urgent"
+     },
+     "what": {
+      "type": "rows",
+      "rows": [
+       {
+        "label": "To",
+        "value": "Lin",
+        "verified": false
+       }
+      ]
+     },
+     "command": {
+      "type": "code",
+      "code": "ls",
+      "language": "sh",
+      "runAs": "admin"
+     }
+    }
+   },
+   "drawn": [
+    {
+     "name": "title",
+     "label": "What",
+     "value": {
+      "type": "rows",
+      "rows": [
+       {
+        "label": "Text",
+        "value": "Send this?"
+       },
+       {
+        "label": "Tone",
+        "value": "urgent"
+       },
+       {
+        "label": "Type",
+        "value": "text"
+       }
+      ]
+     }
+    },
+    {
+     "name": "what",
+     "label": "Tool",
+     "value": {
+      "type": "rows",
+      "rows": [
+       {
+        "label": "Rows › 1 › Label",
+        "value": "To"
+       },
+       {
+        "label": "Rows › 1 › Value",
+        "value": "Lin"
+       },
+       {
+        "label": "Rows › 1 › Verified",
+        "value": "No"
+       },
+       {
+        "label": "Type",
+        "value": "rows"
+       }
+      ]
+     }
+    },
+    {
+     "name": "command",
+     "label": "Command",
+     "value": {
+      "type": "rows",
+      "rows": [
+       {
+        "label": "Code",
+        "value": "ls"
+       },
+       {
+        "label": "Language",
+        "value": "sh"
+       },
+       {
+        "label": "Run as",
+        "value": "admin"
+       },
+       {
+        "label": "Type",
+        "value": "code"
+       }
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "site": "invented",
+   "card": {
+    "id": "card_invented0003",
+    "kind": "plugin-ok",
+    "computer": "Beta",
+    "origin": "bot",
+    "bot": "cook",
+    "issuedAt": 1000,
+    "expiresAt": null,
+    "hash": "0000000000000000000000000000000000000000000000000000000000000000",
+    "options": [
+     {
+      "id": "approve",
+      "kind": "approve",
+      "label": "Allow"
+     },
+     {
+      "id": "deny",
+      "kind": "deny",
+      "label": "Deny"
+     }
+    ],
+    "fields": {
+     "title": {
+      "type": "text",
+      "text": "Turn on?"
+     }
+    },
+    "children": [
+     {
+      "id": "pack-a",
+      "label": "Mail",
+      "checked": true
+     },
+     {
+      "id": "pack-b",
+      "label": "Mail",
+      "checked": false,
+      "reads": "your inbox"
+     }
+    ]
+   },
+   "drawn": [
+    {
+     "name": "title",
+     "label": "What",
+     "value": {
+      "type": "text",
+      "text": "Turn on?"
+     }
+    },
+    {
+     "name": "boxes",
+     "label": "Boxes",
+     "value": {
+      "type": "rows",
+      "rows": [
+       {
+        "label": "Mail › Reads",
+        "value": "your inbox"
+       }
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "site": "invented",
+   "card": {
+    "id": "card_invented0004",
+    "kind": "tool",
+    "computer": "Beta",
+    "origin": "bot",
+    "bot": "cook",
+    "issuedAt": 1000,
+    "expiresAt": null,
+    "hash": "0000000000000000000000000000000000000000000000000000000000000000",
+    "options": [
+     {
+      "id": "yes",
+      "kind": "approve",
+      "label": "Land"
+     },
+     {
+      "id": "later",
+      "kind": "postpone",
+      "label": "Next week"
+     },
+     {
+      "id": "no",
+      "kind": "deny",
+      "label": "Not now"
+     }
+    ],
+    "fields": {
+     "title": {
+      "type": "text",
+      "text": "Some words"
+     },
+     "what": {
+      "type": "text",
+      "text": "Some words"
+     },
+     "command": {
+      "type": "text",
+      "text": "Some words"
+     },
+     "computer": {
+      "type": "text",
+      "text": "Some words"
+     },
+     "risk": {
+      "type": "text",
+      "text": "Some words"
+     },
+     "reason": {
+      "type": "text",
+      "text": "Some words"
+     },
+     "source": {
+      "type": "text",
+      "text": "Some words"
+     },
+     "host": {
+      "type": "text",
+      "text": "Some words"
+     },
+     "paths": {
+      "type": "text",
+      "text": "Some words"
+     },
+     "detail": {
+      "type": "text",
+      "text": "Some words"
+     },
+     "expires": {
+      "type": "text",
+      "text": "Some words"
+     },
+     "rule": {
+      "type": "text",
+      "text": "Some words"
+     }
+    }
+   },
+   "drawn": [
+    {
+     "name": "title",
+     "label": "What",
+     "value": {
+      "type": "text",
+      "text": "Some words"
+     }
+    },
+    {
+     "name": "what",
+     "label": "Tool",
+     "value": {
+      "type": "text",
+      "text": "Some words"
+     }
+    },
+    {
+     "name": "command",
+     "label": "Command",
+     "value": {
+      "type": "text",
+      "text": "Some words"
+     }
+    },
+    {
+     "name": "computer",
+     "label": "Environment",
+     "value": {
+      "type": "text",
+      "text": "Some words"
+     }
+    },
+    {
+     "name": "risk",
+     "label": "Risk",
+     "value": {
+      "type": "text",
+      "text": "Some words"
+     }
+    },
+    {
+     "name": "reason",
+     "label": "Why",
+     "value": {
+      "type": "text",
+      "text": "Some words"
+     }
+    },
+    {
+     "name": "source",
+     "label": "From",
+     "value": {
+      "type": "text",
+      "text": "Some words"
+     }
+    },
+    {
+     "name": "host",
+     "label": "Site",
+     "value": {
+      "type": "text",
+      "text": "Some words"
+     }
+    },
+    {
+     "name": "paths",
+     "label": "Files",
+     "value": {
+      "type": "text",
+      "text": "Some words"
+     }
+    },
+    {
+     "name": "detail",
+     "label": "Details",
+     "value": {
+      "type": "text",
+      "text": "Some words"
+     }
+    },
+    {
+     "name": "expires",
+     "label": "Expires",
+     "value": {
+      "type": "text",
+      "text": "Some words"
+     }
+    },
+    {
+     "name": "rule",
+     "label": "What Always would keep",
+     "value": {
+      "type": "text",
+      "text": "Some words"
+     }
+    }
+   ]
+  },
+  {
+   "site": "invented",
+   "card": {
+    "id": "card_invented0005",
+    "kind": "tool",
+    "computer": "Beta",
+    "origin": "bot",
+    "bot": "cook",
+    "issuedAt": 1000,
+    "expiresAt": null,
+    "hash": "0000000000000000000000000000000000000000000000000000000000000000",
+    "options": [
+     {
+      "id": "yes",
+      "kind": "approve",
+      "label": "Land"
+     },
+     {
+      "id": "later",
+      "kind": "postpone",
+      "label": "Next week"
+     },
+     {
+      "id": "no",
+      "kind": "deny",
+      "label": "Not now"
+     }
+    ],
+    "fields": {
+     "title": {
+      "type": "code",
+      "code": "ls -la\n./run",
+      "language": "sh"
+     },
+     "what": {
+      "type": "code",
+      "code": "ls -la\n./run",
+      "language": "sh"
+     },
+     "command": {
+      "type": "code",
+      "code": "ls -la\n./run",
+      "language": "sh"
+     },
+     "computer": {
+      "type": "code",
+      "code": "ls -la\n./run",
+      "language": "sh"
+     },
+     "risk": {
+      "type": "code",
+      "code": "ls -la\n./run",
+      "language": "sh"
+     },
+     "reason": {
+      "type": "code",
+      "code": "ls -la\n./run",
+      "language": "sh"
+     },
+     "source": {
+      "type": "code",
+      "code": "ls -la\n./run",
+      "language": "sh"
+     },
+     "host": {
+      "type": "code",
+      "code": "ls -la\n./run",
+      "language": "sh"
+     },
+     "paths": {
+      "type": "code",
+      "code": "ls -la\n./run",
+      "language": "sh"
+     },
+     "detail": {
+      "type": "code",
+      "code": "ls -la\n./run",
+      "language": "sh"
+     },
+     "expires": {
+      "type": "code",
+      "code": "ls -la\n./run",
+      "language": "sh"
+     },
+     "rule": {
+      "type": "code",
+      "code": "ls -la\n./run",
+      "language": "sh"
+     }
+    }
+   },
+   "drawn": [
+    {
+     "name": "title",
+     "label": "What",
+     "value": {
+      "type": "code",
+      "code": "ls -la\n./run",
+      "language": "sh"
+     }
+    },
+    {
+     "name": "what",
+     "label": "Tool",
+     "value": {
+      "type": "code",
+      "code": "ls -la\n./run",
+      "language": "sh"
+     }
+    },
+    {
+     "name": "command",
+     "label": "Command",
+     "value": {
+      "type": "code",
+      "code": "ls -la\n./run",
+      "language": "sh"
+     }
+    },
+    {
+     "name": "computer",
+     "label": "Environment",
+     "value": {
+      "type": "code",
+      "code": "ls -la\n./run",
+      "language": "sh"
+     }
+    },
+    {
+     "name": "risk",
+     "label": "Risk",
+     "value": {
+      "type": "code",
+      "code": "ls -la\n./run",
+      "language": "sh"
+     }
+    },
+    {
+     "name": "reason",
+     "label": "Why",
+     "value": {
+      "type": "code",
+      "code": "ls -la\n./run",
+      "language": "sh"
+     }
+    },
+    {
+     "name": "source",
+     "label": "From",
+     "value": {
+      "type": "code",
+      "code": "ls -la\n./run",
+      "language": "sh"
+     }
+    },
+    {
+     "name": "host",
+     "label": "Site",
+     "value": {
+      "type": "code",
+      "code": "ls -la\n./run",
+      "language": "sh"
+     }
+    },
+    {
+     "name": "paths",
+     "label": "Files",
+     "value": {
+      "type": "code",
+      "code": "ls -la\n./run",
+      "language": "sh"
+     }
+    },
+    {
+     "name": "detail",
+     "label": "Details",
+     "value": {
+      "type": "code",
+      "code": "ls -la\n./run",
+      "language": "sh"
+     }
+    },
+    {
+     "name": "expires",
+     "label": "Expires",
+     "value": {
+      "type": "code",
+      "code": "ls -la\n./run",
+      "language": "sh"
+     }
+    },
+    {
+     "name": "rule",
+     "label": "What Always would keep",
+     "value": {
+      "type": "code",
+      "code": "ls -la\n./run",
+      "language": "sh"
+     }
+    }
+   ]
+  },
+  {
+   "site": "invented",
+   "card": {
+    "id": "card_invented0006",
+    "kind": "tool",
+    "computer": "Beta",
+    "origin": "bot",
+    "bot": "cook",
+    "issuedAt": 1000,
+    "expiresAt": null,
+    "hash": "0000000000000000000000000000000000000000000000000000000000000000",
+    "options": [
+     {
+      "id": "yes",
+      "kind": "approve",
+      "label": "Land"
+     },
+     {
+      "id": "later",
+      "kind": "postpone",
+      "label": "Next week"
+     },
+     {
+      "id": "no",
+      "kind": "deny",
+      "label": "Not now"
+     }
+    ],
+    "fields": {
+     "title": {
+      "type": "list",
+      "items": [
+       "one",
+       "two"
+      ]
+     },
+     "what": {
+      "type": "list",
+      "items": [
+       "one",
+       "two"
+      ]
+     },
+     "command": {
+      "type": "list",
+      "items": [
+       "one",
+       "two"
+      ]
+     },
+     "computer": {
+      "type": "list",
+      "items": [
+       "one",
+       "two"
+      ]
+     },
+     "risk": {
+      "type": "list",
+      "items": [
+       "one",
+       "two"
+      ]
+     },
+     "reason": {
+      "type": "list",
+      "items": [
+       "one",
+       "two"
+      ]
+     },
+     "source": {
+      "type": "list",
+      "items": [
+       "one",
+       "two"
+      ]
+     },
+     "host": {
+      "type": "list",
+      "items": [
+       "one",
+       "two"
+      ]
+     },
+     "paths": {
+      "type": "list",
+      "items": [
+       "one",
+       "two"
+      ]
+     },
+     "detail": {
+      "type": "list",
+      "items": [
+       "one",
+       "two"
+      ]
+     },
+     "expires": {
+      "type": "list",
+      "items": [
+       "one",
+       "two"
+      ]
+     },
+     "rule": {
+      "type": "list",
+      "items": [
+       "one",
+       "two"
+      ]
+     }
+    }
+   },
+   "drawn": [
+    {
+     "name": "title",
+     "label": "What",
+     "value": {
+      "type": "list",
+      "items": [
+       "one",
+       "two"
+      ]
+     }
+    },
+    {
+     "name": "what",
+     "label": "Tool",
+     "value": {
+      "type": "list",
+      "items": [
+       "one",
+       "two"
+      ]
+     }
+    },
+    {
+     "name": "command",
+     "label": "Command",
+     "value": {
+      "type": "list",
+      "items": [
+       "one",
+       "two"
+      ]
+     }
+    },
+    {
+     "name": "computer",
+     "label": "Environment",
+     "value": {
+      "type": "list",
+      "items": [
+       "one",
+       "two"
+      ]
+     }
+    },
+    {
+     "name": "risk",
+     "label": "Risk",
+     "value": {
+      "type": "list",
+      "items": [
+       "one",
+       "two"
+      ]
+     }
+    },
+    {
+     "name": "reason",
+     "label": "Why",
+     "value": {
+      "type": "list",
+      "items": [
+       "one",
+       "two"
+      ]
+     }
+    },
+    {
+     "name": "source",
+     "label": "From",
+     "value": {
+      "type": "list",
+      "items": [
+       "one",
+       "two"
+      ]
+     }
+    },
+    {
+     "name": "host",
+     "label": "Site",
+     "value": {
+      "type": "list",
+      "items": [
+       "one",
+       "two"
+      ]
+     }
+    },
+    {
+     "name": "paths",
+     "label": "Files",
+     "value": {
+      "type": "list",
+      "items": [
+       "one",
+       "two"
+      ]
+     }
+    },
+    {
+     "name": "detail",
+     "label": "Details",
+     "value": {
+      "type": "list",
+      "items": [
+       "one",
+       "two"
+      ]
+     }
+    },
+    {
+     "name": "expires",
+     "label": "Expires",
+     "value": {
+      "type": "list",
+      "items": [
+       "one",
+       "two"
+      ]
+     }
+    },
+    {
+     "name": "rule",
+     "label": "What Always would keep",
+     "value": {
+      "type": "list",
+      "items": [
+       "one",
+       "two"
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "site": "invented",
+   "card": {
+    "id": "card_invented0007",
+    "kind": "tool",
+    "computer": "Beta",
+    "origin": "bot",
+    "bot": "cook",
+    "issuedAt": 1000,
+    "expiresAt": null,
+    "hash": "0000000000000000000000000000000000000000000000000000000000000000",
+    "options": [
+     {
+      "id": "yes",
+      "kind": "approve",
+      "label": "Land"
+     },
+     {
+      "id": "later",
+      "kind": "postpone",
+      "label": "Next week"
+     },
+     {
+      "id": "no",
+      "kind": "deny",
+      "label": "Not now"
+     }
+    ],
+    "fields": {
+     "title": {
+      "type": "rows",
+      "rows": [
+       {
+        "label": "Name",
+        "value": "Cook",
+        "name": true
+       },
+       {
+        "label": "Size",
+        "value": "12 KB"
+       }
+      ]
+     },
+     "what": {
+      "type": "rows",
+      "rows": [
+       {
+        "label": "Name",
+        "value": "Cook",
+        "name": true
+       },
+       {
+        "label": "Size",
+        "value": "12 KB"
+       }
+      ]
+     },
+     "command": {
+      "type": "rows",
+      "rows": [
+       {
+        "label": "Name",
+        "value": "Cook",
+        "name": true
+       },
+       {
+        "label": "Size",
+        "value": "12 KB"
+       }
+      ]
+     },
+     "computer": {
+      "type": "rows",
+      "rows": [
+       {
+        "label": "Name",
+        "value": "Cook",
+        "name": true
+       },
+       {
+        "label": "Size",
+        "value": "12 KB"
+       }
+      ]
+     },
+     "risk": {
+      "type": "rows",
+      "rows": [
+       {
+        "label": "Name",
+        "value": "Cook",
+        "name": true
+       },
+       {
+        "label": "Size",
+        "value": "12 KB"
+       }
+      ]
+     },
+     "reason": {
+      "type": "rows",
+      "rows": [
+       {
+        "label": "Name",
+        "value": "Cook",
+        "name": true
+       },
+       {
+        "label": "Size",
+        "value": "12 KB"
+       }
+      ]
+     },
+     "source": {
+      "type": "rows",
+      "rows": [
+       {
+        "label": "Name",
+        "value": "Cook",
+        "name": true
+       },
+       {
+        "label": "Size",
+        "value": "12 KB"
+       }
+      ]
+     },
+     "host": {
+      "type": "rows",
+      "rows": [
+       {
+        "label": "Name",
+        "value": "Cook",
+        "name": true
+       },
+       {
+        "label": "Size",
+        "value": "12 KB"
+       }
+      ]
+     },
+     "paths": {
+      "type": "rows",
+      "rows": [
+       {
+        "label": "Name",
+        "value": "Cook",
+        "name": true
+       },
+       {
+        "label": "Size",
+        "value": "12 KB"
+       }
+      ]
+     },
+     "detail": {
+      "type": "rows",
+      "rows": [
+       {
+        "label": "Name",
+        "value": "Cook",
+        "name": true
+       },
+       {
+        "label": "Size",
+        "value": "12 KB"
+       }
+      ]
+     },
+     "expires": {
+      "type": "rows",
+      "rows": [
+       {
+        "label": "Name",
+        "value": "Cook",
+        "name": true
+       },
+       {
+        "label": "Size",
+        "value": "12 KB"
+       }
+      ]
+     },
+     "rule": {
+      "type": "rows",
+      "rows": [
+       {
+        "label": "Name",
+        "value": "Cook",
+        "name": true
+       },
+       {
+        "label": "Size",
+        "value": "12 KB"
+       }
+      ]
+     }
+    }
+   },
+   "drawn": [
+    {
+     "name": "title",
+     "label": "What",
+     "value": {
+      "type": "rows",
+      "rows": [
+       {
+        "label": "Name",
+        "value": "Cook",
+        "name": true
+       },
+       {
+        "label": "Size",
+        "value": "12 KB"
+       }
+      ]
+     }
+    },
+    {
+     "name": "what",
+     "label": "Tool",
+     "value": {
+      "type": "rows",
+      "rows": [
+       {
+        "label": "Name",
+        "value": "Cook",
+        "name": true
+       },
+       {
+        "label": "Size",
+        "value": "12 KB"
+       }
+      ]
+     }
+    },
+    {
+     "name": "command",
+     "label": "Command",
+     "value": {
+      "type": "rows",
+      "rows": [
+       {
+        "label": "Name",
+        "value": "Cook",
+        "name": true
+       },
+       {
+        "label": "Size",
+        "value": "12 KB"
+       }
+      ]
+     }
+    },
+    {
+     "name": "computer",
+     "label": "Environment",
+     "value": {
+      "type": "rows",
+      "rows": [
+       {
+        "label": "Name",
+        "value": "Cook",
+        "name": true
+       },
+       {
+        "label": "Size",
+        "value": "12 KB"
+       }
+      ]
+     }
+    },
+    {
+     "name": "risk",
+     "label": "Risk",
+     "value": {
+      "type": "rows",
+      "rows": [
+       {
+        "label": "Name",
+        "value": "Cook",
+        "name": true
+       },
+       {
+        "label": "Size",
+        "value": "12 KB"
+       }
+      ]
+     }
+    },
+    {
+     "name": "reason",
+     "label": "Why",
+     "value": {
+      "type": "rows",
+      "rows": [
+       {
+        "label": "Name",
+        "value": "Cook",
+        "name": true
+       },
+       {
+        "label": "Size",
+        "value": "12 KB"
+       }
+      ]
+     }
+    },
+    {
+     "name": "source",
+     "label": "From",
+     "value": {
+      "type": "rows",
+      "rows": [
+       {
+        "label": "Name",
+        "value": "Cook",
+        "name": true
+       },
+       {
+        "label": "Size",
+        "value": "12 KB"
+       }
+      ]
+     }
+    },
+    {
+     "name": "host",
+     "label": "Site",
+     "value": {
+      "type": "rows",
+      "rows": [
+       {
+        "label": "Name",
+        "value": "Cook",
+        "name": true
+       },
+       {
+        "label": "Size",
+        "value": "12 KB"
+       }
+      ]
+     }
+    },
+    {
+     "name": "paths",
+     "label": "Files",
+     "value": {
+      "type": "rows",
+      "rows": [
+       {
+        "label": "Name",
+        "value": "Cook",
+        "name": true
+       },
+       {
+        "label": "Size",
+        "value": "12 KB"
+       }
+      ]
+     }
+    },
+    {
+     "name": "detail",
+     "label": "Details",
+     "value": {
+      "type": "rows",
+      "rows": [
+       {
+        "label": "Name",
+        "value": "Cook",
+        "name": true
+       },
+       {
+        "label": "Size",
+        "value": "12 KB"
+       }
+      ]
+     }
+    },
+    {
+     "name": "expires",
+     "label": "Expires",
+     "value": {
+      "type": "rows",
+      "rows": [
+       {
+        "label": "Name",
+        "value": "Cook",
+        "name": true
+       },
+       {
+        "label": "Size",
+        "value": "12 KB"
+       }
+      ]
+     }
+    },
+    {
+     "name": "rule",
+     "label": "What Always would keep",
+     "value": {
+      "type": "rows",
+      "rows": [
+       {
+        "label": "Name",
+        "value": "Cook",
+        "name": true
+       },
+       {
+        "label": "Size",
+        "value": "12 KB"
+       }
+      ]
+     }
+    }
+   ]
+  }
+ ]
+}

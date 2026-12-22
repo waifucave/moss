@@ -23,6 +23,7 @@ import type { CanUseTool } from "@waifucave/clover-agent-sdk";
 import { isReadOnlyShellCommand } from "@waifucave/clover-agent-runtime";
 import { isReadOnlyPowerShellCommand } from "./powershell-read-only";
 import { getLongPathName } from "../platform/long-name";
+import { TOOL_TITLES } from "./card-words";
 import { LEVELS, canonicalJson, type Level, type Os, type SealedValue, type TurnOrigin } from "@waifucave/moss-protocol";
 import type { ActionEffect, ApprovalBroker } from "../contracts/approval-broker";
 import { ContractError } from "../contracts/common";
@@ -67,10 +68,7 @@ export const BUILTIN_TOOL_NAMES: readonly string[] = [...BUILTIN_EFFECTS.keys()]
 const COMMAND_TOOLS: ReadonlySet<string> = new Set(["Bash", "PowerShell", "Monitor"]);
 
 /** The card's title for each effect, from MOSS's own table. */
-const TITLES: Record<ActionEffect, string> = {
-  read: "Read files", search: "Search", think: "Plan", fetch: "Fetch a web page", edit: "Change files", move: "Move files",
-  delete: "Delete files", execute: "Run a command", screen: "Use the screen", purchase: "Make a purchase", other: "Use a tool",
-};
+const TITLES = TOOL_TITLES;
 
 /** The core's own tools a bot's host serves, beside the built-ins (§6.7), by what each does: listing is a read;
  *  stopping a task the bot started (`AgentManager.stop` refuses any session another bot or the user started) and
@@ -750,7 +748,7 @@ export function botApprovalCheck(
       // backend. It is carried as the `screen` effect (as a Browser tab's acting calls are) because that row is exactly this one and
       // the reviewer never answers it.
       known = start.kind === "contained" ? { effect: "think" }
-        : { effect: "screen", ruleKey: `${AGENT_START_KEY}${start.backend}`, what: `Start ${start.backend}: a coding agent outside MOSS's sandbox` };
+        : { effect: "screen", ruleKey: `${AGENT_START_KEY}${start.backend}`, what: AGENT_START_WHAT };
       if (start.kind === "card") {
         const req = botToolRequest(ctx, turnOrigin ?? "bot", tool, {}, {
           hostTools, ...(opts.home === undefined ? {} : { home: opts.home }), ...(opts.localComputer === undefined ? {} : { localComputer: opts.localComputer }),
@@ -758,10 +756,14 @@ export function botApprovalCheck(
         });
         // Kept for this bot and this backend, never the task (the broker matches a saved rule on the bot too).
         req.ruleKey = known.ruleKey!;
-        req.fields.what = { type: "code", code: plainOf(known.what!) };
-        // The whole task, as the agent gets it (a definition's words, then the bot's brief), never cut.
-        req.fields.detail = { type: "code", code: shownCode(start.text) };
-        req.fields.title = { type: "text", text: "Start an agent" };
+        req.fields.what = { type: "text", text: AGENT_START_WHAT };
+        // The whole task, as the agent gets it (a definition's words, then the bot's brief), never cut: a bot's words, so code, and
+        // words, so every screen draws them as ordinary text (`language: "text"`).
+        req.fields.detail = { type: "code", code: shownCode(start.text), language: "text" };
+        req.fields.title = { type: "text", text: AGENT_START_TITLE };
+        // The agent by its name where that is MOSS's own plugin's; any other is named by its id in a field, never in the sentence.
+        if (start.name === undefined) req.fields.source = { type: "rows", rows: [{ label: "Agent", value: plainOf(start.backend) }] };
+        req.words = { act: `start ${start.name ?? "a coding agent"}`, may: `start ${start.name ?? plainOf(start.backend)}`, labels: { what: "Good to know", detail: "What it is asked to do" }, said: ["title"] };
         // A card shows the whole task, so a task past what one holds is refused where a card would show it. Where none will
         // show (fully automatic, a kept "Always allow"), the task's length is no reason to refuse it: the broker's decision
         // with no card is asked first, and used as the decision.
@@ -791,6 +793,7 @@ export function botApprovalCheck(
     });
     if (known.ruleKey !== undefined) req.ruleKey = known.ruleKey;
     if (known.what !== undefined) req.fields.what = { type: "code", code: plainOf(known.what) };
+    if (known.act !== undefined) req.words = { ...req.words, act: known.act };
     if (known.source !== undefined && req.fields.source === undefined) req.fields.source = { type: "rows", rows: known.source.map((r) => ({ label: r.label, value: plainOf(r.value.toWellFormed()).slice(0, 4000), ...(r.name === true ? { name: true as const } : {}) })) };
     if (known.command !== undefined) req.fields.command = { type: "code", code: plainOf(known.command) };
     if (known.host !== undefined) req.fields.host = { type: "code", code: plainOf(known.host) };
@@ -815,6 +818,7 @@ export function botApprovalCheck(
         { label: "Started by", value: asking.bot === undefined ? "You" : said(asking.bot) },
         { label: "Folder", value: said(asking.folder) },
       ] };
+      req.words = { ...req.words, asker: "agent" };
     }
     // A call a tool's PAGE asked for (MCP Apps, `mcp-apps/`; the context carries `pageAsking`, set only by the core's own page
     // doors): the card says a page asks, never the model, and it is a card EVERY time with no "always": a saved "always allow"
@@ -824,6 +828,7 @@ export function botApprovalCheck(
     if (page !== undefined) {
       const said = (x: string) => plainOf(x.toWellFormed()).slice(0, 300);
       req.fields.reason = { type: "text", text: `A page shown by ${said(page.plugin)} asks to run ${said(tool.split("__").slice(2).join("__") || tool)}. The model didn't ask for this call; the page did.` };
+      req.words = { ...req.words, asker: "page" };
       req.cardAlways = true;
       delete req.ruleKey;
       req.options = [{ id: "approve", kind: "approve", label: "Approve" }, { id: "deny", kind: "deny", label: "Deny" }];
@@ -1064,6 +1069,10 @@ export function botApprovalCheck(
  *  as the call named it (plain, at most 64 characters), `reason` MOSS's own refusal, the words the model was given. */
 export const AGENT_START_REFUSED_EVENT = "agent_start_refused";
 
+/** What a start card says of the agent, beside the sentence that names it: MOSS's own words. */
+export const AGENT_START_TITLE = "Start an agent";
+export const AGENT_START_WHAT = "A coding agent works outside MOSS's sandbox.";
+
 /** The longest task a start card shows whole (a card's code field holds 64,000 characters); a longer one is refused where a card would show it. */
 export const AGENT_TASK_CARD_MAX = 60_000;
 
@@ -1072,7 +1081,7 @@ export type AgentStartClass =
   | { kind: "contained" }
   /** `take`: the start taken from the turn's budgets, called once every refusal before the card has passed (a task too
    *  long for its card first); a message is the budget's refusal. */
-  | { kind: "card"; backend: string; text: string; take?: () => string | undefined; /** The budgets' refusal, if any, without taking a start: asked before the card, and then `take` only once it is allowed. */ check?: () => string | undefined }
+  | { kind: "card"; backend: string; /** The agent's name where a sentence of the engine's may carry it (`trustedTitleName`: one of MOSS's own plugins). */ name?: string; text: string; take?: () => string | undefined; /** The budgets' refusal, if any, without taking a start: asked before the card, and then `take` only once it is allowed. */ check?: () => string | undefined }
   | { kind: "refused"; message: string };
 
 /** Where a bot's `SendMessage` goes, for the approvals (`sendMessageTarget`). */
@@ -1094,6 +1103,8 @@ interface Known {
   ruleKey?: string;
   /** The card's `what` and `host` lines, as code. */
   what?: string;
+  /** What the sentence says it wants to do (`CardWords.act`), in MOSS's own words. */
+  act?: string;
   /** Rows for the card's `source`, when the line says who or what it is about (values are their own text, never part of `what`). */
   source?: { label: string; value: string; name?: true }[];
   host?: string;
@@ -1206,6 +1217,7 @@ function messageKnown(
   // The session's title is a bot's or a model's own text: a row (a name), never a word of the engine's line. The level is the engine's.
   return {
     what: "SendMessage to another session",
+    act: "send a message to another session",
     source: [{ label: "Its title", value: target.label, name: true }, { label: "Its id", value: target.session }, { label: "Its level", value: theirs ?? "an unknown level" }, { label: "Its environment", value: target.computer }],
     cardAlways: true,
   };
@@ -1352,6 +1364,7 @@ export function botPathsJudge(
           paths: { type: "code", code: op.paths.slice(0, PATHS_MAX).map(plainOf).join("\n") + (op.paths.length > PATHS_MAX ? `\n… and ${op.paths.length - PATHS_MAX} more` : "") },
         };
         delete req.fields.detail;
+        if (op.resultFolder !== undefined) req.words = { ...req.words, act: "save files", said: ["title"], labels: { what: "From", paths: "Into" } };
         const d = await broker.request(req, signal === undefined ? {} : { signal });
         if (!d.allowed) {
           const action = op.resultFolder === undefined ? "The transfer" : "Saving files";
