@@ -2,92 +2,160 @@ import SwiftUI
 import XCTest
 @testable import MossPhoneKit
 
-/// The written line of a bot's steps on a clock of its own; the desktop's `step-line.test.ts` holds the same rows.
-final class StepLineTests: XCTestCase {
-    /// Plays steps that come at their times (ms) and looks when the line asks to be looked at: every line shown, with its time.
-    private func play(_ steps: [(Double, String)], until: Double, calm: Bool = false) -> [(at: Double, shown: String)] {
-        var out: [(at: Double, shown: String)] = []
-        var line = StepLine.begin(steps[0].1, at: 0)
-        var now = 0.0
+/// How a bot's messages move and what its thinking bubble says, on a clock of its own; the desktop's `motion.test.ts` and Android's
+/// `MessageMotionTest.kt` hold the same rows. The owner's values are not held by a row: they change in one place.
+final class MessageMotionTests: XCTestCase {
+    /// How far past its place a bubble with this damping swings, as a part of the way it had to go.
+    private func swing(_ z: Double) -> Double { z >= 1 ? 0 : exp(-Double.pi * z / (1 - z * z).squareRoot()) }
+
+    func testTheSwingFallsEvenlyWithTheDistance() {
+        let reach = Int(MessageMotion.reach)
+        let swings = (0...reach + 2).map { swing(MessageMotion.damping(MessageMotion.near($0))) }
+        XCTAssertGreaterThan(swings[0], 0)
+        for i in 0..<reach { XCTAssertEqual(swings[i] - swings[i + 1], swings[0] / Double(reach), accuracy: swings[0] * 0.02, "\(i)") }
+        for i in reach...reach + 2 { XCTAssertEqual(swings[i], 0, "from there on they only glide") }
+        XCTAssertEqual(MessageMotion.damping(1), 1 - MessageMotion.bounce, accuracy: 1e-9)
+    }
+
+    /// Plays what a bot does at its times (ms; `nil` words: a message came) and looks when the line asks to be looked at.
+    private func play(_ does: [(Double, String?)], until: Double = 10_000) -> [(at: Double, shown: String?)] {
+        var line = ThinkingLine(), out: [(at: Double, shown: String?)] = [], now = 0.0, rest = does
+        var next: Double?
         while now <= until {
-            let look = line.look(now, step: steps.last { $0.0 <= now }!.1, calm: calm)
-            line = look.line
-            if out.last?.shown != look.shown { out.append((now, look.shown)) }
-            let arrives = steps.first { $0.0 > now }?.0 ?? .infinity
-            now = min(now + (look.next ?? .infinity), arrives)
+            while let first = rest.first, first.0 <= now {
+                next = first.1.map { line.step($0, at: now) } ?? line.said(at: now)
+                rest.removeFirst()
+            }
+            if next == nil || line.shown != out.last?.shown { next = line.look(now) }
+            if out.isEmpty || out.last!.shown != line.shown { out.append((now, line.shown)) }
+            now = min(now + (next ?? .infinity), rest.first?.0 ?? .infinity)
+            next = line.look(now)
         }
         return out
     }
-    private func whole(_ shown: [(at: Double, shown: String)], _ steps: [(Double, String)]) -> [String] {
-        shown.map(\.shown).filter { s in steps.contains { $0.1 == s } }
+
+    func testAStepStandsLongEnoughToBeReadAndOnlyTheNewestFollows() {
+        let r = play([(0, "Thinking"), (200, "Reading a page"), (400, "Looking for files"), (600, "Starting OpenCode")])
+        XCTAssertEqual(r.map(\.shown), ["Thinking", "Starting OpenCode"])
+        XCTAssertEqual(r[1].at, ThinkingLine.Timing.reads, accuracy: 1)
+        // One that stood long enough gives way at once.
+        XCTAssertEqual(play([(0, "Thinking"), (3000, "Reading a page")])[1].at, 3000, accuracy: 1)
     }
 
-    func testAChatWithCookEachStepIsWrittenStandsIsDeletedAndTheNextIsWritten() {
-        let steps = [(0.0, "Thinking"), (1700.0, "Listing OpenCode's models"), (5000.0, "Starting OpenCode")]
-        let r = play(steps, until: 9000)
-        XCTAssertEqual(whole(r, steps), steps.map(\.1))
-        XCTAssertTrue(r.allSatisfy { x in steps.contains { $0.1.hasPrefix(x.shown) } || x.shown.isEmpty })
-        XCTAssertEqual(r.filter { $0.shown.isEmpty }.count, 3)
+    func testAMessageTakesTheBubbleAtOnceAndTheNextOneComesOnlyWhenNothingDoes() {
+        let r = play([(0, "Thinking"), (100, nil), (110, "Checking the cooking time")])
+        XCTAssertEqual(r.map(\.shown), ["Thinking", nil, "Checking the cooking time"])
+        XCTAssertEqual(r[1].at, 100, accuracy: 1)
+        XCTAssertEqual(r[2].at, 100 + ThinkingLine.Timing.soon, accuracy: 1)
+        // The next message comes sooner: no bubble between them.
+        XCTAssertEqual(play([(0, "Thinking"), (1000, nil), (1400, nil), (1800, nil)]).map(\.shown), ["Thinking", nil, "Thinking"])
     }
 
-    func testThirtyChangesASecondAtMostAndNothingIsDueWhileALineStands() {
-        let r = play([(0, "Thinking"), (3000, "Checking the environments")], until: 6000)
-        for (a, b) in zip(r, r.dropFirst()) { XCTAssertGreaterThanOrEqual(b.at - a.at, StepLine.Timing.frame - 0.001) }
-        XCTAssertNil(StepLine.standing("Thinking", at: 0).look(60_000, step: "Thinking").next)
-    }
-
-    func testAFinishedLineStandsAtLeastItsHold() throws {
-        let r = play([(0, "Thinking"), (50, "Searching the web")], until: 3000)
-        let at = try XCTUnwrap(r.firstIndex { $0.shown == "Thinking" })
-        XCTAssertGreaterThanOrEqual(r[at + 1].at - r[at].at, StepLine.Timing.hold)
-    }
-
-    func testOfFiveStepsWithinASecondTheLastIsShown() {
-        let steps = [(0.0, "Thinking"), (200.0, "Reading a page"), (400.0, "Looking for files"), (600.0, "Running commands"), (700.0, "Starting OpenCode")]
-        XCTAssertEqual(whole(play(steps, until: 4000), steps), ["Thinking", "Starting OpenCode"])
-    }
-
-    func testAStepThatComesWhileAnotherIsDeletedIsTheNextOneWritten() {
-        let steps = [(0.0, "Checking the environments"), (2000.0, "Reading a page"), (2100.0, "Starting OpenCode")]
-        XCTAssertEqual(whole(play(steps, until: 5000), steps), ["Checking the environments", "Starting OpenCode"])
-    }
-
-    func testWithReducedMotionTheWordsChangeWhole() {
-        XCTAssertEqual(play([(0, "Thinking"), (2000, "Starting OpenCode")], until: 4000, calm: true).map(\.shown), ["Thinking", "Starting OpenCode"])
+    func testNothingIsDueWhileItStandsAndNoneOnceTheBotAnswered() {
+        var line = ThinkingLine()
+        XCTAssertNil(line.step("Thinking", at: 0))
+        XCTAssertNil(line.look(60_000))
+        _ = line.step(nil, at: 60_001)
+        XCTAssertNil(line.shown)
+        XCTAssertNil(line.look(90_000))
     }
 
     @MainActor func testTheBubbleIsOneLineHighWhateverTheStepSays() {
-        func height(_ shown: String) -> CGFloat {
-            UIHostingController(rootView: StepWords(shown: shown, accent: "gold")).sizeThatFits(in: CGSize(width: 280, height: 400)).height
+        func height(_ step: String) -> CGFloat {
+            UIHostingController(rootView: ThinkingBubble(step: step)).sizeThatFits(in: CGSize(width: 280, height: 400)).height
         }
-        XCTAssertGreaterThan(height(""), 0)
-        for shown in ["", "T", "Thinking", "Comparing every train and every flight between two towns"] { XCTAssertEqual(height(shown), height("Thinking"), accuracy: 0.5, shown) }
+        for step in ["T", "Comparing every train and every flight between two towns"] { XCTAssertEqual(height(step), height("Thinking"), accuracy: 0.5, step) }
     }
 
-    /// The answer stands instead of the line at once, in whatever part of a step it comes; work after it has its line again.
-    @MainActor func testTheAnswerTakesTheLinesPlaceAtOnce() {
+    @MainActor private func alpha() -> (ConversationModel, String) {
         let bot = SampleData.bots[0]
-        let model = ConversationModel(source: .bot(bot), client: FakeEngineClient(scenario: .idle))
-        model.apply(.statusLine(subject: bot.mainSession, line: "Alpha is thinking"))
+        return (ConversationModel(source: .bot(bot), client: FakeEngineClient(scenario: .idle)), bot.mainSession)
+    }
+
+    /// The answer takes the bubble at once, in whatever part of a step it comes; work after it has its bubble again, a moment later.
+    @MainActor func testTheAnswerTakesTheBubblesPlaceAtOnce() async throws {
+        let (model, s) = alpha()
+        model.apply(.statusLine(subject: s, line: "Alpha is thinking"))
         XCTAssertEqual(model.stepLine, "Thinking")
-        model.apply(.turnStep(subject: bot.mainSession, text: "Starting OpenCode"))
+        model.apply(.turnStep(subject: s, text: "Starting OpenCode"))
         model.apply(.turnStep(subject: "another", text: "Reading a page"))
+        XCTAssertEqual(model.stepLine, "Thinking", "a step stands long enough to be read")
+        try await Task.sleep(for: .milliseconds(ThinkingLine.Timing.reads + 100))
         XCTAssertEqual(model.stepLine, "Starting OpenCode")
-        model.apply(.message(subject: bot.mainSession, ChatMessage(id: "a1", role: .bot, text: "It is running.", at: 5)))
+        model.apply(.message(subject: s, ChatMessage(id: "a1", role: .bot, text: "It is running.", at: 5)))
         XCTAssertNil(model.stepLine)
-        model.apply(.turnStep(subject: bot.mainSession, text: nil))
+        XCTAssertEqual(model.messages.last?.became, "Starting OpenCode")
+        model.apply(.turnStep(subject: s, text: nil))
+        model.apply(.turnStep(subject: s, text: "Checking the environments"))
         XCTAssertNil(model.stepLine)
-        model.apply(.turnStep(subject: bot.mainSession, text: "Checking the environments"))
+        try await Task.sleep(for: .milliseconds(ThinkingLine.Timing.soon + 100))
         XCTAssertEqual(model.stepLine, "Checking the environments")
-        model.apply(.statusLine(subject: bot.mainSession, line: nil))
-        model.apply(.statusLine(subject: bot.mainSession, line: "Alpha is thinking"))
+        model.apply(.statusLine(subject: s, line: nil))
+        XCTAssertNil(model.stepLine)
+        model.apply(.statusLine(subject: s, line: "Alpha is thinking"))
         XCTAssertEqual(model.stepLine, "Thinking")
     }
 
-    @MainActor func testACodingSessionHasNoSuchLine() {
+    /// Its bubbles come one by one; the answer takes their place, and what stands stays the same row.
+    @MainActor func testAnAnswerComesBubbleByBubble() {
+        let (model, s) = alpha()
+        model.apply(.statusLine(subject: s, line: "Alpha is thinking"))
+        model.apply(.replyBubble(subject: s, text: "Cut off before it began.", first: false))
+        XCTAssertTrue(model.messages.isEmpty)
+        model.apply(.replyBubble(subject: s, text: "Egg fried rice.\n\n", first: true))
+        XCTAssertNil(model.stepLine, "the thinking bubble is the message")
+        XCTAssertEqual(model.messages.last?.became, "Thinking")
+        let row = model.messages.last?.rowID
+        model.apply(.turnStep(subject: s, text: "Writing"))
+        model.apply(.replyBubble(subject: s, text: "Beat two eggs.\n\n", first: false))
+        model.apply(.replyBubble(subject: "another", text: "Not here.", first: false))
+        XCTAssertEqual(model.messages.map(\.text), ["Egg fried rice.\n\nBeat two eggs.\n\n"])
+        XCTAssertEqual(model.messages.last?.stood, 1)
+        XCTAssertNil(model.messages.last?.became, "it came soon enough: no thinking bubble between them")
+        model.apply(.message(subject: s, ChatMessage(id: "a1", role: .bot, text: "Egg fried rice.\n\nBeat two eggs.\n\nWant a list?", at: 5)))
+        XCTAssertEqual(model.messages.map(\.id), ["a1"])
+        XCTAssertEqual(model.messages.last?.rowID, row)
+        XCTAssertEqual(model.messages.last?.stood, 2)
+        XCTAssertEqual(model.messages.last?.coming, false)
+        // A turn that ended without its answer: the next one's bubbles begin anew.
+        model.apply(.replyBubble(subject: s, text: "Half.\n\n", first: true))
+        model.apply(.statusLine(subject: s, line: nil))
+        model.apply(.statusLine(subject: s, line: "Alpha is thinking"))
+        model.apply(.replyBubble(subject: s, text: "Whole.\n\n", first: true))
+        XCTAssertEqual(model.messages.map(\.text).suffix(1), ["Whole.\n\n"])
+        XCTAssertEqual(model.messages.count, 2)
+    }
+
+    /// Opened in the middle of an answer: the bubbles there are stand at once, and only later ones come in.
+    @MainActor func testBubblesThatWereThereStand() {
+        let (model, s) = alpha()
+        model.apply(.replyBubble(subject: s, text: "One.\n\nTwo.\n\n", first: true))
+        XCTAssertNil(model.messages.last?.cameAt)
+        model.apply(.replyBubble(subject: s, text: "Three.\n\n", first: false))
+        XCTAssertNotNil(model.messages.last?.cameAt)
+        XCTAssertEqual(model.messages.last?.stood, 2)
+        XCTAssertFalse(MessageMotion.comes(nil))
+        XCTAssertFalse(MessageMotion.comes(10, now: 10 + MessageMotion.fresh), "a row drawn again later stands")
+    }
+
+    /// Only a message sent from here comes out of the text field.
+    @MainActor func testThePersonsOwnMessageComesOutOfTheField() async {
+        let (model, s) = alpha()
+        model.draft = "Yes, a spring onion"
+        _ = await model.send()
+        model.apply(.message(subject: s, ChatMessage(id: "u1", role: .user, text: "Yes, a spring onion", at: 5)))
+        model.apply(.message(subject: s, ChatMessage(id: "u2", role: .user, text: "And rice", at: 6, device: "Laptop")))
+        XCTAssertEqual(model.messages.filter { $0.id.hasPrefix("u") }.map(\.sent), [true, false])
+    }
+
+    /// A coding session has none of it.
+    @MainActor func testACodingSessionStaysAsItIs() {
         let session = SampleData.sessions[0]
         let model = ConversationModel(source: .session(session), client: FakeEngineClient(scenario: .idle))
         model.apply(.statusLine(subject: session.id, line: "Working"))
         XCTAssertNil(model.stepLine)
+        model.apply(.message(subject: session.id, ChatMessage(id: "a1", role: .agent, text: "Done.", at: 5)))
+        model.apply(.message(subject: session.id, ChatMessage(id: "u1", role: .user, text: "Thanks", at: 6)))
+        XCTAssertTrue(model.messages.allSatisfy { $0.cameAt == nil && !$0.sent && $0.became == nil })
     }
 }

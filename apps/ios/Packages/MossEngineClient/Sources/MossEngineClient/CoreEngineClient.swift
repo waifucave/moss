@@ -501,6 +501,8 @@ public actor CoreEngineClient: EngineClient {
             emitDelivered(session) { $0.turnStarted(seqs, at: seq) }
         case .turnStep(let text):
             emit(.turnStep(subject: session, text: text))
+        case .replyBubble(let text, let first):
+            emit(.replyBubble(subject: session, text: text, first: first))
         case .turnEnded:
             emit(.statusLine(subject: session, line: nil))
             // Older hosts have no activity feed. Only use the numbered end event

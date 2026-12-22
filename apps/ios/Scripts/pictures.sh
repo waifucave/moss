@@ -259,7 +259,7 @@ for AP in light dark; do
   shoot $AP moss $MOSS conversation-top -screen conversation -scrollTop
   shoot $AP moss $MOSS conversation-top-reconnecting -screen conversation -scrollTop -reconnecting
   shoot $AP moss $MOSS conversation-midturn -screen conversation -scenario midTurn
-  record $AP moss $MOSS bot-steps 13 -screen conversation -open alpha -scenario botSteps
+  record $AP moss $MOSS message-motion 14 -screen conversation -open alpha -scenario botSteps
   shoot $AP moss $MOSS tool-activity -screen conversation -open alpha -scenario toolActivity
   shoot $AP moss $MOSS conversation-question -screen conversation -scenario questionSwitch
   shoot $AP moss $MOSS conversation-card-inline -screen conversation -scenario longCardChat

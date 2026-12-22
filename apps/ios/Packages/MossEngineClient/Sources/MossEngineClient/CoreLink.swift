@@ -56,6 +56,8 @@ public enum LinkItem: Sendable, Equatable {
     case turnEnded
     /// What a bot is doing right now, in the engine's words (`turn_step`); `nil`: it has answered.
     case turnStep(String?)
+    /// The next whole bubbles of the answer a bot is writing (`reply_bubble`); `first`: they begin it.
+    case replyBubble(String, first: Bool)
     /// A turn ended by the person's Stop (`stopReason` `aborted`): its "Interrupted" note.
     case turnAborted(ChatMessage)
     /// Messages already shown changed how they stand (`message_delivery`).

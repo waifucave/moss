@@ -185,6 +185,7 @@ enum Records {
             return reason == "aborted" ? .turnAborted(ChatMessage(id: i.id, role: .note, text: DeliveryWords.interrupted, at: i.at)) : .turnEnded
         case .turnStarted(let messages): return .turnStarted(messages: messages)
         case .turnStep(let text): return .turnStep(text)
+        case .replyBubble(let text, let first): return .replyBubble(text, first: first)
         case .messageDelivery(let messages, let state, let why):
             let change: DeliveryChange
             switch state { case .taken: change = .taken; case .waiting: change = .waiting; case .notDelivered: change = .notDelivered }

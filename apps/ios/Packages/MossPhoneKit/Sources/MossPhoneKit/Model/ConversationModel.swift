@@ -20,12 +20,20 @@ public final class ConversationModel {
 
     /// The turn's own line ("Alpha is thinking"), as the computer says it.
     public private(set) var turnLine: String?
-    /// What the bot is doing, as the engine says it, until the turn ends; "Thinking" until it says something.
-    private var step: String?
-    /// The bot answered in this turn: the line is gone until a newer step.
-    private var answered = false
-    /// The words of the bot's line now; `nil` once it answered. A coding session has none.
-    public var stepLine: String? { kind != .bot || answered ? nil : step ?? "Thinking" }
+    /// What the bot is doing, as the engine says it, until the turn ends: the words of its thinking bubble, and when they change.
+    private var thinking = ThinkingLine()
+    /// A step of this turn was heard: whatever comes now comes while the person is here.
+    @ObservationIgnored private var heard = false
+    @ObservationIgnored private var thinkingTask: Task<Void, Never>?
+    /// The words of the bot's thinking bubble now; `nil`: there is none (it answered, or its last message only just came). A coding
+    /// session has none.
+    public var stepLine: String? { kind != .bot ? nil : heardAny ? thinking.shown : "Thinking" }
+    /// Nothing of a turn was heard yet since the conversation opened: a bot at work says "Thinking".
+    private var heardAny = false
+    /// When something last moved here (seconds, the system's uptime): the bubbles make room for it.
+    @ObservationIgnored private(set) var movedAt = -1.0
+    /// The person's messages on their way from this phone.
+    @ObservationIgnored private var sending = 0
     // Calls can overlap or nest. A completed inner call returns to the preceding live one.
     private var toolMarks: [(id: String, icon: MossIcon)] = []
     var activeTool: MossIcon? { toolMarks.last?.icon }
@@ -206,9 +214,7 @@ public final class ConversationModel {
                 // A record the computer shows as set aside, which this conversation never read: its page is read again.
                 reread()
             } else {
-                messages.append(m); messages = AgentReport.named(messages)
-                // The answer has priority over the line, whatever is being written or deleted there.
-                if m.role == .bot, isRunning { answered = true }
+                hear(m)
             }
         case .eventsMissed:
             toolMarks.removeAll()
@@ -228,15 +234,33 @@ public final class ConversationModel {
         case .statusLine(let subject, let line) where subject == sessionID:
             if line == nil || turnLine == nil { toolMarks.removeAll() }
             turnLine = line
-            if line == nil { step = nil; answered = false }
+            if line == nil { think { $0.step(nil, at: $1) }; heard = false; comingEnded = true }
+            else if !heard { heard = true; think { $0.step("Thinking", at: $1) } }
             // A turn starting or ending is when a tab opens or closes: every other status line leaves the tabs alone.
             if (line != nil) != turnRunning {
                 turnRunning = line != nil
                 Task { await self.refreshBrowser() }
             }
         case .turnStep(let subject, let text) where subject == sessionID:
-            answered = text == nil
-            if let text { step = text }
+            heard = true
+            think { $0.step(text, at: $1) }
+        case .replyBubble(let subject, let text, let first) where subject == sessionID:
+            // Bubbles of a turn that ended without its answer (it runs again): the new turn's begin anew.
+            if first, comingEnded { messages.removeAll(where: \.coming) }
+            comingEnded = false
+            if let i = messages.lastIndex(where: \.coming) {
+                var m = messages[i]
+                m.text = first ? text : m.text + text
+                if !first { came(&m, after: messages[i]) }
+                messages[i] = m
+            } else if first {
+                var m = ChatMessage(id: "\(subject)#coming\(comings)", role: .bot, text: text, at: Int64(Date().timeIntervalSince1970 * 1000))
+                comings += 1
+                m.coming = true
+                // The first thing heard of a turn that ran already: it was there before this phone came, so it stands.
+                if heard { came(&m, after: nil) }
+                messages.append(m)
+            }
         case .questionChanged(let subject) where subject == sessionID:
             Task { await self.refreshQuestion() }
         case .questionResolved(let subject, let callId, let state) where subject == sessionID:
@@ -251,6 +275,63 @@ public final class ConversationModel {
             if case .bot(let b) = source, b.id == id { markGone() }
         default: break
         }
+    }
+
+    @ObservationIgnored private var comings = 0
+    @ObservationIgnored private var comingEnded = false
+    private static func uptime() -> Double { ProcessInfo.processInfo.systemUptime }
+
+    /// A message that comes while the person is here: where its first bubbles stand already, it takes their place.
+    private func hear(_ message: ChatMessage) {
+        var m = message
+        if kind == .bot, m.role == .user, m.device == nil, sending > 0 { m.sent = true; sending -= 1 }
+        let i = m.role == .bot && !m.text.isEmpty ? messages.lastIndex(where: \.coming) : nil
+        if kind == .bot {
+            if m.role == .bot { came(&m, after: i.map { messages[$0] }) } else { m.cameAt = Self.uptime(); movedAt = Self.uptime() }
+        }
+        if let i { m.row = messages[i].rowID; messages[i] = m } else { messages.append(m) }
+        messages = AgentReport.named(messages)
+        // The answer never waits for the bubble's words.
+        if m.role == .bot, isRunning { think { $0.step(nil, at: $1) } }
+    }
+
+    /// The bubbles a message of the bot's gains now: the first of them is the thinking bubble, when there is one.
+    private func came(_ m: inout ChatMessage, after before: ChatMessage?) {
+        m.stood = before.map { Markdown.pieces(Markdown.cachedBlocks($0.text)).count } ?? 0
+        // The answer is complete and says nothing new: what stands stays as it is.
+        if let before, before.text.trimmingCharacters(in: .whitespacesAndNewlines) == m.text.trimmingCharacters(in: .whitespacesAndNewlines) {
+            m.cameAt = before.cameAt; m.became = before.became; m.stood = before.stood
+            return
+        }
+        m.became = stepLine
+        m.cameAt = Self.uptime()
+        think { $0.said(at: $1) }
+    }
+
+    /// Changes the thinking bubble's words, now or when they are due.
+    private func think(_ change: (inout ThinkingLine, Double) -> Double?) {
+        guard kind == .bot else { return }
+        heardAny = true
+        thinkingTask?.cancel()
+        var line = thinking
+        let next = change(&line, Self.uptime() * 1000)
+        if (line.shown == nil) != (thinking.shown == nil) { movedAt = Self.uptime() }
+        if line != thinking { thinking = line }
+        guard let next else { return }
+        thinkingTask = Task { [weak self] in
+            try? await Task.sleep(for: .milliseconds(next + 1))
+            if !Task.isCancelled { self?.think { $0.look($1) } }
+        }
+    }
+
+    /// The bubbles of an answer being written are in no page: they stay after it, until the page holds the answer they begin.
+    private func withComing(_ page: [ChatMessage]) -> [ChatMessage] {
+        guard let coming = messages.last(where: \.coming) else { return page }
+        guard let i = page.lastIndex(where: { $0.role == .bot && $0.text.hasPrefix(coming.text.trimmingCharacters(in: .whitespacesAndNewlines)) && $0.at >= coming.at - 600_000 }),
+              page[(i + 1)...].allSatisfy({ $0.role != .user }) else { return page + [coming] }
+        var out = page
+        out[i].row = coming.rowID
+        return out
     }
 
     // MARK: Reading the page again
@@ -287,7 +368,7 @@ public final class ConversationModel {
                     if let seq = EarlierShown.seq(ofMessage: m.id), EarlierShown.isShown(seq) { continue }
                     fresh.append(m)
                 }
-                messages = AgentReport.named(fresh)
+                messages = AgentReport.named(withComing(fresh))
                 hasEarlier = page.hasMore
             } catch {
                 // Kept as it is; the next sign reads it again.
@@ -313,6 +394,7 @@ public final class ConversationModel {
         let quoted = reply
         let text = quoted?.attaching(to: body) ?? body
         let id = failedSend?.text == text ? failedSend!.id : makeID()
+        sending += 1
         do {
             try await client.send(session: sessionID, text: text, clientMessageId: id, images: staged.map(\.path), files: stagedFiles.map(\.path))
             if reply == quoted { reply = nil }
@@ -323,6 +405,7 @@ public final class ConversationModel {
             return true
         } catch {
             // The words stay in the composer so nothing is lost.
+            sending = max(0, sending - 1)
             failedSend = (text, id)
             errorText = "Your message wasn't sent. It is still here."
             return false

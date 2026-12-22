@@ -272,7 +272,9 @@ public actor FakeEngineClient: EngineClient {
         case .botSteps:
             paired = PairedComputer(name: SampleData.computerName, deviceName: SampleData.phoneName)
             cardList = []
-            conversations["s_alpha"] = []
+            let talk: [(MessageRole, String)] = [(.user, "What can I cook with eggs and rice?"), (.bot, "Egg fried rice. Ten minutes, one pan.\n\nCold rice from yesterday works even better than fresh.\n\nWant me to turn it into a shopping list?"),
+                                                 (.user, "No need, I have everything"), (.bot, "Perfect. Do you want something green in it?")]
+            conversations["s_alpha"] = talk.enumerated().map { ChatMessage(id: "talk-\($0.offset)", role: $0.element.0, text: $0.element.1, at: SampleData.ago(Int64(90 - $0.offset * 10))) }
         case .toolActivity:
             paired = PairedComputer(name: SampleData.computerName, deviceName: SampleData.phoneName)
             cardList = []
@@ -1469,12 +1471,22 @@ public actor FakeEngineClient: EngineClient {
         let session = "s_alpha"
         while !continuations.isEmpty {
             try? await Task.sleep(for: .seconds(1.5))
-            try? await send(session: session, text: "Start an OpenCode agent on ember", clientMessageId: UUID().uuidString, images: [], files: [])
-            for (step, wait) in [("Thinking", 1.7), ("Listing OpenCode's models", 2.9), ("Starting OpenCode", 2.4)] {
-                emit(.turnStep(subject: session, text: step))
-                try? await Task.sleep(for: .seconds(wait))
-            }
-            finishTurn(session: session, reply: "OpenCode is running on Beta with Muse Ember 1.1. I'll tell you when it's done.")
+            var mine = ChatMessage(id: UUID().uuidString, role: .user, text: "Yes, a spring onion", at: clock())
+            mine.sent = true
+            conversations[session, default: []].append(mine)
+            emit(.message(subject: session, mine))
+            statusLines[session] = "Alpha is thinking"
+            try? await Task.sleep(for: .seconds(0.5))
+            emit(.statusLine(subject: session, line: "Alpha is thinking"))
+            // The page the owner chose the motion on: a step, its next words, a message, a pause, a step, two messages in a row.
+            func wait(_ s: Double) async { try? await Task.sleep(for: .seconds(s)) }
+            func say(_ words: String, first: Bool = false) { emit(.replyBubble(subject: session, text: words + "\n\n", first: first)) }
+            let said = ["Good choice. Cut it small so it warms through quickly.", "The whole thing takes nine minutes.", "Anything you don't like in there?"]
+            emit(.turnStep(subject: session, text: "Thinking")); await wait(0.9)
+            emit(.turnStep(subject: session, text: "Looking at what goes with it")); await wait(1.5)
+            say(said[0], first: true); emit(.turnStep(subject: session, text: "Checking the cooking time")); await wait(2.9)
+            say(said[1]); await wait(0.42)
+            finishTurn(session: session, reply: said.joined(separator: "\n\n"))
         }
         playing = false
     }
