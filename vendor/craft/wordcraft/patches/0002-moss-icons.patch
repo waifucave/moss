@@ -1,0 +1,26 @@
+diff --git a/crates/ui-egui/src/icons.rs b/crates/ui-egui/src/icons.rs
+index f01a454..7d716b0 100644
+--- a/crates/ui-egui/src/icons.rs
++++ b/crates/ui-egui/src/icons.rs
+@@ -5,6 +5,7 @@ use std::borrow::Cow;
+ 
+ use craft::behavior::IconId;
+ mod glyphs;
++mod moss_icons;
+ 
+ use craft::ui::primitives::{AppIcons, Glyph, IconSpec, register_app_icons};
+ use craft::ui::style::UiTokens;
+diff --git a/crates/ui-egui/src/icons/glyphs.rs b/crates/ui-egui/src/icons/glyphs.rs
+index 4de5026..e333dd9 100644
+--- a/crates/ui-egui/src/icons/glyphs.rs
++++ b/crates/ui-egui/src/icons/glyphs.rs
+@@ -81,6 +81,9 @@ pub(super) struct TextIcon(pub(super) &'static str);
+ 
+ impl Glyph for TextIcon {
+     fn paint(&self, painter: &Painter, tokens: &UiTokens, rect: Rect, color: Color32, _mirrored: bool) {
++        if super::moss_icons::known(self.0) {
++            return super::moss_icons::paint(painter, rect, self.0, color, _mirrored);
++        }
+         // The framework passes `text.disabled` as `color` to a disabled button, and a glyph has no other way
+         // to learn that; then both inks go grey (the accent ink would stay bright on a disabled button).
+         let disabled = color == rgba_color(tokens.color.text.disabled);

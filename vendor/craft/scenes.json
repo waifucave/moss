@@ -1,0 +1,38 @@
+{
+  "gridcraft": [
+    {"name": "filter", "steps": [{"key": "Control+Shift+L"}, {"x": 145, "y": 60}]},
+    {"name": "menu", "steps": [{"x": 380, "y": 140, "button": "right"}]}
+  ],
+  "figcraft": [
+    {"name": "layer", "steps": [{"x": 437, "y": 481}, {"x": 126, "y": 224}]},
+    {"name": "tools", "steps": [{"x": 420, "y": 764}]},
+    {"name": "menu", "steps": [{"x": 27, "y": 25}]}
+  ],
+  "pdfcraft": [
+    {"name": "comments", "steps": [{"x": 1214, "y": 135}]},
+    {"name": "menu", "steps": [{"x": 126, "y": 61}]}
+  ],
+  "lightcraft": [
+    {"name": "masking", "steps": [{"x": 1216, "y": 220}]},
+    {"name": "info", "steps": [{"x": 1216, "y": 771}]},
+    {"name": "grid", "steps": [{"x": 62, "y": 776}]}
+  ],
+  "filmcraft": [
+    {"name": "clip", "steps": [{"x": 1152, "y": 781}]},
+    {"name": "wrench", "steps": [{"x": 752, "y": 655}]},
+    {"name": "import", "steps": [{"x": 74, "y": 19}]}
+  ],
+  "deckcraft": [
+    {"name": "insert", "steps": [{"x": 131, "y": 52}]},
+    {"name": "animations", "steps": [{"x": 395, "y": 52}]}
+  ],
+  "effectcraft": [
+    {"name": "view", "steps": [{"x": 315, "y": 12}]},
+    {"name": "home", "steps": [{"x": 55, "y": 44, "only": "before"}, {"x": 22, "y": 44, "only": "after"}]}
+  ],
+  "wordcraft": [
+    {"name": "bullets", "steps": [{"x": 582, "y": 86}]},
+    {"name": "insert", "steps": [{"x": 127, "y": 46}]},
+    {"name": "file", "steps": [{"x": 27, "y": 46}]}
+  ]
+}

@@ -1,0 +1,31 @@
+diff --git a/crates/ui-egui/src/icons.rs b/crates/ui-egui/src/icons.rs
+index 3f6a224..fa179b3 100644
+--- a/crates/ui-egui/src/icons.rs
++++ b/crates/ui-egui/src/icons.rs
+@@ -5,6 +5,8 @@ use egui::epaint::{PathShape, PathStroke};
+ use egui::{Color32, Painter, Pos2, Rect, Stroke, pos2, vec2};
+ use serde::{Deserialize, Serialize};
+ 
++mod moss_icons;
++
+ #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+ pub enum Icon {
+     // tools
+@@ -240,8 +242,17 @@ const SPARKLE: Pieces = &[&[(8.0, 1.5), (9.784, 8.0), (8.0, 14.5), (6.216, 8.0)]
+ #[cfg(test)]
+ const CONCAVE: [Pieces; 3] = [SELECTION_ARROW, SPEAKER, SPARKLE];
+ 
++/// The arrow of a stock dropdown, in the icon the other pickers have.
++pub fn combo_arrow(ui: &egui::Ui, rect: egui::Rect, visuals: &egui::style::WidgetVisuals, _open: bool) {
++    let side = rect.width().min(rect.height());
++    paint(ui.painter(), egui::Rect::from_center_size(rect.center(), egui::vec2(side, side)), Icon::ChevronDown, visuals.fg_stroke.color);
++}
++
+ /// Paint `icon` centred in `rect`.
+ pub fn paint(painter: &Painter, rect: Rect, icon: Icon, color: Color32) {
++    if cfg!(target_arch = "wasm32") {
++        return moss_icons::paint(painter, rect, icon, color);
++    }
+     let pen = Pen16 { painter, rect, color, width: 1.25 };
+     use Icon::*;
+     match icon {
