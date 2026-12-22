@@ -107,7 +107,7 @@ final class CardDrawingTests: XCTestCase {
 
     @MainActor
     func testABrokenCardSaysWhatIsWrongAndCanBePutAway() async throws {
-        let noAnswers = try XCTUnwrap(Card.read(json: #"{"id":"card_broken01","kind":"tool","fields":{"title":{"type":"text","text":"T"}},"options":[]}"#))
+        let noAnswers = try XCTUnwrap(Card.read(json: #"{"id":"card_broken01","kind":"tool","bot":"alpha","fields":{"title":{"type":"text","text":"T"}},"options":[]}"#))
         XCTAssertEqual(noAnswers.broken, "It came without any answers.")
         let halfAnswer = try XCTUnwrap(Card.read(json: #"{"id":"card_broken02","kind":"tool","fields":{},"options":[{"kind":"approve","label":"Yes"},{"id":"deny","kind":"deny","label":"No"}]}"#))
         XCTAssertEqual(halfAnswer.broken, "One of its answers came without a name.")
