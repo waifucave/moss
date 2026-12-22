@@ -60,7 +60,7 @@ If a bot asks for a password or key, use its [private entry card](/docs/secrets/
 
 ## Watching and controlling an environment
 
-A paired phone can also watch an environment's screen and drive it, with touches and the keyboard. On a Mac, the program that shares the screen is **MOSS Screen**, and you allow it two things in MOSS's Settings, where the row **Screen viewing** has an **Allow…** button: Screen Recording, to view the screen, and Accessibility, to control it. Until Screen Recording is allowed the phone says so instead of showing the screen. Without Accessibility the phone can still watch, and says that control needs it.
+A paired phone can also watch an environment's screen and drive it, with touches and the keyboard. In MOSS Code it is **Screen** under the environment you choose on **Environments**; in MOSS it is **Screen** at the top of **Files**. The phone goes to that environment and opens its screen; if it isn't paired with it yet, it offers to pair. On a Mac, the program that shares the screen is **MOSS Screen**, and you allow it two things in MOSS's Settings, where the row **Screen viewing** has an **Allow…** button: Screen Recording, to view the screen, and Accessibility, to control it. Until Screen Recording is allowed the phone says so instead of showing the screen. Without Accessibility the phone can still watch, and says that control needs it.
 
 **Allow…** opens a small window beside System Settings that says what to switch on, one thing after the other, and closes when both are on. If macOS asks to quit MOSS Screen, press either button; the window stays.
 

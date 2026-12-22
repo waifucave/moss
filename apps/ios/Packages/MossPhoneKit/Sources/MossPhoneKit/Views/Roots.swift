@@ -185,6 +185,8 @@ public struct MossRoot: View {
     @State private var recent: [String: String] = [:]
     @State private var showCards = false
     @State private var showNewBot = false
+    /// An environment's screen, opened from Files; it stays while the phone switches hosts.
+    @State private var environmentScreen: EnvironmentScreenModel?
     @State private var newBot: NewBotModel
     @State private var drafts = HostDraftStore()
     @State private var checked: Bool
@@ -381,7 +383,11 @@ public struct MossRoot: View {
                     }
                 }
                 // A sheet over the stack covers its cards (the Needs You sheet's own cards are not under it).
-                .environment(\.cardsCovered, railOpen || botTab != .chat || settingsBot != nil || showSearch || showSettings || showCards || showNewBot || showNotices)
+                .environment(\.cardsCovered, railOpen || botTab != .chat || settingsBot != nil || showSearch || showSettings || showCards || showNewBot || showNotices || environmentScreen != nil)
+                .sheet(item: $environmentScreen) { EnvironmentScreenSheet(model: $0, appName: "MOSS", app: .moss, simulatedCamera: !real) }
+                .environment(\.openEnvironmentScreen, { name in
+                    environmentScreen = EnvironmentScreenModel(name: name, client: client) { switchToHost($0) }
+                })
                 .sheet(isPresented: $showNotices) { NoticesSheet(model: notices, onDone: { showNotices = false }) }
                 .sheet(isPresented: $showSettings) {
                     SettingsScreen(
@@ -509,6 +515,8 @@ public struct MossCodeRoot: View {
     @State private var showSettings: Bool
     @State private var showNew: Bool
     @State private var showNewProject = false
+    /// An environment's screen, opened from Environments; it stays while the phone switches hosts.
+    @State private var environmentScreen: EnvironmentScreenModel?
     @State private var newSession: NewSessionModel
     /// The open conversation and drafts are scoped to the paired host.
     @State private var drafts: HostDraftStore
@@ -785,7 +793,7 @@ public struct MossCodeRoot: View {
         }
     }
 
-    private var cardsCovered: Bool { addingEnvironment || showCards || showSettings || showNew || showNewProject || showNotices || previewShard }
+    private var cardsCovered: Bool { addingEnvironment || showCards || showSettings || showNew || showNewProject || showNotices || previewShard || environmentScreen != nil }
 
     public var body: some View {
         Group {
@@ -807,6 +815,10 @@ public struct MossCodeRoot: View {
                 .sheet(isPresented: $previewShard) { NavigationStack { ShardCreator(model: settings) } }
                 // A sheet over the stack covers its cards (the Needs You sheet's own cards are not under it).
                 .environment(\.cardsCovered, cardsCovered)
+                .sheet(item: $environmentScreen) { EnvironmentScreenSheet(model: $0, appName: "MOSS Code", app: .code, simulatedCamera: !real) }
+                .environment(\.openEnvironmentScreen, { name in
+                    environmentScreen = EnvironmentScreenModel(name: name, client: client) { switchToHost($0) }
+                })
                 .sheet(isPresented: $showNotices) { NoticesSheet(model: notices, onDone: { showNotices = false }) }
                 .sheet(isPresented: $showCards) {
                     NeedsYouSheet(cards: cards, who: { c in c.session.flatMap { id in (real ? sessions.sessions : Fake.sessions).first { $0.id == id }?.title } ?? "A session" }, onDone: { showCards = false })

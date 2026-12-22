@@ -171,6 +171,15 @@
   font-variant-numeric: tabular-nums;
 }
 
+/* The words and the buttons stay on one line together, beside the numbers or under them. */
+.cl-screen__controls {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: var(--moss-space-s);
+  white-space: nowrap;
+}
+
 .cl-screen__away {
   display: flex;
   flex-direction: column;

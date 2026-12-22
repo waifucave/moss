@@ -9,10 +9,12 @@ extension ScreenWatchModel: Identifiable {
 public struct ScreenDisplaysScreen: View {
     @State private var model: ScreenDisplaysModel
     @State private var watching: ScreenWatchModel?
+    /// With one display, its live view opens by itself, once.
+    @State private var opensOnly: Bool
     let computerName: String
 
-    public init(model: ScreenDisplaysModel, computerName: String) {
-        _model = State(initialValue: model); self.computerName = computerName
+    public init(model: ScreenDisplaysModel, computerName: String, opensOnlyDisplay: Bool = false) {
+        _model = State(initialValue: model); self.computerName = computerName; _opensOnly = State(initialValue: opensOnlyDisplay)
     }
 
     public var body: some View {
@@ -40,6 +42,11 @@ public struct ScreenDisplaysScreen: View {
         .navigationTitle("Screen")
         .navigationBarTitleDisplayMode(.inline)
         .task { await model.load() }
+        .onChange(of: model.state) { _, state in
+            guard opensOnly, case .loaded(let displays) = state else { return }
+            opensOnly = false
+            if displays.count == 1 { watching = model.watchModel(for: displays[0]) }
+        }
         .fullScreenCover(item: $watching) { m in
             NavigationStack { ScreenWatchScreen(model: m, computerName: computerName) }
         }
