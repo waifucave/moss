@@ -1883,3 +1883,19 @@ button.cl-tab--start[data-selected] {
   padding: var(--moss-plugin-moss-bar-height) 0 0;
   background: var(--moss-color-surface);
 }
+
+/* Scroll bars: thin, and drawn only while their box moves (`scrolling.ts`). macOS draws wide ones when a mouse is attached, always
+   there; the room a bar needs is kept either way, so nothing shifts when it appears. Zero specificity: a strip that hides its bar keeps
+   it hidden. Linux and Windows have MOSS's own thin bars (`data-moss-bars`); a code block's and the panel's list wait for the scroll there too. */
+:where(:root:not([data-moss-bars])) :where(.cl-window *) {
+  scrollbar-width: thin;
+  scrollbar-color: transparent transparent;
+}
+
+:where(:root:not([data-moss-bars])) :where(.cl-window) :where([data-scrolling]) {
+  scrollbar-color: color-mix(in srgb, var(--moss-color-text) 26%, transparent) transparent;
+}
+
+:root[data-moss-bars] :is(.cl-conv-code__pre, .cl-panel-options):not([data-scrolling])::-webkit-scrollbar-thumb {
+  background-color: transparent;
+}

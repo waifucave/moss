@@ -22,6 +22,7 @@ import { conversationChrome, ConversationEdge, UltraThinMaterial, useConversatio
 import { ChromeActionRow, ChromeContext, SidebarButton, type ChromeApi, type ChromePartId } from "./chrome";
 import { IconChevronDown, IconSidebar } from "./icons";
 import { usePanelResize } from "./PanelResize";
+import { markScrolling } from "./scrolling";
 import { useSidebarResize } from "./SidebarResize";
 import { S } from "./strings";
 
@@ -295,6 +296,7 @@ export function Window({ sidebar, sidebarHidden = false, onShowSidebar, sidebarN
   // The sidebar's drawn width, measured: said once laid out and again only when it changes (no width animates, so a fold is one report).
   const sidebarBox = useRef<HTMLDivElement>(null);
   const rootBox = useRef<HTMLDivElement>(null);
+  useEffect(() => (rootBox.current ? markScrolling(rootBox.current) : undefined), []);
   const panelBox = useRef<HTMLElement>(null);
   const barBox = useRef<HTMLElement>(null);
   const toldBar = useRef<((px: number) => void) | undefined>(onBarHeight);
