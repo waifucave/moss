@@ -171,11 +171,11 @@ class OpenQuestionUiTest {
         }
         compose.waitForIdle()
 
-        compose.onNodeWithText("Which day suits you?").assertIsDisplayed()
+        // The question's own card, and its words small above the answer.
+        compose.onAllNodesWithText("Which day suits you?").assertCountEquals(2)
         compose.onNodeWithText("Morning or afternoon?").assertIsDisplayed()
         compose.onNodeWithText("Answered").assertIsDisplayed()
-        compose.onNodeWithText("Answer to: Which day suits you?").assertIsDisplayed()
-        compose.onNodeWithText("Answer to: Earlier question?").assertIsDisplayed()
+        compose.onNodeWithText("Earlier question?").assertIsDisplayed()
         compose.onNodeWithContentDescription("Your answer: Tuesday").assertIsDisplayed()
 
         // Once the bot is deleted, the deletion notice shows and the composer is gone.

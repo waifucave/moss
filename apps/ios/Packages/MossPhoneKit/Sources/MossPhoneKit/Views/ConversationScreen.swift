@@ -700,8 +700,8 @@ struct MessageRow: View {
             VStack(alignment: .trailing, spacing: ChatRhythm.sameSpeaker) {
                 // Several questions stand in the bubble, each over its answer: only one is named above it.
                 if let id = message.answersQuestion, (message.answers?.count ?? 1) == 1 {
-                    // The person's answer to (or skip of) a question asked above: said so, never read as a plain message.
-                    Label((answered[id] ?? message.answersQuestionText).map { "Answer to: \($0)" } ?? "Answer to a question", moss: .reply)
+                    // The person's answer to (or skip of) a question asked above: the question small above it.
+                    Text(answered[id] ?? message.answersQuestionText ?? "Answer to a question")
                         .font(.caption2).foregroundStyle(.secondary).lineLimit(1)
                 }
                 if let quote = parts.quote { QuoteStrip(text: quote) }

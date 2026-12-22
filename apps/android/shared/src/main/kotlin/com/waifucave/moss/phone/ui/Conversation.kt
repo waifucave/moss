@@ -658,15 +658,9 @@ internal fun MessageRow(
         ) {
             // Several questions stand in the bubble, each over its answer: only one is named above it.
             message.answersQuestion?.takeIf { (message.answers?.size ?: 1) == 1 }?.let { id ->
-                // The person's answer to (or skip of) a question asked above: said so, never read as a plain message.
-                val label = (answered[id] ?: message.answersQuestionText)?.let { "Answer to: $it" } ?: "Answer to a question"
-                Row(
-                    modifier = Modifier.padding(bottom = 2.dp).testTag("answer-caption"),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(4.dp),
-                ) {
-                    Icon(MossIcon.Reply.vector, null, tint = c.secondary, modifier = Modifier.size(12.dp))
-                    FadingText(label, MossType.small, c.secondary, maxLines = 1, softWrap = false)
+                // The person's answer to (or skip of) a question asked above: the question small above it.
+                Box(Modifier.padding(bottom = 2.dp).testTag("answer-caption")) {
+                    FadingText(answered[id] ?: message.answersQuestionText ?: "Answer to a question", MossType.small, c.secondary, maxLines = 1, softWrap = false)
                 }
             }
             if (quote != null) QuoteStrip(quote)
