@@ -1,5 +1,5 @@
 // The three editors the Office panels run, one per panel: Documents (WordCraft), Sheets (GridCraft), Slides (DeckCraft).
-// Documents and Slides are unmodified web builds from their GitHub releases (the manifest's `downloads`, fetched by the
+// Documents and Slides are MOSS's own web builds from the moss-craft releases (the manifest's `downloads`, fetched by the
 // engine on the person's press). Sheets is MOSS's own build of GridCraft (vendor/craft), shipped inside the plugin
 // (`bundled`), drawn in MOSS's look. What each one's files are called inside its download, the canvas id and global its page host mode looks up,
 // and which formats it opens and writes.
@@ -58,8 +58,8 @@ export const MEDIA = {
 export const APPS: readonly OfficeApp[] = [
   {
     id: "wordcraft", panel: "documents", title: "Documents", editor: "WordCraft", kind: "a word processor",
-    source: "github.com/storytold/wordcraft", version: "0.21.0", size: 44087302,
-    glue: "wordcraft-web-b872e7deba1bf0a8.js", wasm: "wordcraft-web-b872e7deba1bf0a8_bg.wasm",
+    source: "github.com/waifucave/moss-craft", version: "0.21.0", size: 44439297,
+    glue: "wordcraft-web-818e82b9be05e2a.js", wasm: "wordcraft-web-818e82b9be05e2a_bg.wasm",
     native: "docx", writes: ["docx", "odt"], importOnly: ["doc"], exports: ["pdf", "png", "md", "txt", "html", "rtf"],
     copies: ["docx", "odt", "rtf", "html", "md", "txt", "pdf"],
     mediaTypes: [MEDIA.docx, MEDIA.doc, MEDIA.odt], untitled: "Document",
@@ -67,7 +67,7 @@ export const APPS: readonly OfficeApp[] = [
   {
     id: "gridcraft", panel: "sheets", title: "Sheets", editor: "GridCraft", kind: "a spreadsheet editor",
     source: "github.com/storytold/gridcraft", version: "0.20.0", size: 14452431,
-    glue: "gridcraft-web-6924d78356f5e513.js", wasm: "gridcraft-web-6924d78356f5e513_bg.wasm",
+    glue: "gridcraft-web-144f359d42cadd97.js", wasm: "gridcraft-web-144f359d42cadd97_bg.wasm",
     native: "xlsx", writes: ["xlsx"], importOnly: ["xls", "ods", "xlsb", "csv", "tsv"], exports: ["pdf", "csv", "tsv", "html", "json"],
     copies: ["xlsx", "csv", "tsv", "json", "html"],
     mediaTypes: [MEDIA.xlsx, MEDIA.xls, MEDIA.ods], untitled: "Workbook",
@@ -75,8 +75,8 @@ export const APPS: readonly OfficeApp[] = [
   },
   {
     id: "deckcraft", panel: "slides", title: "Slides", editor: "DeckCraft", kind: "a presentation editor",
-    source: "github.com/storytold/deckcraft", version: "0.20.0", size: 14201850,
-    glue: "deckcraft-web-27935687ad1ad1bb.js", wasm: "deckcraft-web-27935687ad1ad1bb_bg.wasm",
+    source: "github.com/waifucave/moss-craft", version: "0.20.0", size: 14384685,
+    glue: "deckcraft-web-cd9996648839384e.js", wasm: "deckcraft-web-cd9996648839384e_bg.wasm",
     native: "pptx", writes: ["pptx"], importOnly: ["ppt", "pot", "pps"], exports: ["pdf", "png", "jpg", "gif", "deckcraft"],
     copies: ["pptx"],
     mediaTypes: [MEDIA.pptx, MEDIA.ppt], untitled: "Presentation",
@@ -152,7 +152,7 @@ export function aboutSize(bytes: number): string {
 export function creditOf(app: OfficeApp): string {
   return app.bundled !== undefined
     ? `Based on ${app.editor} by the ArtCraft team (MIT or Apache-2.0), built by MOSS from its ${app.version} source with MOSS's changes. Cells are drawn in Carlito by tyPoland Łukasz Dziedzic (SIL Open Font License 1.1, OFL-Carlito.txt).`
-    : `Based on ${app.editor} ${app.version} by the ArtCraft team (MIT or Apache-2.0), downloaded unmodified from its GitHub release.`;
+    : `Based on ${app.editor} ${app.version} by the ArtCraft team (MIT or Apache-2.0), in MOSS's own build of it.`;
 }
 
 /** The most a document the plugin opens may be: one message on the panel's channel (CHANNEL_MESSAGE_MAX_BYTES). */
