@@ -31,7 +31,9 @@ Messages from your other bots, and results from its routines, never cut it off t
 
 ## What it's doing
 
-While a bot works, a bubble under the conversation writes out what it is doing, in plain words, one step after the other. Always the newest step: the ones that passed quickly are left out. The answer takes the bubble's place the moment it is there. It is the same on your phone.
+While a bot works, a bubble at the end of the conversation says what it is doing, in plain words, one step after the other. Always the newest step: the ones that passed quickly are left out. When the bot has something to say, that same bubble becomes the message.
+
+A longer answer comes the way a person writes: one message after the other, each as soon as it is written. While more is on its way and takes a moment, the bubble with the current step is there again. It is the same on your phone. If your device is set to reduce motion, the messages appear without moving.
 
 A step is what the bot says it is thinking about, such as *Comparing two recipes*, or the tool it is using: *Searching the web*, *Reading notes.txt*, *Running commands*, *Listing OpenCode's models*, *Starting OpenCode*, *Making a routine*. It names a file or a website at most, never a folder, a command or what was searched for.
 
