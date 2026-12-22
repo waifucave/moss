@@ -7,6 +7,7 @@ import { SessionProcesses } from "../../src/auth/moss-caller";
 import { MossTokens } from "../../src/auth/moss-tokens";
 import { createMossServer, laneMethodHandlers } from "../../src/ipc/moss";
 import { ScreenHost, ScreenError, mountScreen } from "../../src/screen";
+import { SCREEN_RECORDING_PAGE, showForAdding } from "../../src/screen/binary";
 import { ACCESSIBILITY_OFF, PERMISSION_STOPPED, SCREEN_RECORDING_OFF } from "../../src/screen/permissions";
 import { FakeTransport, configFrame, flush, until } from "./fakes";
 import { grantingHelper } from "./permissions-fake";
@@ -46,6 +47,49 @@ describe("Screen Recording is off", () => {
     expect([...stale.asks, ...fresh.asks]).toEqual([]);
     await Bun.sleep(30);
     expect(starts).toBe(2);
+  });
+
+  function reads(first: { screenRecording: boolean; accessibility: boolean; restart?: boolean }) {
+    const state = { grants: first };
+    const clock = { t: 1_000_000 };
+    let starts = 0;
+    const g = grantingHelper(state);
+    const host = new ScreenHost({ transport: new FakeTransport(), now: () => clock.t, helper: { spawn: (io) => { starts++; return g.spawn(io); } } });
+    closers.push(() => host.close());
+    return { state, clock, host, g, starts: () => starts };
+  }
+
+  test("a helper that reads macOS's record itself is asked again and again without a new start, until the record changes", async () => {
+    const r = reads({ screenRecording: false, accessibility: false, restart: false });
+    for (let i = 0; i < 30; i++) { await r.host.permissions(); r.clock.t += 10_000; }
+    expect(r.starts()).toBe(1);
+    r.state.grants = { screenRecording: false, accessibility: false, restart: true };
+    await r.host.permissions();
+    expect(r.starts()).toBe(2);
+    // A new start that didn't help is not made again at every read.
+    for (let i = 0; i < 5; i++) { await r.host.permissions(); r.clock.t += 10_000; }
+    expect(r.starts()).toBe(2);
+  });
+
+  test("a helper that can't read it is started anew once a minute at most", async () => {
+    const r = reads({ screenRecording: false, accessibility: false });
+    for (let i = 0; i < 12; i++) { await r.host.permissions(); r.clock.t += 10_000; }
+    expect(r.starts()).toBe(3);
+  });
+
+  test("the settings list's reads take the kept answer; one that needs this moment's state reads", async () => {
+    const r = reads({ screenRecording: true, accessibility: true });
+    for (let i = 0; i < 20; i++) { await r.host.permissions({ kept: true }); r.clock.t += 10_000; }
+    expect(r.g.helper.ops("permissions")).toHaveLength(1);
+    await r.host.permissions();
+    expect(r.g.helper.ops("permissions")).toHaveLength(2);
+  });
+
+  test("the helper that asked stays while macOS's question is up", async () => {
+    const s = setup({ grants: { screenRecording: false, accessibility: false } });
+    await s.host.ask();
+    await Bun.sleep(60);
+    expect(s.helper.ops("shutdown")).toHaveLength(0);
   });
 
   test("a viewer and its input survive an ask and a stale read until capture stops", async () => {
@@ -311,7 +355,21 @@ describe("screen.permissions and screen.ask", () => {
     const asked = await s.mounted.handlers["screen.ask"]!({}, ctx);
     expect(asked).toEqual({ available: true, screenRecording: true, accessibility: false });
     expect(s.helper.ops("ask")).toHaveLength(1);
-    expect(s.helper.ops("permissions")).toHaveLength(3);
+    // The read before looked with a new start; the helper that asked stays, for macOS's question is its own.
+    expect(s.helper.ops("permissions")).toHaveLength(2);
+    expect(s.helper.ops("shutdown")).toHaveLength(1);
+  });
+
+  test("by hand: nothing is asked, the person is shown the app beside macOS's list", async () => {
+    const g = grantingHelper({ grants: { screenRecording: false, accessibility: false } });
+    let shown = 0;
+    const host = new ScreenHost({ transport: new FakeTransport(), helper: { spawn: g.spawn, addByHand: async () => { shown++; } } });
+    closers.push(() => host.close());
+    expect(await host.ask({ byHand: true })).toEqual({ available: true, screenRecording: false, accessibility: false });
+    expect([shown, g.asks.length]).toEqual([1, 0]);
+    const opened: string[][] = [];
+    await showForAdding("/a/MOSS Screen.app/Contents/MacOS/moss-screen", async (args) => { opened.push(args); });
+    expect(opened).toEqual([[SCREEN_RECORDING_PAGE], ["-R", "/a/MOSS Screen.app"]]);
   });
 
   test("ask is refused to anyone who is not the user, and the helper is not asked", async () => {

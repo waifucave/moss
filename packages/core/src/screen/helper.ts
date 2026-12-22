@@ -35,6 +35,8 @@ export interface ScreenHelperStart {
   spawn: SpawnHelper;
   /** The kind of computer; a choice without one is a Mac's. */
   os?: ScreenOs;
+  /** macOS: shows the helper's app in the Finder and opens the Screen Recording page, for the person who adds it to the list by hand. */
+  addByHand?: () => Promise<void>;
   /** Linux: reads the desktop session now (the helper is started in it); `undefined` when no one is signed in to a desktop. */
   desktop?: () => Promise<DesktopSession | undefined>;
   /** Linux: where the Wayland portal's restore token is kept (the engine's home), sent back to the helper on `start`, `ask` and `permissions`. */
@@ -173,8 +175,8 @@ export class HelperClient {
   private async grants(op: Record<string, unknown>, onTimeout: string, ms?: number): Promise<ScreenGrants> {
     const pending = this.wait((ev) => (ev.ev === "permissions" ? { value: ev } : undefined), ms ?? this.timeouts.permissionsMs ?? 5_000, onTimeout);
     this.send(op);
-    const ev = (await pending) as { screenRecording?: unknown; accessibility?: unknown };
-    return { screenRecording: ev.screenRecording === true, accessibility: ev.accessibility === true };
+    const ev = (await pending) as { screenRecording?: unknown; accessibility?: unknown; restart?: unknown };
+    return { screenRecording: ev.screenRecording === true, accessibility: ev.accessibility === true, ...(typeof ev.restart === "boolean" ? { restart: ev.restart } : {}) };
   }
 
   /** Starts the stream; resolves with what the helper says it started, rejects with its error. Only one request of this kind should be in flight.

@@ -5,7 +5,7 @@ import { FakeHelper, type Op } from "./fakes";
 
 /** A helper that says in its `ready` whether it is its own responsible process (what a helper that answers `permissions` does), and answers
  *  `permissions` and `ask` from `state`: an `ask` gives `afterAsk` (the person said yes at macOS's prompt). */
-export function grantingHelper(state: { grants: { screenRecording: boolean; accessibility: boolean }; afterAsk?: { screenRecording: boolean; accessibility: boolean }; responsible?: boolean; reportsGrants?: boolean }) {
+export function grantingHelper(state: { grants: { screenRecording: boolean; accessibility: boolean; restart?: boolean }; afterAsk?: { screenRecording: boolean; accessibility: boolean }; responsible?: boolean; reportsGrants?: boolean }) {
   const helper = new FakeHelper();
   const asks: number[] = [];
   const spawn: SpawnHelper = (io) => {

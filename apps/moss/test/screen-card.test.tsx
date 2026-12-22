@@ -17,7 +17,7 @@ async function card(first: ScreenGrantsRow | { waiting: true }, afterAsk?: Scree
   const calls: string[] = [];
   (window as unknown as { moss: Partial<MossBridge> }).moss = {
     screenGrants: async () => { calls.push("read"); return { ...first }; },
-    askScreenGrants: async () => { calls.push("ask"); return afterAsk ?? first; },
+    askScreenGrants: async (byHand?: boolean) => { calls.push(byHand === true ? "show" : "ask"); return afterAsk ?? first; },
   };
   const r = render(h(ScreenCard));
   await settle();
@@ -29,11 +29,13 @@ describe("MOSS's Screen card", () => {
     const grants = { available: true, screenRecording: false, accessibility: false };
     const c = await card(grants);
     await act(async () => { fireEvent.click(c.r.container.querySelector("[data-screen-button]")!); });
-    expect(c.r.container.textContent).toContain("reopens automatically");
+    expect(c.r.container.querySelector("[data-screen-state]")?.textContent).toBe("Switch on MOSS Screen in System Settings, under Screen Recording.");
+    expect(c.r.container.querySelector("[data-screen-hint]")?.textContent).toContain("Not in the list?");
+    await act(async () => { fireEvent.click(c.r.container.querySelector("[data-screen-show]")!); });
     grants.screenRecording = grants.accessibility = true;
     await act(async () => { window.dispatchEvent(new Event("focus")); });
     expect(c.r.container.querySelector("[data-screen-state]")?.textContent).toBe("Allowed");
-    expect(c.calls).toEqual(["read", "ask", "read"]);
+    expect(c.calls).toEqual(["read", "ask", "show", "read"]);
     c.r.unmount();
   });
 

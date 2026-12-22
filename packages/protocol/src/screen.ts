@@ -286,13 +286,13 @@ const ScreenPermissionsResult = z.object({
 export const SCREEN_PERMISSION_METHODS = {
   screenPermissions: defineMethod({
     name: "screen.permissions", owner: "L", roles: ["app"], userOnly: true,
-    params: z.object({}), result: ScreenPermissionsResult,
+    params: z.object({ /** The state of this moment; without it an answer of the last minutes may come back. */ fresh: z.boolean().optional() }), result: ScreenPermissionsResult,
     doc: "What macOS has granted MOSS Screen (Screen Recording, Accessibility). Reads only: it never raises a macOS prompt.",
   }),
   screenAsk: defineMethod({
     name: "screen.ask", owner: "L", roles: ["app"], userOnly: true, windowOnly: true, noSessions: true,
-    params: z.object({}), result: ScreenPermissionsResult,
-    doc: "The person pressed Allow…: asks macOS for Screen Recording and Accessibility for MOSS Screen (its own prompts), then answers as `screen.permissions` does. Nothing else asks.",
+    params: z.object({ /** The person didn't find MOSS Screen in macOS's list: nothing is asked, the page with the list opens and the Finder shows the app to add. */ byHand: z.boolean().optional() }), result: ScreenPermissionsResult,
+    doc: "The person pressed Allow…: asks macOS for Screen Recording and Accessibility for MOSS Screen (its own prompts), then answers as `screen.permissions` does. Nothing else asks. With `byHand` it asks nothing: it shows the person MOSS Screen, to add to the list themselves.",
   }),
 } as const;
 

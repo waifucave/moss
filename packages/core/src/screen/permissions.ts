@@ -5,10 +5,12 @@
 export interface ScreenGrants {
   screenRecording: boolean;
   accessibility: boolean;
+  /** Whether macOS has Screen Recording on for the helper while this process of it still goes without: only a new start gives it. `undefined`: it can't tell. */
+  restart?: boolean;
 }
 
 /** What `screen.permissions` and `screen.ask` answer. `available: false` (with the `reason`) where this computer has no helper. */
-export interface ScreenPermissionsAnswer extends ScreenGrants {
+export interface ScreenPermissionsAnswer extends Omit<ScreenGrants, "restart"> {
   available: boolean;
   reason?: string;
   /** Said only by a Windows or Linux computer (a Mac's answer has neither). */

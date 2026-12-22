@@ -36,6 +36,13 @@ final class PermissionsTests: XCTestCase {
         XCTAssertEqual(e.count, 3)
     }
 
+    func testItSaysWhenOnlyANewStartGivesItWhatThePersonSwitchedOn() {
+        let on = Permissions.State(screenRecording: true, accessibility: true, recorded: true)
+        let given = Permissions.State(screenRecording: false, accessibility: false, recorded: true)
+        let off = Permissions.State(screenRecording: false, accessibility: false, recorded: false)
+        XCTAssertEqual([on, given, off].map { Permissions.event($0)["restart"] as? Bool }, [false, true, false])
+    }
+
     func testReadingThePermissionsNeverBlocksOrThrows() {
         // `current()` only reads. On a runner the answer is whatever the runner's grants say; the row is that it answers.
         let s = Permissions.current()

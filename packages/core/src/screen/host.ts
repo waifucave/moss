@@ -284,6 +284,12 @@ const MAX_SHAPES = 64;
 const SLOW_SAID_MS = 5000;
 /** Input refused for want of Accessibility re-reads the grants at most this often, and holds at most this many inputs while it does. */
 export const GRANTS_REREAD_MS = 2000;
+/** An answer about the grants kept for a caller that doesn't need the state of this moment (the settings list, read again and again). */
+export const GRANTS_KEPT_MS = 5 * 60_000;
+/** A helper that can't say whether macOS's record changed is started anew for a read at most this often. */
+export const GRANTS_FRESH_MS = 60_000;
+/** The helper stays after it asked: macOS's question belongs to the program that asked. */
+export const ASKED_HOLD_MS = 3 * 60_000;
 const HELD_INPUT_MAX = 64;
 /** The person is at work while their last input is no older than this. */
 const INPUT_RECENT_MS = 10_000;
@@ -361,20 +367,29 @@ export class ScreenHost {
     }
   }
 
-  /** `screen.permissions`: what macOS has granted the helper (MOSS Screen). Reads only, never a prompt. */
-  permissions(): Promise<ScreenPermissionsAnswer> {
+  /** `screen.permissions`: what macOS has granted the helper (MOSS Screen). Reads only, never a prompt. `kept`: an answer of the last minutes will
+   *  do, so a reader that comes every few seconds keeps no helper running. */
+  permissions(o: { kept?: boolean } = {}): Promise<ScreenPermissionsAnswer> {
+    const k = this.kept;
+    if (o.kept === true && k !== undefined && this.now() - k.at < GRANTS_KEPT_MS) return Promise.resolve(k.answer);
     return this.grantsAnswer(false);
   }
 
-  /** `screen.ask`: asks macOS for the grants (its own prompts) and answers as `permissions` does. Only for a person's own press. */
-  ask(): Promise<ScreenPermissionsAnswer> {
-    return this.grantsAnswer(true);
+  /** `screen.ask`: asks macOS for the grants (its own prompts) and answers as `permissions` does. Only for a person's own press. `byHand`: the person
+   *  didn't find the helper in macOS's list: it is shown in the Finder beside that page, to be added there; nothing is asked. */
+  async ask(o: { byHand?: boolean } = {}): Promise<ScreenPermissionsAnswer> {
+    const show = o.byHand === true && this.unavailable === undefined ? (this.opts.helper as ScreenHelperStart).addByHand : undefined;
+    if (show === undefined) return this.grantsAnswer(o.byHand !== true);
+    await show();
+    return this.grantsAnswer(false);
   }
 
   /** The answer, with the kind of computer (and, on Linux, which desktop path) added where it isn't a Mac: a Mac's answer is unchanged. */
   private async grantsAnswer(ask: boolean): Promise<ScreenPermissionsAnswer> {
     const session: { type?: "x11" | "wayland" } = {};
     const answer = await this.grantsAnswerOf(ask, session);
+    // Only a Mac's answer is kept: elsewhere a read starts nothing, or the desktop's own dialog changes it.
+    if ((this.opts.helper as { os?: string }).os === undefined) this.kept = { at: this.now(), answer };
     // What the helper choice says it is (a Windows or Linux one), not the platform: a Mac's answer, and a stand-in helper's, say neither.
     const os = (this.opts.helper as { os?: "windows" | "linux" }).os;
     if (os === undefined) return answer;
@@ -402,7 +417,7 @@ export class ScreenHost {
       const helper = await this.ensureHelper();
       if (!helper.knowsPermissions) return { available: false, reason: "this screen helper can't say what is allowed", ...off };
       const { grants } = await this.checkedGrants(helper, ask);
-      return { available: true, ...grants };
+      return { available: true, screenRecording: grants.screenRecording, accessibility: grants.accessibility };
     } catch (e) {
       return { available: false, reason: e instanceof Error ? e.message : "the screen helper didn't answer", ...off };
     } finally {
@@ -460,17 +475,31 @@ export class ScreenHost {
     this.dialogHold = release;
   }
 
-  // macOS may keep reporting a pre-grant value for this process. Replace only an idle
-  // Mac helper, once per read. Never repeat the prompt on its replacement.
+  private kept: { at: number; answer: ScreenPermissionsAnswer } | undefined;
+  private askedAt = Number.NEGATIVE_INFINITY;
+
+  // macOS may keep reporting a pre-grant value for this process. Replace only an idle Mac helper, once per read, and only when that can change the
+  // answer: the helper says macOS's record has changed (`restart`), or it can't say and the last replacement is `GRANTS_FRESH_MS` ago. Never repeat
+  // the prompt on its replacement, and never replace the one that has just asked before the person answered.
   private refreshPending = false;
+  private freshAt = Number.NEGATIVE_INFINITY;
+  /** Whether a new start gave what `restart` promised: one that didn't is not tried again at every read. */
+  private freshHelped = true;
+  private wantsFresh(g: ScreenGrants): boolean {
+    if (g.screenRecording || g.restart === false) return false;
+    return (g.restart === true && this.freshHelped) || this.now() - this.freshAt >= GRANTS_FRESH_MS;
+  }
   private async checkedGrants(helper: HelperClient, ask: boolean) {
     let grants = await (ask ? helper.ask() : helper.permissions());
     if (this.helper === helper && (this.opts.helper as ScreenHelperStart).os === undefined) {
-      this.refreshPending ||= ask || !grants.screenRecording;
+      if (ask) this.askedAt = this.freshAt = this.now();
+      this.refreshPending ||= !ask && this.wantsFresh(grants);
       if (this.refreshPending && this.busy === 1 && !this.capture && !this.settling && !this.viewers.size) {
         this.retireHelper();
+        this.freshAt = this.now();
         helper = await this.ensureHelper();
         grants = await helper.permissions();
+        this.freshHelped = grants.screenRecording || grants.restart !== true;
       }
     }
     if (this.helper === helper) {
@@ -1261,6 +1290,7 @@ export class ScreenHost {
         if (this.helper !== helper || this.capture !== cap) return;
         this.grants = g;
         this.grantsReadAt = this.now();
+        this.kept = undefined;
         if (!g.screenRecording) for (const viewer of [...cap.viewers]) this.removeViewer(viewer, "failed", PERMISSION_STOPPED, true);
       },
       () => undefined,
@@ -1434,7 +1464,7 @@ export class ScreenHost {
       this.idleTimer = undefined;
       if (this.capture !== undefined || this.settling !== undefined || this.viewers.size > 0 || this.busy > 0) return;
       this.retireHelper();
-    }, this.tuning.idleMs);
+    }, Math.max(this.tuning.idleMs, this.askedAt + ASKED_HOLD_MS - this.now()));
     (this.idleTimer as { unref?: () => void }).unref?.();
   }
 }

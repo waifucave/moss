@@ -650,7 +650,7 @@ export function SettingsEntry({ props }: { props: SettingsEntryProps }) {
             },
           }
         : {})}
-      {...(core ? { screenCall: (method: string) => (core.call as (m: string, p: unknown) => Promise<unknown>)(method, {}) } : {})}
+      {...(core ? { screenCall: (method: string, params: Record<string, unknown> = {}) => (core.call as (m: string, p: unknown) => Promise<unknown>)(method, params) } : {})}
       {...(logs ? { logs: { ...logs, onBack: () => setLogs(undefined) } } : {})}
       extraSections={extra}
       {...(toolsRaw !== undefined ? { tools: { plugins: toolsRaw.plugins.map((p) => ({ ...p, tools: p.tools.map((t) => ({ ...t, cardRules: t.cardRules.map((r) => ({ ...r, botName: bots.find((b) => b.id === r.bot)?.name ?? botNameOf(r.bot) })) })) })) } } : {})}

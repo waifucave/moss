@@ -171,7 +171,7 @@ if (where === "moss-app:" && location.host === "app" && window.top === window) {
     sandbox: () => ipcRenderer.invoke("moss:sandbox"),
     setUpSandbox: () => ipcRenderer.invoke("moss:sandbox-setup"),
     screenGrants: () => ipcRenderer.invoke("moss:screen-grants"),
-    askScreenGrants: () => ipcRenderer.invoke("moss:screen-ask"),
+    askScreenGrants: (byHand) => ipcRenderer.invoke("moss:screen-ask", { byHand: byHand === true }),
     cliPath: () => ipcRenderer.invoke("moss:cli-path"),
     setCliPath: (on) => ipcRenderer.invoke("moss:cli-path-set", { on }),
     relay: () => ipcRenderer.invoke("moss:relay"),

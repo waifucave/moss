@@ -52,7 +52,7 @@ A stream starts with a config, then a keyframe. Timestamps count microseconds fr
 | `input` | see below | inject input |
 | `stats` | | send a `stats` event now |
 | `permissions` | | answer with a `permissions` event; reads only, never raises a macOS prompt or a desktop's dialog |
-| `ask` | | ask macOS for Screen Recording and Accessibility (its prompts), then answer with a `permissions` event. The engine sends it only for a person's own press |
+| `ask` | | ask macOS for Screen Recording and Accessibility (its prompts, and a request for the shareable content, which puts the helper in macOS's list where the first request alone doesn't), then answer with a `permissions` event. The engine sends it only for a person's own press |
 | `shutdown` | | stop and exit (closing stdin does the same) |
 
 On a Linux computer on Wayland, `start`, `ask` and `permissions` may carry `restoreToken` (printable ASCII, at most 4096 bytes), the token the engine kept from an earlier `restoreToken` event; another helper ignores the field.
@@ -70,7 +70,7 @@ On a Linux computer on Wayland, `start`, `ask` and `permissions` may carry `rest
 | ev | fields |
 |---|---|
 | `ready` | `version`, `pid`, `responsible` (whether the process is its own TCC-responsible process); optional `video` (`encoder`: `h264-mf`, `openh264` or `stills`; `vaapiH264`; `note`, a plain sentence set only when stills are sent for lack of an encoder); the first thing sent |
-| `permissions` | `screenRecording`, `accessibility` (booleans) |
+| `permissions` | `screenRecording`, `accessibility` (booleans); macOS: `restart`, whether macOS has Screen Recording on for the helper while this process, started before, goes without (left out when it can't be read) |
 | `displays` | `displays`: `id`, `x`, `y`, `width`, `height` (points), `pixelWidth`, `pixelHeight`, `scale`, `main` |
 | `encoders` | `encoders`: `id`, `name`, `codec`, `hardware`; `hardwareId` (empty when none) |
 | `started` | `display`, `width`, `height` (pixels, of the picture sent: the display's own, or less when `scale` or `maxWidth` asked), `scale` (the display's), `outputScale` (picture width over display pixel width), `fps`, `maxKbps`, `window`, `codec`, `encoder`, `hardware` |

@@ -473,7 +473,11 @@
       "params": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "type": "object",
-        "properties": {}
+        "properties": {
+          "fresh": {
+            "type": "boolean"
+          }
+        }
       },
       "result": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
@@ -516,7 +520,7 @@
       }
     },
     "screen.ask": {
-      "doc": "The person pressed Allow…: asks macOS for Screen Recording and Accessibility for MOSS Screen (its own prompts), then answers as `screen.permissions` does. Nothing else asks.",
+      "doc": "The person pressed Allow…: asks macOS for Screen Recording and Accessibility for MOSS Screen (its own prompts), then answers as `screen.permissions` does. Nothing else asks. With `byHand` it asks nothing: it shows the person MOSS Screen, to add to the list themselves.",
       "owner": "L",
       "direction": "to-daemon",
       "roles": [
@@ -528,7 +532,11 @@
       "params": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "type": "object",
-        "properties": {}
+        "properties": {
+          "byHand": {
+            "type": "boolean"
+          }
+        }
       },
       "result": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",

@@ -10,21 +10,36 @@ public enum Permissions {
     public struct State: Equatable {
         public var screenRecording: Bool
         public var accessibility: Bool
-        public init(screenRecording: Bool, accessibility: Bool) {
+        /// Screen Recording as macOS's own record has it now (nil: it can't be read here). A process that was running when the person
+        /// switched it on goes on without it (`screenRecording` stays false): it has to be started again.
+        public var recorded: Bool?
+        public init(screenRecording: Bool, accessibility: Bool, recorded: Bool? = nil) {
             self.screenRecording = screenRecording
             self.accessibility = accessibility
+            self.recorded = recorded
         }
     }
 
     /// What is granted now: `CGPreflightScreenCaptureAccess()` and `AXIsProcessTrusted()`. Never prompts.
     public static func current() -> State {
-        State(screenRecording: CGPreflightScreenCaptureAccess(), accessibility: AXIsProcessTrusted())
+        State(screenRecording: CGPreflightScreenCaptureAccess(), accessibility: AXIsProcessTrusted(), recorded: recorded())
+    }
+
+    /// `TCCAccessPreflight`, found at run time: 0 allowed, 1 refused, 2 not decided. A read, never a prompt; nil when this system doesn't have it.
+    private static func recorded() -> Bool? {
+        guard let h = dlopen("/System/Library/PrivateFrameworks/TCC.framework/TCC", RTLD_LAZY), let s = dlsym(h, "TCCAccessPreflight") else { return nil }
+        let preflight = unsafeBitCast(s, to: (@convention(c) (CFString, CFDictionary?) -> Int32).self)
+        return preflight("kTCCServiceScreenCapture" as CFString, nil) == 0
     }
 
     /// Asks macOS for both grants (its own prompt for Screen Recording, the Accessibility prompt), then reads them again.
     /// A grant given at the prompt shows in the answer only once macOS has recorded it, so the answer may still say false.
+    /// macOS puts a program in its Screen Recording list when it asks. On some systems the request alone was seen to show and add nothing, so
+    /// the list of what could be shared is asked for too, which is a request of its own; its answer is not used.
     public static func ask() -> State {
-        _ = CGRequestScreenCaptureAccess()
+        if !CGRequestScreenCaptureAccess() {
+            SCShareableContent.getExcludingDesktopWindows(false, onScreenWindowsOnly: true) { _, _ in }
+        }
         // The key's value is `kAXTrustedCheckOptionPrompt`; the literal avoids a global the compiler counts as shared state.
         _ = AXIsProcessTrustedWithOptions(["AXTrustedCheckOptionPrompt": true] as CFDictionary)
         return current()
@@ -32,7 +47,9 @@ public enum Permissions {
 
     /// The `permissions` event of the wire.
     public static func event(_ s: State) -> [String: Any] {
-        ["ev": "permissions", "screenRecording": s.screenRecording, "accessibility": s.accessibility]
+        var e: [String: Any] = ["ev": "permissions", "screenRecording": s.screenRecording, "accessibility": s.accessibility]
+        if let r = s.recorded { e["restart"] = r && !s.screenRecording }
+        return e
     }
 
     /// Whether ScreenCaptureKit ended or refused a capture because the person's permission was declined or is still pending

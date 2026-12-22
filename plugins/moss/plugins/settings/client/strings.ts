@@ -43,6 +43,10 @@ export const S = {
   screenWaylandAllowed: "Allowed: this desktop kept your choice.",
   screenWaylandWatchOnly: "Watching is allowed. Control isn't offered on this desktop.",
   screenAllow: "Allow…",
+  // After a press, while Screen Recording is still off.
+  screenSwitchOn: "Switch on MOSS Screen in System Settings, under Screen Recording.",
+  screenNotListed: "Not in the list? Press + under it and drag MOSS Screen from the Finder window into the window that opens.",
+  screenShow: "Show MOSS Screen",
   screenAskFailed: "The engine didn't answer. Try again in a moment.",
   sandbox: "Bash for bots",
   sandboxDetail: "Bots run their commands inside a protected area of this computer.",

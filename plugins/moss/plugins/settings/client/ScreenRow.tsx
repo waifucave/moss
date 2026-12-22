@@ -42,14 +42,14 @@ export function screenOffersAllow(g: ScreenGrants): boolean {
 }
 
 /** `call` is the entry's door to the core (`screen.permissions`, `screen.ask`): the row reads nothing of its own, so it also draws in a page with no mounted entry. */
-export function ScreenRow({ call: ask }: { call: (method: string) => Promise<unknown> }) {
+export function ScreenRow({ call: ask }: { call: (method: string, params?: Record<string, unknown>) => Promise<unknown> }) {
   const id = useId();
   const [grants, setGrants] = useState<ScreenGrants | undefined>(undefined);
   const [polls, setPolls] = useState(0);
   const [note, setNote] = useState<string | undefined>(undefined);
-  const call = (m: string): Promise<ScreenGrants> => ask(m) as Promise<ScreenGrants>;
+  const call = (m: string, p: Record<string, unknown> = {}): Promise<ScreenGrants> => ask(m, p) as Promise<ScreenGrants>;
   useEffect(() => {
-    const refresh = () => { void call("screen.permissions").then(g => { setGrants(g); setNote(undefined); }, () => undefined); };
+    const refresh = () => { void call("screen.permissions", { fresh: true }).then(g => { setGrants(g); setNote(undefined); }, () => undefined); };
     refresh();
     window.addEventListener("focus", refresh);
     return () => window.removeEventListener("focus", refresh);
@@ -59,7 +59,7 @@ export function ScreenRow({ call: ask }: { call: (method: string) => Promise<unk
     if (polls === 0 || polls > SCREEN_POLL_MAX) return;
     if (grants?.screenRecording === true && (grants.accessibility || grants.session === "wayland")) return;
     const t = setTimeout(() => {
-      void call("screen.permissions").then(g => { setGrants(g); setNote(undefined); }, () => undefined);
+      void call("screen.permissions", { fresh: true }).then(g => { setGrants(g); setNote(undefined); }, () => undefined);
       setPolls(polls + 1);
     }, SCREEN_POLL_MS);
     return () => clearTimeout(t);
@@ -67,6 +67,10 @@ export function ScreenRow({ call: ask }: { call: (method: string) => Promise<unk
   if (grants === undefined) return null;
   const checking = polls > 0 && polls <= SCREEN_POLL_MAX && grants.os === undefined && grants.available && !grants.screenRecording;
   const allowed = grants.available && grants.screenRecording && grants.accessibility;
+  const show = (): void => {
+    setPolls(1);
+    void call("screen.ask", { byHand: true }).then(setGrants, () => setNote(S.screenAskFailed));
+  };
   const press = (): void => {
     setNote(undefined);
     setPolls(1);
@@ -76,11 +80,13 @@ export function ScreenRow({ call: ask }: { call: (method: string) => Promise<unk
     <div className="cl-settings__row" role="group" aria-labelledby={id} data-item="screen" data-screen={allowed ? "allowed" : grants.available ? "needs" : "unavailable"}>
       <div className="cl-settings__text">
         <span className="cl-settings__label" id={id}>{S.screen}<HelpMark text={grants.os === undefined ? S.screenDetail : S.screenDetailPlain} /></span>
-        <span className="cl-settings__detail" data-screen-state>{checking ? "Checking Screen Recording… MOSS Screen reopens automatically when idle." : screenStateLine(grants)}</span>
+        <span className="cl-settings__detail" data-screen-state>{checking ? S.screenSwitchOn : screenStateLine(grants)}</span>
+        {checking ? <span className="cl-settings__detail" data-screen-hint>{S.screenNotListed}</span> : null}
         {note !== undefined ? <span className="cl-settings__detail" role="status">{note}</span> : null}
       </div>
       <div className="cl-settings__control">
         {!checking && screenOffersAllow(grants) ? <button type="button" className="cl-settings__button" data-screen-button onClick={press}>{S.screenAllow}</button> : null}
+        {checking ? <button type="button" className="cl-settings__button" data-screen-show onClick={show}>{S.screenShow}</button> : null}
       </div>
     </div>
   );

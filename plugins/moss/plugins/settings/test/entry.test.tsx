@@ -97,7 +97,7 @@ async function mount(params: { section?: string; item?: string } = {}, extra: { 
     "app.openSetup": () => { if (setupFails) throw new Error("refused"); return { opened: true }; },
     // The deletion lane: from a page each is the engine's card.
     "screen.permissions": () => { screenCalls.push("permissions"); if (screenNow === undefined) throw new Error("not served"); return screenNow; },
-    "screen.ask": () => { screenCalls.push("ask"); if (screenAfterAsk !== undefined) screenNow = screenAfterAsk; return screenNow; },
+    "screen.ask": (p: { byHand?: boolean }) => { if (p.byHand === true) { screenCalls.push("show"); return screenNow; } screenCalls.push("ask"); if (screenAfterAsk !== undefined) screenNow = screenAfterAsk; return screenNow; },
     "sandbox.state": () => { sandboxCalls.push("state"); if (sandboxNow === undefined) throw new Error("not served"); return sandboxNow; },
     "sandbox.setup": () => { sandboxCalls.push("setup"); return { ...sandboxNow, working: true, say: "Setting up.", button: undefined }; },
     "cli.path.get": () => { if (terminalNow === undefined) throw new Error("not served"); return terminalNow; },
@@ -267,6 +267,7 @@ describe("settings on the runtime", () => {
     expect(screenCalls.filter((c) => c === "ask")).toHaveLength(1);
     const after = document.querySelector("[data-screen]") as HTMLElement;
     expect(after.querySelector("[data-screen-state]")?.textContent).toBe("Accessibility is off: viewing works, control doesn't");
+    expect(after.querySelector("[data-screen-show]")).toBeNull();
     expect(after.querySelector("[data-screen-button]")?.textContent).toBe("Allow…");
     screenNow = { available: true, screenRecording: true, accessibility: true };
     await act(async () => { window.dispatchEvent(new Event("focus")); await settle(); });
@@ -286,6 +287,20 @@ describe("settings on the runtime", () => {
     expect(document.querySelector("[data-screen-state]")?.textContent).toBe("Not available on this environment yet: screen control isn't on Windows yet");
     expect(document.querySelector("[data-screen-button]")).toBeNull();
     expect(screenCalls.filter((c) => c === "ask")).toEqual([]);
+    cleanup();
+    // macOS gave nothing yet: the row says what to switch on, and shows the app to add where the list doesn't have it.
+    screenNow = { available: true, screenRecording: false, accessibility: false };
+    screenAfterAsk = undefined;
+    await mount({ section: "devices" });
+    await act(() => settle());
+    expect(document.querySelector("[data-screen-show]")).toBeNull();
+    fireEvent.click(document.querySelector("[data-screen-button]") as HTMLElement);
+    await act(() => settle());
+    expect(document.querySelector("[data-screen-state]")?.textContent).toBe("Switch on MOSS Screen in System Settings, under Screen Recording.");
+    expect(document.querySelector("[data-screen-hint]")?.textContent).toContain("Not in the list?");
+    fireEvent.click(document.querySelector("[data-screen-show]") as HTMLElement);
+    await act(() => settle());
+    expect(screenCalls.filter((c) => c === "ask" || c === "show")).toEqual(["ask", "show"]);
     cleanup();
     screenNow = undefined;
     await mount({ section: "devices" });

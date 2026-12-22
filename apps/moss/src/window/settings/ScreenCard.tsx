@@ -5,6 +5,7 @@
 import { useCallback, useEffect, useState } from "react";
 import type { ScreenGrantsRow } from "../../shared/view";
 import { Row } from "../../../../../plugins/moss/plugins/settings/client/rows";
+import { S } from "../../../../../plugins/moss/plugins/settings/client/strings";
 import { bridge } from "../bridge";
 
 /** How often the grants are read again after a press, while macOS's prompt may still be waiting for the person, and how many times. */
@@ -82,11 +83,17 @@ export function ScreenCard() {
       if (!take(await bridge().askScreenGrants())) setNote("The engine didn't answer. Try again in a moment.");
     } catch { setNote("The engine didn't answer. Try again in a moment."); }
   };
+  const show = (): void => {
+    setPolls(1);
+    void bridge().askScreenGrants(true).then(take, () => undefined);
+  };
   return (
     <section data-settings="screen" data-screen={allowed ? "allowed" : grants.available ? "needs" : "unavailable"}>
-      <Row label="Screen viewing" help={screenDetailLine(grants)} detail={checking ? "Checking Screen Recording… MOSS Screen reopens automatically when idle." : screenStateLine(grants)} detailMark={{ "data-screen-state": true }}>
+      <Row label="Screen viewing" help={screenDetailLine(grants)} detail={checking ? S.screenSwitchOn : screenStateLine(grants)} detailMark={{ "data-screen-state": true }}>
         {!checking && screenOffersAllow(grants) ? <button type="button" className="cl-settings__button" onClick={() => void press()} data-screen-button>Allow…</button> : null}
+        {checking ? <button type="button" className="cl-settings__button" onClick={show} data-screen-show>{S.screenShow}</button> : null}
       </Row>
+      {checking ? <p className="cl-settings__note" data-screen-hint>{S.screenNotListed}</p> : null}
       {note !== undefined ? <p className="cl-settings__note" role="status">{note}</p> : null}
     </section>
   );

@@ -1991,12 +1991,12 @@ export class MossEngine {
 
   /** MOSS Screen's two macOS grants, read (the engine's `screen.permissions`: never a prompt). An engine without the call is "waiting". */
   async screenGrants(): Promise<ScreenGrantsRow | { waiting: true }> {
-    return this.screenCall("screen.permissions");
+    return this.screenCall("screen.permissions", { fresh: true });
   }
 
   /** The person's press on Allow…: the engine asks macOS for the two grants (`screen.ask`). */
-  async askScreenGrants(): Promise<ScreenGrantsRow | { waiting: true }> {
-    return this.screenCall("screen.ask");
+  async askScreenGrants(byHand = false): Promise<ScreenGrantsRow | { waiting: true }> {
+    return this.screenCall("screen.ask", byHand ? { byHand: true } : {});
   }
 
   /** "Use moss in the terminal": where it stands (the engine reads the shell startup file, or the user's Path). An engine without the call is "waiting". */
@@ -2015,10 +2015,10 @@ export class MossEngine {
     try { return await client.request<CliPathRow>(method, params, 30_000); } catch { return { waiting: true }; }
   }
 
-  private async screenCall(method: string): Promise<ScreenGrantsRow | { waiting: true }> {
+  private async screenCall(method: string, params: Record<string, unknown>): Promise<ScreenGrantsRow | { waiting: true }> {
     const client = this.client;
     if (client === undefined) return { waiting: true };
-    try { return await client.request<ScreenGrantsRow>(method, {}, 10_000); } catch { return { waiting: true }; }
+    try { return await client.request<ScreenGrantsRow>(method, params, 10_000); } catch { return { waiting: true }; }
   }
 
   /** One call of the sandbox's two methods: an engine without them (or none connected) is "waiting", and no piece of the window changes with it. */

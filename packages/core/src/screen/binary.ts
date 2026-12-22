@@ -45,6 +45,16 @@ export function bundledScreenBinary(
   return path.join(path.dirname(real), SCREEN_APP_NAME, "Contents", "MacOS", screenBinaryName(platform));
 }
 
+/** The page of System Settings that lists the programs that may record the screen. */
+export const SCREEN_RECORDING_PAGE = "x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture";
+
+/** What the person sees when they add the helper to macOS's list by hand: the page with the list, and the app itself in the Finder, in front.
+ *  `binary` is the helper's executable; its app is three folders up. */
+export async function showForAdding(binary: string, open: (args: string[]) => Promise<unknown> = (args) => Bun.spawn(["/usr/bin/open", ...args], { stdin: "ignore", stdout: "ignore", stderr: "ignore" }).exited): Promise<void> {
+  await open([SCREEN_RECORDING_PAGE]);
+  await open(["-R", posix.dirname(posix.dirname(posix.dirname(binary)))]);
+}
+
 export type ScreenHelperChoice = ScreenHelperStart | { unavailable: string };
 
 export interface ScreenHelperOptions {
@@ -108,5 +118,5 @@ export function screenHelperFor(o: ScreenHelperOptions = {}): ScreenHelperChoice
     };
   }
   // The plugin runtime is looked for when the helper is first needed: a missing one makes the start throw, which is said as "unavailable".
-  return { spawn: (io) => spawnHelperProcess(binary, io, (o.launch ?? (() => helperLaunchFor(o.mossHome)))()) };
+  return { addByHand: () => showForAdding(binary), spawn: (io) => spawnHelperProcess(binary, io, (o.launch ?? (() => helperLaunchFor(o.mossHome)))()) };
 }
