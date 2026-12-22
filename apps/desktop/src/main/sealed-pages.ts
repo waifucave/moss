@@ -140,10 +140,12 @@ function valueHtml(escaped: string): string {
   return `<bdi>${esc(escaped)}</bdi>`;
 }
 
+const QUIET_STYLE = "<style>.text.quiet { color: var(--moss-card-muted, var(--seal-muted)); font-size: 0.9em }</style>\n";
+
 /** A text field's HTML: its lines in a block that scrolls inside the part's size, in the part's own typography. */
 export function fieldPage(input: { cardId: string; token: string; field: string; value: SealedValue; tokens?: Readonly<Record<string, TokenValue>>; /** The sentence under a card's own title: a step quieter than it. */ quiet?: boolean }): string {
   const body = (() => {
-    if (input.value.type === "text") return `<p class="text${input.quiet === true ? " quiet" : ""}">${esc(sealedEscape(input.value.text))}</p>`;
+    if (input.value.type === "text") return `${input.quiet === true ? QUIET_STYLE : ""}<p class="text${input.quiet === true ? " quiet" : ""}">${esc(sealedEscape(input.value.text))}</p>`;
     if (input.value.type === "code") return `<pre class="code"><code>${esc(sealedEscape(input.value.code))}</code></pre>`;
     if (input.value.type === "list") return `<ul class="list">${input.value.items.map((i) => `<li>${esc(sealedEscape(i))}</li>`).join("")}</ul>`;
     return `<dl class="rows">${input.value.rows.map((r) => `<dt>${esc(sealedEscape(r.label))}</dt><dd>${valueHtml(sealedEscape(r.value, r.name === true))}</dd>`).join("")}</dl>`;
