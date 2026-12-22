@@ -134,10 +134,20 @@ index 6c787d8..127a01a 100644
          #[cfg(windows)]
          root.values.set(craft::ui::contract::MoveBandCursor::Arrow);
 diff --git a/crates/ui-egui/src/canvas.rs b/crates/ui-egui/src/canvas.rs
-index 2d06b03..e44c9eb 100644
+index 2d06b03..0743dfa 100644
 --- a/crates/ui-egui/src/canvas.rs
 +++ b/crates/ui-egui/src/canvas.rs
-@@ -1703,7 +1703,7 @@ pub fn document_area_at(app: &mut PdfCraftApp, index: usize, rect: Rect, ui: &mu
+@@ -1637,7 +1637,8 @@ fn text_demand(view: &DocView, visible: std::ops::Range<usize>, hand: bool) -> (
+ pub fn document_area(app: &mut PdfCraftApp, index: usize, ui: &mut egui::Ui) {
+     let rect = ui.available_rect_before_wrap();
+     // The output is for callers that place two views (Compare); a whole tab has nothing to sync.
+-    let _ = document_area_at(app, index, rect, ui);
++    let shown = document_area_at(app, index, rect, ui);
++    crate::quiet::note_pages(shown.iter().flat_map(|out| out.pages.iter().map(|page| page.rect)));
+ }
+ 
+ /// Draws the document tab at `index` in `rect`: its notice bars, then its pages in the page view (or the Organize
+@@ -1703,7 +1704,7 @@ pub fn document_area_at(app: &mut PdfCraftApp, index: usize, rect: Rect, ui: &mu
          return None;
      }
      // The room under the notice bars, inside the rect the caller gave.
@@ -146,7 +156,7 @@ index 2d06b03..e44c9eb 100644
      let (ruler_outer, rect) =
          if app.show_rulers && !app.views[index].presenting() && !app.full_screen() { rulers::reserve(rect) } else { (None, rect) };
  
-@@ -1860,7 +1860,10 @@ pub fn document_area_at(app: &mut PdfCraftApp, index: usize, rect: Rect, ui: &mu
+@@ -1860,7 +1861,10 @@ pub fn document_area_at(app: &mut PdfCraftApp, index: usize, rect: Rect, ui: &mu
      let mut callbacks = PageCallbacks { session, momentary, cx: &cx, out: &mut body_out, parts: None, field_arrived: false };
      let out = ui
          .push_id(view_key, |ui| {
@@ -158,7 +168,7 @@ index 2d06b03..e44c9eb 100644
                  .pixel_aligned_pages()
                  .turn_per_line_event(cfg!(target_os = "windows"))
                  .navigation(navigation)
-@@ -1980,7 +1983,7 @@ pub fn document_area_at(app: &mut PdfCraftApp, index: usize, rect: Rect, ui: &mu
+@@ -1980,7 +1984,7 @@ pub fn document_area_at(app: &mut PdfCraftApp, index: usize, rect: Rect, ui: &mu
      let (visible_pages, rest_pages) = text_demand(view, out.visible.clone(), chosen == QuickTool::Hand);
      view.want_text(&app.session, &visible_pages, &rest_pages);
  
@@ -506,17 +516,15 @@ index cd429c1..2f7f6ae 100644
      } else {
 diff --git a/crates/ui-egui/src/quiet.rs b/crates/ui-egui/src/quiet.rs
 new file mode 100644
-index 0000000..0c9c4fb
+index 0000000..5182897
 --- /dev/null
 +++ b/crates/ui-egui/src/quiet.rs
-@@ -0,0 +1,1193 @@
+@@ -0,0 +1,1206 @@
 +//! MOSS: PDF in the Quiet style (vendor/craft/README.md). The pages fill the panel; one bar of tools, a bubble at what
 +//! is selected, and the pages, the comments and the other side panels, the tools and the options as a card that shows
 +//! when asked for. Only in MOSS's panel ([`crate::moss_quiet::hosted`]).
 +
-+use std::cell::Cell;
-+#[cfg(test)]
-+use std::cell::RefCell;
++use std::cell::{Cell, RefCell};
 +
 +use craft::keymap::CommandRef;
 +use craft::menu::Node;
@@ -543,9 +551,19 @@ index 0000000..0c9c4fb
 +    static TOOLS: Cell<bool> = const { Cell::new(false) };
 +    /// Where the parts rest, for the bubble the page itself draws.
 +    static PLACES: Cell<Option<Places>> = const { Cell::new(None) };
++    /// Where the pages lie on screen, as last drawn.
++    static PAGES: RefCell<Vec<Rect>> = const { RefCell::new(Vec::new()) };
 +    /// Where a frame put its buttons, for the tests.
 +    #[cfg(test)]
 +    pub(crate) static SEEN: RefCell<std::collections::BTreeMap<String, Rect>> = const { RefCell::new(std::collections::BTreeMap::new()) };
++}
++
++/// The pages as this pass drew them, for the row at the bottom that may lie over one.
++pub(crate) fn note_pages(rects: impl Iterator<Item = Rect>) {
++    PAGES.with_borrow_mut(|pages| {
++        pages.clear();
++        pages.extend(rects);
++    });
 +}
 +
 +/// Room for the strip above the first page and for the bar and the row under the last one.
@@ -1131,6 +1149,11 @@ index 0000000..0c9c4fb
 +    let cy = r.center().y;
 +    let width = ui.painter().layout_no_wrap(shown.clone(), font(), p.muted).rect.width();
 +    let one = Rect::from_min_max(pos2(r.min.x + 6.0, cy - 15.0), pos2(r.min.x + 22.0 + width, cy + 15.0));
++    // Over a page that lies there it rests on a ground of its own.
++    let all = Rect::from_min_max(one.min, pos2(one.max.x + 8.0 + 26.0 + 46.0 + 26.0 + 4.0, one.max.y));
++    if organize || PAGES.with_borrow(|pages| pages.iter().any(|page| page.intersects(all))) {
++        parts::surface(ui.painter(), all, parts::CARD_R, look);
++    }
 +    let resp = parts::cell(ui, one, ui.scope_id().with("quiet_count"), false, look);
 +    resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, &shown));
 +    ui.painter().text(pos2(one.min.x + 8.0, cy), Align2::LEFT_CENTER, &shown, font(), p.muted);

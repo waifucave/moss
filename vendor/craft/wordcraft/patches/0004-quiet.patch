@@ -418,10 +418,10 @@ index 68344fe..4ddde17 100644
              let _ = app.run(id, json!({"value": false}));
 diff --git a/crates/ui-egui/src/quiet.rs b/crates/ui-egui/src/quiet.rs
 new file mode 100644
-index 0000000..0cef0ee
+index 0000000..720435a
 --- /dev/null
 +++ b/crates/ui-egui/src/quiet.rs
-@@ -0,0 +1,878 @@
+@@ -0,0 +1,887 @@
 +//! MOSS: Documents in the Quiet style (vendor/craft/README.md). The pages fill the panel; one bar of tools, a bubble
 +//! at what is selected, and the outline, the options, the exports, each task pane and each of the ribbon's tabs as a
 +//! card that shows when asked for. Only in MOSS's panel ([`crate::moss_quiet::hosted`]).
@@ -651,7 +651,11 @@ index 0000000..0cef0ee
 +    if let Err(e) = app.run(id, p) {
 +        app.status(e);
 +    }
-+    app.canvas.focus_page_after_pass();
++    // A new comment and a dialog take the keyboard for a field of their own: what is typed next belongs there, not over
++    // the selected words.
++    if !matches!(id, "review.newComment" | "ui.dialog") {
++        app.canvas.focus_page_after_pass();
++    }
 +}
 +
 +fn font() -> FontId {
@@ -950,6 +954,11 @@ index 0000000..0cef0ee
 +    let count = format!("Page {} of {}", app.canvas.viewed_page.map_or(1, |n| n + 1), app.chrome.page_total.max(1));
 +    let word = |ui: &Ui, text: &str| ui.painter().layout_no_wrap(text.to_string(), font(), p.muted).rect.width();
 +    let one = Rect::from_min_max(pos2(r.min.x + 6.0, cy - 15.0), pos2(r.min.x + 22.0 + word(ui, &count), cy + 15.0));
++    // Over a page that lies there it rests on a ground of its own.
++    let all = Rect::from_min_max(one.min, pos2(one.max.x + 8.0 + 26.0 + 46.0 + 26.0 + 4.0, one.max.y));
++    if app.canvas.page_rects().any(|(_, page)| page.intersects(all)) {
++        parts::surface(ui.painter(), all, parts::CARD_R, look);
++    }
 +    let resp = parts::cell(ui, one, ui.scope_id().with("quiet_count"), false, look);
 +    resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, &count));
 +    ui.painter().text(pos2(one.min.x + 8.0, cy), Align2::LEFT_CENTER, &count, font(), p.muted);
@@ -1302,10 +1311,10 @@ index 0000000..0cef0ee
 +}
 diff --git a/crates/ui-egui/src/quiet_tests.rs b/crates/ui-egui/src/quiet_tests.rs
 new file mode 100644
-index 0000000..a500f53
+index 0000000..b07b4be
 --- /dev/null
 +++ b/crates/ui-egui/src/quiet_tests.rs
-@@ -0,0 +1,168 @@
+@@ -0,0 +1,181 @@
 +//! MOSS: Documents in the Quiet style ([`crate::quiet`]).
 +#![allow(clippy::unwrap_used, clippy::expect_used, clippy::indexing_slicing)]
 +
@@ -1405,6 +1414,19 @@ index 0000000..a500f53
 +    p.press("b_italic");
 +    let st = wordcraft_engine::cmd::format::cached_state(&p.app().session);
 +    assert_eq!(st.get("italic"), Some(&json!(true)));
++}
++
++#[test]
++fn what_is_typed_after_comment_goes_into_the_comment() {
++    let mut p = Panel::new(1286.0);
++    p.select("quick");
++    p.press("b_comment");
++    p.h.event(egui::Event::Text("Which fox".into()));
++    p.frames(4);
++    let draft = p.app().canvas.comments.editing.as_ref().map(|(_, _, text)| text.clone());
++    assert_eq!(draft.as_deref(), Some("Which fox"));
++    let main = p.app().session.doc.plain_text(wordcraft_doc::StoryRef::Body);
++    assert!(main.contains("The quick brown fox"), "{main}");
 +}
 +
 +#[test]

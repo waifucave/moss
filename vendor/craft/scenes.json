@@ -139,7 +139,7 @@
     {"name": "file", "steps": [{"press": "[data-quiet-file]"}]},
     {"name": "share", "steps": [{"press": "[data-quiet-main]"}]},
     {"name": "find", "sizes": ["wide"], "steps": [{"key": "Control+f"}]},
-    {"name": "comment", "sizes": ["wide"], "steps": [{"x": 420, "y": 262, "double": true}, {"run": ["review.newComment", {}]}]},
+    {"name": "comment", "sizes": ["wide"], "steps": [{"x": 420, "y": 262, "double": true}, {"x": 468, "y": 224}, {"type": "Which cup?"}]},
     {"name": "styles", "sizes": ["wide"], "steps": [{"run": ["view.stylesPane", {"value": true}]}]},
     {"name": "table", "sizes": ["wide"], "steps": [{"x": 420, "y": 640}]}
   ]

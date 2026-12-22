@@ -4,7 +4,7 @@
 //
 // An editor in the Quiet style (scripts/craft/quiet.ts) is pictured with the panel's own strip over it, at the two sizes
 // of the page the style was picked from, and its scenes say at which. A step is a place on the canvas ({x, y}, from its
-// middle when `from` is "middle"), a button of the strip or its menu ({press}), a key, an editor command
+// middle when `from` is "middle"), a button of the strip or its menu ({press}), a key, words to type ({type}), an editor command
 // ({run}), a word to its control door ({ask}), or a command whose file is kept beside the pictures ({file}).
 //
 //   node scripts/craft/shipped-shots.mjs <client folder> <build folder> <out folder> <before|after>
@@ -80,6 +80,7 @@ async function picture(page, file) {
 
 async function step(page, size, s, base) {
   if (s.key) await page.keyboard.press(s.key);
+  else if (s.type) await page.keyboard.type(s.type);
   else if (s.press) await page.locator(s.press).click();
   else if (s.ask) await page.evaluate(([id, [method, params]]) => globalThis[id].request(method, params), [id, s.ask]);
   else if (s.run) await page.evaluate(([id, [command, params]]) => {

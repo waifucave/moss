@@ -439,10 +439,10 @@ index 6d7e0d2..9e71ec5 100644
                  img,
 diff --git a/crates/ui-egui/src/quiet.rs b/crates/ui-egui/src/quiet.rs
 new file mode 100644
-index 0000000..6a63e6b
+index 0000000..e526fdd
 --- /dev/null
 +++ b/crates/ui-egui/src/quiet.rs
-@@ -0,0 +1,796 @@
+@@ -0,0 +1,801 @@
 +//! MOSS: Slides in the Quiet style (vendor/craft/README.md). The slide fills the panel; one bar of tools, a bubble
 +//! over what is selected, and the slides, the options, the notes and each of the ribbon's tabs as a card that shows
 +//! when asked for. Only in MOSS's panel ([`crate::moss_quiet::hosted`]).
@@ -883,15 +883,20 @@ index 0000000..6a63e6b
 +    // The count opens the slides.
 +    let one = Rect::from_min_max(pos2(r.min.x + 6.0, cy - 15.0), pos2(word(ui, r.min.x + 22.0, &count), cy + 15.0));
 +    let look = parts::palette().look();
++    let wide = !places.narrow();
++    let x = one.max.x + 4.0;
++    let two = Rect::from_min_max(pos2(x, cy - 15.0), pos2(if wide { word(ui, x + 40.0, "Notes") } else { x + parts::CELL }, cy + 15.0));
++    // Over a slide that lies there it rests on a ground of its own.
++    let all = one.union(two);
++    if app.slide_rect.is_some_and(|slide| slide.intersects(all)) {
++        parts::surface(ui.painter(), all, parts::CARD_R, &look);
++    }
 +    let resp = parts::cell(ui, one, ui.scope_id().with("quiet_count"), false, &look);
 +    resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, &count));
 +    ui.painter().text(pos2(one.min.x + 8.0, cy), egui::Align2::LEFT_CENTER, &count, theme::font(13.0), ink);
 +    if resp.on_hover_text("Slides").clicked() {
 +        parts::set_left(!parts::open().left);
 +    }
-+    let wide = !places.narrow();
-+    let x = one.max.x + 4.0;
-+    let two = Rect::from_min_max(pos2(x, cy - 15.0), pos2(if wide { word(ui, x + 40.0, "Notes") } else { x + parts::CELL }, cy + 15.0));
 +    let resp = parts::cell(ui, two, ui.scope_id().with("quiet_notes"), false, &look);
 +    resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, "Notes"));
 +    icons::paint(ui.painter(), Rect::from_center_size(pos2(two.min.x + 15.0, cy), vec2(16.0, 16.0)), Icon::NotesSmall, ink, false);
