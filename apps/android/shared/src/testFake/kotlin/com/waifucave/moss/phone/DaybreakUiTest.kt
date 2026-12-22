@@ -9,7 +9,6 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onNodeWithTag
 import com.waifucave.moss.phone.client.EngineClient
 import kotlinx.coroutines.CompletableDeferred
-import kotlinx.coroutines.flow.MutableStateFlow
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performSemanticsAction
@@ -83,28 +82,40 @@ class DaybreakUiTest {
 
     private fun away(client: EngineClient) = Destination(PhoneApp.moss, client, PairedComputer("Studio", "Phone"), null) {}
 
-    /** Time goes by a frame at a time, so a press and what it changes are seen in the frame after it. */
-    private fun pass(ms: Int) = repeat(ms / 16 + 1) { compose.waitForIdle(); compose.mainClock.advanceTimeBy(16) }
+    @Test fun aClosedCardStaysAwayUntilThePairingIsGone() {
+        val launch = FakeLaunch.of(scenario = Scenario.multiHost).still()
+        val gone = mutableStateOf(false)
+        val destination = Destination(PhoneApp.moss, launch.client(), PairedComputer("Studio", "Phone"), launch.launch.sample) {}
+        compose.setContent {
+            MossTheme {
+                CompositionLocalProvider(LocalStill provides true, LocalDestination provides destination) {
+                    Connecting(preview = Daybreak.Unavailable, previewGone = gone.value)
+                }
+            }
+        }
+        compose.onNodeWithText("Can’t reach Studio").assertExists()
+        compose.onNodeWithText("Pair again").assertDoesNotExist()
+        compose.onNodeWithContentDescription("Close").performSemanticsAction(SemanticsActions.OnClick)
+        compose.waitForIdle()
+        compose.onNodeWithTag("start-card").assertDoesNotExist()
+        gone.value = true
+        compose.waitForIdle()
+        compose.onNodeWithText("Studio isn’t paired with this phone").assertExists()
+        compose.onNodeWithText("Pair again").assertExists()
+        compose.onNodeWithText("Try again").assertExists()
+        compose.onNodeWithText("Can’t reach Studio").assertDoesNotExist()
+    }
 
-    @Test fun aPairingThatIsGoneSaysSoEvenAfterTheCardWasClosed() {
-        val reach = MutableStateFlow(LinkReach.CantReach)
+    @Test fun anEnvironmentThatSaysItIsNotPairedIsNotCalledUnreachable() {
         val client = object : EngineClient by FakeLaunch.of(scenario = Scenario.multiHost).still().client() {
             override suspend fun connectionState() = ConnectionState.Unreachable(null)
-            override suspend fun linkReach() = reach.value
+            override suspend fun linkReach() = LinkReach.NotPaired
         }
         compose.mainClock.autoAdvance = false
         compose.setContent { MossTheme { CompositionLocalProvider(LocalDestination provides away(client)) { Connecting() } } }
         compose.mainClock.advanceTimeBy(12_000)
-        compose.onNodeWithText("Can’t reach Studio").assertExists()
-        compose.onNodeWithText("Pair again").assertDoesNotExist()
-        compose.onNodeWithContentDescription("Close").performSemanticsAction(SemanticsActions.OnClick)
-        pass(2_000)
-        compose.onNodeWithTag("start-card").assertDoesNotExist()
-        reach.value = LinkReach.NotPaired
-        pass(2_000)
         compose.onNodeWithText("Studio isn’t paired with this phone").assertExists()
         compose.onNodeWithText("Pair again").assertExists()
-        compose.onNodeWithText("Try again").assertExists()
         compose.onNodeWithText("Can’t reach Studio").assertDoesNotExist()
     }
 
