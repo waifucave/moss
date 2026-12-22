@@ -54,6 +54,9 @@ class ScreenDisplaysModel(private val client: EngineClient) {
     /** The display with this id, once the list is loaded. */
     fun display(id: Long): ComputerDisplay? = (state as? State.Loaded)?.displays?.firstOrNull { it.id == id }
 
+    /** The displays once they are known, the main one first. */
+    val displays: List<ComputerDisplay> get() = (state as? State.Loaded)?.displays.orEmpty()
+
     /** The live view of one display. */
     fun watchModel(display: ComputerDisplay): ScreenWatchModel = ScreenWatchModel(display, client)
 
@@ -206,6 +209,10 @@ class ScreenWatchModel(
     /** Text from the software keyboard: return and tab are keys, the rest is typed text. */
     fun type(text: String) {
         if (text.isEmpty()) return
+        if (heldForNext.isNotEmpty() && text.length == 1) ScreenKeys.key(text[0])?.let { (code, shift) ->
+            press(code, if (shift) listOf(ScreenModifier.shift) else emptyList())
+            return
+        }
         if (text == "\n" || text == "\r") { press(ScreenKeys.RETURN); return }
         if (text == "\t") { press(ScreenKeys.TAB); return }
         // At most 1024 UTF-16 units a line (a paste may be longer), never cut inside a pair.
@@ -226,9 +233,19 @@ class ScreenWatchModel(
     /** One of the keys the software keyboard lacks (escape, tab, the arrows). */
     fun press(key: ScreenKeys.Soft) = press(key.code)
 
-    /** A key pressed and let go. */
+    /** The modifiers the person pressed over the keyboard: they are held for the next key, and then let go. */
+    var heldForNext by mutableStateOf<Set<ScreenModifier>>(emptySet())
+        private set
+
+    /** A modifier over the keyboard: held for the next key, or no longer. */
+    fun toggle(modifier: ScreenModifier) { heldForNext = if (modifier in heldForNext) heldForNext - modifier else heldForNext + modifier }
+
+    /** A key pressed and let go, with the modifiers held for it: their own keys go down first and up last, as on a keyboard. */
     fun press(code: Int, flags: List<ScreenModifier> = emptyList()) {
-        send(listOf(ScreenInput.KeyDown(code, flags), ScreenInput.KeyUp(code, flags)))
+        val all = ScreenModifier.entries.filter { it in flags || it in heldForNext }
+        val keys = if (heldForNext.isEmpty()) emptyList() else ScreenKeys.modifiers(display.os).filter { it.modifier in all }
+        heldForNext = emptySet()
+        send(keys.map { ScreenInput.KeyDown(it.code, listOf(it.modifier)) } + ScreenInput.KeyDown(code, all) + ScreenInput.KeyUp(code, all) + keys.reversed().map { ScreenInput.KeyUp(it.code) })
     }
 
     /**

@@ -394,7 +394,40 @@ object ScreenKeys {
         up(ScreenKeys.UP, "↑", "Up arrow"),
         down(ScreenKeys.DOWN, "↓", "Down arrow"),
         right(ScreenKeys.RIGHT, "→", "Right arrow"),
+        forwardDelete(ScreenKeys.FORWARD_DELETE, "del", "Delete forward"),
+        home(115, "home", "Home"),
+        end(119, "end", "End"),
+        pageUp(116, "pg up", "Page up"),
+        pageDown(121, "pg dn", "Page down"),
+        f1(122, "F1", "F1"), f2(120, "F2", "F2"), f3(99, "F3", "F3"), f4(118, "F4", "F4"), f5(96, "F5", "F5"), f6(97, "F6", "F6"),
+        f7(98, "F7", "F7"), f8(100, "F8", "F8"), f9(101, "F9", "F9"), f10(109, "F10", "F10"), f11(103, "F11", "F11"), f12(111, "F12", "F12"),
     }
+
+    /**
+     * The key a character is on, and whether with Shift, on the layout the codes are named after: a character typed while a modifier is held goes as its key,
+     * so ⌘C is one. `null` for a character no key has.
+     */
+    fun key(c: Char): Pair<Int, Boolean>? {
+        plain[c]?.let { return it to false }
+        shifted[c]?.let { return it to true }
+        val lower = c.lowercaseChar()
+        return if (lower == c) null else plain[lower]?.let { it to true }
+    }
+    private val plain: Map<Char, Int> = "abcdefghijklmnopqrstuvwxyz".zip(listOf(0, 11, 8, 2, 14, 3, 5, 4, 34, 38, 40, 37, 46, 45, 31, 35, 12, 15, 1, 17, 32, 9, 13, 7, 16, 6)).toMap() +
+        "1234567890".zip(listOf(18, 19, 20, 21, 23, 22, 26, 28, 25, 29)) + "-=[]\\;'`,./ ".zip(listOf(27, 24, 33, 30, 42, 41, 39, 50, 43, 47, 44, 49))
+    private val shifted: Map<Char, Int> = "!@#$%^&*()".zip(listOf(18, 19, 20, 21, 23, 22, 26, 28, 25, 29)).toMap() + "_+{}|:\"~<>?".zip(listOf(27, 24, 33, 30, 42, 41, 39, 50, 43, 47, 44))
+
+    /** A modifier's own key, and its name on a computer of kind `os`. */
+    data class Modifier(val modifier: ScreenModifier, val code: Int, val label: String, val name: String)
+
+    /** The modifiers in the order they are offered. */
+    fun modifiers(os: String?): List<Modifier> = if (os == "windows" || os == "linux") listOf(
+        Modifier(ScreenModifier.control, 59, "ctrl", "Control"), Modifier(ScreenModifier.option, 58, "alt", "Alt"), Modifier(ScreenModifier.shift, 56, "shift", "Shift"),
+        Modifier(ScreenModifier.command, 55, "super", if (os == "windows") "Windows key" else "Super"),
+    ) else listOf(
+        Modifier(ScreenModifier.command, 55, "⌘", "Command"), Modifier(ScreenModifier.option, 58, "⌥", "Option"),
+        Modifier(ScreenModifier.control, 59, "⌃", "Control"), Modifier(ScreenModifier.shift, 56, "⇧", "Shift"),
+    )
 
     /** Android key code (`KeyEvent.KEYCODE_*`) to virtual key code. */
     private val byAndroid: Map<Int, Int> = mapOf(
