@@ -610,6 +610,9 @@ export async function routeCall(r: TreeRoute): Promise<unknown> {
   const c = r.caller;
   const part = c.pluginId;
   const verdict = treeVerdict(c.capabilities, r.method, r.params);
+  // Its own plugin's sign-ins, and no other's, need no capability: whether a key it asked for is saved is what its own
+  // keyed request already tells it (`no_credential`). Main names the plugin, never the page, and no key is in the answer.
+  if (!verdict.ok && r.method === "plugin.auth.list" && obj(r.params).id === part) return r.request(r.method, { id: part });
   if (!verdict.ok) {
     if (!verdict.owned) return r.layer();
     r.log(`tree: ${part}: ${loggedMethod(r.method)} refused (${verdict.why})`);
