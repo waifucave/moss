@@ -33,37 +33,7 @@
 .office__progress { display: flex; flex-direction: column; gap: 4px; }
 .office__progress progress { width: 100%; }
 
-.office__bar {
-  flex: none;
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--moss-space-xs, 4px) var(--moss-space-s, 8px);
-  padding: var(--moss-space-xs, 4px) var(--moss-space-s, 8px);
-  border-bottom: 1px solid rgba(127, 127, 127, 0.25);
-}
-.office__file { display: flex; align-items: center; gap: 6px; min-width: 0; flex: 1 1 120px; }
 .office__name { overflow: hidden; text-overflow: clip; white-space: nowrap; font-weight: 600; margin: 0; }
-.office__dot { flex: none; width: 7px; height: 7px; border-radius: 50%; background: currentColor; opacity: 0.7; }
-.office__actions { display: flex; gap: 4px; flex: none; }
-.office__actions button {
-  display: grid;
-  place-items: center;
-  width: var(--moss-control-button-height, 28px);
-  height: var(--moss-control-button-height, 28px);
-  padding: 0;
-  border: none;
-  border-radius: var(--moss-control-toolbar-radius, 8px);
-  color: var(--moss-color-text-secondary, currentColor);
-}
-.office__actions button:focus-visible { outline: var(--moss-focus-ring-width, 2px) solid var(--moss-focus-ring-color, currentColor); outline-offset: 1px; }
-.office__bar .office__name {
-  animation: office-file-fade linear both;
-  animation-timeline: scroll(self inline);
-}
-@keyframes office-file-fade {
-  from, to { mask-image: linear-gradient(to right, currentColor calc(100% - 24px), transparent); }
-}
 .office__note { flex: 1 1 100%; margin: 0; color: var(--moss-color-text-muted, #666); font-size: var(--moss-font-size-caption, 12px); }
 .office__note--error, .office__line--error { color: #b3261e; }
 .office__line { margin: 0; padding: var(--moss-space-xs, 4px) var(--moss-space-s, 8px); color: var(--moss-color-text-muted, #666); }
@@ -85,10 +55,6 @@
 
 .office__preview { padding: var(--moss-space-m, 16px); display: flex; flex-direction: column; gap: var(--moss-space-s, 8px); align-items: flex-start; }
 
-.office__name[data-fade] {
-  -webkit-mask-image: linear-gradient(to left, transparent, var(--moss-color-text) 24px);
-  mask-image: linear-gradient(to left, transparent, var(--moss-color-text) 24px);
-}
 /* The canvas and, in the Quiet style, the strip that rests on it (client/quiet-bar.tsx) with the panel's words under it. */
 .office__work { position: relative; display: flex; flex-direction: column; flex: 1 1 auto; min-height: 0; }
 .office__work[data-shown="false"] { flex-grow: 0; }

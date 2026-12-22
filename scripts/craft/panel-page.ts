@@ -1,6 +1,5 @@
 // Browser entry for the CI canvas pictures. Use the same startup, open and
 // import methods as the panel. Only the location of the web build is different.
-import { ownAppearance } from "../../vendor/craft/own-appearance";
 import { Editor } from "../../plugins/office/client/editor";
 import { appById as office } from "../../plugins/office/shared/apps";
 import { FigEditor, PdfEditor, VectorEditor } from "../../plugins/creative/client/editor";
@@ -121,12 +120,9 @@ export async function show(id: Canvas, files: Files, documentName: string) {
   console.info("MOSS preview starting");
   const dark = matchMedia("(prefers-color-scheme: dark)").matches;
   const mode = dark ? "dark" : "light";
-  const bundled = panel instanceof VectorEditor || panel instanceof PdfEditor || panel instanceof LightEditor || panel instanceof FigEditor || quiet.includes(id) || id === "gridcraft";
   panel.attach(document.body);
   const tokens = { ...theme.tokens, ...(dark ? theme.dark.tokens : {}), appearance: mode };
-  if (bundled && "setTheme" in panel) {
-    panel.setTheme(editorTheme(tokens, id === "pdfcraft" ? { controlPin: null } : {}));
-  }
+  panel.setTheme(editorTheme(tokens, id === "pdfcraft" ? { controlPin: null } : {}));
   await panel.start(base, (file: string) => import(new URL(file, base).href));
   if (panel.status !== "ready") throw new Error(id + " did not start");
   console.info("MOSS preview ready");
@@ -168,13 +164,7 @@ export async function show(id: Canvas, files: Files, documentName: string) {
     }
   }
   console.info("MOSS preview opened");
-  // Three canvases receive the actual MOSS host theme. The others have
-  // a light and dark of their own, by a command (own-appearance.ts).
-  if (bundled) {
-    if (id !== "gridcraft" && !(panel instanceof Editor || panel instanceof FilmEditor) && panel.canvas.getAttribute("data-moss-appearance") !== mode) throw new Error(id + " did not receive the host theme");
-  } else {
-    await panel.call("execute", ownAppearance(id, mode)!);
-  }
+  if (panel.canvas.getAttribute("data-moss-appearance") !== mode) throw new Error(id + " did not receive the host theme");
   // An editor in the Quiet style is pictured with the panel's own strip over it.
   if (quiet.includes(id)) {
     for (const [name, value] of Object.entries(tokens)) document.documentElement.style.setProperty(cssProperty(name), String(value));
