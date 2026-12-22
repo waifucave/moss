@@ -285,6 +285,47 @@ index 35d3e1b..385c288 100644
          sync_fit_zoom(app, state.zoom);
      }
      let caret_span = caret.as_ref().and_then(|c| {
+diff --git a/crates/ui-egui/src/canvas/balloons.rs b/crates/ui-egui/src/canvas/balloons.rs
+index 69f0359..8659752 100644
+--- a/crates/ui-egui/src/canvas/balloons.rs
++++ b/crates/ui-egui/src/canvas/balloons.rs
+@@ -33,7 +33,7 @@ struct BalloonItems {
+ /// its card. Clicking a card selects it, like Word: a double click makes its text editable in place, with Reply, Resolve and
+ /// Delete (the same commands as the Comments pane).
+ pub(crate) fn balloons(app: &mut WordApp, ui: &mut Ui, out: &craft::pages::ui::PageViewOutput, layout: &DocLayout) {
+-    app.canvas.balloon_rects.clear();
++    let before = std::mem::take(&mut app.canvas.balloon_rects);
+     let mw = markup_width(app);
+     let float = floating_comments(app);
+     if app.canvas.selected_balloon().is_some_and(|id| (mw <= 0.0 && !float) || !app.session.doc.comments.contains_key(&id)) {
+@@ -45,7 +45,11 @@ pub(crate) fn balloons(app: &mut WordApp, ui: &mut Ui, out: &craft::pages::ui::P
+     let only_shown = app.session.prefs.markup.comment_display == CommentDisplay::Selected;
+     let shown = shown_comment(app);
+     // Each author takes the next of the theme's categorical data colours.
+-    let palette: Vec<Color32> = Env::of(ui).tokens.color.data.series.iter().map(|c| Color32::from_rgb(c.0[0], c.0[1], c.0[2])).collect();
++    let mut palette: Vec<Color32> = Env::of(ui).tokens.color.data.series.iter().map(|c| Color32::from_rgb(c.0[0], c.0[1], c.0[2])).collect();
++    if crate::moss_quiet::hosted() {
++        // One ink, as the panel's own marks are; the name on the card tells who wrote it.
++        palette = vec![crate::moss_quiet::palette().muted];
++    }
+     let BalloonItems { cards } = collect_items(app, layout, only_shown, shown, &palette);
+     let items: Vec<BalloonItem<'_>> = cards
+         .iter()
+@@ -54,6 +58,14 @@ pub(crate) fn balloons(app: &mut WordApp, ui: &mut Ui, out: &craft::pages::ui::P
+             What::Revision(revision) => BalloonItem::revision(revision, c.page, c.anchor),
+         })
+         .collect();
++    // MOSS: the cards are the panel's soft cards; their shadow lies where they were last shown.
++    if crate::moss_quiet::hosted() {
++        let look = crate::moss_quiet::palette().look();
++        let clip = ui.clip_rect();
++        for (_, rect) in before.iter().filter(|(_, r)| r.intersects(clip)) {
++            crate::moss_quiet::surface(ui.painter(), *rect, crate::moss_quiet::CARD_R, &look);
++        }
++    }
+     let scale = out.pages.first().map_or(1.0, |p| p.scale as f32);
+     let (place, width) = if mw > 0.0 { (BalloonPlace::Column, mw * scale) } else { (BalloonPlace::Floating, FLOAT_WIDTH * scale) };
+     let editable = crate::app::command_board::command_enabled(app, "review.editComment");
 diff --git a/crates/ui-egui/src/icons.rs b/crates/ui-egui/src/icons.rs
 index 7d716b0..597b41f 100644
 --- a/crates/ui-egui/src/icons.rs

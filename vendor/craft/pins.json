@@ -11,7 +11,8 @@
       "0004-lightcraft-names.patch": "7129118b5406ce5c3eed3f18f63894b515799d6115f984dcdfae980f7994d384",
       "0005-vector-control-names.patch": "657696300a621cbf4ef458636ddec224c7fffe78f051c4731c7d14cce7e668dd",
       "0006-moss-disclosures.patch": "c5aa147683aec6ec5038638abcfc9fbccdfc5e3099f7acd90003e865d86e5120",
-      "0007-latex-source-link.patch": "fe7650f52c1e54ed9b2112cdc76b36a4421559b9851b4cc11c9b9f4fd300d387"
+      "0007-latex-source-link.patch": "fe7650f52c1e54ed9b2112cdc76b36a4421559b9851b4cc11c9b9f4fd300d387",
+      "0008-comment-card.patch": "dfe89a7948e092afdc33bad7011bfb705192a0e5798fedc5036679d81c9fb1b6"
     },
     "apply": [
       "0001-web-host-theme-message.patch",
@@ -204,14 +205,15 @@
         "0002-theme-name.patch",
         "0005-vector-control-names.patch",
         "0006-moss-disclosures.patch",
-        "0007-latex-source-link.patch"
+        "0007-latex-source-link.patch",
+        "0008-comment-card.patch"
       ],
       "libsLocked": true,
       "patches": {
         "0001-names-out.patch": "5811e1a19b8655107313d9f4b7e590bdc2a9ef13a5123b4e0db1176428d30c3b",
         "0002-moss-icons.patch": "fbcb0dc7b63bdcd504b6605156d9d2c4bc1152ca57e9a5970e46bc785cb653d0",
         "0003-moss-symbols.patch": "ebd46147acc5cd90f4a89f7e19d95002f3cfbe379cb810335bc0741d7330c51e",
-        "0004-quiet.patch": "8ab46701a9eff6c6820afa7c8e1ba981c2ec43b87ee0973353e9c0d2003dde9d"
+        "0004-quiet.patch": "4975e0109f51fd70276056820d9dd9d3757134b65534ee9aab103762b0d39f04"
       },
       "craftFonts": {
         "repo": "storytold/craft-fonts",
@@ -293,7 +295,7 @@
         "0001-names-out.patch": "ac3a3f38a6e589c5b241f8bfd71a5430959301e02947ebb67eb77f8040eafd33",
         "0002-moss-icons.patch": "e266c3fbf022733bb543e7f03d4c4f21e36281d39ee6eb8dc1be957b0a97272f",
         "0003-moss-symbols.patch": "1f00b2af72f7c71004e6c1bf95348a877b3b8d49f41072890bb7b6746bad907e",
-        "0004-quiet.patch": "d66dac8e2b56c7853d5f668813b2a7f731bb0180bb2d92f70edcfe951811a705"
+        "0004-quiet.patch": "c24da9eb9904febaec1e8251dc0f67e6fbf6afcf0c92a6d75f1738ef384be7d5"
       }
     }
   },

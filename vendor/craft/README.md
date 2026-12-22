@@ -58,6 +58,8 @@ the reading direction. Photo library has its own icon enum and does not use this
 
 `libs/patches/0007-latex-source-link.patch` (Documents only), in `crates/latex/src/export.rs`: the comment at the top of an
 exported `.tex` file links to the editor's source, not the makers' site.
+`libs/patches/0008-comment-card.patch` (Documents only), in `crates/review/src/ui/comments/row.rs`: a comment's card beside
+the page has round corners and room around its words; the selected one is marked by its line.
 
 ### FigCraft
 

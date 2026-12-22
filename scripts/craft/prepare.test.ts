@@ -50,7 +50,7 @@ describe("the pins", () => {
     for (const [id, [tag, libsRev, names]] of Object.entries(want)) {
       const e = pins.editors[id]!;
       expect([e.tag, e.libsRev, e.libsLocked], id).toEqual([tag, libsRev, true]);
-      expect(libsPatchesFor(pins, id), id).toEqual(["0002-theme-name.patch", names, "0006-moss-disclosures.patch", ...(id === "wordcraft" ? ["0007-latex-source-link.patch"] : [])]);
+      expect(libsPatchesFor(pins, id), id).toEqual(["0002-theme-name.patch", names, "0006-moss-disclosures.patch", ...(id === "wordcraft" ? ["0007-latex-source-link.patch", "0008-comment-card.patch"] : [])]);
       expect(orderedPatches(e), id).toEqual(["0001-names-out.patch", "0002-moss-icons.patch", "0003-moss-symbols.patch", ...(quietEditors.includes(id) ? ["0004-quiet.patch"] : [])]);
     }
     // Their releases read an older craft-fonts than the shared pin; Slides and Effects read none.

@@ -476,6 +476,22 @@ index 4141e2d..0a71690 100644
          r.0 = b.rect;
          if b.clicked() {
              *ok = true;
+diff --git a/crates/ui-egui/src/panels/effects_presets.rs b/crates/ui-egui/src/panels/effects_presets.rs
+index 9d4981a..4a25a6b 100644
+--- a/crates/ui-egui/src/panels/effects_presets.rs
++++ b/crates/ui-egui/src/panels/effects_presets.rs
+@@ -221,9 +221,10 @@ fn folder_row(
+     icons::paint(lp, tw, if open { Icon::ChevronDown } else { Icon::ChevronRight }, t.text_dim);
+     let ic = Rect::from_center_size(pos2(r.min.x + 28.0 + indent, r.center().y), vec2(13.0, 13.0));
+     match icon {
++        Some(Icon::Star) if crate::moss_quiet::hosted() => filled_star(lp, ic.center(), 6.0, Some(t.text_dim), t.text_dim),
+         Some(Icon::Star) => filled_star(lp, ic.center(), 6.0, Some(Color32::from_rgb(0xe8, 0xc0, 0x40)), Color32::from_rgb(0xe8, 0xc0, 0x40)),
+         Some(i) => icons::paint(lp, ic, i, t.text_dim),
+-        None => icons::paint(lp, ic, Icon::Folder, Color32::from_rgb(0xc8, 0xb0, 0x58)),
++        None => icons::paint(lp, ic, Icon::Folder, if crate::moss_quiet::hosted() { t.text_dim } else { Color32::from_rgb(0xc8, 0xb0, 0x58) }),
+     }
+     lp.text(pos2(r.min.x + 40.0 + indent, r.center().y), Align2::LEFT_CENTER, shown, Tokens::ui(12.0), t.text);
+     app.auto.add(&format!("effects.category.{key}"), r, label);
 diff --git a/crates/ui-egui/src/panels/forms.rs b/crates/ui-egui/src/panels/forms.rs
 index 21036cd..bd0242d 100644
 --- a/crates/ui-egui/src/panels/forms.rs
@@ -691,6 +707,22 @@ index 264ec74..5f09718 100644
              );
          }
          label_swatch(app, ui, &g, it, label_x, selected, &mut actions);
+diff --git a/crates/ui-egui/src/panels/render_queue.rs b/crates/ui-egui/src/panels/render_queue.rs
+index 2b1ac48..4327e87 100644
+--- a/crates/ui-egui/src/panels/render_queue.rs
++++ b/crates/ui-egui/src/panels/render_queue.rs
+@@ -567,7 +567,10 @@ fn current_render_strip(app: &mut EffectcraftApp, ui: &mut egui::Ui, p: &egui::P
+             }
+         }
+     };
+-    p.text(pos2(bar.min.x + 8.0, bar.center().y), Align2::LEFT_CENTER, &bar_text, Tokens::ui(11.5), t.text);
++    // MOSS: the list below says that it is empty.
++    if !(crate::moss_quiet::hosted() && queue.is_empty()) {
++        p.with_clip_rect(bar.intersect(p.clip_rect())).text(pos2(bar.min.x + 8.0, bar.center().y), Align2::LEFT_CENTER, &bar_text, Tokens::ui(11.5), t.text);
++    }
+     app.auto.add("renderQueue.progress", bar, &format!("{:.0}%", frac * 100.0));
+     a11y::progress(&ui.interact(bar, egui::Id::unique("rq-progress"), Sense::hover()), &bar_text, frac);
+ }
 diff --git a/crates/ui-egui/src/panels/rq_templates.rs b/crates/ui-egui/src/panels/rq_templates.rs
 index 60a37e1..3a8205d 100644
 --- a/crates/ui-egui/src/panels/rq_templates.rs
@@ -771,7 +803,7 @@ index 358c4ab..d8e6c59 100644
          if resp.clicked() && enabled {
              actions.push(json!({"justify": key}));
 diff --git a/crates/ui-egui/src/panels/timeline.rs b/crates/ui-egui/src/panels/timeline.rs
-index 26be3d2..540279b 100644
+index 26be3d2..c67d6a3 100644
 --- a/crates/ui-egui/src/panels/timeline.rs
 +++ b/crates/ui-egui/src/panels/timeline.rs
 @@ -68,6 +68,9 @@ const SELECTED_NAME_BG: Color32 = Color32::from_rgb(0xa6, 0xa6, 0xa6);
@@ -1020,6 +1052,30 @@ index 26be3d2..540279b 100644
          p.line_segment([pos2(cx, ruler.min.y + 12.0), pos2(cx, rows_rect.max.y)], Stroke::new(1.0, t.cti));
          let head = vec![
              pos2(cx - 6.0, ruler.min.y + 12.0),
+@@ -5019,13 +5065,16 @@ fn footer_bar(app: &mut EffectcraftApp, ui: &mut egui::Ui, g: &Rw) -> Rect {
+         app.ui.timeline.show_modes = !app.ui.timeline.show_modes;
+     }
+     let ms = app.frames.last_ms.lock().map(|v| *v).unwrap_or(0.0);
+-    p.text(
+-        pos2(graph_x0 - 12.0, footer.center().y),
+-        Align2::RIGHT_CENTER,
+-        crate::i18n::tr_args("Frame Render Time  {}ms", &[&format!("{ms:.0}")]),
+-        Tokens::ui(11.0),
+-        t.text_faint,
+-    );
++    // Beside the words before it only where both fit.
++    if graph_x0 - tgl.max.x > 160.0 {
++        p.text(
++            pos2(graph_x0 - 12.0, footer.center().y),
++            Align2::RIGHT_CENTER,
++            crate::i18n::tr_args("Frame Render Time  {}ms", &[&format!("{ms:.0}")]),
++            Tokens::ui(11.0),
++            t.text_faint,
++        );
++    }
+     // Zoom slider.
+     footer
+ }
 diff --git a/crates/ui-egui/src/panels/tracker.rs b/crates/ui-egui/src/panels/tracker.rs
 index 67bd012..3360a23 100644
 --- a/crates/ui-egui/src/panels/tracker.rs
@@ -1034,7 +1090,7 @@ index 67bd012..3360a23 100644
          ok = r.clicked();
          let r = ui.button(crate::i18n::tr("Cancel"));
 diff --git a/crates/ui-egui/src/panels/viewer.rs b/crates/ui-egui/src/panels/viewer.rs
-index 810334f..a1e2a47 100644
+index 810334f..9bc0a25 100644
 --- a/crates/ui-egui/src/panels/viewer.rs
 +++ b/crates/ui-egui/src/panels/viewer.rs
 @@ -290,7 +290,8 @@ fn phase_nav(app: &mut EffectcraftApp, ui: &mut egui::Ui, rect: Rect, v: &mut Vw
@@ -1074,7 +1130,24 @@ index 810334f..a1e2a47 100644
      let painter = p.with_clip_rect(area);
      // Settings ▸ 3D ▸ Extended Viewer: custom 3D views (and Draft 3D) render the visible
      // pasteboard too, so 3D layers reaching past the comp frame stay visible there.
-@@ -2125,7 +2128,11 @@ fn phase_tail(app: &mut EffectcraftApp, ui: &mut egui::Ui, ectx: &EvalCtx, v: &m
+@@ -440,7 +443,15 @@ fn phase_guides(app: &mut EffectcraftApp, ectx: &EvalCtx, v: &mut Vw<'_>) {
+         painter.rect_stroke(comp_rect, 0.0, Stroke::new(1.0, Color32::from_gray(150)), StrokeKind::Outside);
+         app.auto.add("viewer.extendedArea", rect_of(&map, app.ui.viewer.extended), "Extended Viewer area");
+     } else {
+-        painter.rect_stroke(comp_rect, 0.0, Stroke::new(1.0, Color32::from_black_alpha(160)), StrokeKind::Outside);
++        // MOSS: a fine line, so a frame in the panel's own colour still has an edge.
++        let edge = if !crate::moss_quiet::hosted() {
++            Color32::from_black_alpha(160)
++        } else if crate::moss_quiet::palette().dark {
++            Color32::from_white_alpha(24)
++        } else {
++            Color32::from_black_alpha(20)
++        };
++        painter.rect_stroke(comp_rect, 0.0, Stroke::new(1.0, edge), StrokeKind::Outside);
+     }
+     app.auto.add("viewer.comp", comp_rect, &comp_name);
+     app.auto.add("viewer.area", area, "Composition viewer");
+@@ -2125,7 +2136,11 @@ fn phase_tail(app: &mut EffectcraftApp, ui: &mut egui::Ui, ectx: &EvalCtx, v: &m
  
      vt::draw_snap(&ctx, &painter, &map, ectx);
      vt::rulers(app, ui, &map, outer, area);
@@ -1089,10 +1162,10 @@ index 810334f..a1e2a47 100644
      }
 diff --git a/crates/ui-egui/src/quiet.rs b/crates/ui-egui/src/quiet.rs
 new file mode 100644
-index 0000000..9a966cb
+index 0000000..0236638
 --- /dev/null
 +++ b/crates/ui-egui/src/quiet.rs
-@@ -0,0 +1,1086 @@
+@@ -0,0 +1,1092 @@
 +//! MOSS: Motion in the Quiet style (vendor/craft/README.md). The composition rests on the panel's own page; a bar of
 +//! tools and one soft card with the layers in time are under it, a bubble is by the layer that is selected, and the
 +//! media, the options and each of the editor's panels show as a card when asked for. Only in MOSS's panel
@@ -1555,8 +1628,14 @@ index 0000000..9a966cb
 +        inside.text(pos2(from + 33.0, cy), Align2::LEFT_CENTER, name, Tokens::ui(12.5), ink);
 +    }
 +    for k in keys {
-+        let c = pos2(x_of(l.comp_time(k).seconds()), r.max.y - 6.0);
 +        let d = 3.0;
++        let mut c = pos2(x_of(l.comp_time(k).seconds()), r.max.y - 6.0);
++        // One at the layer's very start or end is drawn whole, just inside it.
++        for (edge, inward) in [(r.min.x, 1.0), (r.max.x, -1.0)] {
++            if (c.x - edge).abs() < 2.0 * d {
++                c.x = edge + inward * 2.0 * d;
++            }
++        }
 +        inside.add(egui::Shape::convex_polygon(vec![c - vec2(0.0, d), c + vec2(d, 0.0), c + vec2(0.0, d), c - vec2(d, 0.0)], q.muted, Stroke::NONE));
 +    }
 +    if selected {

@@ -124,7 +124,7 @@ function walks(): Uint8Array {
     item("A light jacket, also in June"),
     item("The key to the upper gate"),
     p("The first three mornings", "Heading1"),
-    `<w:tbl><w:tblPr><w:tblW w:w="9360" w:type="dxa"/><w:tblBorders>${line}</w:tblBorders></w:tblPr><w:tblGrid><w:gridCol w:w="3120"/><w:gridCol w:w="3120"/><w:gridCol w:w="3120"/></w:tblGrid>${row(["Day", "Walk", "Coffee"], true)}${row(["Monday", "River and mill", "At the lock"])}${row(["Tuesday", "Upper meadow", "Garden house"])}${row(["Wednesday", "Old orchard", "Bring your own"])}</w:tbl>`,
+    `<w:tbl><w:tblPr><w:tblW w:w="9360" w:type="dxa"/><w:tblBorders>${line}</w:tblBorders><w:tblCellMar><w:left w:w="108" w:type="dxa"/><w:right w:w="108" w:type="dxa"/></w:tblCellMar></w:tblPr><w:tblGrid><w:gridCol w:w="3120"/><w:gridCol w:w="3120"/><w:gridCol w:w="3120"/></w:tblGrid>${row(["Day", "Walk", "Coffee"], true)}${row(["Monday", "River and mill", "At the lock"])}${row(["Tuesday", "Upper meadow", "Garden house"])}${row(["Wednesday", "Old orchard", "Bring your own"])}</w:tbl>`,
     p("After that", "Heading1"),
     p("From Thursday on the weather decides. Look at the board by the door in the morning: a blue card means the ridge, a white one means the woods, and no card means that breakfast takes longer that day."),
   ].join("");
