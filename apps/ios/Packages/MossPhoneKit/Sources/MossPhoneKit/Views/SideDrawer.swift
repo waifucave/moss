@@ -80,7 +80,7 @@ struct HorizontalPan: UIGestureRecognizerRepresentable {
 
 /// A side panel revealed behind the page (ours: the SDK has no slide-aside container on a phone; its split view and sidebar
 /// tab view collapse to a stack at compact width): the whole page (its bars, list, composer) slides to the right as one card
-/// with the display's rounded corners (the system's concentric shape) and a soft edge shadow, and the panel shows on the darker ground behind it. It opens by its button or
+/// with the display's rounded corners (the system's concentric shape) and a soft edge shadow, and the panel shows on the ground behind it. It opens by its button or
 /// a rightward swipe across the page; it closes on
 /// a pick, a tap on the card, or a swipe back. The motion follows the finger; Reduce Motion gives a plain cross-fade. While it is
 /// open the card takes no touches but the one that closes it, and VoiceOver reads the panel.
@@ -91,6 +91,8 @@ public struct SideDrawer<Sidebar: View, Content: View>: View {
     let fullWidth: Bool
     /// Whether a swipe opens it: off while a page is pushed, where that swipe is the system's Back.
     let edge: Bool
+    /// What lies behind the page (the panel's own colour).
+    let ground: Color
     let sidebar: Sidebar
     let content: Content
     @State private var drag: CGFloat = 0
@@ -98,10 +100,11 @@ public struct SideDrawer<Sidebar: View, Content: View>: View {
     @State private var settling = false
     @State private var snapID = 0
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.colorScheme) private var scheme
 
-    public init(open: Binding<Bool>, width: CGFloat? = nil, fullWidth: Bool = false, edge: Bool = true, @ViewBuilder sidebar: () -> Sidebar, @ViewBuilder content: () -> Content) {
+    public init(open: Binding<Bool>, width: CGFloat? = nil, fullWidth: Bool = false, edge: Bool = true, ground: Color? = nil, @ViewBuilder sidebar: () -> Sidebar, @ViewBuilder content: () -> Content) {
         _displayedOpen = State(initialValue: open.wrappedValue)
-        _open = open; fixedWidth = width; self.fullWidth = fullWidth; self.edge = edge; self.sidebar = sidebar(); self.content = content()
+        _open = open; fixedWidth = width; self.fullWidth = fullWidth; self.edge = edge; self.ground = ground ?? Theme.panel; self.sidebar = sidebar(); self.content = content()
     }
 
     /// How far the page is moved aside, from 0 (closed) to `width` (open), following a drag in progress.
@@ -134,16 +137,17 @@ public struct SideDrawer<Sidebar: View, Content: View>: View {
             let fallback = min(geo.size.width, geo.size.height) * 0.13
             let radius = measured > 0 ? measured : fallback
             let card = RoundedRectangle(cornerRadius: radius, style: .continuous)
-            let ground = Theme.panel
             let width = fullWidth ? geo.size.width - insets.leading - insets.trailing : fixedWidth ?? min(geo.size.width * 0.82, 340)
             // Reduce Motion: the page stays in place and the panel fades in over it, nothing slides.
             let travel = fullWidth ? geo.size.width : width
             let x = reduceMotion ? 0 : Self.shown(open: displayedOpen, drag: drag, width: travel)
             let out = reduceMotion ? displayedOpen : x > 0
+            // Closed, nothing of the panel's colour shows round the page's corners.
+            let shows = out || open || settling
             ZStack(alignment: .leading) {
-                ground
+                shows ? ground : Theme.panel
                 // Keep the portraits available behind the page until a closing snap finishes.
-                if fixedWidth != nil || out || open || settling {
+                if fixedWidth != nil || shows {
                     sidebar
                         .frame(width: width)
                         .frame(maxHeight: .infinity)
@@ -155,7 +159,7 @@ public struct SideDrawer<Sidebar: View, Content: View>: View {
                         .accessibilityHidden(!open)
                         .accessibilityAddTraits(open ? .isModal : [])
                         .accessibilityIdentifier("sidebar")
-                        .opacity(reduceMotion && !displayedOpen ? 0 : 1)
+                        .opacity((reduceMotion ? displayedOpen : shows) ? 1 : 0)
                         .zIndex(reduceMotion ? 2 : 0)
                         .transition(reduceMotion ? .opacity : .asymmetric(insertion: .identity, removal: .opacity))
                 }
@@ -163,7 +167,7 @@ public struct SideDrawer<Sidebar: View, Content: View>: View {
                     .environment(\.drawerCoversPage, open)
                     .allowsHitTesting(!open)
                     .accessibilityHidden(open)
-                    .background(ground)
+                    .background(Theme.panel)
                     .overlay {
                         // The card while the panel is open: a tap or a swipe back closes it.
                         if open {
@@ -176,7 +180,7 @@ public struct SideDrawer<Sidebar: View, Content: View>: View {
                     }
                     .clipShape(card)
                     .overlay { card.strokeBorder(out ? Theme.drawerRim : Color.clear, lineWidth: 1).allowsHitTesting(false) }
-                    .shadow(color: .black.opacity(out ? 0.24 : 0), radius: 16, x: -4)
+                    .shadow(color: .black.opacity(out ? (scheme == .dark ? 0.24 : 0.07) : 0), radius: 14, x: -3)
                     .offset(x: x)
                     .zIndex(1)
             }

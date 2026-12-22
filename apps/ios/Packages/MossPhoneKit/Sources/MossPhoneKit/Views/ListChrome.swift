@@ -81,7 +81,7 @@ struct UnreadDot: View {
     let size: CGFloat
     var body: some View {
         Circle().fill(Theme.unreadDot).frame(width: size, height: size)
-            .overlay(Circle().stroke(Color(uiColor: .systemBackground), lineWidth: 2))
+            .overlay(Circle().stroke(Theme.drawer, lineWidth: 2))
             .accessibilityHidden(true)
     }
 }

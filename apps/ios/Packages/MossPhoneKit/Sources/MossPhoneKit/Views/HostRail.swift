@@ -150,7 +150,7 @@ struct HostRail: View {
                 .prepared(portraits[key])
                 .frame(width: 56, height: 56)
                 .overlay(alignment: .topTrailing) {
-                    if waiting { Circle().fill(Theme.waiting).frame(width: 11, height: 11).overlay(Circle().stroke(Theme.panel, lineWidth: 2)) }
+                    if waiting { Circle().fill(Theme.waiting).frame(width: 11, height: 11).overlay(Circle().stroke(Theme.drawer, lineWidth: 2)) }
                 }
                 .overlay(alignment: .bottomTrailing) { if row.unread { UnreadDot(size: 10) } }
                 .frame(width: Self.width, height: 56)
@@ -210,10 +210,10 @@ struct HostRail: View {
                                 .frame(maxWidth: .infinity)
                                 .padding(.top, 6)
                                 .padding(.bottom, min(frame.height * 0.2, max(0, frame.maxY - (metrics["question-actions"] ?? metrics["bottom"] ?? frame.maxY - 22) - 22)))
-                                .background(Theme.panel)
+                                .background(Theme.drawer)
                             }
                         }
-                        .containerBackground(Theme.panel, for: .navigation)
+                        .containerBackground(Theme.drawer, for: .navigation)
                         .navigationBarTitleDisplayMode(.inline)
                         .toolbar {
                             ToolbarItem(placement: .principal) {

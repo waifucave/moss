@@ -36,6 +36,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -111,6 +112,10 @@ private val PanelCorners = RoundedCornerShape(24.dp)
 @Composable
 private fun panelColor() = MossTheme.colors.background
 
+/** MOSS's side panel: a touch greyer than the page it lies over. */
+@Composable
+private fun drawerColor() = MossTheme.colors.text.copy(alpha = 0.035f).compositeOver(MossTheme.colors.background)
+
 @Composable
 private fun BotRail(model: BotsListModel, cards: CardsModel, current: String?, botSettings: (Bot) -> Unit,
                     onSettings: () -> Unit, onNew: () -> Unit, pick: (Bot) -> Unit) {
@@ -180,7 +185,7 @@ private fun BotRail(model: BotsListModel, cards: CardsModel, current: String?, b
             }.size(4.dp, 30.dp).background(color, RoundedCornerShape(topEnd = 3.dp, bottomEnd = 3.dp))
                 .testTag("selected-bot-edge"))
         }
-        IconButton(onClick = onNew, modifier = Modifier.align(Alignment.TopCenter).background(panelColor(), CircleShape)) {
+        IconButton(onClick = onNew, modifier = Modifier.align(Alignment.TopCenter).background(drawerColor(), CircleShape)) {
             Icon(MossIcon.Plus.vector, "New bot", tint = c.text)
         }
         Box(Modifier.align(Alignment.BottomCenter)) { ProfileButton(onSettings) }
@@ -199,7 +204,7 @@ internal fun BotDrawer(model: BotsListModel, cards: CardsModel, current: String?
     ModalNavigationDrawer(drawerState = drawer, gesturesEnabled = drawer.isOpen,
         modifier = Modifier.fillMaxSize().then(rim), drawerContent = {
         ModalDrawerSheet(Modifier.padding(bottom = LocalTabSpace.current).width(76.dp).clip(PanelCorners), drawerShape = PanelCorners,
-            drawerContainerColor = panelColor(), windowInsets = WindowInsets(0,0,0,0)) {
+            drawerContainerColor = drawerColor(), windowInsets = WindowInsets(0,0,0,0)) {
             CompositionLocalProvider(LocalStill provides (LocalStill.current || drawer.isClosed)) {
                 BotRail(model, cards, current, botSettings, onSettings, {
                     scope.launch { drawer.close() }

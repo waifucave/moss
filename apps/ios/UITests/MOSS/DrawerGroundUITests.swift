@@ -21,8 +21,9 @@ final class DrawerGroundUITests: XCTestCase {
             let ground = luma(rect.minX + 6, y)
             let page = luma(rect.maxX + 9, y)
             print("IW drawer dark=\(dark) panel=\(ground) page=\(page)")
-            XCTAssertEqual(ground, dark ? 0 : 1, accuracy: 0.025)
-            XCTAssertEqual(page, ground, accuracy: 0.025)
+            // A touch greyer than the page's own white or black, and the page's shadow barely darkens it.
+            XCTAssertEqual(ground, dark ? 0.075 : 0.965, accuracy: 0.015)
+            XCTAssertEqual(page, ground, accuracy: 0.03)
             // Across the left edge of the pale face, outside the eyes.
             let band = stride(from: rect.midX - 25, through: rect.midX - 13, by: 1 / scale).map { luma($0, y) }
             XCTAssertGreaterThan((band.max() ?? 0) - (band.min() ?? 1), 0.25)
