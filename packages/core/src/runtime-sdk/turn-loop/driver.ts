@@ -37,7 +37,7 @@ import { junctionHint } from "./junction-hint";
 import { runtimeStderrSink } from "./runtime-stderr";
 import { constants as fsConstants, existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, realpathSync, rmdirSync, unlinkSync } from "node:fs";
 import { open, stat as statAsync, unlink, type FileHandle } from "node:fs/promises";
-import { dirname, isAbsolute, join, relative, sep } from "node:path";
+import { dirname, extname, isAbsolute, join, relative, sep } from "node:path";
 import { reservedMcpServerNames } from "../../capabilities/names";
 import { query as sdkQuery, requireBrand, type CanUseTool, type HookCallbackMatcher, type McpServerConfig, type Options, type Query, type SpawnClaudeCodeProcess } from "@waifucave/clover-agent-sdk";
 import type { SandboxSettingsConfig } from "@waifucave/clover-agent-sdk";
@@ -290,6 +290,8 @@ export interface SmallSession {
   tools: readonly string[];
   toolWords: Readonly<Record<string, ToolWords>>;
   coreTools: ReadonlySet<string>;
+  /** What it is told of a picture the person attached: the `n`th of their message, under a short name it reads it by. */
+  picture(n: number, name: string): string;
   /** What the conversation said before, for a runtime that just opened. */
   earlier(ctx: BotSessionContext): string | undefined;
   /** How full its context may get before the next turn starts it anew, in tokens. */
@@ -995,6 +997,8 @@ export class BotSessionDriver implements SessionDriver {
   /** The local model's driver: its runtime just opened (the next input is led by what was said before), or its context is nearly full. */
   #smallFresh = false;
   #smallFull = false;
+  /** The pictures attached in this conversation, by the short names the local model was given. */
+  readonly #smallPictures = new Map<string, string>();
 
   constructor(ctx: BotSessionContext, deps: BotDriverDeps) {
     this.#ctx = ctx;
@@ -1691,6 +1695,17 @@ export class BotSessionDriver implements SessionDriver {
    *  made to meet this very function (`#appsFor`), so the page gets all the model's call gets: the pause and the lease, the
    *  plugins' `tool.before` (deny, ask, a rewritten input), the file fence and the sandbox-escape rule. */
   async #preTool(raw: unknown, toolUseId: string | undefined, signal: AbortSignal): Promise<Record<string, unknown>> {
+    const named = this.#shortNamed(raw as ToolUseInput);
+    if (named !== undefined) {
+      const out = await this.#preToolCall(named, toolUseId, signal);
+      const said = out.hookSpecificOutput as Record<string, unknown> | undefined;
+      if (said?.permissionDecision === "deny" || said?.updatedInput !== undefined || out.continue === false) return out;
+      return { ...out, hookSpecificOutput: { hookEventName: "PreToolUse", ...said, updatedInput: named.tool_input } };
+    }
+    return await this.#preToolCall(raw, toolUseId, signal);
+  }
+
+  async #preToolCall(raw: unknown, toolUseId: string | undefined, signal: AbortSignal): Promise<Record<string, unknown>> {
     const input = raw as ToolUseInput;
     const name = input.tool_name ?? "";
     const callId = input.tool_use_id ?? toolUseId ?? "";
@@ -2887,11 +2902,11 @@ export class BotSessionDriver implements SessionDriver {
     // The turn's own input first through the hooks, then each fold behind it (`#inChain`). Subscribed for the whole host
     // turn, its runtime turns and the gaps between and after them: a fold that comes while no runtime turn runs is never
     // lost to an empty channel; it waits for the next runtime turn, or goes back to the host's line when none comes.
-    const firstIn = this.#messageIn(formatTurnInput(input, this.#ctx.kind, this.#deviceLine(input)), ctl.signal);
+    const firstIn = this.#messageIn(this.#inputText(input), ctl.signal);
     const offFold = ctl.onFold((folded) => {
       try { this.#d.observe?.input?.(this.#ctx, folded); } catch { /* an observer never fails the turn */ }
       const index = ++book.given;
-      this.#messageIn(formatTurnInput(folded, this.#ctx.kind, this.#deviceLine(folded)), ctl.signal, (text) => this.#foldIn(book, { text, index }), () => book.closed);
+      this.#messageIn(this.#inputText(folded), ctl.signal, (text) => this.#foldIn(book, { text, index }), () => book.closed);
     });
     try {
       return await this.#hostTurn(ctl, inc, book, notes, await firstIn, loading);
@@ -3070,6 +3085,29 @@ export class BotSessionDriver implements SessionDriver {
 
   /** An input through the `message.in` hooks, behind every input that arrived before it (`#inChain`): what the hooks
    *  made of it, or the input as it was when a hook fails. */
+  /** An input as the model reads it. The local model is given a picture's short name in place of its path (`#shortNamed`). */
+  #inputText(input: TurnInput): string {
+    const small = this.#d.small;
+    const line = this.#deviceLine(input);
+    if (small === undefined || input.from !== "user" || input.images === undefined || input.images.length === 0) return formatTurnInput(input, this.#ctx.kind, line);
+    const { images, ...rest } = input;
+    const lines = images.map((img) => {
+      const name = `attached-picture-${this.#smallPictures.size + 1}${extname(img.path).toLowerCase()}`;
+      this.#smallPictures.set(name, img.path);
+      return small.picture(img.n, name);
+    });
+    return [formatTurnInput(rest, this.#ctx.kind, line), ...lines].join("\n");
+  }
+
+  /** The call with an attached picture's real path in place of its short name, or undefined: it names none. A small model copies
+   *  a long path letter by letter and gets one wrong; every check after this one sees the real path. */
+  #shortNamed(input: ToolUseInput): ToolUseInput | undefined {
+    const args = input.tool_input as Record<string, unknown> | undefined;
+    if (this.#smallPictures.size === 0 || input.tool_name !== "Read" || typeof args?.file_path !== "string") return undefined;
+    const path = this.#smallPictures.get(args.file_path.split(/[\\/]/).at(-1)!);
+    return path === undefined ? undefined : { ...input, tool_input: { ...args, file_path: path } };
+  }
+
   /** The device line due before this input, or none; a failing lookup says nothing. */
   #deviceLine(input: TurnInput): string | undefined {
     try { return this.#d.deviceLine?.(this.#ctx, input); } catch { return undefined; }

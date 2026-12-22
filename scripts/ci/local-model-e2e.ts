@@ -139,7 +139,7 @@ try {
     const all = await done();
     const text = all.filter((e) => e.type === "assistant_message").map((e) => e.text).join("\n");
     console.log(`     MOSS's agent: ${text.replaceAll("\n", " ").slice(0, 300)}`);
-    check("MOSS's agent answers in a folder", /shopping/i.test(text), all.map((e) => e.type));
+    check("MOSS's agent answers in a folder", /shopping/i.test(text), all.filter((e) => e.type !== "user_message"));
     if (withProvider) check("and says the local model did", all.some((e) => e.type === "continuity_warning"), all.map((e) => e.type));
   } else check("MOSS's agent starts", false, code.message);
 

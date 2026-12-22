@@ -20,6 +20,7 @@ export function smallSession(o: { home: string; os: "macos" | "windows" | "linux
     tools: SMALL_TOOLS,
     toolWords: SMALL_TOOL_WORDS,
     coreTools: SMALL_CORE_TOOLS,
+    picture: (n, name) => `[Image #${n} is the picture ${name}. Read ${name} to see it.]`,
     earlier: (ctx) => {
       try { return earlierBlock(earlierMessages(o.records(ctx.sessionId))); } catch { return undefined; }
     },

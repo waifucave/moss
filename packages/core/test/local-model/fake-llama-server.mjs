@@ -24,7 +24,7 @@ const server = createServer(async (req, res) => {
   const text = textOf(last.content);
   const send = (value) => res.write(`data: ${typeof value === "string" ? value : JSON.stringify(value)}\n\n`);
   res.writeHead(200, { "content-type": "text/event-stream" });
-  const read = last.role === "tool" ? null : /read (\S+)\s*$/.exec(text);
+  const read = last.role === "tool" ? null : /read (\S+)\s*$/.exec(text) ?? /Read (\S+) to see it/.exec(text);
   if (read) {
     send(chunk({ role: "assistant", tool_calls: [{ index: 0, id: "call_1", type: "function", function: { name: "Read", arguments: JSON.stringify({ file_path: read[1] }) } }] }));
     send(chunk({}, "tool_calls"));

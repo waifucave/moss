@@ -14,7 +14,7 @@ export const SMALL_TOOLS: readonly string[] = ["Read", "Write", "Edit", "Glob", 
 export const SMALL_CORE_TOOLS: ReadonlySet<string> = new Set(process.platform === "win32" ? ["PowerShell"] : []);
 
 export const SMALL_TOOL_WORDS: Readonly<Record<string, ToolWords>> = {
-  Read: { description: "Reads a text file and returns its lines.", properties: { file_path: "The file's full path" } },
+  Read: { description: "Reads a file: a text's lines, or a picture, which you then see.", properties: { file_path: "The file's full path" } },
   Write: { description: "Creates a file, or replaces all of it.", properties: { file_path: "The file's full path", content: "The whole text of the file" } },
   Edit: { description: "Replaces a piece of text in a file.", properties: { file_path: "The file's full path", old_string: "The exact text to replace", new_string: "The text to put in its place" } },
   Glob: { description: "Finds files by name, for example **/*report*.", properties: { pattern: "The name pattern", path: "The folder to look in" } },

@@ -366,6 +366,21 @@ if (HAS_LOCAL_ENGINE) describeWithEmbeddedRuntime("a bot on the local model, thr
     await d.stop();
   }, 60_000);
 
+  test("sees a picture the person attached: told a short name for it, which its Read finds the file by", async () => {
+    const f = fakeLocalModel();
+    await f.service.apply();
+    const d = driverFor(temp());
+    const path = join(import.meta.dir, "note.png");
+    await d.turn({ from: "user", text: "what does [Image #1] say?", images: [{ n: 1, path }] } as never, control());
+    const asked = f.asked();
+    expect(JSON.stringify(asked[0]!.messages)).toContain("Read attached-picture-1.png to see it");
+    expect(JSON.stringify(asked[0]!.messages)).not.toContain(path);
+    const seen = asked.at(-1)!.messages.flatMap((m) => Array.isArray(m.content) ? m.content as { type: string; image_url?: { url: string } }[] : []).filter((p) => p.type === "image_url");
+    expect(seen).toHaveLength(1);
+    expect(seen[0]!.image_url!.url).toBe(`data:image/png;base64,${readFileSync(path).toString("base64")}`);
+    await d.stop();
+  }, 60_000);
+
   test("keeps the conversation over turns, and begins a new one with its last messages when its context is nearly full", async () => {
     const f = fakeLocalModel({ promptTokens: 9_000 });
     await f.service.apply();
