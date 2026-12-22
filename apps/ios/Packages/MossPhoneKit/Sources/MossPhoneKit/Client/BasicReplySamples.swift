@@ -17,6 +17,18 @@ enum BasicReplySamples {
                 "Ha, I'm named Cook, but I don't have hands or a stove, so I can't claim any kitchen skills of my own. I can help with the thinking side of it, though: recipes, meal plans, substitutions, scaling quantities, timing a big dinner, or working out what to make from what's in your fridge.",
                 "What are you in the mood for?",
                 part(#"{"type":"choices","items":["Dinner idea","Use my leftovers","Meal plan","Baking help"]}"#)])
+        // A bot's choice: two options; five, one of them long; the one the person took; one under the finger.
+        case "basic-options-two", "basic-options-held":
+            return said("Start OpenCode on ember for me", [
+                "Should I start it on OpenCode's default model, or do you know the exact model ID for ember?",
+                part(#"{"type":"choices","items":["Start with the default model","I'll give the exact model ID"]}"#)])
+        case "basic-options-five", "basic-options-taken":
+            let asked = said("What should we cook on Friday?", [
+                "What are you in the mood for?",
+                part(#"{"type":"choices","items":["Something quick","Vegetable curry with rice, and enough left over for lunch on Saturday","Soup","Pizza from the oven","Surprise me"]}"#)])
+            return page == "basic-options-five" ? asked : asked + [
+                ChatMessage(id: "basic-took", role: .user, text: "Pizza from the oven", at: SampleData.ago(60)),
+                ChatMessage(id: "basic-after", role: .bot, text: "Good. I'll put flour and mozzarella on the list.", at: SampleData.ago(40))]
         // An answer of three paragraphs, one with a list and one with a table: each paragraph in its own bubble.
         case "basic-words-paragraphs":
             return said("What can I cook with eggs and rice?", [

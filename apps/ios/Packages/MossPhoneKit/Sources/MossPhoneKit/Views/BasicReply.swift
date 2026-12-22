@@ -51,29 +51,53 @@ enum BasicPart {
     }
 }
 
-/// A choice under a bot's message: the size of the person's own bubble (its text and its padding), a rounded rectangle with a thin
-/// rim in the bot's colour and no fill, a light touch of the colour while the finger is on it.
+/// An option of a bot's choice: a rounded rectangle on the choice's own ground, a grey a little off it, its words in the bubble's
+/// text colour. Under the finger it is a clear step greyer; the one the person took stays so, with a check.
 struct ChoiceStyle: ButtonStyle {
-    static let radius: CGFloat = 13
-    let accent: String?
-    static func words(_ accent: String?) -> Color { CardPalette.reply(accent, .text) }
-    static func rim(_ accent: String?) -> Color { CardPalette.reply(accent, .figure) }
-    func makeBody(configuration: Configuration) -> some View { Rimmed(accent: accent, configuration: configuration) }
+    /// The ground is a bot's bubble; the options stand this far inside it and round with it.
+    static let inset: CGFloat = 6
+    static let radius = ChatRhythm.radius - inset
+    static let fill = 0.08, taken = 0.18, waits = 0.75
+    var chosen = false
+    /// Drawn as if a finger were on it (a picture's first option).
+    var held = false
+    func makeBody(configuration: Configuration) -> some View { Option(chosen: chosen, pressed: held || configuration.isPressed, label: configuration.label) }
 
-    private struct Rimmed: View {
-        let accent: String?
-        let configuration: Configuration
+    private struct Option<Label: View>: View {
+        let chosen: Bool, pressed: Bool, label: Label
         @Environment(\.isEnabled) private var enabled
         var body: some View {
-            let shape = RoundedRectangle(cornerRadius: ChoiceStyle.radius, style: .continuous)
-            configuration.label
-                .font(.body).multilineTextAlignment(.leading)
-                .foregroundStyle(enabled ? ChoiceStyle.words(accent) : Theme.subtle)
-                .padding(.horizontal, ChatRhythm.horizontal).padding(.vertical, ChatRhythm.vertical)
-                .frame(minHeight: 44)
-                .background(ChoiceStyle.rim(accent).opacity(configuration.isPressed ? 0.14 : 0), in: shape)
-                .overlay { shape.strokeBorder(enabled ? ChoiceStyle.rim(accent) : Color(uiColor: .separator), lineWidth: 1) }
-                .contentShape(shape)
+            let shape = RoundedRectangle(cornerRadius: ChoiceStyle.radius, style: .continuous), ink = Color(uiColor: .label)
+            HStack(spacing: 10) {
+                label.font(.body).multilineTextAlignment(.leading).foregroundStyle(ink.opacity(enabled || chosen ? 1 : ChoiceStyle.waits))
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                if chosen { MossGlyph(.check, size: 18).foregroundStyle(ink).accessibilityHidden(true) }
+            }
+            .padding(.horizontal, 14).padding(.vertical, 11)
+            .frame(minHeight: 44)
+            .background(ink.opacity(pressed || chosen ? ChoiceStyle.taken : ChoiceStyle.fill), in: shape)
+            .contentShape(shape)
+        }
+    }
+}
+
+/// Rows one under the other, all as wide as the widest needs, or as there is room.
+struct OneWidth: Layout {
+    var spacing: CGFloat = 6
+    private func width(_ proposal: ProposedViewSize, _ rows: Subviews) -> CGFloat {
+        min(proposal.width ?? .infinity, rows.map { $0.sizeThatFits(.unspecified).width }.max() ?? 0)
+    }
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        let w = width(proposal, subviews)
+        let h = subviews.reduce(0) { $0 + $1.sizeThatFits(ProposedViewSize(width: w, height: nil)).height }
+        return CGSize(width: w, height: h + spacing * CGFloat(max(0, subviews.count - 1)))
+    }
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        var y = bounds.minY
+        for row in subviews {
+            let size = ProposedViewSize(width: bounds.width, height: nil)
+            row.place(at: CGPoint(x: bounds.minX, y: y), proposal: size)
+            y += row.sizeThatFits(size).height + spacing
         }
     }
 }
@@ -85,6 +109,8 @@ struct BasicReplyView: View {
     let part: BasicPart
     let context: ReplyInterfaceContext
     let files: [ChatReplyFile]
+    /// What the person said next: the option they took stays marked.
+    var replied: String? = nil
     let openFile: ((ChatReplyFile) -> Void)?
     @Environment(\.botControls) private var bot
     @Environment(\.openURL) private var openURL
@@ -92,13 +118,19 @@ struct BasicReplyView: View {
     @State private var failed = false
     @State private var page: Int? = 0
 
+    #if DEBUG
+    private static let holdsFirst = ProcessInfo.processInfo.arguments.contains("basic-options-held")
+    #else
+    private static let holdsFirst = false
+    #endif
     private var accent: String? { CardPalette.customPin(bot?.bot.face?.color) ?? context.accent }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             switch part {
             case .choices(let labels):
-                VisualFlow(spacing: 8) {
+                let taken = labels.firstIndex { $0 == replied }
+                OneWidth {
                     ForEach(labels.indices, id: \.self) { i in
                         Button {
                             waiting = true
@@ -108,10 +140,12 @@ struct BasicReplyView: View {
                                 failed = !accepted
                             }
                         } label: { Text(verbatim: labels[i]).fixedSize(horizontal: false, vertical: true) }
-                        .buttonStyle(ChoiceStyle(accent: accent))
+                        .buttonStyle(ChoiceStyle(chosen: i == taken, held: i == 0 && Self.holdsFirst))
                         .disabled(context.running || !context.canPress || waiting)
+                        .accessibilityAddTraits(i == taken ? .isSelected : [])
                     }
                 }
+                .modifier(ReplyBubble(style: .bubbles, wide: false, horizontal: ChoiceStyle.inset, vertical: ChoiceStyle.inset))
             case .links(let rows):
                 ForEach(rows.indices, id: \.self) { i in
                     if i > 0 { Divider() }

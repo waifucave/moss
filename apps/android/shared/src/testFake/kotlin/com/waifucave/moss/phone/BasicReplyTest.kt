@@ -1,14 +1,13 @@
 package com.waifucave.moss.phone
 
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
-import androidx.compose.material3.Text
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.graphics.luminance
-import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.unit.dp
@@ -17,18 +16,17 @@ import androidx.compose.ui.test.performClick
 import com.waifucave.moss.phone.client.FakeEngineClient
 import com.waifucave.moss.phone.client.SampleData
 import com.waifucave.moss.phone.model.*
-import com.waifucave.moss.phone.ui.BubbleSize
-import com.waifucave.moss.phone.ui.CardPalette
-import com.waifucave.moss.phone.ui.Choice
+import com.waifucave.moss.phone.ui.CHOICE_FILL
+import com.waifucave.moss.phone.ui.CHOICE_TAKEN
+import com.waifucave.moss.phone.ui.CHOICE_WAITS
+import com.waifucave.moss.phone.ui.Choices
 import com.waifucave.moss.phone.ui.MarkdownParser
 import com.waifucave.moss.phone.ui.MossTheme
-import com.waifucave.moss.phone.ui.MossType
 import com.waifucave.moss.phone.ui.ReplyPiece
-import com.waifucave.moss.phone.ui.openui.LocalCardAccent
-import com.waifucave.moss.phone.ui.openui.accentText
 import com.waifucave.moss.phone.ui.replyPieces
 import com.waifucave.moss.phone.ui.basicPart
 import com.waifucave.moss.phone.vm.ConversationModel
+import kotlin.math.abs
 import kotlinx.coroutines.test.runTest
 import org.json.JSONObject
 import org.junit.Assert.*
@@ -62,7 +60,15 @@ internal val chatPages: Map<String, List<ChatMessage>> = run {
         ChatMessage("s_alpha#2", MessageRole.bot, pieces.joinToString("\n\n"), SampleData.now - 60000))
     val folder = "Which folder should I use?"
     val task = "What should the agent do once it is running?"
+    val options = said("Start OpenCode on ember for me", "Should I start it on OpenCode's default model, or do you know the exact model ID for ember?",
+        fenced("""{"type":"choices","items":["Start with the default model","I'll give the exact model ID"]}"""))
+    val five = said("What should we cook on Friday?", "What are you in the mood for?",
+        fenced("""{"type":"choices","items":["Something quick","Vegetable curry with rice, and enough left over for lunch on Saturday","Soup","Pizza from the oven","Surprise me"]}"""))
     mapOf(
+        // A bot's choice: two options; five, one of them long; the one the person took; one under the finger.
+        "two" to options, "held" to options, "five" to five,
+        "taken" to five + listOf(ChatMessage("s_alpha#3", MessageRole.user, "Pizza from the oven", SampleData.now - 40000),
+            ChatMessage("s_alpha#4", MessageRole.bot, "Good. I'll put flour and mozzarella on the list.", SampleData.now - 20000)),
         "long" to said("What should we cook on Friday?", fenced("""{"type":"choices","items":["Something quick","Vegetable curry with rice, and enough left for lunch","Surprise me"]}""")),
         "mood" to said("Are you a good cook",
             "Ha, I'm named Cook, but I don't have hands or a stove, so I can't claim any kitchen skills of my own. I can help with the thinking side of it, though: recipes, meal plans, substitutions, scaling quantities, timing a big dinner, or working out what to make from what's in your fridge.",
@@ -170,44 +176,36 @@ class BasicReplyTest {
 class BasicReplyActionsTest {
     @get:org.junit.Rule val compose = createAndroidComposeRule<androidx.activity.ComponentActivity>()
 
-    /** A choice is the size of the person's own bubble with the same words: one line, and two. */
-    @Test fun aChoiceIsTheSizeOfThePersonsBubble() {
-        val lines = listOf("Before lunch", "Vegetable curry with rice, and enough left for lunch")
-        compose.setContent {
-            MossTheme {
-                Column(Modifier.width(300.dp)) {
-                    lines.forEachIndexed { n, words ->
-                        Text(words, Modifier.testTag("bubble-$n").padding(horizontal = BubbleSize.horizontal, vertical = BubbleSize.vertical), style = MossType.body)
-                        Choice(words, true) {}
-                    }
-                }
-            }
-        }
-        lines.forEachIndexed { n, words ->
-            val bubble = compose.onNodeWithTag("bubble-$n").fetchSemanticsNode().size
-            val choice = compose.onNode(androidx.compose.ui.test.hasText(words) and androidx.compose.ui.test.hasClickAction()).fetchSemanticsNode()
-            assertEquals(words, bubble, choice.size)
-            assertTrue("$words: at least 44 dp to press", choice.touchBoundsInRoot.height >= with(compose.density) { 44.dp.toPx() })
-        }
+    /** The options stand one under the other, all as wide as the widest, and a long one keeps the height its lines need. */
+    @Test fun theOptionsAreOneColumnOfOneWidth() {
+        val words = listOf("Before lunch", "Soup", "Vegetable curry with rice, and enough left for lunch")
+        val picked = mutableListOf<String>()
+        compose.setContent { MossTheme { Column(Modifier.width(300.dp)) { Choices(words, "Soup", true) { picked.add(it) } } } }
+        val rows = words.map { compose.onNode(androidx.compose.ui.test.hasText(it) and androidx.compose.ui.test.hasClickAction()) }
+        val places = rows.map { it.fetchSemanticsNode().boundsInRoot }
+        assertEquals(1, places.map { it.left to it.right }.toSet().size)
+        assertTrue(places[0].bottom < places[1].top && places[1].bottom < places[2].top)
+        assertTrue("two lines", places[2].height > places[1].height * 1.3f)
+        assertTrue("at least 44 dp to press", places.all { it.height >= with(compose.density) { 44.dp.toPx() } - 1 })
+        rows[1].assertIsSelected()
+        rows[0].performClick()
+        assertEquals(listOf("Before lunch"), picked)
     }
 
-    /** The words of a choice hold 4.5 to 1 on the conversation's ground and its rim 3 to 1, in every colour a bot can wear. */
-    @Test fun aChoicesWordsAndRimAreReadOnTheConversation() {
-        val seen = mutableListOf<Triple<String, Float, Float>>()
-        fun ratio(a: Color, b: Color) = (maxOf(a.luminance(), b.luminance()) + 0.05f) / (minOf(a.luminance(), b.luminance()) + 0.05f)
-        compose.setContent {
-            for (dark in listOf(false, true)) MossTheme(dark) {
-                for (name in CardPalette.NAMES + CardPalette.NEUTRAL + listOf("#FFEEAA", "#FACADE", "#777777", "#22765B", "#801190")) CompositionLocalProvider(LocalCardAccent provides name) {
-                    val ground = MossTheme.colors.background
-                    seen.add(Triple("$name, dark $dark", ratio(accentText(), ground), ratio(accentText(minimum = 3f), ground)))
-                }
-            }
-        }
+    /** The words hold 4.5 to 1 on every ground they stand on: an option that waits, one that is pressed or was taken, and one that
+     *  can't be pressed now. An option is told from the bubble's ground, and a taken one from the others. */
+    @Test fun anOptionsWordsAreReadOnItsGround() {
+        val seen = mutableListOf<Triple<String, Color, Color>>()
+        compose.setContent { for (dark in listOf(false, true)) MossTheme(dark) { seen.add(Triple("dark $dark", MossTheme.colors.text, MossTheme.colors.botBubble)) } }
         compose.waitForIdle()
-        assertTrue(seen.isNotEmpty())
-        for ((name, words, rim) in seen) {
-            assertTrue("$name words $words", words >= 4.5f)
-            assertTrue("$name rim $rim", rim >= 3f)
+        fun ratio(a: Color, b: Color) = (maxOf(a.luminance(), b.luminance()) + 0.05f) / (minOf(a.luminance(), b.luminance()) + 0.05f)
+        assertEquals(2, seen.size)
+        for ((name, ink, bubble) in seen) {
+            val option = ink.copy(alpha = CHOICE_FILL).compositeOver(bubble)
+            val taken = ink.copy(alpha = CHOICE_TAKEN).compositeOver(bubble)
+            assertTrue(name, ratio(ink, option) >= 4.5f && ratio(ink, taken) >= 4.5f)
+            assertTrue(name, ratio(ink.copy(alpha = CHOICE_WAITS).compositeOver(option), option) >= 4.5f)
+            assertTrue(name, abs(option.red - bubble.red) > .05f && abs(taken.red - option.red) > .05f)
         }
     }
 

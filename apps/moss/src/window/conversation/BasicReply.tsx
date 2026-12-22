@@ -107,7 +107,8 @@ function Photos({ photos, message, bot }: { photos: Photo[]; message: Message; b
   </div>;
 }
 
-export function BasicReply({ fence, message, bot }: { fence: FenceBlock; message: Message; bot: string }) {
+/** `replied`: what the person said next; the option of a choice they took stays marked. */
+export function BasicReply({ fence, message, bot, replied }: { fence: FenceBlock; message: Message; bot: string; replied?: string }) {
   const accent = useContext(AccentContext);
   const paint = accent && faceAccentPaint(accent);
   const [busy, setBusy] = useState(false);
@@ -117,10 +118,10 @@ export function BasicReply({ fence, message, bot }: { fence: FenceBlock; message
   if (!block) return <>{fence.fallback}</>;
   const live = fence.streaming || busy;
   return <section className="cl-conv-ui basic-reply" data-part={block.type} data-accent={accent}
-    data-ink={paint?.ink} data-light={paint?.light} data-dark={paint?.dark} data-rim-light={paint?.rimLight} data-rim-dark={paint?.rimDark}>
+    data-ink={paint?.ink} data-light={paint?.light} data-dark={paint?.dark}>
     {block.type === "choices" && <div className="cl-conv-ui__buttons">{block.items.map((text,i) =>
-      <button type="button" className="cl-conv-ui__button" data-variant="secondary" key={i} disabled={live || !fence.onAction}
-        onClick={e => { if (e.nativeEvent.isTrusted) fence.onAction?.(text); }}>{text}</button>)}</div>}
+      <button type="button" className="cl-conv-ui__button" key={i} disabled={live || !fence.onAction} aria-pressed={i === block.items.indexOf(replied ?? "") || undefined}
+        onClick={e => { if (e.nativeEvent.isTrusted) fence.onAction?.(text); }}><span>{text}</span>{i === block.items.indexOf(replied ?? "") && <MossIcon name="check" size={16} />}</button>)}</div>}
     {block.type === "links" && block.items.map(({title,caption,url},i) => {
       const href = safeLink(url);
       return <button type="button" className="basic-row" key={i} title={href} disabled={live || !href}

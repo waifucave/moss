@@ -66,43 +66,41 @@ final class BasicReplyTests: XCTestCase {
         }
     }
 
-    /// A choice is the size of the person's own bubble with the same words: one line, and two.
-    @MainActor func testAChoiceIsTheSizeOfThePersonsBubble() {
-        func size<V: View>(_ view: V) -> CGSize {
-            UIHostingController(rootView: view.environment(\.dynamicTypeSize, .large)).sizeThatFits(in: CGSize(width: 260, height: 2000))
+    /// The options stand one under the other, all as wide as the widest; where there is no room a long one keeps the height its lines need.
+    @MainActor func testTheOptionsAreOneColumnOfOneWidth() {
+        func size<V: View>(_ view: V, _ width: CGFloat) -> CGSize {
+            UIHostingController(rootView: view.environment(\.dynamicTypeSize, .large)).sizeThatFits(in: CGSize(width: width, height: 2000))
         }
-        for words in ["Before lunch", "Vegetable curry with rice, and enough left for lunch"] {
-            let bubble = size(Text(verbatim: words).padding(.horizontal, ChatRhythm.horizontal).padding(.vertical, ChatRhythm.vertical))
-            let choice = size(Button {} label: { Text(verbatim: words) }.buttonStyle(ChoiceStyle(accent: "coral")))
-            XCTAssertEqual(choice.height, bubble.height, accuracy: 0.5, words)
-            XCTAssertEqual(choice.width, bubble.width, accuracy: 0.5, words)
-            XCTAssertGreaterThanOrEqual(choice.height, 44, words)
+        func option(_ words: String) -> some View {
+            Button {} label: { Text(verbatim: words).fixedSize(horizontal: false, vertical: true) }.buttonStyle(ChoiceStyle())
         }
+        let short = "Before lunch", long = "Vegetable curry with rice, and enough left for lunch"
+        XCTAssertGreaterThanOrEqual(size(option(short), 260).height, 44)
+        let both = size(OneWidth { option("Soup"); option(short) }, 1000)
+        XCTAssertEqual(both.width, size(OneWidth { option(short) }, 1000).width, accuracy: 0.5)
+        XCTAssertEqual(both.height, 2 * size(OneWidth { option(short) }, 1000).height + 6, accuracy: 0.5)
+        let narrow = size(OneWidth { option(long) }, 260)
+        XCTAssertLessThanOrEqual(narrow.width, 260)
+        XCTAssertGreaterThan(narrow.height, 60)
+        XCTAssertEqual(size(OneWidth { option(short); option(long) }, 260).height, narrow.height + size(option(short), 260).height + 6, accuracy: 1)
     }
 
-    /// Among the other choices a long one keeps the height its two lines need.
-    @MainActor func testALongChoiceKeepsItsHeightInTheRow() {
-        func height<V: View>(_ view: V) -> CGFloat { UIHostingController(rootView: view.environment(\.dynamicTypeSize, .large)).sizeThatFits(in: CGSize(width: 260, height: 2000)).height }
-        let choice = Button {} label: { Text(verbatim: "Vegetable curry with rice, and enough left for lunch").fixedSize(horizontal: false, vertical: true) }.buttonStyle(ChoiceStyle(accent: "coral"))
-        XCTAssertGreaterThan(height(choice), 60)
-        XCTAssertEqual(height(VisualFlow { choice }), height(choice), accuracy: 1)
-    }
-
-    /// The words of a choice hold 4.5 to 1 on the conversation's ground and its rim 3 to 1, in every colour a bot can wear.
-    @MainActor func testAChoicesWordsAndRimAreReadOnTheConversation() {
-        func light(_ color: Color, _ dark: Bool) -> CGFloat {
-            var r: CGFloat = 0, g: CGFloat = 0, b: CGFloat = 0, a: CGFloat = 0
-            UIColor(color).resolvedColor(with: UITraitCollection(userInterfaceStyle: dark ? .dark : .light)).getRed(&r, green: &g, blue: &b, alpha: &a)
-            let l: [CGFloat] = [r, g, b].map { $0 <= 0.04045 ? $0 / 12.92 : pow(($0 + 0.055) / 1.055, 2.4) }
-            return 0.2126 * l[0] + 0.7152 * l[1] + 0.0722 * l[2] + 0.05
-        }
-        for name in CardPalette.names + [CardPalette.neutral, "#FFEEAA", "#FACADE", "#777777", "#22765B", "#801190"] {
-            for dark in [false, true] {
-                let ground = light(Color(uiColor: .systemBackground), dark)
-                func ratio(_ c: Color) -> CGFloat { let l = light(c, dark); return max(l, ground) / min(l, ground) }
-                XCTAssertGreaterThanOrEqual(ratio(ChoiceStyle.words(name)), 4.5, "\(name) words, dark \(dark)")
-                XCTAssertGreaterThanOrEqual(ratio(ChoiceStyle.rim(name)), 3, "\(name) rim, dark \(dark)")
-            }
+    /// The words hold 4.5 to 1 on every ground they stand on: an option that waits, one under the finger, the one that was taken and
+    /// one that can't be pressed now. An option is told from the bubble's ground, and a taken one from the others.
+    @MainActor func testAnOptionsWordsAreReadOnItsGround() {
+        for dark in [false, true] {
+            let traits = UITraitCollection(userInterfaceStyle: dark ? .dark : .light)
+            func grey(_ color: UIColor) -> CGFloat { var w: CGFloat = 0, a: CGFloat = 0; color.resolvedColor(with: traits).getWhite(&w, alpha: &a); return w }
+            func light(_ v: CGFloat) -> CGFloat { (v <= 0.04045 ? v / 12.92 : pow((v + 0.055) / 1.055, 2.4)) + 0.05 }
+            func ratio(_ a: CGFloat, _ b: CGFloat) -> CGFloat { max(light(a), light(b)) / min(light(a), light(b)) }
+            let bubble = grey(UIColor(Theme.botBubble)), ink = grey(.label)
+            func over(_ ground: CGFloat, _ part: Double) -> CGFloat { ground + (ink - ground) * part }
+            let option = over(bubble, ChoiceStyle.fill), taken = over(bubble, ChoiceStyle.taken)
+            XCTAssertGreaterThanOrEqual(ratio(ink, taken), 4.5, "dark \(dark)")
+            XCTAssertGreaterThanOrEqual(ratio(ink, option), 4.5, "dark \(dark)")
+            XCTAssertGreaterThanOrEqual(ratio(over(option, ChoiceStyle.waits), option), 4.5, "dark \(dark)")
+            XCTAssertGreaterThan(abs(option - bubble), 0.05, "dark \(dark)")
+            XCTAssertGreaterThan(abs(taken - option), 0.05, "dark \(dark)")
         }
     }
 }

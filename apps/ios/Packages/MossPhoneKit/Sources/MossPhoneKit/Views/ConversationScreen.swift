@@ -156,7 +156,8 @@ public struct ConversationScreen: View {
                         }
                         MessageRow(message: m, botName: speaker, place: places[m.rowID]?.end ?? BubblePlace(), room: topBot == nil ? nil : room,
                                    mark: m.delivery?.visible(in: model.kind, newest: m.id == seenID),
-                                   answered: answeredText, onOpenReplyFile: { f in
+                                   answered: answeredText, replied: m.role == .bot ? model.messages[(i + 1)...].first { $0.role == .user }?.text : nil,
+                                   onOpenReplyFile: { f in
                             Task { if let url = await model.fetchReplyFile(f, in: m) { shareFile = ShareFile(url: url) } }
                         })
                             .equatable()
@@ -587,15 +588,16 @@ struct ReplyBubble: ViewModifier {
     let style: ReplyStyle
     let wide: Bool
     var horizontal = ChatRhythm.horizontal
+    var vertical = ChatRhythm.vertical
     @Environment(\.pageBounds) private var bounds
     @Environment(\.becoming) private var becoming
     func body(content: Content) -> some View {
         if style.hasBubble, let becoming {
-            content.padding(.horizontal, horizontal).padding(.vertical, ChatRhythm.vertical)
+            content.padding(.horizontal, horizontal).padding(.vertical, vertical)
                 .modifier(Became(from: becoming, radius: ChatRhythm.radius))
                 .frame(maxWidth: wide || bounds.isEmpty ? nil : bounds.width * 0.70, alignment: .leading)
         } else if style.hasBubble {
-            content.padding(.horizontal, horizontal).padding(.vertical, ChatRhythm.vertical)
+            content.padding(.horizontal, horizontal).padding(.vertical, vertical)
                 .background(Theme.botBubble, in: RoundedRectangle(cornerRadius: ChatRhythm.radius, style: .continuous))
                 .frame(maxWidth: wide || bounds.isEmpty ? nil : bounds.width * 0.70, alignment: .leading)
         } else {
@@ -628,6 +630,8 @@ struct MessageRow: View, @MainActor Equatable {
     let mark: Delivery?
     /// The question a message answers, by call id: its text, for the answer bubble's caption.
     var answered: [String: String] = [:]
+    /// What the person said next: the option of a choice they took.
+    var replied: String?
     /// A reply file was tapped: fetch it whole and show the share sheet.
     var onOpenReplyFile: ((ChatReplyFile) -> Void)? = nil
     @Environment(\.replyInterface) private var visual
@@ -695,11 +699,11 @@ struct MessageRow: View, @MainActor Equatable {
         let filesStand = message.file != nil || !rest.files.isEmpty
         return VStack(alignment: .leading, spacing: ChatRhythm.sameSpeaker) {
             ForEach(pieces.indices, id: \.self) { i in
-                ComingPiece(comes: comes && i >= message.stood, became: i == message.stood ? message.became : nil, isBubble: Self.isWords(pieces[i]),
+                ComingPiece(comes: comes && i >= message.stood, became: i == message.stood ? message.became : nil, isBubble: Self.isBubble(pieces[i]),
                             place: stands(i, of: pieces.count + (filesStand ? 1 : 0)), key: ChatRoom.piece(message.rowID, i), room: room) {
                     switch pieces[i] {
                     case .words(let blocks): words(Markdown.segments(blocks), context, first: i == firstWords)
-                    case .part(let part): BasicReplyView(part: part, context: context, files: message.files, openFile: onOpenReplyFile)
+                    case .part(let part): BasicReplyView(part: part, context: context, files: message.files, replied: replied, openFile: onOpenReplyFile)
                     }
                 }
             }
@@ -717,7 +721,10 @@ struct MessageRow: View, @MainActor Equatable {
         .frame(maxWidth: .infinity, alignment: .leading)
     }
 
-    private static func isWords(_ piece: ReplyPiece) -> Bool { if case .words = piece { return true }; return false }
+    /// Words stand in a bubble, and so do the options of a choice.
+    private static func isBubble(_ piece: ReplyPiece) -> Bool {
+        switch piece { case .words, .part(.choices): true; default: false }
+    }
 
     /// It came while the person is here: what is new of it moves in.
     private var comes: Bool { room?.awake == true && !reduceMotion && MessageMotion.comes(message.cameAt) }
@@ -732,7 +739,7 @@ struct MessageRow: View, @MainActor Equatable {
     }
     /// A row of a bot's conversation is drawn anew only when something of it changed, however long the conversation is.
     static func == (a: MessageRow, b: MessageRow) -> Bool {
-        a.room != nil && a.room === b.room && a.place == b.place && a.message == b.message && a.botName == b.botName && a.mark == b.mark && a.answered == b.answered
+        a.room != nil && a.room === b.room && a.place == b.place && a.message == b.message && a.botName == b.botName && a.mark == b.mark && a.answered == b.answered && a.replied == b.replied
     }
 
     /// How many bubbles and components a message stands as.

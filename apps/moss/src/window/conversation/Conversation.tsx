@@ -311,7 +311,7 @@ export function Conversation(props: { pairing?: MossView["pairing"]; onFiles?: (
   // request. Keep the same transcript slot and let CardFrame own every action.
   const comparison = pairing && !pairing.ended ? props.cards.find(card => card.own) : undefined;
   useLayoutEffect(followEnd, [pairing?.startedAt, pairing?.checking, pairing?.ended, comparison?.id, followEnd]);
-  const timeline: ReactNode[] = shown.map((m, i) => <Bubble key={m.key ?? m.id} m={m} showTime={m.coming !== true && (i === shown.length - 1 || shown[i + 1]?.from !== m.from)} asker={props.bot.id} askerName={props.bot.name} live={turnLive} {...(accent !== undefined ? { accent } : {})} onAction={pressSend} {...(m.failed === true && i === shown.length - 1 ? { bot: props.bot.id } : {})} />);
+  const timeline: ReactNode[] = shown.map((m, i) => <Bubble key={m.key ?? m.id} m={m} showTime={m.coming !== true && (i === shown.length - 1 || shown[i + 1]?.from !== m.from)} asker={props.bot.id} askerName={props.bot.name} live={turnLive} {...(accent !== undefined ? { accent } : {})} {...repliedTo(shown, i)} onAction={pressSend} {...(m.failed === true && i === shown.length - 1 ? { bot: props.bot.id } : {})} />);
   if (pairing) {
     // Keep the result with the turn that requested it as later turns arrive.
     const next = shown.findIndex(m => m.from === "user" && m.at > (pairing.startedAt ?? Infinity));
@@ -481,7 +481,14 @@ const BotReplyFiles = memo(function BotReplyFiles(props: { files: Message["files
 const PIECES = [replyPieces];
 
 /** One message; drawn again only when it or its neighbours' grouping changes, so a page put in above costs only its own. */
-const Bubble = memo(function Bubble(props: { m: Shown; showTime: boolean; /** A turn is running: a reply's controls wait. */ live: boolean; /** A press in a reply's interface: the person's next message. */ onAction: (text: string) => void; /** The bot whose conversation this is, for a question it asked. */ asker: string; /** The colour a card in a reply wears: the bot's own. */ accent?: ReplyAccent; askerName: string; /** The failed turn's note while it is the last thing: Try again. */ bot?: string }) {
+/** What the person said after a message of the bot's. */
+const repliedTo = (all: readonly Message[], i: number): { replied?: string } => {
+  if (all[i]!.from !== "bot") return {};
+  for (let n = i + 1; n < all.length; n++) if (all[n]!.from === "user") return { replied: all[n]!.text };
+  return {};
+};
+
+const Bubble = memo(function Bubble(props: { m: Shown; showTime: boolean; /** A turn is running: a reply's controls wait. */ live: boolean; /** A press in a reply's interface: the person's next message. */ onAction: (text: string) => void; /** The bot whose conversation this is, for a question it asked. */ asker: string; /** The colour a card in a reply wears: the bot's own. */ accent?: ReplyAccent; askerName: string; /** What the person said next: the option of a choice they took. */ replied?: string; /** The failed turn's note while it is the last thing: Try again. */ bot?: string }) {
   const m = props.m;
   const claimed = m.from === "bot" && m.files?.length ? galleryFiles(m.text) : undefined;
   const files = claimed?.size ? m.files?.filter(f => !(f.preview && f.kind === "image" && f.n && claimed.has(f.n))) : m.files;
@@ -503,7 +510,7 @@ const Bubble = memo(function Bubble(props: { m: Shown; showTime: boolean; /** A 
         </div>
       ))}
       {m.text !== "" && m.from === "bot"
-        ? <AccentContext.Provider value={props.accent}><MarkdownText text={m.text} rehypePlugins={PIECES} onOpenLink={openLink} renderFence={fence => fence.language === "moss-bot" ? <BasicReply fence={fence} message={m} bot={props.asker} /> : openUIFence(fence)} onAction={props.onAction} streaming={props.live} /></AccentContext.Provider>
+        ? <AccentContext.Provider value={props.accent}><MarkdownText text={m.text} rehypePlugins={PIECES} onOpenLink={openLink} renderFence={fence => fence.language === "moss-bot" ? <BasicReply fence={fence} message={m} bot={props.asker} {...(props.replied !== undefined ? { replied: props.replied } : {})} /> : openUIFence(fence)} onAction={props.onAction} streaming={props.live} /></AccentContext.Provider>
         : m.text !== "" && m.from === "user" && m.quoted !== undefined ? <PersonAnswer m={m} />
         : m.text !== "" ? <div className={`bubble bubble--${m.from}`} data-bubble={m.from}>{m.text}</div> : null}
       {m.from === "bot" && files !== undefined && files.length > 0 && <BotReplyFiles files={files} bot={props.asker} seq={m.seq} caption={m.replyCaption} />}

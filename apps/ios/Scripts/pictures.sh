@@ -152,6 +152,9 @@ for AP in light dark; do
   for part in choices choices-long answers links session photos map; do
     shoot "$AP" moss "$MOSS" "basic-$part" -screen conversation -scenario quiet -open alpha -settingsTab "basic-$part"
   done
+  for part in two five taken held; do
+    shoot "$AP" moss "$MOSS" "basic-options-$part" -screen conversation -scenario quiet -open alpha -settingsTab "basic-options-$part"
+  done
   for part in choices all paragraphs list table; do
     shoot "$AP" moss "$MOSS" "basic-words-$part" -screen conversation -scenario quiet -open alpha -settingsTab "basic-words-$part"
   done

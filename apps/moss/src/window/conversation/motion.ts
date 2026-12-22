@@ -167,7 +167,7 @@ export function play(scroller: HTMLElement, before: Shot, field?: DOMRect): void
     if (u === taken) {
       const from = before.line!;
       push(el, 0, from.bottom - topOf(el, scroller) - el.offsetHeight, 1);
-      if (el.classList.contains("bubble")) become(el, from.size, from.words);
+      if (el.matches('.bubble, [data-part="choices"]')) become(el, from.size, from.words);
       else { arrive(el, "left"); giveWay(el, from.size, from.words); }
     } else if (row?.hasAttribute("data-sent") && field !== undefined) leave(el, field);
     else if (row !== null) arrive(el, row.classList.contains("bubble-row--user") ? "right" : "left");
