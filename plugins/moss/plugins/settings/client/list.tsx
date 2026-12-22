@@ -180,10 +180,10 @@ export function EntryRow({ entry, computer, door, item, label }: { entry: Listed
 }
 
 /** This environment's entries this app shows on one page, in the list's order. */
-export function EntryRows({ door, app, page, item, only }: { door: SettingsDoor | undefined; app: SettingsAppName; page: string; item?: string | undefined; only?: (e: ListedSetting) => boolean }) {
+export function EntryRows({ door, app, page, item }: { door: SettingsDoor | undefined; app: SettingsAppName; page: string; item?: string | undefined }) {
   const here = ownEnvironment(door);
   if (door === undefined || here === undefined) return null;
-  return <>{here.entries.filter((e) => { const p = placeOf(e.id, app); return p !== undefined && "page" in p && p.page === page && (only?.(e) ?? true); }).map((e) => <EntryRow key={e.id} entry={e} computer={here.computer} door={door} item={item} />)}</>;
+  return <>{here.entries.filter((e) => { const p = placeOf(e.id, app); return p !== undefined && "page" in p && p.page === page; }).map((e) => <EntryRow key={e.id} entry={e} computer={here.computer} door={door} item={item} />)}</>;
 }
 
 /** A page inside a page: its name with the way back above its rows. */

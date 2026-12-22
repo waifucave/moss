@@ -12,18 +12,18 @@ const app = { caller: { kind: "user", client: "app" } } as const;
 const bot = { caller: { kind: "session", session: "s_pip", bot: "pip" } } as never;
 
 describe("private files", () => {
-  test("a folder typed by its path covers everything in it, a file is itself, and a pattern or a rule stays as written", () => {
+  test("a folder typed by its path covers everything in it, a file is itself, and a pattern or a rule stays as written", async () => {
     const user = mkdtempSync(join(tmpdir(), "reads-user-"));
     mkdirSync(join(user, "Private"));
     writeFileSync(join(user, "taxes.pdf"), "x");
-    expect(readRuleOf("~/Private", user)).toBe("Read(~/Private/**)");
-    expect(readRuleOf(" ~/Private/ ", user)).toBe("Read(~/Private/**)");
-    expect(readRuleOf("~/taxes.pdf", user)).toBe("Read(~/taxes.pdf)");
-    expect(readRuleOf("~/Later/", user)).toBe("Read(~/Later/**)");
-    expect(readRuleOf("~/Work/*.pem", user)).toBe("Read(~/Work/*.pem)");
-    expect(readRuleOf("Read(~/x)", user)).toBe("Read(~/x)");
-    if (process.platform !== "win32") expect(readRuleOf("/opt/keys/", user)).toBe("Read(//opt/keys/**)");
-    expect(() => readRuleOf("Private", user)).toThrow("Type a folder or file, like ~/Private");
+    expect(await readRuleOf("~/Private", user)).toBe("Read(~/Private/**)");
+    expect(await readRuleOf(" ~/Private/ ", user)).toBe("Read(~/Private/**)");
+    expect(await readRuleOf("~/taxes.pdf", user)).toBe("Read(~/taxes.pdf)");
+    expect(await readRuleOf("~/Later/", user)).toBe("Read(~/Later/**)");
+    expect(await readRuleOf("~/Work/*.pem", user)).toBe("Read(~/Work/*.pem)");
+    expect(await readRuleOf("Read(~/x)", user)).toBe("Read(~/x)");
+    if (process.platform !== "win32") expect(await readRuleOf("/opt/keys/", user)).toBe("Read(//opt/keys/**)");
+    await expect(readRuleOf("Private", user)).rejects.toThrow("Type a folder or file, like ~/Private");
   });
 
   test("the person adds and removes one from Settings; other rules stay, and the engine holds what was added", async () => {

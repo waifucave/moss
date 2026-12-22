@@ -133,7 +133,8 @@ function Settings(props: SettingsPageProps & { onClose: () => void }) {
   };
   const [relay, setRelay] = useState<RelayChoice | undefined>(undefined);
   const readRelay = (): void => { void bridge().relay().then((r) => { if (!("waiting" in r)) setRelay({ mode: r.mode, ...(r.url !== undefined ? { url: r.url } : {}) }); }, () => undefined); };
-  useEffect(readRelay, [props.settingsRev]);
+  // Only its own page shows it.
+  useEffect(() => { if (section === "devices") readRelay(); }, [props.settingsRev, section === "devices"]);
   const account = useAccount(s?.account, load, props.accountWaitMs);
   const signIns = s === undefined || s.signIns === "waiting" ? undefined : s.signIns;
   const keys: KeyRow[] | undefined = signIns?.map((r) => {

@@ -7,7 +7,7 @@ import { HelpMark, SessionShard, ShardCreator, ShardProvider } from "@waifucave/
 import { Component, useEffect, useRef, useState, type ReactNode } from "react";
 import type { AccountControls } from "./account";
 import { IconChevron, IconMenuBar, IconPlugin, IconSearch, IconToolType, IconVoice, SECTION_ICONS } from "./icons";
-import { EntryRows, EnvironmentPage, environmentEntries, hasPluginPage, ownEnvironment, PluginPage, PrivateFilesPage, SavedSecrets, SubPage } from "./list";
+import { EntryRows, ownEntry, EnvironmentPage, environmentEntries, hasPluginPage, ownEnvironment, PluginPage, PrivateFilesPage, SavedSecrets, SubPage } from "./list";
 import { placeOf } from "./places";
 import { SettingsFrame, type SettingsTab } from "./SettingsFrame";
 import { OpenSourceRow } from "./OpenSource";
@@ -538,14 +538,15 @@ function KeysPage({ props }: { props: SettingsModalProps }) {
 }
 
 /** The phone's switches: the kinds first, then one per bot or session, folded (there are many). */
-function PhoneAlerts({ rows, setUp, onChange }: { rows: NonNullable<SettingsModalProps["values"]["phoneAlerts"]>; setUp: ReactNode; onChange: SettingsModalProps["onChange"] }) {
+function PhoneAlerts({ rows, setUp, onChange }: { rows: NonNullable<SettingsModalProps["values"]["phoneAlerts"]>; /** Phones still need a step of their own: said behind the first switch's question mark. */ setUp: ReturnType<typeof ownEntry>; onChange: SettingsModalProps["onChange"] }) {
   const [open, setOpen] = useState(false);
   if (rows.length === 0) return null;
   const each = (id: string): boolean => id.startsWith("push.session.") || id.startsWith("push.bot.");
   const row = (e: (typeof rows)[number]) => {
     const label = e.title.replace(/^Phone alerts for /, "").replace(/ on your phone$/, "");
+    const help = e.id === "push.enabled" && setUp !== undefined ? `${setUp.title}. ${String(setUp.value ?? "")}`.trim() : e.help;
     return (
-      <Row key={e.id} label={label} {...(e.help ? { help: e.help } : {})} mark={marks(undefined, e.id)}>
+      <Row key={e.id} label={label} {...(help ? { help } : {})} mark={marks(undefined, e.id)}>
         <Toggle label={e.title} on={e.value} path={e.id} onChange={(v) => onChange(e.id, v)} />
       </Row>
     );
@@ -555,7 +556,6 @@ function PhoneAlerts({ rows, setUp, onChange }: { rows: NonNullable<SettingsModa
   return (
     <>
       <Subhead title={S.notifyPhone} />
-      {setUp}
       {rows.filter((e) => !each(e.id)).map(row)}
       {many.length > 0 ? <Fold title={title} count={many.length} open={open} onOpen={setOpen}>{many.map(row)}</Fold> : null}
     </>
@@ -701,8 +701,8 @@ function Page({ props }: { props: SettingsModalProps }) {
             <Choice label={S.theme} value={values.appearance.theme} options={["light", "dark", "system"] as const} labels={S.themes} onChange={(v) => onChange("appearance.theme", v)} />
           </Row>
           {props.hideRows?.includes("themePlugin") ? null : (
-            <Row wraps label={S.themePlugin} help={S.themePluginDetail}>
-              <Choice label={S.themePlugin} value={values.theme} options={values.themes.map((t) => t.id)} labels={Object.fromEntries(values.themes.map((t) => [t.id, t.name]))} onChange={(v) => onChange("theme", v)} />
+            <Row {...(values.themes.length > 4 ? { stacked: true } : { wraps: true })} label={S.themePlugin} help={S.themePluginDetail}>
+              <Choice list={values.themes.length > 4} label={S.themePlugin} value={values.theme} options={values.themes.map((t) => t.id)} labels={Object.fromEntries(values.themes.map((t) => [t.id, t.name]))} onChange={(v) => onChange("theme", v)} />
             </Row>
           )}
           {props.hideRows?.includes("appIcon") ? null : (
@@ -748,7 +748,7 @@ function Page({ props }: { props: SettingsModalProps }) {
             <Toggle label={S.notifySounds} on={values.notifications.sounds} onChange={(v) => onChange("notifications.sounds", v)} path="notifications.sounds" />
           </Row>
           {/* These arrive with settings.list. They come after, so a switch already under the pointer stays there. */}
-          <PhoneAlerts rows={values.phoneAlerts ?? []} setUp={<EntryRows door={props.door} app={props.app ?? "code"} page="notifications" only={(e) => e.id === "push.setup"} />} onChange={onChange} />
+          <PhoneAlerts rows={values.phoneAlerts ?? []} setUp={ownEntry(props.door, "push.setup")} onChange={onChange} />
         </>
       );
     case "plugins":

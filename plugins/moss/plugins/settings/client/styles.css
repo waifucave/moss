@@ -256,16 +256,27 @@
   overflow: visible;
 }
 
-/* A control longer than a narrow window's row goes under its label, and its options onto more lines. */
-.cl-settings__row--wraps {
-  flex-wrap: wrap;
-}
+/* A choice too long for a narrow window's row: there it is a list under its label, one option a line. */
+@media (max-width: 900px) {
+  .cl-settings__row--wraps {
+    flex-direction: column;
+    align-items: stretch;
+    gap: var(--moss-space-s);
+  }
 
-.cl-settings__row--wraps .cl-settings__control,
-.cl-settings__row--wraps .cl-settings__segmented {
-  flex: 0 1 auto;
-  flex-wrap: wrap;
-  max-width: 100%;
+  .cl-settings__row--wraps .cl-settings__control {
+    flex: 1 1 auto;
+    max-width: 100%;
+  }
+
+  .cl-settings__row--wraps .cl-settings__segmented {
+    flex: 0 1 22rem;
+    flex-direction: column;
+  }
+
+  .cl-settings__row--wraps .cl-settings__segment {
+    text-align: start;
+  }
 }
 
 /* The row a place opened Settings at (lane E's useOpen; the island's Devices tab opens it at a device): tinted with

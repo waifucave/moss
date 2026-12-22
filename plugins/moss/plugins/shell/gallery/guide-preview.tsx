@@ -40,7 +40,7 @@ const setup: SetupRow = fresh ? { ready: false, dismissed: false, providers: [],
 async function preview() {
   if (!code && step === "settings") {
     window.moss = {
-      settings: async () => ({ account: "waiting", signIns: [], computers: [] }),
+      settings: async () => ({ account: "waiting", signIns: [], computers: [], devices: [] }),
       menuPreferences: async () => ({ enabled: true }),
       appearance: async () => ({ theme }),
     } as unknown as MossBridge;

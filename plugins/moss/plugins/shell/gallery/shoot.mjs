@@ -803,7 +803,7 @@ for (const [themeAt, theme] of themes.entries()) {
         const out = { options: 0, outside: [], covering: [], wrapped: [] };
         const dialog = root.querySelector(".cl-window__dialog, .cl-settings") ?? root;
         const d = dialog.getBoundingClientRect();
-        for (const row of root.querySelectorAll(".cl-settings__row--stacked")) {
+        for (const row of root.querySelectorAll(".cl-settings__row--stacked, .cl-settings__row--wraps")) {
           const label = row.querySelector(".cl-settings__text")?.getBoundingClientRect();
           for (const b of row.querySelectorAll("[role=radio]")) {
             const x = b.getBoundingClientRect();

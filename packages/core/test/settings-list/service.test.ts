@@ -531,6 +531,13 @@ describe("settings.choices", () => {
     expect((await refusal(w.list.choices({ computer: "Studio", list: "nothing" }))).code).toBe("not_found");
   });
 
+  test("a model whose provider has no key or sign-in is not offered", async () => {
+    const list = new SettingsList({ sources: { call: async () => ({ models: [
+      { id: "a/one", name: "One", providerName: "Alpha", signedIn: true }, { id: "b/two", name: "Two", providerName: "Beta", signedIn: false }, { id: "c/three", name: "Three" },
+    ] }) } } as never);
+    expect(await list.choicesHere("models")).toEqual([{ value: "a/one", title: "One · Alpha" }, { value: "c/three", title: "Three" }]);
+  });
+
   test("an environment that is off is refused at once", async () => {
     const w = world({ betaOnline: false });
     expect((await refusal(w.list.choices({ computer: "Beta", list: "models" }))).message).toBe("Beta is offline");

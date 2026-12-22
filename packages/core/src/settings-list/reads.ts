@@ -2,7 +2,7 @@
 // `permissions.deny` (sdk/settings.json; fence/person-reads.ts holds them). One reader and one writer for both doors:
 // the person's own, in Settings (`reads.list`, `reads.deny`, `reads.remove`), and MOSS's tools (bot-tools.ts), which
 // asks the person first where Settings takes their press.
-import { statSync } from "node:fs";
+import { stat } from "node:fs/promises";
 import { homedir } from "node:os";
 import { isAbsolute, join } from "node:path";
 import { SETTINGS_LIST_METHODS } from "@waifucave/moss-protocol";
@@ -28,8 +28,9 @@ export function setReadRule(home: string, rule: string, denied: boolean): void {
 }
 
 /** What the person typed as a rule: a rule as written, a pattern (`~/Work/*.pem`) as its rule, or one folder or file by
- *  its path. A folder that exists covers everything in it. */
-export function readRuleOf(typed: string, userHome = homedir()): string {
+ *  its path. A folder that exists covers everything in it. (Looked at off the engine's own thread: the place may be on
+ *  a drive that answers slowly.) */
+export async function readRuleOf(typed: string, userHome = homedir()): Promise<string> {
   const place = typed.trim();
   if (ReadRule.safeParse(place).success) return place;
   const fwd = process.platform === "win32" ? place.replaceAll("\\", "/") : place;
@@ -40,7 +41,7 @@ export function readRuleOf(typed: string, userHome = homedir()): string {
   let inner = rest;
   if (!/[*?]/.test(rest)) {
     let folder = rest === "" || rest.endsWith("/");
-    try { folder = statSync(home ? join(userHome, rest) : place).isDirectory(); } catch { /* not there yet: a file, unless it ends in a slash */ }
+    try { folder = (await stat(home ? join(userHome, rest) : place)).isDirectory(); } catch { /* not there yet: a file, unless it ends in a slash */ }
     inner = escapeRulePath(rest.replace(/\/+$/, "")) + (folder ? "/**" : "");
   }
   const rule = `Read(${start}${inner})`;
@@ -61,9 +62,9 @@ export function readRuleMethods(o: { home: string; changed(): void; userHome?: s
       requireUser(ctx, "read these rules");
       return { rules: readRules(o.home) };
     }),
-    [M.readsDeny.name]: handler(M.readsDeny, ({ rule }, ctx) => {
+    [M.readsDeny.name]: handler(M.readsDeny, async ({ rule }, ctx) => {
       requireUser(ctx, "change these rules");
-      return set(readRuleOf(rule, o.userHome), true);
+      return set(await readRuleOf(rule, o.userHome), true);
     }),
     [M.readsRemove.name]: handler(M.readsRemove, ({ rule }, ctx) => {
       requireUser(ctx, "change these rules");
