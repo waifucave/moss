@@ -21,6 +21,14 @@ The helper is only ever started as the executable of the app (`Contents/MacOS/mo
 
 `ready` says whether the process is its own responsible process (`responsible`). Where the system does not have the lookup it answers false.
 
+On a Mac the same program has three more ways to start, each a process of its own:
+
+- `--grants` prints one `permissions` event as a line of JSON and ends. It never prompts. A process that was already running when Screen Recording was switched on goes on reading it as off, so the engine asks a new one.
+- `--ask screen` and `--ask control` ask macOS for the one permission and end; macOS's question stays by itself. Only the permission window starts them.
+- `Contents/Helpers/moss-guide` is that window, a program of its own with its own identifier: the small window beside System Settings that the person's own press on Allow… opens. The engine starts it and reads its lines (what macOS gives, what it did). Screen Recording first, control only once that is on, then one picture, so that macOS's last question comes while they are there. It starts `--grants` every three seconds, never within a second of a click elsewhere, and while it is open the engine runs no copy of MOSS Screen: when the switch is turned on, macOS asks to quit and reopen a program that is running. Should it ask all the same, only MOSS Screen quits; the copy macOS opens again has no pipe on its input, tells the window to go on and ends. An entry macOS keeps of a copy signed differently (its log says so) is taken out with `tccutil reset`, for MOSS Screen's identifier alone, and macOS is asked afresh. The window flips no switch and closes itself. From macOS 27.3 control has a page of its own (System & App Protection Override) with +, and nothing can be dragged into the lists.
+- `--copy text|png` puts what comes on its input on this Mac's clipboard: what the person copied on the Mac he controls.
+- `--picture` takes one small picture and keeps nothing: the guide's last step.
+
 `Beta/level1.sh` is the check for a real Mac: it builds the helper, lays out its own dev copy of the app for the check (the same shape the release makes), starts it through the real trampoline in the person's logged-in session and prints the rows, never asking for a grant.
 
 ## core/
@@ -52,7 +60,9 @@ A stream starts with a config, then a keyframe. Timestamps count microseconds fr
 | `input` | see below | inject input |
 | `stats` | | send a `stats` event now |
 | `permissions` | | answer with a `permissions` event; reads only, never raises a macOS prompt or a desktop's dialog |
-| `ask` | | ask macOS for Screen Recording and Accessibility (its prompts), then answer with a `permissions` event. The engine sends it only for a person's own press |
+| `ask` | | Linux on Wayland: raise the desktop's own dialog, then answer with a `permissions` event. The engine sends it only for a person's own press. On a Mac the guide asks (below) |
+| `clipboard` | `type` (`text`, `png`), `data` (base64) | Put it on the clipboard, before the next input (macOS; a helper that does it says `clipboard: true` in its `ready`) |
+| `clipboardRead` | | Read the clipboard: answered with a `clipboard` event (`type` and `data`, or `none` with why). The engine sends it only when the clipboard changed (`clipboardChanged`) right after a viewer's own press |
 | `shutdown` | | stop and exit (closing stdin does the same) |
 
 On a Linux computer on Wayland, `start`, `ask` and `permissions` may carry `restoreToken` (printable ASCII, at most 4096 bytes), the token the engine kept from an earlier `restoreToken` event; another helper ignores the field.
@@ -70,7 +80,7 @@ On a Linux computer on Wayland, `start`, `ask` and `permissions` may carry `rest
 | ev | fields |
 |---|---|
 | `ready` | `version`, `pid`, `responsible` (whether the process is its own TCC-responsible process); optional `video` (`encoder`: `h264-mf`, `openh264` or `stills`; `vaapiH264`; `note`, a plain sentence set only when stills are sent for lack of an encoder); the first thing sent |
-| `permissions` | `screenRecording`, `accessibility` (booleans) |
+| `permissions` | `screenRecording`, `accessibility` (booleans); macOS 27.3 on: `limited`, control may be given for chosen apps only |
 | `displays` | `displays`: `id`, `x`, `y`, `width`, `height` (points), `pixelWidth`, `pixelHeight`, `scale`, `main` |
 | `encoders` | `encoders`: `id`, `name`, `codec`, `hardware`; `hardwareId` (empty when none) |
 | `started` | `display`, `width`, `height` (pixels, of the picture sent: the display's own, or less when `scale` or `maxWidth` asked), `scale` (the display's), `outputScale` (picture width over display pixel width), `fps`, `maxKbps`, `window`, `codec`, `encoder`, `hardware` |
@@ -78,24 +88,26 @@ On a Linux computer on Wayland, `start`, `ask` and `permissions` may carry `rest
 | `waiting` | `text`: the Linux helper on Wayland, while a `start` waits on the desktop's own dialog (someone at that computer has to allow it); a fixed sentence of at most 200 UTF-16 units. `started`, or `error` and `stopped`, follow |
 | `restoreToken` | `token`: the Linux helper on Wayland, after the desktop's portal started a session and kept the person's choice. The engine keeps it in its home (one per computer, mode 0600) and sends it back; never logged, never sent to a viewer |
 | `cursor` | `x`, `y`, `shapeId`; only when the position or the shape changed |
-| `cursorShape` | `shapeId`, `png` (base64), `hotspot`; once per shape. The cursor is never in the video |
-| `stats` | once a second while a stream runs: `kbps`, `maxKbps`, `sent`, `bytes`, `keyframes`, `dropped`, `lowered`, `raised`, `rttMs`, `outstanding`, `busy`, `captured`, `skippedEmpty` |
+| `cursorShape` | `shapeId`, `png` (base64) at the pointer's own size, one pixel a point of the display, `hotspot` in points, and where the display has more pixels `sharp` (`png`, `scale`: its pixels to a point); once per shape. The cursor is never in the video |
+| `stats` | once a second while a stream runs: `kbps`, `maxKbps`, `sent`, `bytes`, `keyframes`, `dropped`, `lowered`, `raised`, `rttMs`, `outstanding`, `busy`, `captured`, `skippedEmpty`; on macOS `encodeMs`, the mean from the screen's change to the encoded picture since the last `stats` |
 | `error` | `message` |
 | `notice` | `text`: a line for the person, sent when a condition starts (the Windows helper: a locked screen or security prompt, no H.264 encoder, an encoder that cannot follow a display change, input Windows refuses). Only the helper's own fixed sentences, no path, window title, process or user name, nothing read from the screen, at most 200 UTF-16 units (the engine drops a longer one); the macOS helper does not send it |
 
 ## Rate control
 
-The helper paces against the viewer's acks, as the browser stream's sender does. Until the first ack arrives nothing is held back. After that:
+The helper paces against the viewer's acks, as the browser stream's sender does. Until the first ack arrives the whole window may go out. After that:
 
-- At most `window` frames are out unacknowledged. A frame that would be the next one is dropped, and so are the deltas after it until a keyframe; a keyframe is asked for when the window drains.
-- A window that stays full for longer than twice the measured round trip (at least 100 ms) lowers the bitrate to 70%, once per frame sent after the last lowering, never below 300 kbps.
-- After 3 s without trouble the bitrate rises by 15% at most once a second, up to `maxKbps`.
+- A picture is held back **before** it is encoded while as many are out as the link takes; when an ack makes room, the newest one is encoded. Nothing encoded is thrown away, so no keyframe is needed to go on.
+- How many may be out starts at 2 and never passes `window`. It grows by one with an ack that comes as quickly as the quickest of the last 10 to 20 s while pictures were held back, up to what the way there and back holds at 60 a second and two more. When two acks in a row come more than 50 ms (or half the quickest, when that is more) later, the way is let run empty and one picture is sent alone. Its ack is quick: pictures were queueing, so half as many go out, and the bitrate falls to 85% of what the link was seen to carry (the time between the acks of pictures that were behind one another), when the pictures are as big as the bitrate lets them be. Its ack is late too: the way is longer now, and that is the new measure. With nothing back for 500 ms (or four round trips, when that is more) the bitrate falls to 70%. Never below 300 kbps.
+- The bitrate starts at 6000 kbps (or `maxKbps`, when that is less). After 3 s without trouble it rises by 15% at most once a second, up to `maxKbps`, while the pictures are at least half as big as it lets them be at 60 a second.
+- The old rule stays behind the gate: a frame that does come with `window` out is dropped, with the deltas after it, until a keyframe.
 - Acks that stop for 5 s clear the window and the stream goes on from a keyframe.
 - **Stills, for a link too narrow for video** (a relayed one, about 92 KB/s): `start` with `codec: "jpeg"` sends no H.264. Each picture is one stream frame of the browser stream's `jpeg` codec (the config says `"codec":"jpeg"`, and every frame is a whole JPEG picture and a keyframe), encoded with ImageIO at `quality` and at the size `scale` or `maxWidth` ask for. `fps` is 0.2 to 2 pictures a second (default 1). A picture goes when the screen changed since the last one and an interval has passed, and one goes every 5 s with no change so a stale view is refreshed. Acks and the window are as above: with the window full the next picture waits (the plan stays due and asks again 100 ms later), so a slow viewer sees the newest picture, never a growing queue. A keyframe request sends the next picture at the next tick. The bitrate, its floor and its raising play no part.
+- A screen that stands still for 0.2 s has its last picture encoded again, only while nothing else is on its way, until about a quarter of a byte a pixel has gone out or nothing more is gained, and never above the bitrate on average: a page of text that came in at 600 kbit/s becomes readable, and a picture the encoder left out is made up for. The next change ends it.
 - Frames whose screen did not change are not captured (ScreenCaptureKit sends none, and frames with no dirty rectangles are skipped), so a still screen costs nothing.
 
 A `start` without Screen Recording starts nothing (ScreenCaptureKit's first call would raise macOS's prompt) and answers `stopped` with `permission`. A capture the system ends because the person's permission was declined or is still pending (ScreenCaptureKit's user-declined stream error) also stops with `permission`, not `failed`, and with no `ended` video frame after it: the `stopped` event comes first and the engine ends the viewers with its own words. macOS asks again about once a month whether to keep allowing screen viewing; until someone clicks Allow on that Mac the stream stays stopped.
 
 ## What it may touch
 
-The screen (Screen Recording), input injection (Accessibility), its stdin and stdout. It opens no socket and no file. It reads its two grants (`permissions`), and raises a macOS prompt only for the `ask` op, which a person's press sends: nothing prompts by itself, and a `start` made without the grant does not touch the capture.
+The screen (Screen Recording), input injection (Accessibility), its stdin and stdout. It opens no socket and no file. It reads its two grants (`permissions`), and never raises a macOS prompt while it speaks the wire: nothing prompts by itself, and a `start` made without the grant does not touch the capture.

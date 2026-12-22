@@ -101,7 +101,7 @@ class ScreenWatchModel(
         private set
     var showsVideo by mutableStateOf(false)
         private set
-    /** The link goes through a slow relay: still pictures, no video ([relayWords] is shown). */
+    /** The link goes through a slow relay: a smaller video ([relayWords] is shown). */
     var relayed by mutableStateOf(false)
         private set
     var framesShown by mutableIntStateOf(0)
@@ -412,7 +412,7 @@ class ScreenWatchModel(
         private const val SHAPES_MAX = 64
 
         /** Said above the picture while the link is a slow relay (`SCREEN_RELAY_NOTICE`). */
-        const val relayWords = "Connected through a slow relay: video is not available"
+        const val relayWords = "Less detail: the connection goes through a relay"
         const val notWatchableWords = "This screen can't be watched right now."
 
         /** Why a watch didn't start: the computer's own sentence when it gave one, else a plain one. */

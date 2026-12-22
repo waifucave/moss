@@ -3,12 +3,12 @@
 // acknowledges what the viewer consumed back to main, and gives the viewer's acks and inputs to the uplink. Closing the view ends the
 // session on both computers; a session that ends on its own is told to the viewer, which shows why.
 import { ScreenViewer, type ViewerOptions } from "@waifucave/moss-plugin-sdk/screen-viewer";
-import type { RemoteDisplay, RemoteScreenPort } from "../../shared/remote-screen";
+import type { RemoteDisplay, RemoteDisplays, RemoteScreenPort } from "../../shared/remote-screen";
 
 /** The port the bridge serves, if main serves one. */
 export function remoteScreenPort(bridge: object): RemoteScreenPort | undefined {
   const port = (bridge as { remoteScreen?: RemoteScreenPort }).remoteScreen;
-  return port !== undefined && typeof port.watch === "function" && typeof port.displays === "function" ? port : undefined;
+  return port !== undefined && typeof port.watch === "function" && typeof port.environments === "function" ? port : undefined;
 }
 
 export interface RemoteView {
@@ -19,16 +19,18 @@ export interface RemoteView {
 }
 
 /** The viewer's callbacks (what draws and what is told) the view's page gives; the transport ones are made here. */
-export type RemoteViewHooks = Pick<ViewerOptions, "draw" | "onState" | "onCursor" | "decoders" | "moveEveryMs" | "now">;
+export type RemoteViewHooks = Pick<ViewerOptions, "draw" | "onState" | "onCursor" | "onNumbers" | "decoders" | "moveEveryMs" | "now">;
 
-export type Started = { ok: true; view: RemoteView } | { ok: false; why: string };
+export type Started = { ok: true; view: RemoteView; display: RemoteDisplay; away?: string[] } | { ok: false; why: string };
 
 /** The most bytes kept for sessions this window has no viewer for yet (the engine writes as soon as a session attaches, before `watch` has answered). */
 const EARLY_BYTES = 4 * 1024 * 1024;
 
-/** Starts a session on `display` of `computer` and makes its viewer. The port is listened to BEFORE the session is asked for: main forwards the
+/** Starts a session on the display asked for, or the only one, of `computer` and makes its viewer; several and none asked for are the answer. The port is listened to BEFORE the session is asked for: main forwards the
  *  downlink as soon as the engine writes, which can be before `watch` answers, and a viewer that missed the config would parse from the middle. */
-export async function startRemoteView(port: RemoteScreenPort, computer: string, display: RemoteDisplay, hooks: RemoteViewHooks, preview = false): Promise<Started> {
+export async function startRemoteView(port: RemoteScreenPort, computer: string, asked: RemoteDisplay, hooks: RemoteViewHooks): Promise<Started>;
+export async function startRemoteView(port: RemoteScreenPort, computer: string, asked: RemoteDisplay | undefined, hooks: RemoteViewHooks): Promise<Started | RemoteDisplays>;
+export async function startRemoteView(port: RemoteScreenPort, computer: string, asked: RemoteDisplay | undefined, hooks: RemoteViewHooks): Promise<Started | RemoteDisplays> {
   let viewer: ScreenViewer | undefined;
   let session: string | undefined;
   const early = new Map<string, Uint8Array[]>();
@@ -49,11 +51,14 @@ export async function startRemoteView(port: RemoteScreenPort, computer: string, 
     if (viewer !== undefined && s === session) viewer.lost(new Error(why));
     else if (viewer === undefined) earlyEnd.set(s, why);
   });
-  const w = await port.watch(computer, display.id, preview);
-  if (!w.ok) {
-    offData();
-    offEnd();
-    return w;
+  const w = await port.watch(computer, asked?.id);
+  const off = (): void => { offData(); offEnd(); };
+  if (!w.ok || "displays" in w) { off(); return w; }
+  const display = asked ?? w.only;
+  if (display === undefined) {
+    off();
+    await port.stop(w.session);
+    return { ok: false, why: `${computer} didn't say which display it shows.` };
   }
   const id = w.session;
   const made = new ScreenViewer({
@@ -77,7 +82,7 @@ export async function startRemoteView(port: RemoteScreenPort, computer: string, 
   const ended = earlyEnd.get(id);
   if (ended !== undefined) made.lost(new Error(ended));
   return {
-    ok: true,
+    ok: true, display, ...(w.away !== undefined ? { away: w.away } : {}),
     view: {
       viewer: made, session: id,
       close: async () => {

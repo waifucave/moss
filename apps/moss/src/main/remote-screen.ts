@@ -1,6 +1,6 @@
 // Another computer's screen in MOSS's side panel, MOSS's main process half (protocol `screen.ts`, "The person's own app watching ANOTHER
-// computer"): the window asks for a computer's displays and for a session on one, and main makes the engine calls (`screen.remote.displays`,
-// `screen.remote.watch`, `screen.remote.stop`), opens the session's two streams on the engine's window door (`stream.open` for
+// computer"): the window asks for a session on a computer's display, and main makes the engine calls (`screen.remote.watch`,
+// `screen.remote.stop`), opens the session's two streams on the engine's window door (`stream.open` for
 // `screen.remote/<session>`, `from` and `into`) and carries their bytes: the downlink's chunks (base64 on the socket) go to the window as bytes
 // and are acknowledged to the engine as the window consumes them (`stream.ack`: without it the engine sends no more than a window ahead), the
 // window's acks and inputs go to the uplink one piece at a time, at most 32 KiB each (`stream.write`).
@@ -8,7 +8,7 @@
 // The streams belong to this connection: when it goes, the engine ends the sessions, and the window is told they are over. One session
 // per `watch`; a failed open ends the session on the engine, so none is left to wait out its 15 second attach.
 import { STREAM_EVENT_NOTIFICATION, ScreenDisplay, ScreenOs } from "@waifucave/moss-protocol";
-import type { RemoteDisplays, RemoteScreenPort, RemoteWatch } from "../shared/remote-screen";
+import type { RemoteDisplay, RemoteDisplays, RemoteEnvironment, RemoteScreenPort, RemoteWatch } from "../shared/remote-screen";
 
 /** A window's frame is an ack or an input: a few bytes to a few hundred. */
 export const UPLINK_MAX = 64 * 1024;
@@ -37,6 +37,15 @@ function why(e: unknown, lead: string): string {
   return m === "" ? lead : `${lead} ${m}`;
 }
 
+const displaysOf = (all: unknown[], kind: unknown): RemoteDisplay[] => {
+  const os = ScreenOs.safeParse(kind);
+  return all.flatMap((d) => { const p = ScreenDisplay.safeParse(d); return p.success ? [os.success ? { ...p.data, os: os.data } : p.data] : []; });
+};
+const awayOf = (v: unknown): { away?: string[] } => (Array.isArray(v) ? { away: v.filter((l): l is string => typeof l === "string") } : {});
+
+/** The pictures this window lets the computer have on the way: enough for a far link; the computer sends fewer when they would queue. */
+const WINDOW = 8;
+
 export class RemoteScreens implements RemoteScreenPort {
   readonly #deps: RemoteScreenDeps;
   readonly #live = new Map<string, Live>();
@@ -50,24 +59,24 @@ export class RemoteScreens implements RemoteScreenPort {
     this.#deps = deps;
   }
 
-  async displays(computer: string): Promise<RemoteDisplays> {
-    try {
-      const r = await this.#deps.request<{ displays?: unknown; reason?: unknown; os?: unknown }>("screen.remote.displays", { computer }, 20_000);
-      const os = ScreenOs.safeParse(r.os);
-      const displays = (Array.isArray(r.displays) ? r.displays : []).flatMap((d) => { const p = ScreenDisplay.safeParse(d); return p.success ? [os.success ? { ...p.data, os: os.data } : p.data] : []; });
-      return { ok: true, displays, ...(typeof r.reason === "string" ? { reason: r.reason } : {}) };
-    } catch (e) {
-      return { ok: false, why: why(e, `${computer}'s displays couldn't be read.`) };
-    }
+  /** The person's environments; one the engine can't list is none, and the view's Refresh asks again. */
+  async environments(): Promise<RemoteEnvironment[]> {
+    const r = await this.#deps.request<{ computers?: { name?: unknown; state?: unknown; hasDisplay?: unknown; link?: unknown; self?: unknown }[] }>("computer.list", {}, 10_000).catch(() => undefined);
+    return (r?.computers ?? []).flatMap((c) => typeof c.name !== "string" ? [] : [{
+      name: c.name, state: typeof c.state === "string" ? c.state : "online", hasDisplay: c.hasDisplay !== false,
+      ...(c.self === true ? { link: "self" } : typeof c.link === "string" ? { link: c.link } : {}),
+    }]);
   }
 
-  async watch(computer: string, display: number, preview = false): Promise<RemoteWatch> {
-    let answer: { session?: unknown; window?: unknown; relayed?: unknown; mode?: unknown };
+  async watch(computer: string, display?: number): Promise<RemoteWatch | RemoteDisplays> {
+    let answer: { session?: unknown; window?: unknown; relayed?: unknown; mode?: unknown; only?: unknown; displays?: unknown; reason?: unknown; os?: unknown; away?: unknown };
     try {
-      answer = await this.#deps.request("screen.remote.watch", { computer, display, ...(preview ? { preview: true } : {}) }, 30_000);
+      answer = await this.#deps.request("screen.remote.watch", { computer, ...(display !== undefined ? { display } : {}), window: WINDOW }, 40_000);
     } catch (e) {
       return { ok: false, why: why(e, `${computer}'s screen couldn't be watched.`) };
     }
+    if (Array.isArray(answer.displays)) return { ok: true, displays: displaysOf(answer.displays, answer.os), ...(typeof answer.reason === "string" ? { reason: answer.reason } : {}), ...awayOf(answer.away) };
+    const [only] = displaysOf([answer.only], answer.os);
     const session = typeof answer.session === "string" ? answer.session : undefined;
     if (session === undefined) return { ok: false, why: `${computer}'s screen couldn't be watched.` };
     const name = `screen.remote/${session}`;
@@ -93,7 +102,7 @@ export class RemoteScreens implements RemoteScreenPort {
       return { ok: false, why: why(e, `${computer}'s screen couldn't be opened.`) };
     }
     const w = Number(answer.window);
-    return { ok: true, session, window: w >= 1 && w <= 8 ? w : 2, relayed: answer.relayed === true, stills: answer.relayed === true || answer.mode === "stills" };
+    return { ok: true, session, window: w >= 1 && w <= 8 ? w : 2, relayed: answer.relayed === true, stills: answer.mode === "stills", ...(only !== undefined ? { only } : {}), ...awayOf(answer.away) };
   }
 
   async write(session: string, bytes: Uint8Array): Promise<void> {

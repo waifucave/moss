@@ -792,6 +792,8 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
     /** TEST SEAMS: the computer node's safety reviewer (default: the daemon's own `BashReviewer`) and an approval
      *  broker for its cards (lane J's `nodeParts`). */
     reviewer?: DaemonPartsInput["reviewer"]; approvals?: DaemonPartsInput["approvals"];
+    /** TEST SEAM: the screen helper this engine drives (a source run has none beside it). Production passes nothing. */
+    screen?: DaemonPartsInput["screen"];
   };
   /** TEST ONLY: how long the plugin registry waits before it opens (ms), to widen the window in which the plugin methods
    *  answer from `beforePluginsOpen`, so the acceptance run can start an app into it on purpose. Production passes nothing. */
@@ -4398,7 +4400,8 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
     const send = mossServer.coreEvent.bind(mossServer);
     mossServer.coreEvent = (event, eventOpts) => {
       try { settingsListWire.heard(event.type); } catch { /* the list's look is never the event's business */ }
-      return send(event, eventOpts);
+      // Told to every window, plugin and phone that listens; named by its type, a fixed set.
+      return blocking(`core event: ${event.type} told`, () => send(event, eventOpts));
     };
   }
   const server: IpcServer = startIpcServer({
@@ -6509,6 +6512,7 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
           ...(p.node ?? {}),
         },
         bots,
+        ...(p.screen !== undefined ? { screen: p.screen } : {}),
         // The MOSS Browser: its tabs live in this computer's app (asked over the MOSS server's connections); the
         // bundled Browser tool reaches it through the plugin host's router. `browser: false` starts none (a test's seam).
         browser: p.browser === false ? false : {

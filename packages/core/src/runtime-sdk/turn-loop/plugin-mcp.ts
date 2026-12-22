@@ -154,7 +154,7 @@ class ChannelClient {
         if (!channel.closed) channel.close();
         throw new ContractError("closed", "the plugin's MCP channel was closed");
       }
-      this.#off = channel.onMessage((m) => this.#answer(m));
+      this.#off = channel.onMessage((m) => blocking("plugin MCP: an answer taken", () => this.#answer(m)));
       this.#channel = channel;
       try {
         await this.#send(channel, "initialize", { protocolVersion: PLUGIN_MCP_PROTOCOL_VERSION, capabilities: {}, clientInfo: { name: "moss", version: "1" } }, undefined, undefined, this.handshakeMs);
