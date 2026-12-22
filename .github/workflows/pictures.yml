@@ -25,6 +25,10 @@ on:
         description: "Only MOSS's own scenes whose name starts with this (for example settings-screen), light and dark, both sizes drawn and the usual size printed: the other jobs and the README's pictures are left out"
         type: string
         default: ""
+      app_from:
+        description: "With scenes: draw this head's scenes with the app of this earlier commit (its apps/moss/src, packages and plugins), for a picture of how it was before"
+        type: string
+        default: ""
       galleries_only:
         description: "Only the galleries job (use with stories)"
         type: boolean
@@ -122,6 +126,17 @@ jobs:
           [ -f "$pkg/path.txt" ] || node "$pkg/install.js" || node "$pkg/install.js"
           bun run scripts/background-electron.ts "$RUNNER_TEMP/bg-electron"
           echo "MOSS_UI_LOCAL_ELECTRON=$RUNNER_TEMP/bg-electron/Electron.app/Contents/MacOS/Electron" >> "$GITHUB_ENV"
+
+      - name: The app of an earlier commit (this head's scenes and fake engine stay)
+        if: ${{ inputs.app_from != '' && inputs.scenes != '' }}
+        env:
+          APP_FROM: ${{ inputs.app_from }}
+        run: |
+          [[ "$APP_FROM" =~ ^[0-9a-f]{40}$ ]] || { echo "app_from takes a whole commit id"; exit 1; }
+          git fetch --depth 1 origin "$APP_FROM"
+          git restore --source "$APP_FROM" -- apps/moss/src packages/core/src packages/protocol/src plugins/moss
+          git checkout HEAD -- apps/moss/src/main/test-runs.ts apps/moss/src/main/render-marker.ts
+          git status --short | head -60
 
       - name: Render MOSS (every scene, light and dark, usual and narrow)
         id: render

@@ -44,7 +44,8 @@ final class ComposerCompactUITests: XCTestCase {
         XCTAssertFalse(app.keyboards.firstMatch.exists)
         let rest = steady(bar)
         print("IW restored Code draft bar \(rest)")
-        XCTAssertEqual(rest.height, 60, accuracy: 1)
+        // The 46-point pill of the owner's reference pictures (2026-12-19 and 12-20), and the 8 points under it.
+        XCTAssertEqual(rest.height, 54, accuracy: 1)
         let field = bar.textViews.firstMatch.exists ? bar.textViews.firstMatch : bar.textFields.firstMatch
         field.tap()
         XCTAssertTrue(app.buttons["composer-model"].waitForExistence(timeout: 10))

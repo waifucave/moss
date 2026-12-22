@@ -54,6 +54,8 @@ public final class SettingsModel {
     /// The paired environment's own pages beside the list; `hostRevision` moves when they are to be read again.
     public let host: HostSettingsModel
     public private(set) var hostRevision = 0
+    /// The icons of the apps in OpenSky's list.
+    public let icons: AppIcons
 
     public let olderMossLine = "Update MOSS on this environment to view and change its settings here."
 
@@ -62,6 +64,7 @@ public final class SettingsModel {
         self.app = app
         self.version = version
         host = HostSettingsModel(client: client, app: app)
+        icons = AppIcons(client: client)
     }
 
     nonisolated public static func bundleVersion(_ bundle: Bundle = .main) -> String {
@@ -481,6 +484,7 @@ public final class SettingsModel {
         case "notifications": return "Notifications"
         case "plugins": return "Plugins"
         case "tools": return "Tools"
+        case "opensky": return "OpenSky"
         case "privacy": return "Private files"
         case "levels": return "Approval level"
         default:

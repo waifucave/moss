@@ -34,6 +34,8 @@ describe("moss.json", () => {
     expect(s.env).toEqual({
       OPENSKY_HOST: "moss",
       OPENSKY_BROWSER_ONLY: "1",
+      // No plugin fence holds this process on these systems: its scripts get no modules and no fetch.
+      OPENSKY_MODULES: "off",
       OPENSKY_BROWSER_SOCKET: "${data}/browser.sock",
       OPENSKY_BUILTIN_SOCKET: "${data}/builtin.sock",
     });

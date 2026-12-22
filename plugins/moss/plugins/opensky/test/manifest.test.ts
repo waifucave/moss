@@ -46,7 +46,7 @@ describe("moss.json", () => {
     expect(Object.keys(manifest.contributes.mcpServers)).toEqual(["opensky"]);
     const s = manifest.contributes.mcpServers.opensky;
     expect([s.type, s.command, s.args]).toEqual(["stdio", "${plugin}/bin/opensky", undefined]);
-    expect(s.env).toEqual({ OPENSKY_HOST: "moss", OPENSKY_BACKEND: "macos", OPENSKY_HELPER_SOCKET: "${helperSocket}", OPENSKY_HELPER_NAME: "MOSS Screen", OPENSKY_BROWSER_SOCKET: "${data}/browser.sock", OPENSKY_BUILTIN_SOCKET: "${data}/builtin.sock" });
+    expect(s.env).toEqual({ OPENSKY_HOST: "moss", OPENSKY_BACKEND: "macos", OPENSKY_HELPER_SOCKET: "${helperSocket}", OPENSKY_HELPER_NAME: "${helperName}", OPENSKY_BROWSER_SOCKET: "${data}/browser.sock", OPENSKY_BUILTIN_SOCKET: "${data}/builtin.sock" });
     const launcher = readFileSync(join(root, "bin", "opensky"), "utf8");
     expect(launcher.startsWith("#!/bin/sh\n")).toBe(true);
     expect(launcher).toContain('exec bun "$cli" repl --host moss');

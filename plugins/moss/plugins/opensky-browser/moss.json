@@ -28,6 +28,7 @@
         "env": {
           "OPENSKY_HOST": "moss",
           "OPENSKY_BROWSER_ONLY": "1",
+          "OPENSKY_MODULES": "off",
           "OPENSKY_BROWSER_SOCKET": "${data}/browser.sock",
           "OPENSKY_BUILTIN_SOCKET": "${data}/builtin.sock"
         },

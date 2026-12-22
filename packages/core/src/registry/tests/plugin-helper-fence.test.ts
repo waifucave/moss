@@ -110,12 +110,12 @@ describe("a stdio server's `${helperSocket}` and `${helperData}`", () => {
     const root = w.plugin("luna");
     writeFileSync(join(root, "server.ts"), "");
     const guard = { files: run, shared: [], fence: false as const };
-    const entry = { command: "bun", args: ["server.ts", "--socket", "${helperSocket}"], env: { HELPER_DATA: "${helperData}/out" } };
+    const entry = { command: "bun", args: ["server.ts", "--socket", "${helperSocket}"], env: { HELPER_DATA: "${helperData}/out", HELPER_NAME: "${helperName}" } };
     const values = { pluginId: "luna", server: "cu", dataDir: join(w.home, "plugin-data", "luna"), setting: () => undefined, secret: () => undefined, secretFiles: new PluginSecretFiles(w.home) };
-    const { config, release } = resolvedPluginStdioMcpServer(entry, root, guard, { ...values, helper: { socket: w.helper.socket, data: w.helper.data } });
+    const { config, release } = resolvedPluginStdioMcpServer(entry, root, guard, { ...values, helper: { socket: w.helper.socket, data: w.helper.data, name: "Echo Dev" } });
     const c = config as { args: string[]; env: Record<string, string> };
     expect(c.args.slice(-2)).toEqual(["--socket", w.helper.socket]);
-    expect(c.env.HELPER_DATA).toBe(`${w.helper.data}/out`);
+    expect([c.env.HELPER_DATA, c.env.HELPER_NAME]).toEqual([`${w.helper.data}/out`, "Echo Dev"]);
     release();
     expect(() => resolvedPluginStdioMcpServer(entry, root, guard, values)).toThrow("names a helper");
   });
@@ -123,7 +123,7 @@ describe("a stdio server's `${helperSocket}` and `${helperData}`", () => {
   darwinTest("under the fence, the server's profile holds its own plugin's helper and no other plugin's", () => {
     const w = world();
     const run = ensurePluginRunFiles(join(w.home, "run", "plugin-host"), { mossHome: w.home });
-    const helper = (id: string) => (id === "luna" ? { owner: "luna", socket: w.helper.socket, data: w.helper.data, acquire: () => ({ ready: Promise.resolve(true), release: () => {} }) } : undefined);
+    const helper = (id: string) => (id === "luna" ? { owner: "luna", socket: w.helper.socket, data: w.helper.data, name: "Echo", acquire: () => ({ ready: Promise.resolve(true), release: () => {} }) } : undefined);
     const guard = { files: run, shared: [], fence: { userHome: w.userHome }, helper };
     const luna = JSON.stringify(pluginStdioMcpServer({ command: "bun", args: ["server.ts"] }, w.plugin("luna"), guard, "luna"));
     const sol = JSON.stringify(pluginStdioMcpServer({ command: "bun", args: ["server.ts"] }, w.plugin("sol"), guard, "sol"));

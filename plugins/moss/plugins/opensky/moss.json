@@ -28,7 +28,7 @@
           "OPENSKY_HOST": "moss",
           "OPENSKY_BACKEND": "macos",
           "OPENSKY_HELPER_SOCKET": "${helperSocket}",
-          "OPENSKY_HELPER_NAME": "MOSS Screen",
+          "OPENSKY_HELPER_NAME": "${helperName}",
           "OPENSKY_BROWSER_SOCKET": "${data}/browser.sock",
           "OPENSKY_BUILTIN_SOCKET": "${data}/builtin.sock"
         },

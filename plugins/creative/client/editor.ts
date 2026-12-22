@@ -16,6 +16,8 @@ export type CallMethod = "commands" | "docInspect" | "uiInspect" | "execute" | "
 /** What the panel needs of an editor (tests give a fake). */
 export interface EditorLike {
   readonly app: CreativeApp;
+  /** The canvas the editor draws on (a test's stand-in has none). */
+  readonly canvas?: HTMLCanvasElement;
   readonly status: EditorStatus;
   readonly error?: string;
   /** The shown document's own unsaved report, as last read. */

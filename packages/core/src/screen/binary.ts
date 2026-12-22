@@ -47,9 +47,10 @@ export function bundledScreenBinary(
   return path.join(path.dirname(real), SCREEN_APP_NAME, "Contents", "MacOS", screenBinaryName(platform));
 }
 
-/** Puts `clip` on this Mac's clipboard: a short process of the helper that reads it on its input and ends. Writing it needs no permission. */
-export async function copyHere(binary: string, clip: Clip): Promise<void> {
-  const p = Bun.spawn([binary, "--copy", clip.type], { stdin: Buffer.from(clip.data, "base64"), stdout: "ignore", stderr: "ignore", env: {} });
+/** Puts `clip` on this computer's clipboard: a short process of the helper that reads it on its input and ends (on X11 it leaves one behind that gives it to
+ *  who pastes, until someone else copies). Writing it needs no permission. `env` is all the environment it gets. */
+export async function copyHere(binary: string, clip: Clip, env: Record<string, string> = {}): Promise<void> {
+  const p = Bun.spawn([binary, "--copy", clip.type], { stdin: Buffer.from(clip.data, "base64"), stdout: "ignore", stderr: "ignore", env, windowsHide: true });
   const over = setTimeout(() => p.kill(), 10_000);
   const code = await p.exited;
   clearTimeout(over);
@@ -150,7 +151,7 @@ export function screenHelperFor(o: ScreenHelperOptions = {}): ScreenHelperChoice
   }
   if (!(o.exists ?? existsSync)(binary)) return { unavailable: NOT_INSTALLED };
   if (platform === "win32") {
-    return { os: "windows", spawn: (io) => spawnHelperDirect(binary, io, "win32", windowsHelperEnv(o.env)) };
+    return { os: "windows", spawn: (io) => spawnHelperDirect(binary, io, "win32", windowsHelperEnv(o.env)), copy: (clip) => copyHere(binary, clip, windowsHelperEnv(o.env)) };
   }
   if (platform === "linux") {
     // The session is read when the helper is about to start (`desktop`, awaited by the host), and the helper gets its seven variables.
@@ -164,6 +165,12 @@ export function screenHelperFor(o: ScreenHelperOptions = {}): ScreenHelperChoice
       spawn: (io) => {
         if (session === undefined) throw new Error(NO_DESKTOP_SESSION);
         return spawnHelperDirect(binary, io, "linux", session.env);
+      },
+      copy: async (clip) => {
+        // A Wayland desktop takes a copy only from the program the person is at.
+        const now = await read();
+        if (now?.type !== "x11") throw new Error("the clipboard couldn't be written");
+        await copyHere(binary, clip, now.env);
       },
     };
   }

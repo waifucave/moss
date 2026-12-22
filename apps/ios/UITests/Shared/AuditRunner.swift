@@ -1,3 +1,4 @@
+import CryptoKit
 import XCTest
 import UIKit
 
@@ -12,6 +13,8 @@ enum AuditRunner {
             ("settings", ["-screen", "settings"]), ("settingsPhone", ["-screen", "settings", "-settingsTab", "phone"]), ("settingsDevices", ["-screen", "settings", "-settingsTab", "devices"]), ("unreachable", ["-screen", "home", "-scenario", "unreachable"]),
             ("empty", ["-screen", "home", "-scenario", "empty"]), ("cardStates", ["-screen", "cards", "-scenario", "cardStates"]), ("providerConsent", ["-screen", "cards", "-scenario", "providerConsent"]), ("manyPaths", ["-screen", "cards", "-scenario", "manyPaths"]),
             ("sendFails", ["-screen", "conversation", "-scenario", "sendFails"]),
+            ("startAgent", ["-screen", "conversation", "-scenario", "startAgent"]), ("inventedCard", ["-screen", "conversation", "-scenario", "inventedCard"]),
+            ("appAccess", ["-screen", "conversation", "-scenario", "appAccess", "-moreOptions"]), ("settingsApps", ["-screen", "settings", "-settingsTab", "opensky"]),
             ("visualReply", ["-screen", "conversation", "-scenario", "visualReply"]),
         ],
         "com.waifucave.moss.code.ios": [
@@ -99,6 +102,23 @@ enum AuditRunner {
         }
     }
 
+    /// The screen as it stands when a contrast fails twice, small, in the picture flow's log format, so the cause can be seen
+    /// from the log alone.
+    static func printScreen(_ name: String, header: CGRect?) {
+        let image = XCUIScreen.main.screenshot().image
+        guard image.size.width > 0 else { return }
+        let size = CGSize(width: 603, height: (image.size.height * 603 / image.size.width).rounded())
+        let format = UIGraphicsImageRendererFormat(); format.scale = 1
+        let data = UIGraphicsImageRenderer(size: size, format: format).jpegData(withCompressionQuality: 0.7) { _ in
+            image.draw(in: CGRect(origin: .zero, size: size))
+        }
+        print("IW audit screen \(name): \(image.size.width) points wide, header \(header.map { "\($0)" } ?? "none")")
+        print("IW @@BEGIN test audit-\(name).jpg \(data.count) \(SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined())")
+        let text = Array(data.base64EncodedString())
+        for i in stride(from: 0, to: text.count, by: 300) { print("IW @@D \(String(text[i..<min(i + 300, text.count)]))") }
+        print("IW @@END audit-\(name).jpg")
+    }
+
     static func descendants(_ root: XCUIElementSnapshot) -> [XCUIElementSnapshot] {
         var stack = root.children
         var nodes: [XCUIElementSnapshot] = []
@@ -117,10 +137,17 @@ enum AuditRunner {
     static func underChrome(_ element: XCUIElementSnapshot?, in nodes: [XCUIElementSnapshot]) -> String? {
         guard let e = element else { return nil }
         guard let composer = nodes.first(where: { $0.identifier == "chrome-composer" }) else { return nil }
-        let header = nodes.first { $0.identifier == "bot-top" } ?? nodes.first { $0.elementType == .navigationBar }
+        let header = nodes.first { headerSoftEdge[$0.identifier] != nil } ?? nodes.first { $0.elementType == .navigationBar }
         let frame = e.frame, label = e.label, type = e.elementType
         func isOwn(_ bar: XCUIElementSnapshot) -> Bool {
-            descendants(bar).contains { $0.elementType == type && $0.frame == frame && $0.label == label }
+            descendants(bar).contains { own in
+                if own.elementType == type && own.frame == frame && own.label == label { return true }
+                // A header that is read as one element (a session's title with its computer and folder) keeps the texts inside
+                // it from the tree, but the audit names them: one is the header's own when it lies in that element and the
+                // element says its words.
+                let said = words(own.label + " " + ((own.value as? String) ?? "")), these = words(label)
+                return !these.isEmpty && own.frame.contains(frame) && these.isSubset(of: said)
+            }
         }
         func overlaps(_ r: CGRect) -> Bool {
             let o = frame.intersection(r)
@@ -135,9 +162,8 @@ enum AuditRunner {
             // chrome: content scrolled up there is under it too. The region is everything from the screen's top to the
             // bar's bottom edge; the numbers are printed so the measurement can be read from the log.
             if name == "header" {
-                // A bot's own top (`bot-top`) blurs and fades what passes under it for 24 points below its frame (BotTop.swift):
-                // that soft edge is part of the bar, as the composer's fade is.
-                let softEdge: CGFloat = bar.identifier == "bot-top" ? 28 : 0
+                // The soft edge below the bar is part of it, as the composer's fade is.
+                let softEdge = headerSoftEdge[bar.identifier] ?? 0
                 fade = CGRect(x: -10_000, y: -10_000, width: 20_000, height: 10_000 + bar.frame.maxY + softEdge)
                 if overlaps(fade) && !overlaps(bar.frame) { print("AUDIT HEADER REGION bar frame \(bar.frame); element frame \(frame): above the bar, in the zone from the screen's top to the bar's bottom edge") }
             }
@@ -147,6 +173,16 @@ enum AuditRunner {
         }
         return nil
     }
+
+    static func words(_ text: String) -> Set<String> {
+        Set(text.lowercased().split { !$0.isLetter && !$0.isNumber }.map(String.init))
+    }
+
+    /// The conversation's own headers, by their names, and how far below its frame each one blurs and fades what passes under it.
+    /// `session-top` is measured on iOS 27: of two equal words in one list, the one under the edge differs from the clear one
+    /// down to 36 points below this frame and not a pixel further, in light and dark (12 are the header's own room under its
+    /// buttons, which the frame leaves out, and 24 the system's edge).
+    static let headerSoftEdge: [String: CGFloat] = ["bot-top": 28, "session-top": 36]
 
     /// The height of the soft fade the system draws above the composer's bar: the conversation's
     /// `.scrollEdgeEffectStyle(.soft, for: .bottom)`. Measured once, not read (the system exposes no value): in the
@@ -203,8 +239,17 @@ enum AuditRunner {
             settle(app, name: name, size: size)
             var elements = descendants(try app.snapshot())
             let labels = elements.filter { [.button, .staticText, .textField, .switch, .searchField].contains($0.elementType) && !$0.label.isEmpty }.map(\.label)
-            let unlabelledButtons = elements.filter { $0.elementType == .button && $0.label.isEmpty }
+            // A SwiftUI menu is two buttons of one frame: the named one VoiceOver reads, and inside it the system's own without a name
+            // (iOS 27, whatever its style). Only that inner twin is left out: a nameless button that stands alone still counts.
+            func twin(_ a: XCUIElementSnapshot, _ b: XCUIElementSnapshot) -> Bool {
+                abs(a.frame.minX - b.frame.minX) < 1 && abs(a.frame.minY - b.frame.minY) < 1 && abs(a.frame.width - b.frame.width) < 1 && abs(a.frame.height - b.frame.height) < 1
+            }
+            let menuInsides = elements.filter { $0.elementType == .button && !$0.label.isEmpty }.flatMap { outer in
+                outer.children.filter { $0.elementType == .button && $0.label.isEmpty && twin($0, outer) }
+            }
+            let unlabelledButtons = elements.filter { b in b.elementType == .button && b.label.isEmpty && !menuInsides.contains { $0.frame == b.frame } }
             let unlabelled = unlabelledButtons.count
+            for m in menuInsides { print("AUDIT MENU INSIDE \(name) \(size ?? "default"): frame \(m.frame)") }
             // Where each one is, so a red names the control to label.
             for b in unlabelledButtons {
                 print("AUDIT UNLABELLED \(name) \(size ?? "default"): frame \(b.frame) id '\(b.identifier)' value '\(String(describing: b.value ?? ""))'")
@@ -220,6 +265,13 @@ enum AuditRunner {
                 let element = firstLine(snapshot?.label)
                 if let bar = underChrome(snapshot, in: elements) {
                     print("AUDIT UNDER CHROME \(bar) \(name) \(size ?? "default"): \(element) (frame \(snapshot?.frame ?? .zero))")
+                    return nil
+                }
+                // Behind an open side panel the page is out of use: veiled, untouchable and not read out, so it isn't in the
+                // accessible tree. Contrast is asked of what can be used; the page itself is measured on its own screens.
+                if let s = snapshot, let panel = elements.first(where: { $0.identifier == "sidebar" }), s.frame.minX >= panel.frame.maxX,
+                   !elements.contains(where: { $0.label == s.label && $0.frame == s.frame }) {
+                    print("AUDIT BEHIND PANEL \(name) \(size ?? "default"): \(element) (frame \(s.frame))")
                     return nil
                 }
                 if nearFade(snapshot, in: elements) {
@@ -238,15 +290,38 @@ enum AuditRunner {
             // walk the live app or take screenshots there. Resolve each issue once
             // afterwards, and use one picture for all crops on the settled screen.
             @MainActor func contrasts(_ checks: XCUIAccessibilityAuditType, evidence: Bool) throws -> Set<String> {
-                var issues: [XCUIAccessibilityAuditIssue] = []
-                try app.performAccessibilityAudit(for: checks) { issue in
+                var issues: [XCUIAccessibilityAuditIssue] = [], others: [XCUIAccessibilityAuditIssue] = []
+                // Each other finding is named too: what it is, and which element. It fails as it did.
+                defer {
+                    for issue in others {
+                        let e = try? issue.element?.snapshot()
+                        print("IW AUDIT FAILED \(name) \(size ?? "default"): \(issue.compactDescription) :: \(firstLine(e?.label)) type \(e?.elementType.rawValue ?? 0) id '\(e?.identifier ?? "")' frame \(e?.frame ?? .zero)")
+                    }
+                }
+                let began = Date()
+                func took() { print("IW audit time \(name) \(size ?? "default"): \(String(format: "%.1f", Date().timeIntervalSince(began))) s, \(elements.count) elements") }
+                do { try app.performAccessibilityAudit(for: checks) { issue in
                     if issue.auditType == .contrast {
                         if !issue.compactDescription.localizedCaseInsensitiveContains("nearly") { issues.append(issue) }
                         return true
                     }
                     if issue.auditType == .sufficientElementDescription, issue.element?.label.contains("/") == true { return true }
-                    return [XCUIAccessibilityAuditType.dynamicType, .textClipped].contains(issue.auditType)
+                    if [XCUIAccessibilityAuditType.dynamicType, .textClipped].contains(issue.auditType) { return true }
+                    others.append(issue)
+                    return false
+                } } catch {
+                    took()
+                    // Which check doesn't finish: each alone, timed. The audit still fails with its own error.
+                    let each: [(String, XCUIAccessibilityAuditType)] = [("description", .sufficientElementDescription), ("hit area", .hitRegion), ("contrast", .contrast), ("clipped text", .textClipped), ("traits", .trait), ("text size", .dynamicType)]
+                    for (word, type) in each where checks.contains(type) {
+                        let start = Date()
+                        var found = 0
+                        let ended: Void? = try? app.performAccessibilityAudit(for: type) { _ in found += 1; return true }
+                        print("IW audit alone \(name) \(size ?? "default"): \(word) \(String(format: "%.1f", Date().timeIntervalSince(start))) s, \(found) found, \(ended == nil ? "not finished" : "finished")")
+                    }
+                    throw error
                 }
+                took()
                 var failures = Set<String>()
                 let shot = evidence && !issues.isEmpty ? XCUIScreen.main.screenshot() : nil
                 if let shot {
@@ -268,6 +343,7 @@ enum AuditRunner {
                 elements = descendants(try app.snapshot())
                 let second = try contrasts(.contrast, evidence: false)
                 let failedTwice = failedOnce.intersection(second)
+                if !failedTwice.isEmpty { printScreen("\(name)-\(size == nil ? "default" : "largest")", header: elements.first { ["bot-top", "session-top"].contains($0.identifier) }?.frame) }
                 for element in failedTwice.sorted() {
                     XCTFail("Contrast failed twice on \(name), \(size ?? "default"): \(element)")
                 }

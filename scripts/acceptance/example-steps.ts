@@ -67,6 +67,8 @@ export interface ExampleCtx {
   alwaysTurn?: (session: string, text: string, ms?: number) => ReturnType<ExampleCtx["turn"]>;
   /** A turn whose cards are pressed for real with "Always allow" where they are drawn (the browser row's first js call). */
   pressAlwaysTurn?: (session: string, text: string, ms?: number) => ReturnType<ExampleCtx["turn"]>;
+  /** A turn whose cards are each answered over RPC with the option `pick` names; only the runs that need it give one. */
+  answerTurn?: (session: string, text: string, ms: number, pick: (card: Card) => string) => ReturnType<ExampleCtx["turn"]>;
   /** A turn whose cards are all answered no over RPC (a plugin's own question refused); only the runs that need it give one. */
   denyTurn?: (session: string, text: string, ms?: number) => ReturnType<ExampleCtx["turn"]>;
   /** A turn that runs `inspect` while its card is pending (the island open), then presses the card as `turn` does; only the browser row's run gives one. */
@@ -404,12 +406,12 @@ export async function listedNote(ctx: Pick<ExampleCtx, "rpc">, tool: string): Pr
 }
 
 /** One turn on a session: its one tool call (the fake's ACCEPTANCE-CALL) and its result, and the cards it raised. */
-export async function callTurn(ctx: ExampleCtx, session: string, tool: string, input: Record<string, unknown>, opts: { always?: boolean; deny?: boolean; pressAlways?: boolean } = {}): Promise<{ called: string; result: { text: string; isError: boolean }; cards: string[]; changes: string[]; events: Ev[] }> {
+export async function callTurn(ctx: ExampleCtx, session: string, tool: string, input: Record<string, unknown>, opts: { always?: boolean; deny?: boolean; pressAlways?: boolean; answer?: (card: Card) => string } = {}): Promise<{ called: string; result: { text: string; isError: boolean }; cards: string[]; changes: string[]; events: Ev[] }> {
   const seen = ctx.requests().length;
   // A directive inside the input (an agent's brief, `ACCEPTANCE-CHILD …`) is written as JSON's escape, so the fake reads
   // the line's newest directive as this call, and the tool still gets the words (JSON.parse undoes it).
   const text = `ACCEPTANCE-CALL ${tool} ${JSON.stringify(input).replace(/ACCEPTANCE-/g, "ACCEPTANCE\\u002D")}`;
-  const t = opts.deny === true ? await (ctx.denyTurn ?? fail("this run has no turn that answers a card no"))(session, text, 150_000) : opts.pressAlways === true ? await (ctx.pressAlwaysTurn ?? ctx.alwaysTurn ?? fail("this run has no turn that answers a card with Always allow"))(session, text, 150_000) : opts.always === true ? await (ctx.alwaysTurn ?? fail("this run has no turn that answers a card with Always allow"))(session, text, 150_000) : await ctx.turn(session, text, 150_000);
+  const t = opts.answer !== undefined ? await (ctx.answerTurn ?? fail("this run has no turn that picks a card's answer"))(session, text, 150_000, opts.answer) : opts.deny === true ? await (ctx.denyTurn ?? fail("this run has no turn that answers a card no"))(session, text, 150_000) : opts.pressAlways === true ? await (ctx.pressAlwaysTurn ?? ctx.alwaysTurn ?? fail("this run has no turn that answers a card with Always allow"))(session, text, 150_000) : opts.always === true ? await (ctx.alwaysTurn ?? fail("this run has no turn that answers a card with Always allow"))(session, text, 150_000) : await ctx.turn(session, text, 150_000);
   const mine = ctx.requests().slice(seen);
   const called = mine.map((r) => r.toolUse).filter((x): x is string => x !== undefined).find((x) => toolNamed(x, tool));
   const result = mine.map((r) => r.toolResult).filter((x): x is { text: string; isError: boolean } => x !== undefined).at(-1);
