@@ -122,26 +122,26 @@ fun Card.headLines(): List<String> = listOf("title", "what").filter { name ->
     name == "what" || (say != null && t != heading())
 }
 
-/** What "Always" would keep, in one line: the engine's, else from the rule an older engine sent as a table. */
+/**
+ * What "Always" would keep, in one line: the engine's, else from the rule an older engine sent as a table. Only the kinds of rule this
+ * phone can say as the engine does (`alwaysLine` in card-words.ts; `CardReadableTest` holds them together): any other keeps its table.
+ */
 fun Card.alwaysLine(): String? {
     if (options.none { it.rememberAlways }) return null
     say?.always?.let { return it }
     val rows = (fields["rule"] as? SealedValue.Rows)?.rows ?: return null
     val v = rows.associate { it.label to it.value }
     if (rows.size != 4) return null
-    val kind = v["kind"] ?: return null
     val target = v["target"] ?: return null
     val bot = v["bot"] ?: return null
-    val on = v["computers"] ?: return null
-    val act = when {
-        kind == "command" -> "run exactly this command, in any folder ($target)"
-        kind == "file" -> "change $target"
-        kind == "tool" && target.startsWith("Start ") -> "start ${target.removePrefix("Start ")}"
-        kind == "other" -> "do exactly this ($target)"
-        else -> "use $target, whatever it is given"
+    val on = (v["computers"] ?: return null).split("\n").filter { it.isNotEmpty() }.joinToString(" and ").let { if (it.isEmpty()) "" else " on $it" }
+    val act = when (v["kind"]) {
+        "command" -> "run exactly this command$on, in any folder"
+        "file" -> "change $target$on"
+        "tool" -> if (target.startsWith("Start ")) "start ${target.removePrefix("Start ")}$on" else "use $target$on, whatever it is given"
+        else -> return null
     }
-    val place = on.split("\n").filter { it.isNotEmpty() }.joinToString(" and ")
-    return "Always: ${if (bot.isEmpty()) "your own sessions" else humanLabel(bot)} may $act${if (place.isEmpty()) "" else ", on $place"}"
+    return "Always: ${if (bot.isEmpty()) "your own sessions" else humanLabel(bot)} may $act"
 }
 
 /** The fields the sentences already say in full: kept behind "Show everything". */

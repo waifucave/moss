@@ -743,7 +743,7 @@ fn ask(v: &Value, seq: u64, asked_at: i64) -> Option<AskQuestion> {
         .filter_map(|q| {
             // The question's own text keys its answer: kept exactly, whatever is in it. One left out would never be answered
             // here, and an emoji of several people holds a joiner: the screens draw a hidden character as its escape.
-            let question = raw_str(q, "question").filter(|t| !t.is_empty() && t.len() <= 100_000)?.to_string();
+            let question = raw_str(q, "question").filter(|t| !t.is_empty() && t.len() <= 10_000)?.to_string();
             Some(Question {
                 question,
                 header: text(q, "header", 12),

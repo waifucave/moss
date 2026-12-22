@@ -126,6 +126,20 @@ class ViewModelTest {
         assertEquals(1, m.cards.size)
     }
 
+    /** A broken card with nothing to refuse it with: "Not now" puts it away, and it stays away when the cards are read again. */
+    @Test fun aBrokenCardPutAwayStaysAway() = runTest {
+        val c = FakeEngineClient(Scenario.quiet)
+        val broken = Card("card_broken01", "tool", bot = "alpha", issuedAt = 0, expiresAt = Long.MAX_VALUE, hash = "h", fields = emptyMap(), options = emptyList())
+        c.raise(broken)
+        val m = CardsModel(c, PhoneApp.moss, { SampleData.now }, steppingClock())
+        m.load()
+        assertEquals(listOf(broken), m.cards)
+        m.dismiss(broken)
+        m.load()
+        m.apply(EngineEvent.CardRequested(broken))
+        assertTrue(m.cards.isEmpty())
+    }
+
     @Test fun answeringARaceLostCardSaysAnsweredElsewhere() = runTest {
         val c = FakeEngineClient(Scenario.cardStates)
         val m = CardsModel(c, PhoneApp.moss, { SampleData.now }, steppingClock())

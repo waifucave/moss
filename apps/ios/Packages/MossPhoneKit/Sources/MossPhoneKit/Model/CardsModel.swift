@@ -242,7 +242,10 @@ public final class CardsModel {
         }
     }
     /// The list became `new`: cards that arrived, changed, or now sit somewhere else wait a moment.
-    private func replace(with new: [Card]) {
+    /// Broken cards the person put away (by id and content): no answer can settle them, so they would come back with every read.
+    private var putAway: Set<String> = []
+    private func replace(with next: [Card]) {
+        let new = next.filter { !putAway.contains(Self.key($0)) }
         let old = cards
         var moved: [String] = []
         for (i, c) in new.enumerated() {
@@ -359,6 +362,7 @@ public final class CardsModel {
 
     /// Takes a settled card off the screen.
     public func dismiss(_ card: Card) {
+        if card.broken != nil { putAway.insert(Self.key(card)) }
         replace(with: cards.filter { $0.id != card.id })
         notes[card.id] = nil
     }

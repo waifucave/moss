@@ -1,5 +1,8 @@
 package com.waifucave.moss.phone.engine
 
+import com.waifucave.moss.phone.model.SealedValue
+import com.waifucave.moss.phone.ui.alwaysLine
+import com.waifucave.moss.phone.ui.bodyNames
 import com.waifucave.moss.phone.ui.drawnNames
 import com.waifucave.moss.phone.ui.fieldLabel
 import java.io.File
@@ -33,5 +36,28 @@ class CardReadableTest {
                 assertEquals("${card.id} $name", d.getValue("label").jsonPrimitive.content, card.fieldLabel(name))
             }
         }
+    }
+
+    /** The phone's own line for a card without the engine's words says what the engine's says, or there is none and the table is shown. */
+    @Test fun thePhonesOwnAlwaysLineIsTheEngines() {
+        val file = Decode.parse(File("../../../packages/core/test/approvals/engine-cards.json").readText())!!.jsonObject
+        var composed = 0
+        var tables = 0
+        for (e in file.getValue("engine") as JsonArray) {
+            val said = Decode.card(e.jsonObject.getValue("card").toString(), "h")!!
+            val engines = said.say?.always ?: continue
+            val rule = (said.fields["rule"] as? SealedValue.Rows)?.rows ?: continue
+            val card = said.copy(say = null)
+            val own = card.alwaysLine()
+            if (own == null) { tables++; assertTrue(engines, "rule" in card.bodyNames()); continue }
+            composed++
+            // (The engine shortens a path and knows an agent's proper name.)
+            if (rule.any { it.label == "kind" && it.value == "file" }) {
+                val target = rule.first { it.label == "target" }.value
+                assertEquals(engines.replace(Regex("…\\S+"), "").lowercase(), own.replace(target, "").lowercase())
+            } else assertEquals(engines.lowercase(), own.lowercase())
+        }
+        assertTrue(composed > 3)
+        assertTrue(tables > 1)
     }
 }

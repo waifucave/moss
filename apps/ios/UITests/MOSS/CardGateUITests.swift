@@ -125,7 +125,7 @@ final class CardGateUITests: XCTestCase {
     /// answered here, from an engine that has words for it and from an older one that sent a table.
     @MainActor
     func testStartingAnAgentIsReadAndAnsweredHere() throws {
-        for (scenario, heading, always) in [("startAgent", "Alpha wants to start OpenCode on Beta", "Always: Alpha may start OpenCode on Beta"), ("startAgentOld", "Start an agent", "Always: Alpha may start opencode, on Beta")] {
+        for (scenario, heading, always) in [("startAgent", "Alpha wants to start OpenCode on Beta", "Always: Alpha may start OpenCode on Beta"), ("startAgentOld", "Start an agent", "Always: Alpha may start opencode on Beta")] {
             let app = launch(["-screen", "cards", "-scenario", scenario])
             let title = app.staticTexts[heading]
             XCTAssertTrue(title.waitForExistence(timeout: 10), heading)
@@ -304,6 +304,8 @@ final class CardGateUITests: XCTestCase {
         }
         print("IW tall loop end: steps \(steps) underBarSeen \(underBarSeen)")
         XCTAssertTrue(underBarSeen, "the heading passed under the bar on its way into sight")
+        let waits = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH 'Scroll ' OR label BEGINSWITH 'Open the' OR label BEGINSWITH 'Wait a moment'"))
+        print("IW tall card says: \(waits.firstMatch.exists ? waits.firstMatch.label : "nothing to wait for")")
         sleep(1)
         scroll(app, up: true, until: { allow.isEnabled })
         XCTAssertTrue(allow.isEnabled, "the heading seen, nothing cut: Allow answers")
