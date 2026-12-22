@@ -284,7 +284,8 @@ describe("this environment's list", () => {
     await w.sources.setAttach("by-folder");
     const [changed] = await w.list.list(app);
     expect(changed!.entries.find((e) => e.id === "computers.mode")?.value).toBe("by-folder");
-    expect(w.calls.filter((c) => c.method === "ui.settings")).toHaveLength(2);
+    // The mode is read at every look; what tells of its own changes is not asked again for it.
+    expect(w.calls.filter((c) => c.method === "ui.settings")).toHaveLength(1);
   });
 
   test("a refresh needs only appearance choices, the default model and stored permissions", async () => {

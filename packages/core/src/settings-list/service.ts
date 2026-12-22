@@ -20,7 +20,7 @@ import { z } from "zod";
 import { ContractError } from "../contracts/common";
 import { blocking, during } from "../loop-watch";
 import type { RecordFrom, RecordSource } from "../sync/record-stream";
-import { buildOwnSettings, readSettingsState, checkValue, plainText, type OwnSetting, type SettingsSources } from "./entries";
+import { gatherSettings, readSettingsState, settingsEntries, checkValue, plainText, type OwnSetting, type SettingsParts, type SettingsSources } from "./entries";
 import { changeFor, refusalOf, type EntryClass, type SettingsCaller } from "./who";
 
 /** One environment as the list knows it: from the device list and the environments' registry. */
@@ -106,11 +106,17 @@ export class SettingsList {
   #publishedAt = 0;
   #building: Promise<OwnSetting[]> | undefined;
   #again = false;
-  #stateKey: string | undefined;
+  /** The parts read last, until an event says one may have moved (or a read of one failed). */
+  #parts: SettingsParts | undefined;
+  /** What the list was built from last, and the list: the same again builds nothing. */
+  #builtFrom: string | undefined;
+  #own: OwnSetting[] = [];
+  /** The record's entries as another environment reads them, each by its text: checked once, when it first appears. */
+  #shown = new Map<string, { text: string; entry: SettingsRecordEntry }>();
   #heardTimer: ReturnType<typeof setTimeout> | undefined;
 
   invalidate(): void {
-    this.#stateKey = undefined;
+    this.#parts = undefined;
     if (this.#building) this.#again = true;
   }
 
@@ -129,35 +135,38 @@ export class SettingsList {
     return self;
   }
 
-  /** Builds this environment's list again and publishes it when it changed. One build at a time; a call during one
-   *  builds once more after it. An explicit refresh supersedes a settled `heard` rebuild still pending. */
+  /** Reads every part again, and builds and publishes the list when something in it changed. One at a time; a call during one looks once
+   *  more after it. An explicit refresh supersedes a settled `heard` look still pending. */
   refresh(): Promise<OwnSetting[]> {
     this.stop();
     this.invalidate();
     return this.#read();
   }
 
-  // Readers share work. Only an invalidation during a build schedules another pass.
+  // Readers share work. Only an invalidation during a look schedules another pass.
   #read(): Promise<OwnSetting[]> {
     if (this.#building) return this.#building;
     this.stop();
     this.#building = (async () => {
       try {
-        let own: OwnSetting[];
+        const s = this.#o.sources;
         do {
           this.#again = false;
           let complete = true;
           const failed = () => { complete = false; };
-          const state = await readSettingsState(this.#o.sources, failed);
-          const key = JSON.stringify(state);
-          // Only the capped record is reused. Setters always come from a forced refresh.
-          if (complete && this.#stateKey === key) return [];
-          this.#stateKey = undefined;
-          own = await during("settings list: build", () => buildOwnSettings(this.#o.sources, state, failed));
-          blocking("settings list: publish", () => this.#take(own));
-          if (complete && !this.#again) this.#stateKey = key;
+          const state = await readSettingsState(s, failed);
+          const parts = this.#parts ?? await gatherSettings(s, state, failed);
+          // The default model is asked with the state: a part kept from before takes the one asked now.
+          if (s.defaultModel) parts.model = state.model;
+          // Kept only when every part answered and nothing moved meanwhile.
+          this.#parts = complete && !this.#again ? parts : undefined;
+          const from = JSON.stringify([state, parts]);
+          if (from === this.#builtFrom) continue;
+          this.#own = blocking("settings list: build", () => settingsEntries(s, state, parts));
+          blocking("settings list: publish", () => this.#take(this.#own));
+          this.#builtFrom = from;
         } while (this.#again);
-        return own;
+        return this.#own;
       } finally {
         this.#building = undefined;
       }
@@ -165,11 +174,11 @@ export class SettingsList {
     return this.#building;
   }
 
-  /** A handler's value may have changed (one of its events): the record is stale at once (a read rebuilds it
-   *  now), and the background rebuild waits for the burst to settle — one build per burst of answers, not one
-   *  chained behind each. While a build runs the settle restarts instead of queueing another pass behind it. */
+  /** A handler's value may have changed (one of its events): the parts are read again at once by a reader, else once the
+   *  burst has settled — one look per burst of answers, not one chained behind each — and the list is built only when
+   *  something it shows is not as it was. While a look runs the settle restarts instead of queueing another behind it. */
   heard(): void {
-    this.#stateKey = undefined;
+    this.#parts = undefined;
     if (this.#heardTimer !== undefined) clearTimeout(this.#heardTimer);
     this.#heardTimer = setTimeout(() => {
       this.#heardTimer = undefined;
@@ -181,29 +190,33 @@ export class SettingsList {
 
   #take(own: OwnSetting[]): void {
     // What goes in the record: the entries in order, within the cap (the last ones are left out, and said once).
-    const entries: SettingsRecordEntry[] = [];
+    const texts: string[] = [];
+    const shown = new Map<string, { text: string; entry: SettingsRecordEntry }>();
+    const ids: string[] = [];
     let size = 2;
     for (const o of own) {
       const t = JSON.stringify(o.entry);
       if (size + bytes(t) + 1 > SETTINGS_RECORD_MAX_BYTES) {
-        this.#o.log?.(`[settings list] ${own.length - entries.length} entries don't fit this environment's record`);
+        this.#o.log?.(`[settings list] ${own.length - texts.length} entries don't fit this environment's record`);
         break;
       }
       size += bytes(t) + 1;
-      entries.push(o.entry);
+      texts.push(t);
+      // As the record reads back; one unchanged since last time was checked then.
+      const before = this.#shown.get(o.entry.id);
+      const entry = before?.text === t ? before.entry : SettingsRecordEntry.safeParse(JSON.parse(t)).data;
+      if (entry === undefined) continue;
+      shown.set(entry.id, { text: t, entry });
+      if (before?.text !== t) ids.push(entry.id);
     }
-    const text = JSON.stringify(entries);
-    const before = this.#ownText === undefined ? [] : recordEntries(this.#ownText);
+    for (const id of this.#shown.keys()) if (!shown.has(id)) ids.push(id);
+    this.#shown = shown;
+    const text = `[${texts.join(",")}]`;
     if (text === this.#ownText) return;
     this.#ownText = text;
     this.#publishedAt = this.#o.now();
     const self = this.#self();
     this.#o.published?.(self.device);
-    const was = new Map(before.map((e) => [e.id, JSON.stringify(e)]));
-    // Both sides as the record reads back, so a field's place in the object never counts as a change.
-    const now = recordEntries(text);
-    const ids = now.filter((e) => was.get(e.id) !== JSON.stringify(e)).map((e) => e.id);
-    for (const id of was.keys()) if (!now.some((e) => e.id === id)) ids.push(id);
     this.#o.emit({ type: "settings_changed", ts: this.#o.now(), computer: self.name, ids: ids.slice(0, 512) });
   }
 
@@ -217,8 +230,7 @@ export class SettingsList {
       if (c.self) {
         await this.#read();
         const asOf = this.#o.recordTime?.(c.device) ?? this.#publishedAt;
-        const shown = recordEntries(this.#ownText!);
-        out.push({ computer: c.name, device: c.device, self: true, online: true, asOf, entries: shown.map((e) => entryFor(e, caller, asOf)) });
+        out.push({ computer: c.name, device: c.device, self: true, online: true, asOf, entries: [...this.#shown.values()].map(({ entry }) => entryFor(entry, caller, asOf)) });
         continue;
       }
       const text = records[c.device]?.text;
