@@ -390,7 +390,7 @@ fun MossApp(
                                 }
                             }
                             is MossDest.Browser -> TabWatchScreen(dest.model) { stack.removeAt(stack.lastIndex) }
-                            MossDest.NeedsYou -> NeedsYouScreen(cards, owners::of) {
+                            MossDest.NeedsYou -> NeedsYouScreen(cards, owners::of, accent = owners::accent) {
                                 stack.removeAt(stack.lastIndex)
                             }
                             is MossDest.Preferences -> SettingsScreen(
@@ -785,7 +785,9 @@ private fun rememberComputerName(client: EngineClient, sample: Sample?, paired: 
  * Whose a card is, for the heading of its group in Needs You: the bot's name or the session's title, looked up on the
  * engine (each app shows the other app's cards too when that app isn't paired). A card neither raised is the computer's.
  */
-class CardOwners(private val bots: Map<String, String>, private val sessions: Map<String, String?>) {
+class CardOwners(private val bots: Map<String, String>, private val sessions: Map<String, String?>, private val accents: Map<String, String?> = emptyMap()) {
+    /** The colour of the bot whose card it is, as its replies wear it; null for a session's or the environment's. */
+    fun accent(card: Card): String? = card.bot?.let { accents[it] }
     fun of(card: Card): String {
         card.bot?.let { id -> return bots[id] ?: "A bot" }
         card.session?.let { id -> return sessions[id]?.takeIf { it.isNotBlank() } ?: if (id in sessions) "A coding session" else "A session" }
@@ -798,9 +800,9 @@ private fun rememberOwners(client: EngineClient, paired: Boolean): CardOwners {
     var owners by remember { mutableStateOf(CardOwners(emptyMap(), emptyMap())) }
     LaunchedEffect(client, paired) {
         if (!paired) return@LaunchedEffect
-        val bots = try { client.bots().associate { it.id to it.name } } catch (e: CancellationException) { throw e } catch (e: Exception) { emptyMap() }
+        val bots = try { client.bots() } catch (e: CancellationException) { throw e } catch (e: Exception) { emptyList() }
         val sessions = try { client.sessions().associate { it.id to it.title } } catch (e: CancellationException) { throw e } catch (e: Exception) { emptyMap() }
-        owners = CardOwners(bots, sessions)
+        owners = CardOwners(bots.associate { it.id to it.name }, sessions, bots.associate { it.id to CardPalette.replyAccent(it.name, it.face) })
     }
     return owners
 }

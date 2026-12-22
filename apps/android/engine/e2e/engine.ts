@@ -256,11 +256,16 @@ async function agentCoding(): Promise<string> {
   return testAgentCoding;
 }
 
-async function raiseCard(target: { bot?: string; session?: string }): Promise<string> {
+async function raiseCard(target: { bot?: string; session?: string }, invented = false): Promise<string> {
   let shown: (id: string) => void = () => {};
   const id = new Promise<string>((r) => { shown = r; });
   const decision = broker().request(
-    { kind: "change", change: "computer-level", effect: "other", origin: "user", computers: [], ...target, fields: { title: { type: "text", text: "Android test card" } } },
+    {
+      kind: "change", change: "computer-level", effect: "other", origin: "user", computers: [], ...target,
+      // `invented`: fields and shapes no phone has heard of, with an answer of a kind of its own.
+      fields: { title: { type: "text", text: "Android test card" }, ...(invented ? { spot: { type: "place", name: "The meadow", seats: { adults: 4 } }, menu: ["Focaccia", "Peaches"], rain: false } : {}) },
+      ...(invented ? { options: [{ id: "book", kind: "approve", label: "Book it" }, { id: "later", kind: "postpone", label: "Ask me on Friday" }, { id: "no", kind: "deny", label: "Not now" }] } : {}),
+    } as never,
     { onCard: (c: string) => shown(c) },
   );
   const cardId = await id;
@@ -329,7 +334,7 @@ Bun.serve({
         case "/card": {
           const b = u.searchParams.get("bot");
           const s = u.searchParams.get("session");
-          return json({ cardId: await raiseCard(b ? { bot: b } : s ? { session: s } : {}) });
+          return json({ cardId: await raiseCard(b ? { bot: b } : s ? { session: s } : {}, u.searchParams.get("invented") === "1") });
         }
         case "/decision": {
           const d = decisions.get(u.searchParams.get("card") ?? "");
