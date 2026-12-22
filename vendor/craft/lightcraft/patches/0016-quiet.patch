@@ -181,10 +181,20 @@ index fd2bc4d..00fa9d5 100644
  #[cfg(test)]
  use tests::{fixtures as tests_fixtures, render_fixtures as tests_render_fixtures};
 diff --git a/crates/ui-egui/src/menus/menubar.rs b/crates/ui-egui/src/menus/menubar.rs
-index 7ea6291..b3b1081 100644
+index 7ea6291..b5ebd82 100644
 --- a/crates/ui-egui/src/menus/menubar.rs
 +++ b/crates/ui-egui/src/menus/menubar.rs
-@@ -1263,6 +1263,36 @@ pub fn show_in_window(app: &mut LightcraftApp, ui: &mut egui::Ui, max_width: f32
+@@ -1078,6 +1078,9 @@ pub fn menu_bar(app: &LightcraftApp) -> Vec<(String, Vec<MenuNode>)> {
+ /// Compare/Survey; Auto Advance moves on).
+ pub fn run_item(app: &mut LightcraftApp, id: &str, params: Value) -> Result<Value, String> {
+     let mut params = if params.is_null() { json!({}) } else { params };
++    if crate::quiet::asks_the_panel(id, &params) {
++        return Ok(Value::Null);
++    }
+     let culling_cmd = matches!(
+         id,
+         "photo.rate"
+@@ -1263,6 +1266,36 @@ pub fn show_in_window(app: &mut LightcraftApp, ui: &mut egui::Ui, max_width: f32
      ui.cursor().left() - start
  }
  
@@ -355,6 +365,18 @@ index 2f917ce..370da14 100644
      let ids = app.session.visible_cloned();
      let active = app.session.selection.active;
      let cell_w = 120.0;
+diff --git a/crates/ui-egui/src/panels/empty_library.rs b/crates/ui-egui/src/panels/empty_library.rs
+index c26c87f..66c61ad 100644
+--- a/crates/ui-egui/src/panels/empty_library.rs
++++ b/crates/ui-egui/src/panels/empty_library.rs
+@@ -81,6 +81,7 @@ pub fn show(app: &mut LightcraftApp, ui: &mut egui::Ui, rect: Rect) {
+         Some(&hint),
+     );
+     if let Some(command) = clicked
++        && !crate::quiet::asks_the_panel(command, &json!({}))
+         && let Err(e) = app.run(command, json!({}))
+     {
+         app.toast_error(ui.ctx(), e);
 diff --git a/crates/ui-egui/src/panels/grid.rs b/crates/ui-egui/src/panels/grid.rs
 index 891488f..0e17a13 100644
 --- a/crates/ui-egui/src/panels/grid.rs
@@ -480,10 +502,10 @@ index 21b501f..7a9110d 100644
      if std::mem::take(&mut app.ui.focus_search) {
 diff --git a/crates/ui-egui/src/quiet.rs b/crates/ui-egui/src/quiet.rs
 new file mode 100644
-index 0000000..d8937df
+index 0000000..432c1ad
 --- /dev/null
 +++ b/crates/ui-egui/src/quiet.rs
-@@ -0,0 +1,594 @@
+@@ -0,0 +1,609 @@
 +//! MOSS: the Photo library in the Quiet style (vendor/craft/README.md). The photos fill the panel; one bar of tools, a
 +//! bubble at the photo picked in the grid, and the library, the edits and every other panel as a card that shows when
 +//! asked for. Only in MOSS's panel ([`crate::moss_quiet::hosted`]).
@@ -575,6 +597,21 @@ index 0000000..d8937df
 +/// The line round a panel that is docked; on a card there is none.
 +pub(crate) fn edge(line: Color32) -> egui::Stroke {
 +    if parts::hosted() { egui::Stroke::NONE } else { egui::Stroke::new(1.0, line) }
++}
++
++/// A menu item, a button or a key that needs a file of the person's: MOSS's panel picks and saves files, not the page.
++pub(crate) fn asks_the_panel(id: &str, params: &Value) -> bool {
++    let what = match id {
++        "file.addPhotos" => "import",
++        "file.backupLibrary" => "backup",
++        "file.restoreLibrary" => "restore",
++        _ => return false,
++    };
++    let bare = params.as_object().is_none_or(serde_json::Map::is_empty);
++    if parts::hosted() && bare {
++        parts::want(what);
++    }
++    parts::hosted() && bare
 +}
 +
 +// ---- the panel ----
@@ -1043,7 +1080,7 @@ index 0000000..d8937df
 +/// The likely next steps for the photo picked in the grid: keep it, turn it down, rate it, delete it, edit it.
 +fn bubble(app: &mut LightcraftApp, ui: &mut Ui, places: &Places, p: &Palette, look: &Look) {
 +    let Some(around) = STATE.with_borrow(|s| s.picked) else { return };
-+    let dragging = ui.input(|i| i.pointer.primary_down());
++    let dragging = ui.input(|i| i.pointer.is_decidedly_dragging());
 +    if dragging || app.ui.dialog.is_some() || app.session.selection.ids.is_empty() {
 +        return;
 +    }
@@ -1080,10 +1117,10 @@ index 0000000..d8937df
 +}
 diff --git a/crates/ui-egui/src/quiet_tests.rs b/crates/ui-egui/src/quiet_tests.rs
 new file mode 100644
-index 0000000..e6a746a
+index 0000000..ae0632c
 --- /dev/null
 +++ b/crates/ui-egui/src/quiet_tests.rs
-@@ -0,0 +1,136 @@
+@@ -0,0 +1,149 @@
 +//! MOSS: the Photo library in the Quiet style ([`crate::quiet`]).
 +#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::indexing_slicing)]
 +
@@ -1220,3 +1257,30 @@ index 0000000..e6a746a
 +    assert!(photo.max.y <= at("more").unwrap().min.y && at("more").unwrap().max.y <= 760.0 - parts::dock(), "{photo:?}");
 +    parts::set_dock(0.0);
 +}
++
++#[test]
++fn a_file_of_the_persons_is_asked_of_the_panel() {
++    let mut h = panel(1286.0);
++    let _ = parts::wanted();
++    for (id, what) in [("file.addPhotos", "import"), ("file.backupLibrary", "backup"), ("file.restoreLibrary", "restore")] {
++        crate::menubar::run_item(&mut h.app, id, Value::Null).unwrap();
++        assert_eq!(parts::wanted(), [what]);
++    }
++    // The panel's own call of the same command still reaches the library.
++    let _ = h.app.run("file.backupLibrary", json!({}));
++    assert!(parts::wanted().is_empty());
++}
+diff --git a/crates/ui-egui/src/shortcuts.rs b/crates/ui-egui/src/shortcuts.rs
+index d888021..96bc418 100644
+--- a/crates/ui-egui/src/shortcuts.rs
++++ b/crates/ui-egui/src/shortcuts.rs
+@@ -615,6 +615,9 @@ fn fire_command(app: &mut LightcraftApp, ctx: &egui::Context, f: &str, rotate_fi
+         up_down_key(app, ctx, f);
+         return;
+     }
++    if crate::quiet::asks_the_panel(f, &json!({})) {
++        return;
++    }
+     // an export that can't start (e.g. no folder) says why instead of doing nothing
+     if let Err(e) = app.run(f, json!({}))
+         && matches!(f, "app.export" | "app.exportPrevious")

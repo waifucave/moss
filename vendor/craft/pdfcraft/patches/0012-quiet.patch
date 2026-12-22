@@ -467,7 +467,7 @@ index cd429c1..2f7f6ae 100644
      } else {
 diff --git a/crates/ui-egui/src/quiet.rs b/crates/ui-egui/src/quiet.rs
 new file mode 100644
-index 0000000..49936f2
+index 0000000..2354b61
 --- /dev/null
 +++ b/crates/ui-egui/src/quiet.rs
 @@ -0,0 +1,1163 @@
@@ -1189,7 +1189,7 @@ index 0000000..49936f2
 +}
 +
 +fn comment_bubble(app: &mut PdfCraftApp, ui: &mut Ui, places: &Places, p: &Palette, look: &Look) {
-+    if app.modal_open() || app.palette_open || ui.input(|i| i.pointer.primary_down()) {
++    if app.modal_open() || app.palette_open || ui.input(|i| i.pointer.is_decidedly_dragging()) {
 +        return;
 +    }
 +    let Some(c) = chosen(app) else { return };
@@ -1636,10 +1636,10 @@ index 0000000..49936f2
 +}
 diff --git a/crates/ui-egui/src/quiet_tests.rs b/crates/ui-egui/src/quiet_tests.rs
 new file mode 100644
-index 0000000..0164bc6
+index 0000000..4201e33
 --- /dev/null
 +++ b/crates/ui-egui/src/quiet_tests.rs
-@@ -0,0 +1,195 @@
+@@ -0,0 +1,213 @@
 +//! MOSS: PDF in the Quiet style ([`crate::quiet`]).
 +#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::indexing_slicing)]
 +
@@ -1656,13 +1656,14 @@ index 0000000..0164bc6
 +    h: Harness<'static, PdfCraftApp>,
 +}
 +
-+/// Three empty letter pages.
++/// Three empty letter pages, a square drawn on the first as a comment.
 +fn pages() -> Vec<u8> {
 +    let mut objs = vec![
 +        "<< /Type /Catalog /Pages 2 0 R >>".to_string(),
 +        "<< /Type /Pages /Kids [3 0 R 4 0 R 5 0 R] /Count 3 /MediaBox [0 0 612 792] >>".to_string(),
 +    ];
-+    objs.extend((0..3).map(|_| "<< /Type /Page /Parent 2 0 R >>".to_string()));
++    objs.extend((0..3).map(|i| format!("<< /Type /Page /Parent 2 0 R {}>>", if i == 0 { "/Annots [6 0 R] " } else { "" })));
++    objs.push("<< /Type /Annot /Subtype /Square /Rect [200 500 320 600] /C [0 0 0] /F 4 /Contents (Here) >>".into());
 +    let mut out = b"%PDF-1.7\n".to_vec();
 +    let mut offsets = Vec::new();
 +    for (i, o) in objs.iter().enumerate() {
@@ -1834,4 +1835,21 @@ index 0000000..0164bc6
 +    let ground = parts::palette().ground;
 +    let canvas = def.pins.dark.get(craft::theme::ColorToken::SurfaceCanvas).unwrap();
 +    assert_eq!([canvas.0[0], canvas.0[1], canvas.0[2]], [ground.r(), ground.g(), ground.b()]);
++}
++
++#[test]
++fn a_picked_comment_has_a_bubble_whose_buttons_work() {
++    let mut p = Panel::new(1286.0);
++    assert!(p.at("c_all").is_none(), "a bubble shows with nothing picked");
++    p.app().views[0].session.comments.select_only((0, 0));
++    p.frames(4);
++    let all = p.at("c_all").expect("the comment has a bubble").center();
++    p.press_at(all);
++    assert!(parts::open().right, "All options opens the card");
++    p.ask("right");
++    let delete = p.at("c_delete").unwrap().center();
++    p.press_at(delete);
++    let id = p.app().views[0].id;
++    assert!(p.app().session.get(id).unwrap().info.annotations.is_empty(), "the comment is still there");
++    assert!(p.at("c_all").is_none());
 +}

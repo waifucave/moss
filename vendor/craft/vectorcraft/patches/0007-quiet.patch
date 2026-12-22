@@ -402,7 +402,7 @@ index 262b875..6990a5b 100644
          return Ok(json!({"open": app.ui.open_panel}));
 diff --git a/crates/ui-egui/src/quiet.rs b/crates/ui-egui/src/quiet.rs
 new file mode 100644
-index 0000000..ebb64b5
+index 0000000..c37409e
 --- /dev/null
 +++ b/crates/ui-egui/src/quiet.rs
 @@ -0,0 +1,685 @@
@@ -1026,7 +1026,7 @@ index 0000000..ebb64b5
 +/// The likely next steps for what is selected ([`crate::canvas::task_bar`] says which), its fill and its line, and all
 +/// options.
 +fn bubble(app: &mut VectorcraftApp, ui: &mut Ui, places: &Places, p: &Palette, look: &Look) {
-+    let dragging = ui.input(|i| i.pointer.primary_down());
++    let dragging = ui.input(|i| i.pointer.is_decidedly_dragging());
 +    if !app.ui.task_bar || dragging || app.any_dialog_open() || crate::canvas::revolve_editing(app) {
 +        return;
 +    }
