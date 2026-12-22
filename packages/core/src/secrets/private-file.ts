@@ -23,7 +23,8 @@ import { runHelper } from "../fence/win-profile";
 
 /** What runs `whoami` and `icacls` when the caller names nothing: on Windows off the calling thread, which a program's start
  *  holds for as long as the disk takes to read it. */
-const ownRunner: Runner = process.platform !== "win32" ? bunRunner : async (argv) => {
+const ownRunner: Runner = async (argv) => {
+  if (process.platform !== "win32") return bunRunner(argv);
   const r = await runHelper(argv, { timeoutMs: 120_000 });
   return { ok: r.code === 0, out: r.stdout + r.stderr };
 };

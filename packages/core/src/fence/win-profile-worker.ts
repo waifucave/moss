@@ -23,18 +23,48 @@ async function run({ launcher, args, env, deadline }: ProfileRequest): Promise<P
   return spawnToEnd([launcher, ...args], env, undefined, deadline);
 }
 
-/** The program run to its end, killed at the deadline. */
+/** The program run to its end, killed at the deadline. Its end is its own exit, never the end of its output: Windows hands
+ *  every program started at that moment, on any thread of the engine, this one's end of the pipes too, so a command that
+ *  runs for minutes would keep them open. What an ended program wrote is in the pipe already: it is read until none comes. */
 async function spawnToEnd(argv: string[], env: Record<string, string>, stdin: string | undefined, deadline: number): Promise<ProfileResult> {
   const child = Bun.spawn(argv, { stdin: stdin === undefined ? "ignore" : "pipe", stdout: "pipe", stderr: "pipe", windowsHide: true, env });
   const timer = setTimeout(() => { try { child.kill(); } catch { /* exited */ } }, Math.max(0, deadline - Date.now()));
   try {
+    const out = readAsItComes(child.stdout);
+    const err = readAsItComes(child.stderr);
     if (stdin !== undefined && child.stdin) { child.stdin.write(stdin); await child.stdin.end(); }
-    const [stdout, stderr, code] = await Promise.all([new Response(child.stdout).text(), new Response(child.stderr).text(), child.exited]);
-    return { code, stdout, stderr };
+    const code = await child.exited;
+    return { code, stdout: await out.rest(), stderr: await err.rest() };
   } catch (error) {
     try { child.kill(); } catch { /* exited */ }
     throw error;
   } finally { clearTimeout(timer); }
+}
+
+const QUIET_LOOKS = 3;
+const QUIET_LOOK_MS = 20;
+function readAsItComes(stream: ReadableStream<Uint8Array>): { rest(): Promise<string> } {
+  const reader = stream.getReader();
+  const chunks: Uint8Array[] = [];
+  let ended = false;
+  const reading = (async () => {
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) return;
+      chunks.push(value);
+    }
+  })().catch(() => undefined).then(() => { ended = true; });
+  return {
+    async rest() {
+      let quiet = 0;
+      for (let seen = chunks.length; !ended && quiet < QUIET_LOOKS; seen = chunks.length) {
+        await Promise.race([reading, new Promise((r) => setTimeout(r, QUIET_LOOK_MS))]);
+        quiet = chunks.length === seen ? quiet + 1 : 0;
+      }
+      if (!ended) void reader.cancel().catch(() => undefined);
+      return Buffer.concat(chunks).toString("utf8");
+    },
+  };
 }
 
 self.onmessage = ({ data }) => {

@@ -41,3 +41,13 @@ test("helpers asked at once each get their own answer, a start that fails is cod
   expect(late.code).not.toBe(0);
   expect((await say("again", 0)).stdout).toBe("again");
 });
+
+test("a helper's end is its own exit: its whole output comes back while another program still holds its pipes open", async () => {
+  const bun = process.execPath;
+  // It writes more than one pipe's worth, leaves a program behind that has its output, and ends.
+  const left = `Bun.spawn([process.execPath, "-e", "await Bun.sleep(8_000)"], { stdin: "ignore", stdout: "inherit", stderr: "inherit" }).unref();`;
+  const from = Date.now();
+  const r = await runHelper([bun, "-e", `${left} await Bun.write(Bun.stdout, "x".repeat(300_000) + "end"); process.exit(3)`], { timeoutMs: 20_000 });
+  expect(Date.now() - from).toBeLessThan(6_000);
+  expect([r.code, r.stdout.length, r.stdout.slice(-3)]).toEqual([3, 300_003, "end"]);
+}, 20_000);
