@@ -1,27 +1,40 @@
-.day-guide {
+.daybreak,.day-pending,.day-guide {
   --dawn-bg:#fcfbf7; --dawn-ink:#25231f; --dawn-soft:#f1efe8; --dawn-sub:#706d64; --dawn-hill:#dd9825; --dawn-gold:#985906;
   color:var(--dawn-ink); background:var(--dawn-bg);
 }
 @media (prefers-color-scheme:dark) {
-  :root:not([data-theme=light]) .day-guide {
+  :root:not([data-theme=light]) :is(.daybreak,.day-pending,.day-guide) {
     --dawn-bg:#1c1b19; --dawn-ink:#faf7ed; --dawn-soft:#2c2a26; --dawn-sub:#bcb7aa; --dawn-hill:#f7b243; --dawn-gold:#ffbf50;
   }
 }
-[data-theme=dark] .day-guide {
+[data-theme=dark] :is(.daybreak,.day-pending,.day-guide) {
   --dawn-bg:#1c1b19; --dawn-ink:#faf7ed; --dawn-soft:#2c2a26; --dawn-sub:#bcb7aa; --dawn-hill:#f7b243; --dawn-gold:#ffbf50;
 }
+.day-connect,.day-pending { position:absolute; inset:0; z-index:5; overflow:auto; }
+.day-connect { display:flex; flex-direction:column; padding:0 20px 24px; text-align:center; font:15px/1.4 system-ui,sans-serif; }
+.day-connect > strong { padding:18px 76px; text-align:start; font-size:14px; -webkit-app-region:drag; }
+.day-body { margin:auto; width:min(340px,100%); }
 .day-art { position:relative; color:var(--dawn-hill); width:100%; aspect-ratio:5/3; margin:auto; }
 .day-art svg { display:block; width:100%; height:auto; overflow:visible; }
 .day-hero { position:absolute; inset:15.278% 29.167%; display:grid; place-items:center; }
 .day-hero img { display:block; width:77.333%; height:auto; }
-.day-guide .day-choice { display:block; width:100%; min-height:46px; border:0; border-radius:14px; font:550 15px system-ui; color:inherit; background:var(--dawn-soft); padding:10px 15px; text-align:start; }
-.day-guide button.day-primary { color:var(--dawn-bg); background:var(--dawn-ink); margin-top:12px; text-align:center; }
-.day-guide button:hover { opacity:.84; }
-.day-guide :focus-visible { outline:2px solid var(--dawn-gold); outline-offset:2px; }
+.day-connect[data-phase=failed] .day-art { width:72%; }
+.day-connect h1 { font:650 25px/1.1 system-ui,sans-serif; letter-spacing:-.9px; margin:4px 0 12px; }
+.day-connect p { color:var(--dawn-sub); margin:0 0 8px; }
+.day-connect button,.day-guide .day-choice { display:block; width:100%; min-height:46px; border:0; border-radius:14px; font:550 15px system-ui; color:inherit; background:var(--dawn-soft); padding:10px 15px; text-align:start; }
+.day-connect button:first-of-type svg { float:right; color:var(--dawn-gold); }
+.day-connect button.day-primary,.day-guide button.day-primary { color:var(--dawn-bg); background:var(--dawn-ink); margin-top:12px; text-align:center; }
+.day-connect button:last-child { background:transparent; color:var(--dawn-sub); text-align:center; }
+.day-connect button:hover,.day-guide button:hover { opacity:.84; }
+:is(.day-connect,.day-guide) :focus-visible { outline:2px solid var(--dawn-gold); outline-offset:2px; }
 @media (prefers-reduced-motion:no-preference) {
   .day-rise { animation:day-rise 1.45s ease-in-out 2 alternate; }
+  .day-arrive { pointer-events:none; animation:day-fade .38s ease-out forwards; }
+  .day-arrive .day-art { animation:day-settle .38s cubic-bezier(.2,.7,.25,1) forwards; }
 }
 @keyframes day-rise { from { transform:translateY(17px) } 60% { transform:translateY(-4px) } to { transform:none } }
+@keyframes day-fade { to { opacity:0 } }
+@keyframes day-settle { to { transform:translateY(-14vh) scale(.24) } }
 
 /* The existing guides keep their own forms, scroll regions and sealed-card handoff. */
 .setup.day-guide, #moss-page:has(.day-guide) {
@@ -62,8 +75,8 @@
   .day-guide .day-illustration,.day-guide.moss-page .day-illustration { position:static; width:min(54vw,30vh); transform:none; align-self:center; }
   .day-guide .setup__card { max-height:calc(78vh - 70px); }
 }
-.day-guide h1,.day-guide p { overflow-wrap:anywhere; }
-.day-guide button { -webkit-app-region:no-drag; cursor:pointer; }
+.day-connect h1,.day-guide h1,.day-guide p { overflow-wrap:anywhere; }
+.day-connect button,.day-guide button { -webkit-app-region:no-drag; cursor:pointer; }
 .day-guide button:disabled { cursor:default; opacity:.55; }
 .day-guide { accent-color:var(--dawn-ink); }
 .day-guide .moss-page__head { flex:none; }
@@ -72,6 +85,7 @@
 .day-guide .setup__actions { flex-shrink:0; }
 .day-guide .setup__provider-name { min-width:0; overflow-wrap:anywhere; }
 .day-guide .setup__provider-name > span { white-space:normal; }
+.day-connect .day-hero > svg,.day-connect .day-hero > img { min-width:0; }
 
 .day-guide .ma2-face { gap:5px; }
 .day-guide .ma2-swatches { gap:4px; }

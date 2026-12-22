@@ -21,7 +21,6 @@ import { cpSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, statS
 import { dirname, join, relative } from "node:path";
 import { spawnSync } from "node:child_process";
 import { prepareDockIcons } from "../../../scripts/mac-dock-icons";
-import { startPage } from "../../../packages/plugin-sdk/src/ui/start/mark";
 import { CLIENT_BARE_IMPORTS } from "../../../packages/plugin-sdk/src/manifest/schema";
 import { acceptanceBuildDefine, previewBuildDefine, RELEASE_BUILD_BANNER, releaseBuildDefine, testBuildDefine } from "../../../scripts/test-build";
 
@@ -105,14 +104,7 @@ prepareDockIcons(root, join(out, "main", "icons"));
 
 // ---- The core root ----
 cpSync(join(root, "../../packages/plugin-sdk/src/ui/daybreak/daybreak.css"), join(coreOut, "daybreak.css"));
-cpSync(join(root, "../../packages/plugin-sdk/src/ui/start/start.css"), join(coreOut, "start.css"));
-for (const f of ["root.css", "menu.html", "menu.css"]) cpSync(join(root, "src", "core", f), join(coreOut, f));
-{
-  // An app window opens on the start page. A surface (the island, the pill) and a render window are the same document without it.
-  const html = readFileSync(join(root, "src", "core", "index.html"), "utf8");
-  writeFileSync(join(coreOut, "index.html"), startPage(html, "MOSS Code"));
-  writeFileSync(join(coreOut, "surface.html"), html.replace("<!-- start -->", ""));
-}
+for (const f of ["index.html", "root.css", "menu.html", "menu.css"]) cpSync(join(root, "src", "core", f), join(coreOut, f));
 await build({ ...browser, entrypoints: [join(root, "src", "core", "root.ts")], outdir: coreOut }, "the core root");
 
 cpSync(join(root, "..", "moss", "src", "window", "window.css"), join(coreOut, "panel.css"));

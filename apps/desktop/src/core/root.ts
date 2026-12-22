@@ -2,7 +2,7 @@
 // `app.root` (a surface window: its one `app.surface` entry) as a frame from that plugin's own layer, and owns what
 // the core draws around it: the safe-mode banner (§5.8), the note when nothing fills the window, and the placeholder
 // with a reload when the shell's layer stops (S9: detected by the main process's census).
-import { startConnection } from "@waifucave/moss-plugin-sdk/start";
+import { startConnection } from "@waifucave/moss-plugin-sdk/daybreak";
 import { unmountCreator, showKey, showPlugins, showWelcome, stepAside } from "./pages";
 import { mountNotices } from "./notices";
 import { EMPTY_STRINGS, translate, type LayerBridge, type LayerMessage, type MountInfo, type SpotView, type StringTable } from "@waifucave/moss-plugin-sdk/ui/bridge";
@@ -48,10 +48,9 @@ let dawn: ReturnType<typeof startConnection> | undefined;
 let localName: string | undefined;
 let afterConnection: string | undefined;
 function connecting() {
-  // A render window is a picture of the window as it is, never of its opening.
-  if (new URLSearchParams(location.search).has("render")) return;
   if (!dawn && !stage.querySelector("iframe")) {
-    const host = document.getElementById("moss-start") ?? document.body.appendChild(document.createElement("div"));
+    const host = document.createElement("div");
+    stage.before(host);
     dawn = startConnection(host, "MOSS Code", {
       environment: () => localName,
       retry() { root.command("retry-engine"); },
@@ -62,11 +61,6 @@ function connecting() {
       },
     });
   }
-}
-/** The shell has drawn: the start page goes, and the shell is what is under it. */
-function arrive(): void {
-  dawn?.stop(true);
-  dawn = undefined;
 }
 function note(lines: string[], action?: { label: string; run: () => void }): void {
   dawn?.stop();
@@ -205,8 +199,8 @@ function mount(item: { mount: string; url: string; ref: string; layer: string; i
     if (afterConnection && frame.isConnected) { root.command(afterConnection); afterConnection = undefined; }
   }, { once: true });
   stage.replaceChildren(frame);
-  // The start page stays over the empty frame until its first size report (onMessage), or five seconds, as a reload waits.
-  if (dawn !== undefined) setTimeout(() => { if (frame.isConnected) arrive(); }, 5_000);
+  dawn?.stop(true);
+  dawn = undefined;
   shown = { mount: item.mount, url: item.url };
 }
 
@@ -307,10 +301,7 @@ function onMessage(m: LayerMessage): void {
   // A card waits in this window: the page steps aside (kept, at its step) and is back once none waits.
   if (m.type === "core-page-aside") { stepAside(pageHost, m.aside); syncDrag(); }
   // A reload's new document drew: it takes the old one's place (the old one is let go in main, so this is the new one's).
-  if (m.type === "child-size") {
-    rendered.get(m.child)?.();
-    if (m.child === shown?.mount) arrive();
-  }
+  if (m.type === "child-size") rendered.get(m.child)?.();
   if (m.type === "child-reload" && m.child === shown?.mount) {
     const frame = stage.querySelector("iframe");
     // The new frame gets the flags main sends with the reload: its `allow` as main has it now, as a first load's item gives it.
@@ -368,26 +359,22 @@ async function drawPage(which: "welcome" | "plugins" | "key" | null): Promise<vo
     unmountCreator(pageHost);
     pageHost.replaceChildren();
     syncDrag();
-    // Nothing under the page yet: the start page is back until the shell comes.
-    if (which === null && shown === undefined && info.context.surface === undefined) void render();
     return;
   }
   const close = () => void showPage(null);
   if (which === "welcome") await showWelcome(pageHost, t, root.call, close, undefined, true, () => root.command("join-computer"));
   else if (which === "key") await showKey(pageHost, t, root.call, close);
   else await showPlugins(pageHost, t, root.call, close);
-  // A page of the core's own is something to see: the start page gives way to it, whether or not the shell has drawn.
-  arrive();
   syncDrag();
 }
 
 async function start(): Promise<void> {
-  if (document.getElementById("moss-start") !== null) connecting();
   info = await bridge.describe();
   strings = info.strings ?? EMPTY_STRINGS;
   document.documentElement.lang = strings.lang;
   applyTokens(info.tokens);
   document.documentElement.dataset.material = info.context.material;
+  if (!info.context.safeMode && info.context.surface === undefined) connecting();
   drawBanner();
   bridge.onMessage(onMessage);
   // A page the main process wants shown before this document was ready (the welcome guide on a first start).
