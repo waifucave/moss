@@ -85,6 +85,12 @@ extraResources:
       - "!**/.env"
       - "!**/.env.*"
       - "!**/.DS_Store"
+  # The model MOSS runs itself (scripts/local-model.ts): its engine, weights and licence texts, beside the daemon and the plugins
+  # (packages/core/src/local-model/where.ts finds it there). A plain `bun run dist` stages none, and packages the app without it.
+  - from: out/local-model
+    to: local-model
+    filter:
+      - "**/*"
 # The background host's helper app inside the app (lane HS, spec §3.1: one fixed identifier, `com.waifucave.moss.host`),
 # made after the app is laid out and before electron-builder flips the fuses and signs, so it is sealed with the app;
 # its own fuses are flipped there with the settings above (scripts/host-helper.mjs). macOS only: on Windows and Linux the
@@ -131,6 +137,7 @@ mac:
   signIgnore:
     - Contents/Resources/daemon/
     - Contents/Resources/plugins/
+    - Contents/Resources/local-model/
   # A menu-bar app (spec §3.1: the pair is always on, with no window until the user opens one): no Dock icon.
   extendInfo:
     LSUIElement: true

@@ -22,6 +22,7 @@ import { SystemClock } from "../clock/system-clock";
 import { codesignCheck, engineBinaryPath, engineCopyRequirement, engineTreePath, ENGINE_MARKER, installedSetProblem, placeEngine, readEngineMarker, verifyStagedEngine, verifyStagedSidecar, type CodeCheck, type CopyPolicy } from "./engine-copy";
 import { cachedCodeCheck, CODE_CHECKS_FILE } from "./code-check-cache";
 import { EngineReleaseHome } from "./release-home";
+import { LOCAL_MODEL_FOLDER, placeLocalModel } from "../local-model/where";
 import { appPeerRequirement } from "../platform/peer-signature";
 import { endpointAnswers, resolveEndpoint } from "../platform/transport";
 import { DEVELOPER_ID_CLAUSES, engineSidecars } from "../bundled-identities";
@@ -84,6 +85,9 @@ export async function runEngineInstall(argv: readonly string[], env: EngineInsta
     // Already running from the home's own copy: there is nothing to put anywhere.
     let installed = false;
     if (!(existsSync(dest) && realpathSync(dest) === exec)) installed = (await home.install({ release, from: app, ...(build !== undefined ? { build } : {}) })).installed;
+    // An AppImage's folder goes when it closes: the local model's files are placed in the home for it. A full disk leaves it without them, never
+    // without its engine.
+    try { placeLocalModel(env.home, app, exec); } catch (err) { env.err(`engine install: the local model wasn't placed: ${err instanceof Error ? err.message : String(err)}`); }
     const current = home.installed();
     env.out(JSON.stringify({ installed, binary: dest, release: current?.release ?? release, ...(current?.build !== undefined ? { build: current.build } : {}), ...(unsafe() ? { unsafe: true } : {}) }));
     return 0;
@@ -113,7 +117,7 @@ export async function runEngineReset(env: Pick<EngineInstallEnv, "home" | "platf
     const bin = engineBinaryPath(env.home, platform);
     const tree = engineTreePath(env.home);
     const sidecars = engineSidecars(platform).flatMap((s) => { const f = join(dirname(bin), s.file); return [f, `${f}.new`, `${f}.old`]; });
-    const targets = [bin, `${bin}.new`, `${bin}.old`, ...sidecars, tree, `${tree}.new`, `${tree}.old`, join(env.home, ENGINE_MARKER), join(env.home, "bin", ".restarted-into.json"), join(env.home, "bin", CODE_CHECKS_FILE), ...MOSS_PROGRAMS.map((p) => join(env.home, APP_RECORDS_DIR, `${p}.json`))];
+    const targets = [bin, `${bin}.new`, `${bin}.old`, ...sidecars, tree, `${tree}.new`, `${tree}.old`, join(env.home, "bin", LOCAL_MODEL_FOLDER), join(env.home, ENGINE_MARKER), join(env.home, "bin", ".restarted-into.json"), join(env.home, "bin", CODE_CHECKS_FILE), ...MOSS_PROGRAMS.map((p) => join(env.home, APP_RECORDS_DIR, `${p}.json`))];
     try { for (const e of readdirSync(join(env.home, "bin"))) if (e.startsWith(".verify-")) targets.push(join(env.home, "bin", e)); } catch { /* no bin/ */ }
     for (const t of targets) if (existsSync(t)) { rmSync(t, { recursive: true, force: true }); removed.push(t.slice(env.home.length + 1)); }
     env.out(JSON.stringify({ reset: true, removed }));

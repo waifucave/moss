@@ -2,20 +2,18 @@
 // or user has no wifi"). One per engine: it owns the agent SDK's local engine and the door every session on it shares, so
 // there is never a second copy of the model, however many bots run on it.
 //
-//   * The files are the build's own, beside the engine (`<engine's folder>/local-model/`, scripts/local-model.ts). A
-//     build without them has no local model, and says so where it is asked.
+//   * The files are the build's own (`where.ts`, scripts/local-model.ts). A build without them has no local model, and says
+//     so where it is asked.
 //   * On by default; the person turns it off in Settings (`localModel.enabled: false`), live: what runs is stopped at once.
 //   * Nothing is loaded until a turn needs it, and it is let go a few minutes after the last one. The open door is a
 //     listening socket and does nothing by itself.
 //   * A computer with too little memory never tries: the state says why, in words for the person.
 //   * What is written to it stays here: the engine listens on this computer alone and is told to stay offline.
 import { mkdirSync } from "node:fs";
-import { dirname, join } from "node:path";
+import { join } from "node:path";
 import { LOCAL_PROVIDER_ID, setLocalModel } from "./address";
+import { localModelFolders } from "./where";
 import { localEngineSdk, type LocalEngine, type LocalEngineDoor, type LocalEngineOptions } from "./sdk";
-
-/** The folder beside the engine a build stages the local model into. */
-export const LOCAL_MODEL_FOLDER = "local-model";
 
 export type LocalModelState =
   /** Here, and on. */
@@ -26,7 +24,7 @@ export type LocalModelState =
   | { state: "unavailable"; reason: string; model?: string; name?: string };
 
 export interface LocalModelServiceOptions {
-  /** The staged folder; default beside the running engine (none under plain Bun). */
+  /** The staged folder; default where a build or an installed app has it (`where.ts`; none under plain Bun). */
   dir?: string;
   /** The MOSS home: the engine's own small record goes into its run folder. */
   home: string;
@@ -46,17 +44,27 @@ export class LocalModelService {
 
   constructor(o: LocalModelServiceOptions) {
     this.#o = o;
+    this.#find();
+  }
+
+  /** The engine over the files, once they are found (an app installed after the engine started brings them). */
+  #find(): LocalEngine | undefined {
+    if (this.#engine !== undefined) return this.#engine;
     const sdk = localEngineSdk();
-    const files = sdk?.readLocalEngineFiles(o.dir ?? join(dirname(process.execPath), LOCAL_MODEL_FOLDER));
-    if (sdk !== undefined && files !== undefined) {
+    if (sdk === undefined) return undefined;
+    const o = this.#o;
+    for (const dir of o.dir !== undefined ? [o.dir] : localModelFolders(o.home)) {
+      const files = sdk.readLocalEngineFiles(dir);
+      if (files === undefined) continue;
       const stateDir = join(o.home, "run");
       try { mkdirSync(stateDir, { recursive: true }); } catch { /* without it a crash's leftover lets the model go by itself */ }
-      this.#engine = sdk.createLocalEngine({ files, stateDir, ...(o.log === undefined ? {} : { log: o.log }), ...o.engine });
+      return (this.#engine = sdk.createLocalEngine({ files, stateDir, ...(o.log === undefined ? {} : { log: o.log }), ...o.engine }));
     }
+    return undefined;
   }
 
   state(): LocalModelState {
-    const engine = this.#engine;
+    const engine = this.#find();
     if (engine === undefined) return { state: "unavailable", reason: "This build of MOSS has no local model." };
     const named = { model: `${LOCAL_PROVIDER_ID}/${engine.model.id}`, name: engine.model.displayName };
     const no = engine.refusal();

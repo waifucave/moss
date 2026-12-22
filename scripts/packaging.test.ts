@@ -374,7 +374,10 @@ describe("the Linux packages (electron-builder.yml and packaging/linux)", () => 
   });
 
   test("the bundled plugins go in every app's resources/plugins (the registry's bundledDirs), beside resources/daemon, from the staged tracked files", () => {
-    expect(builder.extraResources).toHaveLength(2);
+    expect(builder.extraResources).toHaveLength(3);
+    // The model MOSS runs itself, a folder of its own in both apps (scripts/local-model.ts stages it).
+    expect(builder.extraResources[2]).toEqual({ from: "out/local-model", to: "local-model", filter: ["**/*"] });
+    expect(mossBuilder.extraResources[2]).toEqual({ from: "../desktop/out/local-model", to: "local-model", filter: ["**/*"] });
     const plugins = builder.extraResources[1];
     expect(plugins.from).toBe(STAGED_PLUGINS.split("\\").join("/"));
     expect(plugins.to).toBe(BUNDLED_PLUGINS_DIR);

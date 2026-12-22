@@ -30,6 +30,7 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { daemonOutput, runScriptLine, type DaemonTarget } from "./build-daemon";
 import { bundledBinaryProblems, bundledFiles } from "./bundled-binaries";
+import { localModelProblems, STAGED_LOCAL_MODEL, stageLocalModel } from "./local-model";
 import { runNameScan } from "./release/name-scan";
 import { keyringProblem } from "./release/linux-repo";
 import { sealProblems } from "./seal-bun-doors";
@@ -389,6 +390,8 @@ export async function main(argv: readonly string[], root: string): Promise<numbe
   const mossDir = join(root, "apps", "moss");
   const mossOut = join(mossDir, "out", "dist");
   const stagedPlugins = join(desktop, STAGED_PLUGINS);
+  const stagedModel = join(desktop, "out", STAGED_LOCAL_MODEL);
+  let carriesModel = false;
   const manifestFile = join(desktop, "out", BUNDLED_MANIFEST_FILE);
   // `stage`: this architecture's daemon and sidecar go where electron-builder.yml's extraResources reads them, just
   // before packaging.
@@ -457,6 +460,9 @@ export async function main(argv: readonly string[], root: string): Promise<numbe
         }
         // Plain Bun for plugins, beside the core (scripts/bundled-binaries.ts); the package gate before packaging.
         const target = daemonTargetFor(s.stage);
+        // The model MOSS runs itself, a resources folder of its own in both apps (scripts/local-model.ts).
+        rmSync(stagedModel, { recursive: true, force: true });
+        carriesModel = await stageLocalModel(stagedModel, target, (line) => console.log(`build-packages: ${line}`));
         const built = dirname(join(root, ...daemonOutput(target).split("/")));
         for (const f of bundledFiles(target)) if (existsSync(join(built, f))) { copyFileSync(join(built, f), join(staged, f)); chmodSync(join(staged, f), 0o755); }
         const core = new Uint8Array(readFileSync(join(staged, "moss-core")));
@@ -476,6 +482,7 @@ export async function main(argv: readonly string[], root: string): Promise<numbe
         const codeResources = join(outDir, unpackedDir(s.moss), "resources");
         const mossResources = join(mossOut, unpackedDir(s.moss), "resources");
         const problems = [
+          ...(carriesModel ? localModelProblems(join(mossResources, STAGED_LOCAL_MODEL), daemonTargetFor(s.moss)) : []),
           ...unpackedScreenProblems(mossResources, s.moss, unpackedFs),
           ...unpackedLibraryProblems(dirname(mossResources)),
           ...bundledPluginsProblems(mossResources, manifest!, existsSync, walkTree),
@@ -490,7 +497,7 @@ export async function main(argv: readonly string[], root: string): Promise<numbe
       if (s.stage !== undefined) {
         // What electron-builder packed (its unpacked app) is exactly the tree the daemon's manifest names.
         const resources = join(outDir, s.stage === "x64" ? "linux-unpacked" : `linux-${s.stage}-unpacked`, "resources");
-        const problems = [...unpackedScreenProblems(resources, s.stage, unpackedFs), ...unpackedLibraryProblems(dirname(resources)), ...bundledPluginsProblems(resources, manifest!, existsSync, walkTree)];
+        const problems = [...(carriesModel ? localModelProblems(join(resources, STAGED_LOCAL_MODEL), daemonTargetFor(s.stage)) : []), ...unpackedScreenProblems(resources, s.stage, unpackedFs), ...unpackedLibraryProblems(dirname(resources)), ...bundledPluginsProblems(resources, manifest!, existsSync, walkTree)];
         for (const f of stagedScreenFiles(s.stage)) if (existsSync(join(resources, "daemon", f.to))) console.log(`build-packages: ${f.to} in the unpacked app (what the AppImage and the packages are made from): ${(statSync(join(resources, "daemon", f.to)).mode & 0o777).toString(8)}`);
         for (const p of problems) console.error(`build-packages: ${p} (${s.stage})`);
         if (problems.length > 0) return 1;
@@ -504,6 +511,7 @@ export async function main(argv: readonly string[], root: string): Promise<numbe
   } finally {
     rmSync(staged, { recursive: true, force: true });
     rmSync(stagedPlugins, { recursive: true, force: true });
+    rmSync(stagedModel, { recursive: true, force: true });
     rmSync(manifestFile, { force: true });
   }
   // The daemon for a server's own update: each architecture's binary as its release file, with its update files.

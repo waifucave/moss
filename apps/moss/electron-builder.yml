@@ -65,6 +65,12 @@ extraResources:
       - "!**/.env"
       - "!**/.env.*"
       - "!**/.DS_Store"
+  # The model MOSS runs itself (scripts/local-model.ts): its engine, weights and licence texts, beside the daemon and the plugins
+  # (packages/core/src/local-model/where.ts finds it there). A plain `bun run dist` stages none, and packages the app without it.
+  - from: ../desktop/out/local-model
+    to: local-model
+    filter:
+      - "**/*"
 # The background host's helper, MOSS Code's own (apps/moss/scripts/host-helper.mjs): put in before MOSS is signed, so it is
 # sealed with MOSS; the engine starts the host from it when MOSS is the newest app that carries one (or the only one).
 afterPack: scripts/host-helper.mjs
@@ -94,6 +100,7 @@ mac:
   signIgnore:
     - Contents/Resources/daemon/
     - Contents/Resources/plugins/
+    - Contents/Resources/local-model/
   # Unlike MOSS Code, MOSS keeps its Dock icon while it runs (no LSUIElement): it has no menu-bar icon of its own (the host owns
   # the one, spec item 112), and macOS keeps MOSS running when its window closes (quit.ts), so without the Dock icon and its
   # menu a MOSS whose window was closed could be neither reopened nor quit when no host runs. It adds nothing to the Dock and

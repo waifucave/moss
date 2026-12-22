@@ -42,3 +42,13 @@ export function localEngineSdk(): EngineSdk | undefined {
   if (!loadCatalog().providers.some((p) => p.id === LOCAL_PROVIDER_ID)) return undefined;
   return sdk as EngineSdk;
 }
+
+/** The SDK's stager, for the builds (scripts/local-model.ts): it downloads the pinned files, checks each and lays them out. */
+export interface EngineStager {
+  stageLocalEngine(o: { dir: string; target: string; cache?: string; log?(line: string): void }): Promise<{ engineFiles: string[] }>;
+  readLocalEngineFiles(dir: string): { model: { id: string; displayName: string } } | undefined;
+}
+export function localEngineStager(): EngineStager | undefined {
+  const sdk = runtime as unknown as Partial<EngineStager>;
+  return localEngineSdk() !== undefined && typeof sdk.stageLocalEngine === "function" ? (sdk as EngineStager) : undefined;
+}
