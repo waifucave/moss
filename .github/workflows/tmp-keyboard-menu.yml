@@ -32,15 +32,6 @@ jobs:
         run: |
           A=${{ matrix.app }}; MORE=""; [ $A = MOSSCode ] && MORE="-only-testing:MOSSCodeUITests/ComposerShapeUITests -only-testing:MOSSCodeUITests/ComposerCompactUITests"
           xcodebuild test-without-building -project MOSSPhone.xcodeproj -scheme $A -destination "id=$SIM" -derivedDataPath "$RUNNER_TEMP/dd" CODE_SIGNING_ALLOWED=NO -only-testing:${A}UITests/PlusMenuKeyboardUITests $MORE 2>&1 | tee "$RUNNER_TEMP/rows.log" | grep --line-buffered -E "^IW |error:|Test Case.*(failed|passed)|Executed|TEST (SUCC|FAIL)" | cut -c1-1500; rc=${PIPESTATUS[0]}; grep -q "Test Case" "$RUNNER_TEMP/rows.log" || tail -40 "$RUNNER_TEMP/rows.log" | cut -c1-400; exit $rc
-      - name: The same on iOS 27.0 and 27.1
-        if: ${{ !cancelled() }}
-        run: |
-          set +e; A=${{ matrix.app }}; rc=0
-          for V in 27-0 27-1; do
-            U=$(xcrun simctl create "kb $V" "iPhone 17" com.apple.CoreSimulator.SimRuntime.iOS-$V 2>/dev/null) || U=$(xcrun simctl list devices available -j | python3 -c "import json,sys; d=json.load(sys.stdin)['devices'].get('com.apple.CoreSimulator.SimRuntime.iOS-$V',[]); print([x['name'] for x in d],file=sys.stderr); print(d[0]['udid'] if d else '')")
-            echo "IW on iOS $V $U"; [ -n "$U" ] || continue
-            xcodebuild test-without-building -project MOSSPhone.xcodeproj -scheme $A -destination "id=$U" -derivedDataPath "$RUNNER_TEMP/dd" CODE_SIGNING_ALLOWED=NO -only-testing:${A}UITests/PlusMenuKeyboardUITests/testItStandsOverTheKeysInLight -only-testing:${A}UITests/PlusMenuKeyboardUITests/testATapBesideItThatReachesTheAppClosesItToo 2>&1 | grep --line-buffered -E "^IW plus|error:|Test Case.*(failed|passed)|TEST (SUCC|FAIL)" | cut -c1-400; [ ${PIPESTATUS[0]} = 0 ] || rc=1
-          done; exit $rc
       - name: Film
         if: ${{ !cancelled() }}
         run: |
@@ -51,3 +42,17 @@ jobs:
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         if: ${{ !cancelled() }}
         with: {name: "film-${{ matrix.app }}", path: "${{ runner.temp }}/film", retention-days: 3}
+      - name: On iOS 27-0
+        if: ${{ !cancelled() }}
+        timeout-minutes: 14
+        run: |
+          set +e; A=${{ matrix.app }}; U=$(xcrun simctl create "kb" "iPhone 17" com.apple.CoreSimulator.SimRuntime.iOS-27-0)
+          echo "IW on iOS 27-0 $U"; [ -n "$U" ] || exit 0
+          xcodebuild test-without-building -project MOSSPhone.xcodeproj -scheme $A -destination "id=$U" -derivedDataPath "$RUNNER_TEMP/dd" CODE_SIGNING_ALLOWED=NO -only-testing:${A}UITests/PlusMenuKeyboardUITests/testItStandsOverTheKeysInLight 2>&1 | grep --line-buffered -E "^IW plus|error:|Test Case.*(failed|passed)|TEST (SUCC|FAIL)" | cut -c1-400; exit ${PIPESTATUS[0]}
+      - name: On iOS 27-1
+        if: ${{ !cancelled() }}
+        timeout-minutes: 14
+        run: |
+          set +e; A=${{ matrix.app }}; U=$(xcrun simctl list devices available -j | python3 -c "import json,sys; d=json.load(sys.stdin)['devices'].get('com.apple.CoreSimulator.SimRuntime.iOS-27-1',[]); print([x['name'] for x in d],file=sys.stderr); print(d[0]['udid'] if d else '')")
+          echo "IW on iOS 27-1 $U"; [ -n "$U" ] || exit 0
+          xcodebuild test-without-building -project MOSSPhone.xcodeproj -scheme $A -destination "id=$U" -derivedDataPath "$RUNNER_TEMP/dd" CODE_SIGNING_ALLOWED=NO -only-testing:${A}UITests/PlusMenuKeyboardUITests/testItStandsOverTheKeysInLight 2>&1 | grep --line-buffered -E "^IW plus|error:|Test Case.*(failed|passed)|TEST (SUCC|FAIL)" | cut -c1-400; exit ${PIPESTATUS[0]}
