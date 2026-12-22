@@ -128,7 +128,7 @@ export const KEEP: RegExp[] = [
   kp(String.raw`open: [a-z-]{1,24}(?: [\w-]{1,40})? for ${REF}`),
   kp(String.raw`quit \(${W}\): (?:MOSS Code only \(the engine and the host keep working\)|[a-z-]{1,24})`),
   kp(String.raw`browser: (?:the engine (?:starts|stops) a tab's stream [\w-]{1,40} \([\w.,-]{1,60}\)|the test seam pressed the panel at ${SN},${SN} \(${N} view\(s\)\)|a tab's stream [\w-]{1,40} started \([\w.-]{1,40}\))`),
-  kp(String.raw`browser: (?:view [\w-]{1,40} has (?:a|no) place in the window(?: now)?|the panel drew the host's tab \(${N}x${N}\))`),
+  kp(String.raw`browser: (?:view [\w-]{1,40} has (?:(?:a|no) place in the window(?: now)?|its first picture)|the panel drew the host's tab \(${N}x${N}\))`),
   kp(String.raw`web: ${REF}'s page(?: isn't one the app shows \(a URL or a page in its folder, and a partition\)| failed to load \([A-Z_0-9]{1,50}, -?\d{1,6}\)(?:; asking once more)?|'s process went \([a-z-]{1,30}\))`),
   kp(String.raw`mcp-apps: (?:a page asked to open a link with no press just before; it didn't|a page tried to navigate away; it stays|a page's process went \([a-z-]{1,30}\))`),
   // the sealed-click smoke (a test-marked build only)

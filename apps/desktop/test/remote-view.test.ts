@@ -46,6 +46,22 @@ test("a session's tab shown in the panel's view opens a view stream at the panel
   expect(h.calls.at(-1)).toEqual({ method: "browser.view.close", params: { stream: "s1" } });
 });
 
+test("a picture that comes before the answer that names its stream is drawn once the answer is in (a page at rest sends no other)", async () => {
+  const h = harness();
+  h.views.enable(true);
+  h.views.setTarget("browser", target);
+  h.views.tabChanged(tab("t1", { kind: "user" }, "browser"));
+  // The engine gives the tab's newest picture as it opens the view, ahead of its answer.
+  h.views.frame({ stream: "s1", format: "jpeg", width: 640, height: 480, data: "AAAA" });
+  h.views.frame({ stream: "someone-else", format: "jpeg", width: 1, height: 1, data: "AAAA" });
+  expect(h.vps[0]!.drawn).toBe(0);
+  await settle();
+  expect(h.vps[0]!.drawn).toBe(1);
+  // With no view opening, a picture of a stream no view has is dropped, as before.
+  h.views.frame({ stream: "s9", format: "jpeg", width: 640, height: 480, data: "AAAA" });
+  expect(h.vps[0]!.drawn).toBe(1);
+});
+
 test("the panel asks for whatever tab is placed in its view (the engine's rule decides), and nothing while the window runs its own pages", async () => {
   const h = harness();
   h.views.setTarget("browser", target);
