@@ -1194,6 +1194,19 @@ describe("OpenUI Lang in MOSS's conversation (2026-12-10)", () => {
     links.unmount();
   });
 
+  test("the options stand in one ground of their own and the one the person took stays marked", async () => {
+    const page = basic({ type: "choices", items: ["Soup", "Pizza", "Soup"] });
+    const r = await draw(IDLE(), page);
+    const at = () => [...r.container.querySelectorAll<HTMLButtonElement>('[data-part="choices"] .cl-conv-ui__button')].map((b) => b.getAttribute("aria-pressed"));
+    expect(at()).toEqual([null, null, null]);
+    r.unmount();
+    const after = await draw(IDLE(), { ...page, messages: [...page.messages, { id: "u1", from: "user", text: "Soup", at: Date.now() }, { id: "u2", from: "user", text: "Pizza", at: Date.now() }] });
+    const marks = [...after.container.querySelectorAll<HTMLButtonElement>('[data-part="choices"] .cl-conv-ui__button')];
+    expect(marks.map((b) => b.getAttribute("aria-pressed"))).toEqual(["true", null, null]);
+    expect(marks[0]!.querySelector("[data-moss-icon]")).not.toBeNull();
+    after.unmount();
+  });
+
   test("a session opens through the other app without sending a message", async () => {
     sent = [];
     const r = await draw(IDLE(), basic({ type: "session", title: "Review", id: "c2" }));

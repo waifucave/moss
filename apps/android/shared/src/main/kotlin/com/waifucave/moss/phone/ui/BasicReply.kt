@@ -4,8 +4,8 @@ import android.graphics.BitmapFactory
 import android.util.Base64
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.draw.clip
 import androidx.compose.foundation.clickable
@@ -18,7 +18,10 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.platform.LocalUriHandler
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import com.waifucave.moss.phone.model.ChatMessage
 import com.waifucave.moss.phone.model.ChatReplyFile
@@ -147,7 +150,9 @@ internal fun wideWords(blocks: List<MdBlock>) = blocks.any { it is MdBlock.ListB
 private fun tableRows(block: MdBlock) = MarkdownParser.plainText(listOf(block)).lineSequence().any { it.trim().startsWith('|') && it.count { ch -> ch == '|' } >= 2 }
 
 @Composable
-internal fun BasicReply(part: BasicPart, message: ChatMessage, reply: ReplyInterface, openFile: ((ChatReplyFile) -> Unit)?) {
+internal fun BasicReply(part: BasicPart, message: ChatMessage, reply: ReplyInterface, openFile: ((ChatReplyFile) -> Unit)?,
+    /** What the person said next: the option of a choice they took. */
+    replied: String? = null) {
     val scope = rememberCoroutineScope()
     val uri = LocalUriHandler.current
     val open = LocalOpenSession.current
@@ -158,13 +163,9 @@ internal fun BasicReply(part: BasicPart, message: ChatMessage, reply: ReplyInter
         val tint = accentText()
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
             when (part.type) {
-                "choices" -> FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    part.rows.forEach { row ->
-                        Choice(row.title, !pending && !reply.running && reply.canPress) {
-                            pending = true
-                            scope.launch { try { failed = !reply.send(row.title) } finally { pending = false } }
-                        }
-                    }
+                "choices" -> Choices(part.rows.map { it.title }, replied, !pending && !reply.running && reply.canPress) { words ->
+                    pending = true
+                    scope.launch { try { failed = !reply.send(words) } finally { pending = false } }
                 }
                 "links", "session" -> part.rows.forEachIndexed { index, item ->
                     if (index > 0) HorizontalDivider(color = c.stroke)
@@ -197,18 +198,42 @@ internal object BubbleSize {
     val horizontal = 15.dp
     val vertical = 11.dp
 }
-internal val choiceShape = RoundedCornerShape(13.dp)
+/** A bot's choice stands on a bubble's ground; its options are this far inside it and round with it. */
+private val choiceInset = 6.dp
+internal val choiceShape = RoundedCornerShape(20.dp - choiceInset)
+/** How much of the bubble's text colour an option's ground takes, one that is pressed or was taken, and the words of one that can't be pressed now. */
+internal const val CHOICE_FILL = 0.08f
+internal const val CHOICE_TAKEN = 0.18f
+internal const val CHOICE_WAITS = 0.75f
 
-/** A choice: the size of the person's own bubble (its text and its padding), a rounded rectangle with a thin rim in the bot's colour
- *  and no fill. The press shows as a light ripple of the colour; the touch area is Compose's own 48 dp at least. */
+/** The options of a choice in one bubble, one under the other and all as wide as the widest. [taken]: the one the person took. */
 @Composable
-internal fun Choice(words: String, enabled: Boolean, onClick: () -> Unit) {
+internal fun Choices(options: List<String>, taken: String?, enabled: Boolean, onPick: (String) -> Unit) {
     val c = MossTheme.colors
-    val rim = accentText(minimum = 3f)
-    Text(words, style = MossType.body, color = if (enabled) accentText() else c.secondary,
-        modifier = Modifier.clip(choiceShape).border(1.dp, if (enabled) rim else c.stroke, choiceShape)
-            .clickable(remember { MutableInteractionSource() }, ripple(color = rim), enabled = enabled, role = Role.Button, onClick = onClick)
-            .padding(horizontal = BubbleSize.horizontal, vertical = BubbleSize.vertical))
+    BoxWithConstraints {
+        Column(Modifier.widthIn(max = ReplyStyle.Bubbles.proseWidth(maxWidth + 44.dp, false)).width(IntrinsicSize.Max)
+            .testTag("choices").background(c.botBubble, RoundedCornerShape(20.dp)).padding(choiceInset),
+            verticalArrangement = Arrangement.spacedBy(choiceInset)) {
+            val marked = options.indexOf(taken)
+            options.forEachIndexed { n, words -> Choice(words, enabled, chosen = n == marked) { onPick(words) } }
+        }
+    }
+}
+
+/** An option: a rounded rectangle, a grey a little off the bubble's, its words in the bubble's text colour. Under the finger it is a
+ *  clear step greyer; the one the person took stays so, with a check. */
+@Composable
+internal fun Choice(words: String, enabled: Boolean, chosen: Boolean = false, onClick: () -> Unit) {
+    val ink = MossTheme.colors.text
+    val touch = remember { MutableInteractionSource() }
+    val pressed by touch.collectIsPressedAsState()
+    Row(Modifier.fillMaxWidth().clip(choiceShape).background(ink.copy(alpha = if (chosen || pressed) CHOICE_TAKEN else CHOICE_FILL))
+        .clickable(touch, null, enabled = enabled, role = Role.Button, onClick = onClick)
+        .semantics { if (chosen) selected = true }
+        .heightIn(min = 44.dp).padding(horizontal = 14.dp, vertical = 11.dp), verticalAlignment = Alignment.CenterVertically) {
+        Text(words, Modifier.weight(1f), style = MossType.body, color = if (enabled || chosen) ink else ink.copy(alpha = CHOICE_WAITS))
+        if (chosen) Icon(MossIcon.Check.vector, null, Modifier.padding(start = 10.dp).size(18.dp), tint = ink)
+    }
 }
 
 @Composable

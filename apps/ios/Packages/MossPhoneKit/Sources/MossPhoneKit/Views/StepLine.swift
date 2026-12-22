@@ -89,7 +89,7 @@ struct StepWords: View {
         HStack(spacing: 2) {
             // An empty text has no height: the line keeps its own while nothing is written.
             Text(shown.isEmpty ? "\u{200B}" : shown).font(.body).foregroundStyle(Theme.subtle).fadesWhenLong(alwaysFade: true)
-            Capsule().fill(ChoiceStyle.rim(accent)).frame(width: 2, height: cursor)
+            Capsule().fill(CardPalette.reply(accent, .figure)).frame(width: 2, height: cursor)
         }
         .modifier(ReplyBubble(style: .bubbles, wide: false))
     }

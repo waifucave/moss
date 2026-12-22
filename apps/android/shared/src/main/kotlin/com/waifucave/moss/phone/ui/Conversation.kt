@@ -311,6 +311,11 @@ fun ConversationScreen(
     }
     val newestReply = model.messages.lastOrNull { it.role == MessageRole.bot || it.role == MessageRole.agent }?.id
     // A card in a bot's reply wears the bot's face colour (the faces kit's own, one of the ten names); an agent's reply has none.
+    // What the person said after each of the bot's messages: the option of a choice they took stays marked.
+    val replies = remember(model.messages) {
+        var next: String? = null
+        HashMap<String, String>().apply { for (m in model.messages.asReversed()) if (m.role == MessageRole.user) next = m.text else next?.let { put(m.id, it) } }
+    }
     val botAccent = remember(bot?.name, bot?.face) { bot?.let { CardPalette.botAccent(it.name, it.face) } }
     val replyAccent = remember(bot?.name, bot?.face) { bot?.let { CardPalette.replyAccent(it.name, it.face) } }
     val reply = remember(model, newestReply, model.isRunning, model.canPress, replyAccent) {
@@ -389,7 +394,7 @@ fun ConversationScreen(
                                 running = !model.reconnecting && waitingCards.isEmpty() && item.m.action.callId in model.runningActions) {
                                 expandedActions = if (item.m.id in expandedActions) expandedActions - item.m.id else expandedActions + item.m.id
                             } else MessageActions(item.m, model::replyTo) {
-                                MessageRow(item.m, speaker, replyStyle, answeredText, Modifier.testTag("transcript-" + item.m.id).padding(top = item.gapAbove), accent = botAccent, answerActions = bot == null && item.m.id == newestReply && item.m.text.isNotBlank(), onOpenReplyFile = { f ->
+                                MessageRow(item.m, speaker, replyStyle, answeredText, Modifier.testTag("transcript-" + item.m.id).padding(top = item.gapAbove), replied = replies[item.m.id], accent = botAccent, answerActions = bot == null && item.m.id == newestReply && item.m.text.isNotBlank(), onOpenReplyFile = { f ->
                                     scope.launch { openAttachment(appCtx, model, item.m, f) }
                                 })
                             }
@@ -639,6 +644,8 @@ internal fun MessageRow(
     style: ReplyStyle,
     answered: Map<String, String> = emptyMap(),
     modifier: Modifier = Modifier,
+    /** What the person said next: the option of a choice they took. */
+    replied: String? = null,
     onOpenReplyFile: ((ChatReplyFile) -> Unit)? = null,
     accent: String? = null,
     answerActions: Boolean = false,
@@ -703,7 +710,7 @@ internal fun MessageRow(
                                 MarkdownBlocks(piece.blocks, speaker = if (n == first) message.title ?: speaker else null)
                             }
                             is ReplyPiece.Mixed -> ReplySurface(piece.segments, message, speaker, style, n == first, n * 1000, onOpenReplyFile, galleryFiles)
-                            is ReplyPiece.Part -> BasicReply(piece.part, message, reply!!, onOpenReplyFile)
+                            is ReplyPiece.Part -> BasicReply(piece.part, message, reply!!, onOpenReplyFile, replied)
                         }
                     }
                 }

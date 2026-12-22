@@ -121,7 +121,8 @@ public struct ConversationScreen: View {
                         }
                         MessageRow(message: m, botName: speaker,
                                    mark: m.delivery?.visible(in: model.kind, newest: m.id == seenID),
-                                   answered: answeredText, onOpenReplyFile: { f in
+                                   answered: answeredText, replied: m.role == .bot ? model.messages[(i + 1)...].first { $0.role == .user }?.text : nil,
+                                   onOpenReplyFile: { f in
                             Task { if let url = await model.fetchReplyFile(f, in: m) { shareFile = ShareFile(url: url) } }
                         })
                             .modifier(MessageActions(message: m, model: model))
@@ -533,10 +534,11 @@ struct ReplyBubble: ViewModifier {
     let style: ReplyStyle
     let wide: Bool
     var horizontal = ChatRhythm.horizontal
+    var vertical = ChatRhythm.vertical
     @Environment(\.pageBounds) private var bounds
     func body(content: Content) -> some View {
         if style.hasBubble {
-            content.padding(.horizontal, horizontal).padding(.vertical, ChatRhythm.vertical)
+            content.padding(.horizontal, horizontal).padding(.vertical, vertical)
                 .background(Theme.botBubble, in: RoundedRectangle(cornerRadius: ChatRhythm.radius, style: .continuous))
                 .frame(maxWidth: wide || bounds.isEmpty ? nil : bounds.width * 0.70, alignment: .leading)
         } else {
@@ -566,6 +568,8 @@ struct MessageRow: View {
     let mark: Delivery?
     /// The question a message answers, by call id: its text, for the answer bubble's caption.
     var answered: [String: String] = [:]
+    /// What the person said next: the option of a choice they took.
+    var replied: String?
     /// A reply file was tapped: fetch it whole and show the share sheet.
     var onOpenReplyFile: ((ChatReplyFile) -> Void)? = nil
     @Environment(\.replyInterface) private var visual
@@ -633,7 +637,7 @@ struct MessageRow: View {
             ForEach(pieces.indices, id: \.self) { i in
                 switch pieces[i] {
                 case .words(let blocks): words(Markdown.segments(blocks), context, first: i == firstWords)
-                case .part(let part): BasicReplyView(part: part, context: context, files: message.files, openFile: onOpenReplyFile)
+                case .part(let part): BasicReplyView(part: part, context: context, files: message.files, replied: replied, openFile: onOpenReplyFile)
                 }
             }
             if let f = message.file { FileCard(file: f) }
