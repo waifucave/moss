@@ -198,11 +198,12 @@ object ScreenGeometry {
 
     /**
      * Where the cursor's picture goes on the surface: its pixels are display points, so the picture and its hotspot are scaled
-     * by the surface's pixels per display point, and the hotspot lands on the pointer.
+     * by the surface's pixels per display point, and the hotspot lands on the pointer. Never smaller than [least] pixels a point: where a whole desktop
+     * fits a phone, the pointer would be a speck.
      */
-    fun cursorFrame(at: Pt, hotspot: Pt, picture: Dim, surface: Dim, display: Dim): Place? {
+    fun cursorFrame(at: Pt, hotspot: Pt, picture: Dim, surface: Dim, display: Dim, least: Double = 0.0): Place? {
         val p = surfacePoint(at, surface, display) ?: return null
-        val r = surface.width / display.width
+        val r = max(surface.width / display.width, least)
         return Place(p.x - hotspot.x * r, p.y - hotspot.y * r, picture.width * r, picture.height * r)
     }
 }

@@ -244,9 +244,9 @@ public final class ScreenWatchModel {
     // MARK: The cursor
 
     /// Where the cursor's picture goes on a surface of this size, when the computer said where the pointer is and sent its shape.
-    public func cursorFrame(in surface: CGSize) -> CGRect? {
+    public func cursorFrame(in surface: CGSize, least: CGFloat = 0) -> CGRect? {
         guard let c = cursor, let s = cursorShape else { return nil }
-        return ScreenGeometry.cursorFrame(at: c, hotspot: s.hotspot, picture: s.size, surface: surface, display: display.size)
+        return ScreenGeometry.cursorFrame(at: c, hotspot: s.hotspot, picture: s.size, surface: surface, display: display.size, least: least)
     }
 
     private func apply(_ e: ScreenCursorEvent) {

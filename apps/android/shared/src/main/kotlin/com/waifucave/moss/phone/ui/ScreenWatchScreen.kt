@@ -352,12 +352,15 @@ private fun ScreenSurface(model: ScreenWatchModel) {
     )
 }
 
+/** The least a point of the pointer's picture is on the phone, in dp: an arrow then stands about 14 dp high. */
+private const val POINTER_LEAST = 0.75
+
 /** The computer's pointer, drawn from its shape at its hotspot, scaled with the picture. */
 @Composable
 private fun ScreenCursor(model: ScreenWatchModel) {
     Canvas(Modifier.fillMaxSize()) {
         val image = model.cursorShape?.image ?: return@Canvas
-        val f = model.cursorFrame(Dim(size.width.toDouble(), size.height.toDouble())) ?: return@Canvas
+        val f = model.cursorFrame(Dim(size.width.toDouble(), size.height.toDouble()), POINTER_LEAST * density) ?: return@Canvas
         drawImage(
             image,
             dstOffset = IntOffset(f.left.roundToInt(), f.top.roundToInt()),

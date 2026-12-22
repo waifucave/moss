@@ -4,6 +4,7 @@ import android.content.pm.ActivityInfo
 import androidx.activity.ComponentActivity
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.assertIsOff
 import androidx.compose.ui.test.assertIsOn
@@ -14,6 +15,7 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.pinch
 import com.github.takahirom.roborazzi.captureRoboImage
@@ -86,7 +88,8 @@ class ScreenWatchViewTest {
         open()
         val first = watch
         rule.onNodeWithContentDescription("Display").performClick()
-        rule.onNodeWithTag("screen-show-2").performClick()
+        // By its action, as the other tests press what a menu holds: a menu is a window of its own.
+        rule.onNodeWithTag("screen-show-2").performSemanticsAction(SemanticsActions.OnClick)
         rule.waitUntil(10_000) { client.screens.watches.size == 2 }
         rule.waitForIdle()
         assertNotSame(first, watch)

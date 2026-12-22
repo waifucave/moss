@@ -557,6 +557,10 @@ class ScreenWatchTest {
         assertEquals(listOf("ctrl", "alt", "shift", "super"), ScreenKeys.modifiers("windows").map { it.label })
     }
 
+    @Test fun thePointerIsNeverASpeckAndItsTipStaysWhereItPoints() {
+        assertEquals(Place(177.0, 111.0, 9.0, 13.5), ScreenGeometry.cursorFrame(Pt(720.0, 450.0), Pt(4.0, 2.0), Dim(12.0, 18.0), SURFACE, Dim(1440.0, 900.0), 0.75))
+    }
+
     // Larger, and moved
 
     private val display = Dim(1440.0, 900.0)

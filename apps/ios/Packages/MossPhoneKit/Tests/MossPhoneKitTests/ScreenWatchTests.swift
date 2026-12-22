@@ -203,6 +203,11 @@ final class ScreenWatchTests: XCTestCase {
 
     // MARK: View points and display points
 
+    func testThePointerIsNeverASpeckAndItsTipStaysWhereItPoints() {
+        let f = ScreenGeometry.cursorFrame(at: CGPoint(x: 720, y: 450), hotspot: CGPoint(x: 4, y: 2), picture: CGSize(width: 12, height: 18), surface: surface, display: CGSize(width: 1440, height: 900), least: 0.75)
+        XCTAssertEqual(f, CGRect(x: 180 - 3, y: 112.5 - 1.5, width: 9, height: 13.5))
+    }
+
     func testViewPointsMapToDisplayPointsAndBack() {
         let d = main.size
         let p = ScreenGeometry.displayPoint(CGPoint(x: 180, y: 112.5), in: surface, display: d)

@@ -288,10 +288,10 @@ class ScreenWatchModel(
     // The cursor
 
     /** Where the cursor's picture goes on a surface of this size, when the computer said where the pointer is and sent its shape. */
-    fun cursorFrame(surface: Dim): Place? {
+    fun cursorFrame(surface: Dim, least: Double = 0.0): Place? {
         val c = cursor ?: return null
         val s = cursorShape ?: return null
-        return ScreenGeometry.cursorFrame(c, s.hotspot, s.size, surface, display.size)
+        return ScreenGeometry.cursorFrame(c, s.hotspot, s.size, surface, display.size, least)
     }
 
     private suspend fun applyCursor(e: ScreenCursorEvent) {

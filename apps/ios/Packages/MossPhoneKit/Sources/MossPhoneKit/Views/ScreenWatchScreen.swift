@@ -201,7 +201,7 @@ public struct ScreenWatchScreen: View {
     /// The computer's pointer, drawn from its shape at its hotspot, scaled with the picture.
     private var cursorLayer: some View {
         GeometryReader { geo in
-            if let frame = model.cursorFrame(in: geo.size), let shape = model.cursorShape {
+            if let frame = model.cursorFrame(in: geo.size, least: 0.75), let shape = model.cursorShape {
                 Image(uiImage: shape.image).resizable().interpolation(.high)
                     .frame(width: frame.width, height: frame.height)
                     .position(x: frame.midX, y: frame.midY)

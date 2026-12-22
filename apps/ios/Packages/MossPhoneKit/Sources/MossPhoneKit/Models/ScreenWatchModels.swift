@@ -170,10 +170,11 @@ public enum ScreenGeometry {
     }
 
     /// Where the cursor's picture goes on the surface: its pixels are display points, so the picture and its hotspot are
-    /// scaled by the surface's points per display point, and the hotspot lands on the pointer.
-    public static func cursorFrame(at cursor: CGPoint, hotspot: CGPoint, picture: CGSize, surface: CGSize, display: CGSize) -> CGRect? {
+    /// scaled by the surface's points per display point, and the hotspot lands on the pointer. Never smaller than
+    /// `least` a point: where a whole desktop fits a phone, the pointer would be a speck.
+    public static func cursorFrame(at cursor: CGPoint, hotspot: CGPoint, picture: CGSize, surface: CGSize, display: CGSize, least: CGFloat = 0) -> CGRect? {
         guard let p = surfacePoint(cursor, in: surface, display: display), display.width > 0 else { return nil }
-        let r = surface.width / display.width
+        let r = max(surface.width / display.width, least)
         return CGRect(x: p.x - hotspot.x * r, y: p.y - hotspot.y * r, width: picture.width * r, height: picture.height * r)
     }
 }
