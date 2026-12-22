@@ -215,7 +215,8 @@
       "patches": {
         "0001-names-out.patch": "cfc2fb6aa7b91fbbf10179ba0922029ab1325ddd78ece70b106f18f5d3f6ae9a",
         "0002-moss-icons.patch": "704aa954fe61b1b40ae1de3155f8525d705db11c73c92b686615611a5a8f4453",
-        "0003-moss-symbols.patch": "c992d1d33fbbcbef86c66dc5861ea278f10d9d56bea181da24157790e8831a4d"
+        "0003-moss-symbols.patch": "c992d1d33fbbcbef86c66dc5861ea278f10d9d56bea181da24157790e8831a4d",
+        "0004-quiet.patch": "c3facdb7cc5d2b4eb01af44f9a56a25f9c7a381c933767854149f8640ec1ddea"
       }
     },
     "filmcraft": {

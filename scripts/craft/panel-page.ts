@@ -12,7 +12,9 @@ import { EffectEditor } from "../../plugins/media/client/effect-editor";
 import { appById as media } from "../../plugins/media/shared/apps";
 import type { Canvas } from "./panel-sample";
 import { editorTheme } from "../../vendor/craft/host-theme";
+import quiet from "../../vendor/craft/quiet/editors.json" with { type: "json" };
 import { mountStrip } from "../../plugins/creative/test/strip";
+import { mountStrip as mountOffice } from "../../plugins/office/test/strip";
 import { cssProperty } from "../../packages/plugin-sdk/src/catalogs/tokens";
 import theme from "../../plugins/moss/plugins/base-theme/theme.json" with { type: "json" };
 
@@ -46,7 +48,7 @@ export async function show(id: Canvas, files: Files, documentName: string) {
   console.info("MOSS preview starting");
   const dark = matchMedia("(prefers-color-scheme: dark)").matches;
   const mode = dark ? "dark" : "light";
-  const bundled = panel instanceof VectorEditor || panel instanceof PdfEditor || panel instanceof LightEditor || panel instanceof FigEditor || id === "gridcraft";
+  const bundled = panel instanceof VectorEditor || panel instanceof PdfEditor || panel instanceof LightEditor || panel instanceof FigEditor || quiet.includes(id) || id === "gridcraft";
   panel.attach(document.body);
   const tokens = { ...theme.tokens, ...(dark ? theme.dark.tokens : {}), appearance: mode };
   if (bundled && "setTheme" in panel) {
@@ -91,15 +93,17 @@ export async function show(id: Canvas, files: Files, documentName: string) {
   // Three canvases receive the actual MOSS host theme. The others have
   // a light and dark of their own, by a command (own-appearance.ts).
   if (bundled) {
-    if (id !== "gridcraft" && panel.canvas.getAttribute("data-moss-appearance") !== mode) throw new Error(id + " did not receive the host theme");
+    if (id !== "gridcraft" && !(panel instanceof Editor) && panel.canvas.getAttribute("data-moss-appearance") !== mode) throw new Error(id + " did not receive the host theme");
   } else {
     await panel.call("execute", ownAppearance(id, mode)!);
   }
   // An editor in the Quiet style is pictured with the panel's own strip over it.
-  if (panel instanceof FigEditor) {
+  if (quiet.includes(id)) {
     for (const [name, value] of Object.entries(tokens)) document.documentElement.style.setProperty(cssProperty(name), String(value));
     document.body.style.fontFamily = 'Inter, system-ui, -apple-system, "Segoe UI", Ubuntu, sans-serif';
-    mountStrip(id, panel.canvas, documentName.replace(/\.[^.]*$/, ""), mode);
+    const name = documentName.replace(/\.[^.]*$/, "");
+    if (panel instanceof Editor) mountOffice(id, panel, name, mode);
+    else mountStrip(id, panel.canvas, name, mode);
   }
   console.info("MOSS preview appearance");
   // Wait for the accepted document to pass through the browser's paint loop.

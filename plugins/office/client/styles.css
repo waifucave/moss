@@ -151,3 +151,13 @@
 }
 .office .office__tool[aria-pressed="true"] { background: var(--moss-state-selected-background); color: var(--moss-state-selected-text); }
 .office .office__tool:disabled { opacity: 0.45; }
+
+/* The canvas and, in the Quiet style, the strip that rests on it (client/quiet-bar.tsx) with the panel's words under it. */
+.office__work { position: relative; display: flex; flex-direction: column; flex: 1 1 auto; min-height: 0; }
+.office__work[data-shown="false"] { flex-grow: 0; }
+.office__said { position: absolute; z-index: 1; top: 56px; left: 16px; max-width: min(420px, calc(100% - 32px)); }
+.office__word { display: flex; flex-direction: column; align-items: flex-start; gap: 6px; padding: 8px 12px; border-radius: 10px; background: var(--moss-color-float, #fff); color: var(--moss-color-text, #1f1f1f); box-shadow: var(--moss-shadow-raised, 0 1px 2px #1c1b2214); overflow-wrap: anywhere; }
+.office__word .office__note { flex: none; }
+.office__word .office__primary { height: 28px; padding: 0 12px; border: 0; border-radius: var(--moss-control-toolbar-radius, 8px); background: var(--moss-color-control, #f0f0f0); }
+.office__word[data-passing] { animation: office-word-pass 4s ease-in both; }
+@keyframes office-word-pass { 0%, 92% { opacity: 1; visibility: visible; } 100% { opacity: 0; visibility: hidden; } }

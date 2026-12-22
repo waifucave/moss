@@ -36,8 +36,19 @@
     {"name": "import", "steps": [{"x": 74, "y": 19}]}
   ],
   "deckcraft": [
-    {"name": "insert", "steps": [{"x": 131, "y": 52}]},
-    {"name": "animations", "steps": [{"x": 395, "y": 52}]}
+    {"name": "selected", "steps": [{"from": "middle", "x": -140, "y": -97}]},
+    {"name": "slides", "steps": [{"press": "[aria-label=Slides]"}]},
+    {"name": "options", "steps": [{"from": "middle", "x": -140, "y": -97}, {"press": "[aria-label='All options']"}]},
+    {"name": "options-slide", "steps": [{"press": "[aria-label='All options']"}], "sizes": ["wide"]},
+    {"name": "shape-options", "steps": [{"from": "middle", "x": 240, "y": 40}, {"press": "[aria-label='All options']"}], "sizes": ["wide"]},
+    {"name": "file", "steps": [{"press": "[data-quiet-file]"}]},
+    {"name": "more", "steps": [{"from": "middle", "x": 190, "y": 264}]},
+    {"name": "transitions", "steps": [{"from": "middle", "x": 158, "y": 264}]},
+    {"name": "notes", "steps": [{"run": ["view.notes", {}]}]},
+    {"name": "comments", "steps": [{"run": ["view.pane", {"pane": "comments"}]}]},
+    {"name": "export", "steps": [{"press": "[data-quiet-file]"}, {"press": "[data-office-page='page:export']"}]},
+    {"name": "sorter", "steps": [{"run": ["view.sorter", {}]}]},
+    {"name": "present", "steps": [{"press": "[data-quiet-main]"}], "sizes": ["wide"]}
   ],
   "effectcraft": [
     {"name": "view", "steps": [{"x": 315, "y": 12}]},

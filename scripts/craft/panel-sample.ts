@@ -2,7 +2,9 @@
 // from the public editor packages and the normal full-window picture job.
 import { mkdirSync, readdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { richDocx, richXlsx, titledPptx } from "../acceptance/craft-fixtures";
+import { entryData, listEntries } from "../../packages/core/src/browser/headless/unzip";
+import { richDocx, richXlsx } from "../acceptance/craft-fixtures";
+import { pptxWithPicture, storedZip } from "../acceptance/office-step";
 import { onePagePdf, smallSvg, solidPng } from "../acceptance/creative-step";
 import { panelNames, type Panel } from "./panel-icons";
 import { pickFiles } from "./stage-web";
@@ -45,10 +47,44 @@ export function runningApp(): Uint8Array {
   }));
 }
 
+/** The deck the picked page has in its Slides panel: a title over a row of bars, first of three. */
+export function quarterlyReview(): Uint8Array {
+  // The page draws the slide 640 wide; a widescreen slide is 12192000 across.
+  const at = (n: number) => Math.round(n * 19050);
+  let id = 10;
+  const shape = (name: string, box: [number, number, number, number], geometry: string, fill: string, text = "") =>
+    `<p:sp><p:nvSpPr><p:cNvPr id="${id++}" name="${name}"/><p:cNvSpPr/><p:nvPr/></p:nvSpPr><p:spPr><a:xfrm><a:off x="${at(box[0])}" y="${at(box[1])}"/><a:ext cx="${at(box[2])}" cy="${at(box[3])}"/></a:xfrm><a:prstGeom prst="${geometry}"><a:avLst/></a:prstGeom>${fill}<a:ln><a:noFill/></a:ln></p:spPr>${text}</p:sp>`;
+  const words = (name: string, box: [number, number, number, number], size: number, hex: string, t: string, o: { bold?: boolean; centre?: boolean } = {}) =>
+    shape(name, box, "rect", "<a:noFill/>", `<p:txBody><a:bodyPr wrap="square" lIns="68580" tIns="0" rIns="0" bIns="0" anchor="ctr"/><a:lstStyle/><a:p><a:pPr algn="${o.centre === true ? "ctr" : "l"}"/><a:r><a:rPr lang="en-US" sz="${size * 100}" b="${o.bold === true ? 1 : 0}"><a:solidFill><a:srgbClr val="${hex}"/></a:solidFill></a:rPr><a:t>${t}</a:t></a:r></a:p></p:txBody>`);
+  const bar = (month: string, i: number, height: number) =>
+    shape(month, [38 + i * 98, 309 - height, 75, height], "rect", `<a:solidFill><a:srgbClr val="${i === 5 ? "1F1F1F" : "DCDCDC"}"/></a:solidFill>`) + words(`${month} label`, [38 + i * 98, 311, 75, 18], 15, "6B6B6B", month, { centre: true });
+  const slides = [
+    words("Title", [70, 64, 253, 48], 46, "1F1F1F", "Quarterly review", { bold: true }) + words("Subtitle", [70, 116, 300, 22], 19, "6B6B6B", "Costs by month, in thousands") + ["Jul", "Aug", "Sep", "Oct", "Nov", "Dec"].map((m, i) => bar(m, i, [60, 73, 65, 92, 105, 140][i]!)).join(""),
+    words("Title", [70, 64, 420, 48], 46, "1F1F1F", "What moved the costs", { bold: true }),
+    words("Title", [70, 64, 420, 48], 46, "1F1F1F", "Next quarter", { bold: true }),
+  ];
+  const one = pptxWithPicture(solidPng(4, 4, [255, 255, 255]));
+  const parts: Record<string, string | Uint8Array> = {};
+  for (const e of listEntries(one)) if (!e.isDir) parts[e.name] = entryData(one, e, d => Bun.hash.crc32(d), e.size);
+  const text = (name: string) => { const p = parts[name]!; return typeof p === "string" ? p : new TextDecoder().decode(p); };
+  const swap = (name: string, from: string | RegExp, to: string) => { const was = text(name); parts[name] = was.replace(from, to); if (parts[name] === was) throw new Error(`${name} isn't as expected`); };
+  const more = slides.slice(1).map((_, i) => i + 2);
+  const slide = text("ppt/slides/slide1.xml"), rels = text("ppt/slides/_rels/slide1.xml.rels");
+  slides.forEach((inner, i) => {
+    parts[`ppt/slides/slide${i + 1}.xml`] = slide.replace(/<p:pic>.*<\/p:pic>/s, () => inner);
+    parts[`ppt/slides/_rels/slide${i + 1}.xml.rels`] = rels;
+  });
+  swap("[Content_Types].xml", '<Override PartName="/ppt/theme/theme1.xml"', more.map(n => `<Override PartName="/ppt/slides/slide${n}.xml" ContentType="application/vnd.openxmlformats-officedocument.presentationml.slide+xml"/>`).join("") + '<Override PartName="/ppt/theme/theme1.xml"');
+  swap("ppt/presentation.xml", "</p:sldIdLst>", more.map(n => `<p:sldId id="${255 + n}" r:id="rId${10 + n}"/>`).join("") + "</p:sldIdLst>");
+  swap("ppt/presentation.xml", 'cx="9144000" cy="6858000"', 'cx="12192000" cy="6858000"');
+  swap("ppt/_rels/presentation.xml.rels", "</Relationships>", more.map(n => `<Relationship Id="rId${10 + n}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/slide" Target="slides/slide${n}.xml"/>`).join("") + "</Relationships>");
+  return storedZip(parts);
+}
+
 function sample(id: Canvas): [string, Uint8Array] {
   switch (id) {
     case "wordcraft": return ["Report.docx", richDocx()];
-    case "deckcraft": return ["Deck.pptx", titledPptx(solidPng(96, 72, [135, 113, 90]))];
+    case "deckcraft": return ["Quarterly review.pptx", quarterlyReview()];
     case "gridcraft": return ["Budget.xlsx", richXlsx()];
     case "figcraft": return ["Running app.json", runningApp()];
     case "vectorcraft": return ["Logo.svg", smallSvg("Logo")];

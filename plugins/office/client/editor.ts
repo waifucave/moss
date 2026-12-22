@@ -52,6 +52,8 @@ export interface EditorLike {
   /** Tells the editor the file was stored under `name` (the shared contract's `saved`). */
   saved(name: string): void;
   onChange(fn: () => void): () => void;
+  /** The canvas it draws on: the Quiet strip asks for what is out of sight, and reads what shows, there. */
+  readonly canvas?: HTMLCanvasElement;
   /** The active cell's format each time it changes (an editor of MOSS's build says it; others never call). */
   onFormat?(fn: (format: CellFormat) => void): () => void;
   /** A file the editor handed over that nobody asked for (its own Save, Save As or an export). */

@@ -35,7 +35,11 @@ export interface QuietTopProps {
   redo: QuietItem;
   /** The black button's card: what stays with the person first. A link online is offered only by an editor that names its
    *  server (`QuietState.online`), with where the file goes; nothing is sent before that is pressed. */
-  share: { keep: readonly QuietItem[]; online: () => unknown };
+  share?: { keep: readonly QuietItem[]; online: () => unknown };
+  /** What the black button does at once, for an editor whose main act isn't to share. */
+  main?: QuietItem;
+  /** The panel the strip is in, by its plugin: what the acceptance rows find the name and the unsaved mark by. */
+  kind?: "creative" | "office" | "media";
   state: QuietState;
   note?: { text: string; error?: boolean };
   busy?: string;
@@ -84,7 +88,9 @@ export function QuietTop(p: QuietTopProps) {
   const redoes = p.state.redo ?? undone > 0;
   const opener = useRef<HTMLButtonElement>(null);
   const main = useRef<HTMLButtonElement>(null);
-  const online: QuietItem[] = p.state.online === undefined ? [] : [{ id: "online", label: "Share a link online", note: `This uploads the file to ${p.state.online}.`, run: p.share.online, data: { "data-quiet-online": "" } }];
+  const share = p.share;
+  const kind = p.kind ?? "creative";
+  const online: QuietItem[] = p.state.online === undefined || share === undefined ? [] : [{ id: "online", label: "Share a link online", note: `This uploads the file to ${p.state.online}.`, run: share.online, data: { "data-quiet-online": "" } }];
   const label = useRef<HTMLSpanElement>(null);
   const [cut, setCut] = useState(false);
   useLayoutEffect(() => {
@@ -111,9 +117,9 @@ export function QuietTop(p: QuietTopProps) {
       <div className="moss-quiet__name">
         {p.left !== undefined ? button("sidebar", p.left.label, p.left.press, { on: p.state.left }) : null}
         <button ref={opener} type="button" className="moss-quiet__button moss-quiet__file" aria-haspopup="menu" aria-expanded={open === "file"} title={p.title ?? p.name} data-quiet-file="" onClick={() => toggle("file")}>
-          {/* `creative__name`: where the acceptance rows read which file is open. */}
-          <span ref={label} className="moss-quiet__label creative__name" data-cut={cut || undefined}>{p.name}</span>
-          {p.dirty ? <span className="moss-quiet__dot" role="img" aria-label="Unsaved changes" title="Unsaved changes" data-creative-dirty="" /> : null}
+          {/* `<kind>__name`: where the acceptance rows read which file is open. */}
+          <span ref={label} className={`moss-quiet__label ${kind}__name`} data-cut={cut || undefined}>{p.name}</span>
+          {p.dirty ? <span className="moss-quiet__dot" role="img" aria-label="Unsaved changes" title="Unsaved changes" {...{ [`data-${kind}-dirty`]: "" }} /> : null}
           <MossIcon name="chevron-down" size={18} />
         </button>
       </div>
@@ -121,10 +127,11 @@ export function QuietTop(p: QuietTopProps) {
         {button("undo", p.undo.label, () => { setUndone((n) => n + 1); return p.undo.run(); }, { data: p.undo.data, keys: p.undo.keys })}
         {redoes ? button("redo", p.redo.label, () => { setUndone((n) => Math.max(0, n - 1)); return p.redo.run(); }, { data: p.redo.data, keys: p.redo.keys }) : null}
         {p.right !== undefined ? button("controls", p.right.label, p.right.press, { on: p.state.right }) : null}
-        <button ref={main} type="button" className="moss-quiet__button moss-quiet__main" aria-haspopup="menu" aria-expanded={open === "share"} disabled={!p.ready} data-quiet-main="" onClick={() => toggle("share")}>Share</button>
+        {p.main !== undefined ? <button type="button" className="moss-quiet__button moss-quiet__main" title={p.main.keys === undefined ? p.main.label : `${p.main.label} (${p.main.keys})`} disabled={!p.ready} data-quiet-main="" {...p.main.data} onClick={() => void p.main?.run()}>{p.main.label}</button> : null}
+        {share !== undefined ? <button ref={main} type="button" className="moss-quiet__button moss-quiet__main" aria-haspopup="menu" aria-expanded={open === "share"} disabled={!p.ready} data-quiet-main="" onClick={() => toggle("share")}>Share</button> : null}
       </div>
       {open === "file" ? <Menu label="File" groups={p.menu} ready={p.ready} opener={opener} close={() => setOpen(undefined)} /> : null}
-      {open === "share" ? <Menu label="Share" end groups={[p.share.keep, online]} ready={p.ready} opener={main} close={() => setOpen(undefined)} /> : null}
+      {open === "share" && share !== undefined ? <Menu label="Share" end groups={[share.keep, online]} ready={p.ready} opener={main} close={() => setOpen(undefined)} /> : null}
       {p.note !== undefined || p.busy !== undefined ? (
         <p key={p.busy !== undefined ? "busy" : said.current.n} data-passing={(p.busy === undefined && p.note?.error !== true) || undefined} className={`moss-quiet__note${p.note?.error === true ? " moss-quiet__note--error" : ""}`} role="status" data-creative-note="" data-busy={p.busy !== undefined || undefined}>{p.busy ?? p.note?.text}</p>
       ) : null}

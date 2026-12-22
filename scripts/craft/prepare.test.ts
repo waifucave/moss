@@ -1,5 +1,6 @@
 // The Craft build's inputs (vendor/craft): every patch matches its pinned SHA-256, nothing unpinned is applied, and the
 // Cargo lever names each craft-libs crate once. Nothing here fetches or builds.
+import { quietEditors } from "./quiet";
 import { afterAll, describe, expect, test } from "bun:test";
 import { cpSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -50,7 +51,7 @@ describe("the pins", () => {
       const e = pins.editors[id]!;
       expect([e.tag, e.libsRev, e.libsLocked], id).toEqual([tag, libsRev, true]);
       expect(libsPatchesFor(pins, id), id).toEqual(["0002-theme-name.patch", names, "0006-moss-disclosures.patch", ...(id === "wordcraft" ? ["0007-latex-source-link.patch"] : [])]);
-      expect(orderedPatches(e), id).toEqual(["0001-names-out.patch", "0002-moss-icons.patch", "0003-moss-symbols.patch"]);
+      expect(orderedPatches(e), id).toEqual(["0001-names-out.patch", "0002-moss-icons.patch", "0003-moss-symbols.patch", ...(quietEditors.includes(id) ? ["0004-quiet.patch"] : [])]);
     }
     // Their releases read an older craft-fonts than the shared pin; Slides and Effects read none.
     for (const id of ["wordcraft", "filmcraft"]) expect(craftFontsFor(pins, id)?.commit).toBe("b076417b5880bd4154bd22f00695b1d28c6bea83");

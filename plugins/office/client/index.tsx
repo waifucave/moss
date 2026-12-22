@@ -6,7 +6,9 @@ import { aboutSize, appById, appForFile, appForMediaType, baseName, creditOf, ty
 import { PanelController, type PanelView } from "./controller";
 import { editorFor, findBundled, type Bundled, type CellFormat, type EditorLike } from "./editor";
 import { followAppearance } from "../../../vendor/craft/own-appearance";
-import { appearanceOf, editorTheme } from "./craft-theme";
+import { appearanceOf, editorTheme, type Appearance } from "./craft-theme";
+import quietEditors from "../../../vendor/craft/quiet/editors.json";
+import { QuietBar } from "./quiet-bar";
 import { lookOf, SheetsToolbar, type Look } from "./toolbar";
 
 type PanelProps = { props?: { app?: string; documentId?: string; usedLast?: boolean; session?: string; bot?: string } };
@@ -33,13 +35,15 @@ export function OfficePanel({ app, documentId, usedLast, session, editor, bundle
       ...(find !== undefined ? { bundle: find, beforeStart: () => lookAtStart.then((l) => ed.setChrome?.(l === "toolbar" ? "none" : "notitlebar")) } : {}),
     });
   }, [api, app, ed]);
+  // The Quiet style: nothing over the canvas but its name and three buttons, and those rest on it.
+  const quiet = quietEditors.includes(app.id);
   // MOSS's look, live: every change of the tokens (a theme, light and dark) reaches the editor.
   useEffect(() => {
-    if (app.bundled !== undefined) ed.setTheme?.(editorTheme(tokens));
-  }, [app, ed, tokens]);
+    if (app.bundled !== undefined || quiet) ed.setTheme?.(editorTheme(tokens));
+  }, [app, ed, tokens, quiet]);
   // MOSS's light or dark, live, for an editor that has its own and isn't told MOSS's theme.
   const appearance = appearanceOf(tokens);
-  const dress = useMemo(() => followAppearance(app.id, ed), [app, ed]);
+  const dress = useMemo(() => followAppearance(quiet ? "" : app.id, ed), [app, ed, quiet]);
   useEffect(() => () => dress.stop(), [dress]);
   useEffect(() => dress.set(appearance), [dress, appearance]);
   useEffect(() => ctl.setFront(usedLast !== false), [ctl, usedLast]);
@@ -65,7 +69,7 @@ export function OfficePanel({ app, documentId, usedLast, session, editor, bundle
   const started = view.fetched === "ready" && view.editor !== "idle";
   return (
     <div className="office" data-office-panel={app.id} data-office-state={started ? view.editor : `download-${view.fetched}`} onPointerDown={() => ctl.touched()}>
-      {started && look === "toolbar" ? <ToolbarBar app={app} view={view} ctl={ctl} editor={ed} /> : started ? <Header app={app} view={view} ctl={ctl} /> : view.fetched === "unbundled" ? <Unbundled app={app} /> : <DownloadCard app={app} view={view} ctl={ctl} />}
+      {started && quiet ? null : started && look === "toolbar" ? <ToolbarBar app={app} view={view} ctl={ctl} editor={ed} /> : started ? <Header app={app} view={view} ctl={ctl} /> : view.fetched === "unbundled" ? <Unbundled app={app} /> : <DownloadCard app={app} view={view} ctl={ctl} />}
       {view.held !== undefined ? (
         <div className="office__held" role="status" data-office-held={view.held.name}>
           <span>{app.title} made {view.held.name}.</span>
@@ -75,7 +79,10 @@ export function OfficePanel({ app, documentId, usedLast, session, editor, bundle
       ) : null}
       {view.editor === "loading" ? <p className="office__line">Starting {app.title}…</p> : null}
       {view.editor === "failed" ? <p className="office__line office__line--error" role="alert">{app.title} couldn't start: {view.editorError ?? "no reason given"}</p> : null}
-      <div ref={stage} className="office__stage" data-shown={started && view.editor !== "failed" ? "true" : "false"} />
+      <div className="office__work" data-shown={started && view.editor !== "failed" ? "true" : "false"}>
+        {started && quiet ? <QuietStrip app={app} view={view} ctl={ctl} editor={ed} appearance={appearance} /> : null}
+        <div ref={stage} className="office__stage" data-shown={started && view.editor !== "failed" ? "true" : "false"} />
+      </div>
     </div>
   );
 }
@@ -185,6 +192,25 @@ function Header({ app, view, ctl }: { app: OfficeApp; view: PanelView; ctl: Pane
       <FileActions app={app} view={view} ctl={ctl} about={about} setAbout={setAbout} />
       <Notes app={app} view={view} ctl={ctl} about={about} />
     </header>
+  );
+}
+
+/** The Quiet strip, and what the panel has to say under it: a word on what was done goes by itself, the rest stays. */
+function QuietStrip({ app, view, ctl, editor, appearance }: { app: OfficeApp; view: PanelView; ctl: PanelController; editor: EditorLike; appearance: Appearance }) {
+  const [about, setAbout] = useState(false);
+  const says = about || view.busy !== undefined || view.note !== undefined;
+  const passing = !about && view.busy === undefined && view.note?.error !== true && view.note?.saveAs !== true && view.note?.missing === undefined;
+  const act = {
+    open: () => ctl.open(),
+    save: () => ctl.save(),
+    saveAs: () => ctl.saveAs(),
+    history: (action: "undo" | "redo") => editor.call("execute", [`edit.${action}`, {}]).catch(() => undefined),
+    about: () => setAbout((v) => !v),
+  };
+  return (
+    <QuietBar app={app} view={view} act={act} canvas={editor.canvas} appearance={appearance}>
+      {says ? <div key={view.busy ?? view.note?.text ?? "about"} className="office__word" data-passing={passing || undefined}><Notes app={app} view={view} ctl={ctl} about={about} /></div> : undefined}
+    </QuietBar>
   );
 }
 

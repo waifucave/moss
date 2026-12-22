@@ -41,6 +41,7 @@ class FakeEditor implements EditorLike {
   copies: { format: string; name: string }[] = [];
   confirms: boolean[] = [];
   savedNames: string[] = [];
+  readonly canvas = document.createElement("canvas");
   #change = new Set<() => void>();
   #held = new Set<(f: HeldFile) => void>();
   constructor(readonly app: OfficeApp) {}
@@ -214,7 +215,7 @@ describe("the download card", () => {
     expect(NO_LOADER).toContain("downloads.import");
   });
 
-  test("drawn: the card with its size, source and credit, then progress, then the header over the editor", async () => {
+  test("drawn: the card with its size, source and credit, then progress, then the strip over the editor", async () => {
     let finish!: (v: { base: string }) => void;
     const w = world({ fetch: () => new Promise((r) => (finish = r)) });
     const editor = new FakeEditor(slides);
@@ -229,13 +230,15 @@ describe("the download card", () => {
     expect(screen.getByText("Downloading… 7.2 of 14.5 MB")).toBeTruthy();
     await act(async () => { finish({ base: "/_x/office/gridcraft/" }); await settle(); });
     await act(async () => { editor.becomeReady(); await settle(); });
-    expect(screen.getByRole("button", { name: "Save" })).toBeTruthy();
-    expect(screen.getByRole("button", { name: "Open…" })).toBeTruthy();
-    expect(screen.getByRole("button", { name: "Save as…" })).toBeTruthy();
-    for (const [label, icon] of [["Open…", "folder-open"], ["Save", "save"], ["Save as…", "save-as"]] as const) {
-      const control = screen.getByRole("button", { name: label });
-      expect(control.querySelector("[data-moss-icon]")?.getAttribute("data-moss-icon")).toBe(icon);
-    }
+    // The Quiet strip: the file's actions are in its name's menu, and Present is asked of the editor.
+    fireEvent.click(document.querySelector("[data-quiet-file]")!);
+    expect(screen.getAllByRole("menuitem").map((row) => row.querySelector("span")?.textContent)).toEqual(["Open…", "Save", "Save as…", "Export…", "Print…", "About this presentation", "About Slides"]);
+    const asked: string[] = [];
+    editor.canvas.addEventListener("deckcraft:quiet", (e) => asked.push((e as CustomEvent<string>).detail));
+    fireEvent.click(screen.getByRole("menuitem", { name: "Export…" }));
+    fireEvent.click(screen.getByRole("button", { name: "Slides" }));
+    fireEvent.click(screen.getByRole("button", { name: "Present" }));
+    expect(asked).toEqual(["page:export", "left", "main"]);
     expect(screen.getByText("Untitled presentation")).toBeTruthy();
     expect(document.querySelector("[data-office-panel=deckcraft]")?.getAttribute("data-office-state")).toBe("ready");
   });
