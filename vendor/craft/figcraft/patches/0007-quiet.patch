@@ -320,7 +320,7 @@ index e2c1afa..f0fb4be 100644
      }
  }
 diff --git a/crates/ui-egui/src/lib.rs b/crates/ui-egui/src/lib.rs
-index cc65468..bd2f58c 100644
+index cc65468..94b45a8 100644
 --- a/crates/ui-egui/src/lib.rs
 +++ b/crates/ui-egui/src/lib.rs
 @@ -44,6 +44,8 @@ pub mod restore;
@@ -341,6 +341,23 @@ index cc65468..bd2f58c 100644
  mod moss_toolbar_fit_tests;
  #[cfg(test)]
  mod drop_position_tests;
+@@ -781,6 +785,8 @@ pub struct UiState {
+     /// The Rename layers dialog (several layers), while open.
+     pub batch_rename: Option<dialogs::BatchRenameUi>,
+     pub left_collapsed: bool,
++    /// MOSS: the cards were put away once, when the editor started (quiet.rs).
++    pub quiet_started: bool,
+     /// The auto-hidden navigation bar shows over the layers panel (`view.autoHideNavBar`).
+     pub nav_bar_out: bool,
+     /// One of the shown navigation bar's controls has the keyboard: the bar stays out.
+@@ -973,6 +979,7 @@ impl Default for UiState {
+             find: None,
+             batch_rename: None,
+             left_collapsed: false,
++            quiet_started: false,
+             nav_bar_out: false,
+             nav_bar_focus: false,
+             mobile_panel: None,
 diff --git a/crates/ui-egui/src/menus.rs b/crates/ui-egui/src/menus.rs
 index bdd11ae..b55dd44 100644
 --- a/crates/ui-egui/src/menus.rs
@@ -1030,10 +1047,10 @@ index 8976076..aba8aa5 100644
  /// Whether the widget with the keyboard is a field drawn inside `panel`.
 diff --git a/crates/ui-egui/src/quiet.rs b/crates/ui-egui/src/quiet.rs
 new file mode 100644
-index 0000000..2f9a92d
+index 0000000..e3931b3
 --- /dev/null
 +++ b/crates/ui-egui/src/quiet.rs
-@@ -0,0 +1,699 @@
+@@ -0,0 +1,697 @@
 +//! Design in MOSS's Quiet style: the canvas fills the panel, one bar of tools rests at the bottom, what is
 +//! selected has a small bubble beside it, and the layers, the options and the timeline are soft cards that
 +//! show when asked for. The shared measures and surfaces are [`crate::moss_quiet`]'s; this file says what
@@ -1064,8 +1081,6 @@ index 0000000..2f9a92d
 +    static SLIM: Cell<bool> = const { Cell::new(false) };
 +    /// The cards' content heights as last laid out, the left one's and the right one's.
 +    static HEIGHTS: Cell<(f32, f32)> = const { Cell::new((240.0, 400.0)) };
-+    /// The first frame starts with nothing open, whatever the last visit left.
-+    static STARTED: Cell<bool> = const { Cell::new(false) };
 +    /// The More button, so a press on it while its menu is open closes the menu once.
 +    static MORE: Cell<Rect> = const { Cell::new(Rect::NOTHING) };
 +    /// The tool groups the bar had no room for.
@@ -1093,7 +1108,7 @@ index 0000000..2f9a92d
 +
 +/// Before a frame draws: act on what was pressed in the strip above the canvas.
 +pub fn begin(app: &mut FigApp, ctx: &egui::Context) {
-+    if !STARTED.replace(true) {
++    if !std::mem::replace(&mut app.ui.quiet_started, true) {
 +        app.ui.left_collapsed = true;
 +    }
 +    for what in parts::asked() {

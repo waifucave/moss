@@ -98,7 +98,7 @@
         "0004-text-ink-tests.patch": "9b6865d49f63d29e56ac90b5dcb9d22794ecb7ba1aa695c252e32069390556e1",
         "0005-moss-icons.patch": "0a89afeb425fa0950c33beed3cd7743df3a0fc1c02e2949caf4bc475bb218cb6",
         "0006-moss-symbols.patch": "7468a1ed173814622ac524648e551db7dfff78d31bcd6eca341b0df9189535d3",
-        "0007-quiet.patch": "bb9046939dd3e8fb179a8c85aeacbc0c6a1036f793cdbe1cfcae4981735fe31d"
+        "0007-quiet.patch": "6c46e313ebafef0177ab11ba88e017651c1eca25f19ed614cac1473cbbc23df7"
       },
       "craftFonts": true
     },

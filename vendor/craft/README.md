@@ -310,6 +310,7 @@ Where Design's commands are now:
 
 | Was | Is |
 | --- | --- |
+| Undo, Redo | The strip; Redo beside Undo once something was undone; both in Edit in More |
 | Main menu (the rail's mark), every submenu | More, at the end of the bar |
 | Open, Save, Save as, Export, version history, colour profile | The name's menu; File in More has them all |
 | Rail: File, Assets, Variables | The strip's first button; Assets in the bar; Variables in More and in the options with nothing selected |
