@@ -413,9 +413,9 @@ object ScreenKeys {
         val lower = c.lowercaseChar()
         return if (lower == c) null else plain[lower]?.let { it to true }
     }
-    private val plain: Map<Char, Int> = "abcdefghijklmnopqrstuvwxyz".zip(listOf(0, 11, 8, 2, 14, 3, 5, 4, 34, 38, 40, 37, 46, 45, 31, 35, 12, 15, 1, 17, 32, 9, 13, 7, 16, 6)).toMap() +
-        "1234567890".zip(listOf(18, 19, 20, 21, 23, 22, 26, 28, 25, 29)) + "-=[]\\;'`,./ ".zip(listOf(27, 24, 33, 30, 42, 41, 39, 50, 43, 47, 44, 49))
-    private val shifted: Map<Char, Int> = "!@#$%^&*()".zip(listOf(18, 19, 20, 21, 23, 22, 26, 28, 25, 29)).toMap() + "_+{}|:\"~<>?".zip(listOf(27, 24, 33, 30, 42, 41, 39, 50, 43, 47, 44))
+    private val plain: Map<Char, Int> = "abcdefghijklmnopqrstuvwxyz".toList().zip(listOf(0, 11, 8, 2, 14, 3, 5, 4, 34, 38, 40, 37, 46, 45, 31, 35, 12, 15, 1, 17, 32, 9, 13, 7, 16, 6)).toMap() +
+        "1234567890".toList().zip(listOf(18, 19, 20, 21, 23, 22, 26, 28, 25, 29)) + "-=[]\\;'`,./ ".toList().zip(listOf(27, 24, 33, 30, 42, 41, 39, 50, 43, 47, 44, 49))
+    private val shifted: Map<Char, Int> = "!@#$%^&*()".toList().zip(listOf(18, 19, 20, 21, 23, 22, 26, 28, 25, 29)).toMap() + "_+{}|:\"~<>?".toList().zip(listOf(27, 24, 33, 30, 42, 41, 39, 50, 43, 47, 44))
 
     /** A modifier's own key, and its name on a computer of kind `os`. */
     data class Modifier(val modifier: ScreenModifier, val code: Int, val label: String, val name: String)
