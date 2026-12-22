@@ -1,0 +1,265 @@
+package com.waifucave.moss.phone
+
+import androidx.activity.ComponentActivity
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.test.*
+import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import com.waifucave.moss.phone.client.FakeEngineClient
+import com.waifucave.moss.phone.client.FakeEngineClient.Scenario
+import com.waifucave.moss.phone.client.SampleData
+import com.waifucave.moss.phone.model.*
+import com.waifucave.moss.phone.ui.LocalNow
+import com.waifucave.moss.phone.ui.MossTheme
+import com.waifucave.moss.phone.ui.SettingsScreen
+import com.waifucave.moss.phone.ui.fieldWords
+import com.waifucave.moss.phone.vm.CardsModel
+import com.waifucave.moss.phone.vm.HostSettingsModel
+import com.waifucave.moss.phone.vm.SettingsModel
+import kotlinx.coroutines.test.runTest
+import org.junit.Assert.*
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+import java.util.UUID
+
+/** Settings' own pages of the paired environment: what a person holding only the phone can find and change there, in both apps. The iPhone's `HostSettingsTests`. */
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [35], qualifiers = "w412dp-h915dp-xxhdpi")
+class HostSettingsTest {
+    @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
+
+    private suspend fun made(app: PhoneApp = PhoneApp.moss): Pair<FakeEngineClient, SettingsModel> {
+        val client = FakeEngineClient(Scenario.quiet)
+        val model = SettingsModel(client, "1.0 (1)", app)
+        model.load(); model.host.refresh()
+        return client to model
+    }
+    private suspend fun FakeEngineClient.settle(kind: CardOption.Kind) { val card = cards().last(); answer(card, card.options.first { it.kind == kind }, emptyList()) }
+
+    @Test fun theTabsAreTheDesktopsWithPluginFieldsUnderPlugins() = runTest {
+        for (app in PhoneApp.entries) {
+            val (_, model) = made(app)
+            val titles = model.tabs.map { it.title }
+            assertEquals(listOf("Plugins", "Tools", "Private files", "Approval level", "Voice"), titles.takeLast(5))
+            assertTrue(titles.indexOf("Keys and sign-ins") in 0 until titles.indexOf("Devices"))
+            assertEquals(listOf("Units", "Home town", "Severe weather only"), model.fieldsOf("weather").map { fieldWords(it.title) })
+            val ids = model.tabs.flatMap { it.entries }.map { it.id }
+            assertEquals("each setting is under one tab", ids.size, ids.toSet().size)
+        }
+    }
+
+    @Test fun anOlderMossAndAnotherEnvironmentKeepTheListsOwnTabs() = runTest {
+        val (client, model) = made()
+        model.selectedEnvironment = "Laptop"
+        assertFalse(model.hostHere)
+        assertEquals(listOf("levels"), model.tabs.map { it.id })
+        client.offersHostPages = false
+        val older = SettingsModel(client, "1", PhoneApp.moss)
+        older.load(); older.host.refresh()
+        assertTrue(older.tabsReady)
+        assertFalse(older.hostHere)
+        assertFalse(older.tabs.any { it.id == "privacy" })
+    }
+
+    @Test fun aPluginIsSwitchedMutedAndRemovedWithTheEnginesOneCard() = runTest {
+        val (client, model) = made()
+        val host = model.host
+        val weather = host.plugins.first { it.id == "weather" }
+        host.setPlugin(weather, false)
+        assertEquals("Off", host.plugins.first { it.id == "weather" }.state.words)
+        host.loadMuted()
+        host.setMuted(weather, true)
+        assertEquals(listOf("weather"), host.muted)
+        host.setMuted(weather, false)
+        assertEquals(emptyList<String>(), host.muted)
+        assertFalse("what came with MOSS is switched off, never removed", host.plugins.first { it.id == "moss/web" }.removable)
+
+        val before = client.cards().size
+        host.remove(weather)
+        assertEquals(HostSettingsModel.CARD_NOTE, host.notes["remove:weather"])
+        assertEquals("one card, the engine's own", before + 1, client.cards().size)
+        assertEquals(client.cards().last().id, host.raisedCard)
+        assertTrue("nothing goes before the answer", host.plugins.any { it.id == "weather" })
+        client.settle(CardOption.Kind.approve)
+        model.cardSettled(); host.refresh()
+        assertFalse(host.plugins.any { it.id == "weather" })
+        assertNull(host.raisedCard); assertTrue(host.notes.isEmpty())
+    }
+
+    @Test fun aPluginsOwnFieldsChangeAndTheOneThatAsksRaisesItsCard() = runTest {
+        val (client, model) = made()
+        model.choose(model.entry("plugin:weather.units")!!, SettingValue.Text("imperial"))
+        assertEquals(listOf("plugin:weather.units"), client.settingsSetCalls.map { it.id })
+        val severe = model.entry("plugin:weather.severeOnly")!!
+        assertTrue(model.canEdit(severe))
+        model.setToggle(severe, true)
+        assertEquals(HostSettingsModel.CARD_NOTE, model.error(severe))
+        val sent = client.hostCalls.last { it.first == "plugin.settings.set" }.second
+        assertTrue(sent.contains("\"noSecret\":true") && sent.contains("\"key\":\"severeOnly\""))
+        val speak = model.entry("plugin:moss/voice.speakReplies")!!
+        model.setToggle(speak, true)
+        assertEquals("Speak replies is MOSS's too", SettingValue.Bool(true), model.entry(speak.id)?.value)
+    }
+
+    @Test fun oneToolAtATimeAndEveryToolOfAPlugin() = runTest {
+        val (_, model) = made()
+        val host = model.host
+        host.loadTools()
+        fun web() = host.tools!!.first { it.server == "web" }
+        assertNull("set apart", web().permission)
+        host.setTool("web", "WebFetch", ToolPermission.deny)
+        assertEquals(listOf(ToolPermission.allow, ToolPermission.deny), web().tools.map { it.permission })
+        host.setTool("web", null, ToolPermission.ask)
+        assertEquals(ToolPermission.ask, web().permission)
+        host.setTool("web", "WebSearch", ToolAvailability.Off)
+        assertEquals(ToolAvailability.Off, web().tools.first().availability)
+        assertEquals("Alpha", host.botName(web().tools[1].rules[0].bot))
+        host.takeBack("web", "WebFetch", "alpha")
+        assertTrue(web().tools[1].rules.isEmpty())
+    }
+
+    @Test fun privateFilesAreAddedAndRemoved() = runTest {
+        val host = made().second.host
+        assertEquals(listOf("~/Private", "~/Documents/taxes.pdf"), host.rules.map { it.place })
+        assertTrue(host.addPrivate(" ~/Journal "))
+        host.removePrivate(host.rules[0])
+        assertEquals(listOf("~/Documents/taxes.pdf", "~/Journal"), host.rules.map { it.place })
+        assertFalse(host.addPrivate("Journal"))
+        assertEquals("Type a folder or file, like ~/Private.", host.notes["reads.add"])
+    }
+
+    @Test fun aSavedSecretAndAProvidersFirstKeyAreSentOnceAndKeptNowhereHere() = runTest {
+        val (client, model) = made()
+        val host = model.host
+        val value = UUID.randomUUID().toString()
+        host.loadSecrets()
+        assertTrue(host.saveSecret("mail", "Send the digest", value))
+        assertEquals(listOf("calendar", "home-hub", "mail"), host.secrets?.map { it.name })
+        assertTrue(host.removeSecret("mail"))
+        assertEquals(2, host.secrets?.size)
+        host.loadProviders()
+        assertEquals("the one with a key isn't offered", listOf("Groq", "Mistral", "xAI"), host.providers?.map { it.name })
+        assertTrue(host.saveKey(host.providers!![0], value))
+        assertEquals(listOf("Mistral", "xAI"), host.providers?.map { it.name })
+        assertEquals(2, client.typedValuesTaken)
+        assertFalse("a typed value never goes by the plain call", client.hostCalls.any { value in it.second })
+        assertFalse(host.notes.values.any { value in it })
+        client.offersHostPages = false
+        assertFalse(host.saveSecret("mail", "Send", value))
+        assertEquals("The secret wasn't saved. Try again.", host.notes["secret"])
+        val code = made(PhoneApp.code).second
+        code.host.loadSecrets()
+        assertNull("the bots' secrets are MOSS's", code.host.secrets)
+    }
+
+    @Test fun aDeviceIsRenamedMadeMainAndRemoved() = runTest {
+        val (client, model) = made(PhoneApp.code)
+        val host = model.host
+        assertTrue(host.rename(host.devices[1], "Travel laptop"))
+        assertEquals("Travel laptop", host.devices[1].name)
+        host.makeMain(host.devices[1])
+        assertEquals(HostSettingsModel.CARD_NOTE, host.notes["device:laptop0000000002"])
+        assertTrue("the card is not answered yet", host.devices[0].isMain)
+        client.settle(CardOption.Kind.approve)
+        host.refresh()
+        assertEquals(listOf(false, true, false), host.devices.map { it.isMain })
+        host.remove(host.devices[2])
+        client.settle(CardOption.Kind.deny)
+        host.refresh()
+        assertEquals("a no changes nothing", 3, host.devices.size)
+    }
+
+    @Test fun theEnginesTwoAnswersToAChange() {
+        for (json in listOf("""{"applied":true}""", """{"ok":true}""")) assertEquals(HostOutcome.Applied, HostCalls.removePlugin("weather").answer(json) { it })
+        assertEquals(HostOutcome.Card("card_0a1b2c3d"), HostCalls.removePlugin("weather").answer("""{"applied":false,"card":"card_0a1b2c3d"}""") { it })
+        assertThrows(NotSaved::class.java) { HostCalls.removePlugin("weather").answer("{}") { it } }
+    }
+
+    @Test fun aReadRuleReadsAsItsPlaceAndUnreadableRowsAreLeftOut() {
+        assertEquals(listOf("~/Private", "/opt/keys", "C:/Keys", "Every file", "~/a[1].txt"),
+            listOf("Read(~/Private/**)", "Read(//opt/keys/**)", "Read(//C:/Keys/**)", "Read", "Read(~/a\\[1\\].txt)").map(ReadRule::placeOf))
+        val rows = HostCalls.plugins.answer("""{"plugins":[{"id":"a"},{"id":"b","name":"B","state":"found","enabled":false,"source":"npm"}]}""") { it }
+        assertEquals(listOf("Waits for your OK"), rows.map { it.state.words })
+    }
+
+    // The screens, pressed as a person does.
+
+    private fun show(app: PhoneApp = PhoneApp.moss): FakeEngineClient {
+        val client = FakeEngineClient(Scenario.quiet)
+        val model = SettingsModel(client, "1.0 (1)", app)
+        val cards = CardsModel(client, app)
+        compose.setContent {
+            CompositionLocalProvider(LocalNow provides SampleData.now) {
+                MossTheme(dark = false) {
+                    androidx.compose.runtime.LaunchedEffect(cards) { cards.run() }
+                    SettingsScreen(model, "MOSS", onUnpaired = {}, onBack = {}, cards = cards)
+                }
+            }
+        }
+        compose.waitForIdle()
+        return client
+    }
+    private fun press(vararg tags: String) = tags.forEach { compose.onNodeWithTag(it).performScrollTo().performClick(); compose.waitForIdle() }
+
+    @Test fun removingAPluginShowsTheEnginesOneCardOverSettings() {
+        show()
+        press("settings-tab-plugins", "settings-plugin-weather", "settings-plugin-remove")
+        compose.onNodeWithText("Needs you").assertIsDisplayed()
+        compose.onAllNodesWithText("Remove this plugin?").assertCountEquals(1)
+        compose.onNodeWithContentDescription("Back").performClick()
+        compose.waitForIdle()
+        compose.onNodeWithText(HostSettingsModel.CARD_NOTE).performScrollTo().assertIsDisplayed()
+        compose.onNodeWithTag("settings-plugin-switch").assertIsOn()
+    }
+
+    @Test fun oneToolIsSetAloneOnItsPage() {
+        val client = show(PhoneApp.code)
+        press("settings-tab-tools", "settings-tools-web", "settings-tool-WebFetch")
+        compose.onNodeWithText("Ask").performClick()
+        compose.onNodeWithText("Always block").performClick()
+        compose.waitForIdle()
+        assertEquals("tool.setPermission", client.hostCalls.last { it.first.startsWith("tool.set") }.first)
+        compose.onNodeWithText("Always block").assertIsDisplayed()
+        compose.onNodeWithContentDescription("Back").performClick()
+        compose.waitForIdle()
+        compose.onNodeWithText("Always allow").assertIsDisplayed()
+    }
+
+    @Test fun aPrivatePlaceAndADevicesNameAreTyped() {
+        show()
+        press("settings-tab-privacy")
+        compose.onNodeWithTag("settings-private-field").performScrollTo().performTextInput("~/Journal")
+        press("settings-private-add")
+        compose.onNodeWithText("~/Journal").assertIsDisplayed()
+        compose.onNodeWithContentDescription("Back").performClick()
+        compose.waitForIdle()
+        press("settings-tab-devices", "settings-device-laptop0000000002")
+        compose.onNodeWithTag("settings-device-name").performTextReplacement("Travel laptop")
+        press("settings-device-save")
+        compose.onAllNodesWithText("Travel laptop").onFirst().assertIsDisplayed()
+    }
+
+    @Test fun aTypedKeyIsMaskedAndGoneOnceSent() {
+        val client = show()
+        val value = UUID.randomUUID().toString()
+        press("settings-tab-keys", "settings-add-provider", "settings-provider-moss/model-mistral#0")
+        compose.onNodeWithTag("settings-key-field").performTextInput(value)
+        compose.waitForIdle()
+        val drawn = compose.onNodeWithTag("settings-key-field").fetchSemanticsNode().config[androidx.compose.ui.semantics.SemanticsProperties.EditableText].text
+        assertEquals("what is typed is drawn as dots", value.length, drawn.length)
+        assertFalse(drawn.any { it in value })
+        press("settings-key-save")
+        assertEquals(1, client.typedValuesTaken)
+        compose.onNodeWithTag("settings-add-provider").performScrollTo().assertIsDisplayed()
+    }
+
+    @Test fun aSearchOpensThePluginAndTheAddProviderPage() {
+        show()
+        compose.onNodeWithTag("settings-search").performTextInput("add a provider")
+        compose.onNodeWithText("Keys and sign-ins").performScrollTo().performClick()
+        compose.waitForIdle()
+        compose.onNodeWithTag("settings-provider-search").assertIsDisplayed()
+    }
+}

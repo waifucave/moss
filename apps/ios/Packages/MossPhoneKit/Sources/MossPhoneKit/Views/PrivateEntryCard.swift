@@ -29,6 +29,8 @@ private final class EntryField: UITextField {
 
 struct PrivateEntryField: UIViewRepresentable {
     let input: PrivateInput
+    var label = "Private value"
+    var placeholder: String?
 
     func makeUIView(context: Context) -> UITextField { makeField() }
 
@@ -47,7 +49,8 @@ struct PrivateEntryField: UIViewRepresentable {
         field.textContentType = nil
         field.adjustsFontForContentSizeCategory = true
         field.font = .preferredFont(forTextStyle: .body)
-        field.accessibilityLabel = "Private value"
+        field.accessibilityLabel = label
+        if let placeholder { field.attributedPlaceholder = NSAttributedString(string: placeholder, attributes: [.foregroundColor: UIColor(Theme.subtle)]) }
         field.accessibilityIdentifier = "private-entry-field"
         field.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
         input.field = field

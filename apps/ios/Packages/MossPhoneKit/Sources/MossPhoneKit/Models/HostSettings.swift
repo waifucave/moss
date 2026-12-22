@@ -1,0 +1,346 @@
+import Foundation
+
+// What Settings does on the paired environment beside its settings list, as the desktop's Settings does: plugins, one tool at a time,
+// the private files, the saved secrets, the providers with no key yet and the devices. Each request is one of the engine's own calls;
+// its answer is read here, every drawn string through the core's visible-text rule, and what goes back to the engine is kept exactly.
+
+/// One call of the engine's, and how its answer reads. A value the person typed for the secret store never travels this way:
+/// `EngineClient.saveSecret` and `saveProviderKey` have their own typed calls in the phone core.
+public struct HostRequest<Answer: Sendable>: Sendable {
+    public let method: String
+    /// The params as JSON.
+    public let params: String
+    let read: @Sendable (Data, @Sendable (String) -> String) throws -> Answer
+
+    public func answer(_ json: String, visible: @escaping @Sendable (String) -> String) throws -> Answer { try read(Data(json.utf8), visible) }
+}
+
+/// What became of a change: kept, or waiting for the person's answer on the engine's own card.
+public enum HostOutcome: Equatable, Sendable {
+    case applied
+    case card(String?)
+}
+
+/// One plugin of the environment, as its row draws it (`plugin.list`).
+public struct HostPlugin: Identifiable, Hashable, Sendable {
+    public enum State: String, Hashable, Sendable { case found, refused, invalid, off, waiting, running, stopped }
+    public var id: String
+    public var name: String
+    public var state: State
+    public var enabled: Bool
+    public var reason: String?
+    /// Where it came from: `bundled`, `index`, `npm`, `local`, `wrapped` or `dev`.
+    public var source: String
+    /// It brings a provider's models and nothing else: there are many, and they have a page of their own.
+    public var provider: Bool
+
+    public init(id: String, name: String, state: State = .running, enabled: Bool = true, reason: String? = nil, source: String = "bundled", provider: Bool = false) {
+        self.id = id; self.name = name; self.state = state; self.enabled = enabled; self.reason = reason; self.source = source; self.provider = provider
+    }
+
+    /// MOSS's own plugin this build can't run yet: its reason is all there is to it.
+    public var notYet: Bool { state == .off && reason == "not available in this build yet" }
+    private var part: Bool { id.contains("/") || id == "moss" }
+    /// MOSS's own parts and a plugin's parts have no notifications of their own to mute.
+    public var mutable: Bool { !part }
+    /// What came with MOSS is switched off, never removed; a development folder is removed at the environment.
+    public var removable: Bool { !part && source != "bundled" && source != "dev" }
+    public var stateWords: String {
+        switch state {
+        case .found: return "Waits for your OK"
+        case .refused: return "Refused"
+        case .invalid: return "Invalid"
+        case .off: return "Off"
+        case .waiting: return "Waiting"
+        case .running: return "On"
+        case .stopped: return "Stopped after an error"
+        }
+    }
+}
+
+public enum ToolPermission: String, CaseIterable, Hashable, Sendable {
+    case allow, ask, deny
+    public var title: String { self == .allow ? "Always allow" : self == .ask ? "Ask" : "Always block" }
+}
+
+public enum ToolAvailability: String, CaseIterable, Hashable, Sendable {
+    case off, onDemand = "on-demand", always
+    public var title: String { self == .off ? "Off" : self == .onDemand ? "On demand" : "Always on" }
+}
+
+/// What a card's "Always allow" kept for one bot's use of one tool.
+public struct HostToolRule: Hashable, Sendable {
+    public var bot: String
+    public var environments: [String]
+    public init(bot: String, environments: [String] = []) { self.bot = bot; self.environments = environments }
+}
+
+public struct HostTool: Identifiable, Hashable, Sendable {
+    public var id: String { name }
+    public var name: String
+    public var title: String
+    public var permission: ToolPermission
+    /// Nil from an engine that doesn't serve it.
+    public var availability: ToolAvailability?
+    /// What the plugin itself declares, marked as the default.
+    public var declared: ToolAvailability?
+    public var isNew: Bool
+    public var rules: [HostToolRule]
+    public init(name: String, title: String, permission: ToolPermission = .ask, availability: ToolAvailability? = nil, declared: ToolAvailability? = nil, isNew: Bool = false, rules: [HostToolRule] = []) {
+        self.name = name; self.title = title; self.permission = permission; self.availability = availability; self.declared = declared; self.isNew = isNew; self.rules = rules
+    }
+}
+
+/// One plugin's tools (`tool.permissions`).
+public struct HostToolGroup: Identifiable, Hashable, Sendable {
+    public var id: String { server }
+    public var plugin: String
+    public var name: String
+    public var server: String
+    public var tools: [HostTool]
+    public init(plugin: String, name: String, server: String, tools: [HostTool]) { self.plugin = plugin; self.name = name; self.server = server; self.tools = tools }
+    /// The value every tool shares, or nil when they are set apart.
+    public var permission: ToolPermission? { Set(tools.map(\.permission)).count == 1 ? tools.first?.permission : nil }
+    public var availability: ToolAvailability? { Set(tools.map(\.availability)).count == 1 ? tools.first?.availability ?? nil : nil }
+    public var offers: Bool { !tools.isEmpty && tools.allSatisfy { $0.availability != nil } }
+}
+
+/// One of the person's devices (`device.list`).
+public struct HostDevice: Identifiable, Hashable, Sendable {
+    public enum Kind: String, Hashable, Sendable { case environment = "Environment", phone = "Phone", browser = "Browser" }
+    public var id: String
+    public var name: String
+    public var kind: Kind
+    public var apps: [PhoneApp]
+    /// The environment this phone is linked to: it can't remove itself.
+    public var isSelf: Bool
+    public var isMain: Bool
+    public var online: Bool
+    public var lastSeen: Int64?
+    public init(id: String, name: String, kind: Kind = .environment, apps: [PhoneApp] = [], isSelf: Bool = false, isMain: Bool = false, online: Bool = false, lastSeen: Int64? = nil) {
+        self.id = id; self.name = name; self.kind = kind; self.apps = apps; self.isSelf = isSelf; self.isMain = isMain; self.online = online; self.lastSeen = lastSeen
+    }
+}
+
+/// A secret saved for the bots: named, never shown (`secret.saved`).
+public struct SavedSecret: Identifiable, Hashable, Sendable {
+    public var id: String { name }
+    public var name: String
+    public var purpose: String
+    public var lastUsed: Int64?
+    public init(name: String, purpose: String, lastUsed: Int64? = nil) { self.name = name; self.purpose = purpose; self.lastUsed = lastUsed }
+    /// The engine's own rule for a name.
+    public static func named(_ name: String) -> Bool { name.range(of: "^[A-Za-z0-9._-]{1,96}$", options: .regularExpression) != nil }
+}
+
+/// A provider that takes a key and has none yet (`plugin.auth.list`).
+public struct KeylessProvider: Identifiable, Hashable, Sendable {
+    public var id: String { "\(plugin)#\(index)" }
+    public var plugin: String
+    public var index: Int
+    public var name: String
+    public init(plugin: String, index: Int, name: String) { self.plugin = plugin; self.index = index; self.name = name }
+}
+
+/// One of a plugin's sign-ins that takes a key.
+public struct KeySignIn: Hashable, Sendable {
+    public var index: Int
+    public var secret: String?
+    public var stored: Bool
+    public init(index: Int, secret: String? = nil, stored: Bool = false) { self.index = index; self.secret = secret; self.stored = stored }
+}
+
+/// A read rule, as the place it names (`~/Private`).
+public struct ReadRule: Identifiable, Hashable, Sendable {
+    public var id: String { rule }
+    /// Handed back to the engine exactly.
+    public var rule: String
+    public var place: String
+    public init(rule: String, place: String? = nil) { self.rule = rule; self.place = place ?? Self.place(of: rule) }
+
+    public static func place(of rule: String) -> String {
+        guard rule.hasPrefix("Read("), rule.hasSuffix(")") else { return "Every file" }
+        var inner = String(rule.dropFirst(5).dropLast())
+        if inner.range(of: "^//[A-Za-z]:", options: .regularExpression) != nil { inner.removeFirst(2) }
+        else if inner.hasPrefix("//") { inner.removeFirst() }
+        if inner.count > 3, inner.hasSuffix("/**") { inner.removeLast(3) }
+        return inner.replacingOccurrences(of: #"\\+(.)"#, with: "$1", options: .regularExpression)
+    }
+}
+
+/// The paired environment runs a MOSS that keeps these pages to itself.
+public struct HostSettingsNotOffered: Error, Equatable, Sendable { public init() {} }
+/// A typed value wasn't confirmed as kept. It carries nothing of what was sent, nor of what the environment said.
+public struct NotSaved: Error, Equatable, Sendable { public init() {} }
+
+// MARK: The calls
+
+/// A `Text` of the engine's: a string, or one per language with English required.
+private struct Words: Decodable {
+    let text: String
+    init(from decoder: Decoder) throws {
+        let c = try decoder.singleValueContainer()
+        if let s = try? c.decode(String.self) { text = s; return }
+        let map = try c.decode([String: String].self)
+        text = map["en"] ?? map.values.sorted().first ?? ""
+    }
+}
+
+/// A row that can't be read is left out; the rest of its list stays.
+private struct Lossy<T: Decodable>: Decodable {
+    let rows: [T]
+    private struct Any_: Decodable {}
+    init(from decoder: Decoder) throws {
+        var c = try decoder.unkeyedContainer()
+        var out: [T] = []
+        while !c.isAtEnd { if let row = try? c.decode(T.self) { out.append(row) } else { _ = try c.decode(Any_.self) } }
+        rows = out
+    }
+}
+
+/// The answers as the engine sends them.
+private enum Wire {
+    struct PluginRow: Decodable { let id: String; let name: Words; let state: String; let enabled: Bool; let reason: String?; let source: String; let labels: [String]? }
+    struct PluginList: Decodable { let plugins: Lossy<PluginRow> }
+    struct SignInRow: Decodable { let index: Int; let method: String; let state: String; let secret: String? }
+    struct SignInList: Decodable { let auth: Lossy<SignInRow> }
+    struct RuleRow: Decodable { let bot: String; let computers: [String] }
+    struct ToolRow: Decodable { let name: String; let title: String?; let permission: String; let availability: String?; let declared: String?; let isNew: Bool?; let cardRules: Lossy<RuleRow> }
+    struct GroupRow: Decodable { let pluginId: String; let name: String; let server: String; let tools: Lossy<ToolRow> }
+    struct GroupList: Decodable { let plugins: Lossy<GroupRow> }
+    struct MutedList: Decodable { let muted: [String] }
+    struct RuleList: Decodable { let rules: [String] }
+    struct SecretRow: Decodable { let name: String; let purpose: String; let lastUsedHere: Double? }
+    struct SecretList: Decodable { let secrets: Lossy<SecretRow> }
+    struct DeviceRow: Decodable { let id: String; let name: String; let kind: String; let app: String?; let apps: [String]?; let runsCore: Bool?; let isThis: Bool; let isMain: Bool; let online: Bool; let lastSeenAt: Double? }
+    struct DeviceList: Decodable { let devices: Lossy<DeviceRow> }
+}
+
+private struct Changed: Decodable { let applied: Bool?; let card: String?; let ok: Bool? }
+
+public extension HostRequest {
+    private static func make(_ method: String, _ params: [String: Any] = [:], _ read: @escaping @Sendable (Data, @Sendable (String) -> String) throws -> Answer) -> Self {
+        let json = (try? JSONSerialization.data(withJSONObject: params, options: [.sortedKeys])) ?? Data("{}".utf8)
+        return HostRequest(method: method, params: String(decoding: json, as: UTF8.self), read: read)
+    }
+}
+
+public extension HostRequest where Answer == Void {
+    private static func change(_ method: String, _ params: [String: Any]) -> Self { make(method, params) { _, _ in } }
+    static func setMuted(_ plugin: String, _ muted: Bool) -> Self { change("notify.setMuted", ["pluginId": plugin, "muted": muted]) }
+    static func setTool(server: String, tool: String?, permission: ToolPermission) -> Self {
+        change("tool.setPermission", ["server": server, "permission": permission.rawValue].merging(tool.map { ["tool": $0] } ?? [:]) { a, _ in a })
+    }
+    static func setTool(server: String, tool: String?, availability: ToolAvailability) -> Self {
+        change("tool.setAvailability", ["server": server, "availability": availability.rawValue].merging(tool.map { ["tool": $0] } ?? [:]) { a, _ in a })
+    }
+    static func takeBack(server: String, tool: String, bot: String) -> Self { change("tool.takeBackRule", ["server": server, "tool": tool, "bot": bot]) }
+}
+
+public extension HostRequest where Answer == HostOutcome {
+    private static func change(_ method: String, _ params: [String: Any]) -> Self {
+        make(method, params) { data, _ in
+            let r = try JSONDecoder().decode(Changed.self, from: data)
+            if r.applied == false { return .card(r.card) }
+            guard r.applied == true || r.ok == true else { throw NotSaved() }
+            return .applied
+        }
+    }
+    static func setPlugin(_ id: String, enabled: Bool) -> Self { change("plugin.setEnabled", ["id": id, "enabled": enabled]) }
+    /// A plain field that asks on a card first. A key never goes this way.
+    static func setField(plugin: String, key: String, value: SettingValue) -> Self {
+        let v: Any
+        switch value {
+        case .bool(let b): v = b
+        case .number(let n): v = n
+        case .text(let s): v = s
+        case .null: v = NSNull()
+        }
+        return change("plugin.settings.set", ["id": plugin, "key": key, "value": v, "noSecret": true])
+    }
+    /// The engine always asks on its card before a plugin is removed.
+    static func removePlugin(_ id: String) -> Self { change("plugin.remove", ["id": id, "card": true]) }
+    static func renameDevice(_ id: String, name: String) -> Self { change("device.rename", ["id": id, "name": name]) }
+    static func makeMain(_ id: String) -> Self { change("main.set", ["device": id]) }
+    static func removeDevice(_ id: String) -> Self { change("device.revoke", ["id": id]) }
+}
+
+public extension HostRequest where Answer == [HostPlugin] {
+    static var plugins: Self {
+        make("plugin.list") { data, visible in
+            return try JSONDecoder().decode(Wire.PluginList.self, from: data).plugins.rows.compactMap { r in
+                guard let state = HostPlugin.State(rawValue: r.state), visible(r.id) == r.id else { return nil }
+                let name = visible(r.name.text)
+                return HostPlugin(id: r.id, name: name.isEmpty ? r.id : name, state: state, enabled: r.enabled, reason: r.reason.map(visible), source: r.source, provider: r.labels == ["Model"])
+            }
+        }
+    }
+}
+
+public extension HostRequest where Answer == [KeySignIn] {
+    static func signIns(_ plugin: String) -> Self {
+        make("plugin.auth.list", ["id": plugin]) { data, visible in
+            return try JSONDecoder().decode(Wire.SignInList.self, from: data).auth.rows.filter { $0.method == "api-key" && (0...31).contains($0.index) }
+                .map { KeySignIn(index: $0.index, secret: $0.secret.map(visible), stored: $0.state == "signed-in") }
+        }
+    }
+}
+
+public extension HostRequest where Answer == [HostToolGroup] {
+    static var tools: Self {
+        make("tool.permissions") { data, visible in
+            return try JSONDecoder().decode(Wire.GroupList.self, from: data).plugins.rows.compactMap { g in
+                guard visible(g.server) == g.server else { return nil }
+                let tools = g.tools.rows.compactMap { t -> HostTool? in
+                    guard let permission = ToolPermission(rawValue: t.permission), visible(t.name) == t.name else { return nil }
+                    return HostTool(name: t.name, title: visible(t.title ?? t.name), permission: permission, availability: t.availability.flatMap(ToolAvailability.init(rawValue:)),
+                                    declared: t.declared.map { $0 == "preload" ? .always : .onDemand }, isNew: t.isNew == true,
+                                    rules: t.cardRules.rows.filter { visible($0.bot) == $0.bot }.map { HostToolRule(bot: $0.bot, environments: $0.computers.map(visible)) })
+                }
+                return tools.isEmpty ? nil : HostToolGroup(plugin: g.pluginId, name: visible(g.name), server: g.server, tools: tools)
+            }
+        }
+    }
+}
+
+public extension HostRequest where Answer == [String] {
+    static var muted: Self {
+        make("notify.mutes") { data, _ in
+            return try JSONDecoder().decode(Wire.MutedList.self, from: data).muted
+        }
+    }
+}
+
+public extension HostRequest where Answer == [ReadRule] {
+    private static func rules(_ method: String, _ params: [String: Any] = [:]) -> Self {
+        make(method, params) { data, visible in
+            return try JSONDecoder().decode(Wire.RuleList.self, from: data).rules.map { ReadRule(rule: $0, place: visible(ReadRule.place(of: $0))) }
+        }
+    }
+    static var reads: Self { rules("reads.list") }
+    static func denyRead(_ place: String) -> Self { rules("reads.deny", ["rule": place]) }
+    static func allowRead(_ rule: String) -> Self { rules("reads.remove", ["rule": rule]) }
+}
+
+public extension HostRequest where Answer == [SavedSecret] {
+    private static func list(_ method: String, _ params: [String: Any] = [:]) -> Self {
+        make(method, params) { data, visible in
+            return try JSONDecoder().decode(Wire.SecretList.self, from: data).secrets.rows.filter { SavedSecret.named($0.name) }
+                .map { SavedSecret(name: $0.name, purpose: visible($0.purpose), lastUsed: $0.lastUsedHere.map { Int64($0) }) }
+        }
+    }
+    static var secrets: Self { list("secret.saved") }
+    static func removeSecret(_ name: String) -> Self { list("secret.remove", ["name": name]) }
+}
+
+public extension HostRequest where Answer == [HostDevice] {
+    static var devices: Self {
+        make("device.list") { data, visible in
+            return try JSONDecoder().decode(Wire.DeviceList.self, from: data).devices.rows.map { r in
+                HostDevice(id: r.id, name: visible(r.name), kind: r.kind == "phone" ? .phone : r.kind == "browser" ? .browser : .environment,
+                           apps: (r.apps ?? r.app.map { [$0] } ?? []).compactMap { $0 == "moss" ? .moss : $0 == "code" ? .code : nil },
+                           isSelf: r.isThis, isMain: r.isMain, online: r.online || r.isThis, lastSeen: r.lastSeenAt.map { Int64($0) })
+            }
+        }
+    }
+}

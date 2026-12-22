@@ -388,6 +388,7 @@ public struct MossRoot: View {
                         model: settings,
                         appName: "MOSS",
                         simulatedCamera: !real,
+                        cards: cards,
                         onHostChanged: { next, removed in switchToHost(next, removedHostID: removed) },
                         onUnpaired: { switchToHost(nil) },
                         onDone: { showSettings = false }
@@ -815,6 +816,7 @@ public struct MossCodeRoot: View {
                         model: settings,
                         appName: "MOSS Code",
                         simulatedCamera: !real,
+                        cards: cards,
                         onHostChanged: { next, removed in switchToHost(next, removedHostID: removed) },
                         onUnpaired: { switchToHost(nil) },
                         onDone: { showSettings = false }

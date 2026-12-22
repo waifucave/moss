@@ -124,6 +124,13 @@ public protocol EngineClient: AnyObject, Sendable {
     func settingsChoices(computer: String, list: String) async throws -> [SettingChoice]
     /// `settings.set`: changes one setting on the environment that owns it; answers with the updated entry.
     func settingsSet(computer: String, id: String, value: SettingValue, confirmed: Bool) async throws -> SettingsEntry
+    /// What Settings does on the paired environment beside the list (`HostRequest`). Throws `HostSettingsNotOffered` on an older
+    /// MOSS and `SettingsRefused` with the engine's words when it says no.
+    func host<A: Sendable>(_ request: HostRequest<A>) async throws -> A
+    /// `secret.save`: the value goes once over the live link to the environment's secret store. Throws `NotSaved` for anything else.
+    func saveSecret(name: String, purpose: String, value: String) async throws
+    /// `plugin.auth.signIn` with a provider's key, once over the live link: whether the key was taken.
+    func saveProviderKey(plugin: String, index: Int, key: String) async throws -> Bool
 
     /// The state of the link now (`events()` tells the changes), and forgetting this computer.
     func connectionState() async -> ConnectionState
@@ -230,6 +237,9 @@ public extension EngineClient {
     func settingsList(computer: String? = nil) async throws -> [SettingsComputerList] { throw SettingsNotOffered() }
     func settingsChoices(computer: String, list: String) async throws -> [SettingChoice] { throw SettingsNotOffered() }
     func settingsSet(computer: String, id: String, value: SettingValue, confirmed: Bool) async throws -> SettingsEntry { throw SettingsNotOffered() }
+    func host<A: Sendable>(_ request: HostRequest<A>) async throws -> A { throw HostSettingsNotOffered() }
+    func saveSecret(name: String, purpose: String, value: String) async throws { throw NotSaved() }
+    func saveProviderKey(plugin: String, index: Int, key: String) async throws -> Bool { throw NotSaved() }
     /// Single-host fallback for clients that do not track multiple hosts.
     func hosts() async -> [PairedHost] {
         guard let c = await pairedComputer else { return [] }

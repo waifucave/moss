@@ -60,7 +60,19 @@ test("saved secrets: the person adds, replaces and removes one in Settings; no a
   ];
   expect(answers[2]).toEqual({ secrets: [{ name: "calendar", purpose: "Read and write it", lastUsedHere: null }] });
   expect(JSON.stringify(answers).includes(value)).toBe(false);
-  await expect(m["secret.saved"]!({}, { caller: { kind: "user", client: "ios", device: "phone" } })).rejects.toThrow();
   expect(await m["secret.remove"]!({ name: "calendar" }, app)).toEqual({ secrets: [] });
   expect(changes).toBe(3);
+});
+
+test("saved secrets from a phone: a paired one adds, lists and removes as Settings does; one that isn't paired any more is refused", async () => {
+  const phone = { caller: { kind: "user", client: "ios", device: "phone" } } as const;
+  const value = crypto.randomUUID();
+  let paired = true;
+  const m = new SecretPrompts(new MemorySecretStore(), () => {}).methods((device) => paired && device === "phone");
+  const saved = await m["secret.save"]!({ name: "calendar", purpose: "Read the calendar", value }, phone);
+  expect(saved).toEqual({ secrets: [{ name: "calendar", purpose: "Read the calendar", lastUsedHere: null }] });
+  expect(JSON.stringify(saved).includes(value)).toBe(false);
+  expect(await m["secret.remove"]!({ name: "calendar" }, phone)).toEqual({ secrets: [] });
+  paired = false;
+  await expect(m["secret.saved"]!({}, phone)).rejects.toThrow("isn't paired");
 });
