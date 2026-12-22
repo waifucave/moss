@@ -15,6 +15,7 @@ import type { BotItem, ConversationItem, ToolCall } from "../client/types";
 import {
   APPROVAL_PENDING,
   APPROVAL_STATES,
+  NO_INTERNET,
   OTHER_CARDS,
   ATTACHMENTS,
   BASIC,
@@ -182,6 +183,11 @@ export const stories: Story[] = [
     title: "A plugin's confirm and a sign-in link",
     notes: "Lane B's confirm card names the asking plugin, its id and source in the sealed source field; the elicitation card seals the link's host and the link itself. One sealed button per option.",
     render: () => <View items={OTHER_CARDS} />,
+  },
+  {
+    id: "conversation/no-internet",
+    title: "No internet: Wait, or the local model",
+    render: () => <View items={NO_INTERNET} />,
   },
   {
     id: "conversation/questions",

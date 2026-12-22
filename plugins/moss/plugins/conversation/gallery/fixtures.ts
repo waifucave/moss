@@ -247,6 +247,17 @@ export const OTHER_CARDS: ConversationItem[] = [
   }),
 ];
 
+/** The one card with no internet: its title, one sentence, Wait and Allow, and nothing to open. */
+export const NO_INTERNET_CARD = "card-no-internet";
+export const NO_INTERNET: ConversationItem[] = [
+  user(at(0, 16, 7), "What does this folder build?"),
+  note(at(0, 16, 7), "No internet. This is sent when the connection is back.", { tone: "info" }),
+  approval(at(0, 16, 7), {
+    cardId: NO_INTERNET_CARD, cardKind: "change", subject: "local-model",
+    options: [{ id: "wait", kind: "deny" }, { id: "allow", kind: "approve" }],
+  }),
+];
+
 export const APPROVAL_STATES: ConversationItem[] = [
   approval(at(0, 9, 0), { cardId: "card-approved", state: "approved", answeredOn: "iPhone" }),
   approval(at(0, 9, 5), { cardId: "card-denied", state: "denied", answeredOn: "Studio" }),
@@ -258,6 +269,7 @@ export const APPROVAL_STATES: ConversationItem[] = [
 ];
 
 export const SEALED_CARDS: Record<string, SealedCardData> = {
+  [NO_INTERNET_CARD]: { title: "No internet. Use the local model instead?", what: "LFM3-VL 2B answers until the connection is back." },
   [APPROVAL_PENDING_CARD]: {
     title: "Run a command on Studio",
     summary: "Alpha wants to run a command on Studio",
