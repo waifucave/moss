@@ -348,7 +348,7 @@ index 3aa76a0..5a1c305 100644
      let Some(id) = app.session.active() else {
          show_no_photo(app, ui, canvas);
 diff --git a/crates/ui-egui/src/panels/detail/filmstrip.rs b/crates/ui-egui/src/panels/detail/filmstrip.rs
-index 2f917ce..370da14 100644
+index 2f917ce..4b4e5b0 100644
 --- a/crates/ui-egui/src/panels/detail/filmstrip.rs
 +++ b/crates/ui-egui/src/panels/detail/filmstrip.rs
 @@ -57,8 +57,11 @@ pub(super) fn film_label(name: &str) -> String {
@@ -365,6 +365,30 @@ index 2f917ce..370da14 100644
      let ids = app.session.visible_cloned();
      let active = app.session.selection.active;
      let cell_w = 120.0;
+@@ -108,6 +111,8 @@ pub(crate) fn filmstrip(app: &mut LightcraftApp, ui: &mut egui::Ui, r: Rect) {
+                 t.cell_selected
+             } else if resp.hovered() {
+                 t.cell_selected.gamma_multiply(0.6)
++            } else if crate::moss_quiet::hosted() {
++                crate::moss_quiet::palette().card
+             } else {
+                 t.canvas
+             };
+diff --git a/crates/ui-egui/src/panels/edit/histogram.rs b/crates/ui-egui/src/panels/edit/histogram.rs
+index 875053c..513dab0 100644
+--- a/crates/ui-egui/src/panels/edit/histogram.rs
++++ b/crates/ui-egui/src/panels/edit/histogram.rs
+@@ -78,7 +78,9 @@ pub(crate) fn histogram(app: &mut LightcraftApp, ui: &mut egui::Ui, id: PhotoId)
+     crate::widgets::announce(&resp, crate::i18n::tr("Histogram"));
+     register(ui, "histogram", r);
+     let p = ui.painter();
+-    p.rect_filled(r, 0.0, t.button);
++    if !crate::moss_quiet::hosted() {
++        p.rect_filled(r, 0.0, t.button);
++    }
+     let plot = Rect::from_min_max(r.min + vec2(0.0, 6.0), pos2(r.right(), r.bottom() - 26.0 - legend));
+     // Lightroom Classic's tonal zones (Blacks / Shadows / Exposure / Highlights / Whites across the
+     // plot): a drag over one moves its control (the band and the readout show which and how far), a
 diff --git a/crates/ui-egui/src/panels/empty_library.rs b/crates/ui-egui/src/panels/empty_library.rs
 index c26c87f..66c61ad 100644
 --- a/crates/ui-egui/src/panels/empty_library.rs
@@ -378,10 +402,20 @@ index c26c87f..66c61ad 100644
      {
          app.toast_error(ui.ctx(), e);
 diff --git a/crates/ui-egui/src/panels/grid.rs b/crates/ui-egui/src/panels/grid.rs
-index 891488f..0e17a13 100644
+index 891488f..3bee8a7 100644
 --- a/crates/ui-egui/src/panels/grid.rs
 +++ b/crates/ui-egui/src/panels/grid.rs
-@@ -385,7 +385,7 @@ fn show_inner(app: &mut LightcraftApp, ui: &mut egui::Ui) {
+@@ -351,6 +351,9 @@ fn show_inner(app: &mut LightcraftApp, ui: &mut egui::Ui) {
+         }
+         return;
+     }
++    // MOSS: the photos keep clear of the panel's edges.
++    let mut inset = ui.new_child(egui::UiBuilder::new().id_salt("grid-inset").max_rect(crate::quiet::inset(ui.available_rect_before_wrap())));
++    let ui = &mut inset;
+     let ppp = ui.ctx().pixels_per_point();
+     let square = app.ui.view == ViewMode::SquareGrid;
+     let target = app.ui.thumb_size;
+@@ -385,7 +388,7 @@ fn show_inner(app: &mut LightcraftApp, ui: &mut egui::Ui) {
          }
      };
      let stacks = app.caches.grid.stacks(stats, &app.session.catalog, generation);
@@ -390,7 +424,7 @@ index 891488f..0e17a13 100644
      let active = app.session.selection.active;
      // bring the active photo into view when it changes (keyboard, click, command) or the grid
      // comes back on screen; otherwise the scroll position is the user's
-@@ -422,6 +422,9 @@ fn show_inner(app: &mut LightcraftApp, ui: &mut egui::Ui) {
+@@ -422,6 +425,9 @@ fn show_inner(app: &mut LightcraftApp, ui: &mut egui::Ui) {
                  visible_ids.insert(id);
                  let r = rect.translate(origin.to_vec2());
                  let onscreen = rect.intersects(viewport);
@@ -400,7 +434,7 @@ index 891488f..0e17a13 100644
                  cell(app, ui, id, r, CellView { square, onscreen, ppp, stack: stacks.get(&id).copied() });
              }
          }
-@@ -1155,7 +1158,7 @@ pub fn drag_feedback(app: &mut LightcraftApp, ctx: &egui::Context) {
+@@ -1155,7 +1161,7 @@ pub fn drag_feedback(app: &mut LightcraftApp, ctx: &egui::Context) {
          ctx,
          |ui| {
              egui::Frame::NONE.fill(t.accent).corner_radius(10.0).inner_margin(egui::Margin::symmetric(9, 3)).show(ui, |ui| {
@@ -502,10 +536,10 @@ index 21b501f..7a9110d 100644
      if std::mem::take(&mut app.ui.focus_search) {
 diff --git a/crates/ui-egui/src/quiet.rs b/crates/ui-egui/src/quiet.rs
 new file mode 100644
-index 0000000..432c1ad
+index 0000000..a0ccf04
 --- /dev/null
 +++ b/crates/ui-egui/src/quiet.rs
-@@ -0,0 +1,609 @@
+@@ -0,0 +1,619 @@
 +//! MOSS: the Photo library in the Quiet style (vendor/craft/README.md). The photos fill the panel; one bar of tools, a
 +//! bubble at the photo picked in the grid, and the library, the edits and every other panel as a card that shows when
 +//! asked for. Only in MOSS's panel ([`crate::moss_quiet::hosted`]).
@@ -573,6 +607,11 @@ index 0000000..432c1ad
 +        return None;
 +    }
 +    STATE.with_borrow(|s| s.film.map(|film| (full, film)))
++}
++
++/// Where the photos of the grid lie: in line with the name over them.
++pub(crate) fn inset(area: Rect) -> Rect {
++    if parts::hosted() { area.shrink2(vec2(12.0, 0.0)) } else { area }
 +}
 +
 +/// Room at the end of a list of photos, so its last row comes clear of the bar.
@@ -1020,6 +1059,11 @@ index 0000000..432c1ad
 +    let cy = r.center().y;
 +    let width = ui.painter().layout_no_wrap(shown.clone(), font(), p.muted).rect.width();
 +    let one = Rect::from_min_max(pos2(r.min.x + 6.0, cy - 15.0), pos2(r.min.x + 22.0 + width, cy + 15.0));
++    if !single {
++        // Over the photos of the grid it rests on a ground of its own.
++        let ground = Rect::from_min_max(one.min, pos2(one.max.x + if app.ui.view == ViewMode::Survey { 0.0 } else { 62.0 }, one.max.y));
++        parts::surface(ui.painter(), ground, parts::CARD_R, look);
++    }
 +    let resp = parts::cell(ui, one, ui.scope_id().with("quiet_count"), false, look);
 +    resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, &shown));
 +    ui.painter().text(pos2(one.min.x + 8.0, cy), Align2::LEFT_CENTER, &shown, font(), p.muted);
