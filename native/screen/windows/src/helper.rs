@@ -15,6 +15,7 @@ use moss_screen_core::events::*;
 use moss_screen_core::input::Injector;
 use moss_screen_core::pacer::{Pacer, PacerAction, StreamCounters};
 use moss_screen_core::pictures::{self, Image, PixelFormat};
+use moss_screen_core::refiner::Refiner;
 use moss_screen_core::scaling;
 use moss_screen_core::stills::{StillsPlan, DEFAULT_MAX_FPS, TICK_MS};
 use moss_screen_core::wire::{self, EndReason, StreamCodec, StreamFrame, WireReader, TYPE_CONTROL};
@@ -99,6 +100,7 @@ struct Stream {
     cap: Capture,
     mode: Mode,
     pacer: Pacer,
+    refiner: Refiner,
     counters: StreamCounters,
     started: Instant,
     scale: Option<f64>,
@@ -280,6 +282,7 @@ impl Helper {
             cap,
             mode,
             pacer: Pacer::new(i64::from(op.window), op.max_kbps, now),
+            refiner: Refiner::new(out_size.0, out_size.1),
             counters: StreamCounters::default(),
             started: Instant::now(),
             scale: op.scale,
@@ -430,6 +433,7 @@ impl Stream {
             return;
         }
         self.out_size = want;
+        self.refiner = Refiner::new(self.out_size.0, self.out_size.1);
         self.config_sent = false;
         self.first = true;
         let mut fall_back = false;
@@ -486,8 +490,16 @@ impl Stream {
 
     fn encode_if_due(&mut self, out: &mut Out, now_ms: f64) -> Result<(), String> {
         let real = self.dirty || self.want_key || self.first;
-        if !(real || self.owes_output()) || now_ms < self.next_encode_ms || !self.cap.has_picture() {
+        if now_ms < self.next_encode_ms || !self.cap.has_picture() {
             return Ok(());
+        }
+        if !real && !self.owes_output() {
+            // The screen stands still: its last picture is made sharper.
+            let (again, bitrate) = self.refiner.tick(self.pacer.outstanding() == 0, self.pacer.kbps(), now_ms);
+            self.encoder_bitrate(bitrate);
+            if !again {
+                return Ok(());
+            }
         }
         // With as many pictures out as the link takes, this one is not encoded yet: the newest is, once an ack made room.
         if real && !self.first && !self.want_key {
@@ -508,6 +520,9 @@ impl Stream {
             if !ok {
                 self.counters.busy += 1;
                 return Ok(());
+            }
+            if self.refiner.on_picture(now_ms) {
+                self.encoder_bitrate(Some(self.pacer.kbps()));
             }
         } else if self.nv12.is_empty() {
             return Ok(());
@@ -562,7 +577,12 @@ impl Stream {
         if let Some(frame) = StreamFrame::frame(f.ts_us, f.key, &f.data) {
             out.video(&frame);
             self.counters.record_sent(f.data.len(), f.key);
+            self.refiner.on_sent(f.data.len(), self.pacer.kbps(), now_ms);
         }
+    }
+
+    fn encoder_bitrate(&mut self, kbps: Option<u32>) {
+        self.apply(PacerAction { new_kbps: kbps, ..Default::default() });
     }
 
     fn stills_tick(&mut self, out: &mut Out, now_ms: f64) {

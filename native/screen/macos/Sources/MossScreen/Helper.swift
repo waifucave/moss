@@ -216,12 +216,13 @@ final class Helper: @unchecked Sendable {
         nextIndex = 0; tsByIndex = [:]; wantKey = false; lastPB = nil; waiting = false; configSent = false
         width = w; height = h; sent = 0; bytesSent = 0; keyframes = 0; busy = 0
         startNs = Clock.nowNs()
+        refiner = Refiner(pixels: w * h)
         running = true
         lock.unlock()
         enc?.onFrame = { [weak self] f in self?.encoded(f) }
         enc?.onDropped = { [weak self] index in
             guard let self = self else { return }
-            self.lock.lock(); self.tsByIndex[index] = nil; self.lock.unlock()
+            self.lock.lock(); self.tsByIndex[index] = nil; self.refiner.onLeftOut(); self.lock.unlock()
         }
         captureFps = isStills ? 2 : fps
         captureDisplay = d.id
@@ -237,7 +238,7 @@ final class Helper: @unchecked Sendable {
         send(event: ["ev": "started", "display": Int(d.id), "width": w, "height": h, "scale": d.scale, "fps": isStills ? (rawFps ?? StillsPlan.defaultFps) : Double(fps),
                      "maxKbps": maxKbps, "window": window, "encoder": enc?.encoderID ?? "jpeg", "hardware": enc?.hardware ?? false,
                      "codec": isStills ? "jpeg" : "h264", "outputScale": Double(w) / Double(max(1, d.pixelWidth))])
-        if isStills { startStillsTimer() }
+        if isStills { startStillsTimer() } else { startRefineTimer() }
         startStatsTimer()
     }
 
@@ -313,6 +314,7 @@ final class Helper: @unchecked Sendable {
         lock.unlock()
         statsTimer?.cancel(); statsTimer = nil
         stillsTimer?.cancel(); stillsTimer = nil
+        refineTimer?.cancel(); refineTimer = nil
         if reason != "restarted" { awake.release() }
         guard was else { return }
         if let cap = cap { _ = try? Blocking.run { await cap.stop() } }
@@ -334,8 +336,36 @@ final class Helper: @unchecked Sendable {
         lastPBNs = arrivedNs
         if stills { stillsPlan?.markChanged(); lock.unlock(); return }
         waiting = true
+        let back = refiner.onPicture(nowMs: nowMs()) ? pacer?.kbps : nil
         lock.unlock()
+        if let k = back { apply(PacerAction(send: false, requestKeyframe: false, newKbps: k)) }
         pump()
+    }
+
+    // MARK: a screen that stands still
+
+    private var refiner = Refiner(pixels: 0)
+    private var refineTimer: DispatchSourceTimer?
+
+    private func startRefineTimer() {
+        let t = DispatchSource.makeTimerSource(queue: work)
+        t.schedule(deadline: .now() + .milliseconds(100), repeating: .milliseconds(50), leeway: .milliseconds(10))
+        t.setEventHandler { [weak self] in self?.refine() }
+        refineTimer = t
+        t.resume()
+    }
+
+    private func refine() {
+        lock.lock()
+        guard running, !stills, !waiting, let pb = lastPB, let p = pacer, let enc = encoder else { lock.unlock(); return }
+        let was = refiner.on
+        let due = refiner.due(idle: tsByIndex.isEmpty && p.outstanding == 0, kbps: p.kbps, nowMs: nowMs())
+        let over = !due && refiner.finished()
+        let own = p.kbps
+        lock.unlock()
+        if due, !was, own < Refiner.kbps { enc.setBitrate(kbps: Refiner.kbps) }
+        if over { enc.setBitrate(kbps: own) }
+        if due { submit(pb, arrivedNs: Clock.nowNs()) }
     }
 
     /// Encodes the newest picture when one waits and the link takes another; asked when a picture comes, when one leaves the encoder, at each
@@ -386,6 +416,7 @@ final class Helper: @unchecked Sendable {
             out += Wire.video(StreamFrame.frame(timestampUs: ts, key: f.keyframe, annexB: f.bytes))
             sent += 1
             bytesSent += f.bytes.count
+            refiner.onSent(bytes: f.bytes.count, kbps: p.kbps, nowMs: nowMs())
             if f.keyframe { keyframes += 1 }
         }
         lock.unlock()

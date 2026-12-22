@@ -13,6 +13,7 @@ use moss_screen_core::control::StartOp;
 use moss_screen_core::events::{Cursor, ErrorMessage, Event, RestoreToken, StopReason, Started, Stopped, Waiting};
 use moss_screen_core::pacer::{Pacer, PacerAction, StreamCounters};
 use moss_screen_core::pictures::{self, Image, PixelFormat};
+use moss_screen_core::refiner::Refiner;
 use moss_screen_core::scaling;
 use moss_screen_core::stills::StillsPlan;
 use moss_screen_core::wire::{EndReason, StreamCodec, StreamFrame};
@@ -256,7 +257,7 @@ fn watch(op: &StartOp, opened: super::portal::Opened, portal: &mut Portal, annou
     // Cursor positions go out on the display the helper listed.
     let to_listed = (f64::from(announced.0.max(1)) / f64::from(size.0.max(1)), f64::from(announced.1.max(1)) / f64::from(size.1.max(1)));
     let start = Instant::now();
-    let mut s = Sender { ctl: ctl.clone(), out_w, out_h, config_sent: false, first: true, have_last: false, pending: false, i420: Vec::new(), bgra: Vec::new(), pic_w: pw_w, pic_h: pw_h };
+    let mut s = Sender { ctl: ctl.clone(), out_w, out_h, config_sent: false, first: true, have_last: false, refiner: Refiner::new(out_w, out_h), pending: false, i420: Vec::new(), bgra: Vec::new(), pic_w: pw_w, pic_h: pw_h };
     let mut last_capture: Option<Instant> = None;
     let mut next_stats = Instant::now() + Duration::from_secs(1);
     let mut seen_shapes: HashSet<String> = HashSet::new();
@@ -346,6 +347,7 @@ struct Sender {
     config_sent: bool,
     first: bool,
     have_last: bool,
+    refiner: Refiner,
     /// A changed picture not yet captured: a change inside the frame interval, or a picture that did not go out (the encoder skipped it,
     /// or the pacer held it, offered again after `RETRY_AFTER`). Kept until a capture is made, so the last change of a burst is never lost
     /// on a screen that then goes still (PipeWire sends nothing more).
@@ -362,7 +364,20 @@ impl Sender {
         let interval = Duration::from_micros(1_000_000 / u64::from(fps.max(1)));
         self.pending |= changed;
         let due = self.first || (self.pending && last_capture.is_none_or(|t| now.saturating_duration_since(t) >= interval));
-        if !due && !(key_req && self.have_last) {
+        let mut again = false;
+        if !due && !key_req && self.have_last {
+            // The screen stands still: its last picture is made sharper.
+            let (idle, kbps) = {
+                let p = self.ctl.pacer.lock().unwrap_or_else(|e| e.into_inner());
+                (p.outstanding() == 0, p.kbps())
+            };
+            let (go, bitrate) = self.refiner.tick(idle, kbps, crate::now_ms());
+            if let Some(k) = bitrate {
+                enc.set_bitrate(k);
+            }
+            again = go;
+        }
+        if !due && !again && !(key_req && self.have_last) {
             if key_req {
                 self.ctl.want_key.store(true, Ordering::SeqCst);
             }
@@ -383,12 +398,18 @@ impl Sender {
             bgra_to_i420(&self.bgra, w, h, w * 4, self.out_w as usize, self.out_h as usize, &mut self.i420);
             self.ctl.counters.lock().unwrap_or_else(|e| e.into_inner()).captured += 1;
             self.have_last = true;
+            if self.refiner.on_picture(crate::now_ms()) {
+                enc.set_bitrate(self.ctl.pacer.lock().unwrap_or_else(|e| e.into_inner()).kbps());
+            }
         }
         let force = self.first || key_req;
         let ts_us = t0.elapsed().as_micros() as i64;
         let frame = match enc.encode(&self.i420, force, ts_us / 1000) {
             Ok(Some(f)) => f,
             Ok(None) => {
+                if again {
+                    return Ok(());
+                }
                 self.ctl.counters.lock().unwrap_or_else(|e| e.into_inner()).busy += 1;
                 if force {
                     self.ctl.want_key.store(true, Ordering::SeqCst);
@@ -425,6 +446,8 @@ impl Sender {
         }
         out::videos(&frames);
         self.ctl.counters.lock().unwrap_or_else(|e| e.into_inner()).record_sent(frame.annexb.len(), frame.key);
+        let kbps = self.ctl.pacer.lock().unwrap_or_else(|e| e.into_inner()).kbps();
+        self.refiner.on_sent(frame.annexb.len(), kbps, crate::now_ms());
         Ok(())
     }
 

@@ -67,13 +67,12 @@ public final class GuideView: NSView {
         all.orientation = .vertical
         all.alignment = .trailing
         all.spacing = 14
-        all.edgeInsets = NSEdgeInsets(top: 14, left: 16, bottom: 16, right: 16)
         all.translatesAutoresizingMaskIntoConstraints = false
         addSubview(all)
         NSLayoutConstraint.activate([
             icon.widthAnchor.constraint(equalToConstant: 52), icon.heightAnchor.constraint(equalToConstant: 52),
-            all.leadingAnchor.constraint(equalTo: leadingAnchor), all.trailingAnchor.constraint(equalTo: trailingAnchor),
-            all.topAnchor.constraint(equalTo: topAnchor), all.bottomAnchor.constraint(equalTo: bottomAnchor),
+            all.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 16), all.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -16),
+            all.topAnchor.constraint(equalTo: topAnchor, constant: 14), all.bottomAnchor.constraint(equalTo: bottomAnchor, constant: -16),
             widthAnchor.constraint(equalToConstant: GuideView.width),
             top.widthAnchor.constraint(equalToConstant: GuideView.width - 32),
         ])

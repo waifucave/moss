@@ -9,6 +9,7 @@ use moss_screen_core::control::StartOp;
 use moss_screen_core::events::{Cursor, ErrorMessage, Event, StopReason, Started, Stopped};
 use moss_screen_core::pacer::{Pacer, PacerAction, StreamCounters};
 use moss_screen_core::pictures::{self, Image, PixelFormat};
+use moss_screen_core::refiner::Refiner;
 use moss_screen_core::scaling;
 use moss_screen_core::stills::StillsPlan;
 use moss_screen_core::wire::{EndReason, StreamCodec, StreamFrame};
@@ -120,6 +121,7 @@ struct Worker {
     damage: u32,
     i420: Vec<u8>,
     have_last: bool,
+    refiner: Refiner,
     config_sent: bool,
     first: bool,
     seen_shapes: HashSet<String>,
@@ -226,6 +228,7 @@ pub fn start(op: &StartOp) -> Result<StreamHandle, String> {
         damage: damage_id,
         i420: Vec::new(),
         have_last: false,
+        refiner: Refiner::new(out_w, out_h),
         config_sent: false,
         first: true,
         seen_shapes: HashSet::new(),
@@ -307,7 +310,20 @@ impl Worker {
         let key_req = self.shared.want_key.swap(false, Ordering::SeqCst);
         let interval = Duration::from_micros(1_000_000 / u64::from(self.fps.max(1)));
         let due = self.first || (*changed && last_capture.is_none_or(|t| now.duration_since(t) >= interval));
-        if !due && !(key_req && self.have_last) {
+        let mut again = false;
+        if !due && !key_req && self.have_last {
+            // The screen stands still: its last picture is made sharper.
+            let (idle, kbps) = {
+                let p = self.shared.pacer.lock().unwrap_or_else(|e| e.into_inner());
+                (p.outstanding() == 0, p.kbps())
+            };
+            let (go, bitrate) = self.refiner.tick(idle, kbps, crate::now_ms());
+            if let (Some(k), Mode::Video(e)) = (bitrate, &mut self.mode) {
+                e.set_bitrate(k);
+            }
+            again = go;
+        }
+        if !due && !again && !(key_req && self.have_last) {
             if key_req {
                 // Nothing to encode yet: ask again next tick.
                 self.shared.want_key.store(true, Ordering::SeqCst);
@@ -327,6 +343,12 @@ impl Worker {
             *last_capture = Some(now);
             self.capture_to_i420()?;
             self.have_last = true;
+            if self.refiner.on_picture(crate::now_ms()) {
+                let own = self.shared.pacer.lock().unwrap_or_else(|e| e.into_inner()).kbps();
+                if let Mode::Video(e) = &mut self.mode {
+                    e.set_bitrate(own);
+                }
+            }
         }
         let force = self.first || key_req;
         let ts_us = t0.elapsed().as_micros() as i64;
@@ -334,6 +356,9 @@ impl Worker {
         let frame = match enc.encode(&self.i420, force, ts_us / 1000) {
             Ok(Some(f)) => f,
             Ok(None) => {
+                if again {
+                    return Ok(());
+                }
                 self.shared.counters.lock().unwrap_or_else(|e| e.into_inner()).busy += 1;
                 if force {
                     self.shared.want_key.store(true, Ordering::SeqCst);
@@ -373,6 +398,8 @@ impl Worker {
         }
         out::videos(&frames);
         self.shared.counters.lock().unwrap_or_else(|e| e.into_inner()).record_sent(frame.annexb.len(), frame.key);
+        let kbps = self.shared.pacer.lock().unwrap_or_else(|e| e.into_inner()).kbps();
+        self.refiner.on_sent(frame.annexb.len(), kbps, crate::now_ms());
         Ok(())
     }
 
