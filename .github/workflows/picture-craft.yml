@@ -63,7 +63,8 @@ permissions:
   packages: read
 
 concurrency:
-  group: picture-craft-${{ github.ref }}-${{ inputs.os }}
+  # The rows and the pictures of one system can run beside each other.
+  group: picture-craft-${{ github.ref }}-${{ inputs.os }}-${{ inputs.rows || 'pictures' }}
   cancel-in-progress: true
 
 jobs:
