@@ -398,7 +398,7 @@ export class MossEngine {
   private summaries = new Map<string, BotSummary>();
   private activity = new Map<string, ActivityView>();
   /** The pending cards MOSS knows (ids, bots, kinds), and where the router put each. */
-  private cards = new Map<string, { id: string; bot?: string; kind: string; change?: string; origin?: string }>();
+  private cards = new Map<string, { id: string; bot?: string; kind: string; change?: string; origin?: string; small?: true }>();
   private placements = new Map<string, CardPlacement>();
   /** The cards a `card_placed` event placed on this connection (an event always wins over a `card.placement` answer,
    *  which may have been taken before it), and the cards resolved on it (a late answer never brings one back): MOSS
@@ -542,7 +542,7 @@ export class MossEngine {
       if (!this.sealed.isPending(c.id)) continue;
       const p = this.placements.get(c.id);
       if (p === undefined || (p.kind !== "conversation" && p.kind !== "strip") || p.program !== "moss" || p.window !== MAIN_WINDOW_ID) continue;
-      cards.push({ id: c.id, ...(c.bot !== undefined ? { bot: c.bot } : {}), kind: c.kind, ...(c.kind === "change" && c.origin === "user" && c.change === "device-add" ? { own: true as const } : {}), place: p.kind });
+      cards.push({ id: c.id, ...(c.bot !== undefined ? { bot: c.bot } : {}), kind: c.kind, ...(c.kind === "change" && c.origin === "user" && c.change === "device-add" ? { own: true as const } : {}), ...(c.small === true ? { small: true as const } : {}), place: p.kind });
     }
     const talk = "command" in this.talk ? { ready: true as const, ...(this.speaking ? { speaking: true } : {}) } : { ready: false as const, why: this.talk.why };
     // The engine's offer to copy an old install's home comes first: the setup guide waits while it is pending.
@@ -1006,9 +1006,9 @@ export class MossEngine {
   private cardArrived(card: unknown): void {
     this.sealed.fromCore(card);
     this.appIcons.want(card as { accessRow?: unknown; computer?: unknown });
-    const c = card as { id?: unknown; bot?: unknown; kind?: unknown; change?: unknown; origin?: unknown };
+    const c = card as { id?: unknown; bot?: unknown; kind?: unknown; change?: unknown; origin?: unknown; access?: unknown };
     if (typeof c?.id !== "string") return;
-    this.cards.set(c.id, { id: c.id, ...(typeof c.origin === "string" ? { origin: c.origin } : {}), ...(typeof c.bot === "string" ? { bot: c.bot } : {}), kind: typeof c.kind === "string" ? c.kind : "tool", ...(typeof c.change === "string" ? { change: c.change } : {}) });
+    this.cards.set(c.id, { id: c.id, ...(typeof c.origin === "string" ? { origin: c.origin } : {}), ...(typeof c.bot === "string" ? { bot: c.bot } : {}), kind: typeof c.kind === "string" ? c.kind : "tool", ...(c.access !== undefined ? { small: true as const } : {}), ...(typeof c.change === "string" ? { change: c.change } : {}) });
     // Placement can arrive before card_requested. The snapshot deliberately
     // skips event-owned placements, so finish the notification decision here.
     const place = this.placements.get(c.id);

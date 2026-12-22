@@ -248,6 +248,11 @@ export class SealedFrames {
   /** Hears each frame minted (the card, the element, the window): the app's timing lines. */
   onMinted?: (cardId: string, element: string, windowId: number | undefined) => void;
 
+  /** Whether a card asks about an app: its own page is a small card. */
+  isSmall(cardId: string): boolean {
+    return this.cards.get(cardId)?.access !== undefined;
+  }
+
   /** The card a frame token was minted for, as the core sealed it. */
   sealedCardOf(token: string): SealedCard | undefined {
     const ch = this.channels.get(token);

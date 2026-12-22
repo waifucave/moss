@@ -964,10 +964,10 @@ async function ready(): Promise<void> {
         .catch((err: unknown) => ({ state: "failed", why: err instanceof Error ? err.message.slice(0, 300) : "The review couldn't start." }));
     },
     sealedSize: (token: string, height: number) => {
-      for (const own of fallbacks.values()) {
+      for (const [cardId, own] of fallbacks.entries()) {
         if (own.token !== token || own.win === undefined || own.win.isDestroyed()) continue;
         const [width] = own.win.getContentSize();
-        own.win.setContentSize(width ?? FALLBACK_WIDTH, Math.min(FALLBACK_MAX_HEIGHT, Math.max(FALLBACK_MIN_HEIGHT, height)));
+        own.win.setContentSize(width ?? FALLBACK_WIDTH, Math.min(FALLBACK_MAX_HEIGHT, Math.max(fallbackFloor(cardId), height)));
       }
     },
     userSend: async (windowId, to, message, active, frameId) => {
@@ -1352,6 +1352,9 @@ const fallbacks = new FallbackNet<Electron.BrowserWindow>({ delayMs: FALLBACK_DE
  *  beyond that, its buttons staying in view). */
 const FALLBACK_WIDTH = 440;
 const FALLBACK_MIN_HEIGHT = 190;
+/** The small card about an app is never taller than what it says. */
+const FALLBACK_SMALL_HEIGHT = 96;
+const fallbackFloor = (cardId: string): number => (sealed.isSmall(cardId) ? FALLBACK_SMALL_HEIGHT : FALLBACK_MIN_HEIGHT);
 const FALLBACK_MAX_HEIGHT = 560;
 
 /** A card's own 2-second timer: once it runs, the app's own card page stands before the user (shown, never brought in
@@ -1780,8 +1783,8 @@ async function showFallbackCard(cardId: string, strip = false): Promise<void> {
   const dock = strip && !headless && !offscreenPress ? frontAppWindow() : undefined;
   const win = new BrowserWindow({
     ...(dock !== undefined ? { parent: dock } : {}),
-    width: FALLBACK_WIDTH, height: 280, useContentSize: true,
-    minWidth: FALLBACK_WIDTH, maxWidth: FALLBACK_WIDTH, minHeight: FALLBACK_MIN_HEIGHT, maxHeight: FALLBACK_MAX_HEIGHT,
+    width: FALLBACK_WIDTH, height: sealed.isSmall(cardId) ? FALLBACK_SMALL_HEIGHT : 280, useContentSize: true,
+    minWidth: FALLBACK_WIDTH, maxWidth: FALLBACK_WIDTH, minHeight: fallbackFloor(cardId), maxHeight: FALLBACK_MAX_HEIGHT,
     title: identity.productName, show: false, resizable: false, minimizable: false, maximizable: false, fullscreenable: false,
     // The card alone: no title bar, no chrome, a transparent window with the page's own rounded card in it (the island's look).
     frame: false, transparent: true, hasShadow: true,

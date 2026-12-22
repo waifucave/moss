@@ -627,7 +627,7 @@ export function ownCardPage(input: {
     const { shown, more } = splitOptions(offered);
     return page({ cardId: input.cardId, token: input.token, tokens: input.tokens }, `<style>${ACCESS_CARD_CSS}</style>
 <main class="own own-access">
-<header class="own-head">${accessCardHtml(input.access, { escape: sealedEscape, esc, ...(input.icon !== undefined ? { icon: input.icon } : {}), ...(input.computer ? { computer: input.computer } : {}) })}</header>
+<header class="own-head">${accessCardHtml(input.access, { escape: sealedEscape, esc, ...(input.icon !== undefined ? { icon: input.icon } : {}) })}</header>
 <div class="own-foot"><div class="access-answers">${more.length === 0 ? "" : `<details class="access-more"><summary>${esc(MORE_OPTIONS_TEXT)}</summary><div class="access-rest">${more.map((o) => button(o, true)).join("\n")}</div></details>`}${shown.map((o) => button(o, false)).join("\n")}</div>
 <p class="state" data-state="waiting" role="status"></p></div>
 </main>`, "seal-own", true, script);

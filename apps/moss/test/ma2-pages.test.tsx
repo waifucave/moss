@@ -1440,6 +1440,7 @@ describe("a bot's own settings panel", () => {
       ["levels/Laptop", { section: "levels", item: "Laptop" }],
       ["level", { section: "levels" }],
       ["relay", { section: "devices" }],
+      ["opensky/opensky:foreground", { section: "opensky", item: "opensky:foreground" }],
       ["screen", { section: "devices" }],
       ["pairing", { section: "devices" }],
       ["archived", { section: "archived" }],

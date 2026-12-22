@@ -54,9 +54,9 @@ const iconHtml = (said: AccessCardSaid, icon: string | undefined, esc: (t: strin
     : `<span class="access-icon access-tile" aria-hidden="true">${said.mark === "app" ? esc(said.letter) : markSvg(ACCESS_MARKS[said.mark])}</span>`;
 
 /** The icon, the question and the note: `escape` is the page's one text rule (`sealedEscape`) and `esc` its HTML escape. */
-export function accessCardHtml(said: AccessCardSaid, input: { icon?: string; computer?: string; escape: (text: string) => string; esc: (text: string) => string }): string {
+export function accessCardHtml(said: AccessCardSaid, input: { icon?: string; escape: (text: string) => string; esc: (text: string) => string }): string {
   const text = (t: string): string => input.esc(input.escape(t));
-  return `<section class="access" data-access="${said.kind}">${iconHtml(said, input.icon, input.esc)}<div class="access-words"><p class="access-ask">${text(said.title)}</p>${said.note === undefined ? "" : `<p class="access-note">${text(said.note)}</p>`}${input.computer === undefined ? "" : `<p class="access-note">${text(input.computer)}</p>`}</div></section>`;
+  return `<section class="access" data-access="${said.kind}">${iconHtml(said, input.icon, input.esc)}<div class="access-words"><p class="access-ask">${text(said.title)}</p>${said.note === undefined ? "" : `<p class="access-note">${text(said.note)}</p>`}</div></section>`;
 }
 
 /** The look, in the page's own tokens (`--seal-*`, the card's own `--moss-card-*`). The other answers sit in a closed `details`, whose summary
@@ -68,6 +68,11 @@ export const ACCESS_CARD_CSS = `
 .access-words { min-width: 0 }
 .access-ask { margin: 0; font-weight: 600; font-size: 1.04em }
 .access-note { margin: 2px 0 0; font-size: 0.88em; color: var(--moss-card-muted, var(--seal-muted)) }
+/* The app's own page of the card: only as tall as it is, with no rule between the question and the answers. */
+.own-access { min-height: 0; gap: 12px }
+.own-access .own-foot { margin-top: 0; padding-top: 0; border-top: 0 }
+.own-access .state { margin-top: 6px }
+.own-access .state:empty { display: none }
 .access-answers { display: grid; grid-template-columns: 1fr auto; align-items: start }
 .access-answers > .seal-button { grid-column: 2; grid-row: 1; z-index: 1 }
 .access-more { grid-column: 1 / -1; grid-row: 1; min-width: 0 }
