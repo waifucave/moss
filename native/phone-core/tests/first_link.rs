@@ -73,16 +73,24 @@ impl Computer {
     }
 
     async fn start_on(key: Ed25519Key, at: At, bind: &str) -> Computer {
-        let mut b = iroh::Endpoint::builder(iroh::endpoint::presets::Minimal)
-            .secret_key(iroh::SecretKey::from_bytes(&key.seed().as_slice().try_into().unwrap()))
-            .alpns(vec![b"clover/link/1".to_vec()])
-            .portmapper_config(iroh::endpoint::PortmapperConfig::Disabled)
-            .relay_mode(if at == At::Loopback { iroh::RelayMode::Disabled } else { iroh::RelayMode::Default })
-            .clear_ip_transports();
-        if at != At::Relay {
-            b = b.bind_addr(bind.parse::<std::net::SocketAddr>().unwrap()).unwrap();
-        }
-        let ep = b.bind().await.unwrap();
+        let end = Instant::now() + Duration::from_secs(10);
+        let ep = loop {
+            let mut b = iroh::Endpoint::builder(iroh::endpoint::presets::Minimal)
+                .secret_key(iroh::SecretKey::from_bytes(&key.seed().as_slice().try_into().unwrap()))
+                .alpns(vec![b"clover/link/1".to_vec()])
+                .portmapper_config(iroh::endpoint::PortmapperConfig::Disabled)
+                .relay_mode(if at == At::Loopback { iroh::RelayMode::Disabled } else { iroh::RelayMode::Default })
+                .clear_ip_transports();
+            if at != At::Relay {
+                b = b.bind_addr(bind.parse::<std::net::SocketAddr>().unwrap()).unwrap();
+            }
+            match b.bind().await {
+                Ok(ep) => break ep,
+                // The port of a computer just stopped is let go a moment after its endpoint closed.
+                Err(e) if Instant::now() > end => panic!("bind: {e}"),
+                Err(_) => tokio::time::sleep(Duration::from_millis(50)).await,
+            }
+        };
         let id = device_id_for(&key.public());
         let door = ep.clone();
         let strangers = Arc::new(AtomicBool::new(false));
