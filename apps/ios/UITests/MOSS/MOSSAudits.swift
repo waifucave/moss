@@ -44,6 +44,10 @@ final class MOSSAudits: XCTestCase {
     func testLargestAccessibilitySize_cardStates() throws { try AuditRunner.run(bundleID: bundle, screen: "cardStates", size: "UICTContentSizeCategoryAXXXL", in: self) }
     func testDefaultSize_providerConsent() throws { try AuditRunner.run(bundleID: bundle, screen: "providerConsent", size: nil, in: self) }
     func testLargestAccessibilitySize_providerConsent() throws { try AuditRunner.run(bundleID: bundle, screen: "providerConsent", size: "UICTContentSizeCategoryAXXXL", in: self) }
+    func testDefaultSize_startAgent() throws { try AuditRunner.run(bundleID: bundle, screen: "startAgent", size: nil, in: self) }
+    func testLargestAccessibilitySize_startAgent() throws { try AuditRunner.run(bundleID: bundle, screen: "startAgent", size: "UICTContentSizeCategoryAXXXL", in: self) }
+    func testDefaultSize_inventedCard() throws { try AuditRunner.run(bundleID: bundle, screen: "inventedCard", size: nil, in: self) }
+    func testLargestAccessibilitySize_inventedCard() throws { try AuditRunner.run(bundleID: bundle, screen: "inventedCard", size: "UICTContentSizeCategoryAXXXL", in: self) }
     func testDefaultSize_manyPaths() throws { try AuditRunner.run(bundleID: bundle, screen: "manyPaths", size: nil, in: self) }
     func testLargestAccessibilitySize_manyPaths() throws { try AuditRunner.run(bundleID: bundle, screen: "manyPaths", size: "UICTContentSizeCategoryAXXXL", in: self) }
     func testDefaultSize_sendFails() throws { try AuditRunner.run(bundleID: bundle, screen: "sendFails", size: nil, in: self) }

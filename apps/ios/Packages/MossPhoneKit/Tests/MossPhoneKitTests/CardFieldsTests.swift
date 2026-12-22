@@ -35,7 +35,7 @@ final class CardFieldsTests: XCTestCase {
         let c = SampleData.providerConsentCard
         XCTAssertTrue(c.drawnWhole)
         XCTAssertNotNil(c.fields["host"], "the provider whose key is used is in host")
-        XCTAssertTrue(Card.bodyFields.contains("host"))
+        XCTAssertTrue(c.bodyFields.contains("host"))
         XCTAssertEqual(Card.labels["host"], "Site")
     }
 
