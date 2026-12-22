@@ -113,7 +113,7 @@ public struct ScreenWatchScreen: View {
                     // Beside the picture, or in one row while the keyboard leaves no height for them.
                     (typing ? AnyLayout(HStackLayout(spacing: 10)) : AnyLayout(VStackLayout(spacing: 10))) {
                         Button { dismiss() } label: { MossGlyph(.close, size: 20).frame(width: 30, height: 30) }
-                            .buttonStyle(.glass).buttonBorderShape(.circle).accessibilityLabel("Done")
+                            .buttonStyle(.glass).buttonBorderShape(.circle).accessibilityLabel("Done").accessibilityIdentifier("screen-done")
                         if model.canControl { buttons }
                     }
                     .padding(8)

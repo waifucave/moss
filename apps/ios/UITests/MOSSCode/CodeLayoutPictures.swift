@@ -81,7 +81,8 @@ final class CodeLayoutPictures: XCTestCase {
         let wide = NSPredicate { _, _ in self.app.frame.width > self.app.frame.height }
         XCTAssertEqual(XCTWaiter.wait(for: [expectation(for: wide, evaluatedWith: nil)], timeout: 15), .completed)
         try capture("screen-watch-side", when: keyboard)
-        app.buttons["Done"].tap()
+        // The list under it has a Done of its own.
+        app.buttons["screen-done"].tap()
         let upright = NSPredicate { _, _ in self.app.frame.width < self.app.frame.height }
         XCTAssertEqual(XCTWaiter.wait(for: [expectation(for: upright, evaluatedWith: nil)], timeout: 15), .completed)
         try ready(display)

@@ -90,8 +90,8 @@ class ScreenWatchViewTest {
         rule.onNodeWithContentDescription("Display").performClick()
         // By its action, as the other tests press what a menu holds: a menu is a window of its own.
         rule.onNodeWithTag("screen-show-2").performSemanticsAction(SemanticsActions.OnClick)
-        rule.waitUntil(10_000) { client.screens.watches.size == 2 }
-        rule.waitForIdle()
+        // The watch is asked for on the main thread, which runs only while the test waits for it.
+        rule.waitUntil(10_000) { rule.waitForIdle(); client.screens.watches.size == 2 }
         assertNotSame(first, watch)
         assertTrue(first.stopped)
         assertTrue(rule.onNodeWithTag("screen-picture").isShown())
