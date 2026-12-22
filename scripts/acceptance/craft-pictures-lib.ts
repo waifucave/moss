@@ -461,10 +461,10 @@ export function commonestOpaque(png: Uint8Array): string | undefined {
 
 // ---- Design's bottom tool bar fits its panel ----
 
-/** Where Design's bottom tool bar ends in a picture, and whether its controls end inside it. The bar is FigCraft's floating pill: 48 CSS px
- *  tall, its bottom 12 above the panel's, centred on the canvas (the panel's width in MOSS), its controls in a 32 px row at its middle, 8 px
+/** Where Design's bottom tool bar ends in a picture, and whether its controls end inside it. The bar is the Quiet style's: 46 CSS px
+ *  tall, its bottom 62 above the panel's, centred on the canvas (the panel's width in MOSS), its controls in a 30 px row at its middle, 8 px
  *  of padding at each end. Read on one row 6 px below the pill's top (inside it, above its controls): from the panel's middle to the right
- *  while the pill's own fill lasts, which is the pill's right edge (its corner curve is about 2 px in on that row). Then, on the controls' row,
+ *  while the pill's own fill lasts, which is the pill's right edge (its corner curve is about 5 px in on that row). Then, on the controls' row,
  *  how many columns just inside that edge are the pill's fill alone: a bar that fits ends with its padding clear; one whose controls run on
  *  past its edge (cut off there) has none. `panel` is the panel's box in the picture's pixels, `k` the picture's pixels per CSS px. */
 export function toolBarFit(png: Uint8Array, panel: Box, k: number): { right: number; panelRight: number; clear: number; fill: string; fits: boolean; why: string } {
@@ -475,15 +475,15 @@ export function toolBarFit(png: Uint8Array, panel: Box, k: number): { right: num
   const bottom = Math.min(height, Math.round(panel.y + panel.h));
   const edge = Math.min(width, Math.round(panel.x + panel.w));
   const panelRight = Math.round(edge / k);
-  const y = Math.round(bottom - 54 * k);
+  const y = Math.round(bottom - 102 * k);
   const cx = Math.round(panel.x + panel.w / 2);
   if (y < 0 || cx < 0 || cx >= width) return { right: NaN, panelRight, clear: 0, fill: "", fits: false, why: "the bar's row is outside the picture" };
   const fill = at(cx, y);
   let end = cx;
   while (end < edge && near(at(end, y), fill)) end++;
-  const right = Math.round((end + 2 * k) / k);
+  const right = Math.round((end + 5 * k) / k);
   if (end >= edge) return { right, panelRight, clear: 0, fill: hex(fill), fits: false, why: `the bar's fill ${hex(fill)} runs on to the panel's right edge (${panelRight})` };
-  const top = Math.round(bottom - 50 * k), low = Math.round(bottom - 22 * k);
+  const top = Math.round(bottom - 100 * k), low = Math.round(bottom - 71 * k);
   let clear = 0;
   for (let x = end - 1; x > cx; x--) {
     let plain = true;

@@ -57,10 +57,18 @@ ubuntu_lists_ok() {
   [ -f /etc/os-release ] && grep -qx 'ID=ubuntu' /etc/os-release || return 0
   ubuntu_index_in /var/lib/apt/lists
 }
-apt() { "${SUDO[@]}" env DEBIAN_FRONTEND=noninteractive apt-get -o Acquire::Retries=3 "$@"; }
+# The images give apt 600 s before it leaves a mirror that sends nothing (and one retry): 30 s here.
+apt() { "${SUDO[@]}" env DEBIAN_FRONTEND=noninteractive apt-get -o Acquire::Retries=3 -o Acquire::http::Timeout=30 -o Acquire::https::Timeout=30 "$@"; }
+# What an install needs is fetched first, side by side and past a slow mirror (apt-fetch.sh); what that leaves, apt fetches as always.
+prefetch() {
+  in_container && return 0
+  [ -f /etc/os-release ] && grep -qx 'ID=ubuntu' /etc/os-release || return 0
+  apt -o Acquire::ForceHash=SHA256 --print-uris "$@" 2>/dev/null | bash "$here/apt-fetch.sh" /etc/apt/apt-mirrors.txt /var/cache/apt/archives || true
+}
 # apt's own output is kept and its last lines printed when a try fails (the retry's quiet flag hid the cause once).
 run() { local log rc; log="$(mktemp)"; apt "$@" >"$log" 2>&1; rc=$?; cat "$log"; [ "$rc" = 0 ] || { echo "apt-retry: apt-get $verb output, last 20 lines:"; tail -20 "$log"; }; rm -f "$log"; return "$rc"; }
 [ "$verb" = update ] && set_aside
+[ "$verb" = install ] && prefetch "$@"
 status=0
 for try in 1 2 3; do
   run "$@" && { [ "$verb" = update ] && ! ubuntu_lists_ok && { echo "::error::apt-retry: apt update finished but no Ubuntu package index is in /var/lib/apt/lists"; exit 1; }; [ "$try" -gt 1 ] && echo "apt-retry: apt-get $verb worked on try $try"; exit 0; }

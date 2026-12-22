@@ -26,6 +26,7 @@ import { LOCAL_MODEL_FOLDER, placeLocalModel } from "../local-model/where";
 import { appPeerRequirement } from "../platform/peer-signature";
 import { endpointAnswers, resolveEndpoint } from "../platform/transport";
 import { DEVELOPER_ID_CLAUSES, engineSidecars } from "../bundled-identities";
+import { heldWait } from "../platform/rename-retry";
 
 export const ENGINE_INSTALL_USAGE = "usage: moss-core engine install --app <the app's bundle path> [--build <id>]";
 
@@ -119,7 +120,8 @@ export async function runEngineReset(env: Pick<EngineInstallEnv, "home" | "platf
     const sidecars = engineSidecars(platform).flatMap((s) => { const f = join(dirname(bin), s.file); return [f, `${f}.new`, `${f}.old`]; });
     const targets = [bin, `${bin}.new`, `${bin}.old`, ...sidecars, tree, `${tree}.new`, `${tree}.old`, join(env.home, "bin", LOCAL_MODEL_FOLDER), join(env.home, ENGINE_MARKER), join(env.home, "bin", ".restarted-into.json"), join(env.home, "bin", CODE_CHECKS_FILE), ...MOSS_PROGRAMS.map((p) => join(env.home, APP_RECORDS_DIR, `${p}.json`))];
     try { for (const e of readdirSync(join(env.home, "bin"))) if (e.startsWith(".verify-")) targets.push(join(env.home, "bin", e)); } catch { /* no bin/ */ }
-    for (const t of targets) if (existsSync(t)) { rmSync(t, { recursive: true, force: true }); removed.push(t.slice(env.home.length + 1)); }
+    const held = heldWait({ platform });
+    for (const t of targets) if (existsSync(t)) { held(t, () => rmSync(t, { recursive: true, force: true })); removed.push(t.slice(env.home.length + 1)); }
     env.out(JSON.stringify({ reset: true, removed }));
     return 0;
   } catch (err) {
