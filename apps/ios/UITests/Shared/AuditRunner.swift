@@ -205,9 +205,15 @@ enum AuditRunner {
             let labels = elements.filter { [.button, .staticText, .textField, .switch, .searchField].contains($0.elementType) && !$0.label.isEmpty }.map(\.label)
             // A SwiftUI menu is two buttons of one frame: the named one VoiceOver reads, and inside it the system's own without a name
             // (iOS 27, whatever its style). Only that inner twin is left out: a nameless button that stands alone still counts.
-            let named = elements.filter { $0.elementType == .button && !$0.label.isEmpty }
-            let unlabelledButtons = elements.filter { b in b.elementType == .button && b.label.isEmpty && !named.contains { $0.frame == b.frame && descendants($0).contains { $0.elementType == .button && $0.label.isEmpty && $0.frame == b.frame } } }
+            func twin(_ a: XCUIElementSnapshot, _ b: XCUIElementSnapshot) -> Bool {
+                abs(a.frame.minX - b.frame.minX) < 1 && abs(a.frame.minY - b.frame.minY) < 1 && abs(a.frame.width - b.frame.width) < 1 && abs(a.frame.height - b.frame.height) < 1
+            }
+            let menuInsides = elements.filter { $0.elementType == .button && !$0.label.isEmpty }.flatMap { outer in
+                outer.children.filter { $0.elementType == .button && $0.label.isEmpty && twin($0, outer) }
+            }
+            let unlabelledButtons = elements.filter { b in b.elementType == .button && b.label.isEmpty && !menuInsides.contains { $0.frame == b.frame } }
             let unlabelled = unlabelledButtons.count
+            for m in menuInsides { print("AUDIT MENU INSIDE \(name) \(size ?? "default"): frame \(m.frame)") }
             // Where each one is, so a red names the control to label.
             for b in unlabelledButtons {
                 print("AUDIT UNLABELLED \(name) \(size ?? "default"): frame \(b.frame) id '\(b.identifier)' value '\(String(describing: b.value ?? ""))'")
