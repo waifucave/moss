@@ -63,13 +63,15 @@ export async function appAccessStep(ctx: ExampleCtx, session: string, bot: strin
     const refusedOnce = await answer(open, "refuse");
     const row = refusedOnce.asked[0]?.accessRow ?? fail(`${name}: no card, and js said: ${refusedOnce.text.slice(0, 400)}`);
     try {
-      one(name, refusedOnce.asked, row, new RegExp(`^Allow .+ to use .*${name}\\?$`));
+      // The desktop's own name for it is on the card (Mousepad's can be "Text Editor"); the row's id says which app it is.
+      one(name, refusedOnce.asked, row, /^Allow .+ to use .+\?$/);
+      if (!(windows ? /notepad/i : /^opensky:org\.xfce\.mousepad$/).test(row)) fail(`${name}: the card is about ${row}`);
       if (!/does not allow OpenSky/.test(refusedOnce.text)) fail(`${name} refused, js said: ${refusedOnce.text.slice(0, 300)}`);
       const computer = (await rows()).computer;
       await ctx.rpc.request("settings.set", { computer, id: row, value: "always" });
       const allowed = await answer(open, "refuse");
       if (allowed.asked.length > 0) fail(`${name} set to Always allow, the next call still raised a card`);
-      if (/^SAID:/.test(allowed.text) || !allowed.text.includes(name)) fail(`${name} allowed, js said: ${allowed.text.slice(0, 400)}`);
+      if (/^SAID:/.test(allowed.text) || !/\b(Edit|File)\b/.test(allowed.text)) fail(`${name} allowed, js said: ${allowed.text.slice(0, 400)}`);
       const { png } = await ctx.rpc.request<{ png: string | null }>("settings.icon", { computer, id: row });
       if (png === null || !png.startsWith("iVBORw0KGgo")) fail(`${name} has no icon in Settings`);
       return `${name}: one card, refused; set to Always allow in Settings it was opened and read with no card, and Settings has its icon (${Math.round((png!.length * 3) / 4)} bytes)`;
