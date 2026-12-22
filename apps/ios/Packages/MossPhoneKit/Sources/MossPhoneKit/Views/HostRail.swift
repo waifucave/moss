@@ -206,7 +206,7 @@ struct HostRail: View {
                                         .railButton("Settings", id: "rail-settings")
                                 }
                                 .frame(maxWidth: .infinity)
-                                .padding(.top, 22)
+                                .padding(.top, 36)
                             }
                         }
                         .containerBackground(Theme.drawer, for: .navigation)
@@ -275,7 +275,7 @@ struct FirstScreenBar: ViewModifier {
             .toolbar {
                 if let onDrawer {
                     ToolbarItem(placement: .topBarLeading) {
-                        Button(action: onDrawer) { MossGlyph(.sidebar, size: 22) }
+                        Button(action: onDrawer) { RailChevrons() }
                             .accessibilityLabel("Open the side panel")
                             .accessibilityIdentifier("drawer-open")
                     }

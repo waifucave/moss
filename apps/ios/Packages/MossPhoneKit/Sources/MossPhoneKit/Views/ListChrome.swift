@@ -5,10 +5,11 @@ struct RoundButton: View {
     let icon: MossIcon
     let label: String
     var badge: Int = 0
+    var size: CGFloat = 22
     let action: () -> Void
     var body: some View {
         Button(action: action) {
-            MossGlyph(icon, size: 22)
+            MossGlyph(icon, size: size)
                 .dynamicTypeSize(...DynamicTypeSize.large)
                 .foregroundStyle(.primary)
                 .frame(width: 44, height: 44)

@@ -516,7 +516,7 @@ private fun BotTop(bot: Bot, mood: FaceMood, routines: () -> Unit, settings: () 
                 colors = TopAppBarDefaults.centerAlignedTopAppBarColors(containerColor = Color.Transparent),
                 navigationIcon = {
                     Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                        RoundButton(MossIcon.Sidebar.vector, "Open the side panel", onClick = onBack)
+                        RoundButton(MossIcon.ChevronsRight.vector, "Open the side panel", onClick = onBack)
                     }
                 },
                 actions = {

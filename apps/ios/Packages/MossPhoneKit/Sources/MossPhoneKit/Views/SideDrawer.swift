@@ -216,13 +216,22 @@ public struct SideDrawer<Sidebar: View, Content: View>: View {
     }
 }
 
-/// The button at a page's top left that opens the sessions list.
+/// MOSS's sign for its thin rail of bots: two chevrons, pointing the way the page moves.
+struct RailChevrons: View {
+    static let size: CGFloat = 18
+    @Environment(\.drawerCoversPage) private var open
+    static func icon(open: Bool) -> MossIcon { open ? .chevronsLeft : .chevronsRight }
+    var body: some View { MossGlyph(Self.icon(open: open), size: Self.size) }
+}
+
+/// The button at a page's top left that opens the side panel: MOSS's rail (`rail`), or MOSS Code's sessions list.
 public struct SidebarButton: View {
     let label: String
+    let rail: Bool
     let action: () -> Void
-    public init(label: String = "Open the side panel", action: @escaping () -> Void) { self.label = label; self.action = action }
+    public init(label: String = "Open the side panel", rail: Bool = false, action: @escaping () -> Void) { self.label = label; self.rail = rail; self.action = action }
     public var body: some View {
-        Button(action: action) { MossGlyph(.sidebar, size: 22) }
+        Button(action: action) { if rail { RailChevrons() } else { MossGlyph(.sidebar, size: 22) } }
             .accessibilityLabel(label)
             .accessibilityIdentifier("sidebar-open")
     }

@@ -325,7 +325,7 @@ public struct MossRoot: View {
                         .navigationBarTitleDisplayMode(.inline)
                         .toolbar {
                             ToolbarItem(placement: .topBarLeading) {
-                                SidebarButton { railOpen = true }
+                                SidebarButton(rail: true) { railOpen = true }
                             }
                         }
                     }

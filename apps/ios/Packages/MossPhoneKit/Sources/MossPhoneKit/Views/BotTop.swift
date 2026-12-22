@@ -81,7 +81,7 @@ struct BotTopBar: View {
 
             HStack(spacing: 8) {
                 if let controls {
-                    RoundButton(icon: .sidebar, label: "Open the side panel", action: controls.open)
+                    RoundButton(icon: RailChevrons.icon(open: panelOpen), label: "Open the side panel", size: RailChevrons.size, action: controls.open)
                         .accessibilityIdentifier("drawer-open")
                 }
                 Spacer()
@@ -152,6 +152,7 @@ struct TranscriptGlass: UIViewRepresentable {
 }
 
 struct ChatHeader: View {
+    @Environment(\.drawerCoversPage) private var panelOpen
     @Environment(\.pageBounds) private var bounds
     @State private var topClearance: CGFloat = 0
     let bar: BotTopBar
