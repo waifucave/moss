@@ -55,7 +55,9 @@ describe("the pins", () => {
     }
     // Their releases read an older craft-fonts than the shared pin; Slides and Effects read none.
     for (const id of ["wordcraft", "filmcraft"]) expect(craftFontsFor(pins, id)?.commit).toBe("b076417b5880bd4154bd22f00695b1d28c6bea83");
-    for (const id of ["deckcraft", "effectcraft"]) expect(craftFontsFor(pins, id)).toBeUndefined();
+    // Slides is MOSS's own choice: the shared commit, with the manifest its native check asks for too.
+    expect(craftFontsFor(pins, "deckcraft")).toEqual({ ...pins.craftFonts!, manifests: { ...pins.craftFonts!.manifests, "fonts/simplified-chinese-manifest.txt": "5e42723fe7148934bff0ddf28191e59cc41b021cf82c21803a5477031a24b7c1" } });
+    expect(craftFontsFor(pins, "effectcraft")).toBeUndefined();
     expect(craftFontsFor(pins, "figcraft")).toBe(pins.craftFonts!);
     expect(pins.editors.wordcraft?.i18n).toEqual({ repo: "storytold/craft-i18n", commit: "02f5956811881daad9ea25c87501671b1e140a97" });
     expect(pinProblems({ ...pins, editors: { ...pins.editors, wordcraft: { ...pins.editors.wordcraft!, i18n: { repo: "x", commit: "y" } } } })).toContain("editors.wordcraft.i18n is not a repository at a full commit sha");
@@ -129,12 +131,14 @@ describe("the pins", () => {
 });
 
 describe("an editor's assets (files a patch needs from another repository)", () => {
-  test("Sheets' web cell faces are pinned: four Carlito faces and their licence, from one commit of google/fonts, by git blob hash", () => {
+  test("Sheets' web faces are pinned by git blob hash: four Carlito faces for its cells from google/fonts, and Inter for its interface from craft-fonts, each with its licence", () => {
     const a = readPins().editors.gridcraft?.assets;
     expect(a?.repo).toBe("google/fonts");
-    expect(Object.keys(a?.files ?? {}).map((f) => f.slice(f.lastIndexOf("/") + 1)).sort()).toEqual(["Carlito-Bold.ttf", "Carlito-BoldItalic.ttf", "Carlito-Italic.ttf", "Carlito-Regular.ttf", "OFL.txt"]);
+    expect(Object.keys(a?.files ?? {}).map((f) => f.slice(f.lastIndexOf("/") + 1)).sort()).toEqual(["Carlito-Bold.ttf", "Carlito-BoldItalic.ttf", "Carlito-Italic.ttf", "Carlito-Regular.ttf", "Inter-Regular.ttf", "Inter-SemiBold.ttf", "OFL-Inter.txt", "OFL.txt"]);
+    expect(a?.files["crates/ui-egui/moss-fonts/Inter-Regular.ttf"]?.repo).toBe("storytold/craft-fonts");
     expect(assetProblems("gridcraft", a!)).toEqual([]);
-    expect(assetNotice(a)).toContain("SIL Open Font License 1.1 (OFL-Carlito.txt)");
+    expect(assetNotice(a)).toContain("Inter-Regular.ttf, Inter-SemiBold.ttf from github.com/storytold/craft-fonts (");
+    expect(assetNotice(a)).toContain("SIL Open Font License 1.1 (OFL-Carlito.txt, OFL-inter.txt)");
   });
 
   test("a file is checked by its git blob hash, as git names it", () => {
@@ -142,10 +146,11 @@ describe("an editor's assets (files a patch needs from another repository)", () 
   });
 
   test("a path out of the checkout, a short hash and a notice that isn't an asset are each named", () => {
-    const problems = assetProblems("x", { repo: "a/b", commit: "99c71a0", files: { "../up.ttf": { from: "f.ttf", blob: "427b959" } }, notices: { "L.txt": "missing.txt" } });
+    const problems = assetProblems("x", { repo: "a/b", commit: "99c71a0", files: { "../up.ttf": { from: "f.ttf", blob: "427b959", repo: "c/d" } }, notices: { "L.txt": "missing.txt" } });
     expect(problems).toContain("editors.x.assets.commit is not a full commit sha");
     expect(problems).toContain("editors.x.assets: ../up.ttf is not a plain path inside the checkout");
     expect(problems).toContain("editors.x.assets: ../up.ttf's blob is not a git blob hash");
+    expect(problems).toContain("editors.x.assets: ../up.ttf names a repository or a commit without the other");
     expect(problems).toContain("editors.x.assets.notices: L.txt is not one of the asset files");
   });
 });

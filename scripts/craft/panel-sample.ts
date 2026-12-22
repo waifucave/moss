@@ -95,7 +95,7 @@ function budget(): Uint8Array {
   });
   rows.push(row(7, word("A7", "Total", 1) + `<c r="D7" s="3"><f>SUM(D2:D6)</f><v>2600.5</v></c>`, 1));
   const sheet = (body: string, cell: string) => `${head}<worksheet xmlns="${S}"><sheetViews><sheetView workbookViewId="0"><selection activeCell="${cell}" sqref="${cell}"/></sheetView></sheetViews><sheetFormatPr defaultRowHeight="21" customHeight="1" defaultColWidth="20.4"/><cols><col min="1" max="1" width="26.7" customWidth="1"/><col min="2" max="26" width="20.4" customWidth="1"/></cols><sheetData>${body}</sheetData></worksheet>`;
-  const font = (bold: boolean) => `<font>${bold ? "<b/>" : ""}<sz val="10"/><name val="Inter"/></font>`;
+  const font = (bold: boolean) => `<font>${bold ? "<b/>" : ""}<sz val="11"/><name val="Calibri"/></font>`;
   return storedZip({
     "[Content_Types].xml": `${head}<Types xmlns="${P}/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/xl/workbook.xml" ContentType="${T}.sheet.main+xml"/><Override PartName="/xl/styles.xml" ContentType="${T}.styles+xml"/>${[1, 2].map((n) => `<Override PartName="/xl/worksheets/sheet${n}.xml" ContentType="${T}.worksheet+xml"/>`).join("")}</Types>`,
     "_rels/.rels": `${head}<Relationships xmlns="${P}/relationships"><Relationship Id="rId1" Type="${R}/officeDocument" Target="xl/workbook.xml"/></Relationships>`,

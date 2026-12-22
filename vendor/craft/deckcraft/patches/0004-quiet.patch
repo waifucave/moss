@@ -52,6 +52,48 @@ index 8309583..0375166 100644
      }
  }
  
+diff --git a/crates/fonts/build.rs b/crates/fonts/build.rs
+index 6cf744f..3b14e70 100644
+--- a/crates/fonts/build.rs
++++ b/crates/fonts/build.rs
+@@ -4,8 +4,8 @@
+ //! `CRAFT_FONTS`, Latin first. Native builds additionally read
+ //! `fonts/simplified-chinese-manifest.txt`; it is optional for ordinary local builds but a required
+ //! native input (`CRAFT_FONTS_REQUIRED`) fails without it. Unset, `CRAFT_FONTS` is empty. Web
+-//! (wasm32) builds embed only Inter Regular/Bold (or a supported Variable face) and BIZ UDPGothic
+-//! Regular, to stay within the web size budget; native builds also carry BIZ UDPGothic Bold.
++//! (wasm32) builds embed only Inter Regular/SemiBold/Bold (or a supported Variable face), Carlito (MOSS: what a deck in
++//! Calibri is drawn with) and BIZ UDPGothic Regular, to stay within the web size budget; native builds also carry BIZ UDPGothic Bold.
+ //! Required builds verify the faces they promise survive exclusion (and, on wasm, the web filter),
+ //! so a pin without the Latin manifest or the native bold face fails instead of silently dropping
+ //! them. It only reads the local checkout: no network.
+@@ -149,7 +149,7 @@ fn manifest(dir: &std::path::Path, manifest: &std::path::Path, wasm: bool) -> Re
+         if is_excluded_family(family) {
+             continue;
+         }
+-        if wasm && !matches!((*family, *style), ("BIZ UDPGothic", "Regular") | ("Inter", "Regular" | "Bold" | "Variable")) {
++        if wasm && !matches!((*family, *style), ("BIZ UDPGothic", "Regular") | ("Inter", "Regular" | "SemiBold" | "Bold" | "Variable") | ("Carlito", _)) {
+             continue;
+         }
+         let path = dir.join(file).canonicalize().map_err(|e| format!("{file}: {e}"))?;
+@@ -387,7 +387,7 @@ mod tests {
+     }
+ 
+     /// The reviewed Latin catalog keeps 43 permitted faces plus BIZ and LXGW natively, while wasm
+-    /// remains a three-face subset.
++    /// remains a subset of eight.
+     #[test]
+     fn full_prior_latin_catalog_keeps_permitted_native_families() {
+         let fixture = InputFixture::new();
+@@ -411,7 +411,7 @@ mod tests {
+             assert!(native.contains(family), "missing prior presentation family {family}");
+         }
+         let web = input_fonts(Some(&fixture.0), true, true).unwrap();
+-        assert_eq!(web.matches("CraftFont {").count(), 3, "Inter Regular/Bold and BIZ only");
++        assert_eq!(web.matches("CraftFont {").count(), 8, "Inter Regular/SemiBold/Bold, the four Carlito faces and BIZ only");
+         for catalog in [&native, &web] {
+             assert!(!catalog.contains("Source Sans 3"));
+             assert!(!catalog.contains("Source Serif 4"));
 diff --git a/crates/ui-egui/src/app.rs b/crates/ui-egui/src/app.rs
 index 845f591..9f3ae2b 100644
 --- a/crates/ui-egui/src/app.rs
@@ -85,6 +127,69 @@ index 845f591..9f3ae2b 100644
              if self.backstage.is_some() {
                  // File tab: the Backstage view replaces everything below the title bar.
                  backstage::show(self, ui);
+diff --git a/crates/ui-egui/src/backstage.rs b/crates/ui-egui/src/backstage.rs
+index 1f5263f..3f83af9 100644
+--- a/crates/ui-egui/src/backstage.rs
++++ b/crates/ui-egui/src/backstage.rs
+@@ -329,6 +329,36 @@ pub fn show(app: &mut SlideApp, ui: &mut Ui) {
+     let (nav_bg, page_bg) = colours(&t);
+     let mut out = Outcome::default();
+     let (top, bottom) = entries(has_doc);
++    // MOSS: no column of pages beside the one that is open; its name opens the others.
++    let hosted = crate::moss_quiet::hosted();
++    if hosted {
++        let head = egui::Panel::top("backstage_head").show_separator_line(false).exact_size(40.0);
++        head.frame(egui::Frame::NONE.fill(page_bg).inner_margin(egui::Margin::symmetric(16, 5))).show(ui, |ui| {
++            ui.horizontal_centered(|ui| {
++                let (r, resp) = ui.allocate_exact_size(vec2(30.0, 30.0), Sense::click());
++                resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, "Back"));
++                if resp.hovered() {
++                    ui.painter().rect_filled(r, CornerRadius::same(crate::moss_quiet::CELL_R), t.hover);
++                }
++                icons::paint(ui.painter(), Rect::from_center_size(r.center(), vec2(18.0, 18.0)), Icon::BackCircle, t.text, false);
++                if resp.on_hover_text("Back (Esc)").clicked() {
++                    out.close = true;
++                }
++                let name = ui.button(RichText::new(bs.page.label()).font(theme::bold(13.0)));
++                egui::Popup::menu(&name).show(|ui| {
++                    for nav in top.iter().chain(bottom.iter()) {
++                        if ui.button(nav.label()).clicked() {
++                            commit_props(app, &bs);
++                            match act(app, *nav, bs.page) {
++                                None => out.close = true,
++                                Some(p) => out.page = Some(p),
++                            }
++                        }
++                    }
++                });
++            });
++        });
++    } else {
+     egui::Panel::left("backstage_nav").exact_size(NAV_W).resizable(false).frame(egui::Frame::NONE.fill(nav_bg)).show(ui, |ui| {
+         ui.spacing_mut().item_spacing.y = 0.0;
+         if has_doc {
+@@ -383,6 +413,7 @@ pub fn show(app: &mut SlideApp, ui: &mut Ui) {
+             separator(ui, &t);
+         });
+     });
++    }
+     egui::CentralPanel::default().frame(egui::Frame::NONE.fill(page_bg)).show(ui, |ui| {
+         // Fields, boxes and buttons sit on the page's own colour: outline them, as PowerPoint does.
+         ui.visuals_mut().text_edit_bg_color = Some(t.field_bg);
+@@ -393,11 +424,11 @@ pub fn show(app: &mut SlideApp, ui: &mut Ui) {
+         w.hovered.bg_stroke = Stroke::new(1.0, t.accent);
+         w.active.bg_stroke = Stroke::new(1.0, t.accent);
+         egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| {
+-            egui::Frame::NONE.inner_margin(egui::Margin { left: 48, right: 36, top: 22, bottom: 32 }).show(ui, |ui| {
++            egui::Frame::NONE.inner_margin(if hosted { egui::Margin { left: 24, right: 24, top: 8, bottom: 32 } } else { egui::Margin { left: 48, right: 36, top: 22, bottom: 32 } }).show(ui, |ui| {
+                 // set_max_width can also widen: in a window narrower than CONTENT_W it would push the
+                 // page past the right margin and clip the tiles (#1421).
+                 ui.set_max_width(ui.available_width().min(CONTENT_W));
+-                if bs.page != Page::Home {
++                if bs.page != Page::Home && !hosted {
+                     ui.label(RichText::new(bs.page.label()).font(theme::bold(22.0)).color(t.text));
+                     ui.add_space(16.0);
+                 }
 diff --git a/crates/ui-egui/src/canvas.rs b/crates/ui-egui/src/canvas.rs
 index 9a2768d..592cb67 100644
 --- a/crates/ui-egui/src/canvas.rs
@@ -247,10 +352,10 @@ index 6d7e0d2..9e71ec5 100644
                  img,
 diff --git a/crates/ui-egui/src/quiet.rs b/crates/ui-egui/src/quiet.rs
 new file mode 100644
-index 0000000..8ca3dbe
+index 0000000..6722c5e
 --- /dev/null
 +++ b/crates/ui-egui/src/quiet.rs
-@@ -0,0 +1,772 @@
+@@ -0,0 +1,785 @@
 +//! MOSS: Slides in the Quiet style (vendor/craft/README.md). The slide fills the panel; one bar of tools, a bubble
 +//! over what is selected, and the slides, the options, the notes and each of the ribbon's tabs as a card that shows
 +//! when asked for. Only in MOSS's panel ([`crate::moss_quiet::hosted`]).
@@ -460,7 +565,7 @@ index 0000000..8ca3dbe
 +    fn icon(self) -> Icon {
 +        match self {
 +            Tool::New => Icon::NewSlide,
-+            Tool::Text => Icon::TextBox,
++            Tool::Text => Icon::Fonts,
 +            Tool::Picture => Icon::Picture,
 +            Tool::Shapes => Icon::Shapes,
 +            Tool::Table => Icon::Table,
@@ -770,7 +875,7 @@ index 0000000..8ca3dbe
 +        if mark(ui, at(0), "b_bold", Icon::Bold, "Bold", bold, true, t).clicked() {
 +            run(app, "format.bold", json!({}));
 +        }
-+        let resp = colour_cell(ui, at(1), "Text color", text_colour(&st));
++        let resp = colour_cell(ui, at(1), "Text color", text_colour(app, &st));
 +        widgets::color_popup(&resp).show(|ui| {
 +            if let Some(Some(c)) = widgets::color_grid(ui, &sc, None) {
 +                run(app, "format.color", json!({"color": ribbon::cref_param(&c)}));
@@ -807,7 +912,7 @@ index 0000000..8ca3dbe
 +            run(app, "edit.duplicate", json!({}));
 +        }
 +    }
-+    if mark(ui, at(4), "b_all", Icon::Settings, "All options", parts::open().right, true, t).clicked() {
++    if mark(ui, at(4), "b_all", Icon::EffectOptions, "All options", parts::open().right, true, t).clicked() {
 +        parts::set_right(!parts::open().right);
 +    }
 +}
@@ -816,8 +921,18 @@ index 0000000..8ca3dbe
 +    app.session.active().and_then(|d| d.doc.masters.first().map(|m| m.scheme())).unwrap_or_else(|| deckcraft_model::Theme::default().colors)
 +}
 +
-+fn text_colour(st: &Value) -> Option<Color32> {
-+    st.get("color").and_then(Value::as_str).and_then(deckcraft_color::Rgba::from_hex).map(theme::to_color32)
++/// The words' colour: a hex, or one of the deck's own (`{"scheme": "accent1"}`).
++fn text_colour(app: &SlideApp, st: &Value) -> Option<Color32> {
++    use deckcraft_color::SchemeSlot as Slot;
++    let c = st.get("color")?;
++    if let Some(hex) = c.as_str() {
++        return deckcraft_color::Rgba::from_hex(hex).map(theme::to_color32);
++    }
++    let name = c.get("scheme")?;
++    let slots = [Slot::Tx1, Slot::Dk1, Slot::Lt1, Slot::Dk2, Slot::Lt2, Slot::Accent1, Slot::Accent2, Slot::Accent3, Slot::Accent4, Slot::Accent5, Slot::Accent6];
++    let slot = slots.into_iter().find(|s| ribbon::cref_param(&ColorRef::scheme(*s)).get("scheme") == Some(name))?;
++    let sc = scheme(app);
++    Some(theme::to_color32(sc.get(if slot == Slot::Tx1 { Slot::Dk1 } else { slot })))
 +}
 +
 +/// The fill of what is selected, when it is one colour.
@@ -895,6 +1010,9 @@ index 0000000..8ca3dbe
 +            }
 +        });
 +    });
++    if app.session.active().is_some_and(|d| d.missing_fonts.iter().any(|f| f.eq_ignore_ascii_case(&family))) {
++        ui.add(egui::Label::new(egui::RichText::new("Not on this computer, shown in a similar font").font(theme::font(12.0)).color(t.text_dim)).wrap());
++    }
 +    ui.horizontal(|ui| {
 +        let size = st.get("size").and_then(Value::as_f64).map(|s| widgets::fmt_num(s, "")).unwrap_or_default();
 +        let (resp, end) = parts::field(ui, (w - 6.0) / 2.0, "Size", &size, &font, p);
@@ -969,7 +1087,7 @@ index 0000000..8ca3dbe
 +    let base = |s: Slot| if s == Slot::Tx1 { sc.get(Slot::Dk1) } else { sc.get(s) };
 +    let rounds: Vec<(Color32, &str)> = slots.iter().map(|s| (theme::to_color32(base(*s)), s.label())).collect();
 +    let text = is_text(app);
-+    let now = if text { text_colour(&ribbon::fmt_state(app)) } else { fill_colour(app) };
++    let now = if text { { let st = ribbon::fmt_state(app); text_colour(app, &st) } } else { fill_colour(app) };
 +    let set = |app: &mut SlideApp, c: &ColorRef| {
 +        run(app, if text { "format.color" } else { "shape.fill" }, json!({"color": ribbon::cref_param(c)}));
 +    };
@@ -1472,6 +1590,37 @@ index ac54e23..c4fd0ed 100644
      });
      group(ui, |ui| {
          let r = big_button(ui, Icon::Zoom, "Zoom", enabled(app, "insert.zoom"));
+diff --git a/crates/ui-egui/src/ribbon/transitions.rs b/crates/ui-egui/src/ribbon/transitions.rs
+index a3b1ad3..3e4006f 100644
+--- a/crates/ui-egui/src/ribbon/transitions.rs
++++ b/crates/ui-egui/src/ribbon/transitions.rs
+@@ -173,12 +173,14 @@ pub(super) fn option_label(o: &str) -> String {
+ pub fn paint_transition_tile(p: &egui::Painter, r: Rect, (id, label): (&str, &str)) {
+     let t = Tokens::get(p.ctx());
+     let pic = Rect::from_min_size(r.min + vec2(4.0, 2.0), vec2(r.width() - 8.0, r.height() - 18.0));
+-    let blue = Color32::from_rgb(0x2E, 0x6F, 0xD8);
+-    let light = Color32::from_rgb(0xBF, 0xD4, 0xF5);
++    // MOSS: the pictures of the movements are in its greys.
++    let hosted = crate::moss_quiet::hosted();
++    let blue = if hosted { t.text_dim } else { Color32::from_rgb(0x2E, 0x6F, 0xD8) };
++    let light = if hosted { t.selected } else { Color32::from_rgb(0xBF, 0xD4, 0xF5) };
+     p.rect_filled(pic, CornerRadius::same(2), light);
+     match id {
+         "none" => {
+-            p.rect_filled(pic, CornerRadius::same(2), Color32::from_rgb(0xE6, 0xEC, 0xF5));
++            p.rect_filled(pic, CornerRadius::same(2), if hosted { t.field_bg } else { Color32::from_rgb(0xE6, 0xEC, 0xF5) });
+         }
+         "fade" | "dissolve" | "flash" => {
+             p.rect_filled(pic, CornerRadius::same(2), blue.gamma_multiply(0.5));
+@@ -234,7 +236,7 @@ pub fn paint_transition_tile(p: &egui::Painter, r: Rect, (id, label): (&str, &st
+             p.add(egui::Shape::convex_polygon(pts, blue, Stroke::NONE));
+         }
+     }
+-    p.rect_stroke(pic, CornerRadius::same(2), Stroke::new(1.0, Color32::from_rgb(0x9B, 0xB4, 0xDB)), egui::StrokeKind::Inside);
++    p.rect_stroke(pic, CornerRadius::same(2), Stroke::new(1.0, if hosted { t.border } else { Color32::from_rgb(0x9B, 0xB4, 0xDB) }), egui::StrokeKind::Inside);
+     p.text(pos2(r.center().x, r.max.y - 7.0), Align2::CENTER_CENTER, label, theme::font(10.0), t.text);
+ }
+ 
 diff --git a/crates/ui-egui/src/status.rs b/crates/ui-egui/src/status.rs
 index 2b25e65..3a4f8e6 100644
 --- a/crates/ui-egui/src/status.rs
@@ -1824,10 +1973,21 @@ index 25f10b1..018e9dd 100644
  }
  
 diff --git a/crates/ui-egui/src/toast.rs b/crates/ui-egui/src/toast.rs
-index 896f904..13101db 100644
+index 896f904..d304f06 100644
 --- a/crates/ui-egui/src/toast.rs
 +++ b/crates/ui-egui/src/toast.rs
-@@ -49,7 +49,7 @@ pub fn show(app: &mut SlideApp, ctx: &egui::Context) {
+@@ -34,6 +34,10 @@ pub fn note_missing_fonts(app: &mut SlideApp) {
+     if !app.fonts_noted.insert(d.uid) {
+         return;
+     }
++    // MOSS: no report on opening a file; a missing font is said where the text's font is (crate::quiet).
++    if crate::moss_quiet::hosted() {
++        return;
++    }
+     if let Some(text) = missing_fonts_message(&d.missing_fonts) {
+         app.toast = Some(Toast { text, at: crate::now_ms() });
+     }
+@@ -49,7 +53,7 @@ pub fn show(app: &mut SlideApp, ctx: &egui::Context) {
      let t = Tokens::get(ctx);
      let text = toast.text.clone();
      let mut close = false;
@@ -1836,6 +1996,15 @@ index 896f904..13101db 100644
          egui::Frame::NONE
              .fill(t.card)
              .stroke(Stroke::new(1.0, t.card_border))
+@@ -57,7 +61,7 @@ pub fn show(app: &mut SlideApp, ctx: &egui::Context) {
+             .inner_margin(Margin::symmetric(14, 10))
+             .shadow(egui::epaint::Shadow { offset: [0, 2], blur: 8, spread: 0, color: t.shadow })
+             .show(ui, |ui| {
+-                ui.set_max_width(520.0);
++                ui.set_max_width((ctx.content_rect().width() - 60.0).min(520.0));
+                 ui.horizontal(|ui| {
+                     ui.add(egui::Label::new(egui::RichText::new(&text).font(theme::font(13.0)).color(t.text)).wrap());
+                     let (r, resp) = ui.allocate_exact_size(vec2(20.0, 20.0), egui::Sense::click());
 diff --git a/crates/ui-egui/src/widgets.rs b/crates/ui-egui/src/widgets.rs
 index 4332179..4af8514 100644
 --- a/crates/ui-egui/src/widgets.rs

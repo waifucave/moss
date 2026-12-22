@@ -573,7 +573,7 @@ index 50cd7fc..027ecf2 100644
          egui::Area::new(Id::unique("quick_analysis_button")).fixed_pos(button.min).order(Order::Foreground).show(&ctx, |ui| {
 diff --git a/crates/ui-egui/src/quiet.rs b/crates/ui-egui/src/quiet.rs
 new file mode 100644
-index 0000000..9a43f2a
+index 0000000..2b4aaf7
 --- /dev/null
 +++ b/crates/ui-egui/src/quiet.rs
 @@ -0,0 +1,926 @@
@@ -1193,7 +1193,7 @@ index 0000000..9a43f2a
 +}
 +
 +fn all_options(app: &SheetApp, ui: &Ui, at: Rect, t: &Tokens) {
-+    if mark(app, ui, at, "b_all", Icon::Settings, "All options", parts::open().right, t).clicked() {
++    if mark(app, ui, at, "b_all", Icon::Format, "All options", parts::open().right, t).clicked() {
 +        SHARE.set(false);
 +        parts::set_right(!parts::open().right);
 +    }
@@ -1217,7 +1217,7 @@ index 0000000..9a43f2a
 +        app.delete_selected_object();
 +        return;
 +    }
-+    if mark(app, ui, at(n - 1), "b_all", Icon::Settings, "All options", parts::open().right, t).clicked() {
++    if mark(app, ui, at(n - 1), "b_all", Icon::Format, "All options", parts::open().right, t).clicked() {
 +        app.grid.pane = Some(if chart.is_some() { "formatChart" } else { "selection" }.into());
 +    }
 +}
@@ -2732,6 +2732,19 @@ index 8b9038e..eeb4c9b 100644
          if let Some(focus) = host_theme().and_then(|h| HostTheme::pin(if dark { &h.dark } else { &h.light }, "line.focus")) {
              v.selection.stroke = Stroke::new(1.0, focus);
          }
+diff --git a/crates/ui-egui/src/theme/font_setup.rs b/crates/ui-egui/src/theme/font_setup.rs
+index d7803d9..f53c1da 100644
+--- a/crates/ui-egui/src/theme/font_setup.rs
++++ b/crates/ui-egui/src/theme/font_setup.rs
+@@ -40,6 +40,8 @@ mod craft_fonts {
+ #[cfg(target_arch = "wasm32")]
+ fn moss_web_cell_face(role: &str) -> Option<FontData> {
+     let bytes: &'static [u8] = match role {
++        UI => include_bytes!("../../moss-fonts/Inter-Regular.ttf"),
++        UI_BOLD => include_bytes!("../../moss-fonts/Inter-SemiBold.ttf"),
+         CELL => include_bytes!("../../moss-fonts/Carlito-Regular.ttf"),
+         CELL_BOLD => include_bytes!("../../moss-fonts/Carlito-Bold.ttf"),
+         CELL_ITALIC => include_bytes!("../../moss-fonts/Carlito-Italic.ttf"),
 diff --git a/crates/ui-egui/src/widgets.rs b/crates/ui-egui/src/widgets.rs
 index cc0d5e6..b89cb59 100644
 --- a/crates/ui-egui/src/widgets.rs

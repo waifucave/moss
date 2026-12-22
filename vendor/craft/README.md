@@ -13,7 +13,7 @@ are applied on them on GitHub's runners (`.github/workflows/craft-build.yml`). N
 - `libs`: storytold/craft-libs, its default revision and editor-specific revisions, and the SHA-256 of each shared patch.
 - `egui`: the default egui fork revision. An editor may specify its own `eguiRev`. The build verifies both library revisions against its upstream lockfile before patching.
 - `editors.<id>.craftFonts` and `i18n`: the font and translation repositories the editor's own release reads, at the commits it
-  reads (`true` is the shared `craftFonts` pin). Slides and Effects read none. `libsLocked`: only the craft-libs crates its
+  reads (`true` is the shared `craftFonts` pin). Effects reads none. `libsLocked`: only the craft-libs crates its
   lockfile takes at `libsRev` come from the patched checkout.
 - `twoRevs`: a second craft-libs rev, the one another editor pins, on which the craft-libs patches are checked as well.
 

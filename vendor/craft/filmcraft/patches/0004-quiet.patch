@@ -605,7 +605,7 @@ index 72abd5d..dda8c8c 100644
      let on = app.ui.timeline.show_thumbnails;
 diff --git a/crates/ui-egui/src/quiet.rs b/crates/ui-egui/src/quiet.rs
 new file mode 100644
-index 0000000..8365a39
+index 0000000..76f6093
 --- /dev/null
 +++ b/crates/ui-egui/src/quiet.rs
 @@ -0,0 +1,811 @@
@@ -1394,7 +1394,7 @@ index 0000000..8365a39
 +        if mark(app, ui, at(0), "bubble.text", Icon::Type, "Edit the text", on, t).clicked() {
 +            app.ui.tool = Tool::Type;
 +        }
-+        if mark(app, ui, at(1), "bubble.look", Icon::Adjust, "Font and color", PANEL.get() == Some(PanelKind::Properties), t).clicked() {
++        if mark(app, ui, at(1), "bubble.look", Icon::Type, "Font and color", PANEL.get() == Some(PanelKind::Properties), t).clicked() {
 +            open_panel(app, PanelKind::Properties);
 +        }
 +    } else {
@@ -1414,7 +1414,7 @@ index 0000000..8365a39
 +    Popup::menu(&resp).show(|ui| transitions(app, ui));
 +    let resp = mark(app, ui, at(3), "bubble.keyframe", Icon::Keyframe, "Keyframe", false, t);
 +    Popup::menu(&resp).show(|ui| keyframes(app, ui));
-+    if mark(app, ui, at(4), "bubble.all", Icon::Gear, "All options", parts::open().right, t).clicked() {
++    if mark(app, ui, at(4), "bubble.all", Icon::Adjust, "All options", parts::open().right, t).clicked() {
 +        let shown = parts::open().right;
 +        PANEL.set(None);
 +        parts::set_right(!shown);
