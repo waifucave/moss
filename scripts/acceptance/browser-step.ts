@@ -214,9 +214,12 @@ export async function browserStep(ctx: ExampleCtx, session: string, fixture: Bro
   const again = await jsCall(`await fixtureTab.click({ element_index: ${ref} }); nodeRepl.write("clicked again");`);
   if (again.isError || again.cards.length > 0) fail(`the next click on the same site: ${again.cards.length} card(s) (${again.cards.join("; ")}), ${again.text.slice(0, 200)}`);
   const otherRef = await buttonRef(fixture.otherUrl);
-  const other = await jsCall(`await fixtureTab.click({ element_index: ${otherRef} }); nodeRepl.write(await fixtureTab.snapshot());`, { always: true });
+  // Answered once, not Always allow: another site asks again, and its kept answer is not saved here
+  // (the island clause below clicks this site again and expects its card).
+  const other = await jsCall(`await fixtureTab.click({ element_index: ${otherRef} }); nodeRepl.write(await fixtureTab.snapshot());`);
+  if (other.cards.length !== 1) fail(`a click on another site raised ${other.cards.length} card(s) (${other.cards.join("; ") || "none"}), not one`);
   if (other.isError || !/hello was clicked/.test(other.text)) fail(`a click on another site: ${other.text.slice(0, 300)}`);
-  lines.push("click: a card answered Always allow on the first site (kept), none on the next click there, another site acted on");
+  lines.push("click: one card on the first site (Always allow kept), none on the next, one on another site");
   // 8. The person's panel (the bundled browser view's own layer): it lists the bot's tab, places it in its view and hears
   // that change as an event, takes it back out of sight; the tab stays the bot's and draws nothing on screen of its own.
   if (openLayer === undefined) fail("panel: this run has no layer token door (the app's layer.token from source, the harness's on a test-marked core)");
