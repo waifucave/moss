@@ -589,6 +589,7 @@ const STRIPS: Partial<Record<string, { kind: "creative" | "office" | "media"; bu
   sheets: { kind: "office", buttons: "Sheets,name,Undo,All options,Share", chrome: "none" },
   slides: { kind: "office", buttons: "Slides,name,Undo,All options,Present" },
   video: { kind: "media", buttons: "Media,name,Undo,All options,Export" },
+  motion: { kind: "media", buttons: "Media,name,Undo,All options,Export" },
 };
 
 /** The panel's view in the window (CSS pixels), where the panel stack puts it; undefined when it is not there. */

@@ -12,7 +12,8 @@ import type { MediaApp } from "../shared/apps";
 import { baseName } from "../shared/apps";
 import type { ExportKind } from "../shared/exports";
 import { looksLike } from "../shared/save";
-import { NO_LOADER, msg, sleep, toBytes, within, type CallMethod, type EditorLike, type EditorStatus, type GlueLoader, type MediaRow, type OpenResult } from "./editor";
+import { sendTheme, type EditorTheme } from "../../../vendor/craft/host-theme";
+import { isExport, NO_LOADER, msg, sleep, toBytes, within, type CallMethod, type EditorLike, type EditorStatus, type GlueLoader, type HeldFile, type MediaRow, type OpenResult } from "./editor";
 import { pageHooks, type PageHooks } from "./page-hooks";
 
 export const E_CALL_MS = 22_000;
@@ -103,6 +104,8 @@ export class EffectEditor implements EditorLike {
   /** What the last start said about the editor's own session (`restored`), for MediaStatus. */
   restored?: boolean;
   readonly #change = new Set<() => void>();
+  readonly #held = new Set<(f: HeldFile) => void>();
+  #theme?: EditorTheme;
   readonly #hooks: PageHooks;
   readonly #win: Record<string, any>; // eslint-disable-line @typescript-eslint/no-explicit-any
 
@@ -131,7 +134,10 @@ export class EffectEditor implements EditorLike {
 
   #set(s: EditorStatus): void {
     this.status = s;
-    if (s === "ready") this.#startWatch();
+    if (s === "ready") {
+      if (this.#theme !== undefined) sendTheme(this.canvas, this.app.id, this.#theme);
+      this.#startWatch();
+    }
     this.#tell();
   }
 
@@ -142,6 +148,17 @@ export class EffectEditor implements EditorLike {
   onChange(fn: () => void): () => void {
     this.#change.add(fn);
     return () => this.#change.delete(fn);
+  }
+
+  /** What the person exported in the editor itself: kept for their Save as…, never written by itself. */
+  onHeld(fn: (f: HeldFile) => void): () => void {
+    this.#held.add(fn);
+    return () => this.#held.delete(fn);
+  }
+
+  setTheme(theme: EditorTheme): void {
+    this.#theme = theme;
+    if (this.status === "ready") sendTheme(this.canvas, this.app.id, theme);
   }
 
   attach(el: HTMLElement): void {
@@ -224,6 +241,8 @@ export class EffectEditor implements EditorLike {
           // The flag stays off: the editor then opens what the last visit left.
         }
         this.#hooks.install(base, w);
+        // (A bot's render that ends after its wait isn't the person's, and a render's log isn't an export.)
+        this.#hooks.unasked = (d) => { if (isExport(d.name) && !/^render-\d+-[0-9a-z]+\.|RenderLog\.txt$/i.test(d.name)) for (const fn of [...this.#held]) fn(d); };
         const mod = (await load(this.app.glue)) as unknown as Glue;
         const wasmUrl = new URL(this.app.wasm, root).href;
         // The editor's page compiles the module once (its render workers get the same compiled module) and hands it over by this global.

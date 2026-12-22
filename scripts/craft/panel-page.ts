@@ -70,6 +70,30 @@ async function morning(panel: LightEditor): Promise<void> {
   for (const [name, sun, colours, width, height] of shots) await panel.add(name, await picture(c => sky(c, Math.min(sun, width - 90), colours), width, height));
 }
 
+/** An opening title for the same film: a sun that rises behind the hill, and the words that come in over it. */
+async function dawnTitle(panel: EffectEditor): Promise<void> {
+  const run = (command: string, params: object) => panel.call("execute", [command, params]) as Promise<{ layer: number }>;
+  await panel.importMedia("Hill.png", await picture(c => {
+    c.fillStyle = "#70806a"; c.beginPath(); c.ellipse(500, 666, 820, 300, 0, 0, 7); c.fill();
+  }));
+  await run("comp.new", { name: "Opening title", width: 1040, height: 586, frameRate: 25, duration: 8 });
+  await run("layer.newSolid", { color: "#a9c3dd", name: "Sky" });
+  const sun = (await run("layer.newShape", { kind: "ellipse", size: [126, 126], fill: "#fff1dc", position: [749, 420], name: "Sun" })).layer;
+  // An import has no answer of its own: its item is in the project a moment later.
+  let hill: number | undefined;
+  for (let i = 0; i < 40 && hill === undefined; i++) {
+    hill = (await panel.mediaRows()).find(row => row.name === "Hill.png")?.item;
+    if (hill === undefined) await new Promise(done => setTimeout(done, 250));
+  }
+  if (hill === undefined) throw new Error("Hill.png isn't in the project");
+  await run("layer.addItem", { item: hill });
+  const words = (await run("layer.newText", { text: "Before the town wakes", size: 58, font: "Inter", fill: "#ffffff", position: [520, 470], name: "Title" })).layer;
+  for (const [layer, path, time, value] of [[sun, "transform/position", 0, [749, 520, 0]], [sun, "transform/position", 4, [749, 238, 0]], [words, "transform/opacity", 1, 0], [words, "transform/opacity", 2.4, 100]] as const)
+    await run("prop.addKey", { layer, path, time, value });
+  await run("time.set", { time: 3.6 });
+  await run("layer.select", { layers: [] });
+}
+
 /** The film the picked page has in its Video panel: a hill at dawn, a path, a title card, and a slow guitar under them. */
 async function dawnFilm(panel: FilmEditor): Promise<void> {
   const words = (c: CanvasRenderingContext2D) => { c.fillStyle = "#fff"; c.font = "600 46px Inter, sans-serif"; c.textAlign = "center"; c.fillText("Before the town wakes", 520, 504); };
@@ -126,8 +150,7 @@ export async function show(id: Canvas, files: Files, documentName: string) {
       // Motion returns a virtual path. Only its project inspector reports
       // the IDs of imported footage. Read that list once the composition is open.
       if (!imported.path) throw new Error("No path returned for the footage");
-      await panel.call("execute", ["comp.new", { name: "Picture", width: 960, height: 540, frameRate: 24, duration: 2 }]);
-      await panel.call("execute", ["layer.newSolid", { color: "#a16244" }]);
+      await dawnTitle(panel);
     }
     const rows = await panel.mediaRows();
     if (!rows.some(row => !before.has(row.item) && row.status === "online"))

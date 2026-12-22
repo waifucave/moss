@@ -219,6 +219,14 @@ jobs:
           bash "$GITHUB_WORKSPACE/scripts/ci/apt-retry.sh" update -qq
           bash "$GITHUB_WORKSPACE/scripts/ci/apt-retry.sh" install -y -qq libxkbcommon-dev libwayland-dev libx11-dev libxrandr-dev libxi-dev libgl1-mesa-dev libgtk-3-dev
           cargo test -p deckcraft-ui-egui --lib quiet
+      - name: Motion's MOSS patch tests (the Quiet style)
+        if: env.EDITOR_ID == 'effectcraft'
+        working-directory: .craft-work/effectcraft
+        run: |
+          set -euo pipefail
+          bash "$GITHUB_WORKSPACE/scripts/ci/apt-retry.sh" update -qq
+          bash "$GITHUB_WORKSPACE/scripts/ci/apt-retry.sh" install -y -qq libxkbcommon-dev libwayland-dev libx11-dev libxrandr-dev libxi-dev libgl1-mesa-dev libgtk-3-dev libasound2-dev
+          cargo test -p effectcraft-ui-egui --lib quiet
       - name: Video's MOSS patch tests (the Quiet style)
         if: env.EDITOR_ID == 'filmcraft'
         working-directory: .craft-work/filmcraft

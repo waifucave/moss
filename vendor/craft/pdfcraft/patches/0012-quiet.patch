@@ -467,7 +467,7 @@ index cd429c1..2f7f6ae 100644
      } else {
 diff --git a/crates/ui-egui/src/quiet.rs b/crates/ui-egui/src/quiet.rs
 new file mode 100644
-index 0000000..2a080c0
+index 0000000..49936f2
 --- /dev/null
 +++ b/crates/ui-egui/src/quiet.rs
 @@ -0,0 +1,1163 @@
@@ -554,7 +554,7 @@ index 0000000..2a080c0
 +    for name in ["surface.canvas", "surface.canvas_pattern"] {
 +        pins.insert(name.into(), ground.clone().into());
 +    }
-+    for name in ["overlay.stroke", "overlay.handle_stroke", "overlay.marquee", "overlay.caret", "overlay.line"] {
++    for name in ["overlay.stroke", "overlay.handle_stroke", "overlay.marquee", "overlay.line"] {
 +        pins.insert(name.into(), "#1F1F1F".into());
 +    }
 +    pins.insert("overlay.handle_fill".into(), "#FFFFFF".into());

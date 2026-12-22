@@ -107,6 +107,38 @@ function budget(): Uint8Array {
   });
 }
 
+/** Two pages about a week of walks: a title, headings, plain words, a list and a small table. */
+function walks(): Uint8Array {
+  const W = "http://schemas.openxmlformats.org/wordprocessingml/2006/main", R = "http://schemas.openxmlformats.org/officeDocument/2006/relationships", P = "http://schemas.openxmlformats.org/package/2006", T = "application/vnd.openxmlformats-officedocument.wordprocessingml";
+  const head = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>';
+  const p = (text: string, style?: string, more = "") => `<w:p><w:pPr>${style === undefined ? "" : `<w:pStyle w:val="${style}"/>`}${more}</w:pPr><w:r><w:t xml:space="preserve">${text}</w:t></w:r></w:p>`;
+  const item = (text: string) => p(text, undefined, '<w:numPr><w:ilvl w:val="0"/><w:numId w:val="1"/></w:numPr><w:spacing w:after="60"/>');
+  const line = '<w:top w:val="single" w:sz="4" w:color="D9D9D9"/><w:bottom w:val="single" w:sz="4" w:color="D9D9D9"/><w:insideH w:val="single" w:sz="4" w:color="D9D9D9"/>';
+  const row = (cells: readonly string[], bold = false) => `<w:tr>${cells.map((c) => `<w:tc><w:tcPr><w:tcW w:w="3120" w:type="dxa"/></w:tcPr><w:p><w:pPr><w:spacing w:before="60" w:after="60"/></w:pPr><w:r>${bold ? "<w:rPr><w:b/></w:rPr>" : ""}<w:t>${c}</w:t></w:r></w:p></w:tc>`).join("")}</w:tr>`;
+  const body = [
+    p("A week of slow walks", "Title"),
+    p("Seven mornings, none of them longer than two hours. Every walk starts at the old mill and ends somewhere with coffee.", undefined),
+    p("Before you set out", "Heading1"),
+    p("The path along the river stays wet until ten. Good shoes help more than a good map, and the map is on the last page anyway."),
+    item("Water, and something to eat"),
+    item("A light jacket, also in June"),
+    item("The key to the upper gate"),
+    p("The first three mornings", "Heading1"),
+    `<w:tbl><w:tblPr><w:tblW w:w="9360" w:type="dxa"/><w:tblBorders>${line}</w:tblBorders></w:tblPr><w:tblGrid><w:gridCol w:w="3120"/><w:gridCol w:w="3120"/><w:gridCol w:w="3120"/></w:tblGrid>${row(["Day", "Walk", "Coffee"], true)}${row(["Monday", "River and mill", "At the lock"])}${row(["Tuesday", "Upper meadow", "Garden house"])}${row(["Wednesday", "Old orchard", "Bring your own"])}</w:tbl>`,
+    p("After that", "Heading1"),
+    p("From Thursday on the weather decides. Look at the board by the door in the morning: a blue card means the ridge, a white one means the woods, and no card means that breakfast takes longer that day."),
+  ].join("");
+  const style = (id: string, name: string, size: number, before: number, after: number) => `<w:style w:type="paragraph" w:styleId="${id}"><w:name w:val="${name}"/><w:basedOn w:val="Normal"/><w:next w:val="Normal"/><w:pPr><w:keepNext/><w:spacing w:before="${before}" w:after="${after}"/>${id === "Heading1" ? '<w:outlineLvl w:val="0"/>' : ""}</w:pPr><w:rPr><w:b/><w:sz w:val="${size}"/></w:rPr></w:style>`;
+  return storedZip({
+    "[Content_Types].xml": `${head}<Types xmlns="${P}/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/word/document.xml" ContentType="${T}.document.main+xml"/><Override PartName="/word/styles.xml" ContentType="${T}.styles+xml"/><Override PartName="/word/numbering.xml" ContentType="${T}.numbering+xml"/></Types>`,
+    "_rels/.rels": `${head}<Relationships xmlns="${P}/relationships"><Relationship Id="rId1" Type="${R}/officeDocument" Target="word/document.xml"/></Relationships>`,
+    "word/_rels/document.xml.rels": `${head}<Relationships xmlns="${P}/relationships"><Relationship Id="rId1" Type="${R}/styles" Target="styles.xml"/><Relationship Id="rId2" Type="${R}/numbering" Target="numbering.xml"/></Relationships>`,
+    "word/styles.xml": `${head}<w:styles xmlns:w="${W}"><w:docDefaults><w:rPrDefault><w:rPr><w:rFonts w:ascii="Calibri" w:hAnsi="Calibri"/><w:sz w:val="22"/></w:rPr></w:rPrDefault><w:pPrDefault><w:pPr><w:spacing w:after="160" w:line="276" w:lineRule="auto"/></w:pPr></w:pPrDefault></w:docDefaults><w:style w:type="paragraph" w:default="1" w:styleId="Normal"><w:name w:val="Normal"/></w:style>${style("Title", "Title", 52, 0, 200)}${style("Heading1", "heading 1", 30, 320, 100)}</w:styles>`,
+    "word/numbering.xml": `${head}<w:numbering xmlns:w="${W}"><w:abstractNum w:abstractNumId="0"><w:lvl w:ilvl="0"><w:start w:val="1"/><w:numFmt w:val="bullet"/><w:lvlText w:val="\u2022"/><w:lvlJc w:val="left"/><w:pPr><w:ind w:left="720" w:hanging="360"/></w:pPr></w:lvl></w:abstractNum><w:num w:numId="1"><w:abstractNumId w:val="0"/></w:num></w:numbering>`,
+    "word/document.xml": `${head}<w:document xmlns:w="${W}"><w:body>${body}<w:sectPr><w:pgSz w:w="12240" w:h="15840"/><w:pgMar w:top="1440" w:right="1440" w:bottom="1440" w:left="1440"/></w:sectPr></w:body></w:document>`,
+  });
+}
+
 /** A plan of three pages, in the faces every reader has. */
 function plan(): Uint8Array {
   const text = (x: number, y: number, size: number, words: string, bold = false) => `BT /${bold ? "B" : "F"} ${size} Tf ${x} ${y} Td (${words}) Tj ET\n`;
@@ -158,7 +190,7 @@ function poster(): Uint8Array {
 
 function sample(id: Canvas): [string, Uint8Array] {
   switch (id) {
-    case "wordcraft": return ["Report.docx", richDocx()];
+    case "wordcraft": return ["A week of slow walks.docx", walks()];
     case "deckcraft": return ["Quarterly review.pptx", quarterlyReview()];
     case "gridcraft": return ["Budget.xlsx", budget()];
     case "figcraft": return ["Running app.json", runningApp()];

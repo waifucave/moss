@@ -4,12 +4,9 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useHoldAwake, useRestartFrame, useTabTitle, useTokens, usePluginApi } from "@waifucave/moss-plugin-sdk/ui";
 import { appearanceOf, editorTheme, type Appearance } from "../../../vendor/craft/host-theme";
-import quietEditors from "../../../vendor/craft/quiet/editors.json";
-import { followAppearance } from "../../../vendor/craft/own-appearance";
 import { aboutSize, appById, appForFile, baseName, creditOf, kindOf, type AppId, type MediaApp } from "../shared/apps";
 import { PanelController, type PanelView } from "./controller";
 import type { EditorLike } from "./editor";
-import { Header } from "./commands";
 import { editorFor } from "./editors";
 import { QuietBar } from "./quiet-bar";
 
@@ -17,21 +14,16 @@ type PanelProps = { props?: { app?: string; documentId?: string; usedLast?: bool
 
 const mb = (n: number) => (n / 1_000_000).toFixed(1);
 
-/** One panel: the download card until its editor is there, then a slim header above the editor's canvas. */
+/** One panel: the download card until its editor is there, then the canvas with a strip over it. */
 export function MediaPanel({ app, documentId, usedLast, session, editor }: { app: MediaApp; documentId?: string; usedLast?: boolean; session?: string; editor?: EditorLike }) {
   const api = usePluginApi();
   const restart = useRestartFrame();
   const ed = useMemo(() => editor ?? editorFor(app, restart), [editor, app, restart]);
   const ctl = useMemo(() => new PanelController({ api, app, documentId, ...(session !== undefined ? { session } : {}), editor: ed }), [api, app, ed]);
   const tokens = useTokens();
-  // MOSS's light or dark, live, for an editor that has its own and isn't told MOSS's theme.
   const appearance = appearanceOf(tokens);
   // The Quiet style: nothing over the canvas but its name and three buttons, and those rest on it; it is told MOSS's whole look.
-  const quiet = quietEditors.includes(app.id);
-  useEffect(() => { if (quiet) ed.setTheme?.(editorTheme(tokens)); }, [quiet, ed, tokens]);
-  const dress = useMemo(() => followAppearance(quiet ? "" : app.id, ed), [app, ed, quiet]);
-  useEffect(() => () => dress.stop(), [dress]);
-  useEffect(() => dress.set(appearance), [dress, appearance]);
+  useEffect(() => ed.setTheme?.(editorTheme(tokens)), [ed, tokens]);
   useEffect(() => ctl.setFront(usedLast !== false), [ctl, usedLast]);
   useEffect(() => ctl.setSession(session), [ctl, session]);
   const [view, setView] = useState<PanelView>(ctl.view);
@@ -56,7 +48,7 @@ export function MediaPanel({ app, documentId, usedLast, session, editor }: { app
   const started = view.fetched === "ready" && view.editor !== "idle";
   return (
     <div className="media" data-media-panel={app.id} data-media-state={started ? view.editor : `download-${view.fetched}`} onPointerDown={() => ctl.touched()}>
-      {started && quiet ? null : started ? <Header app={app} view={view} ctl={ctl} /> : <DownloadCard app={app} view={view} ctl={ctl} />}
+      {started ? null : <DownloadCard app={app} view={view} ctl={ctl} />}
       {view.held !== undefined ? (
         <div className="media__held" role="status" data-media-held={view.held.name}>
           <span>{app.title} made {view.held.name}.</span>
@@ -81,7 +73,7 @@ export function MediaPanel({ app, documentId, usedLast, session, editor }: { app
       {view.editor === "loading" ? <p className="media__line" data-media-starting="">Starting {app.title}…</p> : null}
       {view.editor === "failed" ? <p className="media__line media__line--error" role="alert">{app.title} couldn't start: {view.editorError ?? "no reason given"}</p> : null}
       <div className="media__work" data-shown={started && view.editor !== "failed" ? "true" : "false"}>
-        {started && quiet ? <QuietStrip app={app} view={view} ctl={ctl} editor={ed} appearance={appearance} /> : null}
+        {started ? <QuietStrip app={app} view={view} ctl={ctl} editor={ed} appearance={appearance} /> : null}
         <div ref={stage} className="media__stage" data-shown={started && view.editor !== "failed" ? "true" : "false"} />
       </div>
     </div>

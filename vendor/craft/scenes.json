@@ -118,12 +118,28 @@
     {"name": "present", "steps": [{"press": "[data-quiet-main]"}], "sizes": ["wide"]}
   ],
   "effectcraft": [
-    {"name": "view", "steps": [{"x": 315, "y": 12}]},
-    {"name": "home", "steps": [{"x": 55, "y": 44, "only": "before"}, {"x": 22, "y": 44, "only": "after"}]}
+    {"name": "selected", "steps": [{"from": "middle", "x": 0, "y": 40}]},
+    {"name": "media", "steps": [{"press": "[aria-label=Media]"}]},
+    {"name": "options", "steps": [{"from": "middle", "x": 0, "y": 40}, {"press": "[aria-label='All options']"}]},
+    {"name": "options-page", "sizes": ["wide"], "steps": [{"press": "[aria-label='All options']"}]},
+    {"name": "export", "steps": [{"press": "[data-quiet-main]"}]},
+    {"name": "file", "steps": [{"press": "[data-quiet-file]"}]},
+    {"name": "more", "steps": [{"ask": ["ui.click", {"id": "quiet.more"}]}]},
+    {"name": "shape", "steps": [{"ask": ["ui.click", {"id": "quiet.tool.Rectangle"}]}]},
+    {"name": "keyframe", "sizes": ["wide"], "steps": [{"from": "middle", "x": 0, "y": 40}, {"ask": ["ui.click", {"id": "quiet.keyframe"}]}]},
+    {"name": "whole-timeline", "steps": [{"ask": ["ui.click", {"id": "quiet.whole"}]}]},
+    {"name": "effects", "steps": [{"ask": ["ui.click", {"id": "quiet.effects"}]}]},
+    {"name": "render-queue", "sizes": ["wide"], "steps": [{"run": ["window.panel", {"panel": "renderQueue"}]}]}
   ],
   "wordcraft": [
-    {"name": "bullets", "steps": [{"x": 582, "y": 86}]},
-    {"name": "insert", "steps": [{"x": 127, "y": 46}]},
-    {"name": "file", "steps": [{"x": 27, "y": 46}]}
+    {"name": "words", "steps": [{"x": 420, "y": 262, "double": true}]},
+    {"name": "outline", "steps": [{"press": "[aria-label=Outline]"}]},
+    {"name": "options", "steps": [{"press": "[aria-label='All options']"}]},
+    {"name": "file", "steps": [{"press": "[data-quiet-file]"}]},
+    {"name": "share", "steps": [{"press": "[data-quiet-main]"}]},
+    {"name": "find", "sizes": ["wide"], "steps": [{"key": "Control+f"}]},
+    {"name": "comment", "sizes": ["wide"], "steps": [{"x": 420, "y": 262, "double": true}, {"run": ["review.newComment", {}]}]},
+    {"name": "styles", "sizes": ["wide"], "steps": [{"run": ["view.stylesPane", {"value": true}]}]},
+    {"name": "table", "sizes": ["wide"], "steps": [{"x": 420, "y": 640}]}
   ]
 }
