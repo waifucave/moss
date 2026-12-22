@@ -195,8 +195,10 @@ final class BotTopUITests: XCTestCase {
         XCTAssertTrue(app.otherElements["ActivityListView"].waitForExistence(timeout: 10) || app.buttons["Copy"].exists)
     }
 
-    func testThinkingDotsShowWithSpokenStatus() {
-        let app = launch(["-scenario", "midTurn"])
+    /// The line of a turn that runs is spoken whole, never as letters; while a card waits it isn't there (the card is).
+    func testTheTurnsLineIsSpokenWhole() {
+        XCTAssertFalse(element(launch(["-scenario", "midTurn"]), "bot-turn-dots").waitForExistence(timeout: 10))
+        let app = launch(["-scenario", "toolActivity"])
         let face = element(app, "bot-turn-dots")
         XCTAssertTrue(face.waitForExistence(timeout: 30))
         XCTAssertEqual(face.label, "Alpha: Thinking")
