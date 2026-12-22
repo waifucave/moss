@@ -271,7 +271,9 @@ final class CardGateUITests: XCTestCase {
                     XCTAssertFalse(allow.isEnabled, "the heading is under the bar: Allow waits")
                     underBarSeen = true
                 }
-                if t.minY >= b.maxY + 4 { break }
+                // Clearly in sight, not only past the bar's edge: what the system keeps clear under the bar reaches a little
+                // lower than the bar's own frame, and a heading resting in that strip still waits.
+                if t.minY >= b.maxY + 24 { break }
             }
             nudge(app, towardsTop: true)
         }
