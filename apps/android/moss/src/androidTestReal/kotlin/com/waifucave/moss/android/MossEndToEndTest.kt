@@ -129,6 +129,23 @@ class MossEndToEndTest {
             duplicate.unpair()
             other.unpair()
 
+            // Settings' own pages of this environment, read and changed through the engine's phone doors.
+            val settings = com.waifucave.moss.phone.vm.HostSettingsModel(client, PhoneApp.moss)
+            settings.refresh()
+            assertTrue("the engine serves these pages to a paired phone", settings.offered)
+            assertTrue(settings.plugins.isNotEmpty())
+            assertTrue(settings.devices.any { it.isSelf })
+            assertTrue(settings.addPrivate("~/Phone private"))
+            settings.removePrivate(settings.rules.first { it.place == "~/Phone private" })
+            assertTrue(settings.rules.none { it.place == "~/Phone private" })
+            settings.loadTools()
+            assertTrue(settings.tools != null)
+            assertTrue(settings.saveSecret("phone-row", "A row of this test", java.util.UUID.randomUUID().toString()))
+            assertTrue(settings.secrets.orEmpty().any { it.name == "phone-row" })
+            assertTrue(settings.removeSecret("phone-row"))
+            assertTrue(settings.secrets.orEmpty().none { it.name == "phone-row" })
+            Log.i(TAG, "settings read and changed")
+
             // The bots.
             val botId = Runner.json("/bot").getString("id")
             val list = BotsListModel(client, MemoryPinStore())
