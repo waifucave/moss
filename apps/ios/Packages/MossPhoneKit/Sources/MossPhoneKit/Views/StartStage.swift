@@ -29,6 +29,8 @@ final class StartStage {
 
     func link() {
         guard step == .waiting, !connected else { return }
+        // Connected before the logo would even show: nothing to see off.
+        guard shown else { waits.removeAll(); step = .done; return }
         connected = true
         decide()
         Task { [weak self] in
@@ -59,7 +61,7 @@ final class StartStage {
             try? await Task.sleep(for: .milliseconds(40))
             guard let self, !Task.isCancelled, step == .waiting, connected, overdue || (!cardUp && waits.isEmpty) else { return }
             waits.removeAll()
-            step = shown ? .leaving : .done
+            step = .leaving
         }
     }
 

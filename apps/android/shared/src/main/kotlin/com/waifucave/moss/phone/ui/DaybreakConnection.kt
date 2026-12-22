@@ -7,6 +7,7 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
@@ -24,11 +25,12 @@ internal val LocalDestination = compositionLocalOf<Destination?> { null }
 @Composable
 internal fun DaybreakHost(dark: Boolean, destination: Destination, content: @Composable () -> Unit) {
     MossTheme(dark) {
-        CompositionLocalProvider(LocalDestination provides destination) {
+        CompositionLocalProvider(LocalDestination provides destination) { StartCover(destination.app) {
             val host = destination.host
             if (host == null || destination.sample != null) {
+                StartLink(host?.id, host != null)
                 content()
-                return@CompositionLocalProvider
+                return@StartCover
             }
             val client = destination.client
             var entered by remember(host.id) { mutableStateOf(false) }
@@ -50,6 +52,7 @@ internal fun DaybreakHost(dark: Boolean, destination: Destination, content: @Com
                     catch (_: Exception) { /* A failed lookup says nothing about the provider. */ }
                 }
             }
+            StartLink(host.id, entered)
             if (!entered) Connecting(retry = { attempt++ })
             else Column(Modifier.fillMaxSize()) {
                 if (missing) Text("Add a model provider in MOSS on ${host.name}.",
@@ -57,7 +60,7 @@ internal fun DaybreakHost(dark: Boolean, destination: Destination, content: @Com
                     style = MossType.footnote, color = MossTheme.colors.text)
                 Box(Modifier.weight(1f)) { content() }
             }
-        }
+        } }
     }
 }
 
@@ -106,7 +109,6 @@ internal fun Connecting(modifier: Modifier = Modifier, compact: Boolean = false,
             onDispose { if (watching) manager?.unregisterNetworkCallback(callback) }
         }
     }
-    if (!visible && !failed) return
     val phase = preview ?: phaseOf(offline, slow, expired || failed)
     val title = when (phase) {
         Daybreak.Offline -> "No network connection"
@@ -114,15 +116,15 @@ internal fun Connecting(modifier: Modifier = Modifier, compact: Boolean = false,
         Daybreak.Waiting -> loading ?: "Reaching $name"
         else -> loading ?: "Connecting"
     }
-    val detail = when {
-        phase == Daybreak.Unavailable -> "Open MOSS on $name and check that it’s online."
-        phase == Daybreak.Waiting && loading == null -> "Taking a little longer"
-        else -> ""
+    val detail = when (phase) {
+        Daybreak.Unavailable -> "Open MOSS on $name and check that it’s online."
+        Daybreak.Offline -> "Check Wi-Fi or mobile data."
+        else -> "Taking a little longer"
     }
     val scope = rememberCoroutineScope()
     val recovery: @Composable () -> Unit = {
-        if (destination != null && (phase == Daybreak.Unavailable || phase == Daybreak.Offline)) {
-            Recovery(destination) {
+        if (destination != null && phase != Daybreak.Reaching) {
+            Recovery(destination, trying = phase == Daybreak.Waiting) {
                 scope.launch {
                     attempt++
                     runCatching { destination.client.networkChanged() }
@@ -131,19 +133,30 @@ internal fun Connecting(modifier: Modifier = Modifier, compact: Boolean = false,
             }
         }
     }
+    val shows = visible || failed
     if (compact) {
-        Column(modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Sunrise(app, phase, compact = true)
-            Text(title, style = MossType.title, color = MossTheme.colors.text, textAlign = TextAlign.Center)
-            if (detail.isNotEmpty()) Text(detail, color = MossTheme.colors.text, textAlign = TextAlign.Center)
-            recovery()
+        if (shows) Column(modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            StartMarkView(app, resting = phase == Daybreak.Unavailable || phase == Daybreak.Offline)
+            Text(title, Modifier.alpha(if (phase == Daybreak.Reaching) 0f else 1f), style = MossType.line,
+                color = MossTheme.colors.text.copy(alpha = .72f), textAlign = TextAlign.Center)
+            if (phase != Daybreak.Waiting) recovery()
         }
-    } else DaybreakPage(app, phase, title, detail) { recovery() }
+        return
+    }
+    StartWait(app, phase, shows, title)
+    val words = if (shows) StartWords(phase, title, detail, recovery) else null
+    val stage = LocalStartStage.current
+    if (stage == null) StartSheet(words)
+    else {
+        val mine = remember { arrayOfNulls<StartWords>(1) }
+        SideEffect { mine[0] = words; stage.card = words }
+        DisposableEffect(stage) { onDispose { if (stage.card === mine[0]) stage.card = null } }
+    }
 }
 
 @Composable
-private fun Recovery(destination: Destination, retry: () -> Unit) {
+private fun Recovery(destination: Destination, trying: Boolean, retry: () -> Unit) {
     val client = destination.client
     val scope = rememberCoroutineScope()
     var hosts by remember { mutableStateOf(emptyList<PairedHost>()) }
@@ -151,9 +164,12 @@ private fun Recovery(destination: Destination, retry: () -> Unit) {
     var pairing by remember { mutableStateOf<PairingModel?>(null) }
     var failed by remember { mutableStateOf(false) }
     LaunchedEffect(destination.host?.id) { hosts = runCatching { client.hosts().filterNot { it.isActive } }.getOrDefault(emptyList()) }
-    Button(onClick = retry) { Text("Try again") }
-    if (hosts.isNotEmpty()) Box {
-        OutlinedButton(onClick = { show = true }) { Text("Switch environment") }
+    if (!trying) {
+        StartPill("Try again", primary = true, onClick = retry)
+        Spacer(Modifier.height(8.dp))
+    }
+    Box {
+        StartPill("Switch environment") { show = true }
         DropdownMenu(expanded = show, onDismissRequest = { show = false }) {
             hosts.forEach { host ->
                 DropdownMenuItem(text = { Text(host.name) }, onClick = {
@@ -165,9 +181,12 @@ private fun Recovery(destination: Destination, retry: () -> Unit) {
                     }
                 })
             }
+            DropdownMenuItem(text = { Text("Pair another environment") }, onClick = {
+                show = false
+                pairing = PairingModel(client, destination.app)
+            })
         }
     }
-    TextButton(onClick = { pairing = PairingModel(client, destination.app) }) { Text("Pair another environment") }
     if (failed) Text("Couldn’t switch environments.", color = MossTheme.colors.text)
     pairing?.let { model ->
         androidx.compose.ui.window.Dialog(onDismissRequest = { if (model.step !is PairingModel.Step.Confirming) pairing = null },

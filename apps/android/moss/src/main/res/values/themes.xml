@@ -1,5 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <!-- The window behind Compose: the system's own day/night, no action bar. Compose draws everything else. -->
-    <style name="Theme.Moss" parent="android:Theme.Material.Light.NoActionBar" />
+    <style name="Theme.Moss" parent="android:Theme.Material.Light.NoActionBar">
+        <!-- The page the opening starts on (StartStage.kt). -->
+        <item name="android:windowBackground">@android:color/white</item>
+    </style>
 </resources>

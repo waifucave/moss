@@ -8,14 +8,13 @@ import MetalKit
         XCTAssertEqual(stage.step, step)
     }
 
-    func testALinkThatIsThereAtOnceShowsNoLogoAndNoWarp() async {
+    func testALinkThatIsThereAtOnceShowsNoLogoAndNoWarp() {
         let stage = StartStage()
         let first = UUID()
         stage.came(first)
         XCTAssertTrue(stage.covers)
-        stage.left(first)
         stage.link()
-        await settled(stage, .done)
+        XCTAssertEqual(stage.step, .done)
         XCTAssertFalse(stage.covers)
     }
 

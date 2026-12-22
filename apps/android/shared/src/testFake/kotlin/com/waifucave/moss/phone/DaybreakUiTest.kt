@@ -3,6 +3,7 @@ package com.waifucave.moss.phone
 import androidx.activity.ComponentActivity
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onNodeWithTag
 import com.waifucave.moss.phone.client.EngineClient
@@ -45,7 +46,7 @@ class DaybreakUiTest {
             override suspend fun pairedComputer() = host
         }
         compose.setContent { MossCodeApp(client, launch.launch) }
-        compose.onNodeWithText("Connecting to your environments").assertExists()
+        compose.onNodeWithContentDescription("Connecting to your environments").assertExists()
         compose.onNodeWithText("Get started").assertDoesNotExist()
         compose.onNodeWithText("Scan a code").assertDoesNotExist()
         invitation.complete(PairedComputer("Studio", "Phone"))
@@ -66,7 +67,7 @@ class DaybreakUiTest {
             }
         }
         compose.onNodeWithText("Try again").assertExists()
-        compose.onNodeWithText("Switch environment").assertExists()
+        compose.onNodeWithText("Switch environment").performClick()
         compose.onNodeWithText("Pair another environment").assertExists()
         compose.onNodeWithText("Get started").assertDoesNotExist()
     }
