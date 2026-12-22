@@ -2717,6 +2717,8 @@ function leaveApp(): void {
   pair?.stop();
   tray?.destroy();
   tray = undefined;
+  // The trackpad's frames come on a thread of the system's own: they end before the app does, or one could arrive while it is torn down.
+  fourFingerTap?.stop();
 }
 
 /** Resolves once the daemon's endpoint stops answering (it stopped with the pair), or after `maxMs`. */
