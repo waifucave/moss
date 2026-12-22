@@ -51,6 +51,9 @@ public final class SettingsModel {
     public let version: String
     @ObservationIgnored public private(set) var reloadTask: Task<Void, Never>?
     @ObservationIgnored private let client: EngineClient
+    /// The paired environment's own pages beside the list; `hostRevision` moves when they are to be read again.
+    public let host: HostSettingsModel
+    public private(set) var hostRevision = 0
 
     public let olderMossLine = "Update MOSS on this environment to view and change its settings here."
 
@@ -58,6 +61,7 @@ public final class SettingsModel {
         self.client = client
         self.app = app
         self.version = version
+        host = HostSettingsModel(client: client, app: app)
     }
 
     nonisolated public static func bundleVersion(_ bundle: Bundle = .main) -> String {
@@ -126,7 +130,27 @@ public final class SettingsModel {
     public func canEdit(_ entry: SettingsEntry) -> Bool {
         guard let list = selectedList, list.online, !list.older else { return false }
         guard let kind = entry.knownKind, kind != .state else { return false }
-        return entry.change == .yes || entry.change == .confirm
+        return entry.change == .yes || entry.change == .confirm || askingField(entry) != nil
+    }
+
+    /// The card a press here raised was answered: what it changed is read again.
+    func cardSettled() async {
+        host.cardSettled()
+        await reloadSettings()
+    }
+
+    /// The pages of the paired environment itself: never of another one the list also shows.
+    public var hostHere: Bool { host.offered && selectedList.map { $0.isSelf && $0.online && !$0.older } == true }
+    /// Whether the tabs may be drawn: the paired environment's pages have been asked for once.
+    public var tabsReady: Bool { host.checked || selectedList?.isSelf != true }
+
+    /// A plugin's field that decides what the plugin runs or reaches: the list says it can't be changed there, and the plugin's own call
+    /// asks on the engine's card. A key never goes this way.
+    func askingField(_ entry: SettingsEntry) -> (plugin: String, key: String)? {
+        guard hostHere, entry.change == .no, entry.id.hasPrefix("plugin:"), let kind = entry.knownKind, kind != .state, kind != .secret else { return nil }
+        let rest = entry.id.dropFirst("plugin:".count)
+        guard let dot = rest.firstIndex(of: ".") else { return nil }
+        return (String(rest[..<dot]), String(rest[rest.index(after: dot)...]))
     }
 
     public func load() async {
@@ -142,6 +166,7 @@ public final class SettingsModel {
     }
 
     private func resetHostSettings() {
+        host.reset()
         environments = []
         selectedEnvironment = ""
         olderMoss = false
@@ -224,6 +249,7 @@ public final class SettingsModel {
             // Keep the last list shown if a refresh fails while offline or reconnecting.
         }
         loadedSettings = true
+        hostRevision += 1
     }
 
     public func apply(_ event: EngineEvent) {
@@ -400,6 +426,14 @@ public final class SettingsModel {
         guard let env = givenComputer ?? selectedList?.computer else { return }
         let key = rowKey(computer: env, id: entry.id)
         rowErrors[key] = nil
+        if let field = askingField(entry) {
+            if await host.setField(entry, plugin: field.plugin, key: field.key, value: value), host.notes[entry.id] == nil {
+                drafts[key] = nil
+                await reloadSettings()
+            }
+            rowErrors[key] = host.notes[entry.id]
+            return
+        }
         do {
             let updated = try await client.settingsSet(computer: env, id: entry.id, value: value, confirmed: confirmed)
             replace(updated, in: env)
@@ -441,11 +475,13 @@ public final class SettingsModel {
         switch sectionId {
         case "account": return "Account"
         case "keys": return "Keys and sign-ins"
+        case "models": return "Models"
         case "devices": return "Devices"
         case "appearance": return "Appearance"
         case "notifications": return "Notifications"
         case "plugins": return "Plugins"
         case "tools": return "Tools"
+        case "privacy": return "Private files"
         case "levels": return "Approval level"
         default:
             if sectionId.hasPrefix("bot:") {
