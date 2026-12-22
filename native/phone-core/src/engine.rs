@@ -2103,23 +2103,6 @@ pub async fn settings_choices(c: &impl Caller, computer: &str, list: &str) -> Re
     settings_choices_of(&r)
 }
 
-/// The most of an icon's text a phone takes: a small PNG of 48 KB in base64.
-const ICON_MAX: usize = 65_536;
-
-/// A `settings.icon` answer: a small PNG in base64, or none where the environment has no icon for the row.
-pub fn settings_icon_of(v: &Value) -> Result<Option<String>, CoreError> {
-    answer_of(v, "settings.icon")?;
-    Ok(v.get("png").and_then(Value::as_str).filter(|s| s.starts_with("iVBORw0KGgo") && s.len() <= ICON_MAX && s.bytes().all(|b| b.is_ascii_alphanumeric() || matches!(b, b'+' | b'/' | b'='))).map(str::to_string))
-}
-
-/// `settings.icon`: the app's own icon for a row of the OpenSky list, and for the card about that app.
-pub async fn settings_icon(c: &impl Caller, computer: &str, id: &str) -> Result<Option<String>, CoreError> {
-    need_computer(computer)?;
-    need_setting_id(id)?;
-    let r = c.call_json("settings.icon", json!({ "computer": computer, "id": id })).await?;
-    settings_icon_of(&r)
-}
-
 /// `settings.set`: changes one setting on the environment that owns it; answers with the updated entry.
 /// Never logs `value` (it may be a secret).
 pub async fn settings_set(c: &impl Caller, computer: &str, id: &str, value: SettingValue, confirmed: bool) -> Result<SettingsEntry, CoreError> {

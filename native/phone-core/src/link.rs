@@ -1843,10 +1843,6 @@ impl Connection {
     pub async fn settings_choices(&self, computer: String, list: String) -> Result<Vec<crate::engine::SettingChoice>, CoreError> {
         typed!(self, |i| crate::engine::settings_choices(&*i, &computer, &list))
     }
-    /// `settings.icon`: the app's own icon for a row of the OpenSky list (a small PNG in base64), or none.
-    pub async fn settings_icon(&self, computer: String, id: String) -> Result<Option<String>, CoreError> {
-        typed!(self, |i| crate::engine::settings_icon(&*i, &computer, &id))
-    }
     /// `settings.set`: changes one setting on the environment that owns it; answers with the updated entry.
     pub async fn settings_set(&self, computer: String, id: String, value: crate::engine::SettingValue, confirmed: bool) -> Result<crate::engine::SettingsEntry, CoreError> {
         typed!(self, |i| crate::engine::settings_set(&*i, &computer, &id, value, confirmed))

@@ -164,17 +164,3 @@ async fn bad_params_are_refused_before_anything_is_sent() {
     assert!(matches!(engine::settings_set(&m, "Studio", "t", SettingValue::Text { value: "x".repeat(9000) }, false).await, Err(CoreError::Invalid { .. })));
     assert!(m.calls().is_empty());
 }
-
-#[tokio::test]
-async fn an_apps_icon_is_a_small_png_or_none() {
-    let png = "iVBORw0KGgoAAAANSUhEUg==";
-    let m = Mock::new(json!({ "png": png }));
-    assert_eq!(engine::settings_icon(&m, "Studio", "opensky:com.example.notebook").await.unwrap().as_deref(), Some(png));
-    assert_eq!(m.calls(), vec![("settings.icon".to_string(), json!({ "computer": "Studio", "id": "opensky:com.example.notebook" }))]);
-    for none in [json!({ "png": null }), json!({ "png": "R0lGODlh" }), json!({ "png": format!("iVBORw0KGgo{}", "A".repeat(70_000)) }), json!({ "png": "iVBORw0KGgo<script>" })] {
-        assert_eq!(engine::settings_icon(&Mock::new(none), "Studio", "opensky:foreground").await.unwrap(), None);
-    }
-    let m = Mock::new(json!({ "png": png }));
-    assert!(matches!(engine::settings_icon(&m, "Studio", "").await, Err(CoreError::Invalid { .. })));
-    assert!(m.calls().is_empty());
-}
