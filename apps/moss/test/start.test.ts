@@ -3,7 +3,7 @@ import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import { afterAll, beforeEach, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { drawnByChip, startConnection, startStill } from "@waifucave/moss-plugin-sdk/start";
+import { DRAWN_BY_PROGRAM, drawnByChip, startConnection, startStill } from "@waifucave/moss-plugin-sdk/start";
 import { startPage } from "@waifucave/moss-plugin-sdk/start/mark";
 import { poseAt, WARP_MS } from "../../../packages/plugin-sdk/src/ui/start/warp";
 
@@ -92,6 +92,8 @@ test("the page leaves once: the app has every press from the start, and nothing 
 test("with no graphics chip the logo fades into the app: nothing bends the window", async () => {
   // The browser of a computer without one gives no WebGL when a slow one is ruled out, and this test's has none at all.
   expect(drawnByChip()).toBe(false);
+  for (const program of ["ANGLE (Google, Vulkan 1.3.0 (SwiftShader Device (Subzero) (0x0000C0DE)), SwiftShader driver)", "llvmpipe (LLVM 19.1.1, 256 bits)", "ANGLE (Microsoft, Microsoft Basic Render Driver Direct3D11)", "Apple Software Renderer"]) expect([program, DRAWN_BY_PROGRAM.test(program)]).toEqual([program, true]);
+  for (const chip of ["ANGLE (Apple, ANGLE Metal Renderer: Apple M4, Unspecified Version)", "ANGLE (Intel, Mesa Intel(R) UHD Graphics 620 (KBL GT2), OpenGL 4.6)", "ANGLE (NVIDIA, NVIDIA GeForce RTX 3060 Direct3D11)"]) expect([chip, DRAWN_BY_PROGRAM.test(chip)]).toEqual([chip, false]);
   const host = place();
   const start = startConnection(host, "MOSS Code", actions);
   await wait(240);

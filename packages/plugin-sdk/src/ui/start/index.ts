@@ -17,15 +17,19 @@ const FRAME_MS = 400;
 let serial = 0;
 
 const calm = () => window.matchMedia?.("(prefers-reduced-motion: reduce)").matches === true;
+/** The renderers that are programs: Chromium's own, Mesa's two, Windows' and macOS's. */
+export const DRAWN_BY_PROGRAM = /swiftshader|llvmpipe|softpipe|basic render|software/i;
 let chip: boolean | undefined;
 /** Whether a graphics chip draws this window. Without one the ring, a bend of the whole window sixty times a second, takes many seconds of
- *  every core, and the app under it answers nobody until it is drawn. The browser says so itself: such a computer gets no fast WebGL. */
+ *  every core, and the app under it answers nobody until it is drawn. Such a computer gets no fast WebGL, or one that a program draws and
+ *  that carries the program's name. */
 export function drawnByChip(): boolean {
   if (chip !== undefined) return chip;
   try {
     const gl = document.createElement("canvas").getContext("webgl", { failIfMajorPerformanceCaveat: true }) as WebGLRenderingContext | null;
-    chip = gl !== null;
-    gl?.getExtension?.("WEBGL_lose_context")?.loseContext();
+    const named = gl?.getExtension("WEBGL_debug_renderer_info");
+    chip = gl !== null && !(named && DRAWN_BY_PROGRAM.test(String(gl.getParameter(named.UNMASKED_RENDERER_WEBGL))));
+    gl?.getExtension("WEBGL_lose_context")?.loseContext();
   } catch { chip = false; }
   return chip;
 }
