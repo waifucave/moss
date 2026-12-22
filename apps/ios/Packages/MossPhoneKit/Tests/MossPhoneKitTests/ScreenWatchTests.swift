@@ -451,6 +451,25 @@ final class ScreenWatchTests: XCTestCase {
         XCTAssertEqual(side.origin.y, 150 - 390, accuracy: 0.01)
     }
 
+    func testOnItsSideTheButtonsAreBesideThePictureWhereverThatCostsItNothing() {
+        let mac = CGSize(width: 1440, height: 900), hd = CGSize(width: 1920, height: 1080), wide = CGSize(width: 3440, height: 1440)
+        // A phone with its camera at the left: the strip is the edge its shape keeps free at the right anyway, whatever the screen's shape.
+        let phone = CGSize(width: 874, height: 402)
+        for display in [mac, hd, wide] {
+            let s = ScreenSide(page: phone, left: 62, right: 62, cameraLeft: true, display: display)
+            XCTAssertEqual([s.left, s.right], [62, 62]); XCTAssertTrue(s.beside); XCTAssertFalse(s.onLeft)
+        }
+        XCTAssertTrue(ScreenSide(page: phone, left: 62, right: 62, cameraLeft: false, display: mac).onLeft)
+        // One with a plain edge: beside a Mac's screen, over the edge of one that fills the phone.
+        let plain = CGSize(width: 740, height: 360)
+        let beside = ScreenSide(page: plain, left: 0, right: 0, cameraLeft: true, display: mac)
+        XCTAssertEqual([beside.left, beside.right], [0, 60]); XCTAssertTrue(beside.beside)
+        let small = CGSize(width: 667, height: 375)
+        let over = ScreenSide(page: small, left: 0, right: 0, cameraLeft: true, display: hd)
+        XCTAssertEqual([over.left, over.right], [0, 0]); XCTAssertFalse(over.beside)
+        XCTAssertTrue(ScreenSide(page: small, left: 0, right: 0, cameraLeft: true, display: mac).beside)
+    }
+
     func testATouchInTheRoomIsOneOnThePicture() {
         var z = ScreenZoom()
         z.lay(room: CGSize(width: 360, height: 500), display: CGSize(width: 1440, height: 900))

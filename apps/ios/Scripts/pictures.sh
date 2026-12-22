@@ -231,7 +231,7 @@ for AP in light dark; do
   shoot $AP code $CODE chat-environments -screen environments
   # An environment's screen: its row, one this phone isn't paired with, and which one when several are there.
   shoot $AP code $CODE environment-screen-row -screen environments -scenario codeLayout -open Studio
-  for n in upright zoomed keys side; do shoot $AP code $CODE screen-watch-$n; done
+  for n in upright zoomed keys side side-keys; do shoot $AP code $CODE screen-watch-$n; done
   shoot $AP code $CODE environment-screen-unpaired -screen environments -scenario codeLayout -environmentScreen Notebook
   shoot $AP moss $MOSS environment-screen-row -screen conversation -scenario quiet -open alpha -settingsTab files
   shoot $AP moss $MOSS environment-screen-which -screen conversation -scenario multiHost -open alpha -settingsTab files -environmentScreen '?'
