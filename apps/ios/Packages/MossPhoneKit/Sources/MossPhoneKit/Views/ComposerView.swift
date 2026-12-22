@@ -299,9 +299,23 @@ struct ComposerView: View {
         // At rest the hint sits in the pill's middle; once the composer opens it moves to where the text will start.
         ZStack(alignment: wide ? .leading : .center) {
             if model.draft.isEmpty, !WaitCut.has("hint") {
+                if WaitCut.has("canvas") {
+                    Canvas { context, size in
+                        context.draw(Text(hint).font(.body).foregroundStyle(Theme.subtle), at: CGPoint(x: size.width / 2, y: size.height / 2))
+                    }.frame(height: 24).allowsHitTesting(false).accessibilityHidden(true)
+                } else if WaitCut.has("ignore") {
+                    Text(hint).font(.body).foregroundStyle(Theme.subtle).fadesWhenLong(wrapLines: 2)
+                        .allowsHitTesting(false).accessibilityElement(children: .ignore).accessibilityHidden(true)
+                } else if WaitCut.has("plain") {
+                    Text(hint).font(.body).foregroundStyle(Theme.subtle).allowsHitTesting(false).accessibilityHidden(true)
+                } else if WaitCut.has("words") {
+                    Text("Write something").font(.body).foregroundStyle(Theme.subtle).fadesWhenLong(wrapLines: 2)
+                        .allowsHitTesting(false).accessibilityHidden(true)
+                } else {
                 Text(hint).font(.body).foregroundStyle(Theme.subtle)
                     .fadesWhenLong(wrapLines: 2)
                     .allowsHitTesting(false).accessibilityHidden(true)
+                }
             }
             TextField("", text: $model.draft, axis: .vertical)
                 .textFieldStyle(.plain)
@@ -310,7 +324,7 @@ struct ComposerView: View {
                 .focused($focused)
                 // The bots' keyboard names its key Send; a coding session's keeps the plain return key (a new line).
                 .submitLabel(twoRow ? .return : .send)
-                .accessibilityLabel(hint)
+                .accessibilityLabel(WaitCut.has("label") ? "Your message" : hint)
         }
         .dynamicTypeSize(...ComposerMetrics.fieldCap)
     }

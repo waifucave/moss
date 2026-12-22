@@ -64,10 +64,11 @@ struct BotTopBar: View {
                         .fadesWhenLong(wrapLines: 1)
                         .padding(.horizontal, 16).padding(.vertical, 6)
                         .background { TranscriptGlass(interaction: edge.top) }
+                        .accessibilityHidden(WaitCut.has("nametext"))
                 }
                 // One element named for the bot: the face and the capsule are its picture.
                 .accessibilityElement(children: .ignore)
-                .accessibilityLabel(bot.name)
+                .accessibilityLabel(WaitCut.has("namelabel") ? "Somebody" : bot.name)
                 .accessibilityValue([bot.face?.color, bot.face?.shape, bot.face?.material].compactMap { $0 }.joined(separator: ", "))
                 .contentShape(Rectangle())
                 .gesture(LongPressGesture(minimumDuration: 0.45).exclusively(before: TapGesture()).onEnded { action in

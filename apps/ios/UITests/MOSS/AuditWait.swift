@@ -18,20 +18,12 @@ final class AuditWait: XCTestCase {
     private func part(_ page: String, _ more: [String] = []) {
         wait(["-scenario", "quiet", "-open", "alpha", "-settingsTab", "catalogue-" + page] + more, .textClipped, page + more.joined())
     }
-    func testCutFace() { part("wf", ["-cut-face"]) }
-    func testCutName() { part("wf", ["-cut-name"]) }
-    func testCutBell() { part("wf", ["-cut-bell"]) }
-    func testCutEdge() { part("wf", ["-cut-edge"]) }
-    func testCutHeader() { part("wf", ["-cut-header"]) }
-    func testCutTime() { part("wf", ["-cut-time"]) }
-    func testCutUser() { part("wf", ["-cut-user"]) }
-    func testCutBot() { part("wf", ["-cut-bot"]) }
-    func testCutComposer() { part("wf", ["-cut-composer"]) }
-    func testCutSoft() { part("wf", ["-cut-soft"]) }
-    func testCutHint() { part("wf", ["-cut-hint"]) }
-    func testCutMic() { part("wf", ["-cut-mic"]) }
-    func testCutPlus() { part("wf", ["-cut-plus"]) }
-    func testDraft() { part("wf", ["-draft", "A short note"]) }
-    func testTop() { part("wf", ["-scrollTop"]) }
-    func testLong() { wait(["-scenario", "visualReply", "-draft", "A short note"], .textClipped, "visualReply draft") }
+    func testTryCanvas() { part("wf", ["-cut-canvas"]) }
+    func testTryIgnore() { part("wf", ["-cut-ignore"]) }
+    func testTryPlain() { part("wf", ["-cut-plain"]) }
+    func testTryWords() { part("wf", ["-cut-words"]) }
+    func testTryLabel() { part("wf", ["-cut-label"]) }
+    func testTryNametext() { part("wf", ["-cut-nametext"]) }
+    func testTryNamelabel() { part("wf", ["-cut-namelabel"]) }
+    func testOtherBot() { wait(["-scenario", "quiet", "-open", "wren"], .textClipped, "wren") }
 }
