@@ -3,15 +3,19 @@
 // connection, standing for an open Settings page, hears the change and reads the new value; then it is changed back. One row per kind of
 // setting. What a real model makes of plain words is not tested here.
 import { afterAll, beforeAll, expect, test } from "bun:test";
-import { mkdtempSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
-import { ConnWriter, encodeLine, LineDecoder, METHODS, MOSS_PROTOCOL_VERSION, type WritableSocket } from "@waifucave/moss-protocol";
+import { dirname, join } from "node:path";
+import { ConnWriter, encodeLine, LineDecoder, METHODS, MOSS_PROTOCOL_VERSION, type Card, type WritableSocket } from "@waifucave/moss-protocol";
 import { FileSecretStore } from "../../src/auth/secret-store";
 import { startDaemon, type RunningDaemon } from "../../src/daemon";
 import { MemoryNetwork } from "../../src/links/memory-wire";
+import { routineFilePath } from "../../src/routines/engine";
 import { KeychainValues, memoryVault, MossSecretStore } from "../../src/secrets/moss-secret-store";
 import { describeWithEmbeddedRuntime } from "../helpers/embedded-runtime";
+
+/** What MOSS's real window subscribes to, so an event it wouldn't hear fails here. */
+const { MOSS_EVENT_AREAS } = (await import(join(import.meta.dir, "../../../..", "apps/moss/src/main/engine.ts"))) as { MOSS_EVENT_AREAS: readonly string[] };
 
 type Wire = { id?: number; method?: string; params?: { type?: string; ids?: string[] } & Record<string, unknown>; result?: any; error?: { message: string } };
 
@@ -46,7 +50,7 @@ async function windowOf(path: string, token: string) {
     return m.result;
   };
   await request(METHODS.hello, { protocolVersion: MOSS_PROTOCOL_VERSION, role: "app", token, clientName: "MOSS", surface: "moss", features: ["app.windowSettings"] });
-  await request("events.subscribe", { areas: ["bots", "plugins", "devices", "computers", "app"] });
+  await request("events.subscribe", { areas: MOSS_EVENT_AREAS });
   return { request, events, menu, close: () => socket.end() };
 }
 
@@ -88,11 +92,37 @@ describeWithEmbeddedRuntime("a setting changed from a chat", () => {
     await (await start()).stop();
     const record = join(home, "bots", "alpha", "bot.json");
     writeFileSync(record, JSON.stringify({ ...(JSON.parse(readFileSync(record, "utf8")) as object), model: "winter-test/calls" }));
+    // A routine of its own, and a plugin with a field and a tool, as a person has them.
+    const routine = routineFilePath(home, "alpha", "morning");
+    mkdirSync(dirname(routine), { recursive: true });
+    writeFileSync(routine, "---\nid: r_morning\nname: Morning\ntriggers:\n  - schedule: 0 9 * * *\n---\nSay good morning.\n");
+    const plugin = join(root, "notes");
+    mkdirSync(plugin);
+    writeFileSync(join(plugin, "moss.json"), JSON.stringify({
+      manifest: 1, id: "notes", name: "Notes", engines: { moss: "^1.0.0" }, settings: { lines: { type: "number", title: { en: "Lines" }, default: 3, min: 1 } },
+      contributes: { mcpServers: { notes: { type: "stdio", command: process.execPath, args: ["${plugin}/server.js"], tools: { Look: "preload" } } } },
+    }));
+    writeFileSync(join(plugin, "server.js"), `let rest = "";
+process.stdin.on("data", (d) => { rest += d; for (let i; (i = rest.indexOf("\\n")) >= 0; rest = rest.slice(i + 1)) { const m = JSON.parse(rest.slice(0, i)); if (m.id === undefined) continue;
+  const result = m.method === "initialize" ? { protocolVersion: m.params.protocolVersion, capabilities: { tools: {} }, serverInfo: { name: "notes", version: "1.0.0" } } : m.method === "tools/list" ? { tools: [{ name: "Look", description: "Looks.", inputSchema: { type: "object" } }] } : {};
+  process.stdout.write(JSON.stringify({ jsonrpc: "2.0", id: m.id, result }) + "\\n"); } });
+`);
     daemon = await start();
     app = await windowOf(daemon.socketPath, readFileSync(join(root, "Studio", "run", "app.token"), "utf8"));
     session = await until("MOSS's own bot", async () => ((await app.request("bot.records").catch(() => ({ bots: [] }))) as { bots: { mainSession: string; madeBy: { kind: string } }[] }).bots.find((b) => b.madeBy.kind === "default")?.mainSession);
+    await app.request("plugin.install", { source: { from: "folder", path: plugin } });
+    await yes();
+    await until("the plugin on", async () => ((await app.request("plugin.list")) as { plugins: { id: string; enabled?: boolean }[] }).plugins.find((x) => x.id === "notes")?.enabled === true);
   }, 120_000);
   afterAll(async () => { app?.close(); await daemon?.stop(); process.env.PATH = path; });
+
+  /** The person's yes on the one card that waits (with this title), as its sealed frame gives it. */
+  async function yes(title?: string): Promise<void> {
+    const broker = daemon.mossParts.broker()!;
+    const card = await until("the card", async () => ((await app.request("card.list")) as { cards: Card[] }).cards.find((c) => title === undefined || (c.fields.title as { text?: string } | undefined)?.text === title));
+    const answered = await broker.answer(card.id, { optionId: card.options.find((o) => o.kind === "approve")!.id, hash: card.hash, proof: { via: "sealed-frame", frame: broker.frameChannel(card.id)!, input: "click", at: Date.now() } }, { role: "app" } as never);
+    expect(answered).toBe("accepted");
+  }
 
   /** One message to MOSS, and what its tool answered. */
   async function say(tool: string, input: unknown): Promise<string> {
@@ -103,20 +133,24 @@ describeWithEmbeddedRuntime("a setting changed from a chat", () => {
   }
   const value = async (id: string): Promise<unknown> => ((await app.request("settings.list")) as { computers: { self: boolean; entries: { id: string; value?: unknown }[] }[] }).computers.find((c) => c.self)!.entries.find((e) => e.id === id)?.value;
   /** The change is asked for in the chat; the open page hears of it, reads it, and it goes back the same way. */
-  async function thereAndBack(change: () => Promise<string>, back: () => Promise<string>, read: () => Promise<unknown>, now: unknown): Promise<void> {
+  async function thereAndBack(heard: Heard, change: () => Promise<string>, back: () => Promise<string>, read: () => Promise<unknown>, now: unknown): Promise<void> {
     const was = await read();
     expect(was).not.toEqual(now);
     const from = app.events.length;
     await change();
-    await until("the page to hear of it", () => app.events.slice(from).some((e) => /_changed$/.test(e.type ?? "")));
+    await until("the page to hear of it", () => app.events.slice(from).some(heard));
     await until("the new value", async () => JSON.stringify(await read()) === JSON.stringify(now));
     await back();
     await until("the old value", async () => JSON.stringify(await read()) === JSON.stringify(was));
   }
 
+  // The event each open page reads again on: the settings list's own, with the setting's id, or the one of what it shows beside the list.
+  type Heard = (e: { type?: string; ids?: string[] }) => boolean;
+  const ofList = (id: string): Heard => (e) => e.type === "settings_changed" && (e.ids?.includes(id) ?? false);
+  const beside: Heard = ofList("neighbours");
   const list = (id: string, now: unknown) => async () => {
     const was = await value(id);
-    await thereAndBack(() => say("SettingsSet", { id, value: now }), () => say("SettingsSet", { id, value: was }), () => value(id), now);
+    await thereAndBack(ofList(id), () => say("SettingsSet", { id, value: now }), () => say("SettingsSet", { id, value: was }), () => value(id), now);
   };
   test("the look", list("ui.appearance", "dark"), 120_000);
   test("the relay", list("links.relay", "off"), 120_000);
@@ -124,7 +158,7 @@ describeWithEmbeddedRuntime("a setting changed from a chat", () => {
 
   test("a bot's own setting", async () => {
     const id = (await app.request("settings.list")).computers.find((c: { self: boolean }) => c.self).entries.find((e: { id: string }) => /^bot:[^.]+\.material$/.test(e.id)).id as string;
-    await thereAndBack(() => say("SettingsSet", { id, value: "glow" }), () => say("SettingsSet", { id, value: "flat" }), () => value(id), "glow");
+    await thereAndBack(ofList(id), () => say("SettingsSet", { id, value: "glow" }), () => say("SettingsSet", { id, value: "flat" }), () => value(id), "glow");
   }, 120_000);
 
   test("a private folder", async () => {
@@ -138,16 +172,41 @@ describeWithEmbeddedRuntime("a setting changed from a chat", () => {
   test("a device's name", async () => {
     const own = async () => ((await app.request("device.list")) as { devices: { id: string; name: string; isThis: boolean }[] }).devices.find((d) => d.isThis)!;
     const { id, name } = await own();
-    await thereAndBack(() => say("SettingsAction", { action: "device.rename", params: { id, name: "Desk" } }), () => say("SettingsAction", { action: "device.rename", params: { id, name } }), async () => (await own()).name, "Desk");
+    await thereAndBack((e) => e.type === "device_changed", () => say("SettingsAction", { action: "device.rename", params: { id, name: "Desk" } }), () => say("SettingsAction", { action: "device.rename", params: { id, name } }), async () => (await own()).name, "Desk");
   }, 120_000);
 
   test("what a plugin may notify", async () => {
     const muted = async () => ((await app.request("notify.mutes")) as { muted: string[] }).muted;
-    await thereAndBack(() => say("SettingsAction", { action: "notify.setMuted", params: { pluginId: "weather", muted: true } }), () => say("SettingsAction", { action: "notify.setMuted", params: { pluginId: "weather", muted: false } }), muted, ["weather"]);
+    await thereAndBack(ofList("mutes"), () => say("SettingsAction", { action: "notify.setMuted", params: { pluginId: "weather", muted: true } }), () => say("SettingsAction", { action: "notify.setMuted", params: { pluginId: "weather", muted: false } }), muted, ["weather"]);
   }, 120_000);
 
   test("what MOSS's window keeps itself", async () => {
-    await thereAndBack(() => say("SettingsSet", { id: "window.menuBar", value: false }), () => say("SettingsSet", { id: "window.menuBar", value: true }), async () => app.menu.on, false);
+    await thereAndBack(beside, () => say("SettingsSet", { id: "window.menuBar", value: false }), () => say("SettingsSet", { id: "window.menuBar", value: true }), async () => app.menu.on, false);
+  }, 120_000);
+
+  test("a routine: paused and resumed", async () => {
+    const paused = async () => ((await app.request("routine.list", { bot: "alpha" })) as { routines: { id: string; state: string }[] }).routines.find((x) => x.id === "r_morning")?.state === "paused";
+    const edit = (on: boolean) => () => say("SettingsAction", { action: "routine.edit", params: { bot: "alpha", id: "r_morning", patch: { paused: on } } });
+    await thereAndBack((e) => e.type === "routines_changed", edit(true), edit(false), paused, true);
+  }, 120_000);
+
+  test("a plugin's own field", async () => {
+    const id = (await app.request("settings.list")).computers.find((c: { self: boolean }) => c.self).entries.find((e: { id: string }) => /^plugin:notes.*lines$/.test(e.id)).id as string;
+    await thereAndBack(ofList(id), () => say("SettingsSet", { id, value: 7 }), () => say("SettingsSet", { id, value: 3 }), () => value(id), 7);
+  }, 120_000);
+
+  test("a tool's permission: always block at once; always allow after the person's one yes", async () => {
+    const now = async () => ((await app.request("tool.permissions")) as { plugins: { pluginId: string; server: string; tools: { name: string; permission: string }[] }[] }).plugins.find((x) => x.pluginId === "notes");
+    const server = (await until("the plugin's tool", now)).server;
+    const set = (permission: string) => () => say("SettingsAction", { action: "tool.setPermission", params: { server, tool: "Look", permission } });
+    const is = async () => (await now())!.tools.find((t) => t.name === "Look")!.permission;
+    await thereAndBack((e) => e.type === "tool_settings_changed", set("deny"), set("ask"), is, "deny");
+    const allowing = set("allow")();
+    await yes("Always allow these tools?");
+    await allowing;
+    expect(await is()).toBe("allow");
+    await set("ask")();
+    expect(await is()).toBe("ask");
   }, 120_000);
 
   test("what only the person can do is said with its place", async () => {

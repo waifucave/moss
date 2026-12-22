@@ -6,13 +6,19 @@ import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, test } from "bun:test";
 import * as protocol from "@waifucave/moss-protocol";
-import { SETTINGS_CALLS } from "../../../../apps/moss/src/main/settings-calls";
-import { windowSettings } from "../../../../apps/moss/src/main/window-settings";
 import { TREE_CALLS } from "../../../../apps/desktop/src/main/ui/tree-calls";
 import { SETTINGS_ACTIONS, settingsTools, type SettingsTools } from "../../src/settings-list/bot-tools";
 import { BY_HAND } from "../../src/settings-list/by-hand";
 
 const ROOT = join(import.meta.dir, "../../../..");
+/** What MOSS's page may ask of the engine ("press": a change). Taken by path, so the CI map knows the exact files this test stands on. */
+const { SETTINGS_CALLS } = (await import(join(ROOT, "apps/moss/src/main/settings-calls.ts"))) as { SETTINGS_CALLS: Readonly<Record<string, string>> };
+const { windowSettings, answerWindowSettings } = (await import(join(ROOT, "apps/moss/src/main/window-settings.ts"))) as {
+  windowSettings(menu: Menu | undefined, icon: string): protocol.WindowSetting[];
+  answerWindowSettings(own: WindowOwn, params: unknown): { settings: protocol.WindowSetting[] };
+};
+type Menu = { enabled: boolean; shortcut: string };
+type WindowOwn = { menu(): Menu | undefined; setMenu(enabled: boolean, shortcut: string): void; icon(): string; setIcon(choice: string): void };
 const read = (path: string): string => readFileSync(join(ROOT, path), "utf8");
 
 type Reach =
@@ -142,7 +148,7 @@ function chat(over: Partial<SettingsTools> = {}, answer: (method: string) => unk
   const calls: { method: string; params: unknown }[] = [];
   const changed: string[] = [];
   let menu = { enabled: true, shortcut: "Command+Option+Shift+M" };
-  let icon = "auto" as Parameters<typeof windowSettings>[1];
+  let icon = "auto";
   let terminal = false;
   const cards: unknown[] = [];
   const list = async () => [{ computer: "Studio", self: true, online: true, device: "a".repeat(32), entries: [] }] as never;
@@ -151,12 +157,8 @@ function chat(over: Partial<SettingsTools> = {}, answer: (method: string) => unk
     routines: () => undefined, step: async () => ({ ok: true }), request: async (r) => { cards.push(r); return false; }, changed: (w) => { changed.push(w); },
     dispatch: async (method, params) => { calls.push({ method, params }); return answer(method); },
     terminal: { get: async () => ({ on: terminal }), set: async (on) => { terminal = on; return { on }; } },
-    window: async (set) => {
-      if (set?.id === "window.menuBar") menu = { ...menu, enabled: set.value as boolean };
-      if (set?.id === "window.menuBarShortcut") menu = { ...menu, shortcut: menu.shortcut.slice(0, -1) + String(set.value) };
-      if (set?.id === "window.appIcon") icon = set.value as typeof icon;
-      return windowSettings(menu, icon);
-    },
+    // The real answer of MOSS's window, over a menu bar and an icon of the test's.
+    window: async (set) => answerWindowSettings({ menu: () => menu, setMenu: (enabled, shortcut) => { menu = { enabled, shortcut }; }, icon: () => icon, setIcon: (c) => { icon = c; } }, set ? { set } : {}).settings,
     ...over,
   });
   const call = (name: string, input: unknown) => defs.find((d) => d.name === name)!.run(input);
@@ -210,12 +212,13 @@ describe("what the chat could not do before", () => {
     expect(cards).toHaveLength(0);
   });
 
-  test("a field the action doesn't have is refused, and a bot has no way to give another bot these tools", async () => {
+  test("a field the action doesn't have is refused, and neither making a bot nor editing one gives it these tools", async () => {
     const { act, calls } = chat();
     expect((await act("plugin.pin", { id: "weather", pinned: true, everywhere: true })).isError).toBe(true);
     expect((await act("plugin.setEnabled", { id: "weather", enabled: true, bots: "all" })).isError).toBe(true);
     expect((await act("bot.edit", { id: "pip", patch: { manageSettings: true } })).isError).toBe(true);
     expect((await act("account.delete", { confirm: true })).isError).toBe(true);
+    expect(Object.keys((protocol.BOTS_METHODS.botCreate.params as unknown as { shape: object }).shape)).not.toContain("manageSettings");
     expect(calls).toEqual([]);
   });
 

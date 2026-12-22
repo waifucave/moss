@@ -24,7 +24,7 @@ export function inertFrame(url: string): string | undefined {
   return /^data:image\/(png|jpeg|webp);base64,[A-Za-z0-9+/=]+$/.test(url) ? url : undefined;
 }
 
-export function SidePanel(props: { bot: BotRow; kept?: Map<string, T.PanelTabs>; files?: readonly Attachment[]; blocked?: boolean; onClose: () => void; onSettings?: () => void; /** Changes when the window's cards do: an OK pressed changes a routine's state. */ cardsKey?: string; /** Changes when the routines are to be read again (the bot panel over it closed). */ readAgain?: number }) {
+export function SidePanel(props: { bot: BotRow; kept?: Map<string, T.PanelTabs>; files?: readonly Attachment[]; blocked?: boolean; onClose: () => void; onSettings?: () => void; /** Changes when the window's cards do: an OK pressed changes a routine's state. */ cardsKey?: string; /** Changes when the routines are to be read again (the bot panel over it closed, or a routine changed elsewhere). */ readAgain?: number }) {
   const [model, setModel] = useState(() => props.kept?.get(props.bot.id) ?? T.front(T.fromKinds(["screen", "routines"]), "screen"));
   useEffect(() => { props.kept?.set(props.bot.id, T.setFull(model, false)); }, [props.kept, props.bot.id, model]);
   const files = props.files ?? [];
