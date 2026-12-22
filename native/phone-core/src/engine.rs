@@ -459,6 +459,9 @@ pub enum ItemKind {
     /// reasoning, only on the closing block (a live delta's text is never kept here); `hidden`: the provider kept it
     /// hidden. A delta's `title` absent means unchanged, never cleared.
     Thinking { block_id: String, live: bool, title: Option<String>, text: String, hidden: bool, truncated: bool, duration_ms: Option<i64> },
+    /// What a bot is doing right now, in the engine's plain words, while its turn runs (`turn_step`, live only); none: it
+    /// has answered, and there is no line until the next step.
+    TurnStep { text: Option<String> },
     Other { kind: String },
 }
 
@@ -509,6 +512,8 @@ fn reply_files(v: &Value) -> Vec<ReplyFile> {
 const THINKING_TEXT_MAX: usize = 20_000;
 const THINKING_TITLE_MAX: usize = 200;
 const THINKING_ID_MAX: usize = 256;
+/// The protocol's longest step (`TurnStepEvent.text`).
+const TURN_STEP_MAX: usize = 80;
 
 /// A `thinking_delta` or `thinking_block`, or None when it names no usable block (then it is `Other`).
 fn thinking(v: &Value, live: bool) -> Option<ItemKind> {
@@ -848,6 +853,14 @@ pub fn session_item(v: &Value) -> Option<SessionItem> {
         "agent_start_refused" => match (value(v, "backend", 128), text(v, "reason", 2000).filter(|r| !r.trim().is_empty())) {
             (Some(backend), Some(reason)) => ItemKind::AgentStartRefused { backend, reason },
             _ => return other_item(v, kind_name, session, seq),
+        },
+        "turn_step" => match v.get("text") {
+            Some(Value::Null) => ItemKind::TurnStep { text: None },
+            // One line, at most the protocol's length.
+            _ => match raw_str(v, "text").map(|t| sealed_escape(&cap_units(t, TURN_STEP_MAX).split_whitespace().collect::<Vec<_>>().join(" "), false)).filter(|t| !t.is_empty()) {
+                Some(text) => ItemKind::TurnStep { text: Some(text) },
+                None => return other_item(v, kind_name, session, seq),
+            },
         },
         "thinking_delta" | "thinking_block" => match thinking(v, kind_name == "thinking_delta") {
             Some(k) => k,
@@ -2257,6 +2270,7 @@ impl SessionItem {
             ItemKind::MessageDelivery { messages, why, .. } => messages.len() * 8 + opt(why),
             ItemKind::AgentStartRefused { backend, reason } => backend.len() + reason.len(),
             ItemKind::Thinking { block_id, title, text, .. } => block_id.len() + opt(title) + text.len() + 16,
+            ItemKind::TurnStep { text } => opt(text),
             ItemKind::Other { kind } => kind.len(),
         };
         self.id.len() + self.session.len() + 32 + kind

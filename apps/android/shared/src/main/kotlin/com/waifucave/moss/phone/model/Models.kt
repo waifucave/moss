@@ -423,6 +423,8 @@ sealed class EngineEvent {
     data class BotRemoved(val id: String) : EngineEvent()
     /** A turn's one status line for a bot or session; `null` when the turn ended. */
     data class StatusLine(val subject: String, val line: String?) : EngineEvent()
+    /** What a bot is doing right now, in the engine's words, while its turn runs (`turn_step`); `null`: it has answered. */
+    data class TurnStep(val subject: String, val text: String?) : EngineEvent()
     data class Message(val subject: String, val message: ChatMessage) : EngineEvent()
     /** A message already shown changed how it stands (`message_delivery`, or a `turn_started` naming it): its mark now, `null` for none. */
     data class Delivered(val subject: String, val id: String, val mark: Delivery?) : EngineEvent()

@@ -547,6 +547,7 @@ class CoreEngineClient(
             if (!i.late && end.reason != "aborted" && (bot != null) == (app == PhoneApp.moss) &&
                 feedback.turn(bot?.id ?: i.session, i.session, i.seq.toLong())) events.tryEmit(EngineEvent.AnswerFinished)
         }
+        (i.kind as? ItemKind.TurnStep)?.let { events.tryEmit(EngineEvent.TurnStep(i.session, it.text)) }
         val changes = observe(i)
         message(i)?.let { if (thinkingChanged(it)) events.tryEmit(EngineEvent.Message(i.session, it)) }
         for (c in changes) events.tryEmit(EngineEvent.Delivered(i.session, "${i.session}#${c.seq}", c.mark))

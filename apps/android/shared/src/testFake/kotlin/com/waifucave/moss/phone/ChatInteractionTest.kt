@@ -151,18 +151,34 @@ class ChatInteractionTest {
         compose.onNodeWithTag("jump-to-end").assertDoesNotExist()
     }
 
-    /** Nothing the bot does meanwhile changes the thinking bubble: one size from the first dot until the answer, and no tool in it. */
-    @Test fun theThinkingBubbleKeepsItsSizeWhileAToolRuns() {
+    /** The bubble is one line high whatever the step says, and never wider than a bubble; a long step is cut. */
+    @Test fun theThinkingBubbleIsOneLineWhateverTheStepSays() {
         val c = chat(top = false)
         compose.runOnIdle { c.startTurn("s_alpha") }
         fun size() = compose.onNodeWithTag("thinking-bubble").fetchSemanticsNode().size
         val start = size()
         assertTrue(start.width > 0)
-        for (line in listOf("Alpha is using the browser", "Alpha is reading a long page about trains", "Alpha is thinking")) {
-            compose.runOnIdle { c.startTurn("s_alpha", line) }
+        val page = compose.onNodeWithTag("conversation-list").fetchSemanticsNode().size.width
+        for (step in listOf("Listing OpenCode's models", "Comparing every train and every flight between two towns", "Thinking")) {
+            compose.runOnIdle { c.step("s_alpha", step) }
             compose.waitForIdle()
-            assertEquals(line, start, size())
+            assertEquals(step, start.height, size().height)
+            assertTrue(step, size().width <= page * .75f)
         }
+    }
+
+    /** The answer, and a card, stand instead of the line at once; work after the answer has its line again. */
+    @Test fun theAnswerTakesTheLinesPlaceAtOnce() {
+        val c = chat(top = false)
+        compose.runOnIdle { c.startTurn("s_alpha"); c.step("s_alpha", "Starting OpenCode") }
+        compose.onNodeWithTag("thinking-bubble").assertIsDisplayed()
+        compose.runOnIdle { c.reply("s_alpha", "It is running.") }
+        compose.onNodeWithTag("thinking-bubble").assertDoesNotExist()
+        compose.onNodeWithText("It is running.").assertIsDisplayed()
+        compose.runOnIdle { c.step("s_alpha", null) }
+        compose.onNodeWithTag("thinking-bubble").assertDoesNotExist()
+        compose.runOnIdle { c.step("s_alpha", "Checking the environments") }
+        compose.onNodeWithTag("thinking-bubble").assertIsDisplayed()
     }
 
     @Test fun leftSwipeQuotesAndCancelClearsTheStrip() {

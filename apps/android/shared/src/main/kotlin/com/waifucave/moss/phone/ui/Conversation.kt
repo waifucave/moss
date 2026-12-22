@@ -185,6 +185,8 @@ fun ConversationScreen(
         else -> (bot?.state ?: BotState.idle).faceMood
     }
     val busy = model.turnLine != null || (bot != null && (mood == FaceMood.thinking || mood == FaceMood.working))
+    // A bot's answer, a card or a question stands instead of its line.
+    val writing = busy && (bot == null || (model.stepLine != null && model.question == null && privatePrompts.isEmpty() && waitingCards.none { cards.note(it) == null }))
     val newestUser = model.messages.lastOrNull { it.role == MessageRole.user }?.id
     val rows = buildList<Item> {
         visible.forEachIndexed { i, m ->
@@ -200,7 +202,7 @@ fun ConversationScreen(
             add(Item.Msg(if (mark == m.delivery) m else m.copy(delivery = mark), gap))
         }
         waitingCards.forEach { add(Item.CardItem(it)) }
-        if (busy) add(Item.Status)
+        if (writing) add(Item.Status)
         privatePrompts.forEach { add(Item.Private(it)) }
     }
     // Place an already-pending card above the composer in the very first layout, before it
@@ -251,7 +253,7 @@ fun ConversationScreen(
         }
     }
     // A search target or a picture's initial position applies once, never again on an incoming answer.
-    LaunchedEffect(rows.size, scrollTo, model.messages.lastOrNull()?.id, busy, model.sentRevision, cardPlaces) {
+    LaunchedEffect(rows.size, scrollTo, model.messages.lastOrNull()?.id, writing, model.sentRevision, cardPlaces) {
         // The card list and history can arrive in either order. When the first card arrives
         // after history, the previous end is still above it. Follow once before the newly
         // drawn buttons accept a tap. Never move an existing card to follow a later arrival.
@@ -401,8 +403,11 @@ fun ConversationScreen(
                             is Item.Private -> if (requests != null && privateClient != null && bot != null) key(item.prompt) {
                                 PrivateEntryCard(item.prompt, bot.name, privateClient, requests, entrySecure && !pickerOpen && controlsOpen == null)
                             }
-                            Item.Status -> TurnBubble(model.turnLine ?: "${bot?.name ?: "Session"} is ${mood.name}",
-                                afterUser = waitingCards.isEmpty() && visible.lastOrNull()?.role == MessageRole.user)
+                            Item.Status -> {
+                                val afterUser = waitingCards.isEmpty() && visible.lastOrNull()?.role == MessageRole.user
+                                if (bot != null) StepBubble(model.stepLine ?: "Thinking", botAccent, afterUser)
+                                else TurnBubble(model.turnLine ?: "Session is ${mood.name}", afterUser)
+                            }
                         }
                     }
                 }
@@ -447,7 +452,7 @@ fun ConversationScreen(
                 } }
                 if (positioned && endHidden && list.canScrollForward && !pickerOpen && controlsOpen == null && !model.gone) {
                     val kind = when {
-                        busy -> JumpKind.Thinking
+                        writing -> JumpKind.Thinking
                         model.answerRevision > seenAnswer -> JumpKind.Answer
                         else -> JumpKind.Arrow
                     }

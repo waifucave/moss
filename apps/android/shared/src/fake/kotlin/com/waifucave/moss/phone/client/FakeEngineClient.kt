@@ -950,9 +950,19 @@ class FakeEngineClient(
     /** The status line a subject shows now, as the first `events()` snapshot would tell it. */
     fun statusLine(session: String): String? = statusLines[session]
 
-    fun startTurn(session: String, line: String = "Working") {
-        statusLines[session] = line
-        emit(EngineEvent.StatusLine(session, line))
+    fun startTurn(session: String) {
+        statusLines[session] = "Working"
+        emit(EngineEvent.StatusLine(session, "Working"))
+    }
+
+    /** What a bot is doing right now; `null` once it answered. */
+    fun step(session: String, text: String?) = emit(EngineEvent.TurnStep(session, text))
+
+    /** A reply in the middle of a turn, which goes on. */
+    fun reply(session: String, text: String) {
+        val m = ChatMessage("reply-${conversations[session]?.size ?: 0}", MessageRole.bot, text, clock())
+        conversations.getOrPut(session) { mutableListOf() }.add(m)
+        emit(EngineEvent.Message(session, m))
     }
 
     /** Ends the running turn of a session with a reply. */
