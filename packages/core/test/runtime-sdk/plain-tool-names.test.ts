@@ -28,9 +28,10 @@ const PAIRS: ReadonlyArray<readonly [plain: string, old: string]> = [
 describe("plain names ↔ old spellings", () => {
   test("every plain name in the capability table is one of the pairs", () => {
     const plain = Object.values(MOSS_CAPABILITY_TOOLS as Readonly<Record<string, CapabilityToolFacts>>).flatMap((f) => (f.plainName === undefined ? [] : [f.plainName]));
-    // `Search` became a runtime built-in; `ManageSession` was removed from Dispatch (2026-10-02) — both
-    // keep their pair so an old transcript's call still maps.
-    expect(plain.sort()).toEqual(PAIRS.map(([p]) => p).filter((p) => p !== "Search" && p !== "ManageSession").sort());
+    // `Search` became a runtime built-in; `ManageSession` was removed from Dispatch (2026-10-02) and
+    // `Browser` left with the Browser tool (2026-12-22) — all three keep their pair so an old
+    // transcript's call still maps and renders.
+    expect(plain.sort()).toEqual(PAIRS.map(([p]) => p).filter((p) => p !== "Search" && p !== "ManageSession" && p !== "Browser").sort());
   });
 
   test("map onto the SAME host name — so the renderers, the cards and the gate see one tool", () => {

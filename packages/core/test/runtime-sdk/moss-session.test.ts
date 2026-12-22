@@ -300,7 +300,7 @@ describe("FAIL CLOSED (2026-10-01 review): a child that offers a built-in its `O
   test("an init inside the allowed list (plus capability plain names and MCP tools) runs as ever", async () => {
     const h = withTools();
     await h.session.open();
-    h.q().emit(init(h.q().options, [...ALLOWED, "Browser", "mcp__moss__send_message"]));
+    h.q().emit(init(h.q().options, [...ALLOWED, "Computer", "mcp__moss__send_message"])); // a capability plain name (Browser left with its tool, 2026-12-22)
     await h.settled();
     expect(seen(h, "agent_error")).toEqual([]);
     expect(h.session.state).toBe("live");

@@ -845,13 +845,13 @@ async function oneCardEach(appCdp: Cdp, appLog: string, hostCdp: Cdp, hostLog: s
   // The window half of the browser: MOSS Code's panel shows the person's own tab the host runs, from its pictures, and
   // only a real press in the panel reaches the page.
   const panel = await panelShowsHostTab(appCdp, appLog, hostCdp, c, viewportPressFile, session, hostLog);
-  // The Browser tool with the window and the host both up: the page loads in the host (its pages stay there).
+  // A js call on the built-in browser with the window and the host both up: the page loads in the host (its pages stay there).
   const seen = browserFixture!.seen.length;
-  await turn(c, session, `ACCEPTANCE-CALL Browser ${JSON.stringify({ verb: "open", url: browserFixture!.url })}`, 150_000, { always: true, log: appLog });
+  await turn(c, session, `ACCEPTANCE-CALL js ${JSON.stringify({ code: `const hostPageTab = await (await cua.browsers.get("builtin")).tabs.new(${JSON.stringify(browserFixture!.url)}); nodeRepl.write(await hostPageTab.snapshot());` })}`, 150_000, { always: true, log: appLog });
   await until("the bot's page loaded with the window and the host up", 60_000, () => (browserFixture!.seen.slice(seen).some((r) => r.path === "/") ? true : undefined), 300);
   if (![...hostCdp.frames.values()].some((f) => f.url.startsWith(browserFixture!.url))) await until("the bot's page in the host", 30_000, () => ([...hostCdp.frames.values()].some((f) => f.url.startsWith(browserFixture!.url)) ? true : undefined), 500);
   if ([...appCdp.frames.values()].some((f) => f.url.startsWith(browserFixture!.url))) fail("the bot's page loaded in MOSS Code's window while the host runs the pages");
-  return `a plugin's OK card was placed in the window's strip, drawn there only (${inStrip.join(", ")}) and pressed there (${from}); the code session's tool card with its tab focused was placed in the window's conversation and drawn there only (${inConversation.join(", ")}), then with the window back moved to the host's island and pressed there (${onIsland.slice(0, 120)}); the host drew neither past the fallback's 2 s; ${panel}; with both up, the Browser tool's page loaded in the host and not in the window`;
+  return `a plugin's OK card was placed in the window's strip, drawn there only (${inStrip.join(", ")}) and pressed there (${from}); the code session's tool card with its tab focused was placed in the window's conversation and drawn there only (${inConversation.join(", ")}), then with the window back moved to the host's island and pressed there (${onIsland.slice(0, 120)}); the host drew neither past the fallback's 2 s; ${panel}; with both up, the page a js call opened loaded in the host and not in the window`;
 }
 
 /** The window half of the browser (lane HS): the browser panel opened in Alpha's tab gives MOSS Code's view "browser" its
@@ -897,10 +897,10 @@ async function panelShowsHostTab(appCdp: Cdp, appLog: string, hostCdp: Cdp, c: M
   }
 }
 
-/** The Browser tool's live picture from the host's tab (lane AF's `picture-bridge.ts` over `host/tab-frames.ts`): listed for
+/** The built-in browser tab's live picture from the host's tab (lane AF's `picture-bridge.ts` over `host/tab-frames.ts`): listed for
  *  Alpha's session, and followed with `picture.open`, its frames come as `picture.frame` jpegs of a real size. */
 async function browserPictureEndToEnd(c: MossClient, session: string): Promise<string> {
-  const pic = await until("the Browser tool's live picture of Alpha's session", 60_000, async () => (await c.request<{ pictures: { id: string; session: string; publisher: string; format?: string }[] }>("picture.list", { kind: "bots", bot: "alpha" }).catch(() => ({ pictures: [] }))).pictures.find((p) => p.session === session), 500);
+  const pic = await until("the built-in tab's live picture of Alpha's session", 60_000, async () => (await c.request<{ pictures: { id: string; session: string; publisher: string; format?: string }[] }>("picture.list", { kind: "bots", bot: "alpha" }).catch(() => ({ pictures: [] }))).pictures.find((p) => p.session === session), 500);
   const frames: { stream?: string; format?: string; width?: number; height?: number }[] = [];
   c.onNotification((method, params) => { if (method === "picture.frame") frames.push(params as never); });
   const { stream } = await c.request<{ stream: string }>("picture.open", { id: pic.id, maxFps: 5 });
@@ -7027,7 +7027,7 @@ function uiRowRunners(ctx: ExampleCtx, session: string, launch?: Awaited<ReturnT
     [WORKSHOP_STEP, () => workshopStep(ctx, bot)],
     // Coming back to her tab draws no stock layout and no empty conversation (the owner's report on try 14d).
     [TAB_FLASH_STEP, () => tabFlashStep(ctx, session, launch, tabFlashAlone ? TAB_FLASH_SLEEP_MS : undefined)],
-    // The bots' Browser tool, on the real path, against the run's own fixture site.
+    // The bots' js tool on the built-in browser, on the real path, against the run's own fixture site.
     [BROWSER_STEP, () => (browserFixture !== undefined ? browserStep(ctx, session, browserFixture, panelOpener(ctx.rpc), session) : Promise.reject(new Error("the run's browser fixture site isn't up")))],
     // The same built-in browser through OpenSky's js tool (the bot's own turn, over the attach broker).
     [OPENsky_BROWSER_STEP, () => (browserFixture !== undefined ? openskyBrowserStep(ctx, bot, browserFixture) : Promise.reject(new Error("the run's browser fixture site isn't up")))],
@@ -8081,21 +8081,21 @@ async function hostOnlyRun(app: { exe: string; args: string[] }): Promise<void> 
     // 3b. R12's host half: a plugin's overlay (the hold fixture's, always on top) is hidden while a card is pending on the
     //     host's island, and back once it is answered; the host tells the engine where its surfaces are.
     lines.push(`R12 with a fixture overlay: ${await overlayStandsDownForCard(c, hostCdp, appLogFile, first.log)}`);
-    // 4. A bot's Browser tool opens a page with no app window: the page loads in the host, offscreen.
+    // 4. A bot's js call opens a page of the built-in browser with no app window: it loads in the host, offscreen.
     const wasAppless = appless;
     appless = true;
     try {
-      await turn(c, session, `ACCEPTANCE-CALL Browser ${JSON.stringify({ verb: "open", url: browserFixture.url })}`, 150_000, { always: true, log: appLogFile });
+      await turn(c, session, `ACCEPTANCE-CALL js ${JSON.stringify({ code: `const hostPageTab = await (await cua.browsers.get("builtin")).tabs.new(${JSON.stringify(browserFixture.url)}); nodeRepl.write(await hostPageTab.snapshot());` })}`, 150_000, { always: true, log: appLogFile });
     } finally { appless = wasAppless; }
     // The open answers as the page starts loading: the request comes a moment later.
     await until("the fixture site's request from the bot's tab", 30_000, () => (browserFixture!.seen.some((r) => r.path === "/") ? true : undefined), 200).catch(() => undefined);
     if (!browserFixture.seen.some((r) => r.path === "/")) {
       const result = [...(fake?.requests ?? [])].reverse().find((r) => r.toolResult !== undefined)?.toolResult;
-      fail(`the bot's Browser tool loaded nothing: the fixture site saw no request (the tool said: ${result === undefined ? "nothing" : `${result.isError ? "error: " : ""}${result.text.slice(0, 300)}`})`);
+      fail(`the bot's js call loaded nothing: the fixture site saw no request (the tool said: ${result === undefined ? "nothing" : `${result.isError ? "error: " : ""}${result.text.slice(0, 300)}`})`);
     }
     await until("the bot's page among the host's targets", 30_000, () => ([...hostCdp!.frames.values()].some((f) => f.url.startsWith(browserFixture!.url)) ? true : undefined), 500).catch(() => undefined);
     offScreen("with the bot's page open");
-    lines.push("browser with no window: the bot's Browser tool opened the fixture page, loaded by the host's browser");
+    lines.push("browser with no window: the bot's js call opened the fixture page in the built-in browser, loaded by the host's browser");
     // 4b. The browser's own picture, end to end (lane AF's bridge over the host's frames): the tab the tool drove is a live
     //     picture of Alpha's session, and a window that follows it gets its frames, drawn by the host's tab.
     lines.push(`the browser's live picture: ${await browserPictureEndToEnd(c, session)}`);
@@ -8303,7 +8303,7 @@ function packagedCoreSays(name: string): boolean {
 
 /** The run's outside world for a packaged core (fake-exa.ts serveOutsideWorld): its test build's seam reaches it by name. */
 let outsideWorld: OutsideWorld | undefined;
-/** The bots' Browser tool's fixture site (browser-step.ts): a local server the test-marked app reaches by name. */
+/** The built-in browser rows' fixture site (browser-step.ts): a local server the test-marked app reaches by name. */
 let browserFixture: BrowserFixture | undefined;
 function startOutsideWorld(): void {
   outsideWorld = serveOutsideWorld(pluginWorld);

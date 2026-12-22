@@ -308,7 +308,11 @@ export async function bundledToolsStep(ctx: ExampleCtx, session: string, web: tr
   // bundled tool in its code session, and her stage's are proved where she has a tab.
   const botsOnly = servers.filter((s) => BOTS_ONLY.has(s));
   const tools = servers.filter((s) => !BOTS_ONLY.has(s) && !offeredOnly.has(s)).flatMap((s) => SERVERS[s] ?? []);
-  const unoffered = marked.flatMap((s) => (SERVERS[s] ?? []).map((tool) => ({ server: serverOf(s), tool })));
+  // A marked server's tools must not be offered — unless a running server offers the same tool under the same
+  // bridge name: two plugins can share one server name (moss/opensky and moss/opensky-browser both serve
+  // `opensky`, on disjoint platforms), and the offered name carries only that server name, not the plugin.
+  const runningTools = new Set(servers.flatMap((s) => (SERVERS[s] ?? []).map((tool) => `${serverOf(s)}:${tool}`)));
+  const unoffered = marked.flatMap((s) => (SERVERS[s] ?? []).map((tool) => ({ server: serverOf(s), tool }))).filter((u) => !runningTools.has(`${u.server}:${u.tool}`));
   const noInput = tools.filter((t) => INPUTS[t] === undefined);
   if (noInput.length > 0) fail(`no harmless call for ${noInput.join(", ")} (add one to INPUTS)`);
 
