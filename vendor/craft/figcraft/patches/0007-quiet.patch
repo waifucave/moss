@@ -342,7 +342,7 @@ index cc65468..bd2f58c 100644
  #[cfg(test)]
  mod drop_position_tests;
 diff --git a/crates/ui-egui/src/menus.rs b/crates/ui-egui/src/menus.rs
-index bdd11ae..4234a65 100644
+index bdd11ae..b55dd44 100644
 --- a/crates/ui-egui/src/menus.rs
 +++ b/crates/ui-egui/src/menus.rs
 @@ -432,8 +432,14 @@ pub fn popups(app: &mut FigApp, ctx: &egui::Context) {
@@ -361,7 +361,18 @@ index bdd11ae..4234a65 100644
              .order(egui::Order::Foreground)
              .constrain_to(tree::vertical_bounds(ctx))
              .show(ctx, |ui| {
-@@ -462,6 +468,9 @@ pub fn popups(app: &mut FigApp, ctx: &egui::Context) {
+@@ -442,7 +448,9 @@ pub fn popups(app: &mut FigApp, ctx: &egui::Context) {
+                     let (r, resp) = ui.allocate_exact_size(vec2(ui.available_width(), 30.0), Sense::click());
+                     plain_row_hover(ui, &resp);
+                     a11y::menu_item(&resp, tr("Actions…"), crate::shortcuts::shortcut("app.actions").unwrap_or(""), None);
+-                    ui.painter().rect_filled(r.shrink(2.0), CornerRadius::same(5), Color32::from_white_alpha(18));
++                    if !crate::moss::embedded() {
++                        ui.painter().rect_filled(r.shrink(2.0), CornerRadius::same(5), Color32::from_white_alpha(18));
++                    }
+                     icons::paint(
+                         ui.painter(),
+                         Rect::from_center_size(pos2(r.min.x + 16.0, r.center().y), vec2(14.0, 14.0)),
+@@ -462,6 +470,9 @@ pub fn popups(app: &mut FigApp, ctx: &egui::Context) {
                          close = true;
                      }
                      ui.add_space(6.0);
@@ -371,7 +382,7 @@ index bdd11ae..4234a65 100644
                      for top in TOP_MENUS.iter().filter(|top| PLUGINS_RUN || **top != "Plugins") {
                          if submenu_at(
                              ui,
-@@ -476,7 +485,7 @@ pub fn popups(app: &mut FigApp, ctx: &egui::Context) {
+@@ -476,7 +487,7 @@ pub fn popups(app: &mut FigApp, ctx: &egui::Context) {
                  });
              });
          let clicked_outside = ctx.input(|i| i.pointer.any_pressed()) && !over_menu(ctx) || ctx.input(|i| i.key_pressed(egui::Key::Escape));
@@ -464,10 +475,10 @@ index cf847cc..ac3c794 100644
  }
 diff --git a/crates/ui-egui/src/moss_quiet_tests.rs b/crates/ui-egui/src/moss_quiet_tests.rs
 new file mode 100644
-index 0000000..6c49e9f
+index 0000000..e4d5904
 --- /dev/null
 +++ b/crates/ui-egui/src/moss_quiet_tests.rs
-@@ -0,0 +1,155 @@
+@@ -0,0 +1,158 @@
 +//! MOSS: Design in the Quiet style. The canvas fills the panel at every width, the bar stays on it with the
 +//! library and More always there, what is selected has its bubble, one card shows at a time in a narrow panel,
 +//! and everything the docked panels had is still somewhere.
@@ -482,6 +493,9 @@ index 0000000..6c49e9f
 +
 +fn panel(width: f32) -> Ui {
 +    crate::moss::embed("Cmd");
++    // The open cards are the page's, one editor to a page; here one test opens several.
++    moss_quiet::set_left(false);
++    moss_quiet::set_right(false);
 +    let mut u = Ui::new(Session::new());
 +    u.screen = vec2(width, 698.0);
 +    for _ in 0..3 {
@@ -1016,7 +1030,7 @@ index 8976076..aba8aa5 100644
  /// Whether the widget with the keyboard is a field drawn inside `panel`.
 diff --git a/crates/ui-egui/src/quiet.rs b/crates/ui-egui/src/quiet.rs
 new file mode 100644
-index 0000000..af741b3
+index 0000000..2f9a92d
 --- /dev/null
 +++ b/crates/ui-egui/src/quiet.rs
 @@ -0,0 +1,699 @@
@@ -1640,7 +1654,7 @@ index 0000000..af741b3
 +    let b = app.ui.picker_button?;
 +    let w = crate::popover::WIDTH;
 +    let x = if b.max.x + 14.0 + w <= screen.max.x - 8.0 { b.max.x + 14.0 } else { b.min.x - 14.0 - w };
-+    Some(pos2(x.max(8.0), top.min(screen.max.y - 460.0).max(parts::TOP)))
++    Some(pos2(x.max(8.0), top.min(screen.max.y - 520.0).max(parts::TOP)))
 +}
 +
 +// ---- the page behind it all ----
@@ -2131,10 +2145,42 @@ index 3f5d02a..423b1ce 100644
      let col = col_width(w);
      // Each label fits its column on one line (long translations end with an ellipsis, in full on hover).
 diff --git a/crates/ui-egui/src/widgets/colorpicker.rs b/crates/ui-egui/src/widgets/colorpicker.rs
-index 1603ec8..d52783a 100644
+index 1603ec8..d2faaad 100644
 --- a/crates/ui-egui/src/widgets/colorpicker.rs
 +++ b/crates/ui-egui/src/widgets/colorpicker.rs
-@@ -1348,6 +1348,9 @@ pub fn show(app: &mut FigApp, ctx: &egui::Context) {
+@@ -414,7 +414,12 @@ fn model_fields(ui: &mut Ui, c: Color) -> Option<(Color, bool)> {
+         ui.spacing_mut().item_spacing.x = 4.0;
+         // "LCH" and "OKLCH" need a wider dropdown; their fields and alpha give up the room.
+         let wide = matches!(MODELS.get(model).copied(), Some("LCH" | "OKLCH"));
+-        let resp = widgets::dropdown(ui, MODELS.get(model).copied().unwrap_or("Hex"), if wide { 66.0 } else { 52.0 }, None);
++        let resp = widgets::dropdown(ui, MODELS.get(model).copied().unwrap_or("Hex"), match (wide, crate::moss::embedded()) {
++            (true, true) => 78.0,
++            (true, false) => 66.0,
++            (false, true) => 60.0,
++            (false, false) => 52.0,
++        }, None);
+         crate::right::menu_popup(&resp).show(|ui| {
+             for (i, m) in MODELS.iter().enumerate() {
+                 if crate::right::menu_item(ui, m, "") {
+@@ -487,7 +492,7 @@ fn model_fields(ui: &mut Ui, c: Color) -> Option<(Color, bool)> {
+                 }
+             }
+             _ => {
+-                if let Some(h) = widgets::text_field(ui, Id::unique("cp_hex"), &c.to_hex(), 101.0, "") {
++                if let Some(h) = widgets::text_field(ui, Id::unique("cp_hex"), &c.to_hex(), if crate::moss::embedded() { 92.0 } else { 101.0 }, "") {
+                     out = Color::from_hex_or_name(&h).map(|h| h.with_alpha(if h.a < 1.0 { h.a } else { c.a }));
+                 }
+             }
+@@ -1233,7 +1238,7 @@ pub fn show(app: &mut FigApp, ctx: &egui::Context) {
+                 .filter(|(_, _, _, rgba)| *rgba == color.to_rgba8())
+                 .map(|(h, s, b, _)| Hsb { h, s, b })
+                 .unwrap_or_else(|| Hsb::from_color(color));
+-            let (sq, _) = ui.allocate_exact_size(vec2(240.0, 240.0), Sense::hover());
++            let (sq, _) = ui.allocate_exact_size(vec2(240.0, if crate::moss::embedded() { 160.0 } else { 240.0 }), Sense::hover());
+             let (c1, d1) = sv_square(ui, sq, &mut hsb);
+             let (hr, _) = ui.allocate_exact_size(vec2(240.0, 28.0), Sense::hover());
+             let hr = Rect::from_min_max(pos2(hr.min.x + 48.0, hr.min.y + 8.0), pos2(hr.max.x - 16.0, hr.max.y - 8.0));
+@@ -1348,6 +1353,9 @@ pub fn show(app: &mut FigApp, ctx: &egui::Context) {
  /// Where a detached panel opened from the Design panel opens: beside that panel on its canvas side
  /// (its right in a mirrored window), 8 points off it, its top at `top` (the opener's).
  pub(crate) fn beside_design_panel(app: &FigApp, screen: Rect, top: f32) -> Open {
@@ -2144,3 +2190,12 @@ index 1603ec8..d52783a 100644
      let panel = app.ui.right_panel_rect.map_or_else(
          || {
              if app.ui.mirrored {
+@@ -1452,7 +1460,7 @@ fn contrast_row(app: &mut FigApp, ui: &mut Ui, id: NodeId, at: Option<usize>, t:
+         icons::paint(ui.painter(), Rect::from_min_size(pos2(r.max.x - 14.0, r.center().y - 7.0), vec2(14.0, 14.0)), icon, tint);
+         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+             ui.add_space(16.0);
+-            ui.allocate_ui(vec2(72.0, widgets::FIELD_H), |ui| {
++            ui.allocate_ui(vec2(if crate::moss::embedded() { 92.0 } else { 72.0 }, widgets::FIELD_H), |ui| {
+                 chosen = widgets::segmented_text(ui, &["AA", "AAA"], usize::from(aaa)).map(|i| i == 1);
+             });
+         });
