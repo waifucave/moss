@@ -1,5 +1,5 @@
-// scripts/fetch-runtime.ts --from a checkout: it unpacks the paths the build file keeps at the pinned commit, without
-// src/browser, and refuses a runtime that holds a symlink, leaving nothing unpacked. The checkouts here are small git
+// scripts/fetch-runtime.ts --from a checkout: it unpacks the paths the build file keeps at the pinned commit, browser
+// files included, and refuses a runtime that holds a symlink, leaving nothing unpacked. The checkouts here are small git
 // repositories the test makes.
 import { afterAll, describe, expect, test } from "bun:test";
 import { spawnSync } from "node:child_process";
@@ -53,12 +53,13 @@ function place(): { dest: string; work: string } {
 }
 
 describe("fetch-runtime --from a checkout", () => {
-  test("unpacks only the kept paths at the pinned commit, without src/browser", async () => {
+  test("unpacks only the kept paths at the pinned commit, browser files included", async () => {
     const co = checkout();
     const { dest, work } = place();
     await fetchRuntime({ from: co.dir, decl: at(co.commit), dest, work });
     expect(readdirSync(dest).sort()).toEqual([...new Set([RUNTIME_STAMP, ...runtimeFetch().include!.map((p) => p.split("/")[0]!)])].sort());
-    expect(readdirSync(join(dest, "src"))).toEqual(["cli.mjs"]);
+    expect(readdirSync(join(dest, "src")).sort()).toEqual(["browser", "cli.mjs"]);
+    expect(existsSync(join(dest, "src", "browser", "runtime.mjs"))).toBe(true);
     expect(existsSync(join(dest, "README.md"))).toBe(false);
     expect(readdirSync(work).filter((n) => n.startsWith(".moss-fetch-"))).toEqual([]);
   });
