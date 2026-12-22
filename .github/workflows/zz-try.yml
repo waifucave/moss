@@ -1,62 +1,290 @@
 name: zz try (removed before review)
-on:
+"on":
   push:
-    branches: ["lane/ctl-ci-inside-limits"]
-    paths: [".github/workflows/zz-try.yml"]
+    branches:
+      - lane/ctl-ci-inside-limits
+    paths:
+      - .github/workflows/zz-try.yml
 permissions:
   contents: read
   packages: read
+  actions: read
 env:
   RUST_TOOLCHAIN: 1.99.1
+  CARGO_TERM_COLOR: never
 jobs:
-  apt:
+  link:
+    name: "link · ${{ matrix.runner }} · ${{ matrix.part }}"
+    runs-on: "${{ matrix.runner }}"
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        runner:
+          - ubuntu-24.04
+          - ubuntu-24.04-arm
+        part:
+          - back-soon
+          - two-engines
+          - rest
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6
+        with:
+          bun-version-file: .bun-version
+      - uses: dtolnay/rust-toolchain@b725eda525362e7cf34af9a7243cac1e3f01a7ec
+        with:
+          toolchain: "${{ env.RUST_TOOLCHAIN }}"
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0
+        with:
+          workspaces: native/link -> target
+      - name: Build moss-link
+        run: cargo build --release --locked --manifest-path native/link/Cargo.toml
+      - name: Install dependencies
+        shell: bash
+        run: bash scripts/ci/bun-install-retry.sh --frozen-lockfile
+        env:
+          NODE_AUTH_TOKEN: "${{ secrets.GITHUB_TOKEN }}"
+      - name: The link tests over the sidecar
+        env:
+          MOSS_LINK_BIN: "${{ github.workspace }}/native/link/target/release/moss-link${{ runner.os == 'Windows' && '.exe' || '' }}"
+          MOSS_LINK_REQUIRE_BINARY: "1"
+        run: "bun scripts/ci/link-tests.ts ${{ matrix.part }}"
+  gallery:
+    name: "gallery ${{ matrix.shard }} of 4"
+    runs-on: ubuntu-24.04
+    timeout-minutes: 18
+    strategy:
+      fail-fast: false
+      matrix:
+        shard:
+          - 1
+          - 2
+          - 3
+          - 4
+    steps:
+      - name: "Start the leg's clock"
+        run: "echo \"LEG_START=$(date +%s)\" >> \"$GITHUB_ENV\""
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6
+        with:
+          bun-version-file: .bun-version
+      - name: Install dependencies
+        shell: bash
+        run: bash scripts/ci/bun-install-retry.sh --frozen-lockfile
+        env:
+          NODE_AUTH_TOKEN: "${{ secrets.GITHUB_TOKEN }}"
+      - name: "apt reads only the Ubuntu archive (Playwright updates apt for its browser's packages)"
+        run: bash scripts/ci/apt-retry.sh update -qq
+      - name: "The browser's system packages, past a slow mirror"
+        run: bash scripts/ci/playwright-deps.sh plugins/moss/plugins/shell
+      - name: Build and render every gallery
+        env:
+          MOSS_GALLERY_OUT: "${{ runner.temp }}/gallery"
+          MOSS_GALLERY_SHARD: "${{ matrix.shard }}/4"
+        run: bun scripts/workspaces.ts run gallery
+      - name: "This leg's minutes"
+        if: "${{ always() }}"
+        run: "bash scripts/ci/leg-minutes.sh \"gallery ${{ matrix.shard }} of 4\" \"$LEG_START\" 18"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        id: upload
+        continue-on-error: true
+        with:
+          name: "gallery-${{ matrix.shard }}-of-4"
+          path: "${{ runner.temp }}/gallery"
+          retention-days: 14
+          if-no-files-found: error
+      - name: Say so when the artifact was not kept
+        if: "${{ !cancelled() && steps.upload.outcome == 'failure' }}"
+        shell: bash
+        env:
+          ARTIFACT: "gallery-${{ matrix.shard }}-of-4"
+        run: "echo \"::warning title=artifact not kept::$ARTIFACT was not uploaded (the upload step's own error says why); this job's verdict does not count it\"\n{ echo \"### Artifact not kept: \\`$ARTIFACT\\`\"; echo; echo \"The upload failed (the upload step's error says why): this run has no $ARTIFACT archive.\"; } >> \"$GITHUB_STEP_SUMMARY\"\n"
+  packages:
+    name: "packages · linux-${{ matrix.arch }} (deb, rpm, AppImage)"
+    runs-on: "${{ matrix.runner }}"
+    timeout-minutes: 50
     strategy:
       fail-fast: false
       matrix:
         include:
-          - { runner: ubuntu-24.04, n: 1 }
-          - { runner: ubuntu-24.04, n: 2 }
-          - { runner: ubuntu-24.04, n: 3 }
-          - { runner: ubuntu-24.04-arm, n: 1 }
-    runs-on: ${{ matrix.runner }}
-    timeout-minutes: 15
+          - arch: x64
+            runner: ubuntu-24.04
+            deb: amd64
+          - arch: arm64
+            runner: ubuntu-24.04-arm
+            deb: arm64
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
-      - run: |
-          cat /etc/apt/apt-mirrors.txt || true; cat /etc/apt/sources.list.d/*.sources | head -40; ls /etc/apt/apt.conf.d; cat /etc/apt/apt.conf.d/*zure* /etc/apt/apt.conf.d/80* 2>/dev/null || true
-          time bash scripts/ci/apt-retry.sh update -qq
-          sudo apt-get -qq --print-uris install -y --no-install-recommends ffmpeg fonts-freefont-ttf fonts-wqy-zenhei fonts-ipafont-gothic fonts-unifont > /tmp/uris || true
-          wc -l /tmp/uris; head -4 /tmp/uris; tail -2 /tmp/uris
-          if [ "$(uname -m)" = x86_64 ]; then bases="http://azure.archive.ubuntu.com/ubuntu http://archive.ubuntu.com/ubuntu http://us.archive.ubuntu.com/ubuntu https://mirrors.edge.kernel.org/ubuntu"; else bases="http://ports.ubuntu.com/ubuntu-ports http://azure.ports.ubuntu.com/ubuntu-ports"; fi
-          for b in $bases; do
-            for p in universe/f/fonts-wqy-zenhei/fonts-wqy-zenhei_0.9.45-8_all.deb main/f/fonts-freefont/fonts-freefont-ttf_20211204+svn4273-2_all.deb; do
-              curl -s -m 40 -o /dev/null -w "$b ${p##*/} %{http_code} %{size_download} B %{time_total} s %{speed_download} B/s\n" "$b/pool/$p" || echo "$b slow or failed"
-            done
-          done
-  packages:
-    runs-on: ubuntu-24.04
-    timeout-minutes: 60
-    steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
-      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6
         with:
           bun-version-file: .bun-version
-      - uses: dtolnay/rust-toolchain@b725eda525362e7cf34af9a7243cac1e3f01a7ec # stable branch; the version is RUST_TOOLCHAIN
+      - uses: dtolnay/rust-toolchain@b725eda525362e7cf34af9a7243cac1e3f01a7ec
         with:
-          toolchain: ${{ env.RUST_TOOLCHAIN }}
-      - run: bash scripts/ci/apt-retry.sh update -qq
-      - run: bash scripts/ci/apt-retry.sh install -y -qq --no-install-recommends rpm
-      - run: bash scripts/ci/bun-install-retry.sh --frozen-lockfile
+          toolchain: "${{ env.RUST_TOOLCHAIN }}"
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0
+        with:
+          workspaces: "native/link -> target\nnative/mount -> target\nnative/screen/linux -> target\n"
+      - name: "rpmbuild, for the rpm"
+        run: bash scripts/ci/apt-retry.sh update -qq && bash scripts/ci/apt-retry.sh install -y -qq --no-install-recommends rpm
+      - name: Install dependencies
+        shell: bash
+        run: bash scripts/ci/bun-install-retry.sh --frozen-lockfile
         env:
-          NODE_AUTH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-      - name: build, with what runs sampled every 10 s
+          NODE_AUTH_TOKEN: "${{ secrets.GITHUB_TOKEN }}"
+      - name: Build and check the packages
         env:
-          NODE_AUTH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          XZ_DEFAULTS: "-T0"
-        run: |
-          nproc; free -g; xz --version; rpm --version
-          ( while sleep 10; do echo "[sample] $(date +%T) load $(cut -d' ' -f1 /proc/loadavg) free $(free -m | awk '/Mem/{print $7}')M $(ps -eo pcpu,etimes,comm,args --sort=-pcpu | awk 'NR>1 && NR<5 {print $1"%",$2"s",substr($0,index($0,$3),90),"|"}' | tr '\n' ' ')"; done ) &
-          bun scripts/build-packages.ts --arch x64 --check; rc=$?; kill %1; ls -la apps/desktop/out/dist | head -40; exit $rc
-      - run: |
-          for f in apps/desktop/out/dist/*.deb; do ar p "$f" data.tar.xz > /tmp/d.xz; xz -l /tmp/d.xz; (time xz -t -T1 /tmp/d.xz) 2>&1 | grep real; (time xz -t -T0 /tmp/d.xz) 2>&1 | grep real; done
-          for f in apps/desktop/out/dist/*.rpm; do rpm -qp --qf '%{PAYLOADCOMPRESSOR} %{PAYLOADFLAGS}\n' "$f"; done
+          NODE_AUTH_TOKEN: "${{ secrets.GITHUB_TOKEN }}"
+        run: "bun scripts/build-packages.ts --arch ${{ matrix.arch }} --check"
+      - name: "Every artifact of the table is built, and nothing else"
+        run: "bun scripts/release/check-artifacts.ts --os linux-${{ matrix.arch }}"
+      - name: "The bundled plugins' tarball is the tree the daemon's manifest names"
+        run: "version=$(bun -e 'console.log(require(\"./apps/desktop/package.json\").version)')\nbun scripts/release/check-plugins-tarball.ts \"$(ls apps/desktop/out/dist/moss-core-\"$version\"-linux-*)\" \"$(ls apps/desktop/out/dist/moss-plugins-\"$version\"-linux-*.tar.gz)\"\n"
+      - name: "A server with 1 GiB of memory installs the bundled plugins' tarball"
+        run: "version=$(bun -e 'console.log(require(\"./apps/desktop/package.json\").version)')\ndist=\"$GITHUB_WORKSPACE/apps/desktop/out/dist\"\ncd packages/cli\nsudo systemd-run --scope --quiet -p MemoryMax=1G -p MemorySwapMax=0 --uid=\"$(id -u)\" --gid=\"$(id -g)\" -- \\\n  env PATH=\"$PATH\" HOME=\"$HOME\" MOSS_CAPPED_PLUGINS_MEMORY_MAX=1073741824 \\\n  MOSS_CAPPED_PLUGINS_CORE=\"$(ls \"$dist\"/moss-core-\"$version\"-linux-*)\" MOSS_CAPPED_PLUGINS_TARBALL=\"$(ls \"$dist\"/moss-plugins-\"$version\"-linux-*.tar.gz)\" \\\n  bun test test/plugins-install.test.ts -t \"a real release's tarball\"\n"
+      - name: The media helpers in the built tree start and answer their versions
+        run: "dir=apps/desktop/out/dist/linux-unpacked\nif [ \"${{ matrix.arch }}\" = arm64 ]; then dir=apps/desktop/out/dist/linux-arm64-unpacked; fi\nbun scripts/release/helper-programs-check.ts \"$dir/resources/plugins\"\n"
+      - name: Keep the debs for the jobs that install them
+        id: debs
+        continue-on-error: true
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: "debs-${{ matrix.arch }}"
+          path: apps/desktop/out/dist/*.deb
+          retention-days: 1
+          compression-level: 0
+          if-no-files-found: error
+      - name: Say so when the debs were not kept
+        if: "${{ !cancelled() && steps.debs.outcome == 'failure' }}"
+        shell: bash
+        env:
+          ARTIFACT: "debs-${{ matrix.arch }}"
+        run: "echo \"::warning title=artifact not kept::$ARTIFACT was not uploaded (the upload step's own error says why); this job's verdict does not count it\"\n{ echo \"### Artifact not kept: \\`$ARTIFACT\\`\"; echo; echo \"The upload failed (the upload step's error says why): this run has no $ARTIFACT archive.\"; } >> \"$GITHUB_STEP_SUMMARY\"\n"
+      - name: Keep the rpms and the AppImages for the job that installs them
+        id: others
+        continue-on-error: true
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: "rpms-appimages-${{ matrix.arch }}"
+          path: "apps/desktop/out/dist/*.rpm\napps/desktop/out/dist/*.AppImage\n"
+          retention-days: 1
+          compression-level: 0
+          if-no-files-found: error
+      - name: Say so when the others were not kept
+        if: "${{ !cancelled() && steps.others.outcome == 'failure' }}"
+        shell: bash
+        env:
+          ARTIFACT: "rpms-appimages-${{ matrix.arch }}"
+        run: "echo \"::warning title=artifact not kept::$ARTIFACT was not uploaded (the upload step's own error says why); this job's verdict does not count it\"\n{ echo \"### Artifact not kept: \\`$ARTIFACT\\`\"; echo; echo \"The upload failed (the upload step's error says why): this run has no $ARTIFACT archive.\"; } >> \"$GITHUB_STEP_SUMMARY\"\n"
+  packages-installed:
+    name: "packages installed · linux-${{ matrix.arch }} (deb, rpm, AppImage)"
+    runs-on: "${{ matrix.runner }}"
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: x64
+            runner: ubuntu-24.04
+            deb: amd64
+          - arch: arm64
+            runner: ubuntu-24.04-arm
+            deb: arm64
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6
+        with:
+          bun-version-file: .bun-version
+      - name: Install dependencies
+        shell: bash
+        run: bash scripts/ci/bun-install-retry.sh --frozen-lockfile
+        env:
+          NODE_AUTH_TOKEN: "${{ secrets.GITHUB_TOKEN }}"
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          pattern: "{debs,rpms-appimages}-${{ matrix.arch }}"
+          merge-multiple: true
+          path: apps/desktop/out/dist
+      - name: "The packages of this architecture, as they were built"
+        run: "chmod 0755 apps/desktop/out/dist/*.AppImage\nls -l apps/desktop/out/dist\nbash scripts/ci/apt-retry.sh update -qq\n"
+      - name: "Install both debs, check them, and remove them one at a time"
+        run: "version=$(bun -e 'console.log(require(\"./apps/desktop/package.json\").version)')\ncode=apps/desktop/out/dist/moss-code_${version}_${{ matrix.deb }}.deb\nmoss=apps/desktop/out/dist/moss_${version}_${{ matrix.deb }}.deb\ntest \"$(dpkg-deb -f \"$code\" Package)\" = moss-code\ntest \"$(dpkg-deb -f \"$moss\" Package)\" = moss\n# No regular file in both packages.\nfiles() { dpkg-deb -c \"$1\" | awk '$1 !~ /^d/ {print $6}' | sort; }\ntest -z \"$(comm -12 <(files \"$code\") <(files \"$moss\"))\" || { echo \"::error::a file is in both packages\"; comm -12 <(files \"$code\") <(files \"$moss\"); exit 1; }\n# Our own packages: their dependencies are fetched with the retry, then the package itself is installed exactly once (never retried: a postinst that\n# fails once and passes when apt configures the half-installed package again is the defect an install test exists to catch).\nbash scripts/ci/apt-retry.sh install -y -qq --download-only \"./$code\" \"./$moss\"\nsudo apt-get install -y -qq \"./$code\" \"./$moss\"\n# The safeguard, shown: GitHub's runner leaves /opt writable by everyone (mode 777), which no packaged system\n# has. On such a machine the launcher is root's but not in effect (anyone could swap the folder above it), so\n# the path check refuses it, as the agent runtime's requireRootOwnedStages refuses the stage: the person is\n# simply not offered live folders of other computers there.\nif [ \"$(stat -c '%a' /opt)\" = 777 ]; then\n  ! bash native/mount/ci/root-path.sh /opt/moss-code/resources/daemon/moss-mount || { echo \"::error::a launcher under a world-writable /opt was taken as root's\"; exit 1; }\n  # The runner's own oddity, put right before the real check: /opt as a real system has it.\n  sudo chmod 755 /opt\nfi\nfor root in /opt/moss-code /opt/moss; do\n  test -x $root/resources/daemon/moss-link\n  test \"$(cat $root/resources/daemon/install.json)\" = '{\"kind\":\"package\"}'\n  # The mount launcher: root's, 0755, and its AppArmor entry names exactly that path.\n  test \"$(stat -c '%a %U %G' $root/resources/daemon/moss-mount)\" = \"755 root root\"\n  # The screen helper (x64 packages only, for now): root's, 0755, with its notices a plain 0644 file beside it.\n  if [ \"${{ matrix.arch }}\" = x64 ]; then\n    test \"$(stat -c '%a %U %G' $root/resources/daemon/moss-screen)\" = \"755 root root\"\n    test \"$(stat -c '%a %U %G' $root/resources/daemon/moss-screen-THIRD-PARTY-NOTICES.txt)\" = \"644 root root\"\n    echo \"[screen] installed $root/resources/daemon/moss-screen: $(stat -c '%a %U %G' $root/resources/daemon/moss-screen), notices $(stat -c '%a %U %G' $root/resources/daemon/moss-screen-THIRD-PARTY-NOTICES.txt)\"\n    # Its desktop entry (the Wayland portal names MOSS Screen from it): hidden, named, and its Exec an installed moss-screen.\n    entry=/usr/share/applications/com.waifucave.moss.screen.desktop\n    grep -qx 'NoDisplay=true' $entry\n    grep -qx 'Name=MOSS Screen' $entry\n    test -x \"$(sed -n 's/^Exec=//p' $entry)\"\n    echo \"[screen] desktop entry $entry: $(grep -x 'Exec=.*' $entry), $(stat -c '%a %U %G' $entry)\"\n  fi\n  # Every folder up its real path root's and writable by no one else (the runtime's requireRootOwnedStages).\n  bash native/mount/ci/root-path.sh $root/resources/daemon/moss-mount || { echo \"::error::the launcher's path is not root's alone\"; exit 1; }\ndone\ngrep -q 'profile moss-code-mount /opt/moss-code/resources/daemon/moss-mount flags=(unconfined)' /etc/apparmor.d/moss-code\ngrep -q 'profile moss-app-mount /opt/moss/resources/daemon/moss-mount flags=(unconfined)' /etc/apparmor.d/moss-app\n# Loaded, asked so that a failing aa-status can't pass (native/mount/ci/aa-loaded.sh: 0 loaded, 1 not, 2 can't tell).\nfor p in moss-code-mount moss-app-mount; do bash native/mount/ci/aa-loaded.sh \"$p\" || { echo \"::error::$p is not loaded (or aa-status can't tell)\"; exit 1; }; done\ntest -x /opt/moss-code/moss-code\ntest -x /opt/moss/moss-app\ntest -f /etc/apparmor.d/moss-code\ntest -f /etc/apparmor.d/moss-app\n# Both debs watch /etc/apparmor.d (a dpkg trigger), so the bwrap profile goes when another one for bwrap appears.\nfor deb in \"$code\" \"$moss\"; do dpkg-deb -I \"$deb\" triggers | grep -q '^interest-noawait /etc/apparmor.d$' || { echo \"::error::$deb has no trigger on /etc/apparmor.d\"; exit 1; }; done\n# The bot sandbox's bubblewrap profile, one file for both packages (after-install.sh).\ntest -f /etc/apparmor.d/moss-bwrap\ngrep -q 'profile moss-bwrap /usr/bin/bwrap' /etc/apparmor.d/moss-bwrap\n# MOSS carries the host: MOSS Code's app, with MOSS Code's own app.asar, and the host's profile for it.\ntest -x /opt/moss/resources/host/moss-host\ncmp /opt/moss/resources/host/resources/app.asar /opt/moss-code/resources/app.asar\ngrep -q 'profile moss-app-host /opt/moss/resources/host/moss-host' /etc/apparmor.d/moss-app\n# The host as the unit starts it (`<installed executable> --moss-program=host`): the process that comes up IS the installed file (no\n# launcher or re-launch between), or a release engine refuses its host.ready (packages/core/src/host/host-image.ts). Fails on \"no\".\nxvfb-run -a bun scripts/release/host-identity-check.ts deb-host /opt/moss-code/moss-code /opt/moss/resources/host/moss-host\n# The fuses in the installed binaries, by the file and by behaviour (ELECTRON_RUN_AS_NODE=1 -e, NODE_OPTIONS=--require and --inspect=0 run nothing):\n# both apps and the host MOSS carries (scripts/release/fuse-check.ts). Fails on \"no\".\nxvfb-run -a bun scripts/release/fuse-check.ts deb-fuses /opt/moss-code/moss-code /opt/moss/moss-app /opt/moss/resources/host/moss-host\ncase \"$(readlink -f /usr/bin/moss)\" in /opt/moss-code/resources/daemon/moss-core|/opt/moss/resources/daemon/moss-core) ;; *) echo \"::error::moss is not a daemon of ours\"; exit 1;; esac\nMOSS_HOME=\"$(mktemp -d)\" moss --version\n# Removing MOSS leaves MOSS Code, its `moss` command and its profile working.\nsudo apt-get remove -y -qq moss\ntest ! -e /opt/moss/resources/daemon/install.json\ntest ! -e /etc/apparmor.d/moss-app\nrc=0; bash native/mount/ci/aa-loaded.sh moss-app-mount || rc=$?\n[ \"$rc\" = 1 ] || { echo \"::error::moss-app-mount is still loaded after MOSS is removed, or aa-status can't tell (rc $rc)\"; exit 1; }\nbash native/mount/ci/aa-loaded.sh moss-code-mount || { echo \"::error::moss-code-mount went with MOSS\"; exit 1; }\ntest -f /etc/apparmor.d/moss-bwrap\ntest \"$(readlink -f /usr/bin/moss)\" = /opt/moss-code/resources/daemon/moss-core\nMOSS_HOME=\"$(mktemp -d)\" moss --version\ntest -f /etc/apparmor.d/moss-code\ntest \"$(cat /opt/moss-code/resources/daemon/install.json)\" = '{\"kind\":\"package\"}'\nsudo apt-get remove -y -qq moss-code\ntest ! -e /opt/moss-code/resources/daemon/install.json\ntest ! -e /usr/bin/moss\ntest ! -e /etc/apparmor.d/moss-code\nrc=0; bash native/mount/ci/aa-loaded.sh moss-code-mount || rc=$?\n[ \"$rc\" = 1 ] || { echo \"::error::moss-code-mount is still loaded after MOSS Code is removed, or aa-status can't tell (rc $rc)\"; exit 1; }\ntest ! -e /etc/apparmor.d/moss-bwrap\n# And the other way round: MOSS Code first.\n# Our own packages: their dependencies are fetched with the retry, then the package itself is installed exactly once (never retried: a postinst that\n# fails once and passes when apt configures the half-installed package again is the defect an install test exists to catch).\nbash scripts/ci/apt-retry.sh install -y -qq --download-only \"./$code\" \"./$moss\"\nsudo apt-get install -y -qq \"./$code\" \"./$moss\"\nsudo apt-get remove -y -qq moss-code\ntest \"$(readlink -f /usr/bin/moss)\" = /opt/moss/resources/daemon/moss-core\nMOSS_HOME=\"$(mktemp -d)\" moss --version\nsudo apt-get remove -y -qq moss\ntest ! -e /usr/bin/moss\ntest ! -e /etc/apparmor.d/moss-app\n"
+      - name: The bot sandbox on stock Ubuntu (the restriction stays on)
+        run: "test \"$(sysctl -n kernel.apparmor_restrict_unprivileged_userns)\" = 1 || { echo \"::error::the restriction is not on at the start\"; exit 1; }\nversion=$(bun -e 'console.log(require(\"./apps/desktop/package.json\").version)')\n# Our own packages: their dependencies are fetched with the retry, then the package itself is installed exactly once (never retried: a postinst that\n# fails once and passes when apt configures the half-installed package again is the defect an install test exists to catch).\nbash scripts/ci/apt-retry.sh install -y -qq --download-only \"./apps/desktop/out/dist/moss-code_${version}_${{ matrix.deb }}.deb\" \"./apps/desktop/out/dist/moss_${version}_${{ matrix.deb }}.deb\"\nsudo apt-get install -y -qq \"./apps/desktop/out/dist/moss-code_${version}_${{ matrix.deb }}.deb\" \"./apps/desktop/out/dist/moss_${version}_${{ matrix.deb }}.deb\"\nstatus=0\nbun scripts/release/stock-sandbox-check.ts || status=$?\n# A command's own Unix sockets in the fence, measured here (mq-23): the table is the output.\nbun scripts/release/fence-sockets-check.ts || status=1\n# The cross-computer mount launcher, installed: it mounts from its own path, and a copy elsewhere is refused the namespace; MOSS Code's\n# also with its AppArmor entry taken out (refused, the message naming the system's causes, not \"a copy\"), then put back.\nbash native/mount/ci/installed-check.sh /opt/moss-code/resources/daemon/moss-mount --unloaded moss-code-mount /etc/apparmor.d/moss-code || status=1\nbash native/mount/ci/installed-check.sh /opt/moss/resources/daemon/moss-mount || status=1\n# The COMPILED, installed engine (/opt, not the source): one command a bot would run, as this ordinary user, under the restricted\n# profile; then the profile taken away (as it would be on a system that never had it), where its refusal must name the cause and\n# the docs, not the .deb (this is a package install); then put back.\ncore=/opt/moss-code/resources/daemon/moss-core\nexport MOSS_HOME=\"$(mktemp -d)\"\n# Under the restricted profile, every row asserts on the command's OWN output (never on exit 0 alone: before mq-16 the compiled binary\n# printed its help for the shim's path and \"ran\" nothing), including a granted dummy credential through the engine's own relay.\nbash scripts/ci/apt-retry.sh install -y -qq --no-install-recommends dbus gnome-keyring libsecret-tools\necho \"installed-core: with the profile:\"; bash scripts/release/installed-core-sandbox-check.sh \"$core\" --with-broker || status=1\n# Every internal entry of the INSTALLED binary starts (none answers with the usage text), and the hook shim passes exit 2 and a deny, drops an allow,\n# skips a slow hook, as Claude Code starts one (scripts/internal-entries.ts).\nbun scripts/release/internal-entries-check.ts \"$core\" || status=1\n\nsudo apparmor_parser --remove /etc/apparmor.d/moss-bwrap && sudo mv /etc/apparmor.d/moss-bwrap \"$RUNNER_TEMP/moss-bwrap.saved\"\necho \"installed-core: without the profile:\"; \"$core\" sandbox status | tee \"$RUNNER_TEMP/core-without.txt\" || true\ngrep -q \"^sandbox: refused: a fenced process can't be started here: Your bots' commands can't run here: Ubuntu restricts the user namespaces MOSS's sandbox needs (kernel.apparmor_restrict_unprivileged_userns), and no AppArmor profile allows them for bubblewrap. What to do about it: https://moss.waifucave.com/docs/security/\" \"$RUNNER_TEMP/core-without.txt\" || { echo \"::error::the installed engine's refusal is not the cause and the docs\"; status=1; }\n! grep -q '\\.deb' \"$RUNNER_TEMP/core-without.txt\" || { echo \"::error::a package install's refusal names the .deb\"; status=1; }\nsudo install -m 0644 \"$RUNNER_TEMP/moss-bwrap.saved\" /etc/apparmor.d/moss-bwrap && sudo apparmor_parser --replace /etc/apparmor.d/moss-bwrap\necho \"installed-core: with the profile put back:\"; bash scripts/release/installed-core-sandbox-check.sh \"$core\" || status=1\nunset MOSS_HOME\n# The release-upgrade case, through dpkg's own trigger (the debs watch /etc/apparmor.d): Ubuntu's profile for bwrap arrives and\n# ours must go, or bwrap breaks for the whole machine; and back, and MOSS installed over Ubuntu's.\nbash scripts/release/bwrap-upgrade-check.sh \"$PWD/apps/desktop/out/dist/moss-code_${version}_${{ matrix.deb }}.deb\" \"$PWD/apps/desktop/out/dist/moss_${version}_${{ matrix.deb }}.deb\" || status=$?\ntest \"$(sysctl -n kernel.apparmor_restrict_unprivileged_userns)\" = 1 || { echo \"::error::the restriction is not on at the end\"; exit 1; }\nsudo apt-get remove -y -qq moss moss-code\ntest ! -e /etc/apparmor.d/moss-bwrap || { echo \"::error::the bwrap profile is still on disk after both packages are removed\"; exit 1; }\n! sudo aa-status | grep -qx '   moss-bwrap' || { echo \"::error::the bwrap profile is still loaded after both packages are removed\"; exit 1; }\n# The AppImage, on this stock Ubuntu with no profile for bwrap (the packages are gone): there is no install step to add one. Its engine,\n# extracted as the AppImage ships it and placed as the app places it (a copy in the user's data folder, the app's marker `app` in its\n# home; no window is started), is asked to run one bot command and says what a person would read.\nappimage=\"$(ls \"$PWD\"/apps/desktop/out/dist/MOSS-Code-*.AppImage | head -1)\"\nai=\"$(mktemp -d)\"; (cd \"$ai\" && \"$appimage\" --appimage-extract > /dev/null)\n# The AppImage's own binary: the same fuses (the file and the behaviour), as in the deb.\nai_exe=\"$(find \"$ai/squashfs-root\" -maxdepth 1 -type f -name moss-code | head -1)\"\ntest -n \"$ai_exe\" || { echo \"::error::no moss-code in the extracted AppImage\"; ls \"$ai/squashfs-root\"; status=1; }\n[ -z \"$ai_exe\" ] || xvfb-run -a bun scripts/release/fuse-check.ts appimage-fuses \"$ai_exe\" || status=1\n# MOSS's own AppImage: its binary and the host it carries (resources/host/moss-host).\nmoss_ai=\"$(ls \"$PWD\"/apps/desktop/out/dist/MOSS-[0-9]*.AppImage 2>/dev/null | head -1)\"\ntest -n \"$moss_ai\" || { echo \"::error::no MOSS AppImage in apps/desktop/out/dist\"; ls apps/desktop/out/dist; status=1; }\nif [ -n \"$moss_ai\" ]; then\n  mai=\"$(mktemp -d)\"; (cd \"$mai\" && \"$moss_ai\" --appimage-extract > /dev/null)\n  moss_exe=\"$(find \"$mai/squashfs-root\" -maxdepth 1 -type f -name moss-app | head -1)\"\n  moss_host=\"$mai/squashfs-root/resources/host/moss-host\"\n  test -n \"$moss_exe\" && test -x \"$moss_host\" || { echo \"::error::MOSS's AppImage has no moss-app or no resources/host/moss-host\"; ls \"$mai/squashfs-root\" \"$mai/squashfs-root/resources\"; status=1; }\n  [ -z \"$moss_exe\" ] || [ ! -x \"$moss_host\" ] || xvfb-run -a bun scripts/release/fuse-check.ts moss-appimage-fuses \"$moss_exe\" \"$moss_host\" || status=1\nfi\nexport MOSS_HOME=\"$(mktemp -d)\"; mkdir -p \"$MOSS_HOME/bin\"\ncp \"$ai/squashfs-root/resources/daemon/moss-core\" \"$MOSS_HOME/bin/moss-core\"; printf '{\"kind\":\"app\"}\\n' > \"$MOSS_HOME/install.json\"\necho \"appimage-core: a bot command, no profile, no package:\"; \"$MOSS_HOME/bin/moss-core\" sandbox status | tee \"$RUNNER_TEMP/appimage.txt\" || true\ngrep -q \"^sandbox: refused: a fenced process can't be started here: Your bots' commands can't run here: Ubuntu restricts the user namespaces MOSS's sandbox needs (kernel.apparmor_restrict_unprivileged_userns), and the AppImage can't install the AppArmor profile that allows them. Install MOSS from the .deb package, which adds that profile, restricted as Ubuntu's own is. More: https://moss.waifucave.com/docs/security/\" \"$RUNNER_TEMP/appimage.txt\" || { echo \"::error::the AppImage engine's refusal is not the .deb sentence\"; status=1; }\n! grep -q 'sudo' \"$RUNNER_TEMP/appimage.txt\" || { echo \"::error::the refusal carries a root command\"; status=1; }\nunset MOSS_HOME\n# Who can say `host.ready` for an AppImage launch (the host.ready identity check): the app records the .AppImage FILE as its\n# bundlePath, so no installed host executable is known and a release build refuses every host.ready. Printed, not asserted: the\n# fact the person's AppImage run rests on (no host: no tray, pill, island or browser views, as before this check).\nfact=\"$(mktemp -d)\"; mkdir -p \"$fact/apps\"\nprintf '{\"record\":1,\"program\":\"code\",\"bundlePath\":\"%s\",\"release\":\"0.0.0\",\"carries\":{\"engine\":true,\"host\":true},\"seenAt\":1}\\n' \"$appimage\" > \"$fact/apps/code.json\"\nbun -e 'const { hostExecutables } = await import(\"./packages/core/src/platform/login/host-exe\"); const { hostImageCheck } = await import(\"./packages/core/src/host/host-image\"); const h = process.argv[1]!; const known = hostExecutables(h, \"linux\"); console.log(\"appimage-host: known installed host executables:\", JSON.stringify(known)); console.log(\"appimage-host: verdict for the AppImage file as a peer:\", JSON.stringify(hostImageCheck({ home: h, os: \"linux\", dist: true, env: {} })(\"1:1\")));' \"$fact\"\n# The AppImage's host, on the real AppImage: the record names the file, its own mount's programs are accepted, stand-ins are not.\nsudo apt-get install -y -qq --no-install-recommends libfuse2t64 fuse3 || sudo apt-get install -y -qq --no-install-recommends libfuse2 fuse3 || true\necho \"appimage-host: the real AppImage mounted:\"; (command -v xvfb-run >/dev/null || sudo apt-get install -y -qq --no-install-recommends xvfb); xvfb-run -a bun scripts/release/appimage-host-check.ts \"$appimage\" || status=1\nexit $status\n"
+      - name: "Install both rpms in Fedora (files only for the mount launcher, no mount), check them, and remove them one at a time"
+        run: "version=$(bun -e 'console.log(require(\"./apps/desktop/package.json\").version)')\nrpmarch=${{ matrix.arch == 'x64' && 'x86_64' || 'aarch64' }}\ndocker run --rm -v \"$PWD/apps/desktop/out/dist:/pkg:ro\" -v \"$PWD/scripts/release:/rel:ro\" fedora:42 bash -euxc '\n  dnf install -y -q /pkg/moss-code-'\"$version\"'.'\"$rpmarch\"'.rpm /pkg/moss-'\"$version\"'.'\"$rpmarch\"'.rpm\n  test -x /opt/moss-code/moss-code && test -x /opt/moss/moss-app && test -x /opt/moss/resources/host/moss-host\n  for root in /opt/moss-code /opt/moss; do test \"$(stat -c \"%a %U %G\" $root/resources/daemon/moss-mount)\" = \"755 root root\"; done\n  if [ \"'\"$rpmarch\"'\" = x86_64 ]; then for root in /opt/moss-code /opt/moss; do test \"$(stat -c \"%a %U %G\" $root/resources/daemon/moss-screen)\" = \"755 root root\"; test \"$(stat -c \"%a %U %G\" $root/resources/daemon/moss-screen-THIRD-PARTY-NOTICES.txt)\" = \"644 root root\"; echo \"[screen] fedora installed $root/resources/daemon/moss-screen 755 root root, notices 644 root root\"; done; fi\n  if [ \"'\"$rpmarch\"'\" = x86_64 ]; then entry=/usr/share/applications/com.waifucave.moss.screen.desktop; grep -qx \"NoDisplay=true\" $entry; grep -qx \"Name=MOSS Screen\" $entry; test -x \"$(sed -n \"s/^Exec=//p\" $entry)\"; echo \"[screen] fedora desktop entry $entry: $(grep -x \"Exec=.*\" $entry)\"; fi\n  for root in /opt/moss-code /opt/moss; do d=$(dirname \"$(readlink -f $root/resources/daemon/moss-mount)\"); while :; do s=$(stat -c \"%U %a\" \"$d\"); echo \"mount path: $d $s\"; { [ \"${s%% *}\" = root ] && [ $(( 0${s##* } & 022 )) = 0 ]; } || { echo \"$d is not root alone: $s\"; exit 1; }; [ \"$d\" = / ] && break; d=$(dirname \"$d\"); done; done\n  for root in /opt/moss-code /opt/moss; do $root/resources/daemon/moss-mount --bwrap-paths | grep -qx /usr/bin/bwrap; done\n  bash /rel/host-identity-check.sh rpm-host /opt/moss-code/moss-code /opt/moss/resources/host/moss-host\n  MOSS_HOME=\"$(mktemp -d)\" moss --version\n  rpm -e moss\n  # rpm leaves a directory it did not list; what matters is that no file or link of the app is left.\n  test -z \"$(find /opt/moss ! -type d 2>/dev/null)\" || { find /opt/moss ! -type d | head; exit 1; }\n  MOSS_HOME=\"$(mktemp -d)\" moss --version\n  rpm -e moss-code\n  # rpm leaves a directory it did not list; what matters is that no file or link of the app is left.\n  test -z \"$(find /opt/moss-code ! -type d 2>/dev/null)\" || { find /opt/moss-code ! -type d | head; exit 1; }\n  test ! -e /usr/bin/moss'\n"
+    needs:
+      - packages
+  stock-ubuntu-26:
+    name: stock ubuntu 26.04 sandbox
+    runs-on: ubuntu-26.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6
+        with:
+          bun-version-file: .bun-version
+      - name: Install dependencies
+        shell: bash
+        run: bash scripts/ci/bun-install-retry.sh --frozen-lockfile
+        env:
+          NODE_AUTH_TOKEN: "${{ secrets.GITHUB_TOKEN }}"
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: debs-x64
+          path: "${{ runner.temp }}/debs"
+      - name: The bot sandbox on stock Ubuntu 26.04 (the restriction stays on)
+        run: "lsb_release -ds; uname -r\ntest \"$(sysctl -n kernel.apparmor_restrict_unprivileged_userns)\" = 1 || { echo \"::error::the restriction is not on at the start\"; exit 1; }\nbash scripts/ci/apt-retry.sh update -qq\n# Our own packages: their dependencies are fetched with the retry, then the package itself is installed exactly once (never retried: a postinst that\n# fails once and passes when apt configures the half-installed package again is the defect an install test exists to catch).\nbash scripts/ci/apt-retry.sh install -y -qq --download-only \"$RUNNER_TEMP\"/debs/moss-code_*_amd64.deb \"$RUNNER_TEMP\"/debs/moss_*_amd64.deb\nsudo apt-get install -y -qq \"$RUNNER_TEMP\"/debs/moss-code_*_amd64.deb \"$RUNNER_TEMP\"/debs/moss_*_amd64.deb\nstatus=0\nbun scripts/release/stock-sandbox-check.ts || status=$?\n# A command's own Unix sockets in the fence, measured here (mq-23): the table is the output.\nbun scripts/release/fence-sockets-check.ts || status=1\n# The cross-computer mount launcher, installed: it mounts from its own path, and a copy elsewhere is refused the namespace.\nfor mm in /opt/moss-code/resources/daemon/moss-mount /opt/moss/resources/daemon/moss-mount; do bash native/mount/ci/installed-check.sh \"$mm\" || status=1; done\n# The installed, compiled engine under Ubuntu's own profile: the command's own output, never exit 0 alone, and a granted dummy credential.\nbash scripts/ci/apt-retry.sh install -y -qq --no-install-recommends dbus gnome-keyring libsecret-tools\necho \"installed-core (26.04):\"; bash scripts/release/installed-core-sandbox-check.sh /opt/moss-code/resources/daemon/moss-core --with-broker || status=1\nbun scripts/release/internal-entries-check.ts /opt/moss-code/resources/daemon/moss-core || status=1\ntest \"$(sysctl -n kernel.apparmor_restrict_unprivileged_userns)\" = 1 || { echo \"::error::the restriction is not on at the end\"; exit 1; }\nsudo apt-get remove -y -qq moss moss-code\nrc=0; bash native/mount/ci/aa-loaded.sh '.*-mount' || rc=$?\n[ \"$rc\" = 1 ] || { echo \"::error::a mount launcher's profile is still loaded after removal, or aa-status can't tell (rc $rc)\"; status=1; }\nexit $status\n"
+    needs:
+      - packages
+  parity-windows-engine-home:
+    name: parity · windows (engine from the home copy)
+    runs-on: windows-latest
+    timeout-minutes: 60
+    defaults:
+      run:
+        shell: pwsh
+    env:
+      RUST_TOOLCHAIN: 1.99.1
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6
+        with:
+          bun-version-file: .bun-version
+      - name: Install dependencies
+        shell: bash
+        run: bash scripts/ci/bun-install-retry.sh --frozen-lockfile
+        env:
+          NODE_AUTH_TOKEN: "${{ secrets.GITHUB_TOKEN }}"
+      - uses: dtolnay/rust-toolchain@b725eda525362e7cf34af9a7243cac1e3f01a7ec
+        with:
+          toolchain: "${{ env.RUST_TOOLCHAIN }}"
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0
+        with:
+          workspaces: "native/link -> target\nnative/mount -> target\n"
+      - name: Build the link sidecar and the mount helper
+        run: "cargo build --release --locked --manifest-path native/link/Cargo.toml\nif ($LASTEXITCODE -ne 0) { throw 'moss-link did not build' }\ncargo build --release --locked --manifest-path native/mount/Cargo.toml\nif ($LASTEXITCODE -ne 0) { throw 'the mount helper did not build' }\n"
+      - name: Build srt-win from the pinned source and compare its digest with the pin
+        run: scripts/ci/windows-fence/build-launcher.ps1
+      - name: Build moss-core.exe (and the plugin Bun beside it)
+        shell: bash
+        run: for i in 1 2 3; do bun scripts/build-daemon.ts --target windows-x64 && exit 0; sleep 20; done; exit 1
+      - name: "Lay the files out as the Windows release does (resources\\daemon), with the pinned WinFsp installer"
+        env:
+          GITHUB_ACTIONS: "true"
+        run: "$ErrorActionPreference = 'Stop'\n$daemon = Join-Path $env:RUNNER_TEMP 'app\\resources\\daemon'\nNew-Item -ItemType Directory -Force $daemon | Out-Null\n$built = 'dist/daemon/windows-x64'\nforeach ($f in @('moss-core.exe', 'moss-plugin-bun.exe')) { Copy-Item -Force (Join-Path $built $f) $daemon }\nCopy-Item -Force native/link/target/release/moss-link.exe $daemon\nCopy-Item -Force native/mount/target/release/moss-mount.exe $daemon\nCopy-Item -Force vendor/srt-win/srt-win.exe $daemon\nbun -e \"import('./scripts/release/winfsp-msi.ts').then(async (m) => console.log(await m.stageWinFspMsi(process.argv[1])))\" $daemon\nif ($LASTEXITCODE -ne 0) { throw \"WinFsp's installer was not staged\" }\nGet-ChildItem $daemon | ForEach-Object { Write-Output \"[parity] bundle: $($_.Name) $($_.Length)\" }\n"
+      - name: engine install from the bundle (throwaway home; placement only)
+        run: "$ErrorActionPreference = 'Stop'\n$app = Join-Path $env:RUNNER_TEMP 'app'\n$home1 = Join-Path $env:RUNNER_TEMP 'moss-home'\n$env:MOSS_HOME = $home1\n$env:USERPROFILE = Join-Path $env:RUNNER_TEMP 'moss-user'\nNew-Item -ItemType Directory -Force $env:USERPROFILE | Out-Null\n$out = & (Join-Path $app 'resources\\daemon\\moss-core.exe') engine install --app $app --build 1\nif ($LASTEXITCODE -ne 0) { throw \"engine install exited $LASTEXITCODE\" }\nWrite-Output \"[parity] engine install: $($out | Select-Object -Last 1)\"\n$copy = Join-Path $home1 'bin\\daemon'\n$names = (Get-ChildItem $copy | ForEach-Object { $_.Name } | Sort-Object) -join ','\nWrite-Output \"[parity] home copy $copy : $names\"\n$msi = (bun -e \"import('./packages/core/src/mount/winfsp-pin.ts').then((m) => console.log(m.WINFSP_PIN.file))\")\nforeach ($f in @('moss-core.exe', 'moss-link.exe', 'moss-plugin-bun.exe', 'srt-win.exe', 'moss-mount.exe', $msi)) {\n  if (-not (Test-Path (Join-Path $copy $f))) { throw \"$f is not in the home copy\" }\n}\nWrite-Output \"[parity] srt-win.exe, moss-mount.exe and $msi sit beside the home copy's moss-core.exe\"\n\"MOSS_HOME=$home1\" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8\n\"PARITY_HOME_COPY=$copy\" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8\n"
+      - name: "The sandbox's first-run state, read as the engine running from the home copy reads it"
+        run: "$ErrorActionPreference = 'Stop'\n# `sandbox state` (the apps' guide step) is `firstRunKind(realFirstRunFacts({ ownerSid, execPath: <the engine's path> }))`\n# (daemon.ts's FirstRunService): \"unavailable\" is the sentence \"This copy of MOSS can't set up the protected area for a bot's\n# commands.\" (FIRST_RUN_SAY). On a runner where nothing is set up yet the answer is \"missing\".\n$probe = Join-Path $env:RUNNER_TEMP 'first-run-state.ts'\n$src = @'\nimport { firstRunKind, realFirstRunFacts, FIRST_RUN_SAY } from \"__REPO__/packages/core/src/fence/win-first-run.ts\";\nimport { currentUserSid } from \"__REPO__/packages/core/src/platform/win-pipe.ts\";\nconst execPath = process.argv[2]!;\nconst state = firstRunKind(realFirstRunFacts({ ownerSid: currentUserSid(), execPath }));\nconsole.log(JSON.stringify(state));\nif (state.kind === \"unavailable\") { console.log(`[parity] FAIL: ${FIRST_RUN_SAY.unavailable}`); process.exit(1); }\n'@\n$repo = ($env:GITHUB_WORKSPACE -replace '\\\\', '/')\nSet-Content -Path $probe -Value ($src -replace '__REPO__', $repo)\n$out = & bun run $probe (Join-Path $env:PARITY_HOME_COPY 'moss-core.exe')\nif ($LASTEXITCODE -ne 0) { Write-Output $out; throw \"the home copy says: this copy of MOSS can't set up the protected area\" }\nWrite-Output \"[parity] first-run state from the home copy: $($out | Select-Object -Last 1) (not unavailable)\"\n"
+      - name: "The home copy's own sandbox status (evidence)"
+        continue-on-error: true
+        timeout-minutes: 5
+        run: "$out = & (Join-Path $env:PARITY_HOME_COPY 'moss-core.exe') sandbox status 2>&1\nWrite-Output \"[parity] sandbox status (exit $LASTEXITCODE): $($out -join ' | ')\"\n"
