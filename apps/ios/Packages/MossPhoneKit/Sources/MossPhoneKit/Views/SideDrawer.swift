@@ -3,6 +3,8 @@ import UIKit
 
 extension EnvironmentValues {
     @Entry var drawerFacesPaused = false
+    /// The panel is on its way: its faces hold their first pose until it stands.
+    @Entry var drawerMoving = false
     @Entry var drawerCoversPage = false
 }
 
@@ -154,6 +156,7 @@ public struct SideDrawer<Sidebar: View, Content: View>: View {
                         .padding(insets)
                         .background(ground)
                         .environment(\.drawerFacesPaused, !out && !settling)
+                        .environment(\.drawerMoving, settling)
                         .allowsHitTesting(open)
                         .accessibilityElement(children: .contain)
                         .accessibilityHidden(!open)

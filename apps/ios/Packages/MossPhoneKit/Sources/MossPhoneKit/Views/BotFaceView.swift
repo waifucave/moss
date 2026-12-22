@@ -48,15 +48,24 @@ public struct BotFaceView: View {
     }
     private let initialElapsed: Double
     let tracksScroll: Bool
+    /// One of the side panel's: the list keeps only the rows near the screen, and fewer pictures do.
+    private let inPanel: Bool
+    /// The look, mood and appearance the face was last drawn in.
+    @State private var stands: String?
     @State private var onScreen = false
     @Environment(\.colorScheme) private var scheme
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.drawerFacesPaused) private var drawerPaused
+    @Environment(\.drawerMoving) private var drawerMoving
     @Environment(\.accessibilityReduceMotion) private var systemReduceMotion
     private var reduceMotion: Bool { systemReduceMotion || Motion.stillForTests }
 
     static func frameInterval(mood: Mood) -> Double {
         switch mood { case .asleep: return 1.0 / 15; case .idle: return 1.0 / 30; default: return 1.0 / 60 }
+    }
+    /// In the side panel, where many stand together and small: a bot with nothing to do needs fewer pictures.
+    static func panelInterval(mood: Mood) -> Double {
+        switch mood { case .asleep: return 1.0 / 10; case .idle: return 1.0 / 15; default: return 1.0 / 30 }
     }
     /// No frames are asked for while the face is off screen, the app is not in front, or Reduce Motion is on.
     static func paused(reduceMotion: Bool, onScreen: Bool, active: Bool) -> Bool { reduceMotion || !onScreen || !active }
@@ -68,9 +77,10 @@ public struct BotFaceView: View {
     }
 
     nonisolated static let canvasScale: CGFloat = 1.12
-    public init(name: String, face: BotFaceSpec?, mood: Mood = .idle, size: CGFloat, tracksScroll: Bool = true, initialElapsed: Double = 0) {
+    public init(name: String, face: BotFaceSpec?, mood: Mood = .idle, size: CGFloat, tracksScroll: Bool = true, inPanel: Bool = false, initialElapsed: Double = 0) {
         self.initialElapsed = initialElapsed
-        self.tracksScroll = tracksScroll
+        self.tracksScroll = tracksScroll && !inPanel
+        self.inPanel = inPanel
         self.name = name; self.face = face; self.mood = mood; self.size = size
     }
 
@@ -87,7 +97,7 @@ public struct BotFaceView: View {
     public var body: some View {
         let playback = Playback(key: key, look: Self.look(name: name, face: face), mood: mood,
                                 dark: scheme == .dark, size: size,
-                                playing: !Self.paused(reduceMotion: reduceMotion, onScreen: onScreen && !drawerPaused, active: scenePhase == .active),
+                                playing: !Self.paused(reduceMotion: reduceMotion, onScreen: onScreen && !drawerPaused && !drawerMoving, active: scenePhase == .active),
                                 active: scenePhase == .active)
         let outline = railPortrait && Self.needsContour(face?.color, dark: playback.dark)
         // Observe the pose in body. A still face gets only one asynchronous frame,
@@ -124,29 +134,22 @@ public struct BotFaceView: View {
     private func animate(_ playback: Playback) async {
         guard playback.active else { return }
         let id = playback.key
-        let interval = Self.frameInterval(mood: playback.mood)
-        // A still Daybreak pose can settle in the kit before its first paint.
-        var last: Double?
-        func draw(_ time: Double) async {
-            let dt = last.map { min(1.5, max(0, time - $0)) } ?? (frame == nil || reduceMotion ? initialElapsed : 0)
-            last = time
-            guard let next = await FaceAnimator.shared.frame(key: id, look: playback.look, name: name,
-                    face: face, mood: playback.mood.rawValue, size: playback.size,
-                    dark: playback.dark, dt: dt), !Task.isCancelled, id == key else { return }
-            frame = next
-            #if DEBUG
-            FaceProbe.shared.record(id: id, dt: dt, active: playback.playing, interval: interval)
-            #endif
+        let drawn = [playback.look, playback.mood.rawValue, playback.dark ? "dark" : "light", "\(playback.size)"].joined(separator: "\u{1}")
+        guard playback.playing else {
+            // Drawn once where nothing moves, and left as it stands where it moved before. A still Daybreak pose can settle in the
+            // kit before its first paint.
+            guard stands != drawn, frame != nil || firstFrame == nil else { return }
+            if let still = await FaceAnimator.shared.frame(key: id, look: playback.look, name: name, face: face, mood: playback.mood.rawValue,
+                    size: playback.size, dark: playback.dark, dt: initialElapsed), !Task.isCancelled, id == key { frame = still; stands = drawn }
+            return
         }
-
-        // Draw once even when motion is reduced.
-        await draw(CACurrentMediaTime())
-        guard playback.playing, !Task.isCancelled else { return }
-        let subscription = UUID()
-        defer { FaceDisplayClock.shared.stop(subscription) }
-        for await time in FaceDisplayClock.shared.ticks(subscription, interval: interval) {
+        let seat = UUID(), at = LivingFaces.Key(look: playback.look, dark: playback.dark)
+        defer { LivingFaces.shared.leave(seat, at: at) }
+        let interval = inPanel ? Self.panelInterval(mood: playback.mood) : Self.frameInterval(mood: playback.mood)
+        for await next in LivingFaces.shared.sit(seat, at: at, name: name, spec: face, seat: .init(size: playback.size, mood: playback.mood, interval: interval)) {
             if Task.isCancelled { return }
-            await draw(time)
+            frame = next
+            if stands != drawn { stands = drawn }
         }
     }
 

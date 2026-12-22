@@ -70,6 +70,22 @@ actor FaceAnimator {
                      fill: BotFaceView.parse(pose.fill), eye: BotFaceView.parse(pose.eye), glow: clock.paint, transform: transform)
     }
 
+    struct Ask: Sendable {
+        let key: String, look: String, name: String, face: BotFaceSpec?, mood: String, sizes: [CGFloat], dark: Bool, dt: Double
+    }
+
+    /// Several faces at once. A bot moves on once, then is drawn at each size asked for (a small face has larger eyes).
+    func frames(_ asks: [Ask]) -> [[CGFloat: Frame]] {
+        asks.map { ask in
+            var out: [CGFloat: Frame] = [:]
+            for (i, size) in ask.sizes.enumerated() {
+                out[size] = frame(key: ask.key, look: ask.look, name: ask.name, face: ask.face, mood: ask.mood, size: size,
+                                  dark: ask.dark, dt: i == 0 ? ask.dt : 0)
+            }
+            return out
+        }
+    }
+
     private func path(_ pts: [[Double]]) -> Path {
         var p = Path()
         for (i, q) in pts.enumerated() where q.count == 2 {
