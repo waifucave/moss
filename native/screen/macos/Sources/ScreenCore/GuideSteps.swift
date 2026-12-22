@@ -78,7 +78,7 @@ public struct GuideWords: Equatable {
             }
             if g.facts.older { return GuideWords(title: title, lines: older, drag: !v.overridePage, copy: v.overridePage, skip: skip) }
             if v.overridePage {
-                return GuideWords(title: title, lines: ["Press + and choose \(app).", "Choose Override System Protections, not Choose Apps.", "Say OK to macOS's warnings, then Allow."], copy: true, skip: skip)
+                return GuideWords(title: title, lines: ["Press + and choose \(app).", "Choose Override System Protections, not Choose Apps.", "macOS warns that it can then control everything. Press OK each time, then Allow."], copy: true, skip: skip)
             }
             return GuideWords(title: title, lines: ["Switch on \(app) in the list “\(v.controlList)”."], hint: byHand, drag: true, skip: skip)
         case .picture:
