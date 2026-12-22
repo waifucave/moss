@@ -136,7 +136,8 @@ export function spawnHostProcess(o: HostProcessLaunch & { graceMs?: number }): {
   noteSpawned(child.pid, child.exited); // C-M1: a plugin host process is never the user to the caller check
   // The daemon's end: a line past LINK_LINE_MAX from the process ends the link (its plugins crash), never buffered on.
   const link = winLink ?? fdLink(child.stdio[3] as unknown as number, LINK_LINE_MAX);
-  const peer = streamPeer(link.lines, (line) => link.write(`${line}\n`));
+  // What a message sets off before its first await is named in the loop watch: a tool server's answer comes this way.
+  const peer = streamPeer(link.lines, (line) => link.write(`${line}\n`), { taking: (fn) => blocking("plugin host: a message from it taken", fn) });
   for (const s of [child.stdout, child.stderr]) {
     void (async () => {
       for await (const line of linesOf(s as unknown as AsyncIterable<Uint8Array>)) o.onOutput?.(line.slice(0, 4000));

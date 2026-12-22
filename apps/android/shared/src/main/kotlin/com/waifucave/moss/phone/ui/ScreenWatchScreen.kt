@@ -92,15 +92,16 @@ suspend fun decodeCursorPng(data: ByteArray): CursorPicture? = withContext(Dispa
 
 /**
  * Settings, Screen: the computer's displays, and the live view of the one the person chooses. `openDisplay` opens that display
- * at once (a picture of the live view).
+ * at once (a picture of the live view); with `opensOnly` the only display's live view opens by itself.
  */
 @Composable
-fun ScreenFlow(client: EngineClient, computerName: String, openDisplay: Long? = null, onBack: () -> Unit) {
+fun ScreenFlow(client: EngineClient, computerName: String, openDisplay: Long? = null, opensOnly: Boolean = false, onBack: () -> Unit) {
     val displays = remember(client) { ScreenDisplaysModel(client) }
     var watching by remember { mutableStateOf<ScreenWatchModel?>(null) }
     LaunchedEffect(displays) {
         displays.load()
         if (openDisplay != null) displays.display(openDisplay)?.let { watching = displays.watchModel(it) }
+        else if (opensOnly) (displays.state as? ScreenDisplaysModel.State.Loaded)?.displays?.singleOrNull()?.let { watching = displays.watchModel(it) }
     }
     val open = watching
     if (open != null) {
@@ -157,7 +158,7 @@ private fun ScreenWords(words: String, onRetry: () -> Unit) {
 }
 
 @Composable
-private fun ScreenHeader(title: String, onBack: () -> Unit) {
+internal fun ScreenHeader(title: String, onBack: () -> Unit) {
     val c = MossTheme.colors
     Box(Modifier.fillMaxWidth().height(56.dp).padding(horizontal = 8.dp)) {
         Box(Modifier.align(Alignment.CenterStart)) { RoundButton(MossIcon.ArrowLeft.vector, "Back", onClick = onBack) }

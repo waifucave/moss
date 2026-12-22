@@ -76,6 +76,8 @@ ${shellCss("panel-tabs.css")}
 // MOSS's Settings is MOSS Code's settings dialog (the settings plugin's SettingsModal): its stylesheet, copied as it is (settings.css),
 // before parts.css, which gives its tokens MOSS's values.
 cpSync(join(root, "..", "..", "plugins", "moss", "plugins", "settings", "client", "styles.css"), join(windowOut, "settings.css"));
+// Another environment's screen is MOSS Code's own view (the screen-view plugin's ScreenView): its stylesheet, copied as it is.
+cpSync(join(root, "..", "..", "plugins", "moss", "plugins", "screen-view", "client", "styles.css"), join(windowOut, "screen.css"));
 cpSync(join(root, "src", "window", "parts.css"), join(windowOut, "parts.css"));
 
 // The screen add-on (macOS; native/input/macos/screen.mm, lane RT's): the overlap check's window list (`windowsAbove`,

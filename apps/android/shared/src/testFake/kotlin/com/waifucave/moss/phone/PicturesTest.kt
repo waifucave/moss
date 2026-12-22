@@ -129,6 +129,10 @@ val PICTURES = listOf(
     Picture("code-56-canvas", true, FakeLaunch.of(scenario = Scenario.quiet).still(), press = "Canvas"),
     Picture("code-57-environments", true, FakeLaunch.of(scenario = Scenario.longNames).still(), press = "Environments"),
     moss("75-files", FakeLaunch.of(Screen.conversation, scenario = Scenario.quiet), press = "Files"),
+    // An environment's screen: its row, one this phone isn't paired with, and which one when several are there.
+    Picture("code-90-environment-screen-row", true, FakeLaunch.of(scenario = Scenario.longNames).still(), press = "Environments", path = listOf("environment-Studio")),
+    Picture("code-91-environment-screen-unpaired", true, FakeLaunch.of(scenario = Scenario.longNames).still(), press = "Environments", path = listOf("environment-Mac mini", "environment-screen")),
+    Picture("moss-90-environment-screen-which", false, FakeLaunch.of(Screen.conversation, scenario = Scenario.multiHost).still(), press = "Files", path = listOf("environment-screen")),
     moss("76-chat-tabs", FakeLaunch.of(Screen.conversation, scenario = Scenario.quiet)),
     moss("68-quoted", FakeLaunch.of(Screen.conversation, scenario = Scenario.quiet)),
     moss("69-reply", FakeLaunch.of(Screen.conversation, scenario = Scenario.quiet, scrollTop = true), press = "swipe-message"),

@@ -65,12 +65,15 @@ if (linkHost !== "127.0.0.1") {
     process.exit(2);
   }
 }
+// The joined screen test's second run (screen-joined.ts --relay) alone sets MOSS_ACCEPTANCE_LINK_RELAY: its links have the product's own default relay
+// and, by the link's own test switch in the wrapper it names as the link, no other way.
+const linkRelay = process.env.MOSS_ACCEPTANCE_LINK_RELAY === "1" ? "default" : "disabled";
 const publicTime = { sample: async () => ({ offsetMs: 37.5 + Math.random(), rttMs: 1.25 }) };
 const links = linkBin !== undefined && linkBin !== ""
   ? {
     // A port the run picked (MOSS_ACCEPTANCE_LINK_PORT), so an engine the run starts again on the same home comes back on
     // the same loopback address: with no relay and no lookup, a peer reaches it only where it was. Otherwise any port.
-    binary: linkBin, sidecar: { relay: "disabled" as const, n0Lookup: false, bind: `${linkHost}:${/^\d{1,5}$/.test(process.env.MOSS_ACCEPTANCE_LINK_PORT ?? "") ? process.env.MOSS_ACCEPTANCE_LINK_PORT : "0"}` },
+    binary: linkBin, sidecar: { relay: linkRelay, n0Lookup: false, bind: `${linkHost}:${/^\d{1,5}$/.test(process.env.MOSS_ACCEPTANCE_LINK_PORT ?? "") ? process.env.MOSS_ACCEPTANCE_LINK_PORT : "0"}` },
     // Two daemons on one machine: each its own computer name (Alpha, Beta), never the machine's one for both.
     self: { name: process.env.MOSS_ACCEPTANCE_COMPUTER_NAME || "Alpha", kind: "desktop" as const, os: process.platform === "darwin" ? "macos" as const : "linux" as const },
     handshake: null, account: null, driver: false as const, watch: () => () => {}, publicTime,
@@ -147,7 +150,15 @@ const fileSecrets = secretsDir === undefined ? {} : await (async () => {
     contractSecrets: new MossSecretStore({ home: process.env.MOSS_HOME!, values: new KeychainValues(vault), status: { backend: "memory", plaintext: true, state: "unlocked" } }),
   };
 })();
-const daemon = await startDaemon({ appPeer, launchProgram, openInStartMs: scaled(60_000), heartbeatTimeoutMs: scaled(15_000), parts: { userHome, ...(process.env.MOSS_TEST_TREE_SLOW_FILE ? { node: { treeAnswerDelay: () => slowFileDelay() } } : {}) }, links, usage: USAGE_INERT, pluginFetch, requestRestart, ...fileSecrets, ...(Number.isFinite(opening) && opening > 0 ? { pluginsOpenDelayMs: opening } : {}), ...(Number.isFinite(answering) && answering > 0 ? { pluginsOpenAnswerDelayMs: answering } : {}) });
+// The joined screen run (scripts/acceptance/screen-joined.ts) alone names the built screen helper: an engine from source has none beside it.
+// Started directly, so on a runner the helper's grants are the runner's own; a product's Mac starts it through the trampoline only.
+const screenHelper = process.env.MOSS_ACCEPTANCE_SCREEN_HELPER;
+const screen = screenHelper === undefined || screenHelper === "" ? {} : await (async () => {
+  const { spawnProcess } = await import("../../packages/core/src/screen/process");
+  const { copyHere } = await import("../../packages/core/src/screen/binary");
+  return { screen: { helper: { spawn: (io: Parameters<typeof spawnProcess>[1]) => spawnProcess([screenHelper], io), copy: (clip: Parameters<typeof copyHere>[1]) => copyHere(screenHelper, clip) } } };
+})();
+const daemon = await startDaemon({ appPeer, launchProgram, openInStartMs: scaled(60_000), heartbeatTimeoutMs: scaled(15_000), parts: { userHome, ...screen, ...(process.env.MOSS_TEST_TREE_SLOW_FILE ? { node: { treeAnswerDelay: () => slowFileDelay() } } : {}) }, links, usage: USAGE_INERT, pluginFetch, requestRestart, ...fileSecrets, ...(Number.isFinite(opening) && opening > 0 ? { pluginsOpenDelayMs: opening } : {}), ...(Number.isFinite(answering) && answering > 0 ? { pluginsOpenAnswerDelayMs: answering } : {}) });
 point("acceptance: daemon listening");
 console.error(`acceptance daemon: listening on ${daemon.socketPath}`);
 // The `computers` unit pairs two daemons through the product's own path: the four words reach only the user's terminal

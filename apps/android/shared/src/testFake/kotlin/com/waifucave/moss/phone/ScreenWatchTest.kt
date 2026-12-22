@@ -117,7 +117,7 @@ class ScreenWatchTest {
         val plain = ScreenRig(backgroundScope)
         plain.model.start(); testScheduler.runCurrent()
         assertFalse("a direct watch says nothing", plain.model.relayed)
-        assertEquals("the protocol's SCREEN_RELAY_NOTICE", "Connected through a slow relay: video is not available", ScreenWatchModel.relayWords)
+        assertEquals("the protocol's SCREEN_RELAY_NOTICE", "Less detail: the connection goes through a relay", ScreenWatchModel.relayWords)
     }
 
     @Test fun theEndIsSaidInPlainWords() = runTest {

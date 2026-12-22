@@ -143,8 +143,11 @@ describe("the feed and the channels", () => {
     // The binaries are listed by name; the screen app is a folder, packed as `<name>/**/*` (a pattern with a dot in it is not widened to a folder's contents by itself).
     // Linux-only: the X11 screen helper and its notices, never in a macOS app.
     const filter: string[] = builder.extraResources[0].filter.filter((f: string) => !f.endsWith(".exe") && !f.endsWith(".msi") && f !== SCREEN_LINUX_FILE && f !== SCREEN_LINUX_NOTICES_FILE);
-    expect<string[]>(RESOURCE_BINARIES.filter((b) => !isFolderBinary(b.file)).map((b) => b.file)).toEqual(filter.filter((f) => !f.startsWith(SCREEN_APP_FILE)));
+    expect<string[]>(RESOURCE_BINARIES.filter((b) => !b.file.startsWith(SCREEN_APP_FILE)).map((b) => b.file)).toEqual(filter.filter((f) => !f.startsWith(SCREEN_APP_FILE)));
     for (const f of filter.filter((f) => f.startsWith(SCREEN_APP_FILE))) expect(f).toBe(`${SCREEN_APP_FILE}/**/*`);
+    // The program inside the app is signed before the app around it, or the app's seal would break.
+    const inside = RESOURCE_BINARIES.map((b) => b.file as string).filter((f) => f.startsWith(SCREEN_APP_FILE));
+    expect(inside).toEqual(["MOSS Screen.app/Contents/Helpers/moss-guide", "MOSS Screen.app"]);
     // Each its own identifier; only the core's is the core's.
     expect(new Set(RESOURCE_BINARIES.map((b) => b.identifier)).size).toBe(RESOURCE_BINARIES.length);
     expect(RESOURCE_BINARIES.find((b) => b.file === "moss-plugin-bun")?.entitlements).toBe("scripts/moss-plugin-bun.entitlements");

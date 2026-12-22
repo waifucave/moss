@@ -1,5 +1,4 @@
 // What the screen view takes from MOSS: the app's door for parts (`useCore`), the plugin API's streams, and the display as the engine says it.
-import type { StreamsApi } from "@waifucave/moss-plugin-sdk";
 
 /** A display of another computer (`ScreenDisplay` in the protocol's `screen.ts`): points are the operating system's layout units. */
 export interface Display {
@@ -15,10 +14,22 @@ export interface Display {
   /** The kind of computer it is on (`os` of its display list); none: a Mac. */
   os?: "macos" | "windows" | "linux";
 }
+/** One of the person's computers, as `computers.list` says it. */
+export interface Environment {
+  name: string;
+  state: string;
+  hasDisplay: boolean;
+  /** How it is reached; `self`: this one. */
+  link?: string;
+}
 export interface Core {
   call(method: string, params?: unknown): Promise<any>;
 }
-export type Streams = Pick<StreamsApi, "fromEngine" | "intoEngine">;
+/** The plugin API's two stream calls. Written out: MOSS's own window has this view too, and the SDK's root index is not for a window. */
+export interface Streams {
+  fromEngine(name: string): Promise<ReadableStream<Uint8Array>>;
+  intoEngine(name: string): Promise<WritableStream<Uint8Array>>;
+}
 
 /** What the panel spot hands the component (the view reads none of it). */
 export interface ScreenEntryProps {
