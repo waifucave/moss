@@ -2,7 +2,7 @@
 //! `<app>:quiet` event on the canvas, and reads what shows from the canvas's `data-quiet`.
 #![allow(dead_code)]
 
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 
 use wasm_bindgen::closure::Closure;
 use wasm_bindgen::{JsCast as _, JsValue};
@@ -12,6 +12,7 @@ const MAX_ASK: usize = 120;
 
 thread_local! {
     static CANVAS: RefCell<Option<web_sys::HtmlCanvasElement>> = const { RefCell::new(None) };
+    static WANTS: Cell<u32> = const { Cell::new(0) };
     static SAID: RefCell<String> = const { RefCell::new(String::new()) };
 }
 
@@ -47,6 +48,17 @@ pub fn colours(app: &str, canvas: &web_sys::HtmlCanvasElement, heard: impl Fn(bo
     if canvas.add_event_listener_with_callback(&format!("{app}:theme"), listen.as_ref().unchecked_ref()).is_ok() {
         listen.forget();
     }
+}
+
+/// What the editor wants of the panel, in the canvas's `data-quiet-wants`: a count, so the same thing can be asked again.
+pub fn want(what: &str) {
+    let n = WANTS.get().wrapping_add(1);
+    WANTS.set(n);
+    CANVAS.with_borrow(|c| {
+        if let Some(canvas) = c {
+            let _ = canvas.set_attribute("data-quiet-wants", &format!("{n}:{what}"));
+        }
+    });
 }
 
 pub fn tell(state: &str) {

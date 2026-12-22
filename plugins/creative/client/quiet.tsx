@@ -73,6 +73,18 @@ export function useQuiet(canvas: HTMLCanvasElement | undefined, appearance: "lig
   return state;
 }
 
+/** Hears what the editor asks of its panel (`data-quiet-wants`, "3:import"): a thing only the panel can do. */
+export function useWants(canvas: HTMLCanvasElement | undefined, want: (what: string) => void): void {
+  const now = useRef(want);
+  now.current = want;
+  useEffect(() => {
+    if (canvas === undefined) return;
+    const seen = new MutationObserver(() => now.current((canvas.getAttribute("data-quiet-wants") ?? "").replace(/^\d+:/, "")));
+    seen.observe(canvas, { attributes: true, attributeFilter: ["data-quiet-wants"] });
+    return () => seen.disconnect();
+  }, [canvas]);
+}
+
 /** Asks the editor for a card, or for one of its own commands (`run:<id>`). */
 export function askQuiet(canvas: HTMLCanvasElement, app: string, what: string): void {
   canvas.dispatchEvent(new CustomEvent(`${app}:quiet`, { detail: what }));

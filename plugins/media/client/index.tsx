@@ -3,13 +3,15 @@
 // in its panel.
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useHoldAwake, useRestartFrame, useTabTitle, useTokens, usePluginApi } from "@waifucave/moss-plugin-sdk/ui";
-import { appearanceOf } from "../../../vendor/craft/host-theme";
+import { appearanceOf, editorTheme, type Appearance } from "../../../vendor/craft/host-theme";
+import quietEditors from "../../../vendor/craft/quiet/editors.json";
 import { followAppearance } from "../../../vendor/craft/own-appearance";
 import { aboutSize, appById, appForFile, baseName, creditOf, kindOf, type AppId, type MediaApp } from "../shared/apps";
 import { PanelController, type PanelView } from "./controller";
 import type { EditorLike } from "./editor";
 import { Header } from "./commands";
 import { editorFor } from "./editors";
+import { QuietBar } from "./quiet-bar";
 
 type PanelProps = { props?: { app?: string; documentId?: string; usedLast?: boolean; session?: string; bot?: string } };
 
@@ -24,7 +26,10 @@ export function MediaPanel({ app, documentId, usedLast, session, editor }: { app
   const tokens = useTokens();
   // MOSS's light or dark, live, for an editor that has its own and isn't told MOSS's theme.
   const appearance = appearanceOf(tokens);
-  const dress = useMemo(() => followAppearance(app.id, ed), [app, ed]);
+  // The Quiet style: nothing over the canvas but its name and three buttons, and those rest on it; it is told MOSS's whole look.
+  const quiet = quietEditors.includes(app.id);
+  useEffect(() => { if (quiet) ed.setTheme?.(editorTheme(tokens)); }, [quiet, ed, tokens]);
+  const dress = useMemo(() => followAppearance(quiet ? "" : app.id, ed), [app, ed, quiet]);
   useEffect(() => () => dress.stop(), [dress]);
   useEffect(() => dress.set(appearance), [dress, appearance]);
   useEffect(() => ctl.setFront(usedLast !== false), [ctl, usedLast]);
@@ -51,7 +56,14 @@ export function MediaPanel({ app, documentId, usedLast, session, editor }: { app
   const started = view.fetched === "ready" && view.editor !== "idle";
   return (
     <div className="media" data-media-panel={app.id} data-media-state={started ? view.editor : `download-${view.fetched}`} onPointerDown={() => ctl.touched()}>
-      {started ? <Header app={app} view={view} ctl={ctl} /> : <DownloadCard app={app} view={view} ctl={ctl} />}
+      {started && quiet ? null : started ? <Header app={app} view={view} ctl={ctl} /> : <DownloadCard app={app} view={view} ctl={ctl} />}
+      {view.held !== undefined ? (
+        <div className="media__held" role="status" data-media-held={view.held.name}>
+          <span>{app.title} made {view.held.name}.</span>
+          <button type="button" onClick={() => void ctl.saveHeld()}>Save as…</button>
+          <button type="button" className="media__quiet" onClick={() => ctl.dismissHeld()}>Dismiss</button>
+        </div>
+      ) : null}
       {view.sheet !== undefined ? (
         <div className="media__sheet" role="dialog" aria-label="Open" data-media-sheet="">
           <p>{view.sheet.text}</p>
@@ -68,8 +80,35 @@ export function MediaPanel({ app, documentId, usedLast, session, editor }: { app
       ) : null}
       {view.editor === "loading" ? <p className="media__line" data-media-starting="">Starting {app.title}…</p> : null}
       {view.editor === "failed" ? <p className="media__line media__line--error" role="alert">{app.title} couldn't start: {view.editorError ?? "no reason given"}</p> : null}
-      <div ref={stage} className="media__stage" data-shown={started && view.editor !== "failed" ? "true" : "false"} />
+      <div className="media__work" data-shown={started && view.editor !== "failed" ? "true" : "false"}>
+        {started && quiet ? <QuietStrip app={app} view={view} ctl={ctl} editor={ed} appearance={appearance} /> : null}
+        <div ref={stage} className="media__stage" data-shown={started && view.editor !== "failed" ? "true" : "false"} />
+      </div>
     </div>
+  );
+}
+
+/** The Quiet strip, and what the panel has to say under it: a word on what was done goes by itself, the rest stays. */
+function QuietStrip({ app, view, ctl, editor, appearance }: { app: MediaApp; view: PanelView; ctl: PanelController; editor: EditorLike; appearance: Appearance }) {
+  const [about, setAbout] = useState(false);
+  const says = view.busy ?? view.note?.text;
+  const act = {
+    open: () => ctl.open(),
+    importPicked: () => ctl.importPicked(),
+    save: () => ctl.save(),
+    saveAs: () => ctl.saveAs(),
+    history: (action: "undo" | "redo") => editor.call("execute", [`edit.${action}`, {}]).catch(() => undefined),
+    about: () => setAbout((v) => !v),
+  };
+  return (
+    <QuietBar app={app} view={view} act={act} canvas={editor.canvas} appearance={appearance}>
+      {about || says !== undefined ? (
+        <div key={says ?? "about"} className="media__word" data-passing={(!about && view.busy === undefined && view.note?.error !== true) || undefined}>
+          {about ? <p className="media__note" data-media-about="">{creditOf(app)}</p> : null}
+          {says !== undefined ? <p className={`media__note${view.note?.error === true ? " media__note--error" : ""}`} role="status" data-media-note="">{says}</p> : null}
+        </div>
+      ) : undefined}
+    </QuietBar>
   );
 }
 

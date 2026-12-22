@@ -14,6 +14,7 @@ import type { Canvas } from "./panel-sample";
 import { editorTheme } from "../../vendor/craft/host-theme";
 import quiet from "../../vendor/craft/quiet/editors.json" with { type: "json" };
 import { mountStrip } from "../../plugins/creative/test/strip";
+import { mountStrip as mountMedia } from "../../plugins/media/test/strip";
 import { mountStrip as mountOffice } from "../../plugins/office/test/strip";
 import { cssProperty } from "../../packages/plugin-sdk/src/catalogs/tokens";
 import theme from "../../plugins/moss/plugins/base-theme/theme.json" with { type: "json" };
@@ -41,6 +42,38 @@ function client(id: Canvas, files: Files) {
   }
 }
 
+/** The film the picked page has in its Video panel: a hill at dawn, a path, a title card, and a slow guitar under them. */
+async function dawnFilm(panel: FilmEditor): Promise<void> {
+  const picture = async (draw: (c: CanvasRenderingContext2D) => void): Promise<Uint8Array> => {
+    const c = Object.assign(document.createElement("canvas"), { width: 1040, height: 586 });
+    draw(c.getContext("2d")!);
+    return new Uint8Array(await (await new Promise<Blob>((done, failed) => c.toBlob(b => b === null ? failed(new Error("no picture")) : done(b)))).arrayBuffer());
+  };
+  const sky = (c: CanvasRenderingContext2D, sun: number) => {
+    const g = c.createLinearGradient(0, 0, 0, 586);
+    g.addColorStop(0, "#a9c3dd"); g.addColorStop(0.46, "#a9c3dd"); g.addColorStop(0.6, "#e8d5bd"); g.addColorStop(1, "#e8d5bd");
+    c.fillStyle = g; c.fillRect(0, 0, 1040, 586);
+    c.fillStyle = "#fff1dc"; c.beginPath(); c.arc(sun, 238, 63, 0, 7); c.fill();
+    c.fillStyle = "#70806a"; c.beginPath(); c.ellipse(500, 666, 820, 300, 0, 0, 7); c.fill();
+  };
+  const words = (c: CanvasRenderingContext2D) => { c.fillStyle = "#fff"; c.font = "600 46px Inter, sans-serif"; c.textAlign = "center"; c.fillText("Before the town wakes", 520, 504); };
+  // Twenty seconds of a quiet tone, 8000 samples a second, one channel.
+  const sound = new Uint8Array(44 + 160_000), view = new DataView(sound.buffer);
+  const say = (at: number, text: string) => [...text].forEach((ch, i) => view.setUint8(at + i, ch.charCodeAt(0)));
+  say(0, "RIFF"); view.setUint32(4, 36 + 160_000, true); say(8, "WAVEfmt "); view.setUint32(16, 16, true); view.setUint16(20, 1, true); view.setUint16(22, 1, true);
+  view.setUint32(24, 8000, true); view.setUint32(28, 8000, true); view.setUint16(32, 1, true); view.setUint16(34, 8, true); say(36, "data"); view.setUint32(40, 160_000, true);
+  for (let i = 0; i < 160_000; i++) sound[44 + i] = 128 + Math.round(20 * Math.sin(i / 6));
+  const items: number[] = [];
+  for (const [name, bytes] of [["Hill at dawn.png", await picture(c => { sky(c, 749); words(c); })], ["Path.png", await picture(c => sky(c, 300))], ["Title card.png", await picture(c => { c.fillStyle = "#70806a"; c.fillRect(0, 0, 1040, 586); words(c); })], ["Slow guitar.wav", sound]] as const) {
+    const [item] = (await panel.importMedia(name, bytes)).items;
+    if (item === undefined) throw new Error("No clip for " + name);
+    items.push(item);
+  }
+  await panel.call("execute", ["file.newSequenceFromClip", { items: [items[0]] }]);
+  for (const place of [[0, 0, 10.6], [1, 10.6, 8], [2, 18.6, 5.4], [3, 0, 18.8]] as const) await panel.call("execute", ["timeline.place", { item: items[place[0]], seconds: place[1], duration: { seconds: place[2] } }]);
+  await panel.call("execute", ["playhead.set", { seconds: 7.6 }]);
+}
+
 export async function show(id: Canvas, files: Files, documentName: string) {
   const panel = client(id, files);
   const bytes = new Uint8Array(await (await fetch("/sample")).arrayBuffer());
@@ -66,7 +99,8 @@ export async function show(id: Canvas, files: Files, documentName: string) {
     // Reveal the normal playback and timeline controls, as in the full-window pictures.
     if (panel instanceof FilmEditor) {
       if (!imported.items.length) throw new Error("No clip returned for the sequence");
-      await panel.call("execute", ["file.newSequenceFromClip", { items: imported.items }]);
+      if (quiet.includes(id)) await dawnFilm(panel);
+      else await panel.call("execute", ["file.newSequenceFromClip", { items: imported.items }]);
     } else {
       // Motion returns a virtual path. Only its project inspector reports
       // the IDs of imported footage. Read that list once the composition is open.
@@ -93,7 +127,7 @@ export async function show(id: Canvas, files: Files, documentName: string) {
   // Three canvases receive the actual MOSS host theme. The others have
   // a light and dark of their own, by a command (own-appearance.ts).
   if (bundled) {
-    if (id !== "gridcraft" && !(panel instanceof Editor) && panel.canvas.getAttribute("data-moss-appearance") !== mode) throw new Error(id + " did not receive the host theme");
+    if (id !== "gridcraft" && !(panel instanceof Editor || panel instanceof FilmEditor) && panel.canvas.getAttribute("data-moss-appearance") !== mode) throw new Error(id + " did not receive the host theme");
   } else {
     await panel.call("execute", ownAppearance(id, mode)!);
   }
@@ -103,6 +137,7 @@ export async function show(id: Canvas, files: Files, documentName: string) {
     document.body.style.fontFamily = 'Inter, system-ui, -apple-system, "Segoe UI", Ubuntu, sans-serif';
     const name = documentName.replace(/\.[^.]*$/, "");
     if (panel instanceof Editor) mountOffice(id, panel, name, mode);
+    else if (panel instanceof FilmEditor || panel instanceof EffectEditor) mountMedia(id, panel, name, mode);
     else mountStrip(id, panel.canvas, name, mode);
   }
   console.info("MOSS preview appearance");

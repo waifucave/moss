@@ -1,0 +1,1690 @@
+diff --git a/apps/filmcraft-web/src/lib.rs b/apps/filmcraft-web/src/lib.rs
+index 19149c4..60e5b5f 100644
+--- a/apps/filmcraft-web/src/lib.rs
++++ b/apps/filmcraft-web/src/lib.rs
+@@ -38,6 +38,8 @@ use filmcraft_ui_egui::FilmcraftApp;
+ use serde_json::json;
+ use wasm_bindgen::prelude::*;
+ 
++#[path = "moss_quiet_web.rs"]
++mod moss_quiet_web;
+ #[path = "moss_symbols.rs"]
+ mod moss_symbols;
+ 
+@@ -129,6 +131,14 @@ impl eframe::App for WebApp {
+ 
+     fn ui(&mut self, ui: &mut egui::Ui, frame: &mut eframe::Frame) {
+         self.app.ui(ui, frame);
++        // What this frame showed: its cards, or none of its parts (the picture on the whole panel).
++        if self.host.is_some() {
++            use filmcraft_ui_egui::moss_quiet as quiet;
++            moss_quiet_web::tell(&quiet::told());
++            for what in quiet::wanted() {
++                moss_quiet_web::want(what);
++            }
++        }
+     }
+ }
+ 
+@@ -151,6 +161,7 @@ pub async fn start(canvas_id: String) -> Result<(), JsValue> {
+     // `CustomEvent`s on the canvas. In host mode the host sends the document to edit, so no demo
+     // project opens and nothing from an earlier visit is recovered.
+     let host = host::Bridge::connect(&canvas);
++    let quiet_canvas = canvas.clone();
+     let in_host_mode = host.is_some();
+ 
+     let isolated = js_sys::Reflect::get(&js_sys::global(), &"crossOriginIsolated".into()).ok().and_then(|v| v.as_bool()).unwrap_or(false);
+@@ -189,6 +200,19 @@ pub async fn start(canvas_id: String) -> Result<(), JsValue> {
+                 moss_symbols::install(&cc.egui_ctx);
+                 filmcraft_ui_egui::install_ime_reset_callbacks(&cc.egui_ctx);
+                 set_context(cc.egui_ctx.clone());
++                // MOSS's panel: the Quiet parts, in the colours the panel sends.
++                if host_for_app.is_some() {
++                    use filmcraft_ui_egui::moss_quiet as quiet;
++                    quiet::host(true);
++                    moss_quiet_web::connect("filmcraft", &quiet_canvas, |what| {
++                        quiet::ask(what);
++                        repaint();
++                    });
++                    moss_quiet_web::colours("filmcraft", &quiet_canvas, |dark, pin| {
++                        quiet::set_palette(quiet::Palette::of(dark, pin));
++                        repaint();
++                    });
++                }
+                 let ctx = cc.egui_ctx.clone();
+                 fs::set_on_data(move || ctx.request_repaint());
+                 // Host mode: written files (saved projects, exports, …) are handed to the host
+diff --git a/crates/ui-egui/src/app/frame.rs b/crates/ui-egui/src/app/frame.rs
+index e057246..b517ecb 100644
+--- a/crates/ui-egui/src/app/frame.rs
++++ b/crates/ui-egui/src/app/frame.rs
+@@ -38,7 +38,7 @@ impl FilmcraftApp {
+     }
+ 
+     /// Top-level UI pass: set the language, honor the injected panic test hook, lay out header, body and status bar, and dispatch the active mode.
+-    pub(super) fn frame(&mut self, ui: &mut egui::Ui) {
++    pub(crate) fn frame(&mut self, ui: &mut egui::Ui) {
+         i18n::set_current(self.ui.language);
+         if std::mem::take(&mut self.panic_next_frame) {
+             crash::injected_fault("injected UI fault");
+@@ -59,6 +59,10 @@ impl FilmcraftApp {
+             ui.ctx().set_cursor_icon(egui::CursorIcon::None);
+             return;
+         }
++        if crate::moss_quiet::hosted() {
++            crate::quiet::frame(self, ui, full);
++            return;
++        }
+         let header_h = if self.ui.show_header { header::HEIGHT } else { 0.0 };
+         let header = egui::Rect::from_min_size(full.min, egui::vec2(full.width(), header_h));
+         if self.ui.show_header {
+@@ -159,7 +163,7 @@ impl FilmcraftApp {
+ 
+     /// Right side of the status bar: the running job (export / render previews) with a progress
+     /// bar and a cancel button. Returns where it starts, if a job is running.
+-    fn job_status(&mut self, ui: &mut egui::Ui, sb: egui::Rect, t: &Tokens) -> Option<f32> {
++    pub(crate) fn job_status(&mut self, ui: &mut egui::Ui, sb: egui::Rect, t: &Tokens) -> Option<f32> {
+         use std::sync::atomic::Ordering;
+         let job = self.running_job()?;
+         let f = job.progress.fraction().clamp(0.0, 1.0);
+diff --git a/crates/ui-egui/src/app/prefs.rs b/crates/ui-egui/src/app/prefs.rs
+index ed8abe6..070e9e0 100644
+--- a/crates/ui-egui/src/app/prefs.rs
++++ b/crates/ui-egui/src/app/prefs.rs
+@@ -6,6 +6,15 @@ impl FilmcraftApp {
+         let a = &self.session.prefs.appearance;
+         let highlight = filmcraft_engine::settings::parse_hex(&a.highlight_color);
+         self.tokens = Tokens::for_kind(k).with_appearance(highlight, a.accessible_contrast);
++        if crate::moss_quiet::hosted() {
++            // MOSS says which, with its colours; the editor's own light and dark have no say here.
++            let p = crate::moss_quiet::palette();
++            self.tokens = Tokens::moss(&p);
++            theme::apply_visuals(ctx, &self.tokens);
++            self.apply_tooltips(ctx);
++            self.ui.dark = p.dark;
++            return;
++        }
+         theme::apply_visuals(ctx, &self.tokens);
+         self.apply_tooltips(ctx);
+         self.ui.dark = k != ThemeKind::Light;
+diff --git a/crates/ui-egui/src/app/window.rs b/crates/ui-egui/src/app/window.rs
+index 2f5b813..8f5ccb3 100644
+--- a/crates/ui-egui/src/app/window.rs
++++ b/crates/ui-egui/src/app/window.rs
+@@ -74,6 +74,10 @@ impl FilmcraftApp {
+     }
+ 
+     pub fn show_panel(&mut self, p: PanelKind) {
++        if crate::moss_quiet::hosted() {
++            crate::quiet::open_panel(self, p);
++            return;
++        }
+         // closed while floating: it floats again where it was (#1985); taken before the Timeline's
+         // own restore below docks it
+         let open = self.ui.dock.contains(&p);
+diff --git a/crates/ui-egui/src/dock_ui.rs b/crates/ui-egui/src/dock_ui.rs
+index d648006..d8d3e96 100644
+--- a/crates/ui-egui/src/dock_ui.rs
++++ b/crates/ui-egui/src/dock_ui.rs
+@@ -230,6 +230,14 @@ impl FilmcraftApp {
+         let panel = panel_param(params, "panel")?.ok_or("missing panel")?;
+         // A closed panel reopens through FilmCraft's own path: where it was, floating again if it
+         // was closed floating (#1985).
++        if crate::moss_quiet::hosted() && matches!(id, "window.panel.activate" | "window.panel.close") {
++            if id == "window.panel.activate" {
++                crate::quiet::open_panel(self, panel);
++            } else {
++                crate::quiet::close_panel(panel);
++            }
++            return Ok(());
++        }
+         if id == "window.panel.activate" {
+             if !self.ui.dock.contains(&panel) {
+                 self.show_panel(panel);
+@@ -372,6 +380,14 @@ impl FilmcraftApp {
+         })
+     }
+ 
++    /// MOSS's panel draws the bodies itself: where the Timeline is, for files dropped on it, and the app's own focus.
++    pub(crate) fn note_timeline(&self, ctx: &egui::Context, rect: Rect, layer: egui::LayerId) {
++        ctx.data_mut(|data| {
++            data.insert_temp(bodies_id(), vec![(PanelKind::Timeline, rect, layer)]);
++            data.insert_temp(app_focus_id(), self.ui.focused);
++        });
++    }
++
+     /// Whether a modal dialog is open: Settings, Recovery or Revert (egui `Modal`s), any other
+     /// egui `Modal` shown last frame, the Save Project prompt of Quit, Close Project or Open
+     /// Project, or a native file dialog. egui's `Modal` blocks input only in the main window, so
+diff --git a/crates/ui-egui/src/lib.rs b/crates/ui-egui/src/lib.rs
+index 43b08bd..366efe6 100644
+--- a/crates/ui-egui/src/lib.rs
++++ b/crates/ui-egui/src/lib.rs
+@@ -62,6 +62,7 @@ pub mod ime_composer;
+ mod ime_reset;
+ pub mod links;
+ pub mod menus;
++pub mod moss_quiet;
+ pub mod native_dialogs;
+ pub mod notices;
+ pub mod os_window;
+@@ -69,6 +70,9 @@ pub mod panels;
+ pub mod perf;
+ #[cfg(not(target_arch = "wasm32"))]
+ pub mod play_ahead;
++pub(crate) mod quiet;
++#[cfg(test)]
++mod quiet_tests;
+ mod rtl;
+ pub mod scope_worker;
+ pub mod scrub;
+diff --git a/crates/ui-egui/src/menus.rs b/crates/ui-egui/src/menus.rs
+index cc25758..1444d2a 100644
+--- a/crates/ui-egui/src/menus.rs
++++ b/crates/ui-egui/src/menus.rs
+@@ -1377,6 +1377,29 @@ pub fn external_commands() -> Vec<filmcraft_engine::shortcuts::CommandInfo> {
+     v
+ }
+ 
++/// The in-window menu bar's menus as rows of one menu, each opening its own.
++pub(crate) fn menu_rows(app: &mut FilmcraftApp, ui: &mut egui::Ui) {
++    ui.ctx().data_mut(|d| d.insert_temp(egui::Id::unique("interface-language"), app.ui.language));
++    let items = menu_items_with_focus(app, ui.ctx());
++    let labels = app.session.prefs.labels.clone();
++    let ctx = ui.ctx().clone();
++    let mut clicked: Option<String> = None;
++    for top in MENUS {
++        let mine: Vec<&MenuItem> = items.iter().filter(|i| i.path.first().map(String::as_str) == Some(top)).collect();
++        if mine.is_empty() {
++            continue;
++        }
++        let r = ui.menu_button(app.ui.language.tr(top), |ui| {
++            ui.set_min_width(260.0);
++            menu_level(ui, &mine, 1, &mut clicked, &mut app.auto, &labels);
++        });
++        app.auto.add(&format!("menu.{top}"), r.response.rect, top);
++    }
++    if let Some(id) = clicked {
++        let _ = invoke(app, &ctx, &id, json!({}));
++    }
++}
++
+ /// Draw the in-window menu bar.
+ pub fn menu_bar(app: &mut FilmcraftApp, ui: &mut egui::Ui) {
+     ui.ctx().data_mut(|d| d.insert_temp(egui::Id::unique("interface-language"), app.ui.language));
+diff --git a/crates/ui-egui/src/panels/monitor.rs b/crates/ui-egui/src/panels/monitor.rs
+index 774a36d..3deae6f 100644
+--- a/crates/ui-egui/src/panels/monitor.rs
++++ b/crates/ui-egui/src/panels/monitor.rs
+@@ -54,7 +54,7 @@ fn draw_picture(app: &mut FilmcraftApp, ui: &mut egui::Ui, which: Which, mv: &cr
+     if mv.transparency_grid {
+         monitor_view::transparency_grid(ui.painter(), pic, ui.clip_rect());
+     } else {
+-        ui.painter().rect_filled(pic, 0.0, t.monitor_bg);
++        ui.painter().rect_filled(pic, crate::quiet::picture_round(), t.monitor_bg);
+     }
+     let playing = if which == Which::Program { app.playback.playing } else { app.source_playback.clock.playing };
+     let res = mv.effective_res(playing);
+@@ -141,7 +141,8 @@ fn draw_picture(app: &mut FilmcraftApp, ui: &mut egui::Ui, which: Which, mv: &cr
+         }
+     }
+     if let Some(tex) = shown {
+-        ui.painter().image(tex, pic, Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0)), Color32::WHITE);
++        let whole = Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0));
++        ui.painter().add(egui::epaint::RectShape::filled(pic, crate::quiet::picture_round(), Color32::WHITE).with_texture(tex, whole));
+     }
+     if let Some(ra) = ref_area {
+         // the reference frame (CPU path)
+@@ -233,7 +234,10 @@ pub fn show(app: &mut FilmcraftApp, ui: &mut egui::Ui, rect: Rect, which: Which)
+     let separate_source_drag = which == Which::Source && stacked_controls && rect.width() < 310.0;
+     let source_drag_h = if separate_source_drag { 26.0 } else { 0.0 };
+     let cinema = app.ui.fullscreen_program && which == Which::Program;
+-    let (controls_h, pad) = if cinema { (0.0, 0.0) } else { (28.0 + 24.0 + 15.0 + 36.0 + if stacked_controls { 26.0 } else { 0.0 } + source_drag_h, 4.0) };
++    // MOSS's panel: the picture alone on the page, and its controls in a card of their own.
++    let quiet = crate::moss_quiet::hosted() && which == Which::Program && !cinema;
++    let controls_only = quiet && crate::quiet::controls_only();
++    let (controls_h, pad) = if cinema || (quiet && !controls_only) { (0.0, 0.0) } else { (28.0 + 24.0 + 15.0 + 36.0 + if stacked_controls { 26.0 } else { 0.0 } + source_drag_h, 4.0) };
+     let video_area = Rect::from_min_max(rect.min + vec2(pad, pad), pos2(rect.max.x - pad, rect.max.y - controls_h));
+     // the Source monitor's time ruler starts at `origin` (a subclip restricted to its range)
+     let mut origin = Tick::ZERO;
+@@ -320,7 +324,9 @@ pub fn show(app: &mut FilmcraftApp, ui: &mut egui::Ui, rect: Rect, which: Which)
+     if let Some(g) = grid_area {
+         crate::panels::multicam::grid(app, ui, g);
+     }
+-    ui.painter().rect_filled(video_area, 0.0, if cinema { egui::Color32::BLACK } else { t.panel_bg });
++    if !quiet {
++        ui.painter().rect_filled(video_area, 0.0, if cinema { egui::Color32::BLACK } else { t.panel_bg });
++    }
+     let has_video = frame_size.0 > 0;
+     // Source waveform modes: Audio Waveform (or an audio-only clip) and the video/waveform split.
+     let source_item = if which == Which::Source { app.session.state.source_item } else { None };
+@@ -337,7 +343,7 @@ pub fn show(app: &mut FilmcraftApp, ui: &mut egui::Ui, rect: Rect, which: Which)
+         let shown = ruler_shown(mv.time_zoom, origin, duration);
+         monitor_view::waveform(app, ui, wa, item, time, shown, mark_in, mark_out);
+     }
+-    let show_picture = has_video && !wave_only && !grid_only;
++    let show_picture = has_video && !wave_only && !grid_only && !controls_only;
+     // Rulers along the top and left of the picture area.
+     let rulers = show_picture && mv.show_rulers;
+     let (ruler_rects, video_area) = if rulers {
+@@ -393,12 +399,14 @@ pub fn show(app: &mut FilmcraftApp, ui: &mut egui::Ui, rect: Rect, which: Which)
+     }
+     // A click on the Program monitor around the picture lets go of what is selected on it (#683;
+     // in the picture the overlays do that). Under the picture and the overlays, so they come first.
+-    if which == Which::Program && show_picture && ui.interact(video_area, egui::Id::unique((prefix, "background")), Sense::click()).clicked() {
++    if which == Which::Program && show_picture && ui.interact(video_area, egui::Id::unique((prefix, "background", controls_only)), Sense::click()).clicked() {
+         crate::panels::graphics::deselect_on_monitor(app, ui);
+     }
+     // Click/drag in the picture: the Hand tool pans a magnified picture, otherwise focus.
+-    let pic_resp = ui.interact(pic, egui::Id::unique((prefix, "pic")), if show_picture { Sense::click_and_drag() } else { Sense::hover() });
+-    app.auto.add(&format!("{prefix}.picture"), pic.intersect(video_area), "picture");
++    let pic_resp = ui.interact(pic, egui::Id::unique((prefix, "pic", controls_only)), if show_picture { Sense::click_and_drag() } else { Sense::hover() });
++    if !controls_only {
++        app.auto.add(&format!("{prefix}.picture"), pic.intersect(video_area), "picture");
++    }
+     // (Comparison View always fits both frames)
+     if show_picture && !compare {
+         monitor_view::zoom_pan_input(app, ui, which, video_area, pic, display_w, ppp);
+@@ -430,6 +438,10 @@ pub fn show(app: &mut FilmcraftApp, ui: &mut egui::Ui, rect: Rect, which: Which)
+         app.ui.status = name.clone();
+     }
+ 
++    if quiet && !controls_only {
++        crate::quiet::picture_at(pic);
++        return;
++    }
+     // ---- controls row: timecode | zoom | res | wrench | duration
+     let dur_tc = format_time(mark_out.map(|o| o + rate.frame_duration()).unwrap_or(duration) - range_start, rate, drop_frame, time_display, 48000);
+     let (bar, zoom_bar) = controls_row(app, ui, rect, which, time, rate, drop_frame, time_display, origin, &dur_tc);
+diff --git a/crates/ui-egui/src/panels/project.rs b/crates/ui-egui/src/panels/project.rs
+index e003e21..816b979 100644
+--- a/crates/ui-egui/src/panels/project.rs
++++ b/crates/ui-egui/src/panels/project.rs
+@@ -387,7 +387,7 @@ pub fn floating(app: &mut FilmcraftApp, ctx: &egui::Context) {
+     run(app, ctx, actions);
+ }
+ 
+-fn run(app: &mut FilmcraftApp, ctx: &egui::Context, actions: Actions) {
++pub(crate) fn run(app: &mut FilmcraftApp, ctx: &egui::Context, actions: Actions) {
+     for (cmd, p) in actions {
+         if let Err(e) = crate::menus::invoke(app, ctx, &cmd, p) {
+             app.ui.status = e;
+diff --git a/crates/ui-egui/src/panels/project_views.rs b/crates/ui-egui/src/panels/project_views.rs
+index 586b80a..60602ef 100644
+--- a/crates/ui-egui/src/panels/project_views.rs
++++ b/crates/ui-egui/src/panels/project_views.rs
+@@ -286,6 +286,30 @@ pub(super) fn item_interactions(app: &mut FilmcraftApp, ui: &egui::Ui, actions:
+     }
+ }
+ 
++/// MOSS's Media card: every item by its mark and name, with the panel's own clicks, drags and menus.
++pub(crate) fn quiet_list(app: &mut FilmcraftApp, ui: &mut egui::Ui) {
++    let v = super::project::view_of(app, super::project::Inst::Main);
++    let mut actions: Actions = Vec::new();
++    let p = crate::moss_quiet::palette();
++    let filter = app.ui.project_search.to_ascii_lowercase();
++    let ids = items_in_view(app, &View { mode: filmcraft_engine::project_panel::ViewMode::List, ..v.clone() }, &filter);
++    for id in ids {
++        let Some(it) = app.session.project.item(id).cloned() else { continue };
++        let (r, resp) = ui.allocate_exact_size(vec2(ui.available_width(), crate::moss_quiet::FIELD), Sense::click_and_drag());
++        let on = app.session.state.project_selection.contains(&id);
++        resp.widget_info(|| egui::WidgetInfo::selected(egui::Role::ListItem, true, on, &it.name));
++        if on || resp.hovered() {
++            ui.painter().rect_filled(r, egui::CornerRadius::same(crate::moss_quiet::CELL_R), if on { p.selected } else { p.hover });
++        }
++        icons::paint(ui.painter(), Rect::from_center_size(pos2(r.min.x + 17.0, r.center().y), vec2(16.0, 16.0)), item_icon(&it.kind), p.text);
++        let name = Rect::from_min_max(pos2(r.min.x + 34.0, r.min.y), pos2(r.max.x - 6.0, r.max.y));
++        ui.painter().with_clip_rect(name.intersect(ui.clip_rect())).text(name.left_center(), Align2::LEFT_CENTER, &it.name, Tokens::ui(13.0), p.text);
++        app.auto.add(&format!("{}.item.{}", v.prefix, id.0), r.intersect(ui.clip_rect()), &it.name);
++        item_interactions(app, ui, &mut actions, ItemInteraction { view: &v, response: &resp, item: id, kind: &it.kind, allow_drag: true, allow_menu: true });
++    }
++    super::project::run(app, ui.ctx(), actions);
++}
++
+ fn script_and_source_menu(ui: &mut egui::Ui, id: ItemId, kind: &ItemKind, actions: &mut Actions) {
+     if !matches!(kind, ItemKind::Script(_)) && ui.button(tl!("Open in Source Monitor")).clicked() {
+         actions.push(("source.open".into(), json!({"item": id.0})));
+diff --git a/crates/ui-egui/src/panels/timeline.rs b/crates/ui-egui/src/panels/timeline.rs
+index 13b90a6..a3a7ace 100644
+--- a/crates/ui-egui/src/panels/timeline.rs
++++ b/crates/ui-egui/src/panels/timeline.rs
+@@ -53,6 +53,7 @@ pub use layout::{Layout, Row, max_scroll, min_pps, scroll_to_reveal, timeline_ex
+ #[cfg(test)]
+ pub(crate) use menus::{CLIP_MENU, EDIT_POINT_TYPES};
+ use ruler::draw_top;
++pub(crate) use ruler::timeline_settings as settings_rows;
+ pub use ruler::ruler_steps;
+ use scrollbars::{vertical_scrollbar, zoom_scrollbar};
+ pub use snap::{hit_json, locate};
+@@ -66,6 +67,23 @@ const RULER_H: f32 = 44.0;
+ const SCROLLBAR_H: f32 = 17.0;
+ const DIVIDER_H: f32 = 5.0;
+ const MASTER_H: f32 = 34.0;
++
++/// Each height as it is now: MOSS's small timeline has room to scrub and its tracks, and nothing else.
++fn top_h() -> f32 {
++    if crate::quiet::small_timeline() { crate::quiet::SCRUB } else { TOP_H }
++}
++fn ruler_h() -> f32 {
++    if crate::quiet::small_timeline() { crate::quiet::SCRUB } else { RULER_H }
++}
++fn scrollbar_h() -> f32 {
++    if crate::quiet::small_timeline() { 0.0 } else { SCROLLBAR_H }
++}
++fn divider_h() -> f32 {
++    if crate::quiet::small_timeline() { 0.0 } else { DIVIDER_H }
++}
++fn master_h() -> f32 {
++    if crate::quiet::small_timeline() { 0.0 } else { MASTER_H }
++}
+ /// The selected gap between two clips (#648, #668).
+ const GAP_FILL: Color32 = Color32::from_gray(224);
+ /// Duplicate frame marker colors, one per master clip with duplicate frames in the order they
+@@ -305,8 +323,8 @@ pub fn show(app: &mut FilmcraftApp, ui: &mut egui::Ui, rect: Rect) {
+     };
+     let rate = seq.settings.frame_rate;
+     let header_w = app.ui.timeline.header_w;
+-    let content = Rect::from_min_max(pos2(rect.min.x + header_w, rect.min.y + TOP_H), pos2(rect.max.x - SCROLLBAR_H, rect.max.y - SCROLLBAR_H));
+-    let ruler = Rect::from_min_max(pos2(content.min.x, rect.min.y + TOP_H - RULER_H), pos2(content.max.x, rect.min.y + TOP_H));
++    let content = Rect::from_min_max(pos2(rect.min.x + header_w, rect.min.y + top_h()), pos2(rect.max.x - scrollbar_h(), rect.max.y - scrollbar_h()));
++    let ruler = Rect::from_min_max(pos2(content.min.x, rect.min.y + top_h() - ruler_h()), pos2(content.max.x, rect.min.y + top_h()));
+     app.last_timeline_width = content.width();
+     let painter = ui.painter().clone();
+     painter.rect_filled(rect, 0.0, t.panel_bg);
+@@ -321,25 +339,34 @@ pub fn show(app: &mut FilmcraftApp, ui: &mut egui::Ui, rect: Rect) {
+     // caption tracks sit in their own area above the video tracks
+     let cap_n = seq.caption_tracks.len();
+     let caption_area = Rect::from_min_max(pos2(rect.min.x, content.min.y), pos2(content.max.x, content.min.y + cap_n as f32 * super::timeline_captions::ROW_H));
+-    let cap_h = if cap_n > 0 { caption_area.height() + DIVIDER_H } else { 0.0 };
++    let cap_h = if cap_n > 0 { caption_area.height() + divider_h() } else { 0.0 };
+     let tracks_area = Rect::from_min_max(pos2(content.min.x, content.min.y + cap_h), content.max);
+-    let split_y = tracks_area.min.y + (tracks_area.height() - DIVIDER_H) * app.ui.timeline.split;
++    // MOSS's small timeline: the tracks that hold something, one under the other.
++    let small = crate::quiet::small_timeline();
++    let used_v: Vec<usize> = (0..seq.video_tracks.len()).filter(|i| !small || crate::quiet::shows_track(&seq.video_tracks, *i)).collect();
++    let used_a: Vec<usize> = (0..seq.audio_tracks.len()).filter(|i| !small || crate::quiet::shows_track(&seq.audio_tracks, *i)).collect();
++    let split_y = if small {
++        let audio = used_a.len() as f32 * crate::quiet::AUDIO_ROW;
++        (tracks_area.max.y - audio).max(tracks_area.min.y + (tracks_area.height() * 0.5).min(used_v.len() as f32 * crate::quiet::VIDEO_ROW))
++    } else {
++        tracks_area.min.y + (tracks_area.height() - divider_h()) * app.ui.timeline.split
++    };
+     let video_area = Rect::from_min_max(pos2(rect.min.x, tracks_area.min.y), pos2(content.max.x, split_y));
+-    let audio_area = Rect::from_min_max(pos2(rect.min.x, split_y + DIVIDER_H), pos2(content.max.x, tracks_area.max.y - MASTER_H));
+-    let vh = app.ui.timeline.video_track_h;
+-    let ah = app.ui.timeline.audio_track_h;
++    let audio_area = Rect::from_min_max(pos2(rect.min.x, split_y + divider_h()), pos2(content.max.x, tracks_area.max.y - master_h()));
++    let vh = if small { crate::quiet::VIDEO_ROW } else { app.ui.timeline.video_track_h };
++    let ah = if small { crate::quiet::AUDIO_ROW } else { app.ui.timeline.audio_track_h };
+     let mut rows = Vec::new();
+     let nv = seq.video_tracks.len();
+-    let (video_tops, max_vs) = video_row_tops(video_area, nv, vh, &mut app.ui.timeline.v_scroll);
+-    for ((i, tr), top) in seq.video_tracks.iter().enumerate().zip(video_tops) {
++    let (video_tops, max_vs) = video_row_tops(video_area, used_v.len(), vh, &mut app.ui.timeline.v_scroll);
++    for ((i, tr), top) in used_v.iter().filter_map(|i| seq.video_tracks.get(*i).map(|tr| (*i, tr))).zip(video_tops) {
+         let rect = Rect::from_min_max(pos2(content.min.x, top), pos2(content.max.x, top + vh));
+         rows.push(Row { track: tr.id, kind: TrackKind::Video, index: i, rect, lane: false });
+     }
+-    let na = seq.audio_tracks.len();
++    let na = used_a.len();
+     let max_as = (na as f32 * ah - audio_area.height()).max(0.0);
+     app.ui.timeline.a_scroll = app.ui.timeline.a_scroll.clamp(0.0, max_as);
+-    for (i, tr) in seq.audio_tracks.iter().enumerate() {
+-        let top = audio_area.min.y + i as f32 * ah - app.ui.timeline.a_scroll;
++    for (k, (i, tr)) in used_a.iter().filter_map(|i| seq.audio_tracks.get(*i).map(|tr| (*i, tr))).enumerate() {
++        let top = audio_area.min.y + k as f32 * ah - app.ui.timeline.a_scroll;
+         let rect = Rect::from_min_max(pos2(content.min.x, top), pos2(content.max.x, top + ah));
+         rows.push(Row { track: tr.id, kind: TrackKind::Audio, index: i, rect, lane: app.ui.timeline.track_lanes.contains_key(&tr.id.0) });
+     }
+@@ -357,6 +384,10 @@ pub fn show(app: &mut FilmcraftApp, ui: &mut egui::Ui, rect: Rect) {
+         if row.height() <= 0.0 {
+             continue;
+         }
++        if small {
++            crate::quiet::lane(&painter, r.rect, content, clip, &t);
++            continue;
++        }
+         let bg = if r.index % 2 == 0 { t.tl_track_bg } else { t.tl_track_bg_alt };
+         painter.rect_filled(row, 0.0, bg);
+         // a track's colour label tints its lane (#1186)
+@@ -400,28 +431,31 @@ pub fn show(app: &mut FilmcraftApp, ui: &mut egui::Ui, rect: Rect) {
+         }
+     }
+ 
++    if !small {
+     // ---- track headers
+     draw_headers(app, ui, seq, &rows, rect, vclip, aclip, &t);
+     // divider between video and audio
+-    let div = Rect::from_min_max(pos2(rect.min.x, split_y), pos2(content.max.x, split_y + DIVIDER_H));
++    let div = Rect::from_min_max(pos2(rect.min.x, split_y), pos2(content.max.x, split_y + divider_h()));
+     painter.rect_filled(div, 0.0, t.app_bg);
+     let div_resp = ui.interact(div, egui::Id::unique("tl-divider"), Sense::drag());
+     if div_resp.hovered() || div_resp.dragged() {
+         ctx.set_cursor_icon(CursorIcon::ResizeVertical);
+     }
+     if div_resp.dragged() {
+-        let f = app.ui.timeline.split + div_resp.drag_delta().y / (tracks_area.height() - DIVIDER_H).max(1.0);
++        let f = app.ui.timeline.split + div_resp.drag_delta().y / (tracks_area.height() - divider_h()).max(1.0);
+         app.ui.timeline.split = f.clamp(0.1, 0.9);
+     }
+     // master track
+-    let master = Rect::from_min_max(pos2(rect.min.x, tracks_area.max.y - MASTER_H), pos2(content.max.x, tracks_area.max.y));
++    let master = Rect::from_min_max(pos2(rect.min.x, tracks_area.max.y - master_h()), pos2(content.max.x, tracks_area.max.y));
+     painter.rect_filled(master, 0.0, t.tl_header_bg);
+     painter.text(pos2(rect.min.x + 44.0, master.center().y), Align2::LEFT_CENTER, tl!("Mix"), Tokens::ui(11.5), t.text);
+     mix_volume(app, ui, seq, Rect::from_min_max(pos2(rect.min.x + header_w - 72.0, master.min.y + 6.0), pos2(rect.min.x + header_w - 8.0, master.max.y - 6.0)));
+ 
++    }
++
+     // ---- caption tracks
+     if cap_n > 0 {
+-        painter.rect_filled(Rect::from_min_max(pos2(rect.min.x, caption_area.max.y), pos2(content.max.x, caption_area.max.y + DIVIDER_H)), 0.0, t.app_bg);
++        painter.rect_filled(Rect::from_min_max(pos2(rect.min.x, caption_area.max.y), pos2(content.max.x, caption_area.max.y + divider_h())), 0.0, t.app_bg);
+         super::timeline_captions::paint(app, ui, seq, caption_area, &layout, &t);
+     }
+ 
+@@ -432,6 +466,9 @@ pub fn show(app: &mut FilmcraftApp, ui: &mut egui::Ui, rect: Rect) {
+     let ph = app.shown_playhead();
+     let px = layout.x_of(ph);
+     if px >= content.min.x - 1.0 && px <= content.max.x + 1.0 {
++        if small {
++            crate::quiet::playhead(&painter, px, ruler.max.y, content.max.y, &t);
++        } else {
+         // a short head on the tick row, as in Effect Controls, so it leaves the markers and timecodes clear
+         let (top, tip) = (ruler.max.y - 13.0, ruler.max.y);
+         let head = [pos2(px - 5.0, top), pos2(px + 5.0, top), pos2(px + 5.0, tip - 5.0), pos2(px, tip), pos2(px - 5.0, tip - 5.0)];
+@@ -439,6 +476,7 @@ pub fn show(app: &mut FilmcraftApp, ui: &mut egui::Ui, rect: Rect) {
+         // a path, not a line segment: egui rounds line segments to whole pixels, so while playing
+         // the line would move in uneven pixel steps and part from its head
+         painter.add(egui::Shape::line(vec![pos2(px, tip), pos2(px, content.max.y)], Stroke::new(1.0, t.playhead)));
++        }
+     }
+     // snap indicator
+     if let Some(sx) = app.tl.snap_x.take() {
+@@ -449,11 +487,12 @@ pub fn show(app: &mut FilmcraftApp, ui: &mut egui::Ui, rect: Rect) {
+         }
+     }
+ 
++    if !small {
+     // ---- scroll bars
+     zoom_scrollbar(
+         app,
+         ui,
+-        Rect::from_min_max(pos2(content.min.x, rect.max.y - SCROLLBAR_H + 2.0), pos2(content.max.x, rect.max.y - 2.0)),
++        Rect::from_min_max(pos2(content.min.x, rect.max.y - scrollbar_h() + 2.0), pos2(content.max.x, rect.max.y - 2.0)),
+         seq.duration().seconds(),
+         &t,
+     );
+@@ -476,6 +515,8 @@ pub fn show(app: &mut FilmcraftApp, ui: &mut egui::Ui, rect: Rect) {
+         "as",
+     );
+ 
++    }
++
+     // ---- interaction
+     interact(app, ui, seq, &layout, rect);
+     super::timeline_volume::interact(app, ui, seq, &layout, aclip);
+diff --git a/crates/ui-egui/src/panels/timeline/clips.rs b/crates/ui-egui/src/panels/timeline/clips.rs
+index 54ff0c8..0c9b5d1 100644
+--- a/crates/ui-egui/src/panels/timeline/clips.rs
++++ b/crates/ui-egui/src/panels/timeline/clips.rs
+@@ -198,6 +198,10 @@ pub(super) fn draw_clip(
+             Color32::from_rgb(r, g, b)
+         },
+     );
++    if crate::quiet::small_timeline() {
++        crate::quiet::clip(app, p, body, it, kind, selected, base, t);
++        return;
++    }
+     let inr = in_range(app, it);
+     let fill = if !it.enabled {
+         // Keep the configured label hue when disabled, with an opaque darker fill (#1190).
+diff --git a/crates/ui-egui/src/panels/timeline/layout.rs b/crates/ui-egui/src/panels/timeline/layout.rs
+index 2ca2b02..054cbd1 100644
+--- a/crates/ui-egui/src/panels/timeline/layout.rs
++++ b/crates/ui-egui/src/panels/timeline/layout.rs
+@@ -1,4 +1,4 @@
+-use super::{DIVIDER_H, FilmcraftApp, MASTER_H, Rect, Sequence, Tick, TimelineView, TrackId, TrackKind, pos2};
++use super::{FilmcraftApp, Rect, Sequence, Tick, TimelineView, TrackId, TrackKind, divider_h, master_h, pos2};
+ 
+ /// Geometry of one visible track row.
+ #[derive(Clone, Debug)]
+@@ -50,8 +50,8 @@ impl Layout {
+         match row.kind {
+             TrackKind::Video => r.max.y = r.max.y.min(self.split_y),
+             TrackKind::Audio => {
+-                r.min.y = r.min.y.max(self.split_y + DIVIDER_H);
+-                r.max.y = r.max.y.min(self.content.max.y - MASTER_H);
++                r.min.y = r.min.y.max(self.split_y + divider_h());
++                r.max.y = r.max.y.min(self.content.max.y - master_h());
+             }
+         }
+         r
+@@ -66,14 +66,14 @@ pub(super) fn new_track_at(seq: &Sequence, layout: &Layout, y: f32, vh: f32, ah:
+         return None;
+     }
+     let cap_n = seq.caption_tracks.len();
+-    let tracks_top = layout.content.min.y + if cap_n > 0 { cap_n as f32 * crate::panels::timeline_captions::ROW_H + DIVIDER_H } else { 0.0 };
++    let tracks_top = layout.content.min.y + if cap_n > 0 { cap_n as f32 * crate::panels::timeline_captions::ROW_H + divider_h() } else { 0.0 };
+     let band = |y0: f32, y1: f32| Rect::from_min_max(pos2(layout.content.min.x, y0), pos2(layout.content.max.x, y1));
+     if y < layout.split_y {
+         let top = layout.rows.iter().filter(|r| r.kind == TrackKind::Video).map(|r| r.rect.min.y).fold(layout.split_y, f32::min);
+         (y >= tracks_top && y < top).then(|| (TrackKind::Video, band((top - vh).max(tracks_top), top)))
+     } else {
+-        let bottom = layout.rows.iter().filter(|r| r.kind == TrackKind::Audio).map(|r| r.rect.max.y).fold(layout.split_y + DIVIDER_H, f32::max);
+-        let mix = layout.content.max.y - MASTER_H;
++        let bottom = layout.rows.iter().filter(|r| r.kind == TrackKind::Audio).map(|r| r.rect.max.y).fold(layout.split_y + divider_h(), f32::max);
++        let mix = layout.content.max.y - master_h();
+         (y >= bottom && y < mix).then(|| (TrackKind::Audio, band(bottom, (bottom + ah).min(mix))))
+     }
+ }
+diff --git a/crates/ui-egui/src/panels/timeline/ruler.rs b/crates/ui-egui/src/panels/timeline/ruler.rs
+index 72abd5d..dda8c8c 100644
+--- a/crates/ui-egui/src/panels/timeline/ruler.rs
++++ b/crates/ui-egui/src/panels/timeline/ruler.rs
+@@ -27,6 +27,11 @@ pub(super) fn draw_top(app: &mut FilmcraftApp, ui: &mut egui::Ui, rect: Rect, se
+     let rate = seq.settings.frame_rate;
+     let hw = app.ui.timeline.header_w;
+     let ruler = layout.ruler;
++    if crate::quiet::small_timeline() {
++        draw_markers(app, ui, &p.with_clip_rect(ruler), layout, seq);
++        app.auto.add("timeline.ruler", ruler, "time ruler");
++        return;
++    }
+     // background of the whole top block
+     p.rect_filled(Rect::from_min_max(rect.min, pos2(rect.max.x, ruler.max.y)), 0.0, t.panel_bg);
+     // current timecode: Premiere's big blue timecode
+@@ -222,7 +227,7 @@ fn draw_markers(app: &mut FilmcraftApp, ui: &egui::Ui, clip: &egui::Painter, lay
+ 
+ /// The Timeline Display Settings popup from the ruler toolbar: thumbnails, waveforms, edit
+ /// markers and the track-height presets.
+-fn timeline_settings(app: &mut FilmcraftApp, ui: &mut egui::Ui) {
++pub(crate) fn timeline_settings(app: &mut FilmcraftApp, ui: &mut egui::Ui) {
+     let c = ui.checkbox(&mut app.ui.timeline.show_thumbnails, tl!("Show Video Thumbnails"));
+     app.auto.add("timeline.settings.showThumbnails", c.rect, "Show Video Thumbnails");
+     let on = app.ui.timeline.show_thumbnails;
+diff --git a/crates/ui-egui/src/quiet.rs b/crates/ui-egui/src/quiet.rs
+new file mode 100644
+index 0000000..8365a39
+--- /dev/null
++++ b/crates/ui-egui/src/quiet.rs
+@@ -0,0 +1,811 @@
++//! MOSS: Video in the Quiet style (vendor/craft/README.md). The picture rests on the panel's own page; a bar of tools and
++//! one soft card with the timeline are under it, a bubble is by what is selected, and the media, the options and each of
++//! the editor's panels show as a card when asked for. Only in MOSS's panel ([`crate::moss_quiet::hosted`]).
++
++use std::cell::Cell;
++
++use egui::{Align2, Color32, CornerRadius, Popup, PopupCloseBehavior, Rect, Sense, Stroke, StrokeKind, Ui, pos2, vec2};
++use filmcraft_project::{TrackItem, TrackKind};
++use serde_json::{Value, json};
++
++use crate::FilmcraftApp;
++use crate::dock::PanelKind;
++use crate::icons::{self, Icon};
++use crate::moss_quiet::{self as parts, Palette, Places, Side};
++use crate::panels;
++use crate::state::{Mode, Tool};
++use crate::theme::Tokens;
++
++/// The small timeline's rows, with the gap under each, and the strip over them that moves the playhead.
++pub(crate) const VIDEO_ROW: f32 = 42.0;
++pub(crate) const AUDIO_ROW: f32 = 35.0;
++pub(crate) const SCRUB: f32 = 14.0;
++const ROW_GAP: f32 = 5.0;
++/// The row with play and the time.
++const HEAD: f32 = 30.0;
++const PAD: f32 = 10.0;
++
++thread_local! {
++    static WORN: Cell<Option<Palette>> = const { Cell::new(None) };
++    static STARTED: Cell<bool> = const { Cell::new(false) };
++    /// The timeline with its track headers, ruler, mix row and scroll bars.
++    static WHOLE_TIMELINE: Cell<bool> = const { Cell::new(false) };
++    /// The panel in the right card, in place of the options.
++    static PANEL: Cell<Option<PanelKind>> = const { Cell::new(None) };
++    /// The card with the picture's own controls.
++    static CONTROLS: Cell<bool> = const { Cell::new(false) };
++    /// The monitor is drawing those controls now, not the picture.
++    static DRAWING_CONTROLS: Cell<bool> = const { Cell::new(false) };
++    static PICTURE: Cell<Option<Rect>> = const { Cell::new(None) };
++    static WIDTH: Cell<f32> = const { Cell::new(0.0) };
++}
++
++pub(crate) fn small_timeline() -> bool {
++    parts::hosted() && !WHOLE_TIMELINE.get()
++}
++
++pub(crate) fn controls_only() -> bool {
++    DRAWING_CONTROLS.get()
++}
++
++/// Where the picture was drawn.
++pub(crate) fn picture_at(r: Rect) {
++    PICTURE.set(Some(r));
++}
++
++pub(crate) fn picture_round() -> CornerRadius {
++    CornerRadius::same(if parts::hosted() { parts::CELL_R } else { 0 })
++}
++
++/// The small timeline shows the first track of each kind and every other that holds something.
++pub(crate) fn shows_track(tracks: &[filmcraft_project::Track], i: usize) -> bool {
++    i == 0 || tracks.get(i).is_some_and(|t| !t.items.is_empty())
++}
++
++/// A command, a tab or a menu asked for a panel: the picture and the timeline are there already, the rest is a card.
++pub(crate) fn open_panel(app: &mut FilmcraftApp, p: PanelKind) {
++    match p {
++        PanelKind::Timeline => WHOLE_TIMELINE.set(true),
++        PanelKind::Program => CONTROLS.set(true),
++        PanelKind::Tools => {}
++        _ => {
++            PANEL.set(Some(p));
++            parts::set_right(true);
++        }
++    }
++    app.ui.focused = p;
++}
++
++pub(crate) fn close_panel(p: PanelKind) {
++    match p {
++        PanelKind::Timeline => WHOLE_TIMELINE.set(false),
++        PanelKind::Program => CONTROLS.set(false),
++        _ if PANEL.get() == Some(p) => {
++            PANEL.set(None);
++            parts::set_right(false);
++        }
++        _ => {}
++    }
++}
++
++fn invoke(app: &mut FilmcraftApp, ui: &Ui, id: &str, p: Value) {
++    if let Err(e) = crate::menus::invoke(app, ui.ctx(), id, p) {
++        app.ui.status = e;
++    }
++}
++
++fn asked(app: &mut FilmcraftApp, ui: &Ui) {
++    for what in parts::asked() {
++        match what.as_str() {
++            "left" => parts::set_left(!parts::open().left),
++            "right" => {
++                let shown = parts::open().right;
++                PANEL.set(None);
++                parts::set_right(!shown);
++            }
++            // The small export card: a name, a place, a preset.
++            "main" => app.ui.export.quick_open = !app.ui.export.quick_open,
++            "page:export" => app.ui.mode = Mode::Export,
++            "page:import" => app.ui.mode = Mode::Import,
++            _ => {
++                if let Some(id) = parts::asked_for(&what, "run") {
++                    invoke(app, ui, id, json!({}));
++                }
++            }
++        }
++        ui.ctx().request_repaint();
++    }
++}
++
++pub(crate) fn frame(app: &mut FilmcraftApp, ui: &mut Ui, full: Rect) {
++    let ctx = ui.ctx().clone();
++    let p = parts::palette();
++    if WORN.replace(Some(p)) != Some(p) {
++        let kind = if p.dark { crate::theme::ThemeKind::Dark } else { crate::theme::ThemeKind::Light };
++        app.set_theme(&ctx, kind);
++        ctx.request_repaint();
++    }
++    if !STARTED.replace(true) {
++        app.ui.timeline.fit_pending = true;
++    }
++    let t = app.tokens;
++    ui.painter().rect_filled(full, 0.0, t.app_bg);
++    asked(app, ui);
++    let places = Places::new(full);
++    if parts::tell(t.app_bg, app.session.history.can_redo(), "") {
++        ctx.request_repaint();
++    }
++    match app.ui.mode {
++        Mode::Edit => edit(app, ui, &places, &t),
++        mode => {
++            // Export and Import are pages of their own: under the strip, with a way back.
++            parts::set_dock(0.0);
++            let bar = places.bar(HEAD * 4.0);
++            let r = Rect::from_min_max(pos2(full.min.x, full.min.y + parts::TOP), pos2(full.max.x, bar.min.y - parts::GAP));
++            let mut page = ui.new_child(egui::UiBuilder::new().id_salt("quiet_page").max_rect(r));
++            page.set_clip_rect(r.intersect(ui.clip_rect()));
++            if mode == Mode::Export { panels::export_mode::show(app, &mut page, r) } else { panels::import_mode::show(app, &mut page, r) }
++            parts::surface(ui.painter(), bar, parts::BAR_R, &p.look());
++            let back = Rect::from_center_size(bar.center(), vec2(bar.width() - 2.0 * parts::BAR_PAD, parts::CELL));
++            let resp = parts::cell(ui, back, egui::Id::unique("quiet-back"), false, &p.look());
++            ui.painter().text(back.center(), Align2::CENTER_CENTER, "Back to editing", Tokens::ui(13.0), p.text);
++            app.auto.add_response("quiet.back", &resp, "Back to editing");
++            if resp.clicked() {
++                app.ui.mode = Mode::Edit;
++            }
++        }
++    }
++    panels::export_mode::quick_export(app, &ctx, pos2((full.max.x - 372.0).max(full.min.x + parts::GAP), full.min.y + parts::TOP));
++    // The timeline has had its chance to place a file dropped this frame; what is left is an import.
++    app.pending_timeline_drop = None;
++    panels::panel_menu_popup(app, ui);
++    panels::dialogs::show(app, &ctx);
++    panels::file_dialogs::show_overwrite(app, &ctx);
++    crate::updates_ui::show(app, ui);
++}
++
++/// One of the editor's panels in `rect`, taking the keyboard's scope when it is pressed as in the dock.
++fn panel(app: &mut FilmcraftApp, ui: &mut Ui, kind: PanelKind, rect: Rect) {
++    let mut child = ui.new_child(egui::UiBuilder::new().max_rect(rect).id_salt(("panel", kind.id())));
++    child.set_clip_rect(rect.intersect(ui.clip_rect()));
++    crate::framework::app_style(&mut child);
++    app.auto.add(&format!("panel.{}", kind.id()), rect, kind.title());
++    if ui.input(|i| i.pointer.any_pressed()) && ui.rect_contains_pointer(rect) {
++        app.ui.focused = kind;
++    }
++    if kind == PanelKind::Timeline {
++        crate::framework::host_canvas(ui.ctx(), child.scope_id());
++        app.note_timeline(ui.ctx(), rect, ui.layer_id());
++    }
++    panels::show(app, &mut child, kind, rect);
++}
++
++/// The timeline card's height: as high as its tracks, or half the panel with everything the timeline has.
++fn timeline_height(app: &FilmcraftApp, places: &Places) -> f32 {
++    let room = places.canvas.height();
++    if WHOLE_TIMELINE.get() {
++        return (room * 0.5).max(220.0).min(room - 160.0);
++    }
++    let Some(seq) = app.session.active_sequence() else { return HEAD + 2.0 * PAD + 74.0 };
++    let shown = |tracks: &[filmcraft_project::Track]| (0..tracks.len()).filter(|i| shows_track(tracks, *i)).count() as f32;
++    let captions = seq.caption_tracks.len() as f32 * panels::timeline_captions::ROW_H;
++    let rows = shown(&seq.video_tracks) * VIDEO_ROW + shown(&seq.audio_tracks) * AUDIO_ROW + captions;
++    (HEAD + SCRUB + rows + 4.0).min(room * 0.42)
++}
++
++fn edit(app: &mut FilmcraftApp, ui: &mut Ui, places: &Places, t: &Tokens) {
++    let look = parts::palette().look();
++    let ctx = ui.ctx().clone();
++    // A panel of another width shows the whole sequence again.
++    if (WIDTH.replace(places.canvas.width()) - places.canvas.width()).abs() > 40.0 {
++        app.ui.timeline.fit_pending = true;
++    }
++    app.ui.timeline.header_w = match (WHOLE_TIMELINE.get(), places.narrow()) {
++        (false, _) => 0.0,
++        (true, true) => 150.0,
++        (true, false) => 204.0,
++    };
++    parts::set_dock(timeline_height(app, places));
++    let bar_top = places.bar(0.0).min.y;
++    // ---- the picture
++    let top = places.canvas.min.y + parts::TOP + 14.0;
++    let room = Rect::from_min_max(pos2(places.canvas.min.x + 20.0, top), pos2(places.canvas.max.x - 20.0, bar_top.max(top + 40.0)));
++    let high = room.height() * if places.narrow() { 1.0 } else { 0.69 };
++    let area = Rect::from_center_size(room.center(), vec2(room.width(), high - if places.narrow() { 24.0 } else { 0.0 }));
++    PICTURE.set(None);
++    let mut page = ui.new_child(egui::UiBuilder::new().max_rect(area).id_salt("quiet_picture"));
++    app.auto.add("panel.Program", area, "Program");
++    if ui.input(|i| i.pointer.any_pressed()) && ui.rect_contains_pointer(area) {
++        app.ui.focused = PanelKind::Program;
++    }
++    panels::show(app, &mut page, PanelKind::Program, area);
++    // ---- the timeline
++    let card = places.docked();
++    ui.interact(card, egui::Id::unique("quiet-timeline"), Sense::click_and_drag());
++    parts::surface(ui.painter(), card, parts::CARD_R, &look);
++    head(app, ui, Rect::from_min_size(card.min + vec2(PAD, 4.0), vec2(card.width() - 2.0 * PAD, HEAD - 4.0)), t);
++    let body = Rect::from_min_max(pos2(card.min.x + PAD, card.min.y + HEAD), pos2(card.max.x - PAD, card.max.y - 4.0));
++    panel(app, ui, PanelKind::Timeline, body);
++    bar(app, ui, places, t);
++    bubble(app, ui, places, t);
++    let open = parts::settle(places.narrow());
++    if !open.right {
++        PANEL.set(None);
++    }
++    if CONTROLS.get() {
++        controls(app, ui, places, t);
++    }
++    if open.left {
++        parts::card(ui, places, Side::Left, parts::LEFT_W, "media", &look, |ui| media(app, ui, t));
++    }
++    if open.right {
++        match PANEL.get() {
++            Some(kind) => panel_card(app, ui, places, kind, t),
++            None => {
++                parts::card(ui, places, Side::Right, parts::RIGHT_W, "options", &look, |ui| options(app, ui, t));
++            }
++        }
++    }
++    status(app, ui, places, t, &ctx);
++}
++
++/// What was just done or refused, and a running export, at the left over the timeline.
++fn status(app: &mut FilmcraftApp, ui: &mut Ui, places: &Places, t: &Tokens, ctx: &egui::Context) {
++    let now = ui.input(|i| i.time);
++    if app.ui.status != app.status_seen.0 {
++        app.status_seen = (app.ui.status.clone(), now);
++    } else if !app.ui.status.is_empty() {
++        if now - app.status_seen.1 > 8.0 {
++            app.ui.status.clear();
++        } else {
++            ctx.request_repaint_after(std::time::Duration::from_secs(1));
++        }
++    }
++    let y = places.canvas.min.y + parts::TOP;
++    let row = Rect::from_min_size(pos2(places.canvas.min.x + 16.0, y), vec2((places.canvas.width() - 32.0).min(420.0), 24.0));
++    let left = app.job_status(ui, row, t).map_or(row.max.x, |x| x - 8.0);
++    if !app.ui.status.is_empty() {
++        let text = app.ui.status.clone();
++        let clip = Rect::from_min_max(row.min, pos2(left, row.max.y));
++        ui.painter().with_clip_rect(clip).text(row.left_center(), Align2::LEFT_CENTER, &text, Tokens::ui(12.0), t.text_dim);
++        app.auto.add("status.text", clip, &text);
++    }
++}
++
++// ---- the timeline's row and its small look ----
++
++/// Seconds as people read them: 0:07.6.
++fn clock(seconds: f64, tenths: bool) -> String {
++    let s = seconds.max(0.0);
++    let (m, r) = ((s / 60.0).floor(), s % 60.0);
++    let (h, m) = ((m / 60.0).floor(), m % 60.0);
++    let r = if tenths { format!("{:04.1}", (r * 10.0).floor() / 10.0) } else { format!("{:02.0}", r.floor()) };
++    if h > 0.0 { format!("{h:.0}:{m:02.0}:{r}") } else { format!("{m:.0}:{r}") }
++}
++
++fn head(app: &mut FilmcraftApp, ui: &mut Ui, row: Rect, t: &Tokens) {
++    let cy = row.center().y;
++    let play = Rect::from_center_size(pos2(row.min.x + 15.0, cy), vec2(28.0, 26.0));
++    let playing = app.playback.playing;
++    if mark(app, ui, play, "play", if playing { Icon::Pause } else { Icon::Play }, if playing { "Pause" } else { "Play" }, false, t).clicked() {
++        invoke(app, ui, "playback.toggle", json!({}));
++    }
++    let end = app.session.active_sequence().map_or(0.0, |q| q.duration().seconds());
++    let now = clock(app.shown_playhead().seconds(), true);
++    let r = ui.painter().text(pos2(row.min.x + 38.0, cy), Align2::LEFT_CENTER, &now, Tokens::ui(13.0), t.text);
++    ui.painter().text(pos2(r.max.x + 4.0, cy), Align2::LEFT_CENTER, format!("/ {}", clock(end, false)), Tokens::ui(13.0), t.text_dim);
++    app.auto.add("quiet.time", r, &now);
++    let whole = Rect::from_center_size(pos2(row.max.x - 13.0, cy), vec2(26.0, 26.0));
++    let big = WHOLE_TIMELINE.get();
++    if mark(app, ui, whole, "whole", if big { Icon::ChevronDown } else { Icon::Fullscreen }, if big { "Small timeline" } else { "Whole timeline" }, big, t).clicked() {
++        WHOLE_TIMELINE.set(!big);
++        app.ui.timeline.fit_pending = true;
++    }
++    let more = Rect::from_center_size(pos2(row.max.x - 43.0, cy), vec2(26.0, 26.0));
++    let resp = mark(app, ui, more, "timeline", Icon::Wrench, "Timeline options", false, t);
++    Popup::menu(&resp).close_behavior(PopupCloseBehavior::CloseOnClickOutside).show(|ui| {
++        panels::timeline::settings_rows(app, ui);
++        if panels::panel_items(app, ui, PanelKind::Timeline) {
++            ui.close();
++        }
++    });
++}
++
++/// The empty lane behind a track's clips.
++pub(crate) fn lane(p: &egui::Painter, row: Rect, content: Rect, clip: Rect, t: &Tokens) {
++    let r = Rect::from_min_max(pos2(content.min.x, row.min.y), pos2(content.max.x, row.max.y - ROW_GAP));
++    p.with_clip_rect(clip.intersect(p.clip_rect())).rect_filled(r, CornerRadius::same(parts::CELL_R), t.tl_track_bg);
++}
++
++pub(crate) fn playhead(p: &egui::Painter, x: f32, top: f32, bottom: f32, t: &Tokens) {
++    p.circle_filled(pos2(x, top - 4.0), 5.0, t.playhead);
++    p.add(egui::Shape::line(vec![pos2(x, top - 4.0), pos2(x, bottom - 1.0)], Stroke::new(2.0, t.playhead)));
++}
++
++/// A clip in the small timeline: its mark and its name on a quiet tone of its own label.
++#[allow(clippy::too_many_arguments)]
++pub(crate) fn clip(app: &FilmcraftApp, p: &egui::Painter, body: Rect, it: &TrackItem, kind: TrackKind, selected: bool, label: Color32, t: &Tokens) {
++    // `body` is the row less a point above and under.
++    let r = Rect::from_min_max(pos2(body.min.x, body.min.y - 1.0), pos2((body.max.x - 3.0).max(body.min.x + 2.0), body.max.y + 1.0 - ROW_GAP));
++    let q = parts::palette();
++    let plain = match kind {
++        TrackKind::Video => (Color32::from_rgb(0xCF, 0xD5, 0xE0), Color32::from_rgb(0x3A, 0x42, 0x52)),
++        TrackKind::Audio => (Color32::from_rgb(0xD9, 0xD2, 0xC7), Color32::from_rgb(0x4A, 0x43, 0x39)),
++    };
++    let own = it.custom_label_color.is_some() || !matches!(it.label, filmcraft_project::Label::Iris | filmcraft_project::Label::Caribbean | filmcraft_project::Label::Forest | filmcraft_project::Label::Violet);
++    let base = if own { mix(label, q.card, if q.dark { 0.55 } else { 0.62 }) } else if q.dark { plain.1 } else { plain.0 };
++    let fill = if it.enabled { base } else { mix(base, q.field, 0.6) };
++    let round = CornerRadius::same(parts::CELL_R);
++    p.rect_filled(r, round, fill);
++    if selected {
++        p.rect_stroke(r, round, Stroke::new(2.0, t.clip_selected_border), StrokeKind::Inside);
++    }
++    let ink = if it.enabled { q.text } else { q.muted };
++    let inside = p.with_clip_rect(r.shrink2(vec2(4.0, 0.0)).intersect(p.clip_rect()));
++    let icon = app.session.project.item(it.item).map_or(Icon::Film, |i| panels::project::item_icon(&i.kind));
++    if r.width() > 30.0 {
++        icons::paint(&inside, Rect::from_center_size(pos2(r.min.x + 18.0, r.center().y), vec2(16.0, 16.0)), icon, ink);
++    }
++    if r.width() > 56.0 {
++        let name = if (it.speed - 1.0).abs() > 1e-6 || it.reverse {
++            format!("{}  {:.0}%", it.name, if it.reverse { -100.0 } else { 100.0 } * it.speed)
++        } else {
++            it.name.clone()
++        };
++        inside.text(pos2(r.min.x + 33.0, r.center().y), Align2::LEFT_CENTER, name, Tokens::ui(12.5), ink);
++    }
++}
++
++fn mix(a: Color32, b: Color32, f: f32) -> Color32 {
++    let m = |x: u8, y: u8| (f32::from(x) + (f32::from(y) - f32::from(x)) * f).round() as u8;
++    Color32::from_rgb(m(a.r(), b.r()), m(a.g(), b.g()), m(a.b(), b.b()))
++}
++
++// ---- the bar ----
++
++#[derive(Clone, Copy, PartialEq)]
++enum Item {
++    Tool(Tool),
++    Snap,
++    Transition,
++    Sound,
++    Voice,
++    Keyframe,
++    More,
++    Gap,
++}
++
++/// The bar, with how soon each gives way in a narrow panel (`moss_quiet::lay_bar`).
++const BAR: [(Item, u8); 13] = [
++    (Item::Tool(Tool::Selection), 0),
++    (Item::Tool(Tool::Razor), 1),
++    (Item::Tool(Tool::Ripple), 5),
++    (Item::Tool(Tool::Slip), 7),
++    (Item::Snap, 6),
++    (Item::Gap, parts::GAP_ITEM),
++    (Item::Tool(Tool::Type), 2),
++    (Item::Transition, 3),
++    (Item::Sound, 4),
++    (Item::Voice, 8),
++    (Item::Gap, parts::GAP_ITEM),
++    (Item::Keyframe, 9),
++    (Item::More, 0),
++];
++
++fn mark(app: &mut FilmcraftApp, ui: &Ui, r: Rect, id: &str, icon: Icon, name: &str, on: bool, t: &Tokens) -> egui::Response {
++    let resp = parts::cell(ui, r, egui::Id::unique(("quiet", id)), on, &parts::palette().look());
++    resp.widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, true, on, name));
++    icons::paint(ui.painter(), parts::mark_rect(r), icon, t.icon);
++    app.auto.add_response(&format!("quiet.{id}"), &resp, name);
++    resp.on_hover_text(name)
++}
++
++fn bar(app: &mut FilmcraftApp, ui: &mut Ui, places: &Places, t: &Tokens) {
++    let look = parts::palette().look();
++    let (rect, at) = parts::lay_bar(places, &BAR.map(|(_, keep)| keep));
++    ui.interact(rect, egui::Id::unique("quiet-bar"), Sense::click_and_drag());
++    parts::surface(ui.painter(), rect, parts::BAR_R, &look);
++    let mut hidden = Vec::new();
++    for ((item, _), r) in BAR.into_iter().zip(at) {
++        match (item, r) {
++            (Item::Gap, Some(r)) => parts::divider(ui.painter(), r.min.x, r.center().y, &look),
++            (Item::Gap, None) => {}
++            (_, Some(r)) => cell(app, ui, item, r, &hidden, t),
++            (_, None) => hidden.push(item),
++        }
++    }
++}
++
++fn cell(app: &mut FilmcraftApp, ui: &mut Ui, item: Item, r: Rect, hidden: &[Item], t: &Tokens) {
++    match item {
++        Item::Tool(first) => {
++            let group = Tool::groups().into_iter().find(|g| g.contains(&first)).unwrap_or_else(|| vec![first]);
++            // Selecting whole tracks is under the same button as selecting.
++            let group = if first == Tool::Selection { vec![Tool::Selection, Tool::TrackSelectForward, Tool::TrackSelectBackward] } else { group };
++            let now = if group.contains(&app.ui.tool) { app.ui.tool } else { first };
++            let on = group.contains(&app.ui.tool);
++            let resp = mark(app, ui, r, &format!("tool.{first:?}"), now.icon(), now.label(), on, t);
++            // The first press takes the tool; the next, or the second button, shows its others.
++            if resp.clicked() && !on {
++                app.ui.tool = now;
++            }
++            if group.len() > 1 {
++                let open = ((resp.clicked() && on) || resp.secondary_clicked()).then_some(egui::SetOpenCommand::Toggle);
++                Popup::menu(&resp).open_memory(open).show(|ui| tools(app, ui, &group));
++            }
++        }
++        Item::Snap => {
++            let on = app.session.state.snapping;
++            if mark(app, ui, r, "snap", Icon::Magnet, "Snap", on, t).clicked() {
++                invoke(app, ui, "sequence.snap", json!({}));
++            }
++        }
++        Item::Transition => {
++            let resp = mark(app, ui, r, "transition", Icon::Overwrite, "Transition", false, t);
++            Popup::menu(&resp).show(|ui| transitions(app, ui));
++        }
++        Item::Sound => {
++            if mark(app, ui, r, "sound", Icon::Audio, "Add sound", false, t).clicked() {
++                parts::want("import");
++            }
++        }
++        Item::Voice => {
++            let resp = mark(app, ui, r, "voice", Icon::Mic, "Record voice", false, t);
++            Popup::menu(&resp).show(|ui| voice(app, ui));
++        }
++        Item::Keyframe => {
++            let resp = mark(app, ui, r, "keyframe", Icon::Keyframe, "Keyframe", false, t);
++            Popup::menu(&resp).show(|ui| keyframes(app, ui));
++        }
++        Item::More => {
++            let resp = mark(app, ui, r, "more", Icon::Hamburger, "More", false, t);
++            dots(ui, r, t);
++            Popup::menu(&resp).show(|ui| more(app, ui, hidden));
++        }
++        Item::Gap => {}
++    }
++}
++
++/// Three dots over the mark's place: the editor has no such icon of its own.
++fn dots(ui: &Ui, r: Rect, t: &Tokens) {
++    let p = parts::palette();
++    let under = if ui.rect_contains_pointer(r) { p.hover } else { p.card };
++    ui.painter().rect_filled(parts::mark_rect(r), 0.0, under);
++    for i in -1..=1 {
++        ui.painter().circle_filled(r.center() + vec2(i as f32 * 5.5, 0.0), 1.3, t.icon);
++    }
++}
++
++fn tools(app: &mut FilmcraftApp, ui: &mut Ui, group: &[Tool]) {
++    for tool in group {
++        let keys = tool.command_id().and_then(|id| app.session.shortcuts.primary(id)).map(|k| crate::menus::shortcut_text(&k)).unwrap_or_default();
++        if ui.add(egui::Button::selectable(app.ui.tool == *tool, app.ui.language.tr(tool.label())).shortcut_text(keys)).clicked() {
++            app.ui.tool = *tool;
++            ui.close();
++        }
++    }
++}
++
++fn row(app: &mut FilmcraftApp, ui: &mut Ui, label: &str, id: &str) {
++    if ui.button(label).clicked() {
++        invoke(app, ui, id, json!({}));
++        ui.close();
++    }
++}
++
++fn transitions(app: &mut FilmcraftApp, ui: &mut Ui) {
++    row(app, ui, "Video transition here", "sequence.applyVideoTransition");
++    row(app, ui, "Audio transition here", "sequence.applyAudioTransition");
++    if ui.button("All transitions and effects").clicked() {
++        open_panel(app, PanelKind::Effects);
++        ui.close();
++    }
++}
++
++fn voice(app: &mut FilmcraftApp, ui: &mut Ui) {
++    row(app, ui, "Record at the playhead", "voiceover.recordToggle");
++    row(app, ui, "Recording settings…", "voiceover.settingsDialog");
++    if ui.button("Text to speech").clicked() {
++        open_panel(app, PanelKind::TextToSpeech);
++        ui.close();
++    }
++}
++
++/// A keyframe of what most people animate, at the playhead with the value it has there.
++fn keyframes(app: &mut FilmcraftApp, ui: &mut Ui) {
++    let clips = panels::effect_controls::selected_clips(app);
++    if clips.is_empty() {
++        ui.add_enabled(false, egui::Button::new("Select a clip first"));
++    }
++    let ph = app.session.playhead();
++    for (label, effect, param, audio) in [
++        ("Position", "motion", "position", false),
++        ("Scale", "motion", "scale", false),
++        ("Rotation", "motion", "rotation", false),
++        ("Opacity", "opacity", "opacity", false),
++        ("Volume", "volume", "level", true),
++    ] {
++        let Some((clip, it, _)) = clips.iter().find(|c| (c.2 == TrackKind::Audio) == audio) else { continue };
++        let mt = it.effect_time_at(ph.clamp(it.start, (it.end() - filmcraft_time::Tick(1)).max(it.start)));
++        let Some(value) = it.effect(effect).and_then(|e| e.param(param)).map(|p| p.value_at(mt)) else { continue };
++        if ui.button(label).clicked() {
++            let value = match value {
++                filmcraft_project::ParamValue::Vec2(v) => json!([v.x, v.y]),
++                v => json!(v.as_f64().unwrap_or(0.0)),
++            };
++            invoke(app, ui, "effects.setParam", json!({"clip": clip.0, "effect": effect, "param": param, "value": value, "keyframe": true}));
++            ui.close();
++        }
++    }
++    ui.separator();
++    if ui.button("All keyframes").clicked() {
++        open_panel(app, PanelKind::EffectControls);
++        ui.close();
++    }
++}
++
++/// What the bar had no room for, the tools it doesn't show, every panel, then the editor's own menus.
++fn more(app: &mut FilmcraftApp, ui: &mut Ui, hidden: &[Item]) {
++    ui.set_min_width(200.0);
++    for item in hidden {
++        match item {
++            Item::Tool(first) => {
++                let group = Tool::groups().into_iter().find(|g| g.contains(first)).unwrap_or_else(|| vec![*first]);
++                tools(app, ui, &group);
++            }
++            Item::Snap => row(app, ui, "Snap", "sequence.snap"),
++            Item::Transition => {
++                ui.menu_button("Transition", |ui| transitions(app, ui));
++            }
++            Item::Sound => {
++                if ui.button("Add sound…").clicked() {
++                    parts::want("import");
++                    ui.close();
++                }
++            }
++            Item::Voice => {
++                ui.menu_button("Record voice", |ui| voice(app, ui));
++            }
++            Item::Keyframe => {
++                ui.menu_button("Keyframe", |ui| keyframes(app, ui));
++            }
++            Item::More | Item::Gap => {}
++        }
++    }
++    if !hidden.is_empty() {
++        ui.separator();
++    }
++    ui.menu_button("Tools", |ui| tools(app, ui, &Tool::ALL));
++    ui.menu_button("Panels", |ui| panel_rows(app, ui));
++    if ui.button("Playback and view").clicked() {
++        CONTROLS.set(!CONTROLS.get());
++        ui.close();
++    }
++    ui.separator();
++    crate::menus::menu_rows(app, ui);
++}
++
++fn panel_rows(app: &mut FilmcraftApp, ui: &mut Ui) {
++    for kind in PanelKind::ALL {
++        if matches!(kind, PanelKind::Program | PanelKind::Timeline | PanelKind::Tools) {
++            continue;
++        }
++        if ui.add(egui::Button::selectable(PANEL.get() == Some(kind), crate::i18n::t(kind.title()))).clicked() {
++            open_panel(app, kind);
++            ui.close();
++        }
++    }
++}
++
++// ---- the cards ----
++
++fn media(app: &mut FilmcraftApp, ui: &mut Ui, t: &Tokens) {
++    let (r, _) = ui.allocate_exact_size(vec2(ui.available_width(), 26.0), Sense::hover());
++    ui.painter().text(r.left_center(), Align2::LEFT_CENTER, "Media", Tokens::semibold(13.0), t.text);
++    let add = Rect::from_center_size(pos2(r.max.x - 13.0, r.center().y), vec2(26.0, 26.0));
++    if mark(app, ui, add, "import", Icon::Plus, "Import", false, t).clicked() {
++        parts::want("import");
++    }
++    ui.add_space(4.0);
++    ui.spacing_mut().item_spacing.y = 0.0;
++    panels::project_views::quiet_list(app, ui);
++    parts::rule(ui, &parts::palette().look());
++    link(app, ui, "Whole project", PanelKind::Project, t);
++}
++
++fn link(app: &mut FilmcraftApp, ui: &mut Ui, label: &str, kind: PanelKind, t: &Tokens) {
++    let p = parts::palette();
++    let w = ui.available_width();
++    let (resp, end) = parts::field(ui, w, "", label, &Tokens::ui(13.0), &p);
++    icons::paint(ui.painter(), end, Icon::ChevronRight, t.text_dim);
++    app.auto.add_response(&format!("quiet.open.{}", kind.id()), &resp, label);
++    if resp.clicked() {
++        open_panel(app, kind);
++    }
++}
++
++/// A slider for one number of an effect, in one undo step a drag. An effect that isn't there yet is added first.
++#[allow(clippy::too_many_arguments)]
++fn number(app: &mut FilmcraftApp, ui: &mut Ui, clip: u64, it: &TrackItem, word: &str, effect: &str, param: &str, range: (f64, f64), usual: f64) {
++    let ph = app.session.playhead();
++    let mt = it.effect_time_at(ph.clamp(it.start, (it.end() - filmcraft_time::Tick(1)).max(it.start)));
++    let have = it.effect(effect);
++    let v = have.and_then(|e| e.param(param)).and_then(|p| p.value_at(mt).as_f64()).unwrap_or(usual);
++    let id = egui::Id::unique(("quiet-number", clip, effect, param));
++    let (to, resp) = parts::slider(ui, id, word, v, range, &format!("{v:.0}"), &Tokens::ui(13.0), &parts::palette());
++    app.auto.add_response(&format!("quiet.{effect}.{param}"), &resp, word);
++    if let Some(to) = to {
++        let mut actions = Vec::new();
++        if have.is_none() {
++            actions.push(("effects.apply".to_string(), json!({"clips": [clip], "effect": effect})));
++        }
++        actions.push(("effects.setParam".to_string(), json!({"clip": clip, "effect": effect, "param": param, "value": to})));
++        panels::effect_controls::run(app, ui.ctx(), actions);
++    }
++}
++
++fn options(app: &mut FilmcraftApp, ui: &mut Ui, t: &Tokens) {
++    let p = parts::palette();
++    let look = p.look();
++    ui.spacing_mut().item_spacing = vec2(6.0, 4.0);
++    let clips = panels::effect_controls::selected_clips(app);
++    let heading = |ui: &mut Ui, text: &str| parts::heading(ui, text, Tokens::semibold(13.0), t.text);
++    if let Some((clip, it, _)) = clips.iter().find(|c| c.2 == TrackKind::Video) {
++        heading(ui, "Clip");
++        number(app, ui, clip.0, it, "Size", "motion", "scale", (0.0, 200.0), 100.0);
++        number(app, ui, clip.0, it, "Opacity", "opacity", "opacity", (0.0, 100.0), 100.0);
++        speed(app, ui, clip.0, it);
++        parts::rule(ui, &look);
++        heading(ui, "Color");
++        number(app, ui, clip.0, it, "Warmth", "lumetri", "temperature", (-100.0, 100.0), 0.0);
++        number(app, ui, clip.0, it, "Contrast", "lumetri", "contrast", (-100.0, 100.0), 0.0);
++        number(app, ui, clip.0, it, "Shadows", "lumetri", "shadows", (-100.0, 100.0), 0.0);
++        parts::rule(ui, &look);
++    }
++    if let Some((clip, it, kind)) = clips.iter().find(|c| c.2 == TrackKind::Audio) {
++        heading(ui, "Sound");
++        number(app, ui, clip.0, it, "Volume", "volume", "level", (-60.0, 15.0), 0.0);
++        if clips.iter().all(|c| c.2 == TrackKind::Audio) && *kind == TrackKind::Audio {
++            speed(app, ui, clip.0, it);
++        }
++        parts::rule(ui, &look);
++    }
++    heading(ui, "More");
++    let audio = clips.first().is_some_and(|c| c.2 == TrackKind::Audio);
++    let list: &[(&str, PanelKind)] = match (clips.is_empty(), audio) {
++        (true, _) => &[("Effects", PanelKind::Effects), ("Text", PanelKind::Text), ("Graphics", PanelKind::EssentialGraphics), ("Track mixer", PanelKind::AudioTrackMixer), ("Markers", PanelKind::Markers), ("History", PanelKind::History)],
++        (_, true) => &[("Properties", PanelKind::Properties), ("Sound", PanelKind::EssentialSound), ("Clip mixer", PanelKind::AudioClipMixer), ("Effects", PanelKind::Effects)],
++        _ => &[("Properties", PanelKind::Properties), ("Keyframes and effects", PanelKind::EffectControls), ("Color", PanelKind::LumetriColor), ("Effects", PanelKind::Effects)],
++    };
++    for (label, kind) in list {
++        link(app, ui, label, *kind, t);
++    }
++    let w = ui.available_width();
++    let (resp, end) = parts::field(ui, w, "", "All panels", &Tokens::ui(13.0), &p);
++    icons::paint(ui.painter(), end, Icon::ChevronDown, t.text_dim);
++    app.auto.add_response("quiet.panels", &resp, "All panels");
++    Popup::menu(&resp).show(|ui| egui::ScrollArea::vertical().max_height(360.0).show(ui, |ui| panel_rows(app, ui)));
++}
++
++/// How fast the clip runs: done once, when the slider is let go.
++fn speed(app: &mut FilmcraftApp, ui: &mut Ui, clip: u64, it: &TrackItem) {
++    let id = egui::Id::unique(("quiet-speed", clip));
++    let now = it.speed.abs() * 100.0;
++    let shown: f64 = ui.data(|d| d.get_temp(id)).unwrap_or(now);
++    let (to, resp) = parts::slider(ui, id.with("track"), "Speed", shown, (10.0, 400.0), &format!("{shown:.0}"), &Tokens::ui(13.0), &parts::palette());
++    app.auto.add_response("quiet.speed", &resp, "Speed");
++    if let Some(to) = to {
++        ui.data_mut(|d| d.insert_temp(id, to.round()));
++    }
++    let done = resp.drag_stopped() || resp.clicked() || (to.is_some() && !resp.dragged());
++    if done && let Some(to) = ui.data_mut(|d| d.remove_temp::<f64>(id)) {
++        invoke(app, ui, "clip.speedDuration", json!({"clips": [clip], "speed": to}));
++    }
++}
++
++/// How wide a panel's card is: a few of them are laid out for more than a side list.
++fn panel_width(kind: PanelKind) -> f32 {
++    match kind {
++        PanelKind::EffectControls | PanelKind::Source | PanelKind::AudioTrackMixer | PanelKind::AudioClipMixer | PanelKind::Script | PanelKind::ReferenceMonitor => 560.0,
++        PanelKind::Project | PanelKind::MediaBrowser | PanelKind::LumetriScopes | PanelKind::Text | PanelKind::Metadata | PanelKind::Events | PanelKind::EssentialGraphics => 440.0,
++        PanelKind::AudioMeters => 200.0,
++        _ => 330.0,
++    }
++}
++
++fn panel_card(app: &mut FilmcraftApp, ui: &mut Ui, places: &Places, kind: PanelKind, t: &Tokens) {
++    let look = parts::palette().look();
++    let rect = places.card(false, panel_width(kind).min(places.room()), places.tallest());
++    ui.interact(rect, egui::Id::unique("quiet-panel"), Sense::click_and_drag());
++    parts::surface(ui.painter(), rect, if places.narrow() { parts::SHEET_R } else { parts::CARD_R }, &look);
++    let head = Rect::from_min_max(rect.min + vec2(parts::CARD_PAD, 6.0), pos2(rect.max.x - 8.0, rect.min.y + 36.0));
++    let title = crate::i18n::t(kind.title());
++    let end = ui.painter().text(head.left_center(), Align2::LEFT_CENTER, title, Tokens::semibold(13.0), t.text).max.x;
++    let hit = Rect::from_min_max(pos2(head.min.x - 6.0, head.min.y), pos2(end + 24.0, head.max.y));
++    let resp = ui.interact(hit, egui::Id::unique("quiet-panel-name"), Sense::click());
++    icons::paint(ui.painter(), Rect::from_center_size(pos2(end + 12.0, head.center().y), vec2(12.0, 12.0)), Icon::ChevronDown, t.text_dim);
++    app.auto.add_response("quiet.panel.name", &resp, "Panels");
++    Popup::menu(&resp).show(|ui| egui::ScrollArea::vertical().max_height(360.0).show(ui, |ui| panel_rows(app, ui)));
++    let close = Rect::from_center_size(pos2(head.max.x - 13.0, head.center().y), vec2(26.0, 26.0));
++    let menu = close.translate(vec2(-28.0, 0.0));
++    let resp = mark(app, ui, menu, "panel.menu", Icon::Hamburger, "Panel options", false, t);
++    dots(ui, menu, t);
++    Popup::menu(&resp).close_behavior(PopupCloseBehavior::CloseOnClickOutside).show(|ui| {
++        if panels::panel_items(app, ui, kind) {
++            ui.close();
++        }
++    });
++    if mark(app, ui, close, "panel.close", Icon::Close, "Close", false, t).clicked() {
++        close_panel(kind);
++    }
++    let body = Rect::from_min_max(pos2(rect.min.x + 4.0, head.max.y + 2.0), rect.max - vec2(4.0, 8.0));
++    panel(app, ui, kind, body);
++}
++
++/// The picture's own controls as a card over the bar: its time, size, quality and settings, its small timeline, and
++/// every playing button.
++fn controls(app: &mut FilmcraftApp, ui: &mut Ui, places: &Places, t: &Tokens) {
++    let bar = places.bar(0.0);
++    let w = 640.0_f32.min(places.room());
++    let h = if w < 560.0 { 172.0 } else { 146.0 };
++    let rect = Rect::from_min_size(pos2(bar.center().x - w / 2.0, bar.min.y - parts::GAP - h), vec2(w, h));
++    ui.interact(rect, egui::Id::unique("quiet-controls"), Sense::click_and_drag());
++    parts::surface(ui.painter(), rect, parts::CARD_R, &parts::palette().look());
++    let close = Rect::from_center_size(pos2(rect.max.x - 19.0, rect.min.y + 18.0), vec2(26.0, 26.0));
++    ui.painter().text(pos2(rect.min.x + parts::CARD_PAD, close.center().y), Align2::LEFT_CENTER, "Playback and view", Tokens::semibold(13.0), t.text);
++    let body = Rect::from_min_max(pos2(rect.min.x, rect.min.y + 34.0), rect.max - vec2(0.0, 6.0));
++    let mut child = ui.new_child(egui::UiBuilder::new().max_rect(body).id_salt("quiet_controls"));
++    child.set_clip_rect(body.intersect(ui.clip_rect()));
++    DRAWING_CONTROLS.set(true);
++    panels::monitor::show(app, &mut child, body, panels::monitor::Which::Program);
++    DRAWING_CONTROLS.set(false);
++    if mark(app, ui, close, "controls.close", Icon::Close, "Close", false, t).clicked() {
++        CONTROLS.set(false);
++    }
++}
++
++// ---- what is selected ----
++
++fn bubble(app: &mut FilmcraftApp, ui: &mut Ui, places: &Places, t: &Tokens) {
++    let Some(picture) = PICTURE.get() else { return };
++    let Some((_, _, kind)) = panels::effect_controls::selected_clips(app).into_iter().next() else { return };
++    if app.playback.playing || app.tl.drag.is_some() || app.ui.eyedropper.is_some() {
++        return;
++    }
++    // Over the lower part of the picture, where the page has it; a clip's own place is under the bar.
++    let around = Rect::from_center_size(pos2(picture.center().x, picture.max.y - 28.0), vec2(1.0, 1.0));
++    let rect = places.bubble(around, 5, false);
++    ui.interact(rect, egui::Id::unique("quiet-bubble"), Sense::click_and_drag());
++    parts::surface(ui.painter(), rect, parts::CARD_R, &parts::palette().look());
++    let at = |i: usize| parts::bubble_cell(rect, i);
++    if panels::graphics::graphic_selected(app) {
++        let on = app.ui.tool == Tool::Type;
++        if mark(app, ui, at(0), "bubble.text", Icon::Type, "Edit the text", on, t).clicked() {
++            app.ui.tool = Tool::Type;
++        }
++        if mark(app, ui, at(1), "bubble.look", Icon::Adjust, "Font and color", PANEL.get() == Some(PanelKind::Properties), t).clicked() {
++            open_panel(app, PanelKind::Properties);
++        }
++    } else {
++        if mark(app, ui, at(0), "bubble.cut", Icon::Razor, "Cut at the playhead", false, t).clicked() {
++            invoke(app, ui, "sequence.addEdit", json!({}));
++        }
++        let resp = if kind == TrackKind::Video {
++            mark(app, ui, at(1), "bubble.color", Icon::Adjust, "Color", PANEL.get() == Some(PanelKind::LumetriColor), t)
++        } else {
++            mark(app, ui, at(1), "bubble.sound", Icon::Speaker, "Sound", PANEL.get() == Some(PanelKind::EssentialSound), t)
++        };
++        if resp.clicked() {
++            open_panel(app, if kind == TrackKind::Video { PanelKind::LumetriColor } else { PanelKind::EssentialSound });
++        }
++    }
++    let resp = mark(app, ui, at(2), "bubble.transition", Icon::Overwrite, "Transition", false, t);
++    Popup::menu(&resp).show(|ui| transitions(app, ui));
++    let resp = mark(app, ui, at(3), "bubble.keyframe", Icon::Keyframe, "Keyframe", false, t);
++    Popup::menu(&resp).show(|ui| keyframes(app, ui));
++    if mark(app, ui, at(4), "bubble.all", Icon::Gear, "All options", parts::open().right, t).clicked() {
++        let shown = parts::open().right;
++        PANEL.set(None);
++        parts::set_right(!shown);
++    }
++}
+diff --git a/crates/ui-egui/src/quiet_tests.rs b/crates/ui-egui/src/quiet_tests.rs
+new file mode 100644
+index 0000000..e24a2e0
+--- /dev/null
++++ b/crates/ui-egui/src/quiet_tests.rs
+@@ -0,0 +1,163 @@
++//! MOSS: Video in the Quiet style ([`crate::quiet`]).
++#![allow(clippy::unwrap_used, clippy::expect_used, clippy::indexing_slicing)]
++
++use egui::{Rect, vec2};
++use serde_json::json;
++
++use crate::FilmcraftApp;
++use crate::dock::PanelKind;
++use crate::moss_quiet as parts;
++
++struct Panel {
++    app: FilmcraftApp,
++    ctx: egui::Context,
++    size: egui::Vec2,
++    time: f64,
++}
++
++impl Panel {
++    fn new(width: f32) -> Self {
++        parts::host(true);
++        let mut session = filmcraft_engine::Session::default();
++        session.execute("file.openDemoProject", json!({})).unwrap();
++        let mut app = FilmcraftApp::new(session);
++        let ctx = egui::Context::default();
++        crate::theme::install(&ctx, &app.tokens);
++        app.ui.fullscreen_program = false;
++        let mut p = Panel { app, ctx, size: vec2(width, 698.0), time: 0.0 };
++        p.frames(4);
++        p
++    }
++
++    fn run(&mut self, events: Vec<egui::Event>) {
++        self.time += 0.1;
++        self.app.auto.begin_frame();
++        let input = egui::RawInput { time: Some(self.time), events, screen_rect: Some(Rect::from_min_size(egui::Pos2::ZERO, self.size)), ..Default::default() };
++        let app = &mut self.app;
++        self.ctx.run_ui(input, |ui| app.frame(ui)).textures_delta.clear();
++    }
++
++    fn frames(&mut self, n: usize) {
++        for _ in 0..n {
++            self.run(vec![]);
++        }
++    }
++
++    fn at(&self, id: &str) -> Option<Rect> {
++        let [x, y, w, h] = self.app.auto.elements.iter().find(|e| e.id == id)?.rect;
++        Some(Rect::from_min_size(egui::pos2(x, y), vec2(w, h)))
++    }
++
++    fn press(&mut self, id: &str) {
++        let pos = self.at(id).unwrap_or_else(|| panic!("{id} isn't shown")).center();
++        let button = |pressed| egui::Event::PointerButton { pos, button: egui::PointerButton::Primary, pressed, modifiers: Default::default() };
++        self.run(vec![egui::Event::PointerMoved(pos)]);
++        self.run(vec![button(true)]);
++        self.run(vec![button(false)]);
++        self.frames(3);
++    }
++
++    fn select_a_clip(&mut self) {
++        let clip = self.app.session.active_sequence().unwrap().video_tracks[0].items[0].id.0;
++        self.app.session.execute("timeline.select", json!({"clips": [clip]})).unwrap();
++        self.frames(3);
++    }
++}
++
++#[test]
++fn the_picture_the_bar_and_the_timeline_lie_under_each_other() {
++    for width in [1286.0, 470.0] {
++        std::thread::spawn(move || {
++            let p = Panel::new(width);
++            let (picture, more, timeline) = (p.at("program.picture").unwrap(), p.at("quiet.more").unwrap(), p.at("panel.Timeline").unwrap());
++            assert!(picture.min.y >= parts::TOP, "{picture:?} is under the strip");
++            assert!(picture.max.y <= more.min.y, "{picture:?} is behind the bar at {more:?}");
++            assert!(more.max.y <= timeline.min.y, "the bar at {more:?} is over the timeline at {timeline:?}");
++            assert!(picture.min.x >= 16.0 && picture.max.x <= width - 16.0, "{picture:?} has no margins");
++            assert!(timeline.max.y <= 698.0);
++            assert!(p.at("header.home").is_none() && p.at("program.settings").is_none(), "the editor's own chrome is drawn");
++        })
++        .join()
++        .unwrap();
++    }
++}
++
++#[test]
++fn a_narrow_bar_keeps_what_it_drops_in_more() {
++    let mut p = Panel::new(330.0);
++    assert!(p.at("quiet.keyframe").is_none() && p.at("quiet.more").is_some());
++    p.press("quiet.more");
++    assert!(p.at("menu.File").is_some() && p.at("menu.Clip").is_some(), "the editor's menus are in More");
++}
++
++#[test]
++fn a_selected_clip_has_its_bubble_and_its_options() {
++    let mut p = Panel::new(1286.0);
++    assert!(p.at("quiet.bubble.all").is_none());
++    p.select_a_clip();
++    p.press("quiet.bubble.all");
++    assert!(parts::open().right);
++    assert!(p.at("quiet.motion.scale").is_some() && p.at("quiet.speed").is_some() && p.at("quiet.lumetri.contrast").is_some());
++    p.press("quiet.lumetri.contrast");
++    let q = p.app.session.active_sequence().unwrap();
++    assert!(q.video_tracks[0].items[0].effect("lumetri").is_some(), "the slider adds the effect it is about");
++}
++
++#[test]
++fn every_panel_opens_as_a_card_and_closes() {
++    let mut p = Panel::new(1286.0);
++    p.select_a_clip();
++    for kind in PanelKind::ALL {
++        if matches!(kind, PanelKind::Program | PanelKind::Timeline | PanelKind::Tools) {
++            continue;
++        }
++        p.app.show_panel(kind);
++        p.frames(2);
++        let r = p.at(&format!("panel.{}", kind.id())).unwrap_or_else(|| panic!("{kind:?} has no card"));
++        assert!(r.width() > 150.0 && r.max.x <= 1286.0, "{kind:?} at {r:?}");
++    }
++    p.press("quiet.panel.close");
++    assert!(!parts::open().right);
++}
++
++#[test]
++fn the_whole_timeline_and_the_pictures_controls_are_one_press_away() {
++    let mut p = Panel::new(1286.0);
++    assert!(p.at("timeline.toggle.snap").is_none());
++    p.press("quiet.whole");
++    assert!(p.at("timeline.toggle.snap").is_some(), "the timeline's own row");
++    p.press("quiet.whole");
++    p.app.show_panel(PanelKind::Program);
++    p.frames(2);
++    assert!(p.at("program.settings").is_some() && p.at("program.zoom").is_some());
++}
++
++#[test]
++fn the_strip_asks() {
++    let mut p = Panel::new(1286.0);
++    parts::ask("left".into());
++    p.frames(2);
++    assert!(parts::open().left && p.at("quiet.import").is_some());
++    p.press("quiet.import");
++    assert_eq!(parts::wanted(), ["import"]);
++    parts::ask("main".into());
++    p.frames(2);
++    assert!(p.at("quickExport.go").is_some(), "Export opens its card");
++    parts::ask("page:export".into());
++    p.frames(2);
++    assert!(p.at("export.button").is_some());
++    p.press("quiet.back");
++    assert_eq!(p.app.ui.mode, crate::state::Mode::Edit);
++}
++
++#[test]
++fn it_wears_the_panels_colours_in_both_appearances() {
++    let mut p = Panel::new(1286.0);
++    for dark in [true, false] {
++        let q = parts::Palette::base(dark);
++        parts::set_palette(q);
++        p.frames(2);
++        assert_eq!((p.app.tokens.app_bg, p.app.tokens.accent), (q.ground, q.strong));
++        assert_eq!(p.ctx.global_style().visuals.dark_mode, dark);
++    }
++}
+diff --git a/crates/ui-egui/src/theme.rs b/crates/ui-egui/src/theme.rs
+index e4e494e..f720943 100644
+--- a/crates/ui-egui/src/theme.rs
++++ b/crates/ui-egui/src/theme.rs
+@@ -150,6 +150,68 @@ pub struct Tokens {
+ }
+ 
+ impl Tokens {
++    /// MOSS's panel: its colours, and the one accent. Media keeps its own canvas and the meters their own scales.
++    pub fn moss(p: &crate::moss_quiet::Palette) -> Self {
++        let base = Self::for_kind(if p.dark { ThemeKind::Dark } else { ThemeKind::Light });
++        let knob = if p.dark { Color32::from_gray(0xC8) } else { Color32::WHITE };
++        Tokens {
++            app_bg: p.ground,
++            header_bg: p.card,
++            panel_bg: p.card,
++            tab_bg: p.card,
++            tab_text: p.muted,
++            tab_text_active: p.text,
++            focus: Color32::TRANSPARENT,
++            accent: p.strong,
++            accent_hover: p.strong,
++            text: p.text,
++            text_dim: p.muted,
++            text_faint: p.faint,
++            icon: p.text,
++            icon_active: p.text,
++            hover: p.hover,
++            pressed: p.selected,
++            field_bg: p.field,
++            field_border: p.line,
++            separator: p.line,
++            row_alt: p.card,
++            row_selected: p.selected,
++            hot_text: p.text,
++            pill_active_bg: p.selected,
++            clip_bar_bg: p.selected,
++            control_surface: p.field,
++            control_well: p.field,
++            control_border: p.line,
++            button_hover: p.selected,
++            button_border: p.line,
++            switch_fill: p.strong,
++            switch_border: p.line,
++            slider_disabled_track: p.field,
++            slider_disabled_knob: p.faint,
++            fader_knob: knob,
++            caption_track_bg: p.field,
++            scroll_thumb: p.selected,
++            scroll_thumb_hover: p.faint,
++            vertical_scroll_thumb: p.selected,
++            tl_bg: p.card,
++            tl_track_bg: p.field,
++            tl_track_bg_alt: p.field,
++            tl_header_bg: p.card,
++            tl_ruler_bg: p.card,
++            tl_ruler_tick: p.faint,
++            tl_ruler_text: p.muted,
++            playhead: p.text,
++            track_target: p.faint,
++            in_out_shade: Color32::from_black_alpha(20),
++            clip_selected_border: p.text,
++            timecode: p.text,
++            danger: p.danger,
++            radius: 8.0,
++            radius_sm: 8.0,
++            ..base
++        }
++    }
++
+     pub fn for_kind(kind: ThemeKind) -> Self {
+         // Measured from Premiere 26 "Darkest" (plan/premiere/02-ui-ux.md §1).
+         let dark = Tokens {
+@@ -462,6 +524,7 @@ pub fn apply_visuals(ctx: &egui::Context, t: &Tokens) {
+     // FilmCraft decides between light and dark itself (Settings ▸ Appearance ▸ Appearance Mode), so
+     // egui must not switch to its other built-in style when the system appearance changes.
+     ctx.set_theme(if light { egui::Theme::Light } else { egui::Theme::Dark });
++    let quiet = crate::moss_quiet::hosted();
+     let mut v = if light { Visuals::light() } else { Visuals::dark() };
+     v.panel_fill = t.panel_bg;
+     v.window_fill = t.panel_bg;
+@@ -469,12 +532,13 @@ pub fn apply_visuals(ctx: &egui::Context, t: &Tokens) {
+     v.faint_bg_color = t.row_alt;
+     v.override_text_color = Some(t.text);
+     v.selection.bg_fill = t.accent;
+-    v.selection.stroke = Stroke::new(1.0, Color32::WHITE);
++    v.selection.stroke = Stroke::new(1.0, if quiet { crate::moss_quiet::palette().on_strong } else { Color32::WHITE });
+     v.hyperlink_color = t.accent;
+     v.window_stroke = Stroke::new(1.0, t.field_border);
+-    v.window_corner_radius = egui::CornerRadius::same(6);
+-    v.menu_corner_radius = egui::CornerRadius::same(6);
+-    v.popup_shadow = egui::epaint::Shadow { offset: [0, 4], blur: 16, spread: 0, color: Color32::from_black_alpha(140) };
++    let round = if quiet { crate::moss_quiet::CARD_R } else { 6 };
++    v.window_corner_radius = egui::CornerRadius::same(round);
++    v.menu_corner_radius = egui::CornerRadius::same(round);
++    v.popup_shadow = egui::epaint::Shadow { offset: [0, 4], blur: 16, spread: 0, color: Color32::from_black_alpha(if quiet && light { 28 } else { 140 }) };
+     v.window_shadow = v.popup_shadow;
+     for w in [&mut v.widgets.noninteractive, &mut v.widgets.inactive, &mut v.widgets.hovered, &mut v.widgets.active, &mut v.widgets.open] {
+         w.corner_radius = egui::CornerRadius::same(t.radius_sm as u8);

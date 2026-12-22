@@ -154,6 +154,7 @@ thread_local! {
     static DARK_PAGE: Cell<bool> = const { Cell::new(false) };
     /// The parts were drawn since the panel last heard ([`told`]).
     static DRAWN: Cell<bool> = const { Cell::new(false) };
+    static WANTED: RefCell<Vec<&'static str>> = const { RefCell::new(Vec::new()) };
     static TOLD: RefCell<String> = const { RefCell::new(String::new()) };
 }
 
@@ -216,6 +217,19 @@ pub fn ask(what: String) {
 
 pub fn asked() -> Vec<String> {
     ASKED.take()
+}
+
+/// Asks the panel for something only it can do (`import`: a file from the person's computer).
+pub fn want(what: &'static str) {
+    WANTED.with_borrow_mut(|w| {
+        if !w.contains(&what) {
+            w.push(what)
+        }
+    });
+}
+
+pub fn wanted() -> Vec<&'static str> {
+    WANTED.take()
 }
 
 /// What the panel around the canvas shows: the open cards, the ink that reads on the page behind the strip, whether

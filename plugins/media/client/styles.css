@@ -89,3 +89,12 @@
 
 .media__missing { flex: none; margin: 0; padding: var(--moss-space-xs, 4px) var(--moss-space-s, 8px); list-style: none; border-bottom: 1px solid rgba(127, 127, 127, 0.25); color: var(--moss-color-text-muted, #666); font-size: var(--moss-font-size-caption, 12px); }
 .media__missing li { margin: 0; }
+
+/* The canvas and, in the Quiet style, the strip that rests on it (client/quiet-bar.tsx) with the panel's words under it. */
+.media__work { position: relative; display: flex; flex-direction: column; flex: 1 1 auto; min-height: 0; }
+.media__work[data-shown="false"] { flex-grow: 0; }
+.media__said { position: absolute; z-index: 1; top: 56px; left: 16px; max-width: min(420px, calc(100% - 32px)); }
+.media__word { display: flex; flex-direction: column; align-items: flex-start; gap: 6px; padding: 8px 12px; border-radius: 10px; background: var(--moss-color-float, #fff); color: var(--moss-color-text, #1f1f1f); box-shadow: var(--moss-shadow-raised, 0 1px 2px #1c1b2214); overflow-wrap: anywhere; }
+.media__word .media__note { flex: none; }
+.media__word[data-passing] { animation: media-word-pass 4s ease-in both; }
+@keyframes media-word-pass { 0%, 92% { opacity: 1; visibility: visible; } 100% { opacity: 0; visibility: hidden; } }

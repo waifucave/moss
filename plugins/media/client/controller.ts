@@ -15,7 +15,7 @@ import { classifyMedia, findRecorded } from "../shared/fence";
 import { exportKindOf } from "../shared/exports";
 import { guardPlan, looksLike, planSave, relocateMedia, targetName, type LoadedMedia, type Target } from "../shared/save";
 import { CHANNEL, WHO_EVENT, type OpenAnswer, type PanelState, type SaveAnswer, type ToPanel } from "../shared/wire";
-import { glueLoaderOf, type EditorLike } from "./editor";
+import { glueLoaderOf, type EditorLike, type HeldFile } from "./editor";
 
 export interface MissingMedia { name: string; recorded: string; why: string }
 
@@ -33,6 +33,8 @@ export interface PanelView {
   busy?: string;
   /** A question the person answers first (replacing unsaved work). */
   sheet?: { text: string };
+  /** A file the editor handed over that nobody asked for (what the person exported): kept until they save it or put it away. */
+  held?: HeldFile;
   /** The media the open project records that weren't loaded, and why. */
   missing: MissingMedia[];
 }
@@ -90,6 +92,7 @@ export class PanelController {
     this.#activeAt = (o.now ?? Date.now)();
     this.view = { fetched: "checking", size: o.app.size, editor: o.editor.status, dirty: o.editor.dirty, missing: [] };
     this.#undo.push(o.editor.onChange(() => this.#fromEditor()));
+    if (o.editor.onHeld !== undefined) this.#undo.push(o.editor.onHeld((held) => this.#update({ held })));
     const doc = o.doc ?? (typeof document === "undefined" ? undefined : document);
     if (doc !== undefined) {
       const vis = () => this.#push();
@@ -607,6 +610,29 @@ export class PanelController {
     } finally {
       this.#update({ busy: undefined });
     }
+  }
+
+  /** The export the editor handed over, kept where the person picks: never the open project's own file. */
+  async saveHeld(): Promise<void> {
+    const held = this.view.held;
+    const files = this.#o.api.files;
+    if (held === undefined) return;
+    if (files?.pickSave === undefined) return this.#update({ note: { text: "Save as… isn't available here.", error: true } });
+    const ext = held.name.slice(held.name.lastIndexOf(".") + 1).toLowerCase();
+    const picked = await files.pickSave({ suggestedName: held.name, filters: [{ name: ext.toUpperCase(), extensions: [ext] }] });
+    if ("cancelled" in picked) return;
+    const g = picked.grants[0];
+    if (g === undefined) return;
+    try {
+      await this.#write({ kind: "grant", token: g.token, name: g.name, writable: true }, held.bytes);
+      this.#update({ held: undefined, note: { text: `Saved ${g.name}.` } });
+    } catch (e) {
+      this.#update({ note: { text: `Not saved: ${message(e)}`, error: true } });
+    }
+  }
+
+  dismissHeld(): void {
+    this.#update({ held: undefined, note: undefined });
   }
 
   setSession(session: string | undefined): void {

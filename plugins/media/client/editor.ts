@@ -7,6 +7,7 @@
 //
 // Video's editor is this class. Motion's (EffectCraft, which has no ready event and hands renders over as downloads) is its own class in
 // effect-editor.ts; the panel and the host half work on `EditorLike` and an `AppId`, and `editorFor` (editors.ts) picks the class.
+import { sendTheme, type EditorTheme } from "../../../vendor/craft/host-theme";
 import type { DownloadsApi } from "@waifucave/moss-plugin-sdk";
 import { baseName, type MediaApp } from "../shared/apps";
 import type { ExportKind } from "../shared/exports";
@@ -58,7 +59,19 @@ export interface EditorLike {
   bindActive(): Promise<void>;
   refresh(): Promise<void>;
   onChange(fn: () => void): () => void;
+  /** The canvas it draws on: the Quiet strip asks for what is out of sight, and reads what shows, there. */
+  readonly canvas?: HTMLCanvasElement;
+  /** MOSS's look for an editor in the Quiet style, sent when it is ready and again with every change. */
+  setTheme?(theme: EditorTheme): void;
+  /** A file the editor handed over that nobody asked for: what the person exported in it. Kept for their Save as…, never written by itself. */
+  onHeld?(fn: (file: HeldFile) => void): () => void;
 }
+
+export interface HeldFile { name: string; bytes: Uint8Array }
+
+/** A project or what an editor keeps for itself (an autosave, the backup beside an upgraded project) is no export. */
+const OWN_FILES = /\.(fcproj|ecproj|json|bak|tmp)$/i;
+export const isExport = (name: string): boolean => /\.[a-z0-9]+$/i.test(name) && !OWN_FILES.test(name);
 
 export const CALL_MS = 22_000;
 export const SAVE_EVENT_MS = 15_000;
@@ -180,6 +193,8 @@ export class FilmEditor implements EditorLike {
   #line: Promise<unknown> = Promise.resolve();
   #copies = 0;
   readonly #change = new Set<() => void>();
+  readonly #held = new Set<(f: HeldFile) => void>();
+  #theme?: EditorTheme;
 
   constructor(readonly app: MediaApp, protected readonly doc: Document = document, protected readonly o: { confirmMs?: number; pollMs?: number; watchMs?: number; startMs?: number; nudgeMs?: number; reload?: () => void } = {}) {
     const c = doc.createElement("canvas");
@@ -201,7 +216,10 @@ export class FilmEditor implements EditorLike {
     stopped.append(detail);
     this.#extras = [loading, stopped];
     const id = app.id;
-    c.addEventListener(`${id}:ready`, () => this.#set("ready"));
+    c.addEventListener(`${id}:ready`, () => {
+      this.#set("ready");
+      if (this.#theme !== undefined) sendTheme(this.canvas, id, this.#theme);
+    });
     c.addEventListener(`${id}:failed`, (e) => {
       this.error = String(((e as CustomEvent).detail as { error?: unknown } | undefined)?.error ?? "the editor couldn't start");
       this.#set("failed");
@@ -226,6 +244,16 @@ export class FilmEditor implements EditorLike {
   onChange(fn: () => void): () => void {
     this.#change.add(fn);
     return () => this.#change.delete(fn);
+  }
+
+  onHeld(fn: (f: HeldFile) => void): () => void {
+    this.#held.add(fn);
+    return () => this.#held.delete(fn);
+  }
+
+  setTheme(theme: EditorTheme): void {
+    this.#theme = theme;
+    if (this.status === "ready") sendTheme(this.canvas, this.app.id, theme);
   }
 
   attach(el: HTMLElement): void {
@@ -537,8 +565,12 @@ export class FilmEditor implements EditorLike {
     const d = (detail ?? {}) as { name?: unknown; bytes?: unknown };
     const bytes = toBytes(d.bytes) ?? new Uint8Array();
     const asked = this.#asked;
-    // Only a file that was asked for is taken; anything else (an autosave, the schema backup beside an upgraded project, a bot's own export) is never written.
-    if (asked !== undefined && asked.names.has(lower(String(d.name ?? ""))) && bytes.length > 0) asked.take(bytes);
+    const name = baseName(String(d.name ?? ""));
+    if (bytes.length === 0) return;
+    // Only a file that was asked for is taken; an export is held for the person's Save as…; anything else (an autosave, the schema backup
+    // beside an upgraded project) is dropped. Nothing is written by itself.
+    if (asked !== undefined && asked.names.has(lower(String(d.name ?? "")))) asked.take(bytes);
+    else if (isExport(name)) for (const fn of [...this.#held]) fn({ name, bytes });
   }
 
   save(): Promise<{ name: string; bytes: Uint8Array }> {

@@ -31,9 +31,19 @@
     {"name": "grid", "steps": [{"x": 62, "y": 776}]}
   ],
   "filmcraft": [
-    {"name": "clip", "steps": [{"x": 1152, "y": 781}]},
-    {"name": "wrench", "steps": [{"x": 752, "y": 655}]},
-    {"name": "import", "steps": [{"x": 74, "y": 19}]}
+    {"name": "selected", "steps": [{"from": "middle", "x": -300, "y": 275}]},
+    {"name": "media", "steps": [{"press": "[aria-label=Media]"}]},
+    {"name": "options", "steps": [{"from": "middle", "x": -120, "y": 275}, {"press": "[aria-label='All options']"}]},
+    {"name": "options-page", "steps": [{"press": "[aria-label='All options']"}], "sizes": ["wide"]},
+    {"name": "file", "steps": [{"press": "[data-quiet-file]"}]},
+    {"name": "export", "steps": [{"press": "[data-quiet-main]"}]},
+    {"name": "export-page", "steps": [{"press": "[data-quiet-file]"}, {"press": "[data-media-page='page:export']"}]},
+    {"name": "more", "steps": [{"from": "middle", "x": 173, "y": 179}]},
+    {"name": "transition", "steps": [{"from": "middle", "x": 32, "y": 179}], "sizes": ["wide"]},
+    {"name": "whole-timeline", "steps": [{"run": ["window.panel.activate", {"panel": "Timeline"}]}]},
+    {"name": "effects", "steps": [{"run": ["window.panel.activate", {"panel": "EffectControls"}]}]},
+    {"name": "color", "steps": [{"from": "middle", "x": -120, "y": 275}, {"run": ["window.panel.activate", {"panel": "LumetriColor"}]}]},
+    {"name": "playback", "steps": [{"run": ["window.panel.activate", {"panel": "Program"}]}]}
   ],
   "deckcraft": [
     {"name": "selected", "steps": [{"from": "middle", "x": -140, "y": -97}]},
