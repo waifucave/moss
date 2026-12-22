@@ -74,14 +74,14 @@ struct EnvironmentScreenSheet: View {
                 Label("This phone isn't paired with \(name) yet.", moss: .monitor, size: 48)
             } actions: {
                 Button("Pair with \(name)") { pairing = PairingModel(client: model.client, app: app) }
-                    .buttonStyle(.bordered)
+                    .buttonStyle(.bordered).controlSize(.large).padding(.top, 12)
                     .accessibilityIdentifier("environment-screen-pair")
             }
         case .failed:
             ContentUnavailableView {
                 Label(name.isEmpty ? "No environment can be reached right now." : "\(name) can't be reached right now.", moss: .monitor, size: 48)
             } actions: {
-                Button("Try again") { Task { await model.retry() } }.buttonStyle(.bordered)
+                Button("Try again") { Task { await model.retry() } }.buttonStyle(.bordered).controlSize(.large).padding(.top, 12)
             }
         }
     }
