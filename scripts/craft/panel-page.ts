@@ -1,5 +1,6 @@
 // Browser entry for the CI canvas pictures. Use the same startup, open and
 // import methods as the panel. Only the location of the web build is different.
+import { ownAppearance } from "../../vendor/craft/own-appearance";
 import { Editor } from "../../plugins/office/client/editor";
 import { appById as office } from "../../plugins/office/shared/apps";
 import { FigEditor, PdfEditor, VectorEditor } from "../../plugins/creative/client/editor";
@@ -88,13 +89,11 @@ export async function show(id: Canvas, files: Files, documentName: string) {
   }
   console.info("MOSS preview opened");
   // Three canvases receive the actual MOSS host theme. The others have
-  // a local appearance preference, independent of the browser's scheme.
+  // a light and dark of their own, by a command (own-appearance.ts).
   if (bundled) {
     if (id !== "gridcraft" && panel.canvas.getAttribute("data-moss-appearance") !== mode) throw new Error(id + " did not receive the host theme");
-  } else if (panel instanceof Editor) {
-    await panel.call("execute", id === "deckcraft" ? ["view.dark", { on: dark }] : ["ui.dark", { value: dark }]);
   } else {
-    await panel.call("execute", ["view.theme." + mode, {}]);
+    await panel.call("execute", ownAppearance(id, mode)!);
   }
   // An editor in the Quiet style is pictured with the panel's own strip over it.
   if (panel instanceof FigEditor) {
