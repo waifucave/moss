@@ -38,6 +38,7 @@ import com.waifucave.moss.phone.model.*
 import com.waifucave.moss.phone.vm.CardsModel
 import com.waifucave.moss.phone.vm.PairingModel
 import com.waifucave.moss.phone.vm.SettingsModel
+import com.waifucave.moss.phone.vm.SettingsSectionGroup
 import kotlinx.coroutines.launch
 
 /**

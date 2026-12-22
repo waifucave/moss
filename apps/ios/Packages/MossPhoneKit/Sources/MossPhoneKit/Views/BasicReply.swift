@@ -58,9 +58,9 @@ struct ChoiceStyle: ButtonStyle {
     let accent: String?
     static func words(_ accent: String?) -> Color { CardPalette.reply(accent, .text) }
     static func rim(_ accent: String?) -> Color { CardPalette.reply(accent, .figure) }
-    func makeBody(configuration: Configuration) -> some View { Body(accent: accent, configuration: configuration) }
+    func makeBody(configuration: Configuration) -> some View { Rimmed(accent: accent, configuration: configuration) }
 
-    private struct Body: View {
+    private struct Rimmed: View {
         let accent: String?
         let configuration: Configuration
         @Environment(\.isEnabled) private var enabled
