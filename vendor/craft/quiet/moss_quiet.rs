@@ -452,7 +452,7 @@ pub enum Side {
 
 /// A card that is as high as what is in it, up to the room there is; the rest scrolls. It takes the presses on it.
 pub fn card(ui: &mut Ui, places: &Places, side: Side, width: f32, name: &str, look: &Look, add: impl FnOnce(&mut Ui)) -> Rect {
-    let key = Id::new(("moss_quiet_card", name));
+    let key = Id::unique(("moss_quiet_card", name));
     let high: f32 = ui.data(|d| d.get_temp(key)).unwrap_or(220.0);
     let rect = match side {
         Side::Left => places.card(true, width, high),

@@ -247,7 +247,7 @@ index 6d7e0d2..9e71ec5 100644
                  img,
 diff --git a/crates/ui-egui/src/quiet.rs b/crates/ui-egui/src/quiet.rs
 new file mode 100644
-index 0000000..987c095
+index 0000000..8ca3dbe
 --- /dev/null
 +++ b/crates/ui-egui/src/quiet.rs
 @@ -0,0 +1,772 @@
@@ -507,7 +507,7 @@ index 0000000..987c095
 +        Tool::Bold | Tool::Italic | Tool::Align | Tool::List => ribbon::enabled(app, "format.bold"),
 +        _ => true,
 +    };
-+    let resp = mark(ui, r, ("bar", tool.name()), tool.icon(), tool.name(), on, enabled, t);
++    let resp = mark(ui, r, tool.name(), tool.icon(), tool.name(), on, enabled, t);
 +    match tool {
 +        Tool::New => {
 +            if resp.clicked() {
@@ -581,7 +581,7 @@ index 0000000..987c095
 +}
 +
 +/// A button of the bar or the bubble with its mark; its name shows under the pointer.
-+fn mark(ui: &Ui, r: Rect, id: impl std::hash::Hash, icon: Icon, name: &str, on: bool, enabled: bool, t: &Tokens) -> Response {
++fn mark(ui: &Ui, r: Rect, id: &str, icon: Icon, name: &str, on: bool, enabled: bool, t: &Tokens) -> Response {
 +    let look = parts::palette().look();
 +    let id = ui.scope_id().with(("quiet", id));
 +    let resp = if enabled { parts::cell(ui, r, id, on, &look) } else { ui.interact(r, id, Sense::hover()) };
