@@ -3,7 +3,7 @@
 import { usePluginApi, useCore } from "@waifucave/moss-plugin-sdk/ui";
 import { useMemo } from "react";
 import { ScreenView, type ScreenSources } from "./ScreenView";
-import { readDisplays, startSession, type SessionHooks } from "./session";
+import { startSession, type SessionHooks } from "./session";
 import type { Environment, ScreenEntryProps } from "./types";
 
 export function ScreenPanel({ props, hooks }: ScreenEntryProps & { hooks?: Partial<SessionHooks> }) {
@@ -14,7 +14,6 @@ export function ScreenPanel({ props, hooks }: ScreenEntryProps & { hooks?: Parti
     if (core === undefined || streams === undefined) return undefined;
     return {
       computers: async () => (await api.computers?.list?.() ?? []) as Environment[],
-      displays: (computer) => readDisplays(core, computer),
       start: (computer, display, h) => startSession({ core, streams, ...(api.plugin?.id !== undefined ? { plugin: api.plugin.id } : {}) }, computer, display, h),
     };
   }, [api, core]);

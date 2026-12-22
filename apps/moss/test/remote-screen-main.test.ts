@@ -14,7 +14,6 @@ function rig(over: Partial<Record<string, (params: any) => unknown>> = {}) {
     calls.push({ method, params });
     const own = over[method];
     if (own !== undefined) return own(params);
-    if (method === "screen.remote.displays") return { displays: [DISPLAY, { nonsense: true }] };
     if (method === "screen.remote.watch") return { viewer: "v", session: "sr_1", computer: params.computer, display: params.display, window: 2 };
     if (method === "stream.open") return { stream: params.dir === "from" ? "d1" : `u${++next}` };
     return { ok: true };
@@ -30,29 +29,20 @@ function rig(over: Partial<Record<string, (params: any) => unknown>> = {}) {
 }
 const b64 = (b: number[]) => Buffer.from(b).toString("base64");
 
-describe("another environment's displays", () => {
-  test("the environment's kind (os) goes with each display, and an answer without one is a Mac's", async () => {
-    const r = rig({ "screen.remote.displays": () => ({ displays: [DISPLAY], os: "windows" }) });
-    expect(await r.screens.displays("Studio")).toEqual({ ok: true, displays: [{ ...DISPLAY, os: "windows" }] });
-    const bad = rig({ "screen.remote.displays": () => ({ displays: [DISPLAY], os: "beos" }) });
-    expect(await bad.screens.displays("Studio")).toEqual({ ok: true, displays: [DISPLAY] });
-  });
-
-  test("the displays come through, and one that is not a display is left out", async () => {
-    const r = rig();
-    expect(await r.screens.displays("Studio")).toEqual({ ok: true, displays: [DISPLAY] });
-    expect(r.calls[0]).toEqual({ method: "screen.remote.displays", params: { computer: "Studio" } });
+describe("the environments and their displays", () => {
+  test("with no display named the engine picks the only one, which comes with its environment's kind; several are the answer, one that is no display left out", async () => {
+    const one = rig({ "screen.remote.watch": () => ({ session: "sr_1", window: 2, only: DISPLAY, os: "windows", away: ["Sign in there first."] }) });
+    expect(await one.screens.watch("Studio")).toEqual({ ok: true, session: "sr_1", window: 2, relayed: false, stills: false, only: { ...DISPLAY, os: "windows" }, away: ["Sign in there first."] });
+    expect(one.calls[0]!.params).not.toHaveProperty("display");
+    const several = rig({ "screen.remote.watch": () => ({ displays: [DISPLAY, { nonsense: true }, { ...DISPLAY, id: 2 }], os: "beos" }) });
+    expect(await several.screens.watch("Studio")).toEqual({ ok: true, displays: [DISPLAY, { ...DISPLAY, id: 2 }] });
+    expect(several.names()).toEqual(["screen.remote.watch"]);
   });
 
   test("the environments are the engine's list, this one marked; an engine that can't list them gives none", async () => {
     const r = rig({ "computer.list": () => ({ computers: [{ name: "Laptop", self: true, level: "ask" }, { name: "Studio", state: "offline", link: "direct" }, { name: "Mini", hasDisplay: false }, { name: 7 }] }) });
     expect(await r.screens.environments()).toEqual([{ name: "Laptop", state: "online", hasDisplay: true, link: "self" }, { name: "Studio", state: "offline", hasDisplay: true, link: "direct" }, { name: "Mini", state: "online", hasDisplay: false }]);
     expect(await rig({ "computer.list": () => { throw new Error("busy"); } }).screens.environments()).toEqual([]);
-  });
-
-  test("a refusal is the engine's own words", async () => {
-    const r = rig({ "screen.remote.displays": () => { throw new Error("Studio is offline"); } });
-    expect(await r.screens.displays("Studio")).toEqual({ ok: false, why: "Studio's displays couldn't be read. Studio is offline" });
   });
 });
 

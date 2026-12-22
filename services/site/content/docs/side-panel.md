@@ -13,7 +13,7 @@ Watch the bot’s browser on the tab with its name, such as **Juniper’s screen
 
 ## Another environment’s screen
 
-Open **Screen** to see one of your other environments and work on it. Choose the environment, then **Watch** beside a display. **Take over** gives you its pointer and keyboard; **Only watch** goes back to watching. The screen stays open when you change to another bot, and closing the tab ends it. **Watch** beside an environment in Settings opens the same tab.
+Open **Screen** to see one of your other environments and work on it. Press the environment and its screen opens; one with several displays lists them first. **Take over** gives you its pointer and keyboard; **Only watch** goes back to watching. The screen stays open when you change to another bot, and closing the tab ends it. **Watch** beside an environment in Settings opens the same tab.
 
 What an environment needs before you can watch it is in [Phones](/docs/phones/).
 

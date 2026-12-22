@@ -246,8 +246,7 @@ async function main(): Promise<void> {
     await press("the session's row", sessionRowSelector(session), 60_000);
     await press("the panel button", "button[data-panel-button]");
     await press("the Screen panel", "[data-panel-option$=\"#screen\"]");
-    await press("Beta in the picker", "[data-computer=Beta]");
-    const page = await until("the panel's page", 20_000, () => docWith("[data-watch]"));
+    const page = await until("the panel's page", 20_000, () => docWith("[data-computer=Beta]"));
     row("panel_decodes_h264", String(await cdp.evaluate(page, `Promise.all(["avc1.42E028", "avc1.640028", "avc1.640033"].map((codec) => VideoDecoder.isConfigSupported({ codec, codedWidth: 1024, codedHeight: 768, optimizeForLatency: true }).then((r) => codec + ":" + r.supported, (e) => codec + ":" + e.message))).then((a) => a.join(" "))`)));
     await cdp.evaluate(page, watchCanvas(display.width));
 
@@ -260,7 +259,7 @@ async function main(): Promise<void> {
     await until("the card on the screen", 20_000, () => cardSaid.includes("card_up=true"));
 
     // Watch: live from the first second, and no press reaches the card before the person takes over.
-    await press("Watch", "[data-watch]");
+    await press("Beta in the picker", "[data-computer=Beta]");
     await until("the first picture", 30_000, () => docWith("[data-screen-view][data-phase=live]"));
     await sleep(500);
     await take(page);

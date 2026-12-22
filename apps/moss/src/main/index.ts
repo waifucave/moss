@@ -1014,11 +1014,10 @@ function wireBridge(): void {
   });
   // Another computer's screen (remote-screen.ts): the person's own press on "Watch" starts it, the engine's window door carries it.
   handle("moss:screen-environments", () => remoteScreens.environments());
-  handle("moss:screen-displays", (_w, a) => remoteScreens.displays(str(a.computer, 200) ?? ""));
   handle("moss:screen-watch", (w, a) => {
     const computer = str(a.computer, 200);
     const display = typeof a.display === "number" && Number.isInteger(a.display) && a.display >= 0 ? a.display : undefined;
-    if (computer === undefined || display === undefined) return { ok: false, why: "No display." };
+    if (computer === undefined || (display === undefined && a.display !== undefined)) return { ok: false, why: "No display." };
     if (!personPressed(w, "watching another environment's screen")) return { ok: false, why: "Watching a screen starts only right after your own click." };
     return remoteScreens.watch(computer, display);
   });

@@ -85,7 +85,7 @@
 // ## The person's own app watching ANOTHER computer (`screen.remote.*`)
 //
 // The desktop app talks only to its own engine (A). The person at A watches and drives computer B's screen through it:
-// `screen.remote.displays {computer}` and `screen.remote.watch {computer, display, maxKbps?, window?}` (role `app`, the
+// `screen.remote.displays {computer}` and `screen.remote.watch {computer, display?, maxKbps?, window?}` (role `app`, the
 // person's own call) make engine A call B's `screen.displays` and `screen.watch` through `peer.call` as the person (the
 // calls are `noSessions`, which is what lets a peer's call for the person through), take B's `screen.stream` link stream
 // as it arrives, and open `screen.control` to B. The answer is B's own, passed through unchanged (`relayed` and `mode`
@@ -341,14 +341,16 @@ export const SCREEN_REMOTE_METHODS = {
     name: "screen.remote.watch", owner: "L", roles: ["app"], userOnly: true,
     params: z.object({
       computer: RemoteComputer,
-      display: ScreenDisplayId,
+      /** Left out: the only one. A computer with none or several is not watched then, and the answer is what it said of them, so the
+       *  person's one press on a computer is enough for one display and costs nothing for several. */
+      display: ScreenDisplayId.optional(),
       preview: z.literal(true).optional(),
       maxKbps: z.number().int().min(50).max(50_000).optional(),
       window: z.number().int().min(1).max(SCREEN_WINDOW_MAX).optional(),
       /** A plugin component of this window that will show the session: only that plugin may open it, and only with the answer's `viewer`. */
       viewerPlugin: AnyPluginId.optional(),
     }),
-    result: z.object({
+    result: z.union([z.object({
       /** What a plugin component of the window that started the session needs to open its streams: the stream names
        *  `screen.remote/<session>/<viewer>`. The window hands it to its own component; no other window or plugin has it. The window
        *  itself opens `screen.remote/<session>` through its own door and needs none. */
@@ -361,7 +363,9 @@ export const SCREEN_REMOTE_METHODS = {
       /** The other computer's own `relayed` and `mode`, passed through unchanged. */
       relayed: z.literal(true).optional(),
       mode: z.literal("stills").optional(),
-    }),
+      /** With `display` left out: the one display, as `screen.remote.displays` says it. */
+      only: ScreenDisplay.optional(), os: ScreenOs.optional(), away: ScreenAway.optional(),
+    }), z.object({ displays: z.array(ScreenDisplay).max(64), reason: utf16(256).optional(), os: ScreenOs.optional(), away: ScreenAway.optional() })]),
     doc: "Watches and drives a display of another of the person's computers from this one's app, through this engine.",
   }),
   screenRemoteStop: defineMethod({

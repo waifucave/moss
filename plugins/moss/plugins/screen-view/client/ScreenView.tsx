@@ -1,21 +1,21 @@
 // Another of the person's computers' screens, watched and driven: the ONE view of MOSS Code's Screen panel (`ScreenPanel`, a plugin's part) and of
 // MOSS's Screen tab (`apps/moss`, `EnvironmentScreen`). The app gives it its way to the engine (`ScreenSources`); everything a person sees is here.
-// The person picks a computer and a display, presses Watch (the engine counts the press), and the live view fills the panel. The picture is the
+// A press on a computer opens its live view (the engine counts the press); one with several displays lists them under it, each opened the same way. The picture is the
 // shared viewer's (H.264 through WebCodecs, or still pictures on a slow relay, which the view says); the pointer, wheel, keys and typed text go to the
 // computer as the person's own input in the display's points. What is held is let go when the focus leaves or the view is hidden, and the session ends
 // on both computers when the view goes away.
 import { cursorTransform, displayPoint, IN_CONTROL, limitLine, numbersLine, pastedOf, RELAY_NOTICE, sessionLine, wheelPixels, type CursorShape, type Picture, type ViewerNumbers, type ViewerState } from "@waifucave/moss-plugin-sdk/screen-viewer";
 import { useCallback, useEffect, useRef, useState, type CSSProperties } from "react";
 import { createPortal } from "react-dom";
-import type { DisplaysResult, SessionHooks, SessionView, Started } from "./session";
+import type { Listed, SessionHooks, SessionView, Started } from "./session";
 import type { Display, Environment } from "./types";
 
 /** The app's way to the person's other computers. Keep one object for the view's life: a new one reads the lists again. */
 export interface ScreenSources {
   /** The person's computers, with how each is reached (`computers.list`). */
   computers(): Promise<Environment[]>;
-  displays(computer: string): Promise<DisplaysResult>;
-  start(computer: string, display: Display, hooks: SessionHooks): Promise<Started>;
+  /** Watches that display, or, with none named, the only one; with none or several the answer is what the computer said of them. */
+  start(computer: string, display: Display | undefined, hooks: SessionHooks): Promise<Started | Listed>;
 }
 
 export interface ScreenViewProps {
@@ -30,14 +30,15 @@ export interface ScreenViewProps {
   hooks?: Partial<SessionHooks>;
 }
 
+const LIST_EVERY_MS = 10_000;
 const HIDDEN_KEYS = { position: "absolute", left: 0, top: 0, width: 2, height: 20, opacity: 0, border: 0, padding: 0, resize: "none", outline: "none", pointerEvents: "none" } as const;
 const label = (d: Display): string => `${d.main ? "Main display" : "Display"} ${d.width} by ${d.height}`;
 
 export function ScreenView({ sources, header = null, pick, hidden = false, hooks }: ScreenViewProps) {
   const [computers, setComputers] = useState<Environment[] | undefined>(undefined);
   const [computer, setComputer] = useState<string | undefined>(undefined);
-  const [revision, refresh] = useState(0);
-  const [displays, setDisplays] = useState<Display[] | { why: string } | undefined>(undefined);
+  /** The displays of the computer pressed, when it has several. */
+  const [displays, setDisplays] = useState<Display[]>([]);
   const [away, setAway] = useState<string[]>([]);
   const [controlling, setControlling] = useState(false);
   const [starting, setStarting] = useState(false);
@@ -52,6 +53,7 @@ export function ScreenView({ sources, header = null, pick, hidden = false, hooks
   const composing = useRef(false);
   const viewRef = useRef<SessionView | undefined>(undefined);
   const gone = useRef(false);
+  const opening = useRef(false);
 
   const listComputers = useCallback(() => {
     if (sources === undefined) return;
@@ -59,19 +61,13 @@ export function ScreenView({ sources, header = null, pick, hidden = false, hooks
   }, [sources]);
   useEffect(() => { listComputers(); }, [listComputers]);
 
-  // The displays of the computer picked.
+  // While the list is what is seen it is read again now and then, so it needs no press to be right.
+  const listing = shown === undefined && !hidden;
   useEffect(() => {
-    setDisplays(undefined);
-    setSaid(undefined);
-    if (computer === undefined || sources === undefined) return;
-    let live = true;
-    void sources.displays(computer).then((r) => {
-      if (!live) return;
-      setAway(r.ok ? r.away ?? [] : []);
-      setDisplays(r.ok ? (r.displays.length > 0 ? r.displays : { why: r.reason ?? `${computer} has no display to watch.` }) : { why: r.why });
-    });
-    return () => { live = false; };
-  }, [sources, computer, revision]);
+    if (!listing) return;
+    const t = setInterval(() => { if (!document.hidden) listComputers(); }, LIST_EVERY_MS);
+    return () => clearInterval(t);
+  }, [listing, listComputers]);
 
   // The view goes away with the panel: the session ends on both computers.
   useEffect(() => {
@@ -98,18 +94,28 @@ export function ScreenView({ sources, header = null, pick, hidden = false, hooks
   };
 
   // Watching is the live view from the first second; taking over only adds the pointer and the keyboard, on the same view.
-  const watch = async (d: Display): Promise<void> => {
-    if (sources === undefined || computer === undefined || starting) return;
+  const watch = async (name: string, d?: Display): Promise<void> => {
+    if (sources === undefined || opening.current) return;
+    opening.current = true;
     setStarting(true);
+    setComputer(name);
+    if (d === undefined) { setDisplays([]); setAway([]); }
     setControlling(false);
     setSaid(undefined);
-    const r = await sources.start(computer, d, { draw, onState: setState, onCursor: setCursor, onNumbers: setNumbers, ...hooks });
+    const r = await sources.start(name, d, { draw, onState: setState, onCursor: setCursor, onNumbers: setNumbers, ...hooks });
+    opening.current = false;
     setStarting(false);
-    if (!r.ok) { setSaid(r.why); return; }
+    if (!r.ok) { setSaid(r.why.startsWith(name) ? r.why : `${name} — ${r.why}`); return; }
+    if (r.away !== undefined) setAway(r.away);
+    if ("displays" in r) {
+      setDisplays(r.displays);
+      if (r.displays.length === 0) setSaid(r.reason === undefined ? `${name} has no display to watch.` : r.reason.startsWith(name) ? r.reason : `${name} — ${r.reason}`);
+      return;
+    }
     if (gone.current) { void r.view.close(); return; }
     viewRef.current = r.view;
     setState(r.view.viewer.state);
-    setShown({ computer, display: d, view: r.view });
+    setShown({ computer: name, display: r.display, view: r.view });
   };
 
   const stop = async (): Promise<void> => {
@@ -119,13 +125,11 @@ export function ScreenView({ sources, header = null, pick, hidden = false, hooks
     await v?.close();
   };
 
-  // Picked elsewhere: its displays, and what was watched before ends, unless it is the same computer.
+  // Picked elsewhere, by a press there: it opens, and what was watched before ends, unless it is the same computer.
   useEffect(() => {
     if (pick === undefined || shown?.computer === pick.computer) return;
     void stop();
-    listComputers();
-    setComputer(pick.computer);
-    refresh((n) => n + 1);
+    void watch(pick.computer);
   }, [pick?.n]);
 
   const pointOf = (e: { clientX: number; clientY: number }) => {
@@ -164,38 +168,27 @@ export function ScreenView({ sources, header = null, pick, hidden = false, hooks
             <ul className="cl-screen__list" aria-label="Your environments">
               {computers.map((c) => (
                 <li key={c.name}>
-                  <button type="button" className="cl-screen__computer" data-computer={c.name} aria-pressed={computer === c.name} disabled={starting || c.state !== "online" || !c.hasDisplay} onClick={() => setComputer(c.name)}>
+                  <button type="button" className="cl-screen__row" data-computer={c.name} disabled={starting || c.state !== "online" || !c.hasDisplay} onClick={() => void watch(c.name)}>
                     <span>{c.name}</span>
-                    <span className="cl-screen__state">{c.state !== "online" ? "Off" : c.hasDisplay ? "" : "No display"}</span>
+                    <span className="cl-screen__state">{c.state !== "online" ? "Off" : !c.hasDisplay ? "No display" : starting && computer === c.name ? "Opening…" : ""}</span>
                   </button>
+                  {computer === c.name && displays.length > 0 ? (
+                    <ul className="cl-screen__list cl-screen__displays" aria-label={`${c.name}'s displays`} data-screen-displays>
+                      {displays.map((d) => (
+                        <li key={d.id}><button type="button" className="cl-screen__row" data-display={d.id} disabled={starting} onClick={() => void watch(c.name, d)}>{label(d)}</button></li>
+                      ))}
+                    </ul>
+                  ) : null}
                 </li>
               ))}
             </ul>
           )}
-          {computer !== undefined ? (
-            <div className="cl-screen__displays" data-screen-displays>
-              {displays === undefined ? <p className="cl-screen__note">Reading {computer}'s displays…</p> : null}
-              {displays !== undefined && !Array.isArray(displays) ? <p className="cl-screen__note" role="status" data-screen-why>{displays.why.startsWith(computer) ? displays.why : `${computer} — ${displays.why}`}</p> : null}
-              {Array.isArray(displays) ? (
-                <ul className="cl-screen__list" aria-label={`${computer}'s displays`}>
-                  {displays.map((d) => (
-                    <li key={d.id} data-display={d.id}>
-                      <span>{label(d)}</span>
-                      <button type="button" className="cl-screen__button" data-watch disabled={starting} onClick={() => void watch(d)}>{starting ? "Opening…" : "Watch"}</button>
-                    </li>
-                  ))}
-                </ul>
-              ) : null}
-              {Array.isArray(displays) && away.length > 0 ? (
-                <div className="cl-screen__away" data-screen-away>
-                  <span>When no one is there</span>
-                  <ul>{away.map((line) => <li key={line}>{line}</li>)}</ul>
-                </div>
-              ) : null}
-              {said !== undefined ? <p className="cl-screen__note cl-screen__note--error" role="status" data-screen-said>{said}</p> : null}
+          {said !== undefined ? (
+            <div className="cl-screen__said">
+              <p className="cl-screen__note" role="status" data-screen-said>{said}</p>
+              {computer !== undefined ? <button type="button" className="cl-screen__button" data-screen-again disabled={starting} onClick={() => { listComputers(); void watch(computer); }}>Try again</button> : null}
             </div>
           ) : null}
-          <button type="button" className="cl-screen__button cl-screen__refresh" disabled={starting} onClick={() => { listComputers(); refresh(n => n + 1); }}>Refresh</button>
         </div>
       ) : null}
       {shown !== undefined && state !== undefined ? (
@@ -261,6 +254,12 @@ export function ScreenView({ sources, header = null, pick, hidden = false, hooks
               <button type="button" className="cl-screen__button" data-screen-stop onClick={() => void stop()}>{state.phase === "ended" ? "Back" : "Stop watching"}</button>
             </span>
           </div>
+          {away.length > 0 ? (
+            <div className="cl-screen__away" data-screen-away>
+              <span>When no one is there</span>
+              <ul>{away.map((line) => <li key={line}>{line}</li>)}</ul>
+            </div>
+          ) : null}
         </>
       ) : null}
     </div>

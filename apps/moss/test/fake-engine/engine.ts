@@ -22,6 +22,7 @@ import { FakeSettings } from "./settings";
 
 export const FAKE_DEVICE = "devstudio0000000001";
 
+const SCREEN = { id: 1, x: 0, y: 0, width: 1710, height: 1028, pixelWidth: 3420, pixelHeight: 2056, scale: 2, main: true };
 /** What a session's downlink begins with: its config, a picture, and the pointer in points of the display (the frames of `screen.ts`). */
 function screenFrames(picture: Buffer): Buffer {
   const frame = (kind: number, flags: number, payload: Buffer): Buffer => {
@@ -770,12 +771,15 @@ export async function startFakeEngine(o: FakeEngineOptions): Promise<FakeEngine>
       case "device.list":
         return { devices: [{ id: FAKE_DEVICE, name: renamed.get(FAKE_DEVICE) ?? "Studio", kind: "desktop", isThis: true, isMain: true }, { id: "devlaptop00000000001", name: renamed.get("devlaptop00000000001") ?? "Laptop", kind: "desktop", online: true }, { id: "devphone000000000001", name: renamed.get("devphone000000000001") ?? "Phone", kind: "phone", apps: ["moss", "code"], lastSeenAt: 1_780_000_000_000 }, ...(pairedName !== undefined ? [{ id: "devphone000000000002", name: pairedName, kind: "phone", lastSeenAt: 1_780_000_100_000 }] : [])] };
       case "computer.list":
-        return { computers: [{ name: "Studio", link: "self", level: "ask-risky" }, { name: "Laptop", level: "ask" }] };
+        return { computers: [{ name: "Studio", link: "self", level: "ask-risky" }, { name: "Laptop", level: "ask" },
+          // With a screen to show: one environment more with two displays, and one that is off.
+          ...(o.screenPicture !== undefined ? [{ name: "Mini", level: "ask" }, { name: "Office", level: "ask", state: "offline" }] : [])] };
       // Another environment's screen: one display, and a session whose downlink is a still picture (`screenPicture`), as a relayed one's is.
       case "screen.remote.displays":
-        return { displays: [{ id: 1, x: 0, y: 0, width: 1710, height: 1028, pixelWidth: 3420, pixelHeight: 2056, scale: 2, main: true }] };
+        return { displays: [SCREEN] };
       case "screen.remote.watch":
-        return { session: "sr_fake", viewer: "fake", window: 8, mode: "stills" };
+        if (params.display === undefined && params.computer === "Mini") return { displays: [SCREEN, { ...SCREEN, id: 2, main: false, width: 1920, height: 1080 }] };
+        return { only: SCREEN, session: "sr_fake", viewer: "fake", window: 8, mode: "stills" };
       case "screen.remote.stop":
       case "stream.write":
       case "stream.ack":

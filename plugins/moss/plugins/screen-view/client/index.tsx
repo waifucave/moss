@@ -2,5 +2,5 @@
 // `client.css` lists the stylesheet.
 export { ScreenPanel } from "./ScreenPanel";
 export { ScreenView, type ScreenSources, type ScreenViewProps } from "./ScreenView";
-export { readDisplays, startSession, VIEWER_PLUGIN } from "./session";
+export { startSession, VIEWER_PLUGIN } from "./session";
 export type * from "./types";

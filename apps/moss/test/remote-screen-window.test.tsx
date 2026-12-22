@@ -1,5 +1,5 @@
 // Another computer's screen in MOSS's side panel, the window's half, under happy-dom with a fake port (no engine, no main process, no window drawn):
-// the displays are listed, a press on Watch starts the session, the downlink's frames reach the viewer and are acknowledged to main as consumed, the
+// the displays are listed, a press starts the session, the downlink's frames reach the viewer and are acknowledged to main as consumed, the
 // viewer's acks and the person's input go to the uplink, a relayed session says so and shows stills, the focus leaving lets go of what is held, and
 // closing the panel ends the session.
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
@@ -51,8 +51,13 @@ function fakePort(opts: { displays?: RemoteDisplay[]; watch?: RemoteWatch; reaso
   const end = new Set<(s: string, why: string) => void>();
   const port: RemoteScreenPort = {
     environments: async () => [{ name: "Laptop", state: "online", hasDisplay: true, link: "self" }, { name: "Studio", state: "online", hasDisplay: true }, { name: "Mini", state: "online", hasDisplay: true }, { name: "Office", state: "offline", hasDisplay: true }],
-    displays: async (c) => { calls.push(`displays ${c}`); return { ok: true, displays: opts.displays ?? [DISPLAY], ...(opts.reason !== undefined ? { reason: opts.reason } : {}) }; },
-    watch: async (c, d) => { calls.push(`watch ${c} ${d}`); return opts.watch ?? { ok: true, session: "sr_1", window: 2, relayed: false, stills: false }; },
+    watch: async (c, d) => {
+      calls.push(d === undefined ? `open ${c}` : `watch ${c} ${d}`);
+      const all = opts.displays ?? [DISPLAY];
+      if (d === undefined && all.length !== 1) return { ok: true, displays: all, ...(opts.reason !== undefined ? { reason: opts.reason } : {}) };
+      const w = opts.watch ?? { ok: true, session: "sr_1", window: 2, relayed: false, stills: false };
+      return w.ok && d === undefined ? { ...w, only: all[0]! } : w;
+    },
     write: async (_s, b) => { written.push(...framesOf(b)); },
     consumed: (_s, n) => { consumed.push(n); },
     stop: async (s) => { calls.push(`stop ${s}`); },
@@ -73,12 +78,13 @@ function Held(props: { port?: RemoteScreenPort; pick?: { computer: string; n: nu
   const [host] = useState(() => document.createElement("div"));
   return h(Fragment, null, h(EnvironmentScreen, { host, hooks, ...props }), h(HostSlot, { host }));
 }
-async function open(fake: ReturnType<typeof fakePort>, display = 0) {
+async function open(fake: ReturnType<typeof fakePort>, display?: number) {
   const r = render(h(Held, { port: fake.port, pick: { computer: "Studio", n: 1 } }));
   await settle();
-  const watchButtons = r.container.querySelectorAll("[data-watch]");
-  await act(async () => { fireEvent.click(watchButtons[display]!); });
-  await settle();
+  if (display !== undefined) {
+    await act(async () => { fireEvent.click(r.container.querySelectorAll("[data-display]")[display]!); });
+    await settle();
+  }
   return r;
 }
 
@@ -89,16 +95,16 @@ describe("the side panel's remote screen", () => {
     expect(remoteScreenPort({})).toBeUndefined();
   });
 
-  test("the environment's displays are listed, and an environment with none says why", async () => {
+  test("an environment with several displays lists them, and one with none says why", async () => {
     const f = fakePort({ displays: [DISPLAY, SECOND] });
     const r = render(h(Held, { port: f.port, pick: { computer: "Studio", n: 1 } }));
     await settle();
-    expect([...r.container.querySelectorAll("[data-display]")].map((e) => e.textContent)).toEqual(["Main display 1440 by 900Watch", "Display 1920 by 1080Watch"]);
+    expect([...r.container.querySelectorAll("[data-display]")].map((e) => e.textContent)).toEqual(["Main display 1440 by 900", "Display 1920 by 1080"]);
     cleanup();
-    const none: RemoteScreenPort = { ...f.port, displays: async () => ({ ok: true, displays: [], reason: "Studio has no screen helper" }) };
-    const q = render(h(Held, { port: none, pick: { computer: "Studio", n: 1 } }));
+    const none = fakePort({ displays: [], reason: "Studio has no screen helper" });
+    const q = render(h(Held, { port: none.port, pick: { computer: "Studio", n: 1 } }));
     await settle();
-    expect(q.container.querySelector("[data-screen-why]")?.textContent).toBe("Studio has no screen helper");
+    expect(q.container.querySelector("[data-screen-said]")?.textContent).toBe("Studio has no screen helper");
   });
 
   test("a main that serves no port says so, and nothing is asked", async () => {
@@ -107,7 +113,7 @@ describe("the side panel's remote screen", () => {
     expect(r.container.querySelector("[data-screen-note]")?.textContent).toContain("aren't available here");
   });
 
-  test("a press on Watch starts the session on that display; the downlink's frames are consumed, and each still is acknowledged", async () => {
+  test("a press on a display starts the session on it; the downlink's frames are consumed, and each still is acknowledged", async () => {
     const f = fakePort({ displays: [DISPLAY, SECOND] });
     const r = await open(f, 1);
     expect(f.calls).toContain("watch Studio 2");
@@ -209,7 +215,7 @@ describe("the side panel's remote screen", () => {
     expect(inputsOf(f.written).map((i) => i.kind)).toEqual(["down", "up"]);
   });
 
-  test("a session that ends on its own says why, and Back returns to the displays", async () => {
+  test("a session that ends on its own says why, and Back returns to the environments", async () => {
     const f = fakePort();
     const r = await open(f);
     await act(async () => { f.over("The screen session ended."); });
@@ -218,7 +224,7 @@ describe("the side panel's remote screen", () => {
     await act(async () => { fireEvent.click(r.container.querySelector("[data-screen-stop]")!); });
     await settle();
     expect(f.calls.filter((c) => c.startsWith("stop"))).toEqual(["stop sr_1"]);
-    expect(r.container.querySelector("[data-screen-displays]")).not.toBeNull();
+    expect(r.container.querySelector("[data-screen-picker]")).not.toBeNull();
   });
 
   test("Stop watching and closing the panel each end the session on the engine, once", async () => {
@@ -265,8 +271,6 @@ describe("the Screen tab", () => {
     expect([...r.container.querySelectorAll("[data-computer]")].map((e) => e.getAttribute("data-computer"))).toEqual(["Studio", "Mini", "Office"]);
     await act(async () => { fireEvent.click(r.container.querySelector("[data-computer=Studio]")!); });
     await settle();
-    await act(async () => { fireEvent.click(r.container.querySelector("[data-watch]")!); });
-    await settle();
     await act(async () => { f.send(new Uint8Array([...stillsConfig(), ...still(1n)])); });
     await settle();
     const canvas = r.container.querySelector("canvas");
@@ -275,7 +279,8 @@ describe("the Screen tab", () => {
     await settle();
     expect(tabs(r)).toEqual(["screen", "routines", "environment-screen"]);
     expect(r.container.querySelector("canvas")).toBe(canvas);
-    expect(f.calls.filter((c) => c.startsWith("watch") || c.startsWith("stop"))).toEqual(["watch Studio 1"]);
+    expect(f.calls.filter((c) => c.startsWith("open"))).toEqual(["open Studio"]);
+    expect(f.calls.filter((c) => c.startsWith("watch") || c.startsWith("stop"))).toEqual([]);
     await act(async () => { f.send(still(2n)); });
     await settle();
     expect(acksOf(f.written)).toEqual([1n, 2n]);
@@ -297,7 +302,7 @@ describe("the Screen tab", () => {
     expect(r.container.querySelector("[data-screen-picker]")).not.toBeNull();
   });
 
-  test("asked for another environment, the one watched ends and the other's displays are read; the same one goes on", async () => {
+  test("asked for another environment, the one watched ends and the other opens; the same one goes on", async () => {
     const f = fakePort();
     const r = await open(f);
     r.rerender(h(Held, { port: f.port, pick: { computer: "Studio", n: 2 } }));
@@ -306,7 +311,7 @@ describe("the Screen tab", () => {
     r.rerender(h(Held, { port: f.port, pick: { computer: "Mini", n: 3 } }));
     await settle();
     expect(f.calls.filter((c) => c.startsWith("stop"))).toEqual(["stop sr_1"]);
-    expect(f.calls.at(-1)).toBe("displays Mini");
+    expect(f.calls.at(-1)).toBe("open Mini");
   });
 
   test("behind another tab nothing is decoded and what is held is let go", async () => {

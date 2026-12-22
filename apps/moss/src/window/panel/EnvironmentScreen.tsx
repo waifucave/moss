@@ -12,7 +12,6 @@ export function EnvironmentScreen(props: { host: HTMLElement; hidden?: boolean; 
   const port = props.port ?? remoteScreenPort(window.moss ?? {});
   const sources = useMemo((): ScreenSources | undefined => port === undefined ? undefined : {
     computers: () => port.environments(),
-    displays: (computer) => port.displays(computer),
     start: (computer, display, hooks) => startRemoteView(port, computer, display, hooks),
   }, [port]);
   return createPortal(<ScreenView sources={sources} hidden={props.hidden ?? false} {...(props.pick !== undefined ? { pick: props.pick } : {})} {...(props.hooks !== undefined ? { hooks: props.hooks } : {})} />, props.host);
