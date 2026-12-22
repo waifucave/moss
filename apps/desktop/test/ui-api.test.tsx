@@ -12,7 +12,7 @@ GlobalRegistrator.register({ settings: { navigation: { disableChildFrameNavigati
 process.env.RTL_SKIP_AUTO_CLEANUP = "true";
 const { act, cleanup, render } = await import("@testing-library/react");
 const ui = await import("@waifucave/moss-plugin-sdk/ui");
-const { createElement: h, useState } = await import("react");
+const { createElement: h, useLayoutEffect, useState } = await import("react");
 // The SDK's example renderer, as a third-party `avatar` entry (its own frame in the app).
 
 afterAll(async () => {
@@ -1072,6 +1072,30 @@ describe("a document loaded again keeps the user's place", () => {
     seen.length = 0;
     render(h(Keeper));
     expect(seen[0]).toBe("home");
+  });
+});
+
+describe("useKept in two documents of one plugin", () => {
+  test("a document that mounts while another counts on does not put the count it read back over the newer one", async () => {
+    sessionStorage.clear();
+    const KEY = "moss.kept:moss:count";
+    sessionStorage.setItem(KEY, "1");
+    let count: (() => void) | undefined;
+    const Late = () => {
+      const [n, setN] = ui.useKept<number>("count", 0);
+      count = () => setN((v) => v + 1);
+      // Between this one's draw and its effects the other document counts to 2 (one storage, one window).
+      useLayoutEffect(() => { sessionStorage.setItem(KEY, "2"); }, []);
+      return h("button", { "data-count": n });
+    };
+    const view = render(h(Late));
+    expect(view.container.querySelector("button")?.getAttribute("data-count")).toBe("1");
+    expect(sessionStorage.getItem(KEY)).toBe("2");
+    // A change of its own is written as ever.
+    await act(async () => count!());
+    await act(async () => count!());
+    expect(sessionStorage.getItem(KEY)).toBe("3");
+    view.unmount();
   });
 });
 
