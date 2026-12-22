@@ -184,7 +184,7 @@ fun BotFace(name: String, face: BotFaceSpec?, mood: FaceMood = FaceMood.idle, si
     }, contentAlignment = Alignment.Center) {
         Canvas(Modifier.requiredSize(size * CANVAS_SCALE).clearAndSetSemantics {}) {
             if (frame < 0L) return@Canvas
-            val bodyColor = if (face?.material == "glow" && bot.colorName == "gold") "#F6A217" else bot.color
+            val bodyColor = if (face?.material == "glow" && bot.colorName == "gold") "#F6A217" else null
             val pose = LivingBots.poseOf(bot, life, px, dark, bodyColor = bodyColor)
             if (!fit.made) {
                 fit.made = true
@@ -209,6 +209,7 @@ fun BotFace(name: String, face: BotFaceSpec?, mood: FaceMood = FaceMood.idle, si
                 if (onRail && !dark && fillColor(pose.fill).luminance() > .65f) {
                     drawPath(outline, Color.Black.copy(alpha = .3f), style = androidx.compose.ui.graphics.drawscope.Stroke(.75.dp.toPx() / factor))
                 }
+                val eyeColor = hex(pose.eye)
                 for (eye in pose.eyes) {
                     eyePath.reset()
                     var i = 0
@@ -218,7 +219,7 @@ fun BotFace(name: String, face: BotFaceSpec?, mood: FaceMood = FaceMood.idle, si
                         i += 2
                     }
                     eyePath.close()
-                    drawPath(eyePath, Ink)
+                    drawPath(eyePath, eyeColor)
                 }
             }
         }

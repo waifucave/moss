@@ -657,7 +657,7 @@ public enum SampleData {
                         apps: ["moss"], kind: "text", value: .text("Alpha"),
                         belongs: .bot("alpha"), change: .yes, asOf: studioAt),
                     trait("shape", "shape", "drop", ["ball", "drop", "dome", "bowl", "pill", "loaf", "tile", "peak", "gem", "cup"]),
-                    trait("color", "colour", "coral", ["gold", "coral", "sky", "mint", "violet", "lagoon", "lime", "orchid", "ember", "iris"]),
+                    trait("color", "colour", "coral", ["gold", "coral", "sky", "mint", "violet", "lagoon", "lime", "orchid", "ember", "iris", "ink"]),
                     trait("eyes", "eyes", "round", ["round", "tall", "dot", "calm", "capsule"]),
                     trait("temper", "temper", "steady", ["steady", "restless", "slow", "bright"]),
                     trait("material", "material", "flat", ["flat", "glow", "clay", "glass", "fold"]),

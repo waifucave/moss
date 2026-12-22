@@ -166,6 +166,11 @@ for AP in light dark; do
       shoot "$AP" moss "$MOSS" "reply-$pin-$part" -screen home -scenario quiet -settingsTab "reply-$pin-$part"
     done
   done
+  # The neutral bot (black in light mode, white in dark): a card in its colour, and over its own conversation.
+  if [ "$LABEL" = after ]; then
+    for part in report choices; do shoot "$AP" moss "$MOSS" "reply-ink-$part" -screen home -scenario quiet -settingsTab "reply-ink-$part"; done
+    shoot "$AP" moss "$MOSS" ink-chat -screen conversation -scenario paleRail -open juniper
+  fi
   # MOSS
   # Fake metadata only. No value is entered and the secure field stays unfocused.
   shoot $AP moss $MOSS private-entry -screen conversation -scenario privateEntry -open alpha
@@ -279,7 +284,7 @@ for AP in light dark; do
   shoot $AP moss $MOSS host-device -screen settings -scenario quiet -settingsTab 'devices|laptop0000000002'
   shoot $AP moss $MOSS host-voice -screen settings -scenario quiet -settingsTab 'plugin:moss/voice'
   shoot $AP moss $MOSS settings-tab-alpha -screen conversation -open alpha -settingsTab bot
-  for sample in idle-a idle-b thinking-a thinking-b asleep-a asleep-b; do
+  for sample in idle-a idle-b thinking-a thinking-b asleep-a asleep-b idle-ink asleep-ink done-ink; do
     shoot $AP moss $MOSS "materials-$sample" -screen conversation -open alpha -settingsTab bot -materialSheet "$sample"
   done
   shoot $AP moss $MOSS settings-look-glow -screen conversation -open alpha -settingsTab bot-glow
