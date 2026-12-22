@@ -10,6 +10,9 @@ import { MCP_LIST_DESCRIPTION_MAX } from "../../computers/mcp-listing";
 export const DESCRIPTION_BY_LEVEL_META = "moss/descriptionByLevel";
 /** The `tools/call` `_meta` key that carries the session's level. */
 export const LEVEL_META = "moss/level";
+/** The `tools/call` `_meta` key that carries the calling session's id, so a server one process serves to
+ *  every session at once (OpenSky) can keep each session's work its own. */
+export const SESSION_META = "moss/session";
 /** The default key: every level with no text of its own. */
 export const ANY_LEVEL = "*";
 
