@@ -1080,10 +1080,10 @@ index 0000000..d8937df
 +}
 diff --git a/crates/ui-egui/src/quiet_tests.rs b/crates/ui-egui/src/quiet_tests.rs
 new file mode 100644
-index 0000000..a40a0de
+index 0000000..e6a746a
 --- /dev/null
 +++ b/crates/ui-egui/src/quiet_tests.rs
-@@ -0,0 +1,130 @@
+@@ -0,0 +1,136 @@
 +//! MOSS: the Photo library in the Quiet style ([`crate::quiet`]).
 +#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::indexing_slicing)]
 +
@@ -1135,14 +1135,19 @@ index 0000000..a40a0de
 +
 +#[test]
 +fn the_photo_lies_clear_of_the_strip_and_the_bar() {
++    // Each in a thread of its own, as each panel is a page of its own.
 +    for width in [1286.0, 460.0] {
-+        let h = panel(width);
-+        let photo = h.app.image_rect.expect("a photo shows");
-+        let (more, foot) = (at("more").unwrap(), at("foot").unwrap());
-+        assert!(photo.min.y >= parts::TOP && photo.max.y <= more.min.y, "{photo:?} is under the strip or the bar at {more:?}");
-+        assert!(photo.min.x >= 0.0 && photo.max.x <= width, "{photo:?} is wider than {width}");
-+        assert!(more.max.y <= foot.min.y, "the bar at {more:?} is over the row at {foot:?}");
-+        assert!(!parts::open().left && !parts::open().right, "nothing is open until it is asked for");
++        std::thread::spawn(move || {
++            let h = panel(width);
++            let photo = h.app.image_rect.expect("a photo shows");
++            let (more, foot) = (at("more").unwrap(), at("foot").unwrap());
++            assert!(photo.min.y >= parts::TOP && photo.max.y <= more.min.y, "{photo:?} is under the strip or the bar at {more:?}");
++            assert!(photo.min.x >= 0.0 && photo.max.x <= width, "{photo:?} is wider than {width}");
++            assert!(more.max.y <= foot.min.y, "the bar at {more:?} is over the row at {foot:?}");
++            assert!(!parts::open().left && !parts::open().right, "nothing is open until it is asked for");
++        })
++        .join()
++        .unwrap();
 +    }
 +}
 +
@@ -1189,6 +1194,7 @@ index 0000000..a40a0de
 +    assert!(at("b_all").is_none(), "a photo alone needs none");
 +    press(&mut h, "view");
 +    assert!(matches!(h.app.ui.view, ViewMode::PhotoGrid | ViewMode::SquareGrid));
++    ask(&mut h, "engine.execute", json!({ "command": "photo.flag", "params": { "flag": "none" } }));
 +    press(&mut h, "b_pick");
 +    let id = h.app.session.active().unwrap();
 +    assert_eq!(h.app.session.catalog.photo(id).unwrap().flag, lightcraft_catalog::Flag::Pick);
