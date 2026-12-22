@@ -402,7 +402,7 @@ index 262b875..6990a5b 100644
          return Ok(json!({"open": app.ui.open_panel}));
 diff --git a/crates/ui-egui/src/quiet.rs b/crates/ui-egui/src/quiet.rs
 new file mode 100644
-index 0000000..0d273f1
+index 0000000..ebb64b5
 --- /dev/null
 +++ b/crates/ui-egui/src/quiet.rs
 @@ -0,0 +1,685 @@
@@ -834,7 +834,7 @@ index 0000000..0d273f1
 +                    // A second press opens the other tools of its kind.
 +                    menu(ui, tl!(name), &resp, |ui, _| {
 +                        for t in tools {
-+                            let _ = MenuItem::command(tool_command(t)).radio_mark(*t == *active).show(ui);
++                            let _ = MenuItem::command(tool_command(t)).radio_mark(*t == active).show(ui);
 +                        }
 +                        line(ui);
 +                        let _ =

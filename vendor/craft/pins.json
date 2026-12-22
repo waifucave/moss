@@ -140,7 +140,7 @@
         "0004-toolbar-fit-tests.patch": "25666363267ae2b8bcc814a20ede0a68a9c7d3443da7651513819abd56ac7568",
         "0005-names-out.patch": "c0b9005c62a46243a740767ac3b57f757c42cf09d4900d45d99f9a55d3c477af",
         "0006-moss-symbols.patch": "7cf89898eebf05467dc4ec344aba919361f7c290cd60f6d22f01ec450f5c11d4",
-        "0007-quiet.patch": "839c8e4d9290893220c49c818d66e460938bb4e99e34d38985bf923e6bbd2b68"
+        "0007-quiet.patch": "7b7108616e91830470d0bf30d5df801610b5a6b6d6e9befda3f3635a8dd13594"
       },
       "craftFonts": true
     },
