@@ -2,7 +2,7 @@
   "manifest": 1,
   "id": "media",
   "name": "Media",
-  "description": "Two panels beside a session: Video, an open-source video editor for .fcproj projects, and Motion, an open-source motion graphics editor for .ecproj projects, each downloaded unmodified from its GitHub release when you first ask for it. Projects open from the Files panel or with Open…, and save back through MOSS; bots read and edit the open project with the media tools. Video loads a project's media only from beside the project, and neither panel ever writes a media file. Motion renders GIF and WebM through MOSS's files, and a Motion project that records footage is saved only as a copy.",
+  "description": "Two panels beside a session: Video, an open-source video editor for .fcproj projects, and Motion, an open-source motion graphics editor for .ecproj projects, each MOSS's own build, downloaded when you first ask for it. Projects open from the Files panel or with Open…, and save back through MOSS; bots read and edit the open project with the media tools. Video loads a project's media only from beside the project, and neither panel ever writes a media file. Motion renders GIF and WebM through MOSS's files, and a Motion project that records footage is saved only as a copy.",
   "version": "1.0.0",
   "engines": {
     "moss": "^1.0.0"
@@ -24,19 +24,17 @@
   ],
   "downloads": {
     "filmcraft": {
-      "url": "https://github.com/storytold/filmcraft/releases/download/v0.21.1/filmcraft-web-0.21.1.zip",
-      "sha256": "76ac2218397c3a1452dd3b9c7f434be1040820e9d4eff0d6c25f272276200854",
-      "size": 23528275,
+      "url": "https://github.com/waifucave/moss-craft/releases/download/v1.3.0/filmcraft-0.21.1-web.zip",
+      "sha256": "52452e7124de720d7a956806f083f6c194d4920cabf07cdb38a78613eb8384c1",
+      "size": 23539511,
       "unpack": "zip",
-      "root": "filmcraft-web-0.21.1",
       "title": "FilmCraft 0.21.1 (video editor)"
     },
     "effectcraft": {
-      "url": "https://github.com/storytold/effectcraft/releases/download/v0.26.0/effectcraft-web-0.26.0.zip",
-      "sha256": "90a61a506926a33ea283c4949bbb3eb0856373e91dae989dd5ce2b213e663c9a",
-      "size": 28492575,
+      "url": "https://github.com/waifucave/moss-craft/releases/download/v1.3.0/effectcraft-0.26.0-web.zip",
+      "sha256": "7ee9ba5b18dd5346a369beac580effc75a0aea836621c884b83f84efd4f7292e",
+      "size": 28319339,
       "unpack": "zip",
-      "root": "effectcraft-web-0.26.0",
       "title": "EffectCraft 0.26.0 (motion graphics editor)"
     }
   },

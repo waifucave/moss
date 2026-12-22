@@ -3,7 +3,7 @@
   "version": "0.0.0",
   "private": true,
   "type": "module",
-  "description": "Office: Documents, Sheets and Slides panels beside a session, each an open-source editor (Documents' and Slides' downloaded unmodified from their GitHub releases, Sheets' MOSS's own build that comes with MOSS), with tools a bot uses on the open document.",
+  "description": "Office: Documents, Sheets and Slides panels beside a session, each an open-source editor (each MOSS's own build: Sheets' comes with MOSS, Documents' and Slides' are downloaded when first asked for), with tools a bot uses on the open document.",
   "scripts": {
     "test": "bun test",
     "typecheck": "tsc --noEmit -p ."

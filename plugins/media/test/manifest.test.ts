@@ -58,25 +58,24 @@ describe("the Media manifest", () => {
     expect(typeof client.MediaOpen).toBe("function");
   });
 
-  test("the download is the pinned release, unpacked from its root folder", () => {
+  test("the download is MOSS's own build, a zip with no folder around its files", () => {
     expect(Object.keys(m.downloads)).toEqual(APPS.map((a) => a.id));
     for (const app of APPS) {
       const d = m.downloads[app.id]!;
       expect(d.size).toBe(app.size);
       expect(d.unpack).toBe("zip");
-      expect(d.url).toBe(`https://github.com/storytold/${app.id}/releases/download/v${app.version}/${app.id}-web-${app.version}.zip`);
-      expect(d.root).toBe(`${app.id}-web-${app.version}`);
+      expect(d.url).toBe(`https://github.com/waifucave/moss-craft/releases/download/v1.3.0/${app.id}-${app.version}-web.zip`);
+      expect(d.root).toBeUndefined();
       expect(d.sha256).toMatch(/^[0-9a-f]{64}$/);
     }
-    expect(m.downloads.filmcraft!.sha256).toBe("76ac2218397c3a1452dd3b9c7f434be1040820e9d4eff0d6c25f272276200854");
+    expect(m.downloads.filmcraft!.sha256).toBe("52452e7124de720d7a956806f083f6c194d4920cabf07cdb38a78613eb8384c1");
     expect(m.downloads.filmcraft!.title).toBe("FilmCraft 0.21.1 (video editor)");
-    // Motion's pin: the release's own file, checked on CI by the effectcraft probe (28,492,575 bytes).
+    // Motion's pin: the release's own file, its size and hash as GitHub and SHA256SUMS give them (28,319,339 bytes).
     expect(m.downloads.effectcraft).toEqual({
-      url: "https://github.com/storytold/effectcraft/releases/download/v0.26.0/effectcraft-web-0.26.0.zip",
-      sha256: "90a61a506926a33ea283c4949bbb3eb0856373e91dae989dd5ce2b213e663c9a",
-      size: 28492575,
+      url: "https://github.com/waifucave/moss-craft/releases/download/v1.3.0/effectcraft-0.26.0-web.zip",
+      sha256: "7ee9ba5b18dd5346a369beac580effc75a0aea836621c884b83f84efd4f7292e",
+      size: 28319339,
       unpack: "zip",
-      root: "effectcraft-web-0.26.0",
       title: "EffectCraft 0.26.0 (motion graphics editor)",
     });
   });
@@ -114,8 +113,8 @@ describe("the Media manifest", () => {
     expect(shown).not.toMatch(/artcraft|filmcraft|effectcraft/i);
     for (const app of APPS) for (const f of ["LICENSE-MIT", "LICENSE-APACHE", "NOTICE"]) expect(readFileSync(join(ROOT, "LICENSES", app.id, f), "utf8").length).toBeGreaterThan(500);
     const readme = readFileSync(join(ROOT, "README.md"), "utf8");
-    expect(readme).toContain("Video runs FilmCraft by the ArtCraft team (MIT or Apache-2.0), downloaded unmodified from its GitHub release.");
-    expect(readme).toContain("Motion runs EffectCraft by the ArtCraft team (MIT or Apache-2.0)");
+    expect(readme).toContain("Video runs MOSS's own build of FilmCraft by the ArtCraft team (MIT or Apache-2.0), from its pinned source with MOSS's changes, downloaded from the moss-craft releases.");
+    expect(readme).toContain("Motion runs MOSS's own build of EffectCraft by the ArtCraft team (MIT or Apache-2.0)");
     // The readme says what each panel offers, not the stale one-format line.
     expect(readme).not.toContain("(GIF). H.264");
     expect(readme).toContain("sixteen formats");
