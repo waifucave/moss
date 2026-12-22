@@ -58,7 +58,8 @@ public final class GuideRun: NSObject, NSWindowDelegate {
         self.id = id
         self.asked = asked
         name = (b.object(forInfoDictionaryKey: "CFBundleDisplayName") as? String) ?? "MOSS Screen"
-        flow = GuideFlow(on: .here, askedBefore: Set(GuidePermission.allCases.filter { asked.bool(forKey: "asked.\($0.rawValue)") }))
+        // The window kept the marks under the app's own name while it was MOSS Screen itself.
+        flow = GuideFlow(on: .here, askedBefore: Set(GuidePermission.allCases.filter { p in [asked, UserDefaults(suiteName: id)].contains { $0?.bool(forKey: "asked.\(p.rawValue)") == true } }))
         super.init()
     }
 
