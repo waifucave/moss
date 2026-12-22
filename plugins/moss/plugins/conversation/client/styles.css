@@ -38,7 +38,7 @@
   overflow-y: auto;
   overscroll-behavior: contain;
   scroll-padding-top: var(--cl-inset-top, 0px);
-  scroll-padding-bottom: var(--cl-underlap, 0px);
+  scroll-padding-bottom: calc(var(--cl-underlap, 0px) + var(--cl-scroll-space, 0px));
   margin-bottom: calc(0px - var(--cl-underlap, 0px));
   isolation: isolate;
   /* Its size is its pane's, never what it holds, and nothing inside it lays out anything outside it: a streamed word
@@ -51,7 +51,7 @@
   container-type: size;
 }
 
-/* The reading column: at most 728 px of text, at least 36 px from each side. */
+/* Standalone reading column. A window with a measured input aligns it below. */
 .cl-conv__column {
   box-sizing: border-box;
   display: flex;
@@ -59,7 +59,7 @@
   gap: var(--moss-space-l);
   max-width: calc(var(--cl-reading-width, 728px) + 72px);
   margin: 0 auto;
-  padding: calc(var(--cl-inset-top, 0px) + var(--moss-space-xl)) 36px calc(var(--moss-space-l) + var(--cl-underlap, 0px));
+  padding: calc(var(--cl-inset-top, 0px) + var(--moss-space-xl)) 36px calc(max(var(--moss-space-l), var(--cl-scroll-space, 0px)) + var(--cl-underlap, 0px));
 }
 
 /* Every waiting card, in order, is one stack pinned just below the bar: it is the first thing in the view and stays there while the
@@ -370,6 +370,19 @@
   font-family: var(--moss-font-sans);
   font-size: var(--moss-font-size-control);
   line-height: var(--moss-font-line-body);
+}
+
+/* The viewport and notice already carry the axis shift. Use the actual
+   input bounds. Keep the pending stack's independent clearances for its
+   title and controls. */
+@container style(--cl-dock-measured: yes) {
+  .cl-conv__column, .cl-conv__notice > p {
+    width: var(--cl-box-width);
+    max-width: none;
+    margin-left: calc(var(--cl-edge-left) - var(--cl-axis-shift, 0px));
+    margin-right: 0;
+    padding-inline: var(--cl-transcript-inset, 0px);
+  }
 }
 
 .cl-conv__jump {

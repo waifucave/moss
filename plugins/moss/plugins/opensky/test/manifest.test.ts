@@ -48,7 +48,7 @@ describe("moss.json", () => {
     expect(Object.keys(manifest.contributes.mcpServers)).toEqual(["opensky"]);
     const s = manifest.contributes.mcpServers.opensky;
     expect([s.type, s.command, s.args]).toEqual(["stdio", "${plugin}/bin/opensky", undefined]);
-    expect(s.env).toEqual({ OPENSKY_HOST: "moss", OPENSKY_BACKEND: "macos", OPENSKY_HELPER_SOCKET: "${helperSocket}" });
+    expect(s.env).toEqual({ OPENSKY_HOST: "moss", OPENSKY_BACKEND: "macos", OPENSKY_HELPER_SOCKET: "${helperSocket}", OPENSKY_BROWSER_SOCKET: "${data}/browser.sock" });
     const launcher = readFileSync(join(root, "bin", "opensky"), "utf8");
     expect(launcher.startsWith("#!/bin/sh\n")).toBe(true);
     expect(launcher).toContain('exec bun "$cli" repl --host moss');
@@ -97,12 +97,12 @@ describe("moss.json", () => {
 });
 
 describe("the build file, the pin and the scripts", () => {
-  test("the build file pins the public repository's archive at one commit by its SHA-256, keeps src/browser out, and runs code the bot writes only from runtime/", () => {
+  test("the build file pins the public repository's archive at one commit by its SHA-256, browser files included, and runs code the bot writes only from runtime/", () => {
     const decl = runtimeFetch();
     expect(archiveCommit(decl.url).repo).toBe("waifucave/opensky");
     expect(archiveCommit(decl.url).commit).toMatch(/^[0-9a-f]{40}$/);
     expect(decl.sha256).toMatch(/^[0-9a-f]{64}$/);
-    expect([decl.into, decl.include, decl.exclude]).toEqual(["runtime", ["src", "package.json", "LICENSE", "NOTICE", "drivers/macos/SkyDriver.swift", "scripts/build-helper.mjs"], ["src/browser"]]);
+    expect([decl.into, decl.include, decl.exclude]).toEqual(["runtime", ["src", "package.json", "LICENSE", "NOTICE", "drivers/macos/SkyDriver.swift", "scripts/build-helper.mjs"], ["src/browser/playwright-launch.mjs"]]);
     expect(manifest.botCode).toEqual(["runtime"]);
     console.log(`[opensky evidence] pin: ${archiveCommit(decl.url).commit} sha256 ${decl.sha256}`);
   });

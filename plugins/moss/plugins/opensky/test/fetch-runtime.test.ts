@@ -1,5 +1,5 @@
-// scripts/fetch-runtime.ts --from a checkout: it unpacks the paths the build file keeps at the pinned commit, without
-// src/browser, and refuses a runtime that holds a symlink, leaving nothing unpacked. The checkouts here are small git
+// scripts/fetch-runtime.ts --from a checkout: it unpacks the paths the build file keeps at the pinned commit, browser
+// files included, and refuses a runtime that holds a symlink, leaving nothing unpacked. The checkouts here are small git
 // repositories the test makes.
 import { afterAll, describe, expect, test } from "bun:test";
 import { spawnSync } from "node:child_process";
@@ -27,7 +27,8 @@ function checkout(extra: (dir: string) => void = () => {}): { dir: string; commi
   mkdirSync(join(dir, "scripts"), { recursive: true });
   writeFileSync(join(dir, "src", "cli.mjs"), "export {};\n");
   mkdirSync(join(dir, "src", "browser"), { recursive: true });
-  writeFileSync(join(dir, "src", "browser", "runtime.mjs"), "import \"playwright\";\n");
+  writeFileSync(join(dir, "src", "browser", "runtime.mjs"), "export {};\n");
+  writeFileSync(join(dir, "src", "browser", "playwright-launch.mjs"), "import \"playwright\";\n");
   writeFileSync(join(dir, "package.json"), "{}\n");
   writeFileSync(join(dir, "LICENSE"), "MIT\n");
   writeFileSync(join(dir, "NOTICE"), "notice\n");
@@ -53,12 +54,15 @@ function place(): { dest: string; work: string } {
 }
 
 describe("fetch-runtime --from a checkout", () => {
-  test("unpacks only the kept paths at the pinned commit, without src/browser", async () => {
+  test("unpacks only the kept paths at the pinned commit, browser files included", async () => {
     const co = checkout();
     const { dest, work } = place();
     await fetchRuntime({ from: co.dir, decl: at(co.commit), dest, work });
     expect(readdirSync(dest).sort()).toEqual([...new Set([RUNTIME_STAMP, ...runtimeFetch().include!.map((p) => p.split("/")[0]!)])].sort());
-    expect(readdirSync(join(dest, "src"))).toEqual(["cli.mjs"]);
+    expect(readdirSync(join(dest, "src")).sort()).toEqual(["browser", "cli.mjs"]);
+    expect(existsSync(join(dest, "src", "browser", "runtime.mjs"))).toBe(true);
+    // Playwright isn't shipped, and a build refuses a file that imports it.
+    expect(existsSync(join(dest, "src", "browser", "playwright-launch.mjs"))).toBe(false);
     expect(existsSync(join(dest, "README.md"))).toBe(false);
     expect(readdirSync(work).filter((n) => n.startsWith(".moss-fetch-"))).toEqual([]);
   });

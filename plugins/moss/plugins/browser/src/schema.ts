@@ -42,7 +42,7 @@ export interface BrowserArgs {
 export const NO_PLACE_FIELD = "The Browser tool takes no computer: a new tab opens on the environment your session is attached to (this environment unless you attached elsewhere with attach_environment), and a tab stays where it was opened.";
 
 export const DESCRIPTION = [
-  "Use the MOSS Browser: web pages in tabs of your own, drawn out of sight at 1280×800. The person can watch your tabs live and take one over; while they hold it, only tabs and screenshot work on it. You are told in your conversation when they take it and when they give it back (an idle conversation wakes for the give-back), and after it you must read the page again before acting.",
+  "Use the MOSS Browser: web pages in tabs of your own, drawn out of sight at 1280×800. On a Mac where OpenSky computer use is present, ordinary web work goes to its browser first; use this tool for the panel, the phone, another environment, a sign-in the person completes, and whenever OpenSky's browser is not set up. The person can watch your tabs live and take one over; while they hold it, only tabs and screenshot work on it. You are told in your conversation when they take it and when they give it back (an idle conversation wakes for the give-back), and after it you must read the page again before acting.",
   "Pick a verb:",
   "• tabs: your open tabs.",
   "• open: a new tab, on url if you give one, on the environment you are attached to (this environment unless you attached elsewhere with attach_environment; on a phone it runs in the phone's own web view, only while MOSS is open on it). Open once there, then navigate that tab instead of opening more.",

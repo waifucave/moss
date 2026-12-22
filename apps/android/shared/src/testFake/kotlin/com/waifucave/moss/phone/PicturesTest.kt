@@ -259,6 +259,8 @@ val PICTURES = listOf(
     code("46-settings-hosts", FakeLaunch.of(Screen.settings, scenario = Scenario.multiHost)),
 ) + basicSamples.keys.map { page ->
     moss("basic-$page", FakeLaunch.of(Screen.conversation, scenario = Scenario.quiet, openID = "alpha"))
+} + codeReplyPages.keys.map { page ->
+    code("widgets-$page", FakeLaunch.of(Screen.session, scenario = Scenario.quiet, openID = "c2"))
 } + replyPrograms.keys.flatMap { page ->
     listOf(moss("catalogue-$page", FakeLaunch.of(Screen.conversation, scenario = Scenario.quiet, openID = "alpha")),
         code("catalogue-$page", FakeLaunch.of(Screen.session, scenario = Scenario.quiet, openID = "c2")))
@@ -348,6 +350,15 @@ class PicturesTest(private val picture: Picture, private val dark: Boolean) {
                         sampleClient.also { fake ->
                             if (picture.name.startsWith("moss-basic-") && picture.name.substringAfterLast('-') in basicSamples)
                                 fake.setConversation("s_alpha", basicMessages(picture.name.substringAfterLast('-')))
+                            if (picture.name.startsWith("code-widgets-")) {
+                                val page = picture.name.substringAfterLast('-')
+                                val (question, program) = codeReplyPages.getValue(page)
+                                val files = if (page == "gallery") basicMessages("photos").last().files.map { it.copy(name = "Icon " + it.n) } else emptyList()
+                                val now = com.waifucave.moss.phone.client.SampleData.now
+                                fake.setConversation("c2", listOf(
+                                    ChatMessage("c2#1", MessageRole.user, question, now - 90000),
+                                    ChatMessage("c2#2", MessageRole.agent, "```openui-lang\n$program\n```", now - 60000, files = files)))
+                            }
                             if ("-catalogue-" in picture.name) {
                                 val page = picture.name.substringAfterLast('-')
                                 val question = when (page) {

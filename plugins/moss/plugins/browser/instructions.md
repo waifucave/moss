@@ -2,6 +2,8 @@
 
 `Browser` drives the MOSS Browser: real web pages in tabs of your own, drawn out of sight at 1280×800. A bot's tabs are its own, with its own sign-ins; a session with no bot has tabs of its own too. The person's own browser, with their sign-ins, is theirs: a session uses it only after they say yes for that session. The person can watch any of them live in the browser view.
 
+On a Mac where OpenSky computer use is present, ordinary web work goes to OpenSky's browser first (the `js` tool's `cua.browsers.get("extension")`): it works in the person's own browser, in background tabs of its own. Use this Browser tool for what OpenSky cannot do: a page in MOSS's browser panel the person watches or takes over, a tab on the person's phone or another environment, a sign-in or password step the person completes themselves, and whenever OpenSky's browser is not set up (its host not installed, or Winter for Chrome's popup switch off). Do not hop between the two mid-task: pick by those reasons at the start.
+
 **A good loop:** `open` a tab once, then `navigate` it as you go (don't pile up tabs). After each step, look before you act: `read` for the page's text and its interactive elements, or `screenshot` for a picture. Act with `click`, `type`, `key`, `select` and `scroll`, then look again. `wait` for text, a selector or the load when a page is slow.
 
 **Refs and points.**

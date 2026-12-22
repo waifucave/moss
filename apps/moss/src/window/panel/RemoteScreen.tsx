@@ -5,6 +5,7 @@
 // session ends on both computers when the panel closes.
 import { MossIcon } from "@waifucave/moss-plugin-sdk/ui";
 import { cursorTransform, displayPoint, RELAY_NOTICE, wheelPixels, type CursorShape, type Picture, type ViewerState } from "@waifucave/moss-plugin-sdk/screen-viewer";
+import { UltraThinMaterial } from "@waifucave/moss-plugin-sdk/ui";
 import { useEffect, useRef, useState } from "react";
 import type { RemoteDisplay, RemoteScreenPort } from "../../shared/remote-screen";
 import { remoteScreenPort, startRemoteView, type RemoteView, type RemoteViewHooks } from "./remote-view";
@@ -121,12 +122,12 @@ export function RemoteScreen(props: { computer: string; onClose: () => void; por
   const viewer = controlling ? shown?.view.viewer : undefined;
   return (
     <aside className="panel" data-col="panel" data-remote-screen={computer} aria-label={`${name}'s screen`}>
-      <header className="panel__head">
+      <UltraThinMaterial as="header" surface="bar" className="panel__head">
         <h2>{name}'s screen</h2>
         <button type="button" className="icon-button" aria-label="Close the screen panel" title="Close" onClick={props.onClose}>
           <MossIcon name="close" size={17} />
         </button>
-      </header>
+      </UltraThinMaterial>
       <section className="screen ma2-screen" aria-label={`${name}'s screen`}>
         {port === undefined ? <p className="muted" data-remote-note>This MOSS can't watch another environment's screen.</p> : null}
         {port !== undefined && shown === undefined ? (

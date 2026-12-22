@@ -27,6 +27,7 @@ import {
   type ReactNode,
   type RefObject,
 } from "react";
+import { UltraThinMaterial } from "@waifucave/moss-plugin-sdk/ui";
 import { IconArrowUp, IconCheck, IconChevronDown, IconCloud, IconCross, IconFile, IconMonitor, IconMoon, IconPhone, IconPlus, IconServer, IconShield, IconStop } from "./icons";
 import { canSend, keyAction } from "./keys";
 import { armedFor, matchCommands, slashLine, type SlashItem } from "./slash";
@@ -184,6 +185,7 @@ export function Composer(props: ComposerProps) {
     autoFocus,
     renderAction,
     added,
+    mic,
     slash,
     initialMenu,
     controlsInside = false,
@@ -476,10 +478,13 @@ export function Composer(props: ComposerProps) {
           </button>,
         )
       : null;
+  // The microphone stands in Send's place while there is nothing to send; Send returns with the first word or picture.
   const sendButton =
     running && empty && stopButton
       ? null
-      : action(
+      : mic !== undefined && empty
+        ? mic
+        : action(
           "send",
           <button key="send" type="button" className="cl-composer__send" aria-label={S.send} title={S.send} disabled={!sendable} onClick={send}>
             <IconArrowUp />
@@ -690,7 +695,7 @@ export function Composer(props: ComposerProps) {
       {openMenu}
       {slashList}
       {slashResult}
-      <div className="cl-composer__box">
+      <UltraThinMaterial surface="composer" underlay className="cl-composer__box">
         {attachments.length > 0 && (
           <ul className="cl-composer__attachments">
             {attachments.map((a) => (
@@ -765,7 +770,7 @@ export function Composer(props: ComposerProps) {
           </div>
         )}
         {dragging && <div className="cl-composer__drop">{S.dropHere}</div>}
-      </div>
+      </UltraThinMaterial>
       {!controlsInside && (levelButton || attachedButton || modelButton || optionButtons.length > 0) && (
         <div className="cl-composer__under" ref={footerRow}>
           {levelButton}

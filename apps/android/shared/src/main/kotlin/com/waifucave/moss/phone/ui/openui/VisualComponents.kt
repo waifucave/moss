@@ -390,6 +390,11 @@ sealed interface VaFieldInput {
     @JvmInline value class AsRadioGroup(val v: VaRadioGroupComponent) : VaFieldInput
     @JvmInline value class AsCheckBoxGroup(val v: VaCheckBoxGroupComponent) : VaFieldInput
     @JvmInline value class AsSlider(val v: VaSliderComponent) : VaFieldInput
+    // Only the coding library registers these four input components.
+    @JvmInline value class AsSegments(val v: CwSegmentsComponent) : VaFieldInput
+    @JvmInline value class AsToggle(val v: CwToggleComponent) : VaFieldInput
+    @JvmInline value class AsDatePicker(val v: CwDatePickerComponent) : VaFieldInput
+    @JvmInline value class AsSuggest(val v: CwSuggestComponent) : VaFieldInput
 }
 
 /** A labelled field of a Form. */
@@ -618,7 +623,7 @@ fun VaSlider(name: String, min: Double, max: Double, step: Double? = null, value
 // ─── Shared pieces ─────────────────────────────────────────────────────────
 
 @Composable
-private fun fieldColors() = MossTheme.colors.let { c ->
+internal fun fieldColors() = MossTheme.colors.let { c ->
     OutlinedTextFieldDefaults.colors(
         focusedTextColor = c.text, unfocusedTextColor = c.text, disabledTextColor = c.text.copy(alpha = WAITING),
         focusedContainerColor = c.card, unfocusedContainerColor = c.card, disabledContainerColor = c.softButton,
@@ -629,7 +634,7 @@ private fun fieldColors() = MossTheme.colors.let { c ->
 
 /** Writes the field's "Label: value" words into its form (nothing outside a form). */
 @Composable
-private fun VisualFieldLine(slot: VisualFieldSlot?, fallbackLabel: String, words: String) {
+internal fun VisualFieldLine(slot: VisualFieldSlot?, fallbackLabel: String, words: String) {
     val form = LocalVisualForm.current ?: return
     val index = slot?.index ?: 0
     val label = slot?.label ?: fallbackLabel

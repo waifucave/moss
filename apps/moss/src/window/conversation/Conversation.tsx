@@ -19,7 +19,7 @@ import { BasicReply } from "./BasicReply";
 import { openUIFence } from "../../../../../plugins/moss/plugins/conversation/client/openui/Block";
 import { AccentContext } from "../../../../../plugins/moss/plugins/conversation/client/openui/block-context";
 import { faceAccent, type ReplyAccent } from "../../../../../plugins/moss/plugins/conversation/client/openui/palette";
-import { conversationChrome, ConversationEdge, MossIcon, ToolIcon, toolIcon, useConversationDock } from "@waifucave/moss-plugin-sdk/ui";
+import { conversationChrome, ConversationEdge, MossIcon, ToolIcon, toolIcon, UltraThinMaterial, useConversationDock } from "@waifucave/moss-plugin-sdk/ui";
 import { makeBot } from "@waifucave/moss-plugin-sdk/ui/faces";
 import { DeliveryMark } from "../../../../../plugins/moss/plugins/conversation/client/messages/DeliveryMark";
 import { QuestionMessage } from "../../../../../plugins/moss/plugins/conversation/client/messages/QuestionMessage";
@@ -272,7 +272,7 @@ export function Conversation(props: { pairing?: MossView["pairing"]; onFiles?: (
   const quiet = props.compact === true && props.cards.length === 0 && pressWhy === undefined && state !== "waiting";
   return (
     <main className="conversation" style={props.compact ? undefined : conversationChrome()} data-floating={props.compact ? undefined : ""} data-col="conversation" aria-label={`${props.bot.name}'s conversation`}>
-      {!props.compact && <header className="conversation__head">
+      {!props.compact && <UltraThinMaterial as="header" surface="bar" className="conversation__head">
         <div className="conversation__who">
           <Face name={bot.name} {...(bot.face !== undefined ? { face: bot.face } : {})} mood={bot.mood} size={56} surface="header" />
           <div className="conversation__capsule">
@@ -289,9 +289,9 @@ export function Conversation(props: { pairing?: MossView["pairing"]; onFiles?: (
             <MossIcon name="panel" size={17} />
           </button>
         </div>
-      </header>}
+      </UltraThinMaterial>}
       {props.strip}
-      <div className="messages" role="log" aria-live="polite" ref={scroller} onScroll={onScroll} data-older={older} data-count={messages.length} {...(quiet ? { style: { display: "none" }, "aria-hidden": true } : {})}>
+      <div className="messages" data-moss-transcript={props.compact ? undefined : ""} role="log" aria-live="polite" ref={scroller} onScroll={onScroll} data-older={older} data-count={messages.length} {...(quiet ? { style: { display: "none" }, "aria-hidden": true } : {})}>
         {older === "loading" ? <p className="messages__note" data-older-loading>Reading earlier messages…</p> : null}
         {older === "start" && messages.length > 0 ? <p className="messages__note" data-conversation-start>The start of your conversation with {props.bot.name}.</p> : null}
         {state === "waiting" ? <p role="status" className="messages__note">Waiting for the engine to serve {props.bot.name}'s conversation.</p> : null}
@@ -635,20 +635,38 @@ export function kindOf(name: string): string {
   return ext.toUpperCase();
 }
 
+/** The field grows with its text up to this height, then scrolls — the same bound MOSS Code's composer uses. */
+export const COMPOSER_MAX_HEIGHT = 240;
+
 function Composer(props: { dock: React.RefObject<HTMLDivElement | null>; compact?: boolean; bot: BotRow; waitsOnCard: boolean; talk?: MossView["talk"]; onListening?: (listening: boolean) => void }) {
   const [text, setText] = useState("");
   const typed = useRef(false);
+  const draftBot = useRef(props.bot.id);
+  const field = useRef<HTMLTextAreaElement>(null);
+  // The draft is kept per bot in main (the same store the menu-bar panel uses): it outlives a reload of this
+  // window's document, and switching bots puts that bot's own draft in the box, never another's words.
   useEffect(() => {
-    if (!props.compact) return;
+    if (draftBot.current !== props.bot.id) {
+      draftBot.current = props.bot.id;
+      typed.current = false;
+      setText("");
+    }
     let live = true;
-    void bridge().menuDraft?.(props.bot.id).then(value => { if (live && !typed.current) setText(value); });
+    void bridge().menuDraft?.(props.bot.id).then(value => { if (live && !typed.current && draftBot.current === props.bot.id) setText(value); });
     return () => { live = false; };
-  }, [props.compact, props.bot.id]);
+  }, [props.bot.id]);
   const edit = (value: string) => {
     typed.current = true;
     setText(value);
-    if (props.compact) bridge().menuAction?.({ bot: props.bot.id, draft: value });
+    bridge().menuAction?.({ bot: props.bot.id, draft: value });
   };
+  // Grow with the text, up to COMPOSER_MAX_HEIGHT, then scroll inside the box.
+  useLayoutEffect(() => {
+    const el = field.current;
+    if (!el) return;
+    el.style.height = "auto";
+    el.style.height = `${Math.min(el.scrollHeight, COMPOSER_MAX_HEIGHT)}px`;
+  }, [text]);
   const [images, setImages] = useState<{ id: string; name: string }[]>([]);
   const [files, setFiles] = useState<{ id: string; name: string }[]>([]);
   const [why, setWhy] = useState<string | undefined>(undefined);
@@ -674,7 +692,7 @@ function Composer(props: { dock: React.RefObject<HTMLDivElement | null>; compact
     // so the same way, and pressing Send again is a new press.
     const r = await bridge().send(props.bot.id, t, images.map((i) => i.id), files.map((f) => f.id))
       .catch((): { ok: false; why: string } => ({ ok: false, why: "MOSS couldn't send just now. Your message is still here: press Send again." }));
-    if (r.ok) { setText(""); setImages([]); setFiles([]); setWhy(undefined); } else setWhy(r.why);
+    if (r.ok) { setText(""); setImages([]); setFiles([]); setWhy(undefined); bridge().menuAction?.({ bot: props.bot.id, draft: "" }); } else setWhy(r.why);
   };
   // What the window keeps (names and ids): a message carries at most 4 pictures and 10 files. What won't fit is let go of in main
   // and said, never silently cut. A chip's x, and this composer going away (another bot shown), tell main to drop the id.
@@ -705,7 +723,14 @@ function Composer(props: { dock: React.RefObject<HTMLDivElement | null>; compact
   };
   const attach = async (): Promise<void> => take(await bridge().pickAttachments());
   const onKey = (e: KeyboardEvent<HTMLTextAreaElement>): void => {
-    if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) {
+    // Escape stops a running turn (MOSS Code's rule); otherwise it does nothing here.
+    if (e.key === "Escape" && turnLive && !e.nativeEvent.isComposing && e.keyCode !== 229) {
+      e.preventDefault();
+      void stop();
+      return;
+    }
+    // Enter sends; Shift+Enter and Alt+Enter start a new line; an input method's Enter picks a candidate.
+    if (e.key === "Enter" && !e.shiftKey && !e.altKey && !e.nativeEvent.isComposing && e.keyCode !== 229) {
       e.preventDefault();
       void send();
     }
@@ -742,11 +767,19 @@ function Composer(props: { dock: React.RefObject<HTMLDivElement | null>; compact
           ))}
         </div>
       ) : null}
-      <div className="composer__box">
+      <UltraThinMaterial surface="composer" className="composer__box">
         <button type="button" className="icon-button" aria-label="Attach files" title="Attach files" onClick={() => void attach()}>
           <MossIcon name="plus" size={17} />
         </button>
-        <textarea autoFocus={props.compact} rows={1} placeholder={`Message ${props.bot.name}`} value={text} onChange={(e) => edit(e.target.value)} onKeyDown={onKey} aria-label={`Message ${props.bot.name}`} />
+        <textarea ref={field} autoFocus={props.compact} rows={1} placeholder={`Message ${props.bot.name}`} value={text} onChange={(e) => edit(e.target.value)} onKeyDown={onKey} onPaste={(e) => {
+          // Files pasted into the box attach like dropped ones; text pasted with them still lands in the field.
+          const pasted = [...(e.clipboardData?.files ?? [])];
+          if (pasted.length === 0) return;
+          const data = e.clipboardData;
+          const pastedText = typeof data?.getData === "function" ? data.getData("text/plain") : "";
+          if (pastedText.length === 0) e.preventDefault();
+          void bridge().dropAttachments(pasted).then(take);
+        }} aria-label={`Message ${props.bot.name}`} />
         {turnLive ? (
           <button type="button" className="icon-button stop" aria-label="Stop" title={`Stop ${props.bot.name}'s turn`} data-stop onClick={() => void stop()}>
             <MossIcon name="stop" size={17} selected />
@@ -768,7 +801,7 @@ function Composer(props: { dock: React.RefObject<HTMLDivElement | null>; compact
           <MossIcon name="arrow-up" size={16} />
         </button>
         )}
-      </div>
+      </UltraThinMaterial>
     </div>
   );
 }

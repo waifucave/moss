@@ -46,12 +46,13 @@ enum VisualLibrary {
 
     /// Whether a whole block is a program this library can draw (the desktop's `drawable()`): not over `maxBlock`,
     /// it has an entry, and it names only components the library has. Anything else shows as the code it is.
-    @MainActor static func drawable(_ code: String) -> Bool {
-        guard code.utf16.count <= maxBlock, let parser else { return false }
-        if let known = verdicts[code] { return known }
+    @MainActor static func drawable(_ code: String, coding: Bool = false) -> Bool {
+        guard code.utf16.count <= maxBlock, let parser = coding ? CodeLibrary.parser : Self.parser else { return false }
+        let key = (coding ? "code:" : "base:") + code
+        if let known = verdicts[key] { return known }
         let verdict = verdict(parser.parse(LangText(code)))
         if verdicts.count >= 64 { verdicts.removeAll() }
-        verdicts[code] = verdict
+        verdicts[key] = verdict
         return verdict
     }
 

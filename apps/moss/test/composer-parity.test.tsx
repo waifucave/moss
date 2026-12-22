@@ -1,0 +1,171 @@
+// The composer's everyday behaviour, the same in this window as in MOSS Code's: a draft kept per bot (never another
+// bot's words), Enter sends and Alt+Enter starts a new line, Escape stops a running turn, files pasted into the box
+// attach like dropped ones, and the microphone stands where Send stands while there is nothing to send.
+import { GlobalRegistrator } from "@happy-dom/global-registrator";
+import { afterAll, afterEach, beforeAll, describe, expect, test } from "bun:test";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+import type { BotRow, MossBridge } from "../src/shared/view";
+
+GlobalRegistrator.register();
+const noop = new Proxy({}, { get: () => () => undefined });
+(HTMLCanvasElement.prototype as unknown as { getContext: () => unknown }).getContext = () => noop;
+// In a full-suite run every file's module loads before any test runs, and an earlier file's afterAll may already
+// have unregistered this file's document: register again just before these tests, and stub the canvas on the new one.
+beforeAll(() => {
+  try {
+    GlobalRegistrator.register();
+  } catch {
+    // Already registered (this file's own top-level registration still stands): the document above is the one to use.
+  }
+  (HTMLCanvasElement.prototype as unknown as { getContext: () => unknown }).getContext = () => noop;
+});
+afterAll(async () => { await GlobalRegistrator.unregister(); });
+
+// Queries go through each render's own container, never `screen`: in a full-suite run the document is replaced
+// between files, and `screen` stays bound to the document it was created under.
+const { act, render, cleanup, fireEvent, within } = await import("@testing-library/react");
+const { createElement: h } = await import("react");
+const { Conversation } = await import("../src/window/conversation/Conversation");
+
+afterEach(() => cleanup());
+
+const settle = () => act(async () => { await new Promise((res) => setTimeout(res, 30)); });
+
+interface FakeBridge {
+  bridge: MossBridge;
+  drafts: Map<string, string>;
+  sent: { bot: string; text: string; images?: readonly string[]; files?: readonly string[] }[];
+  stopped: string[];
+  dropped: File[][];
+}
+
+function fakeBridge(): FakeBridge {
+  const drafts = new Map<string, string>();
+  const sent: FakeBridge["sent"] = [];
+  const stopped: string[] = [];
+  const dropped: File[][] = [];
+  const bridge = {
+    conversation: async (bot: string) => ({ bot, hasMore: false, messages: [] }),
+    onMessage: () => () => undefined,
+    markRead: () => undefined,
+    cardFrame: async () => undefined,
+    onCardHeight: () => () => undefined,
+    onCardSaid: () => () => undefined,
+    openLink: async () => true,
+    menuDraft: async (bot: string) => drafts.get(bot) ?? "",
+    menuAction: (a: { bot: string; draft: string } | { select: string } | { height: number; reduced: boolean } | { open: "settings" | "conversation" } | { dismiss: true }) => {
+      if ("bot" in a && "draft" in a) {
+        if (a.draft) drafts.set(a.bot, a.draft);
+        else drafts.delete(a.bot);
+      }
+    },
+    send: async (bot: string, text: string, images?: readonly string[], files?: readonly string[]) => {
+      sent.push({ bot, text, ...(images !== undefined ? { images } : {}), ...(files !== undefined ? { files } : {}) });
+      return { ok: true as const };
+    },
+    stop: async (bot: string) => { stopped.push(bot); return { ok: true as const }; },
+    pickAttachments: async () => [],
+    dropAttachments: async (files: readonly File[]) => {
+      dropped.push([...files]);
+      return files.map((f) => ({ id: `att-${f.name}`, name: f.name, kind: "file" as const }));
+    },
+    releaseAttachments: () => undefined,
+    talk: () => undefined,
+  } as unknown as MossBridge;
+  (window as unknown as { moss: MossBridge }).moss = bridge;
+  return { bridge, drafts, sent, stopped, dropped };
+}
+
+const botA: BotRow = { id: "kite", name: "Kite", mood: "idle", unread: false };
+const botB: BotRow = { id: "juniper", name: "Juniper", mood: "idle", unread: false };
+
+function view(bot: BotRow) {
+  return h(Conversation, { bot, cards: [], panelOpen: false, onPanel: () => {} });
+}
+
+describe("the MOSS composer", () => {
+  test("a draft is kept per bot, restored after a reload, and never carried to another bot", async () => {
+    const fake = fakeBridge();
+    const r = render(view(botA));
+    await settle();
+    const boxA = within(r.container).getByRole("textbox", { name: "Message Kite" }) as HTMLTextAreaElement;
+    fireEvent.change(boxA, { target: { value: "half a thought for Kite" } });
+    await settle();
+    expect(fake.drafts.get("kite")).toBe("half a thought for Kite");
+    r.rerender(view(botB));
+    await settle();
+    const boxB = within(r.container).getByRole("textbox", { name: "Message Juniper" }) as HTMLTextAreaElement;
+    expect(boxB.value).toBe("");
+    // The document going away (a reload runs no cleanup) keeps main's per-bot drafts.
+    r.unmount();
+    const again = render(view(botA));
+    await settle();
+    expect((within(again.container).getByRole("textbox", { name: "Message Kite" }) as HTMLTextAreaElement).value).toBe("half a thought for Kite");
+  });
+
+  test("Enter sends; Alt+Enter starts a new line instead", async () => {
+    const fake = fakeBridge();
+    const r = render(view(botA));
+    await settle();
+    const box = within(r.container).getByRole("textbox", { name: "Message Kite" });
+    fireEvent.change(box, { target: { value: "line one" } });
+    fireEvent.keyDown(box, { key: "Enter", altKey: true });
+    await settle();
+    expect(fake.sent).toEqual([]);
+    fireEvent.keyDown(box, { key: "Enter" });
+    await settle();
+    expect(fake.sent).toEqual([{ bot: "kite", text: "line one", images: [], files: [] }]);
+    expect(fake.drafts.has("kite")).toBe(false);
+  });
+
+  test("Escape stops a running turn and does nothing when no turn runs", async () => {
+    const fake = fakeBridge();
+    const running: BotRow = { ...botA, mood: "thinking" };
+    const r = render(view(running));
+    await settle();
+    fireEvent.keyDown(within(r.container).getByRole("textbox", { name: "Message Kite" }), { key: "Escape" });
+    await settle();
+    expect(fake.stopped).toEqual(["kite"]);
+    r.unmount();
+    const idle = render(view(botA));
+    await settle();
+    fireEvent.keyDown(within(idle.container).getByRole("textbox", { name: "Message Kite" }), { key: "Escape" });
+    await settle();
+    expect(fake.stopped).toEqual(["kite"]);
+  });
+
+  test("files pasted into the box attach like dropped ones; pasted text alone attaches nothing", async () => {
+    const fake = fakeBridge();
+    const r = render(view(botA));
+    await settle();
+    const box = within(r.container).getByRole("textbox", { name: "Message Kite" });
+    fireEvent.paste(box, { clipboardData: { files: [], types: ["text/plain"], getData: () => "words" } });
+    await settle();
+    expect(fake.dropped).toEqual([]);
+    const file = new File(["notes"], "notes.txt");
+    fireEvent.paste(box, { clipboardData: { files: [file], types: ["Files"], getData: () => "" } });
+    await act(async () => { await new Promise((res) => setTimeout(res, 30)); });
+    expect(fake.dropped).toEqual([[file]]);
+    expect(within(r.container).getByRole("button", { name: "Remove notes.txt" })).toBeTruthy();
+  });
+
+  test("the microphone stands where Send stands while there is nothing to send", async () => {
+    fakeBridge();
+    const r = render(view(botA));
+    await settle();
+    const q = within(r.container);
+    expect(q.getByRole("button", { name: "Hold to talk" })).toBeTruthy();
+    expect(q.queryByRole("button", { name: "Send" })).toBeNull();
+    fireEvent.change(q.getByRole("textbox", { name: "Message Kite" }), { target: { value: "hi" } });
+    await settle();
+    expect(q.getByRole("button", { name: "Send" })).toBeTruthy();
+    expect(q.queryByRole("button", { name: "Hold to talk" })).toBeNull();
+  });
+
+  test("the field grows to the same bound as MOSS Code's, and the box keeps the same width cap", () => {
+    const css = readFileSync(join(import.meta.dir, "..", "src", "window", "window.css"), "utf8");
+    expect(css).toContain("max-height: 240px");
+    expect(css).toContain("calc(var(--cl-input-width, 768px) + 36px)");
+  });
+});

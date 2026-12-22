@@ -849,9 +849,10 @@ const talk = new Talk(async (held) => {
 }, log);
 
 function wireBridge(): void {
-  // Text survives an outside click but is never written to preferences or the log.
+  // Text survives an outside click but is never written to preferences or the log. One draft per bot, kept here in
+  // main so it outlives a reload of either window's document (the panel's and the main window's composer alike).
   const drafts = new Map<string, string>();
-  handle("moss:menu-draft", (w, a) => w === menuPanel?.window && typeof a.bot === "string" ? drafts.get(a.bot) ?? "" : "");
+  handle("moss:menu-draft", (w, a) => (w === mainWindow || w === menuPanel?.window) && typeof a.bot === "string" ? drafts.get(a.bot) ?? "" : "");
   handle("moss:menu-preferences", (w, a) => {
     if (menuPanel && w === mainWindow && typeof a.enabled === "boolean" && typeof a.shortcut === "string" && personPressed(w)) {
       menuPanel.configure(a.enabled, a.shortcut);
@@ -859,11 +860,13 @@ function wireBridge(): void {
     return menuPanel?.settings;
   });
   on("moss:menu-action", (w, a) => {
-    if (!menuPanel || menuPanel.window !== w) return;
+    const fromPanel = menuPanel !== undefined && menuPanel.window === w;
+    if (!fromPanel && w !== mainWindow) return;
     if (typeof a.bot === "string" && engine.hasBot(a.bot) && typeof a.draft === "string") {
       if (a.draft) drafts.set(a.bot, a.draft.slice(0, 100_000));
       else drafts.delete(a.bot);
     }
+    if (!fromPanel || menuPanel === undefined) return;
     if (typeof a.height === "number") menuPanel.resize(a.height, a.reduced === true);
     if (typeof a.select === "string" && engine.hasBot(a.select)) {
       menuBot = a.select;
@@ -915,7 +918,7 @@ function wireBridge(): void {
     const r = await engine.send(bot, text === "" ? (files.length > 0 ? "(a file)" : "(a picture)") : text, randomUUID(), images.map((p) => ({ mediaType: p.mediaType, data: p.data })), files.map((f) => ({ path: f.path })));
     if (r.ok) {
       attachments.release([...ids, ...fileIds]);
-      if (w !== mainWindow && drafts.get(bot)?.trim() === text) drafts.delete(bot);
+      if (drafts.get(bot)?.trim() === text) drafts.delete(bot);
     }
     return r;
   });

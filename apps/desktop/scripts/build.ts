@@ -144,7 +144,10 @@ rmSync(vendorTmp, { recursive: true, force: true });
 const sdkUi = join(repo, "packages", "plugin-sdk", "src", "ui", "index.tsx");
 await build({ ...browser, entrypoints: [sdkUi], outdir: layerOut, naming: "sdk-ui.[ext]", external: LAYER_EXTERNALS.filter((n) => n !== "@waifucave/moss-plugin-sdk/ui") }, "the UI API");
 await build({ ...browser, entrypoints: [join(root, "src", "layer", "boot.tsx")], outdir: layerOut, external: LAYER_EXTERNALS }, "the layer boot");
-cpSync(join(root, "src", "layer", "layer.css"), join(layerOut, "layer.css"));
+writeFileSync(join(layerOut, "layer.css"), [
+  readFileSync(join(root, "src/layer/layer.css"), "utf8"),
+  readFileSync(join(dirname(sdkUi), "ultra-thin-material.css"), "utf8"),
+].join("\n"));
 
 // ---- The `moss` tree: every child's client entry, found by its manifest ----
 interface Child {

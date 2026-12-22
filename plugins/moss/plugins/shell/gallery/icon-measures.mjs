@@ -2,12 +2,13 @@
 // microphone, cloud etc look weird forcing a squared shape"). Everything else fills the grid about equally both ways.
 const natural = [
   "book", "bookmark", "chevron-down", "chevron-left", "chevron-right", "chevron-up", "cloud", "cloud-off",
-  "database", "eye", "eye-off", "file", "file-add", "file-audio", "file-check", "file-code", "file-config",
-  "file-data", "file-diff", "file-font", "file-image", "file-license", "file-link", "file-model",
-  "file-remove", "file-script", "file-style", "file-test", "file-text", "file-video", "flame", "folder",
-  "folder-open", "game", "hide-keyboard", "keyboard", "landscape", "laptop", "lightbulb", "location", "lock",
-  "message", "microphone", "microphone-off", "monitor", "payment-card", "pdf", "phone", "portrait", "rain",
-  "tablet", "ticket", "toggle-off", "toggle-on", "unlock", "vr", "wifi", "zip",
+  "code", "database", "eye", "eye-off", "file", "file-add", "file-audio", "file-check", "file-code",
+  "file-config", "file-data", "file-diff", "file-font", "file-image", "file-license", "file-link",
+  "file-model", "file-remove", "file-script", "file-style", "file-test", "file-text", "file-video",
+  "first-frame", "flame", "folder", "folder-open", "game", "hide-keyboard", "italic", "keyboard", "landscape",
+  "laptop", "last-frame", "lightbulb", "location", "lock", "message", "microphone", "microphone-off",
+  "monitor", "payment-card", "pdf", "phone", "portrait", "rain", "tablet", "text-color", "ticket",
+  "toggle-off", "toggle-on", "track-back", "track-forward", "unlock", "vr", "wifi", "zip",
 ];
 
 // Runs in the gallery browser. Measure the drawing rather than the square SVG element. Coverage is for

@@ -4,6 +4,7 @@
 // says it reached nothing (watch only) and sends nothing on. Where the screen is a bot's browser tab and main serves the
 // take-over port, the person can take it over (`TakeOverScreen.tsx`, the owner's ruling of 2026-12-10): their input goes to the
 // tab, which holds it, and "Give back" returns it. Every other picture stays watch only (a tool's screen, item 106).
+import { UltraThinMaterial } from "@waifucave/moss-plugin-sdk/ui";
 import { useEffect, useRef, useState } from "react";
 import { MossIcon } from "@waifucave/moss-plugin-sdk/ui";
 import { PanelTabRow } from "../../../../../plugins/moss/plugins/shell/client/PanelTabRow";
@@ -170,7 +171,7 @@ export function SidePanel(props: { bot: BotRow; kept?: Map<string, T.PanelTabs>;
         } else return;
         e.preventDefault();
       }}>
-      <header className="panel__head">
+      <UltraThinMaterial as="header" surface="bar" className="panel__head">
         <PanelTabRow model={model} look={look} types={types} onPick={choose}
           onFront={key => setModel(m => T.front(m, key))} onClose={key => setModel(m => T.closeTab(m, key))}
           onReorder={(key, at) => setModel(m => T.reorder(m, key, at))}
@@ -184,7 +185,7 @@ export function SidePanel(props: { bot: BotRow; kept?: Map<string, T.PanelTabs>;
         <button type="button" className="icon-button" aria-label="Close the side panel" title="Close" onClick={props.onClose}>
           <MossIcon name="close" size={17} />
         </button>
-      </header>
+      </UltraThinMaterial>
       <PanelHost kind="bot" views={views} front={model.front} row={null}
         options={<PanelOptions options={types} onOpen={choose} />} />
     </aside>

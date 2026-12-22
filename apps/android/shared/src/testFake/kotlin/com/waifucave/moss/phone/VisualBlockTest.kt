@@ -37,13 +37,13 @@ class VisualBlockTest {
     private var canSend by mutableStateOf(true)
     private var went = true
 
-    private fun draw(code: String) {
+    private fun draw(code: String, coding: Boolean = false) {
         val blocks = ReplyBlocks()
         compose.setContent {
             MossTheme(false) {
                 Column {
                     VisualBlock(
-                        code = code, key = "m#0", live = live, canSend = canSend,
+                        code = code, coding = coding, key = "m#0", live = live, canSend = canSend,
                         send = { text -> sent.add(text); went }, blocks = blocks,
                         fallback = { Text("SHOWN AS CODE") },
                     )
@@ -51,6 +51,34 @@ class VisualBlockTest {
             }
         }
         compose.waitForIdle()
+    }
+
+    @Test fun codeFieldsSubmitThroughTheExistingMessageGate() {
+        draw("""root = Card([Form("Plan",[FormControl("Day",DatePicker("day","2027-01-08")),FormControl("Mode",Segments("mode",[Option("one","One"),Option("two","Two")],"one")),FormControl("Notify",Toggle("notify",true))],Buttons([Button("Continue")]))])""", true)
+        compose.onNodeWithText("Two").performClick()
+        compose.onNodeWithText("Continue").performClick()
+        compose.waitForIdle()
+        assertEquals(listOf("Day: 2027-01-08\nMode: Two\nNotify: Yes"), sent)
+    }
+
+    @Test fun quizAndDeckAreLocal() {
+        draw("""root = Card([Quiz([Question("Capital?",["Porto","Lisbon"],"Lisbon")]),Deck([Flashcard("Olá","Hello")])])""", true)
+        compose.onNodeWithText("Lisbon").performClick()
+        compose.onNodeWithText("Check answer").performClick()
+        compose.onNodeWithText("Correct").assertExists()
+        compose.onNodeWithText("Show answer").performClick()
+        compose.onNodeWithText("Got it").performClick()
+        compose.onNodeWithText("Review complete").assertExists()
+        assertEquals(emptyList<String>(), sent)
+    }
+
+    @Test fun aCodeDraftNeedsAnExplicitPress() {
+        draw("""root = Card([Draft("code","Task","pass")])""", true)
+        compose.onNodeWithText("pass").performTextReplacement("print(7)")
+        assertEquals(emptyList<String>(), sent)
+        compose.onNodeWithText("Ask to run").performClick()
+        compose.waitForIdle()
+        assertEquals(listOf("Run this code:\nprint(7)"), sent)
     }
 
     private val pick = "root = Card([Buttons([Button(\"Monday\"), Button(\"Tuesday\")])])"

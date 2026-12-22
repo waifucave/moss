@@ -200,12 +200,16 @@ interface ScreenConfig {
 const CODE_TAB = { route: "agent", params: { session: "session-panels" } };
 const code = (panels: string[], items: readonly ConversationItem[] = CODE_ITEMS): ScreenConfig => ({ start: { route: CODE_TAB, panels }, world: { transcripts: { "session-panels": { items } } } });
 export function CodeConversation({ items }: { items: ConversationItem[] }) {
-  return <Screen config={code([], items)} />;
+  return <Screen config={code([], items)} backdrop />;
 }
 
-function Screen({ config }: { config: ScreenConfig }) {
+function Screen({ config, backdrop }: { config: ScreenConfig; backdrop?: boolean }) {
   // One world per screen for its life: a new one each render would start every part's loads again.
-  const [runtime] = useState(() => world(config.world));
+  const [runtime] = useState(() => {
+    const runtime = world(config.world);
+    if (backdrop) runtime.context = { ...runtime.context, material: "vibrancy" };
+    return runtime;
+  });
   const holder = useRef<HTMLDivElement>(null);
   useEffect(() => {
     if (config.scrollTabs === undefined) return;

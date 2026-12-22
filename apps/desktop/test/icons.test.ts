@@ -22,7 +22,7 @@ describe("the tray's icon", () => {
     }
     expect(ink).toBeGreaterThan(10 * scale * scale);
     const at = (x: number, y: number) => black[(Math.floor(y * scale) * side + Math.floor(x * scale)) * 4 + 3]!;
-    expect(at(9, 12)).toBeGreaterThan(0);
+    expect(at(9, 11)).toBeGreaterThan(0);
     expect(at(9, 6)).toBe(0);
   });
 

@@ -26,7 +26,7 @@ test("app controls and built-in plugin clients do not import a second icon set",
       const ext = entry.name.split(".").at(-1)!;
       seen.add(ext);
       const foreign = ext === "swift"
-        ? /\b(?:systemImage|systemName):\s*"/
+        ? /\b(?:systemImage|systemName):/
         : ext === "kt" ? /(?:^import androidx\.compose\.material\.icons\.|\bandroid\.R\.drawable\.)/m
         : /\b(?:from\s+|import\s*\(\s*|require\s*\(\s*)["'](?:lucide-react|@fortawesome\/|react-icons\/|@heroicons\/|@phosphor-icons\/|@tabler\/icons|@radix-ui\/react-icons|@mui\/icons-material)/;
       if (foreign.test(source)) imports.push(file.slice(root.length + 1));

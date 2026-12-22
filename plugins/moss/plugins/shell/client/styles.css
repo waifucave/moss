@@ -44,7 +44,9 @@
 }
 
 .cl-window[data-translucent] .cl-window__sidebar {
-  background: var(--moss-plugin-moss-sidebar-tint);
+  --cl-solid: var(--moss-plugin-moss-sidebar-solid);
+  --cl-tint: var(--moss-plugin-moss-sidebar-tint);
+  background: var(--cl-material-fill);
 }
 
 /* The main column: the bar floats over its top, and the body fills it all, under the bar. */
@@ -77,8 +79,11 @@
   padding: 0 var(--moss-space-s) 2px 14px;
   border-bottom: var(--moss-line-width) solid var(--moss-color-hairline);
   overflow: hidden;
-  background: var(--moss-plugin-moss-bar-tint);
-  backdrop-filter: blur(var(--moss-plugin-moss-bar-blur)) saturate(1.6);
+  --cl-solid: var(--moss-color-surface);
+  --cl-tint: var(--moss-plugin-moss-bar-tint);
+  --cl-radius: var(--moss-plugin-moss-bar-blur);
+  background: var(--cl-material-fill);
+  backdrop-filter: var(--cl-material-filter);
   -webkit-app-region: drag;
 }
 
@@ -1244,6 +1249,8 @@ button.cl-tab--start[data-selected] {
   transition: color 260ms ease, border-color 260ms ease, background-color 260ms ease;
 }
 
+.cl-window[data-skin~="bar"] .cl-title-tone:has(+ .cl-window__bar) { display: none; }
+
 .cl-window[data-skin~="bar"] .cl-window__bar {
   border-bottom-color: var(--cl-skin-bar-rule);
   background: transparent;
@@ -1343,6 +1350,9 @@ button.cl-tab--start[data-selected] {
 }
 
 .cl-window[data-bar-mode="float"] .cl-window__main {
+  --cl-title-inset: var(--cl-shape-bar-inset, 10px);
+  --cl-title-radius: var(--cl-shape-bar-radius, 14px);
+  --cl-title-height: var(--cl-bar-own);
   --cl-bar-own: var(--cl-shape-bar-height, 45px);
   --moss-plugin-moss-bar-height: calc(var(--cl-bar-own) + var(--cl-shape-bar-inset, 10px) * 2);
 }
@@ -1811,27 +1821,34 @@ button.cl-tab--start[data-selected] {
 /* Only the live main transcript borrows the composer's space. A sealed stack,
    a plugin's controls or a delivery notice always gets a separate row. */
 .cl-window__content .cl-bot-tab:has(.cl-conv__viewport):has(.cl-composer__box):not(:has(.cl-conv__stack, iframe[data-moss-sealed], .cl-bot-tab__controls, .cl-conv__notice)) {
-  --cl-underlap: var(--cl-input-bottom, 0px);
+  --cl-glass-plane: var(--moss-color-surface);
+  --cl-underlap: var(--cl-dock-height, 0px);
   --cl-edge-display: block;
   --cl-jump-height: 0px;
   --cl-jump-align: flex-end;
-  --cl-control-blur: blur(var(--cl-bar-softness));
+  --cl-control-blur: blur(var(--cl-input-softness));
   --cl-control-layer: backdrop-filter;
   --cl-control-cover: var(--cl-control-weight);
-  --cl-control-rim: color-mix(in srgb, var(--moss-color-text) 6%, transparent);
+  /* Back the one-pixel rim with the plane. The input paint stops at its
+     inner edge, so a transparent border would expose an untinted line. */
+  --cl-control-rim: color-mix(in srgb, var(--moss-color-text) 6%, var(--moss-color-surface));
 }
 .cl-bot-tab__composer {
   position: relative;
+  z-index: 1;
 }
-.cl-window:has(:where(.cl-agent-tab[data-place="main"])) .cl-window__bar,
-.cl-window:has(:where(.cl-agent-tab[data-place="main"])) .cl-panel-tabs {
-  background: color-mix(in srgb, var(--moss-plugin-moss-bar-tint) var(--cl-bar-cover), transparent);
+.cl-window:has(:where(.cl-agent-tab[data-place="main"], .cl-window__content > .cl-bot-tab)) {
+  --cl-title-tone-display: block;
+  --cl-title-height: var(--moss-plugin-moss-bar-height);
+  --cl-title-fill: color-mix(in srgb, var(--moss-color-surface) var(--cl-bar-cover), transparent);
 }
-.cl-window:has(:where(.cl-agent-tab[data-place="main"])) .cl-window__bar {
-  backdrop-filter: blur(var(--cl-bar-softness));
+.cl-window:has(:where(.cl-agent-tab[data-place="main"], .cl-window__content > .cl-bot-tab)) .cl-panel-tabs {
+  background: var(--cl-title-fill);
+}
+.cl-window:has(:where(.cl-agent-tab[data-place="main"], .cl-window__content > .cl-bot-tab)) .cl-window__bar {
   will-change: backdrop-filter;
   transition: none;
-  box-shadow: 0 2px var(--cl-bar-edge) color-mix(in srgb, var(--moss-color-surface) 84%, transparent);
+  box-shadow: var(--cl-material-shadow);
 }
 @media (prefers-reduced-transparency: reduce), (prefers-contrast: more), (forced-colors: active) {
   .cl-window[data-translucent] .cl-window__sidebar { background: var(--moss-plugin-moss-sidebar-solid); }

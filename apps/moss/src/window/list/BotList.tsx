@@ -3,7 +3,8 @@
 // name, the last line of its activity, the time and an unread dot), and at the bottom the Plugins page and the person's
 // account (MOSS's Settings). Every word a bot wrote is drawn as text, never as markup.
 import { useEffect, useRef, useState, type KeyboardEvent, type MouseEvent } from "react";
-import { HelpMark, MossIcon } from "@waifucave/moss-plugin-sdk/ui";
+import { MossIcon, UltraThinMaterial } from "@waifucave/moss-plugin-sdk/ui";
+import { HelpMark } from "@waifucave/moss-plugin-sdk/ui/help-mark";
 import { Face, MoodWords } from "../faces/Face";
 import { bridge, shortTime } from "../bridge";
 import { MaterialPicker, type Material } from "../faces/MaterialPicker";
@@ -55,7 +56,7 @@ export function BotList(props: { view: MossView; page: Page; onPage: (p: Page) =
   };
   const waiting = props.view.pieces.bots === "waiting";
   return (
-    <nav className="list" data-col="list" aria-label="Bots">
+    <UltraThinMaterial as="nav" surface="sidebar" className="list" data-col="list" aria-label="Bots">
       <div className="list__top">
         <label className="search">
           <MossIcon name="search" size={15} />
@@ -118,7 +119,7 @@ export function BotList(props: { view: MossView; page: Page; onPage: (p: Page) =
           <MossIcon name="gear" className="account__gear" size={17} />
         </button>
       </div>
-    </nav>
+    </UltraThinMaterial>
   );
 }
 
