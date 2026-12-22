@@ -5,7 +5,7 @@
 // what it can't do instead of making something up. The tools are the same ones with the same checks (the approvals, the
 // sandbox, the read rules): only their words are fewer.
 import { DEFAULT_BOT_INSTRUCTIONS } from "../bots/default-bot";
-import type { ToolWords } from "./sdk";
+import type { ToolWords } from "@waifucave/clover-agent-sdk";
 import { defuseTags } from "../runtime-sdk/turn-loop/prompt";
 
 /** The runtime's tools a turn on the local model has. On Windows the core's own shell takes Bash's place. */

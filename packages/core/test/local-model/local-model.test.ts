@@ -26,7 +26,7 @@ import { providerFor } from "../../src/runtime-sdk/provider-selection";
 import { canonicalizeModelTag, runtimeModelId, type ModelTag } from "../../src/runtime-sdk/model-tag";
 import { pickerModels } from "../../src/ipc/picker-models";
 import { describeWithEmbeddedRuntime } from "../helpers/embedded-runtime";
-import { cleanUp, cleanUpWith, fakeLocalModel, HAS_LOCAL_ENGINE, temp } from "./helpers";
+import { cleanUp, cleanUpWith, fakeLocalModel, temp } from "./helpers";
 
 afterEach(async () => { await cleanUp(); setLocalModel(undefined); });
 
@@ -308,7 +308,7 @@ describe("what the small model is given", () => {
   });
 });
 
-(HAS_LOCAL_ENGINE ? describe : describe.skip)("the local model on this computer", () => {
+describe("the local model on this computer", () => {
   const listed = () => catalogModelListings(activeCatalog(), new Set(), new Map()).filter((m) => isLocalModel(m.id));
 
   test("here and on: listed once, as the build carries it, with nothing started", async () => {
@@ -357,7 +357,7 @@ describe("what the small model is given", () => {
   });
 });
 
-if (HAS_LOCAL_ENGINE) describeWithEmbeddedRuntime("a bot on the local model, through the real runtime", (spawn) => {
+describeWithEmbeddedRuntime("a bot on the local model, through the real runtime", (spawn) => {
   const fill: NonNullable<BotDriverDeps["provider"]> = async (model, options) => {
     options.model = runtimeModelId(model);
     options.provider = { ...providerFor(model, "/nowhere")!, connection: { baseUrl: localAddress("b_luna"), endpointOrigin: "user", local: true } } as never;

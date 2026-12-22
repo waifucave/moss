@@ -34,6 +34,3 @@ installed app (`where.ts`); an AppImage's is copied into the home. A build witho
 
 **Proof.** `.github/workflows/local-model.yml` runs a fresh home against the real engine and model on macOS, Windows and Linux, and Linux once more
 on a network that goes away and comes back (`scripts/ci/no-internet-e2e.ts`). Tests: `packages/core/test/local-model/`, `packages/core/src/agents/tests/moss-code-local.test.ts`, `scripts/local-model.test.ts`.
-
-**Until the agent SDK's release with the engine is pinned**, `packages/core/src/local-model/sdk.ts` asks for it by name, and MOSS on an older SDK has no
-local model. At the pin bump that file goes, and the three lines in `packages/core/test/platform-ci.json` with it.

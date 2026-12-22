@@ -8,7 +8,7 @@ import { ConnWriter, encodeLine, LineDecoder, METHODS, MOSS_PROTOCOL_VERSION, ty
 import { FileSecretStore } from "../../src/auth/secret-store";
 import { startDaemon, type RunningDaemon } from "../../src/daemon";
 import { MemoryNetwork } from "../../src/links/memory-wire";
-import { cleanUp, HAS_LOCAL_ENGINE, stagedFolder } from "./helpers";
+import { cleanUp, stagedFolder } from "./helpers";
 
 setDefaultTimeout(60_000);
 
@@ -33,7 +33,7 @@ async function appConn(path: string, token: string) {
 }
 
 // The stand-in is started as the engine's own file, which a script can be on macOS and Linux only.
-(HAS_LOCAL_ENGINE && process.platform !== "win32" ? describe : describe.skip)("a fresh home, nothing set up", () => {
+(process.platform !== "win32" ? describe : describe.skip)("a fresh home, nothing set up", () => {
   let daemon: RunningDaemon | undefined;
   let app: Awaited<ReturnType<typeof appConn>> | undefined;
   let root: string | undefined;

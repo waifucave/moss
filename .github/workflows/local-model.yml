@@ -1,17 +1,15 @@
 name: local-model
 
-# The model MOSS runs itself, for real, on each system MOSS ships for: the agent runtime at the ref in `.github/local-model-runtime-ref` (its
-# engine isn't in a release yet) packed as its release packs it and laid over the installed one, the pinned engine and model staged as a build
+# The model MOSS runs itself, for real, on each system MOSS ships for: the pinned engine and model staged as a build
 # stages them (scripts/local-model.ts), then scripts/ci/local-model-e2e.ts: a fresh home with nothing set up, messages sent as an app sends
 # them. On Linux then scripts/ci/no-internet-e2e.ts: a provider the person has set up, on a network that goes away and comes back.
 #
 # Publishes nothing and pushes nothing. No model or engine goes into an artifact or a cache of this repository's.
 on:
   push:
-    branches: ["lane/ctl-local-model"]
+    branches: ["lane/**", "lane-int/**"]
     paths:
       - ".github/workflows/local-model.yml"
-      - ".github/local-model-runtime-ref"
       - "scripts/local-model.ts"
       - "scripts/ci/local-model-e2e.ts"
       - "scripts/ci/local-model-harness.ts"
@@ -30,42 +28,8 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  runtime:
-    name: pack the runtime
-    runs-on: ubuntu-24.04
-    timeout-minutes: 25
-    steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
-        with:
-          path: moss
-          persist-credentials: false
-      - id: ref
-        run: echo "ref=$(head -n 1 moss/.github/local-model-runtime-ref | tr -d '[:space:]')" >> "$GITHUB_OUTPUT"
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
-        with:
-          repository: waifucave/clover-sdk
-          ref: ${{ steps.ref.outputs.ref }}
-          path: runtime
-          persist-credentials: false
-      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
-        with:
-          bun-version: "1.4.2"
-      - run: sudo npm install -g pnpm@10.33.0
-      - run: pnpm install --frozen-lockfile
-        working-directory: runtime
-        env:
-          NODE_AUTH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-      - run: bun run release:pack && git rev-parse HEAD > dist/packages/commit.txt
-        working-directory: runtime
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
-        with:
-          name: runtime
-          path: runtime/dist/packages
-          retention-days: 3
-
   run:
     name: ${{ matrix.os }}
-    needs: runtime
     strategy:
       fail-fast: false
       matrix:
@@ -91,26 +55,7 @@ jobs:
       - run: bun install --frozen-lockfile
         env:
           NODE_AUTH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
-        with:
-          name: runtime
-          path: ${{ runner.temp }}/cand
-      - name: Lay the runtime over the installed packages
-        run: |
-          set -euo pipefail
-          cand="$(cd "$RUNNER_TEMP/cand" && pwd)"
-          echo "runtime commit: $(cat "$cand/commit.txt")"
-          n=0
-          for t in "$cand"/*.tgz; do
-            name="$(tar -xzOf "$t" package/package.json | jq -r .name | tr -d '\r')"
-            for d in $(find node_modules/.bun -maxdepth 4 -path "*/node_modules/$name" -type d); do
-              find "$d" -mindepth 1 -delete
-              tar -xzf "$t" -C "$d" --strip-components=1
-              echo "laid over: $name"; n=$((n + 1))
-            done
-          done
-          [ "$n" -ge 4 ]
-      - name: MOSS's own rows for the local model, on this runtime
+      - name: MOSS's own rows for the local model
         run: bun test ./test/local-model ./src/agents/tests/moss-code-local.test.ts
         working-directory: packages/core
       - name: Stage the engine and the model as a build does, in an app's resources

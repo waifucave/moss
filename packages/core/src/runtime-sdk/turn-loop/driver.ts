@@ -41,7 +41,7 @@ import { dirname, isAbsolute, join, relative, sep } from "node:path";
 import { reservedMcpServerNames } from "../../capabilities/names";
 import { query as sdkQuery, requireBrand, type CanUseTool, type HookCallbackMatcher, type McpServerConfig, type Options, type Query, type SpawnClaudeCodeProcess } from "@waifucave/clover-agent-sdk";
 import type { SandboxSettingsConfig } from "@waifucave/clover-agent-sdk";
-import type { ToolWords } from "../../local-model/sdk";
+import type { ToolWords } from "@waifucave/clover-agent-sdk";
 import type { NetworkLease, SessionNetworkFacts } from "../../fence/session-network";
 import type { EmbeddedPerCommand } from "../embedded";
 import type { Caller, Level, Os, ReplyFile, TurnOrigin } from "@waifucave/moss-protocol";

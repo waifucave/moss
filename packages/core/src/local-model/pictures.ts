@@ -6,7 +6,7 @@ import { randomBytes } from "node:crypto";
 import { open } from "node:fs/promises";
 import { sniffImageMediaType } from "../agent/stage-image";
 import { makePreview } from "../sessions/reply-files";
-import { localEngineSdk } from "./sdk";
+import { localPictureMark } from "@waifucave/clover-provider-runtime";
 
 /** What the engine reads by itself, on every system. */
 const READS: ReadonlySet<string> = new Set(["image/png", "image/jpeg", "image/gif", "image/bmp"]);
@@ -22,7 +22,7 @@ export function attachPicture(path: string): string {
   const name = randomBytes(18).toString("base64url");
   paths.set(name, path);
   if (paths.size > MAX_NAMES) paths.delete(paths.keys().next().value!);
-  return localEngineSdk()?.localPictureMark?.(name) ?? "";
+  return localPictureMark(name);
 }
 
 /** The picture a mark names; undefined: none, gone, or of a kind that can't be shown here. */

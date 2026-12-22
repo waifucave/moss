@@ -3,7 +3,7 @@
 // the model lists can read them without the engine's code.
 import type { WinterCatalog } from "@waifucave/clover-provider-catalog";
 import { chatOf } from "./reading";
-import { LOCAL_PROVIDER_ID } from "./sdk";
+import { LOCAL_PROVIDER_ID } from "@waifucave/clover-provider-runtime";
 
 export { LOCAL_PROVIDER_ID };
 

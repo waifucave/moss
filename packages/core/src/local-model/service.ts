@@ -16,7 +16,7 @@ import { LOCAL_PROVIDER_ID, setLocalModel, type LocalModelPresence } from "./add
 import { attachedPicture } from "./pictures";
 import { clearReading, readingDir, setForgetting } from "./reading";
 import { localModelFolders } from "./where";
-import { localEngineSdk, type LocalEngine, type LocalEngineDoor, type LocalEngineOptions } from "./sdk";
+import { createLocalEngine, localModelCatalog, openLocalEngineDoor, readLocalEngineFiles, type LocalEngine, type LocalEngineDoor, type LocalEngineOptions } from "@waifucave/clover-provider-runtime";
 
 export type LocalModelState =
   /** Here, and on. */
@@ -56,16 +56,14 @@ export class LocalModelService {
   /** The engine over the files, once they are found (an app installed after the engine started brings them). */
   #find(): LocalEngine | undefined {
     if (this.#engine !== undefined) return this.#engine;
-    const sdk = localEngineSdk();
-    if (sdk === undefined) return undefined;
     const o = this.#o;
     for (const dir of o.dir !== undefined ? [o.dir] : localModelFolders(o.home)) {
-      const files = sdk.readLocalEngineFiles(dir);
+      const files = readLocalEngineFiles(dir);
       if (files === undefined) continue;
       const stateDir = join(o.home, "run");
       try { mkdirSync(stateDir, { recursive: true }); } catch { /* without it a crash's leftover lets the model go by itself */ }
       setForgetting((chat) => this.#engine?.forget(chat));
-      return (this.#engine = sdk.createLocalEngine({ files, stateDir, reading: { dir: readingDir(o.home) }, ...(o.log === undefined ? {} : { log: o.log }), ...o.engine }));
+      return (this.#engine = createLocalEngine({ files, stateDir, reading: { dir: readingDir(o.home) }, ...(o.log === undefined ? {} : { log: o.log }), ...o.engine }));
     }
     return undefined;
   }
@@ -100,14 +98,14 @@ export class LocalModelService {
       this.#engine?.forgetAll();
       return;
     }
-    this.#door ??= await localEngineSdk()!.openLocalEngineDoor(this.#engine!, { picture: attachedPicture });
+    this.#door ??= await openLocalEngineDoor(this.#engine!, { picture: attachedPicture });
     this.#catalog ??= this.#describe(this.#engine!);
     setLocalModel({ model: now.model, name: now.name, baseUrl: this.#door.baseUrl, addressOf: this.#door.addressOf, ...this.#catalog });
   }
 
   /** What the model is, written where its sessions read it (`Options.modelProviders`): the engine's own run folder. */
   #describe(engine: LocalEngine): Pick<LocalModelPresence, "catalog" | "file"> {
-    const catalog = localEngineSdk()!.localModelCatalog(engine.model);
+    const catalog = localModelCatalog(engine.model);
     const text = JSON.stringify(catalog);
     const path = join(this.#o.home, "run", "local-model-catalog.json");
     mkdirSync(dirname(path), { recursive: true });

@@ -14,7 +14,7 @@ import { acpRecordEvent } from "../../sessions/wire";
 import { localModel, setLocalModel } from "../../local-model/address";
 import { keptMeanwhile } from "../../local-model/meanwhile";
 import { earlierBlock, earlierMessages, SMALL_TOOLS } from "../../local-model/profile";
-import { cleanUp, fakeLocalModel, HAS_LOCAL_ENGINE } from "../../../test/local-model/helpers";
+import { cleanUp, fakeLocalModel } from "../../../test/local-model/helpers";
 import { describeWithEmbeddedRuntime } from "../../../test/helpers/embedded-runtime";
 import { waitFor, World } from "./world";
 
@@ -60,7 +60,7 @@ const start = async (w: World, prompt: string, model?: string) => (await w.manag
   caller: { kind: "user", device: "d_user", clientMessageId: crypto.randomUUID() }, backend: MOSS_CODE_ID, root: "home/Studio/project1", prompt, ...(model === undefined ? {} : { model }),
 })).sessionId;
 
-if (HAS_LOCAL_ENGINE) describeWithEmbeddedRuntime("MOSS's coding agent and the local model", (spawn) => {
+describeWithEmbeddedRuntime("MOSS's coding agent and the local model", (spawn) => {
   test("coming back after the engine was let go: the session's conversation goes on, and what was read of it is brought back", async () => {
     const f = fakeLocalModel({ idleMs: 100 });
     await f.service.apply();
@@ -138,4 +138,3 @@ if (HAS_LOCAL_ENGINE) describeWithEmbeddedRuntime("MOSS's coding agent and the l
     } else expect(id.message).toContain("no model to answer with");
   }, 60_000);
 });
-else test.skip("the linked agent runtime has no local engine", () => {});

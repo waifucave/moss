@@ -11,9 +11,6 @@
     }
   },
   "linuxSkips": {
-    "src/agents/tests/moss-code-local.test.ts": "MOSS's coding agent on the local model: needs an agent runtime with the local engine, which no release has yet (runs in local-model.yml | MOSS's own rows for the local model, on this runtime)",
-    "test/local-model/daemon.test.ts": "a fresh home on the local model: needs an agent runtime with the local engine, which no release has yet (runs in local-model.yml | MOSS's own rows for the local model, on this runtime)",
-    "test/local-model/local-model.test.ts": "the rows that start the local engine: needs an agent runtime with the local engine, which no release has yet (runs in local-model.yml | MOSS's own rows for the local model, on this runtime)",
     "src/agents/tests/bridge-proof.e2e.test.ts": "runs only with MOSS_BRIDGE_PROOF=1, in the bridge-proof job",
     "test/cli-path/handler.test.ts": "the Windows row (moss.cmd and the user's Path, written with Windows paths) runs in ci.yml | core · Use moss in the terminal on Windows; the zsh row on macOS runs in the macOS job (the darwin-only helper); zsh and fish rows on Linux run only where the runner has them",
     "test/cli-path/windows-path.test.ts": "the registry row (a scratch value of HKCU\\Environment through PowerShell) runs in ci.yml | core · Use moss in the terminal on Windows",

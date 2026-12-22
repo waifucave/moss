@@ -2,15 +2,11 @@ import { spawn } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import * as runtime from "@waifucave/clover-provider-runtime";
+import { writeLocalEngineManifest } from "@waifucave/clover-provider-runtime";
 import { LocalModelService } from "../../src/local-model/service";
 import { MOSS_LOCAL_MODEL } from "../../src/local-model/model";
-import { localEngineSdk } from "../../src/local-model/sdk";
 
 const GIB = 1024 ** 3;
-
-/** Whether the linked agent runtime has the local engine (`local-model/sdk.ts`): the rows that run it need one that does. */
-export const HAS_LOCAL_ENGINE = localEngineSdk() !== undefined;
 
 const cleanups: (() => unknown)[] = [];
 export const cleanUpWith = (fn: () => unknown): void => { cleanups.push(fn); };
@@ -24,12 +20,11 @@ export function temp(): string {
 /** A staged folder as a build has it, with empty files in place of the engine and the weights. */
 export function stagedFolder(): string {
   const dir = temp();
-  const sdk = runtime as unknown as { writeLocalEngineManifest(dir: string, model: unknown): void };
   mkdirSync(join(dir, "engine"));
   mkdirSync(join(dir, "model"));
   writeFileSync(join(dir, "engine", process.platform === "win32" ? "llama-server.exe" : "llama-server"), "");
   for (const f of [MOSS_LOCAL_MODEL.weights, MOSS_LOCAL_MODEL.vision]) writeFileSync(join(dir, "model", f.name), "");
-  sdk.writeLocalEngineManifest(dir, MOSS_LOCAL_MODEL);
+  writeLocalEngineManifest(dir, MOSS_LOCAL_MODEL);
   return dir;
 }
 
