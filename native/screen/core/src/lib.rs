@@ -8,6 +8,7 @@ pub mod input;
 pub mod keymap;
 pub mod pacer;
 pub mod pictures;
+pub mod refiner;
 pub mod scaling;
 pub mod stills;
 pub mod wire;

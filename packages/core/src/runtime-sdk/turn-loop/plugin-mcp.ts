@@ -164,7 +164,7 @@ class ChannelClient {
         if (!channel.closed) channel.close();
         throw new ContractError("closed", "the plugin's MCP channel was closed");
       }
-      this.#off = channel.onMessage((m) => { if (!this.#asked(channel, m)) this.#answer(m); });
+      this.#off = channel.onMessage((m) => blocking("plugin MCP: an answer taken", () => { if (!this.#asked(channel, m)) this.#answer(m); }));
       this.#channel = channel;
       try {
         const asks = this.asks;

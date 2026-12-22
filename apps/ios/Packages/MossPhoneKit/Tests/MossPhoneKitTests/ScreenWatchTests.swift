@@ -76,7 +76,7 @@ final class ScreenWatchTests: XCTestCase {
         await c.setScreenRelayed(true)
         let (m, _) = await live(c)
         XCTAssertTrue(m.relayed)
-        XCTAssertEqual(ScreenWatchModel.relayWords, "Connected through a slow relay: video is not available")
+        XCTAssertEqual(ScreenWatchModel.relayWords, "Less detail: the connection goes through a relay")
         m.stop()
         let (plain, _) = await live(fake())
         XCTAssertFalse(plain.relayed)

@@ -18,16 +18,18 @@
 import { randomBytes } from "node:crypto";
 import { z } from "zod";
 import {
-  SCREEN_CONTROL_LINE_MAX, SCREEN_STREAM_LABEL, SCREEN_WINDOW_DEFAULT, SCREEN_WINDOW_MAX, ScreenControlEvent, type ScreenControlNotice, ScreenInput,
-  type ScreenDisplay, type ScreenEndReason, type ScreenOs,
+  SCREEN_CONTROL_LINE_MAX, SCREEN_STREAM_LABEL, SCREEN_WINDOW_DEFAULT, SCREEN_WINDOW_MAX, type ScreenControlClip, ScreenControlEvent, ScreenViewerClip, type ScreenControlMark, type ScreenControlNotice, type ScreenControlStats, ScreenInput, ScreenViewerNote,
+  type ScreenDisplay, type ScreenEndReason, type ScreenLimit, type ScreenOs, type LinkPath,
 } from "@waifucave/moss-protocol";
 import type { DeviceRegistry } from "../contracts/device-registry";
 import type { Link, LinkStream, LinkTransport } from "../contracts/link-transport";
 import { decodeStreamFrame, encodeStreamFrame } from "../browser/stream";
+import { CLIPBOARD_ASKED, type Clip, ClipReader, clipBytes, clipParts, clipProblem } from "./clip";
 import { ScreenAckReader } from "./ack";
-import { DEFAULT_HELPER_TIMEOUTS, HelperClient, type HelperTimeouts, type ScreenHelperStart } from "./helper";
+import { DEFAULT_HELPER_TIMEOUTS, HelperClient, HelperError, type HelperTimeouts, type ScreenHelperStart } from "./helper";
 import { NO_DESKTOP_SESSION } from "./desktop-session";
 import { ACCESSIBILITY_OFF, PERMISSION_STOPPED, SCREEN_RECORDING_OFF, type ScreenGrants, type ScreenPermissionsAnswer } from "./permissions";
+import { reportWords, type ScreenReport } from "./report";
 import { validRestoreToken } from "./restore-token";
 import { FRAME_KIND, peekFrame, type FrameHead } from "./wire";
 
@@ -66,24 +68,32 @@ export interface ScreenTuning {
   ackSlowMs: number;
   /** The frame rate asked of the helper. */
   fps: number;
-  /** A relayed link (about 92 KB/s) carries no video: stills. The bitrate its pacing thresholds assume and the most a caller
-   *  may ask for, the pictures' scale, rate and JPEG quality, and the viewer's window when it asks for none. */
-  relayKbps: number;
+  /** A relayed link (about 92 KB/s, through a relay others use too) carries a smaller video: at most this many kilobits a second whatever the
+   *  viewer asks, this rate, this width, and this window when it asks for none. */
   relayMaxKbps: number;
-  relayScale: number;
+  relayFps: number;
+  relayMaxWidth: number;
+  /** A link that is direct again this long gets the full video back. */
+  directAgainMs: number;
+  /** Stills (a preview's): the bitrate their pacing assumes, their scale, rate and JPEG quality. */
+  stillsKbps: number;
+  stillsScale: number;
   stillsFps: number;
   stillsQuality: number;
   relayWindow: number;
-  /** The helper's own ack window. The per-viewer windows are the engine's, so this is only room for them. */
+  /** The ack window the helper gets for stills. For video it gets the viewer's own: the helper then holds a picture back before it is encoded, and
+   *  the engine's window for that viewer never has to throw one away. */
   helperWindow: number;
   /** The helper is shut down this long after the last viewer (or display list) is done with it. */
   idleMs: number;
   /** A control stream's unsent cursor bytes past this: cursor moves are skipped for that viewer. */
   controlBacklogMax: number;
+  /** A screen that gave fewer pictures than this in a second changes no more often: `quiet`. */
+  quietFps: number;
 }
 
 export const DEFAULT_SCREEN_TUNING: ScreenTuning = {
-  defaultKbps: 6000,
+  defaultKbps: 20_000,
   minKbps: 100,
   lowerFactor: 0.7,
   lowerEveryMs: 250,
@@ -97,15 +107,19 @@ export const DEFAULT_SCREEN_TUNING: ScreenTuning = {
   ackTimeoutMs: 5000,
   ackSlowMs: 400,
   fps: 60,
-  relayKbps: 450,
   relayMaxKbps: 600,
-  relayScale: 0.5,
+  relayFps: 20,
+  relayMaxWidth: 1280,
+  directAgainMs: 5000,
+  stillsKbps: 450,
+  stillsScale: 0.5,
   stillsFps: 1,
   stillsQuality: 0.6,
-  relayWindow: 1,
+  relayWindow: 4,
   helperWindow: SCREEN_WINDOW_MAX,
   idleMs: 30_000,
   controlBacklogMax: 64 * 1024,
+  quietFps: 20,
 };
 
 export interface ScreenHostOptions {
@@ -156,6 +170,10 @@ interface Control {
   buttons: Map<string, { x: number; y: number }>;
   keys: Map<number, string[] | undefined>;
   ignored: number;
+  /** When this viewer last pressed something, whether it takes what is copied here, and what of a paste has come. */
+  pressedAt: number;
+  clips: boolean;
+  clip: ClipReader;
   /** The one line that says control needs Accessibility has been written to this stream. */
   noticed: boolean;
   /** The helper's own notices written to this stream, by text, and when: the same text is not written again within `NOTICE_REPEAT_MS`. */
@@ -169,10 +187,24 @@ interface Viewer {
   link: LinkStream;
   window: number;
   maxKbps: number;
+  /** The ceiling it has on a link that isn't relayed. */
+  fullKbps: number;
   kbps: number;
   /** The link to this device runs through a relay. */
   relayed: boolean;
-  /** What the capture sends it: video, or stills (a relayed link's, or a capture another viewer's relay made stills). */
+  /** Running while its link is direct again and not yet taken as such. */
+  directTimer?: ReturnType<typeof setTimeout>;
+  /** Which way that link runs now, as the link says it. */
+  path: LinkPath;
+  /** When the session began, and what had been sent when the last second's numbers were taken. */
+  since: number;
+  counted: { at: number; sent: number };
+  /** The acks of the last second: how many, and how long after their pictures were sent; and the mean last told. */
+  round: { n: number; ms: number };
+  roundMs?: number;
+  /** What the viewer last said it sees. */
+  report?: ScreenReport;
+  /** What the capture sends it: video, or stills (a preview's). */
   mode: CaptureMode;
   backlog: number;
   configSent: boolean;
@@ -190,6 +222,8 @@ interface Viewer {
   offEnd: () => void;
   control?: Control;
   sent: number;
+  /** The pictures' bytes sent to it. */
+  bytes: number;
   dropped: number;
   lowered: number;
   raised: number;
@@ -205,8 +239,12 @@ export type CaptureMode = "video" | "stills";
 
 interface Capture {
   display: ScreenDisplay;
-  /** What the helper is capturing for: video (H.264), or stills (JPEG pictures). One capture serves every viewer, so one relayed viewer makes it stills for all. */
+  /** What the helper is capturing for: video (H.264), or stills (JPEG pictures). */
   mode: CaptureMode;
+  /** The video is the smaller one a relayed link carries. One capture serves every viewer, so one relayed viewer makes it so for all. */
+  narrow: boolean;
+  /** The helper was told to begin anew: what it still sends of the stream before is dropped. */
+  restarting?: boolean;
   viewers: Set<Viewer>;
   /** Resolves (never rejects) with whether the helper started it. */
   started: Promise<boolean>;
@@ -219,12 +257,28 @@ interface Capture {
   frames: Map<number, FrameRec>;
   /** The helper's `waiting` line while its start waits on someone at the computer (a Wayland desktop's own dialog); cleared once it starts. */
   waiting?: string;
+  /** The helper sends stills though video was asked: it has no encoder. */
+  noEncoder?: boolean;
+  /** The helper's own totals at its last `stats`: pictures the screen gave, and pictures its encoder could not take. */
+  told?: { captured: number; busy: number };
+  toldAt?: number;
+  /** What the helper last said of the session its pictures come from. */
+  locked?: boolean;
+  otherUser?: boolean;
+  /** Pictures the screen gave in the last second told. */
+  changed?: number;
+  /** The bitrate the helper encodes at, how often it had lowered it, and when it last did: the acks came late. */
+  pace?: { kbps: number; lowered: number; at?: number };
+  /** From the screen's change to the encoded picture, as the helper last said it. */
+  encodeMs?: number;
+  /** The least time between a picture's stamp and its arrival here, in microseconds: what turns this clock into the stream's. */
+  clockUs?: number;
   /** Resolves when the helper says it is waiting (a watch is then answered, and its viewers wait for the picture). */
   waitingSeen?: Promise<void>;
 }
 
 /** What `screen.watch` answers: the session, the display, the window, `relayed: true` on a relayed link, and `mode: "stills"` when
- *  the pictures are stills (always on a relayed link). */
+ *  the pictures are stills. */
 export interface WatchAnswer {
   stream: string;
   display: number;
@@ -247,9 +301,21 @@ export function helperNotice(note: unknown): string | undefined {
   return plain === "" ? undefined : plain;
 }
 const MAX_SHAPES = 64;
+/** A link that made the helper lower its bitrate is called slow for this long after. */
+const SLOW_SAID_MS = 5000;
 /** Input refused for want of Accessibility re-reads the grants at most this often, and holds at most this many inputs while it does. */
 export const GRANTS_REREAD_MS = 2000;
+/** An answer about the grants kept for a caller that doesn't need the state of this moment (the settings list, read again and again). */
+export const GRANTS_KEPT_MS = 5 * 60_000;
+/** A clipboard that changes this soon after a viewer's press is taken for what the person copied by it. */
+const COPIED_WITHIN_MS = 3_000;
+const CLIP_ECHO_MS = 5_000;
+
+/** What waits its turn to the helper: an input, or something pasted, which must be on the clipboard before the paste keys come. */
+type HeldInput = ScreenInput | { kind: "clip"; clip: Clip };
 const HELD_INPUT_MAX = 64;
+/** The person is at work while their last input is no older than this. */
+const INPUT_RECENT_MS = 10_000;
 /** The same helper notice is not written again to one control stream within this long. */
 export const NOTICE_REPEAT_MS = 10_000;
 
@@ -278,7 +344,13 @@ export class ScreenHost {
   private grants: ScreenGrants | undefined;
   /** When the grants were last read, and (while a re-read for input is in flight) the input that waits for it, in order. */
   private grantsReadAt = Number.NEGATIVE_INFINITY;
-  private inputAwaitingGrants: { v: Viewer; c: Control; input: ScreenInput }[] | undefined;
+  private inputAt = Number.NEGATIVE_INFINITY;
+  private inputAwaitingGrants: { v: Viewer; c: Control; input: HeldInput }[] | undefined;
+  /** Whom the clipboard is being read for. */
+  private clipFor: { v: Viewer; c: Control } | undefined;
+  private clipId = 0;
+  /** What last went over, either way, and when: the same coming back at once is an echo (Apple's clipboard shared between his Macs), not a new copy. */
+  private clipLast: { data: string; at: number } | undefined;
 
   constructor(private readonly opts: ScreenHostOptions) {
     this.tuning = { ...DEFAULT_SCREEN_TUNING, ...opts.tuning };
@@ -286,8 +358,10 @@ export class ScreenHost {
     this.now = opts.now ?? Date.now;
     this.newId = opts.newId ?? (() => `sc_${randomBytes(9).toString("base64url")}`);
     this.offWatch = opts.transport.watch((view) => {
-      if (!view.up) this.deviceGone(view.peer);
-      else if (view.path === "relay") this.relayedNow(view.peer);
+      if (!view.up) return this.deviceGone(view.peer);
+      if (view.path !== undefined) for (const v of this.viewers.values()) if (v.device === view.peer) v.path = view.path;
+      if (view.path === "relay") this.relayedNow(view.peer);
+      else if (view.path !== undefined) this.directNow(view.peer);
     });
     this.offDevices = opts.devices?.watch((change) => { if (change.type === "revoked") this.deviceGone(change.id); });
   }
@@ -322,14 +396,46 @@ export class ScreenHost {
     }
   }
 
-  /** `screen.permissions`: what macOS has granted the helper (MOSS Screen). Reads only, never a prompt. */
-  permissions(): Promise<ScreenPermissionsAnswer> {
-    return this.grantsAnswer(false);
+  /** `screen.permissions`: what macOS has granted the helper (MOSS Screen). Reads only, never a prompt. `kept`: an answer of the last minutes will
+   *  do, so a reader that comes every few seconds starts nothing. */
+  async permissions(o: { kept?: boolean } = {}): Promise<ScreenPermissionsAnswer> {
+    const k = this.kept;
+    // While the guide is open its own readings are the answer: a copy of the helper started beside it may be the one macOS wants to quit.
+    if (k !== undefined && (this.guides > 0 || (o.kept === true && this.now() - k.at < GRANTS_KEPT_MS))) return k.answer;
+    const read = this.unavailable === undefined ? (this.opts.helper as ScreenHelperStart).grants : undefined;
+    if (read === undefined) return this.grantsAnswer(false);
+    const answer = await read().then((g): ScreenPermissionsAnswer => ({ available: true, ...g }),
+      (e: unknown) => ({ available: false, reason: e instanceof Error ? e.message : "the screen helper didn't answer", screenRecording: false, accessibility: false }));
+    this.kept = { at: this.now(), answer };
+    return answer;
   }
 
-  /** `screen.ask`: asks macOS for the grants (its own prompts) and answers as `permissions` does. Only for a person's own press. */
-  ask(): Promise<ScreenPermissionsAnswer> {
-    return this.grantsAnswer(true);
+  /** `screen.ask`: the person's own press. On a Mac it opens the helper's guide, which asks macOS and takes them through its lists, and answers with
+   *  what holds now; elsewhere (a Wayland desktop) the helper raises the desktop's own dialog. */
+  async ask(): Promise<ScreenPermissionsAnswer> {
+    const guide = this.unavailable === undefined ? (this.opts.helper as ScreenHelperStart).guide : undefined;
+    if (guide === undefined) return this.grantsAnswer(true);
+    const now = await this.permissions();
+    if (!now.available || (now.screenRecording && now.accessibility && now.limited !== true)) return now;
+    // The helper is put away while the person is at macOS's lists, unless someone is watching.
+    if (this.viewers.size === 0 && this.busy === 0) {
+      const helper = this.helper;
+      this.helper = undefined;
+      this.grants = undefined;
+      helper?.shutdown();
+    }
+    this.guides++;
+    try {
+      const { ended } = await guide({
+        grants: (g) => { this.kept = { at: this.now(), answer: { available: true, ...g } }; },
+        did: (line) => this.opts.log?.(`permission window: ${line}`),
+      });
+      void ended.then(() => { this.guides--; });
+    } catch (e) {
+      this.guides--;
+      return { ...now, available: false, reason: e instanceof Error ? e.message : "MOSS Screen's window couldn't be opened" };
+    }
+    return now;
   }
 
   /** The answer, with the kind of computer (and, on Linux, which desktop path) added where it isn't a Mac: a Mac's answer is unchanged. */
@@ -421,6 +527,10 @@ export class ScreenHost {
     this.dialogHold = release;
   }
 
+  private kept: { at: number; answer: ScreenPermissionsAnswer } | undefined;
+  /** The permission windows open now: a second press starts one that brings the first to the front and ends. */
+  private guides = 0;
+
   // macOS may keep reporting a pre-grant value for this process. Replace only an idle
   // Mac helper, once per read. Never repeat the prompt on its replacement.
   private refreshPending = false;
@@ -491,7 +601,7 @@ export class ScreenHost {
     }
     const control: Control = {
       stream, backlog: 0, lines: new LineReader(SCREEN_CONTROL_LINE_MAX), offData: () => {}, offEnd: () => {},
-      buttons: new Map(), keys: new Map(), ignored: 0, noticed: false, said: new Map(),
+      buttons: new Map(), keys: new Map(), ignored: 0, noticed: false, said: new Map(), pressedAt: Number.NEGATIVE_INFINITY, clips: false, clip: new ClipReader(),
     };
     v.control = control;
     control.offData = stream.onData((bytes) => this.onControlData(v, control, bytes));
@@ -584,34 +694,36 @@ export class ScreenHost {
     if (this.capture !== undefined && this.capture.display.id !== display.id) {
       throw new ScreenError("busy", `this environment's display ${this.capture.display.id} is being watched: one display at a time, until its viewers have gone`);
     }
-    // A relayed link carries about 92 KB/s: no video, but still pictures (JPEG, half size, one a second). The capture is one for
-    // every viewer, so a relayed viewer makes it stills for the others too, until its viewers have gone.
-    const relayed = link.view().path === "relay";
+    // A relayed link carries about 92 KB/s: a smaller video, held to a ceiling. The capture is one for every viewer, so while a relayed one
+    // watches, the others get the smaller video too.
+    const path = link.view().path ?? "direct";
+    const relayed = path === "relay";
     const t = this.tuning;
     const window = a.window === undefined && relayed ? t.relayWindow : windowOf(a.window);
-    const maxKbps = relayed
-      ? Math.max(t.minKbps, Math.min(t.relayMaxKbps, Math.round(a.maxKbps ?? t.relayKbps)))
-      : Math.max(t.minKbps, Math.round(a.maxKbps ?? t.defaultKbps));
-    const mode: CaptureMode = relayed || (!this.capture && a.preview) || this.capture?.mode === "stills" ? "stills" : "video";
+    const fullKbps = Math.max(t.minKbps, Math.round(a.maxKbps ?? t.defaultKbps));
+    const maxKbps = relayed ? Math.min(t.relayMaxKbps, fullKbps) : fullKbps;
+    const mode: CaptureMode = (!this.capture && a.preview) || this.capture?.mode === "stills" ? "stills" : "video";
     const id = this.newId();
     const stream = link.openStream(SCREEN_STREAM_LABEL, "screenshots", { v: 1, stream: id, display: display.id, acks: true, window, ...(relayed ? { relayed: true } : {}), ...(mode === "stills" ? { mode: "stills" } : {}) });
     const viewer: Viewer = {
-      id, device: a.device, display: display.id, link: stream, window, maxKbps, kbps: maxKbps, relayed, mode, backlog: 0, configSent: false, needKey: true,
+      id, device: a.device, display: display.id, link: stream, window, maxKbps, fullKbps, kbps: maxKbps, relayed, path, since: this.now(), counted: { at: this.now(), sent: 0 }, round: { n: 0, ms: 0 }, mode, backlog: 0, configSent: false, needKey: true,
       calmSince: this.now(), unacked: [], acks: new ScreenAckReader(), live: false, done: false, offData: () => {}, offEnd: () => {},
-      sent: 0, dropped: 0, lowered: 0, raised: 0,
+      sent: 0, bytes: 0, dropped: 0, lowered: 0, raised: 0,
     };
     viewer.offData = stream.onData((bytes) => this.onAck(viewer, bytes));
     viewer.offEnd = stream.onEnd(() => this.removeViewer(viewer, "gone"));
     let cap = this.capture;
     const fresh = cap === undefined;
     if (cap === undefined) {
-      const made: Capture = { display, mode, viewers: new Set(), started: Promise.resolve(false), kbps: maxKbps, frames: new Map() };
-      made.started = this.startCapture(helper, made, maxKbps);
+      const made: Capture = { display, mode, narrow: relayed, viewers: new Set(), started: Promise.resolve(false), kbps: maxKbps, frames: new Map() };
+      made.started = this.startCapture(helper, made, maxKbps, window);
       this.capture = made;
       cap = made;
-    } else if (cap.mode === "video" && mode === "stills") {
-      // A relayed viewer joins a running video capture: it goes stills, for everyone watching, with a brief gap.
-      this.restartAsStills(helper, cap, false);
+    } else if (cap.mode === "video" && relayed && !cap.narrow) {
+      // A relayed viewer joins a running full video: it goes smaller, for everyone watching, with a brief gap.
+      cap.narrow = true;
+      cap.kbps = Math.min(cap.kbps, maxKbps);
+      this.restart(helper, cap, "a relayed viewer joined: the video is made smaller");
     }
     cap.viewers.add(viewer);
     this.viewers.set(id, viewer);
@@ -643,31 +755,65 @@ export class ScreenHost {
     }
     if (viewer.done) throw new ScreenError("failed", "the screen session ended before it began");
     viewer.live = true;
+    this.opts.log?.(`watch ${viewer.id} of display ${display.id} started: ${viewer.mode}, ${viewer.path}, at most ${viewer.maxKbps} kbps, window ${viewer.window}`);
     return answerOf(viewer);
   }
 
-  /** A device's link now runs through a relay: its sessions are marked, and a capture that is sending video goes stills (a brief gap), for
-   *  every viewer on it. A link that goes back to a direct path changes nothing until the next watch. */
+  /** A device's link now runs through a relay: its sessions are marked, and a capture that is sending the full video goes smaller (a brief gap), for
+   *  every viewer on it. */
   private relayedNow(device: string): void {
     const cap = this.capture;
     let any = false;
     for (const v of this.viewers.values()) {
-      if (v.device !== device || v.relayed || v.done) continue;
+      if (v.device !== device || v.done) continue;
+      clearTimeout(v.directTimer);
+      v.directTimer = undefined;
+      if (v.relayed) continue;
       v.relayed = true;
       v.maxKbps = Math.min(v.maxKbps, this.tuning.relayMaxKbps);
       v.kbps = Math.min(v.kbps, v.maxKbps);
       any = true;
     }
     const helper = this.helper;
-    if (any && cap !== undefined && helper !== undefined && cap.mode === "video") this.restartAsStills(helper, cap, true);
+    if (!any || cap === undefined || helper === undefined || cap.mode !== "video" || cap.narrow) return;
+    cap.narrow = true;
+    cap.kbps = Math.min(cap.kbps, this.tuning.relayMaxKbps);
+    this.restart(helper, cap, "a link fell back to a relay: the video is made smaller");
   }
 
-  /** The helper's `start` for `cap`, in its mode: H.264 at `maxKbps`, or JPEG stills at the relay's scale, rate and quality. Resolves (never rejects) with whether it started. */
-  private startCapture(helper: HelperClient, cap: Capture, maxKbps: number): Promise<boolean> {
+  /** A device's link is direct: once it has stayed so for a while, its sessions get their own ceiling back, and with no relayed viewer left the
+   *  capture gives the full video again. */
+  private directNow(device: string): void {
+    for (const v of this.viewers.values()) {
+      if (v.device !== device || !v.relayed || v.done || v.directTimer !== undefined) continue;
+      v.directTimer = setTimeout(() => {
+        v.directTimer = undefined;
+        if (v.done) return;
+        v.relayed = false;
+        v.maxKbps = v.kbps = v.fullKbps;
+        v.calmSince = this.now();
+        const cap = this.capture;
+        if (cap !== undefined && cap.viewers.has(v) && !this.widen(cap, "the link is direct again: the full video")) this.syncKbps(cap);
+      }, this.tuning.directAgainMs);
+      (v.directTimer as { unref?: () => void }).unref?.();
+    }
+  }
+
+  /** The full video again when no relayed viewer is left on a smaller one. Whether it was begun. */
+  private widen(cap: Capture, why: string): boolean {
+    if (this.helper === undefined || cap.mode !== "video" || !cap.narrow || [...cap.viewers].some((v) => v.relayed)) return false;
+    cap.narrow = false;
+    cap.kbps = Math.min(...[...cap.viewers].map((v) => v.kbps));
+    this.restart(this.helper, cap, why);
+    return true;
+  }
+
+  /** The helper's `start` for `cap`: H.264 at `maxKbps`, smaller for a relay, or JPEG stills. Resolves (never rejects) with whether it started. */
+  private startCapture(helper: HelperClient, cap: Capture, maxKbps: number, window = this.tuning.helperWindow): Promise<boolean> {
     const t = this.tuning;
     const base = cap.mode === "stills"
-      ? { display: cap.display.id, maxKbps: t.relayKbps, fps: t.stillsFps, window: t.helperWindow, codec: "jpeg" as const, scale: t.relayScale, quality: t.stillsQuality }
-      : { display: cap.display.id, maxKbps, fps: t.fps, window: t.helperWindow };
+      ? { display: cap.display.id, maxKbps: t.stillsKbps, fps: t.stillsFps, window: t.helperWindow, codec: "jpeg" as const, scale: t.stillsScale, quality: t.stillsQuality }
+      : { display: cap.display.id, maxKbps, fps: cap.narrow ? t.relayFps : t.fps, window, ...(cap.narrow ? { maxWidth: t.relayMaxWidth } : {}) };
     const args = { ...base, ...this.tokenField() };
     let seen: () => void = () => {};
     cap.waitingSeen = new Promise<void>((r) => { seen = r; });
@@ -686,28 +832,37 @@ export class ScreenHost {
       },
       (e: unknown) => {
         cap.startError = e instanceof Error ? e.message : "the screen helper couldn't start the capture";
+        // One that doesn't even answer is stuck: the next try gets a new one.
+        if (e instanceof HelperError && e.silent && this.helper === helper) {
+          this.opts.log?.("the screen helper didn't answer a start: it is replaced");
+          this.helper = undefined;
+          this.grants = undefined;
+          helper.shutdown();
+        }
         return false;
       },
     );
   }
 
-  /** Replaces a running video capture with stills: every viewer waits for the new stream's config, and the helper (told to start again) doesn't end the old stream, so nobody is told it ended. */
-  private restartAsStills(helper: HelperClient, cap: Capture, fromFallback: boolean): void {
-    cap.mode = "stills";
+  /** Begins a running video capture anew, at what `cap` now says: every viewer waits for the new stream's config, and the helper (told to start again) doesn't end the old stream, so nobody is told it ended. */
+  private restart(helper: HelperClient, cap: Capture, why: string): void {
+    cap.restarting = true;
+    cap.told = undefined;
+    cap.pace = undefined;
+    cap.clockUs = undefined;
     cap.config = undefined;
     cap.keyAskedAt = undefined;
     cap.frames.clear();
     for (const v of cap.viewers) {
-      v.mode = "stills";
       v.unacked.length = 0;
       v.configSent = false;
       v.needKey = true;
       v.backlog = 0;
     }
-    this.opts.log?.(fromFallback ? "a link fell back to a relay: the capture goes to stills" : "a relayed viewer joined: the capture goes to stills");
+    this.opts.log?.(why);
     cap.started = this.startCapture(helper, cap, cap.kbps);
     // A restart the helper can't make ends every viewer on it, told (the same path either way a capture is restarted).
-    void cap.started.then((ok) => { if (!ok && this.capture === cap) this.failCapture(cap, cap.startError ?? "the screen helper couldn't start stills", "failed"); });
+    void cap.started.then((ok) => { if (!ok && this.capture === cap) this.failCapture(cap, cap.startError ?? "the screen helper couldn't start again", "failed"); });
   }
 
   // -----------------------------------------------------------------------------------------------
@@ -717,6 +872,8 @@ export class ScreenHost {
   private ensureHelper(): Promise<HelperClient> {
     if (this.closed) return Promise.reject(new ScreenError("closed", "this environment's screen control is closing"));
     if (this.helper !== undefined && !this.helper.closed) return Promise.resolve(this.helper);
+    // The person is allowing screen viewing at this moment: nothing can be seen before that, and no copy of the helper runs meanwhile.
+    if (this.guides > 0 && this.kept?.answer.screenRecording === false) return Promise.reject(new ScreenError("unavailable", SCREEN_RECORDING_OFF));
     if (this.helperUp !== undefined) return this.helperUp;
     const choice = this.opts.helper;
     if ("unavailable" in choice) return Promise.reject(new ScreenError("unavailable", choice.unavailable));
@@ -729,7 +886,8 @@ export class ScreenHost {
           choice.spawn,
           {
             video: (frame) => { if (this.helper === client) this.onVideo(frame); },
-            event: (ev) => { if (this.helper === client) this.onEvent(ev); },
+            // The pointer's first shape comes with `ready`, before this helper is the one in use, and each shape is said once.
+            event: (ev) => { if (this.helper === client || (this.helper === undefined && (ev.ev === "cursorShape" || ev.ev === "cursor"))) this.onEvent(ev); },
             closed: (why) => this.onHelperClosed(client, why),
             log: (line) => this.opts.log?.(line),
             fault: (e) => this.opts.log?.(`helper: a handler threw: ${e instanceof Error ? e.message.slice(0, 200) : "an error"}`),
@@ -786,11 +944,21 @@ export class ScreenHost {
         if (cap !== undefined) this.failCapture(cap, `the screen capture stopped${typeof ev.reason === "string" ? ` (${ev.reason})` : ""}`, ev.reason === "failed" ? "failed" : "stopped");
         return;
       }
+      case "started": {
+        const cap = this.capture;
+        if (cap !== undefined) cap.restarting = false;
+        if (cap !== undefined && cap.mode === "video" && ev.codec === "jpeg") cap.noEncoder = true;
+        this.opts.log?.(`capture started: ${Number(ev.width) || 0}x${Number(ev.height) || 0}, ${typeof ev.codec === "string" ? ev.codec.slice(0, 16) : "video"}, encoder ${typeof ev.encoder === "string" ? ev.encoder.slice(0, 100) : "not named"}${ev.hardware === true ? " (hardware)" : ""}`);
+        return;
+      }
+      case "stats":
+        this.onHelperStats(ev);
+        return;
       case "cursor":
         if (typeof ev.x === "number" && typeof ev.y === "number" && typeof ev.shapeId === "string") this.onCursor({ x: ev.x, y: ev.y, shapeId: ev.shapeId });
         return;
       case "cursorShape": {
-        const shape = ScreenControlEvent.safeParse({ ev: "cursorShape", shapeId: ev.shapeId, png: ev.png, hotspot: ev.hotspot });
+        const shape = ScreenControlEvent.safeParse({ ev: "cursorShape", shapeId: ev.shapeId, png: ev.png, hotspot: ev.hotspot, sharp: ev.sharp });
         if (shape.success && shape.data.ev === "cursorShape") this.onShape(shape.data);
         return;
       }
@@ -801,6 +969,42 @@ export class ScreenHost {
         const cap = this.capture;
         if (cap === undefined) return;
         for (const v of cap.viewers) if (v.control !== undefined) this.noticeTo(v.control, text);
+        return;
+      }
+      case "clipboardChanged": {
+        // Read only for the viewer whose own press just now may have copied: nobody's copy at this computer goes anywhere.
+        let of: { v: Viewer; c: Control } | undefined;
+        for (const v of this.capture?.viewers ?? []) {
+          const c = v.control;
+          if (c?.clips === true && this.now() - c.pressedAt <= COPIED_WITHIN_MS && (of === undefined || c.pressedAt > of.c.pressedAt)) of = { v, c };
+        }
+        // A copy of someone at that computer meanwhile isn't sent, not even when an earlier question is answered only now.
+        this.clipFor = of;
+        if (of !== undefined) this.helper?.send({ op: "clipboardRead" });
+        return;
+      }
+      case "clipboard": {
+        const of = this.clipFor;
+        // A question of macOS's would stand on the screen he sees; what he copied comes once it can be read.
+        if (ev.none === "asking") {
+          if (of !== undefined && of.v.control === of.c) this.writeLine(of.c, JSON.stringify({ ev: "notice", text: CLIPBOARD_ASKED, brief: true } satisfies ScreenControlNotice));
+          return;
+        }
+        this.clipFor = undefined;
+        if (of === undefined || of.v.control !== of.c) return;
+        if (typeof ev.data !== "string" || (ev.type !== "text" && ev.type !== "png")) {
+          const why = ev.none === "files" ? "Files aren't copied between the two screens." : ev.none === "denied" ? "macOS doesn't let MOSS Screen read the clipboard there. System Settings there, Privacy & Security, allows it." : ev.none === "large" ? clipProblem("text", Number.MAX_SAFE_INTEGER, false) : undefined;
+          if (why !== undefined) this.writeLine(of.c, JSON.stringify({ ev: "notice", text: why, brief: true } satisfies ScreenControlNotice));
+          return;
+        }
+        const clip: Clip = { type: ev.type, data: ev.data };
+        const last = this.clipLast;
+        this.clipLast = { data: clip.data, at: this.now() };
+        if (last !== undefined && last.data === clip.data && this.now() - last.at < CLIP_ECHO_MS) return;
+        const problem = clipProblem(clip.type, clipBytes(clip.data), of.v.relayed);
+        if (problem !== undefined) { this.writeLine(of.c, JSON.stringify({ ev: "notice", text: problem, brief: true } satisfies ScreenControlNotice)); return; }
+        this.opts.log?.(`watch ${of.v.id}: ${clip.type === "png" ? "a picture" : "text"} copied here, ${clipBytes(clip.data)} bytes`);
+        void this.sendClip(of.c, clip);
         return;
       }
       case "restoreToken": {
@@ -825,6 +1029,14 @@ export class ScreenHost {
     }
   }
 
+  /** One line at a time, so what else the control stream carries goes between them. */
+  private async sendClip(c: Control, clip: Clip): Promise<void> {
+    this.clipId = (this.clipId + 1) % 2 ** 31;
+    for (const part of clipParts(this.clipId, clip)) {
+      try { await c.stream.write(utf8.encode(`${JSON.stringify({ ev: "clip", ...part } satisfies ScreenControlClip)}\n`)); } catch { return; }
+    }
+  }
+
   /** The helper's capture or process ended on its own: its viewers are told and go. */
   private failCapture(cap: Capture, why: string, reason: ScreenEndReason): void {
     if (this.capture === cap) {
@@ -846,12 +1058,12 @@ export class ScreenHost {
       this.opts.log?.("helper: a video message that is not a stream frame was dropped");
       return;
     }
-    if (cap === undefined) return;
+    // Of a stream that is being replaced nothing is sent on: the viewers wait for the new one's config.
+    if (cap === undefined || (cap.restarting === true && head.kind !== FRAME_KIND.ended)) return;
     switch (head.kind) {
       case FRAME_KIND.config: {
-        // The config of the stream the capture is now in: one of the old mode still in the pipe at a restart is dropped.
-        const codec = configCodec(frame);
-        if (codec !== undefined && (codec === "jpeg") !== (cap.mode === "stills")) return;
+        // Stills where video was asked are a helper with no encoder: its pictures are shown as they are.
+        if (configCodec(frame) === "jpeg" && cap.mode === "video") cap.noEncoder = true;
         cap.config = frame;
         for (const v of cap.viewers) {
           this.send(v, frame, head);
@@ -884,6 +1096,7 @@ export class ScreenHost {
 
   private frame(cap: Capture, bytes: Uint8Array, head: FrameHead): void {
     const now = this.now();
+    cap.clockUs = Math.min(cap.clockUs ?? Infinity, now * 1000 - head.timestamp);
     if (head.key) cap.keyAskedAt = undefined;
     const rec: FrameRec = { acked: false, receivers: new Set() };
     for (const v of cap.viewers) {
@@ -945,6 +1158,7 @@ export class ScreenHost {
     if (head.kind === FRAME_KIND.config) v.configSent = true;
     if (head.kind === FRAME_KIND.frame) {
       v.sent++;
+      v.bytes += bytes.byteLength;
       v.unacked.push({ ts: head.timestamp, at: this.now() });
     }
     const size = bytes.byteLength;
@@ -975,6 +1189,8 @@ export class ScreenHost {
     for (const ts of stamps) {
       const at = v.unacked.findIndex((u) => u.ts === ts);
       if (at < 0) continue;
+      v.round.n++;
+      v.round.ms += this.now() - v.unacked[at]!.at;
       for (const gone of v.unacked.splice(0, at + 1)) this.release(cap, v, gone.ts, true);
     }
     if (v.done || cap === undefined) return;
@@ -1059,9 +1275,73 @@ export class ScreenHost {
     this.afterRemove(v);
   }
 
+  /** The helper's numbers, once a second while it captures: each viewer that has a control stream is told how its session runs. */
+  private onHelperStats(ev: Record<string, unknown>): void {
+    const cap = this.capture;
+    if (cap === undefined) return;
+    this.keepGrantsFresh(cap);
+    const askedAt = cap.toldAt;
+    cap.toldAt = this.now();
+    cap.locked = ev.locked === true;
+    cap.otherUser = ev.away === true;
+    const captured = typeof ev.captured === "number" ? ev.captured : undefined;
+    const busy = typeof ev.busy === "number" ? ev.busy : 0;
+    const before = cap.told;
+    cap.told = captured === undefined ? undefined : { captured, busy };
+    const second = captured === undefined || before === undefined ? undefined : { changed: captured - before.captured, busy: busy - before.busy };
+    cap.encodeMs = typeof ev.encodeMs === "number" && ev.encodeMs >= 0 ? Math.round(ev.encodeMs * 10) / 10 : undefined;
+    const now = this.now();
+    cap.changed = second === undefined || askedAt === undefined ? undefined : Math.round((second.changed * 1000) / Math.max(1, now - askedAt));
+    if (typeof ev.kbps === "number" && typeof ev.lowered === "number") {
+      const at = cap.pace !== undefined && ev.lowered > cap.pace.lowered ? now : cap.pace?.at;
+      cap.pace = { kbps: ev.kbps, lowered: ev.lowered, ...(at !== undefined ? { at } : {}) };
+    }
+    for (const v of cap.viewers) {
+      v.roundMs = v.round.n === 0 ? undefined : Math.round((v.round.ms / v.round.n) * 10) / 10;
+      v.round = { n: 0, ms: 0 };
+      const took = Math.max(1, now - v.counted.at);
+      const fps = Math.round(((v.sent - v.counted.sent) * 10_000) / took) / 10;
+      v.counted = { at: now, sent: v.sent };
+      if (v.control === undefined || v.control.backlog > this.tuning.controlBacklogMax) continue;
+      const limit = this.limitOf(cap, v, second);
+      this.writeLine(v.control, JSON.stringify({ ev: "stats", path: v.path, fps: Math.min(1000, fps), kbps: this.kbpsOf(cap, v), maxKbps: Math.round(v.maxKbps), ...(limit !== undefined ? { limit } : {}), ...(cap.locked === true ? { locked: true as const } : {}), ...(cap.otherUser === true ? { otherUser: true as const } : {}), ...(this.helper?.knowsClipboard === true && this.grants?.accessibility !== false ? { clip: true as const } : {}), ...(cap.encodeMs !== undefined ? { encodeMs: cap.encodeMs } : {}), ...(v.roundMs !== undefined ? { roundMs: v.roundMs } : {}) } satisfies ScreenControlStats));
+    }
+  }
+
+  /** The bitrate a viewer's pictures are held to: its own ceiling, or less where the helper paces itself below it. */
+  private kbpsOf(cap: Capture | undefined, v: Viewer): number {
+    return Math.round(cap?.mode === "video" && cap.pace !== undefined ? Math.min(v.kbps, cap.pace.kbps) : v.kbps);
+  }
+
+  /** What holds a viewer's pictures back now, the first that applies, or undefined for nothing. */
+  private limitOf(cap: Capture, v: Viewer, second: { changed: number; busy: number } | undefined): ScreenLimit | undefined {
+    if (cap.mode === "stills") return "preview";
+    if (cap.noEncoder === true) return "encoder";
+    if (cap.narrow) return v.relayed ? "relay" : "shared";
+    if (v.kbps < v.maxKbps || (cap.pace?.at !== undefined && this.now() - cap.pace.at < SLOW_SAID_MS)) return "link";
+    if (second !== undefined && second.busy > second.changed / 4) return "busy";
+    if (second !== undefined && second.changed < this.tuning.quietFps) return "quiet";
+    return undefined;
+  }
+
+  /** A viewer's own line: a mark is answered with the stream's time now, a report goes to the log. */
+  private onNote(v: Viewer, c: Control, note: ScreenViewerNote): void {
+    if (note.kind === "report") {
+      v.report = note;
+      this.opts.log?.(`watch ${v.id}: ${reportWords(note)}, ${v.path}, ${this.kbpsOf(this.capture, v)} of ${Math.round(v.maxKbps)} kbps, ${v.dropped} dropped, ${v.lowered + (this.capture?.pace?.lowered ?? 0)} times lowered${this.capture?.changed === undefined ? "" : `, the screen gave ${this.capture.changed} a second`}${this.capture?.encodeMs === undefined ? "" : `, capture to encoded ${this.capture.encodeMs} ms`}${v.roundMs === undefined ? "" : `, sent to acknowledged ${v.roundMs} ms`}`);
+      return;
+    }
+    if (note.kind === "clips") { c.clips = true; return; }
+    const clock = this.capture?.clockUs;
+    if (clock === undefined) return;
+    this.writeLine(c, JSON.stringify({ ev: "mark", id: note.id, at: Math.max(0, Math.round(this.now() * 1000 - clock)) } satisfies ScreenControlMark));
+  }
+
   /** Takes a viewer out of every table; its control stream ends with it, after what it held is released. */
   private detach(v: Viewer): void {
     v.done = true;
+    clearTimeout(v.directTimer);
+    if (v.live) this.opts.log?.(`watch ${v.id} ended after ${Math.round((this.now() - v.since) / 1000)} s: ${v.sent} pictures sent (${Math.round(v.bytes / 1000)} KB), ${v.dropped} dropped, ${v.lowered} times lowered, ${v.path}${v.report !== undefined ? `; the viewer last saw ${reportWords(v.report)}` : ""}`);
     v.offData();
     v.offEnd();
     this.viewers.delete(v.id);
@@ -1078,7 +1358,7 @@ export class ScreenHost {
       return;
     }
     if (cap.viewers.size > 0) {
-      this.syncKbps(cap);
+      if (!this.widen(cap, "no relayed viewer is left: the full video")) this.syncKbps(cap);
       return;
     }
     this.releaseCapture(cap);
@@ -1125,22 +1405,52 @@ export class ScreenHost {
       }
       const input = ScreenInput.safeParse(value);
       if (!input.success) {
-        c.ignored++;
+        const note = ScreenViewerNote.safeParse(value);
+        if (note.success) { this.onNote(v, c, note.data); continue; }
+        const part = ScreenViewerClip.safeParse(value);
+        if (!part.success) { c.ignored++; continue; }
+        const clip = c.clip.push(part.data);
+        // In its place among the inputs: the paste keys come right after it.
+        if (clip !== undefined && this.helper?.knowsClipboard === true) this.forwardInput(v, c, { kind: "clip", clip });
         continue;
       }
       this.forwardInput(v, c, input.data);
     }
   }
 
+  /** The grants read again in a running session: a withdrawn Screen Recording ends its viewers. Never rejects. */
+  private rereadGrants(helper: HelperClient, cap: Capture): Promise<void> {
+    return helper.permissions().then(
+      (g) => {
+        if (this.helper !== helper || this.capture !== cap) return;
+        this.grants = g;
+        this.grantsReadAt = this.now();
+        this.kept = undefined;
+        if (!g.screenRecording) for (const viewer of [...cap.viewers]) this.removeViewer(viewer, "failed", PERMISSION_STOPPED, true);
+      },
+      () => undefined,
+    );
+  }
+
+  /** While input comes, the grants are read again before they are too old for it: the read then runs beside the person's input, not in front of it. */
+  private keepGrantsFresh(cap: Capture): void {
+    const now = this.now();
+    if (this.helper === undefined || this.grants?.accessibility !== true || this.inputAwaitingGrants !== undefined) return;
+    if (now - this.inputAt > INPUT_RECENT_MS || now - this.grantsReadAt < GRANTS_REREAD_MS / 4) return;
+    void this.rereadGrants(this.helper, cap);
+  }
+
   /** One input to the helper: display points become global points by adding the display's origin; a point off the display is brought to its edge. */
-  private forwardInput(v: Viewer, c: Control, input: ScreenInput): void {
+  private forwardInput(v: Viewer, c: Control, input: HeldInput): void {
     const cap = this.capture;
     const helper = this.helper;
     if (cap === undefined || helper === undefined || !cap.viewers.has(v) || v.control !== c) return;
     // Recheck on input so both a new Accessibility grant and its withdrawal reach an
-    // existing session. No background polling or process restart. The input that arrives
+    // existing session. No process restart; while the person is at work the read is renewed beside the input (`keepGrantsFresh`), so theirs rarely waits. The input that arrives
     // while that read is in flight waits for it, in order (a button's down is never sent without its up). Refused input is answered once
     // with one plain line, and dropped.
+    this.inputAt = this.now();
+    if (input.kind !== "move" && input.kind !== "clip") c.pressedAt = this.inputAt;
     if (this.grants !== undefined) {
       if (this.inputAwaitingGrants !== undefined) {
         // Full: a move is the one input that may go (a later move says where the pointer is); anything else takes the oldest move's place,
@@ -1159,17 +1469,7 @@ export class ScreenHost {
         const held = [{ v, c, input }];
         this.inputAwaitingGrants = held;
         this.grantsReadAt = this.now();
-        void helper.permissions().then(
-          (g) => {
-            if (this.helper !== helper || this.capture !== cap) return;
-            this.grants = g;
-            this.grantsReadAt = this.now();
-            if (!g.screenRecording) {
-              for (const viewer of [...cap.viewers]) this.removeViewer(viewer, "failed", PERMISSION_STOPPED, true);
-            }
-          },
-          () => undefined,
-        ).finally(() => {
+        void this.rereadGrants(helper, cap).finally(() => {
           if (this.inputAwaitingGrants === held) this.inputAwaitingGrants = undefined;
           for (const h of held) this.forwardInput(h.v, h.c, h.input);
         });
@@ -1211,6 +1511,11 @@ export class ScreenHost {
       case "text":
         helper.send({ op: "input", kind: "text", text: input.text });
         return;
+      case "clip":
+        this.opts.log?.(`watch ${v.id}: ${input.clip.type === "png" ? "a picture" : "text"} pasted here, ${clipBytes(input.clip.data)} bytes`);
+        this.clipLast = { data: input.clip.data, at: this.now() };
+        helper.send({ op: "clipboard", type: input.clip.type, data: input.clip.data });
+        return;
     }
   }
 
@@ -1233,7 +1538,10 @@ export class ScreenHost {
   }
 
   private onShape(shape: Extract<ScreenControlEvent, { ev: "cursorShape" }>): void {
-    const line = JSON.stringify(shape);
+    let line = JSON.stringify(shape);
+    // A very large pointer: without the picture for a sharp display, and if that is still too much for a line, not at all.
+    if (line.length > SCREEN_CONTROL_LINE_MAX) line = JSON.stringify({ ...shape, sharp: undefined });
+    if (line.length > SCREEN_CONTROL_LINE_MAX) return;
     this.shapes.delete(shape.shapeId);
     this.shapes.set(shape.shapeId, line);
     if (this.shapes.size > MAX_SHAPES) this.shapes.delete(this.shapes.keys().next().value as string);

@@ -245,30 +245,6 @@ jobs:
           [ -f target/release/mf.exe ] && { timeout 180 ./target/release/mf.exe || echo "[screen] $SCREEN_RUNNER mf_exit=$?"; }
           true
 
-  linux:
-    name: screen probe · ubuntu-24.04
-    runs-on: ubuntu-24.04
-    timeout-minutes: 40
-    env:
-      SCREEN_RUNNER: ubuntu-24.04
-    steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
-      - name: run the probe
-        timeout-minutes: 5
-        run: bash spikes/screen/linux/probe.sh
-      - name: X11 (MIT-SHM, XDamage, XFixes, XTEST, XRandR)
-        if: always()
-        timeout-minutes: 10
-        run: bash spikes/screen/linux/x11.sh
-      - name: encoders (libopenh264, VA-API)
-        if: always()
-        timeout-minutes: 8
-        run: bash spikes/screen/linux/encoders.sh
-      - name: Wayland ScreenCast (headless Sway, portal-wlr with no chooser)
-        if: always()
-        timeout-minutes: 10
-        run: bash spikes/screen/linux/wayland.sh
-
   # The Linux X11 screen helper (native/screen/linux): its tests, clippy, and the helper driven as a child on an Xvfb the way the engine
   # drives it. The packages installed here are for this job only; the helper itself loads libopenh264 from the system if there is
   # one and ships none.

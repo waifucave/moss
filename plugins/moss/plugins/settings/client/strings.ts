@@ -33,8 +33,9 @@ export const S = {
   screen: "Screen viewing",
   screenDetail: "Lets your phone and your other environments watch and control this environment's screen. macOS asks for two permissions, both for MOSS Screen.",
   screenAllowed: "Allowed",
-  screenRecordingOff: "Screen Recording is off",
-  screenAccessibilityOff: "Accessibility is off: viewing works, control doesn't",
+  screenRecordingOff: "Not allowed yet",
+  screenAccessibilityOff: "Watching is allowed, control isn't",
+  screenLimited: "Watching is allowed. Control may be limited to some apps.",
   screenUnavailable: (reason: string | undefined) => (reason === undefined || reason === "" ? "Not available on this environment yet" : `Not available on this environment yet: ${reason}`),
   // Windows and Linux have no macOS grants (provisional words; the final ones are L3's).
   screenDetailPlain: "Lets your phone and your other environments watch and control this environment's screen.",
@@ -44,6 +45,8 @@ export const S = {
   screenWaylandAllowed: "Allowed: this desktop kept your choice.",
   screenWaylandWatchOnly: "Watching is allowed. Control isn't offered on this desktop.",
   screenAllow: "Allow…",
+  // After a press: MOSS Screen's own small window says what to do.
+  screenFollow: "Follow the small MOSS Screen window.",
   screenAskFailed: "The engine didn't answer. Try again in a moment.",
   sandbox: "Bash for bots",
   sandboxDetail: "Bots run their commands inside a protected area of this computer.",
