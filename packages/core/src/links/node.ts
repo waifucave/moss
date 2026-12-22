@@ -284,10 +284,18 @@ export async function startDeviceLinks(o: DeviceLinksOptions): Promise<DeviceLin
   };
 
   let transport!: MossLinkTransport;
+  // The peers whose "dial now" is being answered: that dial asks its directory within this very call, and asks nobody back (`asksBack`).
+  // Kept here, once for both directories: the ask may come by the pair and the answer go by the account.
+  const answering = new Set<string>();
+  const onDialNow = (peer: string): void => {
+    answering.add(peer);
+    try { transport.dialNow(peer); } finally { answering.delete(peer); }
+  };
+  const asksBack = (peer: string): boolean => !answering.has(peer);
   const directory = o.handshake
     ? new HandshakeDirectory({
       registry, store: o.store, client: o.handshake, clock: o.clock,
-      onDialNow: (peer) => transport.dialNow(peer),
+      onDialNow, asksBack,
       localAddr: async () => {
         const lan = local.direct.filter(isPrivate);
         const stun = local.direct.filter((a) => !isPrivate(a));
@@ -311,7 +319,7 @@ export async function startDeviceLinks(o: DeviceLinksOptions): Promise<DeviceLin
   const accountDirectory = o.handshake && o.account
     ? new AccountDirectory({
       registry, account: o.account, client: o.handshake, boxKey, clock: o.clock,
-      onDialNow: (peer) => transport.dialNow(peer),
+      onDialNow, asksBack,
       onLease: (l) => {
         if (main && scopeNow?.id === "account") main.lease.observe({ holder: l.holder, holderRaw: l.holder, epoch: l.epoch, expiresAt: l.expiresAt });
       },
