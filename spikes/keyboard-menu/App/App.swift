@@ -40,6 +40,10 @@ struct Card: View {
     }
 }
 
+/// Older answers say the level's setter is capped and its getter is what counts.
+final class HighWindow: UIWindow {
+    override var windowLevel: UIWindow.Level { get { .init(20_000_000) } set { super.windowLevel = newValue } }
+}
 final class Loose: UIView {
     /// Children drawn outside this view still take touches.
     override func point(inside p: CGPoint, with e: UIEvent?) -> Bool { subviews.contains { $0.point(inside: convert(p, to: $0), with: e) } || super.point(inside: p, with: e) }
@@ -73,7 +77,14 @@ final class Root: UIViewController, UIPopoverPresentationControllerDelegate, UIC
     var edit: UIEditMenuInteraction?
     override var inputAccessoryViewController: UIInputViewController? { way == "accChain" ? accessory : nil }
 
+    /// Research only: a window that became visible and isn't one of this scene's (the notification is public; the window is the system's).
+    weak var other: UIWindow?
+    var still: UIView?
     override func viewDidLoad() {
+        NotificationCenter.default.addObserver(forName: UIWindow.didBecomeVisibleNotification, object: nil, queue: nil) { [weak self] n in
+            guard let self, way == "research", let w = n.object as? UIWindow, w.windowScene !== self.view.window?.windowScene else { return }
+            self.other = w
+        }
         if ProcessInfo.processInfo.arguments.contains("-dark") { overrideUserInterfaceStyle = .dark }
         view.backgroundColor = .systemBackground
         status.accessibilityIdentifier = "status"; status.numberOfLines = 0; status.font = .systemFont(ofSize: 11)
@@ -90,7 +101,12 @@ final class Root: UIViewController, UIPopoverPresentationControllerDelegate, UIC
             field.leadingAnchor.constraint(equalTo: bar.leadingAnchor, constant: 12), field.trailingAnchor.constraint(equalTo: bar.trailingAnchor, constant: -12), field.topAnchor.constraint(equalTo: bar.topAnchor, constant: 8), field.bottomAnchor.constraint(equalTo: plus.topAnchor),
         ])
         if usesAccessory && way != "accChain" { field.inputAccessoryView = accessory.view }
-        if way == "accTall" { }
+        if way == "accMenu" {
+            accessory.tall = 44
+            let b = UIButton(type: .system); b.setTitle("+", for: .normal); b.accessibilityIdentifier = "accplus"; b.frame = CGRect(x: 8, y: 0, width: 44, height: 44)
+            b.menu = UIMenu(children: (1..<5).map { i in UIAction(title: "Row \(i)") { [weak self] _ in self?.pick(i) } }); b.showsMenuAsPrimaryAction = true
+            accessory.view.addSubview(b); plus.isHidden = true
+        }
         if way.hasPrefix("menu") {
             plus.menu = UIMenu(options: way == "menuPalette" ? .displayInline : [], children: (1...(way == "menuLong" ? 12 : 4)).map { i in
                 UIAction(title: "Row \(i)", image: UIImage(systemName: "camera")) { [weak self] _ in self?.pick(i) } })
@@ -117,14 +133,14 @@ final class Root: UIViewController, UIPopoverPresentationControllerDelegate, UIC
         DispatchQueue.main.asyncAfter(deadline: .now() + 2) { self.armed = true; self.say() }
     }
     func say() {
-        status.text = "way=\(way) picked=\(picked) first=\(field.isFirstResponder) cursor=\(field.selectedRange.location) moved=[\(moved.joined(separator: ","))] accWin=\(usesAccessory ? place(accessory.isViewLoaded ? accessory.view : nil) : "-") cardWin=\(place(card?.view))"
+        status.text = "way=\(way) picked=\(picked) first=\(field.isFirstResponder) cursor=\(field.selectedRange.location) moved=[\(moved.joined(separator: ","))] accWin=\(usesAccessory ? place(accessory.isViewLoaded ? accessory.view : nil) : "-") cardWin=\(place(card?.view)) other=\(other.map { "\(type(of: $0))@\($0.windowLevel.rawValue) \($0.bounds)" } ?? "-")"
     }
     var card: UIViewController?
     func place(_ v: UIView?) -> String {
         guard let v, let w = v.window else { return "none" }
         return "\(type(of: w))@\(w.windowLevel.rawValue) \(v.convert(v.bounds, to: nil)) ownScene=\(w.windowScene === view.window?.windowScene)"
     }
-    func pick(_ i: Int) { picked = i; shut() }
+    func pick(_ i: Int) { picked = i; shut(); if still != nil { still = nil; UIView.performWithoutAnimation { _ = field.becomeFirstResponder() } } }
     func shut() {
         extra?.isHidden = true; extra = nil
         if let c = card, c.presentingViewController != nil { c.dismiss(animated: false) } else { card?.view.removeFromSuperview() }
@@ -152,6 +168,24 @@ final class Root: UIViewController, UIPopoverPresentationControllerDelegate, UIC
             let w = UIWindow(windowScene: view.window!.windowScene!)
             w.windowLevel = way == "window" ? .init(10_000_002) : way == "windowMax" ? .init(CGFloat(Int32.max)) : .alert + 1
             w.backgroundColor = .clear; w.rootViewController = fullCard(); w.isHidden = false; extra = w
+        case "windowGetter", "windowKey":
+            let w = way == "windowKey" ? UIWindow(windowScene: view.window!.windowScene!) : HighWindow(windowScene: view.window!.windowScene!)
+            w.windowLevel = .init(20_000_000); w.backgroundColor = .clear; w.rootViewController = fullCard(); extra = w
+            if way == "windowKey" { w.makeKeyAndVisible() } else { w.isHidden = false }
+        case "alert":
+            let a = UIAlertController(title: "Rows", message: nil, preferredStyle: .alert)
+            for i in 1..<5 { a.addAction(UIAlertAction(title: "Row \(i)", style: .default) { [weak self] _ in self?.pick(i) }) }
+            card = a; present(a, animated: false)
+        case "research":
+            guard let o = other else { moved.append("noOtherWindow"); return }
+            let f = fullCard(); f.view.frame = o.bounds; o.addSubview(f.view)
+        case "still":
+            // A picture of the screen, keys and all, in our own window; the real keyboard goes away under it.
+            let w = UIWindow(windowScene: view.window!.windowScene!); w.windowLevel = .init(10_000_000); w.backgroundColor = .clear
+            let f = fullCard(), pic = view.window!.windowScene!.screen.snapshotView(afterScreenUpdates: false)
+            f.view.insertSubview(pic, at: 0); pic.isUserInteractionEnabled = false
+            w.rootViewController = f; w.isHidden = false; extra = w; still = pic
+            UIView.performWithoutAnimation { field.resignFirstResponder() }
         case "popover", "accPopover", "popoverNoArrow":
             let h = host(glass: false); h.modalPresentationStyle = .popover; h.preferredContentSize = CGSize(width: 280, height: 296)
             let p = h.popoverPresentationController!; p.delegate = self; p.permittedArrowDirections = way == "popoverNoArrow" ? [] : .any

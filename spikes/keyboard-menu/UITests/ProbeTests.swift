@@ -10,7 +10,7 @@ final class ProbeTests: XCTestCase {
         let d = UIGraphicsImageRenderer(size: s, format: f).jpegData(withCompressionQuality: 0.6) { _ in image.draw(in: CGRect(origin: .zero, size: s)) }
         try? d.write(to: URL(fileURLWithPath: (ProcessInfo.processInfo.environment["KB_OUT"] ?? "/tmp/kb-out") + "/\(name).jpg"))
     }
-    func run(_ way: String, hold: Bool = false, dark: Bool = false) {
+    func run(_ way: String, hold: Bool = false, dark: Bool = false, press: Int = 4) {
         let app = XCUIApplication(); app.launchArguments = ["-way", way] + (dark ? ["-dark"] : [])
         app.launch()
         let keys = app.keyboards.firstMatch
@@ -18,7 +18,7 @@ final class ProbeTests: XCTestCase {
         Thread.sleep(forTimeInterval: 3)
         let k0 = keys.exists ? keys.frame : .zero
         print("KB \(way) start keyboard=\(up) \(k0)")
-        let plus = app.buttons["plus"]
+        let plus = app.buttons[way == "accMenu" ? "accplus" : "plus"]
         if hold { plus.press(forDuration: 1.2) } else { plus.tap() }
         Thread.sleep(forTimeInterval: 1.5)
         picture("\(way)-open\(dark ? "-dark" : "")")
@@ -28,8 +28,8 @@ final class ProbeTests: XCTestCase {
         func row(_ i: Int) -> XCUIElement { let a = app.buttons["row\(i)"]; return a.exists ? a : app.buttons["Row \(i)"] }
         for i in 1...4 { let r = row(i); print("KB \(way) row\(i) \(r.exists ? "\(r.frame) hittable=\(r.isHittable)" : "missing")") }
         print("KB \(way) keyboard open=\(k1) same=\(k0 == k1)")
-        // The lowest row, pressed at the point furthest down that lies in it: over the keys if it reaches them.
-        let r4 = row(4)
+        // The chosen row (the lowest), pressed at the point furthest down that lies in it: over the keys if it reaches them.
+        let r4 = row(press)
         if r4.exists {
             let f = r4.frame, p = CGPoint(x: f.midX, y: f.maxY - 6)
             print("KB \(way) pressing \(p) overKeys=\(k1.contains(p))")
@@ -44,21 +44,13 @@ final class ProbeTests: XCTestCase {
         picture("\(way)-after\(dark ? "-dark" : "")")
         app.terminate()
     }
-    func test01Window() { run("window") }
-    func test02WindowMax() { run("windowMax") }
-    func test03Menu() { run("menu") }
-    func test04MenuLong() { run("menuLong") }
-    func test05Context() { run("context", hold: true) }
-    func test06Popover() { run("popover") }
-    func test07PopoverNoArrow() { run("popoverNoArrow") }
-    func test08Over() { run("over") }
-    func test09AccPresent() { run("accPresent") }
-    func test10AccPopover() { run("accPopover") }
-    func test11AccChild() { run("accChild") }
-    func test12AccWindow() { run("accWindow") }
-    func test13AccChain() { run("accChain") }
-    func test14Sheet() { run("sheet") }
-    func test15Action() { run("action") }
-    func test16Edit() { run("edit") }
-    func test17AccPresentContext() { run("accPresentContext") }
+    func test20Getter() { run("windowGetter") }
+    func test21Key() { run("windowKey") }
+    func test22AccMenu() { run("accMenu") }
+    func test23Alert() { run("alert") }
+    func test24Still() { run("still") }
+    func test25Research() { run("research") }
+    func test26ResearchDark() { run("research", dark: true) }
+    func test27ResearchTopRow() { run("research", press: 1) }
+    func test28StillDark() { run("still", dark: true) }
 }
