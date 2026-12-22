@@ -141,6 +141,24 @@ pub fn png_encode(img: &Image) -> Result<Vec<u8>, String> {
     Ok(out)
 }
 
+/// A PNG's pixels as tight RGBA, 8 bits a channel, with its size. `None` when it can't be read or is larger than a screen could be.
+pub fn png_decode(data: &[u8]) -> Option<(u32, u32, Vec<u8>)> {
+    let mut decoder = png::Decoder::new_with_limits(std::io::Cursor::new(data), png::Limits { bytes: 512 * 1024 * 1024 });
+    decoder.set_transformations(png::Transformations::normalize_to_color8());
+    let mut reader = decoder.read_info().ok()?;
+    let mut buf = vec![0; reader.output_buffer_size()];
+    let info = reader.next_frame(&mut buf).ok()?;
+    buf.truncate(info.buffer_size());
+    let rgba = match info.color_type {
+        png::ColorType::Rgba => buf,
+        png::ColorType::Rgb => buf.as_chunks::<3>().0.iter().flat_map(|p| [p[0], p[1], p[2], 255]).collect(),
+        png::ColorType::GrayscaleAlpha => buf.as_chunks::<2>().0.iter().flat_map(|p| [p[0], p[0], p[0], p[1]]).collect(),
+        png::ColorType::Grayscale => buf.iter().flat_map(|p| [*p, *p, *p, 255]).collect(),
+        png::ColorType::Indexed => return None,
+    };
+    Some((info.width, info.height, rgba))
+}
+
 /// The most a `cursorShape` event's base64 PNG may be (the protocol's).
 pub const CURSOR_PNG_BASE64_MAX: usize = 2 * 1024 * 1024;
 /// The most a shape id may be, in UTF-16 code units (the protocol's).
@@ -353,6 +371,8 @@ mod tests {
         let bgra = [30, 20, 10, 255];
         let img = Image::tight(1, 1, PixelFormat::Bgra, &bgra);
         let bytes = png_encode(&img).unwrap();
+        assert_eq!(png_decode(&bytes).map(|(w, h, d)| (w, h, d.len())), Some((img.width, img.height, (img.width * img.height * 4) as usize)));
+        assert_eq!(png_decode(b"not one"), None);
         let mut reader = png::Decoder::new(std::io::Cursor::new(&bytes)).read_info().unwrap();
         let mut buf = vec![0; reader.output_buffer_size()];
         reader.next_frame(&mut buf).unwrap();

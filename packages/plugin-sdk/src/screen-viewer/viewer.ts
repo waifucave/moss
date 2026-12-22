@@ -111,6 +111,8 @@ const LAST_REPORT_MS = 250;
 const PASTE_WAIT_MS = 500;
 /** How long a line about what the person just did stays. */
 const NOTICE_BRIEF_MS = 6000;
+/** An environment that offers no clipboard (Linux with Wayland, an older MOSS). */
+export const OWN_CLIPBOARD = "Copy and paste work only inside that environment.";
 /** The most bytes of frames sent together (a door's own piece is 32 KiB). */
 const SEND_MAX = 32 * 1024;
 const BUTTONS = ["left", "middle", "right"] as const;
@@ -152,6 +154,7 @@ export class ScreenViewer {
   readonly #keys = new Map<string, number>();
   /** The computer takes a paste and sends what is copied there. */
   #clips = false;
+  #saidOwn = false;
   #clipId = 0;
   /** A paste the person just pressed, whose content the page is about to bring. */
   #pasting: ReturnType<typeof setTimeout> | undefined;
@@ -665,7 +668,13 @@ export class ScreenViewer {
     const vk = keyCodeFor(code, this.#o.os);
     if (vk === undefined) return false;
     // The paste keys go only after what is pasted: the page's own paste event brings it (`paste`), so the page must see the keys.
-    if (this.#clips && code === "KeyV" && !mods.shiftKey && !mods.altKey && (this.#onMac() ? mods.metaKey && !mods.ctrlKey : mods.ctrlKey && !mods.metaKey)) {
+    const shortcut = !mods.shiftKey && !mods.altKey && (this.#onMac() ? mods.metaKey && !mods.ctrlKey : mods.ctrlKey && !mods.metaKey);
+    if (shortcut && !this.#clips && !this.#saidOwn && this.#stats !== undefined && this.#state.notice === undefined && (code === "KeyV" || code === "KeyC" || code === "KeyX")) {
+      // The keys go there as they are and do what they do there; that nothing passes between the two is said once.
+      this.#saidOwn = true;
+      this.#notice(OWN_CLIPBOARD, true);
+    }
+    if (this.#clips && code === "KeyV" && shortcut) {
       clearTimeout(this.#pasting);
       this.#pasting = setTimeout(() => this.#pasteKeys(), PASTE_WAIT_MS);
       return false;

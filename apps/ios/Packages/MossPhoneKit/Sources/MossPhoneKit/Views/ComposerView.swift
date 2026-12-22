@@ -50,6 +50,7 @@ enum ComposerMetrics {
 /// visual only and hidden from VoiceOver until there is voice.
 ///
 /// The send contract: the field clears only when the send was accepted (`ConversationModel.send`); a refused prompt stays in it.
+/// Either way the keyboard stays as it was.
 struct ComposerView: View {
     /// Posted by the conversation when the person taps it.
     static let closeRequest = Notification.Name("moss.composer.close")
@@ -476,14 +477,12 @@ struct ComposerView: View {
         Circle().fill(Theme.inverse).frame(width: diameter, height: diameter).overlay(content())
     }
 
+    /// Sending leaves the keyboard and the field's focus as they are (the owner, 2026-12-22: "sending a message shouldnt close the
+    /// keyboard"): up, the composer stays open and empty for the next message; down, nothing opens. The swipe down, a tap on the
+    /// conversation, or a sheet closes it.
     private func send() {
         guard canSend else { return }
-        Task {
-            if await model.send() {
-                focused = false
-                UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
-            }
-        }
+        Task { await model.send() }
     }
 
     // MARK: Pictures
