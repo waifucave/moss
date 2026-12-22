@@ -52,7 +52,10 @@ export async function appAccessStep(ctx: ExampleCtx, session: string, bot: strin
     if (!windows) {
       if (Bun.which("mousepad") === null) return "an ordinary app: not run, Mousepad is not installed";
       // What a desktop's login does, and this display had none: the person's service manager learns where the desktop is.
-      const told = spawnSync("systemctl", ["--user", "import-environment", "DISPLAY", "XAUTHORITY", "DBUS_SESSION_BUS_ADDRESS"], { encoding: "utf8", timeout: 10_000 });
+      // It is asked at its own socket: this run's session bus is a private one, which has no service manager on it.
+      const { DBUS_SESSION_BUS_ADDRESS: bus, ...env } = process.env;
+      const names = Object.entries({ DISPLAY: env.DISPLAY, XAUTHORITY: env.XAUTHORITY, DBUS_SESSION_BUS_ADDRESS: bus }).flatMap(([k, v]) => (v ? [`${k}=${v}`] : []));
+      const told = spawnSync("systemctl", ["--user", "set-environment", ...names], { encoding: "utf8", timeout: 10_000, env: { ...env, XDG_RUNTIME_DIR: `/run/user/${process.getuid!()}` } });
       if (told.status !== 0) fail(`the runner's service manager didn't take the display: ${told.stderr || told.error}`);
     }
     const name = windows ? "Notepad" : "Mousepad";
