@@ -190,6 +190,83 @@ index 1f5263f..3f83af9 100644
                      ui.label(RichText::new(bs.page.label()).font(theme::bold(22.0)).color(t.text));
                      ui.add_space(16.0);
                  }
+diff --git a/crates/ui-egui/src/backstage/print.rs b/crates/ui-egui/src/backstage/print.rs
+index 938947c..3eb0d98 100644
+--- a/crates/ui-egui/src/backstage/print.rs
++++ b/crates/ui-egui/src/backstage/print.rs
+@@ -71,7 +71,8 @@ pub(super) fn print(app: &mut SlideApp, ui: &mut Ui, bs: &mut Backstage) {
+         return;
+     };
+     let slides = print_slides(&doc, bs, current);
+-    ui.horizontal_top(|ui| {
++    let under = narrow(ui);
++    beside(ui, |ui| {
+         ui.vertical(|ui| {
+             ui.set_width(250.0);
+             let ok = slides.as_ref().is_ok_and(|s| !s.is_empty());
+@@ -171,8 +172,10 @@ pub(super) fn print(app: &mut SlideApp, ui: &mut Ui, bs: &mut Backstage) {
+             }
+         });
+         ui.add_space(20.0);
+-        let (r, _) = ui.allocate_exact_size(vec2(1.0, 560.0), Sense::hover());
+-        ui.painter().line_segment([r.center_top(), r.center_bottom()], Stroke::new(1.0, t.separator));
++        if !under {
++            let (r, _) = ui.allocate_exact_size(vec2(1.0, 560.0), Sense::hover());
++            ui.painter().line_segment([r.center_top(), r.center_bottom()], Stroke::new(1.0, t.separator));
++        }
+         ui.add_space(20.0);
+         ui.vertical(|ui| match &slides {
+             Err(e) => dim(ui, e),
+@@ -282,12 +285,22 @@ fn preview(app: &mut SlideApp, ui: &mut Ui, bs: &mut Backstage, doc: &deckcraft_
+     });
+ }
+ 
++/// MOSS: a panel too narrow for two columns has the second under the first.
++fn narrow(ui: &Ui) -> bool {
++    crate::moss_quiet::hosted() && ui.available_width() < 700.0
++}
++
++fn beside<R>(ui: &mut Ui, add: impl FnOnce(&mut Ui) -> R) -> R {
++    if narrow(ui) { ui.vertical(add).inner } else { ui.horizontal_top(add).inner }
++}
++
+ /// Export: tasks on the left (Create PDF Document, Create Handouts, Change File Type), the chosen
+ /// one's description and button on the right. PowerPoint's video, animated GIF and CD package
+ /// exports aren't offered.
+ pub(super) fn export(app: &mut SlideApp, ui: &mut Ui, bs: &mut Backstage) {
+     let t = Tokens::get(ui.ctx());
+-    ui.horizontal_top(|ui| {
++    let under = narrow(ui);
++    beside(ui, |ui| {
+         ui.vertical(|ui| {
+             ui.set_width(250.0);
+             for (task, icon, label) in [
+@@ -300,11 +313,13 @@ pub(super) fn export(app: &mut SlideApp, ui: &mut Ui, bs: &mut Backstage) {
+                 }
+             }
+         });
+-        let (r, _) = ui.allocate_exact_size(vec2(1.0, 420.0), Sense::hover());
+-        ui.painter().line_segment([r.center_top(), r.center_bottom()], Stroke::new(1.0, t.separator));
++        if !under {
++            let (r, _) = ui.allocate_exact_size(vec2(1.0, 420.0), Sense::hover());
++            ui.painter().line_segment([r.center_top(), r.center_bottom()], Stroke::new(1.0, t.separator));
++        }
+         ui.add_space(24.0);
+         ui.vertical(|ui| {
+-            ui.set_max_width(560.0);
++            ui.set_max_width(ui.available_width().min(560.0));
+             match bs.export {
+                 ExportTask::Pdf => {
+                     ui.label(RichText::new("Create a PDF Document").font(theme::font(16.0)).color(t.text));
+@@ -342,7 +357,7 @@ pub(super) fn export(app: &mut SlideApp, ui: &mut Ui, bs: &mut Backstage) {
+                     ui.add_space(8.0);
+                     for (id, label, detail) in SAVE_TYPES.iter().filter(|s| s.0 != "pdf") {
+                         let selected = bs.file_type == *id;
+-                        let (rect, resp) = ui.allocate_exact_size(vec2(520.0, 46.0), Sense::click());
++                        let (rect, resp) = ui.allocate_exact_size(vec2(ui.available_width().min(520.0), 46.0), Sense::click());
+                         resp.widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, true, selected, *label));
+                         let p = ui.painter();
+                         if selected {
 diff --git a/crates/ui-egui/src/canvas.rs b/crates/ui-egui/src/canvas.rs
 index 9a2768d..592cb67 100644
 --- a/crates/ui-egui/src/canvas.rs
@@ -352,10 +429,10 @@ index 6d7e0d2..9e71ec5 100644
                  img,
 diff --git a/crates/ui-egui/src/quiet.rs b/crates/ui-egui/src/quiet.rs
 new file mode 100644
-index 0000000..6722c5e
+index 0000000..a59bbf7
 --- /dev/null
 +++ b/crates/ui-egui/src/quiet.rs
-@@ -0,0 +1,785 @@
+@@ -0,0 +1,794 @@
 +//! MOSS: Slides in the Quiet style (vendor/craft/README.md). The slide fills the panel; one bar of tools, a bubble
 +//! over what is selected, and the slides, the options, the notes and each of the ribbon's tabs as a card that shows
 +//! when asked for. Only in MOSS's panel ([`crate::moss_quiet::hosted`]).
@@ -732,8 +809,12 @@ index 0000000..6722c5e
 +        }
 +    }
 +    ui.separator();
-+    ribbon::menu_item(app, ui, Icon::Search, "Find", "app.find", json!({}));
-+    ribbon::menu_item(app, ui, Icon::More, "All commands", "app.palette", json!({}));
++    for (name, id) in [("Find", "app.find"), ("All commands", "app.palette")] {
++        if ui.button(name).clicked() {
++            run(app, id, json!({}));
++            ui.close();
++        }
++    }
 +    if ui.button("File").clicked() {
 +        app.open_backstage(crate::backstage::Page::Info);
 +        ui.close();
@@ -921,8 +1002,13 @@ index 0000000..6722c5e
 +    app.session.active().and_then(|d| d.doc.masters.first().map(|m| m.scheme())).unwrap_or_else(|| deckcraft_model::Theme::default().colors)
 +}
 +
-+/// The words' colour: a hex, or one of the deck's own (`{"scheme": "accent1"}`).
++/// The words' colour; the deck's own ink for words nobody gave one.
 +fn text_colour(app: &SlideApp, st: &Value) -> Option<Color32> {
++    own_colour(app, st).or_else(|| Some(theme::to_color32(scheme(app).get(deckcraft_color::SchemeSlot::Dk1))))
++}
++
++/// The words' colour: a hex, or one of the deck's own (`{"scheme": "accent1"}`).
++fn own_colour(app: &SlideApp, st: &Value) -> Option<Color32> {
 +    use deckcraft_color::SchemeSlot as Slot;
 +    let c = st.get("color")?;
 +    if let Some(hex) = c.as_str() {
