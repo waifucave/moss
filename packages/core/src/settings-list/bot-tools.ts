@@ -1,5 +1,5 @@
 import { changePolicy, PERSONS_TURN_ONLY } from "./change-policy";
-import { underWish, WANTED_BY } from "../approvals/wanted-by";
+import { underWish, wantedBy } from "../approvals/wanted-by";
 import { ACTION_ASKS, changeWords, engineAsks, said } from "./change-words";
 import type { TurnInput } from "../contracts/session-host";
 import { SettingValue, SESSIONS_METHODS, type BotRecordView, type SettingsEntry, type TurnOrigin, type WindowSetting } from "@waifucave/moss-protocol";
@@ -121,10 +121,12 @@ export function wisher(d: Pick<SettingsTools, "origin" | "started" | "nameOf">):
 }
 
 export async function confirmChange(d: SettingsTools, title: string, details: Record<string, string>, signal?: AbortSignal) {
-  const ok = await d.request({
+  const who = wisher(d);
+  const card: ApprovalRequest = {
     kind: "change", change: "core-setting", origin: d.origin(), session: d.session, bot: d.bot, computers: [], effect: "other",
-    fields: { title: { type: "text", text: title }, detail: { type: "rows", rows: Object.entries({ ...details, ...(wisher(d) === undefined ? {} : { [WANTED_BY]: wisher(d)! }) }).map(([label, value]) => ({ label, value, name: true })) } },
-  }, signal);
+    fields: { title: { type: "text", text: title }, detail: { type: "rows", rows: Object.entries(details).map(([label, value]) => ({ label, value, name: true })) } },
+  };
+  const ok = await d.request(who === undefined ? card : wantedBy(card, who), signal);
   return ok && !signal?.aborted && d.granted();
 }
 

@@ -219,7 +219,7 @@ process.stdin.on("data", (d) => { rest += d; for (let i; (i = rest.indexOf("\\n"
     const before = daemon.mossParts.bots()!.host.history(session).filter((r) => r.type === "turn_ended").length;
     await daemon.mossParts.bots()!.host.deliver(session, { from: "agent", agent: "a_report", text: `CALL SettingsSet ${JSON.stringify({ id, value: "by-folder" })}` });
     const card = await until("the card", async () => ((await app.request("card.list")) as { cards: Card[] }).cards.find((c) => (c.fields.title as { text?: string } | undefined)?.text === "Change this setting?"));
-    expect((card.fields.detail as { rows: { label: string; value: string }[] }).rows.find((r) => r.label === "Wanted by")?.value).toBe("The agent a_report");
+    expect((card.fields.reason as { rows: { label: string; value: string }[] }).rows.find((r) => r.label === "Wanted by")?.value).toBe("The agent a_report");
     expect(await value(id)).toBe("attached");
     await yes("Change this setting?");
     await until("the turn's end", () => daemon.mossParts.bots()!.host.history(session).filter((r) => r.type === "turn_ended")[before]);
@@ -235,7 +235,7 @@ process.stdin.on("data", (d) => { rest += d; for (let i; (i = rest.indexOf("\\n"
     await daemon.mossParts.bots()!.host.deliver(session, { from: "agent", agent: "a_report", text: `CALL SettingsAction ${JSON.stringify({ action: "bot.delete", params: { id } })}` });
     const cards = async () => ((await app.request("card.list")) as { cards: Card[] }).cards;
     const card = await until("the card", async () => (await cards()).find((c) => (c.fields.title as { text?: string } | undefined)?.text === "Delete this bot?"));
-    expect((card.fields.detail as { rows: { label: string; value: string }[] }).rows.find((r) => r.label === "Wanted by")?.value).toBe("The agent a_report");
+    expect((card.fields.reason as { rows: { label: string; value: string }[] }).rows.find((r) => r.label === "Wanted by")?.value).toBe("The agent a_report");
     expect(await cards()).toHaveLength(1);
     expect(await bots()).toContain(id);
     await yes("Delete this bot?");

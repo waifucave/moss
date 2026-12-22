@@ -60,7 +60,7 @@ const CALLS: Readonly<Record<string, Reach>> = {
   "events.subscribe": { not: WINDOW }, "notices.seen": { not: WINDOW }, "notices.dismiss": { not: WINDOW }, "card.placement": { not: WINDOW },
 };
 /** A call that only reads. */
-const READS = /\.(list|get|status|state|catalog|search|summaries|records|recent|options|backends|logs|ui|displays|saved|mutes|settings|pluginSettings|choices|archived|conversation|history|pending|home|diff|outputs|context|connectors|read|permissions|index)$/;
+const READS = /\.(list|get|status|state|catalog|search|summaries|records|recent|options|backends|logs|ui|displays|saved|mutes|settings|pluginSettings|choices|archived|conversation|history|pending|home|diff|outputs|context|connectors|read|permissions|index|icon)$/;
 
 const methods = new Map<string, { roles: readonly string[] }>();
 for (const group of Object.values(protocol) as unknown[]) if (group !== null && typeof group === "object") for (const m of Object.values(group) as { name?: unknown; roles?: unknown }[]) {
@@ -278,7 +278,8 @@ describe("who started the turn", () => {
     ["task-notification", { from: "task-notification", agent: "a_1", backend: "codex", stopReason: "end_turn", text: "", transcript: "" }, "The report of codex"],
     ["routine", { from: "routine", routine: "r_1", name: "Morning", sideThread: "s_2", text: "" }, "The routine Morning"], ["plugin", { from: "plugin", pluginId: "weather", text: "" }, "The plugin weather"],
   ] as const;
-  const rows = (card: unknown) => Object.fromEntries((card as { fields: { detail: { rows: { label: string; value: string }[] } } }).fields.detail.rows.map((r) => [r.label, r.value]));
+  type Shown = { fields: Record<"detail" | "reason", { rows: { label: string; value: string }[] } | undefined> };
+  const rows = (card: unknown) => Object.fromEntries([...((card as Shown).fields.detail?.rows ?? []), ...((card as Shown).fields.reason?.rows ?? [])].map((r) => [r.label, r.value]));
 
   test("in the person's own turn an ordinary change is made with no card; in any other it waits for one card that says what and who", async () => {
     const mine = chat();
@@ -335,15 +336,24 @@ describe("who started the turn", () => {
     expect([own.cards.length, made(own)]).toEqual([0, ["plugin.index.remove", "plugin.settings.set"]]);
   });
 
-  test("a card of the engine's whose detail is a list, or that has none, says who wanted it too", () => {
+  test("the row is the card's reason, which every screen shows at first look; a card with a reason keeps it and gets the row beside its others", () => {
     const text = { type: "text", text: "?" } as const, list = { type: "list", items: ["One"] } as const;
     const by = { type: "rows", rows: [{ label: "Wanted by", value: "The bot Luna", name: true }] };
     const wish = (fields: object, kind = "change") => underWish("The bot Luna", () => withWish({ kind, origin: "user", computers: [], effect: "other", fields } as never)).fields as Record<string, unknown>;
-    expect(wish({ title: text, detail: list })).toEqual({ title: text, detail: list, source: by });
-    expect(wish({ title: text, source: { type: "rows", rows: [] }, detail: list })).toEqual({ title: text, detail: list, source: by });
-    expect(wish({ title: text, what: list, source: text }, "plugin-ok")).toEqual({ title: text, what: list, source: text, detail: by });
-    expect(wish({ title: text, source: text, detail: list })).toEqual({ title: text, source: text, detail: { type: "list", items: ["One", "Wanted by: The bot Luna"] } });
+    expect(wish({ title: text, detail: list })).toEqual({ title: text, detail: list, reason: by });
+    expect(wish({ title: text, what: list, source: text }, "plugin-ok")).toEqual({ title: text, what: list, source: text, reason: by });
+    expect(wish({ title: text, reason: text, detail: list })).toEqual({ title: text, reason: text, detail: list, source: by });
+    expect(wish({ title: text, reason: by })).toEqual({ title: text, reason: by });
     expect(wish({ title: text }, "tool")).toEqual({ title: text });
+  });
+
+  test("a plugin nobody said yes to yet is switched on by its own OK card alone, which says who wanted it; one that ran before waits for ours", async () => {
+    const t = (state: string) => chat({ origin: () => "bot", started: () => ({ from: "bot", bot: "luna", session: "s_luna", text: "" }) }, (method) => (method === "plugin.list" ? { plugins: [{ id: "a", state }] } : { applied: false, card: "card_ok" }));
+    const never = t("found"), before = t("off");
+    expect((await never.act("plugin.setEnabled", { id: "a", enabled: true })).text).toContain("person's card");
+    expect([never.cards.length, never.calls.some((c) => c.method === "plugin.setEnabled")]).toEqual([0, true]);
+    await before.act("plugin.setEnabled", { id: "a", enabled: true });
+    expect([before.cards.length, before.calls.some((c) => c.method === "plugin.setEnabled")]).toEqual([1, false]);
   });
 
   test("reading asks nothing, and what the engine asks about itself gets no second card: its own says who wanted it", async () => {

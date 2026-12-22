@@ -46,12 +46,17 @@ export const ACTION_ASKS: Readonly<Record<Action, Asks>> = {
   "cli.path.set": (p) => (p.on === true ? "Let moss work in your terminal?" : "Take moss out of your terminal?"),
 };
 
-/** Whether the engine asks for this one itself. Two do on some paths only, by what they are about: the same tests as the engine's, and
+/** Whether the engine asks for this one itself. Three do on some paths only, by what they are about: the same tests as the engine's, and
  *  when in doubt ours asks. */
 export async function engineAsks(d: Dispatch, a: Action, p: Params): Promise<boolean> {
   if (a === "plugin.field") {
     const r = await d.dispatch("plugin.settings.get", { id: p.id }) as { settings?: { key: string; asks?: boolean }[] };
     return r.settings?.some((s) => s.key === p.field && s.asks === true) === true;
+  }
+  // A plugin nobody has said yes to yet: switching it on is its own OK card.
+  if (a === "plugin.setEnabled" && p.enabled === true) {
+    const r = await d.dispatch("plugin.list", {}) as { plugins?: { id: string; state?: string }[] };
+    return r.plugins?.some((x) => x.id === p.id && x.state === "found") === true;
   }
   if (a === "plugin.index.remove") {
     const { plugins = [] } = await d.dispatch("plugin.list", {}) as { plugins?: { id: string; source?: string }[] };

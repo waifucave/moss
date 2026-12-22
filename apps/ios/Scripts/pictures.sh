@@ -274,6 +274,8 @@ for AP in light dark; do
     shoot $AP moss $MOSS settings-opensky -screen settings -settingsTab opensky
     shoot $AP moss $MOSS card-invented -screen conversation -scenario inventedCard
     shoot $AP moss $MOSS card-invented-list -screen cards -scenario inventedCard
+    shoot $AP moss $MOSS card-wanted -screen conversation -scenario wantedBy
+    shoot $AP code $CODE card-wanted -screen cards -scenario wantedBy
   fi
   shoot $AP moss $MOSS pair-scan -screen pairScan
   shoot $AP moss $MOSS pair-words -screen pairWords
