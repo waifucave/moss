@@ -11,7 +11,7 @@ import { families, panelSheets } from "../gallery/icon-sheet";
 import { mossIconNames } from "../../../../../packages/plugin-sdk/src/ui/icons";
 import { toolIconNames } from "../../../../../packages/plugin-sdk/src/ui/icons/tool";
 import { CATALOG_SNAPSHOT } from "../gallery/catalog";
-import { M2_SCREENS, screenStories } from "../gallery/screens";
+import { M2_SCREENS, screenStories, startStories } from "../gallery/screens";
 import { shellStories } from "../gallery/stories";
 import { stories as composerStories } from "../../composer/gallery/stories";
 import { stories as conversationStories } from "../../conversation/gallery/stories";
@@ -98,7 +98,7 @@ describe("the gallery", () => {
   const all = [
     ...screenStories, ...conversationStories, ...composerStories, ...sidebarStories, ...panelStories,
     ...terminalStories, ...diffStories, ...filesStories, ...settingsStories, ...pluginIndexStories,
-    ...archiveStories, ...shellStories,
+    ...archiveStories, ...shellStories, ...startStories,
   ];
   /** The screens of a tab (a bot's, an agent's, a coding session's), not a page of its own. */
   const PAGES = ["screen/plugins-installed-1440", "screen/plugins-detail-1440", "screen/plugin-index-1440", "screen/plugin-index-for-panel-1440", "screen/archive-1440", "screen/archive-session-1440", "screen/tabs-canvas-1440", "screen/tabs-canvas-900"];

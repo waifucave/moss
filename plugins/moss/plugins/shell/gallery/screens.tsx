@@ -637,7 +637,6 @@ const projectSessions = ["Storefront", "Checkout", "Inventory", "Design"].map((t
   ...(i ? { startedBy: { kind: "session", session: project.id } } : {}),
 }));
 export const screenStories: Story[] = [
-  ...(["starting", "slow", "failed", 300, 480, 580, 720, 920] as const).map((state) => ({ id: `daybreak/code-start-${state}`, title: `MOSS Code opens · ${typeof state === "number" ? `${state} ms into the app` : state}`, width: 1100, height: 760, desktop: true, subject: [".start-page"], render: () => <Opening state={state} /> })),
   { id: "screen/project", title: "Storefront project", width: 1240, height: 800, desktop: true, subject: [".cl-project-member"], render: () => <Screen config={{
     start: { route: { route: "agent", params: { session: project.id } }, panels: [] },
     world: { extraSessions: projectSessions, transcripts: {
@@ -694,6 +693,13 @@ export const screenStories: Story[] = [
 
 /** The M2 screens' ids, for the gallery test. */
 export const M2_SCREENS = M2.map((s) => `screen/${s.id}-1440`);
+
+/** MOSS Code opening: the start page in its states, and at five moments of its leaving. */
+export const startStories: Story[] = (["starting", "slow", "failed", 300, 480, 580, 720, 920] as const).map((state) => ({
+  id: `daybreak/code-start-${state}`, title: `MOSS Code opens · ${typeof state === "number" ? `${state} ms into the app` : state}`, width: 1100, height: 760, desktop: true,
+  subject: state === "slow" || state === "failed" ? ".start-card" : state === "starting" || state === 300 ? ".start-mark" : ".start-page",
+  render: () => <Opening state={state} />,
+}));
 
 /** The start page still, in each of its states and at five moments of its leaving, over the default shell. */
 function Opening({ state }: { state: StartState }) {
