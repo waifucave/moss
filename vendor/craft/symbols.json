@@ -1,0 +1,30 @@
+{
+  "$comment": "Characters the editors use as a control's picture (a reorder button's ▲, a menu's ✓), and the MOSS drawing each shows in the interface's own text. A document's text never passes here; a picker that shows a character the document will get writes it with U+FE0E, which keeps the font's own. Key names (⌘ ⇧) and the arrows of sentences and shortcuts stay letters.",
+  "families": ["bold", "medium", "semibold", "tab-title", "ui", "ui-bold"],
+  "$private": "Drawings with no character of their own, for a small mark an editor drew by hand: U+F5000 and on, in this order. Add at the end only; the patches write the numbers.",
+  "private": ["eyedropper", "music", "spark", "wind", "voice", "save", "objects-left", "objects-right", "objects-center", "objects-top", "objects-bottom", "objects-middle", "distribute-x", "distribute-y", "align-left", "align-center", "align-right", "justify"],
+  "drawings": {
+    "chevron-up": ["▲", "▴", "⏶"],
+    "chevron-down": ["▼", "▾", "⏷"],
+    "chevron-left": ["◀", "◂", "⏴"],
+    "chevron-right": ["▶", "▸", "⏵"],
+    "check": ["✓", "✔"],
+    "close": ["✕", "✖"],
+    "star:filled": ["★"],
+    "star": ["☆"],
+    "warning": ["⚠"],
+    "gear": ["⚙"],
+    "trash": ["🗑"],
+    "pencil": ["✏"],
+    "reset": ["↺"],
+    "reply": ["↳"],
+    "arrow-up": ["⬆"],
+    "arrow-down": ["⬇"],
+    "arrow-left": ["⬅"],
+    "arrow-right": ["➡"],
+    "arrow-up-left": ["⬉"],
+    "arrow-up-right": ["⬈"],
+    "arrow-down-left": ["⬋"],
+    "arrow-down-right": ["⬊"]
+  }
+}

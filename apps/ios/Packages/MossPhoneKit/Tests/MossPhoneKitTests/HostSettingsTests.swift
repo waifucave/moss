@@ -1,0 +1,188 @@
+import XCTest
+@testable import MossPhoneKit
+
+/// Settings' own pages of the paired environment: what a person holding only the phone can find and change there, in both apps.
+@MainActor
+final class HostSettingsTests: XCTestCase {
+    private func make(_ app: PhoneApp = .moss) async -> (FakeEngineClient, SettingsModel) {
+        let client = FakeEngineClient(scenario: .quiet)
+        let model = SettingsModel(client: client, app: app, version: "1.0 (1)")
+        await model.load()
+        await model.host.refresh()
+        return (client, model)
+    }
+    private func answer(_ client: FakeEngineClient, _ kind: CardOption.Kind) async throws {
+        let card = try await client.cards().last!
+        try await client.answer(card: card, option: card.options.first { $0.kind == kind }!, children: [])
+    }
+
+    func testTheTabsAreTheDesktopsWithPluginFieldsUnderPlugins() async {
+        for app in [PhoneApp.moss, .code] {
+            let (_, model) = await make(app)
+            XCTAssertEqual(model.tabs.map(\.title), ["Account", "Keys and sign-ins", "Devices", "Appearance", "Notifications", "Plugins", "Tools", "Private files", "Approval level", "Voice"])
+            XCTAssertEqual(model.fields(ofPlugin: "weather").map { SettingsModel.nameInTab($0) }, ["Units", "Home town", "Severe weather only"])
+            let ids = model.tabs.flatMap(\.entries).map(\.id)
+            XCTAssertEqual(ids.count, Set(ids).count, "each setting is under one tab")
+            XCTAssertTrue(model.tabs.allSatisfy { !model.tabLine($0).isEmpty }, "every tab says a line")
+        }
+    }
+
+    func testAnOlderMossAndAnotherEnvironmentKeepTheListsOwnTabs() async {
+        let (client, model) = await make()
+        model.selectedEnvironment = "Laptop"
+        XCTAssertFalse(model.hostHere)
+        XCTAssertEqual(model.tabs.map(\.id), ["appearance", "levels"])
+        await client.setHostPagesOffered(false)
+        let older = SettingsModel(client: client)
+        await older.load(); await older.host.refresh()
+        XCTAssertTrue(older.tabsReady)
+        XCTAssertEqual(older.tabs, older.appSections)
+    }
+
+    func testAPluginIsSwitchedMutedAndRemovedWithTheEnginesOneCard() async throws {
+        let (client, model) = await make()
+        let host = model.host
+        let weather = try XCTUnwrap(host.plugins.first { $0.id == "weather" })
+        await host.setPlugin(weather, enabled: false)
+        XCTAssertEqual(host.plugins.first { $0.id == "weather" }?.stateWords, "Off")
+        await host.loadMuted()
+        await host.setMuted(weather, true)
+        XCTAssertEqual(host.muted, ["weather"])
+        await host.setMuted(weather, false)
+        XCTAssertEqual(host.muted, [])
+        XCTAssertFalse(try XCTUnwrap(host.plugins.first { $0.id == "moss/web" }).removable, "what came with MOSS is switched off, never removed")
+
+        await host.remove(weather)
+        XCTAssertEqual(host.notes["remove:weather"], HostSettingsModel.cardNote)
+        let cards = try await client.cards()
+        XCTAssertEqual(cards.map(\.id), [host.raisedCard], "one card, the engine's own")
+        XCTAssertNotNil(host.plugins.first { $0.id == "weather" }, "nothing goes before the answer")
+        try await answer(client, .approve)
+        await model.cardSettled(); await host.refresh()
+        XCTAssertNil(host.plugins.first { $0.id == "weather" })
+        XCTAssertNil(host.raisedCard); XCTAssertTrue(host.notes.isEmpty)
+    }
+
+    func testAPluginsOwnFieldsChangeAndTheOneThatAsksRaisesItsCard() async throws {
+        let (client, model) = await make()
+        let units = try XCTUnwrap(model.entry(id: "plugin:weather.units"))
+        await model.choose(units, value: .text("imperial"))
+        let sets = await client.settingsSetCalls
+        XCTAssertEqual(sets.map(\.id), ["plugin:weather.units"])
+        let severe = try XCTUnwrap(model.entry(id: "plugin:weather.severeOnly"))
+        XCTAssertTrue(model.canEdit(severe))
+        await model.setToggle(severe, to: true)
+        XCTAssertEqual(model.error(for: severe), HostSettingsModel.cardNote)
+        let last = await client.hostCalls.last { $0.method == "plugin.settings.set" }
+        XCTAssertEqual(last?.params, #"{"id":"weather","key":"severeOnly","noSecret":true,"value":true}"#)
+        let speak = try XCTUnwrap(model.entry(id: "plugin:moss/voice.speakReplies"))
+        await model.setToggle(speak, to: true)
+        XCTAssertEqual(model.entry(id: speak.id)?.value, .bool(true), "Speak replies is MOSS's too")
+    }
+
+    func testOneToolAtATimeAndEveryToolOfAPlugin() async throws {
+        let (_, model) = await make()
+        let host = model.host
+        await host.loadTools()
+        func web() -> HostToolGroup { host.tools!.first { $0.server == "web" }! }
+        XCTAssertNil(web().permission, "set apart")
+        await host.setTool(server: "web", tool: "WebFetch", permission: .deny)
+        XCTAssertEqual(web().tools.map(\.permission), [.allow, .deny])
+        await host.setTool(server: "web", tool: nil, permission: .ask)
+        XCTAssertEqual(web().permission, .ask)
+        await host.setTool(server: "web", tool: "WebSearch", availability: .off)
+        XCTAssertEqual(web().tools.first?.availability, .off)
+        XCTAssertEqual(host.botName(web().tools[1].rules[0].bot), "Alpha")
+        await host.takeBack(server: "web", tool: "WebFetch", bot: "alpha")
+        XCTAssertTrue(web().tools[1].rules.isEmpty)
+    }
+
+    func testPrivateFilesAreAddedAndRemoved() async {
+        let (_, model) = await make()
+        let host = model.host
+        XCTAssertEqual(host.rules.map(\.place), ["~/Private", "~/Documents/taxes.pdf"])
+        let added = await host.addPrivate(" ~/Journal ")
+        XCTAssertTrue(added)
+        XCTAssertEqual(host.rules.last?.place, "~/Journal")
+        await host.removePrivate(host.rules[0])
+        XCTAssertEqual(host.rules.map(\.place), ["~/Documents/taxes.pdf", "~/Journal"])
+        let bad = await host.addPrivate("Journal")
+        XCTAssertFalse(bad)
+        XCTAssertEqual(host.notes["reads.add"], "Type a folder or file, like ~/Private.")
+    }
+
+    func testASavedSecretAndAProvidersFirstKeyAreSentOnceAndKeptNowhereHere() async throws {
+        let (client, model) = await make()
+        let host = model.host
+        let value = UUID().uuidString
+        await host.loadSecrets()
+        let kept = await host.saveSecret(name: "mail", purpose: "Send the digest", value: value)
+        XCTAssertTrue(kept)
+        XCTAssertEqual(host.secrets?.map(\.name), ["calendar", "home-hub", "mail"])
+        let gone = await host.removeSecret("mail")
+        XCTAssertTrue(gone)
+        XCTAssertEqual(host.secrets?.count, 2)
+        await host.loadProviders()
+        XCTAssertEqual(host.providers?.map(\.name), ["Groq", "Mistral", "xAI"], "the one with a key isn't offered")
+        let taken = await host.saveKey(host.providers![0], key: value)
+        XCTAssertTrue(taken)
+        XCTAssertEqual(host.providers?.map(\.name), ["Mistral", "xAI"])
+        let count = await client.typedValuesTaken
+        XCTAssertEqual(count, 2)
+        let calls = await client.hostCalls
+        XCTAssertFalse(calls.contains { $0.params.contains(value) }, "a typed value never goes by the plain call")
+        XCTAssertFalse(host.notes.values.contains { $0.contains(value) })
+        await client.setHostPagesOffered(false)
+        let refused = await host.saveSecret(name: "mail", purpose: "Send", value: value)
+        XCTAssertFalse(refused)
+        XCTAssertEqual(host.notes["secret"], "The secret wasn't saved. Try again.")
+        let (_, code) = await make(.code)
+        await code.host.loadSecrets()
+        XCTAssertNil(code.host.secrets, "the bots' secrets are MOSS's")
+    }
+
+    func testADeviceIsRenamedMadeMainAndRemoved() async throws {
+        let (client, model) = await make(.code)
+        let host = model.host
+        let laptop = try XCTUnwrap(host.devices.first { $0.name == "Laptop" })
+        let renamed = await host.rename(laptop, to: "Travel laptop")
+        XCTAssertTrue(renamed)
+        XCTAssertEqual(host.devices[1].name, "Travel laptop")
+        await host.makeMain(host.devices[1])
+        XCTAssertEqual(host.notes["device:" + laptop.id], HostSettingsModel.cardNote)
+        XCTAssertTrue(host.devices[0].isMain, "the card is not answered yet")
+        try await answer(client, .approve)
+        await host.refresh()
+        XCTAssertEqual(host.devices.map(\.isMain), [false, true, false])
+        await host.remove(host.devices[2])
+        let cards = try await client.cards()
+        XCTAssertEqual(cards.count, 1)
+        try await answer(client, .deny)
+        await host.refresh()
+        XCTAssertEqual(host.devices.count, 3, "a no changes nothing")
+    }
+
+    func testASearchFindsTheEnvironmentsOwnRows() async {
+        let (_, model) = await make()
+        XCTAssertTrue(model.search("saved secrets").contains { $0.tabTitle == "Keys and sign-ins" })
+        XCTAssertEqual(model.search("add a provider").first?.page, .provider(nil))
+        XCTAssertEqual(model.search("weather").first { $0.title == "Weather" }?.page, .plugin("weather", focus: nil))
+        XCTAssertEqual(model.search("private files").first?.page, .tab("privacy", focus: nil))
+        XCTAssertEqual(model.search("severe").first?.page, .plugin("weather", focus: "plugin:weather.severeOnly"))
+        XCTAssertEqual(model.search("laptop").first?.page, .device("laptop0000000002"))
+    }
+
+    func testTheEnginesTwoAnswersToAChange() throws {
+        for json in [#"{"applied":true}"#, #"{"ok":true}"#] { XCTAssertEqual(try HostRequest.removePlugin("weather").answer(json, visible: { $0 }), .applied) }
+        XCTAssertEqual(try HostRequest.removePlugin("weather").answer(#"{"applied":false,"card":"card_0a1b2c3d"}"#, visible: { $0 }), .card("card_0a1b2c3d"))
+        XCTAssertThrowsError(try HostRequest.removePlugin("weather").answer("{}", visible: { $0 }))
+        XCTAssertEqual(SecretPage.fitted(" " + String(repeating: "x", count: 600)).utf16.count, 500)
+    }
+
+    func testAReadRuleReadsAsItsPlaceAndUnreadableRowsAreLeftOut() throws {
+        XCTAssertEqual(["Read(~/Private/**)", "Read(//opt/keys/**)", "Read(//C:/Keys/**)", "Read", #"Read(~/a\[1\].txt)"#].map(ReadRule.place(of:)),
+                       ["~/Private", "/opt/keys", "C:/Keys", "Every file", "~/a[1].txt"])
+        let rows = try HostRequest.plugins.answer(#"{"plugins":[{"id":"a"},{"id":"b","name":"B","state":"found","enabled":false,"source":"npm"}]}"#, visible: { $0 })
+        XCTAssertEqual(rows.map(\.stateWords), ["Waits for your OK"])
+    }
+}

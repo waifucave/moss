@@ -210,7 +210,7 @@ describe("createMossSessionDrivers — the table", () => {
       mkdirSync(join(t.home, "cowork"));
       const activation = new HostCodeExecutionService(t.home, null).refreshForStorage(t.home, {
         coordinationDir: mkdtempSync(join(tmpdir(), "moss-code-policy-coordination-")), coworkStorageActive: true,
-      }, 1000);
+      }); // the product's own limit: the refresh builds a run home, whose time is the machine's
       await Bun.sleep(0);
       expect(session.handoffPending).toBe(true);
       expect((await session.send("queued", "fixture")).queued).toBe(true);

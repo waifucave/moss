@@ -31,6 +31,7 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipeUp
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.longClick
 import androidx.compose.ui.test.swipeLeft
 import androidx.compose.ui.unit.Density
@@ -53,13 +54,49 @@ import java.util.Locale
 import java.util.TimeZone
 
 /** One picture: which app, what it was launched to show, and the text scale. `waitFor` is a text the screen shows once its work off the main thread is done. */
-data class Picture(val name: String, val code: Boolean, val launch: FakeLaunch, val fontScale: Float = 1f, val press: String? = null, val waitFor: String? = null, val scroll: String? = null)
+data class Picture(val name: String, val code: Boolean, val launch: FakeLaunch, val fontScale: Float = 1f, val press: String? = null, val waitFor: String? = null, val scroll: String? = null, val path: List<String> = emptyList())
 
 private fun moss(name: String, launch: FakeLaunch, fontScale: Float = 1f, press: String? = null, waitFor: String? = null) = Picture("moss-$name", false, launch.still(), fontScale, press, waitFor)
 private fun code(name: String, launch: FakeLaunch, fontScale: Float = 1f, waitFor: String? = null) = Picture("code-$name", true, launch.still(), fontScale, waitFor = waitFor)
 
+/** Settings' own pages of the paired environment, opened by pressing their rows. */
+private fun host(name: String, vararg path: String, code: Boolean = false) =
+    Picture("${if (code) "code" else "moss"}-host-$name", code, FakeLaunch.of(Screen.settings, scenario = Scenario.quiet).still(), path = path.map { "settings-$it" })
+
 /** Every screen and state of both apps, as the iPhone's rounds pictured them. */
 val PICTURES = listOf(
+    host("settings"),
+    host("plugins", "tab-plugins"),
+    host("plugin", "tab-plugins", "plugin-weather"),
+    host("model-plugins", "tab-plugins", "model-plugins"),
+    host("plugin-remove-card", "tab-plugins", "plugin-weather", "plugin-remove"),
+    host("tools", "tab-tools"),
+    host("tools-plugin", "tab-tools", "tools-web"),
+    host("tool", "tab-tools", "tools-web", "tool-WebFetch"),
+    host("privacy", "tab-privacy"),
+    host("keys", "tab-keys"),
+    host("add-provider", "tab-keys", "add-provider"),
+    host("provider-key", "tab-keys", "add-provider", "provider-moss/model-mistral#0"),
+    host("secret-new", "tab-keys", "add-secret"),
+    host("secret", "tab-keys", "secret-calendar"),
+    host("devices", "tab-devices"),
+    host("device", "tab-devices", "device-laptop0000000002"),
+    host("voice", "tab-plugin:moss/voice"),
+    host("plugins", "tab-plugins", code = true),
+    host("plugin", "tab-plugins", "plugin-weather", code = true),
+    host("model-plugins", "tab-plugins", "model-plugins", code = true),
+    host("plugin-remove-card", "tab-plugins", "plugin-weather", "plugin-remove", code = true),
+    host("tools", "tab-tools", code = true),
+    host("tools-plugin", "tab-tools", "tools-web", code = true),
+    host("tool", "tab-tools", "tools-web", "tool-WebFetch", code = true),
+    host("privacy", "tab-privacy", code = true),
+    host("keys", "tab-keys", code = true),
+    host("add-provider", "tab-keys", "add-provider", code = true),
+    host("provider-key", "tab-keys", "add-provider", "provider-moss/model-mistral#0", code = true),
+    host("devices", "tab-devices", code = true),
+    host("device", "tab-devices", "device-laptop0000000002", code = true),
+    host("voice", "tab-plugin:moss/voice", code = true),
+    host("settings", code = true),
     Picture("code-project-create", true, FakeLaunch.of(scenario = Scenario.projects).still(), press = "New project"),
     Picture("code-project-finish", true, FakeLaunch.of(Screen.session, Scenario.projects, openID = "c5").still(), press = "finish-project"),
     code("project-list", FakeLaunch.of(Screen.search, Scenario.projects)),
@@ -461,6 +498,7 @@ class PicturesTest(private val picture: Picture, private val dark: Boolean) {
             }
             compose.waitForIdle()
         }
+        picture.path.forEach { tag -> compose.onNodeWithTag(tag).performScrollTo().performClick(); compose.waitForIdle() }
         picture.scroll?.let { tag -> compose.onNodeWithTag(tag).performTouchInput { swipeUp(startY = bottom * 0.8f, endY = bottom * 0.55f, durationMillis = 800) }; compose.waitForIdle() }
         compose.mainClock.advanceTimeBy(1_000)
         compose.waitForIdle()

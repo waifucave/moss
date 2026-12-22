@@ -18,7 +18,8 @@ in_container() { [ -e /.dockerenv ] || [ -e /run/.containerenv ]; }
 # Sets the sources that are not the Ubuntu archive aside, once, for the rest of the job (the runner is thrown away after it, so nothing is restored): the
 # image's own third-party sources (Microsoft's, Docker's, …) are not ours, and one of them answering 403 or "no longer signed" failed whole jobs. A file with
 # no Ubuntu entry is moved to a backup folder; a file with some is rewritten with only those. Update and install then read the same, stock sources.
-# Nothing is touched in a container, off Ubuntu, or when no Ubuntu source is found.
+# Nothing is touched in a container or off Ubuntu. A hosted Ubuntu machine with no Ubuntu source at all is broken (run 50957836140: the job went on
+# without its packages and every sandbox test failed): the step ends there, with one line that says so.
 entries() { grep -Evc '^[[:space:]]*(#|$)' "$1" || true; }
 set_aside() {
   in_container && return 0
@@ -26,7 +27,9 @@ set_aside() {
   local tmp summary f name moved=""
   tmp="$(mktemp -d)"
   if ! summary="$(bash "$here/apt-ubuntu-sources.sh" /etc/apt "$tmp")" || [ "${summary#kept 0,}" != "$summary" ]; then
-    echo "apt-retry: no Ubuntu archive source found in /etc/apt; apt is left as it is"; rm -rf "$tmp"; return 0
+    rm -rf "$tmp"
+    echo "::error::apt-retry: this machine came up with no Ubuntu package source in /etc/apt (its source files: $(ls /etc/apt/sources.list /etc/apt/sources.list.d 2>/dev/null | tr '\n' ' ')): nothing can be installed on it, run the job again"
+    exit 1
   fi
   local backup=/var/tmp/apt-sources-set-aside
   "${SUDO[@]}" mkdir -p "$backup"

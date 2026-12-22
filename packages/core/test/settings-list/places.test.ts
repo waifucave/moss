@@ -44,12 +44,20 @@ const full: SettingsSources = {
   botsHere: async () => [{ id: "pip", name: "Pip", mainSession: "s_pip", instructionsBytes: 0, madeBy: { kind: "user" }, createdAt: 1 } as BotRecordView],
 };
 const failed = (): void => { throw new Error("a source failed"); };
-const listed = async (): Promise<string[]> => (await buildOwnSettings(full, await readSettingsState(full, failed), failed)).map((o) => o.entry.id);
+const entries = async () => (await buildOwnSettings(full, await readSettingsState(full, failed), failed)).map((o) => o.entry);
+const listed = async (): Promise<string[]> => (await entries()).map((e) => e.id);
 
 describe("a place in Settings for everything MOSS can change", () => {
   test("every setting the list gives is on a page of each app, or left out for a reason", async () => {
     const ids = await listed();
     expect(ids.filter((id) => placeOf(id, "moss") === undefined || placeOf(id, "code") === undefined)).toEqual([]);
+  });
+
+  test("the phones are given each setting for the same apps as the desktop's pages", async () => {
+    // A phone draws an entry for the apps the entry names (`apps`); the desktops draw by the map.
+    const shown = (id: string, app: "moss" | "code"): boolean => { const p = placeOf(id, app); return p !== undefined && "page" in p; };
+    const apart = (await entries()).filter((e) => e.apps.includes("moss") !== shown(e.id, "moss") || e.apps.includes("moss-code") !== shown(e.id, "code"));
+    expect(apart.map((e) => e.id)).toEqual([]);
   });
 
   test("every id the list is written with is among those: a setting shown only at times is no exception", async () => {

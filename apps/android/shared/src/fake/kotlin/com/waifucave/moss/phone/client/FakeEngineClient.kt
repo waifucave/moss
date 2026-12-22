@@ -124,6 +124,8 @@ class FakeEngineClient(
     private fun trait(key: String, vararg choices: String) = SettingsEntry("bot:alpha.$key", "bot:alpha", "Alpha: $key",
         apps = listOf("moss"), kind = "choice", choices = choices.map { SettingChoice(SettingValue.Text(it), it.replaceFirstChar { c -> c.uppercase() }) },
         value = SettingValue.Text(choices.first()), belongs = SettingBelongs.Bot("alpha"), change = SettingChange.yes)
+    private fun field(id: String, title: String, kind: String, value: SettingValue, help: String? = null, change: SettingChange = SettingChange.yes, choices: List<SettingChoice>? = null) =
+        SettingsEntry("plugin:$id", "plugin:${id.substringBefore('.')}", title, help, listOf("moss", "moss-code"), kind, choices, value = value, belongs = SettingBelongs.Person, change = change)
     private var settingsEnvironments = SampleData.settingsEnvironments.map { env ->
         if (scenario != Scenario.quiet || !env.isSelf) env else env.copy(entries = env.entries + listOf(
             SettingsEntry("plugin:moss/shell.appearance.shard", "appearance", "Shard", apps = listOf("moss-code"), kind = "text",
@@ -136,7 +138,13 @@ class FakeEngineClient(
             trait("temper", "steady", "restless", "slow", "bright"),
             trait("material", "flat", "glow", "clay", "glass", "fold"),
             SettingsEntry("bot:alpha.model", "bot:alpha", "Alpha: model", apps = listOf("moss"), kind = "state",
-                value = SettingValue.Text("Default"), belongs = SettingBelongs.Bot("alpha"))))
+                value = SettingValue.Text("Default"), belongs = SettingBelongs.Bot("alpha")),
+            field("weather.units", "Units", "choice", SettingValue.Text("metric"), choices = listOf(SettingChoice(SettingValue.Text("metric"), "Metric"), SettingChoice(SettingValue.Text("imperial"), "Imperial"))),
+            field("weather.homeTown", "homeTown", "text", SettingValue.Text("Lisbon")),
+            // It decides what the plugin reaches: the engine asks on its card.
+            field("weather.severeOnly", "Severe weather only", "toggle", SettingValue.Bool(false), "Asks the weather service for warnings alone.", SettingChange.no),
+            field("moss/voice.speakReplies", "Speak replies", "toggle", SettingValue.Bool(false)),
+            SettingsEntry("tools:moss/web", "tools", "Web", apps = listOf("moss", "moss-code"), kind = "choice", value = SettingValue.Null, belongs = SettingBelongs.Person, change = SettingChange.yes)))
     }.toMutableList()
     var offersSettingsList: Boolean = scenario != Scenario.olderSettings
     var refuseNextSetting: String? = null
@@ -539,6 +547,45 @@ class FakeEngineClient(
         noticeList = if (id == null) emptyList() else noticeList.filter { it.id != id }
     }
 
+    // Settings' own pages: each host's state, the calls made (never a typed value) and how many typed values were taken.
+    private val hostStates = mutableMapOf<String?, FakeHostSettings>()
+    private val hostState get() = hostStates.getOrPut(activeHostId) { FakeHostSettings(paired?.name ?: SampleData.computerName, clock()) }
+    private val hostCards = mutableMapOf<String, HostRequest<*>>()
+    /** Tests: an older MOSS that keeps these pages to its own window. */
+    var offersHostPages = scenario != Scenario.olderSettings
+    val hostCalls = mutableListOf<Pair<String, String>>()
+    var typedValuesTaken = 0
+        private set
+
+    override suspend fun <T> host(request: HostRequest<T>): T {
+        maybeFail()
+        if (!offersHostPages || !offersSettingsList) throw HostSettingsNotOffered()
+        hostCalls.add(request.method to request.params.toString())
+        return when (val answer = hostState.answer(request.method, request.params)) {
+            is FakeHostSettings.Answer.Json -> request.answer(answer.json) { it }
+            is FakeHostSettings.Answer.Asks -> {
+                val id = "card_sett${hostCalls.size}"
+                hostCards[id] = request
+                raise(Card(id, "change", computer = paired?.name ?: SampleData.computerName, origin = "user", issuedAt = clock(), expiresAt = Long.MAX_VALUE, hash = "a".repeat(64),
+                    fields = answer.fields,
+                    options = listOf(CardOption("deny", CardOption.Kind.deny, "Deny"), CardOption("approve", CardOption.Kind.approve, "Allow"))))
+                request.answer("""{"applied":false,"card":"$id"}""") { it }
+            }
+        }
+    }
+    override suspend fun saveSecret(name: String, purpose: String, value: String) {
+        if (!offersHostPages || !SavedSecret.named(name) || value.isEmpty()) throw NotSaved()
+        typedValuesTaken++
+        hostState.secrets.removeAll { it.name == name }
+        hostState.secrets.add(FakeHostSettings.Secret(name, purpose))
+    }
+    override suspend fun saveProviderKey(plugin: String, index: Int, key: String): Boolean {
+        if (!offersHostPages || key.isEmpty()) throw NotSaved()
+        typedValuesTaken++
+        hostState.plugins.first { it.id == plugin }.stored = true
+        return true
+    }
+
     // The one settings list (`settings.list`, `settings.choices`, `settings.set`)
 
     override suspend fun settingsList(computer: String?): List<SettingsComputerList> {
@@ -930,6 +977,7 @@ class FakeEngineClient(
         if (card.expiresAt <= clock()) throw CardAnswerException(CardAnswerError.expired)
         if (cardList.none { it.id == card.id }) throw CardAnswerException(CardAnswerError.answeredElsewhere)
         answered.add(card.id to option.id)
+        hostCards.remove(card.id)?.let { if (option.kind == CardOption.Kind.approve) hostState.approved(it.method, it.params) }
         cardList.removeAll { it.id == card.id }
         emit(EngineEvent.CardResolved(card.id))
         if (scenario == Scenario.projects) {
@@ -947,7 +995,8 @@ class FakeEngineClient(
     }
 
     override suspend fun shows(card: Card, app: PhoneApp): Boolean {
-        if (!otherAppInstalled) return true
+        // One a press in Settings raised is neither a bot's nor a session's: both apps show it, as the real client does.
+        if (!otherAppInstalled || card.id in hostCards) return true
         return (card.bot != null) == (app == PhoneApp.moss)
     }
     /** Whether the other phone app is on this phone; when it is not, each app shows every pending card. */

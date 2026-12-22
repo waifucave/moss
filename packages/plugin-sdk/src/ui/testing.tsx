@@ -568,7 +568,7 @@ export function setUpTestLayer(runtime: TestRuntime, root: { pluginId: string; e
     reportSize: () => undefined,
     holdAwake: (held, opts) => note("holdAwake", rootMount, opts?.survivesQuit === true ? [held, opts] : [held]),
     release: (gone) => { for (const m of gone) mounts.delete(m); },
-    reload: async () => undefined,
+    reload: async (child) => { note("reload", child, []); return undefined; },
     sleep: () => undefined,
     wake: async () => undefined,
     rectReply: () => undefined,

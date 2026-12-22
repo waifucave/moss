@@ -473,6 +473,13 @@ final class ConnectionImpl: ConnectionLink, @unchecked Sendable {
     func settingsSet(computer: String, id: String, value: MossPhoneKit.SettingValue, confirmed: Bool) async throws -> MossPhoneKit.SettingsEntry {
         try await mapped { Records.settingsEntry(try await c.settingsSet(computer: computer, id: id, value: Records.coreSettingValue(value), confirmed: confirmed)) }
     }
+    func hostCall(method: String, params: String) async throws -> String { try await mapped { try await c.call(method: method, paramsJson: params) } }
+    func secretSave(name: String, purpose: String, value: String) async throws {
+        do { try await c.secretSave(name: name, purpose: purpose, value: value) } catch { throw NotSaved() }
+    }
+    func providerKey(plugin: String, index: Int, key: String) async throws -> Bool {
+        do { return try await c.providerKey(plugin: plugin, index: UInt32(index), key: key) } catch { throw NotSaved() }
+    }
     func createBot(name: String, model: String?) async throws -> MossPhoneKit.Bot { try await mapped { Records.bot(try await c.createBot(name: name, model: model)) } }
     private struct Links: Decodable { let pairs: [SessionConnection] }
     private struct Computers: Decodable { let computers: [CodeEnvironment] }

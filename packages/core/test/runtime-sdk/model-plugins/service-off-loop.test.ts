@@ -467,12 +467,20 @@ describe("the set built in slices", () => {
     let slices = 0;
     let finishes = 0;
     let turns = 0;
+    // Each step that began with no turn of the loop since the one before it (the first has none to wait for).
+    let turned = true;
+    const atOnce: string[] = [];
     const sliced = await buildModelPluginSetSliced(read, {
       sliceMs: 0,
-      turn: async () => { turns++; },
-      step: (name, fn) => { if (name === "slice") slices++; else finishes++; return fn(); },
+      turn: async () => { turns++; turned = true; },
+      step: (name, fn) => {
+        if (name === "slice") slices++; else finishes++;
+        if (!turned) atOnce.push(`${name} ${slices + finishes}`);
+        turned = false;
+        return fn();
+      },
     });
-    return { one, sliced, slices, finishes, turns };
+    return { one, sliced, slices, finishes, turns, atOnce };
   }
   const same = (a: Awaited<ReturnType<typeof both>>) => {
     expect(JSON.stringify(a.sliced.catalog)).toBe(JSON.stringify(a.one.catalog));
@@ -488,7 +496,8 @@ describe("the set built in slices", () => {
     expect(r.one.catalog.providers.length).toBe(220);
     expect(r.slices).toBeGreaterThan(400); // the digest's 220 entries, the build's 220, and the rest
     expect(r.finishes).toBe(1);
-    expect(r.turns).toBe(r.slices - 3); // a turn between the slices of each of the two loops; the first slice (the reserved ids) has none
+    expect(r.turns).toBe(r.slices); // one after every slice, so also before each of the two loops and before the finish
+    expect(r.atOnce).toEqual([]);
     same(r);
   });
 

@@ -1017,6 +1017,26 @@ class CoreEngineClient(
         settingsMapped { Typed.settingsEntry(conn.settingsSet(computer, id, Typed.coreSettingValue(value), confirmed)) }
     }
 
+    // Settings' own pages (`HostCalls`): the core's plain call, the answer read by the request itself.
+    override suspend fun <T> host(request: HostRequest<T>): T = io {
+        val link = c()
+        val json = try { settingsMapped { link.call(request.method, request.params.toString()) } }
+        catch (_: SettingsNotOffered) { throw HostSettingsNotOffered() }
+        catch (e: SettingsRefused) { if ("may not call" in e.words) throw HostSettingsNotOffered() else throw e }
+        check(conn === link)
+        request.answer(json, clean)
+    }
+
+    // A typed value goes once over the link that is up now: never a dial, never a second try, and a failure repeats nothing.
+    override suspend fun saveSecret(name: String, purpose: String, value: String): Unit = io {
+        val link = lock.withLock { conn?.takeIf { app == PhoneApp.moss && it.state() == LinkState.UP } } ?: throw NotSaved()
+        try { link.secretSave(name, purpose, value) } catch (e: CancellationException) { throw e } catch (_: Exception) { throw NotSaved() }
+    }
+    override suspend fun saveProviderKey(plugin: String, index: Int, key: String): Boolean = io {
+        val link = lock.withLock { conn?.takeIf { it.state() == LinkState.UP } } ?: throw NotSaved()
+        try { link.providerKey(plugin, index.toUInt(), key) } catch (e: CancellationException) { throw e } catch (_: Exception) { throw NotSaved() }
+    }
+
     // Sessions
 
     override suspend fun pendingSecrets(): List<SecretPrompt> = io {

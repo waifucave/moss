@@ -16,12 +16,18 @@
 // with `CRAFT_FONTS_REQUIRED=1` (the build fails rather than ship without them). The browser has no system fonts: a web
 // build without them draws no text.
 //
+// An editor's own `craftFonts` pin stands in for the shared one where its release reads another commit. `i18n` is the
+// interface's translations its release embeds (github.com/storytold/craft-i18n, read through `CRAFT_I18N_DIR`). A row of a
+// translation table that names the makers' marks goes with the text it translates (`withoutNames`).
+//
 // Only inputs are pinned (commits, patch hashes), never an output's digest: a runner image's change must not break a pin.
 import { createHash } from "node:crypto";
 import { appendFileSync, existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { commonControls, disclosurePainter, editorIcons, namedPainter } from "./ui-icons";
-import { checkBundledRegistry, panelControls, panelSource } from "./panel-icons";
+import { checkBundledRegistry, enumPanel, panelControls, panelSource, registryPanel } from "./panel-icons";
+import { FORBIDDEN } from "./names";
+import { symbolModule } from "./ui-symbols";
 
 export const ROOT = resolve(import.meta.dir, "..", "..");
 export const PINS_FILE = "vendor/craft/pins.json";
@@ -69,7 +75,7 @@ export interface Pins {
    *  opts out of the patches it doesn't use (`libsPatches`), so a patch need only apply at the revs that take it. */
   libs: PatchSet & { rev: string; revisions?: Record<string, string>; apply?: string[] };
   egui: { repo: string; rev: string };
-  editors: Record<string, PatchSet & { tag: string; commit: string; libsRev: string; eguiRev?: string; assets?: Assets; craftFonts?: boolean; libsPatches?: string[] }>;
+  editors: Record<string, PatchSet & { tag: string; commit: string; libsRev: string; eguiRev?: string; assets?: Assets; craftFonts?: boolean | CraftFonts; i18n?: { repo: string; commit: string }; libsPatches?: string[]; libsLocked?: boolean }>;
   twoRevs: { rev: string; from: string };
 }
 
@@ -143,6 +149,13 @@ export function embeddedFaces(editor: string, rows: readonly FontRow[]): FontRow
       return rows.filter((r) => biz(r) || ["Arab", "Telu", "Hebr", "Thai", "Deva"].some((s) => r.scripts.split(",").map((x) => x.trim()).includes(s)));
     case "lightcraft":
       return rows.filter((r) => biz(r) || (r.style === "Regular" && ["Noto Sans Thai", "Noto Sans Georgian", "Noto Sans Hebrew"].includes(r.family)));
+    // Documents' crates/fonts: the small Arabic and Georgian interface faces. Its Japanese one (crates/ui-egui/build.rs)
+    // needs a manifest that marks interface faces; the pinned one marks none, so none is in.
+    case "wordcraft":
+      return rows.filter((r) => ["Arab", "Geor"].some((s) => r.scripts.split(",").map((x) => x.trim()).includes(s)));
+    // Film's crates/text: the interface's Japanese face and Thai.
+    case "filmcraft":
+      return rows.filter((r) => biz(r) || (r.style === "Regular" && r.family === "Noto Sans Thai"));
     default:
       return webFaces(rows);
   }
@@ -153,6 +166,46 @@ export function embeddedFaces(editor: string, rows: readonly FontRow[]): FontRow
 export function libsPatchesFor(pins: Pins, editorId?: string): string[] {
   const list = (editorId !== undefined ? pins.editors[editorId]?.libsPatches : undefined) ?? pins.libs.apply ?? Object.keys(pins.libs.patches);
   return [...list].sort();
+}
+
+/** The craft-fonts checkout `editorId` is built with: its own pin, or the shared one; undefined when it uses none. */
+export function craftFontsFor(pins: Pins, editorId: string): CraftFonts | undefined {
+  const own = pins.editors[editorId]?.craftFonts;
+  return own === true ? pins.craftFonts : own === false ? undefined : own;
+}
+
+/** The names of the craft-libs packages an editor's Cargo.lock takes at exactly `rev`. */
+export function lockedMembers(lock: string, rev: string): Set<string> {
+  const members = new Set<string>();
+  for (const entry of lock.split("[[package]]")) {
+    if (!entry.includes('source = "git+https://github.com/storytold/craft-libs') || !entry.includes("#" + rev + '"')) continue;
+    const name = entry.match(/^name = "([a-zA-Z0-9_-]+)"/m)?.[1];
+    if (name) members.add(name);
+  }
+  return members;
+}
+
+/** A translation table without the rows (and comments) that name the makers' marks: their text is out of the editor. */
+export function withoutNames(table: string): string {
+  return table.split("\n").filter((line) => !FORBIDDEN.some((f) => new RegExp(f.re.source, f.re.flags.replace("g", "")).test(line))).join("\n");
+}
+
+/** The same for a table held as Rust tuples (Effects' `("English", "translation"),` rows, on one line or broken over several). */
+export function rustRowsWithoutNames(source: string): string {
+  const named = (row: string): boolean => FORBIDDEN.some((f) => new RegExp(f.re.source, f.re.flags.replace("g", "")).test(row));
+  return source.replace(/^[ \t]*\((?:"(?:[^"\\]|\\.)*"(?:, )?)+\),\n|^([ \t]*)\(\n(?:[ \t]*"(?:[^"\\]|\\.)*",\n)+\1\),\n/gm, (row) => (named(row) ? "" : row));
+}
+
+/** Every translation table under `dir` without the rows that name the marks. */
+function translationsWithoutNames(dir: string): void {
+  let rows = 0;
+  for (const file of readdirSync(dir, { recursive: true, encoding: "utf8" }).filter((f) => f.endsWith(".tsv") || /(^|\/)i18n(\/\w+)?\.rs$/.test(f))) {
+    const text = readFileSync(join(dir, file), "utf8");
+    const kept = file.endsWith(".rs") ? rustRowsWithoutNames(text) : withoutNames(text);
+    rows += text.split("\n").length - kept.split("\n").length;
+    if (kept !== text) writeFileSync(join(dir, file), kept);
+  }
+  console.log(`[craft] ${rows} translation row(s) naming the makers' marks left out`);
 }
 
 /** What is wrong with the craft-fonts pin, one line each. */
@@ -196,6 +249,8 @@ export function pinProblems(pins: Pins, root = ROOT): string[] {
   for (const [id, editor] of Object.entries(pins.editors ?? {})) {
     if (!SHA1.test(editor.commit ?? "")) out.push(`editors.${id}.commit is not a full commit sha`);
     if (editor.assets !== undefined) out.push(...assetProblems(id, editor.assets));
+    if (typeof editor.craftFonts === "object") out.push(...craftFontsProblems(editor.craftFonts, {}).map((p) => `editors.${id}.${p}`));
+    if (editor.i18n !== undefined && (!/^[\w.-]+\/[\w.-]+$/.test(editor.i18n.repo) || !SHA1.test(editor.i18n.commit))) out.push(`editors.${id}.i18n is not a repository at a full commit sha`);
     const expected = pins.libs?.revisions?.[id] ?? pins.libs?.rev;
     if (editor.eguiRev !== undefined && !SHA1.test(editor.eguiRev)) out.push(`editors.${id}.eguiRev is not a full commit sha`);
     if (!SHA1.test(editor.libsRev) || editor.libsRev !== expected) out.push(`editors.${id}.libsRev (${editor.libsRev}) is not the expected rev: the patched craft-libs must be the rev the editor pins`);
@@ -265,14 +320,7 @@ function applyAll(dir: string, patches: string[]): void {
 }
 
 // The menu arrow is a widget glyph. The SVG registry never sees it.
-// Separately downloaded editors use just this pinned widget patch in previews.
-export function prepareDisclosures(libs: string, preview?: Pins) {
-  const name = "0006-moss-disclosures.patch";
-  if (preview) {
-    const file = join(patchDir("libs"), name);
-    if (sha256(readFileSync(file)) !== preview.libs.patches[name]) throw new Error("Unpinned editor disclosure patch");
-    applyAll(libs, [file]);
-  }
+function prepareDisclosures(libs: string) {
   const folder = join(libs, "crates/ui-widgets/src/controls/disclosure");
   mkdirSync(folder, { recursive: true });
   writeFileSync(join(folder, "moss_icons.rs"), disclosurePainter());
@@ -349,7 +397,7 @@ export async function prepareCraft(argv: string[]): Promise<void> {
     prepareDisclosures(libsDir);
     const ui = join(libsDir, "crates/ui-contract");
     for (const [command, drawing] of commonControls(readFileSync(join(ui, "icons/icons.toml"), "utf8"))) names.set(command, drawing);
-    if (!sharedOnly && (id === "vectorcraft" || id === "pdfcraft")) {
+    if (!sharedOnly && registryPanel(id)) {
       for (const [command, drawing] of panelControls(id)) names.set(command, drawing);
     }
     const registry = join(ui, "src/primitives/icon");
@@ -372,24 +420,38 @@ export async function prepareCraft(argv: string[]): Promise<void> {
   }
   applyAll(dir, orderedPatches(editor).map((n) => join(patchDir(id), n)));
   const src = join(dir, "crates/ui-egui/src");
-  if (id === "vectorcraft" || id === "pdfcraft") {
+  if (registryPanel(id)) {
     const registry = id === "vectorcraft" ? "icon_data.rs" : "icons.rs";
-    checkBundledRegistry(id, readFileSync(join(src, registry), "utf8"), names);
-  } else {
+    checkBundledRegistry(id, readFileSync(join(src, registry), "utf8"), names, id === "wordcraft" ? readFileSync(join(src, "icons/glyphs.rs"), "utf8") : "");
+  }
+  // Documents draws its formatting buttons (B, I, the font sizes) as glyphs of its own beside the registry.
+  if (!registryPanel(id) || id === "wordcraft") {
     const icons = join(src, "icons");
     mkdirSync(icons, { recursive: true });
-    writeFileSync(join(icons, "moss_icons.rs"), id === "lightcraft" ? panelSource(id) : editorIcons(id));
+    writeFileSync(join(icons, "moss_icons.rs"), enumPanel(id) || id === "wordcraft" ? panelSource(id) : editorIcons(id));
   }
+  translationsWithoutNames(src);
+  // A control written as a character (▲, ✓) shows the kit's drawing too: the web shell installs this once.
+  writeFileSync(join(dir, `apps/${id}-web/src/moss_symbols.rs`), symbolModule());
   if (editor.assets !== undefined) await putAssets(dir, editor.assets);
-  if (editor.craftFonts === true) {
+  if (editor.i18n !== undefined) {
+    const i18n = join(into, "craft-i18n");
+    checkout(editor.i18n.repo, editor.i18n.commit, i18n);
+    translationsWithoutNames(join(i18n, "locales"));
+    if (process.env.GITHUB_ENV) appendFileSync(process.env.GITHUB_ENV, `CRAFT_I18N_DIR=${i18n}\nCRAFT_I18N_REQUIRED=1\n`);
+  }
+  const faces = craftFontsFor(pins, id);
+  if (faces !== undefined) {
     const fonts = join(into, "craft-fonts");
-    putCraftFonts(fonts, pins.craftFonts!, id);
+    putCraftFonts(fonts, faces, id);
     // The editor's build reads these (crates/text/build.rs); CRAFT_FONTS_REQUIRED fails it rather than ship without fonts.
     if (process.env.GITHUB_ENV) appendFileSync(process.env.GITHUB_ENV, `CRAFT_FONTS_DIR=${fonts}\nCRAFT_FONTS_REQUIRED=1\n`);
     console.log(`[craft] CRAFT_FONTS_DIR=${fonts} CRAFT_FONTS_REQUIRED=1`);
   }
   mkdirSync(join(dir, ".cargo"), { recursive: true });
-  const section = cargoPatchSection(libsMembers(libsDir));
+  // An editor that locks other craft-libs crates at another rev (the media editors' formats) keeps those from git.
+  const locked = editor.libsLocked === true ? lockedMembers(lock, editor.libsRev) : undefined;
+  const section = cargoPatchSection(libsMembers(libsDir).filter((m) => locked === undefined || locked.has(m.name)));
   appendFileSync(join(dir, ".cargo", "config.toml"), `\n# MOSS: craft-libs from the patched checkout (vendor/craft/README.md).\n${section}`);
   console.log(section);
 }

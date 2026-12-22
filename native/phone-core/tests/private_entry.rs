@@ -53,6 +53,22 @@ impl Caller for OneShot {
                     _ => Ok(json!({"saved":false})),
                 }
             }
+            "secret.save" => {
+                assert!(params["name"] == "calendar" && params["purpose"] == "Read the calendar" && params.as_object().unwrap().len() == 3);
+                match params["value"].as_str().unwrap() {
+                    "echo-test" => Err(CoreError::refused("echo-test")),
+                    "wrong-type" => Ok(json!({"saved":true})),
+                    _ => Ok(json!({"secrets":[]})),
+                }
+            }
+            "plugin.auth.signIn" => {
+                assert!(params["id"] == "moss/model-anthropic" && params["index"] == 0 && params.as_object().unwrap().len() == 3);
+                match params["key"].as_str().unwrap() {
+                    "echo-test" => Err(CoreError::refused("echo-test")),
+                    "sample" => Ok(json!({"state":"signed-in"})),
+                    _ => Ok(json!({"state":"failed","reason":"no"})),
+                }
+            }
             _ => panic!("unexpected method"),
         }
     }
@@ -83,4 +99,26 @@ async fn submit_is_one_call_and_returns_only_a_boolean_or_fixed_error() {
         .unwrap_err();
     assert!(!format!("{error:?}").contains("echo-test"));
     assert_eq!(link.0.load(Ordering::SeqCst), 5);
+}
+
+#[tokio::test]
+async fn a_saved_secret_and_a_provider_key_are_one_call_each_and_a_failure_repeats_nothing() {
+    let link = OneShot(AtomicUsize::new(0));
+    let save = |name: &'static str, purpose: &'static str, value: &str| engine::secret_save(&link, name, purpose, value.to_string());
+    for (name, purpose, value) in [("a name", "Read", "sample"), ("", "Read", "sample"), ("calendar", " ", "sample"), ("calendar", "Read", "")] {
+        assert!(save(name, purpose, value).await.is_err());
+    }
+    assert!(engine::provider_key(&link, "moss/model-anthropic", 0, "  ".into()).await.is_err());
+    assert!(engine::provider_key(&link, "moss/model-anthropic", 32, "sample".into()).await.is_err());
+    assert_eq!(link.0.load(Ordering::SeqCst), 0);
+    save("calendar", "Read the calendar", "sample").await.unwrap();
+    assert!(save("calendar", "Read the calendar", "wrong-type").await.is_err());
+    assert!(engine::provider_key(&link, "moss/model-anthropic", 0, "sample".into()).await.unwrap());
+    assert!(!engine::provider_key(&link, "moss/model-anthropic", 0, "refused".into()).await.unwrap());
+    let errors = [
+        format!("{:?}", save("calendar", "Read the calendar", "echo-test").await.unwrap_err()),
+        format!("{:?}", engine::provider_key(&link, "moss/model-anthropic", 0, "echo-test".into()).await.unwrap_err()),
+    ];
+    assert!(errors.iter().all(|e| !e.contains("echo-test")));
+    assert_eq!(link.0.load(Ordering::SeqCst), 6);
 }

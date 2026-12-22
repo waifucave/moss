@@ -1,0 +1,98 @@
+// Pictures of a web build exactly as it ships: the files of the run's own artifact (after) or of the build a person has
+// today (before), opened by the panel's own client with the same sample, appearance and size, at two pixels to a point so
+// a 16 px button can be judged. Nothing is added to the build. A scene is a click or two in the editor, then a picture.
+//
+//   node scripts/craft/shipped-shots.mjs <client folder> <build folder> <out folder> <before|after>
+import { createHash } from "node:crypto";
+import { createRequire } from "node:module";
+import { createReadStream, mkdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
+import { createServer } from "node:http";
+import { once } from "node:events";
+import { extname, join, resolve, sep } from "node:path";
+
+if (process.env.GITHUB_ACTIONS !== "true") throw new Error("Run the pictures on the CI runner");
+const { chromium } = createRequire(new URL("../../plugins/moss/plugins/shell/package.json", import.meta.url))("playwright");
+const [client, dist, out] = process.argv.slice(2, 5).map(p => resolve(p));
+const label = process.argv[5];
+const { id, name, files } = JSON.parse(readFileSync(join(client, "file.json"), "utf8"));
+const scenes = JSON.parse(readFileSync(new URL("../../vendor/craft/scenes.json", import.meta.url), "utf8"))[id] ?? [];
+mkdirSync(out, { recursive: true });
+const digest = createHash("sha256").update(readFileSync(join(dist, files.wasm))).digest("hex");
+console.log(`${id} ${label}: ${files.wasm} SHA-256 ${digest}`);
+
+const pageHTML = `<!doctype html><meta charset="utf-8"><meta name="color-scheme" content="light dark">
+<style>html,body{margin:0;width:100%;height:100%;overflow:hidden}canvas{display:block;width:100%;height:100%;outline:none}</style><body></body>`;
+const mime = { ".js": "text/javascript", ".mjs": "text/javascript", ".wasm": "application/wasm", ".json": "application/json", ".ttf": "font/ttf", ".otf": "font/otf" };
+const server = createServer((req, res) => {
+  const headers = { "Cross-Origin-Opener-Policy": "same-origin", "Cross-Origin-Embedder-Policy": "require-corp" };
+  const path = new URL(req.url, "http://127.0.0.1").pathname;
+  if (path === "/") return res.writeHead(200, { ...headers, "Content-Type": "text/html" }).end(pageHTML);
+  const local = path === "/sample" || path === "/page.js";
+  const file = local ? join(client, path.slice(1)) : resolve(dist, decodeURIComponent(path.slice("/build/".length)));
+  const stat = local || (path.startsWith("/build/") && file.startsWith(dist + sep)) ? statSync(file, { throwIfNoEntry: false }) : undefined;
+  if (!stat?.isFile()) return res.writeHead(404, headers).end();
+  res.writeHead(200, { ...headers, "Content-Type": mime[extname(file)] ?? "application/octet-stream", "Content-Length": stat.size });
+  createReadStream(file).on("error", () => res.destroy()).pipe(res);
+}).listen(0, "127.0.0.1");
+await once(server, "listening");
+const origin = "http://127.0.0.1:" + server.address().port;
+const settle = page => page.evaluate(() => new Promise(done => setTimeout(() => requestAnimationFrame(() => requestAnimationFrame(done)), 700)));
+
+// Two pixels to a point has to be the browser's own (an emulated density leaves the canvas's device pixel box at one, and the
+// editor then draws half the width and is stretched), so the window has the size and the page no emulated viewport.
+async function open(theme, size) {
+  const browser = await chromium.launch({ args: ["--force-device-scale-factor=2", `--window-size=${size.width},${size.height}`] });
+  const context = await browser.newContext({ colorScheme: theme, viewport: null, locale: "en-US" });
+  await context.route("**/*", route => new URL(route.request().url()).origin === origin ? route.continue() : route.abort());
+  const page = await context.newPage();
+  const errors = [];
+  page.on("pageerror", e => errors.push(String(e.message).slice(0, 300)));
+  await page.goto(origin);
+  await page.evaluate(async ({ id, files, name }) => (await import("/page.js")).show(id, files, name), { id, files, name });
+  await page.mouse.move(size.width / 2, size.height / 2);
+  await settle(page);
+  const seen = await page.evaluate(() => { const c = document.querySelector("canvas"); return { width: innerWidth, height: innerHeight, canvas: [c.width, c.height] }; });
+  console.log(`${id} ${label} window ${JSON.stringify(seen)}`);
+  if (Math.abs(seen.canvas[0] - seen.width * 2) > 2 || seen.width !== size.width) throw new Error(`${id} isn't drawn at two pixels to a point: ${JSON.stringify(seen)}`);
+  return { browser, page, errors };
+}
+
+async function picture(page, file) {
+  const png = await page.screenshot();
+  const colours = await page.evaluate(async data => {
+    const img = new Image();
+    img.src = "data:image/png;base64," + data;
+    await img.decode();
+    const c = new OffscreenCanvas(img.width, img.height), ctx = c.getContext("2d");
+    ctx.drawImage(img, 0, 0);
+    const px = new Uint32Array(ctx.getImageData(0, 0, c.width, c.height).data.buffer);
+    return new Set(px).size;
+  }, png.toString("base64"));
+  if (colours < 16) throw new Error(`${file} is blank (${colours} colours)`);
+  writeFileSync(join(out, file), png);
+  console.log(`${file} ${colours} colours`);
+}
+
+try {
+  for (const theme of ["light", "dark"]) {
+    for (const [width, size] of [["wide", ["vectorcraft", "wordcraft", "deckcraft", "filmcraft", "effectcraft"].includes(id) ? { width: 1720, height: 1000 } : { width: 1240, height: 800 }], ["panel", { width: 460, height: 800 }]]) {
+      const { browser, page, errors } = await open(theme, size);
+      await picture(page, `${id}-${width}-${theme}-${label}.png`);
+      if (width === "wide") for (const scene of scenes) {
+        for (const step of scene.steps) {
+          if (step.only && step.only !== label) continue;
+          if (step.key) await page.keyboard.press(step.key);
+          else await page.mouse[step.double ? "dblclick" : "click"](step.x, step.y, { button: step.button ?? "left" });
+          await settle(page);
+        }
+        await picture(page, `${id}-${scene.name}-${theme}-${label}.png`);
+        for (let i = 0; i < 3; i++) await page.keyboard.press("Escape");
+        await settle(page);
+      }
+      if (errors.length) throw new Error(`${id} ${label} ${theme}: ${errors.join("; ")}`);
+      await browser.close();
+    }
+  }
+} finally {
+  server.close();
+}

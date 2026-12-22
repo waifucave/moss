@@ -3,9 +3,9 @@
 import { afterEach, describe, expect, spyOn, test } from "bun:test";
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { acceptChannels, type DownloadStatus } from "@waifucave/moss-plugin-sdk";
-import { fakeApi, fakeFiles, fakeStreams, runtimeWith, settle, TestLayer } from "@waifucave/moss-plugin-sdk/ui/testing";
+import { bridgeCalls, fakeApi, fakeFiles, fakeStreams, runtimeWith, settle, TestLayer } from "@waifucave/moss-plugin-sdk/ui/testing";
 import { CreativePanel, CreativePreview, DesignOpen, VectorOpen } from "../client/index";
-import { glueLoaderOf, installFontsShim, NO_LOADER, PdfEditor, VectorEditor, type EditorLike, type EditorStatus } from "../client/editor";
+import { editorFor, glueLoaderOf, installFontsShim, NO_LOADER, PdfEditor, VectorEditor, type EditorLike, type EditorStatus } from "../client/editor";
 import { appById, type CreativeApp } from "../shared/apps";
 import { FakePdf, FakeVector } from "./world";
 
@@ -46,6 +46,33 @@ function api(app: CreativeApp, status: DownloadStatus, fetch?: () => Promise<{ b
     files: fakeFiles({ pickSave: async () => ({ cancelled: true }), pickOpen: async () => ({ cancelled: true }), url: (t) => `https://files.invalid/${t}` }),
   });
 }
+
+describe("a restart that drops unsaved work goes through the panel's parent", () => {
+  for (const id of ["vectorcraft", "pdfcraft", "figcraft"]) {
+    test(`${id}: the panel's own frame is asked for again, and the document never reloads itself`, async () => {
+      const app = appById(id)!;
+      const itself = spyOn(window.location, "reload").mockImplementation(() => undefined);
+      const manifest = spyOn(globalThis, "fetch").mockImplementation((() => new Promise<Response>(() => undefined)) as unknown as typeof fetch);
+      try {
+        const a = api(app, { state: "absent", size: app.size });
+        render(<TestLayer runtime={runtimeWith({ api: () => a })} pluginId="creative"><CreativePanel app={app} /></TestLayer>);
+        await act(() => settle());
+        const mount = bridgeCalls().find((c) => c.pluginId === "creative")?.mount;
+        const before = bridgeCalls("reload").length;
+        // The editor the panel made: the one this document keeps for the app.
+        editorFor(app, () => { throw new Error("the panel had made its editor already"); }).restart(0);
+        await act(() => new Promise<void>((r) => setTimeout(r, 20)));
+        const asked = bridgeCalls("reload").slice(before);
+        expect(asked).toHaveLength(1);
+        if (mount !== undefined) expect(asked[0]!.mount).toBe(mount);
+        expect(itself).not.toHaveBeenCalled();
+      } finally {
+        itself.mockRestore();
+        manifest.mockRestore();
+      }
+    });
+  }
+});
 
 describe("each bundled panel starts its editor with no download and no press", () => {
   for (const app of [vector, pdf]) {

@@ -94,12 +94,13 @@ const cut = (s: string, n: number): string => (s.length <= n ? s : `${s.slice(0,
 const hereLine = (name: string) => `Do this on ${name}`;
 
 /** Where a plugin's settings sit on the pages: MOSS Code's own settings part puts its text size under Appearance; the
- *  notifier's four switches are the Notifications section. Every other plugin has a section of its own. */
+ *  notifier's four switches are the Notifications section. Every other plugin has a section of its own, in both apps (the
+ *  avatar's is MOSS Code's, which draws it). */
 function pluginPlace(pluginId: string, key: string): { section: string; apps: SettingsApp[] } | "skip" {
   if (pluginId === "moss/shell" && key === "appearance.shard") return { section: "appearance", apps: CODE };
   if (pluginId === "moss/settings") return key === "appearance.textSize" ? { section: "appearance", apps: CODE } : "skip";
   if (pluginId === "moss/notifications") return { section: "notifications", apps: BOTH };
-  return { section: `plugin:${pluginId}`, apps: CODE };
+  return { section: `plugin:${pluginId}`, apps: pluginId === "moss/character" ? CODE : BOTH };
 }
 
 /** A value checked against its entry's kind and choices, or a refusal. */
@@ -360,7 +361,7 @@ export async function buildOwnSettings(s: SettingsSources, state: Awaited<Return
   for (const p of (tools?.plugins ?? []).slice(0, 64)) {
     const values = new Set(p.tools.map((t) => t.permission));
     put({
-      id: `tools:${p.pluginId}`, section: "tools", title: cut(p.name || p.pluginId, 200), help: "What every tool of this plugin may do. Ask follows the environment's level.", apps: CODE, kind: "choice",
+      id: `tools:${p.pluginId}`, section: "tools", title: cut(p.name || p.pluginId, 200), help: "What every tool of this plugin may do. Ask follows the environment's level.", apps: BOTH, kind: "choice",
       choices: [{ value: "allow", title: "Always allow" }, { value: "ask", title: "Ask" }, { value: "deny", title: "Always block" }],
       // Tools set apart read as none of the three.
       value: values.size === 1 ? [...values][0]! : null, belongs: "person", rule: "open",

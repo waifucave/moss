@@ -128,7 +128,7 @@ public enum LinkError: Error, Sendable, Equatable {
 
     /// The engine has no such door, or doesn't open it to a phone (an older engine, or a door not merged yet).
     public var isNotOffered: Bool {
-        if case .rpc(let code, let words, _) = self { return code == -32601 || (code == -32001 && words.contains("may not call")) }
+        if case .rpc(let code, let words, _) = self { return code == -32601 || code == -32010 || (code == -32001 && words.contains("may not call")) }
         return false
     }
 }
@@ -215,6 +215,11 @@ public protocol ConnectionLink: AnyObject, Sendable {
     func settingsList(computer: String?) async throws -> [SettingsComputerList]
     func settingsChoices(computer: String, list: String) async throws -> [SettingChoice]
     func settingsSet(computer: String, id: String, value: SettingValue, confirmed: Bool) async throws -> SettingsEntry
+    /// One of `HostRequest`'s calls, over the core's plain `call`: the params and the answer as JSON.
+    func hostCall(method: String, params: String) async throws -> String
+    /// The core's typed calls for a value the person typed: sent once on the live link, and a failure repeats nothing.
+    func secretSave(name: String, purpose: String, value: String) async throws
+    func providerKey(plugin: String, index: Int, key: String) async throws -> Bool
     /// `screen.watch`: starts watching a display and opens its control stream; the core's `ScreenWatch`, in the screens' terms.
     func watchScreen(display: UInt32, maxKbps: Int?) async throws -> ScreenWatching
 
@@ -250,6 +255,9 @@ public extension ConnectionLink {
     func settingsList(computer: String?) async throws -> [SettingsComputerList] { throw SettingsNotOffered() }
     func settingsChoices(computer: String, list: String) async throws -> [SettingChoice] { throw SettingsNotOffered() }
     func settingsSet(computer: String, id: String, value: SettingValue, confirmed: Bool) async throws -> SettingsEntry { throw SettingsNotOffered() }
+    func hostCall(method: String, params: String) async throws -> String { throw LinkError.rpc(code: -32601, words: "", dataJSON: nil) }
+    func secretSave(name: String, purpose: String, value: String) async throws { throw NotSaved() }
+    func providerKey(plugin: String, index: Int, key: String) async throws -> Bool { throw NotSaved() }
 }
 
 /// The phone core (`PhoneCore`), made over the host's store.

@@ -3,7 +3,8 @@ import art from "../../packages/plugin-sdk/src/ui/icons/icons.json" with { type:
 import shared from "../../vendor/craft/common-icons.json" with { type: "json" };
 import panels from "../../vendor/craft/panel-icons.json" with { type: "json" };
 import { checkVectorKeys, panelControls, panelNames, panelSource } from "./panel-icons";
-import { bindingVersion, connectEnum, connectRegistry, connectText, insertAt, lockedMembers, observed } from "./panel-preview";
+import { bindingVersion, insertAt, observed } from "./panel-preview";
+import { lockedMembers } from "./prepare";
 import { disclosurePainter, namedPainter } from "./ui-icons";
 import { previewFiles } from "./panel-sample";
 
@@ -11,7 +12,7 @@ test("Vector uses a specific MOSS control in each slot of the right-hand icon co
   const commands = new Map<string, string>([...Object.entries(shared), ...panelControls("vectorcraft")]);
   const rail = panels.vectorcraft.rail;
   expect(rail.map(name => commands.get(name))).toEqual([
-    "palette", "colour-wheels", "styles", "brush", "spray-symbol", "pattern-repeat",
+    "palette", "colour-wheels", "styles", "brush", "spray-symbol", "gridlines",
     "stroke-style", "gradient-linear", "opacity", "controls", "design", "artboard",
     "free-transform", "objects-left", "combine", "type", "paragraph", "text-cursor",
     "history", "play", "info", "map",
@@ -38,7 +39,8 @@ test("all 23 font group positions have a kit drawing, including seven widget arr
     expect(source).toContain('"dropdown" => 0,');
   }
   expect(disclosurePainter()).toContain('"dropdown" => &[ // chevron-right');
-  expect(disclosurePainter()).toContain("open.clamp(0.0, 1.0)");
+  // 0 points along the line, 1 down (an open row, a picker) and -1 up (a stepper's first arrow).
+  expect(disclosurePainter()).toContain("open.clamp(-1.0, 1.0)");
   expect(disclosurePainter()).toContain("if mirrored { -dx }");
 });
 
@@ -63,8 +65,9 @@ test("the optional canvas pictures have source revisions and motion-aware drawin
     const rust = panelSource(id, controls);
     if (named) expect(rust).toBe(namedPainter(controls));
     expect(rust).toContain(`Stroke::new(${art.stroke.toFixed(4)} * k, ink)`);
-    expect(rust).toContain("let ink = neutral(ink);");
-    expect(rust).toContain("from_rgba_premultiplied(grey, grey, grey, a)");
+    // A gold star, an amber warning and a lit stopwatch keep the colour the editor gives them.
+    expect(rust).not.toContain("neutral(");
+    expect(rust).not.toContain("from_rgba");
     expect(rust.includes("turn.unwrap_or")).toBe(id === "lightcraft");
     expect(rust.includes("if mirrored")).toBe(named);
     expect(rust.includes("_ => &[]")).toBe(named);
@@ -77,21 +80,11 @@ test("the optional canvas pictures have source revisions and motion-aware drawin
 
 test("a missing or ambiguous drawing entry point fails the preview", () => {
   expect(() => insertAt("fn a() {} fn a() {}", "fn a()", "a")).toThrow("Expected one");
-  expect(() => connectText("")).toThrow("Expected one");
-  expect(() => connectRegistry("")).toThrow("Expected one");
-  expect(() => connectEnum("deckcraft", "")).toThrow("Expected one");
   expect(() => namedPainter(new Map([["test", "no-such-drawing"]]))).toThrow("Missing MOSS");
   expect(() => namedPainter(new Map([["", "camera"]]))).toThrow("Bad control");
-  const registry = connectRegistry("pub(crate) fn paint_layers(&self, painter: &Painter, square: Rect, inks: LayerInks) {\n    other();\n}");
-  expect(registry).toContain("if moss_icons::known(name)");
-  expect(registry).toContain("ink, self.mirrored");
-  expect(registry).toContain("let ink = inks.ink;");
-  expect(registry).toContain("other();");
-  const newer = connectRegistry("fn paint_in(&self, painter: &Painter, square: Rect, inks: LayerInks, fit: bool) {}\nenum LayerInks {}");
-  expect(newer).toContain("LayerInks::Single(ink) | LayerInks::Layered");
 });
 
-test("the editor preview redirects just the packages belonging to the selected UI revision", () => {
+test("the build redirects just the packages belonging to the selected UI revision", () => {
   const row = (name: string, rev: string) => `[[package]]\nname = "${name}"\nsource = "git+https://github.com/storytold/craft-libs?rev=${rev}#${rev}"\n`;
   const lock = row("craft-ui", "aa") + row("craft-ui-contract", "aa") + row("craft-media", "bb");
   expect([...lockedMembers(lock, "aa")]).toEqual(["craft-ui", "craft-ui-contract"]);

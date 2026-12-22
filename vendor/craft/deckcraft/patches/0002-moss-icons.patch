@@ -1,0 +1,32 @@
+diff --git a/crates/ui-egui/src/icons.rs b/crates/ui-egui/src/icons.rs
+index c3aa288..26deea4 100644
+--- a/crates/ui-egui/src/icons.rs
++++ b/crates/ui-egui/src/icons.rs
+@@ -59,6 +59,7 @@ macro_rules! icons {
+ 
+ mod draw;
+ mod geometry;
++mod moss_icons;
+ 
+ use draw::draw;
+ use geometry::Pen;
+@@ -340,10 +341,19 @@ fn stroke_width(size: f32) -> f32 {
+     (size / (16.0 + 4.0 * t)).max(1.0)
+ }
+ 
++/// The arrow of a stock dropdown, in the icon the other pickers have.
++pub fn combo_arrow(ui: &egui::Ui, rect: egui::Rect, visuals: &egui::style::WidgetVisuals, _open: bool) {
++    let side = rect.width().min(rect.height());
++    paint(ui.painter(), egui::Rect::from_center_size(rect.center(), egui::vec2(side, side)), Icon::ChevronDown, visuals.fg_stroke.color, false);
++}
++
+ /// Paint `icon` into `rect` (square or not; draw centred in the largest square). `ink` is the
+ /// foreground (text) colour for the current theme; accents are fixed colours (see above), but when
+ /// `disabled` is true draw everything in `ink` at ~35% alpha.
+ pub fn paint(painter: &egui::Painter, rect: egui::Rect, icon: Icon, ink: egui::Color32, disabled: bool) {
++    if cfg!(target_arch = "wasm32") {
++        return moss_icons::paint(painter, rect, icon, if disabled { ink.gamma_multiply(0.35) } else { ink });
++    }
+     let size = rect.width().min(rect.height());
+     if !size.is_finite() || size <= 0.5 {
+         return;

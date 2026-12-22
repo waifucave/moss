@@ -1,0 +1,219 @@
+diff --git a/apps/lightcraft-web/src/web.rs b/apps/lightcraft-web/src/web.rs
+index 7ff0c68..8e2f00b 100644
+--- a/apps/lightcraft-web/src/web.rs
++++ b/apps/lightcraft-web/src/web.rs
+@@ -24,6 +24,10 @@ use crate::store::{Originals, content_hash, download_name, storage_key};
+ use crate::wire::ThumbIndex;
+ use crate::workers::{THUMB_INDEX, Workers};
+ 
++#[cfg(target_arch = "wasm32")]
++#[path = "moss_symbols.rs"]
++mod moss_symbols;
++
+ /// The web picker's accept list, derived from the engine's import extensions (both
+ /// cases) so no format the engine can import is silently filtered out of the dialog.
+ fn accept_list() -> String {
+@@ -539,6 +543,7 @@ impl WebApp {
+     /// browser storage (a read failure starts an empty session and a blocking `LibraryProblem`),
+     /// load the stored UI state, start render workers and the optional benchmark.
+     fn new(cc: &eframe::CreationContext<'_>, boot: Boot, chinese_font: Vec<u8>) -> Self {
++        moss_symbols::install(&cc.egui_ctx);
+         let Boot { opts, backend, files, index, lib_dir, bridge, load_error } = boot;
+         let originals = Originals::default();
+         let t = perf_now();
+diff --git a/crates/ui-egui/src/dialogs/export.rs b/crates/ui-egui/src/dialogs/export.rs
+index 63f51b8..fa26d4a 100644
+--- a/crates/ui-egui/src/dialogs/export.rs
++++ b/crates/ui-egui/src/dialogs/export.rs
+@@ -275,7 +275,7 @@ pub(super) fn export_size(ui: &mut egui::Ui, full: &mut bool, r: &mut lightcraft
+ /// Keep them in grid order so bottom-centre and edge-centre anchors are available in Export.
+ pub(super) const WM_POSITIONS: [(lightcraft_engine::export::Anchor, &str); 9] = {
+     use lightcraft_engine::export::Anchor::*;
+-    [(TopLeft, "↖"), (Top, "↑"), (TopRight, "↗"), (Left, "←"), (Center, "•"), (Right, "→"), (BottomLeft, "↙"), (Bottom, "↓"), (BottomRight, "↘")]
++    [(TopLeft, "⬉"), (Top, "⬆"), (TopRight, "⬈"), (Left, "⬅"), (Center, "•"), (Right, "➡"), (BottomLeft, "⬋"), (Bottom, "⬇"), (BottomRight, "⬊")]
+ };
+ 
+ pub(super) const WM_IMAGE_WIDTH: ControlSpec = spec("export.watermarkImageWidth", "Width (% of photo)", 2.0, 100.0, 20.0, 1.0);
+diff --git a/crates/ui-egui/src/dialogs/import/body.rs b/crates/ui-egui/src/dialogs/import/body.rs
+index 2dc4adc..4d04f76 100644
+--- a/crates/ui-egui/src/dialogs/import/body.rs
++++ b/crates/ui-egui/src/dialogs/import/body.rs
+@@ -582,8 +582,7 @@ fn candidate_cell(app: &mut LightcraftApp, ui: &mut egui::Ui, d: &mut ImportDial
+     let cb = Rect::from_min_size(img.min + vec2(6.0, 6.0), vec2(16.0, 16.0));
+     p.rect(cb, 3.0, if on { t.accent } else { Color32::from_black_alpha(150) }, Stroke::new(1.0, Color32::from_gray(200)), StrokeKind::Inside);
+     if on {
+-        p.line_segment([cb.left_center() + vec2(3.5, 0.5), cb.center_bottom() + vec2(-1.0, -4.0)], Stroke::new(2.0, Color32::WHITE));
+-        p.line_segment([cb.center_bottom() + vec2(-1.0, -4.0), cb.right_top() + vec2(-3.5, 4.0)], Stroke::new(2.0, Color32::WHITE));
++        crate::icons::paint(p, cb.shrink(1.5), crate::icons::Icon::Check, Color32::WHITE);
+     }
+     let in_trash = c.existing.is_some_and(|id| app.session.catalog.photo(lightcraft_catalog::PhotoId(id)).is_some_and(|p| p.deleted));
+     let badge = match (&c.duplicate, &c.error) {
+diff --git a/crates/ui-egui/src/dialogs/keymap.rs b/crates/ui-egui/src/dialogs/keymap.rs
+index d0d058a..f342e81 100644
+--- a/crates/ui-egui/src/dialogs/keymap.rs
++++ b/crates/ui-egui/src/dialogs/keymap.rs
+@@ -115,7 +115,7 @@ fn row(app: &mut LightcraftApp, ui: &mut egui::Ui, t: &Tokens, b: &Bindable, sc:
+     }
+     ui.horizontal(|ui| {
+         ui.spacing_mut().item_spacing.x = 2.0;
+-        let r = ui.add_enabled(sc.is_some(), egui::Button::new("×").small()).on_hover_text(crate::i18n::tr("Remove shortcut"));
++        let r = ui.add_enabled(sc.is_some(), egui::Button::new("✕").small()).on_hover_text(crate::i18n::tr("Remove shortcut"));
+         register(ui, format!("button:shortcutClear-{}", b.id), r.rect);
+         if r.clicked() {
+             apply(app, ui.ctx(), serde_json::json!({"id": b.id, "shortcut": null}));
+diff --git a/crates/ui-egui/src/dialogs/settings/slide_overlays.rs b/crates/ui-egui/src/dialogs/settings/slide_overlays.rs
+index fe72ed6..9a1d0f6 100644
+--- a/crates/ui-egui/src/dialogs/settings/slide_overlays.rs
++++ b/crates/ui-egui/src/dialogs/settings/slide_overlays.rs
+@@ -94,7 +94,7 @@ fn text(app: &mut LightcraftApp, ui: &mut egui::Ui, id: &str, value: &str, hint:
+ 
+ /// The nine anchors as a 3 × 3 grid of buttons (`button:{id}-{0..8}`); true when one is picked.
+ fn anchor_grid(ui: &mut egui::Ui, id: &str, value: &mut Anchor) -> bool {
+-    const GLYPHS: [&str; 9] = ["↖", "↑", "↗", "←", "•", "→", "↙", "↓", "↘"];
++    const GLYPHS: [&str; 9] = ["⬉", "⬆", "⬈", "⬅", "•", "➡", "⬋", "⬇", "⬊"];
+     let mut changed = false;
+     ui.vertical(|ui| {
+         ui.spacing_mut().item_spacing = egui::vec2(2.0, 2.0);
+diff --git a/crates/ui-egui/src/panels/chips.rs b/crates/ui-egui/src/panels/chips.rs
+index 736731b..a69a4a5 100644
+--- a/crates/ui-egui/src/panels/chips.rs
++++ b/crates/ui-egui/src/panels/chips.rs
+@@ -132,8 +132,7 @@ pub fn show(app: &mut LightcraftApp, ui: &mut egui::Ui, chips: &[FilterChip]) {
+         let col = if resp.hovered() { t.text } else { t.text_dim };
+         let m = 3.5;
+         let (a, b) = (xr.center() - vec2(m, m), xr.center() + vec2(m, m));
+-        ui.painter().line_segment([a, b], Stroke::new(1.3, col));
+-        ui.painter().line_segment([pos2(a.x, b.y), pos2(b.x, a.y)], Stroke::new(1.3, col));
++        crate::icons::paint(ui.painter(), Rect::from_min_max(a, b).expand(2.5), crate::icons::Icon::Close, col);
+         if resp.clicked() {
+             let _ = app.run("library.filter", c.clear.clone());
+             if c.clear.get("text").is_some() {
+@@ -155,7 +154,7 @@ pub fn show(app: &mut LightcraftApp, ui: &mut egui::Ui, chips: &[FilterChip]) {
+         egui::Popup::menu(&more).show(|ui| {
+             for c in hidden {
+                 if ui
+-                    .button(format!("{}  ×", display_label(c, &app.session.filter, &app.session.catalog)))
++                    .button(format!("{}  ✕", display_label(c, &app.session.filter, &app.session.catalog)))
+                     .on_hover_text(crate::i18n::tr("Remove this filter"))
+                     .clicked()
+                 {
+diff --git a/crates/ui-egui/src/panels/detail/info.rs b/crates/ui-egui/src/panels/detail/info.rs
+index 5bcef01..dff0f5a 100644
+--- a/crates/ui-egui/src/panels/detail/info.rs
++++ b/crates/ui-egui/src/panels/detail/info.rs
+@@ -204,9 +204,8 @@ pub(super) fn filter_pill(app: &mut LightcraftApp, ui: &mut egui::Ui, canvas: Re
+     let text_clip = Rect::from_min_max(r.min, pos2(r.right() - 24.0, r.max.y));
+     p.with_clip_rect(text_clip).galley(pos2(r.left() + 10.0, r.center().y - g.size().y / 2.0), g, Color32::from_gray(225));
+     let (c, m) = (pos2(r.right() - 13.0, r.center().y), 3.0);
+-    let cross = Stroke::new(1.3, if resp.hovered() { Color32::WHITE } else { Color32::from_gray(190) });
+-    p.line_segment([c - vec2(m, m), c + vec2(m, m)], cross);
+-    p.line_segment([c - vec2(m, -m), c + vec2(m, -m)], cross);
++    let cross = if resp.hovered() { Color32::WHITE } else { Color32::from_gray(190) };
++    crate::icons::paint(&p, Rect::from_center_size(c, vec2(m * 3.4, m * 3.4)), crate::icons::Icon::Close, cross);
+     if resp.on_hover_text(crate::i18n::tr("Click to clear these filters")).clicked() {
+         let _ = app.run("library.clearFilter", json!({}));
+     }
+diff --git a/crates/ui-egui/src/panels/detail/masks.rs b/crates/ui-egui/src/panels/detail/masks.rs
+index 15ae37a..e3fdf20 100644
+--- a/crates/ui-egui/src/panels/detail/masks.rs
++++ b/crates/ui-egui/src/panels/detail/masks.rs
+@@ -171,9 +171,8 @@ pub(super) fn region_overlay(
+             p.rect_filled(xr, 2.0, fill);
+             p.rect_stroke(xr, 2.0, Stroke::new(1.0, Color32::from_white_alpha(120)), StrokeKind::Inside);
+             let (c, m) = (xr.center(), 3.5);
+-            let cross = Stroke::new(1.4, if resp.hovered() { Color32::WHITE } else { Color32::from_gray(210) });
+-            p.line_segment([c - vec2(m, m), c + vec2(m, m)], cross);
+-            p.line_segment([c - vec2(m, -m), c + vec2(m, -m)], cross);
++            let cross = if resp.hovered() { Color32::WHITE } else { Color32::from_gray(210) };
++            crate::icons::paint(p, Rect::from_center_size(c, vec2(m * 3.4, m * 3.4)), crate::icons::Icon::Close, cross);
+             if resp.on_hover_text(crate::i18n::tr("Remove this face box (undo with Edit → Undo)")).clicked() {
+                 edit = Some(RegionEdit::Remove(index));
+             }
+diff --git a/crates/ui-egui/src/panels/keyword_list.rs b/crates/ui-egui/src/panels/keyword_list.rs
+index bd7117b..b8b176e 100644
+--- a/crates/ui-egui/src/panels/keyword_list.rs
++++ b/crates/ui-egui/src/panels/keyword_list.rs
+@@ -246,8 +246,7 @@ fn row(app: &mut LightcraftApp, ui: &mut egui::Ui, r: &Row, selection: &[PhotoId
+     match state {
+         Tick::All => {
+             ui.painter().rect_filled(boxr, 2.0, t.accent);
+-            let pts = vec![boxr.left_center() + vec2(2.5, 0.0), boxr.center_bottom() + vec2(-1.0, -3.0), boxr.right_top() + vec2(-2.5, 3.0)];
+-            ui.painter().add(egui::Shape::line(pts, Stroke::new(1.6, Color32::WHITE)));
++            crate::icons::paint(ui.painter(), boxr.shrink(1.0), crate::icons::Icon::Check, Color32::WHITE);
+         }
+         Tick::Some => {
+             ui.painter().rect_stroke(boxr, 2.0, Stroke::new(1.0, edge), StrokeKind::Inside);
+diff --git a/crates/ui-egui/src/panels/keywording.rs b/crates/ui-egui/src/panels/keywording.rs
+index d24371d..79be76b 100644
+--- a/crates/ui-egui/src/panels/keywording.rs
++++ b/crates/ui-egui/src/panels/keywording.rs
+@@ -114,10 +114,8 @@ fn chip(ui: &mut egui::Ui, path: &str, name: &str, partial: bool, cross: bool, r
+         if x.hovered() {
+             p.rect_filled(x.rect.shrink(1.0), CornerRadius { nw: 0, sw: 0, ne: 10, se: 10 }, t.hover);
+         }
+-        let (c, arm) = (x.rect.center(), 3.5);
+-        let stroke = Stroke::new(1.5, if x.hovered() || x.has_focus() { t.text } else { t.text_dim });
+-        p.line_segment([c + vec2(-arm, -arm), c + vec2(arm, arm)], stroke);
+-        p.line_segment([c + vec2(-arm, arm), c + vec2(arm, -arm)], stroke);
++        let ink = if x.hovered() || x.has_focus() { t.text } else { t.text_dim };
++        crate::icons::paint(p, Rect::from_center_size(x.rect.center(), vec2(12.0, 12.0)), crate::icons::Icon::Close, ink);
+         if x.has_focus() {
+             p.rect_stroke(x.rect, CornerRadius { nw: 4, sw: 4, ne: 10, se: 10 }, Stroke::new(1.5, t.accent), StrokeKind::Inside);
+         }
+diff --git a/crates/ui-egui/src/panels/person.rs b/crates/ui-egui/src/panels/person.rs
+index 1063de9..323c429 100644
+--- a/crates/ui-egui/src/panels/person.rs
++++ b/crates/ui-egui/src/panels/person.rs
+@@ -338,19 +338,13 @@ fn tile(app: &mut LightcraftApp, ui: &mut egui::Ui, spec: &TileSpec) -> Hit {
+         let badge = Rect::from_min_size(pos2(r.right() - 28.0, r.bottom() - 28.0), vec2(24.0, 24.0));
+         p.circle_filled(badge.center(), 12.0, Color32::from_rgba_unmultiplied(30, 30, 30, 220));
+         let c = badge.center();
+-        let check = [pos2(c.x - 5.0, c.y), pos2(c.x - 1.5, c.y + 4.0), pos2(c.x + 5.5, c.y - 4.0)];
+-        p.line_segment([check[0], check[1]], Stroke::new(2.0, Color32::WHITE));
+-        p.line_segment([check[1], check[2]], Stroke::new(2.0, Color32::WHITE));
++        crate::icons::paint(p, Rect::from_center_size(c, vec2(16.0, 16.0)), crate::icons::Icon::Check, Color32::WHITE);
+         p.circle_filled(x_rect.center(), 10.0, Color32::from_rgba_unmultiplied(30, 30, 30, 220));
+         let xc: Pos2 = x_rect.center();
+-        p.line_segment([pos2(xc.x - 3.5, xc.y - 3.5), pos2(xc.x + 3.5, xc.y + 3.5)], Stroke::new(1.6, Color32::WHITE));
+-        p.line_segment([pos2(xc.x - 3.5, xc.y + 3.5), pos2(xc.x + 3.5, xc.y - 3.5)], Stroke::new(1.6, Color32::WHITE));
++        crate::icons::paint(p, Rect::from_center_size(xc, vec2(12.0, 12.0)), crate::icons::Icon::Close, Color32::WHITE);
+         p.rect_filled(above_rect, 4.0, Color32::from_rgba_unmultiplied(30, 30, 30, 220));
+         let ac = above_rect.center();
+-        let arrow = Stroke::new(2.0, Color32::WHITE);
+-        p.line_segment([pos2(ac.x, ac.y + 5.0), pos2(ac.x, ac.y - 5.0)], arrow);
+-        p.line_segment([pos2(ac.x - 4.0, ac.y - 1.0), pos2(ac.x, ac.y - 5.0)], arrow);
+-        p.line_segment([pos2(ac.x, ac.y - 5.0), pos2(ac.x + 4.0, ac.y - 1.0)], arrow);
++        p.text(ac, Align2::CENTER_CENTER, "⬆", egui::FontId::proportional(14.0), Color32::WHITE);
+     }
+     if more {
+         let tip = format!("Looks like {name} (similarity {:.2}). Click to confirm.", f.score);
+diff --git a/crates/ui-egui/src/panels/unnamed.rs b/crates/ui-egui/src/panels/unnamed.rs
+index 71f1a28..3269688 100644
+--- a/crates/ui-egui/src/panels/unnamed.rs
++++ b/crates/ui-egui/src/panels/unnamed.rs
+@@ -251,8 +251,7 @@ pub fn tile(app: &mut LightcraftApp, ui: &mut egui::Ui, list: &Unnamed, i: usize
+         // a check at the top left
+         let c = pos2(r.left() + 13.0, r.top() + 13.0);
+         p.circle_filled(c, 9.0, Color32::from_rgb(70, 130, 255));
+-        p.line_segment([pos2(c.x - 4.0, c.y), pos2(c.x - 1.0, c.y + 3.5)], Stroke::new(1.8, Color32::WHITE));
+-        p.line_segment([pos2(c.x - 1.0, c.y + 3.5), pos2(c.x + 4.5, c.y - 3.5)], Stroke::new(1.8, Color32::WHITE));
++        crate::icons::paint(p, Rect::from_center_size(c, vec2(13.0, 13.0)), crate::icons::Icon::Check, Color32::WHITE);
+     } else if hovered {
+         p.rect_stroke(r, 3.0, Stroke::new(1.0, Color32::WHITE), StrokeKind::Inside);
+     }
+diff --git a/crates/ui-egui/src/widgets.rs b/crates/ui-egui/src/widgets.rs
+index 0a1bbf2..06960e5 100644
+--- a/crates/ui-egui/src/widgets.rs
++++ b/crates/ui-egui/src/widgets.rs
+@@ -880,10 +880,7 @@ pub fn section_header(ui: &mut Ui, id: &str, title: &str, open: bool, enabled: O
+         let er = ui.interact(eye, ui.scope_id().with(("eye", id)), Sense::click());
+         crate::widgets::announce_selected(&er, crate::i18n::tr("Show / hide"), on);
+         register(ui, format!("sectionEye:{id}"), eye);
+-        paint(ui.painter(), eye, Icon::Eye, if on { t.icon } else { t.text_disabled });
+-        if !on {
+-            ui.painter().line_segment([eye.left_bottom(), eye.right_top()], Stroke::new(1.5, t.text_disabled));
+-        }
++        paint(ui.painter(), eye, if on { Icon::Eye } else { Icon::EyeOff }, if on { t.icon } else { t.text_disabled });
+         if er.clicked() {
+             toggled = Some(!on);
+         }

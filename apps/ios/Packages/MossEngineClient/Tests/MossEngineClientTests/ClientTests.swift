@@ -262,6 +262,14 @@ final class FakeConnection: ConnectionLink, @unchecked Sendable {
     var helloFeatures: [String] = []
     var privateRequests: [PrivatePrompt] = []
     var privateWrites = 0
+    var hostRefusal: LinkError?
+    func hostCall(method: String, params: String) async throws -> String {
+        calls.append((method, params))
+        if let hostRefusal { throw hostRefusal }
+        return answers[method] ?? "{}"
+    }
+    func secretSave(name: String, purpose: String, value: String) async throws { privateWrites += 1 }
+    func providerKey(plugin: String, index: Int, key: String) async throws -> Bool { privateWrites += 1; return accept }
     func secretPending() async throws -> [PrivatePrompt] { privateRequests }
     func secretSubmit(request: String, value: String) async throws -> Bool {
         privateWrites += 1
@@ -795,6 +803,23 @@ final class ClientTests: XCTestCase {
         let path = try await c.stageImage(session: "s1", data: Data([0x89, 0x50, 0x4E, 0x47]))
         XCTAssertEqual(path, "staged/1.png")
         do { _ = try await c.stageFile(session: "s1", name: "f", data: Data([1])); XCTFail("a file where only pictures are offered") } catch is NotAvailableYet {}
+    }
+
+    func testSettingsOwnPagesGoByTheirOwnCallsAndATypedValueNeverByThePlainOne() async throws {
+        let conn = FakeConnection()
+        conn.answers["reads.list"] = #"{"rules":["Read(~/Private/**)"]}"#
+        let (c, _) = client(conn)
+        _ = await c.pairedComputer
+        let rules = try await c.host(.reads)
+        XCTAssertEqual(rules.map(\.place), ["~/Private"])
+        let value = UUID().uuidString
+        try await c.saveSecret(name: "mail", purpose: "Send the digest", value: value)
+        let taken = try await c.saveProviderKey(plugin: "moss/model-mistral", index: 0, key: value)
+        XCTAssertTrue(taken)
+        XCTAssertEqual(conn.privateWrites, 2)
+        XCTAssertFalse(conn.calls.contains { $0.1.contains(value) })
+        conn.hostRefusal = .rpc(code: -32010, words: "", dataJSON: nil)
+        do { _ = try await c.host(.reads); XCTFail("an older MOSS keeps these to its window") } catch is HostSettingsNotOffered {}
     }
 
     func testPrivateEntryRequiresTheShownRequestOnTheLiveLink() async throws {

@@ -1,7 +1,7 @@
 # moss-craft
 
 MOSS's builds of the Craft editors, made for the editor panels of the [MOSS](https://github.com/waifucave/moss) app.
-Each release holds both browser builds and the Sheets command-line program for every
+Each release holds the nine browser builds and the Sheets command-line program for every
 system MOSS ships on (what MOSS's bots use while the panel is closed), all built by this repository's release workflow on
 GitHub's runners.
 
@@ -14,10 +14,17 @@ their authors. Problems with them belong here, or in MOSS, not upstream.
 |---|---|---|---|
 | GridCraft (MOSS's Sheets) | [storytold/gridcraft](https://github.com/storytold/gridcraft) | tag `v0.20.0`, commit [`fc9fd456b70041e7beced6d295085b83349c3ea3`](https://github.com/storytold/gridcraft/tree/fc9fd456b70041e7beced6d295085b83349c3ea3) | MIT or Apache-2.0 |
 | FigCraft (MOSS's Design) | [storytold/figcraft](https://github.com/storytold/figcraft) | tag `v0.20.0`, commit `7caa0f2a188a0ce83e7d50562dfff50d81705d20` | MIT or Apache-2.0 |
+| VectorCraft (MOSS's Vector) | [storytold/vectorcraft](https://github.com/storytold/vectorcraft) | tag `v0.25.3`, commit `c390b247d77ec5ee50ac5e2bde6acb41c7fa8b9d` | MIT or Apache-2.0 |
+| PdfCraft (MOSS's PDF) | [storytold/pdfcraft](https://github.com/storytold/pdfcraft) | tag `v0.23.2`, commit `1955e5635f37405e001a086eb00f06762d3296a7` | MIT or Apache-2.0 |
+| LightCraft (MOSS's Photo library) | [storytold/lightcraft](https://github.com/storytold/lightcraft) | tag `v0.22.0`, commit `84fad67b66816941bd8b35adf86f60ec5155413c` | MIT or Apache-2.0 |
+| WordCraft (MOSS's Documents) | [storytold/wordcraft](https://github.com/storytold/wordcraft) | tag `v0.21.0`, commit `261c6192c03d90fe6de6ca2ccd4beae37f865159` | MIT or Apache-2.0 |
+| DeckCraft (MOSS's Slides) | [storytold/deckcraft](https://github.com/storytold/deckcraft) | tag `v0.20.0`, commit `99f845c691382f9d6e38d224cd19b617ac49096d` | MIT or Apache-2.0 |
+| FilmCraft (MOSS's Video) | [storytold/filmcraft](https://github.com/storytold/filmcraft) | tag `v0.21.1`, commit `b2853f13f27f3bafdaf96666f9c5f121bf98f7df` | MIT or Apache-2.0 |
+| EffectCraft (MOSS's Motion) | [storytold/effectcraft](https://github.com/storytold/effectcraft) | tag `v0.26.0`, commit `c9339144c4ed1c5fc58292273b1c2c81c6116b58` | MIT or Apache-2.0 |
 | Design shared crates | [storytold/craft-libs](https://github.com/storytold/craft-libs) | commit `d45308b704a4c60e3538c38294b911ba6fa514f0` | MIT or Apache-2.0 |
 | (shared crates) | [storytold/craft-libs](https://github.com/storytold/craft-libs) | commit [`8fa4db64a9bb943520259ea95331a303ba788f21`](https://github.com/storytold/craft-libs/tree/8fa4db64a9bb943520259ea95331a303ba788f21) | MIT or Apache-2.0 |
 
-Based on GridCraft and FigCraft by the ArtCraft team. The builds carry none of the ArtCraft marks, and no link to the upstream's site,
+Based on GridCraft, FigCraft, VectorCraft, PdfCraft, LightCraft, WordCraft, DeckCraft, FilmCraft and EffectCraft by the ArtCraft team. The builds carry none of the ArtCraft marks, and no link to the upstream's site,
 chat or update service: the build fails if any output names them outside its licence and notice files (`scripts/craft/names.ts`).
 
 `vendor/craft/pins.json` holds every input: the upstream commits and each patch's SHA-256. A patch that doesn't match its pin
@@ -51,6 +58,7 @@ stops the build.
 
 Design and Sheets use the UI kit through their respective `0005-moss-icons.patch` files.
 Photo library's `0014-moss-icons.patch` connects its drawing commands and preserves rotation.
+Each editor's `moss-symbols` patch does the same for controls written as a character or drawn by hand.
 `vendor/craft/README.md` describes each change in full.
 
 Design uses jpeg-encoder 0.7.1. This software is based in part on the work of the Independent JPEG Group.
