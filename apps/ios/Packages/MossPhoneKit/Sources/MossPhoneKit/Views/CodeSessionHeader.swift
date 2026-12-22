@@ -114,13 +114,14 @@ struct CodeAnswerActions: View {
 
     var body: some View {
         // 16 pt symbols on the same baseline as the 12 pt time. Keep the
-        // targets 44 pt high even though the visible symbols are much smaller.
+        // targets 44 pt high even though the visible symbols are much smaller:
+        // the shape makes the whole square take the touch, not the thin drawing.
         HStack(spacing: 0) {
             Button { UIPasteboard.general.string = message.text } label: {
-                MossGlyph(.copy, size: 21).frame(width: 44, height: 44)
+                MossGlyph(.copy, size: 21).frame(width: 44, height: 44).contentShape(.rect)
             }.accessibilityLabel("Copy answer")
             ShareLink(item: message.text) {
-                MossGlyph(.share, size: 21).frame(width: 44, height: 44)
+                MossGlyph(.share, size: 21).frame(width: 44, height: 44).contentShape(.rect)
             }.accessibilityLabel("Share answer")
             Text(Date(timeIntervalSince1970: Double(message.at) / 1000),
                  format: .dateTime.weekday(.wide).hour().minute())
