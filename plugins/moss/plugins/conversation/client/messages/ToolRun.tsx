@@ -16,6 +16,9 @@ import type { ToolCall, ToolRunItem } from "../types";
 /** Bounds on what one output block DRAWS (the core already capped what it stores). */
 export const MAX_OUTPUT_LINES = 16;
 export const MAX_OUTPUT_CHARACTERS = 4000;
+/** The most pictures a folded run's row shows, the newest. */
+export const MAX_ROW_PICTURES = 5;
+
 const FILE_TOOLS = new Set(["Read", "Write", "Edit"]);
 
 /** The `tool` key's props: the spot's `{ bot, session, item, ctx }`, where `item` is the run, plus the
@@ -235,6 +238,7 @@ export function ToolRun({ item, ctx, expanded, onToggle, renderResult }: ToolRun
   const own = calls.filter((c) => isOwnTool(c.name, ctx.botId));
   const others = calls.filter((c) => !isOwnTool(c.name, ctx.botId));
   const apps = calls.filter((c) => c.app);
+  const seen = calls.flatMap((c) => { const url = safeAsset(c.picture?.url); return url === undefined ? [] : [{ id: c.callId, url }]; });
   const kind = runIcon(calls);
   const single = others.length === 1 && own.length === 0 ? others[0] : undefined;
   const detail = single && !single.children ? (titleFor(single, ctx.botId) ?? single.detail) : undefined;
@@ -244,15 +248,16 @@ export function ToolRun({ item, ctx, expanded, onToggle, renderResult }: ToolRun
   const alone = calls.length === 1;
   function action(call: ToolCall, nested = false): ReactNode {
     const drawn = ToolResult({ call, agents: ctx.agents });
+    const picture = safeAsset(call.picture?.url);
     const standard = (
       <>
-        {drawn ?? <Output call={call} />}
+        {picture !== undefined ? <img className="cl-conv-call__picture" src={picture} alt={call.picture!.name} decoding="async" /> : drawn ?? <Output call={call} />}
         {!(drawn && toolKind(call.tool ?? call.name) === "websearch") && <Sites call={call} ctx={ctx} />}
       </>
     );
     const custom = renderResult?.(call, standard);
     return (
-      <CallRow key={call.callId} call={call} start={!nested && alone} opens={custom !== undefined || drawn != null || call.output !== undefined || (call.sites?.length ?? 0) > 0}
+      <CallRow key={call.callId} call={call} start={!nested && alone} opens={custom !== undefined || picture !== undefined || drawn != null || call.output !== undefined || (call.sites?.length ?? 0) > 0}
         where={(nested || !alone) && FILE_TOOLS.has(call.tool ?? call.name) && callWords(call) !== undefined ? <CallDetail call={call} ctx={ctx} whole /> : null}
         body={custom === undefined ? standard : <div className="cl-conv-call__custom">{custom}</div>}
         under={call.children && <ol className="cl-conv-tools__calls cl-conv-call__children">{call.children.map((c) => action(c, true))}</ol>}
@@ -303,6 +308,12 @@ export function ToolRun({ item, ctx, expanded, onToggle, renderResult }: ToolRun
           <IconChevron />
         </span>
       </button>
+      {/* What the run looked at, small, at the row's end: the opened run has each with its path. A press opens it, as the words do. */}
+      {!expanded && seen.length > 0 && (
+        <span className="cl-conv-tools__pictures" aria-hidden="true" onClick={onToggle}>
+          {seen.slice(-MAX_ROW_PICTURES).map((p) => <img key={p.id} src={p.url} alt="" decoding="async" />)}
+        </span>
+      )}
       {expanded && (
         <ol className="cl-conv-tools__calls" id={bodyId}>
           {calls.map((call) => action(call))}

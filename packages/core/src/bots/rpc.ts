@@ -315,7 +315,7 @@ export function sessionsMethods(deps: SessionsMethodsDeps): Record<string, Metho
       // A bot listed from its record while its conversation's copy is on the way: nothing to show yet.
       if (bots.awaitingConversation(id) && host.get(id) === undefined) return { events: [], hasMore: false };
       const v = view(id);
-      const opts = { kind: v.kind, sealed: sealed(ctx) };
+      const opts = { kind: v.kind, sealed: sealed(ctx), pictures: ctx.caller.kind === "user" && ctx.caller.client === "app" && isLocal(ctx.caller) };
       // Back from `before` until the page holds `limit` events: records with no event (status changes) don't count; what
       // this computer set aside and waits to be copied back is shown after the log's own (`conversationPage`).
       return conversationPage(host, id, { ...(before === undefined ? {} : { before }), limit }, opts, HISTORY_SCAN_STEP);
@@ -326,7 +326,7 @@ export function sessionsMethods(deps: SessionsMethodsDeps): Record<string, Metho
     [M.sessionAttach.name]: handler(M.sessionAttach, async ({ id, since }, ctx) => {
       const stream = ctx.stream;
       const follow = (v: SessionView, from: number | undefined): Unsubscribe => {
-        const opts = { kind: v.kind, sealed: sealed(ctx) };
+        const opts = { kind: v.kind, sealed: sealed(ctx), pictures: ctx.caller.kind === "user" && ctx.caller.client === "app" && isLocal(ctx.caller) };
         // A client whose last event is one this computer shows from what it set aside (`shownEarlier`) doesn't say how far
         // into the log it read (a reconnect, an app that keeps the highest seq): the log's records since the run was set
         // aside are replayed, at most the newest SHOWN_REPLAY_MAX, and the client keeps each message once by its seq.

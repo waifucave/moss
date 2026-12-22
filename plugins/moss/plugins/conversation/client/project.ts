@@ -56,6 +56,19 @@ export function toolHint(argsJson: string | undefined): string | undefined {
   return undefined;
 }
 
+/** A preview's address, one string for one event: a transcript is projected again as it grows, and a picture that is the very same string
+ *  isn't compared letter by letter, nor drawn again. */
+const pictureUrls = new WeakMap<CoreEvent, string>();
+function pictureUrl(e: CoreEvent): string | undefined {
+  const known = pictureUrls.get(e);
+  if (known !== undefined) return known;
+  const preview = str(e.preview);
+  if (!preview) return undefined;
+  const url = `data:image/jpeg;base64,${preview}`;
+  pictureUrls.set(e, url);
+  return url;
+}
+
 /** The longest command a call keeps for its opened row. */
 const COMMAND_MAX = 8_000;
 
@@ -187,6 +200,13 @@ export function project(events: readonly CoreEvent[], options: ProjectOptions = 
     return item;
   };
 
+  // The pictures' small previews first: each comes after what it belongs to, which may be in a page read later.
+  const pictures = new Map<string, { name: string; url: string }>();
+  for (const e of events) {
+    if (e.type !== "picture_preview") continue;
+    const url = pictureUrl(e);
+    if (url !== undefined) pictures.set(num(e.message) !== undefined ? `m${num(e.message)}:${num(e.n)}` : `c${str(e.callId)}`, { name: str(e.name) ?? "", url });
+  }
   for (const e of events) {
     const type = str(e.type);
     const at = num(e.ts) ?? num(e.at) ?? 0;
@@ -198,7 +218,7 @@ export function project(events: readonly CoreEvent[], options: ProjectOptions = 
         const images = Array.isArray(e.images) ? (e.images as { n: number; path: string }[]) : [];
         const files = Array.isArray(e.files) ? (e.files as { n: number; path: string }[]) : [];
         const attachments = [
-          ...images.map((i) => ({ n: i.n, kind: "image" as const, name: baseName(i.path), path: i.path })),
+          ...images.map((i) => ({ n: i.n, kind: "image" as const, name: baseName(i.path), path: i.path, ...(pictures.has(`m${seq}:${i.n}`) ? { previewUrl: pictures.get(`m${seq}:${i.n}`)!.url } : {}) })),
           ...files.map((f) => ({ n: f.n, kind: "file" as const, name: baseName(f.path), path: f.path })),
         ];
         const device = str(e.device) ?? str(e.clientName);
@@ -279,6 +299,8 @@ export function project(events: readonly CoreEvent[], options: ProjectOptions = 
         if (hint) call.detail = hint;
         const computer = str(e.computer);
         if (computer) call.computer = computer;
+        const picture = pictures.get(`c${callId}`);
+        if (picture) call.picture = picture;
         const title = oneLine(e.displayTitle, 60);
         if (title) call.displayTitle = title;
         const parentId = str(e.parentCallId);

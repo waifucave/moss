@@ -205,6 +205,38 @@
   cursor: default;
 }
 
+/* A run that looked at pictures shows them at the row's end, where the boxes end. */
+.cl-conv__column .cl-conv-tools:has(> .cl-conv-tools__pictures) {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.cl-conv-tools__pictures {
+  display: flex;
+  flex: none;
+  gap: 8px;
+  margin-left: auto;
+  cursor: pointer;
+}
+
+.cl-conv-tools__pictures > img {
+  display: block;
+  width: auto;
+  max-width: 48px;
+  height: 23px;
+  border-radius: var(--moss-radius-small);
+  object-fit: cover;
+}
+
+.cl-conv-call__picture {
+  display: block;
+  max-width: min(100%, 480px);
+  max-height: 360px;
+  border: 1px solid var(--moss-color-hairline);
+  border-radius: var(--moss-radius-medium);
+}
+
 /* The kind of step is in its words; its drawing, and where it ran, show in the opened run. */
 .cl-conv__column .cl-conv-tools__summary > .cl-conv-tools__icon,
 .cl-conv__column .cl-conv-tools:not([data-open]) .cl-conv-tools__computer {

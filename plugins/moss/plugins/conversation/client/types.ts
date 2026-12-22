@@ -144,6 +144,8 @@ export interface ToolCall {
   about?: string;
   /** A command, whole. */
   command?: string;
+  /** The picture it read, small (`picture_preview`). */
+  picture?: { name: string; url: string };
   /** A one-line hint: a command's first line, a path, a URL, a query. */
   detail?: string;
   /** The computer it ran on, given when the user has more than one (spec §9.1). */

@@ -156,6 +156,11 @@ export const REPLY_FILE_SEND_TOOL_MAX = 10;
 export const REPLY_PREVIEW_MAX_BYTES = 64 * 1024;
 export const REPLY_PREVIEW_B64_MAX_LENGTH = Math.ceil(REPLY_PREVIEW_MAX_BYTES / 3) * 4;
 export const REPLY_PREVIEWS_MAX = 8;
+/** A small preview of a picture in a code session (`picture_preview` in sessions.ts): longest side 480, a step smaller than a reply's
+ *  picture, since a person sends many and an agent looks at many. */
+export const PICTURE_PREVIEW_SIDE = 480;
+export const PICTURE_PREVIEW_MAX_BYTES = 32 * 1024;
+export const PICTURE_PREVIEW_B64_MAX_LENGTH = Math.ceil(PICTURE_PREVIEW_MAX_BYTES / 3) * 4;
 /** What a reply file's entry says of one file a reply shows, as the engine checked it as THAT session (its read
  *  fence, its read rules, its key files), then by stat, then by size:
  *  - `ok`: the file is there and may be read; `too_large`: more than `REPLY_FILE_SEND_MAX` bytes, so it is not sent

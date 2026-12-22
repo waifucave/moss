@@ -60,7 +60,7 @@ export function UserMessage({ item, ctx }: { item: UserItem; ctx: MessageContext
           {images.map((a) => {
             const src = safeAsset(a.previewUrl);
             const body = src ? (
-              <img className="cl-conv-user__thumb" src={src} alt={a.name} />
+              <img className="cl-conv-user__thumb" src={src} alt={a.name} decoding="async" />
             ) : (
               <span className="cl-conv-user__chip">
                 <IconImage />

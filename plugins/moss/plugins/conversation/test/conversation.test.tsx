@@ -593,6 +593,29 @@ describe("tool runs", () => {
     expect(container.querySelector(".cl-conv-shell__status")?.textContent).toBe("Exited with code 1");
   });
 
+  test("a picture shows once its preview is there, whichever came first: the person's in their message, an agent's at its step", () => {
+    const sent = { type: "user_message", seq: 4, ts: NOW, text: "[Image #1] The cart is empty", images: [{ n: 1, path: "/shots/cart.png" }] };
+    const read = [{ type: "tool_call", seq: 6, ts: NOW, callId: "r", name: "Read /shots/menu.png", argsJson: JSON.stringify({ file_path: "/shots/menu.png" }) }, { type: "tool_result", seq: 7, ts: NOW, callId: "r", output: "" }];
+    const previews = [{ type: "picture_preview", seq: 5, ts: NOW, message: 4, n: 1, name: "cart.png", preview: "QUJD" }, { type: "picture_preview", seq: 8, ts: NOW, callId: "r", n: 1, name: "menu.png", preview: "REVG" }];
+    const { container, rerenderWith } = renderView({ items: project([sent, ...read]).items });
+    expect(container.querySelector(".cl-conv-user__thumb")).toBeNull();
+    expect(container.querySelector(".cl-conv-user__images")?.textContent).toBe("cart.png");
+    for (const order of [[sent, ...read, ...previews], [...previews, sent, ...read]]) {
+      const { items } = project(order);
+      expect(items).toHaveLength(2);
+      rerenderWith({ items });
+      expect(container.querySelector<HTMLImageElement>(".cl-conv-user__thumb")?.src).toBe("data:image/jpeg;base64,QUJD");
+      expect(container.querySelector(".cl-conv-user__bubble")?.textContent).toBe("The cart is empty");
+      expect(container.querySelectorAll(".cl-conv-tools__pictures > img").length).toBe(1);
+    }
+    fireEvent.click(container.querySelector(".cl-conv-tools__summary")!);
+    expect(container.querySelector(".cl-conv-tools__pictures")).toBeNull();
+    expect(container.querySelector<HTMLImageElement>(".cl-conv-call__picture")?.alt).toBe("menu.png");
+    // The same event gives the very same address each time, so a long transcript isn't compared again for its pictures.
+    const [a, b] = [project([sent, ...previews]).items[0], project([sent, ...previews]).items[0]] as { attachments: { previewUrl: string }[] }[];
+    expect(a!.attachments[0]!.previewUrl).toBe(b!.attachments[0]!.previewUrl);
+  });
+
   test("a message's pictures are not named again before or after its words", () => {
     const pictures = [1, 2].map((n) => ({ n, kind: "image" as const, name: `p${n}.png`, path: `/p${n}.png` }));
     expect(wordsAlone("[Image #1] [Image #2] The cart is empty", pictures)).toBe("The cart is empty");
