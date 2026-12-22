@@ -47,10 +47,11 @@ internal fun StartSheet(words: StartWords?, up: (Boolean) -> Unit = {}) {
     if (!present || said == null) return
     val close = { closed = said.phase }
     val shape = RoundedCornerShape(32.dp)
-    ModalBottomSheet(onDismissRequest = close, modifier = Modifier.navigationBarsPadding().padding(start = 8.dp, end = 8.dp, bottom = 8.dp)
-        .border(1.dp, c.stroke, shape), sheetState = sheet, shape = shape, containerColor = c.card, scrimColor = Color.Transparent, dragHandle = null,
+    ModalBottomSheet(onDismissRequest = close, modifier = Modifier.navigationBarsPadding().padding(start = 8.dp, end = 8.dp, bottom = 8.dp),
+        sheetState = sheet, shape = shape, containerColor = c.card, scrimColor = Color.Transparent, dragHandle = null,
         contentWindowInsets = { WindowInsets(0) }) {
-        Box(Modifier.fillMaxWidth().testTag("start-card")) {
+        // The page under it is as white as the card: an edge sets it apart.
+        Box(Modifier.fillMaxWidth().border(1.dp, c.stroke, shape).testTag("start-card")) {
             Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(start = 20.dp, end = 20.dp, top = 48.dp, bottom = 16.dp),
                 horizontalAlignment = Alignment.CenterHorizontally) {
                 Text(said.title, Modifier.semantics { heading(); liveRegion = LiveRegionMode.Polite }, style = MossType.title, color = c.text, textAlign = TextAlign.Center)

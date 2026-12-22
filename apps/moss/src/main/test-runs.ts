@@ -1380,6 +1380,27 @@ export async function runIdleMeasure(o: { win: BrowserWindow; engine: MossEngine
   // Let mount transitions settle before measuring idle.
   await sleep(1_500);
 
+  // Phase 0: the start page breathing over the window, then the same page in a window that is put away. Whole-window paints: the
+  // logo's light is the compositor's own, and no canvas counts it.
+  let paints = 0;
+  const painted = (): void => { paints++; };
+  await win.webContents.executeJavaScript(`window.__mossTest.go({ bot: "juniper", panel: false, strip: false, calm: true, start: "live" })`);
+  await sleep(1_000);
+  win.webContents.on("paint", painted);
+  const startBefore = snapshotCpu();
+  await sleep(10_000);
+  const startCpu = diffCpu(startBefore, snapshotCpu());
+  const startPaints = paints;
+  win.emit("hide");
+  await sleep(400);
+  paints = 0;
+  await sleep(2_000);
+  const start = { seconds: 10, framesPerSec: startPaints / 10, cpuByType: startCpu.byType, hiddenFrames: paints };
+  win.webContents.removeListener("paint", painted);
+  win.emit("show");
+  await win.webContents.executeJavaScript(`window.__mossTest.go({ bot: "juniper", panel: false, strip: false, calm: false })`);
+  await sleep(1_000);
+
   // Phase 1: visible, all bots idle/asleep, 20 s (measures frame rate AND 20 s cumulative Electron CPU seconds).
   await win.webContents.executeJavaScript(`window.__mossFaceMeasure.reset()`);
   const cpuBefore = snapshotCpu();
@@ -1441,6 +1462,7 @@ export async function runIdleMeasure(o: { win: BrowserWindow; engine: MossEngine
     ok: true,
     platform: process.platform,
     visibleWindows: win.isVisible() ? 1 : 0,
+    start,
     idle: { ...idle, cpuSeconds20s: idleCpu.total, cpuByType20s: idleCpu.byType },
     hidden,
     thinking: { ...thinking, visible: thinkingVisible, cpuByType20s: thinkingCpu.byType },

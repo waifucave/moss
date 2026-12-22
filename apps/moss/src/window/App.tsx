@@ -152,12 +152,13 @@ export function App() {
   if (typeof __MOSS_TEST_BUILD__ === "string") {
     // The test build's hook for the UI test and the renders: open a bot, its panel or a page, and hold the faces still.
     (window as unknown as { __mossTest: unknown }).__mossTest = {
-      go: (g: { menu?: string; bot?: string; panel?: boolean; page?: "plugins" | "settings"; section?: string; item?: string; botPanel?: string | false; botTab?: string; calm?: boolean; strip?: boolean; guide?: SetupStep | false; start?: StartState }) => {
+      go: (g: { menu?: string; bot?: string; panel?: boolean; page?: "plugins" | "settings"; section?: string; item?: string; botPanel?: string | false; botTab?: string; calm?: boolean; strip?: boolean; guide?: SetupStep | false; start?: StartState | "live" }) => {
         document.getElementById("moss-start-still")?.remove();
         if (g.start !== undefined) {
           const still = document.body.appendChild(document.createElement("div"));
           still.id = "moss-start-still";
-          startStill(still, "MOSS", g.start, "Studio");
+          if (g.start === "live") startConnection(still, "MOSS", { retry() {}, settings() {} });
+          else startStill(still, "MOSS", g.start, "Studio");
         }
         setMenuScene(g.menu);
         setBotTab(g.botTab);
