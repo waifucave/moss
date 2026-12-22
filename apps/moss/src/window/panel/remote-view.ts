@@ -19,7 +19,7 @@ export interface RemoteView {
 }
 
 /** The viewer's callbacks (what draws and what is told) the view's page gives; the transport ones are made here. */
-export type RemoteViewHooks = Pick<ViewerOptions, "draw" | "onState" | "onCursor" | "decoders" | "moveEveryMs" | "now">;
+export type RemoteViewHooks = Pick<ViewerOptions, "draw" | "onState" | "onCursor" | "onNumbers" | "decoders" | "moveEveryMs" | "now">;
 
 export type Started = { ok: true; view: RemoteView } | { ok: false; why: string };
 
@@ -28,7 +28,7 @@ const EARLY_BYTES = 4 * 1024 * 1024;
 
 /** Starts a session on `display` of `computer` and makes its viewer. The port is listened to BEFORE the session is asked for: main forwards the
  *  downlink as soon as the engine writes, which can be before `watch` answers, and a viewer that missed the config would parse from the middle. */
-export async function startRemoteView(port: RemoteScreenPort, computer: string, display: RemoteDisplay, hooks: RemoteViewHooks, preview = false): Promise<Started> {
+export async function startRemoteView(port: RemoteScreenPort, computer: string, display: RemoteDisplay, hooks: RemoteViewHooks): Promise<Started> {
   let viewer: ScreenViewer | undefined;
   let session: string | undefined;
   const early = new Map<string, Uint8Array[]>();
@@ -49,7 +49,7 @@ export async function startRemoteView(port: RemoteScreenPort, computer: string, 
     if (viewer !== undefined && s === session) viewer.lost(new Error(why));
     else if (viewer === undefined) earlyEnd.set(s, why);
   });
-  const w = await port.watch(computer, display.id, preview);
+  const w = await port.watch(computer, display.id);
   if (!w.ok) {
     offData();
     offEnd();

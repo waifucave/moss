@@ -7,7 +7,7 @@ import type { ScreenDisplay, ScreenOs } from "@waifucave/moss-protocol";
 /** One display of another computer, as `screen.remote.displays` says, with the kind of that computer (`os`; none: a Mac). */
 export type RemoteDisplay = ScreenDisplay & { os?: ScreenOs };
 
-export type RemoteDisplays = { ok: true; displays: RemoteDisplay[]; reason?: string } | { ok: false; why: string };
+export type RemoteDisplays = { ok: true; displays: RemoteDisplay[]; reason?: string; /** What can't be done while no one is at that environment. */ away?: string[] } | { ok: false; why: string };
 
 /** A session started: the engine's own id for it, the frames it may have unacknowledged, and whether it is relayed (stills only). */
 export type RemoteWatch = { ok: true; session: string; window: number; relayed: boolean; stills: boolean } | { ok: false; why: string };
@@ -15,7 +15,7 @@ export type RemoteWatch = { ok: true; session: string; window: number; relayed: 
 /** What MOSS's main process gives the panel for a remote screen. */
 export interface RemoteScreenPort {
   displays(computer: string): Promise<RemoteDisplays>;
-  watch(computer: string, display: number, preview?: boolean): Promise<RemoteWatch>;
+  watch(computer: string, display: number): Promise<RemoteWatch>;
   /** The viewer's frames (acks and inputs, the uplink's format), in order; at most 64 KiB a call. */
   write(session: string, bytes: Uint8Array): Promise<void>;
   /** The window consumed this many bytes of the session's downlink: the engine may send more. */

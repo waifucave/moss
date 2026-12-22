@@ -7,6 +7,13 @@ import { afterEach, describe, expect, test } from "bun:test";
 import { act, cleanup, fireEvent, render } from "@testing-library/react";
 import { ScreenPanel } from "../client/ScreenPanel";
 
+/** The frames of one send, cut by their own lengths (what gathers during a send goes together in the next). */
+const framesOf = (b: Uint8Array): Uint8Array[] => {
+  const out: Uint8Array[] = [];
+  for (let at = 0; at < b.length;) { const end = at + 16 + new DataView(b.buffer, b.byteOffset + at, 16).getUint32(12); out.push(b.slice(at, end)); at = end; }
+  return out;
+};
+
 afterEach(cleanup);
 const sleep = (ms = 10) => act(async () => void (await new Promise((r) => setTimeout(r, ms))));
 
@@ -35,7 +42,7 @@ function rig(watch: Record<string, unknown> = {}, computers = [computerView("Lap
         cancel: async () => { ended.reader = true; push(null); },
       }),
     }),
-    intoEngine: async () => ({ getWriter: () => ({ write: async (c: Uint8Array) => { written.push(c); }, close: async () => { ended.writer = true; } }) }),
+    intoEngine: async () => ({ getWriter: () => ({ write: async (c: Uint8Array) => { written.push(...framesOf(c)); }, close: async () => { ended.writer = true; } }) }),
   };
   const core = fakeCore({
     "screen.remote.displays": () => ({ displays: [DISPLAY] }),
@@ -83,7 +90,7 @@ describe("the screen panel", () => {
     const r = rig();
     await watching(r);
     expect(r.core.calls.map((c) => c.method)).toEqual(["screen.remote.displays", "screen.remote.watch"]);
-    expect(r.core.calls[1]!.params).toEqual({ computer: "Studio", display: 1, preview: true, viewerPlugin: "moss/screen-view" });
+    expect(r.core.calls[1]!.params).toEqual({ computer: "Studio", display: 1, window: 8, viewerPlugin: "moss/screen-view" });
   });
 
   test("a still is acknowledged, the view goes live, and a press and a key reach the environment as input in the display's points", async () => {
@@ -94,7 +101,8 @@ describe("the screen panel", () => {
     expect(acks(r.written)).toEqual([3n]);
     await act(async () => { fireEvent.click(view.container.querySelector("[data-screen-take]")!); });
     await sleep();
-    expect(r.core.calls.filter(c => c.method === "screen.remote.watch").at(-1)?.params).toEqual({ computer: "Studio", display: 1, viewerPlugin: "moss/screen-view" });
+    // The same view goes on: taking over starts nothing again.
+    expect(r.core.calls.filter(c => c.method === "screen.remote.watch")).toHaveLength(1);
     const box = view.container.querySelector("[data-screen-view]") as HTMLElement;
     expect(box).toBeTruthy();
     box.getBoundingClientRect = () => ({ left: 0, top: 0, width: 720, height: 450, right: 720, bottom: 450, x: 0, y: 0, toJSON: () => ({}) }) as DOMRect;
@@ -108,6 +116,24 @@ describe("the screen panel", () => {
       { kind: "up", button: "left", x: 720, y: 450, clicks: 1 },
       { kind: "keyDown", code: 36 },
     ]);
+  });
+
+  test("in control the bar says so, and Only watch goes back without ending the session, letting go of what is held", async () => {
+    const r = rig();
+    const view = await watching(r);
+    await act(async () => { r.push(new Uint8Array([...stillsConfig(), ...still(3n)])); });
+    await sleep(30);
+    expect(view.container.querySelector("[data-screen-control]")).toBeNull();
+    await act(async () => { fireEvent.click(view.container.querySelector("[data-screen-take]")!); });
+    expect(view.container.querySelector("[data-screen-control]")!.textContent).toBe("You're in control");
+    const keys = view.container.querySelector("[data-screen-keys]")!;
+    await act(async () => { fireEvent.keyDown(keys, { code: "KeyA", key: "a" }); });
+    await act(async () => { fireEvent.click(view.container.querySelector("[data-screen-give-back]")!); });
+    await sleep();
+    expect(inputs(r.written).filter((i) => i.kind === "keyDown" || i.kind === "keyUp").map((i) => i.kind)).toEqual(["keyDown", "keyUp"]);
+    expect(view.container.querySelector("[data-screen-control]")).toBeNull();
+    expect(view.container.querySelector("[data-screen-take]")).toBeTruthy();
+    expect(r.core.calls.filter(c => c.method === "screen.remote.stop")).toHaveLength(0);
   });
 
   test("a relayed session says so in the protocol's words and shows stills, never a wait for video", async () => {
@@ -146,7 +172,7 @@ describe("the screen panel", () => {
     const view = await watching(r);
     await act(async () => { fireEvent.click(view.container.querySelector("[data-screen-take]")!); });
     await sleep();
-    expect(r.core.calls.filter(c => c.method === "screen.remote.watch").at(-1)?.params).toEqual({ computer: "Studio", display: 1, viewerPlugin: "moss/screen-view" });
+    expect(r.core.calls.filter(c => c.method === "screen.remote.watch")).toHaveLength(1);
     const box = view.container.querySelector("[data-screen-view]") as HTMLElement;
     box.getBoundingClientRect = () => ({ left: 0, top: 0, width: 1440, height: 900, right: 1440, bottom: 900, x: 0, y: 0, toJSON: () => ({}) }) as DOMRect;
     await act(async () => { fireEvent.pointerDown(box, { clientX: 100, clientY: 50, button: 0, detail: 1, pointerId: 1 }); });
@@ -160,7 +186,7 @@ describe("the screen panel", () => {
     const view = await watching(r);
     await act(async () => { fireEvent.click(view.container.querySelector("[data-screen-take]")!); });
     await sleep();
-    expect(r.core.calls.filter(c => c.method === "screen.remote.watch").at(-1)?.params).toEqual({ computer: "Studio", display: 1, viewerPlugin: "moss/screen-view" });
+    expect(r.core.calls.filter(c => c.method === "screen.remote.watch")).toHaveLength(1);
     const box = view.container.querySelector("[data-screen-view]") as HTMLElement;
     box.getBoundingClientRect = () => ({ left: 0, top: 0, width: 1440, height: 900, right: 1440, bottom: 900, x: 0, y: 0, toJSON: () => ({}) }) as DOMRect;
     await act(async () => { fireEvent.pointerDown(box, { clientX: 100, clientY: 50, button: 0, detail: 1, pointerId: 1 }); });

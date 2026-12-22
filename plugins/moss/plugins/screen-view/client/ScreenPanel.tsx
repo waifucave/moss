@@ -4,7 +4,7 @@
 // on a slow relay, which the panel says); the pointer, wheel, keys and typed text go to the computer as the person's own input in the display's
 // points. What is held is let go when the focus leaves or the panel is hidden, and the session ends on both computers when the panel goes away.
 import { usePluginApi, useCore } from "@waifucave/moss-plugin-sdk/ui";
-import { cursorTransform, displayPoint, RELAY_NOTICE, wheelPixels, type CursorShape, type Picture, type ViewerState } from "@waifucave/moss-plugin-sdk/screen-viewer";
+import { cursorTransform, displayPoint, IN_CONTROL, limitLine, numbersLine, pastedOf, RELAY_NOTICE, sessionLine, wheelPixels, type CursorShape, type Picture, type ViewerNumbers, type ViewerState } from "@waifucave/moss-plugin-sdk/screen-viewer";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { readDisplays, startSession, type SessionHooks, type SessionView } from "./session";
@@ -32,12 +32,14 @@ export function ScreenPanel({ props, sources }: ScreenEntryProps & { sources?: S
   const [computer, setComputer] = useState<string | undefined>(undefined);
   const [revision, refresh] = useState(0);
   const [displays, setDisplays] = useState<Display[] | { why: string } | undefined>(undefined);
+  const [away, setAway] = useState<string[]>([]);
   const [controlling, setControlling] = useState(false);
   const [starting, setStarting] = useState(false);
   const [said, setSaid] = useState<string | undefined>(undefined);
   const [shown, setShown] = useState<{ computer: string; display: Display; view: SessionView } | undefined>(undefined);
   const [state, setState] = useState<ViewerState | undefined>(undefined);
   const [cursor, setCursor] = useState<{ x: number; y: number; shape?: CursorShape } | undefined>(undefined);
+  const [numbers, setNumbers] = useState<ViewerNumbers | undefined>(undefined);
   const canvas = useRef<HTMLCanvasElement>(null);
   const box = useRef<HTMLDivElement>(null);
   const keys = useRef<HTMLTextAreaElement>(null);
@@ -60,6 +62,7 @@ export function ScreenPanel({ props, sources }: ScreenEntryProps & { sources?: S
     let live = true;
     void readDisplays(core, computer).then((r) => {
       if (!live) return;
+      setAway(r.ok ? r.away ?? [] : []);
       setDisplays(r.ok ? (r.displays.length > 0 ? r.displays : { why: r.reason ?? `${computer} has no display to watch.` }) : { why: r.why });
     });
     return () => { live = false; };
@@ -88,16 +91,13 @@ export function ScreenPanel({ props, sources }: ScreenEntryProps & { sources?: S
     ctx.drawImage(p.image, 0, 0);
   };
 
-  const watch = async (d: Display, take = false): Promise<void> => {
+  // Watching is the live view from the first second; taking over only adds the pointer and the keyboard, on the same view.
+  const watch = async (d: Display): Promise<void> => {
     if (core === undefined || streams === undefined || computer === undefined || starting) return;
     setStarting(true);
-    if (take) {
-      await stop();
-      if (gone.current) return;
-    }
-    setControlling(take);
+    setControlling(false);
     setSaid(undefined);
-    const r = await startSession({ core, streams, ...(api?.plugin?.id !== undefined ? { plugin: api.plugin.id } : {}) }, computer, d, { draw, onState: setState, onCursor: setCursor, ...sources?.hooks }, !take);
+    const r = await startSession({ core, streams, ...(api?.plugin?.id !== undefined ? { plugin: api.plugin.id } : {}) }, computer, d, { draw, onState: setState, onCursor: setCursor, onNumbers: setNumbers, ...sources?.hooks });
     setStarting(false);
     if (!r.ok) { setSaid(r.why); return; }
     if (gone.current) { void r.view.close(); return; }
@@ -109,7 +109,7 @@ export function ScreenPanel({ props, sources }: ScreenEntryProps & { sources?: S
   const stop = async (): Promise<void> => {
     const v = viewRef.current;
     viewRef.current = undefined;
-    setShown(undefined); setState(undefined); setCursor(undefined);
+    setShown(undefined); setState(undefined); setCursor(undefined); setNumbers(undefined);
     await v?.close();
   };
 
@@ -172,6 +172,12 @@ export function ScreenPanel({ props, sources }: ScreenEntryProps & { sources?: S
                   ))}
                 </ul>
               ) : null}
+              {Array.isArray(displays) && away.length > 0 ? (
+                <div className="cl-screen__away" data-screen-away>
+                  <span>When no one is there</span>
+                  <ul>{away.map((line) => <li key={line}>{line}</li>)}</ul>
+                </div>
+              ) : null}
               {said !== undefined ? <p className="cl-screen__note cl-screen__note--error" role="status" data-screen-said>{said}</p> : null}
             </div>
           ) : null}
@@ -180,6 +186,7 @@ export function ScreenPanel({ props, sources }: ScreenEntryProps & { sources?: S
       {shown !== undefined && state !== undefined ? (
         <>
           {state.relayed ? <p className="cl-screen__note" role="status" data-relay-notice>{RELAY_NOTICE}</p> : null}
+          {state.session !== undefined && state.phase === "live" ? <p className="cl-screen__note" role="status" data-screen-session={state.session}>{sessionLine(state.session, controlling)}</p> : null}
           {state.notice !== undefined ? <p className="cl-screen__note" role="status" data-screen-notice>{shown.computer} — {state.notice}</p> : null}
           <div
             ref={box} className="cl-screen__view" role="group" aria-label={`${shown.computer}'s screen${controlling ? ", you can click and type on it" : ", viewing only"}`} data-screen-view data-phase={state.phase}
@@ -202,7 +209,7 @@ export function ScreenPanel({ props, sources }: ScreenEntryProps & { sources?: S
             {cursor?.shape !== undefined ? (
               <img
                 alt="" draggable={false} src={`data:image/png;base64,${cursor.shape.png}`} className="cl-screen__cursor" data-screen-cursor
-                style={{ left: `${(cursor.x / shown.display.width) * 100}%`, top: `${(cursor.y / shown.display.height) * 100}%`, transformOrigin: "0 0", transform: cursorTransform(box.current?.getBoundingClientRect().width, shown.display.width, cursor.shape.hotspot) }}
+                style={{ left: `${(cursor.x / shown.display.width) * 100}%`, top: `${(cursor.y / shown.display.height) * 100}%`, transformOrigin: "0 0", transform: cursorTransform(box.current?.getBoundingClientRect().width, shown.display.width, cursor.shape) }}
               />
             ) : null}
             {state.phase === "waiting" ? <span className="cl-screen__over" data-screen-waiting>{state.stills ? "Waiting for the first picture…" : "Connecting…"}</span> : null}
@@ -223,12 +230,18 @@ export function ScreenPanel({ props, sources }: ScreenEntryProps & { sources?: S
                 if (!composing.current && ie.inputType === "insertText" && typeof ie.data === "string") viewer?.text(ie.data);
                 if (!composing.current) e.currentTarget.value = "";
               }}
-              onPaste={(e) => e.preventDefault()}
+              onPaste={(e) => { e.preventDefault(); void viewer?.paste(pastedOf(e.clipboardData)); }}
             />
           </div>
           <div className="cl-screen__bar" data-screen-bar>
-            <span role="status">{state.phase === "ended" ? "" : `Watching ${shown.computer}'s screen.`}</span>
-              {!controlling && state.phase !== "ended" ? <button type="button" className="cl-screen__button" data-screen-take disabled={starting} onClick={() => void watch(shown.display, true)}>Take over</button> : null}
+            {state.phase === "ended" || numbers === undefined ? <span role="status">{state.phase === "ended" ? "" : `Watching ${shown.computer}'s screen.`}</span> : (
+              <span className="cl-screen__numbers" data-screen-numbers data-fps={numbers.fps.toFixed(1)} data-delay={numbers.delayMs} data-limit={numbers.limit}>
+                <span>{numbersLine(numbers)}</span>
+                {limitLine(numbers) !== undefined && !state.relayed ? <span className="cl-screen__limit">{limitLine(numbers)}</span> : null}
+              </span>
+            )}
+              {!controlling && state.phase !== "ended" ? <button type="button" className="cl-screen__button" data-screen-take onClick={() => { setControlling(true); keys.current?.focus(); }}>Take over</button> : null}
+              {controlling && state.phase !== "ended" ? <><span role="status" data-screen-control>{IN_CONTROL}</span><button type="button" className="cl-screen__button" data-screen-give-back onClick={() => { viewer?.releaseAll(); setControlling(false); }}>Only watch</button></> : null}
             <button type="button" className="cl-screen__button" data-screen-stop onClick={() => void stop()}>{state.phase === "ended" ? "Back" : "Stop watching"}</button>
           </div>
         </>

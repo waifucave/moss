@@ -26,10 +26,11 @@ export function wheelPixels(e: { deltaX: number; deltaY: number; deltaMode: numb
   return { dx: clamp(0 - e.deltaX * k) || 0, dy: clamp(0 - e.deltaY * k) || 0 };
 }
 
-/** Where the cursor picture goes: the view is scaled on the page (its width in CSS pixels over the display's width in points), so the picture and
- *  its hotspot are scaled by the same ratio. The transform is applied with its origin at the picture's top-left corner. A view with no size is unscaled. */
-export function cursorTransform(viewCssWidth: number | undefined, displayWidth: number, hotspot: { x: number; y: number }): string {
+/** Where the cursor picture goes: it is as large as on the computer, scaled like the view (its width in CSS pixels over the display's width in points),
+ *  whatever number of pixels the picture has to a point (`scale`), and its hot spot, in points, lands on the pointer. The transform is applied with its
+ *  origin at the picture's top-left corner. A view with no size is unscaled. */
+export function cursorTransform(viewCssWidth: number | undefined, displayWidth: number, shape: { hotspot: { x: number; y: number }; scale: number }): string {
   const r = viewCssWidth !== undefined && viewCssWidth > 0 && displayWidth > 0 ? viewCssWidth / displayWidth : 1;
   const n = (v: number) => Math.round(v * 100) / 100;
-  return `translate(${n(-hotspot.x * r)}px, ${n(-hotspot.y * r)}px) scale(${n(r * 1000) / 1000})`;
+  return `translate(${n(-shape.hotspot.x * r)}px, ${n(-shape.hotspot.y * r)}px) scale(${n((r / shape.scale) * 1000) / 1000})`;
 }

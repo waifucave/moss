@@ -5,6 +5,13 @@ import { describe, expect, test } from "bun:test";
 import { readDisplays, startSession } from "../client/session";
 import type { Display } from "../client/types";
 
+/** The frames of one send, cut by their own lengths (what gathers during a send goes together in the next). */
+const framesOf = (b: Uint8Array): Uint8Array[] => {
+  const out: Uint8Array[] = [];
+  for (let at = 0; at < b.length;) { const end = at + 16 + new DataView(b.buffer, b.byteOffset + at, 16).getUint32(12); out.push(b.slice(at, end)); at = end; }
+  return out;
+};
+
 const DISPLAY: Display = { id: 1, x: 0, y: 0, width: 1440, height: 900, pixelWidth: 2880, pixelHeight: 1800, scale: 2, main: true };
 const utf8 = new TextEncoder();
 function frame(kind: number, flags: number, ts: bigint, payload: Uint8Array = new Uint8Array(0)): Uint8Array {
@@ -38,7 +45,7 @@ function rig(answers: Record<string, (p: any) => unknown> = {}, over: { fromEngi
       cancel: async () => { readerCancelled = true; push(null); },
     }),
   } as unknown as ReadableStream<Uint8Array>;
-  const writable = { getWriter: () => ({ write: async (c: Uint8Array) => { written.push(c); }, close: async () => { writerClosed = true; } }) } as unknown as WritableStream<Uint8Array>;
+  const writable = { getWriter: () => ({ write: async (c: Uint8Array) => { written.push(...framesOf(c)); }, close: async () => { writerClosed = true; } }) } as unknown as WritableStream<Uint8Array>;
   const down = () => ({ enqueue: (b: Uint8Array) => push(b), close: () => push(null) });
   const core = {
     call: async (method: string, params?: any) => {
@@ -80,7 +87,7 @@ describe("a screen session", () => {
     const r = rig({ "screen.remote.watch": () => ({ session: "sr_1", viewer: "tok", window: 1, relayed: true, mode: "stills" }) });
     const s = await startSession({ core: r.core, streams: r.streams }, "Studio", DISPLAY, r.hooks);
     expect(s.ok).toBe(true);
-    expect(r.calls[0]).toEqual({ method: "screen.remote.watch", params: { computer: "Studio", display: 1, viewerPlugin: "moss/screen-view" } });
+    expect(r.calls[0]).toEqual({ method: "screen.remote.watch", params: { computer: "Studio", display: 1, window: 8, viewerPlugin: "moss/screen-view" } });
     expect(r.names).toEqual(["from screen.remote/sr_1/tok", "into screen.remote/sr_1/tok"]);
     if (s.ok) expect(s.view.viewer.state).toMatchObject({ relayed: true, stills: true });
   });

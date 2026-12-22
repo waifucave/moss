@@ -179,7 +179,8 @@ describe("the dev plugin Bun (#234's check 5)", () => {
     expect(args).toEqual(["--force", "--sign", "-", "--identifier", DEV_PLUGIN_BUN_IDENTIFIER, "--options", "runtime,restrict", "--timestamp=none", "--entitlements", "/repo/scripts/bun-jit.entitlements", "/tmp/b"]);
     // A plugin helper app: signed as a bundle with the dev identity under its manifest's identifier, hardened, no timestamp.
     expect(devHelperSignArgs("/tmp/Tool Helper.app", "ABCDEF0123456789ABCDEF0123456789ABCDEF01", "com.example.tool.helper"))
-      .toEqual(["--force", "--sign", "ABCDEF0123456789ABCDEF0123456789ABCDEF01", "--identifier", "com.example.tool.helper", "--options", "runtime", "--timestamp=none", "/tmp/Tool Helper.app"]);
+      .toEqual(["--force", "--sign", "ABCDEF0123456789ABCDEF0123456789ABCDEF01", "--identifier", "com.example.tool.helper", "--options", "runtime", "--timestamp=none",
+        `-r=designated => identifier "com.example.tool.helper" and anchor apple generic and certificate leaf[subject.OU] = "${TEAM}"`, "/tmp/Tool Helper.app"]);
   });
 
   test("it is made again when it's missing, the pinned Bun changed, or the copy there was swapped", () => {

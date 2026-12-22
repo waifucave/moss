@@ -17,7 +17,7 @@ export interface SessionDeps {
   plugin?: string;
 }
 
-export type DisplaysResult = { ok: true; displays: Display[]; reason?: string } | { ok: false; why: string };
+export type DisplaysResult = { ok: true; displays: Display[]; reason?: string; away?: string[] } | { ok: false; why: string };
 
 const said = (e: unknown, lead: string): string => {
   const m = e instanceof Error ? e.message.trim() : typeof e === "string" ? e.trim() : "";
@@ -26,9 +26,9 @@ const said = (e: unknown, lead: string): string => {
 
 export async function readDisplays(core: Core, computer: string): Promise<DisplaysResult> {
   try {
-    const r = await core.call("screen.remote.displays", { computer }) as { displays?: Display[]; reason?: string; os?: unknown };
+    const r = await core.call("screen.remote.displays", { computer }) as { displays?: Display[]; reason?: string; os?: unknown; away?: unknown };
     const os = r?.os === "macos" || r?.os === "windows" || r?.os === "linux" ? r.os : undefined;
-    return { ok: true, displays: Array.isArray(r?.displays) ? (os === undefined ? r.displays : r.displays.map((d) => ({ ...d, os }))) : [], ...(typeof r?.reason === "string" ? { reason: r.reason } : {}) };
+    return { ok: true, displays: Array.isArray(r?.displays) ? (os === undefined ? r.displays : r.displays.map((d) => ({ ...d, os }))) : [], ...(typeof r?.reason === "string" ? { reason: r.reason } : {}), ...(Array.isArray(r?.away) ? { away: r.away.filter((l): l is string => typeof l === "string") } : {}) };
   } catch (e) {
     return { ok: false, why: said(e, `${computer}'s displays couldn't be read.`) };
   }
@@ -41,14 +41,17 @@ export interface SessionView {
 }
 
 /** The viewer's callbacks (what draws and what is told) the component gives; the transport ones are made here. */
-export type SessionHooks = Pick<ViewerOptions, "draw" | "onState" | "onCursor" | "decoders" | "moveEveryMs" | "now">;
+export type SessionHooks = Pick<ViewerOptions, "draw" | "onState" | "onCursor" | "onNumbers" | "decoders" | "moveEveryMs" | "now">;
 
 export type Started = { ok: true; view: SessionView } | { ok: false; why: string };
 
-export async function startSession(deps: SessionDeps, computer: string, display: Display, hooks: SessionHooks, preview = false): Promise<Started> {
+/** The pictures this window lets the computer have on the way: enough for a far link; the computer sends fewer when they would queue. */
+const WINDOW = 8;
+
+export async function startSession(deps: SessionDeps, computer: string, display: Display, hooks: SessionHooks): Promise<Started> {
   let a: { session: string; viewer: string; window: number; relayed?: true; mode?: "stills" };
   try {
-    a = await deps.core.call("screen.remote.watch", { computer, display: display.id, ...(preview ? { preview: true } : {}), viewerPlugin: deps.plugin ?? VIEWER_PLUGIN });
+    a = await deps.core.call("screen.remote.watch", { computer, display: display.id, window: WINDOW, viewerPlugin: deps.plugin ?? VIEWER_PLUGIN });
   } catch (e) {
     return { ok: false, why: said(e, `${computer}'s screen couldn't be watched.`) };
   }
@@ -71,7 +74,7 @@ export async function startSession(deps: SessionDeps, computer: string, display:
     display: { width: display.width, height: display.height },
     window: a.window,
     relayed: a.relayed === true,
-    stills: a.relayed === true || a.mode === "stills",
+    stills: a.mode === "stills",
     ...(display.os !== undefined ? { os: display.os } : {}),
     send: (bytes) => writer.write(bytes),
     stop: async () => {

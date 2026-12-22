@@ -70,7 +70,7 @@ public final class ScreenWatchModel {
     /// The newest still picture; nil while the video view shows the stream.
     public private(set) var picture: UIImage?
     public private(set) var showsVideo = false
-    /// The link goes through a slow relay: still pictures, no video (`relayWords` is shown).
+    /// The link goes through a slow relay: a smaller video (`relayWords` is shown).
     public private(set) var relayed = false
     public private(set) var framesShown = 0
     /// Touches put the pointer where the finger is, instead of moving it like a trackpad.
@@ -334,7 +334,7 @@ public final class ScreenWatchModel {
     }
 
     /// Said above the picture while the link is a slow relay (`SCREEN_RELAY_NOTICE`).
-    public static let relayWords = "Connected through a slow relay: video is not available"
+    public static let relayWords = "Less detail: the connection goes through a relay"
     public static let notWatchableWords = "This screen can't be watched right now."
     /// Why a watch didn't start: the computer's own sentence when it gave one, else a plain one.
     static func failureWords(_ error: Error) -> String {

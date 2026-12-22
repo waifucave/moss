@@ -62,6 +62,8 @@ If a bot asks for a password or key, use its [private entry card](/docs/secrets/
 
 A paired phone can also watch an environment's screen and drive it, with touches and the keyboard. On a Mac, the program that shares the screen is **MOSS Screen**, and you allow it two things in MOSS's Settings, where the row **Screen viewing** has an **Allow…** button: Screen Recording, to view the screen, and Accessibility, to control it. Until Screen Recording is allowed the phone says so instead of showing the screen. Without Accessibility the phone can still watch, and says that control needs it.
 
+**Allow…** opens a small window beside System Settings that says what to switch on, one thing after the other, and closes when both are on. If macOS asks to quit MOSS Screen, press either button; the window stays.
+
 On a Mac, macOS may ask again about once a month to keep allowing screen viewing; until someone clicks Allow at that Mac, viewing from the phone stops and says why.
 
 The environment can also be a Windows or a Linux one. What it needs:
@@ -69,6 +71,16 @@ The environment can also be a Windows or a Linux one. What it needs:
 - **Windows:** nothing. There is nothing to allow, and the row **Screen viewing** in Settings says so. Windows' own protected windows can't be controlled: the windows of programs run as administrator, the prompt that asks to allow a program, and the lock and sign-in screens.
 - **Linux on X11:** nothing; the row says there is nothing to allow.
 - **Linux on Wayland:** the desktop's own dialog, which asks someone at that environment to allow it. **Allow…** in Settings asks ahead of time; where the desktop keeps the choice, a later watch from your phone needs no one there. Until then the phone says it is waiting for someone at the environment. A desktop built on wlroots, such as Sway or Hyprland, can be watched but not controlled.
+
+**When no one is there.** Before you rely on it, look at the lines under the screen: they say what doesn't work at that environment while no one is at it. For example:
+
+- After a restart someone has to sign in there first, unless the environment signs in by itself.
+- An environment that is asleep can't be reached. Its setting for sleep decides that. A display that is only off comes on when you watch a Mac, and with your first touch on Windows.
+- A Mac's lock screen can be seen, and you can type on it. Windows' lock screen can't.
+
+**From outside your home** the picture comes straight from the environment when it can. When it has to go through a relay it has less detail, and the screen says so. A minute through a relay is at most about 4.5 MB.
+
+**From another environment** you can watch and control a screen in the same way: the **Screen** panel in MOSS Code, and **Settings**, **Devices** in MOSS. Between two Macs, what you copy there can be pasted here and the other way round while you control it: text and pictures, up to 8 MB. Through a relay it is text alone, up to 256 KB. Files, and formatting in text, don't go this way.
 
 On a Windows or Linux environment, holding ⌘ on a hardware keyboard sends Ctrl, so ⌘C copies there. On Linux, an environment with no H.264 encoder shows still pictures instead of video. Nobody has to be signed in at a Mac or a Windows environment's screen for it to be listed, but on Linux someone has to be signed in to a desktop.
 

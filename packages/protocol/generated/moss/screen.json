@@ -88,6 +88,15 @@
               "windows",
               "linux"
             ]
+          },
+          "away": {
+            "maxItems": 8,
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 256
+            }
           }
         },
         "required": [
@@ -97,7 +106,7 @@
       }
     },
     "screen.watch": {
-      "doc": "Streams a display of this computer to the calling device as video (still pictures on a relayed link), and opens its input and cursor stream.",
+      "doc": "Streams a display of this computer to the calling device as video (a smaller one on a relayed link), and opens its input and cursor stream.",
       "owner": "L",
       "direction": "to-daemon",
       "roles": [
@@ -302,6 +311,15 @@
               "windows",
               "linux"
             ]
+          },
+          "away": {
+            "maxItems": 8,
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 256
+            }
           }
         },
         "required": [
@@ -455,7 +473,11 @@
       "params": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "type": "object",
-        "properties": {}
+        "properties": {
+          "fresh": {
+            "type": "boolean"
+          }
+        }
       },
       "result": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
@@ -487,6 +509,10 @@
               "x11",
               "wayland"
             ]
+          },
+          "limited": {
+            "type": "boolean",
+            "const": true
           }
         },
         "required": [
@@ -498,7 +524,7 @@
       }
     },
     "screen.ask": {
-      "doc": "The person pressed Allow…: asks macOS for Screen Recording and Accessibility for MOSS Screen (its own prompts), then answers as `screen.permissions` does. Nothing else asks.",
+      "doc": "The person pressed Allow…: on a Mac, opens MOSS Screen's small window, which asks macOS for its two permissions one after the other and shows what to switch on; the answer is what holds now. Nothing else asks.",
       "owner": "L",
       "direction": "to-daemon",
       "roles": [
@@ -542,6 +568,10 @@
               "x11",
               "wayland"
             ]
+          },
+          "limited": {
+            "type": "boolean",
+            "const": true
           }
         },
         "required": [

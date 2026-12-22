@@ -37,6 +37,9 @@ function why(e: unknown, lead: string): string {
   return m === "" ? lead : `${lead} ${m}`;
 }
 
+/** The pictures this window lets the computer have on the way: enough for a far link; the computer sends fewer when they would queue. */
+const WINDOW = 8;
+
 export class RemoteScreens implements RemoteScreenPort {
   readonly #deps: RemoteScreenDeps;
   readonly #live = new Map<string, Live>();
@@ -52,19 +55,19 @@ export class RemoteScreens implements RemoteScreenPort {
 
   async displays(computer: string): Promise<RemoteDisplays> {
     try {
-      const r = await this.#deps.request<{ displays?: unknown; reason?: unknown; os?: unknown }>("screen.remote.displays", { computer }, 20_000);
+      const r = await this.#deps.request<{ displays?: unknown; reason?: unknown; os?: unknown; away?: unknown }>("screen.remote.displays", { computer }, 20_000);
       const os = ScreenOs.safeParse(r.os);
       const displays = (Array.isArray(r.displays) ? r.displays : []).flatMap((d) => { const p = ScreenDisplay.safeParse(d); return p.success ? [os.success ? { ...p.data, os: os.data } : p.data] : []; });
-      return { ok: true, displays, ...(typeof r.reason === "string" ? { reason: r.reason } : {}) };
+      return { ok: true, displays, ...(typeof r.reason === "string" ? { reason: r.reason } : {}), ...(Array.isArray(r.away) ? { away: r.away.filter((l): l is string => typeof l === "string") } : {}) };
     } catch (e) {
       return { ok: false, why: why(e, `${computer}'s displays couldn't be read.`) };
     }
   }
 
-  async watch(computer: string, display: number, preview = false): Promise<RemoteWatch> {
+  async watch(computer: string, display: number): Promise<RemoteWatch> {
     let answer: { session?: unknown; window?: unknown; relayed?: unknown; mode?: unknown };
     try {
-      answer = await this.#deps.request("screen.remote.watch", { computer, display, ...(preview ? { preview: true } : {}) }, 30_000);
+      answer = await this.#deps.request("screen.remote.watch", { computer, display, window: WINDOW }, 30_000);
     } catch (e) {
       return { ok: false, why: why(e, `${computer}'s screen couldn't be watched.`) };
     }
@@ -93,7 +96,7 @@ export class RemoteScreens implements RemoteScreenPort {
       return { ok: false, why: why(e, `${computer}'s screen couldn't be opened.`) };
     }
     const w = Number(answer.window);
-    return { ok: true, session, window: w >= 1 && w <= 8 ? w : 2, relayed: answer.relayed === true, stills: answer.relayed === true || answer.mode === "stills" };
+    return { ok: true, session, window: w >= 1 && w <= 8 ? w : 2, relayed: answer.relayed === true, stills: answer.mode === "stills" };
   }
 
   async write(session: string, bytes: Uint8Array): Promise<void> {
