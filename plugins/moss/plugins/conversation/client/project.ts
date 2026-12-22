@@ -12,6 +12,7 @@
 // Events the view doesn't know are skipped, as the inherited clients do.
 import { coarseStatus, endOfReason, type EndedItem } from "./agent-end";
 import { S } from "./strings";
+import { knownTool, splitPluginTool } from "./tool-phrases";
 import type {
   AgentReportItem, ApprovalItem, ApprovalState, BotItem, ConversationItem, Delivery, FilesItem, NoteItem, Question, QuestionItem, ReasoningKind, ReplyFileView, RoutineResultItem,
   ThinkingItem, ToolCall, ToolItem, TurnState, UserItem,
@@ -53,6 +54,29 @@ export function toolHint(argsJson: string | undefined): string | undefined {
     if (v) return v.split("\n")[0]!.slice(0, 200);
   }
   return undefined;
+}
+
+/** The longest command a call keeps for its opened row. */
+const COMMAND_MAX = 8_000;
+
+/** What a call's own arguments say of it: which known tool it is under an agent's name for it, what it is for, and its command. */
+export function toolFacts(name: string, argsJson: string | undefined): Pick<ToolCall, "tool" | "about" | "command"> {
+  let args: Record<string, unknown> = {};
+  try {
+    const parsed: unknown = JSON.parse(argsJson ?? "{}");
+    if (parsed !== null && typeof parsed === "object" && !Array.isArray(parsed)) args = parsed as Record<string, unknown>;
+  } catch {
+    // Arguments cut short say nothing.
+  }
+  const command = str(args.command);
+  const known = knownTool(name) ?? (command !== undefined && splitPluginTool(name) === null ? "Bash" : undefined);
+  const shell = known === "Bash" || known === "PowerShell";
+  const about = shell ? oneLine(args.description, 120) : undefined;
+  return {
+    ...(known !== undefined && known !== name ? { tool: known } : {}),
+    ...(about ? { about } : {}),
+    ...(shell && command !== undefined && command.trim() !== "" ? { command: command.slice(0, COMMAND_MAX) } : {}),
+  };
 }
 
 /** The seqs a `turn_started.messages` or a `message_delivery.messages` names: numbers (the event's own shape), or a record
@@ -250,6 +274,7 @@ export function project(events: readonly CoreEvent[], options: ProjectOptions = 
       case "tool_call": {
         const callId = str(e.callId) ?? key;
         const call: ToolCall = { callId, name: str(e.name) ?? "tool", status: "running" };
+        Object.assign(call, toolFacts(call.name, str(e.argsJson)));
         const hint = toolHint(str(e.argsJson));
         if (hint) call.detail = hint;
         const computer = str(e.computer);

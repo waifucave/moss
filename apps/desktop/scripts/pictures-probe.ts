@@ -180,8 +180,9 @@ function scripts(dirs: { web: string; api: string; mobile: string }): Script[] {
       title: "Release notes for the shop",
       directive: calls([
         { tool: "Read", input: { file_path: join(dirs.web, "README.md") } },
-        { tool: "Bash", input: { command: "git log --oneline -5", description: "Recent commits" } },
+        { tool: "Bash", input: { command: LOOK_COMMAND, description: "Count the lines of each part" } },
         { tool: "Read", input: { file_path: join(dirs.web, "src", "auth", "http.ts") } },
+        { tool: "Bash", input: { command: "test -f docs/release.md || { echo \"docs/release.md is missing\" >&2; exit 1; }", description: "Check the release page" } },
         { tool: "Bash", input: { command: "node test/redirect.test.mjs", description: "Run the redirect test" } },
       ]),
       reply: "I’ll read what changed first, then run the test once.",
@@ -201,6 +202,11 @@ function scripts(dirs: { web: string; api: string; mobile: string }): Script[] {
   ];
 }
 
+const LOOK_COMMAND = [
+  "cd src || exit 1",
+  "for part in auth; do echo \"== ${part}\"; for file in ${part}/*.ts; do printf '%6s  %s\\n' \"$(wc -l < \"$file\")\" \"$file\"; done; done",
+  "git log --no-merges --format='%h %s' -5 -- . | sed 's/^/commit /'",
+].join("\n");
 const LOOK_PHRASE = "Write the release notes for the shop. Keep them short, one line for each thing a customer would notice, and tell me what is still open. The pictures show the pages I mean";
 const LOOK_NEXT = "Looks good, build it";
 const LOOK_REPORT = "I went through every screen of the mobile app";
@@ -939,7 +945,7 @@ export async function run(ctx: Ctx): Promise<void> {
       const r = await rpc.request<{ path: string }>("session.stageImage", { id, mediaType: "image/png", dataBase64: readFileSync(join(OUT, `${f}.png`)).toString("base64") }, 60_000);
       images.push({ n: images.length + 1, path: r.path });
     }
-    await rpc.request("session.send", { id, message: { text: LOOK_PHRASE, images, clientMessageId: randomUUID() } }, 30_000);
+    await rpc.request("session.send", { id, message: { text: `${images.map((i) => `[Image #${i.n}]`).join(" ")} ${LOOK_PHRASE}`.trim(), images, clientMessageId: randomUUID() } }, 30_000);
     await turnEnded(id, 2);
     await openSession(id);
     const at = await until("the answer on screen", 30_000, () => docWith(cdp, ".cl-conv__unit", "Still open"));
@@ -952,7 +958,7 @@ export async function run(ctx: Ctx): Promise<void> {
     await shoot(cdp, "08", "look-message", async () => void await run(asked), ...LOOK);
     // The round of steps opened, and its last step with it.
     await run("units.filter((e) => e.dataset.unit === 'tools').pop().querySelector('.cl-conv-tools__summary').click()"); await sleep(500);
-    await run("[...document.querySelectorAll('.cl-conv-call__toggle')].pop().click()"); await sleep(500);
+    await run("[...document.querySelectorAll('.cl-conv-call__toggle')].find((e) => e.textContent.includes('Count the lines')).click()"); await sleep(500);
     await shoot(cdp, "08", "look-steps", async () => void await run("const u = units.filter((e) => e.dataset.unit === 'tools').pop(); v.scrollTop += u.getBoundingClientRect().top - v.getBoundingClientRect().top - 160"), ...LOOK);
     await run("units.filter((e) => e.dataset.unit === 'tools').pop().querySelector('.cl-conv-tools__summary').click()");
     // Another session's message, and the answer to it.
@@ -974,6 +980,9 @@ export async function run(ctx: Ctx): Promise<void> {
     await until("the step that runs", 60_000, () => docWith(cdp, ".cl-conv-tools[data-status=running]")).catch(() => say("08: no running step was seen"));
     await sleep(4_000);
     await shoot(cdp, "08", "look-running", async () => void await run("v.scrollTop = v.scrollHeight"), ...LOOK);
+    await run("document.querySelector('.cl-conv-tools[data-status=running] .cl-conv-tools__summary').click()"); await sleep(400);
+    await shoot(cdp, "08", "look-running-open", async () => void await run("v.scrollTop = v.scrollHeight"), ...LOOK);
+    await run("document.querySelector('.cl-conv-tools[data-status=running] .cl-conv-tools__summary').click()");
     await shoot(cdp, "08", "look-running-up", async () => { await run("v.scrollTop = v.scrollHeight - v.clientHeight - 500"); await sleep(400); }, ...LOOK);
     const narrow = async () => { await run("v.scrollTop = v.scrollHeight - v.clientHeight - 300"); await sleep(400); };
     await shoot(cdp, "08", "look-narrow", narrow, 860, 800, 2000 / 1512);

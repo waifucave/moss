@@ -102,7 +102,7 @@ function SessionRow({ session, props }: { session: SidebarSession; props: Sideba
         className="cl-sidebar__row cl-sidebar__row--nested"
         aria-current={selected ? "page" : undefined}
         data-session={session.id}
-        title={session.title}
+        title={[session.title, [session.backend ? backend.name : undefined, session.computer].filter(Boolean).join(" · ")].filter(Boolean).join("\n")}
         onClick={(e) => {
           // A shift-click opens the session in a window of its own.
           if (e.shiftKey && props.onOpenWindow !== undefined && !own) { e.preventDefault(); props.onOpenWindow(session.id); return; }
@@ -111,8 +111,7 @@ function SessionRow({ session, props }: { session: SidebarSession; props: Sideba
         onContextMenu={props.onSessionMenu === undefined ? undefined : (e) => { e.preventDefault(); props.onSessionMenu?.(session.id, { x: e.clientX, y: e.clientY }); }}
       >
         {/* A row is the session's name (the owner, 12-20): no shard and no agent icon. Its state is one small dot, drawn
-            only while it works or waits on the person; resting on the row a moment opens a second line with the
-            agent and the environment. */}
+            only while it works or waits on the person; the agent and the environment are in its tooltip. */}
         <span className="cl-sidebar__names">
           <Fade className="cl-sidebar__title">{session.title}</Fade>
           {session.backend && <small className="cl-sidebar__where">

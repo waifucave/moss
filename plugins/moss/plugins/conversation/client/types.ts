@@ -137,6 +137,13 @@ export interface ToolCall {
   children?: ToolCall[];
   /** The tool's name as the model sees it: `Bash`, `Read`, `mcp__moss__WebSearch`… */
   name: string;
+  /** The known tool it is, when its name says it another way (a coding agent names a call with what it touches: "Read /a/b.ts",
+   *  or by the command itself). */
+  tool?: string;
+  /** What the agent said the call is for, in its own few words (a command's description). */
+  about?: string;
+  /** A command, whole. */
+  command?: string;
   /** A one-line hint: a command's first line, a path, a URL, a query. */
   detail?: string;
   /** The computer it ran on, given when the user has more than one (spec §9.1). */

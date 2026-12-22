@@ -2,6 +2,7 @@ import { sealedTextOf, settle, TestLayer } from "@waifucave/moss-plugin-sdk/ui/t
 import { afterEach, describe, expect, mock, test } from "bun:test";
 import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import type { ReactNode } from "react";
+import { wordsAlone } from "../client/messages/UserMessage";
 import { ConversationView, workingText, type ConversationViewProps } from "../client/ConversationView";
 import { thinkingLabel } from "../client/messages/ThinkingRow";
 import { MAX_OUTPUT_LINES, outputPreview } from "../client/messages/ToolRun";
@@ -552,9 +553,49 @@ describe("tool runs", () => {
     for (const row of rows) fireEvent.click(row);
     expect(screen.getByText("git status --short")).toBeTruthy();
     expect(screen.getByText(/84 pass/)).toBeTruthy();
-    // 56 lines of build log draw as MAX_OUTPUT_LINES plus a count of the rest.
-    // A shell run keeps the tail: the earlier lines are counted.
-    expect(screen.getByText(/earlier lines/)).toBeTruthy();
+    // A command's output is there whole from its first line: a long one is cut at a height, with Show more for the rest.
+    const logs = [...document.querySelectorAll(".cl-conv-shell__stream")].map((e) => e.textContent!.split("\n").length);
+    expect(Math.max(...logs)).toBeGreaterThan(50);
+  });
+
+  test("a coding agent's calls: named by what they are for or by the file, whatever name the agent gave them", () => {
+    const ev = (e: Record<string, unknown>) => ({ ts: NOW, ...e });
+    const { items } = project([
+      ev({ type: "tool_call", callId: "a", name: "git log --oneline -5", argsJson: JSON.stringify({ command: "git log --oneline -5", description: "look at the last commits" }) }),
+      ev({ type: "tool_result", callId: "a", output: "1a2b3c4 Start web-app" }),
+    ]);
+    const { container, rerenderWith } = renderView({ items });
+    // One command: its purpose is the row; opened, the tool's name heads the frame, then the command and what it said.
+    const summary = () => container.querySelector(".cl-conv-tools__summary")!;
+    expect(container.querySelector(".cl-conv-tools__sentence")?.textContent).toBe("Look at the last commits");
+    fireEvent.click(summary());
+    expect(container.querySelector(".cl-conv-call__name")?.textContent).toBe("Bash");
+    expect(container.querySelector(".cl-conv-command__text")?.textContent).toBe("git log --oneline -5\n");
+    expect(container.querySelector(".cl-conv-shell__stream")?.textContent).toBe("1a2b3c4 Start web-app");
+    expect(screen.getByRole("button", { name: "Copy command" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Copy output" })).toBeTruthy();
+    // With others: counted in the sentence, one line each in the frame, and the failed one says so in both.
+    const more = project([
+      ev({ type: "tool_call", callId: "b", name: "Read /a/b/shop/src/cart.ts", argsJson: JSON.stringify({ file_path: "/a/b/shop/src/cart.ts" }) }),
+      ev({ type: "tool_result", callId: "b", output: "x" }),
+      ev({ type: "tool_call", callId: "c", name: "bun test", argsJson: JSON.stringify({ command: "bun test", description: "Run the tests" }) }),
+      ev({ type: "tool_result", callId: "c", output: "1 fail\n[exit 1]", isError: true }),
+    ]).items;
+    rerenderWith({ items: more });
+    expect(container.querySelector(".cl-conv-tools__sentence")?.textContent).toBe("Read a file and ran a command, 1 failed");
+    fireEvent.click(summary());
+    expect([...container.querySelectorAll(".cl-conv-call__toggle")].map((e) => e.textContent)).toEqual(["Readcart.ts", "Run the testsFailed"]);
+    for (const row of container.querySelectorAll(".cl-conv-call__toggle")) fireEvent.click(row);
+    expect(container.querySelector(".cl-conv-call__body .cl-conv-call__detail")?.textContent).toBe("/a/b/shop/src/cart.ts");
+    expect(container.querySelector(".cl-conv-shell__status")?.textContent).toBe("Exited with code 1");
+  });
+
+  test("a message's pictures are not named again before or after its words", () => {
+    const pictures = [1, 2].map((n) => ({ n, kind: "image" as const, name: `p${n}.png`, path: `/p${n}.png` }));
+    expect(wordsAlone("[Image #1] [Image #2] The cart is empty", pictures)).toBe("The cart is empty");
+    expect(wordsAlone("Compare [Image #1] with this [Image #2]", pictures)).toBe("Compare [Image #1] with this");
+    expect(wordsAlone("[Image #9] stays", pictures)).toBe("[Image #9] stays");
+    expect(wordsAlone("[Image #1]", pictures)).toBe("");
   });
 
   test("output previews bound lines and characters", () => {
@@ -592,9 +633,9 @@ describe("tool runs", () => {
     expect(container.textContent).not.toContain("mcp__reel-reel__Export");
   });
 
-  test("a failed run shows its first error line folded; running and reviewing calls say so", () => {
+  test("a failed run says Failed in its row; running and reviewing calls say so", () => {
     const { container } = renderView({ items: TOOLS, turn: { running: true, phase: "working" } });
-    expect(screen.getByText("client/Composer.tsx(41,7): error TS2322: Type 'string' is not assignable to type 'number'.")).toBeTruthy();
+    expect(container.querySelector('.cl-conv-tools[data-status="failed"] .cl-conv-tools__meta')?.textContent).toBe("Failed");
     const statuses = [...container.querySelectorAll(".cl-conv-tools")].map((t) => (t as HTMLElement).dataset.status);
     expect(statuses).toContain("failed");
     expect(statuses).toContain("interrupted");

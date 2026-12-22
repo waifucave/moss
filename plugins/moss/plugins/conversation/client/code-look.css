@@ -214,8 +214,19 @@
   display: none;
 }
 
-.cl-conv__column .cl-conv-tools__failure {
-  margin-left: var(--cl-text-inset);
+/* A failed call says so in a word, in the warning colour; the cross is for what waits or was stopped. */
+.cl-conv__column .cl-conv-tools__summary > .cl-conv-status[data-status="failed"] {
+  display: none;
+}
+
+.cl-conv__column .cl-conv-tools[data-status="failed"] .cl-conv-tools__meta {
+  display: inline;
+  color: var(--moss-color-danger);
+}
+
+.cl-conv-call__failed {
+  flex: none;
+  color: var(--moss-color-danger);
 }
 
 .cl-conv-dots {
@@ -276,8 +287,7 @@
 }
 
 /* An opened run: one quiet frame, a line for each step, and each step opens in its place. */
-.cl-conv__column .cl-conv-tools__summary + .cl-conv-tools__calls,
-.cl-conv__column .cl-conv-tools__failure + .cl-conv-tools__calls {
+.cl-conv__column .cl-conv-tools__summary + .cl-conv-tools__calls {
   gap: 0;
   margin: 10px 0 0;
   padding: 0;
@@ -330,8 +340,131 @@
   font-weight: var(--moss-font-weight-regular);
 }
 
+.cl-conv__column .cl-conv-call__head > .cl-conv-call__toggle > :is(.cl-conv-call__icon, .cl-conv-status:not([data-status="waiting"], [data-status="interrupted"])) {
+  display: none;
+}
+
+.cl-conv-call__file {
+  min-width: 0;
+  overflow: hidden;
+  color: var(--moss-color-text);
+  text-overflow: clip;
+  animation: cl-fade-end linear both;
+  animation-timeline: scroll(self inline);
+  white-space: nowrap;
+}
+
 .cl-conv__column .cl-conv-call__path {
   color: inherit;
+}
+
+/* In an opened row the path stands whole, over what the call gave back. */
+.cl-conv__column .cl-conv-call__body > :is(.cl-conv-call__path, .cl-conv-call__detail) {
+  display: block;
+  margin-bottom: 8px;
+  overflow: visible;
+  color: var(--moss-color-text);
+  font-family: inherit;
+  font-size: var(--moss-font-size-control);
+  white-space: normal;
+  overflow-wrap: anywhere;
+  animation: none;
+}
+
+.cl-conv__column .cl-conv-call__body > :is(.cl-conv-call__path, .cl-conv-call__detail) ~ .cl-conv-result .cl-conv-result__path {
+  display: none;
+}
+
+/* A command: its own frame, `$` before it, a line that wraps set in under its start. Its output follows in quiet type. */
+.cl-conv-command,
+.cl-conv-shell__out {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  font-family: var(--moss-font-mono);
+  font-size: var(--moss-font-size-code);
+  line-height: 19px;
+}
+
+.cl-conv-command {
+  padding: 6px 8px 6px 12px;
+  border: 1px solid var(--moss-color-hairline);
+  border-radius: var(--moss-radius-medium);
+}
+
+.cl-conv-command__text {
+  flex: 1 1 auto;
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  font: inherit;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.cl-conv-command__line {
+  display: block;
+  padding-left: 32px;
+  text-indent: -16px;
+}
+
+.cl-conv-command__line[data-first] {
+  text-indent: -32px;
+}
+
+.cl-conv-command__line[data-first]::before {
+  content: "$";
+  display: inline-block;
+  width: 16px;
+  color: var(--moss-color-text-muted);
+  text-indent: 0;
+}
+
+.cl-conv-shell__out {
+  padding-right: 8px;
+  color: var(--moss-color-text-muted);
+}
+
+.cl-conv-command + .cl-conv-shell__out {
+  margin-top: 12px;
+}
+
+.cl-conv-shell__said {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.cl-conv-shell__stream {
+  margin: 0;
+  padding: 0;
+  font: inherit;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.cl-conv-shell__stream[data-stream="stderr"] {
+  color: var(--moss-color-text-secondary);
+}
+
+.cl-conv-shell__status {
+  display: flex;
+  gap: 4px 10px;
+  margin-top: 8px;
+  color: var(--moss-color-text-muted);
+  font-size: var(--moss-font-size-label);
+}
+
+.cl-conv-shell__status[data-state="failed"] {
+  color: var(--moss-color-danger);
+}
+
+.cl-conv-shell .cl-conv-copy {
+  flex: none;
+  padding: 2px;
+}
+
+.cl-conv-shell .cl-conv-copy__label {
+  display: none;
 }
 
 .cl-conv__column .cl-conv-call__path:hover {
@@ -380,17 +513,16 @@
   margin-top: 8px;
 }
 
-.cl-conv-folded__body[data-cut] {
-  max-height: 240px;
-  overflow: hidden;
-}
-
-.cl-conv-folded__body > .cl-conv-event__plain {
+.cl-conv-folded__body .cl-conv-event__plain {
   padding-inline: var(--cl-text-inset);
 }
 
-/* The foot of a cut message runs into the page: a band of the page's own colour, over the words (its own layer), under nothing. */
-.cl-conv-folded__fade {
+/* A long body cut at a height: its foot runs into the page, a band of the page's own colour over the words (its own layer). */
+.cl-conv-cut[data-cut] {
+  overflow: hidden;
+}
+
+.cl-conv-cut__fade {
   isolation: isolate;
   height: 64px;
   margin-top: -64px;
@@ -398,21 +530,24 @@
   pointer-events: none;
 }
 
-.cl-conv-folded__foot {
+.cl-conv-cut__foot {
   display: flex;
   flex-wrap: wrap;
   align-items: baseline;
   gap: 4px 14px;
   margin-top: 8px;
+}
+
+.cl-conv-folded__body .cl-conv-cut__foot {
   padding-inline: var(--cl-text-inset);
 }
 
-.cl-conv__column .cl-conv-folded__foot .cl-conv-link-button {
+.cl-conv__column .cl-conv-cut__foot .cl-conv-link-button {
   color: var(--moss-color-text-muted);
   font-size: var(--moss-font-size-label);
 }
 
-.cl-conv__column .cl-conv-folded__foot .cl-conv-link-button:hover {
+.cl-conv__column .cl-conv-cut__foot .cl-conv-link-button:hover {
   color: var(--moss-color-text);
   text-decoration: none;
 }
@@ -451,12 +586,12 @@
   color: transparent;
 }
 
-.cl-conv-code [data-code="keyword"] { color: var(--moss-plugin-moss-code-keyword); }
-.cl-conv-code [data-code="string"] { color: var(--moss-plugin-moss-code-string); }
-.cl-conv-code [data-code="number"] { color: var(--moss-plugin-moss-code-number); }
-.cl-conv-code [data-code="call"] { color: var(--moss-plugin-moss-code-call); }
-.cl-conv-code [data-code="type"] { color: var(--moss-plugin-moss-code-type); }
-.cl-conv-code [data-code="comment"] { color: var(--moss-color-text-muted); }
+.cl-conv-code [data-code="keyword"], .cl-conv-command [data-code="keyword"] { color: var(--moss-plugin-moss-code-keyword); }
+.cl-conv-code [data-code="string"], .cl-conv-command [data-code="string"] { color: var(--moss-plugin-moss-code-string); }
+.cl-conv-code [data-code="number"], .cl-conv-command [data-code="number"] { color: var(--moss-plugin-moss-code-number); }
+.cl-conv-code [data-code="call"], .cl-conv-command [data-code="call"] { color: var(--moss-plugin-moss-code-call); }
+.cl-conv-code [data-code="type"], .cl-conv-command [data-code="type"] { color: var(--moss-plugin-moss-code-type); }
+.cl-conv-code [data-code="comment"], .cl-conv-command [data-code="comment"] { color: var(--moss-color-text-muted); }
 
 /* The way back to the end: round, in the middle, over the end of the transcript. */
 .cl-conv__footer .cl-conv__jump {
@@ -478,6 +613,7 @@
     color: inherit;
   }
 
+  .cl-conv .cl-conv-call__file,
   .cl-conv .cl-conv-folded__title {
     animation: cl-fade-end linear both !important;
     animation-timeline: scroll(self inline) !important;

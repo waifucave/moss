@@ -13,7 +13,8 @@ describe("colours in a code block", () => {
     expect(kinds('const n = open("a//b", 12); // done', "ts")).toEqual([["keyword", "const"], ["call", "open"], ["string", '"a//b"'], ["number", "12"], ["comment", "// done"]]);
     expect(kinds("def go(self):  # why\n    return Thing(1)", "python")).toEqual([["keyword", "def"], ["call", "go"], ["keyword", "self"], ["comment", "# why"], ["keyword", "return"], ["type", "Thing"], ["number", "1"]]);
     expect(kinds("a.default = b['if']", "js")).toEqual([["string", "'if'"]]);
-    expect(kinds("git log --for-each # x", "sh")).toEqual([["comment", "# x"]]);
+    expect(kinds("git log --for-each # x", "sh")).toEqual([["call", "git"], ["comment", "# x"]]);
+    expect(kinds('for f in "$dir"/*; do echo $f | grep -c 3; done', "sh")).toEqual([["keyword", "for"], ["keyword", "in"], ["string", '"$dir"'], ["keyword", "do"], ["call", "echo"], ["type", "$f"], ["call", "grep"], ["number", "3"], ["keyword", "done"]]);
   });
 
   test("an unknown language, none, or a very long block stays plain", () => {

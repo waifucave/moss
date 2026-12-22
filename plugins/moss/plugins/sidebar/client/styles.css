@@ -369,23 +369,15 @@
   min-width: 0;
 }
 
+/* Its agent and environment: in the row's tooltip, and read with the row; a row is one line, whatever the pointer does. */
 .cl-sidebar__where {
   display: grid;
   grid-template-rows: 0fr;
   min-width: 0;
-  color: var(--moss-color-text-muted);
-  font-size: var(--moss-font-size-caption);
-  transition: grid-template-rows 160ms ease;
 }
 
 .cl-sidebar__where > * {
   min-height: 0;
-}
-
-.cl-sidebar__row:hover .cl-sidebar__where,
-.cl-sidebar__row:focus-visible .cl-sidebar__where {
-  grid-template-rows: 1fr;
-  transition-delay: 450ms;
 }
 
 /* Its environment can't be reached: a quiet mark in the state's place. */
@@ -718,10 +710,6 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .cl-sidebar__where {
-    transition: none;
-  }
-
   .cl-sidebar * {
     transition: none;
   }

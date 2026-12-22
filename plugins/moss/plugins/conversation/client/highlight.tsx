@@ -43,12 +43,15 @@ function expression(family: string): RegExp {
   const source = [
     `(?<comment>${comment})`,
     `(?<string>${string})`,
+    ...(family === "shell" ? [String.raw`(?<type>\$\{[^}\n]*\}|\$\w+)`] : []),
     String.raw`(?<number>\b(?:0[xXbBoO][\da-fA-F_]+|\d[\d_]*(?:\.\d+)?(?:[eE][+-]?\d+)?)\b)`,
     String.raw`(?<keyword>(?<![\w$.-])(?:${words(KEYWORDS[family]!)})(?![\w$-]))`,
-    String.raw`(?<type>(?<![\w$])[A-Z][A-Za-z\d]*[a-z][A-Za-z\d]*(?![\w$]))`,
-    String.raw`(?<call>(?<![\w$])[a-z_$][\w$]*(?=\())`,
+    ...(family === "shell"
+      // A command's own word: the first of a line, or after what starts another command.
+      ? [String.raw`(?<call>(?<=^[ \t]*|(?:[;|&(]|\b(?:do|then|else))[ \t]*)[A-Za-z_.\/~][\w.\/~+-]*(?![\w=]))`]
+      : [String.raw`(?<type>(?<![\w$])[A-Z][A-Za-z\d]*[a-z][A-Za-z\d]*(?![\w$]))`, String.raw`(?<call>(?<![\w$])[a-z_$][\w$]*(?=\())`]),
   ].join("|");
-  const made = new RegExp(source, family === "sql" ? "gi" : "g");
+  const made = new RegExp(source, family === "sql" ? "gi" : "gm");
   built.set(family, made);
   return made;
 }

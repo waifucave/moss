@@ -1,6 +1,9 @@
 import type { AgentLive } from "./context";
 import { useState, type ReactNode } from "react";
 import { clip, hostOf } from "./format";
+import { coloured } from "./highlight";
+import { Cut } from "./messages/Cut";
+import { CopyButton } from "./parts";
 import { S } from "./strings";
 import { splitPluginTool } from "./tool-phrases";
 import type { ToolCall } from "./types";
@@ -145,36 +148,51 @@ export function splitBash(output: string): { stdout: string; stderr: string; exi
   return { stdout: trim(stdout), stderr: trim(stderr), ...(exit === undefined ? {} : { exit }), notes };
 }
 
-const TAIL = 12;
-function tail(text: string): { text: string; cut: number } {
-  const lines = text.split("\n");
-  return lines.length > TAIL ? { text: lines.slice(-TAIL).join("\n"), cut: lines.length - TAIL } : { text, cut: 0 };
+/** How much of a command's output shows before "Show more", in points. */
+export const OUTPUT_HEIGHT = 400;
+
+/** A command as it was typed: `$`, its words in colours, each line that wraps set in under its start. */
+function Command({ text }: { text: string }) {
+  return (
+    <div className="cl-conv-command">
+      <pre className="cl-conv-command__text">
+        {text.replace(/\n+$/, "").split("\n").map((line, i) => (
+          <span key={i} className="cl-conv-command__line" data-first={i === 0 || undefined}>{coloured(line, "sh") ?? line}{"\n"}</span>
+        ))}
+      </pre>
+      <CopyButton text={text} label={S.copyCommand} />
+    </div>
+  );
 }
 
 function BashView({ call }: { call: ToolCall }) {
   const r = splitBash(call.output ?? "");
-  const out = tail(r.stdout);
-  const err = tail(r.stderr);
   const failed = call.status === "failed" || (r.exit !== undefined && r.exit !== 0);
+  const said = [r.stdout, r.stderr].filter((t) => t !== "").join("\n");
   return (
-    <div className="cl-conv-result cl-conv-result--shell" data-result="bash" data-error={failed || undefined}>
-      {out.text && (
-        <pre className="cl-conv-result__stream" data-stream="stdout">
-          {out.cut > 0 && <span className="cl-conv-result__cut">{S.resultEarlier(out.cut)}{"\n"}</span>}
-          {out.text}
-        </pre>
+    <div className="cl-conv-shell" data-result="bash" data-error={failed || undefined}>
+      {call.command !== undefined && <Command text={call.command} />}
+      {call.output !== undefined && (
+        <div className="cl-conv-shell__out">
+          {said === "" ? <div className="cl-conv-shell__quiet">{S.toolNoOutput}</div> : (
+            <>
+              <div className="cl-conv-shell__said"><Cut height={OUTPUT_HEIGHT}>
+                <div>
+                  {r.stdout && <pre className="cl-conv-shell__stream" data-stream="stdout">{r.stdout}</pre>}
+                  {r.stderr && <pre className="cl-conv-shell__stream" data-stream="stderr">{r.stderr}</pre>}
+                </div>
+              </Cut></div>
+              <CopyButton text={said} label={S.copyOutput} />
+            </>
+          )}
+        </div>
       )}
-      {err.text && (
-        <pre className="cl-conv-result__stream" data-stream="stderr">
-          {err.cut > 0 && <span className="cl-conv-result__cut">{S.resultEarlier(err.cut)}{"\n"}</span>}
-          {err.text}
-        </pre>
+      {(failed || r.notes.length > 0) && call.output !== undefined && (
+        <div className="cl-conv-shell__status" data-state={failed ? "failed" : "ok"}>
+          {failed && (r.exit === undefined || r.exit === 0 ? S.toolFailed : S.resultExit(r.exit))}
+          {r.notes.map((n) => <span key={n} className="cl-conv-result__note">{n}</span>)}
+        </div>
       )}
-      {!out.text && !err.text && <div className="cl-conv-result__quiet">{S.toolNoOutput}</div>}
-      <div className="cl-conv-result__status" data-state={failed ? "failed" : "ok"}>
-        {r.exit === undefined ? (failed ? S.toolFailed : S.toolSucceeded) : S.resultExit(r.exit)}
-        {r.notes.map((n) => <span key={n} className="cl-conv-result__note">{n}</span>)}
-      </div>
     </div>
   );
 }
@@ -312,7 +330,9 @@ export function ToolResult({ call, agents }: { call: ToolCall; agents?: readonly
   const named = (plugin ? plugin.tool : call.name).replace(/^mcp__[^_]+__/, "");
   // A coding agent may name its call with what it touched ("Edit /a/b/c.ts"): the first word is the tool when it is one drawn here.
   const word = /^([A-Za-z]+)\s/.exec(named)?.[1];
-  const tool = word !== undefined && !plugin && DRAWN_TOOLS.has(word) ? word : named;
+  const tool = call.tool ?? (word !== undefined && !plugin && DRAWN_TOOLS.has(word) ? word : named);
+  // A command shows as soon as it runs, before it has said anything.
+  if (tool === "Bash" && (call.command !== undefined || output !== undefined)) return <BashView call={call} />;
   // An agent that has just started has no output yet, but it has a name and a status to show.
   if (output === undefined) return (tool === "Agent" || tool === "Task") && agents && agents.length > 0 ? <AgentView call={call} data={undefined} agents={agents} /> : null;
   const data = tryParse(output);
@@ -325,7 +345,6 @@ export function ToolResult({ call, agents }: { call: ToolCall; agents?: readonly
       if (lines) return <DiffView lines={lines} path={str(data, "filePath", "file_path", "notebook_path") ?? call.diff?.path ?? call.detail} />;
       return data ? <div className="cl-conv-result cl-conv-result--quiet" data-result="write"><span className="cl-conv-result__title">{writeVerb(output) === "created" ? S.resultCreated : S.resultEdited}</span>{call.detail ? <span className="cl-conv-result__host">{shortPath(call.detail)}</span> : null}</div> : null;
     }
-    case "Bash":
     case "BashOutput":
       return <BashView call={call} />;
     case "Read":

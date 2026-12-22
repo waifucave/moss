@@ -547,12 +547,12 @@ export function ConversationView(props: ConversationViewProps) {
             </button>
           )}
           {units.length === 0 && loaded && <div className="cl-conv__empty">{S.empty(bot.name)}</div>}
-          {units.map((unit) =>
-            unit.type === "day" ? (
+          {units.map((unit, i) =>
+            unit.type === "day" ? (i === 0 && unit.label === S.today ? null : (
               <div key={unit.key} className="cl-conv-day" role="separator" aria-label={unit.label}>
                 <span className="cl-conv-day__label">{unit.label}</span>
               </div>
-            ) : isWaitingCard(unit) ? null : (
+            )) : isWaitingCard(unit) ? null : (
               renderRow(unit)
             ),
           )}

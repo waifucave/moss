@@ -34,9 +34,21 @@ function withChips(text: string, attachments: readonly Attachment[]): ReactNode[
   return out;
 }
 
+/** The words without the pictures named before or after them: those show above the bubble. One named inside a sentence stays, as a chip. */
+export function wordsAlone(text: string, images: readonly Attachment[]): string {
+  const known = new Set(images.map((a) => a.n));
+  const drop = (m: string, n: string) => (known.has(Number(n)) ? "" : m);
+  let out = text;
+  for (const edge of [/^\s*\[Image #(\d+)\]\s*/, /\s*\[Image #(\d+)\]\s*$/]) {
+    for (let next = out.replace(edge, drop); next !== out; next = out.replace(edge, drop)) out = next;
+  }
+  return out;
+}
+
 export function UserMessage({ item, ctx }: { item: UserItem; ctx: MessageContext }) {
   const attachments = item.attachments ?? [];
   const images = attachments.filter((a) => a.kind === "image");
+  const words = wordsAlone(item.text, images);
   const time = formatTime(item.at, ctx.format);
   // Plugins' buttons for the user's own messages (`on: "user"` or `"both"`), when the message is in the log.
   const plugged = item.seq !== undefined ? actionsFor(ctx, "user") : [];
@@ -69,12 +81,12 @@ export function UserMessage({ item, ctx }: { item: UserItem; ctx: MessageContext
           })}
         </div>
       )}
-      {(item.text !== "" || images.length === 0) && <div className="cl-conv-user__bubble">{withChips(item.text, attachments)}</div>}
+      {(words !== "" || images.length === 0) && <div className="cl-conv-user__bubble">{withChips(words, attachments)}</div>}
       <div className="cl-conv-user__meta" data-always={item.late || undefined}>
         <time dateTime={new Date(item.at).toISOString()}>{time}</time>
         {item.late && <span>{S.arrivedLate}</span>}
         <div className="cl-conv-user__actions">
-          {item.text.trim() !== "" && <CopyButton text={item.text} label={S.copyMessage} onCopy={ctx.actions.onCopy} />}
+          {words.trim() !== "" && <CopyButton text={words} label={S.copyMessage} onCopy={ctx.actions.onCopy} />}
           {plugged.length > 0 && ctx.actions.onMessageAction && <MessageActions actions={plugged} seq={item.seq!} ctx={ctx} onNote={setNote} />}
         </div>
       </div>

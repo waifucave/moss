@@ -45,6 +45,8 @@ export const S = {
   copied: "Copied",
   copyMessage: "Copy message",
   copyCode: "Copy code",
+  copyCommand: "Copy command",
+  copyOutput: "Copy output",
   actionFailed: "That didn't work.",
   imageLink: (alt: string) => (alt ? `Image: ${alt}` : "Image"),
 
@@ -62,6 +64,8 @@ export const S = {
   toolWaiting: "Waiting for your OK",
   toolSucceeded: "Done",
   toolFailed: "Failed",
+  /** After a run's sentence, when some of its calls failed. */
+  toolSomeFailed: (count: number) => `, ${count} failed`,
   toolInterrupted: "Interrupted",
   toolReviewing: "Safety check",
   toolOnComputer: (computer: string) => `on ${computer}`,
@@ -72,7 +76,6 @@ export const S = {
   toolMore: (count: number) => n(count, "1 more", "# more"),
   toolMoreCharacters: "The rest is too long to show here.",
   resultGap: (count: number) => n(count, "1 unchanged line", "# unchanged lines"),
-  resultEarlier: (count: number) => n(count, "… 1 earlier line", "… # earlier lines"),
   resultExit: (code: number) => (code === 0 ? "Exited cleanly" : `Exited with code ${code}`),
   resultRange: (from: number, to: number) => (from === to ? `Line ${from}` : `Lines ${from} to ${to}`),
   resultItems: (count: number) => n(count, "1 item", "# items"),
