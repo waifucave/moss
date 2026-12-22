@@ -701,7 +701,7 @@ struct QuestionComposerView: View {
 /// The field's hint as one drawing, as wide as its words: the field says it, so it is no text of its own (as a text under the
 /// empty field, beside a bot's name in the header, the system's check for clipped text never came to an end). One line, faded
 /// where it doesn't fit; at the accessibility sizes it goes on in a second.
-private struct FieldHint: View {
+struct FieldHint: View {
     let text: String
     @Environment(\.dynamicTypeSize) private var size
     @State private var room: CGFloat = 0
