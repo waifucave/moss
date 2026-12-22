@@ -34,6 +34,11 @@ const LIST_EVERY_MS = 10_000;
 const HIDDEN_KEYS = { position: "absolute", left: 0, top: 0, width: 2, height: 20, opacity: 0, border: 0, padding: 0, resize: "none", outline: "none", pointerEvents: "none" } as const;
 const label = (d: Display): string => `${d.main ? "Main display" : "Display"} ${d.width} by ${d.height}`;
 
+/** Whether he wants to hear the computers he watches: yes, until he mutes one; kept on this computer. */
+const MUTED = "moss/screen-view.muted";
+const wantsSound = (): boolean => { try { return localStorage.getItem(MUTED) === null; } catch { return true; } };
+const keepSound = (on: boolean): void => { try { if (on) localStorage.removeItem(MUTED); else localStorage.setItem(MUTED, "1"); } catch { /* not kept */ } };
+
 export function ScreenView({ sources, header = null, pick, hidden = false, hooks }: ScreenViewProps) {
   const [computers, setComputers] = useState<Environment[] | undefined>(undefined);
   const [computer, setComputer] = useState<string | undefined>(undefined);
@@ -114,6 +119,7 @@ export function ScreenView({ sources, header = null, pick, hidden = false, hooks
     }
     if (gone.current) { void r.view.close(); return; }
     viewRef.current = r.view;
+    r.view.viewer.setSound(wantsSound());
     setState(r.view.viewer.state);
     setShown({ computer: name, display: r.display, view: r.view });
   };
@@ -249,9 +255,9 @@ export function ScreenView({ sources, header = null, pick, hidden = false, hooks
               </span>
             )}
             <span className="cl-screen__controls">
-              {!controlling && state.phase !== "ended" ? <button type="button" className="cl-screen__button" data-screen-take onClick={() => { setControlling(true); shown?.view.viewer.setSound(true); keys.current?.focus(); }}>Take over</button> : null}
+              {!controlling && state.phase !== "ended" ? <button type="button" className="cl-screen__button" data-screen-take onClick={() => { setControlling(true); keys.current?.focus(); }}>Take over</button> : null}
               {controlling && state.phase !== "ended" ? <><span role="status" data-screen-control>{IN_CONTROL}</span><button type="button" className="cl-screen__button" data-screen-give-back onClick={() => { viewer?.releaseAll(); setControlling(false); }}>Only watch</button></> : null}
-              {state.sound !== undefined && state.phase !== "ended" ? <button type="button" className="cl-screen__button" data-screen-sound={state.sound} onClick={() => { shown?.view.viewer.setSound(state.sound === "off"); if (controlling) keys.current?.focus(); }}>{state.sound === "on" ? "Mute" : "Sound"}</button> : null}
+              {state.sound !== undefined && state.phase !== "ended" ? <button type="button" className="cl-screen__button" data-screen-sound={state.sound} onClick={() => { const on = state.sound === "off"; keepSound(on); shown?.view.viewer.setSound(on); if (controlling) keys.current?.focus(); }}>{state.sound === "on" ? "Mute" : "Sound"}</button> : null}
               <button type="button" className="cl-screen__button" data-screen-stop onClick={() => void stop()}>{state.phase === "ended" ? "Back" : "Stop watching"}</button>
             </span>
           </div>

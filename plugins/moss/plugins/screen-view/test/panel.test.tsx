@@ -53,7 +53,7 @@ function rig(watch: Record<string, unknown> = {}, computers = [computerView("Lap
   const api = { computers: { list: async () => computers }, streams };
   const runtime = runtimeWith({ api: () => api, core: () => core });
   const decoders = { decodeImage: async () => ({ image: {} as CanvasImageSource, width: 960, height: 540, close() {} }) };
-  const tree = <TestLayer runtime={runtime}><ScreenPanel hooks={{ decoders, moveEveryMs: 0 }} /></TestLayer>;
+  const tree = <TestLayer runtime={runtime}><ScreenPanel hooks={{ decoders, player: () => ({ packet() {}, close() {} }), moveEveryMs: 0 }} /></TestLayer>;
   const stops = () => core.calls.filter((c) => c.method === "screen.remote.stop");
   return { tree, core, written, push, stops, ended };
 }
@@ -135,14 +135,35 @@ describe("the screen panel", () => {
     ]);
   });
 
-  test("a computer that can be heard has a button for it, off at first; one that can't has none", async () => {
-    const r = rig();
-    const view = await watching(r);
-    await act(async () => { r.push(new Uint8Array([...stillsConfig(), ...still(3n)])); });
-    await sleep(30);
-    expect(view.container.querySelector("[data-screen-sound]")).toBeNull();
-    await act(async () => { r.push(frame(5, 0, 0n, utf8.encode(JSON.stringify({ ev: "stats", path: "lan", fps: 1, kbps: 1, maxKbps: 1, sound: true })))); });
-    expect(view.container.querySelector("[data-screen-sound]")!.textContent).toBe("Sound");
+  test("a computer that can be heard is heard at once, watching or in control; muted once, the next one is silent too, until it is wanted again", async () => {
+    localStorage.clear();
+    const heard = async () => {
+      const r = rig();
+      const view = await watching(r);
+      await act(async () => { r.push(new Uint8Array([...stillsConfig(), ...still(3n)])); });
+      await sleep(30);
+      expect(view.container.querySelector("[data-screen-sound]")).toBeNull();
+      await act(async () => { r.push(frame(5, 0, 0n, utf8.encode(JSON.stringify({ ev: "stats", path: "lan", fps: 1, kbps: 1, maxKbps: 1, sound: true })))); });
+      await sleep();
+      const button = () => view.container.querySelector("[data-screen-sound]") as HTMLButtonElement;
+      const asked = () => inputs(r.written).filter((x) => x.kind === "sound").map((x) => x.on);
+      return { view, button, asked, press: () => act(async () => { fireEvent.click(button()); }) };
+    };
+    const a = await heard();
+    expect([a.button().textContent, a.asked()]).toEqual(["Mute", [true]]);
+    await act(async () => { fireEvent.click(a.view.container.querySelector("[data-screen-take]")!); });
+    expect(a.asked()).toEqual([true]);
+    await a.press();
+    expect([a.button().textContent, a.asked()]).toEqual(["Sound", [true, false]]);
+    a.view.unmount();
+    const b = await heard();
+    expect([b.button().textContent, b.asked()]).toEqual(["Sound", []]);
+    await b.press();
+    expect([b.button().textContent, b.asked()]).toEqual(["Mute", [true]]);
+    b.view.unmount();
+    const c = await heard();
+    expect(c.button().textContent).toBe("Mute");
+    localStorage.clear();
   });
 
   test("in control the bar says so, and Only watch goes back without ending the session, letting go of what is held", async () => {

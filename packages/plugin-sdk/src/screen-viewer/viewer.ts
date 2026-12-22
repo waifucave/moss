@@ -251,7 +251,7 @@ export class ScreenViewer {
     this.#set({ notice });
   }
 
-  /** Hears the computer, or no longer: the person's press on Sound, or on Take over. */
+  /** Hears the computer, or no longer; asked before the computer said that it can be heard, it is done once it does. */
   setSound(on: boolean): void {
     this.#wantsSound = on;
     if (this.#closed || this.#state.sound === undefined || (this.#state.sound === "on") === on) return;

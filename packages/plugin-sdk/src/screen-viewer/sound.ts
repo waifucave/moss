@@ -24,7 +24,8 @@ export class Playhead {
   }
 }
 
-/** The page's own decoder and player, or undefined where it has none. Made on a person's press: a page may not sound before one. */
+/** The page's own decoder and player, or undefined where it has none. A page may not sound before the person pressed something in it: opened from elsewhere, it
+ *  is heard from his first press or key here. */
 export function browserSound(): SoundOut | undefined {
   if (typeof AudioDecoder !== "function" || typeof AudioContext !== "function") return undefined;
   const context = new AudioContext({ sampleRate: 48_000, latencyHint: "interactive" });
@@ -52,7 +53,11 @@ export function browserSound(): SoundOut | undefined {
     d.configure({ codec: "opus", sampleRate: 48_000, numberOfChannels: 2 });
     return d;
   };
-  void context.resume().catch(() => undefined);
+  const wake = (): void => { void context.resume().catch(() => undefined); };
+  const asleep = (on: boolean): void => { for (const e of ["pointerdown", "keydown"]) (on ? addEventListener : removeEventListener)(e, wake, true); };
+  context.onstatechange = () => asleep(context.state === "suspended");
+  asleep(context.state === "suspended");
+  wake();
   return {
     packet: (opus, timestamp) => {
       try {
@@ -65,6 +70,8 @@ export function browserSound(): SoundOut | undefined {
     close: () => {
       if (decoder !== undefined && decoder.state !== "closed") decoder.close();
       decoder = undefined;
+      context.onstatechange = null;
+      asleep(false);
       void context.close().catch(() => undefined);
     },
   };
