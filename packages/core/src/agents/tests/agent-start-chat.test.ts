@@ -97,13 +97,13 @@ const asWritten = (w: World) => `home/${w.computer}${join(w.mossHome, "scratch",
 describe("the chat of 2026-12-22, the same calls in the same order", () => {
   test("the agent has several models with those words: two refusals with no card that name them, then one card and a running agent", async () => {
     const w = world();
-    const c = chat(w, { answer: "always", models: list("opencode-go/muse-ember-1.1", "opencode/muse-ember-1.1-free", "openrouter/meta/muse-ember", "x/other") });
+    const c = chat(w, { answer: "always", models: list("acme-go/nova-ember-2", "acme/nova-ember-2-free", "relay/nova/ember", "x/other") });
     const lines = await c.models({ agent: "fake", search: "ember" });
-    expect(lines.text.split("\n").slice(2)).toEqual(["fake/opencode-go/muse-ember-1.1", "fake/opencode/muse-ember-1.1-free", "fake/openrouter/meta/muse-ember"]);
+    expect(lines.text.split("\n").slice(2)).toEqual(["fake/acme-go/nova-ember-2", "fake/acme/nova-ember-2-free", "fake/relay/nova/ember"]);
     const first = await c.call({ worker: "fake/ember", root: asWritten(w) });
     expect(first).toMatchObject({ asked: 0, ok: false });
-    expect(first.text).toBe(`Not started: "ember" fits 3 of fake's models; use one of these lines, or ask the person which they mean: fake/opencode-go/muse-ember-1.1, fake/opencode/muse-ember-1.1-free, fake/openrouter/meta/muse-ember.`);
-    const second = await c.call({ worker: "fake/opencode/ember", root: asWritten(w) });
+    expect(first.text).toBe(`Not started: "ember" fits 3 of fake's models; use one of these lines, or ask the person which they mean: fake/acme-go/nova-ember-2, fake/acme/nova-ember-2-free, fake/relay/nova/ember.`);
+    const second = await c.call({ worker: "fake/acme/ember", root: asWritten(w) });
     expect(second).toMatchObject({ asked: 0, ok: false });
     expect(second.text).toContain("fits 2 of fake's models");
     const third = await c.call({ worker: "fake", root: asWritten(w) });
@@ -117,10 +117,10 @@ describe("the chat of 2026-12-22, the same calls in the same order", () => {
 
   test("only one model has that word: the first call is the one card and the running agent, on that model", async () => {
     const w = world();
-    const c = chat(w, { models: list("opencode/muse-fake-ember", "x/other") });
-    expect(await c.call({ worker: "fake/ember", root: asWritten(w) })).toMatchObject({ asked: 1, ok: true, text: expect.stringContaining("(fake/opencode/muse-fake-ember)") });
+    const c = chat(w, { models: list("acme/nova-ember", "x/other") });
+    expect(await c.call({ worker: "fake/ember", root: asWritten(w) })).toMatchObject({ asked: 1, ok: true, text: expect.stringContaining("(fake/acme/nova-ember)") });
     expect(running(w)).toHaveLength(1);
-    expect(w.report("config")).toMatchObject([{ option: "model", value: "opencode/muse-fake-ember" }]);
+    expect(w.report("config")).toMatchObject([{ option: "model", value: "acme/nova-ember" }]);
   });
 
   test("no list can be had: the model is tried as named, one card and a running agent", async () => {

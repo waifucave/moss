@@ -183,10 +183,8 @@ export function agentToolDefs(manager: AgentManager, caller: AgentToolCaller, op
             bot: caller.bot, ...(look === undefined ? {} : { look }), ...(opts.modelsOf === undefined ? {} : { modelsOf: opts.modelsOf }),
           });
           if (place.root === "") throw new ContractError("invalid", "Agent needs a root folder here: name one as home/<Environment>/…");
-          // An outside agent runs on its own sign-in, never on a key MOSS keeps, so only MOSS's own agents' models are asked about.
-          const own = RESERVED_BACKEND_IDS.has(backend);
-          model = place.model ?? (own ? opts.botModel?.() : undefined);
-          if (model !== undefined && own && opts.checkModel !== undefined) {
+          model = place.model ?? (RESERVED_BACKEND_IDS.has(backend) ? opts.botModel?.() : undefined);
+          if (model !== undefined && opts.checkModel !== undefined) {
             const verdict = await opts.checkModel(model);
             if (!verdict.ok) {
               settle({ ran: false, theirs: true, unopened: true });
