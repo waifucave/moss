@@ -181,6 +181,8 @@ final class Helper: @unchecked Sendable {
             return
         }
         // The display wakes for the person watching and stays on while they do.
+        displaySlept = !Awake.displayAwake()
+        wakeChecks = 0
         awake.ensureAwake()
         awake.hold()
         let infos = DisplayInfo.list()
@@ -268,6 +270,30 @@ final class Helper: @unchecked Sendable {
     }
 
     private static let captureTries = 10
+
+    /// A capture begun while the display was waking was seen to give nothing until someone moved the pointer. In the three seconds after a wake a
+    /// capture that gives almost nothing is begun anew, in the same stream; on a screen where nothing moves that costs a picture each time.
+    private var displaySlept = false
+    private var wakeChecks = 0
+    private var deliveredBefore = 0
+
+    private func afterWake() {
+        guard Awake.displayAwake() else { displaySlept = true; return }
+        lock.lock(); let cap = running ? capture : nil; lock.unlock()
+        guard let cap = cap else { return }
+        if displaySlept { displaySlept = false; wakeChecks = 3; deliveredBefore = cap.delivered; return }
+        guard wakeChecks > 0 else { return }
+        wakeChecks -= 1
+        guard cap.delivered - deliveredBefore < 3 else { wakeChecks = 0; return }
+        deliveredBefore = 0
+        awake.wake()
+        cap.onFailure = nil
+        _ = try? Blocking.run { await cap.stop() }
+        let next = ScreenCapture()
+        followFailure(of: next)
+        lock.lock(); capture = next; wantKey = true; lock.unlock()
+        do { try begin(next) } catch { again(after: error, of: next, tries: 0) }
+    }
 
     private func again(after error: Error, of cap: ScreenCapture, tries: Int) {
         lock.lock(); let same = running && capture === cap; lock.unlock()
@@ -430,7 +456,7 @@ final class Helper: @unchecked Sendable {
     private func startStatsTimer() {
         let t = DispatchSource.makeTimerSource(queue: ctrl)
         t.schedule(deadline: .now() + 1, repeating: 1)
-        t.setEventHandler { [weak self] in self?.sendStats() }
+        t.setEventHandler { [weak self] in self?.sendStats(); self?.afterWake() }
         statsTimer = t
         t.resume()
     }

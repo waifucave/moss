@@ -21,7 +21,9 @@ enum AwayRun {
         row("display_slept", sleepDisplay())
         start(v)
         check("a_watch_wakes_the_display", Awake.displayAwake())
-        check("and_shows_pictures", pictures(v, seconds: 3) > 5)
+        let first = pictures(v, seconds: 3), next = pictures(v, seconds: 3)
+        let said = v.freshStats()
+        check("and_shows_pictures", next > 5, "\(first) in the first 3 s, \(next) in the next; captured \(said?["captured"] ?? "?"), out \(said?["outstanding"] ?? "?"), busy \(said?["busy"] ?? "?")")
         row("helper_holds_the_display_on", assertions().contains("Watched with MOSS"))
 
         Watchdog.enter("away: the display put to sleep during the watch", seconds: 60)

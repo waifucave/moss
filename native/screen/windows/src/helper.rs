@@ -3,6 +3,7 @@
 //! One thread runs it all (a second only reads stdin), so the capture's waits are short and the control messages are taken in
 //! between.
 
+use crate::awake::Awake;
 use crate::capture::{Capture, Step};
 use crate::convert::bgra_to_nv12;
 use crate::cursor::CursorImage;
@@ -94,6 +95,7 @@ enum Mode {
 }
 
 struct Stream {
+    _awake: Awake,
     cap: Capture,
     mode: Mode,
     pacer: Pacer,
@@ -241,6 +243,7 @@ impl Helper {
         };
         let want_video = op.codec == StreamCodec::H264;
         let fps = if want_video { op.video_fps() } else { 30 };
+        let awake = Awake::hold();
         let mut cap = Capture::open(&monitor, fps, self.opts.force_gdi);
         let (src_w, src_h) = cap.size();
         let out_size = scaling::fit(src_w, src_h, op.scale, op.max_width);
@@ -273,6 +276,7 @@ impl Helper {
         let _ = cap.take_pointer();
         let diag = std::env::var_os("MOSS_SCREEN_DIAG").is_some();
         let stream = Stream {
+            _awake: awake,
             cap,
             mode,
             pacer: Pacer::new(i64::from(op.window), op.max_kbps, now),

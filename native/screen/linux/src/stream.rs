@@ -126,6 +126,20 @@ struct Worker {
     last_cursor: Option<(i16, i16, String)>,
 }
 
+/// The display is turned on, and the X server's own screen saver and power saving wait while this connection (the watch's) is open. A server
+/// without the extensions goes on as it is, and a desktop that keeps its own idle clock may still lock.
+fn keep_awake(conn: &RustConnection) {
+    use x11rb::protocol::{dpms, screensaver};
+    use x11rb::protocol::xproto::{ConnectionExt as _, ScreenSaver};
+    let _ = conn.force_screen_saver(ScreenSaver::RESET).map(|c| c.ignore_error());
+    if matches!(dpms::info(conn).map(|c| c.reply()), Ok(Ok(i)) if i.state) {
+        let _ = dpms::force_level(conn, dpms::DPMSMode::ON).map(|c| c.ignore_error());
+    }
+    if let Ok(Ok(_)) = screensaver::query_version(conn, 1, 1).map(|c| c.reply()) {
+        let _ = screensaver::suspend(conn, 1).map(|c| c.ignore_error());
+    }
+}
+
 /// Starts a watch of `op`: the encoder is chosen, `started` is sent, and the capture thread runs. The error is the reason it
 /// could not start.
 pub fn start(op: &StartOp) -> Result<StreamHandle, String> {
@@ -159,6 +173,7 @@ pub fn start(op: &StartOp) -> Result<StreamHandle, String> {
         Mode::Video(e) => (e.id().to_string(), e.hardware()),
         Mode::Stills { .. } => ("jpeg".to_string(), false),
     };
+    keep_awake(&conn);
     let cap = Capturer::new(&conn, num, &mon)?;
     // Damage drives the frames: a screen that does not change costs nothing.
     damage::query_version(&conn, 1, 1)
