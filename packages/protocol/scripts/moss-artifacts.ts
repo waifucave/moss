@@ -65,6 +65,8 @@ function cardHashVectors() {
     ["control", { c: "\u0000\u001f\t\n\r\"\\" }],
     ["numbers", { max: 9007199254740991, ts: 1781270000000, neg: -1, half: 0.5, big: 1e21, small: 1e-7, zero: 0 }],
     ["nested-order", { b: { y: [3, { q: 1, p: 2 }], x: true }, a: false, A: "upper first" }],
+    // A card about an app: keys an older client doesn't know are part of what it hashes.
+    ["app-card", { access: "app", accessRow: "opensky:com.apple.TextEdit", options: [{ id: "always", kind: "approve", label: "Always allow" }, { id: "once", kind: "approve", label: "Allow once", more: true }] }],
   ];
   const card = {
     id: "card_0a1b2c3d4e5f60718293a4b5", kind: "tool", computer: "Studio", session: "s_alpha", bot: "alpha", origin: "user",

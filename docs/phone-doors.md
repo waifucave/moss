@@ -1,7 +1,7 @@
 # What a paired phone can do, and what a lost one can
 
 Owner: lane PH. Written with PH3's follow-up (2026-11-24). The facts here come from the remote role's list
-(`packages/protocol/generated/moss/allowlists.json`, pinned by `packages/protocol/test/remote-start.test.ts`: 97 calls, among them `settings.list`, `settings.choices` and `settings.set` (the one settings list, below), and before them `screen.displays`, `screen.watch` and `screen.stop` (watching and driving a display of the computer over the link), `notices.list`, `notices.seen` and `notices.dismiss`, and `session.setIcon`) and from the
+(`packages/protocol/generated/moss/allowlists.json`, pinned by `packages/protocol/test/remote-start.test.ts`: 98 calls, among them `settings.list`, `settings.choices` and `settings.set` (the one settings list, below), and before them `screen.displays`, `screen.watch` and `screen.stop` (watching and driving a display of the computer over the link), `notices.list`, `notices.seen` and `notices.dismiss`, and `session.setIcon`) and from the
 doors named below.
 
 A phone is the role `remote`. Every call it makes arrives as the person's own (`{ kind: "user", client: "ios" | "android", device }`, the
@@ -130,6 +130,8 @@ environment (the macOS grants of MOSS Screen, the Windows sandbox) is refused fr
 environment's level to Fully automatic needs `confirmed: true`, which the phone's Settings sends after its own confirmation; lowering it
 needs nothing. A change for another environment goes to that environment over the link, live, and is refused at once when it is offline.
 The phone reaches nothing else of Settings through these three; what Settings does beside the list is the next section.
+A fourth call only shows: `settings.icon` gives the own icon (a PNG of at most 48 KB) of an app that stands in the list under OpenSky, or whose
+card is open. It takes that entry's id and nothing else, so a phone learns of no other app.
 
 ## Settings' own pages
 

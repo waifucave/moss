@@ -6,7 +6,7 @@
 // rows, 6 replies in their text, 3 in innerText, 0 rows found skipped). The reader is run here on a small stand-in
 // document, with no browser.
 import { describe, expect, test } from "bun:test";
-import { DRAWN_TEXT_JS, REPLY_ROWS_JS, replyCount, replyRowsJs } from "./ui-steps";
+import { alwaysLineProblem, DRAWN_TEXT_JS, REPLY_ROWS_JS, replyCount, replyRowsJs } from "./ui-steps";
 
 type Check = (o?: { contentVisibilityAuto?: boolean }) => boolean;
 type Unit = { textContent: string; checkVisibility?: Check; firstElementChild: { checkVisibility?: Check } | null };
@@ -88,5 +88,26 @@ describe("the reply bubbles the window steps count (REPLY_ROWS_JS)", () => {
     expect(rows({ innerText: "" }, [unit("ACCEPTANCE-REPLY-OK a", "hidden"), unit("ACCEPTANCE-REPLY-OK b", "under")])).toBe(1);
     expect(rows({ innerText: "ACCEPTANCE-REPLY-OK in the pill" }, [])).toBe(1);
     expect(rows(null, [])).toBe(0);
+  });
+});
+
+describe("the island card's \"Always\" line", () => {
+  const rule = { thing: "/private/tmp/run/.acceptance/story_of_egypt.md", bot: "", where: ["runner-1"] };
+  const before = "+ The harvest came in autumn.\nrunner-1 ";
+  test("the exact sentence: who, the file by its folder and name, and where", () => {
+    expect(alwaysLineProblem(`${before}Always: your own sessions may change …/.acceptance/story_of_egypt.md on runner-1`, rule)).toBeUndefined();
+    expect(alwaysLineProblem(`${before}Always: Alpha may change /a/b.md on Beta and Studio`, { thing: "/a/b.md", bot: "alpha", where: ["Beta", "Studio"] })).toBeUndefined();
+  });
+  test("each part on its own: another who, another file, another environment, or no line at all", () => {
+    const line = (who: string, file: string, where: string) => alwaysLineProblem(`${before}Always: ${who} may change ${file} on ${where}`, rule);
+    const file = "…/.acceptance/story_of_egypt.md";
+    expect(line("Alpha", file, "runner-1")).toContain("it isn't for your own sessions");
+    expect(line("your own sessions", "…/.acceptance/other.md", "runner-1")).toContain("not .acceptance/story_of_egypt.md");
+    expect(line("your own sessions", "story_of_egypt.md", "runner-1")).toContain("not .acceptance/story_of_egypt.md");
+    expect(line("your own sessions", file, "runner-2")).toContain("it doesn't end on runner-1");
+    expect(line("your own sessions", file, "runner-10")).toContain("it doesn't end on runner-1");
+    expect(alwaysLineProblem(`${before}Always: your own sessions may read ${file} on runner-1`, rule)).toContain("\"change\"");
+    expect(alwaysLineProblem(before, rule)).toContain("no \"Always: …\" line");
+    expect(alwaysLineProblem(`${before}Always: your own sessions may change ${file} on runner-1`, { ...rule, thing: "" })).toContain("no whole rule");
   });
 });

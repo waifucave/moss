@@ -121,7 +121,7 @@ export function installUiSession(ses: Session, runtime: UiRuntime, dirs: { core:
   // answers go over the preload's own channel (`moss:sealed-answer`). Nothing in production relaxes `isTrusted`
   // or the open-delay: there is no `trust` knob. Serving is single-use per token (the store marks it); the token
   // itself is 20 crypto-random bytes, so no header gate is needed.
-  ses.protocol.handle(SEALED_SCHEME, (request) => {
+  ses.protocol.handle(SEALED_SCHEME, async (request) => {
     const url = new URL(request.url);
     // A render window's placeholder (`moss-sealed://placeholder/<id>`, runtime.ts): served once, a page with no
     // token and no answer bridge.
@@ -140,6 +140,7 @@ export function installUiSession(ses: Session, runtime: UiRuntime, dirs: { core:
       log(`sealed: refusing a sealed load (bad token)`);
       return forbidden();
     }
+    await runtime.iconReady(token);
     const serving = runtime.serveSeal(token);
     if (serving === undefined) {
       log(`sealed: refusing a sealed load (no channel)`);

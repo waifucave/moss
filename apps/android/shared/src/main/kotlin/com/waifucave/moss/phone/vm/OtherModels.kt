@@ -323,6 +323,8 @@ class SettingsModel(
     private val listener = Listener()
     /** The paired environment's own pages beside the list; [hostRevision] moves when they are to be read again. */
     val host = HostSettingsModel(client, app)
+    /** The icons of the apps in OpenSky's list. */
+    val icons = AppIcons(client)
     var hostRevision by mutableStateOf(0)
         private set
     /** The pages are the paired environment's: never of another one the list also shows. */
@@ -351,7 +353,7 @@ class SettingsModel(
             val fields = listed.filter { it.id.startsWith("plugin:") && it.id !in ownPages }.flatMap { it.entries }
             val own = hostOrder.mapNotNull { id ->
                 if (id == "plugins") SettingsSectionGroup(id, sectionTitle(id), fields)
-                else listed.firstOrNull { it.id == id } ?: if (id in setOf("keys", "devices", "tools", "privacy")) SettingsSectionGroup(id, sectionTitle(id), emptyList()) else null
+                else listed.firstOrNull { it.id == id } ?: if (id in setOf("keys", "devices", "tools", "opensky", "privacy")) SettingsSectionGroup(id, sectionTitle(id), emptyList()) else null
             }
             return own + listed.filter { it.id !in hostOrder && (!it.id.startsWith("plugin:") || it.id in ownPages) }
         }
@@ -365,6 +367,7 @@ class SettingsModel(
         "privacy" -> if (host.rules.isEmpty()) "No private files yet" else host.rules.joinToString(", ") { it.place }
         "devices" -> host.devices.joinToString(", ") { it.name }
         "tools" -> "What each tool may do"
+        "opensky" -> if (tabs.first { it.id == "opensky" }.entries.isEmpty()) "No apps yet" else null
         "keys" -> if (tabs.first { it.id == "keys" }.entries.isEmpty()) "No provider connected yet" else null
         else -> null
     }?.ifEmpty { null }
@@ -772,7 +775,7 @@ class SettingsModel(
     companion object {
         /** Plugins with a page of settings of their own on the desktop too; every other plugin's fields are on its page under Plugins. */
         private val ownPages = setOf("plugin:moss/voice", "plugin:moss/character")
-        private val hostOrder = listOf("account", "keys", "models", "devices", "appearance", "notifications", "plugins", "tools", "privacy", "levels")
+        private val hostOrder = listOf("account", "keys", "models", "devices", "appearance", "notifications", "plugins", "tools", "opensky", "privacy", "levels")
 
         fun sectionTitle(sectionId: String, entries: List<SettingsEntry> = emptyList()): String = when (sectionId) {
             "account" -> "Account"
@@ -782,6 +785,7 @@ class SettingsModel(
             "notifications" -> "Notifications"
             "plugins" -> "Plugins"
             "tools" -> "Tools"
+            "opensky" -> "OpenSky"
             "models" -> "Models"
             "privacy" -> "Private files"
             "levels" -> "Approval level"
