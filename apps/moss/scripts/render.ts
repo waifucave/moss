@@ -205,6 +205,22 @@ if (basic) {
       "What are you in the mood for?",
       { type: "choices", items: ["Dinner idea", "Use my leftovers", "Meal plan", "Baking help"] },
     ]],
+    // An answer of three paragraphs, one with a list and one with a table: each paragraph in its own bubble.
+    ["sage", "What can I cook with eggs and rice?", [
+      "Egg fried rice. It takes ten minutes and one pan, and cold rice from yesterday works even better than fresh.",
+      "Beat two eggs, scramble them quickly in a hot pan and take them out. Fry the rice with a little oil until it starts to jump, then add the eggs back with soy sauce and a spring onion.",
+      "Want me to turn it into a shopping list?",
+    ]],
+    ["basil", "What do I need for it?", [
+      "Not much, and you may have most of it at home.",
+      "For two people:\n\n- 300 g cooked rice\n- 3 eggs\n- 2 spring onions\n- Soy sauce",
+      "Shall I add the onions to your list?",
+    ]],
+    ["clove", "Which train should I take on Friday?", [
+      "There are three good ones.",
+      "All of them are direct:\n\n| Leaves | Arrives | Price |\n|---|---|---|\n| 8:05 | 11:10 | €24 |\n| 9:35 | 12:40 | €31 |\n| 12:05 | 15:10 | €19 |",
+      "I'd take the one at 9:35: you arrive before lunch.",
+    ]],
     ["ada", "Can you show all the moss-bot stuff you have", [
       "Here are the five forms I can use. I've shown the three I can demo right now.",
       "**1. Choices.** Tap a button and it sends those exact words.",
@@ -225,6 +241,7 @@ if (basic) {
   // The person's answers to a bot's questions: several in one bubble, one alone, one skipped.
   const asked = [["q1", { "Which folder should I use?": "Delta", "What should the agent do once it is running?": "Anything" }], ["q2", { "Which model?": "The usual one" }], ["q3", { "Should I tell you when it is done?": "" }]] as const;
   await engine.bots.create({ name: "Wren", face: { shape: "tile", color: "orchid", eyes: "round" } }, { kind: "user" });
+  for (const name of ["Sage", "Basil", "Clove"]) await engine.bots.create({ name, face: { shape: "tile", color: "orchid", eyes: "round" } }, { kind: "user" });
   engine.setTalk("wren", []);
   engine.say("wren", { type: "user_message", text: "Start an agent for me", clientName: "MOSS" });
   for (const [callId, answers] of asked) {
@@ -234,7 +251,7 @@ if (basic) {
   }
   const fenced = (block: unknown): string => ["```moss-bot", JSON.stringify(block), "```"].join("\n");
   for (const [bot, phrase, block] of scenes) {
-    await engine.bots.edit(bot, { face: { shape: "tile", color: bot === "fern" ? "mint" : bot === "juniper" || bot === "ada" ? "orchid" : "coral", eyes: "round" } });
+    await engine.bots.edit(bot, { face: { shape: "tile", color: bot === "fern" ? "mint" : ["juniper", "ada", "sage", "basil", "clove"].includes(bot) ? "orchid" : "coral", eyes: "round" } });
     engine.feed.set({ subject: { kind: "bots", id: bot }, state: "idle", name: bot[0]!.toUpperCase()+bot.slice(1), since: Date.now() });
     engine.setTalk(bot, []);
     engine.say(bot, { type: "user_message", text: phrase, clientName: "MOSS" });

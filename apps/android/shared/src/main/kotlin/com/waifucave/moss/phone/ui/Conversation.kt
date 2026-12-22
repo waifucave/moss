@@ -774,10 +774,14 @@ private fun ReplySurface(segments: List<MarkdownParser.Segment>, message: ChatMe
     val reply = LocalReplyInterface.current
     val grouped = style == ReplyStyle.Bubbles && segments.any { it is MarkdownParser.Segment.Visual }
     val surface = if (grouped) Modifier.fillMaxWidth().background(c.botBubble, RoundedCornerShape(20.dp)).padding(horizontal = BubbleSize.horizontal, vertical = BubbleSize.vertical) else Modifier
-    val titled = if (first) segments.indexOfFirst { it is MarkdownParser.Segment.Prose && it.text.isNotBlank() } else -1
+    val titled = if (first) segments.indexOfFirst { it is MarkdownParser.Segment.Words || it is MarkdownParser.Segment.Prose && it.text.isNotBlank() } else -1
     Column(surface, verticalArrangement = Arrangement.spacedBy(if (grouped) 12.dp else 6.dp)) {
         segments.forEachIndexed { n, segment ->
             when (segment) {
+                is MarkdownParser.Segment.Words -> Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    message.title.takeIf { n == titled }?.let { Text(it, style = MossType.small, fontWeight = FontWeight.SemiBold, color = c.secondary, modifier = Modifier.clearAndSetSemantics {}) }
+                    MarkdownBlocks(segment.blocks, speaker = message.title ?: speaker)
+                }
                 is MarkdownParser.Segment.Prose -> if (segment.text.isNotBlank()) {
                     val title = message.title.takeIf { n == titled }
                     val said = @Composable { MarkdownText(segment.text, speaker = message.title ?: speaker) }

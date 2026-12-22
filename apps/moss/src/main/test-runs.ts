@@ -737,6 +737,11 @@ export function scenesFor(only: string | undefined): readonly Scene[] {
     ...(bot === "cobalt" ? { press: "[data-load-streets]", after: `(async () => {
       for (let i = 0; i < 95 && !document.querySelector(".basic-map__source"); i++) await new Promise(resolve => setTimeout(resolve, 100));
     })()` } : {}),
+  })), ...([["sage", "paragraphs"], ["basil", "list"], ["clove", "table"]] as const).map(([bot, page]) => ({
+    name: `bot-blocks-words-${page}`, go: { bot, panel: false, strip: false }, run: `(async () => {
+      for (let i = 0; i < 80 && document.querySelectorAll(".messages [data-bubble=bot]").length < 3; i++) await new Promise((r) => setTimeout(r, 100));
+      if (document.querySelectorAll(".messages [data-bubble=bot]").length !== 3) throw new Error("The answer is not three bubbles");
+    })()`,
   })), { name: "bot-blocks-words-all-top", go: { bot: "ada", panel: false, strip: false }, run: `(async () => { await new Promise((r) => setTimeout(r, 900)); document.querySelector(".messages").scrollTop = 0; })()` }, { name: "bot-blocks-answers", go: { bot: "wren", panel: false, strip: false }, run: `(async () => {
     for (let i = 0; i < 80; i++) {
       if (document.querySelectorAll("[data-answer]").length === 3) return;

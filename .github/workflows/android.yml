@@ -7,9 +7,9 @@ name: Android apps
 on:
   push:
     branches: ["lane/an-**"]
-    paths: ["apps/android/**", ".github/workflows/android.yml", "packages/plugin-sdk/src/ui/session-icons/**", "plugins/moss/plugins/conversation/openui-spec.json", "plugins/moss/plugins/conversation/link-cases.json", "apps/moss/src/main/engine.ts"]
+    paths: ["apps/android/**", ".github/workflows/android.yml", "packages/plugin-sdk/src/ui/session-icons/**", "plugins/moss/plugins/conversation/openui-spec.json", "plugins/moss/plugins/conversation/link-cases.json", "plugins/moss/plugins/conversation/bubble-cases.json", "apps/moss/src/main/engine.ts"]
   pull_request:
-    paths: ["apps/android/**", ".github/workflows/android.yml", "packages/plugin-sdk/src/ui/session-icons/**", "plugins/moss/plugins/conversation/openui-spec.json", "plugins/moss/plugins/conversation/link-cases.json", "apps/moss/src/main/engine.ts"]
+    paths: ["apps/android/**", ".github/workflows/android.yml", "packages/plugin-sdk/src/ui/session-icons/**", "plugins/moss/plugins/conversation/openui-spec.json", "plugins/moss/plugins/conversation/link-cases.json", "plugins/moss/plugins/conversation/bubble-cases.json", "apps/moss/src/main/engine.ts"]
   # In the merge queue and the twice-a-day run (nightly-lane-int.yml), not on a push to an integration branch (ci.yml's quick checks only).
   merge_group:
     types: [checks_requested]

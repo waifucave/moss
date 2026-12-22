@@ -418,7 +418,7 @@ const BotReplyFiles = memo(function BotReplyFiles(props: { files: Message["files
   );
 });
 
-/** A bot's reply in its bubbles, its components between them. */
+/** A bot's reply in its bubbles, one for each paragraph, its components between them. */
 const PIECES = [replyPieces];
 
 /** One message; drawn again only when it or its neighbours' grouping changes, so a page put in above costs only its own. */

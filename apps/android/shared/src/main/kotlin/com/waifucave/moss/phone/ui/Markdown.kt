@@ -78,6 +78,8 @@ object MarkdownParser {
     /** A reply cut where a top-level `openui-lang` fence sits: the prose around it and each interface block's source. */
     sealed interface Segment {
         data class Prose(val text: String) : Segment
+        /** Prose already read: the words before an interactive block in their bubble (`replyPieces`). */
+        data class Words(val blocks: List<MdBlock>) : Segment
         data class Visual(val code: String, val botPart: Boolean = false) : Segment
     }
 

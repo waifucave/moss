@@ -43,11 +43,27 @@ final class BasicReplyTests: XCTestCase {
         XCTAssertEqual(pieces("I can help with recipes.\n\nWhat are you in the mood for?\n\n" + picks),
                        ["I can help with recipes.", "What are you in the mood for?", "[choices]"])
         XCTAssertEqual(pieces("Here are the forms.\n\n**1. Choices.** Tap one.\n\n" + picks + "\n\n**2. Links.** Tap to open.\n\n" + links + "\n\nThat's all.\n\nAsk for more."),
-                       ["Here are the forms.", "1. Choices. Tap one.", "[choices]", "2. Links. Tap to open.", "[links]", "That's all. Ask for more."])
+                       ["Here are the forms.", "1. Choices. Tap one.", "[choices]", "2. Links. Tap to open.", "[links]", "That's all.", "Ask for more."])
         XCTAssertEqual(pieces(picks + "\n\n" + links), ["[choices]", "[links]"], "no empty bubble")
         XCTAssertEqual(pieces("Two ideas:\n\n- Soup\n- Rice\n\n" + picks).count, 2, "a list stays whole with its text")
-        XCTAssertEqual(pieces("One.\n\nTwo."), ["One. Two."], "without components, one bubble as before")
+        XCTAssertEqual(pieces("One.\n\nTwo."), ["One.", "Two."], "each paragraph a bubble")
         XCTAssertEqual(pieces("Pick one.\n\n```moss-bot\n{\"type\":\"choices\",\"items\":[]}\n```").count, 1, "a malformed block is words in the bubble")
+    }
+
+    /// The table every surface keeps (bubble-cases.json): the same bubbles the engine lets go one by one.
+    func testAnAnswersBubblesAreTheOnesTheEngineLetsGo() throws {
+        struct Table: Decodable { struct Case: Decodable { let name: String; let parts: [String]; let bubbles: [String] }; let cases: [Case] }
+        let table = try JSONDecoder().decode(Table.self, from: Data(contentsOf: repoRoot().appendingPathComponent("plugins/moss/plugins/conversation/bubble-cases.json")))
+        XCTAssertGreaterThan(table.cases.count, 10)
+        // Its letters and figures, without a list's marks.
+        func letters(_ s: String) -> String { String(s.unicodeScalars.filter { CharacterSet.alphanumerics.contains($0) }.map(Character.init)) }
+        for c in table.cases {
+            let drawn = Markdown.pieces(Markdown.blocks(c.parts.joined(separator: "\n\n"))).map { piece -> String in
+                guard case .words(let blocks) = piece else { return "choices" }
+                return letters(blocks.map { String($0.text.characters) }.joined())
+            }
+            XCTAssertEqual(drawn, c.bubbles.map(letters), c.name)
+        }
     }
 
     /// A choice is the size of the person's own bubble with the same words: one line, and two.

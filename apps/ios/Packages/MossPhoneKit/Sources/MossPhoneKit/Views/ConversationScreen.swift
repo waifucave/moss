@@ -611,11 +611,11 @@ struct MessageRow: View {
         .frame(maxWidth: .infinity, alignment: .leading)
     }
 
-    /// A bot's reply that holds components, cut into its pieces (`Markdown.pieces`); nil for any other message.
+    /// A bot's reply of several bubbles, or with components, cut into its pieces (`Markdown.pieces`); nil for any other message.
     private var pieces: [ReplyPiece]? {
         guard visual != nil, message.role == .bot, !message.markdownOnly else { return nil }
         let pieces = Markdown.pieces(Markdown.cachedBlocks(message.text))
-        return pieces.contains { if case .part = $0 { return true }; return false } ? pieces : nil
+        return pieces.count > 1 || pieces.contains { if case .part = $0 { return true }; return false } ? pieces : nil
     }
 
     /// The words in their bubbles and each component between them, on the conversation's own ground from the bubbles' left edge.

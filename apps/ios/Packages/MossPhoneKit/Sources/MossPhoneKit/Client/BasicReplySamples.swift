@@ -17,6 +17,22 @@ enum BasicReplySamples {
                 "Ha, I'm named Cook, but I don't have hands or a stove, so I can't claim any kitchen skills of my own. I can help with the thinking side of it, though: recipes, meal plans, substitutions, scaling quantities, timing a big dinner, or working out what to make from what's in your fridge.",
                 "What are you in the mood for?",
                 part(#"{"type":"choices","items":["Dinner idea","Use my leftovers","Meal plan","Baking help"]}"#)])
+        // An answer of three paragraphs, one with a list and one with a table: each paragraph in its own bubble.
+        case "basic-words-paragraphs":
+            return said("What can I cook with eggs and rice?", [
+                "Egg fried rice. It takes ten minutes and one pan, and cold rice from yesterday works even better than fresh.",
+                "Beat two eggs, scramble them quickly in a hot pan and take them out. Fry the rice with a little oil until it starts to jump, then add the eggs back with soy sauce and a spring onion.",
+                "Want me to turn it into a shopping list?"])
+        case "basic-words-list":
+            return said("What do I need for it?", [
+                "Not much, and you may have most of it at home.",
+                "For two people:\n\n- 300 g cooked rice\n- 3 eggs\n- 2 spring onions\n- Soy sauce",
+                "Shall I add the onions to your list?"])
+        case "basic-words-table":
+            return said("Which train should I take on Friday?", [
+                "There are three good ones.",
+                "All of them are direct:\n\n| Leaves | Arrives | Price |\n|---|---|---|\n| 8:05 | 11:10 | €24 |\n| 9:35 | 12:40 | €31 |\n| 12:05 | 15:10 | €19 |",
+                "I'd take the one at 9:35: you arrive before lunch."])
         case "basic-words-all":
             return said("Can you show all the moss-bot stuff you have", [
                 "Here are the five forms I can use. I've shown the three I can demo right now.",

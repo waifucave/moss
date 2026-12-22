@@ -89,27 +89,57 @@ internal sealed interface ReplyPiece {
     data class Part(val part: BasicPart) : ReplyPiece
 }
 
-/** The reply's pieces in the order it was written, or null when it holds no component. The plain paragraph that leads to a component
- *  is a piece of its own, apart from the words above it; a list, a table or code stays whole where it is. A malformed component is words. */
+private enum class PieceKind { Paragraph, Heading, Rich, Quote }
+
+private fun kindOf(block: MdBlock) = when (block) {
+    is MdBlock.Heading -> PieceKind.Heading
+    is MdBlock.ListBlock, is MdBlock.Code -> PieceKind.Rich
+    is MdBlock.Quote -> PieceKind.Quote
+    is MdBlock.Paragraph, MdBlock.Rule -> if (tableRows(block)) PieceKind.Rich else PieceKind.Paragraph
+}
+
+/** Whether a block stands in the bubble of the block before it. */
+private fun joins(before: PieceKind, kind: PieceKind) = before == PieceKind.Heading ||
+    kind == PieceKind.Rich && (before == PieceKind.Paragraph || before == PieceKind.Rich) || kind == PieceKind.Quote && before == PieceKind.Quote
+
+/**
+ * The reply's pieces in the order it was written, or null when it is one bubble: it reads like someone texting. Every paragraph is a
+ * piece of its own; a heading stays with what follows it, a list, a table or code with the paragraph that introduces it, and a quote
+ * whole. A rule between bubbles isn't drawn: the gap is one. A malformed component is words. The desktop's `replyPieces` and the
+ * iPhone's `Markdown.pieces` hold the same rules.
+ */
 internal fun replyPieces(segments: List<MarkdownParser.Segment>): List<ReplyPiece>? {
     val out = ArrayList<ReplyPiece>()
-    val run = ArrayList<MarkdownParser.Segment>()
-    fun flush(leads: Boolean) {
-        if (run.any { it is MarkdownParser.Segment.Visual && !it.botPart }) out.add(ReplyPiece.Mixed(run.toList()))
-        else {
-            val blocks = run.flatMap { if (it is MarkdownParser.Segment.Visual) listOf(MdBlock.Code("moss-bot", it.code)) else MarkdownParser.parse((it as MarkdownParser.Segment.Prose).text) }
-            val lead = blocks.lastOrNull().takeIf { leads && blocks.size > 1 && it is MdBlock.Paragraph && !tableRows(it) }
-            if (lead != null) { out.add(ReplyPiece.Words(blocks.dropLast(1))); out.add(ReplyPiece.Words(listOf(lead))) }
-            else if (blocks.isNotEmpty()) out.add(ReplyPiece.Words(blocks))
-        }
-        run.clear()
+    val run = ArrayList<MdBlock>()
+    var drawn: MarkdownParser.Segment? = null
+    var before: PieceKind? = null
+    fun flush() {
+        val visual = drawn
+        if (visual != null) out.add(ReplyPiece.Mixed(listOfNotNull(run.takeIf { it.isNotEmpty() }?.let { MarkdownParser.Segment.Words(it.toList()) }, visual)))
+        else if (run.isNotEmpty()) out.add(ReplyPiece.Words(run.toList()))
+        run.clear(); drawn = null; before = null
     }
     for (segment in segments) {
-        val part = (segment as? MarkdownParser.Segment.Visual)?.takeIf { it.botPart }?.let { basicPart(it.code) }
-        if (part == null) run.add(segment) else { flush(true); out.add(ReplyPiece.Part(part)) }
+        if (segment is MarkdownParser.Segment.Visual && !segment.botPart) {
+            // An interactive block shares the bubble of the paragraph that introduces it.
+            if (before == null || !joins(before!!, PieceKind.Rich)) flush()
+            drawn = segment
+            flush()
+            continue
+        }
+        val part = (segment as? MarkdownParser.Segment.Visual)?.let { basicPart(it.code) }
+        if (part != null) { flush(); out.add(ReplyPiece.Part(part)); continue }
+        val blocks = if (segment is MarkdownParser.Segment.Visual) listOf(MdBlock.Code("moss-bot", segment.code)) else MarkdownParser.parse((segment as MarkdownParser.Segment.Prose).text)
+        for (block in blocks) {
+            if (block == MdBlock.Rule) { flush(); continue }
+            val kind = kindOf(block)
+            if (before == null || !joins(before!!, kind)) flush()
+            run.add(block)
+            before = kind
+        }
     }
-    flush(false)
-    return out.takeIf { o -> o.any { it is ReplyPiece.Part } }
+    flush()
+    return out.takeIf { o -> o.size > 1 || o.any { it is ReplyPiece.Part } }
 }
 
 /** Words that take the bubble's whole column: a list, code, a rule or a table's rows. */

@@ -1,8 +1,9 @@
-// A bot's reply cut into its pieces, in the order it was written: what the bot wrote as text stands in bubbles, and each
-// component (choices, links, photos, a map, a session) on its own between them, on the conversation's ground. The plain
-// paragraph that leads to a component gets a bubble of its own, apart from the text above it; a list, a table or code
-// stays whole where it is. A block that isn't a component, or a malformed one, is text. Runs on the parsed reply, so the
-// reply is still parsed once and a link definition or a footnote reaches every piece.
+// A bot's reply cut into its pieces, in the order it was written: it reads like someone texting. Every paragraph stands in a
+// bubble of its own, and each component (choices, links, photos, a map, a session) on its own between them, on the
+// conversation's ground. What belongs together stays in one bubble: a heading with what follows it; a list, a table or code
+// with the paragraph that introduces it; a quote. A rule between bubbles isn't drawn: the gap is one. A block that isn't a
+// component, or a malformed one, is text. Runs on the parsed reply, so the reply is still parsed once and a link definition
+// or a footnote reaches every piece. The phones hold the same rules (`Markdown.pieces`, `replyPieces`).
 import { parseBasicReply } from "../../shared/basic-reply";
 
 interface Node {
@@ -24,18 +25,29 @@ function isComponent(n: Node): boolean {
 
 const bubble = (children: Node[]): Node => ({ type: "element", tagName: "div", properties: { className: ["bubble", "bubble--bot", "cl-conv-md"], dataBubble: "bot" }, children });
 
+const HEADING = /^h[1-6]$/, RICH = new Set(["ul", "ol", "table", "pre"]);
+type Kind = "paragraph" | "heading" | "rich" | "quote" | "other";
+const kindOf = (n: Node): Kind => {
+  const tag = n.tagName ?? "";
+  return tag === "p" ? "paragraph" : HEADING.test(tag) ? "heading" : RICH.has(tag) ? "rich" : tag === "blockquote" ? "quote" : "other";
+};
+/** Whether a block stands in the bubble of the block before it. */
+const joins = (before: Kind, kind: Kind): boolean => before === "heading" || kind === "rich" && (before === "paragraph" || before === "rich") || kind === "quote" && before === "quote";
+
 export function replyPieces() {
   return (root: Node): void => {
     const out: Node[] = [];
     let text: Node[] = [];
-    const flush = (): void => { if (!text.every(blank)) out.push(bubble(text)); text = []; };
+    let before: Kind | undefined;
+    const flush = (): void => { if (text.length > 0) out.push(bubble(text)); text = []; before = undefined; };
     for (const n of root.children ?? []) {
-      if (!isComponent(n)) { text.push(n); continue; }
-      while (text.length > 0 && blank(text[text.length - 1]!)) text.pop();
-      const lead = text[text.length - 1];
-      if (lead?.tagName === "p") { text.pop(); flush(); text = [lead]; }
-      flush();
-      out.push(n);
+      if (blank(n)) continue;
+      if (n.tagName === "hr") { flush(); continue; }
+      if (isComponent(n)) { flush(); out.push(n); continue; }
+      const kind = kindOf(n);
+      if (before === undefined || !joins(before, kind)) flush();
+      text.push(n);
+      before = kind;
     }
     flush();
     root.children = out;

@@ -30,6 +30,7 @@ import com.waifucave.moss.phone.ui.replyPieces
 import com.waifucave.moss.phone.ui.basicPart
 import com.waifucave.moss.phone.vm.ConversationModel
 import kotlinx.coroutines.test.runTest
+import org.json.JSONObject
 import org.junit.Assert.*
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -46,6 +47,13 @@ internal val basicSamples = mapOf(
 )
 
 private fun fenced(json: String) = "```moss-bot\n$json\n```"
+
+/** An answer of three paragraphs, one with a list and one with a table. */
+private val DINNER = arrayOf("Egg fried rice. It takes ten minutes and one pan, and cold rice from yesterday works even better than fresh.",
+    "Beat two eggs, scramble them quickly in a hot pan and take them out. Fry the rice with a little oil until it starts to jump, then add the eggs back with soy sauce and a spring onion.",
+    "Want me to turn it into a shopping list?")
+private val SHOPPING = arrayOf("Not much, and you may have most of it at home.", "For two people:\n\n- 300 g cooked rice\n- 3 eggs\n- 2 spring onions\n- Soy sauce", "Shall I add the onions to your list?")
+private val TRAINS = arrayOf("There are three good ones.", "All of them are direct:\n\n| Leaves | Arrives | Price |\n|---|---|---|\n| 8:05 | 11:10 | €24 |\n| 9:35 | 12:40 | €31 |\n| 12:05 | 15:10 | €19 |", "I'd take the one at 9:35: you arrive before lunch.")
 
 /** Messages with words and components in them, a choice of two lines, and the person's answers to a bot's questions. */
 internal val chatPages: Map<String, List<ChatMessage>> = run {
@@ -69,6 +77,9 @@ internal val chatPages: Map<String, List<ChatMessage>> = run {
             "**3. Map.** Pins for places I know.",
             fenced("""{"type":"map","items":[{"title":"Mercato Centrale","caption":"Florence","lat":43.7765,"lon":11.2532},{"title":"Borough Market","caption":"London","lat":51.5055,"lon":-0.091}]}"""),
             "Photos and a coding session are the other two: I need a picture or a session to show them."),
+        "paragraphs" to said("What can I cook with eggs and rice?", *DINNER),
+        "list" to said("What do I need for it?", *SHOPPING),
+        "table" to said("Which train should I take on Friday?", *TRAINS),
         "answers" to listOf(
             ChatMessage("s_alpha#1", MessageRole.user, "Start an agent for me", SampleData.now - 90000),
             ChatMessage("s_alpha#2", MessageRole.user, QuestionAnswer.words(listOf(QuestionAnswer(folder, "Delta"), QuestionAnswer(task, "Anything"))), SampleData.now - 80000,
@@ -119,12 +130,31 @@ class BasicReplyTest {
         val picks = fenced("""{"type":"choices","items":["Dinner idea","Meal plan"]}""")
         val links = fenced("""{"type":"links","items":[{"title":"Recipes","url":"https://example.org/"}]}""")
         assertEquals(listOf("I can help with recipes.", "What are you in the mood for?", "[choices]"), pieces("I can help with recipes.\n\nWhat are you in the mood for?\n\n$picks"))
-        assertEquals(listOf("Here are the forms.", "1. Choices. Tap one.", "[choices]", "2. Links. Tap to open.", "[links]", "That's all. Ask for more."),
+        assertEquals(listOf("Here are the forms.", "1. Choices. Tap one.", "[choices]", "2. Links. Tap to open.", "[links]", "That's all.", "Ask for more."),
             pieces("Here are the forms.\n\n**1. Choices.** Tap one.\n\n$picks\n\n**2. Links.** Tap to open.\n\n$links\n\nThat's all.\n\nAsk for more."))
         assertEquals("no empty bubble", listOf("[choices]", "[links]"), pieces("$picks\n\n$links"))
         assertEquals("a list stays whole with its text", 2, pieces("Two ideas:\n\n- Soup\n- Rice\n\n$picks")!!.size)
-        assertNull("without components, one bubble as before", pieces("One.\n\nTwo."))
+        assertEquals("each paragraph a bubble", listOf("One.", "Two."), pieces("One.\n\nTwo."))
+        assertNull("one bubble", pieces("One."))
         assertNull("a malformed block is words in the bubble", pieces("Pick one.\n\n" + fenced("""{"type":"choices","items":[]}""")))
+    }
+
+    /** The table every surface keeps (bubble-cases.json): the same bubbles on the desktop, the iPhone and here. */
+    @Test fun anAnswersBubblesAreTheSharedTables() {
+        val file = generateSequence(File(System.getProperty("user.dir")!!).absoluteFile) { it.parentFile }
+            .map { File(it, "plugins/moss/plugins/conversation/bubble-cases.json") }.first { it.isFile }
+        val table = JSONObject(file.readText()).getJSONArray("cases")
+        val cases = List(table.length()) { table.getJSONObject(it) }
+        assertTrue(cases.size > 10)
+        fun strings(case: JSONObject, key: String) = case.getJSONArray(key).let { all -> List(all.length()) { all.getString(it) } }
+        // Letters and figures, without a numbered list's marks.
+        fun letters(s: String) = s.replace(Regex("(?m)^\\d+\\. "), "").filter(Char::isLetterOrDigit)
+        for (case in cases) {
+            val text = strings(case, "parts").joinToString("\n\n")
+            val drawn = replyPieces(MarkdownParser.segments(text)) ?: listOf(ReplyPiece.Words(MarkdownParser.parse(text)))
+            assertEquals(case.getString("name"), strings(case, "bubbles").map(::letters),
+                drawn.map { if (it is ReplyPiece.Words) letters(MarkdownParser.plainText(it.blocks)) else "choices" })
+        }
     }
 
     @Test fun aLinkCanOnlyOpenAnExistingCodingSession() = runTest {
