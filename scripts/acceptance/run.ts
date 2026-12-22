@@ -799,6 +799,21 @@ function hostCommandOf(argv: string[]): string {
   hostLauncher ??= startHostLauncher();
   return hostCommandViaLauncher(hostLauncher.sock, argv);
 }
+/** Where the router has put `card` in `log`, once that place has stood unchanged for a moment: a card
+ *  can be placed on the island and moved into the window a beat later as presence settles, and a person
+ *  answers it where it stands, not mid-move. */
+async function settledCardPlace(log: string, card: Card): Promise<string | undefined> {
+  const place = () => [...readLog(log).matchAll(new RegExp(`router: ${card.id} placed (\\w+)`, "g"))].at(-1)?.[1];
+  let last = place();
+  let since = Date.now();
+  await until(`the ${card.kind} card's place to settle`, scaled(15_000), async () => {
+    const p = place();
+    if (p !== last) { last = p; since = Date.now(); }
+    return p !== undefined && Date.now() - since >= scaled(600) ? true : undefined;
+  }, 200).catch(() => undefined);
+  return last;
+}
+
 /** The reviewer's B1 with a host running and MOSS Code's window focused: a card the router put in the window's conversation
  *  (Alpha's tab showing, a Browser call's tool card) and one in its strip (a plugin's OK card, no session) are each drawn in
  *  one place: by the window, never also by the host (its island or its own card), past the fallback's 2-second timer. The
@@ -847,7 +862,8 @@ async function oneCardEach(appCdp: Cdp, appLog: string, hostCdp: Cdp, hostLog: s
   const panel = await panelShowsHostTab(appCdp, appLog, hostCdp, c, viewportPressFile, session, hostLog);
   // A js call on the built-in browser with the window and the host both up: the page loads in the host (its pages stay there).
   const seen = browserFixture!.seen.length;
-  await turn(c, session, `ACCEPTANCE-CALL js ${JSON.stringify({ code: `const hostPageTab = await (await cua.browsers.get("builtin")).tabs.new(${JSON.stringify(browserFixture!.url)}); nodeRepl.write(await hostPageTab.snapshot());` })}`, 150_000, { always: true, log: appLog });
+  // The js tool's own card is pressed where the card stably stands (island or window), with Always allow.
+  await turn(c, session, `ACCEPTANCE-CALL js ${JSON.stringify({ code: `const hostPageTab = await (await cua.browsers.get("builtin")).tabs.new(${JSON.stringify(browserFixture!.url)}); nodeRepl.write(await hostPageTab.snapshot());` })}`, 150_000, { press: { cdp: appCdp, log: appLog, always: true, pick: async (card) => { const p = await settledCardPlace(appLog, card); return p === "island" || p === "elsewhere" ? { cdp: hostCdp, log: hostLog, onIsland: true } : { cdp: appCdp, log: appLog }; } } });
   await until("the bot's page loaded with the window and the host up", 60_000, () => (browserFixture!.seen.slice(seen).some((r) => r.path === "/") ? true : undefined), 300);
   if (![...hostCdp.frames.values()].some((f) => f.url.startsWith(browserFixture!.url))) await until("the bot's page in the host", 30_000, () => ([...hostCdp.frames.values()].some((f) => f.url.startsWith(browserFixture!.url)) ? true : undefined), 500);
   if ([...appCdp.frames.values()].some((f) => f.url.startsWith(browserFixture!.url))) fail("the bot's page loaded in MOSS Code's window while the host runs the pages");
@@ -1816,9 +1832,10 @@ async function turn(c: MossClient, session: string, text: string, timeoutMs = 12
               seenCards.push(always ? `a ${card.kind} card, answered with Always allow (${how})` : `a ${card.kind} card, ${how}`);
               continue;
             }
-            if (by!.inConversation === true) { const how = await pressInHerTab(by!.cdp, card, by!.log, by!.narrow === true); o.onPressed?.(how); seenCards.push(`a ${card.kind} card, ${how}`); continue; }
-            await pressApprove(by!.cdp, card, by!.log);
-            seenCards.push(`a ${card.kind} card, its Approve pressed in the window (the app signed, the broker checked the proof)`);
+            const alwaysW = (by as { always?: boolean }).always === true && card.options.some((x) => x.kind === "approve" && (x as { remember?: string }).remember === "always");
+            if (by!.inConversation === true) { const how = await pressInHerTab(by!.cdp, card, by!.log, by!.narrow === true, alwaysW ? "always" : "approve"); o.onPressed?.(how); seenCards.push(`a ${card.kind} card, ${how}`); continue; }
+            await pressApprove(by!.cdp, card, by!.log, undefined, alwaysW ? "always" : "approve");
+            seenCards.push(alwaysW ? `a ${card.kind} card, its Always allow pressed in the window (the app signed, the broker checked the proof)` : `a ${card.kind} card, its Approve pressed in the window (the app signed, the broker checked the proof)`);
             continue;
           }
           if (o.answer !== undefined) {
@@ -1920,7 +1937,8 @@ let fallbackUsed = 0;
 const PLAIN_APPROVE = ".seal-button[data-kind=approve]:not(.quiet):not([data-remember])";
 /** Thrown by `pressApprove` when its `moved` check says the card is no longer where this press looks for it (a card the router moved from the window to the host's island while the window was searched: the caller presses where the card is now). */
 class CardMoved extends Error {}
-async function pressApprove(cdp: Cdp, card: Card, appLog = join(logs, "app.log"), moved?: () => boolean): Promise<"island" | "fallback"> {
+async function pressApprove(cdp: Cdp, card: Card, appLog = join(logs, "app.log"), moved?: () => boolean, which: "approve" | "always" = "approve"): Promise<"island" | "fallback"> {
+  const BUTTON = which === "always" ? ".seal-button[data-kind=approve].quiet, .seal-button[data-kind=approve][data-remember]" : PLAIN_APPROVE;
   await appGotCard(card, appLog);
   const from = readLog(appLog).length;
   const cardSeenAt = Date.now();
@@ -2045,7 +2063,7 @@ async function pressApprove(cdp: Cdp, card: Card, appLog = join(logs, "app.log")
       }
       let first: (typeof docs)[number] | undefined;
       for (const d of docs.filter((x) => decodeURIComponent(x.url).startsWith(`${cardUrl}button:`) && !conv.has(decodeURIComponent(x.url)))) {
-        if ((await cdp.evaluate(d.session, "!!document.querySelector('.seal-button[data-kind=approve]:not(.quiet):not([data-remember]):not([data-review])')").catch(() => false)) !== true) continue;
+        if ((await cdp.evaluate(d.session, which === "always" ? "!!document.querySelector('.seal-button[data-kind=approve].quiet, .seal-button[data-kind=approve][data-remember]')" : "!!document.querySelector('.seal-button[data-kind=approve]:not(.quiet):not([data-remember]):not([data-review])')").catch(() => false)) !== true) continue;
         if ((await cdp.evaluate(d.session, "document.body.dataset.ready ?? 'none'").catch(() => "gone")) === "yes") return d;
         first ??= d;
       }
@@ -2087,7 +2105,7 @@ async function pressApprove(cdp: Cdp, card: Card, appLog = join(logs, "app.log")
       fallbackChecked = true;
     }
     const s = found.session;
-    const btn = await until("the card's Approve button", 10_000, () => cdp.centerOf(s, PLAIN_APPROVE), 300).catch(() => undefined);
+    const btn = await until("the card's Approve button", 10_000, () => cdp.centerOf(s, BUTTON), 300).catch(() => undefined);
     if (btn === undefined) { tried.push(`${isOwn ? "fallback" : "island"}: no button`); continue; }
     await cdp.send("Input.dispatchMouseEvent", { type: "mouseMoved", x: btn.x, y: btn.y, button: "none", buttons: 0 }, s).catch(() => undefined);
     // The page says when it will take a press (body[data-ready], its own gates: visible, shown long enough, the pointer in);
@@ -2313,7 +2331,8 @@ async function pressOnIsland(cdp: Cdp, card: Card, appLog = join(logs, "app.log"
  *  covered or altered by anything in the window never gets), the press must be accepted by the app and the core, and the
  *  app's fallback card must never have been drawn for it. Nothing here falls back to another surface. */
 interface FrameNode { frame: { url: string }; childFrames?: FrameNode[] }
-async function pressInConversation(cdp: Cdp, card: Card, appLog = join(logs, "app.log"), findMs = 30_000, lenient = false): Promise<string | undefined> {
+async function pressInConversation(cdp: Cdp, card: Card, appLog = join(logs, "app.log"), findMs = 30_000, lenient = false, which: "approve" | "always" = "approve"): Promise<string | undefined> {
+  const BUTTON = which === "always" ? ".seal-button[data-kind=approve].quiet, .seal-button[data-kind=approve][data-remember]" : PLAIN_APPROVE;
   await appGotCard(card, appLog);
   const from = readLog(appLog).length;
   const cardUrl = `moss-sealed://card/${encodeURIComponent(card.id)}/`;
@@ -2336,7 +2355,7 @@ async function pressInConversation(cdp: Cdp, card: Card, appLog = join(logs, "ap
       const srcs = new Set(await mine());
       for (const d of await cdp.documents()) {
         if (!srcs.has(decodeURIComponent(d.url))) continue;
-        if ((await cdp.evaluate(d.session, `!!document.querySelector(${JSON.stringify(PLAIN_APPROVE)})`).catch(() => false)) === true) return d;
+        if ((await cdp.evaluate(d.session, `!!document.querySelector(${JSON.stringify(BUTTON)})`).catch(() => false)) === true) return d;
       }
       return undefined;
     }, 300);
@@ -2351,7 +2370,7 @@ async function pressInConversation(cdp: Cdp, card: Card, appLog = join(logs, "ap
     return undefined;
   }
   const s = found!.session;
-  const btn = await until("the card's Approve button's place", 10_000, () => cdp.centerOf(s, PLAIN_APPROVE), 300);
+  const btn = await until("the card's Approve button's place", 10_000, () => cdp.centerOf(s, BUTTON), 300);
   await cdp.send("Input.dispatchMouseEvent", { type: "mouseMoved", x: btn.x, y: btn.y, button: "none", buttons: 0 }, s).catch(() => undefined);
   try {
     await until("the sealed page's ready-to-answer mark in her conversation", 15_000, async () => ((await cdp.evaluate(s, "document.body.dataset.ready ?? 'none'").catch(() => "gone")) === "yes" ? true : undefined), 100);
@@ -2393,16 +2412,16 @@ async function pressInConversation(cdp: Cdp, card: Card, appLog = join(logs, "ap
  *  ready, accepted, the fallback card never drawn); where it draws none (today the followed stream carries no card events,
  *  so the conversation has no card to place) the press goes to what the app shows instead, the island's button or the
  *  fallback card, and the line says which. */
-async function pressInHerTab(cdp: Cdp, card: Card, appLog: string, narrow = false): Promise<string> {
+async function pressInHerTab(cdp: Cdp, card: Card, appLog: string, narrow = false, which: "approve" | "always" = "approve"): Promise<string> {
   // The narrow card's diagnosis (row 42): what each document's own clock does over the 4 s from the card's arrival, and 5 s later.
   const probes = narrow ? Promise.all([probeFrames(cdp, "from its arrival", 4_000), Bun.sleep(5_000).then(() => probeFrames(cdp, "5 s after"))]) : undefined;
   try {
-    const there = await pressInConversation(cdp, card, appLog, 6_000, narrow);
+    const there = await pressInConversation(cdp, card, appLog, 6_000, narrow, which);
     if (there !== undefined) return narrow ? `${there}${cardTiming(card, appLog)}` : there;
   } finally {
     if (probes !== undefined) for (const line of await probes) console.error(`acceptance: row 42 probe ${line}`);
   }
-  const surface = await pressApprove(cdp, card, appLog);
+  const surface = await pressApprove(cdp, card, appLog, undefined, which);
   const where = surface === "island" ? "island's" : "app's fallback";
   if (narrow) return `her conversation's buttons weren't ready, so pressed on the ${where} button with her tab open (the app signed, the broker checked the proof)${cardTiming(card, appLog)}`;
   return `her conversation drew no sealed card, so pressed on the ${where} button with her tab open (the app signed, the broker checked the proof)`;
@@ -6986,6 +7005,7 @@ function exampleCtxFor(cdp: Cdp, rpc: MossClient, log: string, pickFile: string,
     // Its cards pressed in this app's window (the app that drew them logs to its own log, not the first app's).
     turn: (s, text, ms) => turn(rpc, s, text, ms, { press: { cdp, log } }),
     alwaysTurn: (s, text, ms) => turn(rpc, s, text, ms, { always: true, log }),
+    pressAlwaysTurn: (s, text, ms) => turn(rpc, s, text, ms, { press: { cdp, log, always: true } }),
     // The tool's own card is approved; the plugin's own question (a `confirm` card) is answered no.
     denyTurn: (s, text, ms) => turn(rpc, s, text, ms, { log, answer: async (card) => {
       if (card.kind === "confirm") { await deny(rpc, card, log); return `a ${card.kind} card, denied`; }
@@ -7834,6 +7854,7 @@ async function browserOnlyRun(app: { exe: string; args: string[] }, o: { withHos
       denyCard: async (id) => { const card = (await cards(rpc)).find((x) => x.id === id); if (card !== undefined) await deny(rpc, card, log); },
       turn: (s2, text, ms) => turn(rpc, s2, text, ms, { press: { cdp: cdp!, log, pick } }),
       alwaysTurn: (s2, text, ms) => (hostCdp !== undefined ? turn(rpc, s2, text, ms, { press: { cdp: cdp!, log, pick, always: true } }) : turn(rpc, s2, text, ms, { always: true, log })),
+      pressAlwaysTurn: (s2, text, ms) => turn(rpc, s2, text, ms, { press: { cdp: cdp!, log, pick, always: true } }),
       inspectTurn: (s2, text, ms, inspect) => turn(rpc, s2, text, ms, { press: { cdp: cdp!, log, pick }, inspect: async () => inspect() }),
       history: (s2) => history(rpc, s2),
       setMainFront: (front: boolean) => writeFileSync(frontFile, front ? "front" : "back"),
@@ -8085,7 +8106,8 @@ async function hostOnlyRun(app: { exe: string; args: string[] }): Promise<void> 
     const wasAppless = appless;
     appless = true;
     try {
-      await turn(c, session, `ACCEPTANCE-CALL js ${JSON.stringify({ code: `const hostPageTab = await (await cua.browsers.get("builtin")).tabs.new(${JSON.stringify(browserFixture.url)}); nodeRepl.write(await hostPageTab.snapshot());` })}`, 150_000, { always: true, log: appLogFile });
+      // No window: the card stands on the host's island; pressed there once its place has settled.
+      await turn(c, session, `ACCEPTANCE-CALL js ${JSON.stringify({ code: `const hostPageTab = await (await cua.browsers.get("builtin")).tabs.new(${JSON.stringify(browserFixture.url)}); nodeRepl.write(await hostPageTab.snapshot());` })}`, 150_000, { press: { cdp: hostCdp!, log: appLogFile, always: true, pick: async (card) => { await settledCardPlace(appLogFile, card); return { cdp: hostCdp!, log: appLogFile, onIsland: true }; } } });
     } finally { appless = wasAppless; }
     // The open answers as the page starts loading: the request comes a moment later.
     await until("the fixture site's request from the bot's tab", 30_000, () => (browserFixture!.seen.some((r) => r.path === "/") ? true : undefined), 200).catch(() => undefined);

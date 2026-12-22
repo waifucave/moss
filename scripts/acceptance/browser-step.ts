@@ -131,30 +131,38 @@ export async function browserStep(ctx: ExampleCtx, session: string, fixture: Bro
     jsListed = true;
   } catch { /* not listed here: said below */ }
   if (!jsListed) return "not run: no OpenSky plugin lists js in this run (on a macOS source run its helper app is not built)";
-  const jsCall = async (code: string, opts: { always?: boolean } = {}) => {
+  const jsCall = async (code: string, opts: { always?: boolean; pressAlways?: boolean } = {}) => {
     const r = await callTurn(ctx, session, "js", { code }, opts);
     return { text: r.result.text.replace(/\s+/g, " ").trim(), isError: r.result.isError, cards: r.cards };
   };
-  // 1. Open the fixture page in the session's own built-in tab.
-  const opened = await jsCall(`const browser = await cua.browsers.get("builtin");\nconst fixtureTab = await browser.tabs.new(${JSON.stringify(fixture.url)});\nnodeRepl.write("TABID:" + fixtureTab.id);\nnodeRepl.write(await fixtureTab.snapshot());`);
+  const noCards = (what: string, r: { cards: string[] }) => { if (r.cards.length > 0) fail(`${what} (looking) raised ${r.cards.length} card(s): ${r.cards.join("; ")}`); };
+  // 1. Open the fixture page in the session's own built-in tab. The first js call of the session raises
+  // the js tool's own one card ("may this bot use the browser"), pressed here with Always allow for real;
+  // from then on looking calls raise none, as the Browser tool's looking verbs did.
+  const opened = await jsCall(`const browser = await cua.browsers.get("builtin");\nconst fixtureTab = await browser.tabs.new(${JSON.stringify(fixture.url)});\nnodeRepl.write("TABID:" + fixtureTab.id);\nnodeRepl.write(await fixtureTab.snapshot());`, { pressAlways: true });
+  if (opened.cards.length !== 1) fail(`open: the first js call raised ${opened.cards.length} card(s), expected exactly one (the js tool's own): ${opened.cards.join("; ") || "none"}`);
   if (opened.isError) fail(`open: ${opened.text.slice(0, 300)}`);
   const tabId = /TABID:(\S+)/.exec(opened.text)?.[1];
   if (tabId === undefined) fail(`open gave no tab id: ${opened.text.slice(0, 300)}`);
   lines.push(`open: ${opened.text.slice(0, 80)}`);
   // 2. Read it: its heading and its link and field as elements.
   const read = await jsCall("nodeRepl.write(await fixtureTab.snapshot());");
+  noCards("read", read);
   if (read.isError || !/Browser fixture home/.test(read.text) || !/Go to the second page/.test(read.text) || !/Name/.test(read.text)) fail(`read: ${read.text.slice(0, 400)}`);
   lines.push("read: the heading, the link and the field");
   // 3. A picture of it.
   const shot = await jsCall("const s = await fixtureTab.screenshot(); nodeRepl.write(s.width + \"x\" + s.height);");
+  noCards("screenshot", shot);
   if (shot.isError) fail(`screenshot: ${shot.text.slice(0, 300)}`);
   lines.push(`screenshot: ${shot.text.slice(0, 60)}`);
   // 4. Navigate it (the same tab), and read the second page.
   const nav = await jsCall(`await fixtureTab.goto(${JSON.stringify(`${fixture.url}second`)}); nodeRepl.write(await fixtureTab.snapshot());`);
+  noCards("navigate", nav);
   if (nav.isError) fail(`navigate: ${nav.text.slice(0, 300)}`);
   if (!/Browser fixture second page/.test(nav.text)) fail(`read after navigate: ${nav.text.slice(0, 400)}`);
   lines.push("navigate: the second page");
   const tabs = await jsCall("nodeRepl.write((await cua.listTabs()).map((t) => t.id).join(\",\"));");
+  noCards("tabs", tabs);
   if (tabs.isError || !tabs.text.includes(tabId!)) fail(`tabs: the session's tabs should name ${tabId}: ${tabs.text.slice(0, 300)}`);
   lines.push("one tab");
   // 5. The server saw a real browser's requests, and only for the fixture's own paths.
@@ -166,6 +174,7 @@ export async function browserStep(ctx: ExampleCtx, session: string, fixture: Bro
   //    reaches it (its dev servers, SESSION_POLICY), as the filter's rule says.
   const before = fixture.seen.length;
   const loop = await jsCall(`try { await fixtureTab.goto(${JSON.stringify(fixture.loopbackUrl)}); nodeRepl.write("REACHED"); } catch (e) { nodeRepl.write("REFUSED:" + e.message); }`);
+  noCards("loopback navigate", loop);
   if (tabOwner.kind !== "bot") for (const end = Date.now() + scaled(10_000); fixture.seen.length <= before && Date.now() < end;) await sleep(100);
   const reached = fixture.seen.length > before;
   if (tabOwner.kind === "bot") {
@@ -199,7 +208,7 @@ export async function browserStep(ctx: ExampleCtx, session: string, fixture: Bro
   const ref = await buttonRef(fixture.url);
   const first = await jsCall(`await fixtureTab.click({ element_index: ${ref} }); nodeRepl.write(await fixtureTab.snapshot());`, { always: true });
   if (first.isError) fail(`the first click: ${first.text.slice(0, 300)}`);
-  if (first.cards.length === 0) fail(`the first click on a site raised no card (${first.text.slice(0, 200)})`);
+  if (first.cards.length !== 1) fail(`the first click on a site raised ${first.cards.length} card(s), expected exactly one (the broker's per-site card; the js tool's own was answered at open): ${first.cards.join("; ") || "none"}`);
   const afterClick = await jsCall("nodeRepl.write(await fixtureTab.snapshot());");
   if (afterClick.isError || !/hello was clicked/.test(afterClick.text)) fail(`the first click did not reach the button: the page reads ${afterClick.text.slice(0, 300)}; the click said: ${first.text.slice(0, 200)}; the fixture's last requests: ${fixture.seen.slice(-6).map((r) => r.path).join(" ")}`);
   const again = await jsCall(`await fixtureTab.click({ element_index: ${ref} }); nodeRepl.write("clicked again");`);
