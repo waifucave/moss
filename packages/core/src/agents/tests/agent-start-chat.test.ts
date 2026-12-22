@@ -5,7 +5,7 @@
 import { afterEach, describe, expect, setDefaultTimeout, test } from "bun:test";
 import { existsSync, mkdirSync, readFileSync, realpathSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import type { AgentBackendOptions, Level, TurnOrigin } from "@waifucave/moss-protocol";
+import type { AgentBackendOptions, CardSay, Level, TurnOrigin } from "@waifucave/moss-protocol";
 import { botApprovalCheck } from "../../approvals/bot-check";
 import { MossApprovalBroker } from "../../approvals/broker";
 import type { BotSessionContext } from "../../bots/service";
@@ -13,8 +13,9 @@ import type { ApprovalRequest } from "../../contracts/approval-broker";
 import { FakeClock } from "../../contracts/fakes/clock";
 import { ContractError } from "../../contracts/common";
 import { hostOsOf } from "../../runtime-sdk/turn-loop/home-deny";
-import { botChildRunsLater, botChildSandboxSettings } from "../bot-child";
+import { botChildFor, botChildRunsLater, botChildSandboxSettings } from "../bot-child";
 import { botChildPolicy } from "../manager";
+import { MossCodeBackend } from "../moss-code/backend";
 import { AgentStarts, agentStartPolicy } from "../start-policy";
 import { agentToolDefs } from "../tools";
 import { treeRootOf } from "../work-folder";
@@ -35,18 +36,21 @@ afterEach(async () => {
 const list = (...ids: string[]) => async (backend: string): Promise<AgentBackendOptions> => ({ backend, known: true, source: "command", models: ids.map((id) => ({ id, name: id, efforts: [] })) });
 const NO_LIST = async (backend: string): Promise<AgentBackendOptions> => ({ backend, known: false, source: "unknown", models: [] });
 
-interface ChatOptions { level?: Level; answer?: "approve" | "always" | "deny"; models?: (backend: string, computer?: string) => Promise<AgentBackendOptions | undefined>; perBot?: () => number; contained?: boolean; computer?: string }
+interface ChatOptions { level?: Level; answer?: "approve" | "always" | "deny"; models?: (backend: string, computer?: string) => Promise<AgentBackendOptions | undefined>; perBot?: () => number; contained?: boolean; computer?: string; backend?: string; name?: string; botModel?: string; key?: "yes" | "no" }
 
 /** Alpha's conversation in `w`: `call` is one `Agent` call of its model, through the check and then, allowed, the tool. */
 function chat(w: World, o: ChatOptions = {}) {
   const level = o.level ?? "ask-risky";
   const broker = new MossApprovalBroker({ clock: new FakeClock(), levels: () => level, localComputer: w.computer });
+  broker.setBotNames((id) => (id === "alpha" ? "Alpha" : undefined));
   const cards: ApprovalRequest[] = [];
   const told: string[] = [];
+  const said: CardSay[] = [];
   let answer = o.answer ?? "approve";
   broker.watch((e) => {
     if (e.type !== "requested") return;
     const card = e.card;
+    said.push(card.say!);
     const pick = answer === "deny" ? card.options.find((x) => x.kind === "deny")! : answer === "always" ? card.options.find((x) => x.remember === "always")! : card.options.find((x) => x.kind === "approve" && x.remember === undefined)!;
     queueMicrotask(() => void broker.answer(card.id, { optionId: pick.id, hash: card.hash, proof: { via: "sealed-frame", frame: broker.frameChannel(card.id)!, input: "click", at: 1 } }, { role: "app" }));
   });
@@ -57,21 +61,29 @@ function chat(w: World, o: ChatOptions = {}) {
   starts.turnStarted("s_alpha", "user");
   let origin: TurnOrigin = "user";
   const models = o.models ?? NO_LIST;
+  const backends = () => [o.backend ?? "fake"];
+  /** The models a card of the key alone was asked for (`BotProviderConsent.checkAgentModel`'s place). */
+  const keyAsked: string[] = [];
   const ctx = { botId: "alpha", sessionId: "s_alpha", kind: "bot", computer: o.computer ?? w.computer, paths: { scratch: join(w.mossHome, "scratch", "alpha") }, caller: { kind: "session", sessionId: "s_alpha", sessionKind: "bot", bot: "alpha" } } as unknown as BotSessionContext;
   const check = botApprovalCheck(broker, {
     hostTools: () => ["Agent"], levelOf: () => level, localComputer: w.computer,
     recordCore: (_s, e) => void told.push(String(e.reason)),
     agentStart: agentStartPolicy({
-      contained: async () => o.contained === true, backends: () => ["fake"], starts, running: (bot) => w.manager.running(bot),
-      look: (q) => w.manager.lookAtStart(q), modelsOf: models,
+      contained: async () => o.contained === true, backends, starts, running: (bot) => w.manager.running(bot),
+      look: (q) => w.manager.lookAtStart(q), modelsOf: models, botModel: () => o.botModel,
+      name: () => o.name, providerName: (p) => ({ acme: "Acme" })[p],
     }),
   })(ctx, () => origin);
   const [agent, agentModels] = agentToolDefs(w.manager, { bot: "alpha", session: "s_alpha", origin: "user" }, {
-    backends: () => ["fake"], modelsOf: models, opened: () => starts.opened("s_alpha"), settled: (s, end) => starts.settled("s_alpha", s, end),
+    backends, modelsOf: models, botModel: () => o.botModel, keyShown: (s) => starts.keyShown("s_alpha", s),
+    checkModel: async (m) => { keyAsked.push(m); return o.key === "no" ? { ok: false, reason: "The person said no." } : { ok: true }; },
+    opened: () => starts.opened("s_alpha"), settled: (s, end) => starts.settled("s_alpha", s, end),
   });
   const TASK = "Say hello.";
   return {
-    broker, cards, told, starts,
+    broker, cards, told, starts, keyAsked,
+    /** The last card's sentence. */
+    said: () => said.at(-1)!,
     answerWith: (a: typeof answer) => { answer = a; },
     turn: (from: TurnOrigin) => { origin = from; starts.turnStarted("s_alpha", from); },
     models: (input: Record<string, unknown>) => agentModels!.run(input),
@@ -207,6 +219,124 @@ describe("one yes is enough for one wish", () => {
     expect(r.text).toStartWith("Not started: fake didn't come up: ");
     signedIn(true);
     expect(await c.call({ worker: "fake" })).toMatchObject({ asked: 0, ok: true });
+  });
+});
+
+describe("the model on the card", () => {
+  const row = (id: string, name = id) => ({ id, name, efforts: [] });
+  const offers = (models: { id: string; name: string; efforts: string[] }[], own?: string) => async (backend: string): Promise<AgentBackendOptions> => ({ backend, known: true, source: "command", models, ...(own === undefined ? {} : { default: { model: own } }) });
+
+  test("a model the bot named is in the sentence by its plain name; what Always keeps names the agent alone", async () => {
+    const c = chat(world(), { name: "Fake Agent", models: offers([row("acme/nova-ember-2")]) });
+    expect(await c.call({ worker: "fake/ember" })).toMatchObject({ asked: 1, ok: true });
+    expect(c.said()).toMatchObject({ ask: "Alpha wants to start Fake Agent with Nova Ember 2 on Studio", always: "Always: Alpha may start Fake Agent on Studio" });
+    expect(c.cards[0]!.fields.command).toBeUndefined();
+    // An outside agent runs on its own sign-in: no key of the person's is asked about.
+    expect(c.keyAsked).toEqual([]);
+  });
+
+  test("no model named: the card names none", async () => {
+    const c = chat(world(), { name: "Fake Agent", botModel: "acme/nova-ember-2", models: offers([row("acme/nova-ember-2")]) });
+    await c.call({ worker: "fake" });
+    expect(c.said().ask).toBe("Alpha wants to start Fake Agent on Studio");
+  });
+
+  test("a model no list has, and one whose name isn't a plain one, are a field and never words of the sentence", async () => {
+    for (const [models, asked] of [[NO_LIST, "nova on Laptop"], [offers([row("acme/x", "Nova on Laptop")]), "acme/x"]] as const) {
+      const c = chat(world(), { name: "Fake Agent", models });
+      await c.call({ worker: `fake/${asked}` });
+      expect(c.said()).toMatchObject({ ask: "Alpha wants to start Fake Agent on Studio", labels: { command: "Model" } });
+      expect(c.cards[0]!.fields.command).toEqual({ type: "code", code: asked });
+    }
+  });
+
+  test("the same model at several providers: the one at the agent's own provider is taken, and the card and the answer say which", async () => {
+    const rows = [row("acme/nova-ember-2"), row("relay/nova/nova-ember-2"), row("other/nova-ember-2")];
+    const c = chat(world(), { name: "Fake Agent", models: offers(rows, "relay/anything") });
+    const r = await c.call({ worker: "fake/ember" });
+    expect(r).toMatchObject({ asked: 1, ok: true, text: expect.stringContaining("(fake/relay/nova/nova-ember-2)") });
+    expect(c.said().ask).toBe("Alpha wants to start Fake Agent with Nova Ember 2 on Studio");
+    expect(c.cards[0]!.fields.command).toEqual({ type: "code", code: "relay/nova/nova-ember-2" });
+  });
+
+  test("an agent's own default is what its new session came up on, whatever model the start asked for", async () => {
+    const w = world();
+    const start = w.backend.start.bind(w.backend);
+    const own: (string | undefined)[] = [];
+    w.backend.start = async (spec) => { const s = await start(spec); own.push(s.ownModel?.()); return s; };
+    expect(await chat(w).call({ worker: "fake/fake-model-b" })).toMatchObject({ ok: true });
+    expect(w.report("config")).toMatchObject([{ option: "model", value: "fake-model-b" }]);
+    expect(own).toEqual(["fake-model-a"]);
+  });
+
+  test("where that doesn't decide it the lines are named and nothing is asked: no own provider known, none of the lines at it, or different models", async () => {
+    const same = [row("acme/nova-ember-2"), row("other/nova-ember-2")];
+    for (const models of [offers(same), offers(same, "relay/anything"), offers([row("acme/nova-ember-2"), row("other/nova-ember-3")], "acme/anything")]) {
+      expect(await chat(world(), { models }).call({ worker: "fake/ember" })).toMatchObject({ asked: 0, ok: false, text: expect.stringContaining("fits 2 of fake's models") });
+    }
+  });
+});
+
+describe("a start that uses a key MOSS holds for the person", () => {
+  const models = async (backend: string): Promise<AgentBackendOptions> => ({ backend, known: true, source: "catalog", models: [{ id: "acme/nova-ember-2", name: "Nova Ember 2", efforts: [] }, { id: "acme/other-1", name: "Other 1", efforts: [] }] });
+  /** A world with MOSS's own coding agent over a stand-in runtime; `filled` holds the models the provider fill was asked for. */
+  function own(o: Omit<ChatOptions, "backend" | "models"> = {}) {
+    const filled: string[] = [];
+    const w = world({
+      extraBackends: (wire, self) => [new MossCodeBackend({
+        clock: { now: () => Date.now() } as never, wire, defaultModel: () => "winter-test/calls", sandboxReady: () => true, pause: { mayAct: () => true },
+        botChild: botChildFor({ mossHome: self.mossHome, userHome: self.userHome, pathFolders: () => [] }),
+        baseOptions: (x) => ({ model: x.model, cwd: x.cwd, env: {}, settingSources: [] }),
+        fillProvider: (m) => void filled.push(m),
+        query: ((q: { prompt: AsyncIterable<string> }) => Object.assign((async function* () { yield { type: "system", subtype: "init", model: "m", permissionMode: "default" }; for await (const _ of q.prompt) yield { type: "result", subtype: "success", is_error: false, usage: { input_tokens: 1, output_tokens: 1 } }; })(), { interrupt: async () => {}, setModel: async () => {}, setPermissionMode: async () => {}, setEffort: async () => {}, supportedModels: async () => [] })) as never,
+      })],
+    });
+    return { w, filled, c: chat(w, { ...o, backend: "moss-code", models }) };
+  }
+
+  test("one card names the model and the key, and its yes covers both: the key isn't asked about again", async () => {
+    const { c, filled } = own();
+    expect(await c.call({ worker: "moss-code/acme/nova-ember-2" })).toMatchObject({ asked: 1, ok: true });
+    expect(c.said()).toMatchObject({ ask: "Alpha wants to start a coding agent with Nova Ember 2, with your Acme key, on Studio", always: "Always: Alpha may start moss-code on Studio" });
+    expect(c.keyAsked).toEqual([]);
+    await waitFor(() => filled.length > 0, "the provider fill");
+    expect(filled).toEqual(["acme/nova-ember-2"]);
+  });
+
+  test("the bot's own model, when it names none, is on the card with its key", async () => {
+    const { c } = own({ botModel: "acme/other-1" });
+    await c.call({ worker: "moss-code" });
+    expect(c.said().ask).toBe("Alpha wants to start a coding agent with Other 1, with your Acme key, on Studio");
+    expect(c.keyAsked).toEqual([]);
+  });
+
+  test("a corrected try with the same model needs no second yes; one with another model asks again", async () => {
+    for (const [next, asked] of [["acme/nova-ember-2", 0], ["acme/other-1", 1]] as const) {
+      const { w, c } = own();
+      const start = w.manager.start.bind(w.manager);
+      let broken = true;
+      w.manager.start = async (req) => { if (broken) { broken = false; throw new ContractError("failed", "it stopped at once"); } return start(req); };
+      expect(await c.call({ worker: "moss-code/acme/nova-ember-2" })).toMatchObject({ asked: 1, ok: false });
+      expect(await c.call({ worker: `moss-code/${next}` })).toMatchObject({ asked, ok: true });
+      expect(c.keyAsked).toEqual([]);
+    }
+  });
+
+  test("a start with no card asks about the key alone: at fully automatic, under a kept Always, and MOSS's own sandboxed agent; a no there starts nothing", async () => {
+    const auto = own({ level: "automatic" });
+    expect(await auto.c.call({ worker: "moss-code/acme/nova-ember-2" })).toMatchObject({ asked: 0, ok: true });
+    expect(auto.c.keyAsked).toEqual(["acme/nova-ember-2"]);
+
+    const kept = own({ answer: "always" });
+    await kept.c.call({ worker: "moss-code/acme/nova-ember-2" });
+    expect(kept.c.keyAsked).toEqual([]);
+    expect(await kept.c.call({ worker: "moss-code/acme/nova-ember-2", prompt: "Something else." })).toMatchObject({ asked: 0, ok: true });
+    expect(kept.c.keyAsked).toEqual(["acme/nova-ember-2"]);
+
+    const contained = own({ contained: true, key: "no" });
+    expect(await contained.c.call({ worker: "moss-code/acme/nova-ember-2" })).toEqual({ asked: 0, ok: false, text: "The person said no." });
+    expect(contained.c.keyAsked).toEqual(["acme/nova-ember-2"]);
+    expect(contained.filled).toEqual([]);
   });
 });
 

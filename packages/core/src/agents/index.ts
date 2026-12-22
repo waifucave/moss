@@ -259,7 +259,7 @@ export function createAgents(o: AgentsOptions): { manager: AgentManager; moss: B
     ...(o.depths ? { depths: o.depths } : {}),
     ...(o.log ? { log: o.log } : {}),
     modelsReported: (b, s) => {
-      if (b instanceof AcpAgentBackend) lists.noteSession(b.id, reportedModels(s.configOptions?.(), b.quirks.config));
+      if (b instanceof AcpAgentBackend) lists.noteSession(b.id, reportedModels(s.configOptions?.(), b.quirks.config), s.ownModel?.());
     },
   });
   const wire = (id: string) => manager.wire(id);

@@ -30,14 +30,21 @@
 //   refused by the approval check where a card would show it, never at fully automatic.
 // * **One yes for one wish** (`AgentStarts.covered`): when the start the person allowed on its card failed by itself, the same bot's
 //   next try in the same turn raises no card while it is no wider than what they allowed: the same agent, the same environment,
-//   the same task word for word, and the same folder or the bot's own work folder. The model and the effort may differ (the
-//   card shows neither). The level and every check above still stand, and a start that ran uses the yes up.
+//   the same task word for word, and the same folder or the bot's own work folder. The effort may differ, and so may the model,
+//   except where the start uses a key MOSS holds: then another model is another wish. The level and every check above still
+//   stand, and a start that ran uses the yes up.
+// * **One card says all of it** (the controller, 2026-12-22): the start's card names the model where one was named and, where the
+//   start uses a key MOSS holds for the person (`storedKeyOf`: MOSS's own agents only), that key; the yes on it is for that model
+//   and key in this one start (`keyShown`), and keeps nothing. A start with no card (the level, a kept rule, MOSS's own sandboxed
+//   agents) asks for the key alone, as the provider check always has (`bots/provider-consent.ts`).
 // * **One level:** an agent's own tools have no `Agent` (the in-process and moss-code tool lists, the bridge's tools),
 //   and only a bot's session is offered it.
 import type { TurnOrigin } from "@waifucave/moss-protocol";
 import type { AgentStartClass } from "../approvals/bot-check";
 import type { BotSessionContext } from "../bots/service";
-import { callRefusal, checkAgentStart, splitWorker, type CheckedStart, type StartCheckOptions } from "./start-check";
+import { listedModelName } from "../approvals/title-name";
+import { RESERVED_BACKEND_IDS } from "./plugin-backends";
+import { callRefusal, checkAgentStart, modelName, splitWorker, type CheckedStart, type StartCheckOptions } from "./start-check";
 import { agentTaskText, type AgentDefinitionView } from "./tools";
 import { AGENTS_PER_BOT_DEFAULT, AGENTS_PER_BOT_TITLE } from "../settings";
 
@@ -48,8 +55,9 @@ export const agentLimits = (perBot: number): { running: number; turn: number; ro
   ({ running: perBot, turn: perBot, routineRun: perBot, userMessage: perBot * STARTS_PER_MESSAGE_FACTOR });
 export { AGENT_TASK_CARD_MAX } from "../approvals/bot-check";
 
-/** What a start's card said yes to: the agent, the environment, the whole task and (never shown) its folder. */
-export interface AgentWish { backend: string; computer: string; text: string; root: string }
+/** What a start's card said yes to: the agent, the environment, the whole task and (never shown) its folder. `key`: the model, where
+ *  the card also said it runs with a key MOSS holds. */
+export interface AgentWish { backend: string; computer: string; text: string; root: string; key?: string }
 
 /** The starts' budgets: each session's this turn, and each root conversation's since the user last spoke (or, for a
  *  routine's run, in the whole run). */
@@ -98,6 +106,11 @@ export class AgentStarts {
     if (w === undefined) return false;
     w.open = false;
     return true;
+  }
+
+  /** Whether the card the person said yes to for this start named its model with the key it uses (`wish.key`). */
+  keyShown(session: string, wish: Omit<AgentWish, "root">): boolean {
+    return wish.key !== undefined && (this.#wishes.get(session) ?? []).some((w) => !w.open && sameWish(w, wish));
   }
 
   /** How a start that was taken ended: `ran`, its agent came up; else it is given back, and unless that was the person's own act
@@ -175,7 +188,7 @@ export class AgentStarts {
   }
 }
 
-const sameWish = (a: Omit<AgentWish, "root">, b: Omit<AgentWish, "root">): boolean => a.backend === b.backend && a.computer === b.computer && a.text === b.text;
+const sameWish = (a: Omit<AgentWish, "root">, b: Omit<AgentWish, "root">): boolean => a.backend === b.backend && a.computer === b.computer && a.text === b.text && a.key === b.key;
 const RAISE_IT = `the person can raise "${AGENTS_PER_BOT_TITLE}" in Settings`;
 
 export interface AgentStartPolicyOptions {
@@ -193,6 +206,23 @@ export interface AgentStartPolicyOptions {
   /** The environment and the folder a start gets there (`AgentManager.lookAtStart`), and the models an agent offers there. */
   look?: StartCheckOptions["look"];
   modelsOf?: StartCheckOptions["modelsOf"];
+  /** The bot's own model now, as the tool reads it (`AgentToolOptions.botModel`). */
+  botModel?: (ctx: BotSessionContext) => string | undefined;
+  /** A provider's name where a sentence of the engine's may carry it; undefined: it is a field. */
+  providerName?: (provider: string) => string | undefined;
+}
+
+/** The model a start's card shows: named in the sentence only from the agent's own list, and only where the agent itself is
+ *  (`listedModelName`); a bot's own words for one, and any other name, are a field. */
+function shownModel(place: CheckedStart, trusted: boolean, providerName: AgentStartPolicyOptions["providerName"]): Extract<AgentStartClass, { kind: "card" }>["model"] {
+  const runs = place.runs;
+  if (runs === undefined || (place.model === undefined && place.key === undefined)) return undefined;
+  const name = trusted && runs.row !== undefined ? listedModelName(runs.row.id, modelName(runs.row)) : undefined;
+  const provider = place.key === undefined ? undefined : providerName?.(place.key);
+  return {
+    id: runs.model, ...(name === undefined ? {} : { name }), ...(runs.taken === true ? { taken: true as const } : {}),
+    ...(place.key === undefined ? {} : { key: { provider: place.key, ...(provider === undefined ? {} : { name: provider }) } }),
+  };
 }
 
 /** The turns a contained start may come from: the user's, an agent's report, a routine's run. */
@@ -238,7 +268,7 @@ export function agentStartPolicy(o: AgentStartPolicyOptions): (ctx: BotSessionCo
       place = await checkAgentStart({
         worker: input.worker as string, ...(typeof input.root === "string" && input.root.trim() !== "" ? { root: input.root } : {}),
         ...(typeof input.computer === "string" && input.computer !== "" ? { computer: input.computer } : {}), ...(typeof input.effort === "string" && input.effort !== "" ? { effort: input.effort } : {}),
-      }, { bot: ctx.botId, ...(o.look === undefined ? {} : { look: o.look }), ...(o.modelsOf === undefined ? {} : { modelsOf: o.modelsOf }) });
+      }, { bot: ctx.botId, ...(o.look === undefined ? {} : { look: o.look }), ...(o.modelsOf === undefined ? {} : { modelsOf: o.modelsOf }), ...(o.botModel === undefined ? {} : { botModel: () => o.botModel!(ctx) }) });
     } catch (err) {
       // The bot's to put right, at once: the person isn't told of each try.
       return refused(`Not started: ${err instanceof Error ? err.message : String(err)}.`, { quiet: true });
@@ -246,7 +276,7 @@ export function agentStartPolicy(o: AgentStartPolicyOptions): (ctx: BotSessionCo
     const computer = place.computer === "" ? ctx.computer : place.computer;
     // The call as it was checked is the call that runs.
     const call = { ...input, worker: place.worker, root: place.root, ...(place.computer === "" ? {} : { computer: place.computer }) };
-    const wish: AgentWish = { backend, computer, text, root: place.root };
+    const wish: AgentWish = { backend, computer, text, root: place.root, ...(place.key === undefined ? {} : { key: place.runs!.model }) };
     const take = (): string | undefined => {
       const took = o.starts.take(ctx.sessionId, side);
       return took.ok ? undefined : `Not started: ${took.why}.`;
@@ -254,8 +284,9 @@ export function agentStartPolicy(o: AgentStartPolicyOptions): (ctx: BotSessionCo
     // An outside agent's start is taken from the budgets by the approval check only once it is allowed: a declined start never uses one up.
     if (!contained) {
       const shown = o.name?.(backend);
+      const model = shownModel(place, shown !== undefined || RESERVED_BACKEND_IDS.has(backend), o.providerName);
       return {
-        kind: "card", backend, ...(shown === undefined ? {} : { name: shown }), text, computer, call, take,
+        kind: "card", backend, ...(shown === undefined ? {} : { name: shown }), ...(model === undefined ? {} : { model }), text, computer, call, take,
         covered: () => o.starts.covered(ctx.sessionId, wish, place.own === true), allowed: () => o.starts.allowed(ctx.sessionId, wish),
       };
     }

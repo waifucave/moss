@@ -196,6 +196,7 @@ export class AcpAgentSession implements AgentSession {
   #readOnly = false;
   /** The mode before the read-only one, to switch back to. */
   #modeBefore: string | undefined;
+  #ownModel: string | undefined;
   /** ACP's session modes (`modes` at `session/new`, `current_mode_update`), for agents that offer no `mode` option. */
   #modes: { available: string[]; current?: string } | undefined;
   #permission: ((ask: AgentPermissionAsk, childSignal?: AbortSignal) => Promise<AgentPermissionAnswer>) | undefined;
@@ -284,6 +285,10 @@ export class AcpAgentSession implements AgentSession {
 
   configOptions(): readonly ConfigOption[] {
     return this.#config;
+  }
+
+  ownModel(): string | undefined {
+    return this.#ownModel;
   }
 
   /** The options as the agent names them: its own name for each option and each value (the SDK's `ConfigOption` keeps
@@ -396,6 +401,8 @@ export class AcpAgentSession implements AgentSession {
       this.#modes = { available, ...(current ? { current } : {}) };
     }
     await this.#setBackLeftovers();
+    // What the agent chose for a new session, before MOSS sets anything: its own default.
+    if (!opts.reattach) this.#ownModel = this.#config.find((c) => (this.#quirks.config.modelOption !== null && c.id === this.#quirks.config.modelOption) || c.category === "model")?.currentValue;
     if (this.#modeFloor) await this.#holdModeFloor(this.#modeFloor(this.#level));
     if (opts.readOnly) await this.setReadOnly(true);
     if (opts.model !== undefined) await this.setConfig("model", opts.model);

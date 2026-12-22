@@ -3,8 +3,7 @@
 // (lane A, with lane D for the bot's session). `SendMessage` and `ListAgents` are the bot's own tools (lane D's
 // bots/tools.ts, the controller's ruling: one `ListAgents`): `SendMessage` reaches an agent through the
 // session host, as it reaches any session, and `ListAgents` lists the agents from `AgentManager.sessionHooks().agents`.
-import { RESERVED_BACKEND_IDS } from "./plugin-backends";
-import { callRefusal, checkAgentStart, listedAs, modelName, modelsMeant, splitWorker, type CheckedStart } from "./start-check";
+import { callRefusal, checkAgentStart, listedAs, modelName, modelsMeant, splitWorker, storedKeyOf, type CheckedStart } from "./start-check";
 import { ContractError, isContractError } from "../contracts/common";
 import type { AgentBackendOptions, BackendModelOption, Level, TurnOrigin } from "@waifucave/moss-protocol";
 import type { AgentManager } from "./manager";
@@ -48,7 +47,8 @@ export interface AgentToolOptions {
    *  background (macOS and Linux, where the runtime's own background commands are not stopped through it). */
   stopReaches?: "background" | "approved";
   /** Whether the bot may start an agent on `model` (lane D's provider check, #311 S1): a provider the user didn't
-   *  choose or allow for the bot asks the user first, and a no refuses the call. */
+   *  choose or allow for the bot asks the user first, and a no refuses the call. Asked only of a start that uses a key MOSS
+   *  holds (`storedKeyOf`), and not where the start's own card said so (`keyShown`). */
   checkModel?: (model: string) => Promise<{ ok: true } | { ok: false; reason: string }>;
   /** A plugin's agent definition by the name Glossary gives it (`<plugin>:<id>`). It brings words only (the
    *  controller's ruling): its instructions go before the bot's brief, and nothing else of it is taken; the backend,
@@ -62,7 +62,9 @@ export interface AgentToolOptions {
    *  `worker` takes; without it `Agent` passes the model on as given. */
   modelsOf?: (backend: string, computer?: string) => Promise<AgentBackendOptions | undefined>;
   /** How a start that was allowed ended (`AgentStarts.settled`): its agent came up, or it never ran and is given back. */
-  settled?: (start: { backend: string; computer: string; text: string }, end: { ran: boolean; theirs?: boolean; unopened?: boolean }) => void;
+  settled?: (start: { backend: string; computer: string; text: string; key?: string }, end: { ran: boolean; theirs?: boolean; unopened?: boolean }) => void;
+  /** Whether the card the person said yes to for this start already named the model and the key it uses (`AgentStarts.keyShown`). */
+  keyShown?: (start: { backend: string; computer: string; text: string; key: string }) => boolean;
   /** Its session is open (`AgentStarts.opened`). */
   opened?: () => void;
 }
@@ -135,7 +137,7 @@ export function agentToolDefs(manager: AgentManager, caller: AgentToolCaller, op
         "with SendMessage becomes its next prompt. Write the prompt as a complete brief: the agent sees nothing of this",
         "conversation. `worker` names the agent and its model in one line: \"<agent>\" for its default model, or",
         "\"<agent>/<model>\" from a line AgentModels lists (it starts nothing); a part of a model's name that only one of them",
-        "has is enough (\"opencode/ember\"). A model's faster modes, where its provider offers them, are lines of their own",
+        "has is enough (\"acme/ember\"). A model's faster modes, where its provider offers them, are lines of their own",
         "(\"moss-code/anthropic/claude-opus-5-5-fast\"). Leave root out unless the task is about a certain folder: the agent",
         "then works in your own work folder. A refusal says what to do instead; nobody was asked for it. How many agents you",
         "may have at once is the person's setting \"Agents per bot\": change it only when they ask you to.",
@@ -169,8 +171,14 @@ export function agentToolDefs(manager: AgentManager, caller: AgentToolCaller, op
         const { agent: backend } = splitWorker(worker);
         if (backends.length > 0 && !backends.includes(backend)) return fail(new ContractError("invalid", `no agent ${backend.slice(0, 64)} here (${backends.join(", ")}); AgentModels lists each one's lines`));
         let place: CheckedStart | undefined;
+        // What the approval check knows this start by; its line is exact by now, so its key is known before it is looked at again.
+        const wish = () => {
+          const runs = place?.runs?.model ?? splitWorker(worker).model ?? opts.botModel?.();
+          const key = storedKeyOf(backend, runs) === undefined ? undefined : runs;
+          return { backend, computer: place?.computer ?? str(input, "computer") ?? "", text: prompt, ...(key === undefined ? {} : { key }) };
+        };
         const settle = (end: { ran: boolean; theirs?: boolean; unopened?: boolean }): void => {
-          try { opts.settled?.({ backend, computer: place?.computer ?? str(input, "computer") ?? "", text: prompt }, end); } catch { /* the count is a convenience */ }
+          try { opts.settled?.(wish(), end); } catch { /* the count is a convenience */ }
         };
         let r: Awaited<ReturnType<AgentManager["start"]>>;
         let model: string | undefined;
@@ -180,12 +188,13 @@ export function agentToolDefs(manager: AgentManager, caller: AgentToolCaller, op
           const computer = str(input, "computer");
           // What the approval check found before any card, looked at again now that it starts.
           place = await checkAgentStart({ worker, ...(root === undefined ? {} : { root }), ...(computer === undefined ? {} : { computer }), ...(effort === undefined ? {} : { effort }) }, {
-            bot: caller.bot, ...(look === undefined ? {} : { look }), ...(opts.modelsOf === undefined ? {} : { modelsOf: opts.modelsOf }),
+            bot: caller.bot, ...(look === undefined ? {} : { look }), ...(opts.modelsOf === undefined ? {} : { modelsOf: opts.modelsOf }), ...(opts.botModel === undefined ? {} : { botModel: opts.botModel }),
           });
           if (place.root === "") throw new ContractError("invalid", "Agent needs a root folder here: name one as home/<Environment>/…");
-          model = place.model ?? (RESERVED_BACKEND_IDS.has(backend) ? opts.botModel?.() : undefined);
-          if (model !== undefined && opts.checkModel !== undefined) {
-            const verdict = await opts.checkModel(model);
+          model = place.runs?.model;
+          const start = wish();
+          if (start.key !== undefined && opts.checkModel !== undefined && opts.keyShown?.({ ...start, key: start.key }) !== true) {
+            const verdict = await opts.checkModel(start.key);
             if (!verdict.ok) {
               settle({ ran: false, theirs: true, unopened: true });
               return { text: verdict.reason, isError: true };

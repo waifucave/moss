@@ -764,7 +764,10 @@ export function botApprovalCheck(
         req.fields.title = { type: "text", text: AGENT_START_TITLE };
         // The agent by its name where that is MOSS's own plugin's; any other is named by its id in a field, never in the sentence.
         if (start.name === undefined) req.fields.source = { type: "rows", rows: [{ label: "Agent", value: plainOf(start.backend) }] };
-        req.words = { act: `start ${start.name ?? "a coding agent"}`, may: `start ${start.name ?? plainOf(start.backend)}`, labels: { what: "Good to know", detail: "What it is asked to do" }, said: ["title"] };
+        const labels: Record<string, string> = { what: "Good to know", detail: "What it is asked to do" };
+        const model = startModel(req, start.model, labels);
+        // What Always keeps names the agent alone: never a model, never a key.
+        req.words = { act: `start ${start.name ?? "a coding agent"}${model}`, may: `start ${start.name ?? plainOf(start.backend)}`, labels, said: ["title"] };
         startsOn(req, start.computer, ctx, opts.levelOf);
         // A card shows the whole task, so a task past what one holds is refused where a card would show it. Where none will
         // show (fully automatic, a kept "Always allow"), the task's length is no reason to refuse it: the broker's decision
@@ -1081,9 +1084,22 @@ export type AgentStartClass =
   /** `computer`: the environment it will run on. `take`: the start taken from the turn's budgets once it is allowed; a message is the
    *  budget's refusal. `covered`: the person's yes to an earlier try of this turn, which failed by itself, stands for this one;
    *  `allowed`: they said yes on its card. */
-  | { kind: "card"; backend: string; /** The agent's name where a sentence of the engine's may carry it (`trustedTitleName`: one of MOSS's own plugins). */ name?: string; text: string; computer?: string; call?: Record<string, unknown>; take?: () => string | undefined; covered?: () => boolean; allowed?: () => void }
+  | { kind: "card"; backend: string; /** The agent's name where a sentence of the engine's may carry it (`trustedTitleName`: one of MOSS's own plugins). */ name?: string; model?: AgentStartModel; text: string; computer?: string; call?: Record<string, unknown>; take?: () => string | undefined; covered?: () => boolean; allowed?: () => void }
   /** `person`: what the conversation shows of it, when that isn't `message`; `quiet`: nothing (the bot's own to put right). */
   | { kind: "refused"; message: string; person?: string; quiet?: true };
+
+/** The model a start's card names: its id, its name where the sentence may carry it, `taken` when MOSS chose its line among the same
+ *  model's at several providers, and the provider whose stored key it uses, if any. */
+export interface AgentStartModel { id: string; name?: string; taken?: true; key?: { provider: string; name?: string } }
+
+/** The start's model and key on its card: words of the sentence where their names may be, else fields. */
+function startModel(req: MossApprovalRequest, m: AgentStartModel | undefined, labels: Record<string, string>): string {
+  if (m === undefined) return "";
+  if (m.name === undefined || m.taken === true) { req.fields.command = { type: "code", code: plainOf(m.id) }; labels.command = "Model"; }
+  if (m.key !== undefined && m.key.name === undefined) { req.fields.host = { type: "code", code: plainOf(m.key.provider) }; labels.host = "Provider"; }
+  const key = m.key === undefined ? "" : m.key.name === undefined ? "with a key of yours" : `with your ${m.key.name} key`;
+  return m.name === undefined ? (key === "" ? "" : ` ${key}`) : ` with ${m.name}${key === "" ? "" : `, ${key},`}`;
+}
 
 /** A start's request names the environment the agent will run on, on its card and in what an "always" keeps; the level that judges
  *  the start stays that of the environment the bot runs on (its ruling: agents/remote.ts). */

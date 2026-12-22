@@ -7,6 +7,8 @@
 //   - the engine's own constant, or
 //   - the name of a plugin of MOSS's own bundled tree (the `moss/...` plugins shipped in the app), known by where the plugin was
 //     loaded from (its install record), never by what its manifest says of itself.
+// One more, by the controller's ruling of 2026-12-22, in the start card's sentence only: the model an agent will run on, by the name
+// that agent's own list gives it, where the agent is one of MOSS's own plugins' (`listedModelName`).
 // A third party's plugin or agent, an adapter registry's entry, an index's or npm's name, a routine's name (a bot chooses it), a
 // session's title, a device's name and a tool's name from another computer never reach a title: always the fixed one.
 //
@@ -38,6 +40,19 @@ export function trustedTitleName(owner: TitleNameOwner, name: string): string | 
   // Letters, digits, spaces, dots, plus and hyphen: a name of ours is a word or two, never punctuation that could end or open a sentence.
   if (!/^[\p{L}\p{N} .+-]+$/u.test(name)) return undefined;
   return name;
+}
+
+/** Words the start card's sentence itself uses: a model's name that has one is never a word of it. */
+const SENTENCE_WORDS = /(^|\s)(on|with|and|or|to|at|in|for|your|key|wants?)(\s|$)/i;
+const SPELLED: Readonly<Record<string, string>> = { gpt: "GPT", glm: "GLM", oss: "OSS", vl: "VL" };
+
+/** A model's plain name for the start card's sentence ("Cook wants to start OpenCode with Nova Ember 2"), from a row of the agent's own
+ *  list, never from what a bot wrote; the caller has checked the agent is one of MOSS's own plugins'. A list that gives no name but the
+ *  id has it read from the id's last part. Undefined, and then the model is a field of its own, for a name that isn't a word or a few
+ *  (`trustedTitleName`'s rule) or that uses the sentence's own words. */
+export function listedModelName(id: string, name: string): string | undefined {
+  const plain = name !== id ? name : id.slice(id.lastIndexOf("/") + 1).split(/[-_\s]+/).filter((w) => w !== "").map((w) => SPELLED[w.toLowerCase()] ?? w.charAt(0).toUpperCase() + w.slice(1)).join(" ");
+  return SENTENCE_WORDS.test(plain) ? undefined : trustedTitleName({ kind: "engine" }, plain);
 }
 
 /** A title: `named(name)` for a name that may stand in it, else `fixed`. */

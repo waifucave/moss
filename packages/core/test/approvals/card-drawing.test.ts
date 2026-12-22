@@ -11,7 +11,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { CARD_FIELD_NAMES, Card, OkCheckboxId, SealedValue, ChangeSubject, drawnFields, fieldLabel, readableInput, type ReadableValue } from "@waifucave/moss-protocol";
 import { MossApprovalBroker, type MossApprovalRequest } from "../../src/approvals/broker";
-import { AGENT_START_KEY, botApprovalCheck } from "../../src/approvals/bot-check";
+import { AGENT_START_KEY, botApprovalCheck, type AgentStartModel } from "../../src/approvals/bot-check";
 import { personsBrowserCard } from "../../src/browser/service";
 import { FakeClock } from "../../src/contracts/fakes/clock";
 import { ACCOUNT_DELETE_CARD } from "../../src/deletion/account-rpc";
@@ -54,9 +54,9 @@ async function called(tool: string, input: Record<string, unknown>, opts: Parame
   await check({ kind: "bot", botId: "cook", sessionId: "s_cook", computer: "Beta", level: "ask-risky", paths: { scratch: "/tmp/cook" }, caller: {} } as never, () => "user")(tool, input, { signal: new AbortController().signal, toolUseID: "t1" } as never);
   return raised(req!);
 }
-export const startCard = (backend: string, name?: string): Promise<AnyCard> => called("Agent", {}, {
+export const startCard = (backend: string, name?: string, model?: AgentStartModel): Promise<AnyCard> => called("Agent", {}, {
   hostTools: () => ["Agent"],
-  agentStart: async () => ({ kind: "card", backend, ...(name === undefined ? {} : { name }), text: "Write a short, fun file called hello_kitchen.md in the current folder containing a 5-line poem about cooking pasta, then reply with one sentence confirming it's done and which model you are." }),
+  agentStart: async () => ({ kind: "card", backend, ...(name === undefined ? {} : { name }), ...(model === undefined ? {} : { model }), text: "Write a short, fun file called hello_kitchen.md in the current folder containing a 5-line poem about cooking pasta, then reply with one sentence confirming it's done and which model you are." }),
 });
 
 /** The cards no collected test raises on a broker, each from its own builder, or (last) from the words in its source. */
@@ -65,6 +65,7 @@ async function direct(): Promise<{ site: string; card: AnyCard }[]> {
   const add = (site: string, card: AnyCard) => void out.push({ site, card });
   add("approvals/bot-check.ts", await startCard("opencode", "OpenCode"));
   add("approvals/bot-check.ts", await startCard("someones-agent"));
+  add("approvals/bot-check.ts", await startCard("moss-code", undefined, { id: "acme/nova-ember-2", key: { provider: "acme" } }));
   add("approvals/bot-check.ts", await called("Bash", { command: "git status" }));
   add("approvals/bot-check.ts", await called("Edit", { file_path: "/tmp/cook/a.md", old_string: "one", new_string: "two" }));
   add("approvals/bot-check.ts", await called("mcp__notes__add", { title: "Pasta", tags: ["food", "fast"], when: { day: 3, repeat: true } }));
@@ -207,6 +208,15 @@ describe("starting a coding agent, in words", () => {
     const card = await startCard("someones-agent") as unknown as Card;
     expect(card.say?.ask).toBe("Cook wants to start a coding agent on Beta");
     expect(card.fields.source).toEqual({ type: "rows", rows: [{ label: "Agent", value: "someones-agent" }] });
+  });
+  test("the model the bot named is a word of the sentence, and with it a key the start uses; what no name can say is a field", async () => {
+    const say = async (...a: Parameters<typeof startCard>) => { const c = await startCard(...a) as unknown as Card; return [c.say?.ask, c.fields.command, c.fields.host] as unknown[]; };
+    expect(await say("opencode", "OpenCode", { id: "acme/nova-ember-2", name: "Nova Ember 2" })).toEqual(["Cook wants to start OpenCode with Nova Ember 2 on Beta", undefined, undefined]);
+    expect(await say("moss-code", undefined, { id: "acme/nova-ember-2", name: "Nova Ember 2", key: { provider: "acme", name: "Acme" } })).toEqual(["Cook wants to start a coding agent with Nova Ember 2, with your Acme key, on Beta", undefined, undefined]);
+    const fields = [{ type: "code", code: "acme/nova-ember-2" }, { type: "code", code: "acme" }];
+    expect(await say("moss-code", undefined, { id: "acme/nova-ember-2", key: { provider: "acme" } })).toEqual(["Cook wants to start a coding agent with a key of yours on Beta", ...fields]);
+    // What Always keeps names neither.
+    expect((await startCard("moss-code", undefined, { id: "acme/nova-ember-2", key: { provider: "acme" } }) as unknown as Card).say?.always).toBe("Always: Cook may start moss-code on Beta");
   });
   test("what Always keeps is the same rule as before", async () => {
     const card = await startCard("opencode", "OpenCode") as unknown as Card;

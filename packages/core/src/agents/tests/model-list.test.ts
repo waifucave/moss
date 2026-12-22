@@ -301,6 +301,18 @@ describe("the service: declared list cached with its age, else what a session re
     expect((await again.get({ id: "demo" }))).toMatchObject({ source: "session", models: [{ id: "s1", efforts: ["low"] }] });
     expect(await again.get({ id: "plain" })).toBeUndefined();
   });
+  test("the model an agent's new session came up on is kept as its own default, until another says otherwise", async () => {
+    const home = fresh("svc-own");
+    const lists = new BackendModelLists({ home, userHome: home });
+    const models = [{ id: "acme/one", name: "One", efforts: [] }];
+    expect(lists.ownModel("demo")).toBeUndefined();
+    lists.noteSession("demo", models, "acme/one");
+    // A session taken up again doesn't say; the last known stays, for the next daemon too.
+    lists.noteSession("demo", [...models, { id: "acme/two", name: "Two", efforts: [] }]);
+    expect(new BackendModelLists({ home, userHome: home }).ownModel("demo")).toBe("acme/one");
+    lists.noteSession("demo", models, "acme/two");
+    expect(lists.ownModel("demo")).toBe("acme/two");
+  });
   test("a malformed, oversized or foreign memory file is nothing yet; the memory is bounded; a prototype name finds nothing", async () => {
     const home = fresh("svc-3");
     const file = join(home, "run", "agents", "session-models.json");

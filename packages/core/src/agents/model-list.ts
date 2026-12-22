@@ -289,7 +289,7 @@ export function reportedModels(options: readonly ReportedOption[] | undefined, c
 
 const SessionMemory = z.object({
   v: z.literal(1),
-  byBackend: z.record(z.string().max(128), z.object({ at: z.number(), models: z.array(BackendModelOption).max(MODELS_MAX) })),
+  byBackend: z.record(z.string().max(128), z.object({ at: z.number(), models: z.array(BackendModelOption).max(MODELS_MAX), own: z.string().min(1).max(200).optional() })),
 });
 const BACKENDS_KEPT = 32;
 /** How many backends' lists are read at once. */
@@ -417,14 +417,20 @@ export class BackendModelLists {
     return row === undefined || row.models.length === 0 ? undefined : { source: "session", models: row.models, at: row.at };
   }
 
-  /** c. A session reported these models: kept for the backend, newest backend first, at most `BACKENDS_KEPT` backends. */
-  noteSession(backend: string, models: readonly BackendModelOption[]): void {
+  /** The agent's own default model, as its last new session came up (`AgentSession.ownModel`). */
+  ownModel(backend: string): string | undefined {
+    return Object.hasOwn(this.#load().byBackend, backend) ? this.#load().byBackend[backend]!.own : undefined;
+  }
+
+  /** c. A session reported these models, and the one it came up on (`own`; none known: the last one stays): kept for the backend, newest backend first, at most `BACKENDS_KEPT` backends. */
+  noteSession(backend: string, models: readonly BackendModelOption[], reportedOwn?: string): void {
     if (models.length === 0 || backend.length === 0 || backend.length > 128) return;
     const mem = this.#load();
     const was = Object.hasOwn(mem.byBackend, backend) ? mem.byBackend[backend] : undefined;
-    if (was !== undefined && JSON.stringify(was.models) === JSON.stringify(models)) return;
+    const own = reportedOwn !== undefined && reportedOwn.length > 0 && reportedOwn.length <= 200 && noControl(reportedOwn) ? reportedOwn : was?.own;
+    if (was !== undefined && was.own === own && JSON.stringify(was.models) === JSON.stringify(models)) return;
     const rest = Object.entries(mem.byBackend).filter(([k]) => k !== backend);
-    const next = { v: 1 as const, byBackend: Object.fromEntries([[backend, { at: this.#o.now?.() ?? Date.now(), models: [...models] }], ...rest].slice(0, BACKENDS_KEPT)) };
+    const next = { v: 1 as const, byBackend: Object.fromEntries([[backend, { at: this.#o.now?.() ?? Date.now(), models: [...models], ...(own === undefined ? {} : { own }) }], ...rest].slice(0, BACKENDS_KEPT)) };
     this.#memory = next;
     try {
       mkdirSync(dirname(this.#path), { recursive: true, mode: 0o700 });

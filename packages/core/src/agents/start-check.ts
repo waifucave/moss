@@ -6,6 +6,7 @@
 import type { AgentBackendOptions, BackendModelOption } from "@waifucave/moss-protocol";
 import { ContractError, isContractError } from "../contracts/common";
 import { RESERVED_BACKEND_IDS } from "./plugin-backends";
+import { providerOfModel } from "../bots/provider-consent";
 
 /** What a bot's start asks of the environment it will run on. */
 export interface StartLook { backend: string; bot: string; root?: string }
@@ -18,9 +19,22 @@ export interface StartCheckOptions {
   look?: (q: StartLook & { computer?: string }) => Promise<StartPlace>;
   /** What an agent offers on an environment (`agent.options`), before any session exists. */
   modelsOf?: (backend: string, computer?: string) => Promise<AgentBackendOptions | undefined>;
+  /** The bot's own model now, which MOSS's own agents run on when the bot names none. */
+  botModel?: () => string | undefined;
 }
 
-export interface CheckedStart extends StartPlace { backend: string; model?: string; worker: string }
+/** `runs`: the model it will run on, where that is known (the one named, or for MOSS's own agents the bot's), with the row of the
+ *  agent's list it is and `taken` when that row was chosen among several of the same model; `key`: the provider whose stored key
+ *  it will use (`storedKeyOf`). */
+export interface CheckedStart extends StartPlace { backend: string; model?: string; worker: string; runs?: { model: string; row?: BackendModelOption; taken?: true }; key?: string }
+
+/** The provider whose key MOSS holds for the person that a start of `backend` on `model` will use, or none. Only MOSS's own agents
+ *  are ever given one (the provider fill: `moss-code/backend.ts`, `turn-loop/subagent-backend.ts`). Every other agent is a program of
+ *  its own on its own sign-in: its launch gets the daemon's environment through an allow-list and its plugin's settings
+ *  (`AcpAgentBackend`), and nothing MOSS holds. `tests/stored-key.test.ts` holds each kind to that. */
+export function storedKeyOf(backend: string, model: string | undefined): string | undefined {
+  return model !== undefined && RESERVED_BACKEND_IDS.has(backend) ? providerOfModel(model) : undefined;
+}
 
 /** `worker`: `"<agent>"` for the agent's default model, or `"<agent>/<model>"`. Split at the first "/": the rest is the agent's own id for the model. */
 export function splitWorker(worker: string): { agent: string; model?: string } {
@@ -40,7 +54,7 @@ export function modelName(m: BackendModelOption): string {
 const plain = (s: string): string => s.toLowerCase().replace(/[\s._-]+/g, " ").trim();
 
 /** The models a person's or a bot's word for one means: the one with that id, else those of that name, else those whose id or name
- *  contains it ("ember": `muse-ember-1.1`), else those whose id has its parts in order ("opencode/ember": `opencode/muse-ember-1.1`).
+ *  contains it ("ember": `nova-ember-2`), else those whose id has its parts in order ("acme/ember": `acme/nova-ember-2`).
  *  A model's faster mode is meant only by its own words, never beside the model itself. */
 export function modelsMeant(asked: string, models: readonly BackendModelOption[]): BackendModelOption[] {
   const exact = models.find((m) => m.id === asked);
@@ -62,6 +76,15 @@ export function modelsMeant(asked: string, models: readonly BackendModelOption[]
     if (hits.length > 0) return hits.filter((m) => !hits.some((o) => o !== m && o.id === m.variantOf?.model));
   }
   return [];
+}
+
+/** Of several rows a word fits, the one to take: when they are one model at several providers (the same last part of the id, word for
+ *  word), the one at the provider the agent is itself set up with (its own default model's). Undefined: the person is to say. */
+export function sameModelAtOwnProvider(meant: readonly BackendModelOption[], ownModel: string | undefined): BackendModelOption | undefined {
+  const parts = (id: string): { provider: string; model: string } => ({ provider: id.slice(0, Math.max(0, id.indexOf("/"))), model: plain(id.slice(id.lastIndexOf("/") + 1)) });
+  if (ownModel === undefined || meant.length < 2 || meant.some((m) => parts(m.id).provider === "" || parts(m.id).model !== parts(meant[0]!.id).model)) return undefined;
+  const own = meant.filter((m) => parts(m.id).provider === parts(ownModel).provider);
+  return own.length === 1 ? own[0] : undefined;
 }
 
 /** How many lines a refusal names. */
@@ -96,17 +119,28 @@ export async function checkAgentStart(q: { worker: string; root?: string; comput
   } else place = { computer: q.computer ?? "", root: q.root ?? "" };
   const there = place.computer === "" ? undefined : place.computer;
   let model = asked;
-  if (asked !== undefined && o.modelsOf !== undefined) {
-    const offered = await o.modelsOf(listedAs(backend), there).catch(() => undefined);
+  // MOSS's own agents run on the bot's model when it names none; what another agent's default is, is that agent's to know.
+  const given = asked ?? (RESERVED_BACKEND_IDS.has(backend) ? o.botModel?.() : undefined);
+  const offered = given === undefined || o.modelsOf === undefined ? undefined : await o.modelsOf(listedAs(backend), there).catch(() => undefined);
+  let row: BackendModelOption | undefined = asked === undefined ? offered?.models.find((m) => m.id === given) : undefined;
+  let taken = false;
+  if (asked !== undefined) {
     // A list that can't be had refuses nothing: the model the person named is tried, and the agent says whether it has it.
     if (offered !== undefined && offered.known && offered.models.length > 0) {
       const meant = modelsMeant(asked, offered.models);
       if (meant.length === 0) throw new ContractError("invalid", `${backend} has no model "${asked.slice(0, 120)}"; use one AgentModels lists for it${offered.models.length <= LINES_IN_REFUSAL ? ` (${lines(backend, offered.models)})` : ""}, or "${backend}" alone for its default`);
-      if (meant.length > 1) throw new ContractError("invalid", `"${asked.slice(0, 120)}" fits ${meant.length} of ${backend}'s models; use one of these lines, or ask the person which they mean: ${lines(backend, meant)}`);
-      const row = meant[0]!;
+      const own = sameModelAtOwnProvider(meant, offered.default?.model);
+      taken = own !== undefined;
+      if (meant.length > 1 && own === undefined) throw new ContractError("invalid", `"${asked.slice(0, 120)}" fits ${meant.length} of ${backend}'s models; use one of these lines, or ask the person which they mean: ${lines(backend, meant)}`);
+      row = own ?? meant[0]!;
       model = row.id;
       if (q.effort !== undefined && row.efforts.length > 0 && !row.efforts.includes(q.effort)) throw new ContractError("invalid", `${backend}/${row.id} has no effort "${q.effort.slice(0, 40)}"; use one of ${row.efforts.join(", ")}, or leave effort out`);
     }
   }
-  return { ...place, backend, ...(model === undefined ? {} : { model }), worker: model === undefined ? backend : `${backend}/${model}` };
+  const runs = model ?? given;
+  const key = storedKeyOf(backend, runs);
+  return {
+    ...place, backend, ...(model === undefined ? {} : { model }), worker: model === undefined ? backend : `${backend}/${model}`,
+    ...(runs === undefined ? {} : { runs: { model: runs, ...(row === undefined ? {} : { row }), ...(taken ? { taken: true as const } : {}) } }), ...(key === undefined ? {} : { key }),
+  };
 }
