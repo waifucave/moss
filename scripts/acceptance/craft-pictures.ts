@@ -582,6 +582,7 @@ async function untouched(ctx: ExampleCtx, run: Run, plugin: string): Promise<str
 /** The editors in the Quiet style: the buttons of the strip over the canvas, from the left. */
 const STRIPS: Partial<Record<string, { kind: "creative" | "office" | "media"; buttons: string; chrome?: string }>> = {
   design: { kind: "creative", buttons: "Layers,name,Undo,All options,Share", chrome: "none" },
+  pdf: { kind: "creative", buttons: "Pages,name,Undo,All options,Share" },
   documents: { kind: "office", buttons: "Outline,name,Undo,All options,Share" },
   sheets: { kind: "office", buttons: "Sheets,name,Undo,All options,Share", chrome: "none" },
   slides: { kind: "office", buttons: "Slides,name,Undo,All options,Present" },

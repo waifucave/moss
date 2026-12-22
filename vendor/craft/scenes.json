@@ -44,8 +44,20 @@
     {"name": "animation", "steps": [{"ask": ["ui.set", {"motion": true}]}]}
   ],
   "pdfcraft": [
-    {"name": "comments", "steps": [{"x": 1214, "y": 135}]},
-    {"name": "menu", "steps": [{"x": 126, "y": 61}]}
+    {"name": "words", "sizes": ["wide"], "steps": [{"x": 382, "y": 277, "double": true}]},
+    {"name": "selected", "sizes": ["wide"], "steps": [{"x": 382, "y": 277, "double": true}, {"ask": ["ui.command", {"id": "comment.highlight"}]}, {"ask": ["ui.command", {"id": "view.select_tool"}]}, {"x": 382, "y": 277}]},
+    {"name": "tool", "sizes": ["wide"], "steps": [{"ask": ["ui.command", {"id": "comment.square"}]}, {"press": "[aria-label='All options']"}]},
+    {"name": "pages", "steps": [{"press": "[aria-label=Pages]"}]},
+    {"name": "options", "steps": [{"press": "[aria-label='All options']"}]},
+    {"name": "file", "steps": [{"press": "[data-quiet-file]"}]},
+    {"name": "share", "steps": [{"press": "[data-quiet-main]"}]},
+    {"name": "comments", "sizes": ["wide"], "steps": [{"ask": ["ui.command", {"id": "comment.list"}]}]},
+    {"name": "edit", "sizes": ["wide"], "steps": [{"ask": ["ui.command", {"id": "edit.edit_text"}]}, {"x": 382, "y": 277}]},
+    {"name": "stamp", "sizes": ["wide"], "steps": [{"ask": ["ui.command", {"id": "comment.stamp"}]}]},
+    {"name": "form", "sizes": ["wide"], "steps": [{"ask": ["ui.command", {"id": "form.prepare"}]}]},
+    {"name": "organize", "steps": [{"ask": ["ui.command", {"id": "page.organize"}]}]},
+    {"name": "find", "steps": [{"ask": ["ui.command", {"id": "edit.find"}]}]},
+    {"name": "more", "steps": [{"ask": ["ui.inspect", {"query": "More", "limit": 3}]}, {"ask": ["ui.click", {"label": "More"}]}]}
   ],
   "lightcraft": [
     {"name": "masking", "steps": [{"x": 1216, "y": 220}]},

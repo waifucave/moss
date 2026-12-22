@@ -160,7 +160,8 @@
         "0008-neutral-solid.patch": "34b0d82c93ac4d7dc3fc1c39f51bcf8e8e31a9d55c8f48cb3dfa397a1a3b47e2",
         "0009-neutral-visuals.patch": "41596fc7ba17d33f5f8d3edcf1b099a7adf3dc054046001c52c63f2bd43fba66",
         "0010-theme-received-test.patch": "708dd97ac0a6e29ef9bb85491f46feb51424162b9a463c51ef8ccb3b14747158",
-        "0011-moss-symbols.patch": "960a70124ea42b35b7343f04814aa2ba0933a45d85fe134128a415306d50f59a"
+        "0011-moss-symbols.patch": "960a70124ea42b35b7343f04814aa2ba0933a45d85fe134128a415306d50f59a",
+        "0012-quiet.patch": "6c483ea02cb37e0a869d1662a506a8512c6454ea339b1a498165280d4375879b"
       },
       "craftFonts": true
     },

@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { entryData, listEntries } from "../../packages/core/src/browser/headless/unzip";
 import { richDocx } from "../acceptance/craft-fixtures";
 import { pptxWithPicture, storedZip } from "../acceptance/office-step";
-import { onePagePdf, smallSvg, solidPng } from "../acceptance/creative-step";
+import { smallSvg, solidPng } from "../acceptance/creative-step";
 import { panelNames, type Panel } from "./panel-icons";
 import { pickFiles } from "./stage-web";
 import panels from "../../vendor/craft/panel-icons.json" with { type: "json" };
@@ -107,6 +107,44 @@ function budget(): Uint8Array {
   });
 }
 
+/** A plan of three pages, in the faces every reader has. */
+function plan(): Uint8Array {
+  const text = (x: number, y: number, size: number, words: string, bold = false) => `BT /${bold ? "B" : "F"} ${size} Tf ${x} ${y} Td (${words}) Tj ET\n`;
+  const page = (title: string, parts: readonly (readonly [string, readonly string[]])[]) => {
+    let y = 690, out = `0.12 g\n${text(72, y, 24, title, true)}`;
+    y -= 40;
+    for (const [head, lines] of parts) {
+      out += text(72, y, 13, head, true);
+      y -= 22;
+      for (const l of lines) { out += text(72, y, 11, l); y -= 17; }
+      y -= 16;
+    }
+    return out;
+  };
+  const pages = [
+    page("Opening plan", [
+      ["Where we are", ["The rooms on the ground floor are finished and the kitchen is in use.", "Two of the four guest rooms wait for their windows, which arrive on the ninth."]],
+      ["What comes next", ["The windows go in during the second week, one room a day.", "The painters follow as soon as a room is dry, so nothing stands still.", "The last inspection is booked for the end of the month."]],
+      ["Costs", ["Everything so far is within the sum we agreed in spring.", "The windows cost a little more; the lamps cost a little less."]],
+    ]),
+    page("Rooms", [["Ground floor", ["Kitchen, dining room, reading room."]], ["First floor", ["Four guest rooms, each with a view of the garden."]]]),
+    page("People", [["Who does what", ["Maya keeps the calendar. Jonas orders. Ines signs for deliveries."]]]),
+  ];
+  const kids = pages.map((_, i) => `${5 + i * 2} 0 R`).join(" ");
+  const objs = [
+    "<</Type/Catalog/Pages 2 0 R>>",
+    `<</Type/Pages/Kids[${kids}]/Count ${pages.length}/MediaBox[0 0 612 792]/Resources<</Font<</F 3 0 R/B 4 0 R>>>>>>`,
+    "<</Type/Font/Subtype/Type1/BaseFont/Helvetica>>",
+    "<</Type/Font/Subtype/Type1/BaseFont/Helvetica-Bold>>",
+    ...pages.flatMap((p, i) => [`<</Type/Page/Parent 2 0 R/Contents ${6 + i * 2} 0 R>>`, `<</Length ${p.length}>>\nstream\n${p}\nendstream`]),
+  ];
+  let out = "%PDF-1.4\n";
+  const offsets = objs.map((o, i) => { const at = out.length; out += `${i + 1} 0 obj\n${o}\nendobj\n`; return at; });
+  const xref = out.length;
+  out += `xref\n0 ${objs.length + 1}\n0000000000 65535 f \n${offsets.map((o) => `${String(o).padStart(10, "0")} 00000 n \n`).join("")}trailer\n<</Size ${objs.length + 1}/Root 1 0 R>>\nstartxref\n${xref}\n%%EOF\n`;
+  return new TextEncoder().encode(out);
+}
+
 function sample(id: Canvas): [string, Uint8Array] {
   switch (id) {
     case "wordcraft": return ["Report.docx", richDocx()];
@@ -114,7 +152,7 @@ function sample(id: Canvas): [string, Uint8Array] {
     case "gridcraft": return ["Budget.xlsx", budget()];
     case "figcraft": return ["Running app.json", runningApp()];
     case "vectorcraft": return ["Logo.svg", smallSvg("Logo")];
-    case "pdfcraft": return ["Plan.pdf", onePagePdf("CRAFT PICTURE")];
+    case "pdfcraft": return ["Plan.pdf", plan()];
     case "lightcraft": return ["Amber.png", solidPng(96, 64, [210, 122, 44])];
     case "filmcraft":
     case "effectcraft": return ["Clip.png", solidPng(160, 90, [161, 98, 68])];

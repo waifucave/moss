@@ -438,6 +438,11 @@ export async function prepareCraft(argv: string[]): Promise<void> {
     const icons = join(src, "icons");
     mkdirSync(icons, { recursive: true });
     writeFileSync(join(icons, "moss_icons.rs"), enumPanel(id) || id === "wordcraft" ? panelSource(id) : editorIcons(id));
+  } else {
+    // Vector and PDF take their icons from the registry; the Quiet parts paint the same drawings by the same names.
+    const icons = join(src, "icons");
+    mkdirSync(icons, { recursive: true });
+    writeFileSync(join(icons, "moss_icons.rs"), namedPainter(names));
   }
   translationsWithoutNames(src);
   // A control written as a character (▲, ✓) shows the kit's drawing too: the web shell installs this once.

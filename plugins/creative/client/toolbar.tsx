@@ -1,8 +1,8 @@
-// Design's strip over its canvas (plugins/creative/client/quiet.tsx): the file actions are in the name's menu, and what the
+// The strip over an editor's canvas (plugins/creative/client/quiet.tsx): the file actions are in the name's menu, and what the
 // editor keeps out of sight (its layers, its options, Share) is asked of it there.
 import { commandKey, type Appearance } from "../../../vendor/craft/host-theme";
 import { askQuiet, QuietTop, useQuiet } from "./quiet";
-import type { CreativeApp } from "../shared/apps";
+import type { AppId, CreativeApp } from "../shared/apps";
 import type { PanelView } from "./controller";
 
 /** What the strip needs of the panel's controller. */
@@ -13,22 +13,43 @@ export interface FileActions {
   history(action: "undo" | "redo"): unknown;
 }
 
-/** The editor's own commands that are about the file: they run in the editor, from the name's menu. */
-const FILE = [
-  ["file.versionHistory", "Version history"],
-  ["file.saveVersion", "Save a version…"],
-  ["file.colorProfile", "Color profile…"],
-] as const;
+interface Words {
+  /** The list at the left. */
+  left: string;
+  /** The editor's own commands that are about the file: they run in the editor, from the name's menu. */
+  file: readonly (readonly [id: string, label: string])[];
+  /** What the black button's card offers before the copy: an export the panel writes, or a command of the editor's own. */
+  keep: readonly { id: string; label: string; save?: string; run?: string }[];
+}
+
+const WORDS: Partial<Record<AppId, Words>> = {
+  figcraft: {
+    left: "Layers",
+    file: [["file.versionHistory", "Version history"], ["file.saveVersion", "Save a version…"], ["file.colorProfile", "Color profile…"]],
+    keep: [{ id: "picture", label: "Export as a picture…", save: "png" }, { id: "pdf", label: "Export as a PDF…", save: "pdf" }],
+  },
+  pdfcraft: {
+    left: "Pages",
+    file: [["print.dialog", "Print…"], ["file.properties", "About this document"]],
+    keep: [
+      { id: "word", label: "Export to Word…", run: "export.docx" },
+      { id: "picture", label: "Export as a picture…", run: "export.image" },
+      { id: "print", label: "Print…", run: "print.dialog" },
+    ],
+  },
+};
 
 export function CreativeToolbar({ app, view, ctl, canvas, appearance }: { app: CreativeApp; view: PanelView; ctl: FileActions; canvas?: HTMLCanvasElement; appearance: Appearance }) {
   const name = view.name ?? `Untitled ${app.untitled.toLowerCase()}`;
   const stem = name.replace(/\.[^.]*$/, "");
+  const words = WORDS[app.id];
   const state = useQuiet(canvas, appearance);
   const mod = commandKey();
   const ask = (what: string) => { if (canvas !== undefined) askQuiet(canvas, app.id, what); };
   // The keyboard stays with the editor after a press up here: its own keys go on working.
   const history = (action: "undo" | "redo") => { canvas?.focus({ preventScroll: true }); return ctl.history(action); };
   const command = (id: string, more: Record<`data-${string}`, string> = {}) => ({ "data-creative-command": id, ...more }) as const;
+  if (words === undefined) return null;
   return <QuietTop
     data={{ "data-creative-toolbar": "" }}
     name={name}
@@ -41,18 +62,17 @@ export function CreativeToolbar({ app, view, ctl, canvas, appearance }: { app: C
         { id: "open", label: "Open…", run: () => ctl.open(), data: command("open") },
         { id: "save", label: "Save", run: () => ctl.save(), keys: `${mod}+S`, data: command("save", { "data-creative-save": "" }) },
         { id: "copy", label: "Save as…", run: () => ctl.saveAs(), data: command("copy", { "data-creative-save-as": "" }) },
-        { id: "export", label: "Export…", run: () => ctl.saveAs(undefined, "export"), data: command("export", { "data-creative-export": "" }) },
+        ...(app.exports.length > 0 ? [{ id: "export", label: "Export…", run: () => ctl.saveAs(undefined, "export"), data: command("export", { "data-creative-export": "" }) }] : []),
       ],
-      FILE.map(([id, label]) => ({ id, label, run: () => ask(`run:${id}`) })),
+      words.file.map(([id, label]) => ({ id, label, run: () => ask(`run:${id}`) })),
     ]}
-    left={{ label: "Layers", press: () => ask("left") }}
+    left={{ label: words.left, press: () => ask("left") }}
     right={{ label: "All options", press: () => ask("right") }}
     undo={{ id: "undo", label: "Undo", run: () => history("undo"), keys: `${mod}+Z`, data: command("undo") }}
     redo={{ id: "redo", label: "Redo", run: () => history("redo"), keys: `${mod}+Shift+Z`, data: command("redo") }}
     share={{
       keep: [
-        { id: "picture", label: "Export as a picture…", run: () => ctl.saveAs(`${stem}.png`, "export"), data: { "data-quiet-share": "picture" } },
-        { id: "pdf", label: "Export as a PDF…", run: () => ctl.saveAs(`${stem}.pdf`, "export"), data: { "data-quiet-share": "pdf" } },
+        ...words.keep.map((k) => ({ id: k.id, label: k.label, run: () => k.run !== undefined ? ask(`run:${k.run}`) : ctl.saveAs(`${stem}.${k.save}`, "export"), data: { "data-quiet-share": k.id } })),
         { id: "keep", label: "Save a copy…", run: () => ctl.saveAs(undefined, "copy"), data: { "data-quiet-share": "copy" } },
       ],
       online: () => ask("share"),
