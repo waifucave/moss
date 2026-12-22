@@ -55,17 +55,17 @@ describe("a row's branch and pull requests", () => {
     let say: ((v: SessionView) => void) | undefined;
     const row = { ...SESSIONS[1]!, branch: "fix", changes: 2, added: 14, removed: 3 };
     await mount(undefined, { list: async () => [row], onWatch: (l) => { say = l; } });
-    expect(screen.getByLabelText("On fix, 2 files changed, +14 −3").textContent).toBe("2");
+    expect(screen.getByLabelText("On fix, 2 files changed, +14 −3").textContent).toBe("+14 −3");
     act(() => say!({ ...row, branch: "main", changes: 0, added: 0, removed: 0 }));
     expect(screen.getByLabelText("On main").textContent).toBe("");
   });
 
-  test("its pull requests take the branch's place: the open one's state and checks, and how many there are", async () => {
+  test("its pull requests stand beside the branch: the open one's state and checks, and how many there are", async () => {
     await mount(undefined, { list: async () => [{ ...SESSIONS[1]!, branch: "fix", prs: [pr(3, "merged"), pr(2, "open", "failed")] }, { ...SESSIONS[2]!, branch: "docs", prs: [pr(1, "draft")] }] });
     const two = screen.getByLabelText("2 pull requests, open, checks failed");
     expect([two.textContent, two.getAttribute("data-state"), two.getAttribute("data-checks")]).toEqual(["2", "open", "failed"]);
     expect(screen.getByLabelText("1 pull request, draft").textContent).toBe("");
-    expect(screen.queryByLabelText(/^On /)).toBeNull();
+    expect(screen.getByLabelText("On fix")).toBeTruthy();
   });
 
   test("a session whose folder has no git shows neither", async () => {

@@ -127,11 +127,12 @@ function useColumn(api: PluginApi, core: CoreClient | undefined, id: string | un
 /** The agents and tasks, as rows: a session it started by its own state, the rest as the core lists them. */
 function rowsOf(data: Loaded, nameOf: (backend: string | undefined) => string | undefined): SessionTaskRow[] {
   const tasks = data.tasks?.tasks ?? [];
-  const agents = data.agents.map((a): SessionTaskRow => {
+  // An agent that is over and no longer among the tasks was cleared by the person: it leaves this list too.
+  const cleared = (a: Session) => data.tasks !== undefined && a.kind === "agent" && !["running", "needs-you"].includes(agentState(a)) && !tasks.some((t) => t.session === a.id);
+  const agents = data.agents.filter((a) => !cleared(a)).map((a): SessionTaskRow => {
     const t = tasks.find((x) => x.session === a.id);
     return { id: a.id, title: a.title ?? nameOf(a.backend) ?? a.id, backend: nameOf(a.backend) ?? "", status: agentState(a), ...(t ? { startedAt: t.startedAt, ...(t.endedAt === undefined ? {} : { endedAt: t.endedAt }), failed: t.failed, canStop: t.canStop } : {}) };
-  // One the person cleared is no longer among the tasks: it leaves this list too.
-  }).filter((a) => data.tasks === undefined || a.startedAt !== undefined);
+  });
   const others = tasks.filter((t) => !data.agents.some((a) => a.id === t.session)).map((t): SessionTaskRow => ({
     id: t.id, title: t.title, backend: "", command: t.kind === "command", status: t.state === "running" ? "running" : t.state === "failed" ? "failed" : "completed",
     startedAt: t.startedAt, ...(t.endedAt === undefined ? {} : { endedAt: t.endedAt }), failed: t.failed, canStop: t.canStop, opens: t.session !== undefined,

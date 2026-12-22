@@ -148,6 +148,13 @@ describe("the session column", () => {
     expect([of("session.tasks").length, texts().length]).toEqual([asked + 1, 2]);
   });
 
+  test("an agent that is over and was cleared leaves the list; one that runs or waits on the person never does", async () => {
+    const child = (id: string, extra: Partial<SessionView>) => s(id, { kind: "agent", parent: "code-1", title: id, ...extra });
+    mount(column, [CODE, child("cleared", {}), child("runs", { status: "prompting" }), child("asks", { needsYou: { cards: 1, questions: 0 } } as Partial<SessionView>)], { "session.tasks": () => ({ tasks: [], running: 0, finished: 0 }) });
+    await act(() => settle());
+    expect([...document.querySelectorAll(".cl-session__task .cl-session__name")].map((e) => e.textContent)).toEqual(["runs", "asks"]);
+  });
+
   test("the changes are read again when the session's row says they moved, and not for another session's", async () => {
     const { of, say } = mount(column);
     await act(() => settle());

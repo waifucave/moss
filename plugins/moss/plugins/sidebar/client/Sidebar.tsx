@@ -135,10 +135,11 @@ function SessionRow({ session, props }: { session: SidebarSession; props: Sideba
             <IconOwnWindow />
           </span>
         )}
-        {session.prs?.length ? <PullRequests prs={session.prs} /> : session.branch && (
+        {session.prs?.length ? <PullRequests prs={session.prs} /> : null}
+        {session.branch && (
           <span className="cl-sidebar__branch" aria-label={S.branch(session.branch, session.changes, session.added, session.removed)} title={S.branch(session.branch, session.changes, session.added, session.removed)}>
             <IconBranch />
-            {session.changes !== undefined && <span>{session.changes}</span>}
+            {session.changes !== undefined && <span>{session.added || session.removed ? `+${session.added ?? 0} −${session.removed ?? 0}` : session.changes}</span>}
           </span>
         )}
         <Count count={needsYouCount(session.needsYou)} label={S.needsYou} />
