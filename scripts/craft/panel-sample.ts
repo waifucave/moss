@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { entryData, listEntries } from "../../packages/core/src/browser/headless/unzip";
 import { richDocx } from "../acceptance/craft-fixtures";
 import { pptxWithPicture, storedZip } from "../acceptance/office-step";
-import { smallSvg, solidPng } from "../acceptance/creative-step";
+import { solidPng } from "../acceptance/creative-step";
 import { panelNames, type Panel } from "./panel-icons";
 import { pickFiles } from "./stage-web";
 import panels from "../../vendor/craft/panel-icons.json" with { type: "json" };
@@ -145,13 +145,24 @@ function plan(): Uint8Array {
   return new TextEncoder().encode(out);
 }
 
+/** A small poster: a sun over hills, with words. */
+function poster(): Uint8Array {
+  return new TextEncoder().encode(`<svg xmlns="http://www.w3.org/2000/svg" width="600" height="440" viewBox="0 0 600 440">
+<rect id="Sky" width="600" height="440" fill="#f3e3c8"/>
+<circle id="Sun" cx="360" cy="150" r="78" fill="#d9763f"/>
+<path id="Far_hills" d="M0 290 C90 220 170 230 250 280 S430 210 600 270 V440 H0 Z" fill="#8fa38c"/>
+<path id="Near_hills" d="M0 350 C120 290 220 330 330 350 S500 300 600 340 V440 H0 Z" fill="#47625a"/>
+<g id="Words"><text x="44" y="82" font-size="40" font-weight="bold" font-family="Inter, sans-serif" fill="#33413c">Slow walks</text><text x="46" y="112" font-size="16" font-family="Inter, sans-serif" fill="#33413c">Every Sunday, from the old mill</text></g>
+</svg>`);
+}
+
 function sample(id: Canvas): [string, Uint8Array] {
   switch (id) {
     case "wordcraft": return ["Report.docx", richDocx()];
     case "deckcraft": return ["Quarterly review.pptx", quarterlyReview()];
     case "gridcraft": return ["Budget.xlsx", budget()];
     case "figcraft": return ["Running app.json", runningApp()];
-    case "vectorcraft": return ["Logo.svg", smallSvg("Logo")];
+    case "vectorcraft": return ["Poster.svg", poster()];
     case "pdfcraft": return ["Plan.pdf", plan()];
     case "lightcraft": return ["Amber.png", solidPng(96, 64, [210, 122, 44])];
     case "filmcraft":

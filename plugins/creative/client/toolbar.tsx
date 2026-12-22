@@ -28,6 +28,15 @@ const WORDS: Partial<Record<AppId, Words>> = {
     file: [["file.versionHistory", "Version history"], ["file.saveVersion", "Save a version…"], ["file.colorProfile", "Color profile…"]],
     keep: [{ id: "picture", label: "Export as a picture…", save: "png" }, { id: "pdf", label: "Export as a PDF…", save: "pdf" }],
   },
+  vectorcraft: {
+    left: "Layers",
+    file: [["file.documentSetup", "Document setup…"], ["file.info", "About this file"], ["file.print", "Print…"]],
+    keep: [
+      { id: "svg", label: "Export as an SVG…", run: "file.export.svg" },
+      { id: "picture", label: "Export as a picture…", run: "file.export.png" },
+      { id: "pdf", label: "Export as a PDF…", run: "file.export.pdf" },
+    ],
+  },
   pdfcraft: {
     left: "Pages",
     file: [["print.dialog", "Print…"], ["file.properties", "About this document"]],
@@ -60,7 +69,7 @@ export function CreativeToolbar({ app, view, ctl, canvas, appearance }: { app: C
     menu={[
       [
         { id: "open", label: "Open…", run: () => ctl.open(), data: command("open") },
-        { id: "save", label: "Save", run: () => ctl.save(), keys: `${mod}+S`, data: command("save", { "data-creative-save": "" }) },
+        ...(app.inPlace.length > 0 ? [{ id: "save", label: "Save", run: () => ctl.save(), keys: `${mod}+S`, data: command("save", { "data-creative-save": "" }) }] : []),
         { id: "copy", label: "Save as…", run: () => ctl.saveAs(), data: command("copy", { "data-creative-save-as": "" }) },
         ...(app.exports.length > 0 ? [{ id: "export", label: "Export…", run: () => ctl.saveAs(undefined, "export"), data: command("export", { "data-creative-export": "" }) }] : []),
       ],

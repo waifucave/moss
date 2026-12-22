@@ -187,6 +187,14 @@ jobs:
           bash "$GITHUB_WORKSPACE/scripts/ci/apt-retry.sh" update -qq
           bash "$GITHUB_WORKSPACE/scripts/ci/apt-retry.sh" install -y -qq libxkbcommon-dev libwayland-dev libx11-dev libxrandr-dev libxi-dev libgl1-mesa-dev libgtk-3-dev
           cargo test -p wordcraft-ui-egui --lib quiet
+      - name: Vector's MOSS patch tests (the Quiet style)
+        if: env.EDITOR_ID == 'vectorcraft'
+        working-directory: .craft-work/vectorcraft
+        run: |
+          set -euo pipefail
+          bash "$GITHUB_WORKSPACE/scripts/ci/apt-retry.sh" update -qq
+          bash "$GITHUB_WORKSPACE/scripts/ci/apt-retry.sh" install -y -qq libxkbcommon-dev libwayland-dev libx11-dev libxrandr-dev libxi-dev libgl1-mesa-dev libgtk-3-dev
+          cargo test -p vectorcraft-ui-egui --lib quiet
       - name: PDF's MOSS patch tests (the Quiet style)
         if: env.EDITOR_ID == 'pdfcraft'
         working-directory: .craft-work/pdfcraft

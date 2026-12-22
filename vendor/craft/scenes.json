@@ -43,6 +43,19 @@
     {"name": "prototype", "steps": [{"run": ["view.prototype", {}]}]},
     {"name": "animation", "steps": [{"ask": ["ui.set", {"motion": true}]}]}
   ],
+  "vectorcraft": [
+    {"name": "selected", "steps": [{"from": "middle", "x": 60, "y": -110}]},
+    {"name": "layers", "steps": [{"press": "[aria-label=Layers]"}]},
+    {"name": "options", "steps": [{"from": "middle", "x": 60, "y": -110}, {"press": "[aria-label='All options']"}]},
+    {"name": "colour", "sizes": ["wide"], "steps": [{"from": "middle", "x": 60, "y": -110}, {"ask": ["engine.execute", {"command": "window.panel", "params": {"panel": "color"}}]}]},
+    {"name": "stroke", "sizes": ["wide"], "steps": [{"from": "middle", "x": 60, "y": -110}, {"ask": ["engine.execute", {"command": "window.panel", "params": {"panel": "stroke"}}]}]},
+    {"name": "words", "sizes": ["wide"], "steps": [{"ask": ["engine.execute", {"command": "tool.select", "params": {"tool": "type"}}]}, {"from": "middle", "x": -120, "y": -150}]},
+    {"name": "file", "steps": [{"press": "[data-quiet-file]"}]},
+    {"name": "share", "steps": [{"press": "[data-quiet-main]"}]},
+    {"name": "more", "steps": [{"ask": ["ui.click", {"label": "More"}]}]},
+    {"name": "shapes", "sizes": ["wide"], "steps": [{"ask": ["engine.execute", {"command": "tool.select", "params": {"tool": "rectangle"}}]}, {"ask": ["ui.click", {"label": "Rectangle Tool"}]}]},
+    {"name": "menu", "sizes": ["wide"], "steps": [{"from": "middle", "x": 60, "y": -110, "button": "right"}]}
+  ],
   "pdfcraft": [
     {"name": "words", "sizes": ["wide"], "steps": [{"x": 382, "y": 277, "double": true}]},
     {"name": "selected", "sizes": ["wide"], "steps": [{"x": 382, "y": 277, "double": true}, {"ask": ["ui.command", {"id": "comment.highlight"}]}, {"ask": ["ui.command", {"id": "view.select_tool"}]}, {"x": 382, "y": 277}]},

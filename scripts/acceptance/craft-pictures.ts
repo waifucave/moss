@@ -583,6 +583,7 @@ async function untouched(ctx: ExampleCtx, run: Run, plugin: string): Promise<str
 const STRIPS: Partial<Record<string, { kind: "creative" | "office" | "media"; buttons: string; chrome?: string }>> = {
   design: { kind: "creative", buttons: "Layers,name,Undo,All options,Share", chrome: "none" },
   pdf: { kind: "creative", buttons: "Pages,name,Undo,All options,Share" },
+  vector: { kind: "creative", buttons: "Layers,name,Undo,All options,Share" },
   documents: { kind: "office", buttons: "Outline,name,Undo,All options,Share" },
   sheets: { kind: "office", buttons: "Sheets,name,Undo,All options,Share", chrome: "none" },
   slides: { kind: "office", buttons: "Slides,name,Undo,All options,Present" },
@@ -913,6 +914,9 @@ async function shellRect(ctx: ExampleCtx): Promise<{ what: string; rect: Rect } 
   return v === undefined || v === "" ? undefined : (JSON.parse(v) as { what: string; rect: Rect });
 }
 
+/** How much of the grid's foot the bar of tools and the row of sheets cover (vendor/craft/quiet/moss_quiet.rs), CSS px. */
+const OVER_THE_GRID = 130;
+
 /** Where Sheets' style samples are in the window (CSS pixels): column A of the grid, from the editor's own grid rect (OfficeInspect
  *  `ui`, in its canvas's points) placed by its canvas in the panel's frame and that frame in the window. A string says why not. */
 async function sampleStrip(ctx: ExampleCtx, panel: EditorSpec, inner: [number, number]): Promise<Rect | string> {
@@ -937,7 +941,8 @@ async function sampleStrip(ctx: ExampleCtx, panel: EditorSpec, inner: [number, n
         : undefined;
   say(`sample strip: frame ${c.vw}x${c.vh}, view ${view === undefined ? "none" : `${view.x},${view.y} ${view.width}x${view.height}`}, window ${inner[0]}x${inner[1]}, canvas at ${c.x},${c.y}, grid ${gl},${gt} h${gh}`);
   if (off === undefined) return `the panel's frame (${c.vw}x${c.vh}) is neither its view nor the window`;
-  return { x: off.x + c.x + gl! + 4, y: off.y + c.y + gt!, width: 110, height: gh! };
+  // The bar of tools and the row of sheets lie over the grid's last rows: their marks and words are no sample.
+  return { x: off.x + c.x + gl! + 4, y: off.y + c.y + gt!, width: 110, height: gh! - OVER_THE_GRID };
 }
 
 /** The Files tab closed (its tab's close mark), or open again in front of the side panel. */

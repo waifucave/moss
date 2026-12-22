@@ -139,7 +139,8 @@
         "0003-text-ink-tests.patch": "1dd833d38925d0976a393f0c557b039b4f5cc0d82ff7fd5c60bc6e4511ccddff",
         "0004-toolbar-fit-tests.patch": "25666363267ae2b8bcc814a20ede0a68a9c7d3443da7651513819abd56ac7568",
         "0005-names-out.patch": "c0b9005c62a46243a740767ac3b57f757c42cf09d4900d45d99f9a55d3c477af",
-        "0006-moss-symbols.patch": "7cf89898eebf05467dc4ec344aba919361f7c290cd60f6d22f01ec450f5c11d4"
+        "0006-moss-symbols.patch": "7cf89898eebf05467dc4ec344aba919361f7c290cd60f6d22f01ec450f5c11d4",
+        "0007-quiet.patch": "3a20410e9344e3e8510684b2fbd0dd26dc02ef32fb900a52995a47d96d47b645"
       },
       "craftFonts": true
     },

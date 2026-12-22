@@ -257,6 +257,29 @@ describe("PDF's strip", () => {
   });
 });
 
+describe("Vector's strip", () => {
+  test("the layers, the name, undo, all options and Share; no Save, for no file it opens is written in place", async () => {
+    const canvas = document.createElement("canvas");
+    const editor = Object.assign(new StubEditor(vector), { canvas });
+    const asked: unknown[] = [];
+    canvas.addEventListener("vectorcraft:quiet", (e) => asked.push((e as CustomEvent).detail));
+    const a = api(vector, { state: "ready", size: vector.size, base: "/_x/creative/vectorcraft/" });
+    const manifest = spyOn(globalThis, "fetch").mockResolvedValue(Response.json({ editor: vector.id, version: vector.version, boot: "moss-boot.js", glue: "editor.js", wasm: "editor.wasm" }));
+    const { container } = render(<TestLayer runtime={runtimeWith({ api: () => a })} pluginId="creative"><CreativePanel app={vector} editor={editor} /></TestLayer>);
+    try { await act(() => settle()); } finally { manifest.mockRestore(); }
+    await act(async () => { editor.status = "ready"; editor.name = "Poster.svg"; editor.tell(); await settle(); });
+    const strip = container.querySelector("[data-creative-toolbar]")!;
+    expect([...strip.querySelectorAll("button")].map((b) => b.getAttribute("aria-label") ?? b.textContent)).toEqual(["Layers", "Poster.svg", "Undo", "All options", "Share"]);
+    const open = async (what: Element) => { await act(async () => { fireEvent.click(what); await settle(); }); return screen.getAllByRole("menuitem").map((b) => b.textContent); };
+    expect(await open(strip.querySelector("[data-quiet-file]")!)).toEqual(["Open…", "Save as…", "Document setup…", "About this file", "Print…"]);
+    await act(async () => { fireEvent.click(screen.getByRole("menuitem", { name: "Print…" })); await settle(); });
+    // Vector has no link online, whatever a page says its server is: only what stays with the person.
+    expect(await open(screen.getByRole("button", { name: "Share" }))).toEqual(["Export as an SVG…", "Export as a picture…", "Export as a PDF…", "Save a copy…"]);
+    await act(async () => { fireEvent.click(screen.getByRole("menuitem", { name: "Export as an SVG…" })); await settle(); });
+    expect(asked).toEqual(["run:file.print", "run:file.export.svg"]);
+  });
+});
+
 describe("Design commands", () => {
   test("one bar with the file, the managed save and editor history", async () => {
     const app = appById("figcraft")!;
