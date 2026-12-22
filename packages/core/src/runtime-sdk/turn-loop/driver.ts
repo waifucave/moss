@@ -137,7 +137,7 @@ export const BOT_SANDBOX = { enabled: true, allowUnsandboxedCommands: false, den
 export function botSandbox(sandbox: SandboxSettingsConfig, o: { userHome?: string; os?: Os } = {}): SandboxSettingsConfig {
   const { allowHardLinkWrites: _never, ...filesystem } = sandbox.filesystem ?? {};
   const os: Os = o.os ?? (process.platform === "darwin" ? "macos" : process.platform === "win32" ? "windows" : "linux");
-  const forms = (paths: readonly string[] | undefined) => runtimeDenyForms(paths ?? [], { os, ...(o.userHome === undefined ? {} : { userHome: o.userHome }) });
+  const forms = (paths: readonly string[] | undefined) => blocking("bot runtime: its sandbox's denied places", () => runtimeDenyForms(paths ?? [], { os, ...(o.userHome === undefined ? {} : { userHome: o.userHome }) }));
   return {
     ...sandbox,
     filesystem: {
