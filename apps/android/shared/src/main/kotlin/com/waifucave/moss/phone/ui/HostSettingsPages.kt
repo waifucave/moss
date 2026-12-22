@@ -373,7 +373,6 @@ private fun ProviderKeyPage(id: String, model: SettingsModel, saved: () -> Unit)
         PressRow("Save", "settings-key-save", enabled = typed.isNotBlank() && "key" !in host.busy, press = ::save)
         HostNote(host.notes["key"])
     }
-    HostNote("Kept by your environment and never shown again.", Modifier.padding(horizontal = 16.dp))
 }
 
 /** A new secret, or one that is replaced or removed. Its value is never shown. */
@@ -431,15 +430,14 @@ private fun DevicePage(id: String, model: SettingsModel, now: Long) {
                 modifier = Modifier.weight(1f).testTag("settings-device-name").semantics { contentDescription = "Name" })
             if (dirty) TextButton(onClick = ::save, modifier = Modifier.testTag("settings-device-save")) { Text("Save", style = MossType.line, color = c.text) }
         }
-        HostNote(deviceLine(device, now))
+        HostNote(deviceLine(device, now) + if (device.isMain) " · Main" else "")
     }
+    val canBeMain = device.kind == HostDevice.Kind.Environment && !device.isMain
+    if (!canBeMain && device.isSelf) return HostNote(host.notes["device:$id"], Modifier.padding(horizontal = 16.dp))
     Spacer(Modifier.height(22.dp))
     SettingsGroup {
         val free = "device:$id" !in host.busy
-        if (device.kind == HostDevice.Kind.Environment) {
-            if (device.isMain) FadingDetailRow("Main environment", "Runs your bots")
-            else PressRow("Make main", "settings-device-main", enabled = free) { scope.launch { host.makeMain(device) } }
-        }
+        if (canBeMain) PressRow("Make main", "settings-device-main", enabled = free) { scope.launch { host.makeMain(device) } }
         if (!device.isSelf) PressRow("Remove", "settings-device-remove", destructive = true, enabled = free) { scope.launch { host.remove(device) } }
         HostNote(host.notes["device:$id"])
     }

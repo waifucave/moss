@@ -567,7 +567,7 @@ class FakeEngineClient(
                 val id = "card_sett${hostCalls.size}"
                 hostCards[id] = request
                 raise(Card(id, "change", computer = paired?.name ?: SampleData.computerName, origin = "user", issuedAt = clock(), expiresAt = Long.MAX_VALUE, hash = "a".repeat(64),
-                    fields = linkedMapOf("title" to SealedValue.Text(answer.title), "detail" to SealedValue.ListOf(answer.rows)),
+                    fields = answer.fields,
                     options = listOf(CardOption("deny", CardOption.Kind.deny, "Deny"), CardOption("approve", CardOption.Kind.approve, "Allow"))))
                 request.answer("""{"applied":false,"card":"$id"}""") { it }
             }

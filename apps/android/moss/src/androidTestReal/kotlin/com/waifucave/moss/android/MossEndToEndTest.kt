@@ -134,6 +134,9 @@ class MossEndToEndTest {
             hostPages.refresh()
             assertTrue("the engine serves these pages to a paired phone", hostPages.offered)
             assertTrue(hostPages.devices.any { it.isSelf })
+            val phone = hostPages.devices.first { it.kind == com.waifucave.moss.phone.model.HostDevice.Kind.Phone }
+            assertTrue(hostPages.rename(phone, "Renamed phone"))
+            assertTrue(hostPages.rename(hostPages.devices.first { it.id == phone.id && it.name == "Renamed phone" }, phone.name))
             assertTrue(hostPages.addPrivate("~/Phone private"))
             hostPages.removePrivate(hostPages.rules.first { it.place == "~/Phone private" })
             assertTrue(hostPages.rules.none { it.place == "~/Phone private" })

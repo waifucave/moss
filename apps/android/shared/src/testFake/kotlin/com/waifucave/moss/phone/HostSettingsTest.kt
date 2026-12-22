@@ -140,9 +140,9 @@ class HostSettingsTest {
         assertTrue(host.removeSecret("mail"))
         assertEquals(2, host.secrets?.size)
         host.loadProviders()
-        assertEquals("the one with a key isn't offered", listOf("Anthropic", "Mistral", "OpenAI"), host.providers?.map { it.name })
+        assertEquals("the one with a key isn't offered", listOf("Groq", "Mistral", "xAI"), host.providers?.map { it.name })
         assertTrue(host.saveKey(host.providers!![0], value))
-        assertEquals(listOf("Mistral", "OpenAI"), host.providers?.map { it.name })
+        assertEquals(listOf("Mistral", "xAI"), host.providers?.map { it.name })
         assertEquals(2, client.typedValuesTaken)
         assertFalse("a typed value never goes by the plain call", client.hostCalls.any { value in it.second })
         assertFalse(host.notes.values.any { value in it })
@@ -169,6 +169,12 @@ class HostSettingsTest {
         client.settle(CardOption.Kind.deny)
         host.refresh()
         assertEquals("a no changes nothing", 3, host.devices.size)
+    }
+
+    @Test fun theEnginesTwoAnswersToAChange() {
+        for (json in listOf("""{"applied":true}""", """{"ok":true}""")) assertEquals(HostOutcome.Applied, HostCalls.removePlugin("weather").answer(json) { it })
+        assertEquals(HostOutcome.Card("card_0a1b2c3d"), HostCalls.removePlugin("weather").answer("""{"applied":false,"card":"card_0a1b2c3d"}""") { it })
+        assertThrows(NotSaved::class.java) { HostCalls.removePlugin("weather").answer("{}") { it } }
     }
 
     @Test fun aReadRuleReadsAsItsPlaceAndUnreadableRowsAreLeftOut() {

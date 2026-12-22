@@ -123,10 +123,10 @@ final class HostSettingsTests: XCTestCase {
         XCTAssertTrue(gone)
         XCTAssertEqual(host.secrets?.count, 2)
         await host.loadProviders()
-        XCTAssertEqual(host.providers?.map(\.name), ["Anthropic", "Mistral", "OpenAI"], "the one with a key isn't offered")
+        XCTAssertEqual(host.providers?.map(\.name), ["Groq", "Mistral", "xAI"], "the one with a key isn't offered")
         let taken = await host.saveKey(host.providers![0], key: value)
         XCTAssertTrue(taken)
-        XCTAssertEqual(host.providers?.map(\.name), ["Mistral", "OpenAI"])
+        XCTAssertEqual(host.providers?.map(\.name), ["Mistral", "xAI"])
         let count = await client.typedValuesTaken
         XCTAssertEqual(count, 2)
         let calls = await client.hostCalls
@@ -170,6 +170,13 @@ final class HostSettingsTests: XCTestCase {
         XCTAssertEqual(model.search("private files").first?.page, .tab("privacy", focus: nil))
         XCTAssertEqual(model.search("severe").first?.page, .plugin("weather", focus: "plugin:weather.severeOnly"))
         XCTAssertEqual(model.search("laptop").first?.page, .device("laptop0000000002"))
+    }
+
+    func testTheEnginesTwoAnswersToAChange() throws {
+        for json in [#"{"applied":true}"#, #"{"ok":true}"#] { XCTAssertEqual(try HostRequest.removePlugin("weather").answer(json, visible: { $0 }), .applied) }
+        XCTAssertEqual(try HostRequest.removePlugin("weather").answer(#"{"applied":false,"card":"card_0a1b2c3d"}"#, visible: { $0 }), .card("card_0a1b2c3d"))
+        XCTAssertThrowsError(try HostRequest.removePlugin("weather").answer("{}", visible: { $0 }))
+        XCTAssertEqual(SecretPage.fitted(" " + String(repeating: "x", count: 600)).utf16.count, 500)
     }
 
     func testAReadRuleReadsAsItsPlaceAndUnreadableRowsAreLeftOut() throws {

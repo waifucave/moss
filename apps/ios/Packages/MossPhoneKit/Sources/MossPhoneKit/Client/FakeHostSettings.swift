@@ -23,10 +23,11 @@ struct FakeHostSettings {
                 Plugin(id: "weather", name: "Weather", source: "index"),
                 Plugin(id: "reading-list", name: "Reading list", source: "npm", enabled: false, state: "off"),
                 Plugin(id: "moss/maps", name: "Maps", enabled: false, state: "off", reason: "not available in this build yet"),
-                Plugin(id: "moss/model-anthropic", name: "Anthropic", labels: ["Model"], keys: [("API key", false)]),
+                Plugin(id: "moss/model-anthropic", name: "Anthropic", labels: ["Model"], keys: [("API key", true)]),
                 Plugin(id: "moss/model-fireworks", name: "Fireworks", labels: ["Model"], keys: [("API key", true)]),
                 Plugin(id: "moss/model-mistral", name: "Mistral", labels: ["Model"], keys: [("API key", false)]),
-                Plugin(id: "moss/model-openai", name: "OpenAI", labels: ["Model"], keys: [("API key", false)]),
+                Plugin(id: "moss/model-groq", name: "Groq", labels: ["Model"], keys: [("API key", false)]),
+                Plugin(id: "moss/model-xai", name: "xAI", labels: ["Model"], keys: [("API key", false)]),
             ],
             tools: [
                 ("moss/web", "Web", "web", [Tool(name: "WebSearch", title: "Search the web", permission: "allow", availability: "always", declared: "preload"),
@@ -49,7 +50,7 @@ struct FakeHostSettings {
     private var ok: String { json(["ok": true]) }
 
     /// The answer, or the card the engine raises before the change (its title and what the change is).
-    enum Answer { case json(String), card(title: String, rows: [String]) }
+    enum Answer { case json(String), card([String: SealedValue]) }
 
     mutating func answer(_ method: String, _ params: String) throws -> Answer {
         let p = (try? JSONSerialization.jsonObject(with: Data(params.utf8)) as? [String: Any]) ?? [:]
@@ -67,8 +68,9 @@ struct FakeHostSettings {
             return .json(done)
         case "plugin.remove":
             guard let x = plugins.first(where: { $0.id == id }), p["card"] as? Bool == true else { throw Refused(words: "\(id) isn't installed") }
-            return .card(title: "Remove this plugin?", rows: [x.name, "Its saved keys and settings on this environment are deleted. Its data is set aside."])
-        case "plugin.settings.set": return .card(title: "Change this setting?", rows: [p["key"] as? String ?? ""])
+            return .card(["title": .text("Remove this plugin?"), "source": .rows([.init(label: "Plugin", value: x.name), .init(label: "Id", value: x.id)]),
+                          "detail": .list(["Its saved keys and settings on this environment are deleted. Its data is set aside."])])
+        case "plugin.settings.set": return .card(["title": .text("Change this setting?"), "detail": .list([p["key"] as? String ?? ""])])
         case "plugin.auth.list":
             let x = plugins.first { $0.id == id }
             return .json(json(["auth": (x?.keys ?? []).enumerated().map { ["index": $0.offset, "method": "api-key", "secret": $0.element.secret, "state": $0.element.stored ? "signed-in" : "signed-out"] as [String: Any] }]))
@@ -117,8 +119,8 @@ struct FakeHostSettings {
             guard let i = devices.firstIndex(where: { $0.id == id }), let name = p["name"] as? String else { throw Refused(words: "no such device") }
             devices[i].name = name
             return .json(done)
-        case "main.set": return .card(title: "Make this environment the main environment?", rows: [devices.first { $0.id == p["device"] as? String }?.name ?? ""])
-        case "device.revoke": return .card(title: "Revoke this device?", rows: [devices.first { $0.id == id }?.name ?? ""])
+        case "main.set": return .card(["title": .text("Make this environment the main environment?"), "detail": .rows([.init(label: "This environment", value: devices.first { $0.id == p["device"] as? String }?.name ?? "")])])
+        case "device.revoke": return .card(["title": .text("Revoke this device?"), "detail": .rows([.init(label: "The device", value: devices.first { $0.id == id }?.name ?? "")])])
         default: throw Refused(words: "no such method \(method)")
         }
     }

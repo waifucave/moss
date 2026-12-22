@@ -1243,11 +1243,11 @@ public actor FakeEngineClient: EngineClient {
         catch let e as FakeHostSettings.Refused { throw SettingsRefused(words: e.words) }
         switch answer {
         case .json(let json): return try request.answer(json, visible: { $0 })
-        case .card(let title, let rows):
+        case .card(let fields):
             let id = "card_sett\(hostCalls.count)"
             hostCards[id] = (request.method, request.params)
             raise(Card(id: id, kind: "change", computer: paired?.name ?? SampleData.computerName, origin: "user", issuedAt: clock(), expiresAt: clock() + 600_000,
-                       hash: String(repeating: "a", count: 64), fields: ["title": .text(title), "detail": .list(rows)],
+                       hash: String(repeating: "a", count: 64), fields: fields,
                        options: [CardOption(id: "approve", kind: .approve, label: "Allow"), CardOption(id: "deny", kind: .deny, label: "Deny")]))
             return try request.answer(#"{"applied":false,"card":"\#(id)"}"#, visible: { $0 })
         }

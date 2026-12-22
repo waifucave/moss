@@ -255,6 +255,7 @@ for AP in light dark; do
   shoot $AP moss $MOSS settings-tab-devices -screen settings -settingsTab devices
   shoot $AP moss $MOSS host-plugins -screen settings -scenario quiet -settingsTab 'plugins'
   shoot $AP moss $MOSS host-plugin -screen settings -scenario quiet -settingsTab 'plugins|weather'
+  shoot $AP moss $MOSS host-plugin-remove-card -screen settings -scenario quiet -settingsTab 'plugins|weather|remove'
   shoot $AP moss $MOSS host-model-plugins -screen settings -scenario quiet -settingsTab 'plugins|models'
   shoot $AP moss $MOSS host-tools -screen settings -scenario quiet -settingsTab 'tools'
   shoot $AP moss $MOSS host-tools-plugin -screen settings -scenario quiet -settingsTab 'tools|web'
@@ -329,6 +330,7 @@ for AP in light dark; do
   shoot $AP code $CODE settings-tab-devices -screen settings -settingsTab devices
   shoot $AP code $CODE host-plugins -screen settings -scenario quiet -settingsTab 'plugins'
   shoot $AP code $CODE host-plugin -screen settings -scenario quiet -settingsTab 'plugins|weather'
+  shoot $AP code $CODE host-plugin-remove-card -screen settings -scenario quiet -settingsTab 'plugins|weather|remove'
   shoot $AP code $CODE host-model-plugins -screen settings -scenario quiet -settingsTab 'plugins|models'
   shoot $AP code $CODE host-tools -screen settings -scenario quiet -settingsTab 'tools'
   shoot $AP code $CODE host-tools-plugin -screen settings -scenario quiet -settingsTab 'tools|web'

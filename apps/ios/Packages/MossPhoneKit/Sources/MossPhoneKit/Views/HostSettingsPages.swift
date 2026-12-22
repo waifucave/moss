@@ -389,7 +389,7 @@ struct ProviderKeyPage: View {
                         Task { if await host.saveKey(provider, key: key) { await model.reloadSettings(); onSaved() } }
                     }
                     HostNote(text: host.notes["key"])
-                } footer: { Text("Kept by your environment and never shown again.").foregroundStyle(Theme.subtle) }
+                }
             }
         }
         .onAppear { provider = provider ?? host.providers?.first { $0.id == id }; host.clearNote("key") }
@@ -408,6 +408,12 @@ struct SecretPage: View {
     @State private var asking = false
     private var host: HostSettingsModel { model.host }
     private var chosen: String { name ?? newName.trimmingCharacters(in: .whitespaces) }
+    /// The engine takes 500 UTF-16 units; a whole character is never cut in two.
+    static func fitted(_ typed: String) -> String {
+        var kept = typed.trimmingCharacters(in: .whitespaces)
+        while kept.utf16.count > 500 { kept.removeLast() }
+        return kept
+    }
     private var ready: Bool { SavedSecret.named(chosen) && !purpose.trimmingCharacters(in: .whitespaces).isEmpty && !host.busy.contains("secret") }
     var body: some View {
         PageList(title: name ?? "Add a secret") {
@@ -421,7 +427,7 @@ struct SecretPage: View {
                     .frame(minHeight: 44).accessibilityIdentifier("settings-secret-purpose")
                 TypedOnce(label: name == nil ? "Secret" : "New secret", input: input)
                 PressRow(title: name == nil ? "Save" : "Replace", disabled: !ready, id: "settings-secret-save") {
-                    let kept = chosen, use = String(purpose.trimmingCharacters(in: .whitespaces).prefix(250))
+                    let kept = chosen, use = Self.fitted(purpose)
                     guard let value = input.take() else { return }
                     Task { if await host.saveSecret(name: kept, purpose: use, value: value) { onDone() } }
                 }
@@ -437,7 +443,12 @@ struct SecretPage: View {
                 }
             }
         }
-        .onAppear { host.clearNote("secret"); if let name, purpose.isEmpty { purpose = host.secrets?.first { $0.name == name }?.purpose ?? "" } }
+        .onAppear { host.clearNote("secret") }
+        // What it is for now, once: read here when the page is opened before the list was.
+        .task {
+            if host.secrets == nil { await host.loadSecrets() }
+            if let name, purpose.isEmpty { purpose = host.secrets?.first { $0.name == name }?.purpose ?? "" }
+        }
         .onDisappear { input.clear() }
     }
 }
@@ -482,12 +493,11 @@ struct DevicePage: View {
                                 .accessibilityIdentifier("settings-device-save")
                         }
                     }
-                    Text(DevicesTab.line(device, now: now)).font(.footnote).foregroundStyle(Theme.subtle)
+                    Text(DevicesTab.line(device, now: now) + (device.isMain ? " · Main" : "")).font(.footnote).foregroundStyle(Theme.subtle)
                 } header: { FormHeader("Name") }
                 Section {
-                    if device.kind == .environment {
-                        if device.isMain { FadingDetailRow(label: "Main environment", value: "Runs your bots") }
-                        else { PressRow(title: "Make main", disabled: host.busy.contains("device:" + id), id: "settings-device-main") { Task { await host.makeMain(device) } } }
+                    if device.kind == .environment, !device.isMain {
+                        PressRow(title: "Make main", disabled: host.busy.contains("device:" + id), id: "settings-device-main") { Task { await host.makeMain(device) } }
                     }
                     if !device.isSelf { PressRow(title: "Remove", destructive: true, disabled: host.busy.contains("device:" + id), id: "settings-device-remove") { Task { await host.remove(device) } } }
                     HostNote(text: host.notes["device:" + id])

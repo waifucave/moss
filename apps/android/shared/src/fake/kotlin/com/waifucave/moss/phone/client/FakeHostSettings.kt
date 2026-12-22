@@ -1,5 +1,6 @@
 package com.waifucave.moss.phone.client
 
+import com.waifucave.moss.phone.model.SealedValue
 import com.waifucave.moss.phone.model.SettingsRefused
 import org.json.JSONArray
 import org.json.JSONObject
@@ -23,8 +24,8 @@ internal class FakeHostSettings(name: String, now: Long) {
         Plugin("moss/web", "Web"), Plugin("moss/voice", "Voice"), Plugin("moss/memory", "Memory"),
         Plugin("weather", "Weather", source = "index"), Plugin("reading-list", "Reading list", source = "npm", enabled = false),
         Plugin("moss/maps", "Maps", enabled = false, reason = "not available in this build yet"),
-        Plugin("moss/model-anthropic", "Anthropic", model = true, stored = false), Plugin("moss/model-fireworks", "Fireworks", model = true, stored = true),
-        Plugin("moss/model-mistral", "Mistral", model = true, stored = false), Plugin("moss/model-openai", "OpenAI", model = true, stored = false),
+        Plugin("moss/model-anthropic", "Anthropic", model = true, stored = true), Plugin("moss/model-fireworks", "Fireworks", model = true, stored = true),
+        Plugin("moss/model-mistral", "Mistral", model = true, stored = false), Plugin("moss/model-groq", "Groq", model = true, stored = false), Plugin("moss/model-xai", "xAI", model = true, stored = false),
     )
     private val tools = mutableListOf(
         Group("moss/web", "Web", "web", listOf(Tool("WebSearch", "Search the web", "allow", "always", "preload"),
@@ -43,9 +44,11 @@ internal class FakeHostSettings(name: String, now: Long) {
     /** The answer, or the card the engine raises before the change. */
     sealed class Answer {
         data class Json(val json: String) : Answer()
-        data class Asks(val title: String, val rows: List<String>) : Answer()
+        data class Asks(val fields: Map<String, SealedValue>) : Answer()
     }
 
+    private fun asks(title: String, vararg more: Pair<String, SealedValue>) = Answer.Asks(linkedMapOf<String, SealedValue>("title" to SealedValue.Text(title)).apply { putAll(more) })
+    private fun rows(vararg pairs: Pair<String, String>) = SealedValue.Rows(pairs.map { SealedValue.Row(it.first, it.second) })
     private fun list(items: Iterable<Any>) = JSONArray(items.toList())
     private fun json(vararg pairs: Pair<String, Any?>) = JSONObject().apply { pairs.forEach { (k, v) -> put(k, v) } }
     private fun answer(vararg pairs: Pair<String, Any?>) = Answer.Json(json(*pairs).toString())
@@ -63,9 +66,10 @@ internal class FakeHostSettings(name: String, now: Long) {
             "plugin.setEnabled" -> { (plugin ?: throw SettingsRefused("$id isn't installed")).enabled = p.getBoolean("enabled"); answer("applied" to true) }
             "plugin.remove" -> {
                 if (plugin == null || p.opt("card") != true) throw SettingsRefused("$id isn't installed")
-                Answer.Asks("Remove this plugin?", listOf(plugin.name, "Its saved keys and settings on this environment are deleted. Its data is set aside."))
+                asks("Remove this plugin?", "source" to rows("Plugin" to plugin.name, "Id" to plugin.id),
+                    "detail" to SealedValue.ListOf(listOf("Its saved keys and settings on this environment are deleted. Its data is set aside.")))
             }
-            "plugin.settings.set" -> Answer.Asks("Change this setting?", listOf(p.getString("key")))
+            "plugin.settings.set" -> asks("Change this setting?", "detail" to SealedValue.ListOf(listOf(p.getString("key"))))
             "plugin.auth.list" -> answer("auth" to list(listOfNotNull(plugin?.stored?.let {
                 json("index" to 0, "method" to "api-key", "secret" to "API key", "state" to if (it) "signed-in" else "signed-out")
             })))
@@ -100,8 +104,8 @@ internal class FakeHostSettings(name: String, now: Long) {
                     "apps" to d.apps.ifEmpty { null }?.let { list(it) }, "lastSeenAt" to d.lastSeenAt)
             }))
             "device.rename" -> { (devices.firstOrNull { it.id == id } ?: throw SettingsRefused("no such device")).name = p.getString("name"); answer("applied" to true) }
-            "main.set" -> Answer.Asks("Make this environment the main environment?", listOf(devices.first { it.id == p.getString("device") }.name))
-            "device.revoke" -> Answer.Asks("Revoke this device?", listOf(devices.first { it.id == id }.name))
+            "main.set" -> asks("Make this environment the main environment?", "detail" to rows("This environment" to devices.first { it.id == p.getString("device") }.name))
+            "device.revoke" -> asks("Revoke this device?", "detail" to rows("The device" to devices.first { it.id == id }.name))
             else -> throw SettingsRefused("no such method $method")
         }
     }

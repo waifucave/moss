@@ -78,7 +78,15 @@ public struct SettingsScreen: View {
             if model.app == .code, opensAt == "shard", path.isEmpty { path = [.shard]; return }
             if bot == nil, let opensAt, !opensAt.hasPrefix("bot:"), path.isEmpty { path = Self.place(opensAt) }
         }
-        .task(id: model.hostRevision) { if bot == nil, model.hostRevision > 0, !model.olderMoss { await model.host.refresh() } }
+        .task(id: model.hostRevision) {
+            guard bot == nil, model.hostRevision > 0, !model.olderMoss else { return }
+            await model.host.refresh()
+            #if DEBUG
+            // For pictures: `plugins|weather|remove` presses that page's Remove once.
+            if let part = opensAt?.split(separator: "|"), part.count == 3, part[0] == "plugins", part[2] == "remove", model.host.raisedCard == nil, setAside == nil,
+               let plugin = model.host.plugins.first(where: { $0.id == part[1] }) { await model.host.remove(plugin) }
+            #endif
+        }
         .sheet(isPresented: Binding(get: { raised != nil && raised != setAside }, set: { if !$0 { setAside = raised } })) {
             if let cards, let raised {
                 NeedsYouSheet(cards: cards, who: { _ in model.computer?.name ?? "Your environment" }, only: raised, onDone: { setAside = raised })
