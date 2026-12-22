@@ -20,7 +20,6 @@ import { readdirSync, readFileSync, existsSync } from "node:fs";
 import { basename, join, resolve } from "node:path";
 import { STAGE_TOOLS } from "../../plugins/alpha/server/tools";
 import { FIGURE_TOOLS } from "../../plugins/moss/plugins/character/server/tools";
-import { TOOL_NAME as BROWSER_TOOL } from "../../plugins/moss/plugins/browser/src/schema";
 import { TOOLS as MOCHI_TOOLS } from "../../plugins/mochi-maker/host/tools";
 import { SCENE_TOOLS } from "../../plugins/scene/host/tools";
 import { FILE_TOOLS } from "../../plugins/scene-files/host/tools";
@@ -44,7 +43,6 @@ const PLUGINS = resolve(import.meta.dir, "..", "..", "plugins");
 const SERVERS: Record<string, readonly string[]> = {
   "alpha/stage": STAGE_TOOLS.map((t) => t.name),
   "mochi-maker/editor": MOCHI_TOOLS.map((t) => t.name),
-  "moss/browser/browser": [BROWSER_TOOL],
   "moss/character/figure": FIGURE_TOOLS.map((t) => t.name),
   "moss/plugin-builder/builder": BUILDER_TOOLS.map((t) => t.name),
   "scene/scene": SCENE_TOOLS.map((t) => t.name),
@@ -95,7 +93,6 @@ const INPUTS: Record<string, Record<string, unknown>> = {
   scene_rig: { node: "acceptance-smoke" },
   scene_pose: { node: "acceptance-smoke", settle: true },
   scene_pose_reset: { node: "acceptance-smoke" },
-  [BROWSER_TOOL]: { verb: "tabs" },
   // OpenSky's js (the browser-only server's harmless call: it writes a line and nothing else; the Mac
   // OpenSky server is never called, as its call would start its helper app).
   js: { code: "nodeRepl.write('acceptance smoke')" },

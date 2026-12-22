@@ -142,33 +142,6 @@ test("onlyBackends: a plugin that names backends is served to an agent on one of
   }
 });
 
-test("one browser tool where OpenSky runs: the Browser plugin's server is left out beside it, and stays without it", async () => {
-  const folder = mkdtempSync(join(tmpdir(), "moss-onebrowser-pmcp-"));
-  temps.push(folder);
-  const registry = fakeRegistry([
-    entry("moss/opensky", "opensky", { type: "stdio", command: "x" }),
-    entry("moss/browser", "browser", { type: "host", perComputer: true, tools: { "*": "preload" } }),
-  ], { "moss/opensky": folder, "moss/browser": folder });
-  const fake = fakeHost();
-  const mcp = new PluginMcp({ registry, host: fake.host, stdio: fake.host, self: () => "Studio", computers: () => ["Studio"] });
-  try {
-    await mcp.refresh();
-    expect(mcp.servers("bot").map((s) => s.plugin)).toEqual(["moss/opensky"]);
-    expect(mcp.servers("coding").map((s) => s.plugin)).toEqual(["moss/opensky"]);
-    expect(mcp.listing().map((l) => l.plugin)).toEqual(["moss/opensky"]);
-    expect(mcp.openskyHere("bot")).toBe(true);
-  } finally { mcp.close(); }
-  const noOpensky = fakeRegistry([
-    entry("moss/browser", "browser", { type: "host", perComputer: true, tools: { "*": "preload" } }),
-  ], { "moss/browser": folder });
-  const mcp2 = new PluginMcp({ registry: noOpensky, host: fake.host, self: () => "Studio", computers: () => ["Studio"] });
-  try {
-    await mcp2.refresh();
-    expect(mcp2.servers("bot").map((s) => s.plugin)).toEqual(["moss/browser"]);
-    expect(mcp2.openskyHere("bot")).toBe(false);
-  } finally { mcp2.close(); }
-});
-
 test("a server inside a bot (its own `scope: \"own-bot\"`, §5.5) is that bot's alone, its side threads' and its agents'; one beside it serves every bot", async () => {
   const folder = mkdtempSync(join(tmpdir(), "moss-ownbot-pmcp-"));
   temps.push(folder);

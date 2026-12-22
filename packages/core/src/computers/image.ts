@@ -15,7 +15,7 @@
 // its single use and its hour, not by the file's deletion.
 import { readFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
-import headlessPins from "../../../../plugins/moss/plugins/browser/headless-shell.pins.json" with { type: "json" };
+import headlessPins from "../browser/headless/headless-shell.pins.json" with { type: "json" };
 import { CLOUD_METADATA_ADDRESSES } from "../contracts/fence";
 import { ContractError } from "../contracts/common";
 
@@ -145,7 +145,7 @@ export function removeCloudJoinFiles(dir = CLOUD_JOIN_DIR): void {
 export const IMAGE_DAEMON_PIN: Download | undefined = undefined;
 
 /** The two downloads the official image's cloud-init needs: the daemon (above) and Chrome for Testing's headless shell
- *  (the same pin the daemon's own browser install uses, `plugins/moss/plugins/browser/headless-shell.pins.json`).
+ *  (the same pin the daemon's own browser install uses, `packages/core/src/browser/headless/headless-shell.pins.json`).
  *  Refuses, plainly, when either isn't pinned: nothing is created then. */
 export function imageDownloads(daemon: Download | undefined = IMAGE_DAEMON_PIN): { daemon: Download; browser: Download } {
   const browser = headlessPins.assets.find((a) => a.platform === "linux64");

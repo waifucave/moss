@@ -1,5 +1,8 @@
-// The page side of the tool: one self-contained function, `pageScript`, run inside the tab through
-// `Runtime.evaluate`, and `PageRunner`, which runs it in an isolated world of the tab's top frame.
+// The page side of a phone tab (and, by generation, the iPhone's web view): one self-contained
+// function, `pageScript`, run inside the tab through `Runtime.evaluate`, and `PageRunner`, which
+// runs it in an isolated world of the tab's top frame. This file is the source the iOS generator
+// (`apps/ios/Scripts/gen-tab-page-script.ts`) commits into the phone kit; it moved here from the
+// Browser tool plugin when that tool retired, the built-in browser staying.
 //
 // Why an isolated world (`Page.createIsolatedWorld`, as computer use's page runtime does): it shares the page's DOM but not
 // its JavaScript, so the page can't see the script, call it, or change what `querySelectorAll` or `innerText` answer.
@@ -9,14 +12,28 @@
 // new page: it is simply not found.
 //
 // The script reads facts and acts on the DOM where the host tells it to; it never decides what's allowed. The
-// secure-field floor and the picker rules are the host's (`floor.ts`), applied to the facts the script returns.
+// secure-field floor and the picker rules are the host's, applied to the facts the script returns.
 //
 // `pageScript` is sent as source (`Function.prototype.toString`), so it must not use anything from outside its own
 // body: no imports, no module constants, no helpers. A test holds it to that.
-import { ToolFailure } from "./errors";
-import type { ElementFacts, FocusReport } from "./floor";
-import { SECURE_AUTOCOMPLETE } from "./floor";
-import type { BrowserApi } from "./types";
+import { SECURE_AUTOCOMPLETE } from "../computer-use/browser/page-runtime/rules";
+
+/** What the runner reads off an element for the host's rules (the same facts the page runtime uses). */
+export interface ElementFacts {
+  tag: string;
+  type?: string;
+  autocomplete?: string;
+  contentEditable?: boolean;
+}
+export type FocusReport =
+  | { kind: "none" }
+  | { kind: "frame" }
+  | { kind: "element"; facts: ElementFacts; label: string; ref?: string };
+
+/** The DevTools door the runner needs: one tab's `cdp` call, as the browser service answers it. */
+export interface PhonePageCdp {
+  cdp<T>(tab: string, method: string, params?: Record<string, unknown>): Promise<T>;
+}
 
 export type PageOp = "read" | "inspect" | "point" | "at" | "focus" | "active" | "setValue" | "select" | "scrollTo" | "probe";
 
@@ -490,7 +507,7 @@ export function pageExpression(call: PageCall): string {
 export const WORLD_NAME = "moss-browser-tool";
 
 /** Why the page could not be reached or its script failed, in words for the model. */
-export class PageFailure extends ToolFailure {}
+export class PageFailure extends Error {}
 
 interface World {
   frameId: string;
@@ -509,7 +526,7 @@ export class PageRunner {
   private readonly worlds = new Map<string, World>();
   private readonly nextRef = new Map<string, number>();
 
-  constructor(private readonly browser: () => BrowserApi) {}
+  constructor(private readonly browser: () => PhonePageCdp) {}
 
   async call<T>(tab: string, op: PageOp, args: Record<string, unknown> = {}): Promise<T> {
     let world = await this.world(tab);
@@ -552,7 +569,7 @@ export class PageRunner {
   }
 
   private async evaluate(tab: string, world: World, op: PageOp, args: Record<string, unknown>): Promise<EvaluateResult> {
-    const call: PageCall = { op, base: this.nextRef.get(tab) ?? 1, secure: SECURE_AUTOCOMPLETE, args };
+    const call: PageCall = { op, base: this.nextRef.get(tab) ?? 1, secure: [...SECURE_AUTOCOMPLETE], args };
     return await this.browser().cdp<EvaluateResult>(tab, "Runtime.evaluate", {
       expression: pageExpression(call),
       contextId: world.contextId,

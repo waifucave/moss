@@ -133,7 +133,7 @@ describe("the bundled servers the step calls", () => {
       // The browser-only OpenSky (Linux and Windows, no helper, no native apps) is offered exactly there.
       const skyBrowser = all.find((x) => x.key === "moss/opensky-browser/opensky");
       expect(skyBrowser?.startsHelper).toBeUndefined();
-      expect(skyBrowser?.notOffered !== undefined).toBe(!(platform === "linux-x64" || platform === "windows-x64"));
+      expect(skyBrowser?.notOffered !== undefined).toBe(!(platform === "linux-x64" || platform === "linux-arm64" || platform === "windows-x64"));
       const others = all.filter((x) => x.key !== SKY && x.key !== "preview/preview" && x.key !== "moss/opensky-browser/opensky" && x.notOffered !== undefined).map((x) => x.key);
       expect(others.every((k) => /companion-ios|companion-web|provider-gcp|provider-hetzner|push|relay-cloudflare/.test(k))).toBe(true);
       expect(all.filter((x) => x.notOffered === undefined).length).toBeGreaterThan(5);

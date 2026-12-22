@@ -66,7 +66,7 @@ export type CoworkToolCondition = "exa-key" | "no-exa-key" | "mcp-servers" | "mc
 export type CoworkToolClass = "read" | "write" | "execute";
 
 /** The capability server keys of capabilities/names.ts, spelled out so this module imports nothing from it. */
-export type CoworkCapabilityServerKey = "sessions" | "computer" | "computer_v2" | "browser" | "office" | "lsp" | "external";
+export type CoworkCapabilityServerKey = "sessions" | "computer" | "computer_v2" | "office" | "lsp" | "external";
 
 export interface CoworkAllowedTool {
   /** The name the model sees. */
@@ -307,8 +307,6 @@ export const COWORK_TOOL_DENYLIST = freezeAll<CoworkDeniedTool>([
     why: "The older Mac computer-use tool (Code's fallback for ComputerV2): the same host capability, off by default." },
   { name: "ComputerV2", runs: "host", server: "computer_v2", kind: "opt-in", cite: [HOST_CAPABILITY, GUEST_FIRST], decision: "D1",
     why: "Drives Mac apps. A host capability with its own grants; the Mac computer-use skill is omitted too." },
-  { name: "Browser", runs: "host", server: "browser", kind: "opt-in", cite: [HOST_CAPABILITY, GUEST_FIRST], decision: "D1",
-    why: "Drives the Mac's browser panel. A separate host capability, unavailable by default." },
   { name: "mcp__moss__office__docs", runs: "host", server: "office", kind: "opt-in", cite: [HOST_CAPABILITY], decision: "D1",
     why: "A Mac-native Office tool; it needs an explicitly admitted host path or export." },
   { name: "mcp__moss__office__sheets", runs: "host", server: "office", kind: "opt-in", cite: [HOST_CAPABILITY], decision: "D1",
@@ -327,7 +325,6 @@ export const COWORK_UNBUILT_CAPABILITY_SERVERS = freezeAll<CoworkUnbuiltServer>(
   { key: "sessions", kind: "never", cite: [MESSAGING], why: "SpawnSession and ListSessions only reach host sessions." },
   { key: "computer", kind: "opt-in", cite: [HOST_CAPABILITY], why: "The older computer tool: the same host capability as computer_v2, off by default." },
   { key: "computer_v2", kind: "opt-in", cite: [HOST_CAPABILITY], why: "A separate host capability, unavailable by default." },
-  { key: "browser", kind: "opt-in", cite: [HOST_CAPABILITY], why: "A separate host capability, unavailable by default." },
   { key: "office", kind: "opt-in", cite: [HOST_CAPABILITY], why: "A separate host capability, unavailable by default." },
   { key: "lsp", kind: "opt-in", cite: [TRUST], why: "Cowork uses the guest LSP built-in; Mac toolchains would need an explicit host capability." },
   { key: "external", kind: "visible-unavailable", cite: [TRUST],

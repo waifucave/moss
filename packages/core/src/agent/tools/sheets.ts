@@ -6,7 +6,7 @@ import { OFFICE_DEADLINES_MS, officeCommandArgs, officeSheetsSetArgs, officeShee
 import type { ToolDefinition, ToolRegistry } from "./registry";
 import type { PanelCommandAction, PanelCommandOutcome } from "../../panel/commands";
 import type { SessionDirs } from "../../sessions/dirs";
-import { canHostPanel } from "./browser";
+import { canHostPanel } from "../../panel/commands";
 
 /**
  * `sheets` (office-agent-tools T3/T4/T5, task-3-brief.md/task-4-brief.md/task-5-brief.md; design

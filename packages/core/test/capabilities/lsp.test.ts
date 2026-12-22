@@ -87,8 +87,7 @@ describe("lspCapability: the server shape", () => {
     const deps: CapabilityDeps = {
       sessions: { models: [], sessions: { store: { list: () => [], lastEventTs: () => 0, transcriptPath: () => "" } } as never },
       computer: { computerUse: () => undefined }, computerUseEnabled: () => false,
-      browser: { browser: { tabs: () => ({ tabs: [], activeTabId: undefined }) as never, openTab: () => "t", ...panel } },
-      office: { office: { ...panel, dirsOf: () => [] as never } },
+        office: { office: { ...panel, dirsOf: () => [] as never } },
       lsp: { lsp: () => undefined },
     };
     const base: CapabilitySession = { sessionId: "s", mode: "code", cwd: "/tmp", roots: ["/tmp"] };

@@ -258,7 +258,7 @@ jobs:
         uses: actions/cache@5a3ec84eff668545956fd18022155c47e93e2684 # v4.2.3
         with:
           path: ${{ runner.temp }}/moss-headless/cft
-          key: headless-shell-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('plugins/moss/plugins/browser/headless-shell.pins.json', 'packages/core/src/browser/headless/integrity.json') }}
+          key: headless-shell-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('packages/core/src/browser/headless/headless-shell.pins.json', 'packages/core/src/browser/headless/integrity.json') }}
 
       - name: Parity · the bots' headless browser (restriction on, no MOSS profile)
         working-directory: packages/core

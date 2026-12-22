@@ -49,8 +49,8 @@ describe("moss.json", () => {
     expect([report.readOnlyTools, report.containedTools]).toEqual([[], []]);
   });
 
-  test("Linux and Windows only: `platforms` leaves the Mac to the OpenSky computer use plugin", () => {
-    expect(manifest.platforms).toEqual(["linux-x64", "windows-x64"]);
+  test("Linux and Windows only, every non-Mac ship target: `platforms` leaves the Mac to the OpenSky computer use plugin", () => {
+    expect(manifest.platforms).toEqual(["linux-x64", "linux-arm64", "windows-x64"]);
   });
 });
 

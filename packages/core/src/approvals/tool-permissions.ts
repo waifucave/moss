@@ -95,6 +95,18 @@ export function pruneDroppedTools(settings: Settings, listing: readonly { server
   return changed ? next : undefined;
 }
 
+/** The Browser tool's permission, carried onto OpenSky's js tool (the owner's one-browser ruling: the
+ *  Browser tool is gone, its choices keep their meaning now shown under OpenSky). Only a stored
+ *  allow/block moves, and only where OpenSky's js has none of its own; the old rows stay (the attach
+ *  gate still reads the old availability directly, and pruning never walks an unlisted server). */
+export function migrateBrowserPermission(settings: Settings): Settings | undefined {
+  const table = connectorPermissionTable(settings);
+  const legacy = table["browser"]?.["Browser"];
+  if (legacy !== "allow" && legacy !== "deny") return undefined;
+  if (table["opensky"]?.["js"] !== undefined) return undefined;
+  return setConnectorToolPermission(settings, "opensky", "js", legacy);
+}
+
 /** The settings with everything this tab holds for the servers `pluginId` gave removed (its uninstall), or `undefined`. */
 export function dropPluginServers(settings: Settings, pluginId: string): Settings | undefined {
   const mcp = settings.mcp as McpExtra | undefined;

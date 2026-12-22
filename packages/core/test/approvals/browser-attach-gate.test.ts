@@ -56,7 +56,7 @@ describe("the built-in browser attach gate", () => {
     expect(req.effect).toBe("screen");
     expect(req.toolPlugin).toBe("moss/browser");
     expect(req.fields.title).toEqual({ type: "text", text: "Use the screen" });
-    expect(req.fields.what).toEqual({ type: "code", code: "Browser: click and type on example.com" });
+    expect(req.fields.what).toEqual({ type: "code", code: "Click and type on example.com" });
     expect(req.fields.command).toEqual({ type: "code", code: "click" });
   });
 

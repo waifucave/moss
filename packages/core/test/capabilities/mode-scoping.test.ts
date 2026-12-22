@@ -31,7 +31,6 @@ function deps(): CapabilityDeps {
     computer: { computerUse: () => undefined },
     computerUseEnabled: () => true,
     computerUseAvailable: () => true,
-    browser: { browser: { tabs: () => ({ tabs: [], activeTabId: undefined }) as never, openTab: () => "t", ...panel } },
     office: { office: { ...panel, dirsOf: () => [] as never } },
     lsp: { lsp: () => undefined },
   };
@@ -94,7 +93,7 @@ describe("P8b-37: what each server ADVERTISES follows the session's mode", () =>
     }
   });
 
-  test("`computer` is code+dispatch, `office` is code ONLY (2026-10-01); `browser` is in all three", () => {
+  test("`computer` is code+dispatch, `office` is code ONLY (2026-10-01)", () => {
     for (const mode of ["code", "dispatch"] as const) {
       expect(toolsOf(serversFor(mode), "computer")).toEqual(["computer"]);
     }
@@ -102,9 +101,6 @@ describe("P8b-37: what each server ADVERTISES follows the session's mode", () =>
     expect(toolsOf(serversFor("dispatch"), "office")).toEqual([]);
     expect(toolsOf(serversFor("chat"), "computer")).toEqual([]);
     expect(toolsOf(serversFor("chat"), "office")).toEqual([]);
-    for (const mode of ["code", "dispatch", "chat"] as const) {
-      expect(toolsOf(serversFor(mode), "browser")).toEqual(["browser"]);
-    }
   });
 
   test("every server in every mode advertises exactly what the table says it should", () => {

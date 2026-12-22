@@ -4,7 +4,7 @@ import { OFFICE_DEADLINES_MS, officeCommandArgs, officeSlidesBatchArgs, officeBa
 import type { ToolDefinition, ToolRegistry } from "./registry";
 import type { PanelCommandAction, PanelCommandOutcome } from "../../panel/commands";
 import type { SessionDirs } from "../../sessions/dirs";
-import { canHostPanel } from "./browser";
+import { canHostPanel } from "../../panel/commands";
 import { officeTimeoutMessage, officeResolvedPathWithinFence } from "./sheets";
 
 /**

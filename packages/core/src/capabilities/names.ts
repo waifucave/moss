@@ -64,7 +64,7 @@ export type { SessionMode };
  *  The protocol's `CapabilityServerInfoSchema.key` enum (`packages/protocol/src/methods.ts`) still
  *  lists `"web"`. Deliberately not narrowed: it constrains what `capabilities.list` may EMIT, a wider
  *  enum is valid for a result, and narrowing it is an RPC-schema change with a Swift mirror behind it. */
-export const CAPABILITY_SERVER_KEYS = ["sessions", "computer", "computer_v2", "browser", "office", "lsp", "external"] as const;
+export const CAPABILITY_SERVER_KEYS = ["sessions", "computer", "computer_v2", "office", "lsp", "external"] as const;
 export type CapabilityServerKey = (typeof CAPABILITY_SERVER_KEYS)[number];
 
 /**
@@ -76,8 +76,11 @@ export type CapabilityServerKey = (typeof CAPABILITY_SERVER_KEYS)[number];
  *
  *  - `research` (MOSS's Exa-answer `Search`) left on 2026-10-01: `Search` is the agent SDK's built-in.
  *  - `web` (`web_fetch`/`web_search`) left on 2026-09-18.
+ *  - `browser` (the panel-command `Browser` tool) left with the Browser tool plugin (the owner's
+ *    one-browser ruling, 2026-12-22): OpenSky's js tool is the one browser door, on the built-in
+ *    browser as on the person's own. Old rows still strip to `Browser` and render as they did.
  */
-export const RETIRED_CAPABILITY_SERVER_KEYS = ["research", "web"] as const;
+export const RETIRED_CAPABILITY_SERVER_KEYS = ["research", "web", "browser"] as const;
 
 /**
  * `capabilityToolName("sessions", "list_sessions")` → `"mcp__moss__sessions__list_sessions"`.
@@ -195,11 +198,6 @@ export const MOSS_CAPABILITY_TOOLS = {
   // old one for an A/B). CONCURRENCY-SAFE WITH NO LANE: the daemon owns the per-target locks
   // (`computer-use/locks.ts`), so two sessions on two apps run at once and two on one app wait in the daemon.
   "mcp__moss__computer_v2__script": { modes: ["code", "dispatch"], plainName: "ComputerV2", concurrent: true },
-  // `browser` — the only capability tool eligible in all three modes, deferred in all three. Chat sees a
-  // READ-ONLY verb set, enforced INSIDE the capability (`browser.ts`'s `argsByMode`, resolved from the
-  // caller's mode), because a construction-time capability set cannot express a per-ACTION subset and a
-  // whole-tool deny would take the read verbs away too.
-  "mcp__moss__browser__browser": { modes: ["code", "dispatch", "chat"], plainName: "Browser", lane: "browser" },
   // `office` — the three LibreOffice-bridge tools. CODE ONLY since the 2026-10-01 ruling (dispatch's
   // allowed set names no office tool); deferred, under their MCP names.
   "mcp__moss__office__docs": { modes: ["code"] },

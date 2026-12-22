@@ -69,11 +69,6 @@ export const RESULT_MAX_CHARS = 1_048_576;
 export const BUNDLED_SERVER = "moss";
 /** Server names only the core owns, which no non-bundled plugin may serve under. */
 const RESERVED_NAMES: readonly string[] = [BUNDLED_SERVER, "moss_core"];
-/** The plugins whose js tool is the one computer-and-browser tool where they run (the owner's
- *  one-browser ruling): OpenSky with native apps on a Mac, and its browser-only sibling elsewhere. */
-export const OPENSKY_PLUGIN_IDS: readonly string[] = ["moss/opensky", "moss/opensky-browser"];
-/** The separate Browser tool's plugin: not offered where an OpenSky plugin runs (see `openskyHere`). */
-export const BROWSER_PLUGIN_ID = "moss/browser";
 
 /** How long a plugin whose tree changed in place waits for its host half to run the new code before its servers are
  *  listed again anyway. */
@@ -1308,30 +1303,10 @@ export class PluginMcp {
    *  home; a built-in that acts on its machine's screen is marked `followsAttach` and runs where the session is attached),
    *  and no other computer's server is registered here: those are found through `Glossary` and run with `run_tool`
    *  (`remoteOnly`). */
-  /** Whether an OpenSky plugin's server would be served to a session of this kind here (listed, not
-   *  stopped, at least one tool not turned off): the owner's one-browser ruling (2026-12-22) — where
-   *  OpenSky runs, its js tool is the one computer and browser tool, and the separate Browser tool is
-   *  not offered beside it. MOSS's built-in browser stays reachable as OpenSky's `builtin` attach. */
-  openskyHere(kind: "bot" | "side-thread" | "agent" | "coding" = "bot", backend?: string, bot?: string): boolean {
-    for (const [key, l] of this.#orderedListed()) {
-      if (!OPENSKY_PLUGIN_IDS.includes(l.plugin) || l.stopped !== undefined || l.tools.length === 0) continue;
-      const serves = servesScope(this.#scopeOf(l.plugin, l.entry), { kind, ...(bot === undefined ? {} : { bot }) }, l.plugin);
-      if (!serves || !servesBackend(this.#o.registry, l.plugin, kind, backend)) continue;
-      const server = this.#exposed(key, l.bundled);
-      if (this.#withSetting(server, l.tools as BotMcpTool[], false).length > 0) return true;
-    }
-    return false;
-  }
-
   servers(kind: "bot" | "side-thread" | "agent" | "coding", backend?: string, bot?: string, opts?: { keepOff?: boolean; level?: Level | undefined; oneHome?: boolean }): BotMcpServer[] {
     const out: BotMcpServer[] = [];
     const { clashes } = this.#bundledTools();
-    const openskyHere = this.openskyHere(kind, backend, bot);
     for (const [key, l] of this.#orderedListed()) {
-      // One browser tool where OpenSky runs (see `openskyHere`): the Browser plugin's server is left
-      // out of this session's list. A running session keeps the list it started with; the next one
-      // assembled without it never sees it. On a computer without OpenSky it is offered as before.
-      if (openskyHere && l.plugin === BROWSER_PLUGIN_ID) continue;
       const serves = servesScope(this.#scopeOf(l.plugin, l.entry), { kind, ...(bot === undefined ? {} : { bot }) }, l.plugin);
       if (!serves || !servesBackend(this.#o.registry, l.plugin, kind, backend)) continue;
       const server = this.#exposed(key, l.bundled);
@@ -1511,11 +1486,7 @@ export class PluginMcp {
    *  keeps only what's ticked here). */
   listing(): PluginMcpListing[] {
     const out: PluginMcpListing[] = [];
-    // One browser tool where OpenSky runs here (see `openskyHere`): other computers' sessions are
-    // offered OpenSky's js tool from this computer, not the separate Browser tool beside it.
-    const openskyListed = [...this.#listed.values()].some((l) => OPENSKY_PLUGIN_IDS.includes(l.plugin) && l.stopped === undefined && l.tools.length > 0);
     for (const [server, l] of this.#orderedListed()) {
-      if (openskyListed && l.plugin === BROWSER_PLUGIN_ID) continue;
       if (!isLocal(l.entry)) continue;
       const scope = this.#scopeOf(l.plugin, l.entry);
       // Scoped to its own bot: served here only (a listing can't carry whose bot it is).

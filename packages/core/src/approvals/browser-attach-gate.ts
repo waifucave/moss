@@ -36,7 +36,7 @@ export function makeBrowserAttachGate(deps: BrowserAttachGateDeps): BrowserAttac
       botId: bot, sessionId: session, computer: deps.computer, level, paths: { scratch: deps.scratch },
     } as unknown as Pick<BotSessionContext, "botId" | "sessionId" | "computer" | "level" | "paths">;
     const req = botToolRequest(ctx, bot === undefined ? "user" : "bot", "mcp__browser__Browser", {}, { effect: "screen", localComputer: deps.computer });
-    req.fields.what = { type: "code", code: (host === undefined ? "Browser: click and type in its browser tab" : `Browser: click and type on ${host}`).toWellFormed() };
+    req.fields.what = { type: "code", code: (host === undefined ? "Click and type in its browser tab" : `Click and type on ${host}`).toWellFormed() };
     if (act !== undefined) req.fields.command = { type: "code", code: act.toWellFormed() };
     if (level === "ask") {
       req.cardAlways = true;
