@@ -24,8 +24,9 @@ final class PlusMenuKeyboardUITests: XCTestCase {
         let keys = app.keyboards.firstMatch
         field.tap()
         XCTAssertTrue(keys.waitForExistence(timeout: 10), "the keyboard is up")
-        field.typeText("abcd")
-        field.typeText(XCUIKeyboardKey.leftArrow.rawValue + XCUIKeyboardKey.leftArrow.rawValue)
+        field.typeText("Draft a note")
+        // The cursor to the text's start, by touch: where typing must go on.
+        field.coordinate(withNormalizedOffset: CGVector(dx: 0, dy: 0.5)).withOffset(CGVector(dx: 2, dy: 0)).tap()
         Thread.sleep(forTimeInterval: 1)
         let up = keys.frame
         let plus = app.buttons["Add to message"]
@@ -47,7 +48,7 @@ final class PlusMenuKeyboardUITests: XCTestCase {
         XCTAssertTrue(item("Photos").waitForNonExistence(timeout: 5), "a tap outside closes it")
         XCTAssertEqual(keys.frame, up, "with the keyboard where it was")
         app.typeText("X")
-        XCTAssertEqual(field.value as? String, "abXcd", "typing goes on at the cursor")
+        XCTAssertEqual(field.value as? String, "XDraft a note", "typing goes on at the cursor")
 
         open()
         item(code ? "Plan" : "Plugins").tap()
@@ -59,7 +60,7 @@ final class PlusMenuKeyboardUITests: XCTestCase {
         Thread.sleep(forTimeInterval: 0.8)
         XCTAssertEqual(keys.frame, up, "with the keyboard where it was")
         app.typeText("Y")
-        XCTAssertEqual(field.value as? String, "abXYcd", "typing goes on at the cursor")
+        XCTAssertEqual(field.value as? String, "XYDraft a note", "typing goes on at the cursor")
     }
 
     /// The screen now, printed in the picture flow's format.
