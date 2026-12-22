@@ -7062,7 +7062,7 @@ function uiRowRunners(ctx: ExampleCtx, session: string, launch?: Awaited<ReturnT
     // The same built-in browser through OpenSky's js tool (the bot's own turn, over the attach broker).
     [OPENsky_BROWSER_STEP, () => (browserFixture !== undefined ? openskyBrowserStep(ctx, bot, browserFixture) : Promise.reject(new Error("the run's browser fixture site isn't up")))],
     // OpenSky's question app by app, answered each way; a real app too where the packaged Mac app has OpenSky's helper.
-    [APP_ACCESS_STEP, () => appAccessStep(ctx, bot, process.platform === "darwin" && target !== "source")],
+    [APP_ACCESS_STEP, () => appAccessStep(ctx, session, bot, process.platform === "darwin" && target !== "source")],
     // The Browser panel's device menu in a code session's window, the page read from itself and from the fixture's server.
     [DEVICE_STEP, () => (browserFixture !== undefined ? browserDeviceStep(ctx, browserFixture) : Promise.reject(new Error("the run's browser fixture site isn't up")))],
     // A plugin copied into the plugins folder by hand, a bare skill folder and a bare agent file (checklist 3.1, 1.32).

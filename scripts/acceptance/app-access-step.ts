@@ -1,20 +1,21 @@
 // OpenSky asks app by app (`packages/core/src/approvals/app-access.ts`), headless, on the real path: the scripted model calls
-// the bots' js, OpenSky's own process asks the engine over `opensky/access`, and the engine raises the small card. Here it is
-// answered each way over the app's methods, the list in Settings is read back, and a change there counts at once. The person's
+// js, OpenSky's own process asks the engine over `opensky/access`, and the engine raises the small card. Here it is
+// answered over the app's methods, the list in Settings is read back, and a change there counts at once. A coding session's call
+// waits for the answer; a bot's is told at once that the answer is open, and the bot hears it as a message. The person's
 // own browser is what is asked for, as every system has it and nothing has to be opened: refused, js says so; allowed once, js goes
 // on to a browser that isn't connected in this run. On a packaged Mac a real app too, TextEdit, by its own name and icon; it is
 // refused, so it never opens.
 import { callTurn, fail, pluginsListing, until, type ExampleCtx } from "./example-steps";
 import { scaled } from "./time-scale";
 
-export const APP_ACCESS_STEP = "OpenSky asks app by app: a bot's js asks for the person's own browser on one small card; refused, js is told and the next call asks nothing; the list in Settings has the answer, set back to Ask it asks again, and allowed once js goes on; on a packaged Mac a real app is asked for by its own name and icon";
+export const APP_ACCESS_STEP = "OpenSky asks app by app: js asks for the person's own browser on one small card; refused, js is told and the next call asks nothing; the list in Settings has the answer, set back to Ask it asks again, and allowed once js goes on; a bot isn't held by the question and hears the answer; on a packaged Mac a real app is asked for by its own name and icon";
 
 const BROWSER = "opensky:browser-extension";
 const TEXTEDIT = "opensky:com.apple.TextEdit";
 
 interface AccessCard { kind: string; access?: string; accessRow?: string; fields?: Record<string, { text?: string }>; options: { id: string; label?: unknown; more?: boolean }[]; say?: { always?: string } }
 
-export async function appAccessStep(ctx: ExampleCtx, session: string, realApp: boolean): Promise<string> {
+export async function appAccessStep(ctx: ExampleCtx, session: string, bot: string, realApp: boolean): Promise<string> {
   let listed = false;
   try {
     await until("a plugin to list js to the bots (tool.permissions)", scaled(20_000), async () => ((await pluginsListing(ctx, "js").catch(() => [])).length > 0 ? true : undefined));
@@ -34,13 +35,14 @@ export async function appAccessStep(ctx: ExampleCtx, session: string, realApp: b
     return { computer: here!.computer, entries: here!.entries };
   };
   const kept = async (id: string) => (await rows()).entries.find((e) => e.id === id);
-  const one = (what: string, asked: AccessCard[], row: string, question: RegExp) => {
+  const one = (what: string, asked: AccessCard[], row: string, question: RegExp, session = "Allow this session") => {
     if (asked.length !== 1) fail(`${what} raised ${asked.length} card(s), expected one`);
     const card = asked[0]!;
     const title = card.fields?.title?.text ?? "";
     if (card.access !== "app" || card.accessRow !== row || !question.test(title)) fail(`${what}: the card asks ${JSON.stringify({ access: card.access, row: card.accessRow, title })}`);
     const [first, ...more] = card.options;
     if (first?.id !== "always" || first.more === true || more.map((o) => o.id).join(" ") !== "session once refuse" || more.some((o) => o.more !== true)) fail(`${what}: its answers are ${JSON.stringify(card.options)}`);
+    if (more[0]!.label !== session) fail(`${what}: its second answer reads ${JSON.stringify(more[0]!.label)}, not "${session}"`);
     if (!/all bots/.test(card.say?.always ?? "")) fail(`${what}: the card doesn't say how far Always allow reaches`);
   };
   const lines: string[] = [];
@@ -62,6 +64,21 @@ export async function appAccessStep(ctx: ExampleCtx, session: string, realApp: b
   const next = await answer(browse, "refuse");
   if (next.asked.length !== 1) fail(`Allow once held past its turn: the next one raised ${next.asked.length} card(s)`);
   lines.push(`set back to Ask: asked again, allowed once and js went on (${once.text.slice(0, 80)}), the next turn asked again`);
+
+  // Alpha's own call: it goes on at once, the card stays, and the answer comes to her as a message.
+  await ctx.rpc.request("settings.set", { computer: (await rows()).computer, id: BROWSER, value: "ask" });
+  const pending = async () => (await ctx.rpc.request<{ cards: (AccessCard & { id: string; session?: string })[] }>("card.list", {})).cards.find((c) => c.accessRow === BROWSER && c.session === bot);
+  const hers: AccessCard[] = [];
+  const alpha = await callTurn(ctx, bot, "js", { code: `try { ${browse} } catch (e) { nodeRepl.write("SAID:" + e.message); }` }, { answer: (card) => { hers.push(card as unknown as AccessCard); return "refuse"; } });
+  if (!/has not answered yet/.test(alpha.result.text)) fail(`a bot's call was not told that the answer is open: ${alpha.result.text.slice(0, 300)}`);
+  if (hers.length === 0) {
+    const card = await until("the bot's card", 20_000, async () => await pending());
+    hers.push(card);
+    await ctx.denyCard(card.id);
+  }
+  one("a bot's call", hers, BROWSER, /^Allow Alpha to use your own browser\?$/, "Allow until MOSS restarts");
+  await until("the bot to hear the answer", 60_000, async () => (JSON.stringify(await ctx.history(bot)).includes("The person doesn't want you to use their own browser") ? true : undefined));
+  lines.push("a bot: told at once that the answer is open, its card answered, and she heard it");
 
   if (realApp) {
     const app = await answer('const app = await cua.getApp("TextEdit"); await app.getAXState(); nodeRepl.write("OPENED");', "refuse");
