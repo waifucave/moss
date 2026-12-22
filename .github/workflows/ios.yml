@@ -232,9 +232,6 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - *xcode
-      - &boot
-        name: Start the simulator (it comes up while the build is fetched)
-        run: xcrun simctl boot "$SIM" || true
       - &fetch
         uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with:
@@ -247,7 +244,10 @@ jobs:
           tar -xzf "$RUNNER_TEMP/built.tgz" -C "$RUNNER_TEMP/built"
           rm "$RUNNER_TEMP/built.tgz"
           ls -1 "$RUNNER_TEMP/built"
-          xcrun simctl bootstatus "$SIM" -b | tail -3
+      # After the build is here, not beside it: a new simulator's first start takes the whole machine for minutes (a load of 600), and the 25 MB took 165 s then.
+      - &boot
+        name: Start the simulator
+        run: xcrun simctl bootstatus "$SIM" -b | tail -3
       - name: This part's tests
         env:
           APP: ${{ matrix.app }}
@@ -263,9 +263,12 @@ jobs:
       - name: UI tests and accessibility audits
         id: ui
         run: |
+          # A test that hangs fails by name after 10 minutes (the longest takes about 3). No system diagnostics at a failure: they took two and a half minutes
+          # of every failed part and nobody reads them; the picture and the view hierarchy at each failure are the tests' own and stay.
+          LIMITS="-test-timeouts-enabled YES -default-test-execution-time-allowance 600 -maximum-test-execution-time-allowance 600 -collect-test-diagnostics never"
           ONLY=()
           while IFS= read -r t; do ONLY+=("-only-testing:$t"); done < "$RUNNER_TEMP/part.txt"
-          xcodebuild test-without-building -xctestrun "$XCTESTRUN" -destination "id=$SIM" -retry-tests-on-failure -test-iterations 2 "${ONLY[@]}" -resultBundlePath "$RUNNER_TEMP/ui.xcresult" 2>&1 | tee "$RUNNER_TEMP/ui.log" | awk '/AUDIT|VISUAL|IW |Test Case .*(passed|failed)|error:|XCTAssert|Executed|TEST (EXECUTE )?(SUCC|FAIL)/ { print substr($0, 1, 400); fflush() }' ; exit ${PIPESTATUS[0]}
+          xcodebuild test-without-building -xctestrun "$XCTESTRUN" -destination "id=$SIM" -retry-tests-on-failure -test-iterations 2 $LIMITS "${ONLY[@]}" -resultBundlePath "$RUNNER_TEMP/ui.xcresult" 2>&1 | tee "$RUNNER_TEMP/ui.log" | awk '/AUDIT|VISUAL|IW |Test Case .*(passed|failed)|error:|XCTAssert|Executed|TEST (EXECUTE )?(SUCC|FAIL)/ { print substr($0, 1, 400); fflush() }' ; exit ${PIPESTATUS[0]}
       - name: Every test of this part has a result
         if: ${{ !cancelled() && steps.ui.conclusion != 'skipped' }}
         run: python3 -I Scripts/ui-parts.py ran "$RUNNER_TEMP/part.txt" "$RUNNER_TEMP/ui.log"
@@ -296,9 +299,9 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - *xcode
-      - *boot
       - *fetch
       - *unpack
+      - *boot
       - name: Selected UI tests (quick)
         id: quick_ui
         env:
@@ -384,9 +387,9 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - *xcode
-      - *boot
       - *fetch
       - *unpack
+      - *boot
       - name: The tall card, until its first failure
         env:
           TALL_CARD_REPEAT: ${{ inputs.tall_card_repeat }}
