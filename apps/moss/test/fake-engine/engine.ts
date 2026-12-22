@@ -607,9 +607,12 @@ export async function startFakeEngine(o: FakeEngineOptions): Promise<FakeEngine>
         // A turn's steps at their times, then its answer: from the moment the conversation is followed.
         for (const [bot, turn] of Object.entries(o.steps ?? {})) {
           if (bots.get(bot)?.mainSession !== String(params.id)) continue;
-          feed.set({ subject: { kind: "bots", id: bot }, state: "thinking", name: String(bots.get(bot)!.name), since: Date.now() });
+          const mood = (state: "idle" | "thinking") => feed.set({ subject: { kind: "bots", id: bot }, state, name: String(bots.get(bot)!.name), since: Date.now() });
+          mood("idle");
+          setTimeout(() => mood("thinking"), turn.at[0]![0]);
           for (const [at, text] of turn.at) setTimeout(() => hear(bot, { type: "turn_step", seq: talk.get(bot)?.length ?? 0, ts: Date.now(), text }), at);
           setTimeout(() => say(bot, { type: "assistant_message", text: turn.answer.text }), turn.answer.at);
+          setTimeout(() => mood("idle"), turn.answer.at + 200);
         }
         for (const [bot, call] of Object.entries(o.running ?? {})) {
           const v = bots.get(bot);
