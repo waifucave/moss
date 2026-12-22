@@ -23,7 +23,15 @@ import { mainFieldNames, mainView, type CardSummary, type PreviewBlock } from ".
 /** Whether the pages carry MOSS's thin scroll bars (`@waifucave/moss-plugin-sdk/scroll-bars`): main sets it at start, on every OS but macOS
  *  (`thinBarsOn(process.platform)`); off, a page is byte for byte what it was, as the tests draw it. */
 export const SEALED_BARS = { on: false };
-const page: typeof sealedPage = (input, ...rest) => sealedPage({ ...input, bars: SEALED_BARS.on }, ...rest);
+/** Labelled rows as two columns and a card's second line on its own line: beside the shared sheet (its text is held still by a test). */
+const ROWS_STYLE = `<style>
+.ask .note.also { display: block; margin-top: 2px }
+dl.rows { display: grid; grid-template-columns: fit-content(45%) minmax(0, 1fr); gap: 2px 14px; margin: 0 }
+dl.rows dt { color: var(--moss-card-muted, var(--seal-muted)) }
+dl.rows dd { margin: 0; min-width: 0; overflow-wrap: anywhere }
+</style>`;
+const page: typeof sealedPage = (input, body, ...rest) =>
+  sealedPage({ ...input, bars: SEALED_BARS.on }, body.includes('<dl class="rows">') || body.includes('class="note also"') ? ROWS_STYLE + body : body, ...rest);
 
 /** What a sealed page says of a press, one word each: taken, or why not (the app logs it with the card's id). */
 /** How long a press waits for the visibility report it asks for (a new observer made at the press) before it is refused as not checked:
@@ -197,7 +205,7 @@ export function summaryFieldPage(input: { cardId: string; token: string; field: 
  *  and when the model asked for it under another name that is said beside it. Every word escaped. */
 export function askHtml(s: CardSummary): string {
   const e = (t: string) => esc(sealedEscape(t));
-  if (s.ask !== undefined) return `${e(s.ask)}${s.note !== undefined ? ` <span class="note">${e(s.note)}</span>` : ""}`;
+  if (s.ask !== undefined) return `${e(s.ask)}${s.note !== undefined ? ` <span class="note also">${e(s.note)}</span>` : ""}`;
   const many = s.count !== undefined && s.count > 1;
   const target = s.target === undefined ? "" : many ? ` ${s.count} files, the first <b class="target">${e(s.target)}</b>` : ` <b class="target">${e(s.target)}</b>`;
   const asked = s.asked !== undefined ? ` <span class="note">(asked as ${e(s.asked)})</span>` : "";

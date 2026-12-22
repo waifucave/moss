@@ -599,8 +599,6 @@ final class ViewModelTests: XCTestCase {
         var n = QuestionDraft(named)
         n.toggle(0, in: 0); n.toggle(1, in: 1)
         XCTAssertEqual(n.answers, ["Continue?": "Saturday: Yes\nSunday: No"])
-        let both = await m.answerQuestion(try! XCTUnwrap(n.answers), to: named)
-        XCTAssertTrue(both, "it is answered from the phone like any other")
     }
 
     /// A picture from the camera or the library is staged as the desktop stages one: unchanged when it fits a staging

@@ -261,7 +261,7 @@ export function summaryFieldPage(input: { cardId: string; token: string; field: 
  *  and when the model asked for it under another name that is said beside it. Every word escaped. */
 export function askHtml(s: CardSummary): string {
   const e = (t: string) => esc(sealedEscape(t));
-  if (s.ask !== undefined) return `${e(s.ask)}${s.note !== undefined ? ` <span class="note">${e(s.note)}</span>` : ""}`;
+  if (s.ask !== undefined) return `${e(s.ask)}${s.note !== undefined ? ` <span class="note also">${e(s.note)}</span>` : ""}`;
   const many = s.count !== undefined && s.count > 1;
   const target = s.target === undefined ? "" : many ? ` ${s.count} files, the first <b class="target">${e(s.target)}</b>` : ` <b class="target">${e(s.target)}</b>`;
   const asked = s.asked !== undefined ? ` <span class="note">(asked as ${e(s.asked)})</span>` : "";
@@ -866,6 +866,10 @@ body {
 .code { margin: 0; overflow: auto; white-space: pre-wrap; font-family: var(--seal-mono); font-size: 0.93em }
 .list, .rows { margin: 0; padding-inline-start: 1.2em }
 .ask { margin: 0; font-weight: 600 }
+.ask .note.also { display: block; margin-top: 2px }
+dl.rows { display: grid; grid-template-columns: fit-content(45%) minmax(0, 1fr); gap: 2px 14px; margin: 0 }
+dl.rows dt { color: var(--moss-card-muted, var(--seal-muted)) }
+dl.rows dd { margin: 0; min-width: 0; overflow-wrap: anywhere }
 .ask .target { font-weight: 700 }
 .ask .by { font-weight: 700 }
 .always { margin: 0 0 8px; font-size: 0.85em; line-height: 1.35 }

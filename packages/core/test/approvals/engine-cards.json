@@ -5532,18 +5532,18 @@
     "fields": {
      "title": {
       "type": "text",
-      "text": "Bring your data over from Clover?"
+      "text": "Bring your data over from an earlier app?"
      },
      "what": {
       "type": "text",
-      "text": "MOSS found Clover's data on this environment: your bots, conversations, memory, routines, plugins and settings."
+      "text": "MOSS found an earlier app's data on this environment: your bots, conversations, memory, routines, plugins and settings."
      },
      "detail": {
       "type": "list",
       "items": [
-       "Bring my data over: MOSS copies it. Clover's own folder is left exactly as it is, so Clover keeps working and stays your way back.",
+       "Bring my data over: MOSS copies it. an earlier app's own folder is left exactly as it is, so an earlier app keeps working and stays your way back.",
        "Start fresh: MOSS starts empty, and won't ask again.",
-       "Sign-ins, keys and paired devices stay with Clover: after the copy, MOSS lists which to set up again.",
+       "Sign-ins, keys and paired devices stay with an earlier app: after the copy, MOSS lists which to set up again.",
        "MOSS restarts once to finish the copy."
       ]
      }
@@ -5561,7 +5561,7 @@
      }
     ],
     "say": {
-     "ask": "Bring your data over from Clover?",
+     "ask": "Bring your data over from an earlier app?",
      "labels": {
       "title": "Request",
       "what": "What it asks",
@@ -5579,7 +5579,7 @@
      "label": "Request",
      "value": {
       "type": "text",
-      "text": "Bring your data over from Clover?"
+      "text": "Bring your data over from an earlier app?"
      }
     },
     {
@@ -5587,7 +5587,7 @@
      "label": "What it asks",
      "value": {
       "type": "text",
-      "text": "MOSS found Clover's data on this environment: your bots, conversations, memory, routines, plugins and settings."
+      "text": "MOSS found an earlier app's data on this environment: your bots, conversations, memory, routines, plugins and settings."
      }
     },
     {
@@ -5596,9 +5596,9 @@
      "value": {
       "type": "list",
       "items": [
-       "Bring my data over: MOSS copies it. Clover's own folder is left exactly as it is, so Clover keeps working and stays your way back.",
+       "Bring my data over: MOSS copies it. an earlier app's own folder is left exactly as it is, so an earlier app keeps working and stays your way back.",
        "Start fresh: MOSS starts empty, and won't ask again.",
-       "Sign-ins, keys and paired devices stay with Clover: after the copy, MOSS lists which to set up again.",
+       "Sign-ins, keys and paired devices stay with an earlier app: after the copy, MOSS lists which to set up again.",
        "MOSS restarts once to finish the copy."
       ]
      }
