@@ -18,12 +18,12 @@
 /* Nothing is drawn while an app that is ready at once opens: the logo is only for a wait. */
 .start-mark { animation:start-in .2s .2s ease-out backwards; }
 @keyframes start-in { from { opacity:0 } }
-/* Slow in, slow out, in twenty steps a way, each less than one shade: a smooth change would redraw the window at the screen's full rate. */
+/* Slow in, slow out, in twenty-eight steps a way, each less than one shade: a smooth change would redraw the window at the screen's full rate. */
 @keyframes start-breathe { from { opacity:.11 } 25% { opacity:.1177 } 50% { opacity:.14 } 75% { opacity:.1623 } to { opacity:.17 } }
 .start[data-phase=failed] .start-grey { opacity:.11; transition:opacity .4s; }
 .start[data-leaving] { pointer-events:none; }
 @media (prefers-reduced-motion:no-preference) {
-  .start:not([data-phase=failed],[data-leaving]) .start-grey { animation:start-breathe 1.4s steps(5) infinite alternate; }
+  .start:not([data-phase=failed],[data-leaving]) .start-grey { animation:start-breathe 1.4s steps(7) infinite alternate; }
 }
 :root[data-moss-paused] .start-grey { animation-play-state:paused!important; }
 
