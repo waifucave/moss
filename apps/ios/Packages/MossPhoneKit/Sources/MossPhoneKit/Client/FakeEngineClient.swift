@@ -23,7 +23,7 @@ public actor FakeEngineClient: EngineClient {
         case toolActivity
         /// Paired; a message is sent and Alpha answers it, again and again (the film of the message motion).
         case botSteps
-        /// The same under a conversation of 240 messages, all of them loaded: does it stay as smooth?
+        /// The same under a long conversation, all of it loaded (240 messages, or `-messages`): does it stay as smooth?
         case botStepsLong
         /// Not paired yet.
         case unpaired
@@ -276,7 +276,7 @@ public actor FakeEngineClient: EngineClient {
             cardList = []
             let talk: [(MessageRole, String)] = [(.user, "What can I cook with eggs and rice?"), (.bot, "Egg fried rice. Ten minutes, one pan.\n\nCold rice from yesterday works even better than fresh.\n\nWant me to turn it into a shopping list?"),
                                                  (.user, "No need, I have everything"), (.bot, "Perfect. Do you want something green in it?")]
-            let count = scenario == .botStepsLong ? 240 : talk.count, now = Self.wall()
+            let count = scenario == .botStepsLong ? max(4, UserDefaults.standard.object(forKey: "messages") == nil ? 240 : UserDefaults.standard.integer(forKey: "messages")) : talk.count, now = Self.wall()
             conversations["s_alpha"] = (0..<count).map { i in
                 ChatMessage(id: "talk-\(i)", role: talk[i % 4].0, text: talk[i % 4].1, at: now - Int64(50 + (count - i) * 10) * 1000)
             }

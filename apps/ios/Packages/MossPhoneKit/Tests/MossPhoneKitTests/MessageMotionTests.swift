@@ -62,6 +62,27 @@ final class MessageMotionTests: XCTestCase {
         XCTAssertEqual(ground, CGRect(x: 0, y: 20, width: 90, height: 40), "it stays at the bottom of its leading edge")
     }
 
+    /// The blocks a conversation is drawn in stay as they are when messages come after or before them; only the last one changes.
+    @MainActor func testABlockOfRowsStaysWhileMessagesCome() {
+        func said(_ range: Range<Int>) -> [ChatMessage] { range.map { ChatMessage(id: "m\($0)", role: $0 % 2 == 0 ? .user : .bot, text: "\($0)", at: Int64($0) * 1000) } }
+        let blocks = RowBlocks(), size = RowBlocks.size
+        let all = said(100..<100 + 2 * size + 3), first = blocks.of(all, whole: false)
+        XCTAssertEqual(first.map(\.rows.count), [size, size, 3])
+        XCTAssertEqual(first.flatMap(\.rows), all)
+        XCTAssertEqual(first[1].before, first[0].rows.last)
+        XCTAssertEqual(first[0].replies["m101"], "102")
+        let more = blocks.of(all + said(100 + all.count..<100 + all.count + size), whole: false)
+        XCTAssertEqual(more.map(\.rows.count), [size, size, size, 3])
+        XCTAssertEqual(Array(more.prefix(2)), Array(first.prefix(2)), "what stood stays")
+        XCTAssertEqual(more[2].id, first[2].id)
+        let earlier = blocks.of(said(70..<100) + all, whole: false)
+        XCTAssertEqual(earlier.map(\.id), ["m70", "m\(70 + size)"] + first.map(\.id))
+        XCTAssertEqual(earlier.flatMap(\.rows), said(70..<100) + all)
+        XCTAssertEqual(earlier[3], first[1])
+        XCTAssertEqual(RowBlocks().of(all, whole: true).count, 1)
+        XCTAssertEqual(blocks.of([], whole: false), [])
+    }
+
     /// Plays what a bot does at its times (ms; `nil` words: a message came) and looks when the line asks to be looked at.
     private func play(_ does: [(Double, String?)], until: Double = 10_000) -> [(at: Double, shown: String?)] {
         var line = ThinkingLine(), out: [(at: Double, shown: String?)] = [], now = 0.0, rest = does

@@ -77,20 +77,26 @@ struct VisualBlock<Fallback: View>: View {
 /// runs), whether a press may send now, and the send itself. Without it (cards, questions, anything outside a
 /// conversation) a reply's `openui-lang` blocks show as their code.
 struct ReplyInterfaceContext {
-    var newestReplyID: String?
-    var running: Bool
-    var canPress: Bool
+    let turn: ReplyTurn
+    @MainActor var newestReplyID: String? { turn.now.newestReplyID }
+    @MainActor var running: Bool { turn.now.running }
+    @MainActor var canPress: Bool { turn.now.canPress }
     var send: @MainActor (String) async -> Bool
     var openSession: (@MainActor (String) async -> Bool)? = nil
     /// The colour a card in this conversation's replies wears (a bot's face colour, one of the ten names); nil for neutral.
     var accent: String? = nil
 }
 
-/// The same for the rows that read it while nothing they draw by changed: what it sends to is the conversation it stands in.
+/// Where the turn stands. Only a reply with something to press reads it: a turn that starts or ends draws no other row again.
+@MainActor @Observable
+final class ReplyTurn {
+    struct Now: Equatable { var newestReplyID: String?, running = false, canPress = false }
+    var now = Now()
+}
+
+/// The same while it is the same conversation: what it sends to is the one it stands in.
 extension ReplyInterfaceContext: Equatable {
-    static func == (a: Self, b: Self) -> Bool {
-        a.newestReplyID == b.newestReplyID && a.running == b.running && a.canPress == b.canPress && a.accent == b.accent && (a.openSession == nil) == (b.openSession == nil)
-    }
+    static func == (a: Self, b: Self) -> Bool { a.turn === b.turn && a.accent == b.accent && (a.openSession == nil) == (b.openSession == nil) }
 }
 
 extension EnvironmentValues {
