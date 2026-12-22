@@ -9,6 +9,20 @@ import { outline } from "../icon-contours";
 const float = (n: number) => n.toFixed(4);
 const paths: Record<string, string> = art.paths;
 
+/** A drawing whose name ends in `:filled` is the kit's own closed outline with its inside painted: a rating star that is
+ *  set. Every other drawing is its strokes alone. */
+const FILLED = ":filled";
+export const drawnPath = (name: string): string => paths[name.endsWith(FILLED) ? name.slice(0, -FILLED.length) : name] ?? "";
+
+/** The kit's contours of one drawing as Rust: how each is drawn (0 a line, 1 a closed line, 2 closed and filled) and its points. */
+export function rustContours(name: string, indent: string): string {
+  if (drawnPath(name) === "") throw new Error(`Missing MOSS drawing: ${name}`);
+  return outline(drawnPath(name)).map(({ points, closed }) => {
+    if (name.endsWith(FILLED) && !closed) throw new Error(`An open line cannot be filled: ${name}`);
+    return `${indent}(${closed ? (name.endsWith(FILLED) ? 2 : 1) : 0}, &[${points.map(([x, y]) => `(${float(x)}, ${float(y)})`).join(", ")}]),`;
+  }).join("\n");
+}
+
 /** Read control keys only. A new command in a pinned library must have a MOSS drawing. */
 export function commonControls(manifest: string) {
   const rows = (Bun.TOML.parse(manifest) as { icon?: unknown }).icon;
@@ -20,7 +34,7 @@ export function commonControls(manifest: string) {
       throw new Error(`Unknown or duplicate editor control: ${String(name)}`);
     }
     const drawing = shared[name as keyof typeof shared];
-    if (!Object.hasOwn(paths, drawing)) throw new Error(`Missing MOSS drawing: ${drawing}`);
+    if (!drawnPath(drawing)) throw new Error(`Missing MOSS drawing: ${drawing}`);
     controls.set(name, drawing);
   }
   return controls;
@@ -49,7 +63,7 @@ function painter(table: Record<string, string | Record<string, string>>, kind: "
   const named = kind === "name" || kind === "disclosure";
   const patterns = new Map<string, string[]>();
   function map(variant: string, name: string) {
-    if (!Object.hasOwn(paths, name)) throw new Error(`Missing MOSS drawing: ${name}`);
+    if (!drawnPath(name)) throw new Error(`Missing MOSS drawing: ${name}`);
     const keys = patterns.get(name) ?? [];
     keys.push(variant);
     patterns.set(name, keys);
@@ -68,16 +82,12 @@ function painter(table: Record<string, string | Record<string, string>>, kind: "
     }
   }
   const arms = [...patterns.entries()].map(([name, keys]) => {
-    const contours = outline(paths[name]!).map(({ points, closed }) => {
-      const coordinates = points.map(([x, y]) => `(${float(x)}, ${float(y)})`).join(", ");
-      return `            (${closed}, &[${coordinates}]),`;
-    });
-    return `        ${keys.join(" | ")} => &[ // ${name}\n${contours.join("\n")}\n        ],`;
+    return `        ${keys.join(" | ")} => &[ // ${name}\n${rustContours(name, "            ")}\n        ],`;
   });
   if (named) arms.push("        _ => &[],");
   const source = named ? "&str" : "Icon";
   const placement = kind === "disclosure"
-    ? `let (sin, cos) = (open.clamp(0.0, 1.0) * std::f32::consts::FRAC_PI_2).sin_cos();
+    ? `let (sin, cos) = (open.clamp(-1.0, 1.0) * std::f32::consts::FRAC_PI_2).sin_cos();
     let place = |&(x, y): &(f32, f32)| {
         let v = start + egui::vec2(x, y) * k - rect.center();
         let dx = cos * v.x - sin * v.y;
@@ -93,17 +103,8 @@ function painter(table: Record<string, string | Record<string, string>>, kind: "
   return `// MOSS controls. Generated from the UI kit by scripts/craft/ui-icons.ts.
 ${named ? "" : "use super::Icon;\n"}use egui::{Color32, Painter, Pos2, Rect, Shape, Stroke};
 
-type Contour = (bool, &'static [(f32, f32)]);
-
-// Some panels assign a hue to each toolbar category. Keep its brightness
-// and disabled opacity on MOSS outlines. Leave the document's colours alone.
-fn neutral(ink: Color32) -> Color32 {
-    let [r, g, b, a] = ink.to_array();
-    if r == g && g == b { return ink; }
-    let square = |n: u8| f32::from(n) * f32::from(n);
-    let grey = (0.2126 * square(r) + 0.7152 * square(g) + 0.0722 * square(b)).sqrt().round() as u8;
-    Color32::from_rgba_premultiplied(grey, grey, grey, a)
-}
+// How it is drawn (0 a line, 1 a closed line, 2 closed and filled) and its points.
+type Contour = (u8, &'static [(f32, f32)]);
 
 fn contours(icon: ${source}) -> &'static [Contour] {
     match icon {
@@ -115,14 +116,23 @@ ${kind === "name" ? "pub(super) fn known(name: &str) -> bool { !contours(name).i
     if !p.is_visible() || !p.clip_rect().intersects(rect) { return; }
     let side = rect.width().min(rect.height());
     if side <= 0.0 { return; }
-    let ink = neutral(ink);
     let k = side / ${float(art.grid)};
     let start = rect.center() - egui::vec2(side, side) * 0.5;
     let pen = Stroke::new(${float(art.stroke)} * k, ink);
     ${placement}
-    for &(closed, line) in contours(icon) {
+    for &(kind, line) in contours(icon) {
         let points: Vec<Pos2> = line.iter().map(place).collect();
-        if closed {
+        if kind == 2 {
+            // Every filled drawing is seen whole from its centre (a star, a circle), so a fan of triangles covers it.
+            let sum = points.iter().fold(egui::Vec2::ZERO, |sum, p| sum + p.to_vec2());
+            let mut inside = egui::Mesh::default();
+            inside.colored_vertex((sum / points.len() as f32).to_pos2(), ink);
+            for &point in &points { inside.colored_vertex(point, ink); }
+            let n = points.len() as u32;
+            for i in 0..n { inside.add_triangle(0, 1 + i, 1 + (i + 1) % n); }
+            p.add(Shape::mesh(inside));
+        }
+        if kind > 0 {
             p.add(Shape::closed_line(points, pen));
         } else {
             // Round caps on open ends, including the kit's short dash used as a dot.

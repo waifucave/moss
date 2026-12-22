@@ -1,0 +1,49 @@
+diff --git a/apps/wordcraft-web/src/web.rs b/apps/wordcraft-web/src/web.rs
+index e7a3f04..9331f71 100644
+--- a/apps/wordcraft-web/src/web.rs
++++ b/apps/wordcraft-web/src/web.rs
+@@ -22,6 +22,8 @@ use wordcraft_ui_egui::prefs::Prefs;
+ use wordcraft_ui_egui::{Services, WordApp};
+ 
+ mod font_store;
++#[path = "moss_symbols.rs"]
++mod moss_symbols;
+ const CANVAS_ID: &str = "wordcraft_canvas";
+ const LOADING_ID: &str = "wordcraft_loading";
+ 
+@@ -59,6 +61,7 @@ pub fn start() {
+                         log::info!("wordcraft-web: wgpu backend {:?}", rs.adapter.get_info().backend);
+                     }
+                     let ctx = cc.egui_ctx.clone();
++                    moss_symbols::install(&ctx);
+                     // Fonts the user added on an earlier visit (#582); the app notices them arrive.
+                     font_store::load_all(ctx.clone());
+ 
+diff --git a/crates/ui-egui/src/ribbon/home.rs b/crates/ui-egui/src/ribbon/home.rs
+index d09db46..8fb22c9 100644
+--- a/crates/ui-egui/src/ribbon/home.rs
++++ b/crates/ui-egui/src/ribbon/home.rs
+@@ -238,7 +238,8 @@ fn paint_bullet(cx: &craft::ui::primitives::ContentPainterCx<'_>, r: egui::Rect,
+         cx.painter.add(egui::Shape::convex_polygon(vec![pts[3], pts[1], pts[2]], ink, egui::Stroke::NONE));
+     } else {
+         cx.with_draw(|d| {
+-            d.text(r, &TextRun::new(c).role(craft::theme::TypeRole::Body).align(HAlign::Center));
++            // The document's own character (U+FE0E), not the interface's check mark.
++            d.text(r, &TextRun::new(if c == "✓" { "✓\u{fe0e}" } else { c }).role(craft::theme::TypeRole::Body).align(HAlign::Center));
+         });
+     }
+ }
+diff --git a/crates/ui-egui/src/ribbon/insert.rs b/crates/ui-egui/src/ribbon/insert.rs
+index deef85b..abb3668 100644
+--- a/crates/ui-egui/src/ribbon/insert.rs
++++ b/crates/ui-egui/src/ribbon/insert.rs
+@@ -366,7 +366,8 @@ fn symbol_grid(ui: &mut Ui, cx: &mut BodyCx<'_>, app: &mut WordApp) {
+         .natural_height(true)
+         .show_items(ui, &SymbolCells(items.len()), &mut |key, _| {
+             let (c, font) = items.get(*key).cloned().unwrap_or_default();
+-            let (glyph, tip) = (c.clone(), symbol_tip(&c, &font));
++            // The document's own character (U+FE0E), not an interface icon.
++            let (glyph, tip) = (format!("{c}\u{fe0e}"), symbol_tip(&c, &font));
+             let tile = Tile::new(c).thumb(ThumbAspect::SQUARE, move |cx, rect| {
+                 let run = TextRun::new(glyph.as_str()).align(HAlign::Center);
+                 cx.with_draw(|d| {

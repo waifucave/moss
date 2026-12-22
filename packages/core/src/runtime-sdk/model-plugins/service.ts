@@ -558,7 +558,8 @@ export class ModelPlugins {
       if (first instanceof PendingInputs) {
         // The files the key needs, read off the loop; the key, and what is kept or in memory, are then made from them.
         const texts = await during("model plugins: catalog inputs", () => readPlannedInputsAsync(first.plan, first.readFile));
-        if (epoch !== this.#epoch || this.#gone()) return undefined;
+        await loopTurn();
+        if (!live()) return undefined;
         const plan = first;
         const inputs = blocking("model plugins: build the catalog", () => this.#keyOf(() => finishBuildInputs(plan.plan, texts, plan.options)));
         const next = await this.#fromInputs(inputs, plan.readPlan, live);
@@ -586,7 +587,9 @@ export class ModelPlugins {
         if (err instanceof SliceAborted) return undefined;
         throw err;
       }
-      if (epoch !== this.#epoch || this.#gone()) return undefined;
+      // The build ends with its longest step (the check of the whole catalog): the loop has its turn before the set is taken in.
+      await loopTurn();
+      if (!live()) return undefined;
       const adopted = blocking("model plugins: build the catalog", () => this.#adopt(set, pending.inputs, pending.why));
       await loopTurn();
       if (!live()) return undefined;
