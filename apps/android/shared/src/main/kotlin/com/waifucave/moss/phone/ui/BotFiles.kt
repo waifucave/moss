@@ -34,6 +34,7 @@ internal fun BotFiles(model: ConversationModel, open: () -> Unit) {
     }) { pad ->
         LazyColumn(Modifier.fillMaxSize().padding(pad), contentPadding = PaddingValues(start = 20.dp, top = 20.dp, end = 20.dp, bottom = 20.dp + LocalTabSpace.current),
             verticalArrangement = Arrangement.spacedBy(16.dp)) {
+            item { EnvironmentScreenRow() }
             item { NameText(model.title, MossType.title, c.text) }
             if (loading) item { LinearProgressIndicator(Modifier.fillMaxWidth()) }
             if (failed) item { TextButton(onClick = { revision++ }) { Text("Couldn’t load files. Try again") } }

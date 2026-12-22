@@ -118,6 +118,8 @@
 .bot-tabs .panel__head { padding: 0 6px 0 0; }
 .bot-tabs .cl-panel-tabs { flex: 1; min-width: 0; background: transparent; border: 0; }
 .bot-tabs .cl-panel__body { overflow: auto; }
+/* Another environment's screen fills its tab: its own rows and the view, no padding around them. */
+.environment-screen { display: flex; flex: 1 1 auto; flex-direction: column; min-height: 0; height: 100%; }
 .bot-tabs .settings-section, .panel-files { padding: 16px; }
 .panel-files img { display: block; max-width: 100%; }
 .panel-files button { display: flex; align-items: center; gap: 8px; padding: 8px; border-radius: 8px; color: var(--text); background: transparent; border: none; }

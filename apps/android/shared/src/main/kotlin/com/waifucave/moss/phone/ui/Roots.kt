@@ -178,6 +178,7 @@ fun MossApp(
     val feedback = androidx.compose.ui.platform.LocalHapticFeedback.current
     val active by rememberUpdatedState(inFront())
     val draftStore = remember { HostDraftStore() }
+    val environmentScreen = remember { mutableStateOf<com.waifucave.moss.phone.vm.EnvironmentScreenModel?>(null) }
     val pairing = remember { PairingModel(client, PhoneApp.moss) }
     var activeHost by remember { mutableStateOf(sample?.let { if (it.unpaired) null else PairedComputer(it.computerName, "Phone") }) }
     // Paired or not is the client's answer (nothing is drawn until it says); a sample says it at once.
@@ -264,7 +265,7 @@ fun MossApp(
             }
         } else {
             val hostID = activeHost?.id ?: "default"
-            key(hostEpoch, hostID) {
+            EnvironmentScreenHost(environmentScreen, client, PhoneApp.moss, "MOSS", sample?.pairCode, { applyHostChange(it, null, keepSettings = false) }) { key(hostEpoch, hostID) {
                 val pinStore = remember(hostID) { if (sample == null) PrefsPinStore(context, hostID) else MemoryPinStore(sample.pinned) }
                 val bots = remember { BotsListModel(client, pinStore) }
                 val privateRequests = remember { PrivateRequests(client) }
@@ -421,7 +422,7 @@ fun MossApp(
                         }
                     }, onCancel = { showNewBot = false })
                 }
-            }
+            } }
         }
     }
 }
@@ -465,6 +466,7 @@ fun MossCodeApp(
     val feedback = androidx.compose.ui.platform.LocalHapticFeedback.current
     val active by rememberUpdatedState(inFront())
     val draftStore = remember { HostDraftStore() }
+    val environmentScreen = remember { mutableStateOf<com.waifucave.moss.phone.vm.EnvironmentScreenModel?>(null) }
     val pairing = remember { PairingModel(client, PhoneApp.code) }
     var activeHost by remember { mutableStateOf(sample?.let { if (it.unpaired) null else PairedComputer(it.computerName, "Phone") }) }
     val restoreOnLaunch = sample == null || (sample.unpaired && launch.screen == AppLaunch.Screen.home)
@@ -549,7 +551,7 @@ fun MossCodeApp(
             }
         } else {
             val hostID = activeHost?.id ?: "default"
-            key(hostEpoch, hostID) {
+            EnvironmentScreenHost(environmentScreen, client, PhoneApp.code, "MOSS Code", sample?.pairCode, { applyHostChange(it, null, keepSettings = false) }) { key(hostEpoch, hostID) {
                 val sessions = remember { SessionsListModel(client) }
                 // The sample's date is for expiry. The short delay after a card moves always uses elapsed time.
                 val cards = remember { CardsModel(client, PhoneApp.code, now = { sample?.now ?: System.currentTimeMillis() }) }
@@ -766,7 +768,7 @@ fun MossCodeApp(
                     }
                     if (showEditor) BarEditorSheet(bar, initialQuery = if (hostEpoch == 0 && launch.screen == AppLaunch.Screen.barEdit) "test" else "", onDone = { showEditor = false })
                 }
-            }
+            } }
         }
     }
 }

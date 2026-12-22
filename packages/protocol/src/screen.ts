@@ -21,27 +21,25 @@
 // ## `screen.stream` (computer to viewer, video)
 //
 // The computer opens `link.openStream("screen.stream", "screenshots", meta)` with
-// `meta = { v: 1, stream, display, acks: true, window }` (and `relayed: true`, `mode: "stills"` on a relayed link, below). The frames are the helper's, unchanged: the browser stream's
+// `meta = { v: 1, stream, display, acks: true, window }` (and `relayed: true` on a relayed link, below). The frames are the helper's, unchanged: the browser stream's
 // frame format (`packages/core/src/browser/stream.ts`: a 16-byte header, then a config, H.264 Annex B frames or an
 // ended), a config first and then a keyframe. The viewer acknowledges each frame it decodes or drops with an ack on the
 // same stream (kind 4, the frame's timestamp, flags bit 0 = "I need a keyframe"); the computer keeps at most `window`
 // frames unacknowledged for it and drops deltas for a viewer that falls behind. One slow viewer never holds back another.
 //
-// ## A relayed link: stills, never video
+// ## A relayed link: a smaller video
 //
-// A link that runs through a relay (`LinkView.path` is `relay`) carries about 92 KB/s, which is no video. `screen.watch` then
-// answers `relayed: true` and `mode: "stills"` and the stream's meta says the same; the computer sends no H.264 to that device.
-// What it sends is still pictures: the config frame says `"codec":"jpeg"`, and each frame is one whole JPEG picture and a
-// keyframe (the browser stream's `jpeg` codec), at half the display's size, about one a second, and only when the screen
-// changed (and one every 5 seconds with no change, so a stale view is refreshed). The viewer acknowledges each picture as it
-// does a video frame; with `window` at 1 (the default on a relayed link) a slow link only makes it wait for the newest picture:
-// the stream never queues up and never stalls. A viewer shows `SCREEN_RELAY_NOTICE` while `relayed` is true. Input and the
-// cursor (`screen.control`) work as on any link: their messages are tiny.
+// A link that runs through a relay (`LinkView.path` is `relay`) carries about 92 KB/s, and the relay is shared. `screen.watch` then answers
+// `relayed: true` and the stream's meta says the same; the computer sends H.264 at most 1280 pixels wide, 20 pictures a second and 600 kbit/s
+// (4.5 MB a minute at the most; a still screen costs nothing), and less when the link carries less. A viewer shows `SCREEN_RELAY_NOTICE` while
+// `relayed` is true. Input and the cursor (`screen.control`) work as on any link: their messages are tiny.
 //
-// The capture is one for every device watching, so while a relayed device watches, the others get the stills too (their meta
-// says `mode: "stills"` without `relayed`). A device whose link falls back to a relay while it watches has the capture restarted as
-// stills for everyone watching, with a brief gap and a new config frame; a link that goes back to a direct path changes nothing
-// until the next `screen.watch` after the viewers have gone.
+// The capture is one for every device watching, so while a relayed device watches, the others get the smaller video too. A link that falls back
+// to a relay during a watch, or is direct again for five seconds, has the capture begun anew for everyone watching: a brief gap and a new config frame.
+//
+// `mode: "stills"` says still pictures: the config frame says `"codec":"jpeg"`, and each frame is one whole JPEG picture and a keyframe (the
+// browser stream's `jpeg` codec), at half the display's size, about one a second, and only when the screen changed (and one every 5 seconds with
+// no change). A `preview` gets them, and a computer from before the smaller video sent them on a relayed link.
 //
 // ## The two macOS grants (`screen.permissions`, `screen.ask`)
 //
@@ -69,15 +67,29 @@
 //   outside the display when the pointer is on another one), and which shape it has; each shape is sent once, with its
 //   picture (`cursorShape`), before the first `cursor` that names it, and a viewer that opens its control stream late is
 //   sent the shapes known so far. The pointer is never in the video.
+// * Lines about the session itself: `ScreenControlNotice` (one plain line for the person), `ScreenControlStats` (once a second: which way the link
+//   runs, the pictures sent, what holds them back), and the pair that measures the delay from an input to its picture: the viewer's
+//   `ScreenViewerNote` `mark` after an input, answered with `ScreenControlMark`. The viewer's `report` goes to both computers' logs.
+//
+// ## Copy and paste
+//
+// While the person controls a computer, what he copies there goes to the computer he sits at, and what he pastes comes from it: text, and pictures as PNG.
+// It goes on the control stream, cut into lines of `SCREEN_CLIP_PART` (`ScreenClipPart`, base64), so a line stays under the limit; one that knows it
+// says so (`clip` in `ScreenControlStats`; the viewer's note `clips`), and an older one skips the lines.
+//   * Pasting: the viewer sends the clip (`ScreenViewerClip`) and then the paste keys; the computer puts it on its own clipboard before it presses them. The
+//     viewer reads its own clipboard only for the person's own paste.
+//   * Copying: when the computer's clipboard changes within a few seconds of an input of this viewer's, and only then, the computer reads it and sends it
+//     (`ScreenControlClip`); the person's own engine puts it on the clipboard there. A device that only watches is never sent any.
+//   * At most `SCREEN_CLIP_MAX` bytes; through a relay text alone, at most `SCREEN_CLIP_RELAY_MAX`. Its content is never written to a log.
 //
 // ## The person's own app watching ANOTHER computer (`screen.remote.*`)
 //
 // The desktop app talks only to its own engine (A). The person at A watches and drives computer B's screen through it:
-// `screen.remote.displays {computer}` and `screen.remote.watch {computer, display, maxKbps?, window?}` (role `app`, the
+// `screen.remote.displays {computer}` and `screen.remote.watch {computer, display?, maxKbps?, window?}` (role `app`, the
 // person's own call) make engine A call B's `screen.displays` and `screen.watch` through `peer.call` as the person (the
 // calls are `noSessions`, which is what lets a peer's call for the person through), take B's `screen.stream` link stream
 // as it arrives, and open `screen.control` to B. The answer is B's own, passed through unchanged (`relayed` and `mode`
-// included: on a relayed link B sends stills, see above), with A's own `session`. `screen.remote.stop {session}` ends
+// included, see above), with A's own `session`. `screen.remote.stop {session}` ends
 // both sides. A session whose app view doesn't attach within 15 seconds is stopped, and so is one whose app view ends or
 // whose connection closes.
 //
@@ -93,6 +105,7 @@
 // dropped frames are acknowledged to B by the engine so its window moves.
 import { z } from "zod";
 import { AnyPluginId, ComputerName, Ok } from "./common";
+import { LinkPath } from "./devices";
 import { coreEvent, defineEvent, defineMethod } from "./rpc";
 import { utf16 } from "./strings";
 
@@ -107,14 +120,18 @@ export const SCREEN_FRAME_INPUT = 6;
 /** The most a `screen.remote.watch` session may wait for its app view's attach. */
 export const SCREEN_REMOTE_ATTACH_MS = 15_000;
 
-/** What a viewer shows while `screen.watch` says `relayed: true`: the relay carries no video, so the computer sends still pictures. */
-export const SCREEN_RELAY_NOTICE = "Connected through a slow relay: video is not available";
+/** What a viewer shows while `screen.watch` says `relayed: true`: the computer sends a smaller video (an older one still pictures). */
+export const SCREEN_RELAY_NOTICE = "Less detail: the connection goes through a relay";
 /** The largest `window` a viewer may ask for: frames in flight before the computer waits for an ack. */
 export const SCREEN_WINDOW_MAX = 8;
 /** The default `window`. */
 export const SCREEN_WINDOW_DEFAULT = 2;
 /** A line on the control stream is at most this many bytes, "\n" included: a longer one ends the stream. */
 export const SCREEN_CONTROL_LINE_MAX = 64 * 1024;
+/** The most base64 one line of a copy carries (whole groups of four), the most bytes one copy has, and the most through a relay (text only there). */
+export const SCREEN_CLIP_PART = 24_000;
+export const SCREEN_CLIP_MAX = 8 * 1024 * 1024;
+export const SCREEN_CLIP_RELAY_MAX = 256 * 1024;
 /** The most text one `text` input carries, in UTF-16 code units. */
 export const SCREEN_TEXT_MAX = 1024;
 
@@ -141,6 +158,9 @@ export type ScreenDisplay = z.infer<typeof ScreenDisplay>;
 export const ScreenOs = z.enum(["macos", "windows", "linux"]);
 export type ScreenOs = z.infer<typeof ScreenOs>;
 
+/** The lines a viewer shows under "When no one is there": the computer's own fixed sentences about itself. */
+export const ScreenAway = z.array(utf16(256, 1)).max(8);
+
 const Point = z.number().finite().min(-1_000_000).max(1_000_000);
 const Button = z.enum(["left", "right", "middle"]);
 const Modifier = z.enum(["shift", "control", "option", "command"]);
@@ -158,18 +178,85 @@ export const ScreenInput = z.discriminatedUnion("kind", [
 ]);
 export type ScreenInput = z.infer<typeof ScreenInput>;
 
+export const ScreenClipType = z.enum(["text", "png"]);
+export type ScreenClipType = z.infer<typeof ScreenClipType>;
+const clipPart = { id: z.number().int().min(0).max(2 ** 31), type: ScreenClipType, data: z.string().max(SCREEN_CLIP_PART).regex(/^[A-Za-z0-9+/]*={0,2}$/), last: z.literal(true).optional() };
+/** One piece of something copied: the pieces of one `id` come in order, the last says so. */
+export type ScreenClipPart = { id: number; type: ScreenClipType; data: string; last?: true | undefined };
+/** What the person pastes, viewer to computer, before the paste keys. */
+export const ScreenViewerClip = z.object({ kind: z.literal("clip"), ...clipPart });
+export type ScreenViewerClip = z.infer<typeof ScreenViewerClip>;
+/** What the person copied there, computer to viewer. */
+export const ScreenControlClip = z.object({ ev: z.literal("clip"), ...clipPart });
+export type ScreenControlClip = z.infer<typeof ScreenControlClip>;
+
 /** One event, computer to viewer, a line of the control stream. */
 export const ScreenControlEvent = z.discriminatedUnion("ev", [
   z.object({ ev: z.literal("cursor"), x: z.number().finite(), y: z.number().finite(), shapeId: utf16(128) }),
-  z.object({ ev: z.literal("cursorShape"), shapeId: utf16(128), /** The picture, base64 PNG. */ png: z.string().max(2 * 1024 * 1024), hotspot: z.object({ x: z.number().finite(), y: z.number().finite() }) }),
+  z.object({ ev: z.literal("cursorShape"), shapeId: utf16(128), /** The picture at the pointer's own size, base64 PNG: one pixel is one point of the display, and the hot spot is in points. */ png: z.string().max(2 * 1024 * 1024), hotspot: z.object({ x: z.number().finite(), y: z.number().finite() }), /** The same picture with `scale` pixels a point, for a sharp display. */ sharp: z.object({ png: z.string().max(2 * 1024 * 1024), scale: z.number().finite().gt(1).max(8) }).optional() }),
 ]);
 export type ScreenControlEvent = z.infer<typeof ScreenControlEvent>;
 
 /** One plain line for the person at the viewer, written to the control stream once, when input arrives that the computer can't act on (control needs
  *  Accessibility for MOSS Screen, which that computer hasn't allowed; viewing works without it). Not a `ScreenControlEvent`: no viewer is made to
  *  know it. A viewer that doesn't read it skips the line (the phones' core and the engine's relay both skip a line they don't know). */
-export const ScreenControlNotice = z.object({ ev: z.literal("notice"), text: utf16(256) });
+export const ScreenControlNotice = z.object({ ev: z.literal("notice"), text: utf16(256), /** About what he just did (a copy that couldn't be taken): shown for a moment. */ brief: z.literal(true).optional() });
 export type ScreenControlNotice = z.infer<typeof ScreenControlNotice>;
+
+/** Why a viewer gets fewer pictures than the computer would send: `relay` (its link is relayed), `shared` (another viewer's relay made the one
+ *  capture stills), `preview` (stills until it takes over), `encoder` (no video encoder there), `link` (the bitrate was lowered: the link or the
+ *  viewer falls behind), `busy` (the encoder can't keep up), `quiet` (the screen itself changes no more often). */
+export const ScreenLimit = z.enum(["relay", "shared", "preview", "encoder", "link", "busy", "quiet"]);
+export type ScreenLimit = z.infer<typeof ScreenLimit>;
+
+/** How a session runs, computer to viewer, a line of the control stream once a second while pictures are sent. Like the notice it is not a
+ *  `ScreenControlEvent`: a viewer or a relaying engine that doesn't know it skips the line. A viewer that gets one may send `ScreenViewerNote`s. */
+export const ScreenControlStats = z.object({
+  ev: z.literal("stats"),
+  /** Which way the link to this viewer runs, as the computer sees it. */
+  path: LinkPath,
+  /** Pictures sent to this viewer in the last second. */
+  fps: z.number().finite().min(0).max(1000),
+  /** The bitrate the pictures are held to now, and the most this session may use. */
+  kbps: z.number().int().min(0),
+  maxKbps: z.number().int().min(0),
+  limit: ScreenLimit.optional(),
+  /** The screen is locked: the pictures are of the lock screen, where the person may type their password as they would there. */
+  locked: z.literal(true).optional(),
+  /** Another user's session is on that screen: nothing of this one can be seen until it is switched back. */
+  otherUser: z.literal(true).optional(),
+  /** This computer takes a paste and sends what is copied (`ScreenViewerClip`, `ScreenControlClip`). */
+  clip: z.literal(true).optional(),
+  /** Where the time goes there, the last second's means: from the screen's change to the encoded picture, and from sending a picture to its ack. */
+  encodeMs: z.number().finite().min(0).optional(),
+  roundMs: z.number().finite().min(0).optional(),
+});
+export type ScreenControlStats = z.infer<typeof ScreenControlStats>;
+
+/** The answer to a viewer's `mark`: the stream's own time (microseconds, as the pictures are stamped) when the mark arrived. The first picture
+ *  stamped at or after `at` was taken after the input before the mark. */
+export const ScreenControlMark = z.object({ ev: z.literal("mark"), id: z.number().int().min(0).max(2 ** 31), at: z.number().finite() });
+export type ScreenControlMark = z.infer<typeof ScreenControlMark>;
+
+/** A viewer's own lines on the control stream that are no input: `mark` follows an input whose delay the viewer measures, `report` says what the
+ *  viewer sees (both computers write it to their log). Sent only to a computer that sent `ScreenControlStats`; an older one skips the line. */
+export const ScreenViewerNote = z.discriminatedUnion("kind", [
+  z.object({ kind: z.literal("mark"), id: z.number().int().min(0).max(2 ** 31) }),
+  /** This viewer puts what is copied there on the person's own clipboard. */
+  z.object({ kind: z.literal("clips") }),
+  z.object({
+    kind: z.literal("report"),
+    /** Pictures drawn in a second. */
+    fps: z.number().finite().min(0).max(1000),
+    /** From an input to the first picture taken after it, on the viewer's screen (the middle one of the last few). */
+    delayMs: z.number().finite().min(0).max(60_000).optional(),
+    /** From a picture's arrival to its decoded image, the last second's mean. */
+    decodeMs: z.number().finite().min(0).max(60_000).optional(),
+    width: z.number().int().min(0).max(100_000),
+    height: z.number().int().min(0).max(100_000),
+  }),
+]);
+export type ScreenViewerNote = z.infer<typeof ScreenViewerNote>;
 
 /** Why a session ended without its viewer asking: `failed` (the capture or the helper failed), `stopped` (the computer
  *  stopped it: the helper ended the stream, or the engine is closing). */
@@ -180,7 +267,7 @@ export const SCREEN_LINK_METHODS = {
   screenDisplays: defineMethod({
     name: "screen.displays", owner: "L", roles: ["remote", "peer"], noSessions: true,
     params: z.object({}),
-    result: z.object({ displays: z.array(ScreenDisplay).max(64), /** Why the list is empty, when it is empty for a reason. */ reason: utf16(256).optional(), /** The computer's own kind, from the engine's platform; a computer that doesn't say is read as a Mac. */ os: ScreenOs.optional() }),
+    result: z.object({ displays: z.array(ScreenDisplay).max(64), /** Why the list is empty, when it is empty for a reason. */ reason: utf16(256).optional(), /** The computer's own kind, from the engine's platform; a computer that doesn't say is read as a Mac. */ os: ScreenOs.optional(), /** What can't be done from elsewhere while no one is at this computer, one plain sentence each. */ away: ScreenAway.optional() }),
     doc: "This computer's displays another of the person's devices may watch.",
   }),
   screenWatch: defineMethod({
@@ -196,13 +283,13 @@ export const SCREEN_LINK_METHODS = {
     }),
     result: z.object({
       stream: utf16(128, 1), display: ScreenDisplayId, window: z.number().int().min(1).max(SCREEN_WINDOW_MAX),
-      /** Present, `true`, when the link to the calling device is relayed: the computer then sends still pictures, no video, and the
+      /** Present, `true`, when the link to the calling device is relayed: the computer then sends a smaller video, and the
        *  viewer shows `SCREEN_RELAY_NOTICE`. Absent on a direct or LAN link. */
       relayed: z.literal(true).optional(),
-      /** `"stills"` when the pictures are JPEG stills and not H.264 (always when `relayed`; also when another device's relay made the shared capture stills). */
+      /** `"stills"` when the pictures are JPEG stills and not H.264 (a `preview`; a computer from before the smaller video also when `relayed`). */
       mode: z.literal("stills").optional(),
     }),
-    doc: "Streams a display of this computer to the calling device as video (still pictures on a relayed link), and opens its input and cursor stream.",
+    doc: "Streams a display of this computer to the calling device as video (a smaller one on a relayed link), and opens its input and cursor stream.",
   }),
   screenStop: defineMethod({
     name: "screen.stop", owner: "L", roles: ["remote", "peer"], noSessions: true,
@@ -223,18 +310,20 @@ const ScreenPermissionsResult = z.object({
   os: z.enum(["windows", "linux"]).optional(),
   /** Linux: whether the desktop is X11 (nothing to allow) or Wayland (the desktop's own dialog). */
   session: z.enum(["x11", "wayland"]).optional(),
+  /** A Mac from macOS 27.3 on, when control may be given for chosen apps only. */
+  limited: z.literal(true).optional(),
 });
 
 export const SCREEN_PERMISSION_METHODS = {
   screenPermissions: defineMethod({
     name: "screen.permissions", owner: "L", roles: ["app"], userOnly: true,
-    params: z.object({}), result: ScreenPermissionsResult,
+    params: z.object({ /** The state of this moment; without it an answer of the last minutes may come back. */ fresh: z.boolean().optional() }), result: ScreenPermissionsResult,
     doc: "What macOS has granted MOSS Screen (Screen Recording, Accessibility). Reads only: it never raises a macOS prompt.",
   }),
   screenAsk: defineMethod({
     name: "screen.ask", owner: "L", roles: ["app"], userOnly: true, windowOnly: true, noSessions: true,
     params: z.object({}), result: ScreenPermissionsResult,
-    doc: "The person pressed Allow…: asks macOS for Screen Recording and Accessibility for MOSS Screen (its own prompts), then answers as `screen.permissions` does. Nothing else asks.",
+    doc: "The person pressed Allow…: on a Mac, opens MOSS Screen's small window, which asks macOS for its two permissions one after the other and shows what to switch on; the answer is what holds now. Nothing else asks.",
   }),
 } as const;
 
@@ -245,21 +334,23 @@ export const SCREEN_REMOTE_METHODS = {
   screenRemoteDisplays: defineMethod({
     name: "screen.remote.displays", owner: "L", roles: ["app"], userOnly: true,
     params: z.object({ computer: RemoteComputer }),
-    result: z.object({ displays: z.array(ScreenDisplay).max(64), reason: utf16(256).optional(), os: ScreenOs.optional() }),
+    result: z.object({ displays: z.array(ScreenDisplay).max(64), reason: utf16(256).optional(), os: ScreenOs.optional(), away: ScreenAway.optional() }),
     doc: "The displays of another of the person's computers, asked through this one (the app's own engine).",
   }),
   screenRemoteWatch: defineMethod({
     name: "screen.remote.watch", owner: "L", roles: ["app"], userOnly: true,
     params: z.object({
       computer: RemoteComputer,
-      display: ScreenDisplayId,
+      /** Left out: the only one. A computer with none or several is not watched then, and the answer is what it said of them, so the
+       *  person's one press on a computer is enough for one display and costs nothing for several. */
+      display: ScreenDisplayId.optional(),
       preview: z.literal(true).optional(),
       maxKbps: z.number().int().min(50).max(50_000).optional(),
       window: z.number().int().min(1).max(SCREEN_WINDOW_MAX).optional(),
       /** A plugin component of this window that will show the session: only that plugin may open it, and only with the answer's `viewer`. */
       viewerPlugin: AnyPluginId.optional(),
     }),
-    result: z.object({
+    result: z.union([z.object({
       /** What a plugin component of the window that started the session needs to open its streams: the stream names
        *  `screen.remote/<session>/<viewer>`. The window hands it to its own component; no other window or plugin has it. The window
        *  itself opens `screen.remote/<session>` through its own door and needs none. */
@@ -272,7 +363,9 @@ export const SCREEN_REMOTE_METHODS = {
       /** The other computer's own `relayed` and `mode`, passed through unchanged. */
       relayed: z.literal(true).optional(),
       mode: z.literal("stills").optional(),
-    }),
+      /** With `display` left out: the one display, as `screen.remote.displays` says it. */
+      only: ScreenDisplay.optional(), os: ScreenOs.optional(), away: ScreenAway.optional(),
+    }), z.object({ displays: z.array(ScreenDisplay).max(64), reason: utf16(256).optional(), os: ScreenOs.optional(), away: ScreenAway.optional() })]),
     doc: "Watches and drives a display of another of the person's computers from this one's app, through this engine.",
   }),
   screenRemoteStop: defineMethod({

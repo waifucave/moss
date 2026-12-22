@@ -291,7 +291,7 @@ export async function connectSocketLink(path: string, maxLine?: number): Promise
  *  reads, measured on the line itself, whatever its method or fields: one past it would end the link for every plugin
  *  of the process. Instead a request past it fails (its caller's call, `invalid`), an answer past it goes as an
  *  `invalid` error, and a notification past it is dropped (`dropped` is told). */
-export function streamPeer(lines: AsyncIterable<string>, write: (line: string) => void, o: { maxSend?: number; dropped?: (why: string) => void } = {}): RpcPeer {
+export function streamPeer(lines: AsyncIterable<string>, write: (line: string) => void, o: { maxSend?: number; dropped?: (why: string) => void; /** Runs the taking of one line (its parsing and its handler's first part). */ taking?: (fn: () => void) => void } = {}): RpcPeer {
   const max = o.maxSend ?? Number.POSITIVE_INFINITY;
   const peer = new Peer((m) => {
     const line = encodeLine(m);
@@ -305,13 +305,16 @@ export function streamPeer(lines: AsyncIterable<string>, write: (line: string) =
     try {
       for await (const line of lines) {
         if (line.trim() === "") continue;
-        let m: Message;
-        try {
-          m = decodeLine(line);
-        } catch {
-          continue; // a line that isn't ours is dropped, never acted on
-        }
-        peer.receive(m);
+        const take = (): void => {
+          let m: Message;
+          try {
+            m = decodeLine(line);
+          } catch {
+            return; // a line that isn't ours is dropped, never acted on
+          }
+          peer.receive(m);
+        };
+        if (o.taking !== undefined) o.taking(take); else take();
       }
     } catch {
       // A read that fails ends the link as its end does: on Linux, a socket pair's end closed with bytes it never read

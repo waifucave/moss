@@ -25,9 +25,9 @@ export interface HelperLaunch {
 /** The command that starts the helper at `binary` through the trampoline: the Bun's argv, its environment (the trampoline's three
  *  inputs: the helper's own environment, which is empty; the descriptors it keeps, the wire's three; and a PATH for nothing but
  *  the Bun itself) and its folder (the run folder, whose own bunfig the Bun reads). A pure function: it starts nothing. */
-export function trampolineCommand(binary: string, launch: HelperLaunch): { argv: string[]; env: Record<string, string>; cwd: string } {
+export function trampolineCommand(binary: string, launch: HelperLaunch, args: readonly string[] = []): { argv: string[]; env: Record<string, string>; cwd: string } {
   return {
-    argv: [launch.bun, launch.trampoline, binary],
+    argv: [launch.bun, launch.trampoline, binary, ...args],
     env: { MOSS_SPAWN_ENV: "{}", MOSS_SPAWN_FDS: "0,1,2", PATH: "/usr/bin:/bin" },
     cwd: dirname(launch.trampoline),
   };
@@ -64,8 +64,8 @@ export function spawnHelperDirect(binary: string, io: HelperIo, platform: "win32
 export const HELPER_KILL_AFTER_MS = 2000;
 
 /** Starts the helper at `binary` through the trampoline (`launch`), its output going to `io.data` and its end to `io.exit`. Throws when it can't start. */
-export function spawnHelperProcess(binary: string, io: HelperIo, launch: HelperLaunch): HelperProcess {
-  const command = trampolineCommand(binary, launch);
+export function spawnHelperProcess(binary: string, io: HelperIo, launch: HelperLaunch, args: readonly string[] = []): HelperProcess {
+  const command = trampolineCommand(binary, launch, args);
   return spawnProcess(command.argv, io, HELPER_KILL_AFTER_MS, { env: command.env, cwd: command.cwd });
 }
 

@@ -162,6 +162,8 @@ export interface ScreenGrantsRow {
   os?: "windows" | "linux";
   /** Linux: X11 (nothing to allow) or Wayland. */
   session?: "x11" | "wayland";
+  /** A Mac from macOS 27.3 on, when control may be given for chosen apps only. */
+  limited?: boolean;
 }
 
 export interface SetupRow {

@@ -41,6 +41,7 @@ struct EnvironmentList: View {
     var body: some View {
         ScrollView {
             LazyVStack(alignment: .leading, spacing: 6) {
+                if let one = selected ?? (names.count == 1 ? names.first : nil) { EnvironmentScreenRow(name: one) }
                 ForEach(groups) { group in
                     if let first = group.sessions.first {
                         HStack {
@@ -81,6 +82,7 @@ struct EnvironmentList: View {
         .overlay {
             if sessions.loaded && groups.isEmpty {
                 ContentUnavailableView { Label(sessions.errorText ?? "No sessions", moss: .folder, size: 48) }
+                    .allowsHitTesting(false)
             }
         }
         .safeAreaBar(edge: .top, spacing: 0) {

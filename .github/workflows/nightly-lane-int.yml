@@ -4,7 +4,7 @@ name: full run of lane-int (twice a day)
 # lane-int/moss: the full run of ci.yml (every area, every acceptance unit), the Windows acceptance (25 units, about half an hour each on a
 # Windows runner), and the workflows that run on a phone's or a Windows computer's runners and no longer start on a push (iOS apps, iOS engine,
 # phone core, the Windows mount rows) and the path-filtered Linux ones that no longer start on a push to it either (Android apps and engine,
-# deb and Fedora mount, the local-ports AppArmor check, the services dry run). Its second job, `job limits`, reads the last 25 finished CI runs and
+# deb and Fedora mount, the local-ports AppArmor check, the services dry run), and the joined screen run. Its second job, `job limits`, reads the last 25 finished CI runs and
 # fails when a job has drifted over 70% of its time limit (scripts/ci/job-limits.ts), so the committed table of measured maxima never goes stale unseen. A schedule fires from the DEFAULT branch's copy of a workflow (main), so this file starts each run by
 # dispatching the workflow on lane-int/moss, as `scripts/ci/lane start` does by hand. The runs' own results are theirs; this workflow ends
 # when it has started them. In no gate, called by no other workflow.
@@ -77,6 +77,7 @@ jobs:
           start fedora-mount.yml ""
           start local-ports-apparmor.yml ""
           start services-dry-run.yml ""
+          start screen-joined.yml ""
 
   job-limits:
     name: job limits
