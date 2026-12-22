@@ -1,6 +1,7 @@
 package com.waifucave.moss.phone
 
 import androidx.activity.ComponentActivity
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithTag
@@ -12,6 +13,7 @@ import com.waifucave.moss.phone.model.PairedComputer
 import com.waifucave.moss.phone.model.PhoneApp
 import com.waifucave.moss.phone.ui.EnvironmentScreenHost
 import com.waifucave.moss.phone.ui.EnvironmentScreenRow
+import com.waifucave.moss.phone.ui.LocalStill
 import com.waifucave.moss.phone.ui.MossTheme
 import com.waifucave.moss.phone.vm.EnvironmentScreenModel
 import com.waifucave.moss.phone.vm.EnvironmentScreenModel.Step
@@ -71,7 +73,10 @@ class EnvironmentScreenRowTest {
     @Test fun theRowOfAnUnpairedEnvironmentSaysSoWithOneButtonThatPairs() {
         val c = FakeEngineClient(Scenario.idle)
         val shown = androidx.compose.runtime.mutableStateOf<EnvironmentScreenModel?>(null)
-        rule.setContent { MossTheme(false) { EnvironmentScreenHost(shown, c, PhoneApp.code, "MOSS Code", null, {}) { EnvironmentScreenRow("Notebook") } } }
+        // Held still, as the pictures are: the waiting animation never ends by itself.
+        rule.setContent { MossTheme(false) { CompositionLocalProvider(LocalStill provides true) {
+            EnvironmentScreenHost(shown, c, PhoneApp.code, "MOSS Code", null, {}) { EnvironmentScreenRow("Notebook") }
+        } } }
         rule.onNodeWithTag("environment-screen").performClick()
         rule.waitUntil(10_000) { shown.value?.step == Step.Unpaired }
         rule.onNodeWithText("This phone isn't paired with Notebook yet.").assertIsDisplayed()
