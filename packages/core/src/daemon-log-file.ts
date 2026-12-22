@@ -109,12 +109,17 @@ export function installDaemonLogFile(home: string, opts: { maxBytes?: number; no
     pumping = true;
     setImmediate(() => void pump());
   };
+  const lostNote = (): string => {
+    const note = `${now().toISOString()} daemon log: ${dropped} line(s) not kept: the disk was too slow\n`;
+    dropped = 0;
+    return note;
+  };
   /** At the end of the process or the tee: what the disk hasn't taken, in place (a batch under way is written whole again, so a
    *  line may be there twice, never missing). */
   const drain = (): void => {
     if (closed) return;
     closed = true;
-    const rest = [...going, ...queue];
+    const rest = [...going, ...queue, ...(dropped > 0 ? [lostNote()] : [])];
     queue = [];
     try { for (const line of rest) put(line); } catch { /* best effort, as every write here */ }
   };
@@ -127,7 +132,7 @@ export function installDaemonLogFile(home: string, opts: { maxBytes?: number; no
       if (!later) { put(stamped); return; }
       // A disk that takes nothing: at most one file's worth waits, and the log says what it lost.
       if (queued + stamped.length > maxBytes && queue.length > 0) { dropped++; return; }
-      if (dropped > 0) { const note = `${now().toISOString()} daemon log: ${dropped} line(s) not kept: the disk was too slow\n`; dropped = 0; queue.push(note); queued += note.length; }
+      if (dropped > 0) { const note = lostNote(); queue.push(note); queued += note.length; }
       queue.push(stamped);
       queued += stamped.length;
       start();

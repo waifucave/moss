@@ -32,9 +32,9 @@ describe("daemon log file (tee of stdout/stderr into <home>/logs/daemon.log)", (
     expect(readFileSync(daemonLogPathFor(h), "utf8")).not.toContain("after close");
   });
 
-  test("rotation: past maxBytes the file becomes daemon.log.1 and a fresh daemon.log continues", () => {
+  test("written in place, rotation: past maxBytes the file becomes daemon.log.1 and a fresh daemon.log continues", () => {
     const h = home();
-    const handle = installDaemonLogFile(h, { maxBytes: 200 });
+    const handle = installDaemonLogFile(h, { later: false, maxBytes: 200 });
     try {
       for (let i = 0; i < 10; i++) process.stderr.write(`line ${i} ${"x".repeat(40)}\n`);
     } finally { handle.close(); }
@@ -76,6 +76,19 @@ describe("daemon log file (tee of stdout/stderr into <home>/logs/daemon.log)", (
     expect(existsSync(`${path}.1`)).toBe(true);
     expect(statSync(path).size).toBeLessThanOrEqual(200);
     expect(readFileSync(path, "utf8")).toContain("line 9");
+  });
+
+  test("written later: when more waits than one file holds, the log says how many lines it lost, also when it closes at once", () => {
+    const h = home();
+    const handle = installDaemonLogFile(h, { later: true, maxBytes: 200 });
+    try {
+      for (let i = 0; i < 10; i++) process.stderr.write(`line ${i} ${"x".repeat(40)}\n`);
+    } finally { handle.close(); }
+    const current = daemonLogPathFor(h);
+    const kept = [`${current}.1`, current].filter((p) => existsSync(p)).map((p) => readFileSync(p, "utf8")).join("");
+    const lines = kept.match(/line \d x+/g)?.length ?? 0;
+    expect(lines).toBeGreaterThan(0);
+    expect(kept).toContain(`daemon log: ${10 - lines} line(s) not kept`);
   });
 
   test("the console's and the streams' own writes are timed by the sync clock, by kind and with no path", () => {
