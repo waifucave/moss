@@ -22,9 +22,9 @@ export const DRAWN_BY_PROGRAM = /swiftshader|llvmpipe|softpipe|basic render|soft
 let chip: boolean | undefined;
 /** Whether a graphics chip draws this window. Without one the ring, a bend of the whole window sixty times a second, takes many seconds of
  *  every core, and the app under it answers nobody until it is drawn. Such a computer gets no fast WebGL, or one that a program draws and
- *  that carries the program's name. */
-export function drawnByChip(): boolean {
-  if (chip !== undefined) return chip;
+ *  that carries the program's name. Asked once in a window's life; `again` asks anew. */
+export function drawnByChip(again = false): boolean {
+  if (chip !== undefined && !again) return chip;
   try {
     const gl = document.createElement("canvas").getContext("webgl", { failIfMajorPerformanceCaveat: true }) as WebGLRenderingContext | null;
     const named = gl?.getExtension("WEBGL_debug_renderer_info");
