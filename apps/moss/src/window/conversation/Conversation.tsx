@@ -21,18 +21,19 @@ import { openUIFence } from "../../../../../plugins/moss/plugins/conversation/cl
 import { AccentContext } from "../../../../../plugins/moss/plugins/conversation/client/openui/block-context";
 import { faceAccent, type ReplyAccent } from "../../../../../plugins/moss/plugins/conversation/client/openui/palette";
 import { conversationChrome, ConversationEdge, MossIcon, UltraThinMaterial, useConversationDock } from "@waifucave/moss-plugin-sdk/ui";
-import { makeBot } from "@waifucave/moss-plugin-sdk/ui/faces";
+import { faceAccentPaint, makeBot } from "@waifucave/moss-plugin-sdk/ui/faces";
 import { DeliveryMark } from "../../../../../plugins/moss/plugins/conversation/client/messages/DeliveryMark";
 import { QuestionMessage } from "../../../../../plugins/moss/plugins/conversation/client/messages/QuestionMessage";
 import type { MessageContext } from "../../../../../plugins/moss/plugins/conversation/client/context";
 import type { QuestionItem } from "../../../../../plugins/moss/plugins/conversation/client/types";
-import { ACTIVE_FPS, Face, faceMotion } from "../faces/Face";
+import { Face, faceMotion } from "../faces/Face";
 import { bridge, shortTime } from "../bridge";
 import { PairDevice } from "../settings/PairDevice";
 import { CardFrame } from "../cards/CardFrame";
 import type { Attached, BotRow, CardRow, Message, MossView } from "../../shared/view";
 import { MOOD_WORDS } from "../../shared/view";
 import { statusPhrase } from "@waifucave/moss-protocol/status-line";
+import { advanceStep, beginStep, standingStep, type StepLine } from "./stepLine";
 
 /** How close to the top (in pixels) a scroll starts reading the page before. */
 const OLDER_AT = 600;
@@ -208,7 +209,7 @@ export function Conversation(props: { pairing?: MossView["pairing"]; onFiles?: (
   // working) or when a reply of the bot's arrives (MOSS gets a reply whole, not as it streams), and comes back the next
   // time the feed's state, tool or call changes.
   const bot = props.bot;
-  const runKey = `${id}|${bot.mood}|${bot.tool ?? ""}|${bot.detail ?? ""}|${bot.title ?? ""}`;
+  const runKey = `${id}|${bot.mood}|${bot.tool ?? ""}|${bot.step ?? ""}`;
   const runKeyRef = useRef(runKey);
   runKeyRef.current = runKey;
   const [replied, setReplied] = useState<string | undefined>(undefined);
@@ -219,7 +220,10 @@ export function Conversation(props: { pairing?: MossView["pairing"]; onFiles?: (
   }, [id]);
   // A reply hides the line only for the state it came in: once the feed moves on, the next turn shows its line again.
   useEffect(() => { if (replied !== undefined && replied !== runKey) setReplied(undefined); }, [runKey, replied]);
-  const phrase = replied === runKey ? undefined : bot.mood === "asking" ? MOOD_WORDS.asking : statusPhrase({ state: bot.mood, ...(bot.tool !== undefined ? { tool: bot.tool } : {}), ...(bot.detail !== undefined ? { detail: bot.detail } : {}), ...(bot.title !== undefined ? { title: bot.title } : {}) });
+  // The engine says the step in words (`null`: the bot answered). None heard yet, or an older engine: the tool's own words.
+  const phrase = bot.mood === "asking" ? (replied === runKey ? undefined : MOOD_WORDS.asking)
+    : replied === runKey || bot.step === null || (bot.mood !== "thinking" && bot.mood !== "working") ? undefined
+      : bot.step ?? statusPhrase({ state: bot.mood, ...(bot.tool !== undefined ? { tool: bot.tool } : {}) });
   const showing = phrase !== undefined;
   useLayoutEffect(followEnd, [showing, followEnd]);
   const cardIds = props.cards.map((c) => c.id).join(",");
@@ -302,7 +306,7 @@ export function Conversation(props: { pairing?: MossView["pairing"]; onFiles?: (
         {timeline}
         {pressWhy !== undefined ? <p className="composer__why" role="status" data-press-said>{pressWhy}</p> : null}
         {props.cards.map(c => c === comparison ? null : <CardFrame key={c.id} card={c} />)}
-        {phrase !== undefined ? props.compact ? <div role="status" className="menu-thinking" aria-label={phrase}><MossIcon name="more" size={22} /></div> : <StatusLine key={id} bot={bot} phrase={phrase} /> : null}
+        {phrase !== undefined ? props.compact ? <div role="status" className="menu-thinking" aria-label={phrase}><MossIcon name="more" size={22} /></div> : <StatusLine key={id} bot={bot} phrase={phrase} {...(accent !== undefined ? { accent } : {})} /> : null}
         <div />
       </div>
       {!props.compact && <ConversationEdge />}
@@ -531,71 +535,55 @@ function BotQuestion(props: { m: Message; bot: string; name: string }) {
   );
 }
 
-/** A tiny transparent canvas over the bubble's own fill. No layout reads per frame.
- *  The bubble and the return pill use the same phase even when one scrolls out of sight. */
-function TurnDots({ still }: { still?: boolean }) {
-  const ref = useRef<HTMLCanvasElement>(null);
+/** What the bot is doing, written out (stepLine.ts). Out of sight nothing runs: back in sight, the step there is stands whole. */
+function StepText({ step, accent }: { step: string; accent?: ReplyAccent }) {
+  const ref = useRef<HTMLSpanElement>(null);
+  const [shown, setShown] = useState("");
+  const line = useRef<StepLine | undefined>(undefined);
+  const newest = useRef(step);
+  newest.current = step;
+  const look = useRef(() => {});
+  const paint = accent === undefined ? undefined : faceAccentPaint(accent);
   useEffect(() => {
-    const canvas = ref.current;
-    const ctx = canvas?.getContext("2d");
-    if (!canvas || !ctx) return;
+    const el = ref.current;
+    if (el === null) return;
     const reduced = window.matchMedia("(prefers-reduced-motion: reduce)");
-    const calm = () => still ?? reduced.matches;
-    const scheme = window.matchMedia("(prefers-color-scheme: dark)");
-    let visible = typeof IntersectionObserver !== "function";
-    let frame = 0;
-    let last = -1;
-    let ink = "";
-    const draw = (t: number) => {
-      const tick = Math.ceil(t / (1000 / ACTIVE_FPS));
-      if (tick !== last) {
-        last = tick;
-        ctx.clearRect(0, 0, canvas.width, canvas.height);
-        ctx.fillStyle = ink;
-        for (let i = 0; i < 3; i++) {
-          // One wave per second, independent of the shared paint rate.
-          const phase = ((tick % ACTIVE_FPS) * 12 / ACTIVE_FPS + 12 - i * 2) % 12;
-          const rise = calm() || phase > 5 ? 0 : 10 * Math.sin(Math.PI * phase / 5);
-          ctx.beginPath();
-          ctx.arc(9 + 22 * i, 23 - rise, 6.5, 0, 2 * Math.PI);
-          ctx.fill();
-        }
-      }
-      if (!calm()) frame = requestAnimationFrame(draw);
+    const out = () => document.visibilityState === "hidden" || document.documentElement.hasAttribute("data-moss-paused");
+    let inSight = true;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    look.current = () => {
+      clearTimeout(timer);
+      const now = performance.now();
+      if (!inSight || out()) { line.current = standingStep(newest.current, now); setShown(newest.current); return; }
+      const r = advanceStep(line.current ?? beginStep(newest.current, now), now, newest.current, faceMotion.calm ?? reduced.matches);
+      line.current = r.line;
+      setShown(r.shown);
+      if (r.next !== undefined) timer = setTimeout(look.current, r.next);
     };
-    const sync = () => {
-      cancelAnimationFrame(frame);
-      if (!visible || document.visibilityState === "hidden" || document.documentElement.hasAttribute("data-moss-paused")) return;
-      ink = getComputedStyle(canvas).color;
-      last = -1;
-      draw(performance.now());
-    };
-    // A tall reply can finish laying out and scroll to its end in one delivery. The most recent
-    // intersection tells us whether the whole status indicator is back on screen.
-    const observer = typeof IntersectionObserver === "function" ? new IntersectionObserver(entries => {
-      visible = entries.at(-1)?.isIntersecting === true;
-      sync();
-    }) : undefined;
-    observer?.observe(canvas.parentElement ?? canvas);
-    document.addEventListener("visibilitychange", sync);
-    document.addEventListener("moss:visibilitychange", sync);
-    reduced.addEventListener("change", sync);
-    scheme.addEventListener("change", sync);
-    sync();
+    const again = () => look.current();
+    const observer = typeof IntersectionObserver === "function" ? new IntersectionObserver((entries) => { inSight = entries.at(-1)?.isIntersecting === true; again(); }) : undefined;
+    observer?.observe(el);
+    document.addEventListener("visibilitychange", again);
+    document.addEventListener("moss:visibilitychange", again);
+    look.current();
     return () => {
+      clearTimeout(timer);
       observer?.disconnect();
-      cancelAnimationFrame(frame);
-      document.removeEventListener("visibilitychange", sync);
-      document.removeEventListener("moss:visibilitychange", sync);
-      reduced.removeEventListener("change", sync);
-      scheme.removeEventListener("change", sync);
+      document.removeEventListener("visibilitychange", again);
+      document.removeEventListener("moss:visibilitychange", again);
     };
-  }, [still]);
-  return <canvas ref={ref} data-turn-dots width={62} height={36} aria-hidden="true" />;
+  }, []);
+  useEffect(() => { look.current(); }, [step]);
+  return (
+    <span ref={ref} className="step" aria-hidden="true" data-step>
+      <span className="step__words" data-step-words>{shown}</span>
+      <span className="step__cursor" style={paint === undefined ? undefined : { background: `light-dark(${paint.rimLight}, ${paint.rimDark})` }} />
+    </span>
+  );
 }
 
 /** The spoken description is throttled independently of the animation. */
-function StatusLine(props: { bot: BotRow; phrase: string }) {
+function StatusLine(props: { bot: BotRow; phrase: string; accent?: ReplyAccent }) {
   const [told, setTold] = useState(props.phrase);
   const last = useRef(0);
   useEffect(() => {
@@ -607,7 +595,7 @@ function StatusLine(props: { bot: BotRow; phrase: string }) {
       {props.bot.mood === "asking"
         ? <Face name={props.bot.name} {...(props.bot.face !== undefined ? { face: props.bot.face } : {})} mood="asking" size={32} surface="page" />
         : <div className="bubble bubble--bot">
-            <TurnDots still={faceMotion.calm} />
+            <StepText step={props.phrase} {...(props.accent !== undefined ? { accent: props.accent } : {})} />
           </div>}
       <span className="visually-hidden" role="status" aria-live="polite" data-status-text data-status-told>{told}</span>
     </div>

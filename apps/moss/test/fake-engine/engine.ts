@@ -6,6 +6,7 @@
 // tool setting (FakeToolSettings). A method it doesn't serve answers as the real engine does: "not served yet" (-32601).
 //
 // It never touches a real home: the tests give it a temp folder. Everything it is asked goes to `<home>/fake/calls.jsonl`.
+import { stepOfTool } from "@waifucave/moss-protocol/status-line";
 import { createHmac, randomBytes } from "node:crypto";
 import { appendFileSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createServer, type Server, type Socket } from "node:net";
@@ -60,6 +61,8 @@ export interface FakeEngineOptions {
    *  read here). Default: this process's, for a client in the same process. */
   peerPid?: () => number | undefined;
   /** A bot whose conversation is this many generated messages instead of its fixture's (paging back through it). */
+  /** A bot's turn as its steps (`turn_step`) at their times after the conversation is followed, and its answer. */
+  steps?: Record<string, { at: readonly (readonly [number, string])[]; answer: { at: number; text: string } }>;
   /** A tool call running on a bot's main session: sent as a `tool_call` event when MOSS attaches to that session (the
    *  status line takes a file's base name or a site's host from its input; the conversation never draws it). */
   running?: Record<string, { name: string; argsJson: string; displayTitle?: string }>;
@@ -601,11 +604,20 @@ export async function startFakeEngine(o: FakeEngineOptions): Promise<FakeEngine>
             for (const ev of evs) if ((ev.seq as number) > params.since) write(c, { jsonrpc: "2.0", method: "event", params: ev });
           }
         }
+        // A turn's steps at their times, then its answer: from the moment the conversation is followed.
+        for (const [bot, turn] of Object.entries(o.steps ?? {})) {
+          if (bots.get(bot)?.mainSession !== String(params.id)) continue;
+          feed.set({ subject: { kind: "bots", id: bot }, state: "thinking", name: String(bots.get(bot)!.name), since: Date.now() });
+          for (const [at, text] of turn.at) setTimeout(() => hear(bot, { type: "turn_step", seq: talk.get(bot)?.length ?? 0, ts: Date.now(), text }), at);
+          setTimeout(() => say(bot, { type: "assistant_message", text: turn.answer.text }), turn.answer.at);
+        }
         for (const [bot, call] of Object.entries(o.running ?? {})) {
           const v = bots.get(bot);
           if (v === undefined || v.mainSession !== String(params.id)) continue;
           const seq = (talk.get(bot)?.length ?? 0) + 1000;
           setTimeout(() => write(c, { jsonrpc: "2.0", method: "event", params: { type: "tool_call", seq, sessionId: v.mainSession, ts: Date.now(), threadId: "main", callId: `call_${bot}`, ...call } }), 300);
+          // The words the engine says for it (`turn_step`), after it.
+          setTimeout(() => write(c, { jsonrpc: "2.0", method: "event", params: { type: "turn_step", seq, sessionId: v.mainSession, ts: Date.now(), text: stepOfTool(call.name, call.argsJson, call.displayTitle) } }), 300);
         }
         return { lastSeq: 0 };
       }

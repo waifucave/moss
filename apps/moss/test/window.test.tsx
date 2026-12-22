@@ -218,20 +218,16 @@ describe("MOSS's window", () => {
   test("a running turn shows ONE status line, not a control; no tool row is drawn; an idle bot shows none", async () => {
     const page = { bot: "juniper", hasMore: false, messages: [{ id: "1", from: "user" as const, text: "go", at: Date.now() }] };
     viewTo = [];
-    const r = await draw(view({ bots: [{ id: "juniper", name: "Juniper", mood: "working", tool: "Read", detail: "notes.txt", unread: false }] }), page);
+    const r = await draw(view({ bots: [{ id: "juniper", name: "Juniper", mood: "working", tool: "Read", step: "Reading notes.txt", unread: false }] }), page);
     const lines = r.container.querySelectorAll("[data-status-line]");
     expect(lines.length).toBe(1);
     expect(lines[0]?.querySelector(".visually-hidden[data-status-text]")?.textContent).toBe("Reading notes.txt");
-    expect(lines[0]?.querySelector('.bubble--bot canvas[data-turn-dots]')).not.toBeNull();
-    // The dots alone: nothing of the tool, so the bubble has one size from the first dot to the answer.
-    const bubble = () => r.container.querySelector("[data-status-line] .bubble--bot")!.innerHTML;
-    const dots = bubble();
+    const written = () => r.container.querySelector("[data-status-line] [data-step-words]")?.textContent;
+    await act(async () => { await new Promise((done) => setTimeout(done, 700)); });
+    expect(written()).toBe("Reading notes.txt");
+    // One line and nothing beside it: no tool's icon, no second row.
     expect(r.container.querySelector("[data-status-line] .bubble--bot")!.children).toHaveLength(1);
-    for (const now of [{ mood: "working", tool: "Browser" }, { mood: "thinking" }, { mood: "working", tool: "Bash" }] as const) {
-      await act(async () => { for (const f of viewTo) f(view({ bots: [{ id: "juniper", name: "Juniper", unread: false, ...now }] })); });
-      expect(bubble()).toBe(dots);
-    }
-    await act(async () => { for (const f of viewTo) f(view({ bots: [{ id: "juniper", name: "Juniper", mood: "working", tool: "Read", detail: "notes.txt", unread: false }] })); });
+    expect(r.container.querySelector("[data-status-line] [data-moss-icon]")).toBeNull();
     expect(lines[0]?.querySelector("[data-face]")).toBeNull();
     expect(r.container.querySelector('.conversation__head canvas[data-mood="working"]')).not.toBeNull();
     expect(lines[0]?.querySelector("button, a, input, [tabindex], [role=button]")).toBeNull();
@@ -249,6 +245,27 @@ describe("MOSS's window", () => {
     idle.unmount();
   });
 
+  test("the answer has priority: in the middle of writing or deleting, the line is gone the moment the answer is there", async () => {
+    for (const [wait, middle] of [[120, "writing"], [860, "deleting"]] as const) {
+      viewTo = []; messageTo = [];
+      const at = (step: string | null) => view({ bots: [{ id: "juniper", name: "Juniper", mood: "thinking", step, unread: false }] });
+      const r = await draw(at("Thinking"), { bot: "juniper", hasMore: false, messages: [{ id: "1", from: "user" as const, text: "go", at: Date.now() }] });
+      await act(async () => { for (const f of viewTo) f(at("Starting OpenCode")); });
+      await act(async () => { await new Promise((done) => setTimeout(done, wait)); });
+      const shown = r.container.querySelector("[data-step-words]")!.textContent!;
+      expect(shown.length, middle).toBeLessThan("Starting OpenCode".length);
+      await act(async () => { for (const f of messageTo) f("juniper", { id: "2", from: "bot", text: "It is running.", at: Date.now() }); });
+      expect(r.container.querySelector("[data-status-line]"), middle).toBeNull();
+      expect(r.container.textContent).toContain("It is running.");
+      // The engine's word that it answered keeps it away; work after it has its line again.
+      await act(async () => { for (const f of viewTo) f(at(null)); });
+      expect(r.container.querySelector("[data-status-line]")).toBeNull();
+      await act(async () => { for (const f of viewTo) f(at("Checking the environments")); });
+      expect(r.container.querySelector("[data-status-line]")).not.toBeNull();
+      r.unmount();
+    }
+  });
+
   test("the same pinned face follows the feed in the list and header, with dots during work", async () => {
     viewTo = [];
     const moods = ["thinking", "asking", "working", "done", "asleep", "idle", "listening", "stuck"] as const;
@@ -262,7 +279,7 @@ describe("MOSS's window", () => {
       expect(r.container.querySelector("[data-bot-row=juniper] [data-mood-words]")?.textContent).toBeTruthy();
       if (mood === "done" || mood === "asleep" || mood === "idle" || mood === "listening" || mood === "stuck") expect(r.container.querySelector("[data-status-line]")).toBeNull();
       else if (mood === "asking") expect(r.container.querySelector(`[data-status-line] ${face}`)).not.toBeNull();
-      else expect(r.container.querySelector("[data-status-line] .bubble--bot [data-turn-dots]")).not.toBeNull();
+      else expect(r.container.querySelector("[data-status-line] .bubble--bot [data-step]")).not.toBeNull();
     }
     r.unmount();
   });

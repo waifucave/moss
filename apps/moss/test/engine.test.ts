@@ -513,15 +513,20 @@ describe("a change the person made themselves (a device added)", () => {
 });
 
 describe("the status line's inputs", () => {
-  test("the open bot's running call gives its safe detail only; its result clears it; no message is made of either", async () => {
-    const { engine } = await setup([], undefined, { running: { juniper: { name: "mcp__moss__Browser", argsJson: JSON.stringify({ url: "https://www.example.com/a?secret=1" }), displayTitle: "Page reader" } } });
+  test("what the open bot is doing comes in the engine's words, goes at its turn's end, and is no message", async () => {
+    const { e, engine } = await setup([], undefined, { running: { juniper: { name: "mcp__moss__Browser", argsJson: JSON.stringify({ url: "https://www.example.com/a?secret=1" }), displayTitle: "Page reader" } } });
     const messages: string[] = [];
     engine.onMessage((_b, m) => messages.push(m.text));
-    expect(engine.view().bots.find((b) => b.id === "juniper")?.detail).toBeUndefined();
+    const step = () => engine.view().bots.find((b) => b.id === "juniper")?.step;
+    expect(step()).toBeUndefined();
     await engine.conversation("juniper");
-    // The browser tool has no safe detail, only its title.
-    await until(() => engine.view().bots.find((b) => b.id === "juniper")?.title === "Page reader");
-    expect(engine.view().bots.find((b) => b.id === "juniper")).not.toHaveProperty("detail");
+    await until(() => step() === "Using the browser");
+    e.hear("juniper", { type: "turn_step", seq: 9, ts: 1, text: null });
+    await until(() => step() === null);
+    e.hear("juniper", { type: "turn_step", seq: 9, ts: 1, text: "Comparing two fares" });
+    await until(() => step() === "Comparing two fares");
+    e.hear("juniper", { type: "turn_completed", seq: 10, ts: 2, threadId: "main", stopReason: "end_turn", inputTokens: 0, outputTokens: 0 });
+    await until(() => step() === undefined);
     expect(JSON.stringify(engine.view())).not.toContain("secret");
     expect(messages).toEqual([]);
   });

@@ -16,7 +16,7 @@ import {
 } from "@waifucave/moss-protocol";
 import { CLIENT_ERR, RpcCallError } from "./client";
 import { MAIN_WINDOW_ID } from "./identity";
-import { oneLine, safeDetail } from "../shared/status-line";
+import { oneLine } from "@waifucave/moss-protocol/status-line";
 import type { SealedFrames } from "./sealed";
 import { talkCommandOf, type TalkCommand } from "./voice";
 import { type AnswerBubble, QuestionLog } from "./questions";
@@ -420,9 +420,8 @@ export class MossEngine {
   /** Per session, what its messages already shown were (`RebaseWatch`). */
   private rebases = new Map<string, RebaseWatch>();
   private frameListeners = new Set<(f: PictureFrameView) => void>();
-  /** The tool call running now on a bot's main session (the open bot's), for the status line: its name and the safe
-   *  detail and title only (status-line.ts), never its arguments. Cleared by its result, a reply or the turn's end. */
-  private liveCall = new Map<string, { name: string; detail?: string; title?: string }>();
+  /** What the open bot is doing, in the engine's words (`turn_step`), until its turn ends. */
+  private steps = new Map<string, string | null>();
   /** Which bot's main session is which, for the conversation's live events. */
   private sessionBot = new Map<string, string>();
   /** What later events said about each session's messages already shown (delivery marks). */
@@ -530,7 +529,7 @@ export class MossEngine {
       return {
         id: r.id, name: textOf(r.name), ...(r.face !== undefined ? { face: r.face } : {}), mood,
         ...(mood === "working" && a?.tool !== undefined ? { tool: a.tool } : {}),
-        ...(mood === "working" && this.liveCall.has(r.id) && (a?.tool === undefined || a.tool === this.liveCall.get(r.id)!.name) ? { ...(this.liveCall.get(r.id)!.detail !== undefined ? { detail: this.liveCall.get(r.id)!.detail! } : {}), ...(this.liveCall.get(r.id)!.title !== undefined ? { title: this.liveCall.get(r.id)!.title! } : {}) } : {}),
+        ...(this.steps.has(r.id) ? { step: this.steps.get(r.id)! } : {}),
         ...(s?.last !== undefined ? { last: s.last } : {}), unread: s?.unread === true,
         ...(r.madeBy.kind === "default" ? { default: true as const } : {}),
       };
@@ -1166,13 +1165,14 @@ export class MossEngine {
     if (e?.sessionId === this.attached && typeof e.seq === "number" && e.seq < EARLIER_SHOWN_BASE && e.seq > (this.attachedSeq ?? -1)) this.attachedSeq = e.seq;
     const bot = typeof e?.sessionId === "string" ? this.sessionBot.get(e.sessionId) : undefined;
     if (bot === undefined) return;
-    // The running call, for the status line only (a tool call is never drawn as a row).
-    if (e.type === "tool_call" && typeof e.name === "string") {
-      const detail = typeof e.argsJson === "string" ? safeDetail(e.name, e.argsJson) : undefined;
-      const title = typeof e.displayTitle === "string" ? oneLine(e.displayTitle, 40) : "";
-      this.liveCall.set(bot, { name: e.name, ...(detail !== undefined ? { detail } : {}), ...(title !== "" ? { title } : {}) });
+    if (e.type === "turn_step") {
+      const step = typeof e.text === "string" ? oneLine(e.text, 80) : null;
+      if (step === "" || (this.steps.has(bot) && this.steps.get(bot) === step)) return;
+      this.steps.set(bot, step);
       this.changed();
-    } else if ((e.type === "tool_result" || e.type === "assistant_message" || e.type === "turn_completed" || e.type === "user_message") && this.liveCall.delete(bot)) this.changed();
+      return;
+    }
+    if ((e.type === "turn_started" || e.type === "turn_completed") && this.steps.delete(bot)) this.changed();
     // A bot's question, and how it ended (answered here or elsewhere, no answer in time, its turn stopped): the same message again.
     for (const q of this.questions.live(e)) for (const l of this.messageListeners) l(bot, q);
     const log = this.deliveryOf(e.sessionId as string);
@@ -1231,6 +1231,8 @@ export class MossEngine {
     // Follow the conversation live from the last event read (MOSS's own connection; the window draws what comes).
     if (before === undefined) {
       if (this.attached !== undefined && this.attached !== r.session) void this.client?.request("session.detach", { id: this.attached }, 5_000).catch(() => undefined);
+      // A conversation followed anew is told its step again.
+      this.steps.clear();
       this.attached = r.session;
       this.attachedSeq = typeof lastOwn?.seq === "number" ? lastOwn.seq : undefined;
       void this.client?.request("session.attach", { id: r.session, ...(last !== undefined ? { since: last.seq as number } : {}) }, 10_000).catch(() => undefined);

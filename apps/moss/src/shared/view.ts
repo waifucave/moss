@@ -24,10 +24,8 @@ export interface BotRow {
   mood: ActivityState;
   /** The tool's wire name while `working`, never its arguments. */
   tool?: string;
-  /** While `working`: the running call's file base name or site host, and a plugin tool's own title, when this window
-   *  has the call (the open bot's session); the status line's only inputs besides `mood` and `tool`. */
-  detail?: string;
-  title?: string;
+  /** What the open bot is doing right now, in the engine's words (`turn_step`), while its turn runs; `null`: it answered. */
+  step?: string | null;
   last?: { text: string; from: "user" | "bot" | "note"; at: number };
   unread: boolean;
   /** The default bot (her record says the engine made her by default): the one the window opens on by itself. */

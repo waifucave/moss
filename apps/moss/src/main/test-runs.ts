@@ -222,21 +222,19 @@ const SHOW_OPEN_QUESTION = `(async () => {
 /** Compare actual frames, so a still canvas carrying the right mood label cannot pass. */
 function turnMotion(name: string, mood: "thinking" | "working" | "asking"): string {
   return `(async () => {
-    const faces = [".conversation__head", ".messages [data-status-line]"].map((where) => {
-      const c = document.querySelector(where + (where.startsWith(".messages") && "${mood}" !== "asking"
-        ? " .bubble--bot canvas[data-turn-dots]"
-        : ' canvas[data-face="${name}"][data-mood="${mood}"]'));
+    const line = document.querySelector(".messages [data-status-line]");
+    const faces = [".conversation__head", ...("${mood}" === "asking" ? [".messages [data-status-line]"] : [])].map((where) => {
+      const c = document.querySelector(where + ' canvas[data-face="${name}"][data-mood="${mood}"]');
       if (!c) throw new Error("Missing ${mood} face at " + where);
       const b = c.getBoundingClientRect();
       if (!b.width || b.top < 0 || b.bottom > innerHeight) throw new Error("Face outside the window at " + where);
       return c;
     });
-    const line = faces[1].closest('[data-status-line]');
-    if (!line.querySelector(".visually-hidden[role=status]")?.textContent || line.children.length !== 2)
-      throw new Error("Expected one animated indicator and its spoken status");
+    if (!line?.querySelector(".visually-hidden[role=status]")?.textContent || line.children.length !== 2)
+      throw new Error("Expected one line and its spoken status");
     if (line.querySelector("[data-moss-icon]")) throw new Error("A bot's turn shows no tool");
     const first = faces.map((c) => c.toDataURL());
-    const moved = [false, false];
+    const moved = faces.map(() => false);
     for (let frame = 0; frame < 5; frame++) {
       await new Promise((resolve) => setTimeout(resolve, 130));
       faces.forEach((c, i) => { if (c.toDataURL() !== first[i]) moved[i] = true; });
@@ -245,6 +243,12 @@ function turnMotion(name: string, mood: "thinking" | "working" | "asking"): stri
       moved, connected: faces.map(c => c.isConnected), paused: document.documentElement.hasAttribute("data-moss-paused"),
       reduced: matchMedia("(prefers-reduced-motion: reduce)").matches, visibility: document.visibilityState
     }));
+    // The step is written out by now, on one line inside its bubble.
+    if ("${mood}" !== "asking") {
+      const words = line.querySelector("[data-step-words]");
+      for (let i = 0; i < 40 && !line.querySelector("[role=status]").textContent.startsWith(words?.textContent || "-"); i++) await new Promise((resolve) => setTimeout(resolve, 50));
+      if (!words?.textContent || words.getClientRects().length !== 1) throw new Error("No step on one line: " + words?.textContent);
+    }
   })()`;
 }
 
@@ -686,6 +690,24 @@ export function partOf<T>(scenes: readonly T[], part: string | undefined): reado
 export function scenesFor(only: string | undefined): readonly Scene[] {
   // The bot in the neutral colour: in the list between the others, over its conversation with a card in its colour, in its own
   // settings, and in the menu bar's panel.
+  // A bot's steps as one strip: the line as it stood at each of these moments of the same turn, then the answer under them.
+  if (only === "bot-steps") return [{ name: "bot-steps", go: { bot: "brook", panel: false, strip: false, calm: false }, run: `(async () => {
+    const wanted = ["Think", "Thinking", "Thin", "Listing Open", "Listing OpenCode's models", "Listing", "Starting OpenCode"];
+    const kept = [];
+    for (let i = 0; i < 4000 && kept.length < wanted.length; i++) {
+      const line = document.querySelector(".messages [data-status-line]");
+      const words = line?.querySelector("[data-step-words]")?.textContent ?? "";
+      const want = wanted[kept.length];
+      const whole = ["Thinking", "Listing OpenCode's models", "Starting OpenCode"].includes(want);
+      if (line && (whole ? words === want : words.startsWith(want.slice(0, 3)) && Math.abs(words.length - want.length) <= 1)) kept.push(line.cloneNode(true));
+      await new Promise((r) => setTimeout(r, 4));
+    }
+    if (kept.length < wanted.length) throw new Error("Only " + kept.length + " moments of the line were seen");
+    for (let i = 0; i < 200 && document.querySelector(".messages [data-status-line]"); i++) await new Promise((r) => setTimeout(r, 50));
+    if (document.querySelector(".messages [data-status-line]")) throw new Error("The line stayed under the answer");
+    const answer = [...document.querySelectorAll(".messages .bubble-row--bot")].at(-1);
+    for (const k of kept) answer.before(k);
+  })()` }];
   if (only === "face-ink") return [
     { name: "face-ink-card", go: { bot: "fern", panel: false, strip: false } },
     { name: "face-ink-settings", go: { bot: "fern", botPanel: "fern", panel: false, strip: false }, run: `(async () => {
@@ -1268,7 +1290,7 @@ export async function runRender(o: { win: BrowserWindow; engine: MossEngine; dir
   app.exit(ready ? 0 : 1);
 }
 
-/** Page script: wraps `CanvasRenderingContext2D.prototype.clearRect` to count real face and dot canvas paints (`draws`) and
+/** Page script: wraps `CanvasRenderingContext2D.prototype.clearRect` to count real face canvas paints (`draws`) and
  *  distinct paint ticks (`frames`, grouping canvases painted in the same animation tick within 8 ms). */
 const FACE_COUNTER_INSTALL = `(() => {
   if (window.__mossFaceMeasure) return true;
@@ -1277,14 +1299,14 @@ const FACE_COUNTER_INSTALL = `(() => {
   let byFace = Object.create(null), thinkingDraws = Object.create(null);
   CanvasRenderingContext2D.prototype.clearRect = function(...args) {
     const c = this.canvas;
-    if (c && c.hasAttribute && (c.hasAttribute("data-face") || c.hasAttribute("data-turn-dots"))) {
+    if (c && c.hasAttribute && c.hasAttribute("data-face")) {
       const now = performance.now();
       draws++;
       if (now - lastFrameAt > 8) { frames++; lastFrameAt = now; }
       const who = c.getAttribute("data-face") || "?";
       byFace[who] = (byFace[who] || 0) + 1;
-      if (c.dataset.mood === "thinking" || c.hasAttribute("data-turn-dots")) {
-        const surface = c.hasAttribute("data-turn-dots") ? "dots" : c.className;
+      if (c.dataset.mood === "thinking") {
+        const surface = c.className;
         thinkingDraws[surface] = (thinkingDraws[surface] || 0) + 1;
       }
     }
@@ -1397,10 +1419,10 @@ export async function runIdleMeasure(o: { win: BrowserWindow; engine: MossEngine
   const idle = await win.webContents.executeJavaScript(`window.__mossFaceMeasure.read()`) as Record<string, unknown>;
   const idleCpu = diffCpu(cpuBefore, cpuAfter);
 
-  // Count the list and header faces and the three-dot bubble together.
+  // Count the list and header faces together, the step standing in the bubble.
   const workMarker = join(dirname(o.file), IDLE_WORK_FILE);
   writeFileSync(workMarker, "thinking");
-  const thinkingVisible = await until(async () => await win.webContents.executeJavaScript(`["[data-bot-row=juniper]", ".conversation__head"].every((place) => document.querySelector(place + ' canvas[data-face="Juniper"][data-mood="thinking"]')) && !!document.querySelector('[data-status-line] .bubble--bot canvas[data-turn-dots]')`) as boolean, 10_000);
+  const thinkingVisible = await until(async () => await win.webContents.executeJavaScript(`["[data-bot-row=juniper]", ".conversation__head"].every((place) => document.querySelector(place + ' canvas[data-face="Juniper"][data-mood="thinking"]')) && !!document.querySelector('[data-status-line] .bubble--bot [data-step]')`) as boolean, 10_000);
   await win.webContents.executeJavaScript(`window.__mossFaceMeasure.reset()`);
   const thinkingBefore = snapshotCpu();
   await sleep(20_000);
