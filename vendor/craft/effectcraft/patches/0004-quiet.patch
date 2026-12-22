@@ -455,9 +455,18 @@ index 6ad8cd4..df4baec 100644
              ok = r.clicked();
              let r = ui.button(tr("Cancel"));
 diff --git a/crates/ui-egui/src/panels/dialogs_3d.rs b/crates/ui-egui/src/panels/dialogs_3d.rs
-index 4141e2d..825f1a3 100644
+index 4141e2d..0a71690 100644
 --- a/crates/ui-egui/src/panels/dialogs_3d.rs
 +++ b/crates/ui-egui/src/panels/dialogs_3d.rs
+@@ -5,7 +5,7 @@
+ use crate::i18n::tr;
+ use effectcraft_engine::project::{AutoOrient, LayerSource, LightKind};
+ use effectcraft_engine::render::three_d::camera::{PRESETS, angle_of_view, default_aperture, focal_for_zoom, zoom_for_focal};
+-use egui::{Color32, vec2};
++use egui::vec2;
+ use serde_json::{Value, json};
+ 
+ use crate::theme::Tokens;
 @@ -169,7 +169,7 @@ pub fn open_light(app: &mut EffectcraftApp, layer: Option<u64>) -> Result<(), St
  fn buttons(ui: &mut egui::Ui, t: &Tokens, ok: &mut bool, close: &mut bool, preview: Option<&mut bool>) -> (egui::Rect, egui::Rect, egui::Rect) {
      let mut r = (egui::Rect::NOTHING, egui::Rect::NOTHING, egui::Rect::NOTHING);
@@ -468,9 +477,18 @@ index 4141e2d..825f1a3 100644
          if b.clicked() {
              *ok = true;
 diff --git a/crates/ui-egui/src/panels/forms.rs b/crates/ui-egui/src/panels/forms.rs
-index 21036cd..d841afe 100644
+index 21036cd..bd0242d 100644
 --- a/crates/ui-egui/src/panels/forms.rs
 +++ b/crates/ui-egui/src/panels/forms.rs
+@@ -5,7 +5,7 @@
+ //! dialog does an agent can do with one `engine.execute`.
+ 
+ use crate::i18n::{tr, tr_args};
+-use egui::{Color32, vec2};
++use egui::vec2;
+ use serde_json::{Map, Value, json};
+ 
+ use crate::theme::Tokens;
 @@ -971,7 +971,7 @@ pub fn show_form(app: &mut EffectcraftApp, ctx: &egui::Context, t: &Tokens) {
          });
          ui.add_space(14.0);
@@ -499,9 +517,18 @@ index 21036cd..d841afe 100644
              }
          });
 diff --git a/crates/ui-egui/src/panels/key_dialogs.rs b/crates/ui-egui/src/panels/key_dialogs.rs
-index 9f064fd..ba3a221 100644
+index 9f064fd..aab2282 100644
 --- a/crates/ui-egui/src/panels/key_dialogs.rs
 +++ b/crates/ui-egui/src/panels/key_dialogs.rs
+@@ -2,7 +2,7 @@
+ //! pre-filled from the engine (`keys.info`, the layer) and commits through one engine command.
+ 
+ use crate::i18n::tr;
+-use egui::{Color32, vec2};
++use egui::vec2;
+ use serde_json::{Value, json};
+ 
+ use crate::theme::Tokens;
 @@ -115,7 +115,7 @@ fn buttons(ui: &mut egui::Ui, app: &mut EffectcraftApp, t: &Tokens, prefix: &str
      let (mut ok, mut cancel) = (false, false);
      ui.add_space(14.0);
@@ -538,9 +565,18 @@ index edf12ed..6aa3157 100644
          if resp.clicked() {
              set(app, json!({"clonePreset": i}));
 diff --git a/crates/ui-egui/src/panels/precomp.rs b/crates/ui-egui/src/panels/precomp.rs
-index 6ec9072..a59f2be 100644
+index 6ec9072..022aa28 100644
 --- a/crates/ui-egui/src/panels/precomp.rs
 +++ b/crates/ui-egui/src/panels/precomp.rs
+@@ -4,7 +4,7 @@
+ 
+ use crate::i18n::{tr, tr_args};
+ use effectcraft_engine::project::{ItemId, LayerSource, Project};
+-use egui::{Align2, Color32, Rect, Sense, Stroke, pos2, vec2};
++use egui::{Align2, Rect, Sense, Stroke, pos2, vec2};
+ use serde_json::json;
+ 
+ use crate::theme::Tokens;
 @@ -149,7 +149,7 @@ pub fn dialog(app: &mut EffectcraftApp, ctx: &egui::Context, t: &Tokens) {
          app.auto.add("dialog.precompose.open", r.rect, "Open New Composition");
          ui.add_space(14.0);
@@ -560,9 +596,18 @@ index 6ec9072..a59f2be 100644
                      resp.clicked()
                  };
 diff --git a/crates/ui-egui/src/panels/primitive_dialog.rs b/crates/ui-egui/src/panels/primitive_dialog.rs
-index a4961ac..e389c0c 100644
+index a4961ac..d9c6e5e 100644
 --- a/crates/ui-egui/src/panels/primitive_dialog.rs
 +++ b/crates/ui-egui/src/panels/primitive_dialog.rs
+@@ -7,7 +7,7 @@ use std::collections::BTreeMap;
+ use crate::i18n::tr;
+ use effectcraft_engine::project::build::{Ids, primitive_geometry_options};
+ use effectcraft_engine::project::{ItemId, ParamUi, PrimitiveKind, Property};
+-use egui::{Color32, vec2};
++use egui::vec2;
+ use serde_json::{Value, json};
+ 
+ use crate::theme::Tokens;
 @@ -90,7 +90,7 @@ pub fn dialog(app: &mut EffectcraftApp, ctx: &egui::Context, t: &Tokens) {
          });
          ui.add_space(14.0);
@@ -647,9 +692,18 @@ index 264ec74..5f09718 100644
          }
          label_swatch(app, ui, &g, it, label_x, selected, &mut actions);
 diff --git a/crates/ui-egui/src/panels/rq_templates.rs b/crates/ui-egui/src/panels/rq_templates.rs
-index 60a37e1..6acbaf4 100644
+index 60a37e1..3a8205d 100644
 --- a/crates/ui-egui/src/panels/rq_templates.rs
 +++ b/crates/ui-egui/src/panels/rq_templates.rs
+@@ -8,7 +8,7 @@
+ 
+ use crate::i18n::{tr, tr_args};
+ use effectcraft_engine::project::render_templates::{RenderTemplates, TemplateKind, TemplateSlot};
+-use egui::{Color32, vec2};
++use egui::vec2;
+ use serde_json::{Value, json};
+ 
+ use crate::a11y;
 @@ -156,7 +156,7 @@ pub fn show(app: &mut EffectcraftApp, ctx: &egui::Context, t: &Tokens) {
          });
          ui.add_space(12.0);
@@ -1035,7 +1089,7 @@ index 810334f..a1e2a47 100644
      }
 diff --git a/crates/ui-egui/src/quiet.rs b/crates/ui-egui/src/quiet.rs
 new file mode 100644
-index 0000000..11535d1
+index 0000000..c14f714
 --- /dev/null
 +++ b/crates/ui-egui/src/quiet.rs
 @@ -0,0 +1,1085 @@
@@ -1218,7 +1272,7 @@ index 0000000..11535d1
 +    follow_reveals(app);
 +    app.dock_rects.clear();
 +    let places = Places::new(full);
-+    if parts::tell(t.app_bg, app.session.history.can_redo(), "") {
++    if parts::tell(t.app_bg, !app.session.history.redo.is_empty(), "") {
 +        ctx.request_repaint();
 +    }
 +    // The start page, and the composition on the whole panel (`~`, a full screen preview).
