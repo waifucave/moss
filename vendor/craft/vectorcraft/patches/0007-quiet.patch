@@ -402,16 +402,14 @@ index 262b875..6990a5b 100644
          return Ok(json!({"open": app.ui.open_panel}));
 diff --git a/crates/ui-egui/src/quiet.rs b/crates/ui-egui/src/quiet.rs
 new file mode 100644
-index 0000000..217a273
+index 0000000..34889a2
 --- /dev/null
 +++ b/crates/ui-egui/src/quiet.rs
-@@ -0,0 +1,686 @@
+@@ -0,0 +1,684 @@
 +//! MOSS: Vector in the Quiet style (vendor/craft/README.md). The drawing fills the panel; one bar of tools, a bubble at
 +//! what is selected, and the layers, the properties and every other panel as a card that shows when asked for. Only in
 +//! MOSS's panel ([`crate::moss_quiet::hosted`]).
 +
-+#[cfg(test)]
-+use std::cell::Cell;
 +use std::cell::RefCell;
 +
 +use craft::keymap::CommandRef;
@@ -445,7 +443,7 @@ index 0000000..217a273
 +    #[cfg(test)]
 +    pub(crate) static SEEN: RefCell<std::collections::BTreeMap<String, Rect>> = const { RefCell::new(std::collections::BTreeMap::new()) };
 +    #[cfg(test)]
-+    pub(crate) static CANVAS: Cell<Option<Rect>> = const { Cell::new(None) };
++    pub(crate) static CANVAS: std::cell::Cell<Option<Rect>> = const { std::cell::Cell::new(None) };
 +}
 +
 +const PROPERTIES: &str = "properties";
