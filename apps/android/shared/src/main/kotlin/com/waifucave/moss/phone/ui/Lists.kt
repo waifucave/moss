@@ -324,7 +324,7 @@ fun BotsScreen(
             ListWithTop(bottom = {
                 BottomSearch(query, "Search bots and what was said") { query = it }
             }, top = {
-                if (dismiss == null) TopBar(cards.waitingCount, "New bot", open, onBell, onNew)
+                if (dismiss == null) TopBar(cards.waitingCount, "New bot", open, onBell, onNew, rail = true)
                 else CenterAlignedTopAppBar(title = { Text("Search", style = MossType.title) },
                     windowInsets = WindowInsets(0, 0, 0, 0),
                     actions = { TextButton(onClick = dismiss) { Text("Done") } })
