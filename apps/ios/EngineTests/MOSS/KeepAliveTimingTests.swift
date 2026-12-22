@@ -68,6 +68,8 @@ final class KeepAliveTimingTests: XCTestCase {
             // tries, then the row fails).
             var t0: ContinuousClock.Instant?
             for attempt in 1...3 {
+                // The app is put away, as its root does it: in front, the phone would find the computer again within 5 s by itself.
+                link.wentToBackground()
                 _ = try await harness.run("halt")
                 try await until("the phone sees the link gone", seconds: 30, step: .milliseconds(50)) { await client.connectionState() != .connected }
                 // The phone dials with backoff, failing, as it did while the app was away: long enough to be in a long step.

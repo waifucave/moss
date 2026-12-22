@@ -14,6 +14,8 @@
     "./ui/shards": "./src/ui/shards/index.tsx",
     "./daybreak/choices": "./src/ui/daybreak/choices.tsx",
     "./daybreak": "./src/ui/daybreak/index.ts",
+    "./start": "./src/ui/start/index.ts",
+    "./start/mark": "./src/ui/start/mark.ts",
     "./faces-kit": "./src/ui/faces/living-bots.js",
     "./ui/help-mark": "./src/ui/HelpMark.tsx",
     "./ui/icon-art": "./src/ui/icons/art.ts",

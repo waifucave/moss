@@ -14,7 +14,12 @@ The phone apps' shared core (spec §8, §5.5, §10; lane PC): one Rust library t
 - **The link** (`links/transport.ts`): one connection on `clover/link/1`.
   - It carries the peer hello, lanes, pings and the idle limit.
   - The client protocol runs on its own stream, `clover/rpc/1` (`links/remote-clients.ts`), as role `remote`.
-  - The phone re-dials with the engine's backoff, and at once on `network_changed`. It stops only when the computer revokes it.
+  - The phone re-dials with the engine's backoff, at once on `network_changed`, and never more than 5 s apart while the app is in front (`in_front`). It stops only when the computer revokes it.
+  - **Where it dials** (`src/net.rs`): the relay and addresses the computer was last reached at, then after 1.5 s every relay it may be on (at once when no relay is known, or after a failed try). A computer changes its addresses and its relay as it restarts and moves, so each connection's own are kept in the computer's record (`computers::keep_routes`) for the next dial and the next start. A place is only somewhere to knock: a connection counts when the far side proves the computer's key, and nothing else of the record changes.
+  - **A dead endpoint** (`src/endpoint.rs`): iOS takes the sockets of an app it put away. After dials nothing answered (one after a return, two otherwise, then more and more) the next goes out on a fresh endpoint with the same device key. `try_again` asks for that at once.
+  - **What a screen may say** (`reach`): `Trying`, `CantReach` (at least two tries over every way failed, and 8 s went by; it goes on trying), `NotPaired` (the computer answers, and says so), `Removed`, `Up`.
+  - **Its log** (`take_log`): plain lines on each try, for the app to write into the phone's own log. No address, key or code is in them.
+  - `paired_by_code(qr)`: a code of a computer this core is paired with says only where it is now; nothing is paired twice.
   - On each connect it runs `protocol.hello`, then `events.subscribe`, then `card.list`.
 - **The engine's calls, typed** (`src/engine.rs`), the one place that reads the engine's JSON for both apps. On `Connection`:
   - bots: `bots` (with each face from `bot.records`), `bot_summaries`, `conversation(bot, before, limit)`, `mark_read(bot, at)`, `create_bot(name, model)`;
