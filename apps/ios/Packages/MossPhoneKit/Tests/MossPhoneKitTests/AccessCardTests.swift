@@ -4,12 +4,12 @@ import XCTest
 /// A card that asks whether an app, or the person's mouse and keyboard, may be used: the small one on the phone (`AccessCard`).
 @MainActor
 final class AccessCardTests: XCTestCase {
-    private func read(_ over: String = "", more: String = ",\"more\":true") throws -> Card {
+    private func read() throws -> Card {
         try XCTUnwrap(Card.read(json: """
         {"id":"card_1","kind":"tool","access":"app","accessRow":"opensky:com.apple.TextEdit","computer":"Laptop","session":"s","bot":"alpha","origin":"bot","issuedAt":1,"expiresAt":null,"hash":"0",
          "fields":{"title":{"type":"text","text":"Allow Alpha to use TextEdit on Laptop?"},"computer":{"type":"text","text":"Laptop"},"reason":{"type":"text","text":"This app can run commands."}},
-         "options":[{"id":"always","kind":"approve","label":"Always allow"},{"id":"once","kind":"approve","label":"Allow once"\(more)},{"id":"refuse","kind":"deny","label":"Refuse"\(more)}],
-         "say":{"ask":"Allow Alpha to use TextEdit on Laptop?","labels":{},"always":"Always allow counts for all bots and agents on Laptop.","said":["title","computer"]}\(over)}
+         "options":[{"id":"always","kind":"approve","label":"Always allow"},{"id":"once","kind":"approve","label":"Allow once","more":true},{"id":"refuse","kind":"deny","label":"Refuse","more":true}],
+         "say":{"ask":"Allow Alpha to use TextEdit on Laptop?","labels":{},"always":"Always allow counts for all bots and agents on Laptop.","said":["title","computer"]}}
         """))
     }
 
@@ -33,7 +33,8 @@ final class AccessCardTests: XCTestCase {
         XCTAssertNil(SampleData.startAgentCard.about)
         var broken = try read(); broken.options = []
         XCTAssertNil(broken.about)
-        XCTAssertNil(try read(",\"access\":\"something-new\"").about, "a kind of question this phone doesn't know is drawn from its fields")
+        var newer = try read(); newer.access = "something-new"
+        XCTAssertNil(newer.about, "a kind of question this phone doesn't know is drawn from its fields")
     }
 
     func testEveryAnswerAnswers() async throws {

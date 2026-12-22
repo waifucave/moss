@@ -4,6 +4,8 @@ import android.graphics.BitmapFactory
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.relocation.BringIntoViewRequester
+import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -134,6 +136,11 @@ internal fun AccessCard(
             Spacer(Modifier.weight(1f))
             first.forEach { button(it, Modifier) }
         }
-        if (more) Column(verticalArrangement = Arrangement.spacedBy(8.dp)) { rest.forEach { button(it, Modifier.fillMaxWidth()) } }
+        if (more) {
+            // Opened at the end of a conversation, they come into view.
+            val here = remember { BringIntoViewRequester() }
+            LaunchedEffect(here) { withFrameNanos { }; here.bringIntoView() }
+            Column(Modifier.bringIntoViewRequester(here), verticalArrangement = Arrangement.spacedBy(8.dp)) { rest.forEach { button(it, Modifier.fillMaxWidth()) } }
+        }
     }
 }

@@ -1,10 +1,17 @@
 package com.waifucave.moss.phone
 
 import androidx.activity.ComponentActivity
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.unit.dp
 import com.waifucave.moss.phone.client.FakeEngineClient
 import com.waifucave.moss.phone.client.FakeEngineClient.Scenario
 import com.waifucave.moss.phone.client.SampleData
@@ -54,6 +61,18 @@ class AccessCardTest {
             compose.onNodeWithText(option.label).performClick(); compose.waitForIdle()
             assertEquals(option, pressed.value)
         }
+    }
+
+    @Test fun openedAtTheEndOfAConversationTheAnswersComeIntoView() {
+        compose.setContent { MossTheme(false) { CompositionLocalProvider(LocalNow provides SampleData.now) {
+            Column(Modifier.height(400.dp).verticalScroll(rememberScrollState(180))) {
+                Spacer(Modifier.height(420.dp))
+                CardView(app, busy = false, note = null, onAnswer = {}, onSettle = {})
+            }
+        } } }
+        compose.mainClock.advanceTimeBy(1_000); compose.waitForIdle()
+        compose.onNodeWithText("More options").performClick(); compose.waitForIdle()
+        compose.onNodeWithText("Refuse").assertIsDisplayed()
     }
 
     @Test fun theIconIsAskedForOnceAndTheLetterStandsInWhereThereIsNone() = runTest {
