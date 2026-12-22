@@ -2180,10 +2180,10 @@ index 0000000..c14f714
 +}
 diff --git a/crates/ui-egui/src/quiet_tests.rs b/crates/ui-egui/src/quiet_tests.rs
 new file mode 100644
-index 0000000..7a03007
+index 0000000..efdcb6c
 --- /dev/null
 +++ b/crates/ui-egui/src/quiet_tests.rs
-@@ -0,0 +1,162 @@
+@@ -0,0 +1,164 @@
 +//! MOSS: Motion in the Quiet style ([`crate::quiet`]).
 +#![allow(clippy::unwrap_used, clippy::expect_used, clippy::indexing_slicing)]
 +
@@ -2211,6 +2211,8 @@ index 0000000..7a03007
 +            .with_size(vec2(width, 698.0))
 +            .with_context_setup(crate::framework::install_headless)
 +            .build_eframe(|_| EffectcraftApp::new(session));
++        // MOSS's own characters are drawn by the web shell (moss_symbols.rs); no font has them.
++        h.ctx.set_missing_glyph_policy(egui::MissingGlyphPolicy::Tofu);
 +        let mut p = Panel { h };
 +        p.frames(6);
 +        p

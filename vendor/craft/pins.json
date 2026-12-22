@@ -293,7 +293,7 @@
         "0001-names-out.patch": "ac3a3f38a6e589c5b241f8bfd71a5430959301e02947ebb67eb77f8040eafd33",
         "0002-moss-icons.patch": "e266c3fbf022733bb543e7f03d4c4f21e36281d39ee6eb8dc1be957b0a97272f",
         "0003-moss-symbols.patch": "1f00b2af72f7c71004e6c1bf95348a877b3b8d49f41072890bb7b6746bad907e",
-        "0004-quiet.patch": "c12aca6e187e27dd30fe067cc9468d6877d8fea8e9a1e930b19179f99e20a1fa"
+        "0004-quiet.patch": "6e38469add8570f6e392b1400e63f47a89fd8f485b2f91fe2fcffb62931ba0ed"
       }
     }
   },
