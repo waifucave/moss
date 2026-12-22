@@ -346,7 +346,10 @@ public struct SettingsScreen: View {
         return ScrollViewReader { proxy in
             PhoneList {
                 if host, id == "plugins" { PluginsTab(model: model) }
-                else if host, id == "tools" { ToolsTab(model: model) }
+                else if host, id == "tools" {
+                    ToolsTab(model: model)
+                    ForEach((section?.entries ?? []).filter { !$0.id.hasPrefix("tools:") }) { entry in SettingEntryRow(model: model, entry: entry, onHelp: { helpEntry = entry }).id(entry.id) }
+                }
                 else if host, id == "privacy" { PrivateFilesTab(model: model) }
                 else if let section {
                     if host, id == "devices" { DevicesTab(model: model, now: nowMs) }

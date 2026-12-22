@@ -161,6 +161,12 @@ interface EngineClient {
     suspend fun settingsChoices(computer: String, list: String): List<SettingChoice> { throw SettingsNotOffered() }
     /** `settings.set`: changes one setting on [computer] and returns the updated entry. Throws [SettingsRefused] on refusal. */
     suspend fun settingsSet(computer: String, id: String, value: SettingValue, confirmed: Boolean = false): SettingsEntry { throw SettingsNotOffered() }
+    /** What Settings does on the paired environment beside the list ([HostCalls]). Throws [HostSettingsNotOffered] on an older MOSS. */
+    suspend fun <T> host(request: HostRequest<T>): T { throw HostSettingsNotOffered() }
+    /** `secret.save`: the value goes once over the live link to the environment's secret store. Throws [NotSaved] for anything else. */
+    suspend fun saveSecret(name: String, purpose: String, value: String) { throw NotSaved() }
+    /** `plugin.auth.signIn` with a provider's key, once over the live link: whether the key was taken. */
+    suspend fun saveProviderKey(plugin: String, index: Int, key: String): Boolean { throw NotSaved() }
 
     /** The state of the link now (`events()` tells the changes), and forgetting this computer. */
     suspend fun connectionState(): ConnectionState

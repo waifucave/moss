@@ -180,8 +180,9 @@ extension SettingsModel {
         for section in tabs {
             let tabMatches = section.title.localizedStandardContains(q)
             hits += hostHits(section, q, tabMatches)
-            if hostHere, section.id == "tools" { continue }
-            for entry in section.entries where tabMatches || entry.title.localizedStandardContains(q) || (entry.help?.localizedStandardContains(q) ?? false) {
+            // One plugin's tools are found as the page they are on.
+            let entries = hostHere ? section.entries.filter { !$0.id.hasPrefix("tools:") } : section.entries
+            for entry in entries where tabMatches || entry.title.localizedStandardContains(q) || (entry.help?.localizedStandardContains(q) ?? false) {
                 hits.append(SettingsSearchHit(title: Self.nameInTab(entry), tabID: section.id, tabTitle: section.title, entryID: entry.id,
                                               opens: section.id == "plugins" ? .plugin(String(entry.section.dropFirst("plugin:".count)), focus: entry.id) : nil))
             }

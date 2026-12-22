@@ -320,6 +320,53 @@ class SettingsModel(
         private set
 
     private val listener = Listener()
+    /** The paired environment's own pages beside the list; [hostRevision] moves when they are to be read again. */
+    val host = HostSettingsModel(client, app)
+    var hostRevision by mutableStateOf(0)
+        private set
+    /** The pages are the paired environment's: never of another one the list also shows. */
+    val hostHere: Boolean get() = editingBot == null && host.offered && selectedList?.let { it.isSelf && it.online && !it.older } == true
+    /** Whether the tabs may be drawn: the paired environment's pages have been asked for once. */
+    val tabsReady: Boolean get() = host.checked || selectedList?.isSelf != true
+
+    /** A plugin's field that decides what the plugin runs or reaches: the list says it can't be changed there, and the plugin's own call
+     *  asks on the engine's card. A key never goes this way. */
+    internal fun askingField(entry: SettingsEntry): Pair<String, String>? {
+        val kind = entry.knownKind
+        if (!hostHere || entry.change != SettingChange.no || !entry.id.startsWith("plugin:") || kind == null || kind == SettingKind.state || kind == SettingKind.secret) return null
+        val rest = entry.id.removePrefix("plugin:")
+        return if ('.' in rest) rest.substringBefore('.') to rest.substringAfter('.') else null
+    }
+
+    /** The card a press here raised was answered: what it changed is read again. */
+    suspend fun cardSettled() { host.cardSettled(); reloadSettings() }
+
+    /** The first page's tabs. On the paired environment they are the desktop's, in its order, its own pages among them; on another one,
+     *  or with an older MOSS, the settings list's. */
+    val tabs: List<SettingsSectionGroup>
+        get() {
+            val listed = appSections
+            if (!hostHere) return listed
+            val fields = listed.filter { it.id.startsWith("plugin:") && it.id !in ownPages }.flatMap { it.entries }
+            val own = hostOrder.mapNotNull { id ->
+                if (id == "plugins") SettingsSectionGroup(id, sectionTitle(id), fields)
+                else listed.firstOrNull { it.id == id } ?: if (id in setOf("keys", "devices", "tools", "privacy")) SettingsSectionGroup(id, sectionTitle(id), emptyList()) else null
+            }
+            return own + listed.filter { it.id !in hostOrder && (!it.id.startsWith("plugin:") || it.id in ownPages) }
+        }
+
+    /** The fields on one plugin's page. */
+    fun fieldsOf(plugin: String) = tabs.firstOrNull { it.id == "plugins" }?.entries.orEmpty().filter { it.section == "plugin:$plugin" }
+
+    /** The quiet line of a tab the environment's own pages fill, or null for the list's own line. */
+    fun hostLine(id: String): String? = if (!hostHere) null else when (id) {
+        "plugins" -> host.plugins.filter { !it.provider && !it.notYet }.joinToString(", ") { it.name }
+        "privacy" -> if (host.rules.isEmpty()) "No private files yet" else host.rules.joinToString(", ") { it.place }
+        "devices" -> host.devices.joinToString(", ") { it.name }
+        "tools" -> "What each tool may do"
+        "keys" -> if (tabs.first { it.id == "keys" }.entries.isEmpty()) "No provider connected yet" else null
+        else -> null
+    }?.ifEmpty { null }
 
     val selectedList: SettingsComputerList?
         get() = if (editingBot != null) environments.firstOrNull { env ->
@@ -405,7 +452,7 @@ class SettingsModel(
         if (!list.online || list.older) return false
         val kind = entry.knownKind ?: return false
         if (kind == SettingKind.state) return false
-        return entry.change == SettingChange.yes || entry.change == SettingChange.confirm
+        return entry.change == SettingChange.yes || entry.change == SettingChange.confirm || askingField(entry) != null
     }
 
     suspend fun loadHosts() {
@@ -428,6 +475,7 @@ class SettingsModel(
     suspend fun run() = listener.run(client, ::load) { apply(it) }
 
     private fun resetHostSettings() {
+        host.reset()
         environments = emptyList()
         selectedEnvironment = ""
         olderMoss = false
@@ -456,6 +504,7 @@ class SettingsModel(
             // Keep the last list shown if a refresh fails while offline or reconnecting.
         }
         loadedSettings = true
+        hostRevision++
     }
 
     suspend fun apply(event: EngineEvent) {
@@ -654,6 +703,11 @@ class SettingsModel(
         val env = givenComputer ?: selectedList?.computer ?: return
         val key = rowKey(env, entry.id)
         rowErrors = rowErrors - key
+        askingField(entry)?.let { (plugin, field) ->
+            if (host.setField(entry, plugin, field, value) && entry.id !in host.notes) { drafts = drafts - key; reloadSettings() }
+            host.notes[entry.id]?.let { rowErrors = rowErrors + (key to it) }
+            return
+        }
         try {
             val updated = client.settingsSet(env, entry.id, value, confirmed)
             replace(updated, env)
@@ -715,6 +769,10 @@ class SettingsModel(
     }
 
     companion object {
+        /** Plugins with a page of settings of their own on the desktop too; every other plugin's fields are on its page under Plugins. */
+        private val ownPages = setOf("plugin:moss/voice", "plugin:moss/character")
+        private val hostOrder = listOf("account", "keys", "models", "devices", "appearance", "notifications", "plugins", "tools", "privacy", "levels")
+
         fun sectionTitle(sectionId: String, entries: List<SettingsEntry> = emptyList()): String = when (sectionId) {
             "account" -> "Account"
             "keys" -> "Keys and sign-ins"
@@ -723,6 +781,8 @@ class SettingsModel(
             "notifications" -> "Notifications"
             "plugins" -> "Plugins"
             "tools" -> "Tools"
+            "models" -> "Models"
+            "privacy" -> "Private files"
             "levels" -> "Approval level"
             else -> when {
                 sectionId.startsWith("bot:") -> {
