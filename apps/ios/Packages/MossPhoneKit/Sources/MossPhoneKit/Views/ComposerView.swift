@@ -331,7 +331,29 @@ struct ComposerView: View {
 
     /// The plus. `slot` is its touch target: the bots' pill keeps its 36 pt slot, a coding session's second row a full 44.
     @ViewBuilder private func attachmentMenu(slot: CGFloat = ComposerMetrics.iconSlot) -> some View {
-        if twoRow {
+        if twoRow, isPickerPresented || KeyboardOverlay.shared.isReady {
+            // The keyboard is up and can be drawn over: the menu's rows on a card of our own (the system's menu stops above the keys).
+            Button {
+                withAnimation(.snappy(duration: 0.25)) { isPickerPresented.toggle() }
+            } label: {
+                MossGlyph(.plus, size: 23)
+                    .dynamicTypeSize(...ComposerMetrics.iconCap)
+                    .frame(width: 44, height: 44).contentShape(.circle)
+                    .opacity(isPickerPresented ? 0 : 1)
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("Add to message")
+            .background {
+                ComposerAttachmentPresentation(isPresented: $isPickerPresented, isExpanded: wide, crossFade: true,
+                                               width: CodeAttachmentCard.width, radius: CodeAttachmentCard.radius) {
+                    CodeAttachmentCard(offers: offers, cameraAvailable: cameraAvailable,
+                                       showsPlugins: Binding(get: { page == .plugins }, set: { page = $0 ? .plugins : .rows }),
+                                       camera: { close(); showCamera = true }, photos: { close(); showPhotos = true }, files: { close(); showFiles = true },
+                                       command: { item in Task { await model.run(item) }; close() },
+                                       choose: { mode in close(); Task { await model.setMode(mode) } })
+                }
+            }
+        } else if twoRow {
             CodeAttachmentMenu(offers: offers, cameraAvailable: cameraAvailable,
                                camera: { showCamera = true }, photos: { showPhotos = true }, files: { showFiles = true },
                                command: { item in Task { await model.run(item) } },
@@ -394,7 +416,7 @@ struct ComposerView: View {
     private func close() { withAnimation(.snappy(duration: 0.2)) { isPickerPresented = false } }
 
     private func back(_ title: String) -> some View {
-        Button { go(.rows) } label: {
+        CardRow { go(.rows) } label: {
             HStack(spacing: 8) {
                 MossGlyph(.chevronLeft, size: 17)
                 Text(title).font(.body)
@@ -402,12 +424,11 @@ struct ComposerView: View {
             }
             .padding(.horizontal, 12).frame(maxWidth: .infinity, minHeight: 44, alignment: .leading).contentShape(.rect)
         }
-        .buttonStyle(.plain)
         .accessibilityLabel("Back from \(title)")
     }
 
     private func action(_ title: String, _ symbol: MossIcon, value: String? = nil, selected: Bool = false, chevron: Bool = false, _ run: @escaping () -> Void) -> some View {
-        Button(action: run) {
+        CardRow(action: run) {
             HStack(spacing: 16) {
                 Circle().fill(.primary.opacity(0.10)).frame(width: 44, height: 44)
                     .overlay(MossGlyph(symbol, size: 21).foregroundStyle(Color.primary))
@@ -420,7 +441,6 @@ struct ComposerView: View {
             .frame(maxWidth: .infinity, minHeight: offers.modes.isEmpty ? 68 : 52, alignment: .leading)
             .contentShape(.rect)
         }
-        .buttonStyle(.plain)
         .accessibilityValue(selected ? "Selected" : "")
     }
 

@@ -152,7 +152,7 @@ jobs:
           FOUND=0
           for APP in "$RUNNER_TEMP"/dd-rel/Build/Products/Release-iphonesimulator/*.app; do
             BIN="$APP/$(basename "$APP" .app)"
-            python3 -I Scripts/release_doors.py "$BIN" "$APP"/*.debug.dylib -- -newBotTry -newBot -scenario -screen -confirmUnpair -startNew -scrollTop -scrollTo -draft -picker -focus -controls -stillMotion || FOUND=1
+            python3 -I Scripts/release_doors.py "$BIN" "$APP"/*.debug.dylib -- -newBotTry -newBot -scenario -screen -confirmUnpair -startNew -scrollTop -scrollTo -draft -picker -focus -controls -stillMotion -keyboardWindow || FOUND=1
           done
           # Nor the fake engine client or its sample data: a scenario name, a sample bot, the sample pairing code.
           for APP in "$RUNNER_TEMP"/dd-rel/Build/Products/Release-iphonesimulator/*.app; do
