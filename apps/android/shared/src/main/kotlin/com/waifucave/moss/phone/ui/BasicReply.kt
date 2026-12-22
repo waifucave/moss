@@ -21,6 +21,7 @@ import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
 import com.waifucave.moss.phone.model.ChatMessage
+import com.waifucave.moss.phone.model.MessageRole
 import com.waifucave.moss.phone.model.ChatReplyFile
 import com.waifucave.moss.phone.ui.openui.ReplyInterface
 import com.waifucave.moss.phone.ui.openui.VisualLinks

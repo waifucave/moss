@@ -821,7 +821,7 @@ private fun ReplySurface(segments: List<MarkdownParser.Segment>, message: ChatMe
                     if (grouped) Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                         title?.let { Text(it, style = MossType.small, fontWeight = FontWeight.SemiBold, color = c.secondary, modifier = Modifier.clearAndSetSemantics {}) }
                         said()
-                    } else WordsBubble(style, remember(segment.text) { wideWords(MarkdownParser.parse(segment.text)) }, title, said)
+                    } else WordsBubble(style, remember(segment.text) { wideWords(MarkdownParser.parse(segment.text)) }, title, words = said)
                 }
                 // A component stands on its own (`replyPieces`): here it is one that can't be drawn, as its words.
                 is MarkdownParser.Segment.Visual -> if (segment.botPart || reply == null) MarkdownBlockView(MdBlock.Code("moss-bot", segment.code))
