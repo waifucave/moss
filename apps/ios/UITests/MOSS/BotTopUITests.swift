@@ -203,7 +203,8 @@ final class BotTopUITests: XCTestCase {
         XCTAssertTrue(face.waitForExistence(timeout: 30))
         XCTAssertEqual(face.label, "Alpha: Thinking")
         // Its words are no element of their own in the conversation (the side panel's list says a bot's state in words of its own).
-        XCTAssertFalse(app.scrollViews["conversation-transcript"].staticTexts["Thinking"].exists)
+        let own = app.scrollViews["conversation-transcript"].staticTexts["Thinking"].firstMatch
+        XCTAssertFalse(own.exists, own.exists ? "said twice, at \(own.frame), id '\(own.identifier)'" : "")
     }
 
     /// Opened at its top, the conversation's first row (the time divider) and its first message sit wholly below the

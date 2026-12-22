@@ -150,6 +150,8 @@ public struct ConversationScreen: View {
                         HStack {
                             if let topBot {
                                 StepBubble(step: model.stepLine ?? "Thinking", accent: CardPalette.botAccent(name: topBot.name, face: topBot.face))
+                                    // The row says it, with the bot's name.
+                                    .accessibilityHidden(true)
                             } else {
                                 TurnBubble(tool: pending.isEmpty && !model.reconnecting ? model.activeTool : nil)
                             }
