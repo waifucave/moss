@@ -12,6 +12,18 @@ const COMMAND: Record<string, (dark: boolean) => [command: string, params: objec
 /** The command that gives the editor `mode`; none for an editor that is told MOSS's theme. */
 export const ownAppearance = (id: string, mode: Appearance) => COMMAND[id]?.(mode === "dark");
 
+/** Slides writes its new colours to the style that is current and changes styles only with the next frame, where the one
+ *  it wrote at its start waits: asked once it goes on drawing the old appearance, asked again it writes the right one. */
+const TWICE = new Set(["deckcraft"]);
+
+/** Gives the editor `mode` by its own command. */
+export async function giveAppearance(id: string, editor: Pick<Dressed, "call">, mode: Appearance): Promise<void> {
+  const command = ownAppearance(id, mode);
+  if (command === undefined) return;
+  await editor.call("execute", command);
+  if (TWICE.has(id)) await editor.call("execute", command);
+}
+
 /** What this needs of a panel's editor. */
 export interface Dressed {
   readonly status: string;
@@ -34,11 +46,10 @@ export function followAppearance(id: string, editor: Dressed, doc: Document = do
   const dress = () => {
     if (over || asking || timer !== undefined || want === undefined || want === has || editor.status !== "ready" || doc.hidden) return;
     const mode = want;
-    const command = ownAppearance(id, mode);
-    if (command === undefined || tries >= TRIES) return;
+    if (ownAppearance(id, mode) === undefined || tries >= TRIES) return;
     asking = true;
     tries += 1;
-    editor.call("execute", command).then(() => { has = mode; tries = 0; }, () => {
+    giveAppearance(id, editor, mode).then(() => { has = mode; tries = 0; }, () => {
       if (!over) timer = setTimeout(() => { timer = undefined; dress(); }, retryMs);
     }).finally(() => { asking = false; dress(); });
   };

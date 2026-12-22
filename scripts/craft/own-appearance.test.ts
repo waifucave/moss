@@ -20,21 +20,31 @@ function stand() {
 
 test("an editor takes MOSS's appearance once it is ready, and each change while it is open", async () => {
   const { editor, follow } = stand();
-  const f = follow("deckcraft");
+  const f = follow("wordcraft");
   f.set("dark");
   await settle();
   expect(editor.asked).toEqual([]);
   editor.is("ready");
   await settle();
-  expect(editor.asked).toEqual([["view.dark", { on: true }]]);
+  expect(editor.asked).toEqual([["ui.dark", { value: true }]]);
   editor.is("ready");
   f.set("light");
   await settle();
-  expect(editor.asked).toEqual([["view.dark", { on: true }], ["view.dark", { on: false }]]);
+  expect(editor.asked).toEqual([["ui.dark", { value: true }], ["ui.dark", { value: false }]]);
   f.stop();
   f.set("dark");
   await settle();
   expect(editor.asked).toHaveLength(2);
+});
+
+test("Slides is asked twice: the first time its new colours go to the style it is leaving", async () => {
+  const { editor, follow } = stand();
+  const f = follow("deckcraft");
+  f.set("dark");
+  editor.is("ready");
+  await settle();
+  expect(editor.asked).toEqual([["view.dark", { on: true }], ["view.dark", { on: true }]]);
+  f.stop();
 });
 
 test("an editor that can't take it is asked again, and one that started again too", async () => {
