@@ -65,20 +65,20 @@ export async function appAccessStep(ctx: ExampleCtx, session: string, bot: strin
   if (next.asked.length !== 1) fail(`Allow once held past its turn: the next one raised ${next.asked.length} card(s)`);
   lines.push(`set back to Ask: asked again, allowed once and js went on (${once.text.slice(0, 80)}), the next turn asked again`);
 
-  // Alpha's own call: it goes on at once, the card stays, and the answer comes to her as a message.
+  // A bot's own call: it goes on at once, the card stays, and the answer comes to it as a message.
   await ctx.rpc.request("settings.set", { computer: (await rows()).computer, id: BROWSER, value: "ask" });
   const pending = async () => (await ctx.rpc.request<{ cards: (AccessCard & { id: string; session?: string })[] }>("card.list", {})).cards.find((c) => c.accessRow === BROWSER && c.session === bot);
-  const hers: AccessCard[] = [];
-  const alpha = await callTurn(ctx, bot, "js", { code: `try { ${browse} } catch (e) { nodeRepl.write("SAID:" + e.message); }` }, { answer: (card) => { hers.push(card as unknown as AccessCard); return "refuse"; } });
-  if (!/has not answered yet/.test(alpha.result.text)) fail(`a bot's call was not told that the answer is open: ${alpha.result.text.slice(0, 300)}`);
-  if (hers.length === 0) {
+  const its: AccessCard[] = [];
+  const told = await callTurn(ctx, bot, "js", { code: `try { ${browse} } catch (e) { nodeRepl.write("SAID:" + e.message); }` }, { answer: (card) => { its.push(card as unknown as AccessCard); return "refuse"; } });
+  if (!/has not answered yet/.test(told.result.text)) fail(`a bot's call was not told that the answer is open: ${told.result.text.slice(0, 300)}`);
+  if (its.length === 0) {
     const card = await until("the bot's card", 20_000, async () => await pending());
-    hers.push(card);
+    its.push(card);
     await ctx.denyCard(card.id);
   }
-  one("a bot's call", hers, BROWSER, /^Allow Alpha to use your own browser\?$/, "Allow until MOSS restarts");
+  one("a bot's call", its, BROWSER, /^Allow .+ to use your own browser\?$/, "Allow until MOSS restarts");
   await until("the bot to hear the answer", 60_000, async () => (JSON.stringify(await ctx.history(bot)).includes("The person doesn't want you to use their own browser") ? true : undefined));
-  lines.push("a bot: told at once that the answer is open, its card answered, and she heard it");
+  lines.push("a bot: told at once that the answer is open, its card answered, and it heard the answer");
 
   if (realApp) {
     const app = await answer('const app = await cua.getApp("TextEdit"); await app.getAXState(); nodeRepl.write("OPENED");', "refuse");
