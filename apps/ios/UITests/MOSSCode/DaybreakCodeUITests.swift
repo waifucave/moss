@@ -32,8 +32,11 @@ final class DaybreakCodeUITests: XCTestCase {
     func testUnavailableOffersRecoveryInsteadOfSetup() {
         let app = launch(["-scenario", "threeHosts", "-settingsTab", "daybreak-unavailable"])
         XCTAssertTrue(app.buttons["Try again"].waitForExistence(timeout: 20))
-        XCTAssertTrue(app.buttons["Switch environment"].waitForExistence(timeout: 8))
-        XCTAssertTrue(app.buttons["Pair another environment"].exists)
+        XCTAssertTrue(app.staticTexts["Can’t reach Studio"].exists)
+        let others = app.buttons["Switch environment"]
+        XCTAssertTrue(others.waitForExistence(timeout: 8))
+        others.tap()
+        XCTAssertTrue(app.buttons["Pair another environment"].waitForExistence(timeout: 8))
         XCTAssertFalse(app.buttons["Get started"].exists)
     }
 }

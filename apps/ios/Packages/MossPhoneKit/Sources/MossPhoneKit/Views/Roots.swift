@@ -414,7 +414,7 @@ public struct MossRoot: View {
         }
         .modifier(DaybreakArrival(destination: PhoneDestination(app: .moss, client: client, host: paired, simulated: !real,
                                                                 change: { switchToHost($0) }),
-                                  preview: launch.daybreakPreview))
+                                  preview: launch.daybreakPreview, opening: launch.daybreakOpening))
         .tint(Theme.accent)
         .scrollEdgeEffectStyle(.soft, for: .vertical)
         .preferredColorScheme(launch.dark ? .dark : nil)
@@ -847,7 +847,7 @@ public struct MossCodeRoot: View {
         }
         .modifier(DaybreakArrival(destination: PhoneDestination(app: .code, client: client, host: paired, simulated: !real,
                                                                 change: { switchToHost($0) }),
-                                  preview: launch.daybreakPreview))
+                                  preview: launch.daybreakPreview, opening: launch.daybreakOpening))
         .tint(Theme.accent)
         .scrollEdgeEffectStyle(.soft, for: .vertical)
         .preferredColorScheme(launch.dark ? .dark : nil)
