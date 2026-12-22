@@ -342,7 +342,6 @@ if (HAS_LOCAL_ENGINE) describeWithEmbeddedRuntime("a bot on the local model, thr
     expect([x.text, y.text]).toEqual(["Local: hello", "Local: good day"]);
     expect(f.starts()).toBe(1);
     const ask = f.asked()[0]!;
-    if (process.env.SHOW_ASK) console.log(JSON.stringify(ask, null, 1));
     expect(ask.tools!.map((t) => t.function.name).sort()).toEqual([...SMALL_TOOLS].sort());
     expect(JSON.stringify(ask).length).toBeLessThan(6_000);
     expect(JSON.stringify(ask)).not.toContain("auto memory");
