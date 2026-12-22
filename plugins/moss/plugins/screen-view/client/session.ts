@@ -41,7 +41,7 @@ export interface SessionView {
 }
 
 /** The viewer's callbacks (what draws and what is told) the component gives; the transport ones are made here. */
-export type SessionHooks = Pick<ViewerOptions, "draw" | "onState" | "onCursor" | "decoders" | "moveEveryMs" | "now">;
+export type SessionHooks = Pick<ViewerOptions, "draw" | "onState" | "onCursor" | "onNumbers" | "decoders" | "moveEveryMs" | "now">;
 
 export type Started = { ok: true; view: SessionView } | { ok: false; why: string };
 

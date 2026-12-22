@@ -12,13 +12,14 @@
 // dropped until the next keyframe (B is told with an ack, bit 0, and the dropped frames are acknowledged so B's window
 // moves). When A's link to B goes down, the app's view hears a failed `ended` frame.
 import { z } from "zod";
-import { ScreenControlEvent, ScreenControlNotice, ScreenInput, ScreenDisplay, ScreenOs, SCREEN_FRAME_EVENT, SCREEN_FRAME_INPUT, SCREEN_REMOTE_ATTACH_MS, SCREEN_CONTROL_LABEL, SCREEN_STREAM_LABEL, SCREEN_CONTROL_LINE_MAX } from "@waifucave/moss-protocol";
+import { ScreenControlEvent, ScreenControlMark, ScreenControlNotice, ScreenControlStats, ScreenInput, ScreenViewerNote, ScreenDisplay, ScreenOs, SCREEN_FRAME_EVENT, SCREEN_FRAME_INPUT, SCREEN_REMOTE_ATTACH_MS, SCREEN_CONTROL_LABEL, SCREEN_STREAM_LABEL, SCREEN_CONTROL_LINE_MAX } from "@waifucave/moss-protocol";
 import { randomBytes } from "node:crypto";
 import { ContractError, type Unsubscribe } from "../contracts/common";
 import type { LinkStream, LinkTransport } from "../contracts/link-transport";
 import { encodeStreamFrame, STREAM_FRAME_VERSION, STREAM_HEADER_BYTES, STREAM_MAX_PAYLOAD } from "../browser/stream";
 import { encodeScreenAck } from "./ack";
 import { LineReader } from "./host";
+import { reportWords } from "./report";
 import { FRAME_KIND, peekFrame } from "./wire";
 
 export type ScreenRemoteErrorCode = "not_found" | "offline" | "refused" | "failed" | "closed";
@@ -116,6 +117,15 @@ interface Session {
   uplink: FrameSplitter;
   /** B's bytes cut into frames. */
   split: FrameSplitter;
+}
+
+/** The computer's lines about the session itself (its notice, how it runs, a mark's answer), or undefined for anything else. */
+function aboutSession(value: unknown): ScreenControlNotice | ScreenControlStats | ScreenControlMark | undefined {
+  for (const schema of [ScreenControlNotice, ScreenControlStats, ScreenControlMark]) {
+    const parsed = schema.safeParse(value);
+    if (parsed.success) return parsed.data;
+  }
+  return undefined;
 }
 
 const WatchAnswer = z.object({
@@ -463,8 +473,7 @@ export class ScreenRemote {
       }
       // The cursor and its shapes, and the computer's one plain line for the person (`ScreenControlNotice`: control needs Accessibility there).
       const ev = ScreenControlEvent.safeParse(value);
-      const notice = ev.success ? undefined : ScreenControlNotice.safeParse(value);
-      const body = ev.success ? ev.data : notice?.success ? notice.data : undefined;
+      const body = ev.success ? ev.data : aboutSession(value);
       if (body === undefined) continue;
       // A cursor move over a backed-up downlink is not worth keeping: the next one comes.
       if (body.ev === "cursor" && s.backlog > (this.o.backlogMax ?? 4 * 1024 * 1024) / 4) continue;
@@ -501,8 +510,12 @@ export class ScreenRemote {
           continue;
         }
         const input = ScreenInput.safeParse(value);
-        if (!input.success || s.control === undefined) continue;
-        s.control.write(utf8.encode(`${JSON.stringify(input.data)}\n`)).catch(() => undefined);
+        const note = input.success ? undefined : ScreenViewerNote.safeParse(value);
+        const line = input.success ? input.data : note?.success ? note.data : undefined;
+        if (line === undefined) continue;
+        if (line.kind === "report") this.o.log?.(`remote screen ${s.id} of ${s.computer}: ${reportWords(line)}`);
+        if (s.control === undefined) continue;
+        s.control.write(utf8.encode(`${JSON.stringify(line)}\n`)).catch(() => undefined);
       }
     }
   }

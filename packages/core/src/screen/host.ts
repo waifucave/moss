@@ -18,8 +18,8 @@
 import { randomBytes } from "node:crypto";
 import { z } from "zod";
 import {
-  SCREEN_CONTROL_LINE_MAX, SCREEN_STREAM_LABEL, SCREEN_WINDOW_DEFAULT, SCREEN_WINDOW_MAX, ScreenControlEvent, type ScreenControlNotice, ScreenInput,
-  type ScreenDisplay, type ScreenEndReason, type ScreenOs,
+  SCREEN_CONTROL_LINE_MAX, SCREEN_STREAM_LABEL, SCREEN_WINDOW_DEFAULT, SCREEN_WINDOW_MAX, ScreenControlEvent, type ScreenControlMark, type ScreenControlNotice, type ScreenControlStats, ScreenInput, ScreenViewerNote,
+  type ScreenDisplay, type ScreenEndReason, type ScreenLimit, type ScreenOs, type LinkPath,
 } from "@waifucave/moss-protocol";
 import type { DeviceRegistry } from "../contracts/device-registry";
 import type { Link, LinkStream, LinkTransport } from "../contracts/link-transport";
@@ -28,6 +28,7 @@ import { ScreenAckReader } from "./ack";
 import { DEFAULT_HELPER_TIMEOUTS, HelperClient, type HelperTimeouts, type ScreenHelperStart } from "./helper";
 import { NO_DESKTOP_SESSION } from "./desktop-session";
 import { ACCESSIBILITY_OFF, PERMISSION_STOPPED, SCREEN_RECORDING_OFF, type ScreenGrants, type ScreenPermissionsAnswer } from "./permissions";
+import { reportWords, type ScreenReport } from "./report";
 import { validRestoreToken } from "./restore-token";
 import { FRAME_KIND, peekFrame, type FrameHead } from "./wire";
 
@@ -80,6 +81,8 @@ export interface ScreenTuning {
   idleMs: number;
   /** A control stream's unsent cursor bytes past this: cursor moves are skipped for that viewer. */
   controlBacklogMax: number;
+  /** A screen that gave fewer pictures than this in a second changes no more often: `quiet`. */
+  quietFps: number;
 }
 
 export const DEFAULT_SCREEN_TUNING: ScreenTuning = {
@@ -106,6 +109,7 @@ export const DEFAULT_SCREEN_TUNING: ScreenTuning = {
   helperWindow: SCREEN_WINDOW_MAX,
   idleMs: 30_000,
   controlBacklogMax: 64 * 1024,
+  quietFps: 20,
 };
 
 export interface ScreenHostOptions {
@@ -172,6 +176,13 @@ interface Viewer {
   kbps: number;
   /** The link to this device runs through a relay. */
   relayed: boolean;
+  /** Which way that link runs now, as the link says it. */
+  path: LinkPath;
+  /** When the session began, and what had been sent when the last second's numbers were taken. */
+  since: number;
+  counted: { at: number; sent: number };
+  /** What the viewer last said it sees. */
+  report?: ScreenReport;
   /** What the capture sends it: video, or stills (a relayed link's, or a capture another viewer's relay made stills). */
   mode: CaptureMode;
   backlog: number;
@@ -219,6 +230,14 @@ interface Capture {
   frames: Map<number, FrameRec>;
   /** The helper's `waiting` line while its start waits on someone at the computer (a Wayland desktop's own dialog); cleared once it starts. */
   waiting?: string;
+  /** Asked for as stills by a preview (no viewer's relay made it so). */
+  preview: boolean;
+  /** The helper sends stills though video was asked: it has no encoder. */
+  noEncoder?: boolean;
+  /** The helper's own totals at its last `stats`: pictures the screen gave, and pictures its encoder could not take. */
+  told?: { captured: number; busy: number };
+  /** The least time between a picture's stamp and its arrival here, in microseconds: what turns this clock into the stream's. */
+  clockUs?: number;
   /** Resolves when the helper says it is waiting (a watch is then answered, and its viewers wait for the picture). */
   waitingSeen?: Promise<void>;
 }
@@ -286,8 +305,9 @@ export class ScreenHost {
     this.now = opts.now ?? Date.now;
     this.newId = opts.newId ?? (() => `sc_${randomBytes(9).toString("base64url")}`);
     this.offWatch = opts.transport.watch((view) => {
-      if (!view.up) this.deviceGone(view.peer);
-      else if (view.path === "relay") this.relayedNow(view.peer);
+      if (!view.up) return this.deviceGone(view.peer);
+      if (view.path !== undefined) for (const v of this.viewers.values()) if (v.device === view.peer) v.path = view.path;
+      if (view.path === "relay") this.relayedNow(view.peer);
     });
     this.offDevices = opts.devices?.watch((change) => { if (change.type === "revoked") this.deviceGone(change.id); });
   }
@@ -586,7 +606,8 @@ export class ScreenHost {
     }
     // A relayed link carries about 92 KB/s: no video, but still pictures (JPEG, half size, one a second). The capture is one for
     // every viewer, so a relayed viewer makes it stills for the others too, until its viewers have gone.
-    const relayed = link.view().path === "relay";
+    const path = link.view().path ?? "direct";
+    const relayed = path === "relay";
     const t = this.tuning;
     const window = a.window === undefined && relayed ? t.relayWindow : windowOf(a.window);
     const maxKbps = relayed
@@ -596,7 +617,7 @@ export class ScreenHost {
     const id = this.newId();
     const stream = link.openStream(SCREEN_STREAM_LABEL, "screenshots", { v: 1, stream: id, display: display.id, acks: true, window, ...(relayed ? { relayed: true } : {}), ...(mode === "stills" ? { mode: "stills" } : {}) });
     const viewer: Viewer = {
-      id, device: a.device, display: display.id, link: stream, window, maxKbps, kbps: maxKbps, relayed, mode, backlog: 0, configSent: false, needKey: true,
+      id, device: a.device, display: display.id, link: stream, window, maxKbps, kbps: maxKbps, relayed, path, since: this.now(), counted: { at: this.now(), sent: 0 }, mode, backlog: 0, configSent: false, needKey: true,
       calmSince: this.now(), unacked: [], acks: new ScreenAckReader(), live: false, done: false, offData: () => {}, offEnd: () => {},
       sent: 0, dropped: 0, lowered: 0, raised: 0,
     };
@@ -605,7 +626,7 @@ export class ScreenHost {
     let cap = this.capture;
     const fresh = cap === undefined;
     if (cap === undefined) {
-      const made: Capture = { display, mode, viewers: new Set(), started: Promise.resolve(false), kbps: maxKbps, frames: new Map() };
+      const made: Capture = { display, mode, preview: mode === "stills" && !relayed, viewers: new Set(), started: Promise.resolve(false), kbps: maxKbps, frames: new Map() };
       made.started = this.startCapture(helper, made, maxKbps);
       this.capture = made;
       cap = made;
@@ -643,6 +664,7 @@ export class ScreenHost {
     }
     if (viewer.done) throw new ScreenError("failed", "the screen session ended before it began");
     viewer.live = true;
+    this.opts.log?.(`watch ${viewer.id} of display ${display.id} started: ${viewer.mode}, ${viewer.path}, at most ${viewer.maxKbps} kbps, window ${viewer.window}`);
     return answerOf(viewer);
   }
 
@@ -694,6 +716,9 @@ export class ScreenHost {
   /** Replaces a running video capture with stills: every viewer waits for the new stream's config, and the helper (told to start again) doesn't end the old stream, so nobody is told it ended. */
   private restartAsStills(helper: HelperClient, cap: Capture, fromFallback: boolean): void {
     cap.mode = "stills";
+    cap.preview = false;
+    cap.told = undefined;
+    cap.clockUs = undefined;
     cap.config = undefined;
     cap.keyAskedAt = undefined;
     cap.frames.clear();
@@ -786,6 +811,15 @@ export class ScreenHost {
         if (cap !== undefined) this.failCapture(cap, `the screen capture stopped${typeof ev.reason === "string" ? ` (${ev.reason})` : ""}`, ev.reason === "failed" ? "failed" : "stopped");
         return;
       }
+      case "started": {
+        const cap = this.capture;
+        if (cap !== undefined && cap.mode === "video" && ev.codec === "jpeg") cap.noEncoder = true;
+        this.opts.log?.(`capture started: ${Number(ev.width) || 0}x${Number(ev.height) || 0}, ${typeof ev.codec === "string" ? ev.codec.slice(0, 16) : "video"}, encoder ${typeof ev.encoder === "string" ? ev.encoder.slice(0, 100) : "not named"}${ev.hardware === true ? " (hardware)" : ""}`);
+        return;
+      }
+      case "stats":
+        this.onHelperStats(ev);
+        return;
       case "cursor":
         if (typeof ev.x === "number" && typeof ev.y === "number" && typeof ev.shapeId === "string") this.onCursor({ x: ev.x, y: ev.y, shapeId: ev.shapeId });
         return;
@@ -849,9 +883,11 @@ export class ScreenHost {
     if (cap === undefined) return;
     switch (head.kind) {
       case FRAME_KIND.config: {
-        // The config of the stream the capture is now in: one of the old mode still in the pipe at a restart is dropped.
+        // The config of the stream the capture is now in: one of the video still in the pipe at a restart as stills is dropped. Stills where
+        // video was asked are a helper with no encoder: its pictures are shown as they are.
         const codec = configCodec(frame);
-        if (codec !== undefined && (codec === "jpeg") !== (cap.mode === "stills")) return;
+        if (codec !== undefined && codec !== "jpeg" && cap.mode === "stills") return;
+        if (codec === "jpeg" && cap.mode === "video") cap.noEncoder = true;
         cap.config = frame;
         for (const v of cap.viewers) {
           this.send(v, frame, head);
@@ -884,6 +920,7 @@ export class ScreenHost {
 
   private frame(cap: Capture, bytes: Uint8Array, head: FrameHead): void {
     const now = this.now();
+    cap.clockUs = Math.min(cap.clockUs ?? Infinity, now * 1000 - head.timestamp);
     if (head.key) cap.keyAskedAt = undefined;
     const rec: FrameRec = { acked: false, receivers: new Set() };
     for (const v of cap.viewers) {
@@ -1059,9 +1096,52 @@ export class ScreenHost {
     this.afterRemove(v);
   }
 
+  /** The helper's numbers, once a second while it captures: each viewer that has a control stream is told how its session runs. */
+  private onHelperStats(ev: Record<string, unknown>): void {
+    const cap = this.capture;
+    if (cap === undefined) return;
+    const captured = typeof ev.captured === "number" ? ev.captured : undefined;
+    const busy = typeof ev.busy === "number" ? ev.busy : 0;
+    const before = cap.told;
+    cap.told = captured === undefined ? undefined : { captured, busy };
+    const second = captured === undefined || before === undefined ? undefined : { changed: captured - before.captured, busy: busy - before.busy };
+    const now = this.now();
+    for (const v of cap.viewers) {
+      const took = Math.max(1, now - v.counted.at);
+      const fps = Math.round(((v.sent - v.counted.sent) * 10_000) / took) / 10;
+      v.counted = { at: now, sent: v.sent };
+      if (v.control === undefined || v.control.backlog > this.tuning.controlBacklogMax) continue;
+      const limit = this.limitOf(cap, v, second);
+      this.writeLine(v.control, JSON.stringify({ ev: "stats", path: v.path, fps: Math.min(1000, fps), kbps: Math.round(v.kbps), maxKbps: Math.round(v.maxKbps), ...(limit !== undefined ? { limit } : {}) } satisfies ScreenControlStats));
+    }
+  }
+
+  /** What holds a viewer's pictures back now, the first that applies, or undefined for nothing. */
+  private limitOf(cap: Capture, v: Viewer, second: { changed: number; busy: number } | undefined): ScreenLimit | undefined {
+    if (cap.mode === "stills") return v.relayed ? "relay" : cap.preview ? "preview" : "shared";
+    if (cap.noEncoder === true) return "encoder";
+    if (v.kbps < v.maxKbps) return "link";
+    if (second !== undefined && second.busy > second.changed / 4) return "busy";
+    if (second !== undefined && second.changed < this.tuning.quietFps) return "quiet";
+    return undefined;
+  }
+
+  /** A viewer's own line: a mark is answered with the stream's time now, a report goes to the log. */
+  private onNote(v: Viewer, c: Control, note: ScreenViewerNote): void {
+    if (note.kind === "report") {
+      v.report = note;
+      this.opts.log?.(`watch ${v.id}: ${reportWords(note)}, ${v.path}, ${Math.round(v.kbps)} of ${Math.round(v.maxKbps)} kbps, ${v.dropped} dropped, ${v.lowered} times lowered`);
+      return;
+    }
+    const clock = this.capture?.clockUs;
+    if (clock === undefined) return;
+    this.writeLine(c, JSON.stringify({ ev: "mark", id: note.id, at: Math.max(0, Math.round(this.now() * 1000 - clock)) } satisfies ScreenControlMark));
+  }
+
   /** Takes a viewer out of every table; its control stream ends with it, after what it held is released. */
   private detach(v: Viewer): void {
     v.done = true;
+    if (v.live) this.opts.log?.(`watch ${v.id} ended after ${Math.round((this.now() - v.since) / 1000)} s: ${v.sent} pictures sent, ${v.dropped} dropped, ${v.lowered} times lowered, ${v.path}${v.report !== undefined ? `; the viewer last saw ${reportWords(v.report)}` : ""}`);
     v.offData();
     v.offEnd();
     this.viewers.delete(v.id);
@@ -1125,7 +1205,9 @@ export class ScreenHost {
       }
       const input = ScreenInput.safeParse(value);
       if (!input.success) {
-        c.ignored++;
+        const note = ScreenViewerNote.safeParse(value);
+        if (note.success) this.onNote(v, c, note.data);
+        else c.ignored++;
         continue;
       }
       this.forwardInput(v, c, input.data);

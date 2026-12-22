@@ -1,0 +1,326 @@
+#!/usr/bin/env bun
+// Watching and driving another environment's screen, all the halves joined on one Mac runner:
+//
+//   the card (screen-harness card, on the runner's screen: the wall clock as a code, a block a click flips)
+//     -> moss-screen (the real capture, encoder and input)  -> engine Beta (an acceptance daemon, the helper named to it)
+//     -> two moss-link sidecars on loopback                 -> engine Alpha (an acceptance daemon)
+//     -> MOSS Code (the acceptance build, offscreen)        -> the Screen panel: its own decoder and canvas
+//
+// and back: a press and a key in the panel reach the card. What is printed (`[joined] <row>=<value>`) is what a try between two Macs would
+// ask: the pictures a second, how old a picture is when the panel has drawn it, how long a press takes to show, and the panel's own numbers.
+// It is red when a picture, a press or a key does not come through. Numbers are a runner's (no graphics card, a small display): a floor.
+//
+// Only on a GitHub-hosted runner: it captures the screen and presses on it.
+//   bun scripts/acceptance/screen-joined.ts --helper <moss-screen> --harness <screen-harness> --link <moss-link>
+import { spawn, spawnSync, type ChildProcess } from "node:child_process";
+import { randomBytes } from "node:crypto";
+import { closeSync, existsSync, mkdirSync, mkdtempSync, openSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { createRequire } from "node:module";
+import { tmpdir } from "node:os";
+import { dirname, join, resolve } from "node:path";
+import { TEST_KEYCHAIN_PASSWORD } from "../../packages/core/src/auth/login-keychain";
+import { HARNESS_TOKEN_FILE } from "../../packages/core/src/platform/pair/run-files";
+import { USAGE_INERT_ENV } from "../../packages/core/src/usage/wiring";
+import { MOSS_PROTOCOL_VERSION } from "../../packages/protocol/src/index";
+import { Cdp } from "./cdp";
+import { hello, type MossClient } from "./client";
+import { startFakeAnthropic } from "./fake-anthropic";
+import { sessionRowSelector } from "./ui-steps";
+
+if (process.env.GITHUB_ACTIONS !== "true" || process.env.RUNNER_ENVIRONMENT !== "github-hosted") {
+  console.error("screen-joined: it captures and presses on the screen, so it runs on a GitHub-hosted runner only");
+  process.exit(2);
+}
+const arg = (name: string): string => {
+  const at = process.argv.indexOf(`--${name}`);
+  const v = at < 0 ? undefined : process.argv[at + 1];
+  if (v === undefined || !existsSync(v)) { console.error(`screen-joined: --${name} <path> is missing or names no file`); process.exit(2); }
+  return resolve(v);
+};
+const HELPER = arg("helper"), HARNESS = arg("harness"), LINK = arg("link");
+const REPO = resolve(import.meta.dir, "..", "..");
+const DESKTOP = join(REPO, "apps", "desktop");
+const root = mkdtempSync(join(realpathSync(tmpdir()), "sj-"));
+const logs = process.env.JOINED_LOGS ?? join(root, "logs");
+mkdirSync(logs, { recursive: true });
+
+let failed = 0;
+const row = (name: string, value: string | number | boolean): void => console.log(`[joined] ${name}=${value}`);
+const check = (name: string, ok: boolean, detail = ""): void => { row(name, `${ok}${detail === "" ? "" : ` (${detail})`}`); if (!ok) failed++; };
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+async function until<T>(what: string, ms: number, probe: () => Promise<T | undefined | false> | T | undefined | false, every = 250): Promise<T> {
+  const end = Date.now() + ms;
+  for (;;) {
+    const v = await Promise.resolve(probe()).catch(() => undefined);
+    if (v !== undefined && v !== false) return v;
+    if (Date.now() > end) throw new Error(`${what}: not within ${Math.round(ms / 1000)} s`);
+    await sleep(every);
+  }
+}
+const spread = (all: number[]): string => {
+  const s = [...all].sort((a, b) => a - b);
+  const at = (q: number) => Math.round(s[Math.min(s.length - 1, Math.floor(s.length * q))] ?? NaN);
+  return s.length === 0 ? "none" : `p50=${at(0.5)} p95=${at(0.95)} max=${at(1)} n=${s.length}`;
+};
+
+// ---- the two engines ----
+
+const service = `com.waifucave.moss.core.test.joined-${randomBytes(4).toString("hex")}`;
+const dummyKey = `sk-ant-probe-dummy-${randomBytes(12).toString("hex")}`;
+const children: { name: string; proc: ChildProcess }[] = [];
+const keychains: string[] = [];
+function start(name: string, cmd: string, args: string[], env: Record<string, string>): ChildProcess {
+  const fd = openSync(join(logs, `${name}.log`), "a");
+  const proc = spawn(cmd, args, { cwd: REPO, env, detached: true, stdio: ["ignore", fd, fd] });
+  closeSync(fd);
+  children.push({ name, proc });
+  return proc;
+}
+const logOf = (name: string): string => { try { return readFileSync(join(logs, `${name}.log`), "utf8"); } catch { return ""; } };
+
+interface Engine { name: string; home: string; user: string; env: Record<string, string>; app: MossClient; words: string[][] }
+
+async function engine(name: "Alpha" | "Beta", extra: Record<string, string>, settings: object): Promise<Engine> {
+  const home = join(root, name, "home"), user = join(root, name, "user"), tmp = join(root, name, "tmp"), keychain = join(root, name, "k.keychain-db");
+  for (const d of [home, user, tmp]) mkdirSync(d, { recursive: true, mode: 0o700 });
+  spawnSync("security", ["create-keychain", "-p", TEST_KEYCHAIN_PASSWORD, keychain]);
+  spawnSync("security", ["set-keychain-settings", keychain]);
+  keychains.push(keychain);
+  writeFileSync(join(home, "settings.json"), `${JSON.stringify({ schemaVersion: 1, ...settings })}\n`, { mode: 0o600 });
+  const env = {
+    PATH: process.env.PATH ?? "/usr/bin:/bin", HOME: user, TMPDIR: tmp, LANG: "en_US.UTF-8", MOSS_HOME: home, MOSS_PROFILE: "dev",
+    MOSS_KEYCHAIN_SERVICE: `${service}-${name.toLowerCase()}`, MOSS_TEST_KEYCHAIN: keychain,
+  };
+  const built = spawnSync(process.execPath, ["-e", `
+    const { buildDevBundledPlugins } = await import(${JSON.stringify(join(REPO, "packages/core/src/registry/bundled-stage.ts"))});
+    const { readdirSync, existsSync } = await import("node:fs");
+    const { join } = await import("node:path");
+    const sources = ${JSON.stringify(join(REPO, "plugins"))};
+    const ids = readdirSync(sources).filter((id) => existsSync(join(sources, id, "moss.json"))).sort();
+    await buildDevBundledPlugins({ sources, ids, mossHome: ${JSON.stringify(home)} });
+  `], { cwd: REPO, env, encoding: "utf8", timeout: 600_000 });
+  if (built.status !== 0) throw new Error(`${name}'s bundled plugins didn't build: ${built.stderr.slice(-300)}`);
+  start(name, process.execPath, [join(REPO, "scripts", "acceptance", "daemon.ts")], {
+    ...env, ...USAGE_INERT_ENV, MOSS_ACCEPTANCE_RUN_PID: String(process.pid), MOSS_ACCEPTANCE_USER_HOME: user, MOSS_ACCEPTANCE_LINK_BIN: LINK, MOSS_ACCEPTANCE_COMPUTER_NAME: name, ...extra,
+  });
+  const token = (f: string) => readFileSync(join(home, "run", f), "utf8").trim();
+  await until(`${name}'s engine up`, 180_000, () => logOf(name).includes("[parts] the environment node, the browser and the agents are up") && existsSync(join(home, "run", HARNESS_TOKEN_FILE)));
+  const socket = join(home, "run", "core.sock");
+  const app = (await hello(socket, "app", token("app.token"), "moss-joined", MOSS_PROTOCOL_VERSION)).client;
+  const terminal = (await hello(socket, "cli", token(HARNESS_TOKEN_FILE), "moss-joined-terminal", MOSS_PROTOCOL_VERSION)).client;
+  const words: string[][] = [];
+  terminal.onNotification((_m, params) => {
+    const p = (params ?? {}) as Record<string, unknown>;
+    const ev = (p["event"] ?? p) as Record<string, unknown>;
+    if (ev["type"] === "pairing_changed" && ev["step"] === "words" && Array.isArray(ev["words"])) words.push(ev["words"] as string[]);
+  });
+  await terminal.request("events.subscribe", { areas: ["devices"] });
+  return { name, home, user, env, app, words };
+}
+
+type Card = { id: string; hash: string; kind: string; change?: string; options: { id: string; kind: string }[] };
+
+/** As a person pairs in the apps: Alpha shows its code, Beta joins, the one card on Alpha is answered as its sealed frame answers it. */
+async function pair(a: Engine, b: Engine): Promise<void> {
+  const begun = await a.app.request<{ qr: string }>("device.pair.begin", {});
+  await b.app.request("device.pair.join", { code: begun.qr });
+  const words = await until("the four words on Alpha's terminal", 60_000, () => a.words[0]);
+  const card = await until("Alpha's add card", 60_000, async () => (await a.app.request<{ cards: Card[] }>("card.list")).cards.find((k) => k.change === "device-add" && JSON.stringify(k).includes(words.join(" "))));
+  await a.app.request("presence.report", { windows: [{ window: "main", focused: true, visible: true, showing: null }] });
+  const frame = await a.app.request<{ channel: string }>("card.frame", { id: card.id });
+  const said = await a.app.request<{ accepted: boolean; reason?: string }>("card.answer", { id: card.id, hash: card.hash, option: card.options.find((o) => o.kind === "approve")!.id, proof: { via: "sealed-frame", frame: frame.channel, input: "click", at: Date.now() } });
+  await a.app.request("presence.report", { windows: [] });
+  if (!said.accepted) throw new Error(`the pairing's yes was refused: ${said.reason ?? "no reason"}`);
+  await until("Beta online on Alpha", 60_000, async () => (await a.app.request<{ computer: { state?: string } }>("computer.get", { name: "Beta" })).computer.state === "online");
+}
+
+// ---- the window ----
+
+const J = JSON.stringify;
+let cdp: Cdp;
+async function docWith(selector: string): Promise<string | undefined> {
+  for (const d of await cdp.documents()) if ((await cdp.evaluate(d.session, `document.querySelector(${J(selector)}) !== null`).catch(() => false)) === true) return d.session;
+  return undefined;
+}
+async function press(what: string, selector: string, ms = 30_000): Promise<void> {
+  await until(what, ms, async () => {
+    for (const d of await cdp.documents()) {
+      const at = await cdp.centerOf(d.session, selector).catch(() => undefined);
+      if (at !== undefined) { await cdp.click(d.session, at.x, at.y); return true; }
+    }
+    return undefined;
+  });
+}
+async function windowText(): Promise<string> {
+  return (await cdp.documents()).map((d) => `${d.url.slice(0, 60)}: ${d.text.replace(/\s+/g, " ").slice(0, 600)}`).join("\n");
+}
+
+/** In the panel's page: each picture drawn on the panel's canvas is read for the card's clock and block the moment it is drawn, and each press
+ *  is noted when the page gets it. The canvas is the panel's own; the reading is beside it, on a small one. */
+const watchCanvas = (points: number): string => `(() => {
+  const P = CanvasRenderingContext2D.prototype, real = P.drawImage;
+  const small = new OffscreenCanvas(42, 1).getContext("2d", { willReadFrequently: true });
+  const smallDraw = OffscreenCanvasRenderingContext2D.prototype.drawImage;
+  const w = window.__joined = { pictures: [], presses: [], last: undefined, sizes: {} };
+  const crc8 = (v) => { let c = 0; for (let s = 24; s >= 0; s -= 8) { c ^= (v >>> s) & 255; for (let i = 0; i < 8; i++) c = (c & 128) ? ((c << 1) ^ 7) & 255 : (c << 1) & 255; } return c; };
+  P.drawImage = function (img, ...a) {
+    const r = real.call(this, img, ...a);
+    if (this.canvas.classList.contains("cl-screen__canvas")) {
+      const now = Date.now(), width = img.displayWidth ?? img.width, height = img.displayHeight ?? img.height, k = width / ${points};
+      w.sizes[width + "x" + height] = (w.sizes[width + "x" + height] ?? 0) + 1;
+      small.imageSmoothingEnabled = false;
+      smallDraw.call(small, img, 0, 0, 800 * k, 40 * k, 0, 0, 40, 1);
+      smallDraw.call(small, img, 50 * k, 90 * k, 20 * k, 20 * k, 40, 0, 1, 1);
+      const px = small.getImageData(0, 0, 41, 1).data;
+      let v = 0, c = 0;
+      for (let i = 0; i < 40; i++) { const on = px[i * 4] + px[i * 4 + 1] + px[i * 4 + 2] > 381 ? 1 : 0; if (i < 32) v = ((v << 1) | on) >>> 0; else c = (c << 1) | on; }
+      const good = crc8(v) === c, green = px[161] - px[160] > 60;
+      w.pictures.push({ at: now, age: good ? ((now % 4294967296) - v + 4294967296) % 4294967296 : null, stamp: good ? v : null, green });
+    }
+    return r;
+  };
+  document.addEventListener("pointerdown", () => w.presses.push(Date.now()), true);
+  return true;
+})()`;
+
+interface Seen { pictures: { at: number; age: number | null; stamp: number | null; green: boolean }[]; presses: number[]; sizes: Record<string, number> }
+const take = async (session: string): Promise<Seen> => (await cdp.evaluate(session, `(() => { const w = window.__joined, out = { pictures: w.pictures, presses: w.presses, sizes: w.sizes }; w.pictures = []; w.presses = []; w.sizes = {}; return out; })()`)) as Seen;
+
+function pictureRows(name: string, seen: Seen, seconds: number): { fps: number; read: number } {
+  const stamps = new Set(seen.pictures.filter((p) => p.stamp !== null).map((p) => p.stamp));
+  const fps = Math.round((stamps.size / seconds) * 10) / 10;
+  row(`${name}_pictures_a_second`, fps);
+  row(`${name}_picture_age_ms`, spread(seen.pictures.flatMap((p) => (p.age === null ? [] : [p.age]))));
+  row(`${name}_sizes`, J(seen.sizes));
+  row(`${name}_unreadable`, seen.pictures.filter((p) => p.stamp === null).length);
+  return { fps, read: stamps.size };
+}
+const numbersOf = async (session: string): Promise<string> => String(await cdp.evaluate(session, `document.querySelector("[data-screen-numbers]")?.innerText.replace(/\\n+/g, " | ") ?? "(none)"`));
+
+async function main(): Promise<void> {
+  const fake = startFakeAnthropic({ key: dummyKey, writePath: join(root, "w.txt"), writeContent: "x\n" });
+  const [alpha, beta] = await Promise.all([
+    engine("Alpha", {}, { providers: { anthropic: { baseUrl: fake.url } } }),
+    engine("Beta", { MOSS_ACCEPTANCE_SCREEN_HELPER: HELPER }, {}),
+  ]);
+  row("engines_up", true);
+  await pair(alpha, beta);
+  check("paired_over_two_link_sidecars", true);
+  const listed = await alpha.app.request<{ displays: { id: number; width: number; height: number; scale: number; main: boolean }[]; reason?: string; os?: string }>("screen.remote.displays", { computer: "Beta" });
+  const display = listed.displays.find((d) => d.main) ?? listed.displays[0];
+  check("beta_lists_a_display", display !== undefined, listed.reason ?? `${listed.os} ${display?.width}x${display?.height}@${display?.scale}`);
+  if (display === undefined) return;
+
+  // The app: MOSS Code offscreen on Alpha, with a session to put the panel beside.
+  const seams = { front: join(root, "front"), appearance: join(root, "appearance") };
+  writeFileSync(seams.front, "front");
+  writeFileSync(seams.appearance, "light");
+  const stub = join(root, "core-stub");
+  writeFileSync(stub, "#!/bin/sh\nexit 1\n", { mode: 0o700 });
+  const pkgDir = dirname(createRequire(join(DESKTOP, "package.json")).resolve("electron/package.json"));
+  const exe = join(pkgDir, "dist", readFileSync(join(pkgDir, "path.txt"), "utf8").trim());
+  const port = 9300 + Math.floor(Math.random() * 500);
+  start("app", exe, [DESKTOP, "--moss-headless", `--moss-capture=${join(root, "cap.png")}`, "--use-mock-keychain", `--remote-debugging-port=${port}`], {
+    ...alpha.env, MOSS_DAEMON_BIN: stub, MOSS_DEV_DEBUG: "1", MOSS_TEST_MAIN_FRONT_FILE: seams.front, MOSS_TEST_APPEARANCE_FILE: seams.appearance, MOSS_TEST_SEALED_PRESS: "1",
+  });
+  cdp = await until("the app's devtools", 90_000, () => Cdp.connect(port).catch(() => undefined), 500);
+  try {
+    await until("the window's shell", 120_000, () => docWith(".cl-window, .cl-sidebar, [data-moss-welcome-step]"));
+    const auth = await until("plugin.auth.list served", 90_000, () => alpha.app.request<{ auth: { index: number; method: string }[] }>("plugin.auth.list", { id: "moss/model-anthropic" }));
+    await alpha.app.request("plugin.auth.signIn", { id: "moss/model-anthropic", index: auth.auth.find((a) => a.method === "api-key")!.index, key: dummyKey });
+    if ((await until("the setup guide", 30_000, () => docWith("[data-moss-welcome=skip]")).catch(() => undefined)) !== undefined) await press("Skip for now", "[data-moss-welcome=skip]").catch(() => undefined);
+    const work = join(alpha.user, "work", "app");
+    mkdirSync(work, { recursive: true });
+    const session = (await alpha.app.request<{ session: string }>("agent.start", { backend: "moss-code", computer: "Alpha", root: "home/Alpha/work/app", model: "anthropic/claude-opus-5-5", prompt: "Hello" }, 60_000)).session;
+    for (const d of await cdp.documents()) await cdp.sessionRowCenter(d.session, session).catch(() => undefined);
+    await press("the session's row", sessionRowSelector(session), 60_000);
+    await press("the panel button", "button[data-panel-button]");
+    await press("the Screen panel", "[data-panel-option$=\"#screen\"]");
+    await press("Beta in the picker", "[data-computer=Beta]");
+    const page = await until("the panel's page", 20_000, () => docWith("[data-watch]"));
+    row("panel_decodes_h264", String(await cdp.evaluate(page, `Promise.all(["avc1.42E028", "avc1.640028", "avc1.640033"].map((codec) => VideoDecoder.isConfigSupported({ codec, codedWidth: 1024, codedHeight: 768, optimizeForLatency: true }).then((r) => codec + ":" + r.supported, (e) => codec + ":" + e.message))).then((a) => a.join(" "))`)));
+    await cdp.evaluate(page, watchCanvas(display.width));
+
+    // The card goes up last: it is what is watched, in front, with the keyboard.
+    const card = spawn(HARNESS, ["card"], { stdio: ["pipe", "pipe", "inherit"], env: { ...process.env, SCREEN_RUNNER: "card" } });
+    children.push({ name: "card", proc: card });
+    let cardSaid = "";
+    card.stdout!.on("data", (b: Buffer) => { cardSaid += b.toString(); });
+    const cardCount = (what: string): number => Number([...cardSaid.matchAll(new RegExp(`${what}:(\\d+)`, "g"))].at(-1)?.[1] ?? 0);
+    await until("the card on the screen", 20_000, () => cardSaid.includes("card_up=true"));
+
+    // Watch: stills until the person takes over.
+    await press("Watch", "[data-watch]");
+    await until("the first still", 30_000, () => docWith("[data-screen-view][data-phase=live]"));
+    await sleep(500);
+    await take(page);
+    await sleep(6_000);
+    const stills = pictureRows("watch", await take(page), 6);
+    row("watch_panel_says", await numbersOf(page));
+    check("watch_shows_pictures", stills.read >= 2);
+
+    // Take over: video, and the person's presses.
+    await press("Take over", "[data-screen-take]");
+    await until("video in the panel", 30_000, async () => Object.keys((await take(page)).sizes).some((s) => s.startsWith(`${display.width * display.scale}x`)));
+    await sleep(1_500);
+    await take(page);
+    await sleep(15_000);
+    const video = pictureRows("control", await take(page), 15);
+    check("control_shows_video", video.fps >= 5, `${video.fps} a second`);
+
+    const presses: number[] = [];
+    const PRESSES = 20;
+    const block = async () => (await cdp.evaluate(page, `(() => { const r = document.querySelector("[data-screen-view]").getBoundingClientRect(); return { x: r.left + r.width * ${60 / display.width}, y: r.top + r.height * ${100 / display.height} }; })()`)) as { x: number; y: number };
+    for (let i = 0; i < PRESSES; i++) {
+      const before = await take(page);
+      const was = before.pictures.at(-1)?.green;
+      const at = await block();
+      await cdp.click(page, at.x, at.y);
+      await sleep(600 + (i % 5) * 37);
+      const after = await take(page);
+      const from = was ?? after.pictures[0]?.green;
+      const flip = after.pictures.find((p) => p.green !== from && p.at >= (after.presses[0] ?? Infinity));
+      if (flip !== undefined) presses.push(flip.at - after.presses[0]!);
+    }
+    row("press_to_picture_ms", spread(presses));
+    row("card_clicks", cardCount("clicks"));
+    check("every_press_reached_the_card", cardCount("clicks") === PRESSES, `${cardCount("clicks")} of ${PRESSES}`);
+    check("presses_seen_in_the_panel", presses.length >= PRESSES * 0.9, `${presses.length} of ${PRESSES}`);
+
+    await cdp.send("Input.dispatchKeyEvent", { type: "keyDown", key: "a", code: "KeyA", windowsVirtualKeyCode: 65 }, page);
+    await cdp.send("Input.dispatchKeyEvent", { type: "keyUp", key: "a", code: "KeyA", windowsVirtualKeyCode: 65 }, page);
+    check("a_key_reached_the_card", await until("the key at the card", 5_000, () => cardCount("keys") > 0).catch(() => false));
+    await sleep(1_500);
+    const said = await numbersOf(page);
+    row("control_panel_says", said);
+    check("panel_says_the_delay", / ms · /.test(said));
+
+    await press("Stop watching", "[data-screen-stop]");
+    await until("the watch ended on Beta", 10_000, () => /\[screen\] watch sc_\S+ ended/.test(logOf("Beta")));
+    for (const name of ["Alpha", "Beta"]) for (const line of logOf(name).split("\n").filter((l) => /\[screen\]/.test(l))) row(`log_${name}`, line.slice(line.indexOf("[screen]") + 9));
+    check("both_logs_say_what_was_seen", /\[screen\] remote screen .* ms from input to picture/.test(logOf("Alpha")) && /\[screen\] watch .* ms from input to picture/.test(logOf("Beta")));
+  } catch (e) {
+    row("window_text", (await windowText().catch(() => "(unread)")).slice(0, 4000));
+    const main = cdp.mainPage();
+    row("console", J(cdp.console.filter((c) => /error|exception/.test(c.level)).slice(-8).map((c) => c.text.slice(0, 300))));
+    void main;
+    throw e;
+  } finally {
+    cdp.close();
+    fake.close();
+  }
+}
+
+async function cleanup(): Promise<void> {
+  for (const c of [...children].reverse()) { try { process.kill(c.name === "card" ? c.proc.pid! : -c.proc.pid!, "SIGTERM"); } catch { /* gone */ } }
+  await sleep(2_000);
+  for (const c of children) { try { process.kill(c.name === "card" ? c.proc.pid! : -c.proc.pid!, "SIGKILL"); } catch { /* gone */ } }
+  for (const k of keychains) spawnSync("security", ["delete-keychain", k], { stdio: "ignore" });
+  rmSync(root, { recursive: true, force: true });
+}
+
+main().catch((e) => {
+  failed++;
+  row("error", e instanceof Error ? e.message : String(e));
+  for (const name of ["Alpha", "Beta", "app"]) console.log(`--- ${name}'s last lines\n${logOf(name).split("\n").slice(-25).map((l) => l.slice(0, 300)).join("\n")}`);
+}).finally(() => void cleanup().then(() => { row("result", failed === 0 ? "pass" : "fail"); process.exit(failed === 0 ? 0 : 1); }));

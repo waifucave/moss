@@ -19,7 +19,7 @@ export interface RemoteView {
 }
 
 /** The viewer's callbacks (what draws and what is told) the view's page gives; the transport ones are made here. */
-export type RemoteViewHooks = Pick<ViewerOptions, "draw" | "onState" | "onCursor" | "decoders" | "moveEveryMs" | "now">;
+export type RemoteViewHooks = Pick<ViewerOptions, "draw" | "onState" | "onCursor" | "onNumbers" | "decoders" | "moveEveryMs" | "now">;
 
 export type Started = { ok: true; view: RemoteView } | { ok: false; why: string };
 

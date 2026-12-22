@@ -4,8 +4,8 @@ import { cursorTransform } from "../src/screen-viewer/point";
 import { describe, expect, test } from "bun:test";
 import { SCREEN_FRAME_EVENT, SCREEN_FRAME_INPUT, SCREEN_RELAY_NOTICE, SCREEN_TEXT_MAX } from "@waifucave/moss-protocol";
 import {
-  displayPoint, encodeAck, encodeInput, FRAME_KIND, FrameReader, RELAY_NOTICE, TEXT_MAX, keyCodeFor, macKeyCode, modifierFlags, ScreenViewer, wheelPixels,
-  type Decoders, type Picture, type ViewerOptions, type ViewerState,
+  displayPoint, encodeAck, encodeInput, FRAME_KIND, FrameReader, limitLine, numbersLine, RELAY_NOTICE, TEXT_MAX, keyCodeFor, macKeyCode, modifierFlags, ScreenViewer, wheelPixels,
+  type Decoders, type Picture, type ViewerOptions, type ViewerNumbers, type ViewerState,
 } from "../src/screen-viewer";
 
 const utf8 = new TextEncoder();
@@ -516,5 +516,61 @@ describe("closing", () => {
     const r = rig({ stop: () => { throw new Error("no such session"); } });
     await r.viewer.close();
     expect(r.viewer.closed).toBe(true);
+  });
+});
+
+describe("how the session runs", () => {
+  const stats = (o: object = {}) => frame(5, 0, 0n, json({ ev: "stats", path: "direct", fps: 30, kbps: 4000, maxKbps: 6000, ...o }));
+  const marked = (id: number, at: number) => frame(5, 0, 0n, json({ ev: "mark", id, at }));
+
+  test("the numbers are the pictures drawn, their bytes and size, which way the link runs and what holds it back", async () => {
+    let now = 0;
+    const said: ViewerNumbers[] = [];
+    const r = rig({ window: 8, now: () => now, onNumbers: (n) => said.push(n) });
+    r.viewer.feed(new Uint8Array([...config("h264"), ...key(1n, new Array(500).fill(1)), ...delta(2n), ...stats({ limit: "link" })]));
+    r.decoder().output(2);
+    now = 500;
+    r.viewer.count();
+    expect(said).toEqual([{ fps: 4, kbps: 8, width: 1920, height: 1080, path: "direct", limit: "link" }]);
+    expect(numbersLine(said[0]!)).toBe("4 pictures a second · 1920 × 1080 · Direct");
+    expect(limitLine(said[0]!)).toBe("The connection is slow");
+    now = 1500;
+    r.viewer.count();
+    expect(said[1]!.fps).toBe(0);
+    await r.viewer.close();
+  });
+
+  test("the delay is from a press to the first picture taken after it; a picture from before it does not end the measure", async () => {
+    let now = 0;
+    const said: ViewerNumbers[] = [];
+    const r = rig({ window: 8, now: () => now, onNumbers: (n) => said.push(n) });
+    r.viewer.feed(new Uint8Array([...config("h264"), ...stats(), ...key(1_000n)]));
+    r.decoder().output();
+    now = 1000;
+    r.viewer.down(0, 5, 5);
+    const mark = (await r.inputs$()).find((i) => i.kind === "mark");
+    expect(mark).toEqual({ kind: "mark", id: 1 });
+    r.viewer.feed(new Uint8Array([...delta(1_000_000n), ...marked(1, 1_010_000)]));
+    now = 1030;
+    r.decoder().output();
+    r.viewer.count();
+    expect(said.at(-1)!.delayMs).toBeUndefined();
+    r.viewer.feed(delta(1_020_000n));
+    now = 1048;
+    r.decoder().output();
+    r.viewer.count();
+    expect(said.at(-1)!.delayMs).toBe(48);
+    await r.viewer.close();
+    expect((await r.inputs$()).at(-1)).toEqual({ kind: "report", fps: 55.6, delayMs: 48, width: 1920, height: 1080 });
+  });
+
+  test("a computer that says nothing of its own numbers is sent no mark and no report", async () => {
+    const r = rig();
+    r.viewer.feed(new Uint8Array([...config("h264"), ...key(1n)]));
+    r.decoder().output();
+    r.viewer.down(0, 5, 5);
+    r.viewer.count();
+    await r.viewer.close();
+    expect((await r.inputs$()).map((i) => i.kind)).toEqual(["down", "up"]);
   });
 });

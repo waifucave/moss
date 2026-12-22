@@ -3,5 +3,6 @@
 // streams are each app's own (MOSS Code's plugin: `streams.fromEngine` / `intoEngine`; MOSS's window: `stream.*`).
 export * from "./frames";
 export * from "./keys";
+export * from "./numbers";
 export * from "./point";
 export * from "./viewer";

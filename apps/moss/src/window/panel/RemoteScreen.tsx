@@ -4,7 +4,7 @@
 // keys and typed text go to the computer as their own input. What is held is let go when the panel loses the focus or is hidden, and the
 // session ends on both computers when the panel closes.
 import { MossIcon } from "@waifucave/moss-plugin-sdk/ui";
-import { cursorTransform, displayPoint, RELAY_NOTICE, wheelPixels, type CursorShape, type Picture, type ViewerState } from "@waifucave/moss-plugin-sdk/screen-viewer";
+import { cursorTransform, displayPoint, limitLine, numbersLine, RELAY_NOTICE, wheelPixels, type CursorShape, type Picture, type ViewerNumbers, type ViewerState } from "@waifucave/moss-plugin-sdk/screen-viewer";
 import { UltraThinMaterial } from "@waifucave/moss-plugin-sdk/ui";
 import { useEffect, useRef, useState } from "react";
 import type { RemoteDisplay, RemoteScreenPort } from "../../shared/remote-screen";
@@ -24,6 +24,7 @@ export function RemoteScreen(props: { computer: string; onClose: () => void; por
   const [shown, setShown] = useState<{ display: RemoteDisplay; view: RemoteView } | undefined>(undefined);
   const [state, setState] = useState<ViewerState | undefined>(undefined);
   const [cursor, setCursor] = useState<{ x: number; y: number; shape?: CursorShape } | undefined>(undefined);
+  const [numbers, setNumbers] = useState<ViewerNumbers | undefined>(undefined);
   const canvas = useRef<HTMLCanvasElement>(null);
   const box = useRef<HTMLDivElement>(null);
   const keys = useRef<HTMLTextAreaElement>(null);
@@ -45,7 +46,7 @@ export function RemoteScreen(props: { computer: string; onClose: () => void; por
     return () => { closing.current = true; void viewRef.current?.close(); viewRef.current = undefined; };
   }, []);
   useEffect(() => {
-    setShown(undefined); setState(undefined); setCursor(undefined);
+    setShown(undefined); setState(undefined); setCursor(undefined); setNumbers(undefined);
     const v = viewRef.current;
     viewRef.current = undefined;
     void v?.close();
@@ -77,7 +78,7 @@ export function RemoteScreen(props: { computer: string; onClose: () => void; por
     }
     setControlling(take);
     setSaid(undefined);
-    const hooks: RemoteViewHooks = { draw, onState: setState, onCursor: setCursor, ...props.hooks };
+    const hooks: RemoteViewHooks = { draw, onState: setState, onCursor: setCursor, onNumbers: setNumbers, ...props.hooks };
     const r = await startRemoteView(port, computer, d, hooks, !take);
     setStarting(false);
     if (!r.ok) { setSaid(r.why); return; }
@@ -90,7 +91,7 @@ export function RemoteScreen(props: { computer: string; onClose: () => void; por
   const stop = async (): Promise<void> => {
     const v = viewRef.current;
     viewRef.current = undefined;
-    setShown(undefined); setState(undefined); setCursor(undefined);
+    setShown(undefined); setState(undefined); setCursor(undefined); setNumbers(undefined);
     await v?.close();
   };
 
@@ -198,7 +199,11 @@ export function RemoteScreen(props: { computer: string; onClose: () => void; por
               />
             </div>
             <div style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap", marginTop: 6 }} data-remote-bar>
-              <span role="status">{state.phase === "ended" ? "" : `Watching ${name}'s screen.`}</span>
+              {state.phase === "ended" || numbers === undefined ? <span role="status">{state.phase === "ended" ? "" : `Watching ${name}'s screen.`}</span> : (
+                <span className="muted" data-screen-numbers style={{ fontVariantNumeric: "tabular-nums" }}>
+                  {numbersLine(numbers)}{limitLine(numbers) !== undefined && !state.relayed ? <><br />{limitLine(numbers)}</> : null}
+                </span>
+              )}
               {!controlling && state.phase !== "ended" ? <button type="button" className="text-button" data-screen-take disabled={starting} onClick={() => void watch(shown.display, true)}>Take over</button> : null}
               <button type="button" className="text-button" data-remote-stop onClick={() => void stop()}>{state.phase === "ended" ? "Back" : "Stop watching"}</button>
             </div>

@@ -69,6 +69,9 @@
 //   outside the display when the pointer is on another one), and which shape it has; each shape is sent once, with its
 //   picture (`cursorShape`), before the first `cursor` that names it, and a viewer that opens its control stream late is
 //   sent the shapes known so far. The pointer is never in the video.
+// * Lines about the session itself: `ScreenControlNotice` (one plain line for the person), `ScreenControlStats` (once a second: which way the link
+//   runs, the pictures sent, what holds them back), and the pair that measures the delay from an input to its picture: the viewer's
+//   `ScreenViewerNote` `mark` after an input, answered with `ScreenControlMark`. The viewer's `report` goes to both computers' logs.
 //
 // ## The person's own app watching ANOTHER computer (`screen.remote.*`)
 //
@@ -93,6 +96,7 @@
 // dropped frames are acknowledged to B by the engine so its window moves.
 import { z } from "zod";
 import { AnyPluginId, ComputerName, Ok } from "./common";
+import { LinkPath } from "./devices";
 import { coreEvent, defineEvent, defineMethod } from "./rpc";
 import { utf16 } from "./strings";
 
@@ -170,6 +174,48 @@ export type ScreenControlEvent = z.infer<typeof ScreenControlEvent>;
  *  know it. A viewer that doesn't read it skips the line (the phones' core and the engine's relay both skip a line they don't know). */
 export const ScreenControlNotice = z.object({ ev: z.literal("notice"), text: utf16(256) });
 export type ScreenControlNotice = z.infer<typeof ScreenControlNotice>;
+
+/** Why a viewer gets fewer pictures than the computer would send: `relay` (its link is relayed), `shared` (another viewer's relay made the one
+ *  capture stills), `preview` (stills until it takes over), `encoder` (no video encoder there), `link` (the bitrate was lowered: the link or the
+ *  viewer falls behind), `busy` (the encoder can't keep up), `quiet` (the screen itself changes no more often). */
+export const ScreenLimit = z.enum(["relay", "shared", "preview", "encoder", "link", "busy", "quiet"]);
+export type ScreenLimit = z.infer<typeof ScreenLimit>;
+
+/** How a session runs, computer to viewer, a line of the control stream once a second while pictures are sent. Like the notice it is not a
+ *  `ScreenControlEvent`: a viewer or a relaying engine that doesn't know it skips the line. A viewer that gets one may send `ScreenViewerNote`s. */
+export const ScreenControlStats = z.object({
+  ev: z.literal("stats"),
+  /** Which way the link to this viewer runs, as the computer sees it. */
+  path: LinkPath,
+  /** Pictures sent to this viewer in the last second. */
+  fps: z.number().finite().min(0).max(1000),
+  /** The bitrate the pictures are held to now, and the most this session may use. */
+  kbps: z.number().int().min(0),
+  maxKbps: z.number().int().min(0),
+  limit: ScreenLimit.optional(),
+});
+export type ScreenControlStats = z.infer<typeof ScreenControlStats>;
+
+/** The answer to a viewer's `mark`: the stream's own time (microseconds, as the pictures are stamped) when the mark arrived. The first picture
+ *  stamped at or after `at` was taken after the input before the mark. */
+export const ScreenControlMark = z.object({ ev: z.literal("mark"), id: z.number().int().min(0).max(2 ** 31), at: z.number().finite() });
+export type ScreenControlMark = z.infer<typeof ScreenControlMark>;
+
+/** A viewer's own lines on the control stream that are no input: `mark` follows an input whose delay the viewer measures, `report` says what the
+ *  viewer sees (both computers write it to their log). Sent only to a computer that sent `ScreenControlStats`; an older one skips the line. */
+export const ScreenViewerNote = z.discriminatedUnion("kind", [
+  z.object({ kind: z.literal("mark"), id: z.number().int().min(0).max(2 ** 31) }),
+  z.object({
+    kind: z.literal("report"),
+    /** Pictures drawn in a second. */
+    fps: z.number().finite().min(0).max(1000),
+    /** From an input to the first picture taken after it, on the viewer's screen (the middle one of the last few). */
+    delayMs: z.number().finite().min(0).max(60_000).optional(),
+    width: z.number().int().min(0).max(100_000),
+    height: z.number().int().min(0).max(100_000),
+  }),
+]);
+export type ScreenViewerNote = z.infer<typeof ScreenViewerNote>;
 
 /** Why a session ended without its viewer asking: `failed` (the capture or the helper failed), `stopped` (the computer
  *  stopped it: the helper ended the stream, or the engine is closing). */

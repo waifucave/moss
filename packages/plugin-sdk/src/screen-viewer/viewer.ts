@@ -6,10 +6,14 @@
 //   * Acks. Every frame is acknowledged once, in the order it arrived, when it has been decoded or dropped (the computer keeps
 //     at most `window` frames unacknowledged). A decode error or a dropped delta asks for a keyframe (flags bit 0), once.
 //   * A relayed session shows the relay notice (`RELAY_NOTICE`) (`state.relayed`) and its stills; it never waits on video.
+//   * Numbers. Once a second the view hears how the session runs (`onNumbers`). The delay is measured on the person's own presses: a `mark`
+//     follows one, the computer answers with the stream's time, and the first picture stamped after it closes the measure. Marks and the
+//     report for both logs go only to a computer that says it knows them (it sent its own numbers).
 //   * Input. Pointer points are the display's own; keys are the computer's virtual key codes; what is held (buttons, keys) is released
 //     when the view is hidden, loses the focus or closes.
-import type { ScreenInput } from "@waifucave/moss-protocol";
+import type { ScreenControlStats, ScreenInput } from "@waifucave/moss-protocol";
 import { encodeAck, encodeInput, FrameReader, TEXT_MAX, type Config, type Ended, type ScreenFrame } from "./frames";
+import type { ViewerNumbers } from "./numbers";
 import { keyCodeFor, modifierFlags, type ScreenOs } from "./keys";
 
 /** One picture to draw; the viewer closes it once `draw` returned. */
@@ -75,6 +79,8 @@ export interface ViewerOptions {
   onState?(state: ViewerState): void;
   /** Where the pointer is on the remote display (display points; it may lie outside the display), and its shape when known. */
   onCursor?(cursor: { x: number; y: number; shape?: CursorShape }): void;
+  /** How the session runs, about once a second while it is live. */
+  onNumbers?(numbers: ViewerNumbers): void;
   decoders?: Decoders;
   /** The least time between two pointer moves sent (16 ms by default; 0 sends every one). */
   moveEveryMs?: number;
@@ -83,6 +89,15 @@ export interface ViewerOptions {
 
 /** Deltas waiting in the decoder past this many mean it can't keep up: drop them until the next keyframe. */
 export const DECODE_QUEUE_MAX = 3;
+/** How often the numbers are taken, how long a mark waits for its picture, and how many measures the delay is the middle of. */
+export const NUMBERS_EVERY_MS = 1000;
+export const MARK_MAX_MS = 2000;
+const MARK_EVERY_MS = 400;
+const DELAYS_KEPT = 7;
+/** The viewer's report for the logs: the first after this many seconds of pictures, then one in every `REPORT_EVERY_S`. */
+const REPORT_FIRST_S = 5;
+const REPORT_EVERY_S = 30;
+const LAST_REPORT_MS = 250;
 const BUTTONS = ["left", "middle", "right"] as const;
 export type Button = (typeof BUTTONS)[number];
 
@@ -122,6 +137,19 @@ export class ScreenViewer {
   #moveTimer: ReturnType<typeof setTimeout> | undefined;
   #pendingMove: { x: number; y: number } | undefined;
   readonly #shapes = new Map<string, CursorShape>();
+  // numbers
+  #stats: ScreenControlStats | undefined;
+  #numbers: ViewerNumbers | undefined;
+  #numbersTimer: ReturnType<typeof setInterval> | undefined;
+  #countedAt = 0;
+  #drawn = 0;
+  #bytes = 0;
+  #late = 0;
+  #seconds = 0;
+  #mark: { id: number; sent: number; at?: number } | undefined;
+  #marks = 0;
+  #markedAt = -Infinity;
+  readonly #delays: number[] = [];
 
   constructor(o: ViewerOptions) {
     this.#o = o;
@@ -132,6 +160,11 @@ export class ScreenViewer {
 
   get state(): ViewerState {
     return this.#state;
+  }
+
+  /** How the session ran in the last second taken, or undefined before the first. */
+  get numbers(): ViewerNumbers | undefined {
+    return this.#numbers;
   }
 
   get closed(): boolean {
@@ -156,6 +189,8 @@ export class ScreenViewer {
       else if (f.kind === "frame") this.#frame(f.key, f.timestamp, f.data);
       else if (f.kind === "event") this.#event(f.event);
       else if (f.kind === "notice") this.#set({ notice: f.text });
+      else if (f.kind === "stats") this.#stats = f.stats;
+      else if (f.kind === "mark") { if (this.#mark?.id === f.mark.id) this.#mark.at = f.mark.at; }
       else this.#end(f.ended);
     }
   }
@@ -173,6 +208,7 @@ export class ScreenViewer {
 
   #end(ended: Ended): void {
     if (this.#state.phase === "ended") return;
+    this.#stopNumbers();
     this.#releaseDecoders();
     this.#set({ phase: "ended", ...(ended.message !== undefined ? { message: ended.message } : { message: ended.reason === "failed" ? "the screen stopped working" : "the screen was stopped" }) });
   }
@@ -181,6 +217,9 @@ export class ScreenViewer {
     this.#generation++;
     this.#releaseDecoders();
     this.#config = config;
+    // A new stream has a new clock: a mark of the old one has no picture in it.
+    this.#mark = undefined;
+    this.#startNumbers();
     // A keyframe follows a config unasked.
     this.#waitKey = true;
     this.#asked = true;
@@ -206,7 +245,7 @@ export class ScreenViewer {
           const at = this.#inDecoder.findIndex((s) => Number(s.ts) === frame.timestamp);
           const done = this.#inDecoder.splice(0, at < 0 ? 1 : at + 1);
           const shown = generation === this.#generation && !this.#closed && !this.#hidden;
-          if (shown) this.#show({ image: frame, width: frame.displayWidth, height: frame.displayHeight, close: () => frame.close() });
+          if (shown) this.#show({ image: frame, width: frame.displayWidth, height: frame.displayHeight, close: () => frame.close() }, frame.timestamp);
           else frame.close();
           for (const s of done) this.#settle(s);
         },
@@ -241,13 +280,14 @@ export class ScreenViewer {
     const slot: Slot = { ts, done: false, needKey: false };
     this.#slots.push(slot);
     this.#lastTs = ts;
+    this.#bytes += data.byteLength;
     const config = this.#config;
     if (config === undefined || this.#state.phase === "ended") return this.#settle(slot);
     // A hidden view decodes nothing: every frame is dropped, and the first keyframe wanted afterwards is asked for once.
     if (this.#hidden) return this.#drop(slot);
     if (this.#waitKey && !key) return this.#drop(slot);
     // More frames out than the window allows: the computer isn't pacing itself to us; drop deltas.
-    if (!key && this.#slots.length > this.#o.window + 1) return this.#drop(slot);
+    if (!key && this.#slots.length > this.#o.window + 1) return this.#dropLate(slot);
     this.#waitKey = false;
     if (key) this.#asked = false;
     if (config.codec === "jpeg") return this.#image(slot, data);
@@ -255,7 +295,7 @@ export class ScreenViewer {
       this.#openVideo(config);
       if (this.#video === undefined) return this.#settle(slot);
     }
-    if (!key && this.#video.decodeQueueSize > DECODE_QUEUE_MAX) return this.#drop(slot);
+    if (!key && this.#video.decodeQueueSize > DECODE_QUEUE_MAX) return this.#dropLate(slot);
     try {
       this.#inDecoder.push(slot);
       this.#video.decode(new this.#d.EncodedVideoChunk!({ type: key ? "key" : "delta", timestamp: Number(ts), data }));
@@ -275,6 +315,12 @@ export class ScreenViewer {
     this.#settle(slot, ask);
   }
 
+  /** A frame dropped because this window is behind. */
+  #dropLate(slot: Slot): void {
+    this.#late++;
+    this.#drop(slot);
+  }
+
   /** Newest picture first: while one decodes, only the latest that arrived meanwhile waits, and an older one is acknowledged as dropped. */
   #image(slot: Slot, data: Uint8Array): void {
     if (this.#imageBusy) {
@@ -288,7 +334,7 @@ export class ScreenViewer {
     void this.#d.decodeImage(data).then(
       (picture) => {
         if (generation !== this.#generation || this.#closed || this.#hidden) picture.close();
-        else this.#show(picture);
+        else this.#show(picture, Number(slot.ts));
       },
       () => {
         // One bad picture: every still is whole, the next replaces it.
@@ -304,11 +350,21 @@ export class ScreenViewer {
     });
   }
 
-  #show(picture: Picture): void {
+  #show(picture: Picture, ts: number): void {
     try {
       this.#o.draw(picture);
     } finally {
       picture.close();
+    }
+    this.#drawn++;
+    const m = this.#mark;
+    if (m?.at !== undefined && ts >= m.at) {
+      this.#mark = undefined;
+      const took = this.#now() - m.sent;
+      if (took <= MARK_MAX_MS) {
+        this.#delays.push(took);
+        if (this.#delays.length > DELAYS_KEPT) this.#delays.shift();
+      }
     }
     if (this.#state.phase !== "live") this.#set({ phase: "live" });
   }
@@ -351,12 +407,69 @@ export class ScreenViewer {
     this.#o.onCursor?.({ x: event.x, y: event.y, ...(shape !== undefined ? { shape } : {}) });
   }
 
+  // ---- how it runs ----
+
+  #startNumbers(): void {
+    if (this.#numbersTimer !== undefined) return;
+    this.#countedAt = this.#now();
+    this.#numbersTimer = setInterval(() => this.count(), NUMBERS_EVERY_MS);
+    (this.#numbersTimer as { unref?: () => void }).unref?.();
+  }
+
+  #stopNumbers(): void {
+    if (this.#numbersTimer !== undefined) clearInterval(this.#numbersTimer);
+    this.#numbersTimer = undefined;
+    this.#mark = undefined;
+  }
+
+  /** Takes the numbers since they were last taken (the viewer's own timer calls it; a test may). */
+  count(): void {
+    const config = this.#config;
+    if (config === undefined || this.#closed || this.#hidden) return;
+    const now = this.#now();
+    const seconds = Math.max(1, now - this.#countedAt) / 1000;
+    const delays = [...this.#delays].sort((a, b) => a - b);
+    const delayMs = delays[Math.floor(delays.length / 2)];
+    const limit = this.#stats?.limit ?? (this.#state.relayed ? "relay" as const : undefined);
+    const behind = this.#late > this.#drawn / 10 && this.#late > 1;
+    this.#numbers = {
+      fps: this.#drawn / seconds, kbps: Math.round((this.#bytes * 8) / 1000 / seconds), width: config.width, height: config.height,
+      ...(delayMs !== undefined ? { delayMs } : {}), ...(this.#stats !== undefined ? { path: this.#stats.path } : this.#state.relayed ? { path: "relay" as const } : {}),
+      ...(behind ? { limit: "viewer" as const } : limit !== undefined ? { limit } : {}),
+    };
+    this.#countedAt = now;
+    this.#drawn = this.#bytes = this.#late = 0;
+    if (this.#mark !== undefined && now - this.#mark.sent > MARK_MAX_MS) this.#mark = undefined;
+    this.#o.onNumbers?.(this.#numbers);
+    if (this.#stats === undefined || this.#state.phase !== "live") return;
+    this.#seconds++;
+    if (this.#seconds === REPORT_FIRST_S || this.#seconds % REPORT_EVERY_S === 0) this.#report();
+  }
+
+  /** Whether there was anything to say. */
+  #report(): boolean {
+    const n = this.#numbers;
+    if (n === undefined || this.#stats === undefined) return false;
+    this.#write(encodeInput({ kind: "report", fps: Math.min(1000, Math.round(n.fps * 10) / 10), width: n.width, height: n.height, ...(n.delayMs !== undefined ? { delayMs: Math.round(n.delayMs) } : {}) }));
+    return true;
+  }
+
+  /** After a press the person made: asks the computer for the stream's time, once in a while and one at a time. */
+  #markPress(): void {
+    const now = this.#now();
+    if (this.#stats === undefined || this.#mark !== undefined || now - this.#markedAt < MARK_EVERY_MS) return;
+    this.#markedAt = now;
+    this.#mark = { id: ++this.#marks, sent: now };
+    this.#write(encodeInput({ kind: "mark", id: this.#mark.id }));
+  }
+
   // ---- the view's own state ----
 
   /** The view is covered or its panel is hidden: what is held is released and no picture is decoded until `show`. */
   hide(): void {
     if (this.#closed || this.#hidden) return;
     this.releaseAll();
+    this.#mark = undefined;
     this.#hidden = true;
   }
 
@@ -364,6 +477,8 @@ export class ScreenViewer {
   show(): void {
     if (this.#closed || !this.#hidden) return;
     this.#hidden = false;
+    this.#countedAt = this.#now();
+    this.#drawn = this.#bytes = this.#late = 0;
     this.#waitKey = true;
     this.#asked = false;
   }
@@ -372,14 +487,17 @@ export class ScreenViewer {
   async close(): Promise<void> {
     if (this.#closed) return;
     this.releaseAll();
+    const reported = this.#report();
+    this.#stopNumbers();
     this.#closed = true;
     this.#generation++;
     if (this.#moveTimer !== undefined) clearTimeout(this.#moveTimer);
     this.#moveTimer = undefined;
     this.#releaseDecoders();
-    // Not after the send chain: a write stuck on a dead uplink must not hold the session open on the engine.
     if (this.#stopped) return;
     this.#stopped = true;
+    // The last report goes first, but a write stuck on a dead uplink must not hold the session open on the engine: a moment, no more.
+    if (reported) await Promise.race([this.#chain, new Promise<void>((r) => setTimeout(r, LAST_REPORT_MS))]);
     try {
       await this.#o.stop();
     } catch {
@@ -392,6 +510,7 @@ export class ScreenViewer {
   #input(input: ScreenInput): void {
     if (this.#closed || this.#hidden) return;
     this.#write(encodeInput(input));
+    if (input.kind === "down" || input.kind === "keyDown" || input.kind === "wheel" || input.kind === "text") this.#markPress();
   }
 
   #write(bytes: Uint8Array): void {

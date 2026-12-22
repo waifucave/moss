@@ -791,6 +791,8 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
     /** TEST SEAMS: the computer node's safety reviewer (default: the daemon's own `BashReviewer`) and an approval
      *  broker for its cards (lane J's `nodeParts`). */
     reviewer?: DaemonPartsInput["reviewer"]; approvals?: DaemonPartsInput["approvals"];
+    /** TEST SEAM: the screen helper this engine drives (a source run has none beside it). Production passes nothing. */
+    screen?: DaemonPartsInput["screen"];
   };
   /** TEST ONLY: how long the plugin registry waits before it opens (ms), to widen the window in which the plugin methods
    *  answer from `beforePluginsOpen`, so the acceptance run can start an app into it on purpose. Production passes nothing. */
@@ -6493,6 +6495,7 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
           ...(p.node ?? {}),
         },
         bots,
+        ...(p.screen !== undefined ? { screen: p.screen } : {}),
         // The MOSS Browser: its tabs live in this computer's app (asked over the MOSS server's connections); the
         // bundled Browser tool reaches it through the plugin host's router. `browser: false` starts none (a test's seam).
         browser: p.browser === false ? false : {

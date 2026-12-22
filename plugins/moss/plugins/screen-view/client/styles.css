@@ -154,3 +154,11 @@
   color: var(--moss-color-text-muted);
   font-size: var(--moss-font-size-label);
 }
+
+.cl-screen__numbers {
+  display: flex;
+  flex: 1 1 12em;
+  flex-direction: column;
+  min-width: 0;
+  font-variant-numeric: tabular-nums;
+}
