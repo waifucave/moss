@@ -185,6 +185,8 @@ public struct ConversationScreen: View {
                                     .modifier(Arrives(room.awake && !reduceMotion && !Motion.stillForTests))
                                     .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { room.measured(ChatRoom.thinking, $0) }
                                     .onAppear { room.thinks = true }.onDisappear { room.thinks = false }
+                                    // The row says it, with the bot's name.
+                                    .accessibilityHidden(true)
                             } else {
                                 TurnBubble(tool: pending.isEmpty && !model.reconnecting ? model.activeTool : nil)
                             }
