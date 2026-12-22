@@ -75,7 +75,7 @@ The environment can also be a Windows or a Linux one. What it needs:
 **When no one is there.** Before you rely on it, look at the lines under the screen: they say what doesn't work at that environment while no one is at it. For example:
 
 - After a restart someone has to sign in there first, unless the environment signs in by itself.
-- An environment that is asleep can't be reached. Its setting for sleep decides that. A display that is only off comes on when you watch, on a Mac and on Windows.
+- An environment that is asleep can't be reached. Its setting for sleep decides that. A display that is only off comes on when you watch a Mac, and with your first touch on Windows.
 - A Mac's lock screen can be seen, and you can type on it. Windows' lock screen can't.
 
 **From outside your home** the picture comes straight from the environment when it can. When it has to go through a relay it has less detail, and the screen says so. A minute through a relay is at most about 4.5 MB.
