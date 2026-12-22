@@ -16,6 +16,7 @@ import { ACCESS_CARD_CSS, MORE_OPTIONS_TEXT, accessCardHtml, splitOptions, type 
 import { SIZE_SCRIPT, esc, sealedPage } from "@waifucave/moss-plugin-sdk/sealed-look";
 // The token and colour readers moved with the pages' look (the test layer draws from the same module); they stay named here for the app's own code and tests.
 export { colourAlpha, readable } from "@waifucave/moss-plugin-sdk/sealed-look";
+import { CARD_FIELD_NAMES, cardFieldNames, fieldLabel, readableValue, type CardSay } from "@waifucave/moss-protocol";
 import type { SealedValue } from "./sealed";
 import { mainFieldNames, mainView, type CardSummary, type PreviewBlock } from "./card-summary";
 
@@ -142,13 +143,20 @@ function valueHtml(escaped: string): string {
 
 /** A text field's HTML: its lines in a block that scrolls inside the part's size, in the part's own typography. */
 export function fieldPage(input: { cardId: string; token: string; field: string; value: SealedValue; tokens?: Readonly<Record<string, TokenValue>> }): string {
-  const body = (() => {
+  const drawn = readableValue(input.value);
+  const body = drawn.type === "picture" ? pictureHtml(drawn) : ((value: SealedValue) => {
+    const input = { value };
     if (input.value.type === "text") return `<p class="text">${esc(sealedEscape(input.value.text))}</p>`;
     if (input.value.type === "code") return `<pre class="code"><code>${esc(sealedEscape(input.value.code))}</code></pre>`;
     if (input.value.type === "list") return `<ul class="list">${input.value.items.map((i) => `<li>${esc(sealedEscape(i))}</li>`).join("")}</ul>`;
     return `<dl class="rows">${input.value.rows.map((r) => `<dt>${esc(sealedEscape(r.label))}</dt><dd>${valueHtml(sealedEscape(r.value, r.name === true))}</dd>`).join("")}</dl>`;
-  })();
+  })(drawn);
   return page(input, body, `seal-${input.field}`, true, SIZE_SCRIPT);
+}
+
+/** A picture a card carries, as a picture (its bytes are the card's own, checked to be base64 of a plain picture kind). */
+function pictureHtml(p: { mime: string; data: string }): string {
+  return `<img class="picture" alt="A picture on this card" style="max-width:100%;border-radius:8px" src="data:${esc(p.mime)};base64,${esc(p.data)}">`;
 }
 
 
@@ -189,6 +197,7 @@ export function summaryFieldPage(input: { cardId: string; token: string; field: 
  *  and when the model asked for it under another name that is said beside it. Every word escaped. */
 export function askHtml(s: CardSummary): string {
   const e = (t: string) => esc(sealedEscape(t));
+  if (s.ask !== undefined) return `${e(s.ask)}${s.note !== undefined ? ` <span class="note">${e(s.note)}</span>` : ""}`;
   const many = s.count !== undefined && s.count > 1;
   const target = s.target === undefined ? "" : many ? ` ${s.count} files, the first <b class="target">${e(s.target)}</b>` : ` <b class="target">${e(s.target)}</b>`;
   const asked = s.asked !== undefined ? ` <span class="note">(asked as ${e(s.asked)})</span>` : "";
@@ -401,16 +410,24 @@ export function ownCardPage(input: {
    *  engine set, the person free to change them. The answer carries exactly the ticked ids. A card whose boxes can't be drawn whole
    *  (two that read the same, a repeated id, a box with no name) offers no Approve. */
   children?: readonly { id: string; label: unknown; checked: boolean }[];
+  /** The card in the engine's own words: its sentence and each field's heading. */
+  say?: CardSay;
   /** A plugin's OK card or update card: the page offers a Review (the owner's ruling, 2026-11-13), advice the app
    *  fetches for this page alone and shows as text; it never answers the card. */
   reviewable?: boolean;
 }): string {
   // The fields in the core's own order (§5.5), read at once.
-  const fields = CARD_FIELD_ORDER.filter((name) => {
-    const v = input.fields[name] as SealedValue | undefined;
-    return v !== undefined && typeof v === "object" && typeof v.type === "string";
-  });
-  const bit = (name: string, value: SealedValue, extra = ""): string => {
+  const fields = [...CARD_FIELD_ORDER.filter((name) => input.fields[name] !== undefined), ...cardFieldNames(input.fields).filter((name) => !(CARD_FIELD_ORDER as readonly string[]).includes(name))];
+  // A field this build has no name for is shown at once, under the engine's heading or its own name as words, never only behind the control.
+  const unknown = fields.filter((name) => !(CARD_FIELD_NAMES as readonly string[]).includes(name));
+  // Each value as something to draw, whatever its shape (`readableValue`); a picture stays one all the way to `bit`.
+  const at = (name: string): SealedValue => readableValue(input.fields[name]) as SealedValue;
+  const headingOf = (name: string, value: SealedValue): string => (input.say !== undefined ? fieldLabel(name, input.say.labels)
+    : name === "detail" && value.type !== "code" ? DETAIL_ROWS_TITLE : FIELD_TITLES[name] ?? fieldLabel(name));
+  const bit = (name: string, raw: SealedValue, extra = ""): string => {
+    const drawn = readableValue(raw);
+    if (drawn.type === "picture") return `<section class="field${extra}" data-name="${esc(name)}"><h3 class="fname">${esc(sealedEscape(headingOf(name, raw)))}</h3>${pictureHtml(drawn)}</section>`;
+    const value: SealedValue = drawn;
     const sealedNow = (text: string): string => sealedEscape(text);
     const body = value.type === "text"
       ? `<p class="text">${esc(sealedNow(value.text))}</p>`
@@ -419,9 +436,9 @@ export function ownCardPage(input: {
         : value.type === "list"
           ? `<ul class="list">${value.items.map((i) => `<li>${esc(sealedNow(i))}</li>`).join("")}</ul>`
           : `<dl class="rows">${value.rows.map((r) => `<dt>${esc(sealedNow(r.label))}</dt><dd>${valueHtml(sealedEscape(r.value, r.name === true))}</dd>`).join("")}</dl>`;
-    return `<section class="field${extra}" data-name="${esc(name)}"><h3 class="fname">${esc(name === "detail" && value.type !== "code" ? DETAIL_ROWS_TITLE : FIELD_TITLES[name] ?? name)}</h3>${body}</section>`;
+    return `<section class="field${extra}" data-name="${esc(name)}"><h3 class="fname">${esc(sealedEscape(headingOf(name, value)))}</h3>${body}</section>`;
   };
-  const bits = fields.map((name) => bit(name, input.fields[name] as SealedValue)).join("\n");
+  const bits = fields.map((name) => bit(name, at(name))).join("\n");
   // Deny first, then an "always" approve, then the plain approve last, where the eye ends.
   const kids = drawChildren(input.children);
   // A card whose boxes can't be drawn whole is never approved from here: its Deny stays (a no grants nothing).
@@ -430,6 +447,8 @@ export function ownCardPage(input: {
   const several = offered.filter((o) => o.kind === "approve" && o.remember !== "always").length > 1;
   const ordered = several ? orderCardOptions(offered) : [
     ...offered.filter((o) => o.kind === "deny"),
+    // An answer of a kind this build doesn't know keeps its own label and answers with its own id.
+    ...offered.filter((o) => o.kind !== "deny" && o.kind !== "approve"),
     ...offered.filter((o) => o.kind === "approve" && o.remember === "always"),
     ...offered.filter((o) => o.kind === "approve" && o.remember !== "always"),
   ];
@@ -443,19 +462,19 @@ export function ownCardPage(input: {
   const source = input.fields.source as { type: "text"; text: string } | undefined;
   const who = typeof source?.text === "string" ? input.who?.bot ?? input.who?.pluginId : undefined;
   const footnote = who === undefined ? "" : `<p class="who" data-who="${esc(input.who?.bot !== undefined ? "bot" : "plugin")}">${esc(sealedEscape(who))}</p>`;
-  const titleField = input.fields.title as SealedValue | undefined;
+  const titleField = input.fields.title === undefined ? undefined : at("title");
   const title = titleField?.type === "text" ? titleField.text : undefined;
-  const sub = [title, input.computer ?? undefined].filter((t): t is string => typeof t === "string" && t !== "").map((t) => esc(sealedEscape(t))).join(" · ");
+  const sub = (input.summary?.ask !== undefined ? [] : [title, input.computer ?? undefined]).filter((t): t is string => typeof t === "string" && t !== "").map((t) => esc(sealedEscape(t))).join(" · ");
   const head = input.summary !== undefined
     ? `<p class="ask">${askHtml(input.summary)}</p>${sub === "" ? "" : `<p class="sub">${sub}</p>`}`
-    : `<p class="ask">${title !== undefined ? esc(sealedEscape(title)) : "A request"}</p>${input.computer ? `<p class="sub">${esc(sealedEscape(input.computer))}</p>` : ""}`;
+    : `<p class="ask">${title !== undefined ? esc(sealedEscape(title)) : esc(sealedEscape(input.say?.ask ?? "A request"))}</p>${input.computer ? `<p class="sub">${esc(sealedEscape(input.computer))}</p>` : ""}`;
   // A summarised card keeps its fields behind one control. Any other card shows its title, the ONE thing it asks about
   // (`mainFieldNames`: the files, the link, the command, what it asks) and its buttons; every other field sits behind the
   // same control, and a main item that was cut for the first look is there whole. Its title and place are already in the
   // head, so a card with nothing else has no control.
   const present = new Set<string>(fields);
-  const mains = input.summary !== undefined ? [] : mainFieldNames((name) => present.has(name));
-  const views = new Map(mains.map((name) => [name, mainView(name, input.fields[name] as SealedValue)] as const));
+  const mains = input.summary !== undefined ? [] : [...mainFieldNames((name) => present.has(name)), ...unknown];
+  const views = new Map(mains.map((name) => [name, unknown.includes(name) ? { value: at(name), cut: false } : mainView(name, at(name))] as const));
   const anyCut = [...views.values()].some((v) => v.cut);
   const behind = fields.filter((name) => !views.has(name) || views.get(name)!.cut);
   // The title and the place the head already says whole are not a reason for a control of their own.
@@ -465,7 +484,7 @@ export function ownCardPage(input: {
   const main = mains.length === 0 ? "" : `${shortenedNote}<div class="mainitem">${mains.map((name) => bit(name, views.get(name)!.value, " main")).join("\n")}</div>`;
   const all = input.summary !== undefined
     ? `<details class="all"><summary>Show everything this approves</summary>\n${bits}\n</details>`
-    : !worthOpening ? "" : `<details class="all"><summary>Show everything this approves</summary>\n${behind.map((name) => bit(name, input.fields[name] as SealedValue)).join("\n")}\n</details>`;
+    : !worthOpening ? "" : `<details class="all"><summary>Show everything this approves</summary>\n${behind.map((name) => bit(name, at(name))).join("\n")}\n</details>`;
   const preview = input.summary !== undefined ? previewHtml(input.summary) : main;
   // A device's add card (the engine's own sentence and rows, `pairCardOf`): the four words large and numbered, one to a line, with the other
   // device's name and kind in view; nothing behind a control. Any other card keeps the page above.

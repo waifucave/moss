@@ -7,7 +7,6 @@ import com.waifucave.moss.phone.client.EngineClient
 import com.waifucave.moss.phone.model.*
 import com.waifucave.moss.phone.ui.CHILDREN_FIELD
 import com.waifucave.moss.phone.ui.cutFields
-import com.waifucave.moss.phone.ui.drawable
 import kotlinx.coroutines.CancellationException
 
 /** Why a card on the screen can no longer be answered. */
@@ -172,9 +171,9 @@ class CardsModel(
     fun allBoxesSeen(card: Card): Boolean =
         CHILDREN_FIELD !in card.cutFields() || (boxesSeen[card.id + "#" + card.hash] ?: emptySet()).containsAll(card.children.map { it.id })
 
-    /** What an answer carries: with an approve, the ticked checkboxes (in the card's order); with a deny, none. */
+    /** What an answer carries: a no, nothing; any other, the ticked checkboxes (in the card's order). */
     fun childrenFor(card: Card, option: CardOption): List<String> =
-        if (option.kind != CardOption.Kind.approve) emptyList() else card.children.map { it.id }.filter { isTicked(it, card) }
+        if (option.kind == CardOption.Kind.deny) emptyList() else card.children.map { it.id }.filter { isTicked(it, card) }
 
     suspend fun answer(card: Card, option: CardOption) {
         if (card.id in answering || note(card) != null) return
@@ -182,11 +181,11 @@ class CardsModel(
         fun refuse(why: String) { refusals = refusals + (card.id to why) }
         // Inside the wait: refused, whatever the screen drew (a second tap after the card above it went).
         if (waitLeft(card) > 0) return refuse("Wait a moment: this card just moved.")
-        // A card this phone can't show whole (a field it can't draw, children, too much) is answered on the computer.
-        if (!card.drawable()) return refuse("Answer this one on your environment.")
+        // A broken card is only ever refused; it says what is wrong.
+        if (card.broken != null && option.kind != CardOption.Kind.deny) return refuse("This card can't be approved. ${card.broken}")
         // A refusal never waits to be read (only the moment above): saying no must always be possible. An approval waits
         // until every cut part was opened and the screen has shown the values whole.
-        if (option.kind == CardOption.Kind.approve) {
+        if (option.kind != CardOption.Kind.deny) {
             if ((card.cutFields() - openedOn(card)).isNotEmpty()) return refuse("Open the rest first: some of this card is cut short.")
             if (!allBoxesSeen(card)) return refuse("Scroll through every checkbox first.")
             if (card.id + "#" + card.hash !in seenWhole) return refuse("Scroll to the end of the card first.")

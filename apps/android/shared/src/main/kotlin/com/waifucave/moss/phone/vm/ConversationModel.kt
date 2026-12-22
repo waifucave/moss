@@ -469,8 +469,6 @@ class ConversationModel(
      */
     suspend fun answerQuestion(callId: String, answers: Map<String, String>): Boolean {
         val q = drawn(callId) ?: return false
-        // Questions that read the same would share one answer: never answered here.
-        if (!q.answerableHere) { errorText = SAME_TEXT; return false }
         return try { client.answerQuestion(sessionID, q, answers); question = null; errorText = null; true }
         catch (e: CancellationException) { throw e } catch (e: Exception) { failedOn(q); false }
     }

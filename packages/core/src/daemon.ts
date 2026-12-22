@@ -350,6 +350,7 @@ import { startModelPlugins, type StartModelPluginsOptions, type StartedModelPlug
 import { accountTokenSource } from "./identity/account-tokens";
 import { userEndpointOf } from "./runtime-sdk/model-plugins/user-endpoint";
 import { createOAuthRenewal } from "./runtime-sdk/model-plugins/oauth-renewal";
+import { trustedTitleName } from "./approvals/title-name";
 import { isBundledMoss } from "./runtime-sdk/model-plugins/load";
 import { createHostCredentialBroker, type ProviderRefresher } from "./runtime-sdk/host-credentials";
 import { botApprovalsFrom, botProviderFill } from "./runtime-sdk/turn-loop/provider-fill";
@@ -5796,7 +5797,13 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
           agentStart: agentStartPolicy({
             contained: async (backend) => (await agents()?.manager.isContainedBackend(backend)) === true,
             // A definition inside another bot (`own-bot`, its own or its plugin's) isn't this bot's to start (§5.5).
-            backends: agentBackendIds, definition: (ctx, name) => agentDefinitionOf(registry, name, (pluginId, entryScope) => partsServe(registry, pluginId, { kind: ctx.kind, ...(ctx.botId === undefined ? {} : { bot: ctx.botId }) }, entryScope)), starts: agentStarts,
+            backends: agentBackendIds,
+            // The agent by its own name in the start card's sentence, where it is one of MOSS's own plugins' (title-name.ts).
+            name: (backend) => {
+              const b = agents()?.backends().find((x) => x.id === backend) as { name?: string; pluginId?: string } | undefined;
+              return b?.name === undefined || b.pluginId === undefined ? undefined : trustedTitleName({ kind: "plugin", record: registry.get(b.pluginId) }, b.name);
+            },
+            definition: (ctx, name) => agentDefinitionOf(registry, name, (pluginId, entryScope) => partsServe(registry, pluginId, { kind: ctx.kind, ...(ctx.botId === undefined ? {} : { bot: ctx.botId }) }, entryScope)), starts: agentStarts,
             running: (bot) => agents()?.manager.running(bot) ?? 0,
           }),
           // A refused Agent start leaves one engine record in the conversation, for the person (`agent_start_refused`).

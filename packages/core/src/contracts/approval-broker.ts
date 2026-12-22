@@ -48,6 +48,7 @@
 //    `boundCardRecord` hands the approved record to whoever takes it as proof (the computer registry's
 //    `{ via: "card" }` raise), which checks it binds exactly its own call: a card answered for one binding never
 //    proves another.
+import type { CardWords } from "../approvals/card-words";
 import {
   type Card, type CardAnswerProof, type CardFieldName, type CardKind, type CardMeta, type CardOption, type CardOutcome,
   type ChangeSubject, type MossRole, type DeviceKind, type Level, LEVELS, type SealedValue, type SignedCardAnswer,
@@ -162,6 +163,9 @@ export interface ApprovalRequest {
   children?: Card["children"];
   /** Defaults to approve and deny, plus "always" when there is a `ruleKey` (never on a bound card, rule 9). */
   options?: CardOption[];
+  /** What the requester adds to how the card is described in words (`Card.say`, approvals/card-words.ts): display only, never read
+   *  by a rule, a level or an answer. */
+  words?: CardWords;
   /** The one call the card approves (rule 9): always a card, its record the proof for exactly this call. */
   binds?: CallRequestBinding;
   /** Rule 9, for a call another computer holds (askUser: its refusal carried its own card): that computer's card

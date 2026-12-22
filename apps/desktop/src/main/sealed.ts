@@ -13,7 +13,7 @@
 // self-expires with a mint's own band (a reader takes their time), and the core's own `card.answer` decides the
 // card's fate, not a local guess (S5, S6).
 import { randomBytes } from "node:crypto";
-import { CHILDREN_OWN_CARD_ONLY, cardAnswerSigningInput, checkTicks, programCardAnswerSigningInput, type AccessKind } from "@waifucave/moss-protocol";
+import { CardSay, CHILDREN_OWN_CARD_ONLY, cardAnswerSigningInput, checkTicks, programCardAnswerSigningInput, type AccessKind } from "@waifucave/moss-protocol";
 import type { TokenValue } from "@waifucave/moss-plugin-sdk";
 import { PRESS_BOUND_MS, PressBound, type FreshVerdict, type NoneWhy, type PressRef } from "./press-bound";
 
@@ -43,6 +43,8 @@ export interface SealedCard {
   /** A plugin OK's (or a group card's) checkboxes, as the core sent them: drawn only on the app's own card page, where the person may change
    *  the ticks, and answered with exactly the ticked ids (`checkTicks`). */
   children?: readonly { id: string; label: unknown; checked: boolean }[];
+  /** The card in the engine's own words (`Card.say`), as it sent them: inside the hash the answer covers. */
+  say?: CardSay;
 }
 
 /** The answer's signature comes from the answer key: the app is the signer of its own frames' answers. */
@@ -151,7 +153,7 @@ export class SealedFrames {
       id: c.id, kind: String(c.kind ?? "tool"), ...(typeof c.change === "string" ? { change: c.change } : {}), computer: c.computer ?? null, session: c.session, bot: c.bot,
       pluginId: c.pluginId, ...(Array.isArray(c.ownedBy) ? { ownedBy: c.ownedBy.filter((x): x is string => typeof x === "string") } : {}), origin: String(c.origin ?? "user"), issuedAt: Number(c.issuedAt ?? this.now()),
       expiresAt: c.expiresAt == null ? null : Number(c.expiresAt), hash: c.hash, fields: c.fields ?? {}, options: c.options,
-      ...(Array.isArray(c.children) ? { children: c.children } : {}),
+      ...(Array.isArray(c.children) ? { children: c.children } : {}), ...sayOf(c.say),
       ...(c.access === "app" || c.access === "foreground" ? { access: c.access } : {}), ...(typeof c.accessRow === "string" ? { accessRow: c.accessRow } : {}),
     });
   }
@@ -498,6 +500,12 @@ export class SealedFrames {
 function bindKey(k: FrameKey): string {
   const f = "parent" in k ? k.parent : k.main;
   return ("parent" in k ? "p:" : "m:") + `${f.processId}:${f.routingId}`;
+}
+
+/** The engine's words for a card, taken only as the protocol has them; anything else leaves the card to this app's own headings. */
+function sayOf(say: unknown): { say?: CardSay } {
+  const r = say === undefined ? undefined : CardSay.safeParse(say);
+  return r?.success === true ? { say: r.data } : {};
 }
 
 /** The proof carries the card's content the hash binds (B's contract), never the app-side extras. */

@@ -7,7 +7,7 @@ import { cardGeometry, ISLAND, islandRect, stripRect, topInset, waitingRect, typ
 import { FLUID } from "./model/fluid";
 import { MORPH } from "./model/morph";
 import { NEEDS_YOU, tabState } from "./model/tabs";
-import { APP_ACCESS, APPROVAL, APPROVAL_2, APPROVAL_ALWAYS, LINK, NOTCH, NO_NOTCH, QUESTION, QUESTIONS_2, SEALED } from "./fixtures";
+import { APP_ACCESS, APPROVAL, APPROVAL_2, APPROVAL_ALWAYS, APPROVAL_START, LINK, NOTCH, NO_NOTCH, QUESTION, QUESTIONS_2, SEALED } from "./fixtures";
 import { QuestionCardContent, SealedCardContent } from "./ui/CardContent";
 import { LiquidCard } from "./ui/Liquid";
 import { NeedsYou, OpenIsland } from "./ui/OpenIsland";
@@ -231,6 +231,14 @@ export const ISLAND_STORIES: Story[] = [
     height: 240,
     sealed: { visible: 5 },
     render: () => <Desktop shape={NOTCH} width={W} height={240}><Strip shape={NOTCH} counts={{ waiting: 1, working: 0 }} /><MeasuredCard content={<SealedCardContent card={APP_ACCESS} open />} /></Desktop>,
+  },
+  {
+    id: "island/card-approval-start",
+    title: "Card on top: a bot asks to start a coding agent, in plain words",
+    width: W,
+    height: 360,
+    sealed: { visible: 7 },
+    render: () => <Desktop shape={NOTCH} width={W} height={360}><Strip shape={NOTCH} counts={{ waiting: 1, working: 0 }} /><MeasuredCard content={<SealedCardContent card={APPROVAL_START} />} /></Desktop>,
   },
   {
     id: "island/card-link",

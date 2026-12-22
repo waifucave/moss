@@ -134,7 +134,7 @@ public struct ConversationScreen: View {
                     }
                     let pending = waitingCards
                     ForEach(pending) { card in
-                        CardView(card: card, in: cards)
+                        CardView(card: card, in: cards, accent: CardPalette.customPin(topBot?.face?.color) ?? replyInterface.accent)
                             .padding(.top, card.id == pending.first?.id ? ChatRhythm.extra(after: model.messages.last?.role, before: .bot) : 0)
                             .id(card.id)
                     }

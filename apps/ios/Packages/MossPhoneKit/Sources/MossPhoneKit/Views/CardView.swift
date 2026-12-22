@@ -1,6 +1,9 @@
 import SwiftUI
 
-/// A pending card: small, never raw JSON. Its title, what it asks, the command or paths it covers, and its sealed buttons.
+/// A pending card: small, never raw JSON. One plain sentence of what is asked, the parts it is about, and its answers.
+///
+/// Known or not, a card is drawn from what it holds (`Card.read`): every field under a heading, every answer a button. The engine's own
+/// words (`Card.say`) come first; without them this phone's. Only a broken card offers no approval, and says what is wrong.
 public struct CardView: View {
     let card: Card
     let busy: Bool
@@ -22,6 +25,10 @@ public struct CardView: View {
     var onTick: (String) -> Void = { _ in }
     /// The report that one box of an opened cut list has been on screen (box id, surface).
     var onBoxSeen: (String, String) -> Void = { _, _ in }
+    /// The bot's own colour (`CardPalette`), which its card's approvals wear as its other cards do; nil: the plain one.
+    var accent: String?
+    /// "Show everything": the fields the sentence already says, and a title it stands for.
+    @State private var everything = false
     @Environment(\.nowMs) private var nowOverride
     @Environment(\.dynamicTypeSize) private var typeSize
 
@@ -34,7 +41,7 @@ public struct CardView: View {
         self.onAnswer = onAnswer; self.onSettle = onSettle
     }
     /// A convenience for the cards a `CardsModel` holds: its gates, its opened fields, its answer.
-    public init(card: Card, in model: CardsModel) {
+    public init(card: Card, in model: CardsModel, accent: String? = nil) {
         self.init(card: card, busy: model.answering.contains(card.id), note: model.note(for: card), ready: { model.mayAnswer(card, with: $0) },
                   opened: model.opened[card.id] ?? [], onOpen: { model.open($0, of: card) },
                   waitReason: model.waitReason(card), onSighted: { model.sighted(card, on: $0) }, onReadEnd: { model.readEnd($0, of: card, on: $1) },
@@ -43,6 +50,7 @@ public struct CardView: View {
         self.ticked = { model.isTicked($0, of: card) }
         self.onTick = { model.toggle($0, of: card) }
         self.onBoxSeen = { model.boxSeen($0, of: card, on: $1) }
+        self.accent = accent
     }
     private var unopened: Int { card.cutFields.subtracting(opened).count }
 
@@ -51,14 +59,21 @@ public struct CardView: View {
             VStack(alignment: .leading, spacing: 4) {
                 // The heading counts as seen by its first line, wholly inside what the bars leave visible: what follows
                 // down to the buttons is passed on the way to them.
-                Text(Sealed.visible(card.title)).font(.headline)
+                Text(Sealed.visible(card.heading)).font(.headline).fixedSize(horizontal: false, vertical: true)
                     .overlay(alignment: .top) { Color.clear.frame(height: 12).whenSeen(onSighted).id(card.hash) }
-                if let what = card.what { cutText(what, name: "what", limit: Card.Cut.text).font(.subheadline).foregroundStyle(Theme.subtle) }
+                ForEach(card.lines, id: \.self) { name in
+                    if case .text(let t)? = card.fields[name] { cutText(t, name: name, limit: Card.Cut.text).font(.subheadline).foregroundStyle(Theme.subtle) }
+                }
             }
-            ForEach(shownFields, id: \.0) { name, value in
-                field(name, value)
+            ForEach(card.bodyFields, id: \.self) { name in
+                if let value = card.shown(name) { field(name, value, open: opened.contains(name)) }
             }
             if let kids = card.children, !kids.isEmpty { checkboxes(kids) }
+            if everything {
+                ForEach(behind, id: \.self) { name in
+                    if let value = card.shown(name) { field(name, value, open: true) }
+                }
+            }
             footer
             if let note {
                 VStack(alignment: .leading, spacing: 8) {
@@ -67,33 +82,16 @@ public struct CardView: View {
                     Button { onSettle() } label: { Text(note == .failed ? "Try again" : "Dismiss").frame(maxWidth: .infinity) }
                         .buttonStyle(.bordered).tint(.primary)
                 }
-            } else if !card.drawnWhole {
-                // A field this phone doesn't know how to draw: what the person would approve isn't all on screen.
-                Label("Answer on another environment. This phone can’t show the whole card.", moss: .monitor)
-                    .font(.footnote).foregroundStyle(Theme.subtle).fixedSize(horizontal: false, vertical: true)
             } else {
-                // Why the buttons wait, in one line, never silently: what is approved is what was on screen.
-                if let why = waitReason ?? (unopened > 0 ? (unopened == 1 ? "Open the part cut short above first." : "Open the \(unopened) parts cut short above first.") : nil) {
+                if let broken = card.broken {
+                    // Broken data: what is wrong, and a no, so nobody keeps waiting on it.
+                    Label("This card can’t be approved. \(broken)", moss: .alert)
+                        .font(.footnote).foregroundStyle(Theme.subtle).fixedSize(horizontal: false, vertical: true)
+                } else if let why = waitReason ?? (unopened > 0 ? (unopened == 1 ? "Open the part cut short above first." : "Open the \(unopened) parts cut short above first.") : nil) {
+                    // Why the buttons wait, in one line, never silently: what is approved is what was on screen.
                     Label(why, moss: .hand).font(.footnote).foregroundStyle(Theme.subtle).fixedSize(horizontal: false, vertical: true)
                 }
-                (card.options.count > 2 ? AnyLayout(VStackLayout(spacing: 8)) : AnyLayout(HStackLayout(spacing: 8))) {
-                    ForEach(card.options) { option in
-                        // With two plain approvals the first ("Just this change") is the one filled button; the other approval is
-                        // outlined in the accent and the refusal is quiet: no two buttons look alike, and the narrow answer leads.
-                        // This mirrors `isSecondaryApprove` in packages/protocol/src/card-order.ts; a change there does not reach the phone by itself.
-                        let plain = card.options.filter { $0.kind == .approve && !$0.rememberAlways }
-                        let primary = plain.count > 1 && option.id == plain.first?.id
-                        Button { onAnswer(option) } label: {
-                            Text(Sealed.visible(option.label)).frame(maxWidth: .infinity)
-                        }
-                        .modifier(CardButtonLook(filled: primary))
-                        .tint(option.kind == .approve ? Theme.accent : Theme.subtle)
-                        .controlSize(.regular)
-                        .disabled(busy || !ready(option) || (option.kind == .approve && unopened > 0))
-                        .accessibilityLabel(option.rememberAlways ? "\(option.label), and remember" : option.label)
-                        .accessibilityHint(option.kind == .approve ? "Approves this request" : "Refuses this request")
-                    }
-                }
+                answers
             }
         }
         .padding(14)
@@ -103,49 +101,120 @@ public struct CardView: View {
         .accessibilityElement(children: .contain)
     }
 
-    /// Every field the protocol lists (`CARD_FIELD_NAMES`) after the heading's two, in the desktop's order; `computer` sits in the footer.
-    private var shownFields: [(String, SealedValue)] {
-        Card.bodyFields.compactMap { name in card.fields[name].map { (name, $0) } }
+    /// What "Show everything" adds: the fields the sentence says already, and the title it stands for.
+    private var behind: [String] {
+        guard let say = card.say else { return card.saidNames.filter { $0 != "computer" } }
+        return card.saidNames.filter { $0 != "title" || card.title != say.ask }
     }
 
-    @ViewBuilder private func field(_ name: String, _ value: SealedValue) -> some View {
-        switch value {
-        case .text(let t):
-            if name == "computer" { EmptyView() }   // shown in the footer
-            else { labelled(name) { cutText(t, name: name, limit: Card.Cut.text).font(.callout) } }
-        case .code(let c, _):
-            labelled(name) {
-                cutText(c, name: name, limit: Card.Cut.code)
+    /// The card's answers, each a button under its own label. A broken card keeps its refusals alone, or a "Not now" that puts it away.
+    @ViewBuilder private var answers: some View {
+        let options = card.broken == nil ? card.options : card.options.filter { $0.kind == .deny }
+        if options.isEmpty {
+            Button { onSettle() } label: { Text("Not now").frame(maxWidth: .infinity) }.buttonStyle(.bordered).tint(Theme.subtle)
+        } else {
+            (options.count > 2 || card.always != nil || typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(spacing: 8)) : AnyLayout(HStackLayout(spacing: 8))) {
+                ForEach(options) { option in
+                    // With two plain approvals the first ("Just this change") is the one filled button; the other approval is
+                    // outlined in the accent and the refusal is quiet: no two buttons look alike, and the narrow answer leads.
+                    // This mirrors `isSecondaryApprove` in packages/protocol/src/card-order.ts; a change there does not reach the phone by itself.
+                    let plain = options.filter { $0.kind == .approve && !$0.rememberAlways }
+                    let primary = plain.count > 1 && option.id == plain.first?.id
+                    let quiet = option.kind == .deny
+                    VStack(alignment: .leading, spacing: 4) {
+                        Button { onAnswer(option) } label: {
+                            Text(Sealed.visible(option.label)).frame(maxWidth: .infinity)
+                                .foregroundStyle(primary ? CardPalette.reply(accent, .ink) : quiet ? Theme.subtle : Color.primary)
+                        }
+                        .modifier(CardButtonLook(filled: primary))
+                        .tint(quiet ? Theme.subtle : CardPalette.reply(accent))
+                        .controlSize(.regular)
+                        .disabled(busy || !ready(option) || (!quiet && unopened > 0))
+                        .accessibilityLabel(option.rememberAlways ? "\(option.label), and remember" : option.label)
+                        .accessibilityHint(option.kind == .approve ? "Approves this request" : quiet ? "Refuses this request" : "Answers this request")
+                        // What "Always" keeps belongs to that answer: one plain line right under it.
+                        if option.rememberAlways, let always = card.always {
+                            Text(Sealed.visible(always)).font(.footnote).foregroundStyle(Theme.subtle)
+                                .fixedSize(horizontal: false, vertical: true).padding(.horizontal, 2).padding(.bottom, 2)
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    @ViewBuilder private func field(_ name: String, _ value: SealedValue, open: Bool) -> some View {
+        labelled(name) {
+            switch value {
+            case .text(let t): cutText(t, name: name, limit: Card.Cut.text, open: open).font(.callout)
+            // Words that came as code (a task, instructions) read as words.
+            case .code(let c, _) where value.isProse: cutText(c, name: name, limit: Card.Cut.text, open: open).font(.callout)
+            case .code(let c, _):
+                cutText(c, name: name, limit: Card.Cut.code, open: open)
                     .font(.system(.footnote, design: .monospaced))
                     .padding(10)
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .background(Color(uiColor: .secondarySystemBackground), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
-            }
-        case .list(let items):
-            labelled(name) {
-                VStack(alignment: .leading, spacing: 2) {
-                    let open = opened.contains(name) || items.count <= Card.Cut.items
+            case .list(let items):
+                VStack(alignment: .leading, spacing: 4) {
                     ForEach(Array((open ? items : Array(items.prefix(Card.Cut.items))).enumerated()), id: \.offset) { _, i in
-                        Text(Sealed.visible(i)).font(.system(.footnote, design: .monospaced))
+                        whole(open ? Sealed.visible(i) : Sealed.cut(i, limit: Card.Cut.line).shown).font(.callout)
                     }
-                    if !open { showAll(name, "Cut short: \(items.count - Card.Cut.items) more. Show all \(items.count)") }
+                    if !open && Card.isCut(value) {
+                        showAll(name, items.count > Card.Cut.items ? "Cut short: \(items.count - Card.Cut.items) more. Show all \(items.count)" : "Cut short. Show all")
+                    }
                     endMarker(name)
                 }
-            }
-        case .rows(let rows):
-            labelled(name) { VStack(alignment: .leading, spacing: 4) {
-                let open = opened.contains(name) || rows.count <= Card.Cut.items
-                ForEach(Array((open ? rows : Array(rows.prefix(Card.Cut.items))).enumerated()), id: \.offset) { _, r in
-                    (typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading, spacing: 0)) : AnyLayout(HStackLayout(alignment: .firstTextBaseline))) {
-                        Text(name == "rule" && r.label == "computers" ? "Environments" : Sealed.visible(r.label)).foregroundStyle(Theme.subtle)
-                        if !typeSize.isAccessibilitySize { Spacer(minLength: 12) }
-                        Text(Sealed.visible(r.value)).multilineTextAlignment(typeSize.isAccessibilitySize ? .leading : .trailing)
-                    }.font(.callout)
+            case .rows(let rows):
+                VStack(alignment: .leading, spacing: 6) {
+                    ForEach(Array((open ? rows : Array(rows.prefix(Card.Cut.items))).enumerated()), id: \.offset) { _, r in row(r, open: open) }
+                    if !open && Card.isCut(value) {
+                        showAll(name, rows.count > Card.Cut.items ? "Cut short: \(rows.count - Card.Cut.items) more. Show all \(rows.count)" : "Cut short. Show all")
+                    }
+                    endMarker(name)
                 }
-                if !open { showAll(name, "Cut short: \(rows.count - Card.Cut.items) more. Show all \(rows.count)") }
-                endMarker(name)
-            } }
+            case .picture(let mime, let data):
+                if let image = UIImage(data: data) {
+                    Image(uiImage: image).resizable().scaledToFit().frame(maxWidth: .infinity, maxHeight: 320, alignment: .leading)
+                        .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+                        .accessibilityLabel(Text(card.label(name)))
+                } else {
+                    // Said, never left out: the bytes aren't a picture this phone can open.
+                    Text("A picture that doesn’t open (\(mime), \(data.count) bytes)").font(.callout)
+                }
+            }
         }
+    }
+
+    /// One row: its label beside a short value, above a long one.
+    private func row(_ r: SealedValue.Row, open: Bool) -> some View {
+        let value = open ? Sealed.visible(r.value) : Sealed.cut(r.value, limit: Card.Cut.line).shown
+        let stacked = typeSize.isAccessibilitySize || r.value.count > 28 || r.value.contains("\n")
+        return (stacked ? AnyLayout(VStackLayout(alignment: .leading, spacing: 1)) : AnyLayout(HStackLayout(alignment: .firstTextBaseline))) {
+            Text(Sealed.visible(r.label)).foregroundStyle(Theme.subtle)
+            if !stacked { Spacer(minLength: 12) }
+            whole(value).multilineTextAlignment(stacked ? .leading : .trailing)
+        }.font(.callout)
+    }
+
+    /// A text of any length, whole: past what one text layer holds it is laid out in pieces, cut only at a line's end (or a space).
+    @ViewBuilder private func whole(_ s: String) -> some View {
+        let pieces = Self.pieces(s)
+        if pieces.count == 1 { Text(s) } else {
+            VStack(alignment: .leading, spacing: 0) { ForEach(Array(pieces.enumerated()), id: \.offset) { _, p in Text(p) } }
+        }
+    }
+    static func pieces(_ s: String, size: Int = 2_000) -> [String] {
+        guard s.count > size else { return [s] }
+        var out: [String] = [], rest = Substring(s)
+        while rest.count > size {
+            let head = rest.prefix(size)
+            if let cut = head.lastIndex(where: \.isNewline) ?? head.lastIndex(of: " ") {
+                out.append(String(head[..<cut])); rest = rest[rest.index(after: cut)...]
+            } else { out.append(String(head)); rest = rest.dropFirst(size) }
+        }
+        out.append(String(rest))
+        return out
     }
 
     /// A plugin OK's checkboxes, one per child, above the buttons (so passed on the way to them), as the desktop draws them:
@@ -153,17 +222,20 @@ public struct CardView: View {
     @ViewBuilder private func checkboxes(_ kids: [Card.Child]) -> some View {
         let name = Card.childrenField
         let open = opened.contains(name) || kids.count <= Card.Cut.items
-        labelled(name) {
+        let lines = card.childLines
+        VStack(alignment: .leading, spacing: 2) {
+            Text("Allow covers the ticked ones").font(.caption).foregroundStyle(Theme.subtle)
             VStack(alignment: .leading, spacing: 0) {
                 ForEach(open ? kids : Array(kids.prefix(Card.Cut.items)), id: \.id) { kid in
                     let on = ticked(kid.id)
+                    let line = lines[kid.id] ?? kid.id
                     Button { onTick(kid.id) } label: {
                         HStack(spacing: 10) {
                             MossGlyph(on ? .checkSquare : .square)
                                 .foregroundStyle(on ? Theme.accent : Theme.subtle).accessibilityHidden(true)
                             // One line of its own: its line breaks shown (⏎), so a label never starts a row that looks like another
                             // checkbox; a long label wraps under its own text, never in the boxes' column, and nothing of it is hidden.
-                            Text(Card.Child.oneLine(Sealed.visible(kid.label))).font(.callout).foregroundStyle(.primary).multilineTextAlignment(.leading)
+                            Text(line).font(.callout).foregroundStyle(.primary).multilineTextAlignment(.leading)
                             Spacer(minLength: 0)
                         }
                         .frame(minHeight: 44).contentShape(.rect)
@@ -171,9 +243,9 @@ public struct CardView: View {
                     .buttonStyle(.plain)
                     // In an opened cut list each box reports itself seen (whole, in a settled frame): all must be, not
                     // only the list's end, before Allow (a fast scroll could pass the middle unseen).
-                    .modifier(BoxSeen(active: opened.contains(name) && kids.count > Card.Cut.items, key: card.hash) { onBoxSeen(kid.id, $0) })
+                    .modifier(BoxSeen(active: opened.contains(name) && kids.count > Card.Cut.items, long: line.count > Card.Cut.checkboxLabel, key: card.hash) { onBoxSeen(kid.id, $0) })
                     .disabled(busy || note != nil)
-                    .accessibilityLabel(Card.Child.oneLine(Sealed.visible(kid.label)))
+                    .accessibilityLabel(line)
                     .accessibilityValue(on ? "ticked" : "not ticked")
                     .accessibilityAddTraits(on ? .isSelected : [])
                     .accessibilityIdentifier("child-\(kid.id)")
@@ -185,33 +257,32 @@ public struct CardView: View {
     }
 
     /// A box's own seen report, only where its list is opened and cut (keyed on the card's content, so new content of the
-    /// same height is reported again).
+    /// same height is reported again). A label that may be taller than the screen is seen once its last line was.
     private struct BoxSeen: ViewModifier {
         let active: Bool
+        let long: Bool
         let key: String
         let seen: (String) -> Void
         func body(content: Content) -> some View {
-            if active { content.background { Color.clear.whenSeen(seen).id(key) } } else { content }
+            if active && long { content.overlay(alignment: .bottom) { Color.clear.frame(height: 12).whenSeen(seen).id(key) } }
+            else if active { content.background { Color.clear.whenSeen(seen).id(key) } } else { content }
         }
     }
 
     private func labelled<C: View>(_ name: String, @ViewBuilder _ content: () -> C) -> some View {
         VStack(alignment: .leading, spacing: 2) {
-            if let l = Self.labels[name] { Text(l).font(.caption).foregroundStyle(Theme.subtle) }
+            Text(Sealed.visible(card.label(name))).font(.caption).foregroundStyle(Theme.subtle)
             content()
         }
     }
-    /// The desktop's words for each field (its sealed page's `FIELD_TITLES`); `rule` has none there, so it says what it is.
-    static let labels = ["command": "Command", "computer": "Environment", "risk": "Risk", "reason": "Why", "source": "From", "host": "Site",
-                         "paths": "Files", "detail": "Everything it sends", "expires": "Expires", "rule": "What Always would save",
-                         "children": "Allow covers the ticked ones"]
 
     /// A long field is cut openly: it says how much is hidden and offers the rest.
-    @ViewBuilder private func cutText(_ s: String, name: String, limit: Int) -> some View {
+    @ViewBuilder private func cutText(_ s: String, name: String, limit: Int, open: Bool? = nil) -> some View {
+        let open = open ?? opened.contains(name)
         let cut = Sealed.cut(s, limit: limit)
         VStack(alignment: .leading, spacing: 4) {
-            Text(opened.contains(name) ? Sealed.visible(s) : cut.shown)
-            if cut.hiddenCount > 0 && !opened.contains(name) { showAll(name, "Cut short: \(cut.hiddenCount) more characters. Show all") }
+            whole(open ? Sealed.visible(s) : cut.shown)
+            if cut.hiddenCount > 0 && !open { showAll(name, "Cut short: \(cut.hiddenCount) more characters. Show all") }
             endMarker(name)
         }
     }
@@ -230,13 +301,22 @@ public struct CardView: View {
         .accessibilityIdentifier("showAll-\(name)")
     }
 
-    private var footer: some View {
-        (typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading, spacing: 4)) : AnyLayout(HStackLayout(spacing: 6))) {
-            if case .text(let c)? = card.fields["computer"] { Label("on \(Sealed.visible(c))", moss: .monitor) }
-            if !typeSize.isAccessibilitySize { Spacer() }
-            if let line = expiryLine { Text(line) }
+    @ViewBuilder private var footer: some View {
+        let more = !behind.isEmpty
+        if more || card.footerComputer != nil || expiryLine != nil {
+            (typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading, spacing: 4)) : AnyLayout(HStackLayout(spacing: 6))) {
+                if let c = card.footerComputer { Label("on \(Sealed.visible(c))", moss: .monitor) }
+                if more {
+                    Button { everything.toggle() } label: {
+                        Text(everything ? "Show less" : "Show everything").underline().frame(minHeight: 44).contentShape(.rect)
+                    }
+                    .buttonStyle(.plain).accessibilityIdentifier("showEverything")
+                }
+                if !typeSize.isAccessibilitySize { Spacer(minLength: 0) }
+                if let line = expiryLine { Text(line) }
+            }
+            .font(.caption).foregroundStyle(Theme.subtle)
         }
-        .font(.caption).foregroundStyle(Theme.subtle)
     }
     private var expiryLine: String? {
         Self.expiryLine(card, note: note, now: nowOverride ?? Int64(Date().timeIntervalSince1970 * 1000))
@@ -257,7 +337,10 @@ public struct CardsScreen: View {
     /// One card alone (the one a press in Settings raised), or every pending card.
     let only: String?
     let onRetry: () -> Void
+    /// The colour of the bot whose card it is (`CardPalette`), when it is a bot's.
+    var accent: (Card) -> String? = { _ in nil }
     public init(model: CardsModel, who: @escaping (Card) -> String, only: String? = nil, onRetry: @escaping () -> Void = {}) { self.model = model; self.who = who; self.only = only; self.onRetry = onRetry }
+    init(model: CardsModel, who: @escaping (Card) -> String, only: String?, accent: @escaping (Card) -> String?) { self.init(model: model, who: who, only: only); self.accent = accent }
 
     public var body: some View {
         ScrollView {
@@ -269,7 +352,7 @@ public struct CardsScreen: View {
                     VStack(alignment: .leading, spacing: 6) {
                         Text(who(card)).font(.footnote).foregroundStyle(Theme.subtle).padding(.leading, 6)
                             .accessibilityAddTraits(.isHeader)
-                        CardView(card: card, in: model)
+                        CardView(card: card, in: model, accent: accent(card))
                     }
                 }
             }

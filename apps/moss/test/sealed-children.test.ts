@@ -70,6 +70,15 @@ const approve = (doc: Document) => doc.querySelector(".seal-button[data-kind=app
 const deny = (doc: Document) => doc.querySelector(".seal-button[data-kind=deny]")!;
 
 describe("the boxes on the app's own card", () => {
+  test("two boxes that read the same are drawn, their ids telling them apart, and Approve sends the ticked one", async () => {
+    const said: Said[] = [];
+    const doc = load(pageOf([{ id: "pack-a", label: "Mail", checked: true }, { id: "pack-b", label: "Mail", checked: false }]), said);
+    expect([...doc.querySelectorAll(".kid-line")].map((x) => x.textContent)).toEqual(["Mail (pack-a)", "Mail (pack-b)"]);
+    await ready(doc);
+    click(approve(doc));
+    await wait(FRESH_SETTLE_MS + 60);
+    expect(said).toEqual([{ option: "approve", ticks: ["pack-a"] }]);
+  });
   test("a card with no boxes draws none and Approve sends no list", async () => {
     const said: Said[] = [];
     const doc = load(pageOf(undefined), said);
@@ -118,10 +127,7 @@ describe("the boxes on the app's own card", () => {
   });
 
   test.each([
-    ["two labels that read the same", [{ id: "a", label: "Same", checked: true }, { id: "b", label: "Same", checked: true }]],
-    ["two labels that read the same once one-lined", [{ id: "a", label: "x\ny", checked: true }, { id: "b", label: "x\ry", checked: true }]],
     ["a repeated id", [{ id: "a", label: "A", checked: true }, { id: "a", label: "B", checked: true }]],
-    ["a box with no label", [{ id: "a", label: "", checked: true }, { id: "b", label: "B", checked: true }]],
   ])("%s: no boxes, no Approve, the card says why, and Deny stays", async (_n, children) => {
     const said: Said[] = [];
     const doc = load(pageOf(children), said);

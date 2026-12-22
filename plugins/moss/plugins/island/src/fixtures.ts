@@ -45,6 +45,21 @@ export const APP_ACCESS: ApprovalCard = {
   ],
 };
 
+/** A bot asks to start a coding agent: the sentence, the task as ordinary text, and what "always" keeps. */
+export const APPROVAL_START: ApprovalCard = {
+  id: "approval-5",
+  kind: "approval",
+  source: { id: "alpha", name: "Alpha" },
+  tool: true,
+  computer: "Beta",
+  issuedAt: 7,
+  options: [
+    { id: "once", kind: "approve" },
+    { id: "always", kind: "approve", remember: "always" },
+    { id: "deny", kind: "deny" },
+  ],
+};
+
 export const QUESTION: QuestionCard = {
   id: "question-1",
   kind: "question",
@@ -91,5 +106,12 @@ export const SEALED: SealedFixtures = {
     what: "Read pages on wikipedia.org",
     computer: "Studio",
     options: { once: "Allow once", always: "Always allow", deny: "Deny" },
+  },
+  "approval-5": {
+    title: "Start an agent",
+    summary: "Alpha wants to start OpenCode on Beta",
+    preview: "Write a short, fun file called hello_kitchen.md in the current folder containing a 5-line poem about cooking pasta, then reply with one sentence confirming it's done and which model you are.",
+    always: "Always: Alpha may start OpenCode on Beta",
+    options: { once: "Approve", always: "Always allow", deny: "Not now" },
   },
 };

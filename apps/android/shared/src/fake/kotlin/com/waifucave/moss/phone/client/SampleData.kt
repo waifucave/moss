@@ -346,6 +346,40 @@ object SampleData {
         options = listOf(CardOption("deny", CardOption.Kind.deny, "No"), CardOption("approve", CardOption.Kind.approve, "Yes")),
     )
 
+    /**
+     * A bot asks to start a coding agent (`approvals/bot-check.ts`), as an engine from before the cards had words sends it: what it
+     * asks comes as code, and what "Always" would keep as a table.
+     */
+    val startAgentOldCard = Card("card_start0001", "tool", computer = "Beta", session = "s_alpha", bot = "alpha", origin = "user",
+        issuedAt = ago(20), expiresAt = Long.MAX_VALUE, hash = "4".repeat(64),
+        fields = linkedMapOf(
+            "title" to SealedValue.Text("Start an agent"),
+            "what" to SealedValue.Code("Start opencode: a coding agent outside MOSS's sandbox"),
+            "detail" to SealedValue.Code(START_AGENT_TASK),
+            "computer" to SealedValue.Code("Beta"),
+            "rule" to SealedValue.Rows(listOf(SealedValue.Row("kind", "tool"), SealedValue.Row("target", "Start opencode"), SealedValue.Row("bot", "alpha"), SealedValue.Row("computers", "Beta"))),
+        ),
+        options = listOf(CardOption("approve", CardOption.Kind.approve, "Approve"), CardOption("always", CardOption.Kind.approve, "Always allow", true), CardOption("deny", CardOption.Kind.deny, "Not now")),
+    )
+    /** The same card from an engine that says it in words (`Card.say`). */
+    val startAgentCard = startAgentOldCard.copy(id = "card_start0002", hash = "5".repeat(64),
+        fields = startAgentOldCard.fields + mapOf("what" to SealedValue.Text("A coding agent works outside MOSS's sandbox."), "detail" to SealedValue.Code(START_AGENT_TASK, "text")),
+        say = CardSay("Alpha wants to start OpenCode on Beta", mapOf("title" to "Request", "what" to "Good to know", "computer" to "Environment", "detail" to "What it is asked to do", "rule" to "What Always keeps"),
+            "Always: Alpha may start OpenCode on Beta", setOf("computer", "rule", "title")))
+    /** A card of things no build has heard of, as the client reads it from a newer engine: a kind, fields, shapes and an answer of its own. */
+    val inventedCard = Card("card_newkind01", "moon-landing", computer = "Beta", session = "s_alpha", bot = "alpha", origin = "user",
+        issuedAt = ago(20), expiresAt = Long.MAX_VALUE, hash = "6".repeat(64),
+        fields = linkedMapOf(
+            "title" to SealedValue.Text("Book the picnic?"),
+            "spot" to SealedValue.Rows(listOf(SealedValue.Row("Name", "The meadow by the lake"), SealedValue.Row("Seats › Adults", "4"), SealedValue.Row("Seats › Children", "2"), SealedValue.Row("Type", "place"))),
+            "menu" to SealedValue.ListOf(listOf("Tomato focaccia", "Lemon pasta salad", "Peaches")),
+            "weather" to SealedValue.Rows(listOf(SealedValue.Row("High", "24.5"), SealedValue.Row("Rain", "No"), SealedValue.Row("Type", "forecast"))),
+            "sketch" to SealedValue.Picture("image/png", "iVBORw0KGgoAAAANSUhEUgAAAGAAAAAoCAIAAACO8WhuAAAAjUlEQVR42u3Xuw2DQBBF0VeiC7Eoi5gyHLoSh8SkjhAYs9rPkW4FJ5k3md8f7RQEgAAButj6enwHaE/nrFEG1DlllDF1jhsBAgQIECBXzA6ypP1iAgSoZqDnMt1dM0AFLOpRS3Mihb3SAcqtWOkM5e9Y6dvlulSG0vkhQIAAAQIECBAgQAIECBAgQK21AeILxWqEstfiAAAAAElFTkSuQmCC"),
+        ),
+        options = listOf(CardOption("book", CardOption.Kind.approve, "Book it"), CardOption("later", CardOption.Kind.other, "Ask me on Friday"), CardOption("no", CardOption.Kind.deny, "Not now")),
+        say = CardSay("Alpha wants to book a picnic for Saturday", mapOf("title" to "Request", "spot" to "Where", "menu" to "What to bring", "weather" to "The forecast", "sketch" to "A sketch of the spot"), said = setOf("title")))
+    const val START_AGENT_TASK = "Write a short, fun file called hello_kitchen.md in the current folder containing a 5-line poem about cooking pasta, then reply with one sentence confirming it's done and which model you are."
+
     /** A plugin's OK card with a checkbox per child plugin; one label holds a line break (drawn as ⏎). */
     val pluginOkCard = Card("card_6c5d4e3f", "plugin-ok", computer = computerName, origin = "user",
         issuedAt = ago(15), expiresAt = Long.MAX_VALUE, hash = "e".repeat(64),

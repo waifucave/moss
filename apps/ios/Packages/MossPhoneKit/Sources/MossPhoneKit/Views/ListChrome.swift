@@ -153,10 +153,11 @@ struct NeedsYouSheet: View {
     let cards: CardsModel
     let who: (Card) -> String
     var only: String?
+    var accent: (Card) -> String? = { _ in nil }
     let onDone: () -> Void
     var body: some View {
         NavigationStack {
-            CardsScreen(model: cards, who: who, only: only)
+            CardsScreen(model: cards, who: who, only: only, accent: accent)
                 .navigationBarTitleDisplayMode(.inline)
                 .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done", action: onDone) } }
         }

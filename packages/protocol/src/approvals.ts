@@ -204,6 +204,22 @@ export const TreeTransferParams = z.strictObject({
 });
 export type TreeTransferParams = z.infer<typeof TreeTransferParams>;
 
+/** How the engine describes a card to a screen that knows nothing about its kind, so any app can draw it in plain words with no
+ *  list of its own: `ask`, the one sentence of what is being asked ("Cook wants to start OpenCode on Beta"); `labels`, a heading
+ *  for each field the card carries, by the field's name; `always`, one line for what the "always" answer would keep ("Always:
+ *  Cook may start OpenCode on Beta"), only on a card that offers one; `said`, the fields those sentences already say in full,
+ *  which a screen may keep behind its "show everything" instead of repeating them. Written by the broker alone, from the same
+ *  request the fields come from, and inside the card's hash. Never on a card that binds a call (`binds`): the computer that
+ *  holds the call rebuilds that card from its own tables, and an older one doesn't know this. A screen without it (an older
+ *  engine, a bound card) draws the fields under its own headings. */
+export const CardSay = z.object({
+  ask: sealed(1000),
+  labels: z.record(utf16(64, 1), sealed(80)),
+  always: sealed(1000).optional(),
+  said: z.array(utf16(64, 1)).max(32),
+});
+export type CardSay = z.infer<typeof CardSay>;
+
 /** The whole card, for the app's main process and the native iOS app only. `hash` is SHA-256 over
  *  `cardHashInput(card)`; a signed answer covers it. */
 export const Card = CardMeta.extend({
@@ -216,6 +232,7 @@ export const Card = CardMeta.extend({
   accessRow: utf16(300, 1).optional(),
   /** A plugin OK covers the plugin and its children, with a checkbox per child (§5.1). */
   children: z.array(z.object({ id: OkCheckboxId, label: Text, checked: z.boolean() })).max(MAX_CHILD_PLUGINS + 1).optional(),
+  say: CardSay.optional(),
 });
 export type Card = z.infer<typeof Card>;
 
@@ -269,9 +286,9 @@ export function cardHashInput(card: Omit<Card, "hash"> | Card): string {
 /** What a card says, apart from where and when it was shown: its kind, the change or call it approves, its sealed
  *  fields and its options (review N1). A receiver that takes a signed answer as proof rebuilds its own card for the
  *  call from its built-in tables and compares this, so a card whose text says one thing can't bind another call. */
-export type CardContent = Pick<Card, "kind" | "fields" | "options"> & Partial<Pick<Card, "change" | "binds" | "children">>;
+export type CardContent = Pick<Card, "kind" | "fields" | "options"> & Partial<Pick<Card, "change" | "binds" | "children" | "say">>;
 export function cardContentInput(card: CardContent): string {
-  return canonicalJson({ kind: card.kind, change: card.change, binds: card.binds, fields: card.fields, options: card.options, children: card.children?.map(({ id, label }) => ({ id, label })) });
+  return canonicalJson({ kind: card.kind, change: card.change, binds: card.binds, fields: card.fields, options: card.options, children: card.children?.map(({ id, label }) => ({ id, label })), say: card.say });
 }
 
 // Keeps its old spelling on purpose: clients that keep the old name speak this value on the wire.
