@@ -174,11 +174,65 @@ function scripts(dirs: { web: string; api: string; mobile: string }): Script[] {
       reply: "Editing the notes.",
       afterTools: "Updated the notes: the river paragraph now reads in the right season.",
     },
+    // The look of a session (scene 08): a longer answer with a list and code, a round of steps, and a step that keeps running.
+    {
+      phrase: LOOK_PHRASE,
+      title: "Release notes for the shop",
+      directive: calls([
+        { tool: "Read", input: { file_path: join(dirs.web, "README.md") } },
+        { tool: "Bash", input: { command: "git log --oneline -5", description: "Recent commits" } },
+        { tool: "Read", input: { file_path: join(dirs.web, "src", "auth", "http.ts") } },
+        { tool: "Bash", input: { command: "node test/redirect.test.mjs", description: "Run the redirect test" } },
+      ]),
+      reply: "I’ll read what changed first, then run the test once.",
+      afterTools: LOOK_ANSWER,
+    },
+    {
+      phrase: LOOK_NEXT,
+      title: "Release notes for the shop",
+      directive: calls([{ tool: "Bash", input: { command: "sleep 540", description: "Wait for the build" } }]),
+      reply: "Building it now.",
+    },
+    { phrase: LOOK_REPORT, title: "Release notes for the shop", reply: "Thanks. That settles the menu: **three screens** still need the new bar, and I’ll add them to the list." },
+    { phrase: LOOK_HELPER, title: "Check the menus", reply: "The answer is with the release notes now." },
     // README only: a session that messages another (a line on the canvas; its directive is set once the other's id is known), and one held open (working).
     { phrase: STUDY_PHRASE, title: "Docs site study notes", reply: "Passing that on.", afterTools: "I let the navigation session know where the docs notes will be." },
     { phrase: HELD_PHRASE, title: "Rate limiter bursts", directive: "ACCEPTANCE-SLOW", reply: "Drafting the release notes." },
   ];
 }
+
+const LOOK_PHRASE = "Write the release notes for the shop. Keep them short, one line for each thing a customer would notice, and tell me what is still open. The pictures show the pages I mean";
+const LOOK_NEXT = "Looks good, build it";
+const LOOK_REPORT = "I went through every screen of the mobile app";
+const LOOK_HELPER = "Check which screens still have the old menu and tell the release notes session";
+const LOOK_MESSAGE = [
+  `${LOOK_REPORT}. **Three of them** still draw the old menu bar.`, "",
+  "- **Settings** has the old bar and its own back button, so it shows two.",
+  "- **Profile** only needs the new name.",
+  "- **Order history** also sets the title by hand; the new bar does that itself.", "",
+  "The home screen is done. It was moved over in the last release and nothing there refers to the old bar.", "",
+  "I looked at the tests too. None of them opens these three screens, so a mistake there would not show up in a run. One small test for each would be enough: open the screen, look for the title, press back.", "",
+  "The old bar’s file can go once these are moved. Nothing else reads it, and the styles it brings are not used anywhere.",
+].join("\n");
+const LOOK_ANSWER = [
+  "Here are the notes. I kept to what a customer can see.", "",
+  "**Signing out works.** It always ends at the login page now. Before, some people were sent back and forth between two pages.", "",
+  "**Orders load faster.** The list shows the first ten at once and brings the rest as you scroll, so an account with hundreds of orders opens as quickly as a new one.", "",
+  "What changed on each page:", "",
+  "- **Cart:** the total stays in view while you scroll.",
+  "- **Checkout:** a wrong card number is marked before you send it.",
+  "- **Profile:** you can change your picture.",
+  "- **Orders:** each order has its own page with the delivery on it.", "",
+  "The sign-out change is one small function:", "",
+  "```ts",
+  "// Cleared first: the login page must not see a live session.",
+  "export function signOut(res: Response, session: Session): void {",
+  "  session.clear();",
+  "  redirect(res, \"/login\", { status: 302 });",
+  "}",
+  "```", "",
+  "**Still open:** the old menu bar on three screens of the mobile app, and the texts for the empty cart. Neither holds up the release.",
+].join("\n");
 
 type Block = { type?: string; text?: string };
 type Msg = { role?: string; content?: string | Block[] };
@@ -301,14 +355,28 @@ async function emulate(cdp: Cdp, scheme: "light" | "dark"): Promise<void> {
   for (const d of await cdp.documents()) await cdp.send("Emulation.setEmulatedMedia", { features: [{ name: "prefers-color-scheme", value: scheme }] }, d.session).catch(() => undefined);
 }
 
+/** Page script: the measured sizes of what a session draws, in points, for the table beside the reference. */
+const SIZES = `(() => {
+  const r = (e) => { const b = e.getBoundingClientRect(); return [b.left, b.top, b.width, b.height].map((n) => Math.round(n * 10) / 10); };
+  const out = {};
+  for (const [name, sel] of Object.entries({ sidebar: ".cl-sidebar", action: ".cl-sidebar__action", heading: ".cl-sidebar__project-toggle", row: ".cl-sidebar__agent .cl-sidebar__row", footer: ".cl-sidebar__footer", column: ".cl-conv__column", bubble: ".cl-conv-user__bubble", thumb: ".cl-conv-user__thumb", step: ".cl-conv-tools__summary", code: ".cl-conv-code", list: ".cl-conv-md li", actions: ".cl-conv-bot__actions", input: "[data-moss-material=composer]" })) {
+    const e = [...document.querySelectorAll(sel)].pop();
+    if (e) { const s = getComputedStyle(e); out[name] = [...r(e), s.fontSize, s.lineHeight, s.color, s.backgroundColor]; }
+  }
+  const p = [...document.querySelectorAll(".cl-conv-md > p")].pop();
+  if (p) { const g = document.createRange(); g.selectNodeContents(p); out.prose = [...g.getClientRects()].slice(0, 3).map((b) => [b.left, b.top, b.width, b.height].map(Math.round)); }
+  out.units = [...document.querySelectorAll(".cl-conv__unit")].map((e) => [e.dataset.unit, ...r(e)]);
+  return JSON.stringify(out);
+})()`;
+
 const shots: string[] = [];
 
 /** The window at 1280x800, light then dark: `<nn>-<scene>-<scheme>.png`. `ensure` runs after the scheme is taken and before the
  *  picture (a menu or card that closed is opened again). */
-async function shoot(cdp: Cdp, nn: string, scene: string, ensure?: () => Promise<void>, width = 1280): Promise<void> {
+async function shoot(cdp: Cdp, nn: string, scene: string, ensure?: () => Promise<void>, width = 1280, height = 800, scale = 1): Promise<void> {
   if (README) return;
   const root = await rootDoc(cdp);
-  await cdp.send("Emulation.setDeviceMetricsOverride", { width, height: 800, deviceScaleFactor: 1, mobile: false }, root.session).catch(() => undefined);
+  await cdp.send("Emulation.setDeviceMetricsOverride", { width, height, deviceScaleFactor: scale, mobile: false }, root.session).catch(() => undefined);
   const made: Buffer[] = [];
   for (const scheme of ["light", "dark"] as const) {
     await emulate(cdp, scheme);
@@ -769,8 +837,8 @@ export async function run(ctx: Ctx): Promise<void> {
     await shoot(cdp, "02", "session-tools");
     // The tool rows opened as a person opens them (a press on the row), the latest first: the Edit's diff, then the Read.
     let opened = 0;
-    for (const row of ["Used Edit", "Used Bash", "Used Read"]) {
-      const done = await press(cdp, `the "${row}" row`, "button, [role=button], summary", row, 6_000).then(() => true, () => false);
+    for (const kind of ["write", "bash", "read", "mixed"]) {
+      const done = await press(cdp, `the "${kind}" row`, `.cl-conv-tools[data-tool=${kind}] .cl-conv-tools__summary[aria-expanded=false]`, undefined, 3_000).then(() => true, () => false);
       if (done) { opened++; await sleep(700); }
     }
     say(`02: tool rows opened: ${opened}`);
@@ -778,7 +846,7 @@ export async function run(ctx: Ctx): Promise<void> {
       await shoot(cdp, "02", "session-tools-open");
       const conv = await docWith(cdp, ".cl-conv__unit");
       if (conv !== undefined) {
-        await cdp.evaluate(conv.session, "(() => { const u = [...document.querySelectorAll('.cl-conv__unit')]; const t = u.find((e) => (e.innerText || '').includes('Used Edit')); t?.scrollIntoView({ block: 'start' }); return true; })()").catch(() => undefined);
+        await cdp.evaluate(conv.session, "(() => { const u = [...document.querySelectorAll('.cl-conv__unit')]; const t = u.find((e) => e.querySelector('[data-tool=edit], [data-tool=write]')); t?.scrollIntoView({ block: 'start' }); return true; })()").catch(() => undefined);
         await sleep(800);
         await shoot(cdp, "02", "session-tools-edit");
       }
@@ -857,6 +925,73 @@ export async function run(ctx: Ctx): Promise<void> {
       await press(cdp, `the ${label} toggle again`, off, undefined, 10_000).catch((e: unknown) => say(`02: ${label} didn't close (${why(e)})`));
       await sleep(800);
     }
+  });
+
+  // 8. A session as a person sees it all day, at the size of a laptop's window and at a narrow one (every text and picture invented).
+  const LOOK = [1512, 949, 2000 / 1512] as const;
+  await scene(cdp, "08", "the look of a session", 9 * 60_000, async () => {
+    const id = (await rpc.request<{ session: string }>("agent.start", { backend: "moss-code", computer, root: rootOf(web), model: MODEL, prompt: table[3]!.phrase }, 60_000)).session;
+    made.push({ id, what: "the look of a session (web-app)" });
+    await turnEnded(id, 1);
+    const pictures = ["02-start-page-sessions-light", "02-session-tools-light", "02-session-tools-dark", "02-start-page-sessions-dark", "01-start-page-empty-light"].filter((f) => shots.includes(`${f}.png`));
+    const images: { n: number; path: string }[] = [];
+    for (const f of pictures) {
+      const r = await rpc.request<{ path: string }>("session.stageImage", { id, mediaType: "image/png", dataBase64: readFileSync(join(OUT, `${f}.png`)).toString("base64") }, 60_000);
+      images.push({ n: images.length + 1, path: r.path });
+    }
+    await rpc.request("session.send", { id, message: { text: LOOK_PHRASE, images, clientMessageId: randomUUID() } }, 30_000);
+    await turnEnded(id, 2);
+    await openSession(id);
+    const at = await until("the answer on screen", 30_000, () => docWith(cdp, ".cl-conv__unit", "Still open"));
+    const run = (js: string) => cdp.evaluate(at.session, `(() => { const v = document.querySelector('.cl-conv__viewport'); const units = [...document.querySelectorAll('.cl-conv__unit')]; ${js}; return true; })()`);
+    // Far enough up and down once, so every row has its real height before a place is chosen.
+    await run("v.scrollTop = 0"); await sleep(600); await run("v.scrollTop = v.scrollHeight"); await sleep(600);
+    say(`08: sizes ${String(await cdp.evaluate(at.session, SIZES).catch((e: unknown) => why(e)))}`);
+    await shoot(cdp, "08", "look-answer", async () => void await run("v.scrollTop = v.scrollHeight"), ...LOOK);
+    const asked = "const u = units.filter((e) => e.dataset.unit === 'user').pop(); v.scrollTop += u.getBoundingClientRect().top - v.getBoundingClientRect().top - 70";
+    await shoot(cdp, "08", "look-message", async () => void await run(asked), ...LOOK);
+    // The round of steps opened, and its last step with it.
+    await run("units.filter((e) => e.dataset.unit === 'tools').pop().querySelector('.cl-conv-tools__summary').click()"); await sleep(500);
+    await run("[...document.querySelectorAll('.cl-conv-call__toggle')].pop().click()"); await sleep(500);
+    await shoot(cdp, "08", "look-steps", async () => void await run("const u = units.filter((e) => e.dataset.unit === 'tools').pop(); v.scrollTop += u.getBoundingClientRect().top - v.getBoundingClientRect().top - 160"), ...LOOK);
+    await run("units.filter((e) => e.dataset.unit === 'tools').pop().querySelector('.cl-conv-tools__summary').click()");
+    // Another session's message, and the answer to it.
+    const helper = table.find((t) => t.phrase === LOOK_HELPER)!;
+    helper.directive = `ACCEPTANCE-CALLS ${J([{ tool: "SendMessage", input: { to: id, message: LOOK_MESSAGE } }])}`;
+    const other = await start(mobile, LOOK_HELPER);
+    made.push({ id: other, what: "the session that writes to it (mobile-app)" });
+    await turnEnded(other, 1);
+    await turnEnded(id, 3).catch(() => say("08: the message brought no turn of its own"));
+    const folded = await until("the other session's message", 20_000, () => docWith(cdp, ".cl-conv-folded__row")).catch(() => undefined);
+    if (folded !== undefined) {
+      await shoot(cdp, "08", "look-from-agent", async () => void await run("v.scrollTop = v.scrollHeight"), ...LOOK);
+      await run("document.querySelector('.cl-conv-folded__row').click()"); await sleep(600);
+      await shoot(cdp, "08", "look-from-agent-open", async () => void await run("v.scrollTop = v.scrollHeight"), ...LOOK);
+      await run("document.querySelector('.cl-conv-folded__row').click()");
+    }
+    // A step that runs: at the end, then read further up (the round button), the panel open, and the narrow window.
+    await send(id, LOOK_NEXT);
+    await until("the step that runs", 60_000, () => docWith(cdp, ".cl-conv-tools[data-status=running]")).catch(() => say("08: no running step was seen"));
+    await sleep(4_000);
+    await shoot(cdp, "08", "look-running", async () => void await run("v.scrollTop = v.scrollHeight"), ...LOOK);
+    await shoot(cdp, "08", "look-running-up", async () => { await run("v.scrollTop = v.scrollHeight - v.clientHeight - 500"); await sleep(400); }, ...LOOK);
+    const narrow = async () => { await run("v.scrollTop = v.scrollHeight - v.clientHeight - 300"); await sleep(400); };
+    await shoot(cdp, "08", "look-narrow", narrow, 860, 800, 2000 / 1512);
+    const toggle = "button.cl-panel-toggle[aria-label=Panel]";
+    await press(cdp, "the panel toggle", `${toggle}[aria-pressed=false]`, undefined, 10_000);
+    await sleep(2_000);
+    await shoot(cdp, "08", "look-panel", async () => void await run("v.scrollTop = v.scrollHeight"), ...LOOK);
+    await press(cdp, "the panel toggle again", `${toggle}[aria-pressed=true]`, undefined, 10_000).catch((e: unknown) => say(`08: ${why(e)}`));
+    // The pointer over a row of the sidebar and over a reply.
+    const sidebar = await until("the sidebar", 10_000, () => docWith(cdp, ".cl-sidebar__agent"));
+    const row = await cdp.centerOf(sidebar.session, ".cl-sidebar__agent:not(:has([aria-current])) .cl-sidebar__row");
+    if (row !== undefined) {
+      const over = async () => void await cdp.send("Input.dispatchMouseEvent", { type: "mouseMoved", x: row.x, y: row.y }, sidebar.session);
+      await shoot(cdp, "08", "look-hover-row", over, ...LOOK);
+    }
+    await rpc.request("session.interrupt", { id }).catch((e: unknown) => say(`08: the step was not stopped (${why(e)})`));
+    await cdp.send("Emulation.setDeviceMetricsOverride", { width: 1280, height: 800, deviceScaleFactor: 1, mobile: false }, (await rootDoc(cdp)).session);
+    await sleep(600);
   });
 
   // 3. The composer's model menu, open (and its Effort section when the model lists efforts).
