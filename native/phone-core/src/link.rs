@@ -67,9 +67,12 @@ const MOSS_PROTOCOL_VERSION: u64 = 1;
 const DIAL_TIMEOUT: Duration = Duration::from_secs(5);
 /// The first dial after the app was away: shorter, since an endpoint that died meanwhile answers nothing.
 const DIAL_TIMEOUT_BACK: Duration = Duration::from_secs(3);
-/// A wake that comes this soon after a dial began leaves that dial alone: a phone reports its network in several steps as
-/// an app opens, and each would otherwise throw away a connection about to be answered.
+/// A wake that comes this soon after a dial began doesn't throw that dial away: a phone reports its network in several
+/// steps as an app opens, and the connection may be about to be answered. A new dial goes out beside it, and the first to
+/// be answered wins: a dial begun just before the computer came back is seldom answered at all.
 const WAKE_SPARES: Duration = Duration::from_secs(1);
+/// Dials out at once, at most.
+const DIALS_AT_ONCE: usize = 3;
 /// Dials in a row that nothing answered before the next goes out on a fresh endpoint; one is enough after a return.
 const DEAD_AFTER: u32 = 2;
 /// The longest wait between two dials while the app is in front: the person is looking at it.
@@ -903,18 +906,23 @@ impl Inner {
         // that was unreachable burns its whole timeout otherwise (the hello's stages theirs), and the return to the front
         // waits for it. Once serving, a wake is the probe's business, not this race's.
         let began = Instant::now();
-        let dial = net::dial(&ep, &target, ALPN_LINK, window, wide);
-        tokio::pin!(dial);
+        let mut dials = n0_future::FuturesUnordered::new();
+        dials.push(net::dial(&ep, &target, ALPN_LINK, window, wide));
         let dialled = loop {
+            use n0_future::StreamExt;
             tokio::select! {
                 _ = self.wake.notified() => {
-                    if self.closed.load(Ordering::Acquire) || began.elapsed() >= WAKE_SPARES {
+                    // The app came back, or the person asked again: from the start, on a fresh endpoint if need be.
+                    let anew = { let t = self.tries(); t.back || t.fresh };
+                    if anew || self.closed.load(Ordering::Acquire) || began.elapsed() >= WAKE_SPARES || dials.len() >= DIALS_AT_ONCE {
                         return End::Retry;
                     }
+                    dials.push(net::dial(&ep, &target, ALPN_LINK, window, wide));
                 }
-                r = &mut dial => break r,
+                Some(r) = dials.next() => if r.is_ok() || dials.is_empty() { break r },
             }
         };
+        drop(dials);
         let conn = match dialled {
             Ok(c) => c,
             Err(_) => {

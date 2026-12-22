@@ -493,3 +493,35 @@ fn the_code_of_a_paired_computer_only_says_where_it_is() {
     assert_eq!(held(&storage), now);
     assert!(core.paired_by_code("not a code".into()).is_err());
 }
+
+/// The computer comes back while a dial that began without it is under way, and the phone hears of its network at that
+/// moment: it doesn't wait for that dial to run out.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_computer_back_just_after_a_dial_began_is_reached_when_the_network_is_reported() {
+    if !on_github() {
+        return;
+    }
+    let mut c = Computer::start(Ed25519Key::generate(), At::Loopback).await;
+    let storage = Arc::new(MemStorage::default());
+    let id = paired(&storage, c.record(None, c.addrs()));
+    let addr = c.addrs().remove(0);
+    let core = open_phone(&storage, RelayChoice::Disabled);
+    let conn = core.clone().connect(id, opts()).await.unwrap();
+    assert!(up_within(&conn, LIMIT).await.is_some());
+    for (n, after) in [100u64, 300, 600, 900].into_iter().enumerate() {
+        let key = c.stop().await;
+        // Down, then the next dials to nothing: the third begins, and a moment later the computer is back.
+        let mut begun = 0;
+        while begun < 3 {
+            if let Some(ConnEvent::Connecting { .. }) = conn.next_event().await {
+                begun += 1;
+            }
+        }
+        c = Computer::start_on(key, At::Loopback, &addr).await;
+        tokio::time::sleep(Duration::from_millis(after)).await;
+        conn.network_changed();
+        let took = up_within(&conn, LIMIT).await;
+        say(&format!("back {after} ms into a dial, {} of 4", n + 1), took, LIMIT);
+        assert!(took.is_some_and(|t| t < Duration::from_secs(2)), "{took:?}");
+    }
+}
