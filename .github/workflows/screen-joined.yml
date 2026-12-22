@@ -100,5 +100,5 @@ jobs:
       - name: The display asleep, the screen locked
         # Last: it leaves the screen locked.
         if: always()
-        timeout-minutes: 6
+        timeout-minutes: 8
         run: native/screen/macos/.build/release/screen-harness away

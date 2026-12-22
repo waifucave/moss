@@ -172,7 +172,8 @@ final class Helper: @unchecked Sendable {
         }
         // The display wakes for the person watching and stays on while they do.
         displaySlept = !Awake.displayAwake()
-        wakeChecks = 0
+        sinceWake = nil
+        recaptured = 0
         awake.ensureAwake()
         awake.hold()
         let infos = DisplayInfo.list()
@@ -262,28 +263,43 @@ final class Helper: @unchecked Sendable {
 
     private static let captureTries = 10
 
-    /// A capture begun while the display was waking was seen to give nothing until someone moved the pointer. In the three seconds after a wake a
-    /// capture that gives almost nothing is begun anew, in the same stream; on a screen where nothing moves that costs a picture each time.
+    /// A capture begun while the display was waking was seen, now and then, to give nothing until someone moved the pointer. So until pictures come after
+    /// a wake the pointer is moved to where it is each second, and the capture is begun anew in the same stream a few times, further and further apart;
+    /// on a screen where nothing moves that costs a picture each time.
     private var displaySlept = false
-    private var wakeChecks = 0
+    /// Seconds since the display woke, while its pictures are waited for.
+    private var sinceWake: Int?
+    /// How often the capture was begun anew in this stream.
+    private var recaptured = 0
+    private static let recaptureAt: Set<Int> = [2, 5, 10, 18]
+    private static let wakeWait = 30
     private var deliveredBefore = 0
 
     private func afterWake() {
         guard Awake.displayAwake() else { displaySlept = true; return }
         lock.lock(); let cap = running ? capture : nil; lock.unlock()
         guard let cap = cap else { return }
-        if displaySlept { displaySlept = false; wakeChecks = 3; deliveredBefore = cap.delivered; return }
-        guard wakeChecks > 0 else { return }
-        wakeChecks -= 1
-        guard cap.delivered - deliveredBefore < 3 else { wakeChecks = 0; return }
-        deliveredBefore = 0
+        if displaySlept { displaySlept = false; sinceWake = 0; deliveredBefore = cap.delivered; nudge(); return }
+        guard let waited = sinceWake.map({ $0 + 1 }) else { return }
+        guard waited <= Helper.wakeWait, cap.delivered - deliveredBefore < 3 else { sinceWake = nil; return }
+        sinceWake = waited
         awake.wake()
+        nudge()
+        guard Helper.recaptureAt.contains(waited) else { return }
+        deliveredBefore = 0
+        recaptured += 1
         cap.onFailure = nil
         _ = try? Blocking.run { await cap.stop() }
         let next = ScreenCapture()
         followFailure(of: next)
         lock.lock(); capture = next; wantKey = true; lock.unlock()
         do { try begin(next) } catch { again(after: error, of: next, tries: 0) }
+    }
+
+    /// The pointer moved to where it is, as someone at a dark screen does: a display that woke without anyone at it may show nothing until then.
+    private func nudge() {
+        guard Permissions.current().accessibility, let at = CGEvent(source: nil)?.location else { return }
+        CGEvent(mouseEventSource: nil, mouseType: .mouseMoved, mouseCursorPosition: at, mouseButton: .left)?.post(tap: .cghidEventTap)
     }
 
     private func again(after error: Error, of cap: ScreenCapture, tries: Int) {
@@ -489,7 +505,7 @@ final class Helper: @unchecked Sendable {
         var e: [String: Any] = ["ev": "stats", "kbps": p.kbps, "maxKbps": p.maxKbps, "sent": sent, "bytes": bytesSent,
                                 "keyframes": keyframes, "dropped": p.dropped, "lowered": p.lowered, "raised": p.raised,
                                 "rttMs": p.rttMs, "outstanding": p.outstanding, "busy": busy,
-                                "captured": c.delivered, "skippedEmpty": c.skippedEmpty, "dirty": c.lastDirty, "statuses": c.statusCounts]
+                                "captured": c.delivered, "skippedEmpty": c.skippedEmpty, "dirty": c.lastDirty, "statuses": c.statusCounts, "recaptured": recaptured]
         // What a viewer sees may be the lock screen, or nothing of this session while another user's is on the screen.
         let session = LoginSession.current()
         if session.locked { e["locked"] = true }

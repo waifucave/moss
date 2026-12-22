@@ -9,7 +9,7 @@ enum AwayRun {
 
     static func run(card: Card) {
         guard let exe = Bundle.main.executableURL else { row("result", "can't run: no executable path"); exit(1) }
-        Watchdog.start(runSeconds: 240)
+        Watchdog.start(runSeconds: 330)
         Watchdog.enter("away (start)", seconds: 60)
         let v: Viewer
         do { v = try Viewer(card: card, helper: exe.deletingLastPathComponent().appendingPathComponent("moss-screen")) } catch { row("result", "can't run: \(error)"); exit(1) }
@@ -18,12 +18,20 @@ enum AwayRun {
         func check(_ k: String, _ ok: Bool, _ detail: String = "") { row(k, "\(ok)\(detail.isEmpty ? "" : " (\(detail))")"); if !ok { failed = true } }
 
         Watchdog.enter("away: the display asleep before the watch", seconds: 60)
-        row("display_slept", sleepDisplay())
-        start(v)
-        check("a_watch_wakes_the_display", Awake.displayAwake())
-        let first = pictures(v, seconds: 3), next = pictures(v, seconds: 3)
-        let said = v.freshStats()
-        check("and_shows_pictures", next > 5, "\(first) in the first 3 s, \(next) in the next; captured \(said?["captured"] ?? "?"), out \(said?["outstanding"] ?? "?"), busy \(said?["busy"] ?? "?")")
+        // Several times: a display that woke without anyone at it showed nothing now and then.
+        for turn in 1...5 {
+            Watchdog.enter("away: the display asleep before watch \(turn)", seconds: 60)
+            if turn > 1 { v.send(["op": "stop"]); _ = v.wait("stopped", seconds: 8) }
+            row("display_slept_\(turn)", sleepDisplay())
+            start(v)
+            check("a_watch_wakes_the_display_\(turn)", Awake.displayAwake())
+            let began = Date(), n = count(v)
+            let came = waitUntil(12) { count(v) - n > 5 }
+            let after = Date().timeIntervalSince(began)
+            let more = pictures(v, seconds: 2)
+            let said = v.freshStats()
+            check("and_shows_pictures_\(turn)", came && more > 5, "after \(String(format: "%.1f", after)) s, \(more) in the 2 s after; captured \(said?["captured"] ?? "?"), statuses \(said?["statuses"] ?? "?"), begun anew \(said?["recaptured"] ?? "?")")
+        }
         row("helper_holds_the_display_on", assertions().contains("Watched with MOSS"))
 
         Watchdog.enter("away: the display put to sleep during the watch", seconds: 60)
