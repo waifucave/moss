@@ -14,9 +14,10 @@
 // rather than downloading it. All of it lives in `<home>/bin/`, which no session can write (core's
 // `selfGrantDenyWrite`).
 import { createHash } from "node:crypto";
-import { chmodSync, existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { parsePluginBunFeed, pluginBunBinaryFile, pluginBunFeedFile, SIGNATURE_SUFFIX, verifyFeed, type CoreFeed, type CoreTarget, type FeedChannel } from "@waifucave/moss-update-feed";
+import { realOps } from "./durable";
 import { httpFetch, MAX_FEED_BYTES, runVersion, UPDATE_REPO, type Fetcher } from "./self-update";
 
 /** Where a server install keeps plugin Bun: beside its daemon, in `<home>/bin/daemon/`. */
@@ -100,17 +101,17 @@ export async function ensurePluginBun(d: PluginBunDeps): Promise<PluginBunResult
     // 3. Only now it runs: `--version`.
     const staged = `${d.path}.new`;
     mkdirSync(dirname(d.path), { recursive: true });
-    rmSync(staged, { force: true });
+    realOps.rm(staged);
     writeFileSync(staged, bytes, { mode: 0o755 });
     chmodSync(staged, 0o755);
     const said = await ask(staged);
     if (said !== d.bunVersion) {
-      rmSync(staged, { force: true });
+      realOps.rm(staged);
       return { kind: "refused", why: `${binName}'s --version said ${said === undefined ? "nothing (it failed or ran over 10 s)" : JSON.stringify(said.slice(0, 80))}, not ${d.bunVersion}` };
     }
     // `.new` is checked once more, just before it is used.
     if (createHash("sha512").update(readFileSync(staged)).digest("base64") !== feed.sha512) {
-      rmSync(staged, { force: true });
+      realOps.rm(staged);
       return { kind: "refused", why: `${staged} changed after its check` };
     }
     const swapped = await swapIn(d, staged, ask);
@@ -126,22 +127,22 @@ async function swapIn(d: PluginBunDeps, from: string, ask: (path: string) => Pro
   const bin = d.path, old = `${bin}.old`, aside = `${bin}.swap`;
   const had = existsSync(bin);
   // `.old` may be `from` itself (a rollback): the installed one goes aside first.
-  rmSync(aside, { force: true });
-  if (had) renameSync(bin, aside);
+  realOps.rm(aside);
+  if (had) realOps.rename(bin, aside);
   try {
-    renameSync(from, bin);
+    realOps.rename(from, bin);
   } catch (err) {
-    if (had) renameSync(aside, bin);
+    if (had) realOps.rename(aside, bin);
     return { kind: "refused", why: `the swap failed: ${err instanceof Error ? err.message : String(err)}` };
   }
   if ((await ask(bin)) !== d.bunVersion) {
-    rmSync(bin, { force: true });
-    if (had) renameSync(aside, bin);
+    realOps.rm(bin);
+    if (had) realOps.rename(aside, bin);
     return { kind: "refused", why: `${bin} didn't answer ${d.bunVersion} once in place; the previous one is back` };
   }
   if (had) {
-    rmSync(old, { force: true });
-    renameSync(aside, old);
+    realOps.rm(old);
+    realOps.rename(aside, old);
   }
   d.log(`plugin Bun ${d.bunVersion} is in place at ${bin}`);
   return undefined;
