@@ -19,6 +19,7 @@ export * from "./approvals";
 export * from "./sessions";
 export * from "./devices";
 export * from "./pair-words-card";
+export * from "./access-card";
 export * from "./computers";
 export * from "./settings-list";
 export * from "./mount";

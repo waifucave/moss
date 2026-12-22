@@ -12,7 +12,7 @@ import { SealedKitContext } from "../src/ui/sealed";
 import { emptyDraft } from "../src/model/cards";
 import { PALETTES, PropulsionPlume } from "../src/model/plume";
 import { turnPreview } from "../src/model/preview";
-import { AGENTS, ALPHA, APPROVAL, EXCHANGES, LINK, MANY_AGENTS, QUESTION, QUESTIONS, SEALED, TARGETS, THROWS } from "../src/fixtures";
+import { AGENTS, ALPHA, APP_ACCESS, APPROVAL, EXCHANGES, LINK, MANY_AGENTS, QUESTION, QUESTIONS, SEALED, TARGETS, THROWS } from "../src/fixtures";
 
 const kit = mockSealedKit(SEALED);
 const withKit = (ui: ReactElement, k = kit) => <SealedKitContext.Provider value={k}>{ui}</SealedKitContext.Provider>;
@@ -318,4 +318,13 @@ describe("glyphs", () => {
     expect(container.querySelector("svg")!.getAttribute("viewBox")).toBe("0 0 24 24");
     expect(container.querySelector("path")?.getAttribute("d")).toBe(GLYPHS.hand[0]!.d);
   });
+});
+
+test("a card about an app: its question, Always allow, and the other three answers once More options is pressed", () => {
+  const { container } = render(<SealedKitContext.Provider value={mockSealedKit(SEALED)}><CardBody card={APP_ACCESS} draft={emptyDraft()} /></SealedKitContext.Provider>);
+  const answers = () => [...container.querySelectorAll("[data-option]")].map((b) => b.getAttribute("data-option"));
+  expect(container.querySelector('[data-field="summary"]')?.textContent).toBe("Allow Alpha to use TextEdit?");
+  expect(answers()).toEqual(["always"]);
+  fireEvent.click(screen.getByRole("button", { name: "More options" }));
+  expect(answers()).toEqual(["always", "session", "once", "refuse"]);
 });

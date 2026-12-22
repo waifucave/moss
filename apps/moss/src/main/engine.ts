@@ -9,7 +9,7 @@
 //
 // Pure apart from the client it is given: the tests drive it under Bun.
 import { orderProviders } from "@waifucave/moss-protocol/provider-order";
-import { pairJoinNotice } from "@waifucave/moss-protocol";
+import { AccessIcons, pairJoinNotice } from "@waifucave/moss-protocol";
 import {
   ACTIVITY_STATES, CardPlacement, CORE_EVENT_NOTIFICATION, PICTURE_FRAME_NOTIFICATION, STREAM_EVENT_NOTIFICATION,
   type ActivityState, type ActivityView, type BotRecordView, type BotSummary, type MessageDisposition, type MossSessionEvent, type PictureView, type RoutineView,
@@ -1000,8 +1000,12 @@ export class MossEngine {
     if (set.size > 512) set.delete(set.values().next().value!);
   }
 
+  /** The icons of the apps cards ask about, from the environment whose card it is (`settings.icon`). */
+  readonly appIcons = new AccessIcons(async (computer, id) => (await this.ask<{ png?: unknown }>("settings.icon", { computer, id }))?.png);
+
   private cardArrived(card: unknown): void {
     this.sealed.fromCore(card);
+    this.appIcons.want(card as { accessRow?: unknown; computer?: unknown });
     const c = card as { id?: unknown; bot?: unknown; kind?: unknown; change?: unknown; origin?: unknown };
     if (typeof c?.id !== "string") return;
     this.cards.set(c.id, { id: c.id, ...(typeof c.origin === "string" ? { origin: c.origin } : {}), ...(typeof c.bot === "string" ? { bot: c.bot } : {}), kind: typeof c.kind === "string" ? c.kind : "tool", ...(typeof c.change === "string" ? { change: c.change } : {}) });

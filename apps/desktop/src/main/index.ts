@@ -572,6 +572,7 @@ async function ready(): Promise<void> {
   });
   runtime.sessionName = (id) => sessionNames.get(id);
   runtime.botName = (id) => botNames.get(id);
+  runtime.appIcon = async (computer, id) => (await pair?.client?.request<{ png?: unknown }>("settings.icon", { computer, id }, 5_000))?.png;
   // What came of each part's ask for a card's frames, before the first one was made (the narrow card's diagnosis).
   runtime.onSealedAsk = noteAsk;
   // One place at a time (lane RT): the island is given a card's frames only for a card the engine's router placed on it.
@@ -1658,6 +1659,7 @@ function cardArrivedNow(card: { id: string; kind: string; change?: string }, wai
   if (cardArrived.has(card.id)) return;
   sealed.fromCore(card);
   if (!sealed.isPending(card.id)) return;
+  runtime.appIcons.want(card as { accessRow?: unknown; computer?: unknown });
   restack(); // lane HS (R12): every third-party on-screen part hides at once, before any of the card's buttons can show
   cardArrived.set(card.id, { at: Date.now(), seen: new Set() });
   armFallback(card.id);

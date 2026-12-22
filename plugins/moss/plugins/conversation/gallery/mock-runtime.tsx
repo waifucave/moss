@@ -16,6 +16,10 @@ const LABELS: Record<string, string> = {
   approve: "Approve",
   open_link: "Open link",
   decline: "Decline",
+  always: "Always allow",
+  session: "Allow this session",
+  once: "Allow once",
+  refuse: "Refuse",
 };
 
 /** An option's kind, by its id (the mock core's options). */
@@ -26,12 +30,15 @@ export interface MockRuntimeOptions {
   cards?: Record<string, SealedCardData>;
   /** A card's options, by card id (else deny and approve). */
   options?: Record<string, readonly string[]>;
+  /** The cards that ask whether an app, or the mouse and keyboard, may be used, and the app's icon. */
+  access?: Record<string, { kind: "app" | "foreground"; icon?: string }>;
   /** The cards still waiting (else every card in `cards`): an answered one is no longer pending in the core. */
   pending?: readonly string[];
 }
 
 /** A pending card as the core would list it, with its options. */
-export function mockCard(id: string, options: readonly string[] = ["deny", "approve"]): CardMeta {
+export function mockCard(id: string, options: readonly string[] = ["deny", "approve"], access?: "app" | "foreground"): CardMeta {
+  if (access !== undefined) return cardMeta(id, { access, options: [{ id: "always", kind: "approve" }, { id: "session", kind: "approve", more: true }, { id: "once", kind: "approve", more: true }, { id: "refuse", kind: "deny", more: true }] });
   return cardMeta(id, { options: options.map((o) => ({ id: o, kind: KIND[o] ?? "approve" })) as CardMeta["options"] });
 }
 
@@ -39,7 +46,8 @@ export function mockCard(id: string, options: readonly string[] = ["deny", "appr
 export function mockRuntime(options: MockRuntimeOptions = {}, extra: Partial<TestRuntime> = {}): TestRuntime {
   const cards = options.cards ?? {};
   return runtimeWith({
-    approvals: fakeApprovals((options.pending ?? Object.keys(cards)).map((id) => mockCard(id, options.options?.[id]))),
+    approvals: fakeApprovals((options.pending ?? Object.keys(cards)).map((id) => mockCard(id, options.options?.[id], options.access?.[id]?.kind))),
+    sealedIcon: (cardId) => options.access?.[cardId]?.icon,
     sealedText: (cardId, element) => {
       const [kind, name] = element.split(":") as ["field" | "button", string];
       return kind === "field" ? cards[cardId]?.[name as SealedField] : LABELS[name] ?? name;

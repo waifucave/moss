@@ -15,7 +15,7 @@
 import { cardMarks as GLYPHS, cardShield as SHIELD } from "@waifucave/moss-plugin-sdk/ui/icon-art";
 import type { TokenValue } from "@waifucave/moss-plugin-sdk";
 import { THIN_BARS_ATTRIBUTE, THIN_BARS_VALUE, THIN_BAR_INKS, thinBarsCss } from "@waifucave/moss-plugin-sdk/scroll-bars";
-import { CHILDREN_HEAD_TEXT, isSecondaryApprove, orderCardOptions, CHILDREN_NOT_DRAWN_TEXT, CHILDREN_UNREAD_TEXT, drawChildren, sealedEscape, pairCardOf, pairWordsHtml, PAIR_WORDS_CSS, type DrawnChildren } from "@waifucave/moss-protocol";
+import { ACCESS_CARD_CSS, MORE_OPTIONS_TEXT, accessCardHtml, splitOptions, type AccessCardSaid, CHILDREN_HEAD_TEXT, isSecondaryApprove, orderCardOptions, CHILDREN_NOT_DRAWN_TEXT, CHILDREN_UNREAD_TEXT, drawChildren, sealedEscape, pairCardOf, pairWordsHtml, PAIR_WORDS_CSS, type DrawnChildren } from "@waifucave/moss-protocol";
 import type { SealedValue } from "./sealed";
 import { mainFieldNames, mainView, type CardSummary, type PreviewBlock } from "./card-summary";
 
@@ -438,7 +438,10 @@ export function ownCardPage(input: {
   cardId: string; token: string; origin: string; issuedAt: number; expiresAt: number | null;
   fields: Readonly<Record<string, unknown>>;
   tokens?: Readonly<Record<string, TokenValue>>;
-  options: readonly { id: string; kind: "approve" | "deny"; label: unknown; remember?: "always" }[];
+  options: readonly { id: string; kind: "approve" | "deny"; label: unknown; remember?: "always"; more?: true }[];
+  /** A card that asks whether an app may be used (`accessCardOf`), and the app's own icon where the system gave one: a small card of its own. */
+  access?: AccessCardSaid;
+  icon?: string;
   who?: { bot?: string; pluginId?: string };
   /** What the app says of a tool call in a line and a preview (card-summary.ts); absent for any other card. */
   summary?: CardSummary;
@@ -684,6 +687,18 @@ export function ownCardPage(input: {
   };
   if (document.readyState === "loading") addEventListener("DOMContentLoaded", wireReview); else wireReview();
 })();`;
+  // Whether an app may be used: its icon, the question, a line where there is something to know, "Always allow", and the other answers behind
+  // "More options" (a closed `details`: opening it starts the page's wait over, as "show everything" does).
+  if (input.access !== undefined && input.notHere === undefined) {
+    const button = (o: (typeof input.options)[number], quiet: boolean): string => `<button type="button" class="seal-button"${quiet && o.kind === "approve" ? ' data-secondary="yes"' : ""} data-option="${esc(o.id)}" data-kind="${esc(o.kind)}">${`<span class="label">${esc(sealedEscape(labelOf(o.label)))}</span>`}</button>`;
+    const { shown, more } = splitOptions(offered);
+    return page({ cardId: input.cardId, token: input.token, tokens: input.tokens }, `<style>${ACCESS_CARD_CSS}</style>
+<main class="own own-access">
+<header class="own-head">${accessCardHtml(input.access, { escape: sealedEscape, esc, ...(input.icon !== undefined ? { icon: input.icon } : {}), ...(input.computer ? { computer: input.computer } : {}) })}</header>
+<div class="own-foot"><div class="access-answers">${more.length === 0 ? "" : `<details class="access-more"><summary>${esc(MORE_OPTIONS_TEXT)}</summary><div class="access-rest">${more.map((o) => button(o, true)).join("\n")}</div></details>`}${shown.map((o) => button(o, false)).join("\n")}</div>
+<p class="state" data-state="waiting" role="status"></p></div>
+</main>`, "seal-own", true, script);
+  }
   return page({ cardId: input.cardId, token: input.token, tokens: input.tokens }, `<main class="own">
 <header class="own-head">${pair === undefined ? SHIELD : ""}<div class="own-words">${head}</div></header>
 ${pairHtml ?? `${preview}\n${all}`}

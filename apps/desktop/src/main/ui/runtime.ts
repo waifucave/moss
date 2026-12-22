@@ -10,7 +10,7 @@
 // Electron-free: the Electron glue (ipc.ts) hands frames in as `FrameRef`s and delivers what `send` produces, so the
 // tests drive the whole runtime under Bun.
 import { randomBytes } from "node:crypto";
-import { dataKindOfSession, isSecondaryApprove, kindCapability, type SessionKind } from "@waifucave/moss-protocol";
+import { accessCardOf, AccessIcons, dataKindOfSession, isSecondaryApprove, kindCapability, type SessionKind } from "@waifucave/moss-protocol";
 import type { LayerMessage, LocaleValue, MountContext, MountInfo, PendingQuestion, SpotEntryView, SpotItem, SpotView, StringTable, ThemeSheet } from "@waifucave/moss-plugin-sdk/ui/bridge";
 import type { Appearance, TokenValue } from "@waifucave/moss-plugin-sdk";
 import { STOCK_KEYS, spotInfo } from "@waifucave/moss-plugin-sdk";
@@ -24,7 +24,7 @@ import { builtClientUrl } from "./files";
 import { StringStore, stringTable } from "./strings";
 import { CORE_STRINGS } from "./core-strings";
 import { isSealedLookAllowed } from "@waifucave/moss-plugin-sdk";
-import { fieldPage, pairFieldPage, buttonPage, ownCardPage, placeholderPage, summaryFieldPage, labelOf, REVIEW_IN_MOSS_TEXT } from "../sealed-pages";
+import { accessFieldPage, fieldPage, pairFieldPage, buttonPage, ownCardPage, placeholderPage, summaryFieldPage, labelOf, REVIEW_IN_MOSS_TEXT } from "../sealed-pages";
 import { alwaysSentence, summarize as summarizeCard } from "../card-summary";
 import { homedir } from "node:os";
 import { sealHeaders } from "./documents";
@@ -1476,6 +1476,16 @@ export class UiRuntime {
   sessionName?: (id: string) => string | undefined;
   botName?: (id: string) => string | undefined;
 
+  /** The icons of the apps cards ask about, from the environment whose card it is (`settings.icon`); the app fills in the call. */
+  appIcon?: (computer: string, id: string) => Promise<unknown>;
+  readonly appIcons = new AccessIcons(async (computer, id) => this.appIcon?.(computer, id));
+
+  /** Waits a moment for the icon a token's card shows, where one is on its way (AccessIcons). */
+  async iconReady(token: string): Promise<void> {
+    const card = this.sealed?.sealedCardOf(token);
+    if (card !== undefined) await this.appIcons.ready(card);
+  }
+
   /** A part asks for one sealed element's frame: `field:<name>` or `button:<option>` (with the look it asks the button
    *  to wear). Refused for a part whose plugin lacks `approvals` (§5.5: a component gets sealed frames only then; the OK
    *  carries it), and for a draft asked outside the plugin's own layer's document. Returns the single-use URL the part
@@ -1623,8 +1633,8 @@ export class UiRuntime {
     return alwaysSentence(card, card.bot !== undefined ? this.botName?.(card.bot) : undefined, homedir());
   }
 
-  private hasField(card: { kind: string; fields: Readonly<Record<string, unknown>>; bot?: string; options?: readonly { remember?: string }[] }, name: string): boolean {
-    if (name === "summary") return this.summaryOf(card) !== undefined;
+  private hasField(card: { access?: unknown; accessRow?: unknown; kind: string; fields: Readonly<Record<string, unknown>>; bot?: string; options?: readonly { remember?: string }[] }, name: string): boolean {
+    if (name === "summary") return accessCardOf(card) !== undefined || this.summaryOf(card) !== undefined;
     if (name === "preview") return this.summaryOf(card)?.preview !== undefined;
     if (name === "always") return this.alwaysOf(card) !== undefined;
     const v = card.fields[name];
@@ -1652,6 +1662,10 @@ export class UiRuntime {
       const always = this.alwaysOf(card);
       return always === undefined ? undefined : summaryFieldPage({ cardId: card.id, token, field: "always", always, tokens });
     }
+    // Whether an app may be used: the icon, the question and its note in the one frame a part places for what a card says.
+    const access = element === "field:summary" || element === "own" ? accessCardOf(card) : undefined;
+    const icon = access === undefined ? undefined : this.appIcons.of(card);
+    if (access !== undefined && element === "field:summary") return accessFieldPage({ cardId: card.id, token, access, tokens, ...(icon !== undefined ? { icon } : {}) });
     if (element === "field:summary" || element === "field:preview") {
       const summary = this.summaryOf(card);
       if (summary === undefined || (element === "field:preview" && summary.preview === undefined)) return undefined;
@@ -1676,7 +1690,7 @@ export class UiRuntime {
     if (element === "own") {
       const summary = this.summaryOf(card);
       const always = this.alwaysOf(card);
-      return ownCardPage({ cardId: card.id, token, origin: card.origin, issuedAt: card.issuedAt, expiresAt: card.expiresAt, fields: card.fields, tokens, options: card.options, computer: card.computer, ...(card.children !== undefined ? { children: card.children } : {}), ...(summary !== undefined ? { summary } : {}), ...(always !== undefined ? { always } : {}), ...(card.pluginId !== undefined ? { who: { pluginId: card.pluginId } } : {}), ...(card.kind === "plugin-ok" || (card.kind === "change" && card.change === "plugin-update") ? { reviewable: true } : {}) });
+      return ownCardPage({ cardId: card.id, token, origin: card.origin, issuedAt: card.issuedAt, expiresAt: card.expiresAt, fields: card.fields, tokens, options: card.options, computer: card.computer, ...(card.children !== undefined ? { children: card.children } : {}), ...(summary !== undefined ? { summary } : {}), ...(always !== undefined ? { always } : {}), ...(access !== undefined ? { access } : {}), ...(icon !== undefined ? { icon } : {}), ...(card.pluginId !== undefined ? { who: { pluginId: card.pluginId } } : {}), ...(card.kind === "plugin-ok" || (card.kind === "change" && card.change === "plugin-update") ? { reviewable: true } : {}) });
     }
     return undefined;
   }

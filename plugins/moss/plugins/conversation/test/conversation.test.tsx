@@ -24,7 +24,10 @@ import {
   NOTES,
   NOW,
   OTHER_CARDS,
+  ACCESS_CARDS,
   AGENT_CARD,
+  APP_ACCESS,
+  APP_CARD,
   AGENT_EDIT,
   QUESTION_FREE,
   QUESTION_MULTI,
@@ -60,7 +63,7 @@ function renderView(props: Partial<ConversationViewProps> & { items: readonly Co
 async function renderSettled(props: Partial<ConversationViewProps> & { items: readonly ConversationItem[] }, waiting?: readonly ConversationItem[]) {
   // The core's pending cards: those the items show waiting (or `waiting`'s, for a view that will show them).
   const pending = (waiting ?? props.items).flatMap((i) => (i.kind === "approval" && (i.state === undefined || i.state === "pending") ? [i.cardId] : []));
-  const r = renderView(props, mockRuntime({ cards: SEALED_CARDS, pending }));
+  const r = renderView(props, mockRuntime({ cards: SEALED_CARDS, access: ACCESS_CARDS, pending }));
   await act(() => settle(6));
   return { ...r, rerenderWith: async (p: typeof props) => { r.rerenderWith(p); await act(() => settle(6)); } };
 }
@@ -624,6 +627,20 @@ describe("approvals", () => {
     // Never the call's raw input, open or shut.
     expect(opened.querySelector('[data-slot="detail"]')).toBeNull();
     expect(screen.getByRole("button", { name: "Show less" }).getAttribute("aria-expanded")).toBe("true");
+  });
+
+  test("a card about an app is small: its one line and Always allow; the other answers come with More options, in the engine's order", async () => {
+    const { container } = await renderSettled({ items: APP_ACCESS });
+    const card = () => sealedCardIn(container, APP_CARD)!;
+    expect(framesOf(card(), "field")).toEqual(["summary"]);
+    expect(framesOf(card(), "button")).toEqual(["always"]);
+    expect(sealedWords(card())).toContain("Allow Alpha to use Notebook?");
+    const more = screen.getByRole("button", { name: "More options" });
+    expect(more.getAttribute("aria-expanded")).toBe("false");
+    await act(async () => { fireEvent.click(more); await settle(6); });
+    expect(framesOf(card(), "button")).toEqual(["always", "session", "once", "refuse"]);
+    expect(more.getAttribute("aria-expanded")).toBe("true");
+    expect(container.textContent).not.toContain("Show everything this approves");
   });
 
   test("a plugin's confirm and a sign-in link have no such control", async () => {

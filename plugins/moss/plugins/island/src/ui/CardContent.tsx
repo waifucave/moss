@@ -10,6 +10,7 @@
 import { useEffect, useState, type ReactElement } from "react";
 import { FaceCanvas } from "@waifucave/moss-plugin-sdk/ui";
 import {
+  accessButtons,
   answerLabels,
   questionAnswered,
   sealedButtons,
@@ -59,6 +60,27 @@ export function SealedCardContent({ card, lines = 4, withCommand = false, hover,
       hover={button.look !== "label" && hover === (button.approve ? "accept" : "refuse")}
     />
   ));
+  // Whether an app may be used: the icon, the question and its note in one sealed frame, "Always allow", and the other answers one press away.
+  if (card.kind === "approval" && card.access !== undefined) {
+    const answers = accessButtons(card);
+    const slot = (b: (typeof answers.shown)[number]): ReactElement => <SealedSlot key={b.option} approve={b.approve} option={b.option} look={b.look} />;
+    return (
+      <div ref={ref} className="clv-card-frame">
+        <kit.Card id={card.id} tokens={tokens} className="clv-card-parts" onReady={gated ? onReady : undefined}>
+          <kit.Field name="summary" className="clv-summary" />
+          <div className="clv-tool-actions" data-multi="">
+            {answers.more.length > 0 ? (
+              <button type="button" className="clv-show-all" aria-expanded={all} onClick={() => setAll((v) => !v)}>
+                {t("moss.island.moreOptions")}
+              </button>
+            ) : null}
+            {answers.shown.map(slot)}
+          </div>
+          {all ? <div className="clv-tool-actions" data-multi="">{answers.more.map(slot)}</div> : null}
+        </kit.Card>
+      </div>
+    );
+  }
   return (
     <div ref={ref} className="clv-card-frame">
       <kit.Card id={card.id} tokens={tokens} className="clv-card-parts" onReady={gated ? onReady : undefined}>

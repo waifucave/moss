@@ -28,6 +28,7 @@ import {
   questionAnswers,
   questionHeader,
   questionPosition,
+  accessButtons,
   sealedButtons,
   typeOther,
   waitingLine,
@@ -649,5 +650,16 @@ describe("cards waiting in the strip come back", () => {
     expect(q.compacted.map((e) => e.id)).toEqual(["b"]);
     expect(q.bringBack(11)).toBe(false);
     expect(q.current?.id).toBe("a");
+  });
+});
+
+test("a card about an app keeps Always allow in view and the other answers behind More options, each on its own label, in the engine's order", () => {
+  const options = [
+    { id: "always", kind: "approve" as const }, { id: "session", kind: "approve" as const, more: true as const },
+    { id: "once", kind: "approve" as const, more: true as const }, { id: "refuse", kind: "deny" as const, more: true as const },
+  ];
+  expect(accessButtons({ options })).toEqual({
+    shown: [{ approve: true, option: "always", look: "label" }],
+    more: [{ approve: true, option: "session", look: "label" }, { approve: true, option: "once", look: "label" }, { approve: false, option: "refuse", look: "label" }],
   });
 });

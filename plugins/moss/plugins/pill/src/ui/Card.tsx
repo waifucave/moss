@@ -3,8 +3,8 @@
 // approval's and a link request's words and buttons are sealed parts the pill places but cannot read; a
 // question's are the pill's own, one question at a time, and choosing never sends by itself.
 
-import type { ReactElement } from "react";
-import { cardTrailing, questionAdvance, sealedButtons, type ApprovalCard, type LinkCard, type PillCard, type QuestionCard, type QuestionDraft } from "../model/cards";
+import { useState, type ReactElement } from "react";
+import { accessButtons, cardTrailing, questionAdvance, sealedButtons, type ApprovalCard, type LinkCard, type PillCard, type QuestionCard, type QuestionDraft } from "../model/cards";
 import { t } from "../strings";
 import { Glyph } from "./glyphs";
 import { PILL_CARD_SOURCES, useCardTokens, useSealedKit } from "./sealed";
@@ -22,6 +22,35 @@ export function SealedCardBody({ card, waiting = 0, hover }: SealedCardBodyProps
   // The frames take the pill's own tokens, resolved where this card sits.
   const { ref, tokens } = useCardTokens(PILL_CARD_SOURCES);
   const trailing = [card.computer, cardTrailing(0, 1, waiting)].filter(Boolean).join(" · ");
+  const [all, setAll] = useState(false);
+  // Whether an app may be used: the icon, the question and its note in one sealed frame, "Always allow", and the other answers one press away.
+  if (card.kind === "approval" && card.access !== undefined) {
+    const answers = accessButtons(card);
+    const slot = (b: (typeof answers.shown)[number]): ReactElement => {
+      const Button = b.approve ? kit.Approve : kit.Deny;
+      return (
+        <span key={b.option} className="clp-slot" data-role={b.approve ? "accept" : "refuse"} data-look={b.look}>
+          <Button option={b.option} look={b.look} size={30} />
+        </span>
+      );
+    };
+    return (
+      <div ref={ref} className="clp-card-frame">
+        <kit.Card id={card.id} tokens={tokens} className="clp-card">
+          <kit.Field name="summary" className="clp-card-ask" />
+          <div className="clp-card-actions" data-multi="">
+            {answers.more.length > 0 ? (
+              <button type="button" className="clp-more" aria-expanded={all} onClick={() => setAll((v) => !v)}>
+                {t("moss.pill.moreOptions")}
+              </button>
+            ) : null}
+            {answers.shown.map(slot)}
+          </div>
+          {all ? <div className="clp-card-actions" data-multi="">{answers.more.map(slot)}</div> : null}
+        </kit.Card>
+      </div>
+    );
+  }
   return (
     <div ref={ref} className="clp-card-frame">
       <kit.Card id={card.id} tokens={tokens} className="clp-card">

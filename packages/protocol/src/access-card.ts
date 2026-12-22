@@ -1,0 +1,116 @@
+// How a card that asks whether an app may be used is drawn (`Card.access`): the app's own icon, one question, one line where there is
+// something to know, "Always allow" in view and the other answers behind "More options". Pure and shared: MOSS's own card page, MOSS Code's
+// and the sealed frame its parts place draw the same, and the phones follow it.
+import type { AccessKind } from "./approvals";
+import { APP_ACCESS_FOREGROUND, APP_ACCESS_ID_PREFIX, APP_ACCESS_OWN_BROWSER } from "./settings-list";
+
+/** The control over the card's other answers. It answers nothing, so a part draws it itself. */
+export const MORE_OPTIONS_TEXT = "More options";
+
+/** What such a card says: its question, its one note, and what stands for the app where the system gives no icon. */
+export interface AccessCardSaid { kind: AccessKind; title: string; note?: string; mark: "app" | "pointer" | "globe"; letter: string }
+
+const textOf = (v: unknown): string | undefined => {
+  const f = v as { type?: unknown; text?: unknown } | undefined | null;
+  return f?.type === "text" && typeof f.text === "string" ? f.text : undefined;
+};
+
+/** The app's name inside the engine's own question ("Allow Alpha to use TextEdit?"): its first letter is the tile's. */
+const letterOf = (title: string): string => {
+  const at = title.lastIndexOf(" to use ");
+  const name = (at < 0 ? title : title.slice(at + 8)).trim();
+  return (Array.from(name.normalize("NFC")).find((c) => /[\p{L}\p{N}]/u.test(c)) ?? "?").toLocaleUpperCase("en");
+};
+
+/** An access card's words, or `undefined` for any other card (it keeps its ordinary drawing). */
+export function accessCardOf(card: { access?: unknown; accessRow?: unknown; fields: Readonly<Record<string, unknown>> }): AccessCardSaid | undefined {
+  if (card.access !== "app" && card.access !== "foreground") return undefined;
+  const title = textOf(card.fields.title);
+  if (title === undefined) return undefined;
+  const note = textOf(card.fields.reason);
+  const mark = card.access === "foreground" || card.accessRow === `${APP_ACCESS_ID_PREFIX}${APP_ACCESS_FOREGROUND}` ? "pointer"
+    : card.accessRow === `${APP_ACCESS_ID_PREFIX}${APP_ACCESS_OWN_BROWSER}` ? "globe" : "app";
+  return { kind: card.access, title, ...(note !== undefined && note !== "" ? { note } : {}), mark, letter: letterOf(title) };
+}
+
+/** The card's answers in view and the ones behind "More options" (`CardOption.more`), each in the engine's order. */
+export function splitOptions<T extends { more?: boolean }>(options: readonly T[]): { shown: T[]; more: T[] } {
+  return { shown: options.filter((o) => o.more !== true), more: options.filter((o) => o.more === true) };
+}
+
+/** Whether a small PNG, as `settings.icon` gives one. */
+export const isIconPng = (v: unknown): v is string => typeof v === "string" && v.length <= 96_000 && v.startsWith("iVBORw0KGgo") && /^[A-Za-z0-9+/]+={0,2}$/.test(v);
+
+const MARKS: Readonly<Record<"pointer" | "globe", string>> = {
+  pointer: `<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round" aria-hidden="true"><path d="M6 3.5v14.2l3.9-3.4 2.5 5.7 2.7-1.2-2.5-5.6h5.1z"/></svg>`,
+  globe: `<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><circle cx="12" cy="12" r="8.5"/><path d="M3.5 12h17M12 3.5c2.5 2.4 3.7 5.2 3.7 8.5s-1.2 6.1-3.7 8.5c-2.5-2.4-3.7-5.2-3.7-8.5s1.2-6.1 3.7-8.5z"/></svg>`,
+};
+
+/** The app's icon, or its tile. */
+const iconHtml = (said: AccessCardSaid, icon: string | undefined, esc: (t: string) => string): string =>
+  isIconPng(icon) ? `<img class="access-icon" alt="" src="data:image/png;base64,${icon}">`
+    : `<span class="access-icon access-tile" aria-hidden="true">${said.mark === "app" ? esc(said.letter) : MARKS[said.mark]}</span>`;
+
+/** The icon, the question and the note: `escape` is the page's one text rule (`sealedEscape`) and `esc` its HTML escape. */
+export function accessCardHtml(said: AccessCardSaid, input: { icon?: string; computer?: string; escape: (text: string) => string; esc: (text: string) => string }): string {
+  const text = (t: string): string => input.esc(input.escape(t));
+  return `<section class="access" data-access="${said.kind}">${iconHtml(said, input.icon, input.esc)}<div class="access-words"><p class="access-ask">${text(said.title)}</p>${said.note === undefined ? "" : `<p class="access-note">${text(said.note)}</p>`}${input.computer === undefined ? "" : `<p class="access-note">${text(input.computer)}</p>`}</div></section>`;
+}
+
+/** The look, in the page's own tokens (`--seal-*`, the card's own `--moss-card-*`). The other answers sit in a closed `details`, whose summary
+ *  shares the first row with the answer in view. */
+export const ACCESS_CARD_CSS = `
+.access { display: flex; align-items: center; gap: 12px; min-width: 0 }
+.access-icon { flex: none; box-sizing: border-box; width: 36px; height: 36px; object-fit: contain }
+.access-tile { display: flex; align-items: center; justify-content: center; border-radius: 9px; font-weight: 600; font-size: 17px; color: var(--moss-card-text, var(--seal-text)); background: color-mix(in srgb, var(--moss-card-text, var(--seal-text)) 10%, transparent) }
+.access-words { min-width: 0 }
+.access-ask { margin: 0; font-weight: 600; font-size: 1.04em }
+.access-note { margin: 2px 0 0; font-size: 0.88em; color: var(--moss-card-muted, var(--seal-muted)) }
+.access-answers { display: grid; grid-template-columns: 1fr auto; align-items: start }
+.access-answers > .seal-button { grid-column: 2; grid-row: 1; z-index: 1 }
+.access-more { grid-column: 1 / -1; grid-row: 1; min-width: 0 }
+.access-more > summary { display: inline-flex; align-items: center; min-height: 32px; list-style: none; cursor: pointer; color: var(--seal-muted) }
+.access-more > summary::-webkit-details-marker { display: none }
+.access-more > summary::after { content: ""; width: 5px; height: 5px; margin: -3px 0 0 8px; border: solid currentColor; border-width: 0 1.5px 1.5px 0; transform: rotate(45deg) }
+.access-more[open] > summary::after { margin-top: 3px; transform: rotate(225deg) }
+.access-rest { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; padding-top: 10px }
+`;
+
+/** The icons an app's main process holds for such cards: asked for once when a card arrives, so the page is drawn with it at once. An icon is
+ *  the same for every card about that app; one the environment doesn't have is asked for again with the next card. */
+export class AccessIcons {
+  readonly #held = new Map<string, string>();
+  readonly #asked = new Map<string, Promise<void>>();
+  constructor(private readonly ask: (computer: string, id: string) => Promise<unknown>) {}
+
+  static #key(card: { accessRow?: unknown; computer?: unknown }): string | undefined {
+    return typeof card.accessRow === "string" && typeof card.computer === "string" ? `${card.computer}\n${card.accessRow}` : undefined;
+  }
+
+  /** Starts asking for a card's icon; any other card asks nothing. */
+  want(card: { accessRow?: unknown; computer?: unknown }): void {
+    const key = AccessIcons.#key(card);
+    if (key === undefined || this.#held.has(key) || this.#asked.has(key)) return;
+    const [computer, id] = key.split("\n") as [string, string];
+    this.#asked.set(key, Promise.resolve().then(() => this.ask(computer, id)).then((png) => {
+      if (!isIconPng(png)) return;
+      this.#held.set(key, png);
+      if (this.#held.size > 64) this.#held.delete(this.#held.keys().next().value!);
+    }).catch(() => { /* the card shows its tile */ }).finally(() => { this.#asked.delete(key); }));
+  }
+
+  of(card: { accessRow?: unknown; computer?: unknown }): string | undefined {
+    const key = AccessIcons.#key(card);
+    return key === undefined ? undefined : this.#held.get(key);
+  }
+
+  /** Waits for an icon that is on its way, a moment at most: a card never stays away for its picture. */
+  async ready(card: { accessRow?: unknown; computer?: unknown }, ms = 400): Promise<void> {
+    const key = AccessIcons.#key(card);
+    const on = key === undefined ? undefined : this.#asked.get(key);
+    if (on === undefined) return;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    await Promise.race([on, new Promise<void>((done) => { timer = setTimeout(done, ms); })]);
+    clearTimeout(timer);
+  }
+}

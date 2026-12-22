@@ -31,7 +31,26 @@ export const APPROVAL_ALWAYS: ApprovalCard = {
   ],
 };
 
+/** Whether an app may be used: "Always allow" in view, the other answers behind "More options". */
+export const APP_ACCESS: ApprovalCard = {
+  id: "ask-7",
+  kind: "approval",
+  access: "app",
+  source: { id: "alpha", name: "Alpha" },
+  computer: "Studio",
+  options: [
+    { id: "always", kind: "approve" },
+    { id: "session", kind: "approve", more: true },
+    { id: "once", kind: "approve", more: true },
+    { id: "refuse", kind: "deny", more: true },
+  ],
+};
+
 export const SEALED: SealedFixtures = {
+  "ask-7": {
+    summary: "Allow Alpha to use TextEdit?",
+    options: { always: "Always allow", session: "Allow this session", once: "Allow once", refuse: "Refuse" },
+  },
   "ask-1": {
     source: "Alpha · Bash",
     what: "Run a command that deletes the build folder and rebuilds the site",
