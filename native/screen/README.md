@@ -21,6 +21,12 @@ The helper is only ever started as the executable of the app (`Contents/MacOS/mo
 
 `ready` says whether the process is its own responsible process (`responsible`). Where the system does not have the lookup it answers false.
 
+On a Mac the same program has three more ways to start, each a process of its own:
+
+- `--grants` prints one `permissions` event as a line of JSON and ends. It never prompts. A process that was already running when Screen Recording was switched on goes on reading it as off, so the engine asks a new one.
+- `--guide` is the small window beside System Settings that the person's own press on Allow… opens: Screen Recording first, control only once that is on, then one picture, so that macOS's last question comes while they are there. It is the only place that asks macOS. It reads `--grants` every two seconds while it is open, presses nothing for the person and closes itself. From macOS 27.3 control has a page of its own (System & App Protection Override) with +, and nothing can be dragged into the lists. When macOS keeps an entry of a copy signed differently (its log says so), the window says how to take it out.
+- `--picture` takes one small picture and keeps nothing: the guide's last step.
+
 `Beta/level1.sh` is the check for a real Mac: it builds the helper, lays out its own dev copy of the app for the check (the same shape the release makes), starts it through the real trampoline in the person's logged-in session and prints the rows, never asking for a grant.
 
 ## core/
@@ -52,7 +58,7 @@ A stream starts with a config, then a keyframe. Timestamps count microseconds fr
 | `input` | see below | inject input |
 | `stats` | | send a `stats` event now |
 | `permissions` | | answer with a `permissions` event; reads only, never raises a macOS prompt or a desktop's dialog |
-| `ask` | | ask macOS for Screen Recording and Accessibility (its prompts, and a request for the shareable content, which puts the helper in macOS's list where the first request alone doesn't), then answer with a `permissions` event. The engine sends it only for a person's own press |
+| `ask` | | Linux on Wayland: raise the desktop's own dialog, then answer with a `permissions` event. The engine sends it only for a person's own press. On a Mac the guide asks (below) |
 | `shutdown` | | stop and exit (closing stdin does the same) |
 
 On a Linux computer on Wayland, `start`, `ask` and `permissions` may carry `restoreToken` (printable ASCII, at most 4096 bytes), the token the engine kept from an earlier `restoreToken` event; another helper ignores the field.
@@ -70,7 +76,7 @@ On a Linux computer on Wayland, `start`, `ask` and `permissions` may carry `rest
 | ev | fields |
 |---|---|
 | `ready` | `version`, `pid`, `responsible` (whether the process is its own TCC-responsible process); optional `video` (`encoder`: `h264-mf`, `openh264` or `stills`; `vaapiH264`; `note`, a plain sentence set only when stills are sent for lack of an encoder); the first thing sent |
-| `permissions` | `screenRecording`, `accessibility` (booleans); macOS: `restart`, whether macOS has Screen Recording on for the helper while this process, started before, goes without (left out when it can't be read); `refused` (`screenRecording` or `accessibility`), the first missing grant macOS holds a refused entry for (switched off, or made for a copy signed differently); `id`, the helper's own bundle identifier |
+| `permissions` | `screenRecording`, `accessibility` (booleans); macOS 27.3 on: `limited`, control may be given for chosen apps only |
 | `displays` | `displays`: `id`, `x`, `y`, `width`, `height` (points), `pixelWidth`, `pixelHeight`, `scale`, `main` |
 | `encoders` | `encoders`: `id`, `name`, `codec`, `hardware`; `hardwareId` (empty when none) |
 | `started` | `display`, `width`, `height` (pixels, of the picture sent: the display's own, or less when `scale` or `maxWidth` asked), `scale` (the display's), `outputScale` (picture width over display pixel width), `fps`, `maxKbps`, `window`, `codec`, `encoder`, `hardware` |
@@ -99,4 +105,4 @@ A `start` without Screen Recording starts nothing (ScreenCaptureKit's first call
 
 ## What it may touch
 
-The screen (Screen Recording), input injection (Accessibility), its stdin and stdout. It opens no socket and no file. It reads its two grants (`permissions`), and raises a macOS prompt only for the `ask` op, which a person's press sends: nothing prompts by itself, and a `start` made without the grant does not touch the capture.
+The screen (Screen Recording), input injection (Accessibility), its stdin and stdout. It opens no socket and no file. It reads its two grants (`permissions`), and never raises a macOS prompt while it speaks the wire: nothing prompts by itself, and a `start` made without the grant does not touch the capture.

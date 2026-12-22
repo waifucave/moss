@@ -27,7 +27,7 @@ import { decodeStreamFrame, encodeStreamFrame } from "../browser/stream";
 import { ScreenAckReader } from "./ack";
 import { DEFAULT_HELPER_TIMEOUTS, HelperClient, type HelperTimeouts, type ScreenHelperStart } from "./helper";
 import { NO_DESKTOP_SESSION } from "./desktop-session";
-import { ACCESSIBILITY_OFF, PERMISSION_STOPPED, SCREEN_RECORDING_OFF, type ScreenGrantName, type ScreenGrants, type ScreenPermissionsAnswer } from "./permissions";
+import { ACCESSIBILITY_OFF, PERMISSION_STOPPED, SCREEN_RECORDING_OFF, type ScreenGrants, type ScreenPermissionsAnswer } from "./permissions";
 import { reportWords, type ScreenReport } from "./report";
 import { validRestoreToken } from "./restore-token";
 import { FRAME_KIND, peekFrame, type FrameHead } from "./wire";
@@ -300,18 +300,11 @@ const SLOW_SAID_MS = 5000;
 export const GRANTS_REREAD_MS = 2000;
 /** An answer about the grants kept for a caller that doesn't need the state of this moment (the settings list, read again and again). */
 export const GRANTS_KEPT_MS = 5 * 60_000;
-/** A helper that can't say whether macOS's record changed is started anew for a read at most this often. */
-export const GRANTS_FRESH_MS = 60_000;
-/** The helper stays after it asked: macOS's question belongs to the program that asked. */
-export const ASKED_HOLD_MS = 3 * 60_000;
 const HELD_INPUT_MAX = 64;
 /** The person is at work while their last input is no older than this. */
 const INPUT_RECENT_MS = 10_000;
 /** The same helper notice is not written again to one control stream within this long. */
 export const NOTICE_REPEAT_MS = 10_000;
-
-/** The first of the two grants that is missing: viewing comes before control. */
-const missingGrant = (g: { screenRecording: boolean; accessibility: boolean }): ScreenGrantName | undefined => (!g.screenRecording ? "screenRecording" : !g.accessibility ? "accessibility" : undefined);
 
 export class ScreenHost {
   private helper: HelperClient | undefined;
@@ -386,45 +379,33 @@ export class ScreenHost {
   }
 
   /** `screen.permissions`: what macOS has granted the helper (MOSS Screen). Reads only, never a prompt. `kept`: an answer of the last minutes will
-   *  do, so a reader that comes every few seconds keeps no helper running. */
-  permissions(o: { kept?: boolean } = {}): Promise<ScreenPermissionsAnswer> {
+   *  do, so a reader that comes every few seconds starts nothing. */
+  async permissions(o: { kept?: boolean } = {}): Promise<ScreenPermissionsAnswer> {
     const k = this.kept;
-    if (o.kept === true && k !== undefined && this.now() - k.at < GRANTS_KEPT_MS) return Promise.resolve(k.answer);
-    return this.grantsAnswer(false);
+    if (o.kept === true && k !== undefined && this.now() - k.at < GRANTS_KEPT_MS) return k.answer;
+    const read = this.unavailable === undefined ? (this.opts.helper as ScreenHelperStart).grants : undefined;
+    if (read === undefined) return this.grantsAnswer(false);
+    const answer = await read().then((g): ScreenPermissionsAnswer => ({ available: true, ...g }),
+      (e: unknown) => ({ available: false, reason: e instanceof Error ? e.message : "the screen helper didn't answer", screenRecording: false, accessibility: false }));
+    this.kept = { at: this.now(), answer };
+    return answer;
   }
 
-  /** `screen.ask`: asks macOS for the grants (its own prompts) and answers as `permissions` does. Only for a person's own press. `byHand`: the person
-   *  didn't find the helper in macOS's list: it is shown in the Finder beside that page, to be added there; nothing is asked. Where macOS already has an
-   *  entry that gives nothing, asking shows nothing: the page with that entry is opened, and an entry of an older copy is told from one that is off. */
-  async ask(o: { byHand?: boolean } = {}): Promise<ScreenPermissionsAnswer> {
-    const mac = this.unavailable === undefined && (this.opts.helper as ScreenHelperStart).os === undefined ? this.opts.helper as ScreenHelperStart : undefined;
-    const answer = await this.grantsAnswer(o.byHand !== true);
-    const missing = answer.available ? missingGrant(answer) : undefined;
-    if (mac === undefined || missing === undefined) return answer;
-    const id = this.grants?.id;
-    if (id !== undefined && this.older === undefined && (await mac.olderEntry?.(id, missing))) this.older = missing;
-    const now = this.withEntry(answer);
-    if (o.byHand === true || now.entry !== undefined) await mac.showList?.(missing, o.byHand === true || now.entry === "older");
-    this.kept = { at: this.now(), answer: now };
+  /** `screen.ask`: the person's own press. On a Mac it opens the helper's guide, which asks macOS and takes them through its lists, and answers with
+   *  what holds now; elsewhere (a Wayland desktop) the helper raises the desktop's own dialog. */
+  async ask(): Promise<ScreenPermissionsAnswer> {
+    const guide = this.unavailable === undefined ? (this.opts.helper as ScreenHelperStart).guide : undefined;
+    if (guide === undefined) return this.grantsAnswer(true);
+    const now = await this.permissions();
+    if (!now.available || (now.screenRecording && now.accessibility && now.limited !== true)) return now;
+    try { await guide(); } catch (e) { return { ...now, available: false, reason: e instanceof Error ? e.message : "MOSS Screen couldn't be opened" }; }
     return now;
-  }
-
-  /** The grant whose entry macOS made for an older copy, once a press found it so. */
-  private older: ScreenGrantName | undefined;
-  private withEntry(a: ScreenPermissionsAnswer): ScreenPermissionsAnswer {
-    const { entry: _before, ...rest } = a;
-    const missing = missingGrant(a);
-    if (missing !== this.older) this.older = undefined;
-    if (missing === undefined) return rest;
-    return this.older !== undefined ? { ...rest, entry: "older" } : this.grants?.refused === missing ? { ...rest, entry: "off" } : rest;
   }
 
   /** The answer, with the kind of computer (and, on Linux, which desktop path) added where it isn't a Mac: a Mac's answer is unchanged. */
   private async grantsAnswer(ask: boolean): Promise<ScreenPermissionsAnswer> {
     const session: { type?: "x11" | "wayland" } = {};
     const answer = await this.grantsAnswerOf(ask, session);
-    // Only a Mac's answer is kept: elsewhere a read starts nothing, or the desktop's own dialog changes it.
-    if ((this.opts.helper as { os?: string }).os === undefined) this.kept = { at: this.now(), answer };
     // What the helper choice says it is (a Windows or Linux one), not the platform: a Mac's answer, and a stand-in helper's, say neither.
     const os = (this.opts.helper as { os?: "windows" | "linux" }).os;
     if (os === undefined) return answer;
@@ -452,7 +433,7 @@ export class ScreenHost {
       const helper = await this.ensureHelper();
       if (!helper.knowsPermissions) return { available: false, reason: "this screen helper can't say what is allowed", ...off };
       const { grants } = await this.checkedGrants(helper, ask);
-      return this.withEntry({ available: true, screenRecording: grants.screenRecording, accessibility: grants.accessibility });
+      return { available: true, ...grants };
     } catch (e) {
       return { available: false, reason: e instanceof Error ? e.message : "the screen helper didn't answer", ...off };
     } finally {
@@ -511,30 +492,18 @@ export class ScreenHost {
   }
 
   private kept: { at: number; answer: ScreenPermissionsAnswer } | undefined;
-  private askedAt = Number.NEGATIVE_INFINITY;
 
-  // macOS may keep reporting a pre-grant value for this process. Replace only an idle Mac helper, once per read, and only when that can change the
-  // answer: the helper says macOS's record has changed (`restart`), or it can't say and the last replacement is `GRANTS_FRESH_MS` ago. Never repeat
-  // the prompt on its replacement, and never replace the one that has just asked before the person answered.
+  // macOS may keep reporting a pre-grant value for this process. Replace only an idle
+  // Mac helper, once per read. Never repeat the prompt on its replacement.
   private refreshPending = false;
-  private freshAt = Number.NEGATIVE_INFINITY;
-  /** Whether a new start gave what `restart` promised: one that didn't is not tried again at every read. */
-  private freshHelped = true;
-  private wantsFresh(g: ScreenGrants): boolean {
-    if (g.screenRecording || g.restart === false) return false;
-    return (g.restart === true && this.freshHelped) || this.now() - this.freshAt >= GRANTS_FRESH_MS;
-  }
   private async checkedGrants(helper: HelperClient, ask: boolean) {
     let grants = await (ask ? helper.ask() : helper.permissions());
     if (this.helper === helper && (this.opts.helper as ScreenHelperStart).os === undefined) {
-      if (ask) this.askedAt = this.freshAt = this.now();
-      this.refreshPending ||= !ask && this.wantsFresh(grants);
+      this.refreshPending ||= ask || !grants.screenRecording;
       if (this.refreshPending && this.busy === 1 && !this.capture && !this.settling && !this.viewers.size) {
         this.retireHelper();
-        this.freshAt = this.now();
         helper = await this.ensureHelper();
         grants = await helper.permissions();
-        this.freshHelped = grants.screenRecording || grants.restart !== true;
       }
     }
     if (this.helper === helper) {
@@ -1532,7 +1501,7 @@ export class ScreenHost {
       this.idleTimer = undefined;
       if (this.capture !== undefined || this.settling !== undefined || this.viewers.size > 0 || this.busy > 0) return;
       this.retireHelper();
-    }, Math.max(this.tuning.idleMs, this.askedAt + ASKED_HOLD_MS - this.now()));
+    }, this.tuning.idleMs);
     (this.idleTimer as { unref?: () => void }).unref?.();
   }
 }

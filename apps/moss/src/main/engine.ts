@@ -1995,8 +1995,8 @@ export class MossEngine {
   }
 
   /** The person's press on Allow…: the engine asks macOS for the two grants (`screen.ask`). */
-  async askScreenGrants(byHand = false): Promise<ScreenGrantsRow | { waiting: true }> {
-    return this.screenCall("screen.ask", byHand ? { byHand: true } : {});
+  async askScreenGrants(): Promise<ScreenGrantsRow | { waiting: true }> {
+    return this.screenCall("screen.ask", {});
   }
 
   /** "Use moss in the terminal": where it stands (the engine reads the shell startup file, or the user's Path). An engine without the call is "waiting". */

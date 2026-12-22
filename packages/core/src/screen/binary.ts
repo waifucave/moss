@@ -18,7 +18,7 @@ import { SPAWN_TRAMPOLINE_FILE, SPAWN_TRAMPOLINE_SOURCE } from "../registry/plug
 import { ensurePluginRunFiles, pluginBun } from "../registry/plugin-run";
 import { NO_DESKTOP_SESSION, readDesktopSession, type DesktopSession } from "./desktop-session";
 import type { ScreenHelperStart } from "./helper";
-import { HELPER_RUNTIME_MISSING, olderEntry, type ScreenGrantName } from "./permissions";
+import { HELPER_RUNTIME_MISSING, type ScreenGrants } from "./permissions";
 import { spawnHelperDirect, spawnHelperProcess, windowsHelperEnv, type HelperLaunch } from "./process";
 import { fileRestoreTokenStore, restoreTokenPath, type RestoreTokenStore } from "./restore-token";
 
@@ -45,17 +45,28 @@ export function bundledScreenBinary(
   return path.join(path.dirname(real), SCREEN_APP_NAME, "Contents", "MacOS", screenBinaryName(platform));
 }
 
-/** The pages of System Settings that list the programs with each grant. */
-export const GRANT_PAGES: Record<ScreenGrantName, string> = {
-  screenRecording: "x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture",
-  accessibility: "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility",
-};
+/** The helper's app opened as its guide (`moss-screen --guide`), through Launch Services: a program of its own that may come to the front. */
+export async function openGuide(binary: string, open: (args: string[]) => Promise<number | null> = async (args) => await Bun.spawn(["/usr/bin/open", ...args], { stdin: "ignore", stdout: "ignore", stderr: "ignore" }).exited): Promise<void> {
+  const code = await open(["-n", "-a", posix.dirname(posix.dirname(posix.dirname(binary))), "--args", "--guide"]);
+  if (code !== 0) throw new Error("MOSS Screen couldn't be opened");
+}
 
-/** Opens the page with macOS's list, and (`app`) the app itself in the Finder, in front, to be added there. `binary` is the helper's executable; its
- *  app is three folders up. */
-export async function showGrantList(binary: string, grant: ScreenGrantName, app: boolean, open: (args: string[]) => Promise<unknown> = (args) => Bun.spawn(["/usr/bin/open", ...args], { stdin: "ignore", stdout: "ignore", stderr: "ignore" }).exited): Promise<void> {
-  await open([GRANT_PAGES[grant]]);
-  if (app) await open(["-R", posix.dirname(posix.dirname(posix.dirname(binary)))]);
+/** What macOS gives the helper now, from a new process of it that says so and ends (`moss-screen --grants`): one that runs already doesn't see Screen
+ *  Recording being switched on. `start` runs the process and gives its output. */
+export async function grantsNow(start: () => Promise<string>): Promise<ScreenGrants> {
+  let e: { screenRecording?: unknown; accessibility?: unknown; limited?: unknown } = {};
+  try { e = JSON.parse(await start()) as typeof e; } catch { throw new Error("the screen helper didn't say what is allowed"); }
+  return { screenRecording: e.screenRecording === true, accessibility: e.accessibility === true, ...(e.limited === true ? { limited: true } : {}) };
+}
+
+const GRANTS_MS = 5_000;
+/** The output of a process of the helper that ends by itself. */
+function outputOf(binary: string, launch: HelperLaunch, args: readonly string[]): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const chunks: Uint8Array[] = [];
+    const p = spawnHelperProcess(binary, { data: (c) => { chunks.push(c); }, exit: () => { clearTimeout(timer); resolve(Buffer.concat(chunks).toString("utf8")); } }, launch, args);
+    const timer = setTimeout(() => { p.kill(); reject(new Error("the screen helper didn't say what is allowed")); }, GRANTS_MS);
+  });
 }
 
 export type ScreenHelperChoice = ScreenHelperStart | { unavailable: string };
@@ -121,5 +132,10 @@ export function screenHelperFor(o: ScreenHelperOptions = {}): ScreenHelperChoice
     };
   }
   // The plugin runtime is looked for when the helper is first needed: a missing one makes the start throw, which is said as "unavailable".
-  return { showList: (grant, app) => showGrantList(binary, grant, app), olderEntry, spawn: (io) => spawnHelperProcess(binary, io, (o.launch ?? (() => helperLaunchFor(o.mossHome)))()) };
+  const launch = o.launch ?? (() => helperLaunchFor(o.mossHome));
+  return {
+    spawn: (io) => spawnHelperProcess(binary, io, launch()),
+    grants: () => grantsNow(async () => await outputOf(binary, launch(), ["--grants"])),
+    guide: () => openGuide(binary),
+  };
 }

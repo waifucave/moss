@@ -4,7 +4,7 @@
 import { z } from "zod";
 import { ScreenDisplay, type ScreenOs } from "@waifucave/moss-protocol";
 import type { DesktopSession } from "./desktop-session";
-import { PERMISSION_STOPPED, type ScreenGrantName, type ScreenGrants } from "./permissions";
+import { PERMISSION_STOPPED, type ScreenGrants } from "./permissions";
 import type { RestoreTokenStore } from "./restore-token";
 import { encodeControl, WIRE_CONTROL, WIRE_VIDEO, WireBroken, WireReader } from "./wire";
 
@@ -35,10 +35,10 @@ export interface ScreenHelperStart {
   spawn: SpawnHelper;
   /** The kind of computer; a choice without one is a Mac's. */
   os?: ScreenOs;
-  /** macOS: opens the page with the list of `grant`, and (`app`) shows the helper's app in the Finder, for the person who adds it there. */
-  showList?: (grant: ScreenGrantName, app: boolean) => Promise<void>;
-  /** macOS: whether its entry for the helper was made for a copy signed differently (`permissions.ts`'s `olderEntry`). */
-  olderEntry?: (id: string, grant: ScreenGrantName) => Promise<boolean>;
+  /** macOS: what is granted now, from a new process that says it and ends. Never a prompt. */
+  grants?: () => Promise<ScreenGrants>;
+  /** macOS: opens the helper's guide, the small window that takes the person through macOS's permissions; the only place that asks macOS. */
+  guide?: () => Promise<void>;
   /** Linux: reads the desktop session now (the helper is started in it); `undefined` when no one is signed in to a desktop. */
   desktop?: () => Promise<DesktopSession | undefined>;
   /** Linux: where the Wayland portal's restore token is kept (the engine's home), sent back to the helper on `start`, `ask` and `permissions`. */
@@ -177,9 +177,8 @@ export class HelperClient {
   private async grants(op: Record<string, unknown>, onTimeout: string, ms?: number): Promise<ScreenGrants> {
     const pending = this.wait((ev) => (ev.ev === "permissions" ? { value: ev } : undefined), ms ?? this.timeouts.permissionsMs ?? 5_000, onTimeout);
     this.send(op);
-    const ev = (await pending) as { screenRecording?: unknown; accessibility?: unknown; restart?: unknown; refused?: unknown; id?: unknown };
-    const refused = { ...(ev.refused === "screenRecording" || ev.refused === "accessibility" ? { refused: ev.refused as ScreenGrantName } : {}), ...(typeof ev.id === "string" ? { id: ev.id } : {}) };
-    return { screenRecording: ev.screenRecording === true, accessibility: ev.accessibility === true, ...(typeof ev.restart === "boolean" ? { restart: ev.restart } : {}), ...refused };
+    const ev = (await pending) as { screenRecording?: unknown; accessibility?: unknown; limited?: unknown };
+    return { screenRecording: ev.screenRecording === true, accessibility: ev.accessibility === true, ...(ev.limited === true ? { limited: true } : {}) };
   }
 
   /** Starts the stream; resolves with what the helper says it started, rejects with its error. Only one request of this kind should be in flight.

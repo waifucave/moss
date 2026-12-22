@@ -510,12 +510,9 @@
               "wayland"
             ]
           },
-          "entry": {
-            "type": "string",
-            "enum": [
-              "off",
-              "older"
-            ]
+          "limited": {
+            "type": "boolean",
+            "const": true
           }
         },
         "required": [
@@ -527,7 +524,7 @@
       }
     },
     "screen.ask": {
-      "doc": "The person pressed Allow…: asks macOS for Screen Recording and Accessibility for MOSS Screen (its own prompts), then answers as `screen.permissions` does. Nothing else asks. With `byHand` it asks nothing: it shows the person MOSS Screen, to add to the list themselves.",
+      "doc": "The person pressed Allow…: on a Mac, opens MOSS Screen's small window, which asks macOS for its two permissions one after the other and shows what to switch on; the answer is what holds now. Nothing else asks.",
       "owner": "L",
       "direction": "to-daemon",
       "roles": [
@@ -539,11 +536,7 @@
       "params": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "type": "object",
-        "properties": {
-          "byHand": {
-            "type": "boolean"
-          }
-        }
+        "properties": {}
       },
       "result": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
@@ -576,12 +569,9 @@
               "wayland"
             ]
           },
-          "entry": {
-            "type": "string",
-            "enum": [
-              "off",
-              "older"
-            ]
+          "limited": {
+            "type": "boolean",
+            "const": true
           }
         },
         "required": [

@@ -1,8 +1,18 @@
 import AppKit
 import ScreenCore
+import ScreenGuide
 
 // moss-screen: the macOS remote-control helper. It speaks the framed wire of native/screen/README.md
-// on stdin and stdout and nothing else.
+// on stdin and stdout and nothing else. Three arguments start it as something else, each a process of its own:
+//   --grants   prints what macOS gives it now, and ends; never a prompt
+//   --guide    the small window that takes the person through macOS's two permissions (their own press on Allow…)
+//   --picture  takes one picture and keeps nothing (the guide's last step)
+switch CommandLine.arguments.dropFirst().first {
+case "--grants": GuideAnswers.grants()
+case "--picture": GuideAnswers.picture()
+case "--guide": GuideRun.main()
+default: break
+}
 _ = NSApplication.shared
 NSApp.setActivationPolicy(.prohibited)
 let helper = Helper()

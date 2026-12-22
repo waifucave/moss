@@ -13,8 +13,9 @@ let package = Package(
     ],
     targets: [
         .target(name: "ScreenCore"),
-        .executableTarget(name: "ScreenHarness", dependencies: ["ScreenCore"]),
-        .executableTarget(name: "MossScreen", dependencies: ["ScreenCore"]),
+        .target(name: "ScreenGuide", dependencies: ["ScreenCore"]),
+        .executableTarget(name: "ScreenHarness", dependencies: ["ScreenCore", "ScreenGuide"]),
+        .executableTarget(name: "MossScreen", dependencies: ["ScreenCore", "ScreenGuide"]),
         .testTarget(name: "ScreenCoreTests", dependencies: ["ScreenCore"]),
     ],
     swiftLanguageVersions: [.v5]

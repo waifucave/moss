@@ -140,11 +140,15 @@ enum AwayRun {
     private static func show(_ v: Viewer, _ name: String) {
         v.lock.lock(); let pb = v.lastPicture; v.lock.unlock()
         guard let pb = pb, let jpeg = StillEncoder.jpeg(pb, quality: 0.5) else { return }
-        let text = Data(jpeg).base64EncodedString()
-        print("@@BEGIN \(name).jpg \(jpeg.count)")
+        printPicture(Data(jpeg), "\(name).jpg")
+    }
+
+    static func printPicture(_ data: Data, _ name: String) {
+        let text = data.base64EncodedString()
+        print("@@BEGIN \(name) \(data.count)")
         var at = text.startIndex
         while at < text.endIndex { let to = text.index(at, offsetBy: 3000, limitedBy: text.endIndex) ?? text.endIndex; print("@@D \(text[at..<to])"); at = to }
-        print("@@END \(name).jpg")
+        print("@@END \(name)")
         fflush(stdout)
     }
 

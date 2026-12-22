@@ -279,9 +279,8 @@ const ScreenPermissionsResult = z.object({
   os: z.enum(["windows", "linux"]).optional(),
   /** Linux: whether the desktop is X11 (nothing to allow) or Wayland (the desktop's own dialog). */
   session: z.enum(["x11", "wayland"]).optional(),
-  /** A Mac whose list has an entry for MOSS Screen that gives nothing: `off`, or `older`, made for a copy signed differently (its switch may be on, and
-   *  it has to be taken out and added again). Asking shows nothing then. `older` is said after a press found it. */
-  entry: z.enum(["off", "older"]).optional(),
+  /** A Mac from macOS 27.3 on, when control may be given for chosen apps only. */
+  limited: z.literal(true).optional(),
 });
 
 export const SCREEN_PERMISSION_METHODS = {
@@ -292,8 +291,8 @@ export const SCREEN_PERMISSION_METHODS = {
   }),
   screenAsk: defineMethod({
     name: "screen.ask", owner: "L", roles: ["app"], userOnly: true, windowOnly: true, noSessions: true,
-    params: z.object({ /** The person didn't find MOSS Screen in macOS's list: nothing is asked, the page with the list opens and the Finder shows the app to add. */ byHand: z.boolean().optional() }), result: ScreenPermissionsResult,
-    doc: "The person pressed Allow…: asks macOS for Screen Recording and Accessibility for MOSS Screen (its own prompts), then answers as `screen.permissions` does. Nothing else asks. With `byHand` it asks nothing: it shows the person MOSS Screen, to add to the list themselves.",
+    params: z.object({}), result: ScreenPermissionsResult,
+    doc: "The person pressed Allow…: on a Mac, opens MOSS Screen's small window, which asks macOS for its two permissions one after the other and shows what to switch on; the answer is what holds now. Nothing else asks.",
   }),
 } as const;
 

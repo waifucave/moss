@@ -4,7 +4,6 @@
 // this row's; an engine without the calls, or no core to ask, draws nothing.
 import { HelpMark } from "@waifucave/moss-plugin-sdk/ui";
 import { useEffect, useId, useState } from "react";
-import { screenGuide } from "./screen-guide";
 import { S } from "./strings";
 
 interface ScreenGrants {
@@ -15,8 +14,8 @@ interface ScreenGrants {
   /** Said by a Windows or Linux computer, which has no macOS grants (a Mac says neither). */
   os?: "windows" | "linux";
   session?: "x11" | "wayland";
-  /** macOS's list has MOSS Screen, switched off or as an older copy. */
-  entry?: "off" | "older";
+  /** A Mac from macOS 27.3 on, when control may be given for chosen apps only. */
+  limited?: boolean;
 }
 
 /** How often the grants are read again after a press, while macOS's prompt may still be waiting for the person, and how many times. */
@@ -34,13 +33,14 @@ export function screenStateLine(g: ScreenGrants): string {
   if (!g.available) return S.screenUnavailable(g.reason);
   if (!g.screenRecording) return S.screenRecordingOff;
   if (!g.accessibility) return S.screenAccessibilityOff;
+  if (g.limited === true) return S.screenLimited;
   return S.screenAllowed;
 }
 
 /** Whether the row offers Allow…: on a Mac while a grant is off, on a Wayland desktop until it kept the choice. Windows and X11 have nothing to allow. */
 export function screenOffersAllow(g: ScreenGrants): boolean {
   if (!g.available) return false;
-  if (g.os === undefined) return !(g.screenRecording && g.accessibility);
+  if (g.os === undefined) return !(g.screenRecording && g.accessibility && g.limited !== true);
   return g.os === "linux" && g.session === "wayland" && !g.screenRecording;
 }
 
@@ -60,7 +60,7 @@ export function ScreenRow({ call: ask }: { call: (method: string, params?: Recor
   // After a press the person may still be at macOS's prompt: read again for a while, then stop.
   useEffect(() => {
     if (polls === 0 || polls > SCREEN_POLL_MAX) return;
-    if (grants?.screenRecording === true && (grants.accessibility || grants.session === "wayland")) return;
+    if (grants?.screenRecording === true && ((grants.accessibility && grants.limited !== true) || grants.session === "wayland")) return;
     const t = setTimeout(() => {
       void call("screen.permissions", { fresh: true }).then(g => { setGrants(g); setNote(undefined); }, () => undefined);
       setPolls(polls + 1);
@@ -68,12 +68,9 @@ export function ScreenRow({ call: ask }: { call: (method: string, params?: Recor
     return () => clearTimeout(t);
   }, [polls, grants]);
   if (grants === undefined) return null;
-  const guide = screenGuide(grants, polls > 0 && polls <= SCREEN_POLL_MAX);
+  // On a Mac the press opened MOSS Screen's own window: the row points to it while it is read again.
+  const following = polls > 0 && polls <= SCREEN_POLL_MAX && grants.os === undefined && screenOffersAllow(grants);
   const allowed = grants.available && grants.screenRecording && grants.accessibility;
-  const show = (): void => {
-    setPolls(1);
-    void call("screen.ask", { byHand: true }).then(setGrants, () => setNote(S.screenAskFailed));
-  };
   const press = (): void => {
     setNote(undefined);
     setPolls(1);
@@ -83,13 +80,11 @@ export function ScreenRow({ call: ask }: { call: (method: string, params?: Recor
     <div className="cl-settings__row" role="group" aria-labelledby={id} data-item="screen" data-screen={allowed ? "allowed" : grants.available ? "needs" : "unavailable"}>
       <div className="cl-settings__text">
         <span className="cl-settings__label" id={id}>{S.screen}<HelpMark text={grants.os === undefined ? S.screenDetail : S.screenDetailPlain} /></span>
-        <span className="cl-settings__detail" data-screen-state>{guide?.line ?? screenStateLine(grants)}</span>
-        {guide !== undefined ? <span className="cl-settings__detail" data-screen-hint>{guide.hint}</span> : null}
+        <span className="cl-settings__detail" data-screen-state>{following ? S.screenFollow : screenStateLine(grants)}</span>
         {note !== undefined ? <span className="cl-settings__detail" role="status">{note}</span> : null}
       </div>
       <div className="cl-settings__control">
-        {guide === undefined && screenOffersAllow(grants) ? <button type="button" className="cl-settings__button" data-screen-button onClick={press}>{S.screenAllow}</button> : null}
-        {guide !== undefined ? <button type="button" className="cl-settings__button" data-screen-show onClick={show}>{S.screenShow}</button> : null}
+        {screenOffersAllow(grants) ? <button type="button" className="cl-settings__button" data-screen-button onClick={press}>{S.screenAllow}</button> : null}
       </div>
     </div>
   );

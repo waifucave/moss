@@ -61,10 +61,10 @@ export function screenMethodHandlers(o: ScreenMethodOptions): Record<string, Met
       return run(() => host.watch({ device, display: p.display, ...(p.preview ? { preview: true } : {}), ...(p.maxKbps !== undefined ? { maxKbps: p.maxKbps } : {}), ...(p.window !== undefined ? { window: p.window } : {}) }));
     }),
     [M.screenPermissions.name]: handler(M.screenPermissions, async (p) => withReason(await host.permissions({ kept: p.fresh !== true }))),
-    [M.screenAsk.name]: handler(M.screenAsk, async (p, ctx) => {
+    [M.screenAsk.name]: handler(M.screenAsk, async (_p, ctx) => {
       // The only call that makes macOS prompt: the server has already limited it to the person's own window; this checks the caller too.
       requireUser(ctx, "ask macOS to allow screen viewing");
-      return withReason(await host.ask({ byHand: p.byHand === true }));
+      return withReason(await host.ask());
     }),
     [M.screenStop.name]: handler(M.screenStop, async (p, ctx) => {
       const device = deviceOf(ctx);

@@ -36,13 +36,21 @@ final class PermissionsTests: XCTestCase {
         XCTAssertEqual(e.count, 3)
     }
 
-    func testItSaysWhenOnlyANewStartGivesItWhatThePersonSwitchedOn() {
-        let on = Permissions.State(screenRecording: true, accessibility: true, recorded: true)
-        let given = Permissions.State(screenRecording: false, accessibility: false, recorded: true)
-        let off = Permissions.State(screenRecording: false, accessibility: false, recorded: false)
-        XCTAssertNil(Permissions.event(off)["refused"])
-        XCTAssertEqual(Permissions.event(Permissions.State(screenRecording: false, accessibility: false, recorded: false, refused: "screenRecording"))["refused"] as? String, "screenRecording")
-        XCTAssertEqual([on, given, off].map { Permissions.event($0)["restart"] as? Bool }, [false, true, false])
+    func testControlForChosenAppsIsSaidApart() {
+        XCTAssertEqual(Permissions.event(Permissions.State(screenRecording: true, accessibility: true, limited: true))["limited"] as? Bool, true)
+        XCTAssertNil(Permissions.event(Permissions.State(screenRecording: true, accessibility: true))["limited"])
+    }
+
+    func testAnOlderCopysEntryIsReadFromMacOSsOwnLineAboutThisAppAndThisPermission() {
+        var asked = 0
+        let log: ([String]) -> String = { _ in asked += 1; return "tccd[1:2] Failed to match existing code requirement for subject com.example.screen and service kTCCServiceScreenCapture\n" }
+        XCTAssertTrue(Permissions.olderEntry(id: "com.example.screen", service: "kTCCServiceScreenCapture", read: log))
+        XCTAssertFalse(Permissions.olderEntry(id: "com.example.screen", service: "kTCCServiceAccessibility", read: log))
+        XCTAssertFalse(Permissions.olderEntry(id: "com.example", service: "kTCCServiceScreenCapture", read: log))
+        XCTAssertEqual(asked, 3)
+        XCTAssertFalse(Permissions.olderEntry(id: "x\" OR process == \"y", service: "kTCCServiceScreenCapture", read: log))
+        XCTAssertFalse(Permissions.olderEntry(id: nil, service: "kTCCServiceScreenCapture", read: log))
+        XCTAssertEqual(asked, 3)
     }
 
     func testReadingThePermissionsNeverBlocksOrThrows() {

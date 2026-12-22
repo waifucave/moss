@@ -103,6 +103,7 @@ export function screenInfoPlist(version: string, kind: ScreenKind): string {
   <key>CFBundleName</key><string>${name}</string>
   <key>CFBundleDisplayName</key><string>${name}</string>
   <key>CFBundleExecutable</key><string>${SCREEN_EXECUTABLE}</string>
+  <key>CFBundleIconFile</key><string>icon</string>
   <key>CFBundlePackageType</key><string>APPL</string>
   <key>CFBundleInfoDictionaryVersion</key><string>6.0</string>
   <key>CFBundleShortVersionString</key><string>${version}</string>
@@ -128,8 +129,12 @@ export function screenBinPathArgs(): string[] {
   return ["swift", "build", "-c", "release", "--arch", "arm64", "--package-path", SCREEN_PACKAGE, "--show-bin-path"];
 }
 
-/** Lays the app out at `app` around the built helper `exe`, replacing whatever was there: `Contents/MacOS/moss-screen` and `Contents/Info.plist`. */
-export function layOutScreenApp(app: string, exe: string, version: string, kind: ScreenKind): void {
+/** MOSS's own icon: the person looks for it in System Settings' lists, and drags it there from the guide. */
+export const SCREEN_ICON = "apps/moss/build/icon.icns";
+
+/** Lays the app out at `app` around the built helper `exe`, replacing whatever was there: `Contents/MacOS/moss-screen`, `Contents/Info.plist` and,
+ *  given one, `Contents/Resources/icon.icns`. */
+export function layOutScreenApp(app: string, exe: string, version: string, kind: ScreenKind, icon?: string): void {
   const plist = screenInfoPlist(version, kind);
   rmSync(app, { recursive: true, force: true });
   mkdirSync(join(app, "Contents", "MacOS"), { recursive: true });
@@ -137,6 +142,9 @@ export function layOutScreenApp(app: string, exe: string, version: string, kind:
   copyFileSync(exe, inside);
   chmodSync(inside, 0o755);
   writeFileSync(join(app, "Contents", "Info.plist"), plist);
+  if (icon === undefined) return;
+  mkdirSync(join(app, "Contents", "Resources"));
+  copyFileSync(icon, join(app, "Contents", "Resources", "icon.icns"));
 }
 
 /** The ad hoc signature a build leaves on the app (a release or the dev daemon signs it for real): the whole bundle at once, hardened, under
@@ -191,7 +199,8 @@ export function buildScreenApp(o: { root: string; out: string; version: string; 
   if (where.status !== 0 || bin === undefined) throw new Error(`swift build --show-bin-path failed (exit ${where.status ?? "signal"}): ${where.stderr.trim().slice(-300)}`);
   const exe = join(bin, SCREEN_EXECUTABLE);
   if (!existsSync(exe)) throw new Error(`swift build left no ${SCREEN_EXECUTABLE} at ${bin}`);
-  layOutScreenApp(o.out, exe, o.version, o.kind);
+  const icon = join(o.root, SCREEN_ICON);
+  layOutScreenApp(o.out, exe, o.version, o.kind, existsSync(icon) ? icon : undefined);
   const signed = run(screenAdhocSignArgs(o.out, o.kind), o.root);
   if (signed.status !== 0) throw new Error(`codesign (ad hoc) of ${SCREEN_APP_FILE} failed: ${signed.stderr.trim()}`);
   const bytes = new Uint8Array(readFileSync(exe));

@@ -92,3 +92,7 @@ jobs:
       - name: The display asleep, the screen locked
         timeout-minutes: 6
         run: native/screen/macos/.build/release/screen-harness away
+      - name: The permission window, in each state and opened for real
+        if: always()
+        timeout-minutes: 3
+        run: native/screen/macos/.build/release/screen-harness guide

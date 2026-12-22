@@ -164,8 +164,8 @@ export interface ScreenGrantsRow {
   os?: "windows" | "linux";
   /** Linux: X11 (nothing to allow) or Wayland. */
   session?: "x11" | "wayland";
-  /** macOS's list has MOSS Screen, switched off (`off`) or as a copy signed differently (`older`): what to do there is said. */
-  entry?: "off" | "older";
+  /** A Mac from macOS 27.3 on, when control may be given for chosen apps only. */
+  limited?: boolean;
 }
 
 export interface SetupRow {
@@ -603,10 +603,9 @@ export interface MossBridge {
   sandbox(): Promise<SandboxRow | { waiting: true }>;
   setUpSandbox(): Promise<SandboxRow | { waiting: true }>;
   /** MOSS Screen's two macOS grants (a Settings row): what is allowed now (never a prompt), and the person's press on Allow… (macOS's own prompts;
-   *  the answer is what is allowed at that moment, which may not yet include a grant the person is still giving). `byHand`: nothing is asked; the
-   *  page with macOS's list opens and the Finder shows MOSS Screen, to be added there. */
+   *  the answer is what is allowed at that moment, which may not yet include a grant the person is still giving). */
   screenGrants(): Promise<ScreenGrantsRow | { waiting: true }>;
-  askScreenGrants(byHand?: boolean): Promise<ScreenGrantsRow | { waiting: true }>;
+  askScreenGrants(): Promise<ScreenGrantsRow | { waiting: true }>;
   /** "Use moss in the terminal" (a Settings row): where it stands, and the person's press on the switch (the engine adds or removes its one line). */
   cliPath(): Promise<CliPathRow | { waiting: true }>;
   setCliPath(on: boolean): Promise<CliPathRow | { waiting: true }>;
