@@ -303,7 +303,9 @@ jobs:
         run: |
           set -uo pipefail
           status=0
-          for label in after before; do
+          # An editor in the Quiet style is judged beside the picked page, not beside what it was: the strip over it is new too.
+          labels="after before"; [ "$EDITOR_ID" = figcraft ] && labels="after"
+          for label in $labels; do
             dist="$RUNNER_TEMP/after"; [ "$label" = before ] && dist="$PUBLISHED_DIST"
             HOME="$(mktemp -d)" bun scripts/craft/panel-sample.ts "$EDITOR_ID" "$RUNNER_TEMP/client-$label" "$dist" || status=1
             HOME="$(mktemp -d)" node scripts/craft/shipped-shots.mjs "$RUNNER_TEMP/client-$label" "$dist" "$RUNNER_TEMP/pictures" "$label" || status=1

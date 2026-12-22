@@ -1,0 +1,192 @@
+// The strip over an editor's canvas in the Quiet style (vendor/craft/README.md): the document's name with its menu of
+// file actions, then undo, all options and the one black button. Nothing is behind them but the page. The canvas fills
+// the panel; what rests on it further down (the bar, the bubble, the cards) the editor draws itself, with the same
+// measures (vendor/craft/quiet/moss_quiet.rs). The Office and Media panels use this file too, at bundle time.
+import { MossIcon, type MossIconName } from "@waifucave/moss-plugin-sdk/ui";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
+
+/** What the editor says shows on its canvas (`data-quiet`). */
+export interface QuietState { left: boolean; right: boolean; /** The ink that reads on the page behind the strip. */ ink: "light" | "dark" }
+
+export interface QuietItem {
+  id: string;
+  label: string;
+  run: () => unknown;
+  /** The key that does the same, as the menu shows it. */
+  keys?: string;
+  /** Attributes a row is found by (`data-…`). */
+  data?: Record<`data-${string}`, string>;
+}
+
+export interface QuietTopProps {
+  name: string;
+  /** Where the file is, on hover. */
+  title?: string;
+  dirty: boolean;
+  ready: boolean;
+  /** The name's menu, in groups. */
+  menu: readonly (readonly QuietItem[])[];
+  /** The list at the left (layers, slides, sheets, media) and the options at the right; absent when the editor has none. */
+  left?: { label: string; press: () => unknown };
+  right?: { label: string; press: () => unknown };
+  undo: QuietItem;
+  redo: QuietItem;
+  main: { label: string; press: () => unknown };
+  state: QuietState;
+  note?: { text: string; error?: boolean };
+  busy?: string;
+  /** Attributes of the strip itself. */
+  data?: Record<`data-${string}`, string>;
+}
+
+const REST: QuietState = { left: false, right: false, ink: "dark" };
+
+/** What `data-quiet` says; anything else is a canvas at rest. */
+export function quietState(value: string | null | undefined): QuietState {
+  try {
+    const v = JSON.parse(value ?? "") as Partial<QuietState> | null;
+    return { left: v?.left === true, right: v?.right === true, ink: v?.ink === "light" ? "light" : "dark" };
+  } catch {
+    return REST;
+  }
+}
+
+/** Follows what the editor says on its canvas. Before it has said anything the ink is the appearance's. */
+export function useQuiet(canvas: HTMLCanvasElement | undefined, appearance: "light" | "dark"): QuietState {
+  const read = useCallback((): QuietState => canvas?.hasAttribute("data-quiet") ? quietState(canvas.getAttribute("data-quiet")) : { ...REST, ink: appearance === "dark" ? "light" : "dark" }, [canvas, appearance]);
+  const [state, setState] = useState(read);
+  useEffect(() => {
+    setState(read());
+    if (canvas === undefined) return;
+    const seen = new MutationObserver(() => setState(read()));
+    seen.observe(canvas, { attributes: true, attributeFilter: ["data-quiet"] });
+    return () => seen.disconnect();
+  }, [canvas, read]);
+  return state;
+}
+
+/** Asks the editor for a card, or for one of its own commands (`run:<id>`). */
+export function askQuiet(canvas: HTMLCanvasElement, app: string, what: string): void {
+  canvas.dispatchEvent(new CustomEvent(`${app}:quiet`, { detail: what }));
+  // The keyboard goes with it: the editor's own keys work on what just opened.
+  canvas.focus({ preventScroll: true });
+}
+
+export function QuietTop(p: QuietTopProps) {
+  const [open, setOpen] = useState(false);
+  // Redo shows once there is something to take back: after an undo, until the document is changed again.
+  const [undone, setUndone] = useState(0);
+  const opener = useRef<HTMLButtonElement>(null);
+  const label = useRef<HTMLSpanElement>(null);
+  const [cut, setCut] = useState(false);
+  useLayoutEffect(() => {
+    const el = label.current;
+    if (el === null) return;
+    const measure = () => setCut(el.scrollWidth > el.clientWidth);
+    measure();
+    const seen = new ResizeObserver(measure);
+    seen.observe(el);
+    return () => seen.disconnect();
+  }, [p.name]);
+  const button = (icon: MossIconName, text: string, press: () => unknown, o: { on?: boolean; data?: QuietItem["data"]; keys?: string } = {}) => (
+    <button type="button" className="moss-quiet__button" aria-label={text} title={o.keys === undefined ? text : `${text} (${o.keys})`} disabled={!p.ready}
+      {...(o.on !== undefined ? { "aria-pressed": o.on } : {})} {...o.data} onClick={() => void press()}>
+      <MossIcon name={icon} size={18} />
+    </button>
+  );
+  return (
+    <header className="moss-quiet" data-ink={p.state.ink} {...p.data}>
+      <style>{CSS}</style>
+      <div className="moss-quiet__name">
+        {p.left !== undefined ? button("sidebar", p.left.label, p.left.press, { on: p.state.left }) : null}
+        <button ref={opener} type="button" className="moss-quiet__button moss-quiet__file" aria-haspopup="menu" aria-expanded={open} title={p.title ?? p.name} data-quiet-file="" onClick={() => setOpen(!open)}>
+          <span ref={label} className="moss-quiet__label" data-cut={cut || undefined}>{p.name}</span>
+          {p.dirty ? <span className="moss-quiet__dot" role="img" aria-label="Unsaved changes" title="Unsaved changes" data-creative-dirty="" /> : null}
+          <MossIcon name="chevron-down" size={18} />
+        </button>
+      </div>
+      <div className="moss-quiet__acts">
+        {button("undo", p.undo.label, () => { setUndone((n) => n + 1); return p.undo.run(); }, { data: p.undo.data, keys: p.undo.keys })}
+        {undone > 0 ? button("redo", p.redo.label, () => { setUndone((n) => n - 1); return p.redo.run(); }, { data: p.redo.data, keys: p.redo.keys }) : null}
+        {p.right !== undefined ? button("controls", p.right.label, p.right.press, { on: p.state.right }) : null}
+        <button type="button" className="moss-quiet__button moss-quiet__main" disabled={!p.ready} data-quiet-main="" onClick={() => void p.main.press()}>{p.main.label}</button>
+      </div>
+      {open ? <NameMenu groups={p.menu} ready={p.ready} opener={opener} close={() => setOpen(false)} /> : null}
+      {p.note !== undefined || p.busy !== undefined ? (
+        <p className={`moss-quiet__note${p.note?.error === true ? " moss-quiet__note--error" : ""}`} role="status" data-creative-note="" data-busy={p.busy !== undefined || undefined}>{p.busy ?? p.note?.text}</p>
+      ) : null}
+    </header>
+  );
+}
+
+function NameMenu({ groups, ready, opener, close }: { groups: QuietTopProps["menu"]; ready: boolean; opener: { current: HTMLButtonElement | null }; close: () => void }): ReactNode {
+  const menu = useRef<HTMLDivElement>(null);
+  const shut = useRef(close);
+  shut.current = close;
+  useEffect(() => {
+    menu.current?.querySelector<HTMLElement>('[role="menuitem"]')?.focus();
+    // The canvas takes the press first otherwise.
+    const outside = (e: Event) => {
+      const at = e.target as Node | null;
+      if (at !== null && !menu.current?.contains(at) && !opener.current?.contains(at)) shut.current();
+    };
+    document.addEventListener("pointerdown", outside, true);
+    return () => document.removeEventListener("pointerdown", outside, true);
+  }, [opener]);
+  const move = (e: KeyboardEvent<HTMLDivElement>) => {
+    const rows = [...(menu.current?.querySelectorAll<HTMLElement>('[role="menuitem"]') ?? [])];
+    const at = rows.indexOf(document.activeElement as HTMLElement);
+    const keys: Record<string, number> = { ArrowDown: (at + 1) % rows.length, ArrowUp: at <= 0 ? rows.length - 1 : at - 1, Home: 0, End: rows.length - 1 };
+    const to = keys[e.key];
+    if (to !== undefined) rows[to]?.focus();
+    else if (e.key === "Escape" || e.key === "Tab") {
+      shut.current();
+      if (e.key === "Escape") opener.current?.focus();
+    } else return;
+    if (e.key !== "Tab") e.preventDefault();
+    e.stopPropagation();
+  };
+  return (
+    <div ref={menu} className="moss-quiet__menu" role="menu" aria-label="File" onKeyDown={move}>
+      {groups.filter((g) => g.length > 0).map((group, i) => (
+        <div key={i} role="group" className="moss-quiet__group">
+          {group.map((item) => (
+            <button key={item.id} type="button" role="menuitem" tabIndex={-1} disabled={!ready} className="moss-quiet__row" {...item.data} onClick={() => { shut.current(); void item.run(); }}>
+              <span>{item.label}</span>
+              {item.keys !== undefined ? <kbd>{item.keys}</kbd> : null}
+            </button>
+          ))}
+        </div>
+      ))}
+    </div>
+  );
+}
+
+// Written straight on the page, so its ink is the page's and not the theme's; the menu is the theme's own.
+const CSS = `
+.moss-quiet { position: absolute; inset: 0 0 auto 0; z-index: 2; display: flex; align-items: flex-start; justify-content: space-between; gap: 8px; padding: 16px; pointer-events: none; font-size: var(--moss-font-size-label, 13px); line-height: 1.35; --quiet-ink: #1f1f1f; --quiet-hover: #0000000d; --quiet-on: #0000001a; --quiet-main: #0a0a0a; --quiet-main-ink: #fff; color: var(--quiet-ink); }
+.moss-quiet[data-ink="light"] { --quiet-ink: #ededed; --quiet-hover: #ffffff17; --quiet-on: #ffffff29; --quiet-main: #f2f2f2; --quiet-main-ink: #0a0a0a; }
+.moss-quiet__name, .moss-quiet__acts { display: flex; align-items: center; gap: 4px; min-width: 0; }
+.moss-quiet__acts { flex: none; }
+.moss-quiet button.moss-quiet__button { pointer-events: auto; display: inline-flex; align-items: center; justify-content: center; gap: 6px; flex: none; height: 30px; min-width: 30px; padding: 0 6px; border: 0; border-radius: var(--moss-control-toolbar-radius, 8px); background: transparent; color: inherit; font: inherit; white-space: nowrap; cursor: pointer; }
+.moss-quiet button.moss-quiet__button:hover:not(:disabled) { background: var(--quiet-hover); }
+.moss-quiet button.moss-quiet__button[aria-pressed="true"], .moss-quiet button.moss-quiet__button[aria-expanded="true"] { background: var(--quiet-on); }
+.moss-quiet button.moss-quiet__button:disabled { opacity: 0.45; cursor: default; }
+.moss-quiet button:focus-visible { outline: var(--moss-focus-ring-width, 1.5px) solid var(--moss-focus-ring-color, #7a7a7a); outline-offset: 1px; }
+.moss-quiet button.moss-quiet__file { flex: 0 1 auto; min-width: 0; font-weight: 600; }
+.moss-quiet__label { min-width: 0; overflow: hidden; white-space: nowrap; }
+.moss-quiet__label[data-cut] { mask-image: linear-gradient(to right, black calc(100% - 24px), transparent); }
+.moss-quiet__dot { flex: none; width: 6px; height: 6px; border-radius: 50%; background: currentColor; opacity: 0.6; }
+.moss-quiet button.moss-quiet__main, .moss-quiet button.moss-quiet__main:hover:not(:disabled) { padding: 0 12px; background: var(--quiet-main); color: var(--quiet-main-ink); font-weight: 600; }
+.moss-quiet button.moss-quiet__main:hover:not(:disabled) { opacity: 0.86; }
+.moss-quiet svg { flex: none; }
+.moss-quiet__menu { position: absolute; top: 50px; left: 16px; pointer-events: auto; box-sizing: border-box; width: 232px; max-width: calc(100% - 32px); padding: 6px; border-radius: var(--moss-radius-large, 12px); border: 1px solid var(--moss-color-hairline, #e8e8e8); background: var(--moss-color-float, #fff); color: var(--moss-color-text, #1f1f1f); box-shadow: var(--moss-shadow-float, 0 10px 30px #1c1b2224); }
+.moss-quiet__group + .moss-quiet__group { margin-top: 5px; padding-top: 5px; border-top: 1px solid var(--moss-color-hairline, #e8e8e8); }
+.moss-quiet button.moss-quiet__row { display: flex; align-items: center; justify-content: space-between; gap: 12px; width: 100%; height: 30px; padding: 0 8px; border: 0; border-radius: 8px; background: transparent; color: inherit; font: inherit; text-align: left; white-space: nowrap; cursor: pointer; }
+.moss-quiet button.moss-quiet__row:hover:not(:disabled), .moss-quiet button.moss-quiet__row:focus-visible { background: var(--moss-color-hover, #efefef); outline: none; }
+.moss-quiet__row kbd { font: inherit; color: var(--moss-color-text-muted, #6b6b6b); }
+.moss-quiet__note { position: absolute; top: 56px; left: 16px; margin: 0; max-width: calc(100% - 32px); box-sizing: border-box; padding: 7px 11px; border-radius: 10px; background: var(--moss-color-float, #fff); color: var(--moss-color-text, #1f1f1f); box-shadow: var(--moss-shadow-raised, 0 1px 2px #1c1b2214); font-size: var(--moss-font-size-caption, 12px); overflow-wrap: anywhere; }
+.moss-quiet__note--error { color: var(--moss-color-danger, #c93c3c); }
+.moss-quiet__note[data-busy] { animation: moss-quiet-wait 0.5s steps(1) both; }
+@keyframes moss-quiet-wait { from { visibility: hidden; } to { visibility: visible; } }
+`;

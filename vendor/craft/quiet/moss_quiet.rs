@@ -2,7 +2,7 @@
 //! zoom row and the selection's bubble sit on a canvas that fills its panel, and how they are painted. The
 //! measures are those of the page the style was picked from. Plain egui: an editor passes its own colours
 //! and ids, so the same file builds at every egui revision the editors pin. The name, undo, options and
-//! the black button above the canvas are the panel's own (vendor/craft/quiet/top.tsx).
+//! the black button above the canvas are the panel's own (plugins/creative/client/quiet.tsx).
 #![allow(dead_code)]
 
 use std::cell::{Cell, RefCell};
