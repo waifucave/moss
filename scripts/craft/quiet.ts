@@ -3,6 +3,7 @@
 // changed here by name, so the editor's patch holds what was designed and not the same number a hundred times.
 import { copyFileSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import quiet from "../../vendor/craft/quiet/editors.json";
 
 export interface Measure { from: string; to: string; }
 
@@ -15,7 +16,8 @@ const MEASURES: Record<string, Measure[]> = {
   ],
 };
 
-export const quietEditors: readonly string[] = Object.keys(MEASURES);
+/** The editors in the Quiet style; the panels, the pictures and craft-build read the same list. */
+export const quietEditors: readonly string[] = quiet;
 
 /** `source` with every measure changed, and how many of each were found. */
 export function measured(source: string, measures: readonly Measure[]): { text: string; found: number[] } {
@@ -31,8 +33,8 @@ export function measured(source: string, measures: readonly Measure[]): { text: 
 /** Puts the parts in `dir` (an editor's checkout with its patches applied). A measure that is nowhere is an
  *  error: the editor changed under it. The editors' own tests keep the numbers they were written with. */
 export function putQuiet(id: string, dir: string, from: string): void {
-  const measures = MEASURES[id];
-  if (measures === undefined) return;
+  if (!quietEditors.includes(id)) return;
+  const measures = MEASURES[id] ?? [];
   const src = join(dir, "crates/ui-egui/src");
   copyFileSync(join(from, "moss_quiet.rs"), join(src, "moss_quiet.rs"));
   copyFileSync(join(from, "moss_quiet_web.rs"), join(dir, `apps/${id}-web/src/moss_quiet_web.rs`));

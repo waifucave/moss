@@ -25,6 +25,8 @@ export function CreativeToolbar({ app, view, ctl, canvas, appearance }: { app: C
   const state = useQuiet(canvas, appearance);
   const mod = commandKey();
   const ask = (what: string) => { if (canvas !== undefined) askQuiet(canvas, app.id, what); };
+  // The keyboard stays with the editor after a press up here: its own keys go on working.
+  const history = (action: "undo" | "redo") => { canvas?.focus({ preventScroll: true }); return ctl.history(action); };
   const command = (id: string, more: Record<`data-${string}`, string> = {}) => ({ "data-creative-command": id, ...more }) as const;
   return <QuietTop
     data={{ "data-creative-toolbar": "" }}
@@ -44,8 +46,8 @@ export function CreativeToolbar({ app, view, ctl, canvas, appearance }: { app: C
     ]}
     left={{ label: "Layers", press: () => ask("left") }}
     right={{ label: "All options", press: () => ask("right") }}
-    undo={{ id: "undo", label: "Undo", run: () => ctl.history("undo"), keys: `${mod}+Z`, data: command("undo") }}
-    redo={{ id: "redo", label: "Redo", run: () => ctl.history("redo"), keys: `${mod}+Shift+Z`, data: command("redo") }}
+    undo={{ id: "undo", label: "Undo", run: () => history("undo"), keys: `${mod}+Z`, data: command("undo") }}
+    redo={{ id: "redo", label: "Redo", run: () => history("redo"), keys: `${mod}+Shift+Z`, data: command("redo") }}
     main={{ label: "Share", press: () => ask("share") }}
     {...(view.note !== undefined ? { note: view.note } : {})}
     {...(view.busy !== undefined ? { busy: view.busy } : {})}

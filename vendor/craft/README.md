@@ -292,6 +292,7 @@ asked for (a sheet from below in a panel narrower than 760).
   light or dark ink reads on the page).
 - `plugins/creative/client/quiet.tsx` is the strip over the canvas: the document's name with its menu of file actions, undo,
   all options and the black button. Its ink is the page's, because nothing is behind it.
+- `quiet/editors.json` lists the editors that have it: the build, the panels and the pictures all read it.
 - `scripts/craft/quiet.ts` puts the two files in place and changes the few measures an editor spells out in hundreds of
   places (corners of 8, rows with room for a 30 point field). It runs after the patches and fails when a measure is gone.
 

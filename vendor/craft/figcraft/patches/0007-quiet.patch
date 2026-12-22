@@ -492,10 +492,10 @@ index cf847cc..ac3c794 100644
  }
 diff --git a/crates/ui-egui/src/moss_quiet_tests.rs b/crates/ui-egui/src/moss_quiet_tests.rs
 new file mode 100644
-index 0000000..e4d5904
+index 0000000..3c212c5
 --- /dev/null
 +++ b/crates/ui-egui/src/moss_quiet_tests.rs
-@@ -0,0 +1,158 @@
+@@ -0,0 +1,161 @@
 +//! MOSS: Design in the Quiet style. The canvas fills the panel at every width, the bar stays on it with the
 +//! library and More always there, what is selected has its bubble, one card shows at a time in a narrow panel,
 +//! and everything the docked panels had is still somewhere.
@@ -623,6 +623,9 @@ index 0000000..e4d5904
 +
 +#[test]
 +fn the_strip_asks_only_for_commands_there_are() {
++    for id in ["file.versionHistory", "file.saveVersion", "file.colorProfile"] {
++        assert!(figcraft_engine::catalog::items().any(|m| m.id == id), "{id}, in the name's menu (plugins/creative/client/toolbar.tsx), is a command");
++    }
 +    let mut u = panel(1286.0);
 +    moss_quiet::ask("run:file.versionHistory".into());
 +    moss_quiet::ask("run:not.a.command".into());

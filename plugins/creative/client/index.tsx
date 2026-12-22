@@ -5,6 +5,7 @@ import { MossIcon, useEntry, useHoldAwake, useTabTitle, usePluginApi, useTokens 
 import { aboutSize, appById, appForMediaType, baseName, creditOf, type AppId, type CreativeApp } from "../shared/apps";
 import { findBundled } from "../../../vendor/craft/bundle";
 import { appearanceOf, editorTheme } from "../../../vendor/craft/host-theme";
+import quietEditors from "../../../vendor/craft/quiet/editors.json";
 import { CreativeToolbar } from "./toolbar";
 import { PanelController, type PanelView } from "./controller";
 import { editorFor, type EditorLike } from "./editor";
@@ -50,7 +51,7 @@ export function CreativePanel({ app, documentId, usedLast, session, editor }: { 
 
   const started = view.fetched === "ready" && view.editor !== "idle";
   // The Quiet style: nothing over the canvas but its name and three buttons, and those rest on it.
-  const quiet = app.id === "figcraft";
+  const quiet = quietEditors.includes(app.id);
   return (
     <div className="creative" data-creative-panel={app.id} data-creative-state={started ? view.editor : `download-${view.fetched}`} onPointerDown={() => ctl.touched()}>
       {!started ? <DownloadCard app={app} view={view} ctl={ctl} /> : quiet ? null : <Header app={app} view={view} ctl={ctl} />}

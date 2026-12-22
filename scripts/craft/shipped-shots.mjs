@@ -114,7 +114,7 @@ async function quietShots() {
 }
 
 const failed = [];
-const quiet = ["figcraft"].includes(id);
+const quiet = JSON.parse(readFileSync(new URL("../../vendor/craft/quiet/editors.json", import.meta.url), "utf8")).includes(id);
 try {
   if (quiet) await quietShots();
   else for (const theme of ["light", "dark"]) {

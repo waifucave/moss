@@ -244,6 +244,11 @@ describe("Design commands", () => {
     await act(async () => { fireEvent.click(container.querySelector("[data-quiet-file]")!); await settle(); });
     await act(async () => { fireEvent.click(screen.getByRole("menuitem", { name: "Version history" })); await settle(); });
     expect(asked).toEqual(["left", "right", "share", "run:file.versionHistory"]);
+    // After a press up here the keyboard is the editor's again.
+    document.body.appendChild(canvas);
+    canvas.tabIndex = 0;
+    await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Undo" })); await settle(); });
+    expect(document.activeElement).toBe(canvas);
     expect(screen.getByRole("button", { name: "All options" }).getAttribute("aria-pressed")).toBe("false");
     await act(async () => { canvas.setAttribute("data-quiet", '{"left":false,"right":true,"ink":"light"}'); await settle(); });
     expect(screen.getByRole("button", { name: "All options" }).getAttribute("aria-pressed")).toBe("true");
