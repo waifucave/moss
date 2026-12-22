@@ -1886,15 +1886,21 @@ async function approve(c: MossClient, card: Card, o: { always?: boolean; log?: s
   const always = o.always === true ? card.options.find((x) => x.kind === "approve" && (x as { remember?: string }).remember === "always") : undefined;
   const option = always ?? card.options.find((x) => x.kind === "approve");
   if (option === undefined) fail(`card ${card.kind} has no approve option`);
-  const frame = await c.request<{ channel: string }>("card.frame", { id: card.id });
   const children = card.children?.filter((ch) => ch.checked).map((ch) => ch.id);
-  const r = await c.request<{ accepted: boolean; reason?: string }>("card.answer", {
-    id: card.id, hash: card.hash, option: option!.id,
-    proof: { via: "sealed-frame", frame: frame.channel, input: "click", at: Date.now() },
-    ...(children !== undefined && children.length > 0 ? { children } : {}),
-  });
-  if (!r.accepted) fail(`card.answer refused the approval of the ${card.kind} card: ${r.reason ?? "no reason"}`);
-  return always !== undefined ? "always" : "once";
+  // A card can arrive drawn on the island and be moved into this window a beat later (the router's
+  // placement, apps/desktop): an answer in that beat is refused as drawn in another window. Wait for
+  // the placement to settle here, then answer as the person in the window would.
+  for (const end = Date.now() + scaled(15_000);;) {
+    const frame = await c.request<{ channel: string }>("card.frame", { id: card.id });
+    const r = await c.request<{ accepted: boolean; reason?: string }>("card.answer", {
+      id: card.id, hash: card.hash, option: option!.id,
+      proof: { via: "sealed-frame", frame: frame.channel, input: "click", at: Date.now() },
+      ...(children !== undefined && children.length > 0 ? { children } : {}),
+    });
+    if (r.accepted) return always !== undefined ? "always" : "once";
+    if (!/another window/.test(r.reason ?? "") || Date.now() >= end) fail(`card.answer refused the approval of the ${card.kind} card: ${r.reason ?? "no reason"}`);
+    await sleep(scaled(250));
+  }
 }
 /** Answers a card no, as the app's sealed frame does (`approve`'s way, with the deny option). */
 async function deny(c: MossClient, card: Card, log?: string): Promise<void> {

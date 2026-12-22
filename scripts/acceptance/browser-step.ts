@@ -136,7 +136,7 @@ export async function browserStep(ctx: ExampleCtx, session: string, fixture: Bro
     return { text: r.result.text.replace(/\s+/g, " ").trim(), isError: r.result.isError, cards: r.cards };
   };
   // 1. Open the fixture page in the session's own built-in tab.
-  const opened = await jsCall(`const browser = await cua.browsers.get("builtin");\nconst fixtureTab = await browser.tabs.new(${JSON.stringify(fixture.url)});\nnodeRepl.write("TABID:" + fixtureTab.info().tabKey);\nnodeRepl.write(await fixtureTab.snapshot());`);
+  const opened = await jsCall(`const browser = await cua.browsers.get("builtin");\nconst fixtureTab = await browser.tabs.new(${JSON.stringify(fixture.url)});\nnodeRepl.write("TABID:" + fixtureTab.id);\nnodeRepl.write(await fixtureTab.snapshot());`);
   if (opened.isError) fail(`open: ${opened.text.slice(0, 300)}`);
   const tabId = /TABID:(\S+)/.exec(opened.text)?.[1];
   if (tabId === undefined) fail(`open gave no tab id: ${opened.text.slice(0, 300)}`);
@@ -642,6 +642,9 @@ export async function browserDeviceStep(ctx: ExampleCtx, fixture: BrowserFixture
   // The session's own tab, on the loopback address (a code session's tab may reach it, and it is a secure origin), drawn out of sight.
   const opened = await js(`const deviceTab = await (await cua.browsers.get("builtin")).tabs.new(${JSON.stringify(url)}); nodeRepl.write(await deviceTab.snapshot());`);
   if (opened.isError) fail(`open: ${opened.text.slice(0, 300)}`);
+  // The panel shows one of the session's tabs (the browser row's tab may still be there, and the panel
+  // would show that one): close every other tab of this session's, so the panel shows the device page's.
+  await js(`for (const t of await cua.listTabs()) { if (!String(t.url).includes("/device")) await (await cua.getTab(t.id)).close(); } nodeRepl.write("closed others");`);
   const desktop = await until("the page's own report at desktop", 30_000, async () => (await readPage()) || undefined, async () => `the server saw ${serverSaw()}`);
   if (!/mobile-token=false android=false touch-points=0 hints-mobile=false/.test(desktop)) fail(`before any device the page reported ${desktop}, not a desktop's`);
   const before = lastDevice();
