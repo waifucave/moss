@@ -838,6 +838,13 @@ export async function runRender(o: { win: BrowserWindow; engine: MossEngine; dir
     if (scene.lease !== undefined) rmSync(join(o.dir, LEASE_FILE), { force: true });
     if (scene.models !== undefined) rmSync(join(o.dir, LONG_MODELS_FILE), { force: true });
     if (scene.run === undefined && scene.said === undefined && scene.account === undefined && scene.lease === undefined && scene.models === undefined) return;
+    // A bot's unsent words outlive a reload (main keeps them per bot): emptied, so the next scene starts with none.
+    await win.webContents.executeJavaScript(`(() => {
+      const t = document.querySelector("[data-composer] textarea");
+      if (!t || !t.value) return;
+      Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value").set.call(t, "");
+      t.dispatchEvent(new Event("input", { bubbles: true }));
+    })()`).catch(() => undefined);
     win.webContents.reload();
     await sleep(500);
     await until(async () => (await win.webContents.executeJavaScript(`document.querySelectorAll("[data-bot-row]").length`).catch(() => 0) as number) > 0, 15_000);

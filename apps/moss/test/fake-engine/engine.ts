@@ -151,6 +151,8 @@ export interface FakeEngine {
   /** The lease from now on (`main.get` answers it), and a `lease_changed` event for it, as the engine sends when who
    *  runs the bots moves. */
   setLease(lease: Record<string, unknown>): void;
+  /** The `lease_changed` event for what `leaseWhileFile` names now (its file was written or removed). */
+  leaseFileChanged(): void;
   /** What `plugin.auth.list` adds to the Anthropic model plugin's one sign-in from now on (key sync's `from` and `renewsOn`);
    *  `emit` also sends `plugin_auth_changed`, as the engine does after a quiet moment when an origin moved. */
   setAuthOrigin(o: { from?: { computer: string; at: number }; renewsOn?: { computer: string; self: boolean; waiting?: "off"; id?: string } }, emit?: boolean): void;
@@ -896,6 +898,7 @@ export async function startFakeEngine(o: FakeEngineOptions): Promise<FakeEngine>
       event("devices", { type: "pairing_changed", pairingId: "pair_host", step: "done", peerName: "Pixel" });
     },
     setLease: (l) => { lease = l; event("devices", { type: "lease_changed", lease: l }); },
+    leaseFileChanged: () => event("devices", { type: "lease_changed", lease: leaseNow() }),
     setAuthOrigin: (o, emit = false) => {
       authOrigin = o;
       if (emit) event("plugins", { type: "plugin_auth_changed", id: "moss/model-anthropic", auth: { index: 0, method: "api-key", state: "signed-in", ...o } });

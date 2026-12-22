@@ -87,6 +87,7 @@ if (process.env.MOSS_RENDER_SCENES === "face-capsule") {
 // A scene with its own set of waiting cards writes the marker (test-runs.ts); the engine raises and resolves cards to match.
 let cardSet = "default";
 let turnMarker = "";
+let leaseMarker = "";
 const cardSetWatch = setInterval(() => {
   if (process.env.MOSS_RENDER_SCENES === "pair-one") {
     const file = join(resolve(out), PAIR_SCAN_FILE);
@@ -97,6 +98,10 @@ const cardSetWatch = setInterval(() => {
       engine.previewPair(stage);
     }
   }
+  // Who runs the bots moved: the window hears it from the engine, as it does for a person.
+  let leaseNow = "";
+  try { leaseNow = readFileSync(join(resolve(out), LEASE_FILE), "utf8"); } catch { /* held here */ }
+  if (leaseNow !== leaseMarker) { leaseMarker = leaseNow; engine.leaseFileChanged(); }
   let marker = "";
   try { marker = readFileSync(join(resolve(out), TURN_FILE), "utf8"); } catch { /* no turn scene yet */ }
   if (marker && marker !== turnMarker) {
