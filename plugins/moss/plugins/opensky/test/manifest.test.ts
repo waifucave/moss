@@ -1,4 +1,4 @@
-// moss.json (spec §5.9): a child of MOSS's own tree, on by default, that brings OpenSky Helper.app as its helper
+// moss.json (spec §5.9): a child of MOSS's own tree, on by default, whose helper is a part of MOSS Screen
 // (§5.2) and one stdio MCP server, OpenSky in MOSS mode, which reaches the helper only at `${helperSocket}`.
 import { describe, expect, test } from "bun:test";
 import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
@@ -8,8 +8,6 @@ import { join } from "node:path";
 import { describeOk, validateManifest } from "@waifucave/moss-plugin-sdk";
 import { archiveCommit, BUILD_FILE_PATH, runtimeFetch } from "../scripts/fetch-runtime";
 import { parseBuildFile } from "../../../../../scripts/release/plugin-staging.ts";
-import { pluginSigningPlan } from "../../../../../scripts/release/plugin-signing.ts";
-import { buildArgs, HELPER_DIR, parse } from "../scripts/build-helper";
 
 const root = join(import.meta.dir, "..");
 const text = readFileSync(join(root, "moss.json"), "utf8");
@@ -29,17 +27,17 @@ describe("moss.json", () => {
     expect(manifest.enabledByDefault).toBeUndefined();
   });
 
-  test("its helper is OpenSky Helper.app in its own folder, asking for Accessibility and Screen Recording", () => {
-    expect(manifest.helper).toEqual({ bin: { "darwin-arm64": "helper/OpenSky Helper.app" }, identifier: { "darwin-arm64": "com.waifucave.opensky.helper" }, permissions: ["accessibility", "screen-recording"] });
-    expect([report.helperApp, report.helperPermissions]).toEqual(["OpenSky Helper.app", ["accessibility", "screen-recording"]]);
-    // Where scripts/build-helper.ts puts the app.
-    expect(join(HELPER_DIR, "OpenSky Helper.app")).toBe(join(root, manifest.helper.bin["darwin-arm64"]));
+  test("its helper is a part of MOSS Screen, which holds Accessibility and Screen Recording for all of MOSS", () => {
+    expect(manifest.helper).toEqual({ part: "opensky", before: "helper/OpenSky Helper.app", permissions: ["accessibility", "screen-recording"] });
+    expect([report.helperApp, report.helperPermissions]).toEqual(["MOSS Screen.app", ["accessibility", "screen-recording"]]);
+    // No words of its own name another app to look for in System Settings.
+    expect(manifest.description).not.toContain("OpenSky Helper");
   });
 
   test("the OK card names the helper app and both permissions, as warnings", () => {
     const ok = describeOk(report, { os: "macos" });
-    expect(ok).toContain("Careful: it starts its own app, OpenSky Helper.app, outside MOSS's sandbox, with your own access (your files, your network and your sign-ins), and its programs talk to it.");
-    expect(ok).toContain("Careful: OpenSky Helper.app asks macOS for Accessibility and Screen Recording; what you allow it there, you allow this plugin.");
+    expect(ok).toContain("Careful: it starts its own app, MOSS Screen.app, outside MOSS's sandbox, with your own access (your files, your network and your sign-ins), and its programs talk to it.");
+    expect(ok).toContain("Careful: MOSS Screen.app asks macOS for Accessibility and Screen Recording; what you allow it there, you allow this plugin.");
     expect(ok).toContain("Runs code the bot writes.");
     console.log(`[opensky evidence] OK card: ${JSON.stringify(ok)}`);
   });
@@ -107,24 +105,16 @@ describe("the build file, the pin and the scripts", () => {
     console.log(`[opensky evidence] pin: ${archiveCommit(decl.url).commit} sha256 ${decl.sha256}`);
   });
 
-  test("the release builds the helper into helper.bin and signs it as a bundle under com.waifucave.opensky.helper, not a plugin file identifier", () => {
+  test("the release builds its Mac half into MOSS Screen from the pinned source, and ships no app of the plugin's", () => {
     const bf = parseBuildFile(readFileSync(BUILD_FILE_PATH, "utf8"), "moss.build.json");
-    expect(bf.helper["darwin-arm64"]).toEqual({ command: ["bun", "scripts/build-helper.ts"], app: manifest.helper.bin["darwin-arm64"] });
-    const app = `moss/plugins/opensky/${manifest.helper.bin["darwin-arm64"]}`;
-    const steps = pluginSigningPlan([`${app}/Contents/MacOS/opensky-helper`], [{ app, identifier: manifest.helper.identifier["darwin-arm64"] }], [], (rel) => `com.waifucave.moss.core.plugin.${rel}`);
-    expect(steps).toEqual([{ path: app, identifier: "com.waifucave.opensky.helper", entitlements: [], bundle: true }]);
+    expect(bf.helper).toEqual({});
+    expect(bf.part["darwin-arm64"]).toEqual({ name: manifest.helper.part, source: "runtime/drivers/macos/SkyDriver.swift" });
+    expect(runtimeFetch().include).toContain("drivers/macos/SkyDriver.swift");
   });
 
   test("runtime/ and helper/ are never committed", () => {
     const ignore = readFileSync(join(root, ".gitignore"), "utf8").split("\n");
     expect(ignore).toContain("/runtime/");
     expect(ignore).toContain("/helper/");
-  });
-
-  test("build-helper builds into helper/, ad hoc unless a signing identity is given", () => {
-    expect(buildArgs(parse([]))).toEqual(["--out", HELPER_DIR]);
-    expect(buildArgs(parse(["--sign", "Developer ID Application: X", "--keychain", "/k/release.keychain-db"]))).toEqual(["--out", HELPER_DIR, "--sign", "Developer ID Application: X", "--keychain", "/k/release.keychain-db"]);
-    expect(() => parse(["--keychain", "/k"])).toThrow("--sign");
-    expect(() => parse(["--sign"])).toThrow("needs a value");
   });
 });

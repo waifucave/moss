@@ -12,10 +12,10 @@
       }
     ]
   },
-  "helper": {
+  "part": {
     "darwin-arm64": {
-      "command": ["bun", "scripts/build-helper.ts"],
-      "app": "helper/OpenSky Helper.app"
+      "name": "opensky",
+      "source": "runtime/drivers/macos/SkyDriver.swift"
     }
   }
 }

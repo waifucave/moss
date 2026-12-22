@@ -80,7 +80,7 @@ MOSS is for people 13 and older.
 
 **Not in the first release:**
 
-- **Computer use on Windows and Linux.** The OpenSky computer use plugin works on Apple silicon Macs. It needs Accessibility and Screen Recording permission.
+- **Computer use on Windows and Linux.** The OpenSky computer use plugin works on Apple silicon Macs. It needs Accessibility and Screen Recording permission, which you give MOSS Screen once for this and for watching the screen.
 - **Taking over a bot's screen.** In the first release you can watch it, not drive it.
 - **Bots together in one conversation.** Each conversation is you and one bot; bots work together by messaging each other.
 - **The [phone apps](/docs/phones/).** On iPhone and Android, use MOSS for bots and MOSS Code for coding sessions. They connect to your own running environments.

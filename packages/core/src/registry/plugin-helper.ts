@@ -32,13 +32,21 @@
 // again after a delay that grows, and after `HELPER_CRASH_LIMIT` such exits inside `HELPER_CRASH_WINDOW_MS` the engine
 // gives up on it until every lease has been given back. One log line each for a start, a stop, a restart and a give-up.
 //
+// A part of MOSS's own app. One of MOSS's own plugins may name, instead of an app of its own, a part built into MOSS Screen
+// (`helper.part`): the engine starts that app with `--part <name>` before the arguments above, as a process of its own, and
+// macOS sees one program with one pair of permissions. The engine's screen helper runs from the same app, so such a helper is
+// known by the pid it wrote alone, never by looking for what runs from the app. It isn't started while macOS's permissions
+// for the app are missing: the app's own permission window opens instead (`HelperApp.allowed`), a running one stops while
+// that window is open, and it starts, for the processes that still use it, once the window has closed.
+//
 // Off macOS a plugin's own processes run as the user and start their own programs, so nothing is started there; the
 // paths still resolve, so a server that names them starts and finds nothing listening.
 import { execFileSync, spawn } from "node:child_process";
 import { createHash } from "node:crypto";
-import { chmodSync, closeSync, existsSync, mkdirSync, openSync, readSync, realpathSync, rmSync, statSync } from "node:fs";
+import { chmodSync, closeSync, existsSync, mkdirSync, openSync, readdirSync, readSync, realpathSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { basename, join, sep } from "node:path";
 import { BUNDLED_ROOT_PLUGIN } from "@waifucave/moss-protocol";
+import { HELPER_PART_RE } from "@waifucave/moss-plugin-sdk";
 import { RUNNING_STATES, type PluginRecord, type PluginRegistry } from "../contracts/plugin-registry";
 import { processImage } from "../platform/caller-probe";
 import { RestartTracker } from "./restarts";
@@ -113,7 +121,7 @@ export function helperSocketPath(mossHome: string, owner: string): string {
   return helperPaths(mossHome, owner).socket;
 }
 
-type HelperField = { bin?: Record<string, unknown>; clients?: unknown; of?: unknown };
+type HelperField = { bin?: Record<string, unknown>; part?: unknown; before?: unknown; clients?: unknown; of?: unknown };
 const helperField = (r: Pick<PluginRecord, "manifest"> | undefined): HelperField | undefined =>
   (r?.manifest as { helper?: HelperField } | undefined)?.helper;
 
@@ -125,9 +133,18 @@ export function helperBinOf(r: Pick<PluginRecord, "manifest" | "parent"> | undef
   return typeof bin === "string" ? bin : undefined;
 }
 
+/** The part of MOSS's own app that is a plugin's helper (`helper.part`): one of MOSS's own plugins' alone. */
+export function helperPartOf(r: Pick<PluginRecord, "manifest" | "parent" | "source"> | undefined): string | undefined {
+  if (r === undefined || r.source !== "bundled" || r.parent !== BUNDLED_ROOT_PLUGIN) return undefined;
+  const part = helperField(r)?.part;
+  return typeof part === "string" && HELPER_PART_RE.test(part) ? part : undefined;
+}
+
+const bringsHelper = (r: Pick<PluginRecord, "manifest" | "parent" | "source"> | undefined): boolean => helperBinOf(r) !== undefined || helperPartOf(r) !== undefined;
+
 /** The plugins a helper's owner lets use it (`helper.clients`). */
-export function helperClientsOf(r: Pick<PluginRecord, "manifest" | "parent"> | undefined): string[] {
-  if (helperBinOf(r) === undefined) return [];
+export function helperClientsOf(r: Pick<PluginRecord, "manifest" | "parent" | "source"> | undefined): string[] {
+  if (!bringsHelper(r)) return [];
   const c = helperField(r)?.clients;
   return Array.isArray(c) ? c.filter((x): x is string => typeof x === "string") : [];
 }
@@ -136,7 +153,7 @@ export function helperClientsOf(r: Pick<PluginRecord, "manifest" | "parent"> | u
  *  among its clients; undefined otherwise. */
 export function helperOwnerOf(registry: Pick<PluginRegistry, "get">, pluginId: string): string | undefined {
   const r = registry.get(pluginId);
-  if (helperBinOf(r) !== undefined) return pluginId;
+  if (bringsHelper(r)) return pluginId;
   const of = helperField(r)?.of;
   if (typeof of !== "string" || of === pluginId) return undefined;
   return helperClientsOf(registry.get(of)).includes(pluginId) ? of : undefined;
@@ -160,6 +177,39 @@ export function resolveHelperApp(folder: string, bin: string): { app: string } |
     return { problem: `${bin} isn't an app bundle (no Contents/Info.plist)` };
   }
   return { app };
+}
+
+/** The app a part is built into, by its real path. */
+function partApp(app: HelperApp | undefined): { app: string } | { problem: string } {
+  try {
+    const path = app?.path();
+    if (path !== undefined) return { app: realpathSync(path) };
+  } catch {
+    /* not there */
+  }
+  return { problem: "the MOSS app it is a part of isn't installed with this program" };
+}
+
+/** The name of a part's own app, where this computer still has what that app wrote here: its data folder without a part's mark. The mark is made now, so
+ *  it is answered once. */
+function usedBefore(h: Helper): string | undefined {
+  if (h.before === undefined) return undefined;
+  const mark = join(h.paths.dir, "part");
+  if (existsSync(mark)) return undefined;
+  const used = existsSync(h.paths.pidFile) || readdirSync(h.paths.data).length > 0;
+  writeFileSync(mark, "", { mode: 0o600 });
+  return used ? basename(h.before, ".app") : undefined;
+}
+
+/** Where a part's own app was before it was one, inside the plugin's folder. */
+function beforeOf(r: PluginRecord): { before?: string } {
+  const before = helperField(r)?.before;
+  if (typeof before !== "string") return {};
+  try {
+    return { before: join(realpathSync(r.folder), before) };
+  } catch {
+    return {};
+  }
 }
 
 /** Whether a process's executable (`image`) is inside the app: its `Contents/MacOS`. */
@@ -200,6 +250,17 @@ export const launchServicesHelperLauncher: HelperLauncher = {
     child.on("close", (code) => (code === 0 ? resolve() : reject(new Error(`open exited ${code}`))));
   }),
 };
+
+/** MOSS's own app that parts are built into (MOSS Screen), as the supervisor needs it. */
+export interface HelperApp {
+  /** The app's path, or undefined where this program has none beside it. */
+  path(): string | undefined;
+  /** Whether macOS lets the app do what a part needs. When not, the app's permission window opens (or is open already), and nothing is started.
+   *  `before`: the name of the plugin's own app that did the part's work here earlier, which that window says can be removed. */
+  allowed(before?: string): Promise<boolean>;
+  /** Called when that window opens (`true`) and once it has closed (`false`). */
+  watch(fn: (open: boolean) => void): () => void;
+}
 
 /** What the supervisor asks of the computer about a process. */
 export interface HelperWorld {
@@ -267,6 +328,8 @@ export interface PluginHelpersOptions {
   registry: Pick<PluginRegistry, "get" | "watch">;
   launcher?: HelperLauncher;
   world?: HelperWorld;
+  /** MOSS's own app with the parts; without it a plugin whose helper is a part has none. */
+  app?: HelperApp;
   platform?: NodeJS.Platform;
   log?: (line: string) => void;
   startWaitMs?: number;
@@ -285,6 +348,10 @@ interface Helper {
   /** The app's real path, and its file name for the log. */
   app: string;
   name: string;
+  /** The part of MOSS's own app it is, when it is one. */
+  part?: string;
+  /** Where the plugin's own app was before that (`helper.before`): one still running from there is ended first. */
+  before?: string;
   /** The plugin's tree when it started: a changed folder stops it. */
   treeHash: string | undefined;
   wanted: boolean;
@@ -316,6 +383,7 @@ export class PluginHelpers {
   /** Plugins whose "can't start here" was logged, so it is said once. */
   readonly #said = new Set<string>();
   readonly #off: () => void;
+  readonly #offApp: (() => void) | undefined;
   #closed = false;
 
   constructor(o: PluginHelpersOptions) {
@@ -323,6 +391,13 @@ export class PluginHelpers {
     this.#launcher = o.launcher ?? launchServicesHelperLauncher;
     this.#world = o.world ?? realHelperWorld;
     this.#log = o.log ?? (() => {});
+    this.#offApp = o.app?.watch((open) => {
+      const parts = [...new Set([...this.#helpers.keys(), ...this.#leases.keys()])].filter((id) => helperPartOf(o.registry.get(id)) !== undefined);
+      for (const id of parts) {
+        if (open) this.stop(id, "its permission window is open");
+        else void this.#ensure(id);
+      }
+    });
     this.#off = o.registry.watch((c) => {
       if (c.type === "removed") return this.stop(c.id, "its plugin was removed");
       if (c.type !== "plugin") return;
@@ -398,8 +473,8 @@ export class PluginHelpers {
     if (this.#closed || this.leasesOf(pluginId) === 0) return false;
     if (this.#closed) return false;
     const r = this.#o.registry.get(pluginId);
-    const bin = helperBinOf(r);
-    if (r === undefined || bin === undefined || !startable(r)) return false;
+    const bin = helperBinOf(r), part = helperPartOf(r);
+    if (r === undefined || (bin === undefined && part === undefined) || !startable(r)) return false;
     if ((this.#o.platform ?? process.platform) !== "darwin") {
       this.#sayOnce(pluginId, `[plugins] ${pluginId}: a helper runs on macOS only; it isn't started here`);
       return false;
@@ -418,7 +493,7 @@ export class PluginHelpers {
       if (h.restarts.gaveUp || h.restart !== undefined) return false;
       if (h.pid !== undefined && this.#verified(h, h.pid)) return existsSync(h.paths.socket);
     }
-    const resolved = resolveHelperApp(r.folder, bin);
+    const resolved = part === undefined ? resolveHelperApp(r.folder, bin!) : partApp(this.#o.app);
     if ("problem" in resolved) {
       this.#sayOnce(pluginId, `[plugins] ${pluginId}: its helper can't start: ${resolved.problem}`);
       return false;
@@ -433,7 +508,7 @@ export class PluginHelpers {
     for (const client of helperClientsOf(r)) {
       if (this.#o.registry.get(client) === undefined) this.#sayOnce(`${pluginId}>${client}`, `[plugins] ${pluginId}: its helper lists ${client} among the plugins that use it, and ${client} isn't installed here`);
     }
-    const helper: Helper = h ?? { pluginId, paths, app: resolved.app, name: basename(resolved.app), treeHash: r.treeHash, wanted: true, launches: 0, restarts: new RestartTracker() };
+    const helper: Helper = h ?? { pluginId, paths, app: resolved.app, name: basename(resolved.app), treeHash: r.treeHash, wanted: true, launches: 0, restarts: new RestartTracker(), ...(part === undefined ? {} : { part, ...beforeOf(r) }) };
     this.#helpers.set(pluginId, helper);
     helper.wanted = true;
     return this.#begin(helper);
@@ -466,6 +541,11 @@ export class PluginHelpers {
 
   /** The running processes whose executable is inside this helper's app (path-checked; never by name). */
   #instances(h: Helper): number[] {
+    // The engine's own screen helper runs from the same app as a part: only the pid the part wrote is the part.
+    if (h.part !== undefined) {
+      const pid = readHelperPid(h.paths.pidFile);
+      return pid !== undefined && this.#verified(h, pid) ? [pid] : [];
+    }
     try {
       return (this.#world.instances?.(h.app) ?? []).filter((p) => this.#verified(h, p));
     } catch {
@@ -478,6 +558,7 @@ export class PluginHelpers {
     if (this.#closed) return;
     this.#closed = true;
     this.#off();
+    this.#offApp?.();
     this.#leases.clear();
     for (const id of [...this.#helpers.keys()]) this.stop(id, "MOSS is stopping");
   }
@@ -529,11 +610,19 @@ export class PluginHelpers {
     // One a previous engine left running, still the app's: stopped before the new one starts.
     // (Only before this engine launched it: later the pid file is its own launch's.)
     const left = h.launches === 0 ? readHelperPid(paths.pidFile) : undefined;
-    if (left !== undefined && this.#verified(h, left)) {
+    const old = (pid: number): boolean => this.#verified(h, pid) || (h.before !== undefined && this.#world.alive(pid) && imageInApp(this.#world.image(pid), h.before));
+    if (left !== undefined && old(left)) {
       this.#world.signal(left, "SIGTERM");
       const until = Date.now() + (this.#o.stopGraceMs ?? HELPER_STOP_GRACE_MS);
-      while (Date.now() < until && this.#verified(h, left)) await Bun.sleep(50);
-      if (this.#verified(h, left)) this.#world.signal(left, "SIGKILL");
+      while (Date.now() < until && old(left)) await Bun.sleep(50);
+      if (old(left)) this.#world.signal(left, "SIGKILL");
+    }
+    if (h.part !== undefined && !(await this.#o.app!.allowed(usedBefore(h)))) {
+      // Not a crash: the window's closing starts it (`HelperApp.watch`), or the next process that uses it.
+      if (this.#helpers.get(h.pluginId) === h) this.#helpers.delete(h.pluginId);
+      this.#log(`[plugins] ${h.pluginId}: helper ${h.name} isn't started: macOS doesn't allow it what it needs yet`);
+      h.wanted = false;
+      return false;
     }
     // An instance of this app that is already running (a slow earlier launch still coming up) is waited for, never
     // launched over: a second launch is a second instance. Its pid file is kept for that.
@@ -547,7 +636,7 @@ export class PluginHelpers {
     if (!adopting) {
       try {
         h.launches++;
-        await this.#launcher.open(h.app, ["--socket", paths.socket, "--data", paths.data]);
+        await this.#launcher.open(h.app, [...(h.part === undefined ? [] : ["--part", h.part]), "--socket", paths.socket, "--data", paths.data]);
       } catch (err) {
         this.#exited(h, `Launch Services didn't start it (${(err as Error).message})`);
         return false;
