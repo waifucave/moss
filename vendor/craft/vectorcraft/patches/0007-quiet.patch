@@ -1094,10 +1094,10 @@ index 0000000..ab950b2
 +}
 diff --git a/crates/ui-egui/src/quiet_tests.rs b/crates/ui-egui/src/quiet_tests.rs
 new file mode 100644
-index 0000000..e4925a4
+index 0000000..7c1a947
 --- /dev/null
 +++ b/crates/ui-egui/src/quiet_tests.rs
-@@ -0,0 +1,180 @@
+@@ -0,0 +1,184 @@
 +//! MOSS: Vector in the Quiet style ([`crate::quiet`]).
 +#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::indexing_slicing)]
 +
@@ -1151,6 +1151,10 @@ index 0000000..e4925a4
 +            let hit = self.ctx.viewport(|v| (v.hits.click.map(|w| w.rect), v.hits.drag.map(|w| w.rect), v.hits.contains_pointer.len()));
 +            under.push(format!("{hit:?} open {:?}", parts::open()));
 +            self.frame(vec![Event::PointerButton { pos, button: PointerButton::Primary, pressed, modifiers: Default::default() }]);
++            if pressed {
++                // Held a moment, as a hand does.
++                self.frames(3);
++            }
 +        }
 +        under.push(format!("open {:?}", parts::open()));
 +        self.frames(4);

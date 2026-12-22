@@ -1240,10 +1240,10 @@ index 0000000..226ade7
 +}
 diff --git a/crates/ui-egui/src/quiet_tests.rs b/crates/ui-egui/src/quiet_tests.rs
 new file mode 100644
-index 0000000..50d03bc
+index 0000000..9ea3d02
 --- /dev/null
 +++ b/crates/ui-egui/src/quiet_tests.rs
-@@ -0,0 +1,133 @@
+@@ -0,0 +1,144 @@
 +//! MOSS: Slides in the Quiet style ([`crate::quiet`]).
 +#![allow(clippy::unwrap_used, clippy::expect_used, clippy::indexing_slicing)]
 +
@@ -1271,6 +1271,18 @@ index 0000000..50d03bc
 +    let id = made.get("id").and_then(Value::as_u64).unwrap();
 +    h.state_mut().session.execute("edit.select", &json!({"ids": [id]})).unwrap();
 +    h.run_steps(3);
++}
++
++/// A press of the mouse on the button `name`: down, held a moment as a hand does, up.
++fn press(h: &mut Harness<'static, SlideApp>, name: &str) {
++    let pos = h.query_all_by_role_and_label(Role::Button, name).next().unwrap_or_else(|| panic!("{name} does not show")).rect().center();
++    h.event(egui::Event::PointerMoved(pos));
++    h.run_steps(1);
++    for pressed in [true, false] {
++        h.event(egui::Event::PointerButton { pos, button: egui::PointerButton::Primary, pressed, modifiers: Default::default() });
++        h.run_steps(2);
++    }
++    h.run_steps(2);
 +}
 +
 +fn has(h: &Harness<'static, SlideApp>, name: &str) -> bool {
@@ -1328,8 +1340,7 @@ index 0000000..50d03bc
 +    assert!(!has(&h, "All options"));
 +    text_box(&mut h);
 +    assert!(has(&h, "All options") && has(&h, "Text color") && has(&h, "Font size"));
-+    h.get_by_role_and_label(Role::Button, "All options").click();
-+    h.run_steps(3);
++    press(&mut h, "All options");
 +    assert!(parts::open().right);
 +    assert!(has(&h, "Underline") && h.query_all_by_role_and_label(Role::ComboBox, "Layout").next().is_some());
 +}

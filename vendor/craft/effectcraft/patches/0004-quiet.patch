@@ -2180,10 +2180,10 @@ index 0000000..c14f714
 +}
 diff --git a/crates/ui-egui/src/quiet_tests.rs b/crates/ui-egui/src/quiet_tests.rs
 new file mode 100644
-index 0000000..efdcb6c
+index 0000000..5b1ffab
 --- /dev/null
 +++ b/crates/ui-egui/src/quiet_tests.rs
-@@ -0,0 +1,164 @@
+@@ -0,0 +1,165 @@
 +//! MOSS: Motion in the Quiet style ([`crate::quiet`]).
 +#![allow(clippy::unwrap_used, clippy::expect_used, clippy::indexing_slicing)]
 +
@@ -2233,7 +2233,8 @@ index 0000000..efdcb6c
 +        self.h.event(egui::Event::PointerMoved(pos));
 +        self.frames(1);
 +        self.h.event(button(true));
-+        self.frames(1);
++        // Held a moment, as a hand does.
++        self.frames(2);
 +        self.h.event(button(false));
 +        self.frames(4);
 +    }

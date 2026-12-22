@@ -1298,10 +1298,10 @@ index 0000000..761de52
 +}
 diff --git a/crates/ui-egui/src/quiet_tests.rs b/crates/ui-egui/src/quiet_tests.rs
 new file mode 100644
-index 0000000..ae0632c
+index 0000000..2e9e119
 --- /dev/null
 +++ b/crates/ui-egui/src/quiet_tests.rs
-@@ -0,0 +1,149 @@
+@@ -0,0 +1,157 @@
 +//! MOSS: the Photo library in the Quiet style ([`crate::quiet`]).
 +#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::indexing_slicing)]
 +
@@ -1347,8 +1347,16 @@ index 0000000..ae0632c
 +}
 +
 +fn press(h: &mut Headless, id: &str) {
-+    let c = at(id).unwrap_or_else(|| panic!("{id} does not show")).center();
-+    ask(h, "ui.click", json!({ "x": c.x, "y": c.y }));
++    let pos = at(id).unwrap_or_else(|| panic!("{id} does not show")).center();
++    h.app.synthetic.push(egui::Event::PointerMoved(pos));
++    h.step();
++    for pressed in [true, false] {
++        h.app.synthetic.push(egui::Event::PointerButton { pos, button: egui::PointerButton::Primary, pressed, modifiers: Default::default() });
++        // Held a moment, as a hand does.
++        for _ in 0..4 {
++            h.step();
++        }
++    }
 +}
 +
 +#[test]

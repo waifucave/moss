@@ -1247,10 +1247,10 @@ index 0000000..33847f1
 +}
 diff --git a/crates/ui-egui/src/quiet_tests.rs b/crates/ui-egui/src/quiet_tests.rs
 new file mode 100644
-index 0000000..c9ff0b2
+index 0000000..a500f53
 --- /dev/null
 +++ b/crates/ui-egui/src/quiet_tests.rs
-@@ -0,0 +1,167 @@
+@@ -0,0 +1,168 @@
 +//! MOSS: Documents in the Quiet style ([`crate::quiet`]).
 +#![allow(clippy::unwrap_used, clippy::expect_used, clippy::indexing_slicing)]
 +
@@ -1289,7 +1289,8 @@ index 0000000..c9ff0b2
 +        self.frames(1);
 +        for pressed in [true, false] {
 +            self.h.event(egui::Event::PointerButton { pos, button: egui::PointerButton::Primary, pressed, modifiers: Default::default() });
-+            self.frames(1);
++            // Held a moment, as a hand does.
++            self.frames(if pressed { 2 } else { 1 });
 +        }
 +        self.frames(5);
 +    }
