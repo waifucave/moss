@@ -653,6 +653,9 @@ export const Settings = z.object({
   computers: z.object({
     mode: z.string().max(32).optional(),
   }).optional(),
+  /** "Agents per bot": how many agents one bot of this environment may have (`agentsPerBotFrom`, live at each start). A plain
+   *  number on purpose: a value outside the range never makes this file invalid, and is read as the nearest one in it. */
+  botAgents: z.object({ perBot: z.number().optional() }).optional(),
   phoneAlerts: z.record(z.string(), z.boolean()).optional(),
   toolTypes: z.object({
     coding: z.enum(["normal", "script"]).optional(),
@@ -1510,6 +1513,17 @@ export const cleanerEnabledFrom = (s: Settings): boolean => s.cleaner?.enabled !
 /** The stored `computers.mode`, as written (undefined: not set). The ONE reader; `newSessionShellMode` (tree/route.ts) turns it into
  *  the mode a new session records (not set: the default, `attached`; an unknown value reads as `by-folder`). */
 export const computersModeFrom = (s: Settings | null | undefined): string | undefined => s?.computers?.mode;
+
+/** The setting's name, as Settings and what a bot is told of it say it. */
+export const AGENTS_PER_BOT_TITLE = "Agents per bot";
+export const AGENTS_PER_BOT_DEFAULT = 6;
+export const AGENTS_PER_BOT_MIN = 1;
+export const AGENTS_PER_BOT_MAX = 20;
+/** How many agents one bot may have here: the ONE reader of `botAgents.perBot`. */
+export function agentsPerBotFrom(s: Settings | null | undefined): number {
+  const n = s?.botAgents?.perBot;
+  return n === undefined || !Number.isFinite(n) ? AGENTS_PER_BOT_DEFAULT : Math.min(AGENTS_PER_BOT_MAX, Math.max(AGENTS_PER_BOT_MIN, Math.trunc(n)));
+}
 
 /** The tool surface is independent of the recorded environment routing mode. */
 export function toolTypeFrom(s: Settings | null | undefined, bot?: string): "normal" | "script" {

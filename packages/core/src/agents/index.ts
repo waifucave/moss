@@ -25,7 +25,7 @@
 // coding agent.
 import { realpathSync } from "node:fs";
 import { realHome } from "../real-home";
-import { join } from "node:path";
+import { join, relative } from "node:path";
 import type { Level } from "@waifucave/moss-protocol";
 import type { AgentBackend } from "../contracts/agent-backend";
 import type { ApprovalBroker } from "../contracts/approval-broker";
@@ -57,6 +57,8 @@ import { MossCodeBackend, type MossCodeDeps } from "./moss-code/backend";
 import { codeAgentDoor, CodeAgentService } from "./code-agent/service";
 import type { CodeAgentDoor } from "../ipc/moss";
 import { StallWatchdog } from "./watchdog";
+import { deniesAround } from "./memory";
+import { LIVE_FOLDERS } from "./work-folder";
 import { AgentPeers, type AgentPeersOptions } from "./remote";
 import { inProcessAgentBackend, type BotChildSandbox, type InProcessBackendDeps } from "../runtime-sdk/turn-loop/subagent-backend";
 import { botChildFor, botChildRunsLater, grantsCover, type BotChildHomes } from "./bot-child";
@@ -105,6 +107,8 @@ export interface AgentsOptions {
    *  RequestAccess grants (the conversation's and its kept ones): a bot's agent whose root they cover runs its commands
    *  with no card (the manager's `childCommandsHeld`); without it every command of a bot's agent asks on a card. */
   botWriteRoots?: (conversation: string | undefined, bot: string, level: Level | undefined) => readonly string[];
+  /** What an agent here offers to start with (`agent.options`), for a bot on another environment that means this one. */
+  startOptions?: AgentManagerOptions["startOptions"];
   /** The plugins' turn hooks (the bots' `pluginHooks`), read at each call: an agent's permission requests meet
    *  `tool.before` (the manager), and an in-process delegation's tool calls run them in its runtime. */
   hooks?: HookSource;
@@ -181,6 +185,17 @@ export function homeFoldersOf(home: string): string[] {
   return real === home ? [home] : [home, real];
 }
 
+/** The same, for an agent whose root is its bot's own work folder: the home's other entries, in both spellings. */
+function homeFoldersAround(home: string, own: string | undefined): string[] {
+  const folders = homeFoldersOf(home);
+  if (own === undefined) return folders;
+  const real = folders.at(-1)!;
+  return folders.flatMap((f) => {
+    const there = join(f, relative(real, own));
+    return [...deniesAround([f], there), join(there, LIVE_FOLDERS)];
+  });
+}
+
 /** Lane A's in-process backend as the core registers it: every delegation gets the pause gate (an open one when there
  *  is no switch, so the required form of lane A's seam is met), and the whole MOSS home is a private folder, which
  *  the backend denies to its file tools by rule and to its Bash sandbox, on top of the manager's fence. */
@@ -191,7 +206,7 @@ export function inProcessBackend(deps: Omit<InProcessBackendDeps, "pauseGateFor"
   // Its sandbox is the embedded runtime's, which only macOS has for now: the backend's own `detect` says it isn't
   // available elsewhere, with the reason (`sandboxReady`, the check it reads, passed through).
   const b = inProcessAgentBackend({
-    ...deps, pauseGateFor: (spec) => (spec as AcpStartSpec).pause ?? gate, privateFoldersFor: () => homeFoldersOf(o.home),
+    ...deps, pauseGateFor: (spec) => (spec as AcpStartSpec).pause ?? gate, privateFoldersFor: (spec) => homeFoldersAround(o.home, spec.fence.ownScratch),
     // A bot's child drawn by the bot's own builder, always: the one given, or this home's.
     botChild: deps.botChild ?? botChildFor({ mossHome: o.home, userHome: o.userHome ?? homedir() }),
     ...(o.sandboxReady !== undefined ? { sandboxReady: o.sandboxReady } : {}),
@@ -232,6 +247,7 @@ export function createAgents(o: AgentsOptions): { manager: AgentManager; moss: B
     ...(o.pluginTools ? { pluginTools: o.pluginTools } : {}),
     ...(o.pluginParts ? { pluginParts: o.pluginParts } : {}),
     ...(o.glossary ? { glossary: o.glossary } : {}),
+    ...(o.startOptions ? { startOptions: o.startOptions } : {}),
     ...(o.hooks ? { hooks: o.hooks } : {}),
     ...(o.levelOf ? { levelOf: o.levelOf } : {}),
     ...(o.watchLevels ? { watchLevels: o.watchLevels } : {}),

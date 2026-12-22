@@ -42,6 +42,7 @@ export const PLACES: Readonly<Record<string, Record<SettingsAppName, Place>>> = 
   "push.bot.*": moss("notifications"),
   "tools:*": both("tools"),
   "computer.level": both("levels"),
+  "bots.agentsPerBot": moss("levels"),
   "plugin:*": both("plugins"),
   "plugin:moss/settings.appearance.textSize": code("appearance", LOOK),
   "plugin:moss/shell.appearance.shard": code("appearance", "The shard is MOSS Code's; MOSS's bots have faces."),

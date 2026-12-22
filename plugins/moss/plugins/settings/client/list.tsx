@@ -121,6 +121,13 @@ export function fieldWords(title: string): string {
   return words.charAt(0).toUpperCase() + words.slice(1);
 }
 
+/** This environment's entry with this id, where a page of its own words draws one; nothing while the list has none. */
+export function OwnRow({ door, id, item }: { door: SettingsDoor | undefined; id: string; item?: string | undefined }) {
+  const here = ownEnvironment(door);
+  const entry = here?.entries.find((e) => e.id === id);
+  return here === undefined || door === undefined || entry === undefined ? null : <EntryRow entry={entry} computer={here.computer} door={door} item={item} />;
+}
+
 /** One entry of the list, with the control its kind takes. `label`: shorter words where the page already says the rest. */
 export function EntryRow({ entry, computer, door, item, label }: { entry: ListedSetting; computer: string; door: SettingsDoor; item?: string | undefined; label?: string }) {
   const change = useChange(entry.id);

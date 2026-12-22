@@ -24,7 +24,7 @@ import { isReadOnlyShellCommand } from "@waifucave/clover-agent-runtime";
 import { isReadOnlyPowerShellCommand } from "./powershell-read-only";
 import { getLongPathName } from "../platform/long-name";
 import { LEVELS, canonicalJson, type Level, type Os, type SealedValue, type TurnOrigin } from "@waifucave/moss-protocol";
-import type { ActionEffect, ApprovalBroker } from "../contracts/approval-broker";
+import type { ActionEffect, ApprovalBroker, ApprovalDecision } from "../contracts/approval-broker";
 import { ContractError } from "../contracts/common";
 import { DECISION_RANK, WRITE_EFFECTS, levelDecision } from "../contracts/approval-broker";
 import { fenceContextFor, ownFoldersOf, type Fence } from "../contracts/fence";
@@ -736,14 +736,15 @@ export function botApprovalCheck(
     const turnOrigin = origin();
     if (tool === "Agent" && hostTools.has("Agent") && opts.agentStart !== undefined) {
       // A refused start is told to the person too: one engine record in the conversation, in MOSS's own words.
-      const refuse = (message: string): { behavior: "deny"; message: string } => {
+      const refuse = (message: string, person = message): { behavior: "deny"; message: string } => {
         try {
-          opts.recordCore?.(ctx.sessionId, { type: AGENT_START_REFUSED_EVENT, backend: typeof input.worker === "string" ? plainOf(input.worker.split("/")[0] ?? "").slice(0, 64) : "", reason: message });
+          opts.recordCore?.(ctx.sessionId, { type: AGENT_START_REFUSED_EVENT, backend: typeof input.worker === "string" ? plainOf(input.worker.split("/")[0] ?? "").slice(0, 64) : "", reason: person });
         } catch { /* the conversation is gone: the model's refusal stands */ }
         return { behavior: "deny", message };
       };
       const start = await opts.agentStart(ctx, input, turnOrigin ?? "bot");
-      if (start.kind === "refused") return refuse(start.message);
+      if (start.kind === "refused") return start.quiet === true ? { behavior: "deny", message: start.message } : refuse(start.message, start.person);
+      if (start.call !== undefined) input = start.call;
       // A contained start does nothing itself: each of the child's acts asks at the bot's level, as the bot's would.
       // An outside agent's start is decided by the level (the owner's word, 2026-12-10), in the level table's row for it: read-only
       // refuses, fully automatic starts with no card, and in between one card asks, which offers "Always allow" for this bot and this
@@ -762,6 +763,7 @@ export function botApprovalCheck(
         // The whole task, as the agent gets it (a definition's words, then the bot's brief), never cut.
         req.fields.detail = { type: "code", code: shownCode(start.text) };
         req.fields.title = { type: "text", text: "Start an agent" };
+        startsOn(req, start.computer, ctx, opts.levelOf);
         // A card shows the whole task, so a task past what one holds is refused where a card would show it. Where none will
         // show (fully automatic, a kept "Always allow"), the task's length is no reason to refuse it: the broker's decision
         // with no card is asked first, and used as the decision.
@@ -773,13 +775,10 @@ export function botApprovalCheck(
             if (decided === undefined) return refuse(tooLong.message);
           } else if ((ctx.level ?? opts.levelOf?.(ctx.computer)) !== "automatic") return refuse(tooLong.message);
         }
-        // The budgets are checked before the card; the start is taken from them only once it is allowed, so a declined
-        // start, or one the level refuses, never uses one up.
-        const over = (start.check ?? start.take)?.();
-        if (over !== undefined) return refuse(over);
-        const decision = decided ?? await broker.request(req, { signal: call.signal });
+        // The start is taken from the budgets only once it is allowed, so a declined start, or one the level refuses, never uses one up.
+        const decision = decided ?? await agentStartDecision(start, req, { decideOnly, request: () => broker.request(req, { signal: call.signal }) });
         if (decision.allowed) {
-          const spent = start.check === undefined ? undefined : start.take?.();
+          const spent = start.take?.();
           return spent === undefined ? { behavior: "allow", updatedInput: input } : refuse(spent);
         }
         return refuse(`Agent was refused: ${decision.by === "level" ? "this environment's level doesn't allow it" : decision.by === "expired" ? "no one answered its card in time" : decision.by === "withdrawn" || decision.by === "cancelled" ? "the turn was stopped" : "the person declined it"}.`);
@@ -1067,13 +1066,41 @@ export const AGENT_START_REFUSED_EVENT = "agent_start_refused";
 /** The longest task a start card shows whole (a card's code field holds 64,000 characters); a longer one is refused where a card would show it. */
 export const AGENT_TASK_CARD_MAX = 60_000;
 
-/** How a bot's `Agent` call is judged (`agentStartPolicy`). */
+/** How a bot's `Agent` call is judged (`agentStartPolicy`). `call`: the call as it was checked, which is the one that runs. */
 export type AgentStartClass =
-  | { kind: "contained" }
-  /** `take`: the start taken from the turn's budgets, called once every refusal before the card has passed (a task too
-   *  long for its card first); a message is the budget's refusal. */
-  | { kind: "card"; backend: string; text: string; take?: () => string | undefined; /** The budgets' refusal, if any, without taking a start: asked before the card, and then `take` only once it is allowed. */ check?: () => string | undefined }
-  | { kind: "refused"; message: string };
+  | { kind: "contained"; call?: Record<string, unknown> }
+  /** `computer`: the environment it will run on. `take`: the start taken from the turn's budgets once it is allowed; a message is the
+   *  budget's refusal. `covered`: the person's yes to an earlier try of this turn, which failed by itself, stands for this one;
+   *  `allowed`: they said yes on its card. */
+  | { kind: "card"; backend: string; text: string; computer?: string; call?: Record<string, unknown>; take?: () => string | undefined; covered?: () => boolean; allowed?: () => void }
+  /** `person`: what the conversation shows of it, when that isn't `message`; `quiet`: nothing (the bot's own to put right). */
+  | { kind: "refused"; message: string; person?: string; quiet?: true };
+
+/** A start's request names the environment the agent will run on, on its card and in what an "always" keeps; the level that judges
+ *  the start stays that of the environment the bot runs on (its ruling: agents/remote.ts). */
+function startsOn(req: MossApprovalRequest, computer: string | undefined, ctx: Pick<BotSessionContext, "computer" | "level">, levelOf: ((computer: string) => Level | undefined) | undefined): void {
+  if (computer === undefined || computer === ctx.computer) return;
+  const level = ctx.level ?? levelOf?.(ctx.computer);
+  if (level !== undefined) req.level = level;
+  req.computers = [computer];
+  req.fields.computer = { type: "code", code: plainOf(computer) };
+}
+
+/** The decision on an outside agent's start: the level's or a kept rule's; else the person's yes to an earlier try of this turn
+ *  that covers it; else its card. */
+async function agentStartDecision(
+  start: Extract<AgentStartClass, { kind: "card" }>, req: MossApprovalRequest,
+  o: { decideOnly: ((req: MossApprovalRequest) => Promise<ApprovalDecision | undefined>) | undefined; request: () => Promise<ApprovalDecision> },
+): Promise<ApprovalDecision> {
+  if (o.decideOnly !== undefined) {
+    const now = await o.decideOnly(req);
+    if (now !== undefined) return now;
+    if (start.covered?.() === true) return { allowed: true, by: "card" };
+  }
+  const decision = await o.request();
+  if (decision.allowed && decision.by === "card") start.allowed?.();
+  return decision;
+}
 
 /** Where a bot's `SendMessage` goes, for the approvals (`sendMessageTarget`). */
 export interface MessageTarget {

@@ -13,6 +13,8 @@ import type { BotRecordView, Level, Os, PluginSettingView, RelayView, SettingCho
 import { BOT_FACE_COLORS, BOT_FACE_EYES, BOT_FACE_MATERIALS, BOT_FACE_SHAPES, BOT_FACE_TEMPERS, LEVELS } from "@waifucave/moss-protocol";
 import { blocking, during, point } from "../loop-watch";
 import { ContractError } from "../contracts/common";
+import { AGENTS_PER_BOT_MAX, AGENTS_PER_BOT_MIN, AGENTS_PER_BOT_TITLE } from "../settings";
+import { AGENTS_PER_BOT_ID } from "./change-policy";
 
 /** How a setter was reached: the person's terminal on this environment, or a press that carried its confirmation. */
 export interface SetHow {
@@ -41,6 +43,9 @@ export interface SettingsSources {
   appearance?(): AppearancePlugin[];
   defaultModel?(): string | undefined;
   toolRows?(): { pluginId: string; name: string; server: string; tools: { permission: "allow" | "ask" | "deny" }[] }[];
+  /** "Agents per bot" here (settings.ts's one reader), and its writer. */
+  agentsPerBot?(): number;
+  setAgentsPerBot?(n: number): Promise<void>;
   /** This environment. */
   self(): { name: string; device: string; os: Os; level: Level };
   /** The main environment's name, when there is one. */
@@ -367,6 +372,16 @@ export async function buildOwnSettings(s: SettingsSources, state: Awaited<Return
     // here), so every raise it lets through carries the list's proof; a lowering needs none.
     await s.setLevel(level, how.terminal ? "terminal" : "confirmed");
   });
+
+  if (s.agentsPerBot !== undefined && s.setAgentsPerBot !== undefined) {
+    put({
+      id: AGENTS_PER_BOT_ID, section: "levels", title: AGENTS_PER_BOT_TITLE, help: "How many agents one of your bots may have working at once, and start in one turn or one routine.", apps: MOSS, kind: "number",
+      min: AGENTS_PER_BOT_MIN, max: AGENTS_PER_BOT_MAX, value: s.agentsPerBot(), belongs: "computer", rule: "open",
+    }, async (value) => {
+      if (!Number.isInteger(value)) throw new ContractError("invalid", `${AGENTS_PER_BOT_TITLE} takes a whole number from ${AGENTS_PER_BOT_MIN} to ${AGENTS_PER_BOT_MAX}`);
+      await s.setAgentsPerBot!(value as number);
+    });
+  }
 
   // ---- The plugins' own sections, then each bot this environment runs (MOSS's bot pages).
   out.push(...later);

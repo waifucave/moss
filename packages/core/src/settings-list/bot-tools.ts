@@ -1,4 +1,4 @@
-import { changePolicy } from "./change-policy";
+import { changePolicy, PERSONS_TURN_ONLY } from "./change-policy";
 import { SettingValue, SESSIONS_METHODS, type BotRecordView, type SettingsEntry, type TurnOrigin } from "@waifucave/moss-protocol";
 import { z } from "zod";
 import type { ApprovalRequest } from "../contracts/approval-broker";
@@ -177,6 +177,7 @@ export function settingsTools(d: SettingsTools): CoreToolDef[] {
       const c = await here(p.environment);
       const e = c.entries.find(x => x.id === p.id);
       if (!e || !c.online || e.change === "no" || e.change === "here" || (e.kind === "secret" && p.value !== null)) return denied;
+      if (PERSONS_TURN_ONLY.has(e.id) && d.origin() !== "user") return { text: `No change made. ${e.title} changes only when the person asks for it in a message of their own.`, isError: true };
       const policy = e.kind === "secret" ? changePolicy.secret : e.id === "computer.level" ? changePolicy["computer.level"] : e.id.startsWith("tools:") ? changePolicy["tools:"] : undefined;
       const ask = policy?.(e, p.value) ?? false;
       if (ask && !await confirmChange(d, e.kind === "secret" ? "Remove this key?" : e.id === "computer.level" ? "Raise the approval level?" : "Always allow these tools?",

@@ -23,11 +23,16 @@ import { MOSS_CODE_TOOLS } from "../moss-code/backend";
 import { botChildPolicy, botRootRefusal, botRootRefusalOnDisk } from "../manager";
 import { botShellWriteRoots, grantsCover } from "../bot-child";
 import { MossFence } from "../../fence/fence";
-import { AGENT_STARTS_PER_ROUTINE_RUN, AGENT_STARTS_PER_TURN, AGENT_STARTS_PER_USER_MESSAGE, AGENT_TASK_CARD_MAX, AGENTS_RUNNING_PER_BOT, AgentStarts, agentStartPolicy } from "../start-policy";
+import { AGENT_TASK_CARD_MAX, AgentStarts, agentLimits, agentStartPolicy } from "../start-policy";
+import { AGENTS_PER_BOT_DEFAULT } from "../../settings";
 import { waitFor, World, type WorldOptions } from "./world";
 import { originOf } from "../../contracts/session-host";
 import { AGENT_REPORT_MAX, agentReportText } from "../../sessions/durable-host";
 import { formatTurnInput, TASK_NOTIFICATION_FRAME } from "../../runtime-sdk/turn-loop/input";
+
+const { turn: AGENT_STARTS_PER_TURN, userMessage: AGENT_STARTS_PER_USER_MESSAGE, routineRun: AGENT_STARTS_PER_ROUTINE_RUN, running: AGENTS_RUNNING_PER_BOT } = agentLimits(AGENTS_PER_BOT_DEFAULT);
+/** What a turn past its starts is told. */
+const TURN_FULL = `${AGENT_STARTS_PER_TURN} of ${AGENT_STARTS_PER_TURN} agents started in this turn`;
 
 const run = () => ({ signal: new AbortController().signal, toolUseID: "t", requestId: "r" });
 const ctxOf = (kind: "bot" | "side-thread", session = kind === "bot" ? "b_alpha" : "s_routine", bot = "alpha"): BotSessionContext =>
@@ -86,7 +91,7 @@ async function startAt(level: Level, kind: "bot" | "side-thread", backend: strin
       backends: () => KINDS.map((k) => k.backend),
       definition: (_c, name) => (name === "alpha:study-buddy" ? { pluginId: "alpha", id: "study-buddy", name: "Study buddy", prompt: "Read the folder; write notes.md." } : undefined),
       starts: o.starts ?? (o.bot === undefined ? fresh(kind, o.origin) : otherBot(o.bot)),
-      running: () => o.running ?? 0,
+      running: () => Array.from({ length: o.running ?? 0 }, (_, i) => `Task ${i + 1}`),
     }),
   });
   const input = { worker: o.model === undefined ? backend : `${backend}/${o.model}`, prompt: o.prompt ?? "Fix the failing test.", root: "home/Studio/project", ...(o.agent ? { agent: o.agent } : {}) };
@@ -208,7 +213,7 @@ describe("an outside agent's start follows the level: the backend, the whole tas
   async function startDirect(broker: MossApprovalBroker, level: Level, starts: AgentStarts, prompt: string) {
     const check = botApprovalCheck(broker, {
       hostTools: () => ["Agent"], levelOf: () => level,
-      agentStart: agentStartPolicy({ contained: async () => false, backends: () => ["codex"], starts, running: () => 0 }),
+      agentStart: agentStartPolicy({ contained: async () => false, backends: () => ["codex"], starts, running: () => [] }),
     });
     const ac = new AbortController();
     const off = broker.watch((e) => { if (e.type === "requested") ac.abort(); });
@@ -235,7 +240,7 @@ describe("an outside agent's start follows the level: the backend, the whole tas
     const starts = fresh("bot");
     const check = (origin: TurnOrigin) => botApprovalCheck(broker, {
       hostTools: () => ["Agent"], levelOf: () => "ask-risky", recordCore: (session, event) => void records.push({ session, event }),
-      agentStart: agentStartPolicy({ contained: async (b) => b === "moss-code", backends: () => ["codex", "moss-code"], starts, running: () => 0 }),
+      agentStart: agentStartPolicy({ contained: async (b) => b === "moss-code", backends: () => ["codex", "moss-code"], starts, running: () => [] }),
     })(ctxOf("bot"), () => origin);
     const ac = new AbortController();
     const off = broker.watch((e) => { if (e.type === "requested") queueMicrotask(() => void broker.answer(e.card.id, { optionId: "deny", hash: e.card.hash, proof: { via: "sealed-frame", frame: broker.frameChannel(e.card.id)!, input: "click", at: 1 } }, { role: "app" })); });
@@ -262,7 +267,7 @@ describe("an outside agent's start follows the level: the backend, the whole tas
     for (let i = 0; i < AGENT_STARTS_PER_TURN + 2; i++) expect((await startDirect(strict, "ask-risky", starts, long)).message).toContain("more than its card can show whole");
     // Every start of the turn is still there.
     for (let i = 0; i < AGENT_STARTS_PER_TURN; i++) expect((await startDirect(broker, "automatic", starts, "Fix it.")).behavior).toBe("allow");
-    expect((await startDirect(broker, "automatic", starts, "Fix it.")).message).toContain(`at most ${AGENT_STARTS_PER_TURN} agents start in one turn`);
+    expect((await startDirect(broker, "automatic", starts, "Fix it.")).message).toContain(TURN_FULL);
   });
 });
 
@@ -275,7 +280,7 @@ describe("budgets the bot can't reset itself", () => {
     for (let i = 0; i < AGENT_STARTS_PER_TURN; i++) expect((await startAt("ask-risky", "bot", "codex", { starts, answer: "approve" })).behavior).toBe("allow");
     const past = await startAt("ask-risky", "bot", "codex", { starts, answer: "approve" });
     expect(past).toMatchObject({ behavior: "deny", cards: [] });
-    expect(past.message).toContain(`at most ${AGENT_STARTS_PER_TURN} agents start in one turn`);
+    expect(past.message).toContain(TURN_FULL);
   });
 
   test(`the chain: a user's turn starts ${AGENT_STARTS_PER_TURN}, the reports' turns ${AGENT_STARTS_PER_USER_MESSAGE - AGENT_STARTS_PER_TURN} more, then nothing until the user speaks again`, async () => {
@@ -285,7 +290,7 @@ describe("budgets the bot can't reset itself", () => {
     for (let i = 0; i < AGENT_STARTS_PER_TURN; i++) expect((await go("user")).behavior).toBe("allow");
     const fourth = await go("user");
     expect(fourth).toMatchObject({ behavior: "deny", cards: [] });
-    expect(fourth.message).toContain(`at most ${AGENT_STARTS_PER_TURN} agents start in one turn`);
+    expect(fourth.message).toContain(TURN_FULL);
     // Each child's report starts a turn: the turn's count starts again, the user's budget doesn't.
     let started = AGENT_STARTS_PER_TURN;
     while (started < AGENT_STARTS_PER_USER_MESSAGE) {
@@ -295,7 +300,7 @@ describe("budgets the bot can't reset itself", () => {
     starts.turnStarted("b_alpha", "task-notification");
     const ninth = await go("task-notification");
     expect(ninth).toMatchObject({ behavior: "deny", cards: [] });
-    expect(ninth.message).toContain(`at most ${AGENT_STARTS_PER_USER_MESSAGE} agents start between two of the person's messages`);
+    expect(ninth.message).toContain(`${AGENT_STARTS_PER_USER_MESSAGE} of ${AGENT_STARTS_PER_USER_MESSAGE} agents started since the person last wrote`);
     // Another bot's or a plugin's turn resets nothing either; the user's next message does.
     for (const o of ["bot", "plugin", "peer", "agent", "routine"] as const) starts.turnStarted("b_alpha", o);
     expect((await go("task-notification")).behavior).toBe("deny");
@@ -310,7 +315,7 @@ describe("budgets the bot can't reset itself", () => {
       expect((await startAt("ask-risky", "side-thread", "moss-code", { starts, origin: i === 0 ? "routine" : "task-notification" })).behavior).toBe("allow");
     }
     starts.turnStarted("s_routine", "task-notification");
-    expect((await startAt("ask-risky", "side-thread", "moss-code", { starts, origin: "task-notification" })).message).toContain(`at most ${AGENT_STARTS_PER_ROUTINE_RUN} agents start in one routine's run`);
+    expect((await startAt("ask-risky", "side-thread", "moss-code", { starts, origin: "task-notification" })).message).toContain(`${AGENT_STARTS_PER_ROUTINE_RUN} of ${AGENT_STARTS_PER_ROUTINE_RUN} agents started in this routine's run`);
   });
 
   test("across a restart: a root's budget starts spent until the person writes; a report alone starts nothing; a routine run begun after it has its own", async () => {
@@ -344,7 +349,7 @@ describe("budgets the bot can't reset itself", () => {
   test(`at most ${AGENTS_RUNNING_PER_BOT} of a bot's agents run at once, all backends together; the bot is told to wait`, async () => {
     const full = await startAt("ask-risky", "bot", "moss-code", { running: AGENTS_RUNNING_PER_BOT });
     expect(full).toMatchObject({ behavior: "deny", cards: [] });
-    expect(full.message).toContain("wait for one to finish");
+    expect(full.message).toContain("Wait for one to finish");
     expect((await startAt("automatic", "bot", "codex", { running: AGENTS_RUNNING_PER_BOT })).cards).toEqual([]);
     expect((await startAt("ask-risky", "bot", "moss-code", { running: AGENTS_RUNNING_PER_BOT - 1 })).behavior).toBe("allow");
   });
@@ -371,7 +376,7 @@ describe("who may start what, by the turn's origin", () => {
 });
 
 test("only a bot's own conversation starts agents: an agent's session is refused", async () => {
-  const policy = agentStartPolicy({ contained: async () => true, backends: () => ["moss-code"], starts: new AgentStarts(), running: () => 0 });
+  const policy = agentStartPolicy({ contained: async () => true, backends: () => ["moss-code"], starts: new AgentStarts(), running: () => [] });
   const agentCtx = { ...ctxOf("bot"), kind: "agent" } as unknown as BotSessionContext;
   expect(await policy(agentCtx, { worker: "moss-code", prompt: "x" }, "bot")).toMatchObject({ kind: "refused" });
 });
