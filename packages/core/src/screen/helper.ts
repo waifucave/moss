@@ -63,7 +63,8 @@ export interface HelperHandlers {
 }
 
 export class HelperError extends Error {
-  constructor(message: string) {
+  /** `silent`: the helper didn't answer at all in the time it has. */
+  constructor(message: string, readonly silent = false) {
     super(message);
     this.name = "HelperError";
   }
@@ -244,7 +245,7 @@ export class HelperClient {
       const arm = (after: number): ReturnType<typeof setTimeout> => {
         const t = setTimeout(() => {
           this.waiters.delete(w);
-          reject(new HelperError(onTimeout));
+          reject(new HelperError(onTimeout, true));
         }, after);
         (t as { unref?: () => void }).unref?.();
         return t;

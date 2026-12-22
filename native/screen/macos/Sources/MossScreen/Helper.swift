@@ -255,9 +255,17 @@ final class Helper: @unchecked Sendable {
 
     private func begin(_ cap: ScreenCapture) throws {
         let (display, fps, size, few) = (captureDisplay, captureFps, (width, height), stills)
-        _ = try Blocking.run { try await cap.start(displayID: display, fps: fps, queueDepth: few ? 3 : 4, size: size) { [weak self] pb, arrived in
+        do { _ = try Blocking.run(seconds: 8) { try await cap.start(displayID: display, fps: fps, queueDepth: few ? 3 : 4, size: size) { [weak self] pb, arrived in
             self?.captured(pb, arrivedNs: arrived)
-        } }
+        } } } catch {
+            if error is Blocking.TookTooLong { cap.leave() }
+            throw error
+        }
+    }
+
+    /// macOS was seen, once, not to come back from a call about a capture whose screen was just locked: it isn't waited for without end.
+    private func end(_ cap: ScreenCapture) {
+        do { try Blocking.run(seconds: 3) { await cap.stop() } } catch { cap.leave() }
     }
 
     /// The system ends the capture by itself (a display unplugged, a sleep, an error): it is started again for a while, in the same stream, so a
@@ -300,7 +308,7 @@ final class Helper: @unchecked Sendable {
         deliveredBefore = 0
         recaptured += 1
         cap.onFailure = nil
-        _ = try? Blocking.run { await cap.stop() }
+        end(cap)
         let next = ScreenCapture()
         followFailure(of: next)
         lock.lock(); capture = next; wantKey = true; lock.unlock()
@@ -347,7 +355,7 @@ final class Helper: @unchecked Sendable {
         refineTimer?.cancel(); refineTimer = nil
         if reason != "restarted" { awake.release() }
         guard was else { return }
-        if let cap = cap { _ = try? Blocking.run { await cap.stop() } }
+        if let cap = cap { end(cap) }
         enc?.finish()
         // A stream the system ended for want of permission says so first, with no `ended` frame after it: the engine ends its
         // viewers with the words for it, and a frame of ours behind that would find them gone.

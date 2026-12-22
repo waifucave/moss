@@ -155,7 +155,8 @@ const fileSecrets = secretsDir === undefined ? {} : await (async () => {
 const screenHelper = process.env.MOSS_ACCEPTANCE_SCREEN_HELPER;
 const screen = screenHelper === undefined || screenHelper === "" ? {} : await (async () => {
   const { spawnProcess } = await import("../../packages/core/src/screen/process");
-  return { screen: { helper: { spawn: (io: Parameters<typeof spawnProcess>[1]) => spawnProcess([screenHelper], io) } } };
+  const { copyHere } = await import("../../packages/core/src/screen/binary");
+  return { screen: { helper: { spawn: (io: Parameters<typeof spawnProcess>[1]) => spawnProcess([screenHelper], io), copy: (clip: Parameters<typeof copyHere>[1]) => copyHere(screenHelper, clip) } } };
 })();
 const daemon = await startDaemon({ appPeer, launchProgram, openInStartMs: scaled(60_000), heartbeatTimeoutMs: scaled(15_000), parts: { userHome, ...screen, ...(process.env.MOSS_TEST_TREE_SLOW_FILE ? { node: { treeAnswerDelay: () => slowFileDelay() } } : {}) }, links, usage: USAGE_INERT, pluginFetch, requestRestart, ...fileSecrets, ...(Number.isFinite(opening) && opening > 0 ? { pluginsOpenDelayMs: opening } : {}), ...(Number.isFinite(answering) && answering > 0 ? { pluginsOpenAnswerDelayMs: answering } : {}) });
 point("acceptance: daemon listening");

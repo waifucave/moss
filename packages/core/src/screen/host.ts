@@ -26,7 +26,7 @@ import type { Link, LinkStream, LinkTransport } from "../contracts/link-transpor
 import { decodeStreamFrame, encodeStreamFrame } from "../browser/stream";
 import { type Clip, ClipReader, clipBytes, clipParts, clipProblem } from "./clip";
 import { ScreenAckReader } from "./ack";
-import { DEFAULT_HELPER_TIMEOUTS, HelperClient, type HelperTimeouts, type ScreenHelperStart } from "./helper";
+import { DEFAULT_HELPER_TIMEOUTS, HelperClient, HelperError, type HelperTimeouts, type ScreenHelperStart } from "./helper";
 import { NO_DESKTOP_SESSION } from "./desktop-session";
 import { ACCESSIBILITY_OFF, PERMISSION_STOPPED, SCREEN_RECORDING_OFF, type ScreenGrants, type ScreenPermissionsAnswer } from "./permissions";
 import { reportWords, type ScreenReport } from "./report";
@@ -829,6 +829,13 @@ export class ScreenHost {
       },
       (e: unknown) => {
         cap.startError = e instanceof Error ? e.message : "the screen helper couldn't start the capture";
+        // One that doesn't even answer is stuck: the next try gets a new one.
+        if (e instanceof HelperError && e.silent && this.helper === helper) {
+          this.opts.log?.("the screen helper didn't answer a start: it is replaced");
+          this.helper = undefined;
+          this.grants = undefined;
+          helper.shutdown();
+        }
         return false;
       },
     );

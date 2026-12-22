@@ -727,3 +727,16 @@ describe("a relayed link gets a smaller video, held to a ceiling", () => {
 test("the fake displays are the geometry the rows assume", () => {
   expect([MAIN.x, MAIN.y, SIDE.x, SIDE.y, SIDE.width]).toEqual([0, 0, 1440, 0, 1920]);
 });
+
+describe("a helper that doesn't answer", () => {
+  test("a start it never answers ends the watch, and the next watch gets a new helper", async () => {
+    const s = setup({ tuning: { idleMs: 60_000 } });
+    s.helper.deaf.add("start");
+    expect(begin(s)).rejects.toThrow("didn't start the capture");
+    await until(() => s.helper.ops("shutdown").length === 1);
+    s.helper.deaf.delete("start");
+    await flush();
+    await begin(s);
+    expect(s.helper.spawned).toBe(2);
+  });
+});
