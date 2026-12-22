@@ -167,6 +167,16 @@ final class FaceProbe {
     @ObservationIgnored private var late = 0
     @ObservationIgnored private var longest = 0.0
 
+    @ObservationIgnored private var why: [String: String] = [:]
+    /// Temporary: what each face believes about itself, in the order it learned it.
+    func note(_ face: String, onScreen: Bool, covered: Bool, active: Bool) {
+        guard enabled else { return }
+        why[face, default: ""] += onScreen ? (covered ? "c" : active ? "S" : "b") : "-"
+        if !covered, face.hasSuffix("40") { print("IW WHY " + why.sorted { $0.key < $1.key }.map { "\($0.key)=\($0.value)" }.joined(separator: " ")) }
+        railWhy = why.sorted { $0.key < $1.key }.map { "\($0.key)=\($0.value.suffix(12))" }.joined(separator: " ")
+    }
+    @ObservationIgnored var railWhy = ""
+
     func record(id: String, dt: Double, active: Bool, interval: Double) {
         guard enabled, active, dt > 0 else { return }
         counts[id, default: 0] += 1
@@ -178,7 +188,7 @@ final class FaceProbe {
         let now = CACurrentMediaTime()
         guard now - start >= 2 else { return }
         let rates = counts.values.map { Int((Double($0) / (now - start)).rounded()) }.sorted()
-        report = "\(railReady) faces=\(counts.count) fps=\(rates) slow=\(late)/\(samples) maxMs=\(Int(longest * 1000))"
+        report = "\(railReady) \(railWhy) faces=\(counts.count) fps=\(rates) slow=\(late)/\(samples) maxMs=\(Int(longest * 1000))"
         start = now; counts = [:]; samples = 0; late = 0; longest = 0
     }
 }
