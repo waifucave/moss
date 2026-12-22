@@ -793,14 +793,16 @@ async function pictureWidth(ctx: ExampleCtx, o: CraftOptions, panel: EditorSpec 
             const buttons = [...t.querySelectorAll('button')];
             const mod = /^mac/i.test(navigator.userAgentData?.platform || navigator.platform) ? 'Cmd' : 'Ctrl';
             return JSON.stringify({ headers: p.querySelectorAll('header').length, chrome: c.dataset.chrome,
-              count: buttons.length, fits: t.scrollWidth <= t.clientWidth && new Set(buttons.map(b => b.offsetTop)).size === 1,
-              shortcuts: ['S', 'Z', 'Shift+Z'].every(key => buttons.some(b => b.title.endsWith('(' + mod + '+' + key + ')'))) });
+              buttons: buttons.map(b => b.getAttribute('aria-label') || (b.hasAttribute('data-quiet-file') ? 'name' : b.textContent)).join(','),
+              fits: t.scrollWidth <= t.clientWidth && new Set(buttons.map(b => Math.round(b.getBoundingClientRect().top))).size === 1,
+              fills: Math.abs(c.getBoundingClientRect().height - p.getBoundingClientRect().height) < 1,
+              undo: buttons.some(b => b.title.endsWith('(' + mod + '+Z)')) });
           })()`);
           return result || undefined;
         });
         say(`${name} Design toolbar ${bar}`);
         const b = JSON.parse(bar);
-        if (b.headers !== 1 || b.chrome !== "none" || b.count !== 6 || !b.fits || !b.shortcuts) into.problems.push(`${name}: Design toolbar ${bar}`);
+        if (b.headers !== 1 || b.chrome !== "none" || b.buttons !== "Layers,name,Undo,All options,Share" || !b.fits || !b.fills || !b.undo) into.problems.push(`${name}: Design toolbar ${bar}`);
       }
       // Sheets' editor is told MOSS's look with each change (its theme message): the appearance it was last sent follows the switch.
       if (panel?.key === "sheets" && plugin !== undefined) {

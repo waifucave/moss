@@ -278,6 +278,54 @@ marks out, nothing else. Each takes `0002-theme-name`, its revision's control na
 A row of a translation table that names the marks is left out when the sources are prepared (`prepare.ts` `withoutNames`).
 Film and Effects are built by their own `cargo xtask web`, Documents and Slides by Trunk, as their releases are.
 
+## Quiet
+
+The editors take one style, picked by the owner from a page of four ("Quiet"): the work fills the panel, one bar of tools
+rests at the bottom, what is selected has a small bubble beside it, and everything else is a soft card that shows when
+asked for (a sheet from below in a panel narrower than 760).
+
+- `quiet/moss_quiet.rs` is the one description of it: the measures of the bar, the bubble, the cards, the zoom row and the
+  timeline's card, where each rests, how its surface is painted, and which cards are open. It needs only egui, so the same
+  file goes into every editor's `crates/ui-egui/src/`. Its tests hold the places against the picked page.
+- `quiet/moss_quiet_web.rs` goes into the web shell: the panel asks with an `<app>:quiet` event on the canvas (`left`, `right`,
+  `share`, or `run:<command>` for a command of the editor's own catalogue) and reads `data-quiet` (the open cards, and whether
+  light or dark ink reads on the page).
+- `plugins/creative/client/quiet.tsx` is the strip over the canvas: the document's name with its menu of file actions, undo,
+  all options and the black button. Its ink is the page's, because nothing is behind it.
+- `scripts/craft/quiet.ts` puts the two files in place and changes the few measures an editor spells out in hundreds of
+  places (corners of 8, rows with room for a 30 point field). It runs after the patches and fails when a measure is gone.
+
+The colours are the host's: the page's ground is the quieter of its two (`color.canvas` in light, `color.surface` in dark), the
+cards are lighter than it in both (`color.surface`, `color.raised`). Grey marks what is on; the one accent is the black button.
+
+### Design (`figcraft/patches/0007-quiet.patch`)
+
+`crates/ui-egui/src/quiet.rs` is new and holds what Design puts in the parts. `app.rs` docks nothing in the hosted panel and draws
+the parts after the canvas; `toolbar.rs`, `menus.rs`, `menus/tree.rs`, `panels/right.rs`, `panels/layers.rs`, `app/commands.rs` and
+`widgets/colorpicker.rs` open there what used to open beside it; `theme.rs`, `moss.rs` and `widgets.rs` have the colours, the type
+sizes (13, captions 12) and the fields; `canvas.rs`, `canvas/render.rs` and `canvas/overlays.rs` draw a page of the plain colour on the
+theme's ground and the selection in ink that reads on what is under it. `moss_quiet_tests.rs` runs in craft-build.
+
+Where Design's commands are now:
+
+| Was | Is |
+| --- | --- |
+| Main menu (the rail's mark), every submenu | More, at the end of the bar |
+| Open, Save, Save as, Export, version history, colour profile | The name's menu; File in More has them all |
+| Rail: File, Assets, Variables | The strip's first button; Assets in the bar; Variables in More and in the options with nothing selected |
+| Pages | Over the layers once there is more than one; the card's plus adds one |
+| Branches | Over the layers once there is one; made from File in More |
+| Tool carets | Press the tool in use again, or press with the second button; Tools in More lists all |
+| Modes (Draw, Design, Prototype, Animation, Inspect) | Mode in More; the shortcuts are the same |
+| Actions | The first row of More, and its shortcut |
+| Present, Preview | More |
+| Zoom menu, pixel grid, rulers | The size at the bottom left |
+| People in a live session | Under the strip while there is one |
+| Share | The black button |
+| Help | Help in More |
+| Import report | One line when something in the file is shown differently; otherwise nothing |
+| Size under the selection | While it changes; at rest it is in the options |
+
 ## What ships, and the credit
 
 The web build keeps only what the page needs: the glue module, the wasm, `index.html`, and MOSS's `moss-boot.js` and

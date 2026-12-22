@@ -280,7 +280,7 @@ index e2c1afa..f0fb4be 100644
      }
  }
 diff --git a/crates/ui-egui/src/lib.rs b/crates/ui-egui/src/lib.rs
-index cc65468..f76b3ca 100644
+index cc65468..bd2f58c 100644
 --- a/crates/ui-egui/src/lib.rs
 +++ b/crates/ui-egui/src/lib.rs
 @@ -44,6 +44,8 @@ pub mod restore;
@@ -292,6 +292,15 @@ index cc65468..f76b3ca 100644
  pub mod theme;
  pub mod toolbar;
  pub mod ui_scale;
+@@ -165,6 +167,8 @@ mod docked_panel_tests;
+ #[cfg(test)]
+ mod draw_mode_toolbar_tests;
+ #[cfg(test)]
++mod moss_quiet_tests;
++#[cfg(test)]
+ mod moss_toolbar_fit_tests;
+ #[cfg(test)]
+ mod drop_position_tests;
 diff --git a/crates/ui-egui/src/menus.rs b/crates/ui-egui/src/menus.rs
 index bdd11ae..4234a65 100644
 --- a/crates/ui-egui/src/menus.rs
@@ -413,8 +422,145 @@ index cf847cc..ac3c794 100644
      HOST.with_borrow_mut(|slot| *slot = Some(HostTheme { palette: t, definition, radius }));
      Some(())
  }
+diff --git a/crates/ui-egui/src/moss_quiet_tests.rs b/crates/ui-egui/src/moss_quiet_tests.rs
+new file mode 100644
+index 0000000..171c605
+--- /dev/null
++++ b/crates/ui-egui/src/moss_quiet_tests.rs
+@@ -0,0 +1,131 @@
++//! MOSS: Design in the Quiet style. The canvas fills the panel at every width, the bar stays on it with the
++//! library and More always there, what is selected has its bubble, one card shows at a time in a narrow panel,
++//! and everything the docked panels had is still somewhere.
++
++use egui::accesskit::Role;
++use egui::{Pos2, Rect, pos2, vec2};
++use figcraft_engine::Session;
++use serde_json::json;
++
++use crate::layers_drag_tests::Ui;
++use crate::moss_quiet;
++
++fn panel(width: f32) -> Ui {
++    crate::moss::embed("Cmd");
++    let mut u = Ui::new(Session::new());
++    u.screen = vec2(width, 698.0);
++    for _ in 0..3 {
++        u.frame(vec![]);
++    }
++    u
++}
++
++fn nodes(u: &mut Ui, roles: &[Role]) -> Vec<(String, Rect)> {
++    u.ctx.enable_accesskit();
++    u.frame(vec![]);
++    let out = u.frame_output(vec![]);
++    let update = out.platform_output.accesskit_update.expect("an AccessKit update");
++    update
++        .nodes
++        .iter()
++        .filter(|(_, n)| roles.contains(&n.role()))
++        .filter_map(|(_, n)| {
++            let b = n.bounds()?;
++            Some((n.label().unwrap_or_default().to_string(), Rect::from_min_max(pos2(b.x0 as f32, b.y0 as f32), pos2(b.x1 as f32, b.y1 as f32))))
++        })
++        .collect()
++}
++
++fn find(u: &mut Ui, label: &str) -> Option<Rect> {
++    nodes(u, &[Role::Button]).into_iter().find(|(l, _)| l.starts_with(label)).map(|(_, r)| r)
++}
++
++fn click(u: &mut Ui, p: Pos2) {
++    u.button(p, true);
++    u.button(p, false);
++    for _ in 0..3 {
++        u.frame(vec![]);
++    }
++}
++
++fn select_a_box(u: &mut Ui) {
++    u.app.session.execute("node.create", &json!({"type": "rectangle", "x": 0, "y": 0, "width": 80, "height": 60})).expect("a rectangle");
++    u.app.session.execute("select.all", &json!({})).expect("selected");
++    u.app.session.execute("view.zoomFit", &json!({})).expect("in view");
++    for _ in 0..3 {
++        u.frame(vec![]);
++    }
++}
++
++#[test]
++fn the_canvas_fills_the_panel_and_the_bar_stays_on_it() {
++    for width in [360.0, 420.0, 470.0, 760.0, 1286.0, 2000.0] {
++        let mut u = panel(width);
++        let canvas = u.app.canvas.rect;
++        assert_eq!(canvas.size(), u.screen, "nothing is docked beside the canvas at {width}");
++        let bar: Vec<_> = nodes(&mut u, &[Role::Button]).into_iter().filter(|(_, r)| r.center().y > 590.0 && r.center().y < 636.0).collect();
++        for (label, r) in &bar {
++            assert!(r.min.x >= 10.0 && r.max.x <= width - 10.0, "{label} is on the panel at {width}: {r:?}");
++        }
++        for always in ["Move", "Assets", "More"] {
++            assert!(bar.iter().any(|(l, _)| l.starts_with(always)), "{always} is in the bar at {width}: {bar:?}");
++        }
++    }
++}
++
++#[test]
++fn what_is_selected_has_its_options_beside_it() {
++    for width in [470.0, 1286.0] {
++        let mut u = panel(width);
++        assert!(find(&mut u, "All options").is_none(), "nothing is selected at {width}");
++        select_a_box(&mut u);
++        for label in ["Alignment", "Order", "Duplicate", "All options"] {
++            assert!(find(&mut u, label).is_some(), "{label} at {width}");
++        }
++        assert!(u.app.ui.right_panel_rect.is_none(), "the options wait to be asked for");
++        let all = find(&mut u, "All options").expect("the bubble's last button");
++        click(&mut u, all.center());
++        assert!(u.app.ui.right_panel_rect.is_some(), "the bubble's last button opens the options at {width}");
++    }
++}
++
++#[test]
++fn a_narrow_panel_shows_one_card_and_a_wide_one_both() {
++    for (width, both) in [(470.0, false), (1286.0, true)] {
++        let mut u = panel(width);
++        moss_quiet::ask("left".into());
++        u.frame(vec![]);
++        u.frame(vec![]);
++        assert!(moss_quiet::open().left && !u.app.ui.left_collapsed, "the layers at {width}");
++        moss_quiet::ask("right".into());
++        u.frame(vec![]);
++        u.frame(vec![]);
++        assert_eq!((moss_quiet::open().left, moss_quiet::open().right), (both, true), "at {width}");
++    }
++}
++
++#[test]
++fn more_has_every_menu_and_what_the_docked_panels_had() {
++    for width in [470.0, 1286.0] {
++        let mut u = panel(width);
++        let more = find(&mut u, "More").expect("More");
++        click(&mut u, more.center());
++        assert!(u.app.ui.main_menu);
++        let rows: Vec<String> = nodes(&mut u, &[Role::MenuItem, Role::MenuItemCheckBox]).into_iter().map(|(l, _)| l).collect();
++        for label in ["Actions", "Tools", "Mode", "Present", "Preview", "Variables", "File", "Edit", "View", "Object", "Text", "Arrange", "Vector", "Preferences", "Libraries", "Help"] {
++            assert!(rows.iter().any(|r| r.starts_with(label)), "{label} is in More at {width}: {rows:?}");
++        }
++        click(&mut u, more.center());
++        assert!(!u.app.ui.main_menu, "pressed again, More closes its menu");
++    }
++}
++
++#[test]
++fn the_strip_asks_only_for_commands_there_are() {
++    let mut u = panel(1286.0);
++    moss_quiet::ask("run:file.versionHistory".into());
++    moss_quiet::ask("run:not.a.command".into());
++    u.frame(vec![]);
++    u.frame(vec![]);
++    assert!(u.app.ui.versions.open && !u.app.ui.left_collapsed, "the version history opens in its card");
++}
 diff --git a/crates/ui-egui/src/panels/layers.rs b/crates/ui-egui/src/panels/layers.rs
-index 5f8914f..6e63cd7 100644
+index 5f8914f..d0a67d1 100644
 --- a/crates/ui-egui/src/panels/layers.rs
 +++ b/crates/ui-egui/src/panels/layers.rs
 @@ -13,7 +13,7 @@ use crate::icons::{self, Icon};
@@ -426,7 +572,7 @@ index 5f8914f..6e63cd7 100644
  /// Width of the icon rail left of the side panel; the Home tab above it is as wide.
  pub const RAIL_WIDTH: f32 = 56.0;
  /// Size of the rail's tab icons: 20 pt, which `icons::paint` draws at 20 pt at 100 % and 200 %
-@@ -251,6 +251,78 @@ pub fn left_panel(app: &mut FigApp, ui: &mut Ui) {
+@@ -251,6 +251,92 @@ pub fn left_panel(app: &mut FigApp, ui: &mut Ui) {
      }
  }
  
@@ -479,6 +625,20 @@ index 5f8914f..6e63cd7 100644
 +    }
 +    ui.data_mut(|d| d.insert_temp(Id::unique("quiet_layer_search"), pressed));
 +    let mut h = 40.0;
++    // File ▸ Rename: the name is in the strip over the canvas, so its field opens here.
++    let naming = Id::unique("quiet_naming");
++    let start = std::mem::take(&mut app.ui.rename_file);
++    if start || ui.data(|d| d.get_temp::<bool>(naming)).unwrap_or(false) {
++        let (line, _) = ui.allocate_exact_size(vec2(ui.available_width(), 38.0), Sense::hover());
++        let name = app.session.doc().map(|d| d.name.clone()).unwrap_or_default();
++        let field = line.shrink2(vec2(12.0, 4.0));
++        let (new, open) = crate::widgets::rename_field(ui, Id::unique("filename"), &name, field, regular(13.0), start);
++        if let Some(new) = new {
++            app.run("file.rename", json!({"name": new}));
++        }
++        ui.data_mut(|d| d.insert_temp(naming, open));
++        h += 38.0;
++    }
 +    // On a branch, or with branches to go to: where you are, and the way between them.
 +    if app.session.ds().is_ok_and(|d| d.branch_of.is_some() || !d.branches.is_empty()) {
 +        let (line, _) = ui.allocate_exact_size(vec2(ui.available_width(), 28.0), Sense::hover());
@@ -505,7 +665,7 @@ index 5f8914f..6e63cd7 100644
  /// Branch and version control trigger below the file name: shows Main or the active branch,
  /// with a menu to switch or create branches, review and merge, save a version, or open history.
  fn branch_header(app: &mut FigApp, ui: &mut Ui, head: Rect, rtl: bool) {
-@@ -1412,8 +1484,16 @@ fn layers(app: &mut FigApp, ui: &mut Ui) {
+@@ -1412,8 +1498,16 @@ fn layers(app: &mut FigApp, ui: &mut Ui) {
          app.ui.rename = None;
      }
      let w = ui.available_width();
@@ -523,7 +683,7 @@ index 5f8914f..6e63cd7 100644
      let fx = |x: f32| crate::widgets::flip_x(rtl, hr, x);
      let start = if rtl { Align2::RIGHT_CENTER } else { Align2::LEFT_CENTER };
      ui.painter().text(pos2(fx(hr.min.x + 16.0), hr.center().y), start, tr("Layers"), semibold(11.0), t.text);
-@@ -1423,7 +1503,6 @@ fn layers(app: &mut FigApp, ui: &mut Ui) {
+@@ -1423,7 +1517,6 @@ fn layers(app: &mut FigApp, ui: &mut Ui) {
          ui.painter().rect_filled(sr, CornerRadius::same(5), t.hover);
      }
      icons::paint(ui.painter(), crate::widgets::icon_glyph_rect(sr), Icon::Search, t.icon);
@@ -531,7 +691,7 @@ index 5f8914f..6e63cd7 100644
      if sresp.clicked() {
          app.ui.layer_search = !app.ui.layer_search;
          app.ui.layer_filter.clear();
-@@ -1431,6 +1510,7 @@ fn layers(app: &mut FigApp, ui: &mut Ui) {
+@@ -1431,6 +1524,7 @@ fn layers(app: &mut FigApp, ui: &mut Ui) {
      if app.ui.layer_search {
          search_field(ui, w, search_id, tr("Find layers"), &mut app.ui.layer_filter, &mut app.ui.layer_search, sresp.clicked());
      }
