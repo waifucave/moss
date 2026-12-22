@@ -32,6 +32,14 @@ jobs:
         run: |
           A=${{ matrix.app }}; MORE=""; [ $A = MOSSCode ] && MORE="-only-testing:MOSSCodeUITests/ComposerShapeUITests -only-testing:MOSSCodeUITests/ComposerCompactUITests"
           xcodebuild test-without-building -project MOSSPhone.xcodeproj -scheme $A -destination "id=$SIM" -derivedDataPath "$RUNNER_TEMP/dd" CODE_SIGNING_ALLOWED=NO -only-testing:${A}UITests/PlusMenuKeyboardUITests $MORE 2>&1 | grep --line-buffered -E "^IW |error:|Test Case.*(failed|passed)|Executed|TEST (SUCC|FAIL)" | cut -c1-500; exit ${PIPESTATUS[0]}
+      - name: The same on iOS 27.0 and 27.1
+        if: ${{ !cancelled() }}
+        run: |
+          A=${{ matrix.app }}; rc=0
+          for V in 27-0 27-1; do
+            U=$(xcrun simctl create "kb $V" "iPhone 17" com.apple.CoreSimulator.SimRuntime.iOS-$V); echo "IW on iOS $V $U"
+            xcodebuild test-without-building -project MOSSPhone.xcodeproj -scheme $A -destination "id=$U" -derivedDataPath "$RUNNER_TEMP/dd" CODE_SIGNING_ALLOWED=NO -only-testing:${A}UITests/PlusMenuKeyboardUITests/testItStandsOverTheKeysInLight -only-testing:${A}UITests/PlusMenuKeyboardUITests/testARowAboveTheKeysWorksWhenThatWindowLeavesTheTouchToTheApp 2>&1 | grep --line-buffered -E "^IW plus|error:|Test Case.*(failed|passed)|TEST (SUCC|FAIL)" | cut -c1-400; [ ${PIPESTATUS[0]} = 0 ] || rc=1
+          done; exit $rc
       - name: Film
         if: ${{ !cancelled() }}
         run: |

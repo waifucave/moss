@@ -32,7 +32,8 @@ struct ComposerAttachmentPresentation<Content: View>: UIViewRepresentable {
         coordinator.isPresented = isPresented
         coordinator.isExpanded = isExpanded
         coordinator.crossFade = crossFade
-        coordinator.width = width
+        // At the accessibility sizes the card takes the room there is, so a word stays whole.
+        coordinator.width = dynamicTypeSize.isAccessibilitySize ? 380 : width
         coordinator.radius = radius
         coordinator.style = colorScheme == .dark ? .dark : .light
         coordinator.content = AnyView(content()
@@ -98,13 +99,6 @@ struct ComposerAttachmentPresentation<Content: View>: UIViewRepresentable {
         override func accessibilityPerformEscape() -> Bool { close?(); return true }
     }
 
-    /// The menu's ground in the keyboard's window.
-    final class Ground: UIView {
-        /// Only below this line does it take touches (a test's stand-in for a window that takes them over the keys alone).
-        var touchesFrom: CGFloat = 0
-        override func point(inside point: CGPoint, with event: UIEvent?) -> Bool { point.y >= touchesFrom && super.point(inside: point, with: event) }
-    }
-
     final class Coordinator: NSObject, UIGestureRecognizerDelegate {
         weak var anchor: AnchorView?
         var isPresented = false
@@ -119,7 +113,7 @@ struct ComposerAttachmentPresentation<Content: View>: UIViewRepresentable {
         private var overlayController: OverlayController?
         /// Over the keys: the keyboard's window, the menu's ground in it, and the catcher in the app's own window under it.
         private weak var keyboardWindow: UIWindow?
-        private var ground: Ground?
+        private var ground: UIView?
         private var catcher: UIView?
         /// The keyboard's window lost the menu it had: until it closes, it is the one above the keyboard.
         private var avoidsKeys = false
@@ -196,7 +190,7 @@ struct ComposerAttachmentPresentation<Content: View>: UIViewRepresentable {
         /// decided before anything is drawn, so the menu above the keyboard opens in the same moment instead.
         private func openOverKeys(from app: UIWindow) -> Bool {
             guard let window = KeyboardOverlay.shared.window(over: app), let root = app.rootViewController?.view else { return false }
-            let ground = Ground(frame: window.bounds)
+            let ground = UIView(frame: window.bounds)
             ground.autoresizingMask = [.flexibleWidth, .flexibleHeight]
             ground.overrideUserInterfaceStyle = style
             ground.accessibilityViewIsModal = true
@@ -221,7 +215,7 @@ struct ComposerAttachmentPresentation<Content: View>: UIViewRepresentable {
             placeCard(animateFromSource: false)
             guard KeyboardOverlay.shared.shows(host.view, in: ground, of: window) else { tearDown(); return false }
             root.addSubview(catcher)
-            if KeyboardOverlayDoor.current == .keysOnly { ground.touchesFrom = KeyboardOverlay.shared.keyboard?.minY ?? 0 }
+            if KeyboardOverlayDoor.current == .noTouches { ground.isUserInteractionEnabled = false }
             let center = NotificationCenter.default
             for name in [UIResponder.keyboardWillHideNotification, UIApplication.willResignActiveNotification, UIScene.didEnterBackgroundNotification] {
                 center.addObserver(self, selector: #selector(leaveKeys), name: name, object: nil)

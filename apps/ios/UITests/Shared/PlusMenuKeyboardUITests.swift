@@ -107,8 +107,8 @@ final class PlusMenuKeyboardUITests: XCTestCase {
         XCTAssertEqual(text, "XDraft a note", "typing goes on at the cursor")
     }
 
-    func testARowAboveTheKeysWorksWhenThatWindowTakesTouchesOverTheKeysAlone() {
-        launch(["-keyboardWindow", "keysOnly"])
+    func testARowAboveTheKeysWorksWhenThatWindowLeavesTheTouchToTheApp() {
+        launch(["-keyboardWindow", "noTouches"])
         open()
         if !code { item("Plugins").tap() }
         let row = item(code ? "Plugins" : "Back from Plugins")
@@ -136,7 +136,7 @@ final class PlusMenuKeyboardUITests: XCTestCase {
         // The system's photo picker takes the keyboard away.
         open()
         item("Photos").tap()
-        XCTAssertTrue(app.buttons["Files"].waitForNonExistence(timeout: 5), "the menu is gone with the keyboard")
+        XCTAssertTrue(item("Plugins").waitForNonExistence(timeout: 5), "the menu is gone with the keyboard")
         XCTAssertFalse(keys.exists)
         Thread.sleep(forTimeInterval: 1.5)
         picture("plus-photos")
@@ -148,6 +148,7 @@ final class PlusMenuKeyboardUITests: XCTestCase {
         picture("plus-largest")
         let screen = app.windows.firstMatch.frame
         let last = item(lowest)
+        print("IW DEBUG " + app.buttons.allElementsBoundByIndex.map { "\($0.label)\($0.frame)\($0.isHittable)" }.joined(separator: " | "))
         if !last.isHittable { item("Photos").swipeUp() }
         print("IW plus menu largest \(item("Photos").frame) \(last.frame) in \(screen)")
         XCTAssertTrue(last.isHittable, "the last row can be reached")
@@ -159,6 +160,8 @@ final class PlusMenuKeyboardUITests: XCTestCase {
         open()
         XCTAssertFalse(keys.exists, "no keyboard comes up")
         XCTAssertFalse(app.buttons["Close"].exists, "it is today's menu")
+        picture("plus-resting")
+        print("IW DEBUG " + app.buttons.allElementsBoundByIndex.map { "\($0.label)\($0.frame)\($0.isHittable)" }.joined(separator: " | "))
         XCTAssertTrue(item(lowest).isHittable)
     }
 

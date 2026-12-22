@@ -81,9 +81,9 @@ public final class KeyboardOverlay: NSObject {
 }
 
 /// What a test asks of the lookup (a Debug build only): `-keyboardWindow missing` finds no window, `refuses` finds one that doesn't
-/// show the menu, `keysOnly` one that takes touches over the keys alone.
+/// show the menu, `noTouches` one that takes no touches.
 enum KeyboardOverlayDoor: String {
-    case open, missing, refuses, keysOnly
+    case open, missing, refuses, noTouches
     static let current: KeyboardOverlayDoor = {
         #if DEBUG
         let args = ProcessInfo.processInfo.arguments
@@ -99,7 +99,7 @@ enum KeyboardOverlayDoor: String {
 /// rest to the app's window; a tap that lands there on the card is then handed to its row.
 @MainActor final class CardPresses {
     static let space = "composer-card"
-    fileprivate var rows: [UUID: (frame: CGRect, run: () -> Void)] = [:]
+    fileprivate(set) var rows: [UUID: (frame: CGRect, run: () -> Void)] = [:]
     func clear() { rows = [:] }
     /// Runs the row drawn at `point` of the card.
     func press(at point: CGPoint) { rows.values.first { $0.frame.contains(point) }?.run() }
