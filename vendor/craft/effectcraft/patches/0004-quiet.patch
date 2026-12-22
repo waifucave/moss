@@ -1090,7 +1090,7 @@ index 67bd012..3360a23 100644
          ok = r.clicked();
          let r = ui.button(crate::i18n::tr("Cancel"));
 diff --git a/crates/ui-egui/src/panels/viewer.rs b/crates/ui-egui/src/panels/viewer.rs
-index 810334f..9bc0a25 100644
+index 810334f..bf515a2 100644
 --- a/crates/ui-egui/src/panels/viewer.rs
 +++ b/crates/ui-egui/src/panels/viewer.rs
 @@ -290,7 +290,8 @@ fn phase_nav(app: &mut EffectcraftApp, ui: &mut egui::Ui, rect: Rect, v: &mut Vw
@@ -1130,7 +1130,18 @@ index 810334f..9bc0a25 100644
      let painter = p.with_clip_rect(area);
      // Settings ▸ 3D ▸ Extended Viewer: custom 3D views (and Draft 3D) render the visible
      // pasteboard too, so 3D layers reaching past the comp frame stay visible there.
-@@ -440,7 +443,15 @@ fn phase_guides(app: &mut EffectcraftApp, ectx: &EvalCtx, v: &mut Vw<'_>) {
+@@ -418,7 +421,9 @@ fn phase_frame(app: &mut EffectcraftApp, v: &mut Vw<'_>) {
+         checker(&painter, comp_rect);
+     } else {
+         let bg = comp.background;
+-        painter.rect_filled(comp_rect, 0.0, Color32::from_rgb((bg[0] * 255.0) as u8, (bg[1] * 255.0) as u8, (bg[2] * 255.0) as u8));
++        // MOSS: a hair inside the frame that covers it, so its soft edge doesn't show as a line around a light picture.
++        let ground = if crate::moss_quiet::hosted() { comp_rect.shrink(0.5) } else { comp_rect };
++        painter.rect_filled(ground, 0.0, Color32::from_rgb((bg[0] * 255.0) as u8, (bg[1] * 255.0) as u8, (bg[2] * 255.0) as u8));
+     }
+     v.time = time;
+ }
+@@ -440,7 +445,15 @@ fn phase_guides(app: &mut EffectcraftApp, ectx: &EvalCtx, v: &mut Vw<'_>) {
          painter.rect_stroke(comp_rect, 0.0, Stroke::new(1.0, Color32::from_gray(150)), StrokeKind::Outside);
          app.auto.add("viewer.extendedArea", rect_of(&map, app.ui.viewer.extended), "Extended Viewer area");
      } else {
@@ -1147,7 +1158,7 @@ index 810334f..9bc0a25 100644
      }
      app.auto.add("viewer.comp", comp_rect, &comp_name);
      app.auto.add("viewer.area", area, "Composition viewer");
-@@ -2125,7 +2136,11 @@ fn phase_tail(app: &mut EffectcraftApp, ui: &mut egui::Ui, ectx: &EvalCtx, v: &m
+@@ -2125,7 +2138,11 @@ fn phase_tail(app: &mut EffectcraftApp, ui: &mut egui::Ui, ectx: &EvalCtx, v: &m
  
      vt::draw_snap(&ctx, &painter, &map, ectx);
      vt::rulers(app, ui, &map, outer, area);
