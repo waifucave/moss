@@ -40,6 +40,10 @@ public actor FakeEngineClient: EngineClient {
         case startAgentOld
         /// The same, from an engine that says the card in words.
         case startAgent
+        /// Paired; Alpha asks to use an app, the small card at the foot of its conversation; and all three such cards (an app, one that can
+        /// run commands, the mouse and keyboard).
+        case appAccess
+        case appAccessAll
         /// Paired; a card of a kind, fields, shapes and an answer this phone has never heard of, at the foot of Alpha's conversation.
         case inventedCard
         /// Paired; a card with nine files and a long reason waits: both cut, its buttons wait until both are opened.
@@ -312,6 +316,9 @@ public actor FakeEngineClient: EngineClient {
         case .startAgent:
             paired = PairedComputer(name: SampleData.computerName, deviceName: SampleData.phoneName)
             cardList = [SampleData.startAgentCard]
+        case .appAccess, .appAccessAll:
+            paired = PairedComputer(name: SampleData.computerName, deviceName: SampleData.phoneName)
+            cardList = scenario == .appAccess ? [SampleData.accessCards[0]] : SampleData.accessCards
         case .inventedCard:
             paired = PairedComputer(name: SampleData.computerName, deviceName: SampleData.phoneName)
             cardList = [SampleData.inventedCard]
