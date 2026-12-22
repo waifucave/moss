@@ -329,9 +329,9 @@ export function settingsTools(d: SettingsTools): CoreToolDef[] {
       if (e.change === "here") return { text: "No change made. " + (e.hereLine ?? `The person changes this on ${c.computer}, in Settings.`), isError: true };
       if (e.change === "no") return { text: "No change made. " + (e.id.startsWith("plugin:") && e.kind !== "state" ? "This field has its own card: use plugin.field." : e.id === "devices.main" ? "Use main.set." : "It only shows a state: " + JSON.stringify(e.value) + "."), isError: true };
       if (PERSONS_TURN_ONLY.has(e.id) && d.origin() !== "user") return { text: `No change made. ${e.title} changes only when the person asks for it in a message of their own.`, isError: true };
-      const policy = e.kind === "secret" ? changePolicy.secret : e.id === "computer.level" ? changePolicy["computer.level"] : e.id.startsWith("tools:") ? changePolicy["tools:"] : undefined;
+      const policy = e.kind === "secret" ? changePolicy.secret : e.id === "computer.level" ? changePolicy["computer.level"] : e.id.startsWith("tools:") ? changePolicy["tools:"] : e.id.startsWith("opensky:") ? changePolicy["opensky:"] : undefined;
       const ask = policy?.(e, p.value) ?? false;
-      if ((ask || wisher(d) !== undefined) && !await confirmChange(d, !ask ? "Change this setting?" : e.kind === "secret" ? "Remove this key?" : e.id === "computer.level" ? "Raise the approval level?" : "Always allow these tools?",
+      if ((ask || wisher(d) !== undefined) && !await confirmChange(d, !ask ? "Change this setting?" : e.kind === "secret" ? "Remove this key?" : e.id === "computer.level" ? "Raise the approval level?" : e.id.startsWith("opensky:") ? "Always allow this app?" : "Always allow these tools?",
         { Environment: c.computer, Setting: e.title, ...(ask ? { ID: e.id, To: String(p.value) } : fromTo(e, p.value)) }, signal)) return denied;
       if (!d.granted() || signal?.aborted) return denied;
       const { entry } = await d.list.set(app, { computer: c.computer, id: e.id, value: p.value, confirmed: ask, byBot: true });

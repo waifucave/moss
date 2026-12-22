@@ -22,6 +22,7 @@ const full: SettingsSources = {
   appearance: () => [{ pluginId: "moss/base-theme", name: "Plain", themes: [{ id: "base" }], locales: [{ lang: "de" }] }],
   defaultModel: () => "anthropic/claude-x",
   toolRows: () => [{ pluginId: "moss/web", name: "Web", server: "web", tools: [{ permission: "ask" }] }],
+  apps: () => [{ row: "opensky:foreground", name: "Your mouse and keyboard", answer: "ask", at: 0 }, { row: "opensky:com.apple.TextEdit", name: "TextEdit", answer: "always", at: 1 }], setApp: () => {},
   self: () => ({ name: "Studio", device: "a".repeat(32), os: "windows", level: "ask" }),
   mainName: () => "Studio",
   async call(method, params) {

@@ -38,6 +38,15 @@ const { startDaemon } = await import(join(core, "src/daemon"));
 const { FileSecretStore } = await import(join(core, "src/auth/secret-store"));
 const { MossSecretStore, KeychainValues, memoryVault } = await import(join(core, "src/secrets/moss-secret-store"));
 const { FakePluginRegistry } = await import(join(core, "src/contracts/fakes/plugin-registry"));
+
+/**
+ * Stands in for a NEWER engine: one whose protocol has kinds of field, shapes and answers today's phone was never told about. Today's
+ * engine only sends what its own protocol describes, so for the invented card alone (its `menu` field, a bare list) the card's
+ * description is widened in this process; every other card is held to it as ever.
+ */
+const { Card: CardShape } = await import(Bun.resolveSync("@waifucave/moss-protocol", core));
+const knownCard = CardShape._zod.run;
+CardShape._zod.run = (payload: { value?: { fields?: { menu?: unknown } } }, ctx: unknown) => (Array.isArray(payload.value?.fields?.menu) ? payload : knownCard(payload, ctx));
 const { FakeAgentBackend } = await import(join(core, "src/contracts/fakes/agent-backend"));
 const { SystemClock } = await import(join(core, "src/clock/system-clock"));
 const { catalogPointDecl } = await import(join(repo, "packages/plugin-sdk/src/catalogs/index"));
@@ -256,11 +265,16 @@ async function agentCoding(): Promise<string> {
   return testAgentCoding;
 }
 
-async function raiseCard(target: { bot?: string; session?: string }): Promise<string> {
+async function raiseCard(target: { bot?: string; session?: string }, invented = false): Promise<string> {
   let shown: (id: string) => void = () => {};
   const id = new Promise<string>((r) => { shown = r; });
   const decision = broker().request(
-    { kind: "change", change: "computer-level", effect: "other", origin: "user", computers: [], ...target, fields: { title: { type: "text", text: "Android test card" } } },
+    {
+      kind: "change", change: "computer-level", effect: "other", origin: "user", computers: [], ...target,
+      // `invented`: fields and shapes no phone has heard of, with an answer of a kind of its own.
+      fields: { title: { type: "text", text: "Android test card" }, ...(invented ? { spot: { type: "place", name: "The meadow", seats: { adults: 4 } }, menu: ["Focaccia", "Peaches"], rain: false } : {}) },
+      ...(invented ? { options: [{ id: "book", kind: "approve", label: "Book it" }, { id: "later", kind: "postpone", label: "Ask me on Friday" }, { id: "no", kind: "deny", label: "Not now" }] } : {}),
+    } as never,
     { onCard: (c: string) => shown(c) },
   );
   const cardId = await id;
@@ -329,7 +343,7 @@ Bun.serve({
         case "/card": {
           const b = u.searchParams.get("bot");
           const s = u.searchParams.get("session");
-          return json({ cardId: await raiseCard(b ? { bot: b } : s ? { session: s } : {}) });
+          return json({ cardId: await raiseCard(b ? { bot: b } : s ? { session: s } : {}, u.searchParams.get("invented") === "1") });
         }
         case "/decision": {
           const d = decisions.get(u.searchParams.get("card") ?? "");

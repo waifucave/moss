@@ -11,7 +11,7 @@ import type { AccountControls } from "./account";
 import type { SettingsDoor } from "./door";
 
 /** MOSS's own sections. Usage is the usage plugin's, which fills `settings.section` (the controller's R3). */
-export type SettingsSection = "account" | "keys" | "models" | "devices" | "appearance" | "notifications" | "plugins" | "tools" | "privacy" | "levels";
+export type SettingsSection = "account" | "keys" | "models" | "devices" | "appearance" | "notifications" | "plugins" | "tools" | "opensky" | "privacy" | "levels";
 
 /** One of the keys and sign-ins a plugin asks for (a model's or a voice's provider): its state only, never a key. */
 export interface KeyRow {

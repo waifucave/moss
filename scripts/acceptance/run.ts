@@ -159,6 +159,7 @@ import { turnsClause } from "./turns-step";
 import { streamsClause } from "./streams-step";
 import { ASKS_ALL_PAGE, asksAllWrong, ONCE_MOSS_OWN, writeAsksAll, AGENTS_ONLY_REAL, AGENTS_ONLY_SHORT, BOT_COMMAND, BOT_PARTS_BOT, BOT_PARTS_CHECKBOX, BOT_PARTS_LINES, BOT_SIDEBAR_REFUSAL, botPartsWrong, CLAUDE_SKILL, oldSidebarTaken, OWN_BOT_ITEMS, OWN_BOT_MARK, ownBotWrong, writeOldSidebarTheme, writeRefusals, HELPER_REFUSAL, MANIFEST_FIELDS_STEP, NODE_REFUSAL, offerWrong, writeBotOnSidebar, writeBotParts, writeClaudePlugin, writeElsewhere, writeFields, writeReach, writeRefused } from "./manifest-fields-step";
 import { pluginOnce } from "./plugin-once";
+import { APP_ACCESS_STEP, appAccessStep } from "./app-access-step";
 import { BROWSER_STEP, DEVICE_STEP, OPENsky_BROWSER_STEP, browserDeviceStep, browserStep, openskyBrowserStep, type PanelLink, startBrowserFixture, type BrowserFixture } from "./browser-step";
 import { parseOnlyUi, UI_FIRST_ROW, uiRowNumbers } from "./steps";
 import { bundleCode, downloadVerdict, FEED_DOWNLOAD_STEP, FEED_FIND_STEP, FEED_INSTALL_STEP, FEED_NOT_PROVEN, FEED_STEPS, foundVerdict, installVerdict, serveFeed, updateFailure } from "./feed-update-step";
@@ -1915,15 +1916,19 @@ async function approve(c: MossClient, card: Card, o: { always?: boolean; log?: s
 }
 /** Answers a card no, as the app's sealed frame does (`approve`'s way, with the deny option). */
 async function deny(c: MossClient, card: Card, log?: string): Promise<void> {
-  await appGotCard(card, log);
   const option = card.options.find((x) => x.kind === "deny");
   if (option === undefined) fail(`card ${card.kind} has no deny option`);
+  await answerWith(c, card, option!.id, log);
+}
+/** Answers a card with one of its options, the same way. */
+async function answerWith(c: MossClient, card: Card, option: string, log?: string): Promise<void> {
+  await appGotCard(card, log);
   const frame = await c.request<{ channel: string }>("card.frame", { id: card.id });
   const r = await c.request<{ accepted: boolean; reason?: string }>("card.answer", {
-    id: card.id, hash: card.hash, option: option!.id,
+    id: card.id, hash: card.hash, option,
     proof: { via: "sealed-frame", frame: frame.channel, input: "click", at: Date.now() },
   });
-  if (!r.accepted) fail(`card.answer refused the denial of the ${card.kind} card: ${r.reason ?? "no reason"}`);
+  if (!r.accepted) fail(`card.answer refused "${option}" on the ${card.kind} card: ${r.reason ?? "no reason"}`);
 }
 /** The first app's DevTools connection (step 1), for the run's one real press. */
 let pressCdp: Cdp | undefined;
@@ -7006,6 +7011,11 @@ function exampleCtxFor(cdp: Cdp, rpc: MossClient, log: string, pickFile: string,
     turn: (s, text, ms) => turn(rpc, s, text, ms, { press: { cdp, log } }),
     alwaysTurn: (s, text, ms) => turn(rpc, s, text, ms, { always: true, log }),
     pressAlwaysTurn: (s, text, ms) => turn(rpc, s, text, ms, { press: { cdp, log, always: true } }),
+    answerTurn: (s, text, ms, pick) => turn(rpc, s, text, ms, { log, answer: async (card) => {
+      const option = pick(card);
+      await answerWith(rpc, card, option, log);
+      return `a ${card.kind} card, answered ${option}`;
+    } }),
     // The tool's own card is approved; the plugin's own question (a `confirm` card) is answered no.
     denyTurn: (s, text, ms) => turn(rpc, s, text, ms, { log, answer: async (card) => {
       if (card.kind === "confirm") { await deny(rpc, card, log); return `a ${card.kind} card, denied`; }
@@ -7051,6 +7061,8 @@ function uiRowRunners(ctx: ExampleCtx, session: string, launch?: Awaited<ReturnT
     [BROWSER_STEP, () => (browserFixture !== undefined ? browserStep(ctx, session, browserFixture, panelOpener(ctx.rpc), session) : Promise.reject(new Error("the run's browser fixture site isn't up")))],
     // The same built-in browser through OpenSky's js tool (the bot's own turn, over the attach broker).
     [OPENsky_BROWSER_STEP, () => (browserFixture !== undefined ? openskyBrowserStep(ctx, bot, browserFixture) : Promise.reject(new Error("the run's browser fixture site isn't up")))],
+    // OpenSky's question app by app, answered each way.
+    [APP_ACCESS_STEP, () => appAccessStep(ctx, session, bot)],
     // The Browser panel's device menu in a code session's window, the page read from itself and from the fixture's server.
     [DEVICE_STEP, () => (browserFixture !== undefined ? browserDeviceStep(ctx, browserFixture) : Promise.reject(new Error("the run's browser fixture site isn't up")))],
     // A plugin copied into the plugins folder by hand, a bare skill folder and a bare agent file (checklist 3.1, 1.32).

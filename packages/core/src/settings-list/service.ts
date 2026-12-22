@@ -14,7 +14,7 @@
 //   A record that arrives for another environment is told the same way.
 // * A record about environment X that X didn't write is not applied. A record never holds a secret: an entry of kind
 //   `secret` carries only `set`.
-import { LINK_FEATURE_SETTINGS, SettingsEntry, SettingsRecordEntry, type SettingChange, type SettingsComputerList, type SettingValue, SETTING_RULES, type SettingChoice } from "@waifucave/moss-protocol";
+import { LINK_FEATURE_SETTINGS, LINK_FEATURE_SETTINGS_ICON, SETTINGS_LIST_METHODS, SettingsEntry, SettingsRecordEntry, type SettingChange, type SettingsComputerList, type SettingValue, SETTING_RULES, type SettingChoice } from "@waifucave/moss-protocol";
 import { changePolicy } from "./change-policy";
 import { z } from "zod";
 import { ContractError } from "../contracts/common";
@@ -94,6 +94,7 @@ export function entryFor(e: SettingsRecordEntry, caller: SettingsCaller, asOf: n
 
 const PeerSetParams = z.object({ id: z.string().min(1).max(300), value: z.union([z.boolean(), z.number().finite(), z.string().max(8192), z.null()]), confirmed: z.boolean().optional(), byBot: z.boolean().optional() });
 const PeerChoicesParams = z.object({ list: z.string().min(1).max(64) });
+const PeerIconParams = z.object({ id: z.string().min(1).max(300) });
 
 /** How long a burst of `heard` events settles before the background rebuild: listings answer one after another
  *  at start-up, and rebuilding the whole list (every plugin's fields, every bot's entries) behind each answer
@@ -328,6 +329,26 @@ export class SettingsList {
       if (out.length >= 10_000) break;
     }
     return out;
+  }
+
+  /** The icon of the app an entry is about, from the environment that owns the entry; null when there is none to show (that
+   *  environment is off, or its MOSS is older: a row without an icon is still a row). */
+  async icon(p: { computer: string; id: string }): Promise<string | null> {
+    const c = this.#find(p.computer);
+    if (c.self) return this.iconHere(p.id);
+    if (!c.online || !(this.#o.peerFeatures(c.device) ?? []).includes(LINK_FEATURE_SETTINGS_ICON)) return null;
+    const r = SETTINGS_LIST_METHODS.settingsIcon.result.safeParse(await this.#o.request(c.device, "settings.icon", { id: p.id }));
+    return r.success ? r.data.png : null;
+  }
+
+  async iconHere(id: string): Promise<string | null> {
+    return (await this.#o.sources.appIcon?.(id)) ?? null;
+  }
+
+  async peerIcon(raw: unknown): Promise<{ png: string | null }> {
+    const p = PeerIconParams.safeParse(raw);
+    if (!p.success) throw new ContractError("invalid", "settings.icon takes an id");
+    return { png: await this.iconHere(p.data.id) };
   }
 
   /** `settings.set` over the link, from another of the person's environments (its engine already checked its own caller:

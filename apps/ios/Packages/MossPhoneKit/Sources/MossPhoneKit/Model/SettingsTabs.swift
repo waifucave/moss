@@ -56,6 +56,7 @@ extension SettingsModel {
         case "plugin:moss/usage": return .chart
         case "plugin:moss/delegation": return .link
         case "tools": return .tools
+        case "opensky": return .computerUse
         case "levels": return .shield
         default:
             if sectionId.hasPrefix("bot:") { return .smile }
@@ -80,7 +81,7 @@ extension SettingsModel {
 
     /// Plugins with a page of settings of their own on the desktop too; every other plugin's fields are on its page under Plugins.
     nonisolated private static let ownPages: Set<String> = ["plugin:moss/voice", "plugin:moss/character"]
-    nonisolated private static let hostOrder = ["account", "keys", "models", "devices", "appearance", "notifications", "plugins", "tools", "privacy", "levels"]
+    nonisolated private static let hostOrder = ["account", "keys", "models", "devices", "appearance", "notifications", "plugins", "tools", "opensky", "privacy", "levels"]
 
     /// The first page's tabs. On the paired environment they are the desktop's, in its order, its own pages among them; on another one,
     /// or with an older MOSS, the settings list's.
@@ -90,7 +91,7 @@ extension SettingsModel {
         let own = Self.hostOrder.compactMap { id -> SettingsSectionGroup? in
             if id == "plugins" { return SettingsSectionGroup(id: id, title: Self.sectionTitle(for: id), entries: listed.filter { $0.id.hasPrefix("plugin:") && !Self.ownPages.contains($0.id) }.flatMap(\.entries)) }
             if let section = listed.first(where: { $0.id == id }) { return section }
-            return ["keys", "devices", "tools", "privacy"].contains(id) ? SettingsSectionGroup(id: id, title: Self.sectionTitle(for: id), entries: []) : nil
+            return ["keys", "devices", "tools", "opensky", "privacy"].contains(id) ? SettingsSectionGroup(id: id, title: Self.sectionTitle(for: id), entries: []) : nil
         }
         return own + listed.filter { !Self.hostOrder.contains($0.id) && (!$0.id.hasPrefix("plugin:") || Self.ownPages.contains($0.id)) }
     }
@@ -115,6 +116,7 @@ extension SettingsModel {
     public func tabLine(_ section: SettingsSectionGroup) -> String {
         if let line = hostLine(section.id), !line.isEmpty { return line }
         if section.id == "keys", section.entries.isEmpty { return "No provider connected yet" }
+        if section.id == "opensky", section.entries.isEmpty { return "No apps yet" }
         if section.entries.count == 1, let only = section.entries.first {
             return "\(Self.nameInTab(only)): \(valueText(only))"
         }

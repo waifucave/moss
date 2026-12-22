@@ -51,6 +51,12 @@ on:
         type: string
         default: ""
 
+      rows:
+        description: "Instead of pictures: one acceptance unit (creative, office or media) over the builds named in web_builds, so a build passes the app's own rows before it is released and pinned. Linux, Windows or macOS"
+        type: choice
+        options: ["", creative, office, media]
+        default: ""
+
 permissions:
   actions: read
   contents: read
@@ -143,8 +149,22 @@ jobs:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: bun scripts/ci/stage-source-builds.ts plugins/office plugins/creative
 
+      - name: The app's own rows over these builds
+        if: inputs.rows != ''
+        env:
+          UNIT: ${{ inputs.rows }}
+        run: |
+          set -euo pipefail
+          out="$RUNNER_TEMP/craft-pictures-logs"
+          if [ "$RUNNER_OS" = Linux ]; then
+            xvfb-run -a scripts/with-private-secret-service.sh bun scripts/ci/acceptance-unit.ts "$UNIT" "$out"
+          else
+            bun scripts/ci/acceptance-unit.ts "$UNIT" "$out"
+          fi
+
       - name: The pictures
         id: pictures
+        if: inputs.rows == ''
         shell: bash
         env:
           EDITORS: ${{ inputs.editors }}

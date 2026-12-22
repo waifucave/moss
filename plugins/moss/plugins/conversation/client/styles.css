@@ -128,6 +128,12 @@
   flex-shrink: 1;
 }
 
+/* A card about an app is a line and a button: as tall as that, never squeezed, never folded, and it takes no whole card's room. */
+.cl-conv__stack > .cl-conv__unit[data-small] {
+  flex-shrink: 0;
+  min-height: 0;
+}
+
 /* Folded: only its title and its buttons, and the press that opens it. The stack folds every card but the keeper (the oldest, or the one
    the person opened) when the room under the bar cannot hold every card whole, so no two cards both show cut lines. */
 .cl-conv__stack:not([data-count="1"], [data-count="2"], [data-count="3"], [data-count="4"], [data-count="5"]) > .cl-conv__unit:not([data-keeps]) {
@@ -1670,6 +1676,7 @@
 }
 
 .cl-conv-thinking[data-open] .cl-conv-chevron,
+.cl-conv-approval__show-all[aria-expanded="true"] .cl-conv-chevron,
 .cl-conv-tools[data-open] .cl-conv-tools__summary .cl-conv-chevron {
   transform: rotate(90deg);
 }
@@ -2018,6 +2025,14 @@ button.cl-conv-diff:hover {
 /* "Show everything this approves" sits at the start of the buttons' row, the buttons stay at its end. */
 .cl-conv-approval__show-all {
   margin-right: auto;
+}
+
+/* A card about an app: "More options" is quieter than its one answer. */
+.cl-conv-approval[data-access] .cl-conv-approval__show-all {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--moss-space-xs);
+  color: var(--moss-color-text-muted);
 }
 
 /* A sealed button keeps at least the 24 by 24 the core counts clicks on. */

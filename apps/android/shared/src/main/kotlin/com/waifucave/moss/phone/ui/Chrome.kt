@@ -57,7 +57,7 @@ fun RoundButton(icon: ImageVector, label: String, badge: Int = 0, onClick: () ->
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun TopBar(waiting: Int, plusLabel: String, onDrawer: (() -> Unit)?, onBell: () -> Unit, onPlus: () -> Unit, surface: androidx.compose.ui.graphics.Color = MossTheme.colors.background) {
+fun TopBar(waiting: Int, plusLabel: String, onDrawer: (() -> Unit)?, onBell: () -> Unit, onPlus: () -> Unit, surface: androidx.compose.ui.graphics.Color = MossTheme.colors.background, rail: Boolean = false) {
     val c = MossTheme.colors
     TopAppBar(
         modifier = Modifier.softTop(surface),
@@ -65,7 +65,7 @@ fun TopBar(waiting: Int, plusLabel: String, onDrawer: (() -> Unit)?, onBell: () 
         windowInsets = WindowInsets(0, 0, 0, 0),
         colors = TopAppBarDefaults.topAppBarColors(containerColor = Color.Transparent),
         navigationIcon = {
-            if (onDrawer != null) PanelButton(onDrawer)
+            if (onDrawer != null) PanelButton(onDrawer, rail)
         },
         actions = {
             if (waiting > 0) RoundButton(MossIcon.Bell.vector, if (waiting == 1) "1 thing needs you" else "$waiting things need you", waiting, onBell)

@@ -4,6 +4,7 @@
 export const SETTINGS_CALLS: Readonly<Record<string, "read" | "press">> = {
   "settings.list": "read",
   "settings.choices": "read",
+  "settings.icon": "read",
   "settings.set": "press",
   "plugin.list": "read",
   "plugin.settings.set": "press",

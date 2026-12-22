@@ -347,6 +347,29 @@ async function until<T>(what: string, ms: number, probe: () => Promise<T | undef
   }
 }
 
+/** What is wrong with a file card's "Always: <who> may change <file> on <environment>" line, or undefined when it says exactly what the rule
+ *  holds: the file by its folder and name (a long path is shortened in front), the bot or the person's own sessions, and every environment. */
+export function alwaysLineProblem(words: string, rule: { thing: string; bot: string; where: readonly string[] }): string | undefined {
+  const flat = words.replace(/\s+/g, " ");
+  const end = `"${flat.slice(-200)}"`;
+  if (rule.thing === "" || rule.where.length === 0) return `the card carries no whole rule to hold the line to; it reads ${end}`;
+  const at = flat.indexOf("Always: ");
+  if (at < 0) return `no "Always: …" line in ${end}`;
+  const line = flat.slice(at);
+  const who = rule.bot === "" ? "your own sessions" : rule.bot;
+  // (A bot is written by its name; the rule holds its id, which differs from it only by case here.)
+  if (!line.toLowerCase().startsWith(`always: ${who.toLowerCase()} may `)) return `it isn't for ${who}: ${end}`;
+  const act = line.slice(`Always: ${who} may `.length);
+  if (!act.startsWith("change ")) return `it doesn't say "change": ${end}`;
+  const tail = rule.thing.split("/").slice(-2).join("/");
+  const file = act.slice("change ".length).split(" on ")[0]!;
+  if (file !== rule.thing && file !== `…/${tail}`) return `it names ${JSON.stringify(file)}, not ${tail}: ${end}`;
+  const where = act.slice("change ".length + file.length);
+  const said = ` on ${rule.where.join(" and ")}`;
+  if (!where.startsWith(said) || !/^(?:$|[\s.])/.test(where.slice(said.length))) return `it doesn't end on ${rule.where.join(" and ")}: ${end}`;
+  return undefined;
+}
+
 /** A document's drawn text: `innerText`, plus the conversation rows that are drawn but scrolled out of view. A row off
  *  screen has its contents skipped by `content-visibility: auto` (the conversation's styles.css puts it on the row
  *  itself), and `innerText` leaves skipped contents out, so a count or an absence over the transcript would miss it.
@@ -874,14 +897,16 @@ export async function uiSteps(ctx: Ctx, record: (index: number, status: UiStatus
       }
       if (words === "") fail(`the island's card frames hold no words (${frames} frames, ${mine.length} sealed documents)${await diagnose()}`);
       // The line names the file the core resolved and sealed into the card, whole (its folder and its name), never only a name.
-      const got = await rpc.request<{ card: { fields?: { paths?: { code?: string } } } }>("card.get", { id: card.id }).catch(() => undefined);
+      const got = await rpc.request<{ card: { fields?: { paths?: { code?: string }; rule?: { rows?: { label: string; value: string }[] } } } }>("card.get", { id: card.id }).catch(() => undefined);
       const resolved = got?.card.fields?.paths?.code?.split("\n")[0];
       if (resolved !== undefined && resolved !== "") {
         const tail = resolved.split("/").slice(-2).join("/");
         if (!words.includes(tail)) fail(`the island's line doesn't name the resolved file (${tail}): "${words.replace(/\s+/g, " ").slice(0, 160)}"`);
       }
-      // An "always" on the card says how far it reaches: the thing, the bot and the computers, from the stored rule.
-      if (!/Always allow: .* for \S.* on .* only\./.test(words.replace(/\s+/g, " "))) fail(`the island's card doesn't say what "Always allow" would store: "${words.replace(/\s+/g, " ").slice(-200)}"`);
+      // An "always" on the card says how far it reaches: the thing, who it holds for and the environments, each as the rule the core would store has it.
+      const rule = Object.fromEntries((got?.card.fields?.rule?.rows ?? []).map((r) => [r.label, r.value]));
+      const always = alwaysLineProblem(words, { thing: rule.target ?? "", bot: rule.bot ?? "", where: (rule.computers ?? "").split("\n").filter((c) => c !== "") });
+      if (always !== undefined) fail(`the island's card doesn't say what "Always allow" would store: ${always}`);
       const raw = /"(?:old_string|new_string|file_path|content)"\s*:|\\n/.exec(words);
       if (raw !== null) fail(`the island's card shows raw JSON: "${words.slice(Math.max(0, raw.index - 20), raw.index + 40).replace(/\n/g, " ")}"`);
       // The picture of the island: more than one colour in it (a black or empty rectangle is one), measured over the whole
@@ -3116,7 +3141,17 @@ export async function uiSteps(ctx: Ctx, record: (index: number, status: UiStatus
       await until("both completed read rows under the script", 15_000, () => inTree<boolean>(cdp, `(() => {
         const rows = [...document.querySelectorAll('${row} .cl-conv-call__children > .cl-conv-call')];
         return rows.length === 2 && rows.every((r, i) => r.dataset.tool === 'read' && r.dataset.status === 'succeeded' && r.innerText.includes(${JSON.stringify(files)}[i]));
-      })()`), () => dumpFrames(cdp));
+      })()`), async () => {
+        // Which part isn't there: the rows as they stand, whether the script's own row is open, and where they are in the window.
+        const drawn = await inTree<string>(cdp, `(() => {
+          const own = document.querySelector('${row}'), rows = [...document.querySelectorAll('${row} .cl-conv-call__children > .cl-conv-call')];
+          const at = (e) => { const r = e.getBoundingClientRect(); return Math.round(r.top) + ".." + Math.round(r.bottom); };
+          return JSON.stringify({ window: innerHeight, script: own && at(own), scripts: document.querySelectorAll('${row}').length,
+            open: own?.querySelector('.cl-conv-tools__summary')?.getAttribute('aria-expanded') ?? null,
+            rows: rows.map((r) => ({ tool: r.dataset.tool, status: r.dataset.status, drawn: r.innerText.slice(0, 60), held: r.textContent.slice(0, 60), at: at(r) })) });
+        })()`).catch((e: unknown) => String(e));
+        return `the script's rows: ${drawn}; ${await dumpFrames(cdp)}`;
+      });
       return "Script · Read 2 files expanded to both reads, in history order, with matching results";
     } finally { await set(previous); }
   });

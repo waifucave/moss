@@ -41,6 +41,7 @@ export const PLACES: Readonly<Record<string, Record<SettingsAppName, Place>>> = 
   "push.session.*": code("notifications", CODING),
   "push.bot.*": moss("notifications"),
   "tools:*": both("tools"),
+  "opensky:*": both("opensky"),
   "computer.level": both("levels"),
   "plugin:*": both("plugins"),
   "plugin:moss/settings.appearance.textSize": code("appearance", LOOK),
@@ -99,7 +100,7 @@ export function placeKey(id: string): string {
   if (Object.hasOwn(PLACES, id)) return id;
   const bot = /^bot:[^.]+\.(.+)$/.exec(id);
   if (bot !== null) return bot[1]!.startsWith("plugin:") ? "bot:*.plugin:*" : `bot:*.${bot[1]}`;
-  for (const head of ["push.session.", "push.bot.", "key:", "tools:", "plugin:"]) if (id.startsWith(head)) return `${head}*`;
+  for (const head of ["push.session.", "push.bot.", "key:", "tools:", "opensky:", "plugin:"]) if (id.startsWith(head)) return `${head}*`;
   return id;
 }
 

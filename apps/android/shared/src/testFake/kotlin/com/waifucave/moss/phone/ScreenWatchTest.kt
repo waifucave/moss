@@ -469,7 +469,7 @@ class ScreenWatchTest {
         assertEquals(listOf(ScreenModifier.control, ScreenModifier.option), ScreenKeys.flags(KeyEvent.META_ALT_ON or KeyEvent.META_CTRL_ON))
         assertEquals("caps lock is not a modifier the environment takes", emptyList<ScreenModifier>(), ScreenKeys.flags(KeyEvent.META_CAPS_LOCK_ON))
         assertEquals(emptyList<ScreenModifier>(), ScreenKeys.flags(0))
-        assertEquals(listOf(53, 48, 123, 126, 125, 124), ScreenKeys.Soft.entries.map { it.code })
+        assertEquals(listOf(53, 48, 123, 126, 125, 124, 117, 115, 119, 116, 121, 122, 120, 99, 118, 96, 97, 98, 100, 101, 109, 103, 111), ScreenKeys.Soft.entries.map { it.code })
     }
 
     @Test fun commandIsSentAsControlToAWindowsOrLinuxComputerAndAMacKeepsItsOwn() = runTest {
@@ -517,6 +517,100 @@ class ScreenWatchTest {
         r.watch.inputs.clear()
         r.model.type("a".repeat(1023) + "😀")
         assertEquals("the pair that would be cut goes whole in the next line", listOf(1023, 2), r.watch.inputs.map { (it as ScreenInput.Text).text.length })
+    }
+
+    @Test fun aModifierIsHeldForTheNextKeyAndItsOwnKeyGoesDownFirst() = runTest {
+        val r = ScreenRig(backgroundScope)
+        r.model.start(); testScheduler.runCurrent()
+        val command = listOf(ScreenModifier.command)
+        r.model.toggle(ScreenModifier.command)
+        assertEquals(setOf(ScreenModifier.command), r.model.heldForNext)
+        r.model.type("c")
+        assertEquals(listOf(ScreenInput.KeyDown(55, command), ScreenInput.KeyDown(8, command), ScreenInput.KeyUp(8, command), ScreenInput.KeyUp(55)), r.watch.inputs)
+        assertEquals(emptySet<ScreenModifier>(), r.model.heldForNext)
+        r.model.type("c")
+        assertEquals(ScreenInput.Text("c"), r.watch.inputs.last())
+        // Pressed again before a key: let go, and nothing was sent.
+        val sent = r.watch.inputs.size
+        r.model.toggle(ScreenModifier.option); r.model.toggle(ScreenModifier.option)
+        r.model.press(ScreenKeys.Soft.left)
+        assertEquals(listOf(ScreenInput.KeyDown(123), ScreenInput.KeyUp(123)), r.watch.inputs.drop(sent))
+        // Two at once: in one order down, in the other up. A character that needs Shift has it.
+        r.model.toggle(ScreenModifier.control); r.model.toggle(ScreenModifier.option)
+        r.model.press(ScreenKeys.Soft.forwardDelete)
+        assertEquals(listOf(58, 59, 117, -117, -59, -58), r.watch.inputs.takeLast(6).map { i -> if (i is ScreenInput.KeyDown) i.code else -(i as ScreenInput.KeyUp).code })
+        r.model.toggle(ScreenModifier.command)
+        r.model.type("?")
+        assertTrue(ScreenInput.KeyDown(44, listOf(ScreenModifier.shift, ScreenModifier.command)) in r.watch.inputs)
+    }
+
+    @Test fun charactersAreOnTheirKeysAndEachComputersModifiersHaveItsNames() {
+        assertEquals(0 to false, ScreenKeys.key('a'))
+        assertEquals(6 to true, ScreenKeys.key('Z'))
+        assertEquals(18 to false, ScreenKeys.key('1'))
+        assertEquals(18 to true, ScreenKeys.key('!'))
+        assertEquals(49 to false, ScreenKeys.key(' '))
+        assertEquals(44 to false, ScreenKeys.key('/'))
+        assertEquals(27 to true, ScreenKeys.key('_'))
+        assertNull(ScreenKeys.key('ž'))
+        assertEquals(listOf("⌘", "⌥", "⌃", "⇧"), ScreenKeys.modifiers(null).map { it.label })
+        assertEquals(listOf("ctrl", "alt", "shift", "super"), ScreenKeys.modifiers("windows").map { it.label })
+    }
+
+    @Test fun thePointerIsNeverASpeckAndItsTipStaysWhereItPoints() {
+        assertEquals(Place(177.0, 111.0, 9.0, 13.5), ScreenGeometry.cursorFrame(Pt(720.0, 450.0), Pt(4.0, 2.0), Dim(12.0, 18.0), SURFACE, Dim(1440.0, 900.0), 0.75))
+    }
+
+    // Larger, and moved
+
+    private val display = Dim(1440.0, 900.0)
+
+    @Test fun thePictureFitsAndTwoFingersMakeItLargerAroundThemselves() {
+        val z = ScreenZoom().lay(Dim(360.0, 500.0), display)
+        assertEquals(Dim(360.0, 225.0), z.size)
+        assertEquals(Pt(0.0, 137.5), z.origin)
+        assertFalse(z.isPart)
+        // What is under the fingers stays there.
+        val at = Pt(90.0, 250.0)
+        val large = z.pinch(4.0, at, Pt.zero)
+        assertEquals(1440.0, large.size.width, 0.01)
+        assertEquals(0.25, (at.x - large.origin.x) / large.size.width, 0.001)
+        assertEquals(0.5, (at.y - large.origin.y) / large.size.height, 0.001)
+        // Never past its edges, never over six times, never smaller than it fits.
+        assertEquals(Pt(0.0, 0.0), large.pinch(1.0, at, Pt(5000.0, 5000.0)).origin)
+        assertEquals(6.0, large.pinch(100.0, at, Pt.zero).scale, 0.0)
+        assertEquals(z, large.pinch(0.001, at, Pt.zero))
+    }
+
+    @Test fun aLargerPictureMovesWithThePointerAndTheKeyboardLeavesItsSize() {
+        val z = ScreenZoom().lay(Dim(360.0, 500.0), display)
+        assertEquals("it fits: nothing moves", z, z.follow(Pt(1440.0, 900.0), display, 80.0))
+        val corner = z.pinch(4.0, Pt.zero, Pt.zero).follow(Pt(1440.0, 900.0), display, 80.0)
+        assertEquals("the corner is seen", Pt(360.0 - 1440, 500.0 - 900), corner.origin)
+        assertEquals("well inside: it stays", corner, corner.follow(Pt(1200.0, 700.0), display, 80.0))
+        assertTrue(corner.follow(Pt(1100.0, 700.0), display, 80.0).origin.x > corner.origin.x)
+        // On its side with the keyboard up the room is low: the picture keeps its size, and the pointer is brought into what is left.
+        val side = ScreenZoom().lay(Dim(700.0, 390.0), display).lay(Dim(700.0, 150.0), display)
+        assertEquals(390.0, side.size.height, 0.01)
+        assertEquals(150.0 - 390, side.follow(Pt(720.0, 890.0), display, 80.0).origin.y, 0.01)
+    }
+
+    @Test fun onItsSideTheButtonsAreBesideThePictureWhereverThatCostsItNothing() {
+        val mac = Dim(1440.0, 900.0); val hd = Dim(1920.0, 1080.0)
+        // A long phone has room for them beside both; its camera's edge is not theirs.
+        val phone = Dim(915.0, 412.0)
+        for (d in listOf(mac, hd)) assertEquals(ScreenSide(beside = true, onLeft = false, left = 30.0, right = 64.0), ScreenSide.of(phone, 30.0, 0.0, d))
+        assertEquals(ScreenSide(beside = true, onLeft = true, left = 64.0, right = 30.0), ScreenSide.of(phone, 0.0, 30.0, mac))
+        // Where the screen fills the phone they lie over it.
+        val small = Dim(667.0, 375.0)
+        assertEquals(ScreenSide(beside = false, onLeft = false, left = 0.0, right = 0.0), ScreenSide.of(small, 0.0, 0.0, hd))
+        assertTrue(ScreenSide.of(small, 0.0, 0.0, mac).beside)
+    }
+
+    @Test fun aTouchInTheRoomIsOneOnThePicture() {
+        val z = ScreenZoom().lay(Dim(360.0, 500.0), display)
+        assertEquals(ScreenGesture.Tap(Pt(180.0, 112.5)), z.onPicture(ScreenGesture.Tap(Pt(180.0, 250.0))))
+        assertEquals(ScreenGesture.Tap(Pt(360.0, 225.0)), z.pinch(2.0, Pt(180.0, 250.0), Pt.zero).onPicture(ScreenGesture.Tap(Pt(180.0, 250.0))))
     }
 
     @Test fun aHardwareKeyGoesDownAndUpWithItsModifiersAndLostKeysLetGo() = runTest {

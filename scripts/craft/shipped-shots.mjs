@@ -2,6 +2,11 @@
 // today (before), opened by the panel's own client with the same sample, appearance and size, at two pixels to a point so
 // a 16 px button can be judged. Nothing is added to the build. A scene is a click or two in the editor, then a picture.
 //
+// An editor in the Quiet style (scripts/craft/quiet.ts) is pictured with the panel's own strip over it, at the two sizes
+// of the page the style was picked from, and its scenes say at which. A step is a place on the canvas ({x, y}, from its
+// middle when `from` is "middle"), a button of the strip or its menu ({press}), a key, an editor command
+// ({run}) or a word to its control door ({ask}).
+//
 //   node scripts/craft/shipped-shots.mjs <client folder> <build folder> <out folder> <before|after>
 import { createHash } from "node:crypto";
 import { createRequire } from "node:module";
@@ -73,8 +78,46 @@ async function picture(page, file) {
   console.log(`${file} ${colours} colours`);
 }
 
+async function step(page, size, s) {
+  if (s.key) await page.keyboard.press(s.key);
+  else if (s.press) await page.locator(s.press).click();
+  else if (s.ask) await page.evaluate(([id, [method, params]]) => globalThis[id].request(method, params), [id, s.ask]);
+  else if (s.run) await page.evaluate(([id, [command, params]]) => globalThis[id].execute(command, params), [id, s.run]);
+  else {
+    const at = s.from === "middle" ? { x: size.width / 2 + s.x, y: size.height / 2 + s.y } : { x: s.x < 0 ? size.width + s.x : s.x, y: s.y < 0 ? size.height + s.y : s.y };
+    if (s.hover) await page.mouse.move(at.x, at.y);
+    else await page.mouse[s.double ? "dblclick" : "click"](at.x, at.y, { button: s.button ?? "left" });
+  }
+  await settle(page);
+}
+
+// Every scene starts from a freshly opened document: what one opened never shows in the next.
+async function quietShots() {
+  const sizes = { wide: { width: 1286, height: 698 }, panel: { width: 470, height: 698 } };
+  const jobs = ["light", "dark"].flatMap(theme => Object.entries(sizes).flatMap(([width, size]) =>
+    [{ name: "", steps: [] }, ...scenes].filter(s => !s.sizes || s.sizes.includes(width)).map(scene => ({ theme, width, size, scene }))));
+  // One at a time: a runner draws in software, and an editor sharing it is too slow to open its document.
+  for (const { theme, width, size, scene } of jobs) {
+    const { browser, page, errors } = await open(theme, size);
+    page.setDefaultTimeout(45000);
+    try {
+      for (const s of scene.steps) await step(page, size, s);
+      // The page it is laid beside has no pointer on it.
+      if (!scene.steps.at(-1)?.hover) { await page.mouse.move(size.width / 2, 12); await settle(page); }
+      await picture(page, [id, width, scene.name, theme, label].filter(Boolean).join("-") + ".png");
+    } catch (e) {
+      failed.push(`${width} ${scene.name || "at rest"} ${theme}: ${String(e?.message ?? e).split("\n")[0]}`);
+    }
+    if (errors.length) failed.push(`${width} ${scene.name} ${theme}: ${errors.join("; ")}`);
+    await browser.close();
+  }
+}
+
+const failed = [];
+const quiet = JSON.parse(readFileSync(new URL("../../vendor/craft/quiet/editors.json", import.meta.url), "utf8")).includes(id);
 try {
-  for (const theme of ["light", "dark"]) {
+  if (quiet) await quietShots();
+  else for (const theme of ["light", "dark"]) {
     for (const [width, size] of [["wide", ["vectorcraft", "wordcraft", "deckcraft", "filmcraft", "effectcraft"].includes(id) ? { width: 1720, height: 1000 } : { width: 1240, height: 800 }], ["panel", { width: 460, height: 800 }]]) {
       const { browser, page, errors } = await open(theme, size);
       await picture(page, `${id}-${width}-${theme}-${label}.png`);
@@ -96,3 +139,4 @@ try {
 } finally {
   server.close();
 }
+if (failed.length) throw new Error(`${id} ${label}:\n${failed.join("\n")}`);
