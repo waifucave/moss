@@ -97,7 +97,7 @@ struct NeedsYouTag: View {
     }
 }
 
-/// What the plus does in MOSS: make a bot. A name, and a model with the computer's default preselected.
+/// What the plus does in MOSS: make a bot. A name, what it should do, and a model with the computer's default preselected.
 struct NewBotSheet: View {
     @Bindable var model: NewBotModel
     let computer: String?
@@ -111,6 +111,10 @@ struct NewBotSheet: View {
                 Section {
                     TextField("Name", text: $model.name).focused($nameFocused).textInputAutocapitalization(.words).submitLabel(.done)
                 } footer: { Text("The bot is made on \(computer ?? "your computer") and its conversation opens here.") }
+                Section {
+                    TextField("What should it do?", text: $model.task, axis: .vertical).lineLimit(3...8)
+                        .accessibilityLabel("What should it do?").accessibilityIdentifier("new-bot-task")
+                } footer: { Text("Optional. You can change it later in its settings.") }
                 Section("Model") {
                     if model.loading { DaybreakConnecting(loading: "Loading models", compact: true, retry: { await model.load() }) }
                     else if let o = model.options, !o.models.isEmpty {

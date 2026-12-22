@@ -59,7 +59,8 @@ public enum LinkItem: Sendable, Equatable {
     /// Messages already shown changed how they stand (`message_delivery`).
     case delivery(messages: [UInt64], change: DeliveryChange, why: String?)
     /// A question closed, and how (`question_resolved`).
-    case questionResolved(callId: String, state: AskedQuestion.State)
+    /// `answers`: what the person gave, when the answer went to the bot as their message.
+    case questionResolved(callId: String, state: AskedQuestion.State, answers: [QuestionAnswer]? = nil)
     case other
 }
 
@@ -166,7 +167,7 @@ public protocol ConnectionLink: AnyObject, Sendable {
     func botSummaries() async throws -> [BotSummary]
     func conversation(bot: String, beforeSeq: Int64?, limit: UInt32) async throws -> LinkPage
     func markRead(bot: String, at: Int64) async throws
-    func createBot(name: String, model: String?) async throws -> Bot
+    func createBot(name: String, model: String?, instructions: String?) async throws -> Bot
     func sessionConnections() async throws -> [SessionConnection]
     func environmentStates() async throws -> [CodeEnvironment]
     func changes(session: String) async throws -> SessionChanges

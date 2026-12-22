@@ -126,7 +126,7 @@ public actor CoreEngineClient: EngineClient {
         }
     }
     /// Creates whose answer never came (a timeout after the call went out): matched against the lists before another goes.
-    private var unsureBots: [(name: String, model: String?, before: Set<String>)] = []
+    private var unsureBots: [(name: String, model: String?, instructions: String?, before: Set<String>)] = []
     private var unsureStarts: [(request: StartRequest, before: Set<String>, at: Int64)] = []
     /// What each conversation's composer offers, as the engine last said (`session.composerOffers`): a picture or a file
     /// goes only where it is offered, within the limits it names.
@@ -275,6 +275,7 @@ public actor CoreEngineClient: EngineClient {
         thinkingSaid = [:]
         thinkingOrder = []
         trackers = [:]
+        given = [:]
         questionStates = [:]
         questionOrder = []
         questionTexts = [:]
@@ -490,8 +491,8 @@ public actor CoreEngineClient: EngineClient {
             emit(.message(subject: session, m))
         case .message(let m):
             var out = role(m, botSession: bot != nil)
-            if let q = out.question { noteQuestionText(q.callId, q.text) }
-            if let id = out.answersQuestion { out.answersQuestionText = questionTexts[id] }
+            if let q = out.question { noteQuestionTexts(q) }
+            out = answered(out)
             out = withMark(out, seq: seq, session: session)
             emit(.message(subject: session, out))
             if m.role == .question { emit(.questionChanged(subject: session)) }
@@ -512,8 +513,9 @@ public actor CoreEngineClient: EngineClient {
             emit(.message(subject: session, note))
         case .delivery(let seqs, let change, let why):
             emitDelivered(session) { $0.delivery(seqs, change, why: why, at: seq) }
-        case .questionResolved(let callId, let state):
+        case .questionResolved(let callId, let state, let answers):
             noteQuestion(callId, state)
+            if let answers { given[callId] = answers }
             emit(.questionResolved(subject: session, callId: callId, state: state))
             emit(.questionChanged(subject: session))
         case .other: break
@@ -559,7 +561,7 @@ public actor CoreEngineClient: EngineClient {
 
     /// A page's messages, each question with how it ended (from this page, or a newer one or a live event read before).
     private func messages(of p: LinkPage, botSession: Bool) -> [ChatMessage] {
-        for i in p.items { if case .questionResolved(let id, let state) = i.item { noteQuestion(id, state) } }
+        for i in p.items { noteQuestions(i.item) }
         // The page's delivery events first, oldest first, so each message shows its mark as of the page's end (a change a
         // newer page already read waits in the tracker for its message).
         var marks = trackers[p.session] ?? DeliveryTracker()
@@ -582,7 +584,6 @@ public actor CoreEngineClient: EngineClient {
             if note.role == .thinking && botSession { return nil }
             var out = role(note, botSession: botSession)
             if out.role == .user { out.delivery = marks.mark(item.seq) }
-            if let q = out.question { noteQuestionText(q.callId, q.text) }
             if let q = out.question, let state = questionStates[q.callId] { out.question?.state = state }
             return out
         }
@@ -591,9 +592,11 @@ public actor CoreEngineClient: EngineClient {
     /// still shows how it ended). Bounded: the oldest are forgotten first.
     private var questionStates: [String: AskedQuestion.State] = [:]
     private var questionOrder: [String] = []
+    /// What the person gave for each question whose answer went to the bot, by call id: kept with `questionStates`.
+    private var given: [String: [QuestionAnswer]] = [:]
     private func noteQuestion(_ id: String, _ state: AskedQuestion.State) {
         if questionStates.updateValue(state, forKey: id) == nil { questionOrder.append(id) }
-        if questionOrder.count > 2000 { questionStates[questionOrder.removeFirst()] = nil }
+        if questionOrder.count > 2000 { let old = questionOrder.removeFirst(); questionStates[old] = nil; given[old] = nil }
     }
 
     /// The core types an assistant's words as the agent's: in a bot's conversation they are the bot's.
@@ -1081,9 +1084,10 @@ public actor CoreEngineClient: EngineClient {
         let c = try await link()
         let page = try await c.conversation(bot: bot, beforeSeq: cursor, limit: 60)
         let next = page.items.map(\.seq).filter { !EarlierShown.isShown($0) }.min().flatMap { Int64(exactly: $0) }
+        for i in page.items { noteQuestions(i.item) }
         let messages = page.items.compactMap { item -> ChatMessage? in
             guard case .message(let message) = item.item, message.role != .thinking, message.role != .note else { return nil }
-            return role(message, botSession: true)
+            return answered(role(message, botSession: true))
         }
         return (messages, page.hasMore ? next : nil)
     }
@@ -1121,22 +1125,40 @@ public actor CoreEngineClient: EngineClient {
         var messages = messages(of: p, botSession: botSession)
         // An answer whose question is in a page not read yet: the log is read back a little (at most two pages, once per
         // call) for the question's words, so the answer's caption can name it.
-        let missing = Set(messages.compactMap { m in m.answersQuestion.flatMap { questionTexts[$0] == nil ? $0 : nil } })
+        let missing = Set(messages.compactMap { m in m.answersQuestion.flatMap { questionTexts[$0] == nil || given[$0] == nil ? $0 : nil } })
         if !missing.isEmpty, let low = placed.min(), p.hasMore {
             await findQuestions(missing, c, bot: bot, session: session, before: Int64(low))
         }
-        for i in messages.indices { if let id = messages[i].answersQuestion { messages[i].answersQuestionText = questionTexts[id] } }
+        for i in messages.indices { messages[i] = answered(messages[i]) }
         return MessagePage(session: sid, messages: messages, hasMore: p.hasMore)
     }
 
     /// Each question's words read so far, by call id (bounded; the oldest forgotten first).
-    private var questionTexts: [String: String] = [:]
+    private var questionTexts: [String: [String]] = [:]
     private var questionTextOrder: [String] = []
     /// The calls already looked for in older pages: each is looked for once.
     private var lookedFor: Set<String> = []
-    private func noteQuestionText(_ id: String, _ text: String) {
-        if questionTexts.updateValue(text, forKey: id) == nil { questionTextOrder.append(id) }
+    /// What an item says of a question: its words, or how it ended and what the person gave.
+    private func noteQuestions(_ item: LinkItem) {
+        if case .questionResolved(let id, let state, let answers) = item { noteQuestion(id, state); if let answers { given[id] = answers } }
+        if case .message(let m) = item, let q = m.question { noteQuestionTexts(q) }
+    }
+    private func noteQuestionTexts(_ q: AskedQuestion) {
+        let id = q.callId
+        if questionTexts.updateValue(q.parts.map(\.text), forKey: id) == nil { questionTextOrder.append(id) }
         if questionTextOrder.count > 2000 { questionTexts[questionTextOrder.removeFirst()] = nil }
+    }
+    /// The person's answer to (or skip of) a bot's question as they gave it: from that question's own record, never the words written
+    /// for the bot. Without the record the message stays as it came.
+    private func answered(_ m: ChatMessage) -> ChatMessage {
+        guard let id = m.answersQuestion else { return m }
+        var out = m
+        out.answersQuestionText = questionTexts[id]?.first
+        if let answers = given[id] {
+            let shown = QuestionAnswer.shown(asked: questionTexts[id] ?? [], given: answers, skipped: questionStates[id] == .skipped)
+            if !shown.isEmpty { out.answers = shown; out.text = QuestionAnswer.words(shown) }
+        }
+        return out
     }
     private func findQuestions(_ ids: Set<String>, _ c: ConnectionLink, bot: String?, session: String, before: Int64) async {
         var want = ids.subtracting(lookedFor)
@@ -1145,7 +1167,8 @@ public actor CoreEngineClient: EngineClient {
         for _ in 0..<2 where !want.isEmpty {
             guard let p = try? await (bot != nil ? c.conversation(bot: bot!, beforeSeq: beforeSeq, limit: 200) : c.history(session: session, beforeSeq: beforeSeq, limit: 200)) else { return }
             for i in p.items {
-                if case .message(let m) = i.item, let q = m.question { noteQuestionText(q.callId, q.text); want.remove(q.callId) }
+                noteQuestions(i.item)
+                if case .message(let m) = i.item, let q = m.question { want.remove(q.callId) }
             }
             guard p.hasMore, let low = p.items.map(\.seq).min() else { return }
             beforeSeq = Int64(low)
@@ -1444,19 +1467,24 @@ public actor CoreEngineClient: EngineClient {
     }
 
     public func newBotOptions() async throws -> NewBotOptions { try await link().models(session: nil) }
-    public func createBot(name: String, model: String?) async throws -> Bot {
+    public func createBot(name: String, model: String?, instructions: String?) async throws -> Bot {
         let c = try await link()
         // An earlier make of this exact bot whose answer never came: looked for first, never a second bot blindly.
         if let i = unsureBots.firstIndex(where: { $0.name == name && $0.model == model }) {
             let u = unsureBots[i]
             let bots = try await c.bots()
             unsureBots.remove(at: i)
-            if let made = Self.made(name: name, model: model, in: bots, before: u.before) { botOfSession[made.mainSession] = made; return made }
+            if let made = Self.made(name: name, model: model, in: bots, before: u.before) {
+                botOfSession[made.mainSession] = made
+                // Its words were changed before this try: the bot that was made gets them.
+                if u.instructions != instructions { _ = try? await host(HostRequest.setInstructions(made.id, instructions ?? "")) }
+                return made
+            }
         }
         // What exists before, to tell the bot this make made from one already there; unknown when the list can't be read.
         let before: Set<String>? = (try? await c.bots()).map { Set($0.map(\.id)) }
         do {
-            let b = try await c.createBot(name: name, model: model)
+            let b = try await c.createBot(name: name, model: model, instructions: instructions)
             botOfSession[b.mainSession] = b
             return b
         } catch LinkError.timeout {
@@ -1464,7 +1492,7 @@ public actor CoreEngineClient: EngineClient {
             // before, an existing bot of that name can't be told from a new one: nothing is adopted, the person checks.
             guard let before else { throw MayHaveReached() }
             if let bots = try? await c.bots(), let made = Self.made(name: name, model: model, in: bots, before: before) { botOfSession[made.mainSession] = made; return made }
-            unsureBots.append((name, model, before))
+            unsureBots.append((name, model, instructions, before))
             throw MayHaveReached()
         } catch let e as LinkError where e.isNotOffered {
             throw NotAvailableYet("bot.create")

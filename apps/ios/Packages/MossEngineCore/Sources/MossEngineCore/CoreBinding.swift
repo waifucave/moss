@@ -198,7 +198,7 @@ enum Records {
                                         question: AskedQuestion(callId: q.callId, parts: q.questions.map {
                                             AskedQuestion.Part(header: $0.header, text: $0.question, options: $0.options.map(\.label))
                                         })))
-        case .questionResolved(let callId, _, _, _, _, let end):
+        case .questionResolved(let callId, _, _, let toBot, _, let end, let answers):
             // How it closed is the core's decision (`QuestionEnd`), the same for every app.
             let state: AskedQuestion.State
             switch end {
@@ -209,7 +209,7 @@ enum Records {
             case .engineStopped: state = .engineStopped
             case .closed: state = .closed
             }
-            return .questionResolved(callId: callId, state: state)
+            return .questionResolved(callId: callId, state: state, answers: toBot ? answers.map { .init(question: $0.question, answer: $0.note.map { n in "\($0.answer)\n\(n)" } ?? $0.answer) } : nil)
         // A reasoning block: one row by its block id, live and closed alike (a live event's seq is not its own place).
         case .thinking(let blockId, let live, let title, let text, let hidden, let truncated, let durationMs):
             return .message(ChatMessage(id: ThinkingBlock.messageID(session: i.session, block: blockId), role: .thinking, text: "", at: i.at,
@@ -483,7 +483,7 @@ final class ConnectionImpl: ConnectionLink, @unchecked Sendable {
     func providerKey(plugin: String, index: Int, key: String) async throws -> Bool {
         do { return try await c.providerKey(plugin: plugin, index: UInt32(index), key: key) } catch { throw NotSaved() }
     }
-    func createBot(name: String, model: String?) async throws -> MossPhoneKit.Bot { try await mapped { Records.bot(try await c.createBot(name: name, model: model)) } }
+    func createBot(name: String, model: String?, instructions: String?) async throws -> MossPhoneKit.Bot { try await mapped { Records.bot(try await c.createBot(name: name, model: model, instructions: instructions)) } }
     private struct Links: Decodable { let pairs: [SessionConnection] }
     private struct Computers: Decodable { let computers: [CodeEnvironment] }
     func sessionConnections() async throws -> [SessionConnection] {

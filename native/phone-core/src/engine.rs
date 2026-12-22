@@ -444,8 +444,9 @@ pub enum ItemKind {
     /// A question closed (`question_resolved`). `by` is who closed it (`user`, `aborted`, …, as the engine says);
     /// `skipped`: the person skipped a bot's open question (nothing chosen: draw it "Skipped", never as answered);
     /// `to_bot`: the answer went to the bot as the person's message; `cause`: why an aborted one ended
-    /// (`engine-stopped`: the engine went away while it waited, not the person).
-    QuestionResolved { call_id: String, by: Option<String>, skipped: bool, to_bot: bool, cause: Option<String>, end: QuestionEnd },
+    /// (`engine-stopped`: the engine went away while it waited, not the person). `answers`: what the person gave for each
+    /// question they answered, which the apps draw as their message (the message's own words are written for the bot).
+    QuestionResolved { call_id: String, by: Option<String>, skipped: bool, to_bot: bool, cause: Option<String>, end: QuestionEnd, answers: Vec<QuestionAnswer> },
     /// A turn started (`turn_started`): the seqs of the messages it starts with (empty on a log written before the field).
     TurnStarted { messages: Vec<u64> },
     /// Messages already shown changed how they stand (`message_delivery`), named by the seq each was first shown as.
@@ -759,6 +760,29 @@ fn ask(v: &Value, seq: u64, asked_at: i64) -> Option<AskQuestion> {
     (!questions.is_empty()).then_some(AskQuestion { call_id, questions, seq, asked_at })
 }
 
+/// What the person gave for one question of a call: the chosen words or their own, and their note beside them. `question` is
+/// the question's exact text, as `question_asked` has it.
+#[derive(Clone, Debug, PartialEq, uniffi::Record)]
+pub struct QuestionAnswer {
+    pub question: String,
+    pub answer: String,
+    pub note: Option<String>,
+}
+
+/// A `question_resolved`'s answers (at most the four questions a call may ask).
+fn answers_of(v: &Value) -> Vec<QuestionAnswer> {
+    let Some(given) = get(v, "answers").and_then(Value::as_object) else { return Vec::new() };
+    given
+        .iter()
+        .filter(|(q, _)| !q.is_empty() && q.len() <= 10_000 && !q.chars().any(prose_unshown))
+        .filter_map(|(q, a)| {
+            let note = get(v, "notes").and_then(|n| text_of(n.get(q), 1000)).filter(|n| !n.trim().is_empty());
+            Some(QuestionAnswer { question: q.clone(), answer: text_of(Some(a), 4000)?, note })
+        })
+        .take(4)
+        .collect()
+}
+
 /// `session.openQuestions`' answer: the open questions in the order asked (at most 4).
 pub fn open_questions(r: &Value) -> Result<Vec<AskQuestion>, CoreError> {
     answer_of(r, "session.openQuestions")?;
@@ -807,6 +831,7 @@ pub fn session_item(v: &Value) -> Option<SessionItem> {
             to_bot: boolean(v, "toBot").unwrap_or(false),
             cause: raw_str(v, "cause").map(other),
             end: question_end(raw_str(v, "by"), boolean(v, "skipped").unwrap_or(false), raw_str(v, "cause")),
+            answers: answers_of(v),
         },
         "turn_started" => ItemKind::TurnStarted { messages: seqs_of(v, "messages") },
         "message_delivery" => {
@@ -1514,11 +1539,15 @@ pub async fn models_list(c: &impl Caller, session: Option<String>) -> Result<Mod
     Ok(models(&r))
 }
 
-/// `bot.create` from a phone: a name and a model only.
-pub async fn create_bot(c: &impl Caller, name: &str, model: Option<String>) -> Result<Bot, CoreError> {
+/// `bot.create` from a phone: a name, a model and what the bot should do (its instructions). Blank ones are not sent, so an engine
+/// that still refuses them makes the bot of a name and a model as before.
+pub async fn create_bot(c: &impl Caller, name: &str, model: Option<String>, instructions: Option<String>) -> Result<Bot, CoreError> {
     let mut p = json!({ "name": name });
     if let Some(m) = model {
         p["model"] = json!(m);
+    }
+    if let Some(i) = instructions.filter(|i| !i.trim().is_empty()) {
+        p["instructions"] = json!(i);
     }
     let r = c.call_json("bot.create", p).await?;
     get(&r, "bot").and_then(bot).ok_or_else(|| CoreError::protocol("bot.create answered no bot"))
@@ -2222,8 +2251,8 @@ impl SessionItem {
             ItemKind::Note { label, text, approval } => opt(label) + text.len() + approval.as_ref().map_or(0, CommandApproval::size),
             ItemKind::TurnEnded { reason } => reason.len(),
             ItemKind::QuestionAsked { question } => question.size(),
-            ItemKind::QuestionResolved { call_id, by, cause, end, .. } =>
-                call_id.len() + opt(by) + opt(cause) + 2 + if let QuestionEnd::AnsweredByPlugin { plugin } = end { plugin.len() } else { 0 },
+            ItemKind::QuestionResolved { call_id, by, cause, end, answers, .. } =>
+                answers.iter().map(|a| a.question.len() + a.answer.len() + opt(&a.note)).sum::<usize>() + call_id.len() + opt(by) + opt(cause) + 2 + if let QuestionEnd::AnsweredByPlugin { plugin } = end { plugin.len() } else { 0 },
             ItemKind::TurnStarted { messages } => messages.len() * 8,
             ItemKind::MessageDelivery { messages, why, .. } => messages.len() * 8 + opt(why),
             ItemKind::AgentStartRefused { backend, reason } => backend.len() + reason.len(),

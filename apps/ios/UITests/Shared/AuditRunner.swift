@@ -13,6 +13,7 @@ enum AuditRunner {
             ("empty", ["-screen", "home", "-scenario", "empty"]), ("cardStates", ["-screen", "cards", "-scenario", "cardStates"]), ("providerConsent", ["-screen", "cards", "-scenario", "providerConsent"]), ("manyPaths", ["-screen", "cards", "-scenario", "manyPaths"]),
             ("sendFails", ["-screen", "conversation", "-scenario", "sendFails"]),
             ("visualReply", ["-screen", "conversation", "-scenario", "visualReply"]),
+            ("choices", ["-screen", "conversation", "-scenario", "quiet", "-open", "alpha", "-settingsTab", "basic-choices-long"]),
         ],
         "com.waifucave.moss.code.ios": [
             ("sessions", ["-screen", "sessions"]), ("composer", ["-screen", "session", "-draft", "A short note"]), ("session", ["-screen", "session"]), ("cards", ["-screen", "cards"]),

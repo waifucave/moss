@@ -4,6 +4,8 @@ import android.graphics.BitmapFactory
 import android.util.Base64
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.draw.clip
 import androidx.compose.foundation.clickable
@@ -79,6 +81,41 @@ internal fun basicPart(source: String): BasicPart? {
     }.getOrNull()
 }
 
+/** A bot's reply as it stands in its conversation: words, each run in a bubble, and components, each on its own between them. */
+internal sealed interface ReplyPiece {
+    data class Words(val blocks: List<MdBlock>) : ReplyPiece
+    /** Words around an interactive block: they share one bubble. */
+    data class Mixed(val segments: List<MarkdownParser.Segment>) : ReplyPiece
+    data class Part(val part: BasicPart) : ReplyPiece
+}
+
+/** The reply's pieces in the order it was written, or null when it holds no component. The plain paragraph that leads to a component
+ *  is a piece of its own, apart from the words above it; a list, a table or code stays whole where it is. A malformed component is words. */
+internal fun replyPieces(segments: List<MarkdownParser.Segment>): List<ReplyPiece>? {
+    val out = ArrayList<ReplyPiece>()
+    val run = ArrayList<MarkdownParser.Segment>()
+    fun flush(leads: Boolean) {
+        if (run.any { it is MarkdownParser.Segment.Visual && !it.botPart }) out.add(ReplyPiece.Mixed(run.toList()))
+        else {
+            val blocks = run.flatMap { if (it is MarkdownParser.Segment.Visual) listOf(MdBlock.Code("moss-bot", it.code)) else MarkdownParser.parse((it as MarkdownParser.Segment.Prose).text) }
+            val lead = blocks.lastOrNull().takeIf { leads && blocks.size > 1 && it is MdBlock.Paragraph && !tableRows(it) }
+            if (lead != null) { out.add(ReplyPiece.Words(blocks.dropLast(1))); out.add(ReplyPiece.Words(listOf(lead))) }
+            else if (blocks.isNotEmpty()) out.add(ReplyPiece.Words(blocks))
+        }
+        run.clear()
+    }
+    for (segment in segments) {
+        val part = (segment as? MarkdownParser.Segment.Visual)?.takeIf { it.botPart }?.let { basicPart(it.code) }
+        if (part == null) run.add(segment) else { flush(true); out.add(ReplyPiece.Part(part)) }
+    }
+    flush(false)
+    return out.takeIf { o -> o.any { it is ReplyPiece.Part } }
+}
+
+/** Words that take the bubble's whole column: a list, code, a rule or a table's rows. */
+internal fun wideWords(blocks: List<MdBlock>) = blocks.any { it is MdBlock.ListBlock || it is MdBlock.Code || it == MdBlock.Rule || tableRows(it) }
+private fun tableRows(block: MdBlock) = MarkdownParser.plainText(listOf(block)).lineSequence().any { it.trim().startsWith('|') && it.count { ch -> ch == '|' } >= 2 }
+
 @Composable
 internal fun BasicReply(part: BasicPart, message: ChatMessage, reply: ReplyInterface, openFile: ((ChatReplyFile) -> Unit)?) {
     val scope = rememberCoroutineScope()
@@ -91,13 +128,11 @@ internal fun BasicReply(part: BasicPart, message: ChatMessage, reply: ReplyInter
         val tint = accentText()
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
             when (part.type) {
-                "choices" -> FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                "choices" -> FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     part.rows.forEach { row ->
-                        OutlinedButton(onClick = {
+                        Choice(row.title, !pending && !reply.running && reply.canPress) {
                             pending = true
                             scope.launch { try { failed = !reply.send(row.title) } finally { pending = false } }
-                        }, enabled = !pending && !reply.running && reply.canPress) {
-                            Text(row.title, color = tint)
                         }
                     }
                 }
@@ -125,6 +160,25 @@ internal fun BasicReply(part: BasicPart, message: ChatMessage, reply: ReplyInter
             if (failed) Text("That didn’t work. Try again.", style = MossType.footnote, color = c.secondary)
         }
     }
+}
+
+/** The person's own bubble, which a choice under a bot's message matches in size. */
+internal object BubbleSize {
+    val horizontal = 15.dp
+    val vertical = 11.dp
+}
+internal val choiceShape = RoundedCornerShape(13.dp)
+
+/** A choice: the size of the person's own bubble (its text and its padding), a rounded rectangle with a thin rim in the bot's colour
+ *  and no fill. The press shows as a light ripple of the colour; the touch area is Compose's own 48 dp at least. */
+@Composable
+internal fun Choice(words: String, enabled: Boolean, onClick: () -> Unit) {
+    val c = MossTheme.colors
+    val rim = accentText(minimum = 3f)
+    Text(words, style = MossType.body, color = if (enabled) accentText() else c.secondary,
+        modifier = Modifier.clip(choiceShape).border(1.dp, if (enabled) rim else c.stroke, choiceShape)
+            .clickable(remember { MutableInteractionSource() }, ripple(color = rim), enabled = enabled, role = Role.Button, onClick = onClick)
+            .padding(horizontal = BubbleSize.horizontal, vertical = BubbleSize.vertical))
 }
 
 @Composable

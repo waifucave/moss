@@ -221,6 +221,7 @@ public struct MossRoot: View {
         _showNotices = State(initialValue: launch.screen == .notices)
         let nb = NewBotModel(client: c)
         #if DEBUG
+        if launch.newBot, let words = UserDefaults.standard.string(forKey: "newBotTask") { nb.name = "Cook"; nb.task = words }
         if launch.newBotTry { nb.name = "Hazel"; Task { await nb.load(); _ = await nb.create() } }
         #endif
         _newBot = State(initialValue: nb)

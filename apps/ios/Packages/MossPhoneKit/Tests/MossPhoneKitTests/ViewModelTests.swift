@@ -713,4 +713,30 @@ final class ViewModelTests: XCTestCase {
         let list = try await c.bots()
         XCTAssertTrue(list.contains { $0.name == "Hazel" })
     }
+
+    func testWhatANewBotShouldDoIsItsInstructionsAndEmptyIsTheBotOfToday() async throws {
+        let c = fake()
+        let m = NewBotModel(client: c)
+        await m.load()
+        m.name = "Cook"; m.task = "  Plan our meals.\nWe don't eat fish.\n"
+        let made = await m.create()
+        let cook = try XCTUnwrap(made)
+        let told = try await c.host(HostRequest.instructions(cook.id))
+        XCTAssertEqual(told, "Plan our meals.\nWe don't eat fish.")
+        XCTAssertEqual([m.name, m.task], ["", ""], "the next one starts empty")
+        m.name = "Hazel"; m.task = " \n "
+        let second = await m.create()
+        let plain = try XCTUnwrap(second)
+        let nothing = try await c.host(HostRequest.instructions(plain.id))
+        XCTAssertEqual(nothing, "")
+    }
+
+    func testARefusedMakeKeepsTheNameAndTheWords() async {
+        let m = NewBotModel(client: fake(.botLimit))
+        await m.load()
+        m.name = "Hazel"; m.task = "Water the plants."
+        let bot = await m.create()
+        XCTAssertNil(bot)
+        XCTAssertEqual([m.name, m.task], ["Hazel", "Water the plants."])
+    }
 }

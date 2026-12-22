@@ -78,6 +78,21 @@ data class AskedQuestion(
     data class Part(val header: String? = null, val text: String, val options: List<String> = emptyList())
 }
 
+/** What the person gave for one question: the answer as they chose or wrote it, with their note under it. */
+data class QuestionAnswer(val question: String, val answer: String) {
+    companion object {
+        /** The answers in the order they were asked, as the person's own message shows them. A question left without an answer says so,
+         *  and a skipped one too. With none of the questions read, the answers stand in the order given. */
+        fun shown(asked: List<String>, given: List<QuestionAnswer>, skipped: Boolean): List<QuestionAnswer> = when {
+            skipped -> asked.ifEmpty { listOf("") }.map { QuestionAnswer(it, "Skipped") }
+            asked.isEmpty() -> given
+            else -> asked.map { q -> given.firstOrNull { it.question == q } ?: QuestionAnswer(q, "No answer") }
+        }
+        /** The message's plain words: one answer alone, several each under its question. */
+        fun words(all: List<QuestionAnswer>) = all.singleOrNull()?.answer ?: all.joinToString("\n\n") { it.question + "\n" + it.answer }
+    }
+}
+
 /** How an asked question stands. */
 sealed class QuestionState {
     data object Open : QuestionState()
@@ -156,6 +171,8 @@ data class ChatMessage(
     val answersQuestion: String? = null,
     /** The answered question's text when the question itself was asked before this page. */
     val answersQuestionText: String? = null,
+    /** What the person answered (or that they skipped), from the question's own record: drawn instead of the words written for the bot. */
+    val answers: List<QuestionAnswer>? = null,
     val markdownOnly: Boolean = false,
 ) {
     companion object {

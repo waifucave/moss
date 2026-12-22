@@ -205,7 +205,31 @@ enum MarkdownSegment {
     case visual(code: String, block: MarkdownBlock)
 }
 
+/// A bot's reply as it stands in its conversation: words, each run in a bubble, and components, each on its own between them.
+enum ReplyPiece {
+    case words([MarkdownBlock])
+    case part(BasicPart)
+}
+
 extension Markdown {
+    /// The reply's pieces in the order it was written. The plain paragraph that leads to a component is a piece of its own, apart
+    /// from the words above it; a list, a table or code stays whole where it is. A malformed component is words.
+    static func pieces(_ blocks: [MarkdownBlock]) -> [ReplyPiece] {
+        var out: [ReplyPiece] = [], run: [MarkdownBlock] = []
+        for b in blocks {
+            guard b.style == .code(language: "moss-bot"), b.quoteDepth == 0, b.listDepth == 0,
+                  let part = BasicPart.parse(String(b.text.characters)) else { run.append(b); continue }
+            if run.count > 1, let lead = run.last, lead.style == .paragraph, lead.quoteDepth == 0, lead.listDepth == 0 {
+                out.append(.words(run.dropLast()))
+                run = [lead]
+            }
+            if !run.isEmpty { out.append(.words(run)); run = [] }
+            out.append(.part(part))
+        }
+        if !run.isEmpty { out.append(.words(run)) }
+        return out
+    }
+
     /// Whether a block is an `openui-lang` fence (exactly that tag).
     static func isVisualFence(_ b: MarkdownBlock) -> Bool { b.style == .code(language: VisualLibrary.fenceTag) }
 

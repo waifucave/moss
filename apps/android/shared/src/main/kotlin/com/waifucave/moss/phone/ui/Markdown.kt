@@ -561,8 +561,11 @@ fun markdownText(runs: List<MdInline>, codeBackground: androidx.compose.ui.graph
 
 /** A reply's Markdown, drawn block by block. Colours come from [MossTheme]. */
 @Composable
-fun MarkdownText(text: String, modifier: Modifier = Modifier, speaker: String? = null) {
-    val blocks = androidx.compose.runtime.remember(text) { MarkdownParser.parse(text) }
+fun MarkdownText(text: String, modifier: Modifier = Modifier, speaker: String? = null) =
+    MarkdownBlocks(androidx.compose.runtime.remember(text) { MarkdownParser.parse(text) }, modifier, speaker)
+
+@Composable
+internal fun MarkdownBlocks(blocks: List<MdBlock>, modifier: Modifier = Modifier, speaker: String? = null) {
     // A screen reader says the reply as it reads once drawn, not the Markdown marks.
     val said = if (speaker == null) modifier else modifier.semantics(mergeDescendants = true) {
         contentDescription = "$speaker: ${MarkdownParser.plainText(blocks)}"

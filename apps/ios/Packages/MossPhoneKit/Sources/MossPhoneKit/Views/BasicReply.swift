@@ -51,6 +51,33 @@ enum BasicPart {
     }
 }
 
+/// A choice under a bot's message: the size of the person's own bubble (its text and its padding), a rounded rectangle with a thin
+/// rim in the bot's colour and no fill, a light touch of the colour while the finger is on it.
+struct ChoiceStyle: ButtonStyle {
+    static let radius: CGFloat = 13
+    let accent: String?
+    static func words(_ accent: String?) -> Color { CardPalette.reply(accent, .text) }
+    static func rim(_ accent: String?) -> Color { CardPalette.reply(accent, .figure) }
+    func makeBody(configuration: Configuration) -> some View { Body(accent: accent, configuration: configuration) }
+
+    private struct Body: View {
+        let accent: String?
+        let configuration: Configuration
+        @Environment(\.isEnabled) private var enabled
+        var body: some View {
+            let shape = RoundedRectangle(cornerRadius: ChoiceStyle.radius, style: .continuous)
+            configuration.label
+                .font(.body).multilineTextAlignment(.leading)
+                .foregroundStyle(enabled ? ChoiceStyle.words(accent) : Theme.subtle)
+                .padding(.horizontal, ChatRhythm.horizontal).padding(.vertical, ChatRhythm.vertical)
+                .frame(minHeight: 44)
+                .background(ChoiceStyle.rim(accent).opacity(configuration.isPressed ? 0.14 : 0), in: shape)
+                .overlay { shape.strokeBorder(enabled ? ChoiceStyle.rim(accent) : Color(uiColor: .separator), lineWidth: 1) }
+                .contentShape(shape)
+        }
+    }
+}
+
 struct BasicReplyView: View {
     // Hierarchical secondary inside a button would dim the bot tint as well.
     static var detailColor: Color { Color(uiColor: .label).opacity(0.74) }
@@ -81,7 +108,7 @@ struct BasicReplyView: View {
                                 failed = !accepted
                             }
                         } label: { Text(verbatim: labels[i]).fixedSize(horizontal: false, vertical: true) }
-                        .buttonStyle(.bordered).controlSize(.large)
+                        .buttonStyle(ChoiceStyle(accent: accent))
                         .disabled(context.running || !context.canPress || waiting)
                     }
                 }

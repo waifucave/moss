@@ -15,6 +15,10 @@ struct FakeHostSettings {
     var muted: [String] = []
     var rules: [String] = []
     var secrets: [(name: String, purpose: String, lastUsed: Int64?)] = []
+    /// Each bot's instructions, by its id.
+    var instructions: [String: String] = ["alpha": "Plan our meals for the week and write the shopping list. We don't eat fish."]
+    /// An older MOSS that shows them to a phone and keeps changing them to itself.
+    var keepsInstructions = false
 
     static func sample(_ name: String, now: Int64) -> FakeHostSettings {
         FakeHostSettings(
@@ -105,6 +109,11 @@ struct FakeHostSettings {
             rules.removeAll { $0 == p["rule"] as? String }
             return .json(ruleList)
         case "secret.saved": return .json(secretList)
+        case "bot.instructions.get": return .json(json(["text": instructions[id] ?? ""]))
+        case "bot.instructions.set":
+            if keepsInstructions { throw HostSettingsNotOffered() }
+            instructions[id] = p["text"] as? String ?? ""
+            return .json(done)
         case "secret.remove":
             secrets.removeAll { $0.name == p["name"] as? String }
             return .json(secretList)

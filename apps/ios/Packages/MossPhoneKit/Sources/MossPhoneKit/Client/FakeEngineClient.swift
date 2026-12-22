@@ -855,7 +855,7 @@ public actor FakeEngineClient: EngineClient {
     /// How many bots this phone has made today; the engine allows 5 a day per device and says so in its own words.
     public private(set) var botsMadeToday = 0
     public static let botsPerDay = 5
-    public func createBot(name: String, model: String?) async throws -> Bot {
+    public func createBot(name: String, model: String?, instructions: String?) async throws -> Bot {
         try await maybeFail()
         if botsMadeToday >= Self.botsPerDay {
             throw BotCreateRefused(message: "This phone has made \(Self.botsPerDay) bots today, the most a phone may make in a day. Try again tomorrow, or make it on \(SampleData.computerName).")
@@ -864,6 +864,7 @@ public actor FakeEngineClient: EngineClient {
         let id = "bot_" + String(name.lowercased().filter { $0.isLetter || $0.isNumber }.prefix(12)) + "\(botsCreated.count)"
         let bot = Bot(id: id, name: name, model: model, state: .idle, computer: SampleData.computerName, mainSession: "s_" + id)
         botsCreated.append((name, model))
+        if let instructions { withHost { $0.instructions[id] = instructions } }
         botList.append(bot)
         let hello = ChatMessage(id: "\(id)-1", role: .bot, text: "Hello, I am \(name). What would you like to do?", at: clock())
         conversations[bot.mainSession] = [hello]
@@ -1234,6 +1235,8 @@ public actor FakeEngineClient: EngineClient {
 
     /// Tests: an older MOSS that keeps these pages to its own window.
     public func setHostPagesOffered(_ offered: Bool) { hostPagesOffered = offered }
+    /// Tests: an older MOSS that shows a bot's instructions to a phone and takes no change of them.
+    public func keepInstructions() { withHost { $0.keepsInstructions = true } }
     @discardableResult
     private func withHost<T>(_ work: (inout FakeHostSettings) throws -> T) rethrows -> T {
         let key = activeHostID ?? ""

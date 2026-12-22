@@ -50,4 +50,6 @@ final class MOSSAudits: XCTestCase {
     func testLargestAccessibilitySize_sendFails() throws { try AuditRunner.run(bundleID: bundle, screen: "sendFails", size: "UICTContentSizeCategoryAXXXL", in: self) }
     func testDefaultSize_visualReply() throws { try AuditRunner.run(bundleID: bundle, screen: "visualReply", size: nil, in: self) }
     func testLargestAccessibilitySize_visualReply() throws { try AuditRunner.run(bundleID: bundle, screen: "visualReply", size: "UICTContentSizeCategoryAXXXL", in: self) }
+    func testDefaultSize_choices() throws { try AuditRunner.run(bundleID: bundle, screen: "choices", size: nil, in: self) }
+    func testLargestAccessibilitySize_choices() throws { try AuditRunner.run(bundleID: bundle, screen: "choices", size: "UICTContentSizeCategoryAXXXL", in: self) }
 }
