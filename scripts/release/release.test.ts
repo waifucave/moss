@@ -1081,7 +1081,9 @@ describe("the name scan (scripts/release/name-scan.ts)", () => {
     const dir = mkdtempSync(join(tmpdir(), "moss-name-trailing-"));
     writeFileSync(join(dir, "in.txt"), "inside");
     const tar = join(dir, "a.tar");
-    expect(Bun.spawnSync(["bsdtar", "-cf", tar, "-C", dir, "in.txt"]).exitCode).toBe(0);
+    // One member and no more: a Mac stamps files it writes with an extended attribute (com.apple.provenance), which bsdtar would keep as
+    // two members of their own before the file's (`._in.txt` and a pax header), and the archive would rightly end at 3072.
+    expect(Bun.spawnSync(["bsdtar", "--no-mac-metadata", "--no-xattrs", "-cf", tar, "-C", dir, "in.txt"]).exitCode).toBe(0);
     const tarBytes = new Uint8Array(readFileSync(tar));
     const reader = (b: Uint8Array) => (p: number, n: number): Uint8Array => b.subarray(p, p + n);
     // One header and one data block, then the end-of-archive blocks (bsdtar pads with zeros to its record size).
