@@ -48,11 +48,11 @@ function raised(req: Omit<MossApprovalRequest, "origin"> & { origin?: MossApprov
   return b.get(b.raiseHeld({ origin: "user", ...req } as MossApprovalRequest, () => {})!)!.card as unknown as AnyCard;
 }
 /** The card a bot's call raises, through the real approval check. */
-async function called(tool: string, input: Record<string, unknown>, opts: Parameters<typeof botApprovalCheck>[1] = {}): Promise<AnyCard> {
+async function called(tool: string, input: Record<string, unknown>, opts: Parameters<typeof botApprovalCheck>[1] = {}, over: Partial<MossApprovalRequest> = {}): Promise<AnyCard> {
   let req: MossApprovalRequest | undefined;
   const check = botApprovalCheck({ request: async (r) => { req = r as MossApprovalRequest; return { allowed: false, by: "card" }; } }, opts);
   await check({ kind: "bot", botId: "cook", sessionId: "s_cook", computer: "Beta", level: "ask-risky", paths: { scratch: "/tmp/cook" }, caller: {} } as never, () => "user")(tool, input, { signal: new AbortController().signal, toolUseID: "t1" } as never);
-  return raised(req!);
+  return raised({ ...req!, ...over });
 }
 export const startCard = (backend: string, name?: string): Promise<AnyCard> => called("Agent", {}, {
   hostTools: () => ["Agent"],
@@ -67,6 +67,8 @@ async function direct(): Promise<{ site: string; card: AnyCard }[]> {
   add("approvals/bot-check.ts", await startCard("someones-agent"));
   add("approvals/bot-check.ts", await called("Bash", { command: "git status" }));
   add("approvals/bot-check.ts", await called("Edit", { file_path: "/tmp/cook/a.md", old_string: "one", new_string: "two" }));
+  // The same edit where no answer is kept (a place that asks each time): allow or not, and nothing about "always".
+  add("approvals/bot-check.ts", await called("Edit", { file_path: "/tmp/cook/a.md", old_string: "one", new_string: "two" }, {}, { ruleKey: undefined }));
   add("approvals/bot-check.ts", await called("mcp__notes__add", { title: "Pasta", tags: ["food", "fast"], when: { day: 3, repeat: true } }));
   add("approvals/bot-check.ts", await called("mcp__browser__Browser", { action: "click", ref: "e1" }, { bundledTool: () => "browser" as never, toolPlugin: () => "browser", browserHost: async () => "example.com" }));
   add("browser/service.ts", raised({ kind: "confirm", session: "s_cook", bot: "cook", ...personsBrowserCard("Beta") }));
