@@ -346,6 +346,21 @@ object SampleData {
         options = listOf(CardOption("deny", CardOption.Kind.deny, "No"), CardOption("approve", CardOption.Kind.approve, "Yes")),
     )
 
+    /** Whether a bot may use an app (`approvals/app-access.ts`), one that can run commands, and the mouse and keyboard. */
+    private fun accessCard(n: Int, app: String, row: String, note: String? = null, access: String = "app"): Card {
+        val ask = "Allow Alpha to use $app?"
+        return Card("card_access000$n", "tool", computer = computerName, session = "s_alpha", bot = "alpha", origin = "bot", issuedAt = ago(20), expiresAt = Long.MAX_VALUE, hash = "$n".repeat(64),
+            fields = listOfNotNull("title" to SealedValue.Text(ask), "computer" to SealedValue.Text(computerName), note?.let { "reason" to SealedValue.Text(it) }).toMap(),
+            options = listOf(CardOption("always", CardOption.Kind.approve, "Always allow"), CardOption("session", CardOption.Kind.approve, "Allow until MOSS restarts", more = true),
+                CardOption("once", CardOption.Kind.approve, "Allow once", more = true), CardOption("refuse", CardOption.Kind.deny, "Refuse", more = true)),
+            say = CardSay(ask, mapOf("title" to "Request", "computer" to "Environment", "reason" to "Good to know"), "Always allow counts for all bots and agents.", setOf("title", "computer")),
+            access = access, accessRow = row)
+    }
+    val accessCards = listOf(accessCard(1, "Notebook", "opensky:com.example.notebook"), accessCard(2, "Shell", "opensky:com.example.shell", "This app can run commands."),
+        accessCard(3, "your mouse and keyboard", "opensky:foreground", access = "foreground"))
+    /** A made-up app's icon: a page with lines, 64 px. */
+    const val APP_ICON_PNG = "iVBORw0KGgoAAAANSUhEUgAAAEAAAABACAYAAACqaXHeAAAChklEQVR42u2bS27bMBCGcwMdRUfQtYouqiNo0zpteoqmtdOulPiV7nKIIIkjSqbfcrKZzgDKJqjBoUWLEsEBvqU5///BsJRAOjvz48ePH415fd2HSIykiETAMrLKQpnCUxaPqkXQcihjZLJ4gCQdKP4eyhzUKv/ysg+QOwQ6CmUPjixfYvkSDyih41CH4BgBiQPl30i0yu/3ZYSAY0Q6AlIHBaTM8rsQAUdR3yeU5S5GwFFijoDUYQEpR4B0WIBUCtjttuAyRgVMb//Ch4+frEIZrAmwXf4NowK22y1wOf/63Xp5yqCTmSFgA1yKIofp9BYGV3+sQLspg05mowK6iFLAZrMBl/EC1ALW4DJKAev1GrhM8EfI9lWAMuhkNiqgLfcB1gT0WnAfQBkMC1gBFyEyGE+m0B/8tgLtpgw6mZUCVqsVuIwX4AUoZrlcgssYFTAaTxr7taddrRPQ9CWvEQGLxRK49M4vmrve4y6dbIdgCFgAl9lsBqPRBH71r04K7aBdOtkOYVRAF1EKkHIBLuMFqAVIcBmlgPlcApfhcGz9r0HKoJPZqIC2/D/AmoAvDd4HHIIyGBVQFHPg8vj4BDf4Fbz8ObAC7aYMOpmNCugiXoBq8nwOLsMQUEgEHEVyBKTcA69vRrV/xemMBgWoH5ERoogR4GDqUsbdZ4CYIyDkHvi59612eTqjQQG8x+mFyFMEVNzfP0B6PYQfl/2joM/SGZxdBuA9KFkJiLIsB5egTlrPC+OHEocE6D0sXQkIkDsHylOH494ZyDKBEgQeIKCjUPZ6b408P4sASRDoGJS5Xvl3IiIk7UBxymjupan/iAiRuFokW1BYVlko0+lem/Pjx4+T8w92NWCPwmvNdwAAAABJRU5ErkJggg=="
+
     /**
      * A bot asks to start a coding agent (`approvals/bot-check.ts`), as an engine from before the cards had words sends it: what it
      * asks comes as code, and what "Always" would keep as a table.

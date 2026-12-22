@@ -69,11 +69,12 @@ class CardDrawingTest {
                 fields = e.getJSONArray("drawn").objects().associate { it.getString("name") to value(it.getJSONObject("value")) },
                 options = o.getJSONArray("options").objects().map { x ->
                     CardOption(x.getString("id"), when (x.optString("kind")) { "approve" -> CardOption.Kind.approve; "deny" -> CardOption.Kind.deny; else -> CardOption.Kind.other },
-                        words(x.opt("label")).ifBlank { humanLabel(x.getString("id")) }, x.optString("remember") == "always")
+                        words(x.opt("label")).ifBlank { humanLabel(x.getString("id")) }, x.optString("remember") == "always", x.optBoolean("more"))
                 },
                 children = o.optJSONArray("children")?.objects().orEmpty().map { CardChild(it.getString("id"), words(it.opt("label")), it.optBoolean("checked")) },
                 say = say?.let { s -> CardSay(words(s.opt("ask")), labels?.keys()?.asSequence()?.associateWith { labels.getString(it) }.orEmpty(),
                     s.optString("always").ifBlank { null }, s.optJSONArray("said")?.strings().orEmpty().toSet()) },
+                access = o.optString("access").ifBlank { null }, accessRow = o.optString("accessRow").ifBlank { null },
             ) to e.getJSONArray("drawn").objects().associate { it.getString("name") to it.getString("label") }
         }
         var shown by mutableStateOf(cards[0].first)
@@ -94,6 +95,19 @@ class CardDrawingTest {
             for ((field, label) in labels) assertEquals("$name $field", label, card.fieldLabel(field))
             assertTrue(name, has(hasText(Sealed.visible(card.heading()))))
             for (line in card.headLines()) assertTrue("$name $line", has(hasText(Sealed.visible((card.fields.getValue(line) as SealedValue.Text).text))))
+            // A question about an app is the small card: its question and lines, and its other answers one press away.
+            card.about()?.let { about ->
+                for (line in about.lines) assertTrue("$name $line", has(hasText(Sealed.visible(line))))
+                compose.onNodeWithTag("more-options").performSemanticsAction(SemanticsActions.OnClick)
+                settle()
+                for (option in card.options) {
+                    pressed = null
+                    compose.onNode(hasContentDescription(option.label) and androidx.compose.ui.test.hasClickAction() and androidx.compose.ui.test.isEnabled()).performSemanticsAction(SemanticsActions.OnClick)
+                    compose.waitForIdle()
+                    assertEquals(name, option, pressed)
+                }
+            }
+            if (card.about() != null) continue
             // Each part is on the card: the heading, a line under it, a field, or behind "Show everything".
             val body = card.bodyNames()
             val top = card.headLines().toSet() + (if ((card.fields["title"] as? SealedValue.Text)?.text == card.heading()) setOf("title") else emptySet())

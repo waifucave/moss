@@ -43,6 +43,7 @@ import com.waifucave.moss.phone.model.CardOption
 import com.waifucave.moss.phone.model.SealedValue
 import com.waifucave.moss.phone.model.humanLabel
 import com.waifucave.moss.phone.vm.ARM_MS
+import com.waifucave.moss.phone.vm.AppIcons
 import com.waifucave.moss.phone.vm.CardNote
 import com.waifucave.moss.phone.vm.CardsModel
 import kotlinx.coroutines.delay
@@ -234,7 +235,10 @@ fun CardView(
     onBoxSeen: (String) -> Unit = {},
     /** The bot's own colour (`CardPalette`), which its card's approvals wear as its other cards do; null: the plain one. */
     accent: String? = null,
+    /** The icons of the apps such cards ask about (`CardsModel.icons`). */
+    icons: AppIcons? = null,
 ) {
+    card.about()?.let { return AccessCard(card, it, icons, busy, note, onAnswer, onSettle, modifier, wait, waitKey, onScrolled, refusal, accent) }
     val c = MossTheme.colors
     val tint = accent?.let { CardPalette.colour(it, c.dark) }
     var everything by remember(card.id, card.hash) { mutableStateOf(false) }
@@ -586,7 +590,7 @@ fun NeedsYouScreen(model: CardsModel, who: (Card) -> String, only: String? = nul
                                 changed = card.id in model.changed, wait = model.waitLeft(card), waitKey = model.armedAt[card.id], onOpen = { f -> model.open(card, f) },
                                 onScrolled = { o, e -> model.scrolled(card, o, e) }, refusal = model.refusals[card.id],
                                 ticked = { model.isTicked(it, card) }, onTick = { model.toggle(it, card) },
-                                boxesSeen = model.boxesSeen[card.id + "#" + card.hash] ?: emptySet(), onBoxSeen = { model.boxSeen(it, card) }, accent = accent(card))
+                                boxesSeen = model.boxesSeen[card.id + "#" + card.hash] ?: emptySet(), onBoxSeen = { model.boxSeen(it, card) }, accent = accent(card), icons = model.icons)
                         }
                     }
                 }

@@ -64,7 +64,7 @@ object Decode {
         val options = o["options"].arr().mapNotNull { op ->
             val oid = op["id"].str()?.ifEmpty { null } ?: run { unreadable = "One of its answers came without a name."; return@mapNotNull null }
             val k = when (op["kind"].str()) { "approve" -> CardOption.Kind.approve; "deny" -> CardOption.Kind.deny; else -> CardOption.Kind.other }
-            CardOption(oid, k, clean(text(op["label"])?.ifBlank { null } ?: humanLabel(oid)), op["remember"].str() == "always")
+            CardOption(oid, k, clean(text(op["label"])?.ifBlank { null } ?: humanLabel(oid)), op["remember"].str() == "always", (op["more"] as? JsonPrimitive)?.booleanOrNull == true)
         }
         val children = o["children"].arr().mapNotNull { ch ->
             val cid = ch["id"].str()?.ifEmpty { null } ?: run { unreadable = "One of its boxes came without a name."; return@mapNotNull null }
@@ -79,7 +79,7 @@ object Decode {
         return Card(
             id = id, kind = o["kind"].str() ?: "", computer = o["computer"].str()?.let(clean), session = o["session"].str(), bot = o["bot"].str(), origin = o["origin"].str(),
             issuedAt = o["issuedAt"].long() ?: 0, expiresAt = o["expiresAt"].long() ?: Long.MAX_VALUE, hash = hash, fields = fields, options = options,
-            children = children, say = say, unreadable = unreadable,
+            children = children, say = say, unreadable = unreadable, access = o["access"].str(), accessRow = o["accessRow"].str(),
         )
     }
 
