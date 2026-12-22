@@ -2655,6 +2655,12 @@ jobs:
         env:
           NODE_AUTH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
+      # The browser-only OpenSky plugin's runtime at its pin, checked against the pin's SHA-256 before it is
+      # unpacked (as the workspaces jobs fetch it): these engines run from the checkout, so without it the
+      # plugin's launcher finds no runtime folder and the server never lists.
+      - name: OpenSky's runtime, for the browser-only plugin's server rows
+        run: bun plugins/moss/plugins/opensky-browser/scripts/fetch-runtime.ts
+
       # The `computers` unit's link sidecar (lane XC), as on macOS above.
       - uses: dtolnay/rust-toolchain@b725eda525362e7cf34af9a7243cac1e3f01a7ec # stable branch; the version is RUST_TOOLCHAIN
         if: matrix.unit == 'computers'
@@ -2886,6 +2892,12 @@ jobs:
         run: bash scripts/ci/bun-install-retry.sh --frozen-lockfile
         env:
           NODE_AUTH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+      # The browser-only OpenSky plugin's runtime at its pin, checked against the pin's SHA-256 before it is
+      # unpacked (as the workspaces jobs fetch it): these engines run from the checkout, so without it the
+      # plugin's launcher finds no runtime folder and the server never lists.
+      - name: OpenSky's runtime, for the browser-only plugin's server rows
+        run: bun plugins/moss/plugins/opensky-browser/scripts/fetch-runtime.ts
 
       # MOSS's coding agent on Windows starts only once `moss-core sandbox setup` has been run (the fence's pool of principals and its launcher), as the
       # windows-fence workflow's e2e job runs it. The units that never start an agent skip it.

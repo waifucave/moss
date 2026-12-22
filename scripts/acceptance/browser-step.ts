@@ -9,7 +9,7 @@ import { spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { cpus, loadavg } from "node:os";
-import { callTurn, sleep, toSessionTab, treeDocs, until, waitToolListed, type ExampleCtx } from "./example-steps";
+import { callTurn, pluginsListing, sleep, toSessionTab, treeDocs, until, waitToolListed, type ExampleCtx } from "./example-steps";
 import { dumpFrames, ensureCodingSession, toCodingSession } from "./ui-steps";
 import { F5_IDS, f5Wrong, SURF_TOOL, writeF5, type F5Seen } from "./f5-step";
 import { linesSince } from "./log-since";
@@ -21,6 +21,7 @@ import { scaled } from "./time-scale";
 
 export const BROWSER_STEP = "a code session's Browser tool opens a fixture page in its own tab (drawn offscreen), reads its text and elements, takes a picture, navigates it (one tab), reaches a loopback address (a code session's tab may; a bot's never), and its first click on a site raises one card (Always allow kept for that site), its next click there raises none, and a click on another site asks again; the bundled panel's layer lists that tab, shows it, hears the change as an event and hides it; the diff panel's layer reads a coding session's changed and new file and the column's layer its outputs, context and connectors; and the usage plugin's layer reads the session's counted tokens, which its Settings section and island tab draw; F5: a folder plugin's own Browser tool drives the session's tab, a folder live view lists, shows and hides it with no press and navigates only on a real press, a folder background part is refused the browser, and a folder terminal opens and speaks, its own write refused";
 
+export const OPENsky_BROWSER_STEP = "a bot uses MOSS's built-in browser through OpenSky's js tool: it opens the fixture page in its own tab, chooses a country in its drop-down, clicks its button, and reads both changes back";
 export const FIXTURE_NAME = "browser-fixture.test";
 /** A second name for the same server: another site, as the browser and the approval judge it. */
 export const OTHER_NAME = "browser-other.test";
@@ -45,6 +46,7 @@ const HOME = `<!doctype html><meta charset="utf-8"><title>Browser fixture home</
 <p>This page is served by the acceptance run, nothing else.</p>
 <a href="/second">Go to the second page</a>
 <form onsubmit="return false"><label>Name <input aria-label="Name" type="text"></label><button type="button" onclick="document.getElementById('said').textContent='hello was clicked'">Say hello</button></form>
+<label>Country <select aria-label="Country" id="country" onchange="document.getElementById('said').textContent+=' country:'+this.value"><option value="">Choose</option><option value="ca">Canada</option><option value="us">United States</option></select></label>
 <p id="said"></p>`;
 /** The device row's page: what the page itself reports of the browser it runs in, as plain words a read of the page gives
  *  back. `navigator.userAgentData` exists only on a secure origin, which http://127.0.0.1 is. */
@@ -88,6 +90,36 @@ export interface PanelLink {
   /** The `core.event`s of `type` heard so far. */
   heard(type: string): { type: string; tab?: { id: string; place?: string }; watch?: string; value?: { method?: string; params?: unknown }; ended?: { reason?: string } }[];
   close(): void;
+}
+
+/** The bot's own turn through OpenSky's js tool on the built-in browser attach (`builtin`): the same
+ *  tabs the Browser tool drives, through the daemon's attach broker, with no Browser tool in the turn.
+ *  Where no OpenSky plugin lists js (a macOS source run, whose helper app this checkout never builds),
+ *  the row says so and passes: the Linux headless run is where it proves the path. */
+export async function openskyBrowserStep(ctx: ExampleCtx, session: string, fixture: BrowserFixture): Promise<string> {
+  let listed = false;
+  try {
+    await until("a plugin to list js to the bots (tool.permissions)", scaled(20_000), async () => ((await pluginsListing(ctx, "js").catch(() => [])).length > 0 ? true : undefined));
+    listed = true;
+  } catch { /* not listed here: said below */ }
+  if (!listed) return "not run: no OpenSky plugin lists js in this run (on a macOS source run its helper app is not built)";
+  const code = [
+    'const browser = await cua.browsers.get("builtin");',
+    `const tab = await browser.tabs.new(${JSON.stringify(fixture.url)});`,
+    "const before = await tab.snapshot();",
+    'const m = /\\[(\\d+)\\] button "Say hello"/.exec(before);',
+    'if (!m) throw new Error("no Say hello button in snapshot: " + before.slice(0, 300));',
+    "await tab.click({ element_index: Number(m[1]) });",
+    'await tab.select({ selector: "#country" }, "Canada");',
+    "nodeRepl.write(await tab.snapshot());",
+  ].join("\n");
+  const r = await callTurn(ctx, session, "cua_repl__js", { code }, { always: true });
+  const text = r.result.text.replace(/\s+/g, " ").trim();
+  if (r.result.isError || !/hello was clicked/.test(text) || !/country:ca/.test(text)) {
+    fail(`the bot's js turn on the built-in browser: ${text.slice(0, 500)}`);
+  }
+  if (!fixture.seen.some((s) => s.path === "/")) fail("the fixture saw no page request: the built-in tab did not load it");
+  return "opened the fixture page through js, clicked its button, chose Canada in its drop-down, and read both changes back";
 }
 
 export async function browserStep(ctx: ExampleCtx, session: string, fixture: BrowserFixture, openLayer?: (pluginId: string) => Promise<PanelLink>, codeSession: string = session): Promise<string> {

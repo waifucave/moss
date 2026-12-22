@@ -5,7 +5,7 @@
 // tabs over it. Same service, so everything the Browser tool had comes with it: the panel's live view
 // and take-over, the phone's watching and taking over, tabs on other environments, a bot's own
 // sign-ins (its partition), and the hand-back.
-import { existsSync } from "node:fs";
+import { stat } from "node:fs/promises";
 import { connect, type Socket } from "node:net";
 import { checkDangerousDomain, dangerousDomainRefusal } from "../agent/tools/page-core";
 import { BrowserError } from "./policy";
@@ -331,7 +331,7 @@ export function startBrowserAttach(deps: BrowserAttachDeps): { close(): Promise<
         if (closed) return;
         // No plugin listening here costs a stat, not a connection attempt a second: only a socket
         // that is there is connected to (on Windows the pipe's refusal is the only signal there is).
-        if (process.platform !== "win32" && !existsSync(candidate)) continue;
+        if (process.platform !== "win32" && !(await stat(candidate).then(() => true).catch(() => false))) continue;
         attempted = true;
         const target = process.platform === "win32" ? builtinPipeName(candidate) : candidate;
         const conn: Socket | undefined = await new Promise((resolve) => {

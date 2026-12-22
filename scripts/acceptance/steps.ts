@@ -42,7 +42,7 @@ import { API_AREAS_STEP } from "./api-areas-step";
 import { FEED_STEP } from "./feed-step";
 import { MANIFEST_FIELDS_STEP } from "./manifest-fields-step";
 import { CODE_ADAPTER_STEP, OAUTH_SIGN_IN_STEP, THIRD_PARTY_MODEL_STEP } from "./code-adapter-step";
-import { BROWSER_STEP, DEVICE_STEP } from "./browser-step";
+import { BROWSER_STEP, DEVICE_STEP, OPENsky_BROWSER_STEP } from "./browser-step";
 import { SCHEDULED_ROUTINE_STEP } from "./routine-schedule-step";
 import { KEEP_STEPS, UPGRADE_KEPT_STEPS } from "./upgrade-kept-step";
 import { BOT_RECORDS_STEP } from "./bot-records-step";
@@ -123,6 +123,7 @@ export const FULL_STEPS = [
   STAGE_COPY_STEP,
   MOCHI_MAKER_STEP,
   BROWSER_STEP,
+  OPENsky_BROWSER_STEP,
   DEVICE_STEP,
   "each boot lists the bundled web tools within 5 s and offers them; an installed plugin's server lists too",
   "the bot's WebSearch reaches the fake search backend; nothing leaves the machine",
