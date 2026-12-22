@@ -204,7 +204,7 @@ public struct SideDrawer<Sidebar: View, Content: View>: View {
                 if UIApplication.shared.applicationState == .active { impact.prepare() }
                 settling = true
                 #if DEBUG
-                FaceProbe.shared.panel(moving: true)
+                FaceProbe.shared.panel(moving: true, open: isOpen)
                 #endif
                 withAnimation(reduceMotion ? .easeInOut(duration: 0.2) : .smooth(duration: 0.32),
                               completionCriteria: .logicallyComplete) {
@@ -213,7 +213,7 @@ public struct SideDrawer<Sidebar: View, Content: View>: View {
                     guard request == snapID else { return }
                     settling = false
                     #if DEBUG
-                    FaceProbe.shared.panel(moving: false)
+                    FaceProbe.shared.panel(moving: false, open: isOpen)
                     #endif
                     guard open == isOpen, UIApplication.shared.applicationState == .active else { return }
                     impact.impactOccurred()

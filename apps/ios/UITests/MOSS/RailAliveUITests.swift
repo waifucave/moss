@@ -74,14 +74,12 @@ final class RailAliveUITests: XCTestCase {
         XCTAssertTrue(report.waitForExistence(timeout: 30))
         Thread.sleep(forTimeInterval: 6)
         print("IW FACE closed: \(report.label)")
-        for _ in 0..<3 { open(app); Thread.sleep(forTimeInterval: 2); close(app); Thread.sleep(forTimeInterval: 1) }
-        open(app)
-        Thread.sleep(forTimeInterval: 8)
-        close(app)
+        // In turns, so that whatever else the machine does falls on both.
+        for _ in 0..<4 { open(app); Thread.sleep(forTimeInterval: 8); close(app); Thread.sleep(forTimeInterval: 8) }
         XCTAssertTrue(report.waitForExistence(timeout: 10))
-        print("IW FACE open: \(report.label)")
-        Thread.sleep(forTimeInterval: 6)
-        print("IW FACE closed again: \(report.label)")
+        open(app); close(app)
+        Thread.sleep(forTimeInterval: 5)
+        print("IW FACE open and shut in turns: \(report.label)")
         XCTAssertTrue(report.label.contains(" faces=1 "), "closed, only the bot at the top of the chat is worked out")
     }
 
