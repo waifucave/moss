@@ -51,9 +51,9 @@ internal val replyPrograms = mapOf(
 
 @Composable
 internal fun ReplyGallery(page: String) {
-    val custom = page.contains("-custom-")
-    val name = if (custom) "Fern" else "Juniper"
-    val face = BotFaceSpec(shape = "tile", color = if (custom) "#22765B" else "coral", eyes = "round")
+    val custom = page.contains("-custom-"); val neutral = page.contains("-ink-")
+    val name = if (custom || neutral) "Fern" else "Juniper"
+    val face = BotFaceSpec(shape = "tile", color = if (neutral) "ink" else if (custom) "#22765B" else "coral", eyes = "round")
     val blocks = remember { ReplyBlocks() }
     DisposableEffect(blocks) { onDispose { blocks.close() } }
     Column(Modifier.fillMaxSize().background(MossTheme.colors.background).padding(20.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {

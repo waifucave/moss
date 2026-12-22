@@ -228,8 +228,15 @@ async function shipWith(src: string, out: string, o: ShipOptions, natives: Nativ
     }
     for (const prog of programs(m, unit.base, (rel) => existsSync(join(src, ...rel.split("/"))), problems)) {
       const arg = prog.args[prog.at]!;
-      const r = await build(arg, prog.side);
-      if (r) prog.args[prog.at] = r.rel.slice(unit.base.length);
+      const prefixed = arg.startsWith("${plugin}/");
+      const stripped = prefixed ? arg.slice("${plugin}/".length) : arg;
+      // A program file in a `botCode` folder ships as it is, like the rest of that folder (its
+      // computed loads are that runtime's own work, as `copiedScriptProblems` already allows): the
+      // argument stays exactly as the manifest wrote it.
+      const rel = `${unit.base}${stripped}`;
+      if (botCodeFolders(units).some((f) => rel === f || rel.startsWith(`${f}/`))) continue;
+      const r = await build(stripped, prog.side);
+      if (r) prog.args[prog.at] = (prefixed ? "${plugin}/" : "") + r.rel.slice(unit.base.length);
     }
     if (o.bundled === true) m.built = true;
   }
@@ -383,7 +390,12 @@ function programs(m: Json, base: string, exists: (rel: string) => boolean, probl
     const side: BuildSide = cmd === "node" ? "node" : "bun";
     const args = (Array.isArray(e.args) ? e.args : []) as unknown[];
     const fail = (why: string) => problems.push(`${base}${MANIFEST_FILE}: ${where} runs ${cmd} ${args.map(String).join(" ")}: ${why}`);
-    const own = (a: string) => CODE_FILE.test(a) && !a.startsWith("/") && !/^[A-Za-z]:/.test(a) && !a.split("/").includes("..") && exists(`${base}${a.replace(/^\.\//, "")}`);
+    // A `${plugin}/…` program path (filled at spawn with the plugin's folder, the working folder being
+    // its data folder) names this plugin's own file exactly as the bare relative path does.
+    const own = (a: string) => {
+      const rel = a.startsWith("${plugin}/") ? a.slice("${plugin}/".length) : a;
+      return CODE_FILE.test(rel) && !rel.startsWith("/") && !/^[A-Za-z]:/.test(rel) && !rel.split("/").includes("..") && exists(`${base}${rel.replace(/^\.\//, "")}`);
+    };
     const found: { args: string[]; at: number; side: BuildSide }[] = [];
     let i = 0;
     let ok = true;

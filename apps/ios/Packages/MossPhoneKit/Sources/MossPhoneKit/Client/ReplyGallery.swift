@@ -41,9 +41,9 @@ struct ReplyGallery: View {
     ]
 
     var body: some View {
-        let custom = page.contains("-custom-")
-        let name = custom ? "Fern" : "Juniper"
-        let face = BotFaceSpec(shape: "tile", color: custom ? "#22765B" : "coral", eyes: "round")
+        let custom = page.contains("-custom-"), neutral = page.contains("-ink-")
+        let name = custom || neutral ? "Fern" : "Juniper"
+        let face = BotFaceSpec(shape: "tile", color: neutral ? "ink" : custom ? "#22765B" : "coral", eyes: "round")
         let program = Self.programs[String(page.split(separator: "-").last ?? "")] ?? ""
         ScrollView {
             VStack(alignment: .leading, spacing: 16) {

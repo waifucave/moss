@@ -650,9 +650,9 @@ struct MessageRow: View {
                 Text(parts.body)
                     .padding(.horizontal, style.hasBubble ? ChatRhythm.horizontal : 15)
                     .padding(.vertical, style.hasBubble ? ChatRhythm.vertical : 11)
-                    // In a bot's conversation the person's bubble wears the bot's face colour (black words, as every fill of the ten has);
+                    // In a bot's conversation the person's bubble wears the bot's face colour (black words, as every fill of the ten has; the neutral one's flip);
                     // a coding session has no face colour and keeps the neutral bubble.
-                    .foregroundStyle(visual?.accent == nil ? Theme.userBubbleText : CardPalette.ink)
+                    .foregroundStyle(visual?.accent.map { CardPalette.ink(on: $0) } ?? Theme.userBubbleText)
                     .background(visual?.accent.map { CardPalette.color($0) } ?? Theme.userBubble, in: RoundedRectangle(cornerRadius: style.hasBubble ? ChatRhythm.radius : 20, style: .continuous))
                 if let mark {
                     DeliveryMarkView(mark: mark)

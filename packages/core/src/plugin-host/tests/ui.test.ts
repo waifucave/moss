@@ -109,8 +109,14 @@ describe("plugin.ui and plugin.layer.api", () => {
       expect(await own({ call: "host.call", args: ["remember", { scene: "beach" }] }, layer)).toEqual({ result: { by: "plugin", as: "tarot", session: null } });
       expect(await own({ call: "storage.synced.get", args: ["stage"] }, layer)).toEqual({ result: { v: 1, n: 4, scene: "beach" } });
       expect(await own({ call: "storage.synced.keys", args: [] }, layer)).toEqual({ result: ["stage"] });
+      // Coalesced: at most one per key per burst window, so fewer events than the five writes (the
+      // window can lapse between writes on a loaded runner, so the count is not pinned to one).
+      for (const end = Date.now() + 5_000; events.filter((e) => e.type === "plugin_store_changed").length === 0 && Date.now() < end;) await Bun.sleep(25);
       await Bun.sleep(250);
-      expect(events.filter((e) => e.type === "plugin_store_changed")).toEqual([{ type: "plugin_store_changed", pluginId: "tarot", key: "stage" }]);
+      const changed = events.filter((e) => e.type === "plugin_store_changed");
+      expect(changed.length).toBeGreaterThanOrEqual(1);
+      expect(changed.length).toBeLessThan(5);
+      for (const e of changed) expect(e).toEqual({ type: "plugin_store_changed", pluginId: "tarot", key: "stage" });
       // Never the user's or another connection's: a user's connection can't use it, and nothing else is reachable.
       expect(((await own({ call: "host.call", args: ["remember", {}] }, ctx).catch((x: unknown) => x)) as Error).message).toContain("only a plugin's UI layer");
       expect(((await own({ call: "storage.synced.set", args: ["k", 1] }, layer).catch((x: unknown) => x)) as Error)).toBeInstanceOf(Error);

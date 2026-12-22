@@ -27,7 +27,7 @@ import { CALLBACK_KEY, type DragOffer, type LayerBridge, type LayerMessage, type
 import { EMPTY_STRINGS, translate } from "./strings";
 import type { BotFaceProps } from "./marks";
 export { AgentMark, SessionIdentity } from "./SessionIdentity";
-import { FaceCanvas, makeBot } from "./faces";
+import { FaceCanvas, faceCss, makeBot } from "./faces";
 
 export * from "./bridge";
 // The question mark beside a title (./HelpMark): the text a person does not need to choose, on hover, focus and press.
@@ -1854,10 +1854,10 @@ export function BotFace({ bot, name, face, size = 40, state = "idle" }: BotFaceP
 
 /** A bot's face as MOSS's faces kit resolves it, for a part that shows something in the face's own colour beside it (the
  *  session canvas paints a bot's light and lines this colour): from its name and its record's pins (`bot.records`), any
- *  trait left out drawn from the name, as `BotFace` draws it. Pure: the kit's own `makeBot`, no rules of its own. */
+ *  trait left out drawn from the name, as `BotFace` draws it. `color` is a CSS colour: the neutral bot's (`ink`) is black in light and white in dark. Pure: the kit's own `makeBot`, no rules of its own. */
 export function botFaceLook(name: string, face?: BotFaceProps["face"]): { shape: string; colorName: string; color: string; eyes: string; temper: string } {
   const b = makeBot(name, (face ?? {}) as Parameters<typeof makeBot>[1]);
-  return { shape: b.shape, colorName: b.colorName, color: b.color, eyes: b.eye.kind, temper: b.temper };
+  return { shape: b.shape, colorName: b.colorName, color: faceCss(b), eyes: b.eye.kind, temper: b.temper };
 }
 
 /** The display names of the agent backends (`agent.backends`), for a part that shows which agent a session runs on: a

@@ -309,7 +309,13 @@ val PICTURES = listOf(
 } + replyPrograms.keys.flatMap { page ->
     listOf(moss("catalogue-$page", FakeLaunch.of(Screen.conversation, scenario = Scenario.quiet, openID = "alpha")),
         code("catalogue-$page", FakeLaunch.of(Screen.session, scenario = Scenario.quiet, openID = "c2")))
-} + listOf("coral", "custom").flatMap { pin ->
+} + listOf("idle", "asleep", "done").map { mood ->
+    // The neutral bot (black in light mode, white in dark) between two others, in every material.
+    moss("materials-$mood-ink", FakeLaunch.of(scenario = Scenario.quiet))
+} + listOf(
+    moss("ink-rail", FakeLaunch.of(scenario = Scenario.multiHost), press = "Open the side panel"),
+    moss("ink-chat", FakeLaunch.of(Screen.conversation, scenario = Scenario.quiet, openID = "juniper")),
+) + listOf("coral", "custom", "ink").flatMap { pin ->
     replyPrograms.keys.map { page -> moss("reply-$pin-$page", FakeLaunch.of(scenario = Scenario.quiet)) }
 } + listOf(Daybreak.Reaching, Daybreak.Waiting, Daybreak.Offline, Daybreak.Unavailable).flatMap { phase ->
     val launch = FakeLaunch.of(scenario = Scenario.multiHost)
@@ -387,7 +393,7 @@ class PicturesTest(private val picture: Picture, private val dark: Boolean) {
                         val mood = BotMood.valueOf(picture.name.removePrefix("moss-materials-").substringBefore("-"))
                         MossTheme(dark) {
                             CompositionLocalProvider(LocalStill provides true, LocalFaceSampleSteps provides 82) {
-                                MaterialSheet(materials, mood, picture.name.endsWith("-a"))
+                                MaterialSheet(materials, mood, picture.name.substringAfterLast("-"))
                             }
                         }
                         return@Themed
@@ -412,6 +418,13 @@ class PicturesTest(private val picture: Picture, private val dark: Boolean) {
                     }
                     val client = remember {
                         sampleClient.also { fake ->
+                            if (picture.name.startsWith("moss-ink-")) fake.setFace("juniper", BotFaceSpec(shape = "tile", color = "ink", eyes = "round"))
+                            if (picture.name == "moss-ink-chat") {
+                                val now = com.waifucave.moss.phone.client.SampleData.now
+                                fake.setConversation("s_juniper", listOf(
+                                    ChatMessage("s_juniper#1", MessageRole.user, "Help me plan a morning walk before work.", now - 90000),
+                                    ChatMessage("s_juniper#2", MessageRole.bot, "I can fit a loop along the river into your morning.", now - 60000)))
+                            }
                             if (picture.name.startsWith("moss-basic-") && picture.name.substringAfterLast('-') in basicSamples)
                                 fake.setConversation("s_alpha", basicMessages(picture.name.substringAfterLast('-')))
                             if (picture.name.startsWith("code-widgets-")) {
@@ -553,17 +566,22 @@ internal fun Themed(dark: Boolean, fontScale: Float, content: @Composable () -> 
 }
 
 @Composable
-private fun MaterialSheet(choices: List<SettingChoice>, mood: BotMood, first: Boolean) {
-    val bodies = if (first) listOf("tile" to "coral", "drop" to "gold") else listOf("dome" to "mint", "loaf" to "orchid")
+private fun MaterialSheet(choices: List<SettingChoice>, mood: BotMood, sheet: String) {
+    val bodies = when (sheet) {
+        "a" -> listOf("tile" to "coral", "drop" to "gold")
+        "ink" -> listOf("tile" to "coral", "dome" to "ink", "drop" to "sky")
+        else -> listOf("dome" to "mint", "loaf" to "orchid")
+    }
+    val size = if (sheet == "ink") 78 else 120
     Column(Modifier.fillMaxSize().background(MossTheme.colors.background),
         horizontalAlignment = androidx.compose.ui.Alignment.CenterHorizontally, verticalArrangement = Arrangement.SpaceEvenly) {
-        Text("Living bots · ${mood.name} · 120 + 24", color = MossTheme.colors.text)
+        Text("Living bots · ${mood.name} · $size + 24", color = MossTheme.colors.text)
         choices.forEach { choice ->
             Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 Text(choice.title, Modifier.width(54.dp), color = MossTheme.colors.text)
                 bodies.forEach { (shape, color) ->
                     val face = BotFaceSpec(shape, color, "round", "steady", material = choice.value.editableText)
-                    BotFace(shape, face, mood, 120.dp)
+                    BotFace(shape, face, mood, size.dp)
                     BotFace(shape, face, mood, 24.dp)
                 }
             }

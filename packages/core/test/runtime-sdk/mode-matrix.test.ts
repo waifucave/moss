@@ -667,7 +667,7 @@ test("FAIL CLOSED (review): `toolSurfaceViolations` names a built-in the child o
   expect(toolSurfaceViolations([...honest, "Edit", "Agent", "SomeFutureBuiltin"], allowed, CAPABILITY_PLAIN_NAMES)).toEqual(["Edit", "Agent", "SomeFutureBuiltin"]);
   // Code states no allowed list: nothing to check.
   expect(toolSurfaceViolations(["Edit", "Agent"], undefined, CAPABILITY_PLAIN_NAMES)).toEqual([]);
-  expect([...CAPABILITY_PLAIN_NAMES].sort()).toEqual(["Browser", "Computer", "ComputerV2", "ListSessions", "SpawnSession"]);
+  expect([...CAPABILITY_PLAIN_NAMES].sort()).toEqual(["Computer", "ComputerV2", "ListSessions", "SpawnSession"]); // Browser left with the Browser tool (2026-12-22)
 });
 
 test("`Options.legacyToolNames` carries the daemon's retired Search under its old name in every mode", () => {
@@ -783,8 +783,8 @@ test("a real MOSS child ALSO advertises the moss.mcp six — the union is Task 1
     [...new Set([...MOSS_ADVERTISED_TOOLS_0_0_4_BASE, ...MOSS_ADVERTISED_MCP_TOOLS_0_0_4])].sort(),
   );
   expect(MOSS_ADVERTISED_TOOLS_0_0_4).toHaveLength(37);
-  // …and of the six, chat's allowed list names only ToolSearch (Browser, an MCP tool, loads through
-  // it); the resource bookkeeping tools are not chat's, and WaitForMcpServers is the ToolSearch-off twin.
+  // …and of the six, chat's allowed list names only ToolSearch (the MCP tools load through it);
+  // the resource bookkeeping tools are not chat's, and WaitForMcpServers is the ToolSearch-off twin.
   for (const t of MOSS_ADVERTISED_MCP_TOOLS_0_0_4) expect(toolsFor("chat", MOSS_LEG_WITH_EXA)!.includes(t)).toBe(t === "ToolSearch");
 });
 
@@ -860,14 +860,16 @@ test("the mcp__moss__ strip is refused for any server key that is not one of MOS
 });
 
 test("LIVE calls strip only the keys the incarnation built (2026-10-01 review); replay strips every key", () => {
-  const live = new Set(["sessions", "browser", "office", "lsp", "external"]);
+  const live = new Set(["sessions", "office", "lsp", "external"]);
   // A retired key and an unbuilt one (computer use off) stay ordinary MCP names on a live call…
   expect(hostToolNameFor("mcp__moss__research__Search", live)).toBeUndefined();
   expect(hostToolNameFor("mcp__moss__web__web_fetch", live)).toBeUndefined();
   expect(hostToolNameFor("mcp__moss__computer__computer", live)).toBeUndefined();
   expect(gateClassFor("mcp__moss__research__Search", live)).toBe("mcp__moss__research__Search");
   // …a built one strips as ever, and so does every key on replay (no `liveKeys`).
-  expect(hostToolNameFor("mcp__moss__browser__browser", live)).toBe("browser");
+  // `browser` is retired with the Browser tool (2026-12-22): not built on a live call any more…
+    expect(hostToolNameFor("mcp__moss__browser__browser", live)).toBeUndefined();
+    expect(hostToolNameFor("mcp__moss__office__docs", live)).toBe("docs");
   expect(hostToolNameFor("mcp__moss__research__Search")).toBe("Search");
   expect(hostToolNameFor("mcp__moss__computer__computer")).toBe("computer");
   // Plain names do not depend on it.
@@ -890,7 +892,7 @@ test("the strip names EXACT tools: every capability tool strips, and a forged `s
 });
 
 test("the session driver's live keys are the built servers' keys, read off their `moss__<key>` names", () => {
-  expect([...capabilityKeysOf({ moss__sessions: {}, moss__browser: {}, other: {}, moss__: {} } as never)].sort()).toEqual(["browser", "sessions"]);
+  expect([...capabilityKeysOf({ moss__sessions: {}, moss__office: {}, other: {}, moss__: {} } as never)].sort()).toEqual(["office", "sessions"]);
 });
 
 test("a spoofed capability name gets the EXTERNAL class, not READ_ONLY", async () => {

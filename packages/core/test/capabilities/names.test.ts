@@ -1,7 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { CORE_BRAND } from "../../src/runtime-sdk/brand";
 import type { ToolDefinition } from "../../src/agent/tools/registry";
-import { browserToolDefs } from "../../src/agent/tools/browser";
 import { computerToolDefs } from "../../src/agent/tools/computer";
 import { computerV2ToolDefs } from "../../src/capabilities/computer-v2";
 import { docsToolDefs } from "../../src/agent/tools/docs";
@@ -43,8 +42,6 @@ const CANONICAL_NAMES = [
   "mcp__moss__computer__computer",
   // ComputerV2 (2026-10-08): the script-based computer tool, built instead of `computer`.
   "mcp__moss__computer_v2__script",
-  // WS-06 §5 `mcp__moss__browser`.
-  "mcp__moss__browser__browser",
   // WS-06 §5 `mcp__moss__docs` / `sheets` / `slides`, folded onto ONE `office` server (P8b-12).
   "mcp__moss__office__docs",
   "mcp__moss__office__sheets",
@@ -75,7 +72,7 @@ describe("capabilityToolName (P8b-12)", () => {
   });
 
   test("the RETIRED server names stay reserved: their old tool spellings still strip to host names", () => {
-    expect([...RETIRED_CAPABILITY_SERVER_KEYS].sort()).toEqual(["research", "web"]);
+    expect([...RETIRED_CAPABILITY_SERVER_KEYS].sort()).toEqual(["browser", "research", "web"]);
     for (const key of RETIRED_CAPABILITY_SERVER_KEYS) {
       expect(CAPABILITY_SERVER_KEYS as readonly string[]).not.toContain(key);
       expect(reservedMcpServerNames().has(capabilityServerName(key))).toBe(true);
@@ -122,7 +119,6 @@ describe("MOSS_CAPABILITY_TOOLS", () => {
       sessions: [...sessionSpawnToolDefs(), ...listSessionsToolDefs({ store: { list: () => [], lastEventTs: () => 0, transcriptPath: () => "" } } as never)],
       computer: computerToolDefs(),
       computer_v2: computerV2ToolDefs({ sessionId: "s", model: "winter-test/echo" }, {}),
-      browser: browserToolDefs({ tabs: () => ({ tabs: [], activeTabId: undefined }) as never, openTab: () => "t", ...panel }),
       office: [
         ...docsToolDefs({ ...panel, dirsOf: () => [] as never }),
         ...sheetsToolDefs({ ...panel, dirsOf: () => [] as never }),
@@ -160,7 +156,6 @@ describe("MOSS_CAPABILITY_TOOLS", () => {
     // ManageSession was removed from Dispatch (user ruling 2026-10-02).
     expect(t["mcp__moss__sessions__manage_session"]).toBeUndefined();
     expect(t["mcp__moss__computer__computer"]).toEqual({ modes: ["code", "dispatch"], plainName: "Computer", lane: "computer" });
-    expect(t["mcp__moss__browser__browser"]).toEqual({ modes: ["code", "dispatch", "chat"], plainName: "Browser", lane: "browser" });
     for (const tool of ["docs", "sheets", "slides"]) {
       expect(t[`mcp__moss__office__${tool}`]).toEqual({ modes: ["code"] });
     }
@@ -170,7 +165,7 @@ describe("MOSS_CAPABILITY_TOOLS", () => {
       expect(t[gone], `${gone} is retired and must not be in the table`).toBeUndefined();
     }
     // The name the child knows each by.
-    expect(capabilityAdvertisedName("mcp__moss__browser__browser")).toBe("Browser");
+    expect(MOSS_CAPABILITY_TOOLS).not.toHaveProperty("mcp__moss__browser__browser"); // retired: old rows still strip via tool-names.ts
     expect(capabilityAdvertisedName("mcp__moss__office__docs")).toBe("mcp__moss__office__docs");
   });
 

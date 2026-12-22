@@ -17,7 +17,7 @@ import { createHash } from "node:crypto";
 import { chmodSync, constants as fsConstants, cpSync, existsSync, lstatSync, mkdirSync, readdirSync, readlinkSync, renameSync, rmSync } from "node:fs";
 import { randomBytes } from "node:crypto";
 import { join } from "node:path";
-import ruled from "../../../../../plugins/moss/plugins/browser/headless-shell.pins.json" with { type: "json" };
+import ruled from "./headless-shell.pins.json" with { type: "json" };
 import integrity from "./integrity.json" with { type: "json" };
 import { entryData, extractAll, listEntries } from "./unzip";
 
@@ -39,7 +39,7 @@ export interface HeadlessPin {
   platforms: Partial<Record<string, PlatformPin>>;
 }
 
-/** The production pin, in the controller's shape (`plugins/moss/plugins/browser/headless-shell.pins.json`): lane M's
+/** The production pin, in the controller's shape (`headless-shell.pins.json`, beside this file): lane M's
  *  CI check keeps its milestone on the Chromium of the app's Electron. */
 export interface HeadlessShellPins {
   electron: string;

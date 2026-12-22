@@ -309,7 +309,7 @@ jobs:
       - name: The rename's rules, the layout, the workspaces, the test hooks' timeouts and the CI areas
         run: bun test scripts/rename/ scripts/layout.test.ts scripts/workspaces.test.ts scripts/hook-timeouts.test.ts scripts/ci-changes.test.ts scripts/ci/test-reads.test.ts scripts/ci/queue-map.test.ts
 
-      # The headless shell's pin (lane L's, plugins/moss/plugins/browser/headless-shell.pins.json) follows the app's
+      # The headless shell's pin (lane L's, packages/core/src/browser/headless/headless-shell.pins.json) follows the app's
       # Electron: the same Chromium milestone (spec §12.1). It warns while the file doesn't exist yet.
       - name: The headless shell's pin follows Electron
         run: bun scripts/check-headless-pin.ts
@@ -376,6 +376,10 @@ jobs:
       - name: OpenSky's runtime, for the opensky plugin's server rows
         if: env.WORKSPACES == 'true' && runner.os != 'Windows'
         run: bun plugins/moss/plugins/opensky/scripts/fetch-runtime.ts
+
+      - name: OpenSky's runtime, for the browser-only plugin's rows
+        if: env.WORKSPACES == 'true' && runner.os != 'Windows'
+        run: bun plugins/moss/plugins/opensky-browser/scripts/fetch-runtime.ts
 
       - name: Workspaces · test
         if: env.WORKSPACES == 'true' && runner.os != 'Linux'
@@ -483,7 +487,7 @@ jobs:
         uses: actions/cache@5a3ec84eff668545956fd18022155c47e93e2684 # v4.2.3
         with:
           path: ${{ runner.temp }}/moss-headless/cft
-          key: headless-shell-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('plugins/moss/plugins/browser/headless-shell.pins.json', 'packages/core/src/browser/headless/integrity.json') }}
+          key: headless-shell-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('packages/core/src/browser/headless/headless-shell.pins.json', 'packages/core/src/browser/headless/integrity.json') }}
 
       - name: Daemon · Headless browser test
         if: ${{ !cancelled() && env.DAEMON == 'true' }}
@@ -695,6 +699,9 @@ jobs:
 
       - name: OpenSky's runtime, for the opensky plugin's server rows
         run: bun plugins/moss/plugins/opensky/scripts/fetch-runtime.ts
+
+      - name: OpenSky's runtime, for the browser-only plugin's rows
+        run: bun plugins/moss/plugins/opensky-browser/scripts/fetch-runtime.ts
 
       - name: Workspaces · test (on a private Secret Service)
         run: scripts/with-private-secret-service.sh bun scripts/workspaces.ts run test
@@ -2412,6 +2419,17 @@ jobs:
         env:
           NODE_AUTH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
+      # OpenSky's runtime and helper, for the units whose rows drive the built-in browser through js
+      # (browser, browser-host, host, chain): these engines run from the checkout, so without the fetched
+      # runtime the plugin's launcher finds nothing, and without the built helper app the registry calls
+      # the plugin invalid and offers no js at all (as the release stages both, plugin-staging.ts; the
+      # helper is ad hoc here, as no live app control is exercised).
+      - name: OpenSky's runtime and helper, for the js units
+        if: contains(fromJSON('["browser", "browser-host", "host", "chain"]'), matrix.unit)
+        run: |
+          bun plugins/moss/plugins/opensky/scripts/fetch-runtime.ts
+          bun plugins/moss/plugins/opensky/scripts/build-helper.ts
+
       # The `computers` unit (lane XC): two engines over the real link, so it needs the built link sidecar, cached as the
       # link job caches it; every other unit runs on the in-memory wire and skips these.
       - uses: dtolnay/rust-toolchain@b725eda525362e7cf34af9a7243cac1e3f01a7ec # stable branch; the version is RUST_TOOLCHAIN
@@ -2654,6 +2672,12 @@ jobs:
         env:
           NODE_AUTH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
+      # The browser-only OpenSky plugin's runtime at its pin, checked against the pin's SHA-256 before it is
+      # unpacked (as the workspaces jobs fetch it): these engines run from the checkout, so without it the
+      # plugin's launcher finds no runtime folder and the server never lists.
+      - name: OpenSky's runtime, for the browser-only plugin's server rows
+        run: bun plugins/moss/plugins/opensky-browser/scripts/fetch-runtime.ts
+
       # The `computers` unit's link sidecar (lane XC), as on macOS above.
       - uses: dtolnay/rust-toolchain@b725eda525362e7cf34af9a7243cac1e3f01a7ec # stable branch; the version is RUST_TOOLCHAIN
         if: matrix.unit == 'computers'
@@ -2885,6 +2909,12 @@ jobs:
         run: bash scripts/ci/bun-install-retry.sh --frozen-lockfile
         env:
           NODE_AUTH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+      # The browser-only OpenSky plugin's runtime at its pin, checked against the pin's SHA-256 before it is
+      # unpacked (as the workspaces jobs fetch it): these engines run from the checkout, so without it the
+      # plugin's launcher finds no runtime folder and the server never lists.
+      - name: OpenSky's runtime, for the browser-only plugin's server rows
+        run: bun plugins/moss/plugins/opensky-browser/scripts/fetch-runtime.ts
 
       # MOSS's coding agent on Windows starts only once `moss-core sandbox setup` has been run (the fence's pool of principals and its launcher), as the
       # windows-fence workflow's e2e job runs it. The units that never start an agent skip it.
