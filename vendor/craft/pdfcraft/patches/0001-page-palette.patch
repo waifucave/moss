@@ -1,0 +1,139 @@
+diff --git a/apps/pdfcraft-web/index.html b/apps/pdfcraft-web/index.html
+index f93bb08..4a7eee3 100644
+--- a/apps/pdfcraft-web/index.html
++++ b/apps/pdfcraft-web/index.html
+@@ -3,7 +3,7 @@
+   <head>
+     <meta charset="utf-8" />
+     <meta name="viewport" content="width=device-width, initial-scale=1" />
+-    <title>PdfCraft</title>
++    <title>PDF</title>
+     <link data-trunk rel="rust" data-wasm-opt="z" />
+     <!-- Recognises text off the page's thread (crates/ui-egui/src/workflows/ocr_web.rs). -->
+     <link data-trunk rel="rust" href="../pdfcraft-ocr-worker/Cargo.toml" data-type="worker" data-loader-shim data-bindgen-target="web" data-wasm-opt="3" />
+diff --git a/apps/pdfcraft-web/src/main.rs b/apps/pdfcraft-web/src/main.rs
+index a1fe76c..1811ec6 100644
+--- a/apps/pdfcraft-web/src/main.rs
++++ b/apps/pdfcraft-web/src/main.rs
+@@ -74,6 +74,12 @@ fn main() {
+                     // same-origin page embedding PdfCraft in an iframe (such as the Nextcloud
+                     // app), or `data-host="page"` on the canvas, a host that runs the module in
+                     // its own document.
++                    if let Some(canvas) = app_canvas()
++                        && let Some(chrome) = craft_web_host::web::EmbeddedChrome::from_canvas(canvas.as_ref())
++                        && chrome.host_bar
++                    {
++                        pdfcraft_ui_egui::moss::embed(chrome.command_key);
++                    }
+                     if let Some(bridge) = app_canvas().as_ref().and_then(host::Bridge::connect) {
+                         // `?author=`: the host's name for the user signs their comments,
+                         // unless they chose a name in PdfCraft (the web default is "Guest").
+@@ -82,7 +88,7 @@ fn main() {
+                         {
+                             app.comment_prefs.author = author.chars().take(200).collect();
+                         }
+-                        bridge.listen(opens.clone());
++                        bridge.listen(opens.clone(), cc.egui_ctx.clone());
+                         app.host_save = Some(bridge.save_fn());
+                         app.host_dirty = Some(bridge.dirty_fn());
+                         bridge.post_ready();
+@@ -218,11 +224,15 @@ mod host {
+         }
+ 
+         /// Hear `pdfcraft:open` and hand the file to the app's intake, like a `?file=` download.
+-        pub fn listen(&self, opens: IntakeSender) {
+-            self.host.listen(move |message| {
+-                if let Message::Open { name, data } = message {
+-                    queue_open(&name, &data, &opens);
++        pub fn listen(&self, opens: IntakeSender, ctx: egui::Context) {
++            self.host.listen(move |message| match message {
++                Message::Open { name, data } => queue_open(&name, &data, &opens),
++                Message::Theme { theme, dark } => {
++                    if pdfcraft_ui_egui::moss::receive(&theme, dark).is_some() {
++                        ctx.request_repaint();
++                    }
+                 }
++                _ => {}
+             });
+         }
+ 
+diff --git a/crates/ui-egui/src/app.rs b/crates/ui-egui/src/app.rs
+index d5ff9df..1238007 100644
+--- a/crates/ui-egui/src/app.rs
++++ b/crates/ui-egui/src/app.rs
+@@ -581,11 +581,13 @@ impl PdfCraftApp {
+         let system = craft::ui::runtime::env::system_text_scale(ctx).unwrap_or(1.0);
+         let native = ctx.native_pixels_per_point().unwrap_or(1.0);
+         let mut root = RootEnv::new()
+-            .mode(self.theme_preference)
++            .mode(crate::moss::dark().map_or(self.theme_preference, |dark| if dark { craft::theme::ModeChoice::Dark } else { craft::theme::ModeChoice::Light }))
+             .density(craft::theme::Size::Comfortable)
+             .direction(direction)
+             .scale(Scale::new(crate::ui_scale::zoom(self.ui_scale, system, native)));
+-        if let Ok(theme) = craft::theme::ThemeId::parse("craft.graphite") {
++        if let Some(def) = crate::moss::definition() {
++            root = root.library_theme(def);
++        } else if let Ok(theme) = craft::theme::ThemeId::parse("craft.graphite") {
+             root.set_theme(theme);
+         }
+         root.sizes = Arc::clone(sizes);
+diff --git a/crates/ui-egui/src/lib.rs b/crates/ui-egui/src/lib.rs
+index 8a35f51..37b609c 100644
+--- a/crates/ui-egui/src/lib.rs
++++ b/crates/ui-egui/src/lib.rs
+@@ -92,6 +92,7 @@ pub(crate) mod brand;
+ pub(crate) mod colour_picker;
+ pub(crate) mod credits_data;
+ pub mod fonts;
++pub mod moss;
+ mod frame_guard;
+ mod hooks;
+ pub(crate) mod icons;
+diff --git a/crates/ui-egui/src/moss.rs b/crates/ui-egui/src/moss.rs
+new file mode 100644
+index 0000000..5968291
+--- /dev/null
++++ b/crates/ui-egui/src/moss.rs
+@@ -0,0 +1,42 @@
++//! MOSS's embedded page: the host's theme, appearance and command modifier. The themed root is
++//! the framework's, so the definition the host sends (moss::receive) is all the editor needs.
++use std::cell::RefCell;
++use std::sync::Arc;
++
++struct HostTheme {
++    definition: Arc<craft::theme::ThemeDef>,
++    dark: bool,
++}
++
++thread_local! {
++    static HOST: RefCell<Option<HostTheme>> = const { RefCell::new(None) };
++    static COMMAND: std::cell::Cell<Option<&'static str>> = const { std::cell::Cell::new(None) };
++}
++
++/// Called once when the web page supplies the document bar.
++pub fn embed(command: &'static str) {
++    COMMAND.set(Some(command));
++}
++
++pub fn embedded() -> bool {
++    COMMAND.get().is_some()
++}
++
++pub fn command() -> Option<&'static str> {
++    COMMAND.get()
++}
++
++pub fn definition() -> Option<Arc<craft::theme::ThemeDef>> {
++    HOST.with_borrow(|slot| slot.as_ref().map(|h| h.definition.clone()))
++}
++
++pub fn dark() -> Option<bool> {
++    HOST.with_borrow(|slot| slot.as_ref().map(|h| h.dark))
++}
++
++/// Keep the last complete theme until a new message has parsed successfully.
++pub fn receive(json: &str, dark: bool) -> Option<()> {
++    let definition = Arc::new(craft::theme::format::parse(json.as_bytes()).ok()?.theme);
++    HOST.with_borrow_mut(|slot| *slot = Some(HostTheme { definition, dark }));
++    Some(())
++}

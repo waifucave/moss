@@ -1,0 +1,27 @@
+diff --git a/crates/ui-egui/src/brand.rs b/crates/ui-egui/src/brand.rs
+--- a/crates/ui-egui/src/brand.rs
++++ b/crates/ui-egui/src/brand.rs
+@@ -5,10 +5,9 @@
+ use craft::ui::contract::Show as _;
+ use craft::ui::display::{Picture, PictureSize};
+ 
+-const MARK: &[u8] = include_bytes!("../../../docs/brand/artcraft-mark.svg");
+ 
+ /// The square ArtCraft mark at `size`.
+ pub(crate) fn mark(ui: &mut egui::Ui, size: PictureSize) {
+     if crate::moss::embedded() { return; }
+-    let _ = Picture::svg("PDF".to_string(), MARK).extent(size).show(ui);
++    let _ = size;
+ }
+diff --git a/crates/ui-egui/src/home.rs b/crates/ui-egui/src/home.rs
+--- a/crates/ui-egui/src/home.rs
++++ b/crates/ui-egui/src/home.rs
+@@ -166,7 +166,7 @@ pub fn show(app: &mut PdfCraftApp, ui: &mut egui::Ui) {
+                     |ui, _| {
+                         Row::new().show(ui, |ui, _| {
+                             brand::mark(ui, PictureSize::Thumb(ThumbSize::Medium));
+-                            let _ = Text::new(tl!("Join the ArtCraft community").to_string()).role(TypeRole::Heading).show(ui);
++                            let _ = Text::new(tl!("Community").to_string()).role(TypeRole::Heading).show(ui);
+                             if clicked(&IconButton::new(IconId::new("close")).id_salt("community-close").label(tl!("Close")).show(ui)) {
+                                 asked.borrow_mut().push(Asked::CloseCommunityCard);
+                             }

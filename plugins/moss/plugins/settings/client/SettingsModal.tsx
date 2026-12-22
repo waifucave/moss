@@ -665,11 +665,6 @@ function Page({ props }: { props: SettingsModalProps }) {
     case "notifications":
       return (
         <>
-          {values.phoneAlerts?.map(e => (
-            <Row key={e.id} label={e.title} help={e.help}>
-              <Toggle label={e.title} on={e.value} path={e.id} onChange={v => onChange(e.id, v)} />
-            </Row>
-          ))}
           <Row label={S.notifyNeedsYou} help={S.notifyNeedsYouDetail}>
             <Toggle label={S.notifyNeedsYou} on={values.notifications.needsYou} onChange={(v) => onChange("notifications.needsYou", v)} path="notifications.needsYou" />
           </Row>
@@ -682,6 +677,13 @@ function Page({ props }: { props: SettingsModalProps }) {
           <Row label={S.notifySounds}>
             <Toggle label={S.notifySounds} on={values.notifications.sounds} onChange={(v) => onChange("notifications.sounds", v)} path="notifications.sounds" />
           </Row>
+          {/* These arrive with settings.list. Append them so a switch already
+              under the pointer stays there while the environment answers. */}
+          {values.phoneAlerts?.map(e => (
+            <Row key={e.id} label={e.title} help={e.help}>
+              <Toggle label={e.title} on={e.value} path={e.id} onChange={v => onChange(e.id, v)} />
+            </Row>
+          ))}
         </>
       );
     case "plugins":

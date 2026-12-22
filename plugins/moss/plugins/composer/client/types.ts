@@ -159,6 +159,9 @@ export interface ComposerProps {
   renderAction?: (id: ComposerActionId, standard: ReactNode) => ReactNode;
   /** The buttons plugins add (`composer.action` entries under keys of their own), in the spot's order, before stop and send. */
   added?: ReactNode;
+  /** The microphone button (a voice plugin's `composer.action` entry, handed here by the entry): it stands where Send
+   *  stands while there is nothing to send, and Send takes the place back once there is — the swap MOSS's composer makes. */
+  mic?: ReactNode;
   /** The slash menu of plugin commands; without it a `/` is just text. */
   slash?: ComposerSlash;
   /** Open a menu at first (the gallery's still frame of it). */

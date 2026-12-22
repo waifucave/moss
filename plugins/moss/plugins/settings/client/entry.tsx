@@ -13,11 +13,12 @@ import type { PluginDetail, PluginSummary, UiPluginView, UiSettings } from "@wai
 import { deviceKind, fieldText, plain } from "./local";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useAccount } from "./account";
-import { APPEARANCE_KEYS, NOTIFICATION_KEYS, settingKey } from "./keys";
+import { APPEARANCE_KEYS, NOTIFICATION_KEYS, secretName, settingKey } from "./keys";
 import { LanguageChooser } from "./LanguageChooser";
 import { SettingsCards } from "./SettingsCards";
 import { SettingsModal } from "./SettingsModal";
 import { S } from "./strings";
+import { IconToolType } from "./icons";
 import type { ExtraSection, KeyRow, Language, OneAtATimeView, RelayChoice, SettingsPairing, SettingsSection, SettingsValues, ToolAvailability, ToolPermission } from "./types";
 
 /** `tool.permissions`' answer. */
@@ -222,10 +223,14 @@ export function SettingsEntry({ props }: { props: SettingsEntryProps }) {
   useEffect(() => {
     if (section !== "keys" || core === undefined || loaded === undefined) return;
     let live = true;
-    const call = core.call as (m: string, p: unknown) => Promise<{ auth?: { index: number; method: KeyRow["method"]; state: string; account?: string }[] }>;
+    const call = core.call as (m: string, p: unknown) => Promise<{ auth?: { index: number; method: KeyRow["method"]; state: string; account?: string; secret?: string }[] }>;
     void Promise.all(loaded.plugins.filter((p) => p.enabled).map((p) => call("plugin.auth.list", { id: p.id }).then((r) => (r.auth ?? []).map((a): KeyRow => {
       const connected = a.state === "signed-in";
-      return { id: `${p.id}#${a.index}`, name: plain(p.name), method: a.method, connected, status: a.account ?? (a.method === "api-key" ? S.keysSaved : S.keysSignedIn) };
+      // A plugin with several sign-ins (Conversation's live-source keys) names each row by its secret,
+      // or every row would read alike and none could be found by its source's name.
+      const pluginName = plain(p.name);
+      const name = (r.auth?.length ?? 0) > 1 && a.secret ? `${pluginName} · ${secretName(a.secret)}` : pluginName;
+      return { id: `${p.id}#${a.index}`, name, method: a.method, connected, status: a.account ?? (a.method === "api-key" ? S.keysSaved : S.keysSignedIn) };
     }), () => [] as KeyRow[]))).then((all) => live && setKeys(all.flat()));
     return () => { live = false; };
   }, [section, core, loaded, keysRev]);
@@ -321,6 +326,7 @@ export function SettingsEntry({ props }: { props: SettingsEntryProps }) {
   const [phoneAlerts, setPhoneAlerts] = useState<{ computer: string; rows: SettingsValues["phoneAlerts"] }>();
   const [attachRev, setAttachRev] = useState(0);
   const [toolType, setToolType] = useState<typeof attach>();
+  const [waitingForList, setWaitingForList] = useState(true);
   useEffect(() => core?.on("moss.settings.invalidate", () => setAttachRev((n) => n + 1)), [core]);
   useEffect(() => {
     if (core === undefined) return;
@@ -329,6 +335,7 @@ export function SettingsEntry({ props }: { props: SettingsEntryProps }) {
       .then((r) => {
         if (!live) return;
         const mine = (r.computers ?? []).find((c) => c.self);
+        setWaitingForList(false);
         setPhoneAlerts(mine && { computer: mine.computer, rows: mine.entries?.flatMap(e =>
           e.id.startsWith("push.") && !e.id.startsWith("push.bot.") && e.change === "yes" && typeof e.value === "boolean"
             ? [{ id: e.id, title: e.title, help: e.help, value: e.value }] : []) });
@@ -346,7 +353,7 @@ export function SettingsEntry({ props }: { props: SettingsEntryProps }) {
         const e = mine?.entries?.find((x) => x.id === "computers.mode");
         if (mine === undefined || e === undefined || !Array.isArray(e.choices)) return;
         setAttach({ computer: mine.computer, entry: { title: e.title, ...(e.help !== undefined ? { help: e.help } : {}), value: typeof e.value === "string" ? e.value : "", choices: e.choices.map((c) => ({ value: String(c.value), title: c.title })), change: e.change } });
-      }, () => undefined);
+      }, () => { if (live) setWaitingForList(false); });
     return () => { live = false; };
   }, [core, attachRev]);
   const pairCall = (m: string, p: unknown): Promise<any> => (core!.call as (m: string, p: unknown) => Promise<unknown>)(m, p);
@@ -398,6 +405,13 @@ export function SettingsEntry({ props }: { props: SettingsEntryProps }) {
   const extra: ExtraSection[] = useSpotEntries("settings.section").entries.map((e) => {
     const ref = `${e.pluginId}#${e.id}`;
     return { id: ref, title: fieldText(e.fields?.title) ?? e.pluginId, render: () => <Spot name="settings.section" only={ref} /> };
+  });
+
+  // Reserve the coding tab while the first list is in flight. Otherwise its
+  // arrival moves every extension one row underneath a pending press.
+  if (core && waitingForList) extra.push({
+    id: "coding.toolType", title: "Tool type", icon: <IconToolType />,
+    render: () => <p role="status" className="cl-settings__note">Reading the tool type…</p>,
   });
 
   // One source for "the main computer" on both pages: the devices list's mark, the computer the person chose (what "Make X the

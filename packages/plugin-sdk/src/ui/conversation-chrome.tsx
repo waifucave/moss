@@ -7,15 +7,16 @@ export function conversationChrome(weight: "thin" | "ultra-thin" = conversationB
   return {
     "--cl-input-width": "768px",
     "--cl-transcript-inset": "12px",
-    // The soft scroll edge on the phone starts about 38pt above the field.
-    "--cl-scroll-fade": "38px",
-    // One tint for the entire input and the conversation's title.
-    "--cl-control-weight": "85%",
-    "--cl-bar-cover": weight === "thin" ? "97%" : "var(--cl-control-weight)",
+    // The soft scroll edge on the phone starts about 38pt above the field;
+    // a desktop line is wider, so it needs a little longer to dissolve.
+    "--cl-scroll-fade": "46px",
+    // The fade under the input already carries part of the tint. Together
+    // they match the title's 85% at the input's middle.
+    "--cl-control-weight": "60%",
+    "--cl-bar-cover": weight === "thin" ? "97%" : "85%",
     "--cl-bar-softness": weight === "thin" ? "20px" : "38px",
     "--cl-bar-edge": weight === "thin" ? "16px" : "9px",
     "--cl-input-softness": weight === "thin" ? "20px" : "22px",
-    "--cl-input-contrast": weight === "thin" ? ".905" : ".78",
   } as CSSProperties;
 }
 

@@ -64,7 +64,7 @@ import { BridgeTokens } from "./bridge/tokens";
 import type { BridgeHandlers } from "./bridge/handlers";
 import { BRIDGE_ENV } from "./bridge/server";
 import { exposureOf, listChangeModeOf } from "./exposure";
-import { withVisualAnswers } from "../bots/visual-answers";
+import { withCodeAnswers } from "./code-answers";
 import { canOrchestrate, checkTools, projectCall, projectInstructions, projectLead, projectTools } from "./projects";
 import { NO_PLUGIN_TOOLS, GLOSSARY, BRIDGE_OWN_TOOLS, bridgeInstructions, type AgentSessionFacts, type BridgeCallContext, type GlossaryAnswer, type BridgeToolDef, type BridgeToolSource } from "./bridge/tools";
 import { AgentDriver, LATE_RESULT_TASK, LATE_RESULT_TEXT } from "./driver";
@@ -255,9 +255,8 @@ export interface AgentRequest {
   /** The plugin agent definition it starts from, as the core read it from the registry (never the bot's words): its
    *  start record and its session row name it (`SessionView.definition`, `<plugin>:<id>`). */
   definition?: { pluginId: string; id: string };
-  /** The person starts it from MOSS's own window, which draws a reply's OpenUI Lang blocks: the session's instructions
-   *  carry the visual answers section. Only a person's own start (never a bot's agent) and never a phone's or the
-   *  terminal's, which cannot draw it. */
+  /** A person started a coding session from a desktop or phone that draws OpenUI Lang.
+   *  Bot agents and terminal starts omit this section. */
   visual?: boolean;
 }
 
@@ -1782,11 +1781,11 @@ export class AgentManager {
       root: e.rootPath,
       ...(e.model === undefined ? {} : { model: e.model }),
       ...(e.effort === undefined ? {} : { effort: e.effort }),
-      // The essentials, and for a session the person opened in MOSS's window the visual answers section after them: the
+      // The essentials, and for a session the person opened in a graphical client the visual answers section after them: the
       // same text on every start, so the agent's cached prefix holds (a system-prompt append, or the first message's preamble).
       // The essentials, with (for a harness whose door is the system prompt) what an attached session does; Codex's goes in its own
       // session config (`attachedInstruction`), and a harness with no door has it in the group's description (`#bridgeView`).
-      instructions: ((text) => (attachedText !== undefined && door === "system-prompt" ? `${text}\n\n${attachedText}` : text))(withVisualAnswers(coordinating ? view.instructions : bridgeInstructions({ ...(e.bot === undefined ? {} : { bot: e.bot }), serverName: e.serverName }), e.bot === undefined && e.daemon.visual === true)),
+      instructions: ((text) => (attachedText !== undefined && door === "system-prompt" ? `${text}\n\n${attachedText}` : text))(withCodeAnswers(coordinating ? view.instructions : bridgeInstructions({ ...(e.bot === undefined ? {} : { bot: e.bot }), serverName: e.serverName }), e.bot === undefined && e.daemon.visual === true)),
       ...(attachedText !== undefined && door === "codex-config" ? { attachedInstruction: attachedText } : {}),
       bridge: {
         name: e.serverName,

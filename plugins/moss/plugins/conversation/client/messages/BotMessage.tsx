@@ -3,6 +3,7 @@ import type { MessageContext } from "../context";
 import { formatTime } from "../format";
 import { MarkdownText, StreamingMarkdown } from "../Markdown";
 import { openUIFence } from "../openui/Block";
+import { ReplyPictures } from "../openui/block-context";
 import { useVisualPress } from "../openui/press";
 import { CopyButton } from "../parts";
 import { actionsFor, MessageActions, useMessageNote } from "./actions";
@@ -30,11 +31,13 @@ export function BotMessage({ item, ctx, final, extra }: { item: BotItem; ctx: Me
       aria-busy={streaming || undefined}
       title={formatTime(item.at, ctx.format)}
     >
+      <ReplyPictures.Provider value={item.files ?? []}>
       <div className="cl-conv-md" data-empty={item.text.length === 0 || undefined}>
         {streaming
           ? <StreamingMarkdown text={item.text} onOpenLink={ctx.actions.onOpenLink} onCopy={ctx.actions.onCopy} renderFence={openUIFence} onAction={press} />
           : <MarkdownText text={item.text} onOpenLink={ctx.actions.onOpenLink} onCopy={ctx.actions.onCopy} renderFence={openUIFence} onAction={press} />}
       </div>
+      </ReplyPictures.Provider>
       {!streaming && item.files !== undefined && <ReplyFiles files={item.files} ctx={ctx} />}
       {item.interrupted && <div className="cl-conv-bot__interrupted">{S.interrupted}</div>}
       {openThread && item.threadId && !streaming && (

@@ -1,3 +1,5 @@
+import { codeReplies } from "./code-reply-examples";
+import { replyExamples, replyFence } from "./reply-examples";
 // Pictures of MOSS Code for a product review: the app from source, headless and OFFSCREEN, over a real engine on a throwaway home,
 // driven by scripts/acceptance/ui-probe.ts (which starts the engine, the fake model provider and the app, then calls `run` here).
 // A picture is a render, never a check: a scene that cannot be reached is skipped with one line saying why, and the run goes on.
@@ -329,11 +331,11 @@ async function shoot(cdp: Cdp, nn: string, scene: string, ensure?: () => Promise
 
 /** A README picture: the window at 1280x820, light, `<scene>.png`, and the words of every document of the window beside it in
  *  `<scene>.txt` (read at the same moment). A leak is said (`README LEAK`) and listed in README-LEAKS.txt. */
-async function shootReadme(cdp: Cdp, scene: string, ensure?: () => Promise<void>): Promise<void> {
+async function shootReadme(cdp: Cdp, scene: string, ensure?: () => Promise<void>, scheme: "light" | "dark" = "light"): Promise<void> {
   const root = await rootDoc(cdp);
   await cdp.send("Emulation.setDeviceMetricsOverride", { width: 1280, height: 820, deviceScaleFactor: 1, mobile: false }, root.session).catch(() => undefined);
-  await emulate(cdp, "light");
-  await layGround(cdp, "light");
+  await emulate(cdp, scheme);
+  await layGround(cdp, scheme);
   await sleep(900);
   if (ensure !== undefined) await ensure();
   await cdp.evaluate(root.session, "new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(() => r(true))))").catch(() => undefined);
@@ -360,7 +362,7 @@ async function shootReadme(cdp: Cdp, scene: string, ensure?: () => Promise<void>
     say(line);
     writeFileSync(join(OUT, file), `${line}\n`, { flag: "a" });
   }
-  say(`pictured ${scene} (light, 1280x820)`);
+  say(`pictured ${scene} (${scheme}, 1280x820)`);
 }
 
 /** A surface the window's process draws in a window of its own (the island, the pill): its page at its own size, on an opaque
@@ -523,6 +525,48 @@ export async function run(ctx: Ctx): Promise<void> {
   mkdirSync(join(userHome, ".acceptance"), { recursive: true });
   writeFileSync(join(userHome, ".acceptance", "story_of_egypt.md"), "# Notes\n\nThe river rose each year.\nThe farmers waited.\nThen the fields were green.\n");
   const table = scripts({ web, api, mobile });
+  const sizes: Script = {
+    phrase: "Which bundles grew the most in the last release?",
+    title: "Compare bundle sizes",
+    reply: [
+      "The editor accounts for 42 of the 50 KB increase. I’d start with its syntax highlighter.",
+      "",
+      "```openui-lang",
+      'root = Card([title, totals, files, actions])',
+      'title = CardHeader("Bundle sizes", "Production build · compressed")',
+      'totals = Stack([Stat("Previous", "280 KB"), Stat("Current", "330 KB"), Stat("Change", "+18%")], "row")',
+      'files = Table(["Bundle", "Previous", "Current", "Change"], [["Editor", "120 KB", "162 KB", "+42 KB"], ["Dashboard", "96 KB", "106 KB", "+10 KB"], ["Shared", "64 KB", "62 KB", "−2 KB"]])',
+      'actions = Buttons([Button("Inspect editor imports", null, "primary"), Button("Show all bundles")])',
+      "```",
+    ].join("\n"),
+  };
+  const budget: Script = {
+    phrase: "Help me set a bundle size budget for the editor.",
+    title: "Editor build budget",
+    reply: [
+      "The editor is at 162 KB. A 150 KB limit would flag the current build.",
+      "",
+      "```openui-lang",
+      '$limit = 150',
+      '$mode = "warn"',
+      '$format = "gzip"',
+      'root = Card([form])',
+      'form = Form("Bundle budget", [limit, format, mode], Buttons([Button("Draft the check", null, "primary"), Button("Show an example")]))',
+      'limit = FormControl("Size limit (KB)", Slider("limit", 100, 200, 5, $limit))',
+      'format = FormControl("Compression", Select("format", [Option("gzip", "Gzip"), Option("brotli", "Brotli")], "Format", $format))',
+      'mode = FormControl("When over budget", RadioGroup("mode", [Option("warn", "Warn only"), Option("fail", "Fail the build")], $mode))',
+      "```",
+    ].join("\n"),
+  };
+  if (README) {
+    for (const tone of ["light", "dark"]) {
+      writeFileSync(join(web, tone + ".png"), readFileSync(join(import.meta.dir, "../build/Icon.icon/Assets/icon-" + tone + ".png")));
+    }
+    table.push(...codeReplies.map(({ key, phrase, title, program }) => ({
+      phrase, title, reply: replyFence(program) + (key === "gallery" ? "\n\n![Light](home/Studio/work/web-app/light.png) ![Dark](home/Studio/work/web-app/dark.png)" : ""),
+    })));
+  }
+  table.push(sizes, budget, ...replyExamples.map(({ phrase, title, program }) => ({ phrase, title, reply: replyFence(program) })));
 
   // The relay takes the fake's own port (the engine's settings already name it): a fake of this run's own answers behind it.
   const upstream = startFakeAnthropic({ key: ctx.dummyKey, writePath: join(userHome, ".acceptance", "w.txt"), writeContent: "x\n", slowHoldMs: 15 * 60_000 });
@@ -562,6 +606,10 @@ export async function run(ctx: Ctx): Promise<void> {
     await until("the window's shell", 120_000, () => docWith(cdp, ".cl-window, .cl-sidebar, [data-moss-welcome-step]"));
     const guide = await until("the setup guide", 60_000, () => docWith(cdp, "[data-moss-welcome-step]")).catch(() => undefined);
     if (guide === undefined) { say("01: no setup guide showed on the fresh home"); await shoot(cdp, "01", "first-open"); return; }
+    if (README && await docWith(cdp, "[data-moss-welcome=begin]")) {
+      await press(cdp, "Skip for now", "[data-moss-welcome=skip]");
+      return;
+    }
     await until("the guide's provider list", 60_000, () => docWith(cdp, "[data-moss-provider]")).catch(() => say("01: the guide listed no provider within 60 s"));
     await sleep(1_500);
     await shoot(cdp, "01", "first-open-guide");
@@ -738,6 +786,58 @@ export async function run(ctx: Ctx): Promise<void> {
   });
 
   if (README) {
+    await escape(cdp);
+    const id = await start(web, sizes.phrase);
+    await turnEnded(id, 1);
+    await openSession(id);
+    const answer = await until("the visual reply in the coding transcript", 30_000, () => docWith(cdp, ".cl-conv-ui__table", "Editor"));
+    for (const scheme of ["light", "dark"] as const) {
+      await shootReadme(cdp, "readme-openui-transcript-" + scheme, async () => {
+        await cdp.evaluate(answer.session, "document.querySelector('.cl-conv-ui__card').scrollIntoView({block:'nearest'})");
+        await sleep(350);
+      }, scheme);
+    }
+    const form = await start(web, budget.phrase);
+    await turnEnded(form, 1);
+    await openSession(form);
+    const options = await until("the budget choices", 30_000, () => docWith(cdp, ".cl-conv-ui__form", "Warn only"));
+    await shootReadme(cdp, "readme-openui-choices-light");
+    await press(cdp, "Fail the build", '.cl-conv-ui input[value="fail"]');
+    await until("the selected budget option", 8_000, () => docWith(cdp, '.cl-conv-ui input[value="fail"]:checked'));
+    for (const scheme of ["light", "dark"] as const) {
+      await shootReadme(cdp, "readme-openui-selected-" + scheme, async () => {
+        await cdp.evaluate(options.session, "document.querySelector('.cl-conv-ui__form').scrollIntoView({block:'nearest'})");
+      }, scheme);
+    }
+    for (const example of [...replyExamples, ...codeReplies]) {
+      const session = await start(web, example.phrase);
+      await turnEnded(session, 1);
+      await openSession(session);
+      const region = await until(example.title, 30_000, () => docWith(cdp, ".cl-conv-ui__card", codeReplies.some(r => r.key === example.key) ? example.title : undefined));
+      if (example.key === "weather") {
+        await until("both reported scores", 10_000, () => cdp.evaluate(region.session,
+          "Array.from(document.querySelectorAll('.cl-conv-ui__stat-value'), el => el.textContent).slice(-2).join('-') === '2-1' || undefined"));
+      }
+      if (example.key === "gallery") {
+        // If this host has no reply preview, exercise the same file picker the
+        // person uses. No file contents or paths go into the reply programme.
+        for (const tone of ["light", "dark"]) {
+          const selector = 'input[data-picture="' + tone + '.png"]';
+          if (!(await cdp.evaluate(region.session, "!!document.querySelector(" + J(selector) + ")"))) continue;
+          say("App artwork: selecting local " + tone + " image");
+          const { root } = await cdp.send<{ root: { nodeId: number } }>("DOM.getDocument", {}, region.session);
+          const { nodeId } = await cdp.send<{ nodeId: number }>("DOM.querySelector", { nodeId: root.nodeId, selector }, region.session);
+          await cdp.send("DOM.setFileInputFiles", { nodeId, files: [join(web, tone + ".png")] }, region.session);
+        }
+        await until("both gallery images decoded", 10_000, () => cdp.evaluate(region.session,
+          "Array.from(document.querySelectorAll('.cl-code-picture img')).filter(el => el.naturalWidth > 0).length === 2 || undefined"));
+      }
+      for (const scheme of ["light", "dark"] as const) {
+        await shootReadme(cdp, "readme-openui-" + example.key + "-" + scheme, async () => {
+          await cdp.evaluate(region.session, "document.querySelector('.cl-conv-ui__card').scrollIntoView({block:'nearest'})");
+        }, scheme);
+      }
+    }
     say(`README pictures (${shots.length}): ${shots.join(" ")}`);
     relay.stop();
     upstream.close();
@@ -809,6 +909,33 @@ export async function run(ctx: Ctx): Promise<void> {
         await press(cdp, `the ${name} section`, "button.cl-settings__section", `=${name}`, 10_000);
         await sleep(1_500);
         await shoot(cdp, "04", `settings-${String(k).padStart(2, "0")}-${slug(name)}`);
+        if (slug(name).startsWith("keys")) {
+          // Conversation's live-source keys (currency, stock, weather, Google Maps): pictured with none
+          // saved, then with a dummy key saved for the first, its value never shown. The dummy goes in
+          // over the engine's own door, as Anthropic's above; only its state is read back.
+          try {
+            await press(cdp, "Add a provider", "[data-keys-add-open]", undefined, 10_000);
+            const field = await until("the keys search field", 10_000, () => docWith(cdp, "[data-keys-find]"));
+            await press(cdp, "the keys search field", "[data-keys-find]", undefined, 10_000);
+            await cdp.evaluate(field.session, `(() => { const e = document.querySelector("[data-keys-find]"); e.focus(); e.select?.(); return true; })()`);
+            await cdp.send("Input.insertText", { text: "Conversation" }, field.session);
+            await until("Conversation's key rows", 10_000, () => docWith(cdp, '[data-key-row^="moss/conversation"]'));
+            await sleep(800);
+            await shoot(cdp, "04", "settings-keys-live-none");
+            const r = await rpc.request<{ state: string }>("plugin.auth.signIn", { id: "moss/conversation", index: 0, key: ctx.dummyKey });
+            say(`04: Conversation's first live key signed in (${r.state})`);
+            await until("the saved live key read back", 30_000, async () => {
+              const list = await rpc.request<{ auth: { index: number; state: string }[] }>("plugin.auth.list", { id: "moss/conversation" }).catch(() => undefined);
+              return list?.auth.find((a) => a.index === 0)?.state === "signed-in" ? true : undefined;
+            });
+            await press(cdp, "Settings' close button", ".cl-settings__close", undefined, 10_000).catch(() => escape(cdp));
+            await press(cdp, "the Settings button", "button[aria-label=Settings]", undefined, 30_000);
+            await until("the Settings dialog again", 30_000, () => docWith(cdp, ".cl-settings button.cl-settings__section"));
+            await press(cdp, `the ${name} section again`, "button.cl-settings__section", `=${name}`, 10_000);
+            await sleep(1_500);
+            await shoot(cdp, "04", "settings-keys-live-one");
+          } catch (e) { say(`SKIPPED 04 settings live keys: ${why(e)}`); }
+        }
       } catch (e) { say(`SKIPPED 04 settings ${name}: ${why(e)}`); }
     }
     await press(cdp, "Settings' close button", ".cl-settings__close", undefined, 10_000).catch(() => escape(cdp));

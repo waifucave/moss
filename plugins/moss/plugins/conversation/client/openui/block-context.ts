@@ -37,3 +37,6 @@ export const FormContext = createContext<FormApi | undefined>(undefined);
 
 /** The label a FormControl gives the input inside it, and the id that names it. */
 export const FieldLabel = createContext<{ label: string; id: string } | undefined>(undefined);
+
+// A gallery can only show a preview that belongs to this very reply.
+export const ReplyPictures = createContext<readonly import("../types").ReplyFileView[]>([]);

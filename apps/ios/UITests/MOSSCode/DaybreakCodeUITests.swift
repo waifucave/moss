@@ -22,7 +22,7 @@ final class DaybreakCodeUITests: XCTestCase {
 
     func testSharedPhoneOpensHomeWithoutAskingForAnotherCode() {
         let app = launch(["-scenario", "sharedPhone"])
-        let home = app.segmentedControls["phone-tabs"].buttons["Home"]
+        let home = app.otherElements["phone-tabs"].buttons["Home"]
         XCTAssertTrue(home.waitForExistence(timeout: 30))
         XCTAssertTrue(home.isSelected)
         XCTAssertFalse(app.buttons["Get started"].exists)

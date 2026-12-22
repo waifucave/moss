@@ -1,3 +1,4 @@
+import { replyExamples, replyFence } from "../../desktop/scripts/reply-examples";
 // The renders for the owner's approval: MOSS's window drawn offscreen against the fake engine, scene by scene (a
 // conversation with an attachment and a card, the side panel with a live picture and routines, the strip with another
 // bot's card, the Plugins page, Settings), light and dark, at a usual and a narrow size, as PNGs.
@@ -45,20 +46,40 @@ if (built.status !== 0) {
 const home = mkdtempSync(join(tmpdir(), "mr-"));
 let pid: number | undefined;
 // MOSS_RENDER_SCENES=readme-: the README's pictures, in a world of their own (natural words, the catalog's models, one card).
+const basic = process.env.MOSS_RENDER_SCENES === "bot-blocks";
+const visual = process.env.MOSS_RENDER_SCENES === "openui-transcript";
+const meals = [
+  "Can you plan three quick dinners for two? I have about $40 for groceries.",
+  [
+    "You can make all three in under 30 minutes. I’d use the fresh herbs twice and save the curry for Friday.",
+    "",
+    "```openui-lang",
+    'root = Card([title, amounts, meals, buttons])',
+    'title = CardHeader("Three weeknight dinners", "Two servings each")',
+    'amounts = Stack([Stat("Groceries", "$34"), Stat("Left over", "$6")], "row")',
+    'meals = Table(["Day", "Dinner", "Time"], [["Wed", "Lemon basil pasta", "20 min"], ["Thu", "Tomato and basil flatbreads", "15 min"], ["Fri", "Coconut chickpea curry", "25 min"]])',
+    'buttons = Buttons([Button("Make a shopping list", null, "primary"), Button("Swap a meal")])',
+    "```",
+  ].join("\n"),
+];
 const readme = (process.env.MOSS_RENDER_SCENES ?? "").startsWith("readme-");
 const engine = readme
   ? await startFakeEngine({ home, world: "readme", signedOutWhileFile: join(resolve(out), ACCOUNT_SIGNED_OUT_FILE), leaseWhileFile: join(resolve(out), LEASE_FILE), peerPid: () => pid,
     // Maple reads the grocery list. The spoken status includes the file name.
     running: { maple: { name: "Read", argsJson: JSON.stringify({ file_path: "/Users/sam/Documents/Groceries.xlsx" }) } } })
-  : await startFakeEngine({ home, signedOutWhileFile: join(resolve(out), ACCOUNT_SIGNED_OUT_FILE), leaseWhileFile: join(resolve(out), LEASE_FILE), longModelsWhileFile: join(resolve(out), LONG_MODELS_FILE), noCards: (process.env.MOSS_RENDER_SCENES ?? "").startsWith("question-") || (process.env.MOSS_RENDER_SCENES ?? "").startsWith("pair-"), ...((process.env.MOSS_RENDER_SCENES ?? "").startsWith("pair-") ? { pairCard: true, pairScanWhileFile: join(resolve(out), PAIR_SCAN_FILE) } : {}), ...((process.env.MOSS_RENDER_SCENES ?? "").startsWith("polish-") ? { names: { onyx: "Onyx, who keeps the weekend errands and the paperwork" } } : {}), picturePng: await pagePng(), frameMs: 400, peerPid: () => pid, longTalk: process.env.MOSS_RENDER_SCENES?.startsWith("menu-bar") ? { bot: "fern", messages: 0 } : { bot: "maple", messages: 60, text: longText },
+  : await startFakeEngine({ home, signedOutWhileFile: join(resolve(out), ACCOUNT_SIGNED_OUT_FILE), leaseWhileFile: join(resolve(out), LEASE_FILE), longModelsWhileFile: join(resolve(out), LONG_MODELS_FILE), noCards: basic || visual || (process.env.MOSS_RENDER_SCENES ?? "").startsWith("question-") || (process.env.MOSS_RENDER_SCENES ?? "").startsWith("pair-"), ...((process.env.MOSS_RENDER_SCENES ?? "").startsWith("pair-") ? { pairCard: true, pairScanWhileFile: join(resolve(out), PAIR_SCAN_FILE) } : {}), ...((process.env.MOSS_RENDER_SCENES ?? "").startsWith("polish-") ? { names: { onyx: "Onyx, who keeps the weekend errands and the paperwork" } } : {}), picturePng: await pagePng(), frameMs: 400, peerPid: () => pid, longTalk: visual ? { bot: "maple", messages: 2, text: i => meals[i]! } : process.env.MOSS_RENDER_SCENES?.startsWith("menu-bar") ? { bot: "fern", messages: 0 } : { bot: "maple", messages: 60, text: longText },
   // Two more working faces, reading a file and a site.
-  running: {
+  running: basic || visual ? {} : {
     juniper: { name: "mcp__moss__Browser", argsJson: "{}" },
     brook: { name: "Read", argsJson: JSON.stringify({ file_path: "/Users/someone/Documents/Budget 2026.xlsx" }) },
     ...(process.env.MOSS_RENDER_SCENES === "question" ? {} : { ada: { name: "WebFetch", argsJson: JSON.stringify({ url: "https://www.example.com/lisbon?q=private" }) } }),
   },
 });
 // Show an already saved look. A scripted click in an offscreen render cannot authorise an edit.
+if (visual) {
+  await engine.bots.edit("maple", { face: { shape: "tile", color: "coral", eyes: "round" } });
+  engine.feed.set({ subject: { kind: "bots", id: "maple" }, state: "idle", name: "Maple", since: Date.now() });
+}
 if (process.env.MOSS_RENDER_SCENES === "face-capsule") {
   await engine.bots.edit("juniper", { face: { shape: "ball", color: "gold", eyes: "capsule" } });
 }
@@ -125,6 +146,61 @@ if (readme) {
   // Two cards open at once in one conversation (Juniper).
   ask("juniper", "call_render_two_a", [{ question: "Which airline should I check first?", header: "Airline", multiSelect: false, options: opts("The one with the 8:05 nonstop", "The cheapest one") }]);
   ask("juniper", "call_render_two_b", [{ question: "Is a checked bag still needed?", header: "Bag", multiSelect: false, options: opts("Yes, one bag", "No, carry-on only") }]);
+}
+if (visual) {
+  await engine.bots.edit("fern", { face: { shape: "tile", color: "mint", eyes: "round" } });
+  engine.feed.set({ subject: { kind: "bots", id: "fern" }, state: "idle", name: "Fern", since: Date.now() });
+  for (const { bot, phrase, program } of replyExamples) {
+    await engine.bots.edit(bot, { face: { shape: "tile", color: "coral", eyes: "round" } });
+    engine.feed.set({ subject: { kind: "bots", id: bot }, state: "idle", name: bot[0]!.toUpperCase() + bot.slice(1), since: Date.now() });
+    engine.setTalk(bot, []);
+    engine.say(bot, { type: "user_message", text: phrase, clientName: "MOSS" });
+    engine.say(bot, { type: "assistant_message", text: replyFence(program) });
+  }
+  engine.setTalk("fern", []);
+  engine.say("fern", { type: "user_message", text: "Help me plan a morning walk before work.", clientName: "MOSS" });
+  engine.say("fern", { type: "assistant_message", text: [
+    "I can fit a loop along the river into your morning. What pace feels right?",
+    "",
+    "```openui-lang",
+    '$pace = "easy"',
+    '$minutes = 30',
+    'root = Card([plan])',
+    'plan = Form("Morning walk", [pace, minutes, extras], Buttons([Button("Plan my route", null, "primary"), Button("Suggest another walk")]))',
+    'pace = FormControl("Pace", RadioGroup("pace", [Option("easy", "Easy"), Option("brisk", "Brisk")], $pace))',
+    'minutes = FormControl("Minutes", Slider("minutes", 10, 60, 5, $minutes))',
+    'extras = FormControl("Along the way", CheckBoxGroup("extras", [Option("coffee", "Coffee stop"), Option("park", "Park")]))',
+    "```",
+  ].join("\n") });
+}
+if (basic) {
+  const scenes = [
+    ["maple", "When could we meet tomorrow?", { type: "choices", items: ["Before lunch", "After 3 pm", "Friday instead"] }],
+    ["fern", "Where can I read about the train and metro?", { type: "links", items: [
+      { title: "National rail", caption: "Routes and tickets", url: "https://www.cp.pt/" },
+      { title: "Lisbon Metro", caption: "Lines and service updates", url: "https://www.metrolisboa.pt/" },
+    ] }],
+    ["cobalt", "Show me a few stops for a walk in Lisbon.", { type: "map", items: [
+      { title: "Rossio", caption: "Start at the fountain", lat: 38.7139, lon: -9.1394 },
+      { title: "Santa Catarina", caption: "Stop at the viewpoint", lat: 38.7093, lon: -9.1474 },
+      { title: "Praça do Comércio", caption: "Finish by the river", lat: 38.7075, lon: -9.1365 },
+    ] }],
+    ["onyx", "Where did we leave the dashboard changes?", { type: "session", id: "c2", title: "Dashboard layout" }],
+    ["kite", "Show me the two app icons.", { type: "photos", items: [
+      { file: 1, title: "MOSS", caption: "The gold ball on a light tile" },
+      { file: 2, title: "MOSS Code", caption: "The faceted gem on a dark tile" },
+    ] }],
+  ] as const;
+  for (const [bot, phrase, block] of scenes) {
+    await engine.bots.edit(bot, { face: { shape: "tile", color: bot === "fern" ? "mint" : "coral", eyes: "round" } });
+    engine.feed.set({ subject: { kind: "bots", id: bot }, state: "idle", name: bot[0]!.toUpperCase()+bot.slice(1), since: Date.now() });
+    engine.setTalk(bot, []);
+    engine.say(bot, { type: "user_message", text: phrase, clientName: "MOSS" });
+    const files = block.type === "photos" ? ["moss/build/icons/256x256.png", "desktop/build/icons/256x256.png"].map((file, i) => ({
+      n: i + 1, name: "Icon " + (i + 1), kind: "picture", state: "ok", preview: readFileSync(join(import.meta.dir, "../..", file)).toString("base64"),
+    })) : undefined;
+    engine.say(bot, { type: "assistant_message", text: ["```moss-bot", JSON.stringify(block), "```"].join("\n"), files });
+  }
 }
 const env: NodeJS.ProcessEnv = { ...process.env, MOSS_HOME: home, MOSS_USER_DATA: join(home, "user-data"), MOSS_TEST_FRONT: "1" };
 delete env.MOSS_PROFILE;

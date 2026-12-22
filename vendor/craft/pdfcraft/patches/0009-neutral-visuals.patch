@@ -1,0 +1,54 @@
+diff --git a/crates/ui-egui/src/moss.rs b/crates/ui-egui/src/moss.rs
+index aafd193..29224d4 100644
+--- a/crates/ui-egui/src/moss.rs
++++ b/crates/ui-egui/src/moss.rs
+@@ -30,6 +30,37 @@ pub fn definition() -> Option<Arc<craft::theme::ThemeDef>> {
+     HOST.with_borrow(|slot| slot.as_ref().map(|h| h.definition.clone()))
+ }
+ 
++/// MOSS: selection, links and widget states stay neutral. The egui visuals those draw from are
++/// pinned here to the host's selected fill and text colours, whatever the resolved accent is.
++pub fn neutral_visuals(ctx: &egui::Context) {
++    let picked = HOST.with_borrow(|slot| {
++        let host = slot.as_ref()?;
++        let pins = if host.dark { &host.definition.pins.dark } else { &host.definition.pins.light };
++        let fill = pins.get(craft::theme::ColorToken::StateSelected).or_else(|| pins.get(craft::theme::ColorToken::SurfacePanel));
++        let text = pins.get(craft::theme::ColorToken::TextNormal);
++        Some((fill, text))
++    });
++    let Some((fill, text)) = picked else { return };
++    let fill = fill.map(|c| egui::Color32::from_rgba_unmultiplied(c.0[0], c.0[1], c.0[2], c.0[3]));
++    let text = text.map(|c| egui::Color32::from_rgba_unmultiplied(c.0[0], c.0[1], c.0[2], c.0[3]));
++    for theme in [egui::Theme::Light, egui::Theme::Dark] {
++        ctx.style_mut_of(theme, |style| {
++            if let Some(fill) = fill {
++                style.visuals.selection.bg_fill = fill;
++                style.visuals.widgets.active.bg_fill = fill;
++                style.visuals.widgets.open.bg_fill = fill;
++                style.visuals.widgets.hovered.bg_fill = fill;
++            }
++            if let Some(text) = text {
++                style.visuals.selection.stroke = egui::Stroke::new(1.0, text);
++                style.visuals.hyperlink_color = text;
++                style.visuals.widgets.active.bg_stroke = egui::Stroke::new(1.0, text);
++                style.visuals.widgets.open.bg_stroke = egui::Stroke::new(1.0, text);
++            }
++        });
++    }
++}
++
+ pub fn dark() -> Option<bool> {
+     HOST.with_borrow(|slot| slot.as_ref().map(|h| h.dark))
+ }
+diff --git a/crates/ui-egui/src/app.rs b/crates/ui-egui/src/app.rs
+index 1238007..6c787d8 100644
+--- a/crates/ui-egui/src/app.rs
++++ b/crates/ui-egui/src/app.rs
+@@ -907,6 +907,7 @@ impl PdfCraftApp {
+         // PLAN: assumed chrome::shell(&mut PdfCraftApp, &mut egui::Ui), the AppShell pass: menu bar, tab strip, mode bar, window edges and captions (pdf-chrome-w10).
+         // The shell's body is the dock, whose document panel draws the page area or what takes its place
+         // (`side_panels::document_view`).
++        crate::moss::neutral_visuals(&ctx);
+         chrome::shell(self, ui);
+         // The keys the app reads itself, once the shell's pass has fired the commands and the tool host has taken
+         // its tools' keys; leaving full screen is followed in this same pass.

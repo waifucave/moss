@@ -1,0 +1,26 @@
+diff --git a/crates/ui-egui/src/widgets/button.rs b/crates/ui-egui/src/widgets/button.rs
+index aa94ff7..41f671f 100644
+--- a/crates/ui-egui/src/widgets/button.rs
++++ b/crates/ui-egui/src/widgets/button.rs
+@@ -38,7 +38,7 @@ pub enum Size {
+     /// 30 points: dialogs and panels.
+     #[default]
+     Medium,
+-    /// 36 points: a page's one main action (the welcome, About's Discord link).
++    /// 36 points: a page's one main action (the welcome, About's community link).
+     Large,
+ }
+ 
+diff --git a/docs/whats-new.md b/docs/whats-new.md
+index cf69055..c42a3a8 100644
+--- a/docs/whats-new.md
++++ b/docs/whats-new.md
+@@ -1497,7 +1497,7 @@
+ ### Reliability
+ 
+ ### One kind of button
+-- Dialogs' buttons and About's Discord link are drawn by one button component: primary (filled with the accent),
++- Dialogs' buttons and About's community link are drawn by one button component: primary (filled with the accent),
+   secondary, danger (filled red) and ghost, in three sizes, with an icon or without, and an icon alone (named for
+   screen readers). Each darkens a little when hovered and more when pressed, shows a ring where the keyboard is, and
+   its text reads at 4.5:1 or more on its fill in every theme. Dialog buttons are 30 points tall, like the welcome's.

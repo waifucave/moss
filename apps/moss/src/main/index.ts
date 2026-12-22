@@ -1,3 +1,6 @@
+import { parseBasicReply, sessionKey } from "../shared/basic-reply";
+import { createRequire } from "node:module";
+import { streetTiles } from "./map-tiles";
 import { MenuPanel } from "./menu-panel";
 // MOSS's main process (spec §1.2, §3.1, §3.4, §3.5, §5.5, §6.10): the app for bots, a fixed built-in window on the shared
 // engine. It connects as the `app` role with `surface: "moss"`, mounts no plugin part and runs no plugin UI runtime: its
@@ -846,9 +849,10 @@ const talk = new Talk(async (held) => {
 }, log);
 
 function wireBridge(): void {
-  // Text survives an outside click but is never written to preferences or the log.
+  // Text survives an outside click but is never written to preferences or the log. One draft per bot, kept here in
+  // main so it outlives a reload of either window's document (the panel's and the main window's composer alike).
   const drafts = new Map<string, string>();
-  handle("moss:menu-draft", (w, a) => w === menuPanel?.window && typeof a.bot === "string" ? drafts.get(a.bot) ?? "" : "");
+  handle("moss:menu-draft", (w, a) => (w === mainWindow || w === menuPanel?.window) && typeof a.bot === "string" ? drafts.get(a.bot) ?? "" : "");
   handle("moss:menu-preferences", (w, a) => {
     if (menuPanel && w === mainWindow && typeof a.enabled === "boolean" && typeof a.shortcut === "string" && personPressed(w)) {
       menuPanel.configure(a.enabled, a.shortcut);
@@ -856,11 +860,13 @@ function wireBridge(): void {
     return menuPanel?.settings;
   });
   on("moss:menu-action", (w, a) => {
-    if (!menuPanel || menuPanel.window !== w) return;
+    const fromPanel = menuPanel !== undefined && menuPanel.window === w;
+    if (!fromPanel && w !== mainWindow) return;
     if (typeof a.bot === "string" && engine.hasBot(a.bot) && typeof a.draft === "string") {
       if (a.draft) drafts.set(a.bot, a.draft.slice(0, 100_000));
       else drafts.delete(a.bot);
     }
+    if (!fromPanel || menuPanel === undefined) return;
     if (typeof a.height === "number") menuPanel.resize(a.height, a.reduced === true);
     if (typeof a.select === "string" && engine.hasBot(a.select)) {
       menuBot = a.select;
@@ -912,7 +918,7 @@ function wireBridge(): void {
     const r = await engine.send(bot, text === "" ? (files.length > 0 ? "(a file)" : "(a picture)") : text, randomUUID(), images.map((p) => ({ mediaType: p.mediaType, data: p.data })), files.map((f) => ({ path: f.path })));
     if (r.ok) {
       attachments.release([...ids, ...fileIds]);
-      if (w !== mainWindow && drafts.get(bot)?.trim() === text) drafts.delete(bot);
+      if (drafts.get(bot)?.trim() === text) drafts.delete(bot);
     }
     return r;
   });
@@ -1283,6 +1289,20 @@ function wireBridge(): void {
     return engine.stop(bot);
   });
   // A link in a bot's reply: the person's own click, an http, https or mailto address only, opened in their browser.
+  handle("moss:open-coding-session", (w, a) => {
+    if (!sessionKey(a.id) || !personPressed(w) || headless) return false;
+    return engine.openCodingSession(a.id);
+  });
+  handle("moss:show-places", (w, a) => {
+    if (headless || process.platform !== "darwin" || !personPressed(w)) return false;
+    try {
+      const part = parseBasicReply(JSON.stringify({ type: "map", items: a.places }));
+      if (part?.type !== "map") return false;
+      const show = createRequire(import.meta.url)(join(here, "native", "places.node"));
+      return show(JSON.stringify(part.items.map(({ title, lat, lon }) => ({ title, lat, lon })))) === true;
+    } catch { return false; }
+  });
+  handle("moss:street-tiles", (w, a) => personPressed(w) ? streetTiles(a.z, a.x, a.y) : {});
   handle("moss:open-link", (w, a) => {
     const url = str(a.url, 4_000);
     if (url === undefined || !/^(https?:\/\/|mailto:)/i.test(url) || !personPressed(w)) return false;

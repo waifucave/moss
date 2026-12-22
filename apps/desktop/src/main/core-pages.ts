@@ -391,8 +391,12 @@ export async function keyView(client: PageClient, target: KeyTarget, lang: strin
     const { auth } = await client.request<{ auth: PluginAuthView[] }>("plugin.auth.list", { id: target.id });
     const entry = auth.find((a) => a.index === target.index);
     if (entry?.method !== "api-key") throw new Error("that sign-in doesn't take a key");
-    // The dialog names an empty label in its own words ("API key").
-    return { plugin: name, label: "", set: entry.state === "signed-in" || entry.state === "refreshing" };
+    // One sign-in: the dialog names an empty label in its own words ("API key"). Several (a plugin's
+    // own sources): the label is the entry's secret name in words, or every dialog would read alike.
+    const label = auth.length > 1 && entry.secret
+      ? entry.secret.replaceAll("-", " ").replace(/^./, (c) => c.toUpperCase())
+      : "";
+    return { plugin: name, label, set: entry.state === "signed-in" || entry.state === "refreshing" };
   }
   const field = ((plugin.manifest.settings ?? {}) as Record<string, { type?: unknown; title?: unknown }>)[target.key];
   if (field?.type !== "secret") throw new Error("that isn't one of the plugin's keys");

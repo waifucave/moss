@@ -51,6 +51,7 @@ export function publicUrl(url: string): string {
 
 export interface Bar {
   what: string;
+  inSettings?: boolean;
   kind: "thin" | "none" | "own" | "wrong";
   /** What the bar takes, in CSS px. */
   px: number;
@@ -120,7 +121,7 @@ export const MEASURE_JS = `(() => {
     for (const axis of overY ? (overX ? ["y", "x"] : ["y"]) : ["x"]) {
       const taken = axis === "y" ? el.offsetWidth - el.clientWidth - bl - br : el.offsetHeight - el.clientHeight - bt - bb;
       const k = kind(taken, cs);
-      out.bars.push({ what: name(el), kind: k, px: Math.round(taken * 100) / 100, axis, x: r.left, y: r.top, w: r.width, h: r.height, bl, br, bt, bb, show: axis === "y" ? el.clientHeight : el.clientWidth, hold: axis === "y" ? el.scrollHeight : el.scrollWidth });
+      out.bars.push({ what: name(el), inSettings: !!el.closest("[data-app-settings]"), kind: k, px: Math.round(taken * 100) / 100, axis, x: r.left, y: r.top, w: r.width, h: r.height, bl, br, bt, bb, show: axis === "y" ? el.clientHeight : el.clientWidth, hold: axis === "y" ? el.scrollHeight : el.scrollWidth });
       if (k === "thin") out.pseudoOnThin.push(pseudo(el));
     }
   }
@@ -206,7 +207,7 @@ export interface Sample {
 }
 
 /** The thumb and the track of a vertical bar at the right edge of `box` (in the page's CSS px) in a PNG of the page at `scale`: the bar's
- *  middle column, its commonest colour the track, its longest run of another colour the thumb. Undefined when no thumb is there. */
+ *  middle column against the clear two-pixel inset. A thumb can occupy more than half of the track. */
 export function sampleBar(png: Buffer, box: { x: number; y: number; w: number; h: number; br: number; bt: number; bb: number }, scale = 1): Sample | undefined {
   const { width, height, bpp, rows } = readPng(png);
   const at = (x: number, y: number): number[] => { const o = x * bpp; const r = rows[y]!; return [r[o]!, r[o + 1]!, r[o + 2]!]; };
@@ -216,7 +217,14 @@ export function sampleBar(png: Buffer, box: { x: number; y: number; w: number; h
   const col: number[][] = [];
   for (let y = y0; y < y1; y++) col.push(at(xc, y));
   const counts = new Map<string, number>();
-  for (const c of col) counts.set(c.join(","), (counts.get(c.join(",")) ?? 0) + 1);
+  // Sample the guaranteed transparent inset next to the thumb, regardless
+  // of its length or scroll position. Do not infer the theme from brightness.
+  const inset = Math.floor((box.x + box.w - box.br - 1) * scale);
+  if (inset < 0 || inset >= width) return undefined;
+  for (let y = y0; y < y1; y++) {
+    const key = at(inset, y).join(",");
+    counts.set(key, (counts.get(key) ?? 0) + 1);
+  }
   const track = [...counts.entries()].sort((a, b) => b[1] - a[1])[0]![0].split(",").map(Number);
   let best = { from: 0, len: 0 };
   for (let i = 0; i < col.length;) {
@@ -307,8 +315,11 @@ async function state(s: ScrollBarsCtx, app: "code" | "moss", name: string): Prom
   const doc = app === "code" ? s.code : s.moss;
   const cdp = doc.cdp;
   const rootSession = await doc.session();
-  if (app === "moss") await cdp.send("Emulation.setDeviceMetricsOverride", { ...SIZE, deviceScaleFactor: 1, mobile: false }, rootSession).catch(() => undefined);
-  const view = app === "moss" ? SIZE : { width: await s.code.eval<number>("innerWidth").catch(() => SIZE.width), height: await s.code.eval<number>("innerHeight").catch(() => SIZE.height) };
+  // At full window height Settings can fit. Use a shorter window for the
+  // provider list so its own thumb can be measured in both appearances.
+  const mossSize = name === "settings" ? { ...SIZE, height: 640 } : SIZE;
+  if (app === "moss") await cdp.send("Emulation.setDeviceMetricsOverride", { ...mossSize, deviceScaleFactor: 1, mobile: false }, rootSession).catch(() => undefined);
+  const view = app === "moss" ? mossSize : { width: await s.code.eval<number>("innerWidth").catch(() => SIZE.width), height: await s.code.eval<number>("innerHeight").catch(() => SIZE.height) };
   const setScheme = async (scheme: "light" | "dark") => {
     if (app === "code") writeFileSync(s.appearance, scheme);
     for (const d of await cdp.documents()) await cdp.send("Emulation.setEmulatedMedia", { features: [{ name: "prefers-color-scheme", value: scheme }] }, d.session).catch(() => undefined);
@@ -330,10 +341,14 @@ async function state(s: ScrollBarsCtx, app: "code" | "moss", name: string): Prom
     const offsets = frameOffsets(reads, rootUrl);
     const thinY = reads.flatMap((r) => r.bars.filter((b) => b.kind === "thin" && b.axis === "y").map((b) => ({ b, o: offsetOf(offsets, r.url) })));
     const placed = thinY.filter((t) => t.o !== undefined).map(({ b, o }) => ({ ...b, x: b.x + o!.x, y: b.y + o!.y }));
+    // MOSS keeps the transcript mounted behind full-window Settings.
+    // Judge all widths above, but only sample pixels belonging to the page in front.
     const target = placed
-      // A thumb well short of its track: the track's colour is the column's commonest, the thumb the run that differs.
+      .filter(b => app !== "moss" || name !== "settings" || b.inSettings)
+      // Keep enough track exposed to judge the thumb against it.
       .filter((b) => b.x + b.w <= view.width + 1 && b.y >= -1 && b.h >= 120 && b.hold > 0 && b.show / b.hold <= 0.7)
       .sort((a, b) => b.h - a.h)[0];
+    if (app === "moss" && name === "settings" && !target) problems.push("MOSS Settings: no visible provider-list thumb to sample");
     for (const scheme of ["light", "dark"] as const) {
       if (scheme === "dark") await setScheme("dark");
       if (name === "conversation") {
@@ -521,11 +536,14 @@ async function mossRow(s: ScrollBarsCtx): Promise<StateResult[]> {
   const conv = await showTranscript(s, "moss");
   console.error(`acceptance: scroll bars: MOSS's conversation ${conv}`);
   const out = [await conversationState(s, "moss")];
-  await s.moss.eval("(window.__mossTest.go({ page: 'settings' }), true)");
-  await sleep(1_000);
-  // Its longest scroller at its middle: at the top its thumb sits under the page's header.
-  const set = await s.moss.eval<string | null>(`(() => { const all = [...document.querySelectorAll('*')].filter((p) => p.scrollHeight > p.clientHeight + 1 && p.clientHeight > 200 && /auto|scroll/.test(getComputedStyle(p).overflowY)); if (all.length === 0) return null; const p = all.sort((a, b) => b.clientHeight - a.clientHeight)[0]; p.scrollTop = Math.round((p.scrollHeight - p.clientHeight) / 2); return "scrolls " + p.scrollHeight + " in " + p.clientHeight; })()`).catch(() => null);
-  console.error(`acceptance: scroll bars: MOSS's Settings ${set ?? "fits the window"}`);
+  await s.moss.eval("(window.__mossTest.go({ page: 'settings', section: 'keys' }), true)");
+  await s.moss.click("[data-app-settings] [data-keys-add-open]");
+  await s.moss.waitFor("MOSS's provider list", "!!document.querySelector('[data-app-settings] [data-keys-add]')");
+  await s.moss.eval(`(() => {
+    const page = document.querySelector('[data-app-settings] .cl-settings__page');
+    page.scrollTop = Math.round((page.scrollHeight - page.clientHeight) / 2);
+    return true;
+  })()`);
   out.push(await state(s, "moss", "settings"));
   await s.moss.eval("(window.__mossTest.go({ bot: 'alpha' }), true)").catch(() => undefined);
   return out;

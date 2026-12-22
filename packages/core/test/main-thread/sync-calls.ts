@@ -27,7 +27,7 @@ const MODULES: Record<string, Set<string>> = { "node:fs": FS_SYNC, fs: FS_SYNC, 
 const BUN_SYNC = new Set(["spawnSync", "sleepSync", "which"]);
 /** System library functions called through FFI that open, look at, change or wait on a file, a folder or a process. */
 export const FFI_CALLS = new Set([
-  "CreateFileW", "GetFileAttributesW", "GetFileAttributesExW", "GetLongPathNameW", "GetShortPathNameW", "FindFirstFileW", "FindFirstFileExW",
+  "RegGetValueW", "CreateFileW", "GetFileAttributesW", "GetFileAttributesExW", "GetLongPathNameW", "GetShortPathNameW", "FindFirstFileW", "FindFirstFileExW",
   "FindNextFileW", "GetFinalPathNameByHandleW", "GetFileInformationByHandle", "GetFileInformationByHandleEx", "SetSecurityInfo", "GetSecurityInfo",
   "SetNamedSecurityInfoW", "GetNamedSecurityInfoW", "SetFileSecurityW", "GetFileSecurityW", "MoveFileExW", "MoveFileW", "DeleteFileW",
   "RemoveDirectoryW", "CreateDirectoryW", "GetVolumeInformationW", "GetVolumeInformationByHandleW", "GetVolumePathNameW", "DeviceIoControl",
@@ -198,6 +198,7 @@ export const OFF_MAIN_ENTRIES: readonly { file: string; what: string }[] = [
   { file: "computer-use/worker/entry.ts", what: "the automation worker process" },
   { file: "cowork/git/read-parser-entry.ts", what: "the git read parser process" },
   { file: "cowork/native/fd-receiver-worker.ts", what: "the fd receiver worker" },
+  { file: "fence/win-profile-worker.ts", what: "the Windows profile worker" },
   { file: "fence/linux-supervisor-worker.ts", what: "the Linux sandbox's supervisor worker" },
   { file: "fence/linux-sandbox-shim.ts", what: "the Linux sandbox shim process" },
   { file: "fence/linux-bus-relay.ts", what: "the Linux bus relay process" },

@@ -7,6 +7,7 @@
 //   `changed()`     the one place that knows "the library changed" (the editor's `dirty` going from true to false): one write after a quiet time.
 //   `restoreAtOpen` the one place that runs at open, before the first photo is shown: a library that was just made, and a backup that is
 //                   kept, bring the backup back. No backup is written before it has finished well; after a failure none is written at all.
+import type { Bundled } from "../../../vendor/craft/bundle";
 import { openChannel } from "@waifucave/moss-plugin-sdk/ui";
 import type { Channel, FileGrant, PluginApi } from "@waifucave/moss-plugin-sdk";
 import { baseName, extOf } from "../shared/apps";
@@ -17,7 +18,7 @@ import { RestoreNotStarted, type LightLike } from "./light";
 
 export interface LibraryView {
   /** "checking": the download's status has not answered yet (what the panel shows is the same as for a start, never the button). */
-  fetched: PanelState["fetched"] | "checking";
+  fetched: PanelState["fetched"] | "checking" | "unbundled";
   got?: number;
   size: number;
   fetchError?: string;
@@ -37,6 +38,7 @@ type Api = Pick<PluginApi, "downloads" | "host" | "streams"> & { readonly files?
 export interface LibraryOptions {
   api: Api;
   editor: LightLike;
+  bundle?: () => Promise<Bundled | undefined>;
   session?: string;
   doc?: Pick<Document, "hidden" | "addEventListener" | "removeEventListener">;
   pollMs?: number;
@@ -137,7 +139,7 @@ export class LibraryController {
     const hidden = (this.#o.doc ?? (typeof document === "undefined" ? undefined : document))?.hidden ?? false;
     return {
       app: LIBRARY.id, ...(this.#session !== undefined ? { session: this.#session } : {}),
-      fetched: v.fetched === "checking" ? "absent" : v.fetched, ready: v.editor === "ready" && v.shown, hidden, dirty: false,
+      fetched: v.fetched === "checking" ? "absent" : v.fetched === "unbundled" ? "failed" : v.fetched, ready: v.editor === "ready" && v.shown, hidden, dirty: false,
       activeAt: this.#activeAt, library: v.library,
     };
   }
@@ -153,6 +155,14 @@ export class LibraryController {
 
   async init(): Promise<void> {
     void this.#connect();
+    if (this.#o.bundle) {
+      const build = await this.#o.bundle().catch(() => undefined);
+      if (this.#disposed) return;
+      if (!build) return this.#update({ fetched: "unbundled" });
+      this.#update({ fetched: "ready" });
+      void this.#start(build.base, build.load, build.files);
+      return;
+    }
     try {
       const s = await this.#o.api.downloads.status(LIBRARY.id);
       this.#update({ fetched: s.state, size: s.size || LIBRARY.size, ...(s.got !== undefined ? { got: s.got } : {}), ...(s.error !== undefined ? { fetchError: s.error } : {}) });
@@ -190,9 +200,9 @@ export class LibraryController {
     }
   }
 
-  async #start(base: string): Promise<void> {
-    const load = glueLoaderOf(this.#o.api, { id: LIBRARY.id } as never);
-    await (load === undefined ? this.#o.editor.start(base) : this.#o.editor.start(base, load));
+  async #start(base: string, bundledLoad?: Bundled["load"], files?: Bundled["files"]): Promise<void> {
+    const load = bundledLoad ?? glueLoaderOf(this.#o.api, { id: LIBRARY.id } as never);
+    await (load === undefined ? this.#o.editor.start(base) : this.#o.editor.start(base, load, files));
     if (this.#o.editor.status === "ready") await this.restoreAtOpen();
   }
 

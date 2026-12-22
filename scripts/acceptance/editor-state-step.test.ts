@@ -49,3 +49,14 @@ test("a backup is found by its text under a folder, nested, and nothing else is"
 test("the page script the rows read facts with is valid JavaScript (a raw newline in one of its strings once made every read fail)", () => {
   expect(() => new Function(`return ${FACTS_JS};`)).not.toThrow();
 });
+
+test("the visible editor status line identifies Restricted Mode even without an item wrapper", () => {
+  const read = new Function("document", `return ${FACTS_JS};`);
+  const badge = (innerText: string, width: number) => JSON.parse(read({
+    querySelector: (q: string) => q.endsWith(".statusbar") ? { innerText, getBoundingClientRect: () => ({ width, height: 22 }) } : null,
+    querySelectorAll: () => [],
+  })).restrictedBadge;
+  expect(badge(" Restricted Mode\n 0 \nLayout: U.S.", 608)).toBe(true);
+  expect(badge("Restricted Mode", 0)).toBe(false);
+  expect(badge("Restricted Mode disabled", 608)).toBe(false);
+});

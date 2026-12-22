@@ -29,7 +29,7 @@ const wallpaper = `
 // Both treatments use the same material. Only this gallery changes its inputs.
 const vivid = `
   :root { --cl-side-cover: 55%; --cl-bar-colour: 16; --cl-input-colour: 1.8 }
-  .conversation, .cl-window { --cl-control-weight: 52% !important; --cl-input-contrast: .915 !important }
+  .conversation, .cl-window { --cl-control-weight: 52% !important; }
 `;
 
 function placeSamples() {
@@ -130,7 +130,7 @@ async function checkInputEdges(page, name) {
       for (const k of ["left", "right"]) {
         if (Math.abs(edge[k] - pane[k]) > .5) throw new Error("Blur missed pane " + k);
       }
-      if (Math.abs(edge.top - (r.top - 38)) > .5 || Math.abs(edge.bottom - innerHeight) > 1 ||
+      if (Math.abs(edge.top - (r.top - 46)) > .5 || Math.abs(edge.bottom - innerHeight) > 1 ||
           edge.bottom <= r.bottom || glass.visibility !== "visible" || glass.pointerEvents !== "none" ||
           !getComputedStyle(paint, "::after").backgroundImage.includes("linear-gradient")) {
         throw new Error("Expected one continuous soft edge through the footer");
@@ -198,7 +198,7 @@ async function checkInputEdges(page, name) {
       };
       // A translucent wash dims both patterns equally. A soft scroll edge
       // loses the letter-sized strokes before it loses the wider shapes.
-      const ramp = Array.from({ length: 19 }, (_, j) => {
+      const ramp = Array.from({ length: 23 }, (_, j) => {
         const y = a.start + j * 2;
         return [range(base, y), range(broad, y, centre, 40)];
       });
@@ -425,8 +425,8 @@ export async function compareMaterials(browser, page, app, theme, capture) {
     await capture(`material--${app}-footer.png`, page, {
       x: pane.x, y: field.y - 76, width: pane.width, height: page.viewportSize().height - field.y + 76,
     });
-    // The sample continues behind the row. Its colour must fade on the
-    // way to the bottom, without a new border or a shadow.
+    // The sample continues behind the row, but the log has dissolved by
+    // the input's lower edge: no colour, border or shadow below it.
     const fade = await page.evaluate(() => {
       const row = document.querySelector(".cl-conversation-edge");
       const style = getComputedStyle(row);
@@ -471,13 +471,15 @@ export async function compareMaterials(browser, page, app, theme, capture) {
       console.log(`MATERIAL_CONTROLS ${app} ${theme} level on top, model opened and closed`);
     }
     console.log(`MATERIAL_COLOUR ${app} ${theme} bar/input/sidebar ${JSON.stringify(colour)}`);
-    if (colour[0].some((value, i) => value < 3 || value <= colour[1][i])) {
-      throw new Error("Colour must come through all three surfaces more strongly in A");
+    // B is the look the apps ship. A only shows what more colour would do.
+    if (colour[1].some((value, i) => value < 3 || value > colour[0][i])) {
+      throw new Error("Colour must come through all three surfaces");
     }
-    if (Math.abs(title.weight - .85) > 1 / 255 || title.alpha !== title.weight) throw new Error("Expected 85% on both the title and input");
+    // The fade under the input carries the rest of its tint (checkRest compares the finished tones).
+    if (Math.abs(title.alpha - .85) > 1 / 255 || Math.abs(title.weight - .6) > 1 / 255) throw new Error("Expected 85% on the title and 60% on the input");
     if (title.colour <= title.before) throw new Error("No increase in colour through the title");
     if (Math.max(...title.trace) > 8) throw new Error("Title shows too much ink: " + title.trace);
-    if (start <= end || start < 3) throw new Error("Missing colour fade behind footer");
+    if (Math.max(start, end) > 1) throw new Error(`Colour spills out under the input: ${start}, ${end}`);
     if (steps.some(step => step.far < 6 || step.near > step.far / 2)) {
       throw new Error("Expected distinct colours with a soft transition: " + JSON.stringify(steps));
     }
@@ -500,7 +502,7 @@ export async function checkRest(page, name) {
     if ([field, bar, sidebar].some(el => !el)) throw new Error("Missing material surface");
     const rows = document.querySelectorAll(".messages > .bubble-row, .cl-conv__column > .cl-conv__unit");
     const gap = field.getBoundingClientRect().top - rows[rows.length - 1].getBoundingClientRect().bottom;
-    if (gap < 37) throw new Error("The last message rests inside the fade: " + gap);
+    if (gap < 45) throw new Error("The last message rests inside the fade: " + gap);
     if ([getComputedStyle(field), getComputedStyle(field, "::before")].some(style => style.boxShadow !== "none")) {
       throw new Error("Composer casts a shadow");
     }

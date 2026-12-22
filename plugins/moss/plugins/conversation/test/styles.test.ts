@@ -24,6 +24,25 @@ const LEAVES = [
 const POSITIONED = [".cl-turns", ".cl-turns__preview", ".cl-conv-bot__actions .cl-conv-copy__label", ".cl-conv__announce"];
 
 describe("the conversation stylesheet", () => {
+  test("visual answers use the transcript surface and align tables to the prose", () => {
+    const rules = parseCss(css).filter(r => r.context.some(c => c.startsWith("@scope (.cl-conv-ui")));
+    const props = (selector: string) => Object.fromEntries(rules.find(r => r.prelude === selector)!.declarations.map(d => [d.property, d.value]));
+    expect(props(":scope .cl-conv-ui__card")).toMatchObject({ padding: "0", border: "0", background: "none", font: "inherit" });
+    expect(props(":scope .cl-conv-ui__list, .cl-conv-ui__table").border).toBe("0");
+    expect(props(":scope .cl-conv-ui__table th").background).toBe("none");
+    expect(props(":scope .cl-conv-ui__table :is(th, td):first-child")["padding-inline-start"]).toBe("0");
+    expect(rules.some(r => r.prelude.includes("__stat") && r.declarations.some(d => d.property === "background"))).toBe(false);
+  });
+
+  test("inline choices distinguish focus, a checked value and a control waiting on the turn", () => {
+    const rules = parseCss(css);
+    const has = (selector: string, key: string, value: string) => rules.some(r =>
+      r.prelude.includes(selector) && r.declarations.some(d => d.property === key && d.value === value));
+    expect(has(".cl-conv-ui__choice:has(input:focus-visible)", "outline-style", "solid")).toBe(true);
+    expect(has(".cl-conv-ui__choice:has(:checked)", "background", "var(--cl-conv-ui-wash)")).toBe(true);
+    expect(has(".cl-conv-ui__button:disabled", "cursor", "default")).toBe(true);
+  });
+
   test("the stock look keeps a run to its one line: the card parts a theme can show are hidden", () => {
     const rule = /\.cl-conv-tools__icon,\s*\.cl-conv-tools__detail,\s*\.cl-conv-tools__meta\s*\{\s*display:\s*none;\s*\}/;
     expect(rule.test(css)).toBe(true);
@@ -214,7 +233,10 @@ describe("the window's title bar over the view", () => {
     expect(readFileSync(join(import.meta.dir, "../client/messages/ApprovalMessage.tsx"), "utf8")).toContain("data-open-card");
   });
   test("the stack's edge below it is a shadow in the surface token (a band under the box, from solid to nothing); an edge of a card's scrolling words that has more behind it is a hairline (only while marked)", () => {
-    expect(decl(".cl-conv__stack", "box-shadow")).toBe("0 var(--moss-space-l) var(--moss-space-l) var(--moss-space-l) var(--moss-color-surface)");
+    expect(decl(".cl-conv__stack", "box-shadow")).toBe([
+      "0 var(--moss-space-l) var(--moss-space-l) var(--moss-space-l) var(--moss-color-surface)",
+      "0 calc(0px - var(--cl-inset-top, 0px)) 0 color-mix(in oklab, var(--moss-color-surface) 70%, transparent)",
+    ].join(", "));
     const body = ".cl-conv__unit[data-pending] .cl-conv-approval__body";
     // The words' box always has a transparent 1px border (its height never changes); the edge that has more behind it takes the hairline colour, only while the view marks it.
     expect(decl(body, "border-block")).toBe("1px solid transparent");

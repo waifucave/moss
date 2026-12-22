@@ -30,7 +30,7 @@ describe("build:daemon", () => {
     const real = daemonCompileCommand(compileCore, "darwin-arm64");
     const test = daemonCompileCommand(compileCore, "darwin-arm64", false, true);
     expect(test).toBe(real.replaceAll("--define __MOSS_TEST_BUILD__=false ", `--define '__MOSS_TEST_BUILD__="${TEST_BUILD_LABEL}"' `));
-    expect(test.split(`'__MOSS_TEST_BUILD__="${TEST_BUILD_LABEL}"'`).length).toBe(9);
+    for (const step of test.split("&&")) expect(step.split(`'__MOSS_TEST_BUILD__="${TEST_BUILD_LABEL}"'`)).toHaveLength(2);
     expect(test).not.toContain("__MOSS_TEST_BUILD__=false");
     expect(daemonCompileCommand(compileCore, "linux-x64", false, true)).toContain(`'__MOSS_TEST_BUILD__="${TEST_BUILD_LABEL}"'`);
     expect(daemonCompileCommand(compileCore, "windows-x64", false, true)).toContain(`'__MOSS_TEST_BUILD__="${TEST_BUILD_LABEL}"'`);
@@ -43,7 +43,7 @@ describe("build:daemon", () => {
     const plain = daemonCompileCommand(compileCore, "darwin-arm64");
     const stamped = daemonCompileCommand(compileCore, "darwin-arm64", false, false, "20261120090807");
     expect(stamped).toBe(plain.replaceAll("--define __MOSS_TEST_BUILD__=false ", "--define __MOSS_TEST_BUILD__=false --define __MOSS_ENGINE_BUILD__=20261120090807 "));
-    expect(stamped.split("--define __MOSS_ENGINE_BUILD__=20261120090807 ").length).toBe(9);
+    for (const step of stamped.split("&&")) expect(step.split("--define __MOSS_ENGINE_BUILD__=20261120090807 ")).toHaveLength(2);
     expect(plain).not.toContain("__MOSS_ENGINE_BUILD__");
     expect(() => daemonCompileCommand(compileCore, "darwin-arm64", false, false, "2026-11-20")).toThrow("14 digits");
     // The stamp is the time of the build in UTC and orders as numbers: a later build is a larger stamp.
@@ -72,22 +72,22 @@ describe("build:daemon", () => {
         .replace(PACKAGE_EXEC_ARGV, distExecArgv(target))
         .replace("--outfile ../../dist/moss-core", `--outfile ../../${daemonOutput(target)}`)
         .replaceAll("bun build ", "bun build --define __MOSS_DIST__=true --define __MOSS_TEST_BUILD__=false "));
-      // The pre-bundles (the three workers, the plugin host's two bundles, the client builder's) stay as they are but for
-      // the dist define and the test-build define's `false` (scripts/test-build.ts), and the compile keeps all nine entrypoints.
+      // The pre-bundles (the five workers, the plugin host's two bundles, the client builder's) stay as they are but for
+      // the dist define and the test-build define's `false` (scripts/test-build.ts), and the compile keeps all ten entrypoints.
       const steps = command.split("&&").map((s) => s.trim());
-      expect(steps.length).toBe(8);
+      expect(steps.length).toBe(9);
       for (const step of steps) expect(step.startsWith("bun build --define __MOSS_DIST__=true --define __MOSS_TEST_BUILD__=false ")).toBe(true);
-      expect(steps.slice(0, 7)).toEqual(compileCore.split("&&").map((s) => s.trim().replace("bun build ", "bun build --define __MOSS_DIST__=true --define __MOSS_TEST_BUILD__=false ")).slice(0, 7));
-      expect(steps[7]).toContain("src/main.ts src/embedded-worker.ts src/fd-receiver-worker.ts src/linux-supervisor-worker.ts src/project-keys-worker.ts src/sync-clock-preload.ts .build/moss-plugin-host.bundle .build/moss-plugin-worker.bundle .build/moss-plugin-builder.bundle");
+      expect(steps.slice(0, 8)).toEqual(compileCore.split("&&").map((s) => s.trim().replace("bun build ", "bun build --define __MOSS_DIST__=true --define __MOSS_TEST_BUILD__=false ")).slice(0, 8));
+      expect(steps[8]).toContain("src/main.ts src/embedded-worker.ts src/fd-receiver-worker.ts src/linux-supervisor-worker.ts src/project-keys-worker.ts src/win-profile-worker.ts src/sync-clock-preload.ts .build/moss-plugin-host.bundle .build/moss-plugin-worker.bundle .build/moss-plugin-builder.bundle");
     }
   });
 
   test("--plugins-manifest: the compile step embeds the manifest file (a fourth input, beside the worker bundles)", () => {
     const command = daemonCompileCommand(compileCore, "darwin-arm64", true);
     const steps = command.split("&&").map((s) => s.trim());
-    expect(steps[7]).toContain(`src/main.ts src/embedded-worker.ts src/fd-receiver-worker.ts src/linux-supervisor-worker.ts src/project-keys-worker.ts src/sync-clock-preload.ts .build/moss-plugin-host.bundle .build/moss-plugin-worker.bundle .build/moss-plugin-builder.bundle ${MANIFEST_EMBED} --outfile ../../dist/daemon/darwin-arm64/moss-core`);
+    expect(steps[8]).toContain(`src/main.ts src/embedded-worker.ts src/fd-receiver-worker.ts src/linux-supervisor-worker.ts src/project-keys-worker.ts src/win-profile-worker.ts src/sync-clock-preload.ts .build/moss-plugin-host.bundle .build/moss-plugin-worker.bundle .build/moss-plugin-builder.bundle ${MANIFEST_EMBED} --outfile ../../dist/daemon/darwin-arm64/moss-core`);
     expect(MANIFEST_EMBED).toBe(".build/moss-bundled-plugins.manifest");
-    expect(steps.slice(0, 7).join(" ")).not.toContain(MANIFEST_EMBED);
+    expect(steps.slice(0, 8).join(" ")).not.toContain(MANIFEST_EMBED);
     expect(daemonCompileCommand(compileCore, "darwin-arm64")).not.toContain(MANIFEST_EMBED);
     expect(parseBuildDaemonArgs(["--plugins-manifest", "/x/m.manifest"], "darwin-arm64")).toEqual({ targets: ["darwin-arm64"], smoke: false, dryRun: false, pluginsManifest: "/x/m.manifest" });
     expect(parseBuildDaemonArgs(["--plugins-manifest=/y"], "darwin-arm64").pluginsManifest).toBe("/y");

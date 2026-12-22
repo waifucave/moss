@@ -1416,8 +1416,11 @@ export class MossEngine {
     if (plugins !== undefined) {
       const rows: Exclude<SettingsView["signIns"], "waiting"> = [];
       for (const p of plugins.plugins.filter((x) => x.enabled)) {
-        const r = await this.client?.request<{ auth: { index: number; method: "api-key" | "oauth-pkce" | "custom" | "core"; state: string; account?: string; from?: { computer: string; at: number }; renewsOn?: { computer: string; self: boolean; waiting?: "off"; id?: string } }[] }>("plugin.auth.list", { id: p.id }, 5_000).catch(() => undefined);
-        for (const a of r?.auth ?? []) rows.push({ pluginId: p.id, name: textOf(p.name), index: a.index, method: a.method, state: a.state, ...(a.account !== undefined ? { account: a.account } : {}), ...(a.from !== undefined ? { from: a.from } : {}), ...(a.renewsOn !== undefined ? { renewsOn: a.renewsOn } : {}) });
+        const r = await this.client?.request<{ auth: { index: number; method: "api-key" | "oauth-pkce" | "custom" | "core"; state: string; account?: string; secret?: string; from?: { computer: string; at: number }; renewsOn?: { computer: string; self: boolean; waiting?: "off"; id?: string } }[] }>("plugin.auth.list", { id: p.id }, 5_000).catch(() => undefined);
+        // A plugin with several sign-ins (Conversation's live-source keys) names each row by its
+        // secret, or every row would read alike and none could be found by its source's name.
+        const several = (r?.auth ?? []).length > 1;
+        for (const a of r?.auth ?? []) rows.push({ pluginId: p.id, name: several && a.secret ? `${textOf(p.name)} · ${a.secret.replaceAll("-", " ").replace(/^./, (c) => c.toUpperCase())}` : textOf(p.name), index: a.index, method: a.method, state: a.state, ...(a.account !== undefined ? { account: a.account } : {}), ...(several && a.secret ? { secret: a.secret } : {}), ...(a.from !== undefined ? { from: a.from } : {}), ...(a.renewsOn !== undefined ? { renewsOn: a.renewsOn } : {}) });
       }
       signIns = rows;
     }
@@ -1765,6 +1768,15 @@ export class MossEngine {
     const m = this.questions.answered(session, callId, answers, notes, skipped);
     if (m !== undefined) for (const l of this.messageListeners) l(bot, m);
     return { ok: true };
+  }
+
+  async openCodingSession(session: string): Promise<boolean> {
+    if (!this.client) return false;
+    try {
+      const result = await this.client.request<{ opened: boolean }>("app.openIn",
+        { program: "code", what: { kind: "session", session } }, 35_000);
+      return result.opened;
+    } catch { return false; }
   }
 
   /** A file a reply listed (`session.replyFileOpen`): open it here, show it in its folder, or ask (`stat`) whether it is still there. */

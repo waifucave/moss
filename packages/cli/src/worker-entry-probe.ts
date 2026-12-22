@@ -11,8 +11,8 @@
 export const PROBED_WORKER_ENTRY = "./fd-receiver-worker.ts";
 /** Every compiled Worker entry the probe may load: the fd receiver's, and the Linux fence shim's supervisor thread (core's
  *  `COMPILED_SUPERVISOR_WORKER_ENTRY`; its top level only sets a message handler, so it loads on every OS), and the project
- *  keys' thread (core's `COMPILED_PROJECT_KEYS_WORKER_ENTRY`: it sets its handler and says it is ready, nothing more). */
-export const PROBED_WORKER_ENTRIES: readonly string[] = [PROBED_WORKER_ENTRY, "./linux-supervisor-worker.ts", "./project-keys-worker.ts"];
+ *  keys and Windows profile threads. Both report ready and wait for a request before doing any work. */
+export const PROBED_WORKER_ENTRIES: readonly string[] = [PROBED_WORKER_ENTRY, "./linux-supervisor-worker.ts", "./project-keys-worker.ts", "./win-profile-worker.ts"];
 
 /** The probe's verdict at `settleMs` after the start when the Worker has opened by then (a good build costs that, as
  *  before); a Worker that opens later (a loaded runner) gets the same `settleMs` after its open for a late error, and

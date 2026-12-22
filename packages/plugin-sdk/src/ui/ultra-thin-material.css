@@ -59,8 +59,8 @@
   --cl-material-filter: none;
   --cl-material-fill: var(--cl-solid);
 }
-/* When a host removes the edge at rest, keep the same neutral lift as
-   the live material over an empty conversation. Cards retain solid paint. */
+/* With no edge (a card, a separate row) the field keeps the live
+   material's neutral lift over an empty conversation. */
 :where([data-dock-clear]) [data-moss-material="composer"] {
   --cl-material-fill: color-mix(in srgb, var(--cl-glass-plane, var(--cl-solid)) 97%, gray);
 }
@@ -102,29 +102,35 @@
   }
   .cl-conversation-edge::before {
     height: calc(var(--cl-scroll-fade) + 32px);
-    backdrop-filter: blur(2px);
-    mask-image: linear-gradient(transparent, rgb(0 0 0 / 6%) 10px, rgb(0 0 0 / 50%) 21px,
-      black 34px, black 48px, transparent);
+    backdrop-filter: blur(2.5px);
+    mask-image: linear-gradient(transparent, rgb(0 0 0 / 32%) 14px,
+      rgb(0 0 0 / 72%) 26px, black 38px, black calc(100% - 20px), transparent);
   }
   .cl-conversation-edge::after {
-    backdrop-filter: blur(14px);
-    mask-image: linear-gradient(transparent 15px, rgb(0 0 0 / 12%) 23px,
-      rgb(0 0 0 / 65%) 32px, black 42px);
-    /* Dissolve into the conversation's own background. Nothing starts
-       or ends at the sides of the editor or the model controls. */
+    backdrop-filter: blur(16px);
+    mask-image: linear-gradient(transparent 12px, rgb(0 0 0 / 16%) 22px,
+      rgb(0 0 0 / 64%) 34px, black var(--cl-scroll-fade));
+    /* Dissolve into the conversation's own background. The log is gone by
+       the input's lower edge: nothing spills out under the field, and no
+       side or bottom of this layer is ever visible. */
     background: linear-gradient(
-      transparent 15px,
-      color-mix(in srgb, var(--cl-glass-plane) 25%, transparent) var(--cl-scroll-fade),
-      color-mix(in srgb, var(--cl-glass-plane) 57%, transparent) calc(var(--cl-scroll-fade) + 22px),
-      color-mix(in srgb, var(--cl-glass-plane) 82%, transparent) min(var(--cl-edge-lip), 96px),
-      var(--cl-glass-plane)
+      transparent,
+      color-mix(in srgb, var(--cl-glass-plane) 14%, transparent) calc(var(--cl-scroll-fade) * .5),
+      color-mix(in srgb, var(--cl-glass-plane) 42%, transparent) var(--cl-scroll-fade),
+      color-mix(in srgb, var(--cl-glass-plane) 72%, transparent) calc(var(--cl-scroll-fade) + 18px),
+      color-mix(in srgb, var(--cl-glass-plane) 94%, transparent) calc(var(--cl-scroll-fade) + 34px),
+      var(--cl-glass-plane) calc(var(--cl-scroll-fade) + 44px)
     );
   }
-  [data-dock-clear] [data-moss-material="composer"] { --cl-input-softness: 4px; }
+  /* One neutral lift over the page, the same weight as the title. The fill
+     alone sets the tone, so the field looks the same at rest, when there
+     is nothing behind it to sample, as while text passes under it. */
   [data-moss-material="composer"] {
-    --cl-material-filter: blur(var(--cl-input-softness, 22px)) contrast(var(--cl-input-contrast, .78)) saturate(var(--cl-input-colour, 1.35));
-    --cl-material-fill: color-mix(in srgb, var(--cl-glass-plane, var(--cl-solid)) var(--cl-control-weight, 85%), transparent);
+    --cl-lift: color-mix(in srgb, var(--cl-glass-plane, var(--cl-solid)) 94.5%, gray);
+    --cl-material-filter: blur(var(--cl-input-softness, 22px)) saturate(var(--cl-input-colour, 1.35));
+    --cl-material-fill: color-mix(in srgb, var(--cl-lift) var(--cl-control-weight, 60%), transparent);
   }
+  [data-dock-clear] [data-moss-material="composer"] { --cl-material-filter: none; }
 }
 
 /* Resolve the fallback at the surface, before its paint is inherited by a

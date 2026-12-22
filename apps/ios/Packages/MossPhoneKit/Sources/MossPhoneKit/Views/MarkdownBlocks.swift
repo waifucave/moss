@@ -213,7 +213,7 @@ extension Markdown {
     static func segments(_ blocks: [MarkdownBlock]) -> [MarkdownSegment] {
         var out: [MarkdownSegment] = [], prose: [MarkdownBlock] = []
         for b in blocks {
-            if isVisualFence(b), b.quoteDepth == 0, b.listDepth == 0 {
+            if isVisualFence(b) || b.style == .code(language: "moss-bot"), b.quoteDepth == 0, b.listDepth == 0 {
                 if !prose.isEmpty { out.append(.prose(prose)); prose = [] }
                 out.append(.visual(code: String(b.text.characters), block: b))
             } else {

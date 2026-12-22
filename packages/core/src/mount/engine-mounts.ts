@@ -152,6 +152,7 @@ export interface EngineMountsOptions {
   registry: { list(): readonly ComputerView[]; self(): ComputerView; watch(fn: () => void): Unsubscribe };
   live: LiveMounts;
   support: () => MountSupport;
+  supportLater?: () => Promise<MountSupport>;
   starter?: MountStarter;
   /** Tests: how a session mount is read back (otherwise macOS's table; elsewhere none yet). */
   verify?: (point: string, handle: MountHandle) => boolean;
@@ -460,7 +461,7 @@ export function engineMounts(o: EngineMountsOptions): { manager: MountManager; s
   };
   void lookForOlder();
   const manager = new MountManager({
-    os: o.os, live: o.live, support: o.support, others, profileGuard: guard, beforePrepare: lookForOlder,
+    os: o.os, live: o.live, support: o.support, supportLater: o.supportLater, others, profileGuard: guard, beforePrepare: lookForOlder,
     // A refusal at each scratch's `home/` is explained where the denies are drawn: on every computer, for a home that
     // can be spelt exactly.
     homeHeld: () => homeDeniesDrawn(o.mossHome, o.os),

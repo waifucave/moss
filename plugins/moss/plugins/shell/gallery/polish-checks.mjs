@@ -6,6 +6,9 @@ import { join } from "node:path";
 
 /** What every story is checked for before anything is pressed: the names, the separators, the tab rows, the window's buttons. */
 export async function readStill(page, id) {
+  // A scroll timeline is sampled after layout. Let Chromium apply the
+  // current overflow before inspecting the actual masks, even after a resize.
+  await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve(true)))));
   return page.evaluate((id) => {
     const story = [...document.querySelectorAll("[data-story]")].find((e) => e.getAttribute("data-story") === id);
     const out = { problems: [], notes: [] };
@@ -322,33 +325,16 @@ export async function frames(page, id, frameLocator, out) {
     y = b.y + b.height * (0.15 + 0.12 * i);
     await page.mouse.move(x, y, { steps: 3 });
     await page.waitForTimeout(120);
-    await page.screenshot({ path: name(i + 1), clip: await clip(), animations: "disabled", caret: "hide" });
+    await page.screenshot({ path: name(i + 1), clip: await clip(), caret: "hide" });
   }
   await page.mouse.down();
   for (let i = 0; i < 6; i++) {
     // To the right: the panel opens at its widest in this window, so the drag narrows it, 120 px in six steps.
     await page.mouse.move(x + 20 * (i + 1), y, { steps: 3 });
     await page.waitForTimeout(120);
-    await page.screenshot({ path: name(i + 7), clip: await clip(), animations: "disabled", caret: "hide" });
+    await page.screenshot({ path: name(i + 7), clip: await clip(), caret: "hide" });
   }
   await page.mouse.up();
   await page.mouse.move(0, 0);
   return [];
-}
-
-/** Keeps the fades drawn now for the picture: a fade runs on its text's scroll timeline, which the screenshot's "animations disabled" cancels,
- *  so each text that is masked right now gets that mask written on it (what is drawn does not change). */
-export async function keepFades(page, id) {
-  await page.evaluate((id) => {
-    const story = [...document.querySelectorAll("[data-story]")].find((e) => e.getAttribute("data-story") === id);
-    if (!story) return;
-    for (const a of story.getAnimations({ subtree: true })) {
-      if (typeof ScrollTimeline !== "function" || !(a.timeline instanceof ScrollTimeline)) continue;
-      const el = a.effect?.target;
-      if (!(el instanceof HTMLElement)) continue;
-      const cs = getComputedStyle(el);
-      const mask = cs.maskImage || cs.webkitMaskImage || "none";
-      if (mask !== "none") { el.style.maskImage = mask; el.style.webkitMaskImage = mask; }
-    }
-  }, id);
 }

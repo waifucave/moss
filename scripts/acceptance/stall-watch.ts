@@ -12,10 +12,11 @@
 // It exists because a run on a 3-core runner lost its app (the daemon ends an app that doesn't answer `app.ping` for 15 s)
 // about one run in three, and nothing kept said whether the app or the runner stopped. Nothing here changes what a row
 // does; every command it runs reads state (`ps` names, never arguments or environments).
-import { execFile, spawnSync } from "node:child_process";
+import { execFile, spawn, spawnSync } from "node:child_process";
 import { appendFileSync, mkdirSync, readdirSync, readFileSync, readlinkSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { cpus, loadavg } from "node:os";
+import { cpus, freemem, loadavg, totalmem } from "node:os";
+import { appendFile } from "node:fs/promises";
 
 export const diagnosing = (): boolean => process.env.GITHUB_ACTIONS === "true" || process.env.MOSS_ACCEPT_DIAGNOSE === "1";
 
@@ -85,6 +86,15 @@ export function linuxThreads(pid: number, ms = 1_000): string {
  *  user); a runner with no gdb gets it from its own package source first (CI only: this runs only where `diagnosing()`). Into `file`;
  *  resolves when done or after 4 minutes. */
 function linuxStacksTo(pid: number, file: string): Promise<void> {
+  // The target may have exited between the missed heartbeat and sampling.
+  // Keep the report, but never start a debugger or a package install for a
+  // vanished PID. Permission errors still take the normal diagnostic path.
+  try { statSync(`/proc/${pid}`); } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === "ENOENT") {
+      try { writeFileSync(file, `Process ${pid} was gone before its threads could be sampled.\n`); } catch { /* the folder is gone */ }
+      return Promise.resolve();
+    }
+  }
   return new Promise((done) => {
     const fds = (() => {
       try {
@@ -99,7 +109,7 @@ function linuxStacksTo(pid: number, file: string): Promise<void> {
     })();
     const sockets = run("sudo", ["-n", "ss", "-xp"], 5_000).split("\n").filter((l) => l.includes(`pid=${pid},`)).map((l) => l.replace(/\s+/g, " ").replace(/users:\(.*$/, "").trim()).slice(0, 60).join("\n");
     const parts = [`threads of ${pid} (busiest first):`, linuxThreads(pid), "", `kernel stack of the main thread (${pid}):`, run("sudo", ["-n", "cat", `/proc/${pid}/stack`], 4_000) || "(none read)", "", `its syscall now (number and arguments): ${run("sudo", ["-n", "cat", `/proc/${pid}/syscall`], 2_000)}`, "", `its open fds by kind: ${fds}`, "", `its unix sockets (ss -xp):`, sockets || "(none listed)"];
-    const children = processTree(pid).split("\n").map((l) => Number(l.trim().split(/\s+/)[0])).filter((p) => Number.isFinite(p) && p !== pid).slice(0, 10);
+    const children = processTree(pid).split("\n").map((l) => Number(l.trim().split(/\s+/)[0])).filter((p) => Number.isSafeInteger(p) && p > 0 && p !== pid).slice(0, 10);
     const write = (gdb: string): void => { try { writeFileSync(file, `${parts.join("\n")}\n\nnative backtraces (gdb):\n${gdb}\n`); } catch { /* the folder is gone */ } done(); };
     const gdbPath = (): string => run("sh", ["-c", "command -v gdb || true"], 2_000);
     let gdb = gdbPath();
@@ -216,11 +226,74 @@ export function watchAppStall(o: StallOptions): () => void {
   return stop;
 }
 
+/** One observer for the whole Windows pair. Starting another PowerShell
+ * process at every engine restart both competed with the engine and missed
+ * startup holds. Only PIDs registered by this harness are sampled. */
+export function windowsThreadWatch(logs: string): (pid: number, name: string) => void {
+  if (process.platform !== "win32") return () => {};
+  const registrations = join(logs, "watched-engines.txt");
+  const script = `
+    $parent = [Diagnostics.Process]::GetProcessById(${process.pid})
+    $watch = @{}
+    $seen = @{}
+    while (!$parent.HasExited) {
+      foreach ($line in (Get-Content -LiteralPath $env:MOSS_WATCH_FILE -ErrorAction SilentlyContinue)) {
+        if ($seen[$line] -or $line -notmatch '^(daemon-[a-z0-9-]+) ([0-9]+)$') { continue }
+        $name = $Matches[1]
+        try {
+          $p = [Diagnostics.Process]::GetProcessById([int]$Matches[2])
+          $t = $p.Threads | Sort-Object StartTime | Select-Object -First 1
+          if ($t) { $watch[$name] = @($p, $t.Id); $seen[$line] = $true }
+        } catch { $seen[$line] = $true }
+      }
+      foreach ($name in @($watch.Keys)) {
+        try {
+          $p, $tid = $watch[$name]
+          if ($p.HasExited) { $watch.Remove($name); continue }
+          $p.Refresh()
+          $t = $p.Threads | Where-Object Id -eq $tid | Select-Object -First 1
+          if (!$t) { continue }
+          $state = [string]$t.ThreadState
+          if ($state -eq 'Wait') { $state += '/' + [string]$t.WaitReason }
+          $sample = '{0:o} {1} cpu_ms={2} rss_mib={3}' -f [DateTime]::UtcNow,$state,$t.TotalProcessorTime.TotalMilliseconds,[int]($p.WorkingSet64 / 1MB)
+          [IO.File]::AppendAllText((Join-Path $env:MOSS_WATCH_DIR ("thread-" + $name + ".txt")), $sample + [Environment]::NewLine)
+        } catch { if ($p.HasExited) { $watch.Remove($name) } }
+      }
+      Start-Sleep -Milliseconds 500
+    }`;
+  const child = spawn("powershell.exe", ["-NoProfile", "-NonInteractive", "-Command", script], {
+    windowsHide: true, stdio: "ignore", env: { ...process.env, MOSS_WATCH_FILE: registrations, MOSS_WATCH_DIR: logs },
+  });
+  child.on("error", () => { /* diagnostics only */ });
+  child.unref();
+  return (pid, name) => {
+    if (!Number.isSafeInteger(pid) || pid <= 0 || !/^daemon-[a-z0-9-]+$/.test(name)) return;
+    void appendFile(registrations, `${name} ${pid}\n`).catch(() => undefined);
+  };
+}
+
 /** Every 10 s, one line in `<logs>/runner.log`: the time, the load, the memory pressure and the three busiest processes (names only),
  *  so a row that failed at a moment can be read against how busy the machine was then. Returns a function that stops it. */
 export function startRunnerLog(logs: string): () => void {
   mkdirSync(logs, { recursive: true });
   const file = join(logs, "runner.log");
+  if (process.platform === "win32") {
+    // Git Bash's ps rejects procps flags. Launching it synchronously also
+    // blocks the acceptance app's heartbeat while Windows starts a process.
+    // Read system counters in place, and keep disk writes off the event loop.
+    let stopped = false;
+    const sample = async () => {
+      const busy = await cpuBusy();
+      if (stopped) return;
+      const mib = (bytes: number) => Math.round(bytes / 2 ** 20);
+      await appendFile(file, `${new Date().toISOString()} CPU ${Math.round(busy * 100)}% free ${mib(freemem())} of ${mib(totalmem())} MiB harness RSS ${mib(process.memoryUsage().rss)} MiB\n`);
+    };
+    const tick = () => { void sample().catch(() => { /* the run folder may already be gone */ }); };
+    tick();
+    const timer = setInterval(tick, 10_000);
+    timer.unref?.();
+    return () => { stopped = true; clearInterval(timer); };
+  }
   const line = (): void => {
     // macOS's ps sorts with -r; procps (Linux) with --sort.
     const busiest = run("ps", process.platform === "darwin" ? ["-A", "-r", "-o", "pcpu=,comm="] : ["-A", "--sort=-pcpu", "-o", "pcpu=,comm="], 3_000).split("\n").slice(0, 3).map((l) => l.trim().replace(/\/[^\s]*\//g, "")).join(" | ");

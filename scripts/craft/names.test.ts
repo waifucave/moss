@@ -26,3 +26,14 @@ test("a clean build passes; a name in a wasm's bytes, a Discord link and an upda
   expect(hits.map((h) => h.name).sort()).toEqual(["ArtCraft", "Discord", "an update check's endpoint", "getartcraft"]);
   expect(hits.find((h) => h.name === "ArtCraft")?.context).toBe("..About ArtCraft..");
 });
+
+test("a batch-2 editor's own display name is found in its own build folder, and only there", () => {
+  const dir = join(tmp, "craft-lightcraft-web");
+  mkdirSync(dir, { recursive: true });
+  writeFileSync(join(dir, "app_bg.wasm"), new Uint8Array([0, ...Buffer.from("Welcome to LightCraft"), 0]));
+  expect(nameHits([dir]).map((h) => h.name)).toEqual(["LightCraft"]);
+  const other = join(tmp, "elsewhere");
+  mkdirSync(other, { recursive: true });
+  writeFileSync(join(other, "app_bg.wasm"), new Uint8Array([0, ...Buffer.from("Welcome to LightCraft"), 0]));
+  expect(nameHits([other])).toEqual([]);
+});

@@ -1,11 +1,11 @@
-// The visual answers section in a coding agent's instructions: a session the person opens from MOSS's own window carries it
-// (the window draws OpenUI Lang blocks); one opened from a phone or the terminal, and a bot's agent, do not. The
+// The visual answers section in a coding agent's instructions: a session the person opens from a desktop or phone carries it
+// (the window draws OpenUI Lang blocks); one opened from the terminal, and a bot's agent, do not. The
 // scripted agent has no system-prompt channel, so the instructions reach it as its first prompt's preamble, as they do
 // for every ACP agent whose row names none.
 import { afterEach, describe, expect, test, setDefaultTimeout } from "bun:test";
 import type { Caller } from "@waifucave/moss-protocol";
 import { WELL_BEHAVED_QUIRKS } from "../../contracts/fakes/agent-backend";
-import { VISUAL_ANSWERS_TEXT } from "../../bots/visual-answers";
+import { CODE_ANSWERS_TEXT as VISUAL_ANSWERS_TEXT } from "../code-answers";
 import { FakeSessionHost } from "../../contracts/fakes/session-host";
 import { AcpAgentBackend } from "../backend";
 import { bridgeMossParts } from "../bridge/handlers";
@@ -50,13 +50,13 @@ describe("a coding agent's visual answers", () => {
     expect(readAgentRecord(w.mossHome, session)?.visual).toBe(true);
   });
 
-  test("a session from a phone or the terminal does not: neither draws it", async () => {
+  test("both paired phone apps receive the coding catalogue and the terminal stays plain", async () => {
     for (const client of ["ios", "android", "cli"] as const) {
       const w = make({ script: [[{ say: "Done." }]] });
       const { session, text } = await firstPromptOf(w, { kind: "user", client, device: DEVICE }, client !== "cli");
       expect(text).toContain("You are working with the user in MOSS");
-      expect(text).not.toContain(VISUAL_ANSWERS_TEXT);
-      expect(readAgentRecord(w.mossHome, session)?.visual).toBeUndefined();
+      expect(text.includes(VISUAL_ANSWERS_TEXT)).toBe(client !== "cli");
+      expect(readAgentRecord(w.mossHome, session)?.visual).toBe(client === "cli" ? undefined : true);
       await w.close();
       world = undefined;
     }
@@ -204,7 +204,7 @@ describe("a coding agent's visual answers across a reattach", () => {
 
   test("a session without the flag stays without it when it is written to later from the window", async () => {
     const w = make({ quirks: channel, script: [[{ say: "one" }], [{ say: "two" }]] });
-    const { session } = await firstPromptOf(w, { kind: "user", client: "ios", device: DEVICE }, true);
+    const { session } = await firstPromptOf(w, { kind: "user", client: "cli", device: DEVICE });
     await waitFor(() => w.report("session").length >= 1, "the session");
     await w.host.sendUser(session, { text: "More.", device: DEVICE, sentAt: w.clock.now(), clientMessageId: "c_two" });
     await waitFor(() => w.report("prompt").length >= 2, "the second prompt");

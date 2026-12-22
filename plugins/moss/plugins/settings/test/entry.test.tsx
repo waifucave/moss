@@ -45,7 +45,7 @@ const screenCalls: string[] = [];
 let accountNow: { signedIn: boolean; provider?: string; user?: { id: string; name?: string } } = { signedIn: true, provider: "email", user: { id: "u1", name: "Sam" } };
 let signInRefusal: string | undefined;
 
-async function mount(params: { section?: string; item?: string } = {}, extra: { component?: EntryComponent; holdReads?: Promise<void>; botsRun?: { heldBy: { kind: string; computer?: string }; paused: boolean }; seed?: Record<string, unknown>; timers?: { waitMs?: number; pollMs?: number }; account?: typeof accountNow; refuse?: string; keys?: boolean; holdKeys?: Promise<void>; tools?: unknown; computers?: ReturnType<typeof computerView>[]; devices?: ReturnType<typeof deviceView>[] } = {}) {
+async function mount(params: { section?: string; item?: string } = {}, extra: { component?: EntryComponent; holdList?: Promise<void>; phoneAlerts?: boolean; holdReads?: Promise<void>; botsRun?: { heldBy: { kind: string; computer?: string }; paused: boolean }; seed?: Record<string, unknown>; timers?: { waitMs?: number; pollMs?: number }; account?: typeof accountNow; refuse?: string; keys?: boolean; holdKeys?: Promise<void>; tools?: unknown; computers?: ReturnType<typeof computerView>[]; devices?: ReturnType<typeof deviceView>[] } = {}) {
   uiAppearance = undefined;
   accountNow = extra.account ?? { signedIn: true, provider: "email", user: { id: "u1", name: "Sam" } };
   signInRefusal = extra.refuse;
@@ -53,9 +53,14 @@ async function mount(params: { section?: string; item?: string } = {}, extra: { 
   relaySetFails = false;
   const notices = fakeApi({ settings: { ...extra.seed } });
   const core = fakeCore({
-    "settings.list": () => ({ computers: [{ computer: "Studio", self: true, entries: [
-      { id: "plugin:moss/shell.appearance.shard", change: "yes", value: "session-5" },
-    ] }], botsRun: extra.botsRun }),
+    "settings.list": async () => {
+      if (extra.holdList) await extra.holdList;
+      return { computers: [{ computer: "Studio", self: true, entries: [
+        { id: "plugin:moss/shell.appearance.shard", change: "yes", value: "session-5" },
+        ...(extra.phoneAlerts ? [{ id: "push.enabled", title: "Phone notifications", change: "yes", value: false }] : []),
+        ...(extra.holdList ? [{ id: "coding.toolType", title: "Tool type", change: "yes", value: "normal", choices: [{ value: "normal", title: "Normal" }] }] : []),
+      ] }], botsRun: extra.botsRun };
+    },
     "settings.set": ({ value }) => ({ applied: true, entry: { value } }),
     "plugin.settings.get": async ({ id }) => {
       if (id !== "moss/notifications") throw new Error("unknown plugin");
@@ -101,7 +106,7 @@ async function mount(params: { section?: string; item?: string } = {}, extra: { 
     "home.erase": () => ({ applied: false, card: "card-6" }),
     // A core that serves the sign-ins to Settings (`keys`); without it the method is not served, as for a plugin today.
     ...(extra.keys ? {
-      "plugin.auth.list": async ({ id }: { id: string }) => { await extra.holdKeys; return { auth: id === "moss" ? [{ index: 0, method: "api-key", state: "signed-in" }, { index: 1, method: "api-key", state: "signed-out" }] : [] }; },
+      "plugin.auth.list": async ({ id }: { id: string }) => { await extra.holdKeys; return { auth: id === "moss" ? [{ index: 0, method: "api-key", secret: "currency-key", state: "signed-in" }, { index: 1, method: "api-key", secret: "weather-key", state: "signed-out" }] : [] }; },
       "plugin.auth.signIn": () => ({ state: "signed-in" }),
       "ui.secret": () => ({ opened: true }),
     } : {}),
@@ -416,6 +421,33 @@ describe("settings on the runtime", () => {
     fireEvent.click(within(chooser).getByRole("radio", { name: /Deutsch/ }));
     await act(() => settle());
     expect(core.calls.filter((c) => c.method === "ui.set").map((c) => c.params)).toContainEqual({ patch: { language: "de" } });
+  });
+
+  test("the first settings list leaves the extension tab under the pointer", async () => {
+    let answer!: () => void;
+    const holdList = new Promise<void>(resolve => { answer = resolve; });
+    await mount({}, { component: () => <p>Tarot settings</p>, holdList });
+    const target = screen.getByRole("tab", { name: "Tarot" });
+    const before = screen.getAllByRole("tab").indexOf(target);
+    fireEvent.click(screen.getByRole("tab", { name: "Tool type" }));
+    expect(screen.getByText("Reading the tool type…")).toBeTruthy();
+    await act(async () => { answer(); await settle(); });
+    expect(screen.getByRole("radiogroup", { name: "Tool type" })).toBeTruthy();
+    expect(screen.getAllByRole("tab")[before]).toBe(target);
+    fireEvent.click(target);
+    await act(() => settle());
+    expect(screen.getByText("Tarot settings")).toBeTruthy();
+  });
+
+  test("phone rows arriving from the environment follow the desktop notification switches", async () => {
+    const extra = { phoneAlerts: false };
+    const { core } = await mount({ section: "notifications" }, extra);
+    const first = screen.getByRole("switch", { name: /needs you/i });
+    extra.phoneAlerts = true;
+    await act(async () => { core.emit("moss.settings.invalidate", {}); await settle(); });
+    const switches = screen.getAllByRole("switch");
+    expect(switches[0]).toBe(first);
+    expect(switches.at(-1)).toBe(screen.getByRole("switch", { name: "Phone notifications" }));
   });
 
   test("a change that isn't saved (refused: the shared budget spent) goes back to the stored value and says so beside it", async () => {
@@ -800,8 +832,11 @@ describe("Keys and sign-ins on the runtime", () => {
     expect(screen.getByRole("tab", { name: "Keys and sign-ins" })).toBeTruthy();
     const listed = document.querySelectorAll("[data-key-row]");
     expect([...listed].map((r) => r.getAttribute("data-key-row"))).toEqual(["moss#0"]);
+    // A plugin with several sign-ins names each row by its secret, or the rows would read alike.
+    expect(screen.getByRole("group", { name: "MOSS · Currency key" })).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "Add a provider" }));
     const row = document.querySelector('[data-key-row="moss#1"]') as HTMLElement;
+    expect(row.textContent).toContain("MOSS · Weather key");
     await act(async () => { fireEvent.click(row.querySelector("[data-key-edit]")!); await settle(); });
     expect(row.querySelector("[data-key-field]")).toBeNull();
     expect(on.core.calls.filter((c) => c.method === "ui.secret").map((c) => c.params)).toEqual([{ id: "moss", index: 1 }]);

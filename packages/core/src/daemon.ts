@@ -1,12 +1,12 @@
 import { ReadElements } from "./approvals/browser-words";
 import { liveMounts } from "./fence/live-mounts";
 import { liveFolderTreeTools } from "./mount/live-folder-input";
-import { engineMounts, linuxLauncherPair, macosHelperPath, mountSwitchOn, NO_PACKAGE_LINE, realLauncherPairDeps } from "./mount/engine-mounts";
+import { engineMounts, linuxLauncherPair, macosHelperPath, mountSwitchOn, thisComputerMountSupport, NO_PACKAGE_LINE, realLauncherPairDeps } from "./mount/engine-mounts";
 import { mountSupportHere, mountWiring, type MountWiring } from "./mount/engine-wiring";
 import { combineCommandSandboxes, type CommandSandboxHook } from "./mount/command-sandbox";
 import { HelperStarter } from "./mount/helper-starter";
 import { MountError, type MountRequests } from "./mount/link";
-import { setWindowsMountLeaser, windowsLeaser, windowsMountPiece, windowsMountTreePath, WindowsStarter, winfspInstalledAsync } from "./mount/windows-mounts";
+import { setWindowsMountLeaser, windowsLeaser, windowsMountPieceAsync, windowsMountTreePath, WindowsStarter, winfspInstalledAsync } from "./mount/windows-mounts";
 import { MountStatusTracker, mountStatusSource } from "./mount/mount-status";
 import { installWinFspWithPrompt, runLinesOf } from "./mount/winfsp-setup";
 import { strictestLevel } from "./contracts/approval-broker";
@@ -5887,7 +5887,7 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
         // requests answered by the wiring below, read when a mount starts.
         let mountWiredLate: MountWiring | undefined;
         const windowsStarter = hostOs() !== "windows" ? undefined : new WindowsStarter({
-          helperPath: () => { const w = windowsMountPiece(); return "helper" in w ? w.helper : undefined; },
+          helperPath: async () => { const w = await windowsMountPieceAsync(); return "helper" in w ? w.helper : undefined; },
           requests: (computer, sessions) => {
             const w = mountWiredLate;
             if (w === undefined || sessions[0] === undefined) return async () => { throw new MountError("EIO", "this environment's live folders aren't ready"); };
@@ -5898,6 +5898,11 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
         });
         const mounts: MountManager | undefined = node === undefined ? undefined : engineMounts({
           os: hostOs(), mossHome, registry: node.registry, live: liveMounts, support: mountSupport,
+          ...(hostOs() === "windows" ? { supportLater: async () => {
+            if (!mountSwitchOn("windows")) return mountSupport();
+            const piece = await windowsMountPieceAsync();
+            return thisComputerMountSupport("windows", { windows: () => piece });
+          } } : {}),
           records: engineRecords, recordsShared: recordsPlace.shared,
           // macOS: the helper beside the engine (`moss-mount`), started for each place at a bot's first command.
           ...(hostOs() === "macos" ? { starter: new HelperStarter({

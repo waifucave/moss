@@ -16,6 +16,7 @@ struct VisualBlock<Fallback: View>: View {
     var send: (String) async -> Bool
     /// The colour a card in a bot's reply wears: one of the ten names, or nil (an agent's reply, or a face colour pinned as a hex).
     var accent: String? = nil
+    var inset: CGFloat = 0
     @ViewBuilder var fallback: () -> Fallback
 
     @State private var gate = VisualPressGate()
@@ -27,23 +28,27 @@ struct VisualBlock<Fallback: View>: View {
     @Environment(\.botControls) private var botControls
 
     var body: some View {
-        if VisualLibrary.drawable(code) {
+        if VisualLibrary.drawable(code, coding: style == .fullWidth) {
             let gate = self.gate
             let _ = configure(gate)
             let width = style == .fullWidth ? VisualWidth.of(code) : .fill
             switch width {
-            case .fill: drawn(gate)
+            case .fill:
+                // A wide table can scroll into the side gutters. At rest
+                // the first column lines up with the transcript text.
+                let extra = style == .fullWidth ? max(0, style.sideMargin - 16) : 0
+                drawn(gate, extra: extra).padding(.horizontal, -extra)
             case .readable: drawn(gate).frame(maxWidth: VisualWidth.readableMax, alignment: .leading).frame(maxWidth: .infinity, alignment: .leading)
             case .content: HugWidth(minimum: VisualWidth.contentMin) { drawn(gate) }.frame(maxWidth: .infinity, alignment: .leading)
             }
         } else {
-            fallback()
+            fallback().padding(.horizontal, inset)
         }
     }
 
-    private func drawn(_ gate: VisualPressGate) -> some View {
+    private func drawn(_ gate: VisualPressGate, extra: CGFloat = 0) -> some View {
         OpenUIView(code, isStreaming: false, state: $state)
-            .openUILibrary(VisualLibrary.library)
+            .openUILibrary(style == .fullWidth ? CodeLibrary.library : VisualLibrary.library)
             .onOpenUIAction { gate.handle($0) }
             .environment(\.visualAccent, CardPalette.customPin(botControls?.bot.face?.color) ?? accent)
             .environment(\.visualBlock, VisualBlockAPI(
@@ -51,9 +56,11 @@ struct VisualBlock<Fallback: View>: View {
                 canSend: canSend,
                 canOpen: true,
                 press: { text, run in gate.press(text, run) }))
+            .disabled(style == .fullWidth && (live || sent))
             .onChange(of: live) { gate.turnChanged() }
+            .environment(\.visualInset, inset + extra)
             .accessibilityElement(children: .contain)
-            .accessibilityLabel(VisualStrings.region)
+            .accessibilityLabel(style == .fullWidth ? "Interactive reply" : VisualStrings.region)
     }
 
     /// The gate's latest send and open (a redraw brings new closures), and how it tells this view a send went.
@@ -74,24 +81,29 @@ struct ReplyInterfaceContext {
     var running: Bool
     var canPress: Bool
     var send: @MainActor (String) async -> Bool
+    var openSession: (@MainActor (String) async -> Bool)? = nil
     /// The colour a card in this conversation's replies wears (a bot's face colour, one of the ten names); nil for neutral.
     var accent: String? = nil
 }
 
 extension EnvironmentValues {
     @Entry var replyInterface: ReplyInterfaceContext? = nil
+    @Entry var visualInset: CGFloat = 0
 }
 
 /// The drawn block for one `openui-lang` fence of the reply `messageID`, or its plain code.
 @MainActor
-func visualSlot(code: String, block: MarkdownBlock, messageID: String, context: ReplyInterfaceContext) -> some View {
+func visualSlot(code: String, block: MarkdownBlock, messageID: String, context: ReplyInterfaceContext, inset: CGFloat = 0) -> some View {
     VisualBlock(code: code,
                 live: context.running && context.newestReplyID == messageID,
                 canSend: context.canPress,
                 send: context.send,
-                accent: context.accent) {
+                accent: context.accent, inset: inset) {
         MarkdownBlockView(block: block)
     }
+    #if DEBUG
+    .accessibilityIdentifier("visual-reply-\(messageID)")
+    #endif
 }
 
 
@@ -105,7 +117,7 @@ enum VisualWidth: Equatable {
 
     /// Read from the program's own components (a table or chart wins over a form).
     static func of(_ code: String) -> VisualWidth {
-        if uses(code, ["Table", "BarChart", "LineChart"]) { return .fill }
+        if uses(code, ["Table", "BarChart", "LineChart"] + CodeLibrary.wide) { return .fill }
         if uses(code, ["Form"]) { return .readable }
         return .content
     }

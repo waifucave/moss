@@ -86,6 +86,10 @@ if (process.platform === "darwin") {
   const dest = join(out, "main", "native", "screen.node");
   mkdirSync(dirname(dest), { recursive: true });
   const r = spawnSync("xcrun", ["clang++", "-x", "objective-c++", "-std=c++17", "-fobjc-arc", "-O2", "-arch", "arm64", "-mmacosx-version-min=14.0", "-shared", "-undefined", "dynamic_lookup", "-Wl,-install_name,@rpath/screen.node", "-framework", "AppKit", "-o", dest, source], { encoding: "utf8" });
+  const places = spawnSync("xcrun", ["clang++", "-std=c++17", "-fobjc-arc", "-O2", "-mmacosx-version-min=14.0",
+    "-shared", "-undefined", "dynamic_lookup", "-Wl,-install_name,@rpath/places.node", "-framework", "AppKit",
+    "-framework", "MapKit", "-framework", "CoreLocation", "-o", join(dirname(dest), "places.node"), join(root, "src/main/places.mm")], { encoding: "utf8" });
+  if (places.status !== 0) console.warn("build: native places unavailable", places.stderr?.slice(0, 500));
   if (r.status !== 0) console.warn(`build: the screen add-on wasn't built (${(r.stderr || r.error?.message || "clang failed").trim().split("\n")[0]}); MOSS runs without it`);
 }
 

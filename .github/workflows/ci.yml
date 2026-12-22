@@ -2458,7 +2458,7 @@ jobs:
         if: matrix.unit == 'office'
         run: bun scripts/ci/stage-source-builds.ts plugins/office
 
-      - name: Design's web build from the Creative plugin's pinned release
+      - name: The Creative plugin's editor builds from its pinned files
         if: matrix.unit == 'creative'
         run: bun scripts/ci/stage-source-builds.ts plugins/creative
 
@@ -2676,7 +2676,7 @@ jobs:
         if: matrix.unit == 'office'
         run: bun scripts/ci/stage-source-builds.ts plugins/office
 
-      - name: Design's web build from the Creative plugin's pinned release
+      - name: The Creative plugin's editor builds from its pinned files
         if: matrix.unit == 'creative'
         run: bun scripts/ci/stage-source-builds.ts plugins/creative
 
@@ -2907,7 +2907,7 @@ jobs:
         if: matrix.unit == 'office'
         run: bun scripts/ci/stage-source-builds.ts plugins/office
 
-      - name: Design's web build from the Creative plugin's pinned release
+      - name: The Creative plugin's editor builds from its pinned files
         if: matrix.unit == 'creative'
         run: bun scripts/ci/stage-source-builds.ts plugins/creative
 
@@ -3164,8 +3164,19 @@ jobs:
         run: cargo build --release --locked --manifest-path native/link/Cargo.toml
 
       # The holder runs a peer's Bash under the Windows fence, which starts only once `moss-core sandbox setup` has run.
-      - name: Windows fence · build srt-win from the pinned source
+      # These jobs consume only the launcher. Avoid a second Rust source
+      # tree on the acceptance disk. The pin is checked on a hit too.
+      - name: Restore the pinned x64 launcher
+        id: launcher-cache
+        uses: actions/cache@5a3ec84eff668545956fd18022155c47e93e2684 # v4.2.3
+        with:
+          path: vendor/srt-win/srt-win.exe
+          key: srt-win-x64-v1-${{ hashFiles('packages/core/src/fence/windows-launcher.ts', 'scripts/build-srt-win.ps1', 'scripts/ci/windows-fence/build-launcher.ps1', 'scripts/ci/windows-fence/pinned-msvc.ps1', 'vendor/srt-win/patches/**') }}
+
+      - name: Windows fence · build on a miss and check the launcher digest
         shell: pwsh
+        env:
+          LAUNCHER_CACHE_HIT: ${{ steps.launcher-cache.outputs.cache-hit }}
         run: scripts/ci/windows-fence/build-launcher.ps1
 
       - name: Windows fence · build moss-core.exe
@@ -3190,6 +3201,9 @@ jobs:
         env:
           WM_PROBE: "1"
         run: |
+          # Source engines share the work drive with their checkout. Keep
+          # their long-lived databases off the sandbox profile reset volume.
+          Write-Host "Source pair volume $env:RUNNER_TEMP"
           . native/mount/ci/windows/lib.ps1
           $ErrorActionPreference = 'Stop'
           $inst = Install-WinFsp ''
@@ -3283,13 +3297,39 @@ jobs:
         with:
           workspaces: native/link -> target
 
-      - name: Build moss-link
-        run: cargo build --release --locked --manifest-path native/link/Cargo.toml
-
+      # stage-packaged-windows builds the sidecar with the release Rust flags.
+      # A separate cargo build here compiled its whole dependency tree twice.
       # The holder runs a peer's Bash under the Windows fence, which starts only once `moss-core sandbox setup` has run.
-      - name: Windows fence · build srt-win from the pinned source
+      # These jobs consume only the launcher. Avoid a second Rust source
+      # tree on the acceptance disk. The pin is checked on a hit too.
+      - name: Restore the pinned x64 launcher
+        id: launcher-cache
+        uses: actions/cache@5a3ec84eff668545956fd18022155c47e93e2684 # v4.2.3
+        with:
+          path: vendor/srt-win/srt-win.exe
+          key: srt-win-x64-v1-${{ hashFiles('packages/core/src/fence/windows-launcher.ts', 'scripts/build-srt-win.ps1', 'scripts/ci/windows-fence/build-launcher.ps1', 'scripts/ci/windows-fence/pinned-msvc.ps1', 'vendor/srt-win/patches/**') }}
+
+      - name: Windows fence · build on a miss and check the launcher digest
         shell: pwsh
+        env:
+          LAUNCHER_CACHE_HIT: ${{ steps.launcher-cache.outputs.cache-hit }}
         run: scripts/ci/windows-fence/build-launcher.ps1
+
+      # Finish the large native builds before sandbox setup starts its pool
+      # and reset task. The measured pair uses the installed copy. Rebuilding
+      # dist below gives setup its own unmarked core, checked by build-daemon.
+      # The installed layout: MOSS Code's per-user install (`%LOCALAPPDATA%\Programs\MOSS Code\resources`, NSIS with
+      # perMachine false), its daemon folder holding the test-marked core and every helper beside it, its plugins beside that.
+      - name: "The engine's folder as the installer lays it out: the test-marked core and its helpers, built"
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -e
+          r="$LOCALAPPDATA/Programs/MOSS Code/resources"
+          bun scripts/ci/stage-packaged-windows.ts "$r"
+          echo "MOSS_ACCEPTANCE_PACKAGED_DAEMON=$r/daemon" >> "$GITHUB_ENV"
+          echo "MOSS_ACCEPTANCE_PACKAGED_HELPER=$r/daemon/moss-mount.exe" >> "$GITHUB_ENV"
 
       - name: Windows fence · build moss-core.exe
         shell: bash
@@ -3311,24 +3351,19 @@ jobs:
         env:
           WM_PROBE: "1"
         run: |
+          # Separate WinFsp and SQLite from the checkout and compiler I/O.
+          # Use the installed app's NTFS volume, outside the user's Temp
+          # (the leased accounts cannot traverse that folder).
+          $system = [IO.DriveInfo]::new($env:SystemDrive)
+          $work = [IO.DriveInfo]::new([IO.Path]::GetPathRoot($env:RUNNER_TEMP))
+          Write-Host "Pair volume $($system.Name) $($system.DriveFormat), job temp $($work.Name) $($work.DriveFormat)"
+          if ($system.DriveFormat -ne 'NTFS') { throw 'Expected an NTFS system volume for the Windows pair' }
+          "MOSS_ACCEPT_PAIR_TEMP=$($system.Name)" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
           . native/mount/ci/windows/lib.ps1
           $ErrorActionPreference = 'Stop'
           $inst = Install-WinFsp ''
           if (@(0, 3010, 1641) -notcontains $inst.exitCode) { throw "WinFsp's installer exited $($inst.exitCode)" }
           'MOSS_ACCEPTANCE_LIVE_FOLDERS=1' | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
-
-      # The installed layout: MOSS Code's per-user install (`%LOCALAPPDATA%\Programs\MOSS Code\resources`, NSIS with
-      # perMachine false), its daemon folder holding the test-marked core and every helper beside it, its plugins beside that.
-      - name: "The engine's folder as the installer lays it out: the test-marked core and its helpers, built"
-        env:
-          NODE_AUTH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: |
-          set -e
-          r="$LOCALAPPDATA/Programs/MOSS Code/resources"
-          bun scripts/ci/stage-packaged-windows.ts "$r"
-          echo "MOSS_ACCEPTANCE_PACKAGED_DAEMON=$r/daemon" >> "$GITHUB_ENV"
-          echo "MOSS_ACCEPTANCE_PACKAGED_HELPER=$r/daemon/moss-mount.exe" >> "$GITHUB_ENV"
 
       # The staged core's own word before any row, on a throwaway HOME, USERPROFILE and keychain file as a test-marked core wants them. Printed only.
       - name: "The staged engine: its version and its live-folder line"

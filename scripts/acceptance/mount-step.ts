@@ -100,8 +100,8 @@ export const DISK_WATCH_SLOW_MS = 500;
 /** A separate small process beside the engines, writing and flushing its own file in its own temporary folder, so a stall
  *  of the engines can be set beside one of the machine's. `stop` ends it and gives its writes and its stall lines (each
  *  with its time, as the engines' block lines carry theirs). */
-export function startDiskWatch(): { stop: () => Promise<{ writes: number; stalls: string[] }> } {
-  const dir = mkdtempSync(join(tmpdir(), "moss-disk-watch-"));
+export function startDiskWatch(parent = tmpdir()): { stop: () => Promise<{ writes: number; stalls: string[] }> } {
+  const dir = mkdtempSync(join(parent, "moss-disk-watch-"));
   const script = `const fs = require("fs"); const p = process.argv[process.argv.length - 1]; let last = Date.now(); let n = 0;
 setInterval(() => {
   const t0 = Date.now();

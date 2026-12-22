@@ -424,9 +424,19 @@ export class VectorEditor extends BaseEditor {
 
   constructor(app: CreativeApp, doc: Document = document, o: ConstructorParameters<typeof BaseEditor>[2] = {}) {
     super(app, doc, o);
+    const c = this.canvas;
+    c.setAttribute("data-host", "page");
+    c.setAttribute("data-chrome", "none");
+    c.setAttribute("data-command-key", commandKey());
   }
 
-  start(base: string, load?: GlueLoader): Promise<void> {
+  #theme?: EditorTheme;
+  setTheme(value: EditorTheme): void {
+    this.#theme = value;
+    if (this.status === "ready") sendTheme(this.canvas, this.app.id, value);
+  }
+
+  start(base: string, load?: GlueLoader, files = { glue: this.app.glue, wasm: this.app.wasm }): Promise<void> {
     if (this.starting !== undefined) return this.starting;
     this.set("loading");
     this.starting = (async () => {
@@ -434,8 +444,8 @@ export class VectorEditor extends BaseEditor {
         const root = new URL(base.endsWith("/") ? base : `${base}/`, location.href);
         if (load === undefined) throw new Error(NO_LOADER);
         installFontsShim(base);
-        const mod = await load(this.app.glue);
-        await mod.default({ module_or_path: new URL(this.app.wasm, root).href });
+        const mod = await load(files.glue);
+        await mod.default({ module_or_path: new URL(files.wasm, root).href });
         // It sends no ready event: its own API appearing is its start.
         const deadline = Date.now() + (this.o.startMs ?? VECTOR_START_MS);
         const has = () => typeof (globalThis as unknown as Record<string, { commands?: unknown } | undefined>)[this.app.id]?.commands === "function";
@@ -448,6 +458,7 @@ export class VectorEditor extends BaseEditor {
         this.status = "ready";
         // Saves stay in the page for us to read (`readFile`), never a browser download.
         this.#api().captureDownloads(true);
+        if (this.#theme) sendTheme(this.canvas, this.app.id, this.#theme);
         this.set("ready");
       } catch (e) {
         this.error = msg(e);
@@ -542,12 +553,22 @@ type PdfApi = { request(method: string, params?: unknown): Promise<unknown> };
 export class PdfEditor extends BaseEditor {
   #asked?: Asked;
   #eventDirty = false;
+  #theme?: EditorTheme;
+  setTheme(value: EditorTheme): void {
+    this.#theme = value;
+    if (this.status === "ready") sendTheme(this.canvas, this.app.id, value);
+  }
   constructor(app: CreativeApp, doc: Document = document, o: ConstructorParameters<typeof BaseEditor>[2] = {}) {
     super(app, doc, o);
     const c = this.canvas;
     const id = app.id;
     c.setAttribute("data-host", "page");
-    c.addEventListener(`${id}:ready`, () => this.set("ready"));
+    c.setAttribute("data-chrome", "none");
+    c.setAttribute("data-command-key", commandKey());
+    c.addEventListener(`${id}:ready`, () => {
+      if (this.#theme) sendTheme(this.canvas, this.app.id, this.#theme);
+      this.set("ready");
+    });
     c.addEventListener(`${id}:failed`, (e) => {
       this.error = String(((e as CustomEvent).detail as { error?: unknown } | undefined)?.error ?? "the editor couldn't start");
       this.set("failed");
@@ -589,7 +610,7 @@ export class PdfEditor extends BaseEditor {
     }
   }
 
-  start(base: string, load?: GlueLoader): Promise<void> {
+  start(base: string, load?: GlueLoader, files = { glue: this.app.glue, wasm: this.app.wasm }): Promise<void> {
     if (this.starting !== undefined) return this.starting;
     this.set("loading");
     this.starting = (async () => {
@@ -602,8 +623,8 @@ export class PdfEditor extends BaseEditor {
           u.searchParams.set("control", "");
           history.replaceState(history.state, "", `${u.pathname}${u.search}${u.hash}`);
         }
-        const mod = await load(this.app.glue);
-        await mod.default({ module_or_path: new URL(this.app.wasm, root).href });
+        const mod = await load(files.glue);
+        await mod.default({ module_or_path: new URL(files.wasm, root).href });
         const deadline = Date.now() + PDF_START_MS;
         while (this.status === "loading" && Date.now() < deadline) await sleep(100);
         if (this.status === "loading") {

@@ -345,16 +345,16 @@ describe("demand-driven shared face ticker", () => {
     calmTicker.dispose();
   });
 
-  test("three small views of a thinking bot share one capped clock and react on the next frame", () => {
-    const ticker = createFaceTicker(currentClock, 12);
-    const faces = [44, 36, 32].map((size) => makeFakeCanvas(size));
+  for (const fps of [12, 30]) test(`list, header and card share one ${fps} fps clock and react on the next frame`, () => {
+    const ticker = createFaceTicker(currentClock, fps);
+    const faces = [44, 56, 32].map((size) => makeFakeCanvas(size));
     const handles = faces.map((c) => ticker.mount(c.el, "Juniper", { mood: "thinking" }));
     setIntersecting(faces.map((c) => ({ el: c.el, visible: true })));
     currentClock.advance(2_000);
     expect(currentClock.pendingCounts()).toEqual({ rafs: 1, timers: 0 });
     const first = faces[0]!;
-    expect(first.draws).toBeGreaterThanOrEqual(22);
-    expect(first.draws).toBeLessThanOrEqual(24);
+    expect(first.draws).toBeGreaterThanOrEqual(2 * fps - 2);
+    expect(first.draws).toBeLessThanOrEqual(2 * fps);
     for (const c of faces) expect(c.drawTimes).toEqual(first.drawTimes);
     const before = first.draws;
     for (const h of handles) h.setMood("asking");

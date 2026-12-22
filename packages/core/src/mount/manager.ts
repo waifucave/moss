@@ -114,6 +114,8 @@ export interface MountManagerOptions {
   startRetryMs?: readonly number[];
   os: Os;
   support: () => MountSupport;
+  /** Fresh support for commands when the synchronous prompt uses a snapshot. */
+  supportLater?: () => Promise<MountSupport>;
   /** The other paired computers (never this one), read at each use. */
   others: () => readonly OtherComputer[];
   live: LiveMounts;
@@ -358,8 +360,9 @@ export class MountManager implements SessionMounts {
     passed("live folders: prepare");
     blocking("live folders: leftovers look", () => this.#leftovers(session, place));
     // What the guard reads that needs a wait of its own (a connect to another engine's socket), freshly.
-    if ("scope" in this.#o.support()) { try { await this.#o.beforePrepare?.(); } catch { /* the guard says no */ } }
-    const support = this.#o.support();
+    const first = this.#o.supportLater ? await this.#o.supportLater() : this.#o.support();
+    if ("scope" in first) { try { await this.#o.beforePrepare?.(); } catch { /* the guard says no */ } }
+    const support = this.#o.supportLater ? await this.#o.supportLater() : this.#o.support();
     // No live folder on this computer at all (no helper for this OS yet, bubblewrap not where the launcher accepts it):
     // a normal state, and the prompt already says so (`canMount`: only `cp` and `mv` carry files); nothing is made or
     // told, and the next command reads the support again (a helper installed later counts). A live folder had while

@@ -331,6 +331,13 @@ public final class ConversationModel {
     /// the staged pictures and files and a failed send's words stay as they are; the person's bubble comes back from
     /// the engine like any message. A press that didn't go says so, and the control can be pressed again.
     @discardableResult
+    /// Resolve only a coding session returned by this paired environment.
+    func linkedConversation(_ id: String) async -> ConversationModel? {
+        guard kind == .bot, let rows = try? await client.sessions(),
+              let row = rows.first(where: { $0.id == id && $0.kind == "coding" }), !Task.isCancelled else { return nil }
+        return ConversationModel(source: .session(row), client: client, hostID: hostID, draftStore: draftStore)
+    }
+
     public func sendPress(_ text: String) async -> Bool {
         let words = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !words.isEmpty, !gone, !pressInFlight else { return false }

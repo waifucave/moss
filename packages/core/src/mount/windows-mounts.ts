@@ -11,19 +11,21 @@
 //     folders (`<account SID>/*`), and the lease is let go when the command has ended, before the fence lets the
 //     account go. A change request names the lease that opened its file (`as`): it rides the write grants of the command
 //     holding that account's lease.
-import { spawn as nodeSpawn, spawnSync } from "node:child_process";
+import { spawn as nodeSpawn } from "node:child_process";
 import { randomBytes } from "node:crypto";
 import { existsSync } from "node:fs";
+import { access } from "node:fs/promises";
 import { dirname, win32 } from "node:path";
 import { MOUNT_DEADLINE, type Caller, type Os } from "@waifucave/moss-protocol";
 import type { LiveMounts } from "../fence/live-mounts";
+import { ffiLib, ffiPtr } from "../platform/ffi";
 import { AgentJob } from "../platform/win-job";
 import { helperReason } from "./refusal-line";
 import { MountError, MountLink, type MountRequests } from "./link";
 import type { MountHandle, MountStarter } from "./manager";
 import { mountTrace, mountTraceOn } from "./trace";
 import { ACCOUNT_SID_RE } from "./windows-leases";
-import { blocking, point as passed } from "../loop-watch";
+import { blocking, during, point as passed } from "../loop-watch";
 
 /** What a person reads when WinFsp isn't on this computer (the bot passes it on). */
 export const WINFSP_MISSING = "WinFsp isn't installed on this environment; install it from https://winfsp.dev (the free installer, as it comes), and the other environments' folders appear here at the next command";
@@ -33,32 +35,30 @@ export function windowsHelperPath(execPath: string = process.execPath): string {
   return win32.join(dirname(execPath), "moss-mount.exe");
 }
 
-/** WinFsp's install folder as its installer records it (`HKLM\SOFTWARE\WinFsp` `InstallDir`, the 32-bit view: where
- *  the helper loads WinFsp's DLL from), or null when nothing is recorded. */
-export function winfspInstallDirOf(regOut: string): string | null {
-  const m = /^\s*InstallDir\s+REG_(?:EXPAND_)?SZ\s+(.+?)\s*$/im.exec(regOut);
-  return m === null ? null : m[1]!;
+/** Read the same local registry value as native/mount/src/windows/ffi.rs.
+ * Starting reg.exe under disk pressure could time out before it ever queried
+ * the key, reporting a working installation as absent for the next 30 s. */
+export function winfspInstallDirOf(bytes: Buffer, length: number): string | null {
+  if (length < 4 || length > bytes.length || length % 2 !== 0 || bytes.readUInt16LE(length - 2) !== 0) return null;
+  const dir = bytes.toString("utf16le", 0, length - 2);
+  return dir.includes("\0") || !win32.isAbsolute(dir) ? null : dir;
 }
 
 function readInstallDir(): string | null {
   if (process.platform !== "win32") return null;
-  const reg = win32.join(process.env["SystemRoot"] ?? "C:\\Windows", "System32", "reg.exe");
-  const r = blocking("reg query (child process)", () => spawnSync(reg, ["query", "HKLM\\SOFTWARE\\WinFsp", "/v", "InstallDir", "/reg:32"], { encoding: "utf8", timeout: 5_000, windowsHide: true }));
-  return r.status === 0 ? winfspInstallDirOf(r.stdout ?? "") : null;
-}
-
-/** `readInstallDir` off the engine's main thread: `reg query` as a child process the engine does not wait on (up to 5 s), its answer awaited. */
-async function readInstallDirAsync(): Promise<string | null> {
-  if (process.platform !== "win32") return null;
-  const reg = win32.join(process.env["SystemRoot"] ?? "C:\\Windows", "System32", "reg.exe");
-  return new Promise<string | null>((resolve) => {
-    let out = "";
-    const child = nodeSpawn(reg, ["query", "HKLM\\SOFTWARE\\WinFsp", "/v", "InstallDir", "/reg:32"], { windowsHide: true, stdio: ["ignore", "pipe", "ignore"] });
-    const timer = setTimeout(() => { child.kill(); resolve(null); }, 5_000);
-    child.stdout?.on("data", (d: Buffer) => { out += d.toString("utf8"); });
-    child.on("error", () => { clearTimeout(timer); resolve(null); });
-    child.on("close", (code) => { clearTimeout(timer); resolve(code === 0 ? winfspInstallDirOf(out) : null); });
+  const api = ffiLib("winfsp-install", "advapi32.dll", {
+    RegGetValueW: { args: ["u64", "ptr", "ptr", "u32", "ptr", "ptr", "ptr"], returns: "i32" },
   });
+  if (!api) return null;
+  const key = Buffer.from("SOFTWARE\\WinFsp\0", "utf16le");
+  const name = Buffer.from("InstallDir\0", "utf16le");
+  const bytes = Buffer.alloc(2048);
+  const length = new Uint32Array([bytes.length]);
+  const HKLM = 0xffffffff80000002n;
+  const flags = 0x20000 | 2; // RRF_SUBKEY_WOW6432KEY | RRF_RT_REG_SZ
+  const result = blocking("live folders: WinFsp install directory", () =>
+    api.RegGetValueW!(HKLM, ffiPtr(key), ffiPtr(name), flags, null, ffiPtr(bytes), ffiPtr(length)));
+  return result === 0 ? winfspInstallDirOf(bytes, length[0]!) : null;
 }
 
 let installedSeen: { at: number; v: boolean } | undefined;
@@ -74,13 +74,11 @@ export function winfspInstalled(o: { installDir?: () => string | null; exists?: 
   return v;
 }
 
-/** Whether WinFsp is installed, read fresh WITHOUT waiting on the engine's main thread: the registry through a child process awaited
- *  (`readInstallDirAsync`), then the DLL's presence. What it finds is what the cached `winfspInstalled` then says (the 30 s memory is
- *  refreshed), so a decision made after an install sees it at once. */
+/** Refresh the installer record and await the DLL check off the event loop. */
 export async function winfspInstalledAsync(o: { installDir?: () => Promise<string | null>; exists?: (p: string) => boolean; now?: () => number } = {}): Promise<boolean> {
-  const dir = await (o.installDir ?? readInstallDirAsync)();
-  const exists = o.exists ?? existsSync;
-  const v = dir !== null && (exists(win32.join(dir, "bin", "winfsp-x64.dll")) || exists(win32.join(dir, "bin", "winfsp-a64.dll")));
+  const dir = o.installDir ? await o.installDir() : readInstallDir();
+  const exists = o.exists ?? accessible;
+  const v = dir !== null && (await exists(win32.join(dir, "bin", "winfsp-x64.dll")) || await exists(win32.join(dir, "bin", "winfsp-a64.dll")));
   if (o.installDir === undefined && o.exists === undefined) installedSeen = { at: (o.now ?? Date.now)(), v };
   return v;
 }
@@ -108,6 +106,34 @@ export function windowsMountPiece(o: { helper?: string; installed?: () => boolea
   if (!(o.exists ?? existsSync)(helper)) return { why: "no mount helper is installed beside the engine" };
   if (!(o.installed ?? winfspInstalled)()) return { why: WINFSP_MISSING, tell: true };
   return { helper };
+}
+
+const accessible = (path: string) => access(path).then(() => true, () => false);
+
+/** The prompt may use the last known installation. Command preparation and
+ * helper launch always ask the disk, even when the prompt saw the helper. */
+let helperSeen: { at: number; found: boolean } | undefined;
+let checkingHint = false;
+export function windowsMountHint(): ReturnType<typeof windowsMountPiece> {
+  if (helperSeen === undefined) {
+    const initial = windowsMountPiece();
+    helperSeen = { at: Date.now(), found: "helper" in initial || initial.tell === true };
+    return initial;
+  }
+  if (!checkingHint && Date.now() - helperSeen.at >= 30_000) {
+    checkingHint = true;
+    void windowsMountPieceAsync().finally(() => { checkingHint = false; });
+  }
+  return windowsMountPiece({ exists: () => helperSeen!.found, installed: () => installedSeen?.v === true });
+}
+export async function windowsMountPieceAsync(o: { helper?: string; exists?: (path: string) => Promise<boolean>; installed?: () => Promise<boolean> } = {}): Promise<ReturnType<typeof windowsMountPiece>> {
+  const helper = o.helper ?? windowsHelperPath();
+  const found = await during("live folders: Windows helper lookup", () => (o.exists ?? accessible)(helper)).catch(() => false);
+  const installed = found && await (o.installed ? o.installed() :
+    installedSeen && Date.now() - installedSeen.at < 30_000 ? Promise.resolve(installedSeen.v) : winfspInstalledAsync()).catch(() => false);
+  const piece = windowsMountPiece({ helper, exists: () => found, installed: () => installed });
+  if (!o.helper && !o.exists && !o.installed) helperSeen = { at: Date.now(), found };
+  return piece;
 }
 
 /** A spawned helper, as the starter needs it (tests fake it). */
@@ -146,7 +172,7 @@ export function spawnWinHelper(argv: readonly string[]): WinHelper {
     pid: child.pid,
     running: () => child.exitCode === null && child.signalCode === null,
     exit,
-    write: (b) => { try { child.stdin?.write(b); } catch { /* gone */ } },
+    write: (b) => { try { blocking("live folder helper: write to pipe", () => child.stdin?.write(b)); } catch { /* gone */ } },
     onData: (fn) => { child.stdout?.on("data", (b: Buffer) => fn(new Uint8Array(b))); },
     stderr: () => err,
     onLine: (fn) => { lineFns.push(fn); },
@@ -158,7 +184,7 @@ export function spawnWinHelper(argv: readonly string[]): WinHelper {
 export interface HelperJob { assign(pid: number): boolean; close(): void }
 
 export interface WindowsStarterOptions {
-  helperPath: () => string | undefined;
+  helperPath: () => string | undefined | Promise<string | undefined>;
   requests: (computer: string, sessions: readonly string[]) => MountRequests;
   writable: (computer: string) => boolean;
   spawn?: (argv: readonly string[]) => WinHelper;
@@ -209,7 +235,7 @@ export class WindowsStarter implements MountStarter {
 
   /** A junction an earlier helper left at the point is removed by the helper itself (by handle); a live one is left. */
   async clearLeftover(c: { point: string; expect: string }): Promise<true | string> {
-    const helper = this.o.helperPath();
+    const helper = await this.o.helperPath();
     if (helper === undefined) return "no mount helper for this environment";
     const r = await (this.o.run ?? runQuiet)([helper, "--clear-leftover", "--mount", c.point, "--expect", c.expect]);
     if (r.code === 0) return true;
@@ -218,7 +244,7 @@ export class WindowsStarter implements MountStarter {
   }
 
   async start(s: { computer: string; point: string; expect: string; sessions: readonly string[] }): Promise<WindowsMount> {
-    const helper = this.o.helperPath();
+    const helper = await this.o.helperPath();
     if (helper === undefined) throw new Error("no mount helper for this environment");
     const mountId = `m_${randomBytes(12).toString("base64url")}`;
     const token = randomBytes(32).toString("hex");

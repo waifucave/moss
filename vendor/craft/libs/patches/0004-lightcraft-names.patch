@@ -1,0 +1,642 @@
+diff --git a/crates/raw/README.md b/crates/raw/README.md
+index 7bc57fd..a844fa4 100644
+--- a/crates/raw/README.md
++++ b/crates/raw/README.md
+@@ -22,7 +22,7 @@ match craft_raw::probe(&bytes) {
+ 
+ It is the first of the three crates planned in craft-libs#587 (`craft-raw`, `craft-develop-model`,
+ `craft-develop`) and part of the move of all format code into craft-libs (#778). The base is
+-LightCraft's `lightcraft-raw`; what PhotoCraft's `photocraft-raw` and FilmCraft's `filmcraft-dng`
++Photo library's `lightcraft-raw`; what PhotoCraft's `photocraft-raw` and FilmCraft's `filmcraft-dng`
+ did that it did not was ported, each with a test (see [Ported behaviour](#ported-behaviour)).
+ 
+ ## Where the crate stops
+@@ -95,7 +95,7 @@ masks of 2²⁵ samples; opcode lists at 4096 opcodes.
+ Where the three readers disagreed on the same file, the reading that the specification or two of
+ the three supported was kept:
+ 
+-| From | What | Before (LightCraft's reader) |
++| From | What | Before (Photo library's reader) |
+ |---|---|---|
+ | PhotoCraft | `DefaultCropSize` without `DefaultCropOrigin` crops from the active area's corner: each tag has its own default (DNG 1.7.1) | both tags were required; a size alone was ignored |
+ | PhotoCraft | A default crop that is empty, starts outside the area or is not a pixel count is the whole active area | an empty rectangle stayed in `crop` |
+@@ -108,76 +108,76 @@ the three supported was kept:
+ | craft-crw | A big-endian (`MM`) CIFF header is a CRW | `probe` knew only `II` |
+ | PhotoCraft | Hasselblad: four `BlackLevel` values without `BlackLevelRepeatDim` are one per site of the 2 × 2 CFA (files that are not DNGs only) | the first value was used for every site |
+ 
+-Left as LightCraft has it, with the reason:
++Left as Photo library has it, with the reason:
+ 
+ - An `ActiveArea` that reaches outside the image is ignored (the whole image is the area).
+   PhotoCraft clips it to the image instead. The specification requires the area to be inside the
+   image and says nothing about a file that breaks that; no real file settles it.
+ - An edge tile's lossless or lossy JPEG smaller than the nominal tile is accepted when it covers
+-  the rows inside the image. PhotoCraft and FilmCraft refuse any size mismatch; LightCraft's
++  the rows inside the image. PhotoCraft and FilmCraft refuse any size mismatch; Photo library's
+   tolerance is for writers that encode edge tiles at their visible size.
+ - A Hasselblad-layout file without `AsShotNeutral` is not claimed (`OtherTiff`, preview only):
+   nothing in it says how to read its colour. PhotoCraft decodes any Hasselblad CFA IFD and measures
+   a missing white level from the samples, which is develop-side work. PhotoCraft refuses the
+-  lossless-JPEG files; LightCraft's selection-value-8 decoder reads them. Both measured the same
++  lossless-JPEG files; Photo library's selection-value-8 decoder reads them. Both measured the same
+   CFA phase (red at the sensor origin) on different bodies (H4D-40, X2D II 100C).
+-- Epson ERF and Mamiya MEF record no as-shot white balance in any tag found. LightCraft's decoder
++- Epson ERF and Mamiya MEF record no as-shot white balance in any tag found. Photo library's decoder
+   estimated one from the embedded preview's neutral pixels; that is an estimate from picture
+   content, so it stays with the developer and `wb_multipliers` is `None` here. The inputs it needs
+   (samples, crop, CFA, levels, preview) are all in `RawImage` and `embedded_preview`.
+-- Pentax PEF and Samsung SRW are LightCraft's readers unchanged. PhotoCraft has no reader for either: it sends
++- Pentax PEF and Samsung SRW are Photo library's readers unchanged. PhotoCraft has no reader for either: it sends
+   them down its generic TIFF/EP path, which reads an uncompressed CFA IFD and refuses Pentax's Huffman coding
+   and Samsung's private compressions, so there was nothing of PhotoCraft's to fold in.
+-- Canon CR2 is LightCraft's reader. Two things PhotoCraft's reader does differently were not taken over:
++- Canon CR2 is Photo library's reader. Two things PhotoCraft's reader does differently were not taken over:
+   - Colour filter phase. PhotoCraft measures the row phase from the green diagonal of the samples, with a table of
+-    five model IDs for flat frames, because it found no tag for it. LightCraft reads `CR2CFAPattern` (`0xc5e0`)
++    five model IDs for flat frames, because it found no tag for it. Photo library reads `CR2CFAPattern` (`0xc5e0`)
+     from the raw IFD, which states the layout per file, and falls back to RGGB without it; both end at RGGB when
+     nothing else is known. The tag is kept: it needs no samples, so `probe_info` and `decode` agree.
+   - sRAW / mRAW. PhotoCraft multiplies the stored RGB by a gain set from `ColorData` (word `0x80`, version 15 only,
+-    observed on one body) to get camera RGB and then applies the as-shot white balance. LightCraft leaves the
++    observed on one body) to get camera RGB and then applies the as-shot white balance. Photo library leaves the
+     camera's white balance in (`wb_multipliers` is `[1, 1, 1]`) and measures the chroma scale per file against the
+     IFD 2 image, on 31 files of 16 models including the 2008 to 2010 bodies whose chroma scale differs. That reading
+     is kept; a developer that wants camera RGB for version 15 can divide by the same word.
+-- Nikon NEF / NRW is LightCraft's reader with two things from PhotoCraft's:
++- Nikon NEF / NRW is Photo library's reader with two things from PhotoCraft's:
+   - The maker note's compression mode (`0x0093`, or the `u16` at byte 10 of `0x0051`) is read first. 6 and 10
+     send the strip to the packed reader even when a `0x0096` table is present, and allow 14-bit rows without
+-    padding; 13 and 14 are High Efficiency. LightCraft chose the packed reader only when there was no table and
++    padding; 13 and 14 are High Efficiency. Photo library chose the packed reader only when there was no table and
+     recognised High Efficiency by the JPEG XS markers; both rules remain for files without the mode.
+   - A 12-bit Nikon D4 file takes the measured 14-bit saturation level shifted like its samples (3880).
+-    LightCraft measured it from the data.
+-  LightCraft's built-in white-balance preset table for bodies that record none is not file data and stays with
++    Photo library measured it from the data.
++  Photo library's built-in white-balance preset table for bodies that record none is not file data and stays with
+   the developer. `CropArea`, the D90 / D5100 / D800E areas and the 14-bit-unit black level are the same in both.
+-- Panasonic RW2 is LightCraft's reader. PhotoCraft's decodes raw formats 3, 4 and 5 and adds 15 to the
+-  recorded black for 3 and 4; LightCraft adds the same 15 for formats 4 and 6, measured on about 100 files,
++- Panasonic RW2 is Photo library's reader. PhotoCraft's decodes raw formats 3, 4 and 5 and adds 15 to the
++  recorded black for 3 and 4; Photo library adds the same 15 for formats 4 and 6, measured on about 100 files,
+   and uses 15 when the tags record no black (PhotoCraft assumed 0). Format 3 stays refused: no sample of it
+   is known, and PhotoCraft's reading of it as format 4 is untested. PhotoCraft took white from the linearity
+-  limits (`0x000e`–`0x0010`); LightCraft measured those below the samples on extended-ISO shots and uses the
++  limits (`0x000e`–`0x0010`); Photo library measured those below the samples on extended-ISO shots and uses the
+   saturation plateau. The ISO in the private IFD0 tags (`0x0017`, `0x0037`) is metadata, left to the
+   metadata reader.
+-- Fujifilm RAF is LightCraft's reader. PhotoCraft's compressed-RAF decoder is a port of the same `rafc.rs`
++- Fujifilm RAF is Photo library's reader. PhotoCraft's compressed-RAF decoder is a port of the same `rafc.rs`
+   (its own copy and photocraft#9066): a diff shows message wording, its parallel helper, and two overflow guards
+   in the adaptive Rice state (`k < 31`, a saturating sum). Neither guard can trigger here: residuals are bounded
+   by the sample depth and the count is halved at 64, so the sum stays below 2^23. The Kelvin scale of bodies that
+-  record only an A / D65 pair is kept as that pair (`KelvinPresets::from_neutral_pair`); LightCraft placed five
++  record only an A / D65 pair is kept as that pair (`KelvinPresets::from_neutral_pair`); Photo library placed five
+   points along it with CIE temperature maths, which stays with the developer.
+-- Olympus ORF is LightCraft's reader with one thing from PhotoCraft's (uncompressed 16-bit only): the as-shot
++- Olympus ORF is Photo library's reader with one thing from PhotoCraft's (uncompressed 16-bit only): the as-shot
+   red and blue levels are divided by ImageProcessing `WB_GLevel` (`0x011f`) when it is recorded, not always by
+-  256. PhotoCraft's `ValidBits` (`0x0611`) and crop handling are covered by LightCraft's own (the main note's
++  256. PhotoCraft's `ValidBits` (`0x0611`) and crop handling are covered by Photo library's own (the main note's
+   `0x102c`, and the top-bit test on the samples). Compressed ORF is not decoded: see `docs/orf-compression.md`.
+-- Sony ARW is LightCraft's reader. PhotoCraft's (uncompressed, ARW2, lossless JPEG; it refuses ARW6) adds
+-  nothing it lacks: its SR2SubIFD reader knows one measured key (`11 22 33 44`), LightCraft's generator reads every
+-  key. One difference was kept as LightCraft has it and needs the maintainer's eye: PhotoCraft frames the ILCE-7
++- Sony ARW is Photo library's reader. PhotoCraft's (uncompressed, ARW2, lossless JPEG; it refuses ARW6) adds
++  nothing it lacks: its SR2SubIFD reader knows one measured key (`11 22 33 44`), Photo library's generator reads every
++  key. One difference was kept as Photo library has it and needs the maintainer's eye: PhotoCraft frames the ILCE-7
+   and ILCE-6000 at (12, 12, 6000, 4000) of the 6048 × 4024 data, measured on camera JPEGs and matching the file's
+-  SR2SubIFD area; LightCraft anchors the recorded image size at the left, (0, 0, 6000, 4000). Both windows hold
++  SR2SubIFD area; Photo library anchors the recorded image size at the left, (0, 0, 6000, 4000). Both windows hold
+   picture (the data's last 26 columns are padding). Changing it would move every saved crop on those bodies in
+-  LightCraft.
++  Photo library.
+ - Exif-only inputs a decoder needs are read from the Exif IFD directly: the 7RM6 lens tables are chosen by
+   `LensModel` and `FocalLength`.
+-- Canon CR3 is LightCraft's reader. PhotoCraft has no CR3 sensor decoder (it shows the JPEG track or `PRVW`, and
++- Canon CR3 is Photo library's reader. PhotoCraft has no CR3 sensor decoder (it shows the JPEG track or `PRVW`, and
+   reads `CMT1` orientation), which this crate also does. The CR3 container parser is craft-metadata's `cr3` module,
+   the one CR3 parser in this repository.
+ - `sparse::header_plan` / `preview_plan` say which byte ranges of a file a header probe or preview read needs, so a
+-  caller on a slow drive can skip the sample data. `docs/coverage/` holds LightCraft's camera-coverage records
++  caller on a slow drive can skip the sample data. `docs/coverage/` holds Photo library's camera-coverage records
+   (`coverage.py --check` regenerates `coverage.tsv` from the evidence and Adobe's list).
+ - Lossy JPEG is accepted for CFA data (one grey component) as in PhotoCraft; FilmCraft refuses it
+   because DNG 1.4 allows the coding for LinearRaw only.
+@@ -198,7 +198,7 @@ No code from dcraw, LibRaw, rawspeed, rawloader/rawler, dnglab, darktable, RawTh
+ Perl or Adobe's SDKs was read or used, and no camera colour tables or profiles are shipped. The
+ code was moved from the Craft apps (see `NOTICE`, *Source provenance*); nothing was added from
+ another project to fill a gap. The derivation records of the maker formats that are not here yet
+-(LightCraft's `docs/arw6-compression.md`, `docs/raf-compression.md`, `docs/orf-compression.md`,
++(Photo library's `docs/arw6-compression.md`, `docs/raf-compression.md`, `docs/orf-compression.md`,
+ `docs/cr3.md` and their logs) move with those formats.
+ 
+ ## Dependencies
+diff --git a/crates/raw/docs/arw6-compression.md b/crates/raw/docs/arw6-compression.md
+index 76218af..d7ee737 100644
+--- a/crates/raw/docs/arw6-compression.md
++++ b/crates/raw/docs/arw6-compression.md
+@@ -1,6 +1,6 @@
+ # Sony ARW6 (Compressed RAW 2)
+ 
+-The derivation record of this crate's ARW6 decoder, moved from LightCraft (`docs/arw6-compression.md`) with the code. It decodes the raw sensor data of Sony's *Compressed* and *Compressed (HQ)* ARW files (TIFF Compression 32766, SonyRawFileType 6, "ARW 6.0") written by the A7R VI (ILCE-7RM6), in pure Rust. The ILCE-7M5 (A7 V) writes the same codec; no sample of it was available, so it is unverified.
++The derivation record of this crate's ARW6 decoder, moved from Photo library (`docs/arw6-compression.md`) with the code. It decodes the raw sensor data of Sony's *Compressed* and *Compressed (HQ)* ARW files (TIFF Compression 32766, SonyRawFileType 6, "ARW 6.0") written by the A7R VI (ILCE-7RM6), in pure Rust. The ILCE-7M5 (A7 V) writes the same codec; no sample of it was available, so it is unverified.
+ 
+ Decode timings: see the end of this document (measured in the performance pass).
+ 
+@@ -50,7 +50,7 @@ Codes map through one monotone curve, the same for every file and both modes. It
+ 
+ Each of the four scenes of the CC0 set (APS-C and full frame, landscape and portrait) has a lossless (LJ92) file and a Compressed and an HQ file, shot handheld one after another. Seven Compressed / HQ files share shutter, aperture and ISO with their lossless sibling. The eighth, APSC_land RAW-C (1/500 s against 1/1000 s), was left out: its brightness ratio to the lossless file is 1.37 rather than 2 and drifts with level, so the light changed between the shots.
+ 
+-- Data: the ARW6 12-bit codes from LightCraft's decoder with the curve replaced by the identity, and the lossless 14-bit DN from LightCraft's LJ92 path. Both modes share the sensor origin (their crop tags are equal); the lossless frame is the ARW6 frame padded with zeros at the right and bottom.
++- Data: the ARW6 12-bit codes from Photo library's decoder with the curve replaced by the identity, and the lossless 14-bit DN from Photo library's LJ92 path. Both modes share the sensor origin (their crop tags are equal); the lossless frame is the ARW6 frame padded with zeros at the right and bottom.
+ - Registration: the handheld shifts are large (median 3 to 102 green cells). Patches were registered locally on the green planes with a curve-independent rank transform, normalised cross-correlation and a neighbour-consistency filter.
+ - Two estimators per pair and CFA channel, each capture with its own gain and offset (the gains' geometric mean fixed to 1, the offsets' mean to 0):
+   - quantile (CDF) matching over all overlapping pixels: for each code, the mean lossless value over the slice of the distribution the code occupies (precise, slightly smoothed by compression noise);
+@@ -129,7 +129,7 @@ LibRaw assumes the full-frame grid (s = 0) for every tile. On the APS-C crop tha
+ 
+ These 12 files are CC0 1.0. RawDB's record of the set, <https://rawdb.dnglab.org/api/sets/Sony/ILCE-7RM6> (the data behind <https://rawdb.dnglab.org/sets/Sony/ILCE-7RM6>, accessed 2026-10-10), says `"license":"CC0 1.0"` for the set (uploaded by abbradar, 2026-08-29) and again for each of the 12 files, next to the SHA-256 values in the table.
+ 
+-They live in the gitignored corpus. `cargo xtask corpus --download` fetches two of them, one per geometry and compression mode (full frame Compressed, APS-C HQ), and checks each against its SHA-256, pinned in `RAW_SAMPLES` (`xtask/src/main.rs`). Fetch the other ten by hand: the server answers 303 to a signed object URL, so `curl -L -o corpus/raw/<file> https://rawdb.dnglab.org/api/download/Sony/ILCE-7RM6/<source path>`, then compare with the SHA-256 above. `cargo test -p lightcraft-raw corpus_sony -- --nocapture` checks the decoder's sensor sum and position-weighted sum of the two pinned files and skips absent files. The sums are regression values from LightCraft's decoder with the derived curve; the 12-bit codes behind them were verified against the oracle in Phase 0.
++They live in the gitignored corpus. `cargo xtask corpus --download` fetches two of them, one per geometry and compression mode (full frame Compressed, APS-C HQ), and checks each against its SHA-256, pinned in `RAW_SAMPLES` (`xtask/src/main.rs`). Fetch the other ten by hand: the server answers 303 to a signed object URL, so `curl -L -o corpus/raw/<file> https://rawdb.dnglab.org/api/download/Sony/ILCE-7RM6/<source path>`, then compare with the SHA-256 above. `cargo test -p lightcraft-raw corpus_sony -- --nocapture` checks the decoder's sensor sum and position-weighted sum of the two pinned files and skips absent files. The sums are regression values from Photo library's decoder with the derived curve; the 12-bit codes behind them were verified against the oracle in Phase 0.
+ 
+ Nine further full-frame HQ photos from the maintainer's A7R VI were compared with the oracle locally; they are private and never committed or published. On all 9 (ISO 100-12800, incl. two near-black night shots) the 12-bit codes matched the oracle over the full frame (0 mismatching pixels of 66.8 MP each).
+ 
+diff --git a/crates/raw/docs/cr3.md b/crates/raw/docs/cr3.md
+index 9c17c80..dd3e1db 100644
+--- a/crates/raw/docs/cr3.md
++++ b/crates/raw/docs/cr3.md
+@@ -1,6 +1,6 @@
+ # Canon CR3 decoding
+ 
+-> Moved from LightCraft (`docs/cr3.md`) with the decoder (`src/cr3.rs`, `src/crx.rs`, `src/crx_wavelet.rs`; the container parser is craft-metadata's `cr3` module). Mentions of LightCraft's app describe that app.
++> Moved from Photo library (`docs/cr3.md`) with the decoder (`src/cr3.rs`, `src/crx.rs`, `src/crx_wavelet.rs`; the container parser is craft-metadata's `cr3` module). Mentions of Photo library's app describe that app.
+ 
+ The CR3 adapter reads the CRX Bayer track, `CMP1` compression descriptor,
+ `CDI1`/`IAD1` sensor geometry and timed `CTMD` maker notes. White balance,
+@@ -107,7 +107,7 @@ control. The exact inputs and reference hashes are:
+ | Canon RP RAW, 1.6× crop, raw.pixls.us 4673 | `7d4ba45dc9264d598336133593c677b09774bcdf13b602ee770e72415a652a16` | `46808a9de3b3dcc7` |
+ | Canon RP C-RAW, 1.6× crop, raw.pixls.us 4671 | `4a859ab137f792aedaf3416b0aad1497ebaab02052a49453902e226699154aa7` | `39a60c4efed4e1f4` |
+ 
+-The EOS R5 Mark II files (raw.pixls.us 7881–7884, CC0) are pinned to LightCraft's own decode; no external
++The EOS R5 Mark II files (raw.pixls.us 7881–7884, CC0) are pinned to Photo library's own decode; no external
+ decoder was run on them:
+ 
+ | File | Input SHA-256 | Sensor FNV-1a (u16 little-endian) |
+@@ -154,7 +154,7 @@ symbol is Rice coded with a limited-length escape: a quotient of 23 or more is w
+ the terminating 1 and the symbol in 8 bits. This is the escape layout of ITU-T T.87 for a 32-bit
+ code-length limit and 8-bit symbols, without that standard's minus-one offset. In the R8 maps only
+ the first symbol needs more than 15 leading zeros, and its bits read the same whether taken as a
+-32-bit literal or as an escape after 16 zeros with a 16-bit literal (the rule LightCraft used before).
++32-bit literal or as an escape after 16 zeros with a 16-bit literal (the rule Photo library used before).
+ The R7 maps decoded to their exact ends under that rule, which a later long prefix would have broken;
+ no R7 file was at hand to recheck them. R5 Mark II maps (QP 150–162) also jump by up to 12 where the Rice parameter is 0. That
+ gives 18- to 22-zero prefixes, which the 16-zero rule misread as escapes ("Canon CRX adaptive QP value
+@@ -200,7 +200,7 @@ sRAW / mRAW. HEIF stills are separate `.HIF` files, not CR3. One file per body i
+ `RAW_SAMPLES`, `xtask/src/main.rs`): EOS-1D X Mark III, 90D, 250D, 850D, M200, M50 Mark II, M6 Mark II,
+ R, R3, R5, R6, R6 Mark II, R6 Mark III, R7, R10, RP, R50, R50 V and PowerShot G5 X Mark II, G7 X Mark III,
+ SX70 HS and V1, C-RAW where the body has a CC0 C-RAW sample. No external decoder was run: the sensor
+-hashes pin LightCraft's own decode, and the check is black-box against the camera:
++hashes pin Photo library's own decode, and the check is black-box against the camera:
+ 
+ - the green sites of the active area, on a 24 × 16 grid, follow the camera's own embedded JPEG
+   (gamma-encoded Pearson r 0.93–0.99; 0.83 for the M6 Mark II and 0.71 for the G7 X Mark III, whose
+@@ -235,7 +235,7 @@ here. The existing guarded embedded-JPEG fitting path now includes CR3, with
+ both proxies oriented identically before gathering training pairs. A bounded
+ crop/translation registration of the JPEG is confirmed on held-out edge
+ directions before fitting colour; the existing held-out colour acceptance gates
+-are unchanged. No lens distortion correction is applied (LightCraft has no lens
++are unchanged. No lens distortion correction is applied (Photo library has no lens
+ profiles of its own yet), so lenses whose camera JPEG is strongly
+ distortion-corrected may fail the gates and keep the neutral matrix. Render
+ cache version 13 invalidates earlier thumbnails. All developed pixels still come
+diff --git a/crates/raw/docs/nikon-lens-corrections.md b/crates/raw/docs/nikon-lens-corrections.md
+index 74e35cc..de83bdd 100644
+--- a/crates/raw/docs/nikon-lens-corrections.md
++++ b/crates/raw/docs/nikon-lens-corrections.md
+@@ -1,7 +1,7 @@
+ # Nikon embedded distortion corrections
+ 
+ Nikon writes its own distortion correction into NEFs from its mirrorless bodies, in the raw SubIFD tag `0xc7d5`
+-(NikonNEFInfo). LightCraft reads it for the NIKON Z 6, NIKON Z 7, NIKON Z 6_2 (Z 6II), NIKON Z 8 and NIKON Z f and turns it into an
++(NikonNEFInfo). Photo library reads it for the NIKON Z 6, NIKON Z 7, NIKON Z 6_2 (Z 6II), NIKON Z 8 and NIKON Z f and turns it into an
+ `OpcodeList3` `WarpRectilinear`, so it goes through the same profile correction control, optics path, orientation
+ handling and DNG export as the other embedded corrections. Other bodies are left alone for now even if they have the
+ same tag. Body recognition is limited to files checked against their camera JPEGs.
+@@ -14,7 +14,7 @@ Corrections.
+ 
+ The [ExifTool Nikon tag names](https://exiftool.org/TagNames/Nikon.html) give the names of NikonNEFInfo and its
+ DistortionInfo entry (`0x0005`): DistortionCorrection and RadialDistortionCoefficient1 to 3. Nothing else was taken
+-from other software. The rest was worked out by comparing LightCraft's uncorrected render of each NEF with the
++from other software. The rest was worked out by comparing Photo library's uncorrected render of each NEF with the
+ full-size JPEG the camera embeds in it. That JPEG is always distortion-corrected with Z lenses ("On (Required)"), and
+ with other lenses when Auto distortion control is on. The comparison matched textured patches between the two images
+ (normalised cross-correlation on the green channel at quarter size).
+@@ -101,7 +101,7 @@ errors are full-size pixels over reliable matches between 0.15 and 0.95 image ha
+ Reliable patches reach about 0.90 half diagonals on the Z 6 and 0.94 on the Z 7, so the extreme corners aren't
+ validated. The remaining smooth edge error matches the native Z lens residual described above. The method, file
+ hashes and a production render sweep are in
+-[LightCraft PR #3796](https://github.com/storytold/lightcraft/pull/3796).
++[Photo library PR #3796](https://github.com/storytold/lightcraft/pull/3796).
+ 
+ ## What's left out
+ 
+diff --git a/crates/raw/docs/orf-compression.md b/crates/raw/docs/orf-compression.md
+index 800f650..db4a015 100644
+--- a/crates/raw/docs/orf-compression.md
++++ b/crates/raw/docs/orf-compression.md
+@@ -1,11 +1,11 @@
+ # Olympus compressed ORF: not decoded
+ 
+-Moved from LightCraft (`docs/orf-compression.md`) with the ORF reader.
++Moved from Photo library (`docs/orf-compression.md`) with the ORF reader.
+ 
+-LightCraft once decoded compressed ORF sensor data (its PR #3775) and then removed that decoder while its provenance remained unresolved. The earlier clean-room and derivation claims are withdrawn; this note makes no legal determination and is not a format specification.
++Photo library once decoded compressed ORF sensor data (its PR #3775) and then removed that decoder while its provenance remained unresolved. The earlier clean-room and derivation claims are withdrawn; this note makes no legal determination and is not a format specification.
+ 
+ Compressed ORF files are unsupported for sensor decoding (`RawError::Unsupported`). Their embedded JPEG preview is still returned when there is one.
+ 
+ Uncompressed 16-bit, packed 12-bit, two-field 12-bit and 12.8 bpp ORF support remains in `src/orf.rs`. This includes supported uncompressed high-resolution modes; it does not imply compressed-mode support on the same camera.
+ 
+-Any future compressed ORF decoder requires independently established provenance and validation before support is claimed again. An open LightCraft pull request (storytold/lightcraft#2068) proposes one; its provenance has not been established, so it is not ported here.
++Any future compressed ORF decoder requires independently established provenance and validation before support is claimed again. An open Photo library pull request (storytold/lightcraft#2068) proposes one; its provenance has not been established, so it is not ported here.
+diff --git a/crates/raw/docs/raf-compression.md b/crates/raw/docs/raf-compression.md
+index e19a8ba..79dd222 100644
+--- a/crates/raw/docs/raf-compression.md
++++ b/crates/raw/docs/raf-compression.md
+@@ -1,6 +1,6 @@
+ # Fujifilm compressed RAF
+ 
+-The derivation record of `src/rafc.rs`, moved from LightCraft (`docs/raf-compression.md`) with the decoder. "Supplied" files were supplied to LightCraft and are not public; the CC0 ones are pinned in [raf-corpus.sha256](raf-corpus.sha256) (paths as in LightCraft's corpus).
++The derivation record of `src/rafc.rs`, moved from Photo library (`docs/raf-compression.md`) with the decoder. "Supplied" files were supplied to Photo library and are not public; the CC0 ones are pinned in [raf-corpus.sha256](raf-corpus.sha256) (paths as in Photo library's corpus).
+ 
+ ## Format and implementation
+ 
+@@ -30,7 +30,7 @@ Complete sensor arrays were compared sample by sample with an external decoder u
+ 
+ All 24 files matched the reference sensor arrays exactly. This covers 13 camera bodies and both older and current compression variants. Synthetic tests also cover 12-bit streams; a real compressed 12-bit camera file has not been verified. Support is selected from the file's layout, without a camera-name allowlist. Other bodies using this layout should decode, but this is not a claim that every Fujifilm model has been tested. Older FinePix layouts without the supported raw TIFF IFD remain unsupported.
+ 
+-The 17 CC0 files live in a gitignored corpus and are not bundled. [raf-corpus.sha256](raf-corpus.sha256) pins their published SHA-256 identities: `#` comment lines, then one tab-separated row per file with the digest and the path relative to the corpus folder. Their source license records were checked as CC0 1.0. `tests/it/raf_corpus_manifest.rs` checks the list's format without the files. In LightCraft, `cargo xtask corpus --download` fetches them, and `cargo test -p lightcraft-raw corpus_fujifilm_compressed_samples -- --nocapture` verifies each available file's checksum before checking its reference sensor sum and position-weighted sum. That test skips absent corpus files; the full-array comparisons were performed locally. No supplied media or large binary fixtures are committed.
++The 17 CC0 files live in a gitignored corpus and are not bundled. [raf-corpus.sha256](raf-corpus.sha256) pins their published SHA-256 identities: `#` comment lines, then one tab-separated row per file with the digest and the path relative to the corpus folder. Their source license records were checked as CC0 1.0. `tests/it/raf_corpus_manifest.rs` checks the list's format without the files. In Photo library, `cargo xtask corpus --download` fetches them, and `cargo test -p lightcraft-raw corpus_fujifilm_compressed_samples -- --nocapture` verifies each available file's checksum before checking its reference sensor sum and position-weighted sum. That test skips absent corpus files; the full-array comparisons were performed locally. No supplied media or large binary fixtures are committed.
+ 
+ Unconditional procedural tests cover Bayer/X-Trans, 12/14/16 bits, partial final stripes, quantizer changes, residual signs and escapes, malformed headers and truncated/random entropy streams. Regressions also check overflowing uncompressed row strides, unsupported modes and CFA layouts, and container/stream mode mismatches.
+ 
+diff --git a/crates/raw/docs/sony-ilce7rm6-lens-corrections.md b/crates/raw/docs/sony-ilce7rm6-lens-corrections.md
+index 8a87bdc..5a2d143 100644
+--- a/crates/raw/docs/sony-ilce7rm6-lens-corrections.md
++++ b/crates/raw/docs/sony-ilce7rm6-lens-corrections.md
+@@ -1,9 +1,9 @@
+ # Sony ARW lens corrections
+ 
+-> Moved from LightCraft (`docs/sony-ilce7rm6-lens-corrections.md`) with the decoder (`src/arw_lens.rs`, `src/arw_lens_rm6.rs`). It records how the tables were derived and verified; mentions of LightCraft's settings and UI describe that app.
++> Moved from Photo library (`docs/sony-ilce7rm6-lens-corrections.md`) with the decoder (`src/arw_lens.rs`, `src/arw_lens_rm6.rs`). It records how the tables were derived and verified; mentions of Photo library's settings and UI describe that app.
+ 
+ Sony cameras record three lens-correction tables in the raw IFD of every ARW: distortion, vignetting and lateral
+-chromatic aberration (CA). LightCraft reads them and turns distortion into a DNG `WarpRectilinear` opcode, so it
++chromatic aberration (CA). Photo library reads them and turns distortion into a DNG `WarpRectilinear` opcode, so it
+ reaches the same **Optics ▸ Enable Lens Corrections** (`optics.lens_profile`) as a DNG's embedded warp and Panasonic's
+ RW2 distortion data. Lateral CA is parsed and converts to the warp's red and blue planes, but it is **off by default**:
+ applied after demosaic it made the render's CA worse (Verification). Vignetting is read but not applied (below). The
+@@ -131,7 +131,7 @@ the APS-C half diagonal / 10 = 372.09 px:
+ | Uncorrected | 3.8–5.6 px (19 photos; on the other 11 the shift exceeds the method's ±20 px search) |
+ | Sensor-fixed 400 px (the ILCE-7RM6's pixel spacing) | 0.56–3.71 px (passes only at 10 mm) |
+ | **Half diagonal / 10 = 372 px, unit 15000** (exact table) | **0.23–0.68 px on 27 photos (median 0.43); 1.34–1.42 px on the three 10 mm photos** |
+-| The same as LightCraft renders it (`lightcraft-cli render`, Enable Lens Corrections on, fitted polynomial) | **0.22–0.73 px on 27 photos (median 0.44); 1.36–1.38 px at 10 mm** |
++| The same as Photo library renders it (`lightcraft-cli render`, Enable Lens Corrections on, fitted polynomial) | **0.22–0.73 px on 27 photos (median 0.44); 1.36–1.38 px at 10 mm** |
+ 
+ Units 14000–17000 and a reading that drops the first table value as a non-knot (10 knots over the half diagonal,
+ 413 px) were also scanned; none keeps all 30 within 0.75 px, and 15000 gives the lowest worst case at 372 px. The
+@@ -172,7 +172,7 @@ The ZV-E10 (APS-C, 6000 × 4000 default crop at (12, 12) in 6048 × 4024 storage
+ ILCE-6700, zero-padded to the same 17 values. Measured as above on 4 photos shot with distortion correction Auto (the
+ E PZ 16-50 mm F3.5-5.6 OSS, which forces it; its owner's photos, only the summary numbers here): 2 at 16 mm, 1 at 29 mm
+ (portrait) and 1 at 32 mm. Feature matches between the uncorrected render and the camera JPEG
+-(LightCraft's `tools/sony_distortion_check.py`, SIFT agreement after the best similarity), the camera's map applied to the render's
++(Photo library's `tools/sony_distortion_check.py`, SIFT agreement after the best similarity), the camera's map applied to the render's
+ points in a scan of knot spacing 340–380 px and unit 15000–17800:
+ 
+ | | p95 residual at 1440 px |
+@@ -181,7 +181,7 @@ points in a scan of knot spacing 340–380 px and unit 15000–17800:
+ | The ILCE-6700's rule (half diagonal / 10 = 360.56 px, unit 15000), as rendered | 0.45–2.18 px: the 16 mm photos over-corrected by about 9 % |
+ | Sensor-fixed 400 px, unit 16384 | 0.43–3.21 px |
+ | **Half diagonal / 10 = 360.56 px, unit 16384** (exact table) | **0.27–0.61 px** |
+-| The same as LightCraft renders it (`lightcraft-cli render`, Enable Lens Corrections on, fitted polynomial) | **0.26–0.64 px** (median residual 0.07–0.36 px) |
++| The same as Photo library renders it (`lightcraft-cli render`, Enable Lens Corrections on, fitted polynomial) | **0.26–0.64 px** (median residual 0.07–0.36 px) |
+ 
+ At 360.56 px every unit from 16300 to 17000 lands within 0.60–0.64 px worst (the measurement's floor on these scenes);
+ spacing and unit trade off along a ridge as on the ILCE-6700 (375 px / 15700 and 380 px / 15400 reach 0.59 px), so the
+@@ -237,7 +237,7 @@ weaker correction) than the 24–70 GM II's pincushion end with similar table va
+ at the corner), under both indexings and every knot spacing tried (0.94–1.12 ×: the ratio of the two lenses' best
+ units stays 1.053–1.073). A's 15000 is the compromise that keeps every photo within 0.6 px; 16384 is the 200–600's
+ value. That rests on 3 measurable 200–600 photos (594–600 mm). The ILCE-7RM4A's own wide-angle evidence is its
+-weakest: its On/Off pairs are all 200–600, and its 24 mm check (LightCraft export against Sony's TIFF) is median 0.35 /
++weakest: its On/Off pairs are all 200–600, and its 24 mm check (Photo library export against Sony's TIFF) is median 0.35 /
+ 95th percentile 1.04 px at 2376 px. On its `WIDE` unit-test table the two formulas differ by up to 2.49 px at 1440 at
+ the corner (computed from the formulas, not measured).
+ 
+@@ -275,7 +275,7 @@ off (the 12 RawDB files and one private photo). Only aggregate numbers per lens
+   only 0.54 of the half diagonal are not). 108 hypotheses (radius norm, knot placement, relative or absolute, table
+   indexed at the corrected or the source radius, zoom rule), each with its best unit, were compared.
+ - **Lateral CA (raw CFA).** The demosaiced render shows only 25–60 % of the lens's CA and the JPEG's 4:2:2 chroma
+-  and noise reduction hide it, so CA was measured on the raw: from LightCraft's uncompressed CFA DNG export, the
++  and noise reduction hide it, so CA was measured on the raw: from Photo library's uncompressed CFA DNG export, the
+   red (blue) plane against green interpolated at the same sites (4-neighbour mean), square-root encoded, 2 × 2
+   binned; 40 px blocks every 24 px, ±3 px NCC search, radial component, median per 16 radial bins.
+ - **Vignetting (exposure brackets).** The JPEG is resampled into the render's geometry; per pixel and channel, the
+diff --git a/crates/raw/docs/sony-lens-corrections.md b/crates/raw/docs/sony-lens-corrections.md
+index b48269b..254b74e 100644
+--- a/crates/raw/docs/sony-lens-corrections.md
++++ b/crates/raw/docs/sony-lens-corrections.md
+@@ -1,6 +1,6 @@
+ # Sony embedded lens corrections
+ 
+-> Moved from LightCraft (`docs/sony-lens-corrections.md`) with the decoder (`src/arw_lens.rs`, `src/arw_lens_rm6.rs`). It records how the tables were derived and verified; mentions of LightCraft's settings and UI describe that app.
++> Moved from Photo library (`docs/sony-lens-corrections.md`) with the decoder (`src/arw_lens.rs`, `src/arw_lens_rm6.rs`). It records how the tables were derived and verified; mentions of Photo library's settings and UI describe that app.
+ 
+ The **ILCE-7RM6** (A7R VI) has its own conversion, with other conventions measured against its camera JPEGs:
+ [Sony ARW lens corrections](sony-ilce7rm6-lens-corrections.md). On ILCE-7RM6 photos the formula below misses the 24–70 GM II by
+@@ -9,7 +9,7 @@ convention; that page's *Two conventions* section has the comparison and what wo
+ 
+ Sony ARWs record three lens corrections per shot in the raw image IFD: shading (vignetting), lateral chromatic
+ aberration (CA) and distortion, each as a camera setting and a radial table, with copies in the encrypted
+-`SR2SubIFD`. LightCraft **decodes all three** wherever a file carries them and applies distortion here on three validated
++`SR2SubIFD`. Photo library **decodes all three** wherever a file carries them and applies distortion here on three validated
+ bodies: **ILCE-7RM4A (A7R IVA)**, **ILCE-7M3 (A7 III)** and **ILCE-7CR (A7CR)**. The A7R IVA keeps its existing Bayer 3:2 conversion,
+ validated with the FE 24-105mm F4 G OSS and FE 200-600mm F5.6-6.3 G OSS; the A7 III uses the same conversion, validated
+ with the FE 16-35mm F4 ZA OSS, FE 28-70mm F3.5-5.6 OSS and FE 50mm F1.8 ([ILCE-7M3 validation](#ilce-7m3-validation)). The A7CR uses a separate conversion,
+@@ -24,7 +24,7 @@ and non-3:2 camera crops are excluded pending validation. An aspect crop may ret
+ normalization; the decoder does not guess that relationship. Tables of other lengths and rejected tables remain
+ uncorrected, and a table found only in the encrypted `SR2SubIFD` is never applied. The camera's distortion Off
+ setting does not erase its table. A7CR Off, missing, unavailable and unknown settings produce no warp. The A7R IVA's
+-existing behavior is unchanged. Newly imported photos use LightCraft's existing embedded-profile default
++existing behavior is unchanged. Newly imported photos use Photo library's existing embedded-profile default
+ (enabled); the profile correction control can disable or adjust it.
+ 
+ ## What is decoded
+@@ -253,7 +253,7 @@ from the interpolated file table was below 0.12 px at 1440 px. That measures app
+ not agreement with an independent renderer. Camera JPEG and Apple Core Image comparisons support
+ the wide-lens interpretation but are weaker evidence than same-renderer On/Off pairs.
+ 
+-Historical validation before restoring main's image crop precedence: LightCraft exports with the
++Historical validation before restoring main's image crop precedence: Photo library exports with the
+ standard default crop framing were compared directly with Sony's corrected
+ TIFFs. At 2376 px wide, median / 95th-percentile feature residuals were 0.35 / 1.04 px at 24 mm,
+ 0.15 / 0.40 px at 200 mm, and 0.13 / 0.56 px at 600 mm (median translation below 0.024 px).
+@@ -300,14 +300,14 @@ ILCE-7M3 (26 in the table below, plus two left out as explained under it): a che
+ uncompressed raws, apertures from wide open to f/8, plus one textured wall. Tables covered strong barrel (16 mm,
+ −690 at the corner), strong pincushion (70 mm, +1161) and the sign change between them.
+ 
+-Method (`tools/sony_distortion_check.py`): LightCraft renders each ARW at full size with the profile correction
++Method (`tools/sony_distortion_check.py`): Photo library renders each ARW at full size with the profile correction
+ on and off; sub-pixel board corners (Hessian saddle points refined with `cornerSubPix`, kept only where the four
+ quadrants alternate, labelled into rows and columns) are matched with the JPEG's by grid position, with the
+ match fixed by the central corners before any fit, because a board is periodic. A similarity (zoom, rotation,
+ shift) is fitted, as the camera fills its frame with its own zoom; no lens coefficient is fitted. The textured wall
+ uses SIFT matches instead. The script was checked on synthetic boards with a known radial distortion.
+ 
+-| Lens / focal length | Shots | Corrected vs JPEG: median / p95 (px at 6000) | Uncorrected median | Corner (r > 0.9) | Camera / LightCraft correction |
++| Lens / focal length | Shots | Corrected vs JPEG: median / p95 (px at 6000) | Uncorrected median | Corner (r > 0.9) | Camera / Photo library correction |
+ |---|---:|---|---:|---:|---:|
+ | FE 16–35 F4 ZA / 16 mm | 10 | 0.33–0.38 / 1.01–1.15 | 16.7–17.0 | 1.40–1.56 px | 1.02 |
+ | FE 16–35 F4 ZA / 20 mm | 4 | 0.16–0.24 / 0.34–0.50 | 3.9–4.4 | 0.15–0.24 px | 0.98 |
+@@ -321,7 +321,7 @@ uses SIFT matches instead. The script was checked on synthetic boards with a kno
+ 
+ Residuals are in pixels of the 6000×4000 JPEG; at the 2376 px exports used above for the ILCE-7RM4A, the
+ board medians are 0.02–0.17 px and the p95 at most 0.46 px. The last column fits JPEG ≈ uncorrected +
+-α·(corrected − uncorrected) radially: LightCraft applies the camera's amount of correction within 2 %, slightly
++α·(corrected − uncorrected) radially: Photo library applies the camera's amount of correction within 2 %, slightly
+ less for strong barrel and slightly more at 20 mm, which is what remains at the 16 mm corners (about 1.5 px of a
+ 35 px correction). Rows and columns of corrected boards are as straight as in the JPEG in every shot (largest
+ bow 0.8–7.8 px in both, from the screens), against 7–55 px uncorrected. Compressed and uncompressed raws,
+diff --git a/crates/raw/src/arw_lens_rm6.rs b/crates/raw/src/arw_lens_rm6.rs
+index 29b71d6..a9feb4a 100644
+--- a/crates/raw/src/arw_lens_rm6.rs
++++ b/crates/raw/src/arw_lens_rm6.rs
+@@ -12,7 +12,7 @@
+ //! count: 16 / 16 / 32 in full-frame files of the ILCE-7RM6, 11 / 11 / 22 in its APS-C crop mode, the rest padding;
+ //! the CA table holds red's knots, then blue's.
+ //!
+-//! Their meaning was measured by registering blocks of the camera JPEG in each file on LightCraft's uncorrected render
++//! Their meaning was measured by registering blocks of the camera JPEG in each file on Photo library's uncorrected render
+ //! (and raw data, for CA) over 54 ILCE-7RM6 photos with four lenses, 41 of them shot with in-camera distortion
+ //! correction on; nothing else (clean room). The conventions, with their worst residuals at a 1440 px long edge:
+ //! - knot `i` sits at sensor radius `i · s` from the default-crop centre, `s` = the body's full-frame default-crop
+diff --git a/crates/raw/src/cr3.rs b/crates/raw/src/cr3.rs
+index f9bf42a..1a7f0b4 100644
+--- a/crates/raw/src/cr3.rs
++++ b/crates/raw/src/cr3.rs
+@@ -291,7 +291,7 @@ pub(crate) fn decode(bytes: &[u8], mode: Mode, limits: &Limits) -> Result<RawIma
+     Ok(image)
+ }
+ 
+-// The white extension below is LightCraft's `saturation.rs` (CR3 part).
++// The white extension below is Photo library's `saturation.rs` (CR3 part).
+ /// A saturation plateau must be at least this many times as populated as the average value just below it.
+ const MIN_SPIKE: f64 = 16.0;
+ /// At most this share of the plateau may lie above it (a real clip point is the top of the data).
+diff --git a/crates/raw/src/dng.rs b/crates/raw/src/dng.rs
+index 9589f5d..ccf4706 100644
+--- a/crates/raw/src/dng.rs
++++ b/crates/raw/src/dng.rs
+@@ -430,10 +430,10 @@ fn decode_ifd(bytes: &[u8], tiff: &Tiff, pixels: &Ifd, main: &Ifd, mode: Mode, f
+         }
+         // DNG's CFAPattern is anchored at ActiveArea. Store one canonical CFA anchored at the
+         // sensor origin instead: invert the ActiveArea phase before building RawImage::cfa.
+-        // Older LightCraft files wrote the pattern at the sensor origin and are identified by
++        // Older Photo library files wrote the pattern at the sensor origin and are identified by
+         // their bare Software tag, so those keep the bytes as written.
+         let at_area = Cfa { width: cols, height: rows, pattern, origin_x: 0, origin_y: 0 };
+-        let legacy_writer = [raw, ifd0].iter().any(|i| i.string(t::SOFTWARE).as_deref().map(str::trim) == Some("LightCraft"));
++        let legacy_writer = [raw, ifd0].iter().any(|i| i.string(t::SOFTWARE).as_deref().map(str::trim) == Some("Photo library"));
+         let cfa = if legacy_writer { at_area } else { at_area.shifted((cols - active_area.x % cols) % cols, (rows - active_area.y % rows) % rows) };
+         Some(cfa)
+     } else {
+diff --git a/crates/raw/src/dngwrite.rs b/crates/raw/src/dngwrite.rs
+index 2b80619..e55c53d 100644
+--- a/crates/raw/src/dngwrite.rs
++++ b/crates/raw/src/dngwrite.rs
+@@ -100,7 +100,7 @@ pub struct DngWriteOptions {
+     pub order: ByteOrder,
+     /// XMP packet to embed (tag 700); none when `None`.
+     pub xmp: Option<String>,
+-    /// The `Software` tag: the writing application. It must not be the bare string `LightCraft`, which the reader
++    /// The `Software` tag: the writing application. It must not be the bare string `Photo library`, which the reader
+     /// takes for that app's early files (their `CFAPattern` is anchored at the sensor origin, not the ActiveArea).
+     pub software: String,
+ }
+@@ -298,8 +298,8 @@ pub fn write_dng(raw: &RawImage, opts: &DngWriteOptions) -> Result<Vec<u8>> {
+ 
+ fn write_image(raw: &DngImage<'_>, opts: &DngWriteOptions, lossy: Option<LossyTiles<'_>>) -> Result<Vec<u8>> {
+     raw.validate()?;
+-    if opts.software.trim() == "LightCraft" {
+-        return Err(RawError::Unsupported("the Software tag `LightCraft` marks files with a sensor-anchored CFAPattern".into()));
++    if opts.software.trim() == "Photo library" {
++        return Err(RawError::Unsupported("the Software tag `Photo library` marks files with a sensor-anchored CFAPattern".into()));
+     }
+     let (w, h, cpp) = (raw.width, raw.height, raw.cpp);
+     let mut ifd = IfdBuilder::new();
+diff --git a/crates/raw/src/dngwrite_legacy_tests.rs b/crates/raw/src/dngwrite_legacy_tests.rs
+index f0eda67..507a235 100644
+--- a/crates/raw/src/dngwrite_legacy_tests.rs
++++ b/crates/raw/src/dngwrite_legacy_tests.rs
+@@ -101,7 +101,7 @@ pub struct DngWriteOptions {
+     pub order: ByteOrder,
+     /// XMP packet to embed (tag 700); none when `None`.
+     pub xmp: Option<String>,
+-    /// The `Software` tag: the writing application. It must not be the bare string `LightCraft`, which the reader
++    /// The `Software` tag: the writing application. It must not be the bare string `Photo library`, which the reader
+     /// takes for that app's early files (their `CFAPattern` is anchored at the sensor origin, not the ActiveArea).
+     pub software: String,
+ }
+@@ -123,8 +123,8 @@ fn rat_vec(v: &[f64]) -> Value {
+ /// Serialise `raw` as a DNG.
+ pub fn write_dng(raw: &RawImage, opts: &DngWriteOptions) -> Result<Vec<u8>> {
+     raw.validate()?;
+-    if opts.software.trim() == "LightCraft" {
+-        return Err(RawError::Unsupported("the Software tag `LightCraft` marks files with a sensor-anchored CFAPattern".into()));
++    if opts.software.trim() == "Photo library" {
++        return Err(RawError::Unsupported("the Software tag `Photo library` marks files with a sensor-anchored CFAPattern".into()));
+     }
+     let (w, h, cpp) = (raw.width, raw.height, raw.cpp);
+     let mut ifd = IfdBuilder::new();
+diff --git a/crates/raw/src/erf.rs b/crates/raw/src/erf.rs
+index b7dd9d8..a2f932c 100644
+--- a/crates/raw/src/erf.rs
++++ b/crates/raw/src/erf.rs
+@@ -15,7 +15,7 @@
+ //!   green channel over every even offset), that picture starts at column 20, row 12 in all three files.
+ //! - White: the saturation plateau (4095 on the clipped R-D1x frame), else 4095.
+ //! - No maker-note tag tracks the as-shot white balance across the three files, so `wb_multipliers` is `None`:
+-//!   a developer estimates it (LightCraft measures it from the preview's neutral pixels; on the R-D1s sample that
++//!   a developer estimates it (Photo library measures it from the preview's neutral pixels; on the R-D1s sample that
+ //!   gives red 2.68 and blue 1.31). An estimate from picture content is not the file-format layer's.
+ //! - The preview is the maker note's tag `0x0280`, a JPEG whose first byte is stored as `ee` (found by the
+ //!   structural scan in `preview::scan_for_jpeg`).
+diff --git a/crates/raw/src/hasselblad.rs b/crates/raw/src/hasselblad.rs
+index 4eb4275..5778769 100644
+--- a/crates/raw/src/hasselblad.rs
++++ b/crates/raw/src/hasselblad.rs
+@@ -1,7 +1,7 @@
+ //! Hasselblad 3FR and FFF raws ([`crate::RawFormat::CfaTiff`]).
+ //!
+ //! Sources: TIFF 6.0 (container), the DNG Specification (the tags these files borrow) and black-box analysis, done
+-//! for LightCraft, of a CC0 H4D-40 FFF from raw.pixls.us (931, "Hasselblad - H4D-40 - 16bit (4:3).fff"); every
++//! for Photo library, of a CC0 H4D-40 FFF from raw.pixls.us (931, "Hasselblad - H4D-40 - 16bit (4:3).fff"); every
+ //! number below was measured on it. PhotoCraft's reader measured the same layout independently on an X2D II 100C
+ //! (red at the data origin, against the camera's embedded JPEG).
+ //!
+diff --git a/crates/raw/src/lens_metadata.rs b/crates/raw/src/lens_metadata.rs
+index 08aecc9..010556c 100644
+--- a/crates/raw/src/lens_metadata.rs
++++ b/crates/raw/src/lens_metadata.rs
+@@ -1,4 +1,4 @@
+-//! Lens-correction data a raw file records, kept with where it came from and separately from what LightCraft
++//! Lens-correction data a raw file records, kept with where it came from and separately from what Photo library
+ //! applies.
+ //!
+ //! A readable table is not a correction. Each component carries a [`SonyLensStatus`]: only
+@@ -42,7 +42,7 @@ pub struct SonyLensCorrections {
+     pub geometry: SonyLensGeometry,
+ }
+ 
+-/// One correction component: the camera's setting, its table, and whether LightCraft applies it.
++/// One correction component: the camera's setting, its table, and whether Photo library applies it.
+ #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+ pub struct SonyComponent<T> {
+     pub setting: SonyField<SonySetting>,
+diff --git a/crates/raw/src/mef.rs b/crates/raw/src/mef.rs
+index 1180fe0..4ef4fd2 100644
+--- a/crates/raw/src/mef.rs
++++ b/crates/raw/src/mef.rs
+@@ -14,7 +14,7 @@
+ //!   against 0.83 for the full frame). It is the default crop.
+ //! - Orientation is the raw IFD's own `Orientation` (6 on the sample, a portrait shot).
+ //! - No white-balance tag was found (the maker note holds an ICC-like profile), so `wb_multipliers` is `None`: a
+-//!   developer estimates the gains (LightCraft measures them from that preview's neutral pixels).
++//!   developer estimates the gains (Photo library measures them from that preview's neutral pixels).
+ use crate::{BlackLevel, Camera, Cfa, ColorData, Limits, Mode, OpcodeLists, Orientation, RawData, RawError, RawFormat, RawImage, Rect, Result};
+ use craft_tiff::image::chunk_bytes;
+ use craft_tiff::{Ifd, Tiff, tags as t};
+diff --git a/crates/raw/src/raf_lens.rs b/crates/raw/src/raf_lens.rs
+index 68996e4..04fee47 100644
+--- a/crates/raw/src/raf_lens.rs
++++ b/crates/raw/src/raf_lens.rs
+@@ -4,7 +4,7 @@
+ //! Tag identity: the ExifTool FujiFilm tag-name documentation names `0xf00b` GeometricDistortionParams and
+ //! `0xf010` VignettingParams (signed rationals). Layout, units, radius normalisation and geometry were derived from
+ //! the CC0 samples and the cameras' own JPEGs; see docs/fuji-lens-corrections.md. No lens database and no external
+-//! decoder code. The lateral chromatic aberration table (`0xf00f`) is deliberately not applied: LightCraft's
++//! decoder code. The lateral chromatic aberration table (`0xf00f`) is deliberately not applied: Photo library's
+ //! demosaic already registers the colour planes, so the stored shift over-corrects (see the document).
+ //!
+ //! Layout (`n` knots): `[scale, knot × n, value × n]`. `scale × n` is the half diagonal of the recorded image in
+@@ -397,7 +397,7 @@ mod tests {
+     /// The warp follows a free radial fit of the camera's own JPEG of pixls 3913 to within 0.0012 half diagonals.
+     #[test]
+     fn matches_the_measured_x_t4_geometry() {
+-        // Free radial fit (data/testing/raf-lens/tools/fit_model.py) of the camera JPEG against LightCraft's uncorrected
++        // Free radial fit (data/testing/raf-lens/tools/fit_model.py) of the camera JPEG against Photo library's uncorrected
+         // render of pixls 3913 at 600 px (maximum correlation 0.996 of the high-passed luminance), no table or zoom
+         // model: source = s · r · (1 + k1 r² + k2 r⁴ + k3 r⁶), r in half diagonals.
+         let measured = [1.0299688, -0.1024252, 0.0195257, 0.0183398];
+diff --git a/crates/raw/src/rw2.rs b/crates/raw/src/rw2.rs
+index 13c5d0d..dbdd99f 100644
+--- a/crates/raw/src/rw2.rs
++++ b/crates/raw/src/rw2.rs
+@@ -76,7 +76,7 @@
+ //! Lens distortion (tag `0x0119`, ExifTool name DistortionInfo; ExifTool's names for its words were the only outside
+ //! input, their meaning below is our own measurement). The tag holds 16 little-endian 16-bit words. The camera's
+ //! own correction, which its embedded JPEG shows, is applied as an `OpcodeList3` `WarpRectilinear` (the DNG form
+-//! LightCraft already applies under "Enable Profile Corrections"):
++//! Photo library already applies under "Enable Profile Corrections"):
+ //!
+ //! - Word 7, low 4 bits: 1 = correction on [0 on the DMC-GH1, whose JPEG matches the uncorrected render].
+ //! - Word 12: the normalisation radius in pixels, the half diagonal of the active area [2870 for 4592 × 3448
+diff --git a/crates/raw/tests/it/dng.rs b/crates/raw/tests/it/dng.rs
+index e4c41b1..56d0824 100644
+--- a/crates/raw/tests/it/dng.rs
++++ b/crates/raw/tests/it/dng.rs
+@@ -1246,7 +1246,7 @@ fn two_samples_per_pixel_are_refused_not_a_panic() {
+     assert!(write_dng(&raw, &DngWriteOptions::default()).is_err());
+ }
+ 
+-/// DNGs LightCraft wrote before the writer anchored the pattern at the ActiveArea carry a bare "LightCraft" Software
++/// DNGs Photo library wrote before the writer anchored the pattern at the ActiveArea carry a bare "Photo library" Software
+ /// tag and a sensor-origin pattern; they keep that reading, while the current writer marks its files differently.
+ #[test]
+ fn legacy_lightcraft_dng_keeps_the_sensor_anchored_pattern() {
+@@ -1259,18 +1259,18 @@ fn legacy_lightcraft_dng_keeps_the_sensor_anchored_pattern() {
+         raw.set(t::SOFTWARE, Value::Ascii(software.into()));
+         decode(&dng(raw, ByteOrder::Little)).unwrap()
+     };
+-    assert_eq!(build("LightCraft").cfa.unwrap().name(), "GRBG");
++    assert_eq!(build("Photo library").cfa.unwrap().name(), "GRBG");
+     assert_eq!(build("Adobe Photoshop Lightroom").cfa.unwrap().name(), "BGGR");
+     // the writer refuses to mark a new file as one of those
+     let img = build("Adobe Photoshop Lightroom");
+-    assert!(write_dng(&img, &DngWriteOptions { software: "LightCraft".into(), ..Default::default() }).is_err());
+-    assert_ne!(DngWriteOptions::default().software, "LightCraft");
++    assert!(write_dng(&img, &DngWriteOptions { software: "Photo library".into(), ..Default::default() }).is_err());
++    assert_ne!(DngWriteOptions::default().software, "Photo library");
+ }
+ 
+ // ---------------------------------------------------------------- behaviour brought from the other two readers
+ //
+ // PhotoCraft's `photocraft-raw` and FilmCraft's `filmcraft-dng` read DNG too. Where they did something this
+-// reader (LightCraft's) did not, it was ported, with the test here.
++// reader (Photo library's) did not, it was ported, with the test here.
+ 
+ /// An uncompressed 16-bit CFA raw IFD of `w` × `h` with a WhiteLevel, and its samples.
+ fn plain_cfa(w: usize, h: usize) -> (IfdBuilder, Vec<u16>) {
+diff --git a/crates/update/src/suite.rs b/crates/update/src/suite.rs
+index 57e2e2a..fb48b65 100644
+--- a/crates/update/src/suite.rs
++++ b/crates/update/src/suite.rs
+@@ -8,7 +8,7 @@ use crate::app::App;
+ pub const PHOTOCRAFT: App = App::new("photocraft", "PhotoCraft", "Image editing", "storytold/photocraft");
+ pub const VECTORCRAFT: App = App::new("vectorcraft", "VectorCraft", "Vector illustration", "storytold/vectorcraft");
+ pub const FILMCRAFT: App = App::new("filmcraft", "FilmCraft", "Video editing, color and sound", "storytold/filmcraft");
+-pub const LIGHTCRAFT: App = App::new("lightcraft", "LightCraft", "Photo library and raw development", "storytold/lightcraft");
++pub const LIGHTCRAFT: App = App::new("lightcraft", "Photo library", "Photo library and raw development", "storytold/lightcraft");
+ pub const PDFCRAFT: App = App {
+     former_ids: &["printcraft"],
+     former_names: &["PrintCraft"],

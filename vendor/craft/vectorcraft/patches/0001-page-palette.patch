@@ -1,0 +1,200 @@
+diff --git a/apps/vectorcraft-web/index.html b/apps/vectorcraft-web/index.html
+index 965bd03..4259417 100644
+--- a/apps/vectorcraft-web/index.html
++++ b/apps/vectorcraft-web/index.html
+@@ -5,23 +5,17 @@
+   <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+   <meta name="apple-mobile-web-app-capable" content="yes">
+   <meta name="mobile-web-app-capable" content="yes">
+-  <meta name="apple-mobile-web-app-title" content="VectorCraft">
++  <meta name="apple-mobile-web-app-title" content="Vector">
+   <meta name="apple-mobile-web-app-status-bar-style" content="black">
+   <meta name="theme-color" content="#262626">
+-  <title>VectorCraft</title>
++  <title>Vector</title>
+   <!-- Tab and home-screen icons: copied from assets/app-icon (one folder per size, the PNG names are equal). -->
+-  <link data-trunk rel="copy-file" href="../../assets/app-icon/hicolor/scalable/apps/ai.storyteller.vectorcraft.svg" data-target-path="icons" />
+-  <link data-trunk rel="copy-file" href="../../assets/app-icon/hicolor/32x32/apps/ai.storyteller.vectorcraft.png" data-target-path="icons/32" />
+-  <link data-trunk rel="copy-file" href="../../assets/app-icon/hicolor/256x256/apps/ai.storyteller.vectorcraft.png" data-target-path="icons/256" />
+-  <link rel="icon" type="image/svg+xml" href="icons/ai.storyteller.vectorcraft.svg">
+-  <link rel="icon" type="image/png" sizes="32x32" href="icons/32/ai.storyteller.vectorcraft.png">
+-  <link rel="apple-touch-icon" href="icons/256/ai.storyteller.vectorcraft.png">
+   <link data-trunk rel="rust" data-bin="vectorcraft-web" data-wasm-opt="z" data-weak-refs />
+   <!-- The plug-in worker: checks plug-ins being installed and runs filters off the page (apps/vectorcraft-plugin-worker). -->
+   <link data-trunk rel="rust" href="../vectorcraft-plugin-worker/Cargo.toml" data-bin="vectorcraft-plugin-worker" data-type="worker" data-loader-shim data-wasm-opt="z" />
+   <style>
+     /* iPad: no page scroll, bounce, pinch zoom, text selection or callout; the app takes the gestures. */
+-    html, body { margin: 0; padding: 0; width: 100%; height: 100%; overflow: hidden; background: #262626;
++    html, body { margin: 0; padding: 0; width: 100%; height: 100%; overflow: hidden; background: #f4f4f4;
+       overscroll-behavior: none; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none;
+       -webkit-tap-highlight-color: transparent; -webkit-text-size-adjust: 100%; }
+     /* Inside the safe areas (notch, home indicator) of a full-screen app. */
+@@ -32,10 +26,11 @@
+       display: block; touch-action: none; }
+     #vectorcraft_loading { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center;
+       color: #b8b8b8; font: 14px system-ui, sans-serif; pointer-events: none; }
++    @media (prefers-color-scheme: dark) { html, body { background: #262626; } }
+   </style>
+ </head>
+ <body>
+   <canvas id="vectorcraft_canvas"></canvas>
+-  <div id="vectorcraft_loading">Loading VectorCraft&hellip;</div>
++  <div id="vectorcraft_loading">Loading Vector&hellip;</div>
+ </body>
+ </html>
+diff --git a/apps/vectorcraft-web/src/web.rs b/apps/vectorcraft-web/src/web.rs
+index 519056b..3d24036 100644
+--- a/apps/vectorcraft-web/src/web.rs
++++ b/apps/vectorcraft-web/src/web.rs
+@@ -83,6 +83,15 @@ pub fn start() {
+         log::error!("missing <canvas id=\"{CANVAS_ID}\">");
+         return;
+     };
++    if canvas.get_attribute("data-host").as_deref() == Some("page")
++        && canvas.get_attribute("data-chrome").as_deref() == Some("none")
++    {
++        let key = match canvas.get_attribute("data-command-key").as_deref() {
++            Some("Cmd") => "Cmd",
++            _ => "Ctrl",
++        };
++        vectorcraft_ui_egui::moss::embed(key);
++    }
+     detect_language();
+     wasm_bindgen_futures::spawn_local(async move {
+         // Before the first frame, which looks for copies a crash left behind.
+@@ -139,6 +148,7 @@ async fn run(host: Host, canvas: web_sys::HtmlCanvasElement, moving: Option<Movi
+                 }
+                 host.pasted.borrow_mut().ctx = Some(ctx.clone());
+                 *host.ctx.borrow_mut() = Some(ctx.clone());
++                watch_theme(&page, ctx);
+                 // PLAN: assumed `SharedPointers::pen(&self) -> PenSource` (shell-w13's `pencil.rs`), in place of `stylus()`.
+                 let pen = host.pointers.borrow().pen();
+                 let spec = InstallSpec::new(ShellInfo::current(), Arc::new(SystemWindows)).pen(pen);
+@@ -191,7 +201,7 @@ async fn run(host: Host, canvas: web_sys::HtmlCanvasElement, moving: Option<Movi
+                 el.remove();
+             }
+         }
+-        (Err(e), None) => notice(&[&format!("VectorCraft failed to start: {}", js_err(e)), "A browser with WebGPU or WebGL2 is required."]),
++        (Err(e), None) => notice(&[&format!("Vector failed to start: {}", js_err(e)), "A browser with WebGPU or WebGL2 is required."]),
+         (Err(e), Some(kept)) => {
+             log::error!("vectorcraft-web: couldn't restart the graphics: {}", js_err(e));
+             give_up(slot.borrow_mut().take(), kept);
+@@ -317,6 +327,30 @@ fn watch_canvas(canvas: &web_sys::HtmlCanvasElement, loss: &GraphicsLoss, ctx: &
+ 
+ /// A new canvas in place of `old`, whose graphics were lost (a canvas whose WebGL context is lost
+ /// can't get another).
++/// Hear the host page's theme (vectorcraft:theme events on the canvas: the theme as JSON text and its
++/// appearance), and repaint once it is taken.
++fn watch_theme(canvas: &web_sys::HtmlCanvasElement, ctx: &egui::Context) {
++    let ctx = ctx.clone();
++    let on_theme = wasm_bindgen::closure::Closure::<dyn FnMut(web_sys::Event)>::new(move |event: web_sys::Event| {
++        let object: &js_sys::Object = event.unchecked_ref();
++        let Ok(detail) = js_sys::Reflect::get(object, &wasm_bindgen::JsValue::from_str("detail")) else { return };
++        let get = |k: &str| js_sys::Reflect::get(&detail, &wasm_bindgen::JsValue::from_str(k)).ok()?.as_string();
++        let (Some(theme), Some(appearance)) = (get("theme"), get("appearance")) else { return };
++        let dark = match appearance.as_str() {
++            "dark" => true,
++            "light" => false,
++            _ => return,
++        };
++        if vectorcraft_ui_egui::moss::receive(&theme, dark).is_some() {
++            ctx.request_repaint();
++        }
++    });
++    if let Err(e) = canvas.add_event_listener_with_callback("vectorcraft:theme", on_theme.as_ref().unchecked_ref()) {
++        log::error!("couldn't watch for the host theme: {e:?}");
++    }
++    on_theme.forget();
++}
++
+ fn fresh_canvas(old: &web_sys::HtmlCanvasElement) -> Result<web_sys::HtmlCanvasElement, String> {
+     let new: web_sys::HtmlCanvasElement = old.clone_node().map_err(js_err)?.dyn_into().map_err(|_| "not a canvas")?;
+     old.replace_with_with_node_1(&new).map_err(js_err)?;
+diff --git a/crates/ui-egui/src/app.rs b/crates/ui-egui/src/app.rs
+index 7a516a9..9e691cc 100644
+--- a/crates/ui-egui/src/app.rs
++++ b/crates/ui-egui/src/app.rs
+@@ -945,6 +945,9 @@ pub(crate) fn root_env(prefs: &vectorcraft_engine::Prefs, native_ppp: f32, print
+     let (theme, mode, accent) = theme::root_theme(prefs);
+     let scaling = applied_ui_scaling(prefs.ui_scaling);
+     let mut root = RootEnv::new().theme(theme).mode(mode).accent(accent).scale(Scale::new(scaling)).tooltips(prefs.show_tool_tips);
++    if let Some(def) = crate::moss::definition() {
++        root = root.library_theme(def);
++    }
+     // Painted tool cursors grow with UI Scaling only when Scale Cursor Proportional to UI is on.
+     root = root.cursor_follows_zoom(prefs.scale_cursor_with_ui);
+     // The Selection, Direct Selection and Hand pointers, the drawing crosshairs and the tool cursors draw in black and
+diff --git a/crates/ui-egui/src/lib.rs b/crates/ui-egui/src/lib.rs
+index a21b0ca..78cc3be 100644
+--- a/crates/ui-egui/src/lib.rs
++++ b/crates/ui-egui/src/lib.rs
+@@ -89,6 +89,7 @@ pub mod shortcuts;
+ pub mod state;
+ pub mod stylus;
+ pub mod sysclip;
++pub mod moss;
+ pub mod theme;
+ pub mod thumb_worker;
+ pub mod toolbar;
+diff --git a/crates/ui-egui/src/moss.rs b/crates/ui-egui/src/moss.rs
+new file mode 100644
+index 0000000..5968291
+--- /dev/null
++++ b/crates/ui-egui/src/moss.rs
+@@ -0,0 +1,42 @@
++//! MOSS's embedded page: the host's theme, appearance and command modifier. The themed root is
++//! the framework's, so the definition the host sends (moss::receive) is all the editor needs.
++use std::cell::RefCell;
++use std::sync::Arc;
++
++struct HostTheme {
++    definition: Arc<craft::theme::ThemeDef>,
++    dark: bool,
++}
++
++thread_local! {
++    static HOST: RefCell<Option<HostTheme>> = const { RefCell::new(None) };
++    static COMMAND: std::cell::Cell<Option<&'static str>> = const { std::cell::Cell::new(None) };
++}
++
++/// Called once when the web page supplies the document bar.
++pub fn embed(command: &'static str) {
++    COMMAND.set(Some(command));
++}
++
++pub fn embedded() -> bool {
++    COMMAND.get().is_some()
++}
++
++pub fn command() -> Option<&'static str> {
++    COMMAND.get()
++}
++
++pub fn definition() -> Option<Arc<craft::theme::ThemeDef>> {
++    HOST.with_borrow(|slot| slot.as_ref().map(|h| h.definition.clone()))
++}
++
++pub fn dark() -> Option<bool> {
++    HOST.with_borrow(|slot| slot.as_ref().map(|h| h.dark))
++}
++
++/// Keep the last complete theme until a new message has parsed successfully.
++pub fn receive(json: &str, dark: bool) -> Option<()> {
++    let definition = Arc::new(craft::theme::format::parse(json.as_bytes()).ok()?.theme);
++    HOST.with_borrow_mut(|slot| *slot = Some(HostTheme { definition, dark }));
++    Some(())
++}
+diff --git a/crates/ui-egui/src/theme.rs b/crates/ui-egui/src/theme.rs
+index 25e1d4a..ec1f24c 100644
+--- a/crates/ui-egui/src/theme.rs
++++ b/crates/ui-egui/src/theme.rs
+@@ -117,6 +117,9 @@ fn theme_id(id: &str) -> ThemeId {
+ /// brightness levels decide light or dark, never the system) and the accent seed. Classic keeps its
+ /// own blue and Modern's coral is in its theme files, so both return no seed there.
+ pub fn root_theme(prefs: &Prefs) -> (ThemeId, ModeChoice, Option<Rgba>) {
++    if let Some(dark) = crate::moss::dark() {
++        return (theme_id("craft.artcraft"), if dark { ModeChoice::Dark } else { ModeChoice::Light }, None);
++    }
+     let brightness = Brightness::parse(&prefs.ui_brightness).unwrap_or_default();
+     let accent = Accent::parse(&prefs.ui_accent).unwrap_or_default();
+     let scheme = Scheme::parse(&prefs.ui_color_scheme).unwrap_or_default();
