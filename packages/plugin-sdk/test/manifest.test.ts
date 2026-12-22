@@ -860,10 +860,10 @@ describe("a helper (§5.2): a macOS app the engine starts and supervises", () =>
 
   test("interpolation fills the helper's paths, and refuses them for a plugin with none", () => {
     const values = { plugin: "/p", data: "/d", setting: () => undefined, secret: () => undefined };
-    expect(interpolate("--socket=${helperSocket} ${helperData}/x", { ...values, helper: { socket: "/h/h.sock", data: "/h/data" } })).toBe("--socket=/h/h.sock /h/data/x");
+    expect(interpolate("--socket=${helperSocket} ${helperData}/x ${helperName}", { ...values, helper: { socket: "/h/h.sock", data: "/h/data", name: "Echo Dev" } })).toBe("--socket=/h/h.sock /h/data/x Echo Dev");
     expect(() => interpolate("${helperSocket}", values)).toThrow("names a helper");
-    const parsed = parseInterpolation("${helperSocket}${helperData}");
-    expect(parsed.ok && parsed.parts.map((p) => p.kind)).toEqual(["helperSocket", "helperData"]);
+    const parsed = parseInterpolation("${helperSocket}${helperData}${helperName}");
+    expect(parsed.ok && parsed.parts.map((p) => p.kind)).toEqual(["helperSocket", "helperData", "helperName"]);
   });
 });
 

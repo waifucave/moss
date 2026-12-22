@@ -1498,6 +1498,7 @@ registry/plugin-helper.ts | execFileSync | 1 | NOT YET JUDGED (LS)
 registry/plugin-helper.ts | existsSync | 6 | NOT YET JUDGED (LS)
 registry/plugin-helper.ts | mkdirSync | 1 | NOT YET JUDGED (LS)
 registry/plugin-helper.ts | openSync | 1 | NOT YET JUDGED (LS)
+registry/plugin-helper.ts | readFileSync | 1 | kept sync: the Info.plist of the app a helper is, a few KB in MOSS's own program, read once for each app
 registry/plugin-helper.ts | readSync | 1 | NOT YET JUDGED (LS)
 registry/plugin-helper.ts | readdirSync | 1 | kept sync: a part's own small data folder in the MOSS home, read once in the home's life
 registry/plugin-helper.ts | realpathSync | 5 | NOT YET JUDGED (LS)

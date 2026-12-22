@@ -43,10 +43,11 @@
 // paths still resolve, so a server that names them starts and finds nothing listening.
 import { execFileSync, spawn } from "node:child_process";
 import { createHash } from "node:crypto";
-import { chmodSync, closeSync, existsSync, mkdirSync, openSync, readdirSync, readSync, realpathSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { chmodSync, closeSync, existsSync, mkdirSync, openSync, readdirSync, readFileSync, readSync, realpathSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { basename, join, sep } from "node:path";
 import { BUNDLED_ROOT_PLUGIN } from "@waifucave/moss-protocol";
 import { HELPER_PART_RE } from "@waifucave/moss-plugin-sdk";
+import { SCREEN_APP_FILE } from "../bundled-identities";
 import { RUNNING_STATES, type PluginRecord, type PluginRegistry } from "../contracts/plugin-registry";
 import { processImage } from "../platform/caller-probe";
 import { RestartTracker } from "./restarts";
@@ -201,6 +202,18 @@ function usedBefore(h: Helper): string | undefined {
   return used ? basename(h.before, ".app") : undefined;
 }
 
+/** The name macOS lists an app under in System Settings: its `CFBundleDisplayName` (MOSS Dev's own is "MOSS Screen Dev", in a folder of the released name),
+ *  else its folder's name. */
+export function appDisplayName(app: string): string {
+  try {
+    const said = /<key>CFBundleDisplayName<\/key>\s*<string>([^<&]{1,80})<\/string>/.exec(readFileSync(join(app, "Contents", "Info.plist"), "utf8"))?.[1]?.trim();
+    if (said) return said;
+  } catch {
+    /* its folder's name, then */
+  }
+  return basename(app, ".app");
+}
+
 /** Where a part's own app was before it was one, inside the plugin's folder. */
 function beforeOf(r: PluginRecord): { before?: string } {
   const before = helperField(r)?.before;
@@ -320,6 +333,8 @@ export interface PluginHelperAccess {
   owner: string;
   socket: string;
   data: string;
+  /** The name macOS lists the helper's app under. */
+  name: string;
   acquire(): HelperLease;
 }
 
@@ -380,6 +395,7 @@ export class PluginHelpers {
   readonly #settling = new Map<string, Promise<boolean>>();
   /** The leases held on each owner's helper. */
   readonly #leases = new Map<string, number>();
+  readonly #names = new Map<string, string>();
   /** Plugins whose "can't start here" was logged, so it is said once. */
   readonly #said = new Set<string>();
   readonly #off: () => void;
@@ -427,7 +443,19 @@ export class PluginHelpers {
       this.#sayOnce(`${owner}:folders`, `[plugins] ${owner}: its helper's folder ${paths.dir} can't be made (${(err as { code?: string }).code ?? (err as Error).message}); its plugins' processes start without it`);
       return undefined;
     }
-    return { owner, socket: paths.socket, data: paths.data, acquire: () => this.#acquire(owner) };
+    return { owner, socket: paths.socket, data: paths.data, name: this.#nameOf(owner), acquire: () => this.#acquire(owner) };
+  }
+
+  /** `owner`'s app's name, read once for each app. */
+  #nameOf(owner: string): string {
+    const r = this.#o.registry.get(owner)!;
+    const bin = helperBinOf(r);
+    const found = bin === undefined ? partApp(this.#o.app) : resolveHelperApp(r.folder, bin);
+    // Not there: nothing starts, and what its server says then names what the plugin does.
+    if (!("app" in found)) return basename(bin ?? SCREEN_APP_FILE, ".app");
+    let name = this.#names.get(found.app);
+    if (name === undefined) this.#names.set(found.app, (name = appDisplayName(found.app)));
+    return name;
   }
 
   /** The pid of `owner`'s helper while it runs (tests). */

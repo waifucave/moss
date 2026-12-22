@@ -526,6 +526,22 @@ describe("a helper that is a part of MOSS's own app", () => {
     helpers.close();
   });
 
+  test("its processes are given the name macOS lists the app under, which MOSS Dev's has of its own", () => {
+    const named = (plist?: string) => {
+      const { helperApp, app } = screenApp();
+      if (plist !== undefined) writeFileSync(join(app, "Contents", "Info.plist"), plist);
+      const { helpers } = setup({ records: [sky()], opts: { app: helperApp } });
+      const name = helpers.access(PART)!.name;
+      helpers.close();
+      return name;
+    };
+    expect(named("<dict>\n  <key>CFBundleName</key><string>x</string>\n  <key>CFBundleDisplayName</key>\n  <string>MOSS Screen Dev</string>\n</dict>")).toBe("MOSS Screen Dev");
+    expect([named(), named("<dict/>")]).toEqual(["MOSS Screen", "MOSS Screen"]);
+    const { helpers } = setup({ records: [sky()] });
+    expect(helpers.access(PART)!.name).toBe("MOSS Screen");
+    helpers.close();
+  });
+
   test("the part stops and the screen helper, which runs from the same app, stays", async () => {
     const { helperApp, app } = screenApp();
     const { mac, home, helpers } = setup({ records: [sky()], opts: { app: helperApp } });

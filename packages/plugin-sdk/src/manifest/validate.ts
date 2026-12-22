@@ -264,7 +264,7 @@ function checkInterpolated(f: Findings, path: Seg[], value: unknown, secrets: bo
     return false;
   }
   if (!helper && usesHelper(parsed.parts)) {
-    f.error("entry", "helper_path_outside_stdio", path, "`${helperSocket}` and `${helperData}` may appear only in a stdio server's `args` and `env`, in a plugin that brings a `helper`");
+    f.error("entry", "helper_path_outside_stdio", path, "`${helperSocket}`, `${helperData}` and `${helperName}` may appear only in a stdio server's `args` and `env`, in a plugin that brings a `helper`");
     return false;
   }
   return true;
