@@ -1,6 +1,7 @@
 // The local model as the rest of the core meets it: which model it is, where its door is and whether it is there. A few
 // values the daemon's one `LocalModelService` keeps current, in a file of its own, so the settings' endpoint reader and
 // the model lists can read them without the engine's code.
+import { chatOf } from "./reading";
 import { LOCAL_PROVIDER_ID } from "./sdk";
 
 export { LOCAL_PROVIDER_ID };
@@ -11,6 +12,8 @@ export interface LocalModelPresence {
   name: string;
   /** The engine's door on this computer, which every session shares. */
   baseUrl: string;
+  /** The same for one session, so what the model has read of it is kept while the engine is let go (`reading.ts`). */
+  addressOf?(chat: string): string;
 }
 
 let present: LocalModelPresence | undefined;
@@ -24,6 +27,11 @@ export function setLocalModel(now: LocalModelPresence | undefined): void {
 /** The local model, when this computer has it and the person hasn't turned it off. */
 export function localModel(): LocalModelPresence | undefined {
   return present;
+}
+
+/** Where a session reaches the local model. */
+export function localAddress(session: string | undefined): string | undefined {
+  return session === undefined || present?.addressOf === undefined ? present?.baseUrl : present.addressOf(chatOf(session));
 }
 
 /** Whether a model (or its provider) is the one MOSS runs itself. */

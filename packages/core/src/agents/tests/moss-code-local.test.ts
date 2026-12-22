@@ -43,7 +43,7 @@ function make(spawn: SpawnClaudeCodeProcess, o: { defaultModel: () => string; of
       fillProvider: (model, options: Options) => {
         if (testProviderNameFor(model) !== undefined) return;
         options.model = runtimeModelId(model);
-        options.provider = { ...providerFor(model, "/nowhere")!, connection: { baseUrl: localModel()!.baseUrl, endpointOrigin: "user", local: true } } as never;
+        options.provider = { ...providerFor(model, "/nowhere")!, connection: { baseUrl: "http://127.0.0.1:1/v1", endpointOrigin: "user", local: true } } as never;
       },
       pause: { mayAct: () => true },
     })],
@@ -60,6 +60,18 @@ const start = async (w: World, prompt: string, model?: string) => (await w.manag
 })).sessionId;
 
 if (HAS_LOCAL_ENGINE) describeWithEmbeddedRuntime("MOSS's coding agent and the local model", (spawn) => {
+  test("coming back after the engine was let go: the session's conversation goes on, and what was read of it is brought back", async () => {
+    const f = fakeLocalModel({ idleMs: 100 });
+    await f.service.apply();
+    const w = make(spawn, { defaultModel: () => localModel()!.model });
+    const id = await start(w, "my project is called Harbour");
+    await waitFor(() => ends(w, id).length === 1 && f.stops() === 1, "the first turn, and the engine let go");
+    say(w, id, "what is it called?");
+    await waitFor(() => ends(w, id).length === 2, "the second turn");
+    expect(f.orders().slice(0, 5)).toEqual(["start", `save ${id}.new`, "stop", "start", `restore ${id}.kv`]);
+    expect(f.asked().at(-1)!.messages.filter((m) => m.role !== "system")).toHaveLength(3);
+  }, 60_000);
+
   test("with nothing set up a session is answered by the local model: a short prompt, few tools, and it reads a file", async () => {
     const f = fakeLocalModel();
     await f.service.apply();

@@ -3,7 +3,8 @@
 //   "read <path>"  asks for a Read of that path; after a tool result it answers with the result's first line
 //   anything else  answers "Local: <the last line asked>"
 import { createServer } from "node:http";
-import { appendFileSync } from "node:fs";
+import { appendFileSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
 
 const args = process.argv.slice(2);
 const key = process.env.LLAMA_API_KEY;
@@ -18,6 +19,14 @@ const server = createServer(async (req, res) => {
   if (req.url === "/props") return void res.end("{}");
   let body = "";
   for await (const part of req) body += part;
+  // Its slot, written to a file and brought back.
+  const action = /^\/slots\/0\?action=(save|restore)$/.exec(req.url);
+  if (action) {
+    const { filename } = JSON.parse(body);
+    say(`${action[1]} ${filename}`);
+    if (action[1] === "save") writeFileSync(join(args[args.indexOf("--slot-save-path") + 1], filename), "read");
+    return void res.end(JSON.stringify({ n_restored: 900 }));
+  }
   say(`ask ${body}`);
   const { messages } = JSON.parse(body);
   const last = messages.at(-1);

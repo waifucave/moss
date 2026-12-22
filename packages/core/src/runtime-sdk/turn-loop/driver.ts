@@ -2590,7 +2590,9 @@ export class BotSessionDriver implements SessionDriver {
   }
 
   async #ensureOpen(): Promise<Incarnation> {
-    const coldCache = (() => {
+    // A provider's cache that has run out makes a reopen free. The local model has none: what it read is kept (`local-model/reading.ts`), and a reopen would begin the
+    // conversation anew.
+    const coldCache = this.#d.small === undefined && (() => {
       try {
         return this.#ctx.cacheCold();
       } catch {

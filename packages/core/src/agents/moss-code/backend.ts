@@ -23,7 +23,7 @@
 //   base's (never allowing), then the pause and the fence's check again, last. The provider fill is lane A's
 //   `fillProvider`, which may set only the model's own keys.
 import { NO_DEFAULT_MODEL_REASON } from "../../default-model";
-import { isLocalModel, LOCAL_MODEL_GONE, LOCAL_PROVIDER_ID, localModel, type LocalModelPresence } from "../../local-model/address";
+import { isLocalModel, localAddress, LOCAL_MODEL_GONE, LOCAL_PROVIDER_ID, localModel, type LocalModelPresence } from "../../local-model/address";
 import { LOCAL_MODEL_NOTE, localModelNoteText } from "../../local-model/bot-driver";
 import { caughtUp, type Meanwhile } from "../../local-model/meanwhile";
 import { fittedResult, RENEW_AT_TOKENS, SMALL_TOOL_WORDS, SMALL_TOOLS, smallPrompt } from "../../local-model/profile";
@@ -715,6 +715,8 @@ export class MossCodeBackend implements AgentBackend {
     };
     sessionSandbox = options.sandbox;
     await fillProvider(deps.fillProvider ? { provider: (m, o) => deps.fillProvider!(m, o) } : {}, options);
+    // The session's own address, so what the local model has read of it is kept while its engine is let go.
+    if (small) options.provider = { ...options.provider!, connection: { ...options.provider?.connection, baseUrl: localAddress(spec.shellSession)! } };
     const run = deps.query ?? sdkQuery;
     // The calls being asked about now that are a plugin's tool on the session's bridge (tool call id → its bridge name and
     // the runtime's tool name), for the ACP request's server and tool: a plugin's tool, and the bridge's own.

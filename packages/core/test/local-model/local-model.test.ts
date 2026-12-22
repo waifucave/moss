@@ -1,18 +1,20 @@
 // The model MOSS runs itself: when it is there, who is answered by it, and what it is given. The rows that start the
 // engine run a stand-in for it (`fake-llama-server.mjs`), never a model.
 import { afterEach, describe, expect, test } from "bun:test";
-import { existsSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { loadCatalog } from "@waifucave/clover-provider-catalog";
 import type { BotSessionContext, EffectiveBot } from "../../src/bots/service";
 import type { SessionDriver, TurnControl, TurnEnd, TurnInput } from "../../src/contracts/session-host";
 import { botPaths } from "../../src/bots/paths";
 import { DEFAULT_BOT_INSTRUCTIONS } from "../../src/bots/default-bot";
-import { isLocalModel, localModel, setLocalModel } from "../../src/local-model/address";
+import { removeSessionFiles } from "../../src/deletion/session-files";
+import { isLocalModel, localAddress, localModel, setLocalModel } from "../../src/local-model/address";
 import { LOCAL_MODEL_NOTE, withLocalModel, type LocalAwareDeps } from "../../src/local-model/bot-driver";
 import { noConnectionTo, onAnyNetwork, remoteHost } from "../../src/local-model/link";
 import { keptMeanwhile, meanwhilePath } from "../../src/local-model/meanwhile";
 import { earlierBlock, earlierMessages, fittedResult, SMALL_RESULT_CHARS, SMALL_TOOLS, smallPrompt } from "../../src/local-model/profile";
+import { readingDir, readingPaths } from "../../src/local-model/reading";
 import { smallSession } from "../../src/local-model/small-session";
 import { botDriverFactory, type BotDriverDeps } from "../../src/runtime-sdk/turn-loop/driver";
 import { catalogModelListings } from "../../src/runtime-sdk/models-list";
@@ -40,7 +42,7 @@ function context(home: string, model: string, over: Partial<EffectiveBot> = {}):
   return {
     bot, botId: "luna", sessionId: "b_luna", kind: "bot", computer: "Studio", paths: botPaths(home, "luna"),
     caller: { kind: "session", sessionId: "b_luna", sessionKind: "bot", bot: "luna" },
-    current: () => bot, memoryBlock: () => "", mayAct: () => true, whenMayAct: async () => {}, cacheCold: () => false,
+    current: () => bot, memoryBlock: () => "", mayAct: () => true, whenMayAct: async () => {}, cacheCold: () => true,
   } as BotSessionContext & { bot: EffectiveBot };
 }
 
@@ -330,7 +332,7 @@ describe("what the small model is given", () => {
 if (HAS_LOCAL_ENGINE) describeWithEmbeddedRuntime("a bot on the local model, through the real runtime", (spawn) => {
   const fill: NonNullable<BotDriverDeps["provider"]> = async (model, options) => {
     options.model = runtimeModelId(model);
-    options.provider = { ...providerFor(model, "/nowhere")!, connection: { baseUrl: localModel()!.baseUrl, endpointOrigin: "user", local: true } } as never;
+    options.provider = { ...providerFor(model, "/nowhere")!, connection: { baseUrl: localAddress("b_luna"), endpointOrigin: "user", local: true } } as never;
   };
   const driverFor = (home: string, records: { type: string; [k: string]: unknown }[] = []) => {
     const ctx = context(home, localModel()!.model);
@@ -389,6 +391,44 @@ if (HAS_LOCAL_ENGINE) describeWithEmbeddedRuntime("a bot on the local model, thr
       expect(first.filter((p) => p.type === "image_url").map((p) => p.image_url!.url)).toEqual([`data:image/png;base64,${readFileSync(path).toString("base64")}`]);
     }
     expect(f.asked()).toHaveLength(2);
+    await d.stop();
+  }, 60_000);
+
+  test("comes back to a long chat after the engine was let go: the conversation goes on, and what was read of it is brought back, not read again", async () => {
+    const home = temp();
+    const f = fakeLocalModel({ home, idleMs: 100 });
+    await f.service.apply();
+    const d = driverFor(home);
+    await d.turn(user("my dog is Biscuit"), control());
+    const kept = () => readingPaths(home, "b_luna").filter((p) => existsSync(p));
+    for (let i = 0; i < 200 && f.stops() < 1; i++) await Bun.sleep(20);
+    expect(kept()).toHaveLength(1);
+    if (process.platform !== "win32") expect([statSync(readingDir(home)).mode & 0o777, statSync(kept()[0]!).mode & 0o777]).toEqual([0o700, 0o600]);
+    await d.turn(user("his name?"), control());
+    expect(f.orders()).toEqual(["start", "save b_luna.new", "stop", "start", "restore b_luna.kv"]);
+    // The whole conversation, not a new one with its last messages.
+    expect(f.asked().at(-1)!.messages.filter((m) => m.role !== "system")).toHaveLength(3);
+    // Deleted with its session, an engine that holds it included.
+    await removeSessionFiles({ home }, [{ id: "b_luna", kind: "bot" }]);
+    for (let i = 0; i < 200 && f.stops() < 2; i++) await Bun.sleep(20);
+    expect(kept()).toEqual([]);
+    await d.stop();
+  }, 60_000);
+
+  test("turned off, and when the engine ends or starts: nothing of what was read stays", async () => {
+    const home = temp();
+    let on = true;
+    mkdirSync(join(readingDir(home), "an older engine"), { recursive: true });
+    const f = fakeLocalModel({ home, idleMs: 100, enabled: () => on });
+    expect(existsSync(readingDir(home))).toBe(false);
+    await f.service.apply();
+    const d = driverFor(home);
+    await d.turn(user("hello"), control());
+    for (let i = 0; i < 200 && f.stops() < 1; i++) await Bun.sleep(20);
+    expect(existsSync(readingDir(home))).toBe(true);
+    on = false;
+    await f.service.apply();
+    expect(existsSync(readingDir(home))).toBe(false);
     await d.stop();
   }, 60_000);
 

@@ -13,6 +13,7 @@ import { mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { LOCAL_PROVIDER_ID, setLocalModel } from "./address";
 import { attachedPicture } from "./pictures";
+import { clearReading, readingDir, setForgetting } from "./reading";
 import { localModelFolders } from "./where";
 import { localEngineSdk, type LocalEngine, type LocalEngineDoor, type LocalEngineOptions } from "./sdk";
 
@@ -45,6 +46,8 @@ export class LocalModelService {
 
   constructor(o: LocalModelServiceOptions) {
     this.#o = o;
+    // An engine that crashed left what it kept: every session on the local model begins anew, so it is of no use.
+    clearReading(o.home);
     this.#find();
   }
 
@@ -59,7 +62,8 @@ export class LocalModelService {
       if (files === undefined) continue;
       const stateDir = join(o.home, "run");
       try { mkdirSync(stateDir, { recursive: true }); } catch { /* without it a crash's leftover lets the model go by itself */ }
-      return (this.#engine = sdk.createLocalEngine({ files, stateDir, ...(o.log === undefined ? {} : { log: o.log }), ...o.engine }));
+      setForgetting((chat) => this.#engine?.forget(chat));
+      return (this.#engine = sdk.createLocalEngine({ files, stateDir, reading: { dir: readingDir(o.home) }, ...(o.log === undefined ? {} : { log: o.log }), ...o.engine }));
     }
     return undefined;
   }
@@ -91,10 +95,11 @@ export class LocalModelService {
       this.#door = undefined;
       await door?.close();
       await this.#engine?.stop();
+      this.#engine?.forgetAll();
       return;
     }
     this.#door ??= await localEngineSdk()!.openLocalEngineDoor(this.#engine!, { picture: attachedPicture });
-    setLocalModel({ model: now.model, name: now.name, baseUrl: this.#door.baseUrl });
+    setLocalModel({ model: now.model, name: now.name, baseUrl: this.#door.baseUrl, addressOf: this.#door.addressOf });
   }
 
   /** The engine is ending. */

@@ -732,6 +732,8 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
   /** Explicit host-only fixture/native authority ports; never read from settings or RPC. */
   /** Where the local model's files are (`local-model/service.ts`); default beside the running engine. */
   localModelDir?: string;
+  /** How long its engine is kept after its last turn: a test's, and the runner's proof (`scripts/ci/local-model-e2e.ts`). Default: the agent SDK's five minutes. */
+  localModelIdleMs?: number;
   coworkHost?: CoworkHostPorts;
   /** Isolated clock for host schedule metadata tests. */
   coworkScheduleNow?: () => number;
@@ -3819,6 +3821,7 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
     home: mossHome,
     ...(opts.localModelDir === undefined ? {} : { dir: opts.localModelDir }),
     enabled: () => localModelEnabledFrom(settings),
+    ...(opts.localModelIdleMs === undefined ? {} : { engine: { idleMs: opts.localModelIdleMs } }),
     log: (line) => console.error(`[local-model] ${line}`),
   });
   const setup = new SetupService({

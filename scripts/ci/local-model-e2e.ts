@@ -11,7 +11,7 @@
 // network: each turn must be answered by the local model and say so, with their choice left as it was.
 // On a runner only: it starts the model. Never on a person's computer.
 import { spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, readdirSync, realpathSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { cpus, homedir, totalmem } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { ConnWriter, encodeLine, LineDecoder, METHODS, MOSS_PROTOCOL_VERSION, type WritableSocket } from "../../packages/protocol/src/index";
@@ -48,9 +48,11 @@ if (withProvider) {
   writeFileSync(join(home, "settings.json"), JSON.stringify({ schemaVersion: 3, provider: { model: OWN } }));
 }
 
+/** The engine is let go this soon, not after five minutes, so the proof can come back to a chat after it. */
+const IDLE_MS = 4_000;
 const net = new MemoryNetwork();
 const daemon = await startDaemon({
-  home, secrets, appPeer: "none", usage: USAGE_INERT,
+  home, secrets, appPeer: "none", usage: USAGE_INERT, localModelIdleMs: IDLE_MS,
   links: { wire: (k: { publicKey: never }) => net.endpoint(k.publicKey), handshake: null, publicTime: null, mainComputer: { watchSleep: false, monotonic: () => performance.now() }, watch: () => () => {}, self: { name: "Studio" } } as never,
   parts: { userHome },
 });
@@ -161,7 +163,29 @@ try {
   check("the settings name the person's choice and no other", kept === (withProvider ? OWN : undefined), kept);
   const listed = (await request("models.list", {})).default as string | undefined;
   check("the default shown", listed === (withProvider ? OWN : model?.model), listed);
+
+  // Coming back to a long chat: the engine let go, what it had read kept, and the next message answered without reading it again.
+  const long = await say(bot, `Here is my log. The code word is walnut.\n${"The harbour keeper wrote down the wind, the tide and the names of the boats that came in before the rain. ".repeat(200)}\nSay only: read.`);
+  const letGo = async (): Promise<boolean> => { for (let i = 0; i < 300 && engineMemory() !== undefined; i++) await Bun.sleep(200); return engineMemory() === undefined; };
+  check("the engine is let go", await letGo());
+  const readingDir = join(home, "sessions-runtime", "local-model");
+  const keptFiles = (): string[] => (existsSync(readingDir) ? readdirSync(readingDir).flatMap((d) => readdirSync(join(readingDir, d)).map((f) => join(readingDir, d, f))) : []);
+  check("what was read of the chat is kept", keptFiles().some((f) => f.endsWith(`${bot}.kv`)), keptFiles());
+  if (process.platform !== "win32") check("for this account alone", [readingDir, ...keptFiles()].every((f) => (statSync(f).mode & 0o077) === 0), keptFiles());
+  const comeBack = await say(bot, "What is the code word in my log?");
+  check("the chat goes on as it was", /walnut/i.test(comeBack.text), comeBack);
+  check("without being read again", comeBack.firstMs < long.firstMs / 2, { read: long.firstMs, back: comeBack.firstMs });
+  await letGo();
+  if (typeof code === "string" && process.platform !== "win32") {
+    check("the agent's session is kept too", keptFiles().some((f) => f.endsWith(`${code}.kv`)), keptFiles());
+    await request("session.delete", { id: code, confirm: true });
+    check("and goes with its session", !keptFiles().some((f) => f.includes(code)), keptFiles());
+  }
+  await request("settings.set", { computer: "Studio", id: "model.local", value: false });
+  for (let i = 0; i < 50 && existsSync(readingDir); i++) await Bun.sleep(100);
+  check("turned off, nothing of it stays", !existsSync(readingDir), keptFiles());
   console.log(JSON.stringify({
+    longFirstMs: long.firstMs, comeBackFirstMs: comeBack.firstMs,
     model: model?.model, provider: withProvider, target: `${process.platform}-${process.arch}`, processors: cpus().length, totalGb: Math.round(totalmem() / 2 ** 30),
     coldFirstMs: cold.firstMs, nextFirstMs: fact.firstMs, readFileMs: read.ms, pictureFirstMs: seen.firstMs, engineMemoryMb: memoryMb, stagedMb: Math.round(folderBytes(dir) / 1_048_576), failures,
   }));

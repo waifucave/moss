@@ -37,6 +37,8 @@ export interface FakeLocal {
   asked(): { messages: { role: string; content: unknown }[]; tools?: { function: { name: string; description: string } }[] }[];
   starts(): number;
   stops(): number;
+  /** Starts, stops and what was kept and brought back, in order. */
+  orders(): string[];
 }
 
 export function fakeLocalModel(o: { home?: string; enabled?: () => boolean; totalGb?: number; idleMs?: number; promptTokens?: number } = {}): FakeLocal {
@@ -56,6 +58,7 @@ export function fakeLocalModel(o: { home?: string; enabled?: () => boolean; tota
     service,
     asked: () => lines().filter((l) => l.startsWith("ask ")).map((l) => JSON.parse(l.slice(4))),
     starts: () => lines().filter((l) => l.startsWith("start ")).length,
+    orders: () => lines().filter((l) => /^(start|stop|save|restore)/.test(l)).map((l) => l.replace(/^start .*/, "start")),
     stops: () => lines().filter((l) => l === "stop").length,
   };
 }

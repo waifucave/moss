@@ -14,6 +14,10 @@ another maker (Claude Code, Codex) has no fallback.
 sandbox and read rules as ever (`profile.ts`). Its conversation starts anew when it nears the context's end, with the last messages. A picture a
 person attaches is put in the message itself (`pictures.ts`).
 
+**Coming back to a chat.** The engine is let go after five idle minutes, and what it had read of each session is kept for its next message, so a long chat isn't
+read again (`reading.ts`, the agent SDK's `docs/local-model.md`). The files are made from what the person wrote. They lie in `sessions-runtime/local-model/` with the
+rights and the fence of the sessions' runtime state, go with their session, and all go when the local model is turned off and when MOSS's engine starts or ends.
+
 **Where it is.** `resources/local-model` beside `daemon` and `plugins`, in both apps, with the licences and `THIRD-PARTY.md`. `scripts/local-model.ts`
 stages it for a build. `MOSS_LOCAL_MODEL=off` leaves it out, `MOSS_LOCAL_MODEL_CACHE` keeps the downloads. The engine finds it in its own build or in an
 installed app (`where.ts`); an AppImage's is copied into the home. A build without it says so in Settings.

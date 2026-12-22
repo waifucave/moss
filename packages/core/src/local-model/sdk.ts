@@ -18,11 +18,16 @@ export interface LocalEngine {
   /** Why it can't start here and now; `lasting`: it never will on this computer. */
   refusal(): EngineRefusal | undefined;
   stop(): Promise<void>;
+  /** What was kept of one chat, or of every one, goes. */
+  forget(chat: string): void;
+  forgetAll(): void;
 }
-export interface LocalEngineDoor { readonly baseUrl: string; close(): Promise<void> }
+export interface LocalEngineDoor { readonly baseUrl: string; addressOf(chat: string): string; close(): Promise<void> }
 export interface LocalEngineOptions {
   files: unknown;
   stateDir?: string;
+  /** Keeps what the model has read of each chat in this folder, for when the engine has been let go. */
+  reading?: { dir: string };
   idleMs?: number;
   memory?: () => { totalBytes: number; freeBytes: number };
   launch?: unknown;
