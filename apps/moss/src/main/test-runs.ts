@@ -706,6 +706,8 @@ export function scenesFor(only: string | undefined): readonly Scene[] {
     for (let i = 0; i < 200 && document.querySelector(".messages [data-status-line]"); i++) await new Promise((r) => setTimeout(r, 50));
     if (document.querySelector(".messages [data-status-line]")) throw new Error("The line stayed under the answer");
     const answer = [...document.querySelectorAll(".messages .bubble-row--bot")].at(-1);
+    // Only this turn: what was said before it goes.
+    for (let old = answer.previousElementSibling; old; old = old.previousElementSibling) old.style.display = "none";
     for (const k of kept) answer.before(k);
   })()` }];
   if (only === "face-ink") return [

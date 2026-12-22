@@ -577,7 +577,7 @@ function StepText({ step, accent }: { step: string; accent?: ReplyAccent }) {
   return (
     <span ref={ref} className="step" aria-hidden="true" data-step>
       <span className="step__words" data-step-words>{shown}</span>
-      <span className="step__cursor" style={paint === undefined ? undefined : { background: `light-dark(${paint.rimLight}, ${paint.rimDark})` }} />
+      <span className="cl-conv-ui step__cursor" data-accent={accent} style={paint === undefined ? undefined : { background: `light-dark(${paint.rimLight}, ${paint.rimDark})` }} />
     </span>
   );
 }
