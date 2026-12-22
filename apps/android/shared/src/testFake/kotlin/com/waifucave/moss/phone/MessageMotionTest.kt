@@ -4,6 +4,7 @@ import android.graphics.Bitmap
 import android.graphics.Canvas
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.LocalActivityResultRegistryOwner
+import androidx.compose.runtime.BroadcastFrameClock
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.test.*
@@ -13,13 +14,17 @@ import com.waifucave.moss.phone.client.FakeLaunch
 import com.waifucave.moss.phone.client.SampleData
 import com.waifucave.moss.phone.model.*
 import com.waifucave.moss.phone.ui.AppLaunch
+import com.waifucave.moss.phone.ui.ChatRoom
 import com.waifucave.moss.phone.ui.MessageMotion
 import com.waifucave.moss.phone.ui.MossApp
+import com.waifucave.moss.phone.ui.Moves
 import com.waifucave.moss.phone.vm.ConversationModel
 import com.waifucave.moss.phone.vm.ThinkingLine
 import com.waifucave.moss.phone.vm.Uptime
 import java.io.File
 import kotlin.math.min
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import org.junit.After
 import org.junit.Assert.*
@@ -36,6 +41,7 @@ import org.robolectric.annotation.GraphicsMode
  * How a bot's messages move and what its thinking bubble says, on a clock of its own; the desktop's `message-motion.test.ts` and the
  * iPhone's `MessageMotionTests.swift` hold the same rows. The owner's values are not held by a row: they change in one place.
  */
+@OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
 class MessageMotionTest {
     /** How far past its place a bubble swings, as a part of the way it had to go. */
     private fun swing(between: Int) = (0..2000).minOf { MessageMotion.springAt(it / 1000.0, MessageMotion.near(between)) }.let { -min(it, 0.0) }
@@ -48,6 +54,24 @@ class MessageMotionTest {
         for (i in reach..reach + 2) assertEquals("from there on they only glide", 0.0, swings[i], 1e-4)
         assertEquals(1 - MessageMotion.BOUNCE, MessageMotion.damping(1.0), 1e-9)
         for (i in 0..reach) assertTrue("over by then", kotlin.math.abs(MessageMotion.springAt(MessageMotion.OVER, MessageMotion.near(i))) < .01)
+    }
+
+    /** The conversation's clock runs while a bubble moves and stops with the last one. */
+    @Test fun theClockStopsWhenEveryBubbleStands() = runTest {
+        val frames = BroadcastFrameClock()
+        val room = ChatRoom()
+        val runs = launch(frames) { room.run() }
+        runCurrent()
+        assertFalse("nothing moves yet", frames.hasAwaiters)
+        val bubble = Moves().apply { push(0f, 120f, 1.0) }
+        room.start(bubble)
+        runCurrent()
+        assertTrue(frames.hasAwaiters)
+        var ms = 0L
+        while (frames.hasAwaiters && ms < 5_000) { ms += 16; frames.sendFrame(ms * 1_000_000); runCurrent() }
+        assertEquals("over a frame after the spring is", MessageMotion.OVER * 1_000, ms.toDouble(), 50.0)
+        assertEquals(0f, bubble.way(room.now).y, .01f)
+        runs.cancel()
     }
 
     /** Plays what a bot does at its times (no words: a message came) and looks when the line asks to be looked at. */
@@ -184,12 +208,12 @@ class MessageMotionFilm(private val dark: Boolean) {
             MessageRole.user to "No need, I have everything", MessageRole.bot to "Perfect. Do you want something green in it?")
         val now = System.currentTimeMillis()
         c.setConversation(s, (0 until 3).flatMap { round -> talk.mapIndexed { i, (who, words) -> ChatMessage("$s#${round * 4 + i + 1}", who, words, now - 60_000 + round * 4_000 + i * 1_000) } })
+        // The bot's face never stands still: the clock goes by hand from the start.
+        compose.mainClock.autoAdvance = false
         compose.setContent {
             CompositionLocalProvider(LocalActivityResultRegistryOwner provides compose.activity) { Themed(dark, 1f) { MossApp(c, launch.launch, dark) } }
         }
-        compose.waitForIdle()
-        compose.mainClock.autoAdvance = false
-        compose.mainClock.advanceTimeBy(1_000)
+        repeat(40) { compose.mainClock.advanceTimeBy(50); compose.waitForIdle() }
         val frames = ArrayList<Bitmap>()
         fun play(ms: Int, first: () -> Unit) {
             compose.runOnUiThread(first)
