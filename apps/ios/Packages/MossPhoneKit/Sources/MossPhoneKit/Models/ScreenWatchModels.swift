@@ -170,10 +170,11 @@ public enum ScreenGeometry {
     }
 
     /// Where the cursor's picture goes on the surface: its pixels are display points, so the picture and its hotspot are
-    /// scaled by the surface's points per display point, and the hotspot lands on the pointer.
-    public static func cursorFrame(at cursor: CGPoint, hotspot: CGPoint, picture: CGSize, surface: CGSize, display: CGSize) -> CGRect? {
+    /// scaled by the surface's points per display point, and the hotspot lands on the pointer. Never smaller than
+    /// `least` a point: where a whole desktop fits a phone, the pointer would be a speck.
+    public static func cursorFrame(at cursor: CGPoint, hotspot: CGPoint, picture: CGSize, surface: CGSize, display: CGSize, least: CGFloat = 0) -> CGRect? {
         guard let p = surfacePoint(cursor, in: surface, display: display), display.width > 0 else { return nil }
-        let r = surface.width / display.width
+        let r = max(surface.width / display.width, least)
         return CGRect(x: p.x - hotspot.x * r, y: p.y - hotspot.y * r, width: picture.width * r, height: picture.height * r)
     }
 }
@@ -371,7 +372,8 @@ public enum ScreenKeys {
 
     /// The keys the software keyboard has no key for, offered as buttons over it.
     public enum Soft: String, CaseIterable, Sendable {
-        case escape, tab, left, up, down, right
+        case escape, tab, left, up, down, right, forwardDelete, home, end, pageUp, pageDown
+        case f1, f2, f3, f4, f5, f6, f7, f8, f9, f10, f11, f12
         public var code: UInt16 {
             switch self {
             case .escape: return ScreenKeys.escape
@@ -380,6 +382,23 @@ public enum ScreenKeys {
             case .up: return ScreenKeys.up
             case .down: return ScreenKeys.down
             case .right: return ScreenKeys.right
+            case .forwardDelete: return ScreenKeys.forwardDelete
+            case .home: return 115
+            case .end: return 119
+            case .pageUp: return 116
+            case .pageDown: return 121
+            case .f1: return 122
+            case .f2: return 120
+            case .f3: return 99
+            case .f4: return 118
+            case .f5: return 96
+            case .f6: return 97
+            case .f7: return 98
+            case .f8: return 100
+            case .f9: return 101
+            case .f10: return 109
+            case .f11: return 103
+            case .f12: return 111
             }
         }
         public var label: String {
@@ -390,6 +409,12 @@ public enum ScreenKeys {
             case .up: return "↑"
             case .down: return "↓"
             case .right: return "→"
+            case .forwardDelete: return "del"
+            case .home: return "home"
+            case .end: return "end"
+            case .pageUp: return "pg up"
+            case .pageDown: return "pg dn"
+            default: return rawValue.uppercased()
             }
         }
         public var accessibilityName: String {
@@ -400,8 +425,37 @@ public enum ScreenKeys {
             case .up: return "Up arrow"
             case .down: return "Down arrow"
             case .right: return "Right arrow"
+            case .forwardDelete: return "Delete forward"
+            case .home: return "Home"
+            case .end: return "End"
+            case .pageUp: return "Page up"
+            case .pageDown: return "Page down"
+            default: return rawValue.uppercased()
             }
         }
+    }
+
+    /// The key a character is on, and whether with Shift, on the layout the codes are named after: a character typed while a modifier is held goes as its
+    /// key, so ⌘C is one. Nil for a character no key has.
+    public static func key(for character: Character) -> (code: UInt16, shift: Bool)? {
+        if let hid = plain[character], let code = byHID[hid] { return (code, false) }
+        if let hid = shifted[character], let code = byHID[hid] { return (code, true) }
+        let lower = Character(character.lowercased())
+        return lower == character ? nil : plain[lower].flatMap { byHID[$0] }.map { ($0, true) }
+    }
+    private static let plain: [Character: Int] = {
+        var m: [Character: Int] = [" ": 0x2C]
+        for (i, c) in "abcdefghijklmnopqrstuvwxyz1234567890".enumerated() { m[c] = 0x04 + i }
+        for (c, hid) in zip("-=[]\\;'`,./", [0x2D, 0x2E, 0x2F, 0x30, 0x31, 0x33, 0x34, 0x35, 0x36, 0x37, 0x38]) { m[c] = hid }
+        return m
+    }()
+    private static let shifted: [Character: Int] = Dictionary(uniqueKeysWithValues: zip("!@#$%^&*()_+{}|:\"~<>?", [0x1E, 0x1F, 0x20, 0x21, 0x22, 0x23, 0x24, 0x25, 0x26, 0x27, 0x2D, 0x2E, 0x2F, 0x30, 0x31, 0x33, 0x34, 0x35, 0x36, 0x37, 0x38]))
+
+    /// A modifier's own key, and its name on a computer of kind `os`, in the order they are offered.
+    public static func modifiers(_ os: ComputerOs?) -> [(modifier: ScreenModifier, code: UInt16, label: String, name: String)] {
+        os?.isPc == true
+            ? [(.control, 59, "ctrl", "Control"), (.option, 58, "alt", "Alt"), (.shift, 56, "shift", "Shift"), (.command, 55, "super", os == .windows ? "Windows key" : "Super")]
+            : [(.command, 55, "⌘", "Command"), (.option, 58, "⌥", "Option"), (.control, 59, "⌃", "Control"), (.shift, 56, "⇧", "Shift")]
     }
 
     /// HID usage (keyboard page) to virtual key code.
