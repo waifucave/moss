@@ -110,6 +110,11 @@ export function botRecordMethods(deps: BotRecordMethodsDeps): Record<string, Met
       }),
     }),
     [M.botSummaries.name]: handler(M.botSummaries, async () => ({ summaries: bots.summaries() })),
+    [M.botOrder.name]: handler(M.botOrder, async () => ({ order: bots.order() })),
+    [M.botSetOrder.name]: handler(M.botSetOrder, async ({ order }, ctx) => {
+      requireUser(ctx, "put the bots in order");
+      return { order: bots.setOrder(order) };
+    }),
     [M.botMarkRead.name]: handler(M.botMarkRead, async ({ id, at }, ctx) => {
       requireUser(ctx, "mark a bot's conversation read");
       bots.markRead(id, at);

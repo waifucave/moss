@@ -82,6 +82,40 @@ describe("a scratch folder a bot made", () => {
   });
 });
 
+describe("the person's own order of their bots", () => {
+  test("is kept as set, told to whoever listens, and is still so after a restart; a deleted bot's place goes with it", async () => {
+    const home = tempDir();
+    let b = await recordsBoot(home);
+    let call = methods(b);
+    for (const name of ["Nova", "Fig", "Wren"]) await call("bot.create", { name });
+    expect(await call("bot.order", {})).toEqual({ order: { pinned: [] } });
+    const heard: unknown[] = [];
+    b.bots.onEvent((e) => { if (e.type === "bot_order_changed") heard.push(e.order); });
+    const order = { pinned: ["wren"], others: ["fig", "nova"] };
+    // Each bot once, a pinned one among the pinned.
+    expect(await call("bot.setOrder", { order: { pinned: ["wren", "wren"], others: ["fig", "wren", "nova", "fig"] } })).toEqual({ order });
+    await call("bot.setOrder", { order });
+    expect(heard).toEqual([order]);
+    await expect(call("bot.setOrder", { order: { pinned: [] } }, { kind: "session", sessionId: "b_nova", sessionKind: "bot", bot: "nova" } as Caller)).rejects.toThrow();
+    await b.shutdown();
+    b = await recordsBoot(home);
+    call = methods(b);
+    expect(await call("bot.order", {})).toEqual({ order });
+    await b.bots.deleteBot("fig");
+    expect(await call("bot.order", {})).toEqual({ order: { pinned: ["wren"], others: ["nova"] } });
+    await b.shutdown();
+  });
+
+  test("a file that can't be read is as if nothing was kept", async () => {
+    const home = tempDir();
+    const b = await recordsBoot(home);
+    await methods(b)("bot.setOrder", { order: { pinned: ["nova"] } });
+    writeFileSync(join(home, "transcripts", "bot-order.json"), "{");
+    expect(await methods(b)("bot.order", {})).toEqual({ order: { pinned: [] } });
+    await b.shutdown();
+  });
+});
+
 describe("a bot as engine data", () => {
   test("bot.create makes a record and its instructions file; its one conversation opens and answers; its line and unread state follow", async () => {
     const home = tempDir();
