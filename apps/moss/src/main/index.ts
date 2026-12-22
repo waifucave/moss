@@ -858,7 +858,8 @@ function wireBridge(): void {
     if (menuPanel && w === mainWindow && typeof a.enabled === "boolean" && typeof a.shortcut === "string" && personPressed(w)) {
       menuPanel.configure(a.enabled, a.shortcut);
     }
-    return menuPanel?.settings;
+    // The pictures have no menu bar item: Settings' page of it is drawn with the settings a new one starts with.
+    return menuPanel?.settings ?? ((typeof __MOSS_TEST_BUILD__ === "string") && args.render !== undefined ? { enabled: true, shortcut: "Command+Option+Shift+M", tip: true } : undefined);
   });
   on("moss:menu-action", (w, a) => {
     const fromPanel = menuPanel !== undefined && menuPanel.window === w;

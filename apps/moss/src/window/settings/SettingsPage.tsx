@@ -22,7 +22,7 @@ import type { AccountControls } from "../../../../../plugins/moss/plugins/settin
 import { NOTIFICATION_KEYS } from "../../shared/view";
 import type { BotRow, NotificationKey, NotificationSwitches, PairingRow, SettingsView, Theme } from "../../shared/view";
 import type { Level } from "@waifucave/moss-protocol";
-import { Card, Pending, Waiting } from "./card";
+import { Pending, Waiting } from "./card";
 import { BotPanel } from "../bots/BotPanel";
 
 export const LEVELS: readonly { value: Level; label: string }[] = [
@@ -207,7 +207,7 @@ function Settings(props: SettingsPageProps & { onClose: () => void }) {
   const extraSections: ExtraSection[] = [
     ...(menu ? [{ id: "menu-bar", title: "Menu bar", index: ["Shortcut"], render: () => <MenuSettings initial={menu} onChange={setMenu} /> }] : []),
     { id: "voice", title: "Voice", render: () => <Voice listed={listed} onSwitch={(on) => switchPlugin(VOICE_PATH, VOICE, on)} /> },
-    { id: "archived", title: "Archived bots", icon: <ArchiveIcon />, index: ["Bring back"], render: () => (s === undefined ? <Pending /> : <Archived />) },
+    { id: "archived", title: "Archived bots", help: "Bringing one back brings its conversation, memory and routines with it.", icon: <ArchiveIcon />, index: ["Bring back"], render: () => (s === undefined ? <Pending /> : <Archived />) },
     ...(notices === undefined ? [{ id: "notifications", title: "Notifications", render: () => <Pending /> }] : []),
   ];
   return (
@@ -515,19 +515,14 @@ function Archived() {
   useEffect(load, []);
   if (bots === undefined) return <Pending />;
   return (
-    <Card title="Archived bots" id="archived" help="Bots you archived. Bringing one back brings its conversation, memory and routines with it.">
-      {bots === "waiting" ? <Waiting what="archive" /> : bots.length === 0 ? <p className="muted">None.</p> : (
-        <ul className="kv">
-          {bots.map((b) => (
-            <li key={b.id} data-archived-bot={b.id}>
-              <span>{b.name}</span>
-              <button type="button" className="text-button" onClick={() => void bridge().restoreBot(b.id).then((ok) => { setNote(ok ? `${b.name} is back.` : "The engine didn't bring the bot back."); load(); })}>Bring back</button>
-              <button type="button" className="text-button text-button--danger" data-delete-archived={b.id} onClick={() => void bridge().deleteBot(b.id).then((ok) => { if (!ok) setNote("The engine didn't take the ask to delete the bot."); })}>Delete</button>
-            </li>
-          ))}
-        </ul>
-      )}
-      {note !== undefined ? <p className="add__note" role="status">{note}</p> : null}
-    </Card>
+    <>
+      {bots === "waiting" ? <Waiting what="archive" /> : bots.length === 0 ? <p className="cl-settings__note">None.</p> : bots.map((b) => (
+        <div key={b.id} data-archived-bot={b.id}><Row label={b.name}>
+          <button type="button" className="cl-settings__button" onClick={() => void bridge().restoreBot(b.id).then((ok) => { setNote(ok ? `${b.name} is back.` : "The engine didn't bring the bot back."); load(); })}>Bring back</button>
+          <button type="button" className="cl-settings__button cl-settings__button--danger" data-delete-archived={b.id} onClick={() => void bridge().deleteBot(b.id).then((ok) => { if (!ok) setNote("The engine didn't take the ask to delete the bot."); })}>Delete</button>
+        </Row></div>
+      ))}
+      {note !== undefined ? <p className="cl-settings__note" role="status">{note}</p> : null}
+    </>
   );
 }

@@ -183,9 +183,15 @@
 }
 
 .cl-settings__subhead {
-  margin: var(--moss-space-l) 0 var(--moss-space-xs);
+  margin: var(--moss-space-xl) 0 var(--moss-space-xs);
   font-size: var(--moss-font-size-control);
   font-weight: var(--moss-font-weight-medium);
+}
+
+/* The first one is right under the page's title. */
+.cl-settings__page-title + .cl-settings__subhead,
+.cl-settings__page-title + * > .cl-settings__subhead:first-child {
+  margin-top: var(--moss-space-m);
 }
 
 .cl-settings__note {
@@ -236,6 +242,18 @@
   max-width: 100%;
   max-height: none;
   overflow: visible;
+}
+
+/* A control longer than a narrow window's row goes under its label, and its options onto more lines. */
+.cl-settings__row--wraps {
+  flex-wrap: wrap;
+}
+
+.cl-settings__row--wraps .cl-settings__control,
+.cl-settings__row--wraps .cl-settings__segmented {
+  flex: 0 1 auto;
+  flex-wrap: wrap;
+  max-width: 100%;
 }
 
 /* The row a place opened Settings at (lane E's useOpen; the island's Devices tab opens it at a device): tinted with
@@ -866,6 +884,15 @@ li:first-child > .cl-settings__group {
   align-items: center;
   gap: var(--moss-space-s);
   padding: var(--moss-space-m) 0;
+}
+
+.cl-settings__add > .cl-settings__input {
+  flex: 1 1 140px;
+  max-width: 220px;
+}
+
+.cl-settings__input--short {
+  width: auto;
 }
 
 .cl-settings__input--number {

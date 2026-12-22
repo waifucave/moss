@@ -179,8 +179,6 @@
 .ma2-pair__actions { display: flex; justify-content: flex-end; width: 100%; }
 .ma2-pair__actions button { font-size: 13px; font-weight: 500; }
 .ma2-pair__body [data-pair-expiry] { font-size: 12px; }
-.ma2-relay { display: flex; flex-direction: column; gap: 8px; }
-.ma2-relay__option { display: flex; align-items: flex-start; gap: 8px; }
 
 /* ---- Settings and a bot's panel (2026-12-16): MOSS Code's settings dialog, over the window on a scrim ---- */
 .settings-layer { position: fixed; inset: 0; z-index: 40; display: flex; flex-direction: column; align-items: center; justify-content: center; padding: 48px 24px 24px; background: var(--scrim); -webkit-app-region: no-drag; }

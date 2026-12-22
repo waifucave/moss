@@ -512,8 +512,6 @@ svg { fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round
 .menu-bar-panel .send { background: var(--tint); width: 27px; height: 27px; }
 .menu-bar-panel .send:disabled { opacity: .48; }
 .menu-thinking { background: var(--bot-bg); border-radius: 14px; padding: 3px 9px; letter-spacing: 3px; align-self: flex-start; }
-.menu-setting { display: flex; justify-content: space-between; align-items: center; padding: 12px; border-bottom: 1px solid var(--line); }
-.menu-setting select { color: var(--text); background: var(--surface); border: 1px solid var(--line); border-radius: 7px; padding: 4px; }
 .solid-panel .menu-bar-panel { background: var(--surface); border-radius: 16px; }
 @media (prefers-reduced-motion: no-preference) {
   .menu-face { transition: opacity 75ms ease-out; }

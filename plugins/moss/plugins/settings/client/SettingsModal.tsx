@@ -706,7 +706,7 @@ function Page({ props }: { props: SettingsModalProps }) {
             </Row>
           )}
           {props.hideRows?.includes("appIcon") ? null : (
-            <Row label={S.appIcon} help={S.appIconDetail}>
+            <Row label={S.appIcon} help={S.appIconDetail} wraps>
               <Choice
                 label={S.appIcon}
                 value={values.appearance.appIcon ?? "auto"}
@@ -939,7 +939,7 @@ export function SettingsModal(input: SettingsModalProps) {
         <>
           {title}
           {/* A page that is one list (Approval level, Keys and sign-ins) has its question mark on its title, not on a second heading of the same words. */}
-          {section === "levels" ? <HelpMark text={props.app === "moss" ? S.levelsDetail : S.levelsDetailCode} /> : section === "keys" ? <HelpMark text={S.keysHelp} /> : section === "privacy" ? <HelpMark text={S.privacyHelp} /> : null}
+          {section === "levels" ? <HelpMark text={props.app === "moss" ? S.levelsDetail : S.levelsDetailCode} /> : section === "keys" ? <HelpMark text={S.keysHelp} /> : section === "privacy" ? <HelpMark text={S.privacyHelp} /> : extras.get(section)?.help !== undefined ? <HelpMark text={extras.get(section)!.help!} /> : null}
         </>
       }
     >

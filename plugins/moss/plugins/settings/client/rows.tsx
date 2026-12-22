@@ -9,10 +9,10 @@ export const marks = (item: string | undefined, id: string) =>
   ({ "data-item": id, ...(item === id ? { "data-marked": true, "aria-current": true } : {}) }) as const;
 
 /** `stacked`: the control goes on its own line under the label and detail, the row's full width (a list of options too long to sit beside them). */
-export function Row({ label, detail, detailMark, help, mark, stacked, children }: { label: string; detail?: string; detailMark?: { [k: `data-${string}`]: true }; /** What is useful but not needed to choose: behind the question mark beside the label. */ help?: string; mark?: ReturnType<typeof marks>; stacked?: boolean; children: ReactNode }) {
+export function Row({ label, detail, detailMark, help, mark, stacked, wraps, children }: { label: string; detail?: string; detailMark?: { [k: `data-${string}`]: true }; /** What is useful but not needed to choose: behind the question mark beside the label. */ help?: string; mark?: ReturnType<typeof marks>; stacked?: boolean; /** A control too long for a narrow window goes under its label there. */ wraps?: boolean; children: ReactNode }) {
   const id = useId();
   return (
-    <div className={stacked ? "cl-settings__row cl-settings__row--stacked" : "cl-settings__row"} role="group" aria-labelledby={id} {...mark}>
+    <div className={stacked ? "cl-settings__row cl-settings__row--stacked" : wraps ? "cl-settings__row cl-settings__row--wraps" : "cl-settings__row"} role="group" aria-labelledby={id} {...mark}>
       <div className="cl-settings__text">
         <span className="cl-settings__label" id={id}>
           {label}

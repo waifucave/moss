@@ -3,6 +3,7 @@ import { FaceCanvas, makeBot } from "@waifucave/moss-plugin-sdk/ui/faces";
 import type { MenuPreferences, MossView } from "../shared/view";
 import { Conversation } from "./conversation/Conversation";
 import { bridge } from "./bridge";
+import { Row, Toggle } from "../../../../plugins/moss/plugins/settings/client/rows";
 
 const keys = (shortcut: string) => shortcut.startsWith("Control") ? ["Ctrl", "Alt", "Shift", shortcut.slice(-1)] : ["⌘", "⌥", "⇧", shortcut.slice(-1)];
 
@@ -10,17 +11,14 @@ export function MenuSettings({ initial: prefs, onChange }: { initial: MenuPrefer
   const change = (enabled: boolean, shortcut: string) => {
     void bridge().menuPreferences?.({ enabled, shortcut }).then(next => { if (next) onChange(next); });
   };
-  return <div className="ma2-tab">
-    <label className="menu-setting">Show bot in menu bar
-      <input type="checkbox" checked={prefs.enabled} onChange={e => change(e.target.checked, prefs.shortcut)} />
-    </label>
-    <label className="menu-setting">Shortcut
-      <select disabled={!prefs.enabled} value={prefs.shortcut} onChange={e => change(prefs.enabled, e.target.value)}>
+  return <>
+    <Row label="Show bot in menu bar"><Toggle label="Show bot in menu bar" on={prefs.enabled} onChange={on => change(on, prefs.shortcut)} /></Row>
+    <Row label="Shortcut" {...(prefs.unavailable ? { detail: "Shortcut unavailable. Choose another letter." } : {})}>
+      <select className="cl-settings__input cl-settings__input--short" aria-label="Shortcut" disabled={!prefs.enabled} value={prefs.shortcut} onChange={e => change(prefs.enabled, e.target.value)}>
         {Array.from("ABCDEFGHIJKLMNOPQRSTUVWXYZ", letter => <option key={letter} value={prefs.shortcut.slice(0, -1) + letter}>{keys(letter).join(" ")}</option>)}
       </select>
-    </label>
-    {prefs.unavailable && <p role="status">Shortcut unavailable. Choose another letter.</p>}
-  </div>;
+    </Row>
+  </>;
 }
 
 export function MenuPanel({ preview }: { preview?: string }) {

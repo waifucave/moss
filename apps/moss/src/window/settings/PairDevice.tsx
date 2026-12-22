@@ -43,13 +43,13 @@ export function PairDevice(props: { pairing: PairingRow | undefined; chat?: bool
   }
   return (
     <div className="ma2-pair" data-pairing data-active={p ? "" : undefined}>
-      <h3 className="small">Pair a device<HelpMark text="Show a code here and enter it on the other device, or enter the code another device shows. No account needed." /></h3>
+      <h3 className={p === undefined ? "cl-settings__subhead" : "small"}>Pair a device<HelpMark text="Show a code here and enter it on the other device, or enter the code another device shows. No account needed." /></h3>
       {p === undefined ? (
         <>
           <div className="ma2-pair__row">
             <button type="button" className="cl-settings__button" data-pair-begin onClick={() => run(bridge().pairBegin())}>Show a code</button>
             <form className="ma2-pair__row" onSubmit={(e) => { e.preventDefault(); if (code.trim() !== "") { run(bridge().pairJoin(code.trim())); setCode(""); } }}>
-              <input className="field" autoComplete="off" type="password" maxLength={4096} aria-label="Code from another device" placeholder="Code from another device" value={code} onChange={(e) => setCode(e.target.value)} data-pair-code />
+              <input className="cl-settings__input" autoComplete="off" type="password" maxLength={4096} aria-label="Code from another device" placeholder="Code from another device" value={code} onChange={(e) => setCode(e.target.value)} data-pair-code />
               <button type="submit" className="cl-settings__button" data-pair-join disabled={code.trim() === ""}>Join</button>
             </form>
           </div>

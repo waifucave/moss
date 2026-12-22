@@ -544,7 +544,7 @@ const MENU_LIST_CHECK = `(async () => {
 const SETTINGS_PRESS = (selector: string): string => `(async () => {
   for (let i = 0; i < 80; i++) {
     const b = document.querySelector(${JSON.stringify(selector)});
-    if (b && !b.disabled) { b.click(); b.scrollIntoView({ block: "center" }); await new Promise((r) => setTimeout(r, 300)); return; }
+    if (b && !b.disabled) { b.click(); await new Promise((r) => setTimeout(r, 300)); b.scrollIntoView({ block: "start" }); b.blur(); return; }
     await new Promise((r) => setTimeout(r, 100));
   }
   throw new Error("nothing to press at ${selector.replace(/["`\\]/g, "'")}");

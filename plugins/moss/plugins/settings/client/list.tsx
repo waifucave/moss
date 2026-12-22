@@ -357,8 +357,10 @@ function SecretForm({ row, onKeep, onCancel }: { row?: SavedSecretRow; onKeep: (
       {row === undefined ? <input className="cl-settings__input" autoFocus aria-label={S.secretName} placeholder={S.secretName} value={name} spellCheck={false} autoComplete="off" onChange={(e) => setName(e.target.value)} /> : <span className="cl-settings__label">{row.name}</span>}
       <input className="cl-settings__input" aria-label={S.secretPurpose} placeholder={S.secretPurpose} value={purpose} maxLength={500} autoComplete="off" onChange={(e) => setPurpose(e.target.value)} />
       <input className="cl-settings__input" type="password" autoFocus={row !== undefined} aria-label={S.secretValue} placeholder={S.secretValue} value={value} autoComplete="off" spellCheck={false} onChange={(e) => setValue(e.target.value)} />
-      <button type="submit" className="cl-settings__button" disabled={!ready}>{S.save}</button>
-      <button type="button" className="cl-settings__button" onClick={onCancel}>{S.cancel}</button>
+      <span className="cl-settings__control">
+        <button type="submit" className="cl-settings__button" disabled={!ready}>{S.save}</button>
+        <button type="button" className="cl-settings__button" onClick={onCancel}>{S.cancel}</button>
+      </span>
       {name.trim() !== "" && !named ? <span className="cl-settings__save-failed" role="alert">{S.secretBadName}</span> : null}
     </form>
   );

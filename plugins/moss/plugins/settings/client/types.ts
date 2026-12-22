@@ -131,6 +131,8 @@ export interface ExtraSection {
   icon?: ReactNode;
   /** The words of its settings, for the search box. */
   index?: string[];
+  /** What is useful but not needed: behind the question mark beside the page's title. */
+  help?: string;
 }
 
 /** A point that takes one filler at a time (spec §5.4 "One at a time"), as `point.active.list` gives it: Settings
