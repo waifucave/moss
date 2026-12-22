@@ -65,10 +65,10 @@ if (HAS_LOCAL_ENGINE) describeWithEmbeddedRuntime("MOSS's coding agent and the l
     await f.service.apply();
     const w = make(spawn, { defaultModel: () => localModel()!.model });
     const id = await start(w, "my project is called Harbour");
-    await waitFor(() => ends(w, id).length === 1 && f.stops() === 1, "the first turn, and the engine let go");
+    await waitFor(() => ends(w, id).length === 1 && f.ended() === 1, "the first turn, and the engine let go");
     say(w, id, "what is it called?");
     await waitFor(() => ends(w, id).length === 2, "the second turn");
-    expect(f.orders().slice(0, 5)).toEqual(["start", `save ${id}.new`, "stop", "start", `restore ${id}.kv`]);
+    expect(f.orders().slice(0, 4)).toEqual(["start", `save ${id}.new`, "start", `restore ${id}.kv`]);
     expect(f.asked().at(-1)!.messages.filter((m) => m.role !== "system")).toHaveLength(3);
   }, 60_000);
 

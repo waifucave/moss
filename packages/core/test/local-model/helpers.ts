@@ -37,7 +37,9 @@ export interface FakeLocal {
   asked(): { messages: { role: string; content: unknown }[]; tools?: { function: { name: string; description: string } }[] }[];
   starts(): number;
   stops(): number;
-  /** Starts, stops and what was kept and brought back, in order. */
+  /** How many engines have ended, however they were ended (Windows gives a program no word before). */
+  ended(): number;
+  /** Starts and what was kept and brought back, in order. */
   orders(): string[];
 }
 
@@ -58,7 +60,8 @@ export function fakeLocalModel(o: { home?: string; enabled?: () => boolean; tota
     service,
     asked: () => lines().filter((l) => l.startsWith("ask ")).map((l) => JSON.parse(l.slice(4))),
     starts: () => lines().filter((l) => l.startsWith("start ")).length,
-    orders: () => lines().filter((l) => /^(start|stop|save|restore)/.test(l)).map((l) => l.replace(/^start .*/, "start")),
+    ended: () => lines().filter((l) => l.startsWith("start ")).filter((l) => { try { process.kill(Number(l.split(" ")[1]), 0); return false; } catch { return true; } }).length,
+    orders: () => lines().filter((l) => /^(start|save|restore)/.test(l)).map((l) => l.replace(/^start .*/, "start")),
     stops: () => lines().filter((l) => l === "stop").length,
   };
 }

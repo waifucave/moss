@@ -401,16 +401,16 @@ if (HAS_LOCAL_ENGINE) describeWithEmbeddedRuntime("a bot on the local model, thr
     const d = driverFor(home);
     await d.turn(user("my dog is Biscuit"), control());
     const kept = () => readingPaths(home, "b_luna").filter((p) => existsSync(p));
-    for (let i = 0; i < 200 && f.stops() < 1; i++) await Bun.sleep(20);
+    for (let i = 0; i < 200 && f.ended() < 1; i++) await Bun.sleep(20);
     expect(kept()).toHaveLength(1);
     if (process.platform !== "win32") expect([statSync(readingDir(home)).mode & 0o777, statSync(kept()[0]!).mode & 0o777]).toEqual([0o700, 0o600]);
     await d.turn(user("his name?"), control());
-    expect(f.orders()).toEqual(["start", "save b_luna.new", "stop", "start", "restore b_luna.kv"]);
+    expect(f.orders()).toEqual(["start", "save b_luna.new", "start", "restore b_luna.kv"]);
     // The whole conversation, not a new one with its last messages.
     expect(f.asked().at(-1)!.messages.filter((m) => m.role !== "system")).toHaveLength(3);
     // Deleted with its session, an engine that holds it included.
     await removeSessionFiles({ home }, [{ id: "b_luna", kind: "bot" }]);
-    for (let i = 0; i < 200 && f.stops() < 2; i++) await Bun.sleep(20);
+    for (let i = 0; i < 200 && f.ended() < 2; i++) await Bun.sleep(20);
     expect(kept()).toEqual([]);
     await d.stop();
   }, 60_000);
@@ -424,7 +424,7 @@ if (HAS_LOCAL_ENGINE) describeWithEmbeddedRuntime("a bot on the local model, thr
     await f.service.apply();
     const d = driverFor(home);
     await d.turn(user("hello"), control());
-    for (let i = 0; i < 200 && f.stops() < 1; i++) await Bun.sleep(20);
+    for (let i = 0; i < 200 && f.ended() < 1; i++) await Bun.sleep(20);
     expect(existsSync(readingDir(home))).toBe(true);
     on = false;
     await f.service.apply();
