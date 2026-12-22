@@ -2925,9 +2925,12 @@ export async function uiSteps(ctx: Ctx, record: (index: number, status: UiStatus
       await sleep(2_500);
       const during = await waitPart(BACKGROUND_IDS.sound, "still there with the main window closed");
       if (n(during, "ticks") - n(before, "ticks") < 15) fail(`with the main window closed the part counted ${n(during, "ticks") - n(before, "ticks")} ticks in 2.5 s`);
+      let drawing: string | undefined, bent = false;
       const reopened = reopening({ ask: () => cdp.send("Target.getTargets", {}), gone: async () => {
         // The window's own page: the island and the render windows are the same document with no start page.
         const app = (await cdp.documents()).find((d) => d.url === "moss-core://app/");
+        if (app !== undefined && drawing === undefined) drawing = String(await cdp.evaluate(app.session, `(() => { const slow = document.createElement("canvas").getContext("webgl"), fast = document.createElement("canvas").getContext("webgl", { failIfMajorPerformanceCaveat: true }); const i = slow?.getExtension("WEBGL_debug_renderer_info"); return "drawn by " + (i ? slow.getParameter(i.UNMASKED_RENDERER_WEBGL) : "no WebGL") + ", fast " + (fast !== null); })()`).catch(() => "unread"));
+        if (app !== undefined && await cdp.evaluate(app.session, `document.querySelector(".start-bend") !== null`).catch(() => false) === true) bent = true;
         return app === undefined ? false : (await cdp.evaluate(app.session, `document.getElementById("moss-start") === null && document.querySelector("iframe") !== null`).catch(() => false)) === true;
       } });
       ctx.mainWindow!("open");
@@ -2942,7 +2945,7 @@ export async function uiSteps(ctx: Ctx, record: (index: number, status: UiStatus
       await until("its background part gone", 30_000, async () => ((await part(BACKGROUND_IDS.sound)) === undefined && ctx.appLog().includes(`background: ${BACKGROUND_IDS.sound}#ticker stopped`) ? true : undefined), () => dumpFrames(cdp));
       if ((await part(BACKGROUND_IDS.quiet)) === undefined) fail("turning one plugin off took the other plugin's background part with it");
       said.push("turned off, its background part was gone and the other plugin's stayed");
-      const back = reopened.end();
+      const back = `${reopened.end()}; ${drawing}, the window ${bent ? "bent" : "never bent"} by the start page`;
       console.error(`acceptance: ${back}`);
       said.push(back);
       if (/window: shown while headless/.test(ctx.appLog())) fail("a window was shown while headless");
