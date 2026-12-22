@@ -346,6 +346,23 @@ object SampleData {
         options = listOf(CardOption("deny", CardOption.Kind.deny, "No"), CardOption("approve", CardOption.Kind.approve, "Yes")),
     )
 
+    /**
+     * A bot asks to start a coding agent (`approvals/bot-check.ts`), as an engine from before the cards had words sends it: what it
+     * asks comes as code, and what "Always" would keep as a table.
+     */
+    val startAgentOldCard = Card("card_start0001", "tool", computer = "Beta", session = "s_alpha", bot = "alpha", origin = "user",
+        issuedAt = ago(20), expiresAt = Long.MAX_VALUE, hash = "4".repeat(64),
+        fields = linkedMapOf(
+            "title" to SealedValue.Text("Start an agent"),
+            "what" to SealedValue.Code("Start opencode: a coding agent outside MOSS's sandbox"),
+            "detail" to SealedValue.Code(START_AGENT_TASK),
+            "computer" to SealedValue.Code("Beta"),
+            "rule" to SealedValue.Rows(listOf(SealedValue.Row("kind", "tool"), SealedValue.Row("target", "Start opencode"), SealedValue.Row("bot", "alpha"), SealedValue.Row("computers", "Beta"))),
+        ),
+        options = listOf(CardOption("approve", CardOption.Kind.approve, "Approve"), CardOption("always", CardOption.Kind.approve, "Always allow", true), CardOption("deny", CardOption.Kind.deny, "Not now")),
+    )
+    const val START_AGENT_TASK = "Write a short, fun file called hello_kitchen.md in the current folder containing a 5-line poem about cooking pasta, then reply with one sentence confirming it's done and which model you are."
+
     /** A plugin's OK card with a checkbox per child plugin; one label holds a line break (drawn as ⏎). */
     val pluginOkCard = Card("card_6c5d4e3f", "plugin-ok", computer = computerName, origin = "user",
         issuedAt = ago(15), expiresAt = Long.MAX_VALUE, hash = "e".repeat(64),

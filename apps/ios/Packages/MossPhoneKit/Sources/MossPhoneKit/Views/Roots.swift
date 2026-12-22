@@ -39,6 +39,7 @@ public struct AppLaunch {
             case "loading": l.scenario = .loading
             case "cardStates": l.scenario = .cardStates
             case "sendFails": l.scenario = .sendFails
+            case "startAgentOld": l.scenario = .startAgentOld
             case "manyPaths": l.scenario = .manyPaths
             case "longCardChat": l.scenario = .longCardChat
             case "tallCardChat": l.scenario = .tallCardChat

@@ -399,6 +399,20 @@ public enum SampleData {
              ],
              options: [CardOption(id: "approve", kind: .approve, label: "Allow"), CardOption(id: "deny", kind: .deny, label: "Deny")])
 
+    /// A bot asks to start a coding agent (`approvals/bot-check.ts`), as an engine from before the cards had words sends it: what it asks
+    /// comes as code, and what "Always" would keep as a table.
+    public static let startAgentOldCard = Card(id: "card_start0001", kind: "tool", computer: "Beta", session: "s_alpha", bot: "alpha", origin: "user",
+             issuedAt: ago(20), expiresAt: Int64.max, hash: String(repeating: "4", count: 64),
+             fields: [
+                "title": .text("Start an agent"),
+                "what": .code("Start opencode: a coding agent outside MOSS's sandbox", language: nil),
+                "detail": .code(startAgentTask, language: nil),
+                "computer": .code("Beta", language: nil),
+                "rule": .rows([.init(label: "kind", value: "tool"), .init(label: "target", value: "Start opencode"), .init(label: "bot", value: "alpha"), .init(label: "computers", value: "Beta")]),
+             ],
+             options: [CardOption(id: "approve", kind: .approve, label: "Approve"), CardOption(id: "always", kind: .approve, label: "Always allow", rememberAlways: true), CardOption(id: "deny", kind: .deny, label: "Not now")])
+    static let startAgentTask = "Write a short, fun file called hello_kitchen.md in the current folder containing a 5-line poem about cooking pasta, then reply with one sentence confirming it's done and which model you are."
+
     /// A card that lists nine files, the ninth one that matters: the list is cut at eight and its buttons wait until it is opened.
     public static let manyPathsCard = Card(id: "card_paths0009", kind: "tool", computer: computerName, bot: "alpha", origin: "bot",
              issuedAt: ago(30), expiresAt: now + 570_000, hash: String(repeating: "d", count: 64),
