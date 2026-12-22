@@ -659,6 +659,17 @@ class PeerLink implements Link {
     if (best) for (const w of [...this.#bestWaiters]) w(best);
   }
 
+  /** Whether the peer is known to use a connection that outranks `old`: it has sent something on it that only a side with its hello done sends. */
+  peerMovedOn(old: Session): boolean {
+    for (const s of this.sessions) if (s !== old && s.isReady && s.peerReady && rank(s, old) < 0) return true;
+    return false;
+  }
+
+  /** The peer began to use a connection: the ones it took over from may close now. */
+  peerTook(): void {
+    for (const s of this.sessions) s.closeWhenIdle();
+  }
+
   /** A session ended. */
   dropped(s: Session): void {
     this.sessions.delete(s);
@@ -1082,6 +1093,9 @@ class Session {
     if (this.#helloTimer) this.#t.opts.clock.clearTimeout(this.#helloTimer);
     this.#link.starting.delete(this);
     this.#link.adopt(this);
+    // Another connection is open: the peer hears at once that this side uses the new one, so the old one can close (`peerMovedOn`).
+    // A peer whose build sends no such ping is heard at its next keepalive, or the old one goes at the grace.
+    if (this.#link.sessions.size > 1) void this.#send("control", ["p"]).catch(() => undefined);
     this.#reachedAt();
     this.#resolveReady(this);
   }
@@ -1143,7 +1157,7 @@ class Session {
       return;
     }
     if (now - this.#lastOut >= keepaliveMs) void this.#send("control", ["p"]).catch(() => undefined);
-    this.#closeWhenIdle();
+    this.closeWhenIdle();
   }
 
   /** A better session took over: stop starting work here and close once nothing is in flight either way. */
@@ -1151,7 +1165,7 @@ class Session {
     if (this.retiring) return;
     this.retiring = true;
     this.#armRetireGrace();
-    this.#closeWhenIdle();
+    this.closeWhenIdle();
   }
 
   /** The grace closes a retired session, unless streams still run on it and it is healthy (S3): a transfer isn't cut
@@ -1172,16 +1186,20 @@ class Session {
     return this.#t.opts.clock;
   }
 
+  /** The peer has sent something on this connection past its hello: it uses it. */
+  peerReady = false;
   /** Requests this side is still answering. */
   #serving = 0;
   #lingering = false;
 
   /** A retired session closes once nothing is in flight either way: no request of ours waiting, none of the peer's
    *  being answered here, no stream open. Only the side that dialled it closes it (both sides rank alike, so both
-   *  retire it), and only after a short linger, since closing a QUIC connection drops bytes not yet sent: the last
+   *  retire it), only once the peer is known to use a newer one (until it has heard of that one it still sends requests
+   *  here, and a close would end them as "can't be reached"), and only after a short linger, since closing a QUIC connection drops bytes not yet sent: the last
    *  answer must reach the peer first. The grace timer closes it anyway. */
-  #closeWhenIdle(): void {
-    if (!this.retiring || this.#ended || !this.conn.outbound || this.#lingering) return;
+  /** @internal */
+  closeWhenIdle(): void {
+    if (!this.retiring || this.#ended || !this.conn.outbound || this.#lingering || !this.#link.peerMovedOn(this)) return;
     if (this.#pending.size > 0 || this.#serving > 0 || this.#streams.size > 0) return;
     this.#lingering = true;
     this.#t.opts.clock.setTimeout(() => {
@@ -1287,7 +1305,7 @@ class Session {
       const settle = () => {
         if (p.timer) clock.clearTimeout(p.timer);
         this.#pending.delete(id);
-        this.#closeWhenIdle();
+        this.closeWhenIdle();
       };
       p.resolve = (v) => {
         settle();
@@ -1333,7 +1351,7 @@ class Session {
 
   streamEnded(s: SessionStream): void {
     this.#streams.delete(s);
-    this.#closeWhenIdle();
+    this.closeWhenIdle();
   }
 
   // ---- receiving ----
@@ -1426,6 +1444,11 @@ class Session {
       return;
     }
     const [type] = msg;
+    // Anything but a hello and its answer is sent only by a side whose hello on this connection is done.
+    if (!this.peerReady && !(type === "q" && msg[2] === "peer.hello") && !(type === "r" && msg[1] === 0)) {
+      this.peerReady = true;
+      this.#link.peerTook();
+    }
     if (type === "p") return;
     if (type === "q") {
       const [, id, method, params] = msg as [string, number, string, unknown];
@@ -1482,7 +1505,7 @@ class Session {
       if (t0 !== undefined) mountTrace(`split ${TRACED_IN.get(method)}: serve ${(t1 - t0).toFixed(3)}, reply ${(performance.now() - t1).toFixed(3)}`);
     } finally {
       this.#serving--;
-      this.#closeWhenIdle();
+      this.closeWhenIdle();
     }
   }
 }

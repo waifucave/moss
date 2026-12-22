@@ -5,6 +5,7 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import { advanceAndSettle, FakeClock } from "../../contracts/fakes/clock";
 import { SystemClock } from "../../clock/system-clock";
+import { MemoryNetwork } from "../memory-wire";
 import { makeLinkCluster } from "../testing";
 import { killPair } from "./restart-support";
 
@@ -73,5 +74,37 @@ describe("requests while connections are being retired", () => {
     const bad = results.flatMap((r, i) => (r.status === "fulfilled" ? [] : [`#${i}: ${said(r)}`]));
     expect(asked.length).toBeGreaterThan(50);
     expect(bad).toEqual([]);
+  }, 30_000);
+
+  test("a request sent on the old connection while the news of the newer one is still on its way is answered (S6.10)", async () => {
+    const clock = new FakeClock();
+    const net = new MemoryNetwork();
+    let stall: (() => void) | undefined;
+    // b's answer to a hello asks for its epoch just before it is sent: the path stalls there, so b has the newer connection and a does not know yet.
+    const c = await makeLinkCluster(["a", "b"], { clock, net, perDevice: { b: { epoch: () => { stall?.(); return 1; } } } });
+    closers.push(() => c.close());
+    const a = c.devices.get("a")!;
+    const b = c.devices.get("b")!;
+    b.transport.handle("who", () => "b");
+    // The first connection is b's dial, so b is the side that closes it once a newer one has taken over.
+    await b.transport.connect(a.id);
+    const link = await a.transport.connect(b.id);
+    expect(await link.request<string>("who", null)).toBe("b");
+    let stalled = false;
+    stall = () => { stall = undefined; stalled = true; net.mute(a.key.publicKey, b.key.publicKey); };
+    a.transport.networkChanged();
+    for (let i = 0; i < 200 && !stalled; i++) await Bun.sleep(1);
+    expect(stalled).toBe(true);
+    const asked = link.request<string>("who", null);
+    // Longer than a retired connection's linger, shorter than its grace.
+    for (let i = 0; i < 4; i++) { await advanceAndSettle(clock, 100, 100); await Bun.sleep(5); }
+    net.unmute(a.key.publicKey, b.key.publicKey);
+    const [r] = await Promise.allSettled([asked]);
+    expect(said(r!)).toBe("answered b");
+    // And the old connection still goes, once both sides use the newer one.
+    const sessions = () => (a.transport.link(b.id) as unknown as { sessions: Set<unknown> }).sessions.size;
+    for (let i = 0; i < 20 && sessions() > 1; i++) { await advanceAndSettle(clock, 50, 50); await Bun.sleep(5); }
+    expect(sessions()).toBe(1);
+    expect(await link.request<string>("who", null)).toBe("b");
   }, 30_000);
 });
