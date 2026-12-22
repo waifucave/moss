@@ -53,6 +53,40 @@ final class CodeLayoutPictures: XCTestCase {
         try ready(app.keyboards.firstMatch)
     }
 
+    /// The computer's screen on the phone: upright, larger under two fingers, with the keys a phone lacks, and on its side.
+    func testScreen() throws {
+        app.launchArguments = ["-screen", "environments", "-scenario", "screenShare", "-environmentScreen", "Studio", "-stillMotion"]
+        app.launch()
+        let display = identified("screen-display-1")
+        try ready(display)
+        display.tap()
+        let picture = identified("screen-picture"), keyboard = app.buttons["Keyboard"]
+        try capture("screen-watch-upright", when: keyboard)
+        XCTAssertTrue(app.buttons["Display"].exists, "the computer has two displays")
+        let fits = picture.frame.width
+        picture.pinch(withScale: 2.5, velocity: 2)
+        XCTAssertGreaterThan(picture.frame.width, fits * 1.5)
+        try capture("screen-watch-zoomed", when: keyboard)
+        keyboard.tap()
+        try ready(app.keyboards.firstMatch)
+        let command = app.buttons["Command"]
+        try ready(command)
+        command.tap()
+        XCTAssertTrue(command.isSelected)
+        try capture("screen-watch-keys", when: command)
+        app.keys["c"].tap()
+        XCTAssertFalse(command.isSelected, "held for one key")
+        app.buttons["Hide keyboard"].tap()
+        app.buttons["Turn the picture"].tap()
+        let wide = NSPredicate { _, _ in self.app.frame.width > self.app.frame.height }
+        XCTAssertEqual(XCTWaiter.wait(for: [expectation(for: wide, evaluatedWith: nil)], timeout: 15), .completed)
+        try capture("screen-watch-side", when: keyboard)
+        app.buttons["Done"].tap()
+        let upright = NSPredicate { _, _ in self.app.frame.width < self.app.frame.height }
+        XCTAssertEqual(XCTWaiter.wait(for: [expectation(for: upright, evaluatedWith: nil)], timeout: 15), .completed)
+        try ready(display)
+    }
+
     func testSession() throws {
         try launch("session")
         try capture("layout-rest", when: app.buttons["Copy answer"])

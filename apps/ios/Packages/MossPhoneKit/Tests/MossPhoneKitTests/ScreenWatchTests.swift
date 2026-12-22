@@ -364,6 +364,96 @@ final class ScreenWatchTests: XCTestCase {
         m.stop()
     }
 
+    func testAModifierIsHeldForTheNextKeyAndItsOwnKeyGoesDownFirst() async {
+        let c = fake()
+        let (m, w) = await live(c)
+        m.toggle(.command)
+        XCTAssertEqual(m.heldForNext, [.command])
+        m.type("c")
+        XCTAssertEqual(w.inputs, [.keyDown(code: 55, flags: [.command]), .keyDown(code: 8, flags: [.command]), .keyUp(code: 8, flags: [.command]), .keyUp(code: 55, flags: [])])
+        XCTAssertEqual(m.heldForNext, [])
+        m.type("c")
+        XCTAssertEqual(w.inputs.last, .text("c"))
+        // Pressed again before a key: let go, and nothing was sent.
+        let sent = w.inputs.count
+        m.toggle(.option); m.toggle(.option)
+        m.press(.left)
+        XCTAssertEqual(Array(w.inputs.dropFirst(sent)), [.keyDown(code: 123, flags: []), .keyUp(code: 123, flags: [])])
+        // Two at once, and a character that needs Shift: in one order down, in the other up.
+        m.toggle(.control); m.toggle(.option)
+        m.press(.forwardDelete)
+        XCTAssertEqual(w.inputs.suffix(6).map { i -> Int in switch i { case .keyDown(let k, _): Int(k); case .keyUp(let k, _): -Int(k); default: 0 } }, [58, 59, 117, -117, -59, -58])
+        m.toggle(.command)
+        m.type("?")
+        XCTAssertTrue(w.inputs.contains(.keyDown(code: 44, flags: [.shift, .command])))
+        m.stop()
+    }
+
+    func testCharactersAreOnTheirKeysAndEachComputersModifiersHaveItsNames() {
+        for (c, code, shift) in [("a", 0, false), ("Z", 6, true), ("1", 18, false), ("!", 18, true), (" ", 49, false), ("/", 44, false), ("_", 27, true)] as [(Character, UInt16, Bool)] {
+            let k = ScreenKeys.key(for: c)
+            XCTAssertEqual(k?.code, code, "\(c)"); XCTAssertEqual(k?.shift, shift, "\(c)")
+        }
+        XCTAssertNil(ScreenKeys.key(for: "ž"))
+        XCTAssertEqual(ScreenKeys.modifiers(nil).map(\.label), ["⌘", "⌥", "⌃", "⇧"])
+        XCTAssertEqual(ScreenKeys.modifiers(.windows).map(\.label), ["ctrl", "alt", "shift", "super"])
+        XCTAssertEqual(ScreenKeys.Soft.f5.label, "F5")
+    }
+
+    // MARK: Larger, and moved
+
+    func testThePictureFitsAndTwoFingersMakeItLargerAroundThemselves() {
+        var z = ScreenZoom()
+        let display = CGSize(width: 1440, height: 900), room = CGSize(width: 360, height: 500)
+        z.lay(room: room, display: display)
+        XCTAssertEqual(z.size, CGSize(width: 360, height: 225))
+        XCTAssertEqual(z.origin, CGPoint(x: 0, y: 137.5))
+        XCTAssertFalse(z.isPart)
+        // What is under the fingers stays there.
+        let at = CGPoint(x: 90, y: 250)
+        z.pinch(4, around: at, by: .zero)
+        XCTAssertEqual(z.size.width, 1440, accuracy: 0.01)
+        XCTAssertEqual((at.x - z.origin.x) / z.size.width, 0.25, accuracy: 0.001)
+        XCTAssertEqual((at.y - z.origin.y) / z.size.height, 0.5, accuracy: 0.001)
+        // Never past its edges, never over six times, never smaller than it fits.
+        z.pinch(1, around: at, by: CGVector(dx: 5000, dy: 5000))
+        XCTAssertEqual(z.origin, .zero)
+        z.pinch(100, around: at, by: .zero)
+        XCTAssertEqual(z.scale, 6)
+        z.pinch(0.001, around: at, by: .zero)
+        XCTAssertEqual([z.origin.x, z.origin.y, z.scale], [0, 137.5, 1])
+    }
+
+    func testALargerPictureMovesWithThePointerAndTheKeyboardLeavesItsSize() {
+        var z = ScreenZoom()
+        let display = CGSize(width: 1440, height: 900)
+        z.lay(room: CGSize(width: 360, height: 500), display: display)
+        z.follow(CGPoint(x: 1440, y: 900), display: display)
+        XCTAssertEqual(z.origin, CGPoint(x: 0, y: 137.5), "it fits: nothing moves")
+        z.pinch(4, around: .zero, by: .zero)
+        z.follow(CGPoint(x: 1440, y: 900), display: display)
+        XCTAssertEqual(z.origin, CGPoint(x: 360 - 1440, y: 500 - 900), "the corner is seen")
+        z.follow(CGPoint(x: 1200, y: 700), display: display)
+        XCTAssertEqual(z.origin, CGPoint(x: 360 - 1440, y: 500 - 900), "well inside: it stays")
+        z.follow(CGPoint(x: 1100, y: 700), display: display)
+        XCTAssertGreaterThan(z.origin.x, 360 - 1440)
+        // On its side with the keyboard up the room is low: the picture keeps its size, and the pointer is brought into what is left.
+        var side = ScreenZoom()
+        side.lay(room: CGSize(width: 700, height: 390), display: display)
+        side.lay(room: CGSize(width: 700, height: 150), display: display)
+        XCTAssertEqual(side.size.height, 390, accuracy: 0.01)
+        side.follow(CGPoint(x: 720, y: 890), display: display)
+        XCTAssertEqual(side.origin.y, 150 - 390, accuracy: 0.01)
+    }
+
+    func testATouchInTheRoomIsOneOnThePicture() {
+        var z = ScreenZoom()
+        z.lay(room: CGSize(width: 360, height: 500), display: CGSize(width: 1440, height: 900))
+        XCTAssertEqual(z.onPicture(.tap(CGPoint(x: 180, y: 250))), .tap(CGPoint(x: 180, y: 112.5)))
+        z.pinch(2, around: CGPoint(x: 180, y: 250), by: .zero)
+        XCTAssertEqual(z.onPicture(.tap(CGPoint(x: 180, y: 250))), .tap(CGPoint(x: 360, y: 225)))
+    }
+
     func testALongPasteGoesIn1024UnitLines() async {
         let c = fake()
         let (m, w) = await live(c)
