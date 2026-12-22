@@ -28,7 +28,7 @@ if (!present && onCi) {
 const row = present ? test : test.skip;
 
 row("the pinned runtime imports only what ships with it: files of its own and what the runtime has built in", () => {
-  const scan = new Bun.Transpiler({ loader: "js", ...{ macro: false } });
+  const scan = new Bun.Transpiler({ loader: "js", ...({ macro: false } as object) });
   const others: string[] = [];
   for (const file of new Bun.Glob("src/**/*.mjs").scanSync({ cwd: RUNTIME_DIR })) {
     const text = readFileSync(join(RUNTIME_DIR, file), "utf8").replace(/^#!.*/, "");
