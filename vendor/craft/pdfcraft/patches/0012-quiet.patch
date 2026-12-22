@@ -1649,10 +1649,10 @@ index 0000000..1b512dd
 +}
 diff --git a/crates/ui-egui/src/quiet_tests.rs b/crates/ui-egui/src/quiet_tests.rs
 new file mode 100644
-index 0000000..683d2c9
+index 0000000..3420f26
 --- /dev/null
 +++ b/crates/ui-egui/src/quiet_tests.rs
-@@ -0,0 +1,214 @@
+@@ -0,0 +1,227 @@
 +//! MOSS: PDF in the Quiet style ([`crate::quiet`]).
 +#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::indexing_slicing)]
 +
@@ -1866,4 +1866,17 @@ index 0000000..683d2c9
 +    let id = p.app().views[0].id;
 +    assert!(p.app().session.get(id).unwrap().info.annotations.is_empty(), "the comment is still there");
 +    assert!(p.at("c_all").is_none());
++}
++
++#[test]
++fn each_card_closes_with_its_own_button() {
++    let mut p = Panel::new(1286.0);
++    for side in ["left", "right"] {
++        p.ask(side);
++        let open = |o: parts::Open| if side == "left" { o.left } else { o.right };
++        assert!(open(parts::open()), "{side} didn't open");
++        let close = p.at("card_close").expect("the card has a way out").center();
++        p.press_at(close);
++        assert!(!open(parts::open()), "{side} stayed");
++    }
 +}
