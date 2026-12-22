@@ -78,6 +78,24 @@ export function sealedCard(c: Omit<Card, "hash">): Card {
   return { ...c, hash: createHash("sha256").update(cardHashInput(c)).digest("hex") } as Card;
 }
 
+/** The app-access scenes' cards: whether a bot may use an app (one with its icon, one that can run commands), and the mouse and keyboard. */
+export function appCardsAt(now: number): Card[] {
+  const ask = (bot: string, row: string, title: string, over: Record<string, unknown> = {}, note?: string): Card => sealedCard({
+    id: `card_${bot}_app`, kind: "tool", access: "app", accessRow: row, computer: "Studio", session: `bot:${bot}`, bot, origin: "user", issuedAt: now - 30_000, expiresAt: null,
+    fields: { title: { type: "text", text: title }, computer: { type: "text", text: "Studio" }, ...(note === undefined ? {} : { reason: { type: "text", text: note } }) },
+    options: [
+      { id: "always", kind: "approve", label: "Always allow" }, { id: "session", kind: "approve", label: "Allow this session", more: true },
+      { id: "once", kind: "approve", label: "Allow once", more: true }, { id: "refuse", kind: "deny", label: "Refuse", more: true },
+    ],
+    ...over,
+  } as Omit<Card, "hash">);
+  return [
+    ask("juniper", "opensky:com.example.notebook", "Allow Juniper to use Notebook?"),
+    ask("kite", "opensky:com.example.shell", "Allow Kite to use Shell?", {}, "This app can run commands."),
+    ask("cobalt", "opensky:foreground", "Allow Cobalt to use your mouse and keyboard?", { access: "foreground" }),
+  ];
+}
+
 /** `third`: one more card waiting (Cobalt's), for the strip scene with three cards. */
 export function cardsAt(now: number, third = false, long = false): Card[] {
   // `long`: Juniper's short card and one long card (Cobalt's: a long command, long facts), for the strip scene that holds a card too tall for the strip's room.

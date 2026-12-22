@@ -2,6 +2,7 @@
 // kind takes, the searchable pick for a long list, a plugin's own page, another environment's page, the private files and the
 // saved secrets. The entry gives the words, the choices and the value; places.ts says which page an entry is on.
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
+import { APP_ENTRY, AppMark } from "./AppMark";
 import type { ListedEnvironment, ListedSetting, SavedSecretRow, SettingInput, SettingsDoor } from "./door";
 import { IconCheck, IconSearch } from "./icons";
 import { placeOf, type SettingsAppName } from "./places";
@@ -134,7 +135,7 @@ export function EntryRow({ entry, computer, door, item, label }: { entry: Listed
   const busy = change.state.busy === true;
   const row = (control: ReactNode, stacked = false) => (
     <Saves.Provider value={change.saves}>
-      <Row label={title} {...(entry.help ? { help: entry.help } : {})} {...(change.state.note ?? (!open ? entry.hereLine : undefined) ? { detail: (change.state.note ?? entry.hereLine)! } : {})} mark={marks(item, entry.id)} stacked={stacked}>{control}</Row>
+      <Row label={title} {...(entry.help ? { help: entry.help } : {})} {...(change.state.note ?? (!open ? entry.hereLine : undefined) ? { detail: (change.state.note ?? entry.hereLine)! } : {})} mark={marks(item, entry.id)} stacked={stacked} {...(entry.id.startsWith(APP_ENTRY) ? { icon: <AppMark door={door} computer={computer} id={entry.id} name={title} /> } : {})}>{control}</Row>
     </Saves.Provider>
   );
   const failed = change.state.failed ? <span className="cl-settings__save-failed" role="alert">{S.choiceFailed(title)}</span> : null;
@@ -184,6 +185,12 @@ export function EntryRows({ door, app, page, item }: { door: SettingsDoor | unde
   const here = ownEnvironment(door);
   if (door === undefined || here === undefined) return null;
   return <>{here.entries.filter((e) => { const p = placeOf(e.id, app); return p !== undefined && "page" in p && p.page === page; }).map((e) => <EntryRow key={e.id} entry={e} computer={here.computer} door={door} item={item} />)}</>;
+}
+
+/** The apps bots and agents asked to use on this environment (OpenSky's list), empty until the first answer. */
+export function AppsPage({ door, app, item }: { door: SettingsDoor | undefined; app: SettingsAppName; item?: string | undefined }) {
+  const any = (ownEnvironment(door)?.entries ?? []).some((e) => e.id.startsWith(APP_ENTRY));
+  return any ? <EntryRows door={door} app={app} page="opensky" item={item} /> : <p className="cl-settings__note">{S.appsNone}</p>;
 }
 
 /** A page inside a page: its name with the way back above its rows. */

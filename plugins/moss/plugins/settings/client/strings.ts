@@ -17,6 +17,7 @@ export const S = {
     notifications: "Notifications",
     plugins: "Plugins",
     tools: "Tools",
+    opensky: "OpenSky",
     privacy: "Private files",
     levels: "Approval level",
   } satisfies Record<SettingsSection, string>,
@@ -261,6 +262,9 @@ export const S = {
   toolRule: (bot: string, computers: string[]) => `Always allowed for ${bot}${computers.length > 0 ? `, on ${computers.join(", ")} only` : ""}`,
   toolTakeBack: "Take back",
   toolTakeBackFor: (bot: string, tool: string) => `Take back ${bot}'s Always allow for ${tool}`,
+  // OpenSky: the apps on this environment.
+  appsNone: "The apps your bots ask to use show up here.",
+  appsHelp: "What bots and coding agents may use on this environment. Always allow and Refuse hold for all of them; Ask shows you a card.",
   levels: "Approval level",
   levelsDetail: "What its bots may do without asking you first. A change raises a card for you to answer.",
   /** MOSS Code: a change applies at once, and Fully automatic asks once more. */

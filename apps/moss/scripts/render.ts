@@ -113,7 +113,7 @@ const cardSetWatch = setInterval(() => {
   }
   let want = "default";
   try { want = readFileSync(join(resolve(out), CARD_SET_FILE), "utf8").trim() || "default"; } catch { /* none written: the default */ }
-  if (want !== cardSet && (want === "default" || want === "three" || want === "long")) { cardSet = want; engine.setCardSet(want); }
+  if (want !== cardSet && (want === "default" || want === "three" || want === "long" || want === "app")) { cardSet = want; engine.setCardSet(want); }
 }, 100);
 if (readme) {
   // Maple's open question: a small card, the status line still running under it.

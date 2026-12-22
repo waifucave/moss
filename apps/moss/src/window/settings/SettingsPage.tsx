@@ -35,7 +35,7 @@ export const LEVELS: readonly { value: Level; label: string }[] = [
 ];
 
 /** The sections MOSS shows, in MOSS Code's order. */
-export const MOSS_SECTIONS = ["account", "keys", "models", "devices", "appearance", "notifications", "plugins", "tools", "privacy", "levels"] as const;
+export const MOSS_SECTIONS = ["account", "keys", "models", "devices", "appearance", "notifications", "plugins", "tools", "opensky", "privacy", "levels"] as const;
 
 /** Where an old link into MOSS's Settings lands now (its section and the row to mark): the old one-page ids (`data-settings`), MOSS
  *  Code's section ids, and a bot's old page, which is its panel. */

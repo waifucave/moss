@@ -1,6 +1,6 @@
 // The drawing every surface shares for a card that asks whether an app may be used (access-card.ts), and the icons an app holds for it.
 import { describe, expect, test } from "bun:test";
-import { AccessIcons, accessCardHtml, accessCardOf, sealedEscape, splitOptions } from "../src";
+import { ACCESS_MARKS, AccessIcons, accessCardHtml, accessCardOf, sealedEscape, splitOptions } from "../src";
 
 const PNG = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==";
 const esc = (t: string): string => t.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll('"', "&quot;");
@@ -22,6 +22,11 @@ describe("the access card's drawing", () => {
     expect(accessCardOf(card({ access: "foreground", accessRow: "opensky:foreground" }))!.mark).toBe("pointer");
     expect(accessCardOf(card({ accessRow: "opensky:browser-extension" }))!.mark).toBe("globe");
     expect(accessCardOf(card({}, { title: { type: "text", text: "Allow Bot to use 写真?" } }))!.letter).toBe("写");
+  });
+
+  test("the marks are the ones of MOSS's icon set", async () => {
+    const { paths } = await Bun.file(`${import.meta.dir}/../../plugin-sdk/src/ui/icons/icons.json`).json() as { paths: Record<string, string> };
+    expect(ACCESS_MARKS).toEqual({ pointer: paths.pointer!, globe: paths.globe! });
   });
 
   test("a name in the question stays text", () => {

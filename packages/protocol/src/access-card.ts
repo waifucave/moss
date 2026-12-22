@@ -41,15 +41,17 @@ export function splitOptions<T extends { more?: boolean }>(options: readonly T[]
 /** Whether a small PNG, as `settings.icon` gives one. */
 export const isIconPng = (v: unknown): v is string => typeof v === "string" && v.length <= 96_000 && v.startsWith("iVBORw0KGgo") && /^[A-Za-z0-9+/]+={0,2}$/.test(v);
 
-const MARKS: Readonly<Record<"pointer" | "globe", string>> = {
-  pointer: `<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round" aria-hidden="true"><path d="M6 3.5v14.2l3.9-3.4 2.5 5.7 2.7-1.2-2.5-5.6h5.1z"/></svg>`,
-  globe: `<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><circle cx="12" cy="12" r="8.5"/><path d="M3.5 12h17M12 3.5c2.5 2.4 3.7 5.2 3.7 8.5s-1.2 6.1-3.7 8.5c-2.5-2.4-3.7-5.2-3.7-8.5s1.2-6.1 3.7-8.5z"/></svg>`,
+/** The two marks, from MOSS's own icon set (plugin-sdk `icons.json`, 24 by 24, stroke 1.5; access-card.test.ts holds them to it). */
+export const ACCESS_MARKS: Readonly<Record<"pointer" | "globe", string>> = {
+  pointer: "M5.15 3.7 L19.11 8.66 Q21.6 9.55 19.1 10.71 L17.27 11.56 Q15.9 12.2 16.96 13.27 L20.16 16.49 Q21.3 17.65 20.15 18.8 L18.8 20.15 Q17.65 21.3 16.49 20.16 L13.27 16.96 Q12.2 15.9 11.56 17.27 L10.71 19.1 Q9.55 21.6 8.68 19.1 L3.79 5.08 Q3.05 2.95 5.15 3.7 Z",
+  globe: "M12 3.45 A8.55 8.55 0 1 1 12 20.55 A8.55 8.55 0 1 1 12 3.45 Z M7.2 5 Q6.9 9 10.3 9.5 C14 10 14.4 12.2 12.1 14.2 Q9.9 16.1 10.4 17.2 M18.9 7 L16.8 9.2 Q15.3 10.9 17.7 12.2 L20.4 13.6",
 };
+const markSvg = (path: string): string => `<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${path}"/></svg>`;
 
 /** The app's icon, or its tile. */
 const iconHtml = (said: AccessCardSaid, icon: string | undefined, esc: (t: string) => string): string =>
   isIconPng(icon) ? `<img class="access-icon" alt="" src="data:image/png;base64,${icon}">`
-    : `<span class="access-icon access-tile" aria-hidden="true">${said.mark === "app" ? esc(said.letter) : MARKS[said.mark]}</span>`;
+    : `<span class="access-icon access-tile" aria-hidden="true">${said.mark === "app" ? esc(said.letter) : markSvg(ACCESS_MARKS[said.mark])}</span>`;
 
 /** The icon, the question and the note: `escape` is the page's one text rule (`sealedEscape`) and `esc` its HTML escape. */
 export function accessCardHtml(said: AccessCardSaid, input: { icon?: string; computer?: string; escape: (text: string) => string; esc: (text: string) => string }): string {
