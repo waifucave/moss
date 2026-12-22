@@ -531,7 +531,7 @@ describe("a session on another of the person's computers", () => {
     const feed = new WorkFeed({ host: studio.host, pulls, folderOf: () => dir });
     const there = sessionWork({ view: studio.host.get, localFolder: () => ({ path: dir }), self: () => "Studio", host: studio.host, feed, pulls, gh: gh.gh });
     mountSessionWork({ transport: transport("studio", "laptop"), registry, self: () => "Studio", level: () => o.level ?? "ask-risky", view: studio.host.get, setWork: studio.host.setWork, watchViews: studio.host.watch, service: there, feed, gatherMs: 0 });
-    const laptop = hostOf([view()]);
+    const laptop = hostOf([view(), { ...view(), id: "s_here", computer: "Laptop" }]);
     const nothing = new WorkFeed({ host: laptop.host, pulls: new PullRequests({ gh: gh.gh, changed: () => {} }), folderOf: () => undefined });
     const mine = sessionWork({ view: laptop.host.get, localFolder: () => ({ reason: "not here" }), self: () => "Laptop", host: laptop.host, elsewhere: askComputer({ transport: transport("laptop", "studio"), registry, self: () => "Laptop" }) });
     mountSessionWork({ transport: transport("laptop", "studio"), registry, self: () => "Laptop", level: () => "ask", view: laptop.host.get, setWork: laptop.host.setWork, watchViews: laptop.host.watch, service: mine, feed: nothing, gatherMs: 0 });
@@ -558,6 +558,15 @@ describe("a session on another of the person's computers", () => {
     await p.feed.look("s_code");
     await until(() => p.laptop.work.get("s_code") !== undefined);
     expect(p.laptop.work.get("s_code")).toMatchObject({ branch: "fix", repository: "acme/app", added: 1, removed: 1 });
+  });
+
+  test("a row follows only the computer that runs its session: what another one says of it is left out", async () => {
+    const { dir } = clone();
+    const p = pair(dir);
+    const heard = p.doors.get("laptop")!.get("link.session.workChanged")!;
+    await heard({ computer: "Studio", sessions: [{ id: "s_here", work: { branch: "theirs" } }] }, "studio");
+    expect(p.laptop.work.get("s_here")).toBeUndefined();
+    expect(() => heard({ computer: "Laptop", sessions: [] }, "studio")).toThrow("names another environment");
   });
 
   test("while it can't be reached the reads are empty, the changes panel says why, and a press is refused", async () => {
