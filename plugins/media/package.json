@@ -3,7 +3,7 @@
   "version": "0.0.0",
   "private": true,
   "type": "module",
-  "description": "Media: a Video panel beside a session, an open-source video editor downloaded unmodified from its GitHub release, with tools a bot uses on the open project.",
+  "description": "Media: a Video panel beside a session, MOSS's own build of an open-source video editor, downloaded when first asked for, with tools a bot uses on the open project.",
   "scripts": {
     "test": "bun test",
     "typecheck": "tsc --noEmit -p ."

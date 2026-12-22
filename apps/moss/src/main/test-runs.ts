@@ -701,6 +701,15 @@ export const SCENES: readonly Scene[] = [
   { name: "readme-approval", go: { bot: "juniper", panel: false, strip: false }, run: README_APPROVAL },
 ];
 
+/** One of `n` runs that share the scenes between them (`MOSS_RENDER_PART`, "2/3"): neighbours stay together and in order,
+ *  since some scenes follow the one before. Every scene is in exactly one part. */
+export function partOf<T>(scenes: readonly T[], part: string | undefined): readonly T[] {
+  if (part === undefined || part === "") return scenes;
+  const [i, n] = part.split("/").map(Number);
+  if (!Number.isInteger(i) || !Number.isInteger(n) || i! < 1 || n! < 1 || i! > n!) throw new Error(`no such part of the scenes: ${part}`);
+  return scenes.slice(Math.floor((scenes.length * (i! - 1)) / n!), Math.floor((scenes.length * i!) / n!));
+}
+
 /** The scenes a run draws: those whose name starts with `only`; with no prefix, all but the README's and the pairing's (a world of their own). */
 export function scenesFor(only: string | undefined): readonly Scene[] {
   if (only === "tool-icons") return [
@@ -886,7 +895,7 @@ export async function runRender(o: { win: BrowserWindow; engine: MossEngine; dir
       nativeTheme.themeSource = theme;
       for (const size of process.env.MOSS_RENDER_MEASURE === "1" ? MEASURE_SIZES : readme ? SIZES.slice(0, 1) : SIZES) {
         win.setContentSize(size.width, size.height);
-        const scenes = scenesFor(only).flatMap(scene => scene.name === "menu-bar-card" && only === "menu-bar-card" && size.name === "usual"
+        const scenes = partOf(scenesFor(only), process.env.MOSS_RENDER_PART).flatMap(scene => scene.name === "menu-bar-card" && only === "menu-bar-card" && size.name === "usual"
           ? [1, 2, 3].map(n => ({ ...scene, name: scene.name + "-" + n, go: { ...scene.go, menu: "juniper-" + n } })) : [scene]);
         for (const scene of scenes) {
           if (scene.name === "pair-card-short" && size.name === "narrow") win.setContentSize(size.width, 600);

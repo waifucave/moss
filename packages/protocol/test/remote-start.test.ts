@@ -11,6 +11,7 @@ import { BOTS_METHODS, PHONE_BOT_CREATES_PER_DAY } from "../src/bots";
 import { IROH_MAX_FRAME_BYTES, STAGE_IMAGE_B64_MAX_LENGTH, STAGE_IMAGE_MAX_BYTES } from "../src/methods";
 import { SESSIONS_METHODS, STAGE_FILE_CHUNK_B64_MAX_LENGTH, STAGE_FILE_MAX_BYTES, STAGE_FILE_PENDING_MAX_BYTES, STAGE_FILE_DAY_MAX_BYTES, STAGE_FILES_PER_MESSAGE_MAX } from "../src/sessions";
 import { MOSS_METHODS, allowedEvents, allowedMethods, peerCallVerdict } from "../src/moss";
+import { paramsFor } from "../src/rpc";
 import { BROWSER_INPUT_LABEL, BROWSER_INPUT_LINE_MAX, BROWSER_METHODS, BrowserInputReply } from "../src/browser";
 
 const BEFORE = [
@@ -22,6 +23,14 @@ const BEFORE = [
   "session.outputs", "session.send", "session.setModel", "session.stageImage", "session.stop", "usage.summary",
 ];
 
+/** What Settings does beside the settings list, on a paired phone too: plugins, one tool at a time, private files, saved secrets and
+ *  a provider's first key. Renaming a device and choosing the main environment were on the list before. */
+const SETTINGS_BY_HAND = [
+  "plugin.list", "plugin.setEnabled", "plugin.settings.set", "plugin.remove", "notify.mutes", "notify.setMuted",
+  "tool.permissions", "tool.setPermission", "tool.setAvailability", "tool.takeBackRule",
+  "reads.list", "reads.deny", "reads.remove", "secret.saved", "secret.save", "secret.remove", "plugin.auth.list", "plugin.auth.signIn",
+];
+
 describe("the remote role's calls", () => {
   test("phone.push is a versioned state exchange for a paired phone only", () => {
     const method = MOSS_METHODS.get("phone.push")!;
@@ -31,9 +40,10 @@ describe("the remote role's calls", () => {
     expect(method.params.safeParse({ v: 2 }).success).toBe(false);
     expect(method.params.safeParse({ v: 1, registration: { app: "code" } }).success).toBe(false);
   });
-  test("are the 47 they were, plus agent.start and the three reads of its sheet, bot.create, session.stageFile, session.stagePicture, session.composerOffers, session.openQuestions, session.setIcon (the person picks a session's icon), session.setConfig (a listed mode), session.setLevel (the person picks an agent's or coding session's approval level), browser.watchable (the list of tabs a viewer may watch, beside browser.stream), browser.take and browser.giveBack (the person takes a tab they watch over, and gives it back), and the three of screen control (`screen.displays`, `screen.watch`, `screen.stop`), and the engine's notices (`notices.list`, `notices.seen`, `notices.dismiss`), and `computers.mountStatus` (whether another computer's folder is reached), and the one settings list's three (`settings.list`, `settings.choices`, `settings.set`, G1), and `session.replyFile` (fetching a file a reply listed), session.organize and session.files", () => {
+  test("are the 47 they were, plus agent.start and the three reads of its sheet, bot.create, session.stageFile, session.stagePicture, session.composerOffers, session.openQuestions, session.setIcon (the person picks a session's icon), session.setConfig (a listed mode), session.setLevel (the person picks an agent's or coding session's approval level), browser.watchable (the list of tabs a viewer may watch, beside browser.stream), browser.take and browser.giveBack (the person takes a tab they watch over, and gives it back), and the three of screen control (`screen.displays`, `screen.watch`, `screen.stop`), and the engine's notices (`notices.list`, `notices.seen`, `notices.dismiss`), and `computers.mountStatus` (whether another computer's folder is reached), and the one settings list's three (`settings.list`, `settings.choices`, `settings.set`, G1), and `session.replyFile` (fetching a file a reply listed), session.organize and session.files, and the 18 calls of Settings' own pages", () => {
     expect(BEFORE).toHaveLength(47);
-    expect([...allowedMethods("remote")].sort()).toEqual([...BEFORE, "agent.finishProject", "agent.backends", "agent.options", "agent.recent", "agent.start", "bot.create", "session.stageFile", "session.stagePicture", "session.composerOffers", "session.openQuestions", "session.setIcon", "session.setLevel", "session.setConfig", "browser.watchable", "browser.take", "browser.giveBack", "screen.displays", "screen.watch", "screen.stop", "notices.list", "notices.seen", "notices.dismiss", "computers.mountStatus", "settings.list", "settings.choices", "settings.set", "session.replyFile", "session.organize", "session.files", "secret.pending", "secret.submit", "phone.push"].sort());    expect(allowedMethods("remote").size).toBe(79);
+    expect([...allowedMethods("remote")].sort()).toEqual([...BEFORE, "agent.finishProject", "agent.backends", "agent.options", "agent.recent", "agent.start", "bot.create", "session.stageFile", "session.stagePicture", "session.composerOffers", "session.openQuestions", "session.setIcon", "session.setLevel", "session.setConfig", "browser.watchable", "browser.take", "browser.giveBack", "screen.displays", "screen.watch", "screen.stop", "notices.list", "notices.seen", "notices.dismiss", "computers.mountStatus", "settings.list", "settings.choices", "settings.set", "session.replyFile", "session.organize", "session.files", "secret.pending", "secret.submit", "phone.push", ...SETTINGS_BY_HAND].sort());
+    expect(allowedMethods("remote").size).toBe(97);
   });
 
   test("bot.create, session.stageFile, session.stagePicture and session.composerOffers are the person's own calls (userOnly) with no `change` class; the file and picture doors and the offers are the phone's alone", () => {
@@ -105,9 +115,27 @@ describe("the remote role's calls", () => {
     expect([...AGENTS_METHODS.agentFinishProject.roles]).toEqual(["app", "remote"]);
   });
 
-  test("nothing that creates, pairs, installs or configures is on the phone's list", () => {
+  test("the calls of Settings' own pages are the person's own", () => {
+    // `plugin.list` and `plugin.auth.list` are reads a bot's own terminal has too; the rest are the person's alone.
+    for (const m of SETTINGS_BY_HAND) expect([m, MOSS_METHODS.get(m)!.userOnly]).toEqual([m, !["plugin.list", "plugin.auth.list"].includes(m)]);
+  });
+
+  test("a phone sends the short form of a plugin's calls: its own switch, a plain field, a removal that asks on its card, a key", () => {
+    const takes = (m: string, p: unknown): boolean => paramsFor(MOSS_METHODS.get(m)!, "remote").safeParse(p).success;
+    expect(takes("plugin.setEnabled", { id: "tarot", enabled: false })).toBe(true);
+    expect(takes("plugin.setEnabled", { id: "tarot", enabled: false, bots: "all" })).toBe(false);
+    expect(takes("plugin.remove", { id: "tarot", card: true })).toBe(true);
+    expect(takes("plugin.remove", { id: "tarot" })).toBe(false);
+    expect(takes("plugin.remove", { id: "tarot", card: true, deleteData: true })).toBe(false);
+    expect(takes("plugin.settings.set", { id: "tarot", key: "deck", value: "x", noSecret: true })).toBe(true);
+    expect(takes("plugin.settings.set", { id: "tarot", key: "deck", value: "x" })).toBe(false);
+    expect(takes("plugin.auth.signIn", { id: "moss/model-anthropic", index: 0, key: "k" })).toBe(true);
+    expect(takes("plugin.auth.signIn", { id: "moss/model-anthropic", index: 0 })).toBe(false);
+  });
+
+  test("nothing that creates, pairs, installs or configures is on the phone's list, but for Settings' own pages", () => {
     const remote = allowedMethods("remote");
-    const reach = [...MOSS_METHODS.keys()].filter((m) => /^(bot\.(edit|remove|restore|archived|setModel|rename|archive|setUserLayer|pluginSettings|move)|pair\.|plugin\.|plugins\.|settings\.(?!(list|choices|set)$)|setting\.|account\.(register|sign|link)|devices?\.(pair|add|code)|agent\.definitions|codeAgent\.|tree\.|routine\.(create|set|remove|run$))/.test(m));
+    const reach = [...MOSS_METHODS.keys()].filter((m) => /^(bot\.(edit|remove|restore|archived|setModel|rename|archive|setUserLayer|pluginSettings|move)|pair\.|plugin\.|plugins\.|settings\.(?!(list|choices|set)$)|setting\.|account\.(register|sign|link)|devices?\.(pair|add|code)|agent\.definitions|codeAgent\.|tree\.|routine\.(create|set|remove|run$))/.test(m) && !SETTINGS_BY_HAND.includes(m));
     expect(reach.length).toBeGreaterThan(5);
     for (const m of reach) expect([m, remote.has(m)]).toEqual([m, false]);
   });

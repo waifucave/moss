@@ -11,6 +11,7 @@
 import { existsSync, statSync } from "node:fs";
 import { join, win32 } from "node:path";
 import { blocking } from "../loop-watch";
+import { registryValue } from "../platform/win-registry";
 
 /** What the lookup reads besides the environment: tests give their own. */
 export interface GitBashSources {
@@ -52,11 +53,12 @@ export function installPathOf(regOutput: string): string | undefined {
   return m?.[1];
 }
 
-const REGISTRY_KEYS: ReadonlyArray<readonly [key: string, view: "64" | "32" | undefined]> = [
-  ["HKLM\\SOFTWARE\\GitForWindows", "64"],
-  ["HKLM\\SOFTWARE\\GitForWindows", "32"],
-  ["HKCU\\Software\\GitForWindows", undefined],
+const REGISTRY_KEYS: ReadonlyArray<readonly [root: "HKLM" | "HKCU", view: "64" | "32" | undefined]> = [
+  ["HKLM", "64"],
+  ["HKLM", "32"],
+  ["HKCU", undefined],
 ];
+const GIT_KEY = "SOFTWARE\\GitForWindows";
 const REGISTRY_TTL_MS = 30_000;
 let registryMemo: { at: number; paths: string[] } | undefined;
 
@@ -64,9 +66,11 @@ function liveRegistry(): string[] {
   if (registryMemo !== undefined && Date.now() - registryMemo.at < REGISTRY_TTL_MS) return registryMemo.paths;
   const paths: string[] = [];
   const reg = win32.join(process.env.SystemRoot ?? "C:\\Windows", "System32", "reg.exe");
-  for (const [key, view] of REGISTRY_KEYS) {
+  for (const [root, view] of REGISTRY_KEYS) {
     try {
-      const r = blocking("reg query (child process)", () => Bun.spawnSync([reg, "query", key, "/v", "InstallPath", ...(view === undefined ? [] : [`/reg:${view}`])], { stdin: "ignore", stdout: "pipe", stderr: "ignore", windowsHide: true, timeout: 5_000 }));
+      const known = registryValue(root, GIT_KEY, "InstallPath", view);
+      if (known !== undefined) { if (known !== null && known !== "" && !paths.includes(known)) paths.push(known); continue; }
+      const r = blocking("reg query (child process)", () => Bun.spawnSync([reg, "query", `${root}\\${GIT_KEY}`, "/v", "InstallPath", ...(view === undefined ? [] : [`/reg:${view}`])], { stdin: "ignore", stdout: "pipe", stderr: "ignore", windowsHide: true, timeout: 5_000 }));
       if (r.exitCode !== 0) continue;
       const p = installPathOf(new TextDecoder().decode(r.stdout));
       if (p !== undefined && !paths.includes(p)) paths.push(p);

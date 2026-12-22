@@ -49,8 +49,17 @@ describe("services/shared", () => {
     expect(await verifyAccountToken(await sign({ ...claims, exp: now - 120 }), config)).toBeNull();
     expect(await verifyAccountToken(await sign(claims, { alg: "ES256", kid: "other" }), config)).toBeNull();
     expect(await verifyAccountToken(await sign(claims, { alg: "none", kid: "k1" }), config)).toBeNull();
+    // The same token with one bit of its signature turned over: never the signature it had (its last four characters written over with
+    // "AAAA" are, once in 2^20 keys, the ones that were there), so only a wrong check could take it.
     const good = await sign(claims);
-    expect(await verifyAccountToken(`${good.slice(0, -4)}AAAA`, config)).toBeNull();
+    expect(await verifyAccountToken(good, config)).not.toBeNull();
+    const cut = good.lastIndexOf(".") + 1;
+    for (const at of [0, 31, 32, 63]) {
+      const signature = fromB64u(good.slice(cut));
+      expect(signature.length).toBe(64);
+      signature[at] = signature[at]! ^ 1;
+      expect([at, await verifyAccountToken(`${good.slice(0, cut)}${b64u(signature)}`, config)]).toEqual([at, null]);
+    }
   });
 
   test("the step limiter counts per key until the next window", async () => {

@@ -144,6 +144,12 @@ public actor FakeEngineClient: EngineClient {
     /// Settings calls made against this fake: tests read them.
     public private(set) var settingsSetCalls: [(computer: String, id: String, value: SettingValue, confirmed: Bool)] = []
     public private(set) var settingsChoicesCalls: [(computer: String, list: String)] = []
+    /// Settings' own pages: each host's state, the calls made (never a typed value) and how many typed values were taken.
+    private var hostStates: [String: FakeHostSettings] = [:]
+    private var hostCards: [String: (method: String, params: String)] = [:]
+    private var hostPagesOffered = true
+    public private(set) var hostCalls: [(method: String, params: String)] = []
+    public private(set) var typedValuesTaken = 0
     /// When set, the next call that can fail throws it, once.
     public private(set) var failNext: Failure?
     public func setFail(_ f: Failure?) { failNext = f }
@@ -1024,6 +1030,7 @@ public actor FakeEngineClient: EngineClient {
         guard cardList.contains(where: { $0.id == card.id }) else { throw CardAnswerError.answeredElsewhere }
         answered.append((card.id, option.id))
         cardList.removeAll { $0.id == card.id }
+        if let asked = hostCards.removeValue(forKey: card.id), option.kind == .approve { withHost { $0.approved(asked.method, asked.params) } }
         emit(.cardResolved(id: card.id))
         if scenario == .projects, let id = card.session, let i = sessionList.firstIndex(where: { $0.id == id }) {
             sessionList[i].needsYou = nil
@@ -1040,7 +1047,8 @@ public actor FakeEngineClient: EngineClient {
     }
 
     public func shows(_ card: Card, in app: PhoneApp) async -> Bool {
-        guard otherAppInstalled else { return true }
+        // One a press in Settings raised is neither a bot's nor a session's: both apps show it, as the real client does.
+        guard otherAppInstalled, hostCards[card.id] == nil else { return true }
         return (card.bot != nil) == (app == .moss)
     }
     /// Whether the other phone app is on this phone; when it is not, each app shows every pending card.
@@ -1214,6 +1222,45 @@ public actor FakeEngineClient: EngineClient {
     public func secretSubmit(_ prompt: PrivatePrompt, value: String) async throws -> Bool {
         guard privatePrompts.contains(prompt), !value.isEmpty, value.utf16.count <= 8192 else { return false }
         setPrivatePrompts(privatePrompts.filter { $0.id != prompt.id })
+        return true
+    }
+
+    /// Tests: an older MOSS that keeps these pages to its own window.
+    public func setHostPagesOffered(_ offered: Bool) { hostPagesOffered = offered }
+    @discardableResult
+    private func withHost<T>(_ work: (inout FakeHostSettings) throws -> T) rethrows -> T {
+        let key = activeHostID ?? ""
+        var state = hostStates[key] ?? .sample(paired?.name ?? SampleData.computerName, now: clock())
+        defer { hostStates[key] = state }
+        return try work(&state)
+    }
+    public func host<A: Sendable>(_ request: HostRequest<A>) async throws -> A {
+        try await maybeFail()
+        if olderSettings || !hostPagesOffered { throw HostSettingsNotOffered() }
+        hostCalls.append((request.method, request.params))
+        let answer: FakeHostSettings.Answer
+        do { answer = try withHost { try $0.answer(request.method, request.params) } }
+        catch let e as FakeHostSettings.Refused { throw SettingsRefused(words: e.words) }
+        switch answer {
+        case .json(let json): return try request.answer(json, visible: { $0 })
+        case .card(let fields):
+            let id = "card_sett\(hostCalls.count)"
+            hostCards[id] = (request.method, request.params)
+            raise(Card(id: id, kind: "change", computer: paired?.name ?? SampleData.computerName, origin: "user", issuedAt: clock(), expiresAt: clock() + 600_000,
+                       hash: String(repeating: "a", count: 64), fields: fields,
+                       options: [CardOption(id: "approve", kind: .approve, label: "Allow"), CardOption(id: "deny", kind: .deny, label: "Deny")]))
+            return try request.answer(#"{"applied":false,"card":"\#(id)"}"#, visible: { $0 })
+        }
+    }
+    public func saveSecret(name: String, purpose: String, value: String) async throws {
+        guard hostPagesOffered, SavedSecret.named(name), !value.isEmpty else { throw NotSaved() }
+        typedValuesTaken += 1
+        withHost { $0.secrets.removeAll { $0.name == name }; $0.secrets.append((name, purpose, nil)) }
+    }
+    public func saveProviderKey(plugin: String, index: Int, key: String) async throws -> Bool {
+        guard hostPagesOffered, !key.isEmpty else { throw NotSaved() }
+        typedValuesTaken += 1
+        withHost { s in if let i = s.plugins.firstIndex(where: { $0.id == plugin }), s.plugins[i].keys.indices.contains(index) { s.plugins[i].keys[index].stored = true } }
         return true
     }
 

@@ -27,7 +27,7 @@ describe("the Relay card's scene", () => {
     const scenes = scenesFor("settings-relay");
     expect(scenes.map((s) => s.name)).toEqual(["settings-relay"]);
     expect(scenes[0]!.go).toMatchObject({ page: "settings" });
-    expect(scenes[0]!.run).toContain("[data-settings=relay]");
+    expect(scenes[0]!.run).toContain('[data-item="links.relay"]');
     expect(scenesFor("readme-").some((s) => s.name === "settings-relay")).toBe(false);
     expect(SCENES.filter((s) => s.name === "settings-relay")).toHaveLength(1);
   });

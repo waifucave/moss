@@ -1,7 +1,7 @@
 # What a paired phone can do, and what a lost one can
 
 Owner: lane PH. Written with PH3's follow-up (2026-11-24). The facts here come from the remote role's list
-(`packages/protocol/generated/moss/allowlists.json`, pinned by `packages/protocol/test/remote-start.test.ts`: 71 calls, the last three being `settings.list`, `settings.choices` and `settings.set` (the one settings list, below), and before them `screen.displays`, `screen.watch` and `screen.stop` (watching and driving a display of the computer over the link), `notices.list`, `notices.seen` and `notices.dismiss`, and `session.setIcon`) and from the
+(`packages/protocol/generated/moss/allowlists.json`, pinned by `packages/protocol/test/remote-start.test.ts`: 97 calls, among them `settings.list`, `settings.choices` and `settings.set` (the one settings list, below), and before them `screen.displays`, `screen.watch` and `screen.stop` (watching and driving a display of the computer over the link), `notices.list`, `notices.seen` and `notices.dismiss`, and `session.setIcon`) and from the
 doors named below.
 
 A phone is the role `remote`. Every call it makes arrives as the person's own (`{ kind: "user", client: "ios" | "android", device }`, the
@@ -129,12 +129,30 @@ holds each change to the entry's own rule (`packages/core/src/settings-list/who.
 environment (the macOS grants of MOSS Screen, the Windows sandbox) is refused from the phone with "Do this on <Name>"; raising an
 environment's level to Fully automatic needs `confirmed: true`, which the phone's Settings sends after its own confirmation; lowering it
 needs nothing. A change for another environment goes to that environment over the link, live, and is refused at once when it is offline.
-The phone reaches nothing else of Settings through these: no plugin is installed, removed or switched on or off, and no device is paired.
+The phone reaches nothing else of Settings through these three; what Settings does beside the list is the next section.
+
+## Settings' own pages
+
+The owner's ruling (2026-12-16): every setting is reachable from the phone. What the desktop's Settings does beside the list, a paired phone
+does too, always on the environment it is linked to (none of these names another one):
+
+- Plugins: `plugin.list`; `plugin.setEnabled` with the id and on or off only; `plugin.settings.set` for a plain field that asks on a card
+  (never a key: a key goes through the list's own entry); `plugin.remove`, which from a phone always carries `card: true` and so always asks
+  on the engine's card; `notify.mutes` and `notify.setMuted`.
+- One tool at a time: `tool.permissions`, `tool.setPermission`, `tool.setAvailability`, `tool.takeBackRule`.
+- Private files: `reads.list`, `reads.deny`, `reads.remove`.
+- Saved secrets: `secret.saved` (names, purposes and last use), `secret.save`, `secret.remove`. No answer holds a value.
+- A provider's first key: `plugin.auth.list` and `plugin.auth.signIn`, from a phone with a key only. A browser sign-in ends on the
+  environment itself, so it starts there.
+
+The forms that are shorter from a phone are the methods' `roleParams.remote`. `device.rename` and `main.set` (its card included) were open
+before and are unchanged. A key or a secret travels once, over the link, and is never repeated: the phone core sends it on the live link only,
+with no retry, and gives the app a fixed sentence when it fails.
 
 ## What a phone still cannot do
 
 Edit, remove, restore or move a bot (its name, model and visual answers are entries of the settings list, above); set a bot's user layer;
-install, remove or switch on or off a plugin; pair a device; read or write the folder tree. (It can read any bot's instructions, `bot.instructions.get`; that is one of the older 47.)
+install a plugin; sign a provider in through a browser; pair a device; read or write the folder tree. (It can read any bot's instructions, `bot.instructions.get`; that is one of the older 47.)
 The remote role's list is the whole of it, and a test fails if a call is added to or taken from it.
 
 ## A lost phone
@@ -151,7 +169,8 @@ a person holding a paired, unlocked phone can:
   (`agent.start`) and send to bots, with no limit on how many messages;
 - start coding sessions in any folder of the home, make up to five bots a day, and send files and pictures within the limits below;
 - change any entry of the settings list the person could change in Settings at a computer, among them an environment's level, raised to
-  Fully automatic after the phone's own confirmation, and the keys of the person's providers (a key is written, never read back);
+  Fully automatic after the phone's own confirmation, and the keys of the person's providers (a key is written, never read back); switch plugins and tools, change the private files and the
+  saved secrets (written, never read back);
 - remove the person's other devices (`device.revoke`) and move the main computer (`main.set`). Each raises a card, and a phone answers
   cards with its own answer key, so **the card stops nobody who holds the unlocked phone** (a phone moving the main computer, or removing
   a device it asked to remove, answers its own card): it is a mis-tap check, and a notice on the person's other devices. The owner decided

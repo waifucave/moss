@@ -46,6 +46,29 @@ export function serverPageAllowed(url: string, holder: FrameLink | null | undefi
   return false;
 }
 
+/** Who holds a request for a server's page (what `serverPageAllowed` judges): `null` for a window's own page (none does), undefined
+ *  when the frame isn't known. `frame` is the request's frame as Electron names it, `bound` whether main bound it to a layer,
+ *  `initiatorOrigin` the origin of the document that asks (Chromium's own word, not the page's).
+ *
+ *  A frame's navigation is held by the frame's parent, unless the frame named is the layer's own (it asks for an iframe it holds).
+ *  Any other request is held by the frame that makes it. One case more: a page asks for its first files (its styles, its scripts)
+ *  as soon as its renderer has it, which can be before the main process hears that the frame shows it: the frame's address is then
+ *  still empty, though the document that asks is a server's page already. Such a frame is passed over like any that shows one, and
+ *  its parent decides; refusing it left the page half loaded, for good ("The editor failed to load"). Measured on the pinned Electron: 7 of
+ *  3,000 pages asked for their stylesheet that early. */
+export function serverRequestHolder(o: { frame: FrameLink | undefined; bound: boolean; resourceType: string; initiatorOrigin?: string | undefined }): FrameLink | null | undefined {
+  if (o.frame === undefined) return undefined;
+  if (o.resourceType === "mainFrame") return null;
+  if (o.bound) return o.frame;
+  if (o.resourceType === "subFrame" || beforeItsCommitWasHeard(o.frame, o.initiatorOrigin)) return o.frame.parent;
+  return o.frame;
+}
+
+/** Whether the document that asks is a server's page in a frame whose address main has not heard yet. */
+export function beforeItsCommitWasHeard(frame: FrameLink, initiatorOrigin: string | undefined): boolean {
+  return (frame.url === "" || frame.url === "about:blank") && initiatorOrigin !== undefined && isServerPageUrl(`${initiatorOrigin}/`);
+}
+
 /** The two headers that let a page be framed (or run as a worker) inside the app's documents, which are cross-origin isolatable
  *  (`Cross-Origin-Embedder-Policy: credentialless`): without them Chromium blocks the response (ERR_BLOCKED_BY_RESPONSE). */
 const OPT_IN: readonly (readonly [string, string])[] = [

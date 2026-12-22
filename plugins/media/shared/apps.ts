@@ -1,5 +1,5 @@
-// The editors the Media plugin's panels run, one per panel: Video (FilmCraft) and Motion (EffectCraft), each an unmodified web
-// build from its GitHub release (the manifest's `downloads`, fetched by the engine on the person's press). A further panel is one
+// The editors the Media plugin's panels run, one per panel: Video (FilmCraft) and Motion (EffectCraft), each MOSS's own web
+// build from the moss-craft release (the manifest's `downloads`, fetched by the engine on the person's press). A further panel is one
 // more entry here with its own `id` and `panel`: everything else (the frames, the tools, the channel) is keyed by `AppId`. The
 // panels' titles are plain words; the editors' own names appear only in the credit line and the notices.
 
@@ -52,7 +52,7 @@ export const STOCK_PREVIEWED_IMPORTS = ["png", "jpg", "jpeg", "gif", "webp", "bm
 export const APPS: readonly MediaApp[] = [
   {
     id: "filmcraft", panel: "video", title: "Video", editor: "FilmCraft", kind: "a video editor",
-    source: "github.com/storytold/filmcraft", version: "0.21.1", size: 23528275,
+    source: "github.com/waifucave/moss-craft", version: "0.21.1", size: 23539511,
     glue: "filmcraft_web.js", wasm: "filmcraft_web_bg.wasm", canvasId: "filmcraft_canvas",
     opens: ["fcproj"], inPlace: ["fcproj"], copies: ["fcproj"],
     imports: [...VIDEO_IMPORTS, ...STOCK_PREVIEWED_IMPORTS],
@@ -61,7 +61,7 @@ export const APPS: readonly MediaApp[] = [
   },
   {
     id: "effectcraft", panel: "motion", title: "Motion", editor: "EffectCraft", kind: "a motion graphics editor",
-    source: "github.com/storytold/effectcraft", version: "0.26.0", size: 28492575,
+    source: "github.com/waifucave/moss-craft", version: "0.26.0", size: 28319339,
     glue: "effectcraft_web.js", wasm: "effectcraft_web_bg.wasm", canvasId: "effectcraft_canvas",
     opens: ["ecproj"], inPlace: ["ecproj"], copies: ["ecproj"],
     imports: [...VIDEO_IMPORTS, ...STOCK_PREVIEWED_IMPORTS],
@@ -125,7 +125,7 @@ export function appForFile(name: string): MediaApp | undefined {
 
 export const aboutSize = (bytes: number): string => `about ${Math.round(bytes / 1_000_000)} MB`;
 
-export const creditOf = (app: MediaApp): string => `Based on ${app.editor} ${app.version} by the ArtCraft team (MIT or Apache-2.0), downloaded unmodified from its GitHub release.`;
+export const creditOf = (app: MediaApp): string => `Based on ${app.editor} ${app.version} by the ArtCraft team (MIT or Apache-2.0), in MOSS's own build of it.`;
 
 /** The largest file the panels read whole (a project, or one media file): under the editor's own 512 MiB open limit and a channel message. */
 export const OPEN_MAX = 128 * 1024 * 1024 - 64 * 1024;

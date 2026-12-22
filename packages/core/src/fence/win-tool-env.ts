@@ -17,6 +17,7 @@ import { stat } from "node:fs/promises";
 import { win32 } from "node:path";
 import { pathWithin } from "./fold";
 import { blocking } from "../loop-watch";
+import { runHelper } from "./win-profile";
 
 /** One registry value of an environment key. */
 export interface RegValue { readonly name: string; readonly type: string; readonly data: string }
@@ -121,6 +122,7 @@ export function readPersonEnv(systemRoot: string, o: { query?: (key: string) => 
 export type ToolExec = (argv: readonly string[], o?: { timeoutMs?: number }) => Promise<{ code: number; stdout: string; stderr: string }>;
 /** The default: Bun's own spawn, killed at its bound. */
 const spawnExec: ToolExec = async (argv, o = {}) => {
+  if (process.platform === "win32") return runHelper(argv, { timeoutMs: o.timeoutMs ?? 15_000 });
   const p = Bun.spawn([...argv], { stdout: "pipe", stderr: "pipe", stdin: "ignore", windowsHide: true });
   const timer = setTimeout(() => { try { p.kill(); } catch { /* gone */ } }, o.timeoutMs ?? 15_000);
   try {

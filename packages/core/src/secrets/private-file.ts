@@ -19,6 +19,15 @@ import { ffiLib, ffiPtr } from "../platform/ffi";
 import { ownerOnlyProblem } from "../platform/win-acl";
 import { isTransientRenameError, renameRetryDelays } from "../platform/rename-retry";
 import { bunRunner, windowsUserSid, type Runner } from "../platform/login/live";
+import { runHelper } from "../fence/win-profile";
+
+/** What runs `whoami` and `icacls` when the caller names nothing: on Windows off the calling thread, which a program's start
+ *  holds for as long as the disk takes to read it. */
+const ownRunner: Runner = async (argv) => {
+  if (process.platform !== "win32") return bunRunner(argv);
+  const r = await runHelper(argv, { timeoutMs: 120_000 });
+  return { ok: r.code === 0, out: r.stdout + r.stderr };
+};
 
 /** The durable steps of a write, in the order they happen. */
 export type PrivateFileStep = "created" | "locked" | "written" | "file-flushed" | "renamed" | "rename-flushed";
@@ -69,7 +78,7 @@ export function systemDirectory(): string {
 let sidMemo: Promise<string | undefined> | undefined;
 async function userSidOf(deps: PrivateFileDeps): Promise<string | undefined> {
   if (deps.userSid !== undefined) return deps.userSid;
-  sidMemo ??= windowsUserSid(system32(deps.run ?? bunRunner)).then((s) => { if (s === undefined) sidMemo = undefined; return s; });
+  sidMemo ??= windowsUserSid(system32(deps.run ?? ownRunner)).then((s) => { if (s === undefined) sidMemo = undefined; return s; });
   return sidMemo;
 }
 
@@ -86,7 +95,7 @@ export async function lockToOwner(path: string, deps: PrivateFileDeps = {}): Pro
   if (windowsAclForTests !== undefined && deps.run === undefined) { await windowsAclForTests(path); return; }
   const sid = await userSidOf(deps);
   if (sid === undefined) throw new Error("no user SID for the file's ACL");
-  const r = await system32(deps.run ?? bunRunner)(["icacls", path, "/inheritance:r", "/grant:r", `*${sid}:F`]);
+  const r = await system32(deps.run ?? ownRunner)(["icacls", path, "/inheritance:r", "/grant:r", `*${sid}:F`]);
   if (!r.ok) throw new Error("icacls refused the ACL");
   const problem = ownerOnlyProblem(path, sid);
   if (problem !== null) throw new Error(`the file's ACL is not owner-only (${problem})`);

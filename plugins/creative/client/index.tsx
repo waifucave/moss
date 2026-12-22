@@ -1,7 +1,7 @@
 // The Creative plugin's components: the three panels (Vector, PDF, Design), each one editor parameterised by its app, and the Files
 // panel's preview of a file the plugin opens, which opens it in its panel.
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { MossIcon, useEntry, useHoldAwake, useTabTitle, usePluginApi, useTokens } from "@waifucave/moss-plugin-sdk/ui";
+import { MossIcon, useEntry, useHoldAwake, useRestartFrame, useTabTitle, usePluginApi, useTokens } from "@waifucave/moss-plugin-sdk/ui";
 import { aboutSize, appById, appForMediaType, baseName, creditOf, type AppId, type CreativeApp } from "../shared/apps";
 import { findBundled } from "../../../vendor/craft/bundle";
 import { appearanceOf, editorTheme } from "../../../vendor/craft/host-theme";
@@ -20,7 +20,8 @@ const mb = (n: number) => (n / 1_000_000).toFixed(1);
 /** One panel: the download card until its editor is there, then a slim header above the editor's canvas. */
 export function CreativePanel({ app, documentId, usedLast, session, editor }: { app: CreativeApp; documentId?: string; usedLast?: boolean; session?: string; editor?: EditorLike }) {
   const api = usePluginApi();
-  const ed = useMemo<EditorLike>(() => editor ?? editorFor(app), [editor, app]);
+  const restart = useRestartFrame();
+  const ed = useMemo<EditorLike>(() => editor ?? editorFor(app, restart), [editor, app, restart]);
   const tokens = useTokens();
   const pluginId = useEntry()?.pluginId ?? "creative";
   useEffect(() => {

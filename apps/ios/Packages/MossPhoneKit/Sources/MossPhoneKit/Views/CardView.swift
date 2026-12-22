@@ -254,8 +254,10 @@ public struct CardView: View {
 public struct CardsScreen: View {
     @Bindable var model: CardsModel
     let who: (Card) -> String
+    /// One card alone (the one a press in Settings raised), or every pending card.
+    let only: String?
     let onRetry: () -> Void
-    public init(model: CardsModel, who: @escaping (Card) -> String, onRetry: @escaping () -> Void = {}) { self.model = model; self.who = who; self.onRetry = onRetry }
+    public init(model: CardsModel, who: @escaping (Card) -> String, only: String? = nil, onRetry: @escaping () -> Void = {}) { self.model = model; self.who = who; self.only = only; self.onRetry = onRetry }
 
     public var body: some View {
         ScrollView {
@@ -263,7 +265,7 @@ public struct CardsScreen: View {
                 if model.loadFailed { UnreachableNotice(onRetry: { Task { await model.load() } }).padding(14).background(Color(uiColor: .secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 18, style: .continuous))
         .overlay(RoundedRectangle(cornerRadius: 18, style: .continuous).stroke(Color.primary.opacity(0.14), lineWidth: 0.5)) }
                 // In the order they came: a new card joins at the end and never moves the list under the person's finger.
-                ForEach(model.cards) { card in
+                ForEach(model.cards.filter { only == nil || $0.id == only }) { card in
                     VStack(alignment: .leading, spacing: 6) {
                         Text(who(card)).font(.footnote).foregroundStyle(Theme.subtle).padding(.leading, 6)
                             .accessibilityAddTraits(.isHeader)

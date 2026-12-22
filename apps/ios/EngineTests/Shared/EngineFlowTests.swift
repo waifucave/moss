@@ -143,6 +143,33 @@ class EngineFlowTests: XCTestCase {
         await duplicate.unpair()
         await sibling.unpair()
 
+        // Settings' own pages of this environment, read and changed through the engine's phone doors.
+        let settings = HostSettingsModel(client: client, app: app)
+        await settings.refresh()
+        XCTAssertTrue(settings.offered, "the engine serves these pages to a paired phone")
+        XCTAssertTrue(settings.devices.contains { $0.isSelf && $0.kind == .environment })
+        XCTAssertTrue(settings.devices.contains { $0.kind == .phone })
+        let phone = try XCTUnwrap(settings.devices.first { $0.kind == .phone })
+        let renamed = await settings.rename(phone, to: "Renamed phone")
+        XCTAssertTrue(renamed)
+        XCTAssertEqual(settings.devices.first { $0.id == phone.id }?.name, "Renamed phone")
+        _ = await settings.rename(settings.devices.first { $0.id == phone.id }!, to: phone.name)
+        let kept = await settings.addPrivate("~/Phone private")
+        XCTAssertTrue(kept)
+        let rule = try XCTUnwrap(settings.rules.first { $0.place == "~/Phone private" })
+        await settings.removePrivate(rule)
+        XCTAssertFalse(settings.rules.contains(rule))
+        await settings.loadTools()
+        XCTAssertNotNil(settings.tools)
+        if app == .moss {
+            let saved = await settings.saveSecret(name: "phone-row", purpose: "A row of this test", value: UUID().uuidString)
+            XCTAssertTrue(saved)
+            XCTAssertEqual(settings.secrets?.first { $0.name == "phone-row" }?.purpose, "A row of this test")
+            let gone = await settings.removeSecret("phone-row")
+            XCTAssertTrue(gone)
+            XCTAssertFalse(settings.secrets?.contains { $0.name == "phone-row" } ?? true)
+        }
+
         // The screens' models, on the real client.
         let cards = CardsModel(client: client, app: app)
         cards.start()

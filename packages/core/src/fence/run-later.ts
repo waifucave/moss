@@ -13,6 +13,7 @@ import { autoRunEntries, HOME_PATH_FOLDERS, type RunLaterEntry, type RunLaterExt
 import { otherInstallPlaces } from "../other-installs";
 import { quoted } from "./quarantine-log";
 import { blocking } from "../loop-watch";
+import { registryValue } from "../platform/win-registry";
 
 export interface RunLaterSources {
   env: Readonly<Record<string, string | undefined>>;
@@ -335,8 +336,9 @@ export function runLaterExtras(os: Os, home: string): RunLaterExtras {
     documentsValue: () => {
       if (process.platform !== "win32") return undefined;
       if (documentsCache.has(home)) return documentsCache.get(home);
-      let value: string | undefined;
-      try {
+      const known = registryValue("HKCU", "Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\User Shell Folders", "Personal");
+      let value: string | undefined = known ?? undefined;
+      if (known === undefined) try {
         const r = blocking("reg query (child process)", () => spawnSync(join(process.env.SystemRoot ?? "C:\\Windows", "System32", "reg.exe"),
           ["query", "HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\User Shell Folders", "/v", "Personal"],
           { encoding: "utf8", windowsHide: true, timeout: 5000 }));

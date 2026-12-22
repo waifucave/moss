@@ -15,7 +15,7 @@
 //   viewport has reached its size (told with `viewportChanged`, or seen at the next picture, `subscribe` or `latest`); it
 //   is dropped only when a newer picture arrives or the stream ends, never on a clock.
 // * Frames over `PICTURE_MAX_FPS` per stream are dropped, never queued; a reader with a lower `maxFps` skips frames to
-//   keep to it.
+//   keep to it, and gets the newest one it skipped once its gap has passed.
 // * The stream runs while anyone subscribes: started on the first reader (`app.tab.command` `stream` with `codecs:
 //   ["jpeg"]`), stopped after the last, and ended for everyone when the owner's connection goes.
 import { randomUUID } from "node:crypto";
@@ -55,7 +55,11 @@ export function pagesOwner(conns: readonly MossConn[], opts: { hostOwnsScreen?: 
   return conns.find((c) => runs(c) && c.program === "code");
 }
 
-interface Reader { fn: (frame: TabFrame) => void; minGapMs: number; last: number }
+interface Reader {
+  fn: (frame: TabFrame) => void; minGapMs: number; last: number;
+  /** The newest frame its own gap held back, given once the gap has passed: a page that then rests still ends on its last paint. */
+  next?: TabFrame; timer?: ReturnType<typeof setTimeout>;
+}
 
 /** A stand-in: a test pushes frames, and it hands them to its readers by the same rules. */
 export class FixtureTabFrames implements TabFrames {
@@ -78,10 +82,33 @@ export class FixtureTabFrames implements TabFrames {
 
 function deliver(readers: Set<Reader> | undefined, frame: TabFrame, now: number): void {
   for (const r of readers ?? []) {
-    if (now - r.last < r.minGapMs) continue;
-    r.last = now;
-    try { r.fn(frame); } catch { /* a reader's own failure is its own */ }
+    if (now - r.last < r.minGapMs) {
+      r.next = frame;
+      if (r.timer === undefined) {
+        r.timer = setTimeout(() => {
+          r.timer = undefined;
+          const held = r.next;
+          r.next = undefined;
+          if (held !== undefined) give(r, held, r.last + r.minGapMs);
+        }, Math.max(1, Math.ceil(r.minGapMs - (now - r.last))));
+        (r.timer as { unref?: () => void }).unref?.();
+      }
+      continue;
+    }
+    letGo(r);
+    give(r, frame, now);
   }
+}
+
+function give(r: Reader, frame: TabFrame, now: number): void {
+  r.last = now;
+  try { r.fn(frame); } catch { /* a reader's own failure is its own */ }
+}
+
+function letGo(r: Reader): void {
+  if (r.timer !== undefined) clearTimeout(r.timer);
+  r.timer = undefined;
+  r.next = undefined;
 }
 
 function addReader(map: Map<string, Set<Reader>>, tab: string, fn: (frame: TabFrame) => void, opts: { maxFps?: number }, latest: TabFrame | undefined, now: number, empty: () => void): Unsubscribe {
@@ -94,6 +121,7 @@ function addReader(map: Map<string, Set<Reader>>, tab: string, fn: (frame: TabFr
   return () => {
     const s = map.get(tab);
     if (!s?.delete(r)) return;
+    letGo(r);
     if (s.size === 0) { map.delete(tab); empty(); }
   };
 }

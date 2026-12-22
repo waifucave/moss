@@ -1,0 +1,508 @@
+import SwiftUI
+
+// Settings' own pages of the paired environment, in the rows and words of the desktop's Settings (plugins/moss/plugins/settings/client)
+// and the look of this phone's: a tab's list, a page behind a row, the system's switches, menus and fields.
+
+/// A quiet line under a row: what became of its last change.
+struct HostNote: View {
+    let text: String?
+    var body: some View {
+        if let text { Text(text).font(.footnote).foregroundStyle(Theme.subtle).fixedSize(horizontal: false, vertical: true) }
+    }
+}
+
+/// The question mark: its words in the system's alert.
+struct HelpMark: View {
+    let title: String
+    let text: String
+    @State private var open = false
+    var body: some View {
+        Button { open = true } label: {
+            MossGlyph(.help, size: 20).foregroundStyle(Theme.subtle).frame(minWidth: 44, minHeight: 44).contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("About \(title)")
+        .alert(title, isPresented: $open) { Button("OK", role: .cancel) {} } message: { Text(text) }
+    }
+}
+
+private struct HelpHeader: View {
+    let title: String
+    let help: String
+    var body: some View {
+        HStack(spacing: 0) { FormHeader(title); HelpMark(title: title, text: help) }
+    }
+}
+
+/// A row that opens a page: its name, one quiet line and the value at its end.
+private struct PageRow: View {
+    let page: SettingsPage
+    let title: String
+    var line = ""
+    var value = ""
+    let id: String
+    var body: some View {
+        NavigationLink(value: page) {
+            HStack(spacing: 8) {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(title).foregroundStyle(Color.primary).fadesWhenLong(wrapLines: 2)
+                    if !line.isEmpty { Text(line).font(.footnote).foregroundStyle(Theme.subtle).fadesWhenLong(wrapLines: 2) }
+                }
+                Spacer(minLength: 8)
+                if !value.isEmpty { Text(value).foregroundStyle(Theme.subtle).fadesWhenLong(wrapLines: 2).multilineTextAlignment(.trailing) }
+            }
+            .frame(minHeight: 44)
+        }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(title)
+        .accessibilityValue([value, line].filter { !$0.isEmpty }.joined(separator: ", "))
+        .accessibilityAddTraits(.isButton)
+        .accessibilityIdentifier(id)
+    }
+}
+
+/// A plain press on a row of its own.
+private struct PressRow: View {
+    let title: String
+    var destructive = false
+    var disabled = false
+    let id: String
+    let press: () -> Void
+    var body: some View {
+        Button(action: press) {
+            Text(title)
+                .foregroundStyle(disabled ? Theme.subtle : destructive ? Color.red : Color.primary)
+                .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .disabled(disabled)
+        .accessibilityIdentifier(id)
+    }
+}
+
+private struct PageList<Content: View>: View {
+    let title: String
+    @ViewBuilder let content: () -> Content
+    var body: some View {
+        PhoneList(content: content)
+            .contentMargins(.top, 8, for: .scrollContent)
+            .navigationTitle(title)
+            .navigationBarTitleDisplayMode(.inline)
+    }
+}
+
+// MARK: Plugins
+
+/// The Plugins tab: each plugin with its state, the model providers' behind one row.
+struct PluginsTab: View {
+    @Bindable var model: SettingsModel
+    private var plugins: [HostPlugin] { model.host.plugins }
+    var body: some View {
+        Section {
+            ForEach(plugins.filter { !$0.provider }) { PluginRow(model: model, plugin: $0) }
+            let many = plugins.filter(\.provider)
+            if !many.isEmpty { PageRow(page: .modelPlugins, title: "Model providers", value: "\(many.count)", id: "settings-model-plugins") }
+        } header: { HelpHeader(title: "Installed plugins", help: "Each runs with only the OKs you gave it. Turn one off to stop everything it adds.") }
+    }
+}
+
+private struct PluginRow: View {
+    let model: SettingsModel
+    let plugin: HostPlugin
+    var body: some View {
+        if model.opens(plugin) {
+            PageRow(page: .plugin(plugin.id, focus: nil), title: plugin.name, line: plugin.reason ?? "", value: plugin.stateWords, id: "settings-plugin-\(plugin.id)")
+        } else {
+            VStack(alignment: .leading, spacing: 2) {
+                Text(plugin.name).foregroundStyle(Theme.subtle).fadesWhenLong(wrapLines: 2)
+                Text("Not available in this build yet").font(.footnote).foregroundStyle(Theme.subtle)
+            }
+            .accessibilityElement(children: .combine)
+        }
+    }
+}
+
+struct ModelPluginsPage: View {
+    @Bindable var model: SettingsModel
+    var body: some View {
+        PageList(title: "Model providers") { ForEach(model.host.plugins.filter(\.provider)) { PluginRow(model: model, plugin: $0) } }
+    }
+}
+
+/// One plugin: its switch, its own fields, its notifications, and removing it, which the engine asks about on its card.
+struct PluginPage: View {
+    @Bindable var model: SettingsModel
+    let id: String
+    let onHelp: (SettingsEntry) -> Void
+    private var host: HostSettingsModel { model.host }
+    var body: some View {
+        let plugin = host.plugins.first { $0.id == id }
+        PageList(title: plugin?.name ?? "Plugin") {
+            if let plugin {
+                Section {
+                    VStack(alignment: .leading, spacing: 4) {
+                        Toggle(plugin.name, isOn: Binding(get: { plugin.enabled }, set: { on in Task { await host.setPlugin(plugin, enabled: on) } }))
+                            .tint(Theme.switchTint)
+                            .disabled(host.busy.contains("plugin:" + id))
+                            .accessibilityIdentifier("settings-plugin-switch")
+                        if plugin.state != .running, plugin.state != .off { HostNote(text: plugin.stateWords) }
+                        HostNote(text: plugin.reason)
+                        HostNote(text: host.notes["plugin:" + id])
+                    }
+                    ForEach(model.fields(ofPlugin: id)) { entry in SettingEntryRow(model: model, entry: entry, onHelp: { onHelp(entry) }) }
+                    if plugin.mutable, let muted = host.muted {
+                        VStack(alignment: .leading, spacing: 4) {
+                            Toggle("Notifications", isOn: Binding(get: { !muted.contains(id) }, set: { on in Task { await host.setMuted(plugin, !on) } }))
+                                .tint(Theme.switchTint)
+                                .disabled(host.busy.contains("mute:" + id))
+                                .accessibilityIdentifier("settings-plugin-notifications")
+                            HostNote(text: host.notes["mute:" + id])
+                        }
+                    }
+                }
+                if plugin.removable {
+                    Section {
+                        PressRow(title: "Remove plugin", destructive: true, disabled: host.busy.contains("remove:" + id), id: "settings-plugin-remove") { Task { await host.remove(plugin) } }
+                        HostNote(text: host.notes["remove:" + id])
+                    }
+                }
+            } else {
+                Text("This plugin was removed.").foregroundStyle(Theme.subtle)
+            }
+        }
+        .task { await host.loadMuted() }
+    }
+}
+
+// MARK: Tools
+
+private let toolsHelp = "Ask follows your environment's level. Always block refuses every use, and the bot is told. A tool that only reads may run without a card at Ask. An always-allowed tool also runs in routines, and after its plugin is updated."
+private let offeredHelp = "Off hides a tool and refuses calls to it. On demand lets bots look it up when they need it. Always on gives it to them from the start."
+
+/// The Tools tab: each plugin that gives bots tools.
+struct ToolsTab: View {
+    @Bindable var model: SettingsModel
+    var body: some View {
+        Section {
+            if let groups = model.host.tools {
+                if groups.isEmpty { Text("No plugin gives your bots tools yet.").foregroundStyle(Theme.subtle) }
+                ForEach(groups) { g in
+                    PageRow(page: .tools(server: g.server), title: g.name, line: g.tools.contains(where: \.isNew) ? "New: asks until you set it" : "",
+                            value: g.permission?.title ?? "Mixed", id: "settings-tools-\(g.server)")
+                }
+            } else { ProgressView().frame(maxWidth: .infinity, minHeight: 44) }
+        } header: { HelpHeader(title: "What each tool may do", help: toolsHelp) }
+        footer: { Text("Always allow runs a tool without asking, for every bot here.").foregroundStyle(Theme.subtle) }
+        .task { await model.host.loadTools() }
+    }
+}
+
+/// The two choices of a tool, or of every tool of a plugin (`tool` nil).
+private struct ToolChoices: View {
+    let host: HostSettingsModel
+    let server: String
+    let tool: String?
+    let permission: ToolPermission?
+    let offers: Bool
+    let availability: ToolAvailability?
+    let declared: ToolAvailability?
+    var body: some View {
+        FadingLabeledControl(label: "What it may do") {
+            FadingMenuPicker(accessibilityLabel: "What it may do", currentTitle: permission?.title ?? "Mixed",
+                             options: ToolPermission.allCases.map { MenuOption(id: $0.rawValue, title: $0.title, selected: $0 == permission) }) { id in
+                if let next = ToolPermission(rawValue: id) { Task { await host.setTool(server: server, tool: tool, permission: next) } }
+            }
+        }
+        if offers {
+            HStack(spacing: 0) {
+                FadingLabeledControl(label: "Offered") {
+                    FadingMenuPicker(accessibilityLabel: "Offered to bots and agents", currentTitle: availability.map { words($0, short: true) } ?? "Mixed",
+                                     options: ToolAvailability.allCases.map { MenuOption(id: $0.rawValue, title: words($0), selected: $0 == availability) }) { id in
+                        if let next = ToolAvailability(rawValue: id) { Task { await host.setTool(server: server, tool: tool, availability: next) } }
+                    }
+                }
+                HelpMark(title: "Offered to bots and agents", text: availability == .onDemand ? offeredHelp + " A conversation already running may keep it loaded until it starts over." : offeredHelp)
+            }
+        }
+        HostNote(text: host.note(server: server, tool: tool))
+    }
+    private func words(_ a: ToolAvailability, short: Bool = false) -> String { !short && a == declared ? a.title + " (default)" : a.title }
+}
+
+struct PluginToolsPage: View {
+    @Bindable var model: SettingsModel
+    let server: String
+    var body: some View {
+        let group = model.host.tools?.first { $0.server == server }
+        PageList(title: group?.name ?? "Tools") {
+            if let group {
+                Section {
+                    ToolChoices(host: model.host, server: server, tool: nil, permission: group.permission, offers: group.offers, availability: group.availability, declared: nil)
+                } header: { FormHeader("All tools") }
+                Section {
+                    ForEach(group.tools) { t in
+                        PageRow(page: .tool(server: server, name: t.name), title: t.title, line: t.isNew ? "New: asks until you set it" : t.availability.map { $0 == .off ? "Not offered" : $0.title } ?? "",
+                                value: t.permission.title, id: "settings-tool-\(t.name)")
+                    }
+                } header: { FormHeader("Each tool") }
+            }
+        }
+        .task { if group == nil { await model.host.loadTools() } }
+    }
+}
+
+struct ToolPage: View {
+    @Bindable var model: SettingsModel
+    let server: String
+    let name: String
+    var body: some View {
+        let tool = model.host.tools?.first { $0.server == server }?.tools.first { $0.name == name }
+        PageList(title: tool?.title ?? "Tool") {
+            if let tool {
+                Section {
+                    ToolChoices(host: model.host, server: server, tool: name, permission: tool.permission, offers: tool.availability != nil, availability: tool.availability, declared: tool.declared)
+                }
+                if !tool.rules.isEmpty {
+                    Section {
+                        ForEach(tool.rules, id: \.bot) { r in
+                            HStack(spacing: 8) {
+                                Text(model.host.botName(r.bot) + (r.environments.isEmpty ? "" : ", on \(r.environments.joined(separator: ", ")) only")).fadesWhenLong(wrapLines: 2)
+                                Spacer(minLength: 8)
+                                Button("Take back") { Task { await model.host.takeBack(server: server, tool: name, bot: r.bot) } }
+                                    .buttonStyle(.plain).foregroundStyle(Theme.subtle).frame(minWidth: 44, minHeight: 44)
+                                    .accessibilityLabel("Take back \(model.host.botName(r.bot))'s Always allow")
+                            }
+                        }
+                    } header: { FormHeader("Always allowed for") }
+                }
+            }
+        }
+        .task { if tool == nil { await model.host.loadTools() } }
+    }
+}
+
+// MARK: Private files
+
+struct PrivateFilesTab: View {
+    @Bindable var model: SettingsModel
+    @State private var draft = ""
+    private var host: HostSettingsModel { model.host }
+    private func add() { let typed = draft; Task { if await host.addPrivate(typed) { draft = "" } } }
+    var body: some View {
+        Section {
+            if host.rules.isEmpty { Text("No private files yet.").foregroundStyle(Theme.subtle) }
+            ForEach(host.rules) { r in
+                VStack(alignment: .leading, spacing: 4) {
+                    HStack(spacing: 8) {
+                        Text(r.place).fadesWhenLong(wrapLines: 2)
+                        Spacer(minLength: 8)
+                        Button("Remove") { Task { await host.removePrivate(r) } }
+                            .buttonStyle(.plain).foregroundStyle(Theme.subtle).frame(minWidth: 44, minHeight: 44)
+                            .disabled(host.busy.contains("reads:" + r.rule))
+                            .accessibilityLabel("Remove \(r.place)")
+                    }
+                    HostNote(text: host.notes["reads:" + r.rule])
+                }
+            }
+        } header: { HelpHeader(title: "Private files", help: "Bots and coding sessions can't read these on this environment. A folder covers everything in it.") }
+        Section {
+            HStack(spacing: 8) {
+                TextField("Folder or file", text: $draft, prompt: Text("~/Private").foregroundStyle(Theme.subtle))
+                    .textInputAutocapitalization(.never).autocorrectionDisabled().submitLabel(.done).onSubmit(add)
+                    .frame(minHeight: 44)
+                    .accessibilityIdentifier("settings-private-field")
+                let ready = !draft.trimmingCharacters(in: .whitespaces).isEmpty
+                Button("Add", action: add).buttonStyle(.plain).foregroundStyle(ready ? Color.primary : Theme.subtle).disabled(!ready)
+                    .frame(minWidth: 44, minHeight: 44).accessibilityIdentifier("settings-private-add")
+            }
+            HostNote(text: host.notes["reads.add"])
+        } header: { FormHeader("Folder or file") }
+    }
+}
+
+// MARK: Keys and saved secrets
+
+/// Under the stored keys: adding a provider, and in MOSS the secrets saved for the bots.
+struct KeysTabMore: View {
+    @Bindable var model: SettingsModel
+    var body: some View {
+        Section { PageRow(page: .provider(nil), title: "Add a provider", id: "settings-add-provider") }
+        if model.app == .moss {
+            Section {
+                ForEach(model.host.secrets ?? []) { s in
+                    PageRow(page: .secret(s.name), title: s.name, line: line(s), id: "settings-secret-\(s.name)")
+                }
+                PageRow(page: .secret(nil), title: "Add a secret", id: "settings-add-secret")
+            } header: { HelpHeader(title: "Saved secrets", help: "Passwords and tokens for your bots. A bot uses one by its name and never sees it.") }
+            .id("secrets")
+            .task { await model.host.loadSecrets() }
+        }
+    }
+    private func line(_ s: SavedSecret) -> String {
+        [s.purpose, s.lastUsed.map { "Last used " + Date(timeIntervalSince1970: Double($0) / 1000).formatted(date: .abbreviated, time: .omitted) } ?? ""].filter { !$0.isEmpty }.joined(separator: " · ")
+    }
+}
+
+/// The providers that take a key and have none yet.
+struct AddProviderPage: View {
+    @Bindable var model: SettingsModel
+    @State private var query = ""
+    var body: some View {
+        let all = model.host.providers
+        let q = query.trimmingCharacters(in: .whitespaces)
+        let found = (all ?? []).filter { q.isEmpty || $0.name.localizedStandardContains(q) }
+        PageList(title: "Add a provider") {
+            if all == nil { ProgressView().frame(maxWidth: .infinity, minHeight: 88) }
+            else if found.isEmpty { Text(q.isEmpty ? "Every provider here has its key." : "No provider matches.").foregroundStyle(Theme.subtle) }
+            ForEach(found) { p in PageRow(page: .provider(p.id), title: p.name, id: "settings-provider-\(p.id)") }
+        }
+        .searchable(text: $query, placement: .navigationBarDrawer(displayMode: .always), prompt: "Find a provider")
+        .task { await model.host.loadProviders() }
+    }
+}
+
+/// One field that takes what the person types and gives it up once: nothing else on the page holds it.
+private struct TypedOnce: View {
+    let label: String
+    let input: PrivateInput
+    var body: some View {
+        PrivateEntryField(input: input, label: label, placeholder: label).frame(minHeight: 44)
+    }
+}
+
+struct ProviderKeyPage: View {
+    @Bindable var model: SettingsModel
+    let id: String
+    let onSaved: () -> Void
+    @State private var input = PrivateInput()
+    /// Kept while the page is open: the row leaves the list once its key is in.
+    @State private var provider: KeylessProvider?
+    private var host: HostSettingsModel { model.host }
+    var body: some View {
+        PageList(title: provider?.name ?? "Provider") {
+            if let provider {
+                Section {
+                    TypedOnce(label: "Paste a key", input: input)
+                    PressRow(title: "Save", disabled: host.busy.contains("key"), id: "settings-key-save") {
+                        guard let key = input.take() else { return }
+                        Task { if await host.saveKey(provider, key: key) { await model.reloadSettings(); onSaved() } }
+                    }
+                    HostNote(text: host.notes["key"])
+                }
+            }
+        }
+        .onAppear { provider = provider ?? host.providers?.first { $0.id == id }; host.clearNote("key") }
+        .onDisappear { input.clear() }
+    }
+}
+
+/// A new secret, or one that is replaced or removed. Its value is never shown.
+struct SecretPage: View {
+    @Bindable var model: SettingsModel
+    let name: String?
+    let onDone: () -> Void
+    @State private var newName = ""
+    @State private var purpose = ""
+    @State private var input = PrivateInput()
+    @State private var asking = false
+    private var host: HostSettingsModel { model.host }
+    private var chosen: String { name ?? newName.trimmingCharacters(in: .whitespaces) }
+    /// The engine takes 500 UTF-16 units; a whole character is never cut in two.
+    static func fitted(_ typed: String) -> String {
+        var kept = typed.trimmingCharacters(in: .whitespaces)
+        while kept.utf16.count > 500 { kept.removeLast() }
+        return kept
+    }
+    private var ready: Bool { SavedSecret.named(chosen) && !purpose.trimmingCharacters(in: .whitespaces).isEmpty && !host.busy.contains("secret") }
+    var body: some View {
+        PageList(title: name ?? "Add a secret") {
+            Section {
+                if name == nil {
+                    TextField("Name", text: $newName, prompt: Text("Name").foregroundStyle(Theme.subtle))
+                        .textInputAutocapitalization(.never).autocorrectionDisabled().frame(minHeight: 44).accessibilityIdentifier("settings-secret-name")
+                    if !chosen.isEmpty, !SavedSecret.named(chosen) { HostNote(text: "A name has letters, numbers, dots and dashes only.") }
+                }
+                TextField("What it is for", text: $purpose, prompt: Text("What it is for").foregroundStyle(Theme.subtle))
+                    .frame(minHeight: 44).accessibilityIdentifier("settings-secret-purpose")
+                TypedOnce(label: name == nil ? "Secret" : "New secret", input: input)
+                PressRow(title: name == nil ? "Save" : "Replace", disabled: !ready, id: "settings-secret-save") {
+                    let kept = chosen, use = Self.fitted(purpose)
+                    guard let value = input.take() else { return }
+                    Task { if await host.saveSecret(name: kept, purpose: use, value: value) { onDone() } }
+                }
+                HostNote(text: host.notes["secret"])
+            }
+            if let name {
+                Section {
+                    PressRow(title: "Remove", destructive: true, disabled: host.busy.contains("secret"), id: "settings-secret-remove") { asking = true }
+                        .confirmationDialog("Remove \(name)?", isPresented: $asking, titleVisibility: .visible) {
+                            Button("Remove for good", role: .destructive) { Task { if await host.removeSecret(name) { onDone() } } }
+                            Button("Cancel", role: .cancel) {}
+                        }
+                }
+            }
+        }
+        .onAppear { host.clearNote("secret") }
+        // What it is for now, once: read here when the page is opened before the list was.
+        .task {
+            if host.secrets == nil { await host.loadSecrets() }
+            if let name, purpose.isEmpty { purpose = host.secrets?.first { $0.name == name }?.purpose ?? "" }
+        }
+        .onDisappear { input.clear() }
+    }
+}
+
+// MARK: Devices
+
+struct DevicesTab: View {
+    @Bindable var model: SettingsModel
+    let now: Int64
+    var body: some View {
+        Section {
+            ForEach(model.host.devices) { d in
+                PageRow(page: .device(d.id), title: d.name, line: Self.line(d, now: now), value: d.isMain ? "Main" : "", id: "settings-device-\(d.id)")
+            }
+        } header: { HelpHeader(title: "Paired devices", help: "Every device sees every bot. The main environment runs them. Removing a device or choosing another main environment asks you on a card first.") }
+    }
+    static func line(_ d: HostDevice, now: Int64) -> String {
+        let seen = d.online ? "Online now" : d.lastSeen.map { "Last seen " + TimeText.divider(at: $0, now: now) } ?? "Not seen yet"
+        return ([d.kind.rawValue] + d.apps.map { $0 == .moss ? "MOSS" : "MOSS Code" } + [seen]).joined(separator: " · ")
+    }
+}
+
+struct DevicePage: View {
+    @Bindable var model: SettingsModel
+    let id: String
+    let now: Int64
+    @State private var draft: String?
+    private var host: HostSettingsModel { model.host }
+    var body: some View {
+        let device = host.devices.first { $0.id == id }
+        PageList(title: device?.name ?? "Device") {
+            if let device {
+                let typed = (draft ?? device.name).trimmingCharacters(in: .whitespaces)
+                let save = { Task { if await host.rename(device, to: typed) { draft = nil } } }
+                Section {
+                    HStack(spacing: 8) {
+                        TextField("Name", text: Binding(get: { draft ?? device.name }, set: { draft = String($0.prefix(63)) }))
+                            .autocorrectionDisabled().submitLabel(.done).onSubmit { _ = save() }.frame(minHeight: 44)
+                            .accessibilityIdentifier("settings-device-name")
+                        if !typed.isEmpty, typed != device.name {
+                            Button("Save") { _ = save() }.buttonStyle(.plain).foregroundStyle(Color.primary).frame(minWidth: 44, minHeight: 44)
+                                .accessibilityIdentifier("settings-device-save")
+                        }
+                    }
+                    Text(DevicesTab.line(device, now: now) + (device.isMain ? " · Main" : "")).font(.footnote).foregroundStyle(Theme.subtle)
+                } header: { FormHeader("Name") }
+                Section {
+                    if device.kind == .environment, !device.isMain {
+                        PressRow(title: "Make main", disabled: host.busy.contains("device:" + id), id: "settings-device-main") { Task { await host.makeMain(device) } }
+                    }
+                    if !device.isSelf { PressRow(title: "Remove", destructive: true, disabled: host.busy.contains("device:" + id), id: "settings-device-remove") { Task { await host.remove(device) } } }
+                    HostNote(text: host.notes["device:" + id])
+                }
+            } else { Text("This device was removed.").foregroundStyle(Theme.subtle) }
+        }
+    }
+}

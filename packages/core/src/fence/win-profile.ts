@@ -1,43 +1,141 @@
 import { fileURLToPath } from "node:url";
 import { isCompiledBinary } from "../build-kind";
-import type { ProfileRequest, ProfileResult } from "./win-profile-worker";
+import type { HelperReply, HelperRequest, ProfileRequest, ProfileResult } from "./win-profile-worker";
 
 export const COMPILED_PROFILE_WORKER_ENTRY = "./win-profile-worker.ts";
+
+// Keep at most one idle worker. Concurrent operations still have independent
+// workers and deadlines. Do not retain a caller's environment in the worker.
+// TypeScript's DOM Worker omits Bun's event loop reference methods.
+type ProfileThread = Worker & Pick<Bun.Worker, "ref" | "unref">;
+let warm: ProfileThread | undefined;
+let expiry: ReturnType<typeof setTimeout> | undefined;
+function retire(worker: Worker): void {
+  if (warm === worker) { warm = undefined; clearTimeout(expiry); }
+  try { worker.terminate(); } catch { /* already stopped */ }
+}
 
 /** Only the existing protected launcher, its profile argv and the minimal child
  * environment cross this boundary. A failed worker never replays the operation. */
 export function runProfile(launcher: string, args: string[], env: Record<string, string>, timeoutMs: number): Promise<ProfileResult> {
   const deadline = Date.now() + timeoutMs;
-  const entry = workerEntry();
   return new Promise((resolve, reject) => {
-    const worker = new Worker(entry, { env });
+    const reuse = warm;
+    warm = undefined;
+    clearTimeout(expiry);
+    const worker = reuse ?? (new Worker(workerEntry(), { env: {} }) as ProfileThread);
+    if (reuse) worker.ref();
+    else worker.addEventListener("close", () => {
+      if (warm === worker) { warm = undefined; clearTimeout(expiry); }
+    }, { once: true });
     let settled = false;
     const finish = (result?: ProfileResult) => {
       if (settled) return;
       settled = true;
       clearTimeout(start);
-      try { worker.terminate(); } catch { /* already stopped */ }
+      worker.removeEventListener("close", closed);
+      worker.onmessage = null;
+      worker.onerror = null;
+      if (!result || warm) retire(worker);
+      else {
+        warm = worker;
+        worker.unref();
+        expiry = setTimeout(() => { if (warm === worker) retire(worker); }, 60_000);
+        expiry.unref();
+      }
       if (result) resolve(result);
       else reject(new Error("The Windows profile worker stopped without a result."));
     };
-    const start = setTimeout(() => finish(), Math.max(0, deadline - Date.now()));
-    worker.addEventListener("close", () => finish());
+    const closed = () => finish();
+    const start = setTimeout(closed, Math.max(0, deadline - Date.now()));
+    const send = () => {
+      clearTimeout(start);
+      try { worker.postMessage({ launcher, args, env, deadline } satisfies ProfileRequest); }
+      catch { finish(); }
+    };
+    worker.addEventListener("close", closed);
     worker.onerror = (e: ErrorEvent) => { e.preventDefault(); finish(); };
     worker.onmessage = (e: MessageEvent) => {
       const message = e.data as ProfileResult | { ready: true };
       if (settled) return;
-      if ("ready" in message) {
-        clearTimeout(start);
-        try { worker.postMessage({ launcher, args, env, deadline } satisfies ProfileRequest); }
-        catch { finish(); }
-      } else finish(message);
+      if ("ready" in message) send();
+      else finish(message);
     };
+    if (reuse) send();
   });
 }
 
 function workerEntry(): string {
   const compiled = isCompiledBinary() || import.meta.url.includes("$bunfs") || import.meta.url.includes("~BUN/");
   return compiled ? COMPILED_PROFILE_WORKER_ENTRY : fileURLToPath(new URL("./win-profile-worker.ts", import.meta.url));
+}
+
+// The engine's short system helpers (`reg`, `icacls`, `schtasks`, the launcher's grants and stamps): one worker serves them
+// all, each with its own answer and deadline, and goes a minute after the last. Starting a program holds the thread that
+// starts it for as long as the disk takes to read the program, so none of them starts on the engine's main thread.
+let helpers: ProfileThread | undefined;
+let helpersIdle: ReturnType<typeof setTimeout> | undefined;
+let helperId = 0;
+const asked = new Map<number, (r: ProfileResult) => void>();
+/** What the worker is sent only once it listens. */
+let unsent: HelperRequest[] | undefined;
+/** How long past its deadline a helper's answer is waited for: the worker ends the program at the deadline itself. */
+const HELPER_ANSWER_SLACK_MS = 5_000;
+
+function stopHelpers(worker: ProfileThread): void {
+  if (helpers !== worker) return;
+  helpers = undefined;
+  unsent = undefined;
+  clearTimeout(helpersIdle);
+  try { worker.terminate(); } catch { /* already stopped */ }
+  const waiting = [...asked.values()];
+  asked.clear();
+  // Never replayed: the program may have run.
+  for (const answer of waiting) answer({ code: 1, stdout: "", stderr: "The Windows helper worker stopped." });
+}
+
+/** Runs `argv` to its end off the main thread and answers its exit code and output; a start that fails, or no answer in
+ *  time, is code 1 with the reason. `env` is the program's whole environment (the engine's own when left out). */
+export function runHelper(argv: readonly string[], o: { env?: Record<string, string>; stdin?: string; timeoutMs: number }): Promise<ProfileResult> {
+  return new Promise((resolve) => {
+    clearTimeout(helpersIdle);
+    let worker = helpers;
+    if (worker === undefined) {
+      const made = worker = helpers = new Worker(workerEntry(), { env: {} }) as ProfileThread;
+      unsent = [];
+      made.addEventListener("close", () => stopHelpers(made), { once: true });
+      made.onerror = (e: ErrorEvent) => { e.preventDefault(); stopHelpers(made); };
+      made.onmessage = (e: MessageEvent) => {
+        if (helpers !== made) return;
+        const m = e.data as HelperReply | { ready: true };
+        if ("ready" in m) {
+          const first = unsent ?? [];
+          unsent = undefined;
+          for (const r of first) made.postMessage(r);
+        } else asked.get(m.helper)?.(m.result);
+      };
+    }
+    const at = worker;
+    const id = ++helperId;
+    const answer = (r: ProfileResult): void => {
+      clearTimeout(late);
+      asked.delete(id);
+      resolve(r);
+      if (asked.size > 0 || helpers !== at) return;
+      at.unref();
+      helpersIdle = setTimeout(() => stopHelpers(at), 60_000);
+      helpersIdle.unref();
+    };
+    const late = setTimeout(() => answer({ code: 1, stdout: "", stderr: `no answer within ${o.timeoutMs} ms` }), o.timeoutMs + HELPER_ANSWER_SLACK_MS);
+    at.ref();
+    asked.set(id, answer);
+    const request: HelperRequest = {
+      helper: id, argv: [...argv], env: o.env ?? Object.fromEntries(Object.entries(process.env).filter((e): e is [string, string] => e[1] !== undefined)),
+      ...(o.stdin === undefined ? {} : { stdin: o.stdin }), deadline: Date.now() + o.timeoutMs,
+    };
+    if (unsent !== undefined) unsent.push(request);
+    else at.postMessage(request);
+  });
 }
 
 // One outstanding open at a time. Never terminate the worker while it owns

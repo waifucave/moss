@@ -4,29 +4,29 @@
   "fetch": {
     "all": [
       {
-        "url": "https://github.com/waifucave/moss-craft/releases/download/v1.2.0/figcraft-0.20.0-web.zip",
-        "sha256": "60776c9c37b8610f12acbc2787cd97a2ef404f1e1fd0564671d53cd69cd03995",
+        "url": "https://github.com/waifucave/moss-craft/releases/download/v1.3.0/figcraft-0.20.0-web.zip",
+        "sha256": "02ddf6b3e7768b67d5e2286ad2a3d278d05c9975b50c28d3671fa2a2673fcb61",
         "format": "zip",
         "strip": 0,
         "into": "editors/figcraft-web"
       },
       {
-        "url": "https://github.com/waifucave/moss-craft/releases/download/v1.2.0/pdfcraft-0.23.2-web.zip",
-        "sha256": "f772eedfada48418fd4aaab67d7f16a49d8ad8993c4b30b624f25a6b590e1492",
+        "url": "https://github.com/waifucave/moss-craft/releases/download/v1.3.0/pdfcraft-0.23.2-web.zip",
+        "sha256": "7e6e2d460824961b940f41d7b15b9ce48a3579f2effd903e03496d951e2e8276",
         "format": "zip",
         "strip": 0,
         "into": "editors/pdfcraft-web"
       },
       {
-        "url": "https://github.com/waifucave/moss-craft/releases/download/v1.2.0/vectorcraft-0.25.3-web.zip",
-        "sha256": "9d1c89a3d3f1ef41bbb1343a950b9706ee094d6cf93c3ac3ecfcd624785b2afa",
+        "url": "https://github.com/waifucave/moss-craft/releases/download/v1.3.0/vectorcraft-0.25.3-web.zip",
+        "sha256": "467d58928fc650ac1736bf3f3e56f23662c01a9b845906d2cea0a1295dd25ca3",
         "format": "zip",
         "strip": 0,
         "into": "editors/vectorcraft-web"
       },
       {
-        "url": "https://github.com/waifucave/moss-craft/releases/download/v1.2.0/lightcraft-0.22.0-web.zip",
-        "sha256": "f0455695282ca9e72e9484a4ccd9ee46aa84e27756fae1c87e56c2dbf77318cd",
+        "url": "https://github.com/waifucave/moss-craft/releases/download/v1.3.0/lightcraft-0.22.0-web.zip",
+        "sha256": "65176f5bb1dd5334ec832e8bb219fae00c23b3ea1ecdfcd83ee4a63ae7f10382",
         "format": "zip",
         "strip": 0,
         "into": "editors/lightcraft-web"

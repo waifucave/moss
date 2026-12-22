@@ -14,7 +14,7 @@ import {
 } from "../../src/fence/win-fenced";
 import { formatInstallMarker, poolStateFiles, type LeaseStore } from "../../src/fence/win-sandbox";
 import { parseInstallMarker } from "../../src/fence/win-sandbox";
-import { personRunEnv, dropStandingStamps, expectStartDuties, forgetWindowsRootsAtStart, resetStartDuties, stopStandingStamps, aceNaming, daclEntries, healPoolAccount, leasePoolAccount, linkFreeUnder, poolJournalDir, startupGuarded } from "../../src/fence/win-fenced";
+import { profileHomeForGrant, personRunEnv, dropStandingStamps, expectStartDuties, forgetWindowsRootsAtStart, resetStartDuties, stopStandingStamps, aceNaming, daclEntries, healPoolAccount, leasePoolAccount, linkFreeUnder, poolJournalDir, startupGuarded } from "../../src/fence/win-fenced";
 import { ordinaryTopFolders } from "../../src/fence/sandbox-settings";
 import type { FencedRun, FencedSpawner } from "../../src/fence/spawn";
 
@@ -928,11 +928,23 @@ describe("the roots seed gates every command (the WS5 reviewer's should-fix 2)",
     const rec = recorder(mkdtempSync(join(tmpdir(), "ws6-rec-")));
     const calls: string[] = [];
     const exec = m.deps.exec;
-    const deps: WinFencedDeps = { ...m.deps, launcher: rec.launcher, resetPollMs: 600_000, async exec(argv, o) {
-      if (argv[1] === "user" && argv[2] === "status") return { code: 0, stdout: JSON.stringify({ persistent_grants: { state: "present", roots: [], pending: [] } }), stderr: "" };
-      if (argv[1] === "acl" && (argv[2] === "stamp" || argv[2] === "restore")) calls.push(`${argv[2]} ${argv[argv.indexOf("--sandbox-user-sid") + 1]}`);
-      return exec(argv, o);
-    } };
+    let stopping = false;
+    const polled = new Set<string>();
+    const deps: WinFencedDeps = { ...m.deps, launcher: rec.launcher, resetPollMs: 600_000,
+      readFile(path) {
+        if (stopping && /\.(gen|used)$/.test(path)) throw new Error("synchronous pool read at shutdown");
+        return m.deps.readFile(path);
+      },
+      async readFileLater(path) {
+        if (stopping) polled.add(path);
+        return m.deps.readFile(path);
+      },
+      async exec(argv, o) {
+        if (argv[1] === "user" && argv[2] === "status") return { code: 0, stdout: JSON.stringify({ persistent_grants: { state: "present", roots: [], pending: [] } }), stderr: "" };
+        if (argv[1] === "acl" && (argv[2] === "stamp" || argv[2] === "restore")) calls.push(`${argv[2]} ${argv[argv.indexOf("--sandbox-user-sid") + 1]}`);
+        return exec(argv, o);
+      },
+    };
     const s = winFencedSpawner({ fence: m.fence, deps, grantAhead: false });
     const holdFirst = m.deps.leases().tryLock(poolStateFiles(m.deps.leasesDir, "moss-sb-aaaaaa-1").lock);
     await s.run(coding(cwd));
@@ -943,7 +955,10 @@ describe("the roots seed gates every command (the WS5 reviewer's should-fix 2)",
     const logs: string[] = [];
     const err = console.error;
     console.error = (...a: unknown[]) => { logs.push(a.join(" ")); };
+    stopping = true;
     try { await stopStandingStamps(500); } finally { console.error = err; }
+    expect([...polled].some(path => path.endsWith(".gen"))).toBe(true);
+    expect([...polled].some(path => path.endsWith(".used"))).toBe(true);
     expect(calls).toEqual(["restore S-1-5-21-1001"]);
     expect(logs.some((l) => l.includes("1 account(s) still carry this engine's stamps at its stop"))).toBe(true);
     dropStandingStamps();
@@ -1430,6 +1445,12 @@ describe("the exclusions follow the fenced set (rule 8b, lane WS7)", () => {
     expect(g.calls.grants).toBe(2); // refused once with the list, then made without what is outside the profile
     rmSync(g.dir, { recursive: true, force: true });
   }, 30_000);
+  test("a redirected USERPROFILE does not change the account profile the launcher grants", () => {
+    const home = "D:\\work\\user";
+    expect(profileHomeForGrant("C:\\Users\\owner", home)).toBe("C:\\Users\\owner");
+    expect(profileHomeForGrant(undefined, home)).toBe(home);
+    expect(profileHomeForGrant("", home)).toBe(home);
+  });
   test.skipIf(process.platform === "win32")("a MOSS home outside the profile: a recorded grant that lacks its exclusions is still adopted, no grant is made", async () => {
     const g = grantMachine({ status: () => ({ state: "current", exclusions: [] }), grant: () => 24, extra: { pathExists: () => true, profileDir: "C:\\Users\\u" } });
     expect(await g.go()).not.toMatchObject({ kind: "refused" });
