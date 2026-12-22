@@ -86,6 +86,13 @@ struct ReplyInterfaceContext {
     var accent: String? = nil
 }
 
+/// The same for the rows that read it while nothing they draw by changed: what it sends to is the conversation it stands in.
+extension ReplyInterfaceContext: Equatable {
+    static func == (a: Self, b: Self) -> Bool {
+        a.newestReplyID == b.newestReplyID && a.running == b.running && a.canPress == b.canPress && a.accent == b.accent && (a.openSession == nil) == (b.openSession == nil)
+    }
+}
+
 extension EnvironmentValues {
     @Entry var replyInterface: ReplyInterfaceContext? = nil
     @Entry var visualInset: CGFloat = 0

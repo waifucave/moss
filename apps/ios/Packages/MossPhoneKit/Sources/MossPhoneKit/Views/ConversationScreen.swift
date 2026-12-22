@@ -116,6 +116,8 @@ public struct ConversationScreen: View {
         let lastAnswer = model.kind == .codingSession ? model.messages.last { $0.role == .agent || $0.role == .bot }?.id : nil
         let seenID = model.seenMessageID
         let places = bubblePlaces()
+        // Read once for all rows: read by each, a long conversation costs the square of its length.
+        let messages = model.messages, answered = answeredText, replies = repliedText
         let portrait = topBot.map { Portrait(look: BotFaceView.look(name: $0.name, face: $0.face), dark: scheme == .dark) }
         ScrollViewReader { proxy in
           // Drawn once the first page and the waiting cards are both in, so it opens at its real bottom: a card that
@@ -140,8 +142,8 @@ public struct ConversationScreen: View {
                     if model.messages.isEmpty, model.errorText == nil {
                         Text(emptyText).font(.footnote).foregroundStyle(.secondary).frame(maxWidth: .infinity).padding(.top, 40)
                     }
-                    ForEach(Array(model.messages.enumerated()), id: \.element.rowID) { i, m in
-                        let prev = i > 0 ? model.messages[i - 1] : nil
+                    ForEach(Array(messages.enumerated()), id: \.element.rowID) { i, m in
+                        let prev = i > 0 ? messages[i - 1] : nil
                         let divider = prev == nil || m.at - (prev?.at ?? 0) > 30 * 60_000
                         let followsSeen = seenID != nil && prev?.id == seenID
                         if divider {
@@ -156,7 +158,7 @@ public struct ConversationScreen: View {
                         }
                         MessageRow(message: m, botName: speaker, place: places[m.rowID]?.end ?? BubblePlace(), room: topBot == nil ? nil : room,
                                    mark: m.delivery?.visible(in: model.kind, newest: m.id == seenID),
-                                   answered: answeredText, replied: m.role == .bot ? model.messages[(i + 1)...].first { $0.role == .user }?.text : nil,
+                                   answered: answered, replied: replies[m.id],
                                    onOpenReplyFile: { f in
                             Task { if let url = await model.fetchReplyFile(f, in: m) { shareFile = ShareFile(url: url) } }
                         })
@@ -166,7 +168,7 @@ public struct ConversationScreen: View {
                             .id(m.rowID)
                             #if DEBUG
                             .background {
-                                if KeyboardTrace.shared.enabled && m.id == model.messages.last?.id { KeyboardMarker(composer: false) }
+                                if KeyboardTrace.shared.enabled && m.id == messages.last?.id { KeyboardMarker(composer: false) }
                             }
                             #endif
                             .padding(.top, divider ? 0 : ChatRhythm.extra(after: prev?.role, before: m.role, followsSeen: followsSeen))
@@ -442,6 +444,16 @@ public struct ConversationScreen: View {
     private var answeredText: [String: String] {
         var out: [String: String] = [:]
         for m in model.messages { if let q = m.question { out[q.callId] = q.text } }
+        return out
+    }
+
+    /// What the person said after each of the bot's messages: the option of a choice they took.
+    private var repliedText: [String: String] {
+        guard topBot != nil else { return [:] }
+        var out: [String: String] = [:], next: String?
+        for m in model.messages.reversed() {
+            if m.role == .user { next = m.text } else if m.role == .bot, let next { out[m.id] = next }
+        }
         return out
     }
 
