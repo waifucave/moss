@@ -74,6 +74,10 @@
   width: 100%;
 }
 
+.cl-screen__refresh {
+  align-self: flex-start;
+}
+
 .cl-screen__computer[aria-pressed="true"] {
   background: var(--moss-color-selected);
 }

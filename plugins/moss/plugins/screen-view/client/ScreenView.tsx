@@ -172,7 +172,6 @@ export function ScreenView({ sources, header = null, pick, hidden = false, hooks
               ))}
             </ul>
           )}
-          <button type="button" className="cl-screen__button" disabled={starting} onClick={() => { listComputers(); refresh(n => n + 1); }}>Refresh</button>
           {computer !== undefined ? (
             <div className="cl-screen__displays" data-screen-displays>
               {displays === undefined ? <p className="cl-screen__note">Reading {computer}'s displays…</p> : null}
@@ -196,6 +195,7 @@ export function ScreenView({ sources, header = null, pick, hidden = false, hooks
               {said !== undefined ? <p className="cl-screen__note cl-screen__note--error" role="status" data-screen-said>{said}</p> : null}
             </div>
           ) : null}
+          <button type="button" className="cl-screen__button cl-screen__refresh" disabled={starting} onClick={() => { listComputers(); refresh(n => n + 1); }}>Refresh</button>
         </div>
       ) : null}
       {shown !== undefined && state !== undefined ? (
