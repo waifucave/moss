@@ -323,7 +323,7 @@ Where Design's commands are now:
 | Present, Preview | More |
 | Zoom menu, pixel grid, rulers | The size at the bottom left |
 | People in a live session | Under the strip while there is one |
-| Share | The black button |
+| Share | The black button: export or save a copy first; a link online is under them, with the server the file would go to, and starts only with its own button |
 | Help | Help in More |
 | Import report | One line when something in the file is shown differently; otherwise nothing |
 | Size under the selection | While it changes; at rest it is in the options |

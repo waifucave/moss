@@ -10,6 +10,7 @@
     {"name": "options-page", "steps": [{"press": "[aria-label='All options']"}], "sizes": ["wide"]},
     {"name": "file", "steps": [{"press": "[data-quiet-file]"}]},
     {"name": "share", "steps": [{"press": "[data-quiet-main]"}]},
+    {"name": "share-online", "steps": [{"press": "[data-quiet-main]"}, {"press": "[data-quiet-online]"}]},
     {"name": "more", "steps": [{"from": "middle", "x": 142, "y": 264}]},
     {"name": "tools", "steps": [{"from": "middle", "x": -78, "y": 264}, {"from": "middle", "x": -78, "y": 264}]},
     {"name": "assets", "steps": [{"from": "middle", "x": 110, "y": 264}]},

@@ -110,12 +110,15 @@ pub fn asked() -> Vec<String> {
     ASKED.take()
 }
 
-/// What the panel around the canvas shows: the open cards, and the ink that reads on the page behind the strip.
+/// What the panel around the canvas shows: the open cards, the ink that reads on the page behind the strip, whether
+/// something undone can be done again, and the server a link online would put the file on (empty without one).
 /// Whether it changed (the page hears of it with the next frame).
-pub fn tell(page: Color32) -> bool {
+pub fn tell(page: Color32, redo: bool, online: &str) -> bool {
     DARK_PAGE.set(reads_light(page));
     let o = OPEN.get();
-    let state = format!(r#"{{"left":{},"right":{},"ink":"{}"}}"#, o.left, o.right, if reads_light(page) { "light" } else { "dark" });
+    let host: String = online.chars().filter(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '-' | ':')).take(80).collect();
+    let ink = if reads_light(page) { "light" } else { "dark" };
+    let state = format!(r#"{{"left":{},"right":{},"ink":"{ink}","redo":{redo},"online":"{host}"}}"#, o.left, o.right);
     TOLD.with_borrow_mut(|t| {
         let new = *t != state;
         if new {
@@ -296,6 +299,17 @@ mod tests {
                 }
             }
         }
+    }
+
+    #[test]
+    fn the_panel_is_told_what_shows_what_can_be_redone_and_where_a_link_would_go() {
+        set_left(false);
+        set_right(true);
+        assert!(tell(Color32::WHITE, true, "share.example"));
+        assert_eq!(told(), r#"{"left":false,"right":true,"ink":"dark","redo":true,"online":"share.example"}"#);
+        assert!(!tell(Color32::WHITE, true, "share.example"), "the same is not said twice");
+        assert!(tell(Color32::BLACK, false, ""));
+        assert_eq!(told(), r#"{"left":false,"right":true,"ink":"light","redo":false,"online":""}"#);
     }
 
     #[test]

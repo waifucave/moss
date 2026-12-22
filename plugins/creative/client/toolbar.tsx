@@ -9,7 +9,7 @@ import type { PanelView } from "./controller";
 export interface FileActions {
   open(): unknown;
   save(): unknown;
-  saveAs(suggested?: string, mode?: "save" | "export"): unknown;
+  saveAs(suggested?: string, mode?: "save" | "export" | "copy"): unknown;
   history(action: "undo" | "redo"): unknown;
 }
 
@@ -22,6 +22,7 @@ const FILE = [
 
 export function CreativeToolbar({ app, view, ctl, canvas, appearance }: { app: CreativeApp; view: PanelView; ctl: FileActions; canvas?: HTMLCanvasElement; appearance: Appearance }) {
   const name = view.name ?? `Untitled ${app.untitled.toLowerCase()}`;
+  const stem = name.replace(/\.[^.]*$/, "");
   const state = useQuiet(canvas, appearance);
   const mod = commandKey();
   const ask = (what: string) => { if (canvas !== undefined) askQuiet(canvas, app.id, what); };
@@ -48,7 +49,14 @@ export function CreativeToolbar({ app, view, ctl, canvas, appearance }: { app: C
     right={{ label: "All options", press: () => ask("right") }}
     undo={{ id: "undo", label: "Undo", run: () => history("undo"), keys: `${mod}+Z`, data: command("undo") }}
     redo={{ id: "redo", label: "Redo", run: () => history("redo"), keys: `${mod}+Shift+Z`, data: command("redo") }}
-    main={{ label: "Share", press: () => ask("share") }}
+    share={{
+      keep: [
+        { id: "picture", label: "Export as a picture…", run: () => ctl.saveAs(`${stem}.png`, "export"), data: { "data-quiet-share": "picture" } },
+        { id: "pdf", label: "Export as a PDF…", run: () => ctl.saveAs(`${stem}.pdf`, "export"), data: { "data-quiet-share": "pdf" } },
+        { id: "keep", label: "Save a copy…", run: () => ctl.saveAs(undefined, "copy"), data: { "data-quiet-share": "copy" } },
+      ],
+      online: () => ask("share"),
+    }}
     {...(view.note !== undefined ? { note: view.note } : {})}
     {...(view.busy !== undefined ? { busy: view.busy } : {})}
   />;

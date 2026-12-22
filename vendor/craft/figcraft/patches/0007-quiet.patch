@@ -365,6 +365,30 @@ index cc65468..94b45a8 100644
              nav_bar_out: false,
              nav_bar_focus: false,
              mobile_panel: None,
+diff --git a/crates/ui-egui/src/live.rs b/crates/ui-egui/src/live.rs
+index 19a1724..f11db01 100644
+--- a/crates/ui-egui/src/live.rs
++++ b/crates/ui-egui/src/live.rs
+@@ -725,6 +725,10 @@ pub fn share_popover(app: &mut FigApp, anchor: &egui::Response) {
+                 _ => guest_ui(app, ui, &t),
+             }
+         });
++        // In MOSS's panel the ways to keep or export the file come first, in the card this opens from.
++        if crate::moss::embedded() {
++            return;
++        }
+         ui.separator();
+         if menu_item(ui, tr("Export…"), "") {
+             app.ui.export_preview = true;
+@@ -798,7 +802,7 @@ fn people_count(others: usize) -> String {
+ }
+ 
+ /// The host a server address names (`wss://share.example/` is `share.example`).
+-fn server_host(server: &str) -> &str {
++pub(crate) fn server_host(server: &str) -> &str {
+     server.split_once("://").map_or(server, |(_, rest)| rest).trim_end_matches('/')
+ }
+ 
 diff --git a/crates/ui-egui/src/menus.rs b/crates/ui-egui/src/menus.rs
 index bdd11ae..b55dd44 100644
 --- a/crates/ui-egui/src/menus.rs
@@ -499,10 +523,10 @@ index cf847cc..ac3c794 100644
  }
 diff --git a/crates/ui-egui/src/moss_quiet_tests.rs b/crates/ui-egui/src/moss_quiet_tests.rs
 new file mode 100644
-index 0000000..23b8ee2
+index 0000000..b09d132
 --- /dev/null
 +++ b/crates/ui-egui/src/moss_quiet_tests.rs
-@@ -0,0 +1,181 @@
+@@ -0,0 +1,197 @@
 +//! MOSS: Design in the Quiet style. The canvas fills the panel at every width, the bar stays on it with the
 +//! library and More always there, what is selected has its bubble, one card shows at a time in a narrow panel,
 +//! and everything the docked panels had is still somewhere.
@@ -683,6 +707,22 @@ index 0000000..23b8ee2
 +    u.frame(vec![]);
 +    let zoom = u.app.session.ds().expect("a document").view.zoom;
 +    assert!((zoom - 2.0).abs() < 0.01, "a page someone zoomed keeps its size: {zoom}");
++}
++
++#[test]
++fn redo_is_offered_until_something_new_is_done() {
++    let mut u = panel(1286.0);
++    let told = |u: &mut Ui| {
++        u.frame(vec![]);
++        moss_quiet::told()
++    };
++    assert!(told(&mut u).contains(r#""redo":false"#));
++    u.app.session.execute("node.create", &json!({"type": "rectangle", "x": 0, "y": 0, "width": 80, "height": 60})).expect("a rectangle");
++    u.app.run("edit.undo", json!({}));
++    assert!(told(&mut u).contains(r#""redo":true"#));
++    u.app.session.execute("node.create", &json!({"type": "ellipse", "x": 0, "y": 0, "width": 80, "height": 60})).expect("an ellipse");
++    assert!(told(&mut u).contains(r#""redo":false"#), "a new edit leaves nothing to do again");
++    assert!(told(&mut u).contains(r#""online":"collab.craftapps.dev""#), "where a link online would put the file");
 +}
 diff --git a/crates/ui-egui/src/motion/timeline.rs b/crates/ui-egui/src/motion/timeline.rs
 index f3254c5..805c771 100644
@@ -1077,10 +1117,10 @@ index 8976076..aba8aa5 100644
  /// Whether the widget with the keyboard is a field drawn inside `panel`.
 diff --git a/crates/ui-egui/src/quiet.rs b/crates/ui-egui/src/quiet.rs
 new file mode 100644
-index 0000000..13f9bcd
+index 0000000..b36b507
 --- /dev/null
 +++ b/crates/ui-egui/src/quiet.rs
-@@ -0,0 +1,706 @@
+@@ -0,0 +1,708 @@
 +//! Design in MOSS's Quiet style: the canvas fills the panel, one bar of tools rests at the bottom, what is
 +//! selected has a small bubble beside it, and the layers, the options and the timeline are soft cards that
 +//! show when asked for. The shared measures and surfaces are [`crate::moss_quiet`]'s; this file says what
@@ -1469,7 +1509,8 @@ index 0000000..13f9bcd
 +    app.ui.right_panel_rect = None;
 +    app.ui.layout_settings_button = None;
 +    app.ui.stroke_settings_button = None;
-+    if parts::tell(page) {
++    let redo = app.session.ds().is_ok_and(|d| !d.history.redo.is_empty());
++    if parts::tell(page, redo, crate::live::server_host(app.session.prefs.publish_server.trim())) {
 +        ui.ctx().request_repaint();
 +    }
 +    if hidden {
@@ -1561,7 +1602,8 @@ index 0000000..13f9bcd
 +    }
 +}
 +
-+/// Share's popover opens under the strip's black button, which the panel draws.
++/// Sharing online opens under the strip's black button, which the panel draws. It is reached only from the panel's
++/// Share card, where what stays on the computer comes first; nothing is sent before its own Start sharing.
 +fn share(app: &mut FigApp, ui: &mut Ui, places: &Places) {
 +    let c = places.canvas;
 +    let at = Rect::from_min_max(pos2(c.max.x - 70.0, c.min.y + 16.0), pos2(c.max.x - 16.0, c.min.y + 46.0));

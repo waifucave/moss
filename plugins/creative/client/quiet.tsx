@@ -6,7 +6,7 @@ import { MossIcon, type MossIconName } from "@waifucave/moss-plugin-sdk/ui";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 
 /** What the editor says shows on its canvas (`data-quiet`). */
-export interface QuietState { left: boolean; right: boolean; /** The ink that reads on the page behind the strip. */ ink: "light" | "dark" }
+export interface QuietState { left: boolean; right: boolean; /** The ink that reads on the page behind the strip. */ ink: "light" | "dark"; /** Whether something undone can be done again; unsaid by an editor that doesn't tell. */ redo?: boolean; /** The server a link online would put the file on; none without online sharing. */ online?: string }
 
 export interface QuietItem {
   id: string;
@@ -14,6 +14,8 @@ export interface QuietItem {
   run: () => unknown;
   /** The key that does the same, as the menu shows it. */
   keys?: string;
+  /** One line under it. */
+  note?: string;
   /** Attributes a row is found by (`data-…`). */
   data?: Record<`data-${string}`, string>;
 }
@@ -31,7 +33,9 @@ export interface QuietTopProps {
   right?: { label: string; press: () => unknown };
   undo: QuietItem;
   redo: QuietItem;
-  main: { label: string; press: () => unknown };
+  /** The black button's card: what stays with the person first. A link online is offered only by an editor that names its
+   *  server (`QuietState.online`), with where the file goes; nothing is sent before that is pressed. */
+  share: { keep: readonly QuietItem[]; online: () => unknown };
   state: QuietState;
   note?: { text: string; error?: boolean };
   busy?: string;
@@ -45,7 +49,7 @@ const REST: QuietState = { left: false, right: false, ink: "dark" };
 export function quietState(value: string | null | undefined): QuietState {
   try {
     const v = JSON.parse(value ?? "") as Partial<QuietState> | null;
-    return { left: v?.left === true, right: v?.right === true, ink: v?.ink === "light" ? "light" : "dark" };
+    return { left: v?.left === true, right: v?.right === true, ink: v?.ink === "light" ? "light" : "dark", ...(typeof v?.redo === "boolean" ? { redo: v.redo } : {}), ...(typeof v?.online === "string" && v.online !== "" ? { online: v.online } : {}) };
   } catch {
     return REST;
   }
@@ -73,10 +77,14 @@ export function askQuiet(canvas: HTMLCanvasElement, app: string, what: string): 
 }
 
 export function QuietTop(p: QuietTopProps) {
-  const [open, setOpen] = useState(false);
-  // Redo shows after an undo here, once for each. (An undo by key has its redo by key, and the editor's own Edit menu has both.)
+  const [open, setOpen] = useState<"file" | "share" | undefined>(undefined);
+  const toggle = (which: "file" | "share") => setOpen(open === which ? undefined : which);
+  // Redo shows while there is something to do again: as the editor says, else after an undo here, once for each.
   const [undone, setUndone] = useState(0);
+  const redoes = p.state.redo ?? undone > 0;
   const opener = useRef<HTMLButtonElement>(null);
+  const main = useRef<HTMLButtonElement>(null);
+  const online: QuietItem[] = p.state.online === undefined ? [] : [{ id: "online", label: "Share a link online", note: `This uploads the file to ${p.state.online}.`, run: p.share.online, data: { "data-quiet-online": "" } }];
   const label = useRef<HTMLSpanElement>(null);
   const [cut, setCut] = useState(false);
   useLayoutEffect(() => {
@@ -102,7 +110,7 @@ export function QuietTop(p: QuietTopProps) {
       <style>{CSS}</style>
       <div className="moss-quiet__name">
         {p.left !== undefined ? button("sidebar", p.left.label, p.left.press, { on: p.state.left }) : null}
-        <button ref={opener} type="button" className="moss-quiet__button moss-quiet__file" aria-haspopup="menu" aria-expanded={open} title={p.title ?? p.name} data-quiet-file="" onClick={() => setOpen(!open)}>
+        <button ref={opener} type="button" className="moss-quiet__button moss-quiet__file" aria-haspopup="menu" aria-expanded={open === "file"} title={p.title ?? p.name} data-quiet-file="" onClick={() => toggle("file")}>
           {/* `creative__name`: where the acceptance rows read which file is open. */}
           <span ref={label} className="moss-quiet__label creative__name" data-cut={cut || undefined}>{p.name}</span>
           {p.dirty ? <span className="moss-quiet__dot" role="img" aria-label="Unsaved changes" title="Unsaved changes" data-creative-dirty="" /> : null}
@@ -111,11 +119,12 @@ export function QuietTop(p: QuietTopProps) {
       </div>
       <div className="moss-quiet__acts">
         {button("undo", p.undo.label, () => { setUndone((n) => n + 1); return p.undo.run(); }, { data: p.undo.data, keys: p.undo.keys })}
-        {undone > 0 ? button("redo", p.redo.label, () => { setUndone((n) => n - 1); return p.redo.run(); }, { data: p.redo.data, keys: p.redo.keys }) : null}
+        {redoes ? button("redo", p.redo.label, () => { setUndone((n) => Math.max(0, n - 1)); return p.redo.run(); }, { data: p.redo.data, keys: p.redo.keys }) : null}
         {p.right !== undefined ? button("controls", p.right.label, p.right.press, { on: p.state.right }) : null}
-        <button type="button" className="moss-quiet__button moss-quiet__main" disabled={!p.ready} data-quiet-main="" onClick={() => void p.main.press()}>{p.main.label}</button>
+        <button ref={main} type="button" className="moss-quiet__button moss-quiet__main" aria-haspopup="menu" aria-expanded={open === "share"} disabled={!p.ready} data-quiet-main="" onClick={() => toggle("share")}>Share</button>
       </div>
-      {open ? <NameMenu groups={p.menu} ready={p.ready} opener={opener} close={() => setOpen(false)} /> : null}
+      {open === "file" ? <Menu label="File" groups={p.menu} ready={p.ready} opener={opener} close={() => setOpen(undefined)} /> : null}
+      {open === "share" ? <Menu label="Share" end groups={[p.share.keep, online]} ready={p.ready} opener={main} close={() => setOpen(undefined)} /> : null}
       {p.note !== undefined || p.busy !== undefined ? (
         <p key={p.busy !== undefined ? "busy" : said.current.n} data-passing={(p.busy === undefined && p.note?.error !== true) || undefined} className={`moss-quiet__note${p.note?.error === true ? " moss-quiet__note--error" : ""}`} role="status" data-creative-note="" data-busy={p.busy !== undefined || undefined}>{p.busy ?? p.note?.text}</p>
       ) : null}
@@ -123,7 +132,7 @@ export function QuietTop(p: QuietTopProps) {
   );
 }
 
-function NameMenu({ groups, ready, opener, close }: { groups: QuietTopProps["menu"]; ready: boolean; opener: { current: HTMLButtonElement | null }; close: () => void }): ReactNode {
+function Menu({ label, groups, end, ready, opener, close }: { label: string; groups: QuietTopProps["menu"]; /** Under the strip's right end. */ end?: boolean; ready: boolean; opener: { current: HTMLButtonElement | null }; close: () => void }): ReactNode {
   const menu = useRef<HTMLDivElement>(null);
   const shut = useRef(close);
   shut.current = close;
@@ -151,12 +160,12 @@ function NameMenu({ groups, ready, opener, close }: { groups: QuietTopProps["men
     e.stopPropagation();
   };
   return (
-    <div ref={menu} className="moss-quiet__menu" role="menu" aria-label="File" onKeyDown={move}>
+    <div ref={menu} className="moss-quiet__menu" data-end={end || undefined} role="menu" aria-label={label} onKeyDown={move}>
       {groups.filter((g) => g.length > 0).map((group, i) => (
         <div key={i} role="group" className="moss-quiet__group">
           {group.map((item) => (
             <button key={item.id} type="button" role="menuitem" tabIndex={-1} disabled={!ready} className="moss-quiet__row" {...item.data} onClick={() => { shut.current(); void item.run(); }}>
-              <span>{item.label}</span>
+              <span>{item.label}{item.note !== undefined ? <small>{item.note}</small> : null}</span>
               {item.keys !== undefined ? <kbd>{item.keys}</kbd> : null}
             </button>
           ))}
@@ -181,13 +190,16 @@ const CSS = `
 .moss-quiet__label { min-width: 0; overflow: hidden; white-space: nowrap; }
 .moss-quiet__label[data-cut] { mask-image: linear-gradient(to right, black calc(100% - 24px), transparent); }
 .moss-quiet__dot { flex: none; width: 6px; height: 6px; border-radius: 50%; background: currentColor; opacity: 0.6; }
-.moss-quiet button.moss-quiet__main, .moss-quiet button.moss-quiet__main:hover:not(:disabled) { padding: 0 12px; background: var(--quiet-main); color: var(--quiet-main-ink); font-weight: 600; }
+.moss-quiet button.moss-quiet__main, .moss-quiet button.moss-quiet__main[aria-expanded="true"], .moss-quiet button.moss-quiet__main:hover:not(:disabled) { padding: 0 12px; background: var(--quiet-main); color: var(--quiet-main-ink); font-weight: 600; }
 .moss-quiet button.moss-quiet__main:hover:not(:disabled) { opacity: 0.86; }
 .moss-quiet svg { flex: none; }
 .moss-quiet__menu { position: absolute; top: 50px; left: 16px; pointer-events: auto; box-sizing: border-box; width: 232px; max-width: calc(100% - 32px); padding: 6px; border-radius: var(--moss-radius-large, 12px); border: 1px solid var(--moss-color-hairline, #e8e8e8); background: var(--moss-color-float, #fff); color: var(--moss-color-text, #1f1f1f); box-shadow: var(--moss-shadow-float, 0 10px 30px #1c1b2224); }
 .moss-quiet__group + .moss-quiet__group { margin-top: 5px; padding-top: 5px; border-top: 1px solid var(--moss-color-hairline, #e8e8e8); }
 .moss-quiet button.moss-quiet__row { display: flex; align-items: center; justify-content: space-between; gap: 12px; width: 100%; height: 30px; padding: 0 8px; border: 0; border-radius: 8px; background: transparent; color: inherit; font: inherit; text-align: left; white-space: nowrap; cursor: pointer; }
 .moss-quiet button.moss-quiet__row:hover:not(:disabled), .moss-quiet button.moss-quiet__row:focus-visible { background: var(--moss-color-hover, #efefef); outline: none; }
+.moss-quiet button.moss-quiet__row:has(small) { height: auto; padding: 6px 8px; white-space: normal; }
+.moss-quiet__row small { display: block; margin-top: 1px; font-size: var(--moss-font-size-caption, 12px); color: var(--moss-color-text-muted, #6b6b6b); overflow-wrap: anywhere; }
+.moss-quiet__menu[data-end] { left: auto; right: 16px; }
 .moss-quiet__row kbd { font: inherit; color: var(--moss-color-text-muted, #6b6b6b); }
 .moss-quiet__note { position: absolute; top: 56px; left: 16px; margin: 0; max-width: calc(100% - 32px); box-sizing: border-box; padding: 7px 11px; border-radius: 10px; background: var(--moss-color-float, #fff); color: var(--moss-color-text, #1f1f1f); box-shadow: var(--moss-shadow-raised, 0 1px 2px #1c1b2214); font-size: var(--moss-font-size-caption, 12px); overflow-wrap: anywhere; }
 .moss-quiet__note--error { color: var(--moss-color-danger, #c93c3c); }

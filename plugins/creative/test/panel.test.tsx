@@ -267,10 +267,24 @@ describe("Design commands", () => {
     const { container } = render(<TestLayer runtime={runtimeWith({ api: () => a })} pluginId="creative"><CreativePanel app={app} editor={editor} /></TestLayer>);
     try { await act(() => settle()); } finally { manifest.mockRestore(); }
     await act(async () => { editor.status = "ready"; editor.tell(); await settle(); });
-    for (const name of ["Layers", "All options", "Share"]) await act(async () => { fireEvent.click(screen.getByRole("button", { name })); await settle(); });
+    for (const name of ["Layers", "All options"]) await act(async () => { fireEvent.click(screen.getByRole("button", { name })); await settle(); });
     await act(async () => { fireEvent.click(container.querySelector("[data-quiet-file]")!); await settle(); });
     await act(async () => { fireEvent.click(screen.getByRole("menuitem", { name: "Version history" })); await settle(); });
-    expect(asked).toEqual(["left", "right", "share", "run:file.versionHistory"]);
+    expect(asked).toEqual(["left", "right", "run:file.versionHistory"]);
+    // Redo follows what the editor can do again: gone once something new was done.
+    await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Undo" })); canvas.setAttribute("data-quiet", '{"ink":"dark","redo":true}'); await settle(); });
+    expect(screen.queryByRole("button", { name: "Redo" })).not.toBeNull();
+    await act(async () => { canvas.setAttribute("data-quiet", '{"ink":"dark","redo":false}'); await settle(); });
+    expect(screen.queryByRole("button", { name: "Redo" })).toBeNull();
+    // Share is a card: what stays with the person first, and a link online only where the editor names its server.
+    const share = async () => { await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Share" })); await settle(); }); return screen.getAllByRole("menuitem").map((b) => b.textContent); };
+    expect(await share()).toEqual(["Export as a picture…", "Export as a PDF…", "Save a copy…"]);
+    await share().catch(() => undefined);
+    await act(async () => { canvas.setAttribute("data-quiet", '{"ink":"dark","online":"collab.craftapps.dev"}'); await settle(); });
+    expect((await share()).at(-1)).toBe("Share a link onlineThis uploads the file to collab.craftapps.dev.");
+    expect(asked).toHaveLength(3);
+    await act(async () => { fireEvent.click(screen.getByRole("menuitem", { name: /Share a link online/ })); await settle(); });
+    expect(asked.at(-1)).toBe("share");
     // After a press up here the keyboard is the editor's again.
     document.body.appendChild(canvas);
     canvas.tabIndex = 0;
