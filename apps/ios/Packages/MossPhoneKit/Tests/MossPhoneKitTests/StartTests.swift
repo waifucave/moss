@@ -52,13 +52,15 @@ import MetalKit
         await settled(stage, .leaving)
     }
 
-    func testAPairingScreenIsNotCovered() {
+    func testAPairingScreenIsNotCoveredAndTheWaitAfterItIsANewOne() async {
         let stage = StartStage()
         let wait = UUID()
         stage.came(wait)
         stage.show()
         stage.left(wait)
         XCTAssertFalse(stage.covers)
+        try? await Task.sleep(for: .milliseconds(120))
+        stage.came(UUID())
         XCTAssertFalse(stage.shown)
     }
 

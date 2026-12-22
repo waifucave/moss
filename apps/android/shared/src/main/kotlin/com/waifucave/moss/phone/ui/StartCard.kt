@@ -1,7 +1,9 @@
 package com.waifucave.moss.phone.ui
 
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -44,7 +46,10 @@ internal fun StartSheet(words: StartWords?, up: (Boolean) -> Unit = {}) {
     val said = last[0]
     if (!present || said == null) return
     val close = { closed = said.phase }
-    ModalBottomSheet(onDismissRequest = close, sheetState = sheet, containerColor = c.card, scrimColor = Color.Transparent, dragHandle = null) {
+    val shape = RoundedCornerShape(32.dp)
+    ModalBottomSheet(onDismissRequest = close, modifier = Modifier.navigationBarsPadding().padding(start = 8.dp, end = 8.dp, bottom = 8.dp)
+        .border(1.dp, c.stroke, shape), sheetState = sheet, shape = shape, containerColor = c.card, scrimColor = Color.Transparent, dragHandle = null,
+        contentWindowInsets = { WindowInsets(0) }) {
         Box(Modifier.fillMaxWidth().testTag("start-card")) {
             Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(start = 20.dp, end = 20.dp, top = 48.dp, bottom = 16.dp),
                 horizontalAlignment = Alignment.CenterHorizontally) {

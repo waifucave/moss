@@ -17,6 +17,7 @@ final class StartStage {
     private var connected = false
     private var overdue = false
     private var waits: Set<UUID> = []
+    private var leftAt: ContinuousClock.Instant?
     private var decision: Task<Void, Never>?
 
     var waiting: Bool { step == .waiting }
@@ -41,10 +42,15 @@ final class StartStage {
         }
     }
 
-    func came(_ id: UUID) { if step == .waiting { waits.insert(id) } }
+    func came(_ id: UUID) {
+        guard step == .waiting else { return }
+        // Something else stood here meanwhile, pairing for one: this wait is a new one.
+        if waits.isEmpty, !connected, let leftAt, ContinuousClock.now - leftAt > .milliseconds(40) { shown = false }
+        waits.insert(id)
+    }
     func left(_ id: UUID) {
         guard waits.remove(id) != nil else { return }
-        if waits.isEmpty && !connected { shown = false }
+        leftAt = .now
         decide()
     }
     func show() {
@@ -137,7 +143,7 @@ struct StartCover: ViewModifier {
                 }
             }
             .background { if stage.step == .leaving { StartWarpHost(start: leave) } }
-            .onChange(of: connected, initial: true) { _, on in if on { stage.link() } else { stage.arm() } }
+            .onChange(of: connected, initial: true) { before, on in if on { stage.link() } else if before { stage.arm() } }
     }
 
     private func leave(_ window: UIWindow?) {

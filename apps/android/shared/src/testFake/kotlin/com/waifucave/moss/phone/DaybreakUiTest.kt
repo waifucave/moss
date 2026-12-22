@@ -8,7 +8,9 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onNodeWithTag
 import com.waifucave.moss.phone.client.EngineClient
 import kotlinx.coroutines.CompletableDeferred
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performSemanticsAction
 import com.waifucave.moss.phone.client.FakeEngineClient.Scenario
 import com.waifucave.moss.phone.client.FakeLaunch
 import com.waifucave.moss.phone.model.PairedComputer
@@ -67,7 +69,7 @@ class DaybreakUiTest {
             }
         }
         compose.onNodeWithText("Try again").assertExists()
-        compose.onNodeWithText("Switch environment").performClick()
+        compose.onNodeWithText("Switch environment").performSemanticsAction(SemanticsActions.OnClick)
         compose.onNodeWithText("Pair another environment").assertExists()
         compose.onNodeWithText("Get started").assertDoesNotExist()
     }

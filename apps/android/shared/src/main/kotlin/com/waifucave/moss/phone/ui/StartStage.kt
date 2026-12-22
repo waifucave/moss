@@ -3,6 +3,7 @@ package com.waifucave.moss.phone.ui
 import android.graphics.RenderEffect
 import android.graphics.RuntimeShader
 import android.os.Build
+import android.os.SystemClock
 import androidx.annotation.RequiresApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
@@ -47,6 +48,8 @@ internal class StartStage {
     var waits by mutableIntStateOf(0)
         private set
 
+    private var leftAt = 0L
+
     val covers get() = step == Step.Leaving || (step == Step.Waiting && (connected || waits > 0))
 
     fun link(on: Boolean) {
@@ -60,10 +63,14 @@ internal class StartStage {
         resting = false
         connected = false
     }
-    fun came() { waits++ }
+    fun came() {
+        // Something else stood here meanwhile, pairing for one: this wait is a new one.
+        if (waits == 0 && !connected && SystemClock.uptimeMillis() - leftAt > SETTLE) shown = false
+        waits++
+    }
     fun left() {
         waits--
-        if (waits == 0 && !connected) shown = false
+        leftAt = SystemClock.uptimeMillis()
     }
     fun show(resting: Boolean) {
         if (step != Step.Waiting) return
@@ -87,7 +94,8 @@ internal val LocalStartHeld = staticCompositionLocalOf<Float?> { null }
 @Composable
 internal fun StartLink(host: String?, connected: Boolean) {
     val stage = LocalStartStage.current ?: return
-    LaunchedEffect(host, connected) { stage.link(connected) }
+    // With the change itself, so no frame of the app shows between the last wait and the page's leaving.
+    DisposableEffect(host, connected) { stage.link(connected); onDispose {} }
 }
 
 /** Holds a place in the opening or, later in the app, draws the quiet logo where it stands. */
