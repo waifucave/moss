@@ -141,8 +141,16 @@ impl Computer {
 
     /// Stops it, and starts the same computer again (the same key) somewhere else.
     async fn move_to(self, at: At) -> Computer {
-        self.ep.close().await;
-        Computer::start(self.key, at).await
+        let key = self.stop().await;
+        Computer::start(key, at).await
+    }
+
+    /// Stops it and lets go of its socket (the endpoint holds it until its last handle is dropped); its key is what is left.
+    async fn stop(self) -> Ed25519Key {
+        let Computer { ep, key, .. } = self;
+        ep.close().await;
+        drop(ep);
+        key
     }
 }
 
@@ -352,8 +360,7 @@ async fn the_environment_used_last_is_reached_by_itself_once_it_answers() {
     let addrs = last.addrs();
     let storage = Arc::new(MemStorage::default());
     let id = paired(&storage, last.record(None, addrs.clone()));
-    let key = last.key;
-    last.ep.close().await;
+    let key = last.stop().await;
     let core = open_phone(&storage, RelayChoice::Disabled);
     let conn = core.clone().connect(id, opts()).await.unwrap();
     assert!(up_within(&conn, Duration::from_secs(20)).await.is_none());
@@ -421,8 +428,7 @@ async fn what_the_screen_is_told_is_true() {
     let storage = Arc::new(MemStorage::default());
     let id = paired(&storage, c.record(None, c.addrs()));
     let addr = c.addrs().remove(0);
-    let key = c.key;
-    c.ep.close().await;
+    let key = c.stop().await;
     let core = open_phone(&storage, RelayChoice::Disabled);
     let conn = core.clone().connect(id, opts()).await.unwrap();
     let t = Instant::now();
