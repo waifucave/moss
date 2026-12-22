@@ -97,7 +97,7 @@ describe("Sheets' MOSS toolbar", () => {
     expect(sizeText(11.04)).toBe("11");
   });
 
-  test("More has three solid dots of at least the bar's minimum radius", () => {
+  test("More has three solid dots, each two pens across", () => {
     bar();
     const path = screen.getByRole("button", { name: "More" }).querySelector('svg[data-moss-icon="more"] path')!;
     const ink = iconArt("more");
@@ -111,7 +111,7 @@ describe("Sheets' MOSS toolbar", () => {
       expect(radii).toHaveLength(2);
       for (const r of radii) {
         expect(r).toBeLessThanOrEqual(half); // the stroke reaches the centre
-        expect(r + half).toBeGreaterThanOrEqual(1.75);
+        expect(r + half).toBeGreaterThanOrEqual(2 * half); // two pens across, the widest a solid dot can be
       }
     }
   });
