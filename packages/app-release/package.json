@@ -15,6 +15,7 @@
     "./stall-watch": "./src/stall-watch.ts",
     "./gpu-guard": "./src/gpu-guard.ts",
     "./start-time": "./src/start-time.ts",
+    "./last-look": "./src/last-look.ts",
     "./dev-copy": "./src/dev-copy.ts",
     "./window-pause": "./src/window-pause.ts"
   },

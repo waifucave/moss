@@ -65,6 +65,38 @@ function transport(d: Dev, peers: Map<string, Dev>) {
 }
 
 describe.skipIf(!built)("link sidecar (iroh on loopback)", () => {
+  test("a device that isn't paired and one that was removed are turned away at the door, and the core is told that it happened and never who", async () => {
+    const a = await device("Studio");
+    const b = await device("Laptop");
+    const told: { why: string; times: number }[] = [];
+    a.wire.onRefused((r) => told.push(r));
+    const knock = async () => (await (await b.wire.dial({ key: a.key.publicKey, direct: a.direct }, { alpn: "clover/link/1" })).closed).code;
+    expect(await knock()).toBe(2);
+    await waitFor(() => told.length === 1);
+    a.wire.allow([], [b.key.publicKey]);
+    await a.wire.stats();
+    expect(await knock()).toBe(3);
+    await waitFor(() => told.length === 2);
+    expect(told).toEqual([{ why: "unpaired", times: 1 }, { why: "revoked", times: 1 }]);
+    // Again and again within a few seconds: counted, not told each time.
+    for (let i = 0; i < 5; i++) await knock();
+    await a.wire.stats();
+    expect(told.length).toBe(2);
+  });
+
+  test("the link says its relay as soon as one is chosen (n0's public relays; NOT MEASURED without one)", async () => {
+    const key = await DeviceKey.loadOrCreate(new MemorySecretStore());
+    const from = performance.now();
+    const wire = await SidecarWire.start({ binary: BIN, key, relay: "default", n0Lookup: false, bind: "127.0.0.1:0" });
+    stops.push(() => wire.close());
+    let after: number | undefined;
+    wire.onAddr((a) => { if (a.relay !== undefined) after ??= performance.now() - from; });
+    const first = (await wire.settledReport()).relay;
+    const end = Date.now() + 15_000;
+    while (after === undefined && Date.now() < end) await Bun.sleep(25);
+    console.log(`FIRST-LINK the link's relay: ${first === undefined ? "not in the start's report" : "in the start's report"}; ${after === undefined ? "NOT MEASURED (none within 15 s)" : `said after ${Math.round(after)} ms`}`);
+  }, 30_000);
+
   test("starts under the device's key, pairs two devices over the pair ALPN, and links them", async () => {
     const a = await device("Studio");
     const b = await device("Laptop");

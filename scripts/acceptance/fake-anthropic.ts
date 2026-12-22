@@ -335,7 +335,10 @@ export function startFakeAnthropic(o: { key: string; writePath: string; writeCon
       const result = carriesMessage ? undefined : lastBlocks.find((b) => b.type === "tool_result");
       if (result !== undefined) {
         const images = Array.isArray(result.content) ? (result.content as Block[]).filter((b) => b.type === "image").length : 0;
-        record.toolResult = { text: textOf(result.content).slice(0, 2000), isError: result.is_error === true, ...(images > 0 ? { images } : {}) };
+        // Head and tail, never the head alone: a first OpenSky `js` answer puts its guide (thousands of
+        // characters) before the call's own output, and a head-only cut would read as guide-only.
+        const allText = textOf(result.content);
+        record.toolResult = { text: allText.length > 2000 ? `${allText.slice(0, 1000)}\n…\n${allText.slice(-1000)}` : allText, isError: result.is_error === true, ...(images > 0 ? { images } : {}) };
         // Raw, reminders included, from every message after the model's last turn (any role): a hook's added context
         // comes as a reminder or an attachment beside the results.
         const lastAssistant = messages.map((m) => m.role).lastIndexOf("assistant");

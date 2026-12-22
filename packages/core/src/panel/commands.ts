@@ -1,5 +1,13 @@
 import { randomUUID } from "node:crypto";
 import type { NewSessionEvent, PANEL_COMMAND_ACTIONS, PanelCommandResultParams } from "@waifucave/moss-protocol";
+import { TERMINAL_CLIENT_PREFIXES } from "../sessions/activity-enforcement";
+
+/** Whether a harness could host (run the consumer of) a panel command: never a remote client, never a
+ *  terminal. The office tools ask it before dispatching to the panel, as the retired Browser tool did. */
+export function canHostPanel(h: { clientName: string; role?: string | null }): boolean {
+  if (h.role === "remote") return false;
+  return !TERMINAL_CLIENT_PREFIXES.some((p) => h.clientName.startsWith(p));
+}
 
 // ================================================================================================
 // B2 Task 2 — the pending-command registry: the daemon's half of the `panel_command` /

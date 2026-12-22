@@ -35,6 +35,7 @@ async function world(files: Record<string, unknown>) {
   const opened = await openPluginRegistry({ mossHome: home, os: "linux", broker, secrets: new MemorySecretStore(), settleMs: 50 });
   const approve = async (id: string) => {
     const { card } = await opened.registry.installed(id, "app");
+    if (card === undefined) return;
     const shown = broker.cards().find((c) => c.id === card)!;
     // As a window answers: the boxes ticked on the card go with the approve (an answer with no list ticks none).
     const ticked = (shown.children ?? []).filter((c) => c.checked).map((c) => c.id);

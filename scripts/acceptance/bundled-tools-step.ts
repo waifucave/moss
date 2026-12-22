@@ -20,7 +20,6 @@ import { readdirSync, readFileSync, existsSync } from "node:fs";
 import { basename, join, resolve } from "node:path";
 import { STAGE_TOOLS } from "../../plugins/alpha/server/tools";
 import { FIGURE_TOOLS } from "../../plugins/moss/plugins/character/server/tools";
-import { TOOL_NAME as BROWSER_TOOL } from "../../plugins/moss/plugins/browser/src/schema";
 import { TOOLS as MOCHI_TOOLS } from "../../plugins/mochi-maker/host/tools";
 import { SCENE_TOOLS } from "../../plugins/scene/host/tools";
 import { FILE_TOOLS } from "../../plugins/scene-files/host/tools";
@@ -44,7 +43,6 @@ const PLUGINS = resolve(import.meta.dir, "..", "..", "plugins");
 const SERVERS: Record<string, readonly string[]> = {
   "alpha/stage": STAGE_TOOLS.map((t) => t.name),
   "mochi-maker/editor": MOCHI_TOOLS.map((t) => t.name),
-  "moss/browser/browser": [BROWSER_TOOL],
   "moss/character/figure": FIGURE_TOOLS.map((t) => t.name),
   "moss/plugin-builder/builder": BUILDER_TOOLS.map((t) => t.name),
   "scene/scene": SCENE_TOOLS.map((t) => t.name),
@@ -57,6 +55,9 @@ const SERVERS: Record<string, readonly string[]> = {
   // Named so its tools are checked: never offered where its plugin isn't run, and offered but never called where it is (a
   // call would start its helper app; see `bundledServers` and `startsHelper`). It gets no entry in INPUTS.
   "moss/opensky/opensky": ["js", "js_reset"],
+  // The browser-only OpenSky (Linux and Windows): no helper, so its tools are called, with the harmless
+  // inputs below.
+  "moss/opensky-browser/opensky": ["js", "js_reset"],
 };
 const WEB: ReadonlySet<string> = new Set(WEB_TOOLS.map((t) => t.name));
 /** Servers only a bot is offered: not called in a code session. */
@@ -92,7 +93,10 @@ const INPUTS: Record<string, Record<string, unknown>> = {
   scene_rig: { node: "acceptance-smoke" },
   scene_pose: { node: "acceptance-smoke", settle: true },
   scene_pose_reset: { node: "acceptance-smoke" },
-  [BROWSER_TOOL]: { verb: "tabs" },
+  // OpenSky's js (the browser-only server's harmless call: it writes a line and nothing else; the Mac
+  // OpenSky server is never called, as its call would start its helper app).
+  js: { code: "nodeRepl.write('acceptance smoke')" },
+  js_reset: {},
   WebSearch: { query: "acceptance smoke" },
   WebFetch: { url: `https://${FAKE_PUBLIC_SITE}/article` },
   // It returns a template's files and writes nothing (plugins/moss/plugins/plugin-builder/src/tools.ts).
@@ -304,7 +308,11 @@ export async function bundledToolsStep(ctx: ExampleCtx, session: string, web: tr
   // bundled tool in its code session, and her stage's are proved where she has a tab.
   const botsOnly = servers.filter((s) => BOTS_ONLY.has(s));
   const tools = servers.filter((s) => !BOTS_ONLY.has(s) && !offeredOnly.has(s)).flatMap((s) => SERVERS[s] ?? []);
-  const unoffered = marked.flatMap((s) => (SERVERS[s] ?? []).map((tool) => ({ server: serverOf(s), tool })));
+  // A marked server's tools must not be offered — unless a running server offers the same tool under the same
+  // bridge name: two plugins can share one server name (moss/opensky and moss/opensky-browser both serve
+  // `opensky`, on disjoint platforms), and the offered name carries only that server name, not the plugin.
+  const runningTools = new Set(servers.flatMap((s) => (SERVERS[s] ?? []).map((tool) => `${serverOf(s)}:${tool}`)));
+  const unoffered = marked.flatMap((s) => (SERVERS[s] ?? []).map((tool) => ({ server: serverOf(s), tool }))).filter((u) => !runningTools.has(`${u.server}:${u.tool}`));
   const noInput = tools.filter((t) => INPUTS[t] === undefined);
   if (noInput.length > 0) fail(`no harmless call for ${noInput.join(", ")} (add one to INPUTS)`);
 

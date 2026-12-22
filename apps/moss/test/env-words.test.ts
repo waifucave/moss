@@ -6,7 +6,7 @@ import { describe, expect, test } from "bun:test";
 import { readFileSync, readdirSync, statSync } from "node:fs";
 import { join } from "node:path";
 
-const ROOTS = [join(import.meta.dir, "../../../packages/plugin-sdk/src/ui/daybreak"), join(import.meta.dir, "..", "src", "window"), join(import.meta.dir, "..", "src", "shared")];
+const ROOTS = [join(import.meta.dir, "../../../packages/plugin-sdk/src/ui/start"), join(import.meta.dir, "../../../packages/plugin-sdk/src/ui/daybreak"), join(import.meta.dir, "..", "src", "window"), join(import.meta.dir, "..", "src", "shared")];
 
 function files(dir: string): string[] {
   return readdirSync(dir).flatMap((name) => {

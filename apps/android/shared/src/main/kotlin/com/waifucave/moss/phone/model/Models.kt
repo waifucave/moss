@@ -380,6 +380,16 @@ enum class PairingError { unreadableCode, expired, wordsDoNotMatch, unreachable,
 /** Swift throws the error enums themselves; Kotlin throws them wrapped. */
 class PairingException(val error: PairingError) : Exception(error.name)
 
+/** The code is of an environment this phone is paired with already, and it was reached: nothing to pair. */
+class AlreadyPairedException(val host: PairedComputer) : Exception("already paired")
+
+/**
+ * How it stands with reaching the environment, for the screen that waits for it: what the link's tries came to, never how long
+ * the screen has been up. [CantReach]: several tries over every way known reached nothing (it goes on trying). [NotPaired]: the
+ * environment answers, and says it isn't paired with this phone.
+ */
+enum class LinkReach { Up, Trying, CantReach, NotPaired }
+
 /** What the engine tells a phone as it happens (the `receives` list of the remote allowlist, boiled down to what screens use). */
 /** Only prompt metadata crosses the event and UI state boundaries. */
 data class SecretPrompt(val request: String, val bot: String, val name: String, val purpose: String,

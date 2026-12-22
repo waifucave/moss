@@ -13,11 +13,19 @@ import com.waifucave.moss.phone.ui.Destination
 import com.waifucave.moss.phone.ui.LocalDestination
 import com.waifucave.moss.phone.ui.BotFace
 import com.waifucave.moss.phone.ui.LocalFaceSampleSteps
+import com.waifucave.moss.phone.ui.LocalStartHeld
 import com.waifucave.moss.phone.ui.LocalStill
 import com.waifucave.moss.phone.ui.MossTheme
+import com.waifucave.moss.phone.ui.StartCover
+import com.waifucave.moss.phone.ui.StartLink
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import kotlinx.coroutines.delay
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
@@ -307,6 +315,9 @@ val PICTURES = listOf(
     val launch = FakeLaunch.of(scenario = Scenario.multiHost)
     val name = "daybreak-${phase.name.lowercase()}"
     listOf(moss(name, launch), code(name, launch))
+} + FakeLaunch.of(scenario = Scenario.multiHost).let { listOf(moss("daybreak-unpaired", it), code("daybreak-unpaired", it)) } + listOf(300, 480, 580, 720, 920).flatMap { ms ->
+    val launch = FakeLaunch.of(scenario = Scenario.quiet)
+    listOf(moss("daybreak-connect-$ms", launch), code("daybreak-connect-$ms", launch))
 }
 
 /**
@@ -342,12 +353,28 @@ class PicturesTest(private val picture: Picture, private val dark: Boolean) {
             CompositionLocalProvider(LocalActivityResultRegistryOwner provides compose.activity) {
                 Themed(dark, picture.fontScale) {
                     if (picture.name.contains("-daybreak-") && picture.launch.scenario == Scenario.multiHost) {
-                        val phase = Daybreak.entries.first { it.name.lowercase() == picture.name.substringAfter("-daybreak-") }
+                        val gone = picture.name.endsWith("-unpaired")
+                        val phase = if (gone) Daybreak.Unavailable else Daybreak.entries.first { it.name.lowercase() == picture.name.substringAfter("-daybreak-") }
                         val app = if (picture.code) PhoneApp.code else PhoneApp.moss
                         val destination = Destination(app, sampleClient, PairedComputer("Studio", "Phone"), picture.launch.launch.sample) {}
                         MossTheme(dark) {
                             CompositionLocalProvider(LocalStill provides true, LocalDestination provides destination) {
-                                Connecting(preview = phase)
+                                Connecting(preview = phase, previewGone = gone)
+                            }
+                        }
+                        return@Themed
+                    }
+                    if ("-daybreak-connect-" in picture.name) {
+                        val app = if (picture.code) PhoneApp.code else PhoneApp.moss
+                        MossTheme(dark) {
+                            CompositionLocalProvider(LocalStill provides true, LocalStartHeld provides picture.name.substringAfterLast('-').toFloat()) {
+                                StartCover(app) {
+                                    var linked by remember { mutableStateOf(false) }
+                                    LaunchedEffect(Unit) { delay(100); linked = true }
+                                    StartLink("studio", linked)
+                                    if (!linked) Connecting(preview = Daybreak.Reaching)
+                                    else if (picture.code) MossCodeApp(sampleClient, picture.launch.launch, dark) else MossApp(sampleClient, picture.launch.launch, dark)
+                                }
                             }
                         }
                         return@Themed
