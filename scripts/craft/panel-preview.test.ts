@@ -45,7 +45,7 @@ test("all 23 font group positions have a kit drawing, including seven widget arr
 test("the PDF canvas pairs its own modules even beside the OCR worker", () => {
   const main = ["pdfcraft-web-0a1b.js", "pdfcraft-web-0a1b_bg.wasm"];
   const worker = ["pdfcraft-ocr-worker-1234_loader.js", "pdfcraft-ocr-worker-1234_bg.wasm"];
-  expect(previewFiles("pdfcraft", [...worker, ...main])).toEqual({ glue: main[0], wasm: main[1] });
+  expect(previewFiles("pdfcraft", [...worker, ...main])).toEqual({ glue: main[0]!, wasm: main[1]! });
   expect(() => previewFiles("pdfcraft", worker)).toThrow("expected one");
   expect(() => previewFiles("pdfcraft", [...main, "pdfcraft-web-789c_bg.wasm"])).toThrow("expected one");
   expect(() => previewFiles("pdfcraft", [main[0]!, "pdfcraft-web-789c_bg.wasm"])).toThrow("mismatched");
