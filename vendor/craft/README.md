@@ -259,9 +259,8 @@ upstream's `cargo xtask web` (wasm-bindgen), staged like the Trunk builds.
 
 ### WordCraft, DeckCraft, FilmCraft and EffectCraft (batch 3)
 
-Documents, Slides, Film and Effects keep their own look and title bar: these builds change their icons and take the makers'
-marks out, nothing else. Each takes `0002-theme-name`, its revision's control names (`0004` or, for Documents, `0005`) and
-`0006-moss-disclosures` from craft-libs, and three patches of its own:
+Three patches change these editors' icons and take the makers' marks out; the fourth gives them the Quiet style (below). Each takes `0002-theme-name`, its revision's control names (`0004` or, for Documents, `0005`) and
+`0006-moss-disclosures` from craft-libs, and these patches of its own before it:
 
 - `0001-names-out.patch`: the ArtCraft name, wordmark and mark, the Discord buttons and links and the maker's site are out, as
   `docs/brand/LICENSE-brand.txt` asks of a modified build; the link to the source stays. Documents: `chrome/title_bar.rs`,
@@ -330,6 +329,110 @@ Where Design's commands are now:
 | Help | Help in More |
 | Import report | One line when something in the file is shown differently; otherwise nothing |
 | Size under the selection | While it changes; at rest it is in the options |
+
+### The other eight (`<editor>/patches/*-quiet.patch`)
+
+Each has a `crates/ui-egui/src/quiet.rs` with what it puts in the parts, a `quiet_tests.rs` that craft-build runs, and small
+changes where its own code drew a title bar, a ribbon, a dock or a status bar, or opened a panel beside the work. All of it is
+behind `moss_quiet::hosted`, so the editors' own tests see the editor they were written for. The bar gives up its cells one by one
+in a narrow panel; More then has them. A tool's button takes the tool with one press, and shows the others of its kind with the next.
+
+What is the same everywhere:
+
+| Was | Is |
+| --- | --- |
+| Title bar, file name, quick buttons | The strip: the name with its menu, Undo (and Redo once something was undone), All options, one black button |
+| File menu or File tab | The name's menu; pages of the editor's own about the file open from it too |
+| Menus or ribbon tabs | More, at the end of the bar: every menu, or every tab as a card over the bar |
+| Docked columns | A card, one at the left and one at the right; a sheet from below when narrow. "All panels" lists every one |
+| Status bar | The row at the bottom left: where you are and how large it is shown; what was just done shows for a moment |
+| Start screen, tour, what's new | Not shown by itself |
+| Appearance settings | MOSS's light or dark, live |
+
+Sheets (`gridcraft/patches/0007-quiet.patch`):
+
+| Was | Is |
+| --- | --- |
+| Formula bar | The row over the cells, with the cell's name |
+| Sheet tabs | At the bottom left, and as a list in the left card (rename, colour, hide, order) |
+| Font, fill, number format, alignment, borders | The bubble at the cells for the likely ones; all of them in the options |
+| Insert, Page layout, Formulas, Data, Review, View | More, a card for each |
+| Sum, average and count of a selection | Beside the sheets |
+| Zoom, page views | All options, at its end |
+| Export, print | The black button (Share), which has no link online |
+
+Documents (`wordcraft/patches/0004-quiet.patch`):
+
+| Was | Is |
+| --- | --- |
+| Styles, bold, italic, underline, lists, alignment | The bar; the likely ones also in the bubble at the words |
+| Navigation pane | Outline, the left card |
+| Styles, comments, alt text and the other task panes | The right card |
+| Ribbon tabs, also those of a picture or a table | More, a card for each |
+| Page setup, print and web layout, read mode, rulers | All options, "Page" |
+| Page number, word count, zoom | The row at the bottom left |
+| Export, print | The black button (Share), which has no link online |
+
+Slides (`deckcraft/patches/0004-quiet.patch`):
+
+| Was | Is |
+| --- | --- |
+| Slides at the left | Slides, the left card |
+| Text, shape and picture formatting | The bubble for the likely ones; all of them in the options |
+| Transitions, animations, design | The bar for transitions; a tab each in More |
+| Notes, comments, sorter | The row at the bottom left; More |
+| Present | The black button |
+| Export, print | The name's menu, a page of its own each |
+
+PDF (`pdfcraft/patches/0012-quiet.patch`):
+
+| Was | Is |
+| --- | --- |
+| Pages, bookmarks, attachments, layers and signatures at the side | The left card; its name lists them |
+| All tools at the left | The bar for the likely ones; all of them in the options |
+| A comment's look | The bubble at the comment |
+| Organizing pages | A page of its own with a bar of its own, and Done |
+| Page number, zoom, fit, rotation, two pages | The row at the bottom left; All options, "Page display" |
+| Share | The black button: a copy of the file, or on paper. No link online |
+
+Vector (`vectorcraft/patches/0007-quiet.patch`):
+
+| Was | Is |
+| --- | --- |
+| Tool column | The bar, a kind of tool to a button; More has every tool |
+| Panel rail and panels at the right | The options' card; its name lists the panels |
+| Layers | The left card |
+| Control bar over the drawing, contextual bar | The bubble at what is selected |
+| Fill and stroke at the end of the tools | Two rounds in the bar and in the bubble |
+| Artboard, zoom, rotation | The row at the bottom left |
+| Share, export | The black button (Share), which has no link online |
+
+Photo library (`lightcraft/patches/0016-quiet.patch`):
+
+| Was | Is |
+| --- | --- |
+| Albums, folders, people, search | Library, the left card |
+| Edit, crop, masking, healing, presets, info, versions at the right | The bar for the likely ones; one card at the right that changes |
+| Grid, one photo, compare, survey | The bar |
+| Stars, flags | The bubble at the picked photo in the grid; Rate in the bar for a photo alone |
+| Strip of photos | A card along the bottom, off until asked for (`view.filmstrip`) |
+| Sorting, thumbnail size, zoom | The row at the bottom left |
+| Add photos, back up, restore, slideshow | The name's menu |
+| Export, contact sheet, print | The black button (Share). What the editor's own windows export is saved where the person says |
+
+Video (`filmcraft/patches/0004-quiet.patch`) and Motion (`effectcraft/patches/0004-quiet.patch`) keep a timeline as one card along the bottom:
+
+| Was | Is |
+| --- | --- |
+| Timeline with headers, ruler, mix row (Video), outline, switches, columns (Motion) | A small one with the clips or layers alone; the button at its right end shows the whole one |
+| Tools at the side or the top | The bar; every tool in More |
+| A tool's own options (Motion: fill, stroke, puppet, roto brush, snapping) | A row over the bar while that tool is in hand |
+| Project and media | Media, the left card; "Whole project" opens the panel |
+| Source, effect controls, color, sound, text, render queue and every other panel | The right card; its name lists them |
+| Transport and picture controls | Play is on the timeline; the rest in More, "Playback and view" |
+| Several compositions (Motion) | Their list beside the time |
+| Export | The black button: Video's small export card, with every setting in the name's menu; Motion's card with a video, a moving picture, a picture of this moment and the render queue |
+| Home (Motion) | More, "Start page" |
 
 ## What ships, and the credit
 
