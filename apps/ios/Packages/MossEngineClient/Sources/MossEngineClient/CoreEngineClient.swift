@@ -80,7 +80,7 @@ public actor CoreEngineClient: EngineClient {
     private var generation = 0
     /// The connection being opened, and on which core: a second caller waits for it instead of opening another (two links
     /// of one phone take turns replacing each other at the environment).
-    private var opening: (core: CoreLink, task: Task<ConnectionLink?, Never>)?
+    private var opening: (core: CoreLink, task: Task<Void, Never>)?
     /// The app is in front of the person (`inFront`).
     private var inView = true
     private var network: NWPathMonitor?
@@ -293,14 +293,17 @@ public actor CoreEngineClient: EngineClient {
 
     private func connect(_ core: CoreLink, _ c: LinkComputer) async {
         guard conn == nil else { return }
-        if let opening, opening.core === core { _ = await opening.task.value; return }
-        let name = clientName
-        let task = Task { try? await core.connect(computerId: c.id, clientName: name, areas: ["approvals", "bots", "sessions", "agents", "computers", "screen"]) }
+        if let opening, opening.core === core { await opening.task.value; return }
+        // The task sets the connection itself, so whoever waited for it finds it there.
+        let task = Task { await open(core, c) }
         opening = (core, task)
-        let opened = await task.value
+        await task.value
         if let now = opening, now.core === core { opening = nil }
+    }
+
+    private func open(_ core: CoreLink, _ c: LinkComputer) async {
         do {
-            guard let link = opened else { log.notice("link: it couldn't be opened"); return }
+            let link = try await core.connect(computerId: c.id, clientName: clientName, areas: ["approvals", "bots", "sessions", "agents", "computers", "screen"])
             // Another environment was chosen while this one's was opened.
             guard self.core === core, conn == nil else { link.disconnect(); return }
             link.inFront(inView)
@@ -330,7 +333,7 @@ public actor CoreEngineClient: EngineClient {
                     await server.stop()
                 }
             }
-        }
+        } catch { log.notice("link: it couldn't be opened") }
     }
 
     /// The phone moved to another network, or got one back: dialled now instead of at the next try.
