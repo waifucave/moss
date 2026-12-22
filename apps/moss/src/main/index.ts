@@ -21,6 +21,7 @@ import { InstallGate, MOSS_APP_FEED_PREFIX, startUpdater, type Updater } from "@
 import { AppLog, appLogPath, LineLimiter, MOSS_APP_LOG_FILE } from "@waifucave/moss-app-release/app-log";
 import { appOwnLoad, StallWatch } from "@waifucave/moss-app-release/stall-watch";
 import { installGpuGuard, nodeGpuFiles } from "@waifucave/moss-app-release/gpu-guard";
+import { keepLastLook, readLastLook } from "@waifucave/moss-app-release/last-look";
 import { StartClock } from "@waifucave/moss-app-release/start-time";
 import { devCopyOf, devCopyTitle } from "@waifucave/moss-app-release/dev-copy";
 import { WINDOW_PAUSED_CHANNEL, WINDOW_PAUSED_SYNC_CHANNEL, WindowPauseTracker } from "@waifucave/moss-app-release/window-pause";
@@ -563,6 +564,7 @@ async function openWindow(): Promise<BrowserWindow> {
     return mainWindow;
   }
   windowSession ??= session.fromPartition(WINDOW_PARTITION);
+  if (!headless && !themeHeard) nativeTheme.themeSource = readLastLook(app.getPath("userData"));
   // A test-marked headless run draws offscreen (a never-shown window paints nothing, and a card's visibility reading would
   // never say it shows); a real headless run is never one a person presses in.
   const offscreen = args.render !== undefined || args.smoke !== undefined || args.idleMeasure !== undefined || ((typeof __MOSS_TEST_BUILD__ === "string") && headless);
@@ -688,9 +690,13 @@ function startGlassSeam(): void {
   }
 }
 
+/** Until the engine says the look, a window opens in the last one it said (last-look.ts). */
+let themeHeard = false;
 /** The person's look on this window: the window's colour scheme (its `prefers-color-scheme`, which window.css follows) and
  *  the backing drawn behind it match. The test build's seam, when it is on, decides instead. */
 function applyTheme(theme: "light" | "dark" | "system"): void {
+  themeHeard = true;
+  if (!headless) keepLastLook(app.getPath("userData"), theme);
   if (appearanceSeamOn() || (typeof __MOSS_TEST_BUILD__ === "string" && renderTheme.held !== undefined)) return;
   nativeTheme.themeSource = theme;
   const w = mainWindow;

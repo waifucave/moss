@@ -297,7 +297,8 @@ final class FakeConnection: ConnectionLink, @unchecked Sendable {
         return FakeTabWatch(pieces: [.config(codec: .jpeg, width: 10, height: 10, codecString: "jpeg")])
     }
     var disconnected = 0
-    func state() -> LinkState { .up }
+    var linkState: LinkState = .up
+    func state() -> LinkState { linkState }
     func networkChanged() {}
     func disconnect() { lock.withLock { disconnected += 1 } }
 }
@@ -329,13 +330,25 @@ final class FakeCore: CoreLink, @unchecked Sendable {
     var deviceName: String { "iPhone" }
     func pairedComputers() throws -> [LinkComputer] { computers }
     func beginPairing(qr: String, app: LinkApp) async throws -> PairingLink {
+        if let refuses { throw refuses }
         guard let next = nextPairingComputer else { throw LinkError.invalid("not a code") }
         return FakePairing(computerName: next.name) { [weak self] in
             self?.computers.append(next)
             return next
         }
     }
-    func connect(computerId: String, clientName: String, areas: [String]) async throws -> ConnectionLink { conn }
+    /// Connections opened, each after `opensIn`.
+    var connects = 0
+    var opensIn: Duration = .zero
+    func connect(computerId: String, clientName: String, areas: [String]) async throws -> ConnectionLink {
+        connects += 1
+        if opensIn > .zero { try? await Task.sleep(for: opensIn) }
+        return conn
+    }
+    /// The codes handed to it, and what it answers a pairing with instead of showing words.
+    var codes: [String] = []
+    var refuses: LinkError?
+    func pairedByCode(_ qr: String) throws -> LinkComputer? { codes.append(qr); return computers.first }
     func forgetComputer(_ id: String) throws { computers.removeAll { $0.id == id } }
     func shutdown() async { shutdowns += 1 }
 }
@@ -1022,6 +1035,135 @@ final class ClientTests: XCTestCase {
         XCTAssertEqual(store.lock.withLock { store.fullWipes }, 1, "removing the last host wipes the entire Keychain service")
         let noHosts = await c.hosts()
         XCTAssertTrue(noHosts.isEmpty)
+    }
+
+    /// The store of an app that may hold several environments, as the first-connection rows use it.
+    private final class Shelf: @unchecked Sendable {
+        let lock = NSLock()
+        var index: Data?
+        var cores: [String: FakeCore] = [:]
+        var wiped: [String] = []
+        /// What a core made for a new prefix can pair with.
+        var next: LinkComputer?
+        var refuses: LinkError?
+        func factory(codeOf id: String?) -> CoreFactory {
+            var f = CoreFactory(
+                makeForPrefix: { p in
+                    self.lock.withLock {
+                        if let c = self.cores[p] { return c }
+                        let c = FakeCore(FakeConnection(), computers: [], nextPairingComputer: self.next)
+                        c.refuses = self.refuses
+                        self.cores[p] = c
+                        return c
+                    }
+                },
+                wipePrefix: { p in self.lock.withLock { self.wiped.append(p); self.cores[p] = nil } },
+                wipeStore: { self.lock.withLock { self.index = nil; self.cores = [:] } },
+                loadIndex: { self.lock.withLock { self.index } },
+                saveIndex: { d in self.lock.withLock { self.index = d } },
+                deleteIndex: { self.lock.withLock { self.index = nil } })
+            f.environmentOfCode = { _ in id }
+            return f
+        }
+    }
+    private static let code = "moss:1:ABCDEFGHIJKLMNOPQRSTUVWX"
+
+    func testEveryoneWhoAsksWhileTheLinkOpensSharesOneConnection() async throws {
+        let (c, core) = client(FakeConnection())
+        core.opensIn = .milliseconds(200)
+        async let a: Void = c.start()
+        async let b = c.pairedComputer
+        async let d = c.bots()
+        async let e = c.sessions()
+        _ = await (a, b); _ = try await (d, e)
+        XCTAssertEqual(core.connects, 1, "two links of one phone would take turns replacing each other")
+        XCTAssertEqual(core.conn.disconnected, 0)
+    }
+
+    func testTheCodeOfAnEnvironmentAlreadyPairedReachesItAndPairsNothing() async throws {
+        let shelf = Shelf()
+        let studio = FakeCore(FakeConnection(), computers: [LinkComputer(id: "c_studio", name: "Studio", app: .moss, pairedAt: 1)])
+        shelf.cores[""] = studio
+        let c = CoreEngineClient(factory: shelf.factory(codeOf: "c_studio"), app: .moss)
+        let model = await PairingModel(client: c, app: .moss)
+        _ = await c.hosts()
+        // Its link is down: the code says where it is now, and the link opens again from there.
+        studio.conn.linkState = .down
+        await c.start()
+        let opened = studio.connects
+        Task { try? await Task.sleep(for: .milliseconds(300)); studio.conn.linkState = .up }
+        do { _ = try await c.beginPairing(code: Self.code); XCTFail("nothing to pair") }
+        catch let e as AlreadyPaired { XCTAssertEqual(e.host.id, "default") }
+        XCTAssertEqual(studio.codes, [Self.code])
+        XCTAssertEqual(studio.connects, opened + 1)
+        let hosts = await c.hosts()
+        XCTAssertEqual(hosts.map(\.name), ["Studio"])
+        XCTAssertEqual(shelf.wiped, [])
+        // The screen goes on as after a pairing.
+        await model.scanned(Self.code)
+        let step = await model.step
+        guard case .paired(let host) = step else { return XCTFail("\(step)") }
+        XCTAssertEqual(host.id, "default")
+    }
+
+    func testPairingAgainTakesTheEarlierEntrysPlace() async throws {
+        let shelf = Shelf()
+        let old = FakeCore(FakeConnection(), computers: [LinkComputer(id: "c_studio", name: "Studio", app: .moss, pairedAt: 1)])
+        // The environment no longer knows the earlier pairing.
+        old.conn.linkState = .unpaired
+        shelf.cores[""] = old
+        shelf.next = LinkComputer(id: "c_studio", name: "Studio", app: .moss, pairedAt: 2)
+        let c = CoreEngineClient(factory: shelf.factory(codeOf: "c_studio"), app: .moss)
+        _ = await c.hosts()
+        let proposal = try await c.beginPairing(code: Self.code)
+        XCTAssertEqual(shelf.wiped, [], "the earlier pairing stays until the new one is made")
+        let again = try await c.confirmPairing(proposal)
+        XCTAssertEqual(again.id, "default", "the same entry, with what the person set for it")
+        let hosts = await c.hosts()
+        XCTAssertEqual(hosts.map(\.name), ["Studio"])
+        XCTAssertEqual(hosts.map(\.isActive), [true])
+        XCTAssertEqual(shelf.wiped, [""], "the earlier pairing's keys go")
+        // The next start finds the new pairing.
+        let next = CoreEngineClient(factory: shelf.factory(codeOf: "c_studio"), app: .moss)
+        let found = await next.pairedComputer
+        XCTAssertEqual(found?.id, "default")
+    }
+
+    func testAnEnvironmentPairedTwiceBecomesItsNewestPairing() async throws {
+        let shelf = Shelf()
+        shelf.cores[""] = FakeCore(FakeConnection(), computers: [LinkComputer(id: "c_studio", name: "Studio", app: .moss, pairedAt: 1)])
+        shelf.cores["host:b:"] = FakeCore(FakeConnection(), computers: [LinkComputer(id: "c_other", name: "Studio", app: .moss, pairedAt: 2)])
+        shelf.cores["host:c:"] = FakeCore(FakeConnection(), computers: [LinkComputer(id: "c_studio", name: "Studio", app: .moss, pairedAt: 3)])
+        // As an earlier build kept it: the first entry has no environment id, and it is the one used last.
+        shelf.index = Data(#"{"slots":[{"id":"default","prefix":"","name":"Studio","deviceName":"iPhone"},{"id":"b","prefix":"host:b:","name":"Studio","deviceName":"iPhone","environmentID":"c_other"},{"id":"c","prefix":"host:c:","name":"Studio","deviceName":"iPhone","environmentID":"c_studio"}],"activeId":"default"}"#.utf8)
+        let c = CoreEngineClient(factory: shelf.factory(codeOf: nil), app: .moss)
+        let hosts = await c.hosts()
+        XCTAssertEqual(hosts.map(\.id), ["b", "c"])
+        XCTAssertEqual(hosts.map(\.isActive), [false, true])
+        XCTAssertEqual(shelf.wiped, [""])
+    }
+
+    func testTwoEnvironmentsWithOneNameAreToldApart() async throws {
+        let shelf = Shelf()
+        shelf.cores[""] = FakeCore(FakeConnection(), computers: [LinkComputer(id: "c_a", name: "Studio", app: .moss, pairedAt: 1)])
+        shelf.next = LinkComputer(id: "c_b", name: "Studio", app: .moss, pairedAt: 2)
+        let c = CoreEngineClient(factory: shelf.factory(codeOf: "c_b"), app: .moss)
+        _ = await c.hosts()
+        let added = try await c.confirmPairing(try await c.beginPairing(code: Self.code))
+        XCTAssertEqual(added.name, "Studio 2")
+        let hosts = await c.hosts()
+        XCTAssertEqual(hosts.map(\.name), ["Studio", "Studio 2"])
+        XCTAssertEqual(shelf.wiped, [], "another environment, whatever its name: nothing of the first goes")
+        let first = try await c.selectHost(id: "default")
+        XCTAssertEqual(first.name, "Studio")
+    }
+
+    func testAnEnvironmentThatTurnsTheCodeAwayIsNotCalledUnreachable() async throws {
+        let shelf = Shelf()
+        shelf.refuses = .refused("the computer isn't showing this pairing")
+        let c = CoreEngineClient(factory: shelf.factory(codeOf: nil), app: .moss)
+        do { _ = try await c.beginPairing(code: Self.code); XCTFail("refused") }
+        catch let e as PairingError { XCTAssertEqual(e, .expired) }
     }
 
     func testKeychainNamesAndDeleteMatchingOnlyRemovesMatchingPrefix() throws {
