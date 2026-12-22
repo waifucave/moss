@@ -12,6 +12,7 @@
 import { mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { LOCAL_PROVIDER_ID, setLocalModel } from "./address";
+import { attachedPicture } from "./pictures";
 import { localModelFolders } from "./where";
 import { localEngineSdk, type LocalEngine, type LocalEngineDoor, type LocalEngineOptions } from "./sdk";
 
@@ -92,7 +93,7 @@ export class LocalModelService {
       await this.#engine?.stop();
       return;
     }
-    this.#door ??= await localEngineSdk()!.openLocalEngineDoor(this.#engine!);
+    this.#door ??= await localEngineSdk()!.openLocalEngineDoor(this.#engine!, { picture: attachedPicture });
     setLocalModel({ model: now.model, name: now.name, baseUrl: this.#door.baseUrl });
   }
 

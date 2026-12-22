@@ -366,18 +366,21 @@ if (HAS_LOCAL_ENGINE) describeWithEmbeddedRuntime("a bot on the local model, thr
     await d.stop();
   }, 60_000);
 
-  test("sees a picture the person attached: told a short name for it, which its Read finds the file by", async () => {
+  test("sees a picture the person attached: the picture itself is in their message, never its path", async () => {
     const f = fakeLocalModel();
     await f.service.apply();
     const d = driverFor(temp());
     const path = join(import.meta.dir, "note.png");
     await d.turn({ from: "user", text: "what does [Image #1] say?", images: [{ n: 1, path }] } as never, control());
-    const asked = f.asked();
-    expect(JSON.stringify(asked[0]!.messages)).toContain("Read attached-picture-1.png to see it");
-    expect(JSON.stringify(asked[0]!.messages)).not.toContain(path);
-    const seen = asked.at(-1)!.messages.flatMap((m) => Array.isArray(m.content) ? m.content as { type: string; image_url?: { url: string } }[] : []).filter((p) => p.type === "image_url");
-    expect(seen).toHaveLength(1);
-    expect(seen[0]!.image_url!.url).toBe(`data:image/png;base64,${readFileSync(path).toString("base64")}`);
+    await d.turn(user("and who is it for?"), control());
+    for (const ask of f.asked()) {
+      const said = JSON.stringify(ask.messages);
+      expect(said).not.toContain("note.png");
+      expect(said).not.toContain("[[picture:");
+      const first = ask.messages.find((m) => m.role === "user")!.content as { type: string; text?: string; image_url?: { url: string } }[];
+      expect(first.filter((p) => p.type === "image_url").map((p) => p.image_url!.url)).toEqual([`data:image/png;base64,${readFileSync(path).toString("base64")}`]);
+    }
+    expect(f.asked()).toHaveLength(2);
     await d.stop();
   }, 60_000);
 

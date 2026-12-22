@@ -3,6 +3,7 @@
 import { homedir } from "node:os";
 import { readMemoryIndex } from "../bots/prompt";
 import type { SmallSession } from "../runtime-sdk/turn-loop/driver";
+import { attachPicture } from "./pictures";
 import { earlierBlock, earlierMessages, fittedResult, RENEW_AT_TOKENS, SMALL_CORE_TOOLS, SMALL_TOOL_WORDS, SMALL_TOOLS, smallPrompt } from "./profile";
 
 export function smallSession(o: { home: string; os: "macos" | "windows" | "linux"; records(sessionId: string): readonly { type: string }[] }): SmallSession {
@@ -20,7 +21,7 @@ export function smallSession(o: { home: string; os: "macos" | "windows" | "linux
     tools: SMALL_TOOLS,
     toolWords: SMALL_TOOL_WORDS,
     coreTools: SMALL_CORE_TOOLS,
-    picture: (n, name) => `[Image #${n} is the picture ${name}. Read ${name} to see it.]`,
+    picture: (n, path) => `[Image #${n}]: ${attachPicture(path)}`,
     earlier: (ctx) => {
       try { return earlierBlock(earlierMessages(o.records(ctx.sessionId))); } catch { return undefined; }
     },

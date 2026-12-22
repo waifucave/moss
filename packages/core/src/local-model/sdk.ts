@@ -31,7 +31,8 @@ export interface LocalEngineOptions {
 
 interface EngineSdk {
   createLocalEngine(o: LocalEngineOptions): LocalEngine;
-  openLocalEngineDoor(engine: LocalEngine): Promise<LocalEngineDoor>;
+  openLocalEngineDoor(engine: LocalEngine, o?: { picture?(name: string): Promise<{ mediaType: string; data: string } | undefined> }): Promise<LocalEngineDoor>;
+  localPictureMark(name: string): string;
   readLocalEngineFiles(dir: string): unknown | undefined;
 }
 
