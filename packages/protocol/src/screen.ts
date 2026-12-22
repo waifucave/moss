@@ -145,6 +145,9 @@ export type ScreenDisplay = z.infer<typeof ScreenDisplay>;
 export const ScreenOs = z.enum(["macos", "windows", "linux"]);
 export type ScreenOs = z.infer<typeof ScreenOs>;
 
+/** The lines a viewer shows under "When no one is there": the computer's own fixed sentences about itself. */
+export const ScreenAway = z.array(utf16(256, 1)).max(8);
+
 const Point = z.number().finite().min(-1_000_000).max(1_000_000);
 const Button = z.enum(["left", "right", "middle"]);
 const Modifier = z.enum(["shift", "control", "option", "command"]);
@@ -193,6 +196,10 @@ export const ScreenControlStats = z.object({
   kbps: z.number().int().min(0),
   maxKbps: z.number().int().min(0),
   limit: ScreenLimit.optional(),
+  /** The screen is locked: the pictures are of the lock screen, where the person may type their password as they would there. */
+  locked: z.literal(true).optional(),
+  /** Another user's session is on that screen: nothing of this one can be seen until it is switched back. */
+  otherUser: z.literal(true).optional(),
   /** Where the time goes there, the last second's means: from the screen's change to the encoded picture, and from sending a picture to its ack. */
   encodeMs: z.number().finite().min(0).optional(),
   roundMs: z.number().finite().min(0).optional(),
@@ -231,7 +238,7 @@ export const SCREEN_LINK_METHODS = {
   screenDisplays: defineMethod({
     name: "screen.displays", owner: "L", roles: ["remote", "peer"], noSessions: true,
     params: z.object({}),
-    result: z.object({ displays: z.array(ScreenDisplay).max(64), /** Why the list is empty, when it is empty for a reason. */ reason: utf16(256).optional(), /** The computer's own kind, from the engine's platform; a computer that doesn't say is read as a Mac. */ os: ScreenOs.optional() }),
+    result: z.object({ displays: z.array(ScreenDisplay).max(64), /** Why the list is empty, when it is empty for a reason. */ reason: utf16(256).optional(), /** The computer's own kind, from the engine's platform; a computer that doesn't say is read as a Mac. */ os: ScreenOs.optional(), /** What can't be done from elsewhere while no one is at this computer, one plain sentence each. */ away: ScreenAway.optional() }),
     doc: "This computer's displays another of the person's devices may watch.",
   }),
   screenWatch: defineMethod({
@@ -296,7 +303,7 @@ export const SCREEN_REMOTE_METHODS = {
   screenRemoteDisplays: defineMethod({
     name: "screen.remote.displays", owner: "L", roles: ["app"], userOnly: true,
     params: z.object({ computer: RemoteComputer }),
-    result: z.object({ displays: z.array(ScreenDisplay).max(64), reason: utf16(256).optional(), os: ScreenOs.optional() }),
+    result: z.object({ displays: z.array(ScreenDisplay).max(64), reason: utf16(256).optional(), os: ScreenOs.optional(), away: ScreenAway.optional() }),
     doc: "The displays of another of the person's computers, asked through this one (the app's own engine).",
   }),
   screenRemoteWatch: defineMethod({

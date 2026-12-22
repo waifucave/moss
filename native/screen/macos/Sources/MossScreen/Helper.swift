@@ -13,6 +13,7 @@ final class Helper: @unchecked Sendable {
     private let work = DispatchQueue(label: "moss-screen.work", autoreleaseFrequency: .workItem)
     private let injector = InputInjector()
     private let cursors = CursorTracker()
+    private let awake = Awake()
     private var cursorTimer: DispatchSourceTimer?
     private var statsTimer: DispatchSourceTimer?
 
@@ -35,6 +36,9 @@ final class Helper: @unchecked Sendable {
     private var lastPBNs: UInt64 = 0
     /// The last picture has not been encoded: as many are out as the link takes. It, or a newer one, goes when an ack makes room.
     private var waiting = false
+    /// What the capture was started with, to start it again.
+    private var captureFps = 60
+    private var captureDisplay = CGMainDisplayID()
     private var configSent = false
     private var width = 0, height = 0
     private var sent = 0, bytesSent = 0, keyframes = 0, busy = 0
@@ -89,6 +93,8 @@ final class Helper: @unchecked Sendable {
         }
         switch op {
         case "displays":
+            // A Mac whose only display sleeps may list none: it is woken for the list.
+            if DisplayInfo.list().isEmpty { awake.ensureAwake() }
             send(event: ["ev": "displays", "displays": DisplayInfo.list().map { $0.json }])
         case "encoders":
             let list = H264Encoder.list().filter { $0.codec == "avc1" }
@@ -168,9 +174,13 @@ final class Helper: @unchecked Sendable {
             send(event: ["ev": "stopped", "reason": "permission"])
             return
         }
+        // The display wakes for the person watching and stays on while they do.
+        awake.ensureAwake()
+        awake.hold()
         let infos = DisplayInfo.list()
         let wantedID = UInt32(JSONWire.number(m["display"]) ?? Double(CGMainDisplayID()))
         guard let d = infos.first(where: { $0.id == wantedID }) else {
+            awake.release()
             send(event: ["ev": "error", "message": "no display \(wantedID)"])
             return
         }
@@ -191,6 +201,7 @@ final class Helper: @unchecked Sendable {
                 do { enc = try H264Encoder(width: w, height: h, bitrate: startKbps * 1000, fps: fps, encoderID: wantedEncoder) }
                 catch { enc = try H264Encoder(width: w, height: h, bitrate: startKbps * 1000, fps: fps) }
             } catch {
+                awake.release()
                 send(event: ["ev": "error", "message": "the encoder could not start: \(error)"])
                 send(event: ["ev": "stopped", "reason": "failed"])
                 return
@@ -214,21 +225,11 @@ final class Helper: @unchecked Sendable {
             guard let self = self else { return }
             self.lock.lock(); self.tsByIndex[index] = nil; self.lock.unlock()
         }
-        // The system ends the capture by itself (a display unplugged, a sleep, an error): the stream stops with `ended` and
-        // `stopped`, so no viewer waits on frames that will never come. A stream already replaced is left alone.
-        // A declined or still pending permission (macOS asks again about once a month) is its own reason, `permission`.
-        cap.onFailure = { [weak self, weak cap] error in
-            guard let self = self, let cap = cap else { return }
-            let reason = Permissions.isPermissionError(error) ? "permission" : "failed"
-            self.ctrl.async {
-                self.lock.lock(); let same = self.capture === cap; self.lock.unlock()
-                if same { self.stopStream(reason: reason) }
-            }
-        }
+        captureFps = isStills ? 2 : fps
+        captureDisplay = d.id
+        followFailure(of: cap)
         do {
-            _ = try Blocking.run { try await cap.start(displayID: d.id, fps: isStills ? 2 : fps, queueDepth: isStills ? 3 : 4, size: (w, h)) { [weak self] pb, arrived in
-                self?.captured(pb, arrivedNs: arrived)
-            } }
+            try begin(cap)
         } catch {
             let permission = Permissions.isPermissionError(error)
             if !permission { send(event: ["ev": "error", "message": "capture could not start: \(error.localizedDescription)"]) }
@@ -242,6 +243,45 @@ final class Helper: @unchecked Sendable {
         startStatsTimer()
     }
 
+    private func begin(_ cap: ScreenCapture) throws {
+        let (display, fps, size, few) = (captureDisplay, captureFps, (width, height), stills)
+        _ = try Blocking.run { try await cap.start(displayID: display, fps: fps, queueDepth: few ? 3 : 4, size: size) { [weak self] pb, arrived in
+            self?.captured(pb, arrivedNs: arrived)
+        } }
+    }
+
+    /// The system ends the capture by itself (a display unplugged, a sleep, an error): it is started again for a while, in the same stream, so a
+    /// display that slept or a screen that was being locked goes on for its viewers. When that fails the stream stops with `ended` and
+    /// `stopped`, so no viewer waits on frames that will never come. A stream already replaced is left alone.
+    /// A declined or still pending permission (macOS asks again about once a month) is its own reason, `permission`, and is not tried again.
+    private func followFailure(of cap: ScreenCapture) {
+        cap.onFailure = { [weak self, weak cap] error in
+            guard let self = self, let cap = cap else { return }
+            self.ctrl.async { self.again(after: error, of: cap, tries: 0) }
+        }
+    }
+
+    private static let captureTries = 10
+
+    private func again(after error: Error, of cap: ScreenCapture, tries: Int) {
+        lock.lock(); let same = running && capture === cap; lock.unlock()
+        guard same else { return }
+        if Permissions.isPermissionError(error) { stopStream(reason: "permission"); return }
+        guard tries < Helper.captureTries else {
+            send(event: ["ev": "error", "message": "the capture ended: \(error.localizedDescription)"])
+            stopStream(reason: "failed")
+            return
+        }
+        awake.ensureAwake(seconds: 1)
+        let next = ScreenCapture()
+        followFailure(of: next)
+        lock.lock(); capture = next; wantKey = true; lock.unlock()
+        do { try begin(next) } catch {
+            // Off this queue meanwhile, so a stop is taken between two tries.
+            ctrl.asyncAfter(deadline: .now() + 1) { [self] in again(after: error, of: next, tries: tries + 1) }
+        }
+    }
+
     private func stopStream(reason: String) {
         lock.lock()
         let was = running
@@ -251,6 +291,7 @@ final class Helper: @unchecked Sendable {
         lock.unlock()
         statsTimer?.cancel(); statsTimer = nil
         stillsTimer?.cancel(); stillsTimer = nil
+        if reason != "restarted" { awake.release() }
         guard was else { return }
         if let cap = cap { _ = try? Blocking.run { await cap.stop() } }
         enc?.finish()
@@ -396,6 +437,10 @@ final class Helper: @unchecked Sendable {
                                 "keyframes": keyframes, "dropped": p.dropped, "lowered": p.lowered, "raised": p.raised,
                                 "rttMs": p.rttMs, "outstanding": p.outstanding, "busy": busy,
                                 "captured": c.delivered, "skippedEmpty": c.skippedEmpty, "dirty": c.lastDirty, "statuses": c.statusCounts]
+        // What a viewer sees may be the lock screen, or nothing of this session while another user's is on the screen.
+        let session = LoginSession.current()
+        if session.locked { e["locked"] = true }
+        if !session.onScreen { e["away"] = true }
         if encodedCount > 0 { e["encodeMs"] = (encodedMs / Double(encodedCount) * 10).rounded() / 10 }
         encodedCount = 0; encodedMs = 0
         lock.unlock()

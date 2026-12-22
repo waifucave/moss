@@ -30,6 +30,12 @@ const LIMIT_WORDS: Record<ScreenLimit | "viewer", string> = {
   viewer: "This window can't keep up",
 };
 
+/** What to say when that screen doesn't show the person's desktop. */
+export function sessionLine(session: "locked" | "otherUser", controlling: boolean): string {
+  if (session === "otherUser") return "Another user is on that screen.";
+  return controlling ? "Locked. Type its password as you would there." : "Locked. Take over to type its password.";
+}
+
 /** The line a view shows: "31 pictures a second · 45 ms · 2880 × 1800 · Direct". */
 export function numbersLine(n: ViewerNumbers): string {
   const fps = n.fps > 0 && n.fps < 10 ? Math.round(n.fps * 10) / 10 : Math.round(n.fps);

@@ -4,7 +4,7 @@
 // on a slow relay, which the panel says); the pointer, wheel, keys and typed text go to the computer as the person's own input in the display's
 // points. What is held is let go when the focus leaves or the panel is hidden, and the session ends on both computers when the panel goes away.
 import { usePluginApi, useCore } from "@waifucave/moss-plugin-sdk/ui";
-import { cursorTransform, displayPoint, limitLine, numbersLine, RELAY_NOTICE, wheelPixels, type CursorShape, type Picture, type ViewerNumbers, type ViewerState } from "@waifucave/moss-plugin-sdk/screen-viewer";
+import { cursorTransform, displayPoint, limitLine, numbersLine, RELAY_NOTICE, sessionLine, wheelPixels, type CursorShape, type Picture, type ViewerNumbers, type ViewerState } from "@waifucave/moss-plugin-sdk/screen-viewer";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { readDisplays, startSession, type SessionHooks, type SessionView } from "./session";
@@ -32,6 +32,7 @@ export function ScreenPanel({ props, sources }: ScreenEntryProps & { sources?: S
   const [computer, setComputer] = useState<string | undefined>(undefined);
   const [revision, refresh] = useState(0);
   const [displays, setDisplays] = useState<Display[] | { why: string } | undefined>(undefined);
+  const [away, setAway] = useState<string[]>([]);
   const [controlling, setControlling] = useState(false);
   const [starting, setStarting] = useState(false);
   const [said, setSaid] = useState<string | undefined>(undefined);
@@ -61,6 +62,7 @@ export function ScreenPanel({ props, sources }: ScreenEntryProps & { sources?: S
     let live = true;
     void readDisplays(core, computer).then((r) => {
       if (!live) return;
+      setAway(r.ok ? r.away ?? [] : []);
       setDisplays(r.ok ? (r.displays.length > 0 ? r.displays : { why: r.reason ?? `${computer} has no display to watch.` }) : { why: r.why });
     });
     return () => { live = false; };
@@ -170,6 +172,12 @@ export function ScreenPanel({ props, sources }: ScreenEntryProps & { sources?: S
                   ))}
                 </ul>
               ) : null}
+              {Array.isArray(displays) && away.length > 0 ? (
+                <div className="cl-screen__away" data-screen-away>
+                  <span>When no one is there</span>
+                  <ul>{away.map((line) => <li key={line}>{line}</li>)}</ul>
+                </div>
+              ) : null}
               {said !== undefined ? <p className="cl-screen__note cl-screen__note--error" role="status" data-screen-said>{said}</p> : null}
             </div>
           ) : null}
@@ -178,6 +186,7 @@ export function ScreenPanel({ props, sources }: ScreenEntryProps & { sources?: S
       {shown !== undefined && state !== undefined ? (
         <>
           {state.relayed ? <p className="cl-screen__note" role="status" data-relay-notice>{RELAY_NOTICE}</p> : null}
+          {state.session !== undefined && state.phase === "live" ? <p className="cl-screen__note" role="status" data-screen-session={state.session}>{sessionLine(state.session, controlling)}</p> : null}
           {state.notice !== undefined ? <p className="cl-screen__note" role="status" data-screen-notice>{shown.computer} — {state.notice}</p> : null}
           <div
             ref={box} className="cl-screen__view" role="group" aria-label={`${shown.computer}'s screen${controlling ? ", you can click and type on it" : ", viewing only"}`} data-screen-view data-phase={state.phase}

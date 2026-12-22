@@ -162,3 +162,25 @@
   min-width: 0;
   font-variant-numeric: tabular-nums;
 }
+
+.cl-screen__away {
+  display: flex;
+  flex-direction: column;
+  gap: var(--moss-space-xs);
+  padding-top: var(--moss-space-m);
+  color: var(--moss-color-text-muted);
+  font-size: var(--moss-font-size-label);
+}
+
+.cl-screen__away > span {
+  color: var(--moss-color-text-secondary);
+}
+
+.cl-screen__away ul {
+  display: flex;
+  flex-direction: column;
+  gap: var(--moss-space-xs);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}

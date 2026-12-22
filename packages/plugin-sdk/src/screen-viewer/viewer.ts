@@ -59,6 +59,8 @@ export interface ViewerState {
   message?: string;
   /** The computer's one plain line for the person, said once when input reached it and it couldn't act on it (control needs Accessibility there). */
   notice?: string;
+  /** What is on that screen now, when it is not the person's desktop: its lock screen, or another user's session. */
+  session?: "locked" | "otherUser";
 }
 
 export interface ViewerOptions {
@@ -197,10 +199,16 @@ export class ScreenViewer {
       else if (f.kind === "frame") this.#frame(f.key, f.timestamp, f.data);
       else if (f.kind === "event") this.#event(f.event);
       else if (f.kind === "notice") this.#set({ notice: f.text });
-      else if (f.kind === "stats") this.#stats = f.stats;
+      else if (f.kind === "stats") this.#told(f.stats);
       else if (f.kind === "mark") { if (this.#mark?.id === f.mark.id) this.#mark.at = f.mark.at; }
       else this.#end(f.ended);
     }
+  }
+
+  #told(stats: ScreenControlStats): void {
+    this.#stats = stats;
+    const session = stats.otherUser === true ? "otherUser" : stats.locked === true ? "locked" : undefined;
+    if (session !== this.#state.session) this.#set({ session });
   }
 
   /** The downlink finished or broke without an `ended` frame. */
@@ -209,8 +217,8 @@ export class ScreenViewer {
     this.#end({ reason: "failed", message: error === undefined ? "the stream ended without saying why" : `the stream broke: ${error.message.slice(0, 200)}` });
   }
 
-  #set(patch: Partial<ViewerState>): void {
-    this.#state = { ...this.#state, ...patch };
+  #set(patch: { [K in keyof ViewerState]?: ViewerState[K] | undefined }): void {
+    this.#state = { ...this.#state, ...patch } as ViewerState;
     this.#o.onState?.(this.#state);
   }
 

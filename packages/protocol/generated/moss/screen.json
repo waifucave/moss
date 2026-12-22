@@ -88,6 +88,15 @@
               "windows",
               "linux"
             ]
+          },
+          "away": {
+            "maxItems": 8,
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 256
+            }
           }
         },
         "required": [
@@ -302,6 +311,15 @@
               "windows",
               "linux"
             ]
+          },
+          "away": {
+            "maxItems": 8,
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 256
+            }
           }
         },
         "required": [

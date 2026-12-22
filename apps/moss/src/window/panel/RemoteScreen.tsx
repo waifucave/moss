@@ -4,7 +4,7 @@
 // keys and typed text go to the computer as their own input. What is held is let go when the panel loses the focus or is hidden, and the
 // session ends on both computers when the panel closes.
 import { MossIcon } from "@waifucave/moss-plugin-sdk/ui";
-import { cursorTransform, displayPoint, limitLine, numbersLine, RELAY_NOTICE, wheelPixels, type CursorShape, type Picture, type ViewerNumbers, type ViewerState } from "@waifucave/moss-plugin-sdk/screen-viewer";
+import { cursorTransform, displayPoint, limitLine, numbersLine, RELAY_NOTICE, sessionLine, wheelPixels, type CursorShape, type Picture, type ViewerNumbers, type ViewerState } from "@waifucave/moss-plugin-sdk/screen-viewer";
 import { UltraThinMaterial } from "@waifucave/moss-plugin-sdk/ui";
 import { useEffect, useRef, useState } from "react";
 import type { RemoteDisplay, RemoteScreenPort } from "../../shared/remote-screen";
@@ -18,6 +18,7 @@ export function RemoteScreen(props: { computer: string; onClose: () => void; por
   const { computer } = props;
   const port = props.port ?? remoteScreenPort(window.moss ?? {});
   const [displays, setDisplays] = useState<RemoteDisplay[] | { why: string } | undefined>(undefined);
+  const [away, setAway] = useState<string[]>([]);
   const [controlling, setControlling] = useState(false);
   const [starting, setStarting] = useState(false);
   const [said, setSaid] = useState<string | undefined>(undefined);
@@ -36,7 +37,10 @@ export function RemoteScreen(props: { computer: string; onClose: () => void; por
     setDisplays(undefined);
     setSaid(undefined);
     if (port === undefined) return;
-    void port.displays(computer).then((r) => setDisplays(r.ok ? (r.displays.length > 0 ? r.displays : { why: r.reason ?? `${computer} has no display to watch.` }) : { why: r.why }));
+    void port.displays(computer).then((r) => {
+      setAway(r.ok ? r.away ?? [] : []);
+      setDisplays(r.ok ? (r.displays.length > 0 ? r.displays : { why: r.reason ?? `${computer} has no display to watch.` }) : { why: r.why });
+    });
   };
   useEffect(() => { list(); }, [port, computer]);
 
@@ -142,12 +146,19 @@ export function RemoteScreen(props: { computer: string; onClose: () => void; por
                 ))}
               </ul>
             ) : null}
+            {Array.isArray(displays) && away.length > 0 ? (
+              <div className="muted" data-remote-away>
+                <span>When no one is there</span>
+                <ul style={{ margin: "4px 0 8px", padding: 0, listStyle: "none", display: "grid", gap: 4 }}>{away.map((line) => <li key={line}>{line}</li>)}</ul>
+              </div>
+            ) : null}
             {said !== undefined ? <p className="add__note" role="status" data-remote-said>{said}</p> : null}
             {displays !== undefined ? <button type="button" className="text-button" data-remote-refresh onClick={list}>Read the displays again</button> : null}
           </div>
         ) : null}
         {shown !== undefined && state !== undefined ? (
           <>
+            {state.session !== undefined && state.phase === "live" ? <p className="muted" role="status" data-screen-session={state.session}>{sessionLine(state.session, controlling)}</p> : null}
             {state.notice !== undefined ? <p className="muted" role="status" data-screen-notice>{computer} — {state.notice}</p> : null}
             {state.relayed ? <p className="muted" role="status" data-relay-notice>{RELAY_NOTICE}</p> : null}
             <div

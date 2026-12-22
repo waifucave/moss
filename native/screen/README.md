@@ -85,10 +85,10 @@ On a Linux computer on Wayland, `start`, `ask` and `permissions` may carry `rest
 
 ## Rate control
 
-The helper paces against the viewer's acks, as the browser stream's sender does. Until the first ack arrives nothing is held back. After that:
+The helper paces against the viewer's acks, as the browser stream's sender does. Until the first ack arrives the whole window may go out. After that:
 
 - A picture is held back **before** it is encoded while as many are out as the link takes; when an ack makes room, the newest one is encoded. Nothing encoded is thrown away, so no keyframe is needed to go on.
-- How many may be out starts at 2 and never passes `window`. It grows by one with an ack that comes as quickly as the quickest of the last 10 to 20 s while pictures were held back, and shrinks by one with an ack that comes more than 50 ms (or half the quickest, when that is more) later: pictures are then queueing on the way or at the viewer. A late ack also lowers the bitrate to 85%; an oldest picture out for longer than twice the measured round trip (at least 100 ms) lowers it to 70%. Once per round trip, never below 300 kbps. The acks of a keyframe, of what was sent behind it, and of a picture alone on the way with none waiting count for nothing here.
+- How many may be out starts at 2 and never passes `window`. It grows by one with an ack that comes as quickly as the quickest of the last 10 to 20 s while pictures were held back, up to what the way there and back holds at 60 a second and two more, and shrinks by one with the second ack in a row that comes more than 50 ms (or half the quickest, when that is more) later: pictures are then queueing on the way or at the viewer. Such an ack also lowers the bitrate to 85%, when the pictures use at least half of it; an oldest picture out for longer than twice the measured round trip (at least 100 ms) lowers it to 70%. Once per round trip, never below 300 kbps. The acks of a keyframe, of what was sent behind it, and of a picture alone on the way with none waiting count for nothing here.
 - The bitrate starts at 6000 kbps (or `maxKbps`, when that is less). After 3 s without trouble it rises by 15% at most once a second, up to `maxKbps`, while the pictures use at least half of it.
 - The old rule stays behind the gate: a frame that does come with `window` out is dropped, with the deltas after it, until a keyframe.
 - Acks that stop for 5 s clear the window and the stream goes on from a keyframe.

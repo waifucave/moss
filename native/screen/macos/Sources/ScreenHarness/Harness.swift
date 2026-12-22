@@ -61,6 +61,8 @@ enum Harness {
         if mode == "app" { AppHarness.run(card: card, launch: Array(CommandLine.arguments.dropFirst(2))) }
         // `long`: the 30-minute stream and its measurements (LongRun.swift; the screen-long workflow).
         if mode == "long" { LongRun.run(card: card) }
+        // `away`: the display asleep and the screen locked, watched through the helper (AwayRun.swift).
+        if mode == "away" { AwayRun.run(card: card) }
         // `idle`: the helper started as a child and left with no stream (LongRun.runIdle; the screen-long workflow).
         if mode == "idle" { LongRun.runIdle(card: card) }
         // `card`: the card alone, stamped with the wall clock, for a viewer in another program (scripts/acceptance/screen-joined.ts); its

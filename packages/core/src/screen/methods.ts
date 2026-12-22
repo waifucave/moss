@@ -5,12 +5,15 @@
 // link the call came on, never from the params, and a call that didn't come on a device's link is refused.
 import { ERR, MOSS_ERR, SCREEN_METHODS, type Caller } from "@waifucave/moss-protocol";
 import { handler, MethodError, requireUser, type MethodContext, type MethodHandler } from "../rpc/handler";
+import { awayReader } from "./away";
 import { ScreenError, type ScreenErrorCode, type ScreenHost } from "./host";
 
 export interface ScreenMethodOptions {
   host: ScreenHost;
   /** The device a call came on, from the authenticated link. A phone's (a user client's) or a peer's own device by default. */
   deviceOf?: (ctx: MethodContext) => string | undefined;
+  /** What can't be done from elsewhere while no one is here (`away.ts`). */
+  away?: () => Promise<string[]>;
 }
 
 const CODES: Readonly<Record<ScreenErrorCode, number>> = {
@@ -40,6 +43,7 @@ function withReason<T extends { reason?: string }>(a: T): T {
 export function screenMethodHandlers(o: ScreenMethodOptions): Record<string, MethodHandler> {
   const { host } = o;
   const M = SCREEN_METHODS;
+  const away = o.away ?? awayReader(host.os);
   const deviceOf = (ctx: MethodContext): string => {
     const c = ctx.caller as Caller;
     const device = o.deviceOf?.(ctx) ?? (c.kind === "peer" ? c.device : c.kind === "user" ? c.device : undefined);
@@ -49,8 +53,8 @@ export function screenMethodHandlers(o: ScreenMethodOptions): Record<string, Met
   return {
     [M.screenDisplays.name]: handler(M.screenDisplays, async (_p, ctx) => {
       deviceOf(ctx);
-      const out = await host.displays();
-      return { displays: out.displays, ...(out.reason !== undefined ? { reason: out.reason.slice(0, 256) } : {}), os: host.os };
+      const [out, lines] = await Promise.all([host.displays(), away()]);
+      return { displays: out.displays, ...(out.reason !== undefined ? { reason: out.reason.slice(0, 256) } : {}), os: host.os, ...(out.displays.length > 0 && lines.length > 0 ? { away: lines } : {}) };
     }),
     [M.screenWatch.name]: handler(M.screenWatch, async (p, ctx) => {
       const device = deviceOf(ctx);

@@ -55,10 +55,10 @@ export class RemoteScreens implements RemoteScreenPort {
 
   async displays(computer: string): Promise<RemoteDisplays> {
     try {
-      const r = await this.#deps.request<{ displays?: unknown; reason?: unknown; os?: unknown }>("screen.remote.displays", { computer }, 20_000);
+      const r = await this.#deps.request<{ displays?: unknown; reason?: unknown; os?: unknown; away?: unknown }>("screen.remote.displays", { computer }, 20_000);
       const os = ScreenOs.safeParse(r.os);
       const displays = (Array.isArray(r.displays) ? r.displays : []).flatMap((d) => { const p = ScreenDisplay.safeParse(d); return p.success ? [os.success ? { ...p.data, os: os.data } : p.data] : []; });
-      return { ok: true, displays, ...(typeof r.reason === "string" ? { reason: r.reason } : {}) };
+      return { ok: true, displays, ...(typeof r.reason === "string" ? { reason: r.reason } : {}), ...(Array.isArray(r.away) ? { away: r.away.filter((l): l is string => typeof l === "string") } : {}) };
     } catch (e) {
       return { ok: false, why: why(e, `${computer}'s displays couldn't be read.`) };
     }

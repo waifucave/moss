@@ -84,6 +84,7 @@ pub struct Pacer {
     pub floor_ms: f64,
     limit: usize,
     held: bool,
+    late: u32,
     /// The quickest ack now, the quickest since `since`, and when that was.
     floor: Option<(f64, f64, f64)>,
     /// The bytes since a moment, and the kilobits a second of the stretch before it.
@@ -122,6 +123,7 @@ impl Pacer {
             floor_ms: 10_000.0,
             limit: window.clamp(1, 2) as usize,
             held: false,
+            late: 0,
             floor: None,
             used: None,
             unacked: Vec::new(),
@@ -183,9 +185,6 @@ impl Pacer {
     /// back is offered again after the next ack.
     pub fn gate(&mut self, in_encoder: usize, now_ms: f64) -> PacerAction {
         let mut a = PacerAction::default();
-        if !self.acks_seen {
-            return a;
-        }
         if !self.unacked.is_empty() && now_ms - self.last_ack_ms > self.ack_timeout_ms {
             self.unacked.clear();
             self.need_key = true;
@@ -195,13 +194,14 @@ impl Pacer {
             a.request_keyframe = true;
             return a;
         }
-        if self.unacked.len() + in_encoder < self.limit {
+        // Before the first ack the whole window may go out: the viewer is still opening.
+        if self.unacked.len() + in_encoder < if self.acks_seen { self.limit } else { self.window } {
             return a;
         }
         self.held = true;
         a.send = false;
         if let Some(&o) = self.unacked.first() {
-            if !o.bulky && o.at_ms > self.last_lower_ms && now_ms - o.at_ms > self.slow_ms() {
+            if self.acks_seen && !o.bulky && o.at_ms > self.last_lower_ms && now_ms - o.at_ms > self.slow_ms() {
                 self.lower(&mut a, 0.7, now_ms);
             }
         }
@@ -209,10 +209,14 @@ impl Pacer {
     }
 
     fn lower(&mut self, a: &mut PacerAction, factor: f64, now_ms: f64) {
-        self.kbps = self.min_kbps.max((f64::from(self.kbps) * factor) as u32);
         self.limit = self.limit.saturating_sub(1).max(self.window.min(2));
         self.last_lower_ms = now_ms;
         self.last_trouble_ms = now_ms;
+        // Pictures that take little of the bitrate are not late because of it: a smaller one would only make them worse.
+        if !self.in_use() {
+            return;
+        }
+        self.kbps = self.min_kbps.max((f64::from(self.kbps) * factor) as u32);
         self.lowered += 1;
         a.new_kbps = Some(self.kbps);
     }
@@ -244,13 +248,17 @@ impl Pacer {
         quick = quick.min(sample);
         next = next.min(sample);
         self.floor = Some((quick, next, since));
-        if sample - quick > self.queue_ms.max(quick / 2.0) {
+        let slow = sample - quick > self.queue_ms.max(quick / 2.0);
+        self.late = if slow { self.late + 1 } else { 0 };
+        if slow {
             // A picture alone on the way with none waiting behind it is late by itself: there is no queue of ours to shorten.
-            if of.at_ms > self.last_lower_ms && (held || self.unacked.len() > 1) {
+            // One late ack is a hiccup; two in a row are a queue.
+            if self.late > 1 && of.at_ms > self.last_lower_ms && (held || self.unacked.len() > 1) {
                 self.lower(a, 0.85, now_ms);
             }
         } else if held {
-            self.limit = self.window.min(self.limit + 1);
+            // As many as the way there and back holds at 60 a second, and one or two for the ends: more would only wait in a row.
+            self.limit = self.window.min(self.limit + 1).min(2 + (quick / 16.7) as usize);
         }
     }
 

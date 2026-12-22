@@ -51,6 +51,7 @@ public final class Pacer {
     /// `bulky`: a keyframe, or a picture sent while one was still out: its ack says nothing of a queue.
     private var unacked: [(ts: Int64, sentMs: Double, bulky: Bool)] = []
     private var held = false
+    private var late = 0
     private var floor: (now: Double, next: Double, sinceMs: Double)? = nil
     private var used: (sinceMs: Double, bytes: Int, kbps: Double?)? = nil
     private var acksSeen = false
@@ -81,7 +82,6 @@ public final class Pacer {
     /// again after the next ack.
     public func gate(inEncoder: Int = 0, nowMs: Double) -> PacerAction {
         var a = PacerAction()
-        guard acksSeen else { return a }
         if !unacked.isEmpty, nowMs - lastAckMs > ackTimeoutMs {
             unacked.removeAll()
             needKey = true
@@ -91,18 +91,21 @@ public final class Pacer {
             a.requestKeyframe = true
             return a
         }
-        guard unacked.count + inEncoder >= limit else { return a }
+        // Before the first ack the whole window may go out: the viewer is still opening.
+        guard unacked.count + inEncoder >= (acksSeen ? limit : window) else { return a }
         held = true
         a.send = false
-        if let o = unacked.first, !o.bulky, o.sentMs > lastLowerMs, nowMs - o.sentMs > slowMs { lower(&a, by: 0.7, nowMs) }
+        if acksSeen, let o = unacked.first, !o.bulky, o.sentMs > lastLowerMs, nowMs - o.sentMs > slowMs { lower(&a, by: 0.7, nowMs) }
         return a
     }
 
     private func lower(_ a: inout PacerAction, by factor: Double, _ nowMs: Double) {
-        kbps = max(minKbps, Int(Double(kbps) * factor))
         limit = max(min(2, window), limit - 1)
         lastLowerMs = nowMs
         lastTroubleMs = nowMs
+        // Pictures that take little of the bitrate are not late because of it: a smaller one would only make them worse.
+        guard inUse else { return }
+        kbps = max(minKbps, Int(Double(kbps) * factor))
         lowered += 1
         a.newKbps = kbps
     }
@@ -186,11 +189,15 @@ public final class Pacer {
         fl.now = min(fl.now, sample)
         fl.next = min(fl.next, sample)
         floor = fl
-        if sample - fl.now > max(queueMs, fl.now / 2) {
+        let slow = sample - fl.now > max(queueMs, fl.now / 2)
+        late = slow ? late + 1 : 0
+        if slow {
             // A picture alone on the way with none waiting behind it is late by itself: there is no queue of ours to shorten.
-            if f.sentMs > lastLowerMs, held || unacked.count > 1 { lower(&a, by: 0.85, nowMs) }
+            // One late ack is a hiccup; two in a row are a queue.
+            if late > 1, f.sentMs > lastLowerMs, held || unacked.count > 1 { lower(&a, by: 0.85, nowMs) }
         } else if held {
-            limit = min(window, limit + 1)
+            // As many as the way there and back holds at 60 a second, and one or two for the ends: more would only wait in a row.
+            limit = min(window, limit + 1, 2 + Int(fl.now / 16.7))
         }
     }
 

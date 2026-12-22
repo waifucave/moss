@@ -87,7 +87,7 @@ function parse(kind: number, flags: number, timestamp: bigint, payload: Uint8Arr
       const path = PATHS.find((p) => p === body.path);
       const limit = LIMITS.find((l) => l === body.limit);
       return path !== undefined && num(body.fps) && num(body.kbps) && num(body.maxKbps)
-        ? { kind: "stats", stats: { ev: "stats", path, fps: body.fps, kbps: body.kbps, maxKbps: body.maxKbps, ...(limit !== undefined ? { limit } : {}) } }
+        ? { kind: "stats", stats: { ev: "stats", path, fps: body.fps, kbps: body.kbps, maxKbps: body.maxKbps, ...(limit !== undefined ? { limit } : {}), ...(body.locked === true ? { locked: true as const } : {}), ...(body.otherUser === true ? { otherUser: true as const } : {}) } }
         : undefined;
     }
     if (body !== undefined && body !== null && body.ev === "mark") return num(body.id) && num(body.at) ? { kind: "mark", mark: { ev: "mark", id: body.id, at: body.at } } : undefined;

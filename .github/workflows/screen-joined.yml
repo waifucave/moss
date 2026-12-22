@@ -77,3 +77,23 @@ jobs:
           # A short folder: an engine's socket path has a limit.
           mkdir -p /private/tmp/sj && export TMPDIR=/private/tmp/sj JOINED_LOGS="$RUNNER_TEMP/joined-logs"
           bun scripts/acceptance/screen-joined.ts --helper native/screen/macos/.build/release/moss-screen --harness native/screen/macos/.build/release/screen-harness --link native/link/target/release/moss-link
+
+  away:
+    name: nobody at the Mac · macos-26
+    runs-on: macos-26
+    timeout-minutes: 25
+    env:
+      SCREEN_RUNNER: macos-26
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - name: Build the screen helper and its harness
+        timeout-minutes: 10
+        run: swift build -c release --package-path native/screen/macos
+      - name: The display asleep, the screen locked
+        timeout-minutes: 6
+        run: |
+          # The runner's own account gets a throwaway password for this job, typed on the lock screen as a person would from elsewhere.
+          export SCREEN_AWAY_PASSWORD="away-$RANDOM-$RANDOM"
+          sudo dscl . -passwd "/Users/$USER" "$SCREEN_AWAY_PASSWORD" || { echo "the runner's password couldn't be set: that part is left out"; export SCREEN_AWAY_PASSWORD=""; }
+          sudo sysadminctl -screenLock immediate -password "$SCREEN_AWAY_PASSWORD" 2>&1 | tail -1 || true
+          native/screen/macos/.build/release/screen-harness away

@@ -241,6 +241,9 @@ interface Capture {
   /** The helper's own totals at its last `stats`: pictures the screen gave, and pictures its encoder could not take. */
   told?: { captured: number; busy: number };
   toldAt?: number;
+  /** What the helper last said of the session its pictures come from. */
+  locked?: boolean;
+  otherUser?: boolean;
   /** Pictures the screen gave in the last second told. */
   changed?: number;
   /** The bitrate the helper encodes at, how often it had lowered it, and when it last did: the acks came late. */
@@ -1122,6 +1125,8 @@ export class ScreenHost {
     this.keepGrantsFresh(cap);
     const askedAt = cap.toldAt;
     cap.toldAt = this.now();
+    cap.locked = ev.locked === true;
+    cap.otherUser = ev.away === true;
     const captured = typeof ev.captured === "number" ? ev.captured : undefined;
     const busy = typeof ev.busy === "number" ? ev.busy : 0;
     const before = cap.told;
@@ -1142,7 +1147,7 @@ export class ScreenHost {
       v.counted = { at: now, sent: v.sent };
       if (v.control === undefined || v.control.backlog > this.tuning.controlBacklogMax) continue;
       const limit = this.limitOf(cap, v, second);
-      this.writeLine(v.control, JSON.stringify({ ev: "stats", path: v.path, fps: Math.min(1000, fps), kbps: this.kbpsOf(cap, v), maxKbps: Math.round(v.maxKbps), ...(limit !== undefined ? { limit } : {}), ...(cap.encodeMs !== undefined ? { encodeMs: cap.encodeMs } : {}), ...(v.roundMs !== undefined ? { roundMs: v.roundMs } : {}) } satisfies ScreenControlStats));
+      this.writeLine(v.control, JSON.stringify({ ev: "stats", path: v.path, fps: Math.min(1000, fps), kbps: this.kbpsOf(cap, v), maxKbps: Math.round(v.maxKbps), ...(limit !== undefined ? { limit } : {}), ...(cap.locked === true ? { locked: true as const } : {}), ...(cap.otherUser === true ? { otherUser: true as const } : {}), ...(cap.encodeMs !== undefined ? { encodeMs: cap.encodeMs } : {}), ...(v.roundMs !== undefined ? { roundMs: v.roundMs } : {}) } satisfies ScreenControlStats));
     }
   }
 
