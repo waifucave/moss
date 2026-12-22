@@ -139,7 +139,9 @@ try {
     const all = await done();
     const text = all.filter((e) => e.type === "assistant_message").map((e) => e.text).join("\n");
     console.log(`     MOSS's agent: ${text.replaceAll("\n", " ").slice(0, 300)}`);
-    check("MOSS's agent answers in a folder", /shopping/i.test(text), all.filter((e) => e.type !== "user_message"));
+    // Windows: a coding agent runs its commands in MOSS's sandbox, which the person sets up once with a button, whatever the model. A runner's isn't.
+    if (process.platform === "win32") check("MOSS's agent says what to set up first", all.some((e) => e.type === "hook_notice" && /isn't set up on this environment yet/.test(e.text ?? "")), all);
+    else check("MOSS's agent answers in a folder", /shopping/i.test(text), all.filter((e) => e.type !== "user_message"));
     if (withProvider) check("and says the local model did", all.some((e) => e.type === "continuity_warning"), all.map((e) => e.type));
   } else check("MOSS's agent starts", false, code.message);
 
