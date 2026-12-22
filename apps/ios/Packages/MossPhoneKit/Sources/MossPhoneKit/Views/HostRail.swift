@@ -206,7 +206,7 @@ struct HostRail: View {
                                         .railButton("Settings", id: "rail-settings")
                                 }
                                 .frame(maxWidth: .infinity)
-                                .padding(.top, 6)
+                                .padding(.top, 22)
                             }
                         }
                         .containerBackground(Theme.drawer, for: .navigation)
