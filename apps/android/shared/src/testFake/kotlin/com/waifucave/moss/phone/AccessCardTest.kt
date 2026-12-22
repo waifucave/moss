@@ -1,23 +1,18 @@
 package com.waifucave.moss.phone
 
 import androidx.activity.ComponentActivity
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.ui.Modifier
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
-import androidx.compose.ui.unit.dp
 import com.waifucave.moss.phone.client.FakeEngineClient
 import com.waifucave.moss.phone.client.FakeEngineClient.Scenario
 import com.waifucave.moss.phone.client.SampleData
 import com.waifucave.moss.phone.model.*
 import com.waifucave.moss.phone.ui.*
 import com.waifucave.moss.phone.vm.AppIcons
+import com.waifucave.moss.phone.vm.CardsModel
+import com.waifucave.moss.phone.vm.ConversationModel
 import com.waifucave.moss.phone.vm.SettingsModel
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.*
@@ -56,7 +51,7 @@ class AccessCardTest {
         compose.mainClock.advanceTimeBy(1_000); compose.waitForIdle()
         compose.onNodeWithText("Always allow").assertIsDisplayed()
         for (behind in listOf("Allow until MOSS restarts", "Allow once", "Refuse")) compose.onNodeWithText(behind).assertDoesNotExist()
-        compose.onNodeWithText("More options").performClick(); compose.waitForIdle()
+        compose.onNodeWithText("More options").performClick(); compose.mainClock.advanceTimeBy(1_000); compose.waitForIdle()
         for (option in app.options) {
             compose.onNodeWithText(option.label).performClick(); compose.waitForIdle()
             assertEquals(option, pressed.value)
@@ -64,15 +59,17 @@ class AccessCardTest {
     }
 
     @Test fun openedAtTheEndOfAConversationTheAnswersComeIntoView() {
-        compose.setContent { MossTheme(false) { CompositionLocalProvider(LocalNow provides SampleData.now) {
-            Column(Modifier.height(400.dp).verticalScroll(rememberScrollState(180))) {
-                Spacer(Modifier.height(420.dp))
-                CardView(app, busy = false, note = null, onAnswer = {}, onSettle = {})
-            }
-        } } }
+        val fake = FakeEngineClient(Scenario.appAccess)
+        val model = ConversationModel(ConversationModel.Source.OfBot(SampleData.bots.first { it.id == "alpha" }), fake)
+        val cards = CardsModel(fake, PhoneApp.moss)
+        compose.setContent { MossTheme(false) { CompositionLocalProvider(LocalNow provides SampleData.now, LocalStill provides true) { ConversationScreen(model, cards, onBack = {}) } } }
+        compose.waitUntil(10_000) { compose.onAllNodesWithText("More options").fetchSemanticsNodes().isNotEmpty() }
         compose.mainClock.advanceTimeBy(1_000); compose.waitForIdle()
+        compose.onNodeWithText("Always allow").assertIsDisplayed()
         compose.onNodeWithText("More options").performClick(); compose.waitForIdle()
-        compose.onNodeWithText("Refuse").assertIsDisplayed()
+        compose.onNodeWithText("Allow once").assertIsNotEnabled()
+        compose.mainClock.advanceTimeBy(1_000); compose.waitForIdle()
+        for (answer in listOf("Always allow", "Allow until MOSS restarts", "Allow once", "Refuse")) compose.onNodeWithText(answer).assertIsDisplayed().assertIsEnabled()
     }
 
     @Test fun theIconIsAskedForOnceAndTheLetterStandsInWhereThereIsNone() = runTest {

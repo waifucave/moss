@@ -237,8 +237,10 @@ fun CardView(
     accent: String? = null,
     /** The icons of the apps such cards ask about (`CardsModel.icons`). */
     icons: AppIcons? = null,
+    /** Its other answers were opened, and are laid out: the screen brings the card wholly into view. */
+    onOpened: () -> Unit = {},
 ) {
-    card.about()?.let { return AccessCard(card, it, icons, busy, note, onAnswer, onSettle, modifier, wait, waitKey, onScrolled, refusal, accent) }
+    card.about()?.let { return AccessCard(card, it, icons, busy, note, onAnswer, onSettle, modifier, wait, waitKey, onScrolled, refusal, accent, onOpened) }
     val c = MossTheme.colors
     val tint = accent?.let { CardPalette.colour(it, c.dark) }
     var everything by remember(card.id, card.hash) { mutableStateOf(false) }

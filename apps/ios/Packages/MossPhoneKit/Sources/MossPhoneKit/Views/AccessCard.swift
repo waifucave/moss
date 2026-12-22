@@ -101,6 +101,8 @@ struct AccessCard: View {
     let onSettle: () -> Void
     var accent: String?
     @State private var pressed: Bool?
+    /// It just moved as its other answers opened: the second tap of two never lands on an answer.
+    @State private var moved = false
     @Environment(\.moreOptionsOpen) private var startsOpen
     @Environment(\.cardOpened) private var cardOpened
     private var more: Bool { pressed ?? startsOpen }
@@ -138,6 +140,7 @@ struct AccessCard: View {
                             let open = !more
                             withAnimation(.snappy(duration: 0.2)) { pressed = open }
                             if open { cardOpened() }
+                            moved = true
                         } label: {
                             HStack(spacing: 4) { Text("More options"); MossGlyph(more ? .chevronUp : .chevronDown, size: 16) }
                                 .foregroundStyle(Theme.subtle).frame(minHeight: 44).contentShape(Rectangle())
@@ -150,6 +153,10 @@ struct AccessCard: View {
                 }
                 if more { VStack(spacing: 8) { ForEach(rest) { answer($0, filled: false, wide: true) } } }
             }
+        }
+        .task(id: moved) {
+            guard moved, (try? await Task.sleep(for: .milliseconds(600))) != nil else { return }
+            moved = false
         }
         .task(id: waitReason) {
             sayWhy = false
@@ -166,7 +173,7 @@ struct AccessCard: View {
         }
         .modifier(CardButtonLook(filled: filled))
         .tint(quiet ? Theme.subtle : CardPalette.reply(accent))
-        .disabled(busy || !ready(option))
+        .disabled(busy || moved || !ready(option))
         .accessibilityHint(quiet ? "Refuses this request" : "Approves this request")
     }
 }

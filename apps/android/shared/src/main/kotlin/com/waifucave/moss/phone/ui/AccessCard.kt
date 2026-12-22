@@ -4,8 +4,6 @@ import android.graphics.BitmapFactory
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.relocation.BringIntoViewRequester
-import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -77,14 +75,15 @@ fun AppMark(icon: ByteArray?, mark: AppMarkKind, letter: String, size: Dp = 40.d
 @Composable
 internal fun AccessCard(
     card: Card, about: AccessAbout, icons: AppIcons?, busy: Boolean, note: CardNote?, onAnswer: (CardOption) -> Unit, onSettle: () -> Unit, modifier: Modifier,
-    wait: Long, waitKey: Any?, onScrolled: (Boolean, Boolean) -> Unit, refusal: String?, accent: String?,
+    wait: Long, waitKey: Any?, onScrolled: (Boolean, Boolean) -> Unit, refusal: String?, accent: String?, onOpened: () -> Unit,
 ) {
     val c = MossTheme.colors
     val tint = accent?.let { CardPalette.colour(it, c.dark) }
     var more by remember(card.id, card.hash) { mutableStateOf(false) }
-    // A card new to the screen takes no press for a moment, as any card.
+    // A card new to the screen takes no press for a moment, as any card; and one that moved as its other answers opened: the second tap
+    // of two never lands on an answer.
     var armed by remember(card.id, card.hash) { mutableStateOf(false) }
-    LaunchedEffect(card.id, card.hash, waitKey) { armed = false; delay(maxOf(wait, ARM_MS)); armed = true }
+    LaunchedEffect(card.id, card.hash, waitKey, more) { armed = false; delay(maxOf(wait, ARM_MS)); armed = true }
     // All of it is on screen as it is drawn: nothing in it scrolls or is cut.
     LaunchedEffect(card.id, card.hash) { onScrolled(false, true) }
     LaunchedEffect(card.id) { if (about.mark == AppMarkKind.App) icons?.want(card.computer, card.accessRow) }
@@ -137,10 +136,8 @@ internal fun AccessCard(
             first.forEach { button(it, Modifier) }
         }
         if (more) {
-            // Opened at the end of a conversation, they come into view.
-            val here = remember { BringIntoViewRequester() }
-            LaunchedEffect(here) { withFrameNanos { }; here.bringIntoView() }
-            Column(Modifier.bringIntoViewRequester(here), verticalArrangement = Arrangement.spacedBy(8.dp)) { rest.forEach { button(it, Modifier.fillMaxWidth()) } }
+            LaunchedEffect(Unit) { withFrameNanos { }; onOpened() }
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) { rest.forEach { button(it, Modifier.fillMaxWidth()) } }
         }
     }
 }
