@@ -25,6 +25,7 @@ import { computerCapability, type ComputerCapabilityDeps } from "./computer";
 import { computerV2Capability, type ComputerV2CapabilityDeps } from "./computer-v2";
 import { officeCapability, type OfficeCapabilityDeps } from "./office";
 import type { CapabilitySession } from "./server";
+import type { SessionMode } from "./names";
 import { sessionsCapability, type SessionsCapabilityDeps } from "./sessions";
 import { lspCapability, type LspCapabilityDeps } from "./lsp";
 import { externalCapability, type ExternalCapabilityDeps } from "./external";
@@ -74,6 +75,12 @@ export interface CapabilityDeps {
    * (`HelperClient.present`). Its managed `computer-use` skill copy is seeded or retired at engine start only.
    */
   computerV2Present?(): boolean;
+  /**
+   * Whether the separate Browser capability is left out for a session of this mode, because an OpenSky
+   * plugin runs here and its js tool is the one browser door (the owner's one-browser ruling). Read
+   * live when a session's servers are built, like `computerV2Present`. Absent reads as not suppressed.
+   */
+  browserSuppressed?(mode: SessionMode): boolean;
 }
 
 /**
@@ -126,7 +133,7 @@ export function buildCapabilitiesFor(
       else servers.push(computerV2Capability(session, deps.computerV2 ?? {}));
     }
   }
-  servers.push(browserCapability(session, deps.browser));
+  servers.push(browserCapability(session, deps.browser, deps.browserSuppressed?.(session.mode) === true));
   servers.push(officeCapability(session, deps.office));
   servers.push(lspCapability(session, deps.lsp));
   servers.push(externalCapability(session, deps.external ?? {}));

@@ -35,14 +35,17 @@ export interface BrowserCapabilityDeps {
   browser: BrowserToolDeps;
 }
 
-export function browserCapability(session: CapabilitySession, deps: BrowserCapabilityDeps): McpSdkServerConfigWithInstance {
+export function browserCapability(session: CapabilitySession, deps: BrowserCapabilityDeps, suppressed = false): McpSdkServerConfigWithInstance {
   return capabilityServer(
     {
       key: "browser",
       // `deferred: ["code","dispatch"]` is NOT forwarded — see `computer.ts`'s note: deferral is the
       // engine's prompt-budget mechanism and would make the private registry refuse every code and
       // dispatch call. Recorded in `MOSS_CAPABILITY_TOOLS` for Task 9 instead.
-      defs: browserToolDefs(deps.browser),
+      // Suppressed where OpenSky runs (the owner's one-browser ruling): the server is still built, so
+      // the record's key set is unchanged, but it advertises no tool — OpenSky's js tool is the one
+      // browser door there, and MOSS's built-in browser is its `builtin` attach.
+      defs: suppressed ? [] : browserToolDefs(deps.browser),
     },
     session,
   );

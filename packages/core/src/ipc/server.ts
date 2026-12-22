@@ -429,6 +429,9 @@ export interface IpcServerOptions {
    * LOCAL-ONLY `computerUse.*` RPCs. Absent (a bare test server): those methods answer INTERNAL.
    */
   computerUse?: ComputerUseControl;
+  /** The separate Browser capability is left out because an OpenSky plugin runs here (the owner's
+   *  one-browser ruling): `capabilities.list` reports it not live then. Absent reads as live. */
+  browserSuppressed?: () => boolean;
   /** ComputerV2 Phase 2: the app's browser link (`browserLink.*`, harness role only — `computer-use/browser/cef-link/`).
    *  Absent (a bare test server): those methods answer INTERNAL. */
   browserLink?: BrowserLink;
@@ -3342,6 +3345,7 @@ export function startIpcServer(opts: IpcServerOptions): IpcServer {
           const legacy = computerUseLegacyComputerFrom(settings);
           const enabled = key === "computer" ? cuOn && legacy
             : key === "computer_v2" ? cuOn && !legacy && (opts.computerUse?.helperPresent?.() ?? true)
+            : key === "browser" ? opts.browserSuppressed?.() !== true
             : key === "lsp" ? (settings ? lspEnabledFrom(settings) : true)
             : true;
           return { key, enabled, tools };

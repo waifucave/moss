@@ -2116,6 +2116,9 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
     legacyComputer: () => computerUseLegacyComputerFrom(computerUseRuntime.settings()),
     // Offered only where its helper is present (a MOSS that ships none offers no computer tool).
     computerV2Present: () => computerUseRuntime.helper.present(),
+    // One browser tool where OpenSky runs (the owner's ruling): the core Browser capability is left
+    // out for a session an OpenSky plugin would serve; MOSS's built-in browser is its `builtin` attach then.
+    browserSuppressed: (mode) => pluginMcp?.openskyHere(mode === "code" ? "coding" : "bot") ?? false,
     // THE SAME four closures `registerBrowserTool` gets below — `mintPanelTab` and
     // `panelCommands.dispatch` are what emit `panel_tab_opened`/`panel_tab_activated`/
     // `panel_command`, so a capability with its own would open tabs nobody can see and dispatch
@@ -4473,6 +4476,8 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
     onConnectorPermissionsSaved: (next) => { connectorPermissions.noteWritten(next); },
     // ComputerV2 (2026-10-08): Settings → Computer Use's local-only RPCs.
     computerUse: computerUseRuntime.control,
+    // One browser tool where OpenSky runs: capabilities.list reports the Browser capability not live then.
+    browserSuppressed: () => pluginMcp?.openskyHere("coding") ?? false,
     browserLink: computerUseRuntime.browserLink,
     // The session's wake triggers end before its agent tabs close (`ComputerUseRuntime.sessionArchived`).
     onSessionArchived: (sid) => { void pluginHost?.preview?.ended(sid); computerUseRuntime.sessionArchived(sid); },
