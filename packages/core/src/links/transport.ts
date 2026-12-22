@@ -1013,6 +1013,11 @@ class Session {
     void this.conn.closed.then((c) => {
       // The peer closed it as revoked: it revoked this device, so the link stops being wanted.
       if (c.code === CLOSE_REVOKED && !c.local) this.#link.peerRevoked();
+      // Calls end with it: the log says how it closed (the calls themselves only say the peer can't be reached). Method names, never params.
+      const waiting = [...this.#pending].filter(([id]) => id !== 0).map(([, p]) => p.method);
+      if (!this.#ended && waiting.length > 0) {
+        this.#t.opts.log?.(`links: ${this.#link.peer}: a connection closed with ${waiting.length} call${waiting.length === 1 ? "" : "s"} waiting (${[...new Set(waiting)].slice(0, 3).join(", ")}): code ${c.code}, ${c.local ? "closed here" : "closed by the peer or the network"}${this.retiring ? ", a newer connection had taken over" : ""} (${dialErrorText(new Error(c.reason))})`);
+      }
       this.#end(
         c.code === CLOSE_REVOKED ? new ContractError("refused", `${this.#link.peer} was revoked`, { peer: this.#link.peer, revoked: true })
           // Just after a pairing the peer may not have added this device yet: a refusal to retry, not a dead path.
