@@ -80,6 +80,7 @@ try {
       await picture(page, `${id}-${width}-${theme}-${label}.png`);
       if (width === "wide") for (const scene of scenes) {
         for (const step of scene.steps) {
+          if (step.only && step.only !== label) continue;
           if (step.key) await page.keyboard.press(step.key);
           else await page.mouse[step.double ? "dblclick" : "click"](step.x, step.y, { button: step.button ?? "left" });
           await settle(page);
