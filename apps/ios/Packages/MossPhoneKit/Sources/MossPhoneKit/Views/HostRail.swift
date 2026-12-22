@@ -207,6 +207,15 @@ struct HostRail: View {
                                 }
                                 .frame(maxWidth: .infinity)
                                 .padding(.top, 36)
+                                // Gone before the search button, whatever stands there: the system's soft edge alone lets a bright face through.
+                                .background {
+                                    VStack(spacing: 0) {
+                                        LinearGradient(colors: [Theme.drawer.opacity(0), Theme.drawer], startPoint: .top, endPoint: .bottom).frame(height: 40)
+                                        Theme.drawer
+                                    }
+                                    .ignoresSafeArea(.container, edges: .bottom)
+                                    .allowsHitTesting(false)
+                                }
                             }
                         }
                         .containerBackground(Theme.drawer, for: .navigation)
