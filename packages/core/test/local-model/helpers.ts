@@ -1,0 +1,61 @@
+import { spawn } from "node:child_process";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import * as runtime from "@waifucave/clover-provider-runtime";
+import { LocalModelService } from "../../src/local-model/service";
+import { localEngineSdk } from "../../src/local-model/sdk";
+
+const GIB = 1024 ** 3;
+
+/** Whether the linked agent runtime has the local engine (`local-model/sdk.ts`): the rows that run it need one that does. */
+export const HAS_LOCAL_ENGINE = localEngineSdk() !== undefined;
+
+const cleanups: (() => unknown)[] = [];
+export async function cleanUp(): Promise<void> { for (const c of cleanups.splice(0).reverse()) await c(); }
+export function temp(): string {
+  const d = mkdtempSync(join(tmpdir(), "moss-local-"));
+  cleanups.push(() => rmSync(d, { recursive: true, force: true }));
+  return d;
+}
+
+/** A staged folder as a build has it, with empty files in place of the engine and the weights. */
+export function stagedFolder(): string {
+  const dir = temp();
+  const sdk = runtime as unknown as { LOCAL_MODEL: { weights: { name: string }; vision?: { name: string } }; writeLocalEngineManifest(dir: string, model: unknown): void };
+  mkdirSync(join(dir, "engine"));
+  mkdirSync(join(dir, "model"));
+  writeFileSync(join(dir, "engine", process.platform === "win32" ? "llama-server.exe" : "llama-server"), "");
+  for (const f of [sdk.LOCAL_MODEL.weights, sdk.LOCAL_MODEL.vision]) if (f !== undefined) writeFileSync(join(dir, "model", f.name), "");
+  sdk.writeLocalEngineManifest(dir, sdk.LOCAL_MODEL);
+  return dir;
+}
+
+export interface FakeLocal {
+  service: LocalModelService;
+  /** The requests the engine got, parsed. */
+  asked(): { messages: { role: string; content: unknown }[]; tools?: { function: { name: string; description: string } }[] }[];
+  starts(): number;
+  stops(): number;
+}
+
+export function fakeLocalModel(o: { home?: string; enabled?: () => boolean; totalGb?: number; idleMs?: number; promptTokens?: number } = {}): FakeLocal {
+  const log = join(temp(), "log");
+  const lines = (): string[] => (existsSync(log) ? readFileSync(log, "utf8").trim().split("\n") : []);
+  const service = new LocalModelService({
+    dir: stagedFolder(), home: o.home ?? temp(), enabled: o.enabled ?? (() => true),
+    engine: {
+      ...(o.idleMs === undefined ? {} : { idleMs: o.idleMs }),
+      memory: () => ({ totalBytes: (o.totalGb ?? 16) * GIB, freeBytes: 8 * GIB }),
+      launch: (args: string[], env: Record<string, string>) => spawn(process.execPath, [join(import.meta.dir, "fake-llama-server.mjs"), ...args],
+        { env: { ...env, FAKE_LOG: log, FAKE_TOKENS: String(o.promptTokens ?? 900) }, stdio: ["ignore", "ignore", "pipe"] }),
+    },
+  });
+  cleanups.push(() => service.close());
+  return {
+    service,
+    asked: () => lines().filter((l) => l.startsWith("ask ")).map((l) => JSON.parse(l.slice(4))),
+    starts: () => lines().filter((l) => l.startsWith("start ")).length,
+    stops: () => lines().filter((l) => l === "stop").length,
+  };
+}

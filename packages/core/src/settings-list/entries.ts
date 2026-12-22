@@ -40,6 +40,9 @@ export interface SettingsSources {
   setToolType?(type: "normal" | "script", bot?: string): Promise<void>;
   appearance?(): AppearancePlugin[];
   defaultModel?(): string | undefined;
+  /** The model MOSS runs itself: its state in words, whether it is on, and the switch. */
+  localModel?(): { state: "ready" | "off" | "unavailable"; name?: string; reason?: string };
+  setLocalModel?(on: boolean): Promise<void>;
   toolRows?(): { pluginId: string; name: string; server: string; tools: { permission: "allow" | "ask" | "deny" }[] }[];
   /** This environment. */
   self(): { name: string; device: string; os: Os; level: Level };
@@ -240,6 +243,17 @@ export async function buildOwnSettings(s: SettingsSources, state: Awaited<Return
     if (typeof value !== "string" || value === "") throw new ContractError("invalid", "Default model takes one of its choices");
     await s.call("models.setDefault", { model: value });
   });
+
+  const own = s.localModel?.();
+  if (own !== undefined && own.state !== "unavailable" && s.setLocalModel !== undefined) {
+    put({ id: "model.local", section: "models", title: "Local model", help: `${own.name ?? "A small model"} runs on this environment. It answers when no provider is set up or there is no connection. It is small: good for questions, notes and files, not for big jobs. What you write to it stays here.`, apps: BOTH, kind: "toggle", value: own.state === "ready", belongs: "computer", rule: "open" }, async (value) => {
+      if (typeof value !== "boolean") throw new ContractError("invalid", "Choose on or off.");
+      await s.setLocalModel!(value);
+    });
+  } else if (own?.reason !== undefined && own.name !== undefined) {
+    // This computer can't run it: said, never tried.
+    put({ id: "model.local", section: "models", title: "Local model", help: "A small model that answers when no provider is set up or there is no connection.", apps: BOTH, kind: "state", value: cut(own.reason, 8192), belongs: "computer", rule: "no" });
+  }
 
   // ---- Devices
   if (relay !== undefined) {

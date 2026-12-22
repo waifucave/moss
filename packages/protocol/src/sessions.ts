@@ -383,6 +383,9 @@ export const SetupState = z.object({
   /** The local servers that answered (2026-11-24: each is a provider the person has), with how many models each lists:
    *  0 is a server running with no model yet (the guide says to pull one). */
   local: z.record(utf16(128, 1), z.number().int().nonnegative().max(100_000)).optional(),
+  /** The model MOSS runs itself on this environment, while it is on and the computer can run it: it answers when nothing is
+   *  set up, and when there is no connection. Its being here never makes `ready` true: the person hasn't added a provider. */
+  localModel: z.object({ model: utf16(200, 1), name: utf16(200, 1) }).optional(),
   /** The person skipped the guide: it doesn't open by itself again (it stays reachable from Settings). */
   dismissed: z.boolean(),
 });

@@ -77,7 +77,7 @@ export interface SettingsLinks {
   clock: { now(): number };
 }
 
-export interface SettingsListWiringOptions extends Pick<SettingsSources, "alerts" | "appearance" | "defaultModel" | "toolRows" | "toolType" | "setToolType"> {
+export interface SettingsListWiringOptions extends Pick<SettingsSources, "alerts" | "appearance" | "defaultModel" | "toolRows" | "toolType" | "setToolType" | "localModel" | "setLocalModel"> {
   home: string;
   /** This environment's node (the environments' registry), once the parts are up. */
   node(): SettingsComputersNode | undefined;
@@ -135,6 +135,7 @@ export function settingsListWiring(o: SettingsListWiringOptions): SettingsListWi
     alerts: o.alerts,
     toolType: o.toolType, setToolType: o.setToolType,
     ...(o.defaultModel ? { defaultModel: o.defaultModel } : {}),
+    ...(o.localModel && o.setLocalModel ? { localModel: o.localModel, setLocalModel: o.setLocalModel } : {}),
     self() {
       const s = node().registry.self();
       return { name: s.name, device: s.device, os: s.os, level: s.level };

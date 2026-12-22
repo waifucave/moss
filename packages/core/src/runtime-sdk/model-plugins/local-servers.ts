@@ -16,6 +16,7 @@
 // * `answers()` is the last answer, synchronously, for the readers that cannot wait (`keylessProviders`).
 // Model ids and names a server returns are untrusted: `discoverModels` bounds and validates them.
 import type { WinterCatalog } from "@waifucave/clover-provider-catalog";
+import { LOCAL_PROVIDER_ID } from "../../local-model/address";
 import { createLocalOpenAIAdapter, createMemoryCredentialStore, discoverModels } from "@waifucave/clover-provider-runtime";
 
 /** A local server that answered: its models (ids as the server names them), in its own order. */
@@ -71,9 +72,10 @@ export function isLoopbackUrl(raw: string): boolean {
   return parts.length === 4 && parts[0] === "127" && parts.every((p) => /^\d{1,3}$/.test(p) && Number(p) <= 255);
 }
 
-/** Whether a provider is a local server by the catalog: its auth kinds hold `local-none`. */
+/** Whether a provider is a local server by the catalog: its auth kinds hold `local-none`. The model MOSS runs itself is none: no server of the
+ *  person's to ask, and it is known without asking (`local-model/address.ts`). */
 export function isLocalServerProvider(catalog: Pick<WinterCatalog, "providers">, providerId: string): boolean {
-  return (catalog.providers.find((p) => p.id === providerId)?.authKinds ?? []).includes("local-none");
+  return providerId !== LOCAL_PROVIDER_ID && (catalog.providers.find((p) => p.id === providerId)?.authKinds ?? []).includes("local-none");
 }
 
 /** The endpoints to ask, from the model plugins that are on: each local-server provider's, the one the person set

@@ -654,6 +654,8 @@ export const Settings = z.object({
     mode: z.string().max(32).optional(),
   }).optional(),
   phoneAlerts: z.record(z.string(), z.boolean()).optional(),
+  /** The model MOSS runs itself (`local-model/service.ts`): on unless the person turned it off, on this computer. Live. */
+  localModel: z.object({ enabled: z.boolean().optional() }).optional(),
   toolTypes: z.object({
     coding: z.enum(["normal", "script"]).optional(),
     bots: z.record(z.string(), z.enum(["normal", "script"])).optional(),
@@ -911,7 +913,7 @@ export type Settings = z.infer<typeof Settings>;
  * plugin list is lane KS3's), `mcpServers`/`outputStyle`/`memory` (moved to the runtime home), `computerUse` (app grants and
  * screenshot size are this computer's), `runtimes`/`lsp`/`hooks`/`routines`/`subagents`/`peripheral` (paths, executables, hardware
  * limits, programs run here), `updates` (this install's channel), `usage` (tracking switches), `links` (relay choice),
- * `providers` (a base URL decides where a key is sent: moves only with the person's yes on this computer), `legacy`.
+ * `localModel` (whether THIS computer runs a model of its own), `providers` (a base URL decides where a key is sent: moves only with the person's yes on this computer), `legacy`.
  */
 export const SYNCED_SETTINGS_KEYS = [
   "provider",
@@ -938,6 +940,7 @@ export const SYNCED_SETTINGS_KEYS = [
 
 /** The top-level keys that never sync (see `SYNCED_SETTINGS_KEYS`). */
 export const DEVICE_LOCAL_SETTINGS_KEYS = [
+  "localModel",
   "phoneAlerts",
   "schemaVersion",
   "permissions",
@@ -1510,6 +1513,9 @@ export const cleanerEnabledFrom = (s: Settings): boolean => s.cleaner?.enabled !
 /** The stored `computers.mode`, as written (undefined: not set). The ONE reader; `newSessionShellMode` (tree/route.ts) turns it into
  *  the mode a new session records (not set: the default, `attached`; an unknown value reads as `by-folder`). */
 export const computersModeFrom = (s: Settings | null | undefined): string | undefined => s?.computers?.mode;
+
+/** Whether MOSS may run its own local model on this computer. The ONE reader; default on. */
+export const localModelEnabledFrom = (s: Settings | null | undefined): boolean => s?.localModel?.enabled !== false;
 
 /** The tool surface is independent of the recorded environment routing mode. */
 export function toolTypeFrom(s: Settings | null | undefined, bot?: string): "normal" | "script" {
