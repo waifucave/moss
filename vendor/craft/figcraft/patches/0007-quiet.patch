@@ -46,10 +46,20 @@ index 4d76053..9c16faa 100644
  }
  
 diff --git a/crates/ui-egui/src/app.rs b/crates/ui-egui/src/app.rs
-index 71d42f7..c09675f 100644
+index 71d42f7..30866bf 100644
 --- a/crates/ui-egui/src/app.rs
 +++ b/crates/ui-egui/src/app.rs
-@@ -265,6 +265,10 @@ impl FigApp {
+@@ -152,7 +152,8 @@ impl FigApp {
+         let dark = crate::moss::palette().map_or(dark, |t| t.dark);
+         self.ui.dark = dark;
+         // New files take the theme's page colour (existing pages keep theirs).
+-        self.session.set_ui_dark(dark);
++        // MOSS: a file is stored the same whatever the appearance it was made in; the canvas shows it dark (crate::quiet).
++        self.session.set_ui_dark(dark && !crate::moss::embedded());
+         theme::apply_with(ctx, if dark { theme::Tokens::dark() } else { theme::Tokens::light() }, self.reduce_motion());
+         if self.worker.is_none() {
+             self.worker = Some(render_worker::Worker::new(ctx.clone()));
+@@ -265,6 +266,10 @@ impl FigApp {
          theme::set_doc_profile(&ctx, self.session.doc().map_or(figcraft_color::ColorProfile::Srgb, |d| d.color_profile));
          widgets::set_nudge(&ctx, self.session.prefs.nudge_small, self.session.prefs.nudge_big);
          widgets::field_wheel::set_on(&ctx, self.session.prefs.wheel_steps_fields);
@@ -60,7 +70,7 @@ index 71d42f7..c09675f 100644
          self.sync_dev_mode();
          self.end_pen_outside_design();
          tabs::relink_presents(self);
-@@ -301,6 +305,7 @@ impl FigApp {
+@@ -301,6 +306,7 @@ impl FigApp {
              let docs = &self.session.docs;
              self.canvas.drop_closed(|uid| docs.iter().any(|d| d.uid == uid));
              if crate::moss::embedded() {
@@ -68,7 +78,7 @@ index 71d42f7..c09675f 100644
                  ui.centered_and_justified(|ui| { ui.label("Open a design to begin"); });
              } else {
                  home::show(self, ui);
-@@ -327,15 +332,20 @@ impl FigApp {
+@@ -327,15 +333,20 @@ impl FigApp {
          // panels are minimized, the left sidebar remains minimized while the right sidebar expands
          // [...] Once all objects are deselected, the right panel minimizes again" (Explore the
          // navigation bar and left sidebar). The toolbar stays; Hide UI takes everything.
@@ -92,7 +102,7 @@ index 71d42f7..c09675f 100644
          // A field left for the canvas commits as the panels draw, before the canvas takes the press.
          canvas::release_fields_for_press(&ctx);
          // A highlighted fill, stroke or effect row goes with the panel it's in, before it draws.
-@@ -345,7 +355,9 @@ impl FigApp {
+@@ -345,7 +356,9 @@ impl FigApp {
          let mirrored = self.ui.mirrored;
          let side = |start: bool, id: &'static str| if start != mirrored { egui::Panel::left(id) } else { egui::Panel::right(id) };
          // The Motion timeline docks at the bottom of the window, full width, above both side panels.
@@ -103,7 +113,7 @@ index 71d42f7..c09675f 100644
              // The panel takes an exact size and its own top edge drags it. A shrunken window keeps
              // a strip of canvas rather than eating it whole.
              let tallest = (ui.available_height() - 160.0).max(motion::timeline::MIN_H);
-@@ -357,7 +369,7 @@ impl FigApp {
+@@ -357,7 +370,7 @@ impl FigApp {
                  .frame(egui::Frame::NONE.fill(t.panel))
                  .show(ui, |ui| motion::timeline::panel(self, ui));
          }
@@ -112,7 +122,7 @@ index 71d42f7..c09675f 100644
          if rail_shown && self.session.prefs.nav_bar_auto_hide {
              self.nav_bar_peek(&ctx, ui.available_rect_before_wrap(), mirrored);
          } else {
-@@ -379,7 +391,11 @@ impl FigApp {
+@@ -379,7 +392,11 @@ impl FigApp {
              let w = (ui.available_width() - MOBILE_STRIP).max(0.0);
              (if left_open { w } else { 0.0 }, w)
          } else {
@@ -125,7 +135,7 @@ index 71d42f7..c09675f 100644
          };
          let rows = ui.available_rect_before_wrap().y_range();
          let mut edges: Vec<(&str, f32, f32, f32)> = Vec::new();
-@@ -389,7 +405,7 @@ impl FigApp {
+@@ -389,7 +406,7 @@ impl FigApp {
              let room = ui.available_rect_before_wrap();
              if start != mirrored { (room.min.x + w, 1.0) } else { (room.max.x - w, -1.0) }
          };
@@ -134,7 +144,7 @@ index 71d42f7..c09675f 100644
              if !narrow {
                  let (x, grows) = edge(ui, true, left_w);
                  edges.push(("left", x, left_w, grows));
-@@ -415,7 +431,7 @@ impl FigApp {
+@@ -415,7 +432,7 @@ impl FigApp {
          // Set again only by a Design panel that draws the button, so another tab's press dismisses.
          self.ui.layout_settings_button = None;
          self.ui.stroke_settings_button = None;
@@ -143,7 +153,7 @@ index 71d42f7..c09675f 100644
              if !narrow {
                  let (x, grows) = edge(ui, false, right_w);
                  edges.push(("right", x, right_w, grows));
-@@ -452,6 +468,10 @@ impl FigApp {
+@@ -452,6 +469,10 @@ impl FigApp {
                      toolbar::show(self, ui);
                  });
              }
@@ -270,8 +280,23 @@ index d012aa6..39c0d9c 100644
      crate::live::spotlight_banner(app, &ctx, banners);
      crate::comments::popovers(app, &ctx);
      crate::versions::preview_banner(app, &ctx, banners);
+diff --git a/crates/ui-egui/src/canvas/drag_sprite.rs b/crates/ui-egui/src/canvas/drag_sprite.rs
+index aadc793..caaa615 100644
+--- a/crates/ui-egui/src/canvas/drag_sprite.rs
++++ b/crates/ui-egui/src/canvas/drag_sprite.rs
+@@ -219,6 +219,10 @@ pub(super) fn sync(app: &mut FigApp, ctx: &egui::Context, ppp: f32, max_side: u3
+     if app.canvas.sprite_declined.as_ref().is_some_and(|d| Weak::ptr_eq(d, &Arc::downgrade(&base))) || !view_ok {
+         return None;
+     }
++    // MOSS: words that are light on the ground and dark on a card are drawn in place, not carried in one ink.
++    if crate::quiet::changes_ink(app, ctx, &base, &ds.selection) {
++        return None;
++    }
+     let canvas_px = f64::from(app.canvas.rect.width() * ppp) * f64::from(app.canvas.rect.height() * ppp);
+     match plan(ctx, &base, &ds.selection, (ds.uid, ds.page), zoom, ppp, max_side, canvas_px) {
+         Some(s) => {
 diff --git a/crates/ui-egui/src/canvas/overlays.rs b/crates/ui-egui/src/canvas/overlays.rs
-index cbf9146..c9eb4f7 100644
+index cbf9146..a857f28 100644
 --- a/crates/ui-egui/src/canvas/overlays.rs
 +++ b/crates/ui-egui/src/canvas/overlays.rs
 @@ -44,6 +44,7 @@ pub(super) fn overlays(app: &FigApp, painter: &egui::Painter, t: &Tokens) -> Vec
@@ -282,6 +307,15 @@ index cbf9146..c9eb4f7 100644
      // Prototype connections.
      crate::proto_canvas::draw(app, painter);
      // Hover outline (measuring outlines the measured box in red instead).
+@@ -234,7 +235,7 @@ fn caret_fill(n: &figcraft_doc::Node, caret: usize) -> Option<figcraft_color::Co
+ 
+ /// [`caret_fill`] as a screen colour.
+ fn caret_color(ctx: &egui::Context, n: &figcraft_doc::Node, caret: usize) -> Option<Color32> {
+-    caret_fill(n, caret).map(|c| doc_c32(ctx, c))
++    caret_fill(n, caret).map(|c| doc_c32(ctx, crate::quiet::as_shown(n.id, c)))
+ }
+ 
+ /// The caret of a text without a solid fill (a gradient, an image, no visible fill): black on a
 @@ -412,7 +413,7 @@ fn selection_overlay(
      }
      // Constraint guides belong to the normal selection overlay: not while the Shape Builder
@@ -542,10 +576,10 @@ index cf847cc..ac3c794 100644
  }
 diff --git a/crates/ui-egui/src/moss_quiet_tests.rs b/crates/ui-egui/src/moss_quiet_tests.rs
 new file mode 100644
-index 0000000..b6878c0
+index 0000000..7981ce6
 --- /dev/null
 +++ b/crates/ui-egui/src/moss_quiet_tests.rs
-@@ -0,0 +1,262 @@
+@@ -0,0 +1,300 @@
 +//! MOSS: Design in the Quiet style. The canvas fills the panel at every width, the bar stays on it with the
 +//! library and More always there, what is selected has its bubble, one card shows at a time in a narrow panel,
 +//! and everything the docked panels had is still somewhere.
@@ -557,6 +591,7 @@ index 0000000..b6878c0
 +
 +use crate::layers_drag_tests::Ui;
 +use crate::moss_quiet;
++use crate::theme::Tokens;
 +
 +fn panel(width: f32) -> Ui {
 +    crate::moss::embed("Cmd");
@@ -759,44 +794,81 @@ index 0000000..b6878c0
 +    assert_eq!(moss_quiet::told(), r#"{"away":true}"#);
 +}
 +
-+/// The fill of the layer called `name`, on the page as it is drawn on the dark ground.
-+fn drawn_fill(doc: &figcraft_doc::Document, name: &str) -> figcraft_color::Color {
++/// The fill of the layer called `name`.
++fn fill(doc: &figcraft_doc::Document, name: &str) -> figcraft_color::Color {
 +    let n = doc.nodes().find(|n| n.name == name).unwrap_or_else(|| panic!("{name}"));
 +    n.fills.iter().find_map(|p| p.solid_color()).unwrap_or_else(|| panic!("{name} has a colour"))
 +}
 +
-+#[test]
-+fn words_on_a_plain_page_are_written_in_the_light_ink_on_the_dark_ground() {
-+    use figcraft_color::Color;
-+    let (ground, ink) = (Color::from_rgb8_const(0x20, 0x20, 0x20), Color::from_rgb8_const(0xED, 0xED, 0xED));
-+    let mut u = panel(1286.0);
-+    let mut make = |v: serde_json::Value| {
-+        u.app.session.execute("node.create", &v).expect("a layer");
-+    };
-+    make(json!({"type": "text", "text": "A note", "name": "note", "x": 400, "y": 0}));
-+    make(json!({"type": "rectangle", "name": "card", "x": 0, "y": 0, "width": 300, "height": 200}));
-+    make(json!({"type": "text", "text": "Hi", "name": "on the card", "x": 20, "y": 20}));
-+    let (doc, page) = (u.app.session.doc().expect("a document").clone(), u.app.session.page().expect("a page"));
-+    let shown = crate::quiet::lifted(&doc, page, ground, ink).expect("it stands on the ground");
-+    assert_eq!(drawn_fill(&shown, "note"), ink);
-+    assert_eq!(drawn_fill(&shown, "on the card"), Color::BLACK, "what is on a card keeps its colour");
-+    assert_eq!(drawn_fill(&shown, "card"), drawn_fill(&doc, "card"));
-+    assert_eq!(drawn_fill(&doc, "note"), Color::BLACK, "the file keeps its colours");
++fn make(u: &mut Ui, v: serde_json::Value) -> figcraft_doc::NodeId {
++    let made = u.app.session.execute("node.create", &v).expect("a layer");
++    figcraft_doc::NodeId(made["id"].as_u64().expect("its id"))
++}
++
++/// The document as the canvas draws it.
++fn shown(u: &Ui) -> std::sync::Arc<figcraft_doc::Document> {
++    let doc = u.app.session.ds().expect("a document").doc.clone();
++    crate::quiet::drawn(&u.app, &u.ctx, doc)
++}
++
++fn appearance(u: &mut Ui, dark: bool) {
++    u.app.session.prefs.theme = if dark { "dark" } else { "light" }.into();
++    u.frame(vec![]);
++    u.frame(vec![]);
 +}
 +
 +#[test]
-+fn words_half_on_a_card_keep_the_page_they_were_written_on() {
++fn words_on_a_plain_page_are_shown_light_in_the_dark_and_as_stored_in_the_light() {
 +    use figcraft_color::Color;
 +    let mut u = panel(1286.0);
-+    for v in [
-+        json!({"type": "rectangle", "x": 0, "y": 0, "width": 40, "height": 200}),
-+        json!({"type": "text", "text": "Half on it and half off", "x": 20, "y": 20}),
-+    ] {
-+        u.app.session.execute("node.create", &v).expect("a layer");
++    let note = make(&mut u, json!({"type": "text", "text": "A note", "name": "note", "x": 400, "y": 0}));
++    make(&mut u, json!({"type": "rectangle", "name": "card", "x": 0, "y": 0, "width": 300, "height": 200}));
++    let on_card = make(&mut u, json!({"type": "text", "text": "Hi", "name": "on the card", "x": 20, "y": 20}));
++    appearance(&mut u, true);
++    let seen = shown(&u);
++    let ground = figcraft_color::Color::from_rgb8_const(Tokens::dark().canvas.r(), Tokens::dark().canvas.g(), Tokens::dark().canvas.b());
++    assert!(fill(&seen, "note").contrast(ground) > 7.0, "{:?} reads on the dark ground", fill(&seen, "note"));
++    assert_eq!(fill(&seen, "on the card"), Color::BLACK, "what is on a card keeps its colour");
++    assert_eq!(fill(u.app.session.doc().expect("a document"), "note"), Color::BLACK, "the file keeps its colours");
++    assert!(crate::quiet::shown_light(&[note]) && !crate::quiet::shown_light(&[on_card]), "its options say so");
++    appearance(&mut u, false);
++    assert_eq!(fill(&shown(&u), "note"), Color::BLACK);
++    assert!(!crate::quiet::shown_light(&[note]));
++}
++
++#[test]
++fn the_ground_stays_dark_while_a_word_is_dragged_over_the_edge_of_a_shape() {
++    use figcraft_color::Color;
++    let mut u = panel(1286.0);
++    make(&mut u, json!({"type": "rectangle", "name": "card", "x": 0, "y": 0, "width": 300, "height": 200}));
++    let word = make(&mut u, json!({"type": "text", "text": "Across the edge", "name": "word", "x": 360, "y": 90}));
++    u.app.session.execute("select.set", &json!({"ids": [word.0]})).expect("selected");
++    appearance(&mut u, true);
++    let dark = Tokens::dark().canvas;
++    let ground = |u: &Ui| crate::theme::canvas_page(&u.ctx);
++    assert_eq!(ground(&u), dark);
++    let at = u.app.to_screen(370.0, 97.0);
++    u.button(at, true);
++    let (mut half, mut on) = (false, false);
++    for step in 1..=40 {
++        u.frame(vec![egui::Event::PointerMoved(at - vec2(step as f32 * 8.0, 0.0))]);
++        assert_eq!(ground(&u), dark, "step {step}");
++        let b = u.app.session.doc().expect("a document").world_bounds(word).expect("its place");
++        let seen = shown(&u);
++        assert!(matches!(seen.node(u.app.session.page().expect("a page")).expect("it").kind, figcraft_doc::NodeKind::Page { background, .. }
++            if background == Color::from_rgb8_const(dark.r(), dark.g(), dark.b())), "step {step}: the picture's page too");
++        if b.x1 <= 300.0 {
++            on = true;
++            assert_eq!(fill(&seen, "word"), Color::BLACK, "on the card it is as stored");
++        } else {
++            half |= b.x0 < 300.0;
++            assert!(!fill(&seen, "word").is_dark(), "step {step}: light while a part of it is on the ground");
++            let edged = seen.node(word).is_some_and(|n| !n.strokes.is_empty());
++            assert_eq!(edged, b.x0 < 300.0, "step {step}: an edge while it lies on both");
++        }
 +    }
-+    let (doc, page) = (u.app.session.doc().expect("a document").clone(), u.app.session.page().expect("a page"));
-+    let dark = Color::from_rgb8_const(0x20, 0x20, 0x20);
-+    assert!(crate::quiet::lifted(&doc, page, dark, Color::WHITE).is_none());
++    u.button(at - vec2(320.0, 0.0), false);
++    assert!(half && on, "it went over the edge and onto the card");
 +}
 +
 +#[test]
@@ -1199,12 +1271,34 @@ index 8976076..aba8aa5 100644
  }
  
  /// Whether the widget with the keyboard is a field drawn inside `panel`.
+diff --git a/crates/ui-egui/src/panels/right/paints.rs b/crates/ui-egui/src/panels/right/paints.rs
+index f68af3f..648df6d 100644
+--- a/crates/ui-egui/src/panels/right/paints.rs
++++ b/crates/ui-egui/src/panels/right/paints.rs
+@@ -344,6 +344,7 @@ pub(crate) fn paints(app: &mut FigApp, ui: &mut Ui, doc: &Document, sel: &[NodeI
+         && sel.contains(&id)
+     {
+         range_fill(app, ui, doc, id, a, b);
++        crate::quiet::light_hint(ui, sel, &Tokens::get(ui.ctx()));
+         return;
+     }
+     let t = Tokens::get(ui.ctx());
+@@ -415,6 +416,9 @@ pub(crate) fn paints(app: &mut FigApp, ui: &mut Ui, doc: &Document, sel: &[NodeI
+             }
+         }
+     }
++    if fills {
++        crate::quiet::light_hint(ui, &ids, &t);
++    }
+     if !fills && !empty {
+         let weight = common(doc, sel, |n| n.stroke.weight);
+         let align = common(doc, sel, |n| n.stroke.align);
 diff --git a/crates/ui-egui/src/quiet.rs b/crates/ui-egui/src/quiet.rs
 new file mode 100644
-index 0000000..719342a
+index 0000000..33788be
 --- /dev/null
 +++ b/crates/ui-egui/src/quiet.rs
-@@ -0,0 +1,871 @@
+@@ -0,0 +1,900 @@
 +//! Design in MOSS's Quiet style: the canvas fills the panel, one bar of tools rests at the bottom, what is
 +//! selected has a small bubble beside it, and the layers, the options and the timeline are soft cards that
 +//! show when asked for. The shared measures and surfaces are [`crate::moss_quiet`]'s; this file says what
@@ -1235,7 +1329,10 @@ index 0000000..719342a
 +    of: Weak<Document>,
 +    page: NodeId,
 +    colour: Color32,
-+    copy: Option<Arc<Document>>,
++    ink: Color32,
++    /// The layers shown in another ink than their own.
++    inked: Vec<NodeId>,
++    copy: Arc<Document>,
 +}
 +
 +thread_local! {
@@ -1847,47 +1944,80 @@ index 0000000..719342a
 +
 +// ---- the page behind it all ----
 +
-+/// The colour behind the page's frames. A page in the colour every new page has is the theme's own ground, so
-+/// Design in dark mode is dark around the light frames. The file keeps its colour, and what is drawn straight on
-+/// the page keeps its own too: on screen alone, black words on the dark ground are written in the light ink
-+/// ([`on_ground`]).
-+fn has_plain_page(app: &FigApp, doc: &Document) -> bool {
++/// What the canvas shows behind the page's frames: the theme's own ground for a page in a colour every new page has,
++/// so Design in dark mode is dark around the light frames. It depends on the page's colour and the appearance alone,
++/// never on what lies on the page. In light mode everything is shown as it is stored, a dark page too.
++fn stands_on_ground(app: &FigApp, doc: &Document, t: &Tokens) -> bool {
 +    use figcraft_color::Color;
 +    let Some(n) = app.session.page().ok().and_then(|page| doc.node(page)) else { return false };
-+    crate::moss::embedded()
-+        && matches!(&n.kind, NodeKind::Page { background, .. } if *background == Color::DEFAULT_PAGE || *background == Color::DARK_PAGE)
++    let NodeKind::Page { background, .. } = &n.kind else { return false };
++    crate::moss::embedded() && (*background == Color::DEFAULT_PAGE || (t.dark && *background == Color::DARK_PAGE))
 +}
 +
 +/// The canvas's colour for the page `own`.
 +pub fn ground(app: &FigApp, own: Color32, t: &Tokens) -> Color32 {
-+    let Ok(ds) = app.session.ds() else { return own };
-+    if on_ground(app, &ds.doc, t).is_some() { t.canvas } else { own }
++    if app.session.doc().is_ok_and(|d| stands_on_ground(app, d, t)) { t.canvas } else { own }
 +}
 +
-+/// `doc` as the canvas draws it: on the theme's ground when its page has the plain colour.
++/// `doc` as the canvas draws it: on the theme's ground when its page has the plain colour, and in the dark with the
++/// words and lines that lie straight on it in an ink that reads there ([`lifted`]). The file and what is exported keep
++/// their colours. The same copy is handed out while the document is the same, so nothing is drawn twice for it.
 +pub fn drawn(app: &FigApp, ctx: &egui::Context, doc: Arc<Document>) -> Arc<Document> {
-+    on_ground(app, &doc, &Tokens::get(ctx)).unwrap_or(doc)
-+}
-+
-+/// The copy of `doc` that stands on the theme's ground; nothing for a page with a colour of its own. The same copy
-+/// is handed out while the document is the same, so nothing is drawn twice for it.
-+fn on_ground(app: &FigApp, doc: &Arc<Document>, t: &Tokens) -> Option<Arc<Document>> {
-+    if !has_plain_page(app, doc) {
-+        return None;
-+    }
-+    let page = app.session.page().ok()?;
++    let t = Tokens::get(ctx);
++    let page = app.session.page().ok().filter(|_| stands_on_ground(app, &doc, &t));
 +    GROUND.with_borrow_mut(|kept| {
++        let Some(page) = page else {
++            *kept = None;
++            return doc;
++        };
 +        if let Some(k) = kept
 +            && k.colour == t.canvas
 +            && k.page == page
-+            && k.of.upgrade().is_some_and(|d| Arc::ptr_eq(&d, doc))
++            && k.of.upgrade().is_some_and(|d| Arc::ptr_eq(&d, &doc))
 +        {
 +            return k.copy.clone();
 +        }
-+        let copy = lifted(doc, page, opaque(t.canvas), opaque(t.text)).map(Arc::new);
-+        *kept = Some(Ground { of: Arc::downgrade(doc), page, colour: t.canvas, copy: copy.clone() });
++        let (copy, inked) = lifted(&doc, page, opaque(t.canvas), t.dark.then(|| opaque(t.text)));
++        let copy = Arc::new(copy);
++        *kept = Some(Ground { of: Arc::downgrade(&doc), page, colour: t.canvas, ink: t.text, inked, copy: copy.clone() });
 +        copy
 +    })
++}
++
++/// Whether one of `ids` is shown in another colour than it has: the options say so.
++pub fn shown_light(ids: &[NodeId]) -> bool {
++    GROUND.with_borrow(|k| k.as_ref().is_some_and(|k| ids.iter().any(|id| k.inked.contains(id))))
++}
++
++/// The line under the colours of such a layer.
++pub fn light_hint(ui: &mut Ui, ids: &[NodeId], t: &Tokens) {
++    if shown_light(ids) {
++        crate::widgets::note(ui, tr("Shown light on the dark page"), t.text_secondary);
++    }
++}
++
++/// `c` as the canvas shows it on the layer `id` (its caret while it is written in).
++pub fn as_shown(id: NodeId, c: figcraft_color::Color) -> figcraft_color::Color {
++    GROUND.with_borrow(|k| match k {
++        Some(k) if k.inked.contains(&id) => readable(c, opaque(k.colour), opaque(k.ink)),
++        _ => c,
++    })
++}
++
++/// Whether a layer that is dragged changes its ink on the way: over the ground, and over something light.
++pub fn changes_ink(app: &FigApp, ctx: &egui::Context, doc: &Document, ids: &[NodeId]) -> bool {
++    let t = Tokens::get(ctx);
++    let inks = |id: &NodeId| {
++        let written = doc.node(*id).is_some_and(|n| matches!(n.kind, NodeKind::Text(_) | NodeKind::Line | NodeKind::Vector { .. } | NodeKind::BooleanOp { .. }));
++        written && !reads_already(doc, *id, opaque(t.canvas))
++    };
++    let mut open = ids.to_vec();
++    let mut found = false;
++    while let Some(id) = open.pop() {
++        found |= inks(&id);
++        open.extend(doc.node(id).into_iter().flat_map(|n| n.children.iter().copied()));
++    }
++    found && t.dark && stands_on_ground(app, doc, &t)
 +}
 +
 +fn opaque(c: Color32) -> figcraft_color::Color {
@@ -1918,18 +2048,19 @@ index 0000000..719342a
 +    paints.iter().any(|p| p.visible && p.opacity > 0.5 && !matches!(&p.kind, PaintKind::Solid { color } if color.a < 0.5))
 +}
 +
-+/// `doc` with the page `page` on `ground`, and the words, lines and drawings that stand on it in a colour that reads
-+/// there. What stands on something filled keeps its colour; where words lie half on it, the page keeps its own.
-+pub(crate) fn lifted(doc: &Document, page: NodeId, ground: figcraft_color::Color, ink: figcraft_color::Color) -> Option<Document> {
-+    let mut found = Found::default();
-+    let stays = found.look(doc, page);
-+    if !stays && !found.loose.iter().all(|id| reads_already(doc, *id, ground)) {
-+        return None;
-+    }
++/// `doc` with the page `page` on `ground` and, given an `ink`, what is written or drawn straight on it in a colour
++/// that reads there; and which layers got one. What lies on something filled keeps its colour. Words that lie half on
++/// it get the ink and an edge in the ground's colour, so they read on both.
++pub(crate) fn lifted(doc: &Document, page: NodeId, ground: figcraft_color::Color, ink: Option<figcraft_color::Color>) -> (Document, Vec<NodeId>) {
 +    let mut copy = doc.clone();
-+    if let NodeKind::Page { background, .. } = &mut copy.node_mut(page)?.kind {
++    if let Some(n) = copy.node_mut(page)
++        && let NodeKind::Page { background, .. } = &mut n.kind
++    {
 +        *background = ground;
 +    }
++    let Some(ink) = ink else { return (copy, vec![]) };
++    let mut found = Found::default();
++    found.look(doc, page);
 +    let repaint = |paints: &mut Vec<figcraft_color::Paint>| {
 +        for p in paints {
 +            if let PaintKind::Solid { color } = &mut p.kind {
@@ -1937,23 +2068,32 @@ index 0000000..719342a
 +            }
 +        }
 +    };
-+    for id in found.loose {
-+        let Some(n) = copy.node_mut(id) else { continue };
-+        repaint(&mut n.strokes);
-+        let container = n.kind.is_container() && !matches!(n.kind, NodeKind::BooleanOp { .. });
-+        if let NodeKind::Text(text) = &mut n.kind {
-+            if let Some(fills) = &mut text.style.fills {
-+                repaint(fills);
-+            }
-+            for fills in text.runs.iter_mut().filter_map(|r| r.style.fills.as_mut()) {
-+                repaint(fills);
-+            }
++    let mut inked = Vec::new();
++    for (id, half) in found.loose {
++        if reads_already(doc, id, ground) {
++            continue;
 +        }
-+        if !container {
++        let Some(n) = copy.node_mut(id) else { continue };
++        inked.push(id);
++        repaint(&mut n.strokes);
++        if !n.kind.is_container() || matches!(n.kind, NodeKind::BooleanOp { .. }) {
 +            repaint(&mut n.fills);
 +        }
++        let NodeKind::Text(text) = &mut n.kind else { continue };
++        if let Some(fills) = &mut text.style.fills {
++            repaint(fills);
++        }
++        for fills in text.runs.iter_mut().filter_map(|r| r.style.fills.as_mut()) {
++            repaint(fills);
++        }
++        let size = text.style.font_size;
++        if half && n.strokes.is_empty() {
++            n.strokes = vec![figcraft_color::Paint::solid(ground)];
++            n.stroke.weight = (size * 0.12).clamp(1.5, 6.0);
++            n.stroke.align = figcraft_doc::StrokeAlign::Outside;
++        }
 +    }
-+    Some(copy)
++    (copy, inked)
 +}
 +
 +fn reads_already(doc: &Document, id: NodeId, ground: figcraft_color::Color) -> bool {
@@ -1968,19 +2108,17 @@ index 0000000..719342a
 +    fine(&n.fills) && fine(&n.strokes) && runs
 +}
 +
-+/// What stands straight on the page, and what is filled there, in the order they are drawn.
++/// What stands straight on the page (and whether it lies half on something filled), and what is filled there, in the
++/// order they are drawn.
 +#[derive(Default)]
 +struct Found {
-+    loose: Vec<NodeId>,
-+    drawings: Vec<figcraft_geom::Rect>,
++    loose: Vec<(NodeId, bool)>,
 +    filled: Vec<figcraft_geom::Rect>,
 +}
 +
 +impl Found {
-+    /// Whether everything under `parent` is either on the page or on something filled.
-+    fn look(&mut self, doc: &Document, parent: NodeId) -> bool {
-+        let Some(children) = doc.node(parent).map(|n| n.children.clone()) else { return true };
-+        let mut clear = true;
++    fn look(&mut self, doc: &Document, parent: NodeId) {
++        let Some(children) = doc.node(parent).map(|n| n.children.clone()) else { return };
 +        for id in children {
 +            let (Some(n), Some(b)) = (doc.node(id), doc.world_bounds(id)) else { continue };
 +            if !n.visible {
@@ -1988,34 +2126,19 @@ index 0000000..719342a
 +            }
 +            let on = |r: &figcraft_geom::Rect| b.x0 < r.x1 && r.x0 < b.x1 && b.y0 < r.y1 && r.y0 < b.y1;
 +            let within = |r: &figcraft_geom::Rect| r.x0 <= b.x0 && b.x1 <= r.x1 && r.y0 <= b.y0 && b.y1 <= r.y1;
-+            let section = matches!(n.kind, NodeKind::Section { .. });
 +            let drawing = matches!(n.kind, NodeKind::Vector { .. } | NodeKind::BooleanOp { .. });
-+            if n.kind.is_container() && !drawing {
-+                if section || covers(&n.fills) {
-+                    self.filled.push(b);
-+                    continue;
-+                }
-+                if !n.strokes.is_empty() && !self.filled.iter().any(on) {
-+                    self.loose.push(id);
-+                }
-+                clear &= self.look(doc, id);
-+                continue;
-+            }
-+            let text = matches!(n.kind, NodeKind::Text(_));
-+            if !text && !drawing && covers(&n.fills) {
++            let shape = !matches!(n.kind, NodeKind::Text(_)) && !drawing;
++            if shape && (covers(&n.fills) || matches!(n.kind, NodeKind::Section { .. })) {
 +                self.filled.push(b);
 +                continue;
 +            }
-+            if self.filled.iter().any(within) {
-+                continue;
++            if !self.filled.iter().any(within) && (!n.kind.is_container() || drawing || !n.strokes.is_empty()) {
++                self.loose.push((id, self.filled.iter().any(on)));
 +            }
-+            clear &= !self.filled.iter().any(on) && !(text && self.drawings.iter().any(on));
-+            self.loose.push(id);
-+            if drawing && covers(&n.fills) {
-+                self.drawings.push(b);
++            if n.kind.is_container() && !drawing {
++                self.look(doc, id);
 +            }
 +        }
-+        clear
 +    }
 +}
 +
@@ -2488,7 +2611,7 @@ index 3f5d02a..423b1ce 100644
      let col = col_width(w);
      // Each label fits its column on one line (long translations end with an ellipsis, in full on hover).
 diff --git a/crates/ui-egui/src/widgets/colorpicker.rs b/crates/ui-egui/src/widgets/colorpicker.rs
-index 1603ec8..d2faaad 100644
+index 1603ec8..1b84341 100644
 --- a/crates/ui-egui/src/widgets/colorpicker.rs
 +++ b/crates/ui-egui/src/widgets/colorpicker.rs
 @@ -414,7 +414,12 @@ fn model_fields(ui: &mut Ui, c: Color) -> Option<(Color, bool)> {
@@ -2514,7 +2637,17 @@ index 1603ec8..d2faaad 100644
                      out = Color::from_hex_or_name(&h).map(|h| h.with_alpha(if h.a < 1.0 { h.a } else { c.a }));
                  }
              }
-@@ -1233,7 +1238,7 @@ pub fn show(app: &mut FigApp, ctx: &egui::Context) {
+@@ -1203,6 +1208,9 @@ pub fn show(app: &mut FigApp, ctx: &egui::Context) {
+         ) {
+             blend_row(ui, app, &target, &mut paint);
+         }
++        if let PickerTarget::Paint { fills: true, ids, .. } = &target {
++            crate::quiet::light_hint(ui, ids, &t);
++        }
+         // Gradient stops.
+         let is_image = matches!(paint.kind, PaintKind::Image(_));
+         if is_image {
+@@ -1233,7 +1241,7 @@ pub fn show(app: &mut FigApp, ctx: &egui::Context) {
                  .filter(|(_, _, _, rgba)| *rgba == color.to_rgba8())
                  .map(|(h, s, b, _)| Hsb { h, s, b })
                  .unwrap_or_else(|| Hsb::from_color(color));
@@ -2523,7 +2656,7 @@ index 1603ec8..d2faaad 100644
              let (c1, d1) = sv_square(ui, sq, &mut hsb);
              let (hr, _) = ui.allocate_exact_size(vec2(240.0, 28.0), Sense::hover());
              let hr = Rect::from_min_max(pos2(hr.min.x + 48.0, hr.min.y + 8.0), pos2(hr.max.x - 16.0, hr.max.y - 8.0));
-@@ -1348,6 +1353,9 @@ pub fn show(app: &mut FigApp, ctx: &egui::Context) {
+@@ -1348,6 +1356,9 @@ pub fn show(app: &mut FigApp, ctx: &egui::Context) {
  /// Where a detached panel opened from the Design panel opens: beside that panel on its canvas side
  /// (its right in a mirrored window), 8 points off it, its top at `top` (the opener's).
  pub(crate) fn beside_design_panel(app: &FigApp, screen: Rect, top: f32) -> Open {
@@ -2533,7 +2666,7 @@ index 1603ec8..d2faaad 100644
      let panel = app.ui.right_panel_rect.map_or_else(
          || {
              if app.ui.mirrored {
-@@ -1452,7 +1460,7 @@ fn contrast_row(app: &mut FigApp, ui: &mut Ui, id: NodeId, at: Option<usize>, t:
+@@ -1452,7 +1463,7 @@ fn contrast_row(app: &mut FigApp, ui: &mut Ui, id: NodeId, at: Option<usize>, t:
          icons::paint(ui.painter(), Rect::from_min_size(pos2(r.max.x - 14.0, r.center().y - 7.0), vec2(14.0, 14.0)), icon, tint);
          ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
              ui.add_space(16.0);

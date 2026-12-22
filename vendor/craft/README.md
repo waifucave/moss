@@ -305,8 +305,10 @@ cards are lighter than it in both (`color.surface`, `color.raised`). Grey marks 
 the parts after the canvas; `toolbar.rs`, `menus.rs`, `menus/tree.rs`, `panels/right.rs`, `panels/layers.rs`, `app/commands.rs` and
 `widgets/colorpicker.rs` open there what used to open beside it; `theme.rs`, `moss.rs` and `widgets.rs` have the colours, the type
 sizes (13, captions 12) and the fields; `canvas.rs`, `canvas/render.rs` and `canvas/overlays.rs` draw a page of the plain colour on the
-theme's ground and the selection in ink that reads on what is under it. Words and lines drawn straight on such a page are shown in the
-light ink on the dark ground; the file and its exports keep their colours. A frame with no colour of its own has a fine line around it. `moss_quiet_tests.rs` runs in craft-build.
+theme's ground and the selection in ink that reads on what is under it. That ground depends on the page's
+colour and the appearance alone, never on what lies on the page. In the dark, words and lines drawn straight on it are shown in the light ink
+(with an edge where they lie half on a shape) and their colour options say so; the file and its exports keep their colours, and light mode
+shows everything as stored. A frame with no colour of its own has a fine line around it. `moss_quiet_tests.rs` runs in craft-build.
 
 Where Design's commands are now:
 
