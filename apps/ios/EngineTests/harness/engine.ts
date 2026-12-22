@@ -284,8 +284,11 @@ async function run(cmd: Record<string, unknown>): Promise<unknown> {
               paths: { type: "list", items: ["notes/a.md", "notes/b.md", "notes/c.md", "notes/d.md", "notes/e.md", "notes/f.md", "notes/g.md", "notes/h.md", "~/.ssh/authorized_keys"] },
               detail: { type: "rows", rows: [{ label: "Files", value: "9" }, { label: "Size", value: "12 KB" }] },
             } : {}),
+            // Fields and shapes no phone has heard of (`invented`), with an answer of a kind of its own.
+            ...(cmd.invented === true ? { spot: { type: "place", name: "The meadow", seats: { adults: 4 } }, menu: ["Focaccia", "Peaches"], rain: false } : {}),
           },
-        },
+          ...(cmd.invented === true ? { options: [{ id: "book", kind: "approve", label: "Book it" }, { id: "later", kind: "postpone", label: "Ask me on Friday" }, { id: "no", kind: "deny", label: "Not now" }] } : {}),
+        } as never,
         { onCard: (c: string) => shown(c) },
       );
       const cardId = await id;

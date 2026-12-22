@@ -411,6 +411,27 @@ public enum SampleData {
                 "rule": .rows([.init(label: "kind", value: "tool"), .init(label: "target", value: "Start opencode"), .init(label: "bot", value: "alpha"), .init(label: "computers", value: "Beta")]),
              ],
              options: [CardOption(id: "approve", kind: .approve, label: "Approve"), CardOption(id: "always", kind: .approve, label: "Always allow", rememberAlways: true), CardOption(id: "deny", kind: .deny, label: "Not now")])
+    /// The same card from an engine that says it in words (`Card.say`).
+    public static let startAgentCard: Card = {
+        var c = startAgentOldCard
+        c.id = "card_start0002"; c.hash = String(repeating: "5", count: 64)
+        c.fields["what"] = .text("A coding agent works outside MOSS's sandbox.")
+        c.fields["detail"] = .code(startAgentTask, language: "text")
+        c.say = .init(ask: "Alpha wants to start OpenCode on Beta", labels: ["title": "Request", "what": "Good to know", "computer": "Environment", "detail": "What it is asked to do", "rule": "What Always keeps"],
+                      always: "Always: Alpha may start OpenCode on Beta", said: ["computer", "rule", "title"])
+        return c
+    }()
+    /// A card of things no build has heard of, as it would come from a newer engine: a kind, fields, shapes and an answer of its own.
+    public static let inventedCard: Card = Card.read(json: """
+        {"id":"card_newkind01","kind":"moon-landing","computer":"Beta","session":"s_alpha","bot":"alpha","origin":"user","issuedAt":1,"expiresAt":null,"hash":"\(String(repeating: "6", count: 64))",
+         "fields":{"title":{"type":"text","text":"Book the picnic?"},"spot":{"type":"place","name":"The meadow by the lake","seats":{"adults":4,"children":2}},
+                   "menu":["Tomato focaccia","Lemon pasta salad","Peaches"],"weather":{"type":"forecast","rain":false,"high":24.5},"sketch":{"type":"picture","mime":"image/png","data":"\(sketch)"}},
+         "options":[{"id":"book","kind":"approve","label":"Book it"},{"id":"later","kind":"postpone","label":"Ask me on Friday"},{"id":"no","kind":"deny","label":"Not now"}],
+         "say":{"ask":"Alpha wants to book a picnic for Saturday","labels":{"title":"Request","spot":"Where","menu":"What to bring","weather":"The forecast","sketch":"A sketch of the spot"},"said":["title"]}}
+        """)!
+    /// A small drawing, as a card would carry one (a PNG in base64): a green field under a blue sky.
+    static let sketch = "iVBORw0KGgoAAAANSUhEUgAAAGAAAAAoCAIAAACO8WhuAAAAjUlEQVR42u3Xuw2DQBBF0VeiC7Eoi5gyHLoSh8SkjhAYs9rPkW4FJ5k3md8f7RQEgAAButj6enwHaE/nrFEG1DlllDF1jhsBAgQIECBXzA6ypP1iAgSoZqDnMt1dM0AFLOpRS3Mihb3SAcqtWOkM5e9Y6dvlulSG0vkhQIAAAQIECBAgQAIECBAgQK21AeILxWqEstfiAAAAAElFTkSuQmCC"
+
     static let startAgentTask = "Write a short, fun file called hello_kitchen.md in the current folder containing a 5-line poem about cooking pasta, then reply with one sentence confirming it's done and which model you are."
 
     /// A card that lists nine files, the ninth one that matters: the list is cut at eight and its buttons wait until it is opened.

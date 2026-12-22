@@ -259,6 +259,11 @@ for AP in light dark; do
   shoot $AP moss $MOSS needs-you-states -screen cards -scenario cardStates
   shoot $AP moss $MOSS needs-you-provider -screen cards -scenario providerConsent
   shoot $AP moss $MOSS card-start-old -screen conversation -scenario startAgentOld
+  if [ "$LABEL" = after ]; then
+    shoot $AP moss $MOSS card-start -screen conversation -scenario startAgent
+    shoot $AP moss $MOSS card-invented -screen conversation -scenario inventedCard
+    shoot $AP moss $MOSS card-invented-list -screen cards -scenario inventedCard
+  fi
   shoot $AP moss $MOSS pair-scan -screen pairScan
   shoot $AP moss $MOSS pair-words -screen pairWords
   # The app opened by the phone's own Camera link (the same call as the system's open): the screen that asks first, then the other app's link.
