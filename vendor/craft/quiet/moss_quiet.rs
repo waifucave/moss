@@ -47,6 +47,92 @@ pub struct Look {
     pub line: Color32,
 }
 
+/// MOSS's colours, for an editor that has no theme of its own to give them to. The host sends them with every change.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Palette {
+    pub dark: bool,
+    /// Behind the page, and the cards on it.
+    pub ground: Color32,
+    pub card: Color32,
+    pub field: Color32,
+    pub hover: Color32,
+    pub selected: Color32,
+    pub line: Color32,
+    pub text: Color32,
+    pub muted: Color32,
+    pub faint: Color32,
+    /// The one accent: near black, near white in the dark, and what is written on it.
+    pub strong: Color32,
+    pub on_strong: Color32,
+    pub danger: Color32,
+}
+
+impl Palette {
+    /// The base theme's own, until the host has spoken.
+    pub fn base(dark: bool) -> Self {
+        let g = Color32::from_gray;
+        if dark {
+            Palette {
+                dark,
+                ground: g(0x19),
+                card: g(0x24),
+                field: g(0x2A),
+                hover: g(0x2A),
+                selected: g(0x3D),
+                line: g(0x37),
+                text: g(0xED),
+                muted: g(0xA0),
+                faint: g(0x7A),
+                strong: g(0xF2),
+                on_strong: g(0x11),
+                danger: Color32::from_rgb(0xE5, 0x6B, 0x6B),
+            }
+        } else {
+            Palette {
+                dark,
+                ground: g(0xF5),
+                card: g(0xFF),
+                field: g(0xF0),
+                hover: g(0xEF),
+                selected: g(0xDF),
+                line: g(0xE8),
+                text: g(0x1F),
+                muted: g(0x6B),
+                faint: g(0x8A),
+                strong: g(0x0A),
+                on_strong: g(0xFF),
+                danger: Color32::from_rgb(0xC9, 0x3C, 0x3C),
+            }
+        }
+    }
+
+    /// From the host's theme (`vendor/craft/host-theme.ts`): `pin` gives the colour of one of its names.
+    pub fn of(dark: bool, pin: impl Fn(&str) -> Option<Color32>) -> Self {
+        let b = Self::base(dark);
+        let get = |name: &str, or: Color32| pin(name).filter(|c| c.a() == 255).unwrap_or(or);
+        Palette {
+            dark,
+            // The quieter of the two surfaces is behind, and the cards are lighter than it in both.
+            ground: get(if dark { "surface.panel" } else { "surface.background" }, b.ground),
+            card: get(if dark { "surface.chrome" } else { "surface.panel" }, b.card),
+            field: get("surface.control", b.field),
+            hover: get("state.hover", b.hover),
+            selected: get("state.selected", b.selected),
+            line: get("line.control_edge", b.line),
+            text: get("text.normal", b.text),
+            muted: get("text.muted", b.muted),
+            faint: get("text.disabled", b.faint),
+            strong: get("accent.solid", b.strong),
+            on_strong: get("text.on_accent", b.on_strong),
+            danger: get("status.bad.fg", b.danger),
+        }
+    }
+
+    pub fn look(&self) -> Look {
+        Look { dark: self.dark, card: self.card, hover: self.hover, selected: self.selected, line: self.line }
+    }
+}
+
 /// Which cards are open.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Open {
@@ -55,6 +141,9 @@ pub struct Open {
 }
 
 thread_local! {
+    /// The host page asked for the Quiet parts, and its colours.
+    static HOSTED: Cell<bool> = const { Cell::new(false) };
+    static PALETTE: Cell<Option<Palette>> = const { Cell::new(None) };
     static OPEN: Cell<Open> = const { Cell::new(Open { left: false, right: false }) };
     /// The cards as last settled: which of two is the newer.
     static WAS: Cell<Open> = const { Cell::new(Open { left: false, right: false }) };
@@ -65,7 +154,25 @@ thread_local! {
     static DARK_PAGE: Cell<bool> = const { Cell::new(false) };
     /// The parts were drawn since the panel last heard ([`told`]).
     static DRAWN: Cell<bool> = const { Cell::new(false) };
+    static WANTED: RefCell<Vec<&'static str>> = const { RefCell::new(Vec::new()) };
     static TOLD: RefCell<String> = const { RefCell::new(String::new()) };
+}
+
+/// Whether the editor is in MOSS's panel. Everything here is for that; elsewhere it is the editor its makers drew.
+pub fn hosted() -> bool {
+    HOSTED.get()
+}
+
+pub fn host(on: bool) {
+    HOSTED.set(on);
+}
+
+pub fn palette() -> Palette {
+    PALETTE.get().unwrap_or_else(|| Palette::base(false))
+}
+
+pub fn set_palette(p: Palette) {
+    PALETTE.set(Some(p));
 }
 
 pub fn open() -> Open {
@@ -110,6 +217,19 @@ pub fn ask(what: String) {
 
 pub fn asked() -> Vec<String> {
     ASKED.take()
+}
+
+/// Asks the panel for something only it can do (`import`: a file from the person's computer).
+pub fn want(what: &'static str) {
+    WANTED.with_borrow_mut(|w| {
+        if !w.contains(&what) {
+            w.push(what)
+        }
+    });
+}
+
+pub fn wanted() -> Vec<&'static str> {
+    WANTED.take()
 }
 
 /// What the panel around the canvas shows: the open cards, the ink that reads on the page behind the strip, whether
@@ -231,6 +351,72 @@ impl Places {
     }
 }
 
+/// A bar of buttons and dividers. `keep` says of each how soon it gives way in a narrow panel: 0 never, else the highest
+/// first; a divider is [`GAP_ITEM`]. Where each is, or nothing for one that found no room (it belongs in More).
+pub fn lay_bar(places: &Places, keep: &[u8]) -> (Rect, Vec<Option<Rect>>) {
+    let mut shown: Vec<bool> = vec![true; keep.len()];
+    let gaps = |shown: &[bool]| -> Vec<bool> {
+        // A divider stands between two buttons, never at an end and never beside another.
+        let mut after_cell = false;
+        let mut out = vec![false; keep.len()];
+        for i in 0..keep.len() {
+            let cell = keep.get(i) != Some(&GAP_ITEM);
+            if cell {
+                after_cell |= shown.get(i) == Some(&true);
+            } else if after_cell && (i + 1..keep.len()).any(|k| keep.get(k) != Some(&GAP_ITEM) && shown.get(k) == Some(&true)) {
+                if let Some(o) = out.get_mut(i) {
+                    *o = true;
+                }
+                after_cell = false;
+            }
+        }
+        out
+    };
+    let width = |shown: &[bool]| {
+        let cells = keep.iter().zip(shown).filter(|(k, s)| **k != GAP_ITEM && **s).count();
+        let bars = gaps(shown).iter().filter(|b| **b).count();
+        2.0 * BAR_PAD + cells as f32 * CELL + bars as f32 * DIVIDER + (cells.saturating_sub(1 + bars)) as f32 * CELL_GAP
+    };
+    while width(&shown) > places.room() {
+        let next = keep
+            .iter()
+            .enumerate()
+            .filter(|(i, k)| **k != 0 && **k != GAP_ITEM && shown.get(*i) == Some(&true))
+            .max_by_key(|(i, k)| (**k, *i))
+            .map(|(i, _)| i);
+        let Some(s) = next.and_then(|i| shown.get_mut(i)) else { break };
+        *s = false;
+    }
+    let rect = places.bar(width(&shown));
+    let dividers = gaps(&shown);
+    let (mut x, mut first) = (rect.min.x + BAR_PAD, true);
+    let at = (0..keep.len())
+        .map(|i| {
+            if keep.get(i) == Some(&GAP_ITEM) {
+                if dividers.get(i) != Some(&true) {
+                    return None;
+                }
+                let r = Rect::from_min_size(pos2(x, rect.min.y + BAR_PAD), vec2(DIVIDER, CELL));
+                x += DIVIDER;
+                first = true;
+                return Some(r);
+            }
+            if shown.get(i) != Some(&true) {
+                return None;
+            }
+            x += if first { 0.0 } else { CELL_GAP };
+            first = false;
+            let r = Rect::from_min_size(pos2(x, rect.min.y + BAR_PAD), vec2(CELL, CELL));
+            x += CELL;
+            Some(r)
+        })
+        .collect();
+    (rect, at)
+}
+
+/// A divider's place in [`lay_bar`]'s list.
+pub const GAP_ITEM: u8 = u8::MAX;
+
 /// The soft surface every part rests on: two shadows, the fill, and a rim that only shows on a like ground.
 pub fn surface(p: &Painter, rect: Rect, radius: u8, look: &Look) {
     let r = CornerRadius::same(radius);
@@ -270,6 +456,168 @@ pub fn bubble_cell(rect: Rect, i: usize) -> Rect {
     Rect::from_min_size(rect.min + at, vec2(CELL, CELL))
 }
 
+/// Which card: at the left, at the right, or over the bar (as wide as given, in the middle).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Side {
+    Left,
+    Right,
+    OverBar,
+}
+
+/// A card that is as high as what is in it, up to the room there is; the rest scrolls. It takes the presses on it.
+pub fn card(ui: &mut Ui, places: &Places, side: Side, width: f32, name: &str, look: &Look, add: impl FnOnce(&mut Ui)) -> Rect {
+    let key = Id::unique(("moss_quiet_card", name));
+    let high: f32 = ui.data(|d| d.get_temp(key)).unwrap_or(220.0);
+    let rect = match side {
+        Side::Left => places.card(true, width, high),
+        Side::Right => places.card(false, width, high),
+        Side::OverBar => {
+            let bar = places.bar(0.0);
+            let h = high.min((bar.min.y - GAP - places.canvas.min.y - TOP).max(80.0));
+            Rect::from_min_size(pos2(bar.center().x - width.min(places.room()) / 2.0, bar.min.y - GAP - h), vec2(width.min(places.room()), h))
+        }
+    };
+    ui.interact(rect, key.with("hold"), Sense::click_and_drag());
+    let sheet = places.narrow() && side != Side::OverBar;
+    surface(ui.painter(), rect, if sheet { SHEET_R } else { CARD_R }, look);
+    let inside = rect.shrink(CARD_PAD);
+    let mut body = ui.new_child(egui::UiBuilder::new().id_salt(key).max_rect(inside).layout(egui::Layout::top_down(egui::Align::Min)));
+    body.set_clip_rect(rect.shrink2(vec2(1.0, 3.0)).intersect(ui.clip_rect()));
+    let used = egui::ScrollArea::vertical()
+        .id_salt(key)
+        .max_height(inside.height())
+        .auto_shrink([false, false])
+        .scroll_bar_visibility(egui::scroll_area::ScrollBarVisibility::AlwaysHidden)
+        .show(&mut body, |ui| {
+            let top = ui.cursor().min.y;
+            ui.set_width(inside.width());
+            add(ui);
+            ui.min_rect().max.y - top
+        })
+        .inner;
+    let now = used + 2.0 * CARD_PAD;
+    if (now - high).abs() > 0.5 {
+        ui.data_mut(|d| d.insert_temp(key, now));
+        ui.ctx().request_repaint();
+    }
+    rect
+}
+
+/// A field's height in a card.
+pub const FIELD: f32 = 30.0;
+
+/// The line between two groups in a card.
+pub fn rule(ui: &mut Ui, look: &Look) {
+    ui.add_space(10.0);
+    let (r, _) = ui.allocate_exact_size(vec2(ui.available_width(), 1.0), Sense::hover());
+    ui.painter().rect_filled(r, CornerRadius::ZERO, look.line);
+    ui.add_space(10.0);
+}
+
+/// A group's name.
+pub fn heading(ui: &mut Ui, text: &str, font: egui::FontId, ink: Color32) {
+    let (r, resp) = ui.allocate_exact_size(vec2(ui.available_width(), 20.0), Sense::hover());
+    resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Label, true, text));
+    ui.painter().text(r.left_center(), egui::Align2::LEFT_CENTER, text, font, ink);
+    ui.add_space(4.0);
+}
+
+/// A field that opens something: a quiet word, then what is chosen. The caller paints the chevron in the square returned.
+pub fn field(ui: &mut Ui, width: f32, word: &str, value: &str, font: &egui::FontId, p: &Palette) -> (Response, Rect) {
+    let (r, resp) = ui.allocate_exact_size(vec2(width, FIELD), Sense::click());
+    let name = if word.is_empty() { value } else { word };
+    resp.widget_info(|| egui::WidgetInfo { current_text_value: Some(value.into()), ..egui::WidgetInfo::labeled(egui::Role::ComboBox, true, name) });
+    ui.painter().rect_filled(r, CornerRadius::same(CELL_R), if resp.hovered() || resp.has_focus() { p.selected } else { p.field });
+    let end = Rect::from_center_size(pos2(r.max.x - 14.0, r.center().y), vec2(14.0, 14.0));
+    let painter = ui.painter_at(Rect::from_min_max(r.min, pos2(end.min.x - 2.0, r.max.y)));
+    let mut x = r.min.x + 9.0;
+    if !word.is_empty() {
+        x = painter.text(pos2(x, r.center().y), egui::Align2::LEFT_CENTER, word, font.clone(), p.muted).max.x + 8.0;
+    }
+    painter.text(pos2(x, r.center().y), egui::Align2::LEFT_CENTER, value, font.clone(), p.text);
+    (resp, end)
+}
+
+/// A row of `names.len()` choices as wide as the card, the ones that are on in grey; `mark` paints each. What was pressed.
+pub fn segments(ui: &mut Ui, id: Id, names: &[&str], on: impl Fn(usize) -> bool, p: &Palette, mark: impl Fn(&Painter, Rect, usize)) -> Option<usize> {
+    let (r, _) = ui.allocate_exact_size(vec2(ui.available_width(), FIELD), Sense::hover());
+    ui.painter().rect_filled(r, CornerRadius::same(CELL_R), p.field);
+    let w = r.width() / names.len().max(1) as f32;
+    let mut out = None;
+    for (i, name) in names.iter().enumerate() {
+        let c = Rect::from_min_size(pos2(r.min.x + i as f32 * w, r.min.y), vec2(w, FIELD));
+        let resp = ui.interact(c, id.with(i), Sense::click()).on_hover_text(*name);
+        let is = on(i);
+        resp.widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, true, is, *name));
+        if is || resp.hovered() {
+            ui.painter().rect_filled(c, CornerRadius::same(CELL_R), if is { p.selected } else { p.hover });
+        }
+        mark(ui.painter(), Rect::from_center_size(c.center(), vec2(MARK, MARK)), i);
+        if resp.clicked() {
+            out = Some(i);
+        }
+    }
+    out
+}
+
+/// A quiet word, a track and its number. The new value while it is dragged or stepped with the arrows, and the response
+/// (`drag_stopped` for what is only done once).
+pub fn slider(ui: &mut Ui, id: Id, word: &str, value: f64, range: (f64, f64), shown: &str, font: &egui::FontId, p: &Palette) -> (Option<f64>, Response) {
+    let (r, _) = ui.allocate_exact_size(vec2(ui.available_width(), 32.0), Sense::hover());
+    let cy = r.center().y;
+    ui.painter().text(pos2(r.min.x, cy), egui::Align2::LEFT_CENTER, word, font.clone(), p.muted);
+    let track = Rect::from_min_max(pos2(r.min.x + 84.0, cy - 4.0), pos2((r.max.x - 40.0).max(r.min.x + 104.0), cy + 4.0));
+    let resp = ui.interact(track.expand2(vec2(7.0, 10.0)), id, Sense::click_and_drag());
+    let (low, high) = range;
+    let span = (high - low).max(f64::EPSILON);
+    let mut now = value.clamp(low, high);
+    let mut out = None;
+    if let Some(at) = resp.interact_pointer_pos().filter(|_| resp.dragged() || resp.clicked() || resp.drag_stopped()) {
+        now = low + f64::from(((at.x - track.min.x) / track.width()).clamp(0.0, 1.0)) * span;
+        out = Some(now);
+    }
+    if resp.has_focus() {
+        let step = ui.input(|i| f64::from(i.num_presses(egui::Key::ArrowRight) as u8) - f64::from(i.num_presses(egui::Key::ArrowLeft) as u8));
+        if step != 0.0 {
+            now = (now + step * span / 100.0).clamp(low, high);
+            out = Some(now);
+        }
+    }
+    resp.widget_info(|| egui::WidgetInfo::slider(true, now, word));
+    let knob = pos2(track.min.x + track.width() * ((now - low) / span) as f32, cy);
+    ui.painter().rect(track, CornerRadius::same(4), p.field, Stroke::new(1.0, p.line), egui::StrokeKind::Inside);
+    ui.painter().rect_filled(Rect::from_min_max(track.min, pos2(knob.x.max(track.min.x + 4.0), track.max.y)), CornerRadius::same(4), p.strong);
+    ui.painter().circle_filled(knob, 7.5, p.strong);
+    ui.painter().text(pos2(track.max.x + 8.0, cy), egui::Align2::LEFT_CENTER, shown, font.clone(), p.muted);
+    (out, resp)
+}
+
+/// Colours as rounds, the one in use with a ring. What was pressed.
+pub fn swatches(ui: &mut Ui, id: Id, colours: &[(Color32, &str)], current: Option<Color32>, p: &Palette) -> Option<usize> {
+    let (r, _) = ui.allocate_exact_size(vec2(ui.available_width(), FIELD), Sense::hover());
+    let mut out = None;
+    for (i, (c, name)) in colours.iter().enumerate() {
+        let at = pos2(r.min.x + 12.0 + i as f32 * 30.0, r.center().y);
+        let resp = ui.interact(Rect::from_center_size(at, vec2(28.0, 28.0)), id.with(i), Sense::click()).on_hover_text(*name);
+        let is = current == Some(*c);
+        resp.widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, true, is, *name));
+        ui.painter().circle_filled(at, 11.0, *c);
+        ui.painter().circle_stroke(at, 11.0, Stroke::new(1.0, if p.dark { Color32::from_white_alpha(38) } else { Color32::from_black_alpha(26) }));
+        if is || resp.hovered() {
+            ui.painter().circle_stroke(at, 13.5, Stroke::new(1.5, if is { p.text } else { p.line }));
+        }
+        if resp.clicked() {
+            out = Some(i);
+        }
+    }
+    out
+}
+
+/// The names of the panel's settings an ask can carry after `word:`.
+pub fn asked_for<'a>(what: &'a str, word: &str) -> Option<&'a str> {
+    what.strip_prefix(word)?.strip_prefix(':')
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -290,6 +638,27 @@ mod tests {
         let sheet = n.card(false, RIGHT_W, 9999.0);
         assert_eq!((sheet.min.x, sheet.max.x, sheet.max.y), (10.0, 460.0, 688.0));
         assert!((sheet.height() - 698.0 * 0.58).abs() < 0.01);
+    }
+
+    #[test]
+    fn a_bar_gives_way_from_the_least_used_and_keeps_its_ends() {
+        let keep = [0, GAP_ITEM, 1, 2, GAP_ITEM, 3, 4, GAP_ITEM, 0];
+        let (wide, all) = lay_bar(&panel(1286.0), &keep);
+        assert!(all.iter().all(Option::is_some));
+        assert_eq!(all.last().copied().flatten().map(|r| r.max.x), Some(wide.max.x - BAR_PAD));
+        let (bar, some) = lay_bar(&panel(190.0), &keep);
+        assert!(bar.width() <= 170.0 && some[0].is_some() && some[8].is_some(), "{bar:?}");
+        assert!(some[6].is_none() && some[5].is_none(), "the highest go first");
+        assert_eq!(some.last().copied().flatten().map(|r| r.max.x), Some(bar.max.x - BAR_PAD));
+        for r in some.iter().flatten() {
+            assert!(bar.contains_rect(*r));
+        }
+    }
+
+    #[test]
+    fn the_hosts_colours_fall_back_to_the_base_themes() {
+        let p = Palette::of(true, |name| (name == "accent.solid").then_some(Color32::from_rgb(1, 2, 3)));
+        assert_eq!((p.strong, p.card, p.dark), (Color32::from_rgb(1, 2, 3), Color32::from_gray(0x24), true));
     }
 
     #[test]
