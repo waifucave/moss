@@ -203,7 +203,10 @@ enum AuditRunner {
             settle(app, name: name, size: size)
             var elements = descendants(try app.snapshot())
             let labels = elements.filter { [.button, .staticText, .textField, .switch, .searchField].contains($0.elementType) && !$0.label.isEmpty }.map(\.label)
-            let unlabelledButtons = elements.filter { $0.elementType == .button && $0.label.isEmpty }
+            // A SwiftUI menu is two buttons of one frame: the named one VoiceOver reads, and inside it the system's own without a name
+            // (iOS 27, whatever its style). Only that inner twin is left out: a nameless button that stands alone still counts.
+            let named = elements.filter { $0.elementType == .button && !$0.label.isEmpty }
+            let unlabelledButtons = elements.filter { b in b.elementType == .button && b.label.isEmpty && !named.contains { $0.frame == b.frame && descendants($0).contains { $0.elementType == .button && $0.label.isEmpty && $0.frame == b.frame } } }
             let unlabelled = unlabelledButtons.count
             // Where each one is, so a red names the control to label.
             for b in unlabelledButtons {
@@ -220,6 +223,13 @@ enum AuditRunner {
                 let element = firstLine(snapshot?.label)
                 if let bar = underChrome(snapshot, in: elements) {
                     print("AUDIT UNDER CHROME \(bar) \(name) \(size ?? "default"): \(element) (frame \(snapshot?.frame ?? .zero))")
+                    return nil
+                }
+                // Behind an open side panel the page is out of use: veiled, untouchable and not read out, so it isn't in the
+                // accessible tree. Contrast is asked of what can be used; the page itself is measured on its own screens.
+                if let s = snapshot, let panel = elements.first(where: { $0.identifier == "sidebar" }), s.frame.minX >= panel.frame.maxX,
+                   !elements.contains(where: { $0.label == s.label && $0.frame == s.frame }) {
+                    print("AUDIT BEHIND PANEL \(name) \(size ?? "default"): \(element) (frame \(s.frame))")
                     return nil
                 }
                 if nearFade(snapshot, in: elements) {

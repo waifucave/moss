@@ -168,8 +168,8 @@ public struct SideDrawer<Sidebar: View, Content: View>: View {
                     .allowsHitTesting(!open)
                     .accessibilityHidden(open)
                     .background(Theme.panel)
-                    // The page steps back while the panel is open; the dim comes and goes with the slide.
-                    .overlay { Color.black.opacity(displayedOpen ? (scheme == .dark ? 0.45 : 0.14) : 0).allowsHitTesting(false) }
+                    // The page steps back behind a light veil while the panel is open; it comes and goes with the slide.
+                    .overlay { Color.white.opacity(displayedOpen ? (scheme == .dark ? 0.12 : 0.55) : 0).allowsHitTesting(false) }
                     .overlay {
                         // The card while the panel is open: a tap or a swipe back closes it.
                         if open {

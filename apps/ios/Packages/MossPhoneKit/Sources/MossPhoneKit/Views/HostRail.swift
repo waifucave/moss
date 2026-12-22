@@ -207,14 +207,14 @@ struct HostRail: View {
                                 }
                                 .frame(maxWidth: .infinity)
                                 .padding(.top, 36)
-                                // Gone before the search button, whatever stands there: the system's soft edge alone lets a bright face through.
+                                // The system's soft edge only blurs here; at the top its bar fades the faces as well. The same
+                                // fade by hand: half gone at the search button, gone at the person.
                                 .background {
-                                    VStack(spacing: 0) {
-                                        LinearGradient(colors: [Theme.drawer.opacity(0), Theme.drawer], startPoint: .top, endPoint: .bottom).frame(height: 40)
-                                        Theme.drawer
-                                    }
-                                    .ignoresSafeArea(.container, edges: .bottom)
-                                    .allowsHitTesting(false)
+                                    LinearGradient(stops: [.init(color: Theme.drawer.opacity(0), location: 0), .init(color: Theme.drawer.opacity(0.2), location: 0.14),
+                                                           .init(color: Theme.drawer.opacity(0.62), location: 0.33), .init(color: Theme.drawer, location: 0.56)],
+                                                   startPoint: .top, endPoint: .bottom)
+                                        .ignoresSafeArea(.container, edges: .bottom)
+                                        .allowsHitTesting(false)
                                 }
                             }
                         }
