@@ -214,7 +214,7 @@ index 7d91d71..7c51278 100644
          paint_prims(&p.with_clip_rect(r.intersect(p.clip_rect())), r.min, &prims, geo.z);
          done(start, r);
 diff --git a/crates/ui-egui/src/formula_bar.rs b/crates/ui-egui/src/formula_bar.rs
-index 00ebf6c..13f662a 100644
+index 00ebf6c..ca3aedb 100644
 --- a/crates/ui-egui/src/formula_bar.rs
 +++ b/crates/ui-egui/src/formula_bar.rs
 @@ -30,6 +30,9 @@ const PAD: f32 = 14.0;
@@ -382,7 +382,7 @@ index 00ebf6c..13f662a 100644
      icons::paint(ui.painter(), mb, Icon::Chevron, t.text_dim);
      let r = ui.interact(mb, id.with("drop"), Sense::click());
      egui::Popup::menu(&r).show(|ui| {
-@@ -501,7 +546,15 @@ pub fn editor_widget(app: &mut SheetApp, ui: &mut egui::Ui, id: egui::Id, font:
+@@ -501,7 +546,17 @@ pub fn editor_widget(app: &mut SheetApp, ui: &mut egui::Ui, id: egui::Id, font:
      let refs = formula_refs(&ed.text);
      let t = Tokens::get(ui.ctx());
      let on_sheet = id == egui::Id::unique("gridcraft.cell_editor");
@@ -396,11 +396,22 @@ index 00ebf6c..13f662a 100644
 +    } else {
 +        t.text
 +    };
++    // The references' colours are the ones that read on the cell's own colour.
++    let inks = if on_sheet && theme::luminance(cell_text_color) < 0.2 { Tokens::paper(ui.ctx()) } else { t };
      let font2 = font.clone();
      let reading_order = cell_reading_order(app, ed.sheet, ed.cell);
      let mut layouter = move |ui: &egui::Ui, buf: &dyn egui::TextBuffer, wrap_width: f32| {
+@@ -519,7 +574,7 @@ pub fn editor_widget(app: &mut SheetApp, ui: &mut egui::Ui, id: egui::Id, font:
+                 continue;
+             }
+             job.append(s.get(pos..a).unwrap_or(""), 0.0, egui::TextFormat::simple(font2.clone(), cell_text_color));
+-            job.append(s.get(a..b).unwrap_or(""), 0.0, egui::TextFormat::simple(font2.clone(), t.ref_color(idx, on_sheet)));
++            job.append(s.get(a..b).unwrap_or(""), 0.0, egui::TextFormat::simple(font2.clone(), inks.ref_color(idx, on_sheet)));
+             pos = b;
+         }
+         job.append(s.get(pos..).unwrap_or(""), 0.0, egui::TextFormat::simple(font2.clone(), cell_text_color));
 diff --git a/crates/ui-egui/src/grid/editor.rs b/crates/ui-egui/src/grid/editor.rs
-index 28fb89f..bf986e0 100644
+index 28fb89f..fe4de82 100644
 --- a/crates/ui-egui/src/grid/editor.rs
 +++ b/crates/ui-egui/src/grid/editor.rs
 @@ -51,9 +51,11 @@ pub(super) fn in_cell_editor(app: &mut SheetApp, ui: &mut egui::Ui, geo: &Geo, s
@@ -417,6 +428,17 @@ index 28fb89f..bf986e0 100644
      };
      let split = pos2(geo.cells.left() + geo.frozen_w, geo.cells.top() + geo.frozen_h);
      let quadrant = Rect::from_min_max(
+@@ -74,7 +76,9 @@ pub(super) fn in_cell_editor(app: &mut SheetApp, ui: &mut egui::Ui, geo: &Geo, s
+     let clip = if on_screen { ui.clip_rect().intersect(screen_quadrant) } else { Rect::NOTHING };
+     let painter = ui.painter().with_clip_rect(clip);
+     painter.rect_filled(erect, 0.0, fill);
+-    painter.rect_stroke(erect.expand(1.0), 0.0, Stroke::new(2.0, Tokens::get(ui.ctx()).sel_border), StrokeKind::Middle);
++    let line = Tokens::get(ui.ctx()).sel_border;
++    let line = if theme::contrast(line, fill) < 3.0 { ink_on(fill) } else { line };
++    painter.rect_stroke(erect.expand(1.0), 0.0, Stroke::new(2.0, line), StrokeKind::Middle);
+     let id = egui::Id::unique("gridcraft.cell_editor");
+     let mut child = ui.new_child(egui::UiBuilder::new().max_rect(erect.shrink2(vec2(2.0, 1.0))));
+     child.set_clip_rect(clip);
 diff --git a/crates/ui-egui/src/grid/geo.rs b/crates/ui-egui/src/grid/geo.rs
 index 7786f40..e43a18a 100644
 --- a/crates/ui-egui/src/grid/geo.rs
@@ -531,7 +553,7 @@ index a222222..eb9ea5c 100644
          // Comment / note indicator.
          if let Some(cm) = sh.comments.get(c) {
 diff --git a/crates/ui-egui/src/grid/selection.rs b/crates/ui-egui/src/grid/selection.rs
-index 99bc3a0..666287d 100644
+index 99bc3a0..d036718 100644
 --- a/crates/ui-egui/src/grid/selection.rs
 +++ b/crates/ui-egui/src/grid/selection.rs
 @@ -114,7 +114,7 @@ pub(crate) fn paint_selection(input: SelectionPaintInput<'_>) {
@@ -543,7 +565,20 @@ index 99bc3a0..666287d 100644
              p.rect_filled(rr, 0.0, col.gamma_multiply(0.12));
              p.rect_stroke(rr, 0.0, Stroke::new(1.5, col), StrokeKind::Inside);
              for corner in [rr.left_top(), rr.right_top(), rr.left_bottom(), rr.right_bottom()] {
-@@ -133,7 +133,7 @@ pub(crate) fn paint_selection(input: SelectionPaintInput<'_>) {
+@@ -123,6 +123,12 @@ pub(crate) fn paint_selection(input: SelectionPaintInput<'_>) {
+         }
+     }
+     if cur_here {
++        // MOSS, in the dark: the light line has a dark edge, so it shows around a cell of a light colour too.
++        if crate::theme::luminance(t.sel_border) > 0.5 {
++            for side in outline_bands(outline.expand(0.5), 4.0, p.clip_rect()) {
++                p.rect_filled(side, 0.0, t.grid_bg);
++            }
++        }
+         for side in outline_bands(outline.expand(0.5), 2.0, p.clip_rect()) {
+             p.rect_filled(side, 0.0, t.sel_border);
+         }
+@@ -133,7 +139,7 @@ pub(crate) fn paint_selection(input: SelectionPaintInput<'_>) {
      // Fill handle (bottom-right of the current area).
      if app.editor.is_none() && range_in_pane(RangeRef::cell(sel.current().end), rows, cols) {
          let h = Rect::from_center_size(outline.right_bottom(), vec2(6.0, 6.0));
@@ -3074,7 +3109,7 @@ index 684f951..bfcad12 100644
      let st = app.session.prefs.status_bar;
      for (key, label, mut on) in [
 diff --git a/crates/ui-egui/src/theme.rs b/crates/ui-egui/src/theme.rs
-index 8b9038e..9f7df3c 100644
+index 8b9038e..a7fbefe 100644
 --- a/crates/ui-egui/src/theme.rs
 +++ b/crates/ui-egui/src/theme.rs
 @@ -212,15 +212,91 @@ impl Tokens {
@@ -3143,7 +3178,7 @@ index 8b9038e..9f7df3c 100644
 +            notice_info_bg: p.field,
 +            notice_info_border: p.line,
 +            cat: [p.muted; 8],
-+            sel_fill: if dark_cells { Color32::from_white_alpha(18) } else { Color32::from_black_alpha(14) },
++            sel_fill: if dark_cells { Color32::from_rgba_unmultiplied(0x80, 0x80, 0x80, 0x40) } else { Color32::from_black_alpha(14) },
 +            active_row: if dark_cells { Color32::from_white_alpha(12) } else { Color32::from_black_alpha(18) },
 +            sel_border: ink,
 +            sheet_fill: ink,
