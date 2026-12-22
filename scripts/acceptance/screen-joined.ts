@@ -209,7 +209,8 @@ const noticeOf = async (session: string): Promise<string> => String(await cdp.ev
 async function main(): Promise<void> {
   const fake = startFakeAnthropic({ key: dummyKey, writePath: join(root, "w.txt"), writeContent: "x\n" });
   const [alpha, beta] = await Promise.all([
-    engine("Alpha", {}, { providers: { anthropic: { baseUrl: fake.url } } }),
+    // Alpha has the helper too, as every installed Mac does: it puts on the clipboard there what is copied on Beta.
+    engine("Alpha", { MOSS_ACCEPTANCE_SCREEN_HELPER: HELPER }, { providers: { anthropic: { baseUrl: fake.url } } }),
     engine("Beta", { MOSS_ACCEPTANCE_SCREEN_HELPER: HELPER }, {}),
   ]);
   row("engines_up", true);
@@ -280,17 +281,24 @@ async function main(): Promise<void> {
 
     // Each press's two halves: to the card (its own clock when the click came), and from there to the picture that shows it.
     const presses: number[] = [], inward: number[] = [], outward: number[] = [];
-    const PRESSES = 20;
+    // Several presses a second for as long as a person would work: one that doesn't show is looked into, never let go by.
+    const PRESSES = RELAY ? 20 : 120;
+    // What the block looked like last, from any picture: the first picture after a press may already show the change.
+    let shown: boolean | undefined, firstLookMissed = 0;
     const block = async () => (await cdp.evaluate(page, `(() => { const r = document.querySelector("[data-screen-view]").getBoundingClientRect(); return { x: r.left + r.width * ${60 / display.width}, y: r.top + r.height * ${100 / display.height} }; })()`)) as { x: number; y: number };
     for (let i = 0; i < PRESSES; i++) {
       const before = await take(page);
       const was = before.pictures.at(-1)?.green;
+      shown = was ?? shown;
       const at = await block();
       await cdp.click(page, at.x, at.y);
       await sleep((RELAY ? 1_500 : 600) + (i % 5) * 37);
       const after = await take(page);
-      const from = was ?? after.pictures[0]?.green;
+      const from = shown ?? after.pictures[0]?.green;
       const flip = after.pictures.find((p) => p.green !== from && p.at >= (after.presses[0] ?? Infinity));
+      const old = was ?? after.pictures[0]?.green;
+      if (flip !== undefined && !after.pictures.some((p) => p.green !== old && p.at >= (after.presses[0] ?? Infinity))) firstLookMissed++;
+      shown = after.pictures.at(-1)?.green ?? shown;
       if (flip === undefined) { row("press_unseen", J({ i, from, presses: after.presses.length, pictures: after.pictures.map((p) => [Math.round(p.at - (after.presses[0] ?? 0)), p.green]).slice(-12), clicked: Math.round(cardCount("click_at") - (after.presses[0] ?? 0)) })); continue; }
       presses.push(flip.at - after.presses[0]!);
       const landed = cardCount("click_at");
@@ -301,7 +309,8 @@ async function main(): Promise<void> {
     row("card_to_picture_ms", spread(outward));
     row("card_clicks", cardCount("clicks"));
     check("every_press_reached_the_card", cardCount("clicks") === PRESSES, `${cardCount("clicks")} of ${PRESSES}`);
-    check("presses_seen_in_the_panel", presses.length >= PRESSES * 0.9, `${presses.length} of ${PRESSES}`);
+    row("presses_seen_that_the_earlier_look_missed", firstLookMissed);
+    check("presses_seen_in_the_panel", presses.length === PRESSES, `${presses.length} of ${PRESSES}`);
 
     await cdp.send("Input.dispatchKeyEvent", { type: "keyDown", key: "a", code: "KeyA", windowsVirtualKeyCode: 65 }, page);
     await cdp.send("Input.dispatchKeyEvent", { type: "keyUp", key: "a", code: "KeyA", windowsVirtualKeyCode: 65 }, page);
