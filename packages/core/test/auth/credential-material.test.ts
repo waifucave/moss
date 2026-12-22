@@ -293,7 +293,9 @@ describe("child-parser contract (clover-sdk coerceMaterial)", () => {
     // packages/runtime/src/provider/keychain-store.ts` EMPTY; the mirror stands.
     // 0.0.122 → 0.0.123 (X pictures and WeChat Channels posts): checked 2026-12-20 with
     // `git diff v0.0.122 v0.0.123 -- packages/runtime/src/provider/keychain-store.ts` EMPTY; the mirror stands.
-    expect(pkg.version).toBe("0.0.123");
+    // 0.0.123 → 0.0.124 (the runtime runs a language model itself): checked 2026-12-22 with
+    // `git diff v0.0.123 v0.0.124 -- packages/runtime/src/provider/keychain-store.ts` EMPTY; the mirror stands.
+    expect(pkg.version).toBe("0.0.124");
   });
 
 
