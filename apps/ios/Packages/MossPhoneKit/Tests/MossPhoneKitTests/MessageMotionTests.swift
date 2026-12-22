@@ -5,15 +5,18 @@ import XCTest
 /// How a bot's messages move and what its thinking bubble says, on a clock of its own; the desktop's `motion.test.ts` and Android's
 /// `MessageMotionTest.kt` hold the same rows. The owner's values are not held by a row: they change in one place.
 final class MessageMotionTests: XCTestCase {
-    /// How far past its place a bubble with this damping swings, as a part of the way it had to go.
-    private func swing(_ z: Double) -> Double { z >= 1 ? 0 : exp(-Double.pi * z / (1 - z * z).squareRoot()) }
+    /// How far past its place a bubble swings, as a part of the way it had to go.
+    private func swing(_ between: Int) -> Double {
+        -min(0, (0...2000).map { MessageMotion.springAt(Double($0) / 1000, MessageMotion.near(between)) }.min()!)
+    }
 
     func testTheSwingFallsEvenlyWithTheDistance() {
         let reach = Int(MessageMotion.reach)
-        let swings = (0...reach + 2).map { swing(MessageMotion.damping(MessageMotion.near($0))) }
+        let swings = (0...reach + 2).map(swing)
         XCTAssertGreaterThan(swings[0], 0)
         for i in 0..<reach { XCTAssertEqual(swings[i] - swings[i + 1], swings[0] / Double(reach), accuracy: swings[0] * 0.02, "\(i)") }
-        for i in reach...reach + 2 { XCTAssertEqual(swings[i], 0, "from there on they only glide") }
+        for i in reach...reach + 2 { XCTAssertEqual(swings[i], 0, accuracy: 1e-4, "from there on they only glide") }
+        for i in 0...reach { XCTAssertEqual(MessageMotion.springAt(MessageMotion.over, MessageMotion.near(i)), 0, accuracy: 0.01, "over by then") }
         XCTAssertEqual(MessageMotion.damping(1), 1 - MessageMotion.bounce, accuracy: 1e-9)
     }
 

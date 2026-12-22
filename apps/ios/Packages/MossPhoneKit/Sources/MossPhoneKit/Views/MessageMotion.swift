@@ -20,10 +20,25 @@ enum MessageMotion {
         return -log(full) / hypot(Double.pi, log(full))
     }
 
-    static func spring(_ near: Double) -> Animation {
-        let w = 19 * speed * (1 - 0.3 * strength * near)
-        return .spring(response: 2 * Double.pi / w, dampingFraction: damping(near))
+    /// A spring from 1 to its place, `t` seconds after it was let go.
+    static func springAt(_ t: Double, _ near: Double) -> Double {
+        let w = 19 * speed * (1 - 0.3 * strength * near), z = damping(near)
+        if z >= 1 { return exp(-w * t) * (1 + w * t) }
+        let wd = w * (1 - z * z).squareRoot()
+        return exp(-z * w * t) * (cos(wd * t) + z * w / wd * sin(wd * t))
     }
+    /// By then every spring stands still.
+    static let over = 1.0
+
+    /// Each push is a spring of its own and they add up. The system's own spring takes over from the one before it, and when that
+    /// one's damping was another (a bubble is one further from the end now) it goes on from its time: the bubble jumped.
+    private struct Push: CustomAnimation {
+        let near: Double
+        func animate<V: VectorArithmetic>(value: V, time: TimeInterval, context: inout AnimationContext<V>) -> V? {
+            time >= over ? nil : value.scaled(by: 1 - springAt(time, near))
+        }
+    }
+    static func spring(_ near: Double) -> Animation { Animation(Push(near: near)) }
 
     /// A bubble that comes by itself: a little smaller and lower, for a moment.
     static let smaller = 1 - 0.2 * strength, lower: CGFloat = 10, shows = 0.14
