@@ -115,7 +115,8 @@ export async function openSettingsSection(ctx: ExampleCtx, title: string): Promi
       if (attempt === 2) fail(`the Settings dialog didn't open from its button (${await settingsDiagnosis(ctx, `settings-${title}`)})`);
     }
   }
-  await clickShown(ctx, `the Settings section "${title}"`, "button.cl-settings__section", title);
+  // The menu scrolls: a plugin's own section is below its fold in a window of the run's size.
+  await clickShown(ctx, `the Settings section "${title}"`, "button.cl-settings__section", title, 20_000, true);
   await sleep(500);
 }
 
