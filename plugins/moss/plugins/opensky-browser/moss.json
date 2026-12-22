@@ -1,0 +1,40 @@
+{
+  "manifest": 1,
+  "name": "OpenSky browser",
+  "description": "Lets your bots and agents work in browsers on this computer through OpenSky: in MOSS's built-in browser, which works at once with no setup, and in the person's own browser in background tabs OpenSky opens there (Winter for Chrome's popup switch decides, and is off until the person turns it on). Native apps are not part of this plugin; on a Mac the OpenSky computer use plugin does both.",
+  "engines": {
+    "moss": "^1.0.0"
+  },
+  "platforms": [
+    "linux-x64",
+    "linux-arm64",
+    "windows-x64"
+  ],
+  "botCode": [
+    "runtime",
+    "launcher"
+  ],
+  "contributes": {
+    "mcpServers": {
+      "opensky": {
+        "type": "stdio",
+        "command": "bun",
+        "args": [
+          "${plugin}/launcher/opensky.mjs",
+          "repl",
+          "--host",
+          "moss"
+        ],
+        "env": {
+          "OPENSKY_HOST": "moss",
+          "OPENSKY_BROWSER_ONLY": "1",
+          "OPENSKY_BROWSER_SOCKET": "${data}/browser.sock",
+          "OPENSKY_BUILTIN_SOCKET": "${data}/builtin.sock"
+        },
+        "tools": {
+          "*": "preload"
+        }
+      }
+    }
+  }
+}

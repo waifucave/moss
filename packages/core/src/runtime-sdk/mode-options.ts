@@ -105,16 +105,15 @@ export function permissionModeFor(policy: SessionApprovalPolicy): PermissionMode
  *  capability that exists in one and not the other is a loud failure rather than a silently unexposed
  *  tool.
  *
- *  `Browser` is the only all-three entry (chat's read-only restriction is enforced INSIDE the
- *  capability, not by hiding the tool); `Computer` is code+dispatch; office and LSP are code-only; the
- *  `sessions` pair is dispatch-only (ManageSession was removed 2026-10-02). */
+ *  `Computer` is code+dispatch; office and LSP are code-only; the `sessions` pair is dispatch-only
+ *  (ManageSession was removed 2026-10-02). The Browser tool was the only all-three entry until it left
+ *  with the Browser tool plugin (2026-12-22): OpenSky's js tool is the browser door now, as a plugin tool. */
 export const CAPABILITY_TOOL_MODES: Readonly<Record<string, { modes: readonly SessionMode[]; plainName?: string }>> = {
   "mcp__moss__sessions__session_spawn": { modes: ["dispatch"], plainName: "SpawnSession" },
   "mcp__moss__sessions__list_sessions": { modes: ["dispatch"], plainName: "ListSessions" },
   "mcp__moss__computer__computer": { modes: ["code", "dispatch"], plainName: "Computer" },
   // ComputerV2 (2026-10-08): code + dispatch, never chat (R14) — built instead of `Computer`.
   "mcp__moss__computer_v2__script": { modes: ["code", "dispatch"], plainName: "ComputerV2" },
-  "mcp__moss__browser__browser": { modes: ["code", "dispatch", "chat"], plainName: "Browser" },
   "mcp__moss__office__docs": { modes: ["code"] },
   "mcp__moss__office__sheets": { modes: ["code"] },
   "mcp__moss__office__slides": { modes: ["code"] },
@@ -133,13 +132,12 @@ export const CAPABILITY_TOOL_MODES: Readonly<Record<string, { modes: readonly Se
  *
  * Chat is "conversation-with-a-memory": no filesystem, no shell, no repo (the shipped Chat Slice A
  * design): `AskUserQuestion`, `WebFetch` (the only way chat reads a page — the SDK's own, with the
- * daemon's domain floor and a `privateAddressPolicy` of `deny`), `ToolSearch` (deferral needs it now that
- * `Browser`, an MCP tool, starts deferred) and `advisor`. **NOT the messaging trio** — `SendMessage`,
+ * daemon's domain floor and a `privateAddressPolicy` of `deny`), `ToolSearch` (deferral needs it: every MCP tool starts deferred) and `advisor`. **NOT the messaging trio** — `SendMessage`,
  * `ListAgents`, `ReadNotifications` (user ruling 2026-10-02: whoever has SendMessage can message and resume
  * sessions, and chat must not have it). Being outside this list they land in chat's fail-closed
  * `disallowedTools` too (`KNOWN_RUNTIME_BUILTINS`), and the standing server's alias twins with them.
- * `Browser` is not a built-in and is not named here: MCP tools are never filtered by `tools`, and the
- * `browser` capability server is the one that decides chat gets it.
+ * No capability tool is named here: MCP tools are never filtered by `tools`, and the capability
+ * servers decide exposure by mode themselves (the Browser tool's server left with the tool).
  */
 export const CHAT_BUILTIN_TOOLS: readonly string[] = ["AskUserQuestion", "ToolSearch", "WebFetch", "advisor"];
 
@@ -149,7 +147,7 @@ export const CHAT_BUILTIN_TOOLS: readonly string[] = ["AskUserQuestion", "ToolSe
  * `AskUserQuestion`, `PushNotification`, `ScheduleWakeup`, plus `ToolSearch` so the deferred tools load.
  * (`TaskStop` also stops a code SESSION by its `s_…` id since agent SDK 0.0.39 — `host_session_stop`;
  * the host predicate reserves future Cowork participation, but Cowork is not available today.)
- * `SpawnSession`/`ListSessions`/`Computer`/`Browser` are the daemon's capability tools (ManageSession was
+ * `SpawnSession`/`ListSessions`/`Computer` are the daemon's capability tools (ManageSession was
  * removed from dispatch 2026-10-02)
  * (MCP, never filtered by `tools`); a user/plugin MCP server's tools arrive the same way, deferred.
  *

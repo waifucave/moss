@@ -199,7 +199,7 @@ describe("allowlist and denylist", () => {
   test("only the host session tools are forbidden outright; the Mac capabilities are opt-in; plugin servers get a visible reason", () => {
     expect(COWORK_TOOL_DENYLIST.filter((row) => row.kind === "never").map((row) => row.name).sort()).toEqual(["ListSessions", "SpawnSession"]);
     expect(COWORK_TOOL_DENYLIST.filter((row) => row.kind === "opt-in").map((row) => row.name).sort())
-      .toEqual(["Browser", "Computer", "ComputerV2", "mcp__moss__lsp__lsp", "mcp__moss__office__docs", "mcp__moss__office__sheets", "mcp__moss__office__slides"]);
+      .toEqual(["Computer", "ComputerV2", "mcp__moss__lsp__lsp", "mcp__moss__office__docs", "mcp__moss__office__sheets", "mcp__moss__office__slides"]);
     expect(COWORK_UNBUILT_CAPABILITY_SERVERS.filter((row) => row.kind === "never").map((row) => row.key)).toEqual(["sessions"]);
     expect(COWORK_UNBUILT_CAPABILITY_SERVERS.find((row) => row.key === "external")?.kind).toBe("visible-unavailable");
     expect(COWORK_HOST_ACCESS_REFUSALS.map((row) => row.id)).toEqual(["host-shell-fallback", "disable-sandbox", "host-file-tools", "host-ambient-access", "host-credentials"]);
