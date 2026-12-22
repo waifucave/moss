@@ -404,11 +404,11 @@ function keepRunFolderLogs(logsOut: string): number {
   } catch { return 0; /* a folder a live engine still holds: the verdict never depends on the copy */ }
 }
 /** What the run wrote down each time an app stopped answering (stall-watch.ts: the machine's memory and load, the app's processes, names
- *  only), in the job's own log, so a freeze can be read without its artifact. */
+ *  only, and where its main thread was), in the job's own log, so a freeze can be read without its artifact. */
 export function stallReports(logs: string): string[] {
   let files: string[] = [];
-  try { files = readdirSync(logs).filter((f) => /^stall-.*\.txt$/.test(f) && !f.endsWith(".sample.txt")).sort(); } catch { return []; }
-  return files.slice(0, 12).map((f) => `--- ${f}\n${readFileSync(join(logs, f), "utf8").split("\n").slice(0, 70).join("\n")}`);
+  try { files = readdirSync(logs).filter((f) => /^stall-.*\.txt$/.test(f)).sort(); } catch { return []; }
+  return files.slice(0, 12).map((f) => `--- ${f}\n${readFileSync(join(logs, f), "utf8").split("\n").slice(0, 130).map((l) => l.slice(0, 260)).join("\n")}`);
 }
 function printStallReports(logs: string): void {
   const said = stallReports(logs);

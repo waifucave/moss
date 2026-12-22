@@ -328,11 +328,11 @@ describe("the acceptance unit's verdict", () => {
   });
 });
 
-test("the reports of an app that stopped answering are printed in the job's log, without its long thread samples", () => {
+test("the reports of an app that stopped answering are printed in the job's log, with where its threads were", () => {
   const dir = stallDir(stallJoin(stallTmp(), "stall-reports-"));
   writeStall(stallJoin(dir, "stall-ui-app-7-1.txt"), "time now\nmemory MemAvailable: 5 kB\n");
   writeStall(stallJoin(dir, "stall-ui-app-7-1.sample.txt"), "a thread\n");
   writeStall(stallJoin(dir, "daemon-1.log"), "a line\n");
-  expect(stallReports(dir)).toEqual(["--- stall-ui-app-7-1.txt\ntime now\nmemory MemAvailable: 5 kB\n"]);
+  expect(stallReports(dir)).toEqual(["--- stall-ui-app-7-1.sample.txt\na thread\n", "--- stall-ui-app-7-1.txt\ntime now\nmemory MemAvailable: 5 kB\n"]);
   expect(stallReports(stallJoin(dir, "none"))).toEqual([]);
 });

@@ -13,7 +13,7 @@
 // about one run in three, and nothing kept said whether the app or the runner stopped. Nothing here changes what a row
 // does; every command it runs reads state (`ps` names, never arguments or environments).
 import { execFile, spawn, spawnSync } from "node:child_process";
-import { appendFileSync, mkdirSync, readdirSync, readFileSync, readlinkSync, statSync, writeFileSync } from "node:fs";
+import { appendFileSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { cpus, freemem, loadavg, totalmem } from "node:os";
 import { appendFile } from "node:fs/promises";
@@ -38,6 +38,23 @@ const run = (cmd: string, args: string[], timeoutMs = 4_000): string => {
     return `(${cmd} failed: ${err instanceof Error ? err.message : String(err)})`;
   }
 };
+
+/** As `run`, without holding this process: a harness that waits for a tool answers nobody, and an app that waits for the harness looks hung. */
+const runLater = (cmd: string, args: string[], timeoutMs = 4_000): Promise<string> => new Promise((done) => {
+  try {
+    execFile(cmd, args, { encoding: "utf8", timeout: timeoutMs, maxBuffer: 32 * 1024 * 1024 }, (_err, out, errOut) => done(`${out}${errOut}`.trim())).on("error", () => undefined);
+  } catch (err) { done(`(${cmd} failed: ${err instanceof Error ? err.message : String(err)})`); }
+});
+
+let debugger_: string | undefined;
+/** CI's Linux runner has no gdb: it is fetched once, beside the run's start, and never while an app is being looked at (the package server
+ *  can take minutes). A report made before it is there goes without the native stacks. */
+export async function prepareStacks(): Promise<void> {
+  if (process.platform !== "linux") return;
+  const find = () => runLater("sh", ["-c", "command -v gdb || true"]);
+  if (await find() === "") await runLater("sudo", ["-n", "sh", "-c", "DEBIAN_FRONTEND=noninteractive apt-get install -y -q gdb >/dev/null 2>&1 || (apt-get update -q >/dev/null 2>&1 && DEBIAN_FRONTEND=noninteractive apt-get install -y -q gdb >/dev/null 2>&1)"], 600_000);
+  debugger_ = (await find()) || undefined;
+}
 
 /** The machine's state now: the time, the load, the memory and swap, and the ten busiest processes (names only). */
 export function runnerState(): string {
@@ -73,11 +90,11 @@ export function processTree(pid: number): string {
 
 /** A Linux process's threads now: per thread its name, state (R running, S sleeping, D waiting on the disk), kernel wait channel and
  *  the CPU ticks it used over `ms` (a busy thread spins; a blocked one does not move). Read from /proc, names only. */
-export function linuxThreads(pid: number, ms = 1_000): string {
+export async function linuxThreads(pid: number, ms = 1_000): Promise<string> {
   const tasks = (() => { try { return readdirSync(`/proc/${pid}/task`); } catch { return [] as string[]; } })();
   const ticks = (tid: string): number => { try { const f = readFileSync(`/proc/${pid}/task/${tid}/stat`, "utf8").replace(/^.*\) /, "").split(" "); return Number(f[11]) + Number(f[12]); } catch { return -1; } };
   const before = new Map(tasks.map((t) => [t, ticks(t)]));
-  spawnSync("sleep", [String(ms / 1000)]);
+  await new Promise((done) => setTimeout(done, ms));
   const rows = tasks.map((t) => {
     const read = (f: string): string => { try { return readFileSync(`/proc/${pid}/task/${t}/${f}`, "utf8").trim(); } catch { return "?"; } };
     const state = read("stat").replace(/^.*\) /, "").split(" ")[0] ?? "?";
@@ -87,53 +104,25 @@ export function linuxThreads(pid: number, ms = 1_000): string {
   return rows.sort((a, b) => b.used - a.used).map((r) => r.line).join("\n");
 }
 
-/** Linux: the main process's threads (`linuxThreads`), its main thread's kernel stack, what it holds open (its fds' kinds and the unix
- *  sockets it is connected to: names, never contents), and native backtraces by gdb: every thread of the main process, and the main
- *  thread of each process under it. The runner's passwordless sudo is used (a runner forbids attaching to another process as the same
- *  user); a runner with no gdb gets it from its own package source first (CI only: this runs only where `diagnosing()`). Into `file`;
- *  resolves when done or after 4 minutes. */
-function linuxStacksTo(pid: number, file: string): Promise<void> {
+/** Linux: the main process's threads (`linuxThreads`), its main thread's kernel stack, and native backtraces by gdb when it is there
+ *  (`prepareStacks`): the main thread of the main process, then of each process under it. The runner's passwordless sudo is used (a runner
+ *  forbids attaching to another process as the same user). gdb holds a process while it looks, so each look is short. Into `file`. */
+async function linuxStacksTo(pid: number, file: string): Promise<void> {
   // The target may have exited between the missed heartbeat and sampling.
-  // Keep the report, but never start a debugger or a package install for a
-  // vanished PID. Permission errors still take the normal diagnostic path.
   try { statSync(`/proc/${pid}`); } catch (error) {
     if ((error as NodeJS.ErrnoException).code === "ENOENT") {
       try { writeFileSync(file, `Process ${pid} was gone before its threads could be sampled.\n`); } catch { /* the folder is gone */ }
-      return Promise.resolve();
+      return;
     }
   }
-  return new Promise((done) => {
-    const fds = (() => {
-      try {
-        const kinds = new Map<string, number>();
-        for (const fd of readdirSync(`/proc/${pid}/fd`)) {
-          let to = "?";
-          try { to = readlinkSync(`/proc/${pid}/fd/${fd}`).replace(/\[\d+\]$/, "").replace(/^\/.*\//, "file:"); } catch { /* gone */ }
-          kinds.set(to, (kinds.get(to) ?? 0) + 1);
-        }
-        return [...kinds].map(([k, n]) => `${k} x${n}`).join(", ");
-      } catch { return "(unread)"; }
-    })();
-    const sockets = run("sudo", ["-n", "ss", "-xp"], 5_000).split("\n").filter((l) => l.includes(`pid=${pid},`)).map((l) => l.replace(/\s+/g, " ").replace(/users:\(.*$/, "").trim()).slice(0, 60).join("\n");
-    const parts = [`threads of ${pid} (busiest first):`, linuxThreads(pid), "", `kernel stack of the main thread (${pid}):`, run("sudo", ["-n", "cat", `/proc/${pid}/stack`], 4_000) || "(none read)", "", `its syscall now (number and arguments): ${run("sudo", ["-n", "cat", `/proc/${pid}/syscall`], 2_000)}`, "", `its open fds by kind: ${fds}`, "", `its unix sockets (ss -xp):`, sockets || "(none listed)"];
-    const children = processTree(pid).split("\n").map((l) => Number(l.trim().split(/\s+/)[0])).filter((p) => Number.isSafeInteger(p) && p > 0 && p !== pid).slice(0, 10);
-    const write = (gdb: string): void => { try { writeFileSync(file, `${parts.join("\n")}\n\nnative backtraces (gdb):\n${gdb}\n`); } catch { /* the folder is gone */ } done(); };
-    const gdbPath = (): string => run("sh", ["-c", "command -v gdb || true"], 2_000);
-    let gdb = gdbPath();
-    if (gdb === "") {
-      // CI's own runner, which has none: its package source, a few seconds to a minute. The hung app waits meanwhile; nothing else does.
-      run("sudo", ["-n", "sh", "-c", "DEBIAN_FRONTEND=noninteractive apt-get install -y -q gdb >/dev/null 2>&1 || (apt-get update -q >/dev/null 2>&1 && DEBIAN_FRONTEND=noninteractive apt-get install -y -q gdb >/dev/null 2>&1)"], 180_000);
-      gdb = gdbPath();
-      if (gdb === "") return write("(no gdb on this runner, and it couldn't be installed)");
-      parts.push("", "(gdb was installed for this report)");
-    }
-    const args = ["-n", gdb, "-p", String(pid), "-batch", "-nx", "-ex", "set pagination off", "-ex", "thread apply all bt 40"];
-    execFile("sudo", args, { timeout: 60_000, maxBuffer: 32 * 1024 * 1024 }, (err, outText, errOut) => {
-      const main = `${String(outText)}${err !== null ? `\n(gdb: ${err.message.slice(0, 200)}) ${String(errOut).slice(0, 400)}` : ""}`;
-      const kids = children.map((c) => `--- process ${c} (${run("cat", [`/proc/${c}/comm`], 1_000)}), its main thread:\n${run("sudo", ["-n", gdb, "-p", String(c), "-batch", "-nx", "-ex", "set pagination off", "-ex", "bt 30"], 30_000)}`).join("\n");
-      write(`${main}\n\n${kids}`);
-    });
-  });
+  const stack = (p: number) => debugger_ === undefined ? Promise.resolve("(no gdb on this runner yet)")
+    : runLater("sudo", ["-n", "timeout", "-k", "2", "10", debugger_, "-p", String(p), "-batch", "-nx", "-ex", "set pagination off", "-ex", "bt 40"], 14_000);
+  const under = processTree(pid).split("\n").map((l) => l.trim().split(/\s+/)).map((c) => ({ pid: Number(c[0]), cpu: Number(c[2]) })).filter((c) => c.pid > 0 && c.pid !== pid).sort((x, y) => y.cpu - x.cpu);
+  // What the kernel says first: it costs the process nothing.
+  const parts = [`kernel stack of the main thread (${pid}):`, (await runLater("sudo", ["-n", "cat", `/proc/${pid}/stack`])) || "(none read)", "", `threads of ${pid} (busiest first):`, await linuxThreads(pid, 300),
+    "", `the main thread of ${pid}:`, await stack(pid)];
+  for (const c of under.slice(0, 3)) parts.push("", `--- process ${c.pid} (${c.cpu} % CPU), its main thread:`, await stack(c.pid));
+  try { writeFileSync(file, `${parts.join("\n")}\n`); } catch { /* the folder is gone */ }
 }
 
 /** `sample <pid> <seconds>` into `file` (what the main thread is doing); resolves when it has finished or after 60 s. On Linux, the
