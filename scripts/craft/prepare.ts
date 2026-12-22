@@ -149,9 +149,10 @@ export function embeddedFaces(editor: string, rows: readonly FontRow[]): FontRow
       return rows.filter((r) => biz(r) || ["Arab", "Telu", "Hebr", "Thai", "Deva"].some((s) => r.scripts.split(",").map((x) => x.trim()).includes(s)));
     case "lightcraft":
       return rows.filter((r) => biz(r) || (r.style === "Regular" && ["Noto Sans Thai", "Noto Sans Georgian", "Noto Sans Hebrew"].includes(r.family)));
-    // Documents cuts the Japanese interface face to its catalogs' characters (crates/ui-egui/build.rs); none marked, none in.
+    // Documents' crates/fonts: the small Arabic and Georgian interface faces. Its Japanese one (crates/ui-egui/build.rs)
+    // needs a manifest that marks interface faces; the pinned one marks none, so none is in.
     case "wordcraft":
-      return rows.filter((r) => r.scripts.split(",").map((x) => x.trim()).includes("Jpan"));
+      return rows.filter((r) => ["Arab", "Geor"].some((s) => r.scripts.split(",").map((x) => x.trim()).includes(s)));
     // Film's crates/text: the interface's Japanese face and Thai.
     case "filmcraft":
       return rows.filter((r) => biz(r) || (r.style === "Regular" && r.family === "Noto Sans Thai"));

@@ -213,5 +213,7 @@ describe("craft-fonts, the text faces upstream's releases build with", () => {
     expect(names("vectorcraft")).toEqual(["BIZ UDPGothic Regular"]);
     expect(names("pdfcraft")).toEqual(["BIZ UDPGothic Regular", "Noto Sans Arabic Regular", "Noto Sans Thai Regular", "Noto Sans Hebrew Bold"]);
     expect(names("lightcraft")).toEqual(["Noto Sans Georgian Regular", "BIZ UDPGothic Regular", "Noto Sans Thai Regular"]);
+    expect(names("wordcraft")).toEqual(["Noto Sans Georgian Regular", "Noto Sans Arabic Regular"]);
+    expect(names("filmcraft")).toEqual(["BIZ UDPGothic Regular", "Noto Sans Thai Regular"]);
   });
 });
