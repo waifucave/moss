@@ -248,7 +248,7 @@ struct ComposerView: View {
     private var fieldBody: some View {
         VStack(alignment: .leading, spacing: tall ? 12 : 0) {
             HStack(spacing: 8) {
-                if !tall, hasRows { attachmentMenu(slot: twoRow ? 44 : ComposerMetrics.iconSlot) }
+                if !tall, hasRows, !WaitCut.has("plus") { attachmentMenu(slot: twoRow ? 44 : ComposerMetrics.iconSlot) }
                 composerField
                 if !tall {
                     if twoRow { codingTrailing } else { trailingControls }
@@ -298,7 +298,7 @@ struct ComposerView: View {
         // line faded out at its end, and at the accessibility sizes it wraps to two lines (the pill grows with it).
         // At rest the hint sits in the pill's middle; once the composer opens it moves to where the text will start.
         ZStack(alignment: wide ? .leading : .center) {
-            if model.draft.isEmpty {
+            if model.draft.isEmpty, !WaitCut.has("hint") {
                 Text(hint).font(.body).foregroundStyle(Theme.subtle)
                     .fadesWhenLong(wrapLines: 2)
                     .allowsHitTesting(false).accessibilityHidden(true)
@@ -439,7 +439,7 @@ struct ComposerView: View {
 
     private var trailingControls: some View {
         HStack(spacing: 4) {
-            if text.isEmpty && !isStreaming { microphone(slot: ComposerMetrics.iconSlot) }
+            if text.isEmpty && !isStreaming && !WaitCut.has("mic") { microphone(slot: ComposerMetrics.iconSlot) }
             primarySlot
         }
     }

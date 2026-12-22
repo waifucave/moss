@@ -57,7 +57,7 @@ struct BotTopBar: View {
             if let bot {
                 VStack(spacing: -10) {
                     BotFaceView(name: bot.name, face: bot.face, mood: mood, size: Self.faceSize, tracksScroll: false)
-                        .prepared(portrait)
+                        .prepared(portrait).uncut("face")
                     Text(bot.name)
                         .font(.headline)
                         .foregroundStyle(.primary)
@@ -82,6 +82,7 @@ struct BotTopBar: View {
                 .accessibilityAction(named: "Bot settings") { controls?.settings() }
                 .accessibilityIdentifier("bot-top-name")
                 .padding(.horizontal, onBrowser == nil ? 52 : 100)
+                .uncut("name")
             }
 
             HStack(spacing: 8) {
@@ -98,10 +99,10 @@ struct BotTopBar: View {
                         .accessibilityIdentifier("browser-button")
                 }
                 if let controls {
-                    RoundButton(icon: .bell, label: controls.count > 0 ? "\(controls.count) need you" : "Notices",
+                    if !WaitCut.has("bell") { RoundButton(icon: .bell, label: controls.count > 0 ? "\(controls.count) need you" : "Notices",
                                 badge: controls.count, action: controls.bell)
                         .accessibilityIdentifier("bell")
-                        .contextMenu { if controls.hasNotices { Button("Notices", action: controls.notices) } }
+                        .contextMenu { if controls.hasNotices { Button("Notices", action: controls.notices) } } }
                 }
             }
             .padding(.top, Self.buttonTop - Self.lift)
@@ -147,7 +148,7 @@ struct TranscriptGlass: UIViewRepresentable {
         container.glass.autoresizingMask = [.flexibleWidth, .flexibleHeight]
         container.addSubview(container.glass)
         container.isUserInteractionEnabled = false
-        container.addInteraction(interaction)
+        if !WaitCut.has("edge") { container.addInteraction(interaction) }
         return container
     }
 

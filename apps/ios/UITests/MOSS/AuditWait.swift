@@ -18,16 +18,20 @@ final class AuditWait: XCTestCase {
     private func part(_ page: String, _ more: [String] = []) {
         wait(["-scenario", "quiet", "-open", "alpha", "-settingsTab", "catalogue-" + page] + more, .textClipped, page + more.joined())
     }
-    func testA() { part("wa") }
-    func testA1Flat() { part("wa", ["-waitFlat"]) }
-    func testA2Bare() { part("wa", ["-waitBare"]) }
-    func testB() { part("wb") }
-    func testC() { part("wc") }
-    func testD() { part("wd") }
-    func testE() { part("we") }
-    func testF() { part("wf") }
-    func testG() { part("report") }
-    func testH() { part("charts") }
-    func testI() { part("choices") }
-    func testJ() { part("fields") }
+    func testCutFace() { part("wf", ["-cut-face"]) }
+    func testCutName() { part("wf", ["-cut-name"]) }
+    func testCutBell() { part("wf", ["-cut-bell"]) }
+    func testCutEdge() { part("wf", ["-cut-edge"]) }
+    func testCutHeader() { part("wf", ["-cut-header"]) }
+    func testCutTime() { part("wf", ["-cut-time"]) }
+    func testCutUser() { part("wf", ["-cut-user"]) }
+    func testCutBot() { part("wf", ["-cut-bot"]) }
+    func testCutComposer() { part("wf", ["-cut-composer"]) }
+    func testCutSoft() { part("wf", ["-cut-soft"]) }
+    func testCutHint() { part("wf", ["-cut-hint"]) }
+    func testCutMic() { part("wf", ["-cut-mic"]) }
+    func testCutPlus() { part("wf", ["-cut-plus"]) }
+    func testDraft() { part("wf", ["-draft", "A short note"]) }
+    func testTop() { part("wf", ["-scrollTop"]) }
+    func testLong() { wait(["-scenario", "visualReply", "-draft", "A short note"], .textClipped, "visualReply draft") }
 }
