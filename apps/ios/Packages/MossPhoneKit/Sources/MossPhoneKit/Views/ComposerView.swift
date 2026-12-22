@@ -248,7 +248,7 @@ struct ComposerView: View {
     private var fieldBody: some View {
         VStack(alignment: .leading, spacing: tall ? 12 : 0) {
             HStack(spacing: 8) {
-                if !tall, hasRows, !WaitCut.has("plus") { attachmentMenu(slot: twoRow ? 44 : ComposerMetrics.iconSlot) }
+                if !tall, hasRows { attachmentMenu(slot: twoRow ? 44 : ComposerMetrics.iconSlot) }
                 composerField
                 if !tall {
                     if twoRow { codingTrailing } else { trailingControls }
@@ -298,24 +298,10 @@ struct ComposerView: View {
         // line faded out at its end, and at the accessibility sizes it wraps to two lines (the pill grows with it).
         // At rest the hint sits in the pill's middle; once the composer opens it moves to where the text will start.
         ZStack(alignment: wide ? .leading : .center) {
-            if model.draft.isEmpty, !WaitCut.has("hint") {
-                if WaitCut.has("canvas") {
-                    Canvas { context, size in
-                        context.draw(Text(hint).font(.body).foregroundStyle(Theme.subtle), at: CGPoint(x: size.width / 2, y: size.height / 2))
-                    }.frame(height: 24).allowsHitTesting(false).accessibilityHidden(true)
-                } else if WaitCut.has("ignore") {
-                    Text(hint).font(.body).foregroundStyle(Theme.subtle).fadesWhenLong(wrapLines: 2)
-                        .allowsHitTesting(false).accessibilityElement(children: .ignore).accessibilityHidden(true)
-                } else if WaitCut.has("plain") {
-                    Text(hint).font(.body).foregroundStyle(Theme.subtle).allowsHitTesting(false).accessibilityHidden(true)
-                } else if WaitCut.has("words") {
-                    Text("Write something").font(.body).foregroundStyle(Theme.subtle).fadesWhenLong(wrapLines: 2)
-                        .allowsHitTesting(false).accessibilityHidden(true)
-                } else {
+            if model.draft.isEmpty {
                 Text(hint).font(.body).foregroundStyle(Theme.subtle)
                     .fadesWhenLong(wrapLines: 2)
                     .allowsHitTesting(false).accessibilityHidden(true)
-                }
             }
             TextField("", text: $model.draft, axis: .vertical)
                 .textFieldStyle(.plain)
@@ -324,7 +310,7 @@ struct ComposerView: View {
                 .focused($focused)
                 // The bots' keyboard names its key Send; a coding session's keeps the plain return key (a new line).
                 .submitLabel(twoRow ? .return : .send)
-                .accessibilityLabel(WaitCut.has("label") ? "Your message" : hint)
+                .accessibilityLabel(hint)
         }
         .dynamicTypeSize(...ComposerMetrics.fieldCap)
     }
@@ -453,7 +439,7 @@ struct ComposerView: View {
 
     private var trailingControls: some View {
         HStack(spacing: 4) {
-            if text.isEmpty && !isStreaming && !WaitCut.has("mic") { microphone(slot: ComposerMetrics.iconSlot) }
+            if text.isEmpty && !isStreaming { microphone(slot: ComposerMetrics.iconSlot) }
             primarySlot
         }
     }

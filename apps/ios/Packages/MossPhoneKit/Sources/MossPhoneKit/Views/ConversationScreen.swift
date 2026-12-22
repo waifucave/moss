@@ -113,9 +113,8 @@ public struct ConversationScreen: View {
                                 .font(chat ? .caption : .footnote).foregroundStyle(Theme.subtle).frame(maxWidth: .infinity)
                                 .padding(.top, chat ? 20 : 6).padding(.bottom, chat ? 12 : 6)
                                 .accessibilityAddTraits(.isHeader)
-                                .uncut("time")
                         }
-                        if !(WaitCut.has("user") && m.role == .user), !(WaitCut.has("bot") && m.role == .bot) { MessageRow(message: m, botName: speaker,
+                        MessageRow(message: m, botName: speaker,
                                    mark: m.delivery?.visible(in: model.kind, newest: m.id == seenID),
                                    answered: answeredText, onOpenReplyFile: { f in
                             Task { if let url = await model.fetchReplyFile(f, in: m) { shareFile = ShareFile(url: url) } }
@@ -128,7 +127,7 @@ public struct ConversationScreen: View {
                                 if KeyboardTrace.shared.enabled && m.id == model.messages.last?.id { KeyboardMarker(composer: false) }
                             }
                             #endif
-                            .padding(.top, divider ? 0 : ChatRhythm.extra(after: prev?.role, before: m.role, followsSeen: followsSeen)) }
+                            .padding(.top, divider ? 0 : ChatRhythm.extra(after: prev?.role, before: m.role, followsSeen: followsSeen))
                         if m.id == lastAnswer, !m.text.isEmpty {
                             CodeAnswerActions(message: m)
                         }
@@ -182,12 +181,12 @@ public struct ConversationScreen: View {
             .accessibilityIdentifier("conversation-transcript")
             .safeAreaBar(edge: .top, spacing: 0) {
                 VStack(spacing: 0) {
-                    if !WaitCut.has("header") { ChatHeader(bar: BotTopBar(bot: topBot,
+                    ChatHeader(bar: BotTopBar(bot: topBot,
                         portrait: headerPose?.0 == portrait ? headerPose?.1 : nil, session: sessionControls,
                         waiting: model.question != nil || !privateRequests.isEmpty || waitingCards.contains { cards.note(for: $0) == nil },
                         working: model.turnLine != nil, edge: edges, mood: botMood,
                         onBrowser: model.browserTab != nil ? { watching = model.watchModel() } : nil,
-                        siteIcon: model.browserTab?.icon), reconnecting: model.reconnecting) }
+                        siteIcon: model.browserTab?.icon), reconnecting: model.reconnecting)
                     if let controls = sessionControls, let project = controls.row.codingProject {
                         ProjectMembers(project: project, controls: controls, cards: cards)
                     }
@@ -319,7 +318,7 @@ public struct ConversationScreen: View {
                                     // A new question is a new view: nothing picked for one is ever shown, or sent, for another.
                                     .id(q.callId)
                             } else {
-                                if !WaitCut.has("composer") { ComposerView(model: model, placeholder: topBot.map { "Message " + $0.name } ?? model.placeholder) }
+                                ComposerView(model: model, placeholder: topBot.map { "Message " + $0.name } ?? model.placeholder)
                             }
                         }
                         .accessibilityElement(children: .contain)
@@ -333,7 +332,7 @@ public struct ConversationScreen: View {
                 }
                 .environment(\.transcriptEdges, edges)
             }
-            .scrollEdgeEffectStyle(WaitCut.has("soft") ? .hard : .soft, for: .bottom)
+            .scrollEdgeEffectStyle(.soft, for: .bottom)
           // ChatHeader and PhoneBar measure the window insets. Keep keyboard avoidance active.
           .ignoresSafeArea(.container, edges: .vertical)
           .animation(movement, value: atEnd)

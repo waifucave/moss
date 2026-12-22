@@ -57,18 +57,17 @@ struct BotTopBar: View {
             if let bot {
                 VStack(spacing: -10) {
                     BotFaceView(name: bot.name, face: bot.face, mood: mood, size: Self.faceSize, tracksScroll: false)
-                        .prepared(portrait).uncut("face")
+                        .prepared(portrait)
                     Text(bot.name)
                         .font(.headline)
                         .foregroundStyle(.primary)
                         .fadesWhenLong(wrapLines: 1)
                         .padding(.horizontal, 16).padding(.vertical, 6)
                         .background { TranscriptGlass(interaction: edge.top) }
-                        .accessibilityHidden(WaitCut.has("nametext"))
                 }
                 // One element named for the bot: the face and the capsule are its picture.
                 .accessibilityElement(children: .ignore)
-                .accessibilityLabel(WaitCut.has("namelabel") ? "Somebody" : bot.name)
+                .accessibilityLabel(bot.name)
                 .accessibilityValue([bot.face?.color, bot.face?.shape, bot.face?.material].compactMap { $0 }.joined(separator: ", "))
                 .contentShape(Rectangle())
                 .gesture(LongPressGesture(minimumDuration: 0.45).exclusively(before: TapGesture()).onEnded { action in
@@ -83,7 +82,6 @@ struct BotTopBar: View {
                 .accessibilityAction(named: "Bot settings") { controls?.settings() }
                 .accessibilityIdentifier("bot-top-name")
                 .padding(.horizontal, onBrowser == nil ? 52 : 100)
-                .uncut("name")
             }
 
             HStack(spacing: 8) {
@@ -100,10 +98,10 @@ struct BotTopBar: View {
                         .accessibilityIdentifier("browser-button")
                 }
                 if let controls {
-                    if !WaitCut.has("bell") { RoundButton(icon: .bell, label: controls.count > 0 ? "\(controls.count) need you" : "Notices",
+                    RoundButton(icon: .bell, label: controls.count > 0 ? "\(controls.count) need you" : "Notices",
                                 badge: controls.count, action: controls.bell)
                         .accessibilityIdentifier("bell")
-                        .contextMenu { if controls.hasNotices { Button("Notices", action: controls.notices) } } }
+                        .contextMenu { if controls.hasNotices { Button("Notices", action: controls.notices) } }
                 }
             }
             .padding(.top, Self.buttonTop - Self.lift)
@@ -149,7 +147,7 @@ struct TranscriptGlass: UIViewRepresentable {
         container.glass.autoresizingMask = [.flexibleWidth, .flexibleHeight]
         container.addSubview(container.glass)
         container.isUserInteractionEnabled = false
-        if !WaitCut.has("edge") { container.addInteraction(interaction) }
+        container.addInteraction(interaction)
         return container
     }
 

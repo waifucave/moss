@@ -166,38 +166,6 @@ final class FaceProbe {
     @ObservationIgnored private var samples = 0
     @ObservationIgnored private var late = 0
     @ObservationIgnored private var longest = 0.0
-    @ObservationIgnored private var spent = FaceProbe.processorTime()
-    @ObservationIgnored private var slide: SlideWatch?
-    @ObservationIgnored private var slides: [String] = []
-
-    /// Seconds of processor time this app has used, all threads together.
-    private static func processorTime() -> Double {
-        var u = rusage()
-        getrusage(RUSAGE_SELF, &u)
-        return Double(u.ru_utime.tv_sec + u.ru_stime.tv_sec) + Double(u.ru_utime.tv_usec + u.ru_stime.tv_usec) / 1_000_000
-    }
-
-    /// The side panel sets off, and stands: how many pictures its way had, and the longest wait between two.
-    func panel(moving: Bool) {
-        guard enabled else { return }
-        if moving { slide = SlideWatch() } else if let done = slide?.stop() { slides.append(done); slide = nil }
-    }
-    @MainActor private final class SlideWatch: NSObject {
-        private var link: CADisplayLink?
-        private var last: Double?
-        private var count = 0, longest = 0.0
-        override init() {
-            super.init()
-            link = CADisplayLink(target: self, selector: #selector(tick))
-            link?.add(to: .main, forMode: .common)
-        }
-        @objc private func tick() {
-            let now = CACurrentMediaTime()
-            if let last { longest = max(longest, now - last) }
-            last = now; count += 1
-        }
-        func stop() -> String { link?.invalidate(); return "\(count)/\(Int((longest * 1000).rounded()))ms" }
-    }
 
     func record(id: String, dt: Double, active: Bool, interval: Double) {
         guard enabled, active, dt > 0 else { return }
@@ -210,9 +178,7 @@ final class FaceProbe {
         let now = CACurrentMediaTime()
         guard now - start >= 2 else { return }
         let rates = counts.values.map { Int((Double($0) / (now - start)).rounded()) }.sorted()
-        let used = Self.processorTime()
-        report = "\(railReady) slides=\(slides.suffix(6).joined(separator: ",")) cpu=\(Int(((used - spent) / (now - start) * 100).rounded()))% faces=\(counts.count) fps=\(rates) slow=\(late)/\(samples) maxMs=\(Int(longest * 1000))"
-        spent = used
+        report = "\(railReady) faces=\(counts.count) fps=\(rates) slow=\(late)/\(samples) maxMs=\(Int(longest * 1000))"
         start = now; counts = [:]; samples = 0; late = 0; longest = 0
     }
 }

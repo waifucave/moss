@@ -347,10 +347,9 @@ struct VAButton: View {
         // A primary button is filled with its own colour, else the card's accent, else the text's colour; a secondary one is
         // outlined in its own colour only. The fill determines the ink.
         let pin = color?.rawValue ?? inherited
-        let flat = ProcessInfo.processInfo.arguments.contains("-waitFlat"), bare = ProcessInfo.processInfo.arguments.contains("-waitBare")
-        let fill = pin.map { flat ? Color.orange : CardPalette.reply($0) }
+        let fill = pin.map { CardPalette.reply($0) }
         let outline = color.map { CardPalette.reply($0.rawValue) } ?? VisualTheme.hairline
-        let words: Color = primary ? (fill != nil ? (flat ? Color.black : CardPalette.reply(pin, .ink)) : VisualTheme.onInverse) : Color.primary
+        let words: Color = primary ? (fill != nil ? CardPalette.reply(pin, .ink) : VisualTheme.onInverse) : Color.primary
         let off = block.live || label.isEmpty || !allowed
         SwiftUI.Button {
             block.press(visualMessage(label: label, form: form)) { trigger(label, action, validateForm: false) }
@@ -369,7 +368,7 @@ struct VAButton: View {
         }
         .buttonStyle(.plain)
         .disabled(off)
-        .opacity(off && !bare ? VisualTheme.waitingOpacity : 1)
+        .opacity(off ? VisualTheme.waitingOpacity : 1)
         .accessibilityLabel(to?.host.map { "\(label) (\($0))" } ?? label)
         .accessibilityHint(to?.url.absoluteString ?? "")
     }
