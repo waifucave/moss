@@ -503,7 +503,8 @@ export async function creativeSvgStep(ctx: ExampleCtx): Promise<string> {
     const answers = join(ctx.root, UNIT_FILE_PICKS);
     writeFileSync(answers, `save=${file}\n`);
     try {
-      await pressInLayer(ctx, "the panel's Save as…", `${VECTOR.root} [data-creative-save-as]`);
+      await pressInLayer(ctx, "the file's menu", `${VECTOR.root} [data-quiet-file]`);
+      await pressInLayer(ctx, "the panel's Save as…", `[data-creative-save-as]`);
       const sheet = await until("the Save as sheet", 20_000, async () => (await inLayer<string>(ctx, "(document.querySelector('[data-creative-sheet] p') || {}).textContent || ''"))?.value);
       out(`sheet_text=${sheet}`);
       const want = "The artwork is kept; the file's markup is rewritten: shapes, transforms, layers and ids may change";
