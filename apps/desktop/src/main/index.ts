@@ -2265,9 +2265,9 @@ async function hostStopEverything(): Promise<void> {
   log(`host: stop everything: ${outcome}`);
 }
 
-// The app hears settings_changed. Send only a refresh signal to its own Settings part, never the event or values.
+// The app hears settings_changed. Send only a refresh signal to its own Settings and Plugins parts, never the event or values.
 function refreshSettingsPart(): void {
-  runtime.pluginMessage(SETTINGS_PART, { type: "api-event", pluginId: SETTINGS_PART, method: CORE_EVENT_NOTIFICATION, params: { type: "moss.settings.invalidate" } });
+  for (const pluginId of [SETTINGS_PART, "moss/plugin-index"]) runtime.pluginMessage(pluginId, { type: "api-event", pluginId, method: CORE_EVENT_NOTIFICATION, params: { type: "moss.settings.invalidate" } });
 }
 
 /** The hello's mount, once the registry is in: the parts this process runs follow it; the host then says it is up. A

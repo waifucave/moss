@@ -14,7 +14,7 @@ import { setupProgress } from "@waifucave/moss-app-release/setup-progress";
 import { existsSync, readFileSync, rmSync, watchFile, writeFileSync } from "node:fs";
 import { basename, dirname, extname, isAbsolute, join, normalize, sep } from "node:path";
 import { fileURLToPath } from "node:url";
-import { BotFace as ProtocolBotFace, compareReleases, CORE_EVENT_NOTIFICATION, ReleaseChangedEvent, TOOL_AVAILABILITIES, type MossHelloResult, type ToolAvailability } from "@waifucave/moss-protocol";
+import { BotFace as ProtocolBotFace, compareReleases, CORE_EVENT_NOTIFICATION, ReleaseChangedEvent, TOOL_AVAILABILITIES, type MossHelloResult, type ToolAvailability, type WindowSettingId } from "@waifucave/moss-protocol";
 import { adoptHomeEngine, afterAdopt, cliLauncher, installEngineCopy, engineAnswered, prepareHomeEngine, startEngineThroughOs, TakeOnce, type AutostartStatus, type LoginResult } from "@waifucave/moss-app-release/engine-launch";
 import { createRelease, type ReleaseNotice } from "@waifucave/moss-app-release/release";
 import { InstallGate, MOSS_APP_FEED_PREFIX, startUpdater, type Updater } from "@waifucave/moss-app-release/updater";
@@ -41,7 +41,8 @@ import { appMenuTemplate, runAppShortcut } from "./app-menu";
 import { tellQuit, windowsClosedQuits } from "./quit";
 import type { BotEdit, ShowWhat } from "../shared/view";
 import { devAppIcon, engineHome, MAIN_WINDOW_ID, mossIdentity, parseLaunchArgs, resolveProfile, WINDOW_PARTITION } from "./identity";
-import { APP_ICON_ROTATE_MS, appIconDirs, appIconFile, nextAppIcon, parseAppIconChoice, parseAppIconSetting, serializeAppIconSetting, shownAppIcon, systemAppIcon, type AppIconChoice } from "./app-icon";
+import { windowSettings } from "./window-settings";
+import { APP_ICON_CHOICES, APP_ICON_ROTATE_MS, appIconDirs, appIconFile, nextAppIcon, parseAppIconChoice, parseAppIconSetting, serializeAppIconSetting, shownAppIcon, systemAppIcon, type AppIconChoice } from "./app-icon";
 import { fileVault, isOwnKeyCard, memoryVault, OWN_KEY_CARD_WORDS, ProgramAnswerKey, safeStorageVault, vaultChoice } from "./answer-key";
 import { refusedLaunchSwitches } from "./debug-guard";
 import { PresenceReporter } from "./presence";
@@ -97,6 +98,16 @@ function loadedAppIconChoice(): AppIconChoice {
   return appIconChoice;
 }
 let appIconCurrent: number | undefined;
+/** Keeps the person's choice of icon and wears it. */
+function wearAppIcon(choice: AppIconChoice): boolean {
+  appIconLoaded = true;
+  appIconChosen = true;
+  appIconChoice = choice;
+  appIconCurrent = choice === "auto" ? nextAppIcon(appIconCurrent, Math.random) : Number(choice);
+  try { writeFileSync(appIconSettingPath(), serializeAppIconSetting(choice)); } catch { return false; }
+  applyAppIcon();
+  return true;
+}
 
 function applyAppIcon(): void {
   if (headless || devIcon.window !== undefined) return;
@@ -403,6 +414,18 @@ connection.handle("app.setupStep", async (params) => {
     await shell.openExternal(result.authorizeUrl);
   }
   return { ok: true, state: result.state };
+});
+// What this window keeps itself, read and set for MOSS's settings tools (the engine checked who asks): the bot in the menu bar, its
+// shortcut's letter, and the app's icon. The same switches as Settings' own.
+connection.handle("app.windowSettings", (params) => {
+  const set = (params as { set?: { id: WindowSettingId; value: unknown } } | undefined)?.set;
+  if (set !== undefined && menuPanel !== undefined) {
+    const now = menuPanel.settings;
+    if (set.id === "window.menuBar" && typeof set.value === "boolean") menuPanel.configure(set.value, now.shortcut);
+    if (set.id === "window.menuBarShortcut" && typeof set.value === "string" && /^[A-Z]$/.test(set.value)) menuPanel.configure(now.enabled, now.shortcut.slice(0, -1) + set.value);
+  }
+  if (set?.id === "window.appIcon" && (APP_ICON_CHOICES as readonly unknown[]).includes(set.value)) wearAppIcon(parseAppIconChoice(set.value));
+  return { settings: windowSettings(menuPanel?.settings, loadedAppIconChoice()) };
 });
 connection.handle("app.show", async (params) => {
   // `what` (spec revision 20, §9.5): a bot's conversation opens in the window (MOSS's own place for a bot); a place MOSS has none
@@ -1074,14 +1097,7 @@ function wireBridge(): void {
   // The app icon: read when the page asks; a pick is the person's own press, kept in userData and worn at once.
   handle("moss:app-icon", () => loadedAppIconChoice());
   handle("moss:set-app-icon", (w, a) => {
-    if (!personPressed(w)) return false;
-    appIconLoaded = true;
-    appIconChosen = true;
-    appIconChoice = parseAppIconChoice(a.choice);
-    appIconCurrent = appIconChoice === "auto" ? nextAppIcon(appIconCurrent, Math.random) : Number(appIconChoice);
-    try { writeFileSync(appIconSettingPath(), serializeAppIconSetting(appIconChoice)); } catch { return false; }
-    applyAppIcon();
-    return true;
+    return personPressed(w) && wearAppIcon(parseAppIconChoice(a.choice));
   });
   handle("moss:set-appearance", async (w, a) => {
     const theme = a.theme === "light" || a.theme === "dark" || a.theme === "system" ? a.theme : undefined;

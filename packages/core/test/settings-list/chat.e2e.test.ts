@@ -1,0 +1,166 @@
+// Settings changed from a chat, end to end: a real engine with MOSS's own bot on the embedded runtime. The person's message starts a
+// real turn, the model (the runtime's scripted one, which makes the call the message names) uses MOSS's settings tool, and the app's
+// connection, standing for an open Settings page, hears the change and reads the new value; then it is changed back. One row per kind of
+// setting. What a real model makes of plain words is not tested here.
+import { afterAll, beforeAll, expect, test } from "bun:test";
+import { mkdtempSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { ConnWriter, encodeLine, LineDecoder, METHODS, MOSS_PROTOCOL_VERSION, type WritableSocket } from "@waifucave/moss-protocol";
+import { FileSecretStore } from "../../src/auth/secret-store";
+import { startDaemon, type RunningDaemon } from "../../src/daemon";
+import { MemoryNetwork } from "../../src/links/memory-wire";
+import { KeychainValues, memoryVault, MossSecretStore } from "../../src/secrets/moss-secret-store";
+import { describeWithEmbeddedRuntime } from "../helpers/embedded-runtime";
+
+type Wire = { id?: number; method?: string; params?: { type?: string; ids?: string[] } & Record<string, unknown>; result?: any; error?: { message: string } };
+
+/** MOSS's window: its hello, its requests, the events it hears and what the engine asks of it. */
+async function windowOf(path: string, token: string) {
+  const decoder = new LineDecoder();
+  const pending = new Map<number, (m: Wire) => void>();
+  const events: { type?: string; ids?: string[] }[] = [];
+  const menu = { on: true };
+  let next = 1;
+  const socket = await Bun.connect({ unix: path, socket: {
+    data(_s, chunk) {
+      for (const l of decoder.push(chunk)) {
+        const m = JSON.parse(l) as Wire;
+        if (m.method === undefined && typeof m.id === "number") { pending.get(m.id)?.(m); pending.delete(m.id); }
+        else if (m.method === "app.windowSettings") {
+          const set = (m.params as { set?: { id: string; value: unknown } }).set;
+          if (set?.id === "window.menuBar") menu.on = set.value as boolean;
+          writer.enqueue(encodeLine({ jsonrpc: "2.0", id: m.id, result: { settings: [{ id: "window.menuBar", title: "Show bot in menu bar", kind: "toggle", value: menu.on }] } }));
+        } else if (typeof m.id === "number") writer.enqueue(encodeLine({ jsonrpc: "2.0", id: m.id, result: { ok: true } }));
+        else if (m.params?.type !== undefined) events.push(m.params);
+      }
+    },
+    drain() { writer.onDrain(); },
+  } });
+  const writer = new ConnWriter(socket as unknown as WritableSocket);
+  const request = async (method: string, params: unknown = {}): Promise<any> => {
+    const id = next++;
+    writer.enqueue(encodeLine({ jsonrpc: "2.0", id, method, params }));
+    const m = await new Promise<Wire>((resolve) => pending.set(id, resolve));
+    if (m.error) throw new Error(`${method}: ${m.error.message}`);
+    return m.result;
+  };
+  await request(METHODS.hello, { protocolVersion: MOSS_PROTOCOL_VERSION, role: "app", token, clientName: "MOSS", surface: "moss", features: ["app.windowSettings"] });
+  await request("events.subscribe", { areas: ["bots", "plugins", "devices", "computers", "app"] });
+  return { request, events, menu, close: () => socket.end() };
+}
+
+async function until<T>(what: string, fn: () => T | undefined | false | Promise<T | undefined | false>, ms = 45_000): Promise<T> {
+  const end = Date.now() + ms;
+  for (;;) {
+    const v = await fn();
+    if (v !== undefined && v !== false) return v;
+    if (Date.now() > end) throw new Error(`timed out waiting for ${what}`);
+    await Bun.sleep(50);
+  }
+}
+
+describeWithEmbeddedRuntime("a setting changed from a chat", () => {
+  let daemon: RunningDaemon;
+  let app: Awaited<ReturnType<typeof windowOf>>;
+  let session = "";
+  let turn = 0;
+  const path = process.env.PATH;
+
+  beforeAll(async () => {
+    // The system's own folders: a bot's shell is drawn from the PATH, and the one this run was started with is no part of the test.
+    if (process.platform !== "win32") process.env.PATH = "/usr/bin:/bin:/usr/sbin:/sbin";
+    const root = realpathSync(mkdtempSync(join(tmpdir(), "moss-chat-settings-")));
+    const net = new MemoryNetwork();
+    const home = join(root, "Studio");
+    // One device over both starts.
+    const contractSecrets = new MossSecretStore({ home, values: new KeychainValues(memoryVault()), status: { backend: "memory", plaintext: false, state: "unlocked" } });
+    const start = async (): Promise<RunningDaemon> => {
+      const d = await startDaemon({
+        home, secrets: new FileSecretStore(join(root, "secrets.json")), contractSecrets, agentProvider: null, appPeer: "none",
+        links: { wire: (k) => net.endpoint(k.publicKey), handshake: null, publicTime: null, mainComputer: { watchSleep: false, monotonic: () => performance.now() }, watch: () => () => {}, self: { name: "Studio", os: "macos" } },
+        parts: { userHome: join(root, "Studio-user") },
+      });
+      await d.mossParts.ready;
+      return d;
+    };
+    // The first start makes MOSS's own bot; its record then names the runtime's scripted model, which no provider plugin offers.
+    await (await start()).stop();
+    const record = join(home, "bots", "alpha", "bot.json");
+    writeFileSync(record, JSON.stringify({ ...(JSON.parse(readFileSync(record, "utf8")) as object), model: "winter-test/calls" }));
+    daemon = await start();
+    app = await windowOf(daemon.socketPath, readFileSync(join(root, "Studio", "run", "app.token"), "utf8"));
+    session = await until("MOSS's own bot", async () => ((await app.request("bot.records").catch(() => ({ bots: [] }))) as { bots: { mainSession: string; madeBy: { kind: string } }[] }).bots.find((b) => b.madeBy.kind === "default")?.mainSession);
+  }, 120_000);
+  afterAll(async () => { app?.close(); await daemon?.stop(); process.env.PATH = path; });
+
+  /** One message to MOSS, and what its tool answered. */
+  async function say(tool: string, input: unknown): Promise<string> {
+    const before = daemon.mossParts.bots()!.host.history(session).filter((r) => r.type === "turn_ended").length;
+    await app.request("session.send", { id: session, message: { text: `CALL ${tool} ${JSON.stringify(input)}`, clientMessageId: `m${++turn}` } });
+    const end = await until(`turn ${turn}`, () => daemon.mossParts.bots()!.host.history(session).filter((r) => r.type === "turn_ended")[before]);
+    return JSON.stringify(end);
+  }
+  const value = async (id: string): Promise<unknown> => ((await app.request("settings.list")) as { computers: { self: boolean; entries: { id: string; value?: unknown }[] }[] }).computers.find((c) => c.self)!.entries.find((e) => e.id === id)?.value;
+  /** The change is asked for in the chat; the open page hears of it, reads it, and it goes back the same way. */
+  async function thereAndBack(change: () => Promise<string>, back: () => Promise<string>, read: () => Promise<unknown>, now: unknown): Promise<void> {
+    const was = await read();
+    expect(was).not.toEqual(now);
+    const from = app.events.length;
+    await change();
+    await until("the page to hear of it", () => app.events.slice(from).some((e) => /_changed$/.test(e.type ?? "")));
+    await until("the new value", async () => JSON.stringify(await read()) === JSON.stringify(now));
+    await back();
+    await until("the old value", async () => JSON.stringify(await read()) === JSON.stringify(was));
+  }
+
+  const list = (id: string, now: unknown) => async () => {
+    const was = await value(id);
+    await thereAndBack(() => say("SettingsSet", { id, value: now }), () => say("SettingsSet", { id, value: was }), () => value(id), now);
+  };
+  test("the look", list("ui.appearance", "dark"), 120_000);
+  test("the relay", list("links.relay", "off"), 120_000);
+  test("how agents reach other environments", list("computers.mode", "by-folder"), 120_000);
+
+  test("a bot's own setting", async () => {
+    const id = (await app.request("settings.list")).computers.find((c: { self: boolean }) => c.self).entries.find((e: { id: string }) => /^bot:[^.]+\.material$/.test(e.id)).id as string;
+    await thereAndBack(() => say("SettingsSet", { id, value: "glow" }), () => say("SettingsSet", { id, value: "flat" }), () => value(id), "glow");
+  }, 120_000);
+
+  test("a private folder", async () => {
+    const rules = async () => ((await app.request("reads.list")) as { rules: string[] }).rules;
+    const from = app.events.length;
+    await say("SettingsAction", { action: "reads.deny", params: { rule: "Read(~/Journal/**)" } });
+    expect(await rules()).toContain("Read(~/Journal/**)");
+    await until("the page to hear of it", () => app.events.slice(from).some((e) => e.type === "settings_changed" && e.ids?.includes("reads")));
+  }, 120_000);
+
+  test("a device's name", async () => {
+    const own = async () => ((await app.request("device.list")) as { devices: { id: string; name: string; isThis: boolean }[] }).devices.find((d) => d.isThis)!;
+    const { id, name } = await own();
+    await thereAndBack(() => say("SettingsAction", { action: "device.rename", params: { id, name: "Desk" } }), () => say("SettingsAction", { action: "device.rename", params: { id, name } }), async () => (await own()).name, "Desk");
+  }, 120_000);
+
+  test("what a plugin may notify", async () => {
+    const muted = async () => ((await app.request("notify.mutes")) as { muted: string[] }).muted;
+    await thereAndBack(() => say("SettingsAction", { action: "notify.setMuted", params: { pluginId: "weather", muted: true } }), () => say("SettingsAction", { action: "notify.setMuted", params: { pluginId: "weather", muted: false } }), muted, ["weather"]);
+  }, 120_000);
+
+  test("what MOSS's window keeps itself", async () => {
+    await thereAndBack(() => say("SettingsSet", { id: "window.menuBar", value: false }), () => say("SettingsSet", { id: "window.menuBar", value: true }), async () => app.menu.on, false);
+  }, 120_000);
+
+  test("what only the person can do is said with its place", async () => {
+    expect(await say("SettingsSearch", { query: "code another device" })).toContain("Pair a device");
+  }, 120_000);
+
+  test("giving a private folder back to the bots waits for the person's one card, and nothing changes before it", async () => {
+    const rule = "Read(~/Journal/**)";
+    const asked = async () => ((await app.request("card.list")) as { cards: { fields: { title?: { text?: string } } }[] }).cards.filter((c) => c.fields.title?.text === "Remove this read restriction?");
+    expect(await asked()).toHaveLength(0);
+    await app.request("session.send", { id: session, message: { text: `CALL SettingsAction ${JSON.stringify({ action: "reads.remove", params: { rule } })}`, clientMessageId: "last" } });
+    await until("the card", async () => (await asked()).length > 0);
+    expect(await asked()).toHaveLength(1);
+    expect(((await app.request("reads.list")) as { rules: string[] }).rules).toContain(rule);
+  }, 120_000);
+});

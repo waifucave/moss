@@ -6,7 +6,7 @@ import { join } from "node:path";
 import { describe, expect, test } from "bun:test";
 import type { BotRecordView } from "@waifucave/moss-protocol";
 import { ACTION_PLACES, PLACES, placeKey, placeOf, type Place } from "../../../../plugins/moss/plugins/settings/client/places";
-import { SETTINGS_ACTIONS } from "../../src/settings-list/bot-tools";
+import { SETTINGS_ACTIONS, settingsTools } from "../../src/settings-list/bot-tools";
 import { buildOwnSettings, readSettingsState, type SettingsSources } from "../../src/settings-list/entries";
 
 const ROOT = join(import.meta.dir, "../../../..");
@@ -45,6 +45,32 @@ const full: SettingsSources = {
 const failed = (): void => { throw new Error("a source failed"); };
 const entries = async () => (await buildOwnSettings(full, await readSettingsState(full, failed), failed)).map((o) => o.entry);
 const listed = async (): Promise<string[]> => (await entries()).map((e) => e.id);
+
+/** MOSS's own tools over that whole list: what they set, and what they say. */
+const other = (e: { kind: string; value?: unknown; choices?: { value: string | number | boolean }[]; min?: number }): string | number | boolean =>
+  e.choices !== undefined ? e.choices.find((c) => c.value !== e.value)?.value ?? e.choices[0]!.value : e.kind === "toggle" ? e.value !== true : e.kind === "number" ? (e.min ?? 0) + 1 : "another";
+
+describe("everything the settings list holds can be changed from a chat", () => {
+  test("SettingsSet reaches every setting of the list; for one it can't set it says where the person does it, or which tool does", async () => {
+    const own = await buildOwnSettings(full, await readSettingsState(full, failed), failed);
+    const rows = own.map(({ entry }) => ({ ...entry, change: entry.rule === "no" ? "no" as const : entry.rule === "level" || entry.rule === "open" ? "yes" as const : "here" as const }));
+    const set: string[] = [];
+    const tools = settingsTools({
+      bot: "alpha", session: "s_alpha", home: "/nowhere", origin: () => "user", granted: () => true, routines: () => undefined, step: async () => ({ ok: true }), dispatch: async () => ({}), request: async () => true,
+      list: { list: async () => [{ computer: "Studio", device: "a".repeat(32), self: true, online: true, entries: rows }] as never, choices: async () => [], set: async (_who, p) => { set.push(p.id); return { applied: true, entry: { ...rows.find((r) => r.id === p.id)!, value: p.value } } as never; } },
+    });
+    const said: Record<string, string> = {};
+    for (const { entry } of own) {
+      const r = await tools.find((t) => t.name === "SettingsSet")!.run({ id: entry.id, value: entry.kind === "secret" ? null : other(entry) });
+      if (r.isError) said[entry.id] = r.text;
+    }
+    // Each one the tool took is one the engine can really set, and none is left with a bare refusal.
+    expect(set.filter((id) => own.find((o) => o.entry.id === id)!.set === undefined)).toEqual([]);
+    expect(own.map((o) => o.entry.id).filter((id) => !set.includes(id) && said[id] === undefined)).toEqual([]);
+    for (const [id, words] of Object.entries(said)) expect([id, words]).toEqual([id, expect.stringMatching(/by hand|main\.set|plugin\.field|only shows a state|The person changes this/)]);
+    expect(set.length).toBeGreaterThan(20);
+  });
+});
 
 describe("a place in Settings for everything MOSS can change", () => {
   test("every setting the list gives is on a page of each app, or left out for a reason", async () => {

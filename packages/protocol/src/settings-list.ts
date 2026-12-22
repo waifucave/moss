@@ -128,6 +128,15 @@ export type SavedSecret = z.infer<typeof SavedSecret>;
 const SavedSecrets = z.object({ secrets: z.array(SavedSecret).max(10_000) });
 const ReadRules = z.object({ rules: z.array(utf16(4096)).max(10_000) });
 
+/** The settings MOSS's window keeps itself, as MOSS's settings tools list them beside the engine's. */
+export const WindowSettingId = z.enum(["window.menuBar", "window.menuBarShortcut", "window.appIcon"]);
+export type WindowSettingId = z.infer<typeof WindowSettingId>;
+export const WindowSetting = z.object({
+  id: WindowSettingId, title: utf16(200, 1), kind: z.enum(["toggle", "choice"]), value: z.union([z.boolean(), utf16(200)]),
+  choices: z.array(z.object({ value: utf16(200), title: utf16(200, 1) })).max(64).optional(),
+});
+export type WindowSetting = z.infer<typeof WindowSetting>;
+
 export const SETTINGS_LIST_METHODS = {
   secretPending: defineMethod({
     name: "secret.pending", owner: "J", roles: ["app", "remote"], userOnly: true, windowOnly: true,
@@ -175,6 +184,12 @@ export const SETTINGS_LIST_METHODS = {
     params: z.object({ bot: BotId, provider: utf16(256, 1).optional(), index: z.number().int().min(0).max(31).optional() }),
     result: z.object({ ok: z.boolean(), state: utf16(128).optional() }),
     doc: "Show pairing in the bot conversation or start a provider sign-in in MOSS. Only status comes back.",
+  }),
+  appWindowSettings: defineMethod({
+    name: "app.windowSettings", owner: "J", roles: ["app"], direction: "from-daemon",
+    params: z.strictObject({ set: z.strictObject({ id: WindowSettingId, value: z.union([z.boolean(), utf16(200)]) }).optional() }),
+    result: z.object({ settings: z.array(WindowSetting).max(16) }),
+    doc: "MOSS's own window's settings (its bot in the menu bar and the shortcut, the app's icon), which the app keeps itself: read, or one of them set when MOSS's settings tools were asked to.",
   }),
   settingsList: defineMethod({
     name: "settings.list", owner: "J", roles: ["app", "cli", "remote"], userOnly: true,

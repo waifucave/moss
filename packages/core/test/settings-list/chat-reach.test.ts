@@ -1,0 +1,230 @@
+// Whatever a person can change by hand in Settings, MOSS's own agent can change when asked in a chat, or can say where the person does
+// it. A control changes something in one of three ways: a setting of the engine's list (places.test.ts runs the tool over each), a call to
+// the engine, or something a window or a phone keeps itself. Every call the pages' doors let through and every such window control has a
+// line here; one that has none fails, so a control added later is given to MOSS's tools or to the by-hand list (by-hand.ts).
+import { readdirSync, readFileSync } from "node:fs";
+import { join } from "node:path";
+import { describe, expect, test } from "bun:test";
+import * as protocol from "@waifucave/moss-protocol";
+import { SETTINGS_CALLS } from "../../../../apps/moss/src/main/settings-calls";
+import { windowSettings } from "../../../../apps/moss/src/main/window-settings";
+import { TREE_CALLS } from "../../../../apps/desktop/src/main/ui/tree-calls";
+import { SETTINGS_ACTIONS, settingsTools, type SettingsTools } from "../../src/settings-list/bot-tools";
+import { BY_HAND } from "../../src/settings-list/by-hand";
+
+const ROOT = join(import.meta.dir, "../../../..");
+const read = (path: string): string => readFileSync(join(ROOT, path), "utf8");
+
+type Reach =
+  | { action: keyof typeof SETTINGS_ACTIONS }
+  /** An entry of the settings list holds the same value. */
+  | { setting: string }
+  /** Another of MOSS's own tools does it. */
+  | { tool: "Secrets" | "EditBotInstructions" }
+  | { hand: keyof typeof BY_HAND }
+  /** Not a setting: something the person does, in words. */
+  | { not: string };
+
+const TALK = "Talking with a bot or an agent, not a setting.";
+const SESSION = "One session's own working state, not a setting.";
+const LOOKING = "Watching a screen, not a setting.";
+const ANSWER = "The person's answer; no bot answers for them.";
+const WINDOW = "The window's own housekeeping.";
+
+const CALLS: Readonly<Record<string, Reach>> = {
+  ...Object.fromEntries((Object.keys(SETTINGS_ACTIONS) as (keyof typeof SETTINGS_ACTIONS)[]).map((action) => [action, { action }])),
+  "settings.set": { setting: "*" }, "ui.set": { setting: "ui.*" }, "models.setDefault": { setting: "model.default" }, "computer.setLevel": { setting: "computer.level" },
+  "plugin.settings.set": { action: "plugin.field" },
+  "secret.save": { tool: "Secrets" }, "secret.remove": { tool: "Secrets" }, "secret.submit": { not: ANSWER }, "ui.secret": { tool: "Secrets" },
+  "account.signIn": { hand: "accountSignIn" }, "screen.ask": { hand: "screenPermission" }, "sandbox.setup": { hand: "sandboxSetup" },
+  "device.pair.join": { hand: "pairJoin" }, "device.pair.cancel": { hand: "pairCancel" }, "plugin.dev.add": { hand: "devFolder" }, "ui.pick": { hand: "pluginFromFile" },
+  "plugin.setScope": { not: "No page has a control for it." }, "plugin.setComputers": { not: "No page has a control for it." },
+  "bot.setUserLayer": { not: "The composer's model pick; the bot's own settings are bot.edit." },
+  "app.openSetup": { not: "Opens a page." }, "app.openIn": { not: "Opens a folder in another app." }, "setup.dismiss": { not: WINDOW },
+  "session.answer": { not: TALK }, "session.resend": { not: TALK }, "session.interrupt": { not: TALK }, "conversation.messageAction": { not: TALK }, "bot.markRead": { not: TALK }, "session.replyFileOpen": { not: TALK }, "session.stop": { not: TALK }, "user.send": { not: TALK }, "picture.open": { not: LOOKING }, "picture.close": { not: LOOKING },
+  "session.attach": { not: SESSION }, "session.detach": { not: SESSION }, "agent.start": { not: SESSION }, "agent.adoptOutside": { not: SESSION }, "agent.listOutside": { not: SESSION }, "agent.finishProject": { not: SESSION },
+  "session.changes": { not: SESSION }, "session.createPr": { not: SESSION }, "session.setModel": { not: SESSION }, "session.setConfig": { not: SESSION },
+  "screen.remote.watch": { not: LOOKING }, "screen.remote.stop": { not: LOOKING },
+  "events.subscribe": { not: WINDOW }, "notices.seen": { not: WINDOW }, "notices.dismiss": { not: WINDOW }, "card.placement": { not: WINDOW },
+};
+/** A call that only reads. */
+const READS = /\.(list|get|status|state|catalog|search|summaries|records|recent|options|backends|logs|ui|displays|saved|mutes|settings|pluginSettings|choices|archived|conversation|history|pending|home|diff|outputs|context|connectors|read|permissions|index)$/;
+
+const methods = new Map<string, { roles: readonly string[] }>();
+for (const group of Object.values(protocol) as unknown[]) if (group !== null && typeof group === "object") for (const m of Object.values(group) as { name?: unknown; roles?: unknown }[]) {
+  if (m !== null && typeof m === "object" && typeof m.name === "string" && Array.isArray(m.roles)) methods.set(m.name, m as { roles: string[] });
+}
+/** The engine's calls a source names. */
+const named = (path: string): string[] => [...new Set([...read(path).matchAll(/"([a-z][A-Za-z]*(?:\.[A-Za-z]+)+)"/g)].map((m) => m[1]!))].filter((m) => methods.get(m)?.roles.some((r) => r === "app" || r === "remote"));
+const unknown = (calls: readonly string[]): string[] => calls.filter((m) => !READS.test(m) && CALLS[m] === undefined);
+
+/** MOSS's window: every member of its page's bridge. What reaches the engine is judged by its call above; the rest is named here. */
+const BRIDGE_WINDOW: Readonly<Record<string, Reach | { setting: string }>> = {
+  menuPreferences: { setting: "window.menuBar" }, setAppIcon: { setting: "window.appIcon" },
+  addPlugin: { hand: "pluginFromFile" }, // A link of an MCP server or an npm name is plugin.install's.
+  accountSignIn: { hand: "accountSignIn" }, askScreenGrants: { hand: "screenPermission" }, setUpSandbox: { hand: "sandboxSetup" }, pairJoin: { hand: "pairJoin" }, pairCancel: { hand: "pairCancel" },
+};
+const BRIDGE_ENGINE = `createBot editBot archiveBot restoreBot deleteBot deleteConversation deleteAccount eraseEverything setAvailability setPermission setBotSetting setAppearance setNotification setLevel settingsCall
+  setAttachMode setBotToolType pairBegin removeDevice signIn signOut renewHere accountSignOut setDefaultModel setCliPath setRelay runRoutine editRoutine submitSecret`.split(/\s+/);
+const BRIDGE_REST = `menuDraft menuAction view onView showing pendingShow onShow conversation onMessage onConversationReset send pickAttachments dropAttachments releaseAttachments markRead routines routineInstructions botHome
+  memory memoryFile pictures openPicture closePicture onPictureFrame cardFrame onCardPaint onCardHeight onCardSaid talk plugins settings botSettings guideStep retryEngine appearance appIcon notifications botRecord botInstructions
+  archivedBots retry answer skipQuestion stop openLink openCodingSession showPlaces streetTiles openReplyFile pictureInput models setup setupProviders openTerms skipSetup sandbox screenGrants cliPath relay noticesSeen noticesDismiss`.split(/\s+/);
+
+describe("every control in Settings, against MOSS's own tools", () => {
+  test("each change the pages' doors let through has a way from a chat", () => {
+    const moss = Object.keys(SETTINGS_CALLS).filter((m) => SETTINGS_CALLS[m] === "press");
+    const code = Object.keys(TREE_CALLS).filter((m) => TREE_CALLS[m]!.disposition !== "read");
+    expect(moss.length + code.length).toBeGreaterThan(40);
+    expect([unknown(moss), unknown(code), unknown(named("apps/moss/src/main/engine.ts"))]).toEqual([[], [], []]);
+  });
+
+  test("each change the phones' Settings make has one too", () => {
+    const ios = named("apps/ios/Packages/MossPhoneKit/Sources/MossPhoneKit/Models/HostSettings.swift");
+    const android = named("apps/android/shared/src/main/kotlin/com/waifucave/moss/phone/model/HostSettings.kt");
+    expect([ios.length > 15, android.length > 15]).toEqual([true, true]);
+    expect([unknown(ios), unknown(android)]).toEqual([[], []]);
+    // What a phone keeps itself is its own page, "This phone".
+    const page = /listOf\(("Hosts"[^)]*)\)/.exec(read("apps/android/shared/src/main/kotlin/com/waifucave/moss/phone/ui/SettingsScreen.kt"))![1]!;
+    expect([...page.matchAll(/"([^"]+)"/g)].map((m) => m[1])).toEqual(["Hosts", "Add a host", "Environment", "This phone", "Status", "Screen", "Unpair", "About", "Version"]);
+    expect(BY_HAND.phone.where).toContain("On the phone");
+  });
+
+  test("each member of MOSS's window bridge is known: a new control names its way here", () => {
+    const bridge = /export interface MossBridge \{([\s\S]*?)\n\}/.exec(read("apps/moss/src/shared/view.ts"))![1]!;
+    const members = [...bridge.matchAll(/^ {2}([a-zA-Z]+)\??\(/gm)].map((m) => m[1]!);
+    const known = [...Object.keys(BRIDGE_WINDOW), ...BRIDGE_ENGINE, ...BRIDGE_REST];
+    expect(members.filter((m) => !known.includes(m))).toEqual([]);
+    expect(known.filter((m) => !members.includes(m))).toEqual([]);
+    const own = windowSettings({ enabled: true, shortcut: "Command+Option+Shift+M" }, "auto");
+    expect(own.map((w) => [w.id, w.value])).toEqual([["window.menuBar", true], ["window.menuBarShortcut", "M"], ["window.appIcon", "auto"]]);
+  });
+
+  test("a plugin's own page of Settings changes its fields, which are in the list; only the avatar's own models are more", () => {
+    const folder = join(ROOT, "plugins/moss/plugins");
+    const calls = readdirSync(folder).flatMap((name) => {
+      let manifest = "";
+      try { manifest = readFileSync(join(folder, name, "moss.json"), "utf8"); } catch { return []; }
+      if (!/"(settings\.section|bot\.editor\.section)"/.test(manifest) || name === "settings") return [];
+      return readdirSync(join(folder, name, "client")).filter((f) => /^(settings|section)\.tsx$/.test(f)).flatMap((f) =>
+        [...readFileSync(join(folder, name, "client", f), "utf8").matchAll(/host\.call<.*?>\("(\w+)"/g)].map((m) => `${name}: ${m[1]}`));
+    });
+    expect(calls.sort()).toEqual(["character: importModel", "character: removeModel"]);
+    expect(BY_HAND.avatarModel.where).toContain("Avatar");
+  });
+
+  test("each field of a bot and of a routine a person edits is one the tools take", async () => {
+    const fields = (name: string): string[] => [...new RegExp(`export interface ${name} \\{([\\s\\S]*?)\\n\\}`).exec(read("apps/moss/src/shared/view.ts"))![1]!.matchAll(/^ {2}(\w+)\?:/gm)].map((m) => m[1]!);
+    const { act, calls } = chat();
+    const values: Record<string, unknown> = { name: "Pip", model: null, effort: null, visualAnswers: false, face: { material: "glow" } };
+    const elsewhere: Record<string, Reach> = { instructions: { tool: "EditBotInstructions" }, manageSettings: { hand: "manageSettings" } };
+    for (const f of fields("BotEdit")) {
+      if (elsewhere[f] !== undefined) continue;
+      expect([f, (await act("bot.edit", { id: "pip", patch: { [f]: values[f] } })).isError]).toEqual([f, false]);
+    }
+    expect(calls.length).toBe(Object.keys(values).length);
+    expect(fields("RoutineEdit").sort()).toEqual(Object.keys((protocol.SESSIONS_METHODS.routineEdit.params as unknown as { shape: { patch: { shape: object } } }).shape.patch.shape).sort());
+  });
+
+  test("every way named is there, and every by-hand line says where and why", () => {
+    for (const [call, r] of Object.entries(CALLS)) {
+      if ("action" in r) expect([call, r.action in SETTINGS_ACTIONS]).toEqual([call, true]);
+      if ("not" in r) expect(r.not).toMatch(/^[A-Z].{8,}\.$/);
+    }
+    for (const h of Object.values(BY_HAND)) expect([h.where.length > 5, /^[A-Z].{15,}\.$/.test(h.why)]).toEqual([true, true]);
+    const used = new Set([...Object.values(CALLS), ...Object.values(BRIDGE_WINDOW)].flatMap((r) => ("hand" in r ? [r.hand] : [])));
+    // The rest are named by the rows above: a bot's switch, the avatar's page, the phone's own.
+    expect(Object.keys(BY_HAND).filter((k) => !used.has(k as keyof typeof BY_HAND)).sort()).toEqual(["avatarModel", "manageSettings", "phone", "phoneAlerts"]);
+  });
+});
+
+/** MOSS's tools over an engine that answers every call. */
+function chat(over: Partial<SettingsTools> = {}, answer: (method: string) => unknown = () => ({ ok: true })) {
+  const calls: { method: string; params: unknown }[] = [];
+  const changed: string[] = [];
+  let menu = { enabled: true, shortcut: "Command+Option+Shift+M" };
+  let icon = "auto" as Parameters<typeof windowSettings>[1];
+  let terminal = false;
+  const cards: unknown[] = [];
+  const list = async () => [{ computer: "Studio", self: true, online: true, device: "a".repeat(32), entries: [] }] as never;
+  const defs = settingsTools({
+    home: "/nowhere", bot: "alpha", session: "s_alpha", origin: () => "user", granted: () => true, list: { list, choices: async () => [], set: async () => { throw new Error("no entries"); } },
+    routines: () => undefined, step: async () => ({ ok: true }), request: async (r) => { cards.push(r); return false; }, changed: (w) => { changed.push(w); },
+    dispatch: async (method, params) => { calls.push({ method, params }); return answer(method); },
+    terminal: { get: async () => ({ on: terminal }), set: async (on) => { terminal = on; return { on }; } },
+    window: async (set) => {
+      if (set?.id === "window.menuBar") menu = { ...menu, enabled: set.value as boolean };
+      if (set?.id === "window.menuBarShortcut") menu = { ...menu, shortcut: menu.shortcut.slice(0, -1) + String(set.value) };
+      if (set?.id === "window.appIcon") icon = set.value as typeof icon;
+      return windowSettings(menu, icon);
+    },
+    ...over,
+  });
+  const call = (name: string, input: unknown) => defs.find((d) => d.name === name)!.run(input);
+  return { calls, cards, changed, call, act: (action: string, params = {}) => call("SettingsAction", { action, params }) };
+}
+
+describe("what the chat could not do before", () => {
+  test("the menu bar's bot, its shortcut and the app icon are found, set and set back like any setting", async () => {
+    const { call, changed } = chat();
+    expect((await call("SettingsSearch", { query: "menu bar" })).text).toContain("window.menuBar");
+    for (const [id, next, before] of [["window.menuBar", false, true], ["window.menuBarShortcut", "K", "M"], ["window.appIcon", "3", "auto"]] as const) {
+      const r = await call("SettingsSet", { id, value: next });
+      expect([id, r.isError, r.text.includes(`to ${JSON.stringify(before)}`)]).toEqual([id, false, true]);
+      expect(JSON.parse((await call("SettingsGet", { id })).text).value).toBe(next);
+      await call("SettingsSet", { id, value: before });
+      expect(JSON.parse((await call("SettingsGet", { id })).text).value).toBe(before);
+    }
+    expect(changed).toEqual(Array(6).fill("neighbours"));
+    expect((await call("SettingsSet", { id: "window.appIcon", value: "9" })).isError).toBe(true);
+    expect((await chat({ window: async () => undefined }).call("SettingsSet", { id: "window.menuBar", value: true })).text).toContain("open MOSS");
+  });
+
+  test("a relay server of one's own, the terminal's switch, which plugin fills a place, an index and a pin change with no card, and Settings hears of it", async () => {
+    const { act, calls, cards, changed } = chat();
+    for (const [action, params] of [
+      ["device.relay.set", { mode: "custom", url: "https://relay.example.com" }], ["cli.path.set", { on: true }],
+      ["point.active.set", { point: "island.line", entry: { pluginId: "moss/island", entryId: "line" } }],
+      ["plugin.index.add", { url: "https://plugins.example.com/index.json" }], ["plugin.pin", { id: "weather", pinned: true }], ["plugin.restart", { id: "weather" }],
+      ["plugin.grant.remove", { pluginId: "weather", token: "grant:1" }], ["routine.runNow", { id: "r_1" }], ["signins.renewHere", { id: "plugin:x" }],
+    ] as const) expect([action, (await act(action, params)).isError]).toEqual([action, false]);
+    expect(calls.map((c) => c.method)).toEqual(["device.relay.set", "point.active.set", "plugin.index.add", "plugin.pin", "plugin.restart", "plugin.grant.remove", "routine.runNow", "signins.renewHere"]);
+    expect(changed.length).toBe(7);
+    expect(cards).toHaveLength(0);
+    expect(JSON.parse((await act("cli.path.get")).text).result).toEqual({ on: true });
+  });
+
+  test("what the engine asks about at the pages it asks about here: its one card, never one more", async () => {
+    const { act, calls, cards } = chat({}, () => ({ applied: false, card: "card_0a1b2c3d" }));
+    for (const [action, params, sent] of [
+      ["account.delete", {}, {}], ["plugin.remove", { id: "weather", deleteData: true }, { id: "weather", deleteData: true, card: true }],
+      ["plugin.index.remove", { url: "https://plugins.example.com/index.json" }, { url: "https://plugins.example.com/index.json", card: true }],
+      ["plugin.dev.renew", { path: "/dev/weather" }, { path: "/dev/weather", card: true }], ["plugin.confirmAdult", {}, { card: true }],
+    ] as const) {
+      expect((await act(action, params)).text).toContain("person's card");
+      expect(calls.at(-1)).toEqual({ method: action, params: sent });
+    }
+    await act("plugin.update", { id: "weather" });
+    expect(calls.at(-1)).toEqual({ method: "plugin.update", params: { id: "weather", card: true } });
+    await act("plugin.update");
+    expect(calls.at(-1)).toEqual({ method: "plugin.update", params: { list: true } });
+    expect(cards).toHaveLength(0);
+  });
+
+  test("a field the action doesn't have is refused, and a bot has no way to give another bot these tools", async () => {
+    const { act, calls } = chat();
+    expect((await act("plugin.pin", { id: "weather", pinned: true, everywhere: true })).isError).toBe(true);
+    expect((await act("plugin.setEnabled", { id: "weather", enabled: true, bots: "all" })).isError).toBe(true);
+    expect((await act("bot.edit", { id: "pip", patch: { manageSettings: true } })).isError).toBe(true);
+    expect((await act("account.delete", { confirm: true })).isError).toBe(true);
+    expect(calls).toEqual([]);
+  });
+
+  test("what only the person can do is said with its place", async () => {
+    const { call, act } = chat();
+    const found = async (query: string) => (JSON.parse((await call("SettingsSearch", { query })).text) as { byHand?: { where: string }[] }).byHand?.map((h) => h.where);
+    expect(await found("sign in")).toEqual([BY_HAND.accountSignIn.where]);
+    expect(await found("code another device")).toEqual([BY_HAND.pairJoin.where]);
+    expect(await found("screen viewing")).toEqual([BY_HAND.screenPermission.where]);
+    expect((await act("plugin.install", { source: { from: "folder", path: "/x" } })).text).toContain(BY_HAND.pluginFromFile.where);
+  });
+});
