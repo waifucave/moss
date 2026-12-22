@@ -508,20 +508,26 @@ async fn a_computer_back_just_after_a_dial_began_is_reached_when_the_network_is_
     let core = open_phone(&storage, RelayChoice::Disabled);
     let conn = core.clone().connect(id, opts()).await.unwrap();
     assert!(up_within(&conn, LIMIT).await.is_some());
-    for (n, after) in [100u64, 300, 600, 900].into_iter().enumerate() {
+    // With no report first, to see what a dial that began without the computer does by itself.
+    for (after, reported) in [(100u64, false), (400, false), (100, true), (250, true), (400, true)] {
         let key = c.stop().await;
-        // Down, then the next dials to nothing: the third begins, and a moment later the computer is back.
+        // Down, then the next dials to nothing. The third goes on for a moment, its first packet lost, before the
+        // computer is back.
         let mut begun = 0;
         while begun < 3 {
             if let Some(ConnEvent::Connecting { .. }) = conn.next_event().await {
                 begun += 1;
             }
         }
-        c = Computer::start_on(key, At::Loopback, &addr).await;
         tokio::time::sleep(Duration::from_millis(after)).await;
-        conn.network_changed();
+        c = Computer::start_on(key, At::Loopback, &addr).await;
+        if reported {
+            conn.network_changed();
+        }
         let took = up_within(&conn, LIMIT).await;
-        say(&format!("back {after} ms into a dial, {} of 4", n + 1), took, LIMIT);
-        assert!(took.is_some_and(|t| t < Duration::from_secs(2)), "{took:?}");
+        say(&format!("back {after} ms into a dial, the network {}", if reported { "reported" } else { "not reported" }), took, LIMIT);
+        if reported {
+            assert!(took.is_some_and(|t| t < Duration::from_millis(500)), "{took:?}");
+        }
     }
 }
