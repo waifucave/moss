@@ -22,6 +22,9 @@
 // The sync-call clock (sync-clock.ts) hands this engine's watch each timed call; a block line names the sync call under way in
 // it, and the watch says at its start and stop whether the clock was installed before the program ("(complete)") or late.
 // The clock also hands it each import a module resolved, by package: a block with modules loading in it names their packages.
+// The process's CPU counts its worker threads too, so it doesn't say what the main thread did. The engine's own watch also reads the main
+// thread's CPU: a block's own line says how long the main thread worked in it and how long it waited, with the pages the process read from
+// the disk and the times the system took a processor away from it, so work is told from a wait for the disk or for a full machine.
 // The records line says the longest block's CPU too, so a block that was work in this process is told from one that waited.
 import { FRAMES_SAMPLED, MODULE_SINK, NOTE_SINK, SYNC_SINK, clearFrameSamples, syncClockLine, syncClockState, type ModuleSink, type NoteSink, type SyncSink } from "./sync-clock";
 
@@ -54,7 +57,10 @@ const MODULES_KEPT = 512;
 const MODULE_PACKAGES_SAID = 3;
 
 interface Point { name: string; at: number }
-interface Span { name: string; from: number; to: number; cpu: number; async: boolean }
+interface Span { name: string; from: number; to: number; cpu: number; async: boolean; /** The main thread's own CPU in a step with no await. */ main?: number }
+/** What the system says of this process and its main thread since it started: the main thread's CPU in milliseconds, the pages it had
+ *  to read from the disk, and the times it was taken off a processor while it still had work. */
+export interface MainThread { cpu: number; diskPages: number; takenOff: number }
 interface Tally { n: number; wall: number; cpu: number; max: number }
 interface OpenSpan { name: string; from: number; cpu0: number }
 
@@ -66,6 +72,8 @@ export interface LoopWatchOptions {
   now?(): number;
   /** This process's CPU time (user + system) in milliseconds; a test's own. */
   cpu?(): number;
+  /** The main thread's own readings; without them the lines say the process's CPU alone. */
+  main?(): MainThread;
   say?(line: string): void;
   /** Called with the name of each step as it starts; a test's recorder. */
   started?(name: string): void;
@@ -150,6 +158,7 @@ export function pathKind(arg: unknown): "live folder" | "home" | "MOSS home" | "
 export function createLoopWatch(o: LoopWatchOptions = {}): LoopWatch {
   const now = o.now ?? (() => Date.now());
   const cpu = o.cpu ?? (() => { const u = process.cpuUsage(); return (u.user + u.system) / 1000; });
+  const main = o.main;
   const say = o.say ?? ((line: string) => console.error(line));
   const spans: Span[] = [];
   const open = new Set<OpenSpan>();
@@ -316,10 +325,11 @@ export function createLoopWatch(o: LoopWatchOptions = {}): LoopWatch {
   let summarised = false;
   let lastAt = now();
   let lastCpu = cpu();
+  let lastMain = main?.();
   let startedAt = lastAt;
-  const note = (name: string, from: number, to: number, cpu0: number, cpu1: number, async: boolean): void => {
+  const note = (name: string, from: number, to: number, cpu0: number, cpu1: number, async: boolean, mainCpu?: number): void => {
     if (to - from >= NOTE_MS) {
-      const span = { name, from, to, cpu: Math.max(0, cpu1 - cpu0), async };
+      const span = { name, from, to, cpu: Math.max(0, cpu1 - cpu0), async, ...(mainCpu === undefined ? {} : { main: Math.max(0, mainCpu) }) };
       spans.push(span);
       if (spans.length > KEEP) spans.shift();
       if (!summarised && begun.length < KEEP) begun.push(span);
@@ -337,13 +347,14 @@ export function createLoopWatch(o: LoopWatchOptions = {}): LoopWatch {
       o.started?.(name);
       const from = now();
       const cpu0 = cpu();
+      const main0 = main?.().cpu;
       try {
         return fn();
       } finally {
         const to = now();
         const cpu1 = cpu();
         tally(name, to - from, cpu1 - cpu0);
-        note(name, from, to, cpu0, cpu1, false);
+        note(name, from, to, cpu0, cpu1, false, main0 === undefined || to - from < NOTE_MS ? undefined : main!().cpu - main0);
         if (to - from > longestStep.ms) { longestStep = { ms: to - from, name }; recordsChanged = true; stepGrew ||= to - from >= SAY_MS; }
         if (to - from >= SAY_MS) say(`[loop] ${name} held this engine's event loop for ${seconds(to - from)}`);
       }
@@ -398,6 +409,9 @@ export function createLoopWatch(o: LoopWatchOptions = {}): LoopWatch {
       const at = now();
       const late = at - lastAt - TICK_MS;
       const total = cpu();
+      const mainNow = main?.();
+      // The main thread's part of the time since the last tick, which a late tick says.
+      const worked = mainNow === undefined || lastMain === undefined ? undefined : Math.min(at - lastAt, Math.max(0, mainNow.cpu - lastMain.cpu));
       // The union of the named steps' time in the gap (a step nested in another counts once).
       let namedMs = 0;
       if (late >= NOTE_MS) {
@@ -409,7 +423,7 @@ export function createLoopWatch(o: LoopWatchOptions = {}): LoopWatch {
       }
       let recordGrew = false;
       if (late > longestBlock.ms) {
-        longestBlock = { ms: late, cpu: Math.max(0, total - lastCpu), what: whatWasIn(lastAt, at) };
+        longestBlock = { ms: late, cpu: Math.max(0, total - lastCpu), what: `${whatWasIn(lastAt, at)}${worked === undefined ? "" : `, the main thread worked ${seconds(worked)} and waited ${seconds(at - lastAt - worked)}`}` };
         recordsChanged = true;
         recordGrew ||= late >= SAY_MS;
       }
@@ -420,7 +434,7 @@ export function createLoopWatch(o: LoopWatchOptions = {}): LoopWatch {
       }
       if (late >= SAY_MS) {
         const within = spans.filter((s) => s.to > lastAt && s.from < at);
-        const line = (s: Span) => `${s.name} ${seconds(s.to - s.from)} (${used(s.cpu)})`;
+        const line = (s: Span) => `${s.name} ${seconds(s.to - s.from)} (${used(s.cpu)}${s.main === undefined ? "" : `, the main thread ${seconds(s.main)}`})`;
         const sync = within.filter((s) => !s.async).map(line);
         const under = [
           ...within.filter((s) => s.async).map(line),
@@ -433,6 +447,7 @@ export function createLoopWatch(o: LoopWatchOptions = {}): LoopWatch {
         const call = syncIn(lastAt, at);
         const mods = modulesIn(lastAt, at);
         say(`[loop] the event loop was blocked ${seconds(late)} from ${wall(lastAt + TICK_MS)}; this process used ${seconds(Math.max(0, total - lastCpu))} of CPU in the time; ${named}${call === undefined ? "" : `; ${call}`}${mods === undefined ? "" : `; ${mods}`}${sync.length === 0 ? "" : `; unnamed in it: ${seconds(Math.max(0, late - namedMs))}`}`);
+        if (worked !== undefined) say(`[loop] in it the main thread worked ${seconds(worked)} and waited ${seconds(at - lastAt - worked)}; this process read ${mainNow!.diskPages - lastMain!.diskPages} pages from the disk and was taken off a processor ${mainNow!.takenOff - lastMain!.takenOff} times`);
         // A second or more the named steps don't account for: where the code was, by the points passed.
         if (late - namedMs >= SAY_MS) {
           const line = pointsLine(lastAt, at);
@@ -442,6 +457,7 @@ export function createLoopWatch(o: LoopWatchOptions = {}): LoopWatch {
       if (recordGrew || stepGrew) { recordsChanged = false; stepGrew = false; say(recordsLine("so far")); }
       lastAt = at;
       lastCpu = total;
+      lastMain = mainNow;
       if (at - lastTotalsAt >= (totalsLines < TOTALS_EARLY_LINES ? TOTALS_EVERY_MS : TOTALS_LATE_EVERY_MS)) {
         const window = at - lastTotalsAt;
         lastTotalsAt = at;
@@ -456,6 +472,7 @@ export function createLoopWatch(o: LoopWatchOptions = {}): LoopWatch {
     reset() {
       lastAt = now();
       lastCpu = cpu();
+      lastMain = main?.();
       startedAt = lastAt;
       lastTotalsAt = lastAt;
       totalsLines = 0;
@@ -481,6 +498,10 @@ const sayShared = (line: string): void => console.error(line);
 const shared = createLoopWatch({
   // Fractions of a millisecond, so a step of a few microseconds adds up in its tally.
   now: () => performance.timeOrigin + performance.now(),
+  main: () => {
+    const t = process.threadCpuUsage(), r = process.resourceUsage();
+    return { cpu: (t.user + t.system) / 1000, diskPages: r.majorPageFault, takenOff: r.involuntaryContextSwitches };
+  },
   started: (name) => { for (const l of listeners) l(name); },
   counted: (name) => { for (const l of countListeners) l(name); },
   say: sayShared,

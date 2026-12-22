@@ -64,6 +64,25 @@ describe("loop watch", () => {
     expect(said[1]).toBe("[loop] the event loop was blocked 6.0 s from 1970-01-01T00:16:40.500Z; this process used 0.5 s of CPU in the time; steps that ran in it: step a 6.0 s (0.5 s CPU); unnamed in it: 0.0 s");
   });
 
+  test("with the main thread's own readings a block says how long it worked and waited, and a step its own part", () => {
+    const k = clock();
+    const main = { cpu: 0, diskPages: 10, takenOff: 5 };
+    const said: string[] = [];
+    const w = createLoopWatch({ now: k.now, cpu: k.cpu, main: () => ({ ...main }), say: (l) => said.push(l) });
+    w.blocking("step a", () => { k.c.t += 500; k.c.cpu += 900; main.cpu += 400; });
+    k.c.t += 5_750; k.c.cpu += 1_000; main.cpu += 600; main.diskPages += 812; main.takenOff += 340;
+    w.tick();
+    expect(said[0]).toContain("steps that ran in it: step a 0.5 s (0.9 s CPU, the main thread 0.4 s); unnamed in it: 5.5 s");
+    expect(said[1]).toBe("[loop] in it the main thread worked 1.0 s and waited 5.3 s; this process read 812 pages from the disk and was taken off a processor 340 times");
+    // The records line, which a red run quotes, says it too.
+    expect(said.at(-1)).toContain("its longest named step step a 0.5 s, the main thread worked 1.0 s and waited 5.3 s; the most a block had with no named step: 5.5 s");
+    // The next block's readings start from there.
+    said.length = 0;
+    k.c.t += 2_250; main.cpu += 2_200;
+    w.tick();
+    expect(said).toContain("[loop] in it the main thread worked 2.2 s and waited 0.1 s; this process read 0 pages from the disk and was taken off a processor 0 times");
+  });
+
   test("a gap with no named step says so, and a short gap says nothing", () => {
     const k = clock();
     const said: string[] = [];

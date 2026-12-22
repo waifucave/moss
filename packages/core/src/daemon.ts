@@ -4396,7 +4396,8 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
     const send = mossServer.coreEvent.bind(mossServer);
     mossServer.coreEvent = (event, eventOpts) => {
       try { settingsListWire.heard(event.type); } catch { /* the list's look is never the event's business */ }
-      return send(event, eventOpts);
+      // Told to every window, plugin and phone that listens; named by its type, a fixed set.
+      return blocking(`core event: ${event.type} told`, () => send(event, eventOpts));
     };
   }
   const server: IpcServer = startIpcServer({
