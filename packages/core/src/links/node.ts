@@ -38,6 +38,7 @@ import { HandshakeDirectory } from "./handshake-directory";
 import { PairingService, type PairingRendezvous } from "./pairing";
 import { mountRenameRequests, shareDeviceUpdates, shareProgramKeys } from "./relay";
 import { allowListsOf, followRegistry, SidecarWire, type SidecarWireOptions } from "./sidecar-wire";
+import { saySeldom } from "./seldom";
 import { boundLinkPort, linkPortLine, readLinkPort, writeLinkPort } from "./link-port";
 import { MossLinkTransport, type LinkTransportOptions, type PeerDirectory } from "./transport";
 import type { DialTarget, WireEndpoint } from "./wire";
@@ -171,6 +172,16 @@ export function fencingLease(lease: MainComputerHandle["lease"]): Lease {
  *  leaves the rest for the next read. */
 export const MAIL_BUDGET_MS = 10_000;
 
+/** How long after the link starts a pairing's code waits for this device's relay. */
+export const RELAY_WAIT_MS = 6_000;
+
+/** What the log says when a connection was turned away: what happened and what helps, never who. */
+const REFUSED_LINE = {
+  unpaired: "links: a device this environment isn't paired with dialled in and was turned away; if it is yours, pair it again",
+  revoked: "links: a device that was removed from this environment dialled in and was turned away",
+  unfinished: "links: a device began to dial in and didn't finish",
+} as const;
+
 export async function startDeviceLinks(o: DeviceLinksOptions): Promise<DeviceLinks> {
   const key = await DeviceKey.loadOrCreate(o.store);
   const boxKey = await BoxKey.loadOrCreate(o.store);
@@ -203,6 +214,7 @@ export async function startDeviceLinks(o: DeviceLinksOptions): Promise<DeviceLin
     offs.push(o.account.watch((v) => s.setN0Lookup(!v.signedIn)));
   }
 
+  let driver: DirectoryDriver | undefined;
   let mapping: NatMapping = "unknown";
   let local: { relay?: string; direct: string[] } = { direct: [] };
   let keptPort = askedPort?.port;
@@ -210,7 +222,9 @@ export async function startDeviceLinks(o: DeviceLinksOptions): Promise<DeviceLin
     if (!sidecar) return;
     const r = await sidecar.settledReport();
     mapping = r.mapping;
-    local = { ...(r.relay ? { relay: r.relay } : {}), direct: r.direct };
+    // A report made just after a wake may not list the relay yet: the one last known stays until the link says otherwise.
+    const relay = r.relay ?? local.relay;
+    local = { ...(relay !== undefined ? { relay } : {}), direct: r.direct };
     // The port the link is on now is the one the next start (and a restart of the link process) asks for.
     const got = askedPort === undefined ? undefined : localPort(r.direct);
     if (got !== undefined && got !== keptPort) {
@@ -228,6 +242,46 @@ export async function startDeviceLinks(o: DeviceLinksOptions): Promise<DeviceLin
     const line = linkPortLine(askedPort, localPort(local.direct));
     if (line !== undefined) o.log?.(line);
   }
+
+  // Its relay is chosen a moment after the link starts, so the report above seldom has it: the link says it when it is
+  // known, and whenever it or the addresses change. (Read only at the start and every ten minutes, a pairing code shown in
+  // between named no relay, and the phone that scanned it could reach this environment only while its addresses stayed.)
+  let relayDue = Date.now() + RELAY_WAIT_MS;
+  const relayWaiters = new Set<() => void>();
+  if (sidecar) {
+    offs.push(sidecar.onRestart(() => {
+      relayDue = Date.now() + RELAY_WAIT_MS;
+      local = { direct: [] };
+    }));
+    offs.push(sidecar.onAddr((a) => {
+      const moved = a.relay !== undefined && a.relay !== local.relay;
+      if (moved) console.error(`[links] this environment's relay is ${local.relay === undefined ? "known" : "another one"} now`);
+      const relay = a.relay ?? local.relay;
+      local = { ...(relay !== undefined ? { relay } : {}), direct: a.direct };
+      if (!moved) return;
+      for (const w of [...relayWaiters]) w();
+      // What was published before said no relay, or the old one.
+      void driver?.refresh().catch(() => undefined);
+    }));
+    const seldom = saySeldom((line) => console.error(line));
+    offs.push(sidecar.onRefused((r) => seldom(REFUSED_LINE[r.why], r.times)));
+  }
+  /** Where this device is, for a pairing's code: waits for the relay while one is still being chosen after a start, and
+   *  never past that (no internet: the code goes without one). */
+  const whereNow = async (): Promise<Omit<DialTarget, "key">> => {
+    if (sidecar && sidecar.relayChoice !== "disabled" && local.relay === undefined && Date.now() < relayDue) {
+      await new Promise<void>((resolve) => {
+        const done = () => {
+          clearTimeout(timer);
+          relayWaiters.delete(done);
+          resolve();
+        };
+        const timer = setTimeout(done, relayDue - Date.now());
+        relayWaiters.add(done);
+      });
+    }
+    return { ...(local.relay ? { relay: local.relay } : {}), direct: local.direct.filter((a) => !isPrivate(a)), lan: local.direct.filter(isPrivate) };
+  };
 
   let transport!: MossLinkTransport;
   const directory = o.handshake
@@ -309,7 +363,7 @@ export async function startDeviceLinks(o: DeviceLinksOptions): Promise<DeviceLin
   if (o.account) offs.push(o.account.watch(() => void o.account!.accountHash().then((h) => (accountHash = h))));
   const pairing = new PairingService({
     self: key, registry, wire, clock: o.clock, store: o.store,
-    selfTarget: () => ({ ...(local.relay ? { relay: local.relay } : {}), direct: local.direct.filter((a) => !isPrivate(a)), lan: local.direct.filter(isPrivate) }),
+    selfTarget: whereNow, log: (line) => console.error(line),
     account: () => accountHash,
     ...(o.handshake ? { handshake: o.handshake } : {}),
     ...(o.rendezvous ? { rendezvous: o.rendezvous } : {}),
@@ -443,7 +497,7 @@ export async function startDeviceLinks(o: DeviceLinksOptions): Promise<DeviceLin
       void memory.takeMail({ budgetMs: MAIL_BUDGET_MS }).catch(() => undefined).finally(() => { mailReading = false; });
     }
   };
-  const driver = o.driver === false ? undefined : new DirectoryDriver({
+  driver = o.driver === false ? undefined : new DirectoryDriver({
     registry, ...(directory ? { pairs: directory } : {}), ...(accountDirectory ? { account: accountDirectory } : {}),
     signedIn: async () => (o.account ? (await o.account.accountId()) !== null : false),
     ...(o.account ? { syncAccount: async () => void (await syncAccountDevices({ registry, account: o.account!, device: key, boxKey })) } : {}),

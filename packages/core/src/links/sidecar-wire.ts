@@ -309,6 +309,19 @@ export class SidecarWire implements WireEndpoint {
     return this.#restarted.add(fn);
   }
 
+  readonly #addr = new Listeners<{ relay?: string; direct: string[] }>();
+  readonly #refused = new Listeners<{ why: "unpaired" | "revoked" | "unfinished"; times: number }>();
+
+  /** This device's relay and addresses changed (its relay is chosen a moment after the start). */
+  onAddr(fn: (a: { relay?: string; direct: string[] }) => void): Unsubscribe {
+    return this.#addr.add(fn);
+  }
+
+  /** Connections the link process turned away before the core saw them, by kind and count: never who. */
+  onRefused(fn: (r: { why: "unpaired" | "revoked" | "unfinished"; times: number }) => void): Unsubscribe {
+    return this.#refused.add(fn);
+  }
+
   /** The two-STUN mapping check (iroh's net report over QUIC address discovery), and this endpoint's addresses. */
   async netReport(): Promise<NetReport> {
     const m = await this.#ask("netReport");
@@ -659,6 +672,12 @@ export class SidecarWire implements WireEndpoint {
         a?.resolve(m);
         return;
       }
+      case "addr":
+        this.#addr.emit({ ...(typeof m.relay === "string" ? { relay: m.relay } : {}), direct: Array.isArray(m.direct) ? m.direct.filter((a): a is string => typeof a === "string") : [] });
+        return;
+      case "refused":
+        if (m.why === "unpaired" || m.why === "revoked" || m.why === "unfinished") this.#refused.emit({ why: m.why, times: typeof m.times === "number" ? m.times : 1 });
+        return;
       case "error":
         this.#o.onLog?.(`the link sidecar: ${String(m.message ?? "an error")}`.slice(0, 2000));
         return;
