@@ -4,9 +4,22 @@
     {"name": "menu", "steps": [{"x": 380, "y": 140, "button": "right"}]}
   ],
   "figcraft": [
-    {"name": "layer", "steps": [{"x": 437, "y": 481}, {"x": 126, "y": 224}]},
-    {"name": "tools", "steps": [{"x": 420, "y": 764}]},
-    {"name": "menu", "steps": [{"x": 27, "y": 25}]}
+    {"name": "selected", "steps": [{"from": "middle", "x": 60, "y": -30}]},
+    {"name": "layers", "steps": [{"press": "[aria-label=Layers]"}, {"from": "middle", "x": 60, "y": -90}]},
+    {"name": "options", "steps": [{"from": "middle", "x": 60, "y": -90}, {"press": "[aria-label='All options']"}]},
+    {"name": "options-page", "steps": [{"press": "[aria-label='All options']"}], "sizes": ["wide"]},
+    {"name": "file", "steps": [{"press": "[data-quiet-file]"}]},
+    {"name": "share", "steps": [{"press": "[data-quiet-main]"}]},
+    {"name": "share-online", "steps": [{"press": "[data-quiet-main]"}, {"press": "[data-quiet-online]"}]},
+    {"name": "more", "steps": [{"from": "middle", "x": 142, "y": 264}]},
+    {"name": "tools", "steps": [{"from": "middle", "x": -78, "y": 264}, {"from": "middle", "x": -78, "y": 264}]},
+    {"name": "assets", "steps": [{"from": "middle", "x": 110, "y": 264}]},
+    {"name": "order", "steps": [{"from": "middle", "x": 60, "y": -30}, {"from": "middle", "x": 157, "y": -61}], "sizes": ["wide"]},
+    {"name": "colour", "steps": [{"from": "middle", "x": 60, "y": -30}, {"from": "middle", "x": 157, "y": -125}]},
+    {"name": "align", "steps": [{"from": "middle", "x": 60, "y": -30}, {"from": "middle", "x": 157, "y": -93}]},
+    {"name": "zoom", "steps": [{"x": 68, "y": -31}], "sizes": ["wide"]},
+    {"name": "prototype", "steps": [{"run": ["view.prototype", {}]}]},
+    {"name": "animation", "steps": [{"ask": ["ui.set", {"motion": true}]}]}
   ],
   "pdfcraft": [
     {"name": "comments", "steps": [{"x": 1214, "y": 135}]},
