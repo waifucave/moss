@@ -8,7 +8,7 @@
 // What depends on the account (items 79-81): a device without one publishes to n0's address lookup (the relay URL
 // only) and keeps pair credentials at the handshake; a signed-in one does neither. The lookup follows sign-in and
 // sign-out while running (m10 of H-M1's review).
-import { LINK_FEATURE_APPROVAL_NOTE, LINK_FEATURE_SETTINGS } from "@waifucave/moss-protocol";
+import { LINK_FEATURE_APPROVAL_NOTE, LINK_FEATURE_SETTINGS, LINK_FEATURE_SETTINGS_ICON } from "@waifucave/moss-protocol";
 import type { Clock } from "../contracts/clock";
 import type { Lease, LeaseState } from "../contracts/lease";
 import { Listeners, type Unsubscribe } from "../contracts/common";
@@ -355,7 +355,8 @@ export async function startDeviceLinks(o: DeviceLinksOptions): Promise<DeviceLin
     // What this computer's doors take beyond the protocol's first form, named in its hello (a sender leaves out what a peer
     // doesn't name).
     // `settings-1`: the one settings list's `settings.set` and `settings.choices` (settings-list/rpc.ts, mounted with the parts).
-    features: [LINK_FEATURE_APPROVAL_NOTE, LINK_FEATURE_SETTINGS],
+    // `settings-icon-1`: `settings.icon` beside them.
+    features: [LINK_FEATURE_APPROVAL_NOTE, LINK_FEATURE_SETTINGS, LINK_FEATURE_SETTINGS_ICON],
     ...o.transport,
   });
 

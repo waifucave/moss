@@ -24,6 +24,17 @@ import { coreEvent, defineEvent, defineMethod } from "./rpc";
 export const SETTINGS_LIST_FEATURE = "settings.list";
 /** The link feature an engine names in its `peer.hello` when it takes `settings.set` and `settings.choices` over the link. */
 export const LINK_FEATURE_SETTINGS = "settings-1";
+/** The link feature an engine names when it serves `settings.icon` over the link: an older one shows no icon. */
+export const LINK_FEATURE_SETTINGS_ICON = "settings-icon-1";
+/** The section and the ids' prefix of the apps the person answered a card about (`opensky:<app id>`). */
+export const APP_ACCESS_SECTION = "opensky";
+export const APP_ACCESS_ID_PREFIX = "opensky:";
+/** What one of those rows holds. */
+export const APP_ACCESS_ANSWERS = ["always", "ask", "refuse"] as const;
+export type AppAccessAnswer = (typeof APP_ACCESS_ANSWERS)[number];
+/** The two rows that are no app: the person's own mouse and keyboard, and their own browser. */
+export const APP_ACCESS_FOREGROUND = "foreground";
+export const APP_ACCESS_OWN_BROWSER = "browser-extension";
 /** The record stream's prefix (sync/record-stream.ts): one record per environment, its id the device id. */
 export const SETTINGS_LIST_STREAM_PREFIX = "settings-list:";
 
@@ -187,6 +198,13 @@ export const SETTINGS_LIST_METHODS = {
     params: z.object({ computer: ComputerName, list: utf16(64, 1) }),
     result: z.object({ choices: z.array(SettingChoice).max(10_000) }),
     doc: "A long choice list an entry names (`choicesFrom`), from the environment that owns the entry: refused at once when it is off.",
+  }),
+  settingsIcon: defineMethod({
+    name: "settings.icon", owner: "J", roles: ["app", "cli", "remote"], userOnly: true,
+    params: z.object({ computer: ComputerName, id: utf16(300, 1) }),
+    /** A small PNG, base64; null when the system gives none (or that environment is off or its MOSS is older). */
+    result: z.object({ png: utf16(65_536, 1).regex(/^[A-Za-z0-9+/]+={0,2}$/).nullable() }),
+    doc: "The icon of the app an `opensky:<app id>` entry is about, from the environment that owns the entry. Kept out of the list and out of the cards; a client keeps what it read.",
   }),
   settingsSet: defineMethod({
     name: "settings.set", owner: "J", roles: ["app", "cli", "remote"], userOnly: true,

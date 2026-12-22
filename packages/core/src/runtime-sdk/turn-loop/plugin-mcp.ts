@@ -133,8 +133,18 @@ interface HostServerEntry {
 
 const isObject = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
 
+/** What this side of a channel answers when the server asks it something (`appAccess`): the capability it declares for it,
+ *  and the answer to each `elicitation/create` that carries a question under that name. */
+interface ChannelAsks {
+  meta: string;
+  version: number;
+  answer(question: unknown): Promise<"accept" | "decline" | "cancel">;
+}
+
 /** A JSON-RPC client over one `McpChannel`, opened (and opened again after it closes) on demand. */
 class ChannelClient {
+  /** What the server said of `asks` in its own capabilities, on the channel open now or the last one. */
+  confirmed: Record<string, unknown> | undefined;
   #channel: McpChannel | undefined;
   #opening: Promise<McpChannel> | undefined;
   #off: Unsubscribe | undefined;
@@ -142,7 +152,7 @@ class ChannelClient {
   #closed = false;
   readonly #pending = new Map<number, { resolve(v: unknown): void; reject(e: unknown): void }>();
 
-  constructor(private readonly open: () => Promise<McpChannel>, private readonly handshakeMs: number = LIST_TIMEOUT_MS) {}
+  constructor(private readonly open: () => Promise<McpChannel>, private readonly handshakeMs: number = LIST_TIMEOUT_MS, private readonly asks?: ChannelAsks) {}
 
   async #ready(): Promise<McpChannel> {
     if (this.#channel !== undefined && !this.#channel.closed) return this.#channel;
@@ -154,10 +164,13 @@ class ChannelClient {
         if (!channel.closed) channel.close();
         throw new ContractError("closed", "the plugin's MCP channel was closed");
       }
-      this.#off = channel.onMessage((m) => this.#answer(m));
+      this.#off = channel.onMessage((m) => { if (!this.#asked(channel, m)) this.#answer(m); });
       this.#channel = channel;
       try {
-        await this.#send(channel, "initialize", { protocolVersion: PLUGIN_MCP_PROTOCOL_VERSION, capabilities: {}, clientInfo: { name: "moss", version: "1" } }, undefined, undefined, this.handshakeMs);
+        const asks = this.asks;
+        const hello = await this.#send(channel, "initialize", { protocolVersion: PLUGIN_MCP_PROTOCOL_VERSION, capabilities: asks === undefined ? {} : { experimental: { [asks.meta]: { version: asks.version } } }, clientInfo: { name: "moss", version: "1" } }, undefined, undefined, this.handshakeMs);
+        const said = asks === undefined ? undefined : ((hello as { capabilities?: { experimental?: Record<string, unknown> } } | null)?.capabilities?.experimental)?.[asks.meta];
+        this.confirmed = isObject(said) && said.version === asks?.version ? said : undefined;
         channel.send({ jsonrpc: "2.0", method: "notifications/initialized" });
       } catch (err) {
         this.#drop(err);
@@ -177,6 +190,19 @@ class ChannelClient {
     for (const p of this.#pending.values()) p.reject(err);
     this.#pending.clear();
     if (channel !== undefined && !channel.closed) channel.close();
+  }
+
+  /** A request of the server's own (it has a `method`; its ids are its own and may equal one of ours): a question this side said it
+   *  answers. Anything else it asks is left alone, as before. */
+  #asked(channel: McpChannel, m: Record<string, unknown>): boolean {
+    if (typeof m.method !== "string") return false;
+    const asks = this.asks;
+    const question = isObject(m.params) && isObject(m.params._meta) && asks !== undefined ? m.params._meta[asks.meta] : undefined;
+    if (asks === undefined || m.method !== "elicitation/create" || (typeof m.id !== "number" && typeof m.id !== "string") || question === undefined) return true;
+    void asks.answer(question).catch(() => "cancel" as const).then((action) => {
+      try { if (!channel.closed) channel.send({ jsonrpc: "2.0", id: m.id, result: { action } }); } catch { /* the server went */ }
+    });
+    return true;
   }
 
   #answer(m: Record<string, unknown>): void {
@@ -287,6 +313,14 @@ export interface PluginMcpOptions {
    *  indexes it in `Glossary`, and a call to it is refused (`call`); `always` preloads it; `on-demand` puts it behind
    *  `Glossary`. Read at each listing and each call, so a change reaches the next turn and the next call. */
   availability?(server: string, tool: string): ToolAvailability | undefined;
+  /** The person's answers about apps (`approvals/app-access.ts`), for a stdio server of the build's own copy that asks about
+   *  them itself (`opensky/access`): each question, with the call of the session it names that runs there now. Left out: no
+   *  server is told that this side answers any, and none asks. */
+  appAccess?: {
+    meta: string;
+    version: number;
+    answer(question: unknown, call: { as: Caller; session: string; icon(id: string): Promise<string | null> }): Promise<"accept" | "decline" | "cancel">;
+  };
   /** Yields one event-loop turn between starting or publishing servers (default `setTimeout(..., 0)`). */
   turn?(): Promise<void>;
 }
@@ -479,7 +513,22 @@ export class PluginMcp {
     }
     if (c === undefined) {
       const door: Pick<PluginHost, "openMcp"> = type === "stdio" && this.#o.stdio !== undefined ? this.#o.stdio : type === "http" && this.#o.http !== undefined ? this.#o.http : this.#o.host;
-      c = { plugin, name, client: new ChannelClient(() => door.openMcp(plugin, name), this.#o.listTimeoutMs ?? LIST_TIMEOUT_MS) };
+      const record = this.#o.registry.get(plugin);
+      const access = type === "stdio" && record !== undefined && isBundledMoss(record) ? this.#o.appAccess : undefined;
+      const client: ChannelClient = new ChannelClient(() => door.openMcp(plugin, name), this.#o.listTimeoutMs ?? LIST_TIMEOUT_MS, access === undefined ? undefined : {
+        meta: access.meta, version: access.version,
+        answer: async (question) => {
+          // The session is one the server heard from this side; the caller is this side's own record of the call that runs for it now.
+          const session = isObject(question) && typeof question.session === "string" ? question.session : undefined;
+          const as = session === undefined ? undefined : this.#calling.get(key)?.get(session)?.as;
+          if (session === undefined || as === undefined) return "cancel";
+          return access.answer(question, { as, session, icon: async (id) => {
+            const r = await client.request("opensky/icon", { id }, { timeoutMs: 5_000 });
+            return isObject(r) && typeof r.png === "string" ? r.png : null;
+          } });
+        },
+      });
+      c = { plugin, name, client };
       this.#clients.set(key, c);
     }
     return c.client;
@@ -1504,6 +1553,31 @@ export class PluginMcp {
     return out;
   }
 
+  /** Whether the server behind `served` (a tool as a session is offered it, by its server's key and name) asks the person itself,
+   *  app by app (`appAccess`): the build's own, and it confirmed that on the channel it was listed on. `modules`: whether its scripts
+   *  have imports and the network. Undefined: it doesn't, and its calls are judged as any tool's. */
+  asksPerApp(server: string, tool: string): { modules: boolean } | undefined {
+    const key = this.#resolve(server, tool);
+    const l = key === undefined ? undefined : this.#listed.get(key);
+    if (key === undefined || l === undefined || !l.bundled || l.stopped !== undefined) return undefined;
+    const said = this.#clients.get(key)?.client.confirmed;
+    return said === undefined ? undefined : { modules: said.modules !== false };
+  }
+
+  /** The calls that run on each server now, by session: whose question a server's own request is. */
+  readonly #calling = new Map<string, Map<string, { as: Caller; n: number }>>();
+  #calls(server: string, session: string, as: Caller): () => void {
+    let of = this.#calling.get(server);
+    if (of === undefined) this.#calling.set(server, of = new Map());
+    const at = of.get(session);
+    if (at === undefined) of.set(session, { as, n: 1 });
+    else { at.n++; at.as = as; }
+    return () => {
+      const now = of.get(session);
+      if (now !== undefined && --now.n <= 0) of.delete(session);
+    };
+  }
+
   /** Runs one tool call on this computer (lane J's `McpCaller`), as the session's caller. */
   readonly call: McpCaller = async ({ server: named, tool, input, as, signal, session, sessionLevel }) => {
     const server = this.#resolve(named, tool);
@@ -1522,7 +1596,13 @@ export class PluginMcp {
     // cached list, a bridge's, a remote computer's call), read now and not as the session's list had it.
     if (this.#o.availability?.(this.#exposed(server, l.bundled), tool) === "off") throw new ContractError("refused", toolOffMessage(mcpToolName(this.#exposed(server, l.bundled), tool)));
     const meta = { ...(sessionLevel === undefined ? {} : { [LEVEL_META]: sessionLevel }), ...(session ? { [SESSION_META]: session } : {}) };
-    const r = await this.#client(server, l.plugin, l.name, l.entry.type).request("tools/call", { name: tool, arguments: input, ...(Object.keys(meta).length === 0 ? {} : { _meta: meta }) }, { as, ...(signal === undefined ? {} : { signal }), timeoutMs: CALL_TIMEOUT_MS });
+    const over = session ? this.#calls(server, session, as) : undefined;
+    let r: unknown;
+    try {
+      r = await this.#client(server, l.plugin, l.name, l.entry.type).request("tools/call", { name: tool, arguments: input, ...(Object.keys(meta).length === 0 ? {} : { _meta: meta }) }, { as, ...(signal === undefined ? {} : { signal }), timeoutMs: CALL_TIMEOUT_MS });
+    } finally {
+      over?.();
+    }
     if (!isObject(r)) return { content: [{ type: "text", text: "" }], isError: true };
     const capped = capResult({ ...(r as McpResult), content: Array.isArray(r.content) ? r.content as McpResult["content"] : [] });
     // A file handed back by path (a `resource_link` to a `file:` address) is checked here, where the plugin and its temp

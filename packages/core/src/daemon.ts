@@ -36,6 +36,7 @@ import { botPaths } from "./bots/paths";
 import { botShellWriteRoots, grantsCover, hostShellHeldFolders } from "./agents/bot-child";
 import { pathFolders, pathsClassOnDisk } from "./approvals/ordinary-paths";
 import { EditFolderGrants, editFolderOffer, endGrantsWhenSessionStops } from "./approvals/edit-folders";
+import { ACCESS_META, ACCESS_VERSION, AccessQuestion, AppAccess, fileAccessStore, fileIconStore } from "./approvals/app-access";
 import { REQUEST_ACCESS_TOOL, requestAccessTool } from "./approvals/request-access";
 import { SandboxGrants } from "./approvals/sandbox-grants";
 import { outsideFolderVerdict } from "./approvals/outside-folders";
@@ -274,7 +275,7 @@ import { defaultPlace, ReleaseService, releaseHandlers } from "./update/release-
 import { UPDATE_RESTART_EXIT_CODE } from "./platform/login/supervise";
 import { appPeerRequirement } from "./platform/peer-signature";
 import { DEVELOPER_ID_CLAUSES } from "./bundled-identities";
-import { SemverVersion, SETTINGS_LIST_FEATURE, UNSAVED_HOLD_FEATURE } from "@waifucave/moss-protocol";
+import { APP_ACCESS_FOREGROUND, APP_ACCESS_OWN_BROWSER, SemverVersion, SETTINGS_LIST_FEATURE, UNSAVED_HOLD_FEATURE } from "@waifucave/moss-protocol";
 import { SecretPrompts } from "./settings-list/secret-prompts";
 import { privateCommand, secretsTool } from "./settings-list/secrets-tool";
 import { fencedPath } from "./computers/fenced-executor";
@@ -320,6 +321,8 @@ import { PluginSupervisor } from "./plugins/supervisor";
 import { PluginContribRegistry } from "./plugins/contrib";
 import { HookRegistry, HookFacade } from "./plugins/hook-registry";
 import { HookRunner } from "./plugins/hook-runner";
+import { parseMcpToolName } from "./computers/mcp";
+import { pluginFenceAvailable } from "./registry/plugin-fence";
 import { ensurePluginRunFiles, verifyPluginBun, isTestKeychainService, type PluginRunGuard } from "./registry/plugin-run";
 import { wrapperOpensNetwork } from "./registry/wrap";
 import { wrapperReads } from "./registry/wrap-reads";
@@ -4019,6 +4022,29 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
   let pluginMethods: Record<string, MethodHandler> = {};
   // The user's UI choices, which need no registry (B, on K's audit).
   Object.assign(mossLaneHandlers, laneMethodHandlers(uiSettingsMethods({ home: mossHome, emit: (event) => void mossServer?.coreEvent(event) })));
+  // Which apps a bot or an agent may use here, and the person's mouse and keyboard (`opensky/access`, approvals/app-access.ts):
+  // one card per app, the answers in this environment's own file and in Settings.
+  const appAccess = new AppAccess({
+    store: fileAccessStore(mossHome), icons: fileIconStore(mossHome), broker: () => daemonParts?.broker, computer: () => daemonParts?.node?.registry.self().name ?? computerNameFor(defaultDeviceName(hostname())) ?? "this environment",
+    now: () => Date.now(), standing: () => (process.platform === "darwin" ? [APP_ACCESS_FOREGROUND, APP_ACCESS_OWN_BROWSER] : [APP_ACCESS_OWN_BROWSER]),
+    tell: (session, text) => {
+      const host = daemonParts?.bots?.host;
+      const view = host?.get(session);
+      // A routine's run is over by the time an answer comes, and nobody reads in it: the answer counts from its next run on.
+      if (host === undefined || view === undefined || view.kind === "side-thread" || view.status === "stopped" || view.status === "failed") return;
+      void host.deliver(session, { from: "notice", label: "App access", text }).catch((err: unknown) => console.error(`[app access] ${session} wasn't told of an answer: ${err instanceof Error ? err.message : String(err)}`));
+    },
+    changed: () => settingsListWire.settingsChanged(), log: (line) => console.error(line),
+  });
+  /** What a question's card calls an asker: a bot by its name (the broker writes it), a coding agent by its own. */
+  const accessAgentName = (as: Caller, session: string): string | undefined => {
+    if (as.kind === "peer") return `${as.bot === undefined ? "an agent" : "a bot"} on ${daemonParts?.node?.registry.byDevice(as.device)?.name ?? "another environment"}`;
+    if (as.kind === "session" && as.bot !== undefined) return undefined;
+    const backend = daemonParts?.bots?.host.get(session)?.backend;
+    const plugin = backend === undefined || backend === MOSS_CODE_ID ? undefined : daemonParts?.agents?.backends().find((b) => b.id === backend)?.pluginId;
+    const name = plugin === undefined ? undefined : partsRegistry?.registry.get(plugin)?.name;
+    return (name === undefined ? "" : typeof name === "string" ? name : name.en).trim() || "MOSS Code";
+  };
   // G1: the one settings list. Its reads and changes call this engine's own handlers as the person's app here; its record
   // stream and link methods come up with the links and this environment's node (`linksUp` below).
   const settingsListWire = settingsListWiring({
@@ -4046,6 +4072,7 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
           tools: l.tools.map((t) => ({ permission: table[l.server]?.[t.name] ?? "ask" })) };
       });
     },
+    apps: () => appAccess.settingRows(), setApp: (row, answer) => appAccess.setRow(row, answer), appIcon: (row) => appAccess.icon(row),
     home: mossHome,
     node: () => daemonParts?.node,
     dispatch: (method, params) => {
@@ -5319,6 +5346,21 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
         return Array.isArray(caps) && caps.some((c) => typeof c === "string" && c.startsWith("network:")) ? NET_FETCH_GAP : undefined;
       },
       pluginLog: (pluginId, line) => host.pluginLog(pluginId, [line]),
+      // OpenSky's question whether a session may use an app (`approvals/app-access.ts`): the person's kept answer, or one card. A
+      // bot's turn doesn't wait on the card; a coding agent's call does.
+      appAccess: {
+        meta: ACCESS_META, version: ACCESS_VERSION,
+        answer: async (question, { as, session, icon }) => {
+          const q = AccessQuestion.safeParse(question);
+          if (!q.success) return "cancel";
+          const bot = as.kind === "session" ? as.bot : undefined;
+          const agent = accessAgentName(as, session);
+          return appAccess.ask(q.data, {
+            session, ...(bot === undefined ? {} : { bot }), ...(agent === undefined ? {} : { agent }), icon: () => icon(q.data.id),
+            waits: !(as.kind === "session" && (as.sessionKind === "bot" || as.sessionKind === "side-thread")),
+          });
+        },
+      },
     });
     void pluginMcp.refresh();
     point("plugins: plugin MCP asked; the rest wired next");
@@ -5410,16 +5452,19 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
           // Archived or removed lets the bot go: its kept shell grants, its waiting command cards and its socket disk go. One
           // only switched off (its plugin disabled or not loading) keeps them, and has them back as it was.
           const letGo = e.type === "bot_removed" && e.reason !== "off";
-          if (letGo) { shellGrants?.forgetBot(e.id); waitingCommands?.forgetBot(e.id); }
-          if (e.type === "session_removed") waitingCommands?.forgetSession(e.id);
+          if (letGo) { shellGrants?.forgetBot(e.id); waitingCommands?.forgetBot(e.id); appAccess.botGone(e.id); }
+          if (e.type === "session_removed") { waitingCommands?.forgetSession(e.id); appAccess.sessionEnded(e.id); }
           if (letGo || e.type === "bot_deleted") void socketDisks?.remove(e.id);
           // The person deleted a bot: its saved rules go too, so a bot made later with its id starts with none.
           if (e.type === "bot_deleted") { shellGrants?.forgetBot(e.id); void partsBroker.then((b) => b?.forgetBot(e.id)); }
         });
         endGrantsWhenSessionStops(side.host, editFolderGrants);
         const offEnded = side.host.watch((view) => {
+          // An app allowed once is over with the turn that used it.
+          if (view.status === "idle") appAccess.turnEnded(view.id);
           if (view.status !== "stopped" && view.status !== "failed") return;
           shellGrants?.forgetSession(view.id);
+          appAccess.sessionEnded(view.id);
           void pluginHost?.preview?.ended(view.id);
           sessionSockets.end(view.id); // the sockets its commands made (`fence/socket-table.ts`) end with it
           // Windows (lane PW, should-fix c): the write grants its commands' current plan named, no other caller's, go.
@@ -5804,6 +5849,21 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
           resultTitle: command => {
             const row = pluginMcp?.toolListing().find(s => command.startsWith(`mcp__${s.server}__`));
             return row?.tools.find(t => command === `mcp__${row.server}__${t.name}`)?.title;
+          },
+          // OpenSky's `js` asks the person itself, app by app, so it needs no card of its own: only a call that runs here, on a server
+          // that confirmed it asks, and either held by the plugin fence or with no modules in its scripts.
+          askedPerApp: (ctx, tool, input, level) => {
+            const at = parseMcpToolName(tool);
+            const asks = at === null ? undefined : mcp.asksPerApp(at.server, at.tool);
+            if (at === null || asks === undefined || (asks.modules && !pluginFenceAvailable())) return false;
+            const here = main.self;
+            const attached = attachments.get(ctx.sessionId);
+            if (attached !== undefined && attached !== here && node?.registry.byDevice(attached)?.name !== here) return false;
+            const field = mcp.fields(at.server, at.tool).computer;
+            const named = field === undefined ? undefined : input[field];
+            if (typeof named === "string" ? (node?.registry.get(named)?.name ?? named) !== here : mcp.placement(at.server, at.tool)?.computers[0] !== here) return false;
+            appAccess.judged(ctx.sessionId, level);
+            return true;
           },
           toolSetting: (_ctx, tool) => toolSettingFor(connectorPermissions, pluginMcp?.toolListing() ?? [], tool, (server, name) => toolSettings.availabilityOf(server, name)),
           seenUrl: (ctx, url) => seenUrls.seen(ctx.sessionId, url),

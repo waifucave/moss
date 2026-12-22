@@ -140,8 +140,17 @@ export const CardOption = z.object({
   kind: z.enum(["approve", "deny"]),
   label: Text,
   remember: z.enum(["always"]).optional(),
+  /** Drawn behind the card's "More options" control, never beside its first answer. A client that doesn't know the mark
+   *  draws the option as any other. */
+  more: z.literal(true).optional(),
 });
 export type CardOption = z.infer<typeof CardOption>;
+
+/** What a card about an app asks for (`opensky/access`): one app (the person's own browser counts as one), or the person's
+ *  own mouse and keyboard. Its answers are kept by the engine per environment and shown in Settings. */
+export const ACCESS_KINDS = ["app", "foreground"] as const;
+export const AccessKind = z.enum(ACCESS_KINDS);
+export type AccessKind = z.infer<typeof AccessKind>;
 
 /** Who a card is for and where it came from, without its text: what a plugin with `approvals` hears. */
 export const CardMeta = z.object({
@@ -161,11 +170,15 @@ export const CardMeta = z.object({
    *  cards its own page raised (Settings places the ones it started) reads it to know which are its to place. Absent on any other
    *  card, and on a card an older engine sent: then nothing is read from it. */
   subject: ChangeSubject.optional(),
+  /** The card asks whether a bot or an agent may use an app, or the mouse and keyboard: a small card of its own shape (the app's
+   *  icon, one question, "More options"). Its kind is `tool`, so a client that doesn't know the mark draws a tool card. */
+  access: AccessKind.optional(),
   issuedAt: Timestamp,
   /** Set when the turn's origin isn't the user's: denied then, 10 minutes after it was issued (§5.5). */
   expiresAt: Timestamp.nullable(),
-  /** The options' ids and kinds, and which one is "always", so a plugin can place each button; never their labels. */
-  options: z.array(CardOption.pick({ id: true, kind: true, remember: true })).max(8),
+  /** The options' ids and kinds, which one is "always" and which sit behind "More options", so a plugin can place each button; never
+   *  their labels. */
+  options: z.array(CardOption.pick({ id: true, kind: true, remember: true, more: true })).max(8),
 });
 export type CardMeta = z.infer<typeof CardMeta>;
 
@@ -199,6 +212,8 @@ export const Card = CardMeta.extend({
   binds: CallBinding.optional(),
   fields: z.partialRecord(CardFieldName, SealedValue),
   options: z.array(CardOption).min(1).max(8),
+  /** With `access`: the id of the app's row in Settings, for its icon (`settings.icon` on the card's `computer`). */
+  accessRow: utf16(300, 1).optional(),
   /** A plugin OK covers the plugin and its children, with a checkbox per child (§5.1). */
   children: z.array(z.object({ id: OkCheckboxId, label: Text, checked: z.boolean() })).max(MAX_CHILD_PLUGINS + 1).optional(),
 });

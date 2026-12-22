@@ -1,0 +1,160 @@
+// OpenSky's question whether a session may use an app, over the real `PluginMcp` and a server that asks as OpenSky does
+// (`opensky/access`): who is told that this side answers, whose question is answered, and that `js` runs without a card of its
+// own only where the server confirmed that it asks app by app.
+import { afterAll, describe, expect, test } from "bun:test";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import type { Caller, Level } from "@waifucave/moss-protocol";
+import { ACCESS_META, ACCESS_VERSION, AccessQuestion, AppAccess } from "../../src/approvals/app-access";
+import { botApprovalCheck } from "../../src/approvals/bot-check";
+import { MossApprovalBroker } from "../../src/approvals/broker";
+import type { BotSessionContext } from "../../src/bots/service";
+import { Listeners } from "../../src/contracts/common";
+import { FakeClock } from "../../src/contracts/fakes/clock";
+import type { McpChannel } from "../../src/contracts/plugin-host";
+import type { Contribution, PluginRecord, RegistryChange } from "../../src/contracts/plugin-registry";
+import { PluginMcp } from "../../src/runtime-sdk/turn-loop/plugin-mcp";
+
+const temps: string[] = [];
+afterAll(() => { for (const d of temps.splice(0)) rmSync(d, { recursive: true, force: true }); });
+
+const caller = (session: string, bot = "alpha"): Caller => ({ kind: "session", sessionId: session, sessionKind: "bot", bot }) as unknown as Caller;
+
+/** A server that says it asks (or not), and before it answers a `js` call asks whether the session in the call's input, or the
+ *  call's own, may use TextEdit. Its own request ids start at 0 and so meet this side's. */
+function skyLike(o: { confirms: boolean; modules?: boolean }) {
+  const hellos: unknown[] = [];
+  const open = async (): Promise<McpChannel> => {
+    const out = new Listeners<Record<string, unknown>>();
+    const reply = (m: Record<string, unknown>) => queueMicrotask(() => out.emit(m));
+    let next = 0;
+    const waiting = new Map<number, (m: Record<string, unknown>) => void>();
+    return {
+      send(m: Record<string, unknown>) {
+        const p = m.params as Record<string, any> | undefined;
+        if (m.method === "initialize") {
+          hellos.push(p!.capabilities);
+          reply({ jsonrpc: "2.0", id: m.id, result: { capabilities: { tools: {}, ...(o.confirms ? { experimental: { [ACCESS_META]: { version: ACCESS_VERSION, modules: o.modules ?? true } } } : {}) }, serverInfo: { name: "opensky", version: "1" } } });
+        } else if (m.method === "tools/list") reply({ jsonrpc: "2.0", id: m.id, result: { tools: [{ name: "js", description: "Runs a script.", inputSchema: { type: "object", properties: {} } }] } });
+        else if (m.method === "tools/call") {
+          const id = next++;
+          waiting.set(id, (a) => reply({ jsonrpc: "2.0", id: m.id, result: { content: [{ type: "text", text: `told ${(a.result as { action: string }).action}` }] } }));
+          const session = p!.arguments.as ?? p!._meta?.["moss/session"] ?? null;
+          reply({ jsonrpc: "2.0", id, method: "elicitation/create", params: { mode: "form", message: "Allow?", _meta: { [ACCESS_META]: { version: 1, kind: "app", id: "com.apple.TextEdit", name: "TextEdit", system: "mac", action: "click", session } } } });
+        } else if (m.method === undefined && waiting.has(m.id as number)) { waiting.get(m.id as number)!(m); waiting.delete(m.id as number); }
+      },
+      onMessage: (fn: (m: Record<string, unknown>) => void) => out.add(fn),
+      close() {},
+      get closed() { return false; },
+    } as unknown as McpChannel;
+  };
+  return { open, hellos };
+}
+
+async function world(o: { confirms: boolean; modules?: boolean; source?: "bundled" | "user" } = { confirms: true }) {
+  const folder = mkdtempSync(join(tmpdir(), "moss-sky-"));
+  temps.push(folder);
+  const plugin = o.source === "user" ? "acme/opensky" : "moss/opensky";
+  const entry = { point: "mcpServers", pluginId: plugin, ref: "mcpServers/opensky", entryId: "opensky", value: { type: "stdio", name: "opensky", command: "x", tools: { "*": "preload" } }, state: "active" } as unknown as Contribution;
+  const registry = {
+    entries: (point: string) => (point === "mcpServers" ? [entry] : []),
+    get: (id: string) => ({ id, source: o.source ?? "bundled", folder, enabled: true, state: "running", treeHash: "t", okHash: "t" }) as unknown as PluginRecord,
+    list: () => [] as PluginRecord[], points: () => [], watch: () => () => {},
+  } as { watch(fn: (c: RegistryChange) => void): () => void } & Record<string, unknown>;
+  const sky = skyLike(o);
+  const broker = new MossApprovalBroker({ clock: new FakeClock(), levels: () => "ask" });
+  const access = new AppAccess({ store: { load: () => [], save: () => {} }, broker: () => broker, computer: () => "Studio", now: () => 1 });
+  const mcp = new PluginMcp({
+    registry: registry as never, host: { openMcp: async () => { throw new Error("no host server here"); } } as never, stdio: { openMcp: sky.open } as never, self: () => "Studio", computers: () => ["Studio"],
+    appAccess: {
+      meta: ACCESS_META, version: ACCESS_VERSION,
+      answer: async (q, c) => {
+        const as = c.as as { bot?: string };
+        return access.ask(AccessQuestion.parse(q), { session: c.session, ...(as.bot === undefined ? {} : { bot: as.bot }), waits: false });
+      },
+    },
+  });
+  await mcp.refresh();
+  const server = mcp.servers("bot")[0]!.server;
+  const js = async (session: string, input: Record<string, unknown> = {}) => {
+    const r = await mcp.call({ server, tool: "js", input, as: caller(session), session });
+    return (r.content[0] as { text: string }).text;
+  };
+  return { mcp, sky, broker, access, server, js };
+}
+
+describe("the question over MCP", () => {
+  test("a server of the build's own is told that this side answers; its question reaches the store with the calling session", async () => {
+    const w = await world();
+    expect(w.sky.hellos).toEqual([{ experimental: { [ACCESS_META]: { version: 1 } } }]);
+    expect(await w.js("s_alpha")).toBe("told cancel");
+    expect(w.broker.cards().map((c) => [c.session, c.bot, c.access])).toEqual([["s_alpha", "alpha", "app"]]);
+  });
+
+  test("several calls at once each get their own answer, whatever numbers the server gives its questions", async () => {
+    const w = await world();
+    await w.js("s_alpha");
+    const card = w.broker.cards()[0]!;
+    await w.broker.answer(card.id, { optionId: "session", hash: card.hash, proof: { via: "sealed-frame", frame: w.broker.frameChannel(card.id)!, input: "click", at: 1 } }, { role: "app" });
+    expect(await Promise.all([w.js("s_alpha"), w.js("s_beta"), w.js("s_alpha")])).toEqual(["told accept", "told cancel", "told accept"]);
+  });
+
+  test("a question for a session with no call running there gets no answer and no card", async () => {
+    const w = await world();
+    expect(await w.js("s_alpha", { as: "s_other" })).toBe("told cancel");
+    expect(w.broker.cards()).toEqual([]);
+  });
+
+  test("a plugin that isn't the build's own is not told, and has no say in its own card", async () => {
+    const w = await world({ confirms: true, source: "user" });
+    expect(w.sky.hellos).toEqual([{}]);
+    expect(w.mcp.asksPerApp(w.server, "js")).toBeUndefined();
+  });
+});
+
+describe("js without a card of its own", () => {
+  const ctx = { botId: "alpha", sessionId: "s_alpha", kind: "bot", computer: "Studio", paths: { scratch: "/tmp" }, caller: caller("s_alpha") } as unknown as BotSessionContext;
+  const run = async (w: Awaited<ReturnType<typeof world>>, level: Level, o: { fence?: boolean; setting?: "allow" | "deny" } = {}) => {
+    const judged: (Level | undefined)[] = [];
+    const cards: string[] = [];
+    const broker = new MossApprovalBroker({ clock: new FakeClock(), levels: () => level });
+    broker.watch((e) => { if (e.type === "requested") { cards.push(e.card.kind); broker.withdrawSession("s_alpha"); } });
+    const check = botApprovalCheck(broker, {
+      localComputer: "Studio", levelOf: () => level,
+      askedPerApp: (_c, tool, _input, at) => {
+        const asks = w.mcp.asksPerApp(w.server, tool.split("__").at(-1)!);
+        if (asks === undefined || (asks.modules && o.fence === false)) return false;
+        judged.push(at);
+        return true;
+      },
+      toolSetting: () => (o.setting === undefined ? undefined : o.setting === "allow" ? { setting: "allow" } : { setting: "deny", message: "js is set to always block in Settings." }),
+    });
+    const r = await check(ctx, () => "user")(`mcp__${w.server}__js`, { code: "1" }, { signal: new AbortController().signal, toolUseID: "t1" } as never);
+    return { behavior: r!.behavior, cards: cards.length, judged };
+  };
+
+  test("it runs at every level once the server confirmed that it asks, and the level it was judged at goes with it", async () => {
+    const w = await world();
+    for (const level of ["read-only", "ask", "ask-risky", "accept-edits", "automatic"] as const) {
+      expect([level, await run(w, level)]).toEqual([level, { behavior: "allow", cards: 0, judged: [level] }]);
+    }
+  });
+
+  test("a server that didn't confirm keeps js's own card", async () => {
+    const w = await world({ confirms: false });
+    expect(w.mcp.asksPerApp(w.server, "js")).toBeUndefined();
+    expect(await run(w, "ask")).toEqual({ behavior: "deny", cards: 1, judged: [] });
+  });
+
+  test("where no fence holds the plugin, only scripts without modules go without the card", async () => {
+    expect(await run(await world({ confirms: true, modules: true }), "ask", { fence: false })).toMatchObject({ behavior: "deny", cards: 1 });
+    expect(await run(await world({ confirms: true, modules: false }), "ask", { fence: false })).toMatchObject({ behavior: "allow", cards: 0 });
+  });
+
+  test("Always block for js still blocks it, and Always allow leaves the questions about apps", async () => {
+    const w = await world();
+    expect(await run(w, "automatic", { setting: "deny" })).toMatchObject({ behavior: "deny", cards: 0 });
+    expect(await run(w, "ask", { setting: "allow" })).toEqual({ behavior: "allow", cards: 0, judged: ["ask"] });
+  });
+});
