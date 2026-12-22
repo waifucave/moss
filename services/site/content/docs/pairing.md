@@ -17,7 +17,7 @@ On both environments, open MOSS's Settings (press **You** at the bottom of the l
 
 That's it: the two environments are paired. A code that ran out says *The code stopped working*; show a new one to try again. **Cancel** stops a pairing you started.
 
-On [iPhone and Android](/docs/phones/), scan the QR code and compare the four words. Confirm on the environment that showed the code. Pair once for both apps. The second app joins automatically when you open it on the same phone.
+On [iPhone and Android](/docs/phones/), scan the QR code and compare the four words. Confirm on the environment that showed the code. Pair once for both apps. The second app joins automatically when you open it on the same phone. Scanning the code of an environment your phone is paired with already doesn't add it twice: the phone finds it again and opens it.
 
 ## Your devices
 
