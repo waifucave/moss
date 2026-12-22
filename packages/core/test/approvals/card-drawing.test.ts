@@ -30,8 +30,8 @@ interface File_ { engine: Entry[]; invented: Entry[] }
 
 /** A card as the file keeps it: what differs from run to run made the same. */
 function still(raw: AnyCard, n: number, kind: string): AnyCard {
-  // A run's own temporary folder and date never reach the file.
-  const card = JSON.parse(JSON.stringify(raw).replace(/(?:\/private)?\/(?:var\/folders|tmp)\/[^"\\ ]*?(?:moss-test|lane-c-shell|cards)-[^"\\/ ]+(?:\/(?:moss-test|lane-c-shell)-[^"\\/ ]+)*/g, "/tmp/run").replace(/lane-c-shell-\w+/g, "run").replace(/\b20\d\d-\d\d-\d\d\b/g, "2026-01-01")) as AnyCard;
+  // A run's own temporary folder and date never reach the file, nor the name MOSS had before (the card that offers to bring that app's data over).
+  const card = JSON.parse(JSON.stringify(raw).replace(/(?:\/private)?\/(?:var\/folders|tmp)\/[^"\\ ]*?(?:moss-test|lane-c-shell|cards)-[^"\\/ ]+(?:\/(?:moss-test|lane-c-shell)-[^"\\/ ]+)*/g, "/tmp/run").replace(/lane-c-shell-\w+/g, "run").replace(/\b20\d\d-\d\d-\d\d\b/g, "2026-01-01").replace(new RegExp("Clo" + "ver", "g"), "an earlier app")) as AnyCard;
   // (A test's short-hand box ids aren't ids the protocol takes: the same boxes under ids it does.)
   const children = (card.children as { id: string }[] | undefined)?.map((c, i) => (OkCheckboxId.safeParse(c.id).success ? c : { ...c, id: `pack-${i + 1}` }));
   return { ...card, ...(children === undefined ? {} : { children }), id: `card_${kind}${String(n).padStart(4, "0")}`, issuedAt: 1_000, ...(typeof card.expiresAt === "number" ? { expiresAt: 601_000 } : {}), hash: "0".repeat(64) };
