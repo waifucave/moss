@@ -372,6 +372,15 @@ export async function browserStep(ctx: ExampleCtx, session: string, fixture: Bro
       const measured = ctxUse !== null && "used" in ctxUse && ctxUse.used > 0 && ctxUse.used <= 1 && ctxUse.tokens > 0 && ctxUse.window > 0;
       const unreported = ctxUse !== null && "reported" in ctxUse && ctxUse.reported === false && Object.keys(ctxUse).length === 1;
       if (!measured && !unreported) fail(`the column's session.context for the code session gave ${JSON.stringify(ctxUse)}`);
+      // What the session changed, its branches and its tasks; and its row says the same (`SessionView.branch` and the counts).
+      const work4 = (await column.request("session.changes", { id: coding })) as { label: string; repository: string; added: number; removed: number; files: number; prs: unknown[]; canCreatePr: boolean } | null;
+      const branches = (await column.request("session.branches", { id: coding })) as { current?: string };
+      const tasks = (await column.request("session.tasks", { id: coding })) as { running: number; finished: number };
+      const said = JSON.stringify([work4?.label, work4?.repository, work4?.added, work4?.removed, work4?.files, work4?.prs, work4?.canCreatePr, branches.current, tasks.running, tasks.finished]);
+      if (said !== JSON.stringify(["main", "diff-work", 2, 1, 2, [], false, "main", 0, 0])) fail(`the column's session.changes, session.branches and session.tasks gave ${said}`);
+      const row = (await ctx.rpc.request<{ session: { branch?: string; changes?: number; added?: number; removed?: number } }>("session.get", { id: coding })).session;
+      if (row.branch !== "main" || row.changes !== 2 || row.added !== 2 || row.removed !== 1) fail(`the coding session's row said ${JSON.stringify([row.branch, row.changes, row.added, row.removed])}`);
+      lines.push("column: the coding session's changes (+2 −1 in 2 files on main), its branches and tasks, and the same on its row");
       const conns = (await column.request("session.connectors", { id: coding })) as { total: number; needSignIn: number };
       if (!Number.isInteger(conns.total) || !Number.isInteger(conns.needSignIn) || conns.needSignIn > conns.total) fail(`the column's session.connectors gave ${JSON.stringify(conns)}`);
       lines.push(`column: session.outputs lists summary.md (a page); session.context ${ctxUse !== null && "used" in ctxUse ? `reads the code session's last turn at ${ctxUse.tokens} of ${ctxUse.window} tokens` : "says the code session's agent reported none"}; session.connectors counts ${conns.total} servers for the coding session, ${conns.needSignIn} waiting for a sign-in`);

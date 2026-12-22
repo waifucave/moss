@@ -260,6 +260,10 @@ export function SidebarEntry({ props }: { props: SidebarEntryProps }) {
       ...(s.needsYou ? { needsYou: s.needsYou } : {}),
       ...(s.backend ? { backend: s.backend, look: looks.get(s.backend) } : {}),
       computer: s.computer,
+      ...(s.branch ? { branch: s.branch } : {}),
+      // Nothing changed is no number.
+      ...(s.changes ? { changes: s.changes, added: s.added ?? 0, removed: s.removed ?? 0 } : {}),
+      ...(s.prs?.length ? { prs: s.prs } : {}),
     };
     if (s.id === project.lead) project.sessions.unshift(row);
     else project.sessions.push(row);
