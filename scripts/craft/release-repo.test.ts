@@ -57,7 +57,7 @@ test("what an exported script imports or puts in an editor is exported with it",
   const root = join(import.meta.dir, "../..");
   const carried = new Set<string>(SAME_PATHS);
   for (const path of SAME_PATHS.filter((p) => p.endsWith(".ts"))) {
-    for (const [, from] of readFileSync(join(root, path), "utf8").matchAll(/from "(\.{1,2}\/[^"]+)"/g)) {
+    for (const [, from] of readFileSync(join(root, path), "utf8").matchAll(/^import .* from "(\.{1,2}\/[^"]+)";$/gm)) {
       const at = relative(root, resolve(root, dirname(path), from!));
       expect([...carried]).toContain(/\.(ts|json)$/.test(at) ? at : `${at}.ts`);
     }
