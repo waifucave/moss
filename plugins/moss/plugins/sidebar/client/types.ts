@@ -81,6 +81,8 @@ export interface SidebarSession {
   backend?: string;
   look?: AgentMarkProps["backend"];
   computer?: string;
+  /** Started by the session above it: one step in. */
+  child?: boolean;
   /** Its environment can't be reached now. */
   offline?: boolean;
 }

@@ -267,6 +267,25 @@ export function SidebarEntry({ props }: { props: SidebarEntryProps }) {
     if (s.id === project.lead) project.sessions.unshift(row);
     else project.sessions.push(row);
   }
+  // A session another one in the list started stands under it, one step in. The project's main agent leads its sessions as it is.
+  const startedBy = new Map(sessions.flatMap((s) => (s.parent !== undefined ? [[s.id, s.parent] as const] : [])));
+  for (const project of projects) {
+    if (project.lead !== undefined) continue;
+    const here = new Set(project.sessions.map((r) => r.id));
+    const under = (id: string) => { const parent = startedBy.get(id); return parent !== undefined && parent !== id && here.has(parent) ? parent : undefined; };
+    if (!project.sessions.some((r) => under(r.id) !== undefined)) continue;
+    const placed = new Set<string>();
+    const out: SidebarProject["sessions"][number][] = [];
+    const place = (row: SidebarProject["sessions"][number], child: boolean) => {
+      if (placed.has(row.id)) return;
+      placed.add(row.id);
+      out.push(child ? { ...row, child: true } : row);
+      for (const r of project.sessions) if (under(r.id) === row.id) place(r, true);
+    };
+    for (const r of project.sessions) if (under(r.id) === undefined) place(r, false);
+    for (const r of project.sessions) place(r, false);
+    project.sessions = out;
+  }
   for (const row of outside) {
     const path = `home/${row.computer}/${row.folder}`;
     let folder = projects.find(p => p.id === path);

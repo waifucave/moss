@@ -144,6 +144,19 @@ describe("the sidebar entry", () => {
     expect(routes).toEqual([]);
   });
 
+  test("a session started by another in the same folder stands under it, one step in; one whose starter isn't there stays where it is", async () => {
+    const root = "home/Studio/projects/moss";
+    await mount(undefined, { list: async () => [
+      s("child-1", { parent: "code-1", root, title: "Read the logs" }),
+      s("code-1", { kind: "coding", root, title: "The panels" }),
+      s("code-2", { kind: "coding", root, title: "The docs" }),
+      s("child-2", { parent: "code-1", root, title: "Run the tests" }),
+      s("far", { parent: "elsewhere", root, title: "On its own" }),
+    ] });
+    const rows = [...document.querySelectorAll<HTMLElement>(".cl-sidebar__agent")].map((e) => [e.querySelector(".cl-sidebar__title")?.textContent, e.dataset.child === "true"]);
+    expect(rows).toEqual([["The panels", false], ["Read the logs", true], ["Run the tests", true], ["The docs", false], ["On its own", false]]);
+  });
+
   test("no bot and no switch; a bot's coding task is a code session under its folder; the account, New and the apps", async () => {
     const { routes } = await mount();
     expect(screen.queryByRole("radio")).toBeNull();

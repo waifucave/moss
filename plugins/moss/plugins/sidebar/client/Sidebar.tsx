@@ -96,7 +96,7 @@ function SessionRow({ session, props }: { session: SidebarSession; props: Sideba
   // In a window of its own: a small mark, and a click brings that window forward (the shell's navigate does it).
   const own = props.windows?.includes(session.id) === true;
   return (
-    <li className="cl-sidebar__agent" data-status={session.status} data-own-window={own || undefined}>
+    <li className="cl-sidebar__agent" data-status={session.status} data-own-window={own || undefined} data-child={session.child || undefined}>
       <button
         type="button"
         className="cl-sidebar__row cl-sidebar__row--nested"

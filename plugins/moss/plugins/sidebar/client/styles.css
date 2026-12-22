@@ -342,6 +342,11 @@
   min-width: 0;
 }
 
+/* A session started by the one above it. */
+.cl-sidebar__agent[data-child] > .cl-sidebar__row {
+  padding-left: 30px;
+}
+
 .cl-sidebar__agent > .cl-sidebar__close {
   grid-row: 1;
   z-index: 1;
