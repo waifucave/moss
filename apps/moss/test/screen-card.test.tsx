@@ -29,7 +29,7 @@ describe("MOSS's Screen card", () => {
     const grants = { available: true, screenRecording: false, accessibility: false };
     const c = await card(grants);
     await act(async () => { fireEvent.click(c.r.container.querySelector("[data-screen-button]")!); });
-    expect(c.r.container.querySelector("[data-screen-state]")?.textContent).toBe("Switch on MOSS Screen in System Settings, under Screen Recording.");
+    expect(c.r.container.querySelector("[data-screen-state]")?.textContent).toBe("Switch on MOSS Screen in the list in System Settings.");
     expect(c.r.container.querySelector("[data-screen-hint]")?.textContent).toContain("Not in the list?");
     await act(async () => { fireEvent.click(c.r.container.querySelector("[data-screen-show]")!); });
     grants.screenRecording = grants.accessibility = true;

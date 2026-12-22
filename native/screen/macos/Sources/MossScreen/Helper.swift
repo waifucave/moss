@@ -102,11 +102,11 @@ final class Helper: @unchecked Sendable {
                          "hardwareId": list.first(where: { $0.hardware })?.id ?? ""])
         case "permissions":
             // What is granted now; never a prompt.
-            send(event: Permissions.event(Permissions.current()))
+            send(event: permissions(Permissions.current()))
         case "ask":
             // The one op that may raise macOS's prompts: the engine sends it only for the person's own press. Off the control
             // thread, so a prompt waiting for the person never holds the wire.
-            ctrl.async { [self] in send(event: Permissions.event(Permissions.ask())) }
+            ctrl.async { [self] in send(event: permissions(Permissions.ask())) }
         case "start":
             ctrl.async { [self] in start(m) }
         case "stop":
@@ -132,6 +132,12 @@ final class Helper: @unchecked Sendable {
         default:
             send(event: ["ev": "error", "message": "unknown op \(op)"])
         }
+    }
+
+    private func permissions(_ s: Permissions.State) -> [String: Any] {
+        var e = Permissions.event(s)
+        if let id = Bundle.main.bundleIdentifier { e["id"] = id }
+        return e
     }
 
     private func nowMs() -> Double { Double(Clock.nowNs()) / 1e6 }

@@ -164,6 +164,8 @@ export interface ScreenGrantsRow {
   os?: "windows" | "linux";
   /** Linux: X11 (nothing to allow) or Wayland. */
   session?: "x11" | "wayland";
+  /** macOS's list has MOSS Screen, switched off (`off`) or as a copy signed differently (`older`): what to do there is said. */
+  entry?: "off" | "older";
 }
 
 export interface SetupRow {

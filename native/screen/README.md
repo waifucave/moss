@@ -70,7 +70,7 @@ On a Linux computer on Wayland, `start`, `ask` and `permissions` may carry `rest
 | ev | fields |
 |---|---|
 | `ready` | `version`, `pid`, `responsible` (whether the process is its own TCC-responsible process); optional `video` (`encoder`: `h264-mf`, `openh264` or `stills`; `vaapiH264`; `note`, a plain sentence set only when stills are sent for lack of an encoder); the first thing sent |
-| `permissions` | `screenRecording`, `accessibility` (booleans); macOS: `restart`, whether macOS has Screen Recording on for the helper while this process, started before, goes without (left out when it can't be read) |
+| `permissions` | `screenRecording`, `accessibility` (booleans); macOS: `restart`, whether macOS has Screen Recording on for the helper while this process, started before, goes without (left out when it can't be read); `refused` (`screenRecording` or `accessibility`), the first missing grant macOS holds a refused entry for (switched off, or made for a copy signed differently); `id`, the helper's own bundle identifier |
 | `displays` | `displays`: `id`, `x`, `y`, `width`, `height` (points), `pixelWidth`, `pixelHeight`, `scale`, `main` |
 | `encoders` | `encoders`: `id`, `name`, `codec`, `hardware`; `hardwareId` (empty when none) |
 | `started` | `display`, `width`, `height` (pixels, of the picture sent: the display's own, or less when `scale` or `maxWidth` asked), `scale` (the display's), `outputScale` (picture width over display pixel width), `fps`, `maxKbps`, `window`, `codec`, `encoder`, `hardware` |

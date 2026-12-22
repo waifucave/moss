@@ -44,8 +44,13 @@ export const S = {
   screenWaylandWatchOnly: "Watching is allowed. Control isn't offered on this desktop.",
   screenAllow: "Allow…",
   // After a press, while Screen Recording is still off.
-  screenSwitchOn: "Switch on MOSS Screen in System Settings, under Screen Recording.",
+  screenSwitchOn: "Switch on MOSS Screen in the list in System Settings.",
   screenNotListed: "Not in the list? Press + under it and drag MOSS Screen from the Finder window into the window that opens.",
+  // macOS's entry is of a copy signed differently: its switch does nothing.
+  screenOlder: "macOS remembers an older MOSS Screen. Select it in the list, press −, then add it again.",
+  screenOlderHow: "To add it, press + and drag MOSS Screen from the Finder window into the window that opens.",
+  screenOff: "MOSS Screen is off in System Settings. Switch it on.",
+  screenOffOlder: "Already on there? Then it is an older copy: select it, press −, then + to add this one.",
   screenShow: "Show MOSS Screen",
   screenAskFailed: "The engine didn't answer. Try again in a moment.",
   sandbox: "Bash for bots",

@@ -40,6 +40,8 @@ final class PermissionsTests: XCTestCase {
         let on = Permissions.State(screenRecording: true, accessibility: true, recorded: true)
         let given = Permissions.State(screenRecording: false, accessibility: false, recorded: true)
         let off = Permissions.State(screenRecording: false, accessibility: false, recorded: false)
+        XCTAssertNil(Permissions.event(off)["refused"])
+        XCTAssertEqual(Permissions.event(Permissions.State(screenRecording: false, accessibility: false, recorded: false, refused: "screenRecording"))["refused"] as? String, "screenRecording")
         XCTAssertEqual([on, given, off].map { Permissions.event($0)["restart"] as? Bool }, [false, true, false])
     }
 

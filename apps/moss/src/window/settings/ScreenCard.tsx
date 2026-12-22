@@ -5,6 +5,7 @@
 import { useCallback, useEffect, useState } from "react";
 import type { ScreenGrantsRow } from "../../shared/view";
 import { Row } from "../../../../../plugins/moss/plugins/settings/client/rows";
+import { screenGuide } from "../../../../../plugins/moss/plugins/settings/client/screen-guide";
 import { S } from "../../../../../plugins/moss/plugins/settings/client/strings";
 import { bridge } from "../bridge";
 
@@ -74,7 +75,7 @@ export function ScreenCard() {
     return () => clearTimeout(t);
   }, [polls, grants, take]);
   if (grants === undefined) return null;
-  const checking = polls > 0 && polls <= SCREEN_POLL_MAX && grants.os === undefined && grants.available && !grants.screenRecording;
+  const guide = screenGuide(grants, polls > 0 && polls <= SCREEN_POLL_MAX);
   const allowed = grants.available && grants.screenRecording && grants.accessibility;
   const press = async (): Promise<void> => {
     setNote(undefined);
@@ -89,11 +90,11 @@ export function ScreenCard() {
   };
   return (
     <section data-settings="screen" data-screen={allowed ? "allowed" : grants.available ? "needs" : "unavailable"}>
-      <Row label="Screen viewing" help={screenDetailLine(grants)} detail={checking ? S.screenSwitchOn : screenStateLine(grants)} detailMark={{ "data-screen-state": true }}>
-        {!checking && screenOffersAllow(grants) ? <button type="button" className="cl-settings__button" onClick={() => void press()} data-screen-button>Allow…</button> : null}
-        {checking ? <button type="button" className="cl-settings__button" onClick={show} data-screen-show>{S.screenShow}</button> : null}
+      <Row label="Screen viewing" help={screenDetailLine(grants)} detail={guide?.line ?? screenStateLine(grants)} detailMark={{ "data-screen-state": true }}>
+        {guide === undefined && screenOffersAllow(grants) ? <button type="button" className="cl-settings__button" onClick={() => void press()} data-screen-button>Allow…</button> : null}
+        {guide !== undefined ? <button type="button" className="cl-settings__button" onClick={show} data-screen-show>{S.screenShow}</button> : null}
       </Row>
-      {checking ? <p className="cl-settings__note" data-screen-hint>{S.screenNotListed}</p> : null}
+      {guide !== undefined ? <p className="cl-settings__note" data-screen-hint>{guide.hint}</p> : null}
       {note !== undefined ? <p className="cl-settings__note" role="status">{note}</p> : null}
     </section>
   );

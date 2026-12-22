@@ -4,6 +4,7 @@
 // this row's; an engine without the calls, or no core to ask, draws nothing.
 import { HelpMark } from "@waifucave/moss-plugin-sdk/ui";
 import { useEffect, useId, useState } from "react";
+import { screenGuide } from "./screen-guide";
 import { S } from "./strings";
 
 interface ScreenGrants {
@@ -14,6 +15,8 @@ interface ScreenGrants {
   /** Said by a Windows or Linux computer, which has no macOS grants (a Mac says neither). */
   os?: "windows" | "linux";
   session?: "x11" | "wayland";
+  /** macOS's list has MOSS Screen, switched off or as an older copy. */
+  entry?: "off" | "older";
 }
 
 /** How often the grants are read again after a press, while macOS's prompt may still be waiting for the person, and how many times. */
@@ -65,7 +68,7 @@ export function ScreenRow({ call: ask }: { call: (method: string, params?: Recor
     return () => clearTimeout(t);
   }, [polls, grants]);
   if (grants === undefined) return null;
-  const checking = polls > 0 && polls <= SCREEN_POLL_MAX && grants.os === undefined && grants.available && !grants.screenRecording;
+  const guide = screenGuide(grants, polls > 0 && polls <= SCREEN_POLL_MAX);
   const allowed = grants.available && grants.screenRecording && grants.accessibility;
   const show = (): void => {
     setPolls(1);
@@ -80,13 +83,13 @@ export function ScreenRow({ call: ask }: { call: (method: string, params?: Recor
     <div className="cl-settings__row" role="group" aria-labelledby={id} data-item="screen" data-screen={allowed ? "allowed" : grants.available ? "needs" : "unavailable"}>
       <div className="cl-settings__text">
         <span className="cl-settings__label" id={id}>{S.screen}<HelpMark text={grants.os === undefined ? S.screenDetail : S.screenDetailPlain} /></span>
-        <span className="cl-settings__detail" data-screen-state>{checking ? S.screenSwitchOn : screenStateLine(grants)}</span>
-        {checking ? <span className="cl-settings__detail" data-screen-hint>{S.screenNotListed}</span> : null}
+        <span className="cl-settings__detail" data-screen-state>{guide?.line ?? screenStateLine(grants)}</span>
+        {guide !== undefined ? <span className="cl-settings__detail" data-screen-hint>{guide.hint}</span> : null}
         {note !== undefined ? <span className="cl-settings__detail" role="status">{note}</span> : null}
       </div>
       <div className="cl-settings__control">
-        {!checking && screenOffersAllow(grants) ? <button type="button" className="cl-settings__button" data-screen-button onClick={press}>{S.screenAllow}</button> : null}
-        {checking ? <button type="button" className="cl-settings__button" data-screen-show onClick={show}>{S.screenShow}</button> : null}
+        {guide === undefined && screenOffersAllow(grants) ? <button type="button" className="cl-settings__button" data-screen-button onClick={press}>{S.screenAllow}</button> : null}
+        {guide !== undefined ? <button type="button" className="cl-settings__button" data-screen-show onClick={show}>{S.screenShow}</button> : null}
       </div>
     </div>
   );

@@ -13,23 +13,30 @@ public enum Permissions {
         /// Screen Recording as macOS's own record has it now (nil: it can't be read here). A process that was running when the person
         /// switched it on goes on without it (`screenRecording` stays false): it has to be started again.
         public var recorded: Bool?
-        public init(screenRecording: Bool, accessibility: Bool, recorded: Bool? = nil) {
+        /// The first missing grant macOS has already recorded as refused: its list has an entry for this program that is off, or that was made for a
+        /// copy signed differently and doesn't count for this one. macOS asks nothing then.
+        public var refused: String?
+        public init(screenRecording: Bool, accessibility: Bool, recorded: Bool? = nil, refused: String? = nil) {
             self.screenRecording = screenRecording
             self.accessibility = accessibility
             self.recorded = recorded
+            self.refused = refused
         }
     }
 
     /// What is granted now: `CGPreflightScreenCaptureAccess()` and `AXIsProcessTrusted()`. Never prompts.
     public static func current() -> State {
-        State(screenRecording: CGPreflightScreenCaptureAccess(), accessibility: AXIsProcessTrusted(), recorded: recorded())
+        let screen = CGPreflightScreenCaptureAccess(), input = AXIsProcessTrusted()
+        let record = preflight("kTCCServiceScreenCapture")
+        var refused: String?
+        if !screen { refused = record == 1 ? "screenRecording" : nil } else if !input, preflight("kTCCServiceAccessibility") == 1 { refused = "accessibility" }
+        return State(screenRecording: screen, accessibility: input, recorded: record.map { $0 == 0 }, refused: refused)
     }
 
     /// `TCCAccessPreflight`, found at run time: 0 allowed, 1 refused, 2 not decided. A read, never a prompt; nil when this system doesn't have it.
-    private static func recorded() -> Bool? {
+    private static func preflight(_ service: String) -> Int32? {
         guard let h = dlopen("/System/Library/PrivateFrameworks/TCC.framework/TCC", RTLD_LAZY), let s = dlsym(h, "TCCAccessPreflight") else { return nil }
-        let preflight = unsafeBitCast(s, to: (@convention(c) (CFString, CFDictionary?) -> Int32).self)
-        return preflight("kTCCServiceScreenCapture" as CFString, nil) == 0
+        return unsafeBitCast(s, to: (@convention(c) (CFString, CFDictionary?) -> Int32).self)(service as CFString, nil)
     }
 
     /// Asks macOS for both grants (its own prompt for Screen Recording, the Accessibility prompt), then reads them again.
@@ -49,6 +56,7 @@ public enum Permissions {
     public static func event(_ s: State) -> [String: Any] {
         var e: [String: Any] = ["ev": "permissions", "screenRecording": s.screenRecording, "accessibility": s.accessibility]
         if let r = s.recorded { e["restart"] = r && !s.screenRecording }
+        if let r = s.refused { e["refused"] = r }
         return e
     }
 

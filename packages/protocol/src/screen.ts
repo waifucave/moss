@@ -281,6 +281,9 @@ const ScreenPermissionsResult = z.object({
   os: z.enum(["windows", "linux"]).optional(),
   /** Linux: whether the desktop is X11 (nothing to allow) or Wayland (the desktop's own dialog). */
   session: z.enum(["x11", "wayland"]).optional(),
+  /** A Mac whose list has an entry for MOSS Screen that gives nothing: `off`, or `older`, made for a copy signed differently (its switch may be on, and
+   *  it has to be taken out and added again). Asking shows nothing then. `older` is said after a press found it. */
+  entry: z.enum(["off", "older"]).optional(),
 });
 
 export const SCREEN_PERMISSION_METHODS = {

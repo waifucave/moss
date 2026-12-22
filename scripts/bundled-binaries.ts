@@ -23,7 +23,7 @@ import { chmodSync, closeSync, copyFileSync, cpSync, existsSync, lstatSync, mkdi
 import { homedir } from "node:os";
 import { dirname, join } from "node:path";
 import { inflateRawSync } from "node:zlib";
-import { PLUGIN_BUN_FILE as CORE_PLUGIN_BUN_FILE, PLUGIN_BUN_IDENTIFIER, PROCESS_HOLDER_FILE, PROCESS_HOLDER_IDENTIFIER, SCREEN_APP_FILE, SCREEN_IDENTIFIER } from "../packages/core/src/bundled-identities";
+import { MOSS_TEAM_ID, PLUGIN_BUN_FILE as CORE_PLUGIN_BUN_FILE, PLUGIN_BUN_IDENTIFIER, PROCESS_HOLDER_FILE, PROCESS_HOLDER_IDENTIFIER, SCREEN_APP_FILE, SCREEN_IDENTIFIER } from "../packages/core/src/bundled-identities";
 import type { DaemonTarget } from "./build-daemon";
 import { fetchWithRetry } from "./fetch-retry";
 
@@ -145,10 +145,13 @@ export function screenAdhocSignArgs(app: string, kind: ScreenKind): string[] {
   return ["codesign", "--force", "--options", "runtime", "--identifier", SCREEN_IDENTIFIER[kind], "--sign", "-", app];
 }
 
-/** The dev daemon's signature on its app: the dev identity (by its SHA-1), no secure timestamp, the dev identifier, no entitlements. */
+/** The dev daemon's signature on its app: the dev identity (by its SHA-1), no secure timestamp, the dev identifier, no entitlements, and a stated
+ *  requirement on MOSS's team. macOS keeps the person's permission against that requirement: codesign's own for an Apple Development certificate
+ *  names the certificate, so a copy signed with another one would lose it. */
 export function screenDevSignArgs(app: string, identityHash: string): string[] {
   if (!/^[0-9A-F]{40}$/i.test(identityHash)) throw new Error("the dev signature names its identity by its SHA-1 hash");
-  return ["codesign", "--force", "--sign", identityHash, "--options", "runtime", "--timestamp=none", "--identifier", SCREEN_IDENTIFIER.dev, app];
+  return ["codesign", "--force", "--sign", identityHash, "--options", "runtime", "--timestamp=none", "--identifier", SCREEN_IDENTIFIER.dev,
+    `-r=designated => identifier "${SCREEN_IDENTIFIER.dev}" and anchor apple generic and certificate leaf[subject.OU] = "${MOSS_TEAM_ID}"`, app];
 }
 
 export interface ScreenRun { status: number | null; stdout: string; stderr: string }

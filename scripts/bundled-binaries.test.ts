@@ -287,7 +287,8 @@ describe("MOSS Screen.app", () => {
   test("signing: ad hoc under the profile's identifier with the hardened runtime and no entitlements, the whole bundle at once; dev's re-sign uses the dev identity without a timestamp", () => {
     expect(screenAdhocSignArgs("/o/MOSS Screen.app", "dist")).toEqual(["codesign", "--force", "--options", "runtime", "--identifier", "com.waifucave.moss.screen", "--sign", "-", "/o/MOSS Screen.app"]);
     expect(screenAdhocSignArgs("/o/MOSS Screen.app", "dev").slice(4, 6)).toEqual(["--identifier", "com.waifucave.moss.screen.dev"]);
-    expect(screenDevSignArgs("/o/MOSS Screen.app", "A".repeat(40))).toEqual(["codesign", "--force", "--sign", "A".repeat(40), "--options", "runtime", "--timestamp=none", "--identifier", "com.waifucave.moss.screen.dev", "/o/MOSS Screen.app"]);
+    expect(screenDevSignArgs("/o/MOSS Screen.app", "A".repeat(40))).toEqual(["codesign", "--force", "--sign", "A".repeat(40), "--options", "runtime", "--timestamp=none", "--identifier", "com.waifucave.moss.screen.dev",
+      '-r=designated => identifier "com.waifucave.moss.screen.dev" and anchor apple generic and certificate leaf[subject.OU] = "37N77U9RSZ"', "/o/MOSS Screen.app"]);
     for (const a of [screenAdhocSignArgs("x", "dist"), screenDevSignArgs("x", "A".repeat(40))]) expect(a).not.toContain("--entitlements");
     expect(() => screenDevSignArgs("x", "Apple Development: Someone")).toThrow("SHA-1");
   });

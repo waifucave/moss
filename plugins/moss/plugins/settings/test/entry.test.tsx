@@ -38,7 +38,7 @@ const sandboxCalls: string[] = [];
 let terminalNow: { available: boolean; on: boolean; say: string } | undefined;
 const terminalSets: boolean[] = [];
 /** MOSS Screen's two macOS grants as the engine answers them (`screen.permissions`); undefined: an engine that has no answer. `screen.ask` gives `afterAsk`. */
-let screenNow: { available: boolean; reason?: string; screenRecording: boolean; accessibility: boolean; os?: "windows" | "linux"; session?: "x11" | "wayland" } | undefined;
+let screenNow: { available: boolean; reason?: string; screenRecording: boolean; accessibility: boolean; os?: "windows" | "linux"; session?: "x11" | "wayland"; entry?: "off" | "older" } | undefined;
 let screenAfterAsk: typeof screenNow;
 const screenCalls: string[] = [];
 /** The account as `account.status` answers it, and what `account.signIn` does next (a refusal's sentence, or the page main opens). */
@@ -296,11 +296,17 @@ describe("settings on the runtime", () => {
     expect(document.querySelector("[data-screen-show]")).toBeNull();
     fireEvent.click(document.querySelector("[data-screen-button]") as HTMLElement);
     await act(() => settle());
-    expect(document.querySelector("[data-screen-state]")?.textContent).toBe("Switch on MOSS Screen in System Settings, under Screen Recording.");
+    expect(document.querySelector("[data-screen-state]")?.textContent).toBe("Switch on MOSS Screen in the list in System Settings.");
     expect(document.querySelector("[data-screen-hint]")?.textContent).toContain("Not in the list?");
     fireEvent.click(document.querySelector("[data-screen-show]") as HTMLElement);
     await act(() => settle());
     expect(screenCalls.filter((c) => c === "ask" || c === "show")).toEqual(["ask", "show"]);
+    // macOS's entry is of an older copy: said as it is, with the same button.
+    screenNow = { available: true, screenRecording: false, accessibility: false, entry: "older" };
+    await act(async () => { window.dispatchEvent(new Event("focus")); await settle(); });
+    expect(document.querySelector("[data-screen-state]")?.textContent).toBe("macOS remembers an older MOSS Screen. Select it in the list, press −, then add it again.");
+    expect(document.querySelector("[data-screen-show]")).not.toBeNull();
+    expect(document.querySelector("[data-screen-button]")).toBeNull();
     cleanup();
     screenNow = undefined;
     await mount({ section: "devices" });

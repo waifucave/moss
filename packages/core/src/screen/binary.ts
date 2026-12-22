@@ -18,7 +18,7 @@ import { SPAWN_TRAMPOLINE_FILE, SPAWN_TRAMPOLINE_SOURCE } from "../registry/plug
 import { ensurePluginRunFiles, pluginBun } from "../registry/plugin-run";
 import { NO_DESKTOP_SESSION, readDesktopSession, type DesktopSession } from "./desktop-session";
 import type { ScreenHelperStart } from "./helper";
-import { HELPER_RUNTIME_MISSING } from "./permissions";
+import { HELPER_RUNTIME_MISSING, olderEntry, type ScreenGrantName } from "./permissions";
 import { spawnHelperDirect, spawnHelperProcess, windowsHelperEnv, type HelperLaunch } from "./process";
 import { fileRestoreTokenStore, restoreTokenPath, type RestoreTokenStore } from "./restore-token";
 
@@ -45,14 +45,17 @@ export function bundledScreenBinary(
   return path.join(path.dirname(real), SCREEN_APP_NAME, "Contents", "MacOS", screenBinaryName(platform));
 }
 
-/** The page of System Settings that lists the programs that may record the screen. */
-export const SCREEN_RECORDING_PAGE = "x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture";
+/** The pages of System Settings that list the programs with each grant. */
+export const GRANT_PAGES: Record<ScreenGrantName, string> = {
+  screenRecording: "x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture",
+  accessibility: "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility",
+};
 
-/** What the person sees when they add the helper to macOS's list by hand: the page with the list, and the app itself in the Finder, in front.
- *  `binary` is the helper's executable; its app is three folders up. */
-export async function showForAdding(binary: string, open: (args: string[]) => Promise<unknown> = (args) => Bun.spawn(["/usr/bin/open", ...args], { stdin: "ignore", stdout: "ignore", stderr: "ignore" }).exited): Promise<void> {
-  await open([SCREEN_RECORDING_PAGE]);
-  await open(["-R", posix.dirname(posix.dirname(posix.dirname(binary)))]);
+/** Opens the page with macOS's list, and (`app`) the app itself in the Finder, in front, to be added there. `binary` is the helper's executable; its
+ *  app is three folders up. */
+export async function showGrantList(binary: string, grant: ScreenGrantName, app: boolean, open: (args: string[]) => Promise<unknown> = (args) => Bun.spawn(["/usr/bin/open", ...args], { stdin: "ignore", stdout: "ignore", stderr: "ignore" }).exited): Promise<void> {
+  await open([GRANT_PAGES[grant]]);
+  if (app) await open(["-R", posix.dirname(posix.dirname(posix.dirname(binary)))]);
 }
 
 export type ScreenHelperChoice = ScreenHelperStart | { unavailable: string };
@@ -118,5 +121,5 @@ export function screenHelperFor(o: ScreenHelperOptions = {}): ScreenHelperChoice
     };
   }
   // The plugin runtime is looked for when the helper is first needed: a missing one makes the start throw, which is said as "unavailable".
-  return { addByHand: () => showForAdding(binary), spawn: (io) => spawnHelperProcess(binary, io, (o.launch ?? (() => helperLaunchFor(o.mossHome)))()) };
+  return { showList: (grant, app) => showGrantList(binary, grant, app), olderEntry, spawn: (io) => spawnHelperProcess(binary, io, (o.launch ?? (() => helperLaunchFor(o.mossHome)))()) };
 }

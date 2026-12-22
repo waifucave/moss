@@ -27,7 +27,7 @@ import { decodeStreamFrame, encodeStreamFrame } from "../browser/stream";
 import { ScreenAckReader } from "./ack";
 import { DEFAULT_HELPER_TIMEOUTS, HelperClient, type HelperTimeouts, type ScreenHelperStart } from "./helper";
 import { NO_DESKTOP_SESSION } from "./desktop-session";
-import { ACCESSIBILITY_OFF, PERMISSION_STOPPED, SCREEN_RECORDING_OFF, type ScreenGrants, type ScreenPermissionsAnswer } from "./permissions";
+import { ACCESSIBILITY_OFF, PERMISSION_STOPPED, SCREEN_RECORDING_OFF, type ScreenGrantName, type ScreenGrants, type ScreenPermissionsAnswer } from "./permissions";
 import { reportWords, type ScreenReport } from "./report";
 import { validRestoreToken } from "./restore-token";
 import { FRAME_KIND, peekFrame, type FrameHead } from "./wire";
@@ -296,6 +296,9 @@ const INPUT_RECENT_MS = 10_000;
 /** The same helper notice is not written again to one control stream within this long. */
 export const NOTICE_REPEAT_MS = 10_000;
 
+/** The first of the two grants that is missing: viewing comes before control. */
+const missingGrant = (g: { screenRecording: boolean; accessibility: boolean }): ScreenGrantName | undefined => (!g.screenRecording ? "screenRecording" : !g.accessibility ? "accessibility" : undefined);
+
 export class ScreenHost {
   private helper: HelperClient | undefined;
   private helperUp: Promise<HelperClient> | undefined;
@@ -376,12 +379,29 @@ export class ScreenHost {
   }
 
   /** `screen.ask`: asks macOS for the grants (its own prompts) and answers as `permissions` does. Only for a person's own press. `byHand`: the person
-   *  didn't find the helper in macOS's list: it is shown in the Finder beside that page, to be added there; nothing is asked. */
+   *  didn't find the helper in macOS's list: it is shown in the Finder beside that page, to be added there; nothing is asked. Where macOS already has an
+   *  entry that gives nothing, asking shows nothing: the page with that entry is opened, and an entry of an older copy is told from one that is off. */
   async ask(o: { byHand?: boolean } = {}): Promise<ScreenPermissionsAnswer> {
-    const show = o.byHand === true && this.unavailable === undefined ? (this.opts.helper as ScreenHelperStart).addByHand : undefined;
-    if (show === undefined) return this.grantsAnswer(o.byHand !== true);
-    await show();
-    return this.grantsAnswer(false);
+    const mac = this.unavailable === undefined && (this.opts.helper as ScreenHelperStart).os === undefined ? this.opts.helper as ScreenHelperStart : undefined;
+    const answer = await this.grantsAnswer(o.byHand !== true);
+    const missing = answer.available ? missingGrant(answer) : undefined;
+    if (mac === undefined || missing === undefined) return answer;
+    const id = this.grants?.id;
+    if (id !== undefined && this.older === undefined && (await mac.olderEntry?.(id, missing))) this.older = missing;
+    const now = this.withEntry(answer);
+    if (o.byHand === true || now.entry !== undefined) await mac.showList?.(missing, o.byHand === true || now.entry === "older");
+    this.kept = { at: this.now(), answer: now };
+    return now;
+  }
+
+  /** The grant whose entry macOS made for an older copy, once a press found it so. */
+  private older: ScreenGrantName | undefined;
+  private withEntry(a: ScreenPermissionsAnswer): ScreenPermissionsAnswer {
+    const { entry: _before, ...rest } = a;
+    const missing = missingGrant(a);
+    if (missing !== this.older) this.older = undefined;
+    if (missing === undefined) return rest;
+    return this.older !== undefined ? { ...rest, entry: "older" } : this.grants?.refused === missing ? { ...rest, entry: "off" } : rest;
   }
 
   /** The answer, with the kind of computer (and, on Linux, which desktop path) added where it isn't a Mac: a Mac's answer is unchanged. */
@@ -417,7 +437,7 @@ export class ScreenHost {
       const helper = await this.ensureHelper();
       if (!helper.knowsPermissions) return { available: false, reason: "this screen helper can't say what is allowed", ...off };
       const { grants } = await this.checkedGrants(helper, ask);
-      return { available: true, screenRecording: grants.screenRecording, accessibility: grants.accessibility };
+      return this.withEntry({ available: true, screenRecording: grants.screenRecording, accessibility: grants.accessibility });
     } catch (e) {
       return { available: false, reason: e instanceof Error ? e.message : "the screen helper didn't answer", ...off };
     } finally {

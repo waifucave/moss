@@ -7,16 +7,41 @@ export interface ScreenGrants {
   accessibility: boolean;
   /** Whether macOS has Screen Recording on for the helper while this process of it still goes without: only a new start gives it. `undefined`: it can't tell. */
   restart?: boolean;
+  /** The first missing grant macOS already has an entry for, which is off or doesn't count for this copy: asking shows nothing. */
+  refused?: ScreenGrantName;
+  /** The helper's own identifier, which macOS's entries name. */
+  id?: string;
 }
 
+export type ScreenGrantName = "screenRecording" | "accessibility";
+
 /** What `screen.permissions` and `screen.ask` answer. `available: false` (with the `reason`) where this computer has no helper. */
-export interface ScreenPermissionsAnswer extends Omit<ScreenGrants, "restart"> {
+export interface ScreenPermissionsAnswer extends Omit<ScreenGrants, "restart" | "refused" | "id"> {
   available: boolean;
   reason?: string;
   /** Said only by a Windows or Linux computer (a Mac's answer has neither). */
   os?: "windows" | "linux";
   /** Linux: which desktop path the person is on. */
   session?: "x11" | "wayland";
+  /** macOS has an entry for MOSS Screen that gives nothing: `off`, or `older`, made for a copy signed differently (its switch may be on). */
+  entry?: "off" | "older";
+}
+
+const TCC_SERVICE: Record<ScreenGrantName, string> = { screenRecording: "kTCCServiceScreenCapture", accessibility: "kTCCServiceAccessibility" };
+
+/** Whether macOS has just said that its entry for `id` was made for a copy signed differently. Only its log tells this from a switch that is off: the
+ *  privacy daemon writes one line at each read (seen on macOS 27). `false` when the log doesn't say or can't be read. */
+export async function olderEntry(id: string, grant: ScreenGrantName, read: (argv: string[]) => Promise<string> = readLog): Promise<boolean> {
+  if (!/^[\w.-]{1,128}$/.test(id)) return false;
+  const line = `Failed to match existing code requirement for subject ${id} and service ${TCC_SERVICE[grant]}`;
+  const text = await read(["/usr/bin/log", "show", "--last", "2m", "--style", "compact", "--predicate", `process == "tccd" AND eventMessage CONTAINS "${line}"`]).catch(() => "");
+  return text.includes(line);
+}
+
+async function readLog(argv: string[]): Promise<string> {
+  const p = Bun.spawn(argv, { stdin: "ignore", stdout: "pipe", stderr: "ignore" });
+  const timer = setTimeout(() => p.kill(), 6_000);
+  try { return await new Response(p.stdout).text(); } finally { clearTimeout(timer); }
 }
 
 /** Why a display list or a watch is refused while Screen Recording is off. */
