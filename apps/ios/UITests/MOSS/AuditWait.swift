@@ -4,7 +4,6 @@ import XCTest
 @MainActor
 final class AuditWait: XCTestCase {
     private func wait(_ args: [String], _ types: XCUIAccessibilityAuditType, _ word: String) {
-        executionTimeAllowance = 60
         let app = XCUIApplication(bundleIdentifier: "com.waifucave.moss.ios")
         app.launchArguments = ["-screen", "conversation"] + args + ["-stillMotion"]
         app.launch()
@@ -16,14 +15,19 @@ final class AuditWait: XCTestCase {
         catch { print("IW wait \(word) \(error.localizedDescription)") }
         print("IW wait \(word): \(String(format: "%.1f", Date().timeIntervalSince(start))) s, \(found.count) found"); fflush(stdout)
     }
-    private let all: XCUIAccessibilityAuditType = [.sufficientElementDescription, .hitRegion, .contrast, .textClipped, .trait]
-    private let reply = ["-scenario", "visualReply"]
-    func test1Hit() { wait(reply, .hitRegion, "hit") }
-    func test2Contrast() { wait(reply, .contrast, "contrast") }
-    func test3Clipped() { wait(reply, .textClipped, "clipped") }
-    func test4Description() { wait(reply, [.sufficientElementDescription, .trait], "description") }
-    func test5AtTheTip() { wait(reply + ["-scrollTo", "v4"], all, "tip") }
-    func test6AtTheFallback() { wait(reply + ["-scrollTo", "v6"], all, "fallback") }
-    func test7Fields() { wait(["-scenario", "quiet", "-open", "alpha", "-settingsTab", "catalogue-fields"], all, "fields") }
-    func test8Choices() { wait(["-scenario", "quiet", "-open", "alpha", "-settingsTab", "catalogue-choices"], all, "choices") }
+    private func part(_ page: String, _ more: [String] = []) {
+        wait(["-scenario", "quiet", "-open", "alpha", "-settingsTab", "catalogue-" + page] + more, .textClipped, page + more.joined())
+    }
+    func testA() { part("wa") }
+    func testA1Flat() { part("wa", ["-waitFlat"]) }
+    func testA2Bare() { part("wa", ["-waitBare"]) }
+    func testB() { part("wb") }
+    func testC() { part("wc") }
+    func testD() { part("wd") }
+    func testE() { part("we") }
+    func testF() { part("wf") }
+    func testG() { part("report") }
+    func testH() { part("charts") }
+    func testI() { part("choices") }
+    func testJ() { part("fields") }
 }

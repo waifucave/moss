@@ -257,7 +257,7 @@ public actor FakeEngineClient: EngineClient {
                 let key = String(replyPage.dropFirst("catalogue-".count))
                 let questions = ["report": "Can you put together a weekend by the coast?", "charts": "How does the weather look this weekend?",
                                  "choices": "What can I change about the booking?", "fields": "What details do you need for the hotel?"]
-                if let program = ReplyGallery.programs[key], let question = questions[key] {
+                if let program = ReplyGallery.programs[key], let question = questions[key] ?? (key.hasPrefix("w") ? "What can I change about the booking?" : nil) {
                     for session in ["s_alpha", "c2"] {
                         conversations[session] = [
                             ChatMessage(id: "question", role: .user, text: question, at: SampleData.ago(90)),

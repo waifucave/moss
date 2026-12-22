@@ -5,6 +5,24 @@ import SwiftUI
 struct ReplyGallery: View {
     let page: String
     nonisolated static let programs = [
+        "wa": """
+            root = Card([Buttons([Button("Book", null, "primary")])])
+            """,
+        "wb": """
+            root = Card([Buttons([Button("Book", null, "secondary")])])
+            """,
+        "wc": """
+            root = Card([Form("a", [FormControl("Name", Input("name", "Your name"))], Buttons([Button("One", null, "secondary"), Button("Two", null, "secondary")]))])
+            """,
+        "wd": """
+            root = Card([Form("a", [FormControl("Guests", Select("guests", [Option("1", "One"), Option("2", "Two")], "How many?"))], Buttons([Button("One", null, "secondary"), Button("Two", null, "secondary")]))])
+            """,
+        "we": """
+            root = Card([Form("a", [FormControl("Room", RadioGroup("room", [Option("sea", "Sea view"), Option("garden", "Garden")]))], Buttons([Button("One", null, "secondary"), Button("Two", null, "secondary")]))])
+            """,
+        "wf": """
+            root = Card([CardHeader("Your booking"), TextContent("Pick a weekend.")])
+            """,
         "report": """
             root = Card([title, summary, note, Separator(), forecast, rows, prices])
             title = CardHeader("A weekend on the coast", "Friday to Sunday · two guests")
