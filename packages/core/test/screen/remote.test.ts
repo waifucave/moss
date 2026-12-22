@@ -9,7 +9,7 @@ import type { MossConn } from "../../src/ipc/moss";
 import { peerCall } from "../../src/links/peer-call";
 import { mountScreen, type MountedScreen } from "../../src/screen";
 import { encodeScreenAck } from "../../src/screen/ack";
-import { ClipReader, clipBytes, clipParts, clipProblem, type Clip } from "../../src/screen/clip";
+import { CLIPBOARD_ASKED, ClipReader, clipBytes, clipParts, clipProblem, type Clip } from "../../src/screen/clip";
 import { encodeJsonFrame, FrameSplitter, ScreenRemote } from "../../src/screen/remote";
 import { screenRemoteHandlers } from "../../src/screen/remote-methods";
 import { AppDuplex, FakeHelper, configFrame, flush, frameBytes, until } from "./fakes";
@@ -407,6 +407,22 @@ describe("copy and paste while the person controls the other environment", () =>
     w.app.up(encodeJsonFrame(SCREEN_FRAME_INPUT, V));
     await settle();
     expect([old.helper.ops("clipboard"), old.helper.ops("input").length]).toEqual([[], 1]);
+  });
+
+  test("while macOS asks there, the person is told, and what he copied comes once he allows it", async () => {
+    const copied: Clip[] = [];
+    const s = setup({ clipboard: true, copy: async (c) => { copied.push(c); } });
+    const { app } = await watched(s);
+    await settle();
+    app.up(encodeJsonFrame(SCREEN_FRAME_INPUT, { kind: "clips" }), encodeJsonFrame(SCREEN_FRAME_INPUT, { kind: "keyDown", code: 8, flags: ["command"] }));
+    await settle();
+    s.helper.event({ ev: "clipboardChanged" });
+    s.helper.event({ ev: "clipboard", none: "asking" });
+    await settle();
+    expect(app.events()).toEqual([{ ev: "notice", text: CLIPBOARD_ASKED, brief: true }]);
+    s.helper.event({ ev: "clipboard", type: "text", data: b64("hi") });
+    await until(() => copied.length > 0);
+    expect(copied).toEqual([{ type: "text", data: b64("hi") }]);
   });
 
   test("files, and what macOS won't let it read, are said in a line that goes again", async () => {

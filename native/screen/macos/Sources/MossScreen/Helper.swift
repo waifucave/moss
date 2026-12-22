@@ -127,7 +127,9 @@ final class Helper: @unchecked Sendable {
             }
         case "clipboardRead":
             // macOS may ask the person first, and the call waits for the answer.
-            DispatchQueue.global(qos: .userInitiated).async { [self] in send(event: Clipboard.event(clipboard.read())) }
+            DispatchQueue.global(qos: .userInitiated).async { [self] in
+                if let c = clipboard.readOnce(asking: { send(event: Clipboard.event(.none("asking"))) }) { send(event: Clipboard.event(c)) }
+            }
         case "input":
             if let err = injector.handle(m) { send(event: ["ev": "error", "message": err]) }
         case "stats":

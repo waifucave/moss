@@ -24,7 +24,7 @@ import {
 import type { DeviceRegistry } from "../contracts/device-registry";
 import type { Link, LinkStream, LinkTransport } from "../contracts/link-transport";
 import { decodeStreamFrame, encodeStreamFrame } from "../browser/stream";
-import { type Clip, ClipReader, clipBytes, clipParts, clipProblem } from "./clip";
+import { CLIPBOARD_ASKED, type Clip, ClipReader, clipBytes, clipParts, clipProblem } from "./clip";
 import { ScreenAckReader } from "./ack";
 import { DEFAULT_HELPER_TIMEOUTS, HelperClient, HelperError, type HelperTimeouts, type ScreenHelperStart } from "./helper";
 import { NO_DESKTOP_SESSION } from "./desktop-session";
@@ -974,12 +974,18 @@ export class ScreenHost {
           const c = v.control;
           if (c?.clips === true && this.now() - c.pressedAt <= COPIED_WITHIN_MS && (of === undefined || c.pressedAt > of.c.pressedAt)) of = { v, c };
         }
+        // A copy of someone at that computer meanwhile isn't sent, not even when an earlier question is answered only now.
         this.clipFor = of;
         if (of !== undefined) this.helper?.send({ op: "clipboardRead" });
         return;
       }
       case "clipboard": {
         const of = this.clipFor;
+        // The question stands on the screen he sees; what he copied comes once he allows it.
+        if (ev.none === "asking") {
+          if (of !== undefined && of.v.control === of.c) this.writeLine(of.c, JSON.stringify({ ev: "notice", text: CLIPBOARD_ASKED, brief: true } satisfies ScreenControlNotice));
+          return;
+        }
         this.clipFor = undefined;
         if (of === undefined || of.v.control !== of.c) return;
         if (typeof ev.data !== "string" || (ev.type !== "text" && ev.type !== "png")) {

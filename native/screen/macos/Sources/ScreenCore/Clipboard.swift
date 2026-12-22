@@ -43,7 +43,27 @@ public final class Clipboard: @unchecked Sendable {
         return ok
     }
 
-    /// Reads it. From macOS 15.4 on the system may ask the person first, on this Mac's screen, where he who controls it sees and answers it; the call waits.
+    /// Whether macOS will ask the person before it lets this program read (its rule for every program from 15.4 on, until they choose Allow for it).
+    public var asks: Bool {
+        guard #available(macOS 15.4, *) else { return false }
+        return [.default, .ask].contains(board.accessBehavior)
+    }
+
+    /// One reading at a time: while macOS's question stands, a further copy raises no second one. `asking` is called before a reading that waits for the
+    /// person; the answer is of what is there when they allow it.
+    public func readOnce(asking: () -> Void) -> Content? {
+        lock.lock()
+        let busy = reading
+        reading = true
+        lock.unlock()
+        if busy { return nil }
+        defer { lock.lock(); reading = false; lock.unlock() }
+        if asks { asking() }
+        return read()
+    }
+    private var reading = false
+
+    /// Reads it. macOS may ask the person first, on this Mac's screen, where he who controls it sees and answers it; the call waits.
     public func read() -> Content {
         if #available(macOS 15.4, *), board.accessBehavior == .alwaysDeny { return .none("denied") }
         let types = board.types ?? []

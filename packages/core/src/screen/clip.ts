@@ -2,6 +2,9 @@
 // control stream on one side, put together on the other. Nothing here is ever logged but its kind and size.
 import { SCREEN_CLIP_MAX, SCREEN_CLIP_PART, SCREEN_CLIP_RELAY_MAX, type ScreenClipPart, type ScreenClipType } from "@waifucave/moss-protocol";
 
+/** While macOS asks, on the watched Mac, whether MOSS Screen may read what was copied there. */
+export const CLIPBOARD_ASKED = "macOS asks there whether MOSS Screen may read what you copied. Allow it to paste it here.";
+
 /** Something copied, whole: its bytes as base64 (text is UTF-8). */
 export interface Clip {
   type: ScreenClipType;
