@@ -415,9 +415,11 @@ impl Session {
         let mut msg = json!({ "jsonrpc": "2.0", "id": id, "method": method });
         msg["params"] = params;
         let frame = serde_json::to_vec(&msg).map_err(|_| CoreError::protocol("could not encode request"))?;
-        if method == "secret.submit" {
-            if let Some(Value::String(value)) = msg.get_mut("params").and_then(|p| p.get_mut("value")) {
-                zeroize::Zeroize::zeroize(value);
+        if crate::engine::PRIVATE_CALLS.contains(&method) {
+            for field in ["value", "key"] {
+                if let Some(Value::String(value)) = msg.get_mut("params").and_then(|p| p.get_mut(field)) {
+                    zeroize::Zeroize::zeroize(value);
+                }
             }
         }
         drop(msg);
@@ -1141,7 +1143,7 @@ impl Inner {
     }
 
     async fn call(&self, method: &str, params: Value) -> Result<Value, CoreError> {
-        if matches!(method, "secret.submit" | "phone.push") {
+        if method == "phone.push" || crate::engine::PRIVATE_CALLS.contains(&method) {
             // Never wait for a dial or retry on a replacement transport.
             let live = self.session.borrow().clone().ok_or_else(|| CoreError::offline("private entry needs a live link"))?;
             return live.request(method, params, Some(Duration::from_secs(15))).await;
@@ -1417,7 +1419,7 @@ impl Connection {
 
     /// Calls a method the engine lets a `remote` client call; `params_json` and the answer are JSON.
     pub async fn call(&self, method: String, params_json: String) -> Result<String, CoreError> {
-        if matches!(method.as_str(), "secret.submit" | "phone.push") {
+        if method == "phone.push" || crate::engine::PRIVATE_CALLS.contains(&method.as_str()) {
             return Err(CoreError::refused("use the typed private entry call"));
         }
         let params: Value = serde_json::from_str(&params_json).map_err(|_| CoreError::invalid("params aren't JSON"))?;
@@ -1583,6 +1585,15 @@ impl Connection {
 
     pub async fn secret_submit(&self, request: String, value: String) -> Result<bool, CoreError> {
         typed!(self, |i| crate::engine::secret_submit(&*i, &request, value))
+    }
+
+    /// `secret.save`: adds or replaces a saved secret from Settings. Sent once, on the live link; a failure says a fixed sentence.
+    pub async fn secret_save(&self, name: String, purpose: String, value: String) -> Result<(), CoreError> {
+        typed!(self, |i| crate::engine::secret_save(&*i, &name, &purpose, value))
+    }
+    /// `plugin.auth.signIn` with a key: whether the provider's key was taken. Sent once, on the live link; a failure says a fixed sentence.
+    pub async fn provider_key(&self, plugin: String, index: u32, key: String) -> Result<bool, CoreError> {
+        typed!(self, |i| crate::engine::provider_key(&*i, &plugin, index, key))
     }
 
     /// `settings.list`: every environment's settings (or one's). Refused as not offered when the engine's hello lacks `"settings.list"`.
