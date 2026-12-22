@@ -161,7 +161,7 @@ index bd668d6..77bb1c4 100644
                      Page::Home => home(app, ui, &mut bs, &mut out),
                      Page::New => new_page(app, ui, &mut out),
 diff --git a/crates/ui-egui/src/backstage/print.rs b/crates/ui-egui/src/backstage/print.rs
-index b68f350..6a6294c 100644
+index b68f350..0e3a75a 100644
 --- a/crates/ui-egui/src/backstage/print.rs
 +++ b/crates/ui-egui/src/backstage/print.rs
 @@ -29,9 +29,13 @@ pub(super) fn print(app: &mut SheetApp, ui: &mut Ui, bs: &mut Backstage, out: &m
@@ -195,10 +195,68 @@ index b68f350..6a6294c 100644
              p.rect_stroke(rect, 2.0, Stroke::new(1.0, t.ribbon_border), StrokeKind::Inside);
              if let Some(d) = app.session.active() {
 -                paint_page(p, rect, w, page, &d.wb, &t);
-+                paint_page(p, rect, w, page, &d.wb, &paper);
++                paint_page(p, rect, w, page, &d.wb);
              }
              let sheet = page.get("sheet").and_then(Json::as_str).unwrap_or("");
              let range = page.get("range").and_then(Json::as_str).unwrap_or("");
+@@ -115,9 +120,10 @@ const PREVIEW_COLS: u32 = 60;
+ 
+ /// Draws one printed page in miniature: the cells' displayed text at the page's print scale,
+ /// inside the sheet's margins. `paper_w` is the page width in points.
+-fn paint_page(p: &egui::Painter, rect: Rect, paper_w: f32, page: &Json, wb: &gridcraft_engine::model::Workbook, t: &Tokens) {
++fn paint_page(p: &egui::Painter, rect: Rect, paper_w: f32, page: &Json, wb: &gridcraft_engine::model::Workbook) {
+     let Some(range) = page.get("range").and_then(Json::as_str).and_then(gridcraft_engine::core::RangeRef::parse) else { return };
+-    let Some(sh) = page.get("sheet").and_then(Json::as_str).and_then(|n| wb.sheet_index(n)).and_then(|i| wb.sheets.get(i)) else { return };
++    let Some(si) = page.get("sheet").and_then(Json::as_str).and_then(|n| wb.sheet_index(n)) else { return };
++    let Some(sh) = wb.sheets.get(si) else { return };
+     // Preview pixels per point, and per sheet pixel (sheet geometry is 96 dpi: 0.75 pt per pixel).
+     let per_pt = rect.width() / paper_w;
+     let print_scale =
+@@ -132,7 +138,8 @@ fn paint_page(p: &egui::Painter, rect: Rect, paper_w: f32, page: &Json, wb: &gri
+     if !body.is_positive() {
+         return;
+     }
+-    let font = theme::ui_font((11.0 * per_pt * print_scale).clamp(3.0, 14.0));
++    let mut cf = gridcraft_engine::cf::CfCache::new();
++    let resolve = |c: gridcraft_engine::model::Color| c.resolve(&wb.theme).map_or(egui::Color32::BLACK, theme::color32);
+     let last_row = range.end.row.min(range.start.row.saturating_add(PREVIEW_ROWS));
+     let last_col = range.end.col.min(range.start.col.saturating_add(PREVIEW_COLS));
+     let mut y = body.top();
+@@ -154,6 +161,25 @@ fn paint_page(p: &egui::Painter, rect: Rect, paper_w: f32, page: &Json, wb: &gri
+                 break;
+             }
+             let cell = gridcraft_engine::core::CellRef::new(row, col);
++            // As it is printed: the fill, the lines and the words' own face and colour.
++            let (style, fill, ink) = crate::grid::paper_look(wb, si, sh, cell, &mut cf);
++            let place = Rect::from_min_size(pos2(x, y), vec2(w, h));
++            let on_page = p.with_clip_rect(body.expand(1.0).intersect(p.clip_rect()));
++            if let Some(fill) = fill {
++                on_page.rect_filled(place, 0.0, fill);
++            }
++            for (line, ends) in [
++                (style.borders.top, [place.left_top(), place.right_top()]),
++                (style.borders.bottom, [place.left_bottom(), place.right_bottom()]),
++                (style.borders.left, [place.left_top(), place.left_bottom()]),
++                (style.borders.right, [place.right_top(), place.right_bottom()]),
++            ] {
++                if !line.is_none() {
++                    crate::grid::paint_border(&on_page, ends, line.style, resolve(line.color));
++                }
++            }
++            let size = (style.font.size * per_pt * print_scale).clamp(3.0, 60.0);
++            let font = egui::FontId::new(size, theme::cell_family(&style.font.name, style.font.bold, style.font.italic));
+             let text = gridcraft_engine::display::cell_text(wb, sh, cell);
+             if !text.is_empty() {
+                 let numeric = sh.value(cell).as_f64().is_some();
+@@ -169,7 +195,7 @@ fn paint_page(p: &egui::Painter, rect: Rect, paper_w: f32, page: &Json, wb: &gri
+                 let clip = Rect::from_min_size(pos2(x, y), vec2(span, h)).intersect(body);
+                 let (anchor, at) =
+                     if numeric { (Align2::RIGHT_CENTER, pos2(x + w - 1.0, y + h / 2.0)) } else { (Align2::LEFT_CENTER, pos2(x + 1.0, y + h / 2.0)) };
+-                p.with_clip_rect(clip).text(at, anchor, text, font.clone(), t.cell_text);
++                p.with_clip_rect(clip).text(at, anchor, text, font, ink);
+             }
+             x += w;
+         }
 diff --git a/crates/ui-egui/src/chartview.rs b/crates/ui-egui/src/chartview.rs
 index 7d91d71..7c51278 100644
 --- a/crates/ui-egui/src/chartview.rs
@@ -410,11 +468,64 @@ index 00ebf6c..ca3aedb 100644
              pos = b;
          }
          job.append(s.get(pos..).unwrap_or(""), 0.0, egui::TextFormat::simple(font2.clone(), cell_text_color));
+diff --git a/crates/ui-egui/src/grid.rs b/crates/ui-egui/src/grid.rs
+index ee1413e..924aafd 100644
+--- a/crates/ui-egui/src/grid.rs
++++ b/crates/ui-egui/src/grid.rs
+@@ -38,7 +38,7 @@ mod selection;
+ mod show;
+ mod tables;
+ 
+-pub(crate) use cell_paint::paint_border;
++pub(crate) use cell_paint::{paint_border, paper_look};
+ #[cfg(test)]
+ pub(crate) use cell_paint::{cell_text_y, rotated_text_pos, wrapped_cell_text_y};
+ #[cfg(test)]
+diff --git a/crates/ui-egui/src/grid/cell_paint.rs b/crates/ui-egui/src/grid/cell_paint.rs
+index 2fc283d..5fa2f0e 100644
+--- a/crates/ui-egui/src/grid/cell_paint.rs
++++ b/crates/ui-egui/src/grid/cell_paint.rs
+@@ -9,6 +9,26 @@ pub(super) struct Look {
+     pub(super) style: Style,
+     pub(super) fill: Option<Color32>,
+     pub(super) text_color: Color32,
++    /// What this cell's words and lines lie on when that is not as stored (`quiet::shown`): the dark ground, or a
++    /// quiet step above it. `None` where they show as they are.
++    pub(super) ground: Option<Color32>,
++}
++
++impl Look {
++    /// The cell as MOSS's dark panel shows it.
++    pub(super) fn shown(mut self, t: &theme::Tokens) -> Self {
++        let step = self.fill.and_then(|f| crate::quiet::quiet_step(f, t));
++        self.ground = if self.fill.is_none() { Some(t.grid_bg) } else { step };
++        self.fill = step.or(self.fill);
++        self.text_color = crate::quiet::shown(self.text_color, self.ground, t);
++        self
++    }
++}
++
++/// How a cell looks on paper: its style, its fill and the colour of its words.
++pub(crate) fn paper_look(wb: &Workbook, si: usize, sh: &Sheet, c: CellRef, cf: &mut CfCache) -> (Style, Option<Color32>, Color32) {
++    let (l, _) = look(wb, si, sh, c, cf);
++    (l.style, l.fill, l.text_color)
+ }
+ 
+ pub(super) fn col32(c: Color, wb: &Workbook, default: Color32) -> Color32 {
+@@ -93,7 +113,7 @@ pub(super) fn look(wb: &Workbook, si: usize, sh: &Sheet, c: CellRef, cf: &mut Cf
+         fill = Some(theme::color32(rgb));
+     }
+     let text_color = col32(style.font.color, wb, Color32::BLACK);
+-    (Look { style, fill, text_color }, cfl)
++    (Look { style, fill, text_color, ground: None }, cfl)
+ }
+ 
+ /// Text for a value with General narrowing to the available width.
 diff --git a/crates/ui-egui/src/grid/editor.rs b/crates/ui-egui/src/grid/editor.rs
-index 28fb89f..fe4de82 100644
+index 28fb89f..34e9392 100644
 --- a/crates/ui-egui/src/grid/editor.rs
 +++ b/crates/ui-egui/src/grid/editor.rs
-@@ -51,9 +51,11 @@ pub(super) fn in_cell_editor(app: &mut SheetApp, ui: &mut egui::Ui, geo: &Geo, s
+@@ -51,10 +51,13 @@ pub(super) fn in_cell_editor(app: &mut SheetApp, ui: &mut egui::Ui, geo: &Geo, s
      };
      // Grows to the left on a right-to-left sheet.
      let erect = geo.mirror_rect(Rect::from_min_size(rect.min, vec2(w, h)));
@@ -426,9 +537,11 @@ index 28fb89f..fe4de82 100644
 +        PatternType::Solid => st.fill.fg.resolve(&wb.theme).map(theme::color32).unwrap_or(empty),
 +        _ => empty,
      };
++    let fill = if geo.paper.is_some() { fill } else { crate::quiet::quiet_step(fill, &Tokens::get(ui.ctx())).unwrap_or(fill) };
      let split = pos2(geo.cells.left() + geo.frozen_w, geo.cells.top() + geo.frozen_h);
      let quadrant = Rect::from_min_max(
-@@ -74,7 +76,9 @@ pub(super) fn in_cell_editor(app: &mut SheetApp, ui: &mut egui::Ui, geo: &Geo, s
+         pos2(if cell.col >= geo.fc { split.x } else { geo.cells.left() }, if cell.row >= geo.fr { split.y } else { geo.cells.top() }),
+@@ -74,7 +77,9 @@ pub(super) fn in_cell_editor(app: &mut SheetApp, ui: &mut egui::Ui, geo: &Geo, s
      let clip = if on_screen { ui.clip_rect().intersect(screen_quadrant) } else { Rect::NOTHING };
      let painter = ui.painter().with_clip_rect(clip);
      painter.rect_filled(erect, 0.0, fill);
@@ -461,16 +574,14 @@ index 7786f40..e43a18a 100644
          let frozen_w = (ci.start(fc) as f32) * z;
          let frozen_h = (ri.start(fr) as f32) * z;
 diff --git a/crates/ui-egui/src/grid/quadrant.rs b/crates/ui-egui/src/grid/quadrant.rs
-index a222222..eb9ea5c 100644
+index a222222..d661bc3 100644
 --- a/crates/ui-egui/src/grid/quadrant.rs
 +++ b/crates/ui-egui/src/grid/quadrant.rs
-@@ -194,11 +194,12 @@ fn paint_backgrounds(q: &mut QuadrantPaint<'_>, cells: &[CellRef], merges: &[Ran
-             Some(m) => (geo.range_rect(sh, m), m.start),
+@@ -195,10 +195,11 @@ fn paint_backgrounds(q: &mut QuadrantPaint<'_>, cells: &[CellRef], merges: &[Ran
              None => (geo.cell_rect(sh, c), c),
          };
--        let (lk, cfl) = look(wb, si, sh, anchor, cf);
-+        let (mut lk, cfl) = look(wb, si, sh, anchor, cf);
-+        lk.text_color = crate::quiet::shown(lk.text_color, lk.fill, q.tokens);
+         let (lk, cfl) = look(wb, si, sh, anchor, cf);
++        let lk = lk.shown(q.tokens);
          if let Some(f) = lk.fill {
              p.rect_filled(rect.expand(0.0), 0.0, f);
          } else if in_merge(c).is_some() {
@@ -479,17 +590,16 @@ index a222222..eb9ea5c 100644
          }
          looks.push((anchor, rect, lk, cfl));
      }
-@@ -223,7 +224,8 @@ fn outside_text_cells(q: &mut QuadrantPaint<'_>, merges: &[RangeRef]) -> Vec<(Ce
-         let right = (c1.saturating_add(1)..=c1.saturating_add(20).min(MAX_COLS - 1)).map(|col| CellRef::new(r, col)).find(|&n| !empty_ok(n));
+@@ -224,7 +225,7 @@ fn outside_text_cells(q: &mut QuadrantPaint<'_>, merges: &[RangeRef]) -> Vec<(Ce
          for n in [left, right].into_iter().flatten() {
              if geo.same_col_pane(n.col, c0) && sh.col_width(n.col) > 0.0 && in_merge(n).is_none() {
--                let (lk, cfl) = look(wb, si, sh, n, cf);
-+                let (mut lk, cfl) = look(wb, si, sh, n, cf);
-+                lk.text_color = crate::quiet::shown(lk.text_color, lk.fill, q.tokens);
-                 outside.push((n, geo.cell_rect(sh, n), lk, cfl));
+                 let (lk, cfl) = look(wb, si, sh, n, cf);
+-                outside.push((n, geo.cell_rect(sh, n), lk, cfl));
++                outside.push((n, geo.cell_rect(sh, n), lk.shown(q.tokens), cfl));
              }
          }
-@@ -253,7 +255,7 @@ fn paint_cell_decorations(q: &QuadrantPaint<'_>, c: CellRef, rect: Rect, lk: &Lo
+     }
+@@ -253,7 +254,7 @@ fn paint_cell_decorations(q: &QuadrantPaint<'_>, c: CellRef, rect: Rect, lk: &Lo
      if let Some(l) = cfl
          && let Some((frac, rgb, gradient)) = l.bar
      {
@@ -498,7 +608,7 @@ index a222222..eb9ea5c 100644
      }
      if let Some(l) = cfl
          && let Some((set, idx)) = &l.icon
-@@ -271,13 +273,13 @@ fn paint_cell_decorations(q: &QuadrantPaint<'_>, c: CellRef, rect: Rect, lk: &Lo
+@@ -271,13 +272,13 @@ fn paint_cell_decorations(q: &QuadrantPaint<'_>, c: CellRef, rect: Rect, lk: &Lo
  /// Most repeats of a fill character laid out in one cell.
  const MAX_FILL_REPEATS: usize = 8192;
  
@@ -515,21 +625,21 @@ index a222222..eb9ea5c 100644
          let i = mesh.vertices.len() as u32;
          for (pt, cc) in [(bar.left_top(), col), (bar.right_top(), light), (bar.right_bottom(), light), (bar.left_bottom(), col)] {
              mesh.colored_vertex(pt, cc);
-@@ -367,7 +369,7 @@ fn paint_cell(q: &QuadrantPaint<'_>, painted: &(CellRef, Rect, Look, Option<CfLo
+@@ -367,7 +368,7 @@ fn paint_cell(q: &QuadrantPaint<'_>, painted: &(CellRef, Rect, Look, Option<CfLo
      if text.is_empty() {
          return;
      }
 -    let color = ncolor.unwrap_or(lk.text_color);
-+    let color = ncolor.map_or(lk.text_color, |c| crate::quiet::shown(c, lk.fill, t));
++    let color = ncolor.map_or(lk.text_color, |c| crate::quiet::shown(c, lk.ground, t));
      let direction = crate::text_direction::cell_direction(st.align.reading_order, &text);
      let halign = match st.align.h {
          HAlign::General => match v {
-@@ -601,14 +603,24 @@ fn paint_borders(q: &mut QuadrantPaint<'_>, looks: &[(CellRef, Rect, Look, Optio
+@@ -601,14 +602,24 @@ fn paint_borders(q: &mut QuadrantPaint<'_>, looks: &[(CellRef, Rect, Look, Optio
              if line.is_none() {
                  continue;
              }
 -            let col = col32(line.color, wb, Color32::BLACK);
-+            let col = crate::quiet::shown(col32(line.color, wb, Color32::BLACK), lk.fill, t);
++            let col = crate::quiet::shown(col32(line.color, wb, Color32::BLACK), lk.ground, t);
              paint_border(p, pts, line.style, col);
          }
          if !b.diag_down.is_none() {
@@ -538,7 +648,7 @@ index a222222..eb9ea5c 100644
 +                p,
 +                [rect.left_top(), rect.right_bottom()],
 +                b.diag_down.style,
-+                crate::quiet::shown(col32(b.diag_down.color, wb, Color32::BLACK), lk.fill, t),
++                crate::quiet::shown(col32(b.diag_down.color, wb, Color32::BLACK), lk.ground, t),
 +            );
          }
          if !b.diag_up.is_none() {
@@ -547,7 +657,7 @@ index a222222..eb9ea5c 100644
 +                p,
 +                [rect.left_bottom(), rect.right_top()],
 +                b.diag_up.style,
-+                crate::quiet::shown(col32(b.diag_up.color, wb, Color32::BLACK), lk.fill, t),
++                crate::quiet::shown(col32(b.diag_up.color, wb, Color32::BLACK), lk.ground, t),
 +            );
          }
          // Comment / note indicator.
@@ -944,10 +1054,10 @@ index 50cd7fc..027ecf2 100644
          egui::Area::new(Id::unique("quick_analysis_button")).fixed_pos(button.min).order(Order::Foreground).show(&ctx, |ui| {
 diff --git a/crates/ui-egui/src/quiet.rs b/crates/ui-egui/src/quiet.rs
 new file mode 100644
-index 0000000..a745ebb
+index 0000000..e0ce6a2
 --- /dev/null
 +++ b/crates/ui-egui/src/quiet.rs
-@@ -0,0 +1,963 @@
+@@ -0,0 +1,973 @@
 +//! MOSS: Sheets in the Quiet style (vendor/craft/README.md). The cells fill the panel under the formula; one bar of
 +//! tools, a bubble under what is selected, and the sheets, the options, the exports and each of the ribbon's tabs as
 +//! a card that shows when asked for. Only in MOSS's panel ([`crate::moss_quiet::hosted`]).
@@ -988,13 +1098,23 @@ index 0000000..a745ebb
 +    if p.dark { p.ground } else { p.card }
 +}
 +
-+/// How a colour of a cell is shown: as it is, but on the dark ground of a cell with no fill of its own dark words and
-+/// lines turn light, and a colour that would not read there is lightened until it does. The file keeps what it has.
-+pub(crate) fn shown(colour: Color32, fill: Option<Color32>, t: &Tokens) -> Color32 {
-+    let ground = t.grid_bg;
-+    if fill.is_some() || theme::luminance(ground) > 0.2 || theme::contrast(colour, ground) >= 4.5 {
-+        return colour;
++/// How a light grey fill (no hue, white to light grey) is shown in the dark: as far above the dark ground as it is
++/// below white, so a quiet difference stays one. `None` for every other fill, which is shown as it is.
++pub(crate) fn quiet_step(fill: Color32, t: &Tokens) -> Option<Color32> {
++    let (r, g, b) = (fill.r(), fill.g(), fill.b());
++    let grey = r.max(g).max(b) - r.min(g).min(b) < 10;
++    if theme::luminance(t.grid_bg) > 0.2 || !grey || g < 0xBF {
++        return None;
 +    }
++    let step = |ground: u8| ground.saturating_add(255 - g);
++    Some(Color32::from_rgb(step(t.grid_bg.r()), step(t.grid_bg.g()), step(t.grid_bg.b())))
++}
++
++/// How a colour of a cell is shown on `ground`: the dark ground, or a quiet step above it. Dark words and lines turn
++/// light there, and a colour that would not read is lightened until it does. On a fill that is shown as it is (`None`),
++/// so is the colour. The file keeps what it has.
++pub(crate) fn shown(colour: Color32, ground: Option<Color32>, t: &Tokens) -> Color32 {
++    let Some(ground) = ground.filter(|g| theme::luminance(*g) <= 0.2 && theme::contrast(colour, *g) < 4.5) else { return colour };
 +    let (r, g, b) = (colour.r(), colour.g(), colour.b());
 +    if r.max(g).max(b) - r.min(g).min(b) < 24 {
 +        // Black is the ink; a dark grey a quieter one.
@@ -1913,10 +2033,10 @@ index 0000000..a745ebb
 +}
 diff --git a/crates/ui-egui/src/quiet_tests.rs b/crates/ui-egui/src/quiet_tests.rs
 new file mode 100644
-index 0000000..f7068b7
+index 0000000..fa90eda
 --- /dev/null
 +++ b/crates/ui-egui/src/quiet_tests.rs
-@@ -0,0 +1,228 @@
+@@ -0,0 +1,234 @@
 +//! MOSS: Sheets in the Quiet style ([`crate::quiet`]).
 +#![allow(clippy::unwrap_used, clippy::expect_used, clippy::indexing_slicing)]
 +
@@ -2127,22 +2247,28 @@ index 0000000..f7068b7
 +fn a_cells_own_colours_stay_and_read_on_the_dark_ground() {
 +    use egui::Color32;
 +    let p = Panel::new(1286.0);
-+    let shown = |c: Color32, fill: Option<Color32>, dark: bool| {
++    let tokens = |dark: bool| {
 +        parts::set_palette(parts::Palette::base(dark));
-+        let t = if dark { theme::Tokens::dark() } else { theme::Tokens::light() };
-+        (crate::quiet::shown(c, fill, &t), t)
++        if dark { theme::Tokens::dark() } else { theme::Tokens::light() }
 +    };
 +    let (red, navy) = (Color32::from_rgb(0xE0, 0x5A, 0x4E), Color32::from_rgb(0x1F, 0x38, 0x64));
-+    // On light, and on a fill of its own, everything is as stored.
++    let (light, dark) = (tokens(false), tokens(true));
++    // In the light, and on a fill with a hue, everything is as stored.
 +    for c in [Color32::BLACK, navy, red] {
-+        assert_eq!(shown(c, None, false).0, c);
-+        assert_eq!(shown(c, Some(Color32::from_rgb(0xDD, 0xEB, 0xF7)), true).0, c);
++        assert_eq!(crate::quiet::shown(c, Some(light.grid_bg), &light), c);
++        assert_eq!(crate::quiet::shown(c, None, &dark), c);
 +    }
-+    let (ink, t) = shown(Color32::BLACK, None, true);
-+    assert_eq!(ink, t.cell_text, "black words turn into the light ink");
-+    assert_eq!(shown(red, None, true).0, red, "a colour that reads stays");
-+    let (blue, t) = shown(navy, None, true);
-+    assert!(theme::contrast(blue, t.grid_bg) >= 4.5 && blue.b() > blue.r(), "{blue:?} is still a blue, and reads");
++    assert_eq!(crate::quiet::quiet_step(Color32::from_rgb(0xDD, 0xEB, 0xF7), &dark), None);
++    assert_eq!(crate::quiet::quiet_step(Color32::from_gray(0xF5), &light), None);
++    let ink = |c: Color32| crate::quiet::shown(c, Some(dark.grid_bg), &dark);
++    assert_eq!(ink(Color32::BLACK), dark.cell_text, "black words turn into the light ink");
++    assert_eq!(ink(red), red, "a colour that reads stays");
++    let blue = ink(navy);
++    assert!(theme::contrast(blue, dark.grid_bg) >= 4.5 && blue.b() > blue.r(), "{blue:?} is still a blue, and reads");
++    // A light grey row is as far above the dark ground as it is below white, with light words on it.
++    let step = crate::quiet::quiet_step(Color32::from_gray(0xF5), &dark).unwrap();
++    assert_eq!(step.g() - dark.grid_bg.g(), 255 - 0xF5);
++    assert!(theme::contrast(crate::quiet::shown(Color32::BLACK, Some(step), &dark), step) >= 7.0);
 +    drop(p);
 +}
 diff --git a/crates/ui-egui/src/ribbon.rs b/crates/ui-egui/src/ribbon.rs

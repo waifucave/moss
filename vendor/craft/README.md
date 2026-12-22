@@ -113,7 +113,7 @@ against its pin and every face it names against the manifest's own SHA-256, then
 - `crates/ui-egui/src/theme.rs`: the editor's palette is its own, with the host's theme drawn over it when one was
   sent (surfaces, lines, text, accent, hover, selection, status colours, corner radii). In MOSS's panel (0007) the cells
   lie on the panel's ground, dark in the dark: words and lines without a colour of their own turn light, a coloured cell
-  keeps its colour and its words. Printed pages (the page layout view, the print preview) and charts stay white, and
+  keeps its colour and its words, and a light grey one is as quiet a step above the dark ground as it is below white. Printed pages (the page layout view, the print preview) and charts stay white, and
   nothing of this is in the file.
 - `crates/ui-egui/src/framework.rs`: the framework dialogs (craft-ui) take the same theme, through craft-ui's own
   `library_theme`.
