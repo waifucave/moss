@@ -135,10 +135,17 @@ enum AuditRunner {
     static func underChrome(_ element: XCUIElementSnapshot?, in nodes: [XCUIElementSnapshot]) -> String? {
         guard let e = element else { return nil }
         guard let composer = nodes.first(where: { $0.identifier == "chrome-composer" }) else { return nil }
-        let header = nodes.first { $0.identifier == "bot-top" } ?? nodes.first { $0.elementType == .navigationBar }
+        let header = nodes.first { headerSoftEdge[$0.identifier] != nil } ?? nodes.first { $0.elementType == .navigationBar }
         let frame = e.frame, label = e.label, type = e.elementType
         func isOwn(_ bar: XCUIElementSnapshot) -> Bool {
-            descendants(bar).contains { $0.elementType == type && $0.frame == frame && $0.label == label }
+            descendants(bar).contains { own in
+                if own.elementType == type && own.frame == frame && own.label == label { return true }
+                // A header that is read as one element (a session's title with its computer and folder) keeps the texts inside
+                // it from the tree, but the audit names them: one is the header's own when it lies in that element and the
+                // element says its words.
+                let said = words(own.label + " " + ((own.value as? String) ?? "")), these = words(label)
+                return !these.isEmpty && own.frame.contains(frame) && these.isSubset(of: said)
+            }
         }
         func overlaps(_ r: CGRect) -> Bool {
             let o = frame.intersection(r)
@@ -153,9 +160,8 @@ enum AuditRunner {
             // chrome: content scrolled up there is under it too. The region is everything from the screen's top to the
             // bar's bottom edge; the numbers are printed so the measurement can be read from the log.
             if name == "header" {
-                // A bot's own top (`bot-top`) blurs and fades what passes under it for 24 points below its frame (BotTop.swift):
-                // that soft edge is part of the bar, as the composer's fade is.
-                let softEdge: CGFloat = bar.identifier == "bot-top" ? 28 : 0
+                // The soft edge below the bar is part of it, as the composer's fade is.
+                let softEdge = headerSoftEdge[bar.identifier] ?? 0
                 fade = CGRect(x: -10_000, y: -10_000, width: 20_000, height: 10_000 + bar.frame.maxY + softEdge)
                 if overlaps(fade) && !overlaps(bar.frame) { print("AUDIT HEADER REGION bar frame \(bar.frame); element frame \(frame): above the bar, in the zone from the screen's top to the bar's bottom edge") }
             }
@@ -165,6 +171,16 @@ enum AuditRunner {
         }
         return nil
     }
+
+    static func words(_ text: String) -> Set<String> {
+        Set(text.lowercased().split { !$0.isLetter && !$0.isNumber }.map(String.init))
+    }
+
+    /// The conversation's own headers, by their names, and how far below its frame each one blurs and fades what passes under it.
+    /// `session-top` is measured on iOS 27: of two equal words in one list, the one under the edge differs from the clear one
+    /// down to 36 points below this frame and not a pixel further, in light and dark (12 are the header's own room under its
+    /// buttons, which the frame leaves out, and 24 the system's edge).
+    static let headerSoftEdge: [String: CGFloat] = ["bot-top": 28, "session-top": 36]
 
     /// The height of the soft fade the system draws above the composer's bar: the conversation's
     /// `.scrollEdgeEffectStyle(.soft, for: .bottom)`. Measured once, not read (the system exposes no value): in the
