@@ -18,7 +18,7 @@ const manifests = readdirSync(PLUGINS, { withFileTypes: true }).filter((d) => d.
 /** A source that gives every part of the list: a PC with its sandbox, a session, a bot, and every bundled plugin's fields. */
 const full: SettingsSources = {
   alerts: { ready: () => false, sessions: () => [{ id: "s_1", title: "Changelog" }], values: () => ({}), set: async () => {} },
-  toolType: () => "normal", setToolType: async () => {},
+  toolType: () => "normal", setToolType: async () => {}, agentsPerBot: () => 6, setAgentsPerBot: async () => {},
   appearance: () => [{ pluginId: "moss/base-theme", name: "Plain", themes: [{ id: "base" }], locales: [{ lang: "de" }] }],
   defaultModel: () => "anthropic/claude-x",
   toolRows: () => [{ pluginId: "moss/web", name: "Web", server: "web", tools: [{ permission: "ask" }] }],

@@ -37,6 +37,7 @@ export class FakeSettings {
     this.here = [
       { id: "model.default", section: "models", title: "Default model", help: "What a bot or a session with no model of its own runs on.", apps: BOTH, kind: "choice", choicesFrom: "models", value: o.model, belongs: "person", change: "yes" },
       ...own("Studio", "ask-risky"),
+      { id: "bots.agentsPerBot", section: "levels", title: "Agents per bot", help: "How many agents one of your bots may have working at once, and start in one turn or one routine.", apps: MOSS, kind: "number", min: 1, max: 20, value: 6, belongs: "computer", change: "yes" },
       { id: "coding.toolType", section: "devices", title: "Tool type", apps: CODE, kind: "choice", choices: [{ value: "normal", title: "Normal tools" }, { value: "script", title: "Script tool" }], value: "normal", belongs: "person", change: "yes" },
       toggle("push.session.s_1", "notifications", "Phone alerts for Changelog", true, { apps: CODE }),
       toggle("plugin:moss/voice.speakReplies", "plugin:moss/voice", "Speak replies", true, { apps: CODE, belongs: "person", help: "Your bots say their replies aloud with their voices." }),

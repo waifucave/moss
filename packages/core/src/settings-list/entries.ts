@@ -14,7 +14,6 @@ import { BOT_FACE_COLORS, BOT_FACE_EYES, BOT_FACE_MATERIALS, BOT_FACE_SHAPES, BO
 import { blocking, during, point } from "../loop-watch";
 import { ContractError } from "../contracts/common";
 import { AGENTS_PER_BOT_MAX, AGENTS_PER_BOT_MIN, AGENTS_PER_BOT_TITLE } from "../settings";
-import { AGENTS_PER_BOT_ID } from "./change-policy";
 
 /** How a setter was reached: the person's terminal on this environment, or a press that carried its confirmation. */
 export interface SetHow {
@@ -173,7 +172,7 @@ export async function readSettingsState(s: SettingsSources, failed: () => void) 
   const { defaultModel, toolRows } = s;
   const model = defaultModel ? await quiet(async () => blocking("settings list: default model", defaultModel)) : undefined;
   const tools = toolRows ? await quiet(async () => blocking("settings list: tool permissions", toolRows)) : undefined;
-  return { self, alerts: s.alerts && { ready: s.alerts.ready(), values: s.alerts.values(), sessions: s.alerts.sessions?.() }, main: s.mainName(), attach: s.attach(), relay, screen, sandbox, model, tools };
+  return { self, alerts: s.alerts && { ready: s.alerts.ready(), values: s.alerts.values(), sessions: s.alerts.sessions?.() }, main: s.mainName(), attach: s.attach(), agentsPerBot: s.agentsPerBot?.(), relay, screen, sandbox, model, tools };
 }
 
 /** Builds this environment's list now. A part whose handler fails is left out (its section reads as empty), never the
@@ -375,8 +374,8 @@ export async function buildOwnSettings(s: SettingsSources, state: Awaited<Return
 
   if (s.agentsPerBot !== undefined && s.setAgentsPerBot !== undefined) {
     put({
-      id: AGENTS_PER_BOT_ID, section: "levels", title: AGENTS_PER_BOT_TITLE, help: "How many agents one of your bots may have working at once, and start in one turn or one routine.", apps: MOSS, kind: "number",
-      min: AGENTS_PER_BOT_MIN, max: AGENTS_PER_BOT_MAX, value: s.agentsPerBot(), belongs: "computer", rule: "open",
+      id: "bots.agentsPerBot", section: "levels", title: AGENTS_PER_BOT_TITLE, help: "How many agents one of your bots may have working at once, and start in one turn or one routine.", apps: MOSS, kind: "number",
+      min: AGENTS_PER_BOT_MIN, max: AGENTS_PER_BOT_MAX, value: state.agentsPerBot ?? s.agentsPerBot(), belongs: "computer", rule: "open",
     }, async (value) => {
       if (!Number.isInteger(value)) throw new ContractError("invalid", `${AGENTS_PER_BOT_TITLE} takes a whole number from ${AGENTS_PER_BOT_MIN} to ${AGENTS_PER_BOT_MAX}`);
       await s.setAgentsPerBot!(value as number);

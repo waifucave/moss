@@ -1365,6 +1365,10 @@ This works like Winter's auto mode with the safety reviewer. The user can change
 **[D] How a delegation runs.** It works like Claude Code's background agents:
 
 1. **`Agent` starts a background agent and returns at once.** The agent never runs in the bot's main conversation.
+   * **[D] Nothing is asked that can't work** (the owner, 2026-12-22). The agent, its model, the environment and the folder there are checked where the agent will run, before any card; a refusal goes straight to the bot, in one line that says what to do instead. A model may be named by a part of its name that only one model has; where an agent's list can't be had, the model is tried as named. The card names the environment the agent will run on.
+   * **[P] One yes for one wish.** When a start the person allowed fails by itself, the bot's next try in the same turn asks nothing while the agent, the environment and the task's words are the same, and the folder is the same or the bot's own work folder. The model and effort may differ. A start that ran uses the yes up.
+   * **[D] An agent without a folder works in its bot's own work folder** on the environment it runs on. That folder is the one part of the MOSS home an agent of that bot may read and write; the rest stays out of its reach.
+   * **[D] Agents per bot:** a setting of each environment, 6 unless changed, from 1 to 20. It is how many agents a bot may have running at once, start in one turn, and start in one routine's run; between two of the person's messages it is four times that. Only starts that ran count. A start past it is refused at once and nothing starts later by itself; the bot and the person are both told. A bot changes the setting only in a turn the person's own message started.
 2. **While it works,** the agent can message its bot with `SendMessage`. Those messages fold into the bot's conversation like any bot message (§6.4).
 3. **The bot keeps control:** `ListAgents` shows the agent (with every other running session and bot), and `TaskStop` stops it.
 4. **When the agent finishes,** the bot receives a **task notification** carrying the agent's final report and the path to its full transcript.
