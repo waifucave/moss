@@ -140,6 +140,31 @@ final class CardGateUITests: XCTestCase {
         }
     }
 
+    /// A bot asks to use an app, at the end of its conversation: the answer in view is pressed as the card stands there, and the
+    /// others come into view when they are opened.
+    @MainActor
+    func testACardAboutAnAppIsAnsweredWhereItStands() throws {
+        for (opens, answer) in [(false, "Always allow"), (true, "Allow once"), (true, "Refuse")] {
+            let app = launch(["-screen", "conversation", "-scenario", "appAccess"])
+            let title = app.staticTexts["Allow Alpha to use Notebook?"]
+            XCTAssertTrue(title.waitForExistence(timeout: 10))
+            XCTAssertTrue(app.staticTexts["Always allow counts for all bots and agents."].exists)
+            XCTAssertFalse(app.buttons["Refuse"].exists, "the other answers wait behind More options")
+            if opens {
+                let more = app.buttons["More options"].firstMatch
+                XCTAssertTrue(more.wait(for: \.isHittable, toEqual: true, timeout: 5), "in view as the card came in")
+                more.tap()
+            }
+            let button = app.buttons[answer].firstMatch
+            XCTAssertTrue(button.waitForExistence(timeout: 5))
+            XCTAssertTrue(button.wait(for: \.isHittable, toEqual: true, timeout: 5), "\(answer) is in view with no scrolling")
+            XCTAssertTrue(button.wait(for: \.isEnabled, toEqual: true, timeout: 5))
+            button.tap()
+            XCTAssertTrue(title.waitForNonExistence(timeout: 10), "answered: the card goes")
+            app.terminate()
+        }
+    }
+
     /// A card of a kind, fields, shapes and an answer this phone has never heard of: each part under its heading, and the unknown answer answers.
     @MainActor
     func testACardOfThingsThisPhoneHasNeverHeardOfIsDrawnAndAnswered() throws {
