@@ -36,6 +36,7 @@ struct BotTopBar: View {
     let mood: BotFaceView.Mood
     let onBrowser: (() -> Void)?
     let siteIcon: String?
+    @Environment(\.drawerCoversPage) private var panelOpen
     @Environment(\.botControls) private var controls
     static let faceSize: CGFloat = 64
 
@@ -152,7 +153,6 @@ struct TranscriptGlass: UIViewRepresentable {
 }
 
 struct ChatHeader: View {
-    @Environment(\.drawerCoversPage) private var panelOpen
     @Environment(\.pageBounds) private var bounds
     @State private var topClearance: CGFloat = 0
     let bar: BotTopBar
