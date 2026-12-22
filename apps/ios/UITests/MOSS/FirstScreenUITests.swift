@@ -72,15 +72,16 @@ final class FirstScreenUITests: XCTestCase {
         let drawer = app.buttons["drawer-open"]
         XCTAssertTrue(drawer.waitForExistence(timeout: 30))
         let top = drawer.frame
-        let skip = app.buttons["Skip"]
-        XCTAssertTrue(skip.waitForExistence(timeout: 10))
-        let bottom = skip.frame
+        let chat = app.buttons["Chat"].firstMatch
+        XCTAssertTrue(chat.waitForExistence(timeout: 10))
+        let bottom = chat.frame
         drawer.tap()
         let plus = app.buttons["new"]
         XCTAssertTrue(plus.waitForExistence(timeout: 10))
         XCTAssertEqual(plus.frame.midY, top.midY, accuracy: 1)
         let settings = app.buttons["rail-settings"]
-        XCTAssertEqual(settings.frame.midY, bottom.midY, accuracy: 1)
+        // At the panel's foot, level with the tab bar.
+        XCTAssertEqual(settings.frame.midY, bottom.midY, accuracy: 12)
         XCTAssertFalse(app.buttons["rail-host-workstation"].exists)
         settings.tap()
         let workstation = app.buttons["settings-host-workstation"]
@@ -114,6 +115,12 @@ final class FirstScreenUITests: XCTestCase {
         XCTAssertTrue(rail.waitForExistence(timeout: 10))
         middle.tap()
         XCTAssertTrue(rail.waitForNonExistence(timeout: 10))
+        // A short swipe, held where it ended, opens it all the way: it never stands halfway.
+        let chat = app.descendants(matching: .any)["bot-top-name"].firstMatch
+        let closed = chat.frame.minX
+        middle.press(forDuration: 0.05, thenDragTo: middle.withOffset(CGVector(dx: 45, dy: 0)), withVelocity: .default, thenHoldForDuration: 1)
+        XCTAssertTrue(rail.waitForExistence(timeout: 10))
+        XCTAssertEqual(chat.frame.minX - closed, 76, accuracy: 2)
     }
 
     func testSearchOpensTheMessageItFound() {

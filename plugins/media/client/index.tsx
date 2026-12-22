@@ -2,7 +2,9 @@
 // Video" / "Open in Motion" for a file the plugin takes (a project, or a media file the Files panel shows no preview of), which opens it
 // in its panel.
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { useHoldAwake, useRestartFrame, useTabTitle, usePluginApi } from "@waifucave/moss-plugin-sdk/ui";
+import { useHoldAwake, useRestartFrame, useTabTitle, useTokens, usePluginApi } from "@waifucave/moss-plugin-sdk/ui";
+import { appearanceOf } from "../../../vendor/craft/host-theme";
+import { followAppearance } from "../../../vendor/craft/own-appearance";
 import { aboutSize, appById, appForFile, baseName, creditOf, kindOf, type AppId, type MediaApp } from "../shared/apps";
 import { PanelController, type PanelView } from "./controller";
 import type { EditorLike } from "./editor";
@@ -19,6 +21,12 @@ export function MediaPanel({ app, documentId, usedLast, session, editor }: { app
   const restart = useRestartFrame();
   const ed = useMemo(() => editor ?? editorFor(app, restart), [editor, app, restart]);
   const ctl = useMemo(() => new PanelController({ api, app, documentId, ...(session !== undefined ? { session } : {}), editor: ed }), [api, app, ed]);
+  const tokens = useTokens();
+  // MOSS's light or dark, live, for an editor that has its own and isn't told MOSS's theme.
+  const appearance = appearanceOf(tokens);
+  const dress = useMemo(() => followAppearance(app.id, ed), [app, ed]);
+  useEffect(() => () => dress.stop(), [dress]);
+  useEffect(() => dress.set(appearance), [dress, appearance]);
   useEffect(() => ctl.setFront(usedLast !== false), [ctl, usedLast]);
   useEffect(() => ctl.setSession(session), [ctl, session]);
   const [view, setView] = useState<PanelView>(ctl.view);

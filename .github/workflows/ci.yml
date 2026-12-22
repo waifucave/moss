@@ -749,6 +749,10 @@ jobs:
       - name: apt reads only the Ubuntu archive (Playwright updates apt for its browser's packages)
         run: bash scripts/ci/apt-retry.sh update -qq
 
+      # Ahead of the galleries' own Playwright install, which fetches them one by one and stays on a slow mirror (five minutes and more on 2026-12-22).
+      - name: The browser's system packages, past a slow mirror
+        run: bash scripts/ci/playwright-deps.sh plugins/moss/plugins/shell
+
       - name: Build and render every gallery
         env:
           MOSS_GALLERY_OUT: ${{ runner.temp }}/gallery
@@ -1469,8 +1473,11 @@ jobs:
   # stream, a revoke, a key the core didn't allow). Nothing leaves the runner: the relay is off and the endpoints bind
   # 127.0.0.1. macOS runs the same in the macos job, which keeps the macOS jobs a change takes to three. It was
   # link.yml's `sidecar` job.
+  #
+  # On Linux in three parts side by side (scripts/ci/link-tests.ts, 2026-12-22: the one job took 28 to 30 of its 30 minutes, 22 of them two
+  # files that wait on purpose, and was cut with every test green); Windows skips those two files and runs all in one.
   link:
-    name: link · ${{ matrix.runner }}
+    name: link · ${{ matrix.runner }} · ${{ matrix.part }}
     needs: changes
     # Not on a pull request: the merge queue and a manual run.
     if: github.event_name != 'pull_request' && needs.changes.outputs.link == 'true'
@@ -1480,6 +1487,7 @@ jobs:
       fail-fast: false
       matrix:
         runner: [ubuntu-24.04, ubuntu-24.04-arm]
+        part: [back-soon, two-engines, rest]
     defaults: &link-defaults
       run:
         shell: bash
@@ -1510,11 +1518,10 @@ jobs:
           NODE_AUTH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
       - name: The link tests over the sidecar
-        working-directory: packages/core
         env:
           MOSS_LINK_BIN: ${{ github.workspace }}/native/link/target/release/moss-link${{ runner.os == 'Windows' && '.exe' || '' }}
           MOSS_LINK_REQUIRE_BINARY: "1"
-        run: bun test --timeout 60000 src/links
+        run: bun scripts/ci/link-tests.ts ${{ matrix.part }}
 
   link-windows:
     name: link · ${{ matrix.runner }}
@@ -1526,6 +1533,7 @@ jobs:
       fail-fast: false
       matrix:
         runner: [windows-latest]
+        part: [all]
     defaults: *link-defaults
     steps: *link-steps
 
@@ -1748,7 +1756,7 @@ jobs:
   #
   # In three legs, so the core's macOS tests (11 minutes on one runner) take about four each: every leg runs a third of
   # them (scripts/platform-tests.ts --shard), leg 1 adds the CLI's tests, the scripts' macOS tests and the compiled-binary
-  # proofs, leg 2 the link sidecar's build and tests (`parts` says which). A leg whose parts this change doesn't take
+  # proofs, legs 2 and 3 the link sidecar's build and tests (`parts` says which, `link` which of the link tests: scripts/ci/link-tests.ts). A leg whose parts this change doesn't take
   # still installs and takes its third of the core's tests when the core changed.
   macos:
     name: macOS (core, cli, scripts, verify, link) ${{ matrix.shard }}/3
@@ -1763,8 +1771,8 @@ jobs:
       matrix:
         include:
           - { shard: 1, parts: "cli scripts verify" }
-          - { shard: 2, parts: "link" }
-          - { shard: 3, parts: "" }
+          - { shard: 2, parts: "link", link: "two-engines rest" }
+          - { shard: 3, parts: "link", link: "back-soon" }
     env:
       CORE: ${{ needs.changes.outputs.core }}
       CLI: ${{ needs.changes.outputs.cli == 'true' && contains(matrix.parts, 'cli') }}
@@ -1893,11 +1901,10 @@ jobs:
 
       - name: Link · the link tests over the sidecar
         if: ${{ !cancelled() && env.LINK == 'true' }}
-        working-directory: packages/core
         env:
           MOSS_LINK_BIN: ${{ github.workspace }}/native/link/target/release/moss-link
           MOSS_LINK_REQUIRE_BINARY: "1"
-        run: bun test --timeout 60000 src/links
+        run: bun scripts/ci/link-tests.ts ${{ matrix.link }}
 
       - name: verify:workflow
         if: ${{ !cancelled() && env.VERIFY == 'true' }}

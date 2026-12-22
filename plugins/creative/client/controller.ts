@@ -409,7 +409,7 @@ export class PanelController {
   /** Save as…: the person picks where (the pick first, inside their press), in a format the editor writes; an .svg opened in
    *  Vector shows its rewrite notice first. The file picked may be the file that was opened (the dialog asks about replacing
    *  it). The document's name and target move there only once it is written. */
-  async saveAs(suggested?: string, mode: "save" | "export" = "save"): Promise<SaveAnswer> {
+  async saveAs(suggested?: string, mode: "save" | "export" | "copy" = "save"): Promise<SaveAnswer> {
     const files = this.#o.api.files;
     const a = this.#o.app;
     const no = (reason: string, shown = true): SaveAnswer => {
@@ -430,11 +430,12 @@ export class PanelController {
     const words = formats.map((c) => `.${c}`).join(", ").replace(/, ([^,]*)$/, " or $1");
     if (!formats.includes(ext)) return no(`${a.title} ${mode === "export" ? "exports" : "saves"} ${words} files; choose a name ending in ${words}`);
     // An export is a copy under another name: never over the document's own file (a .fig opened as a copy, above all).
-    if (mode === "export" && from !== undefined && nameKey(g.name) === nameKey(from)) return no(inPlaceRefusal(a, from) ?? `an export goes under another name than ${from}`);
-    return this.#serial(() => this.#saveAsTo(g, ext, no));
+    if (mode !== "save" && from !== undefined && nameKey(g.name) === nameKey(from)) return no(inPlaceRefusal(a, from) ?? `${mode === "copy" ? "a copy" : "an export"} goes under another name than ${from}`);
+    return this.#serial(() => this.#saveAsTo(g, ext, no, mode === "copy"));
   }
 
-  async #saveAsTo(g: FileGrant, format: string, no: (reason: string, shown?: boolean) => SaveAnswer): Promise<SaveAnswer> {
+  /** `apart`: a copy to give away. The document stays the file it was. */
+  async #saveAsTo(g: FileGrant, format: string, no: (reason: string, shown?: boolean) => SaveAnswer, apart = false): Promise<SaveAnswer> {
     try {
       this.#update({ busy: "Saving…" });
       const r = await this.#o.editor.copy(format, g.name);
@@ -442,8 +443,8 @@ export class PanelController {
       const target: Target = { kind: "grant", token: g.token, name: g.name, writable: true };
       await this.#write(target, r.bytes);
       // An export is a copy: the document keeps its own name, file and unsaved state.
-      if (!this.#o.app.copies.includes(format)) {
-        this.#update({ note: { text: `Exported ${g.name}.` } });
+      if (apart || !this.#o.app.copies.includes(format)) {
+        this.#update({ note: { text: `${apart ? "Saved a copy as" : "Exported"} ${g.name}.` } });
         return { saved: true, name: g.name, to: g.name };
       }
       this.#stale = false;

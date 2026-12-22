@@ -8,6 +8,7 @@
 // Every step a swap takes goes through `DurableOps`, so tests can stop at any step, as a power cut would, and look at
 // what's on disk.
 import { closeSync, fsyncSync, linkSync, openSync, renameSync, rmSync, constants } from "node:fs";
+import { heldWait } from "@waifucave/moss-core";
 
 /** F_FULLFSYNC (<sys/fcntl.h>). */
 const F_FULLFSYNC = 51;
@@ -103,9 +104,10 @@ export interface DurableOps {
 }
 
 export const realOps: DurableOps = {
-  rename: (from, to) => renameSync(from, to),
+  // On Windows a program's file another program holds (a virus scanner reading a new one) is waited for, bounded; elsewhere each runs once.
+  rename: (from, to) => heldWait()(from, () => renameSync(from, to)),
   link: (existing, link) => linkSync(existing, link),
-  rm: (path) => rmSync(path, { recursive: true, force: true }),
+  rm: (path) => heldWait()(path, () => rmSync(path, { recursive: true, force: true })),
   syncFile,
   syncDir,
 };

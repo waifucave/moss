@@ -33,10 +33,8 @@ struct CodeAttachmentMenu: View {
             if !offers.modes.isEmpty {
                 Section {
                     ForEach(offers.modes, id: \.self) { mode in
-                        Button(mode.name, moss: mode.selected ? .checkCircle : .circle) {
-                            choose(mode)
-                        }
-                        .accessibilityValue(mode.selected ? "Selected" : "")
+                        // The system's own check: a menu says a drawn circle to nobody, this one it reads out.
+                        Toggle(mode.name, isOn: Binding(get: { mode.selected }, set: { _ in choose(mode) }))
                     }
                 }
             }
