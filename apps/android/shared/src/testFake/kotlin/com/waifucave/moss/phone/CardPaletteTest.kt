@@ -48,13 +48,15 @@ class CardPaletteTest {
         val css = up("plugins/moss/plugins/conversation/client/styles.css").readText()
         val rule = Regex("""\.cl-conv-ui\[data-accent="(\w+)"\],\s*\.cl-conv-ui \[data-accent="\w+"\]\s*\{\s*--cl-conv-ui-accent:\s*light-dark\((#[0-9A-Fa-f]{6}),\s*(#[0-9A-Fa-f]{6})\);\s*--cl-conv-ui-ink:\s*light-dark\((#[0-9A-Fa-f]{6}),\s*(#[0-9A-Fa-f]{6})\);""")
         val found = rule.findAll(css).toList()
-        assertEquals(CardPalette.NAMES, found.map { it.groupValues[1] })
+        assertEquals(CardPalette.NAMES + CardPalette.NEUTRAL, found.map { it.groupValues[1] })
         for (m in found) {
             val name = m.groupValues[1]
             assertEquals("$name light", m.groupValues[2].uppercase(), CardPalette.hex(name, false))
             assertEquals("$name dark", m.groupValues[3].uppercase(), CardPalette.hex(name, true))
-            // The ink a filled control's text wears is black on all ten, in both themes.
-            assertEquals("$name ink light", "#000000", m.groupValues[4].lowercase())
+            // The ink a filled control's text wears is black on all ten, in both themes; the neutral colour's flips with it.
+            assertEquals("$name ink light", if (name == CardPalette.NEUTRAL) "#ffffff" else "#000000", m.groupValues[4].lowercase())
+            assertEquals("$name words light", m.groupValues[4].lowercase(), "#%06x".format(CardPalette.inkOn(name, false).toArgb() and 0xFFFFFF))
+            assertEquals("$name words dark", m.groupValues[5].lowercase(), "#%06x".format(CardPalette.inkOn(name, true).toArgb() and 0xFFFFFF))
             assertEquals("$name ink dark", "#000000", m.groupValues[5].lowercase())
         }
         assertEquals(0xFF000000.toInt(), CardPalette.INK.toArgb())
@@ -86,6 +88,13 @@ class CardPaletteTest {
             if (want == null) neutral++
         }
         assertEquals("the one table row whose face colour is pinned as a hex", 1, neutral)
+    }
+
+    @Test fun aPinNextToWhiteOrBlackIsDrawnAsTheNeutralColour() {
+        for (pin in listOf("ink", "#FFFFFF", "#FAFAF8", "#e0e0e0", "#000000", "#333333"))
+            assertEquals(pin, CardPalette.NEUTRAL, CardPalette.replyAccent("Fern", BotFaceSpec(color = pin)))
+        for (pin in listOf("#DFDFDF", "#FFEEAA", "#343434", "#000080"))
+            assertEquals(pin, pin, CardPalette.replyAccent("Fern", BotFaceSpec(color = pin)))
     }
 
     @Test fun aHexPinnedFaceColourLeavesTheCardsNeutral() {

@@ -717,6 +717,16 @@ export function scenesFor(only: string | undefined): readonly Scene[] {
     { name: "tool-icons-terminal", go: { bot: "brook", panel: false, strip: false, calm: false }, run: turnMotion("Brook", "working", "terminal") },
     { name: "tool-icons-browser", go: { bot: "juniper", panel: false, strip: false, calm: false }, run: turnMotion("Juniper", "working", "computer-use") },
   ];
+  // The bot in the neutral colour: in the list between the others, over its conversation with a card in its colour, in its own
+  // settings, and in the menu bar's panel.
+  if (only === "face-ink") return [
+    { name: "face-ink-card", go: { bot: "fern", panel: false, strip: false } },
+    { name: "face-ink-settings", go: { bot: "fern", botPanel: "fern", panel: false, strip: false }, run: `(async () => {
+      await new Promise((r) => setTimeout(r, 600));
+      if (!document.querySelector("[data-bot-panel] [data-color=ink][aria-checked=true]")) throw new Error("The neutral colour was not selected");
+    })()` },
+    { name: "face-ink-menu", go: { menu: "fern" } },
+  ];
   // The start page in its states, and at five moments of its leaving, over the window as it opens.
   if (only?.startsWith("start-")) return ["starting", "slow", "failed", 300, 480, 580, 720, 920].map((start) => ({
     name: `start-${start}`, go: { bot: "juniper", panel: false, strip: false, start },

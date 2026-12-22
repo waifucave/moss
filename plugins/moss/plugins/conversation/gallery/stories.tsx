@@ -282,9 +282,9 @@ export const stories: Story[] = [
     height: 420,
     render: () => <View items={longConversation()} hasEarlier onLoadEarlier={noop} initialFollow={false} />,
   },
-  ...(["coral", "custom"] as const).flatMap((pin) => (["before", "after"] as const).map((version): Story => {
+  ...(["coral", "custom", "ink"] as const).flatMap((pin) => (pin === "ink" ? ["after"] as const : ["before", "after"] as const).map((version): Story => {
     const name = pin === "coral" ? "Juniper" : "Fern";
-    const look = botFaceLook(name, { color: pin === "coral" ? "coral" : "#22765B" });
+    const look = botFaceLook(name, { color: pin === "custom" ? "#22765B" : pin });
     const accent = version === "before" && pin === "custom" ? undefined : faceAccent(look);
     return {
       id: `conversation/reply-${pin}-${version}`,

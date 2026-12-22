@@ -13,6 +13,7 @@ actor FaceAnimator {
         let body: Path
         let eyes: [Path]
         let fill: Color
+        let eye: Color
         let glow: FaceGlow?
         let transform: CGAffineTransform
     }
@@ -66,7 +67,7 @@ actor FaceAnimator {
             clock.paint = FaceGlow(material: face?.material, fill: pose.fill)
         }
         return Frame(body: outline, eyes: pose.eyes.map { path(flat: $0) },
-                     fill: BotFaceView.parse(pose.fill), glow: clock.paint, transform: transform)
+                     fill: BotFaceView.parse(pose.fill), eye: BotFaceView.parse(pose.eye), glow: clock.paint, transform: transform)
     }
 
     private func path(_ pts: [[Double]]) -> Path {
