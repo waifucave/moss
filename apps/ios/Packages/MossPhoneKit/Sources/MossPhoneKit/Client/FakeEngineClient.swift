@@ -21,8 +21,10 @@ public actor FakeEngineClient: EngineClient {
         /// Paired, and Alpha's turn is running (status line, Stop showing).
         case midTurn
         case toolActivity
-        /// Paired; Alpha's turn runs through its steps to an answer, again and again (the film of the written line).
+        /// Paired; a message is sent and Alpha answers it, again and again (the film of the message motion).
         case botSteps
+        /// The same under a conversation of 240 messages, all of them loaded: does it stay as smooth?
+        case botStepsLong
         /// Not paired yet.
         case unpaired
         /// Paired, but the computer cannot be reached: every call fails.
@@ -269,12 +271,15 @@ public actor FakeEngineClient: EngineClient {
                 }
             }
         case .idle: paired = PairedComputer(name: SampleData.computerName, deviceName: SampleData.phoneName)
-        case .botSteps:
+        case .botSteps, .botStepsLong:
             paired = PairedComputer(name: SampleData.computerName, deviceName: SampleData.phoneName)
             cardList = []
             let talk: [(MessageRole, String)] = [(.user, "What can I cook with eggs and rice?"), (.bot, "Egg fried rice. Ten minutes, one pan.\n\nCold rice from yesterday works even better than fresh.\n\nWant me to turn it into a shopping list?"),
                                                  (.user, "No need, I have everything"), (.bot, "Perfect. Do you want something green in it?")]
-            conversations["s_alpha"] = talk.enumerated().map { ChatMessage(id: "talk-\($0.offset)", role: $0.element.0, text: $0.element.1, at: Self.wall() - Int64(90 - $0.offset * 10) * 1000) }
+            let count = scenario == .botStepsLong ? 240 : talk.count, now = Self.wall()
+            conversations["s_alpha"] = (0..<count).map { i in
+                ChatMessage(id: "talk-\(i)", role: talk[i % 4].0, text: talk[i % 4].1, at: now - Int64(50 + (count - i) * 10) * 1000)
+            }
             self.clock = Self.wall
         case .toolActivity:
             paired = PairedComputer(name: SampleData.computerName, deviceName: SampleData.phoneName)
@@ -758,6 +763,7 @@ public actor FakeEngineClient: EngineClient {
     private func page(_ session: String, before: Int64?, limit: Int) -> MessagePage {
         var all = conversations[session] ?? []
         if let before { all = all.filter { $0.at < before } }
+        if scenario == .botStepsLong { return MessagePage(session: session, messages: all, hasMore: false) }
         let hasMore = all.count > limit
         return MessagePage(session: session, messages: Array(all.suffix(limit)), hasMore: hasMore)
     }
@@ -1459,7 +1465,7 @@ public actor FakeEngineClient: EngineClient {
                 c.yield(.toolActivity(subject: subject, callId: "current", icon: MossIcon.tool(named: name)))
             }
         }
-        if scenario == .botSteps { Task { await playSteps() } }
+        if scenario == .botSteps || scenario == .botStepsLong { Task { await playSteps() } }
         if case .unreachable = connection { c.yield(.connection(connection)) }
         for id in answeredElsewhereIDs { c.yield(.cardResolved(id: id)) }
     }
