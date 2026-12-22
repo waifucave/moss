@@ -100,9 +100,7 @@ public struct ScreenWatchScreen: View {
                 }
                 HStack(spacing: 12) { buttons }
             }
-            if let note = model.controlNote {
-                Text(note).font(.footnote).foregroundStyle(Theme.subtle).multilineTextAlignment(.center)
-            }
+            controlNote
         }
         .padding(.horizontal, 12).padding(.vertical, 8)
     }
@@ -120,11 +118,17 @@ public struct ScreenWatchScreen: View {
                     }
                     .padding(8)
                 }
-                .overlay(alignment: .bottom) { status.padding(8) }
+                .overlay(alignment: .bottom) { VStack(spacing: 4) { status; controlNote }.padding(8) }
             if model.canControl, typing { keys.padding(.bottom, 4) }
         }
         .background(Color.black.ignoresSafeArea())
         .environment(\.colorScheme, .dark)
+    }
+
+    @ViewBuilder private var controlNote: some View {
+        if let note = model.controlNote {
+            Text(note).font(.footnote).foregroundStyle(Theme.subtle).multilineTextAlignment(.center)
+        }
     }
 
     private func note(_ words: String, _ id: String) -> some View {

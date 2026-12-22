@@ -341,7 +341,7 @@ final class ScreenWatchTests: XCTestCase {
         XCTAssertEqual(ScreenKeys.flags([.command, .shift]), [.shift, .command])
         XCTAssertEqual(ScreenKeys.flags([.alternate, .control]), [.control, .option])
         XCTAssertEqual(ScreenKeys.flags([.alphaShift]), [], "caps lock is not a modifier the computer takes")
-        XCTAssertEqual(ScreenKeys.Soft.allCases.map(\.code), [53, 48, 123, 126, 125, 124])
+        XCTAssertEqual(ScreenKeys.Soft.allCases.map(\.code), [53, 48, 123, 126, 125, 124, 117, 115, 119, 116, 121, 122, 120, 99, 118, 96, 97, 98, 100, 101, 109, 103, 111])
     }
 
     func testTheSoftwareKeyboardSendsTextAndItsKeysAsKeys() async {
