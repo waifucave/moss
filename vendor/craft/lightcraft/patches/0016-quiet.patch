@@ -1,0 +1,1119 @@
+diff --git a/apps/lightcraft-web/src/web.rs b/apps/lightcraft-web/src/web.rs
+index 8e2f00b..4f18bd9 100644
+--- a/apps/lightcraft-web/src/web.rs
++++ b/apps/lightcraft-web/src/web.rs
+@@ -24,6 +24,8 @@ use crate::store::{Originals, content_hash, download_name, storage_key};
+ use crate::wire::ThumbIndex;
+ use crate::workers::{THUMB_INDEX, Workers};
+ 
++#[path = "moss_quiet_web.rs"]
++mod moss_quiet_web;
+ #[cfg(target_arch = "wasm32")]
+ #[path = "moss_symbols.rs"]
+ mod moss_symbols;
+@@ -544,6 +546,20 @@ impl WebApp {
+     /// load the stored UI state, start render workers and the optional benchmark.
+     fn new(cc: &eframe::CreationContext<'_>, boot: Boot, chinese_font: Vec<u8>) -> Self {
+         moss_symbols::install(&cc.egui_ctx);
++        if lightcraft_ui_egui::moss::embedded()
++            && let Some(canvas) = window()
++                .and_then(|w| w.document())
++                .and_then(|d| d.get_element_by_id("lightcraft_canvas"))
++                .and_then(|e| e.dyn_into::<web_sys::HtmlCanvasElement>().ok())
++        {
++            // MOSS's panel: the Quiet parts.
++            lightcraft_ui_egui::moss_quiet::host(true);
++            let ctx = cc.egui_ctx.clone();
++            moss_quiet_web::connect("lightcraft", &canvas, move |what| {
++                lightcraft_ui_egui::moss_quiet::ask(what);
++                ctx.request_repaint();
++            });
++        }
+         let Boot { opts, backend, files, index, lib_dir, bridge, load_error } = boot;
+         let originals = Originals::default();
+         let t = perf_now();
+@@ -681,7 +697,10 @@ impl WebApp {
+                     if lightcraft_ui_egui::moss::receive(&theme, dark).is_some() {
+                         // The editor re-applies its theme only when the kind changes, so a host theme
+                         // that arrives after the first application would never paint: apply it here.
+-                        lightcraft_ui_egui::theme::apply_kind(&ctx, if dark { lightcraft_ui_egui::theme::ThemeKind::Charcoal } else { lightcraft_ui_egui::theme::ThemeKind::Silver });
++                        lightcraft_ui_egui::theme::apply_kind(
++                            &ctx,
++                            if dark { lightcraft_ui_egui::theme::ThemeKind::Charcoal } else { lightcraft_ui_egui::theme::ThemeKind::Silver },
++                        );
+                         ctx.request_repaint();
+                     }
+                 }
+@@ -915,6 +934,12 @@ impl eframe::App for WebApp {
+         let ctx = ui.ctx().clone();
+         self.import_dropped(&ctx);
+         self.app.ui(ui);
++        if lightcraft_ui_egui::moss_quiet::hosted() {
++            moss_quiet_web::tell(&lightcraft_ui_egui::moss_quiet::told());
++            for what in lightcraft_ui_egui::moss_quiet::wanted() {
++                moss_quiet_web::want(what);
++            }
++        }
+         // eframe's web runner ignores `ViewportCommand::Title`: name the open photo in the page title
+         let title = self.app.page_title(self.files.is_dirty() || self.flushing.get());
+         if title != self.title
+diff --git a/crates/ui-egui/src/app/frame.rs b/crates/ui-egui/src/app/frame.rs
+index b874b7b..d2064c1 100644
+--- a/crates/ui-egui/src/app/frame.rs
++++ b/crates/ui-egui/src/app/frame.rs
+@@ -477,16 +477,20 @@ impl LightcraftApp {
+         }
+         // Order matters: earlier panels take the full edge (top bar spans the window; the tool strip,
+         // right panels and left panel run to the bottom; the bottom bar sits between them).
+-        if !crate::moss::embedded() {
++        if crate::moss_quiet::hosted() {
++            // MOSS's panel shows the photos alone: the bars and the docks around them are cards.
++            panels::library_problem::banner(self, ui);
++            crate::quiet::body(self, ui);
++        } else {
+             if !crate::moss::embedded() {
+-            panels::topbar::show(self, ui);
+-        }
++                panels::topbar::show(self, ui);
++            }
++            panels::library_problem::banner(self, ui);
++            panels::strip::show(self, ui);
++            // filled: the gaps the dock leaves between its panes show chrome, not the dark clear colour
++            let chrome = theme::Tokens::get(&ctx).chrome;
++            egui::CentralPanel::default().frame(egui::Frame::NONE.fill(chrome)).show(ui, |ui| docking::show(self, ui));
+         }
+-        panels::library_problem::banner(self, ui);
+-        panels::strip::show(self, ui);
+-        // filled: the gaps the dock leaves between its panes show chrome, not the dark clear colour
+-        let chrome = theme::Tokens::get(&ctx).chrome;
+-        egui::CentralPanel::default().frame(egui::Frame::NONE.fill(chrome)).show(ui, |ui| docking::show(self, ui));
+         self.lights_out(&ctx);
+         panels::second::show(self, &ctx);
+         if notice_blocks {
+diff --git a/crates/ui-egui/src/docking.rs b/crates/ui-egui/src/docking.rs
+index 6b4b654..22224ec 100644
+--- a/crates/ui-egui/src/docking.rs
++++ b/crates/ui-egui/src/docking.rs
+@@ -269,10 +269,20 @@ fn publish_visibility(app: &mut crate::LightcraftApp, workspace: &Workspace) {
+ }
+ 
+ pub(crate) fn exposed(app: &crate::LightcraftApp, panel: Panel) -> bool {
++    if crate::moss_quiet::hosted() {
++        // MOSS: an open panel is a card in sight.
++        return true;
++    }
+     app.ui.docking.as_ref().is_none_or(|workspace| exposed_in(workspace, panel))
+ }
+ 
+ pub(crate) fn reveal_command(app: &mut crate::LightcraftApp, id: &str) -> Result<(), String> {
++    if crate::moss_quiet::hosted() {
++        if id == "app.showInFolders" {
++            app.ui.left_panel = true;
++        }
++        return Ok(());
++    }
+     let panel = if id == "panel.presets" && app.ui.presets {
+         Some(Panel::Presets)
+     } else if id == "app.showInFolders" {
+diff --git a/crates/ui-egui/src/lib.rs b/crates/ui-egui/src/lib.rs
+index fd2bc4d..00fa9d5 100644
+--- a/crates/ui-egui/src/lib.rs
++++ b/crates/ui-egui/src/lib.rs
+@@ -40,6 +40,7 @@ mod missing_sweep;
+ pub mod motion;
+ pub mod panels;
+ pub mod pick;
++pub mod quiet;
+ pub mod recheck;
+ pub mod region;
+ pub mod reload;
+@@ -53,6 +54,8 @@ pub mod state;
+ pub mod sync;
+ pub mod tasks;
+ pub mod moss;
++#[allow(dead_code)]
++pub mod moss_quiet;
+ pub mod theme;
+ mod thumb;
+ pub mod widgets;
+@@ -67,6 +70,8 @@ mod moss_text_ink_tests;
+ #[cfg(test)]
+ mod moss_toolbar_fit_tests;
+ #[cfg(test)]
++mod quiet_tests;
++#[cfg(test)]
+ use tests::panels as tests_panels;
+ #[cfg(test)]
+ use tests::{fixtures as tests_fixtures, render_fixtures as tests_render_fixtures};
+diff --git a/crates/ui-egui/src/menus/menubar.rs b/crates/ui-egui/src/menus/menubar.rs
+index 7ea6291..b3b1081 100644
+--- a/crates/ui-egui/src/menus/menubar.rs
++++ b/crates/ui-egui/src/menus/menubar.rs
+@@ -1263,6 +1263,36 @@ pub fn show_in_window(app: &mut LightcraftApp, ui: &mut egui::Ui, max_width: f32
+     ui.cursor().left() - start
+ }
+ 
++/// MOSS: the whole menu bar as one menu on `opener`. What the panel around the editor does is left out.
++pub(crate) fn quiet_menu(app: &mut LightcraftApp, opener: &egui::Response) {
++    const PANEL: [&str; 6] = ["app.discord", "app.checkForUpdates", "app.quit", "app.website", "app.artcraft", "app.github"];
++    fn trim(nodes: Vec<MenuNode>) -> Vec<MenuNode> {
++        let kept = nodes.into_iter().filter_map(|n| match n {
++            MenuNode::Item { ref id, .. } if PANEL.contains(&id.as_str()) => None,
++            MenuNode::Submenu { label, children } => Some(MenuNode::Submenu { label, children: trim(children) }),
++            other => Some(other),
++        });
++        tidy(kept.collect())
++    }
++    let mac = crate::moss::command().is_some_and(|key| key == "Cmd");
++    let mut clicked: Option<(String, Value)> = None;
++    egui::Popup::menu(opener).show(|ui| {
++        crate::menu_level::level(ui, 1, None, |ui| {
++            for (title, items) in menu_bar(app) {
++                let items = trim(items);
++                if !items.is_empty() {
++                    submenu(ui, &title, crate::i18n::tr(&title).to_string(), 1, None, |ui| nodes_ui(ui, &items, mac, &mut clicked, 2, None));
++                }
++            }
++        });
++    });
++    if let Some((id, params)) = clicked
++        && let Err(e) = run_item(app, &id, params)
++    {
++        app.toast_error(&opener.ctx, e);
++    }
++}
++
+ /// Native menu-bar behaviour for the top-level titles: while one menu is open, resting the pointer
+ /// on another title closes it and opens that one, and a click on another title opens it in that
+ /// same click (instead of only closing the open menu as a click outside). Without an open menu
+diff --git a/crates/ui-egui/src/moss.rs b/crates/ui-egui/src/moss.rs
+index 29311f7..e281e63 100644
+--- a/crates/ui-egui/src/moss.rs
++++ b/crates/ui-egui/src/moss.rs
+@@ -58,6 +58,7 @@ fn colour(text: &str) -> Option<Color32> {
+ /// Keep the last complete theme until a new message has parsed successfully.
+ pub fn receive(json: &str, dark: bool) -> Option<()> {
+     let parsed = HostTheme::parse(json, dark)?;
++    crate::moss_quiet::set_palette(crate::moss_quiet::Palette::of(dark, |name| HostTheme::pin(if dark { &parsed.dark } else { &parsed.light }, name)));
+     HOST.with_borrow_mut(|slot| *slot = Some(Arc::new(parsed)));
+     Some(())
+ }
+@@ -127,5 +128,11 @@ impl HostTheme {
+         set(&mut t.cell, surround);
+         set(&mut t.cell_selected, light("state.selected").or_else(|| c("state.selected")));
+         set(&mut t.skeleton, c("surface.sunken").or_else(|| c("surface.control")));
++        if crate::moss_quiet::hosted() {
++            // The photos lie on the panel's own page, and the panels are cards on it.
++            let q = crate::moss_quiet::Palette::of(dark, c);
++            (t.canvas, t.grid_bg, t.cell) = (q.ground, q.ground, q.ground);
++            (t.chrome, t.inset, t.field, t.cell_selected) = (q.card, q.field, q.field, q.selected);
++        }
+     }
+ }
+diff --git a/crates/ui-egui/src/panels.rs b/crates/ui-egui/src/panels.rs
+index edb6cce..94a5020 100644
+--- a/crates/ui-egui/src/panels.rs
++++ b/crates/ui-egui/src/panels.rs
+@@ -104,12 +104,13 @@ pub fn toast(app: &mut LightcraftApp, ctx: &egui::Context) {
+     let painter = ctx.layer_painter(egui::LayerId::new(egui::Order::Foreground, egui::Id::unique("toast")));
+     // long messages (a save warning, the web build's notices) wrap within the canvas
+     let wrap = (canvas.width() - 80.0).clamp(200.0, 720.0);
+-    let (background, foreground) = label.map(crate::theme::label_toast_colors).unwrap_or((egui::Color32::from_black_alpha(200), t.text));
++    let y = if app.ui.slideshow.is_some() { canvas.top() + 60.0 } else { canvas.bottom() - 60.0 };
++    let (y, own) = crate::quiet::toast(y, (egui::Color32::from_black_alpha(200), t.text));
++    let (background, foreground) = label.map(crate::theme::label_toast_colors).unwrap_or(own);
+     let foreground = foreground.gamma_multiply(fade);
+     let galley = painter.layout(text, t.font(14.0), foreground, wrap);
+     let size = vec2(galley.size().x + 40.0, (galley.size().y + 22.0).max(40.0));
+-    // a slideshow's playback controls sit at the bottom: the toast goes to the top there, clear of them
+-    let y = if app.ui.slideshow.is_some() { canvas.top() + 60.0 } else { canvas.bottom() - 60.0 };
++    // a slideshow's playback controls sit at the bottom: the toast goes to the top there, clear of them (`y`)
+     let r = Rect::from_center_size(pos2(canvas.center().x, y), size);
+     painter.rect_filled(r, 6.0, background.gamma_multiply(fade));
+     painter.galley(r.center() - galley.size() / 2.0, galley, foreground);
+diff --git a/crates/ui-egui/src/panels/bottombar.rs b/crates/ui-egui/src/panels/bottombar.rs
+index 81ea562..f758936 100644
+--- a/crates/ui-egui/src/panels/bottombar.rs
++++ b/crates/ui-egui/src/panels/bottombar.rs
+@@ -294,7 +294,7 @@ fn right_side(app: &mut LightcraftApp, ui: &mut egui::Ui, full: Rect, compact_zo
+     if child.min_rect().width() > 0.0 { child.min_rect().left() } else { full.right() }
+ }
+ 
+-fn click_zoom_menu(app: &mut LightcraftApp, ui: &mut egui::Ui) {
++pub(crate) fn click_zoom_menu(app: &mut LightcraftApp, ui: &mut egui::Ui) {
+     for pct in crate::state::CLICK_ZOOMS {
+         if ui.selectable_label(app.ui.click_zoom == pct, format!("{}:1", pct / 100)).clicked() {
+             let _ = app.run("view.clickZoom", json!({"ratio": pct / 100}));
+@@ -302,7 +302,7 @@ fn click_zoom_menu(app: &mut LightcraftApp, ui: &mut egui::Ui) {
+     }
+ }
+ 
+-fn sort_menu(app: &mut LightcraftApp, ui: &mut egui::Ui) {
++pub(crate) fn sort_menu(app: &mut LightcraftApp, ui: &mut egui::Ui) {
+     use lightcraft_catalog::GroupBy;
+     use lightcraft_catalog::SortKey::*;
+     let cur = app.session.sort;
+diff --git a/crates/ui-egui/src/panels/compare.rs b/crates/ui-egui/src/panels/compare.rs
+index 4e25376..269a4f6 100644
+--- a/crates/ui-egui/src/panels/compare.rs
++++ b/crates/ui-egui/src/panels/compare.rs
+@@ -191,10 +191,13 @@ fn area_and_filmstrip(app: &mut LightcraftApp, ui: &mut egui::Ui) -> Rect {
+     let t = Tokens::get(ui.ctx());
+     let full = ui.max_rect();
+     let film_h = if app.ui.filmstrip { t.film_h } else { 0.0 };
+-    let canvas = Rect::from_min_max(full.min, pos2(full.right(), full.bottom() - film_h));
++    let docked = full.bottom() - film_h;
++    let (canvas, film) = crate::quiet::split(full)
++        .filter(|_| app.ui.filmstrip)
++        .unwrap_or((Rect::from_min_max(full.min, pos2(full.right(), docked)), Rect::from_min_max(pos2(full.left(), docked), full.max)));
+     app.canvas_rect = Some(canvas);
+     if app.ui.filmstrip {
+-        super::detail::filmstrip(app, ui, Rect::from_min_max(pos2(full.left(), canvas.bottom()), full.max));
++        super::detail::filmstrip(app, ui, film);
+     }
+     canvas
+ }
+diff --git a/crates/ui-egui/src/panels/detail.rs b/crates/ui-egui/src/panels/detail.rs
+index 3aa76a0..5a1c305 100644
+--- a/crates/ui-egui/src/panels/detail.rs
++++ b/crates/ui-egui/src/panels/detail.rs
+@@ -152,10 +152,13 @@ pub fn show(app: &mut LightcraftApp, ui: &mut egui::Ui) {
+     let fullscreen = app.ui.fullscreen;
+     let show_film = app.ui.filmstrip && !fullscreen;
+     let film_h = if show_film { t.film_h } else { 0.0 };
+-    let canvas = Rect::from_min_max(full.min, pos2(full.right(), full.bottom() - film_h));
++    let docked = (full.bottom() - film_h).max(full.top());
++    let (canvas, film) = crate::quiet::split(full)
++        .filter(|_| show_film)
++        .unwrap_or((Rect::from_min_max(full.min, pos2(full.right(), docked)), Rect::from_min_max(pos2(full.left(), docked), full.max)));
+     app.canvas_rect = Some(canvas);
+     if show_film {
+-        filmstrip(app, ui, Rect::from_min_max(pos2(full.left(), canvas.bottom()), full.max));
++        filmstrip(app, ui, film);
+     }
+     let Some(id) = app.session.active() else {
+         show_no_photo(app, ui, canvas);
+diff --git a/crates/ui-egui/src/panels/detail/filmstrip.rs b/crates/ui-egui/src/panels/detail/filmstrip.rs
+index 2f917ce..370da14 100644
+--- a/crates/ui-egui/src/panels/detail/filmstrip.rs
++++ b/crates/ui-egui/src/panels/detail/filmstrip.rs
+@@ -57,8 +57,11 @@ pub(super) fn film_label(name: &str) -> String {
+ /// side.
+ pub(crate) fn filmstrip(app: &mut LightcraftApp, ui: &mut egui::Ui, r: Rect) {
+     let t = Tokens::get(ui.ctx());
+-    ui.painter().rect_filled(r, 0.0, t.canvas);
+-    ui.painter().rect_filled(Rect::from_min_size(r.min, vec2(r.width(), 4.0)), 0.0, Color32::from_gray(0x20));
++    // MOSS: the strip lies on a card of its own there.
++    if !crate::moss_quiet::hosted() {
++        ui.painter().rect_filled(r, 0.0, t.canvas);
++        ui.painter().rect_filled(Rect::from_min_size(r.min, vec2(r.width(), 4.0)), 0.0, Color32::from_gray(0x20));
++    }
+     let ids = app.session.visible_cloned();
+     let active = app.session.selection.active;
+     let cell_w = 120.0;
+diff --git a/crates/ui-egui/src/panels/grid.rs b/crates/ui-egui/src/panels/grid.rs
+index 891488f..b502538 100644
+--- a/crates/ui-egui/src/panels/grid.rs
++++ b/crates/ui-egui/src/panels/grid.rs
+@@ -385,7 +385,7 @@ fn show_inner(app: &mut LightcraftApp, ui: &mut egui::Ui) {
+         }
+     };
+     let stacks = app.caches.grid.stacks(stats, &app.session.catalog, generation);
+-    let total_h = lay.height + 12.0;
++    let total_h = lay.height + 12.0 + crate::quiet::under();
+     let active = app.session.selection.active;
+     // bring the active photo into view when it changes (keyboard, click, command) or the grid
+     // comes back on screen; otherwise the scroll position is the user's
+@@ -422,6 +422,9 @@ fn show_inner(app: &mut LightcraftApp, ui: &mut egui::Ui) {
+                 visible_ids.insert(id);
+                 let r = rect.translate(origin.to_vec2());
+                 let onscreen = rect.intersects(viewport);
++                if onscreen && active == Some(id) {
++                    crate::quiet::picked_at(r.intersect(scroll_rect));
++                }
+                 cell(app, ui, id, r, CellView { square, onscreen, ppp, stack: stacks.get(&id).copied() });
+             }
+         }
+diff --git a/crates/ui-egui/src/panels/left.rs b/crates/ui-egui/src/panels/left.rs
+index c2cf2a7..afa1689 100644
+--- a/crates/ui-egui/src/panels/left.rs
++++ b/crates/ui-egui/src/panels/left.rs
+@@ -45,7 +45,7 @@ use sections::{SECTION_GAP, missing_count, pinned_header, section, section_drag,
+ /// folders and sections, with the section visibility menu on the title.
+ pub fn show(app: &mut LightcraftApp, ui: &mut egui::Ui) {
+     let t = Tokens::get(ui.ctx());
+-    let frame = egui::Frame::NONE.fill(t.chrome).stroke(egui::Stroke::new(1.0, t.divider));
++    let frame = egui::Frame::NONE.fill(t.chrome).stroke(crate::quiet::edge(t.divider));
+     frame.show(ui, |ui| {
+         ui.spacing_mut().item_spacing.y = 0.0;
+         // the title offers the sections' menu too: where hidden sections come back from
+diff --git a/crates/ui-egui/src/panels/presets.rs b/crates/ui-egui/src/panels/presets.rs
+index b261506..4f7a58c 100644
+--- a/crates/ui-egui/src/panels/presets.rs
++++ b/crates/ui-egui/src/panels/presets.rs
+@@ -86,7 +86,7 @@ impl AppliedByPhoto {
+ /// groups of built-in and user presets, each row applying its preset on click.
+ pub fn show(app: &mut LightcraftApp, ui: &mut egui::Ui) {
+     let t = Tokens::get(ui.ctx());
+-    egui::Frame::NONE.fill(t.chrome).stroke(egui::Stroke::new(1.0, t.divider)).show(ui, |ui| {
++    egui::Frame::NONE.fill(t.chrome).stroke(crate::quiet::edge(t.divider)).show(ui, |ui| {
+         ui.spacing_mut().item_spacing.y = 0.0;
+         let (hr, _) = ui.allocate_exact_size(vec2(ui.available_width(), 46.0), Sense::hover());
+         ui.painter().text(pos2(hr.left() + 24.0, hr.center().y + 2.0), Align2::LEFT_CENTER, crate::i18n::tr("Presets"), t.semibold(15.0), t.text);
+diff --git a/crates/ui-egui/src/panels/right.rs b/crates/ui-egui/src/panels/right.rs
+index cca0b3e..46e038c 100644
+--- a/crates/ui-egui/src/panels/right.rs
++++ b/crates/ui-egui/src/panels/right.rs
+@@ -37,7 +37,7 @@ fn scroll_salt(panel: RightPanel) -> (&'static str, RightPanel) {
+ 
+ pub fn show(app: &mut LightcraftApp, ui: &mut egui::Ui) {
+     let t = Tokens::get(ui.ctx());
+-    let frame = egui::Frame::NONE.fill(t.chrome).stroke(egui::Stroke::new(1.0, t.divider));
++    let frame = egui::Frame::NONE.fill(t.chrome).stroke(crate::quiet::edge(t.divider));
+     frame.show(ui, |ui| {
+         // the bursts are the view's, not a photo's: they are there without a selection
+         if app.ui.right == RightPanel::Bursts {
+diff --git a/crates/ui-egui/src/panels/topbar.rs b/crates/ui-egui/src/panels/topbar.rs
+index 21b501f..7a9110d 100644
+--- a/crates/ui-egui/src/panels/topbar.rs
++++ b/crates/ui-egui/src/panels/topbar.rs
+@@ -93,7 +93,7 @@ fn nav_buttons(app: &mut LightcraftApp, ui: &mut egui::Ui, search_left: f32) {
+ }
+ 
+ /// The centred search field with its placeholder and focus ring.
+-fn search_field(app: &mut LightcraftApp, ui: &mut egui::Ui, t: &Tokens, sr: Rect) {
++pub(crate) fn search_field(app: &mut LightcraftApp, ui: &mut egui::Ui, t: &Tokens, sr: Rect) {
+     // search field (centred on the window)
+     let id = crate::text_field::id("field:search");
+     if std::mem::take(&mut app.ui.focus_search) {
+diff --git a/crates/ui-egui/src/quiet.rs b/crates/ui-egui/src/quiet.rs
+new file mode 100644
+index 0000000..ebda0a0
+--- /dev/null
++++ b/crates/ui-egui/src/quiet.rs
+@@ -0,0 +1,589 @@
++//! MOSS: the Photo library in the Quiet style (vendor/craft/README.md). The photos fill the panel; one bar of tools, a
++//! bubble at the photo picked in the grid, and the library, the edits and every other panel as a card that shows when
++//! asked for. Only in MOSS's panel ([`crate::moss_quiet::hosted`]).
++
++use std::cell::RefCell;
++
++use egui::{Align2, Color32, FontId, Rect, Response, Sense, Ui, pos2, vec2};
++use lightcraft_catalog::Flag;
++use serde_json::{Value, json};
++
++use crate::LightcraftApp;
++use crate::icons::{Icon, paint};
++use crate::moss_quiet::{self as parts, Look, Palette, Places, Side};
++use crate::state::{RightPanel, ViewMode, Zoom};
++
++/// What the parts remember from one frame to the next.
++#[derive(Default)]
++struct State {
++    started: bool,
++    /// The library, the panel at the right and the presets as they showed last.
++    was: (bool, Option<RightPanel>, bool),
++    /// Where the photo picked in the grid is on screen this frame.
++    picked: Option<Rect>,
++    /// Where the strip of photos goes, while it shows.
++    film: Option<Rect>,
++    /// The top of the bar.
++    bar: f32,
++}
++
++thread_local! {
++    static STATE: RefCell<State> = RefCell::new(State::default());
++    /// Where a frame put its buttons, for the tests.
++    #[cfg(test)]
++    pub(crate) static SEEN: RefCell<std::collections::BTreeMap<String, Rect>> = const { RefCell::new(std::collections::BTreeMap::new()) };
++}
++
++/// The width of the card with the edits: the panels are made for this much.
++const RIGHT: f32 = 292.0;
++const LEFT: f32 = 268.0;
++
++#[cfg(test)]
++fn seen(id: &str, r: Rect) {
++    SEEN.with_borrow_mut(|s| s.insert(id.to_string(), r));
++}
++
++#[cfg(not(test))]
++fn seen(_id: &str, _r: Rect) {}
++
++fn tr(text: &'static str) -> &'static str {
++    crate::i18n::tr(text)
++}
++
++// ---- what the rest of the editor asks ----
++
++/// The grid says where the picked photo is.
++pub(crate) fn picked_at(r: Rect) {
++    if parts::hosted() {
++        STATE.with_borrow_mut(|s| s.picked = Some(r));
++    }
++}
++
++/// The view's photo and its strip: the strip is a card along the bottom, not a part of the view.
++pub(crate) fn split(full: Rect) -> Option<(Rect, Rect)> {
++    if !parts::hosted() {
++        return None;
++    }
++    STATE.with_borrow(|s| s.film.map(|film| (full, film)))
++}
++
++/// Room at the end of a list of photos, so its last row comes clear of the bar.
++pub(crate) fn under() -> f32 {
++    if parts::hosted() { parts::BAR + parts::FOOT + 4.0 * parts::GAP } else { 0.0 }
++}
++
++/// Where a word over the photos goes: `y`, or clear of the bar; and its colours.
++pub(crate) fn toast(y: f32, colours: (Color32, Color32)) -> (f32, (Color32, Color32)) {
++    if !parts::hosted() {
++        return (y, colours);
++    }
++    let p = parts::palette();
++    (y.min(STATE.with_borrow(|s| s.bar) - 34.0), (p.strong, p.on_strong))
++}
++
++/// The line round a panel that is docked; on a card there is none.
++pub(crate) fn edge(line: Color32) -> egui::Stroke {
++    if parts::hosted() { egui::Stroke::NONE } else { egui::Stroke::new(1.0, line) }
++}
++
++// ---- the panel ----
++
++fn run(app: &mut LightcraftApp, ui: &Ui, id: &str, params: Value) {
++    if let Err(e) = crate::menubar::run_item(app, id, params) {
++        app.toast_error(ui.ctx(), e);
++    }
++}
++
++fn begin(app: &mut LightcraftApp, ui: &Ui) {
++    #[cfg(test)]
++    SEEN.with_borrow_mut(std::collections::BTreeMap::clear);
++    let ctx = ui.ctx();
++    STATE.with_borrow_mut(|s| s.picked = None);
++    if !STATE.with_borrow_mut(|s| std::mem::replace(&mut s.started, true)) {
++        // Nothing is open until it is asked for.
++        app.ui.left_panel = false;
++        app.ui.right = RightPanel::None;
++        app.ui.presets = false;
++        app.ui.filmstrip = false;
++        STATE.with_borrow_mut(|s| s.was = (false, Some(RightPanel::None), false));
++    }
++    if app.ui.focus_search {
++        // The search box is in the library's card.
++        app.ui.left_panel = true;
++    }
++    if parts::tell(parts::palette().ground, !app.session.redo.is_empty(), "") {
++        ctx.request_repaint();
++    }
++    for what in parts::asked() {
++        match what.as_str() {
++            "left" => app.ui.left_panel = !app.ui.left_panel,
++            "right" => {
++                if app.ui.right != RightPanel::None || app.ui.presets {
++                    let _ = app.run("panel.close", json!({}));
++                } else {
++                    let _ = app.run("panel.edit", json!({}));
++                }
++            }
++            _ => {
++                if let Some(id) = parts::asked_for(&what, "run") {
++                    run(app, ui, id, Value::Null);
++                }
++            }
++        }
++        ctx.request_repaint();
++    }
++}
++
++/// The commands open and close the editor's panels; the cards follow them, and a card that closed closes its panel. The
++/// presets and the other panels share the card at the right: the one opened last shows.
++fn follow(app: &mut LightcraftApp, narrow: bool) {
++    let (left, right, presets) = STATE.with_borrow(|s| s.was);
++    if app.ui.presets && app.ui.right != RightPanel::None {
++        if presets && right != Some(app.ui.right) { app.ui.presets = false } else { app.ui.right = RightPanel::None }
++    }
++    if app.ui.left_panel != left {
++        parts::set_left(app.ui.left_panel);
++    }
++    let shown = app.ui.presets || app.ui.right != RightPanel::None;
++    if shown != parts::open().right || right != Some(app.ui.right) || presets != app.ui.presets {
++        parts::set_right(shown);
++    }
++    let open = parts::settle(narrow);
++    app.ui.left_panel = open.left;
++    if !open.right {
++        app.ui.right = RightPanel::None;
++        app.ui.presets = false;
++    }
++    let now = (app.ui.left_panel, Some(app.ui.right), app.ui.presets);
++    STATE.with_borrow_mut(|s| s.was = now);
++}
++
++fn one_photo(view: ViewMode) -> bool {
++    matches!(view, ViewMode::Detail | ViewMode::Compare | ViewMode::Survey | ViewMode::Reference)
++}
++
++/// The window without the editor's own frame around it.
++pub(crate) fn body(app: &mut LightcraftApp, ui: &mut Ui) {
++    begin(app, ui);
++    let p = parts::palette();
++    let full = ui.available_rect_before_wrap();
++    let places = Places::new(full);
++    follow(app, places.narrow());
++    let single = one_photo(app.ui.view);
++    let film_h = if single && app.ui.filmstrip && app.ui.view != ViewMode::Survey { crate::theme::Tokens::get(ui.ctx()).film_h } else { 0.0 };
++    parts::set_dock(film_h);
++    STATE.with_borrow_mut(|s| s.bar = places.bar(0.0).min.y);
++    STATE.with_borrow_mut(|s| s.film = (film_h > 0.0).then(|| places.docked().shrink2(vec2(6.0, 2.0))));
++    ui.painter().rect_filled(full, 0.0, p.ground);
++    let look = p.look();
++    let open = parts::open();
++    // A photo keeps clear of the bar and of the edits beside it: what an edit does has to be in sight.
++    let mut area = Rect::from_min_max(pos2(full.min.x, full.min.y + parts::TOP), full.max);
++    if single {
++        area.max.y = places.bar(0.0).min.y - parts::GAP;
++        if open.right && !places.narrow() {
++            area.max.x = places.card(false, RIGHT, 1.0).min.x;
++        }
++        if (open.right || open.left) && places.narrow() {
++            area.max.y = places.card(false, RIGHT, f32::INFINITY).min.y - parts::GAP;
++        }
++        area.max.y = area.max.y.max(area.min.y + 80.0);
++    }
++    if film_h > 0.0 {
++        parts::surface(ui.painter(), places.docked(), parts::CARD_R, &look);
++    }
++    let mut view = ui.new_child(egui::UiBuilder::new().id_salt("photo-view").max_rect(area));
++    view.set_clip_rect(full.intersect(ui.clip_rect()));
++    crate::widgets::announce_region(&view, egui::accesskit::Role::Main, tr("Photos"));
++    crate::panels::compare::prepare(app);
++    match app.ui.view {
++        ViewMode::PhotoGrid | ViewMode::SquareGrid => crate::panels::grid::show(app, &mut view),
++        ViewMode::Detail => crate::panels::detail::show(app, &mut view),
++        ViewMode::Compare => crate::panels::compare::show_compare(app, &mut view),
++        ViewMode::Survey => crate::panels::compare::show_survey(app, &mut view),
++        ViewMode::Reference => crate::panels::compare::show_reference(app, &mut view),
++        ViewMode::People => crate::panels::people::show(app, &mut view),
++    }
++    foot(app, ui, &places, &p, &look);
++    let sheet = places.narrow() && (open.left || open.right);
++    if !sheet {
++        bar(app, ui, &places, &p, &look);
++        bubble(app, ui, &places, &p, &look);
++    }
++    if open.left {
++        parts::card(ui, &places, Side::Left, LEFT, "library", &look, |ui| library(app, ui, &places, &p));
++    }
++    if open.right {
++        parts::card(ui, &places, Side::Right, RIGHT, "options", &look, |ui| options(app, ui, &places, &p));
++    }
++}
++
++fn font() -> FontId {
++    FontId::proportional(13.0)
++}
++
++/// A button of the bar or the bubble with its mark; its name shows under the pointer.
++fn mark(ui: &Ui, r: Rect, id: &str, icon: Icon, name: &str, on: bool, p: &Palette) -> Response {
++    let resp = parts::cell(ui, r, ui.scope_id().with(("quiet", id)), on, &p.look());
++    resp.widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, true, on, name));
++    crate::widgets::register(ui, format!("quiet:{id}"), r);
++    paint(ui.painter(), parts::mark_rect(r), icon, p.text);
++    seen(id, r);
++    resp.on_hover_text(name)
++}
++
++fn line(ui: &mut Ui, id: &'static str, text: &str, on: bool) -> bool {
++    let r = ui.selectable_label(on, text);
++    crate::widgets::register(ui, format!("quietline:{id}"), r.rect);
++    let clicked = r.clicked();
++    if clicked {
++        ui.close();
++    }
++    clicked
++}
++
++// ---- the cards ----
++
++/// A card's name; with `menu`, the list of the panels the card can show hangs from it. Whether it was closed.
++fn head(ui: &mut Ui, name: &str, p: &Palette, menu: Option<&mut dyn FnMut(&mut Ui)>) -> bool {
++    let t = crate::theme::Tokens::get(ui.ctx());
++    let (r, _) = ui.allocate_exact_size(vec2(ui.available_width(), 24.0), Sense::hover());
++    let end = ui.painter().text(pos2(r.min.x + 2.0, r.center().y), Align2::LEFT_CENTER, name, t.semibold(13.0), p.text).max.x;
++    let left = menu.is_none();
++    if let Some(rows) = menu {
++        let hit = Rect::from_min_max(pos2(r.min.x - 2.0, r.min.y), pos2(end + 24.0, r.max.y));
++        let resp = ui.interact(hit, ui.scope_id().with("panel_name"), Sense::click());
++        resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, "Panels"));
++        crate::widgets::register(ui, "quiet:panels", hit);
++        seen("panels", hit);
++        paint(ui.painter(), Rect::from_center_size(pos2(end + 13.0, r.center().y), vec2(14.0, 14.0)), Icon::ChevronDown, p.muted);
++        egui::Popup::menu(&resp).show(|ui| rows(ui));
++    }
++    let close = Rect::from_center_size(pos2(r.max.x - 9.0, r.center().y), vec2(26.0, 26.0));
++    mark(ui, close, if left { "library_close" } else { "card_close" }, Icon::Close, tr("Close"), false, p).clicked()
++}
++
++/// The rest of a card as one list with its own scrolling.
++fn rest(ui: &mut Ui, places: &Places, used: f32, add: impl FnOnce(&mut Ui)) {
++    let high = (places.tallest() - 2.0 * parts::CARD_PAD - used).max(120.0);
++    let (r, _) = ui.allocate_exact_size(vec2(ui.available_width(), high), Sense::hover());
++    // The panels keep their own margins: they reach to the card's edges.
++    let wide = r.expand2(vec2(parts::CARD_PAD - 1.0, 0.0));
++    let mut inner = ui.new_child(egui::UiBuilder::new().id_salt("quiet_rest").max_rect(wide));
++    inner.set_clip_rect(wide.intersect(ui.clip_rect()));
++    add(&mut inner);
++}
++
++fn library(app: &mut LightcraftApp, ui: &mut Ui, places: &Places, p: &Palette) {
++    if head(ui, tr("Library"), p, None) {
++        app.ui.left_panel = false;
++    }
++    ui.add_space(6.0);
++    let (r, _) = ui.allocate_exact_size(vec2(ui.available_width(), parts::FIELD), Sense::hover());
++    let t = crate::theme::Tokens::get(ui.ctx());
++    crate::panels::topbar::search_field(app, ui, &t, r);
++    seen("search", r);
++    ui.add_space(4.0);
++    rest(ui, places, 24.0 + 6.0 + parts::FIELD + 4.0, |ui| crate::panels::left::show(app, ui));
++}
++
++/// The panels of the card at the right, in the order of the list on its name.
++const PANELS: [(RightPanel, &str, &str); 11] = [
++    (RightPanel::Edit, "Edit", "panel.edit"),
++    (RightPanel::Profiles, "Profiles", "panel.profiles"),
++    (RightPanel::Crop, "Crop & Rotate", "panel.crop"),
++    (RightPanel::Remove, "Remove", "panel.remove"),
++    (RightPanel::Masking, "Masking", "panel.masking"),
++    (RightPanel::RedEye, "Red Eye", "panel.redeye"),
++    (RightPanel::Info, "Info", "panel.info"),
++    (RightPanel::Keywords, "Keywords", "panel.keywords"),
++    (RightPanel::Versions, "Versions", "panel.versions"),
++    (RightPanel::Activity, "History & Activity", "panel.activity"),
++    (RightPanel::Bursts, "Bursts", "panel.bursts"),
++];
++
++fn options(app: &mut LightcraftApp, ui: &mut Ui, places: &Places, p: &Palette) {
++    let (now, presets) = (app.ui.right, app.ui.presets);
++    let name = if presets { tr("Presets") } else { PANELS.iter().find(|(panel, ..)| *panel == now).map_or(tr("Edit"), |(_, name, _)| tr(name)) };
++    let mut go = None;
++    let closed = head(
++        ui,
++        name,
++        p,
++        Some(&mut |ui: &mut Ui| {
++            for (panel, name, command) in PANELS {
++                if line(ui, command, tr(name), !presets && panel == now) && (presets || panel != now) {
++                    go = Some(command);
++                }
++            }
++            ui.separator();
++            if line(ui, "panel.presets", tr("Presets"), presets) && !presets {
++                go = Some("panel.presets");
++            }
++        }),
++    );
++    if closed {
++        go = Some("panel.close");
++    }
++    ui.add_space(4.0);
++    rest(ui, places, 28.0, |ui| if presets { crate::panels::presets::show(app, ui) } else { crate::panels::right::show(app, ui) });
++    if let Some(command) = go {
++        let _ = app.run(command, json!({}));
++        ui.ctx().request_repaint();
++    }
++}
++
++// ---- the bar ----
++
++#[derive(Clone, Copy, PartialEq)]
++enum Cell {
++    /// Back to all photos, or the picked one alone.
++    View,
++    Tool(RightPanel, Icon, &'static str, &'static str),
++    Presets,
++    BeforeAfter,
++    Rate,
++    Filter,
++    Find,
++    Film,
++    More,
++    Gap,
++}
++
++/// What the bar holds, with how soon each gives way in a narrow panel (`moss_quiet::lay_bar`).
++const BAR: [(Cell, u8); 15] = [
++    (Cell::View, 1),
++    (Cell::Gap, parts::GAP_ITEM),
++    (Cell::Tool(RightPanel::Edit, Icon::Sliders, "Edit", "panel.edit"), 2),
++    (Cell::Tool(RightPanel::Crop, Icon::Crop, "Crop & Rotate", "panel.crop"), 3),
++    (Cell::Tool(RightPanel::Remove, Icon::Eraser, "Remove", "panel.remove"), 5),
++    (Cell::Tool(RightPanel::Masking, Icon::Mask, "Masking", "panel.masking"), 4),
++    (Cell::Presets, 6),
++    (Cell::BeforeAfter, 7),
++    (Cell::Gap, parts::GAP_ITEM),
++    (Cell::Rate, 8),
++    (Cell::Filter, 10),
++    (Cell::Find, 9),
++    (Cell::Film, 11),
++    (Cell::Gap, parts::GAP_ITEM),
++    (Cell::More, 0),
++];
++
++fn bar(app: &mut LightcraftApp, ui: &mut Ui, places: &Places, p: &Palette, look: &Look) {
++    let single = one_photo(app.ui.view);
++    let cells: Vec<(Cell, u8)> = BAR
++        .into_iter()
++        .filter(|(cell, _)| match cell {
++            Cell::BeforeAfter => matches!(app.ui.view, ViewMode::Detail | ViewMode::Compare),
++            Cell::Film => single && app.ui.view != ViewMode::Survey,
++            Cell::Filter => !single,
++            _ => true,
++        })
++        .collect();
++    let (rect, at) = parts::lay_bar(places, &cells.iter().map(|(_, keep)| *keep).collect::<Vec<_>>());
++    ui.interact(rect, ui.scope_id().with("quiet_bar"), Sense::click_and_drag());
++    parts::surface(ui.painter(), rect, parts::BAR_R, look);
++    let mut go: Option<&'static str> = None;
++    for ((cell, _), r) in cells.into_iter().zip(at) {
++        let Some(r) = r else { continue };
++        match cell {
++            Cell::Gap => parts::divider(ui.painter(), r.min.x, r.center().y, look),
++            Cell::View => {
++                let (icon, name, command) =
++                    if single { (Icon::GridPhoto, "Photo Grid", "view.photoGrid") } else { (Icon::Single, "Detail", "view.detail") };
++                if mark(ui, r, "view", icon, tr(name), false, p).clicked() {
++                    go = Some(command);
++                }
++            }
++            Cell::Tool(panel, icon, name, command) => {
++                let on = app.ui.right == panel || (panel == RightPanel::Edit && app.ui.right == RightPanel::Profiles);
++                if mark(ui, r, command, icon, tr(name), on, p).clicked() {
++                    go = Some(command);
++                }
++            }
++            Cell::Presets => {
++                if mark(ui, r, "panel.presets", Icon::Presets, tr("Presets"), app.ui.presets, p).clicked() {
++                    go = Some("panel.presets");
++                }
++            }
++            Cell::BeforeAfter => {
++                if mark(ui, r, "before", Icon::BeforeAfter, tr("Before/After"), app.ui.before_after.is_layout(), p).clicked() {
++                    go = Some("view.beforeAfter");
++                }
++            }
++            Cell::Rate => {
++                let resp = mark(ui, r, "rate", Icon::Star, tr("Rating"), false, p);
++                rate_menu(app, &resp, p);
++            }
++            Cell::Filter => {
++                let on = app.ui.filter_bar || app.session.filter != Default::default();
++                if mark(ui, r, "filter", Icon::Filter, tr("Filter bar"), on, p).clicked() {
++                    go = Some("view.filterBar");
++                }
++            }
++            Cell::Find => {
++                if mark(ui, r, "find", Icon::Search, tr("Search Photos"), false, p).clicked() {
++                    app.ui.left_panel = true;
++                    app.ui.focus_search = true;
++                    ui.ctx().request_repaint();
++                }
++            }
++            Cell::Film => {
++                if mark(ui, r, "film", Icon::Filmstrip, tr("Filmstrip"), app.ui.filmstrip, p).clicked() {
++                    go = Some("view.filmstrip");
++                }
++            }
++            Cell::More => {
++                let resp = mark(ui, r, "more", Icon::More, tr("More"), false, p);
++                crate::menubar::quiet_menu(app, &resp);
++            }
++        }
++    }
++    if let Some(command) = go {
++        run(app, ui, command, json!({}));
++        ui.ctx().request_repaint();
++    }
++}
++
++/// The stars, the flags and the colour labels of what is picked.
++fn rate_menu(app: &mut LightcraftApp, opener: &Response, p: &Palette) {
++    let active = app.session.active().and_then(|id| app.session.catalog.photo(id).cloned());
++    let (rating, flag) = active.as_ref().map_or((0, Flag::None), |photo| (photo.rating, photo.flag));
++    egui::Popup::menu(opener).close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside).show(|ui| {
++        let mut go: Option<(&str, Value)> = None;
++        ui.horizontal(|ui| {
++            ui.spacing_mut().item_spacing.x = 3.0;
++            if let Some(stars) = crate::rating::Rating::new("quiet", rating).show(ui) {
++                go = Some(("photo.rate", json!({ "rating": stars })));
++            }
++            ui.add_space(8.0);
++            for (id, icon, name, f, word) in [
++                ("pick", Icon::FlagPick, "Pick", Flag::Pick, "pick"),
++                ("reject", Icon::FlagReject, "Reject", Flag::Reject, "reject"),
++                ("unflag", Icon::Circle, "Unflagged", Flag::None, "none"),
++            ] {
++                let (r, _) = ui.allocate_exact_size(vec2(26.0, 26.0), Sense::hover());
++                if mark(ui, r, id, icon, tr(name), flag == f, p).clicked() {
++                    go = Some(("photo.flag", json!({ "flag": word })));
++                }
++            }
++        });
++        if let Some((id, params)) = go {
++            let _ = crate::menubar::run_item(app, id, params);
++        }
++    });
++}
++
++// ---- the row at the bottom left ----
++
++/// Which photo is in view, or how many there are, and how large they show.
++fn foot(app: &mut LightcraftApp, ui: &mut Ui, places: &Places, p: &Palette, look: &Look) {
++    if parts::dock() > 0.0 || app.ui.view == ViewMode::People {
++        return;
++    }
++    let single = one_photo(app.ui.view);
++    let (_, ids) = app.session.visible_shared();
++    let at = app.session.selection.active.and_then(|a| ids.iter().position(|id| *id == a));
++    let shown = match at {
++        Some(i) if single => format!("{} of {}", i + 1, ids.len()),
++        _ => format!("{} photo{}", ids.len(), if ids.len() == 1 { "" } else { "s" }),
++    };
++    let r = places.foot(10.0);
++    let cy = r.center().y;
++    let width = ui.painter().layout_no_wrap(shown.clone(), font(), p.muted).rect.width();
++    let one = Rect::from_min_max(pos2(r.min.x + 6.0, cy - 15.0), pos2(r.min.x + 22.0 + width, cy + 15.0));
++    let resp = parts::cell(ui, one, ui.scope_id().with("quiet_count"), false, look);
++    resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, &shown));
++    ui.painter().text(pos2(one.min.x + 8.0, cy), Align2::LEFT_CENTER, &shown, font(), p.muted);
++    crate::widgets::register(ui, "quiet:count", one);
++    seen("foot", one);
++    egui::Popup::menu(&resp).show(|ui| crate::panels::bottombar::sort_menu(app, ui));
++    let less = Rect::from_min_size(pos2(one.max.x + 8.0, cy - 15.0), vec2(26.0, 30.0));
++    let detail = matches!(app.ui.view, ViewMode::Detail | ViewMode::Compare);
++    if !detail && app.ui.view == ViewMode::Survey {
++        return;
++    }
++    let (minus, plus) = if detail { ("view.zoomOut", "view.zoomIn") } else { ("view.thumbSizeDown", "view.thumbSizeUp") };
++    let middle = Rect::from_min_size(pos2(less.max.x, less.min.y), vec2(if detail { 48.0 } else { 0.0 }, 30.0));
++    let more = Rect::from_min_size(pos2(middle.max.x, less.min.y), vec2(26.0, 30.0));
++    let mut go = None;
++    if mark(ui, less, "zoom_less", Icon::Minus, tr(if detail { "Zoom Out" } else { "Smaller Thumbnails" }), false, p).clicked() {
++        go = Some(minus);
++    }
++    if mark(ui, more, "zoom_more", Icon::Plus, tr(if detail { "Zoom In" } else { "Larger Thumbnails" }), false, p).clicked() {
++        go = Some(plus);
++    }
++    if detail {
++        let size = match app.ui.zoom {
++            Zoom::Fit => tr("Fit").to_string(),
++            Zoom::Fill => tr("Fill").to_string(),
++            Zoom::Percent(v) => format!("{v:.0}%"),
++        };
++        let resp = parts::cell(ui, middle, ui.scope_id().with("quiet_size"), false, look);
++        resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, &size));
++        ui.painter().text(middle.center(), Align2::CENTER_CENTER, &size, font(), p.muted);
++        crate::widgets::register(ui, "quiet:zoom", middle);
++        egui::Popup::menu(&resp).show(|ui| {
++            for (label, z) in [
++                ("Fit", Zoom::Fit),
++                ("Fill", Zoom::Fill),
++                ("50%", Zoom::Percent(50.0)),
++                ("100%", Zoom::Percent(100.0)),
++                ("200%", Zoom::Percent(200.0)),
++                ("400%", Zoom::Percent(400.0)),
++            ] {
++                if line(ui, "zoom", tr(label), app.ui.zoom == z) {
++                    app.ui.zoom = z;
++                    app.ui.pan = (0.5, 0.5);
++                }
++            }
++            ui.separator();
++            crate::panels::bottombar::click_zoom_menu(app, ui);
++        });
++    }
++    if let Some(command) = go {
++        run(app, ui, command, json!({}));
++        ui.ctx().request_repaint();
++    }
++}
++
++// ---- what is picked ----
++
++/// The likely next steps for the photo picked in the grid: keep it, turn it down, rate it, delete it, edit it.
++fn bubble(app: &mut LightcraftApp, ui: &mut Ui, places: &Places, p: &Palette, look: &Look) {
++    let Some(around) = STATE.with_borrow(|s| s.picked) else { return };
++    let dragging = ui.input(|i| i.pointer.primary_down());
++    if dragging || app.ui.dialog.is_some() || app.session.selection.ids.is_empty() {
++        return;
++    }
++    let clear = Rect::from_min_max(pos2(places.canvas.min.x, places.canvas.min.y + parts::TOP), pos2(places.canvas.max.x, places.bar(0.0).min.y));
++    if !clear.intersects(around) {
++        return;
++    }
++    let flag = app.session.active().and_then(|id| app.session.catalog.photo(id)).map_or(Flag::None, |photo| photo.flag);
++    let rect = places.bubble(around, 5, false);
++    ui.interact(rect, ui.scope_id().with("quiet_bubble"), Sense::click_and_drag());
++    parts::surface(ui.painter(), rect, parts::CARD_R, look);
++    let at = |i: usize| parts::bubble_cell(rect, i);
++    let mut go: Option<(&str, Value)> = None;
++    for (i, id, icon, name, f, word) in
++        [(0, "b_pick", Icon::FlagPick, "Pick", Flag::Pick, "pick"), (1, "b_reject", Icon::FlagReject, "Reject", Flag::Reject, "reject")]
++    {
++        let on = flag == f;
++        if mark(ui, at(i), id, icon, tr(name), on, p).clicked() {
++            go = Some(("photo.flag", json!({ "flag": if on { "none" } else { word } })));
++        }
++    }
++    let resp = mark(ui, at(2), "b_rate", Icon::Star, tr("Rating"), false, p);
++    rate_menu(app, &resp, p);
++    if mark(ui, at(3), "b_delete", Icon::Trash, tr("Delete"), false, p).clicked() {
++        go = Some(("photo.delete", json!({})));
++    }
++    if mark(ui, at(4), "b_all", Icon::Sliders, tr("All options"), false, p).clicked() {
++        go = Some(("panel.edit", json!({})));
++    }
++    if let Some((id, params)) = go {
++        run(app, ui, id, params);
++        ui.ctx().request_repaint();
++    }
++}
+diff --git a/crates/ui-egui/src/quiet_tests.rs b/crates/ui-egui/src/quiet_tests.rs
+new file mode 100644
+index 0000000..a40a0de
+--- /dev/null
++++ b/crates/ui-egui/src/quiet_tests.rs
+@@ -0,0 +1,130 @@
++//! MOSS: the Photo library in the Quiet style ([`crate::quiet`]).
++#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::indexing_slicing)]
++
++use std::time::Duration;
++
++use egui::Rect;
++use serde_json::{Value, json};
++
++use crate::headless::Headless;
++use crate::moss_quiet as parts;
++use crate::state::{RightPanel, ViewMode};
++use crate::{LightcraftApp, Services};
++
++const T: Duration = Duration::from_secs(20);
++
++fn panel(width: f32) -> Headless {
++    crate::moss::embed("Ctrl");
++    parts::host(true);
++    let services = Services { png: None, ..Default::default() };
++    let mut app = LightcraftApp::new(lightcraft_engine::Session::with_demo(), services);
++    app.ui.settings.gpu = false;
++    let mut h = Headless::new(app, [width, 760.0], 1.0);
++    for _ in 0..4 {
++        h.step();
++    }
++    h
++}
++
++fn ask(h: &mut Headless, method: &str, params: Value) {
++    let r = h.request(method, params, T);
++    assert_eq!(r["ok"], true, "{r}");
++    for _ in 0..4 {
++        h.step();
++    }
++}
++
++fn run(h: &mut Headless, id: &str) {
++    ask(h, "engine.execute", json!({ "command": id }));
++}
++
++fn at(id: &str) -> Option<Rect> {
++    crate::quiet::SEEN.with_borrow(|s| s.get(id).copied())
++}
++
++fn press(h: &mut Headless, id: &str) {
++    let c = at(id).unwrap_or_else(|| panic!("{id} does not show")).center();
++    ask(h, "ui.click", json!({ "x": c.x, "y": c.y }));
++}
++
++#[test]
++fn the_photo_lies_clear_of_the_strip_and_the_bar() {
++    for width in [1286.0, 460.0] {
++        let h = panel(width);
++        let photo = h.app.image_rect.expect("a photo shows");
++        let (more, foot) = (at("more").unwrap(), at("foot").unwrap());
++        assert!(photo.min.y >= parts::TOP && photo.max.y <= more.min.y, "{photo:?} is under the strip or the bar at {more:?}");
++        assert!(photo.min.x >= 0.0 && photo.max.x <= width, "{photo:?} is wider than {width}");
++        assert!(more.max.y <= foot.min.y, "the bar at {more:?} is over the row at {foot:?}");
++        assert!(!parts::open().left && !parts::open().right, "nothing is open until it is asked for");
++    }
++}
++
++#[test]
++fn an_edit_shows_beside_the_photo_and_goes_again() {
++    let mut h = panel(1286.0);
++    let before = h.app.image_rect.unwrap();
++    press(&mut h, "panel.crop");
++    assert_eq!(h.app.ui.right, RightPanel::Crop);
++    assert!(parts::open().right);
++    let photo = h.app.image_rect.unwrap();
++    assert!(photo.max.x <= 1286.0 - 292.0, "the photo at {photo:?} (it was at {before:?}) lies under the card");
++    press(&mut h, "card_close");
++    assert!(h.app.ui.right == RightPanel::None && !parts::open().right);
++}
++
++#[test]
++fn the_presets_and_the_edits_take_turns_on_one_card() {
++    let mut h = panel(1286.0);
++    run(&mut h, "panel.edit");
++    run(&mut h, "panel.presets");
++    assert!(h.app.ui.presets && h.app.ui.right == RightPanel::None);
++    run(&mut h, "panel.info");
++    assert!(!h.app.ui.presets && h.app.ui.right == RightPanel::Info);
++}
++
++#[test]
++fn the_library_is_a_card_with_the_search_in_it() {
++    let mut h = panel(1286.0);
++    parts::ask("left".into());
++    for _ in 0..4 {
++        h.step();
++    }
++    assert!(h.app.ui.left_panel && at("search").is_some());
++    press(&mut h, "library_close");
++    assert!(!h.app.ui.left_panel && !parts::open().left);
++    run(&mut h, "view.focusSearch");
++    assert!(at("search").is_some(), "the shortcut for the search opens the card it is in");
++}
++
++#[test]
++fn the_photo_picked_in_the_grid_has_a_bubble() {
++    let mut h = panel(1286.0);
++    assert!(at("b_all").is_none(), "a photo alone needs none");
++    press(&mut h, "view");
++    assert!(matches!(h.app.ui.view, ViewMode::PhotoGrid | ViewMode::SquareGrid));
++    press(&mut h, "b_pick");
++    let id = h.app.session.active().unwrap();
++    assert_eq!(h.app.session.catalog.photo(id).unwrap().flag, lightcraft_catalog::Flag::Pick);
++    press(&mut h, "b_all");
++    assert_eq!(h.app.ui.right, RightPanel::Edit);
++}
++
++#[test]
++fn a_narrow_panel_keeps_every_tool_behind_more() {
++    let h = panel(380.0);
++    let more = at("more").expect("More always shows");
++    assert!(more.max.x <= 380.0);
++    assert!(at("find").is_none(), "everything fits in 380 px");
++    drop(h);
++}
++
++#[test]
++fn the_strip_of_photos_is_a_card_under_the_bar() {
++    let mut h = panel(1286.0);
++    run(&mut h, "view.filmstrip");
++    assert!(h.app.ui.filmstrip && parts::dock() > 0.0);
++    let photo = h.app.image_rect.unwrap();
++    assert!(photo.max.y <= at("more").unwrap().min.y && at("more").unwrap().max.y <= 760.0 - parts::dock(), "{photo:?}");
++    parts::set_dock(0.0);
++}

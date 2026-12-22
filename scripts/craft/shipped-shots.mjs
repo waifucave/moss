@@ -82,7 +82,10 @@ async function step(page, size, s) {
   if (s.key) await page.keyboard.press(s.key);
   else if (s.press) await page.locator(s.press).click();
   else if (s.ask) await page.evaluate(([id, [method, params]]) => globalThis[id].request(method, params), [id, s.ask]);
-  else if (s.run) await page.evaluate(([id, [command, params]]) => globalThis[id].execute(command, params), [id, s.run]);
+  else if (s.run) await page.evaluate(([id, [command, params]]) => {
+    const editor = globalThis[id];
+    return editor.execute ? editor.execute(command, params) : editor.command(command, JSON.stringify(params));
+  }, [id, s.run]);
   else {
     const at = s.from === "middle" ? { x: size.width / 2 + s.x, y: size.height / 2 + s.y } : { x: s.x < 0 ? size.width + s.x : s.x, y: s.y < 0 ? size.height + s.y : s.y };
     if (s.hover) await page.mouse.move(at.x, at.y);

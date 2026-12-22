@@ -189,7 +189,8 @@
         "0011-light-surround.patch": "e62442dbc45619899de33c499c5fd87820460c5b0bee2780c04699264db41639",
         "0013-names-out.patch": "d6ddc36b946e3cda2d43d55c233355809ae2d5f9abfc00661be777cfdb39b069",
         "0014-moss-icons.patch": "d7abd59a1da98bb99e141bb0b691f0ca9ce1981b8cce5b0fd86aa6c9eb8a4a5f",
-        "0015-moss-symbols.patch": "97969b4c7ce4a109df947338b43d740f8b32b2194f747384b2f25b32b7da74ef"
+        "0015-moss-symbols.patch": "97969b4c7ce4a109df947338b43d740f8b32b2194f747384b2f25b32b7da74ef",
+        "0016-quiet.patch": "1c3cb39b9a7e3046251b385ed1a23b973366dc2154c0b7795f4d36b7f4fc3292"
       },
       "craftFonts": true
     },

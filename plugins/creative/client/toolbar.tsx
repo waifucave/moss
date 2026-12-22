@@ -1,9 +1,11 @@
 // The strip over an editor's canvas (plugins/creative/client/quiet.tsx): the file actions are in the name's menu, and what the
 // editor keeps out of sight (its layers, its options, Share) is asked of it there.
 import { commandKey, type Appearance } from "../../../vendor/craft/host-theme";
-import { askQuiet, QuietTop, useQuiet } from "./quiet";
+import { askQuiet, QuietTop, useQuiet, useWants, type QuietItem } from "./quiet";
 import type { AppId, CreativeApp } from "../shared/apps";
 import type { PanelView } from "./controller";
+import type { LibraryView } from "./library";
+import { LIBRARY } from "../shared/library";
 
 /** What the strip needs of the panel's controller. */
 export interface FileActions {
@@ -85,6 +87,59 @@ export function CreativeToolbar({ app, view, ctl, canvas, appearance }: { app: C
         { id: "keep", label: "Save a copy…", run: () => ctl.saveAs(undefined, "copy"), data: { "data-quiet-share": "copy" } },
       ],
       online: () => ask("share"),
+    }}
+    {...(view.note !== undefined ? { note: view.note } : {})}
+    {...(view.busy !== undefined ? { busy: view.busy } : {})}
+  />;
+}
+
+/** What the library's strip needs of its controller. */
+export interface LibraryActions {
+  addPhotos(): unknown;
+  exportShown(): unknown;
+  backupTo(): unknown;
+  restorePicked(): unknown;
+}
+
+/** The strip over the Photo library: the library is one file of its own, so its menu holds what goes in and out of it. */
+export function LibraryToolbar({ view, ctl, canvas, appearance }: { view: LibraryView; ctl: LibraryActions; canvas?: HTMLCanvasElement; appearance: Appearance }) {
+  const state = useQuiet(canvas, appearance);
+  const mod = commandKey();
+  const ask = (what: string) => { if (canvas !== undefined) askQuiet(canvas, LIBRARY.id, what); };
+  useWants(canvas, (what) => {
+    if (what === "import") void ctl.addPhotos();
+    if (what === "backup") void ctl.backupTo();
+    if (what === "restore") void ctl.restorePicked();
+  });
+  const restore: QuietItem = { id: "restore", label: "Restore…", run: () => ctl.restorePicked(), data: { "data-library-restore": "" } };
+  // Until the person's own library is on show there is nothing to take from it: only bringing one back.
+  const menu: QuietItem[][] = view.shown ? [
+    [
+      { id: "add", label: "Add photos…", run: () => ctl.addPhotos(), data: { "data-library-add": "" } },
+      { id: "backup", label: "Back up…", run: () => ctl.backupTo(), data: { "data-library-backup-to": "" } },
+      restore,
+    ],
+    [{ id: "slideshow", label: "Slideshow", run: () => ask("run:view.slideshow") }],
+  ] : [[restore]];
+  return <QuietTop
+    data={{ "data-creative-toolbar": "" }}
+    name={LIBRARY.title}
+    dirty={false}
+    ready={view.editor === "ready" && view.busy === undefined}
+    state={state}
+    menu={menu}
+    left={{ label: "Library", press: () => ask("left") }}
+    right={{ label: "All options", press: () => ask("right") }}
+    undo={{ id: "undo", label: "Undo", run: () => ask("run:edit.undo"), keys: `${mod}+Z` }}
+    redo={{ id: "redo", label: "Redo", run: () => ask("run:edit.redo"), keys: `${mod}+Shift+Z` }}
+    share={{
+      keep: [
+        { id: "export", label: "Export this photo…", run: () => ctl.exportShown(), data: { "data-library-export": "", "data-quiet-share": "export" } },
+        { id: "options", label: "Export with options…", run: () => ask("run:dialog.export"), data: { "data-quiet-share": "options" } },
+        { id: "sheet", label: "Contact sheet…", run: () => ask("run:dialog.contactSheet"), data: { "data-quiet-share": "sheet" } },
+        { id: "print", label: "Print…", run: () => ask("run:dialog.print"), data: { "data-quiet-share": "print" } },
+      ],
+      online: () => undefined,
     }}
     {...(view.note !== undefined ? { note: view.note } : {})}
     {...(view.busy !== undefined ? { busy: view.busy } : {})}

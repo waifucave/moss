@@ -73,9 +73,19 @@
     {"name": "more", "steps": [{"ask": ["ui.inspect", {"query": "More", "limit": 3}]}, {"ask": ["ui.click", {"label": "More"}]}]}
   ],
   "lightcraft": [
-    {"name": "masking", "steps": [{"x": 1216, "y": 220}]},
-    {"name": "info", "steps": [{"x": 1216, "y": 771}]},
-    {"name": "grid", "steps": [{"x": 62, "y": 776}]}
+    {"name": "grid", "steps": [{"run": ["view.photoGrid", {}]}]},
+    {"name": "library", "steps": [{"press": "[aria-label=Library]"}]},
+    {"name": "options", "steps": [{"press": "[aria-label='All options']"}]},
+    {"name": "crop", "steps": [{"run": ["panel.crop", {}]}]},
+    {"name": "masking", "sizes": ["wide"], "steps": [{"run": ["panel.masking", {}]}]},
+    {"name": "presets", "sizes": ["wide"], "steps": [{"run": ["panel.presets", {}]}]},
+    {"name": "info", "sizes": ["wide"], "steps": [{"run": ["panel.info", {}]}]},
+    {"name": "strip", "steps": [{"run": ["view.filmstrip", {}]}]},
+    {"name": "compare", "sizes": ["wide"], "steps": [{"run": ["view.compare", {}]}]},
+    {"name": "file", "steps": [{"press": "[data-quiet-file]"}]},
+    {"name": "share", "steps": [{"press": "[data-quiet-main]"}]},
+    {"name": "export", "sizes": ["wide"], "steps": [{"run": ["dialog.export", {}]}]},
+    {"name": "rate", "sizes": ["wide"], "steps": [{"run": ["view.photoGrid", {}]}, {"run": ["photo.pick", {}]}]}
   ],
   "filmcraft": [
     {"name": "selected", "steps": [{"from": "middle", "x": -300, "y": 275}]},

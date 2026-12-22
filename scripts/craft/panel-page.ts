@@ -42,20 +42,36 @@ function client(id: Canvas, files: Files) {
   }
 }
 
+async function picture(draw: (c: CanvasRenderingContext2D) => void, width = 1040, height = 586): Promise<Uint8Array> {
+  const c = Object.assign(document.createElement("canvas"), { width, height });
+  draw(c.getContext("2d")!);
+  return new Uint8Array(await (await new Promise<Blob>((done, failed) => c.toBlob(b => b === null ? failed(new Error("no picture")) : done(b)))).arrayBuffer());
+}
+
+/** A sun over a hill. */
+function sky(c: CanvasRenderingContext2D, sun: number, [high, low, hill] = ["#a9c3dd", "#e8d5bd", "#70806a"]): void {
+  const g = c.createLinearGradient(0, 0, 0, 586);
+  g.addColorStop(0, high); g.addColorStop(0.46, high); g.addColorStop(0.6, low); g.addColorStop(1, low);
+  c.fillStyle = g; c.fillRect(0, 0, c.canvas.width, c.canvas.height);
+  c.fillStyle = "#fff1dc"; c.beginPath(); c.arc(sun, 238, 63, 0, 7); c.fill();
+  c.fillStyle = hill; c.beginPath(); c.ellipse(500, c.canvas.height + 80, 820, 300, 0, 0, 7); c.fill();
+}
+
+/** A few photos of one morning, the last the one on show. */
+async function morning(panel: LightEditor): Promise<void> {
+  const shots: [name: string, sun: number, colours: [string, string, string], width: number, height: number][] = [
+    ["Harbour.png", 240, ["#8fa9b8", "#d9cdb8", "#4f6069"], 1040, 693],
+    ["Path.png", 400, ["#b9c9a9", "#efe3c4", "#6d7f58"], 693, 1040],
+    ["Late light.png", 780, ["#c98f6b", "#efc79a", "#6a4a3c"], 1040, 693],
+    ["Meadow.png", 180, ["#a8c6d6", "#dfe7cf", "#7f9a5e"], 1040, 780],
+    ["Tower.png", 560, ["#97a0b8", "#d6cfd8", "#565a6e"], 693, 1040],
+    ["Hill at dawn.png", 749, ["#a9c3dd", "#e8d5bd", "#70806a"], 1040, 693],
+  ];
+  for (const [name, sun, colours, width, height] of shots) await panel.add(name, await picture(c => sky(c, Math.min(sun, width - 90), colours), width, height));
+}
+
 /** The film the picked page has in its Video panel: a hill at dawn, a path, a title card, and a slow guitar under them. */
 async function dawnFilm(panel: FilmEditor): Promise<void> {
-  const picture = async (draw: (c: CanvasRenderingContext2D) => void): Promise<Uint8Array> => {
-    const c = Object.assign(document.createElement("canvas"), { width: 1040, height: 586 });
-    draw(c.getContext("2d")!);
-    return new Uint8Array(await (await new Promise<Blob>((done, failed) => c.toBlob(b => b === null ? failed(new Error("no picture")) : done(b)))).arrayBuffer());
-  };
-  const sky = (c: CanvasRenderingContext2D, sun: number) => {
-    const g = c.createLinearGradient(0, 0, 0, 586);
-    g.addColorStop(0, "#a9c3dd"); g.addColorStop(0.46, "#a9c3dd"); g.addColorStop(0.6, "#e8d5bd"); g.addColorStop(1, "#e8d5bd");
-    c.fillStyle = g; c.fillRect(0, 0, 1040, 586);
-    c.fillStyle = "#fff1dc"; c.beginPath(); c.arc(sun, 238, 63, 0, 7); c.fill();
-    c.fillStyle = "#70806a"; c.beginPath(); c.ellipse(500, 666, 820, 300, 0, 0, 7); c.fill();
-  };
   const words = (c: CanvasRenderingContext2D) => { c.fillStyle = "#fff"; c.font = "600 46px Inter, sans-serif"; c.textAlign = "center"; c.fillText("Before the town wakes", 520, 504); };
   // Twenty seconds of a quiet tone, 8000 samples a second, one channel.
   const sound = new Uint8Array(44 + 160_000), view = new DataView(sound.buffer);
@@ -93,6 +109,11 @@ export async function show(id: Canvas, files: Files, documentName: string) {
   if (panel instanceof LightEditor) {
     const row = await panel.add(documentName, bytes);
     if (row.fileName !== documentName) throw new Error("Missing photo");
+    if (quiet.includes(id)) {
+      await morning(panel);
+      await panel.command("photo.delete", { ids: [row.id] });
+      await panel.command("view.detail", {});
+    }
   } else if (panel instanceof FilmEditor || panel instanceof EffectEditor) {
     const before = new Set((await panel.mediaRows()).map(row => row.item));
     const imported = await panel.importMedia(documentName, bytes);
