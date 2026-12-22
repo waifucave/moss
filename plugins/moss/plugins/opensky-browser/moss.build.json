@@ -5,7 +5,7 @@
     "linux-x64": [
       {
         "url": "https://github.com/waifucave/opensky/archive/961b632529c065dbf760ec65fe0e4860ea98782d.tar.gz",
-        "sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+        "sha256": "21cfcb4f03ac20e99dbfc35e383f859b9f706fac39904214519abca5003d4a17",
         "into": "runtime",
         "include": ["src", "package.json", "LICENSE", "NOTICE"],
         "exclude": ["src/browser/playwright-launch.mjs"]
@@ -14,7 +14,7 @@
     "linux-arm64": [
       {
         "url": "https://github.com/waifucave/opensky/archive/961b632529c065dbf760ec65fe0e4860ea98782d.tar.gz",
-        "sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+        "sha256": "21cfcb4f03ac20e99dbfc35e383f859b9f706fac39904214519abca5003d4a17",
         "into": "runtime",
         "include": ["src", "package.json", "LICENSE", "NOTICE"],
         "exclude": ["src/browser/playwright-launch.mjs"]
@@ -23,7 +23,7 @@
     "windows-x64": [
       {
         "url": "https://github.com/waifucave/opensky/archive/961b632529c065dbf760ec65fe0e4860ea98782d.tar.gz",
-        "sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+        "sha256": "21cfcb4f03ac20e99dbfc35e383f859b9f706fac39904214519abca5003d4a17",
         "into": "runtime",
         "include": ["src", "package.json", "LICENSE", "NOTICE"],
         "exclude": ["src/browser/playwright-launch.mjs"]
