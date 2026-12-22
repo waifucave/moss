@@ -36,8 +36,13 @@ struct BotTopBar: View {
     let mood: BotFaceView.Mood
     let onBrowser: (() -> Void)?
     let siteIcon: String?
+    @Environment(\.drawerCoversPage) private var panelOpen
     @Environment(\.botControls) private var controls
     static let faceSize: CGFloat = 64
+    /// The face starts this far above the safe area; the round buttons beside it are level with its middle.
+    private static let lift: CGFloat = -6
+    /// How far under the safe area those buttons start: the side panel's own top button stands at the same height.
+    static let buttonTop: CGFloat = lift + (faceSize - 44) / 2
 
     var body: some View {
         if let session {
@@ -81,9 +86,8 @@ struct BotTopBar: View {
 
             HStack(spacing: 8) {
                 if let controls {
-                    RoundButton(icon: .sidebar, label: "Open the side panel", action: controls.open)
+                    RoundButton(icon: RailChevrons.icon(open: panelOpen), label: "Open the side panel", size: RailChevrons.size, action: controls.open)
                         .accessibilityIdentifier("drawer-open")
-                        .railBaseline("top")
                 }
                 Spacer()
                 if let onBrowser {
@@ -100,11 +104,11 @@ struct BotTopBar: View {
                         .contextMenu { if controls.hasNotices { Button("Notices", action: controls.notices) } }
                 }
             }
-            .padding(.top, (Self.faceSize - 44) / 2)
+            .padding(.top, Self.buttonTop - Self.lift)
         }
         .frame(maxWidth: .infinity)
         .padding(.horizontal, 12)
-        .padding(.top, -6).padding(.bottom, 14)
+        .padding(.top, Self.lift).padding(.bottom, 14)
         // The element's frame is the bar itself (the inset the conversation keeps clear).
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("bot-top")

@@ -25,7 +25,10 @@ import {
   NOTES,
   NOW,
   OTHER_CARDS,
+  ACCESS_CARDS,
   AGENT_CARD,
+  APP_ACCESS,
+  APP_CARD,
   AGENT_EDIT,
   QUESTION_FREE,
   QUESTION_MULTI,
@@ -61,7 +64,7 @@ function renderView(props: Partial<ConversationViewProps> & { items: readonly Co
 async function renderSettled(props: Partial<ConversationViewProps> & { items: readonly ConversationItem[] }, waiting?: readonly ConversationItem[]) {
   // The core's pending cards: those the items show waiting (or `waiting`'s, for a view that will show them).
   const pending = (waiting ?? props.items).flatMap((i) => (i.kind === "approval" && (i.state === undefined || i.state === "pending") ? [i.cardId] : []));
-  const r = renderView(props, mockRuntime({ cards: SEALED_CARDS, pending }));
+  const r = renderView(props, mockRuntime({ cards: SEALED_CARDS, access: ACCESS_CARDS, pending }));
   await act(() => settle(6));
   return { ...r, rerenderWith: async (p: typeof props) => { r.rerenderWith(p); await act(() => settle(6)); } };
 }
@@ -697,6 +700,35 @@ describe("approvals", () => {
     // Never the call's raw input, open or shut.
     expect(opened.querySelector('[data-slot="detail"]')).toBeNull();
     expect(screen.getByRole("button", { name: "Show less" }).getAttribute("aria-expanded")).toBe("true");
+  });
+
+  test("cards about an app stay whole beside other waiting cards, two at most, and take no large card's room", async () => {
+    const unitsOf = (el: HTMLElement) => [...el.querySelectorAll(".cl-conv__stack > .cl-conv__unit")].map((u) => [u.hasAttribute("data-keeps"), u.hasAttribute("data-small")]);
+    const countOf = (el: HTMLElement) => el.querySelector(".cl-conv__stack")?.getAttribute("data-count");
+    const one = APP_ACCESS.find((i) => i.kind === "approval")!, large = APPROVAL_PENDING.find((i) => i.kind === "approval")!;
+    const app = (n: number) => ({ ...one, id: `app-${n}`, cardId: APP_CARD });
+    const mixed = await renderSettled({ items: [large, app(1), app(2)] });
+    expect(unitsOf(mixed.container)).toEqual([[true, false], [true, true], [true, true]]);
+    expect(countOf(mixed.container)).toBe("1");
+    mixed.unmount();
+    const many = await renderSettled({ items: [app(1), app(2), app(3), app(4)] });
+    expect(unitsOf(many.container)).toEqual([[true, true], [true, true], [true, false], [false, false]]);
+    expect(countOf(many.container)).toBe("2");
+  });
+
+  test("a card about an app is small: its one line and Always allow; the other answers come with More options, in the engine's order", async () => {
+    const { container } = await renderSettled({ items: APP_ACCESS });
+    const card = () => sealedCardIn(container, APP_CARD)!;
+    expect(framesOf(card(), "field")).toEqual(["summary"]);
+    expect(framesOf(card(), "button")).toEqual(["always"]);
+    expect(sealedWords(card())).toContain("Allow Alpha to use Notebook?");
+    expect(sealedWords(card())).toContain("Always allow counts for all bots and agents.");
+    const more = screen.getByRole("button", { name: "More options" });
+    expect(more.getAttribute("aria-expanded")).toBe("false");
+    await act(async () => { fireEvent.click(more); await settle(6); });
+    expect(framesOf(card(), "button")).toEqual(["always", "session", "once", "refuse"]);
+    expect(more.getAttribute("aria-expanded")).toBe("true");
+    expect(container.textContent).not.toContain("Show everything this approves");
   });
 
   test("a plugin's confirm and a sign-in link have no such control", async () => {

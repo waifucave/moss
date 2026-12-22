@@ -1,0 +1,96 @@
+// The apps OpenSky asked about, in the one settings list: rows only once the person answered a card, each with its three answers,
+// changed at once here and from another environment, their icons through their own call, and a bot's change that always asks.
+import { describe, expect, test } from "bun:test";
+import { LINK_FEATURE_SETTINGS, LINK_FEATURE_SETTINGS_ICON, type AppAccessAnswer } from "@waifucave/moss-protocol";
+import type { ApprovalRequest } from "../../src/contracts/approval-broker";
+import { settingsTools } from "../../src/settings-list/bot-tools";
+import { APP_ROWS_MAX, type SettingsSources } from "../../src/settings-list/entries";
+import { SettingsList } from "../../src/settings-list/service";
+
+const SELF = "a".repeat(32), BETA = "b".repeat(32);
+type Row = { row: string; name: string; answer: AppAccessAnswer; at: number };
+
+function world(rows: Row[], o: { betaOnline?: boolean; betaFeatures?: string[] } = {}) {
+  const requests: [string, unknown][] = [];
+  const sources: SettingsSources = {
+    self: () => ({ name: "Studio", device: SELF, os: "macos", level: "ask-risky" }), mainName: () => "Studio",
+    call: async () => ({}), setLevel: async () => {}, attach: () => undefined, setAttach: async () => {}, pluginsWithSettings: () => [], storedKeys: async () => [], botsHere: async () => [],
+    apps: () => rows, setApp: (row, answer) => { rows.find((r) => r.row === row)!.answer = answer; }, appIcon: (row) => (row === "opensky:com.apple.TextEdit" ? "aWNvbg==" : null),
+  };
+  const events: string[][] = [];
+  const list = new SettingsList({
+    sources, computers: () => [{ name: "Studio", device: SELF, self: true, online: true }, { name: "Beta", device: BETA, self: false, online: o.betaOnline ?? true }],
+    peerFeatures: () => o.betaFeatures ?? [LINK_FEATURE_SETTINGS, LINK_FEATURE_SETTINGS_ICON],
+    request: async (_device, method, params) => { requests.push([method, params]); return { png: "YmV0YQ==" }; },
+    store: { read: () => ({}), write: () => {} }, emit: (e) => events.push(e.ids), now: () => 1,
+  });
+  const app = { kind: "app" } as const;
+  const shown = async () => (await list.list(app, "Studio"))[0]!.entries.filter((e) => e.section === "opensky");
+  return { list, app, shown, requests, events };
+}
+const rows = (): Row[] => [
+  { row: "opensky:foreground", name: "Your mouse and keyboard", answer: "ask", at: 0 }, { row: "opensky:browser-extension", name: "Your own browser", answer: "refuse", at: 2 },
+  { row: "opensky:com.apple.TextEdit", name: "TextEdit", answer: "always", at: 1 },
+];
+
+describe("the apps in the settings list", () => {
+  test("nothing before the first answer; then the rows in their order, each with its three answers, for both apps and this environment", async () => {
+    expect(await world([]).shown()).toEqual([]);
+    const shown = await world(rows()).shown();
+    expect(shown.map((e) => [e.id, e.title, e.value])).toEqual([
+      ["opensky:foreground", "Your mouse and keyboard", "ask"], ["opensky:browser-extension", "Your own browser", "refuse"], ["opensky:com.apple.TextEdit", "TextEdit", "always"],
+    ]);
+    expect(shown[0]).toMatchObject({ kind: "choice", belongs: "computer", change: "yes", apps: ["moss", "moss-code"], choices: [{ value: "always", title: "Always allow" }, { value: "ask", title: "Ask" }, { value: "refuse", title: "Refuse" }] });
+  });
+
+  test("a change is kept at once and said to every open Settings, from the app, a phone and another environment", async () => {
+    const w = world(rows());
+    await w.shown();
+    const set = async (who: Parameters<SettingsList["set"]>[0], value: string) => (await w.list.set(who, { computer: "Studio", id: "opensky:com.apple.TextEdit", value })).entry.value;
+    expect(await set(w.app, "refuse")).toBe("refuse");
+    expect(await set({ kind: "phone", device: BETA } as never, "ask")).toBe("ask");
+    expect((await w.list.peerSet({ id: "opensky:com.apple.TextEdit", value: "always" }, BETA)).entry.value).toBe("always");
+    expect(w.events.flat().filter((id) => id === "opensky:com.apple.TextEdit").length).toBeGreaterThanOrEqual(3);
+    await expect(w.list.set(w.app, { computer: "Studio", id: "opensky:com.apple.TextEdit", value: "sometimes" })).rejects.toThrow("takes one of");
+    await expect(w.list.set(w.app, { computer: "Studio", id: "opensky:com.example.new", value: "always" })).rejects.toThrow("There is no setting");
+  });
+
+  test("the list holds the newest answers when there are more than it takes", async () => {
+    const many = [rows()[0]!, ...Array.from({ length: 90 }, (_, i) => ({ row: `opensky:com.example.app${i}`, name: `App ${i}`, answer: "always" as const, at: i + 1 }))];
+    const ids = (await world(many).shown()).map((e) => e.id);
+    expect(ids).toHaveLength(APP_ROWS_MAX + 1);
+    expect(ids).toContain("opensky:foreground");
+    expect(ids).toContain("opensky:com.example.app89");
+    expect(ids).not.toContain("opensky:com.example.app0");
+  });
+
+  test("an icon comes from the environment that owns the row; none from one that is off or older, and the row stays", async () => {
+    const w = world(rows());
+    expect(await w.list.icon({ computer: "Studio", id: "opensky:com.apple.TextEdit" })).toBe("aWNvbg==");
+    expect(await w.list.icon({ computer: "Studio", id: "opensky:foreground" })).toBeNull();
+    expect(await w.list.icon({ computer: "Beta", id: "opensky:com.apple.Notes" })).toBe("YmV0YQ==");
+    expect(w.requests).toEqual([["settings.icon", { id: "opensky:com.apple.Notes" }]]);
+    expect(await world(rows(), { betaOnline: false }).list.icon({ computer: "Beta", id: "x" })).toBeNull();
+    expect(await world(rows(), { betaFeatures: [LINK_FEATURE_SETTINGS] }).list.icon({ computer: "Beta", id: "x" })).toBeNull();
+    expect(await w.list.peerIcon({ id: "opensky:com.apple.TextEdit" })).toEqual({ png: "aWNvbg==" });
+  });
+});
+
+test("MOSS asked in a chat to always allow an app asks the person on a card first; taking an answer back doesn't", async () => {
+  const w = world([{ row: "opensky:com.apple.TextEdit", name: "TextEdit", answer: "ask", at: 1 }]);
+  const asked: ApprovalRequest[] = [];
+  let yes = false;
+  const set = settingsTools({
+    list: w.list, bot: "alpha", session: "s_alpha", home: "/nowhere", origin: () => "user", granted: () => true, routines: () => undefined, step: async () => ({}), dispatch: async () => ({}),
+    request: async (r) => { asked.push(r); return yes; },
+  }).find((t) => t.name === "SettingsSet")!;
+  const to = (value: string) => set.run({ id: "opensky:com.apple.TextEdit", value });
+  expect((await to("always")).isError).toBe(true);
+  expect((await w.shown())[0]!.value).toBe("ask");
+  yes = true;
+  expect((await to("always")).isError).toBe(false);
+  expect((await w.shown())[0]!.value).toBe("always");
+  expect(asked.map((r) => (r.fields.title as { text: string }).text)).toEqual(["Always allow this app?", "Always allow this app?"]);
+  expect((await to("refuse")).isError).toBe(false);
+  expect(asked).toHaveLength(2);
+});

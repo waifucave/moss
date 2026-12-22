@@ -601,15 +601,21 @@ final class ViewModelTests: XCTestCase {
         let sent = await c.questionsAnswered.last?.answers
         XCTAssertEqual(sent?.count, 2, "both answers go in one answer")
 
-        // Two questions that read the same would share one answer: never answered here (an older engine may send one).
+        // Two questions that read the same share the engine's one entry for that text: it holds both answers, each by its place.
         let twice = AskQuestion(callId: "ask_twice", questions: [
             .init(text: "Continue?", options: [.init(label: "Yes"), .init(label: "No")]),
             .init(text: "Continue?", options: [.init(label: "Yes"), .init(label: "No")]),
         ])
-        XCTAssertFalse(twice.answerableHere)
+        XCTAssertTrue(twice.answerableHere)
         var t = QuestionDraft(twice)
-        t.toggle(0, in: 0); t.toggle(1, in: 1)
-        XCTAssertNil(t.answers, "no answer is made for it")
+        t.toggle(0, in: 0)
+        XCTAssertNil(t.answers, "the second still needs its answer")
+        t.toggle(1, in: 1)
+        XCTAssertEqual(t.answers, ["Continue?": "Question 1: Yes\nQuestion 2: No"])
+        var named = twice; named.questions[0].header = "Saturday"; named.questions[1].header = "Sunday"
+        var n = QuestionDraft(named)
+        n.toggle(0, in: 0); n.toggle(1, in: 1)
+        XCTAssertEqual(n.answers, ["Continue?": "Saturday: Yes\nSunday: No"])
     }
 
     /// A picture from the camera or the library is staged as the desktop stages one: unchanged when it fits a staging

@@ -17,7 +17,7 @@ import { spotInfo, STOCK_KEYS } from "../catalogs/spots";
 import type { EntryProps, UiComponent } from "../api/ui-api";
 import type { PluginApi, PointEntry, Unsubscribe } from "../api/plugin-api";
 import { configureLayer, LayerRoot, type ClientModule } from "./index";
-import { esc, SIZE_SCRIPT, sealedPage } from "../sealed-look";
+import { ACCESS_CARD_CSS, accessCardHtml, accessCardOf, esc, sealedEscape, SIZE_SCRIPT, sealedPage } from "../sealed-look";
 import type { LayerBridge, LayerMessage, MountContext, MountInfo, SpotEntryView, SpotItem, SpotView, UserSendTarget } from "./bridge";
 import type { StringTable } from "./strings";
 
@@ -90,6 +90,8 @@ export interface TestRuntime {
   /** What a card's sealed element says (a field's words, a button's label), as the app's sealed page would: each sealed
    *  frame then shows a page with that text (a `data:` URL; `sealedTextOf` reads it back). Undefined: an empty page. */
   sealedText?(cardId: string, element: string): string | undefined;
+  /** The app's icon on a card that asks whether it may be used (a small PNG, base64); its first letter without one. */
+  sealedIcon?(cardId: string): string | undefined;
   /** The host's OS, for `when.os` and the mount context. */
   os?: string;
   /** The rest of the mount context a part reads (`useMountContext`): the bot, the surface… */
@@ -305,8 +307,8 @@ export function sealedTextOf(frame: Element): string | undefined {
   if (!src.startsWith("data:text/html")) return undefined;
   const html = decodeURIComponent(src.slice(src.indexOf(",") + 1));
   const body = /<body[^>]*>([\s\S]*)<\/body>/.exec(html)?.[1] ?? "";
-  // The page is the app's own (`sealed-look.ts`): a field's words are in its text paragraph, a button's in its label.
-  const words = /<p class="text">([\s\S]*?)<\/p>/.exec(body)?.[1] ?? /<span class="label">([\s\S]*?)<\/span>/.exec(body)?.[1] ?? (/<[a-z]/i.test(body) ? "" : body);
+  // The page is the app's own (`sealed-look.ts`): a field's words are in its text paragraph, a button's in its label, a card's about an app in its question and its lines.
+  const words = /<p class="text">([\s\S]*?)<\/p>/.exec(body)?.[1] ?? ([...body.matchAll(/<p class="access-(?:ask|note)">([\s\S]*?)<\/p>/g)].map((m) => m[1]).join(" ") || undefined) ?? /<span class="label">([\s\S]*?)<\/span>/.exec(body)?.[1] ?? (/<[a-z]/i.test(body) ? "" : body);
   return words.replace(/&#(\d+);/g, (_m, n: string) => String.fromCharCode(Number(n))).replaceAll("&lt;", "<").replaceAll("&gt;", ">").replaceAll("&quot;", '"').replaceAll("&amp;", "&");
 }
 
@@ -633,12 +635,22 @@ export function setUpTestLayer(runtime: TestRuntime, root: { pluginId: string; e
       const text = runtime.sealedText?.(cardId, element) ?? "";
       // The page the app draws (`sealed-look.ts`: its tokens, its stylesheet, the field's size script), so a test or a gallery shows a sealed frame as the app does.
       const input = { cardId, token: "test", ...(tokens !== undefined ? { tokens } : {}) };
+      // Whether an app may be used: the app draws the icon, the question, the note and how far Always allow reaches in its one frame.
+      const about = runtime.approvals?.cards().find((c) => c.id === cardId);
+      if (element === "field:summary" && about?.access !== undefined) {
+        const note = runtime.sealedText?.(cardId, "field:reason");
+        const icon = runtime.sealedIcon?.(cardId);
+        const reach = runtime.sealedText?.(cardId, "say:always");
+        const said = accessCardOf({ access: about.access, ...(reach === undefined ? {} : { say: { always: reach } }), fields: { title: { type: "text", text }, ...(note === undefined ? {} : { reason: { type: "text", text: note } }) } });
+        return `data:text/html;charset=utf-8,${encodeURIComponent(sealedPage(input, `<style>${ACCESS_CARD_CSS}</style>${accessCardHtml(said!, { escape: sealedEscape, esc, ...(icon === undefined ? {} : { icon }) })}`, "seal-summary", true, SIZE_SCRIPT))}`;
+      }
       if (element.startsWith("field:")) return `data:text/html;charset=utf-8,${encodeURIComponent(sealedPage(input, `<p class="text">${esc(text)}</p>`, `seal-${element.slice(6)}`, true, SIZE_SCRIPT))}`;
       // A button: the approve or deny shape of the card's own option (the app's `buttonPage` says its size to the frame as below).
       const option = element.slice(7);
       const offered = runtime.approvals?.cards().find((c) => c.id === cardId)?.options.find((o) => o.id === option);
       const kind = offered?.kind === "deny" ? "deny" : "approve";
-      const button = `<button type="button" class="seal-button${offered?.remember === "always" ? " quiet" : ""}" data-option="${esc(option)}" data-kind="${kind}" aria-label="${esc(text)}"><span class="label">${esc(text)}</span></button>\n<p class="state" data-state="waiting" role="status"></p>`;
+      const quiet = offered?.remember === "always" || (offered?.more === true && kind === "approve");
+      const button = `<button type="button" class="seal-button${quiet ? " quiet" : ""}" data-option="${esc(option)}" data-kind="${kind}" aria-label="${esc(text)}"><span class="label">${esc(text)}</span></button>\n<p class="state" data-state="waiting" role="status"></p>`;
       const size = `(() => { const send = () => { const r = document.querySelector(".seal-button"); if (r === null) return; const q = r.getBoundingClientRect(); if (q.width <= 0 || q.height <= 0) return; try { parent.postMessage({ mossSealedSize: { width: Math.ceil(q.width), height: Math.ceil(q.height) } }, "*"); } catch (e) { /* no parent */ } }; addEventListener("DOMContentLoaded", () => { const r = document.querySelector(".seal-button"); if (r !== null) new ResizeObserver(send).observe(r); send(); }); })();`;
       return `data:text/html;charset=utf-8,${encodeURIComponent(sealedPage(input, button, `seal-${kind}`, true, size))}`;
     },

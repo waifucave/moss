@@ -96,6 +96,11 @@ object HostCalls {
         }
     }
 
+    /** The app's own icon (a small PNG) for its card and its row in Settings; null where the environment has none. */
+    fun appIcon(computer: String, row: String) = HostRequest("settings.icon", of("computer" to computer, "id" to row)) { o, _ ->
+        (o.opt("png") as? String)?.takeIf { it.length <= 96_000 && it.startsWith("iVBORw0KGgo") }?.let { runCatching { java.util.Base64.getDecoder().decode(it) }.getOrNull() }
+    }
+
     val plugins get() = HostRequest("plugin.list") { o, visible ->
         o.rows("plugins").mapNotNull { r ->
             val id = r.text("id")?.takeIf { visible(it) == it } ?: return@mapNotNull null

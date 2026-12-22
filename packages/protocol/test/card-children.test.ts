@@ -13,7 +13,7 @@ describe("a label as one line", () => {
   });
   test("a protocol Text is read by its English line; one with none has no words", () => {
     expect(childLine({ en: "Mail" })).toBe("Mail");
-    expect(drawChildren([kid("a", { fr: "Courrier" })])).toMatchObject({ drawn: false });
+    expect(drawChildren([kid("a", { fr: "Courrier" })])).toMatchObject({ drawn: true, children: [{ line: "a" }] });
   });
 });
 
@@ -22,9 +22,9 @@ describe("what is drawn", () => {
     expect(drawChildren(undefined)).toEqual({ drawn: true, children: [], cut: false });
     expect(drawChildren([kid("a", "A", true), kid("b", "B", false)])).toEqual({ drawn: true, children: [{ id: "a", line: "A", checked: true }, { id: "b", line: "B", checked: false }], cut: false });
   });
-  test("names that differ only in the spaces around or between words read the same", () => {
-    expect(drawChildren([kid("a", "Mail"), kid("b", "  Mail ")])).toMatchObject({ drawn: false });
-    expect(drawChildren([kid("a", "Send mail"), kid("b", "Send   mail")])).toMatchObject({ drawn: false });
+  test("names that differ only in the spaces around or between words read the same: their ids tell them apart", () => {
+    expect(drawChildren([kid("a", "Mail"), kid("b", "  Mail ")])).toMatchObject({ drawn: true, children: [{ line: "Mail (a)" }, { line: "  Mail  (b)" }] });
+    expect(drawChildren([kid("a", "Send mail"), kid("b", "Send   mail"), kid("c", "Read")])).toMatchObject({ drawn: true, children: [{ line: "Send mail (a)" }, { line: "Send   mail (b)" }, { line: "Read" }] });
     expect(drawChildren([kid("a", "Send mail"), kid("b", "Send male")])).toMatchObject({ drawn: true });
   });
   test("a name too long to be on screen whole is not drawn; one at the cap is", () => {
@@ -36,12 +36,12 @@ describe("what is drawn", () => {
     expect(drawChildren(n(CHILDREN_CUT_ITEMS))).toMatchObject({ drawn: true, cut: false });
     expect(drawChildren(n(CHILDREN_CUT_ITEMS + 1))).toMatchObject({ drawn: true, cut: true });
   });
-  test("repeated ids, repeated labels (also once one-lined), a box with no label or no id: not drawn", () => {
+  test("repeated labels (also once one-lined) carry their ids, a box with no label goes by its id", () => {
+    expect(drawChildren([kid("a", "x\ny"), kid("b", "x\ry")])).toMatchObject({ drawn: true, children: [{ line: "x ⏎ y (a)" }, { line: "x ⏎ y (b)" }] });
+    expect(drawChildren([kid("a", ""), kid("b", " \n ")])).toMatchObject({ drawn: true, children: [{ line: "a" }, { line: "b" }] });
+  });
+  test("repeated ids, or a box with no id: not drawn", () => {
     expect(drawChildren([kid("a", "A"), kid("a", "B")])).toMatchObject({ drawn: false });
-    expect(drawChildren([kid("a", "Same"), kid("b", "Same")])).toMatchObject({ drawn: false });
-    expect(drawChildren([kid("a", "x\ny"), kid("b", "x\ry")])).toMatchObject({ drawn: false });
-    expect(drawChildren([kid("a", ""), kid("b", "B")])).toMatchObject({ drawn: false });
-    expect(drawChildren([kid("a", " \n "), kid("b", "B")])).toMatchObject({ drawn: false });
     expect(drawChildren([kid("", "A")])).toMatchObject({ drawn: false });
     expect(drawChildren("nope")).toMatchObject({ drawn: false });
   });
@@ -59,7 +59,7 @@ describe("the ticks that are signed", () => {
     expect(checkTicks(undefined, "approve", ["a"])).toMatchObject({ ok: false });
   });
   test("a card whose boxes can't be drawn can be denied but never approved", () => {
-    const bad = [kid("a", "Same"), kid("b", "Same")];
+    const bad = [kid("a", "One"), kid("a", "Two")];
     expect(checkTicks(bad, "approve", ["a"])).toMatchObject({ ok: false });
     expect(checkTicks(bad, "approve", undefined)).toMatchObject({ ok: false });
     expect(checkTicks(bad, "deny", undefined)).toEqual({ ok: true });

@@ -8,6 +8,8 @@ import android.graphics.BitmapFactory
 import android.view.SurfaceHolder
 import android.view.SurfaceView
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -97,6 +99,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlin.math.abs
 import kotlin.math.max
+import kotlin.math.min
 import kotlin.math.roundToInt
 import kotlin.math.sqrt
 
@@ -213,44 +216,90 @@ fun ScreenWatchScreen(model: ScreenWatchModel, computerName: String, displays: L
         val turn = { activity?.requestedOrientation = if (wide) ActivityInfo.SCREEN_ORIENTATION_SENSOR_PORTRAIT else ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE }
         WholePhone(wide)
         // The picture keeps its place in the page when the phone is turned, so its surface and the keyboard stay.
-        val room = remember(model) { movableContentOf<Boolean, Color> { keys, ground -> ScreenRoom(model, computerName, keys, ground) } }
+        val scale = remember(model) { mutableDoubleStateOf(1.0) }
+        val room = remember(model) { movableContentOf<Boolean, Color, () -> Unit> { keys, ground, onWork -> ScreenRoom(model, computerName, keys, ground, onWork) { scale.doubleValue = it } } }
+        val display = model.display.size
         if (wide) MossTheme(dark = true) {
-            Column(Modifier.fillMaxSize().background(Color.Black).windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal)).imePadding()) {
-                Box(Modifier.weight(1f).fillMaxWidth()) {
-                    room(typing, Color.Black)
-                    // Beside the picture, or in one row while the keyboard leaves no height for them.
-                    val controls: @Composable () -> Unit = {
-                        RoundButton(MossIcon.Close.vector, "Done", onClick = onDone)
-                        if (model.canControl) ScreenButtons(model, displays, onShow, typing, turn) { typing = it }
-                    }
-                    if (typing) Row(Modifier.align(Alignment.TopEnd).padding(8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) { controls() }
-                    else Column(Modifier.align(Alignment.TopEnd).padding(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) { controls() }
-                    Column(Modifier.align(Alignment.BottomCenter).padding(8.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                        ScreenStatus(model)
-                        ScreenNote(model)
+            // The buttons that lie over the picture's edge are there.
+            var over by remember { mutableStateOf(true) }
+            val d = LocalDensity.current
+            val cut = WindowInsets.displayCutout
+            val side = with(d) {
+                ScreenSide.of(Dim(maxWidth.value.toDouble(), maxHeight.value.toDouble()), cut.getLeft(d, LayoutDirection.Ltr).toDp().value.toDouble(), cut.getRight(d, LayoutDirection.Ltr).toDp().value.toDouble(), display)
+            }
+            val column: @Composable (Modifier) -> Unit = { at ->
+                Column(at.fillMaxHeight(), Arrangement.spacedBy(8.dp, Alignment.CenterVertically), Alignment.CenterHorizontally) {
+                    RoundButton(MossIcon.Close.vector, "Done", onClick = onDone)
+                    if (model.canControl) {
+                        KeyboardButton(typing) { typing = it }
+                        // While he types only what the little height needs.
+                        if (!typing) ScreenButtons(model, displays, onShow, turn)
                     }
                 }
-                if (model.canControl && typing) ScreenKeyRow(model)
+            }
+            CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+                Column(Modifier.fillMaxSize().background(Color.Black).imePadding()) {
+                    Row(Modifier.weight(1f).fillMaxWidth()) {
+                        if (side.beside && side.onLeft) column(Modifier.width(side.left.dp)) else Spacer(Modifier.width(side.left.dp))
+                        Box(Modifier.weight(1f).fillMaxHeight()) {
+                            room(typing, Color.Black) { over = false }
+                            if (!side.beside) {
+                                val edge = if (side.onLeft) Alignment.CenterStart else Alignment.CenterEnd
+                                androidx.compose.animation.AnimatedVisibility(over, Modifier.align(edge), enter = fadeIn(), exit = fadeOut()) { column(Modifier.padding(8.dp)) }
+                                if (!over) EdgeTap(Modifier.align(edge)) { over = true }
+                            }
+                            Column(Modifier.align(Alignment.BottomCenter).padding(8.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                                if (model.state != ScreenWatchModel.State.Live) ScreenStatus(model)
+                                ScreenNote(model)
+                            }
+                        }
+                        if (side.beside && !side.onLeft) column(Modifier.width(side.right.dp)) else Spacer(Modifier.width(side.right.dp))
+                    }
+                    if (model.canControl && typing) ScreenKeyRow(model)
+                }
             }
         } else Column(Modifier.fillMaxSize().systemBarsPadding().imePadding()) {
             ScreenHeader(computerName, onDone)
-            Column(Modifier.weight(1f).fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(10.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+            Column(Modifier.weight(1f).fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(12.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                 if (model.relayed) {
                     Text(ScreenWatchModel.relayWords, style = MossType.footnote, color = c.secondary, modifier = Modifier.fillMaxWidth().testTag("screen-relay-note"))
                 }
                 model.computerNotice?.let {
                     Text(it, style = MossType.footnote, color = c.secondary, modifier = Modifier.fillMaxWidth().testTag("screen-notice"))
                 }
-                Box(Modifier.weight(1f).fillMaxWidth().clip(RoundedCornerShape(8.dp))) { room(typing, c.softButton) }
+                // The picture alone near the top, as high as it is, with its buttons under it; made larger it takes what height there is.
+                Box(Modifier.weight(1f, fill = false).fillMaxWidth().pictureHeight(display) { scale.doubleValue }.clip(RoundedCornerShape(8.dp))) { room(typing, Color.Transparent) {} }
                 ScreenStatus(model)
                 if (model.canControl) {
-                    if (typing) ScreenKeyRow(model) else ScreenHelp(model)
-                    Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) { ScreenButtons(model, displays, onShow, typing, turn) { typing = it } }
+                    Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                        KeyboardButton(typing) { typing = it }
+                        ScreenButtons(model, displays, onShow, turn)
+                    }
+                    if (!typing) ScreenHelp(model)
                 }
                 ScreenNote(model)
             }
+            if (model.canControl && typing) Box(Modifier.padding(horizontal = 12.dp, vertical = 8.dp)) { ScreenKeyRow(model) }
         }
     }
+}
+
+/** As high as the display's shape makes it at this width, times how much larger the person made it, and never higher than there is room. */
+private fun Modifier.pictureHeight(display: Dim, scale: () -> Double) = layout { measurable, c ->
+    val wanted = if (display.width > 0) c.maxWidth * display.height / display.width * scale() else c.maxHeight.toDouble()
+    val high = min(c.maxHeight.toDouble(), max(1.0, wanted)).roundToInt()
+    val p = measurable.measure(Constraints.fixed(c.maxWidth, high))
+    layout(p.width, p.height) { p.place(0, 0) }
+}
+
+/** Where the buttons were: a tap at the edge brings them back. */
+@Composable
+private fun EdgeTap(modifier: Modifier, onTap: () -> Unit) {
+    Box(
+        modifier.fillMaxHeight().width(16.dp).clickable(interactionSource = null, indication = null, onClickLabel = null, onClick = onTap)
+            .testTag("screen-edge").semantics { contentDescription = "Show the buttons" },
+        contentAlignment = Alignment.Center,
+    ) { Box(Modifier.size(4.dp, 40.dp).background(Color.White.copy(alpha = 0.45f), CircleShape)) }
 }
 
 // The phone on its side
@@ -274,9 +323,12 @@ private fun WholePhone(on: Boolean) {
 
 // The picture
 
-/** The room for the picture, and in it the picture as large as the person made it. The whole room takes touches, beside the picture too. */
+/**
+ * The room for the picture, and in it the picture as large as the person made it. The whole room takes touches, beside the picture too; [onWork] hears of each,
+ * and [onScale] of how much larger the picture is than it fits.
+ */
 @Composable
-private fun ScreenRoom(model: ScreenWatchModel, computerName: String, typing: Boolean, ground: Color) {
+private fun ScreenRoom(model: ScreenWatchModel, computerName: String, typing: Boolean, ground: Color, onWork: () -> Unit, onScale: (Double) -> Unit) {
     var zoom by remember { mutableStateOf(ScreenZoom()) }
     val margin = with(LocalDensity.current) { 80.dp.toPx() }.toDouble()
     val display = model.display.size
@@ -291,7 +343,12 @@ private fun ScreenRoom(model: ScreenWatchModel, computerName: String, typing: Bo
             ScreenPictureArea(model, computerName)
             ScreenCursor(model)
         }
-        ScreenTouchSurface(model.canControl, model.framesShown > 0, Modifier.fillMaxSize().testTag("screen-touches"), { factor, at, by -> zoom = zoom.pinch(factor, at, by) }) { g, _ ->
+        ScreenTouchSurface(model.canControl, model.framesShown > 0, Modifier.fillMaxSize().testTag("screen-touches"), { factor, at, by ->
+            onWork()
+            zoom = zoom.pinch(factor, at, by)
+            onScale(zoom.scale)
+        }) { g, _ ->
+            onWork()
             model.handle(zoom.onPicture(g), zoom.size)
             if (!model.directTouch) zoom = zoom.follow(model.pointer.position, display, margin)
         }
@@ -410,13 +467,17 @@ private fun ScreenHelp(model: ScreenWatchModel) {
     )
 }
 
-/** The keyboard, turning, the computer's other displays, and direct touch. */
 @Composable
-private fun ScreenButtons(model: ScreenWatchModel, displays: List<ComputerDisplay>, onShow: (ComputerDisplay) -> Unit, typing: Boolean, turn: () -> Unit, setTyping: (Boolean) -> Unit) {
+private fun KeyboardButton(typing: Boolean, setTyping: (Boolean) -> Unit) {
+    Box(Modifier.testTag("screen-keyboard")) { RoundButton((if (typing) MossIcon.HideKeyboard else MossIcon.Keyboard).vector, if (typing) "Hide keyboard" else "Keyboard") { setTyping(!typing) } }
+}
+
+/** Turning, the computer's other displays, and direct touch. */
+@Composable
+private fun ScreenButtons(model: ScreenWatchModel, displays: List<ComputerDisplay>, onShow: (ComputerDisplay) -> Unit, turn: () -> Unit) {
     val c = MossTheme.colors
     var choosing by remember { mutableStateOf(false) }
     var more by remember { mutableStateOf(false) }
-    Box(Modifier.testTag("screen-keyboard")) { RoundButton((if (typing) MossIcon.HideKeyboard else MossIcon.Keyboard).vector, if (typing) "Hide keyboard" else "Keyboard") { setTyping(!typing) } }
     RoundButton(MossIcon.RotateDevice.vector, "Turn the picture", onClick = turn)
     if (displays.size > 1) Box {
         RoundButton(MossIcon.Monitor.vector, "Display") { choosing = true }

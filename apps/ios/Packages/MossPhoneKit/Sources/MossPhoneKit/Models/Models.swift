@@ -266,209 +266,6 @@ public struct SessionRow: Identifiable, Codable, Hashable, Sendable {
     }
 }
 
-// MARK: Cards
-
-/// A sealed field's content (`SealedValue`). The phone draws what the card hash covers and cuts nothing silently.
-public enum SealedValue: Codable, Hashable, Sendable {
-    case text(String)
-    case code(String, language: String?)
-    case list([String])
-    case rows([Row])
-    public struct Row: Codable, Hashable, Sendable {
-        public var label: String
-        public var value: String
-        public init(label: String, value: String) { self.label = label; self.value = value }
-    }
-
-    private enum Keys: String, CodingKey { case type, text, code, language, items, rows }
-    public init(from decoder: Decoder) throws {
-        let c = try decoder.container(keyedBy: Keys.self)
-        switch try c.decode(String.self, forKey: .type) {
-        case "text": self = .text(try c.decode(String.self, forKey: .text))
-        case "code": self = .code(try c.decode(String.self, forKey: .code), language: try c.decodeIfPresent(String.self, forKey: .language))
-        case "list": self = .list(try c.decode([String].self, forKey: .items))
-        case "rows": self = .rows(try c.decode([Row].self, forKey: .rows))
-        default: throw DecodingError.dataCorruptedError(forKey: .type, in: c, debugDescription: "unknown sealed field type")
-        }
-    }
-    public func encode(to encoder: Encoder) throws {
-        var c = encoder.container(keyedBy: Keys.self)
-        switch self {
-        case .text(let t): try c.encode("text", forKey: .type); try c.encode(t, forKey: .text)
-        case .code(let s, let l): try c.encode("code", forKey: .type); try c.encode(s, forKey: .code); try c.encodeIfPresent(l, forKey: .language)
-        case .list(let i): try c.encode("list", forKey: .type); try c.encode(i, forKey: .items)
-        case .rows(let r): try c.encode("rows", forKey: .type); try c.encode(r, forKey: .rows)
-        }
-    }
-}
-
-/// A sealed button. The label is a plain string or a map by language on the wire; the phone keeps the one it shows.
-public struct CardOption: Codable, Hashable, Identifiable, Sendable {
-    public enum Kind: String, Codable, Sendable { case approve, deny }
-    public var id: String
-    public var kind: Kind
-    public var label: String
-    public var rememberAlways: Bool
-
-    public init(id: String, kind: Kind, label: String, rememberAlways: Bool = false) {
-        self.id = id; self.kind = kind; self.label = label; self.rememberAlways = rememberAlways
-    }
-    private enum Keys: String, CodingKey { case id, kind, label, remember }
-    public init(from decoder: Decoder) throws {
-        let c = try decoder.container(keyedBy: Keys.self)
-        id = try c.decode(String.self, forKey: .id)
-        kind = try c.decode(Kind.self, forKey: .kind)
-        if let s = try? c.decode(String.self, forKey: .label) {
-            label = s
-        } else {
-            let map = try c.decode([String: String].self, forKey: .label)
-            let preferred = Locale.preferredLanguages.first.map { String($0.prefix(2)) } ?? "en"
-            label = map[preferred] ?? map["en"] ?? map.values.sorted().first ?? id
-        }
-        rememberAlways = (try c.decodeIfPresent(String.self, forKey: .remember)) == "always"
-    }
-    public func encode(to encoder: Encoder) throws {
-        var c = encoder.container(keyedBy: Keys.self)
-        try c.encode(id, forKey: .id); try c.encode(kind, forKey: .kind); try c.encode(label, forKey: .label)
-        if rememberAlways { try c.encode("always", forKey: .remember) }
-    }
-}
-
-/// A pending card (`Card`). `hash` is what the answer is signed over; the client keeps it with the card.
-public struct Card: Identifiable, Codable, Hashable, Sendable {
-    public var id: String
-    public var kind: String
-    public var computer: String?
-    public var session: String?
-    public var bot: String?
-    public var origin: String?
-    public var issuedAt: Int64
-    public var expiresAt: Int64
-    public var hash: String
-    public var fields: [String: SealedValue]
-    public var options: [CardOption]
-    /// A plugin OK's checkboxes (`children`), one per child plugin (and its parts beside its bot): drawn on the card, and
-    /// the ticked ones go with the answer (signed with it), as the desktop's card does.
-    public var children: [Child]?
-    public struct Child: Codable, Hashable, Sendable {
-        public var id: String
-        public var label: String
-        public var checked: Bool
-        public init(id: String, label: String, checked: Bool) { self.id = id; self.label = label; self.checked = checked }
-        /// A checkbox's label as one line: every line break (and line or paragraph separator) shown as a visible ⏎, so
-        /// a label can never draw what looks like a second checkbox under the first ("Calendar\n☐ Send email as you").
-        public static func oneLine(_ label: String) -> String {
-            var out = ""
-            for s in label.unicodeScalars {
-                switch s.value {
-                case 0x0A, 0x0B, 0x0C, 0x0D, 0x85, 0x2028, 0x2029: out += " ⏎ "
-                default: out.unicodeScalars.append(s)
-                }
-            }
-            return out
-        }
-        /// How two labels are compared for reading the same: as drawn (one line, the visible-text rule), spaces and line
-        /// breaks at either end dropped.
-        static func compared(_ label: String) -> String {
-            oneLine(Sealed.visible(label).trimmingCharacters(in: .whitespacesAndNewlines)).trimmingCharacters(in: .whitespaces)
-        }
-        private enum Keys: String, CodingKey { case id, label, checked }
-        /// The label is the protocol's `Text`: a string, or one per language (English first, else the first in order).
-        public init(from decoder: Decoder) throws {
-            let c = try decoder.container(keyedBy: Keys.self)
-            id = try c.decode(String.self, forKey: .id)
-            checked = try c.decode(Bool.self, forKey: .checked)
-            if let s = try? c.decode(String.self, forKey: .label) { label = s }
-            else {
-                let byLanguage = try c.decode([String: String].self, forKey: .label)
-                guard let s = byLanguage["en"] ?? byLanguage.keys.sorted().first.flatMap({ byLanguage[$0] }) else {
-                    throw DecodingError.dataCorruptedError(forKey: .label, in: c, debugDescription: "a label with no text")
-                }
-                label = s
-            }
-        }
-    }
-
-    public init(id: String, kind: String, computer: String? = nil, session: String? = nil, bot: String? = nil,
-                origin: String? = nil, issuedAt: Int64, expiresAt: Int64, hash: String,
-                fields: [String: SealedValue], options: [CardOption], children: [Child]? = nil) {
-        self.id = id; self.kind = kind; self.computer = computer; self.session = session; self.bot = bot
-        self.origin = origin; self.issuedAt = issuedAt; self.expiresAt = expiresAt; self.hash = hash
-        self.fields = fields; self.options = options; self.children = children
-    }
-
-    public var title: String { text("title") ?? "Needs your answer" }
-    /// The protocol's sealed field names (`CARD_FIELD_NAMES`, approvals.ts), in its order: a card is drawn with every one it carries.
-    public static let fieldNames = ["title", "what", "command", "computer", "risk", "reason", "source", "host", "paths", "detail", "expires", "rule"]
-    /// The fields drawn under the heading (title and what), in the protocol's order.
-    public static var bodyFields: [String] { fieldNames.filter { $0 != "title" && $0 != "what" } }
-    /// The phone can draw all of it: every field it carries is one the phone draws, the heading's two are text, each
-    /// checkbox has a label and its own id, and it isn't too large to read on a phone. Otherwise it is answered on the
-    /// computer (no buttons here). An unknown sealed field is never drawn: such a card always goes to the computer.
-    public var drawnWhole: Bool {
-        fields.keys.allSatisfy(Card.fieldNames.contains)
-            && fields["title"].map { if case .text = $0 { return true } else { return false } } ?? true
-            && fields["what"].map { if case .text = $0 { return true } else { return false } } ?? true
-            && (children ?? []).allSatisfy { !$0.id.isEmpty && !$0.label.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
-            && Set((children ?? []).map(\.id)).count == (children ?? []).count
-            // Two checkboxes that read the same can't be told apart on the phone (spaces at either end don't tell them
-            // apart either): answered on the computer.
-            && Set((children ?? []).map { Card.Child.compared($0.label) }).count == (children ?? []).count
-            // A label too long to be on screen whole at the largest text size: answered on the computer.
-            && (children ?? []).allSatisfy { Card.Child.oneLine(Sealed.visible($0.label)).count <= Cut.checkboxLabel }
-            && characters <= Card.tooLargeCharacters
-    }
-
-    /// How much a field shows before it is cut (and says so, offering the rest in place).
-    public enum Cut {
-        public static let text = 600
-        public static let code = 800
-        public static let items = 8
-        /// A checkbox's label, drawn whole (never cut): at the largest text size about 120 characters still fit on a
-        /// phone's screen with the box; a longer one sends the card to the computer.
-        public static let checkboxLabel = 120
-    }
-    /// A card with more text than this is too long to read on a phone: answered on the computer.
-    public static let tooLargeCharacters = 40_000
-    var characters: Int {
-        fields.values.reduce(0) { n, v in
-            switch v {
-            case .text(let t): return n + t.count
-            case .code(let c, _): return n + c.count
-            case .list(let i): return n + i.reduce(0) { $0 + $1.count }
-            case .rows(let r): return n + r.reduce(0) { $0 + $1.label.count + $1.value.count }
-            }
-        } + (children ?? []).reduce(0) { $0 + $1.label.count }
-    }
-    /// The fields shown cut, which the person must open once before the card can be answered: what is approved is what was on screen.
-    public var cutFields: Set<String> {
-        var out = Set<String>()
-        for name in Card.bodyFields {
-            guard let v = fields[name] else { continue }
-            switch v {
-            case .text(let t): if name != "computer", Sealed.visible(t).count > Cut.text { out.insert(name) }
-            case .code(let c, _): if Sealed.visible(c).count > Cut.code { out.insert(name) }
-            case .list(let i): if i.count > Cut.items { out.insert(name) }
-            case .rows(let r): if r.count > Cut.items { out.insert(name) }
-            }
-        }
-        // The heading's `what` is cut like the rest (the title is short by its nature and drawn whole).
-        if case .text(let t)? = fields["what"], Sealed.visible(t).count > Cut.text { out.insert("what") }
-        // A plugin OK's checkboxes are cut like a list: more than eight, and the rest is opened and read before Allow.
-        if (children?.count ?? 0) > Cut.items { out.insert(Card.childrenField) }
-        return out
-    }
-    /// The name the checkboxes go by where a field's name would (opening them, reading them to their end).
-    public static let childrenField = "children"
-    /// The checkboxes ticked when the card arrived (the engine's own defaults).
-    public var checkedByDefault: Set<String> { Set((children ?? []).filter(\.checked).map(\.id)) }
-    public var what: String? { text("what") }
-    private func text(_ name: String) -> String? {
-        if case .text(let t)? = fields[name] { return t }
-        return nil
-    }
-}
-
 // MARK: Pairing and events
 
 /// The computer (active host) a phone is paired with.
@@ -624,7 +421,7 @@ public enum CardAnswerError: Error, Equatable, Sendable {
     case changed
     /// The computer turned the answer away for another reason, in its own (cleaned) words.
     case refused(String)
-    /// The phone can't draw the card whole (or the person hasn't opened every cut field): answered on the computer.
+    /// The card is broken (`Card.broken`), or the person hasn't opened every cut field: it isn't approved from here.
     case notShownWhole
 }
 
@@ -872,9 +669,9 @@ public struct AskQuestion: Identifiable, Hashable, Sendable {
     public var id: String { callId }
     /// The first question's text: what a caption or a log line names the call by.
     public var text: String { questions.first?.text ?? "" }
-    /// Each answer is keyed by its question's text, so two questions with one text would share one answer: such a call
-    /// (an older engine may still send one) is answered on the computer, never here.
-    public var answerableHere: Bool { !questions.isEmpty && Set(questions.map(\.text)).count == questions.count }
+    /// Whether there is anything to answer. Each answer is keyed by its question's text; two questions with one text share one entry,
+    /// which then holds both answers, each under its question's name (`QuestionDraft.answers`).
+    public var answerableHere: Bool { !questions.isEmpty }
     public init(callId: String, questions: [Part]) { self.callId = callId; self.questions = questions }
     /// A call asking one question.
     public init(callId: String, header: String? = nil, text: String, options: [Option], multiSelect: Bool = false) {

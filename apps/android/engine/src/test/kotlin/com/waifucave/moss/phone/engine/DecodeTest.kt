@@ -1,7 +1,6 @@
 package com.waifucave.moss.phone.engine
 
 import com.waifucave.moss.phone.model.*
-import com.waifucave.moss.phone.ui.drawable
 import java.io.File
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
@@ -50,16 +49,26 @@ class DecodeTest {
     }
 
     @Test
-    fun aCardWithAFieldThePhoneCantDrawIsShownWithoutButtonsAndAnUnreadableOptionDropsIt() {
-        val field = """{"id":"card_123456","kind":"tool","issuedAt":1,"fields":{"title":{"type":"hologram"}},"options":[{"id":"a","kind":"approve","label":"A"}]}"""
-        val kept = Decode.card(field, "x")!!
-        assertEquals(SealedValue.Unsupported, kept.fields["title"])
-        assertTrue(!kept.drawable())
-        val unnamed = """{"id":"card_123456","kind":"tool","issuedAt":1,"fields":{"newfield":{"type":"text","text":"t"}},"options":[{"id":"a","kind":"approve","label":"A"}]}"""
-        assertTrue(!Decode.card(unnamed, "x")!!.drawable())
-        val option = """{"id":"card_123456","kind":"tool","issuedAt":1,"fields":{},"options":[{"id":"a","kind":"maybe","label":"A"}]}"""
-        assertNull(Decode.card(option, "x"))
+    fun aQuestionAboutAnAppKeepsItsMarks() {
+        val json = """{"id":"card_123456","kind":"tool","access":"app","accessRow":"opensky:com.apple.TextEdit","issuedAt":1,"fields":{"title":{"type":"text","text":"Allow Alpha to use TextEdit?"}},"options":[{"id":"always","kind":"approve","label":"Always allow"},{"id":"refuse","kind":"deny","label":"Refuse","more":true}]}"""
+        val c = Decode.card(json, "x")!!
+        assertEquals("app" to "opensky:com.apple.TextEdit", c.access to c.accessRow)
+        assertEquals(listOf(false, true), c.options.map { it.more })
+        assertEquals("its marks are no fields", setOf("title"), c.fields.keys)
+    }
+
+    @Test
+    fun aShapeOrAnAnswerThePhoneHasNeverHeardOfIsReadAllTheSame() {
+        val json = """{"id":"card_123456","kind":"tool","issuedAt":1,"fields":{"title":{"type":"hologram"},"newfield":[1,true]},"options":[{"id":"a_b","kind":"maybe"}]}"""
+        val c = Decode.card(json, "x")!!
+        assertNull(c.broken)
+        assertEquals(SealedValue.Rows(listOf(SealedValue.Row("Type", "hologram"))), c.fields["title"])
+        assertEquals(SealedValue.ListOf(listOf("1", "Yes")), c.fields["newfield"])
+        assertEquals(listOf(CardOption("a_b", CardOption.Kind.other, "A b")), c.options)
+        // An answer with nothing to call it by: the card says so and is only ever refused.
+        assertEquals("One of its answers came without a name.", Decode.card(json.replace(""""id":"a_b",""", ""), "x")!!.broken)
         assertNull(Decode.card("not json", "x"))
+        assertNull(Decode.card("{}", "x"))
     }
 
     @Test
@@ -67,7 +76,7 @@ class DecodeTest {
         val card = fixture("card_requested")["card"]!!
         val c = Decode.card(card.toString(), "h") { "[$it]" }!!
         assertEquals("[Run a command?]", c.title)
-        assertEquals(SealedValue.Code("[rm -rf build/]", "[sh]"), c.fields["command"])
+        assertEquals(SealedValue.Code("[rm -rf build/]", "sh"), c.fields["command"])
         assertEquals("[Allow]", c.options[0].label)
         assertEquals("card_0a1b2c3d", c.id)
     }
@@ -85,17 +94,16 @@ class DecodeTest {
     }
 
     @Test
-    fun childrenAreReadAndAnUnreadableCardIsShownForTheComputer() {
+    fun childrenAreReadAndOneThatIsNoCardSaysSo() {
         val withChildren = """{"id":"card_123456","kind":"plugin-ok","issuedAt":1,"fields":{"title":{"type":"text","text":"T"}},"options":[{"id":"a","kind":"approve","label":"A"}],"children":[{"id":"c1","label":"Child","checked":true},{"id":"c2","label":{"fr":"Deux","en":"Two"},"checked":false}]}"""
         val c = Decode.card(withChildren, "h")!!
         assertEquals(listOf(CardChild("c1", "Child", true), CardChild("c2", "Two", false)), c.children)
         assertEquals(setOf("c1"), c.checkedByDefault)
-        assertTrue(c.drawable())
-        // A checkbox that can't be read drops the card (shown as one for the computer), never a box fewer.
-        val broken = withChildren.replace(""""checked":false""", """"checked":"no"""")
-        assertNull(Decode.card(broken, "h"))
+        assertNull(c.broken)
+        // A checkbox with nothing to call it by is said, never a box fewer in silence.
+        assertEquals("One of its boxes came without a name.", Decode.card(withChildren.replace(""""id":"c2",""", ""), "h")!!.broken)
         val u = Decode.unreadable("card_123456", "h", "luna", null)
-        assertTrue(!u.drawable())
+        assertNotNull(u.broken)
         assertTrue(u.options.isEmpty())
     }
 }

@@ -68,11 +68,11 @@ describe("the ticks an approve is signed with", () => {
 });
 
 describe("a card whose boxes can't be drawn whole", () => {
-  const same = { ...CARD, children: [kid("a", "Same"), kid("b", "Same")] };
+  const same = { ...CARD, children: [kid("a", "One"), kid("a", "Two")] };
   test("is never approved from the own card, and can be denied", () => {
     const a = own(same);
-    expect(answer(a.store, a.token, "approve", ["a"])).toMatchObject({ error: "two boxes read the same" });
-    expect(answer(a.store, a.token, "approve", undefined)).toMatchObject({ error: "two boxes read the same" });
+    expect(answer(a.store, a.token, "approve", ["a"])).toMatchObject({ error: "two boxes share an id" });
+    expect(answer(a.store, a.token, "approve", undefined)).toMatchObject({ error: "two boxes share an id" });
     expect(answer(a.store, a.token, "deny")).toMatchObject({ proof: { via: "device" } });
   });
 });

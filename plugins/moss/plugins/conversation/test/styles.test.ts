@@ -238,6 +238,9 @@ describe("the window's title bar over the view", () => {
     // Nothing scrolls or clips the card itself or the stack: their borders and corners are drawn whole.
     expect(decl(".cl-conv-approval__card", "overflow-y")).toBe("");
     expect(decl(".cl-conv__stack", "overflow-y")).toBe("");
+    // A card about an app is as tall as its line and its button: it isn't held to the floor, nor squeezed.
+    expect(decl(".cl-conv__stack > .cl-conv__unit[data-small]", "min-height")).toBe("0");
+    expect(decl(".cl-conv__stack > .cl-conv__unit[data-small]", "flex-shrink")).toBe("0");
     // A hairline between one card and the next.
     expect(decl(".cl-conv__stack > .cl-conv__unit + .cl-conv__unit", "border-top")).toBe("1px solid var(--moss-color-hairline)");
   });

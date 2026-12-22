@@ -282,15 +282,16 @@ private struct PhoneTabPreview<Choice: Hashable>: View {
                 if item.0 != selected {
                     Group {
                         if item.0 == shardChoice {
-                            ShardFrame(size: 48, time: nil).saturation(0)
+                            ShardFrame(size: 100, time: nil).saturation(0)
                         } else {
-                            Image(uiImage: item.2.template(side: 44, selectedTab: true)).renderingMode(.template)
+                            Image(uiImage: item.2.template(side: 96, selectedTab: true)).renderingMode(.template)
                         }
                     }
                     .foregroundStyle(.primary)
-                    .frame(width: 56, height: 56)
+                    .frame(width: 112, height: 112)
                     .opacity(0.14)
-                    .padding(.bottom, bottom)
+                    // The page ends above the tab row: as much again at the top puts the icon in the screen's middle.
+                    .padding(.top, bottom)
                     .id(hover.index)
                     .transition(.opacity)
                 }

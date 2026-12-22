@@ -311,12 +311,13 @@ export function project(events: readonly CoreEvent[], options: ProjectOptions = 
       }
       case "card_pending":
       case "card_requested": {
-        const card = e.card as { id: string; kind?: ApprovalItem["cardKind"]; computer?: string | null; options?: ApprovalItem["options"]; pluginId?: string; expiresAt?: number | null; issuedAt?: number } | undefined;
+        const card = e.card as { id: string; kind?: ApprovalItem["cardKind"]; access?: ApprovalItem["access"]; computer?: string | null; options?: ApprovalItem["options"]; pluginId?: string; expiresAt?: number | null; issuedAt?: number } | undefined;
         if (!card?.id || byId.has(`a${card.id}`)) break;
         add<ApprovalItem>({
           id: `a${card.id}`, kind: "approval", at: card.issuedAt ?? at, cardId: card.id, state: "pending",
           ...(card.kind ? { cardKind: card.kind } : {}),
-          ...(card.options?.length ? { options: card.options.map((o) => ({ id: o.id, kind: o.kind, ...(o.remember ? { remember: o.remember } : {}) })) } : {}),
+          ...(card.access ? { access: card.access } : {}),
+          ...(card.options?.length ? { options: card.options.map((o) => ({ id: o.id, kind: o.kind, ...(o.remember ? { remember: o.remember } : {}), ...(o.more ? { more: o.more } : {}) })) } : {}),
           ...(card.computer ? { computer: card.computer } : {}),
           ...(card.pluginId ? { pluginId: card.pluginId } : {}),
           ...(card.expiresAt ? { expiresAt: card.expiresAt } : {}),

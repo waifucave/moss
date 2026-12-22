@@ -28,7 +28,7 @@ internal fun BotRoutines(bot: Bot, client: EngineClient, openPanel: () -> Unit) 
     }
     Scaffold(containerColor = c.grouped, topBar = {
         TopAppBar(title = { NameText("Routines", MossType.title, c.text) },
-            navigationIcon = { PanelButton(openPanel) },
+            navigationIcon = { PanelButton(openPanel, rail = true) },
             actions = { IconButton(onClick = { revision++ }) { Icon(MossIcon.Refresh.vector, "Refresh") } })
     }) { pad ->
         LazyColumn(Modifier.padding(pad).fillMaxSize(), contentPadding = PaddingValues(start = 20.dp, top = 20.dp, end = 20.dp, bottom = 20.dp + LocalTabSpace.current),

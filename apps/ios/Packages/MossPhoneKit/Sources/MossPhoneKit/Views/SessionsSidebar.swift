@@ -276,7 +276,7 @@ struct SessionsSidebar: View {
             if let row = group.sessions.first, let root = row.root, !root.isEmpty {
                 Button { onProject(row) } label: {
                     MossGlyph(.edit, size: 22).foregroundStyle(Theme.subtle)
-                        .frame(width: 44, height: 44)
+                        .frame(width: 44, height: 44).contentShape(.rect)
                 }.buttonStyle(.plain).accessibilityLabel("New session in " + group.project)
             }
         }
