@@ -110,7 +110,8 @@ export function startConnection(host: HTMLElement, product: Product, actions: Ac
       // The app takes every press and key from here on, its title bar's too.
       host.dataset.leaving = "";
       host.querySelector(".start-drag")?.remove();
-      const go = () => leave(host);
+      // Whatever goes wrong with the drawing, the page never stays over an app that is there.
+      const go = () => { try { leave(host); } catch (err) { host.remove(); console.error(err); } };
       if (card.down() && !calm()) setTimeout(go, CARD_DOWN_MS); else go();
     },
   };

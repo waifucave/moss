@@ -19,15 +19,16 @@ export function poseAt(ms: number, reach: number) {
 
 const RING = .68;
 let map: string | undefined;
-/** Which way and how strongly each point of the ring moves what is under it: red across, green down, mid-grey for not at all. */
+/** Which way and how strongly each point of the ring moves what is under it: red across, green down, mid-grey for not at all.
+ *  None where a canvas can't be drawn: the ring then opens without bending. */
 function bendMap(): string | undefined {
   if (map !== undefined) return map;
   const side = 256;
   const canvas = document.createElement("canvas");
   canvas.width = canvas.height = side;
   const paint = canvas.getContext("2d");
-  if (!paint) return undefined;
-  const data = paint.createImageData(side, side);
+  const data = paint?.createImageData?.(side, side);
+  if (!paint || !data) return undefined;
   for (let y = 0; y < side; y++) for (let x = 0; x < side; x++) {
     const u = (x + .5) / side * 2 - 1, v = (y + .5) / side * 2 - 1, far = Math.hypot(u, v) || 1;
     const push = far < 1 ? Math.exp(-(((far - RING) / .15) ** 2)) : 0;

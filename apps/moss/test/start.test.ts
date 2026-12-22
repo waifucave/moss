@@ -100,6 +100,19 @@ test("a window that is put away ends the leaving at once", async () => {
   expect(host.isConnected).toBe(false);
 });
 
+test("where a canvas can't be drawn the page still leaves", async () => {
+  const real = HTMLCanvasElement.prototype.getContext;
+  HTMLCanvasElement.prototype.getContext = (() => ({ createImageData: () => undefined })) as never;
+  try {
+    const host = place();
+    const start = startConnection(host, "MOSS", actions);
+    await wait(240);
+    start.stop(true);
+    await wait(WARP_MS + 300);
+    expect(host.isConnected).toBe(false);
+  } finally { HTMLCanvasElement.prototype.getContext = real; }
+}, 10_000);
+
 test("the ring starts after the gold, ends past the corners and has nothing left to draw", () => {
   expect(poseAt(350, 500)).toMatchObject({ gold: 1, ring: 0, bend: 0, light: 0 });
   const end = poseAt(WARP_MS, 500);
