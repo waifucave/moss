@@ -5,6 +5,7 @@
 // The inputs are trusted input events (`Input.dispatchKeyEvent`/`dispatchMouseEvent`), which the main process sees
 // as the person's key presses and clicks: if one doesn't register with the send gate, it is this driver that is wrong,
 // never the gate.
+import { reopening } from "./reopening";
 import { randomBytes } from "node:crypto";
 import { appendFileSync, cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -2924,8 +2925,16 @@ export async function uiSteps(ctx: Ctx, record: (index: number, status: UiStatus
       await sleep(2_500);
       const during = await waitPart(BACKGROUND_IDS.sound, "still there with the main window closed");
       if (n(during, "ticks") - n(before, "ticks") < 15) fail(`with the main window closed the part counted ${n(during, "ticks") - n(before, "ticks")} ticks in 2.5 s`);
+      const reopened = reopening(async () => {
+        const app = (await cdp.documents()).find((d) => d.url.startsWith("moss-core://app"));
+        return app === undefined ? false : (await cdp.evaluate(app.session, `document.getElementById("moss-start") === null`).catch(() => false)) === true;
+      });
       ctx.mainWindow!("open");
       await until("the shell drawn again", 60_000, () => composerDoc(cdp), () => dumpFrames(cdp));
+      reopened.shell();
+      await until("the start page gone", 60_000, () => reopened.gone(), () => dumpFrames(cdp));
+      console.error(`acceptance: ${reopened.said()}`);
+      said.push(reopened.said());
       const after = await waitPart(BACKGROUND_IDS.sound, "after the window opened again", (a) => n(a, "ticks") > n(during, "ticks"));
       if (after["data-started"] !== before["data-started"]) fail(`the part started again when the main window opened (${before["data-started"]} then ${after["data-started"]}): it should have outlived it`);
       said.push("the main window was closed and opened again: the same part (one start time) kept counting through it");

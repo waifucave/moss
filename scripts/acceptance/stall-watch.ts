@@ -50,6 +50,13 @@ export function runnerState(): string {
     lines.push("busiest processes (pid, %cpu, %mem, rss KiB, state, command name):");
     lines.push(run("ps", ["-A", "-r", "-o", "pid=,pcpu=,pmem=,rss=,state=,comm="]).split("\n").slice(0, 10).map((l) => l.trim().replace(/\/[^\s]*\//g, "")).join("\n"));
   }
+  if (process.platform === "linux") {
+    const read = (f: string): string[] => { try { return readFileSync(f, "utf8").split("\n"); } catch { return []; } };
+    lines.push(`memory ${read("/proc/meminfo").filter((l) => /^(MemTotal|MemAvailable|SwapTotal|SwapFree):/.test(l)).map((l) => l.replace(/\s+/g, " ")).join(", ")}`);
+    for (const what of ["memory", "cpu"]) lines.push(`${what} pressure ${read(`/proc/pressure/${what}`).join(" ").trim()}`);
+    const busiest = (by: string) => run("ps", ["-A", `--sort=-${by}`, "-o", "pid=,pcpu=,rss=,state=,comm="]).split("\n").slice(0, 8).map((l) => l.trim()).join("\n");
+    lines.push(`most CPU (pid, %cpu, rss KiB, state, command name):\n${busiest("pcpu")}`, `most memory:\n${busiest("rss")}`);
+  }
   return lines.join("\n");
 }
 
