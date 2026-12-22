@@ -6,8 +6,8 @@ final class SettingsTabsUITests: XCTestCase {
     private let bundle = "com.waifucave.moss.ios"
 
     func testTheFirstPageListsThisPhoneThenTheEnginesTabsInOrder() {
-        SettingsTabsChecks.firstPageListsTheTabs(bundle, ids: ["phone", "account", "keys", "devices", "appearance", "notifications", "levels"],
-                                                 names: ["This phone", "Account", "Keys and sign-ins", "Devices", "Appearance", "Notifications", "Approval level"])
+        SettingsTabsChecks.firstPageListsTheTabs(bundle, ids: ["phone", "account", "keys", "devices", "appearance", "notifications", "plugins", "tools", "privacy", "levels"],
+                                                 names: ["This phone", "Account", "Keys and sign-ins", "Devices", "Appearance", "Notifications", "Plugins", "Tools", "Private files", "Approval level"])
     }
 
     func testATabOpensItsPage() {

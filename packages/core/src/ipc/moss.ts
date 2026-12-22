@@ -15,7 +15,7 @@
 // the usage counter): each runs as the connection's caller, with its event stream.
 import {
   MOSS_ERR, MOSS_METHODS, MOSS_PROTOCOL_MIN_VERSION, MOSS_ROLES, MOSS_PROTOCOL_VERSION, MossHelloParams, CODE_AGENT_LINE_NOTIFICATION, CODE_AGENT_MAX_LINE, ERR,
-  PairStatus, encodeLine, helloVersionServed, type AppShowWhat, type Caller, type WindowProgram, type MossHelloResult, type MossRole, type SessionKind,
+  PairStatus, encodeLine, helloVersionServed, paramsFor, type AppShowWhat, type Caller, type WindowProgram, type MossHelloResult, type MossRole, type SessionKind,
   CardPlacement, PresenceReport, type Program, type Surface, PLUGIN_ROLES, WINDOW_PROGRAMS, dataKindOfSession, kindCapability, type DataKind, type Card,
 } from "@waifucave/moss-protocol";
 import type { ReleaseHome } from "../contracts/release-home";
@@ -510,7 +510,8 @@ export function createMossServer(deps: MossServerDeps): MossServer {
     }
     const refused = gateMossRequest(conn.role, caller, method) ?? lacking;
     if (refused) throw new MossRpcError(refused.code, refused.message);
-    const p = spec.params.safeParse(params ?? {});
+    // A paired phone's own params where the method has them (`roleParams`): the shorter form its Settings sends.
+    const p = (conn.role === "remote" ? paramsFor(spec, conn.role) : spec.params).safeParse(params ?? {});
     if (!p.success) throw new MossRpcError(ERR.INVALID_PARAMS, `invalid params for ${method}`);
     // The device's single answer key is MOSS Code's (lane RT, ruling C): another program registers its own key with
     // `device.programKey.set`, never this one.

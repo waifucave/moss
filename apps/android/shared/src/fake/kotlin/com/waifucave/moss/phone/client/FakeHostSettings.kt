@@ -1,0 +1,121 @@
+package com.waifucave.moss.phone.client
+
+import com.waifucave.moss.phone.model.SealedValue
+import com.waifucave.moss.phone.model.SettingsRefused
+import org.json.JSONArray
+import org.json.JSONObject
+
+/**
+ * The fake environment behind Settings' own pages: it takes the engine's calls and answers in the engine's JSON, so the screens and the
+ * tests read it exactly as they read the real one. A typed value is counted, never kept. The same sample as the iPhone's.
+ */
+internal class FakeHostSettings(name: String, now: Long) {
+    data class Rule(val bot: String, val computers: List<String>)
+    data class Tool(val name: String, val title: String, var permission: String = "ask", var availability: String = "on-demand", val declared: String = "on-demand",
+                    var isNew: Boolean = false, var rules: List<Rule> = emptyList())
+    data class Group(val plugin: String, val name: String, val server: String, val tools: List<Tool>)
+    class Plugin(val id: String, val name: String, val source: String = "bundled", var enabled: Boolean = true, val reason: String? = null,
+                 val model: Boolean = false, var stored: Boolean? = null)
+    class Device(val id: String, var name: String, val kind: String, val apps: List<String> = emptyList(), val isThis: Boolean = false, var isMain: Boolean = false,
+                 val online: Boolean = false, val lastSeenAt: Long? = null)
+    data class Secret(val name: String, val purpose: String, val lastUsed: Long? = null)
+
+    val plugins = mutableListOf(
+        Plugin("moss/web", "Web"), Plugin("moss/voice", "Voice"), Plugin("moss/memory", "Memory"),
+        Plugin("weather", "Weather", source = "index"), Plugin("reading-list", "Reading list", source = "npm", enabled = false),
+        Plugin("moss/maps", "Maps", enabled = false, reason = "not available in this build yet"),
+        Plugin("moss/model-anthropic", "Anthropic", model = true, stored = true), Plugin("moss/model-fireworks", "Fireworks", model = true, stored = true),
+        Plugin("moss/model-mistral", "Mistral", model = true, stored = false), Plugin("moss/model-groq", "Groq", model = true, stored = false), Plugin("moss/model-xai", "xAI", model = true, stored = false),
+    )
+    private val tools = mutableListOf(
+        Group("moss/web", "Web", "web", listOf(Tool("WebSearch", "Search the web", "allow", "always", "preload"),
+            Tool("WebFetch", "Read a page", rules = listOf(Rule("alpha", listOf(name)))))),
+        Group("weather", "Weather", "weather", listOf(Tool("Forecast", "Forecast", isNew = true), Tool("Alerts", "Weather alerts"))),
+    )
+    private val devices = mutableListOf(
+        Device("studio0000000001", name, "desktop", isThis = true, isMain = true, online = true),
+        Device("laptop0000000002", "Laptop", "desktop", lastSeenAt = now - 7_200_000),
+        Device("phone00000000003", "My phone", "phone", apps = listOf("moss", "code"), online = true),
+    )
+    private val muted = mutableListOf<String>()
+    private val rules = mutableListOf("Read(~/Private/**)", "Read(~/Documents/taxes.pdf)")
+    val secrets = mutableListOf(Secret("calendar", "Read the calendar", now - 86_400_000), Secret("home-hub", "Turn lights on and off"))
+
+    /** The answer, or the card the engine raises before the change. */
+    sealed class Answer {
+        data class Json(val json: String) : Answer()
+        data class Asks(val fields: Map<String, SealedValue>) : Answer()
+    }
+
+    private fun asks(title: String, vararg more: Pair<String, SealedValue>) = Answer.Asks(linkedMapOf<String, SealedValue>("title" to SealedValue.Text(title)).apply { putAll(more) })
+    private fun rows(vararg pairs: Pair<String, String>) = SealedValue.Rows(pairs.map { SealedValue.Row(it.first, it.second) })
+    private fun list(items: Iterable<Any>) = JSONArray(items.toList())
+    private fun json(vararg pairs: Pair<String, Any?>) = JSONObject().apply { pairs.forEach { (k, v) -> put(k, v) } }
+    private fun answer(vararg pairs: Pair<String, Any?>) = Answer.Json(json(*pairs).toString())
+    private fun ruleList() = answer("rules" to list(rules))
+    private fun secretList() = answer("secrets" to list(secrets.map { json("name" to it.name, "purpose" to it.purpose, "lastUsedHere" to (it.lastUsed ?: JSONObject.NULL)) }))
+
+    fun answer(method: String, p: JSONObject): Answer {
+        val id = p.optString("id")
+        val plugin = plugins.firstOrNull { it.id == id }
+        return when (method) {
+            "plugin.list" -> answer("plugins" to list(plugins.map { x ->
+                json("id" to x.id, "name" to json("en" to x.name), "state" to if (x.enabled) "running" else "off", "enabled" to x.enabled, "source" to x.source,
+                    "labels" to list(if (x.model) listOf("Model") else emptyList()), "reason" to x.reason)
+            }))
+            "plugin.setEnabled" -> { (plugin ?: throw SettingsRefused("$id isn't installed")).enabled = p.getBoolean("enabled"); answer("applied" to true) }
+            "plugin.remove" -> {
+                if (plugin == null || p.opt("card") != true) throw SettingsRefused("$id isn't installed")
+                asks("Remove this plugin?", "source" to rows("Plugin" to plugin.name, "Id" to plugin.id),
+                    "detail" to SealedValue.ListOf(listOf("Its saved keys and settings on this environment are deleted. Its data is set aside.")))
+            }
+            "plugin.settings.set" -> asks("Change this setting?", "detail" to SealedValue.ListOf(listOf(p.getString("key"))))
+            "plugin.auth.list" -> answer("auth" to list(listOfNotNull(plugin?.stored?.let {
+                json("index" to 0, "method" to "api-key", "secret" to "API key", "state" to if (it) "signed-in" else "signed-out")
+            })))
+            "notify.mutes" -> answer("muted" to list(muted))
+            "notify.setMuted" -> { val x = p.getString("pluginId"); muted.remove(x); if (p.getBoolean("muted")) muted.add(x); answer("ok" to true) }
+            "tool.permissions" -> answer("plugins" to list(tools.map { g ->
+                json("pluginId" to g.plugin, "name" to g.name, "server" to g.server, "tools" to list(g.tools.map { t ->
+                    json("name" to t.name, "title" to t.title, "permission" to t.permission, "availability" to t.availability, "declared" to t.declared, "isNew" to t.isNew,
+                        "cardRules" to list(t.rules.map { json("bot" to it.bot, "computers" to list(it.computers)) }))
+                }))
+            }))
+            "tool.setPermission", "tool.setAvailability", "tool.takeBackRule" -> {
+                val group = tools.firstOrNull { it.server == p.getString("server") } ?: throw SettingsRefused("that plugin gives no tools here")
+                group.tools.filter { !p.has("tool") || it.name == p.getString("tool") }.forEach { t ->
+                    if (p.has("permission")) { t.permission = p.getString("permission"); t.isNew = false }
+                    if (p.has("availability")) t.availability = p.getString("availability")
+                    if (p.has("bot")) t.rules = t.rules.filter { it.bot != p.getString("bot") }
+                }
+                answer("ok" to true)
+            }
+            "reads.list" -> ruleList()
+            "reads.deny" -> {
+                val typed = p.getString("rule")
+                if (!typed.startsWith("~") && !typed.startsWith("/")) throw SettingsRefused("Type a folder or file, like ~/Private")
+                rules.add("Read($typed/**)"); ruleList()
+            }
+            "reads.remove" -> { rules.remove(p.getString("rule")); ruleList() }
+            "secret.saved" -> secretList()
+            "secret.remove" -> { secrets.removeAll { it.name == p.getString("name") }; secretList() }
+            "device.list" -> answer("devices" to list(devices.map { d ->
+                json("id" to d.id, "name" to d.name, "kind" to d.kind, "runsCore" to (d.kind == "desktop"), "isThis" to d.isThis, "isMain" to d.isMain, "online" to d.online,
+                    "apps" to d.apps.ifEmpty { null }?.let { list(it) }, "lastSeenAt" to d.lastSeenAt)
+            }))
+            "device.rename" -> { (devices.firstOrNull { it.id == id } ?: throw SettingsRefused("no such device")).name = p.getString("name"); answer("applied" to true) }
+            "main.set" -> asks("Make this environment the main environment?", "detail" to rows("This environment" to devices.first { it.id == p.getString("device") }.name))
+            "device.revoke" -> asks("Revoke this device?", "detail" to rows("The device" to devices.first { it.id == id }.name))
+            else -> throw SettingsRefused("no such method $method")
+        }
+    }
+
+    /** What the person's yes on the card does. */
+    fun approved(method: String, p: JSONObject) {
+        when (method) {
+            "plugin.remove" -> { plugins.removeAll { it.id == p.getString("id") }; tools.removeAll { it.plugin == p.getString("id") } }
+            "main.set" -> devices.forEach { it.isMain = it.id == p.getString("device") }
+            "device.revoke" -> devices.removeAll { it.id == p.getString("id") }
+        }
+    }
+}
