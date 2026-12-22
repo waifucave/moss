@@ -358,9 +358,9 @@ class ViewModelTest {
             AskQuestion.Part(null, "Which one?", listOf(AskQuestion.Option("B"))),
         ))
         assertNull(QuestionDraft(twin).toggle(0, 0).answers)
-        assertEquals(mapOf("Which one?" to "Question 1: A\nQuestion 2: B"), QuestionDraft(twin).toggle(0, 0).toggle(1, 0).answers)
+        assertEquals(mapOf("Which one?" to "Question 1: A\nQuestion 2: B"), QuestionDraft(twin).toggle(0, 0).toggle(0, 1).answers)
         val named = twin.copy(questions = listOf(twin.questions[0].copy(header = "Saturday"), twin.questions[1].copy(header = "Sunday")))
-        assertEquals(mapOf("Which one?" to "Saturday: A\nSunday: B"), QuestionDraft(named).toggle(0, 0).toggle(1, 0).answers)
+        assertEquals(mapOf("Which one?" to "Saturday: A\nSunday: B"), QuestionDraft(named).toggle(0, 0).toggle(0, 1).answers)
     }
 
     /** A bot's open question can be skipped; a coding agent's can't (it holds the agent until answered). */

@@ -462,8 +462,10 @@ private fun Value(name: String, label: String, value: SealedValue, open: Boolean
         is SealedValue.Code -> if (value.isProse) CutText(value.code, TEXT_CHARS, open, onOpen, MossType.body)
             else CutText(value.code, CODE_CHARS, open, onOpen, MossType.footnote.copy(fontFamily = FontFamily.Monospace))
         is SealedValue.ListOf -> Column {
+            // Files read as code; any other list as words.
+            val itemStyle = if (name == "paths") MossType.footnote.copy(fontFamily = FontFamily.Monospace) else MossType.body
             val shown = if (open) value.items else value.items.take(LIST_SHOWN)
-            shown.forEach { Whole(if (open) Sealed.visible(it) else Sealed.cutLines(it, ITEM_CHARS, ITEM_LINES).shown, MossType.footnote.copy(fontFamily = FontFamily.Monospace)) }
+            shown.forEach { Whole(if (open) Sealed.visible(it) else Sealed.cutLines(it, ITEM_CHARS, ITEM_LINES).shown, itemStyle) }
             if (!open) ShowAll(value.items.size - shown.size, value.items.size, onOpen)
         }
         is SealedValue.Rows -> Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
