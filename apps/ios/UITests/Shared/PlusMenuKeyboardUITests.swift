@@ -110,16 +110,16 @@ final class PlusMenuKeyboardUITests: XCTestCase {
     func testARowAboveTheKeysWorksWhenThatWindowLeavesTheTouchToTheApp() {
         launch(["-keyboardWindow", "noTouches"])
         open()
-        if !code { item("Plugins").tap() }
-        let row = item(code ? "Plugins" : "Back from Plugins")
-        XCTAssertTrue(row.waitForExistence(timeout: 5))
-        Thread.sleep(forTimeInterval: 0.5)
-        tap(row.frame.midX, row.frame.minY + 8)
-        XCTAssertTrue(item(code ? "Back from Plugins" : "Photos").waitForExistence(timeout: 5), "the row is pressed")
         tap(keys.frame.maxX - 40, 220)
-        XCTAssertTrue(app.buttons["Close"].waitForNonExistence(timeout: 5), "a tap beside it closes it")
+        closed("a tap beside it closes it")
         app.typeText("X")
         XCTAssertEqual(text, "XDraft a note")
+        open()
+        let row = item("Photos").frame
+        XCTAssertLessThan(row.maxY, keys.frame.minY)
+        tap(row.midX, row.midY)
+        XCTAssertTrue(keys.waitForNonExistence(timeout: 10), "the row is pressed: the photo picker opens")
+        XCTAssertFalse(item("Plugins").exists, "and nothing of the menu is left")
     }
 
     func testNothingOfItStaysWhenTheAppLeavesOrTheKeyboardGoes() {
