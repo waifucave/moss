@@ -23,7 +23,8 @@ import { activeCatalog } from "../../src/runtime-sdk/model-plugins/catalog-sourc
 import { catalogModelListings } from "../../src/runtime-sdk/models-list";
 import { isLocalServerProvider } from "../../src/runtime-sdk/model-plugins/local-servers";
 import { providerFor } from "../../src/runtime-sdk/provider-selection";
-import { runtimeModelId } from "../../src/runtime-sdk/model-tag";
+import { canonicalizeModelTag, runtimeModelId, type ModelTag } from "../../src/runtime-sdk/model-tag";
+import { pickerModels } from "../../src/ipc/picker-models";
 import { describeWithEmbeddedRuntime } from "../helpers/embedded-runtime";
 import { cleanUp, cleanUpWith, fakeLocalModel, HAS_LOCAL_ENGINE, temp } from "./helpers";
 
@@ -319,6 +320,16 @@ describe("what the small model is given", () => {
     expect(listed()[0]).toMatchObject({ id: localModel()!.model, provider: "local", signedIn: true, efforts: [] });
     expect(isLocalServerProvider(loadCatalog(), "local")).toBe(false);
     expect(f.starts()).toBe(0);
+  });
+
+  test("in the command line's own list too (`sync.config`), with no provider added, and one a session may be started on", async () => {
+    const f = fakeLocalModel();
+    const picker = () => pickerModels({ credentials: { byProvider: {} }, home: temp() });
+    expect(picker()).toEqual([]);
+    await f.service.apply();
+    const { model, name } = localModel()!;
+    expect(picker()).toEqual([{ id: model, providerId: "local", displayName: name, efforts: [], supportsImages: true }]);
+    expect(canonicalizeModelTag(model)).toBe(model as ModelTag);
   });
 
   test("turned off in Settings: gone from the lists at once, and back when turned on", async () => {
