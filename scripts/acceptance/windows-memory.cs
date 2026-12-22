@@ -65,6 +65,11 @@ public static class PairMemory {
   static readonly PerformanceCounter reads = Counter("Memory","Page Reads/sec","");
   static readonly PerformanceCounter pages = Counter("Memory","Pages Input/sec","");
   static readonly PerformanceCounter disk = Counter("PhysicalDisk","Avg. Disk sec/Transfer","_Total");
+  static readonly PerformanceCounter pagesOut = Counter("Memory","Pages Output/sec","");
+  static readonly PerformanceCounter msC = Counter("LogicalDisk","Avg. Disk sec/Transfer","C:");
+  static readonly PerformanceCounter writtenC = Counter("LogicalDisk","Disk Write Bytes/sec","C:");
+  static readonly PerformanceCounter msD = Counter("LogicalDisk","Avg. Disk sec/Transfer","D:");
+  static readonly PerformanceCounter writtenD = Counter("LogicalDisk","Disk Write Bytes/sec","D:");
   static string Value(PerformanceCounter c, int scale) {
     try { return (c.NextValue()*scale).ToString("F2", CultureInfo.InvariantCulture); } catch { return "-1"; }
   }
@@ -88,6 +93,7 @@ public static class PairMemory {
     var now = new Dictionary<int,Io>();
     var ops = new ulong[6];
     var bytesRequested = new ulong[6];
+    var byName = new Dictionary<string,ulong>();
     long bunWs = 0, bunPrivate = 0;
     int bunCount = 0;
     foreach (var proc in processes) {
@@ -107,16 +113,20 @@ public static class PairMemory {
           if (group == 3 && (name == "bun" || name == "moss-plugin-bun")) {
             bunCount++; bunWs += w; bunPrivate += c;
           }
-          if (group == 5) continue;
           IntPtr h = OpenProcess(0x1000, false, id);
-          if (h == IntPtr.Zero) { unmeasured++; continue; }
+          if (h == IntPtr.Zero) { if (group != 5) unmeasured++; continue; }
           try {
             Io current, last;
-            if (!GetProcessIoCounters(h, out current)) { unmeasured++; continue; }
+            if (!GetProcessIoCounters(h, out current)) { if (group != 5) unmeasured++; continue; }
             now[id] = current;
             if (!previous.TryGetValue(id, out last) || current.reads < last.reads || current.writes < last.writes) continue;
+            ulong did = current.bytesRead - last.bytesRead + current.bytesWritten - last.bytesWritten;
             ops[group] += current.reads - last.reads + current.writes - last.writes;
-            bytesRequested[group] += current.bytesRead - last.bytesRead + current.bytesWritten - last.bytesWritten;
+            bytesRequested[group] += did;
+            // The system's own work (a new account's profile being copied) is under a service or a task, not under the harness.
+            ulong soFar;
+            byName.TryGetValue(name, out soFar);
+            byName[name] = soFar + did;
           } finally { CloseHandle(h); }
         } catch { missed++; }
       }
@@ -132,6 +142,11 @@ public static class PairMemory {
     row.Append(",").Append(Value(rate,1)).Append(",").Append(Value(queue,1)).Append(",").Append(unmeasured);
     row.Append(",").Append(bunCount).Append(",").Append(bunWs/1024).Append(",").Append(bunPrivate/1024);
     for (int i = 0; i < 5; i++) row.Append(",").Append(ops[i]).Append(",").Append(bytesRequested[i]/1024);
+    row.Append(",").Append(ops[5]).Append(",").Append(bytesRequested[5]/1024).Append(",").Append(Value(pagesOut,1));
+    row.Append(",").Append(Value(msC,1000)).Append(",").Append(Value(writtenC,1)).Append(",").Append(Value(msD,1000)).Append(",").Append(Value(writtenD,1)).Append(",");
+    var names = new List<KeyValuePair<string,ulong>>(byName);
+    names.Sort((a, b) => b.Value.CompareTo(a.Value));
+    for (int i = 0; i < names.Count && i < 4 && names[i].Value >= 1048576; i++) row.Append(i == 0 ? "" : " ").Append(names[i].Key.Replace(",", "").Replace(" ", "-")).Append("=").Append(names[i].Value/1024);
     return row.ToString();
   }
 }

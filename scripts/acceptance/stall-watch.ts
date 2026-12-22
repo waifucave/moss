@@ -243,6 +243,7 @@ export function windowsThreadWatch(logs: string): (pid: number, name: string) =>
     foreach ($group in 'harness','engine','app','helper','observer') {
       $columns += ",$($group)_io_ops,$($group)_io_kib"
     }
+    $columns += ',other_io_ops,other_io_kib,pages_out_sec,c_ms,c_write_bytes_sec,d_ms,d_write_bytes_sec,busiest_io_kib'
     [IO.File]::WriteAllText($memoryFile, $columns + [Environment]::NewLine)
     try { Add-Type -TypeDefinition ([IO.File]::ReadAllText($env:MOSS_WATCH_MEMORY)) -ErrorAction Stop; $measure = $true }
     catch { [IO.File]::AppendAllText($memoryFile, 'load error: ' + $_.Exception.GetType().Name + [Environment]::NewLine); $measure = $false }
