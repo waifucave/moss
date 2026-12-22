@@ -2,7 +2,7 @@
 // all options and the one black button, over the canvas. What the panel has to say rests under it as a small card.
 import type { ReactNode } from "react";
 import { commandKey, type Appearance } from "../../../vendor/craft/host-theme";
-import { askQuiet, QuietTop, useQuiet, type QuietItem } from "../../creative/client/quiet";
+import { askQuiet, QuietTop, useQuiet, useWants, type QuietItem } from "../../creative/client/quiet";
 import type { AppId, OfficeApp } from "../shared/apps";
 import type { PanelView } from "./controller";
 
@@ -25,6 +25,11 @@ interface Words {
 }
 
 const WORDS: Partial<Record<AppId, Words>> = {
+  gridcraft: {
+    left: "Sheets",
+    main: { label: "Share", ask: "main" },
+    pages: [["page:print", "Print…"], ["page:info", "About this workbook"]],
+  },
   deckcraft: {
     left: "Slides",
     main: { label: "Present", ask: "main" },
@@ -34,6 +39,7 @@ const WORDS: Partial<Record<AppId, Words>> = {
 
 export function QuietBar({ app, view, act, canvas, appearance, children }: { app: OfficeApp; view: PanelView; act: OfficeActions; canvas?: HTMLCanvasElement; appearance: Appearance; children?: ReactNode }) {
   const state = useQuiet(canvas, appearance);
+  useWants(canvas, (what) => { if (what === "copy") void act.saveAs(); });
   const words = WORDS[app.id];
   if (words === undefined) return null;
   const name = view.name ?? `Untitled ${app.untitled.toLowerCase()}`;

@@ -28,10 +28,6 @@ const ALLOWED_VALUES: Record<string, string> = {
   "plugins/moss/plugins/conversation/client/styles.css #4A9CEC": "the card palette (conversation styles.css, one block): the bots' face colour sky, dark theme, which a card in a bot's reply wears, as the faces kit has it; inside cards only, never chrome",
   "plugins/moss/plugins/conversation/client/styles.css #5F70E2": "the card palette (conversation styles.css, one block): the bots' face colour iris, light theme, which a card in a bot's reply wears, as the faces kit has it; inside cards only, never chrome",
   "plugins/moss/plugins/conversation/client/styles.css #6878E4": "the card palette (conversation styles.css, one block): the bots' face colour iris, dark theme, which a card in a bot's reply wears, as the faces kit has it; inside cards only, never chrome",
-  // The colour pickers' standard document palette: content a person applies to their own cells, not the app's look.
-  "plugins/office/client/toolbar.tsx #00B0F0": "the colour pickers' standard document palette: content a person applies to their own cells, not the app's look",
-  "plugins/office/client/toolbar.tsx #0070C0": "the colour pickers' standard document palette: content a person applies to their own cells, not the app's look",
-  "plugins/office/client/toolbar.tsx #002060": "the colour pickers' standard document palette: content a person applies to their own cells, not the app's look",
 };
 
 /** A file allowed to hold blues, with the reason. Add a line only with a reason. */

@@ -25,25 +25,6 @@
     "files",
     "shell.control"
   ],
-  "settings": {
-    "sheetsLook": {
-      "type": "enum",
-      "title": "Sheets' toolbar",
-      "description": "MOSS's toolbar over the sheet (GridCraft's own title row, ribbon and File tab off), or GridCraft's own ribbon. Both are drawn in MOSS's look. Takes effect the next time the Sheets panel starts.",
-      "options": [
-        {
-          "value": "toolbar",
-          "title": "MOSS's toolbar"
-        },
-        {
-          "value": "themed",
-          "title": "GridCraft's ribbon, in MOSS's look"
-        }
-      ],
-      "default": "toolbar",
-      "scope": "device"
-    }
-  },
   "downloads": {
     "wordcraft": {
       "url": "https://github.com/waifucave/moss-craft/releases/download/v1.3.0/wordcraft-0.21.0-web.zip",

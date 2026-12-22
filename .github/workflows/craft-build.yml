@@ -171,6 +171,14 @@ jobs:
           cargo test -p figcraft-ui-egui --lib moss_toolbar_fit_tests
           # The shared Quiet parts and Design's own (vendor/craft/README.md, "Quiet").
           cargo test -p figcraft-ui-egui --lib moss_quiet
+      - name: Sheets' MOSS patch tests (the Quiet style)
+        if: env.EDITOR_ID == 'gridcraft'
+        working-directory: .craft-work/gridcraft
+        run: |
+          set -euo pipefail
+          bash "$GITHUB_WORKSPACE/scripts/ci/apt-retry.sh" update -qq
+          bash "$GITHUB_WORKSPACE/scripts/ci/apt-retry.sh" install -y -qq libxkbcommon-dev libwayland-dev libx11-dev libxrandr-dev libxi-dev libgl1-mesa-dev libgtk-3-dev
+          cargo test -p gridcraft-ui-egui --lib quiet
       - name: Slides' MOSS patch tests (the Quiet style)
         if: env.EDITOR_ID == 'deckcraft'
         working-directory: .craft-work/deckcraft

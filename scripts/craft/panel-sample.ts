@@ -3,7 +3,7 @@
 import { mkdirSync, readdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { entryData, listEntries } from "../../packages/core/src/browser/headless/unzip";
-import { richDocx, richXlsx } from "../acceptance/craft-fixtures";
+import { richDocx } from "../acceptance/craft-fixtures";
 import { pptxWithPicture, storedZip } from "../acceptance/office-step";
 import { onePagePdf, smallSvg, solidPng } from "../acceptance/creative-step";
 import { panelNames, type Panel } from "./panel-icons";
@@ -81,11 +81,37 @@ export function quarterlyReview(): Uint8Array {
   return storedZip(parts);
 }
 
+/** The workbook the picked page has in its Sheets panel: what a year costs, and a second sheet. */
+function budget(): Uint8Array {
+  const S = "http://schemas.openxmlformats.org/spreadsheetml/2006/main", R = "http://schemas.openxmlformats.org/officeDocument/2006/relationships";
+  const P = "http://schemas.openxmlformats.org/package/2006", head = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>', T = "application/vnd.openxmlformats-officedocument.spreadsheetml";
+  const word = (at: string, text: string, style: number) => `<c r="${at}" s="${style}" t="inlineStr"><is><t>${text}</t></is></c>`;
+  const row = (n: number, cells: string, all?: number) => `<row r="${n}" ht="21" customHeight="1"${all === undefined ? "" : ` s="${all}" customFormat="1"`}>${cells}</row>`;
+  const items: [string, number, number][] = [["Hosting", 12, 49.5], ["Support seats", 8, 29], ["Storage (TB)", 4, 120], ["Design licences", 6, 15.75], ["Training days", 2, 600]];
+  const rows = [row(1, ["Item", "Quantity", "Unit price", "Total"].map((t, i) => word("ABCD"[i] + "1", t, 1)).join(""), 1)];
+  items.forEach(([name, n, price], i) => {
+    const r = i + 2;
+    rows.push(row(r, word(`A${r}`, name, 0) + `<c r="B${r}"><v>${n}</v></c><c r="C${r}" s="2"><v>${price}</v></c><c r="D${r}" s="2"><f>B${r}*C${r}</f><v>${n * price}</v></c>`));
+  });
+  rows.push(row(7, word("A7", "Total", 1) + `<c r="D7" s="3"><f>SUM(D2:D6)</f><v>2600.5</v></c>`, 1));
+  const sheet = (body: string, cell: string) => `${head}<worksheet xmlns="${S}"><sheetViews><sheetView workbookViewId="0"><selection activeCell="${cell}" sqref="${cell}"/></sheetView></sheetViews><sheetFormatPr defaultRowHeight="21" customHeight="1" defaultColWidth="20.4"/><cols><col min="1" max="1" width="26.7" customWidth="1"/><col min="2" max="26" width="20.4" customWidth="1"/></cols><sheetData>${body}</sheetData></worksheet>`;
+  const font = (bold: boolean) => `<font>${bold ? "<b/>" : ""}<sz val="10"/><name val="Inter"/></font>`;
+  return storedZip({
+    "[Content_Types].xml": `${head}<Types xmlns="${P}/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/xl/workbook.xml" ContentType="${T}.sheet.main+xml"/><Override PartName="/xl/styles.xml" ContentType="${T}.styles+xml"/>${[1, 2].map((n) => `<Override PartName="/xl/worksheets/sheet${n}.xml" ContentType="${T}.worksheet+xml"/>`).join("")}</Types>`,
+    "_rels/.rels": `${head}<Relationships xmlns="${P}/relationships"><Relationship Id="rId1" Type="${R}/officeDocument" Target="xl/workbook.xml"/></Relationships>`,
+    "xl/workbook.xml": `${head}<workbook xmlns="${S}" xmlns:r="${R}"><sheets><sheet name="Budget" sheetId="1" r:id="rId1"/><sheet name="Hosting" sheetId="2" r:id="rId2"/></sheets></workbook>`,
+    "xl/_rels/workbook.xml.rels": `${head}<Relationships xmlns="${P}/relationships">${[1, 2].map((n) => `<Relationship Id="rId${n}" Type="${R}/worksheet" Target="worksheets/sheet${n}.xml"/>`).join("")}<Relationship Id="rId3" Type="${R}/styles" Target="styles.xml"/></Relationships>`,
+    "xl/styles.xml": `${head}<styleSheet xmlns="${S}"><numFmts count="1"><numFmt numFmtId="164" formatCode="&quot;$&quot;#,##0.00"/></numFmts><fonts count="2">${font(false)}${font(true)}</fonts><fills count="3"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill><fill><patternFill patternType="solid"><fgColor rgb="FFF5F5F5"/></patternFill></fill></fills><borders count="1"><border><left/><right/><top/><bottom/><diagonal/></border></borders><cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs><cellXfs count="4"><xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/><xf numFmtId="0" fontId="1" fillId="2" borderId="0" xfId="0" applyFont="1" applyFill="1"/><xf numFmtId="164" fontId="0" fillId="0" borderId="0" xfId="0" applyNumberFormat="1"/><xf numFmtId="164" fontId="1" fillId="2" borderId="0" xfId="0" applyNumberFormat="1" applyFont="1" applyFill="1"/></cellXfs></styleSheet>`,
+    "xl/worksheets/sheet1.xml": sheet(rows.join(""), "D7"),
+    "xl/worksheets/sheet2.xml": sheet(row(1, word("A1", "Server", 1), 1), "A1"),
+  });
+}
+
 function sample(id: Canvas): [string, Uint8Array] {
   switch (id) {
     case "wordcraft": return ["Report.docx", richDocx()];
     case "deckcraft": return ["Quarterly review.pptx", quarterlyReview()];
-    case "gridcraft": return ["Budget.xlsx", richXlsx()];
+    case "gridcraft": return ["Budget.xlsx", budget()];
     case "figcraft": return ["Running app.json", runningApp()];
     case "vectorcraft": return ["Logo.svg", smallSvg("Logo")];
     case "pdfcraft": return ["Plan.pdf", onePagePdf("CRAFT PICTURE")];

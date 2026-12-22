@@ -106,11 +106,6 @@ describe("the Office manifest", () => {
     expect(typeof host.ui.open).toBe("function");
   });
 
-  test("Sheets' command bar: a device setting, MOSS's toolbar by default, or GridCraft's ribbon in MOSS's look", () => {
-    const s = (m as unknown as { settings: Record<string, { type: string; default: string; scope: string; options: { value: string }[] }> }).settings.sheetsLook!;
-    expect([s.type, s.default, s.scope, s.options.map((o) => o.value)]).toEqual(["enum", "toolbar", "device", ["toolbar", "themed"]]);
-  });
-
   test("it asks for files and the window's panels only: no network (the engine downloads)", () => {
     expect([...m.capabilities].sort()).toEqual(["files", "shell.control"]);
     expect(m.capabilities.some((c) => c.startsWith("network"))).toBe(false);
