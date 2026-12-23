@@ -628,10 +628,23 @@ struct QuestionComposerView: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 18) {
                     ForEach(question.questions.indices, id: \.self) { p in part(p) }
+                    // At the largest text sizes Submit comes after the options: pinned under them it took the room they go on in.
+                    if typeSize.isAccessibilitySize { foot }
                 }
                 .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { questionHeight = $0 }
             }
-            .frame(maxHeight: min(questionHeight ?? 520, question.questions.count > 1 ? 420 : 520)).scrollBounceBehavior(.basedOnSize)
+            .frame(maxHeight: min(questionHeight ?? 520, typeSize.isAccessibilitySize ? 640 : question.questions.count > 1 ? 420 : 520)).scrollBounceBehavior(.basedOnSize)
+            if !typeSize.isAccessibilitySize { foot }
+        }
+        .padding(16)
+        // The computer's words read on a solid ground, whatever the conversation behind the glass shows.
+        .background(Color(uiColor: .systemBackground).opacity(0.92), in: RoundedRectangle(cornerRadius: 28, style: .continuous))
+        .modifier(ComposerChrome(horizontal: 12, bottom: 12, radius: 28))
+    }
+
+    /// What is still to answer, Skip and Submit.
+    private var foot: some View {
+        VStack(alignment: .leading, spacing: 12) {
             if question.questions.count > 1, draft.unanswered > 0 {
                 Text(draft.unanswered == 1 ? "1 question still needs an answer." : "\(draft.unanswered) questions still need an answer.")
                     .font(.footnote).foregroundStyle(Theme.subtle)
@@ -666,10 +679,6 @@ struct QuestionComposerView: View {
                 .buttonStyle(UndimmedButtonStyle()).disabled(draft.answers == nil || submitting)
             }
         }
-        .padding(16)
-        // The computer's words read on a solid ground, whatever the conversation behind the glass shows.
-        .background(Color(uiColor: .systemBackground).opacity(0.92), in: RoundedRectangle(cornerRadius: 28, style: .continuous))
-        .modifier(ComposerChrome(horizontal: 12, bottom: 12, radius: 28))
     }
 
     /// One question of the call: its header, its text in its own box (never read as markup), its options, and its own
@@ -699,6 +708,7 @@ struct QuestionComposerView: View {
                                 if let pv = q.options[i].preview {
                                     ScrollView([.vertical, .horizontal]) { Text(verbatim: pv).font(.caption.monospaced()).fixedSize().padding(8) }
                                         .frame(maxHeight: 96).background(.background.secondary, in: RoundedRectangle(cornerRadius: 8))
+                                        .accessibilityLabel("Preview: \(pv)")
                                 }
                             }
                             Spacer(minLength: 8)
@@ -708,12 +718,6 @@ struct QuestionComposerView: View {
                         .padding(.vertical, 10).frame(minHeight: 44).contentShape(.rect)
                     }
                     .buttonStyle(.plain)
-                    // One thing to VoiceOver, its words, what it says of itself and its preview: they were elements of their own
-                    // inside the button, so an option of a single line was there twice.
-                    .accessibilityElement(children: .ignore)
-                    .accessibilityLabel(Text(verbatim: [q.options[i].label, q.options[i].detail, q.options[i].preview.map { "Preview: \($0)" }].compactMap { $0 }.joined(separator: ", ")))
-                    .accessibilityAddTraits(.isButton)
-                    .accessibilityAction { draft.toggle(i, in: p) }
                     .accessibilityAddTraits(on ? .isSelected : [])
                 }
                 Divider()
