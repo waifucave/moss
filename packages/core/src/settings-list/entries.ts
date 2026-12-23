@@ -503,15 +503,15 @@ export function settingsEntries(s: SettingsSetters, state: SettingsState, parts:
   }
 
   // ---- The apps OpenSky asked about, each with the person's answer (they fill up as the cards are answered).
-  const own = state.ownBrowser;
-  if (own !== undefined) {
+  const browser = state.ownBrowser;
+  if (browser !== undefined) {
     put({
-      id: `${APP_ACCESS_ID_PREFIX}connect`, section: APP_ACCESS_SECTION, title: `Connect ${own.name}`, apps: BOTH, kind: "toggle", value: own.on, belongs: "computer", rule: "open",
-      help: `Agents then work in ${own.name} on ${self.name} in tabs of their own, behind your windows. Turning it on opens the page of ${own.extension} there, where you add it.`,
+      id: `${APP_ACCESS_ID_PREFIX}connect`, section: APP_ACCESS_SECTION, title: `Connect ${browser.name}`, apps: BOTH, kind: "toggle", value: browser.on, belongs: "computer", rule: "open",
+      help: `Agents then work in ${browser.name} on ${self.name} in tabs of their own, behind your windows. Turning it on opens the page of ${browser.extension} there, where you add it.`,
     }, async (value) => { await s.setOwnBrowser?.(value === true); });
-    if (own.on) put({
-      id: `${APP_ACCESS_ID_PREFIX}connect.state`, section: APP_ACCESS_SECTION, title: own.extension, apps: BOTH, kind: "state",
-      value: own.connected ? "Connected" : `Waiting: add it in ${own.name} on ${self.name}`, belongs: "computer", rule: "no",
+    if (browser.on) put({
+      id: `${APP_ACCESS_ID_PREFIX}connect.state`, section: APP_ACCESS_SECTION, title: browser.extension, apps: BOTH, kind: "state",
+      value: browser.connected ? "Connected" : `Waiting: add it in ${browser.name} on ${self.name}`, belongs: "computer", rule: "no",
     });
   }
   const kept = new Set([...(state.apps ?? [])].sort((a, b) => b.at - a.at).slice(0, APP_ROWS_MAX).map((a) => a.row));

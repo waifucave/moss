@@ -154,6 +154,7 @@ export class OwnBrowser {
 
   /** Whether this environment has it at all. */
   get shown(): boolean { return this.#o.on; }
+  get connected(): boolean { return this.#now.connected; }
 
   /** Whether it can be offered: it is in the store, the person hasn't connected it, and `app` (any, without one) is a browser of these. */
   offers(app?: string): boolean { return this.#o.on && this.#kept.on !== true && (app === undefined || browserOfApp(app) !== undefined); }

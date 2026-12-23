@@ -10,12 +10,12 @@ import { SettingsList } from "../../src/settings-list/service";
 const SELF = "a".repeat(32), BETA = "b".repeat(32);
 type Row = { row: string; name: string; answer: AppAccessAnswer; at: number; help?: string };
 
-function world(rows: Row[], o: { betaOnline?: boolean; betaFeatures?: string[]; os?: "macos" | "windows" } = {}) {
+function world(rows: Row[], o: { betaOnline?: boolean; betaFeatures?: string[]; os?: "macos" | "windows"; more?: Partial<SettingsSources> } = {}) {
   const requests: [string, unknown][] = [];
   const sources: SettingsSources = {
     self: () => ({ name: "Studio", device: SELF, os: o.os ?? "macos", level: "ask-risky" }), mainName: () => "Studio",
     call: async () => ({}), setLevel: async () => {}, attach: () => undefined, setAttach: async () => {}, pluginsWithSettings: () => [], storedKeys: async () => [], botsHere: async () => [],
-    apps: () => rows, setApp: (row, answer) => { rows.find((r) => r.row === row)!.answer = answer; }, appIcon: (row) => (row === "opensky:com.apple.TextEdit" ? "aWNvbg==" : null),
+    apps: () => rows, setApp: (row, answer) => { rows.find((r) => r.row === row)!.answer = answer; }, appIcon: (row) => (row === "opensky:com.apple.TextEdit" ? "aWNvbg==" : null), ...o.more,
   };
   const events: string[][] = [];
   const list = new SettingsList({
@@ -41,6 +41,19 @@ describe("the apps in the settings list", () => {
       ["opensky:foreground", "Your mouse and keyboard", "ask"], ["opensky:browser-extension", "Your own browser", "refuse"], ["opensky:com.apple.TextEdit", "TextEdit", "always"],
     ]);
     expect(shown[0]).toMatchObject({ kind: "choice", belongs: "computer", change: "yes", apps: ["moss", "moss-code"], choices: [{ value: "always", title: "Always allow" }, { value: "ask", title: "Ask" }, { value: "refuse", title: "Refuse" }] });
+  });
+
+  test("connecting their browser is one switch there, from any device; once on, a line says what is left or that it is connected", async () => {
+    const own = { name: "Chrome", extension: "OpenSky for Chrome", on: false, connected: false };
+    const set: boolean[] = [];
+    const w = world([], { more: { ownBrowser: async () => own, setOwnBrowser: async (on) => { set.push(on); own.on = on; } } });
+    expect((await w.shown()).map((e) => [e.id, e.title, e.kind, e.value, e.change])).toEqual([["opensky:connect", "Connect Chrome", "toggle", false, "yes"]]);
+    await w.list.set({ kind: "phone", device: BETA } as never, { computer: "Studio", id: "opensky:connect", value: true });
+    expect(set).toEqual([true]);
+    expect((await w.shown())[1]).toMatchObject({ title: "OpenSky for Chrome", kind: "state", value: "Waiting: add it in Chrome on Studio" });
+    own.connected = true;
+    expect((await w.shown())[1]!.value).toBe("Connected");
+    expect(await world([], { more: { ownBrowser: async () => undefined, setOwnBrowser: async () => {} } }).shown()).toEqual([]);
   });
 
   test("a row's own line stands behind its question mark", async () => {
