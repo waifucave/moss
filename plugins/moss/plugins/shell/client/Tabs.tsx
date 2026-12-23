@@ -28,7 +28,7 @@ export function AgentStatus({ session, quiet = false }: { session: SessionView; 
   return (
     <div className="cl-agent-tab__status" data-quiet={quiet || undefined}>
       <span className="cl-agent-tab__dot" data-status={status} aria-hidden="true" />
-      <span className="cl-agent-tab__state">{named ? END_LABEL[named] : (S.agentStatus[status] ?? status)}</span>
+      <span className="cl-agent-tab__state">{named ? END_LABEL[named] : !waiting && status === "idle" && session.waiting?.app !== undefined ? S.waitsForApp(session.waiting.app) : (S.agentStatus[status] ?? status)}</span>
       {!quiet && session.backend && <span className="cl-agent-tab__where" title={S.agentOn(nameOf(session.backend) ?? session.backend, session.computer)}>{S.agentOn(nameOf(session.backend) ?? session.backend, session.computer)}</span>}
     </div>
   );

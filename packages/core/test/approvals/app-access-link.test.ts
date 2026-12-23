@@ -25,6 +25,7 @@ function environment(net: FakeLinkNetwork, device: string, o: { conversations?: 
   const settled: string[] = [];
   broker.watch((e) => { if (e.type === "requested") cards.push(e.card); else settled.push(`${e.outcome}${e.optionId === undefined ? "" : ` ${e.optionId}`}`); });
   const told: [string, string][] = [];
+  const waits: [string, string | undefined][] = [];
   let rows: AccessRow[] = [];
   const access = new AppAccess({
     store: { load: () => rows, save: (r) => { rows = [...r]; } }, broker: () => broker, computer: () => NAMES[device]!, now: () => 1, agentWaitMs: 200,
@@ -38,14 +39,14 @@ function environment(net: FakeLinkNetwork, device: string, o: { conversations?: 
   const link = new AccessLink({
     choice,
     transport: net.endpoint(device), mayCall: () => o.paired?.() ?? true, features: () => o.features ?? [LINK_FEATURE_APP_ACCESS], access,
-    conversation: (s) => o.conversations?.[s], nameOf: (d) => NAMES[d], broker: () => broker, tell: (s, t) => told.push([s, t]),
+    conversation: (s) => o.conversations?.[s], nameOf: (d) => NAMES[d], broker: () => broker, tell: (s, t) => told.push([s, t]), waits: (s, app) => waits.push([s, app]),
   });
   closing.push(() => link.close());
   const answer = async (card: Card, option: string) => {
     expect(await broker.answer(card.id, { optionId: option, hash: card.hash, proof: { via: "sealed-frame", frame: broker.frameChannel(card.id)!, input: "click", at: 1 } }, { role: "app" })).toBe("accepted");
     await settle();
   };
-  return { broker, access, link, choice, mac, cards, settled, told, answer, rows: () => rows };
+  return { broker, access, link, choice, mac, cards, settled, told, waits, answer, rows: () => rows };
 }
 
 function world(o: { conversations?: Record<string, AccessConversation>; studioFeatures?: readonly string[] } = {}) {
@@ -282,6 +283,7 @@ describe("their browser on another environment", () => {
     w.laptop.choice.free({ id: CHROME.id, name: CHROME.name, session: "s_alpha" });
     await settle();
     expect(w.studio.told).toEqual([["s_alpha", "The person has stopped using Google Chrome on Laptop. Look at it again and go on where you were."]]);
+    expect([w.studio.waits, w.laptop.waits]).toEqual([[["s_alpha", "Chrome on Laptop"], ["s_alpha", undefined]], []]);
     await blocked(w, "s_alpha", "refused");
     w.studio.link.sessionEnded("s_alpha");
     await settle();

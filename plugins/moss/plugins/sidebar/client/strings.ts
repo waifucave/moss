@@ -60,6 +60,8 @@ export const S = {
     changes === undefined ? `On ${branch}` : `On ${branch}, ${n(changes, "1 file changed", "# files changed")}${added + removed > 0 ? `, +${added} −${removed}` : ""}`,
   prs: (count: number, state: string, checks: string | undefined) => `${n(count, "1 pull request", "# pull requests")}, ${state}${checks === undefined ? "" : `, checks ${checks}`}`,
   noSessions: "No sessions here yet",
+  /** Nobody has to answer anything: it goes on by itself. */
+  waitsForApp: (app: string) => `Waiting until you stop using ${app}`,
   agentStatus: {
     running: "Running",
     "needs-you": "Needs you",

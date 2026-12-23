@@ -31,28 +31,28 @@ export type BlockedQuestion = z.infer<typeof BlockedQuestion>;
 export const BusyQuestion = z.object({ ...Said, kind: z.literal("busy") });
 export type BusyQuestion = z.infer<typeof BusyQuestion>;
 /** The notification that the person has stopped using it. */
-export const FreeNotice = z.object(Said);
+export const FreeNotice = z.object({ ...Said, /** The session got through by itself: it waits no longer, and has nothing to hear. */ through: z.literal(true).optional() });
 
 /** The card's answers: MOSS's own browser, the guide to macOS's permissions, "it is open again", and none of it. */
 export const BROWSER_CHOICES = ["builtin", "setup", "again", "no"] as const;
 export type BrowserChoiceId = (typeof BROWSER_CHOICES)[number];
 
-/** What the card asks, by why the browser can't be used. */
-function cardOf(why: BlockedWhy, name: string): { title: string; note: string; options: NonNullable<MossApprovalRequest["options"]> } {
-  const builtin = { id: "builtin", kind: "approve", label: "Use MOSS's browser" } as const;
+/** What the card asks, by why the browser can't be used. `app`: the name on the window the person reads it in. */
+function cardOf(why: BlockedWhy, name: string, app: string): { title: string; note: string; options: NonNullable<MossApprovalRequest["options"]> } {
+  const builtin = { id: "builtin", kind: "approve", label: `Use ${app}'s browser` } as const;
   const no = { id: "no", kind: "deny", label: "Not now" } as const;
   switch (why) {
-    case "refused": return { title: "Use MOSS's browser instead?", note: `You don't let bots and agents use ${name}. You can change that in Settings.`, options: [builtin, no] };
-    case "permissions": return { title: `Allow MOSS to use ${name}?`, note: "macOS asks you for two permissions first.", options: [{ id: "setup", kind: "approve", label: "Set up access" }, builtin, { ...no, more: true }] };
+    case "refused": return { title: `Use ${app}'s browser instead?`, note: `You don't let bots and agents use ${name}. You can change that in Settings.`, options: [builtin, no] };
+    case "permissions": return { title: `Allow ${app} to use ${name}?`, note: "macOS asks you for two permissions first.", options: [{ id: "setup", kind: "approve", label: "Set up access" }, builtin, { ...no, more: true }] };
     case "reopen": return { title: `Close ${name} and open it again once`, note: "Then your bots and agents can use it.", options: [{ id: "again", kind: "approve", label: "It's open again" }, builtin, { ...no, more: true }] };
-    case "unavailable": return { title: "Use MOSS's browser instead?", note: `${name} can't be used in this desktop session.`, options: [builtin, no] };
+    case "unavailable": return { title: `Use ${app}'s browser instead?`, note: `${name} can't be used in this desktop session.`, options: [builtin, no] };
   }
 }
 
 /** The card, raised where the conversation is. `on`: the browser's environment, when that is another one. */
 export function blockedRequest(q: { id: string; name: string; why: BlockedWhy }, who: { session: string; bot?: string; waits: boolean }, computer: string, on?: string): MossApprovalRequest {
   const name = cardName(q.id, q.name);
-  const { title, note, options } = cardOf(q.why, on === undefined ? name : `${name} on ${on}`);
+  const { title, note, options } = cardOf(q.why, on === undefined ? name : `${name} on ${on}`, who.bot === undefined ? "MOSS Code" : "MOSS");
   return {
     kind: "tool", session: who.session, ...(who.bot === undefined ? {} : { bot: who.bot }), origin: who.waits ? "user" : "bot", computers: [computer], effect: "screen", cardAlways: true,
     // Its app wasn't looked up when macOS's permissions are missing: then the card has the browser's own mark.
@@ -67,8 +67,14 @@ export const browserChoiceOf = (d: ApprovalDecision): BrowserChoiceId | undefine
   return c === undefined || (c !== "no") !== d.allowed ? undefined : c;
 };
 
+/** What the conversation's own environment is told, by its name on the wire too: "busy" and "through" are for its sign alone. */
+export const BROWSER_WORDS = ["builtin", "ready", "again", "free", "busy", "through"] as const;
+export type BrowserWord = (typeof BROWSER_WORDS)[number];
+/** The app as the person calls it, for the line under a conversation that waits for them to stop using it. */
+export const calledApp = (q: { id: string; name: string }): string => cardName(q.id, q.name).replace(/^(?:Google|Microsoft) (?=\S)/, "");
+
 /** What the conversation is told when something changed after its call ended. `name`: the app's, with its environment where that is another. */
-export function browserWord(what: "builtin" | "ready" | "again" | "free", name: string): string {
+export function browserWord(what: Exclude<BrowserWord, "busy" | "through">, name: string): string {
   switch (what) {
     case "builtin": return `The person wants you to use MOSS's own browser instead of ${name}: cua.browsers.get("builtin"). Go on there with what you needed it for.`;
     case "ready": return `${name} can be used now. Go on with what you needed it for.`;
@@ -85,6 +91,8 @@ export interface BrowserChoiceOptions {
   /** Whether the conversation's call now running may only look. */
   readOnly(session: string): boolean;
   tell(session: string, text: string): void;
+  /** The conversation waits for the person to stop using this app, or no longer. */
+  waits?(session: string, app: string | undefined): void;
   log?(line: string): void;
   /** Tests: a shorter wait. */
   agentWaitMs?: number;
@@ -111,7 +119,7 @@ export class BrowserChoice {
   /** Conversations whose person said "Not now", and when: until their turn ends, or a few minutes (another environment's turn ends unheard). */
   readonly #notNow = new Map<string, number>();
   /** By the session as its own environment names it: who waits for the person to stop. */
-  readonly #busy = new Map<string, AccessAsker>();
+  readonly #busy = new Map<string, { who: AccessAsker; q: { id: string; name: string } }>();
   #watched: (() => void) | undefined;
 
   constructor(o: BrowserChoiceOptions) { this.#o = o; }
@@ -190,7 +198,7 @@ export class BrowserChoice {
     if (open.tell || (waited && how !== "builtin")) this.#tell(open.who, how === "ready" ? "ready" : how, open.q);
   }
 
-  #tell(who: AccessAsker, what: "builtin" | "ready" | "again" | "free", q: { id: string; name: string }): void {
+  #tell(who: AccessAsker, what: Exclude<BrowserWord, "busy" | "through">, q: { id: string; name: string }): void {
     if (who.there !== undefined) { who.there.word?.(what, q.id, q.name); return; }
     this.#o.tell(who.session, browserWord(what, toldBrowser(q)));
   }
@@ -209,30 +217,53 @@ export class BrowserChoice {
   /** `accept`: the conversation will hear when the person has stopped. */
   busy(q: BusyQuestion, who: AccessAsker, heard: boolean): AccessAnswer {
     if (!heard || (who.there !== undefined && who.there.word === undefined)) return "cancel";
-    this.#busy.set(q.session, who);
+    this.#busy.set(q.session, { who, q: { id: q.id, name: q.name } });
+    this.#waits(who, q);
     return "accept";
   }
 
   /** The person has stopped. `session`: as the server knows it. */
-  free(q: { id: string; name: string; session: string }): void {
-    const who = this.#busy.get(q.session);
+  free(q: { id: string; name: string; session: string; through?: true | undefined }): void {
+    const who = this.#busy.get(q.session)?.who;
     if (who === undefined) return;
     this.#busy.delete(q.session);
-    this.#tell(who, "free", q);
+    this.#over(who, q);
+    if (q.through !== true) this.#tell(who, "free", q);
+  }
+
+  /** Its conversation waits no longer. An environment elsewhere takes the sign away here, and says its word after it. */
+  #over(who: AccessAsker, q: { id: string; name: string }): void {
+    if (who.there === undefined) this.#o.waits?.(who.session, undefined);
+    else who.there.word?.("through", q.id, q.name);
+  }
+
+  #waits(who: AccessAsker, q: { id: string; name: string }): void {
+    if (who.there === undefined) this.#o.waits?.(who.session, calledApp(q));
+    else who.there.word?.("busy", q.id, q.name);
+  }
+
+  /** The server these sessions asked is gone, and with it the look at whether the person has stopped: nobody waits for it. */
+  gone(sessions: readonly string[]): void {
+    for (const session of sessions) {
+      const was = this.#busy.get(session);
+      if (was === undefined) continue;
+      this.#busy.delete(session);
+      this.#over(was.who, was.q);
+    }
   }
 
   turnEnded(session: string): void { this.#notNow.delete(session); }
 
   sessionEnded(session: string): void {
     this.#notNow.delete(session);
-    for (const [s, who] of [...this.#busy]) if (who.session === session) this.#busy.delete(s);
+    for (const [s, { who }] of [...this.#busy]) if (who.session === session) this.#busy.delete(s);
     const open = this.#open.get(session);
     if (open !== undefined) this.#end(open, "cancel");
   }
 
   botGone(bot: string): void {
     for (const open of [...this.#open.values()]) if (open.who.bot === bot) this.#end(open, "cancel");
-    for (const [s, who] of [...this.#busy]) if (who.bot === bot) this.#busy.delete(s);
+    for (const [s, { who }] of [...this.#busy]) if (who.bot === bot) this.#busy.delete(s);
   }
 }
 

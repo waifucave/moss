@@ -25,6 +25,7 @@ import {
   IconOffline,
   IconOutputs,
   IconPause,
+  IconWaits,
   IconPlugins,
   IconPlus,
   IconPlusSmall,
@@ -179,6 +180,7 @@ function SessionRow({ session, props }: { session: SidebarSession; props: Sideba
           </small>}
         </span>
         {session.offline === true && <span className="cl-sidebar__offline" role="img" aria-label={S.offlineOn(session.computer)} title={S.offlineOn(session.computer)}><IconOffline /></span>}
+        {session.waitsFor !== undefined && attention === undefined && <span className="cl-sidebar__waits" role="img" aria-label={S.waitsForApp(session.waitsFor)} title={S.waitsForApp(session.waitsFor)}><IconWaits /></span>}
         <span className="cl-sidebar__state" role="img" aria-label={statusLabel} title={statusLabel} data-mood={mood} data-status={attention} data-unread={unread || undefined} />
         {own && (
           <span className="cl-sidebar__own-window" role="img" aria-label={S.inOwnWindow} title={S.inOwnWindow}>

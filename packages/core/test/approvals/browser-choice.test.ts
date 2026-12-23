@@ -18,12 +18,13 @@ function world(o: { allowed?: boolean; readOnly?: boolean; wait?: number } = {})
   const cards: Card[] = [];
   const settled: string[] = [];
   const told: [string, string][] = [];
+  const waits: [string, string | undefined][] = [];
   const watchers: ((open: boolean) => void)[] = [];
   const mac = { allowed: o.allowed ?? false, guides: 0 };
   const broker = new MossApprovalBroker({ clock: new FakeClock(), levels: () => "automatic" });
   broker.watch((e) => { if (e.type === "requested") cards.push(e.card); else settled.push(`${e.outcome}${e.optionId === undefined ? "" : ` ${e.optionId}`}`); });
   const choice = new BrowserChoice({
-    broker: () => broker, computer: () => "Studio", readOnly: () => o.readOnly === true, tell: (s, t) => told.push([s, t]), agentWaitMs: o.wait ?? 2_000,
+    broker: () => broker, computer: () => "Studio", readOnly: () => o.readOnly === true, tell: (s, t) => told.push([s, t]), waits: (s, app) => waits.push([s, app]), agentWaitMs: o.wait ?? 2_000,
     screen: () => ({ allowed: async () => mac.allowed, guide: async () => { mac.guides++; }, watch: (fn) => { watchers.push(fn); return () => {}; } }),
   });
   const answer = async (option: string, card = cards.at(-1)!) => {
@@ -31,7 +32,7 @@ function world(o: { allowed?: boolean; readOnly?: boolean; wait?: number } = {})
     await Bun.sleep(0);
   };
   const guideCloses = async () => { for (const w of watchers) w(false); await Bun.sleep(5); };
-  return { broker, choice, cards, settled, told, mac, answer, guideCloses };
+  return { broker, choice, cards, settled, told, waits, mac, answer, guideCloses };
 }
 const labels = (c: Card) => { const { shown, more } = splitOptions(c.options); return [shown.map((x) => x.label), more.map((x) => x.label)]; };
 
@@ -101,6 +102,17 @@ describe("the card when their browser can't be used", () => {
   });
 });
 
+test("in MOSS Code's window the app is MOSS Code on every card", async () => {
+  for (const [why, title] of [["refused", "Use MOSS Code's browser instead?"], ["permissions", "Allow MOSS Code to use Google Chrome?"]] as const) {
+    const w = world({ wait: 1 });
+    void w.choice.blocked(blocked(why, "s_code"), { session: "s_code", waits: true });
+    await Bun.sleep(5);
+    expect(accessCardOf(w.cards[0]!)).toMatchObject({ title });
+    expect(labels(w.cards[0]!)[0]).toContain("Use MOSS Code's browser");
+    w.choice.sessionEnded("s_code");
+  }
+});
+
 describe("macOS's permissions", () => {
   test("Set up access opens the guide; with both given the conversation goes on, told once", async () => {
     const w = world();
@@ -145,6 +157,24 @@ describe("the person is using it", () => {
     w.choice.free({ id: CHROME, name: "Google Chrome", session: "s_alpha" });
     w.choice.free({ id: CHROME, name: "Google Chrome", session: "s_alpha" });
     expect(w.told).toEqual([["s_alpha", "The person has stopped using Google Chrome. Look at it again and go on where you were."]]);
+  });
+
+  test("its session waits for it by the name the person uses, until they stop, the agent gets through, or OpenSky is gone", () => {
+    const w = world();
+    const about = { id: CHROME, name: "Google Chrome", session: "s_alpha" };
+    w.choice.busy(busy(), bot(), true);
+    expect(w.waits).toEqual([["s_alpha", "Chrome"]]);
+    w.choice.free({ ...about, through: true });
+    expect([w.waits.at(-1), w.waits.length, w.told]).toEqual([["s_alpha", undefined], 2, []]);
+    w.choice.busy(busy(), bot(), true);
+    w.choice.free(about);
+    expect([w.waits.at(-1), w.waits.length, w.told.length]).toEqual([["s_alpha", undefined], 4, 1]);
+    w.choice.busy(busy(), bot(), true);
+    w.choice.gone(["s_other"]);
+    expect(w.waits.length).toBe(5);
+    w.choice.gone(["s_alpha"]);
+    w.choice.free(about);
+    expect([w.waits.at(-1), w.waits.length, w.told.length]).toEqual([["s_alpha", undefined], 6, 1]);
   });
 
   test("a routine's own run isn't told to wait for it, and a conversation that ended hears nothing", async () => {

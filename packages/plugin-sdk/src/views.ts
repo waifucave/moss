@@ -91,6 +91,7 @@ export type SessionView = {
   waiting?: {
     tasks: number;
     children: number;
+    app?: string;
   };
   subagents?: {
     id: string;

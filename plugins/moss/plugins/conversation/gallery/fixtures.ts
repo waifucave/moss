@@ -382,8 +382,8 @@ export const SEALED_CARDS: Record<string, SealedCardData> = {
   [TERMINAL_CARD]: { title: "Allow Alpha to use Shell?", summary: "Allow Alpha to use Shell?", reason: "This app can run commands." },
   [MOUSE_CARD]: { title: "Allow Alpha to use your mouse and keyboard?", summary: "Allow Alpha to use your mouse and keyboard?" },
   [CHROME_CARD]: { title: "Allow MOSS Code to use Google Chrome?", summary: "Allow MOSS Code to use Google Chrome?" },
-  [CHROME_REFUSED_CARD]: { title: "Use MOSS's browser instead?", summary: "Use MOSS's browser instead?", reason: "You don't let bots and agents use Google Chrome. You can change that in Settings." },
-  [CHROME_PERMISSIONS_CARD]: { title: "Allow MOSS to use Google Chrome?", summary: "Allow MOSS to use Google Chrome?", reason: "macOS asks you for two permissions first." },
+  [CHROME_REFUSED_CARD]: { title: "Use MOSS Code's browser instead?", summary: "Use MOSS Code's browser instead?", reason: "You don't let bots and agents use Google Chrome. You can change that in Settings." },
+  [CHROME_PERMISSIONS_CARD]: { title: "Allow MOSS Code to use Google Chrome?", summary: "Allow MOSS Code to use Google Chrome?", reason: "macOS asks you for two permissions first." },
   [CONFIRM_CARD]: {
     title: "A plugin asks",
     source: "Tarot panel · tarot-panel · from the plugin index",

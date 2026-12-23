@@ -426,6 +426,21 @@ public enum SampleData {
     public static let accessCards = [accessCard(1, app: "Notebook", row: "opensky:com.example.notebook"),
                                      accessCard(2, app: "Shell", row: "opensky:com.example.shell", note: "This app can run commands."),
                                      accessCard(3, app: "your mouse and keyboard", row: "opensky:foreground", access: "foreground")]
+    /// The person's own browser, as the engine asks about it: the one card for it, and the two when it can't be used (`approvals/browser-choice.ts`).
+    static func browserCard(_ n: Int, ask: String, note: String, row: String, options: [CardOption]) -> Card {
+        var c = accessCard(n, app: "Google Chrome", row: row, note: note)
+        c.fields["title"] = .text(ask); c.options = options
+        c.say = .init(ask: ask, labels: c.say?.labels ?? [:], always: nil, said: ["title", "computer"])
+        return c
+    }
+    public static let browserCards = [
+        accessCard(4, app: "Google Chrome", row: "opensky:com.google.Chrome"),
+        browserCard(5, ask: "Use MOSS's browser instead?", note: "You don't let bots and agents use Google Chrome. You can change that in Settings.", row: "opensky:com.google.Chrome",
+                    options: [CardOption(id: "builtin", kind: .approve, label: "Use MOSS's browser"), CardOption(id: "no", kind: .deny, label: "Not now")]),
+        browserCard(6, ask: "Allow MOSS to use Google Chrome?", note: "macOS asks you for two permissions first.", row: "opensky:browser-extension",
+                    options: [CardOption(id: "setup", kind: .approve, label: "Set up access"), CardOption(id: "builtin", kind: .approve, label: "Use MOSS's browser"),
+                              CardOption(id: "no", kind: .deny, label: "Not now", more: true)]),
+    ]
     /// One row of OpenSky's list in Settings.
     static func accessEntry(_ app: String, _ title: String, _ answer: String, _ at: Int64) -> SettingsEntry {
         SettingsEntry(id: "opensky:" + app, section: "opensky", title: title, kind: "choice",

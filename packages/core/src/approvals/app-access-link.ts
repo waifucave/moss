@@ -21,7 +21,7 @@ import { ContractError, type Unsubscribe } from "../contracts/common";
 import type { LinkTransport } from "../contracts/link-transport";
 import { accessChoiceOf, accessRequest, lateAnswerText, toldName, type AccessAsker, type AccessChoice, type AppAccess } from "./app-access";
 import type { MossApprovalBroker } from "./broker";
-import { BLOCKED_WHYS, BROWSER_CHOICES, blockedRequest, browserChoiceOf, browserWord, type BrowserChoice, type BrowserChoiceId } from "./browser-choice";
+import { BLOCKED_WHYS, BROWSER_CHOICES, BROWSER_WORDS, blockedRequest, calledApp, browserChoiceOf, browserWord, type BrowserChoice, type BrowserChoiceId } from "./browser-choice";
 
 /** How many unsent messages are held for an environment that is away; the oldest goes first. */
 const OWED_MAX = 200;
@@ -38,7 +38,7 @@ const AskParams = z.object({ ask: Ask, session: Session, kind: z.enum(["app", "f
 const OfferParams = z.object({ ask: Ask, session: Session, id: z.string().min(1).max(512), name: z.string().max(512), why: z.enum(BLOCKED_WHYS) });
 const UnofferParams = z.object({ ask: Ask });
 const ChoseParams = z.object({ ask: Ask, session: Session, choice: z.enum(BROWSER_CHOICES).nullable() });
-const WordParams = z.object({ session: Session, what: z.enum(["builtin", "ready", "again", "free"]), id: z.string().min(1).max(512), name: z.string().max(512) });
+const WordParams = z.object({ session: Session, what: z.enum(BROWSER_WORDS), id: z.string().min(1).max(512), name: z.string().max(512) });
 const CloseParams = z.object({ ask: Ask, how: z.enum(["always", "session", "once", "refuse", "cancel"]), tell: z.boolean() });
 const AnswerParams = z.object({ ask: Ask, session: Session, choice: z.enum(["always", "session", "once", "refuse"]).nullable() });
 const AnswerResult = z.object({ open: z.boolean(), tell: z.boolean() });
@@ -71,6 +71,8 @@ export interface AccessLinkOptions {
   broker(): Pick<MossApprovalBroker, "raiseHeld" | "withdrawHeld"> | undefined;
   /** Tells a conversation here of an answer its call didn't wait for. */
   tell(session: string, text: string): void;
+  /** A conversation here waits for the person to stop using an app elsewhere, or no longer. */
+  waits?(session: string, app: string | undefined): void;
   log?(line: string): void;
 }
 
@@ -134,6 +136,10 @@ export class AccessLink {
     serve("access.chose", ChoseParams, (p, from) => { o.choice?.answered(peerSession(from, p.session), p.ask, p.choice ?? undefined); });
     serve("access.word", WordParams, (p, from) => {
       this.#conversation(p.session);
+      if (p.what === "busy" || p.what === "through") {
+        o.waits?.(p.session, p.what === "busy" ? `${calledApp(p)} on ${o.nameOf(from) ?? "that environment"}` : undefined);
+        return;
+      }
       o.tell(p.session, browserWord(p.what, `${toldName(p.id, p.name)} on ${o.nameOf(from) ?? "that environment"}`));
     });
     serve("access.answer", AnswerParams, (p, from) => {

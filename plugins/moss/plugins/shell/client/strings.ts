@@ -129,6 +129,7 @@ export const S = {
   nothingHereDetail: "No plugin fills this page. Find one that does, and it opens here.",
   loading: "Loading…",
   // An agent's live tab.
+  waitsForApp: (app: string) => `Waiting until you stop using ${app}`,
   agentStatus: {
     starting: "Starting",
     ready: "Ready",

@@ -27,7 +27,7 @@ import { APP_ACCESS_ANSWERS, APP_ACCESS_FOREGROUND, APP_ACCESS_ID_PREFIX, APP_AC
 import type { ApprovalDecision } from "../contracts/approval-broker";
 import { renameOverSync } from "../platform/rename-retry";
 import type { MossApprovalBroker, MossApprovalRequest } from "./broker";
-import type { BlockedWhy } from "./browser-choice";
+import type { BlockedWhy, BrowserWord } from "./browser-choice";
 import { plainOf } from "./strings";
 
 /** The interface's name in both sides' `capabilities.experimental` and in a question's `_meta`, and its version. */
@@ -103,7 +103,7 @@ export interface AccessThere {
    *  (browser-choice.ts). Left out with an environment that is older. */
   offer?(q: { ask: string; id: string; name: string; why: BlockedWhy }): Promise<void>;
   unoffer?(ask: string): void;
-  word?(what: "builtin" | "ready" | "again" | "free", id: string, name: string): void;
+  word?(what: BrowserWord, id: string, name: string): void;
 }
 
 /** One row of the list in Settings. */
