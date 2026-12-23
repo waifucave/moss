@@ -6,6 +6,7 @@
 // of the page the style was picked from, and its scenes say at which. A step is a place on the canvas ({x, y}, from its
 // middle when `from` is "middle"), a button of the strip or its menu ({press}), a key, words to type ({type}), an editor command
 // ({run}), a word to its control door ({ask}), or a command whose file is kept beside the pictures ({file}).
+// A step with `wait` is taken that many seconds later: after work the editor does by itself, such as cleaning a photo.
 // A scene with `photo` gives a signature on paper, as a phone takes it, not one on nothing.
 // A scene with `ink` says where the ink of its stroke has to be.
 // In PDF also: a control by its name, pressed with the mouse ({at}), names that may not show ({gone}), and a save as MOSS asks
@@ -135,6 +136,7 @@ async function shown(page, query) {
 }
 
 async function step(page, size, s, base) {
+  if (s.wait) await page.waitForTimeout(s.wait * 1000);
   if (s.at) {
     const found = (await shown(page, s.at)).filter(w => w.label === s.at && Array.isArray(w.rect))[s.nth ?? 0];
     if (!found) throw new Error(`${s.at} does not show`);
