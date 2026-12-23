@@ -92,7 +92,7 @@ export const PLUGIN_TEMPLATES: Readonly<Record<string, PluginTemplate>> = {
       "moss.json": json({
         manifest: 1, id, name, description: `${name}, a tool.`, engines: { moss: "^1.0.0" },
         host: { entry: "host/index.ts", runtime: "bun" },
-        contributes: { mcpServers: { tools: { type: "host" } } },
+        contributes: { mcpServers: { tools: { type: "host", tools: { hello: "on-demand" } } } },
       }),
       "host/index.ts": `// ${name}'s host half: one MCP server, \`tools\`, served on the in-process transport MOSS hands it. It speaks
 // MCP's JSON-RPC directly, so the plugin ships no dependency. Its key here is the one under \`contributes.mcpServers\`.
