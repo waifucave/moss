@@ -102,6 +102,23 @@ final class BotTopUITests: XCTestCase {
         XCTAssertTrue(!bubble.exists || bubble.frame.minY < before.minY - 60, "the list went with the finger: \(before) to \(bubble.exists ? bubble.frame : .zero)")
     }
 
+    /// A swipe to the right opens the side panel and one back closes it; a drag that goes mostly up is the list's.
+    func testASwipeOpensAndClosesTheSidePanel() {
+        let app = launch(["-scrollTop"])
+        XCTAssertTrue(app.scrollViews["conversation-transcript"].firstMatch.waitForExistence(timeout: 30))
+        let window = app.windows.firstMatch, close = app.buttons["Close the side panel"]
+        func drag(from x: CGFloat, by way: CGVector) {
+            let from = window.coordinate(withNormalizedOffset: CGVector(dx: x, dy: 0.5))
+            from.press(forDuration: 0.01, thenDragTo: from.withOffset(way), withVelocity: .fast, thenHoldForDuration: 0)
+        }
+        drag(from: 0.4, by: CGVector(dx: 80, dy: -160))
+        XCTAssertFalse(close.waitForExistence(timeout: 3))
+        drag(from: 0.3, by: CGVector(dx: 140, dy: 0))
+        XCTAssertTrue(close.waitForExistence(timeout: 10))
+        drag(from: 0.8, by: CGVector(dx: -140, dy: 0))
+        XCTAssertTrue(close.waitForNonExistence(timeout: 10))
+    }
+
     func testPairingWaitsForTheComputer() {
         let app = XCUIApplication(bundleIdentifier: "com.waifucave.moss.ios")
         app.launchArguments = ["-screen", "pairWords", "-stillMotion"]
