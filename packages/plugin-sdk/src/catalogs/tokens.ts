@@ -147,7 +147,7 @@ export const TOKENS: readonly TokenInfo[] = [
   t("card.font.size", "dimension", "14px", undefined, "The card's text size."),
   // Type.
   t("font.sans", "fontFamily", "system-ui, -apple-system, \"Segoe UI Variable Text\", \"Segoe UI\", \"Noto Sans\", Ubuntu, Cantarell, sans-serif", undefined, "The interface and body face: each OS's own."),
-  t("font.serif", "fontFamily", "ui-serif, \"New York\", \"Iowan Old Style\", \"Noto Serif\", Georgia, serif", undefined, "The serif accent."),
+  t("font.serif", "fontFamily", "ui-serif, \"New York\", \"Iowan Old Style\", \"Noto Serif\", Georgia, \"Liberation Serif\", \"DejaVu Serif\", serif", undefined, "The serif accent."),
   t("font.mono", "fontFamily", "ui-monospace, \"SF Mono\", \"Cascadia Mono\", \"JetBrains Mono\", \"DejaVu Sans Mono\", Menlo, Consolas, monospace", undefined, "Code, paths and ids."),
   t("font.display", "fontFamily", "system-ui, -apple-system, \"Segoe UI Variable Text\", \"Segoe UI\", \"Noto Sans\", Ubuntu, Cantarell, sans-serif", undefined, "Bot names, greetings and the wordmark."),
   t("font.size.tiny", "dimension", "10px", undefined, "Timestamps and micro-labels."),
