@@ -499,15 +499,15 @@ export function engineVersionOf(binary: string): string | undefined {
  * `placeEngine` (the bytes that run are the ones checked last). Throws the refusal.
  */
 export function verifyBundleEngine(home: string, bundlePath: string, release: string, policy: CopyPolicy): void {
-  runHeld(verifyBundle(home, bundlePath, release, policy));
+  runHeld(stagedBundleCheck(home, bundlePath, release, policy));
 }
 
 /** `verifyBundleEngine` for the engine itself: a held file is waited for with the main thread free. */
 export function verifyBundleEngineAsync(home: string, bundlePath: string, release: string, policy: CopyPolicy): Promise<void> {
-  return runHeldAsync(verifyBundle(home, bundlePath, release, policy));
+  return runHeldAsync(stagedBundleCheck(home, bundlePath, release, policy));
 }
 
-function* verifyBundle(home: string, bundlePath: string, release: string, policy: CopyPolicy): Waits<void> {
+function* stagedBundleCheck(home: string, bundlePath: string, release: string, policy: CopyPolicy): Waits<void> {
   const src = locateEngineIn(bundlePath, policy.platform, policy.specs);
   if (src === undefined) throw new Error("no engine to find in that bundle");
   const scratch = join(home, "bin", `.verify-${process.pid}`);
