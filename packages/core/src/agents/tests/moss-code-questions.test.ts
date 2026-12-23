@@ -81,6 +81,30 @@ describe("MOSS Code's coding agent asks the person", () => {
     }
   }, 30_000);
 
+  test("a skipped question ends the wait: the agent is told to go on without an answer, the record says skipped, and a second skip finds nothing", async () => {
+    const home = mkdtempSync(join(root, "home-"));
+    const host = new DurableSessionHost({ home, clock: new FakeClock() });
+    host.open({ id: "s_skip", kind: "coding", computer: "Studio", backend: "moss-code" }, new FakeSessionDriver());
+    const questions = botQuestions({ host });
+    const kept: { options?: Options } = {};
+    const s = await backendWith(kept, (id, inner) => questions.canUseTool(id, inner)).start(spec("s_skip"));
+    try {
+      await waitFor(() => kept.options, "the runtime's options");
+      const canUseTool = (kept.options as unknown as { canUseTool: CanUseTool }).canUseTool;
+      const asking = canUseTool(ASK_USER_QUESTION_TOOL, QUESTION, { signal: new AbortController().signal, toolUseID: "toolu_q4" } as never);
+      await waitFor(() => host.openQuestions("s_skip").find((q) => q.callId === "toolu_q4"), "the question's card");
+      expect(questions.skip("s_skip", "toolu_q4")).toEqual({ ok: true });
+      expect(await asking).toEqual({ behavior: "deny", message: "The person skipped your question. Carry on without an answer, and do not ask the same thing again." });
+      expect(s.waitingOnUser()).toBe(false);
+      expect(host.openQuestions("s_skip")).toEqual([]);
+      const resolved = host.history("s_skip").flatMap((r) => (r.type === "driver" && r.event.type === "question_resolved" ? [r.event as unknown as { by: string; skipped?: boolean }] : []));
+      expect(resolved).toMatchObject([{ by: "user", skipped: true }]);
+      expect(questions.skip("s_skip", "toolu_q4")).toMatchObject({ ok: false, code: "not_found" });
+    } finally {
+      await s.stop();
+    }
+  }, 30_000);
+
   test("a question asked before the question bridge is up is refused with a plain reason, never asked as a permission", async () => {
     const kept: { options?: Options } = {};
     let asked = 0;
