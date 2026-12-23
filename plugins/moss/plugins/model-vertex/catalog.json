@@ -382,6 +382,13 @@
         }
       },
       "unsupportedParameters": [],
+      "successor": {
+        "value": "gemini-3.8-flash",
+        "source": "official-doc",
+        "sourceRef": "https://docs.cloud.google.com/vertex-ai/generative-ai/docs/learn/model-versions — retired October 20, 2026; replacement `gemini-3.8-flash or gemini-3.5-flash-lite`",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T12:00:00Z"
+      },
       "status": "deprecated",
       "canonicalModelId": "gemini-2.5-flash",
       "modelFamily": "gemini",
@@ -490,6 +497,13 @@
         }
       },
       "unsupportedParameters": [],
+      "successor": {
+        "value": "gemini-3.5-flash-lite",
+        "source": "official-doc",
+        "sourceRef": "https://docs.cloud.google.com/vertex-ai/generative-ai/docs/learn/model-versions — retired October 20, 2026; replacement `gemini-3.8-flash or gemini-3.5-flash-lite or Gemma 4`",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T12:00:00Z"
+      },
       "status": "deprecated",
       "canonicalModelId": "gemini-2.5-flash-lite",
       "modelFamily": "gemini",
@@ -589,6 +603,13 @@
         }
       },
       "unsupportedParameters": [],
+      "successor": {
+        "value": "gemini-3.8-flash",
+        "source": "official-doc",
+        "sourceRef": "https://docs.cloud.google.com/vertex-ai/generative-ai/docs/learn/model-versions — retired October 20, 2026; replacement `gemini-3.8-flash or gemini-3.5-flash`",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T12:00:00Z"
+      },
       "status": "deprecated",
       "canonicalModelId": "gemini-2.5-pro",
       "modelFamily": "gemini",
@@ -1430,6 +1451,20 @@
         }
       },
       "unsupportedParameters": [],
+      "successor": {
+        "value": "gemini-4-hydrogen",
+        "source": "official-doc",
+        "sourceRef": "https://docs.cloud.google.com/vertex-ai/generative-ai/docs/learn/model-versions — retirement January 28, 2027; replacement `gemini-4-hydrogen`",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T12:00:00Z"
+      },
+      "endsOn": {
+        "value": "2027-01-28",
+        "source": "official-doc",
+        "sourceRef": "https://docs.cloud.google.com/vertex-ai/generative-ai/docs/learn/model-versions — retirement January 28, 2027; replacement `gemini-4-hydrogen`",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T12:00:00Z"
+      },
       "status": "experimental",
       "canonicalModelId": "gemini-3.6-flash",
       "modelFamily": "gemini",
@@ -1564,6 +1599,20 @@
         }
       },
       "unsupportedParameters": [],
+      "successor": {
+        "value": "gemini-4-hydrogen",
+        "source": "official-doc",
+        "sourceRef": "https://docs.cloud.google.com/vertex-ai/generative-ai/docs/learn/model-versions — retirement January 28, 2027; replacement `gemini-4-hydrogen`",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T12:00:00Z"
+      },
+      "endsOn": {
+        "value": "2027-01-28",
+        "source": "official-doc",
+        "sourceRef": "https://docs.cloud.google.com/vertex-ai/generative-ai/docs/learn/model-versions — retirement January 28, 2027; replacement `gemini-4-hydrogen`",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T12:00:00Z"
+      },
       "status": "experimental",
       "canonicalModelId": "gemini-3.7-flash",
       "modelFamily": "gemini",
