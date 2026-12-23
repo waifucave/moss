@@ -7,6 +7,8 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import type { ConversationPage, MossBridge, MossView } from "../src/shared/view";
 import { THINKING } from "../src/window/conversation/thinkingLine";
+import { PACE } from "../src/window/conversation/bubblePace";
+import { writing } from "../src/window/conversation/writtenStep";
 
 GlobalRegistrator.register();
 // The kit draws on a canvas, which happy-dom has none of: a 2D context that draws nothing.
@@ -251,28 +253,40 @@ describe("MOSS's window", () => {
 
   const later = (ms: number) => act(async () => { await new Promise((done) => setTimeout(done, ms)); });
 
-  test("a step that stands is deleted and written again; the bubble keeps its words' size, a new step stands at once, and out of sight it rests", async () => {
+  test("a step is written once and stands with a light through it; the next one deletes it and is written; out of sight it only stands", async () => {
     const g = globalThis as unknown as Record<string, unknown>, had = g["IntersectionObserver"];
     let see: (on: boolean) => void = () => undefined;
     g["IntersectionObserver"] = class { constructor(fn: (at: { isIntersecting: boolean }[]) => void) { see = (on) => fn([{ isIntersecting: on }]); } observe() { see(true); } disconnect() {} };
     try {
       const at = (step: string) => view({ bots: [{ id: "juniper", name: "Juniper", mood: "thinking", step, unread: false }] });
+      const first = "Comparing two recipes", second = "Checking the cooking time";
       viewTo = [];
-      const r = await draw(at("Comparing two recipes"), { bot: "juniper", hasMore: false, messages: [{ id: "1", from: "user" as const, text: "go", at: Date.now() }] });
-      const whole = () => r.container.querySelector("[data-step]")!.textContent, letters = () => r.container.querySelector(".step__letters")!.textContent!;
-      expect(letters()).toBe("Comparing two recipes");
-      const seen = new Set<string>();
-      for (let i = 0; i < 60; i++) { await later(30); seen.add(letters()); expect(whole()).toBe("Comparing two recipes"); }
-      expect([...seen].every((s) => "Comparing two recipes".startsWith(s))).toBe(true);
-      expect(seen.size).toBeGreaterThan(8);
-      await act(async () => { for (const f of viewTo) f(at("Checking the cooking time")); });
-      expect(letters()).toBe("Checking the cooking time");
-      expect(r.container.querySelector("[data-status-told]")!.textContent).toBe("Comparing two recipes");
+      const r = await draw(at(first), { bot: "juniper", hasMore: false, messages: [{ id: "1", from: "user" as const, text: "go", at: Date.now() }] });
+      const bubble = () => r.container.querySelector<HTMLElement>("[data-status-line] .bubble")!, letters = () => r.container.querySelector(".step__letters")!.textContent!.trim();
+      const watch = async (ms: number) => { const seen: string[] = []; for (let t = 0; t < ms; t += 20) { await later(20); if (seen.at(-1) !== letters()) seen.push(letters()); } return seen; };
+      const written = await watch(writing(0, first.length) + 200);
+      expect(written.every((s) => first.startsWith(s))).toBe(true);
+      expect(written.at(-1)).toBe(first);
+      // It stands: the same words and the same size, with the light.
+      expect(bubble().hasAttribute("data-shines")).toBe(true);
+      expect(bubble().hasAttribute("data-written")).toBe(false);
+      expect(await watch(1_500)).toEqual([first]);
+      expect(bubble().style.clipPath).toBe("");
+      await act(async () => { for (const f of viewTo) f(at(second)); });
+      expect(bubble().hasAttribute("data-shines")).toBe(false);
+      const changed = await watch(writing(first.length, second.length) + 200), turn = changed.findIndex((s) => !first.startsWith(s));
+      expect(turn).toBeGreaterThan(3);
+      expect(changed.slice(turn).every((s) => second.startsWith(s))).toBe(true);
+      expect(changed.at(-1)).toBe(second);
       see(false);
-      for (let i = 0; i < 25; i++) { await later(60); expect(letters()).toBe("Checking the cooking time"); }
+      expect(bubble().hasAttribute("data-shines")).toBe(false);
+      await act(async () => { for (const f of viewTo) f(at(first)); });
+      await later(THINKING.reads + writing(first.length, second.length));
+      expect(letters()).toBe(first);
+      expect(bubble().hasAttribute("data-shines")).toBe(false);
       r.unmount();
     } finally { g["IntersectionObserver"] = had; }
-  });
+  }, 20_000);
 
   test("the answer takes the thinking bubble at once, whatever it says; work after it has its bubble again, a moment later", async () => {
     viewTo = []; messageTo = [];
@@ -282,7 +296,7 @@ describe("MOSS's window", () => {
     const words = () => r.container.querySelector("[data-step]")?.textContent;
     await go("Starting OpenCode");
     expect(words()).toBe("Thinking"); // It stands long enough to be read.
-    await later(THINKING.reads + 60);
+    await later(writing(0, "Thinking".length) + THINKING.reads + 60);
     expect(words()).toBe("Starting OpenCode");
     await act(async () => { for (const f of messageTo) f("juniper", { id: "2", from: "bot", text: "It is running.", at: Date.now() }); });
     expect(r.container.querySelector("[data-status-line]")).toBeNull();
@@ -315,6 +329,9 @@ describe("MOSS's window", () => {
     await act(async () => { for (const f of viewTo) f(at("Writing")); });
     expect(line()).toBeNull();
     await say({ id: "c", text: "Egg fried rice.\n\nBeat two eggs.\n\n", coming: true });
+    // It came together with the first one: it follows a moment later.
+    expect(bubbles()).toEqual(["Egg fried rice."]);
+    await later(PACE.pause * PACE.long + 40);
     expect(bubbles()).toEqual(["Egg fried rice.", "Beat two eggs."]);
     // Nothing comes for a while: the next thinking bubble, under the last message.
     await later(THINKING.soon + 60);
@@ -329,6 +346,24 @@ describe("MOSS's window", () => {
     // Bubbles that were there before the window followed the turn stand at once.
     await say({ id: "d", text: "One more.\n\n", coming: true, stood: true });
     expect(row().hasAttribute("data-live")).toBe(false);
+    r.unmount();
+  });
+
+  test("bubbles that wait for their turn are there at once when the person writes, and none is lost", async () => {
+    viewTo = []; messageTo = [];
+    const r = await draw(view({ bots: [{ id: "juniper", name: "Juniper", mood: "thinking", step: "Thinking", unread: false }] }), { bot: "juniper", hasMore: false, messages: [{ id: "1", from: "user" as const, text: "an idea?", at: Date.now() }] });
+    const say = (m: Record<string, unknown>) => act(async () => { for (const f of messageTo) f("juniper", { from: "bot", at: Date.now(), ...m } as never); });
+    const bubbles = () => [...r.container.querySelectorAll("[data-bubble=bot]")].map((b) => b.textContent!.trim());
+    await say({ id: "c", text: "One.\n\n", coming: true });
+    await say({ id: "c", text: "One.\n\nTwo.\n\n", coming: true });
+    await say({ id: "c", text: "One.\n\nTwo.\n\nThree.\n\n", coming: true });
+    await say({ id: "2", text: "One.\n\nTwo.\n\nThree.\n\nFour.", came: true });
+    expect(bubbles()).toEqual(["One."]);
+    await later(PACE.pause + 60);
+    expect(bubbles()).toEqual(["One.", "Two."]);
+    await say({ id: "3", from: "user", text: "thanks" });
+    expect(bubbles()).toEqual(["One.", "Two.", "Three.", "Four."]);
+    expect([...r.container.querySelectorAll("[data-bubble]")].at(-1)!.textContent).toContain("thanks");
     r.unmount();
   });
 
@@ -351,9 +386,12 @@ describe("MOSS's window", () => {
       expect(moved.includes(first)).toBe(true);
       expect(first.hasAttribute("data-becomes")).toBe(true);
       await say({ id: "c", text: `${table}Take the early one.\n\n${table}`, coming: true });
+      // Two bubbles that came together: a moment after the first one.
+      await later(PACE.pause * PACE.long + 40);
       expect(moved.includes(row().querySelectorAll(".bubble--table")[1]!)).toBe(true);
       expect(row().querySelector(".bubble--table") === first).toBe(true);
       await say({ id: "c", text: `${table}Take the early one.\n\n${table}${session}`, coming: true });
+      await later(PACE.pause * PACE.long + 40);
       expect(moved.includes(row().querySelector("[data-part=session]")!)).toBe(true);
     } finally {
       r.unmount();

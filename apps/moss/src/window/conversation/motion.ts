@@ -198,5 +198,4 @@ export function play(scroller: HTMLElement, before: Shot, field?: DOMRect): void
     else if (row !== null) arrive(el, row.classList.contains("bubble-row--user") ? "right" : "left");
     else if (line !== null && el.contains(line)) arrive(el, "left");
   }
-  if (line !== null && before.line?.bubble === line && before.line.step !== stepOf(line)) become(line, before.line.size, before.line.words);
 }
