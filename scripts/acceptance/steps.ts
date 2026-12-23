@@ -62,7 +62,7 @@ import { BROWSER_HOST_STEP, HOST_GAVE_UP_STEP, HOST_IDLE_STEP, HOST_STEP, SURFAC
 export type Status = "PASS" | "FAIL" | "BLOCKED";
 /** Stage 2 of "bots ask less": its name, which its number is looked up by (it sits before the three web steps, whose
  *  numbers count back from the cold start). */
-export const SHELL_STEP = "the bot's shell: a command in its own folder runs with no card; one writing elsewhere is stopped by the sandbox, the bot asks with RequestAccess, the card is pressed and the retry lands; a network request is refused with no card";
+export const SHELL_STEP = "the bot's shell: a command in its own folder runs with no card; one writing elsewhere is stopped by the sandbox, the folder is asked for (on a Mac by MOSS itself, elsewhere with RequestAccess), the card is pressed and the retry lands; elsewhere than a Mac a network request is refused with no card";
 /** Stage 3: a command outside the sandbox, only behind its own card, only in a bot's own conversation. */
 export const OUTSIDE_STEP = "a command that needs the network: in the sandbox it can't reach it, with no card; flagged to run outside the sandbox it raises one card (the headline, the exact command, the plain sentence, no Always): denied it doesn't run, approved it runs; the same flagged call from a side thread or a child agent is refused with no card";
 export interface Row { n: number; name: string; status: Status; detail: string }

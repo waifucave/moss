@@ -31,6 +31,8 @@ export const REPAINT_EVERY_MS = 1_000;
 export interface TabEnv {
   computer: string;
   report(event: AppTabEvent): void;
+  /** Why a page didn't load, where Chromium's own word only says that its proxy (our network filter) couldn't connect. */
+  whyFailed(url: string, said: string): string;
   /** A page opened a window: the host decides what becomes of it. */
   windowOpen(tab: BrowserTab, details: { url: string; frameName: string; disposition: string }): ReturnType<Parameters<WebContents["setWindowOpenHandler"]>[0]>;
   /** A page's window was made (cross-site popups stay offscreen tabs). */
@@ -102,9 +104,9 @@ export abstract class BrowserTab {
     c.on("did-navigate", () => { this.failed = undefined; this.forgetIcon(); });
     // A page that didn't load: Chromium shows an error page with nothing on it, so whoever reads the tab needs the reason. (An aborted load, -3, leaves the page that
     // was there: a download, or another navigation that took over.)
-    c.on("did-fail-load", (_e, code, description, _url, isMainFrame) => {
+    c.on("did-fail-load", (_e, code, description, url, isMainFrame) => {
       if (!isMainFrame || code === -3) return;
-      this.failed = (description || `error ${code}`).slice(0, 200);
+      this.failed = this.env.whyFailed(url, description || `error ${code}`).slice(0, 200);
       this.changed();
     });
     c.on("page-favicon-updated", (_e, favicons) => this.loadIcon(favicons));

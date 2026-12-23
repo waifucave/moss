@@ -10,7 +10,7 @@
 //
 // Its webContents (tabs, the windows pages open, the viewport pages) get the browser's own policy (`session.ts`), and
 // the app's window guards leave them alone: `isBrowserContents` tells them apart from the moment each is made.
-import { app, BrowserWindow, dialog, Menu, type BaseWindow, type ContextMenuParams, type Rectangle } from "electron";
+import { app, BrowserWindow, dialog, Menu, net, type BaseWindow, type ContextMenuParams, type Rectangle } from "electron";
 import { randomBytes } from "node:crypto";
 import { AGENT_VIEWPORT, isBrowserUrlAllowed, partitionFor, type AppTabCommand, type AppTabEvent, type BrowserNetworkConfig, type StreamChunk, type TabOwner, type TabPlace, type TabView, type Viewport as Size } from "./contract";
 import { HostWindow } from "./host-window";
@@ -116,6 +116,11 @@ export class BrowserHost {
     this.env = {
       computer: opts.computer,
       report: (event) => host.queue(event),
+      whyFailed: (url, said) => {
+        const why = host.network.reasonFor(url, said);
+        // With no network at all no name resolves: that is the reason worth saying.
+        return why === "ERR_NAME_NOT_RESOLVED" && !net.isOnline() ? "ERR_INTERNET_DISCONNECTED" : why;
+      },
       windowOpen: (tab, details) => host.windowOpen(tab, details),
       windowCreated: (tab, child, details) => host.windowCreated(tab, child, details),
       contextMenu: (tab, params) => host.contextMenu(tab, params),

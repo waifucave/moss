@@ -532,7 +532,7 @@ export class HeadlessBrowser implements AppTabPort {
     void tab.profile.conn.send<{ errorText?: string }>("Page.navigate", { url }, tab.sessionId, 60_000).then((r) => {
       // Why it didn't load, as the app says it (without DevTools' "net::"). An aborted load leaves the page that was there.
       if (tab.round !== round || !r?.errorText || r.errorText === "net::ERR_ABORTED") return;
-      tab.failed = r.errorText.replace(/^net::/, "").slice(0, 200);
+      tab.failed = this.opts.network.reasonFor(url, r.errorText.replace(/^net::/, "")).slice(0, 200);
       this.changed(tab);
     }).catch(() => undefined);
     this.changed(tab);

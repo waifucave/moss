@@ -172,6 +172,23 @@ describe("the filter, after DNS, at connect time", () => {
     expect(dialed).toEqual([`${PUBLIC}:80`]);
   });
 
+  test("why a page didn't load: Chromium hears only that its proxy failed, the filter knows the reason; its own words for anything else stay", async () => {
+    const closed = await echoServer();
+    await new Promise<void>((r) => closed.server.close(() => r()));
+    const filter = new NetworkFilter({ lookup: async (h) => (h === "down.test" ? [PUBLIC] : h === "nas.test" ? ["192.168.1.9"] : []), dial: () => connect(closed.port, "127.0.0.1") });
+    open.push(filter);
+    const proxy = await filter.listenerFor(BOT_POLICY, "http");
+    for (const host of ["nowhere.test", "down.test", "nas.test"]) (await socks(proxy, host, 80)).socket.destroy();
+    const why = (url: string, said = "ERR_SOCKS_CONNECTION_FAILED") => filter.reasonFor(url, said);
+    expect(why("http://nowhere.test/a")).toBe("ERR_NAME_NOT_RESOLVED");
+    expect(why("http://DOWN.test/")).toBe("ERR_CONNECTION_REFUSED");
+    expect(why("http://nas.test/", "ERR_PROXY_CONNECTION_FAILED")).toBe("ERR_BLOCKED_BY_CLIENT");
+    // Another port, a host it wasn't asked for, and what has nothing to do with the proxy: as Chromium says it.
+    expect(why("http://nowhere.test:81/")).toBe("ERR_SOCKS_CONNECTION_FAILED");
+    expect(why("https://other.test/")).toBe("ERR_SOCKS_CONNECTION_FAILED");
+    expect(why("http://down.test/", "ERR_CERT_DATE_INVALID")).toBe("ERR_CERT_DATE_INVALID");
+  });
+
   test("a name with an IPv6 and an IPv4 address reaches the one that answers, both checked (localhost, a server on IPv4)", async () => {
     const { echo, filter, dialed } = await setup({ "localhost": ["::1", "127.0.0.1"] });
     expect(await get(await filter.listenerFor(SESSION_POLICY, "http"), "localhost", echo.port, "/v4")).toEqual({ status: 200, body: "echo /v4" });
