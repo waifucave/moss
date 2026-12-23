@@ -176,6 +176,8 @@ import { MOCHI_MAKER_STEP, mochiMakerStep } from "./mochi-maker-step";
 import { OUTSIDE_SERVERS_STEP, outsideServersStep } from "./outside-servers-step";
 import { OUTSIDE_SPAWNS_STEP, outsideSpawnsStep } from "./outside-spawns-step";
 import { CODE_VOICE_STEP, codeVoiceStep } from "./code-voice-step";
+import { CARD_ANSWERS_STEP, cardAnswersStep } from "./card-answers-step";
+import { SESSION_LEVEL_STEP, sessionLevelStep, UNIT_QUESTION_FILE } from "./session-level-step";
 import { CONVERSATION_COPY_STEP, conversationCopyStep } from "./conversation-copy-step";
 import { STAGE_COPY_STEP, stageCopyStep } from "./stage-copy-step";
 import { AGENT_STEP, COLD_START_STEP, COPY_UPGRADE_STEPS, FULL_STEPS, IDLE_STEP, OUTSIDE_STEP, REOPEN_STEPS, SHELL_STEP, STAGE_STEP, UPGRADE_STEPS, finishTable, stepNumber, type Row, type Status } from "./steps";
@@ -6959,7 +6961,10 @@ async function unitWindow(app: { exe: string; args: string[] }, ids: readonly Un
     // The quit seam's file (MOSS_TEST_QUIT_FILE): the office rows ask for one Quit with an answer to the unsaved-work question.
     const unitQuit = join(root, UNIT_QUIT_FILE);
     writeFileSync(unitQuit, "");
-    const env = { ...baseEnv(), MOSS_TEST_QUIT_FILE: unitQuit, ...(browserFixture !== undefined ? { MOSS_TEST_BROWSER_NAMES: browserFixture.names } : {}), MOSS_DAEMON_BIN: stubBin, MOSS_TEST_SEALED_PRESS: "1", MOSS_TEST_APPEARANCE_FILE: unitAppearance, MOSS_TEST_PICK: pickFile, MOSS_TEST_PICK_FILES: unitFilePicks, MOSS_TEST_MAIN_FRONT_FILE: frontFile, MOSS_TEST_WINDOW_FILE: join(root, "unit-main-window"), MOSS_TEST_KEY_FILE: unitKeys, ...(custom !== undefined ? { MOSS_TEST_WINDOW_SIZE_FILE: unitSize } : {}), ...(target === "source" ? { MOSS_DEV_DEBUG: "1" } : { MOSS_TEST_DEBUG: "1" }) };
+    // What the unit's app answers main's own question before "Fully automatic" (MOSS_TEST_QUESTION_FILE): the level row writes it; empty is Cancel.
+    const unitQuestion = join(root, UNIT_QUESTION_FILE);
+    writeFileSync(unitQuestion, "");
+    const env = { ...baseEnv(), MOSS_TEST_QUIT_FILE: unitQuit, MOSS_TEST_QUESTION_FILE: unitQuestion, ...(browserFixture !== undefined ? { MOSS_TEST_BROWSER_NAMES: browserFixture.names } : {}), MOSS_DAEMON_BIN: stubBin, MOSS_TEST_SEALED_PRESS: "1", MOSS_TEST_APPEARANCE_FILE: unitAppearance, MOSS_TEST_PICK: pickFile, MOSS_TEST_PICK_FILES: unitFilePicks, MOSS_TEST_MAIN_FRONT_FILE: frontFile, MOSS_TEST_WINDOW_FILE: join(root, "unit-main-window"), MOSS_TEST_KEY_FILE: unitKeys, ...(custom !== undefined ? { MOSS_TEST_WINDOW_SIZE_FILE: unitSize } : {}), ...(target === "source" ? { MOSS_DEV_DEBUG: "1" } : { MOSS_TEST_DEBUG: "1" }) };
     let launches = 0;
     const openApp = async (): Promise<void> => {
       const port = freePort();
@@ -7218,6 +7223,10 @@ function uiRowRunners(ctx: ExampleCtx, session: string, launch?: Awaited<ReturnT
     [OUTSIDE_SPAWNS_STEP, () => outsideSpawnsStep(ctx)],
     // The microphone in a coding session's box and on the page a session is started from (a generated clip, never the microphone).
     [CODE_VOICE_STEP, () => codeVoiceStep(ctx)],
+    // A coding session's own approval level, under its box.
+    [SESSION_LEVEL_STEP, () => sessionLevelStep(ctx)],
+    // The answers of its permission card: the note, the key and the menu.
+    [CARD_ANSWERS_STEP, () => cardAnswersStep(ctx)],
   ] as const;
 }
 

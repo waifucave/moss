@@ -1,3 +1,4 @@
+import UIKit
 import XCTest
 @testable import MossPhoneKit
 
@@ -101,4 +102,47 @@ final class DictationTests: XCTestCase {
         XCTAssertFalse(d.isOn, "a tap while it fetches is the end at once")
         XCTAssertNil(d.refusal)
     }
+
+    private func sign(_ name: Notification.Name) { NotificationCenter.default.post(name: name, object: UIApplication.shared) }
+
+    func testTheFirstSignOfLeavingTheAppEndsItWithTheWordsKept() async throws {
+        let d = Dictation(ear: ear([("Can you call", "")]))
+        start(d)
+        try await until("the words") { box == "Can you call" }
+        sign(UIApplication.willResignActiveNotification)
+        XCTAssertEqual(d.state, .ending, "at once, not when the app is in the background")
+        try await until("it is off") { !d.isOn }
+        XCTAssertEqual(box, "Can you call")
+        // Off, it hears of no leaving, and it can start again.
+        sign(UIApplication.didEnterBackgroundNotification)
+        start(d)
+        try await until("it listens again") { d.state == .listening }
+        d.end()
+        try await until("it is off again") { !d.isOn }
+    }
+
+    func testTheSystemsQuestionForTheMicrophoneIsNoLeavingButTheBackgroundIs() async throws {
+        let asked = ToldEar(), d = Dictation(ear: asked)
+        start(d)
+        try await until("it begins") { d.state == .getting }
+        sign(UIApplication.willResignActiveNotification)
+        XCTAssertTrue(d.isOn, "the question takes the app's front for a moment")
+        sign(UIApplication.didEnterBackgroundNotification)
+        XCTAssertFalse(d.isOn)
+        try await until("the ear is told, so it opens no microphone") { asked.ended }
+        XCTAssertNil(d.refusal)
+    }
+}
+
+/// An ear that goes on beginning until it is told that nobody waits any more.
+private final class ToldEar: DictationEar, @unchecked Sendable {
+    private let lock = NSLock()
+    private var told = false
+    var ended: Bool { lock.withLock { told } }
+    func begin(getting: @escaping @MainActor @Sendable () -> Void) async throws -> AsyncStream<DictationHeard> {
+        await getting()
+        while !ended { try? await Task.sleep(for: .milliseconds(5)) }
+        throw CancellationError()
+    }
+    func end() async { lock.withLock { told = true } }
 }
