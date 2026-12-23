@@ -204,6 +204,8 @@ button.cl-window__title:hover {
   position: relative;
   display: flex;
   flex: 0 1 auto;
+  /* As tall as the row: a scrolling box snaps to whole pixels, and the tab in it stands on a half one. */
+  align-self: stretch;
   align-items: center;
   gap: 2px;
   min-width: 0;
@@ -302,8 +304,13 @@ button.cl-tab--start:hover {
 
 .cl-tab__main > svg {
   flex: none;
-  width: var(--moss-icon-size-small);
-  height: var(--moss-icon-size-small);
+  width: 20px;
+  height: 20px;
+}
+
+.cl-tab__close > svg {
+  width: 20px;
+  height: 20px;
 }
 
 .cl-tab[data-page] .cl-tab__main {
@@ -448,7 +455,7 @@ button.cl-tab--start:hover {
   border: none;
   border-radius: var(--moss-radius-small);
   background: transparent;
-  color: var(--moss-color-text-muted);
+  color: inherit;
   cursor: pointer;
   visibility: hidden;
 }
@@ -1891,7 +1898,9 @@ button.cl-tab--start:hover {
   --cl-control-cover: var(--cl-control-weight);
   /* Back the one-pixel rim with the plane. The input paint stops at its
      inner edge, so a transparent border would expose an untinted line. */
-  --cl-control-rim: color-mix(in srgb, var(--moss-color-text) 6%, var(--moss-color-surface));
+  --cl-control-rim: color-mix(in srgb, var(--moss-color-text) 12%, var(--moss-color-surface));
+  /* At 60% over the page this rests on the box's own grey (#303030 in dark, white in light), as measured in the reference. */
+  --cl-control-lift: light-dark(var(--moss-composer-background), color-mix(in srgb, var(--moss-composer-background) 92%, var(--moss-color-text)));
 }
 .cl-bot-tab__composer {
   position: relative;
