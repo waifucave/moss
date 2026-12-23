@@ -182,7 +182,7 @@ index 9e691cc..305ae90 100644
              });
          // The shell shows the window's dialogs under these words. Temporary: removed once the craft-libs pin includes
 diff --git a/crates/ui-egui/src/canvas.rs b/crates/ui-egui/src/canvas.rs
-index 20a122b..23a748c 100644
+index 20a122b..c9ee827 100644
 --- a/crates/ui-egui/src/canvas.rs
 +++ b/crates/ui-egui/src/canvas.rs
 @@ -191,6 +191,7 @@ pub(crate) fn show_document(app: &mut VectorcraftApp, ui: &mut Ui, win: Win, kin
@@ -226,6 +226,174 @@ index 20a122b..23a748c 100644
              PaintSlot::reserve(ui.painter()).extend(ui.ctx(), bar_shapes);
              contour_bar::contour_bar(app, ui, space);
              // After the task bar, which the row of character alternates keeps clear of.
+@@ -575,7 +593,7 @@ fn compass(app: &VectorcraftApp, ui: &mut Ui, space: &CanvasSpace) -> Option<Can
+ 
+ /// `rect` without the strips the scroll bars take, in the screen modes that show them ([`scroll_bars`]).
+ fn clear_of_scroll_bars(app: &VectorcraftApp, ui: &Ui, rect: egui::Rect) -> egui::Rect {
+-    if app.ui.screen_mode >= 2 {
++    if app.ui.screen_mode >= 2 || crate::moss_quiet::hosted() {
+         return rect;
+     }
+     CanvasScrollbars::clear_of(ui, rect, false, ShownBars::Both)
+@@ -584,7 +602,8 @@ fn clear_of_scroll_bars(app: &VectorcraftApp, ui: &Ui, rect: egui::Rect) -> egui
+ /// The scroll bars along the right and bottom edges (Normal and Full Screen with Menu Bar): the view
+ /// a thumb drag or page press moved.
+ fn scroll_bars(app: &mut VectorcraftApp, ui: &mut Ui, space: &CanvasSpace) -> Option<CanvasView> {
+-    if app.ui.screen_mode >= 2 {
++    // MOSS: the drawing fills the panel; scrolling, the hand and the space bar move it.
++    if app.ui.screen_mode >= 2 || crate::moss_quiet::hosted() {
+         return None;
+     }
+     let visible = space.view.visible();
+diff --git a/crates/ui-egui/src/canvas/artboards.rs b/crates/ui-egui/src/canvas/artboards.rs
+index a6181ea..dadb6da 100644
+--- a/crates/ui-egui/src/canvas/artboards.rs
++++ b/crates/ui-egui/src/canvas/artboards.rs
+@@ -46,7 +46,10 @@ pub(super) fn frames(app: &VectorcraftApp, st: &vectorcraft_engine::DocState, vi
+         .iter()
+         .enumerate()
+         .map(|(i, ab)| {
+-            let mut frame = PageFrame::new(ab.rect).active(i == view.artboard).renames(!ab.locked);
++            // MOSS: a drawing with one artboard is a page with a fine edge; which of several is the active one shows.
++            let frame = PageFrame::new(ab.rect).renames(!ab.locked);
++            let alone = crate::moss_quiet::hosted() && st.doc.artboards.len() == 1;
++            let mut frame = if alone { frame } else { frame.active(i == view.artboard) };
+             if named {
+                 frame = frame.name(format!("{:02} - {}", i + 1, ab.name));
+             }
+@@ -107,9 +110,9 @@ pub(super) fn show(app: &mut VectorcraftApp, ui: &mut egui::Ui, space: &CanvasSp
+     let (Some(st), Some(view)) = (app.session.documents().get(win.0), crate::doc_windows::view(app, win)) else { return None };
+     let outline = view.outline;
+     let list = frames(app, st, view, outline);
++    let edge = if crate::moss_quiet::hosted() { ArtboardEdge::Accent } else { ArtboardEdge::Plain };
+     // The pasteboard's colour is the canvas's (`Canvas::pasteboard`).
+-    let out =
+-        Pasteboard::new("Artboards", &list).border(border(outline)).artboard_edge(ArtboardEdge::Plain).shows_outside().show_at(ui, space.view.rect);
++    let out = Pasteboard::new("Artboards", &list).border(border(outline)).artboard_edge(edge).shows_outside().show_at(ui, space.view.rect);
+     match kind {
+         BodyKind::Live => apply(app, &out),
+         BodyKind::Pane => None,
+diff --git a/crates/ui-egui/src/canvas/marks.rs b/crates/ui-egui/src/canvas/marks.rs
+index 7784554..14e9727 100644
+--- a/crates/ui-egui/src/canvas/marks.rs
++++ b/crates/ui-egui/src/canvas/marks.rs
+@@ -227,7 +227,7 @@ pub(crate) fn marks_of(app: &mut VectorcraftApp, view: &CanvasView) -> Marks {
+         && let Some(bounds) = st.doc.node(id).and_then(|n| n.visual_bounds())
+     {
+         m.arms = inside_arms(view, bounds);
+-        m.arm_color = st.doc.layer_color(id);
++        m.arm_color = crate::quiet::layer_ink(&st.doc, id);
+     }
+     if tiling_gate {
+         // Settings that can't print have no pages to show.
+@@ -420,7 +420,7 @@ fn original_band(app: &VectorcraftApp) -> Vec<(BezPath, [u8; 3])> {
+     let Some(st) = app.session.active().filter(|_| paths.iter().map(|(_, path)| path.anchor_count()).sum::<usize>() <= OVERLAY_MAX_ANCHORS) else {
+         return vec![];
+     };
+-    paths.into_iter().map(|(id, path)| (path.to_bezpath(), st.doc.layer_color(id))).collect()
++    paths.into_iter().map(|(id, path)| (path.to_bezpath(), crate::quiet::layer_ink(&st.doc, id))).collect()
+ }
+ 
+ /// The rectangle `[x0, y0, x1, y1]` as a closed path.
+@@ -842,15 +842,15 @@ pub(in crate::canvas) fn thread_overlays(app: &VectorcraftApp, zoom: f64) -> Vec
+         if !thread.iter().any(&mut is_selected) {
+             continue;
+         }
+-        let color = st.doc.layer_color(thread[0]);
++        let color = crate::quiet::layer_ink(&st.doc, thread[0]);
+         for w in thread.windows(2) {
+             let [a, b] = [w[0], w[1]];
+             let (Some(from), Some(to)) = (ported(&st.doc, a), ported(&st.doc, b)) else { continue };
+             let (Some(out), Some(input)) = (port_centre(from, Port::Out, px), port_centre(to, Port::In, px)) else { continue };
+             o.push(Overlay::Line { a: out, b: input, color, dashed: false });
+             if boxes {
+-                push_port(&mut o, out, PortState::Threaded, st.doc.layer_color(a), px);
+-                push_port(&mut o, input, PortState::Threaded, st.doc.layer_color(b), px);
++                push_port(&mut o, out, PortState::Threaded, crate::quiet::layer_ink(&st.doc, a), px);
++                push_port(&mut o, input, PortState::Threaded, crate::quiet::layer_ink(&st.doc, b), px);
+             }
+         }
+     }
+@@ -894,7 +894,7 @@ pub(in crate::canvas) fn curvature_comb_overlays(app: &VectorcraftApp, zoom: f64
+     let mut paths = vec![];
+     for &id in &st.selection.objects {
+         let Some(n) = st.doc.node(id).filter(|n| !n.is_guide()) else { continue };
+-        let color = st.doc.layer_color(id);
++        let color = crate::quiet::layer_ink(&st.doc, id);
+         match &n.kind {
+             NodeKind::Compound { children, .. } => paths.extend(children.iter().filter_map(|c| c.path_data()).map(|pd| (pd, color))),
+             _ => paths.extend(n.path_data().map(|pd| (pd, color))),
+diff --git a/crates/ui-egui/src/canvas/selection.rs b/crates/ui-egui/src/canvas/selection.rs
+index 42a0699..5420b55 100644
+--- a/crates/ui-egui/src/canvas/selection.rs
++++ b/crates/ui-egui/src/canvas/selection.rs
+@@ -194,7 +194,7 @@ pub(super) fn outlines(app: &VectorcraftApp, st: &DocState) -> Vec<Outlined> {
+         return out;
+     }
+     let (sel, symbols, hides) = (&st.selection, st.doc.symbol_boxes(), ViewHides::of(app));
+-    let color_of = |id: NodeId| c32(st.doc.layer_color(id));
++    let color_of = |id: NodeId| c32(crate::quiet::layer_ink(&st.doc, id));
+     if too_big(app, st) {
+         // The cache is warmed by `show`; a test or a miss measures again.
+         let bounds = match app.canvas.selection_bounds {
+@@ -308,7 +308,7 @@ pub(super) fn anchors(app: &VectorcraftApp, st: &DocState, tool: &str, tool_poin
+     for id in &sel.objects {
+         let Some(node) = st.doc.node(*id) else { continue };
+         let partial = sel.partial(*id);
+-        let color = c32(st.doc.layer_color(*id));
++        let color = c32(crate::quiet::layer_ink(&st.doc, *id));
+         walk_drawn(node, hides, &mut |c| {
+             let envelope = vectorcraft_doc::live::envelope_overlay(c).and_then(|(_, grid)| grid);
+             let grid = match &c.kind {
+@@ -347,7 +347,7 @@ pub(super) fn anchors(app: &VectorcraftApp, st: &DocState, tool: &str, tool_poin
+         });
+     }
+     for (key, spine) in blend_spines(st) {
+-        out.paths.push(edit_path(key.0, &spine, c32(st.doc.layer_color(key))));
++        out.paths.push(edit_path(key.0, &spine, c32(crate::quiet::layer_ink(&st.doc, key))));
+     }
+     // The path the overlay edits is the segment's, else the first with selected anchors; the rest draw selected.
+     let primary = segment.map(|(key, _)| key).or_else(|| chosen.first().map(|(key, _)| *key));
+@@ -423,7 +423,7 @@ pub(super) fn hover(app: &VectorcraftApp, st: &DocState, tool: &str, at: Point,
+ /// points.
+ fn outline_of(st: &DocState, id: NodeId, hides: ViewHides) -> Option<Hovered> {
+     let node = st.doc.node(id).filter(|n| !too_many_anchors([*n], hides))?;
+-    Some(Hovered { path: node_outline(node, &st.doc.symbol_boxes(), hides), color: c32(st.doc.layer_color(id)) })
++    Some(Hovered { path: node_outline(node, &st.doc.symbol_boxes(), hides), color: c32(crate::quiet::layer_ink(&st.doc, id)) })
+ }
+ 
+ /// The hover outline the canvas shows at document point `at` with the keys `held`: none while Space lends the view
+@@ -549,7 +549,7 @@ pub(super) fn dots(app: &VectorcraftApp, st: &DocState) -> Dots {
+     let symbols = st.doc.symbol_boxes();
+     for id in &st.selection.objects {
+         let Some(node) = st.doc.node(*id) else { continue };
+-        let color = c32(st.doc.layer_color(*id));
++        let color = c32(crate::quiet::layer_ink(&st.doc, *id));
+         if node.shows_center()
+             && let Some(b) = node.geometric_bounds_with(&symbols)
+         {
+@@ -562,7 +562,7 @@ pub(super) fn dots(app: &VectorcraftApp, st: &DocState) -> Dots {
+         }
+     }
+     if let Some(((id, _), at)) = st.selection.key_anchor.zip(st.selection.key_anchor_point(&st.doc)) {
+-        out.key_anchor = Some((at, c32(st.doc.layer_color(id))));
++        out.key_anchor = Some((at, c32(crate::quiet::layer_ink(&st.doc, id))));
+     }
+     out
+ }
+diff --git a/crates/ui-egui/src/canvas/selection_widgets.rs b/crates/ui-egui/src/canvas/selection_widgets.rs
+index 921a9e7..1943693 100644
+--- a/crates/ui-egui/src/canvas/selection_widgets.rs
++++ b/crates/ui-egui/src/canvas/selection_widgets.rs
+@@ -157,7 +157,7 @@ impl Layout {
+             && at(w.at).is_finite()
+         {
+             let c = at(w.at);
+-            l.shaper = Some(ShaperMark { at: c, construction: w.construction, color: doc_rgb(cx.doc.layer_color(w.group)) });
++            l.shaper = Some(ShaperMark { at: c, construction: w.construction, color: doc_rgb(crate::quiet::layer_ink(&cx.doc, w.group)) });
+             let arrow = tool_cursor(vectorcraft_tools::Cursor::Arrow);
+             l.item(Widget::Shaper, HitShape::circle(c, shaperwidget::RADIUS_PX + 1.0), arrow, 0);
+         }
 diff --git a/crates/ui-egui/src/canvas/task_bar.rs b/crates/ui-egui/src/canvas/task_bar.rs
 index c6fd5bd..19864b2 100644
 --- a/crates/ui-egui/src/canvas/task_bar.rs
@@ -269,6 +437,59 @@ index c6fd5bd..19864b2 100644
  }
  
  /// Outlines the Contextual Task Bar at `rect` on its `layer` in the accent border color, on the corners of the floating
+diff --git a/crates/ui-egui/src/canvas/widgets.rs b/crates/ui-egui/src/canvas/widgets.rs
+index f3f4c66..de9b08b 100644
+--- a/crates/ui-egui/src/canvas/widgets.rs
++++ b/crates/ui-egui/src/canvas/widgets.rs
+@@ -83,7 +83,7 @@ pub(super) fn bounding_box(app: &mut VectorcraftApp, tool: &str) -> Option<Shown
+     let deferred = if resizing || drawing_boxed { app.session.deferred_transform_box() } else { None };
+     let st = app.session.active()?;
+     let selected_whole = !st.selection.is_empty() && st.selection.anchors.is_empty();
+-    let first = st.selection.objects.first().map(|id| st.doc.layer_color(*id));
++    let first = st.selection.objects.first().map(|id| crate::quiet::layer_ink(&st.doc, *id));
+     let (obox, color) = if let Some((b, color)) = deferred {
+         (b, Some(color))
+     } else if !selected_whole || (drawing_boxed && app.session.interaction_unapplied()) {
+@@ -155,7 +155,7 @@ pub(super) fn corners(app: &VectorcraftApp, tool: &str, zoom: f64) -> Option<Vec
+     let mut groups: Vec<(DataColor, Vec<CornerTarget>)> = vec![];
+     for (id, indices) in per_path {
+         let Some(target) = corner_target(&st.doc, id, &indices) else { continue };
+-        let color = data_color(st.doc.layer_color(id));
++        let color = data_color(crate::quiet::layer_ink(&st.doc, id));
+         match groups.iter_mut().find(|(c, _)| *c == color) {
+             Some((_, targets)) => targets.push(target),
+             None => groups.push((color, vec![target])),
+@@ -181,7 +181,7 @@ pub(super) fn corner_hover(
+     let shown = shown_corners(app, tool, zoom)?;
+     let st = app.session.active()?;
+     let (id, cut) = shown.hovered_cut(&st.doc, at?, CORNER_HOVER_REACH / zoom.max(1e-9))?;
+-    Some((data_color(st.doc.layer_color(id)), cut))
++    Some((data_color(crate::quiet::layer_ink(&st.doc, id)), cut))
+ }
+ 
+ /// The Live Corners widgets of the corners on show that are not picked: with Direct Selection while some corners
+@@ -189,7 +189,11 @@ pub(super) fn corner_hover(
+ /// listed with its place and its object's layer color.
+ pub(super) fn hollow_corners(app: &VectorcraftApp, tool: &str, zoom: f64) -> Vec<(Point, DataColor)> {
+     let (Some(shown), Some(st)) = (shown_corners(app, tool, zoom), app.session.active()) else { return vec![] };
+-    shown.visible_on().filter(|&(_, _, picked)| !picked).map(|(id, at, _)| (doc_point(at), data_color(st.doc.layer_color(id)))).collect()
++    shown
++        .visible_on()
++        .filter(|&(_, _, picked)| !picked)
++        .map(|(id, at, _)| (doc_point(at), data_color(crate::quiet::layer_ink(&st.doc, id))))
++        .collect()
+ }
+ 
+ /// The widgets of [`hollow_corners`]: each a disc in the handle fill ringed in its layer color, the look of the
+@@ -336,7 +340,7 @@ impl ShapeWidgets {
+     fn of(app: &VectorcraftApp, tool: &str, edges: bool, shown: Option<&ShownBox>, zoom: f64, rotation: f64) -> Self {
+         let mut marks = vec![];
+         let Some(st) = app.session.active() else { return Self::new(marks) };
+-        let layer = |id| data_color(st.doc.layer_color(id));
++        let layer = |id| data_color(crate::quiet::layer_ink(&st.doc, id));
+         let shape_widgets = app.ui.view.shape_widgets;
+         if edges {
+             if let Some(b) = shown.filter(|_| !app.session.draws_new_shape_box()) {
 diff --git a/crates/ui-egui/src/icons.rs b/crates/ui-egui/src/icons.rs
 index cf899f9..fb846ae 100644
 --- a/crates/ui-egui/src/icons.rs
@@ -469,12 +690,25 @@ index 262b875..6990a5b 100644
      if layout.opens_in_flyout(&id) {
          app.ui.open_panel = if was_visible { None } else { Some(id) };
          return Ok(json!({"open": app.ui.open_panel}));
+diff --git a/crates/ui-egui/src/panels/layers/model.rs b/crates/ui-egui/src/panels/layers/model.rs
+index ecd2d7a..8049294 100644
+--- a/crates/ui-egui/src/panels/layers/model.rs
++++ b/crates/ui-egui/src/panels/layers/model.rs
+@@ -357,7 +357,7 @@ impl LayerRows {
+ 
+     /// The colour of the layer holding `id`.
+     pub(super) fn color(&self, id: NodeId) -> DataColor {
+-        let [r, g, b] = self.doc.layer_color(id);
++        let [r, g, b] = crate::quiet::layer_mark(&self.doc, id);
+         DataColor::new(Color32::from_rgb(r, g, b))
+     }
+ 
 diff --git a/crates/ui-egui/src/quiet.rs b/crates/ui-egui/src/quiet.rs
 new file mode 100644
-index 0000000..5efe699
+index 0000000..c4fd12f
 --- /dev/null
 +++ b/crates/ui-egui/src/quiet.rs
-@@ -0,0 +1,690 @@
+@@ -0,0 +1,706 @@
 +//! MOSS: Vector in the Quiet style (vendor/craft/README.md). The drawing fills the panel; one bar of tools, a bubble at
 +//! what is selected, and the layers, the properties and every other panel as a card that shows when asked for. Only in
 +//! MOSS's panel ([`crate::moss_quiet::hosted`]).
@@ -536,6 +770,22 @@ index 0000000..5efe699
 +    }
 +    parts::set_palette(p);
 +    serde_json::to_string(&v).ok()
++}
++
++/// The colour of what is selected on the drawing: a layer's own, but MOSS's ink for the first of the preset colours (a
++/// blue), which every drawing with one layer has. The file keeps what it has.
++pub(crate) fn layer_ink(doc: &vectorcraft_doc::Document, id: vectorcraft_doc::NodeId) -> [u8; 3] {
++    named_or(doc.layer_color(id), Color32::from_gray(0x1F))
++}
++
++/// The same colour as a mark in the layers, where it lies on the card.
++pub(crate) fn layer_mark(doc: &vectorcraft_doc::Document, id: vectorcraft_doc::NodeId) -> [u8; 3] {
++    named_or(doc.layer_color(id), parts::palette().muted)
++}
++
++fn named_or(colour: [u8; 3], ink: Color32) -> [u8; 3] {
++    let first = vectorcraft_doc::LAYER_COLORS.first().map(|(_, rgb)| *rgb);
++    if parts::hosted() && Some(colour) == first { [ink.r(), ink.g(), ink.b()] } else { colour }
 +}
 +
 +// ---- which card shows which panel ----
@@ -908,7 +1158,7 @@ index 0000000..5efe699
 +                    // A second press opens the other tools of its kind.
 +                    menu(ui, tl!(name), &resp, |ui, _| {
 +                        for t in tools {
-+                            let _ = MenuItem::command(tool_command(t)).radio_mark(*t == active).show(ui);
++                            let _ = MenuItem::command(tool_command(t)).show(ui);
 +                        }
 +                        line(ui);
 +                        let _ =
@@ -935,7 +1185,7 @@ index 0000000..5efe699
 +        Color32::from_rgb(r, g, b)
 +    };
 +    let painter = ui.painter();
-+    let rim = Stroke::new(1.0, if p.dark { Color32::from_white_alpha(70) } else { Color32::from_black_alpha(46) });
++    let rim = Stroke::new(1.0, if p.dark { Color32::from_white_alpha(110) } else { Color32::from_black_alpha(46) });
 +    let colour = match paint {
 +        Paint::None => None,
 +        Paint::Solid { color, .. } => Some(rgb(color)),

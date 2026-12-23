@@ -411,6 +411,8 @@ Vector (`vectorcraft/patches/0007-quiet.patch`):
 | Control bar over the drawing, contextual bar | The bubble at what is selected |
 | Fill and stroke at the end of the tools | Two rounds in the bar and in the bubble |
 | Artboard, zoom, rotation | The row at the bottom left |
+| Scroll bars | Scrolling, the hand in the bar, or the space bar held |
+| A tab for each open document | Not in MOSS's panel, which shows one document |
 | Share, export | The black button (Share), which has no link online |
 
 Photo library (`lightcraft/patches/0016-quiet.patch`):
