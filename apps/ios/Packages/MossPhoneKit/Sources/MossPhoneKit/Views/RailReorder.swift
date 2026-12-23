@@ -47,10 +47,20 @@ struct HoldToMove: UIGestureRecognizerRepresentable {
     let moved: (CGPoint) -> Void
     let ended: (_ cancelled: Bool) -> Void
 
+    /// The row's own button is in play from the first touch, and would keep a hold from ever being one. A scroll is the other way
+    /// round: whichever is first keeps the finger.
+    @MainActor final class Coordinator: NSObject, UIGestureRecognizerDelegate {
+        func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer, shouldRecognizeSimultaneouslyWith other: UIGestureRecognizer) -> Bool {
+            !(other is UIPanGestureRecognizer)
+        }
+    }
+    func makeCoordinator(converter: CoordinateSpaceConverter) -> Coordinator { Coordinator() }
+
     func makeUIGestureRecognizer(context: Context) -> UILongPressGestureRecognizer {
         let recognizer = UILongPressGestureRecognizer()
         recognizer.minimumPressDuration = Self.hold
         recognizer.allowableMovement = 8
+        recognizer.delegate = context.coordinator
         return recognizer
     }
 
