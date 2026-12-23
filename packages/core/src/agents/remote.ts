@@ -41,7 +41,7 @@ import { ContractError, isContractError, type Unsubscribe } from "../contracts/c
 import type { LinkTransport } from "../contracts/link-transport";
 import type { SessionDriver, TurnControl, TurnEnd, TurnInput } from "../contracts/session-host";
 import type { StartLook, StartPlace } from "./start-check";
-import type { AgentManager, AgentPauseGate, PeerHostedAgent, RemoteAgentEntry } from "./manager";
+import type { AgentManager, AgentOffers, AgentPauseGate, PeerHostedAgent, RemoteAgentEntry } from "./manager";
 import { checkActFence, fenceParam, type ActFence } from "../tree/fencing";
 import { servesNo } from "../links/bot-relay";
 import { OUTBOX_OFFLINE_WINDOW_MS } from "../links/outbox";
@@ -1540,8 +1540,9 @@ export class RemoteAgentDriver implements SessionDriver {
   }
 
   /** What the agent takes there (`session.offers`). */
-  async offers(): Promise<z.output<typeof OffersReply>> {
-    return parse(OffersReply, await this.#ask(OFFERS, { id: this.#e.id }), OFFERS);
+  async offers(): Promise<AgentOffers> {
+    // An agent's commands and styles are plain words, never the translated kind a plugin's may be.
+    return parse(OffersReply, await this.#ask(OFFERS, { id: this.#e.id }), OFFERS) as AgentOffers;
   }
 
   /** A folder of that environment given to the session, or taken back; answers all it has now. */
