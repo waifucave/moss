@@ -109,7 +109,11 @@ export function SettingsFrame(props: SettingsFrameProps) {
     if (backLabel) return;
     const beside = (e: MouseEvent): void => {
       const on = e.target as Element | null;
-      if (e.button === 0 && own.current !== null && on?.classList?.contains("cl-window__dialog") && on.contains(own.current)) leave.current();
+      if (e.button === 0 && own.current !== null && on?.classList?.contains("cl-window__dialog") && on.contains(own.current)) {
+        // The press itself would take the focus from the field that is given it.
+        e.preventDefault();
+        leave.current();
+      }
     };
     document.addEventListener("mousedown", beside);
     return () => document.removeEventListener("mousedown", beside);

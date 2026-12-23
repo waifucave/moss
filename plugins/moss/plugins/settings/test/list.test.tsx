@@ -145,6 +145,17 @@ describe("the Coding agent page", () => {
     expect(of("settings.set")).toEqual([{ computer: "Studio", id: "coding.instructions", value: "Be brief.\nUse feet." }]);
   });
 
+  test("Escape leaves a text that isn't kept yet as it was typed, and Settings open; Cancel takes it back", async () => {
+    mount("coding");
+    await settle();
+    const box = screen.getByRole("textbox", { name: "Instructions for every project" }) as HTMLTextAreaElement;
+    fireEvent.change(box, { target: { value: "Be brief.\nUse feet." } });
+    fireEvent.keyDown(box, { key: "Escape" });
+    expect([box.value, box.isConnected, document.activeElement === box]).toEqual(["Be brief.\nUse feet.", true, true]);
+    fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    expect(box.value).toBe("Be brief.\nUse metres.");
+  });
+
   test("a project opens on the file that counts and its notes; the file is changed, a note is read and removed", async () => {
     const { of } = mount("coding");
     await settle();

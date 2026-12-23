@@ -77,7 +77,8 @@ describe("the settings window", () => {
     fireEvent.click(screen.getByRole("button", { name: "Replace key" }));
     const field = document.querySelector<HTMLInputElement>("[data-key-field]")!;
     fireEvent.change(field, { target: { value: "typed" } });
-    fireEvent.mouseDown(beside);
+    // The press is stopped there, or the browser would move the focus away again.
+    expect(fireEvent.mouseDown(beside)).toBe(false);
     expect([onClose.mock.calls.length, document.activeElement === field]).toEqual([0, true]);
     fireEvent.keyDown(screen.getByRole("searchbox"), { key: "Escape" });
     expect(onClose).toHaveBeenCalledTimes(0);
