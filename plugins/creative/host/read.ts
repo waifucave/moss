@@ -1,11 +1,25 @@
 // The system's own text recognition, for "Recognize text" in the PDF panel: the picture of one page comes from the panel over its channel, the
 // words and their places go back. On a Mac it is macOS's (Vision), through a small program of this plugin's (`mac/read-page.swift`, built into
-// `bin/moss-read` by the release). It runs on this device and offline; the picture is held in memory only and nothing of it is logged.
+// `bin/moss-read` by the release); on Windows it is Windows's (Windows.Media.Ocr), through a script Windows's own PowerShell runs
+// (`windows/read-page.ps1`). It runs on this device and offline; the picture is held in memory only and nothing of it is logged.
 import { existsSync, mkdirSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { join, win32 } from "node:path";
 
 export const PROGRAM = join(import.meta.dir, "..", "bin", "moss-read");
+const SCRIPT = join(import.meta.dir, "..", "windows", "read-page.ps1");
+/** What reads a page here: the command, and what it is asked with. Undefined where the system has no text recognition of its own. */
+export interface Reader { command: string[]; env(args: readonly string[]): Record<string, string>; takesArgs: boolean }
+export function readerHere(platform: NodeJS.Platform = process.platform, env: Record<string, string | undefined> = process.env): Reader | undefined {
+  if (platform === "darwin") return existsSync(PROGRAM) ? { command: [PROGRAM], env: () => ({}), takesArgs: true } : undefined;
+  if (platform !== "win32") return undefined;
+  const root = env.SystemRoot ?? env.SYSTEMROOT ?? "C:\\Windows";
+  return {
+    command: [win32.join(root, "System32", "WindowsPowerShell", "v1.0", "powershell.exe"), "-NoLogo", "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File", SCRIPT],
+    env: (args) => ({ SystemRoot: root, PSModulePath: win32.join(root, "System32", "WindowsPowerShell", "v1.0", "Modules"), MOSS_READ: args.filter((a) => a !== "--language").join(" ") }),
+    takesArgs: false,
+  };
+}
 /** A page's picture as the panel sends it (an A4 page at 600 dpi is about 4 MB), and what a page of words may be. */
 export const PICTURE_MAX = 64 * 1024 * 1024;
 const WORDS_MAX = 16 * 1024 * 1024;
@@ -19,10 +33,11 @@ export type ReadRun = (args: readonly string[], input: Uint8Array | undefined, s
 
 /** The program, with `folder` as the home macOS keeps its prepared reader in (`Library/Caches/moss-read`, nothing of a page). In the person's own
  *  home the plugin's fence lets nothing be written, and Vision then reads no page at all on a Mac with a neural engine (measured). */
-export const programIn = (folder: string | undefined, file = PROGRAM): ReadRun => async (args, input, signal, cap) => {
+export const programIn = (folder: string | undefined, reader = readerHere()): ReadRun => async (args, input, signal, cap) => {
+  if (reader === undefined) throw new Error("this computer has no text recognition of its own");
   const home = join(folder ?? tmpdir(), "reader");
   mkdirSync(home, { recursive: true });
-  const p = Bun.spawn([file, ...args], { stdin: input ?? "ignore", stdout: "pipe", stderr: "ignore", signal, env: { HOME: home, CFFIXED_USER_HOME: home, TMPDIR: process.env.TMPDIR ?? "/tmp", LANG: "en_US.UTF-8" } });
+  const p = Bun.spawn([...reader.command, ...(reader.takesArgs ? args : [])], { stdin: input ?? "ignore", stdout: "pipe", stderr: "ignore", signal, env: { HOME: home, CFFIXED_USER_HOME: home, TMPDIR: process.env.TMPDIR ?? "/tmp", LANG: "en_US.UTF-8", TEMP: process.env.TEMP ?? tmpdir(), TMP: process.env.TMP ?? tmpdir(), ...reader.env(args) }, windowsHide: true });
   const parts: Uint8Array[] = [];
   let size = 0;
   const out = p.stdout.getReader();
@@ -43,7 +58,7 @@ const isCode = (l: unknown): l is string => typeof l === "string" && /^[A-Za-z]{
 /** One panel's reader: what it may ask, and what is being read for it, so its Cancel and its closing end the program. */
 export class PageReader {
   readonly #reading = new Map<number, AbortController>();
-  constructor(private readonly run: ReadRun = programIn(undefined), private readonly there: () => boolean = () => process.platform === "darwin" && existsSync(PROGRAM)) {}
+  constructor(private readonly run: ReadRun = programIn(undefined), private readonly there: () => boolean = () => readerHere() !== undefined) {}
 
   /** What this computer reads, or undefined when it has no text recognition of its own (the panel then offers none). */
   async about(): Promise<Reads | undefined> {
