@@ -280,10 +280,6 @@ public struct ConversationScreen: View {
             // Bubbles come one after the other while they are looked at; whoever reads further up or leaves finds them all.
             .onChange(of: topBot != nil && atEnd && scene == .active, initial: true) { _, now in model.watched = now }
             .onDisappear { model.watched = false }
-            .onChange(of: freshLook, initial: true) { _, now in
-                model.fresh?.look(model.messages, hasEarlier: now.earlier, running: now.running, here: now.here, atEnd: now.atEnd)
-            }
-            .onDisappear { model.fresh?.leaves() }
             // Keep the reading position through safe-area changes. Only scrolling can leave the end.
             .onScrollGeometryChange(for: Bool.self) { $0.chatAtEnd } action: { _, end in
                 guard end || userScrolling else { return }
@@ -480,6 +476,11 @@ public struct ConversationScreen: View {
         .task { if topBot == nil { model.start() } }
         .onPreferenceChange(ComposerCoveringKey.self) { composerCovering = $0 }
         .onDisappear { if topBot == nil { model.stopListening() } }
+        // On the whole screen: the conversation itself takes the loading picture's place, which leaves then.
+        .onChange(of: freshLook, initial: true) { _, now in
+            model.fresh?.look(model.messages, hasEarlier: now.earlier, running: now.running, here: now.here, atEnd: now.atEnd)
+        }
+        .onDisappear { model.fresh?.leaves() }
     }
 
     /// The places of a block's own rows: none for a block out of sight, which then stays as it is.
