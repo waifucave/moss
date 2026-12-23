@@ -830,6 +830,7 @@ export async function startDaemonParts(input: DaemonPartsInput): Promise<DaemonP
         // Lane D's bot-side options: the relay to the computer running a bot, routines, voices, compaction, assets.
         ...botSideOptions({ b, links, node, computer: runner.self, ...(outbox ? { outbox } : {}) }),
         warn: (line) => log(`[bots] ${line}`),
+        log: (line) => log(`[bots] ${line}`),
       }));
       side = s;
       closers.push(() => s.close());

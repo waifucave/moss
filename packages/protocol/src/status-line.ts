@@ -3,8 +3,9 @@
 // list for every client: the engine makes a turn's steps with it (`turn_step`), so a phone that doesn't know a tool still
 // has its words; the desktop's list of bots reads it too. Pure: the activity state, the tool's wire name and a SAFE detail
 // go in, a phrase comes out. Only a file's base name or a site's
-// host may ever appear, never a path, a command, a query or any other argument: the line is glanceable and may be
-// seen by someone beside the person. `safeDetail` is the only place a detail is made, from the tool call's own input.
+// host may ever appear, never a path, a command or any other argument: the line is glanceable and may be
+// seen by someone beside the person. `safeDetail` is the only place a detail is made, from the tool call's own input. A
+// web search also says what it looks for, in the conversation's own line only (`stepOfTool`): the lists of bots don't.
 import type { ActivityState } from "./activity";
 
 /** The phrases, every one through here (the app's strings): `{}` is the detail or the title. */
@@ -13,6 +14,9 @@ export const STATUS_WORDS = {
   working: "Working",
   writing: "Writing",
   search: "Searching the web",
+  searchFor: "Searching for {}",
+  /** A tool is done, and the bot has it before it. */
+  back: "Reading what came back",
   fetch: "Reading {}",
   fetchBare: "Reading a page",
   shell: "Running commands",
@@ -187,8 +191,22 @@ function clip(line: string): string {
   return line.slice(0, at > STEP_MAX / 2 ? at : STEP_MAX).replace(/[\ud800-\udbff]$/, "").trimEnd();
 }
 
-/** A running tool as a step: its words, with the one detail its call may give (`safeDetail`). */
+/** What a web search looks for, from its call; none when the call doesn't say, or says an address. */
+function searchedFor(tool: string, argsJson: string | undefined): string | undefined {
+  if (argsJson === undefined || argsJson.length > 200_000 || statusPhrase({ state: "working", tool }) !== STATUS_WORDS.search) return undefined;
+  let a: unknown;
+  try { a = JSON.parse(argsJson); } catch { return undefined; }
+  if (typeof a !== "object" || a === null) return undefined;
+  const { query, q, search_query } = a as Record<string, unknown>;
+  const words = [query, q, search_query].find((v) => typeof v === "string" && v.trim() !== "");
+  const line = typeof words === "string" ? oneLine(words, 400) : "";
+  return line === "" || /:\/\/|\\/.test(line) ? undefined : line;
+}
+
+/** A running tool as a step: its words, with the one detail its call may give (`safeDetail`), or what a search looks for. */
 export function stepOfTool(tool: string, argsJson?: string, title?: string): string {
+  const wanted = searchedFor(tool, argsJson);
+  if (wanted !== undefined) return clip(STATUS_WORDS.searchFor.replace("{}", () => wanted));
   const detail = argsJson === undefined ? undefined : safeDetail(tool, argsJson);
   return clip(statusPhrase({ state: "working", tool, ...(detail !== undefined ? { detail } : {}), ...(title !== undefined ? { title } : {}) }) ?? STATUS_WORDS.working);
 }
