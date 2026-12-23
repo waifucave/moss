@@ -98,6 +98,10 @@ export const SettingSchema = z.strictObject({
   description: Text.optional(),
   default: z.unknown().optional(),
   options: z.array(z.union([utf16(256, 1), z.strictObject({ value: utf16(256, 1), title: Text })])).max(256).optional(),
+  /** A `string` field's choices, when they aren't fixed: a handler of the host half's `ui` table, asked with nothing each time somebody
+   *  opens the list. It answers `[{ value, title, detail?, help?, off?, needsKey?, now? }]`: a few words beside the title, a sentence about
+   *  it, why it can't be chosen now, the plugin whose key is all it waits for, and what holds while nothing is chosen. */
+  choices: HandlerName.optional(),
   min: z.number().optional(),
   max: z.number().optional(),
   /** Default `account`; `device` values don't sync; `bot` is one value per bot. */

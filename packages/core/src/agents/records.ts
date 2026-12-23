@@ -10,6 +10,7 @@ import { mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node
 import { join } from "node:path";
 import { z } from "zod";
 import { LEVELS, type Level } from "@waifucave/moss-protocol";
+import type { SessionFork } from "../contracts/agent-backend";
 
 export interface DaemonAgentRecord {
   v: 1;
@@ -32,6 +33,11 @@ export interface DaemonAgentRecord {
   chosen?: Level;
   /** The agent's own session id, for `session/load` or `session/resume`. */
   agentSessionId?: string;
+  /** A side chat or a session gone on from another (beside.ts), whose agent hasn't started yet: the saved session it begins as
+   *  a copy of. Gone once it has one of its own (`agentSessionId`). */
+  fork?: SessionFork;
+  /** What its agent is told ahead of the person's first message there, until it has answered. */
+  first?: string;
   /** The plugin agent definition it started from, `<plugin>:<id>`. */
   definition?: string;
   /** The person opened it from MOSS's own window (`agent.start` from the app), which draws what an agent writes in
@@ -51,6 +57,8 @@ export const HandedRecord = z.object({
   bridge: z.string().regex(/^moss_[0-9a-f]{16}$/).optional(), agentSessionId: z.string().regex(/^[\w-]{1,128}$/).optional(), startedAt: z.number().finite(),
 });
 export type HandedRecord = z.infer<typeof HandedRecord>;
+
+const SavedFork = z.object({ from: z.string().min(1).max(256), at: z.object({ sha256: z.string().regex(/^[0-9a-f]{64}$/), nth: z.number().int().positive() }).optional() });
 
 /** A bridge server name as the manager mints it: `moss_` and 16 hex digits. */
 export const BRIDGE_NAME_RE = /^moss_[0-9a-f]{16}$/;
@@ -106,6 +114,8 @@ export function readAgentRecordFully(home: string, sessionId: string, read: (pat
   if (r.v !== 1 || r.sessionId !== sessionId || typeof r.backend !== "string" || typeof r.root !== "string" || typeof r.computer !== "string") return { kind: "malformed" };
   if (r.level !== undefined && !(LEVELS as readonly string[]).includes(r.level)) return { kind: "malformed" };
   if (r.chosen !== undefined && !(LEVELS as readonly string[]).includes(r.chosen)) delete r.chosen;
+  if (r.first !== undefined && typeof r.first !== "string") delete r.first;
+  if (r.fork !== undefined && !SavedFork.safeParse(r.fork).success) return { kind: "malformed" };
   // A name of any other shape is dropped, not trusted: the session then gets a new one.
   if (r.bridge !== undefined && !(typeof r.bridge === "string" && BRIDGE_NAME_RE.test(r.bridge))) delete r.bridge;
   if (r.visual !== undefined && r.visual !== true) delete r.visual;

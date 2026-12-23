@@ -118,9 +118,23 @@ describe("the MOSS composer", () => {
     expect(fake.talked).toEqual(["down kite", "up kite"]);
     expect(within(r.container).getByRole("status").textContent).toBe("Nothing was heard.");
     // The system lets MOSS have no microphone: its own page of that is one press away.
-    r.rerender(h(Conversation, { bot: botA, cards: [], panelOpen: false, onPanel: () => {}, talk: { ready: true as const, said: { bot: "kite", why: "MOSS may not use the microphone.", settings: true as const, n: 2 } } }));
+    r.rerender(h(Conversation, { bot: botA, cards: [], panelOpen: false, onPanel: () => {}, talk: { ready: true as const, said: { bot: "kite", why: "MOSS may not use the microphone.", settings: "microphone" as const, n: 2 } } }));
     fireEvent.click(within(within(r.container).getByRole("status")).getByRole("button"));
     expect(fake.talked.at(-1)).toBe("settings");
+    // Nobody writes it down: MOSS's own Voice page is.
+    let opened = 0;
+    r.rerender(h(Conversation, { bot: botA, cards: [], panelOpen: false, onPanel: () => {}, onVoiceSettings: () => { opened++; }, talk: { ready: true as const, said: { bot: "kite", why: "Pick who writes down what you say.", settings: "voice" as const, n: 3 } } }));
+    fireEvent.click(within(within(r.container).getByRole("status")).getByRole("button", { name: "Open Settings" }));
+    expect(opened).toBe(1);
+    // With no voice plugin on it stands dimmed: a press says why and holds nothing.
+    const before = fake.talked.length;
+    r.rerender(h(Conversation, { bot: botA, cards: [], panelOpen: false, onPanel: () => {}, talk: { ready: false as const, why: "No voice plugin is on." } }));
+    const dim = within(r.container).getByRole("button", { name: "Hold to talk" });
+    fireEvent.pointerDown(dim);
+    fireEvent.pointerUp(dim);
+    fireEvent.click(dim);
+    expect(within(r.container).getByRole("status").textContent).toBe("No voice plugin is on.");
+    expect(fake.talked.length).toBe(before);
     r.rerender(h(Conversation, { bot: botB, cards: [], panelOpen: false, onPanel: () => {}, talk: said }));
     await settle();
     expect(within(r.container).queryByRole("status")).toBeNull();

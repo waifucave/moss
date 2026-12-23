@@ -120,6 +120,9 @@ person's press, e.g. a "Get the editor (14 MB from github.com)" button.
 - `type`: `string`, `number`, `boolean`, `enum` (with `options`: strings or `{ "value", "title" }`), `color`, or
   `secret` (kept in the keychain, never in a file; read only from a process of its own).
 - `title` (required), `description`, `default`, `min`, `max`.
+- `choices`, for a `string` whose choices aren't fixed: a handler in the host half's `ui` table, asked each time somebody chooses. It
+  answers `[{ value, title, detail?, help?, off?, needsKey?, now? }]`: `off` says why one can't be chosen now, `needsKey` names the
+  plugin whose key it waits for, and `now` marks what holds while nothing is chosen.
 - `scope`: `account` (default, synced), `device` (this environment only), `bot` (one value per bot).
 - `hidden: true`: the plugin's own state (a place it remembers, a last choice): the plugin reads and writes it with
   `api.settings.get/set` as any setting, and Settings never lists it. Not for a `secret`.
@@ -195,7 +198,8 @@ spot is never a key here, it goes in `ui`. plugin-catalog lists every point and 
   name, speak?, listen?, live?, ready?, about? }]`: its `speak` handler answers `{ text, voice, model?, format }` with the
   audio as bytes (`points.stream`), its `listen` answers `{ audio, format, language? }` (one recording, 16 kHz PCM) with
   `{ text }` or a plain `{ note }`, its `live` does the same while the user still speaks, and its `ready` answers
-  `{ ready, why?, languages? }`: whether the user set it up (a key saved). plugin-examples has a whole listener
+  `{ ready, why?, needs?, languages? }`: whether the user set it up (a key saved); `needs: "key"` when all it waits for is
+  the key, so that Settings takes it on the spot. plugin-examples has a whole listener
   (`ex-listener`). In MOSS Code a listener is used once the user picks it in Settings, Voice. A plugin that
   brings a bot gives that bot a default voice with `"moss.voice.defaults": [{ provider, voice, model? }]`; the user's
   choice in the bot's Voice section wins, and a default speaks only with a provider that is set up. To be the voice the

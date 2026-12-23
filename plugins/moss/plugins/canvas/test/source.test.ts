@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { SAMPLE_SESSION_SCENE, foldSessionEvents } from "@waifucave/moss-plugin-sdk/ui/testing";
 import type { SessionView } from "@waifucave/moss-plugin-sdk";
-import { decodePlaces, EMPTY_GRAPH, encodePlaces, graphReducer, LAST_LINE_MAX, lastLineOf, PLACES_MAX_CHARS, readLastLine } from "../client/source";
+import { decodePlaces, EMPTY_GRAPH, encodePlaces, graphReducer, LAST_LINE_MAX, lastLineOf, PLACES_MAX_CHARS, readLastLine, isView } from "../client/source";
 import { LAST_LINES } from "../gallery/fixtures";
 
 describe("the source", () => {
@@ -62,4 +62,9 @@ describe("an opened block's last line", () => {
     expect(await readLastLine(async (p) => { none.push(p); return { events: [{ type: "user_message", text: "hi", seq: 9 }], hasMore: none.length === 1 }; })).toBeUndefined();
     expect(none.length).toBe(2);
   });
+});
+
+test("a side chat is no block of its own: its session's view is read, its own isn't", () => {
+  const view = { id: "agent_1", kind: "coding", updatedAt: 1 };
+  expect([isView(view), isView({ ...view, id: "agent_side", sideOf: "agent_1" })]).toEqual([true, false]);
 });

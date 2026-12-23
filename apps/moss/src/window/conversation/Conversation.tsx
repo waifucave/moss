@@ -64,7 +64,7 @@ function updateGlass(el: HTMLDivElement) {
   el.toggleAttribute("data-at-end", el.scrollHeight - el.clientHeight - el.scrollTop <= 1);
 }
 
-export function Conversation(props: { pairing?: MossView["pairing"]; onFiles?: (value: { bot: string; files: NonNullable<Message["files"]> }) => void; /** The model MOSS runs itself, when it answers for want of a provider. */ localModel?: string; onNeedModel?: () => void; compact?: boolean; bot: BotRow; cards: CardRow[]; strip?: ReactNode; panelOpen: boolean; onPanel: () => void; talk?: MossView["talk"]; /** Opens the bot's own settings (its panel). */ onSettings?: () => void; /** Called when the person starts or stops typing or speaking to this bot. */ onListening?: (listening: boolean) => void }) {
+export function Conversation(props: { pairing?: MossView["pairing"]; onFiles?: (value: { bot: string; files: NonNullable<Message["files"]> }) => void; /** The model MOSS runs itself, when it answers for want of a provider. */ localModel?: string; onNeedModel?: () => void; compact?: boolean; bot: BotRow; cards: CardRow[]; strip?: ReactNode; panelOpen: boolean; onPanel: () => void; talk?: MossView["talk"]; /** Opens the bot's own settings (its panel). */ onSettings?: () => void; /** Opens Settings at who writes down what is said. */ onVoiceSettings?: () => void; /** Called when the person starts or stops typing or speaking to this bot. */ onListening?: (listening: boolean) => void }) {
   const [messages, setMessages] = useState<Shown[]>([]);
   const [state, setState] = useState<"loading" | "ready" | "waiting">("loading");
   const [older, setOlder] = useState<"idle" | "loading" | "start">("idle");
@@ -76,7 +76,8 @@ export function Conversation(props: { pairing?: MossView["pairing"]; onFiles?: (
   const scroller = useRef<HTMLDivElement>(null);
   /** Where paging back goes on from (the engine's `before`), and whether anything is older. */
   const more = useRef<{ before?: number; hasMore: boolean; loading: boolean; gen: number }>({ hasMore: false, loading: false, gen: 0 });
-  /** The scroll height and position before older messages went in above: the same message stays under the eye. */
+  /** The scroll height and position before something came or went above the reader (older messages, the line that says they are
+   *  being read): the same message stays under the eye. */
   const anchor = useRef<{ height: number; top: number } | undefined>(undefined);
   const followEnd = useCallback(() => {
     const el = scroller.current;
@@ -209,12 +210,26 @@ export function Conversation(props: { pairing?: MossView["pairing"]; onFiles?: (
     bridge().markRead(id);
     return () => { live = false; clearTimeout(wake); clearTimeout(next); showAll.current = () => undefined; off(); };
   }, [id, rereads]);
+  /** Said just before a change above the reader is drawn; `stayInPlace` puts the scroll right once it is. */
+  const keepPlace = (): void => {
+    const el = scroller.current;
+    anchor.current = el !== null ? { height: el.scrollHeight, top: el.scrollTop } : undefined;
+  };
+  /** The message that was under the eye stays there (the browser's own anchoring is off here: the end is followed by hand). False when there was no place to keep. */
+  const stayInPlace = (): boolean => {
+    const el = scroller.current, a = anchor.current;
+    anchor.current = undefined;
+    if (el === null || a === undefined || following.current) return false;
+    el.scrollTop = el.scrollHeight - a.height + a.top;
+    return true;
+  };
   /** Reads the page before the oldest message shown and puts it in above, keeping the scroll where it was. */
   const loadOlder = async (): Promise<void> => {
     const m = more.current;
     if (props.compact || m.loading || !m.hasMore || m.before === undefined) return;
     const gen = m.gen;
     m.loading = true;
+    keepPlace();
     setOlder("loading");
     let before: number | undefined = m.before;
     let hasMore = true;
@@ -228,12 +243,10 @@ export function Conversation(props: { pairing?: MossView["pairing"]; onFiles?: (
       before = page.before;
     }
     if (more.current.gen !== gen) return;
-    const el = scroller.current;
-    anchor.current = el !== null ? { height: el.scrollHeight, top: el.scrollTop } : undefined;
+    keepPlace();
     more.current = { ...(before !== undefined ? { before } : {}), hasMore, loading: false, gen };
     setOlder(hasMore ? "idle" : "start");
     if (got.length > 0) setMessages((now) => merge(got, now));
-    else anchor.current = undefined;
   };
   const onScroll = (): void => {
     const el = scroller.current;
@@ -249,18 +262,12 @@ export function Conversation(props: { pairing?: MossView["pairing"]; onFiles?: (
   };
   useLayoutEffect(() => {
     const el = scroller.current;
-    const a = anchor.current;
-    if (el !== null && a !== undefined && !following.current) {
-      // Older messages went in above: the one that was under the eye stays there.
-      anchor.current = undefined;
-      el.scrollTop = el.scrollHeight - a.height + a.top;
-    } else {
-      anchor.current = undefined;
-      followEnd();
-    }
+    if (!stayInPlace()) followEnd();
     // A first page too short to scroll can't be scrolled up: the next one is read at once.
     if (el !== null && el.clientHeight > 0 && el.scrollHeight <= el.clientHeight + OLDER_AT && more.current.hasMore) void loadOlder();
   }, [messages, followEnd]);
+  // The line above the messages comes, goes or changes with no message beside it.
+  useLayoutEffect(() => { stayInPlace(); }, [older]);
   useLayoutEffect(followEnd, [props.cards.length, followEnd]);
   // A card in this conversation grows to its own height once its frame has drawn: keep the end, with the card's
   // buttons, in view.
@@ -398,7 +405,7 @@ export function Conversation(props: { pairing?: MossView["pairing"]; onFiles?: (
       </div>
       {!props.compact && <ConversationEdge />}
       {/* No jump-to-latest button (the owner, 2026-12-20: "remove the scrolling indicator"). */}
-      <Composer dock={dock} leaving={leaving} compact={props.compact} bot={props.bot} waitsOnCard={props.cards.length > 0} {...(props.talk !== undefined ? { talk: props.talk } : {})} {...(props.onListening !== undefined ? { onListening: props.onListening } : {})} />
+      <Composer dock={dock} leaving={leaving} compact={props.compact} bot={props.bot} waitsOnCard={props.cards.length > 0} {...(props.talk !== undefined ? { talk: props.talk } : {})} {...(props.onVoiceSettings !== undefined ? { onVoiceSettings: props.onVoiceSettings } : {})} {...(props.onListening !== undefined ? { onListening: props.onListening } : {})} />
     </main>
   );
 }
@@ -790,7 +797,7 @@ export function kindOf(name: string): string {
 /** The field grows with its text up to this height, then scrolls — the same bound MOSS Code's composer uses. */
 export const COMPOSER_MAX_HEIGHT = 240;
 
-function Composer(props: { dock: React.RefObject<HTMLDivElement | null>; /** Counts the messages on their way out of the text field. */ leaving: React.RefObject<number>; compact?: boolean; bot: BotRow; waitsOnCard: boolean; talk?: MossView["talk"]; onListening?: (listening: boolean) => void }) {
+function Composer(props: { dock: React.RefObject<HTMLDivElement | null>; /** Counts the messages on their way out of the text field. */ leaving: React.RefObject<number>; compact?: boolean; bot: BotRow; waitsOnCard: boolean; talk?: MossView["talk"]; /** Opens Settings at who writes down what is said. */ onVoiceSettings?: () => void; onListening?: (listening: boolean) => void }) {
   const [text, setText] = useState("");
   const typed = useRef(false);
   const draftBot = useRef(props.bot.id);
@@ -831,6 +838,8 @@ function Composer(props: { dock: React.RefObject<HTMLDivElement | null>; /** Cou
   const [files, setFiles] = useState<{ id: string; name: string }[]>([]);
   const [why, setWhy] = useState<string | undefined>(undefined);
   const [holding, setHolding] = useState(false);
+  /** The dimmed microphone was pressed: why it is dimmed stands above the box. */
+  const [dimmed, setDimmed] = useState(false);
   const listening = text.trim().length > 0 || holding || (props.talk?.ready === true && props.talk.speaking === true);
   const onListening = props.onListening;
   useEffect(() => {
@@ -912,7 +921,13 @@ function Composer(props: { dock: React.RefObject<HTMLDivElement | null>; /** Cou
   return (
     <div ref={props.dock} className="composer" data-composer onDragOver={(e) => e.preventDefault()} onDrop={onDrop}>
       {why !== undefined ? <p className="composer__why" role="status">{why}</p> : null}
-      {why === undefined && said !== undefined ? <p className="composer__why" role="status">{said.why}{said.settings === true ? <>{" "}<button type="button" className="composer__why-open" onClick={() => void bridge().openMicrophoneSettings?.()}>{navigator.platform.startsWith("Mac") ? "Open System Settings" : "Open Windows Settings"}</button></> : null}</p> : null}
+      {why === undefined && said !== undefined ? (
+        <p className="composer__why" role="status">
+          {said.why}
+          {said.settings === "microphone" ? <>{" "}<button type="button" className="composer__why-open" onClick={() => void bridge().openMicrophoneSettings?.()}>{navigator.platform.startsWith("Mac") ? "Open System Settings" : "Open Windows Settings"}</button></> : null}
+          {said.settings === "voice" && props.onVoiceSettings !== undefined ? <>{" "}<button type="button" className="composer__why-open" onClick={props.onVoiceSettings}>Open Settings</button></> : null}
+        </p>
+      ) : why === undefined && dimmed && props.talk?.ready === false ? <p className="composer__why" role="status">{props.talk.why}</p> : null}
       {images.length > 0 || files.length > 0 ? (
         <div className="composer__files">
           {images.map((i) => (
@@ -951,9 +966,10 @@ function Composer(props: { dock: React.RefObject<HTMLDivElement | null>; /** Cou
         {(props.compact || (text.trim() === "" && images.length === 0 && files.length === 0) || holding) && (
         <button
           type="button" className={`icon-button mic${holding ? " is-on" : ""}`} aria-label="Hold to talk" aria-pressed={holding}
-          // Without a voice plugin's talk command the button stays, dimmed, and says why (voice.ts talkCommandOf).
-          title={props.talk?.ready === false ? props.talk.why : "Hold to talk (Ctrl+Shift+Space)"} disabled={props.talk?.ready === false} data-talk={props.talk?.ready === false ? "none" : "ready"}
-          onPointerDown={() => { setHolding(true); bridge().talk("down", props.bot.id); }} onPointerUp={release} onPointerLeave={release}
+          // Without a voice plugin's talk command the button stays, dimmed, and a press says why (voice.ts talkCommandOf).
+          title={props.talk?.ready === false ? props.talk.why : "Hold to talk (Ctrl+Shift+Space)"} data-talk={props.talk?.ready === false ? "none" : "ready"}
+          onClick={() => { if (props.talk?.ready === false) setDimmed((d) => !d); }}
+          onPointerDown={() => { if (props.talk?.ready === false) return; setHolding(true); bridge().talk("down", props.bot.id); }} onPointerUp={release} onPointerLeave={release}
         >
           <MossIcon name="microphone" size={17} />
         </button>

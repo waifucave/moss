@@ -1217,7 +1217,7 @@ describe("the engine's notices in the window", () => {
     r.unmount();
   });
 
-  test("unseen ones show a small count on a quiet row; the list is closed until it is pressed", async () => {
+  test("unseen ones show a dot on the bell of a quiet row, how many in its words; the list is closed until it is pressed", async () => {
     noticeCalls = [];
     const r = await draw(view({ notices: notices() }), { waiting: true });
     // The count is on the person's button, in its words too; the row itself is in the menu it opens.
@@ -1225,7 +1225,8 @@ describe("the engine's notices in the window", () => {
     expect(r.container.querySelector("[data-person]")?.getAttribute("aria-label")).toContain("2");
     expect(r.container.querySelector("[data-notices]")).toBeNull();
     await openPerson(r);
-    expect(r.container.querySelector("[data-notices-count]")?.textContent).toBe("2");
+    const row = r.container.querySelector<HTMLElement>("[data-notices-row]")!;
+    expect([row.textContent, row.getAttribute("aria-label"), row.querySelector("[data-new]") !== null]).toEqual(["Notices", "Notices, 2 unseen", true]);
     expect(r.container.querySelector("[data-notices-list]")).toBeNull();
     expect(noticeCalls).toEqual([]);
     r.unmount();

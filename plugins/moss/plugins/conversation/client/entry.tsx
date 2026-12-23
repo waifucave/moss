@@ -33,6 +33,7 @@ import { TurnLiveContext } from "./openui/press";
 import { SettingsFeed, type Feed, type LiveLookup, type Snapshot } from "./openui/code/connected";
 import { liveKindOfSecret } from "../src/live";
 import type { MessageSpotProps } from "./context";
+import { firstOf, keptAtEnd, readBack, reaches } from "./earlier";
 import { project, type CoreEvent } from "./project";
 import type { ActionOutcome, ConversationItem, MessageAction, QuestionAnswer, SharedTime } from "./types";
 
@@ -44,6 +45,12 @@ export interface ConversationEntryProps {
   onOpenAgent?: (agentId: string) => void;
   /** Opens the panel of background tasks (the shell's, in a coding session). */
   onOpenTasks?: () => void;
+  /** A reply's own ways on (the shell's, in a coding session): a side chat about it, and a new session from it; `branchFrom` says from which. */
+  onSideChat?: (about: string) => void;
+  onBranch?: (seq: number) => void;
+  branchFrom?: "answer" | "end";
+  /** This is a side chat: the session it stands beside, which the person may send words of it to. */
+  sendOnTo?: string;
   onOpenFile?: (path: string) => void;
   /** Open the session's changes at files its steps changed, or at one of them. */
   onOpenChanges?: (files: readonly string[], file?: string) => void;
@@ -52,6 +59,9 @@ export interface ConversationEntryProps {
   onReplyFile?: (seq: number, n: number, action: "open" | "reveal" | "stat") => Promise<{ exists?: boolean; size?: number } | void>;
   /** The shared clock's now, for deadlines and day labels; the device's clock when absent. */
   now?: SharedTime;
+  /** Open at a message: its event's `seq`, read back to when it lies further back. `ask` is a new number each time it is asked for, so the same message can be gone
+   *  to again. A message that isn't found leaves the conversation where it opened. */
+  at?: { seq: number; ask: number };
   /** An old session from the archive: read from `archive.history`, page by page from its start, read only. */
   archived?: boolean;
 }
@@ -139,6 +149,14 @@ export function pressRefusal(err: unknown): string {
   return /isn't running/.test(text) ? PRESS_REFUSED.stopped : /key press or click/.test(text) ? PRESS_REFUSED.gesture : PRESS_REFUSED.other;
 }
 
+/** Why words didn't go to the main conversation: the engine's own sentence, else a plain one. */
+export function sendOnRefusal(err: unknown): string {
+  const text = err instanceof Error ? err.message : "";
+  const at = text.indexOf(ENGINE_SAID);
+  const said = at < 0 ? "" : text.slice(at + ENGINE_SAID.length).trim();
+  return said !== "" ? said : "It wasn't sent. Press again.";
+}
+
 interface NamedFile { exists?: boolean; size?: number; why?: string }
 
 export function ConversationEntry({ props }: { props: ConversationEntryProps }) {
@@ -173,6 +191,7 @@ export function ConversationEntry({ props }: { props: ConversationEntryProps }) 
   const conv = api.sessions;
   const [events, setEvents] = useState<CoreEvent[]>([]);
   const [hasEarlier, setHasEarlier] = useState(false);
+  const [earlierFailed, setEarlierFailed] = useState(false);
   /** The session whose first page has answered (or failed): until then the view draws no empty state. */
   const [loadedFor, setLoadedFor] = useState<string | undefined>(undefined);
   /** An archived session's next page: the cursor `archive.history` gave, while there is more. */
@@ -200,6 +219,8 @@ export function ConversationEntry({ props }: { props: ConversationEntryProps }) 
   useEffect(() => {
     let live = true;
     setEvents([]);
+    setHasEarlier(false);
+    setEarlierFailed(false);
     setLater(undefined);
     if (archived) {
       const read = { session: props.session, loading: true };
@@ -266,6 +287,45 @@ export function ConversationEntry({ props }: { props: ConversationEntryProps }) 
       stop?.();
     };
   }, [conv, core, archived, props.session]);
+
+  // The pages before (earlier.tsx): one at a time, each put in above what is there.
+  const held = useRef({ events, hasEarlier });
+  held.current = { events, hasEarlier };
+  const back = useRef<{ session: string } | undefined>(undefined);
+  const loadEarlier = useCallback(async (until?: number): Promise<void> => {
+    const before = firstOf(held.current.events);
+    if (archived || !conv?.history || !held.current.hasEarlier || before === undefined || back.current?.session === props.session) return;
+    const read = { session: props.session };
+    back.current = read;
+    try {
+      const got = await readBack((page) => conv.history(props.session, page), before, until);
+      if (back.current !== read) return;
+      setEvents((list) => [...got.events, ...list]);
+      setHasEarlier(got.hasMore);
+      setEarlierFailed(false);
+    } catch {
+      if (back.current === read) setEarlierFailed(true);
+    } finally {
+      if (back.current === read) back.current = undefined;
+    }
+  }, [archived, conv, props.session]);
+  useEffect(() => () => { back.current = undefined; }, [conv, props.session]);
+  // The message it is opened at lies before what was read: read back to it first (the view goes to it once it is there).
+  const goTo = props.at, ready = loadedFor === props.session;
+  const reached = useRef<number | undefined>(undefined);
+  useEffect(() => {
+    if (!ready || goTo === undefined || reached.current === goTo.ask) return;
+    // Asked again when a page comes in: one that was on its way already keeps the next from starting.
+    if (reaches(events, goTo.seq) || !hasEarlier) reached.current = goTo.ask;
+    else if (!earlierFailed) void loadEarlier(goTo.seq);
+  }, [ready, goTo, events, hasEarlier, earlierFailed, loadEarlier]);
+  const backAtEnd = useCallback(() => {
+    const kept = archived ? undefined : keptAtEnd(held.current.events);
+    if (kept === undefined || back.current !== undefined) return;
+    // From the same event on, whatever has come since.
+    setEvents((list) => list.slice(Math.max(0, list.indexOf(kept[0]!))));
+    setHasEarlier(true);
+  }, [archived]);
 
   const loadLater = useCallback(() => {
     const read = reading.current;
@@ -395,6 +455,10 @@ export function ConversationEntry({ props }: { props: ConversationEntryProps }) 
         turn={turn}
         now={now}
         hasEarlier={hasEarlier}
+        earlierFailed={earlierFailed}
+        onLoadEarlier={() => void loadEarlier()}
+        onBackAtEnd={backAtEnd}
+        {...(goTo !== undefined ? { show: goTo } : {})}
         loaded={loadedFor === props.session}
         onOpenLink={(url) => void openLink(url)}
         {...(archived ? { initialFollow: false, hasLater: later !== undefined, onLoadLater: loadLater } : {})}
@@ -410,6 +474,12 @@ export function ConversationEntry({ props }: { props: ConversationEntryProps }) 
         extraInline={extraInline}
         onAnswerQuestion={archived ? undefined : (callId: string, answer: QuestionAnswer) => api.conversation?.answer?.(props.session, callId, answer.answers)}
         onOpenAgent={props.onOpenAgent}
+        {...(archived || props.onSideChat === undefined ? {} : { onSideChat: props.onSideChat })}
+        {...(archived || props.onBranch === undefined ? {} : { onBranch: props.onBranch, ...(props.branchFrom === undefined ? {} : { branchFrom: props.branchFrom }) })}
+        {...(archived || props.sendOnTo === undefined || send === undefined ? {} : {
+          // The person's own words now: their press, through the one door for them.
+          onSendOn: (text: string) => send({ session: props.sendOnTo! }, { text }).catch((err: unknown) => { throw new Error(sendOnRefusal(err)); }),
+        })}
         onOpenFile={props.onOpenFile ?? (shownKind === "coding" && !archived && core !== undefined ? openPath : undefined)}
         showEdits={shownKind === "coding" || shownKind === "agent"}
         {...(props.onOpenChanges !== undefined ? { onOpenChanges: props.onOpenChanges } : {})}

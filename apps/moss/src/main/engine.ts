@@ -513,7 +513,7 @@ export class MossEngine {
   /** Whether the person is currently holding talk (mic button or shortcut). */
   private speaking = false;
   private talkSeq = 0;
-  private saidOfTalk: { bot: string; why: string; words?: string; settings?: true; n: number } | undefined;
+  private saidOfTalk: { bot: string; why: string; words?: string; settings?: "microphone" | "voice"; n: number } | undefined;
 
   /** The three lists the window draws (bots, summaries, activity) and whether each was read on this connection. A list
    *  whose first read failed, timed out or wasn't served yet is read again (`rereadUnlisted`) until it answers. */
@@ -913,9 +913,9 @@ export class MossEngine {
     this.changed();
   }
 
-  /** What became of a hold, shown at the message box of its bot: why it came to nothing (`words`: what he said, put into the box when it couldn't be sent; `settings`: the system lets MOSS have no microphone, and its page of that can be
-   *  opened), that it is being written down; none, once it was sent. */
-  talkSaid(said: { bot: string; why: string; words?: string; settings?: true } | undefined): void {
+  /** What became of a hold, shown at the message box of its bot: why it came to nothing (`words`: what he said, put into the box when it couldn't be sent; `settings`: where he can change it,
+   *  the system's page of the microphone or Settings' own Voice page), that it is being written down; none, once it was sent. */
+  talkSaid(said: { bot: string; why: string; words?: string; settings?: "microphone" | "voice" } | undefined): void {
     if (said === undefined && this.saidOfTalk === undefined) return;
     if (said !== undefined && said.words === undefined && this.saidOfTalk?.bot === said.bot && this.saidOfTalk.why === said.why) return;
     this.saidOfTalk = said === undefined ? undefined : { ...said, n: ++this.talkSeq };
@@ -1573,14 +1573,20 @@ export class MossEngine {
   /** Every plugin's bot-scoped settings for one bot (a voice plugin's voice), with this bot's values (`bot.pluginSettings`),
    *  for the window to draw from their schema. A secret is never drawn here. */
   async botSettings(bot: string): Promise<BotSetting[] | { waiting: true }> {
-    type Row = Omit<BotSetting, "pluginId" | "pluginName" | "options"> & { scope?: string; options?: (string | { value: string; title: string | { en: string } })[]; title: string | { en: string }; description?: string | { en: string } };
+    type Row = Omit<BotSetting, "pluginId" | "pluginName" | "options"> & { scope?: string; choices?: true; options?: (string | { value: string; title: string | { en: string } })[]; title: string | { en: string }; description?: string | { en: string } };
     const r = await this.read<{ plugins: { pluginId: string; name: string | { en: string }; settings: Row[] }[] }>("bots", "bot.pluginSettings", { id: bot });
     if (r === undefined) return { waiting: true };
     const out: BotSetting[] = [];
     for (const p of r.plugins) {
       for (const s of p.settings) {
         if ((s.scope !== undefined && s.scope !== "bot") || s.type === "secret") continue;
-        const { scope: _scope, options, title, description, ...rest } = s;
+        const { scope: _scope, options, choices, title, description, ...rest } = s;
+        // A field whose choices its plugin names (`settings.choices`): drawn as a choice; as text where they can't be read.
+        const named = choices === true ? await this.pluginChoices(`plugin:${p.pluginId}.${s.key}`) : undefined;
+        if (named !== undefined) {
+          out.push({ ...rest, type: "enum", options: named, title: textOf(title), ...(description !== undefined ? { description: textOf(description) } : {}), pluginId: p.pluginId, pluginName: textOf(p.name) });
+          continue;
+        }
         out.push({
           ...rest, title: textOf(title), ...(description !== undefined ? { description: textOf(description) } : {}), pluginId: p.pluginId, pluginName: textOf(p.name),
           ...(options !== undefined ? { options: options.map((o) => typeof o === "string" ? { value: o, title: o } : { value: o.value, title: textOf(o.title) }) } : {}),
@@ -1588,6 +1594,15 @@ export class MossEngine {
       }
     }
     return out;
+  }
+
+  /** What a plugin names for one of its fields on this environment, or undefined when it can't be read. */
+  private async pluginChoices(list: string): Promise<{ value: string; title: string }[] | undefined> {
+    const listed = await this.ask<{ computers: { computer: string; self: boolean }[] }>("settings.list", {});
+    const computer = listed?.computers.find((c) => c.self)?.computer;
+    if (computer === undefined) return undefined;
+    const r = await this.ask<{ choices: { value: unknown; title: string }[] }>("settings.choices", { computer, list });
+    return r?.choices.flatMap((c) => (typeof c.value === "string" ? [{ value: c.value, title: c.title }] : []));
   }
 
   async setBotSetting(bot: string, pluginId: string, key: string, value: unknown): Promise<boolean> {
