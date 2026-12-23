@@ -111,6 +111,10 @@ import { SeenChanges } from "./sessions/work/seen";
 import { type SessionWorkDeps, wireSessionWork } from "./sessions/work/rpc";
 import { AnyPlace, StartPlaces } from "./agents/places";
 import { SentFiles } from "./agents/sent-files";
+import { MoveHalves } from "./agents/move-halves";
+import { SessionMoves } from "./agents/moves";
+import { agentMemoryDirs } from "./agents/agent-memory";
+import { MOSS_CODE_ID } from "./agents/moss-code/backend";
 import { computerNodeLinks, fencingLease, type DeviceLinks } from "./links/node";
 import { linkBotRelay, linkDeliverySender, mountSessionDoors, outboxRelay, peerAgentsOf } from "./links/bot-relay";
 import { LinkOutbox } from "./links/outbox";
@@ -309,6 +313,8 @@ export interface DaemonParts {
   agents?: DaemonAgents;
   /** Where a session starts, here and on the person's other environments (agents/places.ts). */
   place?: AnyPlace;
+  /** Moving a session to another of the person's environments (agents/moves.ts). */
+  moves?: SessionMoves;
   /** The agent presets the bots' plugins contribute (`agents` point), for `agent.definitions`. */
   agentDefinitions?: () => AgentDefView[];
   /** Lane C's approval broker for the agents (#267). */
@@ -1132,20 +1138,26 @@ export async function startDaemonParts(input: DaemonPartsInput): Promise<DaemonP
     }
     const registry = input.bots ? input.bots.registry : undefined;
     let place: AnyPlace | undefined;
+    let moves: SessionMoves | undefined;
     if (agents && node && links) {
       const { manager } = agents;
       const computers = node.registry;
       const self = () => computers.self().name;
       place = new AnyPlace({
-        self, files: new SentFiles({ mossHome: input.mossHome, userHome: input.userHome, self }),
+        self, moves: new MoveHalves({ self, mossHome: input.mossHome, userHome: input.userHome, os: hostOs(), startRoot: (root) => manager.startRoot(root), reads: personReads, memory: () => agentMemoryDirs(input.mossHome) }),
+        files: new SentFiles({ mossHome: input.mossHome, userHome: input.userHome, self }),
         here: new StartPlaces({ self, userHome: input.userHome, startRoot: (root) => manager.startRoot(root), ...(input.github === undefined ? {} : { github: input.github }) }),
         link: { transport: links.transport, registry: links.registry, level: () => computers.self().level, ...(links.main ? { isStale: (epoch: number, scope?: string) => links.main!.lease.isStale(epoch, scope) } : {}) },
       });
       const p = place;
       const off = p.mount();
-      closers.push(() => { off(); p.close(); });
+      const moving = moves = new SessionMoves({
+        host: side!.host, ask: (computer, call, params) => p.ask(computer, call, params), log: (line) => log(line), switchTo: (id, to) => manager.moveSession(id, to),
+        agent: (id) => { const a = manager.movable(id); return a === undefined ? undefined : { movable: a.backend === MOSS_CODE_ID, name: a.name, ...(a.agentSession === undefined ? {} : { agentSession: a.agentSession }) }; },
+      });
+      closers.push(() => { moving.close(); off(); p.close(); });
     }
-    return { ...(place ? { place } : {}), ...(node ? { node } : {}), ...(browser ? { browser } : {}), ...(mountedScreen ? { screen: mountedScreen } : {}), ...(side ? { bots: side } : {}), ...(agents ? { agents } : {}), ...(agents && registry ? { agentDefinitions: () => pluginAgentDefinitions(registry) } : {}), ...(broker ? { broker } : {}), ...(main ? { main } : {}), ...(usageLedger ? { usage: usageLedger } : {}), close };
+    return { ...(place ? { place } : {}), ...(moves ? { moves } : {}), ...(node ? { node } : {}), ...(browser ? { browser } : {}), ...(mountedScreen ? { screen: mountedScreen } : {}), ...(side ? { bots: side } : {}), ...(agents ? { agents } : {}), ...(agents && registry ? { agentDefinitions: () => pluginAgentDefinitions(registry) } : {}), ...(broker ? { broker } : {}), ...(main ? { main } : {}), ...(usageLedger ? { usage: usageLedger } : {}), close };
   } catch (err) {
     await close();
     throw err;

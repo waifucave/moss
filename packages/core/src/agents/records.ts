@@ -104,6 +104,23 @@ export function readAgentRecordFully(home: string, sessionId: string, read: (pat
   return { kind: "ok", record: r as DaemonAgentRecord };
 }
 
+const movingPath = (home: string, sessionId: string): string => `${agentRecordPath(home, sessionId)}.moving`;
+
+/** A session's move is about to change two records, the host's view and this one: both states are kept until both are written. */
+export function markMoving(home: string, before: DaemonAgentRecord, after: DaemonAgentRecord): void {
+  writeFileSync(movingPath(home, before.sessionId), JSON.stringify([before, after]), { mode: 0o600 });
+}
+export function unmarkMoving(home: string, sessionId: string): void { rmSync(movingPath(home, sessionId), { force: true }); }
+
+/** After a stop in between: the record follows the host's view, whichever of the two states that has. */
+export function settleMoving(home: string, view: { id: string; computer: string; root?: string }): void {
+  let states: DaemonAgentRecord[];
+  try { states = JSON.parse(readFileSync(movingPath(home, view.id), "utf8")) as DaemonAgentRecord[]; } catch { return; }
+  const now = states.find((r) => r.sessionId === view.id && r.computer === view.computer && r.root === view.root);
+  if (now !== undefined) writeAgentRecord(home, now);
+  unmarkMoving(home, view.id);
+}
+
 export function removeAgentRecord(home: string, sessionId: string): void {
   try {
     rmSync(agentRecordPath(home, sessionId), { force: true });

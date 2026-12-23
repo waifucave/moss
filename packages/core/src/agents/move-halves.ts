@@ -1,0 +1,291 @@
+// The two halves of a move, on the computer a session leaves and on the one it goes to (`link.agent.place`, `move.*`); the
+// session's keeper drives both (`moves.ts`).
+//
+// * **Leaving** (`look`, `pack`, `read`, `same`, `drop`): reads the folder, the agent's memory and the chosen files. Nothing of
+//   the session's own is written or deleted, before or after.
+// * **Coming** (`begin`, `write`, `place`, `drop`, `keep`): takes the pieces into a folder of MOSS's own, each file checked by its
+//   hash, and only then puts them in their places. Until `keep`, `drop` takes everything back.
+//
+// Where things come to lie: the folder in `MOSS/<name>`, or as a worktree of the clone that is there; files from elsewhere in
+// `MOSS/Moved files/<folder's name>/<their path>`, never over a file that is there. What git ignored goes back in the folder.
+import { createHash, randomBytes, type Hash } from "node:crypto";
+import { copyFile, lstat, mkdir, open, readdir, realpath, rm, statfs } from "node:fs/promises";
+import { basename, dirname, isAbsolute, join, relative, sep } from "node:path";
+import { z } from "zod";
+import type { Os } from "@waifucave/moss-protocol";
+import { ContractError } from "../contracts/common";
+import type { PersonReadRules } from "../fence/person-reads";
+import { githubRemotesOf, repoOf, repositoryName } from "../sessions/work/repo";
+import { keysOf, memoryOf, memoryPlace, scratchIn, type AgentMemoryDirs } from "./agent-memory";
+import { Carried, ignoredIn, packFolder, placeFolder, placeWorktree } from "./carry";
+import { filesOf, lookAt, mayGo, NAMED_MAX, type LookOptions, type MoveItem } from "./move-list";
+
+export const PIECE_BYTES = 3 * 1024 * 1024;
+const FILES_MAX = 200_000;
+const IDLE_MS = 24 * 60 * 60_000;
+const refuse = (why: string) => new ContractError("refused", why);
+const Path = z.string().min(1).max(4096);
+
+const NamedIn = z.array(z.object({ path: Path, by: z.enum(["agent", "person", "wrote", "read", "words", "command"]), why: z.string().max(200).optional() })).max(NAMED_MAX);
+export const MoveFile = z.object({
+  /** `pack`: the folder's. `memory`: the agent's own. `ignored`: back in the folder. `outside`: from elsewhere. */
+  kind: z.enum(["pack", "memory", "ignored", "outside"]),
+  /** Its place among its kind, with `/`. */
+  rel: z.string().min(1).max(4096), size: z.number().int().nonnegative(), mode: z.number().int().min(0).max(0o777),
+});
+export type MoveFile = z.infer<typeof MoveFile>;
+export const Piece = z.object({ file: z.number().int().nonnegative(), data: z.string().max(PIECE_BYTES * 2), hash: z.string().length(64).optional() });
+export type Piece = z.infer<typeof Piece>;
+
+export interface Looked { items: MoveItem[]; ignored: MoveItem[]; name: string; size: number; repository?: string; scratch?: string }
+export interface Packed { pack: string; carried: Carried; files: MoveFile[]; total: number; spoke: boolean; /** Each file from elsewhere: where it lay, and its place among them. */ outside: { path: string; rel: string }[] }
+
+export interface MoveHalvesOptions {
+  self(): string;
+  mossHome: string;
+  userHome: string;
+  os: Os;
+  startRoot(root: string): Promise<string>;
+  reads(): PersonReadRules | undefined;
+  memory(): Promise<AgentMemoryDirs>;
+  now?(): number;
+}
+
+interface Leaving { dir: string; files: (MoveFile & { path: string })[]; hash?: { file: number; at: number; h: Hash }; same(): Promise<boolean>; at: number }
+interface Coming { dir: string; carried: Carried; files: MoveFile[]; next: number; at: number; hash: Hash; written: number; undo: (() => Promise<void>)[]; clone?: string; sid?: string }
+
+export class MoveHalves {
+  readonly #leaving = new Map<string, Leaving>();
+  readonly #coming = new Map<string, Coming>();
+  constructor(private readonly o: MoveHalvesOptions) {}
+
+  get #dir(): string { return join(this.o.mossHome, "run", "moves"); }
+  #tree(path: string, home: string): string { return ["home", this.o.self(), ...relative(home, path).split(sep)].join("/"); }
+  async #look(root: string, session: string, scratch?: string): Promise<LookOptions> {
+    return { userHome: this.o.userHome, mossHome: this.o.mossHome, os: this.o.os, root, reads: this.o.reads, own: [join(`${this.o.mossHome}-received`, session), ...(scratch === undefined ? [] : [scratch])] };
+  }
+
+  // -- leaving --------------------------------------------------------------------------------------------------------
+
+  async look(raw: unknown): Promise<Looked> {
+    const p = z.object({ root: Path, session: z.string().regex(/^[\w-]{1,128}$/), agentSession: z.string().max(128).optional(), named: NamedIn }).parse(raw);
+    const root = await this.o.startRoot(p.root);
+    const scratch = p.agentSession === undefined ? undefined : await scratchIn(await this.o.memory(), root, p.agentSession);
+    const o = await this.#look(root, p.session, scratch);
+    const repo = await repoOf(root);
+    const { top, names } = await ignoredIn(root, this.o.userHome);
+    // What git ignores is shown by name, an installed package never; the largest first.
+    const ignored = (await lookAt(names.map((n) => ({ path: join(top, n), by: "read" as const })), { ...o, root: join(top, ".git") })).map((i) => ({ ...i, ticked: false }))
+      .sort((a, b) => b.size - a.size).slice(0, NAMED_MAX);
+    let size = 0;
+    for await (const f of filesOf(top, { ...o, own: [top] })) size += f.size;
+    const github = repo === undefined ? undefined : githubRemotesOf(repo)[0];
+    return {
+      // The scratch goes along with the agent's memory; what the agent names of it needs no line of its own.
+      items: (await lookAt(p.named, o)).filter((i) => scratch === undefined || !i.path.startsWith(scratch + sep)),
+      ignored, name: repo === undefined ? basename(root) : basename(repositoryName(repo)), size: Math.max(0, size - ignored.reduce((n, i) => n + i.size, 0)),
+      ...(github === undefined ? {} : { repository: `${github.owner}/${github.name}` }), ...(scratch === undefined ? {} : { scratch }),
+    };
+  }
+
+  async pack(raw: unknown): Promise<Packed> {
+    const p = z.object({ root: Path, session: z.string().regex(/^[\w-]{1,128}$/), agentSession: z.string().max(128).optional(), take: z.array(Path).max(NAMED_MAX * 2), scratchLeft: z.array(Path).max(NAMED_MAX).default([]) }).parse(raw);
+    await this.#clean();
+    const root = await this.o.startRoot(p.root);
+    const id = randomBytes(12).toString("hex");
+    const dir = join(this.#dir, id);
+    await mkdir(dir, { recursive: true, mode: 0o700 });
+    try {
+      const folder = await packFolder(root, dir, this.o.userHome);
+      const files: Leaving["files"] = [{ kind: "pack", rel: `${folder.carried.pack}.pack`, path: join(dir, `${folder.carried.pack}.pack`), size: folder.size, mode: 0o600 }];
+      const memory = p.agentSession === undefined ? { files: [], spoke: false } : await memoryOf(await this.o.memory(), p.agentSession);
+      const stays = (f: string) => p.scratchLeft.some((s) => f === s || f.startsWith(s.replace(/[/\\]+$/, "") + sep));
+      for (const f of memory.files) if (!f.rel.startsWith("scratch/") || !stays(f.path)) files.push({ kind: "memory", rel: f.rel, path: f.path, size: f.size, mode: f.mode });
+      const o = await this.#look(root, p.session, p.agentSession === undefined ? undefined : await scratchIn(await this.o.memory(), root, p.agentSession));
+      const home = await realpath(this.o.userHome);
+      const outside: Packed["outside"] = [];
+      for (const asked of p.take) {
+        const path = await realpath(asked).catch(() => undefined);
+        if (path === undefined || !mayGo(path, o)) continue;
+        const st = await lstat(path);
+        const inside = relative(folder.top, path);
+        const ignored = inside !== "" && !inside.startsWith("..") && !isAbsolute(inside);
+        const fromHome = relative(home, path);
+        const rel = (ignored ? inside : fromHome.startsWith("..") || isAbsolute(fromHome) ? path.replace(/^[A-Za-z]:/, (d) => d[0]!) : fromHome).split(sep).filter((s) => s !== "").join("/");
+        if (!ignored) outside.push({ path, rel });
+        const kind = ignored ? "ignored" as const : "outside" as const;
+        if (st.isFile()) files.push({ kind, rel, path, size: st.size, mode: st.mode & 0o777 });
+        else for await (const f of filesOf(path, o)) files.push({ kind, rel: `${rel}/${relative(path, f.path).split(sep).join("/")}`, path: f.path, size: f.size, mode: f.mode & 0o777 });
+        if (files.length > FILES_MAX) throw refuse("There are too many files in what goes along. Take fewer.");
+      }
+      this.#leaving.set(id, { dir, files, same: folder.same, at: this.#now() });
+      return { pack: id, carried: folder.carried, files: files.map(({ path: _p, ...f }) => f), total: files.reduce((n, f) => n + f.size, 0), spoke: memory.spoke, outside };
+    } catch (err) {
+      await rm(dir, { recursive: true, force: true }).catch(() => {});
+      throw err;
+    }
+  }
+
+  /** The next pieces, from byte `at` of file `file` on. */
+  async read(raw: unknown): Promise<{ pieces: Piece[]; next?: { file: number; at: number } }> {
+    const p = z.object({ pack: z.string(), file: z.number().int().nonnegative(), at: z.number().int().nonnegative() }).parse(raw);
+    const l = this.#leaving.get(p.pack);
+    if (l === undefined) throw refuse("The copy was given up there.");
+    l.at = this.#now();
+    const pieces: Piece[] = [];
+    let { file, at } = p;
+    let room = PIECE_BYTES;
+    while (file < l.files.length && room > 0 && pieces.length < 500) {
+      const f = l.files[file]!;
+      if (at === 0) l.hash = { file, at: 0, h: createHash("sha256") };
+      if (l.hash?.file !== file || l.hash.at !== at) throw refuse("The copy was read out of turn.");
+      const buf = Buffer.alloc(Math.min(room, f.size - at));
+      if (buf.length > 0) {
+        const h = await open(f.path, "r");
+        try { if ((await h.read(buf, 0, buf.length, at)).bytesRead !== buf.length) throw refuse(`${basename(f.path)} changed while it was read.`); } finally { await h.close(); }
+        l.hash.h.update(buf);
+      }
+      at += buf.length;
+      l.hash.at = at;
+      room -= Math.max(buf.length, 200);
+      const done = at >= f.size;
+      pieces.push({ file, data: buf.toString("base64"), ...(done ? { hash: l.hash.h.digest("hex") } : {}) });
+      if (done) { file++; at = 0; }
+    }
+    return { pieces, ...(file < l.files.length ? { next: { file, at } } : {}) };
+  }
+
+  /** Whether the folder is still what was packed. */
+  async same(raw: unknown): Promise<{ same: boolean }> {
+    const l = this.#leaving.get(z.object({ pack: z.string() }).parse(raw).pack);
+    return { same: l !== undefined && await l.same() };
+  }
+
+  // -- coming ---------------------------------------------------------------------------------------------------------
+
+  /** Where a folder called `name` would come to lie here, and the room there is. */
+  async plan(raw: unknown): Promise<{ place: string; worktree: boolean; free: number }> {
+    const p = z.object({ name: z.string().min(1).max(200), repository: z.string().max(200).optional() }).parse(raw);
+    const home = await realpath(this.o.userHome);
+    const clone = await this.#clone(p.repository);
+    return { place: this.#tree(clone === undefined ? join(home, "MOSS", p.name) : join(home, "MOSS", "worktrees", basename(clone)), home), worktree: clone !== undefined, free: await this.#free() };
+  }
+
+  async begin(raw: unknown): Promise<{ move: string }> {
+    const p = z.object({ carried: Carried, files: z.array(MoveFile).min(1).max(FILES_MAX), repository: z.string().max(200).optional(), agentSession: z.string().max(128).optional() }).parse(raw);
+    await this.#clean();
+    const total = p.files.reduce((n, f) => n + f.size, 0);
+    // The pieces, and the folder and files written from them.
+    if (total * 2.2 > await this.#free()) throw refuse(`There isn't room on ${this.o.self()} for it.`);
+    const id = randomBytes(12).toString("hex");
+    const dir = join(this.#dir, id);
+    await mkdir(dir, { recursive: true, mode: 0o700 });
+    const clone = await this.#clone(p.repository);
+    this.#coming.set(id, { dir, carried: p.carried, files: p.files, next: 0, at: this.#now(), hash: createHash("sha256"), written: 0, undo: [], ...(clone === undefined ? {} : { clone }), ...(p.agentSession === undefined ? {} : { sid: p.agentSession }) });
+    return { move: id };
+  }
+
+  async write(raw: unknown): Promise<{ ok: true }> {
+    const p = z.object({ move: z.string(), pieces: z.array(Piece).max(500) }).parse(raw);
+    const c = this.#of(p.move);
+    for (const piece of p.pieces) {
+      const f = c.files[piece.file];
+      if (f === undefined || piece.file !== c.next) throw refuse("The copy came out of turn.");
+      const bytes = Buffer.from(piece.data, "base64");
+      if (c.written + bytes.length > f.size) throw refuse("A file came larger than it was said to be.");
+      const h = await open(join(c.dir, String(piece.file)), c.written === 0 ? "w" : "a", 0o600);
+      try { await h.write(bytes); } finally { await h.close(); }
+      c.hash.update(bytes);
+      c.written += bytes.length;
+      if (piece.hash === undefined) continue;
+      if (c.written !== f.size || c.hash.digest("hex") !== piece.hash) throw refuse("A file didn't arrive whole.");
+      c.next++;
+      c.written = 0;
+      c.hash = createHash("sha256");
+    }
+    return { ok: true };
+  }
+
+  /** Everything to its place: the folder, the agent's memory, the files. Answers the session's folder and where the files from
+   *  elsewhere lie. */
+  async place(raw: unknown): Promise<{ root: string; path: string; branch?: string; files?: string; scratch?: string }> {
+    const c = this.#of(z.object({ move: z.string() }).parse(raw).move);
+    if (c.next !== c.files.length || c.files[0]?.kind !== "pack") throw refuse("The copy isn't whole yet.");
+    const home = await realpath(this.o.userHome);
+    const pack = join(c.dir, "0");
+    const put = async (from: string, to: string, mode: number) => { await mkdir(dirname(to), { recursive: true }); await copyFile(from, to, 1); const h = await open(to, "r+"); try { await h.chmod(mode | 0o600); } finally { await h.close(); } };
+    try {
+      const at = c.clone === undefined ? await placeFolder(c.carried, pack, join(home, "MOSS")).then((x) => ({ ...x, branch: undefined, undo: () => rm(x.top, { recursive: true, force: true }) }))
+        : await placeWorktree(c.carried, pack, c.clone, join(home, "MOSS", "worktrees", basename(c.clone)));
+      c.undo.push(at.undo);
+      let files: string | undefined;
+      if (c.files.some((f) => f.kind === "outside")) {
+        const under = join(home, "MOSS", "Moved files");
+        await mkdir(under, { recursive: true });
+        for (let n = 1; files === undefined; n++) {
+          const dir = join(under, n === 1 ? basename(at.top) : `${basename(at.top)}-${n}`);
+          await mkdir(dir).then(() => { files = dir; }, (err: NodeJS.ErrnoException) => { if (err.code !== "EEXIST") throw err; });
+        }
+        c.undo.push(() => rm(files!, { recursive: true, force: true }));
+      }
+      const dirs = await this.o.memory();
+      const real = await realpath(at.path);
+      const keys = c.sid === undefined ? undefined : await keysOf(real);
+      for (const [i, f] of c.files.entries()) {
+        if (f.kind === "pack") continue;
+        const from = join(c.dir, String(i));
+        if (f.kind === "memory") {
+          const to = c.sid === undefined || keys === undefined ? undefined : await memoryPlace(dirs, keys, c.sid, f.rel);
+          if (to === undefined) throw refuse("The agent's memory came with a name that isn't its own.");
+          await put(from, to, 0o600);
+          c.undo.push(() => rm(to, { force: true }));
+          continue;
+        }
+        if (f.rel.split("/").some((s) => s === "" || s === "." || s === ".." || s.toLowerCase() === ".git" || (this.o.os === "windows" && /[\\:]/.test(s)))) throw refuse("A file came with a name that can't be used there.");
+        await put(from, join(f.kind === "ignored" ? at.top : files!, ...f.rel.split("/")), f.mode);
+      }
+      return { root: this.#tree(at.path, home), path: real, ...(at.branch === undefined ? {} : { branch: at.branch }), ...(files === undefined ? {} : { files }), ...(c.sid === undefined ? {} : { scratch: await scratchIn(dirs, real, c.sid) }) };
+    } catch (err) {
+      await this.#undo(c);
+      throw (err as { code?: string }).code === "ENOSPC" ? refuse(`The disk of ${this.o.self()} is full.`) : err;
+    }
+  }
+
+  /** The move is done: only the pieces go. */
+  async keep(raw: unknown): Promise<{ ok: true }> { const { move } = z.object({ move: z.string() }).parse(raw); const c = this.#coming.get(move); if (c !== undefined) c.undo = []; await this.drop(raw); return { ok: true }; }
+
+  /** Either half given up: what it made goes. */
+  async drop(raw: unknown): Promise<{ ok: true }> {
+    const { move: id } = z.object({ move: z.string() }).parse(raw);
+    const c = this.#coming.get(id);
+    if (c !== undefined) await this.#undo(c);
+    const dir = c?.dir ?? this.#leaving.get(id)?.dir;
+    this.#coming.delete(id);
+    this.#leaving.delete(id);
+    if (dir !== undefined) await rm(dir, { recursive: true, force: true }).catch(() => {});
+    return { ok: true };
+  }
+
+  async close(): Promise<void> { for (const id of [...this.#coming.keys(), ...this.#leaving.keys()]) await this.drop({ move: id }); }
+
+  #now(): number { return this.o.now?.() ?? Date.now(); }
+  #of(id: string): Coming { const c = this.#coming.get(id); if (c === undefined) throw refuse("The copy was given up there."); c.at = this.#now(); return c; }
+  async #undo(c: Coming): Promise<void> { for (const u of c.undo.splice(0).reverse()) await u().catch(() => {}); }
+  async #free(): Promise<number> { const s = await statfs(this.o.userHome); return s.bavail * s.bsize; }
+  async #clone(repository: string | undefined): Promise<string | undefined> {
+    if (repository === undefined || !/^[\w.-]+\/[\w.-]+$/.test(repository)) return undefined;
+    const at = join(await realpath(this.o.userHome), "MOSS", repository.split("/")[1]!);
+    const repo = await repoOf(at);
+    return repo !== undefined && repo.top === at && githubRemotesOf(repo).some((r) => `${r.owner}/${r.name}`.toLowerCase() === repository.toLowerCase()) ? at : undefined;
+  }
+  /** What a stop of the engine, or a computer that went away, left behind goes after a day. */
+  async #clean(): Promise<void> {
+    const now = this.#now();
+    for (const [id, x] of [...this.#coming, ...this.#leaving]) if (now - x.at > IDLE_MS) await this.drop({ move: id });
+    for (const name of await readdir(this.#dir).catch(() => [] as string[])) {
+      if (!/^[0-9a-f]{24}$/.test(name) || this.#coming.has(name) || this.#leaving.has(name)) continue;
+      const st = await lstat(join(this.#dir, name)).catch(() => undefined);
+      if (st !== undefined && now - st.mtimeMs > IDLE_MS) await rm(join(this.#dir, name), { recursive: true, force: true }).catch(() => {});
+    }
+  }
+}

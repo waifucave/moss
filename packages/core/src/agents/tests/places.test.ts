@@ -14,6 +14,8 @@ import { agentMethods } from "../rpc";
 import { sessionsMethods } from "../../bots/rpc";
 import { repoOf } from "../../sessions/work/repo";
 import { SentFiles } from "../sent-files";
+import { MoveHalves } from "../move-halves";
+import { hostOs } from "../../tree/names";
 import { closePair, LAPTOP, make, STUDIO, type Pair } from "./pair";
 import { waitFor, type World } from "./world";
 
@@ -208,7 +210,7 @@ describe("a worktree of its own", () => {
 function side(p: Pair, w: World, self: string, peer: string, g?: ReturnType<typeof github>) {
   const device = { id: peer, computer: peer === LAPTOP ? "Laptop" : "Studio", runsCore: true, kind: "desktop" };
   const place = new AnyPlace({
-    self: () => w.computer, files: new SentFiles({ mossHome: w.mossHome, userHome: w.userHome, self: () => w.computer }),
+    self: () => w.computer, moves: new MoveHalves({ self: () => w.computer, mossHome: w.mossHome, userHome: w.userHome, os: hostOs(), startRoot: (root) => w.manager.startRoot(root), reads: () => undefined, memory: async () => ({ projects: "", temp: "" }) }), files: new SentFiles({ mossHome: w.mossHome, userHome: w.userHome, self: () => w.computer }),
     here: new StartPlaces({ self: () => w.computer, userHome: w.userHome, startRoot: (root) => w.manager.startRoot(root), ...(g ? { git: g.git, github: g.gh } : {}) }),
     link: { transport: p.net.endpoint(self), registry: { get: (id: string) => (id === peer ? device : undefined), list: () => [device] } as never, level: () => w.level },
   });

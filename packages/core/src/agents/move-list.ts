@@ -122,6 +122,8 @@ export interface MoveItem {
   size: number;
   by: NamedBy;
   why?: string;
+  /** The folder it lies in, from the home or the session's folder on. */
+  where: string;
   /** Goes along unless the person takes the tick away. */
   ticked: boolean;
 }
@@ -168,11 +170,13 @@ export async function lookAt(named: readonly Named[], o: LookOptions, signal?: A
     if (!st.isFile() && !st.isDirectory()) continue;
     const size = st.isFile() ? st.size : await sizeOf(at, o, signal);
     if (size === undefined || found.has(at)) continue;
-    found.set(at, { path: at, name: basename(at), kind: st.isFile() ? "file" : "folder", size, by: n.by, ...(n.why === undefined ? {} : { why: n.why }), ticked: n.by === "agent" || n.by === "person" || n.by === "wrote" });
+    found.set(at, { path: at, name: basename(at), kind: st.isFile() ? "file" : "folder", size, by: n.by, where: whereOf(at, home), ...(n.why === undefined ? {} : { why: n.why }), ticked: n.by === "agent" || n.by === "person" || n.by === "wrote" });
   }
   const all = [...found.values()];
   return all.filter((x) => !all.some((f) => f !== x && f.kind === "folder" && (f.ticked || !x.ticked) && under(x.path, f.path, o.os)));
 }
+
+const whereOf = (path: string, home: string): string => { const dir = relative(home, join(path, "..")); return (dir.startsWith("..") || isAbsolute(dir) ? join(path, "..") : dir).split(sep).join("/").slice(-500); };
 
 /** What of a folder goes along, in bytes; undefined for one with more files than are looked at. */
 async function sizeOf(dir: string, o: LookOptions, signal?: AbortSignal): Promise<number | undefined> {

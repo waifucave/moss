@@ -70,9 +70,9 @@ describe("what may be offered", () => {
     const d = join(h, "Downloads");
     const got = await lookAt([{ path: join(d, "chair", "chair.obj"), by: "wrote" }, { path: join(d, "chair"), by: "agent", why: "the model" }, { path: "~/Downloads/one.txt", by: "read" }, { path: join(d, "gone.txt"), by: "agent" }, { path: join(h, "project", "a.txt"), by: "wrote" }, { path: join(h, ".moss-received", "agent_1", "log.txt"), by: "person" }], o);
     expect(got).toEqual([
-      { path: join(d, "chair"), name: "chair", kind: "folder", size: 30, by: "agent", why: "the model", ticked: true },
-      { path: join(d, "one.txt"), name: "one.txt", kind: "file", size: 3, by: "read", ticked: false },
-      { path: join(h, ".moss-received", "agent_1", "log.txt"), name: "log.txt", kind: "file", size: 6, by: "person", ticked: true },
+      { path: join(d, "chair"), name: "chair", kind: "folder", size: 30, by: "agent", where: "Downloads", why: "the model", ticked: true },
+      { path: join(d, "one.txt"), name: "one.txt", kind: "file", size: 3, by: "read", where: "Downloads", ticked: false },
+      { path: join(h, ".moss-received", "agent_1", "log.txt"), name: "log.txt", kind: "file", size: 6, by: "person", where: ".moss-received/agent_1", ticked: true },
     ]);
     const files: string[] = [];
     for await (const f of filesOf(join(d, "chair"), o)) files.push(f.path.slice(d.length + 1));

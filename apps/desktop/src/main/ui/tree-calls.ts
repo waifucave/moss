@@ -27,6 +27,7 @@ import { resend } from "./resend";
 import { messageAction } from "./message-action";
 import { startCall, START_CALLS } from "./start-calls";
 import { sessionExport } from "./session-export";
+import { MOVE_CALLS, moveCall } from "./move-calls";
 import { statSync } from "node:fs";
 import { homedir } from "node:os";
 import { isAbsolute, relative, resolve as resolvePath, sep } from "node:path";
@@ -161,6 +162,12 @@ export const TREE_CALLS: Readonly<Record<string, TreeCall>> = {
   "session.markSeen": press(SESSIONS_READ),
   // The session as a file, where the person puts it in main's own save dialog (`session-export.ts`): what a reader of it sees.
   "session.export": press(SESSIONS_READ),
+  // A session moved to another of the person's environments (`move-calls.ts`): begun, chosen for and given up by the person's own
+  // press; what may go along comes as names and ids of this door's, never paths. MOSS's own parts' only.
+  "session.move": press(SESSIONS_WORK),
+  "session.moveStatus": read(SESSIONS_READ),
+  "session.moveGo": press(SESSIONS_WORK),
+  "session.moveStop": press(SESSIONS_WORK),
   "archive.history": ARCHIVE_READ,
   "archive.list": ARCHIVE_READ,
   // The account MOSS is signed in with: its name and email.
@@ -716,6 +723,10 @@ export async function routeCall(r: TreeRoute): Promise<unknown> {
   if (START_CALLS.has(r.method) && obj(r.params).computer !== undefined && part.startsWith(MOSS_TREE + "/")) return startCall(r, part, c, has);
   if (START_CALLS.has(r.method) && !["agent.start", "agent.backends", "agent.options"].includes(r.method)) throw r.refuse(part.startsWith(MOSS_TREE + "/") ? "which environment?" : "Choosing an environment's folders is MOSS Code's own new session page's.");
   if (r.method === "agent.start") return agentStart(r, part, c);
+  if (MOVE_CALLS.has(r.method)) {
+    if (!part.startsWith(MOSS_TREE + "/")) throw r.refuse("Moving a session is MOSS Code's own.");
+    return moveCall(r);
+  }
   if (r.method === "session.export") return sessionExport(r, c.windowId);
   if (r.method === "agent.recent") return agentRecent(r);
   if (r.method === "app.openIn") return openIn(r, part, has);

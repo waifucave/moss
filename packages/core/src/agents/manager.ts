@@ -82,7 +82,7 @@ import { agentPolicyOf, homeReach, withHomeDenied, withSecretsDenied } from "./m
 import { withPersonLiterals } from "../fence/person-fence";
 import { personReadDenied, type PersonReadRules } from "../fence/person-reads";
 import { OutsideHistory, type OutsideSession } from "./acp/outside";
-import { agentRecordPath, type DaemonAgentRecord, readAgentRecordFully, removeAgentRecord, writeAgentRecord } from "./records";
+import { agentRecordPath, type DaemonAgentRecord, readAgentRecordFully, removeAgentRecord, writeAgentRecord, markMoving, settleMoving, unmarkMoving } from "./records";
 import { redactDeep, AgentTranscript, type AgentRecordFile } from "./transcript";
 import { peerLevel, peerPromptOf, type AgentPeers, type PeerOpen } from "./remote";
 import type { StallWatchdog } from "./watchdog";
@@ -989,6 +989,47 @@ export class AgentManager {
     return { rebound: false, pluginId: backend.pluginId };
   }
 
+  /** What a move needs to know of a coding session's agent: its own session's id, its backend. Undefined for one with no record. */
+  movable(id: string): { backend: string; name: string; agentSession?: string } | undefined {
+    const view = this.#o.host.get(id);
+    const read = view === undefined ? undefined : readAgentRecordFully(this.#o.home, id, this.#o.readRecord);
+    if (view?.backend === undefined || read?.kind !== "ok") return undefined;
+    return { backend: view.backend, name: (this.#o.backends().find((b) => b.id === view.backend) as { name?: string } | undefined)?.name ?? view.backend, ...(read.record.agentSessionId === undefined ? {} : { agentSession: read.record.agentSessionId }) };
+  }
+
+  /** The switch of a move (moves.ts), once everything lies on the other side: the idle session's agent is stopped where it runs,
+   *  and opened at `to` on its saved session. When it can't be opened there, everything is put back and it opens where it was. */
+  async moveSession(id: string, to: { computer: string; root: string; fresh: boolean }): Promise<void> {
+    const host = this.#o.host as SessionHost & { update(id: string, patch: { computer?: string; root?: string }): SessionView };
+    const view = host.get(id);
+    const read = readAgentRecordFully(this.#o.home, id, this.#o.readRecord);
+    if (view?.root === undefined || read.kind !== "ok") throw new ContractError("refused", "The session's record can't be read.");
+    const before = read.record;
+    const { agentSessionId, ...rest } = before;
+    const after: DaemonAgentRecord = { ...rest, computer: to.computer, root: to.root, ...(to.fresh || agentSessionId === undefined ? {} : { agentSessionId }) };
+    const set = (r: DaemonAgentRecord): SessionView => {
+      markMoving(this.#o.home, before, after);
+      const v = host.update(id, { computer: r.computer, root: r.root });
+      writeAgentRecord(this.#o.home, r);
+      unmarkMoving(this.#o.home, id);
+      return v;
+    };
+    // (A reason a message may start it again after: a stop of the engine here leaves a session a message reopens.)
+    await host.stop(id, "stopped");
+    const open = async (v: SessionView): Promise<void> => {
+      if (v.computer === this.#o.computer ? !this.reattach(v, true) : !(await this.#resumeRemote(v))) {
+        // A message in between opened it already.
+        if (host.get(id)?.status === "stopped") throw new ContractError("refused", `It couldn't be opened on ${v.computer}.`);
+      }
+    };
+    try {
+      await open(set(after));
+    } catch (err) {
+      await open(set(before)).catch((e: unknown) => this.#o.log?.(`agents: ${id} waits for a message to go on on ${before.computer}: ${e instanceof Error ? e.message : String(e)}`));
+      throw err;
+    }
+  }
+
   /** B: a folder another computer names for a session it keeps and this one runs: held to what an agent's root here is
    *  (`openForPeer`). Throws. */
   async checkPeerRoot(root: string): Promise<void> {
@@ -1113,6 +1154,7 @@ export class AgentManager {
   /** `resuming`: a message came to a stopped agent, which takes up its saved conversation in a driver the host opens again. */
   reattach(view: SessionView, resuming = false): boolean {
     if ((view.kind !== "agent" && view.kind !== "coding") || this.#entries.has(view.id)) return false;
+    settleMoving(this.#o.home, view);
     const refuse = (why: string) => {
       this.#o.log?.(`agents: not reattaching ${view.id}: ${why}`);
       return false;
@@ -1246,6 +1288,7 @@ export class AgentManager {
   async #resumeRemote(view: SessionView): Promise<boolean> {
     const peers = this.#peers;
     if (peers === undefined || !this.canResume(view.id)) return false;
+    settleMoving(this.#o.home, view);
     const off = await this.#placedOffWhy(view.id);
     // A computer that is off may come back (the sender's window decides); one the person removed won't, so its answer is final.
     if (off !== undefined) throw new ContractError(off.removed ? "refused" : "computer_offline", `Not delivered: ${off.why}`, { computer: view.computer, notDelivered: true, why: off.why });

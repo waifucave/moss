@@ -2831,7 +2831,17 @@
               "agent.cloneStop",
               "worktree.make",
               "worktree.drop",
-              "file.put"
+              "file.put",
+              "move.look",
+              "move.pack",
+              "move.read",
+              "move.same",
+              "move.plan",
+              "move.begin",
+              "move.write",
+              "move.place",
+              "move.keep",
+              "move.drop"
             ]
           },
           "params": {

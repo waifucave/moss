@@ -162,6 +162,39 @@ export const SessionWork = z.object({
   prs: z.array(SessionPullRequest).max(SESSION_PRS_MAX).optional(),
 });
 export type SessionWork = z.infer<typeof SessionWork>;
+/** One thing a moving session may take along beside its folder and its conversation. */
+export const MoveThing = z.object({
+  /** Its path on the environment it lies on: what `session.moveGo` names it by. */
+  id: utf16(4_096, 1), name: utf16(255, 1), kind: z.enum(["file", "folder"]), size: z.number().int().nonnegative(),
+  /** Who named it: its agent, the person who attached it, or the record (a file it wrote or read; `guess`: a path only written in
+   *  a message or a command); `ignored`: git leaves it out of the folder's changes. */
+  by: z.enum(["agent", "attached", "wrote", "read", "guess", "ignored"]),
+  why: utf16(200).optional(),
+  /** The folder it lies in, as a person says it (`Downloads/chair`). */
+  where: utf16(500).optional(),
+  /** Goes along unless the person takes it out. */
+  ticked: z.boolean(),
+});
+export type MoveThing = z.infer<typeof MoveThing>;
+export const MoveState = z.discriminatedUnion("state", [
+  z.object({ state: z.literal("packing"), computer: ComputerName, /** The agent is being asked now. */ asking: z.boolean() }),
+  z.object({
+    state: z.literal("ready"), computer: ComputerName,
+    /** `answered`: its agent named what it needs. `silent`: it couldn't, so this is its record's list alone. `unasked`. */
+    agent: z.enum(["answered", "silent", "unasked"]), note: utf16(8_000).optional(),
+    /** Where the folder will lie there; `worktree`: in a worktree of the clone that is there. */
+    place: TreePath, worktree: z.boolean(),
+    /** Bytes: the folder's, and the room there is there. */
+    size: z.number().int().nonnegative(), free: z.number().int().nonnegative(),
+    things: z.array(MoveThing).max(1_000),
+  }),
+  z.object({ state: z.literal("moving"), computer: ComputerName, step: z.enum(["reading", "copying", "placing"]), percent: z.number().int().min(0).max(100).optional() }),
+  z.object({ state: z.literal("done"), computer: ComputerName, root: TreePath }),
+  z.object({ state: z.literal("failed"), computer: ComputerName, why: utf16(500, 1) }),
+  z.object({ state: z.literal("stopped"), computer: ComputerName }),
+]);
+export type MoveState = z.infer<typeof MoveState>;
+
 /** A file of a message from the desktop: its size, and one piece of it on the wire. */
 export const PUT_FILE_MAX_BYTES = 20 * 1024 * 1024;
 export const PUT_FILE_CHUNK_BYTES = 3 * 1024 * 1024;
@@ -792,6 +825,26 @@ export const SESSIONS_METHODS = {
     }),
     result: z.object({ path: utf16(4096, 1) }),
     doc: "Stages an image for a session's next message, on the computer that holds it, with the app's caps (§6.6 \"attachments\"): the media types the bytes must sniff as, and the size. `session.send` names it by the path given back; a client off this computer (a phone, lane I) names only images staged so, never a file of its own.",
+  }),
+  sessionMove: defineMethod({
+    name: "session.move", owner: "K", roles: ["app", "cli"], userOnly: true,
+    params: z.object({ id: SessionId, computer: ComputerName, ask: z.boolean().optional() }), result: Ok,
+    doc: "Gets a coding session ready to move to another of the person's environments, and answers at once; `session.moveStatus` says how it goes. Its agent first says, in a turn of its own, what it still needs (`ask: false`: its record's list alone). Nothing is copied before `session.moveGo`.",
+  }),
+  sessionMoveStatus: defineMethod({
+    name: "session.moveStatus", owner: "K", roles: ["app", "cli"], userOnly: true,
+    params: SessionParams, result: MoveState.nullable(),
+    doc: "How a session's move stands: getting ready, the list the person chooses from with where everything will lie, on its way, done, or why it wasn't moved. Null when none was begun.",
+  }),
+  sessionMoveGo: defineMethod({
+    name: "session.moveGo", owner: "K", roles: ["app", "cli"], userOnly: true,
+    params: z.object({ id: SessionId, take: z.array(utf16(4_096, 1)).max(1_000) }), result: Ok,
+    doc: "Moves the session with the chosen things of its list (`MoveThing.id`). Its folder is copied, never changed; the session works on where it is until everything is there, and stays there when anything fails.",
+  }),
+  sessionMoveStop: defineMethod({
+    name: "session.moveStop", owner: "K", roles: ["app", "cli"], userOnly: true,
+    params: SessionParams, result: Ok,
+    doc: "Gives a move up while it gets ready or copies: nothing is left on the other environment.",
   }),
   sessionPutFile: defineMethod({
     name: "session.putFile", owner: "K", roles: ["app"], userOnly: true,
