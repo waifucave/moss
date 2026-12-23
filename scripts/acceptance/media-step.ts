@@ -1022,7 +1022,7 @@ export async function mediaKeyStep(ctx: ExampleCtx): Promise<string> {
     await motionProjects(ctx);
     await closePanel(ctx, MOTION, true);
     const common = (p: PanelSel, app: string) => ({
-      label: p.key, plugin: PLUGIN_ID, canvas: `${p.root} canvas`, out, picks: join(ctx.root, "unit-files.pick"),
+      label: p.key, plugin: PLUGIN_ID, canvas: `${p.root} canvas`, inside: `window.${p.app}.execute("file.save", {})`, out, picks: join(ctx.root, "unit-files.pick"),
       open: async (name: string) => {
         await editorUp(ctx, p);
         const opened = await tool(ctx, "MediaOpen", { app, path: await treePath(ctx, name), discard: true });
@@ -1036,7 +1036,7 @@ export async function mediaKeyStep(ctx: ExampleCtx): Promise<string> {
     const motion = join(folder, "Key-motion.ecproj");
     writeFileSync(motion, bytesOf(join(folder, M_INTRO)));
     const lines = [await savedByKey(ctx, {
-      ...common(MOTION, "motion"), file: motion, as: join(folder, "Key-motion-as.ecproj"),
+      ...common(MOTION, "motion"), fresh: { start: async () => void (await editorUp(ctx, MOTION)), to: join(folder, "Key-motion-new.ecproj"), one: "compositions=KEY-ONE", both: "compositions=KEY-ONE+KEY-TWO" }, file: motion, as: join(folder, "Key-motion-as.ecproj"),
       edit: (mark) => editMotion(ctx, mark),
       holds: async (file) => `compositions=${["KEY-ONE", "KEY-TWO"].filter((mark) => new TextDecoder().decode(bytesOf(file)).includes(mark)).join("+") || "none"}`,
     })];
@@ -1044,9 +1044,18 @@ export async function mediaKeyStep(ctx: ExampleCtx): Promise<string> {
     writeFileSync(video, bytesOf(join(folder, EDIT)));
     lines.push(await savedByKey(ctx, {
       ...common(VIDEO, "video"), file: video, as: join(folder, "Key-video-as.fcproj"),
+      fresh: {
+        start: async () => {
+          await editorUp(ctx, VIDEO);
+          await tool(ctx, "MediaOpen", { app: "video", path: await treePath(ctx, CLIP) });
+          const item = capJson<Inspected>(await tool(ctx, "MediaInspect", { app: "video", what: "media" }), "MediaInspect media").media?.find((m) => m.name === CLIP || m.path.endsWith(CLIP))?.item ?? fail(`${CLIP} isn't in the new project`);
+          await tool(ctx, "MediaExecute", { app: "video", command: "file.newSequenceFromClip", params: { items: [item] } });
+        },
+        to: join(folder, "Key-video-new.fcproj"), one: "clips=2", both: "clips=3",
+      },
       edit: async (mark) => {
         const before = await clipCount(ctx);
-        for (const seconds of mark === "KEY-ONE" ? [0.5, 1.5, 2.5] : [2, 3, 3.5]) {
+        for (const seconds of mark === "KEY-ONE" ? [0.5, 1.5, 2.5] : mark === "KEY-TWO" ? [2, 3, 3.5] : [1, 4, 0.25, 2.25]) {
           await tool(ctx, "MediaExecute", { app: "video", command: "sequence.addEdit", params: { seconds } }, true);
           if ((await clipCount(ctx)) > before) break;
         }
