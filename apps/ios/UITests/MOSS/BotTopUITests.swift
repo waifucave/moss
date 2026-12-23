@@ -216,7 +216,8 @@ final class BotTopUITests: XCTestCase {
         let first = app.descendants(matching: .any).matching(NSPredicate(format: "label == %@", "You: Can you ship the docs fix tonight?")).firstMatch
         XCTAssertTrue(first.waitForExistence(timeout: 20), "the first message is drawn")
         sleep(1)
-        let divider = app.staticTexts.matching(NSPredicate(format: "label MATCHES %@", "[0-9]{1,2}:[0-9]{2}.*"))
+        // The day stands before the time ("Today 9:41 AM"), as in the owner's reference picture (2026-12-19).
+        let divider = app.staticTexts.matching(NSPredicate(format: "label MATCHES %@", "(\\w+ )?[0-9]{1,2}:[0-9]{2}.*"))
         let dividerTop = divider.allElementsBoundByIndex.filter { $0.exists }.map { $0.frame.minY }.min()
         print("BOTTOP rest: name bottom \(name.frame.maxY), divider top \(dividerTop.map { "\($0)" } ?? "none"), first message top \(first.frame.minY)")
         XCTAssertNotNil(dividerTop, "the first row, the time divider, is drawn")

@@ -4,7 +4,7 @@ import { cursorTransform } from "../src/screen-viewer/point";
 import { describe, expect, test } from "bun:test";
 import { SCREEN_CLIP_MAX, SCREEN_CLIP_PART, SCREEN_CLIP_RELAY_MAX, SCREEN_FRAME_EVENT, SCREEN_FRAME_INPUT, SCREEN_RELAY_NOTICE, SCREEN_TEXT_MAX } from "@waifucave/moss-protocol";
 import {
-  CLIP_MAX, CLIP_PART, CLIP_RELAY_MAX, displayPoint, encodeAck, encodeInput, FRAME_KIND, FrameReader, limitLine, numbersLine, pastedOf, RELAY_NOTICE, TEXT_MAX, keyCodeFor, macKeyCode, modifierFlags, ScreenViewer, wheelPixels,
+  CLIP_MAX, CLIP_PART, CLIP_RELAY_MAX, displayPoint, encodeAck, encodeInput, FRAME_KIND, FrameReader, limitLine, numbersLine, pastedOf, RELAY_NOTICE, TEXT_MAX, keyCodeFor, macKeyCode, modifierFlags, OWN_CLIPBOARD, ScreenViewer, wheelPixels,
   type Decoders, type Picture, type ViewerOptions, type ViewerNumbers, type ViewerState,
 } from "../src/screen-viewer";
 
@@ -664,6 +664,20 @@ describe("pasting what the person has into the computer he controls", () => {
       expect(sent).toEqual([{ kind: "clips" }, { kind: "clip", id: 1, type: "text", data: Buffer.from("žlutý 🐎").toString("base64"), last: true }, { kind: "keyDown", code, flags: [...flags] }, { kind: "keyUp", code, flags: [...flags] }]);
       await r.viewer.close();
     }
+  });
+
+  test("an environment that offers no clipboard gets the keys as they are, and that nothing passes is said once", async () => {
+    const r = rig({ os: "linux", onMac: true });
+    r.viewer.feed(frame(5, 0, 0n, json({ ev: "stats", path: "lan", fps: 1, kbps: 1, maxKbps: 1 })));
+    r.viewer.keyDown("KeyA", mac);
+    expect(r.viewer.state.notice).toBeUndefined();
+    expect(r.viewer.keyDown("KeyC", mac)).toBe(true);
+    expect(r.viewer.state.notice).toBe(OWN_CLIPBOARD);
+    expect(r.viewer.keyDown("KeyV", mac)).toBe(true);
+    const sent = (await r.inputs$()) as unknown as { kind: string; code?: number }[];
+    expect(sent.filter((i) => i.kind === "keyDown").map((i) => i.code)).toEqual([0, 8, 9]);
+    expect(sent.some((i) => i.kind === "clips" || i.kind === "clip")).toBe(false);
+    await r.viewer.close();
   });
 
   test("from a Windows or Linux environment Ctrl+V pastes into a Mac too", async () => {

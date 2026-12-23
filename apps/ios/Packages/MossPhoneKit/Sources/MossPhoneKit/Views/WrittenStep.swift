@@ -1,94 +1,177 @@
 import SwiftUI
+import UIKit
 
 /// The words of a bot's step while it stands: they stand long enough to be read, are deleted letter by letter and written again, for
-/// as long as nothing new comes. Pure: the time since the step came (ms) and its number of letters go in; the letters to show, how
-/// strong the cursor is and when to look again come out. The desktop's `writtenStep.ts` and Android's `WrittenStep.kt` hold the same
-/// rules.
+/// as long as nothing new comes, and the bubble goes with them in one soft movement. Pure: the time since the step came (ms) and its
+/// number of letters go in; the letters to show, how wide the bubble is and when to look again come out. The desktop's
+/// `writtenStep.ts` and Android's `WrittenStep.kt` hold the same rules.
 struct WrittenStep: Equatable {
-    /// The pace the owner liked, here only: letters a second, how long the words stand (one blink of the cursor), the least time
-    /// between two changes (ms).
-    enum Pace { static let write = 42.0, erase = 95.0, stand = 1_100.0, frame = 1000.0 / 60 }
+    /// The pace the owner liked, here only: letters a second, how long the words stand (ms), and the time on either side of a moment
+    /// over which the bubble's width is evened out (ms). `trail`: how far it is behind the letters (ms), so that it never
+    /// touches the last one.
+    enum Pace { static let write = 42.0, erase = 95.0, stand = 1_100.0, soft = 60.0, trail = 15.0 }
 
     let letters: Int
-    let cursor: Double
-    let next: Double
+    /// How long nothing changes, words and width; 0 while they move: look again at the next frame.
+    let rest: Double
 
-    static func at(_ t: Double, letters all: Int) -> WrittenStep {
-        let erase = Double(all) / Pace.erase * 1000, write = Double(all) / Pace.write * 1000
+    /// How many letters there are, in parts of one.
+    private static func amount(_ t: Double, _ all: Double) -> Double {
+        let erase = all / Pace.erase * 1000, write = all / Pace.write * 1000
         let at = max(0, t).truncatingRemainder(dividingBy: Pace.stand + erase + write)
-        func due(_ done: Int, _ rate: Double, _ spent: Double) -> Double { max(Pace.frame, Double(done + 1) / rate * 1000 - spent) }
-        if at < Pace.stand {
-            let (cursor, next) = blink(at / Pace.stand)
-            return WrittenStep(letters: all, cursor: cursor, next: min(next * Pace.stand, Pace.stand - at) + 0.01)
-        }
+        if at < Pace.stand { return all }
         let gone = at - Pace.stand
-        if gone < erase {
-            let n = Int(gone / 1000 * Pace.erase)
-            return WrittenStep(letters: all - n, cursor: 1, next: due(n, Pace.erase, gone))
-        }
-        let spent = gone - erase, n = min(all, Int(spent / 1000 * Pace.write))
-        return WrittenStep(letters: n, cursor: 1, next: due(n, Pace.write, spent))
+        return gone < erase ? all - gone / 1000 * Pace.erase : min(all, (gone - erase) / 1000 * Pace.write)
     }
 
-    /// The cursor in one blink (0 to 1), and how long until it changes, in blinks.
-    private static func blink(_ p: Double) -> (Double, Double) {
-        let frame = Pace.frame / Pace.stand, low = 0.1
-        func soft(_ x: Double) -> Double { x * x * (3 - 2 * x) }
-        if p < 0.45 { return (1, 0.45 - p) }
-        if p < 0.65 { return (1 - (1 - low) * soft((p - 0.45) / 0.2), frame) }
-        if p < 0.85 { return (low, 0.85 - p) }
-        return (low + (1 - low) * soft((p - 0.85) / 0.15), frame)
+    static func at(_ t: Double, letters all: Int) -> WrittenStep {
+        let all = Double(all), erased = Pace.stand + all / Pace.erase * 1000, cycle = erased + all / Pace.write * 1000
+        let at = max(0, t).truncatingRemainder(dividingBy: cycle), n = amount(t, all)
+        let still = at < Pace.stand - Pace.soft && (at >= Pace.soft + Pace.trail || t < cycle)
+        return WrittenStep(letters: Int(at < erased ? n.rounded(.up) : n.rounded(.down)), rest: still ? Pace.stand - Pace.soft - at : 0)
+    }
+
+    /// The width at `t`: evened out over the letters just before and after. `widths[n]`: how wide the first n letters are.
+    static func width(_ t: Double, widths: [CGFloat]) -> CGFloat {
+        let all = Double(widths.count - 1), parts = 8
+        func at(_ time: Double) -> CGFloat {
+            let n = amount(time, all), low = Int(n)
+            return widths[low] + (widths[min(low + 1, widths.count - 1)] - widths[low]) * (n - Double(low))
+        }
+        let sum = (0...parts).reduce(CGFloat(0)) { $0 + at(t - Pace.trail + (Double($1) / Double(parts) * 2 - 1) * Pace.soft) }
+        return sum / CGFloat(parts + 1)
     }
 }
 
-/// The step's words, deleted and written again while they stand. The text is laid out whole, once: only how much of it is drawn
-/// changes, so nothing around it is measured again. Out of sight, and under Reduce Motion, they stand.
-struct WrittenWords: View {
-    let words: String
-    let accent: String?
-    /// The letters there are now, for what takes the bubble's place.
-    let tell: (String) -> Void
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @Environment(\.scenePhase) private var scene
-    @State private var now: WrittenStep?
-    @State private var seen = true
+/// What a thinking bubble shows of its step: the letters there are, and how wide it is drawn. The text and the bubble's place are laid
+/// out for the whole words once, so nothing around the bubble is measured again; only the letters and the ground read this. By a clock
+/// of its own, which rests while nothing changes, and while the bubble is out of sight.
+@MainActor @Observable
+final class Writing {
+    /// None: all of them.
+    private(set) var letters: Int?
+    /// The bubble's drawn width; none: as wide as it is laid out.
+    private(set) var width: CGFloat?
+    @ObservationIgnored private(set) var words = ""
+    /// The letters that are there.
+    @ObservationIgnored private(set) var there = ""
+    @ObservationIgnored var room: ChatRoom?
+    @ObservationIgnored private var full: CGFloat = 0
+    @ObservationIgnored private var from: CGFloat?
+    @ObservationIgnored private var widths: [CGFloat] = []
+    @ObservationIgnored private var began: Double?
+    @ObservationIgnored private var runs = false
+    @ObservationIgnored private var link: CADisplayLink?
+    @ObservationIgnored private var wake: Task<Void, Never>?
 
-    private struct Moment: Equatable { let words: String; let runs: Bool }
+    /// A new step: it stands whole, and the bubble goes there from the width it has. What was there of the one before is returned.
+    func says(_ step: String) -> String? {
+        if step == words { return nil }
+        let was = words.isEmpty ? nil : there
+        words = step; there = step
+        if letters != nil { letters = nil }
+        return was
+    }
+    /// The bubble was laid out `wide` for its words.
+    func laidOut(_ wide: CGFloat, for step: String, moves: Bool) {
+        guard step == words else { return }
+        from = moves && full > 0 ? width ?? full : nil
+        full = wide; widths = []
+        width = from ?? wide
+        room?.thinkingSize.width = width!
+        start()
+    }
+    /// Whether it may write: in sight, in front, and no Reduce Motion.
+    func may(_ on: Bool) { if runs != on { runs = on; from = nil; start() } }
+    func ends() { link?.invalidate(); link = nil; wake?.cancel() }
 
-    var body: some View {
-        let still = reduceMotion || Motion.stillForTests
-        Text(words)
-            .textRenderer(Letters(shown: now?.letters, of: words.count, cursor: still ? 0 : now?.cursor ?? 1, ink: CardPalette.reply(accent, .figure)))
-            .padding(.trailing, Letters.room)
-            .fadesWhenLong(alwaysFade: true)
-            .padding(.trailing, -Letters.room)
-            .onScrollVisibilityChange(threshold: 0.01) { seen = $0 }
-            .task(id: Moment(words: words, runs: seen && scene != .background && !still)) {
-                now = nil
-                tell(words)
-                guard seen, scene != .background, !still else { return }
-                let began = ProcessInfo.processInfo.systemUptime * 1000, all = words.count
-                while !Task.isCancelled {
-                    let look = WrittenStep.at(ProcessInfo.processInfo.systemUptime * 1000 - began, letters: all)
-                    if now?.letters != look.letters { tell(String(words.prefix(look.letters))) }
-                    if now?.letters != look.letters || now?.cursor != look.cursor { now = look }
-                    try? await Task.sleep(for: .milliseconds(look.next))
-                }
+    private func start() {
+        ends(); began = nil
+        if full > 0, from != nil || runs { go() }
+        if from == nil { stands() }
+    }
+    private func stands() {
+        if letters != nil { letters = nil }
+        there = words
+        if full > 0 { set(full) }
+    }
+    private func set(_ wide: CGFloat) {
+        if width != wide { width = wide }
+        room?.thinkingSize.width = wide
+    }
+    private func go() {
+        let l = CADisplayLink(target: Frames(self), selector: #selector(Frames.frame))
+        l.preferredFrameRateRange = CAFrameRateRange(minimum: 30, maximum: 60, preferred: 60)
+        l.add(to: .main, forMode: .common)
+        link = l
+    }
+    private func tick(_ now: Double) {
+        if began == nil { began = now }
+        let t = now - began!
+        if let from {
+            // On its way from the bubble there was.
+            if t < MessageMotion.change { set(from + (full - from) * MessageMotion.changed(t)); return }
+            self.from = nil
+            stands()
+            if !runs { ends(); return }
+        }
+        if widths.isEmpty { widths = Self.widths(of: words, full: full) }
+        let count = widths.count - 1, look = WrittenStep.at(t * 1000, letters: count)
+        if look.rest > 0 {
+            stands()
+            ends()
+            wake = Task { [weak self] in
+                try? await Task.sleep(for: .milliseconds(look.rest))
+                if !Task.isCancelled { self?.go() }
             }
+            return
+        }
+        let all = look.letters >= count
+        if letters != (all ? nil : look.letters) { letters = all ? nil : look.letters; there = all ? words : String(words.prefix(look.letters)) }
+        set(min(full, WrittenStep.width(t * 1000, widths: widths) + 2 * ChatRhythm.horizontal))
     }
 
-    /// Draws the first letters of a line, and the cursor after them.
+    /// How wide the first letters are, one after the other, in the text's own size. What is cut at the bubble's edge is not written:
+    /// nobody would see it.
+    private static func widths(of words: String, full: CGFloat) -> [CGFloat] {
+        let room = full - 2 * ChatRhythm.horizontal, font = UIFont.preferredFont(forTextStyle: .body)
+        func wide(_ s: String) -> CGFloat { (s as NSString).size(withAttributes: [.font: font]).width }
+        let whole = wide(words), scale = whole > 0 && whole <= room * 1.02 ? room / whole : 1
+        var out: [CGFloat] = [0], said = ""
+        for letter in words {
+            said.append(letter)
+            let w = wide(said) * scale
+            if w > room + 1 { out.append(room); break }
+            out.append(w)
+        }
+        return out
+    }
+
+    /// The display link holds on to its target: this one lets the bubble go.
+    private final class Frames: NSObject {
+        weak var writing: Writing?
+        init(_ writing: Writing) { self.writing = writing }
+        @MainActor @objc func frame(_ link: CADisplayLink) {
+            guard let writing else { link.invalidate(); return }
+            writing.tick(link.targetTimestamp)
+        }
+    }
+}
+
+/// The step's words, as far as they are written.
+struct WrittenWords: View {
+    let words: String
+    let writing: Writing
+    var body: some View { Text(words).textRenderer(Letters(shown: writing.letters, of: words.count)).fadesWhenLong(alwaysFade: true) }
+
+    /// Draws the first letters of a line.
     private struct Letters: TextRenderer {
-        static let room: CGFloat = 5
         /// None: all of them.
         let shown: Int?
         let of: Int
-        let cursor: Double
-        let ink: Color
-
-        var displayPadding: EdgeInsets { EdgeInsets(top: 0, leading: Self.room, bottom: 0, trailing: Self.room) }
 
         func draw(layout: Text.Layout, in context: inout GraphicsContext) {
+            guard let shown, shown < of else { for line in layout { context.draw(line) }; return }
             guard let line = layout.first else { return }
             var slices: [Text.Layout.RunSlice] = []
             for run in line { for slice in run { slices.append(slice) } }
@@ -98,15 +181,7 @@ struct WrittenWords: View {
                 return a < b
             }
             // Two letters may be drawn as one: then as large a part of them.
-            let count = shown.map { $0 >= of || of == 0 ? slices.count : slices.count == of ? $0 : slices.count * $0 / of } ?? slices.count
-            for slice in slices.prefix(count) { context.draw(slice) }
-            guard cursor > 0 else { return }
-            let box = line.typographicBounds, back = line.first?.layoutDirection == .rightToLeft
-            let from = back ? box.rect.maxX : box.rect.minX
-            let at = count == 0 ? from : back ? slices[count - 1].typographicBounds.rect.minX : slices[count - 1].typographicBounds.rect.maxX
-            let high = box.ascent + box.descent, bar = CGRect(x: back ? at - 4 : at + 2, y: box.rect.minY + high * 0.08, width: 2, height: high * 0.88)
-            context.opacity = cursor
-            context.fill(Path(roundedRect: bar, cornerRadius: 1), with: .color(ink))
+            for slice in slices.prefix(slices.count == of ? shown : slices.count * shown / of) { context.draw(slice) }
         }
     }
 }

@@ -165,7 +165,7 @@ describe("the plugin API's gating", () => {
     // F2's eight gate the app's door for its parts (tree-calls.ts and the composer spot's), not a plugin-API call.
     // screen.remote gates a core feature's named streams (`streams.fromEngine` / `streams.intoEngine` on `screen.remote/<session>`): the
     // capability is the offer's, checked by the core per name, not one fixed call's.
-    const doorCaps = ["app.settings", "bots.edit", "plugins.read", "plugins.manage", "tools.permissions", "account.read", "commands.run", "sessions.start", "devices.manage", "devices.relay", "sessions.delete", "data.delete"];
+    const doorCaps = ["app.settings", "bots.edit", "plugins.read", "plugins.manage", "tools.permissions", "account.read", "commands.run", "sessions.start", "devices.manage", "devices.relay", "sessions.delete", "sessions.work", "data.delete"];
     const notCalls = ["approvals.all", "user.send", "overlay", "tray", "project.write", "plugins.watch", "logs.read", "memory.read", "routines.read", "microphone", "audio", "screen.remote", ...doorCaps];
     for (const c of CAPABILITIES) if (!c.name.includes("<") && !c.name.startsWith("network:") && !notCalls.includes(c.name)) expect([c.name, used.has(c.name)]).toEqual([c.name, true]);
     expect(used.has("plugins.watch")).toBe(false);

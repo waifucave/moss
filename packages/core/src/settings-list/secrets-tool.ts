@@ -4,7 +4,7 @@ import { pinnedFetch, type PlatformFetch } from "../plugin-host/pinned-fetch";
 import { publicUrlRefusal } from "../runtime-sdk/model-plugins/public-fetch";
 import { ref, SavedSecretValue as saved, used, type SecretPrompts } from "./secret-prompts";
 import { SecretName } from "@waifucave/moss-protocol";
-import { confirmChange, type SettingsTools } from "./bot-tools";
+import { confirmChange, wisher, type SettingsTools } from "./bot-tools";
 import { changePolicy } from "./change-policy";
 import type { FencedRunResult } from "../fence/spawn";
 
@@ -97,9 +97,13 @@ export function secretsTool(d: SettingsTools, use: SecretUse): CoreToolDef {
             effect: shell ? "execute" : "fetch", contained: shell,
             fields: { title: { type: "text", text: shell ? "Run a command with a saved secret?" : "Send a saved secret to this address?" },
               detail: { type: "rows", rows: [{ label: "Secret", value: n }] }, command: { type: "code", code: shell ? p.command! : p.url! } },
+            words: { act: shell ? "run a command with a saved secret" : "send a saved secret to a web address", said: ["title"], labels: { detail: "Which secret", ...(shell ? {} : { command: "Address" }) } },
           }, signal);
           if (!allowed) return failed;
         }
+        // A saved secret put to use as a sign-in or in a setting is a change: not silently for anyone but the person.
+        if ((p.action === "provider" || p.action === "setting") && wisher(d) !== undefined &&
+          !await confirmChange(d, "Use this saved secret?", { Secret: n, For: String(p.action === "provider" ? p.provider : p.id) }, signal)) return failed;
         const { value } = await read(n);
         if (signal.aborted || !d.granted()) return failed;
         let result: string;

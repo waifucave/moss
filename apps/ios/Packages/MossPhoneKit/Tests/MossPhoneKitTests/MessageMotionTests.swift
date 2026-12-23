@@ -76,11 +76,60 @@ final class MessageMotionTests: XCTestCase {
         XCTAssertEqual(Array(more.prefix(2)), Array(first.prefix(2)), "what stood stays")
         XCTAssertEqual(more[2].id, first[2].id)
         let earlier = blocks.of(said(70..<100) + all, whole: false)
-        XCTAssertEqual(earlier.map(\.id), ["m70", "m\(70 + size)"] + first.map(\.id))
+        let before = stride(from: 70, to: 100, by: size).map { "m\($0)" }
+        XCTAssertEqual(earlier.map(\.id), before + first.map(\.id))
         XCTAssertEqual(earlier.flatMap(\.rows), said(70..<100) + all)
-        XCTAssertEqual(earlier[3], first[1])
+        XCTAssertEqual(earlier[before.count + 1], first[1])
         XCTAssertEqual(RowBlocks().of(all, whole: true).count, 1)
         XCTAssertEqual(blocks.of([], whole: false), [])
+    }
+
+    /// Only the blocks near the screen are live; a far one keeps its exact height, and one that changed, or is scrolled to, is there.
+    @MainActor func testBlocksFarFromTheScreenAreSpaceOfTheirOwnHeight() {
+        func said(_ n: Int) -> [ChatMessage] { (0..<n).map { ChatMessage(id: "m\($0)", role: $0 % 2 == 0 ? .user : .bot, text: "\($0)", at: Int64($0) * 1000) } }
+        func look(_ b: RowBlocks.Block, seen: String? = nil) -> BlockSight.Look { .init(version: b.version, seen: seen) }
+        func live(_ count: Int) -> Int {
+            let rows = RowBlocks(), sight = BlockSight(), blocks = rows.of(said(count), whole: false)
+            sight.holds(blocks)
+            XCTAssertTrue(blocks.allSatisfy { sight.space(for: $0.id, look($0)) == nil }, "nothing is known yet: all are drawn")
+            for b in blocks { sight.measured(b.id, .init(look: look(b), height: 400)) }
+            sight.shows(.init(above: 0, height: 800, width: 390))
+            return blocks.filter { sight.space(for: $0.id, look($0)) == nil }.count
+        }
+        XCTAssertEqual(live(240), live(1000), "as many whatever the length")
+        XCTAssertLessThan(live(1000) * RowBlocks.size, 50)
+
+        let rows = RowBlocks(), sight = BlockSight(), all = said(240), blocks = rows.of(all, whole: false)
+        sight.holds(blocks)
+        for b in blocks { sight.measured(b.id, .init(look: look(b), height: 400)) }
+        sight.shows(.init(above: 0, height: 800, width: 390))
+        XCTAssertEqual(sight.space(for: blocks[0].id, look(blocks[0])), 400)
+        sight.want(blocks[0].id)
+        XCTAssertNil(sight.space(for: blocks[0].id, look(blocks[0])))
+        sight.want(nil)
+        // Read further up: what is there is live, the end is always.
+        sight.shows(.init(above: 6000, height: 800, width: 390))
+        XCTAssertNil(sight.space(for: blocks[blocks.count - 1 - 15].id, look(blocks[blocks.count - 1 - 15])))
+        XCTAssertNil(sight.space(for: blocks.last!.id, look(blocks.last!)))
+        XCTAssertEqual(sight.space(for: blocks[blocks.count - 4].id, look(blocks[blocks.count - 4])), 400)
+        // Something in a far block changed: it is drawn, and measured, again.
+        var changed = all
+        changed[1].text = "another"
+        let after = rows.of(changed, whole: false)
+        XCTAssertNil(sight.space(for: after[0].id, look(after[0])))
+        XCTAssertEqual(sight.space(for: after[1].id, look(after[1])), 400)
+        // So is one that gets a mark ("Seen") under a row.
+        XCTAssertNil(sight.space(for: after[1].id, look(after[1], seen: "m9")))
+        // One that comes back keeps the height it had while what it holds loads, and is never lower meanwhile.
+        XCTAssertNil(sight.least(for: after[1].id, look(after[1])))
+        sight.want(after[1].id)
+        XCTAssertEqual(sight.least(for: after[1].id, look(after[1])), 400)
+        sight.measured(after[1].id, .init(look: look(after[1]), height: 180))
+        XCTAssertEqual(sight.least(for: after[1].id, look(after[1])), 400)
+        sight.want(nil)
+        // Another width: every height is another.
+        sight.shows(.init(above: 0, height: 390, width: 800))
+        XCTAssertTrue(after.allSatisfy { sight.space(for: $0.id, look($0)) == nil })
     }
 
     /// Plays what a bot does at its times (ms; `nil` words: a message came) and looks when the line asks to be looked at.
@@ -126,24 +175,24 @@ final class MessageMotionTests: XCTestCase {
         XCTAssertNil(line.look(90_000))
     }
 
-    /// The words of a step while it stands: they go letter by letter, come back letter by letter, and are never gone for more than a moment.
+    /// The words of a step while it stands: they go letter by letter, come back letter by letter, and are never gone for more than a
+    /// moment. The bubble goes with them in one soft movement.
     func testTheWordsOfAStepAreDeletedAndWrittenAgainWhileItStands() {
-        let all = "Comparing two recipes".count
+        let all = "Comparing two recipes".count, frame = 1000.0 / 60
         XCTAssertEqual(WrittenStep.at(WrittenStep.Pace.stand - 1, letters: all).letters, all)
-        var seen: [(at: Double, letters: Int)] = [], t = 0.0
-        while t < 12_000 {
-            let look = WrittenStep.at(t, letters: all)
-            XCTAssertGreaterThan(look.next, 0); XCTAssertGreaterThan(look.cursor, 0)
-            seen.append((t, look.letters)); t += look.next
-        }
-        let pairs = zip(seen, seen.dropFirst())
-        XCTAssertTrue(pairs.allSatisfy { (-2...1).contains($1.letters - $0.letters) })
-        XCTAssertTrue(pairs.filter { $0.0.letters == 0 }.allSatisfy { $1.at - $0.at < 60 })
-        XCTAssertGreaterThan(pairs.filter { $0.0.letters == all - 1 && $0.1.letters == all }.count, 3)
-        var looks = 0
-        t = 0
-        while t < WrittenStep.Pace.stand { t += WrittenStep.at(t, letters: all).next; looks += 1 }
-        XCTAssertLessThan(looks, 30, "almost nothing is due while they stand")
+        let letters = (0..<720).map { WrittenStep.at(Double($0) * frame, letters: all).letters }, pairs = Array(zip(letters, letters.dropFirst()))
+        XCTAssertTrue(pairs.allSatisfy { (-2...1).contains($1 - $0) })
+        XCTAssertGreaterThan(pairs.filter { $0 == all - 1 && $1 == all }.count, 3)
+        XCTAssertLessThan(letters.split { $0 != 0 }.map(\.count).max() ?? 0, 4)
+        XCTAssertEqual(WrittenStep.at(0, letters: all).rest, WrittenStep.Pace.stand - WrittenStep.Pace.soft, "nothing is due while they stand")
+
+        let widths = (0...all).map { CGFloat($0 * 7 + $0 % 3) }, at = (0..<720).map { WrittenStep.width(Double($0) * frame, widths: widths) }
+        let by = zip(at, at.dropFirst()).map { $1 - $0 }, fastest = CGFloat(WrittenStep.Pace.erase / 60 * 7)
+        XCTAssertEqual(at[0], widths[all], accuracy: 0.001)
+        XCTAssertLessThan(by.map(abs).max()!, fastest * 1.3)
+        XCTAssertLessThan(zip(by, by.dropFirst()).map { abs($1 - $0) }.max()!, fastest * 0.45, "no jump at a letter, and it slows down before it turns")
+        XCTAssertLessThan(at.min()!, widths[4])
+        XCTAssertTrue(zip(at, letters).allSatisfy { widths[$1] - $0 < 11 }, "the edge never touches the last letter")
     }
 
     @MainActor func testTheBubbleIsOneLineHighWhateverTheStepSays() {

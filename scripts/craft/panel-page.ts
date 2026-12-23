@@ -1,5 +1,6 @@
 // Browser entry for the CI canvas pictures. Use the same startup, open and
 // import methods as the panel. Only the location of the web build is different.
+import { ownAppearance } from "../../vendor/craft/own-appearance";
 import { Editor } from "../../plugins/office/client/editor";
 import { appById as office } from "../../plugins/office/shared/apps";
 import { FigEditor, PdfEditor, VectorEditor } from "../../plugins/creative/client/editor";
@@ -11,6 +12,8 @@ import { EffectEditor } from "../../plugins/media/client/effect-editor";
 import { appById as media } from "../../plugins/media/shared/apps";
 import type { Canvas } from "./panel-sample";
 import { editorTheme } from "../../vendor/craft/host-theme";
+import { mountStrip } from "../../plugins/creative/test/strip";
+import { cssProperty } from "../../packages/plugin-sdk/src/catalogs/tokens";
 import theme from "../../plugins/moss/plugins/base-theme/theme.json" with { type: "json" };
 
 interface Files { glue: string; wasm: string }
@@ -45,8 +48,8 @@ export async function show(id: Canvas, files: Files, documentName: string) {
   const mode = dark ? "dark" : "light";
   const bundled = panel instanceof VectorEditor || panel instanceof PdfEditor || panel instanceof LightEditor || panel instanceof FigEditor || id === "gridcraft";
   panel.attach(document.body);
+  const tokens = { ...theme.tokens, ...(dark ? theme.dark.tokens : {}), appearance: mode };
   if (bundled && "setTheme" in panel) {
-    const tokens = { ...theme.tokens, ...(dark ? theme.dark.tokens : {}), appearance: mode };
     panel.setTheme(editorTheme(tokens, id === "pdfcraft" ? { controlPin: null } : {}));
   }
   await panel.start(base, (file: string) => import(new URL(file, base).href));
@@ -86,13 +89,17 @@ export async function show(id: Canvas, files: Files, documentName: string) {
   }
   console.info("MOSS preview opened");
   // Three canvases receive the actual MOSS host theme. The others have
-  // a local appearance preference, independent of the browser's scheme.
+  // a light and dark of their own, by a command (own-appearance.ts).
   if (bundled) {
     if (id !== "gridcraft" && panel.canvas.getAttribute("data-moss-appearance") !== mode) throw new Error(id + " did not receive the host theme");
-  } else if (panel instanceof Editor) {
-    await panel.call("execute", id === "deckcraft" ? ["view.dark", { on: dark }] : ["ui.dark", { value: dark }]);
   } else {
-    await panel.call("execute", ["view.theme." + mode, {}]);
+    await panel.call("execute", ownAppearance(id, mode)!);
+  }
+  // An editor in the Quiet style is pictured with the panel's own strip over it.
+  if (panel instanceof FigEditor) {
+    for (const [name, value] of Object.entries(tokens)) document.documentElement.style.setProperty(cssProperty(name), String(value));
+    document.body.style.fontFamily = 'Inter, system-ui, -apple-system, "Segoe UI", Ubuntu, sans-serif';
+    mountStrip(id, panel.canvas, documentName.replace(/\.[^.]*$/, ""), mode);
   }
   console.info("MOSS preview appearance");
   // Wait for the accepted document to pass through the browser's paint loop.

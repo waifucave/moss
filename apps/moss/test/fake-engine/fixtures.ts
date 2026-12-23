@@ -3,6 +3,8 @@
 // plugins with tools, and Settings' data. Made-up data for the tests and the renders only; nothing here is a real
 // person's, and the real engine never sees it.
 import { createHash } from "node:crypto";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import { cardHashInput, type ActivityState, type BotFace, type Card, type RoutineView } from "@waifucave/moss-protocol";
 
 export interface FixtureBot {
@@ -76,6 +78,68 @@ export const MEMORY: Readonly<Record<string, Readonly<Record<string, string>>>> 
 
 export function sealedCard(c: Omit<Card, "hash">): Card {
   return { ...c, hash: createHash("sha256").update(cardHashInput(c)).digest("hex") } as Card;
+}
+
+/** The app-access scenes' cards: whether a bot may use an app (one with its icon, one that can run commands), and the mouse and keyboard. */
+export function appCardsAt(now: number): Card[] {
+  const ask = (bot: string, row: string, title: string, over: Record<string, unknown> = {}, note?: string): Card => sealedCard({
+    id: `card_${bot}_app`, kind: "tool", access: "app", accessRow: row, computer: "Studio", session: `bot:${bot}`, bot, origin: "user", issuedAt: now - 30_000, expiresAt: null,
+    fields: { title: { type: "text", text: title }, computer: { type: "text", text: "Studio" }, ...(note === undefined ? {} : { reason: { type: "text", text: note } }) },
+    options: [
+      { id: "always", kind: "approve", label: "Always allow" }, { id: "session", kind: "approve", label: "Allow until MOSS restarts", more: true },
+      { id: "once", kind: "approve", label: "Allow once", more: true }, { id: "refuse", kind: "deny", label: "Refuse", more: true },
+    ],
+    say: { ask: title, labels: { title: "Request", computer: "Environment", ...(note === undefined ? {} : { reason: "Good to know" }) }, always: "Always allow counts for all bots and agents.", said: ["computer", "title"] },
+    ...over,
+  } as Omit<Card, "hash">);
+  return [
+    ask("juniper", "opensky:com.example.notebook", "Allow Juniper to use Notebook?"),
+    ask("kite", "opensky:com.example.shell", "Allow Kite to use Shell?", {}, "This app can run commands."),
+    ask("cobalt", "opensky:foreground", "Allow Cobalt to use your mouse and keyboard?", { access: "foreground" }),
+  ];
+}
+
+/** A card that says who wanted a change, as the engine made it (packages/core/test/approvals/engine-cards.json): MOSS's own for a setting, in
+ *  Juniper's conversation, and the engine's for a plugin nobody has said yes to yet. */
+export function wantedCard(now: number, which: "wanted" | "wanted-plugin"): Card {
+  const made = JSON.parse(readFileSync(join(import.meta.dir, "../../../../packages/core/test/approvals/engine-cards.json"), "utf8")) as { engine: { card: Card }[] };
+  const kind = which === "wanted" ? "change" : "plugin-ok";
+  const { hash: _, ...card } = made.engine.map((e) => e.card).find((c) => c.kind === kind && c.fields.reason?.type === "rows" && (kind === "plugin-ok" || c.bot !== undefined))!;
+  return sealedCard({ ...card, id: `card_${which}`, issuedAt: now - 30_000, ...(which === "wanted" ? { session: "bot:juniper", bot: "juniper", ownedBy: undefined } : {}) } as Omit<Card, "hash">);
+}
+
+const START_TASK = "Write a short, fun file called hello_kitchen.md in the current folder containing a 5-line poem about cooking pasta, then reply with one sentence confirming it's done and which model you are.";
+/** Juniper's one card in the pictures of cards (`CardSet`): starting a coding agent, in the engine's words (`start`) and as an engine from
+ *  before the words sent it (`start-old`), and a card of things no build has heard of (`invented`). */
+export function askingCard(now: number, which: "start" | "start-old" | "invented"): Card {
+  const base = { computer: "Beta", session: "bot:juniper", bot: "juniper", origin: "user" as const, issuedAt: now - 30_000, expiresAt: null };
+  if (which === "invented") {
+    return sealedCard({
+      ...base, id: "card_juniper_invented", kind: "moon-landing",
+      fields: {
+        title: { type: "text", text: "Book the picnic?" },
+        spot: { type: "place", name: "The meadow by the lake", seats: { adults: 4, children: 2 } },
+        menu: ["Tomato focaccia", "Lemon pasta salad", "Peaches"],
+        weather: { type: "forecast", rain: false, high: 24.5 },
+        sketch: { type: "picture", mime: "image/png", data: "iVBORw0KGgoAAAANSUhEUgAAAGAAAAAoCAIAAACO8WhuAAAAjUlEQVR42u3Xuw2DQBBF0VeiC7Eoi5gyHLoSh8SkjhAYs9rPkW4FJ5k3md8f7RQEgAAButj6enwHaE/nrFEG1DlllDF1jhsBAgQIECBXzA6ypP1iAgSoZqDnMt1dM0AFLOpRS3Mihb3SAcqtWOkM5e9Y6dvlulSG0vkhQIAAAQIECBAgQAIECBAgQK21AeILxWqEstfiAAAAAElFTkSuQmCC" },
+      },
+      options: [{ id: "book", kind: "approve", label: "Book it" }, { id: "later", kind: "postpone", label: "Ask me on Friday" }, { id: "no", kind: "deny", label: "Not now" }],
+      say: { ask: "Juniper wants to book a picnic for Saturday", labels: { title: "Request", spot: "Where", menu: "What to bring", weather: "The forecast", sketch: "A sketch of the spot" }, said: ["title"] },
+    } as unknown as Omit<Card, "hash">);
+  }
+  const old = which === "start-old";
+  return sealedCard({
+    ...base, id: `card_juniper_${old ? "startold" : "start"}`, kind: "tool",
+    fields: {
+      title: { type: "text", text: "Start an agent" },
+      what: old ? { type: "code", code: "Start opencode: a coding agent outside MOSS's sandbox" } : { type: "text", text: "A coding agent works outside MOSS's sandbox." },
+      detail: { type: "code", code: START_TASK, ...(old ? {} : { language: "text" }) },
+      computer: { type: "code", code: "Beta" },
+      rule: { type: "rows", rows: [{ label: "kind", value: "tool" }, { label: "target", value: "Start opencode" }, { label: "bot", value: "juniper" }, { label: "computers", value: "Beta" }] },
+    },
+    options: [{ id: "approve", kind: "approve", label: "Approve" }, { id: "always", kind: "approve", label: "Always allow", remember: "always" }, { id: "deny", kind: "deny", label: "Not now" }],
+    ...(old ? {} : { say: { ask: "Juniper wants to start OpenCode on Beta", labels: { title: "Request", what: "Good to know", computer: "Environment", detail: "What it is asked to do", rule: "What Always keeps" }, always: "Always: Juniper may start OpenCode on Beta", said: ["computer", "rule", "title"] } }),
+  });
 }
 
 /** `third`: one more card waiting (Cobalt's), for the strip scene with three cards. */

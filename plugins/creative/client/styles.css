@@ -89,35 +89,6 @@
 
 .creative__cover { position: absolute; inset: 0; z-index: 1; display: flex; align-items: center; justify-content: center; background: var(--moss-color-bg, #fff); color: var(--moss-color-text-muted, #666); }
 
-.creative__commands {
-  flex: none;
-  background: var(--moss-color-surface);
-  border-bottom: var(--moss-line-width, 1px) solid var(--moss-color-hairline);
-  padding-inline: var(--moss-control-toolbar-padding, 8px);
-}
-.creative__commands [data-creative-toolbar] {
-  display: flex;
-  align-items: center;
-  min-height: var(--moss-control-toolbar-height, 45px);
-  gap: 2px;
-}
-.creative__commands .creative__name { min-width: 0; text-overflow: clip; }
-.creative__commands .creative__name[data-cut] { mask-image: linear-gradient(to right, black calc(100% - 24px), transparent); }
-.creative__commands .creative__note { padding-bottom: var(--moss-space-xs, 4px); overflow-wrap: anywhere; }
-.creative__commands .creative__note--error { color: var(--moss-color-danger); }
-.creative__commands button {
-  display: grid;
-  place-items: center;
-  flex: none;
-  width: var(--moss-control-button-height, 28px);
-  height: var(--moss-control-button-height, 28px);
-  padding: 0;
-  border: none;
-  border-radius: var(--moss-control-toolbar-radius, 8px);
-  color: var(--moss-color-text-secondary);
-}
-.creative__commands button:hover:not(:disabled) { background: var(--moss-state-hover-background); color: var(--moss-state-hover-text); }
-.creative__commands button:active:not(:disabled) { background: var(--moss-state-pressed-background); color: var(--moss-state-pressed-text); }
-.creative__commands button:focus-visible { outline: var(--moss-focus-ring-width, 2px) solid var(--moss-focus-ring-color); outline-offset: var(--moss-focus-ring-offset, 1px); }
-.creative__commands svg { width: var(--moss-icon-size-bar, 18px); height: var(--moss-icon-size-bar, 18px); }
-.creative__commands [data-creative-command="undo"] { margin-inline-start: var(--moss-space-s, 8px); }
+/* The canvas and, in the Quiet style, the strip that rests on it (plugins/creative/client/quiet.tsx). */
+.creative__work { position: relative; display: flex; flex-direction: column; flex: 1 1 auto; min-height: 0; }
+.creative__work[data-shown="false"] { flex-grow: 0; }

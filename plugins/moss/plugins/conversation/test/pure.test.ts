@@ -91,12 +91,12 @@ describe("tool phrases", () => {
     expect(toolFragment("Mystery", 1)).toBe("used Mystery");
   });
 
-  test("a run reads as one sentence, stretch by stretch", () => {
+  test("a run reads as one sentence, each kind of call counted once", () => {
     const calls = [call("Read"), call("Read"), call("Glob"), call("Bash"), call("Bash"), call("Bash"), call("Read")];
     expect(stretches(calls).map((s) => [s.name, s.calls.length])).toEqual([
-      ["Read", 2], ["Glob", 1], ["Bash", 3], ["Read", 1],
+      ["Read", 3], ["Glob", 1], ["Bash", 3],
     ]);
-    expect(toolSentence(calls)).toBe("Read 2 files, looked for files, and 4 more");
+    expect(toolSentence(calls)).toBe("Read 3 files, looked for files, and ran 3 commands");
   });
 
   test("a call still going reads in the present, a held one as waiting; done ones stay past", () => {
@@ -194,11 +194,11 @@ describe("following the bottom", () => {
 });
 
 describe("summary lines and days (review items 10 and the run summary)", () => {
-  test("past three stretches, the rest count as calls: \"…, and N more\"", () => {
+  test("past three kinds, the rest count as calls: \"…, and N more\"", () => {
     const calls = [call("Bash"), call("Edit"), call("Edit"), call("Read"), call("Grep"), call("Bash")];
-    expect(toolSentence(calls)).toBe("Ran a command, made 2 edits, and 3 more");
+    expect(toolSentence(calls)).toBe("Ran 2 commands, made 2 edits, and 2 more");
     expect(toolSentence([call("Bash"), call("Edit"), call("Read")])).toBe("Ran a command, made an edit, and read a file");
-    expect(toolSentence([call("Bash"), call("Edit"), call("Read"), call("Bash")])).toBe("Ran a command, made an edit, and 2 more");
+    expect(toolSentence([call("Bash"), call("Edit"), call("Read"), call("Bash")])).toBe("Ran 2 commands, made an edit, and read a file");
     expect(toolSentence([call("Bash")])).toBe("Ran a command");
   });
 

@@ -51,11 +51,15 @@ class QuestionMappingTest {
             asked("two", "Which folder?", "What should it do?"), resolved("two", QuestionEnd.Answered, QuestionAnswer("What should it do?", "Anything", null), QuestionAnswer("Which folder?", "Work", "the newer one")),
             asked("one", "Which folder?"), resolved("one", QuestionEnd.Answered, QuestionAnswer("Which folder?", "Work", null)),
             asked("skip", "Which folder?"), resolved("skip", QuestionEnd.Skipped),
+            asked("hidden", "Which\u202E folder?", "Now?"), resolved("hidden", QuestionEnd.Answered, QuestionAnswer("Which\u202E folder?", "Work", null), QuestionAnswer("Now?", "Yes", null)),
         ).forEach(records::note)
         assertEquals(listOf("Which folder?" to "Work\nthe newer one", "What should it do?" to "Anything"), said("two").answers!!.map { it.question to it.answer })
         assertEquals("Work", said("one").text)
         assertEquals("Which folder?", said("one").answersQuestionText)
         assertEquals("Skipped", said("skip").text)
+        // A hidden character in a question is shown, as where it is asked, and its answer is still found.
+        assertEquals(listOf("Which\\u{202E} folder?" to "Work", "Now?" to "Yes"), said("hidden").answers!!.map { it.question to it.answer })
+        assertEquals("Which\\u{202E} folder?", said("hidden").answersQuestionText)
     }
 
     @Test fun multiPartQuestionAskedKeepsEveryPart() {

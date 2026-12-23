@@ -36,6 +36,8 @@ import { botPaths } from "./bots/paths";
 import { botShellWriteRoots, grantsCover, hostShellHeldFolders } from "./agents/bot-child";
 import { pathFolders, pathsClassOnDisk } from "./approvals/ordinary-paths";
 import { EditFolderGrants, editFolderOffer, endGrantsWhenSessionStops } from "./approvals/edit-folders";
+import { ACCESS_META, ACCESS_VERSION, AccessQuestion, AppAccess, fileAccessStore, fileIconStore } from "./approvals/app-access";
+import { AccessLink, callRunsOn, peerSession } from "./approvals/app-access-link";
 import { REQUEST_ACCESS_TOOL, requestAccessTool } from "./approvals/request-access";
 import { SandboxGrants } from "./approvals/sandbox-grants";
 import { outsideFolderVerdict } from "./approvals/outside-folders";
@@ -189,7 +191,7 @@ import { pagesOwner } from "./host/tab-frames";
 import { browserCallerOf } from "./browser/service";
 import { noteCheckedHost } from "./browser/checked-hosts";
 import { hearsTabsOf } from "./browser/rpc-handlers";
-import { RemoteHubPorts, screenStreamOffer } from "./screen";
+import { readDesktopSession, RemoteHubPorts, screenPartApp, screenStreamOffer } from "./screen";
 import { streamWindowHandlers } from "./streams/window-door";
 import { lateAgentDoors, lateApprovalBroker, pluginOkTicks, refuseUntilApprovals, startDaemonParts, type DaemonAgents, type DaemonAgentsInput, type DaemonBotsInput, type DaemonParts, type DaemonPartsInput } from "./daemon-parts";
 import { DeviceKey } from "./identity/device-key";
@@ -209,6 +211,7 @@ import { filePluginSettings } from "./plugin-host/api/settings";
 import { startSettingsSync, type SettingsSync } from "./sync/settings";
 import { startIconSync, type IconSync } from "./sync/icons";
 import { SessionIcons, sessionIconsPath } from "./sessions/session-icons";
+import { personGh } from "./sessions/work/github";
 import { startBotSync, type BotSync } from "./sync/bots";
 import { PluginReviews } from "./registry/plugin-review";
 import { pluginDataFolder } from "./plugin-host/paths";
@@ -274,7 +277,7 @@ import { defaultPlace, ReleaseService, releaseHandlers } from "./update/release-
 import { UPDATE_RESTART_EXIT_CODE } from "./platform/login/supervise";
 import { appPeerRequirement } from "./platform/peer-signature";
 import { DEVELOPER_ID_CLAUSES } from "./bundled-identities";
-import { SemverVersion, SETTINGS_LIST_FEATURE, UNSAVED_HOLD_FEATURE } from "@waifucave/moss-protocol";
+import { APP_ACCESS_FOREGROUND, APP_ACCESS_OWN_BROWSER, SemverVersion, SETTINGS_LIST_FEATURE, SETTINGS_LIST_METHODS, UNSAVED_HOLD_FEATURE } from "@waifucave/moss-protocol";
 import { SecretPrompts } from "./settings-list/secret-prompts";
 import { privateCommand, secretsTool } from "./settings-list/secrets-tool";
 import { fencedPath } from "./computers/fenced-executor";
@@ -320,6 +323,8 @@ import { PluginSupervisor } from "./plugins/supervisor";
 import { PluginContribRegistry } from "./plugins/contrib";
 import { HookRegistry, HookFacade } from "./plugins/hook-registry";
 import { HookRunner } from "./plugins/hook-runner";
+import { parseMcpToolName } from "./computers/mcp";
+import { pluginFenceAvailable } from "./registry/plugin-fence";
 import { ensurePluginRunFiles, verifyPluginBun, isTestKeychainService, type PluginRunGuard } from "./registry/plugin-run";
 import { wrapperOpensNetwork } from "./registry/wrap";
 import { wrapperReads } from "./registry/wrap-reads";
@@ -347,6 +352,7 @@ import { startModelPlugins, type StartModelPluginsOptions, type StartedModelPlug
 import { accountTokenSource } from "./identity/account-tokens";
 import { userEndpointOf } from "./runtime-sdk/model-plugins/user-endpoint";
 import { createOAuthRenewal } from "./runtime-sdk/model-plugins/oauth-renewal";
+import { trustedTitleName } from "./approvals/title-name";
 import { isBundledMoss } from "./runtime-sdk/model-plugins/load";
 import { createHostCredentialBroker, type ProviderRefresher } from "./runtime-sdk/host-credentials";
 import { botApprovalsFrom, botProviderFill } from "./runtime-sdk/turn-loop/provider-fill";
@@ -411,7 +417,7 @@ import type { Caller, Level, NewSessionEvent, PluginProvenance, TurnOrigin } fro
 import type { TurnInput } from "./contracts/session-host";
 import { AppRenderResult, BUNDLED_ROOT_PLUGIN, topPluginIdOf, dataKindOfSession } from "@waifucave/moss-protocol";
 import { CORE_VERSION } from "./version";
-import { applyLoginShellPath, describeLoginShellPath, profileDigest, profileStamps, startLoginShellRefresh, type LoginShellPathDeps } from "./login-shell-path";
+import { applyLoginShellPath, describeLoginShellPath, loginShellPathDisabled, profileDigest, profileStamps, startLoginShellRefresh, type LoginShellPathDeps } from "./login-shell-path";
 import { zshenvZdotdir } from "./fence/run-later";
 import { describeDeadLegacyFiles, findDeadLegacyFiles } from "./migration/dead-legacy-files";
 import { installUnhandledRejectionGuard } from "./unhandled-rejections";
@@ -3993,7 +3999,8 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
   }))));
   // "Use moss in the terminal" (`cli.path.get`, `cli.path.set`, cli-path/): `<home>/bin/moss` linked to the engine and one marked line in the
   // person's shell startup file (Windows: the user's Path), only for the release profile on its default home. At this start an existing link
-  // is pointed at the engine again (an update moved it); nothing else is written here.
+  // is pointed at the engine again (an update moved it); nothing else is written here. MOSS's settings tools press the same switch.
+  let terminalSwitch: SettingsTools["terminal"];
   {
     const cliPath = cliPathHandler({
       os: hostOs(), home: homedir(), mossHome, servesDefaultHome: profile === "dist" && isDefaultMossHome(home, profile),
@@ -4002,6 +4009,7 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
     });
     try { cliPath.refreshLink(); } catch (err) { console.error(`[cli-path] the link to the engine was not refreshed: ${err instanceof Error ? err.message : String(err)}`); }
     Object.assign(mossLaneHandlers, laneMethodHandlers(cliPathMethods(cliPath)));
+    terminalSwitch = { get: async () => cliPath.get(), set: async (on) => cliPath.set(on) };
   }
   // The relay the device links use (§8.3, the setup guide's relay page): n0's by default; the choice is kept in the settings and put to
   // the link sidecar at once, and the links start on it (`startDaemonLinks`'s `sidecar.relay`).
@@ -4021,6 +4029,55 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
   let pluginMethods: Record<string, MethodHandler> = {};
   // The user's UI choices, which need no registry (B, on K's audit).
   Object.assign(mossLaneHandlers, laneMethodHandlers(uiSettingsMethods({ home: mossHome, emit: (event) => void mossServer?.coreEvent(event) })));
+  // Which apps a bot or an agent may use here, and the person's mouse and keyboard (`opensky/access`, approvals/app-access.ts):
+  // one card per app, the answers in this environment's own file and in Settings.
+  /** Tells a conversation here of an answer its call didn't wait for. */
+  const tellOfAccess = (session: string, text: string): void => {
+    const host = daemonParts?.bots?.host;
+    const view = host?.get(session);
+    // A routine's run is over by the time an answer comes, and nobody reads in it: the answer counts from its next run on.
+    if (host === undefined || view === undefined || view.kind === "side-thread" || view.status === "stopped" || view.status === "failed") return;
+    void host.deliver(session, { from: "notice", label: "App access", text }).catch((err: unknown) => console.error(`[app access] ${session} wasn't told of an answer: ${err instanceof Error ? err.message : String(err)}`));
+  };
+  /** Linux: whether the desktop the person is signed in to is a Wayland one, where OpenSky has no mouse and keyboard. Read again when the
+   *  list is, at most once a minute, as the desktop can start after the engine. */
+  const desktop = { wayland: false, readAt: Number.NEGATIVE_INFINITY };
+  const waylandHere = (): boolean => {
+    if (process.platform === "linux" && performance.now() - desktop.readAt > 60_000) {
+      desktop.readAt = performance.now();
+      void readDesktopSession().then((session) => {
+        const now = session?.type === "wayland";
+        if (now === desktop.wayland) return;
+        desktop.wayland = now;
+        settingsListWire.settingsChanged();
+      });
+    }
+    return desktop.wayland;
+  };
+  const appAccess = new AppAccess({
+    store: fileAccessStore(mossHome), icons: fileIconStore(mossHome), broker: () => daemonParts?.broker, computer: () => daemonParts?.node?.registry.self().name ?? computerNameFor(defaultDeviceName(hostname())) ?? "this environment",
+    now: () => Date.now(), standing: () => [APP_ACCESS_FOREGROUND, APP_ACCESS_OWN_BROWSER],
+    about: (id) => (id === APP_ACCESS_FOREGROUND && waylandHere() ? "OpenSky can't use them in this environment's Wayland session. Apps' own buttons and text fields still work." : undefined),
+    tell: (session, text) => tellOfAccess(session, text),
+    changed: () => settingsListWire.settingsChanged(), log: (line) => console.error(line),
+  });
+  /** The two ends of such a question between the person's environments (approvals/app-access-link.ts), while the links are up. */
+  let accessLink: AccessLink | undefined;
+  /** Whether a tool here asks the person itself, app by app, so its call needs no card of its own: it confirmed that, and it is held by
+   *  the plugin fence or its scripts have no modules. */
+  const asksPerAppHere = (mcp: PluginMcp, server: string, tool: string): boolean => {
+    const asks = mcp.asksPerApp(server, tool);
+    return asks !== undefined && (!asks.modules || pluginFenceAvailable());
+  };
+  /** What a question's card calls an asker: a bot by its name (the broker writes it), a coding agent by its own. */
+  const accessAgentName = (as: Caller, session: string): string | undefined => {
+    if (as.kind === "peer") return `${as.bot === undefined ? "an agent" : "a bot"} on ${daemonParts?.node?.registry.byDevice(as.device)?.name ?? "another environment"}`;
+    if (as.kind === "session" && as.bot !== undefined) return undefined;
+    const backend = daemonParts?.bots?.host.get(session)?.backend;
+    const plugin = backend === undefined || backend === MOSS_CODE_ID ? undefined : daemonParts?.agents?.backends().find((b) => b.id === backend)?.pluginId;
+    const name = plugin === undefined ? undefined : partsRegistry?.registry.get(plugin)?.name;
+    return (name === undefined ? "" : typeof name === "string" ? name : name.en).trim() || "MOSS Code";
+  };
   // G1: the one settings list. Its reads and changes call this engine's own handlers as the person's app here; its record
   // stream and link methods come up with the links and this environment's node (`linksUp` below).
   const settingsListWire = settingsListWiring({
@@ -4048,6 +4105,7 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
           tools: l.tools.map((t) => ({ permission: table[l.server]?.[t.name] ?? "ask" })) };
       });
     },
+    apps: () => appAccess.settingRows(), setApp: (row, answer) => appAccess.setRow(row, answer), appIcon: (row) => appAccess.icon(row),
     home: mossHome,
     node: () => daemonParts?.node,
     dispatch: (method, params) => {
@@ -4070,8 +4128,10 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
     void mossServer?.coreEvent({ type: "secret_prompts_changed", ts: Date.now() });
   });
   // The person's lists beside the settings list (Settings reads them again on the same event): no values in it.
-  const listChanged = (what: "reads" | "secrets" | "mutes") => {
+  const listChanged = (what: "reads" | "secrets" | "mutes" | "neighbours") => {
     const computer = daemonParts?.node?.registry.self().name;
+    // A relay or a point's filler may also be an entry of the list.
+    if (what === "neighbours") settingsListWire.settingsChanged();
     if (computer !== undefined) void mossServer?.coreEvent({ type: "settings_changed", ts: Date.now(), computer, ids: [what] });
   };
   Object.assign(mossLaneHandlers, laneMethodHandlers(secretPrompts.methods(device => mayStartSessions(ownDevices?.get(device)), () => listChanged("secrets"))));
@@ -4806,13 +4866,24 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
     // or stop at once.
     onTicksChanged: () => void mcp.refresh(),
     // What this computer lists of its per-computer servers, for lane J's node to serve to the others.
-    listing: () => mcp.listing(),
+    listing: () => mcp.listing().map((l) => {
+      const asks = l.tools.map((t) => t.name).filter((t) => asksPerAppHere(mcp, l.server, t));
+      return asks.length === 0 ? l : { ...l, asksPerApp: asks };
+    }),
     // The key this computer gives a plugin's server, for J's node to check a remote listing against.
     known: (plugin: string, name: string) => mcp.known(plugin, name),
     fields: (server: string, _session: string, tool: string) => mcp.fields(server, tool),
     call: mcp.call,
     // The person's Tools-tab choice here for another environment's call of a tool here (`run_tool`, a tool following an attach).
     setting: (tool: string) => toolSettingFor(connectorPermissions, mcp.toolListing(), tool, (server, name) => toolSettings.availabilityOf(server, name)),
+    // OpenSky's `js` called from another environment: no card for the call, one for each app, shown where the conversation is. An older
+    // MOSS there doesn't show them, so its call keeps its card.
+    perApp: ({ tool, device, session, level }: { tool: string; device: string; session: string; level: Level }) => {
+      const at = parseMcpToolName(tool);
+      if (at === null || accessLink?.with(device) !== true || !asksPerAppHere(mcp, at.server, at.tool)) return false;
+      appAccess.judged(peerSession(device, session), level);
+      return true;
+    },
     scratch: (session: string) => {
       const bots = daemonParts?.bots?.bots;
       if (bots === undefined) throw new ContractError("not_found", "the bot side isn't running here");
@@ -4972,6 +5043,8 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
       // A plugin's own question (`confirm`, `confirmCard`): a sealed card through the same broker. Without it every
       // host half's confirm answered "not served on this computer" (the acceptance's add-ons row, 2026-11-13).
       approvals: pluginsBroker,
+      // MOSS Screen, for a plugin of MOSS's own whose helper is a part of it: macOS's permissions are that app's, and so is the window that asks for them.
+      helperApp: screenPartApp(() => daemonParts?.screen?.host),
       ...(bundled !== undefined ? { bundledDigests: bundled.digests, bundledStagedDir: bundled.dir, bundledInPlace: bundled.inPlace } : {}),
       activity: activityFeed, pictures: livePictures, pictureSessions,
       log: (line) => console.error(line), emit: (event) => void mossServer?.coreEvent(event),
@@ -5235,12 +5308,12 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
       },
       log: (line) => console.error(line),
     }), { openCard: brokerCardOpener(pluginsBroker), nameOf: (id) => { const n = opened.registry.get(id)?.name; return typeof n === "string" ? n : undefined; }, bundled: (id) => { const r = opened.registry.get(id); return r !== undefined && isBundledMoss(r); }, emit: (event) => void mossServer?.coreEvent(event), log: (line) => console.error(line) })));
-    // Lead L12's key sync: where a key came from, or which computer renews a sign-in, moved. Each sign-in is announced as
-    // `plugin_auth_changed` (the event the apps' sign-in rows already read again on), once after a quiet moment, so a
+    // Lead L12's key sync: where a key came from, or which computer renews a sign-in, moved. Each sign-in that moved is announced as
+    // `plugin_auth_changed` (the event the apps' sign-in rows already read again on), once a moment later, so a
     // catch-up burst of hundreds of records sends one event per sign-in, not hundreds.
     stopOriginAnnounce?.();
     stopOriginAnnounce = announceAuthOnOrigins({
-      origins: keyOrigins, registry: opened.registry, auth: { list: (id) => pluginAuth!.list(id) },
+      origins: keyOrigins, registry: opened.registry, auth: { list: (id) => pluginAuth!.list(id), originsOf: (id) => pluginAuth!.originsOf(id) },
       emit: (id, auth) => void mossServer?.coreEvent({ type: "plugin_auth_changed", id, auth }),
     });
     // The setup's providers read again now the plugins' sign-ins can be asked, and the default settled (a home with
@@ -5322,6 +5395,25 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
         return Array.isArray(caps) && caps.some((c) => typeof c === "string" && c.startsWith("network:")) ? NET_FETCH_GAP : undefined;
       },
       pluginLog: (pluginId, line) => host.pluginLog(pluginId, [line]),
+      // OpenSky's question whether a session may use an app (`approvals/app-access.ts`): the person's kept answer, or one card. A
+      // bot's turn doesn't wait on the card; a coding agent's call does.
+      appAccess: {
+        meta: ACCESS_META, version: ACCESS_VERSION,
+        answer: async (question, { as, session, icon }) => {
+          const q = AccessQuestion.safeParse(question);
+          if (!q.success) return "cancel";
+          if (as.kind === "peer" && accessLink?.with(as.device) === true) {
+            const there = await accessLink.asker(as.device, session);
+            return there === undefined ? "cancel" : appAccess.ask(q.data, { ...there, icon: () => icon(q.data.id) });
+          }
+          const bot = as.kind === "session" ? as.bot : undefined;
+          const agent = accessAgentName(as, session);
+          return appAccess.ask(q.data, {
+            session, ...(bot === undefined ? {} : { bot }), ...(agent === undefined ? {} : { agent }), icon: () => icon(q.data.id),
+            waits: !(as.kind === "session" && (as.sessionKind === "bot" || as.sessionKind === "side-thread")),
+          });
+        },
+      },
     });
     void pluginMcp.refresh();
     point("plugins: plugin MCP asked; the rest wired next");
@@ -5413,16 +5505,20 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
           // Archived or removed lets the bot go: its kept shell grants, its waiting command cards and its socket disk go. One
           // only switched off (its plugin disabled or not loading) keeps them, and has them back as it was.
           const letGo = e.type === "bot_removed" && e.reason !== "off";
-          if (letGo) { shellGrants?.forgetBot(e.id); waitingCommands?.forgetBot(e.id); }
-          if (e.type === "session_removed") waitingCommands?.forgetSession(e.id);
+          if (letGo) { shellGrants?.forgetBot(e.id); waitingCommands?.forgetBot(e.id); appAccess.botGone(e.id); accessLink?.botGone(e.id); }
+          if (e.type === "session_removed") { waitingCommands?.forgetSession(e.id); appAccess.sessionEnded(e.id); accessLink?.sessionEnded(e.id); }
           if (letGo || e.type === "bot_deleted") void socketDisks?.remove(e.id);
           // The person deleted a bot: its saved rules go too, so a bot made later with its id starts with none.
           if (e.type === "bot_deleted") { shellGrants?.forgetBot(e.id); void partsBroker.then((b) => b?.forgetBot(e.id)); }
         });
         endGrantsWhenSessionStops(side.host, editFolderGrants);
         const offEnded = side.host.watch((view) => {
+          // An app allowed once is over with the turn that used it.
+          if (view.status === "idle") { appAccess.turnEnded(view.id); accessLink?.turnEnded(view.id); }
           if (view.status !== "stopped" && view.status !== "failed") return;
           shellGrants?.forgetSession(view.id);
+          appAccess.sessionEnded(view.id);
+          accessLink?.sessionEnded(view.id);
           void pluginHost?.preview?.ended(view.id);
           sessionSockets.end(view.id); // the sockets its commands made (`fence/socket-table.ts`) end with it
           // Windows (lane PW, should-fix c): the write grants its commands' current plan named, no other caller's, go.
@@ -5694,17 +5790,28 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
         // Read once now, so a settings file that can't be read is told to the person at each start, not at the first bot's turn.
         try { personReads(); } catch (err) { console.error(`person-reads: ${(err as Error).message}`); }
         const granted = (ctx: BotSessionContext) => ctx.kind === "bot" && managesSettings(side()?.bots.records?.get(ctx.botId));
-        const setupTools = (ctx: BotSessionContext, origin: SettingsTools["origin"]) => {
+        const setupTools = (ctx: BotSessionContext, origin: SettingsTools["origin"], started?: SettingsTools["started"]) => {
           if (!granted(ctx) || !broker) return [];
           const deps: SettingsTools = {
-            bot: ctx.botId, session: ctx.sessionId, home: mossHome, origin, granted: () => granted(ctx),
-            list: settingsListWire.list, routines: () => side()?.routines, changed: listChanged,
+            bot: ctx.botId, session: ctx.sessionId, home: mossHome, origin, ...(started ? { started } : {}),
+            nameOf: (kind, id) => {
+              const n = kind === "bot" ? side()?.bots.records?.get(id)?.name : kind === "plugin" ? registry?.get(id)?.name : side()?.host.get(id)?.title;
+              return typeof n === "string" ? n.trim() || undefined : n?.en;
+            },
+            granted: () => granted(ctx),
+            list: settingsListWire.list, routines: () => side()?.routines, changed: listChanged, terminal: terminalSwitch,
             request: async (req, signal) => (await broker.request(req, signal ? { signal } : {})).allowed,
             dispatch: (method, params) => mossServer!.dispatch(method, params, { caller: { kind: "user", client: "app" }, role: "app" }),
             step: async params => {
               const app = mossServer?.connections().find(c => c.role === "app" && c.program === "moss");
               if (!app) return { ok: false };
               return mossServer!.ask(app, "app.setupStep", params, 45_000);
+            },
+            window: async (set) => {
+              const app = mossServer?.connections().find(c => c.role === "app" && c.program === "moss");
+              if (!app) return undefined;
+              const r = SETTINGS_LIST_METHODS.appWindowSettings.result.safeParse(await mossServer!.ask(app, "app.windowSettings", set ? { set } : {}, 10_000).catch(() => undefined));
+              return r.success ? r.data.settings : undefined;
             },
           };
           return [...settingsTools(deps), secretsTool(deps, {
@@ -5754,7 +5861,13 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
           agentStart: agentStartPolicy({
             contained: async (backend) => (await agents()?.manager.isContainedBackend(backend)) === true,
             // A definition inside another bot (`own-bot`, its own or its plugin's) isn't this bot's to start (§5.5).
-            backends: agentBackendIds, definition: (ctx, name) => agentDefinitionOf(registry, name, (pluginId, entryScope) => partsServe(registry, pluginId, { kind: ctx.kind, ...(ctx.botId === undefined ? {} : { bot: ctx.botId }) }, entryScope)), starts: agentStarts,
+            backends: agentBackendIds,
+            // The agent by its own name in the start card's sentence, where it is one of MOSS's own plugins' (title-name.ts).
+            name: (backend) => {
+              const b = agents()?.backends().find((x) => x.id === backend) as { name?: string; pluginId?: string } | undefined;
+              return b?.name === undefined || b.pluginId === undefined ? undefined : trustedTitleName({ kind: "plugin", record: registry.get(b.pluginId) }, b.name);
+            },
+            definition: (ctx, name) => agentDefinitionOf(registry, name, (pluginId, entryScope) => partsServe(registry, pluginId, { kind: ctx.kind, ...(ctx.botId === undefined ? {} : { bot: ctx.botId }) }, entryScope)), starts: agentStarts,
             running: (bot) => agents()?.manager.running(bot) ?? 0,
           }),
           // A refused Agent start leaves one engine record in the conversation, for the person (`agent_start_refused`).
@@ -5807,6 +5920,28 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
           resultTitle: command => {
             const row = pluginMcp?.toolListing().find(s => command.startsWith(`mcp__${s.server}__`));
             return row?.tools.find(t => command === `mcp__${row.server}__${t.name}`)?.title;
+          },
+          // OpenSky's `js` asks the person itself, app by app, so it needs no card of its own, wherever it runs (`asksPerAppHere` there).
+          askedPerApp: (ctx, tool, input, level) => {
+            const at = parseMcpToolName(tool);
+            if (at === null) return false;
+            const here = main.self;
+            const nameOf = (c: string) => node?.registry.byDevice(c)?.name ?? node?.registry.get(c)?.name ?? c;
+            const attached = attachments.isAttached(ctx.sessionId) || shellModeOf(side()?.host.get(ctx.sessionId)?.shellMode) === "attached";
+            const field = mcp.fields(at.server, at.tool).computer;
+            const named = field === undefined ? undefined : input[field];
+            const on = callRunsOn({
+              self: here, ...(attached ? { attached: { name: nameOf(attachments.get(ctx.sessionId) ?? here), follows: mcp.followsAttach(at.server, at.tool) } } : {}),
+              ...(typeof named === "string" ? { named: nameOf(named) } : {}), computers: mcp.placement(at.server, at.tool)?.computers ?? [],
+            });
+            if (on !== undefined && on !== here) {
+              // It runs elsewhere: judged there. No card here only when that environment asks app by app, and asks here.
+              const device = node?.registry.get(on)?.device;
+              return device !== undefined && accessLink?.with(device) === true && node?.mcpAsksPerApp(on, at.server, at.tool) === true;
+            }
+            if (on !== here || !asksPerAppHere(mcp, at.server, at.tool)) return false;
+            appAccess.judged(ctx.sessionId, level);
+            return true;
           },
           toolSetting: (_ctx, tool) => toolSettingFor(connectorPermissions, pluginMcp?.toolListing() ?? [], tool, (server, name) => toolSettings.availabilityOf(server, name)),
           seenUrl: (ctx, url) => seenUrls.seen(ctx.sessionId, url),
@@ -6032,9 +6167,9 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
         },
         // The core tools (lane D's, lane K's Agent and TaskStop), and lane C's `RequestAccess` where a broker can raise its cards.
         settingsGranted: granted,
-        coreTools: (ctx, origin) => [
+        coreTools: (ctx, origin, started) => [
           ...baseTools(ctx, origin),
-          ...setupTools(ctx, () => origin() ?? "bot"),
+          ...setupTools(ctx, () => origin() ?? "bot", started),
           ...(broker === undefined ? [] : [requestAccessTool({
             broker, grants, pathClass: folderClass, home: userHome, levelOf: levelOfSession, writable: writableAlready, writableReady: sandboxLookOf, mossHome,
             pathFolders: () => pathFolders(hostOs() === "windows" ? process.env.Path ?? process.env.PATH : process.env.PATH, hostOs()),
@@ -6204,6 +6339,8 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
     stopPresence?.();
     stopPresence = undefined;
     settingsListWire.linksDown();
+    accessLink?.close();
+    accessLink = undefined;
     stopOriginAnnounce?.();
     stopOriginAnnounce = undefined;
     // The synced plugin list stops before the plugins and the registry it reads close.
@@ -6470,6 +6607,8 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
       const treeRoot = opts.secrets === undefined && isDefaultMossHome(home, profile) ? (() => { try { return defaultTreeRoot(); } catch { return undefined; } })() : undefined;
       daemonParts = await startDaemonParts({
         mossHome, userHome: p.userHome ?? homedir(), clock: partsClock, links, handlers: mossLaneHandlers, notices: engineNotices, personReads,
+        // The person's own GitHub sign-in, by their GitHub CLI: never where the person's tools are left alone (every test's daemon).
+        ...(loginShellPathDisabled(process.env) ? {} : { github: personGh }),
         // A card from another computer needs an answer a device signs (lane XC): this computer's apps' keys (MOSS Code's
         // single key, MOSS's, the host's), or a paired phone's or desktop's.
         // A file's id on this computer's holder (tree 1.2, the mount link): keyed by a device item, so it stays the same
@@ -6612,6 +6751,22 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
       if (windowSeen) blocking("parts: app connected", () => startedParts.node?.appConnected());
       // G1: the settings list's record stream and its two link methods, over the links and this environment's node.
       void settingsListWire.linksUp(links, contractSecrets).catch((err: unknown) => console.error(`[settings list] not started (${err instanceof Error ? err.name : "error"})`));
+      // A question whether a bot may use an app, between the person's environments: asked where the bot's conversation is.
+      blocking("parts: app access over the links", () => {
+        accessLink?.close();
+        accessLink = new AccessLink({
+          transport: links.transport, access: appAccess, broker: () => daemonParts?.broker, tell: tellOfAccess, log: (line) => console.error(line),
+          mayCall: (device) => { const d = links.registry.get(device); return d !== undefined && d.runsCore && d.revokedAt === undefined; },
+          features: (device) => links.transport.links().find((v) => v.peer === device && v.up)?.features,
+          nameOf: (device) => daemonParts?.node?.registry.byDevice(device)?.name,
+          conversation: (session) => {
+            const view = daemonParts?.bots?.host.get(session);
+            if (view === undefined || view.status === "stopped" || view.status === "failed") return undefined;
+            const agent = accessAgentName({ kind: "session", sessionId: session, ...(view.bot === undefined ? {} : { bot: view.bot }) } as Caller, session);
+            return { ...(view.bot === undefined ? {} : { bot: view.bot }), ...(agent === undefined ? {} : { agent }), waits: view.kind !== "bot" && view.kind !== "side-thread" };
+          },
+        });
+      });
       // The screen's viewer doors, on the plugin host's one stream hub: a plugin holding `screen.remote` opens the session's streams
       // (`streams.fromEngine` / `streams.intoEngine`), and the app's window opens the same by name (`stream.*`).
       blocking("parts: screen doors wired", () => {

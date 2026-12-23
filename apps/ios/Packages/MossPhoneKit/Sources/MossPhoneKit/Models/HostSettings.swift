@@ -203,6 +203,7 @@ private struct Lossy<T: Decodable>: Decodable {
 
 /// The answers as the engine sends them.
 private enum Wire {
+    struct Icon: Decodable { let png: String? }
     struct PluginRow: Decodable { let id: String; let name: Words; let state: String; let enabled: Bool; let reason: String?; let source: String; let labels: [String]? }
     struct PluginList: Decodable { let plugins: Lossy<PluginRow> }
     struct SignInRow: Decodable { let index: Int; let method: String; let state: String; let secret: String? }
@@ -275,6 +276,17 @@ public extension HostRequest where Answer == String {
     /// A bot's instructions exactly as they are: the person edits this text, and what they save replaces it.
     static func instructions(_ bot: String) -> Self {
         make("bot.instructions.get", ["id": bot]) { data, _ in try JSONDecoder().decode(Wire.Instructions.self, from: data).text }
+    }
+}
+
+public extension HostRequest where Answer == Data? {
+    /// The app's own icon (a small PNG) for its card and its row in Settings; nil where the environment has none.
+    static func appIcon(computer: String, row: String) -> Self {
+        make("settings.icon", ["computer": computer, "id": row]) { data, _ in
+            guard let png = try JSONDecoder().decode(Wire.Icon.self, from: data).png, png.utf8.count <= 96_000, let bytes = Data(base64Encoded: png),
+                  bytes.starts(with: [0x89, 0x50, 0x4E, 0x47]) else { return nil }
+            return bytes
+        }
     }
 }
 

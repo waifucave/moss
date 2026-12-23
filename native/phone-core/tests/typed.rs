@@ -149,7 +149,7 @@ fn what_a_hostile_computer_sends_is_read_safely() {
     assert_eq!(rows.models[0].efforts, ["low"]);
     assert_eq!(rows.default_model, None, "a default that isn't on the list isn't one");
 
-    // A question: kept exactly where its text keys the answer, refused when that text hides a character.
+    // A question: kept exactly where its text keys the answer, a hidden character in it included (the screens draw it as its escape): a question left out would never be answered.
     let q = |text: &str| json!({ "type": "question_asked", "seq": 9, "sessionId": "s1", "ts": 1, "callId": "c1",
         "questions": [{ "question": text, "header": "Pick", "options": [{ "label": "A" }, { "label": "B", "description": "the other" }], "multiSelect": false }] });
     // A question in several lines (a model's often is) is kept exactly: line breaks and tabs are prose.
@@ -163,7 +163,11 @@ fn what_a_hostile_computer_sends_is_read_safely() {
     let ItemKind::QuestionAsked { question } = &asked.kind else { panic!("{asked:?}") };
     assert_eq!(question.questions[0].question, "Which one?");
     assert_eq!(question.questions[0].options.len(), 2);
-    assert!(engine::session_item(&q("Which\u{202E} one?")).is_none());
+    for text in ["Which\u{202E} one?", "Which \u{1F469}\u{200D}\u{1F373} cooks?"] {
+        let kept = engine::session_item(&q(text)).unwrap();
+        let ItemKind::QuestionAsked { question } = &kept.kind else { panic!("{kept:?}") };
+        assert_eq!(question.questions[0].question, text);
+    }
     let resolved = engine::session_item(&json!({ "type": "question_resolved", "seq": 10, "sessionId": "s1", "ts": 2, "callId": "c1", "answers": {}, "by": "user" })).unwrap();
     assert!(engine::open_question(std::slice::from_ref(&asked)).is_some());
     let ItemKind::QuestionResolved { by, skipped, to_bot, cause, .. } = &resolved.kind else { panic!("{resolved:?}") };
@@ -178,13 +182,14 @@ fn what_a_hostile_computer_sends_is_read_safely() {
     let ItemKind::QuestionResolved { by, cause, skipped: s, .. } = &stopped.kind else { panic!("{stopped:?}") };
     assert_eq!((by.as_deref(), cause.as_deref(), *s), (Some("aborted"), Some("engine-stopped"), false));
     assert!(engine::session_item(&json!({ "type": "question_resolved", "seq": 13, "sessionId": "s1", "ts": 4, "callId": "c\u{202E}4" })).is_none(), "a hidden character in a call id: not an item");
-    // What the person gave, for the apps to draw: keyed by the question's exact text, with their note; nothing hidden, at most four.
+    // What the person gave, for the apps to draw: keyed by the question's exact text (a hidden character still in it, as
+    // where it was asked: the apps draw it as its escape), with their note; at most four.
     let given = engine::session_item(&json!({ "type": "question_resolved", "seq": 21, "sessionId": "s1", "ts": 4, "callId": "c5", "by": "user", "toBot": true,
         "answers": { "Which folder?": "Work", "Any\u{202E}": "x", "What should it do?": "Anything" }, "notes": { "Which folder?": "the newer one", "What should it do?": " " } })).unwrap();
     let ItemKind::QuestionResolved { answers, .. } = &given.kind else { panic!("{given:?}") };
     let mut answers: Vec<_> = answers.iter().map(|a| (a.question.as_str(), a.answer.as_str(), a.note.as_deref())).collect();
     answers.sort();
-    assert_eq!(answers, vec![("What should it do?", "Anything", None), ("Which folder?", "Work", Some("the newer one"))]);
+    assert_eq!(answers, vec![("Any\u{202E}", "x", None), ("What should it do?", "Anything", None), ("Which folder?", "Work", Some("the newer one"))]);
     // The person's answer as their message names the question it answers; a plain message names none.
     let answer = engine::session_item(&json!({ "type": "user_message", "seq": 14, "sessionId": "s1", "ts": 5, "text": "Green", "answersQuestion": "c2" })).unwrap();
     let ItemKind::User { answers_question, .. } = &answer.kind else { panic!("{answer:?}") };

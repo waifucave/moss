@@ -1,11 +1,11 @@
 import SwiftUI
 
 /// A conversation cut into blocks that stay as they are while new messages come: only the block something changed in is drawn and
-/// laid out again, so a message costs the same however long the conversation is. A block keeps its first row, and with it its place
-/// in the view tree, when messages come after it or before it.
+/// laid out again. A block keeps its first row, and with it its place in the view tree, when messages come after it or before it.
+/// Only those near the screen are live (`BlockSight`), so a message costs the same however long the conversation is.
 @MainActor
 final class RowBlocks {
-    static let size = 24
+    static let size = 8
     struct Block: Identifiable, Equatable {
         /// Its first row.
         let id: String
@@ -16,7 +16,12 @@ final class RowBlocks {
         let replies: [String: String]
         /// The questions its messages answer, by call id.
         let answered: [String: String]
+        /// Another number whenever anything in it changed.
+        var version = 0
+
+        func says(_ b: Block) -> Bool { rows == b.rows && before == b.before && replies == b.replies && answered == b.answered }
     }
+    private var made = 0
     private var starts: Set<String> = []
     private var seen: [ChatMessage] = []
     private var blocks: [Block] = []
@@ -37,6 +42,7 @@ final class RowBlocks {
         var questions: [String: String] = [:]
         for m in messages { if let q = m.question { questions[q.callId] = q.text } }
         var out: [Block] = [], next: String?
+        let stood = Dictionary(blocks.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
         for n in cuts.indices.reversed() {
             let range = cuts[n]..<(n + 1 < cuts.count ? cuts[n + 1] : messages.count)
             var replies: [String: String] = [:], answered: [String: String] = [:]
@@ -45,8 +51,10 @@ final class RowBlocks {
                 if m.role == .user { next = m.text } else if m.role == .bot, let next { replies[m.id] = next }
                 if let id = m.answersQuestion { answered[id] = questions[id] }
             }
-            out.append(Block(id: messages[range.lowerBound].rowID, rows: Array(messages[range]), before: range.lowerBound > 0 ? messages[range.lowerBound - 1] : nil,
-                             replies: replies, answered: answered))
+            var block = Block(id: messages[range.lowerBound].rowID, rows: Array(messages[range]), before: range.lowerBound > 0 ? messages[range.lowerBound - 1] : nil,
+                              replies: replies, answered: answered)
+            if let was = stood[block.id], was.says(block) { block = was } else { made += 1; block.version = made }
+            out.append(block)
         }
         blocks = out.reversed()
         return blocks
@@ -55,6 +63,113 @@ final class RowBlocks {
     /// The very same array: nothing is compared, whatever its length.
     private func same(_ a: [ChatMessage], _ b: [ChatMessage]) -> Bool {
         a.count == b.count && a.withUnsafeBufferPointer { x in b.withUnsafeBufferPointer { y in x.baseAddress == y.baseAddress } } && !a.isEmpty
+    }
+}
+
+/// Which blocks are far from the screen. A far one stands as empty space of exactly the height it has, so nothing moves when it goes
+/// or comes back; one whose height isn't known as it is now is always live. One that comes back keeps the height it had until what it
+/// holds is there again (a picture that loads). Places are told from the conversation's end.
+@MainActor @Observable
+final class BlockSight {
+    /// What the scroll view shows, in points above its content's end, and how wide it is.
+    struct Shown: Equatable {
+        var above: CGFloat, height: CGFloat, width: CGFloat
+        /// Told only about every quarter of a screen.
+        init(above: CGFloat, height: CGFloat, width: CGFloat) {
+            let step = max(100, height / 4)
+            self.above = (above / step).rounded() * step; self.height = height; self.width = width
+        }
+    }
+    struct Measured: Equatable { let look: Look; let height: CGFloat }
+    /// Everything a block's height hangs on: what its rows say, the marks under them, and the day its times are told by.
+    struct Look: Equatable { let version: Int; var seen: String?; var last: String?; var day = 0 }
+    /// Off until it is proven on long conversations; a Debug build launched with `-farRows` has it.
+    static let isOn: Bool = {
+        #if DEBUG
+        ProcessInfo.processInfo.arguments.contains("-farRows")
+        #else
+        false
+        #endif
+    }()
+
+    private(set) var far: Set<String> = []
+    @ObservationIgnored private var order: [String] = []
+    @ObservationIgnored private var heights: [String: Measured] = [:]
+    @ObservationIgnored private var shown: Shown?
+    /// A block that must be there: the one that is scrolled to.
+    @ObservationIgnored private var wanted: String?
+    /// The ones that came back a moment ago: they keep the height they had.
+    private(set) var back: Set<String> = []
+    private static let loads = Duration.seconds(3)
+
+    /// The blocks there are now, in order.
+    func holds(_ blocks: [RowBlocks.Block]) { order = blocks.map(\.id) }
+    func measured(_ id: String, _ m: Measured) {
+        if back.contains(id), let known = heights[id], known.look == m.look, m.height < known.height { return }
+        heights[id] = m
+        settle()
+    }
+    func shows(_ now: Shown) {
+        // Another width sets the rows anew.
+        if let shown, shown.width != now.width { heights = [:] }
+        shown = now
+        settle()
+    }
+    /// The text's size changed: every height is another.
+    func forget() { heights = [:]; settle() }
+    func want(_ id: String?) { wanted = id; settle() }
+
+    /// The height of the empty space a block stands as; none: it is live.
+    func space(for id: String, _ look: Look) -> CGFloat? {
+        guard far.contains(id), let m = heights[id], m.look == look else { return nil }
+        return m.height
+    }
+    /// The least height of a live block; none: as high as its rows are.
+    func least(for id: String, _ look: Look) -> CGFloat? {
+        guard back.contains(id), let m = heights[id], m.look == look else { return nil }
+        return m.height
+    }
+
+    private func settle() {
+        var out: Set<String> = []
+        if let shown {
+            // A screen more on either side is there before it is seen.
+            let from = shown.above - shown.height, to = shown.above + 2 * shown.height
+            var y: CGFloat = 0
+            for (n, id) in order.reversed().enumerated() {
+                guard let height = heights[id]?.height else { y += shown.height; continue }
+                if n > 0, id != wanted, y > to || y + height < from { out.insert(id) }
+                y += height + ChatRhythm.sameSpeaker
+            }
+        }
+        guard out != far else { return }
+        let came = far.subtracting(out)
+        far = out
+        if came.isEmpty { return }
+        back.formUnion(came)
+        Task { [weak self] in
+            try? await Task.sleep(for: Self.loads)
+            self?.back.subtract(came)
+        }
+    }
+}
+
+/// One block's place: its rows, or while it is far from the screen the space they take.
+struct BlockPlace<Rows: View>: View {
+    let id: String
+    let look: BlockSight.Look
+    let sight: BlockSight?
+    @ViewBuilder let rows: Rows
+    var body: some View {
+        if let space = sight?.space(for: id, look) {
+            Color.clear.frame(height: space)
+        } else {
+            let least = sight?.least(for: id, look)
+            rows.onGeometryChange(for: BlockSight.Measured.self) { .init(look: look, height: $0.size.height) } action: { sight?.measured(id, $0) }
+                .frame(minHeight: least, alignment: .top)
+                // What it holds is there now: from here on it is as high as it is.
+                .onGeometryChange(for: BlockSight.Measured?.self) { least == nil ? .init(look: look, height: $0.size.height) : nil } action: { if let now = $0 { sight?.measured(id, now) } }
+        }
     }
 }
 
@@ -77,7 +192,8 @@ struct ConversationRows: View, Equatable {
     nonisolated static func == (a: Self, b: Self) -> Bool {
         a.room != nil && a.room === b.room && a.model === b.model && a.speaker == b.speaker && a.seenID == b.seenID && a.lastAnswer == b.lastAnswer
             && a.now == b.now && a.day == b.day && a.places.count == b.places.count
-            && a.places.allSatisfy { id, p in b.places[id].map { $0.end == p.end && $0.top == p.top } ?? false } && a.block == b.block
+            && a.places.allSatisfy { id, p in b.places[id].map { $0.end == p.end && $0.top == p.top } ?? false }
+            && a.block.id == b.block.id && a.block.version == b.block.version
     }
 
     var body: some View {

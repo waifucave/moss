@@ -4,7 +4,7 @@ import { describe, expect, test } from "bun:test";
 import { MOTION, damping, near, spring, springAt } from "../src/window/conversation/motion";
 import { BLOCK, rowBlocks } from "../src/window/conversation/rowBlocks";
 import { THINKING, ThinkingLine } from "../src/window/conversation/thinkingLine";
-import { WRITTEN, written } from "../src/window/conversation/writtenStep";
+import { WRITTEN, written, writtenWidth } from "../src/window/conversation/writtenStep";
 
 /** How far past its place a bubble swings, as a part of the way it had to go. */
 const swing = (between: number): number => { let least = 0; for (let t = 0; t < 2; t += 0.001) least = Math.min(least, springAt(t, near(between))); return -least; };
@@ -86,22 +86,37 @@ describe("the blocks a conversation is drawn in", () => {
 });
 
 describe("the words of a step while it stands", () => {
-  const all = "Comparing two recipes".length;
-  test("they stand, go letter by letter, come back letter by letter, and stand again; never empty for more than a moment", () => {
+  const all = "Comparing two recipes".length, widths = Array.from({ length: all + 1 }, (_, n) => n * 7 + (n % 3));
+  test("they stand, go letter by letter, come back letter by letter, and stand again; never gone for more than a moment", () => {
     const seen: { at: number; letters: number }[] = [];
-    let t = 0;
-    while (t < 12_000) { const w = written(t, all); seen.push({ at: t, letters: w.letters }); expect(w.next).toBeGreaterThan(0); expect(w.cursor).toBeGreaterThan(0); t += w.next; }
+    for (let t = 0; t < 12_000; t += 1000 / 60) seen.push({ at: t, letters: written(t, all).letters });
     expect(written(WRITTEN.stand - 1, all).letters).toBe(all);
     // One letter at a time while written, two at most while deleted; whole again and again.
     for (let i = 1; i < seen.length; i++) { const by = seen[i]!.letters - seen[i - 1]!.letters; expect(by).toBeLessThanOrEqual(1); expect(by).toBeGreaterThanOrEqual(-2); }
-    let empty = 0;
-    for (let i = 1; i < seen.length; i++) if (seen[i - 1]!.letters === 0) empty = Math.max(empty, seen[i]!.at - seen[i - 1]!.at);
-    expect(empty).toBeLessThan(60);
+    let gone = 0, longest = 0;
+    for (const s of seen) { gone = s.letters === 0 ? gone + 1000 / 60 : 0; longest = Math.max(longest, gone); }
+    expect(longest).toBeLessThan(60);
     expect(seen.filter((s, i) => s.letters === all && seen[i - 1]?.letters === all - 1).length).toBeGreaterThan(3);
   });
-  test("while the words stand almost nothing is due", () => {
-    let n = 0;
-    for (let t = 0; t < WRITTEN.stand; t += written(t, all).next) n++;
-    expect(n).toBeLessThan(30);
+  test("the bubble goes with them in one soft movement: no jump at a letter, and it slows down before it turns", () => {
+    const at = Array.from({ length: 600 }, (_, i) => writtenWidth(i * (1000 / 60), widths)), by = at.slice(1).map((w, i) => w - at[i]!);
+    expect(at[0]).toBe(widths[all]!);
+    const fastest = (WRITTEN.erase / 60) * 7;
+    for (const [i, d] of by.entries()) {
+      expect(Math.abs(d)).toBeLessThan(fastest * 1.3);
+      if (i > 0) expect(Math.abs(d - by[i - 1]!)).toBeLessThan(fastest * 0.45);
+    }
+    // The edge never touches the last letter.
+    for (const [i, w] of at.entries()) expect(widths[written(i * (1000 / 60), all).letters]! - w).toBeLessThan(11);
+    expect(Math.min(...at)).toBeLessThan(widths[4]!);
+    expect(Math.max(...at)).toBeLessThanOrEqual(widths[all]! + 1e-9);
+  });
+  test("while the words stand nothing is due", () => {
+    const { rest } = written(0, all);
+    expect(rest).toBe(WRITTEN.stand - WRITTEN.soft);
+    expect(written(rest + 1, all).rest).toBe(0);
+    // Nothing changes meanwhile, the next time round too.
+    const cycle = WRITTEN.stand + (all / WRITTEN.erase + all / WRITTEN.write) * 1000;
+    for (const from of [0, cycle + WRITTEN.soft + WRITTEN.trail]) for (let t = from; t < cycle * Math.floor(from / cycle) + rest; t += 20) { expect(written(t, all).letters).toBe(all); expect(writtenWidth(t, widths)).toBeCloseTo(widths[all]!, 6); }
   });
 });

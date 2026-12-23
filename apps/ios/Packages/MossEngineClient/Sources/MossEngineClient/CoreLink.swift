@@ -21,9 +21,9 @@ public struct LinkComputer: Sendable, Hashable {
 /// The link's state (`LinkState`).
 public enum LinkState: Sendable, Equatable { case connecting, up, down, unpaired, revoked, closed }
 
-/// A card the core issued for display (`CardView`, an object only the core makes). `card` is what the screen draws, as
-/// the core typed it (every string through its visible-text rule), or nil when the core couldn't read all of it (the
-/// screen then draws "answer this one on your computer"); `handle` is the core's own object, handed back unchanged to
+/// A card the core issued for display (`CardView`, an object only the core makes). `card` is what the screen draws, read from
+/// the very JSON the core checked against its hash (`Card.read`, every string through the core's visible-text rule), or nil
+/// when that is no card at all; `handle` is the core's own object, handed back unchanged to
 /// answer it: the client never builds one.
 public final class ShownCard: @unchecked Sendable {
     public let id: String

@@ -3,6 +3,7 @@
 //! is ignored, a missing or mistyped optional field takes its default, and a value outside its range is brought to the
 //! range (the window to 1 to 8, `scale` to 0.25 to 1, `quality` to 0.05 to 1).
 
+use crate::clip::Clip;
 use crate::input::{parse_input, Input};
 use crate::wire::StreamCodec;
 use serde_json::{Map, Value};
@@ -59,6 +60,10 @@ pub enum Op {
     Bitrate { kbps: u32 },
     Ack { timestamp_us: i64, need_keyframe: bool },
     Input(Input),
+    /// Something the person pasted: on the clipboard before the next input.
+    Clipboard(Clip),
+    /// Answer with a `clipboard` event.
+    ClipboardRead,
     /// Answer with a `permissions` event; reads only, raises no prompt.
     Permissions,
     /// Ask the system for the grants (its prompts), then answer with a `permissions` event. The engine sends it only for a
@@ -136,6 +141,8 @@ pub fn parse_op(payload: &[u8]) -> Result<Op, String> {
             None => Err("ack needs a timestamp".to_string()),
         },
         "input" => parse_input(m).map(Op::Input),
+        "clipboard" => Clip::parse(m).map(Op::Clipboard),
+        "clipboardRead" => Ok(Op::ClipboardRead),
         "stats" => Ok(Op::Stats),
         "shutdown" => Ok(Op::Shutdown),
         other => Err(format!("unknown op {other}")),

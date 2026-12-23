@@ -112,7 +112,7 @@ describe("the door for parts: by capability, never by id (F2)", () => {
   });
 
   test("what the daemon doesn't serve is refused", () => {
-    for (const m of ["models.catalog", "session.changes", "session.createPr"]) {
+    for (const m of ["models.catalog"]) {
       expect(verdict("moss/panel", m)).toMatchObject({ ok: false, owned: true });
     }
   });
@@ -478,6 +478,9 @@ const EXPECTED: Record<string, { needs: string[]; /** Every one of these as well
   "device.relay.set": { needs: ["devices.relay"], gesture: true },
   // The deletion lane: each a press that asks; the engine's sealed card decides.
   "session.delete": { needs: ["sessions.delete"], gesture: true },
+  ...Object.fromEntries(["session.changes", "session.diffLines", "session.branches", "session.tasks", "session.taskSteps", "session.taskOutput"].map((m) => [m, { needs: ["sessions.read", "conversation.read"], gesture: false }])),
+  ...Object.fromEntries(["session.switchBranch", "session.createPr", "session.stopTask", "session.clearTasks"].map((m) => [m, { needs: ["sessions.work"], gesture: true }])),
+  "session.markSeen": { needs: ["sessions.read"], gesture: true },
   "account.delete": { needs: ["data.delete"], gesture: true },
   "account.signIn": { needs: ["data.delete"], gesture: true },
   "account.signOut": { needs: ["data.delete"], gesture: true },
@@ -501,6 +504,7 @@ const EXPECTED: Record<string, { needs: string[]; /** Every one of these as well
   "screen.ask": { needs: ["app.settings"], gesture: true },
   "settings.list": { needs: ["app.settings"], gesture: false },
   "settings.choices": { needs: ["app.settings"], gesture: false },
+  "settings.icon": { needs: ["app.settings"], gesture: false },
   "settings.set": { needs: ["app.settings"], gesture: true },
   "reads.list": { needs: ["app.settings"], gesture: false },
   "reads.deny": { needs: ["app.settings"], gesture: true },
@@ -555,6 +559,17 @@ const WORST: Record<string, Worst> = {
   "session.outputs": "read", // the names of the files in a session's outputs folder
   "session.context": "read", // a session's last measured prompt size against its model's window
   "session.connectors": "read", // counts of the plugin MCP servers a session gets and of those waiting for a sign-in
+  "session.changes": "read", // counts of what a session changed, its repository's name and its pull requests
+  "session.diffLines": "read", // unchanged lines of a file the diff lists, never another file's
+  "session.branches": "read", // the branch names of a session's repository
+  "session.tasks": "read", // what runs beside a session: names, times and states
+  "session.taskSteps": "read", // the titles of one task's tool calls and how each ended
+  "session.taskOutput": "read", // what one background command printed
+  "session.switchBranch": "user's permission press", // git's own switch in the session's folder, which loses nothing: refused where it can't carry the changes, and while an agent works there
+  "session.createPr": "user's permission press", // pushes the session's branch and makes its pull request with the person's GitHub sign-in: their own press on Create PR
+  "session.stopTask": "harmless change", // stops a background command or an agent the session started; the session goes on
+  "session.clearTasks": "harmless change", // takes finished tasks out of a list; nothing is deleted
+  "session.markSeen": "harmless change", // the person's own place in the list of changed files
   "ui.set": "harmless change", // appearance and notification choices, the settings part's own, nothing that runs code
   "plugin.settings.get": "read", // a key's value never: only whether one is set
   "plugin.settings.set": "sealed card", // a setting a host, env, args, hook or backend takes from cards; a key is refused (noSecret, and main looks the kind up); the rest are plain
@@ -604,6 +619,7 @@ const WORST: Record<string, Worst> = {
   "screen.ask": "user's permission press", // asks macOS for the two grants (its own prompts): the person's own press on Allow… in Settings
   "settings.list": "read", // every environment's settings entries; a key only as set
   "settings.choices": "read", // a long choice list (the models) of one environment
+  "settings.icon": "read", // an app's icon on its row, a small picture
   "settings.set": "user's permission press", // one entry of the one settings list, the person's own press in Settings; the engine holds it to the entry's rule, and a raise to Fully automatic needs the page's confirmation (confirmed)
   "reads.list": "read", // the files bots and coding sessions may not read, as the person wrote them
   "reads.deny": "harmless change", // one more place kept from them
@@ -694,6 +710,12 @@ function paramsFor(method: string, part: string, tokens: PickTokens, cap = ""): 
     case "session.outputs":
     case "session.context":
     case "session.connectors":
+    case "session.changes":
+    case "session.diffLines":
+    case "session.branches":
+    case "session.tasks":
+    case "session.taskSteps":
+    case "session.taskOutput":
       // A bot's conversation for a holder of conversation.read, a code session for any other.
       return { id: cap === "conversation.read" ? "b_alpha" : "s_code" };
     default:
@@ -702,7 +724,7 @@ function paramsFor(method: string, part: string, tokens: PickTokens, cap = ""): 
 }
 
 describe("the one settings list (G1) on the door", () => {
-  const SETTINGS_CALLS = ["settings.list", "settings.choices", "settings.set", "reads.list", "reads.deny", "reads.remove"] as const;
+  const SETTINGS_CALLS = ["settings.list", "settings.choices", "settings.icon", "settings.set", "reads.list", "reads.deny", "reads.remove"] as const;
   const LEVEL = { id: "computer.level", value: "ask-risky", choices: [{ value: "read-only", title: "Read only" }, { value: "ask-risky", title: "Ask before risky actions" }, { value: "automatic", title: "Fully automatic", confirm: true }] };
   /** The settings part's call, with the engine's list answering `settings.list` and main's question answering `answer`. */
   function settingsRoute(o: { part?: string; caps?: string[]; method: string; params: unknown; answer?: boolean; noDialog?: boolean }) {
@@ -716,19 +738,19 @@ describe("the one settings list (G1) on the door", () => {
     return { r, sent, asked, logs };
   }
 
-  test("the bundled settings part reaches settings.list, settings.choices, settings.set and the read rules", async () => {
+  test("the bundled settings part reaches settings.list, settings.choices, settings.icon, settings.set and the read rules", async () => {
     expect(SETTINGS_PART).toBe("moss/settings");
     expect([...SETTINGS_LIST_CALLS].sort()).toEqual([...SETTINGS_CALLS].sort());
     for (const m of SETTINGS_CALLS) expect([m, needsOf(TREE_CALLS[m]!, {})]).toEqual([m, ["app.settings"]]);
     expect([TREE_CALLS["settings.list"]!.disposition, TREE_CALLS["settings.choices"]!.disposition, TREE_CALLS["settings.set"]!.disposition]).toEqual(["read", "read", "gesture"]);
-    for (const [m, params] of [["settings.list", {}], ["settings.choices", { computer: "Studio", list: "models" }], ["settings.set", { computer: "Studio", id: "ui.appearance", value: "dark" }], ["reads.list", {}], ["reads.deny", { rule: "~/Private" }], ["reads.remove", { rule: "Read(~/Private/**)" }]] as const) {
+    for (const [m, params] of [["settings.list", {}], ["settings.choices", { computer: "Studio", list: "models" }], ["settings.icon", { computer: "Studio", id: "opensky:com.example.notebook" }], ["settings.set", { computer: "Studio", id: "ui.appearance", value: "dark" }], ["reads.list", {}], ["reads.deny", { rule: "~/Private" }], ["reads.remove", { rule: "Read(~/Private/**)" }]] as const) {
       const { r, sent } = settingsRoute({ method: m, params });
       await routeCall(r);
       expect([m, sent.at(-1)?.method]).toEqual([m, m]);
     }
   });
 
-  test("an installed plugin holding app.settings is refused settings.list, settings.choices and settings.set; nothing reaches the app's connection", async () => {
+  test("an installed plugin holding app.settings is refused settings.list, settings.choices, settings.icon and settings.set; nothing reaches the app's connection", async () => {
     for (const m of SETTINGS_CALLS) {
       const { r, sent } = settingsRoute({ part: "acme-settings", method: m, params: { computer: "Studio", id: "computer.level", value: "automatic", confirmed: true, list: "models" } });
       expect([m, await routeCall(r).then(() => "ok", (e: Error) => e.message)]).toEqual([m, `${m} is MOSS's own Settings page's`]);
@@ -846,14 +868,14 @@ describe("the door, table by table: what each entry needs, with what press", () 
   test("no test or table names a bundled id to allow a call: the bundled parts pass by the capabilities their manifests list", async () => {
     // Every call each bundled part makes today, from its own manifest's capabilities.
     const makes: Record<string, string[]> = {
-      [SETTINGS_PART]: ["settings.list", "settings.choices", "settings.set", "reads.list", "reads.deny", "reads.remove", "device.rename", "ui.settings", "ui.set", "plugin.setEnabled", "plugin.logs", "plugin.list", "plugin.ui", "account.status", "tool.permissions", "tool.setPermission", "tool.setAvailability", "point.active.list", "point.active.set", "computer.list", "account.delete", "home.erase", "account.signIn", "account.signOut", "screen.permissions", "screen.ask", "cli.path.get", "cli.path.set"],
+      [SETTINGS_PART]: ["settings.list", "settings.choices", "settings.icon", "settings.set", "reads.list", "reads.deny", "reads.remove", "device.rename", "ui.settings", "ui.set", "plugin.setEnabled", "plugin.logs", "plugin.list", "plugin.ui", "account.status", "tool.permissions", "tool.setPermission", "tool.setAvailability", "point.active.list", "point.active.set", "computer.list", "account.delete", "home.erase", "account.signIn", "account.signOut", "screen.permissions", "screen.ask", "cli.path.get", "cli.path.set"],
       [PLUGINS_PART]: ["plugin.install", "plugin.remove", "plugin.get", "plugin.settings.get", "plugin.settings.set", "ui.pick", "ui.secret", "plugin.logs", "notify.setMuted", "computer.list", "command.list"],
       [BOT_EDITOR_PART]: ["bot.setUserLayer", "models.list", "plugin.list", "plugin.ui", "ui.secret", "ui.settings"],
       [CONVERSATION_PART]: ["archive.history", "session.resend", "conversation.messageAction"],
       [SHELL_PART]: ["account.status", "computer.list", "agent.backends", "agent.start", "ui.pick"],
       "moss/sidebar": ["agent.listOutside", "agent.adoptOutside", "account.status", "computer.list", "session.delete"],
-      "moss/panel": ["session.outputs", "session.context", "session.connectors", "computer.list"],
-      "moss/panel-diff": ["session.diff"],
+      "moss/panel": ["session.outputs", "session.context", "session.connectors", "computer.list", "session.changes", "session.branches", "session.switchBranch", "session.createPr", "session.tasks", "session.taskSteps", "session.taskOutput", "session.stopTask", "session.clearTasks"],
+      "moss/panel-diff": ["session.diff", "session.diffLines", "session.markSeen"],
       "moss/archive": ["archive.list", "archive.history"],
     };
     for (const [part, methods] of Object.entries(makes)) for (const m of methods) expect([part, m, verdict(part, m, paramsFor(m, part, new PickTokens(), part === BOT_EDITOR_PART ? "bots.edit" : part === SHELL_PART ? "sessions.start" : "")).ok]).toEqual([part, m, true]);

@@ -12,6 +12,7 @@ public struct ConversationScreen: View {
     @Environment(\.conversationScrollBy) private var scrollBy
     @Environment(\.botControls) private var botControls
     @Environment(\.sessionControls) private var sessionControls
+    @Environment(\.dynamicTypeSize) private var typeSize
     @State private var edges = TranscriptEdges()
     @Environment(\.colorScheme) private var scheme
     private struct Portrait: Equatable {
@@ -41,6 +42,9 @@ public struct ConversationScreen: View {
     /// Until when nothing makes room: the conversation is on its way to its end from further up.
     @State private var gliding = 0.0
     @State private var rows = RowBlocks()
+    @State private var sight = BlockSight()
+    /// VoiceOver goes through every row there is: then all of them are.
+    @Environment(\.accessibilityVoiceOverEnabled) private var voiceOver
     @State private var replyTurn = ReplyTurn()
     /// An answer that finished while the person was reading further up.
     @State private var unseenAnswer = false
@@ -52,6 +56,16 @@ public struct ConversationScreen: View {
     }
 
     public init(model: ConversationModel, cards: CardsModel) { self.model = model; self.cards = cards }
+
+    private func showWhole(_ id: String, _ proxy: ScrollViewProxy, _ animation: Animation?) {
+        // At the largest text it may be taller than the screen: it is read from its question down.
+        guard !typeSize.isAccessibilitySize else { return }
+        Task { @MainActor in
+            await FrameClock.presented()
+            guard !userScrolling else { return }
+            withAnimation(animation) { proxy.scrollTo(id, anchor: .bottom) }
+        }
+    }
 
     /// The bot, in a bot's conversation: it has its own top (its face and name), and the system bar is hidden there.
     private var topBot: Bot? {
@@ -118,7 +132,7 @@ public struct ConversationScreen: View {
         let lastAnswer = model.kind == .codingSession ? model.messages.last { $0.role == .agent || $0.role == .bot }?.id : nil
         let seenID = model.seenMessageID
         let places = bubblePlaces()
-        let messages = model.messages, day = Calendar.current.ordinality(of: .day, in: .era, for: Date()) ?? 0
+        let messages = model.messages, blocks = rows.of(messages, whole: topBot == nil), day = Calendar.current.ordinality(of: .day, in: .era, for: Date()) ?? 0
         let portrait = topBot.map { Portrait(look: BotFaceView.look(name: $0.name, face: $0.face), dark: scheme == .dark) }
         ScrollViewReader { proxy in
           // Drawn once the first page and the waiting cards are both in, so it opens at its real bottom: a card that
@@ -143,18 +157,23 @@ public struct ConversationScreen: View {
                     if model.messages.isEmpty, model.errorText == nil {
                         Text(emptyText).font(.footnote).foregroundStyle(.secondary).frame(maxWidth: .infinity).padding(.top, 40)
                     }
-                    ForEach(rows.of(messages, whole: topBot == nil)) { block in
+                    ForEach(blocks) { block in
+                        let seen = seenID != nil && (block.before?.id == seenID || block.rows.contains { $0.id == seenID }) ? seenID : nil
+                        BlockPlace(id: block.id, look: .init(version: block.version, seen: seen, last: block.rows.contains { $0.id == lastAnswer } ? lastAnswer : nil, day: day),
+                                   sight: topBot == nil || !BlockSight.isOn || voiceOver ? nil : sight) {
                         ConversationRows(block: block, model: model, speaker: speaker, room: topBot == nil ? nil : room,
                                          places: topBot == nil ? [:] : inSight(block, places),
-                                         seenID: seenID != nil && (block.before?.id == seenID || block.rows.contains { $0.id == seenID }) ? seenID : nil,
+                                         seenID: seen,
                                          lastAnswer: lastAnswer, now: nowOverride, day: day) { f, m in
                             Task { if let url = await model.fetchReplyFile(f, in: m) { shareFile = ShareFile(url: url) } }
                         }
                         .equatable()
+                        }
                     }
                     let pending = waitingCards
                     ForEach(pending) { card in
-                        CardView(card: card, in: cards)
+                        CardView(card: card, in: cards, accent: CardPalette.customPin(topBot?.face?.color) ?? replyInterface.accent)
+                            .environment(\.cardOpened) { showWhole(card.id == pending.last?.id ? "end" : card.id, proxy, movement) }
                             .padding(.top, card.id == pending.first?.id ? ChatRhythm.extra(after: model.messages.last?.role, before: .bot) : 0)
                             .id(card.id)
                     }
@@ -163,8 +182,8 @@ public struct ConversationScreen: View {
                     }
                     if writing {
                         HStack {
-                            if let topBot {
-                                ThinkingBubble(step: model.stepLine ?? "Thinking", room: room, accent: CardPalette.botAccent(name: topBot.name, face: topBot.face))
+                            if topBot != nil {
+                                ThinkingBubble(step: model.stepLine ?? "Thinking", room: room)
                                     .modifier(Arrives(room.awake && !reduceMotion && !Motion.stillForTests))
                                     .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { room.measured(ChatRoom.thinking, $0) }
                                     .onAppear { room.thinks = true }.onDisappear { room.thinks = false }
@@ -221,6 +240,8 @@ public struct ConversationScreen: View {
                 .background {
                     if sessionControls?.row.codingProject != nil {
                         Color(uiColor: .systemBackground).ignoresSafeArea(edges: .top)
+                    } else if sessionControls != nil {
+                        SessionTitleGround()
                     }
                 }
             }
@@ -232,6 +253,11 @@ public struct ConversationScreen: View {
             .simultaneousGesture(TapGesture().onEnded { NotificationCenter.default.post(name: ComposerView.closeRequest, object: nil) })
             .scrollDismissesKeyboard(.interactively)
             .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { room.sight = $0 }
+            .onScrollGeometryChange(for: BlockSight.Shown.self) {
+                .init(above: $0.contentSize.height - $0.contentOffset.y - $0.containerSize.height, height: $0.containerSize.height, width: $0.containerSize.width)
+            } action: { _, now in sight.shows(now) }
+            .onChange(of: blocks.map(\.id), initial: true) { sight.holds(blocks) }
+            .onChange(of: typeSize) { sight.forget() }
             // Keep the reading position through safe-area changes. Only scrolling can leave the end.
             .onScrollGeometryChange(for: Bool.self) { $0.chatAtEnd } action: { _, end in
                 guard end || userScrolling else { return }
@@ -265,6 +291,8 @@ public struct ConversationScreen: View {
                 leftInitialPosition = false
                 atEnd = false
                 let row = model.messages.first { $0.id == target }?.rowID ?? target
+                sight.want(rows.of(model.messages, whole: topBot == nil).first { $0.rows.contains { $0.rowID == row } }?.id)
+                await FrameClock.presented()
                 proxy.scrollTo(row, anchor: .top)
                 await FrameClock.presented()
                 if !Task.isCancelled { proxy.scrollTo(row, anchor: .top) }
@@ -308,6 +336,10 @@ public struct ConversationScreen: View {
                 if followsEnd {
                     withAnimation(following) { proxy.scrollTo("end", anchor: .bottom) }
                 }
+            }
+            // A small card (`AccessCard`) that comes in at the end stands wholly over the message field: its answers are never behind it.
+            .onChange(of: waitingCards.last.flatMap { $0.about == nil ? nil : $0.id }, initial: true) { _, small in
+                if small != nil, atEnd, !startsAtTop, scrollTarget == nil { showWhole("end", proxy, nil) }
             }
             // A card that opens a cut list is shown from its top: the view keeps its bottom in view when content grows (iOS 27),
             // which would put the list's end on screen at once with its middle never seen. From the card's top the list is
@@ -365,7 +397,6 @@ public struct ConversationScreen: View {
                         // Keep VoiceOver on the actual bar after the multiline editor folds.
                         .contentShape(.accessibility, Rectangle())
                         .accessibilityIdentifier("chrome-composer")
-                        .railBaseline("bottom")
                         #if DEBUG
                         .background { if KeyboardTrace.shared.enabled { KeyboardMarker(composer: true) } }
                         #endif

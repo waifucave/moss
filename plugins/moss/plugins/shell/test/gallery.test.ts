@@ -221,7 +221,7 @@ describe("the gallery", () => {
     expect(approval.querySelectorAll('iframe[data-moss-sealed^="button:"]').length).toBe(3);
     expect(approval.querySelector(".cl-composer__pill")).not.toBeNull(); // the level, a label now
     // The code side folds the session's work into one summary line.
-    expect(frame("code").querySelector(".cl-conv-tools__sentence")?.textContent).toBe("Ran a command, made 2 edits, and 3 more");
+    expect(frame("code").querySelector(".cl-conv-tools__sentence")?.textContent).toBe("Ran 2 commands, made 2 edits, and 2 more");
     // The Files panel is the session's folder, named in its header with the computer that holds it.
     expect(frame("files").querySelector(".cl-panel__head .cl-files-title")?.getAttribute("aria-label")).toBe("Files in moss, on Studio");
   });

@@ -34,6 +34,8 @@ final class FrameTimes: NSObject {
         came.removeFirst()
         longest.append(Int((frames.filter { $0.at > first && $0.at - $0.took < first + Self.watched }.map(\.took).max() ?? 0) * 1000))
         print("IW longest frame of arrival \(longest.count): \(longest.last!) ms")
+        // For whoever measures without a console (`Scripts/pictures.sh`).
+        try? longest.map(String.init).joined(separator: " ").write(to: FileManager.default.temporaryDirectory.appendingPathComponent("moss-frame-times"), atomically: true, encoding: .utf8)
         if longest.count == Self.most { link?.invalidate(); link = nil }
     }
 }

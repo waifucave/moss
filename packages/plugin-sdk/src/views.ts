@@ -38,7 +38,18 @@ export type SessionView = {
   effort?: string;
   root?: string;
   branch?: string;
+  repository?: string;
   changes?: number;
+  added?: number;
+  removed?: number;
+  prs?: {
+    number: number;
+    repo: string;
+    title: string;
+    url: string;
+    state: "open" | "draft" | "merged" | "closed";
+    checks?: "running" | "passed" | "failed";
+  }[];
   routine?: string;
   shellMode?: string;
   attachedComputer?: string;
@@ -309,12 +320,14 @@ export type CardMeta = {
   ownedBy?: string[];
   origin: "user" | "bot" | "routine" | "task-notification" | "agent" | "plugin" | "peer";
   subject?: "routine-level" | "computer-level" | "device-add" | "device-revoke" | "main-computer" | "plugin-load" | "dev-folder" | "repo-trust" | "saved-rule" | "connector-permission" | "computer-create" | "computer-resize" | "computer-delete" | "agent-unsandboxed" | "core-setting" | "answer-key-rotate" | "peer-answer-key" | "answer-key-lost" | "agent-adapter" | "bot-provider" | "plugin-remove" | "plugin-setting-host" | "plugin-sign-out" | "plugin-index-remove" | "plugin-update" | "plugin-confirm-adult" | "home-copy" | "account-delete" | "session-delete" | "bot-delete" | "home-erase";
+  access?: "app" | "foreground";
   issuedAt: number;
   expiresAt: number | null;
   options: {
     id: string;
     kind: "approve" | "deny";
     remember?: "always";
+    more?: true;
   }[];
 };
 

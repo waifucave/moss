@@ -66,6 +66,7 @@ internal class FakeHostSettings(name: String, now: Long) {
                 json("id" to x.id, "name" to json("en" to x.name), "state" to if (x.enabled) "running" else "off", "enabled" to x.enabled, "source" to x.source,
                     "labels" to list(if (x.model) listOf("Model") else emptyList()), "reason" to x.reason)
             }))
+            "settings.icon" -> answer("png" to if (id == "opensky:com.example.notebook") SampleData.APP_ICON_PNG else JSONObject.NULL)
             "plugin.setEnabled" -> { (plugin ?: throw SettingsRefused("$id isn't installed")).enabled = p.getBoolean("enabled"); answer("applied" to true) }
             "plugin.remove" -> {
                 if (plugin == null || p.opt("card") != true) throw SettingsRefused("$id isn't installed")

@@ -27,7 +27,7 @@ export function SettingsCards() {
             <Card.Field name="title" lines={2} />
             <Card.Field name="what" />
             {/* A device's add card draws its rows with its words (one frame); every other card's rows are its own field. */}
-            {c.subject === "device-add" ? null : <Card.Field name="detail" lines={8} />}
+            {c.subject === "device-add" ? null : <><Card.Field name="detail" lines={8} /><Card.Field name="reason" lines={2} /></>}
             <div className="cl-settings__card-buttons">
               {c.options.map((o) => (o.kind === "approve" ? <Card.Approve key={o.id} option={o.id} /> : <Card.Deny key={o.id} option={o.id} />))}
             </div>

@@ -72,7 +72,8 @@ final class ChatRoom {
     @ObservationIgnored var thinkingSize = CGSize.zero
     @ObservationIgnored var thinks = false
     /// The letters of its step that are there now.
-    @ObservationIgnored var thinkingWords = ""
+    @ObservationIgnored var thinkingWords: String { thinkingWriting?.there ?? "" }
+    @ObservationIgnored weak var thinkingWriting: Writing?
     /// The text field, on the screen.
     @ObservationIgnored var field = CGRect.zero
     /// How high the conversation's part of the screen is.

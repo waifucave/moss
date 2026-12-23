@@ -215,8 +215,8 @@ export interface PluginServerValues {
   setting(key: string): string | undefined;
   secret(key: string): string | undefined;
   secretFiles: PluginSecretFiles;
-  /** Its plugin's helper (§5.2): `${helperSocket}` and `${helperData}`. Absent for a plugin that brings none. */
-  helper?: { socket: string; data: string };
+  /** Its plugin's helper (§5.2): `${helperSocket}`, `${helperData}` and `${helperName}`. Absent for a plugin that brings none. */
+  helper?: { socket: string; data: string; name: string };
 }
 
 /** `pluginStdioMcpServer` with the entry's placeholders filled; a missing setting or secret throws (a server never

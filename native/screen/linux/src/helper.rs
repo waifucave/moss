@@ -2,6 +2,7 @@
 //! through `wayland`). Everything
 //! the helper reads or sends is for a watch the engine asked for; with none running it takes no input.
 
+use crate::clipboard::Clipboard;
 use crate::encoder;
 use crate::input::SharedInput;
 use crate::out;
@@ -9,11 +10,13 @@ use crate::session::Session;
 use crate::stream::{self, StreamHandle};
 use crate::wayland::Wayland;
 use crate::x11;
+use moss_screen_core::clip;
 use moss_screen_core::control::{parse_op, restore_token, Op};
 use moss_screen_core::events::{DisplayList, ErrorMessage, Event, EncoderList, Permissions, Ready, StopReason};
 use moss_screen_core::input::Injector;
 use moss_screen_core::wire::{WireReader, TYPE_CONTROL};
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::time::{Duration, Instant};
 
 static TERM: AtomicBool = AtomicBool::new(false);
 
@@ -27,6 +30,9 @@ struct Helper {
     stream: Option<StreamHandle>,
     /// The Wayland path (a portal session and PipeWire), used when the session is Wayland.
     wayland: Wayland,
+    /// X11's; a Wayland desktop lets no program without a window at it.
+    clipboard: Option<Clipboard>,
+    clipboard_looked: Instant,
 }
 
 /// Runs until the engine closes stdin, sends `shutdown`, or the process is told to end. Never returns.
@@ -39,14 +45,15 @@ pub fn run(session: Session) -> ! {
         libc::sigaction(libc::SIGINT, &sa, std::ptr::null_mut());
     }
     // No `responsible`: that field is macOS's, and the engine takes a `ready` without it as a helper that has no grants to report.
-    out::event(&Ready::event_video(std::process::id(), encoder::ready_video()));
-    let mut h = Helper { session, injector: None, stream: None, wayland: Wayland::new() };
+    out::event(&Ready::event_video(std::process::id(), encoder::ready_video(), session == Session::X11));
+    let mut h = Helper { session, injector: None, stream: None, wayland: Wayland::new(), clipboard: (session == Session::X11).then(Clipboard::new), clipboard_looked: Instant::now() };
     let mut reader = WireReader::new();
     let mut buf = vec![0u8; 65536];
     loop {
         if TERM.load(Ordering::SeqCst) {
             h.shutdown();
         }
+        h.look_at_clipboard();
         let mut pfd = libc::pollfd { fd: 0, events: libc::POLLIN, revents: 0 };
         let r = unsafe { libc::poll(&mut pfd, 1, 200) };
         if r < 0 {
@@ -105,6 +112,10 @@ impl Helper {
                     return;
                 }
                 self.end_stream(StopReason::Restarted);
+                // What is there from now on is not a change.
+                if let Some(c) = &mut self.clipboard {
+                    c.changed();
+                }
                 match stream::start(&sop) {
                     Ok(handle) => self.stream = Some(handle),
                     Err(why) => {
@@ -158,7 +169,31 @@ impl Helper {
                     }
                 }
             }
+            Op::Clipboard(clip) => {
+                if !self.clipboard.as_mut().is_some_and(|c| c.write(&clip)) {
+                    out::event(&ErrorMessage::event("the clipboard couldn't be written"));
+                }
+            }
+            Op::ClipboardRead => {
+                if let Some(c) = &mut self.clipboard {
+                    c.read();
+                }
+            }
             Op::Shutdown => self.shutdown(),
+        }
+    }
+
+    /// What was asked of the clipboard and is there now; and, twice a second while a stream runs, whether someone changed it.
+    fn look_at_clipboard(&mut self) {
+        let Some(c) = &mut self.clipboard else { return };
+        if let Some(read) = c.take() {
+            out::event(&clip::event(read));
+        }
+        if self.stream.as_ref().is_some_and(|s| !s.finished()) && self.clipboard_looked.elapsed() >= Duration::from_millis(500) {
+            self.clipboard_looked = Instant::now();
+            if c.changed() {
+                out::event(&Event::ClipboardChanged);
+            }
         }
     }
 
@@ -177,6 +212,8 @@ impl Helper {
             Op::Ack { timestamp_us, need_keyframe } => w.ack(timestamp_us, need_keyframe),
             Op::Stats => w.stats(),
             Op::Input(input) => w.input(&input),
+            // Not offered there (`ready`).
+            Op::Clipboard(_) | Op::ClipboardRead => {}
             Op::Shutdown => self.shutdown(),
         }
     }

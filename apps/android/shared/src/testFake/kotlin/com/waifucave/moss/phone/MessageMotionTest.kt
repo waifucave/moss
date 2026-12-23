@@ -166,22 +166,28 @@ class ComingAnswerTest {
         assertEquals(listOf(true, false), model.messages.map { it.sent })
     }
 
-    /** The words of a step while it stands: they go letter by letter, come back letter by letter, and are never gone for more than a moment. */
+    /** The words of a step while it stands: they go letter by letter, come back letter by letter, and are never gone for more than a moment.
+     *  The bubble goes with them in one soft movement. */
     @Test fun theWordsOfAStepAreDeletedAndWrittenAgainWhileItStands() {
         val all = WrittenStep.ends("Comparing two recipes").size
         assertEquals(21, all)
         assertEquals(all, WrittenStep.at(WrittenStep.STAND - 1, all).letters)
-        val seen = ArrayList<Pair<Double, Int>>()
-        var t = 0.0
-        while (t < 12_000) { val w = WrittenStep.at(t, all); assertTrue(w.next > 0 && w.cursor > 0); seen.add(t to w.letters); t += w.next }
-        val steps = seen.zipWithNext { a, b -> b.second - a.second }
-        assertTrue(steps.all { it in -2..1 })
-        assertTrue(seen.zipWithNext().filter { it.first.second == 0 }.all { (a, b) -> b.first - a.first < 60 })
-        assertTrue(seen.zipWithNext().count { (a, b) -> a.second == all - 1 && b.second == all } > 3)
-        var looks = 0
-        t = 0.0
-        while (t < WrittenStep.STAND) { t += WrittenStep.at(t, all).next; looks++ }
-        assertTrue("almost nothing is due while they stand", looks < 30)
+        val frame = 1000.0 / 60
+        val pairs = (0 until 720).map { WrittenStep.at(it * frame, all).letters }.zipWithNext()
+        assertTrue(pairs.all { (a, b) -> b - a in -2..1 })
+        assertTrue(pairs.count { (a, b) -> a == all - 1 && b == all } > 3)
+        assertTrue("never gone for more than a moment", pairs.windowed(3).none { w -> w.all { it.first == 0 && it.second == 0 } })
+        assertEquals("nothing is due while they stand", WrittenStep.STAND - WrittenStep.SOFT, WrittenStep.at(0.0, all).rest, 1e-9)
+
+        val widths = FloatArray(all + 1) { it * 7f + it % 3 }
+        val at = (0 until 720).map { WrittenStep.width(it * frame, widths) }
+        val by = at.zipWithNext { a, b -> b - a }
+        val fastest = (WrittenStep.ERASE / 60 * 7).toFloat()
+        assertEquals(widths[all], at[0], .001f)
+        assertTrue(by.all { kotlin.math.abs(it) < fastest * 1.3f })
+        assertTrue("no jump at a letter, and it slows down before it turns", by.zipWithNext().all { (a, b) -> kotlin.math.abs(b - a) < fastest * .45f })
+        assertTrue(at.min() < widths[4])
+        assertTrue("the edge never touches the last letter", at.withIndex().all { (i, w) -> widths[WrittenStep.at(i * frame, all).letters] - w < 11 })
         // One letter, whatever it is made of.
         assertEquals(3, WrittenStep.ends("a\u0301bc").size)
     }
@@ -203,7 +209,7 @@ class ComingAnswerTest {
  */
 @RunWith(ParameterizedRobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
-@Config(sdk = [35], qualifiers = "w412dp-h915dp-xxhdpi")
+@Config(sdk = [35], qualifiers = "w412dp-h915dp-mdpi")
 class MessageMotionFilm(private val dark: Boolean) {
     companion object {
         @JvmStatic
@@ -237,8 +243,10 @@ class MessageMotionFilm(private val dark: Boolean) {
         compose.onNodeWithText(said[2]).assertIsDisplayed()
     }
 
-    /** A step that stands for ten seconds, the next one, and the answer in the middle of its words; nothing above it moves meanwhile. */
+    /** A step that stands for ten seconds, the next one, and the answer in the middle of its words; nothing above it moves meanwhile. A long
+     *  film: only its lower half is kept. */
     @Test fun filmOfAStepThatStands() = played("step") { c, s, now ->
+        lower = true
         play(500) { c.hear(s, ChatMessage("mine", MessageRole.user, "Yes, a spring onion", now, sent = true)) }
         play(1_300) { c.startTurn(s) }
         play(1_200) { c.step(s, "Searching for what goes with fried rice") }
@@ -257,12 +265,16 @@ class MessageMotionFilm(private val dark: Boolean) {
     }
 
     private val frames = ArrayList<Bitmap>()
+    private var lower = false
     private fun play(ms: Int, first: () -> Unit) {
         compose.runOnUiThread(first)
         repeat(ms / 33) {
             compose.mainClock.advanceTimeBy(33)
             val whole = compose.onRoot().captureToImage().asAndroidBitmap()
-            frames.add(Bitmap.createScaledBitmap(whole, WIDE, HIGH, true))
+            frames.add(if (lower) Bitmap.createBitmap(whole, 0, whole.height - HIGH, whole.width, HIGH) else Bitmap.createScaledBitmap(whole, WIDE, HIGH, true))
+            // What a capture leaves outside the heap goes only with a collection, which a film wouldn't live to see by itself.
+            whole.recycle()
+            if (frames.size % 40 == 0) System.gc()
         }
     }
 
@@ -287,9 +299,10 @@ class MessageMotionFilm(private val dark: Boolean) {
         // A long film goes over several sheets.
         val parts = frames.chunked(SHEET)
         parts.forEachIndexed { n, part ->
-            val sheet = Bitmap.createBitmap(ROW * WIDE, (part.size + ROW - 1) / ROW * HIGH, Bitmap.Config.ARGB_8888)
+            val wide = part.first().width
+            val sheet = Bitmap.createBitmap(ROW * wide, (part.size + ROW - 1) / ROW * HIGH, Bitmap.Config.ARGB_8888)
             val canvas = Canvas(sheet)
-            part.forEachIndexed { i, f -> canvas.drawBitmap(f, (i % ROW * WIDE).toFloat(), (i / ROW * HIGH).toFloat(), null); f.recycle() }
+            part.forEachIndexed { i, f -> canvas.drawBitmap(f, (i % ROW * wide).toFloat(), (i / ROW * HIGH).toFloat(), null); f.recycle() }
             val name = "moss-$name-film-${if (dark) "dark" else "light"}${if (parts.size > 1) "-${n + 1}" else ""}.png"
             File(out, name).outputStream().use { sheet.compress(Bitmap.CompressFormat.PNG, 100, it) }
             sheet.recycle()

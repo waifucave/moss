@@ -140,8 +140,17 @@ export const CardOption = z.object({
   kind: z.enum(["approve", "deny"]),
   label: Text,
   remember: z.enum(["always"]).optional(),
+  /** Drawn behind the card's "More options" control, never beside its first answer. A client that doesn't know the mark
+   *  draws the option as any other. */
+  more: z.literal(true).optional(),
 });
 export type CardOption = z.infer<typeof CardOption>;
+
+/** What a card about an app asks for (`opensky/access`): one app (the person's own browser counts as one), or the person's
+ *  own mouse and keyboard. Its answers are kept by the engine per environment and shown in Settings. */
+export const ACCESS_KINDS = ["app", "foreground"] as const;
+export const AccessKind = z.enum(ACCESS_KINDS);
+export type AccessKind = z.infer<typeof AccessKind>;
 
 /** Who a card is for and where it came from, without its text: what a plugin with `approvals` hears. */
 export const CardMeta = z.object({
@@ -161,11 +170,15 @@ export const CardMeta = z.object({
    *  cards its own page raised (Settings places the ones it started) reads it to know which are its to place. Absent on any other
    *  card, and on a card an older engine sent: then nothing is read from it. */
   subject: ChangeSubject.optional(),
+  /** The card asks whether a bot or an agent may use an app, or the mouse and keyboard: a small card of its own shape (the app's
+   *  icon, one question, "More options"). Its kind is `tool`, so a client that doesn't know the mark draws a tool card. */
+  access: AccessKind.optional(),
   issuedAt: Timestamp,
   /** Set when the turn's origin isn't the user's: denied then, 10 minutes after it was issued (§5.5). */
   expiresAt: Timestamp.nullable(),
-  /** The options' ids and kinds, and which one is "always", so a plugin can place each button; never their labels. */
-  options: z.array(CardOption.pick({ id: true, kind: true, remember: true })).max(8),
+  /** The options' ids and kinds, which one is "always" and which sit behind "More options", so a plugin can place each button; never
+   *  their labels. */
+  options: z.array(CardOption.pick({ id: true, kind: true, remember: true, more: true })).max(8),
 });
 export type CardMeta = z.infer<typeof CardMeta>;
 
@@ -191,6 +204,22 @@ export const TreeTransferParams = z.strictObject({
 });
 export type TreeTransferParams = z.infer<typeof TreeTransferParams>;
 
+/** How the engine describes a card to a screen that knows nothing about its kind, so any app can draw it in plain words with no
+ *  list of its own: `ask`, the one sentence of what is being asked ("Cook wants to start OpenCode on Beta"); `labels`, a heading
+ *  for each field the card carries, by the field's name; `always`, one line for what the "always" answer would keep ("Always:
+ *  Cook may start OpenCode on Beta"), only on a card that offers one; `said`, the fields those sentences already say in full,
+ *  which a screen may keep behind its "show everything" instead of repeating them. Written by the broker alone, from the same
+ *  request the fields come from, and inside the card's hash. Never on a card that binds a call (`binds`): the computer that
+ *  holds the call rebuilds that card from its own tables, and an older one doesn't know this. A screen without it (an older
+ *  engine, a bound card) draws the fields under its own headings. */
+export const CardSay = z.object({
+  ask: sealed(1000),
+  labels: z.record(utf16(64, 1), sealed(80)),
+  always: sealed(1000).optional(),
+  said: z.array(utf16(64, 1)).max(32),
+});
+export type CardSay = z.infer<typeof CardSay>;
+
 /** The whole card, for the app's main process and the native iOS app only. `hash` is SHA-256 over
  *  `cardHashInput(card)`; a signed answer covers it. */
 export const Card = CardMeta.extend({
@@ -199,8 +228,11 @@ export const Card = CardMeta.extend({
   binds: CallBinding.optional(),
   fields: z.partialRecord(CardFieldName, SealedValue),
   options: z.array(CardOption).min(1).max(8),
+  /** With `access`: the id of the app's row in Settings, for its icon (`settings.icon` on the card's `computer`). */
+  accessRow: utf16(300, 1).optional(),
   /** A plugin OK covers the plugin and its children, with a checkbox per child (§5.1). */
   children: z.array(z.object({ id: OkCheckboxId, label: Text, checked: z.boolean() })).max(MAX_CHILD_PLUGINS + 1).optional(),
+  say: CardSay.optional(),
 });
 export type Card = z.infer<typeof Card>;
 
@@ -254,9 +286,9 @@ export function cardHashInput(card: Omit<Card, "hash"> | Card): string {
 /** What a card says, apart from where and when it was shown: its kind, the change or call it approves, its sealed
  *  fields and its options (review N1). A receiver that takes a signed answer as proof rebuilds its own card for the
  *  call from its built-in tables and compares this, so a card whose text says one thing can't bind another call. */
-export type CardContent = Pick<Card, "kind" | "fields" | "options"> & Partial<Pick<Card, "change" | "binds" | "children">>;
+export type CardContent = Pick<Card, "kind" | "fields" | "options"> & Partial<Pick<Card, "change" | "binds" | "children" | "say">>;
 export function cardContentInput(card: CardContent): string {
-  return canonicalJson({ kind: card.kind, change: card.change, binds: card.binds, fields: card.fields, options: card.options, children: card.children?.map(({ id, label }) => ({ id, label })) });
+  return canonicalJson({ kind: card.kind, change: card.change, binds: card.binds, fields: card.fields, options: card.options, children: card.children?.map(({ id, label }) => ({ id, label })), say: card.say });
 }
 
 // Keeps its old spelling on purpose: clients that keep the old name speak this value on the wire.

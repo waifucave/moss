@@ -482,12 +482,11 @@ svg:where(:not([data-moss-icon])) { fill: none; stroke: currentColor; stroke-wid
 /* A bot's step: one line, as wide as its words up to the bubble's widest. */
 .step { display: block; overflow: hidden; color: var(--muted); white-space: pre; animation: moss-fade-end linear both; animation-timeline: scroll(self inline); }
 /* Its words while they are deleted and written again (writtenStep.ts): the whole ones only hold the place, the letters have a box of
-   their own over them that nothing outside depends on. */
+   their own over them that nothing outside depends on, and the bubble is cut to their width. */
 .step__letters { display: none; }
 .status-line [data-written] { position: relative; }
 .status-line [data-written] > [data-step] { visibility: hidden; }
-.status-line [data-written] > .step__letters { display: block; position: absolute; inset: 0 8px 0 0; padding: var(--bubble-y, 9px) 0 0 var(--bubble-x, 13px); contain: strict; }
-.step__cursor { display: inline-block; width: 2px; height: 1.05em; margin-left: 2px; vertical-align: -.16em; border-radius: 1px; background: var(--bot-text); will-change: opacity; }
+.status-line [data-written] > .step__letters { display: block; position: absolute; inset: 0; padding: var(--bubble-y, 9px) var(--bubble-x, 13px); contain: strict; }
 
 /* The thinking bubble on its way to its next words or to the message it becomes (motion.ts): the ground it has on that way, and its old
    words. A component that follows it stands over the ground as it goes. */

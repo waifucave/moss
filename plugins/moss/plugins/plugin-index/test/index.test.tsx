@@ -643,6 +643,16 @@ describe("the Plugins page: updates and indexes", () => {
     expect(core.calls.filter((c) => c.method === "plugin.install").map((c) => c.params)).toEqual([{ source: { from: "folder", path: "pick-1" } }]);
   });
 
+  test("an index added from elsewhere while the page is open (MOSS asked in a chat) shows without reopening it", async () => {
+    const indexes = [...INDEXES];
+    const { core } = await mount({ tab: "indexes" }, "found", { "plugin.index.list": () => ({ indexes }) } as never);
+    expect(document.body.textContent).not.toContain("added.example.com");
+    indexes.push({ url: "https://added.example.com/index.json" } as never);
+    act(() => core.emit("moss.settings.invalidate", { type: "moss.settings.invalidate" }));
+    await act(() => settle());
+    expect(document.body.textContent).toContain("added.example.com");
+  });
+
   test("a press on Open shows that it took: opening, then the detail, even when a registry change lands before the detail has been read", async () => {
     let gets = 0;
     let release: (() => void) | undefined;

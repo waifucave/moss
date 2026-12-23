@@ -6,6 +6,8 @@ import type { TokenValue } from "./catalogs/tokens";
 import { THIN_BARS_ATTRIBUTE, THIN_BARS_VALUE, THIN_BAR_INKS, thinBarsCss } from "./scroll-bars";
 // A device's add card draws the four words the same way in both apps' own card pages and in the gallery's picture of it.
 export { pairWordsHtml, PAIR_WORDS_CSS, sealedEscape } from "@waifucave/moss-protocol";
+// So does a card that asks whether an app may be used: its icon, the question and its note.
+export { ACCESS_CARD_CSS, accessCardHtml, accessCardOf } from "@waifucave/moss-protocol";
 
 /** The card's own tokens as the page's custom properties: `card.*` alone (§5.5 "sealed frames take only these"), and
  *  only values of the kinds the catalog lets a card take. Anything else — tags, `/*` comments, `url(`/`var(`, values

@@ -23,7 +23,7 @@ const opener = (pluginId: string, ext: string, title: string): UiEntry => ({ plu
 const previewer = (pluginId: string, key: string): UiEntry => ({ pluginId, id: `preview-${key}`, spot: "file.preview", key, component: "Open", source: "installed", enabledAt: 1 });
 const TITLES: Record<string, string> = { vector: "Vectors", paint: "Paint", office: "Documents" };
 
-function mount(entries: UiEntry[]) {
+function mount(entries: UiEntry[], openFile?: { path: string; n: number }) {
   const api = fakeApi({
     sessions: { list: async () => [], watch: () => () => undefined, history: async () => ({ events: [], hasMore: false }), follow: () => () => undefined, get: async () => CODE },
     files: fakeFiles({
@@ -39,7 +39,7 @@ function mount(entries: UiEntry[]) {
     entries,
     component: (pluginId, name) => (name === "Open" ? (OpenIn(pluginId, TITLES[pluginId] ?? pluginId) as never) : undefined),
   });
-  render(<TestLayer runtime={runtime}><FilesEntry props={{ session: "code-1" }} /></TestLayer>);
+  render(<TestLayer runtime={runtime}><FilesEntry props={{ session: "code-1", ...(openFile ? { openFile } : {}) }} /></TestLayer>);
 }
 
 const pick = async (name: string) => {
@@ -47,6 +47,16 @@ const pick = async (name: string) => {
   fireEvent.click(screen.getByRole("treeitem", { name }));
   await act(() => settle());
 };
+
+test("a file asked for from the changes shows as the panel opens; one outside the session's folder doesn't", async () => {
+  mount([], { path: `${ROOT}/notes.txt`, n: 1 });
+  await act(() => settle());
+  expect(screen.getByLabelText(`Contents of ${ROOT}/notes.txt`).textContent).toContain("some notes");
+  cleanup();
+  mount([], { path: "home/Studio/other/notes.txt", n: 1 });
+  await act(() => settle());
+  expect(screen.queryByLabelText(/^Contents of/)).toBeNull();
+});
 
 describe("file.open in the files panel", () => {
   test("the extension is the lower-case part after the last dot", () => {

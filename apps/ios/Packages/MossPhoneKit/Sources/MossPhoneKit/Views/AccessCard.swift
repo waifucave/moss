@@ -1,0 +1,179 @@
+import SwiftUI
+
+/// What a card that asks whether an app, or the person's mouse and keyboard, may be used says (`Card.access`): the engine's one question
+/// and its short lines, and what stands for the app where the environment has no icon of it.
+public struct AccessAbout: Hashable, Sendable {
+    public enum Mark: Hashable, Sendable { case app, pointer, globe }
+    public var question: String
+    /// What to know about the app ("This app can run commands."), and how far "Always allow" reaches.
+    public var lines: [String]
+    public var mark: Mark
+    /// The app's first letter, on its tile.
+    public var letter: String
+
+    static let mouseRow = "opensky:foreground"
+    static let ownBrowserRow = "opensky:browser-extension"
+    static func mark(row: String?, kind: String? = nil) -> Mark { kind == "foreground" || row == mouseRow ? .pointer : row == ownBrowserRow ? .globe : .app }
+    static func letter(of name: String) -> String {
+        name.first { $0.isLetter || $0.isNumber }.map { String($0).uppercased(with: Locale(identifier: "en")) } ?? "?"
+    }
+}
+
+public extension Card {
+    /// Nil for any other card, and for a broken one: those keep the ordinary drawing.
+    var about: AccessAbout? {
+        guard let access, access == "app" || access == "foreground", broken == nil, fields["title"] != nil else { return nil }
+        var lines: [String] = []
+        if case .text(let t)? = fields["reason"], !t.isEmpty { lines.append(t) }
+        if let reach = say?.always, !reach.isEmpty { lines.append(reach) }
+        let name = title.range(of: " to use ", options: .backwards).map { String(title[$0.upperBound...]) } ?? title
+        return AccessAbout(question: title, lines: lines, mark: AccessAbout.mark(row: accessRow, kind: access), letter: AccessAbout.letter(of: name))
+    }
+}
+
+/// The apps' icons, asked for once from the environment that has the app. A failed or empty answer is asked again with the next card.
+@MainActor @Observable
+public final class AppIcons {
+    private var held: [String: Data] = [:]
+    @ObservationIgnored private var asking: Set<String> = []
+    @ObservationIgnored private let client: EngineClient
+    public init(client: EngineClient) { self.client = client }
+
+    private static func key(_ computer: String, _ row: String) -> String { computer + "\n" + row }
+    public func icon(_ computer: String?, _ row: String?) -> Data? {
+        guard let computer, let row else { return nil }
+        return held[Self.key(computer, row)]
+    }
+    public func want(_ computer: String?, _ row: String?) async {
+        guard let computer, let row, AccessAbout.mark(row: row) == .app else { return }
+        let key = Self.key(computer, row)
+        guard held[key] == nil, asking.insert(key).inserted else { return }
+        defer { asking.remove(key) }
+        if let png = try? await client.host(HostRequest<Data?>.appIcon(computer: computer, row: row)) { held[key] = png }
+    }
+}
+
+/// The app's own icon, or its letter; the mouse and keyboard and the person's own browser have their marks.
+struct AppMark: View {
+    let icon: Data?
+    let mark: AccessAbout.Mark
+    let letter: String
+    var size: CGFloat = 40
+
+    var body: some View {
+        Group {
+            if mark == .app, let icon, let image = UIImage(data: icon) {
+                Image(uiImage: image).resizable().scaledToFit()
+            } else {
+                RoundedRectangle(cornerRadius: size * 0.25, style: .continuous).fill(Color.primary.opacity(0.1))
+                    .overlay {
+                        switch mark {
+                        case .app: Text(letter).font(.system(size: size * 0.46, weight: .semibold))
+                        case .pointer: MossGlyph(.pointer, size: size * 0.56)
+                        case .globe: MossGlyph(.globe, size: size * 0.56)
+                        }
+                    }
+            }
+        }
+        .frame(width: size, height: size)
+        .accessibilityHidden(true)
+    }
+}
+
+public extension EnvironmentValues {
+    /// Whether such a card starts with its other answers shown (a picture's).
+    @Entry var moreOptionsOpen = false
+    /// The person opened its other answers: the screen brings the card wholly into view.
+    @Entry var cardOpened: () -> Void = {}
+}
+
+/// The small card: the icon, one question, "Always allow", and the other answers behind "More options".
+struct AccessCard: View {
+    let card: Card
+    let about: AccessAbout
+    let icon: Data?
+    let busy: Bool
+    let note: CardNote?
+    let ready: (CardOption) -> Bool
+    let waitReason: String?
+    let onSighted: (String) -> Void
+    let onAnswer: (CardOption) -> Void
+    let onSettle: () -> Void
+    var accent: String?
+    @State private var pressed: Bool?
+    /// It just moved as its other answers opened: the second tap of two never lands on an answer.
+    @State private var moved = false
+    @Environment(\.moreOptionsOpen) private var startsOpen
+    @Environment(\.cardOpened) private var cardOpened
+    private var more: Bool { pressed ?? startsOpen }
+    /// The buttons still wait after the moment every new card has: then it says why.
+    @State private var sayWhy = false
+    @Environment(\.dynamicTypeSize) private var typeSize
+
+    private var shown: [CardOption] { let s = card.options.filter { !$0.more }; return s.isEmpty ? card.options : s }
+    private var rest: [CardOption] { shown.count == card.options.count ? [] : card.options.filter(\.more) }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            HStack(spacing: 12) {
+                AppMark(icon: icon, mark: about.mark, letter: about.letter)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(Sealed.visible(about.question)).font(.headline).fixedSize(horizontal: false, vertical: true)
+                        .overlay(alignment: .top) { Color.clear.frame(height: 12).whenSeen(onSighted).id(card.hash) }
+                    ForEach(about.lines, id: \.self) { line in
+                        Text(Sealed.visible(line)).font(.footnote).foregroundStyle(Theme.subtle).fixedSize(horizontal: false, vertical: true)
+                    }
+                }
+            }
+            if let note {
+                VStack(alignment: .leading, spacing: 8) {
+                    Label(note.text, moss: note == .failed ? .alert : .timeout).font(.footnote).foregroundStyle(Theme.subtle)
+                    Button { onSettle() } label: { Text(note == .failed ? "Try again" : "Dismiss").frame(maxWidth: .infinity) }.buttonStyle(.bordered).tint(.primary)
+                }
+            } else {
+                if sayWhy, let waitReason {
+                    Label(waitReason, moss: .hand).font(.footnote).foregroundStyle(Theme.subtle).fixedSize(horizontal: false, vertical: true)
+                }
+                (typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading, spacing: 8)) : AnyLayout(HStackLayout(spacing: 8))) {
+                    if !rest.isEmpty {
+                        Button {
+                            let open = !more
+                            withAnimation(.snappy(duration: 0.2)) { pressed = open }
+                            if open { cardOpened() }
+                            moved = true
+                        } label: {
+                            HStack(spacing: 4) { Text("More options"); MossGlyph(more ? .chevronUp : .chevronDown, size: 16) }
+                                .foregroundStyle(Theme.subtle).frame(minHeight: 44).contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityValue(more ? "Shown" : "Hidden")
+                    }
+                    if !typeSize.isAccessibilitySize { Spacer(minLength: 8) }
+                    ForEach(shown) { answer($0, filled: $0.kind == .approve) }
+                }
+                if more { VStack(spacing: 8) { ForEach(rest) { answer($0, filled: false, wide: true) } } }
+            }
+        }
+        .task(id: moved) {
+            guard moved, (try? await Task.sleep(for: .milliseconds(600))) != nil else { return }
+            moved = false
+        }
+        .task(id: waitReason) {
+            sayWhy = false
+            guard waitReason != nil, (try? await Task.sleep(for: .seconds(2))) != nil else { return }
+            sayWhy = true
+        }
+    }
+
+    private func answer(_ option: CardOption, filled: Bool, wide: Bool = false) -> some View {
+        let quiet = option.kind == .deny
+        return Button { onAnswer(option) } label: {
+            Text(Sealed.visible(option.label)).frame(maxWidth: wide || typeSize.isAccessibilitySize ? .infinity : nil)
+                .foregroundStyle(filled ? CardPalette.reply(accent, .ink) : quiet ? Theme.subtle : Color.primary)
+        }
+        .modifier(CardButtonLook(filled: filled))
+        .tint(quiet ? Theme.subtle : CardPalette.reply(accent))
+        .disabled(busy || moved || !ready(option))
+        .accessibilityHint(quiet ? "Refuses this request" : "Approves this request")
+    }
+}

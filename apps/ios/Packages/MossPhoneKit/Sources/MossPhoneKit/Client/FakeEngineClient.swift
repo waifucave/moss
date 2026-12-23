@@ -41,6 +41,19 @@ public actor FakeEngineClient: EngineClient {
         case sendFails
         /// Paired; the provider-consent card waits (its provider is in `host` only).
         case providerConsent
+        /// Paired; Alpha asks to start a coding agent on another environment, the card at the foot of its conversation: from an older
+        /// engine (`startAgentOld`).
+        case startAgentOld
+        /// The same, from an engine that says the card in words.
+        case startAgent
+        /// Paired; Alpha asks to use an app, the small card at the foot of its conversation; and all three such cards (an app, one that can
+        /// run commands, the mouse and keyboard).
+        case appAccess
+        case appAccessAll
+        /// Paired; a card of a kind, fields, shapes and an answer this phone has never heard of, at the foot of Alpha's conversation.
+        case inventedCard
+        /// Paired; a change another bot wanted, at the foot of Alpha's conversation, and a plugin's OK card it wanted (no bot's, MOSS Code's).
+        case wantedBy
         /// Paired; a card with nine files and a long reason waits: both cut, its buttons wait until both are opened.
         case manyPaths
         /// Paired; a card with 38 paths (one cut list) at the foot of Alpha's conversation.
@@ -280,7 +293,9 @@ public actor FakeEngineClient: EngineClient {
                                                  (.user, "No need, I have everything"), (.bot, "Perfect. Do you want something green in it?")]
             let count = scenario == .botStepsLong ? max(4, UserDefaults.standard.object(forKey: "messages") == nil ? 240 : UserDefaults.standard.integer(forKey: "messages")) : talk.count, now = Self.wall()
             conversations["s_alpha"] = (0..<count).map { i in
-                ChatMessage(id: "talk-\(i)", role: talk[i % 4].0, text: talk[i % 4].1, at: now - Int64(50 + (count - i) * 10) * 1000)
+                // `-numbered YES`: each says which one it is, and some bring a table.
+                let named = UserDefaults.standard.bool(forKey: "numbered") ? "Message \(i). " : "", table = named.isEmpty || i % 12 != 3 ? "" : "\n\n| Place | Price |\n|---|---|\n| Casa Azul | 90 |\n| The Mill | 75 |"
+                return ChatMessage(id: "talk-\(i)", role: talk[i % 4].0, text: named + talk[i % 4].1 + table, at: now - Int64(50 + (count - i) * 10) * 1000)
             }
             self.clock = Self.wall
         case .toolActivity:
@@ -315,6 +330,21 @@ public actor FakeEngineClient: EngineClient {
         case .providerConsent:
             paired = PairedComputer(name: SampleData.computerName, deviceName: SampleData.phoneName)
             cardList = [SampleData.providerConsentCard]
+        case .startAgentOld:
+            paired = PairedComputer(name: SampleData.computerName, deviceName: SampleData.phoneName)
+            cardList = [SampleData.startAgentOldCard]
+        case .startAgent:
+            paired = PairedComputer(name: SampleData.computerName, deviceName: SampleData.phoneName)
+            cardList = [SampleData.startAgentCard]
+        case .appAccess, .appAccessAll:
+            paired = PairedComputer(name: SampleData.computerName, deviceName: SampleData.phoneName)
+            cardList = scenario == .appAccess ? [SampleData.accessCards[0]] : SampleData.accessCards
+        case .inventedCard:
+            paired = PairedComputer(name: SampleData.computerName, deviceName: SampleData.phoneName)
+            cardList = [SampleData.inventedCard]
+        case .wantedBy:
+            paired = PairedComputer(name: SampleData.computerName, deviceName: SampleData.phoneName)
+            cardList = SampleData.wantedCards
         case .manyPaths:
             paired = PairedComputer(name: SampleData.computerName, deviceName: SampleData.phoneName)
             cardList = [SampleData.manyPathsCard]
