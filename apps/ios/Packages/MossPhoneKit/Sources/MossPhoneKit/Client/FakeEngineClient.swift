@@ -25,6 +25,8 @@ public actor FakeEngineClient: EngineClient {
         case botSteps
         /// The same under a long conversation, all of it loaded (240 messages, or `-messages`): does it stay as smooth?
         case botStepsLong
+        /// A step that stands for ten seconds, the next one, and the answer in the middle of its words.
+        case botStepStands
         /// Not paired yet.
         case unpaired
         /// Paired, but the computer cannot be reached: every call fails.
@@ -271,7 +273,7 @@ public actor FakeEngineClient: EngineClient {
                 }
             }
         case .idle: paired = PairedComputer(name: SampleData.computerName, deviceName: SampleData.phoneName)
-        case .botSteps, .botStepsLong:
+        case .botSteps, .botStepsLong, .botStepStands:
             paired = PairedComputer(name: SampleData.computerName, deviceName: SampleData.phoneName)
             cardList = []
             let talk: [(MessageRole, String)] = [(.user, "What can I cook with eggs and rice?"), (.bot, "Egg fried rice. Ten minutes, one pan.\n\nCold rice from yesterday works even better than fresh.\n\nWant me to turn it into a shopping list?"),
@@ -1465,7 +1467,7 @@ public actor FakeEngineClient: EngineClient {
                 c.yield(.toolActivity(subject: subject, callId: "current", icon: MossIcon.tool(named: name)))
             }
         }
-        if scenario == .botSteps || scenario == .botStepsLong { Task { await playSteps() } }
+        if [.botSteps, .botStepsLong, .botStepStands].contains(scenario) { Task { await playSteps() } }
         if case .unreachable = connection { c.yield(.connection(connection)) }
         for id in answeredElsewhereIDs { c.yield(.cardResolved(id: id)) }
     }
@@ -1490,6 +1492,14 @@ public actor FakeEngineClient: EngineClient {
             func wait(_ s: Double) async { try? await Task.sleep(for: .seconds(s)) }
             func say(_ words: String, first: Bool = false) { emit(.replyBubble(subject: session, text: words + "\n\n", first: first)) }
             let said = ["Good choice. Cut it small so it warms through quickly.", "The whole thing takes nine minutes.", "Anything you don't like in there?"]
+            if scenario == .botStepStands {
+                emit(.turnStep(subject: session, text: "Thinking")); await wait(1.3)
+                emit(.turnStep(subject: session, text: "Searching for what goes with fried rice")); await wait(10)
+                emit(.turnStep(subject: session, text: "Reading what came back")); await wait(3.15)
+                finishTurn(session: session, reply: "Yes, and lots of it: cut it small so it warms through quickly.")
+                await wait(2)
+                continue
+            }
             emit(.turnStep(subject: session, text: "Thinking")); await wait(0.9)
             emit(.turnStep(subject: session, text: "Looking at what goes with it")); await wait(1.5)
             say(said[0], first: true); emit(.turnStep(subject: session, text: "Checking the cooking time")); await wait(2.9)

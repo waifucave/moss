@@ -71,6 +71,8 @@ final class ChatRoom {
     /// The thinking bubble's own size as it stands on the screen, mid-change too, and whether it stands there.
     @ObservationIgnored var thinkingSize = CGSize.zero
     @ObservationIgnored var thinks = false
+    /// The letters of its step that are there now.
+    @ObservationIgnored var thinkingWords = ""
     /// The text field, on the screen.
     @ObservationIgnored var field = CGRect.zero
     /// How high the conversation's part of the screen is.
@@ -253,7 +255,7 @@ struct ComingPiece<Content: View>: View {
 
     init(comes: Bool, became: String?, isBubble: Bool, place: BubblePlace, key: String, room: ChatRoom?, @ViewBuilder content: () -> Content) {
         self.comes = comes; self.isBubble = isBubble; self.place = place; self.key = key; self.room = room; self.content = content()
-        let from: Becoming? = if comes, let became, let room, room.thinks, room.thinkingSize.width > 0 { Becoming(size: room.thinkingSize, words: became, room: room) } else { nil }
+        let from: Becoming? = if comes, became != nil, let room, room.thinks, room.thinkingSize.width > 0 { Becoming(size: room.thinkingSize, words: room.thinkingWords.isEmpty ? " " : room.thinkingWords, room: room) } else { nil }
         _from = State(initialValue: from)
     }
     var body: some View {

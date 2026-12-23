@@ -126,6 +126,26 @@ final class MessageMotionTests: XCTestCase {
         XCTAssertNil(line.look(90_000))
     }
 
+    /// The words of a step while it stands: they go letter by letter, come back letter by letter, and are never gone for more than a moment.
+    func testTheWordsOfAStepAreDeletedAndWrittenAgainWhileItStands() {
+        let all = "Comparing two recipes".count
+        XCTAssertEqual(WrittenStep.at(WrittenStep.Pace.stand - 1, letters: all).letters, all)
+        var seen: [(at: Double, letters: Int)] = [], t = 0.0
+        while t < 12_000 {
+            let look = WrittenStep.at(t, letters: all)
+            XCTAssertGreaterThan(look.next, 0); XCTAssertGreaterThan(look.cursor, 0)
+            seen.append((t, look.letters)); t += look.next
+        }
+        let pairs = zip(seen, seen.dropFirst())
+        XCTAssertTrue(pairs.allSatisfy { (-2...1).contains($1.letters - $0.letters) })
+        XCTAssertTrue(pairs.filter { $0.0.letters == 0 }.allSatisfy { $1.at - $0.at < 60 })
+        XCTAssertGreaterThan(pairs.filter { $0.0.letters == all - 1 && $0.1.letters == all }.count, 3)
+        var looks = 0
+        t = 0
+        while t < WrittenStep.Pace.stand { t += WrittenStep.at(t, letters: all).next; looks += 1 }
+        XCTAssertLessThan(looks, 30, "almost nothing is due while they stand")
+    }
+
     @MainActor func testTheBubbleIsOneLineHighWhateverTheStepSays() {
         func height(_ step: String) -> CGFloat {
             UIHostingController(rootView: ThinkingBubble(step: step)).sizeThatFits(in: CGSize(width: 280, height: 400)).height

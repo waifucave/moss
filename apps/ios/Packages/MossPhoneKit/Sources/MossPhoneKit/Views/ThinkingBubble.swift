@@ -30,20 +30,22 @@ struct ThinkingLine: Equatable {
 }
 
 /// A bot's bubble while its turn runs: the step it is at, on one line. When the step changes, the same bubble goes softly to its
-/// new width while the old words fade in it and the new ones come in.
+/// new width while the old words fade in it and the new ones come in. While it stands its words are deleted and written again, and
+/// the bubble keeps its size.
 struct ThinkingBubble: View {
     let step: String
     var room: ChatRoom?
+    var accent: String?
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var width: CGFloat?
     /// The words that stand and the ones before them: read as they change, in the very frame they do.
-    private final class Said { var step: String?; var before: String? }
+    private final class Said { var step: String?; var before: String?; var letters = "" }
     @State private var said = Said()
     private var still: Bool { reduceMotion || Motion.stillForTests }
 
     var body: some View {
         let before = previous()
-        Words(text: step, comes: before != nil).id(step)
+        Words(text: step, accent: accent, comes: before != nil) { said.letters = $0; room?.thinkingWords = $0 }.id(step)
             .overlay(alignment: .leading) {
                 if let before { Words(text: before, goes: true).id("before " + step).fixedSize().accessibilityHidden(true) }
             }
@@ -55,7 +57,7 @@ struct ThinkingBubble: View {
     }
 
     private func previous() -> String? {
-        if said.step != step { said.before = said.step; said.step = step }
+        if said.step != step { said.before = said.step == nil ? nil : said.letters; said.step = step; said.letters = step }
         return still ? nil : said.before
     }
 
@@ -64,9 +66,16 @@ struct ThinkingBubble: View {
         let text: String
         @State private var here: Bool
         private let goes: Bool
-        init(text: String, comes: Bool = false, goes: Bool = false) { self.text = text; self.goes = goes; _here = State(initialValue: goes || !comes) }
+        private let accent: String?
+        private let tell: (String) -> Void
+        init(text: String, accent: String? = nil, comes: Bool = false, goes: Bool = false, tell: @escaping (String) -> Void = { _ in }) {
+            self.text = text; self.accent = accent; self.goes = goes; self.tell = tell; _here = State(initialValue: goes || !comes)
+        }
+        @ViewBuilder private var words: some View {
+            if goes { Text(text).fadesWhenLong(alwaysFade: true) } else { WrittenWords(words: text, accent: accent, tell: tell) }
+        }
         var body: some View {
-            Text(text).font(.body).foregroundStyle(Theme.subtle).fadesWhenLong(alwaysFade: true)
+            words.font(.body).foregroundStyle(Theme.subtle)
                 .animation(goes ? .linear(duration: MessageMotion.oldWords) : .linear(duration: MessageMotion.newWords).delay(MessageMotion.newWordsAfter)) { $0.opacity(here ? 1 : 0) }
                 .onAppear { here = !goes }
         }
