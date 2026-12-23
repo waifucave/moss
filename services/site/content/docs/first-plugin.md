@@ -48,7 +48,7 @@ The folder's name is the plugin's id: lowercase letters, digits and single hyphe
       "tools": {
         "type": "host",
         "tools": {
-          "hello": "preload"
+          "hello": "on-demand"
         }
       }
     }
@@ -61,7 +61,7 @@ The folder's name is the plugin's id: lowercase letters, digits and single hyphe
 - `host` is the plugin's own code, which MOSS runs with Bun.
 - `contributes` lists what it adds. Here, one MCP server called `tools`, served by the plugin's own code (`"type": "host"`), with one tool.
 
-`"preload"` means the tool is always in front of your bots. `"on-demand"` keeps it out of the way until a bot looks for it with its Glossary tool, which saves room in the bot's context when a plugin has many tools. Either way, you can change it for each tool on the Plugins page: off, on demand, or always on.
+A bot finds the tool with its Glossary tool and loads it when a task needs it, which keeps room in its context. You can change that for each tool on the Plugins page: off, on demand, or always on.
 
 A bot sees the tool as `mcp__hello-tool__hello`: `mcp`, the plugin's id, then the tool's name.
 

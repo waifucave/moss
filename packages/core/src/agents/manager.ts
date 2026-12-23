@@ -294,6 +294,8 @@ interface Entry {
   backend: AgentBackend;
   /** The on-demand tools this session has loaded through the bridge's Glossary (their bridge names; `exposure: "list"`). */
   loaded?: Set<string>;
+  /** The plugin texts this session has had (`plugin-texts.ts`). */
+  told?: Set<string>;
   /** Its title (the bot's description, or its definition's name): how its cards name it. */
   title?: string;
   bot?: string;
@@ -479,11 +481,16 @@ export class AgentManager {
     });
   }
 
+  /** A session's runtime compacted its conversation: a plugin's text comes again with the next use of its tools. */
+  compacted(id: string): void {
+    this.#entries.get(id)?.told?.clear();
+  }
+
   /** What decides which plugins reach the session, and where its calls are judged. */
   #facts(e: Entry): AgentSessionFacts {
     return {
       id: e.id, kind: e.bot === undefined ? "coding" : "agent", backend: e.backend.id, ...(e.bot === undefined ? {} : { bot: e.bot }), computer: e.computer, root: e.rootPath,
-      exposure: exposureOf(e.backend.quirks), loaded: e.loaded ?? new Set<string>(),
+      exposure: exposureOf(e.backend.quirks), loaded: e.loaded ?? new Set<string>(), told: (e.told ??= new Set<string>()),
     };
   }
 

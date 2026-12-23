@@ -52,6 +52,7 @@
   border: 1px solid var(--moss-composer-rim);
   border-radius: var(--moss-composer-radius);
   background: var(--moss-composer-background);
+  box-shadow: var(--cl-soft-shadow, none);
 }
 
 .cv-start__box:focus-within {
@@ -96,7 +97,7 @@
   margin-right: auto;
 }
 
-/* The microphone, the voice plugin's own button beside the arrow, drawn as in a session's box: quiet at rest, in the person's colour while it
+/* The microphone, the voice plugin's own button beside the arrow, drawn as in a session's box: in the text's colour at rest, on the person's while it
    listens, its short line to its left on one line. */
 .cv-start__mic > .cl-voice-talk {
   flex: 0 1 auto;
@@ -104,11 +105,16 @@
 }
 
 .cv-start__row .cl-voice-talk__button {
-  color: var(--moss-color-text-muted);
+  color: var(--moss-composer-text);
 }
 
-.cv-start__row .cl-voice-talk__button:hover {
-  color: var(--moss-composer-text);
+/* The pen of a session's box: as strong as the letters. */
+.cv-start__row [data-moss-icon] path {
+  stroke-width: 1.7;
+}
+
+.cv-start__under [data-moss-icon] path {
+  stroke-width: 1.9;
 }
 
 .cv-start__row .cl-voice-talk:is([data-voice-talk="listening"], [data-voice-talk="hearing"]) .cl-voice-talk__button {
@@ -228,7 +234,7 @@
   border: none;
   border-radius: var(--moss-radius-medium);
   background: transparent;
-  color: var(--moss-color-text-secondary);
+  color: var(--moss-color-text);
   cursor: pointer;
 }
 
@@ -252,7 +258,7 @@
   height: 28px;
   padding: 0;
   border: none;
-  border-radius: var(--moss-radius-medium);
+  border-radius: var(--cl-button-radius, var(--moss-radius-medium));
   background: var(--cl-person, var(--moss-color-accent-fill));
   color: var(--cl-person-mark, var(--moss-color-accent-contrast));
   cursor: pointer;

@@ -72,6 +72,8 @@ export interface AgentSessionFacts {
   /** The bridge names of the on-demand tools this session has loaded (`exposure: "list"`): the manager's own set, so a load
    *  made after the facts were read is in it. */
   loaded?: Set<string>;
+  /** The plugin texts this session has had (`plugin-texts.ts`): the manager's own set, emptied by a compaction it hears of. */
+  told?: Set<string>;
 }
 
 /** What the bridge's `Glossary` answers: its findings and what each load gave, and the tools it loaded by their bridge names
@@ -80,6 +82,10 @@ export interface GlossaryAnswer {
   results: unknown[];
   loaded: unknown[];
   load?: string[];
+  /** The plugins' own texts that come with this load (`plugin-texts.ts`). */
+  texts?: string[];
+  /** The plugins still starting, in one line (`startingLine`). */
+  starting?: string;
   /** One plain line for the agent after the findings (what a load did on its list). */
   note?: string;
 }
@@ -170,7 +176,7 @@ export const GLOSSARY: BridgeToolDef = {
 /** What `Glossary` answers on the bridge: its findings as JSON, and each loaded skill's words after it as they are, in
  *  the skill's `<skill name="…">` tag (as a bot's Glossary gives them), never escaped inside a JSON string. With no
  *  skill loaded, the JSON alone, as before. */
-export function glossaryResultText(r: { results: unknown[]; loaded: unknown[]; note?: string }): string {
+export function glossaryResultText(r: { results: unknown[]; loaded: unknown[]; texts?: string[]; starting?: string; note?: string }): string {
   const skills: string[] = [];
   const loaded = r.loaded.map((item) => {
     const it = item as { kind?: unknown; text?: unknown };
@@ -181,9 +187,9 @@ export function glossaryResultText(r: { results: unknown[]; loaded: unknown[]; n
     }
     return item;
   });
-  const { note, ...rest } = r;
+  const { note, texts, starting, ...rest } = r;
   const json = JSON.stringify({ ...rest, loaded }, null, 2);
-  const out = skills.length === 0 ? json : [json, ...skills].join("\n\n");
+  const out = [json, ...skills, ...(texts ?? []), ...(starting === undefined ? [] : [starting])].join("\n\n");
   return note === undefined ? out : `${out}\n\n${note}`;
 }
 

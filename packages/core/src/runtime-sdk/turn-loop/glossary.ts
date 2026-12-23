@@ -23,6 +23,8 @@ import { isAbsolute, relative, resolve } from "node:path";
 import { skillItem } from "@waifucave/moss-plugin-sdk";
 import type { PluginRegistry } from "../../contracts/plugin-registry";
 import type { BotMcpServer, CoreToolDef } from "./servers";
+import { pluginText, textsWithLoad } from "./plugin-texts";
+import { RUN_TOOL_NAME } from "../../tree/run-tool-call";
 
 export const GLOSSARY_TOOL_NAME = "Glossary";
 
@@ -58,6 +60,15 @@ export interface GlossaryDeps {
   /** The tools only other environments have, on the environments the session has attached to (`otherToolItems`): found by a
    *  search with their schema, never loaded (they run with `run_tool`). */
   others?(): readonly { name: string; description: string; body: string; searchText: string }[];
+  /** The plugin texts the conversation has had (`plugin-texts.ts`), kept by the session: `change` runs on it and says what it answers. */
+  told?<T>(change: (told: Set<string>) => T): T;
+  /** The tools a load made callable, by the names they were asked for with. */
+  loaded?(tools: readonly string[]): void;
+  /** The plugins of this session whose tools aren't listed yet, after waiting a moment for them (`stillAfterWait`): named in the answer, never taken for
+   *  nothing found. */
+  starting?(): Promise<readonly { id: string; name: string }[]>;
+  /** What to say of a name that was a tool once (`gone-tools.ts`). */
+  gone?: Readonly<Record<string, string>>;
 }
 
 /** The most tools loading a plugin makes callable at once; past it, the bot loads the ones it needs by name. */
@@ -263,7 +274,7 @@ export function glossaryIndex(deps: GlossaryDeps): GlossaryItem[] {
     // What it offers a bot: its own MCP servers' instructions and tools, skills, agent definitions and points (its
     // children's are theirs, under their own ids).
     const own = servers.filter((sv) => sv.plugin === p.id);
-    const instructions = own.filter((sv) => sv.instructions !== undefined && sv.instructions.trim() !== "").map((sv) => `${own.length > 1 ? `[${sv.server}]\n` : ""}${sv.instructions!.trim()}`);
+    const instructions = own.map(pluginText).filter((t): t is string => t !== undefined);
     const modelName = deps.modelName ?? ((name: string) => name);
     const tools = own.flatMap((sv) => sv.tools.map((t) => ({ name: modelName(`mcp__${sv.server}__${t.name}`), line: (t.description ?? "").split("\n")[0]!.trim().slice(0, 200) })));
     const skills = items.filter((i) => i.kind === "skill" && i.name.startsWith(`${p.id}:`));
@@ -337,9 +348,14 @@ function tokens(s: string): string[] {
   return (s.toLowerCase().match(TOKEN) ?? []).filter((t) => t.length > 1 || /\d/.test(t));
 }
 
+/** Words that say nothing of what is searched for; a query of nothing else is searched as it is. */
+const FILLERS: ReadonlySet<string> = new Set(["an", "the", "me", "my", "to", "of", "for", "in", "on", "is", "it", "and", "or", "with", "we", "you", "please", "some"]);
+
 /** Keyword search: every query word must appear somewhere; a word in the name counts most. */
 export function searchGlossary(items: readonly GlossaryItem[], query: string, max = MAX_MATCHES): GlossaryItem[] {
-  const words = tokens(query);
+  const all = tokens(query);
+  const telling = all.filter((w) => !FILLERS.has(w));
+  const words = telling.length > 0 ? telling : all;
   if (words.length === 0) return [];
   const scored: { item: GlossaryItem; score: number }[] = [];
   for (const item of items) {
@@ -380,18 +396,36 @@ export function resolveGlossary(items: readonly GlossaryItem[], input: { query?:
   const loadNames = [...new Set(asList(input.load))].slice(0, 50);
   const searches = queries.map((query) => ({ query, items: searchGlossary(items, query) }));
   const toolNames: string[] = [];
+  // A tool of another environment runs with `run_tool`, which comes with finding one.
+  const elsewhere = (item: GlossaryItem) => { if (item.kind === "environment tool") toolNames.push(RUN_TOOL_NAME); };
+  for (const s of searches) s.items.forEach(elsewhere);
   const loads = loadNames.map((name) => {
     // A name a tool here and a tool only another environment has share is this environment's tool.
     const here = items.filter((i) => i.kind !== "environment tool");
     const item = here.find((i) => i.name === name) ?? here.find((i) => i.name.toLowerCase() === name.toLowerCase())
       ?? items.find((i) => i.name === name) ?? items.find((i) => i.name.toLowerCase() === name.toLowerCase());
     if (item === undefined) return { name };
+    elsewhere(item);
     if (item.kind === "tool") toolNames.push(item.name);
     else if (item.loads !== undefined) toolNames.push(...item.loads);
     return { name, item };
   });
   return { empty: queries.length === 0 && loadNames.length === 0, searches, loads, toolNames: [...new Set(toolNames)] };
 }
+
+/** How long a search or a load waits for a plugin that is still starting. */
+export const STARTING_WAIT_MS = 5_000;
+
+/** The plugins still starting once they had `STARTING_WAIT_MS` to list their tools, of those the session gets. Returns at once when none is starting. */
+export async function stillAfterWait(mcp: { stillStarting(): { id: string; name: string }[]; settled(ms: number): Promise<void> }, serves: (pluginId: string) => boolean): Promise<{ id: string; name: string }[]> {
+  if (!mcp.stillStarting().some((p) => serves(p.id))) return [];
+  await mcp.settled(STARTING_WAIT_MS).catch(() => {});
+  return mcp.stillStarting().filter((p) => serves(p.id));
+}
+
+/** What an answer says of them. */
+export const startingLine = (still: readonly { id: string; name: string }[]): string | undefined => still.length === 0 ? undefined
+  : `Still starting: ${still.map((p) => (p.name === p.id ? p.id : `${p.name} (${p.id})`)).join(", ")}. What ${still.length === 1 ? "it brings" : "they bring"} isn't listed yet: ask again in a moment.`;
 
 /** The result key the agent runtime reads as "load these tools in this turn" (its `hostToolSearch` door); the bridge's Glossary sends the same. */
 export const RUNTIME_LOAD_KEY = "clover/load";
@@ -405,6 +439,7 @@ export function glossaryTool(deps: GlossaryDeps): CoreToolDef {
       "query: free text, one or several (\"deploy to hetzner\", \"pdf\"); answers the matching items with their name, what they are and a short description.",
       "load: names to load, one or several: a tool becomes callable, a skill's instructions are returned (follow them), an agent definition becomes available to Agent, a plugin answers its instructions and what it offers and makes its tools callable, a point is described.",
       "Several searches and loads can go in one call. Load a tool before you call it.",
+      "Also here, not loaded: making and changing bots, building plugins, watching a command as it runs (Monitor), and what MCP servers offer to read.",
     ].join(" "),
     inputSchema: {
       type: "object",
@@ -415,17 +450,27 @@ export function glossaryTool(deps: GlossaryDeps): CoreToolDef {
     },
     async run(input) {
       const rec = (input ?? {}) as { query?: unknown; load?: unknown };
+      const still = await deps.starting?.() ?? [];
       const asked = resolveGlossary(glossaryIndex(deps), { query: rec.query, load: rec.load });
       if (asked.empty) return { text: "Give a query to search, or names to load.", isError: true };
       const out: string[] = [];
       for (const s of asked.searches) out.push(s.items.length === 0 ? `No matches for ${JSON.stringify(s.query)}.` : [`Matches for ${JSON.stringify(s.query)}:`, ...s.items.map(line)].join("\n"));
       for (const l of asked.loads) {
-        if (l.item === undefined) { out.push(`${l.name}: nothing by that name. Search for it first.`); continue; }
+        if (l.item === undefined && still.some((p) => p.id === l.name)) continue;
+        if (l.item === undefined) { out.push(`${l.name}: ${deps.gone !== undefined && Object.hasOwn(deps.gone, l.name) ? deps.gone[l.name] : "nothing by that name. Search for it first."}`); continue; }
         if (l.item.kind === "tool") continue;
         const body = l.item.body ?? l.item.description;
         const capped = body.length > SKILL_BODY_MAX_CHARS ? `${body.slice(0, SKILL_BODY_MAX_CHARS)}\n[cut at ${SKILL_BODY_MAX_CHARS} characters]` : body;
         out.push(l.item.kind === "skill" ? `<skill name="${l.item.name}">\n${capped.trim()}\n</skill>` : `${l.item.name} (${l.item.kind}):\n${capped.trim()}`);
       }
+      const starting = startingLine(still);
+      if (starting !== undefined) out.push(starting);
+      deps.loaded?.(asked.toolNames);
+      const loading = new Set(asked.toolNames);
+      const model = deps.modelName ?? ((name: string) => name);
+      const given = new Set(asked.loads.flatMap((l) => (l.item?.kind === "plugin" ? [l.item.name] : [])));
+      const texts = (told: Set<string>) => textsWithLoad(deps.servers?.() ?? [], (server, tool) => loading.has(model(`mcp__${server}__${tool}`)), told, given);
+      out.push(...(deps.told === undefined ? texts(new Set()) : deps.told(texts)));
       return { text: out.join("\n\n"), isError: false, ...(asked.toolNames.length > 0 ? { meta: { [RUNTIME_LOAD_KEY]: asked.toolNames } } : {}) };
     },
   };

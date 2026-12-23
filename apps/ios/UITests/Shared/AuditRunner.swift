@@ -457,7 +457,8 @@ enum AuditRunner {
                     let now = try app.snapshot()
                     elements = descendants(now)
                     // Whatever is wholly in view now and fails is a text a person can't read, the scrolled one or one beside it.
-                    // With the descriptions beside it: the contrast check alone, with nothing to find, didn't come back (iOS 27, twice of two).
+                    // The descriptions are asked for too. That does not keep the system's contrast check from not coming back at times (iOS 27): it
+                    // happened with them and without them, and the audit then fails by its own error.
                     let bad = Set(try contrasts([.contrast, .sufficientElementDescription], evidence: false).filter { g in
                         guard let s = g.snapshot, let found = find(s, in: now) else { return true }
                         return same(s, there) || boxCutting(found.element, within: found.within) == nil

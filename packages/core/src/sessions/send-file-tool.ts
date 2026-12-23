@@ -21,6 +21,29 @@ export interface SendFileToolDeps {
 
 const SHOW_HINT = "Use send_file for anything the person would want to see or keep — a picture you made, a report, a built file — as soon as it is ready. Not for scratch or working files: do not send those. Send a file again only when it changed.";
 
+/** Checks the named files and shows those that pass, at this place of the conversation: which were shown, and each other one with why. The one way for
+ *  this tool and for the files a bot names in its message (`bots/file-forms.ts`). `unrecorded`: nothing could be recorded (the files' names). */
+export async function showFiles(d: SendFileToolDeps, givens: readonly string[], caption?: string, display?: "show" | "attach"): Promise<{ shown: string[]; notShown: string[]; unrecorded?: string[] }> {
+  const resolved: { given: string; check: Omit<ReplyCheck, "written"> }[] = [];
+  const refusedEarly = new Map<string, string>();
+  for (const given of givens) {
+    const at = await d.resolve(given).catch(() => ({ refused: "That isn't a place MOSS can name." } as const));
+    if ("refused" in at) refusedEarly.set(given, at.refused);
+    else resolved.push({ given, check: at });
+  }
+  const none: Awaited<ReturnType<typeof sendFileEntries>> = { entries: [], outcomes: [] };
+  const { entries, outcomes } = resolved.length === 0 ? none : await sendFileEntries(resolved, display, d.checks);
+  if (entries.length > 0 && !d.record(entries, caption)) return { shown: [], notShown: [], unrecorded: entries.map((e) => e.name) };
+  const shown: string[] = [];
+  const notShown: string[] = [];
+  for (const o of outcomes as { given: string; entry?: ReplyFile; refused?: string }[]) {
+    if (o.entry !== undefined) shown.push(o.given);
+    else notShown.push(`${o.given}: ${o.refused ?? "not shown"}`);
+  }
+  for (const [given, why] of refusedEarly) notShown.push(`${given}: ${why}`);
+  return { shown, notShown };
+}
+
 export function sendFileTool(d: SendFileToolDeps): CoreToolDef {
   return {
     name: "send_file",
@@ -49,27 +72,8 @@ export function sendFileTool(d: SendFileToolDeps): CoreToolDef {
         return { text: "send_file's display is \"show\" or \"attach\".", isError: true };
       }
       const caption = typeof i.caption === "string" && i.caption.trim() !== "" ? i.caption.trim().slice(0, 500) : undefined;
-      const resolved: { given: string; check: Omit<ReplyCheck, "written"> }[] = [];
-      const refusedEarly = new Map<string, string>();
-      for (const given of givens) {
-        const at = await d.resolve(given).catch(() => ({ refused: "That isn't a place MOSS can name." } as const));
-        if ("refused" in at) refusedEarly.set(given, at.refused);
-        else resolved.push({ given, check: at });
-      }
-      const none: Awaited<ReturnType<typeof sendFileEntries>> = { entries: [], outcomes: [] };
-      const { entries, outcomes } = resolved.length === 0 ? none : await sendFileEntries(resolved, display, d.checks);
-      let recorded = true;
-      if (entries.length > 0) recorded = d.record(entries, caption);
-      const shown: string[] = [];
-      const notShown: string[] = [];
-      for (const o of outcomes as { given: string; entry?: ReplyFile; refused?: string }[]) {
-        if (o.entry !== undefined) shown.push(o.given);
-        else notShown.push(`${o.given}: ${o.refused ?? "not shown"}`);
-      }
-      for (const [given, why] of refusedEarly) notShown.push(`${given}: ${why}`);
-      if (!recorded && entries.length > 0) {
-        return { text: `The files could not be shown right now (${entries.map((e) => e.name).join(", ")}). Try again in a moment.`, isError: true };
-      }
+      const { shown, notShown, unrecorded } = await showFiles(d, givens, caption, display);
+      if (unrecorded !== undefined) return { text: `The files could not be shown right now (${unrecorded.join(", ")}). Try again in a moment.`, isError: true };
       const lines: string[] = [];
       if (shown.length > 0) lines.push(`Shown to the person: ${shown.join(", ")}.`);
       if (notShown.length > 0) lines.push(`Not shown: ${notShown.join("; ")}.`);

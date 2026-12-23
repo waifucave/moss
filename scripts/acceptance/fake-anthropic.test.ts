@@ -128,6 +128,16 @@ describe("what the fake acts on: the newest directive in the user text", () => {
         ] }),
       });
       expect(JSON.stringify(await folded.json())).toContain('"tool_use"');
+      // A load's result holds its references alone; what Glossary said of it comes after the results, and is that call's answer.
+      const load = await fetch(`${fake.url}/v1/messages`, {
+        method: "POST", headers: { "x-api-key": "dummy-key", "content-type": "application/json" },
+        body: JSON.stringify({ model: "claude-sonnet-5", max_tokens: 10, tools: [{ name: "Glossary", input_schema: { type: "object" } }, { name: "mcp__echo__Echo", input_schema: { type: "object" }, defer_loading: true }], messages: [
+          { role: "user", content: [{ type: "text", text: "load it" }] },
+          { role: "assistant", content: [{ type: "tool_use", id: "toolu_1", name: "Glossary", input: { load: "echo" } }] },
+          { role: "user", content: [{ type: "tool_result", tool_use_id: "toolu_1", content: [{ type: "tool_reference", tool_name: "mcp__echo__Echo" }] }, { type: "text", text: "Plugin echo, running." }] },
+        ] }),
+      });
+      expect(JSON.stringify(await load.json())).toContain("ACCEPTANCE-DONE: Plugin echo, running.");
       // Any other text after a result is the runtime's own: still a continuation.
       const note = await fetch(`${fake.url}/v1/messages`, {
         method: "POST", headers: { "x-api-key": "dummy-key", "content-type": "application/json" },
@@ -156,7 +166,7 @@ describe("what the fake acts on: the newest directive in the user text", () => {
       expect(fake.requests.at(-1)!.answered).toBe("text");
       const abort = new AbortController();
       const held = send("ACCEPTANCE-SLOW-AB12CD keep going", abort.signal).catch(() => undefined);
-      for (let i = 0; i < 50 && fake.requests.length < 7; i++) await Bun.sleep(20);
+      for (let i = 0; i < 50 && fake.requests.length < 8; i++) await Bun.sleep(20);
       expect(fake.requests.at(-1)!.answered).toBe("slow");
       abort.abort();
       await held;

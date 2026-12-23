@@ -223,7 +223,9 @@ jobs:
     needs: build
     if: ${{ !inputs.quick && !inputs.tall_card_repeat }}
     runs-on: xcode-27
-    timeout-minutes: 50
+    # Room after the tests' own stop (38 minutes, below) to say what hung: in run 51341024241 every step after it took a minute, and at 50 the job was
+    # ended before its log was kept.
+    timeout-minutes: 60
     # Six an app, measured on 2026-12-22: a part's own tests take 7 to 12 minutes and a new simulator's first start 5 to 6 before them, so more parts cost
     # more Mac minutes each. All of this account's Macs are 50 at once: at a full hour the last parts waited 13 minutes for one (run 51192347919).
     strategy:
@@ -277,6 +279,15 @@ jobs:
           ONLY=()
           while IFS= read -r t; do ONLY+=("-only-testing:$t"); done < "$RUNNER_TEMP/part.txt"
           xcodebuild test-without-building -xctestrun "$XCTESTRUN" -destination "id=$SIM" -retry-tests-on-failure -test-iterations 2 -collect-test-diagnostics never "${ONLY[@]}" -resultBundlePath "$RUNNER_TEMP/ui.xcresult" 2>&1 | tee "$RUNNER_TEMP/ui.log" | awk '/AUDIT|VISUAL|IW |Test Case .*(started|passed|failed)|error:|XCTAssert|Executed|TEST (EXECUTE )?(SUCC|FAIL)/ { print substr($0, 1, 400); fflush() }' ; exit ${PIPESTATUS[0]}
+      # What hung goes on after its step was stopped, and takes the Mac with it: ended first, so the steps below get to say its name.
+      - name: End what the stopped tests left running
+        if: ${{ !cancelled() && steps.ui.outcome == 'failure' }}
+        timeout-minutes: 2
+        run: |
+          tail -n 40 "$RUNNER_TEMP/ui.log" | cut -c1-300 || true
+          ps -Ao pcpu,etime,comm -r | head -8 || true
+          pkill -9 -x xcodebuild || true
+          xcrun simctl shutdown "$SIM" || true
       - name: Every test of this part has a result
         if: ${{ !cancelled() && steps.ui.conclusion != 'skipped' }}
         run: python3 -I Scripts/ui-parts.py ran "$RUNNER_TEMP/part.txt" "$RUNNER_TEMP/ui.log"
