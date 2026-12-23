@@ -2610,15 +2610,35 @@ index 8928e6b..f04d2f8 100644
      }
      let _ = Divider::horizontal().show(ui);
 diff --git a/crates/ui-egui/src/tools/fill_sign/scan.rs b/crates/ui-egui/src/tools/fill_sign/scan.rs
-index 82dfee1..8b42a5a 100644
+index 82dfee1..9fcd9ce 100644
 --- a/crates/ui-egui/src/tools/fill_sign/scan.rs
 +++ b/crates/ui-egui/src/tools/fill_sign/scan.rs
-@@ -394,7 +394,13 @@ pub(crate) fn tab(host: Arc<Host>, wake: Wake) -> impl FnMut(&mut egui::Ui, &mut
+@@ -283,7 +283,7 @@ impl ScanTabState {
+ 
+         Text::new(tl!(
+             "Sign a sheet of white paper and take a photo of it in bright, even light (use the flash). Choose the photo or drop it here: PdfCraft finds the signature and removes the paper."
+-        ))
++        ).replace("PdfCraft", "PDF"))
+         .shade(Shade::Muted)
+         .show(ui);
+         let (mut choose, mut turn) = (false, None);
+@@ -335,7 +335,7 @@ impl ScanTabState {
+         let size = scan.photo.size();
+         let (pw, ph) = (f64::from(size[0].max(1)), f64::from(size[1].max(1)));
+         let width = ui.available_width();
+-        let room = ui.allocate_space(egui::vec2(width, width * (ph / pw).min(0.6) as f32)).1;
++        let room = ui.allocate_space(egui::vec2(width, width * (ph / pw).min(0.4) as f32)).1;
+         let source = PhotoSource { photo: &scan.photo, version: scan.version };
+         let crop = crop_of(scan.frame);
+         let bounds = DocRect::new(0.0, 0.0, pw, ph);
+@@ -394,7 +394,15 @@ pub(crate) fn tab(host: Arc<Host>, wake: Wake) -> impl FnMut(&mut egui::Ui, &mut
      let queue = JobQueue::new(host.jobs_shared().clone(), wake, QueueOptions::default());
      let mut state = ScanTabState { host, scan: None, preview: None, shown: None, pick: None, queue, request: 0, view: unfitted(), error: None };
      move |ui, draft, event| match event {
 -        craft::review::ui::ScanEvent::Show(dropped) => state.show(ui, draft, dropped),
 +        craft::review::ui::ScanEvent::Show(dropped) => {
++            // MOSS: as wide as the other tabs, so the photo, the ink and the cleaned signature are in sight together.
++            ui.set_max_width(ui.available_width().min(420.0));
 +            state.show(ui, draft, dropped);
 +            // MOSS: a web page has no lanes, so the queue's owner runs the waiting scan at the end of a pass; its wake asks
 +            // for the pass that takes the answer.
