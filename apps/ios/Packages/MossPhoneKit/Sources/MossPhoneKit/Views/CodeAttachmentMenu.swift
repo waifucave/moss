@@ -87,8 +87,9 @@ struct CodeAttachmentCard: View {
                 if !offers.modes.isEmpty {
                     separator
                     ForEach(offers.modes, id: \.self) { mode in
-                        row(mode.name, mode.selected ? .checkCircle : .circle) { choose(mode) }
-                            .accessibilityValue(mode.selected ? "Selected" : "")
+                        // The mode in use wears a check, as in the system's menu, and is read out as selected.
+                        row(mode.name, mode.selected ? .check : nil) { choose(mode) }
+                            .accessibilityAddTraits(mode.selected ? .isSelected : [])
                     }
                 }
             }
@@ -99,10 +100,10 @@ struct CodeAttachmentCard: View {
         Divider().padding(.horizontal, 24).padding(.vertical, 10)
     }
 
-    private func row(_ title: String, _ icon: MossIcon, detail: String? = nil, opens: Bool = false, label: String? = nil, action: @escaping () -> Void) -> some View {
+    private func row(_ title: String, _ icon: MossIcon?, detail: String? = nil, opens: Bool = false, label: String? = nil, action: @escaping () -> Void) -> some View {
         CardRow(action: action) {
             HStack(spacing: 14) {
-                MossGlyph(icon, size: 20).frame(minWidth: 20)
+                Group { if let icon { MossGlyph(icon, size: 20) } else { Color.clear.frame(width: 20, height: 20) } }.frame(minWidth: 20)
                 VStack(alignment: .leading, spacing: 0) {
                     Text(title).font(.body).fadesWhenLong()
                     if let detail { Text(detail).font(.footnote).foregroundStyle(.secondary) }

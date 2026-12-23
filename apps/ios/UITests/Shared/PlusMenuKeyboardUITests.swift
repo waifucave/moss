@@ -81,7 +81,7 @@ final class PlusMenuKeyboardUITests: XCTestCase {
         XCTAssertEqual(text, "XYDraft a note", "typing goes on at the cursor")
         if code {
             open()
-            XCTAssertEqual(item("Plan").value as? String, "Selected", "the row over the keys was pressed")
+            XCTAssertTrue(item("Plan").isSelected, "the row over the keys was pressed")
             tap(up.maxX - 40, 220)
             closed("a tap beside it closes it")
         }
