@@ -627,6 +627,8 @@ function baseEnv(): Record<string, string> {
     MOSS_HOME: home,
     // CI only (lane CE12): a test build's main process writes its JavaScript stack here when its event loop stops (hang-stack.ts).
     ...(diagnosing() ? { MOSS_TEST_HANG_STACK_FILE: join(logs, "main-hang-stacks.txt") } : {}),
+    // CI's Linux acceptance alone sets this (ci.yml): the apps then really show the windows a run drives, on the virtual display, when they find Xvfb there (xvfb-visible.ts).
+    ...(process.env.MOSS_TEST_VISIBLE_ON_XVFB === "1" && process.env.CI !== undefined ? { MOSS_TEST_VISIBLE_ON_XVFB: "1", CI: process.env.CI } : {}),
     // The run's time scale reaches its children (the acceptance daemon's app heartbeat limit follows it, daemon.ts); the env is a whitelist, so it is named.
     ...(process.env.MOSS_ACCEPT_TIME_SCALE !== undefined ? { MOSS_ACCEPT_TIME_SCALE: process.env.MOSS_ACCEPT_TIME_SCALE } : {}),
     // The run's fake plugin index and npm registry (fake-exa.ts): read by the source daemon's seam (a packaged test
