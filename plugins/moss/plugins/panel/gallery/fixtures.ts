@@ -44,8 +44,9 @@ export const SESSION: SessionViewProps = {
     onOpenDiff: noop,
     onCreatePr: noop,
     prs: [
-      { id: "pr155", title: "F-M1: the conversation parts", repo: "moss", number: 155, state: "open" },
-      { id: "pr152", title: "C0: rename to MOSS", repo: "moss", number: 152, state: "merged" },
+      { id: "pr155", title: "F-M1: the conversation parts", repo: "moss", number: 155, state: "open", checks: "failed", counts: { total: 124, done: 107, failed: 9 }, added: 14_005, removed: 1_106 },
+      { id: "pr156", title: "The panel's tabs keep their order after a restart", repo: "moss", number: 156, state: "open", checks: "running", counts: { total: 124, done: 98, failed: 0 }, added: 39, removed: 6 },
+      { id: "pr152", title: "C0: rename to MOSS", repo: "moss", number: 152, state: "merged", added: 812, removed: 790 },
     ],
     onOpenPr: noop,
   },

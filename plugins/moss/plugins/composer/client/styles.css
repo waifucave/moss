@@ -55,7 +55,7 @@
 
 /* The field shows its focus on the box around it. */
 .cl-composer__box:focus-within {
-  border-color: var(--moss-color-hairline-raised);
+  border-color: var(--cl-field-edge, var(--cl-control-rim, var(--moss-composer-rim)));
 }
 
 .cl-composer__row {
@@ -234,7 +234,7 @@
   min-width: 3px;
   height: 100%;
   border-radius: 3px;
-  background: color-mix(in srgb, var(--moss-composer-text) 72%, transparent);
+  background: var(--cl-person-line, color-mix(in srgb, var(--moss-composer-text) 72%, transparent));
 }
 
 .cl-composer__gauge[data-full] > span {
@@ -311,9 +311,9 @@
   cursor: pointer;
 }
 
-/* The footer is one line whatever the names' lengths or the room (a side panel leaves about 380 px): a pill never wraps.
-   Whole parts give way first (Composer.tsx, `data-drop`): the effort word, then the computer's name; the full text is in the
-   tooltips. Only then do the mode and the model fade over their last 24 px (docs/brand.md, the fade), never an "…". */
+/* The footer is one line whatever the names' lengths or the room (a side panel leaves about 380 px): a pill never wraps, and no name is cut
+   in a word. Step by step (Composer.tsx, `data-drop`) the model and the level take their short names, the effort word goes, the folder, the
+   environment and the branch are icons alone, then the level, then the model; every full name is in its tooltip. */
 /* A page's own "button { font: inherit }" (the app window's .moss-page button, 0-1-1) outranks the class above and drew the model
    picker at the body size beside the level's label size: the pill's size holds at a higher rank (the owner, 2026-12-20: the model
    the same size as the level). */
@@ -325,9 +325,19 @@
   flex: none;
 }
 
-.cl-composer__under[data-drop="1"] [data-drop-order="1"],
-.cl-composer__under[data-drop="2"] [data-drop-order] {
+.cl-composer__under:not([data-drop="0"], [data-drop="1"]) [data-drop-order="1"],
+.cl-composer__under:is([data-drop="3"], [data-drop="4"], [data-drop="5"]) [data-drop-order="2"],
+.cl-composer__under:not([data-drop="0"]) [data-long],
+.cl-composer__under:is([data-drop="0"], :not([data-drop])) [data-short],
+.cl-composer__under:is([data-drop="4"], [data-drop="5"]) [data-level] [data-short],
+.cl-composer__under[data-drop="5"] [data-short],
+.cl-composer__pill-icon {
   display: none;
+}
+
+.cl-composer__under:is([data-drop="4"], [data-drop="5"]) [data-level] > .cl-composer__pill-icon,
+.cl-composer__under[data-drop="5"] .cl-composer__pill-icon {
+  display: inline-flex;
 }
 
 .cl-composer__pill-label,
@@ -690,7 +700,7 @@
   color: var(--moss-composer-text);
 }
 
-.cl-composer .cl-voice-talk:is([data-voice-talk="listening"], [data-voice-talk="hearing"]) .cl-voice-talk__button {
+.cl-composer .cl-voice-talk:is([data-voice-talk="listening"], [data-voice-talk="hearing"], [data-voice-talk="speaking"]) .cl-voice-talk__button {
   background: color-mix(in srgb, var(--cl-person, var(--moss-composer-text)) 18%, transparent);
   color: var(--moss-composer-text);
 }

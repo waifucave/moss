@@ -64,9 +64,19 @@ export async function codeVoiceStep(ctx: ExampleCtx): Promise<string> {
     session = (await rpc.request<{ session: string }>("agent.start", { backend: "moss-code", computer, root: `home/${computer}/code-voice`, model }, 60_000)).session;
     await toSessionTab(ctx, session);
     await until("the session's box", 30_000, () => find(BOX));
-    // Only a Mac has a listener of its own; elsewhere nothing can listen yet.
-    await sleep(1_000);
-    if (process.platform !== "darwin" && (await find(BUTTON)) !== undefined) fail("the box shows a microphone although nothing can listen");
+    // Only a Mac has a listener of its own; elsewhere nobody writes it down yet: the microphone stands dimmed, a press says why, the next opens Settings, Voice.
+    if (process.platform !== "darwin") {
+      const off = await until("the dimmed microphone", 30_000, async () => { const at = await find(BUTTON); return at !== undefined && (await cdp.evaluate(at.doc, "document.querySelector('.cl-voice-talk')?.dataset.voiceTalk")) === "off" ? at : undefined; });
+      await mouse(off, "mousePressed");
+      await mouse(off, "mouseReleased");
+      await until("why nobody writes it down", 10_000, async () => ((await cdp.evaluate(off.doc, "document.querySelector('.cl-voice-talk__note')?.textContent")) === "Pick who writes down what you say." ? true : undefined), async () => String(await cdp.evaluate(off.doc, "document.querySelector('.cl-voice-talk')?.outerHTML")));
+      const go = await until("the way to Settings", 10_000, () => find(".cl-voice-talk__open"));
+      await mouse(go, "mousePressed");
+      await mouse(go, "mouseReleased");
+      await until("Settings at its Voice page", 20_000, async () => { for (const d of await treeDocs(cdp)) if (String(await cdp.evaluate(d.session, "document.querySelector('.cl-settings__sections [aria-current]')?.textContent ?? ''").catch(() => "")).includes("Voice")) return true; return undefined; });
+      await escape(cdp);
+      await until("Settings closed", 10_000, async () => { for (const d of await treeDocs(cdp)) if ((await cdp.evaluate(d.session, "!!document.querySelector('.cl-settings__sections')").catch(() => false)) === true) return undefined; return true; });
+    }
 
     const r = await rpc.request<{ id: string }>("plugin.install", { source: { from: "folder", path: resolve(import.meta.dir, "fixtures", VOICE) } }, 60_000);
     installed = true;
@@ -77,7 +87,7 @@ export async function codeVoiceStep(ctx: ExampleCtx): Promise<string> {
     for (const [key, value] of [["provider", VOICE], ["voice", "tone"]] as const) await rpc.request("plugin.settings.set", { id: "moss/voice", key, value, bot: "alpha" });
     await toSessionTab(ctx, session);
     await until("the microphone in the session's box", 30_000, () => find(BUTTON));
-    done.push(`${process.platform === "darwin" ? "" : "no microphone while nothing listens; "}with a listener it stands in the session's box`);
+    done.push(`${process.platform === "darwin" ? "" : "while nobody writes it down the microphone stands dimmed, says why and leads to Settings, Voice; "}with a listener it stands in the session's box`);
 
     // Dictation: between two words, ended by a second click.
     const doc = await type(BOX, "Before after", 5);

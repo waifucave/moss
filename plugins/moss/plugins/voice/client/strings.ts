@@ -36,6 +36,8 @@ export const S = {
   language: "The language you speak",
   languageDetail: "What is written down when you dictate or talk.",
   languageOwn: "This environment's",
+  dictateNot: "Dictate (off)",
+  openVoice: "Open Settings",
   dictate: "Dictate",
   dictateOrTalk: "Click to dictate, hold to talk",
   dictationStop: "Stop dictating",

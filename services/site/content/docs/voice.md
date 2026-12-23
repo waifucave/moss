@@ -28,7 +28,7 @@ The microphone stands beside the send arrow, in a coding session and on the page
 - **Click it to dictate.** What you say appears in the box where your cursor is, a phrase at a time. Read it, change it, and send it yourself. Click again or press Escape to stop.
 - **Hold it to talk to the session.** Let go and your words are sent; the session's answer is said aloud, without its code and tables. Click to stop the voice.
 
-macOS asks once whether MOSS Code may use the microphone. The first time you dictate in a language, macOS may fetch its model from Apple. **Settings**, **Voice** has your language, who writes down what you say, and the voice that answers. Who writes it down is one choice for your bots and your coding sessions, in MOSS and in MOSS Code. Each says what it costs beside its name, and where your words go behind its question mark; one other than your Mac's own is used only once you pick it. Where nothing can listen there is no microphone, and the same page says why.
+macOS asks once whether MOSS Code may use the microphone. The first time you dictate in a language, macOS may fetch its model from Apple. **Settings**, **Voice** has your language, who writes down what you say, and the voice that answers. Who writes it down is one choice for your bots and your coding sessions, in MOSS and in MOSS Code. Each says what it costs beside its name, and where your words go behind its question mark; one other than your Mac's own is used only once you pick it. Where nobody can write it down the microphone stands dimmed: press it to read why, and to go to that page.
 
 ## Hearing it
 

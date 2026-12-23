@@ -3,8 +3,8 @@
 // Dictation, in a box that takes words (`insert`, the `composer.action` spot gives it): a click opens the microphone and the words appear where the cursor is,
 // phrase by phrase at each pause (`src/dictation.ts`); another click or Escape stops it. Nothing is sent. It works before there is a session too.
 //
-// Talking: its own entry in the composer's buttons (`composer.action`, key `voice`), shown only
-// while the bot's voice would hear it (`listens`, read again whenever this plugin's settings change, the voice picked in
+// Talking: its own entry in the composer's buttons (`composer.action`, key `voice`), at work only
+// while somebody would hear it; where nobody does for a coding session it stands dimmed, and a press says why and leads to Settings, Voice (`listens`, read again whenever this plugin's settings change, the voice picked in
 // Settings changes, or a provider comes or goes).
 //
 // While a session's answer is said aloud, a click stops the voice instead (`data-voice-talk="speaking"`), and holding it talks over it.
@@ -36,7 +36,7 @@
 // A test or acceptance build marks its counters on the document's root (`data-voice-talk-*`).
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { EntryProps } from "@waifucave/moss-plugin-sdk";
-import { MossIcon, usePluginApi, useUserSend } from "@waifucave/moss-plugin-sdk/ui";
+import { MossIcon, useOpen, usePluginApi, useUserSend } from "@waifucave/moss-plugin-sdk/ui";
 import type { BotRef } from "./local";
 import { S } from "./strings";
 import { Dictation } from "../src/dictation";
@@ -139,6 +139,22 @@ export interface TalkProps {
   insert?: (words: string) => void;
 }
 
+/** The button where nobody writes it down: dimmed; a press says why, and from there one more opens Settings, Voice. */
+function Off({ why }: { why: string }) {
+  const api = usePluginApi();
+  const open = useOpen();
+  const [said, setSaid] = useState(false);
+  return (
+    <span className="cl-voice-talk" data-voice-talk="off">
+      <button type="button" className="cl-voice-talk__button" aria-label={S.dictateNot} title={why} aria-expanded={said} onMouseDown={(e) => e.preventDefault()} onClick={() => setSaid(!said)}>
+        <MossIcon name="microphone" size={18} />
+      </button>
+      {said && <span className="cl-voice-talk__note" role="note" title={why}>{why}</span>}
+      {said && <button type="button" className="cl-voice-talk__open" onClick={() => void open({ kind: "settings", section: `${api.plugin.id}#settings` }).catch(() => undefined)}>{S.openVoice}</button>}
+    </span>
+  );
+}
+
 export function TalkButton({ props }: EntryProps<TalkProps>) {
   const api = usePluginApi();
   const send = useUserSend();
@@ -152,7 +168,7 @@ export function TalkButton({ props }: EntryProps<TalkProps>) {
   const dictation = useRef<Dictation | undefined>(undefined);
   const pressed = useRef<Press | undefined>(undefined);
   const [mode, setMode] = useState<"dictate" | "talk">("talk");
-  const [listens, setListens] = useState(false);
+  const [listens, setListens] = useState<boolean | { why: string }>(false);
   const [phase, setPhase] = useState<Phase>("idle");
   const [note, setNote] = useState<string | undefined>(undefined);
   /** Writing it down takes long. */
@@ -194,7 +210,9 @@ export function TalkButton({ props }: EntryProps<TalkProps>) {
   useEffect(() => {
     let live = true;
     const read = (): void => {
-      void Promise.resolve(api.host.call<boolean>("listens", whom)).then((on) => { if (live) setListens(on === true); }, () => { if (live) setListens(false); });
+      void Promise.resolve(api.host.call<boolean | { why?: unknown }>("listens", whom)).then((on) => {
+        if (live) setListens(on === true ? true : typeof on === "object" && typeof on?.why === "string" ? { why: on.why } : false);
+      }, () => { if (live) setListens(false); });
     };
     // What decides it is this plugin's own: its settings, the voice picked, its providers. No window focus needed.
     // Subscribe first, then read (a change between the read's answer and the subscription taking effect would be lost).
@@ -480,6 +498,7 @@ export function TalkButton({ props }: EntryProps<TalkProps>) {
     if (el !== null) shown.add(el);
   }, []);
 
+  if (typeof listens === "object") return <Off why={listens.why} />;
   if (!listens) return null;
   const says = speaks && phase === "idle";
   const label = !dictates ? S.holdToTalk : says ? S.stopSpeaking : phase === "listening" && mode === "dictate" ? S.dictationStop : session === undefined ? S.dictate : S.dictateOrTalk;

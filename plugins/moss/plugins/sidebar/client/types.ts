@@ -88,6 +88,10 @@ export interface SidebarSession {
   computer?: string;
   /** Started by the session above it: one step in. */
   child?: boolean;
+  /** Its approval level, by its name. */
+  level?: string;
+  /** Its folder is on this computer. */
+  here?: boolean;
   pinned?: boolean;
   archived?: boolean;
   /** Its environment can't be reached now. */
@@ -181,6 +185,10 @@ export interface SidebarProps {
     onOrganize?: (id: string, edit: { title: string } | { pinned: boolean } | { archived: boolean }) => void;
     onCopy?: (text: string) => void;
     onDelete?: (id: string) => void;
+    /** Shows a session's folder on this computer. */
+    onFolder?: (id: string) => void;
+    /** Where permissions are changed. */
+    onLevel?: () => void;
   };
   /** The sessions the person archived, folded at the list's end: each can be put back. */
   archived?: readonly SidebarSession[];

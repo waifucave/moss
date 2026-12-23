@@ -107,8 +107,8 @@ const inset = name => name.startsWith("code") ? 16 : 12;
 // MOSS Code's sidebar is glass with a ground of its own (#ECECEC, #262626) at 61%: over the plain page behind it here it rests at these.
 // MOSS's three surfaces rest at one tone.
 const SIDEBAR_GROUND = { "code-light": 244, "code-dark": 32 };
-// And its input, glass over the page.
-const INPUT_GROUND = { "code-light": 251, "code-dark": 29 };
+// And its input, glass over the page: the reference's own greys (#FFFFFF, #303030).
+const INPUT_GROUND = { "code-light": 255, "code-dark": 48 };
 
 // Compare the raw log, the full-width backing, and the finished field.
 // Stripes must blur in both gutters. The second coat must stop exactly
