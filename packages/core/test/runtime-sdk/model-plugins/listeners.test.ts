@@ -21,7 +21,7 @@ const SPEECH_LISTENERS: Readonly<Record<string, { model: string; name: string }>
 const KEY = "dummy-key-for-the-listener";
 const HOSTS: Record<string, string> = { google: "generativelanguage.googleapis.com", openai: "api.openai.com", openrouter: "openrouter.ai", xai: "api.grok.com" };
 
-interface Manifest { capabilities: string[]; contributes: { models: { provider: string }[]; "moss.voice.providers": { id: string; name: string; ready: string; listen: string; about: string; price: string }[] } }
+interface Manifest { capabilities: string[]; contributes: { models: { provider: string }[]; "moss.voice.providers": { id: string; name: string; ready: string; listen: string; about: string; price: string; models?: { id: string; detail: string }[] }[] } }
 const manifestOf = (id: string) => Bun.file(join(BUNDLED_CHILDREN_DIR, modelPluginFolder(id), "moss.json")).json() as Promise<Manifest>;
 type Handlers = Record<"listen" | "ready", (args: unknown, ctx: unknown) => Promise<unknown>>;
 
@@ -87,7 +87,7 @@ describe("a provider's plugin as a listener", () => {
       // It never stands in unasked. Where it speaks too, each of its voice models says the price the SDK's list has.
       const speaks = VOICE_MODELS.filter((m) => m.provider === id && m.built);
       expect(Object.keys(entry!).sort()).toEqual(speaks.length > 0 ? ["about", "id", "listen", "models", "name", "ownVoice", "price", "ready", "speak"] : ["about", "id", "listen", "name", "price", "ready"]);
-      for (const m of speaks) for (const p of m.price) expect((entry!.models as unknown as { id: string; detail: string }[]).find((x) => x.id === m.upstreamId)?.detail).toContain(`$${p.per === "hour" ? p.usd.toFixed(2) : p.usd}`);
+      for (const m of speaks) for (const p of m.price) expect(entry!.models!.find((x) => x.id === m.upstreamId)?.detail).toContain(`$${p.per === "hour" ? p.usd.toFixed(2) : p.usd}`);
       expect(entry!.price).toBe(`${estimated === true ? "About " : ""}$${price} an hour`);
     });
   }
