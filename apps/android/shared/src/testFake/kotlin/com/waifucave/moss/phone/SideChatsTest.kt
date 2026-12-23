@@ -1,0 +1,73 @@
+package com.waifucave.moss.phone
+
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.LocalActivityResultRegistryOwner
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.test.*
+import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import com.waifucave.moss.phone.client.*
+import com.waifucave.moss.phone.model.*
+import com.waifucave.moss.phone.ui.*
+import com.waifucave.moss.phone.vm.*
+import kotlinx.coroutines.test.runTest
+import org.junit.Assert.*
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+
+/** A coding session's side chats: its own, in no list of sessions, read and answered in the session. */
+class SideChatsTest {
+    private suspend fun listed() = SessionsListModel(FakeEngineClient(FakeEngineClient.Scenario.sideChats)).also { it.load() }
+
+    @Test fun aSideChatIsItsSessionsAndNeverOneOfTheList() = runTest {
+        val sessions = listed()
+        assertTrue(sessions.sessions.none { it.sideOf != null })
+        assertEquals(listOf("side1", "side2"), sessions.beside.of("c1").map { it.id })
+        assertTrue(sessions.beside.of("c2").isEmpty())
+        assertEquals("c1", sessions.beside.sessionOf("side2"))
+    }
+
+    @Test fun aSessionSaysThatItsSideChatNeedsThePerson() = runTest {
+        val sessions = listed()
+        val badge = { sessions.sessions.first { it.id == "c1" }.badge }
+        assertEquals(SessionBadge.needsYou, badge())
+        assertEquals(1, sessions.needsYouCount)
+        // Answered: the session goes back to its own state. A new one that asks is heard as it comes.
+        val chat = sessions.beside.of("c1").first()
+        sessions.apply(EngineEvent.SessionChanged(chat.copy(needsYou = NeedsYou(0, 0))))
+        assertEquals(SessionBadge.running, badge())
+        sessions.apply(EngineEvent.SessionChanged(chat.copy(id = "side3", title = null, needsYou = NeedsYou(1, 0))))
+        assertEquals(SessionBadge.needsYou, badge())
+        assertEquals(listOf("Side chat"), sessions.beside.waiting("c1").map { it.sideTitle })
+        sessions.apply(EngineEvent.SessionRemoved("side3"))
+        assertEquals(setOf("side1", "side2"), sessions.beside.of("c1").map { it.id }.toSet())
+        assertEquals(SessionBadge.running, badge())
+    }
+}
+
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [35], qualifiers = "w412dp-h915dp-xxhdpi")
+class SideChatScreensTest {
+    @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
+
+    @Test fun theOneThatAsksIsOpenedFromItsSessionAndTheRestFromTheMenu() {
+        val launch = FakeLaunch.of(AppLaunch.Screen.session, FakeEngineClient.Scenario.sideChats, openID = "c1").still()
+        val client = launch.client()
+        compose.setContent {
+            CompositionLocalProvider(LocalActivityResultRegistryOwner provides compose.activity) { MossCodeApp(client, launch.launch, false) }
+        }
+        compose.waitForIdle()
+        compose.onNodeWithTag("side-chat-waits").assertIsDisplayed().performClick()
+        compose.waitUntil(10_000) { compose.onAllNodesWithText("Which runs do you mean?").fetchSemanticsNodes().isNotEmpty() }
+        compose.onNodeWithContentDescription("All side chats").performClick()
+        compose.onNodeWithTag("side-chat-side2").assertIsDisplayed().performClick()
+        compose.waitUntil(10_000) { compose.onAllNodesWithText("Why does the test wait at all?").fetchSemanticsNodes().isNotEmpty() }
+        compose.onNodeWithContentDescription("All side chats").performClick()
+        compose.onNodeWithText("Done").performClick()
+        compose.onNodeWithContentDescription("Session actions").performClick()
+        compose.onNodeWithText("Side chats").performClick()
+        compose.onNodeWithTag("side-chat-side1").assertIsDisplayed()
+    }
+}

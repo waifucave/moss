@@ -97,8 +97,12 @@ public actor FakeEngineClient: EngineClient {
         case composerControls
         /// Paired; the coding session c2 runs Claude Opus 5.6 at Medium and offers the models of today, in the engine's own order.
         case newModels
+        /// Paired; the one card waiting is for removing an environment that is off.
+        case deviceAway
         /// Paired; two bots and three sessions whose names are longer than their rows (the names fade out at their ends).
         case projects
+        /// Paired; the coding session c1 has two side chats, one with a question for the person.
+        case sideChats
         case longNames
         /// Paired; MOSS Code's tab bar the person made his own, seven long, and sixty more sessions on three computers.
         case tabBarMany
@@ -362,6 +366,9 @@ public actor FakeEngineClient: EngineClient {
         case .wantedBy:
             paired = PairedComputer(name: SampleData.computerName, deviceName: SampleData.phoneName)
             cardList = SampleData.wantedCards
+        case .deviceAway:
+            paired = PairedComputer(name: SampleData.computerName, deviceName: SampleData.phoneName)
+            cardList = [SampleData.awayCard]
         case .manyPaths:
             paired = PairedComputer(name: SampleData.computerName, deviceName: SampleData.phoneName)
             cardList = [SampleData.manyPathsCard]
@@ -435,6 +442,11 @@ public actor FakeEngineClient: EngineClient {
                 ChatMessage(id: "store-2", role: .agent, text: "The pairing fix is running through 50 checks. Settings is ready for your approval to remove the old form folder. The review is complete.", at: SampleData.ago(120))
             ]
             conversations["c3"] = [ChatMessage(id: "review", role: .agent, text: "Reviewed the new settings form.", at: SampleData.ago(180))]
+        case .sideChats:
+            paired = PairedComputer(name: SampleData.computerName, deviceName: SampleData.phoneName)
+            cardList = []
+            sessionList = SampleData.sessions.map { var r = $0; r.needsYou = nil; return r } + SampleData.sideChats
+            for chat in SampleData.sideChats { conversations[chat.id] = SampleData.sideChatMessages(for: chat.id) }
         case .longNames:
             paired = PairedComputer(name: SampleData.computerName, deviceName: SampleData.phoneName)
             cardList = []

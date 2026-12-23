@@ -280,7 +280,7 @@ struct ComposerView: View {
                             .onGeometryChange(for: CGRect.self, of: { $0.frame(in: .global) }) { labelFrame = $0 }
                     }
                     Spacer(minLength: 4)
-                    PermissionButton(level: permission, computerName: model.computerName) { letGoOfKeyboard(); showPermissionSheet = true }
+                    if !model.isSideChat { PermissionButton(level: permission, computerName: model.computerName) { letGoOfKeyboard(); showPermissionSheet = true } }
                     codingTrailing
                 }
                 .padding(.leading, hasRows ? 4 : 10)

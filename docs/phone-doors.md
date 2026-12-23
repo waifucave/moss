@@ -70,6 +70,11 @@ These are open to a paired phone today and were not changed by PH2 or PH3:
   session another computer runs can carry one too; every `SessionView` has it as `icon`, and `session_changed` follows a change. The phone owns
   its drawings: a name it doesn't have draws as its default. Changes nothing but that one record.
 
+- Read a coding session's side chats and write in them, with the calls it has for any session (`session.history`, `session.attach`,
+  `session.send`). They are told (`session.list`, `session_changed`, each with `sideOf`) only to an app whose hello names the feature
+  `side-chats`: the app shows them under their session, and that session's row says when one needs the person. An app that doesn't name it is told
+  of none; a card one raises reaches it as any card does, a question does not. A side chat only reads, so it has no level and no mode to
+  choose. Beginning, renaming and deleting one, and sending an answer on to the session, stay on the person's computers.
 - Choose a coding session's approval level (`session.setLevel {id, level, confirmed?}`), or `level: null` to follow its environment's again: the person's own call; a bot, its side threads and its agents keep
   their computer's level from Settings and are refused. `automatic` needs `confirmed: true`, and so does following an environment that is at `automatic`. Lowering applies at once, raising when the running turn ends (the
   answer's `applies` says which). The session's view carries `level`; absent, it follows its computer's level, and a later change of that reaches it.

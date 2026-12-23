@@ -1399,7 +1399,7 @@ public actor CoreEngineClient: EngineClient {
     /// A session this request made: new since `before`, in its folder with its agent, started at or after the call (a minute's skew).
     static func started(_ r: StartRequest, in rows: [SessionRow], before: Set<String>, since: Int64) -> String? {
         rows.first { row in
-            guard !before.contains(row.id), row.computer == r.computer, row.root == r.root,
+            guard row.sideOf == nil, !before.contains(row.id), row.computer == r.computer, row.root == r.root,
                   row.backend == r.backend, row.startedAt >= since - 60_000 else { return false }
             if let name = r.projectName { return row.isProjectLead && row.codingProject?.name == name }
             return row.codingProject == nil

@@ -40,7 +40,7 @@ internal object ReadBack {
         now.filter {
             val sameProject = if (request.projectName == null) it.codingProject == null
                 else it.isProjectLead && it.codingProject?.name == request.projectName && it.computer == request.computer
-            sameProject && it.id !in before && it.kind == "coding" && it.backend == request.backend &&
+            it.sideOf == null && sameProject && it.id !in before && it.kind == "coding" && it.backend == request.backend &&
                 sameFolder(it.root, request.root) && it.startedAt >= calledAt - SKEW_MS
         }.singleOrNull()?.id
 
