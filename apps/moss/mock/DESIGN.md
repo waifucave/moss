@@ -67,6 +67,10 @@ Not looked at: a very long question, the card over the keys on the screen, a sma
 
 A table scrolls away whole. Only a long one, nine rows and more, keeps its heads under the bot's name while its rows pass; on the Mac, the iPad and the iPhone.
 
+## The soft edges of the conversation (Mac)
+
+What scrolls under the face or the message box goes soft and pales: 118 high at the top, the foot's own height and 24 more below. Three blurs lie over one another, of 0.5, 1.2 and 2.4, each beginning 14 further in, and the page's colour over them. No more than three: with six, frames were lost whenever the sidebar opened or the window was resized (on a 120 Hz screen up to every second one).
+
 ## The button to the end (Mac, the owner's word, 2026-12-23)
 
 As on the iPad: a glass circle of 44 in the middle, 10 over the message box, once the reader is more than 24 from the end. An arrow down; three dots while the bot thinks, each rising a little in turn (0.77 s); "Answer" and the arrow once an answer came meanwhile. It grows in and shrinks away (0.9 to 1, 0.18 s), its width follows what it says (0.2 s), a press swells it (1.08) and glides to the end; the keyboard stays in the message box. With reduced motion none of it moves. It was taken out on 2026-12-20 and asked for again.
