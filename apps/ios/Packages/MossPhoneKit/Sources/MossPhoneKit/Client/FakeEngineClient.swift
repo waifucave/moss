@@ -44,6 +44,8 @@ public actor FakeEngineClient: EngineClient {
         case startAgentOld
         /// The same, from an engine that says the card in words.
         case startAgent
+        /// The same on a model with no plain name, with a saved key.
+        case startAgentModel
         /// Paired; Alpha asks to use an app, the small card at the foot of its conversation; and all three such cards (an app, one that can
         /// run commands, the mouse and keyboard).
         case appAccess
@@ -329,6 +331,9 @@ public actor FakeEngineClient: EngineClient {
         case .startAgent:
             paired = PairedComputer(name: SampleData.computerName, deviceName: SampleData.phoneName)
             cardList = [SampleData.startAgentCard]
+        case .startAgentModel:
+            paired = PairedComputer(name: SampleData.computerName, deviceName: SampleData.phoneName)
+            cardList = [SampleData.startAgentModelCard]
         case .appAccess, .appAccessAll:
             paired = PairedComputer(name: SampleData.computerName, deviceName: SampleData.phoneName)
             cardList = scenario == .appAccess ? [SampleData.accessCards[0]] : SampleData.accessCards

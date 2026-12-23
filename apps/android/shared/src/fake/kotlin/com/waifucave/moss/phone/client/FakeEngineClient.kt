@@ -50,6 +50,8 @@ class FakeEngineClient(
         startAgentOld,
         /** The same, from an engine that says the card in words. */
         startAgent,
+        /** The same on a model with no plain name, with a saved key. */
+        startAgentModel,
         /** Paired; a card of a kind, fields, shapes and an answer this phone has never heard of. */
         inventedCard,
         /** Paired; a change another bot wanted, and a plugin's OK card it wanted (no bot's, MOSS Code's). */
@@ -223,6 +225,7 @@ class FakeEngineClient(
             Scenario.noInternet -> cardList = mutableListOf(SampleData.noInternetCard)
             Scenario.startAgentOld -> cardList = mutableListOf(SampleData.startAgentOldCard)
             Scenario.startAgent -> cardList = mutableListOf(SampleData.startAgentCard)
+            Scenario.startAgentModel -> cardList = mutableListOf(SampleData.startAgentModelCard)
             Scenario.inventedCard -> cardList = mutableListOf(SampleData.inventedCard)
             Scenario.wantedBy -> cardList = SampleData.wantedCards.toMutableList()
             Scenario.appAccess -> cardList = mutableListOf(SampleData.accessCards[0])

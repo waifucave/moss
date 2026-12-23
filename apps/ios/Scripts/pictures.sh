@@ -283,6 +283,7 @@ for AP in light dark; do
   shoot $AP moss $MOSS card-start-old -screen conversation -scenario startAgentOld
   if [ "$LABEL" = after ]; then
     shoot $AP moss $MOSS card-start -screen conversation -scenario startAgent
+    shoot $AP moss $MOSS card-start-model -screen conversation -scenario startAgentModel
     shoot $AP moss $MOSS card-app -screen conversation -scenario appAccess
     shoot $AP moss $MOSS card-app-more -screen conversation -scenario appAccess -moreOptions
     shoot $AP moss $MOSS card-app-all -screen cards -scenario appAccessAll

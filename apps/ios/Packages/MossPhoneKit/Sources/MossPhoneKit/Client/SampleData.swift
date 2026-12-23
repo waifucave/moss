@@ -451,6 +451,18 @@ public enum SampleData {
                       always: "Always: Alpha may start OpenCode on Beta", said: ["computer", "rule", "title"])
         return c
     }()
+    /// A start on a model with no plain name and with a saved key, as the engine words it (`engine-cards.json`).
+    public static let startAgentModelCard: Card = {
+        var c = startAgentCard
+        c.id = "card_start0003"; c.hash = String(repeating: "9", count: 64)
+        c.fields["source"] = .rows([.init(label: "Agent", value: "moss-code")])
+        c.fields["command"] = .code("acme/nova-ember-2", language: nil)
+        c.fields["rule"] = .rows([.init(label: "kind", value: "tool"), .init(label: "target", value: "Start moss-code"), .init(label: "bot", value: "alpha"), .init(label: "computers", value: "Beta")])
+        c.say = .init(ask: "Alpha wants to start a coding agent with nova-ember-2 of Acme, with a key of yours, on Beta",
+                      labels: ["title": "Request", "what": "Good to know", "computer": "Environment", "detail": "What it is asked to do", "source": "From", "command": "Model", "rule": "What Always keeps"],
+                      always: "Always: Alpha may start moss-code on Beta", said: ["command", "computer", "rule", "title"])
+        return c
+    }()
     /// A card of things no build has heard of, as it would come from a newer engine: a kind, fields, shapes and an answer of its own.
     public static let inventedCard: Card = Card.read(json: """
         {"id":"card_newkind01","kind":"moon-landing","computer":"Beta","session":"s_alpha","bot":"alpha","origin":"user","issuedAt":1,"expiresAt":null,"hash":"\(String(repeating: "6", count: 64))",

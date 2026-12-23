@@ -208,12 +208,12 @@ export interface AgentStartPolicyOptions {
   modelsOf?: StartCheckOptions["modelsOf"];
   /** The bot's own model now, as the tool reads it (`AgentToolOptions.botModel`). */
   botModel?: (ctx: BotSessionContext) => string | undefined;
-  /** A provider's name where a sentence of the engine's may carry it; undefined: it is a field. */
+  /** A provider's name where a sentence of the engine's may carry it; undefined: it is said by its id. */
   providerName?: (provider: string) => string | undefined;
 }
 
 /** The model a start's card shows: named in the sentence only from the agent's own list, and only where the agent itself is
- *  (`listedModelName`); a bot's own words for one, and any other name, are a field. */
+ *  (`listedModelName`); any other is said by its id. */
 function shownModel(place: CheckedStart, trusted: boolean, providerName: AgentStartPolicyOptions["providerName"]): Extract<AgentStartClass, { kind: "card" }>["model"] {
   const runs = place.runs;
   if (runs === undefined || (place.model === undefined && place.key === undefined)) return undefined;

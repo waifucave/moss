@@ -24,6 +24,7 @@ import { isReadOnlyShellCommand } from "@waifucave/clover-agent-runtime";
 import { isReadOnlyPowerShellCommand } from "./powershell-read-only";
 import { getLongPathName } from "../platform/long-name";
 import { TOOL_TITLES } from "./card-words";
+import { idInSentence } from "./title-name";
 import { LEVELS, canonicalJson, type Level, type Os, type SealedValue, type TurnOrigin } from "@waifucave/moss-protocol";
 import type { ActionEffect, ApprovalBroker, ApprovalDecision } from "../contracts/approval-broker";
 import { ContractError } from "../contracts/common";
@@ -769,9 +770,10 @@ export function botApprovalCheck(
         // The agent by its name where that is MOSS's own plugin's; any other is named by its id in a field, never in the sentence.
         if (start.name === undefined) req.fields.source = { type: "rows", rows: [{ label: "Agent", value: plainOf(start.backend) }] };
         const labels: Record<string, string> = { what: "Good to know", detail: "What it is asked to do" };
-        const model = startModel(req, start.model, labels);
+        const said = ["title"];
+        const model = startModel(req, start.model, labels, said);
         // What Always keeps names the agent alone: never a model, never a key.
-        req.words = { act: `start ${start.name ?? "a coding agent"}${model}`, may: `start ${start.name ?? plainOf(start.backend)}`, labels, said: ["title"] };
+        req.words = { act: `start ${start.name ?? "a coding agent"}${model}`, may: `start ${start.name ?? plainOf(start.backend)}`, labels, said };
         startsOn(req, start.computer, ctx, opts.levelOf);
         // A card shows the whole task, so a task past what one holds is refused where a card would show it. Where none will
         // show (fully automatic, a kept "Always allow"), the task's length is no reason to refuse it: the broker's decision
@@ -1098,13 +1100,20 @@ export type AgentStartClass =
  *  model's at several providers, and the provider whose stored key it uses, if any. */
 export interface AgentStartModel { id: string; name?: string; taken?: true; key?: { provider: string; name?: string } }
 
-/** The start's model and key on its card: words of the sentence where their names may be, else fields. */
-function startModel(req: MossApprovalRequest, m: AgentStartModel | undefined, labels: Record<string, string>): string {
+/** The start's model and key on its card: always read in its sentence, by their plain names where the sentence may carry those, else by
+ *  their ids as they are ("gpt-6-sol of OpenAI, with a key of yours"). An id is whole in a field of its own as well, which the first
+ *  look repeats only where the sentence had to shorten it (`said`). */
+function startModel(req: MossApprovalRequest, m: AgentStartModel | undefined, labels: Record<string, string>, said: string[]): string {
   if (m === undefined) return "";
-  if (m.name === undefined || m.taken === true) { req.fields.command = { type: "code", code: plainOf(m.id) }; labels.command = "Model"; }
-  if (m.key !== undefined && m.key.name === undefined) { req.fields.host = { type: "code", code: plainOf(m.key.provider) }; labels.host = "Provider"; }
-  const key = m.key === undefined ? "" : m.key.name === undefined ? "with a key of yours" : `with your ${m.key.name} key`;
-  return m.name === undefined ? (key === "" ? "" : ` ${key}`) : ` with ${m.name}${key === "" ? "" : `, ${key},`}`;
+  const id = plainOf(m.id), key = m.key, provider = key === undefined ? undefined : plainOf(key.provider);
+  // "of OpenAI" says the provider's part of the id.
+  const own = provider !== undefined && id.startsWith(`${provider}/`) && id.length > provider.length + 1 ? id.slice(provider.length + 1) : id;
+  const model = m.name ?? idInSentence(own);
+  if (m.name === undefined || m.taken === true) { req.fields.command = { type: "code", code: id }; labels.command = "Model"; if (model === own) said.push("command"); }
+  if (key === undefined || provider === undefined) return ` with ${model}`;
+  if (m.name !== undefined && key.name !== undefined) return ` with ${m.name}, with your ${key.name} key,`;
+  if (key.name === undefined) { req.fields.host = { type: "code", code: provider }; labels.host = "Provider"; if (idInSentence(provider) === provider) said.push("host"); }
+  return ` with ${model} of ${key.name ?? idInSentence(provider)}, with a key of yours,`;
 }
 
 /** A start's request names the environment the agent will run on, on its card and in what an "always" keeps; the level that judges

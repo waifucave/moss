@@ -8,7 +8,8 @@
 //   - the name of a plugin of MOSS's own bundled tree (the `moss/...` plugins shipped in the app), known by where the plugin was
 //     loaded from (its install record), never by what its manifest says of itself.
 // One more, by the controller's ruling of 2026-12-22, in the start card's sentence only: the model an agent will run on, by the name
-// that agent's own list gives it, where the agent is one of MOSS's own plugins' (`listedModelName`).
+// that agent's own list gives it, where the agent is one of MOSS's own plugins' (`listedModelName`); and, by the ruling of 2026-12-23,
+// a model or provider with no such name by its id, as one unbroken word (`idInSentence`): which model starts is always read at first look.
 // A third party's plugin or agent, an adapter registry's entry, an index's or npm's name, a routine's name (a bot chooses it), a
 // session's title, a device's name and a tool's name from another computer never reach a title: always the fixed one.
 //
@@ -48,11 +49,20 @@ const SPELLED: Readonly<Record<string, string>> = { gpt: "GPT", glm: "GLM", oss:
 
 /** A model's plain name for the start card's sentence ("Cook wants to start OpenCode with Nova Ember 2"), from a row of the agent's own
  *  list, never from what a bot wrote; the caller has checked the agent is one of MOSS's own plugins'. A list that gives no name but the
- *  id has it read from the id's last part. Undefined, and then the model is a field of its own, for a name that isn't a word or a few
+ *  id has it read from the id's last part. Undefined, and then the model is said by its id, for a name that isn't a word or a few
  *  (`trustedTitleName`'s rule) or that uses the sentence's own words. */
 export function listedModelName(id: string, name: string): string | undefined {
   const plain = name !== id ? name : id.slice(id.lastIndexOf("/") + 1).split(/[-_\s]+/).filter((w) => w !== "").map((w) => SPELLED[w.toLowerCase()] ?? w.charAt(0).toUpperCase() + w.slice(1)).join(" ");
   return SENTENCE_WORDS.test(plain) ? undefined : trustedTitleName({ kind: "engine" }, plain);
+}
+
+/** The longest id the start card's sentence carries whole. */
+const ID_MAX = 40;
+/** A model's or a provider's id as a word of the start card's sentence: as it is, cut in the middle where it is very long. It stays one
+ *  word: whatever isn't a letter, a digit or an id's own marks is drawn as "_". The card's field has it whole. */
+export function idInSentence(id: string): string {
+  const word = [...id.replace(/[^\p{L}\p{N}._:/+@~[\]-]+/gu, "_")];
+  return word.length <= ID_MAX ? word.join("") : `${word.slice(0, 22).join("")}…${word.slice(-(ID_MAX - 23)).join("")}`;
 }
 
 /** A title: `named(name)` for a name that may stand in it, else `fixed`. */
