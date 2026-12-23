@@ -606,6 +606,7 @@ export function agentPluginParts(d: Pick<AgentPluginReachDeps, "registry" | "wat
       }
       // Agent definitions as Glossary reads them (its `agent` items carry the file's words).
       for (const item of glossaryIndex({ tools: () => [], registry: d.registry, serves: (pluginId, entryScope) => servesSession(d, session, pluginId, entryScope) })) {
+        if (item.kind === "skill") (parts.skillNames ??= []).push({ name: item.name, description: item.description });
         if (item.kind !== "agent") continue;
         const [pluginId, id] = [item.name.slice(0, item.name.lastIndexOf(":")), item.name.slice(item.name.lastIndexOf(":") + 1)];
         const markdown = agentMarkdown(d.registry, pluginId, id);
