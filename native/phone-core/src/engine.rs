@@ -775,12 +775,13 @@ pub struct QuestionAnswer {
     pub note: Option<String>,
 }
 
-/// A `question_resolved`'s answers (at most the four questions a call may ask).
+/// A `question_resolved`'s answers (at most the four questions a call may ask). A question's own words are its key, as in [`Question`]:
+/// a hidden character is still in them.
 fn answers_of(v: &Value) -> Vec<QuestionAnswer> {
     let Some(given) = get(v, "answers").and_then(Value::as_object) else { return Vec::new() };
     given
         .iter()
-        .filter(|(q, _)| !q.is_empty() && q.len() <= 10_000 && !q.chars().any(prose_unshown))
+        .filter(|(q, _)| !q.is_empty() && q.len() <= 10_000)
         .filter_map(|(q, a)| {
             let note = get(v, "notes").and_then(|n| text_of(n.get(q), 1000)).filter(|n| !n.trim().is_empty());
             Some(QuestionAnswer { question: q.clone(), answer: text_of(Some(a), 4000)?, note })

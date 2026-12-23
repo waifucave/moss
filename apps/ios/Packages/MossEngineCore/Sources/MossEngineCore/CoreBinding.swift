@@ -211,7 +211,8 @@ enum Records {
             case .engineStopped: state = .engineStopped
             case .closed: state = .closed
             }
-            return .questionResolved(callId: callId, state: state, answers: toBot ? answers.map { a in .init(question: a.question, answer: [a.answer, a.note].compactMap { $0 }.joined(separator: "\n")) } : nil)
+            // Its question reads as where it was asked (above), so its answer is found under it.
+            return .questionResolved(callId: callId, state: state, answers: toBot ? answers.map { a in .init(question: Sealed.visible(a.question), answer: [a.answer, a.note].compactMap { $0 }.joined(separator: "\n")) } : nil)
         // A reasoning block: one row by its block id, live and closed alike (a live event's seq is not its own place).
         case .thinking(let blockId, let live, let title, let text, let hidden, let truncated, let durationMs):
             return .message(ChatMessage(id: ThinkingBlock.messageID(session: i.session, block: blockId), role: .thinking, text: "", at: i.at,
