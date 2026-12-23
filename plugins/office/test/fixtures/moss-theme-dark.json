@@ -10,7 +10,7 @@
     "accent": "#F2F2F2",
     "status": {
       "good": "#8CC283",
-      "warn": "#ECD575",
+      "warn": "#FAB41B",
       "bad": "#D7706A",
       "info": "#9E9E9E"
     }
@@ -53,7 +53,7 @@
     "state.selected": "#3D3D3D",
     "status.bad.fg": "#D7706A",
     "status.warn.bg": "#242424",
-    "status.warn.border": "#ECD575",
+    "status.warn.border": "#FAB41B",
     "status.info.bg": "#242424",
     "status.info.border": "#373737"
   }

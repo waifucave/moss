@@ -14,7 +14,6 @@
     "moss.delegation.tool.send_followup": "Send a follow-up",
     "moss.delegation.tool.cancel_task": "Cancel a task",
     "moss.delegation.cards": "A task that needs a card answered waits until you answer it in MOSS or on your phone. MOSS must be running.",
-    "moss.delegation.command": "The command",
     "moss.delegation.commandLabel": "Command",
     "moss.delegation.commandKnown": "The path of this environment's engine; it stays the same when MOSS updates.",
     "moss.delegation.commandPlain": "This engine did not report a command, so the setup below uses plain moss, which must be on your PATH.",

@@ -2,7 +2,8 @@
 // checkout per message, read by git into MOSS's own place beside its records. Nothing of the person's repository is written: not its index,
 // its objects, its branches or its commits. Their own git reads the files, with their line ends and filters.
 //
-// * Only a folder under git has them. What git ignores isn't in them, and going back leaves it as it is.
+// * Only a folder under git has them. What git ignores isn't in them, and going back leaves it as it is: what it ignores now, and what it
+//   ignored at the point, by the `.gitignore` files of then. Neither is counted.
 // * Going back changes files alone: the conversation, the branch and what is staged stay. The files as they are now are kept as a point of
 //   their own first, so going back can be undone the same way.
 // * The files are read again as each turn ends (`settle`): what differs between that and the next message was changed after
@@ -15,7 +16,7 @@
 // * What would change is read first (`look`) and named by the state it was read from: going back to it does nothing once a file has changed
 //   since (`now`).
 import { constants } from "node:fs";
-import { copyFile, lstat, mkdir, readdir, readFile, rm, rmdir } from "node:fs/promises";
+import { copyFile, lstat, mkdir, readdir, readFile, rm, rmdir, writeFile } from "node:fs/promises";
 import { dirname, join, resolve, sep } from "node:path";
 import type { SessionPoint, SessionPointLook } from "@waifucave/moss-protocol";
 import { ContractError } from "../../contracts/common";
@@ -157,8 +158,9 @@ export class FolderPoints {
       const read = await this.#files(place, LOOK_MS);
       const now = read.tree;
       const after = await this.#afterTurns(place, session, kept, now);
-      const all = (await this.#between(place, read, kept)).map((f) => (after.has(f.path) ? { ...f, after: true as const } : f));
-      const large = await changedLeft(place.top, kept.left ?? [], read.left);
+      const { files, stays } = await this.#between(place, read, kept);
+      const all = files.map((f) => (after.has(f.path) ? { ...f, after: true as const } : f));
+      const large = (await changedLeft(place.top, kept.left ?? [], read.left)).filter((f) => !stays.has(f));
       return { now, after: all.filter((f) => "after" in f).length, files: all.slice(0, FILES_MAX), total: all.length, large: large.slice(0, LARGE_SHOWN), largeTotal: large.length };
     });
   }
@@ -169,7 +171,7 @@ export class FolderPoints {
       const { place, kept } = await this.#find(session, folder, point);
       const read = await this.#files(place, LOOK_MS);
       if (read.tree !== now) throw refuse("The files changed since you looked. Nothing was done: look again.");
-      const all = await this.#between(place, read, kept);
+      const { files: all, stays } = await this.#between(place, read, kept);
       if (all.length === 0) return { files: 0 };
       // Where a file comes back a folder may stand now: with something in it that no point has, it stays.
       const goes = new Set(all.filter((f) => f.what === "goes").map((f) => f.path));
@@ -187,6 +189,10 @@ export class FolderPoints {
       const write = all.filter((f) => f.what !== "goes").map((f) => f.path);
       if (write.length > 0) await this.#git(place, ["checkout-index", "-f", "-z", "--stdin"], LOOK_MS, { env, input: `${write.join("\0")}\0` });
       await rm(join(place.dir, "index-back"), { force: true });
+      // Out of the points: what is ignored again, now that the rules of then are back; and what went, or a disk that ignores case would find it
+      // in the file that came back under the same letters.
+      const out = [...stays, ...goes];
+      if (out.length > 0) await this.#git(place, ["update-index", "--force-remove", "-z", "--stdin"], LOOK_MS, { input: `${out.join("\0")}\0` });
       this.deps.wentBack?.(session);
       return { files: all.length };
     });
@@ -246,8 +252,8 @@ export class FolderPoints {
   }
 
   /** What going from the files as they are to a point does, file by file. A repository inside the folder is its own, and left alone; so is
-   *  a file that was too large to keep at either. */
-  async #between(place: Place, { tree: from, left }: Read, { tree: to, left: then }: Kept): Promise<SessionPointLook["files"]> {
+   *  a file that was too large to keep at either, and one git ignores now or ignored then. `stays`: those ignored then alone. */
+  async #between(place: Place, { tree: from, left }: Read, { tree: to, left: then }: Kept): Promise<{ files: SessionPointLook["files"]; stays: ReadonlySet<string> }> {
     const large = new Set([...left, ...(then ?? [])].map((f) => f.path));
     const raw = (await this.#git(place, ["diff-tree", "-r", "-z", "--no-renames", "--raw", from, to], LOOK_MS)).split("\0");
     const counts = new Map<string, { added: number; removed: number }>();
@@ -255,14 +261,50 @@ export class FolderPoints {
       const m = /^(\d+|-)\t(\d+|-)\t([\s\S]+)$/.exec(l);
       if (m && m[1] !== "-") counts.set(m[3]!, { added: Number(m[1]), removed: Number(m[2]) });
     }
-    const out: SessionPointLook["files"] = [];
+    let out: SessionPointLook["files"] = [];
+    let rules = false;
     for (let i = 0; i + 1 < raw.length; i += 2) {
       const m = /^:(\d+) (\d+) \S+ \S+ ([A-Z])/.exec(raw[i]!);
       const path = raw[i + 1]!;
+      if (path === ".gitignore" || path.endsWith("/.gitignore")) rules = true;
       if (m === null || m[1] === "160000" || m[2] === "160000" || large.has(path)) continue;
       out.push({ path, what: m[3] === "A" ? "comes-back" : m[3] === "D" ? "goes" : "changes", ...(counts.get(path) ?? {}) });
     }
-    return out;
+    const goes = () => out.filter((f) => f.what === "goes").map((f) => f.path);
+    const stays = !rules ? new Set<string>() : await this.#ignoredThen(place, to, [...goes(), ...left.filter((f) => !(then ?? []).some((t) => t.path === f.path)).map((f) => f.path)]);
+    out = out.filter((f) => !stays.has(f.path));
+    // There now and in no reading: ignored now. It isn't written over. On a disk that ignores case a file that goes away answers to its name
+    // of then as well: that one makes room.
+    const making = new Map(goes().map((p) => [folded(p), p]));
+    const there = new Set((await Promise.all(out.filter((f) => f.what === "comes-back").map(async (f) => {
+      const now = await lstat(join(place.top, f.path), { bigint: true }).catch(() => undefined);
+      if (now === undefined || now.isDirectory()) return [];
+      const other = making.get(folded(f.path));
+      const same = other === undefined ? undefined : await lstat(join(place.top, other), { bigint: true }).catch(() => undefined);
+      return same !== undefined && same.ino === now.ino && same.dev === now.dev ? [] : [f.path];
+    }))).flat());
+    return { files: out.filter((f) => !there.has(f.path)), stays };
+  }
+
+  /** Those of `paths`, none of them in a point, that git ignored then: read from the point's own `.gitignore` files, set out alone in MOSS's place. */
+  async #ignoredThen(place: Place, tree: string, paths: readonly string[]): Promise<ReadonlySet<string>> {
+    if (paths.length === 0) return new Set();
+    const at = join(place.dir, "rules");
+    const index = join(place.dir, "index-rules");
+    const clear = () => Promise.all([rm(at, { recursive: true, force: true }), rm(index, { force: true }), rm(`${index}.lock`, { force: true })]);
+    await clear();
+    try {
+      const env = { ...place.env, GIT_INDEX_FILE: index };
+      await this.#git(place, ["read-tree", tree], LOOK_MS, { env });
+      const files = (await this.#git(place, ["ls-files", "-z"], LOOK_MS, { env, whole: true })).split("\0").filter((f) => f === ".gitignore" || f.endsWith("/.gitignore"));
+      // One path that is always ignored: git ends well only when some are.
+      const asked = ".moss-asked";
+      await mkdir(join(at, asked), { recursive: true, mode: 0o700 });
+      await writeFile(join(at, asked, ".gitignore"), "*\n");
+      if (files.length > 0) await this.#git(place, ["checkout-index", "-f", "-z", "--stdin", `--prefix=${at}/`], LOOK_MS, { env, input: `${files.join("\0")}\0` });
+      const said = await this.#git(place, ["-C", at, "check-ignore", "--no-index", "-z", "--stdin"], LOOK_MS, { env: { ...env, GIT_WORK_TREE: at }, input: `${[...paths, `${asked}/x`].join("\0")}\0`, whole: true });
+      return new Set(said.split("\0").filter((f) => f !== "" && f !== `${asked}/x`));
+    } finally { await clear(); }
   }
 
   /** What changed since a point after the agent's turns: between each turn's end and the next message, and since the last. */
@@ -309,6 +351,9 @@ export const BEFORE = "Before you went back";
 const firstLine = (text: string): string => (text.split("\n").find((l) => l.trim() !== "") ?? "").trim().slice(0, 200);
 
 const stay = ({ tree, left }: Read): Pick<Kept, "tree" | "left"> => ({ tree, ...(left.length === 0 ? {} : { left }) });
+
+/** A path as a disk that ignores case compares it. */
+const folded = (path: string): string => path.normalize("NFC").toLowerCase();
 
 const statOf = (top: string, path: string) => lstat(join(top, path)).then((s) => (s.isFile() ? { path, size: s.size, at: Math.trunc(s.mtimeMs) } : undefined), () => undefined);
 

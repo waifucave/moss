@@ -182,6 +182,9 @@ export interface SpotView {
   undeclared?: boolean;
 }
 
+/** A session that waits for the person, in the bell's list. `open`: where a press goes (a side chat stands under its session's name). */
+export interface WaitingSession { id: string; open: string; title: string; since: number; side?: true; routine?: true }
+
 /** Messages from the main process to a layer document. */
 export type LayerMessage =
   /** A frame's props changed in its parent. */
@@ -231,8 +234,10 @@ export type LayerMessage =
   | { type: "shell-act"; act: ShellAct }
   /** The window's shell only: the sessions that are in windows of their own now (each shows there, and not as a tab of this window). */
   | { type: "session-windows"; sessions: readonly string[] }
-  /** The window's shell only: whether the engine has notices for the person. The app draws their bell itself; the shell only leaves it room. */
-  | { type: "notices"; any: boolean }
+  /** The window's shell only: whether the engine has notices for the person. The app draws their bell itself; the shell only leaves it room.
+   *  `waiting`: while an approval card waits anywhere the app draws nothing over the shell's frame, its bell neither, so MOSS's own shell
+   *  draws the bell at that same place, with the sessions that wait for the person. */
+  | { type: "notices"; any: boolean; waiting?: readonly WaitingSession[] }
   /** Where the window is now (`ShellState`), to the frames of the plugin whose bot's tab shows that hold `shell.read`. */
   | { type: "shell-state"; state: ShellState }
   /** Which essential handles the shown bot's own controls offer (`shell.provide`), to the `moss` shell only. */

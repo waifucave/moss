@@ -599,11 +599,12 @@ export function ComposerEntry({ props }: { props: ComposerEntryProps }) {
             again();
             setSlashAsked((n) => n + 1);
             setCommands(undefined);
-            host.commands!().then(
+            void Promise.resolve().then(() => host.commands!()).then(
               (r) => setCommands((Array.isArray(r?.commands) ? r.commands : []).filter((c) => inScope(c, kind))),
               () => {
                 setCommands([]);
-                setNoCommands(true);
+                // A coding session's menu has the session's own commands all the same.
+                if (kind !== "coding") setNoCommands(true);
               },
             );
           },

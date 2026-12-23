@@ -11,6 +11,7 @@
 // * From an app the engine raises its own sealed card, whose words are the engine's (what goes and what stays), and
 //   deletes on the person's yes on that card alone. A page of a plugin can ask, never answer.
 import type { ApprovalRequest } from "../contracts/approval-broker";
+import { verbs } from "../approvals/verbs";
 import { ERR, MOSS_ERR } from "@waifucave/moss-protocol";
 import { MethodError, type CardOpener, type MethodContext } from "../devices/rpc";
 
@@ -19,6 +20,8 @@ export type DeletionChange = "account-delete" | "session-delete" | "bot-delete" 
 export interface DeletionCard {
   change: DeletionChange;
   title: string;
+  /** The main button: the verb the person pressed to get here. */
+  yes: string;
   what: string;
   /** Each row: a label and the engine's own words (a name the person gave is a row's value, never inside a sentence). */
   rows: { label: string; value: string }[];
@@ -26,7 +29,7 @@ export interface DeletionCard {
 
 export function deletionCard(c: DeletionCard): ApprovalRequest {
   return {
-    kind: "change", origin: "user", computers: [], effect: "other", change: c.change,
+    kind: "change", origin: "user", computers: [], effect: "other", change: c.change, options: verbs(c.yes, "Keep it"),
     fields: { title: { type: "text", text: c.title }, what: { type: "text", text: c.what }, detail: { type: "rows", rows: c.rows } },
   } as ApprovalRequest;
 }

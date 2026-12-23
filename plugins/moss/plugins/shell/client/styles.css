@@ -100,6 +100,11 @@
   -webkit-app-region: drag;
 }
 
+/* The page a session is started from has no line under the bar. */
+.cl-window[data-plain-bar] .cl-window__bar {
+  border-bottom-color: transparent;
+}
+
 /* Windows and Linux put the window's own buttons at this end: whatever is the last row up there leaves them their room. */
 .cl-window:not([data-panel]) .cl-window__bar {
   padding-right: calc(var(--moss-space-s) + var(--cl-safe-right, 0px));
@@ -440,7 +445,7 @@ button.cl-tab--start[data-selected] {
 }
 
 .cl-tab__dot[data-status="needs-you"] {
-  background: var(--moss-color-attention-text);
+  background: var(--moss-color-attention);
 }
 
 /* Stalled is a ring, failed a filled dot: the same family, never the same mark as needs-you (the sidebar's row says it the same way). */
@@ -583,7 +588,8 @@ button.cl-tab--start[data-selected] {
 /* Dialogs cover the window, but never a card: the frame opens none while a card this window will draw
    waits and closes any that is open when one arrives (`cardPending`). The layer stays inside the window.
    It never drags the window (the bar's and sidebar's drag areas would otherwise take clicks through it),
-   and the dialog starts below the title bar's height, clear of the window's own controls. */
+   and the dialog starts below the title bar's height, clear of the window's own controls. The same room is left
+   below it, so it stands in the middle of the window. */
 .cl-window__dialog {
   position: absolute;
   inset: 0;
@@ -593,7 +599,7 @@ button.cl-tab--start[data-selected] {
   display: flex;
   align-items: center;
   justify-content: center;
-  padding: calc(var(--moss-plugin-moss-bar-height) + var(--moss-space-s)) var(--moss-space-xl) var(--moss-space-xl);
+  padding: calc(var(--moss-plugin-moss-bar-height) + var(--moss-space-s)) var(--moss-space-xl);
   background: var(--moss-plugin-moss-scrim);
   -webkit-app-region: no-drag;
 }
@@ -1054,7 +1060,14 @@ button.cl-tab--start[data-selected] {
   height: 38px;
   padding: 0 8px;
   border-bottom: var(--moss-line-width) solid var(--moss-color-hairline);
-  font-size: var(--moss-font-size-body);
+  font-size: var(--moss-font-size-control);
+}
+
+.cl-tasks-one__square {
+  width: 10px;
+  height: 10px;
+  border-radius: 3px;
+  background: currentColor;
 }
 
 .cl-tasks-one__back {
@@ -1723,17 +1736,17 @@ button.cl-tab--start[data-selected] {
   padding-left: calc(var(--cl-safe-left, 0px) + 14px);
 }
 
+/* The bell stands in the window's first row, after the sidebar's button and the two to the place before and after (the app's own frame draws it: apps/desktop/src/core; while an approval
+   card waits, the shell: .cl-bell). With the sidebar hidden the tabs begin after its place, there or not, so none of them moves as it comes and goes. */
 .cl-window[data-sidebar="hidden"][data-reveal] .cl-window__bar {
-  padding-left: calc(var(--cl-safe-left, 0px) + var(--moss-space-s) + 28px + var(--moss-space-xs));
+  padding-left: calc(var(--cl-safe-left, 0px) + var(--moss-space-s) + 60px + var(--moss-space-s));
 }
 
-/* Back and forward, after the sidebar's button. */
+/* With back and forward between the two. */
 .cl-window[data-sidebar="hidden"][data-reveal][data-places] .cl-window__bar {
-  padding-left: calc(var(--cl-safe-left, 0px) + var(--moss-space-s) + 86px + var(--moss-space-xs));
+  padding-left: calc(var(--cl-safe-left, 0px) + var(--moss-space-s) + 118px + var(--moss-space-s));
 }
 
-/* The engine's notices have their bell in the window's first row, after those buttons (the app's own frame draws it: apps/desktop/src/core).
-   With the sidebar hidden the tabs begin after it. */
 .cl-window[data-sidebar="hidden"][data-notices] .cl-window__bar {
   padding-left: calc(var(--cl-safe-left, 0px) + var(--moss-space-s) + 60px + var(--moss-space-s));
 }
@@ -1761,13 +1774,12 @@ button.cl-tab--start[data-selected] {
   border: none;
   border-radius: var(--moss-control-tab-radius);
   background: transparent;
-  color: var(--moss-color-text-secondary);
+  color: var(--moss-color-text);
   cursor: pointer;
 }
 
 .cl-window__place:not(:disabled):hover {
   background: var(--moss-color-hover);
-  color: var(--moss-color-text);
 }
 
 /* Nowhere to go that way. */
@@ -1790,14 +1802,131 @@ button.cl-tab--start[data-selected] {
   border: none;
   border-radius: var(--moss-control-tab-radius);
   background: transparent;
-  color: var(--moss-color-text-secondary);
+  color: var(--moss-color-text);
   cursor: pointer;
   -webkit-app-region: no-drag;
 }
 
 .cl-window__reveal:hover {
   background: var(--moss-color-hover);
+}
+
+/* The shell's own drawing of the bell: the app's (root.css .moss-notices__pill), at its very place and size. */
+.cl-bell {
+  display: contents;
+}
+
+.cl-bell__button {
+  position: absolute;
+  top: 8.5px;
+  left: calc(var(--cl-safe-left, 0px) + 98px);
+  z-index: 3;
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border: none;
+  border-radius: var(--moss-control-tab-radius);
+  background: transparent;
   color: var(--moss-color-text);
+  cursor: pointer;
+  -webkit-app-region: no-drag;
+}
+
+/* A session's own window has no back and forward before it. */
+.cl-window:not([data-places]) .cl-bell__button {
+  left: calc(var(--cl-safe-left, 0px) + 40px);
+}
+
+.cl-bell__button:hover,
+.cl-bell__button[aria-expanded="true"] {
+  background: var(--moss-color-hover);
+}
+
+.cl-bell__button[data-waits] .cl-bell__icon {
+  mask-image: radial-gradient(circle at 17px 3.5px, transparent 4.25px, var(--moss-color-text) 4.75px);
+}
+
+.cl-bell__button[data-waits]::after {
+  content: "";
+  position: absolute;
+  top: 4.5px;
+  left: 18px;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--moss-color-attention);
+}
+
+/* The list stays within the sidebar's width: right of it are the cards. */
+.cl-bell__panel {
+  position: absolute;
+  z-index: 3;
+  top: calc(var(--moss-plugin-moss-bar-height) - 4px);
+  left: 8px;
+  box-sizing: border-box;
+  width: calc(var(--cl-sidebar-w) - 16px);
+  max-height: min(300px, 40vh);
+  padding: 6px;
+  overflow: auto;
+  overscroll-behavior: contain;
+  border: var(--moss-line-width) solid var(--moss-color-hairline-raised);
+  border-radius: 14px;
+  background: var(--moss-composer-background);
+  box-shadow: var(--cl-soft-shadow);
+  -webkit-app-region: no-drag;
+}
+
+.cl-bell__title {
+  margin: 0;
+  padding: 2px 8px 8px;
+  font-size: var(--moss-font-size-label);
+  font-weight: 600;
+}
+
+.cl-bell__list {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.cl-bell__list .cl-bell__row {
+  display: block;
+  box-sizing: border-box;
+  width: 100%;
+  padding: 7px 8px;
+  border: none;
+  border-radius: var(--moss-radius-medium);
+  background: transparent;
+  color: var(--moss-color-text);
+  font: inherit;
+  font-size: var(--moss-font-size-label);
+  text-align: start;
+  cursor: pointer;
+}
+
+.cl-bell__row:hover {
+  background: var(--moss-color-hover);
+}
+
+.cl-bell__name {
+  display: block;
+  overflow-wrap: anywhere;
+}
+
+.cl-bell__meta {
+  display: block;
+  margin: 2px 0 0;
+  color: var(--moss-color-text-muted);
+  font-size: var(--moss-font-size-caption);
+}
+
+.cl-bell__later {
+  padding: 6px 8px;
 }
 
 /* Something waits that the sidebar would have shown: a small neutral dot in the text colour, never a hue. */
@@ -2109,11 +2238,6 @@ button.cl-tab--start[data-selected] {
     will-change: auto !important;
     box-shadow: none !important;
   }
-}
-
-.cl-window__dialog:has([data-app-settings]) {
-  padding: var(--moss-plugin-moss-bar-height) 0 0;
-  background: var(--moss-color-surface);
 }
 
 /* Scroll bars: thin, and drawn only while their box moves (`scrolling.ts`). macOS draws wide ones when a mouse is attached, always

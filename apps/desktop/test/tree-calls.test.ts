@@ -532,6 +532,8 @@ const EXPECTED: Record<string, { needs: string[]; /** Every one of these as well
   "coding.list": { needs: ["app.settings"], gesture: false },
   "coding.get": { needs: ["app.settings"], gesture: false },
   "coding.set": { needs: ["app.settings"], gesture: true },
+  "others.look": { needs: ["app.settings"], gesture: true },
+  "others.take": { needs: ["app.settings"], gesture: true },
   "device.rename": { needs: ["devices.manage"], gesture: true },
   "cli.path.get": { needs: ["app.settings"], gesture: false },
   "release.status": { needs: ["app.settings"], gesture: false },
@@ -688,6 +690,8 @@ const WORST: Record<string, Worst> = {
   "coding.list": "read", // the projects of the coding sessions, their instruction files and the names of the notes
   "coding.get": "read", // one of those texts
   "coding.set": "harmless change", // the same text as the person typed it, in the one file it came from; the settings part's alone
+  "others.look": "harmless change", // changes nothing; pressed for, since it reads files of other programs: what other coding agents have set up here, without any key; the settings part's alone, and only inside a press
+  "others.take": "sealed card", // what the person ticked: a connector and a skill each wait on a card of their own; the settings part's alone
   "reads.deny": "harmless change", // one more place kept from them
   "reads.remove": "user's permission press", // one place they may read again, the person's own press in Settings; the settings part's alone
   "device.rename": "harmless change", // a device's name: no grant hangs on it
@@ -817,7 +821,7 @@ function paramsFor(method: string, part: string, tokens: PickTokens, cap = ""): 
 }
 
 describe("the one settings list (G1) on the door", () => {
-  const SETTINGS_CALLS = ["settings.list", "settings.choices", "settings.icon", "settings.set", "settings.openFile", "reads.list", "reads.deny", "reads.remove", "coding.list", "coding.get", "coding.set"] as const;
+  const SETTINGS_CALLS = ["settings.list", "settings.choices", "settings.icon", "settings.set", "settings.openFile", "reads.list", "reads.deny", "reads.remove", "coding.list", "coding.get", "coding.set", "others.look", "others.take"] as const;
   const LEVEL = { id: "computer.level", value: "ask-risky", choices: [{ value: "read-only", title: "Read only" }, { value: "ask-risky", title: "Ask before risky actions" }, { value: "automatic", title: "Fully automatic", confirm: true }] };
   /** The settings part's call, with the engine's list answering `settings.list` and main's question answering `answer`. */
   function settingsRoute(o: { part?: string; caps?: string[]; method: string; params: unknown; answer?: boolean; noDialog?: boolean }) {
@@ -980,7 +984,7 @@ describe("the door, table by table: what each entry needs, with what press", () 
   test("no test or table names a bundled id to allow a call: the bundled parts pass by the capabilities their manifests list", async () => {
     // Every call each bundled part makes today, from its own manifest's capabilities.
     const makes: Record<string, string[]> = {
-      [SETTINGS_PART]: ["settings.list", "settings.choices", "settings.icon", "settings.set", "settings.openFile", "reads.list", "reads.deny", "reads.remove", "coding.list", "coding.get", "coding.set", "device.rename", "ui.settings", "ui.set", "plugin.setEnabled", "plugin.logs", "plugin.list", "plugin.ui", "account.status", "tool.permissions", "tool.setPermission", "tool.setAvailability", "point.active.list", "point.active.set", "computer.list", "account.delete", "home.erase", "account.signIn", "account.signOut", "screen.permissions", "screen.ask", "cli.path.get", "cli.path.set", "release.status"],
+      [SETTINGS_PART]: ["settings.list", "settings.choices", "settings.icon", "settings.set", "settings.openFile", "reads.list", "reads.deny", "reads.remove", "coding.list", "coding.get", "coding.set", "others.look", "others.take", "device.rename", "ui.settings", "ui.set", "plugin.setEnabled", "plugin.logs", "plugin.list", "plugin.ui", "account.status", "tool.permissions", "tool.setPermission", "tool.setAvailability", "point.active.list", "point.active.set", "computer.list", "account.delete", "home.erase", "account.signIn", "account.signOut", "screen.permissions", "screen.ask", "cli.path.get", "cli.path.set", "release.status"],
       [PLUGINS_PART]: ["plugin.install", "plugin.remove", "plugin.get", "plugin.settings.get", "plugin.settings.set", "ui.pick", "ui.secret", "plugin.logs", "notify.setMuted", "computer.list", "command.list"],
       [BOT_EDITOR_PART]: ["bot.setUserLayer", "models.list", "plugin.list", "plugin.ui", "ui.secret", "ui.settings"],
       [CONVERSATION_PART]: ["archive.history", "session.resend", "conversation.messageAction", "session.replyFileOpen", "session.skipQuestion"],

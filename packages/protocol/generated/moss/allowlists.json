@@ -113,6 +113,8 @@
       "notices.seen",
       "notify.mutes",
       "notify.setMuted",
+      "others.look",
+      "others.take",
       "pair.exiting",
       "pair.quit",
       "pair.status",

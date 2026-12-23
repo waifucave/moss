@@ -109,6 +109,7 @@ export function useSlashMenu({ line, groups, armed, empty, open, field, onLine, 
     row?.scrollIntoView?.({ block: "nearest" });
     const n = note.current;
     const box = place.current;
+    if (box) standBeside(box);
     if (!row || !n || !box) return;
     const [r, b] = [row.getBoundingClientRect(), box.getBoundingClientRect()];
     // Level with its row, never past the menu's own end. The menus stand over the box, so this is mostly above it.
@@ -170,6 +171,27 @@ export function useSlashMenu({ line, groups, armed, empty, open, field, onLine, 
       ...(marked !== undefined ? { "aria-activedescendant": inside >= 0 ? `${id}-b-${inside}` : `${id}-a-${at}` } : {}),
     } : {},
   };
+}
+
+/** A menu's least distance to the window's end, as in the owner's pictures (2026-12-23). */
+const EDGE = 7;
+
+/** The second menu stands beside the row that opened it: its first row level with that one, moved up only until it fits in the window (or in what
+ *  clips it there). A long one may cover the box. */
+function standBeside(box: HTMLElement): void {
+  const second = box.querySelector<HTMLElement>(".cl-slash__second");
+  const from = box.querySelector('.cl-slash__first [aria-expanded="true"]')?.getBoundingClientRect();
+  const row = second?.querySelector('[role="option"]')?.getBoundingClientRect();
+  if (!second || !from || !row) return;
+  const s = second.getBoundingClientRect();
+  // How far its first row stands under its top, wherever its list is scrolled to.
+  const inset = row.top - s.top + (second.querySelector(".cl-slash__list")?.scrollTop ?? 0);
+  // Out of the window's sight (scrolled away) the window clips nothing.
+  const seen = document.documentElement.clientHeight;
+  let end = from.bottom <= seen ? seen : Infinity;
+  for (let p = box.parentElement; p !== null; p = p.parentElement) if (/auto|scroll|hidden|clip/.test(getComputedStyle(p).overflowY)) { end = Math.min(end, p.getBoundingClientRect().bottom); break; }
+  const foot = Math.min(from.top - inset + s.height, end - EDGE);
+  second.style.bottom = `${box.getBoundingClientRect().bottom - foot}px`;
 }
 
 /** The two menus' widths with the gap after each, and the least a note needs beside them. */

@@ -965,6 +965,12 @@
                   "minLength": 1,
                   "maxLength": 128,
                   "pattern": "^[A-Za-z0-9._:-]+$"
+                },
+                "branchOf": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 128,
+                  "pattern": "^[A-Za-z0-9._:-]+$"
                 }
               },
               "required": [
@@ -1749,6 +1755,12 @@
                 "pattern": "^[a-z][a-z0-9-]{0,31}$"
               },
               "sideOf": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 128,
+                "pattern": "^[A-Za-z0-9._:-]+$"
+              },
+              "branchOf": {
                 "type": "string",
                 "minLength": 1,
                 "maxLength": 128,
@@ -10282,6 +10294,12 @@
                 "pattern": "^[a-z][a-z0-9-]{0,31}$"
               },
               "sideOf": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 128,
+                "pattern": "^[A-Za-z0-9._:-]+$"
+              },
+              "branchOf": {
                 "type": "string",
                 "minLength": 1,
                 "maxLength": 128,

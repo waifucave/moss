@@ -17,7 +17,8 @@ import { spotInfo, STOCK_KEYS } from "../catalogs/spots";
 import type { EntryProps, UiComponent } from "../api/ui-api";
 import type { PluginApi, PointEntry, Unsubscribe } from "../api/plugin-api";
 import { configureLayer, LayerRoot, type ClientModule } from "./index";
-import { sealedButtonHtml, shellLinesHtml, CUT_LOOK, QUESTION_STYLE, TITLED_STYLE, ACCESS_CARD_CSS, accessCardHtml, accessCardOf, esc, sealedEscape, SIZE_SCRIPT, sealedPage } from "../sealed-look";
+import { pairCardOf } from "@waifucave/moss-protocol";
+import { sealedButtonHtml, shellLinesHtml, CUT_LOOK, QUESTION_STYLE, ROWS_STYLE, TITLED_STYLE, PAIR_WORDS_CSS, pairWordsHtml, ACCESS_CARD_CSS, accessCardHtml, accessCardOf, esc, sealedEscape, SIZE_SCRIPT, sealedPage } from "../sealed-look";
 import type { LayerBridge, LayerMessage, MountContext, MountInfo, SpotEntryView, SpotItem, SpotView, UserSendTarget } from "./bridge";
 import type { StringTable } from "./strings";
 
@@ -311,7 +312,8 @@ export function sealedTextOf(frame: Element): string | undefined {
   const body = /<body[^>]*>([\s\S]*)<\/body>/.exec(html)?.[1] ?? "";
   // The page is the app's own (`sealed-look.ts`): a field's words are in its text paragraph, a button's in its label, a card's about an app in its question and its lines.
   const command = /<div class="codeblock">([\s\S]*)<\/div>/.exec(body)?.[1]?.replace(/<[^>]*>/g, "");
-  const words = command ?? /<p class="(?:text|ask|always)">([\s\S]*?)<\/p>/.exec(body)?.[1] ?? ([...body.matchAll(/<p class="access-(?:ask|note)">([\s\S]*?)<\/p>/g)].map((m) => m[1]).join(" ") || undefined) ?? /<span class="label">([\s\S]*?)<\/span>/.exec(body)?.[1] ?? (/<[a-z]/i.test(body) ? "" : body);
+  const rows = [...body.matchAll(/<dt>([\s\S]*?)<\/dt><dd>([\s\S]*?)<\/dd>/g)].map((m) => `${m[1]}: ${m[2]}`).join("\n") || undefined;
+  const words = command ?? rows ?? /<p class="(?:text|ask|always)">([\s\S]*?)<\/p>/.exec(body)?.[1] ?? ([...body.matchAll(/<p class="access-(?:ask|note)">([\s\S]*?)<\/p>/g)].map((m) => m[1]).join(" ") || undefined) ?? /<span class="label">([\s\S]*?)<\/span>/.exec(body)?.[1] ?? (/<[a-z]/i.test(body) ? "" : body);
   return words.replace(/&#(\d+);/g, (_m, n: string) => String.fromCharCode(Number(n))).replaceAll("&lt;", "<").replaceAll("&gt;", ">").replaceAll("&quot;", '"').replaceAll("&amp;", "&");
 }
 
@@ -660,6 +662,13 @@ export function setUpTestLayer(runtime: TestRuntime, root: { pluginId: string; e
       // The question and the line for "Always allow", in the app's own type for each.
       if (element === "field:summary") return `data:text/html;charset=utf-8,${encodeURIComponent(sealedPage(input, `${CUT_LOOK}${QUESTION_STYLE}<p class="ask">${esc(text)}</p>`, "seal-summary", true, SIZE_SCRIPT))}`;
       if (element === "field:always") return `data:text/html;charset=utf-8,${encodeURIComponent(sealedPage(input, `<p class="always">${esc(text)}</p>`, "seal-always", true, SIZE_SCRIPT))}`;
+      // Labelled rows ("The device: Laptop", one to a line) stand in two columns, and a device's add card draws its words with the device's name and
+      // kind in the one frame of its sentence.
+      const rowsOf = (said: string | undefined) => { const lines = (said ?? "").split("\n").map((l) => /^([^:]+): (.+)$/.exec(l)); return lines.every((l) => l !== null) ? lines.map((l) => ({ label: l![1]!, value: l![2]! })) : undefined; };
+      const pair = element === "field:what" && about?.subject === "device-add" ? pairCardOf({ what: { type: "text", text }, detail: { type: "rows", rows: rowsOf(runtime.sealedText?.(cardId, "field:detail")) ?? [] } }) : undefined;
+      if (pair !== undefined) return `data:text/html;charset=utf-8,${encodeURIComponent(sealedPage(input, `<style>${PAIR_WORDS_CSS}</style>${pairWordsHtml({ words: pair.words, device: pair.device, escape: sealedEscape, esc })}`, "seal-what", true, SIZE_SCRIPT))}`;
+      const rows = element === "field:detail" || element === "field:source" ? rowsOf(text) : undefined;
+      if (rows !== undefined) return `data:text/html;charset=utf-8,${encodeURIComponent(sealedPage(input, `${ROWS_STYLE}<dl class="rows">${rows.map((r) => `<dt>${esc(r.label)}</dt><dd>${esc(r.value)}</dd>`).join("")}</dl>`, `seal-${element.slice(6)}`, true, SIZE_SCRIPT))}`;
       if (element.startsWith("field:")) return `data:text/html;charset=utf-8,${encodeURIComponent(sealedPage(input, `${element === "field:reason" ? CUT_LOOK : ""}${runtime.titledCards?.includes(cardId) === true ? TITLED_STYLE : ""}<p class="text">${esc(text)}</p>`, `seal-${element.slice(6)}`, true, SIZE_SCRIPT))}`;
       // A button: the approve or deny shape of the card's own option (the app's `buttonPage` says its size to the frame as below).
       const option = element.slice(7);

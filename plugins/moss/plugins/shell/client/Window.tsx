@@ -113,11 +113,13 @@ export interface WindowProps {
    *  Without them there are none; one with nowhere to go is grey. */
   places?: { back?: () => void; forward?: () => void };
   /** The search window, over everything else. `cards`: something sealed waits in the window, so the search lies over none of it. */
-  search?: { content: ReactNode; cards: boolean; onClose: () => void };
+  search?: { content: (beside: boolean) => ReactNode; cards: boolean; onClose: () => void };
   /** Something the sidebar would be telling the person waits (a session that needs an answer): a small neutral mark on the show button. */
   sidebarNotice?: boolean;
   /** The engine has notices for the person: the app draws their bell in the first row, and the bar leaves it room. */
   notices?: boolean;
+  /** That bell drawn by the shell, while the app's own is away. */
+  bell?: ReactNode;
   /** The open tab's name: a bot's, an agent's or a session's. */
   title: string;
   /** Opens the tab's menu (rename, fork, archive…) when the host has one. */
@@ -152,6 +154,8 @@ export interface WindowProps {
   /** A page's own line and controls on the bar (the `page.bar` spot, filled by the plugin whose page `main` shows), in
    *  place of the title; the window's own controls (the toggles) stay. The page then runs up under the bar. */
   pageBar?: ReactNode;
+  /** The page has no line under the bar: the bar and the page are one ground (the page a session is started from). */
+  plainBar?: boolean;
   /** Told the bar's drawn height (whole CSS pixels) when the window first lays it out and whenever it changes. */
   onBarHeight?: (px: number) => void;
   /** How far the window's own controls reach (window coordinates, `shell.state`'s `safeArea`): a layout's CSS reads it as
@@ -205,7 +209,11 @@ function DialogLayer({ children, onClose }: { children: ReactNode; onClose?: () 
   // it goes away (a plugin's own section in Settings, removed with its plugin): the key then lands on the document, and the
   // dialog stayed open until something in it was pressed.
   const close = useRef(onClose);
-  close.current = onClose;
+  // Something typed in it and not kept yet: the dialog stays for it.
+  close.current = onClose && (() => {
+    const typed = layer.current?.querySelector<HTMLElement>("[data-unsaved]");
+    if (typed) typed.focus(); else onClose();
+  });
   useEffect(() => {
     const onDocKey = (e: globalThis.KeyboardEvent) => {
       if (e.key !== "Escape" || e.defaultPrevented || close.current === undefined) return;
@@ -219,9 +227,9 @@ function DialogLayer({ children, onClose }: { children: ReactNode; onClose?: () 
   const onKeyDown = (e: KeyboardEvent<HTMLDivElement>) => {
     // The dialog handled it itself (an inner menu closing, say).
     if (e.defaultPrevented) return;
-    if (e.key === "Escape" && onClose) {
+    if (e.key === "Escape" && close.current) {
       e.preventDefault();
-      onClose();
+      close.current();
       return;
     }
     if (e.key !== "Tab") return;
@@ -249,7 +257,7 @@ function DialogLayer({ children, onClose }: { children: ReactNode; onClose?: () 
 
 const STANDARD_SHAPE: ChromeShape = { bar: "standard", panel: "column", vars: {} };
 
-export function Window({ controlsEnd = 0, sidebar, sidebarHidden = false, onShowSidebar, places, search, sidebarNotice = false, notices = false, person, title, onTitleMenu, tabs, toggles, children, side, panel, panelFull = false, dialog, cardPending = false, onCloseDialog, translucent = false, status, skin, shape = STANDARD_SHAPE, chrome, barFill, provides, onSidebarWidth, safeArea, pageBar, onBarHeight, panelWidth, onPanelWidth, sidebarKept, onSidebarKept }: WindowProps) {
+export function Window({ controlsEnd = 0, sidebar, sidebarHidden = false, onShowSidebar, places, search, sidebarNotice = false, notices = false, bell, person, title, onTitleMenu, tabs, toggles, children, side, panel, panelFull = false, dialog, cardPending = false, onCloseDialog, translucent = false, status, skin, shape = STANDARD_SHAPE, chrome, barFill, provides, onSidebarWidth, safeArea, pageBar, plainBar = false, onBarHeight, panelWidth, onPanelWidth, sidebarKept, onSidebarKept }: WindowProps) {
   // The colours stay as the last skin left them while the paint fades out, so text never jumps ahead of its ground.
   const [shown, setShown] = useState(skin);
   useEffect(() => { if (skin) setShown(skin); }, [skin]);
@@ -383,7 +391,7 @@ export function Window({ controlsEnd = 0, sidebar, sidebarHidden = false, onShow
 
   return (
     <ChromeContext.Provider value={api}>
-    <div className="cl-window" data-panel={panel ? "open" : undefined} data-panel-full={full || undefined} data-side={side ? "open" : undefined} data-translucent={translucent || undefined} data-under-bar={pageBar !== undefined || undefined} data-skin={groupsOf(skin)}
+    <div className="cl-window" data-panel={panel ? "open" : undefined} data-panel-full={full || undefined} data-side={side ? "open" : undefined} data-translucent={translucent || undefined} data-under-bar={pageBar !== undefined || undefined} data-plain-bar={plainBar || undefined} data-skin={groupsOf(skin)}
       data-bar-mode={shape.bar} data-collapsed={sidebarHidden || chrome?.sidebarCollapsed || undefined} data-sidebar={sidebarHidden ? "hidden" : undefined} data-notices={notices || undefined} data-reveal={reveal || undefined} data-places={places !== undefined || undefined} data-panel-mode={resize.mode} data-panel-over={resize.mode !== "column" || undefined} data-panel-sized={resize.width !== undefined || undefined} data-resizing={resize.resizing || sideResize.resizing || undefined} data-sidebar-sized={sidebarKept !== undefined || undefined}
       ref={rootBox} style={{ ...conversationChrome(), ...person, ...vars, ...chromeVars } as CSSProperties}>
       {sidebarHidden ? (
@@ -394,6 +402,7 @@ export function Window({ controlsEnd = 0, sidebar, sidebarHidden = false, onShow
           {sideResize.handle}
         </UltraThinMaterial>
       )}
+      {bell}
       <section className="cl-window__main" aria-label={title}>
         {reveal && (
           <button type="button" className="cl-window__reveal" aria-label={sidebarNotice ? S.showSidebarWaiting : S.showSidebar} title={sidebarNotice ? S.showSidebarWaiting : S.showSidebar} aria-expanded={false} data-notice={sidebarNotice || undefined} onClick={onShowSidebar}>

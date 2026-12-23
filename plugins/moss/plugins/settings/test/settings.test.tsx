@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, mock, test } from "bun:test";
 import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
+import { DEFAULT_SHARD } from "@waifucave/moss-plugin-sdk/ui";
 import { LanguageChooser } from "../client/LanguageChooser";
 import { SECTIONS, SettingsModal, sectionsMatching } from "../client/SettingsModal";
 import type { SettingsModalProps } from "../client/types";
@@ -54,14 +55,58 @@ describe("the settings window", () => {
     for (const [, title, icon] of rows) expect(mark(title)).toBe(icon);
   });
 
-  test("search keeps matching groups, including plugin pages, and Back returns to the app", () => {
-    const h = setup({ extraSections: [{ id: "usage#settings", title: "Usage", render: () => null }] });
+  test("MOSS Code's Settings is a window: its name and a cross in its head, a line between the groups and no words over them, no title over a page", () => {
+    const h = setup({ section: "appearance" });
+    const dialog = screen.getByRole("dialog", { name: "Settings" });
+    expect([dialog.hasAttribute("data-code-settings"), dialog.hasAttribute("data-app-settings")]).toEqual([true, false]);
+    expect([...document.querySelectorAll(".cl-settings__group, .cl-settings__page-title, .cl-settings__back")]).toEqual([]);
+    expect([...document.querySelectorAll("[data-group-end]")].map((el) => el.textContent)).toEqual(["Account", "Notifications", "Plugins"]);
+    const cross = screen.getByRole("button", { name: "Close settings" });
+    expect([cross.textContent, cross.closest("header") !== null]).toEqual(["", true]);
+    fireEvent.click(cross);
+    expect(h.onClose).toHaveBeenCalledTimes(1);
+  });
+
+  test("a press beside the window closes it, one inside does not; with something typed and not kept it stays, and the field has the focus", () => {
+    const onClose = mock(() => {});
+    render(<div className="cl-window__dialog" data-testid="beside"><SettingsModal section="keys" onSection={() => {}} onClose={onClose} values={VALUES} onChange={() => {}} keysListed
+      keys={[{ id: "a", name: "Alpha", method: "api-key", connected: true, status: "Key saved" }]} onKeySave={async () => undefined} /></div>);
+    const beside = screen.getByTestId("beside");
+    fireEvent.mouseDown(screen.getByRole("dialog"));
+    expect(onClose).toHaveBeenCalledTimes(0);
+    fireEvent.click(screen.getByRole("button", { name: "Replace key" }));
+    const field = document.querySelector<HTMLInputElement>("[data-key-field]")!;
+    fireEvent.change(field, { target: { value: "typed" } });
+    // The press is stopped there, or the browser would move the focus away again.
+    expect(fireEvent.mouseDown(beside)).toBe(false);
+    expect([onClose.mock.calls.length, document.activeElement === field]).toEqual([0, true]);
+    fireEvent.keyDown(screen.getByRole("searchbox"), { key: "Escape" });
+    expect(onClose).toHaveBeenCalledTimes(0);
+    fireEvent.change(field, { target: { value: "" } });
+    fireEvent.mouseDown(beside);
+    expect(onClose).toHaveBeenCalledTimes(1);
+  });
+
+  test("the shard is edited inside Settings: the list stays, and Cancel or Escape goes back to Appearance", () => {
+    const h = setup({ section: "appearance", shard: { value: DEFAULT_SHARD, save: async () => {} } });
+    const edit = () => fireEvent.click(screen.getByRole("button", { name: "Edit shard" }));
+    edit();
+    expect([screen.queryByRole("group", { name: "Shard creator" }) !== null, screen.getByRole("tab", { name: "Appearance" }).getAttribute("aria-selected")]).toEqual([true, "true"]);
+    fireEvent.keyDown(screen.getByRole("group", { name: "Shard creator" }), { key: "Escape" });
+    expect([screen.queryByRole("group", { name: "Shard creator" }), h.onClose.mock.calls.length]).toEqual([null, 0]);
+    edit();
+    fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    expect(screen.getByRole("button", { name: "Edit shard" })).toBeTruthy();
+  });
+
+  test("MOSS: search keeps matching groups, including plugin pages, and Back returns to the app", () => {
+    const h = setup({ app: "moss", extraSections: [{ id: "usage#settings", title: "Usage", render: () => null }] });
     const headings = () => [...document.querySelectorAll(".cl-settings__group")].map(el => el.textContent);
-    expect(headings()).toEqual(["Account", "App", "Integrations", "Coding", "Plugin settings"]);
+    expect(headings()).toEqual(["Account", "App", "Data & privacy", "Integrations", "Plugin settings"]);
     const search = screen.getByRole("searchbox");
-    fireEvent.change(search, { target: { value: "coding" } });
-    expect(headings()).toEqual(["Coding"]);
-    expect(screen.getAllByRole("tab").map(el => el.textContent)).toEqual(["Tools", "Approval level"]);
+    fireEvent.change(search, { target: { value: "privacy" } });
+    expect(headings()).toEqual(["Data & privacy"]);
+    expect(screen.getAllByRole("tab").map(el => el.textContent)).toEqual(["Approval level"]);
     fireEvent.change(search, { target: { value: "usage" } });
     expect(headings()).toEqual(["Plugin settings"]);
     fireEvent.click(screen.getByRole("tab", { name: "Usage" }));
@@ -175,6 +220,7 @@ describe("the settings window", () => {
       const l = setup({ section: "levels" });
       expect(document.querySelector("select")).toBeNull();
       at += 5_000;
+      fireEvent.click(screen.getByRole("button", { name: /^Studio's level/ }));
       fireEvent.click(within(screen.getByRole("radiogroup", { name: "Studio's level" })).getByRole("radio", { name: "Fully automatic" }));
       expect(l.onRequestLevel.mock.calls).toEqual([["Studio", "automatic"]]);
     } finally {
@@ -196,16 +242,26 @@ describe("the settings window", () => {
 
   test("each environment has its level; a pick is a request, the old level standing until its card is answered", () => {
     const h = setup({ section: "levels" });
+    // One row an environment: the level in force on its button, the others in the list it opens.
+    expect(screen.queryAllByRole("radiogroup")).toEqual([]);
+    const button = screen.getByRole("button", { name: "Studio's level: Ask before risky actions" });
+    fireEvent.click(button);
     const studio = screen.getByRole("radiogroup", { name: "Studio's level" });
     expect(within(studio).getByRole("radio", { checked: true }).textContent).toBe("Ask before risky actions");
     fireEvent.click(within(studio).getByRole("radio", { name: "Fully automatic" }));
     expect(h.onRequestLevel).toHaveBeenCalledWith("Studio", "automatic");
-    const laptop = screen.getByRole("radiogroup", { name: "Laptop's level" });
-    expect(within(laptop).getByRole("radio", { checked: true }).getAttribute("aria-checked")).toBe("true");
+    expect([button.textContent, document.activeElement === button, screen.queryAllByRole("radiogroup")]).toEqual(["Ask before risky actions", true, []]);
+    // Escape and a press elsewhere put the list away; Settings stays.
+    fireEvent.click(button);
+    fireEvent.keyDown(screen.getByRole("radiogroup", { name: "Studio's level" }), { key: "Escape" });
+    expect([screen.queryAllByRole("radiogroup"), h.onClose.mock.calls.length]).toEqual([[], 0]);
+    fireEvent.click(button);
+    fireEvent.mouseDown(screen.getByRole("group", { name: "Laptop" }));
+    expect(screen.queryAllByRole("radiogroup")).toEqual([]);
     expect(screen.getByRole("group", { name: "Laptop" }).textContent).toContain("Asked for: Ask before risky actions, edits allowed");
   });
 
-  test("a level that cannot be changed here is said, not a choice, one that can is a choice, one option a line", () => {
+  test("a level that cannot be changed here is said, not a choice, one that can is a choice; in MOSS one option a line", () => {
     const h = setup({ section: "levels", onRequestLevel: undefined });
     // Said, not drawn as a choice that can't be pressed.
     expect(screen.queryAllByRole("radiogroup")).toEqual([]);
@@ -213,7 +269,7 @@ describe("the settings window", () => {
     fireEvent.focus(screen.getAllByRole("button", { name: "More about this" })[0]!);
     expect(screen.getByRole("tooltip").textContent).toBe("What bots and agents may do without asking you first. A coding session can have a level of its own.");
     cleanup();
-    setup({ section: "levels", onRequestLevel: h.onRequestLevel });
+    setup({ section: "levels", app: "moss", onRequestLevel: h.onRequestLevel });
     expect(within(screen.getByRole("radiogroup", { name: "Studio's level" })).getAllByRole("radio").some((r) => (r as HTMLButtonElement).disabled)).toBe(false);
     expect(screen.queryByText(/open MOSS/)).toBeNull();
     expect(screen.getByRole("radiogroup", { name: "Studio's level" }).classList.contains("cl-settings__segmented--list")).toBe(true);
@@ -236,11 +292,11 @@ describe("the settings window", () => {
     expect(screen.queryByRole("button", { name: "Remove Studio" })).toBeNull();
   });
 
-  test("Usage is the usage plugin's section, after MOSS's own; Settings has none of its own (R3)", () => {
+  test("Usage is the usage plugin's section, in the first group beside the account; Settings has none of its own (R3)", () => {
     expect(SECTIONS).not.toContain("usage" as never);
     setup({ section: "moss-usage#settings", extraSections: [{ id: "moss-usage#settings", title: "Usage", render: () => <p>Usage today</p> }] });
     const nav = [...document.querySelectorAll(".cl-settings__section")].map((b) => b.textContent);
-    expect(nav[nav.length - 1]).toBe("Usage");
+    expect(nav.slice(0, 2)).toEqual(["Account", "Usage"]);
     expect(screen.getByText("Usage today")).toBeTruthy();
   });
 
@@ -297,7 +353,7 @@ describe("the language chooser", () => {
   test("each language in itself and in the app's language; the current one checked; a pick reaches the host", () => {
     const onPick = mock((_id: string) => undefined);
     render(<LanguageChooser languages={LANGUAGES} current="en-US" onPick={onPick} onClose={() => undefined} />);
-    expect(screen.getByRole("dialog", { name: "Language" })).toBeTruthy();
+    expect(screen.getByRole("dialog", { name: "Choose your language" })).toBeTruthy();
     const current = screen.getByRole("radio", { name: /English \(United States\)/ });
     expect(current.getAttribute("aria-checked")).toBe("true");
     fireEvent.click(screen.getByRole("radio", { name: /日本語/ }));
