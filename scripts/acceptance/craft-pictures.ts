@@ -200,20 +200,12 @@ const PROBES: Record<string, string> = {
 /** What a Craft editor panel's first open did: pressed "Get the editor" or not, and the state it opened in. */
 interface CraftOpen { pressed: boolean; initial: string }
 
-/** Sheets' look for this run (the workflow's `route` input): "themed" (GridCraft's toolbar in MOSS's colours, Route A) or "toolbar"
- *  (MOSS's toolbar with GridCraft's chrome off, Route B); unset leaves the plugin's default. */
-const SHEETS_ROUTE = process.env.MOSS_CRAFT_SHEETS_ROUTE === "toolbar" ? "toolbar" : process.env.MOSS_CRAFT_SHEETS_ROUTE === "themed" ? "themed" : undefined;
-
 /** THE PLACE where a Craft editor's files come from. Most: the person's own path, the panel's "Get the editor" press, and the engine
  *  fetches the pinned upstream build (the "before" set). Sheets: MOSS's own GridCraft build, staged into plugins/office/editors/ by the
- *  workflow before the run (its build file's CI artifact), which the panel starts with no press, in the look `SHEETS_ROUTE` sets. */
+ *  workflow before the run (its build file's CI artifact), which the panel starts with no press. */
 async function getEditor(ctx: ExampleCtx, e: EditorSpec): Promise<{ source: string; ms: number } & CraftOpen> {
   const s = selectorsOf(e);
   const bundled = e.key === "sheets" || e.key === "design" || e.key === "vector" || e.key === "pdf" || e.key === "photos";
-  if (e.key === "sheets" && SHEETS_ROUTE !== undefined) {
-    await ctx.rpc.request("plugin.settings.set", { id: "office", key: "sheetsLook", value: SHEETS_ROUTE }, 20_000);
-    say(`${e.key} route=${SHEETS_ROUTE}`);
-  }
   // The clock starts at the press that opens the panel and stops when its frame answers ready: a press of Get the editor and the download count.
   const t0 = Date.now();
   let state = await openPanel(ctx, e);
@@ -237,7 +229,7 @@ async function getEditor(ctx: ExampleCtx, e: EditorSpec): Promise<{ source: stri
   say(`${e.key} ready_after_ms=${ms}`);
   if (e.key === "design") return { source: "MOSS's own FigCraft build (vendor/craft)", ms, pressed, initial };
   if (e.key === "vector" || e.key === "pdf" || e.key === "photos") return { source: `MOSS's own ${e.app === "vectorcraft" ? "VectorCraft" : e.app === "pdfcraft" ? "PdfCraft" : "LightCraft"} build (vendor/craft)`, ms, pressed, initial };
-  if (bundled) return { source: `MOSS's own GridCraft build (vendor/craft), from the moss-craft release; look ${SHEETS_ROUTE ?? "default (MOSS's toolbar)"}`, ms, pressed, initial };
+  if (bundled) return { source: `MOSS's own GridCraft build (vendor/craft), from the moss-craft release`, ms, pressed, initial };
   return { source: "the pinned upstream build, fetched by the engine on Get the editor", ms, pressed, initial };
 }
 
@@ -587,22 +579,18 @@ async function untouched(ctx: ExampleCtx, run: Run, plugin: string): Promise<str
   return problems;
 }
 
-async function pressToolbar(ctx: ExampleCtx, plugin: string): Promise<string[]> {
-  // The plain buttons (a menu button opens MOSS's own menu, which the core draws natively; not pressed here).
-  const ids = JSON.parse((await inLayer<string>(ctx, plugin, `JSON.stringify([...document.querySelectorAll('[data-office-toolbar] [data-command]:not([data-menu])')].map((b) => b.getAttribute('data-command')))`)) ?? "[]") as string[];
-  if (ids.length === 0) return ["MOSS's toolbar is not drawn over the sheet"];
-  const problems: string[] = [];
-  // Undo and Redo last: before an edit there is nothing to undo.
-  const order = [...ids.filter((x) => x !== "edit.undo" && x !== "edit.redo"), ...ids.filter((x) => x === "edit.undo"), ...ids.filter((x) => x === "edit.redo")];
-  for (const id of order) {
-    await pressInLayer(ctx, plugin, id, `[data-office-toolbar] [data-command="${id}"]`);
-    await sleep(600);
-    const alert = (await inLayer<string>(ctx, plugin, `(document.querySelector('[data-office-toolbar] [role=alert]') || {}).textContent || ''`)) ?? "";
-    say(`sheets toolbar ${id}: ${alert === "" ? "ran" : `refused: ${alert}`}`);
-    if (alert !== "") problems.push(`MOSS's toolbar ${id}: ${alert.slice(0, 200)}`);
-  }
-  return problems;
-}
+/** The editors in the Quiet style: the buttons of the strip over the canvas, from the left. */
+const STRIPS: Partial<Record<string, { kind: "creative" | "office" | "media"; buttons: string; chrome?: string }>> = {
+  design: { kind: "creative", buttons: "Layers,name,Undo,All options,Share", chrome: "none" },
+  pdf: { kind: "creative", buttons: "Pages,name,Undo,All options,Share" },
+  vector: { kind: "creative", buttons: "Layers,name,Undo,All options,Share" },
+  photos: { kind: "creative", buttons: "Library,name,Undo,All options,Share" },
+  documents: { kind: "office", buttons: "Outline,name,Undo,All options,Share" },
+  sheets: { kind: "office", buttons: "Sheets,name,Undo,All options,Share", chrome: "none" },
+  slides: { kind: "office", buttons: "Slides,name,Undo,All options,Present" },
+  video: { kind: "media", buttons: "Media,name,Undo,All options,Export" },
+  motion: { kind: "media", buttons: "Media,name,Undo,All options,Export" },
+};
 
 /** The panel's view in the window (CSS pixels), where the panel stack puts it; undefined when it is not there. */
 async function viewRect(ctx: ExampleCtx, e: EditorSpec): Promise<(Rect & { viewportWidth: number }) | undefined> {
@@ -783,11 +771,12 @@ async function pictureWidth(ctx: ExampleCtx, o: CraftOptions, panel: EditorSpec 
           }
         }
       }
-      if (panel?.key === "design" && plugin !== undefined) {
-        const bar = await until("Design commands and canvas in " + scheme, 20_000, async () => {
+      const strip = panel === undefined ? undefined : STRIPS[panel.key];
+      if (panel !== undefined && strip !== undefined && plugin !== undefined) {
+        const bar = await until(`${name0}'s strip over its canvas in ${scheme}`, 20_000, async () => {
           const result = await inLayer<string>(ctx, plugin, `(() => {
-            const p = document.querySelector('[data-creative-panel=figcraft]');
-            const t = p?.querySelector('[data-creative-toolbar]');
+            const p = document.querySelector('[data-${strip.kind}-panel=${panel.app}]');
+            const t = p?.querySelector('[data-${strip.kind}-${strip.kind === "creative" ? "toolbar" : "strip"}]');
             const c = p?.querySelector('canvas');
             if (!t || !c || c.dataset.mossAppearance !== '${scheme}') return '';
             const buttons = [...t.querySelectorAll('button')];
@@ -800,9 +789,9 @@ async function pictureWidth(ctx: ExampleCtx, o: CraftOptions, panel: EditorSpec 
           })()`);
           return result || undefined;
         });
-        say(`${name} Design toolbar ${bar}`);
+        say(`${name} strip ${bar}`);
         const b = JSON.parse(bar);
-        if (b.headers !== 1 || b.chrome !== "none" || b.buttons !== "Layers,name,Undo,All options,Share" || !b.fits || !b.fills || !b.undo) into.problems.push(`${name}: Design toolbar ${bar}`);
+        if (b.headers !== 1 || (strip.chrome !== undefined && b.chrome !== strip.chrome) || b.buttons !== strip.buttons || !b.fits || !b.fills || !b.undo) into.problems.push(`${name}: strip ${bar}`);
       }
       // Sheets' editor is told MOSS's look with each change (its theme message): the appearance it was last sent follows the switch.
       if (panel?.key === "sheets" && plugin !== undefined) {
@@ -811,20 +800,6 @@ async function pictureWidth(ctx: ExampleCtx, o: CraftOptions, panel: EditorSpec 
           return v === scheme ? v : undefined;
         }).catch(() => undefined);
         say(`sheets editor_appearance_sent=${sent ?? "not " + scheme} (what MOSS sent; the colours below are what was drawn)`);
-        // One title: which of the editor's own chrome is off, how many bars the panel draws, and any note under them.
-        const bars = await inLayer<string>(ctx, plugin, `(() => { const p = document.querySelector('[data-office-panel=gridcraft]'); if (!p) return ''; const c = p.querySelector('canvas'); const n = p.querySelector('[data-office-note]'); return JSON.stringify({ chrome: c ? c.getAttribute('data-chrome') : null, bars: p.querySelectorAll('header').length, nameFirst: !!p.querySelector('[data-office-toolbar] > .office__toolbar-name:first-child'), saveInBar: !!p.querySelector('[data-office-toolbar] [data-office-save]'), rows: (() => { const t = p.querySelector('[data-office-toolbar]'); if (!t) return 0; return new Set([...t.children].filter((x) => x.getBoundingClientRect().height > 0 && x.getAttribute('role') !== 'alert').map((x) => { const r = x.getBoundingClientRect(); return Math.round((r.top + r.height / 2) / 12); })).size; })(), inMore: (p.querySelector('[data-office-more]') || { getAttribute: () => '' }).getAttribute('data-hidden'), note: n ? n.textContent : null }); })()`).catch(() => undefined);
-        say(`sheets one_title=${bars ?? "unread"}`);
-        const rows = (() => { try { return (JSON.parse(bars ?? "{}") as { rows?: number }).rows; } catch { return undefined; } })();
-        if (SHEETS_ROUTE !== "themed" && rows !== 1) into.problems.push(`${name}: MOSS's toolbar takes ${rows ?? "an unread number of"} rows, not one`);
-        // The toolbar's type is MOSS's window's: the same font family as the shell's own text; the pickers show the cell's own values.
-        if (SHEETS_ROUTE !== "themed") {
-          const barFont = await inLayer<string>(ctx, plugin, `(() => { const t = document.querySelector('[data-office-toolbar] [data-command]'); return t ? getComputedStyle(t).fontFamily : ''; })()`);
-          const windowFont = await inTree<string>(ctx, `(() => { const t = document.querySelector('.cl-window__bar') || document.body; return getComputedStyle(t).fontFamily; })()`);
-          const pickers = await inLayer<string>(ctx, plugin, `JSON.stringify(['home.fontName', 'home.fontSize'].map((id) => { const b = document.querySelector('[data-office-toolbar] [data-command="' + id + '"]'); return b ? b.textContent : null; }))`);
-          say(`${name} toolbar_font=${barFont ?? "unread"} window_font=${windowFont ?? "unread"} pickers=${pickers ?? "unread"}`);
-          if (barFont !== undefined && windowFont !== undefined && barFont.replace(/\s+/g, "") !== windowFont.replace(/\s+/g, "")) into.problems.push(`${name}: the toolbar's font (${barFont}) is not MOSS's window's (${windowFont})`);
-          if (/"(Aa|pt)"/.test(pickers ?? "")) into.problems.push(`${name}: a picker shows a placeholder (${pickers}), not the cell's own value`);
-        }
         if (sent === undefined) into.problems.push(`${name}: Sheets' editor was not told the ${scheme} appearance within 20 s of the switch`);
       }
       const l = await readLayout(ctx);
@@ -906,13 +881,11 @@ async function pictureWidth(ctx: ExampleCtx, o: CraftOptions, panel: EditorSpec 
       if (panel?.key === "sheets" && size !== undefined) {
         const drawn = await editorColours(ctx, png, size.width, l.inner[0], scheme);
         say(`${name} drawn: ${drawn.line}`);
-        // MOSS's look reached the editor: its body is drawn in MOSS's fills, mostly this appearance's. In dark the grid of cells stays
-        // white (it is the document's, rule 3), which counts as the light fill; with no ribbon it is a larger share (measured 0.21 to 0.24
-        // beside Files). At full height the grid is most of the body: there the fills are printed, not judged.
-        // In the side panel the grid is most of the body at every width, so in dark the editor's own bars are judged (mostly MOSS's
-        // dark fills) and the whole body only for holding MOSS's fills and nothing else.
+        // MOSS's look reached the editor: its body is drawn in this appearance's fills, the grid of cells included (in dark a cell with no
+        // colour of its own lies on the dark ground). At full height the fixture's own coloured cells are a larger share: there the fills
+        // are printed, not judged.
         const barsWrong = drawn.barsOwn < 0.6;
-        const bodyWrong = drawn.own + drawn.other < 0.85 || (scheme === "light" && (drawn.own < 0.6 || drawn.other > 0.15));
+        const bodyWrong = drawn.own + drawn.other < 0.85 || drawn.own < 0.6 || drawn.other > 0.15;
         if (width !== "full" && (barsWrong || bodyWrong)) into.problems.push(`${name}: the Sheets panel is not drawn in MOSS's ${scheme} fills (${drawn.own} of its body, ${drawn.other} in the other appearance's; its bars ${drawn.barsOwn})`);
         if (drawn.blue > 0.001) into.problems.push(`${name}: ${drawn.blue} of the Sheets panel's body is blue`);
         // The DRAWN weight and slant of the style samples (A9 to A12: the same words regular, bold, italic, bold italic), read from the
@@ -941,6 +914,9 @@ async function shellRect(ctx: ExampleCtx): Promise<{ what: string; rect: Rect } 
   return v === undefined || v === "" ? undefined : (JSON.parse(v) as { what: string; rect: Rect });
 }
 
+/** How much of the grid's foot the bar of tools and the row of sheets cover (vendor/craft/quiet/moss_quiet.rs), CSS px. */
+const OVER_THE_GRID = 130;
+
 /** Where Sheets' style samples are in the window (CSS pixels): column A of the grid, from the editor's own grid rect (OfficeInspect
  *  `ui`, in its canvas's points) placed by its canvas in the panel's frame and that frame in the window. A string says why not. */
 async function sampleStrip(ctx: ExampleCtx, panel: EditorSpec, inner: [number, number]): Promise<Rect | string> {
@@ -965,7 +941,8 @@ async function sampleStrip(ctx: ExampleCtx, panel: EditorSpec, inner: [number, n
         : undefined;
   say(`sample strip: frame ${c.vw}x${c.vh}, view ${view === undefined ? "none" : `${view.x},${view.y} ${view.width}x${view.height}`}, window ${inner[0]}x${inner[1]}, canvas at ${c.x},${c.y}, grid ${gl},${gt} h${gh}`);
   if (off === undefined) return `the panel's frame (${c.vw}x${c.vh}) is neither its view nor the window`;
-  return { x: off.x + c.x + gl! + 4, y: off.y + c.y + gt!, width: 110, height: gh! };
+  // The bar of tools and the row of sheets lie over the grid's last rows: their marks and words are no sample.
+  return { x: off.x + c.x + gl! + 4, y: off.y + c.y + gt!, width: 110, height: gh! - OVER_THE_GRID };
 }
 
 /** The Files tab closed (its tab's close mark), or open again in front of the side panel. */
@@ -1102,12 +1079,6 @@ export async function craftPictures(ctx: ExampleCtx, seams: CraftSeams, o: Craft
       await sizeWindow(ctx, seams, WINDOW.width, WINDOW.height);
       await setFiles(ctx, false);
       try { await pictureWidth(ctx, o, e, e.key, "full", version, taken); } finally { await setFiles(ctx, true); }
-      // Sheets' toolbar presses come after every picture: they change the file (a row and a column inserted, formats). Files is a tab
-      // of the same side panel, and opening it again fronted it: the panel's own tab comes back to the front first.
-      if (e.key === "sheets" && SHEETS_ROUTE !== "themed") {
-        await frontPanelTab(ctx, e);
-        for (const p of await pressToolbar(ctx, e.plugin)) taken.problems.push(`sheets: ${p}`);
-      }
     } catch (err) {
       const why = `${e.key}: ${(err as Error).message.slice(0, 500)}`;
       say(`FAILED ${why}`);

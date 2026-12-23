@@ -2,14 +2,24 @@
 // The temporary declarations live only in the picture runner's checkout. stage-source-builds still
 // verifies the workflow, artifact and every filename and SHA-256 using the normal staging path.
 import { execFileSync } from "node:child_process";
-import { readFileSync, writeFileSync } from "node:fs";
+import { createHash } from "node:crypto";
+import { appendFileSync, mkdirSync, readFileSync, readdirSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { PLACED_EDITORS } from "../acceptance/placed-editors";
 import { parseBuildFile, type CiArtifactDecl } from "../release/plugin-staging";
+import { digests } from "./digests";
+import { pickFiles } from "./stage-web";
 
-const plugins = {
+/** The editors that come with MOSS, and the ones it fetches from their release when the person asks for them. */
+const bundled = {
   figcraft: "creative", gridcraft: "office", vectorcraft: "creative", pdfcraft: "creative", lightcraft: "creative",
 } as const;
+const fetched = { wordcraft: "office", deckcraft: "office", filmcraft: "media", effectcraft: "media" } as const;
+const plugins = { ...bundled, ...fetched };
+type Bundled = keyof typeof bundled;
+type Fetched = keyof typeof fetched;
 type Editor = keyof typeof plugins;
+const isFetched = (id: Editor): id is Fetched => Object.hasOwn(fetched, id);
 
 export function pictureRuns(input: string): Map<Editor, number> {
   const result = new Map<Editor, number>();
@@ -24,10 +34,36 @@ export function pictureRuns(input: string): Map<Editor, number> {
   return result;
 }
 
-export function previewFile(text: string, editor: Editor, run: number, logs: string): string {
+/** The web job's own list of what it built: each file and its SHA-256. */
+export function digestList(editor: Editor, logs: string): Record<string, string> {
   const matches = [...logs.matchAll(/^\S+Z MOSS-DIGESTS (\{[^\r\n]+\})\r?$/gm)];
   if (matches.length !== 1) throw new Error(`Expected one digest list in ${editor}'s web job`);
-  const files = JSON.parse(matches[0]![1]!) as Record<string, string>;
+  return JSON.parse(matches[0]![1]!) as Record<string, string>;
+}
+
+/** The plugin's manifest with the build in place of the released one, by a hash and size of its own. */
+export function previewDownload(text: string, editor: Fetched, sha256: string, size: number): { text: string; download: unknown } {
+  const manifest = JSON.parse(text) as { downloads: Record<string, { sha256: string; size: number }> };
+  const download = manifest.downloads[editor];
+  if (download === undefined) throw new Error(`Missing ${editor}'s download`);
+  Object.assign(download, { sha256, size });
+  return { text: JSON.stringify(manifest, null, 2) + "\n", download };
+}
+
+/** The plugin's list of editors with the build's own file names. */
+export function previewNames(text: string, editor: Fetched, names: { glue: string; wasm: string }, size: number): string {
+  const at = text.indexOf(`id: "${editor}"`);
+  if (at < 0) throw new Error(`Missing ${editor} in the plugin's editors`);
+  let row = text.slice(at);
+  for (const [from, to] of [[/size: \d+/, `size: ${size}`], [/glue: "[^"]+"/, `glue: "${names.glue}"`], [/wasm: "[^"]+"/, `wasm: "${names.wasm}"`]] as const) {
+    if (!from.test(row)) throw new Error(`Missing ${from} for ${editor}`);
+    row = row.replace(from, to);
+  }
+  return text.slice(0, at) + row;
+}
+
+export function previewFile(text: string, editor: Bundled, run: number, logs: string): string {
+  const files = digestList(editor, logs);
   if (!Object.hasOwn(files, "moss-editor.json")) throw new Error("Missing editor metadata");
   const into = `editors/${editor}-web`;
   const decl: CiArtifactDecl = { source: "ci-artifact", workflow: "craft-build.yml", run, artifact: `craft-${editor}-web`, files, into };
@@ -72,6 +108,26 @@ if (import.meta.main) {
     const jobs = JSON.parse(api(`runs/${id}/jobs`)) as { jobs: { id: number; name: string; conclusion: string }[] };
     const web = jobs.jobs.find(j => j.name === "web (Trunk)" && j.conclusion === "success");
     if (!web) throw new Error(`Missing web build in ${id}`);
+    if (isFetched(editor)) {
+      // The build itself, checked against its job's list, for the run to put in its fresh home.
+      const root = join(process.env.RUNNER_TEMP!, "placed-editors");
+      const dir = join(root, plugins[editor], editor);
+      mkdirSync(dir, { recursive: true });
+      execFileSync("gh", ["run", "download", String(id), "-R", repo, "-n", `craft-${editor}-web`, "-D", dir], { stdio: "inherit" });
+      const list = JSON.stringify(digestList(editor, await buildDigests(repo, web.id)));
+      if (JSON.stringify(digests(dir)) !== list) throw new Error(`${editor}'s build is not the one its job listed`);
+      const names = readdirSync(dir);
+      const size = names.reduce((all, name) => all + statSync(join(dir, name)).size, 0);
+      const manifestPath = join("plugins", plugins[editor], "moss.json");
+      const preview = previewDownload(readFileSync(manifestPath, "utf8"), editor, createHash("sha256").update(list).digest("hex"), size);
+      writeFileSync(manifestPath, preview.text);
+      writeFileSync(`${dir}.json`, JSON.stringify(preview.download));
+      const apps = join("plugins", plugins[editor], "shared", "apps.ts");
+      writeFileSync(apps, previewNames(readFileSync(apps, "utf8"), editor, pickFiles(editor, names), size));
+      if (process.env.GITHUB_ENV !== undefined) appendFileSync(process.env.GITHUB_ENV, `${PLACED_EDITORS}=${root}\n`);
+      console.log(`Picture preview: ${editor} from run ${id} at ${head}, placed in the run's home`);
+      continue;
+    }
     const path = join("plugins", plugins[editor], "moss.build.json");
     const updated = previewFile(readFileSync(path, "utf8"), editor, id, await buildDigests(repo, web.id));
     writeFileSync(path, updated);

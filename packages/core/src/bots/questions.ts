@@ -112,6 +112,8 @@ export interface BotQuestions {
   canUseTool(sessionId: string, inner: CanUseTool): CanUseTool;
   /** The person skips a question an agent waits for: the agent is told so and goes on (`skippedReply`). The first answer or skip wins. */
   skip(sessionId: string, callId: string): AnswerOutcome;
+  /** Whether the person can skip the question here: an open card of a bot's, or one an agent waits for on this computer. */
+  canSkip(sessionId: string, callId: string): boolean;
   /** `session.answer`: answers the question `callId` of `sessionId`, if it is still waiting, with answers and notes
    *  keyed by its own questions' texts. The first answer wins; a later one is `not_found`. */
   answer(sessionId: string, callId: string, answers: Record<string, string>, by: string, notes?: Record<string, string>): AnswerOutcome;
@@ -231,6 +233,7 @@ export function botQuestions(o: {
         undo: () => { o.host.recordCore(sessionId, { type: "question_asked", callId, questions: asked }); },
       };
     },
+    canSkip: (sessionId, callId) => openCardOf(sessionId, callId) !== undefined || (asked.has(key(sessionId, callId)) && broker.isPending(sessionId, callId)),
     skip(sessionId, callId) {
       if (asked.get(key(sessionId, callId)) === undefined || broker.respond(sessionId, callId, {}, "user", undefined, true).alreadyResolved) {
         return { ok: false, code: "not_found", message: `no question ${callId} is waiting in ${sessionId}` };

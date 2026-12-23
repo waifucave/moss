@@ -37,17 +37,12 @@ on:
         description: "The git ref to run (a branch, tag or commit); empty is the ref this run was dispatched on"
         type: string
         default: ""
-      route:
-        description: "Sheets' command bar: toolbar (MOSS's toolbar, GridCraft's chrome off; the default) or themed (GridCraft's ribbon in MOSS's look)"
-        type: choice
-        options: [toolbar, themed]
-        default: toolbar
       canvas_previews:
         description: "Also compile the seven canvas previews with the MOSS icons in CI (Linux only)"
         type: boolean
         default: false
       web_builds:
-        description: "Same-commit web builds for the five bundled editors, e.g. vectorcraft=123,gridcraft=456. Empty uses the release pins."
+        description: "Same-commit web builds, e.g. vectorcraft=123,deckcraft=456. Empty uses the release pins."
         type: string
         default: ""
 
@@ -63,7 +58,8 @@ permissions:
   packages: read
 
 concurrency:
-  group: picture-craft-${{ github.ref }}-${{ inputs.os }}
+  # The rows and the pictures of one system can run beside each other.
+  group: picture-craft-${{ github.ref }}-${{ inputs.os }}-${{ inputs.rows || 'pictures' }}
   cancel-in-progress: true
 
 jobs:
@@ -168,14 +164,11 @@ jobs:
         shell: bash
         env:
           EDITORS: ${{ inputs.editors }}
-          ROUTE: ${{ inputs.route }}
         run: |
           set -u
           out="$RUNNER_TEMP/craft-pictures"
           logs="$RUNNER_TEMP/craft-pictures-logs"
           mkdir -p "$out" "$logs"
-          export MOSS_CRAFT_SHEETS_ROUTE="${ROUTE:-toolbar}"
-          echo "Sheets' look: $MOSS_CRAFT_SHEETS_ROUTE"
           args=(--verbose --keep-logs "$logs" --craft-pictures "$out")
           if [ -n "$EDITORS" ]; then args+=(--craft-editors "$EDITORS"); fi
           set +e
