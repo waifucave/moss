@@ -4,7 +4,7 @@
 // and one press makes it the default and answers the message that waited. One per engine, so the person is asked once whatever number of chats wait.
 //
 // Not now: the message is sent once more, refused, and says so; no card again for that model until the engine starts again.
-import type { WinterCatalog } from "@waifucave/clover-provider-catalog";
+import { modelEnded, type WinterCatalog } from "@waifucave/clover-provider-catalog";
 import type { ApprovalRequest } from "./contracts/approval-broker";
 import type { TurnControl, TurnEnd, TurnInput } from "./contracts/session-host";
 import type { DriverFactory } from "./bots/service";
@@ -20,7 +20,7 @@ export interface NamedModel { model: string; name: string }
 export function withoutRetention(catalog: Pick<WinterCatalog, "models">, refused: string): { from: NamedModel; to: NamedModel } | undefined {
   const provider = providerOfTag(refused);
   const from = catalog.models.find((m) => m.key === refused);
-  const to = catalog.models.find((m) => m.providerId === provider && m.canonicalModelId === WITHOUT_RETENTION && m.variant === undefined && m.status !== "blocked" && m.status !== "deprecated" && !isWeak(m));
+  const to = catalog.models.find((m) => m.providerId === provider && m.canonicalModelId === WITHOUT_RETENTION && m.variant === undefined && m.status !== "blocked" && !modelEnded(m) && !isWeak(m));
   return to === undefined || to.key === refused ? undefined : { from: { model: refused, name: from?.displayName ?? refused }, to: { model: to.key, name: to.displayName } };
 }
 

@@ -57,6 +57,7 @@ import type { AppTabPort, BrowserEvent } from "./browser/service";
 import { mountScreen, type MountedScreen, type ScreenHelperChoice } from "./screen";
 import { createAgents, type AgentPauseGate, type AgentsOptions } from "./agents";
 import { pluginAgentDefinitions } from "./agents/rpc";
+import { activeCatalog } from "./runtime-sdk/model-plugins/catalog-source";
 import { MossApprovalBroker } from "./approvals/broker";
 import { CloudCardDesk } from "./approvals/cloud-cards";
 import type { CloudCard } from "./computers/cloud";
@@ -164,6 +165,9 @@ export interface DaemonBotsInput {
   hasKeyFor?: BotSideOptions["hasKeyFor"];
   /** Whether a model can be set as a bot's (`bot.setUserLayer`; models-list.ts `modelOffer`). */
   modelOffer?: BotSideOptions["modelOffer"];
+  /** Where a model that has ended goes (`model-ended.ts`), for the bots and MOSS's coding agent. */
+  movedOn?: BotSideOptions["movedOn"];
+  endedName?: BotSideOptions["endedName"];
   /** Asks the local servers again where their answer is out of date (`LocalServers.refresh`). */
   refreshModels?: BotSideOptions["refreshModels"];
   /** The models a session may run, as `models.list {session}` lists them: with it, a phone's `session.composerOffers` is served. */
@@ -809,6 +813,7 @@ export async function startDaemonParts(input: DaemonPartsInput): Promise<DaemonP
               questions: (id, inner) => side?.questions.canUseTool(id, inner),
               defaultModel: a.defaultModel, ...(a.defaultEffort ? { defaultEffort: a.defaultEffort } : {}), ...(a.fillProvider ? { fillProvider: a.fillProvider } : {}),
               ...(a.retention ? { retention: a.retention } : {}),
+              ended: { catalog: activeCatalog, history: (id: string) => d.host.history(id) },
               ...(a.local ? { local: { ...a.local, earlier: (id: string) => earlierBlock(earlierMessages(d.host.history(id))) } } : {}),
               // Its background tasks that will wake a session (§9.5 "Waiting"): the host's graph.
               ...(process.platform === "win32" ? { windowsTask: answerWindowsTask } : {}),
@@ -867,6 +872,8 @@ export async function startDaemonParts(input: DaemonPartsInput): Promise<DaemonP
         ...(broker ? { approvals: broker } : {}),
         ...(b.hasKeyFor ? { hasKeyFor: b.hasKeyFor } : {}),
         ...(b.modelOffer ? { modelOffer: b.modelOffer } : {}),
+        ...(b.movedOn ? { movedOn: b.movedOn } : {}),
+        ...(b.endedName ? { endedName: b.endedName } : {}),
         ...(b.refreshModels ? { refreshModels: b.refreshModels } : {}),
         ...(b.bundledChoice ? { bundledChoice: b.bundledChoice } : {}),
         ...(b.workshop ? { workshop: b.workshop } : {}),

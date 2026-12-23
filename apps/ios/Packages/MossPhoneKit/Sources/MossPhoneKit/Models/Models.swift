@@ -499,11 +499,13 @@ public struct ModelOption: Identifiable, Hashable, Sendable {
     public var defaultEffort: String?
     /// Set when this row is a faster mode of another of the backend's models (`variantOf`).
     public var variantOf: ModelVariant?
-    public init(id: String, name: String, efforts: [String] = [], defaultEffort: String? = nil, variantOf: ModelVariant? = nil) {
-        self.id = id; self.name = name; self.efforts = efforts; self.defaultEffort = defaultEffort; self.variantOf = variantOf
+    /// The day its provider ends it (`YYYY-MM-DD`), from a month before.
+    public var endsOn: String?
+    public init(id: String, name: String, efforts: [String] = [], defaultEffort: String? = nil, variantOf: ModelVariant? = nil, endsOn: String? = nil) {
+        self.id = id; self.name = name; self.efforts = efforts; self.defaultEffort = defaultEffort; self.variantOf = variantOf; self.endsOn = endsOn
     }
     /// The same row for the pickers' grouping.
-    public var choice: ModelChoice { ModelChoice(id: id, name: name, efforts: efforts, variantOf: variantOf) }
+    public var choice: ModelChoice { ModelChoice(id: id, name: name, efforts: efforts, variantOf: variantOf, endsOn: endsOn) }
 }
 
 /// What a backend offers to start with (`AgentBackendOptions`). `known: false` means unknown until it starts.
@@ -572,10 +574,12 @@ public struct ModelChoice: Identifiable, Hashable, Sendable {
     public var efforts: [String]
     /// Set when this row is a faster mode of another listed model (`variantOf`, never read from the id or the name).
     public var variantOf: ModelVariant?
-    public init(id: String, name: String, efforts: [String] = [], variantOf: ModelVariant? = nil, shortName: String? = nil, usual: Bool? = nil) {
+    /// The day its provider ends it (`YYYY-MM-DD`), from a month before.
+    public var endsOn: String?
+    public init(id: String, name: String, efforts: [String] = [], variantOf: ModelVariant? = nil, shortName: String? = nil, usual: Bool? = nil, endsOn: String? = nil) {
         self.shortName = shortName
         self.usual = usual
-        self.id = id; self.name = name; self.efforts = efforts; self.variantOf = variantOf
+        self.id = id; self.name = name; self.efforts = efforts; self.variantOf = variantOf; self.endsOn = endsOn
     }
 }
 
@@ -605,6 +609,13 @@ public struct ModelGroup: Identifiable, Hashable, Sendable {
     public var title: String {
         guard let v = base.variantOf, !base.name.localizedCaseInsensitiveContains(v.label) else { return base.name }
         return "\(base.name) \u{00B7} \(ModelGroup.shown(v.label))"
+    }
+    /// The row in a list to pick from: the title, and the day its provider ends the model when that is near.
+    public var row: String {
+        guard let day = base.endsOn, let date = try? Date(day, strategy: .iso8601.year().month().day()) else { return title }
+        var style = Date.FormatStyle.dateTime.day().month(.abbreviated)
+        style.timeZone = .gmt
+        return "\(title) \u{00B7} ends \(date.formatted(style))"
     }
     public var hasModes: Bool { !modes.isEmpty }
     /// The model is this group's base or one of its modes.

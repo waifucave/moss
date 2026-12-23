@@ -927,7 +927,7 @@ describe("Settings", () => {
     await until(() => r.container.querySelector("[data-bot-page=juniper] [data-model-picker]") !== null);
     const model = r.container.querySelector("[data-model-picker]") as HTMLSelectElement;
     expect(model.value).toBe("anthropic/claude-sonnet");
-    expect([...model.options].map((o) => o.textContent)).toContain("GPT-5.4 mini · OpenAI (not signed in)");
+    expect([...model.options].map((o) => o.textContent)).toContainEqual(expect.stringMatching(/^GPT-5\.4 mini · OpenAI \(not signed in\) · ends (18 \S+|\S+ 18)$/));
     await act(async () => { fireEvent.change(r.container.querySelector("[data-model-picker]")!, { target: { value: "" } }); });
     await settle();
     expect(callsOf(e, "bot.edit").length).toBe(2);

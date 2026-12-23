@@ -137,7 +137,7 @@ internal fun RoutineEditor(model: RoutineEditModel, bot: Bot, onDone: () -> Unit
                 val groups = ModelGroup.groups(model.models)
                 val group = ModelGroup.groupOf(model.model, groups)
                 Picker("Model", group?.title ?: model.model?.let(Sealed::visible) ?: "${bot.name}'s own", fields,
-                    listOf<Pair<String, () -> Unit>>("${bot.name}'s own" to { model.model = null }) + groups.map { g -> g.title to { model.model = g.base.id } })
+                    listOf<Pair<String, () -> Unit>>("${bot.name}'s own" to { model.model = null }) + groups.map { g -> g.row to { model.model = g.base.id } })
                 if (group != null && group.hasModes) Picker("Speed", group.speedOf(model.model) ?: "Standard", fields, group.speeds.map { sp -> sp.label to { model.model = sp.choice.id } })
                 if (model.efforts.isNotEmpty()) Picker("Effort", model.effort?.takeIf { it in model.efforts }?.let(::effortLabel) ?: "Default", fields,
                     listOf<Pair<String, () -> Unit>>("Default" to { model.effort = null }) + model.efforts.map { e -> effortLabel(e) to { model.effort = e } })

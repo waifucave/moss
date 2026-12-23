@@ -41,6 +41,8 @@ fn the_protocols_fixtures_decode() {
     assert_eq!(item("note").kind, ItemKind::Note { label: Some("Forecast".into()), text: "Rain after 4 pm.".into(), approval: None });
     let local = json!({ "type": "continuity_warning", "warning": "local_model", "seq": 5, "sessionId": "s1", "ts": 1, "text": "No connection: answered by Small." });
     let waits = json!({ "type": "continuity_warning", "warning": "waiting_for_internet", "seq": 6, "sessionId": "s1", "ts": 1, "text": "No internet." });
+    let ended = json!({ "type": "continuity_warning", "warning": "model_ended", "seq": 7, "sessionId": "s1", "ts": 1, "text": "Model A has ended. Model B answers from now on." });
+    assert_eq!(engine::session_item(&ended).unwrap().kind, ItemKind::Note { label: None, text: "Model A has ended. Model B answers from now on.".into(), approval: None });
     assert_eq!(engine::session_item(&local).unwrap().kind, ItemKind::Note { label: None, text: "No connection: answered by Small.".into(), approval: None });
     assert_eq!(engine::session_item(&waits).unwrap().kind, ItemKind::Note { label: None, text: "No internet.".into(), approval: None });
     assert_eq!(item("agent_message").kind, ItemKind::Agent { agent: Some("s_agent_1".into()), text: "Tests pass; opening the PR next.".into() });
@@ -90,14 +92,15 @@ fn an_agents_end_is_kept_apart_from_its_message() {
 fn a_fast_mode_names_its_base() {
     let rows = engine::models(&json!({ "models": [
         { "id": "gpt-5", "name": "GPT-5", "efforts": ["low"], "signedIn": true },
-        { "id": "gpt-5-fast", "name": "GPT-5 Fast", "signedIn": true, "variantOf": { "model": "gpt-5", "label": "fast" } },
-        { "id": "a", "variantOf": { "model": "gpt-5" } },
+        { "id": "gpt-5-fast", "name": "GPT-5 Fast", "signedIn": true, "variantOf": { "model": "gpt-5", "label": "fast" }, "endsOn": "2027-02-18" },
+        { "id": "a", "variantOf": { "model": "gpt-5" }, "endsOn": "18 Feb 27" },
         { "id": "b", "variantOf": { "label": "fast" } },
         { "id": "c", "variantOf": { "model": "gpt-5", "label": "x".repeat(33) } },
         { "id": "d", "variantOf": { "model": "gpt-5", "label": "fa\u{202E}st" } },
         { "id": "e", "variantOf": "gpt-5" },
     ] }));
     assert_eq!(rows.models[0].variant_of, None);
+    assert_eq!((rows.models[1].ends_on.as_deref(), rows.models[2].ends_on.as_deref()), (Some("2027-02-18"), None));
     assert_eq!(rows.models[1].variant_of, Some(VariantOf { model: "gpt-5".into(), label: "fast".into() }));
     assert!(rows.models[2..].iter().all(|m| m.variant_of.is_none()), "a variantOf that isn't whole is none");
     let c = engine::composer_offers(&json!({ "kind": "bot", "models": [
