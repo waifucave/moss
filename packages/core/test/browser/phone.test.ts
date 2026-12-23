@@ -37,6 +37,8 @@ class FakePhone {
   /** What `Runtime.evaluate` answers. */
   pageText = "Hello from the phone's page";
   bigScreenshot = false;
+  /** Which document the tab shows: a new one at every page (`WebKitBrowserBackend`'s `loader`), there by the time "navigate" answers. */
+  loader = 1;
   /** The phone reads but answers nothing: a test says what it sends. */
   silent = false;
   /** Messages the phone sends before it says ready. */
@@ -105,12 +107,12 @@ class FakePhone {
         this.commands.push({ id, command });
         const tab = this.tabs.get(id);
         if (tab === undefined) return no("no_tab", "the phone has no such tab");
-        if (command.kind === "navigate") this.tabs.set(id, { ...tab, url: command.url });
+        if (command.kind === "navigate") { this.loader++; this.tabs.set(id, { ...tab, url: command.url }); }
         if (command.kind === "close") this.tabs.delete(id);
         if (command.kind === "screenshot") return ok({ format: "jpeg", data: this.bigScreenshot ? "A".repeat(700_000) : "AAAA", width: 390, height: 844, takenAt: 1 });
-        if (command.kind === "cdp" && command.method === "Page.getFrameTree") return ok({ frameTree: { frame: { id: "f1", loaderId: "l1" } } });
+        if (command.kind === "cdp" && command.method === "Page.getFrameTree") return ok({ frameTree: { frame: { id: "f1", loaderId: `L${this.loader}` } } });
         if (command.kind === "cdp" && command.method === "Page.createIsolatedWorld") return ok({ executionContextId: 7 });
-        if (command.kind === "cdp" && command.method === "Runtime.evaluate") return ok({ result: { type: "string", value: this.pageText } });
+        if (command.kind === "cdp" && command.method === "Runtime.evaluate") return ok({ result: { type: "string", value: command.params?.expression === "document.readyState" ? "complete" : this.pageText } });
         return ok(null);
       }
     }
