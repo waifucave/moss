@@ -383,6 +383,7 @@ export interface DaemonAgentsInput {
   /** Each agent or coding session's turn as it starts (what the conversation saw, as a bot's turn reports it). */
   turnStarted?: AgentsOptions["turnStarted"];
   deviceLine?: AgentsOptions["deviceLine"];
+  memoryFolder?: AgentsOptions["memoryFolder"];
   /** How the plugins reach the agents (spec §9.3, agents/plugin-reach.ts): their tools on the bridge, their skills and
    *  agent definitions placed where a backend reads its own, and `Glossary` on the bridge. */
   plugins?: Pick<AgentsOptions, "pluginTools" | "pluginParts" | "glossary" | "judgeHere">;
@@ -837,6 +838,7 @@ export async function startDaemonParts(input: DaemonPartsInput): Promise<DaemonP
             ...(a.botWriteRoots ? { botWriteRoots: a.botWriteRoots } : {}),
             ...(a.turnStarted ? { turnStarted: a.turnStarted } : {}),
             ...(a.deviceLine ? { deviceLine: a.deviceLine } : {}),
+            ...(a.memoryFolder ? { memoryFolder: a.memoryFolder } : {}),
             depths: d.host.depths,
             ...(a.plugins?.pluginTools ? { pluginTools: a.plugins.pluginTools } : {}),
             // A harness session's transfer from this computer's disk is judged as the same session's own Read of that path (the bots' `botPathsJudge`).

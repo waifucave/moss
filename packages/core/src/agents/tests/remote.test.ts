@@ -21,6 +21,7 @@ import { bridgeCommand } from "../bridge/main";
 import { StallWatchdog } from "../watchdog";
 import { FakeSessionDriver, FakeSessionHost } from "../../contracts/fakes/session-host";
 import { AgentTranscript, REDACTED_TOKEN } from "../transcript";
+import { projectRecords } from "../../sessions/wire";
 import { waitFor } from "./world";
 import type { SessionView } from "@waifucave/moss-protocol";
 import { peerAgentsOf, sessionDeliveryCheck } from "../../links/bot-relay";
@@ -56,6 +57,19 @@ describe("an agent on another environment", () => {
     expect(log).toEqual(expect.arrayContaining(["agent_started", "agent_text", "agent_tool_call", "agent_tool_call_update"]));
     // ListAgents on Studio lists it.
     expect(p.a.manager.list().map((v) => v.id)).toContain(r.sessionId);
+  });
+
+  test("what its edits did stands in the session's record here, each file by its place in the folder there", async () => {
+    const p = make({ b: { script: [[{ raw: [
+      { sessionUpdate: "tool_call", toolCallId: "e1", title: "Editing files", kind: "edit", status: "in_progress", content: [
+        { type: "diff", path: "src/cart.ts", oldText: "a\nb\n", newText: "a\nc\nd\n" }, { type: "diff", path: "src/old.ts", oldText: "x\n", newText: "", _meta: { kind: "delete" } },
+      ] },
+      { sessionUpdate: "tool_call_update", toolCallId: "e1", status: "completed" },
+    ] }, { say: "Done." }]] } });
+    const r = await delegate(p);
+    await waitFor(() => notification(p.a), "the task notification");
+    const results = projectRecords(p.a.host.history(r.sessionId), { kind: "agent" }).filter((e) => e.type === "tool_result");
+    expect(results.map((e) => e["edits"])).toEqual([[{ path: "src/cart.ts", added: 2, removed: 1 }, { path: "src/old.ts", added: 0, removed: 1, change: "deleted" }]]);
   });
 
   test("a picture sent to a session whose agent runs there lies there too, and an agent that takes none in its prompt is told where", async () => {

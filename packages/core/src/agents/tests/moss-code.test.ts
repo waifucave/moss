@@ -334,6 +334,9 @@ describeWithEmbeddedRuntime("MOSS's coding agent over ACP", (spawn) => {
     const n = await waitFor(() => notification(w), "the task notification");
     expect(n.stopReason).toBe("end_turn");
     expect(readFileSync(file, "utf8")).toBe("ok");
+    // What it did to the file stands in the session's record.
+    const did = w.host.history(r.sessionId).flatMap((x) => (x.type === "driver" && x.event.type === "agent_tool_call_update" && x.event["edits"] !== undefined ? [x.event["edits"]] : []));
+    expect(did).toEqual([[{ path: "fixed.txt", added: 1, removed: 0, change: "added" }]]);
     // The request went over ACP, and the transcript has it.
     const transcript = readFileSync(join(w.mossHome, r.transcript), "utf8");
     expect(transcript).toContain("session/request_permission");
@@ -656,14 +659,17 @@ describeWithEmbeddedRuntime("MOSS's coding agent over ACP", (spawn) => {
     // The pause, then the fence's real-path check, then stage 3's refusal of a call asking to leave the sandbox, then
     // the base's own (its allow taken out), then the three again; every model turn's start holds while paused.
     const pre = seen!.hooks!.PreToolUse!;
-    expect(pre.length).toBe(7);
+    // Last of all, what reads a file before an edit, to count what the edit did: it answers nothing.
+    expect(pre.length).toBe(8);
+    expect(pre[7]!.failClosed).toBeUndefined();
+    expect(await pre[7]!.hooks[0]!({} as never, undefined, { signal: new AbortController().signal })).toEqual({});
     expect([pre[0]!.failClosed, pre[1]!.failClosed, pre[4]!.failClosed, pre[5]!.failClosed]).toEqual([true, true, true, true]);
     expect(pre[4]).toBe(pre[0]);
     expect(pre[5]).toBe(pre[1]);
     expect(pre[6]).toBe(pre[2]);
     expect(await pre[3]!.hooks[0]!({} as never, undefined, { signal: new AbortController().signal })).toEqual({ hookSpecificOutput: { hookEventName: "PreToolUse" } });
     // After a call, done or failed, the model's next request holds while paused; then the base's own.
-    expect(seen!.hooks!.PostToolUse!.length).toBe(2);
+    expect(seen!.hooks!.PostToolUse!.length).toBe(3);
     expect(seen!.hooks!.PostToolUse![0]!.timeout).toBe(86_400);
     expect(seen!.hooks!.PostToolUse![1]!.hooks[0]).toBe(post);
     expect(seen!.hooks!.PostToolUseFailure).toEqual([seen!.hooks!.PostToolUse![0]!]);

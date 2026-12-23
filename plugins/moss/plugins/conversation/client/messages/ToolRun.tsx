@@ -9,6 +9,8 @@ import { Elapsed, RunningDots } from "../Running";
 import { Link } from "../Link";
 import { safeAsset } from "../links";
 import { S } from "../strings";
+import { countsOf, editedFiles } from "../edits";
+import { Counts } from "./EditsBox";
 import { ToolResult, shortPath, writeVerb } from "../result";
 import { callWords, isOwnTool, runStatus, runSteps, scriptAction, sharedComputer, shortenPaths, splitPluginTool, titleFor, toolSentence, toolWords } from "../tool-phrases";
 import type { ToolCall, ToolRunItem } from "../types";
@@ -16,8 +18,8 @@ import type { ToolCall, ToolRunItem } from "../types";
 /** Bounds on what one output block DRAWS (the core already capped what it stores). */
 export const MAX_OUTPUT_LINES = 16;
 export const MAX_OUTPUT_CHARACTERS = 4000;
-/** The most pictures a folded run's row shows, the newest. */
-export const MAX_ROW_PICTURES = 5;
+/** The most pictures a folded run's row shows, the newest (the owner's picture of 2026-12-23). */
+export const MAX_ROW_PICTURES = 2;
 
 const FILE_TOOLS = new Set(["Read", "Write", "Edit"]);
 
@@ -109,6 +111,15 @@ function chipText(call: ToolCall): string {
 
 /** A changed file's counts, at the end of its row: one press opens the diff, without opening the row. */
 function DiffChip({ call, ctx }: { call: ToolCall; ctx: MessageContext }) {
+  if (call.edits !== undefined && call.children === undefined) {
+    const paths = call.edits.map((e) => e.path);
+    const { added, removed } = countsOf(call.edits);
+    const open = ctx.actions.onOpenChanges;
+    if (added === 0 && removed === 0) return null;
+    return open
+      ? <button type="button" className="cl-conv-diff" title={S.editView} aria-label={`${S.editView}, ${S.editLines(added, removed)}`} onClick={() => open(paths, paths[0])}><Counts added={added} removed={removed} /></button>
+      : <span className="cl-conv-diff"><Counts added={added} removed={removed} /></span>;
+  }
   const diff = call.diff;
   if (!diff) return null;
   const body = (
@@ -193,7 +204,7 @@ function CallWords({ call, ctx, nested, alone }: { call: ToolCall; ctx: MessageC
     );
   }
   // A coding agent's name for a call can hold the whole path or command: its tool's own name heads it, the rest is its hint.
-  const name = call.tool !== undefined ? call.tool : callName(call, ctx.botId);
+  const name = call.edits !== undefined && !nested ? toolSentence([call]) : call.tool !== undefined ? call.tool : callName(call, ctx.botId);
   return (
     <>
       <span className="cl-conv-call__name" title={callName(call, ctx.botId)}>{nested ? toolSentence([scriptAction(call)]) : shortenPaths(name)}</span>
@@ -242,6 +253,7 @@ export function ToolRun({ item, ctx, expanded, onToggle, renderResult }: ToolRun
   const apps = calls.filter((c) => c.app);
   const seen = calls.flatMap((c) => { const url = safeAsset(c.picture?.url); return url === undefined ? [] : [{ id: c.callId, url }]; });
   const kind = runIcon(loading ? item.calls : calls);
+  const lines = countsOf(editedFiles(calls));
   const single = others.length === 1 && own.length === 0 ? others[0] : undefined;
   const detail = single && !single.children ? (titleFor(single, ctx.botId) ?? single.detail) : undefined;
   const meta = single ? resultMeta(single) : undefined;
@@ -306,6 +318,7 @@ export function ToolRun({ item, ctx, expanded, onToggle, renderResult }: ToolRun
         {computer && <span className="cl-conv-tools__computer" data-drop-order="1" title={S.toolOnComputer(computer)}>{S.toolOnComputer(computer)}</span>}
         {reviewing && <span className="cl-conv-tools__reviewing">{S.toolReviewing}</span>}
         {status === "running" && item.since !== undefined && <Elapsed key={item.since} since={item.since} now={ctx.now} />}
+        <Counts added={lines.added} removed={lines.removed} />
         <span className="cl-conv-chevron" aria-hidden="true">
           <IconChevron />
         </span>

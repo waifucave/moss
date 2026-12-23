@@ -11,6 +11,7 @@
 //   view places its sealed frames.
 // Events the view doesn't know are skipped, as the inherited clients do.
 import { coarseStatus, endOfReason, type EndedItem } from "./agent-end";
+import { readEdits } from "./edits";
 import { S } from "./strings";
 import { knownTool, splitPluginTool } from "./tool-phrases";
 import type {
@@ -334,6 +335,9 @@ export function project(events: readonly CoreEvent[], options: ProjectOptions = 
         if (shown) item.call.display = shown;
         const diff = e.fileDiff as { path?: string; added?: number; removed?: number; diffId?: string } | undefined;
         if (diff?.path && diff.diffId) item.call.diff = { path: diff.path, added: diff.added ?? 0, removed: diff.removed ?? 0, diffId: diff.diffId };
+        const edits = readEdits(e.edits);
+        if (edits) item.call.edits = edits;
+        else delete item.call.edits;
         const icons = e.siteIcons as { url: string; icon?: string }[] | undefined;
         if (Array.isArray(icons)) item.call.sites = icons.map((s) => ({ url: s.url, ...(s.icon ? { icon: s.icon } : {}) }));
         // MCP Apps: the engine stamped the page this result names (§5.5); `<AppView>` asks the core for it.

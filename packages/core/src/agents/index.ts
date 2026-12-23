@@ -159,6 +159,7 @@ export interface AgentsOptions {
   /** The person's read rules, and what is said when an agent starts outside MOSS's sandbox while they hold (the manager's). */
   readRules?: AgentManagerOptions["readRules"];
   readRulesGap?: AgentManagerOptions["readRulesGap"];
+  memoryFolder?: AgentManagerOptions["memoryFolder"];
   /** Each agent or coding session's turn as it starts (the manager's `turnStarted`). */
   turnStarted?: AgentManagerOptions["turnStarted"];
   /** The device line due before a user's message (the manager's `deviceLine`). */
@@ -235,6 +236,7 @@ export function createAgents(o: AgentsOptions): { manager: AgentManager; moss: B
     ...(o.userHome === undefined ? {} : { userHome: o.userHome }),
     ...(o.readRules ? { readRules: o.readRules } : {}),
     ...(o.readRulesGap ? { readRulesGap: o.readRulesGap } : {}),
+    ...(o.memoryFolder ? { memoryFolder: o.memoryFolder } : {}),
     backends: () => backends(),
     bridge: { ...bridgeCommand(), socketPath },
     ...(o.shellMode === undefined ? {} : { shellMode: o.shellMode }),
