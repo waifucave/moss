@@ -50,7 +50,8 @@
   border: none;
   background: transparent;
   color: var(--moss-color-text, #1F1F1F);
-  font: 12px/1.3 var(--moss-font-family, system-ui, sans-serif);
+  font: inherit;
+  font-size: var(--moss-font-size-control, 12px);
   white-space: nowrap;
   text-decoration: underline;
   text-underline-offset: 2px;
