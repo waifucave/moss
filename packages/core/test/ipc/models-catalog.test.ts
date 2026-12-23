@@ -265,10 +265,11 @@ describe("models.catalog", () => {
     // prepends it as a UI convention; this surface carries catalog truth.
     expect(opus.efforts).not.toContain("none");
     // …and `defaultEffort` is independently optional: SDK 0.0.23 gave Opus 5 its documented default
-    // (`high`), so the vocabulary-but-no-default row is now Sonnet 4.5 (a budget ladder, thinking off by default).
-    const sonnet45 = result.result.models.find((m: any) => m.tag === "anthropic/claude-sonnet-4.5");
-    expect(sonnet45.efforts.length).toBeGreaterThan(0);
-    expect(sonnet45.defaultEffort).toBeNull();
+    // (`high`), so the vocabulary-but-no-default row is now Gemini 3.5 Flash-Lite (Sonnet 4.5 was, until its maker retired it: agent SDK 0.0.126).
+    const lite = result.result.models.find((m: any) => m.tag === "google/gemini-3.5-flash-lite");
+    expect(lite.efforts.length).toBeGreaterThan(0);
+    expect(lite.defaultEffort).toBeNull();
+    expect(result.result.models.some((m: any) => m.tag === "anthropic/claude-sonnet-4.5")).toBe(false);
     // A row that DOES declare one carries it verbatim, and it is a member of its own vocabulary.
     const terra = result.result.models.find((m: any) => m.tag === "codex-oauth/gpt-5.6-terra");
     expect(terra.defaultEffort).toBe("medium");

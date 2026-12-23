@@ -5,10 +5,11 @@ import CryptoKit
 /// Both apps: speaking into the message box, with a scripted ear in place of the system's (a simulator has no voice to hear). A tap on
 /// the microphone and the words appear at the cursor; another tap, typing, the plus menu and leaving the app end it with the words
 /// kept; nothing is sent. A refused microphone is said once, with the way to Settings.
+/// MOSS Code's own page has its row in UITests/MOSSCode/DictationNewSessionUITests.swift.
 @MainActor
 final class DictationUITests: XCTestCase {
     private var code: Bool { Bundle(for: Self.self).bundleURL.lastPathComponent.contains("MOSSCode") }
-    private var app: XCUIApplication!
+    var app: XCUIApplication!
     override func setUp() { continueAfterFailure = false }
 
     private var bar: XCUIElement { app.descendants(matching: .any).matching(identifier: "chrome-composer").firstMatch }
@@ -19,8 +20,8 @@ final class DictationUITests: XCTestCase {
     }
     private var keys: XCUIElement { app.keyboards.firstMatch }
     private var text: String { (field.value as? String) ?? "" }
-    private var microphone: XCUIElement { app.buttons.matching(identifier: "composer-microphone").firstMatch }
-    private let words = "Can you look at the invoice and send"
+    var microphone: XCUIElement { app.buttons.matching(identifier: "composer-microphone").firstMatch }
+    let words = "Can you look at the invoice and send"
 
     private func launch(_ ear: String, _ more: [String] = []) {
         app = XCUIApplication(bundleIdentifier: code ? "com.waifucave.moss.code.ios" : "com.waifucave.moss.ios")
@@ -29,10 +30,10 @@ final class DictationUITests: XCTestCase {
         XCTAssertTrue(bar.waitForExistence(timeout: 30))
         XCTAssertTrue(microphone.waitForExistence(timeout: 10), "the microphone is a button a screen reader finds")
     }
-    private func says(_ e: XCUIElement, _ label: String, _ why: String) {
+    func says(_ e: XCUIElement, _ label: String, _ why: String) {
         XCTAssertEqual(XCTWaiter().wait(for: [expectation(for: NSPredicate(format: "label == %@", label), evaluatedWith: e)], timeout: 10), .completed, why)
     }
-    private func holds(_ part: String, _ why: String) {
+    func holds(_ part: String, _ why: String) {
         for _ in 0..<40 { if text.contains(part) { return }; Thread.sleep(forTimeInterval: 0.25) }
         XCTFail("\(why): the box holds '\(text)'")
     }
@@ -41,7 +42,7 @@ final class DictationUITests: XCTestCase {
     }
 
     /// The screen, small, in the workflow's log (`IW @@BEGIN`, `IW @@D`, `IW @@END`).
-    private func picture(_ name: String) {
+    func picture(_ name: String) {
         let shot = XCUIScreen.main.screenshot()
         let keep = XCTAttachment(screenshot: shot); keep.name = name; keep.lifetime = .keepAlways; add(keep)
         let width: CGFloat = 482, image = shot.image
@@ -156,20 +157,5 @@ final class DictationUITests: XCTestCase {
         picture("dictation-fetching-light")
         microphone.tap()
         says(microphone, "Dictate", "a tap ends it at once")
-    }
-
-    func testTheNewSessionPageHasItToo() throws {
-        try XCTSkipUnless(code, "MOSS has no new session page")
-        app = XCUIApplication(bundleIdentifier: "com.waifucave.moss.code.ios")
-        app.launchArguments = ["-screen", "home", "-stillMotion", "-dictation", "speak"]
-        app.launch()
-        XCTAssertTrue(microphone.waitForExistence(timeout: 30))
-        picture("dictation-new-session-before-light")
-        microphone.tap()
-        holds(words, "the words appear")
-        picture("dictation-new-session-light")
-        microphone.tap()
-        says(microphone, "Dictate", "another tap stops it")
-        XCTAssertTrue(app.buttons["Start and send"].exists, "nothing started by itself")
     }
 }

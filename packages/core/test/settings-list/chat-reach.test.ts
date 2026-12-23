@@ -1,13 +1,14 @@
 // Whatever a person can change by hand in Settings, MOSS's own agent can change when asked in a chat, or can say where the person does
 // it. A control changes something in one of three ways: a setting of the engine's list (places.test.ts runs the tool over each), a call to
-// the engine, or something a window or a phone keeps itself. Every call the pages' doors let through and every such window control has a
-// line here; one that has none fails, so a control added later is given to MOSS's tools or to the by-hand list (by-hand.ts).
+// the engine, or something a window or a phone keeps itself. Every call the pages' doors let through and every such window control says its way
+// where it is declared (the protocol's chat-reach.ts), so nothing is listed here that a new control would add to: one without an answer fails in
+// its own branch, and is given to MOSS's tools or to the by-hand list (by-hand.ts).
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, test } from "bun:test";
 import * as protocol from "@waifucave/moss-protocol";
 import { PLACES } from "../../../../plugins/moss/plugins/settings/client/places";
-import { TREE_CALLS } from "../../../../apps/desktop/src/main/ui/tree-calls";
+import { SETTINGS_PATCH, TREE_CALLS } from "../../../../apps/desktop/src/main/ui/tree-calls";
 import { SETTINGS_ACTIONS, settingsTools, type SettingsTools } from "../../src/settings-list/bot-tools";
 import { BY_HAND } from "../../src/settings-list/by-hand";
 import { ACTION_ASKS } from "../../src/settings-list/change-words";
@@ -23,86 +24,25 @@ const { windowSettings, answerWindowSettings } = (await import(join(ROOT, "apps/
   windowSettings(menu: Menu | undefined, icon: string): protocol.WindowSetting[];
   answerWindowSettings(own: WindowOwn, params: unknown): { settings: protocol.WindowSetting[] };
 };
+const { BRIDGE_CHAT } = (await import(join(ROOT, "apps/moss/src/shared/view.ts"))) as { BRIDGE_CHAT: Readonly<Record<string, protocol.ChatReach | "call" | "none">> };
+/** The Settings page both apps draw: each control's callback, and the values its other controls write. */
+const { PAGE_CHAT, PAGE_VALUES } = (await import(join(ROOT, "plugins/moss/plugins/settings/client/types.ts"))) as { PAGE_CHAT: Readonly<Record<string, protocol.ChatReach>>; PAGE_VALUES: Readonly<Record<string, string>> };
 type Menu = { enabled: boolean; shortcut: string };
 type WindowOwn = { menu(): Menu | undefined; setMenu(enabled: boolean, shortcut: string): void; icon(): string; setIcon(choice: string): void };
 const read = (path: string): string => readFileSync(join(ROOT, path), "utf8");
 
-type Reach =
-  | { action: keyof typeof SETTINGS_ACTIONS }
-  /** An entry of the settings list holds the same value. */
-  | { setting: string }
-  /** Another of MOSS's own tools does it. */
-  | { tool: "Secrets" | "EditBotInstructions" }
-  | { hand: keyof typeof BY_HAND }
-  /** Not a setting: something the person does, in words. */
-  | { not: string };
+/** A call that only reads, by its name; the protocol's `chat: "reads"` says it of the others. */
+const READS = /\.(list|get|status|state|catalog|search|summaries|records|recent|options|backends|logs|ui|displays|saved|mutes|settings|pluginSettings|choices|archived|conversation|history|pending|home|diff|outputs|context|connectors|read|permissions|index|icon)$/;
 
-const TALK = "Talking with a bot or an agent, not a setting.";
-const SESSION = "One session's own working state, not a setting.";
-const LOOKING = "Watching a screen, not a setting.";
-const ANSWER = "The person's answer; no bot answers for them.";
-const WINDOW = "The window's own housekeeping.";
-
-const CALLS: Readonly<Record<string, Reach>> = {
-  ...Object.fromEntries((Object.keys(SETTINGS_ACTIONS) as (keyof typeof SETTINGS_ACTIONS)[]).map((action) => [action, { action }])),
-  "settings.set": { setting: "*" }, "ui.set": { setting: "ui.*" }, "models.setDefault": { setting: "model.default" }, "computer.setLevel": { setting: "computer.level" },
-  "plugin.settings.set": { action: "plugin.field" },
-  "secret.save": { tool: "Secrets" }, "secret.remove": { tool: "Secrets" }, "secret.submit": { not: ANSWER }, "ui.secret": { tool: "Secrets" },
-  "account.signIn": { hand: "accountSignIn" }, "screen.ask": { hand: "screenPermission" }, "sandbox.setup": { hand: "sandboxSetup" },
-  "device.pair.join": { hand: "pairJoin" }, "device.pair.cancel": { hand: "pairCancel" }, "plugin.dev.add": { hand: "devFolder" }, "ui.pick": { hand: "pluginFromFile" },
-  "plugin.setScope": { not: "No page has a control for it." }, "plugin.setComputers": { not: "No page has a control for it." },
-  "bot.instructions.set": { tool: "EditBotInstructions" },
-  "bot.setUserLayer": { not: "The composer's model pick; the bot's own settings are bot.edit." },
-  "app.openSetup": { not: "Opens a page." }, "app.openIn": { not: "Opens a folder in another app." }, "setup.dismiss": { not: WINDOW }, "models.catalog": { not: "The engine serves no such call." },
-  "session.answer": { not: TALK }, "session.resend": { not: TALK }, "session.interrupt": { not: TALK }, "conversation.messageAction": { not: TALK }, "bot.markRead": { not: TALK }, "session.replyFileOpen": { not: TALK }, "session.stop": { not: TALK }, "user.send": { not: TALK }, "picture.open": { not: LOOKING }, "picture.close": { not: LOOKING },
-  "session.attach": { not: SESSION }, "session.detach": { not: SESSION }, "agent.start": { not: SESSION }, "agent.clone": { not: SESSION }, "agent.cloneStop": { not: SESSION }, "agent.adoptOutside": { not: SESSION }, "agent.listOutside": { not: SESSION }, "agent.finishProject": { not: SESSION },
-  "session.changes": { not: SESSION }, "session.createPr": { not: SESSION }, "session.switchBranch": { not: SESSION }, "session.stopTask": { not: SESSION }, "session.clearTasks": { not: SESSION }, "session.markSeen": { not: SESSION }, "session.export": { not: SESSION }, "session.setModel": { not: SESSION }, "session.setConfig": { not: SESSION },
-  "screen.remote.watch": { not: LOOKING }, "screen.remote.stop": { not: LOOKING },
-  "events.subscribe": { not: WINDOW }, "notices.seen": { not: WINDOW }, "notices.dismiss": { not: WINDOW }, "card.placement": { not: WINDOW },
-};
-/** A call that only reads. */
-const READS = /\.(list|get|status|state|catalog|search|summaries|records|recent|options|backends|logs|ui|displays|saved|mutes|settings|pluginSettings|choices|archived|conversation|history|pending|home|diff|outputs|context|connectors|read|permissions|index|icon|order)$/;
-
-const methods = new Map<string, { roles: readonly string[] }>();
-for (const group of Object.values(protocol) as unknown[]) if (group !== null && typeof group === "object") for (const m of Object.values(group) as { name?: unknown; roles?: unknown }[]) {
-  if (m !== null && typeof m === "object" && typeof m.name === "string" && Array.isArray(m.roles)) methods.set(m.name, m as { roles: string[] });
-}
+type Reach = protocol.ChatReach;
+const methods = protocol.MOSS_METHODS;
+/** How a chat does what a call does: the engine's own say it in the protocol, one the desktop answers itself in its table (tree-calls.ts). */
+const wayOf = (call: string): Reach | "reads" | undefined => methods.get(call)?.chat ?? (Object.hasOwn(TREE_CALLS, call) ? TREE_CALLS[call]!.chat : undefined);
 /** The engine's calls a source names. */
 const named = (path: string): string[] => [...new Set([...read(path).matchAll(/"([a-z][A-Za-z]*(?:\.[A-Za-z]+)+)"/g)].map((m) => m[1]!))].filter((m) => methods.get(m)?.roles.some((r) => r === "app" || r === "remote"));
-/** The changes with no line here (the doors' own lists say which calls change something; of a source's names, a read is told by its name). */
-const unnamed = (calls: readonly string[]): string[] => calls.filter((m) => CALLS[m] === undefined);
-const unknown = (calls: readonly string[]): string[] => unnamed(calls.filter((m) => !READS.test(m)));
-
-/** The Settings page both apps draw: each control's callback that isn't a value of the page (`onChange`, below). */
-const PAGE: Readonly<Record<string, Reach>> = {
-  onEditShard: { setting: "plugin:moss/shell.appearance.shard" }, onSection: { not: "Moves between the pages." }, onClose: { not: "Closes the page." },
-  onOpenLanguage: { setting: "ui.language" },
-  onKeySave: { tool: "Secrets" }, onKeyDialog: { tool: "Secrets" }, onKeyRemove: { setting: "key:*" }, onKeySignIn: { action: "plugin.auth.signIn" },
-  onWatchScreen: { not: LOOKING }, onOpenSetup: { not: "Opens a page." }, onOpenLink: { not: "Opens a page." }, onOpenPluginManager: { not: "Opens a page." }, onOpenPluginLogs: { not: "Opens a page." }, onOpenPlugin: { not: "Opens a page." },
-  onDeleteAccount: { action: "account.delete" }, onEraseEverything: { action: "home.erase" }, onRequestLevel: { setting: "computer.level" }, onRemoveDevice: { action: "device.revoke" }, onMakeMain: { action: "main.set" },
-  onSetToolType: { setting: "coding.toolType" }, onSetAttach: { setting: "computers.mode" }, onSetRelay: { action: "device.relay.set" },
-  onPairBegin: { action: "device.pair.begin" }, onPairJoin: { hand: "pairJoin" }, onPairCancel: { hand: "pairCancel" }, onEditBot: { action: "bot.edit" },
-  onSetTool: { action: "tool.setPermission" }, onSetAvailability: { action: "tool.setAvailability" }, onTakeBackRule: { action: "tool.takeBackRule" }, onPickActive: { action: "point.active.set" },
-};
-/** The page's own values, by the path its controls write. */
-const VALUES: Readonly<Record<string, string>> = {
-  theme: "ui.theme", "appearance.theme": "ui.appearance", "appearance.textSize": "plugin:moss/settings.appearance.textSize", "appearance.appIcon": "window.appIcon",
-  "notifications.needsYou": "plugin:moss/notifications.needsYou", "notifications.agentDone": "plugin:moss/notifications.agentDone", "notifications.routineFailed": "plugin:moss/notifications.routineFailed", "notifications.sounds": "plugin:moss/notifications.sounds",
-};
-/** The look's keys MOSS Code's page may write (`ui.set`). */
-const LOOK: Readonly<Record<string, string>> = { appearance: "ui.appearance", globalTheme: "ui.theme", language: "ui.language" };
-
-/** MOSS's window: every member of its page's bridge. What reaches the engine is judged by its call above; the rest is named here. */
-const BRIDGE_WINDOW: Readonly<Record<string, Reach | { setting: string }>> = {
-  menuPreferences: { setting: "window.menuBar" }, setAppIcon: { setting: "window.appIcon" },
-  addPlugin: { hand: "pluginFromFile" }, // A link of an MCP server or an npm name is plugin.install's.
-  accountSignIn: { hand: "accountSignIn" }, askScreenGrants: { hand: "screenPermission" }, setUpSandbox: { hand: "sandboxSetup" }, pairJoin: { hand: "pairJoin" }, pairCancel: { hand: "pairCancel" },
-};
-const BRIDGE_ENGINE = `createBot editBot placeBot pinBot archiveBot restoreBot deleteBot deleteConversation deleteAccount eraseEverything setAvailability setPermission setBotSetting setAppearance setNotification setLevel settingsCall
-  setAttachMode setBotToolType pairBegin removeDevice signIn signOut renewHere accountSignOut setDefaultModel setCliPath setRelay runRoutine editRoutine submitSecret`.split(/\s+/);
-const BRIDGE_REST = `menuDraft menuAction view onView codingSessions showing pendingShow onShow conversation onMessage onConversationReset send pickAttachments dropAttachments releaseAttachments markRead routines routineInstructions botHome
-  memory memoryFile pictures openPicture closePicture onPictureFrame cardFrame onCardPaint onCardHeight onCardSaid talk plugins settings botSettings guideStep retryEngine appearance appIcon notifications botRecord botInstructions
-  archivedBots retry answer skipQuestion stop openLink openCodingSession showPlaces streetTiles openReplyFile pictureInput models setup setupProviders openTerms skipSetup sandbox screenGrants cliPath version relay noticesSeen noticesDismiss`.split(/\s+/);
+/** The changes that say no way (the doors' own lists say which calls change something; of a source's names, a read is told by its name or its own word). */
+const unnamed = (calls: readonly string[]): string[] => calls.filter((m) => wayOf(m) === undefined || wayOf(m) === "reads");
+const unknown = (calls: readonly string[]): string[] => calls.filter((m) => !READS.test(m) && wayOf(m) === undefined);
 
 describe("every control in Settings, against MOSS's own tools", () => {
   test("each change the pages' doors let through has a way from a chat", () => {
@@ -115,13 +55,11 @@ describe("every control in Settings, against MOSS's own tools", () => {
   test("each control the shared Settings page draws, by its callback or the value it writes, has one", () => {
     const props = /export interface SettingsModalProps \{([\s\S]*?)\n\}/.exec(read("plugins/moss/plugins/settings/client/types.ts"))![1]!;
     const callbacks = [...props.matchAll(/^ {2}(on[A-Z]\w*)\??:/gm)].map((m) => m[1]!).filter((m) => m !== "onChange");
-    expect(callbacks.sort()).toEqual(Object.keys(PAGE).sort());
+    expect(callbacks.sort()).toEqual(Object.keys(PAGE_CHAT).sort());
     const written = new Set([...read("plugins/moss/plugins/settings/client/SettingsModal.tsx").matchAll(/onChange\("([\w.]+)"/g)].map((m) => m[1]!));
-    expect([...written].sort()).toEqual(Object.keys(VALUES).sort());
-    const look = /const SETTINGS_PATCH.* = \{\n([\s\S]*?)\n\};/.exec(read("apps/desktop/src/main/ui/tree-calls.ts"))![1]!;
-    expect([...look.matchAll(/^ {2}(\w+):/gm)].map((m) => m[1]!).sort()).toEqual(Object.keys(LOOK).sort());
+    expect([...written].sort()).toEqual(Object.keys(PAGE_VALUES).sort());
     // Each is a setting the list holds (places.test.ts runs the tool over the list) or the window's own.
-    const ids = [...Object.values(VALUES), ...Object.values(LOOK), ...Object.values(PAGE).flatMap((r) => ("setting" in r ? [r.setting] : []))];
+    const ids = [...Object.values(PAGE_VALUES), ...Object.values(SETTINGS_PATCH).map((p) => p.setting), ...Object.values(PAGE_CHAT).flatMap((r) => ("setting" in r ? [r.setting] : []))];
     expect(ids.filter((id) => !id.startsWith("window.") && PLACES[id] === undefined)).toEqual([]);
   });
 
@@ -138,10 +76,9 @@ describe("every control in Settings, against MOSS's own tools", () => {
 
   test("each member of MOSS's window bridge is known: a new control names its way here", () => {
     const bridge = /export interface MossBridge \{([\s\S]*?)\n\}/.exec(read("apps/moss/src/shared/view.ts"))![1]!;
-    const members = [...bridge.matchAll(/^ {2}([a-zA-Z]+)\??\(/gm)].map((m) => m[1]!);
-    const known = [...Object.keys(BRIDGE_WINDOW), ...BRIDGE_ENGINE, ...BRIDGE_REST];
-    expect(members.filter((m) => !known.includes(m))).toEqual([]);
-    expect(known.filter((m) => !members.includes(m))).toEqual([]);
+    const members = [...bridge.matchAll(/^ {2}([a-zA-Z]+)\??[(:]/gm)].map((m) => m[1]!);
+    expect(members.length).toBeGreaterThan(80);
+    expect(members.sort()).toEqual(Object.keys(BRIDGE_CHAT).sort());
     const own = windowSettings({ enabled: true, shortcut: "Command+Option+Shift+M" }, "auto");
     expect(own.map((w) => [w.id, w.value])).toEqual([["window.menuBar", true], ["window.menuBarShortcut", "M"], ["window.appIcon", "auto"]]);
   });
@@ -176,12 +113,17 @@ describe("every control in Settings, against MOSS's own tools", () => {
   });
 
   test("every way named is there, and every by-hand line says where and why", () => {
-    for (const [call, r] of [...Object.entries(CALLS), ...Object.entries(PAGE)]) {
+    const ways: [string, Reach][] = [
+      ...[...new Set([...methods.keys(), ...Object.keys(TREE_CALLS)])].map((m) => [m, wayOf(m)] as const), ...Object.entries(PAGE_CHAT), ...Object.entries(BRIDGE_CHAT),
+    ].flatMap(([k, r]) => (typeof r === "object" ? [[k, r] as [string, Reach]] : []));
+    expect(ways.length).toBeGreaterThan(130);
+    for (const [call, r] of ways) {
       if ("action" in r) expect([call, r.action in SETTINGS_ACTIONS]).toEqual([call, true]);
+      if ("hand" in r) expect([call, r.hand in BY_HAND]).toEqual([call, true]);
       if ("not" in r) expect(r.not).toMatch(/^[A-Z].{8,}\.$/);
     }
     for (const h of Object.values(BY_HAND)) expect([h.where.length > 5, /^[A-Z].{15,}\.$/.test(h.why)]).toEqual([true, true]);
-    const used = new Set([...Object.values(CALLS), ...Object.values(BRIDGE_WINDOW)].flatMap((r) => ("hand" in r ? [r.hand] : [])));
+    const used = new Set(ways.flatMap(([, r]) => ("hand" in r ? [r.hand] : [])));
     // The rest are named by the rows above: the avatar's page, the phone's own.
     expect(Object.keys(BY_HAND).filter((k) => !used.has(k as keyof typeof BY_HAND)).sort()).toEqual(["avatarModel", "phone", "phoneAlerts"]);
   });

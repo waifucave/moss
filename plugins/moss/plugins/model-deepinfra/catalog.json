@@ -92,7 +92,7 @@
         "observedAt": "2026-09-27T00:00:00Z"
       },
       "unsupportedParameters": [],
-      "status": "candidate",
+      "status": "deprecated",
       "reasoning": {
         "supported": {
           "value": true,
@@ -260,7 +260,7 @@
         "observedAt": "2026-09-27T00:00:00Z"
       },
       "unsupportedParameters": [],
-      "status": "candidate",
+      "status": "deprecated",
       "reasoning": {
         "supported": {
           "value": true,
@@ -427,7 +427,7 @@
         "observedAt": "2026-09-27T00:00:00Z"
       },
       "unsupportedParameters": [],
-      "status": "candidate",
+      "status": "deprecated",
       "reasoning": {
         "supported": {
           "value": false,
@@ -509,7 +509,7 @@
         "observedAt": "2026-09-27T00:00:00Z"
       },
       "unsupportedParameters": [],
-      "status": "candidate",
+      "status": "deprecated",
       "reasoning": {
         "supported": {
           "value": true,
@@ -684,7 +684,7 @@
         "observedAt": "2026-09-27T00:00:00Z"
       },
       "unsupportedParameters": [],
-      "status": "candidate",
+      "status": "deprecated",
       "reasoning": {
         "supported": {
           "value": false,
@@ -766,7 +766,7 @@
         "observedAt": "2026-09-27T00:00:00Z"
       },
       "unsupportedParameters": [],
-      "status": "candidate",
+      "status": "deprecated",
       "reasoning": {
         "supported": {
           "value": false,
@@ -1337,7 +1337,7 @@
         "observedAt": "2026-09-27T00:00:00Z"
       },
       "unsupportedParameters": [],
-      "status": "candidate",
+      "status": "deprecated",
       "reasoning": {
         "supported": {
           "value": false,
@@ -1420,7 +1420,7 @@
         "observedAt": "2026-09-27T00:00:00Z"
       },
       "unsupportedParameters": [],
-      "status": "candidate",
+      "status": "deprecated",
       "reasoning": {
         "supported": {
           "value": false,
@@ -2222,12 +2222,13 @@
       "pricing": {
         "value": {
           "inputPerMTokUsd": 0.1,
-          "outputPerMTokUsd": 0.95
+          "outputPerMTokUsd": 0.95,
+          "cacheReadPerMTokUsd": 0.1
         },
         "source": "official-doc",
-        "sourceRef": "https://api.deepinfra.com/v1/openai/models — DeepInfra's own public model list, entry `Qwen/Qwen3.6-35B-A3B` (read 2026-09-27): metadata.pricing input_tokens 0.1 / output_tokens 0.95 USD per 1M tokens (standard tier; DeepInfra's priority tier is a documented 50% surcharge, https://deepinfra.com/docs/openai_api)",
+        "sourceRef": "https://api.deepinfra.com/v1/openai/models (read 2026-12-23): entry `Qwen/Qwen3.6-35B-A3B`, input $0.1 / output $0.95 / cached input $0.1 per 1M tokens.",
         "confidence": "declared",
-        "observedAt": "2026-09-27T00:00:00Z"
+        "observedAt": "2026-12-23T00:00:00Z"
       },
       "canonicalModelId": "qwen3.6-35b-a3b",
       "modelFamily": "qwen",
@@ -2379,7 +2380,7 @@
         "observedAt": "2026-09-27T00:00:00Z"
       },
       "unsupportedParameters": [],
-      "status": "candidate",
+      "status": "deprecated",
       "reasoning": {
         "supported": {
           "value": true,
@@ -2665,6 +2666,160 @@
       "strength": "strong"
     },
     {
+      "key": "deepinfra/Qwen/Qwen4-35B-A3B",
+      "providerId": "deepinfra",
+      "upstreamId": "Qwen/Qwen4-35B-A3B",
+      "displayName": "Qwen4 35B A3B",
+      "aliases": [],
+      "endpoints": [
+        "chat"
+      ],
+      "contextWindow": {
+        "value": 1048576,
+        "source": "official-doc",
+        "sourceRef": "https://api.deepinfra.com/v1/openai/models — DeepInfra's own public model list, entry `Qwen/Qwen4-35B-A3B` (read 2026-12-23): context 1048576",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "inputModalities": {
+        "value": [
+          "text",
+          "image"
+        ],
+        "source": "official-doc",
+        "sourceRef": "https://api.deepinfra.com/v1/openai/models — DeepInfra's own public model list, entry `Qwen/Qwen4-35B-A3B` (read 2026-12-23): tags ['chat', 'vlm', 'vision', 'prompt_cache', 'reasoning']",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "outputModalities": {
+        "value": [
+          "text"
+        ],
+        "source": "winter-default",
+        "sourceRef": "WINTER DEFAULT: the source states no output modality for this model, so `text` is Winter's inference for a chat model, NOT a vendor statement",
+        "confidence": "unknown",
+        "observedAt": "2026-09-27T00:00:00Z"
+      },
+      "toolCalling": {
+        "value": "native",
+        "source": "official-doc",
+        "sourceRef": "https://api.deepinfra.com/v1/openai/models — DeepInfra's own public model list, entry `Qwen/Qwen4-35B-A3B` (read 2026-12-23): tags ['chat', 'vlm', 'vision', 'prompt_cache', 'reasoning']; tool calling is documented for its chat models (https://deepinfra.com/docs/advanced/function_calling)",
+        "confidence": "inferred",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "nativeTools": {
+        "value": true,
+        "source": "official-doc",
+        "sourceRef": "https://api.deepinfra.com/v1/openai/models — DeepInfra's own public model list, entry `Qwen/Qwen4-35B-A3B` (read 2026-12-23): tags ['chat', 'vlm', 'vision', 'prompt_cache', 'reasoning']; tool calling is documented for its chat models (https://deepinfra.com/docs/advanced/function_calling)",
+        "confidence": "inferred",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "unsupportedParameters": [],
+      "status": "candidate",
+      "reasoning": {
+        "supported": {
+          "value": true,
+          "source": "official-doc",
+          "sourceRef": "https://api.deepinfra.com/v1/openai/models — DeepInfra's own public model list, entry `Qwen/Qwen4-35B-A3B` (read 2026-12-23): tags ['chat', 'vlm', 'vision', 'prompt_cache', 'reasoning']",
+          "confidence": "declared",
+          "observedAt": "2026-12-23T00:00:00Z"
+        },
+        "efforts": [],
+        "continuation": "none"
+      },
+      "pricing": {
+        "value": {
+          "inputPerMTokUsd": 0.06,
+          "outputPerMTokUsd": 0.36,
+          "cacheReadPerMTokUsd": 0.003
+        },
+        "source": "official-doc",
+        "sourceRef": "https://api.deepinfra.com/v1/openai/models — DeepInfra's own public model list, entry `Qwen/Qwen4-35B-A3B` (read 2026-12-23): metadata.pricing {\"input_tokens\": 0.060000000000000005, \"output_tokens\": 0.36, \"cache_read_tokens\": 0.0030000000000000005}",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "canonicalModelId": "qwen4-35b-a3b",
+      "modelFamily": "qwen",
+      "strength": "weak"
+    },
+    {
+      "key": "deepinfra/Qwen/Qwen4-Max",
+      "providerId": "deepinfra",
+      "upstreamId": "Qwen/Qwen4-Max",
+      "displayName": "Qwen4 Max",
+      "aliases": [],
+      "endpoints": [
+        "chat"
+      ],
+      "contextWindow": {
+        "value": 1000000,
+        "source": "official-doc",
+        "sourceRef": "https://api.deepinfra.com/v1/openai/models — DeepInfra's own public model list, entry `Qwen/Qwen4-Max` (read 2026-12-23): context 1000000",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "inputModalities": {
+        "value": [
+          "text",
+          "image"
+        ],
+        "source": "official-doc",
+        "sourceRef": "https://api.deepinfra.com/v1/openai/models — DeepInfra's own public model list, entry `Qwen/Qwen4-Max` (read 2026-12-23): tags ['chat', 'vlm', 'vision', 'prompt_cache', 'reasoning']",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "outputModalities": {
+        "value": [
+          "text"
+        ],
+        "source": "winter-default",
+        "sourceRef": "WINTER DEFAULT: the source states no output modality for this model, so `text` is Winter's inference for a chat model, NOT a vendor statement",
+        "confidence": "unknown",
+        "observedAt": "2026-09-27T00:00:00Z"
+      },
+      "toolCalling": {
+        "value": "native",
+        "source": "official-doc",
+        "sourceRef": "https://api.deepinfra.com/v1/openai/models — DeepInfra's own public model list, entry `Qwen/Qwen4-Max` (read 2026-12-23): tags ['chat', 'vlm', 'vision', 'prompt_cache', 'reasoning']; tool calling is documented for its chat models (https://deepinfra.com/docs/advanced/function_calling)",
+        "confidence": "inferred",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "nativeTools": {
+        "value": true,
+        "source": "official-doc",
+        "sourceRef": "https://api.deepinfra.com/v1/openai/models — DeepInfra's own public model list, entry `Qwen/Qwen4-Max` (read 2026-12-23): tags ['chat', 'vlm', 'vision', 'prompt_cache', 'reasoning']; tool calling is documented for its chat models (https://deepinfra.com/docs/advanced/function_calling)",
+        "confidence": "inferred",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "unsupportedParameters": [],
+      "status": "candidate",
+      "reasoning": {
+        "supported": {
+          "value": true,
+          "source": "official-doc",
+          "sourceRef": "https://api.deepinfra.com/v1/openai/models — DeepInfra's own public model list, entry `Qwen/Qwen4-Max` (read 2026-12-23): tags ['chat', 'vlm', 'vision', 'prompt_cache', 'reasoning']",
+          "confidence": "declared",
+          "observedAt": "2026-12-23T00:00:00Z"
+        },
+        "efforts": [],
+        "continuation": "none"
+      },
+      "pricing": {
+        "value": {
+          "inputPerMTokUsd": 1.413,
+          "outputPerMTokUsd": 4.24,
+          "cacheReadPerMTokUsd": 0.071
+        },
+        "source": "official-doc",
+        "sourceRef": "https://api.deepinfra.com/v1/openai/models — DeepInfra's own public model list, entry `Qwen/Qwen4-Max` (read 2026-12-23): metadata.pricing {\"input_tokens\": 1.4129999999999998, \"output_tokens\": 4.24, \"cache_read_tokens\": 0.07100000009999999}",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "canonicalModelId": "qwen4-max",
+      "modelFamily": "qwen",
+      "strength": "strong"
+    },
+    {
       "key": "deepinfra/Sao10K/L3-8B-Lunaris-v1-Turbo",
       "providerId": "deepinfra",
       "upstreamId": "Sao10K/L3-8B-Lunaris-v1-Turbo",
@@ -2720,7 +2875,7 @@
         "observedAt": "2026-09-27T00:00:00Z"
       },
       "unsupportedParameters": [],
-      "status": "candidate",
+      "status": "deprecated",
       "reasoning": {
         "supported": {
           "value": false,
@@ -2802,7 +2957,7 @@
         "observedAt": "2026-09-27T00:00:00Z"
       },
       "unsupportedParameters": [],
-      "status": "candidate",
+      "status": "deprecated",
       "reasoning": {
         "supported": {
           "value": false,
@@ -2903,12 +3058,12 @@
         "value": {
           "inputPerMTokUsd": 0.14,
           "outputPerMTokUsd": 0.28,
-          "cacheReadPerMTokUsd": 0.0027
+          "cacheReadPerMTokUsd": 0.0028
         },
         "source": "official-doc",
-        "sourceRef": "https://api.deepinfra.com/v1/openai/models — DeepInfra's own public model list, entry `XiaomiMiMo/MiMo-V2.6-Flash` (read 2026-09-27): metadata.pricing input_tokens 0.14 / output_tokens 0.28 / cache_read_tokens 0.0027 USD per 1M tokens (standard tier; DeepInfra's priority tier is a documented 50% surcharge, https://deepinfra.com/docs/openai_api)",
+        "sourceRef": "https://api.deepinfra.com/v1/openai/models (read 2026-12-23): entry `XiaomiMiMo/MiMo-V2.6-Flash`, input $0.14 / output $0.28 / cached input $0.0028 per 1M tokens.",
         "confidence": "declared",
-        "observedAt": "2026-09-27T00:00:00Z"
+        "observedAt": "2026-12-23T00:00:00Z"
       },
       "canonicalModelId": "xiaomimimo/mimo-v2.6-flash",
       "modelFamily": "other",
@@ -4539,6 +4694,83 @@
       "strength": "medium"
     },
     {
+      "key": "deepinfra/deepseek-ai/DeepSeek-V4.1-Flash-1214",
+      "providerId": "deepinfra",
+      "upstreamId": "deepseek-ai/DeepSeek-V4.1-Flash-1214",
+      "displayName": "DeepSeek V4.1 Flash 1214",
+      "aliases": [],
+      "endpoints": [
+        "chat"
+      ],
+      "contextWindow": {
+        "value": 1048576,
+        "source": "official-doc",
+        "sourceRef": "https://api.deepinfra.com/v1/openai/models — DeepInfra's own public model list, entry `deepseek-ai/DeepSeek-V4.1-Flash-1214` (read 2026-12-23): context 1048576",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "inputModalities": {
+        "value": [
+          "text",
+          "image"
+        ],
+        "source": "official-doc",
+        "sourceRef": "https://api.deepinfra.com/v1/openai/models — DeepInfra's own public model list, entry `deepseek-ai/DeepSeek-V4.1-Flash-1214` (read 2026-12-23): tags ['chat', 'vlm', 'vision', 'prompt_cache', 'reasoning']",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "outputModalities": {
+        "value": [
+          "text"
+        ],
+        "source": "winter-default",
+        "sourceRef": "WINTER DEFAULT: the source states no output modality for this model, so `text` is Winter's inference for a chat model, NOT a vendor statement",
+        "confidence": "unknown",
+        "observedAt": "2026-09-27T00:00:00Z"
+      },
+      "toolCalling": {
+        "value": "native",
+        "source": "official-doc",
+        "sourceRef": "https://api.deepinfra.com/v1/openai/models — DeepInfra's own public model list, entry `deepseek-ai/DeepSeek-V4.1-Flash-1214` (read 2026-12-23): tags ['chat', 'vlm', 'vision', 'prompt_cache', 'reasoning']; tool calling is documented for its chat models (https://deepinfra.com/docs/advanced/function_calling)",
+        "confidence": "inferred",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "nativeTools": {
+        "value": true,
+        "source": "official-doc",
+        "sourceRef": "https://api.deepinfra.com/v1/openai/models — DeepInfra's own public model list, entry `deepseek-ai/DeepSeek-V4.1-Flash-1214` (read 2026-12-23): tags ['chat', 'vlm', 'vision', 'prompt_cache', 'reasoning']; tool calling is documented for its chat models (https://deepinfra.com/docs/advanced/function_calling)",
+        "confidence": "inferred",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "unsupportedParameters": [],
+      "status": "candidate",
+      "reasoning": {
+        "supported": {
+          "value": true,
+          "source": "official-doc",
+          "sourceRef": "https://api.deepinfra.com/v1/openai/models — DeepInfra's own public model list, entry `deepseek-ai/DeepSeek-V4.1-Flash-1214` (read 2026-12-23): tags ['chat', 'vlm', 'vision', 'prompt_cache', 'reasoning']",
+          "confidence": "declared",
+          "observedAt": "2026-12-23T00:00:00Z"
+        },
+        "efforts": [],
+        "continuation": "none"
+      },
+      "pricing": {
+        "value": {
+          "inputPerMTokUsd": 0.2,
+          "outputPerMTokUsd": 0.6,
+          "cacheReadPerMTokUsd": 0.006
+        },
+        "source": "official-doc",
+        "sourceRef": "https://api.deepinfra.com/v1/openai/models — DeepInfra's own public model list, entry `deepseek-ai/DeepSeek-V4.1-Flash-1214` (read 2026-12-23): metadata.pricing {\"input_tokens\": 0.2, \"output_tokens\": 0.6, \"cache_read_tokens\": 0.006}",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "canonicalModelId": "deepseek-v4.1-flash-1214",
+      "modelFamily": "deepseek",
+      "strength": "medium"
+    },
+    {
       "key": "deepinfra/google/gemini-2.5-flash",
       "providerId": "deepinfra",
       "upstreamId": "google/gemini-2.5-flash",
@@ -5447,13 +5679,13 @@
       },
       "pricing": {
         "value": {
-          "inputPerMTokUsd": 0.13,
-          "outputPerMTokUsd": 0.38
+          "inputPerMTokUsd": 0.2,
+          "outputPerMTokUsd": 0.4
         },
         "source": "official-doc",
-        "sourceRef": "https://api.deepinfra.com/v1/openai/models — DeepInfra's own public model list, entry `google/gemma-4-31B-it` (read 2026-09-27): metadata.pricing input_tokens 0.13 / output_tokens 0.38 USD per 1M tokens (standard tier; DeepInfra's priority tier is a documented 50% surcharge, https://deepinfra.com/docs/openai_api)",
+        "sourceRef": "https://api.deepinfra.com/v1/openai/models (read 2026-12-23): entry `google/gemma-4-31B-it`, input $0.2 / output $0.4 per 1M tokens.",
         "confidence": "declared",
-        "observedAt": "2026-09-27T00:00:00Z"
+        "observedAt": "2026-12-23T00:00:00Z"
       },
       "canonicalModelId": "gemma-4-31b-it",
       "modelFamily": "gemma",
@@ -5684,7 +5916,7 @@
         "observedAt": "2026-09-27T00:00:00Z"
       },
       "unsupportedParameters": [],
-      "status": "candidate",
+      "status": "deprecated",
       "reasoning": {
         "supported": {
           "value": true,
@@ -5760,7 +5992,7 @@
         "observedAt": "2026-09-27T00:00:00Z"
       },
       "unsupportedParameters": [],
-      "status": "candidate",
+      "status": "deprecated",
       "reasoning": {
         "supported": {
           "value": true,
@@ -5836,7 +6068,7 @@
         "observedAt": "2026-09-27T00:00:00Z"
       },
       "unsupportedParameters": [],
-      "status": "candidate",
+      "status": "deprecated",
       "reasoning": {
         "supported": {
           "value": true,
@@ -5926,7 +6158,7 @@
         "observedAt": "2026-09-27T00:00:00Z"
       },
       "unsupportedParameters": [],
-      "status": "candidate",
+      "status": "deprecated",
       "reasoning": {
         "supported": {
           "value": true,
@@ -6009,7 +6241,7 @@
         "observedAt": "2026-09-27T00:00:00Z"
       },
       "unsupportedParameters": [],
-      "status": "candidate",
+      "status": "deprecated",
       "reasoning": {
         "supported": {
           "value": true,
@@ -6101,7 +6333,7 @@
         "observedAt": "2026-09-27T00:00:00Z"
       },
       "unsupportedParameters": [],
-      "status": "candidate",
+      "status": "deprecated",
       "reasoning": {
         "supported": {
           "value": true,
@@ -6349,7 +6581,7 @@
         "observedAt": "2026-09-27T00:00:00Z"
       },
       "unsupportedParameters": [],
-      "status": "candidate",
+      "status": "deprecated",
       "reasoning": {
         "supported": {
           "value": false,
@@ -6686,13 +6918,13 @@
       },
       "pricing": {
         "value": {
-          "inputPerMTokUsd": 0.019,
+          "inputPerMTokUsd": 0.029,
           "outputPerMTokUsd": 0.03
         },
         "source": "official-doc",
-        "sourceRef": "https://api.deepinfra.com/v1/openai/models — DeepInfra's own public model list, entry `mistralai/Mistral-Nemo-Instruct-2407` (read 2026-09-27): metadata.pricing input_tokens 0.019 / output_tokens 0.03 USD per 1M tokens (standard tier; DeepInfra's priority tier is a documented 50% surcharge, https://deepinfra.com/docs/openai_api)",
+        "sourceRef": "https://api.deepinfra.com/v1/openai/models (read 2026-12-23): entry `mistralai/Mistral-Nemo-Instruct-2407`, input $0.029 / output $0.03 per 1M tokens.",
         "confidence": "declared",
-        "observedAt": "2026-09-27T00:00:00Z"
+        "observedAt": "2026-12-23T00:00:00Z"
       },
       "canonicalModelId": "mistral-nemo-instruct-2407",
       "modelFamily": "mistral",
@@ -7021,6 +7253,83 @@
       "strength": "strong"
     },
     {
+      "key": "deepinfra/moonshotai/Kimi-K3.1-Pro",
+      "providerId": "deepinfra",
+      "upstreamId": "moonshotai/Kimi-K3.1-Pro",
+      "displayName": "Kimi K3.1 Pro",
+      "aliases": [],
+      "endpoints": [
+        "chat"
+      ],
+      "contextWindow": {
+        "value": 1048576,
+        "source": "official-doc",
+        "sourceRef": "https://api.deepinfra.com/v1/openai/models — DeepInfra's own public model list, entry `moonshotai/Kimi-K3.1-Pro` (read 2026-12-23): context 1048576",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "inputModalities": {
+        "value": [
+          "text",
+          "image"
+        ],
+        "source": "official-doc",
+        "sourceRef": "https://api.deepinfra.com/v1/openai/models — DeepInfra's own public model list, entry `moonshotai/Kimi-K3.1-Pro` (read 2026-12-23): tags ['chat', 'vlm', 'vision', 'prompt_cache', 'reasoning']",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "outputModalities": {
+        "value": [
+          "text"
+        ],
+        "source": "winter-default",
+        "sourceRef": "WINTER DEFAULT: the source states no output modality for this model, so `text` is Winter's inference for a chat model, NOT a vendor statement",
+        "confidence": "unknown",
+        "observedAt": "2026-09-27T00:00:00Z"
+      },
+      "toolCalling": {
+        "value": "native",
+        "source": "official-doc",
+        "sourceRef": "https://api.deepinfra.com/v1/openai/models — DeepInfra's own public model list, entry `moonshotai/Kimi-K3.1-Pro` (read 2026-12-23): tags ['chat', 'vlm', 'vision', 'prompt_cache', 'reasoning']; tool calling is documented for its chat models (https://deepinfra.com/docs/advanced/function_calling)",
+        "confidence": "inferred",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "nativeTools": {
+        "value": true,
+        "source": "official-doc",
+        "sourceRef": "https://api.deepinfra.com/v1/openai/models — DeepInfra's own public model list, entry `moonshotai/Kimi-K3.1-Pro` (read 2026-12-23): tags ['chat', 'vlm', 'vision', 'prompt_cache', 'reasoning']; tool calling is documented for its chat models (https://deepinfra.com/docs/advanced/function_calling)",
+        "confidence": "inferred",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "unsupportedParameters": [],
+      "status": "candidate",
+      "reasoning": {
+        "supported": {
+          "value": true,
+          "source": "official-doc",
+          "sourceRef": "https://api.deepinfra.com/v1/openai/models — DeepInfra's own public model list, entry `moonshotai/Kimi-K3.1-Pro` (read 2026-12-23): tags ['chat', 'vlm', 'vision', 'prompt_cache', 'reasoning']",
+          "confidence": "declared",
+          "observedAt": "2026-12-23T00:00:00Z"
+        },
+        "efforts": [],
+        "continuation": "none"
+      },
+      "pricing": {
+        "value": {
+          "inputPerMTokUsd": 2,
+          "outputPerMTokUsd": 10,
+          "cacheReadPerMTokUsd": 0.2
+        },
+        "source": "official-doc",
+        "sourceRef": "https://api.deepinfra.com/v1/openai/models — DeepInfra's own public model list, entry `moonshotai/Kimi-K3.1-Pro` (read 2026-12-23): metadata.pricing {\"input_tokens\": 2.0, \"output_tokens\": 10.0, \"cache_read_tokens\": 0.2}",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "canonicalModelId": "kimi-k3.1-pro",
+      "modelFamily": "kimi",
+      "strength": "strong"
+    },
+    {
       "key": "deepinfra/nvidia/NVIDIA-Nemotron-3-Super-120B-A12B",
       "providerId": "deepinfra",
       "upstreamId": "nvidia/NVIDIA-Nemotron-3-Super-120B-A12B",
@@ -7090,13 +7399,13 @@
       },
       "pricing": {
         "value": {
-          "inputPerMTokUsd": 0.085,
+          "inputPerMTokUsd": 0.075,
           "outputPerMTokUsd": 0.4
         },
         "source": "official-doc",
-        "sourceRef": "https://api.deepinfra.com/v1/openai/models — DeepInfra's own public model list, entry `nvidia/NVIDIA-Nemotron-3-Super-120B-A12B` (read 2026-09-27): metadata.pricing input_tokens 0.085 / output_tokens 0.4 USD per 1M tokens (standard tier; DeepInfra's priority tier is a documented 50% surcharge, https://deepinfra.com/docs/openai_api)",
+        "sourceRef": "https://api.deepinfra.com/v1/openai/models (read 2026-12-23): entry `nvidia/NVIDIA-Nemotron-3-Super-120B-A12B`, input $0.075 / output $0.4 per 1M tokens.",
         "confidence": "declared",
-        "observedAt": "2026-09-27T00:00:00Z"
+        "observedAt": "2026-12-23T00:00:00Z"
       },
       "canonicalModelId": "nvidia-nemotron-3-super-120b-a12b",
       "modelFamily": "nemotron",
@@ -7269,14 +7578,14 @@
       },
       "pricing": {
         "value": {
-          "inputPerMTokUsd": 0.08,
-          "outputPerMTokUsd": 0.2,
-          "cacheReadPerMTokUsd": 0.04
+          "inputPerMTokUsd": 0.06,
+          "outputPerMTokUsd": 0.16,
+          "cacheReadPerMTokUsd": 0.03
         },
         "source": "official-doc",
-        "sourceRef": "https://api.deepinfra.com/v1/openai/models — DeepInfra's own public model list, entry `nvidia/NVIDIA-Nemotron-3.5-Lightning` (read 2026-09-27): metadata.pricing input_tokens 0.08 / output_tokens 0.2 / cache_read_tokens 0.04 USD per 1M tokens (standard tier; DeepInfra's priority tier is a documented 50% surcharge, https://deepinfra.com/docs/openai_api)",
+        "sourceRef": "https://api.deepinfra.com/v1/openai/models (read 2026-12-23): entry `nvidia/NVIDIA-Nemotron-3.5-Lightning`, input $0.06 / output $0.16 / cached input $0.03 per 1M tokens.",
         "confidence": "declared",
-        "observedAt": "2026-09-27T00:00:00Z"
+        "observedAt": "2026-12-23T00:00:00Z"
       },
       "canonicalModelId": "nvidia-nemotron-3.5-lightning",
       "modelFamily": "nemotron",
@@ -7338,7 +7647,7 @@
         "observedAt": "2026-09-27T00:00:00Z"
       },
       "unsupportedParameters": [],
-      "status": "candidate",
+      "status": "deprecated",
       "reasoning": {
         "supported": {
           "value": true,
@@ -7443,12 +7752,13 @@
       "pricing": {
         "value": {
           "inputPerMTokUsd": 0.037,
-          "outputPerMTokUsd": 0.17
+          "outputPerMTokUsd": 0.17,
+          "cacheReadPerMTokUsd": 0.0185
         },
         "source": "official-doc",
-        "sourceRef": "https://api.deepinfra.com/v1/openai/models — DeepInfra's own public model list, entry `openai/gpt-oss-120b` (read 2026-09-27): metadata.pricing input_tokens 0.037 / output_tokens 0.17 USD per 1M tokens (standard tier; DeepInfra's priority tier is a documented 50% surcharge, https://deepinfra.com/docs/openai_api)",
+        "sourceRef": "https://api.deepinfra.com/v1/openai/models (read 2026-12-23): entry `openai/gpt-oss-120b`, input $0.037 / output $0.17 / cached input $0.0185 per 1M tokens.",
         "confidence": "declared",
-        "observedAt": "2026-09-27T00:00:00Z"
+        "observedAt": "2026-12-23T00:00:00Z"
       },
       "canonicalModelId": "gpt-oss-120b",
       "modelFamily": "gpt-oss",
@@ -7510,7 +7820,7 @@
         "observedAt": "2026-09-27T00:00:00Z"
       },
       "unsupportedParameters": [],
-      "status": "candidate",
+      "status": "deprecated",
       "reasoning": {
         "supported": {
           "value": true,
@@ -7696,12 +8006,13 @@
       "pricing": {
         "value": {
           "inputPerMTokUsd": 0.03,
-          "outputPerMTokUsd": 0.14
+          "outputPerMTokUsd": 0.14,
+          "cacheReadPerMTokUsd": 0.015
         },
         "source": "official-doc",
-        "sourceRef": "https://api.deepinfra.com/v1/openai/models — DeepInfra's own public model list, entry `openai/gpt-oss-20b` (read 2026-09-27): metadata.pricing input_tokens 0.03 / output_tokens 0.14 USD per 1M tokens (standard tier; DeepInfra's priority tier is a documented 50% surcharge, https://deepinfra.com/docs/openai_api)",
+        "sourceRef": "https://api.deepinfra.com/v1/openai/models (read 2026-12-23): entry `openai/gpt-oss-20b`, input $0.03 / output $0.14 / cached input $0.015 per 1M tokens.",
         "confidence": "declared",
-        "observedAt": "2026-09-27T00:00:00Z"
+        "observedAt": "2026-12-23T00:00:00Z"
       },
       "canonicalModelId": "gpt-oss-20b",
       "modelFamily": "gpt-oss",
@@ -7770,7 +8081,7 @@
         "observedAt": "2026-09-27T00:00:00Z"
       },
       "unsupportedParameters": [],
-      "status": "candidate",
+      "status": "deprecated",
       "reasoning": {
         "supported": {
           "value": true,
@@ -7795,6 +8106,160 @@
       },
       "canonicalModelId": "tencent/hy3",
       "modelFamily": "other",
+      "strength": "medium"
+    },
+    {
+      "key": "deepinfra/tencent/Hy4",
+      "providerId": "deepinfra",
+      "upstreamId": "tencent/Hy4",
+      "displayName": "Hy4",
+      "aliases": [],
+      "endpoints": [
+        "chat"
+      ],
+      "contextWindow": {
+        "value": 1048576,
+        "source": "official-doc",
+        "sourceRef": "https://api.deepinfra.com/v1/openai/models — DeepInfra's own public model list, entry `tencent/Hy4` (read 2026-12-23): context 1048576",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "inputModalities": {
+        "value": [
+          "text",
+          "image"
+        ],
+        "source": "official-doc",
+        "sourceRef": "https://api.deepinfra.com/v1/openai/models — DeepInfra's own public model list, entry `tencent/Hy4` (read 2026-12-23): tags ['chat', 'vlm', 'vision', 'prompt_cache', 'reasoning']",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "outputModalities": {
+        "value": [
+          "text"
+        ],
+        "source": "winter-default",
+        "sourceRef": "WINTER DEFAULT: the source states no output modality for this model, so `text` is Winter's inference for a chat model, NOT a vendor statement",
+        "confidence": "unknown",
+        "observedAt": "2026-09-27T00:00:00Z"
+      },
+      "toolCalling": {
+        "value": "native",
+        "source": "official-doc",
+        "sourceRef": "https://api.deepinfra.com/v1/openai/models — DeepInfra's own public model list, entry `tencent/Hy4` (read 2026-12-23): tags ['chat', 'vlm', 'vision', 'prompt_cache', 'reasoning']; tool calling is documented for its chat models (https://deepinfra.com/docs/advanced/function_calling)",
+        "confidence": "inferred",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "nativeTools": {
+        "value": true,
+        "source": "official-doc",
+        "sourceRef": "https://api.deepinfra.com/v1/openai/models — DeepInfra's own public model list, entry `tencent/Hy4` (read 2026-12-23): tags ['chat', 'vlm', 'vision', 'prompt_cache', 'reasoning']; tool calling is documented for its chat models (https://deepinfra.com/docs/advanced/function_calling)",
+        "confidence": "inferred",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "unsupportedParameters": [],
+      "status": "candidate",
+      "reasoning": {
+        "supported": {
+          "value": true,
+          "source": "official-doc",
+          "sourceRef": "https://api.deepinfra.com/v1/openai/models — DeepInfra's own public model list, entry `tencent/Hy4` (read 2026-12-23): tags ['chat', 'vlm', 'vision', 'prompt_cache', 'reasoning']",
+          "confidence": "declared",
+          "observedAt": "2026-12-23T00:00:00Z"
+        },
+        "efforts": [],
+        "continuation": "none"
+      },
+      "pricing": {
+        "value": {
+          "inputPerMTokUsd": 0.834,
+          "outputPerMTokUsd": 2.501,
+          "cacheReadPerMTokUsd": 0.042
+        },
+        "source": "official-doc",
+        "sourceRef": "https://api.deepinfra.com/v1/openai/models — DeepInfra's own public model list, entry `tencent/Hy4` (read 2026-12-23): metadata.pricing {\"input_tokens\": 0.834, \"output_tokens\": 2.5010000000000003, \"cache_read_tokens\": 0.04199999814}",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "canonicalModelId": "hy4",
+      "modelFamily": "hunyuan",
+      "strength": "medium"
+    },
+    {
+      "key": "deepinfra/tencent/Hy4-flash",
+      "providerId": "deepinfra",
+      "upstreamId": "tencent/Hy4-flash",
+      "displayName": "Hy4 Flash",
+      "aliases": [],
+      "endpoints": [
+        "chat"
+      ],
+      "contextWindow": {
+        "value": 1048576,
+        "source": "official-doc",
+        "sourceRef": "https://api.deepinfra.com/v1/openai/models — DeepInfra's own public model list, entry `tencent/Hy4-flash` (read 2026-12-23): context 1048576",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "inputModalities": {
+        "value": [
+          "text",
+          "image"
+        ],
+        "source": "official-doc",
+        "sourceRef": "https://api.deepinfra.com/v1/openai/models — DeepInfra's own public model list, entry `tencent/Hy4-flash` (read 2026-12-23): tags ['chat', 'vlm', 'vision', 'prompt_cache', 'reasoning']",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "outputModalities": {
+        "value": [
+          "text"
+        ],
+        "source": "winter-default",
+        "sourceRef": "WINTER DEFAULT: the source states no output modality for this model, so `text` is Winter's inference for a chat model, NOT a vendor statement",
+        "confidence": "unknown",
+        "observedAt": "2026-09-27T00:00:00Z"
+      },
+      "toolCalling": {
+        "value": "native",
+        "source": "official-doc",
+        "sourceRef": "https://api.deepinfra.com/v1/openai/models — DeepInfra's own public model list, entry `tencent/Hy4-flash` (read 2026-12-23): tags ['chat', 'vlm', 'vision', 'prompt_cache', 'reasoning']; tool calling is documented for its chat models (https://deepinfra.com/docs/advanced/function_calling)",
+        "confidence": "inferred",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "nativeTools": {
+        "value": true,
+        "source": "official-doc",
+        "sourceRef": "https://api.deepinfra.com/v1/openai/models — DeepInfra's own public model list, entry `tencent/Hy4-flash` (read 2026-12-23): tags ['chat', 'vlm', 'vision', 'prompt_cache', 'reasoning']; tool calling is documented for its chat models (https://deepinfra.com/docs/advanced/function_calling)",
+        "confidence": "inferred",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "unsupportedParameters": [],
+      "status": "candidate",
+      "reasoning": {
+        "supported": {
+          "value": true,
+          "source": "official-doc",
+          "sourceRef": "https://api.deepinfra.com/v1/openai/models — DeepInfra's own public model list, entry `tencent/Hy4-flash` (read 2026-12-23): tags ['chat', 'vlm', 'vision', 'prompt_cache', 'reasoning']",
+          "confidence": "declared",
+          "observedAt": "2026-12-23T00:00:00Z"
+        },
+        "efforts": [],
+        "continuation": "none"
+      },
+      "pricing": {
+        "value": {
+          "inputPerMTokUsd": 0.07,
+          "outputPerMTokUsd": 0.281,
+          "cacheReadPerMTokUsd": 0.003
+        },
+        "source": "official-doc",
+        "sourceRef": "https://api.deepinfra.com/v1/openai/models — DeepInfra's own public model list, entry `tencent/Hy4-flash` (read 2026-12-23): metadata.pricing {\"input_tokens\": 0.07, \"output_tokens\": 0.28099999999999997, \"cache_read_tokens\": 0.0029999998000000004}",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "canonicalModelId": "hy4-flash",
+      "modelFamily": "hunyuan",
       "strength": "medium"
     },
     {
@@ -7853,7 +8318,7 @@
         "observedAt": "2026-09-27T00:00:00Z"
       },
       "unsupportedParameters": [],
-      "status": "candidate",
+      "status": "deprecated",
       "reasoning": {
         "supported": {
           "value": true,
@@ -7945,7 +8410,7 @@
         "observedAt": "2026-09-27T00:00:00Z"
       },
       "unsupportedParameters": [],
-      "status": "candidate",
+      "status": "deprecated",
       "reasoning": {
         "supported": {
           "value": true,
@@ -7969,6 +8434,83 @@
         "observedAt": "2026-09-27T00:00:00Z"
       },
       "canonicalModelId": "thinkingmachines/inkling",
+      "modelFamily": "other",
+      "strength": "medium"
+    },
+    {
+      "key": "deepinfra/thinkingmachines/Inkling-2-Small",
+      "providerId": "deepinfra",
+      "upstreamId": "thinkingmachines/Inkling-2-Small",
+      "displayName": "Inkling 2 Small",
+      "aliases": [],
+      "endpoints": [
+        "chat"
+      ],
+      "contextWindow": {
+        "value": 1048576,
+        "source": "official-doc",
+        "sourceRef": "https://api.deepinfra.com/v1/openai/models — DeepInfra's own public model list, entry `thinkingmachines/Inkling-2-Small` (read 2026-12-23): context 1048576",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "inputModalities": {
+        "value": [
+          "text",
+          "image"
+        ],
+        "source": "official-doc",
+        "sourceRef": "https://api.deepinfra.com/v1/openai/models — DeepInfra's own public model list, entry `thinkingmachines/Inkling-2-Small` (read 2026-12-23): tags ['chat', 'vlm', 'vision', 'prompt_cache', 'reasoning']",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "outputModalities": {
+        "value": [
+          "text"
+        ],
+        "source": "winter-default",
+        "sourceRef": "WINTER DEFAULT: the source states no output modality for this model, so `text` is Winter's inference for a chat model, NOT a vendor statement",
+        "confidence": "unknown",
+        "observedAt": "2026-09-27T00:00:00Z"
+      },
+      "toolCalling": {
+        "value": "native",
+        "source": "official-doc",
+        "sourceRef": "https://api.deepinfra.com/v1/openai/models — DeepInfra's own public model list, entry `thinkingmachines/Inkling-2-Small` (read 2026-12-23): tags ['chat', 'vlm', 'vision', 'prompt_cache', 'reasoning']; tool calling is documented for its chat models (https://deepinfra.com/docs/advanced/function_calling)",
+        "confidence": "inferred",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "nativeTools": {
+        "value": true,
+        "source": "official-doc",
+        "sourceRef": "https://api.deepinfra.com/v1/openai/models — DeepInfra's own public model list, entry `thinkingmachines/Inkling-2-Small` (read 2026-12-23): tags ['chat', 'vlm', 'vision', 'prompt_cache', 'reasoning']; tool calling is documented for its chat models (https://deepinfra.com/docs/advanced/function_calling)",
+        "confidence": "inferred",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "unsupportedParameters": [],
+      "status": "candidate",
+      "reasoning": {
+        "supported": {
+          "value": true,
+          "source": "official-doc",
+          "sourceRef": "https://api.deepinfra.com/v1/openai/models — DeepInfra's own public model list, entry `thinkingmachines/Inkling-2-Small` (read 2026-12-23): tags ['chat', 'vlm', 'vision', 'prompt_cache', 'reasoning']",
+          "confidence": "declared",
+          "observedAt": "2026-12-23T00:00:00Z"
+        },
+        "efforts": [],
+        "continuation": "none"
+      },
+      "pricing": {
+        "value": {
+          "inputPerMTokUsd": 0.3,
+          "outputPerMTokUsd": 1,
+          "cacheReadPerMTokUsd": 0.03
+        },
+        "source": "official-doc",
+        "sourceRef": "https://api.deepinfra.com/v1/openai/models — DeepInfra's own public model list, entry `thinkingmachines/Inkling-2-Small` (read 2026-12-23): metadata.pricing {\"input_tokens\": 0.3, \"output_tokens\": 1.0, \"cache_read_tokens\": 0.03}",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "canonicalModelId": "thinkingmachines/inkling-2-small",
       "modelFamily": "other",
       "strength": "medium"
     },

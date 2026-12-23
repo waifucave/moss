@@ -30,6 +30,7 @@ import { z } from "zod";
 import { utf16 } from "./strings";
 import { AnyPluginId, BotId, ChangeResult, Ok, SessionId, Text, Timestamp } from "./common";
 import { PluginSettingView } from "./plugins";
+import { NOT_A_SETTING } from "./chat-reach";
 import { coreEvent, defineEvent, defineMethod } from "./rpc";
 
 /** The record's file and the instructions file, inside `bots/<seg>/`. */
@@ -215,6 +216,7 @@ export const BOTS_METHODS = {
      *  `instructions`, the owner, 2026-12-22; `effort` and `face` from a phone are refused, not dropped), at most `PHONE_BOT_CREATES_PER_DAY` a day per device. A bot
      *  making a bot is an open point (the lane map's undefined points). */
     name: "bot.create", owner: "BT", roles: ["app", "cli", "remote"], userOnly: true,
+    chat: { action: "bot.create" },
     params: z.object({ name: Text, instructions: utf16(200_000).optional(), model: utf16(200).optional(), effort: utf16(32).optional(), face: BotFaceInput.optional() }),
     result: z.object({ bot: BotRecordView }),
     doc: "Makes a bot: a folder under the home's bots/ with its record and instructions file; its id comes from its name. From a paired phone it is the same call with the same checks, and takes the name, the model and the instructions: a call that also carries an effort or a face is refused, so the app learns. It works only while the phone is paired with an answer key, and each device makes at most " + PHONE_BOT_CREATES_PER_DAY + " bots in any 24 hours (the desktop's own create has no such cap). The phone archives, restores or removes no bot and sets no user layer.",
@@ -223,12 +225,14 @@ export const BOTS_METHODS = {
     /** The app's and the user's terminal; a plugin's door to it (`bots.edit`, through the app's door for parts) is lane
      *  BT's to add, as a sealed card from any other layer. */
     name: "bot.edit", owner: "BT", roles: ["app", "cli"], userOnly: true, change: "core",
+    chat: { action: "bot.edit" },
     params: z.object({ id: BotId, patch: BotPatch }),
     result: ChangeResult,
     doc: "Changes a bot's record or instructions for the user; the next turn uses it.",
   }),
   botRemove: defineMethod({
     name: "bot.remove", owner: "BT", roles: ["app", "cli"], userOnly: true,
+    chat: { action: "bot.remove" },
     params: z.object({ id: BotId }),
     result: Ok,
     doc: "Archives a bot: its whole folder moves to the home's archive, from which bot.restore brings it back; nothing is deleted.",
@@ -238,6 +242,7 @@ export const BOTS_METHODS = {
      *  terminal with `confirm: true`. Never a bot (no bot deletes a bot), an agent, a plugin, a routine, a phone, the
      *  web page or another computer. Works on a bot that is listed or archived. */
     name: "bot.delete", owner: "BT", roles: ["app", "cli"], userOnly: true, change: "sensitive",
+    chat: { action: "bot.delete" },
     params: z.object({ id: BotId, confirm: z.literal(true).optional() }),
     result: ChangeResult,
     doc: "Deletes a bot for good, listed or archived: its record, instructions, conversation and side threads, memory, scratch files, agents' transcripts, routines, the user's changes to it, its plugin settings' values and the rules saved for it. Archive (`bot.remove`) keeps it instead.",
@@ -250,6 +255,7 @@ export const BOTS_METHODS = {
   }),
   botRestore: defineMethod({
     name: "bot.restore", owner: "BT", roles: ["app", "cli"], userOnly: true,
+    chat: { action: "bot.restore" },
     params: z.object({ id: BotId }),
     result: z.object({ bot: BotRecordView }),
     doc: "Brings an archived bot back as it was; refused while another bot has its id.",
@@ -258,6 +264,7 @@ export const BOTS_METHODS = {
     /** The person's own client only (`userOnly`): what they edit in MOSS's window, so an edit never writes over text they
      *  couldn't see. A plugin, a bot, an agent or a peer is refused. Capped as the write is (200,000 characters). */
     name: "bot.instructions.get", owner: "BT", roles: ["app", "cli", "remote"], userOnly: true,
+    chat: "reads",
     params: z.object({ id: BotId }),
     result: z.object({ text: utf16(200_000) }),
     doc: "A bot's instructions file as it is now, for the person editing it.",
@@ -267,6 +274,7 @@ export const BOTS_METHODS = {
      *  changed there too): the instructions and nothing else, the person's own act from a device still paired with an answer
      *  key. The desktop edits with `bot.edit`. */
     name: "bot.instructions.set", owner: "BT", roles: ["remote"], userOnly: true,
+    chat: { tool: "EditBotInstructions" },
     params: z.strictObject({ id: BotId, text: utf16(200_000) }),
     result: ChangeResult,
     doc: "Saves a bot's instructions from a paired phone, whole; the next turn uses them.",
@@ -293,12 +301,14 @@ export const BOTS_METHODS = {
   }),
   botMarkRead: defineMethod({
     name: "bot.markRead", owner: "BT", roles: ["app", "remote"], userOnly: true,
+    chat: NOT_A_SETTING.talk,
     params: z.object({ id: BotId, at: Timestamp }),
     result: Ok,
     doc: "The user has read a bot's conversation up to a time: its unread dot goes.",
   }),
   botOrder: defineMethod({
     name: "bot.order", owner: "BT", roles: ["app", "cli", "remote"], capability: "bots.read",
+    chat: "reads",
     params: z.object({}),
     result: z.object({ order: BotOrder }),
     doc: "The person's own order of their bots: the pinned ones, and the others once they moved one (before that they stand by their last message).",
@@ -306,6 +316,7 @@ export const BOTS_METHODS = {
   botSetOrder: defineMethod({
     /** The person's own act, from the window or a paired phone, as `bot.markRead`: it moves rows in their lists and nothing else. */
     name: "bot.setOrder", owner: "BT", roles: ["app", "remote"], userOnly: true,
+    chat: NOT_A_SETTING.order,
     params: z.object({ order: BotOrder }),
     result: z.object({ order: BotOrder }),
     doc: "Keeps the person's order of their bots, whole: the answer is what is kept (each bot once, a pinned one among the pinned).",

@@ -9,6 +9,7 @@
 // effect-editor.ts; the panel and the host half work on `EditorLike` and an `AppId`, and `editorFor` (editors.ts) picks the class.
 import { sendTheme, type EditorTheme } from "../../../vendor/craft/host-theme";
 import type { DownloadsApi } from "@waifucave/moss-plugin-sdk";
+import { PointerNudge } from "../../../vendor/craft/nudge";
 import { baseName, type MediaApp } from "../shared/apps";
 import type { ExportKind } from "../shared/exports";
 import { looksLike } from "../shared/save";
@@ -193,8 +194,7 @@ export class FilmEditor implements EditorLike {
   #reported = false;
   #asked?: Asked;
   #busy = 0;
-  #pending = 0;
-  #nudge?: ReturnType<typeof setInterval>;
+  readonly #nudge: PointerNudge;
   #watch?: ReturnType<typeof setInterval>;
   #line: Promise<unknown> = Promise.resolve();
   #copies = 0;
@@ -210,6 +210,7 @@ export class FilmEditor implements EditorLike {
     c.tabIndex = 0;
     c.setAttribute("data-host", "page");
     this.canvas = c;
+    this.#nudge = new PointerNudge(doc, () => doc.getElementById(app.canvasId) ?? this.canvas, o.nudgeMs ?? NUDGE_MS);
     // The elements the editor's own page has around its canvas (it removes the loading note once it runs and says why it stopped in the other).
     const loading = doc.createElement("div");
     loading.id = `${app.id}_loading`;
@@ -300,23 +301,11 @@ export class FilmEditor implements EditorLike {
   }
 
   #draw(): void {
-    if (this.#pending++ === 0) {
-      let i = 0;
-      this.#nudge = setInterval(() => {
-        i++;
-        const c = this.doc.getElementById(this.app.canvasId) ?? this.canvas;
-        const o = { bubbles: true, clientX: 120 + (i % 9), clientY: 120 + (i % 7) };
-        c.dispatchEvent(new PointerEvent("pointermove", { ...o, pointerType: "mouse" }));
-        c.dispatchEvent(new MouseEvent("mousemove", o));
-      }, this.o.nudgeMs ?? NUDGE_MS);
-    }
+    this.#nudge.draw();
   }
 
   #rest(): void {
-    if (--this.#pending === 0 && this.#nudge !== undefined) {
-      clearInterval(this.#nudge);
-      this.#nudge = undefined;
-    }
+    this.#nudge.rest();
   }
 
   execute(command: string, params: unknown = {}, ms = CALL_MS): Promise<unknown> {
