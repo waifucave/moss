@@ -38,7 +38,7 @@ const COMPONENTS: Record<string, EntryComponent> = {
     </nav>;
   },
   Tab: ({ props }) => <div data-stands="agent">{(props.params as { session: string }).session}</div>,
-  Start: Page("start"), Plugins: Page("plugins"), Archive: Page("archive"), Library: Page("library"),
+  Start: Page("start"), Plugins: Page("plugins"), Archive: Page("archive"), Library: Page("library"), Routines: Page("routines"),
   Settings: ({ props }) => {
     const hand = props.onActions as ((a: WindowAction[]) => void) | undefined;
     useEffect(() => hand?.([
@@ -113,7 +113,7 @@ describe("the search window", () => {
     await mount();
     await key("k", mod());
     await type("/");
-    expect(rows()).toEqual(["Archived", "Beta", "Studio", "Harbour town"]);
+    expect(rows()).toEqual(["Archived", "Beta", "Studio", "harbour", "Harbour town", "old", "panels"]);
     await type("/bet");
     await key("Enter");
     expect(field().value).toBe("");
@@ -122,6 +122,12 @@ describe("the search window", () => {
     expect(screen.getByRole("button", { name: "Don't filter by Beta" }).textContent).toBe("Beta");
     await type("panels");
     expect(rows()).toEqual([]);
+    // One kept out of the latest is what its filter lists.
+    await type("");
+    await key("Backspace");
+    await type("/");
+    await key("Enter");
+    expect(rows()).toEqual(["Old colours"]);
     await type("");
     await key("Backspace");
     expect(rows()).toHaveLength(9);
@@ -303,6 +309,23 @@ describe("the search window", () => {
     fireEvent.click(screen.getByRole("menuitem", { name: "Show in its folder" }));
     expect(opened).toEqual([{ id: "f4", action: "reveal" }]);
     expect([...asked].sort()).toEqual(["f0", "f1", "f2", "f3", "f4", "f5"]);
+  });
+
+  test("what runs on a schedule has its own tab once its page is there, and leads to it", async () => {
+    await mount();
+    await key("k", mod());
+    expect(screen.queryByRole("button", { name: "Scheduled" })).toBeNull();
+    cleanup(); sessionStorage.clear();
+    await mount({ entries: [entry("moss/canvas", "main", "Routines", "routines")], answers: { "coderoutines.list": () => ({ routines: [
+      { id: "r1", name: "Morning report", computer: "Studio", state: "active" }, { id: "r2", name: "Weekly tidy", computer: "Beta", state: "paused" },
+    ] }) } });
+    await key("k", mod());
+    await act(() => settle(20));
+    fireEvent.click(screen.getByRole("button", { name: "Scheduled" }));
+    expect(rows()).toEqual(["Morning report", "Weekly tidy"]);
+    expect(box()!.textContent).toContain("Beta · Paused");
+    await key("Enter");
+    expect(shows()).toBe("routines:{}");
   });
 
   test("a card that waits in a session doesn't hold the search, which names the session; a question over the window does", async () => {

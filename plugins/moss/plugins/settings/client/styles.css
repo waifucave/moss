@@ -520,9 +520,8 @@
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;
   align-items: center;
-  column-gap: var(--moss-space-s);
   min-height: 53px;
-  padding: 6px var(--moss-space-m);
+  padding: 6px 8px 6px var(--moss-space-m);
   border: none;
   border-radius: var(--moss-radius-medium);
   background: transparent;
@@ -555,6 +554,7 @@
 }
 
 .cl-languages__check {
+  margin-left: 4px;
   display: inline-flex;
   grid-column: 2;
   grid-row: 1 / span 2;

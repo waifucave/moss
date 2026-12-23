@@ -10,7 +10,7 @@
 import { ChoiceMenu, type MenuItem, type WindowAction } from "@waifucave/moss-plugin-sdk/choice-menu";
 import type { SessionView } from "@waifucave/moss-plugin-sdk";
 import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
-import { documentIcon, IconAction, IconClose, IconFindSession, IconGear, IconMore, IconProject } from "./icons";
+import { documentIcon, IconAction, IconClose, IconFindSession, IconGear, IconMore, IconProject, IconRoutine } from "./icons";
 import { fit, filtersOf, groupsOf, projectThings, sessionThings, TABS, tileStep, when, wordsOf, type Filter, type FoundKind, type SaidHit, type Thing } from "./find";
 import { Preview, usePreviews } from "./preview";
 import { onMac } from "./panel-keys";
@@ -33,6 +33,8 @@ export interface SearchProps {
   onOld(id: string, title?: string): void;
   /** A file on its page beside the others; without one there are no files here. */
   onFile?: (id: string) => void;
+  /** The page of what runs on a schedule; without one there is nothing scheduled here. */
+  onRoutines?: () => void;
   /** A file in the person's own app, or in its folder. Inside the press. */
   onFileOpen?: (id: string, how: "open" | "reveal") => void;
   /** A session to a window of its own; pinned, put away, taken back. */
@@ -51,6 +53,9 @@ export interface SearchProps {
 
 interface Item extends Thing { icon: ReactNode; side?: string; waits?: true; off?: true; more?: MenuItem[]; file?: string; run(): void }
 interface Library { id: string; name: string; at: number; /** What made it; without one it is the person's own, made in the library. */ session?: string; title?: string; computer: string; project?: { name: string }; off?: true }
+
+/** What of a coding routine is shown here. */
+interface Routine { id: string; name: string; computer: string; state: string; offline?: true; needsYou?: true; running?: string }
 
 /** How long after a key the engine is asked, and how long until the same is asked again while it still reads. Seams for the tests. */
 export const PACE = { typedMs: 120, againMs: 400 };
@@ -108,6 +113,7 @@ export function SearchWindow(p: SearchProps) {
     const r = (await p.ask!("library.list", { ...(q === "" ? {} : { query: q.slice(0, 200) }), limit: 40 })) as { items: Library[]; asking: boolean };
     return { items: r.items, more: r.asking };
   });
+  const routines = useAnswer("", 0, p.ask === undefined || p.onRoutines === undefined ? undefined : async () => (await p.ask!("coderoutines.list", {})) as { routines: Routine[]; more?: boolean });
   const previews = usePreviews(p.ask);
 
   const { onSession, onOld, onFile, off, here } = p;
@@ -151,14 +157,19 @@ export function SearchWindow(p: SearchProps) {
         ],
       };
     }),
+    ...(routines?.routines ?? []).map((r): Item => ({
+      id: `routine:${r.computer}:${r.id}`, kind: "routine", title: r.name, icon: <IconRoutine />, words: r.computer,
+      detail: [r.offline === true ? S.isOffline(r.computer) : r.computer !== here ? r.computer : undefined, r.state === "paused" ? S.paused : undefined].filter((x) => x !== undefined).join(" · "),
+      ...(r.needsYou === true ? { waits: true as const } : {}), tags: [`on:${r.computer}`, ...(r.needsYou === true ? ["waits"] : r.running !== undefined ? ["works"] : [])], run: () => latest.current.onRoutines?.(),
+    })),
     ...actions.filter((a) => a.unavailable === undefined && a.takes === undefined).map((a): Item => ({
       id: a.id, kind: a.setting === true ? "setting" : "action", title: a.title, ...(a.setting === true ? { detail: a.about } : {}), words: (a.words ?? []).join(" "),
       icon: a.icon ?? (a.setting === true ? <IconGear /> : <IconAction />), ...(a.value !== undefined ? { side: a.value } : {}), run: () => latest.current.actions.find((x) => x.id === a.id)?.run(),
     })),
-  ], [sessions, said, library, p.sessions, actions, now, canOpen]); // eslint-disable-line react-hooks/exhaustive-deps
+  ], [sessions, said, library, routines, p.sessions, actions, now, canOpen]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const kept = useMemo(() => (filters.length === 0 ? things : things.filter((t) => filters.every((f) => t.tags?.includes(f.id) === true))), [things, filters]);
-  const groups = useMemo(() => groupsOf(kept, asked, only, said?.hits), [kept, asked, only, said]);
+  const groups = useMemo(() => groupsOf(kept, asked, only, said?.hits, filters.length > 0), [kept, asked, only, said, filters]);
   const rows = groups.flatMap((g) => g.rows);
   const offered = useMemo(() => {
     if (filtering === undefined) return [];
@@ -169,7 +180,7 @@ export function SearchWindow(p: SearchProps) {
   const at = Math.min(marked, count - 1);
   const chosen = filtering === undefined ? rows[at]?.thing : undefined;
   const tiles = only === "file" && filtering === undefined;
-  const kinds = TABS.filter((k) => k !== "file" || library !== undefined);
+  const kinds = TABS.filter((k) => (k !== "file" || library !== undefined) && (k !== "routine" || routines !== undefined));
 
   const pick = (row: (typeof rows)[number] | undefined) => {
     if (row === undefined) return;

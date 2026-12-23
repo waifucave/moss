@@ -41,6 +41,7 @@ export const IconTabClose = iconComponent("close", 12, "cl-tab__icon");
 
 /** What the search window's rows are. */
 export const IconFindSession = iconComponent("code", 18, "cl-panel-icon");
+export const IconRoutine = iconComponent("routine", 18, "cl-panel-icon");
 export const IconProject = iconComponent("project", 18, "cl-panel-icon");
 export const IconAction = iconComponent("bolt", 18, "cl-panel-icon");
 export const IconGear = iconComponent("gear", 18, "cl-panel-icon");

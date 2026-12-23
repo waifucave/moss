@@ -211,20 +211,20 @@
 
 /* The files as pictures, four beside each other (131). */
 .cl-search__list[data-tiles] {
-  padding: 13px 17px;
+  padding: 15px 17px;
 }
 
 .cl-search__list[data-tiles] .cl-search__group {
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: 8px 4px;
+  gap: 5px 4px;
 }
 
 .cl-search__tile {
   display: flex;
   flex-direction: column;
   min-width: 0;
-  padding: 6px;
+  padding: 4px 6px;
   border-radius: var(--moss-radius-medium);
   font-size: var(--moss-font-size-caption);
   cursor: pointer;
@@ -331,7 +331,7 @@
 }
 
 .cl-search__menu .cl-menu {
-  width: 230px;
+  width: 250px;
   box-shadow: var(--moss-shadow-raised);
 }
 

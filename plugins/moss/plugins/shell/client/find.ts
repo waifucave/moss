@@ -1,10 +1,10 @@
 // What the search window finds, and in what order: pure, so 1,000 sessions are narrowed while the person types and a test can say how long it takes.
 import type { SessionView } from "@waifucave/moss-plugin-sdk";
 
-export type FoundKind = "session" | "project" | "file" | "setting" | "action";
-export const KINDS: readonly FoundKind[] = ["session", "project", "file", "setting", "action"];
+export type FoundKind = "session" | "project" | "file" | "routine" | "setting" | "action";
+export const KINDS: readonly FoundKind[] = ["session", "project", "file", "routine", "setting", "action"];
 /** The kinds one can look through alone, in the window's order. */
-export const TABS: readonly FoundKind[] = ["file", "session", "project", "setting"];
+export const TABS: readonly FoundKind[] = ["file", "session", "project", "routine", "setting"];
 
 export interface Thing {
   id: string;
@@ -77,7 +77,7 @@ export function sessionThings(sessions: readonly SessionView[], o: { here?: stri
       id: s.id, kind: "session" as const, title: s.title?.trim() ? s.title : o.untitled, at: s.updatedAt,
       detail: [s.project?.name ?? folderOf(s.root), o.off.has(s.computer) ? o.offline(s.computer) : s.computer !== o.here && o.here !== undefined ? s.computer : undefined, s.archived === true ? o.archived : undefined].filter((x) => x !== undefined).join(" · "),
       ...(s.archived === true ? { away: true as const } : {}),
-      tags: [`on:${s.computer}`, ...(s.project !== undefined ? [`in:${s.project.name}`] : []), ...(s.archived === true ? ["away"] : [])],
+      tags: [`on:${s.computer}`, ...[s.project?.name ?? folderOf(s.root)].flatMap((x) => (x === undefined ? [] : [`in:${x}`])), ...(s.archived === true ? ["away"] : [])],
       words: [s.computer, s.branch, folderOf(s.root), s.repository].filter((x) => x !== undefined).join(" "),
     }));
 }
@@ -104,7 +104,7 @@ export function when(at: number, now: number): string {
   return d.toLocaleDateString("en-US", { month: "short", day: "numeric", ...(d.getFullYear() === new Date(now).getFullYear() ? {} : { year: "numeric" }) });
 }
 
-const SHOWN: Readonly<Record<FoundKind, number>> = { session: 6, project: 4, file: 5, setting: 5, action: 5 };
+const SHOWN: Readonly<Record<FoundKind, number>> = { session: 6, project: 4, file: 5, routine: 4, setting: 5, action: 5 };
 /** The most rows one kind's own tab draws: a word more narrows them. */
 export const ROWS_MAX = 60;
 /** With nothing typed: the latest sessions and files together, and what is done most. */
@@ -114,10 +114,10 @@ const RECENTS = 8, FIRST_ACTIONS = 6;
 export interface Row<T extends Thing> { thing: T; said?: SaidHit }
 export interface Group<T extends Thing> { kind: FoundKind | "recent"; rows: Row<T>[] }
 
-/** The groups the window draws, the one with the best find first. `said` joins the sessions: one its title found keeps its row. */
-export function groupsOf<T extends Thing>(things: readonly T[], query: string, only: FoundKind | undefined, said: readonly SaidHit[] = []): Group<T>[] {
+/** The groups the window draws, the one with the best find first; with nothing typed the latest and what is done most, or, `narrowed` by a filter, all it keeps. `said` joins the sessions: one its title found keeps its row. */
+export function groupsOf<T extends Thing>(things: readonly T[], query: string, only: FoundKind | undefined, said: readonly SaidHit[] = [], narrowed = false): Group<T>[] {
   const typed = wordsOf(query).length > 0;
-  if (!typed && only === undefined) {
+  if (!typed && only === undefined && !narrowed) {
     const latest = things.filter((t) => (t.kind === "session" || t.kind === "file") && t.away !== true).sort((a, b) => (b.at ?? 0) - (a.at ?? 0)).slice(0, RECENTS);
     const actions = things.filter((t) => t.kind === "action").slice(0, FIRST_ACTIONS);
     return [{ kind: "recent" as const, rows: latest.map((thing) => ({ thing })) }, { kind: "action" as const, rows: actions.map((thing) => ({ thing })) }].filter((g) => g.rows.length > 0);
@@ -125,7 +125,7 @@ export function groupsOf<T extends Thing>(things: readonly T[], query: string, o
   const groups: { kind: FoundKind; rows: Row<T>[]; best: number }[] = [];
   for (const kind of KINDS) {
     if (only !== undefined && only !== kind) continue;
-    const max = only !== undefined ? ROWS_MAX : SHOWN[kind];
+    const max = only !== undefined || (narrowed && !typed) ? ROWS_MAX : SHOWN[kind];
     const all = things.filter((t) => t.kind === kind);
     const found = find(all, query);
     const rows: Row<T>[] = found.map((f) => ({ thing: f.thing }));

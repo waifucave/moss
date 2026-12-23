@@ -1129,6 +1129,7 @@ export function Shell({ props }: EntryProps<ShellProps>) {
           ) } : {})}
           {...(props.start?.composing === true ? { composing: true } : {})}
           onOld={(id, title) => navigate({ route: "archive", params: { session: id, ...(title?.trim() ? { title } : {}) } })}
+          {...(hasRoutines ? { onRoutines: () => navigate({ route: "routines", params: {} }) } : {})}
           {...(hasLibrary ? { onFile: (item: string) => navigate({ route: "library", params: { item, title: S.library } }) } : {})}
           onClose={closeSearch}
         />
