@@ -46,7 +46,9 @@ export interface SessionPanelDeps {
   /** A model tag's context window, when the catalog knows it. */
   contextWindowOf?(model: string): number | undefined;
   /** The plugin MCP servers a session gets, with whether each one's plugin waits for a sign-in. */
-  connectorsOf?(view: SessionView): Promise<{ total: number; needSignIn: number; items?: { plugin: string; name: string; needSignIn: boolean }[] }>;
+  connectorsOf?(view: SessionView): Promise<{ total: number; needSignIn: number; items?: { plugin: string; name: string; needSignIn: boolean; canSignIn?: true }[] }>;
+  /** Starts the browser sign-in of a session's connector; rejects with a sentence. */
+  signInConnector?(session: string, plugin: string): Promise<void>;
   /** Opens a file of this computer in its usual app, or shows it in its folder (`osOpen` unless given). */
   open?(path: string, reveal: boolean): Promise<void>;
   /** What a plugin's OK grants now (the registry's `grantsInForce`), for `session.diff`'s second capability. Absent: a
@@ -150,6 +152,14 @@ export function sessionPanelMethods(deps: SessionPanelDeps, work: Pick<SessionWo
       if (waiting(id)) return { total: 0, needSignIn: 0 };
       const v = viewOf(id);
       return deps.connectorsOf === undefined ? { total: 0, needSignIn: 0 } : deps.connectorsOf(v);
+    }),
+
+    [M.sessionConnectorSignIn.name]: handler(M.sessionConnectorSignIn, async ({ id, plugin }, ctx) => {
+      requireUser(ctx, "sign in to a connector");
+      viewOf(id);
+      if (deps.signInConnector === undefined) throw new ContractError("refused", "MOSS's plugins aren't running yet. Try again in a moment.");
+      await deps.signInConnector(id, plugin);
+      return { ok: true as const };
     }),
   };
 }

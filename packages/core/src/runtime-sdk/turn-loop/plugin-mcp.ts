@@ -328,6 +328,11 @@ export interface PluginMcpOptions {
   /** The door to the plugins' remote `http` servers (`HttpMcpOpener`: each open is a session with the server, through
    *  the core's pinned fetch, to the url its OK named only). Left out, `http` entries aren't served here. */
   http?: Pick<PluginHost, "openMcp">;
+  /** The sentence for an `http` server that waits for the person's sign-in (`ConnectorSignIns.waits`). One that listed before keeps its
+   *  listing, its calls answering that sentence; it is not tried again by itself, but listed again once the sign-in is there (`relist`). */
+  signInNeeded?(pluginId: string, server: string): string | undefined;
+  /** A call of a session's ran into it: the session is shown the sign-in (once; `connector-sign-in-card.ts`). */
+  onSignInNeeded?(at: { pluginId: string; server: string; as: Caller }): void;
   /** Why a `host` server can't work in this build, when it can't (its plugin needs `net.fetch`, which can't cross the
    *  plugin host yet: `NET_FETCH_CROSSES_PLUGIN_HOST`). Such a server is neither started nor listed nor waited for;
    *  the reason is logged once, here and in its plugin's own log (`pluginLog`, shown on its Settings page). */
@@ -382,6 +387,8 @@ interface Listed {
   /** Its plugin is stopped (a stdio server that crashed too often, §5.1): its last listing is kept, and its calls
    *  answer this reason. */
   stopped?: string;
+  /** It waits for the person's sign-in: its last listing is kept, and its calls answer this sentence. */
+  signIn?: string;
 }
 
 /** A server that runs on the computers that tick it (local): a `stdio` one always, a `host` one marked `perComputer`
@@ -1032,19 +1039,27 @@ export class PluginMcp {
           // A server whose command, arguments or environment name a key or setting the user hasn't set yet isn't broken:
           // it waits for the user (the re-list starts it once they set it, `relist`).
           const waits = /^(?:secret|setting) \S+ is not set$/.exec(said);
+          const signIn = (c.value as HostServerEntry).type === "http" ? this.#o.signInNeeded?.(c.pluginId, this.#nameOf(c)) : undefined;
           // Listed again by itself unless it waits for the user, its plugin was stopped on purpose, or it was stopped.
-          const retryable = waits === null && (err as { code?: unknown } | null)?.code !== "plugin_stopped" && !this.#stoppedOnPurpose(c.pluginId);
+          const retryable = waits === null && signIn === undefined && (err as { code?: unknown } | null)?.code !== "plugin_stopped" && !this.#stoppedOnPurpose(c.pluginId);
           const wait = retryable ? this.#nextRetry(key) : undefined;
           if (!retryable) this.#clearRetry(key);
           const tail = !retryable ? "" : wait !== undefined ? `; trying again in ${Math.round(wait / 1000)} s` : "; it isn't tried again by itself now";
-          this.#o.log?.(waits !== null
+          this.#o.log?.(signIn !== undefined
+            ? `plugin MCP ${c.pluginId}/${this.#nameOf(c)}: waits for the person to sign in; it is listed once they have`
+            : waits !== null
             ? `plugin MCP ${c.pluginId}/${this.#nameOf(c)}: waits for the user to set ${said.replace(/ is not set$/, "")}; it starts once they do`
             : `plugin MCP ${c.pluginId}/${this.#nameOf(c)}: its tools couldn't be listed: ${said}${this.#why(c.pluginId)}${tail}`);
           this.#failed.add(key);
           // A stopped plugin's server keeps its last listing, its calls answering why (§5.1); any other failure
           // drops it until a listing succeeds.
           const before = this.#listed.get(key);
-          if ((err as { code?: unknown } | null)?.code === "plugin_stopped" && before !== undefined) {
+          if (signIn !== undefined && before !== undefined) {
+            this.#listed.set(key, { ...before, signIn });
+            this.#emitListing();
+            this.#clients.get(key)?.client.close();
+            this.#clients.delete(key);
+          } else if ((err as { code?: unknown } | null)?.code === "plugin_stopped" && before !== undefined) {
             this.#listed.set(key, { ...before, stopped: err instanceof Error ? err.message : "plugin stopped" });
             this.#emitListing();
           } else {
@@ -1441,6 +1456,15 @@ export class PluginMcp {
     return out;
   }
 
+  /** The remote servers a session of this kind would get that wait for the person's sign-in, listed before or never. */
+  signInsNeeded(kind: "bot" | "side-thread" | "agent" | "coding", backend?: string, bot?: string): { plugin: string; server: string }[] {
+    return [...this.#want.values()].filter((c) => {
+      const entry = c.value as HostServerEntry;
+      return entry.type === "http" && this.#o.signInNeeded?.(c.pluginId, this.#nameOf(c)) !== undefined
+        && servesScope(this.#scopeOf(c.pluginId, entry), { kind, ...(bot === undefined ? {} : { bot }) }, c.pluginId) && servesBackend(this.#o.registry, c.pluginId, kind, backend);
+    }).map((c) => ({ plugin: c.pluginId, server: this.#nameOf(c) }));
+  }
+
   /** The servers other computers run that fill names this computer doesn't list itself, by the rules of `servers`. */
   #remoteFill(kind: "bot" | "side-thread" | "agent" | "coding", bot: string | undefined, have: readonly BotMcpServer[], keepOff: boolean, raw: boolean): BotMcpServer[] {
     const listed = raw && this.#o.otherServers !== undefined ? this.#o.otherServers(kind, bot) : this.#o.remoteServers?.(kind, bot, raw ? { raw: true } : undefined) ?? [];
@@ -1645,6 +1669,10 @@ export class PluginMcp {
       throw new ContractError("not_installed", `the MCP server ${server} isn't ticked on this environment`);
     }
     if (l.stopped !== undefined) throw new ContractError("plugin_stopped", l.stopped);
+    if (l.signIn !== undefined) {
+      this.#o.onSignInNeeded?.({ pluginId: l.plugin, server: l.name, as });
+      throw new ContractError("refused", l.signIn);
+    }
     if (!l.tools.some((t) => t.name === tool)) throw new ContractError("not_found", `the MCP server ${server} has no tool ${tool}`);
     // A tool the user turned off is refused whoever calls it and however the caller learned its name (a running session's
     // cached list, a bridge's, a remote computer's call), read now and not as the session's list had it.
@@ -1654,6 +1682,12 @@ export class PluginMcp {
     let r: unknown;
     try {
       r = await this.#client(server, l.plugin, l.name, l.entry.type).request("tools/call", { name: tool, arguments: input, ...(Object.keys(meta).length === 0 ? {} : { _meta: meta }) }, { as, ...(signal === undefined ? {} : { signal }), timeoutMs: CALL_TIMEOUT_MS });
+    } catch (err) {
+      // The server asked for a sign-in at this call (the first one, or the person's has ended).
+      const signIn = l.entry.type === "http" ? this.#o.signInNeeded?.(l.plugin, l.name) : undefined;
+      if (signIn === undefined) throw err;
+      this.#o.onSignInNeeded?.({ pluginId: l.plugin, server: l.name, as });
+      throw new ContractError("refused", signIn);
     } finally {
       running?.over();
     }

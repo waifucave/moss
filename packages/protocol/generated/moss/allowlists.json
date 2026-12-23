@@ -187,6 +187,7 @@
       "session.changes",
       "session.clearTasks",
       "session.compact",
+      "session.connectorSignIn",
       "session.connectors",
       "session.context",
       "session.createPr",

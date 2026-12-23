@@ -556,6 +556,11 @@ export class SignInRouter {
       await base.remove(ref.account);
       return "refused";
     }
+    // The service no longer knows this app, or nothing is left to renew with: only a new sign-in helps, though nothing was removed.
+    if (res.reason === "needs_auth" && opts.stepUpScope === undefined && !this.#tentative.has(id)) {
+      const now = await this.#mcpGeneration(id);
+      return now !== undefined && before !== undefined && now > before ? "renewed" : "refused";
+    }
     return "failed";
   }
 

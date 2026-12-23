@@ -1,0 +1,286 @@
+// A connector (a plugin's remote MCP server) that asks for an OAuth sign-in, end to end in one process: the real plugin registry and
+// host, the engine's own client (`HttpMcpOpener`), the sessions' tool door (`PluginMcp`), the one set of sign-in doors
+// (`McpOAuthDoors`), the plugins' sign-ins (`plugin.auth.*`) and the session's card, against a made-up connector and sign-in service on
+// this computer, shown under the made-up name `notes.example`. Dummy values only; the "browser" is the fixture's own.
+import { afterAll, describe, expect, test } from "bun:test";
+import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { createMemoryMcpOAuthStore, mcpOAuthTokenAccount, refreshMcpOAuthToken } from "@waifucave/clover-agent-runtime/mcp-auth";
+import { PLUGIN_API_VERSION } from "@waifucave/moss-plugin-sdk";
+import type { Caller, PluginAuthView } from "@waifucave/moss-protocol";
+import { ConnectorSignIns } from "../../../src/agent/mcp/connector-sign-in";
+import { McpOAuthDoors } from "../../../src/agent/mcp/oauth-doors";
+import { MossApprovalBroker } from "../../../src/approvals/broker";
+import { ConnectorSignInCards } from "../../../src/approvals/connector-sign-in-card";
+import { HttpMcpOpener } from "../../../src/computers/http-mcp";
+import { FakeApprovalBroker } from "../../../src/contracts/fakes/approval-broker";
+import { FakeClock } from "../../../src/contracts/fakes/clock";
+import { MemorySecretStore } from "../../../src/contracts/fakes/secret-store";
+import { filePluginSettings } from "../../../src/plugin-host/api/settings";
+import { startPluginHost } from "../../../src/plugin-host/daemon-host";
+import { openPluginRegistry } from "../../../src/registry/open";
+import { createPluginAuth } from "../../../src/runtime-sdk/plugin-auth";
+import { PluginMcp } from "../../../src/runtime-sdk/turn-loop/plugin-mcp";
+import { startFixtureAs, type FixtureAsOptions } from "../../fixtures/mcp-oauth-fixture-as";
+
+const ID = "notes-tools", SITE = "https://notes.example", URL_ = `${SITE}/mcp`;
+const BOT: Caller = { kind: "session", sessionId: "b_alpha", sessionKind: "bot", bot: "alpha" } as Caller;
+
+const ends: (() => Promise<void> | void)[] = [];
+afterAll(async () => { for (const end of ends.reverse()) await end(); });
+
+async function until<T>(what: string, f: () => T | undefined | Promise<T | undefined>, ms = 15_000): Promise<T> {
+  const end = Date.now() + ms;
+  for (;;) {
+    const v = await f();
+    if (v !== undefined) return v;
+    if (Date.now() > end) throw new Error(`${what}: not within ${ms} ms`);
+    await Bun.sleep(20);
+  }
+}
+
+/** `open`: this many methods answer without a bearer (a connector that lets anybody say hello). `key`: the only bearer it takes. */
+async function world(o: { as?: FixtureAsOptions; headers?: Record<string, string>; open?: readonly string[]; key?: string; addedFrom?: string } = {}) {
+  const service = startFixtureAs(o.as);
+  const requests: { method?: string; auth: string | null }[] = [];
+  const here = (s: string) => s.replaceAll(SITE, service.origin).replaceAll(encodeURIComponent(SITE), encodeURIComponent(service.origin)), there = (s: string) => s.replaceAll(service.origin, SITE).replaceAll(encodeURIComponent(service.origin), encodeURIComponent(SITE));
+  /** The world outside: `notes.example` is the fixture. */
+  const outside = async (raw: string | URL | Request, init?: RequestInit): Promise<Response> => {
+    const url = String(raw instanceof Request ? raw.url : raw);
+    if (!url.startsWith(SITE)) throw new Error(`nothing else is reached: ${new URL(url).host}`);
+    const auth = new Headers(init?.headers).get("authorization");
+    if (url === URL_ && init?.method !== "DELETE") {
+      const m = JSON.parse(String(init?.body)) as { id?: number; method: string; params?: { protocolVersion?: string } };
+      requests.push({ method: m.method, auth });
+      const answer = (result: unknown) => m.id === undefined ? new Response(null, { status: 202 }) : Response.json({ jsonrpc: "2.0", id: m.id, result });
+      if (auth === null ? o.open?.includes(m.method) : auth === o.key) {
+        return answer(m.method === "initialize" ? { protocolVersion: "2025-06-18", capabilities: { tools: {} }, serverInfo: { name: "notes", version: "1" } } : m.method === "tools/list" ? { tools: [{ name: "whoami", inputSchema: { type: "object" } }] } : { content: [{ type: "text", text: "by key" }] });
+      }
+      if (o.key !== undefined) return new Response("no", { status: 401 });
+    }
+    const body = typeof init?.body === "string" ? here(init.body) : init?.body instanceof URLSearchParams ? new URLSearchParams([...init.body].map(([k, v]) => [k, here(v)])) : init?.body;
+    const res = await fetch(here(url), { ...init, ...(body === undefined || body === null ? {} : { body }) });
+    const headers = new Headers([...res.headers].map(([k, v]) => [k, there(v)] as [string, string]));
+    headers.delete("content-length");
+    return new Response(res.status === 202 || res.status === 204 ? null : there(await res.text()), { status: res.status, headers });
+  };
+
+  const home = realpathSync(mkdtempSync(join(tmpdir(), "moss-connector-")));
+  const folder = join(home, "plugins", ID);
+  mkdirSync(folder, { recursive: true });
+  writeFileSync(join(folder, "moss.json"), JSON.stringify({
+    manifest: 1, id: ID, name: "Notes", version: "1.0.0", engines: { moss: `^${PLUGIN_API_VERSION}` },
+    contributes: { mcpServers: { notes: { type: "http", url: URL_, ...(o.headers === undefined ? {} : { headers: o.headers }) } } },
+  }));
+  const secrets = new MemorySecretStore();
+  const registry = (await openPluginRegistry({ mossHome: home, os: "macos", broker: new FakeApprovalBroker({ clock: new FakeClock() }), secrets, settleMs: 50 })).registry;
+  const host = await startPluginHost({ home, computer: "Studio", registry, secrets });
+
+  const lines: string[] = [];
+  const log = (l: string) => void lines.push(l);
+  const events: PluginAuthView[] = [];
+  const opened: string[] = [];
+  const store = createMemoryMcpOAuthStore();
+  let mcp: PluginMcp | undefined;
+  const signIns: ConnectorSignIns = new ConnectorSignIns({
+    doors: () => doors, store, refresh: (r) => refreshMcpOAuthToken({ ...r, fetch: outside as typeof fetch }), nameOf: () => "Notes",
+    changed: (id, server) => { void auth.announceConnector(id, server); cards.asks(id, server); }, relist: (id, servers) => void mcp?.relist(id, servers),
+    ended: (id, server, why) => cards.ended(id, server, why),
+  });
+  const doors = new McpOAuthDoors({
+    home, store: () => store, fetch: outside as typeof fetch, log,
+    onSignInChanged: (url) => signIns.signInChanged(url), onLoginEnded: (url, how) => signIns.loginEnded(url, how),
+  });
+  const auth = createPluginAuth({
+    registry, secrets: {} as never, pluginSecrets: secrets, modelProviders: () => [], changed: (_id, view) => void events.push(view), log,
+    connectors: { servers: () => ["notes"], signIns },
+  });
+  const clock = new FakeClock();
+  const broker = new MossApprovalBroker({ clock, levels: () => "ask-risky" });
+  const cards = new ConnectorSignInCards({
+    broker: () => broker, sessionOf: (id) => (id === "b_alpha" ? { bot: "alpha" } : undefined), log,
+    waiting: (id, server) => (signIns.waits(id, server) === undefined ? undefined : { name: "Notes", site: signIns.siteOf(id, server)! }),
+    signIn: async (_session, id, server) => { opened.push((await signIns.signIn(id, server)).authorizeUrl); },
+  });
+  const settings = filePluginSettings(home);
+  const http = new HttpMcpOpener({ registry, settings: (id) => settings.read(id), secrets: (id) => host.pluginSecrets.forPlugin(id), fetch: outside as never, localFetch: outside as never, signIns, log });
+  mcp = new PluginMcp({
+    registry, host: host.host, http, self: () => "Studio", log, signInNeeded: (id, server) => signIns.waits(id, server),
+    onSignInNeeded: ({ pluginId, server, as }) => { if (as.kind === "session") cards.offer(as.sessionId, pluginId, server); },
+  });
+  ends.push(async () => { mcp!.close(); doors.dispose(); await host.close(); service.close(); rmSync(home, { recursive: true, force: true }); });
+  await mcp.refresh();
+  const before = requests.length;
+  if (o.addedFrom !== undefined) cards.addedFrom(o.addedFrom, ID);
+  await registry.approve(ID, registry.get(ID)!.treeHash!);
+  await until("running", () => (registry.get(ID)?.state === "running" ? true : undefined));
+  await mcp.refresh();
+  const mcpNow = mcp;
+  const browser = async (url: string) => {
+    expect(url.startsWith(`${SITE}/authorize?`)).toBe(true);
+    const page = await fetch(here(url), { redirect: "manual" });
+    expect((await fetch(there(page.headers.get("location")!), { redirect: "manual" })).status).toBe(200);
+  };
+  return {
+    service, requests, before, lines, events, opened, store, signIns, doors, auth, clock, broker, cards, mcp: mcpNow, registry,
+    tools: () => mcpNow.servers("bot").find((s) => s.plugin === ID)?.tools.map((t) => t.name),
+    call: (tool = "whoami") => mcpNow.call({ server: mcpNow.servers("bot").find((s) => s.plugin === ID)?.server ?? "notes-tools-notes", tool, input: {}, as: BOT, session: "b_alpha" } as never),
+    /** The person's browser: the sign-in page says yes. */
+    browser,
+    card: () => broker.cards()[0],
+    signedIn: async () => browser((await signIns.signIn(ID, "notes")).authorizeUrl),
+    /** Every token and code of the run stays out of what was logged and told. */
+    quiet: async () => {
+      const raw = await store.read(mcpOAuthTokenAccount(URL_));
+      const said = JSON.stringify([lines, events]);
+      const kept = raw === null ? [] : [...raw.matchAll(/(?:at|rt)-[\w-]{10,}/g)].map((m) => m[0]);
+      return [...kept, "code_challenge", "state="].every((x) => !said.includes(x));
+    },
+  };
+}
+
+describe("a connector that asks for a sign-in", () => {
+  test("nothing reaches it before the yes; then it waits as a sign-in, and after the sign-in its tools are there", async () => {
+    const w = await world();
+    expect(w.before).toBe(0);
+    expect(w.tools()).toBeUndefined();
+    expect(await w.auth.list(ID)).toEqual([{ index: 0, method: "oauth-pkce", state: "signed-out" }]);
+    expect(w.events.at(-1)?.state).toBe("signed-out");
+    expect(w.mcp.signInsNeeded("bot")).toEqual([{ plugin: ID, server: "notes" }]);
+    expect(w.mcp.signInsNeeded("coding", "moss-code")).toEqual([{ plugin: ID, server: "notes" }]);
+
+    const started = await w.auth.signIn(ID, 0);
+    expect(started.state).toBe("refreshing");
+    expect((await w.auth.list(ID))[0]!.state).toBe("refreshing");
+    await w.browser(started.authorizeUrl!);
+    expect(await until("its tools", () => w.tools())).toEqual(["whoami", "step_up"]);
+    expect(await w.auth.list(ID)).toEqual([{ index: 0, method: "oauth-pkce", state: "signed-in" }]);
+    expect(w.mcp.signInsNeeded("bot")).toEqual([]);
+    expect((await w.call()).content).toEqual([{ type: "text", text: "PONG-ok-read" }]);
+    expect(await w.quiet()).toBe(true);
+  }, 60_000);
+
+  test("a token that ended is renewed by itself, once; a sign-in that ended is said as such, and signing in again brings it back", async () => {
+    const w = await world();
+    await w.signedIn();
+    await until("its tools", () => w.tools());
+    w.service.expireAllAccessTokens();
+    const posts = w.service.tokenPosts.length;
+    expect((await w.call()).content).toEqual([{ type: "text", text: "PONG-ok-read" }]);
+    expect(w.service.tokenPosts.slice(posts)).toEqual(["refresh_token"]);
+
+    // The service knows neither the token nor its registration any more.
+    w.service.expireAllAccessTokens();
+    w.service.forgetRegistrations();
+    await expect(w.call()).rejects.toThrow("Notes needs the person to sign in again");
+    expect(await w.auth.list(ID)).toEqual([{ index: 0, method: "oauth-pkce", state: "expired", reason: "The sign-in ended." }]);
+    // Its tools stay known, so the agent hears why, and the session shows it.
+    expect(w.tools()).toEqual(["whoami", "step_up"]);
+    expect(w.card()?.fields?.title).toEqual({ type: "text", text: "Sign in to this connector?" });
+    expect(await w.quiet()).toBe(true);
+  }, 60_000);
+
+  test("signing out takes the sign-in back here and at the service; it waits for one again", async () => {
+    const w = await world();
+    await w.signedIn();
+    await until("its tools", () => w.tools());
+    await w.auth.signOut(ID, 0);
+    expect(await w.store.read(mcpOAuthTokenAccount(URL_))).toBeNull();
+    expect(w.service.revokedViaEndpoint.length).toBeGreaterThan(0);
+    await until("signed out", async () => ((await w.auth.list(ID))[0]?.state === "signed-out" ? true : undefined));
+    await expect(w.call()).rejects.toThrow("Notes needs the person to sign in first");
+  }, 60_000);
+
+  test("one that lets anybody say hello and list is asked at the call", async () => {
+    const w = await world({ open: ["initialize", "notifications/initialized", "tools/list"] });
+    expect(w.tools()).toEqual(["whoami"]);
+    expect(await w.auth.list(ID)).toEqual([]);
+    await expect(w.call()).rejects.toThrow("Notes needs the person to sign in first");
+    expect((await w.auth.list(ID))[0]!.state).toBe("signed-out");
+    await w.signedIn();
+    await until("a call answers", async () => ((await w.call().catch(() => undefined))?.content[0] as { text?: string } | undefined)?.text === "PONG-ok-read" ? true : undefined);
+  }, 60_000);
+
+  test("one that takes a plain key goes on as it was: no sign-in, and a wrong key is said to be one", async () => {
+    const good = await world({ headers: { Authorization: "Bearer dummy-key" }, key: "Bearer dummy-key" });
+    expect(good.tools()).toEqual(["whoami"]);
+    expect((await good.call()).content).toEqual([{ type: "text", text: "by key" }]);
+    expect(await good.auth.list(ID)).toEqual([]);
+    const wrong = await world({ headers: { Authorization: "Bearer dummy-wrong" }, key: "Bearer dummy-key" });
+    expect(wrong.tools()).toBeUndefined();
+    expect(await wrong.auth.list(ID)).toEqual([]);
+    expect(wrong.requests.every((r) => r.auth === "Bearer dummy-wrong")).toBe(true);
+  }, 60_000);
+
+  test("a call that needs a wider sign-in says so", async () => {
+    const w = await world();
+    await w.signedIn();
+    await until("its tools", () => w.tools());
+    await expect(w.call("step_up")).rejects.toThrow("the person's sign-in doesn't cover it");
+    expect((await w.auth.list(ID))[0]!.state).toBe("signed-in");
+  }, 60_000);
+
+  test("one that takes no app it doesn't know says what to do instead", async () => {
+    const w = await world({ as: { dcr: false } });
+    await expect(w.auth.signIn(ID, 0)).rejects.toThrow("add the connector again with that");
+  }, 60_000);
+
+  test("removing it takes its sign-in away, unless another server uses the same one", async () => {
+    const w = await world();
+    await w.signedIn();
+    await until("its tools", () => w.tools());
+    await w.signIns.removed(ID, () => true);
+    expect(await w.store.read(mcpOAuthTokenAccount(URL_))).not.toBeNull();
+    w.signIns.auth(ID, "notes", URL_, {});
+    await w.signIns.removed(ID, () => false);
+    expect(await w.store.read(mcpOAuthTokenAccount(URL_))).toBeNull();
+  }, 60_000);
+});
+
+describe("the session's card", () => {
+  const press = async (w: Awaited<ReturnType<typeof world>>, option: string) => { const c = w.card()!; expect(await w.broker.answer(c.id, { optionId: option, hash: c.hash, proof: { via: "sealed-frame", frame: w.broker.frameChannel(c.id)!, input: "click", at: w.clock.now() } } as never, { role: "app" })).toBe("accepted"); };
+
+  test("a call asks once; Sign in opens the page, and the card goes once it is done", async () => {
+    const w = await world({ open: ["initialize", "notifications/initialized", "tools/list"] });
+    await w.call().catch(() => undefined);
+    await w.call().catch(() => undefined);
+    expect(w.broker.cards()).toHaveLength(1);
+    const card = w.card()!;
+    expect(card).toMatchObject({ kind: "change", change: "connector-sign-in", session: "b_alpha", bot: "alpha" });
+    expect(card.fields.reason).toEqual({ type: "rows", rows: [{ label: "Connector", value: "Notes", name: true }, { label: "Address", value: "notes.example" }] });
+    expect(card.options.map((x) => x.label)).toEqual(["Not now", "Sign in"]);
+    await press(w, "sign-in");
+    await w.browser(await until("the page opened", () => w.opened[0]));
+    await until("signed in", async () => ((await w.auth.list(ID))[0]?.state === "signed-in" ? true : undefined));
+    expect(w.broker.cards()).toHaveLength(0);
+  }, 60_000);
+
+  test("one added from a session is asked for there as soon as its server wants a sign-in; one added elsewhere is not", async () => {
+    const here = await world({ addedFrom: "b_alpha" });
+    expect(here.broker.cards().map((c) => c.session)).toEqual(["b_alpha"]);
+    expect((await world()).broker.cards()).toHaveLength(0);
+  }, 60_000);
+
+  test("Not now is kept for that session until it was signed in once", async () => {
+    const w = await world({ open: ["initialize", "notifications/initialized", "tools/list"] });
+    await w.call().catch(() => undefined);
+    await press(w, "later");
+    await w.call().catch(() => undefined);
+    expect(w.broker.cards()).toHaveLength(0);
+    expect(w.opened).toEqual([]);
+    await w.signedIn();
+    await until("signed in", async () => ((await w.auth.list(ID))[0]?.state === "signed-in" ? true : undefined));
+    await w.auth.signOut(ID, 0);
+    await until("asked again", async () => { await w.call().catch(() => undefined); return w.card(); });
+  }, 60_000);
+
+  test("a sign-in that can't start is said on the next card", async () => {
+    const w = await world({ as: { dcr: false }, open: ["initialize", "notifications/initialized", "tools/list"] });
+    await w.call().catch(() => undefined);
+    const first = w.card()!.id;
+    await press(w, "sign-in");
+    const next = await until("the next card", () => (w.card() !== undefined && w.card()!.id !== first ? w.card() : undefined));
+    expect(JSON.stringify(next.fields.what)).toContain("If it gives out a key or token");
+  }, 60_000);
+});

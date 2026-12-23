@@ -198,6 +198,7 @@ export interface DaemonBotsInput {
    *  the plugin MCP servers a session gets with their plugins' sign-ins (sessions/panel-reads.ts). */
   contextWindowOf?: SessionPanelDeps["contextWindowOf"];
   connectorsOf?: SessionPanelDeps["connectorsOf"];
+  signInConnector?: SessionPanelDeps["signInConnector"];
   /** The engine's titles of code sessions (§9.5 "Titles"): the titler and the light model of a session's model's family. */
   titles?: BotSideOptions["titles"];
   /** The person's session icons: the one store the settings sync reads too. */
@@ -1061,6 +1062,7 @@ export async function startDaemonParts(input: DaemonPartsInput): Promise<DaemonP
           length: (id) => s.host.length(id),
           ...(b.contextWindowOf === undefined ? {} : { contextWindowOf: b.contextWindowOf }),
           ...(b.connectorsOf === undefined ? {} : { connectorsOf: b.connectorsOf }),
+          ...(b.signInConnector === undefined ? {} : { signInConnector: b.signInConnector }),
         };
         Object.assign(input.handlers, laneMethodHandlers(sessionPanelMethods(panelDeps, wired.service)));
         closers.push(() => wired.close());

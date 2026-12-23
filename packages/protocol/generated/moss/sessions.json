@@ -3424,6 +3424,10 @@
                 },
                 "needSignIn": {
                   "type": "boolean"
+                },
+                "canSignIn": {
+                  "type": "boolean",
+                  "const": true
                 }
               },
               "required": [
@@ -3438,6 +3442,50 @@
         "required": [
           "total",
           "needSignIn"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "session.connectorSignIn": {
+      "doc": "Signs in to a connector of a session that waits for it: its sign-in page opens in the person's browser.",
+      "owner": "D",
+      "direction": "to-daemon",
+      "roles": [
+        "app"
+      ],
+      "userOnly": true,
+      "params": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128,
+            "pattern": "^[A-Za-z0-9._:-]+$"
+          },
+          "plugin": {
+            "type": "string",
+            "maxLength": 81,
+            "pattern": "^[a-z][a-z0-9]*(-[a-z0-9]+)*(\\/[a-z][a-z0-9]*(-[a-z0-9]+)*)?$"
+          }
+        },
+        "required": [
+          "id",
+          "plugin"
+        ]
+      },
+      "result": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "ok": {
+            "type": "boolean",
+            "const": true
+          }
+        },
+        "required": [
+          "ok"
         ],
         "additionalProperties": false
       }
