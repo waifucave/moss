@@ -1,5 +1,5 @@
 import "./setup";
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
@@ -56,6 +56,7 @@ describe("the line", () => {
     fireEvent.click(button);
     await settle();
     expect(button.getAttribute("aria-expanded")).toBe("true");
+    await waitFor(() => expect(document.querySelector("[data-moss-card]")).not.toBeNull());
     expect(document.querySelector("[data-moss-card]")!.getAttribute("data-moss-card")).toBe("c1");
     expect(sealed().filter((n) => n!.startsWith("button:"))).toEqual(["button:no", "button:always", "button:once"]);
     expect(sealedTextOf(document.querySelector('[data-moss-sealed="field:summary"]')!)).toBe("c1 field:summary");
