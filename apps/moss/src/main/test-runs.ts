@@ -209,6 +209,10 @@ export interface Scene {
   pointer?: "panel";
   /** The pointer rests on this element (real input from main) while the picture is taken. */
   hover?: string;
+  /** The person's own display choices as the page hears them (`prefers-contrast`, `forced-colors`). */
+  media?: Record<string, string>;
+  /** Everything drawn this much larger, as a person's larger text makes it. */
+  zoom?: number;
 }
 
 /** The scenes for the owner's renders (the brief's list). */
@@ -751,7 +755,8 @@ export function scenesFor(only: string | undefined): readonly Scene[] {
   if (only?.startsWith("sidebar")) {
     const go = { bot: "luna", panel: false, strip: false };
     const all: Scene[] = [
-      { name: "sidebar-chat", go },
+      // The first picture waits for the start page to have left.
+      { name: "sidebar-chat", go, run: `(async () => { for (let i = 0; i < 80 && document.getElementById("moss-start"); i++) await new Promise((r) => setTimeout(r, 100)); })()` },
       { name: "sidebar-name", go, hover: '[data-bot-row="alpha"]' },
       { name: "sidebar-find", go, press: "[data-find-open]" },
       { name: "sidebar-new", go, press: '[aria-label="New bot"]' },
@@ -761,6 +766,9 @@ export function scenesFor(only: string | undefined): readonly Scene[] {
       { name: "sidebar-panel", go: { ...go, panel: true } },
       { name: "sidebar-plugins", go: { page: "plugins", strip: false } },
       { name: "sidebar-titled", go: { ...go, os: "other" }, hover: '[data-bot-row="ember"]' },
+      { name: "sidebar-contrast", go, media: { "prefers-contrast": "more" } },
+      { name: "sidebar-forced", go, media: { "forced-colors": "active" }, hover: '[data-bot-row="alpha"]' },
+      { name: "sidebar-large", go, zoom: 1.75, hover: '[data-bot-row="tansy"]' },
     ];
     return all.filter((x) => x.name.startsWith(only));
   }
@@ -996,6 +1004,13 @@ export async function runRender(o: { win: BrowserWindow; engine: MossEngine; dir
             cardSetNow = wantCards;
             await sleep(1_500);
           }
+          if (only?.startsWith("sidebar")) {
+            // A runner may ask for less transparency; the strip's pictures are of a computer that asks for nothing the scene doesn't say.
+            const page = win.webContents.debugger;
+            if (!page.isAttached()) page.attach("1.3");
+            await page.sendCommand("Emulation.setEmulatedMedia", { features: Object.entries({ "prefers-reduced-transparency": "no-preference", "prefers-contrast": "no-preference", "forced-colors": "none", ...scene.media }).map(([name, value]) => ({ name, value })) });
+            win.webContents.setZoomFactor(scene.zoom ?? 1);
+          }
           await win.webContents.executeJavaScript(`window.__mossTest && window.__mossTest.go(${JSON.stringify({ calm: true, ...scene.go })})`).catch(() => undefined);
           let approvalReport = "";
           const menuCard = scene.name.startsWith("menu-bar-card") && process.env.MOSS_RENDER_MEASURE !== "1";
@@ -1184,6 +1199,7 @@ export async function runRender(o: { win: BrowserWindow; engine: MossEngine; dir
           }
           if (scene.hover !== undefined) {
             const at = await win.webContents.executeJavaScript(`(() => { const r = document.querySelector(${JSON.stringify(scene.hover)})?.getBoundingClientRect(); return r && { x: Math.round(r.left + r.width / 2), y: Math.round(r.top + r.height / 2) }; })()`).catch(() => undefined) as { x: number; y: number } | undefined;
+            if (at !== undefined) { at.x = Math.round(at.x * (scene.zoom ?? 1)); at.y = Math.round(at.y * (scene.zoom ?? 1)); }
             if (at === undefined) { scriptFailed = true; o.log(`render: ${scene.name}: nothing to rest on at ${scene.hover}`); }
             else { win.webContents.sendInputEvent({ type: "mouseMove", ...at }); await sleep(900); }
           }

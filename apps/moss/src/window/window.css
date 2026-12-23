@@ -94,7 +94,7 @@
     --waiting: #FF9230;
     --round: rgba(255, 255, 255, 0.1);
     --ink: #FFFFFF;
-    --panel-bg: #161616;
+    --panel-bg: #000000;
     --surface: #1E1E1E;
     --field: rgba(255, 255, 255, 0.08);
     --line: rgba(255, 255, 255, 0.09);
@@ -200,10 +200,11 @@ svg:where(:not([data-moss-icon])) { fill: none; stroke: currentColor; stroke-wid
 .list { display: flex; flex-direction: column; min-height: 0; background: var(--list-bg); -webkit-app-region: drag; }
 .list > *, .list__top > *, .list__bottom > * { -webkit-app-region: no-drag; }
 .list__top { -webkit-app-region: drag; }
-.list__top { position: relative; z-index: 1; display: grid; justify-items: center; flex: none; }
+/* Neither end is a layer of its own (no z-index): what opens from it lies over the page. */
+.list__top { position: relative; display: grid; justify-items: center; flex: none; }
 /* On a Mac the window's own three buttons stand above the plus. */
 :root[data-os="mac"] .list__top { padding-top: 38px; }
-.list__top::after { content: ""; position: absolute; top: 100%; left: 0; right: 0; height: 12px; background: linear-gradient(var(--list-bg), transparent); pointer-events: none; }
+.list__top::after { content: ""; position: absolute; z-index: 1; top: 100%; left: 0; right: 0; height: 12px; background: linear-gradient(var(--list-bg), transparent); pointer-events: none; }
 .rail-button { position: relative; display: grid; place-items: center; width: 44px; height: 44px; padding: 0; border: 0; border-radius: 50%; background: transparent; color: var(--ink); }
 .rail-button:not(.person):is(:hover, [aria-expanded="true"]) { background: var(--hover); }
 .rows { position: relative; display: flex; flex-direction: column; gap: 10px; flex: 1; min-height: 0; margin: 0 0 -132px; padding: 8px 0 132px; list-style: none; overflow-y: auto; overscroll-behavior: contain; scroll-padding: 8px 0 128px; scrollbar-width: none; }
@@ -220,9 +221,9 @@ svg:where(:not([data-moss-icon])) { fill: none; stroke: currentColor; stroke-wid
 .rows > .rows__pick { position: absolute; top: 13px; left: 0; width: 4px; height: 30px; margin: 0; border-radius: 0 3px 3px 0; background: var(--bar, var(--ink)); pointer-events: none; }
 @media (prefers-reduced-motion: no-preference) { .rows__pick { transition: transform 0.25s cubic-bezier(0.2, 0.9, 0.3, 1), background-color 0.25s ease; } }
 .rows__more { width: 40px; height: 40px; margin: 8px auto; border-radius: 50%; background: var(--round); }
-/* The faces fade out under the search and the person: the iPhone's fade, half gone at the search, gone at the person. */
-.list__bottom { position: relative; z-index: 1; display: grid; justify-items: center; gap: 4px; flex: none; padding: 36px 0 12px; pointer-events: none;
-  background: linear-gradient(transparent, color-mix(in srgb, var(--list-bg) 20%, transparent) 14%, color-mix(in srgb, var(--list-bg) 62%, transparent) 33%, var(--list-bg) 56%); }
+/* The faces fade out above the search and the person: the iPhone's fade, gone where the search begins. */
+.list__bottom { position: relative; display: grid; justify-items: center; gap: 4px; flex: none; padding: 36px 0 12px; pointer-events: none;
+  background: linear-gradient(transparent, color-mix(in srgb, var(--list-bg) 20%, transparent) 9%, color-mix(in srgb, var(--list-bg) 62%, transparent) 21%, var(--list-bg) 34%); }
 .list__bottom > * { pointer-events: auto; }
 .person__mark { display: grid; place-items: center; width: 40px; height: 40px; border-radius: 50%; background: var(--round); }
 .person:is(:hover, .is-on) .person__mark { background: var(--line-strong); }
@@ -287,7 +288,7 @@ svg:where(:not([data-moss-icon])) { fill: none; stroke: currentColor; stroke-wid
 .mood--asleep { color: var(--faint); }
 /* Only "needs you" and "stuck" carry a small dot, so the list still reads at a glance. */
 .mood--asking::before, .mood--stuck::before { content: ""; display: inline-block; width: 6px; height: 6px; margin-right: 5px; border-radius: 50%; vertical-align: 1px; }
-.mood--asking::before { background: var(--warn); }
+.mood--asking::before { background: var(--waiting); }
 .mood--stuck::before { background: var(--danger); }
 .list__empty { margin: 14px 18px; color: var(--muted); font-size: 13px; }
 /* Who runs the bots: one quiet line at the top of the person's menu, never a banner. */

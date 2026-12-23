@@ -56,7 +56,7 @@ export const STRIP_BOTS: readonly FixtureBot[] = [
   { name: "Pip", mood: "asking", unread: true, ago: 52, face: { shape: "drop", color: "sky" }, talk: [["bot", "Your 3 pm clashes with the dentist. Which one should move?"]] },
   { name: "Fig", mood: "idle", ago: 60 * 3, face: { shape: "loaf", color: "mint" }, talk: [["user", "Thanks, that is the one I wanted."]] },
   { name: "Wren", mood: "idle", ago: 60 * 5, face: { shape: "cup", color: "sky" }, talk: [["bot", "The weekly numbers are in the sheet."]] },
-  { name: "Briar", mood: "idle", ago: 60 * 26, face: { shape: "cup", color: "iris" }, talk: [["bot", "Nothing new in the inbox since Friday."]] },
+  { name: "Briar, who keeps the weekend errands and the paperwork", mood: "idle", ago: 60 * 26, face: { shape: "cup", color: "iris" }, talk: [["bot", "Nothing new in the inbox since Friday."]] },
   { name: "Marlow", mood: "asleep", ago: 60 * 50, face: { shape: "gem", color: "gold" }, talk: [["bot", "I will pick this up when Studio is on."]] },
   { name: "Sorrel", mood: "stuck", ago: 60 * 70, face: { shape: "peak", color: "lagoon" }, talk: [["bot", "The backup drive isn't plugged in, so I stopped here."]] },
   { name: "Moss", mood: "idle", ago: 60 * 90, face: { shape: "ball", color: "lime" }, talk: [["bot", "All quiet."]] },
