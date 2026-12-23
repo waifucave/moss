@@ -38,7 +38,7 @@ describe("the README world", () => {
   });
 
   test("its models are the catalog's current ones, and Opus 5.5's fast mode names its base model", () => {
-    expect(README_MODELS.map((m) => m.id)).toEqual(["anthropic/claude-opus-5-5", "anthropic/claude-opus-5-5-fast", "anthropic/claude-sonnet-5-5", "anthropic/claude-haiku-5-5", "openai/gpt-6.2-sol"]);
+    expect(README_MODELS.map((m) => m.id)).toEqual(["anthropic/claude-opus-5-6", "anthropic/claude-sonnet-5-6", "anthropic/claude-opus-5-5", "anthropic/claude-opus-5-5-fast", "anthropic/claude-haiku-5-5", "openai/gpt-6.2-sol"]);
     expect(README_MODELS.find((m) => "variantOf" in m)?.variantOf).toEqual({ model: "anthropic/claude-opus-5-5", label: "fast" });
     expect(README_MODELS.some((m) => m.id === README_DEFAULT_MODEL)).toBe(true);
     expect(card.map((c) => c.computer)).toEqual(["Studio"]);

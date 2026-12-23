@@ -38,6 +38,8 @@ In Settings, **Keys and sign-ins** lists every provider and voice your plugins b
 
 If your default model's provider is signed out (a key removed, a sign-in that lapsed), a line across the top of the window names the model and the provider, with a **Sign in** button that opens the guide where you sign in.
 
+Claude Opus 5.6 needs 30-day data retention. If your Anthropic organisation doesn't allow that, Anthropic refuses the model: a chat that runs on your default model then offers Claude Opus 5.5, which works without it, and one press makes it your default and answers your message. A bot or session with Claude Opus 5.6 as its own model keeps it and says what is wrong.
+
 ## One bot, its own model
 
 Each bot can use a model of its own. Open the bot's settings, and under **Model** pick one from the list, or **Your default model**. A model's faster modes, where its provider offers them, are in the list as models of their own, such as *GPT-5.4 (fast)*. The list marks a model whose provider you haven't signed in to. The change applies from the bot's next turn.

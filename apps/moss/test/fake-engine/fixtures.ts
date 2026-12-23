@@ -274,7 +274,7 @@ export const PAGE_SVG = `<svg xmlns="http://www.w3.org/2000/svg" width="1280" he
 
 export const README_BOTS: readonly FixtureBot[] = [
   {
-    name: "Juniper", mood: "asking", ago: 1, model: "anthropic/claude-opus-5-5",
+    name: "Juniper", mood: "asking", ago: 1, model: "anthropic/claude-opus-5-6",
     instructions: "You plan trips. Book nothing without asking, keep receipts in the Travel folder, prefer window seats.", talk: [
       ["user", "Find me a morning flight to Lisbon on the 12th. Window seat, under $350."],
       ["bot", "On it. I'll compare three airlines and come back with the best two."],
@@ -319,11 +319,12 @@ const README_EFFORTS = ["low", "medium", "high", "xhigh", "max"];
 const anthropic = { provider: "anthropic", providerName: "Anthropic", plugin: "moss/model-anthropic", images: true, signedIn: true } as const;
 /** The README's models (the catalog's ids and names), all signed in; Opus 5.5's fast mode as `models.list` sends it. */
 export const README_MODELS = [
+  { id: "anthropic/claude-opus-5-6", name: "Claude Opus 5.6", ...anthropic, efforts: README_EFFORTS, defaultEffort: "medium" },
+  { id: "anthropic/claude-sonnet-5-6", name: "Claude Sonnet 5.6", ...anthropic, efforts: README_EFFORTS, defaultEffort: "medium" },
   { id: "anthropic/claude-opus-5-5", name: "Claude Opus 5.5", ...anthropic, efforts: README_EFFORTS, defaultEffort: "medium" },
   { id: "anthropic/claude-opus-5-5-fast", name: "Claude Opus 5.5 (fast)", ...anthropic, efforts: README_EFFORTS, defaultEffort: "medium", variantOf: { model: "anthropic/claude-opus-5-5", label: "fast" } },
-  { id: "anthropic/claude-sonnet-5-5", name: "Claude Sonnet 5.5", ...anthropic, efforts: README_EFFORTS, defaultEffort: "high" },
   { id: "anthropic/claude-haiku-5-5", name: "Claude Haiku 5.5", ...anthropic, efforts: README_EFFORTS, defaultEffort: "medium" },
   { id: "openai/gpt-6.2-sol", name: "GPT-6.2 Sol", provider: "openai", providerName: "OpenAI", plugin: "moss/model-openai", efforts: README_EFFORTS, defaultEffort: "medium", images: true, signedIn: true },
 ];
 /** The README world's default model (`models.list`'s `default`), as the default bot's. */
-export const README_DEFAULT_MODEL = "anthropic/claude-sonnet-5-5";
+export const README_DEFAULT_MODEL = "anthropic/claude-opus-5-6";

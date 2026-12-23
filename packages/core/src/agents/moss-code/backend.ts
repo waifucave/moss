@@ -25,6 +25,7 @@
 import { NO_DEFAULT_MODEL_REASON } from "../../default-model";
 import { WAITING_NOTE, WAITING_TEXT } from "../../local-model/offline";
 import { isLocalModel, localAddress, LOCAL_MODEL_GONE, LOCAL_PROVIDER_ID, localModel, type LocalModelPresence } from "../../local-model/address";
+import { DATA_RETENTION_TEXT, isDataRetentionRefusal, type RetentionOffer } from "../../model-retention";
 import { LOCAL_MODEL_NOTE, localModelNoteText } from "../../local-model/bot-driver";
 import { caughtUp, type Meanwhile } from "../../local-model/meanwhile";
 import { fittedResult, RENEW_AT_TOKENS, SMALL_TOOL_WORDS, SMALL_TOOLS, smallPrompt } from "../../local-model/profile";
@@ -136,6 +137,8 @@ export interface MossCodeDeps {
   defaultModel(): string;
   /** The effort written with the user's default model, for a session that names neither a model nor an effort. */
   defaultEffort?(): string | undefined;
+  /** The default model refused for want of data retention: whether the message waits for the person's answer to the card (`model-retention.ts`). */
+  retention?: Pick<RetentionOffer, "waits">;
   /** The model MOSS runs itself (`local-model/`): what answers a session on it, and one whose own provider can't be reached. */
   local?: {
     now(): LocalModelPresence | undefined;
@@ -362,6 +365,8 @@ export class MossCodeBackend implements AgentBackend {
     let ownId = spec.reattach?.agentSessionId;
     let full = false;
     let fresh = on === "local";
+    /** The default was refused and another may be by now: the next turn starts on what the default is then. */
+    let refused = false;
     const { instructions: _first, reattach: _again, model: _model, effort: _effort, ...plain } = spec;
     const startLocal = () => this.#startOnce({ ...plain, model: own!.now()?.model ?? LOCAL_PROVIDER_ID } as AcpStartSpec);
     let current = on === "local" ? await startLocal() : await this.#startOnce(spec);
@@ -415,12 +420,22 @@ export class MossCodeBackend implements AgentBackend {
       }
       const to = own !== undefined && (away || isLocal()) ? "local" : "own";
       if (idle && (to !== on || (to === "local" && full))) await restart(to, to === "own" ? "on its own model" : full ? "on the local model, its small context being full" : "on the local model");
+      else if (idle && refused && on === "own") await restart("own", "on the default model as it is now");
       else if (idle && now !== signature) await restart(on, "for changed read rules or tool type");
       if (idle) signature = now;
-      if (own === undefined) return current.prompt(input);
+      refused = false;
+      /** A turn on its own model, with a refusal for want of data retention said in plain words, or offered another model when it only runs on the default. */
+      const onOwn = async (turn: Parameters<AcpAgentSession["prompt"]>[0]): ReturnType<AcpAgentSession["prompt"]> => {
+        const end = await current.prompt(turn);
+        if (end.stopReason !== "error" || !isDataRetentionRefusal(end.text)) return end;
+        if (model !== undefined || this.#deps.retention?.waits({ session: spec.sessionId, model: () => model ?? this.#deps.defaultModel(), asks: input.byUser === true }) !== true) return { ...end, text: DATA_RETENTION_TEXT };
+        refused = true;
+        return { stopReason: "cancelled", text: "", held: true };
+      };
+      if (own === undefined) return onOwn(input);
       const kept = own.meanwhile(spec.sessionId);
       if (on === "own") {
-        const end = await current.prompt({ ...input, text: caughtUp(kept.list(), input.text) });
+        const end = await onOwn({ ...input, text: caughtUp(kept.list(), input.text) });
         if (end.stopReason === "end_turn") kept.clear();
         return end;
       }

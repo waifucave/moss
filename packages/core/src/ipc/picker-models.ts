@@ -2,6 +2,7 @@ import { loadCatalog } from "@waifucave/clover-provider-catalog";
 import type { CredentialPresence } from "../runtime-sdk/host";
 import type { SyncConfigModel } from "@waifucave/moss-protocol";
 import { facingNameOf, type ModelTag } from "../runtime-sdk/model-tag";
+import { newestFirst } from "../runtime-sdk/model-order";
 import { effortVocabularyFor, imagesAcceptedBy, toolsRefusedFor } from "../runtime-sdk/provider-selection";
 import { credentialPresentProbe } from "../runtime-sdk/keychain";
 import { LOCAL_PROVIDER_ID, localModel } from "../local-model/address";
@@ -20,7 +21,7 @@ function effortsForModel(tag: string): string[] {
 /**
  * WS-20: the rows a picker (`sync.config`'s `models`, and any future Mac-side model picker) may
  * offer — one entry per (provider that holds a credential) × (row that provider serves), catalog
- * order throughout. `cc/*` never — it has no catalog row at all (a reserved, code-level prefix,
+ * order for the providers, newest first within each (`model-order.ts`). `cc/*` never — it has no catalog row at all (a reserved, code-level prefix,
  * never a real provider id), so it can never be reached by this iteration to begin with.
  *
  * A provider with NO stored credential (the Console included, when its bearer slot is empty) is
@@ -61,8 +62,7 @@ export function pickerModels(deps: { credentials: CredentialPresence; home: stri
   for (const provider of catalog.providers) {
     const local = provider.id === LOCAL_PROVIDER_ID;
     if (local ? own.length === 0 : !credentialPresent(provider.id)) continue;
-    for (const row of local ? own : catalog.models) {
-      if (row.providerId !== provider.id) continue;
+    for (const row of newestFirst((local ? own : catalog.models).filter((r) => r.providerId === provider.id), catalog)) {
       // A vendor-retired row (`deprecated`, SDK 0.0.23) still resolves for a stored tag but is never offered.
       if (row.status === "blocked" || row.status === "deprecated") continue;
       // WS-24: a row a real turn would refuse tools on is never offered here either — see this

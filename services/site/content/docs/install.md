@@ -70,9 +70,7 @@ A setup guide walks you through three steps. [Adding a model provider](/docs/set
 
 For Anthropic’s built-in model provider, use an Anthropic API key. A Claude subscription won’t work here.
 
-**2. Pick your default model.** Your bots use this model unless you pick another for one of them in its settings. If you added one provider, its model is already chosen, and you can change it. If you added several, you pick.
-
-{{picture moss-setup-model "Step 2 of 3: Your default model. MOSS will use Claude Opus 5.5, medium, from Anthropic, with a Change button." "Step 2: the default model."}}
+**2. Pick your default model.** Your bots use this model unless you pick another for one of them in its settings. If you added one provider, its model is already chosen (Claude Opus 5.6 at medium for Anthropic, GPT-6.2 Sol at medium for OpenAI), and you can change it. If you added several, you pick.
 
 **3. Talk to MOSS.** The guide ends at the conversation with MOSS, the default bot, ready for your first message. From there, [Your first bot](/docs/first-bot/) goes on.
 
