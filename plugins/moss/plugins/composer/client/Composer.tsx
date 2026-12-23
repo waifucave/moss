@@ -30,6 +30,7 @@ import {
 import { ChoiceMenu, effortName, modelSections } from "@waifucave/moss-plugin-sdk/choice-menu";
 import { UltraThinMaterial } from "@waifucave/moss-plugin-sdk/ui";
 import { IconArrowUp, IconBranch, IconChevronDown, IconCloud, IconCross, IconFile, IconFolder, IconImage, IconMonitor, IconMoon, IconPhone, IconPlus, IconServer, IconShield, IconSlash, IconStop } from "./icons";
+import { ContextCard, Meter, percent } from "./ContextCard";
 import { canSend, keyAction } from "./keys";
 import { armedFor, matchCommands, slashLine, type SlashItem } from "./slash";
 import { S } from "./strings";
@@ -53,6 +54,9 @@ function safeAsset(url: string | undefined): string | undefined {
 
 /** How many parts of the footer give way whole, in order (`data-drop-order`): the effort word, then the computer's name. */
 export const FOOTER_DROPS = 2;
+
+/** The branches the menu draws at once: the field finds the others. */
+const SHOWN_BRANCHES = 30;
 
 export function Composer(props: ComposerProps) {
   const {
@@ -83,6 +87,8 @@ export function Composer(props: ComposerProps) {
     initialMenu,
     controlsInside = false,
     place,
+    context,
+    branches,
   } = props;
   const field = useRef<HTMLTextAreaElement>(null);
   const modelPill = useRef<HTMLButtonElement>(null);
@@ -94,11 +100,14 @@ export function Composer(props: ComposerProps) {
   const [allModels, setAllModels] = useState(false);
   const [find, setFind] = useState("");
   const optionPills = useRef(new Map<string, HTMLButtonElement | null>());
-  const [menu, setMenu] = useState<"add" | "model" | "level" | "attached" | `option:${string}` | null>(() =>
+  const [menu, setMenu] = useState<"add" | "model" | "level" | "attached" | "branch" | "context" | `option:${string}` | null>(() =>
     initialMenu === "model" && model ? "model" : initialMenu === "level" && level ? "level" : null,
   );
   const closeMenu = useCallback(() => { setMenu(null); setFind(""); }, []);
   const addButton = useRef<HTMLButtonElement>(null);
+  const branchPill = useRef<HTMLButtonElement>(null);
+  const contextPill = useRef<HTMLButtonElement>(null);
+  const [known, setKnown] = useState<{ name: string; remote?: boolean; elsewhere?: boolean }[]>([]);
   const tooMany = attachments.length > maxAttachments;
   const sendable = canSend(value, attachments.length, maxAttachments, asleep !== undefined);
   const empty = value.trim().length === 0 && attachments.length === 0;
@@ -397,10 +406,22 @@ export function Composer(props: ComposerProps) {
         </span>
       )}
       {place.branch !== undefined && (
-        <span className="cl-composer__pill cl-composer__pill--static" data-place="branch" title={place.branch} aria-label={S.branch(place.branch)}>
-          <IconBranch />
-          <span className="cl-composer__pill-label" data-drop-order="2">{place.branch}</span>
-        </span>
+        branches === undefined ? (
+          <span className="cl-composer__pill cl-composer__pill--static" data-place="branch" title={place.branch} aria-label={S.branch(place.branch)}>
+            <IconBranch />
+            <span className="cl-composer__pill-label" data-drop-order="2">{place.branch}</span>
+          </span>
+        ) : (
+          <button ref={branchPill} type="button" className="cl-composer__pill" data-place="branch" title={place.branch} aria-label={S.branch(place.branch)} aria-haspopup="menu" aria-expanded={menu === "branch"} disabled={cardPending}
+            onClick={() => {
+              if (menu === "branch") return closeMenu();
+              branches.read().then(setKnown, () => setKnown([]));
+              setMenu("branch");
+            }}>
+            <IconBranch />
+            <span className="cl-composer__pill-label" data-drop-order="2">{place.branch}</span>
+          </button>
+        )
       )}
     </>
   );
@@ -439,6 +460,10 @@ export function Composer(props: ComposerProps) {
     </div>
   ) : null;
 
+  // The branches the menu lists: every other one, by what the field says; a name none of them has can be made from here.
+  const word = find.trim();
+  const found = known.filter((b) => b.name !== place?.branch && b.name.toLowerCase().includes(word.toLowerCase())).slice(0, SHOWN_BRANCHES);
+  const fresh = word !== "" && !/\s/.test(word) && !known.some((b) => b.name === word);
   // Never beside a waiting card, not even for the one frame in which it arrives.
   const openMenu =
     cardPending ? null : menu === "add" && onAttach ? (
@@ -495,6 +520,19 @@ export function Composer(props: ComposerProps) {
           },
         ]}
       />
+    ) : menu === "branch" && branches && place?.branch !== undefined ? (
+      <ChoiceMenu label={S.branch(place.branch)} side="start" opener={branchPill} onClose={closeMenu} sections={[{ items: [
+        { id: "switch", label: S.switchBranch, submenu: {
+          label: S.switchBranch, find: { label: S.findBranch, value: find, onChange: setFind },
+          sections: [
+            { items: found.map((b) => ({ id: `b:${b.name}`, label: b.name, action: true, ...(b.elsewhere ? { off: true, detail: S.branchElsewhere } : b.remote ? { detail: S.branchRemote } : {}), onPick: () => branches.onSwitch(b.name, false) })) },
+            ...(fresh ? [{ items: [{ id: "new", label: S.newBranch(word), action: true, onPick: () => branches.onSwitch(word, true) }] }] : found.length === 0 ? [{ items: [{ id: "none", label: S.noBranches, action: true, off: true }] }] : []),
+          ],
+        } },
+        { id: "copy", label: S.copyBranch, action: true, onPick: () => branches.onCopy(place.branch!) },
+      ] }]} />
+    ) : menu === "context" && context ? (
+      <ContextCard context={context} opener={contextPill} onClose={closeMenu} />
     ) : menu === "level" && level ? (
       <ChoiceMenu
         label={S.levelMenu(level.computer)}
@@ -520,6 +558,13 @@ export function Composer(props: ComposerProps) {
         ]}
       />
     ) : null;
+
+  const contextButton = context && (
+    <button ref={contextPill} type="button" className="cl-composer__meter" aria-label={S.contextLabel(percent(context.used))} title={S.contextLabel(percent(context.used))} aria-haspopup="dialog" aria-expanded={menu === "context"} disabled={cardPending}
+      onClick={() => setMenu((m) => (m === "context" ? null : "context"))}>
+      <Meter used={context.used} />
+    </button>
+  );
 
   const slashList = slashOpen ? (
     <div className="cl-composer__slash" id={`${slashId}-list`} role="listbox" aria-label={S.slashMenu}>
@@ -664,6 +709,7 @@ export function Composer(props: ComposerProps) {
           // Inside the box (the theme's arrangement): the level and the model at the start, stop or send at the end.
           <div className="cl-composer__under" data-inside="" ref={footerRow}>
             {levelButton}
+            {contextButton}
             {attachedButton}
             {modelButton}
             {optionButtons}
@@ -675,7 +721,7 @@ export function Composer(props: ComposerProps) {
         )}
         {dragging && <div className="cl-composer__drop">{S.dropHere}</div>}
       </UltraThinMaterial>
-      {!controlsInside && (placeItems || levelButton || attachedButton || modelButton || optionButtons.length > 0) && (
+      {!controlsInside && (placeItems || contextButton || levelButton || attachedButton || modelButton || optionButtons.length > 0) && (
         <div className="cl-composer__under" ref={footerRow}>
           {placeItems}
           {attachedButton}
@@ -683,6 +729,7 @@ export function Composer(props: ComposerProps) {
           {modelButton}
           {optionButtons}
           {levelButton}
+          {contextButton}
         </div>
       )}
       {note}

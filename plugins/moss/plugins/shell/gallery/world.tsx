@@ -5,6 +5,7 @@
 //
 // The world counts the calls still in flight, so the gallery says it is ready only once every screen has drawn its
 // data (`whenIdle`).
+import { NOW } from "./clock";
 import { type TestEntry as UiEntry, type TestRuntime as UiRuntime, card, catalogSpot, computerView, deviceView, fakeApi, pluginDetail, pluginSummary, runtimeWith } from "@waifucave/moss-plugin-sdk/ui/testing";
 import type { ActivityView, BotView, CardMeta, ComputerView, DeviceView, PluginApi, PluginSummary, PointEntry, SessionView } from "@waifucave/moss-plugin-sdk";
 import type { CoreClient } from "@waifucave/moss-plugin-sdk/ui";
@@ -164,8 +165,7 @@ const fail = (message: string, method?: string): Promise<never> => track(new Pro
 // The data
 // -------------------------------------------------------------------------------------------------
 
-/** Thursday, November 5, 2026, 16:30 UTC: every fixture's clock. */
-export const NOW = Date.UTC(2026, 10, 5, 16, 30);
+export { NOW };
 
 const bot = (id: string, name: string, extra: Partial<BotView> = {}): BotView => ({ id, name, model: "openai/gpt-6", effort: "medium", userLayer: [], state: "idle", computer: "Studio", mainSession: `s_${id}`, ...extra });
 
@@ -186,7 +186,7 @@ export const SESSIONS: SessionView[] = [
   session("agent-export", { parent: "s_alpha", bot: "alpha", backend: "Codex", title: "CSV export dates", status: "prompting", model: "openai/gpt-6", effort: "medium", root: "home/Studio/projects/garden-planner" }),
   session("task-digest", { kind: "side-thread", parent: "s_alpha", bot: "alpha", title: "Weekly digest" }),
   session("agent-lint", { parent: "s_alpha", bot: "alpha", backend: "OpenCode", computer: "Laptop", title: "Lint warnings", status: "prompting", needsYou: { cards: 1, questions: 0 } }),
-  session("session-panels", { kind: "coding", backend: "Codex", title: "Panel host split", root: ROOT, status: "idle", model: "openai/gpt-6", effort: "high" }),
+  session("session-panels", { kind: "coding", backend: "Codex", title: "Panel host split", root: ROOT, branch: "lane/f-m1", status: "idle", model: "openai/gpt-6", effort: "high" }),
   session("session-hub", { kind: "coding", backend: "Codex", title: "Hub migrations", root: ROOT, needsYou: { cards: 1, questions: 0 }, model: "openai/gpt-6", effort: "high" }),
   session("session-docs", { kind: "coding", backend: "Claude Code", title: "Plugin index README", root: ROOT, model: "openai/gpt-6", effort: "high" }),
   session("session-spread", { kind: "coding", backend: "Codex", computer: "Laptop", title: "Three-card spread", root: "home/Laptop/code/tarot-panel", model: "openai/gpt-6", effort: "high" }),

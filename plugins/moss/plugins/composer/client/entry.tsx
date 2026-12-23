@@ -24,13 +24,13 @@
 // didn't run, shows as a row above the box, here only: it isn't added to the conversation, so neither the bot nor any
 // other plugin reads it.
 import type { SessionView } from "@waifucave/moss-plugin-sdk";
-import { Spot, useApprovals, useComposerHost, useKept, usePluginApi, useSpotEntries, useTokens, useUserSend } from "@waifucave/moss-plugin-sdk/ui";
+import { Spot, useApprovals, useComposerHost, useKept, usePluginApi, useSpotEntries, useTokens, useUserSend, useCore } from "@waifucave/moss-plugin-sdk/ui";
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { Composer } from "./Composer";
 import { argsFor, inScope, refusalText, resultText, type SlashCommand } from "./slash";
 import { MOSS_LEVELS } from "./levels";
 import { S } from "./strings";
-import type { ComposerActionId, ComposerModel, ComposerModelChoice, ComposerSlash } from "./types";
+import type { ComposerActionId, ComposerBranches, ComposerModel, ComposerModelChoice, ComposerSlash } from "./types";
 
 type SessionKind = "bot" | "side-thread" | "agent" | "coding";
 
@@ -149,6 +149,7 @@ interface HeldPicture {
 export function ComposerEntry({ props }: { props: ComposerEntryProps }) {
   const api = usePluginApi();
   const host = useComposerHost();
+  const core = useCore();
   const send = useUserSend();
   const { cards } = useApprovals();
   // The buttons plugins add under keys of their own (the spot's `*`), in its order. A voice plugin's own button
@@ -347,6 +348,14 @@ export function ComposerEntry({ props }: { props: ComposerEntryProps }) {
         }
       : undefined;
 
+  // How full the context is, read again as a turn begins and ends; an agent that reports none has no meter.
+  const full = useLoad<{ used: number; tokens: number; window: number } | { reported: false } | null>(() => (host && kind === "coding" ? core?.call("session.context", { id: props.session }) : undefined), [core, props.session, kind, session?.status]);
+  const branches: ComposerBranches | undefined = core && kind === "coding" && session?.branch !== undefined ? {
+    read: () => core.call("session.branches", { id: props.session }).then((b) => b.branches),
+    onSwitch: (branch, create) => { setNotice(undefined); core.call("session.switchBranch", { id: props.session, branch, ...(create ? { create } : {}) }).catch((err: unknown) => setNotice(refusalText(err))); },
+    onCopy: (branch) => void globalThis.navigator?.clipboard?.writeText(branch).catch(() => undefined),
+  } : undefined;
+
   // The theme can set the row under the text inside the box (`composer.controls.inside`).
   const tokens = useTokens();
   const controlsInside = Number(tokens["composer.controls.inside"] ?? 0) === 1;
@@ -412,6 +421,8 @@ export function ComposerEntry({ props }: { props: ComposerEntryProps }) {
         : {})}
       {...(attached ? { attached } : {})}
       {...(place ? { place } : {})}
+      {...(full && "used" in full ? { context: full } : {})}
+      {...(branches ? { branches } : {})}
       {...(slash ? { placeholder: S.placeholderCommands } : {})}
       renderAction={(id: ComposerActionId, standard: ReactNode) => (
         <Spot name="composer.action" spotKey={id} props={{ bot: props.bot, session: props.session }} fallback={standard} />

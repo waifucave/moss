@@ -54,6 +54,7 @@
     "approvals",
     "approvals.all",
     "commands.run",
-    "files"
+    "files",
+    "sessions.work"
   ]
 }

@@ -199,6 +199,93 @@
   flex: 1 1 auto;
 }
 
+/* How full the context is: a gauge of 28 by 12 at the row's end, and the card its press opens. */
+.cl-composer__meter {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  height: 28px;
+  padding: 0 6px;
+  border: none;
+  border-radius: var(--moss-radius-medium);
+  background: transparent;
+  cursor: pointer;
+}
+
+.cl-composer__meter:hover,
+.cl-composer__meter[aria-expanded="true"] {
+  background: var(--moss-color-hover);
+}
+
+.cl-composer__gauge {
+  display: block;
+  box-sizing: border-box;
+  width: 28px;
+  height: 12px;
+  padding: 2px;
+  overflow: hidden;
+  border-radius: 5px;
+  background: color-mix(in srgb, var(--moss-composer-text) 20%, transparent);
+}
+
+.cl-composer__gauge > span {
+  display: block;
+  min-width: 3px;
+  height: 100%;
+  border-radius: 3px;
+  background: color-mix(in srgb, var(--moss-composer-text) 72%, transparent);
+}
+
+.cl-composer__gauge[data-full] > span {
+  background: var(--moss-color-attention-text);
+}
+
+.cl-composer__context {
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  align-self: flex-end;
+  gap: 8px;
+  width: 340px;
+  max-width: 100%;
+  padding: 14px 16px;
+  border: 1px solid var(--moss-color-hairline-raised);
+  border-radius: var(--moss-radius-large);
+  outline: none;
+  background: var(--moss-composer-background);
+  color: var(--moss-color-text);
+}
+
+.cl-composer__context-line {
+  display: flex;
+  justify-content: space-between;
+}
+
+.cl-composer__context-line > :last-child,
+.cl-composer__context-note {
+  color: var(--moss-color-text-muted);
+}
+
+.cl-composer__context-note {
+  font-size: var(--moss-font-size-control);
+}
+
+.cl-composer__context-bar {
+  display: block;
+  height: 4px;
+  overflow: hidden;
+  border-radius: 2px;
+  background: color-mix(in srgb, var(--moss-composer-text) 16%, transparent);
+}
+
+.cl-composer__context-bar > span {
+  display: block;
+  height: 100%;
+  border-radius: 2px;
+  background: color-mix(in srgb, var(--moss-composer-text) 72%, transparent);
+}
+
 /* The same row inside the box (the theme's `composer.controls.inside`): under the text, send at its end. */
 .cl-composer__under[data-inside] {
   min-height: 32px;
@@ -582,4 +669,38 @@
     -webkit-mask-image: linear-gradient(to right, var(--moss-color-text) calc(100% - var(--cl-fade, 24px)), transparent);
     mask-image: linear-gradient(to right, var(--moss-color-text) calc(100% - var(--cl-fade, 24px)), transparent);
   }
+}
+
+/* The microphone, the voice plugin's own button at the row's end: quiet at rest, in the person's colour while it listens, and its short line
+   to its left on one line, faded where the row is too narrow. */
+.cl-composer .cl-voice-talk {
+  flex: 0 1 auto;
+  min-width: 0;
+}
+
+.cl-composer .cl-voice-talk__button {
+  color: var(--moss-color-text-muted);
+}
+
+.cl-composer .cl-voice-talk__button:hover {
+  color: var(--moss-composer-text);
+}
+
+.cl-composer .cl-voice-talk:is([data-voice-talk="listening"], [data-voice-talk="hearing"]) .cl-voice-talk__button {
+  background: color-mix(in srgb, var(--cl-person, var(--moss-composer-text)) 18%, transparent);
+  color: var(--moss-composer-text);
+}
+
+.cl-composer .cl-voice-talk__status,
+.cl-composer .cl-voice-talk__note {
+  order: -1;
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  color: var(--moss-color-text-muted);
+  font: inherit;
+  font-size: var(--moss-font-size-control);
+  white-space: nowrap;
+  animation: cl-fade-end linear both;
+  animation-timeline: scroll(self inline);
 }

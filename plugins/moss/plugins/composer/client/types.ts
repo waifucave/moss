@@ -136,6 +136,10 @@ export interface ComposerProps {
   /** The environment the session is attached to, when it isn't this computer: a pill in the controls row. */
   attached?: ComposerAttached;
   /** Where the session works, at the start of the row under the box: its folder, and the environment it runs on. */
+  /** How full the model's context is: a small meter at the row's end, and its card. */
+  context?: { used: number; tokens: number; window: number };
+  /** What the branch's name can do; none: the name alone. */
+  branches?: ComposerBranches;
   place?: { folder?: { name: string; path: string }; branch?: string; computer?: { name: string; kind?: string; hasDisplay?: boolean } };
   /** A sealed approval card waits in the conversation: menus close and the pills wait, so nothing of
    *  the composer's competes with the card (review item 1). */
@@ -158,4 +162,10 @@ export interface ComposerProps {
   /** The row under the text sits inside the box, send at its end (the theme's `composer.controls.inside`); otherwise
    *  that row is under the box and send beside the text. */
   controlsInside?: boolean;
+}
+
+export interface ComposerBranches {
+  read: () => Promise<{ name: string; remote?: boolean; elsewhere?: boolean }[]>;
+  onSwitch: (branch: string, create: boolean) => void;
+  onCopy: (branch: string) => void;
 }

@@ -13,8 +13,8 @@ const ALPHA: BotView = { id: "alpha", name: "Alpha", model: "openai/gpt-6", effo
 const STUDIO: ComputerView = computerView("Studio", { device: "d1", level: "ask-risky", link: "self", isMain: true });
 const session = (extra: Partial<SessionView>): SessionView => ({ id: "s_alpha", kind: "bot", bot: "alpha", computer: "Studio", status: "idle", startedAt: 0, updatedAt: 0, ...extra });
 
-async function mount(s: SessionView = session({}), opts: { options?: unknown[]; refuseOption?: boolean; level?: "applied" | "card"; entries?: Parameters<typeof runtimeWith>[0]["entries"]; component?: EntryComponent; refuse?: string; kept?: Map<string, string>; models?: { id: string; name: string; providerName: string; plugin?: string; signedIn?: boolean; efforts?: string[]; defaultEffort?: string }[]; modelsRead?: () => Promise<unknown>; commands?: SlashCommand[]; run?: (name: string, args: unknown) => unknown; tokens?: Record<string, number>; computers?: ComputerView[]; files?: Parameters<typeof fakeFiles>[0] } = {}) {
-  const core = fakeCore({ "computer.setLevel": () => (opts.level === "applied" ? { applied: true } : { applied: false, card: "card-level" }) });
+async function mount(s: SessionView = session({}), opts: { options?: unknown[]; refuseOption?: boolean; level?: "applied" | "card"; entries?: Parameters<typeof runtimeWith>[0]["entries"]; component?: EntryComponent; refuse?: string; kept?: Map<string, string>; models?: { id: string; name: string; providerName: string; plugin?: string; signedIn?: boolean; efforts?: string[]; defaultEffort?: string }[]; modelsRead?: () => Promise<unknown>; commands?: SlashCommand[]; run?: (name: string, args: unknown) => unknown; tokens?: Record<string, number>; calls?: Parameters<typeof fakeCore>[0]; computers?: ComputerView[]; files?: Parameters<typeof fakeFiles>[0] } = {}) {
+  const core = fakeCore({ "computer.setLevel": () => (opts.level === "applied" ? { applied: true } : { applied: false, card: "card-level" }), ...opts.calls });
   // The composer spot's host callbacks: the core decides what each one is (a bot's user layer, a session's model).
   const host: string[][] = [];
   let held: BotView = ALPHA; // what the daemon holds: a pick changes it
@@ -368,6 +368,48 @@ describe("the composer entry", () => {
     const rows = screen.getAllByRole("menuitemradio").map((e) => e.textContent ?? "");
     expect(rows.find((t) => t.includes("Zed 1"))).toContain("Acme · from acme-models");
     expect(rows.find((t) => t.includes("GPT-6"))).not.toContain("from");
+  });
+
+  const CODING = session({ id: "code-1", kind: "coding", bot: undefined, root: "home/Studio/projects/moss", branch: "main" } as Partial<SessionView>);
+
+  test("how full the context is: a meter whose card says it in numbers; Escape goes back to the meter; an agent that reports none has no meter", async () => {
+    await mount(CODING, { calls: { "session.context": () => ({ used: 0.643, tokens: 450_100, window: 700_000 }) } });
+    const meter = screen.getByRole("button", { name: "Context: 64% used" });
+    fireEvent.click(meter);
+    const card = screen.getByRole("dialog", { name: "Context" });
+    expect(card.textContent).toBe("Context64% used450.1K / 700K249.9K free. Older messages are summarized before it is full.");
+    fireEvent.keyDown(card, { key: "Escape" });
+    expect([screen.queryByRole("dialog"), document.activeElement]).toEqual([null, meter]);
+    cleanup();
+    await mount(CODING, { calls: { "session.context": () => ({ reported: false }) } });
+    expect(screen.queryByRole("button", { name: /^Context/ })).toBeNull();
+  });
+
+  test("the branch's menu: another branch, one that is open elsewhere can't be taken, a name nobody has makes one; a refusal shows", async () => {
+    let refuse = false;
+    const { core } = await mount(CODING, { calls: {
+      "session.context": () => null,
+      "session.branches": () => ({ current: "main", branches: [{ name: "main" }, { name: "fix-tabs" }, { name: "lane", elsewhere: true }] }),
+      "session.switchBranch": ({ branch }: { branch: string }) => { if (refuse) throw new Error("An agent works in that folder."); return { branch }; },
+    } as never });
+    const open = async () => {
+      fireEvent.click(screen.getByRole("button", { name: "Branch: main" }));
+      await act(() => settle());
+      fireEvent.click(screen.getByRole("menuitem", { name: "Switch branch" }));
+    };
+    const asked = () => core.calls.filter((c) => c.method === "session.switchBranch").map((c) => c.params);
+    await open();
+    expect(screen.queryByRole("menuitem", { name: "main" })).toBeNull();
+    fireEvent.click(screen.getByRole("menuitem", { name: /^lane/ }));
+    expect(asked()).toEqual([]);
+    fireEvent.click(screen.getByRole("menuitem", { name: "fix-tabs" }));
+    await open();
+    refuse = true;
+    fireEvent.change(screen.getByRole("textbox", { name: "Find or name a branch" }), { target: { value: "new-one" } });
+    fireEvent.click(screen.getByRole("menuitem", { name: "New branch new-one" }));
+    await act(() => settle());
+    expect(asked()).toEqual([{ id: "code-1", branch: "fix-tabs" }, { id: "code-1", branch: "new-one", create: true }]);
+    expect(screen.getByText("An agent works in that folder.")).toBeTruthy();
   });
 
   describe("the slash menu", () => {

@@ -231,7 +231,8 @@ button.cl-window__title:hover {
    for hover and selected. Between two pills, a separator (the line: `line.width` of `color.hairline`), hidden beside a selected or
    hovered pill as a browser's tabs do. */
 .cl-tab {
-  --moss-shard-ring: var(--moss-color-surface);
+  /* The bar and a pill are seen through: a mark's gap is cut from the shard, never painted. */
+  --moss-shard-ring: transparent;
   position: relative;
   box-sizing: border-box;
   display: flex;
@@ -263,14 +264,12 @@ button.cl-window__title:hover {
 }
 
 .cl-tab:hover {
-  --moss-shard-ring: var(--moss-state-hover-background);
   background: var(--moss-state-hover-background);
   color: var(--moss-state-hover-text);
 }
 
 .cl-tab[data-selected],
 .cl-tab[data-active] {
-  --moss-shard-ring: var(--moss-state-selected-background);
   background: var(--moss-state-selected-background);
   color: var(--moss-state-selected-text);
 }
