@@ -4,6 +4,7 @@ import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSyn
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { ignoredIn, packFolder, placeFolder, placeWorktree } from "../carry";
+import { personGit } from "../../sessions/work/git";
 
 setDefaultTimeout(60_000);
 const temps: string[] = [];
@@ -135,6 +136,86 @@ describe("a folder carried", () => {
     await w.undo();
     expect([git(clone, "status", "--porcelain"), git(clone, "branch", "--list"), git(clone, "rev-parse", "HEAD")]).toEqual(was as [string, string, string]);
     expect(readdirSync(join(there, "MOSS", "worktrees", "app"))).toEqual([]);
+  });
+
+  describe("from a computer whose git writes \\r\\n (Git for Windows)", () => {
+    /** A person's home with these settings of their git, and what it says of a folder: its status and each changed file's lines. */
+    const person = (settings: string) => {
+      const home = temp();
+      writeFileSync(join(home, ".gitconfig"), `[user]\n\tname = t\n\temail = t@example.invalid\n[core]\n${settings}`);
+      const as = async <T,>(work: () => Promise<T>): Promise<T> => { const was = process.env.HOME; process.env.HOME = home; try { return await work(); } finally { if (was === undefined) delete process.env.HOME; else process.env.HOME = was; } };
+      const own = (dir: string, ...args: string[]) => as(async () => { const r = await personGit(dir, args); if (!r.ok) throw new Error(`git ${args.join(" ")}: ${r.err}`); return r.out; });
+      return { as, own, says: async (dir: string) => [await own(dir, "status", "--porcelain"), await own(dir, "diff", "--numstat")] };
+    };
+    const read = (dir: string, f: string) => readFileSync(join(dir, f), "latin1");
+    const BYTES = "\x89PNG\r\n\0\r\n";
+    /** On Windows: a file as committed, an edited one, a script, a new one; a binary; and two that keep \r\n everywhere. */
+    async function windows(settings: string, attributes = "") {
+      const w = person(settings);
+      const dir = join(temp(), "app");
+      mkdirSync(dir);
+      await w.own(dir, "init", "-q", "-b", "main");
+      put(dir, { "kept.txt": "kept\r\nso\r\n" });
+      await w.own(dir, "-c", "core.autocrlf=false", "-c", "core.eol=lf", "add", "kept.txt");
+      await w.own(dir, "commit", "-q", "-m", "kept with its line ends");
+      put(dir, { ".gitattributes": `${attributes}*.bat text eol=crlf\n`, "same.txt": "one\r\ntwo\r\n", "edited.txt": "one\r\ntwo\r\nthree\r\n", "run.sh": "#!/bin/sh\r\necho hi\r\n", "start.bat": "echo hi\r\n" });
+      writeFileSync(join(dir, "pic.bin"), Buffer.from(BYTES, "latin1"));
+      chmodSync(join(dir, "run.sh"), 0o755);
+      await w.own(dir, "add", ".gitattributes", "same.txt", "edited.txt", "run.sh", "start.bat", "pic.bin");
+      await w.own(dir, "commit", "-q", "-m", "first");
+      put(dir, { "edited.txt": "one\r\nTWO\r\nthree\r\n", "new.txt": "new\r\n" });
+      return { ...w, dir };
+    }
+    const CHANGED = [" M edited.txt\n?? new.txt\n", "1\t1\tedited.txt\n"];
+    const asOnAMac = (top: string) => {
+      expect(["same.txt", "edited.txt", "run.sh", "new.txt"].map((f) => read(top, f))).toEqual(["one\ntwo\n", "one\nTWO\nthree\n", "#!/bin/sh\necho hi\n", "new\n"]);
+      expect(["kept.txt", "start.bat", "pic.bin"].map((f) => read(top, f))).toEqual(["kept\r\nso\r\n", "echo hi\r\n", BYTES]);
+      expect(statSync(join(top, "run.sh")).mode & 0o111).toBe(0o111);
+    };
+
+    test("on a Mac only what the person changed is changed, and a script starts; binaries and files kept with \\r\\n stay", async () => {
+      const w = await windows("\tautocrlf = true\n");
+      expect(await w.says(w.dir)).toEqual(CHANGED);
+      const files = disk(w.dir);
+      const out = temp(), mac = person("\tautocrlf = false\n");
+      const p = await w.as(() => packFolder(w.dir, out, temp()));
+      const c = await mac.as(() => placeFolder(p.carried, join(out, `${p.carried.pack}.pack`), join(temp(), "MOSS")));
+      asOnAMac(c.top);
+      expect(await mac.says(c.top)).toEqual(CHANGED);
+      expect(disk(w.dir)).toEqual(files);
+      expect(await w.as(() => p.same())).toBe(true);
+    });
+
+    test("likewise as a worktree of a clone there; the clone stays as it was", async () => {
+      const w = await windows("\tautocrlf = true\n");
+      const out = temp(), mac = person("\tautocrlf = false\n");
+      const clone = join(temp(), "app");
+      await mac.own(temp(), "clone", "-q", w.dir, clone);
+      const p = await w.as(() => packFolder(w.dir, out, temp()));
+      const c = await mac.as(() => placeWorktree(p.carried, join(out, `${p.carried.pack}.pack`), clone, join(temp(), "worktrees")));
+      asOnAMac(c.top);
+      expect([await mac.says(c.top), await mac.says(clone)]).toEqual([CHANGED, ["", ""]]);
+    });
+
+    test("where the repository itself says what is text, and only its text files had \\r\\n", async () => {
+      const w = await windows("\tautocrlf = false\n\teol = crlf\n", "* text=auto\n");
+      expect(await w.says(w.dir)).toEqual(CHANGED);
+      const out = temp(), mac = person("\tautocrlf = false\n\teol = lf\n");
+      const p = await w.as(() => packFolder(w.dir, out, temp()));
+      const c = await mac.as(() => placeFolder(p.carried, join(out, `${p.carried.pack}.pack`), join(temp(), "MOSS")));
+      asOnAMac(c.top);
+      expect(await mac.says(c.top)).toEqual(CHANGED);
+    });
+
+    test("to another computer whose git writes them too, every byte stays", async () => {
+      const w = await windows("\tautocrlf = true\n");
+      const out = temp(), other = person("\tautocrlf = true\n");
+      const p = await w.as(() => packFolder(w.dir, out, temp()));
+      const c = await other.as(() => placeFolder(p.carried, join(out, `${p.carried.pack}.pack`), join(temp(), "MOSS")));
+      const all = ["same.txt", "edited.txt", "run.sh", "new.txt", "kept.txt", "start.bat", "pic.bin"];
+      expect(all.map((f) => read(c.top, f))).toEqual(all.map((f) => read(w.dir, f)));
+      expect(await other.says(c.top)).toEqual(CHANGED);
+    });
   });
 
   test("files a filter keeps elsewhere are carried as they are on the disk", async () => {

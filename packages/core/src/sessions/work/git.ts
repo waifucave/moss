@@ -31,10 +31,18 @@ export function lineEnds(dir: string): Promise<string[]> {
   return args;
 }
 
-/** Whether git writes this folder's text files with other line ends than it keeps them. */
-export async function convertsLineEnds(dir: string): Promise<boolean> {
-  return (await lineEnds(dir)).some((a) => /^core\.autocrlf=(true|yes|on|1|input)$/.test(a));
+/** What that comes to: `every`, git takes \r\n out of any text file it keeps, else only out of those the repository calls text;
+ *  `crlf`, it writes them to the folder with \r\n. */
+export async function lineEndsOf(dir: string): Promise<{ every: boolean; crlf: boolean }> {
+  const said = (k: string, all: string[]) => all.find((a) => a.startsWith(`core.${k}=`))?.slice(k.length + 6);
+  const args = await lineEnds(dir);
+  const auto = said("autocrlf", args) ?? "false", eol = said("eol", args) ?? "native";
+  const on = /^(true|yes|on|1)$/.test(auto);
+  return { every: on || auto === "input", crlf: on || (auto !== "input" && (eol === "crlf" || (eol === "native" && process.platform === "win32"))) };
 }
+
+/** Whether git writes this folder's text files with other line ends than it keeps them. */
+export async function convertsLineEnds(dir: string): Promise<boolean> { return (await lineEndsOf(dir)).every; }
 
 /** One git command in `dir`: its output, or undefined when it failed (or ran too long, or said too much). */
 export async function readGit(dir: string, args: string[], maxBytes = 4 * 1024 * 1024): Promise<{ out: string; cut: boolean } | undefined> {
