@@ -432,6 +432,8 @@ enum AuditRunner {
                 elements = descendants(try app.snapshot())
                 let second = try contrasts(.contrast, evidence: false)
                 let once = Set(failedOnce.map(\.name)), twice = second.filter { once.contains($0.name) }
+                // Only a text that FAILED where it was cut off is scrolled, so they stay few. A pale one whose place below the edge is plain ground
+                // gives the audit nothing to fail and is not found: green doesn't say that every text further down was measured.
                 // A text its scrolling box cuts off was measured where it would go on, over whatever stands there. It is brought wholly
                 // into view, where a person reads it, and measured there: it must pass. Every other one fails here.
                 let root = try app.snapshot()
