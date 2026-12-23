@@ -113,6 +113,26 @@ struct AccessCard: View {
     private var shown: [CardOption] { let s = card.options.filter { !$0.more }; return s.isEmpty ? card.options : s }
     private var rest: [CardOption] { shown.count == card.options.count ? [] : card.options.filter(\.more) }
 
+    private var several: Bool { shown.count > 1 && !rest.isEmpty }
+    /// The first answer is the filled one; another in view is plain.
+    private func leads(_ option: CardOption) -> Bool { option.kind == .approve && option.id == shown.first?.id }
+
+    @ViewBuilder private var toggle: some View {
+        if !rest.isEmpty {
+            Button {
+                let open = !more
+                withAnimation(.snappy(duration: 0.2)) { pressed = open }
+                if open { cardOpened() }
+                moved = true
+            } label: {
+                HStack(spacing: 4) { Text("More options"); MossGlyph(more ? .chevronUp : .chevronDown, size: 16) }
+                    .foregroundStyle(Theme.subtle).frame(minHeight: 44).contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityValue(more ? "Shown" : "Hidden")
+        }
+    }
+
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             HStack(spacing: 12) {
@@ -134,22 +154,18 @@ struct AccessCard: View {
                 if sayWhy, let waitReason {
                     Label(waitReason, moss: .hand).font(.footnote).foregroundStyle(Theme.subtle).fixedSize(horizontal: false, vertical: true)
                 }
-                (typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading, spacing: 8)) : AnyLayout(HStackLayout(spacing: 8))) {
-                    if !rest.isEmpty {
-                        Button {
-                            let open = !more
-                            withAnimation(.snappy(duration: 0.2)) { pressed = open }
-                            if open { cardOpened() }
-                            moved = true
-                        } label: {
-                            HStack(spacing: 4) { Text("More options"); MossGlyph(more ? .chevronUp : .chevronDown, size: 16) }
-                                .foregroundStyle(Theme.subtle).frame(minHeight: 44).contentShape(Rectangle())
-                        }
-                        .buttonStyle(.plain)
-                        .accessibilityValue(more ? "Shown" : "Hidden")
+                if several {
+                    // Two answers in view and more behind: a row is too narrow for them.
+                    VStack(alignment: .leading, spacing: 8) {
+                        ForEach(shown) { answer($0, filled: leads($0), wide: true) }
+                        toggle
                     }
-                    if !typeSize.isAccessibilitySize { Spacer(minLength: 8) }
-                    ForEach(shown) { answer($0, filled: $0.kind == .approve) }
+                } else {
+                    (typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading, spacing: 8)) : AnyLayout(HStackLayout(spacing: 8))) {
+                        toggle
+                        if !typeSize.isAccessibilitySize { Spacer(minLength: 8) }
+                        ForEach(shown) { answer($0, filled: leads($0)) }
+                    }
                 }
                 if more { VStack(spacing: 8) { ForEach(rest) { answer($0, filled: false, wide: true) } } }
             }

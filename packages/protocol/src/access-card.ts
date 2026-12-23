@@ -75,7 +75,7 @@ export const ACCESS_CARD_CSS = `
 .own-access .state { margin-top: 6px }
 .own-access .state:empty { display: none }
 .access-answers { display: grid; grid-template-columns: 1fr auto; align-items: start }
-.access-answers > .seal-button { grid-column: 2; grid-row: 1; z-index: 1 }
+.access-shown { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; grid-column: 2; grid-row: 1; z-index: 1 }
 .access-more { grid-column: 1 / -1; grid-row: 1; min-width: 0 }
 .access-more > summary { display: inline-flex; align-items: center; min-height: 32px; list-style: none; cursor: pointer; color: var(--seal-muted) }
 .access-more > summary::-webkit-details-marker { display: none }

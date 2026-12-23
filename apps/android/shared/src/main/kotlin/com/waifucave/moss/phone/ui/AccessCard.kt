@@ -95,7 +95,7 @@ internal fun AccessCard(
         val press = { if (armed) onAnswer(option) }
         val said = Modifier.semantics { contentDescription = option.label; stateDescription = if (quiet) "Refuses this request" else "Approves this request" }
         val label = Sealed.visible(option.label)
-        FilledTonalButton(press, m.then(said), enabled = !busy && armed, colors = answerColours(tint, first = option !in rest, quiet = quiet)) { Text(label) }
+        FilledTonalButton(press, m.then(said), enabled = !busy && armed, colors = answerColours(tint, first = option == first.firstOrNull(), quiet = quiet)) { Text(label) }
     }
 
     Column(modifier.fillMaxWidth().cardSurface(c).padding(14.dp).alpha(if (note == null || note == CardNote.failed) 1f else 0.75f), verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -126,6 +126,12 @@ internal fun AccessCard(
         if (largeText()) {
             toggle()
             first.forEach { button(it, Modifier.fillMaxWidth()) }
+        } else if (first.size > 1 && rest.isNotEmpty()) {
+            // Two answers in view and more behind: a row is too narrow for them.
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                first.forEach { button(it, Modifier.fillMaxWidth()) }
+                toggle()
+            }
         } else Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             toggle()
             Spacer(Modifier.weight(1f))
