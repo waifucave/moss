@@ -46,6 +46,7 @@ struct SessionBlock: View {
     let open: (@MainActor (String) async -> Bool)?
     @Environment(\.linkedSessions) private var known
     @Environment(\.dynamicTypeSize) private var size
+    @ScaledMetric(relativeTo: .body) private var marksHigh: CGFloat = 26
     @State private var opening = false
     @State private var failed = false
 
@@ -69,29 +70,35 @@ struct SessionBlock: View {
                 opening = false
             }
         } label: {
-            HStack(spacing: 12) {
-                if let row { AgentMarkView(backend: row.backend, size: 26) }
-                else { MossGlyph(.terminal, size: 22).foregroundStyle(Theme.subtle).opacity(missing ? 1 : 0).frame(width: 26) }
-                VStack(alignment: .leading, spacing: 1) {
-                    if size.isAccessibilitySize {
+            Group {
+                if size.isAccessibilitySize {
+                    // The marks grow with the words: they stand above them, so a name has the whole width.
+                    VStack(alignment: .leading, spacing: 4) {
+                        HStack { mark(row, missing); Spacer(); if !missing { opens } }.frame(height: marksHigh)
                         Text(verbatim: name).font(.body.weight(.medium)).foregroundStyle(missing ? Theme.subtle : Color.primary).lineLimit(2, reservesSpace: true)
                         Text(verbatim: line ?? " ").font(.footnote).foregroundStyle(Theme.subtle).lineLimit(2, reservesSpace: true)
-                    } else {
-                        Text(verbatim: name).font(.body.weight(.medium)).foregroundStyle(missing ? Theme.subtle : Color.primary).fadesWhenLong()
-                        // Its place is kept while nothing is known yet. What the session is doing is always read whole: a long environment's name gives way.
-                        HStack(spacing: 0) {
-                            if let row, !failed, let word = row.word {
-                                Text(verbatim: row.computer).fadesWhenLong()
-                                Text(verbatim: (row.computer.isEmpty ? "" : " · ") + word).lineLimit(1).fixedSize().layoutPriority(1)
-                            } else { Text(verbatim: line ?? " ").fadesWhenLong() }
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                } else {
+                    HStack(spacing: 12) {
+                        mark(row, missing)
+                        VStack(alignment: .leading, spacing: 1) {
+                            Text(verbatim: name).font(.body.weight(.medium)).foregroundStyle(missing ? Theme.subtle : Color.primary).fadesWhenLong()
+                            // Its place is kept while nothing is known yet. What the session is doing is always read whole: a long environment's name gives way.
+                            HStack(spacing: 0) {
+                                if let row, !failed, let word = row.word {
+                                    Text(verbatim: row.computer).fadesWhenLong()
+                                    Text(verbatim: (row.computer.isEmpty ? "" : " · ") + word).lineLimit(1).fixedSize().layoutPriority(1)
+                                } else { Text(verbatim: line ?? " ").fadesWhenLong() }
+                            }
+                            .font(.footnote).foregroundStyle(Theme.subtle)
                         }
-                        .font(.footnote).foregroundStyle(Theme.subtle)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        if !missing { opens }
                     }
                 }
-                .multilineTextAlignment(.leading)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                if !missing { MossGlyph(.open, size: 17).foregroundStyle(Theme.subtle) }
             }
+            .multilineTextAlignment(.leading)
             .padding(.horizontal, ChatRhythm.horizontal).padding(.vertical, 11)
             .frame(minHeight: 60)
         }
@@ -103,6 +110,12 @@ struct SessionBlock: View {
         .accessibilityHint(missing ? "" : "Opens the session")
         .accessibilityIdentifier("session-block")
     }
+
+    @ViewBuilder private func mark(_ row: SessionRow?, _ missing: Bool) -> some View {
+        if let row { AgentMarkView(backend: row.backend, size: 26) }
+        else { MossGlyph(.terminal, size: 22).foregroundStyle(Theme.subtle).opacity(missing ? 1 : 0).frame(minWidth: 26) }
+    }
+    private var opens: some View { MossGlyph(.open, size: 17).foregroundStyle(Theme.subtle) }
 }
 
 private struct SessionBlockStyle: ButtonStyle {
