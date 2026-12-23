@@ -1,6 +1,7 @@
 import XCTest
 
 /// A coding session's message box on the phone: a typed `/`, the messages that wait, and the side chat `/btw` begins.
+@MainActor
 final class MessageBoxUITests: XCTestCase {
     private let app = XCUIApplication(bundleIdentifier: "com.waifucave.moss.code.ios")
 
