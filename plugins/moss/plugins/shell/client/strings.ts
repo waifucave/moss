@@ -84,6 +84,7 @@ export const S = {
   agentsOwnDefault: (agent: string) => `${agent}'s own default`,
   folder: "Folder",
   backToTasks: "Back to the background tasks",
+  stopTask: (title: string) => `Stop ${title}`,
   // A side chat beside a session, and a new session that goes on from an answer.
   sideHint: "Ask something beside this session. Its agent works on, and nothing from here reaches it unless you send it.",
   sidePlaceholder: "Ask beside this session",

@@ -85,6 +85,26 @@
   cursor: pointer;
 }
 
+/* The front tab's own buttons, before it, parted by a line. */
+.cl-panel-tabs__tools:not(:empty) {
+  position: sticky;
+  right: calc(var(--moss-control-tab-height) + 2px);
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  margin-left: auto;
+  padding-right: 6px;
+  background: linear-gradient(var(--moss-color-hairline-raised), var(--moss-color-hairline-raised)) right / var(--moss-line-width) 16px no-repeat var(--moss-color-surface);
+}
+
+.cl-panel-tabs__tools:empty {
+  display: none;
+}
+
+.cl-panel-tabs__tools:not(:empty) + .cl-panel-tabs__expand {
+  margin-left: 4px;
+}
+
 .cl-panel-tabs__expand:hover:not(:disabled),
 .cl-panel-tabs__expand[data-full] {
   background: var(--moss-color-hover);

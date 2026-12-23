@@ -65,7 +65,7 @@ export function mountNotices(host: HTMLElement, t: Translate, call: Call): { ref
   // Removing it between pointerdown and pointerup loses the person's close click.
   const pill = el("button", { type: "button", class: "moss-notices__pill", "data-notices-row": "" });
   // The sidebar's button beside it has this size.
-  pill.append(iconElement("bell", 18));
+  pill.append(iconElement("bell", 20));
   const draw = (restore = host.contains(document.activeElement)): void => {
     host.querySelector("[data-notices-list]")?.remove();
     const unseen = rows.filter((r) => !r.seen).length;

@@ -1059,7 +1059,14 @@ button.cl-tab--start[data-selected] {
   height: 38px;
   padding: 0 8px;
   border-bottom: var(--moss-line-width) solid var(--moss-color-hairline);
-  font-size: var(--moss-font-size-body);
+  font-size: var(--moss-font-size-control);
+}
+
+.cl-tasks-one__square {
+  width: 10px;
+  height: 10px;
+  border-radius: 3px;
+  background: currentColor;
 }
 
 .cl-tasks-one__back {
@@ -1752,14 +1759,13 @@ button.cl-tab--start[data-selected] {
   border: none;
   border-radius: var(--moss-control-tab-radius);
   background: transparent;
-  color: var(--moss-color-text-secondary);
+  color: var(--moss-color-text);
   cursor: pointer;
   -webkit-app-region: no-drag;
 }
 
 .cl-window__reveal:hover {
   background: var(--moss-color-hover);
-  color: var(--moss-color-text);
 }
 
 /* Something waits that the sidebar would have shown: a small neutral dot in the text colour, never a hue. */

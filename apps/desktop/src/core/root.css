@@ -90,10 +90,10 @@ body { font: 13px/1.4 system-ui, -apple-system, "Segoe UI", sans-serif; color: v
 }
 /* The sidebar's button beside it, once more: its size, grey and hover. What is new is a dot at the bell's edge in the person's own colour; the bell
    is cut out round it, so whatever the ground is (glass too) shows as the dot's rim. */
-.moss-notices__pill { position: relative; display: grid; place-items: center; width: 28px; height: 28px; padding: 0; border: none; border-radius: var(--moss-radius-medium, 8px); background: transparent; color: var(--moss-color-text-muted, GrayText); cursor: pointer; }
-.moss-notices__pill:hover, .moss-notices__pill[aria-expanded="true"] { background: var(--moss-color-hover, color-mix(in srgb, CanvasText 8%, transparent)); color: var(--moss-color-text, CanvasText); }
-.moss-notices__pill[data-new] svg { mask-image: radial-gradient(circle at 15.5px 3px, transparent 4.25px, CanvasText 4.75px); }
-.moss-notices__pill[data-new]::after { content: ""; position: absolute; left: 17.5px; top: 5px; width: 6px; height: 6px; border-radius: 50%; background: var(--moss-notices-new, var(--moss-color-accent, CanvasText)); }
+.moss-notices__pill { position: relative; display: grid; place-items: center; width: 28px; height: 28px; padding: 0; border: none; border-radius: var(--moss-radius-medium, 8px); background: transparent; color: var(--moss-color-text, CanvasText); cursor: pointer; }
+.moss-notices__pill:hover, .moss-notices__pill[aria-expanded="true"] { background: var(--moss-color-hover, color-mix(in srgb, CanvasText 8%, transparent)); }
+.moss-notices__pill[data-new] svg { mask-image: radial-gradient(circle at 17px 3.5px, transparent 4.25px, CanvasText 4.75px); }
+.moss-notices__pill[data-new]::after { content: ""; position: absolute; left: 18px; top: 4.5px; width: 6px; height: 6px; border-radius: 50%; background: var(--moss-notices-new, var(--moss-color-accent, CanvasText)); }
 .moss-notices__panel { width: min(360px, 100vw - 24px); max-height: min(300px, 40vh); overflow: auto; overscroll-behavior: contain; padding: 6px; border-radius: 14px; }
 .moss-notices__head { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 2px 4px 8px; }
 .moss-notices__head h2 { margin: 0; font-size: 13px; font-weight: 600; }
