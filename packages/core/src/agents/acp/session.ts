@@ -203,6 +203,7 @@ export class AcpAgentSession implements AgentSession {
   readonly #mcpCallOf: OpenOptions["mcpCallOf"];
   readonly #scripts: OpenOptions["scripts"];
   readonly #editsOf: OpenOptions["editsOf"];
+  readonly #root: string;
   /** Waiting on the agent's `current_mode_update`. */
   readonly #modeWaiters = new Set<() => void>();
   #readOnly = false;
@@ -237,6 +238,7 @@ export class AcpAgentSession implements AgentSession {
     this.#mcpCallOf = opts.mcpCallOf;
     this.#scripts = opts.scripts;
     this.#editsOf = opts.editsOf;
+    this.#root = opts.cwd;
     const tap = opts.tap;
     this.#peer = new RpcPeer({
       write: (line) => this.#proc.write(line),
@@ -901,7 +903,7 @@ export class AcpAgentSession implements AgentSession {
         if (status && status !== before) {
           const ended = status === "completed" || status === "failed";
           const refused = r.decision === "refused" && ended;
-          if (status === "completed" && !refused) r.edits = this.#editsOf === undefined ? editsOfCall(r) : this.#editsOf(id, r);
+          if (status === "completed" && !refused) r.edits = this.#editsOf === undefined ? editsOfCall(r, this.#root) : this.#editsOf(id, r);
           // A diff that was counted is not also said as its kind (`[diff]`): the call's own words are its output.
           const content = r.edits !== undefined && Array.isArray(r.fields["content"]) ? r.fields["content"].filter((c) => obj(c)?.["type"] !== "diff") : r.fields["content"];
           const output = ended ? (toolOutputOf(content) ?? rawOutputText(r.fields["rawOutput"])) : undefined;
@@ -909,7 +911,7 @@ export class AcpAgentSession implements AgentSession {
           this.#emit({ type: "tool_call_update", id, status, ...(refused ? { refused: true } : {}), ...(output ? { output } : {}), ...(r.edits?.length ? { edits: r.edits } : {}) });
         } else if (before === "completed" && r.edits !== undefined && this.#editsOf === undefined && update?.["content"] !== undefined) {
           // What the edit did, after the call's end (Claude Code's adapter sends it on its own): until now its numbers were of what was asked.
-          const edits = editsOfCall(r) ?? [];
+          const edits = editsOfCall(r, this.#root) ?? [];
           if (JSON.stringify(edits) !== JSON.stringify(r.edits)) {
             r.edits = edits;
             this.#emit({ type: "tool_call_update", id, status: "completed", late: true, ...(r.output === undefined ? {} : { output: r.output }), ...(edits.length > 0 ? { edits } : {}) });

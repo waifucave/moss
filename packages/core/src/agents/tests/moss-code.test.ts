@@ -336,7 +336,7 @@ describeWithEmbeddedRuntime("MOSS's coding agent over ACP", (spawn) => {
     expect(readFileSync(file, "utf8")).toBe("ok");
     // What it did to the file stands in the session's record.
     const did = w.host.history(r.sessionId).flatMap((x) => (x.type === "driver" && x.event.type === "agent_tool_call_update" && x.event["edits"] !== undefined ? [x.event["edits"]] : []));
-    expect(did).toEqual([[{ path: file, added: 1, removed: 0, change: "added" }]]);
+    expect(did).toEqual([[{ path: "fixed.txt", added: 1, removed: 0, change: "added" }]]);
     // The request went over ACP, and the transcript has it.
     const transcript = readFileSync(join(w.mossHome, r.transcript), "utf8");
     expect(transcript).toContain("session/request_permission");

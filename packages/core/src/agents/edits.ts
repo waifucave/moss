@@ -9,7 +9,7 @@
 // * Codex: each stretch its patch changed, with the call's start.
 // * OpenCode: the whole file before and after, with the call's end.
 import { readFile, stat } from "node:fs/promises";
-import { isAbsolute, resolve } from "node:path";
+import { isAbsolute, relative, resolve, sep } from "node:path";
 import type { HookCallbackMatcher } from "@waifucave/clover-agent-sdk";
 import { FILE_EDITS_MAX, FILE_EDIT_PATH_MAX, FILE_EDITS_PATHS_MAX, FileEdit } from "@waifucave/moss-protocol";
 import { z } from "zod";
@@ -20,12 +20,21 @@ const obj = (v: unknown): Obj | undefined => (v !== null && typeof v === "object
 const str = (v: unknown): string | undefined => (typeof v === "string" ? v : undefined);
 const text = (v: unknown): string | null | undefined => (typeof v === "string" ? v : v === null || v === undefined ? null : undefined);
 
+/** A path as the session's changes list it (`session.diff`): inside the session's folder by its place there, with `/` between; one
+ *  outside the folder as the agent wrote it. */
+export function placeOf(root: string, path: string): string {
+  if (!isAbsolute(path)) return path.replace(/^\.\//, "");
+  const at = relative(root, path);
+  return at === "" || at === ".." || at.startsWith(`..${sep}`) || isAbsolute(at) ? path : sep === "/" ? at : at.split(sep).join("/");
+}
+
 /** The edits as they are kept: nothing for a file whose lines stayed as they were, and bounded (they ride in a record that is stored
  *  and sent to every device). */
-function kept(edits: readonly FileEdit[]): FileEdit[] {
+function kept(root: string, edits: readonly FileEdit[]): FileEdit[] {
   const out: FileEdit[] = [];
   let room = FILE_EDITS_PATHS_MAX;
-  for (const e of edits) {
+  for (const raw of edits) {
+    const e = { ...raw, path: placeOf(root, raw.path) };
     if (e.change === undefined && e.added === 0 && e.removed === 0) continue;
     if (e.path === "" || e.path.length > FILE_EDIT_PATH_MAX || e.path.length > room || out.length >= FILE_EDITS_MAX) continue;
     room -= e.path.length;
@@ -46,7 +55,7 @@ function goneBy(rawOutput: unknown): string[] {
 
 /** What a finished call did to files, from the diffs in its ACP `content`. A file the call names as edited with no diff of it (one too
  *  large to send) stands with no numbers. Undefined: the call says nothing about files. */
-export function editsOfCall(call: { kind: string; fields: Obj }): FileEdit[] | undefined {
+export function editsOfCall(call: { kind: string; fields: Obj }, root: string): FileEdit[] | undefined {
   const content = Array.isArray(call.fields["content"]) ? (call.fields["content"] as unknown[]) : [];
   interface Seen { count: { added: number; removed: number } | undefined; pieces: number; fresh: boolean; gone: boolean; moved: boolean }
   const files = new Map<string, Seen>();
@@ -71,9 +80,9 @@ export function editsOfCall(call: { kind: string; fields: Obj }): FileEdit[] | u
   if (files.size === 0) {
     if (call.kind !== "edit" || !Array.isArray(call.fields["locations"])) return undefined;
     const named = new Set((call.fields["locations"] as unknown[]).flatMap((l) => { const p = str(obj(l)?.["path"]); return p === undefined ? [] : [p]; }));
-    return named.size === 0 ? undefined : kept([...named].map((p) => edit(p, undefined)));
+    return named.size === 0 ? undefined : kept(root, [...named].map((p) => edit(p, undefined)));
   }
-  return kept([...files].map(([path, f]) => edit(path, f.count, f.gone ? "deleted" : f.fresh ? "added" : f.moved ? "renamed" : undefined)));
+  return kept(root, [...files].map(([path, f]) => edit(path, f.count, f.gone ? "deleted" : f.fresh ? "added" : f.moved ? "renamed" : undefined)));
 }
 
 const WATCHED: Readonly<Record<string, string>> = { Edit: "file_path", Write: "file_path", NotebookEdit: "notebook_path" };
@@ -136,7 +145,7 @@ export class EditWatch {
       // No file here before or after: another environment holds it, and the call ran there.
       if (now === null) return {};
       const count = was.text === undefined || now === undefined ? undefined : countLines(was.text ?? "", now);
-      this.#keep(this.#done, file.id, kept([edit(was.path, count, was.text === null ? "added" : undefined)]));
+      this.#keep(this.#done, file.id, kept(this.root, [edit(was.path, count, was.text === null ? "added" : undefined)]));
       return {};
     }],
   };
@@ -153,7 +162,7 @@ export class EditWatch {
     if (call.kind !== "edit" || path === undefined) return undefined;
     const from = str(input?.["old_string"]);
     const to = str(input?.["new_string"]);
-    return kept([edit(path, from === undefined || to === undefined || from === "" || input?.["replace_all"] === true ? undefined : countLines(from, to))]);
+    return kept(this.root, [edit(path, from === undefined || to === undefined || from === "" || input?.["replace_all"] === true ? undefined : countLines(from, to))]);
   }
 }
 

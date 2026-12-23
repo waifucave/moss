@@ -252,7 +252,8 @@ export const FileDiffSummary = z.object({
 export type FileDiffSummary = z.infer<typeof FileDiffSummary>;
 
 /** One file a coding agent's call changed, as the engine counted it from the file's text before and after (`agents/edits.ts`).
- *  `path` as the agent wrote it. No numbers: the file was too large to count. Numbers and names only, never a text. */
+ *  `path`: its place in the session's folder, as `session.diff` lists it, or the path as the agent wrote it for a file outside.
+ *  No numbers: the file was too large to count. Numbers and names only, never a text. */
 export const FILE_EDIT_PATH_MAX = 1024;
 export const FileEdit = z.object({
   path: utf16(FILE_EDIT_PATH_MAX, 1),
