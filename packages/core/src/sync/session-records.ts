@@ -111,6 +111,8 @@ export class SessionRecordSync {
   readonly #pushing = new Map<string, Set<Promise<void>>>();
   /** One catch-up per peer at a time; a call while one runs is one more run after it, however many calls came. */
   readonly #catching = new Map<string, { run: Promise<number>; again?: Promise<number> }>();
+  /** The computers asked again since their link came up (`#askBack`). */
+  readonly #askedBack = new Set<string>();
   /** The computers whose first catch-up this engine start has logged (`first sync with … done`). */
   readonly #firstSynced = new Set<string>();
   /** Per peer, sessions whose push needs a resend from history. */
@@ -138,6 +140,7 @@ export class SessionRecordSync {
     this.#offs.push(mountSyncStreams(t, PREFIX, {
       heads: ({ streams: names }, from) => {
         this.#mustBeComputer(from);
+        if (names === undefined) this.#askBack(from);
         const heads: Record<string, { seq: number; epoch: number }> = {};
         for (const v of o.host.list()) {
           if (AGENT_STREAM_ID.test(v.id)) continue;
@@ -174,7 +177,7 @@ export class SessionRecordSync {
     }));
     // A link coming up: catch up from that computer, and offer it what this one writes.
     const up = new Set<string>();
-    this.#offs.push(t.watch((v) => {
+    const linked = (v: { peer: string; up: boolean }) => {
       if (v.up && !up.has(v.peer)) {
         up.add(v.peer);
         if (this.#isComputer(v.peer)) {
@@ -188,8 +191,11 @@ export class SessionRecordSync {
           }, (e: unknown) => this.#log(`catching up from ${v.peer}: ${errText(e)}`));
           void this.#sendAllLate();
         }
-      } else if (!v.up) up.delete(v.peer);
-    }));
+      } else if (!v.up) { up.delete(v.peer); this.#askedBack.delete(v.peer); }
+    };
+    this.#offs.push(t.watch(linked));
+    // At a start the link is often up before this is: that computer is caught up from now, not when its link next drops.
+    queueMicrotask(() => { if (!this.#closed) for (const l of t.links()) linked(l); });
     // What an earlier run set aside and couldn't deliver goes now (when the writer is reachable).
     queueMicrotask(() => void this.#sendAllLate());
     // And when the computer a session names as running it changes (the lease moved, a hand-back): this computer's copy
@@ -210,6 +216,14 @@ export class SessionRecordSync {
       if (o.host.earlier(v.id).some((e) => e.delivered === undefined)) void this.#sendLate(v.id);
     });
     if (offWatch) this.#offs.push(offWatch);
+  }
+
+  /** A computer that asks for every session's head has its sessions up now. It may not have had when this one asked (both
+   *  starting), and answered with none: asked once more, once per link. */
+  #askBack(peer: string): void {
+    if (this.#askedBack.has(peer)) return;
+    this.#askedBack.add(peer);
+    void this.catchUpFrom(peer).catch((e: unknown) => this.#log(`catching up from ${peer}: ${errText(e)}`));
   }
 
   /** Every session's set-aside records the writer doesn't have yet (at start, and when a link comes up). */
