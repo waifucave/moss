@@ -25,6 +25,11 @@ on:
         description: "Only MOSS's own scenes whose name starts with this (for example settings-screen), light and dark, both sizes drawn and the usual size printed: the other jobs and the README's pictures are left out"
         type: string
         default: ""
+      systems:
+        description: "With scenes: the runners that draw them. mac (the default), or others: a Linux and a Windows runner in place of the Mac, for how the page looks there"
+        type: choice
+        options: [mac, others]
+        default: mac
       app_from:
         description: "With scenes: draw this head's scenes with the app of this earlier commit (its apps/moss/src, packages and plugins), for a picture of how it was before"
         type: string
@@ -76,7 +81,7 @@ env:
 jobs:
   moss:
     name: pictures · moss ${{ matrix.part }}
-    if: ${{ !inputs.galleries_only }}
+    if: ${{ !inputs.galleries_only && inputs.systems != 'others' }}
     runs-on: macos-latest
     # Every scene in light and dark at three sizes is more than one run's twenty minutes: three share them.
     strategy:
@@ -173,6 +178,50 @@ jobs:
           bash -c "$PRINT_PICTURES" _ "$RUNNER_TEMP/pictures/moss" moss-usual '-usual\.png$'
           bash -c "$PRINT_PICTURES" _ "$RUNNER_TEMP/pictures/moss" moss-narrow '-narrow\.png$'
           bash -c "$PRINT_PICTURES" _ "$RUNNER_TEMP/pictures/moss" moss-wide '-wide\.png$'
+
+  # The same scenes on Linux and Windows (`systems: others`): their fonts, their scroll bars, and a page under a title bar of the system's own
+  # (which an offscreen window doesn't draw).
+  moss-others:
+    name: pictures · moss on ${{ matrix.runner }}
+    if: ${{ inputs.scenes != '' && inputs.systems == 'others' }}
+    runs-on: ${{ matrix.runner }}
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [ubuntu-24.04, windows-latest]
+    timeout-minutes: 30
+    env:
+      MOSS_PINNED_BUN: "0"
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version-file: .bun-version
+      - name: A display, and Chromium's sandbox (Linux)
+        if: runner.os == 'Linux'
+        run: |
+          bash scripts/ci/apt-retry.sh update -qq && bash scripts/ci/apt-retry.sh install -y -qq --no-install-recommends xvfb xauth
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+      - name: Install dependencies
+        run: bun install --frozen-lockfile
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      - name: Electron for MOSS
+        working-directory: apps/moss
+        run: |
+          pkg="$(bun -e 'const { createRequire } = require("node:module"); console.log(require("node:path").dirname(createRequire(process.cwd() + "/package.json").resolve("electron/package.json")).replaceAll("\\", "/"))')"
+          [ -f "$pkg/path.txt" ] || node "$pkg/install.js" || node "$pkg/install.js"
+      - name: Render the scenes
+        working-directory: apps/moss
+        env:
+          MOSS_RENDER_SCENES: ${{ inputs.scenes }}
+        run: ${{ runner.os == 'Linux' && 'xvfb-run -a ' || '' }}bun run scripts/render.ts "$RUNNER_TEMP/pictures/moss"
+      - name: Print the pictures (usual size)
+        if: ${{ !cancelled() }}
+        run: bash -c "$PRINT_PICTURES" _ "$RUNNER_TEMP/pictures/moss" moss-${{ runner.os }} '-usual\.png$'
 
       # Last, so a failure still printed what was drawn: four pictures, none over 400 KB, no leak in their words, the render ok.
       - name: The README's pictures are clean

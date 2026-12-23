@@ -756,7 +756,7 @@ export function scenesFor(only: string | undefined): readonly Scene[] {
     const go = { bot: "luna", panel: false, strip: false };
     const all: Scene[] = [
       // The first picture waits for the start page to have left.
-      { name: "sidebar-chat", go, run: `(async () => { for (let i = 0; i < 80 && document.getElementById("moss-start"); i++) await new Promise((r) => setTimeout(r, 100)); })()` },
+      { name: "sidebar-chat", go, run: `(async () => { for (const id of ["luna", "juniper", "tansy"]) window.moss.pinBot(id, false); for (let i = 0; i < 80 && document.getElementById("moss-start"); i++) await new Promise((r) => setTimeout(r, 100)); })()` },
       { name: "sidebar-name", go, hover: '[data-bot-row="alpha"]' },
       { name: "sidebar-find", go, press: "[data-find-open]" },
       { name: "sidebar-new", go, press: '[aria-label="New bot"]' },
@@ -766,9 +766,12 @@ export function scenesFor(only: string | undefined): readonly Scene[] {
       { name: "sidebar-panel", go: { ...go, panel: true } },
       { name: "sidebar-plugins", go: { page: "plugins", strip: false } },
       { name: "sidebar-titled", go: { ...go, os: "other" }, hover: '[data-bot-row="ember"]' },
+      { name: "sidebar-two", go: { ...go, crowd: 2 } },
+      { name: "sidebar-thirty", go: { ...go, crowd: 30 }, run: `(() => { const l = document.querySelector(".rows"); l.scrollTop = (l.scrollHeight - l.clientHeight) / 2; })()` },
       { name: "sidebar-contrast", go, media: { "prefers-contrast": "more" } },
       { name: "sidebar-forced", go, media: { "forced-colors": "active" }, hover: '[data-bot-row="alpha"]' },
       { name: "sidebar-large", go, zoom: 1.75, hover: '[data-bot-row="tansy"]' },
+      { name: "sidebar-pinned", go, run: `(async () => { for (const id of ["luna", "juniper", "tansy"]) window.moss.pinBot(id, true); await new Promise((r) => setTimeout(r, 600)); if (!document.querySelector("[data-bot-line]")) throw new Error("no line under the pinned bots"); })()` },
     ];
     return all.filter((x) => x.name.startsWith(only));
   }
