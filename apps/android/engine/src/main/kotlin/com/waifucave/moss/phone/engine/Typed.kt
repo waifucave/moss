@@ -240,7 +240,7 @@ object Typed {
     }
 
     fun options(o: COptions) = BackendOptions(
-        o.backend, o.known, o.models.map { ModelOption(it.id, it.name, it.efforts, it.defaultEffort, variant(it.variantOf)) }, o.defaultModel, o.defaultEffort,
+        o.backend, o.known, o.models.map { ModelOption(it.id, it.name, it.efforts, it.defaultEffort, variant(it.variantOf), it.endsOn) }, o.defaultModel, o.defaultEffort,
     )
 
     fun recent(r: CRecent) = RecentStart(
@@ -254,12 +254,12 @@ object Typed {
         commands = o.commands.map { PluginCommand(it.name, it.description) },
         efforts = o.efforts, effort = o.effort,
         modes = o.modes.map { ComposerMode(it.option, it.id, it.name, it.selected) },
-        models = o.models.map { ModelChoice(it.id, it.name, it.efforts, variant(it.variantOf), it.shortName, it.usual) }, model = o.model,
+        models = o.models.map { ModelChoice(it.id, it.name, it.efforts, variant(it.variantOf), it.shortName, it.usual, it.endsOn) }, model = o.model,
         files = o.files != null, fileLimit = o.files?.maxBytes, fileCount = o.files?.perMessage?.toInt(),
     )
 
     /** The signed-in models a session (or a new bot) may use. */
-    fun choices(m: CModels): List<ModelChoice> = m.models.filter { it.signedIn }.map { ModelChoice(it.id, it.name, it.efforts, variant(it.variantOf)) }
+    fun choices(m: CModels): List<ModelChoice> = m.models.filter { it.signedIn }.map { ModelChoice(it.id, it.name, it.efforts, variant(it.variantOf), endsOn = it.endsOn) }
 
     fun newBot(m: CModels): NewBotOptions {
         val c = choices(m)

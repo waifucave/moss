@@ -17,7 +17,7 @@ import { SettingsFrame, type SettingsTab } from "../../../../../plugins/moss/plu
 import { AttachRow } from "../../../../../plugins/moss/plugins/settings/client/SettingsModal";
 import { BOT_TAB_ICONS, IconPlugin } from "../../../../../plugins/moss/plugins/settings/client/icons";
 import { Card, Pending, Waiting } from "../settings/card";
-import type { BotEdit, BotFace, BotRecordRow, BotRow, BotSetting, MemoryFileRow, ModelRow } from "../../shared/view";
+import { modelRowText, type BotEdit, type BotFace, type BotRecordRow, type BotRow, type BotSetting, type MemoryFileRow, type ModelRow } from "../../shared/view";
 
 /** MOSS's own tabs of a bot's panel, in their order: the face first (where every open starts), the rest as the page had them. */
 export const BOT_TABS = ["face", "model", "visual-answers", "instructions", "memory", "archive"] as const;
@@ -240,7 +240,7 @@ function ModelRows(props: { rec: BotRecordRow; models: ModelRow[] | "waiting" | 
             options={[
               { value: "", label: "Your default model" },
               ...(rec.model !== undefined && !models.some((m) => m.id === rec.model) ? [{ value: rec.model, label: rec.model }] : []),
-              ...models.filter((m) => m.variantOf === undefined).map((m) => ({ value: m.id, label: `${m.title} · ${m.provider}${m.ready ? "" : " (not signed in)"}` })),
+              ...models.filter((m) => m.variantOf === undefined).map((m) => ({ value: m.id, label: modelRowText(m) })),
             ]}
           />
           </div>
