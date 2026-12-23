@@ -159,6 +159,13 @@ describe("the gallery", () => {
     }
   });
 
+  test("it is drawn with every stylesheet the shell lists", () => {
+    const shell = join(import.meta.dir, "..");
+    const listed = (JSON.parse(readFileSync(join(shell, "moss.json"), "utf8")) as { client: { css: string[] } }).client.css;
+    const main = readFileSync(join(shell, "gallery/main.tsx"), "utf8");
+    expect(listed.filter((file) => !main.includes(`import "../${file}";`))).toEqual([]);
+  });
+
   test("no story failed, and nothing logged an error", () => {
     expect([...root!.querySelectorAll("[data-story-error]")].map((e) => e.getAttribute("data-story-error"))).toEqual([]);
     expect(errors).toEqual([]);

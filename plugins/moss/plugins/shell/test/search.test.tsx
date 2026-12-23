@@ -9,7 +9,7 @@ import { afterEach, describe, expect, test } from "bun:test";
 import { useEffect } from "react";
 import type { EntryComponent } from "../client/local";
 import { onMac } from "../client/panel-keys";
-import { LEAST_ROOM, roomAbove } from "../client/SearchLayer";
+import { freeRoom, LEAST_ROOM } from "../client/SearchLayer";
 import { PACE } from "../client/SearchWindow";
 import { Shell, type ShellStart } from "../client/Shell";
 
@@ -182,7 +182,7 @@ describe("the search window", () => {
     await type("tide-", 30);
     expect(rows()).toEqual(["tide-chart.png", "tide-notes.md"]);
     await key("Enter");
-    expect(shows()).toBe('library:{"item":"f1"}');
+    expect(shows()).toBe('library:{"item":"f1","title":"Library"}');
     await key("k", mod());
     await type("tide-notes", 30);
     await key("Enter");
@@ -198,12 +198,14 @@ describe("the search window", () => {
     expect(box()).toBeNull();
   });
 
-  test("while a card is in view the search ends above it, and with no room there it lies over the window", () => {
-    // Only what the frames' places are matters here, so the window is stood in for.
-    const frames = (...at: [top: number, height: number][]) => ({ querySelectorAll: () => at.map(([top, height]) => ({ getBoundingClientRect: () => ({ top, height, width: height, bottom: top + height }) })) }) as unknown as Element;
-    expect(roomAbove(frames([500, 100], [610, 30], [0, 0]), 53)).toBe(500 - 53 - 12);
-    expect(roomAbove(frames([53 + LEAST_ROOM, 400]), 53)).toBeUndefined();
-    expect(roomAbove(frames(), 53)).toBeUndefined();
+  test("while a card is in view the search has the free part above or below it, and with neither tall enough it lies over the window", () => {
+    // Only where the frames stand matters here, so the window is stood in for.
+    const window = (...at: [top: number, height: number][]) => ({ querySelectorAll: () => at.map(([top, height]) => ({ closest: () => null, getBoundingClientRect: () => ({ top, height, width: height, bottom: top + height }) })) }) as unknown as Element;
+    expect(freeRoom(window([500, 100], [610, 30], [0, 0]), 53, 790)).toEqual({ top: 53, height: 500 - 53 - 12 });
+    // Pinned under the bar.
+    expect(freeRoom(window([60, 100], [170, 30]), 53, 790)).toEqual({ top: 212, height: 790 - 212 });
+    expect(freeRoom(window([53 + LEAST_ROOM, 400]), 53, 790)).toBeUndefined();
+    expect(freeRoom(window(), 53, 790)).toBeUndefined();
   });
 });
 
