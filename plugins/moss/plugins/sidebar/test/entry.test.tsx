@@ -191,7 +191,7 @@ describe("the sidebar entry", () => {
     const { core } = await mount(undefined, { list: async () => [row, s("old-1", { kind: "coding", root: "home/Studio/projects/moss", title: "Put away", archived: true })] });
     fireEvent.contextMenu(document.querySelector(`[data-session="${row.id}"]`)!);
     await act(() => settle());
-    expect([...document.querySelectorAll("[role=menuitem]")].map((e) => e.querySelector(".cl-menu__label")!.textContent)).toEqual(["Open pull request", "Open in", "Pin", "Rename", "Permissions", "Copy", "Archive", "Delete…"]);
+    expect([...document.querySelectorAll("[role=menuitem]")].map((e) => e.querySelector(".cl-menu__label")!.textContent)).toEqual(["Open pull request", "Open in", "Pin", "Rename", "Label", "Permissions", "Copy", "Archive", "Delete…"]);
     // A row with more to it has a menu of its own.
     fireEvent.click(screen.getByRole("menuitem", { name: "Copy" }));
     expect([...document.querySelectorAll("[data-second] [role=menuitem]")].map((e) => e.textContent)).toEqual(["Session ID", "Branch name"]);
@@ -242,6 +242,28 @@ describe("the sidebar entry", () => {
     expect(await openMenu("old-1")).toEqual(["Open in", "Copy", "Put back", "Delete…"]);
     fireEvent.click(screen.getByRole("menuitem", { name: "Put back" }));
     expect(asked(core)).toEqual([["session.organize", { id: "old-1", edit: { archived: false } }]]);
+  });
+
+  test("a label gathers the sessions that share one, before the folders; the menu sets one of the others', a new one, or none", async () => {
+    const root = "home/Studio/projects/moss";
+    const { core } = await mount(undefined, { list: async () => [
+      s("plain", { kind: "coding", root, title: "Plain" }), s("w1", { kind: "coding", root, title: "One", label: "Waiting" }), s("w2", { kind: "coding", root: "home/Studio/other", title: "Two", label: "Waiting" }),
+      s("d", { kind: "coding", root, title: "Three", label: "Done" }), s("p", { kind: "coding", root, title: "Four", label: "Done", pinned: true }),
+    ] });
+    const groups = [...document.querySelectorAll(".cl-sidebar__project")].map((g) => [g.querySelector(".cl-sidebar__project-name")!.textContent, ...[...g.querySelectorAll("[data-session]")].map((r) => (r as HTMLElement).dataset.session)]);
+    expect(groups).toEqual([["Pinned", "p"], ["Done", "d"], ["Waiting", "w1", "w2"], ["moss", "plain"]]);
+    expect(screen.queryByRole("button", { name: /New session in Waiting/ })).toBeNull();
+    const labels = async (id: string) => { await openMenu(id); fireEvent.click(screen.getByRole("menuitem", { name: /^Label/ })); return [...document.querySelectorAll("[data-second] .cl-menu__label")].map((e) => e.textContent); };
+    expect(await labels("plain")).toEqual(["Done", "Waiting", "New label…"]);
+    fireEvent.click([...document.querySelectorAll("[data-second] .cl-menu__label")].find((e) => e.textContent === "Waiting")!);
+    expect(await labels("w1")).toEqual(["Done", "Waiting", "New label…", "No label"]);
+    fireEvent.click(screen.getByText("No label"));
+    await labels("plain");
+    fireEvent.click(screen.getByText("New label…"));
+    const field = screen.getByRole("textbox", { name: "A label for Plain" });
+    fireEvent.change(field, { target: { value: "Later " } });
+    fireEvent.keyDown(field, { key: "Enter" });
+    expect(asked(core)).toEqual([["session.organize", { id: "plain", edit: { label: "Waiting" } }], ["session.organize", { id: "w1", edit: { label: null } }], ["session.organize", { id: "plain", edit: { label: "Later" } }]]);
   });
 
   test("a session started by another in the same folder stands under it, one step in; one whose starter isn't there stays where it is", async () => {

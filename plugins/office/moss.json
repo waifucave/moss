@@ -323,6 +323,44 @@
           "pps"
         ],
         "component": "SlidesView"
+      },
+      {
+        "spot": "file.edit",
+        "id": "edit-documents",
+        "title": "Documents",
+        "extensions": [
+          "docx",
+          "doc",
+          "odt"
+        ],
+        "makes": "docx",
+        "component": "DocumentsEdit"
+      },
+      {
+        "spot": "file.edit",
+        "id": "edit-sheets",
+        "title": "Sheets",
+        "extensions": [
+          "xlsx",
+          "xls",
+          "ods",
+          "xlsb"
+        ],
+        "makes": "xlsx",
+        "component": "SheetsEdit"
+      },
+      {
+        "spot": "file.edit",
+        "id": "edit-slides",
+        "title": "Slides",
+        "extensions": [
+          "pptx",
+          "ppt",
+          "pot",
+          "pps"
+        ],
+        "makes": "pptx",
+        "component": "SlidesEdit"
       }
     ]
   }

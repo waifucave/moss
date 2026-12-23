@@ -1,7 +1,7 @@
 // The library's page beside the real editors (`file.view`) and with a page a session made, in the packaged app: files put in a coding
 // session's outputs folder, pressed in the library, shown there and left on disk as they were.
 import { createHash } from "node:crypto";
-import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { fail, layerDocs, treeDocs, until, type ExampleCtx } from "./example-steps";
 import { dumpFrames } from "./ui-steps";
@@ -71,4 +71,26 @@ export async function showsInLibrary(ctx: ExampleCtx, session: string, plugin: s
     said.push("its source shows in its place");
   }
   return said.join("; ");
+}
+
+/** New, from the library's page: a sheet saved once lies in the person's own folder, and is listed as theirs. The page is up. */
+export async function makesInLibrary(ctx: ExampleCtx): Promise<string> {
+  const own = `${ctx.home}-library`;
+  if (existsSync(own)) fail(`${own} is there before anything was saved`);
+  await press(ctx, "New", ".cl-library__new button", "New");
+  await press(ctx, "Sheets in the New menu", "[role=menuitem]", "Sheets");
+  const editor = await until("the new sheet's editor", 240_000, async () => {
+    for (const d of await layerDocs(ctx.cdp, "office")) if ((await ctx.cdp.evaluate(d.session, "!!document.querySelector('[data-office-panel=gridcraft][data-office-state=ready] [data-office-save]:not([disabled])')").catch(() => false)) === true) return d.session;
+    return undefined;
+  }, () => dumpFrames(ctx.cdp));
+  await shot(ctx, "library-new");
+  if (existsSync(own)) fail("the folder was made before the first save");
+  const file = join(own, "Untitled sheet.xlsx");
+  const at = await ctx.cdp.centerOf(editor, "[data-office-save]");
+  if (at === undefined) return fail("the new sheet has no Save");
+  await ctx.cdp.click(editor, at.x, at.y);
+  await until("the saved sheet on disk", 60_000, async () => (existsSync(file) ? true : undefined), async () => String(await ctx.cdp.evaluate(editor, "document.body.innerText.slice(0, 300)").catch(() => "no answer")));
+  await press(ctx, "the saved sheet in the list", ".cl-library__file", "Untitled sheet.xlsx");
+  if (readFileSync(file).subarray(0, 2).toString() !== "PK") fail("what was saved isn't a workbook");
+  return `New: Sheets saved ${readFileSync(file).length} bytes as "Untitled sheet.xlsx" in the person's own folder, made at that save, and the library lists it`;
 }

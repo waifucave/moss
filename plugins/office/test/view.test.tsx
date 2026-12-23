@@ -34,7 +34,7 @@ function mount(app = "wordcraft", state: "ready" | "absent" = "ready") {
   let pick!: (id: string) => void;
   const api = fakeApi({
     pluginId: "office",
-    downloads: { status: async () => ({ state, size: 1, ...(state === "ready" ? { base: "/_x/office/wordcraft/" } : {}) }), list: async () => [], fetch: async () => ({ base: "/" }), program: (async () => { throw new Error("no"); }) as never, import: (async () => ({})) as never },
+    downloads: { status: async () => ({ state, size: 1, ...(state === "ready" ? { base: "/_x/office/wordcraft/" } : {}) }), list: async () => [], fetch: async () => ({ base: "/" }), program: (async () => { throw new Error("no"); }) as never, import: (async () => ({})) as never, read: (async () => { throw new Error("no"); }) as never },
     host: { call: async (m: string) => { calls.push(m); return {} as never; }, on: () => { calls.push("on"); return () => undefined; } },
   });
   function Beside() {

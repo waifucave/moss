@@ -14,6 +14,7 @@ const UI_SPOT_LABELS: Readonly<Record<string, string>> = {
   "file.preview": "File preview",
   "file.open": "Open files",
   "file.view": "Show files",
+  "file.edit": "Edit files",
   "conversation.message": "Message look",
   "conversation.message.extra": "Message look",
   "conversation.message.action": "Message action",

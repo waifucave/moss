@@ -2051,6 +2051,100 @@
       }
     },
     {
+      "name": "file.edit",
+      "shape": "list",
+      "declaredBy": "file-view",
+      "botsOffer": false,
+      "needs": [
+        "files"
+      ],
+      "doc": "An editor for a file of the person's own outside a session (the library's New, and a file made there): `extensions` are the ones it opens, `makes` the one a new file gets, `title` its name in the New menu. `path` is the file's tree path; none for a new one, which is not written before its first save: `onPlace(id, ask, extension)` then asks where, and `place` answers with the same `ask` (no `path`: not saved, and the page said why). `onState(id, { dirty })` says whether it holds changes that aren't saved.",
+      "fields": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "title": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "en": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "en"
+                ],
+                "additionalProperties": {
+                  "type": "string"
+                }
+              }
+            ]
+          },
+          "extensions": {
+            "minItems": 1,
+            "maxItems": 64,
+            "type": "array",
+            "items": {
+              "type": "string",
+              "pattern": "^[a-z0-9][a-z0-9+_-]{0,15}$"
+            }
+          },
+          "makes": {
+            "type": "string",
+            "pattern": "^[a-z0-9][a-z0-9+_-]{0,15}$"
+          }
+        },
+        "required": [
+          "title",
+          "extensions"
+        ]
+      },
+      "props": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "extension": {
+            "type": "string"
+          },
+          "path": {
+            "type": "string"
+          },
+          "place": {
+            "type": "object",
+            "properties": {
+              "ask": {
+                "type": "number"
+              },
+              "path": {
+                "type": "string"
+              },
+              "name": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "ask"
+            ]
+          },
+          "onPlace": {},
+          "onState": {}
+        },
+        "required": [
+          "id",
+          "extension",
+          "onPlace",
+          "onState"
+        ]
+      }
+    },
+    {
       "name": "island.tab",
       "shape": "list",
       "declaredBy": "island",

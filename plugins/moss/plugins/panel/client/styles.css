@@ -993,6 +993,43 @@ button.cl-session__row[aria-current="true"] {
   border-left: 1px solid var(--moss-color-hairline);
 }
 
+.cl-library__beside[data-editing] {
+  flex-basis: 66%;
+  max-width: none;
+}
+
+.cl-library__naming {
+  flex: 1 1 0;
+  min-width: 0;
+  height: 28px;
+  padding: 0 8px;
+  border: 1px solid var(--moss-color-hairline);
+  border-radius: var(--moss-radius-medium);
+  background: transparent;
+  color: var(--moss-color-text);
+  font: inherit;
+}
+
+.cl-library__leaving {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px 12px;
+  border-radius: var(--moss-radius-medium);
+  background: var(--moss-color-control);
+}
+
+.cl-library__new {
+  position: relative;
+  flex: none;
+}
+
+.cl-library__new > button.cl-library__act {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
 .cl-library__beside-head {
   display: flex;
   align-items: center;

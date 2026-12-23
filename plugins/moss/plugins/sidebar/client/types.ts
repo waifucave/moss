@@ -93,6 +93,8 @@ export interface SidebarSession {
   /** Its folder is on this computer. */
   here?: boolean;
   pinned?: boolean;
+  /** The person's own word for it: it stands with the others that have it. */
+  label?: string;
   archived?: boolean;
   /** Its environment can't be reached now. */
   offline?: boolean;
@@ -182,7 +184,7 @@ export interface SidebarProps {
   sessionMenu?: {
     onWindow?: (id: string) => void;
     onOpenPr?: (id: string, url: string) => void;
-    onOrganize?: (id: string, edit: { title: string } | { pinned: boolean } | { archived: boolean }) => void;
+    onOrganize?: (id: string, edit: { title: string } | { pinned: boolean } | { label: string | null } | { archived: boolean }) => void;
     onCopy?: (text: string) => void;
     onDelete?: (id: string) => void;
     /** Shows a session's folder on this computer. */

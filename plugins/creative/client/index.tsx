@@ -5,6 +5,7 @@ import { MossIcon, useEntry, useHoldAwake, useRestartFrame, useTabTitle, usePlug
 import { aboutSize, appById, appForMediaType, baseName, creditOf, type AppId, type CreativeApp } from "../shared/apps";
 import { findBundled } from "../../../vendor/craft/bundle";
 import { appearanceOf, editorTheme } from "../../../vendor/craft/host-theme";
+import { EditPlace, type EditProps } from "../../../vendor/craft/edit";
 import { FileView, onlyLooks, type ViewProps } from "../../../vendor/craft/view";
 import quietEditors from "../../../vendor/craft/quiet/editors.json";
 import { CreativeToolbar } from "./toolbar";
@@ -19,8 +20,9 @@ type PanelProps = { props?: { app?: string; documentId?: string; usedLast?: bool
 const mb = (n: number) => (n / 1_000_000).toFixed(1);
 
 /** One panel: the download card until its editor is there, then a slim header above the editor's canvas. */
-export function CreativePanel({ app, documentId, usedLast, session, editor }: { app: CreativeApp; documentId?: string; usedLast?: boolean; session?: string; editor?: EditorLike }) {
-  const api = usePluginApi();
+export function CreativePanel({ aside, app, documentId, usedLast, session, editor }: { /** A file of the person's own (`file.edit`): where its saves go, and what hears of unsaved changes. */ aside?: { place: EditPlace; onDirty(dirty: boolean): void }; app: CreativeApp; documentId?: string; usedLast?: boolean; session?: string; editor?: EditorLike }) {
+  const own = usePluginApi();
+  const api = useMemo(() => (aside === undefined ? own : aside.place.api(own)), [own, aside?.place]);
   const restart = useRestartFrame();
   const ed = useMemo<EditorLike>(() => editor ?? editorFor(app, restart), [editor, app, restart]);
   const tokens = useTokens();
@@ -29,7 +31,7 @@ export function CreativePanel({ app, documentId, usedLast, session, editor }: { 
     // PdfCraft's craft-theme (its newer craft-libs rev) has no surface.control token: the pin is left out there.
     ed.setTheme?.(editorTheme(tokens, app.id === "pdfcraft" ? { controlPin: null } : {}));
   }, [app, ed, tokens]);
-  const ctl = useMemo(() => new PanelController({ api, app, documentId, ...(session !== undefined ? { session } : {}), editor: ed, ...(app.bundled ? { bundle: () => findBundled(app, pluginId) } : {}) }), [api, app, ed, pluginId]);
+  const ctl = useMemo(() => new PanelController({ api, app, documentId, ...(session !== undefined ? { session } : {}), ...(aside !== undefined ? { aside: true as const } : {}), editor: ed, ...(app.bundled ? { bundle: () => findBundled(app, pluginId) } : {}) }), [api, app, ed, pluginId]);
   useEffect(() => ctl.setFront(usedLast !== false), [ctl, usedLast]);
   useEffect(() => ctl.setSession(session), [ctl, session]);
   const [view, setView] = useState<PanelView>(ctl.view);
@@ -49,6 +51,7 @@ export function CreativePanel({ app, documentId, usedLast, session, editor }: { 
   }, [ed]);
   // The shell's "Close X? It has changes that aren't saved" follows the shown document's own report.
   useTabTitle(view.name ?? (view.editor === "ready" ? `Untitled ${app.untitled.toLowerCase()}` : undefined));
+  useEffect(() => aside?.onDirty(view.dirty), [view.dirty]);
   useHoldAwake(view.dirty);
 
   const started = view.fetched === "ready" && view.editor !== "idle";
@@ -111,9 +114,9 @@ function Header({ app, view, ctl }: { app: CreativeApp; view: PanelView; ctl: Pa
         {view.dirty ? <span className="creative__dot" aria-label="Unsaved changes" title="Unsaved changes" data-creative-dirty="" /> : null}
       </div>
       <div className="creative__actions">
-        <button type="button" disabled={!ready} onClick={() => void ctl.open()} title="Open…" aria-label="Open…"><MossIcon name="folder-open" size={18} /></button>
+        {view.aside === true ? null : <button type="button" disabled={!ready} onClick={() => void ctl.open()} title="Open…" aria-label="Open…"><MossIcon name="folder-open" size={18} /></button>}
         {app.inPlace.length > 0 ? <button type="button" disabled={!ready} onClick={() => void ctl.save()} data-creative-save="" title="Save" aria-label="Save"><MossIcon name="save" size={18} /></button> : null}
-        <button type="button" disabled={!ready} onClick={() => void ctl.saveAs()} data-creative-save-as="" title="Save as…" aria-label="Save as…"><MossIcon name="save-as" size={18} /></button>
+        <button type="button" disabled={!ready} onClick={() => void ctl.saveAs()} data-creative-save-as="" {...(view.aside === true && app.inPlace.length === 0 ? { title: "Save", "aria-label": "Save" } : { title: "Save as…", "aria-label": "Save as…" })}><MossIcon name={view.aside === true && app.inPlace.length === 0 ? "save" : "save-as"} size={18} /></button>
         {app.exports.length > 0 ? <button type="button" disabled={!ready} onClick={() => void ctl.saveAs(undefined, "export")} data-creative-export="" title="Export…" aria-label="Export…"><MossIcon name="export-file" size={18} /></button> : null}
       </div>
       {view.busy !== undefined || view.note !== undefined ? (
@@ -366,3 +369,40 @@ const viewFor = (id: AppId) => {
 export const PdfView = viewFor("pdfcraft");
 export const VectorView = viewFor("vectorcraft");
 export const DesignView = viewFor("figcraft");
+
+/** A file of the person's own, in no session (`file.edit`): the panel's editor, with its first save where the page says. */
+export function CreativeEdit({ app, props, editor }: { app: CreativeApp; props: EditProps; editor?: EditorLike }) {
+  const api = usePluginApi();
+  const latest = useRef(props);
+  latest.current = props;
+  const place = useMemo(() => new EditPlace(() => latest.current, (ext) => !app.inPlace.includes(ext)), [props.id]);
+  useEffect(() => place.given(props.place), [place, props.place]);
+  useEffect(() => () => place.end(), [place]);
+  const aside = useMemo(() => ({ place, onDirty: (dirty: boolean) => { if (!dirty) place.saved(); latest.current.onState?.(latest.current.id, { dirty }); } }), [place]);
+  const documentId = useMemo(() => crypto.randomUUID(), [props.id]);
+  const [why, setWhy] = useState<string | undefined>(undefined);
+  // The file, or after the editor had to start again the one this document was saved as.
+  const at = useMemo(() => props.path ?? props.place?.path, [props.id]);
+  useEffect(() => {
+    setWhy(undefined);
+    if (at === undefined) return;
+    api.host.call<{ unsaved?: string; failed?: string }>("open", { path: at, app: app.id, documentId, discard: true }).then((r) => { if (r.failed !== undefined) setWhy(r.failed); }, (e: unknown) => setWhy(e instanceof Error ? e.message : String(e)));
+  }, [at, documentId]);
+  return (
+    <>
+      {why !== undefined ? <p className="creative__line creative__line--error" role="alert">{at === undefined ? why : `${baseName(at)} wasn't opened: ${why}`}</p> : null}
+      <CreativePanel key={props.id} aside={aside} app={app} documentId={documentId} {...(editor !== undefined ? { editor } : {})} />
+    </>
+  );
+}
+
+const editFor = (id: AppId) => {
+  const app = appById(id)!;
+  return function Edit({ props }: { props: EditProps }) {
+    return <CreativeEdit app={app} props={props} />;
+  };
+};
+
+export const PdfEdit = editFor("pdfcraft");
+export const VectorEdit = editFor("vectorcraft");
+export const DesignEdit = editFor("figcraft");

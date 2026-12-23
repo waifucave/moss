@@ -11,9 +11,10 @@ import { join } from "node:path";
 import { z } from "zod";
 import { ReplyFile, SessionId, type LibraryItem, type LibraryKind, type SessionView } from "@waifucave/moss-protocol";
 import { sessionLogPath } from "../ids";
-import { placesOf, type Moved, type Named } from "../named-files";
+import { OWN, placesOf, type Moved, type Named } from "../named-files";
 import { outdirPath } from "../outdir";
 import { libraryKind } from "./kinds";
+import { ownFiles } from "./own";
 
 /** A file shown in the conversation, by its place there; `path` as it is written, `on` the computer a tree path names. */
 const Shown = z.object({ seq: z.number().int().nonnegative(), n: z.number().int().positive(), name: z.string().min(1).max(255), at: z.number().finite(), size: z.number().int().nonnegative().optional(), path: z.string().max(4_096), on: z.string().max(200).optional() });
@@ -26,11 +27,11 @@ const Known = z.object({
   shown: z.array(Shown), outputs: z.array(Made).optional(),
 });
 type Known = z.infer<typeof Known>;
-const Saved = z.object({ v: z.literal(1), sessions: z.record(z.string(), Known) });
+const Saved = z.object({ v: z.literal(1), sessions: z.record(z.string(), Known), /** The person's own files, by environment. */ own: z.record(z.string(), z.array(Made)).optional() });
 
 /** What a computer answers another about the outputs of sessions it keeps (the link's `session.made`). */
-export const MadeAsk = z.object({ sessions: z.array(SessionId).min(1).max(200) });
-export const MadeAnswer = z.object({ made: z.record(z.string(), z.array(Made).max(1_000)) });
+export const MadeAsk = z.object({ sessions: z.array(SessionId).max(200), /** And the person's own files there. */ own: z.literal(true).optional() });
+export const MadeAnswer = z.object({ made: z.record(z.string(), z.array(Made).max(1_000)), own: z.array(Made).max(1_000).optional() });
 const OUTPUTS_MAX = 1_000;
 const ASK_AT_ONCE = 200;
 const CHUNK = 256 * 1024;
@@ -39,6 +40,10 @@ export interface LibraryDeps {
   home: string;
   self(): string;
   host: { list(filter: { kind: "coding" }): SessionView[]; movedOf(id: string): readonly Moved[] | undefined; runsElsewhere(id: string): boolean };
+  /** The folder of the person's own files here, and a file's tree path. */
+  own?: { dir: string; said: string; pathOf(name: string): string | undefined };
+  /** The person's other environments. */
+  others?(): string[];
   /** Whether an environment can be reached now. */
   up(computer: string): boolean;
   /** Asks `computer` for its outputs of these sessions (`MadeAsk`). */
@@ -49,7 +54,7 @@ export interface LibraryDeps {
   waits?: { againMs?: number; askMs?: number; saveMs?: number; answerMs?: number };
 }
 
-interface Row { id: string; session: string; name: string; low: string; kind: LibraryKind; at: number; size?: number; shown?: Shown }
+interface Row { id: string; /** Absent: the person's own, on this environment. */ session?: string; on?: string; name: string; low: string; kind: LibraryKind; at: number; size?: number; shown?: Shown }
 export interface ListAsk { query?: string; kinds?: LibraryKind[]; session?: string; project?: string; computer?: string; limit?: number; cursor?: string }
 
 const same = (a: string, b: string) => a.toLowerCase() === b.toLowerCase();
@@ -68,17 +73,20 @@ export async function outputsHere(home: string, id: string): Promise<Made[]> {
 }
 
 /** The keeper's side of `session.made`: only of the coding sessions it keeps. */
-export async function answerMade(o: { home: string; keeps(id: string): boolean }, raw: unknown): Promise<z.infer<typeof MadeAnswer>> {
-  const made: Record<string, Made[]> = {};
-  for (const id of MadeAsk.parse(raw).sessions) if (o.keeps(id)) made[id] = await outputsHere(o.home, id);
-  return { made };
+export async function answerMade(o: { home: string; own?: string; keeps(id: string): boolean }, raw: unknown): Promise<z.infer<typeof MadeAnswer>> {
+  const made: Record<string, Made[]> = {}, q = MadeAsk.parse(raw);
+  for (const id of q.sessions) if (o.keeps(id)) made[id] = await outputsHere(o.home, id);
+  return { made, ...(q.own === true && o.own !== undefined ? { own: await ownFiles(o.own) } : {}) };
 }
 
+export const ownId = (computer: string, name: string): string => `p.${computer}/${name}`;
 export const outputId = (session: string, name: string): string => `o.${session}.${name}`;
 /** A listed file's session and its name there, from its id; undefined for no such id. */
 export function namedBy(id: string): { session: string; name: Named } | undefined {
   const shown = /^s\.([A-Za-z0-9_-]+)\.(\d{1,15})\.(\d{1,2})$/.exec(id);
   if (shown !== null) return { session: shown[1]!, name: { seq: Number(shown[2]), n: Number(shown[3]) } };
+  const own = /^p\.([^/\\]{1,200})\/([^/\\]+)$/s.exec(id);
+  if (own !== null) return { session: OWN, name: { own: own[2]!, on: own[1]! } };
   const made = /^o\.([A-Za-z0-9_-]+)\.([^/\\]+)$/s.exec(id);
   return made === null ? undefined : { session: made[1]!, name: { output: made[2]! } };
 }
@@ -91,6 +99,8 @@ export class Library {
   /** Each session's own outputs folder, as it was when it was last read. */
   readonly #folders = new Map<string, string>();
   readonly #asked = new Map<string, number>();
+  /** The person's own files, by environment. */
+  readonly #own = new Map<string, Made[]>();
   #rows: Row[] | undefined;
   #busy: Promise<void> | undefined;
   #at = -Infinity;
@@ -109,21 +119,29 @@ export class Library {
     const limit = q.limit ?? 60, items: LibraryItem[] = [];
     let more = false, last: Row | undefined;
     for (const r of this.#sorted()) {
-      const v = views.get(r.session);
-      if (v === undefined || (kinds !== undefined && !kinds.has(r.kind)) || (q.session !== undefined && r.session !== q.session) || (q.project !== undefined && v.project?.id !== q.project)) continue;
+      const v = r.session === undefined ? undefined : views.get(r.session);
+      if (r.session === undefined ? q.session !== undefined || q.project !== undefined : v === undefined) continue;
+      if ((kinds !== undefined && !kinds.has(r.kind)) || (q.session !== undefined && r.session !== q.session) || (q.project !== undefined && v?.project?.id !== q.project)) continue;
       if (!words.every((w) => r.low.includes(w)) || (after != null && order(r, { at: Number(after[1]), id: after[2]! }) <= 0)) continue;
-      const places = this.#places(v, r);
+      const places = v === undefined ? [r.on!] : this.#places(v, r);
       const reached = places.find((c) => same(c, this.o.self()) || this.o.up(c)), computer = reached ?? places[0]!;
       if (q.computer !== undefined && !same(q.computer, computer)) continue;
       if (items.length === limit) { more = true; break; }
       const off = reached === undefined;
       last = r;
       items.push({
-        id: r.id, name: r.name, kind: r.kind, at: Math.max(0, Math.round(r.at)), ...(r.size === undefined ? {} : { size: r.size }), session: r.session, computer,
-        ...(v.title?.trim() ? { title: v.title.trim().slice(0, 400) } : {}), ...(v.project === undefined ? {} : { project: { id: v.project.id, name: v.project.name } }), ...(off ? { off: true as const } : {}),
+        id: r.id, name: r.name, kind: r.kind, at: Math.max(0, Math.round(r.at)), ...(r.size === undefined ? {} : { size: r.size }), computer, ...(r.session === undefined ? {} : { session: r.session }), ...this.#ownOf(r),
+        ...(v?.title?.trim() ? { title: v.title.trim().slice(0, 400) } : {}), ...(v?.project === undefined ? {} : { project: { id: v.project.id, name: v.project.name } }), ...(off ? { off: true as const } : {}),
       });
     }
     return { items, more, ...(more && last !== undefined ? { cursor: `${last.at} ${last.id}` } : {}), asking: this.#busy !== undefined };
+  }
+
+  #ownOf(r: Row): Pick<LibraryItem, "own"> {
+    const { own } = this.o;
+    if (r.on === undefined || own === undefined) return {};
+    const path = same(r.on, this.o.self()) ? own.pathOf(r.name) : undefined;
+    return { own: { folder: own.said, ...(path === undefined ? {} : { path }) } };
   }
 
   /** One session's outputs as they are now: here, or on the environment that keeps it; `away` when that one can't be reached. */
@@ -165,7 +183,12 @@ export class Library {
     const views = this.o.host.list({ kind: "coding" });
     const there = new Set(views.map((v) => v.id));
     for (const id of [...this.#known.keys()]) if (!there.has(id)) this.forget(id);
+    if (this.o.own !== undefined) this.#ownAt(this.o.self(), await ownFiles(this.o.own.dir));
     const away = new Map<string, string[]>();
+    const others = this.o.others?.() ?? [];
+    // An environment that isn't the person's any more.
+    for (const c of [...this.#own.keys()]) if (!same(c, this.o.self()) && !others.some((x) => same(x, c))) { this.#own.delete(c); this.#changed(); }
+    for (const c of others) away.set(c, []);
     for (const v of views) {
       if (this.#closed) return;
       const grew = await this.#record(v);
@@ -176,19 +199,28 @@ export class Library {
       } else await this.#folder(v.id, grew);
     }
     await Promise.all([...away].map(async ([computer, ids]) => {
-      const due = ids.filter((id) => this.#now() - (this.#asked.get(id) ?? -Infinity) >= (this.o.waits?.askMs ?? 60_000));
+      const isDue = (id: string) => this.#now() - (this.#asked.get(id) ?? -Infinity) >= (this.o.waits?.askMs ?? 60_000);
+      const due = ids.filter(isDue), own = this.o.own !== undefined && others.includes(computer) && isDue(ownId(computer, ""));
       if (!this.o.up(computer)) return;
-      try { for (let i = 0; i < due.length && !this.#closed; i += ASK_AT_ONCE) await this.#askFor(computer, due.slice(i, i + ASK_AT_ONCE)); }
+      try { if (own) await this.#askFor(computer, due.splice(0, ASK_AT_ONCE), true); for (let i = 0; i < due.length && !this.#closed; i += ASK_AT_ONCE) await this.#askFor(computer, due.slice(i, i + ASK_AT_ONCE)); }
       catch (err) { this.o.log?.(`library: ${computer} wasn't asked: ${err instanceof Error ? err.message : String(err)}`); }
     }));
   }
 
-  async #askFor(computer: string, sessions: string[]): Promise<void> {
-    const { made } = MadeAnswer.parse(await this.o.ask(computer, { sessions }));
+  async #askFor(computer: string, sessions: string[], own = false): Promise<void> {
+    if (own) this.#asked.set(ownId(computer, ""), this.#now());
+    const { made, own: files } = MadeAnswer.parse(await this.o.ask(computer, { sessions, ...(own ? { own: true as const } : {}) }));
+    if (files !== undefined) this.#ownAt(computer, files);
     for (const id of sessions) {
       this.#asked.set(id, this.#now());
       if (made[id] !== undefined) this.#outputs(id, made[id]);
     }
+  }
+
+  #ownAt(computer: string, files: Made[]): void {
+    if (JSON.stringify(this.#own.get(computer) ?? []) === JSON.stringify(files)) return;
+    this.#own.set(computer, files);
+    this.#changed();
   }
 
   #outputs(id: string, made: Made[]): void {
@@ -304,6 +336,7 @@ export class Library {
       for (const m of outputs) row(outputId(id, m.name), id, m);
       for (const s of k.shown) if (!made.has(s.path.replace(/\\/g, "/").split("/").slice(-3).map((p) => `/${p}`).join(""))) row(`s.${id}.${s.seq}.${s.n}`, id, s, s);
     }
+    for (const [on, files] of this.#own) for (const f of files) rows.push({ id: ownId(on, f.name), on, name: f.name, low: f.name.toLowerCase(), kind: libraryKind(f.name), at: f.at, size: f.size });
     return this.#rows = rows.sort(order);
   }
 
@@ -313,7 +346,7 @@ export class Library {
     if (this.#closed || this.#saving !== undefined) return;
     this.#saving = setTimeout(() => {
       this.#saving = undefined;
-      const text = JSON.stringify({ v: 1, sessions: Object.fromEntries(this.#known) });
+      const text = JSON.stringify({ v: 1, sessions: Object.fromEntries(this.#known), ...(this.#own.size === 0 ? {} : { own: Object.fromEntries(this.#own) }) });
       const path = join(this.o.home, "library.json");
       void writeFile(`${path}.new`, text, { mode: 0o600 }).then(() => rename(`${path}.new`, path)).catch((err: unknown) => { this.o.log?.(`library: the list wasn't kept: ${err instanceof Error ? err.message : String(err)}`); });
     }, this.o.waits?.saveMs ?? 5_000);
@@ -324,6 +357,7 @@ export class Library {
     try {
       const saved = Saved.parse(JSON.parse(await readFile(join(this.o.home, "library.json"), "utf8")));
       for (const [id, k] of Object.entries(saved.sessions)) this.#known.set(id, k);
+      for (const [c, files] of Object.entries(saved.own ?? {})) this.#own.set(c, files);
     } catch { /* none, or not one of ours: made again */ }
   }
 }

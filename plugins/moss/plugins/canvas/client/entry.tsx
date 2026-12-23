@@ -33,7 +33,7 @@ export interface CanvasStartProps {
   clearFirstChoice?: () => void;
   route?: string;
   /** `session`: the block to bring into view (the fixed canvas tab). */
-  params?: { session?: string };
+  params?: { session?: string; /** The new session page: a file of the person's library it is about. */ library?: string };
   navigate?: (route: ShellRoute) => void;
   /** The window's bar's height (the shell's, since this plugin fills `page.bar`): the page runs up under it. */
   barHeight?: number;
@@ -166,6 +166,9 @@ export function NewSessionStart({ props }: { props: CanvasStartProps }) {
   coreRef.current = core;
   const send = useUserSend();
   const [draft, setDraft] = useKept<string>("new.draft", "");
+  // A session about a file of the library: its name stands in the box, before what was written there.
+  const about = props.params?.library;
+  useEffect(() => { if (about !== undefined) setDraft((was) => (was.includes(about) ? was : `"${about}" ${was}`)); }, [about]); // eslint-disable-line react-hooks/exhaustive-deps
   const source = useMemo(() => startSource((method, params) => (coreRef.current === undefined ? Promise.reject(new Error("MOSS isn't running")) : Promise.resolve(coreRef.current.call(method, params)))), []);
   // The voice plugin's button, as the composer has it (its `voice` key): dictation works before there is a session.
   const mics = useSpotEntries("composer.action", "*", {}).entries.filter((e) => e.key === "voice");
@@ -174,7 +177,7 @@ export function NewSessionStart({ props }: { props: CanvasStartProps }) {
       {...(mics.length > 0
         ? { mic: (insert: (words: string) => void) => mics.map((e) => <Spot key={`${e.pluginId}#${e.id}`} name="composer.action" spotKey={e.key} entry={`${e.pluginId}#${e.id}`} props={{ insert }} />) }
         : {})}
-      source={source} draft={draft} onDraft={setDraft} firstChoice={props.firstChoice} belowRef={props.belowRef}
+      {...(about !== undefined ? { library: true } : {})} source={source} draft={draft} onDraft={setDraft} firstChoice={props.firstChoice} belowRef={props.belowRef}
       onStarted={(session) => {
         if (props.firstChoice) props.clearFirstChoice?.();
         props.navigate?.({ route: "agent", params: { session } });

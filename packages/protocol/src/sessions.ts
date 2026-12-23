@@ -213,6 +213,9 @@ export const PUT_FILES_MAX = 8;
 /** The branches of a session's work the engine keeps with it. */
 export const SESSION_WORK_BRANCHES_MAX = 10;
 
+/** The longest label a person sets on a session. */
+export const SESSION_LABEL_MAX = 40;
+
 export const SessionView = z.object({
   /** A coding project's id is its lead session's id. Members are independent coding sessions. */
   project: z.object({ id: SessionId, name: utf16(120, 1) }).optional(),
@@ -268,6 +271,8 @@ export const SessionView = z.object({
   /** Why MOSS put it in the archive itself, in a sentence for the person (`session.moveCopy`). Absent: they did. */
   archivedWhy: utf16(300, 1).optional(),
   pinned: z.boolean().optional(),
+  /** The person's own word for it: the sidebar gathers the sessions that share one. */
+  label: utf16(SESSION_LABEL_MAX, 1).optional(),
   // The session graph (spec revision 20, §9.5; session-graph.ts, lane CG). `parent` and `bot` above stay as they are.
   /** Who started it: the person, a bot, another session or a routine. The engine's, set at the start. Absent on a session
    *  from before revision 20 (read it as `parent`/`bot` say: a bot's agent was its bot's; a coding session the person's). */
@@ -858,9 +863,11 @@ export const SESSIONS_METHODS = {
       z.object({ title: utf16(200, 1) }).strict(),
       z.object({ pinned: z.boolean() }).strict(),
       z.object({ archived: z.boolean() }).strict(),
+      /** `null` takes it off. */
+      z.object({ label: utf16(SESSION_LABEL_MAX, 1).nullable() }).strict(),
     ]) }),
     result: Ok,
-    doc: "Rename, pin or archive a coding session in the person's list. Archiving only hides the row. The session keeps running and can be restored.",
+    doc: "Rename, pin, label or archive a coding session in the person's list. Archiving only hides the row. The session keeps running and can be restored.",
   }),
   sessionSetIcon: defineMethod({
     name: "session.setIcon", owner: "D", roles: ["app", "cli", "remote"], userOnly: true,

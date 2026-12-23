@@ -4,7 +4,9 @@ export type LibraryKind = "page" | "document" | "sheet" | "slides" | "picture" |
 /** One file, as the engine lists it (`library.list`). */
 export interface LibraryItem {
   id: string; name: string; kind: LibraryKind; at: number; size?: number;
-  session: string; title?: string; computer: string; project?: { id: string; name: string };
+  session?: string; title?: string; computer: string; project?: { id: string; name: string };
+  /** The person made it here, with no session: its folder as it is named, and its tree path where it can be changed. */
+  own?: { folder: string; path?: string };
   /** On an environment that can't be reached now, and nowhere else. */
   off?: true;
 }
@@ -15,6 +17,15 @@ export interface LibraryPreview { picture?: string; text?: string }
 export interface LibraryShown { text?: string; cut?: boolean; url?: string; mediaType?: string; why?: string; /** A page that loads something from the internet. */ partsAway?: boolean }
 
 export interface LibraryProps {
+  /** What New offers. */
+  news?: readonly { id: string; title: string }[];
+  onNew?(id: string): void;
+  /** The file beside the list is edited there; `name`: a new one that isn't saved yet, called this. */
+  editing?: { name?: string; onName(name: string): void };
+  /** Another file was picked, or this one closed, with changes that aren't saved. */
+  leaving?: { onStay(): void; onLeave(): void };
+  /** A session in the folder of the person's own files, about this one. */
+  onStart?(item: LibraryItem): void;
   /** What shows the picked file in place of its text or picture: a plugin's viewer, or the page itself. */
   viewer?: ReactNode;
   /** For a page: whether its source shows instead, and the change of it. */

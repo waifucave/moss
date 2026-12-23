@@ -66,6 +66,26 @@
                 }
               }
             }
+          },
+          "file.edit": {
+            "shape": "list",
+            "props": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string"
+                },
+                "extension": {
+                  "type": "string"
+                },
+                "path": {
+                  "type": "string"
+                },
+                "place": {
+                  "type": "object"
+                }
+              }
+            }
           }
         }
       }

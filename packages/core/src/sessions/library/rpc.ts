@@ -1,15 +1,17 @@
 // `library.*`: the list, a small preview, one file to show beside it, and opening it as the conversation's files are (`named-files.ts`).
+import { stat } from "node:fs/promises";
 import { LIBRARY_METHODS, LIBRARY_PIECE, LIBRARY_READ_MAX, LIBRARY_VIEW_MAX } from "@waifucave/moss-protocol";
 import { ContractError } from "../../contracts/common";
 import { handler, requireUser, type MethodHandler } from "../../rpc/handler";
 import { findFile, openNamed, pieceOf, previewOf, type NamedFilesDeps } from "../named-files";
-import { namedBy, type Library } from "./index";
+import { namedBy, ownId, type Library } from "./index";
+import { freeName, makeOwnFolder } from "./own";
 import { extOf, isText, libraryKind, SHOWN_AS } from "./kinds";
 
 const TEXT_MAX = 1024 * 1024;
 const PREVIEW_TEXT = 1_000;
 
-export function libraryMethods(deps: { library: Library; files(): NamedFilesDeps; localDevice?: string }): Record<string, MethodHandler> {
+export function libraryMethods(deps: { library: Library; files(): NamedFilesDeps; localDevice?: string; /** The person's own files' folder here. */ own?: { dir: string; said: string; self(): string; pathOf(name: string): string | undefined } }): Record<string, MethodHandler> {
   const M = LIBRARY_METHODS;
   const one = (id: string) => { const f = namedBy(id); if (f === undefined) throw new ContractError("not_found", "no such file"); return f; };
   /** What the person should read is answered, not thrown. */
@@ -40,7 +42,7 @@ export function libraryMethods(deps: { library: Library; files(): NamedFilesDeps
     }),
     [M.libraryRead.name]: handler(M.libraryRead, async ({ id, offset = 0, whole }, ctx) => {
       requireUser(ctx, "look at the library");
-      const f = one(id), name = deps.library.nameOf(id) ?? ("output" in f.name ? f.name.output : "file");
+      const f = one(id), name = deps.library.nameOf(id) ?? ("output" in f.name ? f.name.output : "own" in f.name ? f.name.own : "file");
       try {
         const text = whole !== true && isText(name), mediaType = SHOWN_AS[extOf(name)];
         const found = await findFile(deps.files(), f.session, f.name);
@@ -51,6 +53,19 @@ export function libraryMethods(deps: { library: Library; files(): NamedFilesDeps
         const piece = await pieceOf(deps.files(), f.session, f.name, found, offset, LIBRARY_PIECE), next = offset + piece.length;
         return { name, size: found.size, ...(mediaType === undefined ? {} : { mediaType }), dataBase64: piece.toString("base64"), ...(piece.length > 0 && next < found.size ? { next } : {}) };
       } catch (err) { return { name, why: said(err) }; }
+    }),
+    [M.libraryPlace.name]: handler(M.libraryPlace, async ({ name, extension }, ctx) => {
+      requireUser(ctx, "save a file in the library");
+      if (deps.own === undefined || deps.own.pathOf("") === undefined) throw new ContractError("refused", "Your home on this environment can't hold the library's files.");
+      await makeOwnFolder(deps.own);
+      const free = await freeName(deps.own.dir, name, extension);
+      return { id: ownId(deps.own.self(), free), name: free, path: deps.own.pathOf(free)!, folder: deps.own.said };
+    }),
+    [M.libraryOwn.name]: handler(M.libraryOwn, async (_, ctx) => {
+      requireUser(ctx, "look at the library");
+      if (deps.own === undefined) throw new ContractError("refused", "This environment has no library folder.");
+      const root = (await stat(deps.own.dir).catch(() => undefined))?.isDirectory() ? deps.own.pathOf("") : undefined;
+      return { folder: deps.own.said, ...(root === undefined ? {} : { root }) };
     }),
     [M.libraryOpen.name]: handler(M.libraryOpen, async ({ id, action }, ctx) => {
       const caller = requireUser(ctx, "open a file");

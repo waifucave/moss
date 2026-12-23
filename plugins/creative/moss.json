@@ -194,6 +194,39 @@
           "fig"
         ],
         "component": "DesignView"
+      },
+      {
+        "spot": "file.edit",
+        "id": "edit-vector",
+        "title": "Vector",
+        "extensions": [
+          "svg",
+          "ai",
+          "eps",
+          "vectorcraft"
+        ],
+        "makes": "svg",
+        "component": "VectorEdit"
+      },
+      {
+        "spot": "file.edit",
+        "id": "edit-design",
+        "title": "Design",
+        "extensions": [
+          "figcraft",
+          "fig"
+        ],
+        "makes": "figcraft",
+        "component": "DesignEdit"
+      },
+      {
+        "spot": "file.edit",
+        "id": "edit-pdf",
+        "title": "PDF",
+        "extensions": [
+          "pdf"
+        ],
+        "component": "PdfEdit"
       }
     ]
   }

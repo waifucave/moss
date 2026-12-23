@@ -38,7 +38,7 @@ export function CreativeToolbar({ app, view, ctl, canvas, appearance }: { app: C
     state={state}
     menu={[
       [
-        { id: "open", label: "Open…", run: () => ctl.open(), data: command("open") },
+        ...(view.aside === true ? [] : [{ id: "open", label: "Open…", run: () => ctl.open(), data: command("open") }]),
         { id: "save", label: "Save", run: () => ctl.save(), keys: `${mod}+S`, data: command("save", { "data-creative-save": "" }) },
         { id: "copy", label: "Save as…", run: () => ctl.saveAs(), data: command("copy", { "data-creative-save-as": "" }) },
         { id: "export", label: "Export…", run: () => ctl.saveAs(undefined, "export"), data: command("export", { "data-creative-export": "" }) },

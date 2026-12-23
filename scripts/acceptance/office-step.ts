@@ -18,7 +18,7 @@ import { thisPlatform } from "../../packages/core/src/registry/core";
 import { entryData, listEntries } from "../../packages/core/src/browser/headless/unzip";
 import { callTurn, checkEditorTab, closeOwnPanel, fail, layerDocs, openOwnPanel, sleep, treeDocs, until, type ExampleCtx } from "./example-steps";
 import { dumpFrames, ensureCodingSession, FILES_FOLDER, toCodingSession } from "./ui-steps";
-import { showsInLibrary } from "./library-step";
+import { makesInLibrary, showsInLibrary } from "./library-step";
 import { savedByKey } from "./save-key";
 
 export const OFFICE_FETCH_STEP = "office: the Sheets panel starts MOSS's own GridCraft build from the plugin's folder with no \"Get the editor\" and no download, the editor starts in the panel, and the coding session's OfficeScreenshot answers a picture of it";
@@ -34,7 +34,7 @@ export const OFFICE_REOPEN_STEP = "office: a panel that was closed opens again a
 export const OFFICE_GUARD_STEP = "office: a file whose content the editor can't keep (a Strict .xlsx, a .pptx with an equation, a .docx with a 3D model, an .xlsx with a slicer) is never written over: the bot's OfficeSave says the line and what is missing, the panel's Save shows the line with a Save as… offer, and the file on disk is byte-identical";
 export const OFFICE_SAVE_AS_STEP = "office: Save as writes the new file and leaves the original untouched: a Strict .xlsx refused in place is written by the panel's Save as… offer and by the bot's OfficeSave with a path, and the original on disk is byte-identical";
 export const OFFICE_KEY_STEP = "office: the person's own save key (Cmd+S on macOS, Ctrl+S elsewhere, real key presses) in Documents, Sheets and Slides writes the change: closed, opened again, and the change is in the file; the same with Shift, which asks for a place and leaves the first file as it was";
-export const OFFICE_LIBRARY_STEP = "office: the library shows an .xlsx, a .docx and a .pptx a session made beside its list, each in its editor and unchanged on disk, and a page it made as the page, isolated, with its source a press away";
+export const OFFICE_LIBRARY_STEP = "office: the library shows an .xlsx, a .docx and a .pptx a session made beside its list, each in its editor and unchanged on disk, and a page it made as the page, isolated, with its source a press away; New makes a sheet that lies in the person's own folder once it is saved";
 export const OFFICE_HEADLESS_NO_STEP = "office: with the Documents panel closed, a bot's OfficeOpen of a .docx asks the person (a card naming WordCraft's command-line program and its size); answered no, the bot is told plainly and nothing is downloaded";
 export const OFFICE_HEADLESS_SHEETS_STEP = "office: with the Sheets panel closed, a bot's OfficeOpen asks for GridCraft's command-line program (answered yes, the engine downloads it), then OfficeExecute and OfficeSave on an .xlsx are done by that program: the cell holds the bot's value on disk, and no GridCraft application process is running";
 export const OFFICE_HEADLESS_DOCS_DECK_STEP = "office: with their panels closed, the command-line programs do a .docx (text added, saved, and exported to a .pdf by OfficeSave with a path) and a .pptx (a slide added, saved): both on disk, the .pdf a PDF, no editor application running";
@@ -1647,7 +1647,7 @@ export async function officeLibraryStep(ctx: ExampleCtx): Promise<string> {
     { name: "Made-budget.xlsx", bytes: xlsxOf("LIBRARY-SHEET"), view: "[data-office-view=gridcraft]" },
     { name: "Made-report.docx", bytes: docxOf("LIBRARY-DOC"), view: "[data-office-view=wordcraft]" },
     { name: "Made-deck.pptx", bytes: pptxWithPicture(noisePng(40, 40, 2)), view: "[data-office-view=deckcraft]" },
-  ], true);
+  ], true) + `; ${await makesInLibrary(ctx)}`;
   out(`library ${said}`);
   await toCodingSession(ctx.cdp, run.session!, (what, selector, text, ms) => pressInTree(ctx, what, selector, text, ms));
   return `office ${osName()}: ${said}`;

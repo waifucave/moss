@@ -275,7 +275,7 @@ export function SidebarEntry({ props }: { props: SidebarEntryProps }) {
       computer: s.computer,
       ...(offlineComputers.has(s.computer) ? { offline: true } : {}),
       ...(level !== undefined ? { level: LEVEL_WORDS[level]?.short ?? level } : {}), ...(s.computer === here && s.root !== undefined ? { here: true } : {}),
-      ...(s.pinned ? { pinned: true } : {}), ...(s.archived ? { archived: true } : {}),
+      ...(s.pinned ? { pinned: true } : {}), ...(s.label !== undefined ? { label: s.label } : {}), ...(s.archived ? { archived: true } : {}),
     };
   };
   // Code sessions by project folder: a coding session the person started, and a bot's coding task (an agent), which is
@@ -283,16 +283,17 @@ export function SidebarEntry({ props }: { props: SidebarEntryProps }) {
   const projects: SidebarProject[] = [];
   for (const s of sessions.filter((x) => (x.kind === "coding" || x.kind === "agent") && !leftTheList(x))) {
     const path = s.root ?? `home/${s.computer}`;
-    const id = s.pinned ? "moss:pinned" : s.project ? `project:${s.project.id}` : path;
+    // The person's own label comes before the folder: those that share one stand together.
+    const own = s.pinned ? { id: "moss:pinned", name: "Pinned" } : s.label !== undefined ? { id: `moss:label:${s.label.toLowerCase()}`, name: s.label } : undefined;
+    const id = own !== undefined ? own.id : s.project ? `project:${s.project.id}` : path;
     let project = projects.find((p) => p.id === id);
     if (!project) {
-      project = s.pinned
-        ? { id, path: id, sessions: [], name: "Pinned" }
+      project = own !== undefined
+        ? { id, path: own.name, sessions: [], name: own.name }
         : { id, path, sessions: [], name: folderName(path), ...(here !== undefined && s.computer !== undefined && s.computer !== here ? { elsewhere: s.computer } : {}), ...(s.project ? { lead: s.project.id, name: `Project · ${s.project.name}` } : {}) };
-      if (s.pinned) projects.unshift(project);
-      else projects.push(project);
+      projects.push(project);
     }
-    if (!s.pinned && s.id === project.lead) project.path = path;
+    if (own === undefined && s.id === project.lead) project.path = path;
     const row = rowOf(s, project.lead === s.id);
     if (s.id === project.lead) project.sessions.unshift(row);
     else project.sessions.push(row);
@@ -325,7 +326,9 @@ export function SidebarEntry({ props }: { props: SidebarEntryProps }) {
     }
     (folder.outside ??= []).push(row);
   }
-  projects.sort((a, b) => Number(!!b.lead) - Number(!!a.lead));
+  // Projects, then what is pinned, then the labels by name, then the folders.
+  const place = (p: SidebarProject) => (p.lead !== undefined ? 0 : p.id === "moss:pinned" ? 1 : p.id.startsWith("moss:label:") ? 2 : 3);
+  projects.sort((a, b) => place(a) - place(b) || (place(a) === 2 ? a.name.localeCompare(b.name) : 0));
 
   // What a hidden sidebar still has to tell: a session that needs an answer (the one shown has its own card in view) and the link being down.
   const shownId = props.route.route === "agent" ? props.route.params.session : undefined;

@@ -7,6 +7,7 @@ import { sessionLogPath } from "../../ids";
 import { outdirPath } from "../../outdir";
 import { Library, namedBy, type LibraryDeps } from "../index";
 import { libraryKind } from "../kinds";
+import { freeName, makeOwnFolder, ownFiles, ownFolder } from "../own";
 
 const homes: string[] = [];
 const open: Library[] = [];
@@ -42,6 +43,22 @@ test("what was shown and what was delivered, once each and newest first; shown a
   expect((await settled(l)).map((f) => f.name)).toEqual(["plan.md", "report.md", "tree.png"]);
   expect((await settled(l, { project: "s0" })).map((f) => f.name)).toEqual(["tree.png"]);
   expect((await settled(l)).map((f) => namedBy(f.id))).toEqual([{ session: "s0", name: { seq: 4, n: 1 } }, { session: "s0", name: { output: "report.md" } }, { session: "s1", name: { seq: 3, n: 1 } }]);
+});
+
+test("the person's own files lie in their home; another MOSS home has a folder of its own, and nothing there is written over", async () => {
+  const at = (mossHome: string) => { const f = ownFolder({ mossHome, userHome: "/Users/me" }); return [f.dir, f.said]; };
+  expect([at("/Users/me/.moss"), at("/Users/me/.moss-dev"), at("/tmp/x/home")]).toEqual([[join("/Users/me", "MOSS", "Library"), "MOSS/Library"], [join("/Users/me", ".moss-dev-library"), ".moss-dev-library"], [join("/tmp/x", "home-library"), "home-library"]]);
+  const home = mkdtempSync(join(tmpdir(), "moss-own-"));
+  homes.push(home);
+  const own = ownFolder({ mossHome: join(home, "moss"), userHome: home });
+  await makeOwnFolder(own);
+  for (const n of ["Plan.docx", "Plan 2.docx", ".hidden"]) writeFileSync(join(own.dir, n), "x");
+  mkdirSync(join(own.dir, "Deck.pptx"));
+  expect(await Promise.all([["plan", "docx"], ["Deck", "pptx"], ["", "xlsx"], ["../../a/b: c?", "svg"], ["..", "docx"], ["con", "docx"], ["Notes.docx", "docx"]].map(([n, x]) => freeName(own.dir, n!, x!))))
+    .toEqual(["plan 3.docx", "Deck 2.pptx", "Untitled.xlsx", "a b c.svg", "Untitled.docx", "Untitled con.docx", "Notes.docx"]);
+  expect((await ownFiles(own.dir)).map((f) => f.name).sort()).toEqual(["Plan 2.docx", "Plan.docx"]);
+  writeFileSync(join(home, "taken-library"), "a file");
+  await expect(makeOwnFolder(ownFolder({ mossHome: join(home, "taken"), userHome: home }))).rejects.toThrow("couldn't be made in your home");
 });
 
 test("only the new end of a record is read, a half-written record waits, and a record written anew is read from its start", async () => {

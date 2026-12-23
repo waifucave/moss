@@ -1,5 +1,6 @@
 // The library: one page with what every coding session made, newest first. Its kinds are the filters; a file picked shows beside the
 // list, with the ways to open it and to its session. It draws what it is given (`entry.tsx` reads it from the engine).
+import { ChoiceMenu } from "@waifucave/moss-plugin-sdk/choice-menu";
 import { MossIcon } from "@waifucave/moss-plugin-sdk/ui";
 import { useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import { L, sizeOf, when } from "./strings";
@@ -43,6 +44,7 @@ function Thumb({ item, preview }: { item: LibraryItem; preview: LibraryProps["pr
   );
 }
 
+const from = (item: LibraryItem): string => (item.own !== undefined ? L.yours : item.title ?? L.untitled);
 /** Where it is from and when: the environment's name instead of the time while it is off. */
 const last = (item: LibraryItem, now: number): string => (item.off === true ? L.off(item.computer) : when(item.at, now));
 
@@ -52,7 +54,7 @@ function File({ item, look, on, props }: { item: LibraryItem; look: LibraryProps
       <button type="button" className="cl-library__file" data-look={look} data-off={item.off || undefined} data-item={item.id} aria-current={on ? "true" : undefined} aria-label={`${item.name}, ${L.kind[item.kind]}, ${item.title ?? L.untitled}, ${last(item, props.now)}`} title={item.name} onClick={() => props.onSelect(item)}>
         {look === "grid" ? <Thumb item={item} preview={props.preview} /> : <Icon name={ICONS[item.kind]} />}
         <span className="cl-library__name">{item.name}</span>
-        <span className="cl-library__under"><span className="cl-library__from">{item.title ?? L.untitled}</span><span className="cl-library__when">{` · ${last(item, props.now)}`}</span></span>
+        <span className="cl-library__under"><span className="cl-library__from">{from(item)}</span><span className="cl-library__when">{` · ${last(item, props.now)}`}</span></span>
       </button>
     </li>
   );
@@ -71,19 +73,33 @@ function Body({ item, shown, viewer }: { item: LibraryItem; shown: LibraryShown 
 }
 
 function Beside({ item, props }: { item: LibraryItem; props: LibraryProps }) {
+  const { editing, leaving } = props;
+  const fresh = editing?.name !== undefined;
+  const facts = item.own === undefined ? [item.title ?? L.untitled, ...(item.project === undefined ? [] : [item.project.name]), item.computer, when(item.at, props.now)] : fresh ? [L.notSaved] : [...(item.own.path === undefined ? [item.computer] : [L.yourHome(item.own.folder)]), when(item.at, props.now)];
   return (
-    <aside className="cl-library__beside" aria-label={item.name}>
+    <aside className="cl-library__beside" aria-label={item.name} data-editing={editing !== undefined || undefined}>
       <header className="cl-library__beside-head">
-        <h2 className="cl-library__beside-name" title={item.name}>{item.name}</h2>
+        {fresh ? <input className="cl-library__naming" aria-label={L.name} value={editing!.name} placeholder={item.name} maxLength={100} onChange={(e) => editing!.onName(e.target.value)} />
+          : <h2 className="cl-library__beside-name" title={item.name}>{item.name}</h2>}
         <button type="button" className="cl-library__close" aria-label={L.close} title={L.close} onClick={() => props.onSelect(undefined)}><Icon name="close" /></button>
       </header>
-      <p className="cl-library__facts">{[item.title ?? L.untitled, ...(item.project === undefined ? [] : [item.project.name]), item.computer, when(item.at, props.now), ...(item.size === undefined ? [] : [sizeOf(item.size)])].join(" · ")}</p>
-      <div className="cl-library__acts">
-        <button type="button" className="cl-library__act" data-first="" onClick={() => props.onSession(item.session)}>{L.session}</button>
+      <p className="cl-library__facts">{[...facts, ...(item.size === undefined ? [] : [sizeOf(item.size)])].join(" · ")}</p>
+      {leaving !== undefined && (
+        <div className="cl-library__leaving" role="alertdialog" aria-label={L.unsaved(item.name)}>
+          <p className="cl-library__say">{L.unsaved(item.name)}</p>
+          <div className="cl-library__acts">
+            <button type="button" className="cl-library__act" autoFocus onClick={leaving.onStay}>{L.stay}</button>
+            <button type="button" className="cl-library__act" onClick={leaving.onLeave}>{L.leave}</button>
+          </div>
+        </div>
+      )}
+      {!fresh && <div className="cl-library__acts">
+        {item.session !== undefined && <button type="button" className="cl-library__act" data-first="" onClick={() => props.onSession(item.session!)}>{L.session}</button>}
+        {item.own?.path !== undefined && props.onStart !== undefined && <button type="button" className="cl-library__act" data-first="" onClick={() => props.onStart!(item)}>{L.start}</button>}
         {item.off !== true && <button type="button" className="cl-library__act" onClick={() => props.onOpen("open")}>{item.kind === "page" ? L.openPage : L.open}</button>}
         {item.off !== true && <button type="button" className="cl-library__act" onClick={() => props.onOpen("reveal")}>{L.reveal}</button>}
         {item.off !== true && props.source !== undefined && <button type="button" className="cl-library__act" aria-pressed={props.source.on} onClick={() => props.source!.onChange(!props.source!.on)}>{L.source}</button>}
-      </div>
+      </div>}
       {props.problem !== undefined && <p className="cl-library__say" role="alert">{props.problem}</p>}
       <div className="cl-library__body"><Body item={item} shown={props.shown} viewer={props.viewer} /></div>
     </aside>
@@ -93,6 +109,8 @@ function Beside({ item, props }: { item: LibraryItem; props: LibraryProps }) {
 export function Library(props: LibraryProps) {
   const { items, selected } = props;
   const field = useRef<HTMLInputElement>(null);
+  const create = useRef<HTMLButtonElement>(null);
+  const [menu, setMenu] = useState(false);
   const [end, nearEnd] = [useRef<HTMLDivElement>(null), props.onMore];
   // The next ones come as the end of the list comes near; the button is for whoever gets there by the keyboard.
   const next = useRef(nearEnd);
@@ -120,6 +138,12 @@ export function Library(props: LibraryProps) {
               <Icon name="search" />
               <input ref={field} className="cl-library__field" type="search" aria-label={L.search} placeholder={L.search} value={props.query} onChange={(e) => props.onQuery(e.target.value)} />
             </label>
+            {props.news !== undefined && props.news.length > 0 && (
+              <span className="cl-library__new">
+                <button ref={create} type="button" className="cl-library__act" aria-haspopup="menu" aria-expanded={menu} onClick={() => setMenu((m) => !m)}><Icon name="plus" />{L.create}</button>
+                {menu && <ChoiceMenu label={L.create} side="end" place="below" opener={create} onClose={() => setMenu(false)} sections={[{ items: props.news.map((n) => ({ id: n.id, label: n.title, action: true, onPick: () => { setMenu(false); props.onNew?.(n.id); } })) }]} />}
+              </span>
+            )}
           </header>
           <div className="cl-library__bar">
             <div className="cl-library__filters" role="group" aria-label={L.filters}>

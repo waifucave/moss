@@ -22,7 +22,9 @@ import { sessionMetaPath } from "../../sessions/ids";
 import { peerSessionMethods, sessionsMethods, stagePictureHere } from "../../bots/rpc";
 import { botQuestions } from "../../bots/questions";
 import { deleteKeptHere, sessionDeletionMethods, type SessionDeletionMethodsDeps } from "../../deletion/session-rpc";
+import { homeTreePath } from "../../bots/paths";
 import { answerMade, Library } from "../../sessions/library";
+import { ownFolder } from "../../sessions/library/own";
 import { libraryMethods } from "../../sessions/library/rpc";
 import { answerFile, namedFilesDeps, openNamed, type FileAsk } from "../../sessions/named-files";
 import { outdirPath } from "../../sessions/outdir";
@@ -83,9 +85,10 @@ function world(scripts: { a?: unknown[]; b?: unknown[] } = {}, more: Pick<WorldO
     const models = async () => ({ models: [], default: `${w.computer}/model`, options: [{ id: "work-mode", name: "Mode", current: "agent", values: [{ value: "agent", name: "Agent" }, { value: "plan", name: "Plan" }] }] }) as never;
     const askFile = (c: string, q: FileAsk) => { box.asked.push(`${c} ${q.preview === true ? "preview" : q.offset === undefined ? "look" : "read"}`); return place.ask(c, "session.file", q); };
     const isUp = (c: string) => transport.links().some((l) => l.peer === peer && l.up) && named(peer).computer === c;
-    const library = new Library({ home: w.mossHome, self: () => w.computer, host, up: isUp, ask: (c, q) => place.ask(c, "session.made", q), waits: { againMs: 150, askMs: 0, saveMs: 20 } });
+    const own = { ...ownFolder(w), self: () => w.computer, pathOf: (name: string) => homeTreePath({ userHome: w.userHome, computer: w.computer, dir: join(ownFolder(w).dir, name) }) };
+    const library = new Library({ own, others: () => [named(peer).computer], home: w.mossHome, self: () => w.computer, host, up: isUp, ask: (c, q) => place.ask(c, "session.made", q), waits: { againMs: 150, askMs: 0, saveMs: 20 } });
     closers.push(() => library.close());
-    const filesOf = () => namedFilesDeps({ history: (id) => host.history(id), mossHome: w.mossHome, userHome: w.userHome, computer: w.computer, refusal, open: async (path, reveal) => { box.opened.push([w.computer, reveal ? "shown" : "opened", path]); } }, host, askFile);
+    const filesOf = () => namedFilesDeps({ history: (id) => host.history(id), mossHome: w.mossHome, userHome: w.userHome, computer: w.computer, own: own.dir, refusal, open: async (path, reveal) => { box.opened.push([w.computer, reveal ? "shown" : "opened", path]); } }, host, askFile);
     const deletion: SessionDeletionMethodsDeps = {
       home: w.mossHome, host, computer: () => w.computer, openCard: async (card) => { box.cards.push((card as any).fields.what.text); return { card: "card-1", allowed: !box.cards.at(-1)!.includes("Nothing was deleted") ? Promise.resolve(true) : new Promise<boolean>((r) => { box.answer = r; }) } as never; },
       there: { up: isUp, delete: async (c, id) => { if (box.lostDelete === true) throw new ContractError("computer_offline", `${c} can't be reached now.`); await place.ask(c, "session.delete", { id }); } }, log: (l) => { box.log.push(l); }, gone: (ids) => { for (const id of ids) library.forget(id); },
@@ -95,7 +98,7 @@ function world(scripts: { a?: unknown[]; b?: unknown[] } = {}, more: Pick<WorldO
       setAgentModel: (id, m, e) => w.manager.setModel(id, m, e), setAgentLevel: (id, l) => w.manager.setLevel(id, l), followedLevel: (id) => w.manager.sessionHooks().followedLevel?.(id), setAgentOption: (id, o, v) => w.manager.setOption(id, o, v),
       actThere: actThere((c, act) => place.ask(c, "session.act", act)), askFile: (c, q) => { return askFile(c, q); }, replyRefusal: (id, real) => refusal(id, real), openPath: async (path, reveal) => { box.opened.push([w.computer, reveal ? "shown" : "opened", path]); }, fileThere: (c, id, f) => putThere((p) => place.ask(c, "file.put", p), id, f), userHome: w.userHome, settled: (id) => moves.settled(id), opened: (id) => moves.opened(id),
     });
-    Object.assign(methods, libraryMethods({ library, files: filesOf, localDevice: self }), sessionDeletionMethods(deletion), sessionPanelMethods({
+    Object.assign(methods, libraryMethods({ library, files: filesOf, own, localDevice: self }), sessionDeletionMethods(deletion), sessionPanelMethods({
       view: (id) => host.get(id), history: (id, o) => host.history(id, o), length: (id) => host.length(id), localFolder: () => ({ reason: "not here" }), home: w.mossHome, open: async (path, reveal) => { box.opened.push([w.computer, reveal ? "shown" : "opened", path]); },
       keptAway: { is: (v) => v.kind === "coding" && host.runsElsewhere(v.id), outputs: (v) => library.outputsOf(v), open: (id, output, action) => openNamed(filesOf(), id, { output }, action) },
     }, { handlers: {} }));
@@ -108,7 +111,7 @@ function world(scripts: { a?: unknown[]; b?: unknown[] } = {}, more: Pick<WorldO
     };
     const over = new HandOver({ host, manager: w.manager, self: () => w.computer });
     const place: AnyPlace = new AnyPlace({
-      kept: { act: (raw) => actHere({ host, methods, models, moves: () => moves }, raw), told: (from, raw) => told.hear(from, raw), begin: (raw) => over.begin(raw), file: (raw) => answerFile(namedFilesDeps({ history: (id) => host.history(id), mossHome: w.mossHome, userHome: w.userHome, computer: w.computer, refusal }, host), raw), made: (raw) => answerMade({ home: w.mossHome, keeps: (id) => host.get(id)?.kind === "coding" && !host.runsElsewhere(id) }, raw), remove: (id) => deleteKeptHere(deletion, id) },
+      kept: { act: (raw) => actHere({ host, methods, models, moves: () => moves }, raw), told: (from, raw) => told.hear(from, raw), begin: (raw) => over.begin(raw), file: (raw) => answerFile(namedFilesDeps({ history: (id) => host.history(id), mossHome: w.mossHome, userHome: w.userHome, computer: w.computer, own: own.dir, refusal }, host), raw), made: (raw) => answerMade({ home: w.mossHome, own: own.dir, keeps: (id) => host.get(id)?.kind === "coding" && !host.runsElsewhere(id) }, raw), remove: (id) => deleteKeptHere(deletion, id) },
       self: () => w.computer, picture: (x) => stagePictureHere({ home: w.mossHome, host }, x), files: new SentFiles({ mossHome: w.mossHome, userHome: w.userHome, self: () => w.computer }),
       moves: new MoveHalves({ self: () => w.computer, mossHome: w.mossHome, userHome: w.userHome, os: hostOs(), startRoot: (r) => w.manager.startRoot(r), reads: () => undefined, memory: async () => dirs, over }),
       here: new StartPlaces({ self: () => w.computer, userHome: w.userHome, startRoot: (r) => w.manager.startRoot(r) }),
@@ -199,6 +202,7 @@ describe("a session moved", () => {
     // What MOSS keeps with it: how the person set it up, what they sent it, what it made for them.
     w.host.organize(id, { title: "The chair" });
     w.host.organize(id, { pinned: true });
+    w.host.organize(id, { label: "Furniture" });
     put(`${w.p.a.mossHome}-received/${id}`, { "images/image_1.png": "picture", "phone-1/plan.pdf": "plan" });
     put(join(w.p.a.mossHome, "outputs", id), { "report.txt": "report" });
     w.moves.start(id, "Laptop", true);
@@ -227,7 +231,7 @@ describe("a session moved", () => {
     for (const x of [w.p.a, w.p.b]) expect(readdirSync(join(x.mossHome, "run", "moves"))).toEqual([]);
     // Laptop keeps it now, under the same id, with all that was said; Studio's own is its copy.
     oneKeeper(w, id, "Laptop");
-    expect(w.there.host.get(id)).toMatchObject({ computer: "Laptop", root: "home/Laptop/MOSS/project1", title: "The chair", pinned: true });
+    expect(w.there.host.get(id)).toMatchObject({ computer: "Laptop", root: "home/Laptop/MOSS/project1", title: "The chair", pinned: true, label: "Furniture" });
     expect([everything(`${w.p.b.mossHome}-received`), readFileSync(join(w.p.b.mossHome, "outputs", id, "report.txt"), "utf8")]).toEqual([[`${id}/images/image_1.png`, `${id}/phone-1/plan.pdf`], "report"]);
     expect(heard).toContain(`The files and pictures the user sent you are in ${w.p.b.mossHome}-received/${id} now`);
   });
@@ -355,6 +359,12 @@ describe("a session moved", () => {
       await says(["Newer, on Laptop", false, true]);
       await at(w.p.b, { archived: false });
       await says(["Newer, on Laptop", false, false]);
+      const labels = (what: unknown[]) => waitFor(() => Bun.deepEquals([w.host, w.there.host].map((h) => h.get(id)!.label), what), `both labelled ${JSON.stringify(what)}`);
+      await at(w.p.b, { label: "  Waiting\non wood" });
+      await labels(["Waiting", "Waiting"]);
+      expect(await at(w.p.a, { label: "\u0007" })).toBe("Enter a label");
+      await at(w.p.a, { label: null });
+      await labels([undefined, undefined]);
     });
 
     test("a session that never moved is used here as before, and another's or a plugin's call never crosses", async () => {
@@ -819,6 +829,25 @@ describe("what a moved session made", () => {
     expect(w.box.cards).toEqual(["This deletes it from Laptop, where it runs, and from this environment for good. It can't be undone."]);
     await waitFor(() => !existsSync(dir), "its outputs gone");
     expect([(await list(w.press)).items, (await fresh(w.there.press)).items, readFileSync(join(w.p.a.userHome, "project1/a.txt"), "utf8").length > 0]).toEqual([[], [], true]);
+  });
+
+  test("the person's own files, made with no session: a free name in a folder made at the first save, listed on every environment, and read from there", async () => {
+    const { w } = await set(), here = ownFolder(w.p.a);
+    expect(await w.press("library.own", {})).toEqual({ folder: here.said });
+    expect(existsSync(here.dir)).toBe(false);
+    const first = await w.press("library.place", { name: "Budget 2027", extension: "xlsx" }) as { id: string; name: string; path: string };
+    expect([first.name, existsSync(here.dir), first.path]).toEqual(["Budget 2027.xlsx", true, (await w.press("library.own", {}) as { root: string }).root + "/Budget 2027.xlsx"]);
+    writeFileSync(join(here.dir, first.name), "mine");
+    expect((await w.press("library.place", { name: "budget 2027.XLSX", extension: "xlsx" }) as { name: string }).name).toBe("budget 2027 2.xlsx");
+    const ask = { query: "budget" }, [mine] = (await fresh(w.press, ask)).items;
+    expect(mine).toMatchObject({ id: first.id, name: "Budget 2027.xlsx", kind: "sheet", computer: "Studio", own: { folder: here.said, path: first.path } });
+    expect(Object.keys(mine!)).not.toContain("session");
+    const [there] = (await fresh(w.there.press, ask)).items;
+    expect([there!.id, there!.computer, (there as { own?: object }).own]).toEqual([first.id, "Studio", { folder: ownFolder(w.p.b).said }]);
+    expect(await w.there.press("library.read", { id: first.id, whole: true })).toEqual({ name: "Budget 2027.xlsx", size: 4, dataBase64: Buffer.from("mine").toString("base64") });
+    expect(await w.there.press("library.read", { id: "p.Studio/../moss.db", whole: true })).toBe("no such file");
+    await away(w);
+    expect((await fresh(w.there.press, ask)).items[0]).toMatchObject({ name: "Budget 2027.xlsx", off: true });
   });
 
   test("a picture larger than one answer comes in pieces, whole", async () => {

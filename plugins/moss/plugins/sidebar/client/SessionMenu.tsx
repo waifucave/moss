@@ -18,6 +18,8 @@ export interface SessionMenuProps {
   onFolder?: () => void;
   onPin?: () => void;
   onRename?: () => void;
+  /** Its label, the ones other sessions have, and the change of it (`new`: a name is asked for). */
+  labels?: { on?: string; all: readonly string[]; onPick(label: string | null): void; onNew(): void };
   onLevel?: () => void;
   onCopyId?: () => void;
   onCopyBranch?: () => void;
@@ -52,7 +54,10 @@ export function SessionMenu(p: SessionMenuProps) {
   const sub = (id: string, label: string, items: MenuItem[]): MenuItem[] => (items.length === 0 ? [] : [{ id, label, submenu: { label, sections: [{ items }] } }]);
   const sections = [
     { items: [...item("pr", S.openPr, p.onOpenPr, "G"), ...sub("open", S.openIn, [...item("window", p.ownWindow ? S.showWindow : S.openInWindow, p.onWindow), ...item("folder", S.openInFolder, p.onFolder)])] },
-    { items: [...item("pin", p.row.pinned ? S.unpin : S.pin, p.onPin, "P"), ...item("rename", S.rename, p.onRename, "R")] },
+    { items: [...item("pin", p.row.pinned ? S.unpin : S.pin, p.onPin, "P"), ...item("rename", S.rename, p.onRename, "R"), ...(p.labels === undefined ? [] : sub("label", S.label, [
+      ...p.labels.all.map((l, n) => ({ id: `label-${n}`, label: l, checked: l === p.labels!.on, onPick: () => p.labels!.onPick(l) })),
+      ...item("label-new", S.labelNew, p.labels.onNew), ...(p.labels.on === undefined ? [] : item("label-none", S.labelNone, () => p.labels!.onPick(null))),
+    ]))] },
     { items: [...item("level", S.permissions, p.onLevel, undefined, p.row.level === undefined ? {} : { value: p.row.level }), ...sub("copy", S.copy, [...item("copy-id", S.copyId, p.onCopyId), ...item("copy-branch", S.copyBranch, p.onCopyBranch)])] },
     { items: [...item("archive", p.row.archived ? S.putBack : S.archive, p.onArchive, "A"), ...item("delete", S.deleteSession, p.onDelete, "Backspace", { danger: true })] },
   ].filter((s) => s.items.length > 0);

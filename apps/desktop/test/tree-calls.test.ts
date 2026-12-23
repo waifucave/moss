@@ -482,6 +482,8 @@ const EXPECTED: Record<string, { needs: string[]; /** Every one of these as well
   ...Object.fromEntries(["session.switchBranch", "session.createPr", "session.stopTask", "session.clearTasks", "session.outputOpen", "session.replyFileOpen", "session.folderOpen", "session.organize"].map((m) => [m, { needs: ["sessions.work"], gesture: true }])),
   "session.markSeen": { needs: ["sessions.read"], gesture: true },
   "library.list": { needs: ["sessions.read"], gesture: false },
+  "library.own": { needs: ["sessions.read"], gesture: false },
+  "library.place": { needs: ["sessions.work"], all: ["files"], gesture: false },
   ...Object.fromEntries(["library.preview", "library.read"].map((m) => [m, { needs: ["sessions.read"], all: ["files"], gesture: false }])),
   "library.open": { needs: ["sessions.work"], gesture: true },
   "account.delete": { needs: ["data.delete"], gesture: true },
@@ -573,6 +575,8 @@ const WORST: Record<string, Worst> = {
   "session.diff": "read", // a session's changes in its folder: git read only (no optional locks, no fsmonitor, no external diff or textconv), bounded
   "session.outputs": "read", // the names of the files in a session's outputs folder
   "library.list": "read", // names, sizes and times of what the coding sessions made
+  "library.own": "read", // the folder the person's own library files lie in
+  "library.place": "harmless change", // makes that folder and gives a new file a free name in it; nothing is written
   "library.preview": "read", // a small picture or the first lines of one of them
   "library.read": "read", // one of them, to show beside the list
   "library.open": "user's permission press", // opens one of them in its usual app, as a double-click would; the engine checks the read rules again
@@ -919,7 +923,7 @@ describe("the door, table by table: what each entry needs, with what press", () 
       [CONVERSATION_PART]: ["archive.history", "session.resend", "conversation.messageAction", "session.replyFileOpen"],
       [SHELL_PART]: ["account.status", "computer.list", "agent.backends", "agent.start", "ui.pick"],
       "moss/sidebar": ["agent.listOutside", "agent.adoptOutside", "account.status", "computer.list", "session.delete", "session.organize"],
-      "moss/panel": ["session.outputs", "session.context", "session.connectors", "computer.list", "session.changes", "session.branches", "session.switchBranch", "session.createPr", "session.tasks", "session.taskSteps", "session.taskOutput", "session.stopTask", "session.clearTasks", "session.outputOpen", "library.list", "library.preview", "library.read", "library.open"],
+      "moss/panel": ["session.outputs", "session.context", "session.connectors", "computer.list", "session.changes", "session.branches", "session.switchBranch", "session.createPr", "session.tasks", "session.taskSteps", "session.taskOutput", "session.stopTask", "session.clearTasks", "session.outputOpen", "library.list", "library.preview", "library.read", "library.own", "library.place", "library.open"],
       "moss/panel-diff": ["session.diff", "session.diffLines", "session.markSeen"],
       "moss/archive": ["archive.list", "archive.history"],
     };

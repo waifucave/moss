@@ -6,6 +6,7 @@ import { aboutSize, appById, appForFile, appForMediaType, baseName, creditOf, ty
 import { PanelController, type PanelView } from "./controller";
 import { editorFor, findBundled, type Bundled, type CellFormat, type EditorLike } from "./editor";
 import { followAppearance } from "../../../vendor/craft/own-appearance";
+import { EditPlace, type EditProps } from "../../../vendor/craft/edit";
 import { FileView, onlyLooks, type ViewProps } from "../../../vendor/craft/view";
 import { appearanceOf, editorTheme } from "./craft-theme";
 import { lookOf, SheetsToolbar, type Look } from "./toolbar";
@@ -17,8 +18,9 @@ const mb = (n: number) => (n / 1_000_000).toFixed(1);
 /** One panel: the download card until its editor is there, then a slim header above the editor's canvas. An editor MOSS
  *  builds itself (`app.bundled`) has no download: it starts from the plugin's own folder, in MOSS's look (the layer's
  *  tokens, live), and with the look setting's "MOSS toolbar" its own chrome is off and MOSS's toolbar stands in. */
-export function OfficePanel({ app, documentId, usedLast, session, editor, bundle }: { app: OfficeApp; documentId?: string; usedLast?: boolean; session?: string; editor?: EditorLike; /** Tests: where the bundled build is found (`null`: none is looked for). */ bundle?: (() => Promise<Bundled | undefined>) | null }) {
-  const api = usePluginApi();
+export function OfficePanel({ aside, app, documentId, usedLast, session, editor, bundle }: { /** A file of the person's own (`file.edit`): where its saves go, and what hears of unsaved changes. */ aside?: { place: EditPlace; onDirty(dirty: boolean): void }; app: OfficeApp; documentId?: string; usedLast?: boolean; session?: string; editor?: EditorLike; /** Tests: where the bundled build is found (`null`: none is looked for). */ bundle?: (() => Promise<Bundled | undefined>) | null }) {
+  const own = usePluginApi();
+  const api = useMemo(() => (aside === undefined ? own : aside.place.api(own)), [own, aside?.place]);
   const pluginId = useEntry()?.pluginId ?? "office";
   const tokens = useTokens();
   const ed = useMemo(() => editor ?? editorFor(app), [editor, app]);
@@ -29,7 +31,7 @@ export function OfficePanel({ app, documentId, usedLast, session, editor, bundle
   const ctl = useMemo(() => {
     const find = bundle === null ? undefined : bundle ?? (app.bundled !== undefined ? () => findBundled(app, pluginId) : undefined);
     return new PanelController({
-      api, app, documentId, ...(session !== undefined ? { session } : {}), editor: ed,
+      api, app, documentId, ...(session !== undefined ? { session } : {}), ...(aside !== undefined ? { aside: true as const } : {}), editor: ed,
       // The editor's own title row never shows (the panel's bar or MOSS's toolbar names the file); with MOSS's toolbar its File tab goes too.
       ...(find !== undefined ? { bundle: find, beforeStart: () => lookAtStart.then((l) => ed.setChrome?.(l === "toolbar" ? "none" : "notitlebar")) } : {}),
     });
@@ -61,6 +63,7 @@ export function OfficePanel({ app, documentId, usedLast, session, editor, bundle
     if (stage.current !== null) ed.attach(stage.current);
   }, [ed]);
   useTabTitle(view.name ?? (view.editor === "ready" ? `Untitled ${app.untitled.toLowerCase()}` : undefined));
+  useEffect(() => aside?.onDirty(view.dirty), [view.dirty]);
   useHoldAwake(view.dirty || view.held !== undefined);
 
   const started = view.fetched === "ready" && view.editor !== "idle";
@@ -144,7 +147,7 @@ function FileActions({ app, view, ctl, about, setAbout }: { app: OfficeApp; view
   const ready = view.editor === "ready" && view.busy === undefined;
   return (
     <div className="office__actions">
-      <button type="button" disabled={!ready} onClick={() => void ctl.open()} title="Open…" aria-label="Open…"><MossIcon name="folder-open" size={18} /></button>
+      {view.aside === true ? null : <button type="button" disabled={!ready} onClick={() => void ctl.open()} title="Open…" aria-label="Open…"><MossIcon name="folder-open" size={18} /></button>}
       <button type="button" disabled={!ready} onClick={() => void ctl.save()} data-office-save="" title="Save" aria-label="Save"><MossIcon name="save" size={18} /></button>
       <button type="button" disabled={!ready} onClick={() => void ctl.saveAs()} title="Save as…" aria-label="Save as…"><MossIcon name="save-as" size={18} /></button>
       {app.bundled !== undefined ? <button type="button" className="office__quiet" aria-expanded={about} onClick={() => setAbout(!about)} title="About" aria-label="About"><MossIcon name="info" size={18} /></button> : null}
@@ -168,7 +171,7 @@ function ToolbarBar({ app, view, ctl, editor }: { app: OfficeApp; view: PanelVie
         name={<FileName app={app} view={view} />}
         save={{ key: "file:save", label: "Save", run: () => void ctl.save(), disabled: !ready, attrs: { "data-office-save": "" } }}
         file={[
-          { key: "file:open", label: "Open…", run: () => void ctl.open(), disabled: !ready },
+          ...(view.aside === true ? [] : [{ key: "file:open", label: "Open…", run: () => void ctl.open(), disabled: !ready }]),
           { key: "file:saveas", label: "Save as…", run: () => void ctl.saveAs(), disabled: !ready },
         ]}
         about={() => setAbout((v) => !v)}
@@ -325,3 +328,40 @@ const viewFor = (id: AppId) => {
 export const DocumentsView = viewFor("wordcraft");
 export const SheetsView = viewFor("gridcraft");
 export const SlidesView = viewFor("deckcraft");
+
+/** A file of the person's own, in no session (`file.edit`): the panel's editor, with its first save where the page says. */
+export function OfficeEdit({ app, props, editor }: { app: OfficeApp; props: EditProps; editor?: EditorLike }) {
+  const api = usePluginApi();
+  const latest = useRef(props);
+  latest.current = props;
+  const place = useMemo(() => new EditPlace(() => latest.current, () => false), [props.id]);
+  useEffect(() => place.given(props.place), [place, props.place]);
+  useEffect(() => () => place.end(), [place]);
+  const aside = useMemo(() => ({ place, onDirty: (dirty: boolean) => { if (!dirty) place.saved(); latest.current.onState?.(latest.current.id, { dirty }); } }), [place]);
+  const documentId = useMemo(() => crypto.randomUUID(), [props.id]);
+  const [why, setWhy] = useState<string | undefined>(undefined);
+  // The file, or after the editor had to start again the one this document was saved as.
+  const at = useMemo(() => props.path ?? props.place?.path, [props.id]);
+  useEffect(() => {
+    setWhy(undefined);
+    if (at === undefined) return;
+    api.host.call<{ unsaved?: string; failed?: string }>("open", { path: at, app: app.id, documentId, discard: true }).then((r) => { if (r.failed !== undefined) setWhy(r.failed); }, (e: unknown) => setWhy(e instanceof Error ? e.message : String(e)));
+  }, [at, documentId]);
+  return (
+    <>
+      {why !== undefined ? <p className="office__line office__line--error" role="alert">{at === undefined ? why : `${baseName(at)} wasn't opened: ${why}`}</p> : null}
+      <OfficePanel key={props.id} aside={aside} app={app} documentId={documentId} {...(editor !== undefined ? { editor } : {})} />
+    </>
+  );
+}
+
+const editFor = (id: AppId) => {
+  const app = appById(id)!;
+  return function Edit({ props }: { props: EditProps }) {
+    return <OfficeEdit app={app} props={props} />;
+  };
+};
+
+export const DocumentsEdit = editFor("wordcraft");
+export const SheetsEdit = editFor("gridcraft");
+export const SlidesEdit = editFor("deckcraft");

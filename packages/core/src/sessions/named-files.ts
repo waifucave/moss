@@ -15,6 +15,7 @@ import { ContractError } from "../contracts/common";
 import { listedFile, osOpen, treeToLocal, type ReplyFileDoorDeps } from "./reply-file-door";
 import { outdirPath } from "./outdir";
 import { smallPreview } from "./picture-previews";
+import { ownFile } from "./library/own";
 import { writtenPlace } from "./reply-files";
 
 const Disk = z.string().min(1).max(4_096);
@@ -25,10 +26,11 @@ export const Moved = z.object({ from: z.string().min(1).max(200), to: z.string()
 export type Moved = z.infer<typeof Moved>;
 export const MOVES_KEPT = 20;
 
-/** A name in the conversation: a listed file by its entry, or a path as it is written there; or a file of the session's outputs folder. */
-export type Named = { seq: number; n: number } | { path: string } | { output: string };
+/** A name in the conversation: a listed file by its entry, or a path as it is written there; or a file of the session's outputs folder; or, with no session (`OWN` in its place), one of the person's own files in the library. */
+export type Named = { seq: number; n: number } | { path: string } | { output: string } | { own: string; on: string };
+export const OWN = "own";
 export const FileAsk = z.object({
-  id: z.string().min(1).max(256), name: z.union([z.object({ seq: z.number().int().nonnegative(), n: z.number().int().min(1).max(20) }), z.object({ path: Disk }), z.object({ output: z.string().min(1).max(255) })]),
+  id: z.string().min(1).max(256), name: z.union([z.object({ seq: z.number().int().nonnegative(), n: z.number().int().min(1).max(20) }), z.object({ path: Disk }), z.object({ output: z.string().min(1).max(255) }), z.object({ own: z.string().min(1).max(255), on: z.string().min(1).max(200) })]),
   /** A picture's small preview with it. */
   preview: z.literal(true).optional(),
   /** From this byte on; absent, only what it is. */
@@ -39,6 +41,8 @@ export const FileAnswer = z.object({ exists: z.boolean(), size: z.number().int()
 export type FileAnswer = z.infer<typeof FileAnswer>;
 
 export interface NamedFilesDeps extends ReplyFileDoorDeps {
+  /** The folder of the person's own library files here. */
+  own?: string;
   session(id: string): { computer: string; root?: string; moved?: readonly Moved[] } | undefined;
   /** Asks `computer` about the same name in its copy of the session. */
   ask(computer: string, q: FileAsk): Promise<unknown>;
@@ -62,7 +66,7 @@ function went(m: Moved, path: string): string | undefined {
   return rel === "" ? best.now : under(best.now, rel);
 }
 
-export interface Place { computer: string; path: string; /** `path` is a name in the session's outputs folder there. */ output?: true }
+export interface Place { computer: string; path: string; /** `path` is a name in the session's outputs folder there. */ output?: true; /** A name in the folder of the person's own library files there. */ own?: true }
 
 /** Where a name written at `seq` may lie, the session's own place first, then where it stayed. */
 export function placesOf(s: { computer: string; moved?: readonly Moved[] }, seq: number, written: string, on?: string): Place[] {
@@ -105,6 +109,7 @@ async function saidAt(deps: NamedFilesDeps, id: string, path: string, moved: rea
 const isNote = (r: object): boolean => { const i = r as { type?: string; input?: { from?: string } }; return i.type === "input" && i.input?.from === "notice"; };
 
 async function look(deps: NamedFilesDeps, id: string, name: Named): Promise<{ name: string; places: Place[] }> {
+  if ("own" in name) return { name: name.own, places: [{ computer: name.on, path: name.own, own: true }] };
   const s = deps.session(id);
   if (s === undefined) throw new ContractError("not_found", "That session isn't here.");
   if ("output" in name) {
@@ -127,7 +132,12 @@ async function look(deps: NamedFilesDeps, id: string, name: Named): Promise<{ na
 }
 
 /** A place of this computer's on its disk, by the read rules here. Undefined: no such file. */
-async function here(deps: NamedFilesDeps, id: string, { path, output }: Place): Promise<{ path: string; size: number; changedAt: number } | undefined> {
+async function here(deps: NamedFilesDeps, id: string, { path, output, own }: Place): Promise<{ path: string; size: number; changedAt: number } | undefined> {
+  if (own === true) {
+    const file = deps.own === undefined ? undefined : await ownFile(deps.own, path);
+    const st = file === undefined ? undefined : await stat(file).catch(() => undefined);
+    return st === undefined ? undefined : { path: file!, size: st.size, changedAt: st.mtimeMs };
+  }
   let at: string | undefined;
   if (output === true) {
     // A plain file of that folder itself, never a path.
@@ -260,7 +270,7 @@ export async function fetchFile(deps: NamedFilesDeps, id: string, name: Named, f
 const computerOf = async (dir: string): Promise<string> => { const h = await open(join(dir, ".from"), "r").catch(() => undefined); if (h === undefined) return ""; try { return (await h.readFile("utf8")).trim(); } finally { await h.close(); } };
 
 /** The session host's side of it, for both who asks and who answers. */
-export function namedFilesDeps(door: ReplyFileDoorDeps, host: { get(id: string): { kind: string; computer: string; root?: string } | undefined; movedOf(id: string): readonly Moved[] | undefined }, ask?: NamedFilesDeps["ask"]): NamedFilesDeps {
+export function namedFilesDeps(door: ReplyFileDoorDeps & Pick<NamedFilesDeps, "own">, host: { get(id: string): { kind: string; computer: string; root?: string } | undefined; movedOf(id: string): readonly Moved[] | undefined }, ask?: NamedFilesDeps["ask"]): NamedFilesDeps {
   return {
     ...door,
     session: (id) => { const v = host.get(id), moved = host.movedOf(id); return v?.kind !== "coding" ? undefined : { computer: v.computer, ...(v.root === undefined ? {} : { root: v.root }), ...(moved === undefined ? {} : { moved }) }; },
@@ -271,7 +281,7 @@ export function namedFilesDeps(door: ReplyFileDoorDeps, host: { get(id: string):
 /** The person's app on a named file: opened as if it were here, shown in its folder where it is here, or only asked after. What the
  *  person should read is answered, not thrown. */
 export async function openNamed(deps: NamedFilesDeps, id: string, name: Named, action: "open" | "reveal" | "stat"): Promise<{ name: string; exists?: boolean; size?: number; why?: string }> {
-  let called = "path" in name ? (slashes(name.path).split("/").at(-1) || "file") : "output" in name ? name.output : "file";
+  let called = "path" in name ? (slashes(name.path).split("/").at(-1) || "file") : "output" in name ? name.output : "own" in name ? name.own : "file";
   try {
     const f = await findFile(deps, id, name);
     if (f === undefined) return { name: called.slice(0, 255), exists: false };

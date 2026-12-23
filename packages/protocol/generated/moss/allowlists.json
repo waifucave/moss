@@ -97,6 +97,8 @@
       "layer.token",
       "library.list",
       "library.open",
+      "library.own",
+      "library.place",
       "library.preview",
       "library.read",
       "link.list",

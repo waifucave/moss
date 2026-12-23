@@ -19,6 +19,13 @@ function Viewer({ props: p }: { props: { id: string; name: string; piece?: { id:
   return <p data-viewer="">{`${p.name} ${got}`}</p>;
 }
 
+/** An editor: a press changes the document, another saves it, first asking where. */
+function Editor({ props: p }: { props: { id: string; path?: string; place?: { ask: number; path?: string }; onPlace(id: string, ask: number, ext: string): void; onState(id: string, s: { dirty: boolean }): void } }) {
+  const at = p.path ?? p.place?.path;
+  useEffect(() => { if (p.place?.path !== undefined) p.onState(p.id, { dirty: false }); }, [p.place?.ask]);
+  return <div data-editor={at ?? "new"}><button onClick={() => p.onState(p.id, { dirty: true })}>Type</button><button onClick={() => (at === undefined ? p.onPlace(p.id, 7, "xlsx") : p.onState(p.id, { dirty: false }))}>Save it</button></div>;
+}
+
 function mount(calls: Record<string, (p: any) => unknown> = {}, params: { item?: string } = {}, viewer = false) {
   const core = fakeCore({
     "library.list": (p: { query?: string; kinds?: string[]; session?: string }) => ({ items: ALL.filter((i) => (p.query === undefined || i.name.includes(p.query)) && (p.kinds === undefined || p.kinds.includes(i.kind)) && (p.session === undefined || i.session === p.session)), more: false, asking: false }),
@@ -29,8 +36,8 @@ function mount(calls: Record<string, (p: any) => unknown> = {}, params: { item?:
   } as never);
   const routes: unknown[] = [];
   render(<TestLayer runtime={runtimeWith({ api: () => fakeApi({}), core: () => core, ...(viewer ? {
-    spot: (name) => (name === "file.view" ? { shape: "list" as const } : undefined), component: () => Viewer as never,
-    entries: [{ pluginId: "office", id: "view-documents", spot: "file.view", component: "Viewer", fields: { extensions: ["docx"] } }],
+    spot: (name) => (name === "file.view" || name === "file.edit" ? { shape: "list" as const } : undefined), component: (_: string, name: string) => (name === "Editor" ? Editor : Viewer) as never,
+    entries: [{ pluginId: "office", id: "edit-sheets", spot: "file.edit", component: "Editor", fields: { title: "Sheets", extensions: ["xlsx"], makes: "xlsx" } }, { pluginId: "creative", id: "edit-pdf", spot: "file.edit", component: "Editor", fields: { title: "PDF", extensions: ["pdf"] } }, { pluginId: "office", id: "view-documents", spot: "file.view", component: "Viewer", fields: { extensions: ["docx"] } }],
   } : {}) })}><LibraryEntry props={{ params, navigate: (r) => routes.push(r), now: 20_000 }} /></TestLayer>);
   return { core, routes, of: (m: string) => core.calls.filter((c) => c.method === m).map((c) => c.params) };
 }
@@ -135,6 +142,46 @@ describe("the library", () => {
     await press("Open in browser");
     await press("Go to session");
     expect([w.of("library.open"), w.routes]).toEqual([[{ id: "o.s1.shop.html", action: "open" }], [{ route: "agent", params: { session: "s1" } }]]);
+  });
+
+  test("New makes a file of the person's own: named, saved where the engine says, then listed as theirs, with a session a press away", async () => {
+    const own = item(5, "Budget.xlsx", { id: "p.Studio/Budget.xlsx", kind: "sheet", session: undefined, title: undefined, own: { folder: "MOSS/Library", path: "home/Studio/MOSS/Library/Budget.xlsx" } });
+    let there = false;
+    const w = mount({ "library.list": () => ({ items: there ? [own, ...ALL] : ALL, more: false, asking: false }), "library.place": () => { there = true; return { id: own.id, name: "Budget.xlsx", path: own.own!.path, folder: "MOSS/Library" }; } }, {}, true);
+    await ready();
+    await press("New");
+    expect(screen.getAllByRole("menuitem").map((m) => m.textContent)).toEqual(["Sheets"]);
+    await act(async () => void fireEvent.click(screen.getByRole("menuitem", { name: "Sheets" })));
+    await ready();
+    expect([document.querySelector("[data-editor]")!.getAttribute("data-editor"), document.querySelector(".cl-library__facts")!.textContent, w.of("library.place")]).toEqual(["new", "Not saved yet", []]);
+    await act(async () => void fireEvent.change(screen.getByRole("textbox", { name: "Name" }), { target: { value: "Budget" } }));
+    await press("Type");
+    await press("Save it");
+    await ready();
+    expect(w.of("library.place")).toEqual([{ name: "Budget", extension: "xlsx" }]);
+    expect([document.querySelector(".cl-library__beside-name")!.textContent, document.querySelector(".cl-library__facts")!.textContent]).toEqual(["Budget.xlsx", "In your home, MOSS/Library · just now"]);
+    expect([names()[0], document.querySelector(".cl-library__from")!.textContent, screen.queryByRole("button", { name: "Go to session" })]).toEqual(["Budget.xlsx", "Yours", null]);
+    await press("Show in folder");
+    await press("Start a session with it");
+    expect([w.of("library.open"), w.routes]).toEqual([[{ id: "p.Studio/Budget.xlsx", action: "reveal" }], [{ route: "new", params: { library: "Budget.xlsx" } }]]);
+  });
+
+  test("changes that aren't saved are asked about before another file is picked; one that can't be saved says why", async () => {
+    const w = mount({ "library.place": () => { throw new Error("The folder MOSS/Library couldn't be made in your home."); } }, {}, true);
+    await ready();
+    await press("New");
+    await act(async () => void fireEvent.click(screen.getByRole("menuitem", { name: "Sheets" })));
+    await ready();
+    await press("Type");
+    await press("Save it");
+    expect(screen.getByRole("alert").textContent).toBe("The folder MOSS/Library couldn't be made in your home.");
+    await press(/^plan\.md/);
+    expect(screen.getByRole("alertdialog").textContent).toContain("Untitled sheet has changes that aren't saved.");
+    await press("Keep editing");
+    expect([screen.queryByRole("alertdialog"), document.querySelector("[data-editor]") !== null]).toEqual([null, true]);
+    await press(/^plan\.md/);
+    await press("Leave without saving");
+    expect([document.querySelector("[data-editor]"), document.querySelector(".cl-library__beside-name")!.textContent, w.routes]).toEqual([null, "plan.md", []]);
   });
 
   test("times and sizes in few words", () => {

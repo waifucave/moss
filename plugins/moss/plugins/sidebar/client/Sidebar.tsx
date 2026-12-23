@@ -100,7 +100,7 @@ function PullRequests({ prs }: { prs: NonNullable<SidebarSession["prs"]> }) {
 }
 
 /** The row's name, to write anew: Return or leaving it keeps it, Escape doesn't. */
-function NameField({ title, onDone }: { title: string; onDone: (title: string | undefined) => void }) {
+function NameField({ title, label, max = 200, onDone }: { title: string; /** What it is for, when not the name. */ label?: string; max?: number; onDone: (title: string | undefined) => void }) {
   const [name, setName] = useState(title);
   const field = useRef<HTMLInputElement>(null);
   const over = useRef(false);
@@ -112,7 +112,7 @@ function NameField({ title, onDone }: { title: string; onDone: (title: string | 
     onDone(keep && next !== "" && next !== title ? next : undefined);
   };
   return (
-    <input ref={field} className="cl-sidebar__name-field" type="text" maxLength={200} value={name} aria-label={S.renameLabel(title)} spellCheck={false}
+    <input ref={field} className="cl-sidebar__name-field" type="text" maxLength={max} value={name} aria-label={label ?? S.renameLabel(title)} spellCheck={false}
       onChange={(e) => setName(e.target.value)} onBlur={() => done(true)}
       onKeyDown={(e) => {
         if (e.nativeEvent.isComposing) return;
@@ -139,7 +139,7 @@ function SessionRow({ session, props }: { session: SidebarSession; props: Sideba
   const dots = useRef<HTMLButtonElement>(null);
   const [menu, setMenu] = useState(false);
   const closeMenu = useCallback(() => setMenu(false), []);
-  const [naming, setNaming] = useState(false);
+  const [naming, setNaming] = useState<false | "title" | "label">(false);
   // Once the name is written the keyboard is back on the row's dots, where it came from.
   const named = useRef(false);
   useLayoutEffect(() => {
@@ -150,14 +150,14 @@ function SessionRow({ session, props }: { session: SidebarSession; props: Sideba
   return (
     <li className="cl-sidebar__agent" data-status={session.status} data-own-window={own || undefined} data-child={session.child || undefined} data-menu={menu || undefined}>
       {naming && (
-        <NameField title={session.title} onDone={(title) => {
+        <NameField key={naming} title={naming === "title" ? session.title : session.label ?? ""} {...(naming === "label" ? { label: S.labelName(session.title), max: 40 } : {})} onDone={(words) => {
           setNaming(false);
-          if (title !== undefined) does?.onOrganize?.(session.id, { title });
+          if (words !== undefined) does?.onOrganize?.(session.id, naming === "label" ? { label: words } : { title: words });
         }} />
       )}
       <button
         type="button"
-        hidden={naming}
+        hidden={naming !== false}
         className="cl-sidebar__row cl-sidebar__row--nested"
         aria-current={selected ? "page" : undefined}
         data-session={session.id}
@@ -206,7 +206,10 @@ function SessionRow({ session, props }: { session: SidebarSession; props: Sideba
           {...(does.onFolder && session.here ? { onFolder: () => does.onFolder!(session.id) } : {})}
           {...(does.onLevel && !session.archived ? { onLevel: does.onLevel } : {})}
           {...(does.onOrganize ? {
-            ...(session.archived ? {} : { onPin: () => does.onOrganize!(session.id, { pinned: !session.pinned }), onRename: () => setNaming(true) }),
+            ...(session.archived ? {} : { onPin: () => does.onOrganize!(session.id, { pinned: !session.pinned }), onRename: () => setNaming("title"), labels: {
+              ...(session.label === undefined ? {} : { on: session.label }), all: [...new Set((props.projects ?? []).flatMap((p) => p.sessions.flatMap((x) => x.label ?? [])))].sort((a, b) => a.localeCompare(b)),
+              onPick: (label: string | null) => does.onOrganize!(session.id, { label }), onNew: () => setNaming("label"),
+            } }),
             onArchive: () => does.onOrganize!(session.id, { archived: !session.archived }),
           } : {})}
           {...(does.onCopy ? { onCopyId: () => does.onCopy!(session.id), ...(session.branch ? { onCopyBranch: () => does.onCopy!(session.branch!) } : {}) } : {})}
@@ -236,7 +239,7 @@ function ProjectGroup({ project, folded, onFold, props }: { project: SidebarProj
           {project.elsewhere !== undefined && <span className="cl-sidebar__elsewhere" role="img" aria-label={S.onEnvironment(project.elsewhere)} title={S.onEnvironment(project.elsewhere)}><IconElsewhere /></span>}
           {folded ? <IconChevronRight /> : <IconChevronDown />}
         </button>
-        {props.onNewSession && project.lead === undefined && project.id !== "moss:pinned" && project.id !== ARCHIVED && (
+        {props.onNewSession && project.lead === undefined && !project.id.startsWith("moss:") && project.id !== ARCHIVED && (
           <button type="button" className="cl-sidebar__icon-button" aria-label={S.newSessionIn(project.name)} title={S.newSessionIn(project.name)} onClick={() => props.onNewSession?.(project.id)}>
             <IconPlusSmall />
           </button>

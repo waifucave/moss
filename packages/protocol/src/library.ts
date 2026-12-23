@@ -20,8 +20,15 @@ export const LIBRARY_PIECE = 3 * 1024 * 1024;
 const LibraryId = utf16(700, 1);
 export const LibraryItem = z.object({
   id: LibraryId, name: utf16(255, 1), kind: LibraryKind, at: Timestamp, size: z.number().int().nonnegative().optional(),
-  /** The session that made it, and the environment it lies on. */
-  session: SessionId, title: utf16(400, 1).optional(), computer: ComputerName,
+  /** The session that made it; none for the person's own (`own`). And the environment it lies on. */
+  session: SessionId.optional(), title: utf16(400, 1).optional(), computer: ComputerName,
+  /** The person made it here in the library, with no session. */
+  own: z.object({
+    /** Its folder as the page names it, from the home on. */
+    folder: utf16(400, 1),
+    /** Its tree path, for the editor that changes it: only of one that lies here. */
+    path: utf16(2_000, 1).optional(),
+  }).optional(),
   project: z.object({ id: utf16(256, 1), name: utf16(400) }).optional(),
   /** It lies on an environment that can't be reached now, and nowhere else. */
   off: z.literal(true).optional(),
@@ -39,7 +46,7 @@ export const LIBRARY_METHODS = {
       limit: z.number().int().min(1).max(LIBRARY_LIST_MAX).optional(), cursor: utf16(800, 1).optional(),
     }),
     result: z.object({ items: z.array(LibraryItem).max(LIBRARY_LIST_MAX), more: z.boolean(), cursor: utf16(800, 1).optional(), asking: z.boolean() }),
-    doc: "What the person's coding sessions made, newest first: the files in a session's outputs folder and those shown in its conversation, never their content. Answered from memory; `asking` while the list is still being brought up to date.",
+    doc: "What the person's coding sessions made, newest first: the files in a session's outputs folder those shown in its conversation, and those the person made in the library itself, never their content. Answered from memory; `asking` while the list is still being brought up to date.",
   }),
   libraryPreview: defineMethod({
     name: "library.preview", ...only, chat: NOT_A_SETTING.session,
@@ -65,6 +72,18 @@ export const LIBRARY_METHODS = {
       why: utf16(500, 1).optional(),
     }),
     doc: "One file of the library to show beside the list: a text, or a picture, video or sound as bytes, a piece at a time. A file of another kind, or a larger one, comes without either; with `whole` it comes as bytes too.",
+  }),
+  libraryPlace: defineMethod({
+    name: "library.place", ...only, chat: NOT_A_SETTING.session,
+    params: z.object({ /** What the person calls it. */ name: utf16(255), extension: z.string().regex(/^[a-z0-9]{1,16}$/) }),
+    result: z.object({ id: LibraryId, name: utf16(255, 1), path: utf16(2_000, 1), folder: utf16(400, 1) }),
+    doc: "Where a new file the person made in the library is saved: its folder is made, and the name is one nothing there has yet. Nothing is written.",
+  }),
+  libraryOwn: defineMethod({
+    name: "library.own", ...only, chat: NOT_A_SETTING.session,
+    params: z.object({}),
+    result: z.object({ folder: utf16(400, 1), root: utf16(2_000, 1).optional() }),
+    doc: "The folder the person's own library files lie in on this environment: as the page names it, and as a session's folder once it is there.",
   }),
   libraryOpen: defineMethod({
     name: "library.open", ...only, chat: NOT_A_SETTING.session,

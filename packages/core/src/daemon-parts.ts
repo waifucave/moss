@@ -65,6 +65,7 @@ import { CloudPairer } from "./computers/cloud-join";
 import { cloudInit, imageDownloads, type Download } from "./computers/image";
 import { realpathSync } from "node:fs";
 import { join } from "node:path";
+import { homeTreePath } from "./bots/paths";
 import { heldFolderOfAny, pathsClassOnDisk } from "./approvals/ordinary-paths";
 import { personHeldFolders } from "./approvals/held-folders";
 import { requestReviewer } from "./approvals/request-reviewer";
@@ -118,6 +119,7 @@ import { putThere, SentFiles } from "./agents/sent-files";
 import { HandOver, type StartThere } from "./agents/hand-over";
 import { actHere, actThere, KeptTold } from "./sessions/kept-there";
 import { answerMade, Library } from "./sessions/library";
+import { ownFolder } from "./sessions/library/own";
 import { libraryMethods } from "./sessions/library/rpc";
 import { answerFile, namedFilesDeps, openNamed, type FileAsk, type NamedFilesDeps } from "./sessions/named-files";
 import type { MethodHandler } from "./rpc/handler";
@@ -1004,15 +1006,17 @@ export async function startDaemonParts(input: DaemonPartsInput): Promise<DaemonP
       blocking("parts: the bot side's methods and usage", () => {
         const isUp = (computer: string): boolean => links != null && links.transport.links().some((l) => l.up && links!.registry.get(l.peer)?.computer?.toLowerCase() === computer.toLowerCase());
         const placeNow = (): AnyPlace => { if (place === undefined) throw new ContractError("refused", "MOSS is still starting. Try again in a moment."); return place; };
+        const own = { ...ownFolder(input), self: () => runner.self, pathOf: (name: string) => homeTreePath({ userHome: input.userHome, computer: runner.self, dir: join(ownFolder(input).dir, name) }) };
         const library = new Library({
+          own, others: () => (links?.registry.list() ?? []).flatMap((d) => (d.revokedAt === undefined && d.runsCore && d.computer !== undefined && d.computer.toLowerCase() !== runner.self.toLowerCase() ? [d.computer] : [])),
           home: input.mossHome, self: () => runner.self, host: s.host, up: isUp, ask: async (computer, q) => placeNow().ask(computer, "session.made", q), log: (line) => log(line),
         });
         closers.push(() => library.close());
         const askFile = async (computer: string, q: FileAsk): Promise<unknown> => placeNow().ask(computer, "session.file", q);
         const filesOf = (): NamedFilesDeps => namedFilesDeps({
-          history: (id) => s.host.history(id), mossHome: input.mossHome, userHome: input.userHome, computer: runner.self, ...(replyRefusalOf === undefined ? {} : { refusal: replyRefusalOf }),
+          history: (id) => s.host.history(id), mossHome: input.mossHome, userHome: input.userHome, computer: runner.self, own: own.dir, ...(replyRefusalOf === undefined ? {} : { refusal: replyRefusalOf }),
         }, s.host, askFile);
-        Object.assign(input.handlers, laneMethodHandlers(libraryMethods({ library, files: filesOf, localDevice: links?.key.id ?? "local" })));
+        Object.assign(input.handlers, laneMethodHandlers(libraryMethods({ library, files: filesOf, own, localDevice: links?.key.id ?? "local" })));
         const made = s.methods({ localDevice: links?.key.id ?? "local",
           deletion: {
             there: { up: isUp, delete: async (computer, id) => { await placeNow().ask(computer, "session.delete", { id }); } },
@@ -1243,8 +1247,8 @@ export async function startDaemonParts(input: DaemonPartsInput): Promise<DaemonP
         kept: {
           act: (raw) => actHere({ host: side!.host, methods: sessionMethods, ...(input.bots === false || input.bots?.composerModels === undefined ? {} : { models: input.bots.composerModels }), moves: () => moves }, raw),
           told: (from, raw): unknown => told.hear(from, raw), begin: (raw) => arriving.begin(raw),
-          file: (raw) => answerFile(namedFilesDeps(fileDoor(), side!.host), raw),
-          made: (raw) => answerMade({ home: input.mossHome, keeps: (id) => side!.host.get(id)?.kind === "coding" && !side!.host.runsElsewhere(id) }, raw),
+          file: (raw) => answerFile(namedFilesDeps({ ...fileDoor(), own: ownFolder(input).dir }, side!.host), raw),
+          made: (raw) => answerMade({ home: input.mossHome, own: ownFolder(input).dir, keeps: (id) => side!.host.get(id)?.kind === "coding" && !side!.host.runsElsewhere(id) }, raw),
           remove: (id) => side!.deleteKept(id),
         },
         here: new StartPlaces({ self, userHome: input.userHome, startRoot: (root) => manager.startRoot(root), ...(input.github === undefined ? {} : { github: input.github }) }),

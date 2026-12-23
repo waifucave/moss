@@ -3,7 +3,7 @@
   "owner": "D (with A)",
   "methods": {
     "library.list": {
-      "doc": "What the person's coding sessions made, newest first: the files in a session's outputs folder and those shown in its conversation, never their content. Answered from memory; `asking` while the list is still being brought up to date.",
+      "doc": "What the person's coding sessions made, newest first: the files in a session's outputs folder those shown in its conversation, and those the person made in the library itself, never their content. Answered from memory; `asking` while the list is still being brought up to date.",
       "owner": "D",
       "direction": "to-daemon",
       "roles": [
@@ -124,6 +124,25 @@
                   "maxLength": 63,
                   "pattern": "^[A-Za-z0-9]+(-[A-Za-z0-9]+)*$"
                 },
+                "own": {
+                  "type": "object",
+                  "properties": {
+                    "folder": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 400
+                    },
+                    "path": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 2000
+                    }
+                  },
+                  "required": [
+                    "folder"
+                  ],
+                  "additionalProperties": false
+                },
                 "project": {
                   "type": "object",
                   "properties": {
@@ -153,7 +172,6 @@
                 "name",
                 "kind",
                 "at",
-                "session",
                 "computer"
               ],
               "additionalProperties": false
@@ -290,6 +308,100 @@
         },
         "required": [
           "name"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "library.place": {
+      "doc": "Where a new file the person made in the library is saved: its folder is made, and the name is one nothing there has yet. Nothing is written.",
+      "owner": "D",
+      "direction": "to-daemon",
+      "roles": [
+        "app"
+      ],
+      "userOnly": true,
+      "params": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string",
+            "maxLength": 255
+          },
+          "extension": {
+            "type": "string",
+            "pattern": "^[a-z0-9]{1,16}$"
+          }
+        },
+        "required": [
+          "name",
+          "extension"
+        ]
+      },
+      "result": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 700
+          },
+          "name": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 255
+          },
+          "path": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 2000
+          },
+          "folder": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 400
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "path",
+          "folder"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "library.own": {
+      "doc": "The folder the person's own library files lie in on this environment: as the page names it, and as a session's folder once it is there.",
+      "owner": "D",
+      "direction": "to-daemon",
+      "roles": [
+        "app"
+      ],
+      "userOnly": true,
+      "params": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {}
+      },
+      "result": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "folder": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 400
+          },
+          "root": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 2000
+          }
+        },
+        "required": [
+          "folder"
         ],
         "additionalProperties": false
       }
@@ -1129,6 +1241,11 @@
                 "pinned": {
                   "type": "boolean"
                 },
+                "label": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 40
+                },
                 "startedBy": {
                   "oneOf": [
                     {
@@ -1885,6 +2002,11 @@
               },
               "pinned": {
                 "type": "boolean"
+              },
+              "label": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 40
               },
               "startedBy": {
                 "oneOf": [
@@ -4275,7 +4397,7 @@
       }
     },
     "session.organize": {
-      "doc": "Rename, pin or archive a coding session in the person's list. Archiving only hides the row. The session keeps running and can be restored.",
+      "doc": "Rename, pin, label or archive a coding session in the person's list. Archiving only hides the row. The session keeps running and can be restored.",
       "owner": "D",
       "direction": "to-daemon",
       "roles": [
@@ -4330,6 +4452,27 @@
                 },
                 "required": [
                   "archived"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "label": {
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 40
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  }
+                },
+                "required": [
+                  "label"
                 ],
                 "additionalProperties": false
               }
@@ -8900,6 +9043,11 @@
               },
               "pinned": {
                 "type": "boolean"
+              },
+              "label": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 40
               },
               "startedBy": {
                 "oneOf": [

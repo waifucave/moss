@@ -21,6 +21,7 @@ export const AGAIN = { asking: 1_000, open: 10_000 };
 const kindsOf = (f: LibraryFilter): LibraryKind[] | undefined => (f === "all" ? undefined : f === "other" ? ["sound", "file"] : [f]);
 
 const extOf = (name: string): string => (name.lastIndexOf(".") <= 0 ? "" : name.slice(name.lastIndexOf(".") + 1).toLowerCase());
+const MADE_KIND: Record<string, LibraryKind> = { docx: "document", xlsx: "sheet", pptx: "slides", svg: "picture" };
 /** A script, style, picture or frame of the page's from an address on the internet. */
 const PARTS_AWAY = /<(?:script|link|img|iframe|video|audio|source)\b[^>]*\s(?:src|href)\s*=\s*["']?(?:https?:)?\/\/|@import\s+(?:url\()?["']?https?:/i;
 
@@ -40,6 +41,16 @@ export function LibraryEntry({ props }: { props: LibraryEntryProps }) {
   /** The piece a viewer asked for last. */
   const [piece, setPiece] = useState<{ id: string; ask: number; at: number; dataBase64: string; next?: number } | undefined>(undefined);
   const { entries: viewers } = useSpotEntries("file.view");
+  const { entries: editors } = useSpotEntries("file.edit");
+  /** A new file: `item` as the page shows it until the list has it, `placed` once it was given its place. */
+  const [draft, setDraft] = useState<{ key: string; item: LibraryItem; entry: string; extension: string; name: string; placed?: true } | undefined>(undefined);
+  /** Where the editor's first save goes, by its question. */
+  const [place, setPlace] = useState<{ ask: number; path?: string; name?: string } | undefined>(undefined);
+  const [dirty, setDirty] = useState(false);
+  const [leaving, setLeaving] = useState<(() => void) | undefined>(undefined);
+  const [saved, setSaved] = useState(0);
+  /** Goes on at once, or after the person says so when the file edited here has changes that aren't saved. */
+  const leave = (go: () => void) => { const then = () => { setLeaving(undefined); setDirty(false); setPlace(undefined); setDraft(undefined); go(); }; if (dirty) setLeaving(() => then); else then(); };
   const words = query.trim();
   const ask = useMemo(() => ({ ...(words === "" ? {} : { query: words.slice(0, 200) }), ...(kindsOf(filter) === undefined ? {} : { kinds: kindsOf(filter) }) }), [words, filter]);
   const of = JSON.stringify(ask);
@@ -63,7 +74,7 @@ export function LibraryEntry({ props }: { props: LibraryEntryProps }) {
     };
     read();
     return () => { live = false; if (timer !== undefined) clearTimeout(timer); };
-  }, [core, of]);
+  }, [core, of, saved]);
 
   const reading = useRef<string | undefined>(undefined);
   const onMore = () => {
@@ -105,9 +116,11 @@ export function LibraryEntry({ props }: { props: LibraryEntryProps }) {
     return () => { live = false; };
   }, [core, wanted]);
 
-  const at = selected === undefined || selected.off === true ? undefined : `${selected.id} ${selected.at}`;
   const extension = selected === undefined ? "" : extOf(selected.name);
-  const viewer = viewers.find((e) => Array.isArray(e.fields.extensions) && e.fields.extensions.includes(extension))?.ref;
+  const opens = (e: { fields: Record<string, unknown> }) => Array.isArray(e.fields.extensions) && e.fields.extensions.includes(extension);
+  const editor = selected?.own?.path === undefined ? undefined : editors.find(opens)?.ref;
+  const at = selected === undefined || selected.off === true || editor !== undefined ? undefined : `${selected.id} ${selected.at}`;
+  const viewer = viewers.find(opens)?.ref;
   useEffect(() => { setProblem(undefined); setSource(false); setPiece(undefined); setShown(undefined); }, [at]);
   /** A viewer's next piece (`file.view`): only of the file picked now. */
   const newest = useRef(at);
@@ -143,20 +156,41 @@ export function LibraryEntry({ props }: { props: LibraryEntryProps }) {
   // What is listed of it now, so an environment that came back is seen.
   const now = selected === undefined ? undefined : mine?.items.find((i) => i.id === selected.id) ?? selected;
   useEffect(() => { if (now !== undefined && selected !== undefined && (now.off !== selected.off || now.at !== selected.at)) setSelected(now); }, [now?.off, now?.at]);
-  const view = now === undefined || now.off === true || at === undefined ? undefined
+  const edited = draft !== undefined ? { id: draft.key, entry: draft.entry, extension: draft.extension } : editor !== undefined && now !== undefined && now.off !== true ? { id: now.id, entry: editor, extension, path: now.own!.path! } : undefined;
+  const onPlace = (_id: string, ask: number, ext: string) => {
+    if (core === undefined || draft === undefined) return setPlace({ ask });
+    setProblem(undefined);
+    (core.call("library.place", { name: draft.name.trim() === "" ? draft.item.name : draft.name, extension: ext }) as Promise<{ id: string; name: string; path: string; folder: string }>).then((r) => {
+      setPlace({ ask, path: r.path, name: r.name });
+      setDraft((d) => (d === undefined ? d : { ...d, placed: true, name: r.name, item: { ...d.item, id: r.id, name: r.name, own: { folder: r.folder, path: r.path } } }));
+    }, (err: unknown) => { setPlace({ ask }); setProblem(err instanceof Error && err.message !== "" ? err.message : L.failed); });
+  };
+  const listed = draft?.placed === true ? mine?.items.find((i) => i.id === draft.item.id) : undefined;
+  const beside = draft === undefined ? now : listed ?? draft.item;
+  const view = edited !== undefined ? <Spot key={edited.id} name="file.edit" entry={edited.entry} fill props={{ id: edited.id, extension: edited.extension, ...("path" in edited ? { path: edited.path } : {}), ...(place === undefined ? {} : { place }), onPlace, onState: (_id: string, s: { dirty: boolean }) => { setDirty(s.dirty); if (!s.dirty) setSaved((n) => n + 1); } }} />
+    : now === undefined || now.off === true || at === undefined ? undefined
     : viewer !== undefined ? <Spot name="file.view" entry={viewer} fill props={{ id: at, name: now.name, extension, onNeed, ...(piece === undefined || piece.id !== at ? {} : { piece }) }} />
-      : now.kind === "page" && !source ? <AppView key={at} fill className="cl-library__made" call={{ session: now.session, callId: `page:${now.at}:${now.id}` }} fallback={<p className="cl-library__say" role="alert">{L.noPage}</p>} /> : undefined;
+      : now.kind === "page" && !source ? <AppView key={at} fill className="cl-library__made" call={{ session: now.session ?? "library", callId: `page:${now.at}:${now.id}` }} fallback={<p className="cl-library__say" role="alert">{L.noPage}</p>} /> : undefined;
   return (
     <Library
       {...(view === undefined ? {} : { viewer: view })} {...(now?.kind === "page" ? { source: { on: source, onChange: setSource } } : {})}
       items={mine?.items ?? []} loading={mine === undefined || (mine.items.length === 0 && mine.asking)} more={mine?.more ?? false} onMore={onMore}
       query={query} onQuery={setQuery} filter={filter} onFilter={setFilter} look={look} onLook={setLook} preview={preview}
-      {...(now === undefined ? {} : { selected: now })} {...(shown !== undefined && shown.id === now?.id ? { shown: shown.is } : {})}
-      onSelect={setSelected}
+      {...(beside === undefined ? {} : { selected: beside })} {...(shown !== undefined && draft === undefined && shown.id === now?.id ? { shown: shown.is } : {})}
+      news={editors.flatMap((e) => (typeof e.fields.makes === "string" && typeof e.fields.title === "string" ? [{ id: e.ref, title: e.fields.title }] : []))}
+      onNew={(entry) => leave(() => {
+        const e = editors.find((x) => x.ref === entry), ext = String(e?.fields.makes ?? "");
+        setSelected(undefined); setProblem(undefined);
+        setDraft({ key: `new-${Date.now()}`, entry, extension: ext, name: "", item: { id: "new", name: L.untitledFile(String(e?.fields.title ?? "file")), kind: MADE_KIND[ext] ?? "file", at: props.now ?? Date.now(), computer: "", own: { folder: "" } } });
+      })}
+      {...(edited === undefined ? {} : { editing: { ...(draft === undefined || draft.placed === true ? {} : { name: draft.name }), onName: (name: string) => setDraft((d) => (d === undefined ? d : { ...d, name })) } })}
+      {...(leaving === undefined ? {} : { leaving: { onStay: () => setLeaving(undefined), onLeave: leaving } })}
+      onStart={(i) => props.navigate?.({ route: "new", params: { library: i.name } })}
+      onSelect={(i) => { if (i === undefined || i.id !== beside?.id) leave(() => setSelected(i)); }}
       onOpen={(action) => {
-        if (core === undefined || now === undefined) return;
+        if (core === undefined || beside === undefined) return;
         setProblem(undefined);
-        (core.call("library.open", { id: now.id, action }) as Promise<{ name: string; exists?: boolean; why?: string }>).then((r) => { if (r.exists !== true) setProblem(r.why ?? `${r.name} isn't there any more.`); }, () => setProblem(L.failed));
+        (core.call("library.open", { id: beside.id, action }) as Promise<{ name: string; exists?: boolean; why?: string }>).then((r) => { if (r.exists !== true) setProblem(r.why ?? `${r.name} isn't there any more.`); }, () => setProblem(L.failed));
       }}
       {...(problem === undefined ? {} : { problem })}
       onSession={(id) => props.navigate?.({ route: "agent", params: { session: id } })}
