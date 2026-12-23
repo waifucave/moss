@@ -4,10 +4,11 @@
 import { createHash } from "node:crypto";
 import { mkdirSync } from "node:fs";
 import { join, resolve } from "node:path";
-import { fail, sleep, toSessionTab, treeDocs, until, type ExampleCtx } from "./example-steps";
+import { escape, fail, sleep, toSessionTab, treeDocs, until, type ExampleCtx } from "./example-steps";
 import { wholeClip } from "./listen-step";
+import { openSettingsSection } from "./window-open";
 
-export const CODE_VOICE_STEP = "the microphone in MOSS Code: a click in a coding session's box dictates, the words appear where the cursor is and nothing is sent, Escape stops it; held, the words are sent to the session and its answer is said aloud; a listener that writes down live has its words shown by the button while they are spoken, on the page a session is started from too, which starts none";
+export const CODE_VOICE_STEP = "the microphone in MOSS Code: a click in a coding session's box dictates, the words appear where the cursor is and nothing is sent, Escape stops it; held, the words are sent to the session and its answer is said aloud; a listener that writes down live has its words shown by the button while they are spoken, on the page a session is started from too, which starts none; Settings, Voice lists who can write it down with what each says of itself, and what the providers without a key need";
 
 const VOICE = "acceptance-voice";
 const BUTTON = ".cl-voice-talk__button";
@@ -156,6 +157,23 @@ export async function codeVoiceStep(ctx: ExampleCtx): Promise<string> {
     for (const t of ["keyDown", "keyUp"]) await cdp.send("Input.dispatchKeyEvent", { type: t, key: "Backspace", code: "Backspace", windowsVirtualKeyCode: 8 }, start);
     await until("the new session page's box empty again", 10_000, async () => ((await field(start, START_BOX)) === "" ? true : undefined));
     done.push("on the page a session is started from too, and no session began");
+
+    // Settings, Voice: each that can is a choice with its own sentence, the used one marked; those with no key say so in one line.
+    await openSettingsSection(ctx, "Voice");
+    const page = async () => {
+      for (const d of await treeDocs(cdp)) {
+        const got = await cdp.evaluate(d.session, "(() => { const g = document.querySelector('.cl-voice-choices'); if (!g) return null; return JSON.stringify({ choices: [...g.querySelectorAll('[role=radio]')].map((r) => [r.getAttribute('aria-label'), r.getAttribute('aria-checked'), r.textContent]), row: g.parentElement.textContent }); })()").catch(() => null);
+        if (typeof got === "string") return JSON.parse(got) as { choices: [string, string, string][]; row: string };
+      }
+      return undefined;
+    };
+    const keyless = ["Fish Audio", "Google", "OpenAI", "OpenRouter", "xAI"];
+    const list = await until("Settings, Voice with who writes it down", 60_000, async () => { const p = await page(); return p !== undefined && keyless.every((k) => p.row.includes(k)) ? p : undefined; }, async () => JSON.stringify(await page()));
+    await picture(ctx, "listeners");
+    if (!list.choices.some(([name, on, text]) => name === "Acceptance live voice" && on === "true" && text.includes("It writes down what you say while you speak."))) fail(`the picked one isn't marked with its sentence: ${JSON.stringify(list.choices)}`);
+    if (list.choices.some(([name]) => keyless.includes(name)) || !/Fish Audio, Google, OpenAI, OpenRouter and xAI: add your key in Settings first\./.test(list.row)) fail(`a provider with no key isn't said to need one: ${JSON.stringify(list)}`);
+    await escape(cdp);
+    done.push(`Settings, Voice lists ${list.choices.map(([name]) => name).join(", ")}, the picked one marked, and says in one line that ${keyless.length} providers need a key`);
 
     return done.join("; ");
   } catch (err) {

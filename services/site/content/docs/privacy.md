@@ -36,7 +36,7 @@ Coding agents you install, such as Claude Code or Codex, talk to their own compa
 
 ## Your voice provider
 
-With a voice set up (MOSS comes with a plugin for Fish Audio), the replies a bot speaks go to that provider as text, and what you say while you hold the talk button or dictate goes to it as sound, with your own key. With **This Mac**, what macOS itself offers, nothing goes: your Mac writes it down and speaks on its own. Without a voice, nothing goes.
+With a voice set up (MOSS comes with a plugin for Fish Audio), the replies a bot speaks go to that provider as text, and what you say while you hold the talk button or dictate goes to it as sound, with your own key. With **This Mac**, what macOS itself offers, nothing goes: your Mac writes it down and speaks on its own. In MOSS Code you can pick OpenAI, Google, xAI or OpenRouter to write down what you say: then it goes to that one, from OpenRouter on to OpenAI. Without a voice, nothing goes.
 
 ## Web searches go to Exa
 

@@ -827,6 +827,13 @@ importers:
         version: 5.9.3
 
   plugins/moss/plugins/fish-audio:
+    dependencies:
+      '@waifucave/clover-provider-catalog':
+        specifier: 0.0.129
+        version: 0.0.129
+      '@waifucave/clover-provider-runtime':
+        specifier: 0.0.129
+        version: 0.0.129
     devDependencies:
       '@types/bun':
         specifier: 1.4.4
@@ -988,11 +995,50 @@ importers:
         specifier: 5.9.3
         version: 5.9.3
 
+  plugins/moss/plugins/model-openai:
+    dependencies:
+      '@waifucave/clover-provider-runtime':
+        specifier: 0.0.129
+        version: 0.0.129
+    devDependencies:
+      '@types/bun':
+        specifier: 1.4.4
+        version: 1.4.4
+      typescript:
+        specifier: 5.9.3
+        version: 5.9.3
+
+  plugins/moss/plugins/model-openrouter:
+    dependencies:
+      '@waifucave/clover-provider-runtime':
+        specifier: 0.0.129
+        version: 0.0.129
+    devDependencies:
+      '@types/bun':
+        specifier: 1.4.4
+        version: 1.4.4
+      typescript:
+        specifier: 5.9.3
+        version: 5.9.3
+
   plugins/moss/plugins/model-vertex:
     dependencies:
       '@waifucave/clover-provider-catalog':
         specifier: 0.0.129
         version: 0.0.129
+      '@waifucave/clover-provider-runtime':
+        specifier: 0.0.129
+        version: 0.0.129
+    devDependencies:
+      '@types/bun':
+        specifier: 1.4.4
+        version: 1.4.4
+      typescript:
+        specifier: 5.9.3
+        version: 5.9.3
+
+  plugins/moss/plugins/model-xai:
+    dependencies:
       '@waifucave/clover-provider-runtime':
         specifier: 0.0.129
         version: 0.0.129

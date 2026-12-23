@@ -462,6 +462,10 @@
     "plugins/moss/plugins/fish-audio": {
       "name": "@waifucave/moss-plugin-fish-audio",
       "version": "0.0.0",
+      "dependencies": {
+        "@waifucave/clover-provider-catalog": "0.0.129",
+        "@waifucave/clover-provider-runtime": "0.0.129",
+      },
       "devDependencies": {
         "@types/bun": "1.4.4",
         "@waifucave/moss-plugin-sdk": "workspace:*",
@@ -571,11 +575,44 @@
         "typescript": "5.9.3",
       },
     },
+    "plugins/moss/plugins/model-openai": {
+      "name": "@waifucave/moss-plugin-model-openai",
+      "version": "0.0.0",
+      "dependencies": {
+        "@waifucave/clover-provider-runtime": "0.0.129",
+      },
+      "devDependencies": {
+        "@types/bun": "1.4.4",
+        "typescript": "5.9.3",
+      },
+    },
+    "plugins/moss/plugins/model-openrouter": {
+      "name": "@waifucave/moss-plugin-model-openrouter",
+      "version": "0.0.0",
+      "dependencies": {
+        "@waifucave/clover-provider-runtime": "0.0.129",
+      },
+      "devDependencies": {
+        "@types/bun": "1.4.4",
+        "typescript": "5.9.3",
+      },
+    },
     "plugins/moss/plugins/model-vertex": {
       "name": "@waifucave/moss-plugin-model-vertex",
       "version": "0.0.0",
       "dependencies": {
         "@waifucave/clover-provider-catalog": "0.0.129",
+        "@waifucave/clover-provider-runtime": "0.0.129",
+      },
+      "devDependencies": {
+        "@types/bun": "1.4.4",
+        "typescript": "5.9.3",
+      },
+    },
+    "plugins/moss/plugins/model-xai": {
+      "name": "@waifucave/moss-plugin-model-xai",
+      "version": "0.0.0",
+      "dependencies": {
         "@waifucave/clover-provider-runtime": "0.0.129",
       },
       "devDependencies": {
@@ -1715,7 +1752,13 @@
 
     "@waifucave/moss-plugin-model-google": ["@waifucave/moss-plugin-model-google@workspace:plugins/moss/plugins/model-google"],
 
+    "@waifucave/moss-plugin-model-openai": ["@waifucave/moss-plugin-model-openai@workspace:plugins/moss/plugins/model-openai"],
+
+    "@waifucave/moss-plugin-model-openrouter": ["@waifucave/moss-plugin-model-openrouter@workspace:plugins/moss/plugins/model-openrouter"],
+
     "@waifucave/moss-plugin-model-vertex": ["@waifucave/moss-plugin-model-vertex@workspace:plugins/moss/plugins/model-vertex"],
+
+    "@waifucave/moss-plugin-model-xai": ["@waifucave/moss-plugin-model-xai@workspace:plugins/moss/plugins/model-xai"],
 
     "@waifucave/moss-plugin-model-xai-oauth": ["@waifucave/moss-plugin-model-xai-oauth@workspace:plugins/moss/plugins/model-xai-oauth"],
 

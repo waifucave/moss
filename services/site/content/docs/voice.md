@@ -9,10 +9,11 @@ Voice comes as a plugin that MOSS ships, **MOSS Voice**. It speaks your bots' re
 
 ## Setting it up
 
-MOSS Voice speaks and listens through voice providers. MOSS comes with two, and a plugin can add others:
+MOSS Voice speaks and listens through voice providers. A plugin can add others; MOSS comes with these:
 
 - **Fish Audio** needs a Fish Audio key of your own: add it in Settings, under **Keys and sign-ins**.
 - **This Mac**, on a Mac, needs nothing: it is what macOS itself offers, offline. [MOSS Code](#in-moss-code) uses it until you pick another. Windows and Linux have nothing like it in MOSS yet.
+- **OpenAI**, **Google**, **xAI** and **OpenRouter** write down what you say in MOSS Code, and don't speak. They use the API key their models use, from **Keys and sign-ins**; signing in with a ChatGPT or Grok account isn't enough.
 
 ## Talking to a bot
 
@@ -27,7 +28,7 @@ The microphone stands beside the send arrow, in a coding session and on the page
 - **Click it to dictate.** What you say appears in the box where your cursor is, a phrase at a time. Read it, change it, and send it yourself. Click again or press Escape to stop.
 - **Hold it to talk to the session.** Let go and your words are sent; the session's answer is said aloud, without its code and tables. Click to stop the voice.
 
-macOS asks once whether MOSS Code may use the microphone. The first time you dictate in a language, macOS may fetch its model from Apple. **Settings**, **Voice** has your language, who writes down what you say, and the voice that answers. A provider that costs money or sends your words away is used there only once you pick it, and says so beside the choice. Where nothing can listen there is no microphone, and the same page says why.
+macOS asks once whether MOSS Code may use the microphone. The first time you dictate in a language, macOS may fetch its model from Apple. **Settings**, **Voice** has your language, who writes down what you say, and the voice that answers. Each one says beside its name what it costs and where your words go, and one other than your Mac's own is used only once you pick it. Where nothing can listen there is no microphone, and the same page says why.
 
 ## Hearing it
 
@@ -42,4 +43,4 @@ In a bot's settings, MOSS Voice adds a tab of its own, **MOSS Voice**, with a fe
 
 ## What is sent where
 
-When a bot speaks, the text of its reply goes to its voice provider. When you hold the talk button or dictate, the recording goes to the provider to be written down. With Fish Audio both use your own key. With **This Mac** neither leaves your Mac. [What leaves your environment](/docs/privacy/#your-voice-provider) has the rest.
+When a bot speaks, the text of its reply goes to its voice provider. When you hold the talk button or dictate, the recording goes to the provider to be written down. With Fish Audio both use your own key; OpenAI, Google, xAI and OpenRouter get the recordings of MOSS Code once you picked them, with yours too. With **This Mac** neither leaves your Mac. [What leaves your environment](/docs/privacy/#your-voice-provider) has the rest.

@@ -24,6 +24,7 @@ async function world(id: string, key: string | null) {
   const seen: { host: string; path: string; key: string | null }[] = [];
   const secrets = { get: async (name: string) => (key === null || name !== `${id}:default` ? null : JSON.stringify({ kind: "api-key", key })) };
   const api = modelPluginApiHandlers({
+    registry: { get: () => record } as never,
     ...keychainModelPluginCredentials({ registry: { get: () => record }, secrets: secrets as never }),
     fetch: async (url, init) => {
       const u = new URL(url);

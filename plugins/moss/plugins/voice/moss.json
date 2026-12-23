@@ -198,7 +198,7 @@
     "listener": {
       "type": "string",
       "title": "Listens to you in coding sessions",
-      "description": "Who writes down what you say to coding sessions (a voice provider's plugin and entry). Empty: the one you set up, else this environment's own.",
+      "description": "Who writes down what you say to coding sessions (a voice provider's plugin and entry). Empty: this environment's own.",
       "default": "",
       "scope": "account"
     },
